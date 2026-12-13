@@ -11,7 +11,7 @@ import RenderSync
 import RenderWeather
 import Sql
 import Drain
-import Metrics
+import Dates
 import Platform
 import core.Units
 import pf.Stdin
@@ -254,7 +254,7 @@ Setup :: [].{
 				max_hr_proposed,
 				zone_bounds_proposed: if (max_hr_proposed == 0) [] else Config.zone_bounds(Max(max_hr_proposed)),
 				owed: owed!(path)?,
-				resume_at: if (resume_epoch == 0) "" else Metrics.epoch_to_iso(resume_epoch),
+				resume_at: if (resume_epoch == 0) "" else Dates.epoch_to_iso(resume_epoch),
 				ran,
 				steps: List.map(Config.setup_steps, |step| { step, done: Config.setup_done(s, step) }),
 			},

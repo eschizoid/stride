@@ -12,10 +12,15 @@ import Report
 import Strava
 import Db
 import Output
+import Curves
+import Dates
+import Intensity
+import Intervals
 import Metrics
+import Progress
+import Scoring
+import Thresholds
 import Render
-import RenderActivity
-import RenderFitness
 import WorkRest
 import core.Fmt
 import core.Laps
@@ -24,6 +29,8 @@ import core.Units
 import Streams
 import Csv
 import Sql
+import RenderActivity
+import RenderFitness
 import pf.Stdout
 import pf.Path
 
@@ -31,7 +38,7 @@ ReportSessions :: [].{
 	activity! : Str => Try({}, _)
 	activity! = |id_str| {
 		path = Db.open_db!({})?
-		match Metrics.arg_i64(id_str) {
+		match Dates.arg_i64(id_str) {
 			Err(_) => Output.err_out!("activity_not_found", Report.empty_line!(path, "activity ${id_str} not found (run `stride activities` to list ids)")?)
 			Ok(aid) => activity_body!(path, id_str, aid)
 
@@ -75,7 +82,7 @@ ReportSessions :: [].{
 				\\       CAST(COALESCE(m.work_speed, 0) AS REAL) AS work_speed, CASE WHEN m.work_speed IS NULL THEN 0 ELSE 1 END AS work_speed_known,
 				\\       CAST(COALESCE(m.work_watts, 0) AS REAL) AS work_watts, CASE WHEN m.work_watts IS NULL THEN 0 ELSE 1 END AS work_watts_known,
 				\\       CAST(COALESCE(m.work_hr, 0) AS REAL) AS work_hr, CASE WHEN m.work_hr IS NULL THEN 0 ELSE 1 END AS work_hr_known,
-				\\       COALESCE(CAST(${Metrics.unscored_reason_sql("a", "m")} AS TEXT), '') AS unscored_reason
+				\\       COALESCE(CAST(${Thresholds.unscored_reason_sql("a", "m")} AS TEXT), '') AS unscored_reason
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
 				\\WHERE a.id = :id LIMIT 1
 			,
@@ -115,7 +122,7 @@ ReportSessions :: [].{
 				erg_scale = Sql.f64("erg_scale")(cols)(stmt)?
 				erg_scale_known = Sql.i64("erg_scale_known")(cols)(stmt)?
 				rests_from = Sql.str("rests_from")(cols)(stmt)?
-				pace_bests = Metrics.pace_bests_view(
+				pace_bests = Curves.pace_bests_view(
 					sport,
 					{
 						s300: Sql.f64("s300")(cols)(stmt)?,
@@ -165,7 +172,7 @@ ReportSessions :: [].{
 				# whose date is unusable, while `activity`, `reps` and `progress` compute
 				# from it and must refuse. Reporting is only defensible where the wrong
 				# value cannot become a wrong answer.
-				_ = (Metrics.usable_date_days(a.date)).map_err(|_| BadActivityDate(a.date, a.id))?
+				_ = (Dates.usable_date_days(a.date)).map_err(|_| BadActivityDate(a.date, a.id))?
 				raw_rows = Sql.query_many!({
 					path: Path.utf8(path),
 					query: "SELECT COALESCE(CAST(raw_json AS TEXT), '') AS raw FROM streams WHERE activity_id = :id",
@@ -229,11 +236,11 @@ ReportSessions :: [].{
 							watts_pairs = if (a.dw) (List.keep_if(Streams.stream_pairs(streams.time, streams.watts), |p| Metrics.valid_watts(p.v))) else []
 							watts_1s_pairs = Metrics.resample_1s_pairs(watts_pairs, Hold)
 							best = |w|
-								match Metrics.best_rolling_mean_1s(watts_1s_pairs, w) {
+								match Curves.best_rolling_mean_1s(watts_1s_pairs, w) {
 									Ok(v) => v
 									Err(_) => 0.0
 								}
-							pi = Metrics.time_in_power_intensity(watts_pairs, pi_ftp)
+							pi = Intensity.time_in_power_intensity(watts_pairs, pi_ftp)
 							# Splits, same units contract as interval_summary: the
 							# payload copy is ALWAYS per kilometre - the coaching
 							# agent's contract - and the display copy re-segments at
@@ -278,7 +285,7 @@ ReportSessions :: [].{
 						NotNull(_) if cpfit.cp > 0.0 and a.dw => {
 							decoded2 = Streams.decode_streams(raw_opt)
 							wp = List.keep_if(Streams.stream_pairs(decoded2.streams.time, decoded2.streams.watts), |p| Metrics.valid_watts(p.v))
-							series = Metrics.w_prime_balance(Metrics.resample_1s_pairs(wp, Hold), { cp: cpfit.cp, w_prime: cpfit.w_prime })
+							series = Curves.w_prime_balance(Metrics.resample_1s_pairs(wp, Hold), { cp: cpfit.cp, w_prime: cpfit.w_prime })
 							if List.is_empty(series) {
 								{ min_j: 0.0, end_j: 0.0, computed: False }
 							} else {
@@ -294,12 +301,12 @@ ReportSessions :: [].{
 				has_power_intensity = (pintensity.easy_s + pintensity.moderate_s + pintensity.hard_s) > 0
 
 				# ── personal baselines (#160): THIS ride vs the athlete's own prior
-				# comparables. Comparability is Metrics.duration_band + sport_family
+				# comparables. Comparability is Progress.duration_band + sport_family
 				# + per-metric signal presence — the ONE rule (#149 must reuse it).
 				# The window is 90 days anchored to THE ACTIVITY's own start (not
 				# today) and strictly BEFORE it: recomputing an old ride months
 				# later yields the same baseline, and future data cannot leak in.
-				band = Metrics.duration_band(a.moving_time)
+				band = Progress.duration_band(a.moving_time)
 				comps = Sql.query_many!({
 					path: Path.utf8(path),
 					query: \\SELECT CAST(COALESCE(m.normalized_power, 0) AS REAL) AS np,
@@ -349,19 +356,19 @@ ReportSessions :: [].{
 				# path; it is what lets a stream-only session score (#311).
 				cur_ef = if (a.power_known and Metrics.valid_hr(a.avg_hr_scored)) a.np_w / a.avg_hr_scored else 0.0
 				# one metric block: current + own-history median + rank + change.
-				# percentile is direction-free (documented at Metrics.percentile_of).
+				# percentile is direction-free (documented at Progress.percentile_of).
 				# known = current-side presence AND a non-empty sample set; a
 				# near-zero MEDIAN only zeroes delta_pct (a ratio against ~0 is not
 				# a number) while known stays true — the percentile still ranks
 				metric_block = |samples, current, cur_known| {
 					n = List.len(samples)
-					med = Metrics.median_f64(samples)
+					med = Intervals.median_f64(samples)
 					known : Bool
 					known = cur_known and n > 0
 					{
 						current,
 						baseline_median: med,
-						percentile: if (known) Metrics.percentile_of(samples, current) else 0,
+						percentile: if (known) Progress.percentile_of(samples, current) else 0,
 						delta_pct: if (known and (med).abs() > 0.001) ((current - med) / (med).abs() * 100.0) else 0.0,
 						sample_count: (n).to_i64_wrap(),
 						known,
@@ -395,7 +402,7 @@ ReportSessions :: [].{
 						# unscored row COALESCEs to 0) — load_model is the discriminator:
 						# "" (no metrics row) or "none" = unscored, anything else = scored
 						load_model: a.load_model,
-						# why the load is absent (Metrics.unscored_reason_sql): "" when scored
+						# why the load is absent (Thresholds.unscored_reason_sql): "" when scored
 						unscored_reason: a.unscored_reason,
 						np_w: a.np_w,
 						# 0-vs-missing (#156): flags decode the STORED NULLs — deriving
@@ -419,7 +426,7 @@ ReportSessions :: [].{
 						power_bests: { w60: detail.best_60, w180: detail.best_180, w300: detail.best_300, w1200: detail.best_1200 },
 						# the stored pace bests, each with the moving seconds it covers, and
 						# the recording's spacing: read between samples on a sparse one, or
-						# too sparse for any (Metrics.PaceBests)
+						# too sparse for any (Curves.PaceBests)
 						pace_bests: a.pace_bests,
 						max_hr: detail.max_hr,
 						avg_hr: a.avg_hr,
@@ -488,7 +495,7 @@ ReportSessions :: [].{
 							fit_points: cpfit.points,
 							fit_r2: cpfit.r2,
 							fit_family: cpfit.family,
-							# why the fit is absent (Metrics.gated_fit), so `known:
+							# why the fit is absent (Curves.gated_fit), so `known:
 							# false` from no fit reads apart from one from no stream
 							fit_status: cpfit.status,
 							fit_reason: RenderFitness.fit_reason(cpfit.status, 90, "cp3-12", cpfit.over_dur_s, cpfit.over),
@@ -509,7 +516,7 @@ ReportSessions :: [].{
 					rests_str = if (a.rests_from == "stream") " · rests read from the stream" else ""
 					Stdout.line!("${a.date} · ${a.sport} · ${Render.mins(a.moving_time)}${dist_str}${pool_str}${rests_str}")?
 					Stdout.line!("")?
-					load_str = if (a.unscored_reason == Metrics.unscored_no_css) "unscored: no threshold pace yet — ${Sports.css_how}" else RenderActivity.session_load_text(a.tss, a.load_model)
+					load_str = if (a.unscored_reason == Thresholds.unscored_no_css) "unscored: no threshold pace yet — ${Sports.css_how}" else RenderActivity.session_load_text(a.tss, a.load_model)
 					# the intensity parenthetical only when it was MEASURED: a refused or
 					# underivable ratio reads back as intensity 0 with the flag false, and
 					# "(if 0.00)" beside a real NP and a plausible ftp is an impossible
@@ -517,7 +524,7 @@ ReportSessions :: [].{
 					# discriminates on the same flag
 					if_str = if (a.intensity_known) " (if ${Render.fmt2(a.intensity)})" else ""
 					np_str = if (a.np_w > 0 and a.ftp_used > 0) " · np ${Render.fmt0(a.np_w)}W @ ftp ${Render.fmt0(a.ftp_used)}${if_str}" else if (a.np_w > 0) " · np ${Render.fmt0(a.np_w)}W, no FTP in force (`stride doctor` says why)" else ""
-					scale_str = if (a.erg_scale_known and a.load_model == Metrics.erg_load_model) " · pace read as watts × ${Render.fmt2(a.erg_scale)}, your erg's own scale" else ""
+					scale_str = if (a.erg_scale_known and a.load_model == Scoring.erg_load_model) " · pace read as watts × ${Render.fmt2(a.erg_scale)}, your erg's own scale" else ""
 					Stdout.line!("load   ${load_str}${np_str}${scale_str}")?
 					Stdout.line!("zones  Z1 ${Render.mins(a.z1_s)} · Z2 ${Render.mins(a.z2_s)} · Z3 ${Render.mins(a.z3_s)} · Z4 ${Render.mins(a.z4_s)} · Z5 ${Render.mins(a.z5_s)}")?
 					(if (has_power_intensity)
@@ -691,7 +698,7 @@ ReportSessions :: [].{
 			\\--
 			\\-- The predicate is the ROUND TRIP through SQLite's own date(), plus the
 			\\-- year bound. Measured against the SHIPPED binary, it hoists every shape
-			\\-- Metrics.usable_date_days rejects, impossible-but-well-formed days
+			\\-- Dates.usable_date_days rejects, impossible-but-well-formed days
 			\\-- included: '2026-02-30', '2026-04-31' and '1000-02-30' all land in the
 			\\-- first three rows, while a readable '1000-01-01' correctly stays at 740.
 			\\--
@@ -706,12 +713,12 @@ ReportSessions :: [].{
 			\\-- The real property is a split: the REFUSAL rule lives in Roc and is
 			\\-- version-independent, while this VISIBILITY rule delegates part of
 			\\-- itself to the bundled SQLite. Two definitions of "readable date" in one
-			\\-- feature is the drift shape Metrics.usable_date_days exists to prevent.
+			\\-- feature is the drift shape Dates.usable_date_days exists to prevent.
 			\\-- The platform is hash-pinned, so it cannot move silently — but it does
 			\\-- move on upgrades, and the e2e hoist fixtures are what hold the two
 			\\-- together across one. '1000-02-30' is in that set for exactly this
 			\\-- reason: it is the shape only the newer date() catches.
-			\\ORDER BY ${Metrics.hoist_unrankable_sql("a.start_local")}, a.id DESC LIMIT ${(limit).to_str()}
+			\\ORDER BY ${Dates.hoist_unrankable_sql("a.start_local")}, a.id DESC LIMIT ${(limit).to_str()}
 			,
 			bindings: sf.binds,
 			rows: |cols| |stmt| {
@@ -801,7 +808,7 @@ ReportSessions :: [].{
 			# an unrated lift's heart rate scaled by the athlete's ratings ranks at
 			# the load its heart rate read, so no session is ranked a best on a load
 			# it did not record
-			"tss" => Ok({ col: "(CASE WHEN m.load_model = '${Metrics.imputed_load_model}' THEN 0 WHEN m.load_model = '${Metrics.calibrated_load_model}' THEN COALESCE(m.hr_load, 0) ELSE m.tss END)", header: "load", bound: "" })
+			"tss" => Ok({ col: "(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 0 WHEN m.load_model = '${Scoring.calibrated_load_model}' THEN COALESCE(m.hr_load, 0) ELSE m.tss END)", header: "load", bound: "" })
 			"power" => Ok({ col: "m.normalized_power", header: "power (np)", bound: "" })
 			"intensity" => Ok({ col: "m.intensity_factor", header: "intensity (if)", bound: "" })
 			"distance" => Ok({ col: "a.distance", header: "distance (km)", bound: "" })
@@ -1020,8 +1027,8 @@ ReportSessions :: [].{
 			}
 		# narrowed like every other id (#201): a widened parse here makes "7e2" import
 		# as id 700, and upsert_activity! would overwrite whatever real activity holds it
-		id = Metrics.arg_i64(Csv.field(headers, row, "Activity ID", 0)).map_err(|_| BadRow)?
-		start = Metrics.export_date_to_iso(Csv.field(headers, row, "Activity Date", 0)).map_err(|_| BadRow)?
+		id = Dates.arg_i64(Csv.field(headers, row, "Activity ID", 0)).map_err(|_| BadRow)?
+		start = Dates.export_date_to_iso(Csv.field(headers, row, "Activity Date", 0)).map_err(|_| BadRow)?
 		moving_raw = Csv.field(headers, row, "Moving Time", 1)
 		moving_str = if (Str.is_empty(moving_raw)) Csv.field(headers, row, "Moving Time", 0) else moving_raw
 		moving_f = F64.from_str(moving_str).map_err(|_| BadRow)?
@@ -1070,7 +1077,7 @@ ReportSessions :: [].{
 	# `progress` compares whole SESSIONS; this compares the reps inside them. The
 	# anchor is a session with detected work blocks (#95/#171); comparables are
 	# earlier same-family sessions whose block structure has the SAME SHAPE — same
-	# rep count, same duration band (`Metrics.rep_duration_band`, since session bands
+	# rep count, same duration band (`Progress.rep_duration_band`, since session bands
 	# are 20-120 min wide) — because "3x12min" and "5x3min" are different workouts.
 	# Everything emitted is a measurement (#154): per-rep watts/HR, first-to-last
 	# fade, rep count. Whether a fade is "too much" is the coach's call.
@@ -1096,7 +1103,7 @@ ReportSessions :: [].{
 				\\FROM activity_segments s JOIN activities a ON a.id = s.activity_id
 				\\WHERE s.kind = 'work' AND (:d = '' OR substr(a.start_local, 1, 10) = :d)
 				\\GROUP BY s.activity_id
-				\\ORDER BY ${Metrics.rank_ts_sql("a.start_local", Desc)}, a.id DESC LIMIT 1
+				\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Desc)}, a.id DESC LIMIT 1
 			,
 			bindings: [{ name: ":d", value: String(date_arg) }],
 			rows: |cols| |stmt| {
@@ -1125,22 +1132,22 @@ ReportSessions :: [].{
 				# the screen answers a confident "0 of 0 matched" over a database that holds one.
 				# Narrow but reachable: the unreadable row wins only when it is the sole
 				# work-segmented session — one analyzed ride on a fresh database.
-				_ = (Metrics.usable_date_days(a.date)).map_err(|_| BadActivityDate(a.date, a.id))?
+				_ = (Dates.usable_date_days(a.date)).map_err(|_| BadActivityDate(a.date, a.id))?
 				# The anchor must itself BE a repeated shape before anything can
 				# share it. The old rule printed "3x11:58" over sessions whose
 				# reps ran 2187/67/250s: banding the MEAN says nothing about the
 				# spread, and with rep count already fixed, a mean band is
 				# arithmetically just a total-work-time band.
-				band = Metrics.rep_duration_band(a.mean_dur)
+				band = Progress.rep_duration_band(a.mean_dur)
 				# The ANCHOR must be a repeated shape or there is nothing to compare against: a
 				# session whose blocks run 2187/67/250s has the same mean as a real 3x12 and is
 				# not a repeated set. Candidates are NOT filtered on this — each reports its own
 				# spread and the coach judges (#154). 1.6x, up from 1.4x, which refused a session
 				# this very ranking placed second-most-comparable — "comparable enough to show
 				# you" and "not repeated enough to be a workout" in the same breath.
-				anchor_uniform = Metrics.is_uniform_reps(a.min_dur, a.max_dur)
+				anchor_uniform = Progress.is_uniform_reps(a.min_dur, a.max_dur)
 				if !(anchor_uniform) {
-					Output.err_out!("irregular_anchor", "the blocks detected in this session vary too much to be one repeated shape (${(a.min_dur).to_str()}s to ${(a.max_dur).to_str()}s, and an anchor's blocks must sit within ${Render.fmt1(Metrics.anchor_uniformity_max)}x of each other) — nothing to compare it against as a repeated workout")
+					Output.err_out!("irregular_anchor", "the blocks detected in this session vary too much to be one repeated shape (${(a.min_dur).to_str()}s to ${(a.max_dur).to_str()}s, and an anchor's blocks must sit within ${Render.fmt1(Progress.anchor_uniformity_max)}x of each other) — nothing to compare it against as a repeated workout")
 				} else {
 					# same family, same rep count, same rep-duration band, and never
 					# later than the anchor — the same no-future-leak rule as #160,
@@ -1265,7 +1272,7 @@ ReportSessions :: [].{
 					keyed = List.map_try(
 						sessions,
 						|sn|
-							(Metrics.usable_date_days(sn.date))
+							(Dates.usable_date_days(sn.date))
 								.map_err(|_| BadActivityDate(sn.date, sn.id))
 								.map_ok(|d| { d, sn }),
 					)?
@@ -1353,7 +1360,7 @@ ReportSessions :: [].{
 					path: Path.utf8(path),
 					query: \\SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS d, COALESCE(CAST(a.name AS TEXT), '') AS name, a.id AS id
 						\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
-						\\ORDER BY ${Metrics.rank_ts_sql("a.start_local", Desc)}, a.id DESC LIMIT 1
+						\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Desc)}, a.id DESC LIMIT 1
 					,
 					bindings: [],
 					rows: |cols| |stmt| {
@@ -1368,13 +1375,13 @@ ReportSessions :: [].{
 				# activity — which is why it hides. COALESCE stops the decode crashing; the guard
 				# stops the empty string becoming an anchor (`:date` bound to `''` matches no
 				# row, so `progress` would answer `no_scorable_workouts` over scored workouts).
-				_ = List.map_try(latest, |r| (Metrics.usable_date_days(r.d)).map_err(|_| BadActivityDate(r.d, r.id)))?
+				_ = List.map_try(latest, |r| (Dates.usable_date_days(r.d)).map_err(|_| BadActivityDate(r.d, r.id)))?
 				match List.first(latest) {
 					Ok(r) => r.d
 					Err(_) => ""
 				}
 			}
-		prows : List(Metrics.ProgressRow)
+		prows : List(Progress.ProgressRow)
 		prows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(CAST(a.name AS TEXT), '') AS name, a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
@@ -1420,7 +1427,7 @@ ReportSessions :: [].{
 		# with `best: 1.49 ()` — every number real, conclusion wrong, exit 0. `""` is
 		# also taken: SKILL.md documents `'' = none on record` for
 		# `last_hard_session_date`, so an empty date already means "no such thing".
-		_ = List.map_try(prows, |r| (Metrics.usable_date_days(r.date)).map_err(|_| BadActivityDate(r.date, r.id)))?
+		_ = List.map_try(prows, |r| (Dates.usable_date_days(r.date)).map_err(|_| BadActivityDate(r.date, r.id)))?
 		# ── structure-first grouping (#96). A session on the anchor date that HAS detected
 		# work segments is grouped by SHAPE, through the same predicate `reps` uses: sport
 		# family exact, rep count exact, mean work-rep duration inside the fixed band,
@@ -1523,10 +1530,10 @@ ReportSessions :: [].{
 			shapes,
 			[],
 			|acc, sh| {
-				if !(Metrics.is_uniform_reps(sh.mn, sh.mx)) {
+				if !(Progress.is_uniform_reps(sh.mn, sh.mx)) {
 					acc
 				} else {
-					band = Metrics.rep_duration_band(sh.mean_dur)
+					band = Progress.rep_duration_band(sh.mean_dur)
 					key = "${sh.fam}|${(sh.reps).to_str()}|${(band.lo).to_str()}|${sh.sig}"
 					match List.find_first_index(acc, |k| k.key == key) {
 						Ok(ix) =>
@@ -1545,7 +1552,7 @@ ReportSessions :: [].{
 				mates = structure_mates!(k.sh.fam, k.sh.sig, k.sh.reps, k.band.lo, k.band.hi)?
 				# mates are trend POSITIONS like every other progress row — an unreadable
 				# date refuses, same as the name path above
-				_ = List.map_try(mates, |r| (Metrics.usable_date_days(r.date)).map_err(|_| BadActivityDate(r.date, r.id)))?
+				_ = List.map_try(mates, |r| (Dates.usable_date_days(r.date)).map_err(|_| BadActivityDate(r.date, r.id)))?
 				# a name group is claimed only by a structure group that will SURVIVE
 				# scoring. Claiming on shape alone erased visible data: a lens-unscorable
 				# structure group dies in keep_scored AFTER the name group it claimed is
@@ -1553,7 +1560,7 @@ ReportSessions :: [].{
 				# answers unscorable over a database still holding one.
 				# progress_lens(mates) != Unscorable IS keep_scored's survival condition —
 				# the first lens any row scores keeps that row.
-				survives = match Metrics.progress_lens(mates) {
+				survives = match Progress.progress_lens(mates) {
 					Unscorable => False
 					_ => True
 				}
@@ -1563,7 +1570,7 @@ ReportSessions :: [].{
 		structure_groups = List.map(structure_built, |b| b.group)
 		claimed_ids = List.fold(structure_built, [], |acc, b| List.concat(acc, b.claim_sids))
 		name_labeled =
-			List.keep_oks(Metrics.group_progress(prows), |g| Metrics.anchor_filter(g, date))
+			List.keep_oks(Progress.group_progress(prows), |g| Progress.anchor_filter(g, date))
 				.keep_if(
 					|g| {
 						# a name group whose EVERY anchor-date row is claimed by a surviving
@@ -1582,18 +1589,18 @@ ReportSessions :: [].{
 		labeled = List.concat(structure_groups, name_labeled)
 		# choose each group's lens, keep only rows it can score; drop unscorable groups
 		keep_scored = |lens, g| {
-			kept = List.keep_if(g.rows, |r| Metrics.lens_score(lens, r).is_ok())
+			kept = List.keep_if(g.rows, |r| Progress.lens_score(lens, r).is_ok())
 			# Asked per GROUP, against the anchor ROW itself — not "is some row on that date
 			# still here". anchor_filter picks the FIRST row on the date, so two same-name
 			# sessions on one day mean a dropped anchor can hide behind its surviving twin.
 			anchor_ok =
 				match List.find_first(g.rows, |r| r.date == date) {
-					Ok(a) => Metrics.lens_score(lens, a).is_ok()
+					Ok(a) => Progress.lens_score(lens, a).is_ok()
 					Err(_) => False
 				}
 			# `all_days` is every session in the group BEFORE the lens filter, so the gap
 			# marker can be folded over the real chronology rather than over what survived.
-			all_days = List.keep_oks(g.rows, |r| Metrics.date_str_to_days(r.date))
+			all_days = List.keep_oks(g.rows, |r| Dates.date_str_to_days(r.date))
 			# `hidden` counts everything the reader cannot see, from BOTH gates. Counting
 			# `g.rows - kept` measured only the lens filter, and `g.rows` is already
 			# scope-truncated — so a group scoped from 29 rows to 1 reported `hidden: 0` and
@@ -1605,7 +1612,7 @@ ReportSessions :: [].{
 			# causes) retired with #286. Once an unscorable row RENDERS, the two causes are
 			# two different outcomes: a scope drop is hidden, a lens drop is shown without a
 			# score, so one sentence counting them together is wrong about the half the
-			# reader can see. The lens wording lives in `Metrics.lens_needs`, called with the
+			# reader can see. The lens wording lives in `Progress.lens_needs`, called with the
 			# count it describes. The PAYLOAD is untouched: `sessions[]` still holds only
 			# scored rows, so `hidden`/`hidden_lens`/`hidden_scope` mean what they meant.
 			hidden = scope_dropped + lens_dropped
@@ -1620,7 +1627,7 @@ ReportSessions :: [].{
 		scored = List.keep_oks(
 			labeled,
 			|g|
-				match Metrics.progress_lens(g.rows) {
+				match Progress.progress_lens(g.rows) {
 					Ef => keep_scored(Ef, g)
 					SpeedHr => keep_scored(SpeedHr, g)
 					Rpe => keep_scored(Rpe, g)
@@ -1706,7 +1713,7 @@ ReportSessions :: [].{
 							|r| {
 								date: r.date,
 								sport: r.sport,
-								score: Metrics.lens_score(g.lens, r).ok_or(0.0),
+								score: Progress.lens_score(g.lens, r).ok_or(0.0),
 								np_w: r.np_w,
 								avg_hr: r.avg_hr,
 								avg_hr_scored: r.avg_hr_scored,

@@ -16,7 +16,7 @@ Load :: [].{
 	# The discrete factor for time constant tau is a = 1 - e^(-1/tau), not 1/tau:
 	# 1/tau delivers effective constants of 41.7 and 6.5 days and runs transients
 	# fast while the steady state is identical. The values are literals because
-	# F64 has no `.exp()` on this compiler; the engine's Metrics expects pin each
+	# F64 has no `.exp()` on this compiler; the engine's Fitness expects pin each
 	# against its computed exponential.
 	#   ctl_alpha = 1 - e^(-1/42)
 	#   atl_alpha = 1 - e^(-1/7)

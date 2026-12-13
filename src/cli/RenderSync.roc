@@ -1,7 +1,7 @@
 import core.Load
-import Metrics
 import Drain
 import Render
+import Fitness
 
 # The human lines of `sync` and `analyze`: the narration every long step
 # prints on stderr, the note on why a run's drain stopped, sync's one-line
@@ -251,7 +251,7 @@ RenderSync :: [].{
 	today_verdict : [Some(F64), None], [Known(F64), Unknown] -> Str
 	today_verdict = |tsb, delta|
 		match tsb {
-			Some(t) => "→ today: form ${Load.reading(t)}${Render.form_trend_phrase(t, delta)} — ${Metrics.form_label(t)}"
+			Some(t) => "→ today: form ${Load.reading(t)}${Render.form_trend_phrase(t, delta)} — ${Fitness.form_label(t)}"
 			None => ""
 		}
 

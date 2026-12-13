@@ -1,8 +1,8 @@
 import core.Fmt
 import core.Units
 import core.Weather
-import Metrics
 import Render
+import Dates
 
 # The human screens of the forecast (ADR 0023): `weather`, `weather place`,
 # the forecast lines `plan` prints, and `doctor`'s weather line.
@@ -123,7 +123,7 @@ RenderWeather :: [].{
 				[],
 				|acc, d|
 					match acc {
-						[last, .. as rest] if last.reason == d.absent_reason and Metrics.date_str_to_days(d.date) == Metrics.date_str_to_days(last.to).map_ok(|n| n + 1) => List.prepend(rest, { ..last, to: d.date })
+						[last, .. as rest] if last.reason == d.absent_reason and Dates.date_str_to_days(d.date) == Dates.date_str_to_days(last.to).map_ok(|n| n + 1) => List.prepend(rest, { ..last, to: d.date })
 						_ => List.prepend(acc, { from: d.date, to: d.date, reason: d.absent_reason })
 					},
 			),

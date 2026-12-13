@@ -5,6 +5,10 @@ import core.Load
 import Metrics
 import WorkRest
 import Render
+import Dates
+import Scoring
+import Curves
+import Progress
 
 # The human screens of sessions: `activity`'s interval, pace-best and work
 # lines, `reps`, `progress` and `compare`, and the words for the scoring
@@ -118,11 +122,11 @@ RenderActivity :: [].{
 		}
 	}
 
-	# The `activity` line for a session's pace bests (Metrics.PaceBests): each
+	# The `activity` line for a session's pace bests (Curves.PaceBests): each
 	# best stored, as a pace; read between a sparse recording's samples, the
 	# recording's spacing and the moving time each best covers; a recording
 	# too sparse for a best says so. "" with no best and no reason.
-	pace_bests_line : [Metric, Imperial], Str, Metrics.PaceBests -> Str
+	pace_bests_line : [Metric, Imperial], Str, Curves.PaceBests -> Str
 	pace_bests_line = |units, sport, b| {
 		as_pace = |v| "${Units.sport_pace(units, sport, v)}${(Units.pace_basis(units, sport)).label}"
 		rungs = List.keep_if([("5min", b.s300, b.span300_s), ("10min", b.s600, b.span600_s), ("20min", b.s1200, b.span1200_s)], |(_, v, _)| v > 0.0)
@@ -237,16 +241,16 @@ RenderActivity :: [].{
 	# (power->EF, distance->speed/HR, rated->RPE; RPE is lower-is-better). The last two
 	# parameters are `scope_dropped`/`scope_why`: the caller passes only the rows the
 	# anchor's scope dropped; the lens drops are counted here.
-	progress_section : [Metric, Imperial], Str, List(Metrics.ProgressRow), Str, [Ef, SpeedHr, Rpe], [Asc, Desc], List(I64), U64, Str -> Str
+	progress_section : [Metric, Imperial], Str, List(Progress.ProgressRow), Str, [Ef, SpeedHr, Rpe], [Asc, Desc], List(I64), U64, Str -> Str
 	progress_section = |units, name, rows, asked, lens, sort, all_days, scope_dropped, scope_why| {
-		higher = Metrics.lens_higher_better(lens)
-		sc = |row| Metrics.lens_score(lens, row).ok_or(0.0)
+		higher = Progress.lens_higher_better(lens)
+		sc = |row| Progress.lens_score(lens, row).ok_or(0.0)
 		# `rows` arrives BEFORE the lens gate, so the table can show a session the lens
 		# cannot score rather than deleting it. Everything that reasons about VALUE
 		# — scale, trend, verdict count, last-vs-best — reads `scored_rows`, because
 		# `ok_or(0.0)` would fold a 0 into the mean and squash the bars against a floor no
 		# session reached.
-		scored_rows = List.keep_if(rows, |r| Metrics.lens_score(lens, r).is_ok())
+		scored_rows = List.keep_if(rows, |r| Progress.lens_score(lens, r).is_ok())
 		unscored_n = List.len(rows) - List.len(scored_rows)
 		scores = List.map(scored_rows, sc)
 		max_s = List.fold(scores, 0.0, |acc, s| acc.max(s))
@@ -267,10 +271,10 @@ RenderActivity :: [].{
 			# the same class of lie as a fabricated gap: it reads as a measured worst-ever
 			# session rather than as an absent measurement, and it would sit in the same
 			# column the bars are scaled against.
-			if Metrics.lens_score(lens, row).is_err() {
+			if Progress.lens_score(lens, row).is_err() {
 				"-"
 			} else {
-				n = Metrics.scale_to_blocks(sc(row), worst, best, 12)
+				n = Progress.scale_to_blocks(sc(row), worst, best, 12)
 				"${pfmt(sc(row))} ${Str.repeat("█", n)}"
 			}
 		# The ◀ marker rides on the DATE cell, and headers stay terse (meaning lives in
@@ -325,7 +329,7 @@ RenderActivity :: [].{
 				rows,
 				{ prev: -1000000.I64, cells: [] },
 				|acc, row| {
-					days = Metrics.date_str_to_days(row.date).ok_or(acc.prev)
+					days = Dates.date_str_to_days(row.date).ok_or(acc.prev)
 					# ...against the UNFILTERED series, not the rows that survived the lens. Folding
 					# the gap over the filtered list merges the intervals either side of a dropped ride
 					# and announces a break that did not happen — and the legend prints "a break over N
@@ -336,7 +340,7 @@ RenderActivity :: [].{
 					# lists diverge. N is `gap_days`, shared with the comparison below,
 					# so the printed threshold cannot drift from the tested one.
 					with_gap =
-						if acc.prev > -1000000 and Metrics.max_real_gap(all_days, acc.prev, days) > gap_days {
+						if acc.prev > -1000000 and Progress.max_real_gap(all_days, acc.prev, days) > gap_days {
 							List.append(acc.cells, gap_row)
 						} else {
 							acc.cells
@@ -353,10 +357,10 @@ RenderActivity :: [].{
 			}
 		}
 		table = Render.render_table(headers, body_rows)
-		t = Metrics.trend_ends(scores)
+		t = Progress.trend_ends(scores)
 		# no baseline (an unscorable first session) claims neither direction — it falls
 		# through to "holding steady" rather than inventing a 0% trend
-		trend = Metrics.pct_change(t.early, t.late)
+		trend = Progress.pct_change(t.early, t.late)
 		improved = match trend {
 			Ok(p) => if (higher) (p > 5.0) else (p < -5.0)
 			Err(NoBaseline) => False
@@ -388,7 +392,7 @@ RenderActivity :: [].{
 			if unscored_n == 0 {
 				""
 			} else {
-				"${U64.to_str(unscored_n)} shown unscored: ${Metrics.lens_needs(lens, unscored_n != 1)}"
+				"${U64.to_str(unscored_n)} shown unscored: ${Progress.lens_needs(lens, unscored_n != 1)}"
 			}
 		# ONE parenthetical holding both clauses, not two side by side. Two adjacent parens
 		# read as two afterthoughts about unrelated things, and these are the two halves of
@@ -444,10 +448,10 @@ RenderActivity :: [].{
 
 	# "last vs best" line: the most recent session vs the all-time best FOR THIS LENS
 	# (highest score, or lowest for RPE). Empty when last IS the best, or <2 rows.
-	last_vs_best : List(Metrics.ProgressRow), [Ef, SpeedHr, Rpe] -> Str
+	last_vs_best : List(Progress.ProgressRow), [Ef, SpeedHr, Rpe] -> Str
 	last_vs_best = |rows, lens| {
-		higher = Metrics.lens_higher_better(lens)
-		sc = |row| Metrics.lens_score(lens, row).ok_or(0.0)
+		higher = Progress.lens_higher_better(lens)
+		sc = |row| Progress.lens_score(lens, row).ok_or(0.0)
 		pfmt = |v| match lens {
 			Rpe => Render.fmt0(v)
 			_ => Render.fmt2(v)
@@ -468,7 +472,7 @@ RenderActivity :: [].{
 				} else {
 					# with no baseline there is no gap to state — say nothing rather than
 					# "0% below your best", which reads as "you matched it"
-					match Metrics.pct_change(sc(best), sc(last)) {
+					match Progress.pct_change(sc(best), sc(last)) {
 						Err(_) => ""
 						Ok(g) => {
 							word = if (higher) "below your best" else "above your easiest"
@@ -501,7 +505,7 @@ RenderActivity :: [].{
 		# the number shown, it is exact over the WHOLE matched set, not just
 		# the visible rows. When every visible row conforms there may be more
 		# below the cap, hence the "≥".
-		conforming = (List.len(List.keep_if(p.sessions, |s| Metrics.is_uniform_reps(s.min_dur_s, s.max_dur_s)))).to_i64_wrap()
+		conforming = (List.len(List.keep_if(p.sessions, |s| Progress.is_uniform_reps(s.min_dur_s, s.max_dur_s)))).to_i64_wrap()
 		atleast = if (conforming == shown and p.matched_total > shown) "≥" else ""
 		# the NOUN follows how many were matched, the VERB how many conform:
 		# "1 of 8 matched sessions is itself" -- pluralizing both gives
@@ -566,14 +570,14 @@ RenderActivity :: [].{
 		else if (m == "weighted_watts") "Strava's weighted power"
 		else if (m == "avg_watts") "average power"
 		else if (m == "rtss") "pace"
-		else if (m == Metrics.erg_load_model) "erg pace as Concept2 watts"
-		else if (m == Metrics.erg_unverified_load_model) "erg power, scale unverified"
+		else if (m == Scoring.erg_load_model) "erg pace as Concept2 watts"
+		else if (m == Scoring.erg_unverified_load_model) "erg power, scale unverified"
 		else if (m == "hr_zones") "time in heart-rate zones"
 		else if (m == "hr_avg") "average heart rate"
 		else if (m == "session_rpe") "your rating (session-RPE)"
 		else if (m == "relative_effort") "Strava's relative effort"
-		else if (m == Metrics.imputed_load_model) "your median for the sport"
-		else if (m == Metrics.calibrated_load_model) "heart rate scaled by your ratings"
+		else if (m == Scoring.imputed_load_model) "your median for the sport"
+		else if (m == Scoring.calibrated_load_model) "heart rate scaled by your ratings"
 		else if (m == "none") "not scored"
 		else if (Str.starts_with(m, "unknown")) "unknown"
 		else m
@@ -587,7 +591,7 @@ RenderActivity :: [].{
 	session_load_text = |load, load_model| {
 		if load < 1.0 {
 			"no usable data"
-		} else if List.contains(Metrics.tss_load_models, load_model) {
+		} else if List.contains(Scoring.tss_load_models, load_model) {
 			"${Render.fmt0(load)} TSS"
 		} else {
 			"${Render.fmt0(load)} load"
@@ -601,7 +605,7 @@ RenderActivity :: [].{
 	compare_verdict : F64, F64, F64, Str -> Str
 	compare_verdict = |prior_tss, cur_tss, ctl_d, lab| {
 		load_word =
-			match Metrics.pct_change(prior_tss, cur_tss) {
+			match Progress.pct_change(prior_tss, cur_tss) {
 				Err(NoBaseline) =>
 					if cur_tss > 0.0 {
 						"load resumed (${Render.fmt0(cur_tss)} load vs none the prior ${lab})"
@@ -694,7 +698,7 @@ expect RenderActivity.progress_group_label(Imperial, "Morning Ride", SimilarDist
 # `d - p` path.
 expect {
 	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
-	dayof = |x| Metrics.date_str_to_days(x).ok_or(0)
+	dayof = |x| Dates.date_str_to_days(x).ok_or(0)
 	s = RenderActivity.progress_section(Metric, "X", [pr("2025-01-01", 1.5), pr("2025-08-01", 1.2)], "2025-08-01", Ef, Asc, [dayof("2025-01-01"), dayof("2025-08-01")], 0, "a different distance for this workout")
 	marks = List.len(Str.split_on(s, "···")) - 1
 	marks == 8 and Str.contains(s, "2025-08-01 ◀") and Str.contains(s, "below your best") and Str.contains(s, "declining")
@@ -718,7 +722,7 @@ expect {
 	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	rendered = [pr("2025-10-05", 1.5), pr("2026-01-16", 1.6)]
 	# the dropped 2025-12-06 ride is present in all_days and absent from the rows
-	dayof = |x| Metrics.date_str_to_days(x).ok_or(0)
+	dayof = |x| Dates.date_str_to_days(x).ok_or(0)
 	with_dropped = RenderActivity.progress_section(Metric, "X", rendered, "2026-01-16", Ef, Asc, [dayof("2025-10-05"), dayof("2025-12-06"), dayof("2026-01-16")], 1, "a different distance for this workout")
 	# ...and with nothing dropped, the same two rows ARE 103 days apart and DO get a marker
 	without = RenderActivity.progress_section(Metric, "X", rendered, "2026-01-16", Ef, Asc, [dayof("2025-10-05"), dayof("2026-01-16")], 0, "a different distance for this workout")
@@ -735,7 +739,7 @@ expect {
 expect {
 	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	rows = [pr("2025-10-05", 1.5), pr("2026-01-16", 1.6)]
-	dayof = |x| Metrics.date_str_to_days(x).ok_or(0)
+	dayof = |x| Dates.date_str_to_days(x).ok_or(0)
 	hid = RenderActivity.progress_section(Metric, "X", rows, "2026-01-16", Ef, Asc, [dayof("2025-10-05"), dayof("2025-12-06"), dayof("2026-01-16")], 1, "a different distance for this workout")
 	none = RenderActivity.progress_section(Metric, "X", rows, "2026-01-16", Ef, Asc, [dayof("2025-10-05"), dayof("2026-01-16")], 0, "a different distance for this workout")
 	Str.contains(hid, "2 sessions (1 hidden: a different distance for this workout)") and Str.contains(none, "2 sessions —")
@@ -1099,12 +1103,12 @@ expect {
 	stored = { s300: 2.5, s600: 2.5, s1200: 2.4, span300_s: 300, span600_s: 600, span1200_s: 1200, spacing_s: 1 }
 	sparse = { s300: 2.5, s600: 2.5, s1200: 2.4, span300_s: 309, span600_s: 608, span1200_s: 1209, spacing_s: 12 }
 	none = { s300: 0.0, s600: 0.0, s1200: 0.0, span300_s: 0, span600_s: 0, span1200_s: 0, spacing_s: 45 }
-	RenderActivity.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", stored)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km"
-		and RenderActivity.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", sparse)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km · read between samples 12 s apart, over 5:09, 10:08, 20:09"
-		and RenderActivity.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", { ..sparse, s1200: 0.0, span1200_s: 0 })) == "5min 6:40/km · 10min 6:40/km · read between samples 12 s apart, over 5:09, 10:08"
-		and RenderActivity.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", none)) == "no best: samples 45 s apart, past the 30 s a best bridges"
-		and RenderActivity.pace_bests_line(Metric, "Swim", Metrics.pace_bests_view("Swim", none)) == ""
-		and RenderActivity.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", { ..none, spacing_s: 1 })) == ""
-		and !(Metrics.pace_bests_view("Swim", sparse).between_samples)
-		and !(Metrics.has_coaching_language(RenderActivity.pace_bests_line(Metric, "Run", Metrics.pace_bests_view("Run", sparse))))
+	RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", stored)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km"
+		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", sparse)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km · read between samples 12 s apart, over 5:09, 10:08, 20:09"
+		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", { ..sparse, s1200: 0.0, span1200_s: 0 })) == "5min 6:40/km · 10min 6:40/km · read between samples 12 s apart, over 5:09, 10:08"
+		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", none)) == "no best: samples 45 s apart, past the 30 s a best bridges"
+		and RenderActivity.pace_bests_line(Metric, "Swim", Curves.pace_bests_view("Swim", none)) == ""
+		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", { ..none, spacing_s: 1 })) == ""
+		and !(Curves.pace_bests_view("Swim", sparse).between_samples)
+		and !(Metrics.has_coaching_language(RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view("Run", sparse))))
 }

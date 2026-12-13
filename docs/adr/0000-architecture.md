@@ -51,8 +51,10 @@ of piled into `app.roc`. `Db.roc` owns SQLite plus the schema and migrations, an
 `Strava.roc` owns the OAuth and sync HTTP. `Analyze`, `Plan` and `Import`, together with
 the report family (`Report.roc` plus `ReportSessions/ReportHealth/ReportSeason`, split by
 read-command family in #196), own their commands, and `app.roc` is a thin argv → dispatch
-shell. Pure logic still lives in its own tested modules, which are `Metrics.roc` for
-training math, `Sports.roc` for the sport vocabulary, `Render.roc` for tables and
+shell. Pure logic still lives in its own tested modules, which are the training-math
+modules by concern (`Scoring`, `Fitness`, `Projection`, `Curves`, `Thresholds`,
+`Intervals`, `Intensity`, `Durability`, `Progress`, `Targets`, `Pace`, `Dates`, and
+`Metrics.roc` for what they share), `Sports.roc` for the sport vocabulary, `Render.roc` for tables and
 formatting, `Command.roc` for turning argv into a typed command, `Config.roc` for key
 policy, and `Csv/Streams/Drain`. `Schema.roc` is pure DDL with no expects. `Output.roc`
 owns the envelope and is effectful.

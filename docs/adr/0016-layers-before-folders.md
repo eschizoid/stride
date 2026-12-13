@@ -31,7 +31,7 @@ A module's layer is a statement about its imports rather than its location.
 | layer | modules | may import |
 |---|---|---|
 | core package | `src/core/` (`Fmt`, `Sports`) | nothing outside itself |
-| engine core | Metrics, Csv, Streams, Config, Drain, Schema, Render | engine core, and the core package |
+| engine core | Metrics and the training-math modules beside it (Scoring, Fitness, Projection, Curves, Thresholds, Intervals, Intensity, Durability, Progress, Targets, Pace, Dates), Csv, Streams, Config, Drain, Schema, Render | engine core, and the core package |
 | io | Db, Strava, Output | the layers above, and io |
 | analytics | Analyze, Plan, Report, ReportHealth, ReportSeason, ReportSessions | the layers above, and analytics |
 | app | main.roc, Command, Import | anything |

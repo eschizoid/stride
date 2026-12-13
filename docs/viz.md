@@ -2298,7 +2298,7 @@ prints the whole row a watt low; rounded, every value matches
 `stride power-curve 90 Ride --json`.
 
 **CP, W′ and r2 come from the engine**, not from a second regression here. The fit
-is `Metrics.hyperbolic_fit`'s job and a copy in the viz would drift from it, so the
+is `Curves.hyperbolic_fit`'s job and a copy in the viz would drift from it, so the
 view runs `stride power-curve --json` directly — no shell between, so the
 window declares that program by name, beside the two it runs for the zone offset
 under the configured timezone (`sh` for `date`, and `powershell` where Windows

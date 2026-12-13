@@ -2217,6 +2217,10 @@ for s in $shapes; do
   # the mock, started in its own folder so the reads it reports start at
   # none. Its host prints the port it bound in its `Listening on` line,
   # which is how a mock bound to port 0 names the one the system gave it.
+  # Its log is created first: a background job opens its own redirect only
+  # once it runs, and the wait below reads the log at once, which under
+  # `set -e` ends the build when the file is not there yet.
+  : > "$fx/mock.log"
   (cd "$fx" && E2E_MODE=mock MOCK_PORT="$port" E2E_FIXTURE_DIR="$fx/strava" E2E_RATE_HEADERS=1 E2E_LIMIT_HEADER=1000,10000 exec "$mock") > "$fx/mock.log" 2>&1 &
   mpid=$!
   waited=0
@@ -2406,7 +2410,7 @@ $hard"
   # hard effort (ADR 0024), none stores a 400 m or 200 m effort and no
   # critical swim speed derives. Those with heart rate score on it; those
   # without are unscored, and doctor, activity and the human doctor screen
-  # say why and what sets one (Metrics.unscored_reason_sql)
+  # say why and what sets one (Thresholds.unscored_reason_sql)
   if [ "$s" = rich ]; then
     swims="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim'")"
     bare="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim' AND avg_hr IS NULL")"

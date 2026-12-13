@@ -6,6 +6,10 @@ import core.ZoneSource
 import Metrics
 import Health
 import Render
+import Dates
+import Targets
+import Fitness
+import Thresholds
 
 # The human screens of where the athlete stands: `summary`, `load`,
 # `season`, `power-curve`, `pace-curve` and `tte`, with the lines that say
@@ -28,7 +32,7 @@ RenderFitness :: [].{
 
 	# The sentence a pace curve carries when a best on it covers more moving
 	# time than its window, which a best read between a sparse recording's
-	# samples does (Metrics.sample_best): each such best and the span it
+	# samples does (Curves.sample_best): each such best and the span it
 	# covers. "" when every best covers its window. The window's curve shows
 	# the same sentence.
 	span_note : List({ dur_s : U64, speed : F64, span_s : I64 }) -> Str
@@ -53,7 +57,7 @@ RenderFitness :: [].{
 				Ok(today) => {
 					# the series is right here, so the trend costs nothing extra — no
 					# payload field and no second query, unlike the summary screen
-					anchor = Metrics.date_str_to_days(today.day).ok_or(0)
+					anchor = Dates.date_str_to_days(today.day).ok_or(0)
 					# DROP unparseable days rather than collapsing them to epoch day 0.
 					# Day 0 is a valid day number, so a collapsed row both truncates the
 					# streak early (the walk hits a "missing" day that is really present)
@@ -62,17 +66,17 @@ RenderFitness :: [].{
 					tsb_series = List.keep_oks(
 						ordered,
 						|d|
-							match Metrics.date_str_to_days(d.day) {
+							match Dates.date_str_to_days(d.day) {
 								Ok(day) => Ok({ day, tsb: d.tsb })
 								Err(_) => Err({})
 							},
 					)
-					trend = Render.form_trend_phrase(today.tsb, Metrics.form_delta_7d(tsb_series, anchor))
+					trend = Render.form_trend_phrase(today.tsb, Fitness.form_delta_7d(tsb_series, anchor))
 					# the streak can only count as far back as the window `load` was asked
 					# for — and now it SAYS so: a streak filling the window renders "N+"
 					# rather than a bare N that reads as a measurement
-					band = Render.band_days_phrase(Metrics.days_in_band(tsb_series, anchor))
-					"→ today: form ${Load.reading(today.tsb)}${trend} — ${Metrics.form_label(today.tsb)}${band}"
+					band = Render.band_days_phrase(Fitness.days_in_band(tsb_series, anchor))
+					"→ today: form ${Load.reading(today.tsb)}${trend} — ${Fitness.form_label(today.tsb)}${band}"
 				}
 				Err(_) => ""
 			}
@@ -81,20 +85,20 @@ RenderFitness :: [].{
 			day_loads = List.map(
 				ordered,
 				|d| {
-					days: Metrics.date_str_to_days(d.day).ok_or(0),
+					days: Dates.date_str_to_days(d.day).ok_or(0),
 					tss: d.tss,
 					ctl: d.ctl,
 					atl: d.atl,
 					tsb: d.tsb,
 				},
 			)
-			weeks = Metrics.weekly_rollup(day_loads)
+			weeks = Fitness.weekly_rollup(day_loads)
 			table = Render.render_table(
 				["week of", "sessions", "load", "fitness at end", "form at end"],
 				List.map(
 					weeks,
 					|w| [
-						Metrics.days_to_date_str(w.week_start),
+						Dates.days_to_date_str(w.week_start),
 						I64.to_str(w.sessions),
 						Render.fmt0(w.tss),
 						Load.reading(w.ctl_end),
@@ -131,7 +135,7 @@ RenderFitness :: [].{
 	}
 
 	# ── why a critical power or speed fit is absent ─────────────────────
-	# What Metrics.gated_fit's status means for the athlete, and what would set
+	# What Curves.gated_fit's status means for the athlete, and what would set
 	# a fit: "" when it is fitted. The payloads that publish a fit carry this
 	# beside the status, and the screens print it. `test_kind` is the test a
 	# session of the sport is marked with (fit_test_kind); any marked session
@@ -144,7 +148,7 @@ RenderFitness :: [].{
 		if status == "too_few_bests" {
 			"fewer than two of the 5-, 10- and 20-minute bests are on record in ${window}; ${set_one}"
 		} else if status == "no_hard_effort" {
-			"fewer than two of the 5-, 10- and 20-minute bests of ${window} come from a hard session (${U64.to_str(Metrics.effort_hard_s // 60)} minutes or more of heart rate above zone 3 in its best 20 minutes) or a session marked as a test, and a session without a heart rate counts only when marked, so they may be easy efforts rather than limits; ${set_one}"
+			"fewer than two of the 5-, 10- and 20-minute bests of ${window} come from a hard session (${U64.to_str(Thresholds.effort_hard_s // 60)} minutes or more of heart rate above zone 3 in its best 20 minutes) or a session marked as a test, and a session without a heart rate counts only when marked, so they may be easy efforts rather than limits; ${set_one}"
 		} else if status == "inconsistent" {
 			"the hard 5- to 20-minute bests of ${window} do not fall on one curve (a longer best at or above a shorter one, or a fall too steep for one athlete); ${set_one}"
 		} else if status == "implausible" {
@@ -278,7 +282,7 @@ RenderFitness :: [].{
 						# Several causes, and they are not interchangeable. Too few rungs is a
 						# DATA gap. Too few rungs from a hard session or a marked test, a D' no
 						# athlete holds, a best above the curve, or an erg whose power fit has
-						# none: the status (Metrics.gated_fit) names each, and `fit_reason` says
+						# none: the status (Curves.gated_fit) names each, and `fit_reason` says
 						# it. Rungs that hold or rise with duration are a curve no athlete
 						# produces, so the model declines rather than fudges. And a curve that
 						# descends so steeply the fitted ceiling lands below zero is refused for
@@ -419,7 +423,7 @@ RenderFitness :: [].{
 					# the tag is reconstructed from the pair the payload carries, the same way the
 					# trend clause is: JSON needs a number, the renderer needs to know whether
 					# that number is exact or a floor
-					"  → form ${Load.reading(s.form_tsb)}${Render.form_trend_phrase(s.form_tsb, if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Metrics.form_label(s.form_tsb)}${Render.band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
+					"  → form ${Load.reading(s.form_tsb)}${Render.form_trend_phrase(s.form_tsb, if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Fitness.form_label(s.form_tsb)}${Render.band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
 					# Numbers, no verdict: the usual sustainable band is the coach's
 					# knowledge, not the engine's. Signed, because a taper reads negative
 					# and clamping that to 0 would hide a deliberate unload. Each number
@@ -635,7 +639,7 @@ RenderFitness :: [].{
 		head = "at ${pace(p.pace_s)} against your critical speed (CS) ${pace(p.cs_pace_s)} (${p.sport} fit, D′ ${Render.fmt0(p.d_prime)} m from ${I64.to_str(p.fit_points)} of the 5/10/20-min speed bests over ${I64.to_str(p.window_days)}d${quality})"
 		record =
 			if p.demonstrated_known {
-				on = " · on record: ${pace(Metrics.pace_s_per_unit(p.demonstrated_speed, p.pace_unit))} for ${Render.hms((p.demonstrated_s).round_to_i64_try().ok_or(0))} in this window"
+				on = " · on record: ${pace(Targets.pace_s_per_unit(p.demonstrated_speed, p.pace_unit))} for ${Render.hms((p.demonstrated_s).round_to_i64_try().ok_or(0))} in this window"
 				if (p.contradicts_model) "${on} — LONGER than the model predicts, so the fit understates this athlete"
 				else on
 			} else {
@@ -675,7 +679,7 @@ expect {
 
 expect {
 	d = |day, tss| { day, held: False, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
-	many = Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, d(Metrics.days_to_date_str(20000 + i), 30.0)))
+	many = Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, d(Dates.days_to_date_str(20000 + i), 30.0)))
 	Str.contains(RenderFitness.load_screen(many), "week of")
 }
 

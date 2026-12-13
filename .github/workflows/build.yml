@@ -90,7 +90,7 @@ jobs:
           done
           # a module that imports a package resolves only through an app, so each
           # run names it with --main, which runs every expect the app reaches
-          for m in Metrics Render RenderSync RenderActivity RenderFitness RenderPlan RenderDoctor RenderWeather Drain Csv Command Config Platform Streams OpenMeteo Strava Strength; do
+          for m in Metrics Dates Pace Intensity Scoring Targets Fitness Projection Curves Durability Progress Intervals Thresholds Render RenderSync RenderActivity RenderFitness RenderPlan RenderDoctor RenderWeather Drain Csv Command Config Platform Streams OpenMeteo Strava Strength; do
             echo "--- roc test --main=src/cli/main.roc src/cli/$m.roc ---"
             roc test --main=src/cli/main.roc "src/cli/$m.roc"
           done
@@ -119,15 +119,17 @@ jobs:
   # The two e2e suites, each in its own job, build the real binary and run
   # against it with a sandboxed HOME and no network. Neither reads what the
   # other writes, and each driver process pins its own check count, so they
-  # run side by side. They run on macOS, where the suites are known green; no
-  # known bug pins them there, so moving them needs a trial run. On Windows
-  # the engine's tests are check-and-test's type-check and expects, and the
-  # Windows-only paths viz-link-windows runs on the command it builds there:
-  # the home rule and the timezone offset read.
+  # run side by side. Each builds the command it tests and reads nothing
+  # another job makes, so both start with the run and wait on no other job;
+  # a failure in check-and-test still fails the run. They run on macOS,
+  # where the suites are known green; no known bug pins them there, so
+  # moving them needs a trial run. On Windows the engine's tests are
+  # check-and-test's type-check and expects, and the Windows-only paths
+  # viz-link-windows runs on the command it builds there: the home rule and
+  # the timezone offset read.
   #
   # The offline suite: tests/e2e.roc's run_all against the built binary.
   e2e:
-    needs: check-and-test
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -152,7 +154,6 @@ jobs:
   # is a fake row in a sandboxed HOME. The recipe builds stride first, through
   # its `build` dependency.
   e2e-sync:
-    needs: check-and-test
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -299,21 +300,20 @@ jobs:
       - name: Build the e2e harness that serves the fake athletes' Strava
         run: roc build tests/e2e.roc --output=e2e --opt=dev --no-cache
 
-      # One viz-shapes job per line below, each building and capturing its
-      # athletes one after another. A job's time is about the sum of its
-      # athletes', so the lines hold about equal sums, and the group with the
-      # beginner also runs tools/viz-pane.sh on her home. Every athlete
+      # One viz-shapes job per line below. A job builds its athletes at once,
+      # each capturing its views as soon as it is built, so a job's time is
+      # about its slowest athlete's: the slowest builds sit on different
+      # lines, and the group with the beginner also runs tools/viz-pane.sh
+      # on her home. Every athlete
       # tools/fake-athletes.sh --list names sits on exactly one line, and a
-      # line holds at most three, the upload steps viz-shapes carries.
+      # line holds at most five, the upload steps viz-shapes carries.
       - name: Group the fake athletes
         id: groups
         run: |
           set -euo pipefail
-          groups='rich strength-only flat
-          rower nopower swimmer
-          phone-runner gaps easy-hr
-          walker easy-swimmer
-          new beginner'
+          groups='rich easy-swimmer new
+          rower nopower swimmer walker flat
+          phone-runner gaps easy-hr beginner strength-only'
           listed="$(sh tools/fake-athletes.sh --list | LC_ALL=C sort)"
           grouped="$(printf '%s\n' $groups | LC_ALL=C sort)"
           [ -n "$listed" ] || { echo "::error::tools/fake-athletes.sh --list named no athlete"; exit 1; }
@@ -324,8 +324,8 @@ jobs:
           }
           json="$(printf '%s\n' "$groups" | sed 's/^ *//' |
             jq -cR 'split(" ") as $a | {name: ., athletes: $a, pane: ($a | index("beginner") != null)}' | jq -cs .)"
-          [ "$(jq '[.[] | .athletes | length] | max' <<<"$json")" -le 3 ] ||
-            { echo "::error::a viz-shapes group holds more than the three athletes its upload steps name"; exit 1; }
+          [ "$(jq '[.[] | .athletes | length] | max' <<<"$json")" -le 5 ] ||
+            { echo "::error::a viz-shapes group holds more than the five athletes its upload steps name"; exit 1; }
           echo "groups=$json" >> "$GITHUB_OUTPUT"
           echo "fake athlete groups: $json"
 
@@ -468,18 +468,21 @@ jobs:
           bash tools/install-check.sh local dist
 
   # One job per group of fake athletes viz-build-linux names, each from
-  # viz-build-linux's binaries and viz-helper-linux's helper: each athlete is
-  # synced by the package's own command from the e2e mock serving its shape
-  # on a loopback port (the nopower one by the 0.29.0 release, so the window
-  # meets an older schema), then the packaged window is started on it under a
-  # virtual display, and the form board, both weeks modes, every career page
-  # and the lifts tab are captured through the bus; a directive that does not
-  # close applied with a fresh PNG fails it. The athletes share nothing, so
-  # no athlete reads another's, and one that fails to build or capture leaves
-  # the rest of its group running. Each athlete's captures upload as
-  # viz-shapes-<athlete>, and every failure names the athlete. The group with
-  # the beginner also runs tools/viz-pane.sh on her freshly built home, before
-  # the captures use it, and uploads what it captured as viz-pane.
+  # viz-build-linux's binaries and viz-helper-linux's helper. Every athlete
+  # of the group starts at once: it is synced by the package's own command
+  # from an e2e mock of its own serving its shape on a free loopback port
+  # (the nopower one by the 0.29.0 release, so the window meets an older
+  # schema), then the packaged window is started on it under a virtual
+  # display of its own, and the form board, both weeks modes, every career
+  # page and the lifts tab are captured through the bus; a directive that
+  # does not close applied with a fresh PNG fails it. The athletes share
+  # nothing, so no athlete reads another's, and one that fails to build or
+  # capture leaves the rest of its group running. Each athlete's output is
+  # kept apart and printed under its name, its captures upload as
+  # viz-shapes-<athlete>, and every failure names the athlete. The group
+  # with the beginner keeps a copy of her home as it was built, before her
+  # captures open it, runs tools/viz-pane.sh on that copy, and uploads what
+  # it captured as viz-pane.
   viz-shapes:
     name: viz-shapes (${{ matrix.group.name }})
     needs: [viz-build-linux, viz-helper-linux]
@@ -522,30 +525,60 @@ jobs:
           tar -xzf viz-linux-helper.tar.gz
           bash tools/package-viz.sh linux package stride-viz-linux stride-cli-linux-x86_64 stride-term
 
-      - name: Build the fake athletes
-        id: build
+      # Each athlete runs in the background with its output in its own log,
+      # printed under its name once every athlete is done. Each takes its
+      # own display number, since two xvfb-run -a started together can pick
+      # the same one. LIBGL_ALWAYS_SOFTWARE keeps Mesa on llvmpipe.
+      - name: Build each fake athlete and capture the views it draws, every athlete at once
         env:
           GH_TOKEN: ${{ github.token }}
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           set -uo pipefail
           gh release download v0.29.0 -p stride-cli-linux-x86_64 -O stride-0.29.0 || exit 1
           chmod +x stride-0.29.0
-          built=""
+          mkdir -p shapes-logs
+          # one athlete: its build, then its captures on display $2; the
+          # last line of its .status file is 0, or what did not happen
+          athlete() {
+            local t0 t1
+            t0="$(date +%s)"
+            sh tools/fake-athletes.sh ./stage/stride-app/bin/stride ./e2e shapes-homes --old ./stride-0.29.0 "$1" ||
+              { echo "the $1 athlete did not build"; return 1; }
+            t1="$(date +%s)"
+            if [ "$1" = beginner ]; then
+              command cp -R shapes-homes/beginner pane-home || { echo "the beginner's home did not copy for the pane check"; return 1; }
+            fi
+            xvfb-run -n "$2" -s '-screen 0 1920x1080x24' bash tools/viz-shapes.sh ./stage/stride-app/stride-app shapes-homes shapes-captures 0,1,6,7,8,9,14 "$1" ||
+              { echo "a view of the $1 athlete did not capture"; return 1; }
+            echo "the $1 athlete built in $((t1 - t0)) s and captured in $(($(date +%s) - t1)) s"
+          }
+          display=100
+          for a in $ATHLETES; do
+            ( athlete "$a" "$display" > "shapes-logs/$a.log" 2>&1
+              s=$?
+              { tail -n 1 "shapes-logs/$a.log"; echo "$s"; } > "shapes-logs/$a.status" ) &
+            display=$((display + 1))
+          done
+          wait
           failed=""
           for a in $ATHLETES; do
-            if sh tools/fake-athletes.sh ./stage/stride-app/bin/stride ./e2e shapes-homes --old ./stride-0.29.0 "$a"; then
-              built="$built $a"
+            echo "::group::fake athlete $a"
+            cat "shapes-logs/$a.log"
+            echo "::endgroup::"
+            if [ "$(tail -n 1 "shapes-logs/$a.status" 2>/dev/null)" = 0 ]; then
+              head -n 1 "shapes-logs/$a.status"
             else
-              echo "::error title=fake athlete $a::the $a athlete did not build"
+              echo "::error title=fake athlete $a::$(head -n 1 "shapes-logs/$a.status" 2>/dev/null)"
               failed="$failed $a"
             fi
           done
-          echo "built=${built# }" >> "$GITHUB_OUTPUT"
           [ -z "$failed" ]
 
       # The window, hidden, beside the open coach panel at the default split
-      # and the narrowest; ffmpeg reads the captures' pixels.
-      # LIBGL_ALWAYS_SOFTWARE keeps Mesa on llvmpipe.
+      # and the narrowest, on the copy of the beginner's home taken as she
+      # was built; ffmpeg reads the captures' pixels. LIBGL_ALWAYS_SOFTWARE
+      # keeps Mesa on llvmpipe.
       - name: Keep every view to its pane beside the coach panel
         if: ${{ !cancelled() && matrix.group.pane }}
         env:
@@ -553,7 +586,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get install -y -qq ffmpeg
-          xvfb-run -a -s '-screen 0 1920x1080x24' sh tools/viz-pane.sh ./stride-cli-linux-x86_64 ./stride-viz-linux shapes-homes/beginner pane-captures
+          xvfb-run -a -s '-screen 0 1920x1080x24' sh tools/viz-pane.sh ./stride-cli-linux-x86_64 ./stride-viz-linux pane-home pane-captures
 
       - name: Upload the pane captures
         if: ${{ !cancelled() && matrix.group.pane }}
@@ -562,21 +595,6 @@ jobs:
           name: viz-pane
           path: pane-captures
           if-no-files-found: error
-
-      # LIBGL_ALWAYS_SOFTWARE keeps Mesa on llvmpipe
-      - name: Capture the views each fake athlete draws
-        if: ${{ !cancelled() && steps.build.outputs.built != '' }}
-        env:
-          LIBGL_ALWAYS_SOFTWARE: "1"
-          BUILT: ${{ steps.build.outputs.built }}
-        run: |
-          set -uo pipefail
-          failed=""
-          for a in $BUILT; do
-            xvfb-run -a -s '-screen 0 1920x1080x24' bash tools/viz-shapes.sh ./stage/stride-app/stride-app shapes-homes shapes-captures 0,1,6,7,8,9,14 "$a" ||
-              { echo "::error title=fake athlete $a::a view of the $a athlete did not capture"; failed="$failed $a"; }
-          done
-          [ -z "$failed" ]
 
       # one step per athlete, as many as viz-build-linux allows a group
       - name: Upload the captures of ${{ matrix.group.athletes[0] }}
@@ -601,6 +619,22 @@ jobs:
         with:
           name: viz-shapes-${{ matrix.group.athletes[2] }}
           path: shapes-captures/${{ matrix.group.athletes[2] }}
+          if-no-files-found: error
+
+      - name: Upload the captures of ${{ matrix.group.athletes[3] }}
+        if: ${{ !cancelled() && matrix.group.athletes[3] }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: viz-shapes-${{ matrix.group.athletes[3] }}
+          path: shapes-captures/${{ matrix.group.athletes[3] }}
+          if-no-files-found: error
+
+      - name: Upload the captures of ${{ matrix.group.athletes[4] }}
+        if: ${{ !cancelled() && matrix.group.athletes[4] }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: viz-shapes-${{ matrix.group.athletes[4] }}
+          path: shapes-captures/${{ matrix.group.athletes[4] }}
           if-no-files-found: error
 
   # The window cannot be looked at on a runner, so CI links it, which proves the

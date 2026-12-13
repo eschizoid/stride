@@ -4,7 +4,16 @@ import Strava
 import Sql
 import pf.Stdout
 import pf.Path
+import Curves
+import Dates
+import Durability
+import Fitness
+import Intensity
+import Intervals
 import Metrics
+import Pace
+import Scoring
+import Thresholds
 import core.Laps
 import core.Series
 import core.Sports
@@ -83,7 +92,7 @@ Analyze :: [].{
 						form_tsb,
 						# stable band id; "" when TSB itself is unknown — an id derived
 						# from a placeholder 0.0 would claim a band nobody measured
-						form_state: if (tsb_known) Metrics.form_state(form_tsb) else "",
+						form_state: if (tsb_known) Fitness.form_state(form_tsb) else "",
 						form_delta_7d: match form.delta {
 							Known(d) => d
 							Unknown => 0.0
@@ -161,7 +170,7 @@ Analyze :: [].{
 		}
 		# CAPTURED, and the bar's line closed before it is unwrapped, so an error
 		# propagating out of the passes is not printed on top of a half-drawn frame
-		cap = Metrics.rescore_cap((activities).max(0).to_u64_wrap())
+		cap = Scoring.rescore_cap((activities).max(0).to_u64_wrap())
 		passes = settle_erg_scales!(path, zb, cap, goal, converge_metrics!(path, zb, cap, { scores: 0, scored: Dict.empty(), failed: [] }, goal), erg_rescale_rounds)
 		_ = if goal > 0 {
 			Output.narrate_done!({})?
@@ -177,7 +186,7 @@ Analyze :: [].{
 	# would not decode
 	Passes : { scores : U64, scored : Dict(I64, {}), failed : List(I64) }
 
-	# An erg row's scale reads other rows' ratios (Metrics.erg_scale), which a
+	# An erg row's scale reads other rows' ratios (Scoring.erg_scale), which a
 	# pass may store after the row was scored, so once the passes settle every
 	# erg row whose stored scale is not the one its nearest rows now give is
 	# marked for rescoring and the passes run again. Ratios are read from a
@@ -201,7 +210,7 @@ Analyze :: [].{
 		}
 
 	# marks every erg row whose stored erg_scale differs from the one the
-	# stored ratios give it now, or whose unverified label (Metrics.erg_kind)
+	# stored ratios give it now, or whose unverified label (Scoring.erg_kind)
 	# no longer matches whether rows with a speed series exist, through the
 	# metrics_rev the recompute compares; returns how many it marked. A row
 	# the label would cover but no power rung scored carries none, so it is
@@ -213,7 +222,7 @@ Analyze :: [].{
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT m.activity_id AS id,
-				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
+				\\       CASE WHEN ${Dates.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
 				\\       CAST(COALESCE(m.erg_scale, 0) AS REAL) AS stored_scale,
 				\\       COALESCE(CAST(m.load_model AS TEXT), '') AS stored_model,
 				\\       CASE WHEN EXISTS (SELECT 1 FROM streams s WHERE s.activity_id = a.id AND (CASE WHEN json_valid(CAST(s.raw_json AS TEXT)) THEN json_type(CAST(s.raw_json AS TEXT), '$.distance') END) IS NOT NULL) THEN 1 ELSE 0 END AS has_speed,
@@ -234,11 +243,11 @@ Analyze :: [].{
 		})?
 		powered = ["power_stream", "weighted_watts", "avg_watts"]
 		label_stale = |r| {
-			want = Metrics.erg_scale_at(ratios, r.at)
-			kind = Metrics.erg_kind({ has_watts: r.has_watts, has_speed: r.has_speed, scale_known: want > 0.0, speed_rows })
-			if (kind == Unverified) List.contains(powered, r.model) else r.model == Metrics.erg_unverified_load_model
+			want = Scoring.erg_scale_at(ratios, r.at)
+			kind = Scoring.erg_kind({ has_watts: r.has_watts, has_speed: r.has_speed, scale_known: want > 0.0, speed_rows })
+			if (kind == Unverified) List.contains(powered, r.model) else r.model == Scoring.erg_unverified_load_model
 		}
-		stale = List.keep_if(rows, |r| (Metrics.erg_scale_at(ratios, r.at) - r.s).abs() > 0.000000001 or label_stale(r))
+		stale = List.keep_if(rows, |r| (Scoring.erg_scale_at(ratios, r.at) - r.s).abs() > 0.000000001 or label_stale(r))
 		if List.is_empty(stale) {
 			Ok(0)
 		} else {
@@ -285,7 +294,7 @@ Analyze :: [].{
 		dated_form_rows = List.keep_oks(
 			form_rows,
 			|r|
-				match Metrics.date_str_to_days(r.day) {
+				match Dates.date_str_to_days(r.day) {
 					Ok(day) => Ok({ day, tsb: r.tsb })
 					Err(_) => Err({})
 				},
@@ -294,11 +303,11 @@ Analyze :: [].{
 		match List.first(form_rows) {
 			Err(_) => Ok({ tsb: None, delta: Unknown })
 			Ok(latest) =>
-				match Metrics.date_str_to_days(latest.day) {
+				match Dates.date_str_to_days(latest.day) {
 					# an unparseable anchor is not an anchor — no comparison is
 					# possible, and Unknown is the honest report
 					Err(_) => Ok({ tsb: Some(latest.tsb), delta: Unknown })
-					Ok(anchor) => Ok({ tsb: Some(latest.tsb), delta: Metrics.form_delta_7d(dated_form_rows, anchor) })
+					Ok(anchor) => Ok({ tsb: Some(latest.tsb), delta: Fitness.form_delta_7d(dated_form_rows, anchor) })
 				}
 		}
 	}
@@ -324,7 +333,7 @@ Analyze :: [].{
 		match Db.config_opt!(path, key)? {
 			NotFound => Err(MissingConfig)
 			Found(s) =>
-				match Metrics.arg_f64(s) {
+				match Dates.arg_f64(s) {
 					Ok(v) => Ok(v)
 					Err(_) => Err(UnreadableConfig(key, s))
 
@@ -379,7 +388,7 @@ Analyze :: [].{
 	# Within one run only the derived thresholds can move: zones, metrics_rev and
 	# every activity input are fixed. Rows are scored oldest first, so a row is
 	# rescored when a session in its own threshold window gains a best, which a
-	# converging history does a few times per row. `cap` (Metrics.rescore_cap) is
+	# converging history does a few times per row. `cap` (Scoring.rescore_cap) is
 	# far above that; a run that reaches it is rows invalidating each other
 	# without end, and it stops with `converged: False` for the caller to report
 	# as the bug it is, rather than spinning or stopping silently.
@@ -405,7 +414,7 @@ Analyze :: [].{
 		} else {
 			{}
 		}
-		match Metrics.converge_step({ pass: r.computed, total: total.scores, cap }) {
+		match Scoring.converge_step({ pass: r.computed, total: total.scores, cap }) {
 			Settled => Ok({ scores: total.scores, scored: total.scored, failed: total.failed, converged: True })
 			Runaway => Ok({ scores: total.scores, scored: total.scored, failed: total.failed, converged: False })
 			Again => converge_metrics!(path, zb, cap, total, goal)
@@ -446,7 +455,7 @@ Analyze :: [].{
 				\\       CAST(a.weighted_avg_watts AS REAL) AS waw, CAST(r.rpe AS REAL) AS rpe, CAST(s.raw_json AS TEXT) AS raw,
 				\\       COALESCE(a.device_watts, 1) AS dw,
 				\\       CAST(ROUND(${period_ftp_sql}) AS REAL) AS pftp,
-				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
+				\\       CASE WHEN ${Dates.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
 				\\       CAST(ROUND((${period_threshold_sql}) * 1000) AS REAL) / 1000.0 AS pthr,
 				\\       ${inputs_select_sql}
 				\\FROM activities a
@@ -454,7 +463,7 @@ Analyze :: [].{
 				\\LEFT JOIN ratings r ON r.activity_id = a.id
 				\\LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\${pending_where(zones_case)}
-				\\ORDER BY ${Metrics.rank_ts_sql("a.start_local", Asc)}, a.id LIMIT 64
+				\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Asc)}, a.id LIMIT 64
 			,
 			bindings: [
 				{ name: ":rev", value: Integer(metrics_rev) },
@@ -493,7 +502,7 @@ Analyze :: [].{
 		speed_rows = Db.erg_speed_rows_exist!(path)?
 		process_rows!(path, zb, cfg, { ratios, speed_rows }, rows, { computed: 0, ids: [], failed: [] })
 	}
-	process_rows! : Str, Metrics.ZoneBounds, List((Str, Str)), { ratios : List(Metrics.ErgRatioRow), speed_rows : Bool }, List(ActivityRow), { computed : U64, ids : List(I64), failed : List(I64) } => Try({ computed : U64, ids : List(I64), failed : List(I64) }, _)
+	process_rows! : Str, Metrics.ZoneBounds, List((Str, Str)), { ratios : List(Scoring.ErgRatioRow), speed_rows : Bool }, List(ActivityRow), { computed : U64, ids : List(I64), failed : List(I64) } => Try({ computed : U64, ids : List(I64), failed : List(I64) }, _)
 	process_rows! = |path, zb, cfg, erg_ctx, rows, acc|
 		match rows {
 			[] => Ok(acc)
@@ -556,7 +565,7 @@ Analyze :: [].{
 	# session with a best, so NULLIF keeps it out of the count as it is out of the
 	# MAX's meaning; the pace twin reads its speeds the same way.
 	# Each arm derives only from a window that holds threshold evidence (ADR 0024,
-	# Metrics.threshold_evidence_sql): at least one session whose heart rate judged
+	# Thresholds.threshold_evidence_sql): at least one session whose heart rate judged
 	# its best hard, or no judged session at all; with evidence the MAX is over every
 	# best, as it always was. A trailing window holding two bests and no evidence
 	# yields 0 rather than NULL, so the COALESCE stops there and the power rungs
@@ -579,7 +588,7 @@ Analyze :: [].{
 	# doctor counts as refused is one the derivation refused.
 	trailing_ftp_sql : Str
 	trailing_ftp_sql =
-		\\(SELECT CASE WHEN COUNT(NULLIF(m2.best_20min_w, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("m2.best_20min_w", "m2.best_20min_z4_s")} THEN MAX(m2.best_20min_w) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN COUNT(NULLIF(m2.best_20min_w, 0)) < 2 THEN NULL WHEN ${Thresholds.threshold_evidence_sql("m2.best_20min_w", "m2.best_20min_z4_s")} THEN MAX(m2.best_20min_w) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics m2 JOIN activities a2 ON a2.id = m2.activity_id
 		\\          WHERE a2.sport_family = a.sport_family AND ${Sports.on_water_sql("a2")} = ${Sports.on_water_sql("a")}
 		\\            AND a2.start_local <= a.start_local
@@ -587,7 +596,7 @@ Analyze :: [].{
 
 	cold_ftp_sql : Str
 	cold_ftp_sql =
-		\\(SELECT CASE WHEN COUNT(NULLIF(m3.best_20min_w, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("m3.best_20min_w", "m3.best_20min_z4_s")} THEN MAX(m3.best_20min_w) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN COUNT(NULLIF(m3.best_20min_w, 0)) < 2 THEN NULL WHEN ${Thresholds.threshold_evidence_sql("m3.best_20min_w", "m3.best_20min_z4_s")} THEN MAX(m3.best_20min_w) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics m3 JOIN activities a3 ON a3.id = m3.activity_id
 		\\          WHERE a3.sport_family = a.sport_family AND ${Sports.on_water_sql("a3")} = ${Sports.on_water_sql("a")}
 		\\            AND date(a3.start_local) <= date((SELECT MIN(a4.start_local) FROM activities a4
@@ -601,7 +610,7 @@ Analyze :: [].{
 
 	trailing_threshold_sql : Str
 	trailing_threshold_sql =
-		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Metrics.css_window_sql("t2.best_400m_s", "t2.best_200m_s")} WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t2.best_400m_s", "t2.best_200m_s")} WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.threshold_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t2 JOIN activities b2 ON b2.id = t2.activity_id
 		\\          WHERE b2.sport_type = a.sport_type
 		\\            AND b2.start_local <= a.start_local
@@ -609,7 +618,7 @@ Analyze :: [].{
 
 	cold_threshold_sql : Str
 	cold_threshold_sql =
-		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Metrics.css_window_sql("t3.best_400m_s", "t3.best_200m_s")} WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Metrics.threshold_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} THEN MAX(t3.best_20min_speed) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t3.best_400m_s", "t3.best_200m_s")} WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.threshold_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} THEN MAX(t3.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t3 JOIN activities b3 ON b3.id = t3.activity_id
 		\\          WHERE b3.sport_type = a.sport_type
 		\\            AND date(b3.start_local) <= date((SELECT MIN(b4.start_local) FROM activities b4
@@ -635,7 +644,7 @@ Analyze :: [].{
 	# first 60 days, as power's is. For every sport but swimming the threshold is the
 	# sport's best 20-minute grade-adjusted SPEED × 0.95. For a swim it is critical
 	# swim speed through the window's fastest 400 m and fastest 200 m swum between
-	# rests (Metrics.css_window_sql, ADR 0020's update), since a pool swimmer trains
+	# rests (Thresholds.css_window_sql, ADR 0020's update), since a pool swimmer trains
 	# in sets with rests at the wall and swims no 20 minutes between them.
 	# ONE global number anchored to today would score a 2021 run against 2026 fitness
 	# and — because the window moves whenever a recent metrics row is deleted —
@@ -651,11 +660,11 @@ Analyze :: [].{
 	# Only a window holding threshold evidence derives: for every sport but swimming
 	# by the heart-rate rule derived_ftp_sql states, and for a swim by the covers'
 	# own rule, a fastest 200 m faster per metre than the fastest 400 m
-	# (Metrics.css_window), since no 20-minute window is read for heart rate to judge.
+	# (Thresholds.css_window), since no 20-minute window is read for heart rate to judge.
 	# The threshold in force when an activity happened (ADR 0005, ADR 0020): the
 	# derivation, raised to a marked test's threshold while that test is in force.
 	# A test is in force for the activities of its population dated on or after it
-	# and inside Metrics.test_in_force_days of it; the newest such test wins, so a
+	# and inside Thresholds.test_in_force_days of it; the newest such test wins, so a
 	# later, lower test replaces an earlier one, and the derivation still wins
 	# whenever it is higher. Power pools by sport family and pace by sport type,
 	# the same populations the derivations use, and rows on the water
@@ -670,7 +679,7 @@ Analyze :: [].{
 	# of the derivation it is scored against. An erg (Sports.erg_paced, not on the
 	# water) has no threshold speed of its own here: its one threshold is its FTP,
 	# and analyze stores as its threshold speed the speed whose Concept2 watts are
-	# that FTP (Metrics.concept2_speed), which the recompute WHERE holds to the
+	# that FTP (Scoring.concept2_speed), which the recompute WHERE holds to the
 	# stored FTP.
 	period_ftp_sql : Str
 	period_ftp_sql = "MAX(COALESCE(${test_in_force_sql("power", "sport_family")}, 0), ${derived_ftp_sql})"
@@ -685,7 +694,7 @@ Analyze :: [].{
 	# nothing, the rule the derivation follows by storing no speed best for it
 	test_in_force_sql : Str, Str -> Str
 	test_in_force_sql = |signal, key|
-		"(SELECT tt.value FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id WHERE tt.signal = '${signal}' AND ta.${key} = a.${key} AND ${Sports.on_water_sql("ta")} = ${Sports.on_water_sql("a")} AND (tt.signal <> 'pace' OR ${Sports.speed_counts_sql("ta")}) AND ta.start_local <= a.start_local AND ta.start_local >= date(a.start_local, '-${Metrics.test_in_force_days.to_str()} days') ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1)"
+		"(SELECT tt.value FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id WHERE tt.signal = '${signal}' AND ta.${key} = a.${key} AND ${Sports.on_water_sql("ta")} = ${Sports.on_water_sql("a")} AND (tt.signal <> 'pace' OR ${Sports.speed_counts_sql("ta")}) AND ta.start_local <= a.start_local AND ta.start_local >= date(a.start_local, '-${Thresholds.test_in_force_days.to_str()} days') ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1)"
 
 	derived_threshold_sql : Str
 	derived_threshold_sql =
@@ -764,7 +773,7 @@ Analyze :: [].{
 	pending_where = |zones_case|
 		\\WHERE m.activity_id IS NULL
 		\\      OR CAST(COALESCE(m.ftp_used, 0) AS INTEGER) <> CAST(ROUND(${period_ftp_sql}) AS INTEGER)
-		\\      OR (CASE WHEN ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} THEN ABS(${Metrics.concept2_watts_sql("COALESCE(m.threshold_pace_used, 0)")} * COALESCE(m.erg_scale, 1.0) - COALESCE(m.ftp_used, 0)) > 0.01 ELSE CAST(ROUND(COALESCE(m.threshold_pace_used, 0) * 1000) AS INTEGER) <> CAST(ROUND((${period_threshold_sql}) * 1000) AS INTEGER) END)
+		\\      OR (CASE WHEN ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} THEN ABS(${Scoring.concept2_watts_sql("COALESCE(m.threshold_pace_used, 0)")} * COALESCE(m.erg_scale, 1.0) - COALESCE(m.ftp_used, 0)) > 0.01 ELSE CAST(ROUND(COALESCE(m.threshold_pace_used, 0) * 1000) AS INTEGER) <> CAST(ROUND((${period_threshold_sql}) * 1000) AS INTEGER) END)
 		\\      OR COALESCE(m.zones_used, '') <> (${zones_case})
 		\\      OR COALESCE(m.metrics_rev, 0) <> :rev
 		\\      OR (${inputs_changed_sql})
@@ -806,7 +815,7 @@ Analyze :: [].{
 	load_config! = |path| {
 		pairs = load_config_raw!(path)?
 		bad = List.keep_if(pairs, |pair|
-			Str.starts_with(pair.0, "hr_z") and Metrics.arg_f64(pair.1).is_err())
+			Str.starts_with(pair.0, "hr_z") and Dates.arg_f64(pair.1).is_err())
 		match List.first(bad) {
 			Ok(pair) => Err(UnreadableConfig(pair.0, pair.1))
 			Err(_) => Ok(pairs)
@@ -832,7 +841,7 @@ Analyze :: [].{
 			[] => fallback
 			[pair, .. as rest] =>
 				if (pair.0 == key)
-					match Metrics.arg_f64(pair.1) {
+					match Dates.arg_f64(pair.1) {
 						Ok(v) => v
 						Err(_) => fallback
 					}
@@ -850,10 +859,10 @@ Analyze :: [].{
 			g
 		else
 			{
-				z1_max: cfg_f64(cfg, Metrics.hr_zone_key(1, sport), g.z1_max),
-				z2_max: cfg_f64(cfg, Metrics.hr_zone_key(2, sport), g.z2_max),
-				z3_max: cfg_f64(cfg, Metrics.hr_zone_key(3, sport), g.z3_max),
-				z4_max: cfg_f64(cfg, Metrics.hr_zone_key(4, sport), g.z4_max),
+				z1_max: cfg_f64(cfg, Intensity.hr_zone_key(1, sport), g.z1_max),
+				z2_max: cfg_f64(cfg, Intensity.hr_zone_key(2, sport), g.z2_max),
+				z3_max: cfg_f64(cfg, Intensity.hr_zone_key(3, sport), g.z3_max),
+				z4_max: cfg_f64(cfg, Intensity.hr_zone_key(4, sport), g.z4_max),
 			}
 	# each distinct sport's frozen (sport, zone-signature) pair for the invalidation CASE
 	sport_zone_sigs! : Str, List((Str, Str)), Metrics.ZoneBounds => Try(List((Str, Str)), _)
@@ -891,7 +900,7 @@ Analyze :: [].{
 	}
 	# returns Bool: did the stored stream JSON fail to decode? (surfaced by
 	# analyze). Every stored stream is JSON.
-	compute_one! : Str, Metrics.ZoneBounds, List((Str, Str)), { ratios : List(Metrics.ErgRatioRow), speed_rows : Bool }, ActivityRow => Try(Bool, _)
+	compute_one! : Str, Metrics.ZoneBounds, List((Str, Str)), { ratios : List(Scoring.ErgRatioRow), speed_rows : Bool }, ActivityRow => Try(Bool, _)
 	compute_one! = |path, zb, cfg, erg_ctx, row| {
 		# where the session was recorded, from the trainer flag the list sent
 		# (Sports.setting): whether its speed counts toward its sport type's speed
@@ -914,7 +923,7 @@ Analyze :: [].{
 				Err(_) => []
 			}
 		route = if (row.s_rgps == 0) NoPositions else if (row.s_rgps == 1) Positions else NotStored
-		pool = if (Laps.placed(laps)) Metrics.pool_reading(route, laps, stream_data(streams.time), stream_data(streams.distance)) else Unknown
+		pool = if (Laps.placed(laps)) Intervals.pool_reading(route, laps, stream_data(streams.time), stream_data(streams.distance)) else Unknown
 		# a swim's rests come from its laps; read from its stream they are the
 		# labelled approximation, flagged on the row (ADR 0003)
 		rests_from = if (by_laps) String("laps") else if (Sports.canonical(row.sport) == "Swim") String("stream") else Null
@@ -985,18 +994,18 @@ Analyze :: [].{
 		watts_dropped = watts_total - List.len(watts_pairs)
 		# The recording's own spacing: a held signal, watts and heart rate,
 		# carries each sample to the next across any gap up to the bound its
-		# recording bridges (Metrics.held_bound), and a pace best on a sparse
+		# recording bridges (Curves.held_bound), and a pace best on a sparse
 		# recording is read between samples within the same bound.
 		rec_time = List.keep_if(stream_data(streams.time), |t| t > -99998.0)
-		rec_bound = Metrics.recording_bound(rec_time)
-		held_bound = Metrics.held_bound(row.sport, rec_time)
+		rec_bound = Curves.recording_bound(rec_time)
+		held_bound = Curves.held_bound(row.sport, rec_time)
 		# held pairs: NP wants values, the bests need real seconds to reject pause-spanning windows
 		watts_1s_pairs = Series.resample_1s_pairs_within(watts_pairs, Hold, held_bound)
 		watts_1s = List.map(watts_1s_pairs, |p| p.v)
 
-		zones = if (List.is_empty(hr_pairs)) zero_zones else Metrics.time_in_zones(hr_pairs, row_zb)
+		zones = if (List.is_empty(hr_pairs)) zero_zones else Intensity.time_in_zones(hr_pairs, row_zb)
 
-		np_stream = Metrics.normalized_power(watts_1s)
+		np_stream = Scoring.normalized_power(watts_1s)
 
 		hr_1s_pairs = Series.resample_1s_pairs_within(hr_pairs, Hold, held_bound)
 
@@ -1010,7 +1019,7 @@ Analyze :: [].{
 		# stream, so terrain effects are NOT normalized out; a run without a
 		# barometer lands here and gets the number WITH the disclosure). Rides
 		# never reach the pace/speed arms.
-		decoupling = Metrics.decoupling_pct(decoupling_signal(series, row.sport), hr_pairs, row.s_mt)
+		decoupling = Durability.decoupling_pct(decoupling_signal(series, row.sport), hr_pairs, row.s_mt)
 		graded = !(List.is_empty(graded_triple.time)) or Str.contains(Str.with_ascii_lowercased(row.sport), "swim")
 		decoupling_signal_val =
 			match decoupling {
@@ -1024,12 +1033,12 @@ Analyze :: [].{
 						String("speed")
 			}
 		gas_speeds = List.map(gas_1s_pairs, |p| p.v)
-		ngp_speed = Metrics.normalized_power(gas_speeds)
+		ngp_speed = Scoring.normalized_power(gas_speeds)
 		# An erg row (Sports.erg_paced, not on the water) reads its speed series as
-		# the Concept2 watts it restates (Metrics.erg_watts_pairs drops the seconds
+		# the Concept2 watts it restates (Scoring.erg_watts_pairs drops the seconds
 		# a recording fault holds), times the athlete's erg scale: the median of
 		# measured over Concept2 watts on their nearest rows that record both
-		# (Metrics.erg_scale), 1 with too few, so these watts read on the scale
+		# (Scoring.erg_scale), 1 with too few, so these watts read on the scale
 		# the FTP is measured on. Normalized as power is, that is what the pace
 		# rung scores it by. An erg's power and pace are one quantity, so a row
 		# with no measured watts takes its power bests (the 20-minute best its FTP
@@ -1038,9 +1047,9 @@ Analyze :: [].{
 		# records both stores its own ratio, measured over Concept2 normalized
 		# power, for the scale to read.
 		erg_row = Sports.erg_paced(row.sport) and !water
-		erg_raw = if (erg_row) Metrics.erg_watts_pairs(gas_1s_pairs) else []
-		erg_raw_np = Metrics.normalized_power(List.map(erg_raw, |p| p.v))
-		erg_scale = if (erg_row) Metrics.erg_scale_at(erg_ctx.ratios, row.at) else 0.0
+		erg_raw = if (erg_row) Scoring.erg_watts_pairs(gas_1s_pairs) else []
+		erg_raw_np = Scoring.normalized_power(List.map(erg_raw, |p| p.v))
+		erg_scale = if (erg_row) Scoring.erg_scale_at(erg_ctx.ratios, row.at) else 0.0
 		scale = if (erg_scale > 0.0) erg_scale else 1.0
 		erg_pairs = List.map(erg_raw, |p| { t: p.t, v: p.v * scale })
 		erg_np =
@@ -1054,7 +1063,7 @@ Analyze :: [].{
 				_ => Null
 			}
 		erg_scale_binding = if (erg_scale > 0.0) Real(erg_scale) else Null
-		# How the row reads its watts (Metrics.erg_kind): until the athlete's scale
+		# How the row reads its watts (Scoring.erg_kind): until the athlete's scale
 		# is known, a row with a speed series scores and sets its bests on the
 		# Concept2 watts its pace restates, measured watts or not, and stores no
 		# erg_scale; a row with watts alone, while rows with a speed series exist,
@@ -1063,13 +1072,13 @@ Analyze :: [].{
 		# and a row without them is scaled.
 		erg_kind =
 			if (erg_row)
-				Metrics.erg_kind({ has_watts: !(List.is_empty(watts_pairs)) or row.aw != Null or row.waw != Null, has_speed: !(List.is_empty(erg_raw)), scale_known: erg_scale > 0.0, speed_rows: erg_ctx.speed_rows })
+				Scoring.erg_kind({ has_watts: !(List.is_empty(watts_pairs)) or row.aw != Null or row.waw != Null, has_speed: !(List.is_empty(erg_raw)), scale_known: erg_scale > 0.0, speed_rows: erg_ctx.speed_rows })
 			else
 				Measured
 		erg_formula = erg_kind == Formula
 		erg_unverified = erg_kind == Unverified
 		bests_pairs = if (erg_unverified) [] else if (erg_formula or List.is_empty(watts_1s_pairs)) erg_pairs else watts_1s_pairs
-		best20_win = Metrics.best_window_1s(bests_pairs, 1200)
+		best20_win = Curves.best_window_1s(bests_pairs, 1200)
 		best20 = best20_win.map_ok(|b| b.mean)
 		# power-duration curve: best mean-max power at each ladder duration (5s..60min minus
 		# the 20-min point, which best_20min_w already carries). Stored per activity; the
@@ -1077,27 +1086,27 @@ Analyze :: [].{
 		# 0 = not available (ride shorter than the window) per the numeric-0 invariant. Derive
 		# the stored ladder from the shared constant (drop 1200 — it lives in best_20min_w) so
 		# the columns and the curve command never drift.
-		curve_durations = List.keep_if(Metrics.power_curve_durations, |d| d != 1200)
-		curve = Metrics.mean_max_curve(bests_pairs, curve_durations)
+		curve_durations = List.keep_if(Curves.power_curve_durations, |d| d != 1200)
+		curve = Curves.mean_max_curve(bests_pairs, curve_durations)
 		cw = |i|
 			match List.get(curve, i) {
 				Ok(c) => Real(c.watts)
 				Err(_) => Real(0.0)
 			}
-		brk = if (by_laps) Laps.rest_break_s else Metrics.pace_break_s(row.sport)
+		brk = if (by_laps) Laps.rest_break_s else Pace.pace_break_s(row.sport)
 		# A pace best is read between samples on a sparse recording, else on
-		# the 1 Hz series (Metrics.session_pace_best), and stores the span it
+		# the 1 Hz series (Curves.session_pace_best), and stores the span it
 		# covers beside the recording's median spacing.
 		pace_src = {
 			speed: gas_1s_pairs,
 			triple: pace_triple,
-			sparse: !by_laps and Metrics.reads_between_samples(row.sport, rec_time),
-			rules: { bound: rec_bound, break_s: brk, still_s: Metrics.pace_still_s(row.sport) },
+			sparse: !by_laps and Curves.reads_between_samples(row.sport, rec_time),
+			rules: { bound: rec_bound, break_s: brk, still_s: Pace.pace_still_s(row.sport) },
 		}
-		best20_speed_held = Metrics.session_pace_best(pace_src, 1200)
+		best20_speed_held = Curves.session_pace_best(pace_src, 1200)
 		best20_speed_win = best20_speed_held.map_ok(|b| { mean: b.mean, first_t: b.first_t, last_t: b.last_t })
 		best20_speed = best20_speed_win.map_ok(|b| b.mean)
-		# the session's effort over its best 20-minute window (Metrics.effort_seconds):
+		# the session's effort over its best 20-minute window (Thresholds.effort_seconds):
 		# one window for both derivations, the power best's when the session has one,
 		# else the speed best's when its speed counts (Sports.speed_counts). NULL when
 		# there is no such best or no usable HR over it.
@@ -1109,7 +1118,7 @@ Analyze :: [].{
 		effort_binding =
 			match effort_window {
 				Ok(w) =>
-					match Metrics.effort_seconds(hr_1s_pairs, { first_t: w.first_t, last_t: w.last_t }, row_zb) {
+					match Thresholds.effort_seconds(hr_1s_pairs, { first_t: w.first_t, last_t: w.last_t }, row_zb) {
 						Seconds(s) => Integer(s.to_i64_wrap())
 						Unjudged => Null
 					}
@@ -1118,15 +1127,15 @@ Analyze :: [].{
 		# the 300 s and 600 s rungs of the same grade-adjusted ladder. Same source
 		# stream as best20_speed, so a hilly rep is comparable with a flat one; together
 		# the three points are what critical speed fits S(t) = D'/t + CS against.
-		best300_speed_held = Metrics.session_pace_best(pace_src, 300)
-		best600_speed_held = Metrics.session_pace_best(pace_src, 600)
+		best300_speed_held = Curves.session_pace_best(pace_src, 300)
+		best600_speed_held = Curves.session_pace_best(pace_src, 600)
 		best300_speed = best300_speed_held.map_ok(|b| b.mean)
 		best600_speed = best600_speed_held.map_ok(|b| b.mean)
 		# ADR 0005 as amended: the threshold in force on THIS activity's date, carried on the
 		# row by the SELECT — not one global current threshold applied to all of history.
 		# An erg's one threshold is its FTP; its threshold speed is the speed whose
 		# Concept2 watts are that FTP over its erg scale, never derived from its speeds apart.
-		threshold_speed = if (erg_row) Metrics.concept2_speed(row.pftp / scale) else row.pthr
+		threshold_speed = if (erg_row) Scoring.concept2_speed(row.pftp / scale) else row.pthr
 		ngp_for_ladder =
 			match ngp_speed {
 				Ok(v) => Ok(v)
@@ -1138,7 +1147,7 @@ Analyze :: [].{
 		# carry the split (no zones set, no HR stream, or one covering under half the
 		# session), so such a session still counts toward the weekly polarization and
 		# the "hard" column. The split reads the signal the load was scored from
-		# (Metrics.split_source): measured watts against the FTP, a pool swim's laps,
+		# (Scoring.split_source): measured watts against the FTP, a pool swim's laps,
 		# an erg's Concept2 watts against its FTP, or a run's or a swim's 1 Hz
 		# graded speed against its threshold speed. The FROZEN per-sport
 		# FTP/threshold keep it order-independent. ADR 0005: the FTP in force when
@@ -1146,14 +1155,14 @@ Analyze :: [].{
 		# from a single current-FTP map.
 		pi_ftp = row.pftp
 
-		# the fallback chain lives in Metrics.tss_ladder (pure, expect-tested)
+		# the fallback chain lives in Scoring.tss_ladder (pure, expect-tested)
 		nn = |x|
 			match x {
 				NotNull(v) => Ok(v)
 				Null => Err(Missing)
 
 			}
-		ladder = Metrics.tss_ladder({
+		ladder = Scoring.tss_ladder({
 			np_stream: if (erg_formula) Err(TooShort) else np_stream,
 			weighted_watts: if (erg_formula) Err(Missing) else nn(row.waw),
 			avg_watts: if (erg_formula) Err(Missing) else nn(row.aw),
@@ -1176,8 +1185,8 @@ Analyze :: [].{
 		})
 		tss = ladder.tss
 		# a row with watts alone scored on them against an FTP read on another
-		# scale (Metrics.erg_kind's Unverified) carries the label that says so
-		model = if (erg_unverified and List.contains(["power_stream", "weighted_watts", "avg_watts"], ladder.model)) Metrics.erg_unverified_load_model else ladder.model
+		# scale (Scoring.erg_kind's Unverified) carries the label that says so
+		model = if (erg_unverified and List.contains(["power_stream", "weighted_watts", "avg_watts"], ladder.model)) Scoring.erg_unverified_load_model else ladder.model
 
 		# Power sessions split on their watts even mid-derivation, when pi_ftp is
 		# still 0 (the split is then all-zero, and corrects once FTP derives on the
@@ -1187,11 +1196,11 @@ Analyze :: [].{
 		# ski day's speed follows the terrain, so a session of any other sport
 		# without power has no split here and the view reads its heart rate.
 		pintensity =
-			match Metrics.split_source({ model, measured_watts: !(List.is_empty(watts_pairs)) and !erg_formula, erg: erg_row, laps: by_laps }) {
-				ErgWatts => Metrics.time_in_power_intensity(erg_pairs, pi_ftp)
-				Watts => Metrics.time_in_power_intensity(watts_pairs, pi_ftp)
-				Laps => Metrics.lap_pace_intensity(laps, threshold_speed)
-				Speed => Metrics.time_in_pace_intensity(if (Sports.speed_scores(row.sport)) gas_1s_pairs else [], threshold_speed)
+			match Scoring.split_source({ model, measured_watts: !(List.is_empty(watts_pairs)) and !erg_formula, erg: erg_row, laps: by_laps }) {
+				ErgWatts => Intensity.time_in_power_intensity(erg_pairs, pi_ftp)
+				Watts => Intensity.time_in_power_intensity(watts_pairs, pi_ftp)
+				Laps => Intensity.lap_pace_intensity(laps, threshold_speed)
+				Speed => Intensity.time_in_pace_intensity(if (Sports.speed_scores(row.sport)) gas_1s_pairs else [], threshold_speed)
 			}
 
 		np_binding =
@@ -1235,47 +1244,47 @@ Analyze :: [].{
 			}
 		# the recording's median sample interval, which says whether its bests
 		# were read between samples and whether it is too sparse for one
-		# (Metrics.sparse_recording, Metrics.too_sparse); NULL with fewer than
+		# (Curves.sparse_recording, Curves.too_sparse); NULL with fewer than
 		# two samples
-		spacing_binding = if (List.len(rec_time) >= 2) Integer(Metrics.median_spacing(rec_time)) else Null
+		spacing_binding = if (List.len(rec_time) >= 2) Integer(Curves.median_spacing(rec_time)) else Null
 		# A swim whose heart rate shows a hard effort by ADR 0024's rule
-		# (Metrics.swim_hard) stores its fastest 400 m effort and its fastest
+		# (Thresholds.swim_hard) stores its fastest 400 m effort and its fastest
 		# 200 m effort, the efforts its sport type's CSS is derived from
-		# (Metrics.css_window). A swim whose laps mark a rest times them over
+		# (Thresholds.css_window). A swim whose laps mark a rest times them over
 		# whole laps, since a lap's average belongs to the whole lap
-		# (Metrics.lap_effort_s); any other swim over its stream's seconds
-		# (Metrics.effort_cover_s). Neither crosses a rest, and a 200 m effort
+		# (Thresholds.lap_effort_s); any other swim over its stream's seconds
+		# (Thresholds.effort_cover_s). Neither crosses a rest, and a 200 m effort
 		# lies in a stretch shorter than 400 m, so it is never a part of a
 		# longer swim. Each effort is judged on its own as well: it ends with
-		# heart rate above the Z3 ceiling (Metrics.swim_effort_ends, at a lap's
+		# heart rate above the Z3 ceiling (Thresholds.swim_effort_ends, at a lap's
 		# end for a swim read from its laps),
 		# so an easy 400 m warm-up before a hard set of 200s stands for no
 		# 400 m effort. A swim not judged hard, one without heart rate
 		# included, and any other sport store none, so a steady swim's 400 m
 		# and 200 m, both at its easy pace, never stand for critical speed.
-		swim_judged_hard = Sports.canonical(row.sport) == Sports.canonical("Swim") and Metrics.swim_hard(hr_pairs, gas_1s_pairs, row_zb)
+		swim_judged_hard = Sports.canonical(row.sport) == Sports.canonical("Swim") and Thresholds.swim_hard(hr_pairs, gas_1s_pairs, row_zb)
 		effort_ends =
 			if (!swim_judged_hard) []
-			else if (by_laps) Metrics.swim_effort_ends(Metrics.lap_ends(laps), hr_pairs, row_zb)
-			else Metrics.swim_effort_ends(gas_1s_pairs, hr_pairs, row_zb)
+			else if (by_laps) Thresholds.swim_effort_ends(Thresholds.lap_ends(laps), hr_pairs, row_zb)
+			else Thresholds.swim_effort_ends(gas_1s_pairs, hr_pairs, row_zb)
 		cover_binding = |d, longest|
 			if swim_judged_hard {
-				speed_best(if (by_laps) Metrics.lap_effort_s(laps, d, longest, effort_ends) else Metrics.effort_cover_s(gas_1s_pairs, brk, d, longest, effort_ends))
+				speed_best(if (by_laps) Thresholds.lap_effort_s(laps, d, longest, effort_ends) else Thresholds.effort_cover_s(gas_1s_pairs, brk, d, longest, effort_ends))
 			} else {
 				Null
 			}
-		# durability (Metrics.durability_kj / durability_moving_s): the best at
+		# durability (Durability.durability_kj / durability_moving_s): the best at
 		# each duration after the session's first 500/1000/2000 kJ of work, on
 		# the same 1 Hz watts the power bests read, and after its first 30/60/90
 		# moving minutes, on the same graded speed the speed bests read. NULL
 		# when the session never reached the threshold or too little of it was
 		# left for the window.
 		after_work_w = |kj, window|
-			match Metrics.post_work_best(bests_pairs, kj, window) {
+			match Durability.post_work_best(bests_pairs, kj, window) {
 				Ok(b) => Real(b)
 				Err(_) => Null
 			}
-		after_moving_speed = |secs, window| speed_best(Metrics.post_moving_best_within(gas_1s_pairs, secs, window, brk))
+		after_moving_speed = |secs, window| speed_best(Durability.post_moving_best_within(gas_1s_pairs, secs, window, brk))
 		# The session read as working and resting stretches (WorkRest), from
 		# the signal its sport is read by. Stored with how it was read, or the
 		# reason it was not.
@@ -1310,11 +1319,11 @@ Analyze :: [].{
 			if work.run_walk {
 				Detected("pace", WorkRest.segments(work))
 			} else if !(List.is_empty(watts_1s_pairs)) {
-				Detected("power", Metrics.detect_segments(watts_1s_pairs, Metrics.detect_power_params))
+				Detected("power", Intervals.detect_segments(watts_1s_pairs, Intervals.detect_power_params))
 			} else if by_laps {
-				Detected("pace", Metrics.lap_segments(laps))
+				Detected("pace", Intervals.lap_segments(laps))
 			} else if Sports.pace_routed(row.sport) and !(List.is_empty(gas_1s_pairs)) {
-				Detected("pace", Metrics.detect_segments(Metrics.pace_detect_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, Metrics.pace_fill_gap(row.sport)), Metrics.detect_pace_params))
+				Detected("pace", Intervals.detect_segments(Pace.pace_detect_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, Pace.pace_fill_gap(row.sport)), Intervals.detect_pace_params))
 			} else {
 				NoSegments
 			}
@@ -1355,7 +1364,7 @@ Analyze :: [].{
 							},
 						},
 						{ name: ":utrn", value: Integer(row.s_trn) },
-						{ name: ":c400", value: cover_binding(400.0, Metrics.any_length) },
+						{ name: ":c400", value: cover_binding(400.0, Thresholds.any_length) },
 						{ name: ":c200", value: cover_binding(200.0, 400.0) },
 						{ name: ":wbasis", value: if (work_read) String(work.basis) else Null },
 						{ name: ":wreason", value: if (Str.is_empty(work.reason)) Null else String(work.reason) },
@@ -1405,7 +1414,7 @@ Analyze :: [].{
 						{ name: ":z3", value: Integer(zones.z3) },
 						{ name: ":z4", value: Integer(zones.z4) },
 						{ name: ":z5", value: Integer(zones.z5) },
-						{ name: ":at", value: String(Metrics.epoch_to_iso(Db.now_secs!({}))) },
+						{ name: ":at", value: String(Dates.epoch_to_iso(Db.now_secs!({}))) },
 						{ name: ":b20", value: best20_binding },
 						{ name: ":bc5", value: cw(0) },
 						{ name: ":bc15", value: cw(1) },
@@ -1450,24 +1459,24 @@ Analyze :: [].{
 		)
 	}
 
-	# a swim's speed with its recording faults dropped (Metrics.swim_clean_1s)
+	# a swim's speed with its recording faults dropped (Thresholds.swim_clean_1s)
 	# before anything reads it; any other sport's speed as it is
 	swim_cleaned : Str, List(Pair) -> List(Pair)
-	swim_cleaned = |sport, speed| if (Sports.canonical(sport) == Sports.canonical("Swim")) Metrics.swim_clean_1s(speed) else speed
+	swim_cleaned = |sport, speed| if (Sports.canonical(sport) == Sports.canonical("Swim")) Thresholds.swim_clean_1s(speed) else speed
 
 	# The pace series a css test reads, the one analyze scores a session by
 	# (session_series): its 1 Hz speed, with a swim's recording faults
 	# dropped, the triple it was resampled from, whether that triple is
 	# graded, and the longest hole inside one of its stretches: a rest for a
 	# swim read from its laps (Laps.rest_break_s), else the sport's own rule
-	# (Metrics.pace_break_s).
-	pace_input : Streams.StreamsResp, Bool, List(Laps.Lap), Str -> { graded : Bool, triple : Triple, swim : Metrics.SwimSeries }
+	# (Pace.pace_break_s).
+	pace_input : Streams.StreamsResp, Bool, List(Laps.Lap), Str -> { graded : Bool, triple : Triple, swim : Thresholds.SwimSeries }
 	pace_input = |streams, water, laps, sport| {
 		series = session_series(streams, laps, { sport, water, dw: Bool.False })
 		{
 			graded: !(List.is_empty(series.graded_triple.time)),
 			triple: series.pace_triple,
-			swim: { series: series.speed, brk: if (Laps.marks_rest(laps)) Laps.rest_break_s else Metrics.pace_break_s(sport), laps: if (Laps.marks_rest(laps)) laps else [] },
+			swim: { series: series.speed, brk: if (Laps.marks_rest(laps)) Laps.rest_break_s else Pace.pace_break_s(sport), laps: if (Laps.marks_rest(laps)) laps else [] },
 		}
 	}
 
@@ -1505,7 +1514,7 @@ Analyze :: [].{
 	# distance triple is used, so raw speed still scores any distance sport. A
 	# row on the water is never graded (Sports.on_water): water is flat, so its
 	# altitude stream holds only noise. With no distance stream the speed is
-	# empty and pace falls through to heart rate. Metrics.pace_speed_1s bridges
+	# empty and pace falls through to heart rate. Pace.pace_speed_1s bridges
 	# a GPS stream's repeated distances as motion, so a window's mean speed is
 	# the distance it covered over its seconds. A swim whose laps mark a rest
 	# (Laps.marks_rest) reads its speed from its laps instead (ADR 0003), and
@@ -1531,7 +1540,7 @@ Analyze :: [].{
 			watts: List.keep_if(watts_raw, |p| Metrics.valid_watts(p.v)),
 			graded_triple,
 			pace_triple,
-			speed: swim_cleaned(s.sport, if (Laps.marks_rest(laps)) Laps.speed_1s(laps) else Metrics.pace_speed_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, s.sport)),
+			speed: swim_cleaned(s.sport, if (Laps.marks_rest(laps)) Laps.speed_1s(laps) else Pace.pace_speed_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, s.sport)),
 		}
 	}
 
@@ -1550,7 +1559,7 @@ Analyze :: [].{
 			[]
 
 	# One scored session's drift and output change as the durability marker
-	# reads them (Metrics.durability_halves: the halves after its warm-up),
+	# reads them (Durability.durability_halves: the halves after its warm-up),
 	# from its stored streams through the series and the signal analyze scored
 	# it from. Unknown when the session has no stored streams or its settled
 	# part holds no drift reading.
@@ -1580,7 +1589,7 @@ Analyze :: [].{
 				place = Sports.setting(row.sport, if (row.s_trn == 1) Ok(Bool.True) else if (row.s_trn == 0) Ok(Bool.False) else Err(Missing))
 				laps = load_laps!(path, id)?
 				series = session_series((Streams.decode_streams(row.raw)).streams, laps, { sport: row.sport, water: Sports.on_water(row.sport, place), dw: row.dw })
-				Ok(Metrics.durability_halves(decoupling_signal(series, row.sport), series.hr, row.s_mt))
+				Ok(Durability.durability_halves(decoupling_signal(series, row.sport), series.hr, row.s_mt))
 			}
 		}
 	}
@@ -1592,7 +1601,7 @@ Analyze :: [].{
 		walk_segments!(run!, id, signal_name, segs, hr_pairs, 0)
 
 	# first WORK segment strictly after index ix — the rec-drop window guard needs it
-	next_work_after : List(Metrics.Segment), U64 -> [NextWorkAt(I64), NoNextWork]
+	next_work_after : List(Intervals.Segment), U64 -> [NextWorkAt(I64), NoNextWork]
 	next_work_after = |segs, ix|
 		List.fold(
 			List.drop_first(segs, ix + 1),
@@ -1614,7 +1623,7 @@ Analyze :: [].{
 					Warmup => "warmup"
 					Cooldown => "cooldown"
 				}
-				hr = if (seg.kind == Work) Metrics.segment_hr(seg, next_work_after(segs, ix), hr_pairs) else NoHr
+				hr = if (seg.kind == Work) Intervals.segment_hr(seg, next_work_after(segs, ix), hr_pairs) else NoHr
 				hr_bind = |get| match hr {
 					Hr(r) => Real(get(r))
 					NoHr => Null
@@ -1649,7 +1658,7 @@ Analyze :: [].{
 			}
 		}
 	# ── the calibration: an unrated lift's heart rate, on its rating's scale ──
-	# Metrics.calibration_writes over every scored strength-class session,
+	# Scoring.calibration_writes over every scored strength-class session,
 	# written after the scoring passes and before the fill, which reads a
 	# calibrated session as one that recorded its heart rate. It runs on every
 	# analyze and every sync's settle, after every rescore, and compares what
@@ -1665,8 +1674,8 @@ Analyze :: [].{
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT m.activity_id AS id, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
-				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
-				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN 1 ELSE 0 END AS dated,
+				\\       CASE WHEN ${Dates.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
+				\\       CASE WHEN ${Dates.rankable_sql("a.start_local")} THEN 1 ELSE 0 END AS dated,
 				\\       COALESCE(a.moving_time, 0) AS mt,
 				\\       CAST(COALESCE(m.tss, 0) AS REAL) AS load, COALESCE(CAST(m.load_model AS TEXT), '') AS model,
 				\\       CAST(COALESCE(m.hr_load, 0) AS REAL) AS hrl,
@@ -1688,7 +1697,7 @@ Analyze :: [].{
 				Ok({ id, sport, at, dated: dated != 0, moving_s, load, model, hr_load, zone_s })
 			},
 		})?
-		writes = Metrics.calibration_writes(rows)
+		writes = Scoring.calibration_writes(rows)
 		if List.is_empty(writes) {
 			Ok({})
 		} else {
@@ -1697,7 +1706,7 @@ Analyze :: [].{
 	}
 
 	# ── the fill: a session with no signal, at the athlete's own median ──
-	# Metrics.fill_writes over every scored session of a sport with no pace
+	# Scoring.fill_writes over every scored session of a sport with no pace
 	# rung, written after the scoring passes and before the daily load. It
 	# runs on every analyze and every sync's settle, after every rescore, so
 	# a fill always reads the measured sessions as they stand: one that enters
@@ -1711,14 +1720,14 @@ Analyze :: [].{
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT m.activity_id AS id, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
-				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
-				\\       CASE WHEN ${Metrics.rankable_sql("a.start_local")} THEN 1 ELSE 0 END AS dated,
+				\\       CASE WHEN ${Dates.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
+				\\       CASE WHEN ${Dates.rankable_sql("a.start_local")} THEN 1 ELSE 0 END AS dated,
 				\\       COALESCE(a.moving_time, 0) AS mt, CAST(COALESCE(m.tss, 0) AS REAL) AS load,
 				\\       COALESCE(CAST(m.load_model AS TEXT), '') AS model, COALESCE(CAST(m.np_source AS TEXT), '') AS npsrc
 				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
 				\\WHERE NOT (${Sports.speed_scores_sql("COALESCE(a.sport_type, '')")})
 				\\  AND COALESCE(a.sport_type, '') IN (SELECT COALESCE(a2.sport_type, '') FROM activity_metrics m2 JOIN activities a2 ON a2.id = m2.activity_id
-				\\                                    WHERE m2.load_model IN ('none', '${Metrics.imputed_load_model}') AND m2.np_source IS NULL)
+				\\                                    WHERE m2.load_model IN ('none', '${Scoring.imputed_load_model}') AND m2.np_source IS NULL)
 			,
 			bindings: [],
 			rows: |cols| |stmt| {
@@ -1733,7 +1742,7 @@ Analyze :: [].{
 				Ok({ id, sport, at, dated: dated != 0, moving_s, load, model, np_source })
 			},
 		})?
-		writes = Metrics.fill_writes(rows)
+		writes = Scoring.fill_writes(rows)
 		if List.is_empty(writes) {
 			Ok({})
 		} else {
@@ -1797,7 +1806,7 @@ Analyze :: [].{
 			# not counted `unusable` would be dropped silently, and one accepted here
 			# but counted `unusable` would make the run refuse over data it did use.
 			|dict, r|
-				match Metrics.usable_date_days(r.day) {
+				match Dates.usable_date_days(r.day) {
 					Ok(d) => Dict.insert(dict, d, r.t)
 					Err(_) => dict
 				},
@@ -1806,7 +1815,7 @@ Analyze :: [].{
 		# among many is the LIKELY shape. The walk still writes what it could read (a
 		# correct partial series beats no series), then the run refuses NAMING the row, so
 		# the incompleteness is stated rather than left for `season` to discover.
-		unusable = List.keep_if(day_rows, |r| !(Metrics.is_usable_date(r.day)))
+		unusable = List.keep_if(day_rows, |r| !(Dates.is_usable_date(r.day)))
 		valid_days = Dict.keys(by_day)
 		walked = match List.first(valid_days) {
 			# Nothing to walk — but TWO different facts arrive here. `day_rows` EMPTY
@@ -1850,12 +1859,12 @@ Analyze :: [].{
 			Ok({})
 		else {
 			tss = (Dict.get(by_day, day)).ok_or(0.0)
-			# the CTL/ATL/TSB recurrence lives in Metrics.load_step (pure, expect-tested)
-			step = Metrics.load_step({ ctl_prev, atl_prev, tss })
+			# the CTL/ATL/TSB recurrence lives in Fitness.load_step (pure, expect-tested)
+			step = Fitness.load_step({ ctl_prev, atl_prev, tss })
 			run!(
 				"INSERT OR REPLACE INTO daily_load (day, tss, ctl, atl, tsb) VALUES (:day, :tss, :ctl, :atl, :tsb)",
 				[
-					{ name: ":day", value: String(Metrics.days_to_date_str(day)) },
+					{ name: ":day", value: String(Dates.days_to_date_str(day)) },
 					{ name: ":tss", value: Real(tss) },
 					{ name: ":ctl", value: Real(step.ctl) },
 					{ name: ":atl", value: Real(step.atl) },

@@ -70,6 +70,18 @@ test: _roc-pin
     # reaches it through Metrics), and a bare module run carries no package
     # map, so every expect below the import fails to resolve
     {{roc}} test --main=src/cli/main.roc src/cli/Metrics.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Dates.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Pace.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Intensity.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Scoring.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Targets.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Fitness.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Projection.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Curves.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Durability.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Progress.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Intervals.roc
+    {{roc}} test --main=src/cli/main.roc src/cli/Thresholds.roc
     {{roc}} test --main=src/cli/main.roc src/cli/Render.roc
     {{roc}} test --main=src/cli/main.roc src/cli/RenderSync.roc
     {{roc}} test --main=src/cli/main.roc src/cli/RenderActivity.roc

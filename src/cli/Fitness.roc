@@ -1,0 +1,956 @@
+import Dates
+import Metrics
+import core.Load
+Fitness :: [].{
+	# ── load over days, weeks and seasons ───────────────────────────────
+	# Fitness, fatigue and form as of a day, the ramp and the form trend, the
+	# form bands, weekly rollups, season blocks (ADR 0011) and fitness per
+	# sport family. Pure: no I/O.
+	# ── ramp rate: weekly CTL delta, as a number ─────────────────────────
+	#
+	# CTL on the most recent day at or before `target`. Missing is NOT zero: a series that
+	# does not reach back that far has no answer, and treating absence as a CTL of 0 would
+	# report the whole of today's fitness as this week's gain — a spectacular fake ramp on
+	# exactly the short histories that can least afford one.
+	ctl_as_of : List({ day : I64, ctl : F64 }), I64 -> [Found(F64), Missing]
+	ctl_as_of = |series, target| {
+		# ONE pass, carrying the best candidate rather than re-scanning the list per
+		# element — a per-element scan would make this quadratic. The caller may pass any
+		# order, so the walk cannot assume sortedness. DISTINCT tags for the accumulator: it
+		# carries a whole {day, ctl} row while the return carries a bare ctl, and reusing
+		# Found for both reads like a type error even though the compiler accepts it.
+		best = List.fold(
+			series,
+			NoCandidate,
+			|acc, e|
+				if e.day > target {
+					acc
+				} else {
+					match acc {
+						NoCandidate => Candidate(e)
+						Candidate(b) => if (e.day > b.day) Candidate(e) else acc
+					}
+				},
+		)
+		match best {
+			NoCandidate => Missing
+			Candidate(b) => Found(b.ctl)
+		}
+	}
+
+	# ramp_7d is the standard weekly delta. ramp_28d_avg is the mean of the last four
+	# weekly deltas, which telescopes to (now - 28d ago) / 4 — the intermediate weeks
+	# cancel. The PAIR is what carries information: four steady weeks put the two numbers
+	# together, while one spike week pushes ramp_7d far above the average. Neither number
+	# alone distinguishes those shapes, and neither carries a verdict — bands are the
+	# coach's business.
+	ramp_rates : List({ day : I64, ctl : F64 }), I64 -> { ramp_7d : F64, ramp_28d_avg : F64 }
+	ramp_rates = |series, today|
+		match ctl_as_of(series, today) {
+			Missing => { ramp_7d: 0.0, ramp_28d_avg: 0.0 }
+			Found(now) => {
+				r7 =
+					match ctl_as_of(series, today - 7) {
+						Found(then) => now - then
+						Missing => 0.0
+					}
+				r28 =
+					match ctl_as_of(series, today - 28) {
+						Found(then) => (now - then) / 4.0
+						Missing => 0.0
+					}
+				{ ramp_7d: r7, ramp_28d_avg: r28 }
+			}
+		}
+
+	# ── form trend: the weekly TSB delta ─────────────────────────────────
+	#
+	# A band label has no memory. TSB can spend a month inside one band while moving
+	# several points, and the verdict line reads identically throughout — and a conclusion
+	# that never changes is indistinguishable from no conclusion. The band is right; it
+	# just cannot say whether you are digging deeper or climbing out. This is that.
+	#
+	# Same lookback as ramp_rates, over tsb instead of ctl.
+	tsb_as_of : List({ day : I64, tsb : F64 }), I64 -> [Found(F64), Missing]
+	tsb_as_of = |series, target|
+		# delegate rather than re-implement: ctl_as_of already carries the one-pass
+		# "latest day at or before target" logic, including the quadratic trap it was
+		# written to avoid. Two copies of that walk would drift.
+		ctl_as_of(List.map(series, |e| { day: e.day, ctl: e.tsb }), target)
+
+	# Known vs Unknown, NOT a bare 0.0. Both "form is exactly where it was" and "there is
+	# no history to compare against" would collapse to zero, and the renderer must not
+	# tell the reader form is level when it simply does not know. The JSON layer flattens
+	# Unknown to 0.0, which is the house meaning of a numeric 0.
+	form_delta_7d : List({ day : I64, tsb : F64 }), I64 -> [Known(F64), Unknown]
+	form_delta_7d = |series, today|
+		match (tsb_as_of(series, today), tsb_as_of(series, today - 7)) {
+			(Found(now), Found(before)) => Known(now - before)
+			_ => Unknown
+		}
+
+	# ── daily load recurrence (CTL/ATL EWMA) ────────────────────────────
+	# The recurrence and its two factors live in core.Load, which the window
+	# also reads; these are the engine's spellings of them. The expects that
+	# pin the factors against `Metrics.exp_neg` and the 42-day convergence
+	# sit with them, in this module.
+	ctl_alpha : F64
+	ctl_alpha = Load.ctl_alpha
+	atl_alpha : F64
+	atl_alpha = Load.atl_alpha
+
+	# a Mon-Sun week (epoch days) is still running from its Monday through its
+	# Sunday, Sunday included
+	week_in_progress : I64, I64, I64 -> Bool
+	week_in_progress = |today, mon, sun| today >= mon and today <= sun
+
+	load_step : { ctl_prev : F64, atl_prev : F64, tss : F64 } -> { ctl : F64, atl : F64, tsb : F64 }
+	load_step = Load.step
+
+	# ── form interpretation (standard TSB bands) ────────────────────────
+	# NAMES the modeled state; never prescribes. The engine sees modeled load only, not
+	# sleep, illness, soreness or life stress, so a band cannot know what the athlete
+	# should do next. State here; prescriptions come from the coach (ADR 0000).
+	#
+	# The band is an IDENTITY, separate from wording: `days_in_band` asks "same band?",
+	# and comparing rendered strings would let a wording change silently merge two
+	# bands into one streak. The bands and their words live in core.Load, which the
+	# window's form chip reads too, so both surfaces say one thing about one value.
+	FormBand : Load.FormBand
+
+	form_band : F64 -> FormBand
+	form_band = Load.form_band
+
+	# snake_case, enum-stable: clients switch on these, so renaming one is a contract
+	# change; the human label may evolve, these must not.
+	form_state : F64 -> Str
+	form_state = |tsb|
+		match form_band(tsb) {
+			HighFatigue => "high_modeled_fatigue"
+			FatigueBuilding => "modeled_fatigue_building"
+			Balanced => "balanced"
+			Fresh => "fresh"
+			VeryFresh => "very_fresh"
+		}
+
+	form_label : F64 -> Str
+	form_label = |tsb| "${Load.form_label(tsb)}${Load.form_caveat(tsb)}"
+
+	# How many consecutive days, counting back from `today`, the series has stayed in the
+	# same form band. THE thing a band label structurally cannot express: 16 days at -11 and
+	# one day at -11 render identically, yet mean different things.
+	#
+	# THREE outcomes, not the Known/Unknown pair form_delta_7d returns — and a NARROWER
+	# Unknown than that one's: it says only that the series has no row for `today` ITSELF
+	# (the anchor is an exact lookup, not at-or-before), so there is no band to be in.
+	# Known(n >= 1) is the ordinary answer — including Known(1) when the day before is
+	# missing or in a different band. 1 is a truthful "today, and nothing established
+	# before it"; the renderer suppresses it because a one-day streak carries no
+	# information, not because it is wrong.
+	# `AtLeast` exists because the walk can stop for a reason that
+	# is not an answer: running out of series. Callers hand this a WINDOW (summary passes 31
+	# days sized for the ramp, `load` passes whatever window it was asked for), so a
+	# streak longer than the window is truncated — and a truncated 31 is indistinguishable
+	# from a real 31 unless the type says so. Reporting the cap as an exact count is the
+	# same class of lie as a 0 that means "no data": the number looks like a measurement.
+	days_in_band : List({ day : I64, tsb : F64 }), I64 -> [Known(I64), AtLeast(I64), Unknown]
+	days_in_band = |series, today|
+		# EXACT lookup for the anchor, not at-or-before. With at-or-before, a `today` the
+		# series has no row for would borrow an older day's value and then count today as
+		# day 1 of a streak the series cannot vouch for — precisely what tsb_as_of_exact
+		# exists to prevent, below. Unknown therefore means exactly what the contract
+		# says: nothing is known about the anchor day itself.
+		match tsb_as_of_exact(series, today) {
+			Missing => Unknown
+			Found(now) => {
+				band_now = form_band(now)
+				# walk back a day at a time while the band holds. A gap ends the streak
+				# rather than being silently skipped — an unknown day is not evidence the
+				# band held. Re-tagged rather than returned directly so streak_back keeps
+				# its precise two-outcome type — it can never produce Unknown.
+				match streak_back(series, today, band_now, 1) {
+					Known(n) => Known(n)
+					AtLeast(n) => AtLeast(n)
+				}
+			}
+		}
+
+	streak_back : List({ day : I64, tsb : F64 }), I64, FormBand, I64 -> [Known(I64), AtLeast(I64)]
+	streak_back = |series, today, band_now, acc|
+		# Hitting the series length is NOT a terminating answer — it means the window ran
+		# out while the band was still holding, so the true streak is at least this long.
+		# (It is a genuine bound, not a hang guard: `today - acc` decreases every step over
+		# a finite series, so the walk terminates regardless.)
+		if acc >= (List.len(series)).to_i64_wrap() {
+			AtLeast(acc)
+		} else {
+			match tsb_as_of_exact(series, today - acc) {
+				Missing => Known(acc)
+				Found(v) => if (form_band(v) == band_now) streak_back(series, today, band_now, acc + 1) else Known(acc)
+			}
+		}
+
+	# tsb on EXACTLY this day, not the latest at-or-before it. The streak walk must not
+	# reuse an older day's value to fill a gap — that would report a run of days the series
+	# has no rows for.
+	tsb_as_of_exact : List({ day : I64, tsb : F64 }), I64 -> [Found(F64), Missing]
+	tsb_as_of_exact = |series, target|
+		match List.keep_if(series, |e| e.day == target) {
+			[e, ..] => Found(e.tsb)
+			[] => Missing
+		}
+
+	# ── weekly rollup (Monday-aligned, the user's week convention) ──────
+	# epoch day 0 = Thursday, so (days + 3) // 7 increments every Monday.
+
+	weekly_rollup : List({ days : I64, tss : F64, ctl : F64, atl : F64, tsb : F64 }) -> List({ week_start : I64, tss : F64, sessions : I64, ctl_end : F64, tsb_end : F64 })
+	weekly_rollup = |day_rows|
+		List.fold(
+			day_rows,
+			[],
+			|acc, d| {
+				ws = ((d.days + 3) // 7) * 7 - 3
+				sess : I64
+				# any scored day counts, so a short or lightly scored session is counted. (A day that scores EXACTLY 0 — a
+				# strength session whose HR strap produced junk — still cannot be counted here:
+				# daily_load carries load, not a session count. That needs a stored count, not
+				# a smaller threshold, so it is left honest rather than guessed at.)
+				sess = if (d.tss > 0.0) 1 else 0
+				match List.last(acc) {
+					Ok(w) =>
+						if w.week_start == ws {
+							List.set(
+								acc,
+								List.len(acc) - 1,
+								{
+									week_start: ws,
+									tss: w.tss + d.tss,
+									sessions: w.sessions + sess,
+									ctl_end: d.ctl,
+									tsb_end: d.tsb,
+								},
+							).ok_or(acc)
+						} else {
+							List.append(acc, { week_start: ws, tss: d.tss, sessions: sess, ctl_end: d.ctl, tsb_end: d.tsb })
+						}
+
+					Err(_) => List.append(acc, { week_start: ws, tss: d.tss, sessions: sess, ctl_end: d.ctl, tsb_end: d.tsb })
+				}
+			},
+		)
+
+	# ── season blocks (ADR 0011) ────────────────────────────────────────
+	# A block is a maximal run of training weeks, closed by `gap_weeks` or more
+	# CONSECUTIVE calendar weeks carrying no load — a single blank week does not close
+	# one. That threshold is the one judgment; everything downstream is arithmetic.
+	# The textbook alternative, build weeks followed by a recovery week, rarely fits
+	# real history and how well it fits depends on how adjacency is read, so a
+	# detector built on it segments noise; any changepoint rule instead lets its own
+	# sensitivity parameter choose the answer. Blocks are DESCRIBED (span, load,
+	# measured trend) and never named: "base"/"build"/"peak" are claims about intent,
+	# and load does not observe intent.
+	SeasonBlock : { first_week : I64, last_week : I64, weeks : I64, total_load : F64, sessions : I64, slope : F64, r2 : F64, trend_known : Bool, fitted_start : F64, fitted_end : F64 }
+
+	season_blocks : List({ week_start : I64, tss : F64, sessions : I64, complete : Bool }), I64 -> List(SeasonBlock)
+	season_blocks = |weeks, gap_weeks| {
+		# A week present with zero load is absence, not a light week — the
+		# daily_load table carries rest days so CTL can decay through them.
+		trained = List.keep_if(weeks, |w| w.tss > 0.0)
+		# gap_weeks EMPTY weeks between two trained weeks means their starts
+		# are (gap_weeks + 1) weeks apart or more.
+		gap_days = (gap_weeks + 1) * 7
+		folded = List.fold(
+			trained,
+			{ cur: [], done: [] },
+			|acc, w|
+				match List.last(acc.cur) {
+					Err(_) => { cur: [w], done: acc.done }
+					Ok(prev) =>
+						if w.week_start - prev.week_start >= gap_days {
+							{ cur: [w], done: List.append(acc.done, acc.cur) }
+						} else {
+							{ cur: List.append(acc.cur, w), done: acc.done }
+						}
+				},
+		)
+		groups = if (List.is_empty(folded.cur)) folded.done else List.append(folded.done, folded.cur)
+		List.map(groups, block_of)
+	}
+
+	block_of : List({ week_start : I64, tss : F64, sessions : I64, complete : Bool }) -> SeasonBlock
+	block_of = |g| {
+		n = List.len(g)
+		first = match List.first(g) {
+			Ok(w) => w.week_start
+			Err(_) => 0
+		}
+		last = match List.last(g) {
+			Ok(w) => w.week_start
+			Err(_) => 0
+		}
+		total = List.fold(g, 0.0, |a, w| a + w.tss)
+		sess = List.fold(g, 0, |a, w| a + w.sessions)
+		# A week still in progress is a PARTIAL sum, not a low week. Left in the
+		# regression it plants a large negative outlier at the right edge, so one
+		# early-week session makes training MORE look like weaker "building", and
+		# the slope swings back when the week completes. It still counts toward
+		# load, weeks and sessions, because the training happened.
+		fit_weeks = List.keep_if(g, |w| w.complete)
+		fn = List.len(fit_weeks)
+		fnf = fn.to_f64()
+		# x is the week's ordinal inside the block, y its load
+		xs = List.map(fit_weeks, |w| ((w.week_start - first) // 7).to_f64())
+		ys = List.map(fit_weeks, |w| w.tss)
+		mx = if (fnf > 0.0) List.fold(xs, 0.0, |a, x| a + x) / fnf else 0.0
+		my = if (fnf > 0.0) List.fold(ys, 0.0, |a, y| a + y) / fnf else 0.0
+		pairs = List.map2(xs, ys, |x, y| { x, y })
+		sxx = List.fold(pairs, 0.0, |a, p| a + (p.x - mx) * (p.x - mx))
+		sxy = List.fold(pairs, 0.0, |a, p| a + (p.x - mx) * (p.y - my))
+		syy = List.fold(pairs, 0.0, |a, p| a + (p.y - my) * (p.y - my))
+		# Under three weeks r2 is 1 by construction and the "trend" is just the
+		# difference between two numbers — the same rule the CP fit uses, and
+		# for the same reason: a quality signal that cannot be bad is not one.
+		trend_known = fn >= 3 and sxx > 0.0000001
+		slope = if (trend_known) sxy / sxx else 0.0
+		r2 = if (trend_known and syy > 0.0000001) (sxy * sxy) / (sxx * syy) else 0.0
+		# The fitted line's own endpoints. A slope with a low r2 is routinely
+		# misread as "no trend" — but r2 measures SCATTER, not whether the
+		# slope differs from zero, and a long block with a low r2 can still fall
+		# steeply. Endpoints like "315 → 214" cannot be mis-told that way.
+		# Seeded from the first element, not 0.0: seeding at zero computes
+		# min(0, xs), which is right only while complete weeks are a PREFIX.
+		# They are, and the reason is `complete = week_start + 6 < today` is
+		# monotone in week_start over an ascending week list -- so this is a
+		# no-op today and stops being one the moment week order breaks.
+		x0 = match List.first(xs) {
+			Ok(v) => v
+			Err(_) => 0.0
+		}
+		x_lo = List.fold(xs, x0, |a, x| if (x < a) x else a)
+		x_hi = List.fold(xs, x0, |a, x| if (x > a) x else a)
+		fitted_start = if (trend_known) my + slope * (x_lo - mx) else 0.0
+		fitted_end = if (trend_known) my + slope * (x_hi - mx) else 0.0
+		{ first_week: first, last_week: last, weeks: (n).to_i64_wrap(), total_load: total, sessions: sess, slope, r2, trend_known, fitted_start, fitted_end }
+	}
+
+	# ── fitness per sport family ────────────────────────────────────────
+	# The combined CTL/ATL recurrence, run once per family over that
+	# family's own scored load. A family's walk starts on its first loaded
+	# day, so it has no entry before it was ever trained rather than a zero
+	# that reads as detraining, and a day without its load decays it as a
+	# rest day decays the combined series. The recurrence is linear in load
+	# and every walk starts from zero, so on any day the families' CTLs sum
+	# to the combined CTL and their ATLs to the combined ATL.
+	#
+	# Only families with load inside [lo, hi] are reported; a family last
+	# trained before the window is absent from it. Families appear in the
+	# order their first load arrives in `loads`.
+	FamilyDay : { family : Str, tss : F64, ctl : F64, atl : F64 }
+
+	family_fitness : List({ day : I64, family : Str, tss : F64 }), I64, I64 -> List({ day : I64, families : List(FamilyDay) })
+	family_fitness = |loads, lo, hi| {
+		scored = List.keep_if(loads, |l| l.tss > 0.0)
+		names = List.fold(scored, [], |acc, l| if (List.contains(acc, l.family)) acc else List.append(acc, l.family))
+		active = List.keep_if(names, |n| List.any(scored, |l| l.family == n and l.day >= lo and l.day <= hi))
+		series = List.map(active, |n| family_walk(List.keep_if(scored, |l| l.family == n), n, lo, hi))
+		span = if (hi >= lo) (hi - lo + 1).to_u64_wrap() else 0
+		Iter.fold(
+			(0.U64..<span).iter(),
+			[],
+			|acc, i| {
+				d = lo + (i).to_i64_wrap()
+				List.append(acc, { day: d, families: List.keep_oks(series, |s| Dict.get(s, d)) })
+			},
+		)
+	}
+
+	family_walk : List({ day : I64, family : Str, tss : F64 }), Str, I64, I64 -> Dict(I64, FamilyDay)
+	family_walk = |fam_loads, family, lo, hi| {
+		by_day = List.fold(fam_loads, Dict.empty(), |acc, l| Dict.insert(acc, l.day, Dict.get(acc, l.day).ok_or(0.0) + l.tss))
+		start = List.fold(fam_loads, hi, |m, l| m.min(l.day))
+		span = if (hi >= start) (hi - start + 1).to_u64_wrap() else 0
+		Iter.fold(
+			(0.U64..<span).iter(),
+			{ ctl: 0.0.F64, atl: 0.0.F64, out: Dict.empty() },
+			|acc, i| {
+				d = start + (i).to_i64_wrap()
+				tss = Dict.get(by_day, d).ok_or(0.0)
+				step = load_step({ ctl_prev: acc.ctl, atl_prev: acc.atl, tss })
+				out = if (d >= lo) Dict.insert(acc.out, d, { family, tss, ctl: step.ctl, atl: step.atl }) else acc.out
+				{ ctl: step.ctl, atl: step.atl, out }
+			},
+		).out
+	}
+
+	# Each family's fitness on day `hi`, for every family with load in
+	# [lo, hi] (family_fitness), beside the last day in that span it carried
+	# load: the fittest family first, and families of equal fitness in the
+	# order family_fitness lists them. Fatigue stays whole-body, so no
+	# family's fatigue is reported here.
+	family_standing : List({ day : I64, family : Str, tss : F64 }), I64, I64 -> List({ family : Str, ctl : F64, last_day : I64 })
+	family_standing = |loads, lo, hi| {
+		on_hi = match List.last(family_fitness(loads, lo, hi)) {
+			Ok(d) => d.families
+			Err(_) => []
+		}
+		last_of = |fam| List.fold(loads, lo, |m, l| if (l.family == fam and l.tss > 0.0 and l.day <= hi) m.max(l.day) else m)
+		ranked = List.map_with_index(on_hi, |f, i| { family: f.family, ctl: f.ctl, last_day: last_of(f.family), i })
+		sorted = List.sort_with(ranked, |a, b| if (a.ctl > b.ctl) Before else if (a.ctl < b.ctl) After else if (a.i < b.i) Before else if (a.i > b.i) After else Same)
+		List.map(sorted, |r| { family: r.family, ctl: r.ctl, last_day: r.last_day })
+	}
+}
+
+# ── tests ───────────────────────────────────────────────────────────
+
+# CTL/ATL convergence over MANY days — every other load test walks a single step, which
+# cannot catch a wrong time constant. 42 consecutive days at TSS 100 from zero:
+#   CTL = 100 * (1 - e^-1) = 63.21   (one full time constant — the textbook 63.2%)
+#   ATL = 100 * (1 - e^-6) = 99.75   (six of its own, essentially converged)
+# With the correct alpha these ARE the closed-form values; a 1/tau factor gives 63.66
+# and 99.85, close enough to look right, which is why the pin is to the closed form.
+# TSB is deeply negative because fatigue has caught up and fitness has not.
+expect {
+	final = Iter.fold((0.U64..<42).iter(), { ctl: 0.0.F64, atl: 0.0.F64, tsb: 0.0.F64 }, |acc, _|
+		Fitness.load_step({ ctl_prev: acc.ctl, atl_prev: acc.atl, tss: 100.0 }))
+	(final.ctl - 63.21).abs() < 0.05
+		and (final.atl - 99.75).abs() < 0.05
+		and (final.tsb - (final.ctl - final.atl)).abs() < 0.001
+		and final.tsb < -30.0
+}
+
+# a rest day decays both: no TSS means CTL and ATL both fall, and ATL falls faster (7 vs 42),
+# so form RISES on rest — the whole point of the model
+expect {
+	trained = Iter.fold((0.U64..<42).iter(), { ctl: 0.0.F64, atl: 0.0.F64, tsb: 0.0.F64 }, |acc, _|
+		Fitness.load_step({ ctl_prev: acc.ctl, atl_prev: acc.atl, tss: 100.0 }))
+	rested = Fitness.load_step({ ctl_prev: trained.ctl, atl_prev: trained.atl, tss: 0.0 })
+	rested.ctl < trained.ctl and rested.atl < trained.atl and rested.tsb > trained.tsb
+}
+
+# Sun Jul 26 and Mon Jul 27 2026 land in different Monday-aligned weeks
+expect {
+	sun = Dates.days_from_civil(2026, 7, 26)
+	mon = Dates.days_from_civil(2026, 7, 27)
+	weeks = Fitness.weekly_rollup([
+		{ days: sun, tss: 50.0, ctl: 20.0, atl: 25.0, tsb: -5.0 },
+		{ days: mon, tss: 70.0, ctl: 21.0, atl: 27.0, tsb: -6.0 },
+	])
+	List.len(weeks) == 2 and (List.last(weeks).ok_or({ week_start: 0, tss: 0, sessions: 0, ctl_end: 0, tsb_end: 0 })).week_start == mon
+}
+
+# same-week days aggregate: tss sums, sessions count trained days, end values stick
+expect {
+	tue = Dates.days_from_civil(2026, 7, 21)
+	wed = Dates.days_from_civil(2026, 7, 22)
+	weeks = Fitness.weekly_rollup([
+		{ days: tue, tss: 73.0, ctl: 24.0, atl: 31.0, tsb: -2.0 },
+		{ days: wed, tss: 0.0, ctl: 23.0, atl: 27.0, tsb: -8.0 },
+	])
+	w = List.first(weeks).ok_or({ week_start: 0, tss: 0, sessions: 9, ctl_end: 0, tsb_end: 0 })
+	List.len(weeks) == 1 and w.sessions == 1 and (w.tss - 73.0).abs() < 0.001 and (w.tsb_end - (-8.0)).abs() < 0.001 and w.week_start == Dates.days_from_civil(2026, 7, 20)
+}
+
+# load_step: same-day form (tsb = today's ctl - today's atl); a rest day (tss 0)
+# decays both, fatigue (7d) faster than fitness (42d)
+expect {
+	s = Fitness.load_step({ ctl_prev: 50.0, atl_prev: 60.0, tss: 0.0 })
+	# decay by the true EWMA factor via the module constants — one source of truth
+	(s.ctl - 50.0 * (1.0 - Fitness.ctl_alpha)).abs() < 0.001
+		and (s.atl - 60.0 * (1.0 - Fitness.atl_alpha)).abs() < 0.001
+		and (s.tsb - (s.ctl - s.atl)).abs() < 0.001 # tsb reconciles same-day
+		and (60.0 - s.atl) > (50.0 - s.ctl) # fatigue shed more than fitness on a rest day
+}
+
+# load_step: a hard day (tss above both) raises fitness and fatigue, and form
+# drops negative same-day because fatigue jumps faster than fitness
+expect {
+	s = Fitness.load_step({ ctl_prev: 20.0, atl_prev: 20.0, tss: 90.0 })
+	s.ctl > 20.0 and s.atl > 20.0 and s.atl > s.ctl
+		and (s.tsb - (s.ctl - s.atl)).abs() < 0.001 and s.tsb < 0.0
+}
+
+# ── form trend ───────────────────────────────────────────────────────
+# A real athlete shape: a month inside one band, so the label never moves while form
+# swings 7 points. The delta is the thing that carries the information.
+expect {
+	series = [
+		{ day: 100, tsb: -13.0 },
+		{ day: 103, tsb: -11.0 },
+		{ day: 107, tsb: -6.0 },
+	]
+	match Fitness.form_delta_7d(series, 107) {
+		Known(d) => (d - 7.0).abs() < 0.001
+		Unknown => False
+	}
+}
+
+# the anchor is the latest day AT OR BEFORE the target, so a gap in the series still
+# answers — 105 has no row, 103 is the standing value
+expect {
+	series = [{ day: 98, tsb: -4.0 }, { day: 103, tsb: -10.0 }]
+	match Fitness.form_delta_7d(series, 105) {
+		Known(d) => (d - (-6.0)).abs() < 0.001
+		Unknown => False
+	}
+}
+
+# Short history is Unknown, NOT a fabricated swing. Nothing reaches back to day 93, and
+# reporting -6 - 0 = -6 here would invent a week-long plunge out of an empty series.
+expect {
+	series = [{ day: 100, tsb: -6.0 }]
+	match Fitness.form_delta_7d(series, 100) {
+		Known(_) => False
+		Unknown => True
+	}
+}
+
+# genuinely level is Known(0), and must stay distinguishable from Unknown above
+expect {
+	series = [{ day: 93, tsb: -8.0 }, { day: 100, tsb: -8.0 }]
+	match Fitness.form_delta_7d(series, 100) {
+		Known(d) => (d).abs() < 0.001
+		Unknown => False
+	}
+}
+
+# ── form band duration ───────────────────────────────────────────────
+# 16 days inside -15..-5 without ever leaving. The values DRIFT (-12.5 up to -5.1)
+# rather than repeating, because that is what real TSB does and because a constant
+# fixture cannot tell band identity from value equality — an implementation comparing
+# `v == now` instead of `form_band(v) == band_now` would pass a constant fixture and
+# then return 1 every day in production, silently emitting nothing.
+expect {
+	series = [
+		# day 99 sits in a DIFFERENT band, so the streak has a real left edge and the walk
+		# stops because the band changed rather than because the series ran out. Without
+		# it the answer is AtLeast(16) — correct, but it would not exercise Known at all.
+		{ day: 99, tsb: -20.0 },
+		{ day: 100, tsb: -12.5 },
+		{ day: 101, tsb: -12.1 },
+		{ day: 102, tsb: -11.4 },
+		{ day: 103, tsb: -10.8 },
+		{ day: 104, tsb: -10.2 },
+		{ day: 105, tsb: -9.6 },
+		{ day: 106, tsb: -9.1 },
+		{ day: 107, tsb: -8.5 },
+		{ day: 108, tsb: -8.0 },
+		{ day: 109, tsb: -7.4 },
+		{ day: 110, tsb: -6.9 },
+		{ day: 111, tsb: -6.3 },
+		{ day: 112, tsb: -5.8 },
+		{ day: 113, tsb: -5.4 },
+		{ day: 114, tsb: -5.2 },
+		{ day: 115, tsb: -5.1 },
+	]
+	match Fitness.days_in_band(series, 115) {
+		Known(n) => n == 16
+		AtLeast(_) => False
+		Unknown => False
+	}
+}
+
+# -5.1 and -4.9 are numerically adjacent and in DIFFERENT bands (the boundary is -5.0).
+# This is the sharpest test of band-vs-value: any implementation comparing magnitudes
+# rather than labels calls these the same and returns 2.
+expect {
+	series = [{ day: 100, tsb: -5.1 }, { day: 101, tsb: -4.9 }]
+	match Fitness.days_in_band(series, 101) {
+		Known(n) => n == 1
+		AtLeast(_) => False
+		Unknown => False
+	}
+}
+
+# a day that LEFT the band ends the streak there — 2, not the whole series
+expect {
+	series = [
+		{ day: 111, tsb: -11.0 },
+		{ day: 112, tsb: -1.0 },
+		{ day: 113, tsb: -11.0 },
+		{ day: 114, tsb: -11.4 },
+	]
+	match Fitness.days_in_band(series, 114) {
+		Known(n) => n == 2
+		AtLeast(_) => False
+		Unknown => False
+	}
+}
+
+# a GAP ends the streak rather than being stepped over: nothing is known about day 113
+expect {
+	series = [{ day: 112, tsb: -11.0 }, { day: 114, tsb: -11.4 }]
+	match Fitness.days_in_band(series, 114) {
+		Known(n) => n == 1
+		AtLeast(_) => False
+		Unknown => False
+	}
+}
+
+# A streak that fills the whole window reports AtLeast, never Known — the caller passes a
+# WINDOW, so "the walk ran out of series" is not the same answer as "the band changed".
+# Reporting the cap as an exact count would claim 31 for a 45-day streak.
+expect {
+	series = [{ day: 100, tsb: -11.0 }, { day: 101, tsb: -11.2 }, { day: 102, tsb: -11.4 }]
+	match Fitness.days_in_band(series, 102) {
+		AtLeast(n) => n == 3
+		Known(_) => False
+		Unknown => False
+	}
+}
+
+# no series reaching the anchor at all is Unknown, not a streak of 0 or 1
+expect {
+	match Fitness.days_in_band([], 114) {
+		Known(_) => False
+		AtLeast(_) => False
+		Unknown => True
+	}
+}
+
+# The anchor day itself must be present. A series ending BEFORE the anchor is Unknown —
+# not Known(1) borrowed from an older day, which is what an at-or-before anchor would produce.
+expect {
+	match Fitness.days_in_band([{ day: 100, tsb: -11.0 }], 114) {
+		Known(_) => False
+		AtLeast(_) => False
+		Unknown => True
+	}
+}
+
+# the labels NAME the state and never prescribe
+# Band BOUNDARIES, pinned exactly. Samples sitting far from the edges let every
+# comparator here (<= vs <) survive any mutation, so these sit ON the edges. It
+# matters more than it would for prose: days_in_band derives identity from form_band,
+# so a boundary that shifts by one comparator silently changes streak COUNTS.
+expect Fitness.form_band(-15.0) == HighFatigue # <= -15 is high fatigue
+expect Fitness.form_band(-14.9) == FatigueBuilding
+expect Fitness.form_band(-5.0) == FatigueBuilding # <= -5 is still building
+expect Fitness.form_band(-4.9) == Balanced
+expect Fitness.form_band(4.9) == Balanced
+expect Fitness.form_band(5.0) == Fresh # < 5 is balanced, so 5.0 is fresh
+expect Fitness.form_band(14.9) == Fresh
+expect Fitness.form_band(15.0) == VeryFresh
+
+expect Fitness.form_label(-20.0) == "high modeled fatigue"
+expect Fitness.form_label(-9.0) == "modeled fatigue building"
+expect Fitness.form_label(-1.0) == "balanced"
+expect Fitness.form_label(8.0) == "fresh"
+expect Fitness.form_label(20.0) == "very fresh — load has been light lately"
+# the summary verdict at form -18.3 reads the words the window chip reads for
+# the same value (Hud.form_band, in the window's own expects)
+expect Fitness.form_label(-18.3) == "high modeled fatigue"
+
+# ── ramp rates: weekly CTL delta, honest 0 on short history ──
+# a steady +5/wk build: 28 days back is 20 lower, so both numbers agree at 5
+expect {
+	series = [{ day: 100, ctl: 50.0 }, { day: 93, ctl: 45.0 }, { day: 86, ctl: 40.0 }, { day: 79, ctl: 35.0 }, { day: 72, ctl: 30.0 }]
+	r = Fitness.ramp_rates(series, 100)
+	(r.ramp_7d - 5.0).abs() < 0.001 and (r.ramp_28d_avg - 5.0).abs() < 0.001
+}
+# one spike week on a flat month: the WEEK is 20, the 4-week average only 5 — the pair
+# is what separates a spike from a sustained build; neither number does it alone
+expect {
+	series = [{ day: 100, ctl: 50.0 }, { day: 93, ctl: 30.0 }, { day: 86, ctl: 30.0 }, { day: 79, ctl: 30.0 }, { day: 72, ctl: 30.0 }]
+	r = Fitness.ramp_rates(series, 100)
+	(r.ramp_7d - 20.0).abs() < 0.001 and (r.ramp_28d_avg - 5.0).abs() < 0.001
+}
+# short history: nothing 7 days back, so the honest answer is 0 — NOT today's whole CTL
+expect {
+	series = [{ day: 100, ctl: 42.0 }, { day: 99, ctl: 40.0 }]
+	r = Fitness.ramp_rates(series, 100)
+	(r.ramp_7d).abs() < 0.001 and (r.ramp_28d_avg).abs() < 0.001
+}
+# no history at all
+expect {
+	r = Fitness.ramp_rates([], 100)
+	(r.ramp_7d).abs() < 0.001 and (r.ramp_28d_avg).abs() < 0.001
+}
+# a detraining block reads negative rather than clamping to 0
+expect {
+	series = [{ day: 100, ctl: 30.0 }, { day: 93, ctl: 40.0 }]
+	r = Fitness.ramp_rates(series, 100)
+	(r.ramp_7d + 10.0).abs() < 0.001
+}
+# a gap in the series resolves to the most recent day AT OR BEFORE the target, matching
+# the SQL the caller uses, rather than skipping to a later row
+expect {
+	series = [{ day: 100, ctl: 50.0 }, { day: 90, ctl: 20.0 }]
+	r = Fitness.ramp_rates(series, 100)
+	(r.ramp_7d - 30.0).abs() < 0.001
+}
+
+# ── season blocks (ADR 0011) ────────────────────────────────────────
+# A block is bounded by ABSENCE. These pin the boundary rule itself, because
+# every wrong definition considered still produces plausible-looking output.
+expect {
+	w = |wk, tss| { week_start: wk * 7, tss, sessions: 3.I64, complete: True }
+	# three trained weeks, two weeks off, two more: exactly one gap at the
+	# default threshold, so two blocks
+	bs = Fitness.season_blocks([w(0, 100.0), w(1, 120.0), w(2, 140.0), w(5, 90.0), w(6, 95.0)], 2)
+	two = List.len(bs) == 2
+	sizes = List.map(bs, |b| b.weeks) == [3, 2]
+	loads = match List.first(bs) {
+		Ok(b) => (b.total_load - 360.0).abs() < 0.001
+		Err(_) => False
+	}
+	# ONE week off is training through, not a boundary -- a rest week is part
+	# of a block, which is the whole reason the threshold is two
+	one_off = List.len(Fitness.season_blocks([w(0, 100.0), w(2, 120.0)], 2)) == 1
+	# a week PRESENT with zero load is absence: daily_load carries rest days
+	# so CTL can decay, and counting them as training would erase every gap
+	zero_is_absence = List.len(Fitness.season_blocks([w(0, 100.0), w(1, 0.0), w(2, 0.0), w(3, 120.0)], 2)) == 2
+	two and sizes and loads and one_off and zero_is_absence
+}
+
+# a block's trend is a measured slope, and is withheld where it cannot mean anything
+expect {
+	w = |wk, tss| { week_start: wk * 7, tss, sessions: 1.I64, complete: True }
+	rising = Fitness.season_blocks([w(0, 100.0), w(1, 200.0), w(2, 300.0), w(3, 400.0)], 2)
+	up = match List.first(rising) {
+		# +100 TSS/week, perfectly linear
+		Ok(b) => b.trend_known and (b.slope - 100.0).abs() < 0.001 and (b.r2 - 1.0).abs() < 0.001
+		Err(_) => False
+	}
+	falling = Fitness.season_blocks([w(0, 400.0), w(1, 300.0), w(2, 200.0)], 2)
+	down = match List.first(falling) {
+		Ok(b) => (b.slope + 100.0).abs() < 0.001
+		Err(_) => False
+	}
+	# a flat block has a real zero slope, NOT an unknown one -- "no trend" is
+	# an answer, and r2 is 0 because there is no variance to explain
+	flat = Fitness.season_blocks([w(0, 200.0), w(1, 200.0), w(2, 200.0)], 2)
+	level = match List.first(flat) {
+		Ok(b) => b.trend_known and (b.slope).abs() < 0.001 and (b.r2).abs() < 0.001
+		Err(_) => False
+	}
+	# two weeks: r2 would be 1 by construction and the slope is just the
+	# difference, so neither is published (the same rule the CP fit uses)
+	pair = Fitness.season_blocks([w(0, 100.0), w(1, 300.0)], 2)
+	withheld = match List.first(pair) {
+		Ok(b) => !(b.trend_known) and (b.slope).abs() < 0.001
+		Err(_) => False
+	}
+	# a noisy block still reports its slope, with a low r2 saying so
+	noisy = Fitness.season_blocks([w(0, 100.0), w(1, 400.0), w(2, 150.0), w(3, 380.0)], 2)
+	graded = match List.first(noisy) {
+		Ok(b) => b.trend_known and b.r2 < 0.5
+		Err(_) => False
+	}
+	up and down and level and withheld and graded
+}
+
+# The regression's x is the CALENDAR-week ordinal, not the position in the list.
+# They are identical for contiguous weeks -- which is every other expect here --
+# so this is the only expect that exercises the distinction ADR 0011 is built on
+# (a rest week is trained through, not a boundary): swapping the two axes changes
+# real slopes.
+expect {
+	w = |wk, tss| { week_start: wk * 7, tss, sessions: 1.I64, complete: True }
+	# weeks 0,1,3,4 -- week 2 is an interior rest week. Loads chosen so the two
+	# x-axes disagree: by calendar ordinal the slope is +100/wk exactly.
+	gapped = Fitness.season_blocks([w(0, 100.0), w(1, 200.0), w(3, 400.0), w(4, 500.0)], 2)
+	match List.first(gapped) {
+		Ok(b) =>
+		# one block (a single week off trains through), four trained weeks
+		# across a five-week span, and the slope reads the calendar
+			b.weeks == 4 and b.trend_known
+				and (b.slope - 100.0).abs() < 0.001
+				and (b.r2 - 1.0).abs() < 0.001
+				# by list index the same points would fit 133.33/wk at r2 0.9926
+				and (b.slope - 133.333).abs() > 1.0
+		Err(_) => False
+	}
+}
+
+# A week still in progress is a PARTIAL sum, not a low week. Left in the
+# regression it is a large negative outlier at the right edge, so one
+# early-week session makes training MORE look like weaker "building" and the
+# slope swings back when the week completes. It still counts toward load,
+# weeks and sessions.
+expect {
+	w = |wk, tss, c| { week_start: wk * 7, tss, sessions: 1.I64, complete: c }
+	full = [w(0, 100.0, True), w(1, 200.0, True), w(2, 300.0, True), w(3, 400.0, True)]
+	closed_b = Fitness.season_blocks(full, 2)
+	open_b = Fitness.season_blocks(List.append(full, w(4, 30.0, False)), 2)
+	same_trend = match (List.first(closed_b), List.first(open_b)) {
+		(Ok(c), Ok(o)) => (c.slope - o.slope).abs() < 0.001 and (c.r2 - o.r2).abs() < 0.001
+		_ => False
+	}
+	# ...and the partial week is still counted everywhere else
+	counted = match List.first(open_b) {
+		Ok(o) => o.weeks == 5 and (o.total_load - 1030.0).abs() < 0.001
+		Err(_) => False
+	}
+	# with the partial week IN the fit the slope would collapse; this pins the
+	# exclusion
+	would_collapse = match List.first(Fitness.season_blocks(List.append(full, w(4, 30.0, True)), 2)) {
+		Ok(x) => x.slope < 60.0
+		Err(_) => False
+	}
+	same_trend and counted and would_collapse
+}
+
+# The fitted line's ENDPOINTS, because a slope plus a low r2 is routinely read
+# as "no trend" -- r2 is scatter, not evidence the slope is zero.
+expect {
+	w = |wk, tss| { week_start: wk * 7, tss, sessions: 1.I64, complete: True }
+	# perfectly linear 100..400 over four weeks: the line runs exactly 100 to 400
+	clean = Fitness.season_blocks([w(0, 100.0), w(1, 200.0), w(2, 300.0), w(3, 400.0)], 2)
+	exact = match List.first(clean) {
+		Ok(b) => (b.fitted_start - 100.0).abs() < 0.001 and (b.fitted_end - 400.0).abs() < 0.001
+		Err(_) => False
+	}
+	# a NOISY block with a low r2 still has endpoints far apart: a low r2 is
+	# scattered weeks, not the absence of a trend
+	noisy = Fitness.season_blocks([w(0, 300.0), w(1, 120.0), w(2, 260.0), w(3, 80.0), w(4, 200.0), w(5, 40.0)], 2)
+	declined = match List.first(noisy) {
+		Ok(b) => b.r2 < 0.6 and b.fitted_start - b.fitted_end > 100.0
+		Err(_) => False
+	}
+	# and a block with no trend has endpoints that agree
+	flat = Fitness.season_blocks([w(0, 200.0), w(1, 200.0), w(2, 200.0)], 2)
+	level = match List.first(flat) {
+		Ok(b) => (b.fitted_start - b.fitted_end).abs() < 0.001
+		Err(_) => False
+	}
+	exact and declined and level
+}
+
+# degenerate inputs produce no blocks rather than a fabricated one
+expect {
+	w = |wk, tss| { week_start: wk * 7, tss, sessions: 1.I64, complete: True }
+	Fitness.season_blocks([], 2) == []
+		and Fitness.season_blocks([w(0, 0.0), w(1, 0.0)], 2) == []
+		# a single trained week IS a block -- one week of training happened
+		and List.len(Fitness.season_blocks([w(0, 100.0)], 2)) == 1
+		# and a continuous run is ONE block however long, never subdivided to look
+		# more useful (ADR 0011: splitting fabricates the boundary)
+		and List.len(Fitness.season_blocks(Iter.fold((0.I64..<47).iter(), [], |acc, i| List.append(acc, w(i, 200.0))), 2)) == 1
+}
+
+# The literals behind `ctl_alpha` and `atl_alpha` (in core.Load) are
+# 1 - e^(-1/tau) truncated at ~1e-10. The tolerance is atl_alpha's own
+# truncation error (2.498e-10) plus 20%. The 42-day convergence expect (search
+# `63.21`) already catches a reversion to the 1/tau form; this catches a
+# fat-fingered digit, which that expect does not see until about the third
+# decimal of atl_alpha.
+expect {
+	ctl_true = 1.0 - Metrics.exp_neg(1.0 / 42.0)
+	atl_true = 1.0 - Metrics.exp_neg(1.0 / 7.0)
+	(Fitness.ctl_alpha - ctl_true).abs() < 0.0000000003
+		and (Fitness.atl_alpha - atl_true).abs() < 0.0000000003
+}
+
+# ── the engine/coach boundary, pinned ───────────────────────────────
+# Stride describes state; it never prescribes. These expects iterate every
+# band's label and state id and fail if coaching vocabulary appears in any
+# of them.
+expect {
+	tsbs = [-25.0, -12.0, -2.0, 8.0, 20.0]
+	labels = List.concat(List.map(tsbs, Fitness.form_label), List.map(tsbs, Fitness.form_state))
+	List.all(labels, |l| !(Metrics.has_coaching_language(l)))
+}
+
+# form_state is a stable enum: exactly these five ids, snake_case, one per band
+expect {
+	ids = List.map([-25.0, -12.0, -2.0, 8.0, 20.0], Fitness.form_state)
+	ids == ["high_modeled_fatigue", "modeled_fatigue_building", "balanced", "fresh", "very_fresh"]
+}
+
+# Sunday is the last day of a running week, not a past one
+expect Fitness.week_in_progress(20410, 20404, 20410)
+expect Fitness.week_in_progress(20404, 20404, 20410) and !(Fitness.week_in_progress(20411, 20404, 20410)) and !(Fitness.week_in_progress(20403, 20404, 20410))
+
+# ── fitness per sport family ────────────────────────────────────────
+
+# Rides from day 0, runs from day 7, one swim on day 1 only, and a strength
+# family with no scored load. Over the window days 5..12 the swim (no load in
+# the window) and the strength family (none at all) are absent; the run is
+# absent before its first load and present after it; and on every day the
+# families' CTL and ATL sum to the combined recurrence over the same loads.
+expect {
+	loads = [
+		{ day: 0, family: "Ride", tss: 100.0 },
+		{ day: 1, family: "Swim", tss: 40.0 },
+		{ day: 3, family: "Ride", tss: 60.0 },
+		{ day: 6, family: "WeightTraining", tss: 0.0 },
+		{ day: 7, family: "Run", tss: 50.0 },
+		{ day: 10, family: "Ride", tss: 80.0 },
+		{ day: 10, family: "Run", tss: 30.0 },
+	]
+	days = Fitness.family_fitness(loads, 5, 12)
+	combined = Iter.fold(
+		(0.U64..<13).iter(),
+		[],
+		|acc, i| {
+			d = (i).to_i64_wrap()
+			tss = List.fold(loads, 0.0, |t, l| if (l.day == d) t + l.tss else t)
+			prev = List.last(acc).ok_or({ ctl: 0.0, atl: 0.0, tsb: 0.0 })
+			List.append(acc, Fitness.load_step({ ctl_prev: prev.ctl, atl_prev: prev.atl, tss }))
+		},
+	)
+	sums_match = List.all(
+		days,
+		|d|
+			if d.day < 7 {
+				Bool.True
+			} else {
+				c = List.get(combined, (d.day).to_u64_wrap()).ok_or({ ctl: -1.0, atl: -1.0, tsb: 0.0 })
+				fam_ctl = List.fold(d.families, 0.0, |t, f| t + f.ctl)
+				fam_atl = List.fold(d.families, 0.0, |t, f| t + f.atl)
+				# the swim decays outside the window but still sits in the combined series
+				swim = List.get(Fitness.family_fitness(loads, 0, 12), (d.day).to_u64_wrap()).ok_or({ day: 0, families: [] })
+				swim_ctl = List.fold(List.keep_if(swim.families, |f| f.family == "Swim"), 0.0, |t, f| t + f.ctl)
+				swim_atl = List.fold(List.keep_if(swim.families, |f| f.family == "Swim"), 0.0, |t, f| t + f.atl)
+				(fam_ctl + swim_ctl - c.ctl).abs() < 0.0001 and (fam_atl + swim_atl - c.atl).abs() < 0.0001
+			},
+	)
+	names = |d| List.map(d.families, |f| f.family)
+	first = List.first(days).ok_or({ day: 0, families: [] })
+	day10 = List.get(days, 5).ok_or({ day: 0, families: [] })
+	List.len(days) == 8
+		and first.day == 5
+		and names(first) == ["Ride"]
+		and names(day10) == ["Ride", "Run"]
+		and List.all(day10.families, |f| if (f.family == "Run") (f.tss - 30.0).abs() < 0.001 else (f.tss - 80.0).abs() < 0.001)
+		and sums_match
+}
+
+# a window holding no load at all reports no family on any day, not zeros
+expect {
+	days = Fitness.family_fitness([{ day: 0, family: "Ride", tss: 100.0 }], 30, 31)
+	List.len(days) == 2 and List.all(days, |d| List.is_empty(d.families))
+}
+
+# The standing on a span's last day is that day's family fitness, fittest
+# first, each family beside the last day it carried load: over days 5..12 a
+# ride base of 240 sits above a run of 80 begun on day 7, the swim last
+# trained on day 1 and the strength family with no scored load are absent,
+# and the two fitnesses are the ones family_fitness walks for day 12.
+expect {
+	loads = [
+		{ day: 0, family: "Ride", tss: 100.0 },
+		{ day: 1, family: "Swim", tss: 40.0 },
+		{ day: 3, family: "Ride", tss: 60.0 },
+		{ day: 6, family: "WeightTraining", tss: 0.0 },
+		{ day: 7, family: "Run", tss: 50.0 },
+		{ day: 9, family: "Ride", tss: 80.0 },
+		{ day: 10, family: "Run", tss: 30.0 },
+	]
+	s = Fitness.family_standing(loads, 5, 12)
+	day12 = (List.last(Fitness.family_fitness(loads, 5, 12)).ok_or({ day: 0, families: [] })).families
+	walked = |fam| List.fold(day12, -1.0, |v, f| if (f.family == fam) f.ctl else v)
+	List.map(s, |r| r.family) == ["Ride", "Run"]
+		and List.map(s, |r| r.last_day) == [9, 10]
+		and List.all(s, |r| (r.ctl - walked(r.family)).abs() < 0.000001)
+		and List.all(s, |r| r.ctl > 0.0)
+}
+
+# the order is fitness, not the order the families arrive in, and families
+# of equal fitness keep their arrival order
+expect {
+	s = Fitness.family_standing([{ day: 0, family: "Ride", tss: 20.0 }, { day: 0, family: "Run", tss: 90.0 }, { day: 1, family: "Rowing", tss: 20.0 }, { day: 1, family: "Swim", tss: 20.0 }], 0, 3)
+	List.map(s, |r| r.family) == ["Run", "Rowing", "Swim", "Ride"]
+		and List.map(Fitness.family_standing([{ day: 0, family: "Swim", tss: 20.0 }, { day: 0, family: "Rowing", tss: 20.0 }], 0, 3), |r| r.family) == ["Swim", "Rowing"]
+		and List.is_empty(Fitness.family_standing([{ day: 0, family: "Ride", tss: 100.0 }], 30, 31))
+}

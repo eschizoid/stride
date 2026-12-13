@@ -7,7 +7,13 @@ import Csv
 import Sql
 import pf.Stdout
 import pf.Path
+import Curves
+import Dates
+import Fitness
 import Metrics
+import Progress
+import Scoring
+import Thresholds
 import Health
 import core.Sports
 import core.Fmt
@@ -22,20 +28,20 @@ Report :: [].{
 
 	# the load_model confidence tiers as SQL IN-lists. doctor's session counts
 	# and summary's load-weighted coverage read these, and the names come from
-	# Metrics' tier lists, the same lists the activity screen's unit reads.
-	high_models_sql = Metrics.sql_names(Metrics.high_load_models)
+	# Scoring's tier lists, the same lists the activity screen's unit reads.
+	high_models_sql = Metrics.sql_names(Scoring.high_load_models)
 
 	# "is this activity's stored date readable", in SQL, for the sites that need the
 	# answer inside a query — `date_known` on `activities` and `top`, and
 	# `doctor`'s undateable count. ONE constant, so the '1000-02-30' fixture that
 	# value-pins it holds every site by construction.
-	# The rule itself lives in Metrics.usable_date_days / date_known_sql_for, beside
+	# The rule itself lives in Dates.usable_date_days / date_known_sql_for, beside
 	# its Roc twin (`Analyze` and `Strava` cannot import Report); this stays as the
 	# name they already share. The SQL round-trips through SQLite's own date(),
 	# which is version-dependent — 3.43.2 returns '2026-02-30' verbatim, the linked
 	# 3.49.1 rejects it — so the e2e fixture is what holds SQL to the Roc rule
 	# across a platform upgrade.
-	date_known_sql = Metrics.date_known_sql_for("a.start_local")
+	date_known_sql = Dates.date_known_sql_for("a.start_local")
 	# ...and the row's RANKABILITY, published beside it: a usable timestamp has a time
 	# half as well as a date half, so `2026-08-23T37:00:00Z` needs repair while its date
 	# alone reads as known.
@@ -48,9 +54,9 @@ Report :: [].{
 	# conflates causes (false for a bad date with a fine clock, true for two shapes
 	# date_known rejects). This is the whole predicate, in the word the engine
 	# already uses.
-	rankable_sql = Metrics.rankable_sql("a.start_local")
-	medium_models_sql = Metrics.sql_names(Metrics.medium_load_models)
-	low_models_sql = Metrics.sql_names(Metrics.low_load_models)
+	rankable_sql = Dates.rankable_sql("a.start_local")
+	medium_models_sql = Metrics.sql_names(Scoring.medium_load_models)
+	low_models_sql = Metrics.sql_names(Scoring.low_load_models)
 
 	# TSS-weighted tier sums for one window: {high, medium, low} as F64 TSS
 	coverage_sums! : Str, Str => Try({ high : F64, medium : F64, low : F64 }, _)
@@ -186,13 +192,13 @@ Report :: [].{
 					# unreadable date removes the row from BOTH windows and the DELTA is what
 					# `compare` publishes: one NULLed date can move it across a verdict at exit 0.
 					_ = guard_activity_dates!(path)?
-					cur_from = Metrics.days_to_date_str(anchor - (days - 1))
-					cur_to = Metrics.days_to_date_str(anchor + 1)
-					pri_from = Metrics.days_to_date_str(anchor - (2 * days - 1))
+					cur_from = Dates.days_to_date_str(anchor - (days - 1))
+					cur_to = Dates.days_to_date_str(anchor + 1)
+					pri_from = Dates.days_to_date_str(anchor - (2 * days - 1))
 					cur = window_stats!(path, cur_from, cur_to)?
 					pri = window_stats!(path, pri_from, cur_from)?
-					cur_ctl = ctl_at!(path, Metrics.days_to_date_str(anchor))?
-					pri_ctl = ctl_at!(path, Metrics.days_to_date_str(anchor - days))?
+					cur_ctl = ctl_at!(path, Dates.days_to_date_str(anchor))?
+					pri_ctl = ctl_at!(path, Dates.days_to_date_str(anchor - days))?
 					# has_data tells a genuinely empty window (no activities and no accrued
 					# fitness) from a real all-easy or zero week, so an empty prior block
 					# does not read as a rest week and the delta as a spike.
@@ -241,7 +247,7 @@ Report :: [].{
 
 	strength_without_sets_ids! : Str, I64 => Try(List(I64), _)
 	strength_without_sets_ids! = |path, today| {
-		cutoff = Metrics.days_to_date_str(today - strength_missing_window_days)
+		cutoff = Dates.days_to_date_str(today - strength_missing_window_days)
 		fam = (List.first(Sports.family("strength"))).ok_or("")
 		Sql.query_many!({
 			path: Path.utf8(path),
@@ -249,7 +255,7 @@ Report :: [].{
 				\\WHERE a.sport_family = :fam
 				\\  AND a.start_local >= :cutoff
 				\\  AND NOT EXISTS (SELECT 1 FROM strength_sets s WHERE s.activity_id = a.id)
-				\\ORDER BY ${Metrics.rank_ts_sql("a.start_local", Desc)}, a.id DESC
+				\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Desc)}, a.id DESC
 			,
 			bindings: [{ name: ":fam", value: String(fam) }, { name: ":cutoff", value: String(cutoff) }],
 			rows: Sql.i64("id"),
@@ -264,14 +270,14 @@ Report :: [].{
 	# log wins over the description (Analyze.strength_texts!).
 	strength_unread! : Str, I64 => Try(List({ id : I64, lines : List(Str) }), _)
 	strength_unread! = |path, today| {
-		cutoff = Metrics.days_to_date_str(today - strength_missing_window_days)
+		cutoff = Dates.days_to_date_str(today - strength_missing_window_days)
 		fam = (List.first(Sports.family("strength"))).ok_or("")
 		recent = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT a.id AS id FROM activities a
 				\\WHERE a.sport_family = :fam
 				\\  AND a.start_local >= :cutoff
-				\\ORDER BY ${Metrics.rank_ts_sql("a.start_local", Desc)}, a.id DESC
+				\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Desc)}, a.id DESC
 			,
 			bindings: [{ name: ":fam", value: String(fam) }, { name: ":cutoff", value: String(cutoff) }],
 			rows: Sql.i64("id"),
@@ -295,9 +301,9 @@ Report :: [].{
 	# ramp series (a bad day need not BE the anchor — below a canonical day it still
 	# slips into the 30-day window and publishes a fabricated ramp under
 	# `form_delta_known: true`), and `load_series!`. The predicate is factored into
-	# Metrics.usable_date_days; what differs per site is which tag it raises.
+	# Dates.usable_date_days; what differs per site is which tag it raises.
 	canonical_day : Str -> Try(I64, _)
-	canonical_day = |d| (Metrics.usable_date_days(d)).map_err(|_| BadDailyLoadDay(d))
+	canonical_day = |d| (Dates.usable_date_days(d)).map_err(|_| BadDailyLoadDay(d))
 
 	# Same rule, different table, so a different tag: an activity date is repaired by
 	# re-fetching or deleting the ROW, a daily_load day by rebuilding the table, and the
@@ -305,7 +311,7 @@ Report :: [].{
 	# a message naming only the date does not say which row to repair, and "activity -1"
 	# names no row either.
 	canonical_activity_day : Str, I64 -> Try(I64, _)
-	canonical_activity_day = |d, id| (Metrics.usable_date_days(d)).map_err(|_| BadActivityDate(d, id))
+	canonical_activity_day = |d, id| (Dates.usable_date_days(d)).map_err(|_| BadActivityDate(d, id))
 
 	# The one body of "latest" activity resolution, shared by `rate latest` and
 	# `complete latest`. It returns the id AND the day, because a caller
@@ -465,7 +471,7 @@ Report :: [].{
 	# first.
 	threshold_inputs! : Str, I64 => Try(List(ThresholdInput), _)
 	threshold_inputs! = |path, today| {
-		cutoff = Metrics.days_to_date_str(today - Health.window_days)
+		cutoff = Dates.days_to_date_str(today - Health.window_days)
 		pops = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(${Sports.power_population_sql("a")} AS TEXT) AS pop, CAST(a.sport_family AS TEXT) AS fam, COUNT(*) AS n,
@@ -499,8 +505,8 @@ Report :: [].{
 		value = if (signal == "power") Db.sport_ftp!(path, today, sport)? else Db.derive_family_threshold_speed!(path, today, sport)?
 		t = Db.test_in_force_today!(path, today, signal, sport)?
 		newest = Db.newest_test!(path, signal, sport)?
-		newest_day = (Metrics.date_str_to_days(newest.date)) ?? (today + 1)
-		expired = if (value <= 0.0 and newest_day < today - Metrics.test_in_force_days) newest else { kind: "", date: "" }
+		newest_day = (Dates.date_str_to_days(newest.date)) ?? (today + 1)
+		expired = if (value <= 0.0 and newest_day < today - Thresholds.test_in_force_days) newest else { kind: "", date: "" }
 		window = Db.threshold_window!(path, today, signal, sport, Strava.stream_owed_sql)?
 		Ok({ sport, signal, value, test: { value: t.value, kind: t.kind, date: t.date }, expired, window })
 	}
@@ -524,7 +530,7 @@ Report :: [].{
 	# date cannot be read is left out here and counted by doctor's DATA area.
 	steady_sessions! : Str, Str, { frag : Str, binds : List({ name : Str, value : [Null, Real(F64), Integer(I64), String(Str), Bytes(List(U8))] }) } => Try(List(Health.Steady), _)
 	steady_sessions! = |path, cutoff, filter| {
-		rows : List({ row : Metrics.ProgressRow, place : Str, work : Health.WorkBeat })
+		rows : List({ row : Progress.ProgressRow, place : Str, work : Health.WorkBeat })
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(CAST(a.name AS TEXT), '') AS name, a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
@@ -566,7 +572,7 @@ Report :: [].{
 				Ok({ row: { name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id }, place, work: Health.work_beat({ speed: work_speed, hr: work_hr, known: work_known == 1 }) })
 			},
 		})?
-		dated = List.keep_oks(rows, |r| (Metrics.date_str_to_days(r.row.date)).map_ok(|day| { day, row: r.row, place: r.place, work: r.work }))
+		dated = List.keep_oks(rows, |r| (Dates.date_str_to_days(r.row.date)).map_ok(|day| { day, row: r.row, place: r.place, work: r.work }))
 		Ok(dated)
 	}
 
@@ -581,9 +587,9 @@ Report :: [].{
 
 	markers! : Str, I64 => Try(Markers, _)
 	markers! = |path, today| {
-		cutoff = Metrics.days_to_date_str(today - Health.marker_days)
+		cutoff = Dates.days_to_date_str(today - Health.marker_days)
 		dated = steady_sessions!(path, cutoff, { frag: "", binds: [] })?
-		steady = List.keep_if(dated, |s| Sports.canonical(s.row.sport) != "Ride" or Metrics.lens_score(Ef, s.row).is_ok())
+		steady = List.keep_if(dated, |s| Sports.canonical(s.row.sport) != "Ride" or Progress.lens_score(Ef, s.row).is_ok())
 		# the sessions with a stored drift, longest first and the later of two
 		# equally long first, read one at a time until one held its output
 		# (Health.durability picks the longest that did)
@@ -619,13 +625,13 @@ Report :: [].{
 		})?
 		age =
 			match Db.config_opt!(path, "age")? {
-				Found(v) => (Metrics.arg_i64(Str.trim(v))) ?? 0
+				Found(v) => (Dates.arg_i64(Str.trim(v))) ?? 0
 				NotFound => 0
 			}
 		maxima = Sql.query_many!({
 			path: Path.utf8(path),
 			query: "SELECT CAST(max_hr AS REAL) AS m FROM activities WHERE max_hr IS NOT NULL AND start_local >= :cutoff",
-			bindings: [{ name: ":cutoff", value: String(Metrics.days_to_date_str(today - 365)) }],
+			bindings: [{ name: ":cutoff", value: String(Dates.days_to_date_str(today - 365)) }],
 			rows: Sql.f64("m"),
 		})?
 		in_z4 = Sql.query!({
@@ -658,7 +664,7 @@ Report :: [].{
 				Ok({ date, sport, place, working_s, read_s, longest_s, scored: scored == 1 })
 			},
 		})?
-		work_sessions = List.keep_oks(worked, |w| (Metrics.date_str_to_days(w.date)).map_ok(|day| { day, date: w.date, sport: w.sport, place: w.place, working_s: w.working_s, read_s: w.read_s, longest_s: w.longest_s, scored: w.scored }))
+		work_sessions = List.keep_oks(worked, |w| (Dates.date_str_to_days(w.date)).map_ok(|day| { day, date: w.date, sport: w.sport, place: w.place, working_s: w.working_s, read_s: w.read_s, longest_s: w.longest_s, scored: w.scored }))
 		basis = Health.zone_basis(bounds, { lthr: List.map(lthr, |v| (v.round_to_i64_try()).ok_or(0)), age })
 		Ok({
 			efficiency: Health.efficiency(steady, today),
@@ -714,7 +720,7 @@ Report :: [].{
 		})?
 		age =
 			match Db.config_opt!(path, "age")? {
-				Found(v) => (Metrics.arg_i64(Str.trim(v))) ?? 0
+				Found(v) => (Dates.arg_i64(Str.trim(v))) ?? 0
 				NotFound => 0
 			}
 		Ok(if (global.set == 1) ZoneSource.estimate(global.bounds, overrides, sports, { lthr, age }) else ZoneSource.none)
@@ -724,7 +730,7 @@ Report :: [].{
 	# them (Analyze.durability_halves!, from its stored streams, after its
 	# warm-up), in the order given, up to and including the first whose output
 	# held.
-	held_drifts! : Str, List(Metrics.ProgressRow), List(Health.DriftSession) => Try(List(Health.DriftSession), _)
+	held_drifts! : Str, List(Progress.ProgressRow), List(Health.DriftSession) => Try(List(Health.DriftSession), _)
 	held_drifts! = |path, rows, acc|
 		match rows {
 			[] => Ok(acc)
@@ -821,7 +827,7 @@ Report :: [].{
 		hard_day_nums = List.map_try(hard_days, |r| canonical_activity_day(r.d, r.example_id))?
 		# Str has no ordering — count on parsed day numbers, same anchor math
 		hard_d14 = List.len(List.keep_if(hard_day_nums, |d| d >= anchor - 13))
-		spacing = Metrics.median_gap_days(hard_day_nums)
+		spacing = Progress.median_gap_days(hard_day_nums)
 		days_since_hard =
 			match List.sort_with(hard_day_nums, |a, b| if (a > b) Before else if (a < b) After else Same) {
 				[newest_hard, ..] => Known(anchor - newest_hard)
@@ -873,12 +879,12 @@ Report :: [].{
 		# becomes all-time). Both exit 0 with nothing flagged.
 		anchor = canonical_day(latest.day)?
 		# Inclusive >= cutoffs: today plus 27/59 prior days are true 28/60-day windows.
-		cutoff28 = Metrics.days_to_date_str(anchor - 27)
-		cutoff60 = Metrics.days_to_date_str(anchor - 59)
+		cutoff28 = Dates.days_to_date_str(anchor - 27)
+		cutoff60 = Dates.days_to_date_str(anchor - 59)
 		# the estimate's window is the one scoring and the plan derive by: the 60
 		# days before the anchor (Db.derive_sport_ftp! and period_ftp_sql both
 		# reach back `-60 days`), one day wider than the inclusive display windows
-		cutoff_ftp = Metrics.days_to_date_str(anchor - 60)
+		cutoff_ftp = Dates.days_to_date_str(anchor - 60)
 
 		zsum = zone_sum!(path, cutoff28)?
 
@@ -896,12 +902,12 @@ Report :: [].{
 
 		# the best the ESTIMATE stands on: the same window, but only once two
 		# sessions of the family carry a best there and the window holds threshold
-		# evidence (Metrics.threshold_evidence_sql), the rules scoring uses, so a
+		# evidence (Thresholds.threshold_evidence_sql), the rules scoring uses, so a
 		# lone ride, or a family ridden only easily, reports its measured best and
 		# an estimate of 0
 		ftp_best_row = Sql.query!({
 			path: Path.utf8(path),
-			query: \\SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 AND ${Metrics.threshold_evidence_sql("m.best_20min_w", "m.best_20min_z4_s")} THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m
+			query: \\SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 AND ${Thresholds.threshold_evidence_sql("m.best_20min_w", "m.best_20min_z4_s")} THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m
 				\\JOIN activities a ON a.id = m.activity_id
 				\\WHERE a.sport_family = :fam AND a.start_local >= :cutoff
 			,
@@ -911,12 +917,12 @@ Report :: [].{
 		# a marked ride test in force raises the estimate (ADR 0020), the rule
 		# scoring applies through period_ftp_sql
 		ride_test = Db.test_in_force_today!(path, Db.today_days!(mode), "power", Sports.canonical("Ride"))?
-		derived_ftp = Metrics.ftp_from_best_20min(ftp_best_row)
+		derived_ftp = Thresholds.ftp_from_best_20min(ftp_best_row)
 		ride_test_known : Bool
 		ride_test_known = ride_test.value > 0.0
 		# where the sessions behind the estimate were recorded, indoors or out, over
 		# the estimate's own window (Db.ftp_setting!)
-		ride_setting = Db.ftp_setting!(path, Sports.canonical("Ride"), cutoff_ftp, Metrics.threshold_with_test(derived_ftp, ride_test.value), if (Metrics.test_sets_threshold(ride_test.value, derived_ftp)) ride_test.activity_id else 0)?
+		ride_setting = Db.ftp_setting!(path, Sports.canonical("Ride"), cutoff_ftp, Thresholds.threshold_with_test(derived_ftp, ride_test.value), if (Thresholds.test_sets_threshold(ride_test.value, derived_ftp)) ride_test.activity_id else 0)?
 
 		sports = Sql.query_many!({
 			path: Path.utf8(path),
@@ -941,19 +947,19 @@ Report :: [].{
 			},
 		})?
 
-		cutoff7 = Metrics.days_to_date_str(anchor - 6)
+		cutoff7 = Dates.days_to_date_str(anchor - 6)
 		zsum7 = zone_sum!(path, cutoff7)?
 		# TSS-weighted confidence coverage per window: 7d and 28d speak for
 		# the load numbers beside them; 90d spans two CTL time constants, so it is
 		# the honest provenance for CTL/ATL/TSB. Percentages sum to exactly 100
-		# (Metrics.coverage_pcts) and known=false marks an empty window — 0/0/0
+		# (Scoring.coverage_pcts) and known=false marks an empty window — 0/0/0
 		# with known true would claim a measurement nobody took (ADR 0009).
-		cutoff90 = Metrics.days_to_date_str(anchor - 89)
+		cutoff90 = Dates.days_to_date_str(anchor - 89)
 		cov7_raw = coverage_sums!(path, cutoff7)?
 		cov28_raw = coverage_sums!(path, cutoff28)?
 		cov90_raw = coverage_sums!(path, cutoff90)?
 		cov_block = |c| {
-			pcts = Metrics.coverage_pcts(c.high, c.medium, c.low)
+			pcts = Scoring.coverage_pcts(c.high, c.medium, c.low)
 			known : Bool
 			known = c.high + c.medium + c.low > 0.0
 			{ high_pct: pcts.high_pct, medium_pct: pcts.medium_pct, low_pct: pcts.low_pct, known }
@@ -966,8 +972,8 @@ Report :: [].{
 		# family with load in the same 90 days the form coverage spans. The
 		# overall fitness, fatigue and form above stay the combined series'.
 		family_fitness = List.map(
-			Metrics.family_standing(family_loads(family_load_rows!(path)?), anchor - 89, anchor),
-			|f| { family: f.family, ctl: f.ctl, last_date: Metrics.days_to_date_str(f.last_day) },
+			Fitness.family_standing(family_loads(family_load_rows!(path)?), anchor - 89, anchor),
+			|f| { family: f.family, ctl: f.ctl, last_date: Dates.days_to_date_str(f.last_day) },
 		)
 
 		pending = Sql.query!({
@@ -997,10 +1003,10 @@ Report :: [].{
 				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
 			,
 			bindings: [
-				{ name: ":c90", value: String(Metrics.days_to_date_str(anchor - 89)) },
-				{ name: ":p7lo", value: String(Metrics.days_to_date_str(anchor - 13)) },
+				{ name: ":c90", value: String(Dates.days_to_date_str(anchor - 89)) },
+				{ name: ":p7lo", value: String(Dates.days_to_date_str(anchor - 13)) },
 				{ name: ":c7", value: String(cutoff7) },
-				{ name: ":p28lo", value: String(Metrics.days_to_date_str(anchor - 55)) },
+				{ name: ":p28lo", value: String(Dates.days_to_date_str(anchor - 55)) },
 				{ name: ":c28", value: String(cutoff28) },
 			],
 			row: |cols| |stmt| {
@@ -1024,7 +1030,7 @@ Report :: [].{
 			,
 			bindings: [
 				{ name: ":fam", value: String(Sports.canonical("Ride")) },
-				{ name: ":lo", value: String(Metrics.days_to_date_str(anchor - 119)) },
+				{ name: ":lo", value: String(Dates.days_to_date_str(anchor - 119)) },
 				{ name: ":hi", value: String(cutoff60) },
 			],
 			row: |cols| |stmt| {
@@ -1081,7 +1087,7 @@ Report :: [].{
 		ramp_rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: "SELECT COALESCE(CAST(day AS TEXT), '') AS day, CAST(ctl AS REAL) AS ctl, CAST(tsb AS REAL) AS tsb FROM daily_load WHERE day >= :cutoff ORDER BY day DESC",
-			bindings: [{ name: ":cutoff", value: String(Metrics.days_to_date_str(anchor - 30)) }],
+			bindings: [{ name: ":cutoff", value: String(Dates.days_to_date_str(anchor - 30)) }],
 			rows: |cols| |stmt| {
 				d = Sql.str("day")(cols)(stmt)?
 				c = Sql.f64("ctl")(cols)(stmt)?
@@ -1117,10 +1123,10 @@ Report :: [].{
 		)?
 		# one validated series, two views — each helper takes a closed record, so the
 		# projections keep the date validation above from being done twice
-		ramps = Metrics.ramp_rates(List.map(dated_load, |e| { day: e.day, ctl: e.ctl }), anchor)
-		form_delta = Metrics.form_delta_7d(List.map(dated_load, |e| { day: e.day, tsb: e.tsb }), anchor)
+		ramps = Fitness.ramp_rates(List.map(dated_load, |e| { day: e.day, ctl: e.ctl }), anchor)
+		form_delta = Fitness.form_delta_7d(List.map(dated_load, |e| { day: e.day, tsb: e.tsb }), anchor)
 		# how long the band has held — the thing the label itself cannot say
-		band_days = Metrics.days_in_band(List.map(dated_load, |e| { day: e.day, tsb: e.tsb }), anchor)
+		band_days = Fitness.days_in_band(List.map(dated_load, |e| { day: e.day, tsb: e.tsb }), anchor)
 		# ANNOTATED Bool, not a bare tag: the builtin JSON serializes an unconstrained
 		# tag as the STRING "True". This payload happens to escape already — it is
 		# RENDERED too, and the renderer's `if` flows Bool back through — but an
@@ -1150,7 +1156,7 @@ Report :: [].{
 				\\FROM planned_sessions WHERE COALESCE(status, 'open') = 'open' AND target_date >= :today
 				\\ORDER BY target_date, id LIMIT 1
 			,
-			bindings: [{ name: ":today", value: String(Metrics.days_to_date_str(today)) }],
+			bindings: [{ name: ":today", value: String(Dates.days_to_date_str(today)) }],
 			rows: |cols| |stmt| {
 				d = Sql.str("d")(cols)(stmt)?
 				t = Sql.str("t")(cols)(stmt)?
@@ -1165,7 +1171,7 @@ Report :: [].{
 				Ok(p) => { known: planned_known, date: p.d, session_type: p.t, detail: p.x }
 				Err(_) => { known: planned_known, date: "", session_type: "", detail: "" }
 			}
-		week_verdict = Health.week_sentence({ sessions: zsum7.sessions, moving_time: zsum7.moving_time, easy_pct: sh7.easy, polarization_known: total7 > 0, ctl: latest.ctl, ramp_7d: ramps.ramp_7d, tsb: latest.tsb, form_label: Metrics.form_label(latest.tsb) })
+		week_verdict = Health.week_sentence({ sessions: zsum7.sessions, moving_time: zsum7.moving_time, easy_pct: sh7.easy, polarization_known: total7 > 0, ctl: latest.ctl, ramp_7d: ramps.ramp_7d, tsb: latest.tsb, form_label: Fitness.form_label(latest.tsb) })
 		easy_only_b : Bool
 		easy_only_b = Health.easy_only(threshold_rows(Metric, thr_inputs), hd.d28, total > 0)
 		zone_est = zone_estimate!(path, cutoff28)?
@@ -1184,7 +1190,7 @@ Report :: [].{
 			form_tsb: latest.tsb,
 			# stable machine identifier for the form band; clients switch on
 			# this instead of re-deriving band boundaries from raw TSB
-			form_state: Metrics.form_state(latest.tsb),
+			form_state: Fitness.form_state(latest.tsb),
 			# ADDITIVE field, so the envelope version stays (same precedent as `converged`
 			# and the ramp fields). Unknown flattens to 0.0 here, which is the house
 			# meaning of a numeric 0 — "not available", not "form did not move". The human
@@ -1284,11 +1290,11 @@ Report :: [].{
 			form_coverage_90d: cov90,
 			ftp: {
 				best_20min_w_60d: best20_row,
-				estimated_ftp_w: Metrics.threshold_with_test(derived_ftp, ride_test.value),
+				estimated_ftp_w: Thresholds.threshold_with_test(derived_ftp, ride_test.value),
 				derived_ftp_w: derived_ftp,
 				# which number the estimate is: a marked test in force that beats the
 				# derivation, or the derivation; test_known says whether one is in force
-				source: if (Metrics.test_sets_threshold(ride_test.value, derived_ftp)) "test" else "derived",
+				source: if (Thresholds.test_sets_threshold(ride_test.value, derived_ftp)) "test" else "derived",
 				test_known: ride_test_known,
 				test_ftp_w: ride_test.value,
 				test_kind: ride_test.kind,
@@ -1358,7 +1364,7 @@ Report :: [].{
 	# Ordered by row count so the sport they train most is named first.
 	sports_with_speed! : Str, I64, U64 => Try(List(Str), _)
 	sports_with_speed! = |path, today, days| {
-		cutoff = Metrics.days_to_date_str(today - (days).to_i64_wrap())
+		cutoff = Dates.days_to_date_str(today - (days).to_i64_wrap())
 		Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS s
@@ -1397,11 +1403,11 @@ Report :: [].{
 			},
 		})
 
-	# those rows as Metrics.family_fitness reads them. A day that does not
+	# those rows as Fitness.family_fitness reads them. A day that does not
 	# parse is left out here exactly as the combined rebuild leaves it out,
 	# which refuses by name on the next analyze.
 	family_loads : List({ day : Str, fam : Str, t : F64 }) -> List({ day : I64, family : Str, tss : F64 })
-	family_loads = |rows| List.keep_oks(rows, |r| Metrics.usable_date_days(r.day).map_ok(|d| { day: d, family: r.fam, tss: r.t }))
+	family_loads = |rows| List.keep_oks(rows, |r| Dates.usable_date_days(r.day).map_ok(|d| { day: d, family: r.fam, tss: r.t }))
 
 	load_series! : U64 => Try({}, _)
 	load_series! = |days| {
@@ -1438,7 +1444,7 @@ Report :: [].{
 		# rows arrive newest first
 		hi = List.first(days_known).ok_or(0)
 		lo = List.last(days_known).ok_or(0)
-		by_day = List.fold(Metrics.family_fitness(loads, lo, hi), Dict.empty(), |acc, d| Dict.insert(acc, d.day, d.families))
+		by_day = List.fold(Fitness.family_fitness(loads, lo, hi), Dict.empty(), |acc, d| Dict.insert(acc, d.day, d.families))
 		payload : List({ day : Str, tss : F64, ctl : F64, atl : F64, tsb : F64, families : List({ family : Str, tss : F64, ctl : F64, atl : F64 }) })
 		payload = List.map2(
 			ordered,
@@ -1458,23 +1464,23 @@ Report :: [].{
 	}
 
 	# Whether a session stands for a hard effort in a critical power or speed
-	# fit (Metrics.fit_evidence_sql), over `m`, its activity_metrics row, and
+	# fit (Curves.fit_evidence_sql), over `m`, its activity_metrics row, and
 	# `t`, its threshold_tests row LEFT JOINed: ADR 0024's judgement of its
 	# best 20 minutes, or a marked test.
 	fit_hard_sql : Str
-	fit_hard_sql = "(m.best_20min_z4_s >= ${Metrics.effort_hard_s.to_str()} OR t.activity_id IS NOT NULL)"
+	fit_hard_sql = "(m.best_20min_z4_s >= ${Thresholds.effort_hard_s.to_str()} OR t.activity_id IS NOT NULL)"
 
 	# Whether one rung of a fit qualifies, inside an aggregate over sessions
 	# whose activity_metrics row is `m` and threshold_tests row `t` (LEFT
 	# JOINed): `carries` says the row holds a best at the rung.
 	fit_evidence_for : Str -> Str
-	fit_evidence_for = |carries| Metrics.fit_evidence_sql(carries, fit_hard_sql)
+	fit_evidence_for = |carries| Curves.fit_evidence_sql(carries, fit_hard_sql)
 
 	# The athlete's CP/W' fit for ONE SPORT FAMILY as of a DATE, over the same
 	# 2-20 minute band power-curve fits and by the same rule (time to exhaustion
 	# and W' balance spend this model, so they must not fit a second,
 	# differently-shaped one): only rungs that stand on a hard effort or a
-	# marked test are fitted (Metrics.gated_fit), the fit is kept only with a W'
+	# marked test are fitted (Curves.gated_fit), the fit is kept only with a W'
 	# an athlete holds (core Fit), and `status` says why a fit is absent.
 	# `points` counts the bests on record, `qualified` those that qualify, and
 	# `pts` keeps every best on record, for what a reader measures against the
@@ -1529,7 +1535,7 @@ Report :: [].{
 			{ dur_s: 1200.0, y: row.d1200, qualified: row.q1200 == 1 },
 		]
 		pts = List.map(List.keep_if(rungs, |p| p.y > 0.0), |p| { dur_s: p.dur_s, watts: p.y })
-		f = Metrics.gated_fit(rungs, |_, w| Fit.usable_power(w))
+		f = Curves.gated_fit(rungs, |_, w| Fit.usable_power(w))
 		Ok({ cp: f.intercept, w_prime: f.slope, points: f.available, qualified: f.qualified, status: f.status, family, r2: f.r2, pts, over_dur_s: f.over_dur_s, over: f.over })
 	}
 

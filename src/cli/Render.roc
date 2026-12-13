@@ -4,6 +4,7 @@ import core.Sports
 import core.Load
 import core.Words
 import Metrics
+import Dates
 import "Analyze.roc" as analyze_src : Str
 import "Command.roc" as command_src : Str
 import "Config.roc" as config_src : Str
@@ -37,6 +38,18 @@ import "Streams.roc" as streams_src : Str
 import "Strength.roc" as strength_src : Str
 import "ThresholdTest.roc" as threshold_test_src : Str
 import "main.roc" as main_src : Str
+import "Curves.roc" as curves_src : Str
+import "Dates.roc" as dates_src : Str
+import "Durability.roc" as durability_src : Str
+import "Fitness.roc" as fitness_src : Str
+import "Intensity.roc" as intensity_src : Str
+import "Intervals.roc" as intervals_src : Str
+import "Pace.roc" as pace_src : Str
+import "Progress.roc" as progress_src : Str
+import "Projection.roc" as projection_src : Str
+import "Scoring.roc" as scoring_src : Str
+import "Targets.roc" as targets_src : Str
+import "Thresholds.roc" as thresholds_src : Str
 import "../core/Bus.roc" as core_bus_src : Str
 import "../core/Fmt.roc" as core_fmt_src : Str
 import "../core/Load.roc" as core_load_src : Str
@@ -335,8 +348,8 @@ Render :: [].{
 	# day is not the one `now` falls in.
 	local_time : I64, I64, I64 -> Str
 	local_time = |at, offset_min, now| {
-		at_local = Metrics.epoch_to_iso(at + offset_min * 60)
-		now_local = Metrics.epoch_to_iso(now + offset_min * 60)
+		at_local = Dates.epoch_to_iso(at + offset_min * 60)
+		now_local = Dates.epoch_to_iso(now + offset_min * 60)
 		hhmm = Str.from_utf8(List.sublist(Str.to_utf8(at_local), { start: 11, len: 5 })).ok_or("")
 		day = Str.from_utf8(List.sublist(Str.to_utf8(at_local), { start: 0, len: 10 })).ok_or("")
 		now_day = Str.from_utf8(List.sublist(Str.to_utf8(now_local), { start: 0, len: 10 })).ok_or("")
@@ -688,6 +701,18 @@ expect {
 		{ name: "Strength", src: strength_src },
 		{ name: "ThresholdTest", src: threshold_test_src },
 		{ name: "main", src: main_src },
+		{ name: "Curves", src: curves_src },
+		{ name: "Dates", src: dates_src },
+		{ name: "Durability", src: durability_src },
+		{ name: "Fitness", src: fitness_src },
+		{ name: "Intensity", src: intensity_src },
+		{ name: "Intervals", src: intervals_src },
+		{ name: "Pace", src: pace_src },
+		{ name: "Progress", src: progress_src },
+		{ name: "Projection", src: projection_src },
+		{ name: "Scoring", src: scoring_src },
+		{ name: "Targets", src: targets_src },
+		{ name: "Thresholds", src: thresholds_src },
 		{ name: "core/Bus", src: core_bus_src },
 		{ name: "core/Fmt", src: core_fmt_src },
 		{ name: "core/Load", src: core_load_src },
@@ -700,5 +725,5 @@ expect {
 		{ name: "strength/Peloton", src: strength_peloton_src },
 		{ name: "strength/StravaLog", src: strength_strava_log_src },
 	]
-	List.len(sources) == 44 and List.join(List.map(sources, |f| Words.findings(f.name, f.src))) == []
+	List.len(sources) == 56 and List.join(List.map(sources, |f| Words.findings(f.name, f.src))) == []
 }

@@ -4,6 +4,8 @@ import Metrics
 import Drain
 import Render
 import RenderSync
+import Targets
+import Projection
 
 # The human screens of the plan: the target clauses `week add`, `complete`
 # and `rate` print, `plan`'s data-freshness line, `project`, `events` and
@@ -15,10 +17,10 @@ RenderPlan :: [].{
 	## the week-add echo's target clause (ADR 0014) — the canonical literal,
 	## numbers only. Lives in RenderPlan, not Plan, so the 0012 sweep expect in this
 	## file can run over it (Plan.roc is not in the pure-test list).
-	target_note : [NoT, T(Metrics.Target)] -> Str
+	target_note : [NoT, T(Targets.Target)] -> Str
 	target_note = |pt|
 		match pt {
-			T(t) => " (target ${Metrics.target_literal(t)})"
+			T(t) => " (target ${Targets.target_literal(t)})"
 			NoT => ""
 		}
 
@@ -33,8 +35,8 @@ RenderPlan :: [].{
 	## window's plan view states the same result the CLI printed.
 	target_result_text : { target_kind : Str, target_literal : Str, target_pace_unit : Str, target_rpe : I64, detected_known : Bool, detected_reps : I64, detected_mean_dur_s : I64, detected_mean_watts : F64, exec_known : Bool, exec_reason : Str, hr_under_s : I64, hr_in_s : I64, hr_over_s : I64, hr_mean : F64, zone_below_s : I64, zone_in_s : I64, zone_above_s : I64, pace_basis : Str, pace_actual_s : F64, pace_reps : I64, rpe_actual : F64 } -> Str
 	target_result_text = |tm| {
-		d = Metrics.rep_dur_str
-		pace = |s| "${Metrics.rep_dur_str(s.round_to_i64_try().ok_or(0))}${tm.target_pace_unit}"
+		d = Targets.rep_dur_str
+		pace = |s| "${Targets.rep_dur_str(s.round_to_i64_try().ok_or(0))}${tm.target_pace_unit}"
 		what =
 			if tm.target_kind == "power" {
 				if (tm.detected_known) "detected ${(tm.detected_reps).to_str()}×~${Render.mmss(tm.detected_mean_dur_s)} @ ${(tm.detected_mean_watts.to_i64_wrap()).to_str()}W" else "no detected power intervals to compare"
@@ -102,7 +104,7 @@ RenderPlan :: [].{
 	## taper projection: one horizon, its numbers, which plan produced them
 	## and where each projected day's load came from — no verdict, same rule
 	## as events_screen (ADR 0010/0012/0022)
-	project_screen : { target_date : Str, days_away : I64, projected_from : Str, baseline_known : Bool, ftp_known : Bool, plan_source : Str, ctl : F64, atl : F64, tsb : F64, sessions_considered : U64, sessions_projected : U64, unprojected : List({ date : Str, target_literal : Str, reason : Str }), hypothetical : List({ date : Str, target_kind : Str, target_literal : Str, reps : I64, dur_s : I64, watts : F64 }), load_sources : Load.Mix, forecast_check : Metrics.ForecastCheck } -> Str
+	project_screen : { target_date : Str, days_away : I64, projected_from : Str, baseline_known : Bool, ftp_known : Bool, plan_source : Str, ctl : F64, atl : F64, tsb : F64, sessions_considered : U64, sessions_projected : U64, unprojected : List({ date : Str, target_literal : Str, reason : Str }), hypothetical : List({ date : Str, target_kind : Str, target_literal : Str, reps : I64, dur_s : I64, watts : F64 }), load_sources : Load.Mix, forecast_check : Projection.ForecastCheck } -> Str
 	project_screen = |p| {
 		# a PAST horizon states the current baseline, not a projection — same arm
 		# events_screen carries, same wording convention
@@ -129,7 +131,7 @@ RenderPlan :: [].{
 	## the forecast check in the one line every surface prints (core
 	## Load.check_text), for Load.check_line_days ahead, or why it could
 	## not run
-	check_line : Metrics.ForecastCheck -> Str
+	check_line : Projection.ForecastCheck -> Str
 	check_line = |fc|
 		if !(fc.ran) {
 			"the forecast could not be checked: ${fc.problem}"
@@ -145,7 +147,7 @@ RenderPlan :: [].{
 	## form errors, each a forecast minus what was recorded, beside the
 	## error of no change, and the sources of the days the line's distance
 	## checked (ADR 0022)
-	check_lines : Str, Metrics.ForecastCheck -> Str
+	check_lines : Str, Projection.ForecastCheck -> Str
 	check_lines = |lead, fc| {
 		signed1 = |x| Fmt.tenths_signed((x * 10.0).round_to_i64_try().ok_or(0))
 		errs = |what, mae, still, max, bias| "${what} off by ${Render.fmt1(mae)} on average (${Render.fmt1(still)} if it stayed put), ${Render.fmt1(max)} at most, mean ${signed1(bias)}"
@@ -281,8 +283,8 @@ expect {
 		RenderPlan.freshness_note({ activities_awaiting_metrics: 0, activities_awaiting_metrics_known: False, activities_awaiting_streams: 4 }),
 		# the target clauses join on arrival — targeted/untargeted on the echo,
 		# and all three match arms: both known, target-only, and the silent untargeted
-		RenderPlan.target_note(T(Metrics.power_target({ reps: 3, dur_s: 720, watts: 230.0 }))),
-		RenderPlan.target_note(T({ ..Metrics.no_target, kind: "hr", reps: 1, dur_s: 3600, hr_lo: 125, hr_hi: 147 })),
+		RenderPlan.target_note(T(Targets.power_target({ reps: 3, dur_s: 720, watts: 230.0 }))),
+		RenderPlan.target_note(T({ ..Targets.no_target, kind: "hr", reps: 1, dur_s: 3600, hr_lo: 125, hr_hi: 147 })),
 		RenderPlan.target_note(NoT),
 		RenderPlan.target_match_note({ ..tm_base, target_kind: "power", target_literal: "3x12:00@230W", detected_known: True, detected_reps: 3, detected_mean_dur_s: 720, detected_mean_watts: 233.0, exec_known: True }),
 		RenderPlan.target_match_note({ ..tm_base, target_kind: "power", target_literal: "3x12:00@230W", exec_reason: "no_power_intervals" }),
@@ -378,17 +380,17 @@ expect {
 # forecast checks for the screens: one with nothing checked, one whose two
 # nearer distances are checked and whose farthest is not, and one that
 # could not run
-check_row : I64, Bool, F64 -> Metrics.CheckRow
+check_row : I64, Bool, F64 -> Projection.CheckRow
 check_row = |days_out, known, x| { days_out, weeks_checked: if (known) 8 else 3, known, fitness_mae: x, fitness_bias: x - 1.0, fitness_max: 2.0 * x, fatigue_mae: x, fatigue_bias: 0.0, fatigue_max: x, form_mae: x + 0.5, form_bias: -0.4, form_max: 3.0 * x, fitness_unchanged_mae: x + 0.3, fatigue_unchanged_mae: x, form_unchanged_mae: x + 1.0, load_sources: { target: 1, estimate: 2, habit: 109, rest: 0, none: 0 }, last_base: if (known) "2026-11-08" else "" }
 
-check_none : Metrics.ForecastCheck
+check_none : Projection.ForecastCheck
 check_none = { weeks: 8, ran: Bool.True, problem: "", horizons: [check_row(7, Bool.False, 0.0), check_row(14, Bool.False, 0.0), check_row(28, Bool.False, 0.0)] }
 
-check_some : Metrics.ForecastCheck
+check_some : Projection.ForecastCheck
 check_some = { weeks: 8, ran: Bool.True, problem: "", horizons: [check_row(7, Bool.True, 0.6), check_row(14, Bool.True, 0.71), check_row(28, Bool.False, 0.0)] }
 
-check_broken : Metrics.ForecastCheck
-check_broken = Metrics.check_failed("a stored planned session or recorded day could not be read (UnexpectedType(String))")
+check_broken : Projection.ForecastCheck
+check_broken = Projection.check_failed("a stored planned session or recorded day could not be read (UnexpectedType(String))")
 
 # the forecast check reads as its shared line, one row per distance with
 # the error of no change beside each, and the sources of the days the

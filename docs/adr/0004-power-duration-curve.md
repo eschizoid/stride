@@ -24,7 +24,7 @@ aerobic ceiling and W′ is the finite anaerobic capacity above it. Together the
 report anaerobic capacity, VO2 power, threshold and aerobic endurance in one place, they
 track fitness over time, and they give a better FTP than 20-min × 0.95.
 
-The engine already has the one hard primitive, `Metrics.best_rolling_mean`, and uses it
+The engine already has the one hard primitive, `Curves.best_rolling_mean`, and uses it
 for `best_20min_w`. Extending that primitive to a ladder of durations is the whole job.
 
 ## Decision
@@ -47,7 +47,7 @@ for `best_20min_w`. Extending that primitive to a ladder of durations is the who
    mid-range. The code fits `dur_s` 300 to 1200, that is 5 to 20 min, because the 2-min end
    of the textbook range has no rung and the fit breaks down at sprint and multi-hour
    durations. `CP` is the intercept in watts and `W′` is the slope in joules. The fit is a
-   small pure function in `Metrics`, expect-tested against known inputs. With three points
+   small pure function in `Curves`, expect-tested against known inputs. With three points
    there is one degree of freedom, so `fit_r2` and the slope's t-statistic are in exact
    bijection and `SE(W′) = W′ / sqrt(r²/(1−r²))` falls out of the same numbers. Read r²
    here as a report of precision rather than of plausibility. On this athlete a fit with r²
@@ -97,7 +97,7 @@ signature rather than a property of a single ride.
 
 The model in point 3 describes maximal efforts. Submaximal bests fit the same line, often with a high `fit_r2`, and then describe the efforts rather than the athlete: an athlete who only rides easily has 5-, 10- and 20-minute bests within a few watts of each other, and the line through them puts CP at her easy power with a W′ near zero, which `tte` then spends as her limits. A best's power cannot say whether it was maximal; the heart rate its session recorded can, by the judgement [ADR 0024](0024-a-derived-threshold-stands-on-a-hard-effort.md) gives a derived threshold.
 
-So CP and W′, and critical speed and D′ the same way, are fitted only from the rungs that qualify (`Metrics.gated_fit`). A rung qualifies when a session in the window that carries a best at it was hard by ADR 0024 (its best 20 minutes held `Metrics.effort_hard_s` or more of heart rate above the Z3 ceiling) or is marked as a test (ADR 0020). A qualifying rung's value is the MAX over every best at it, as ADR 0024 §3 reads its window: a best held above a hard one's power is evidence of a higher limit, never of a lower one. How well a line fits never qualifies a rung.
+So CP and W′, and critical speed and D′ the same way, are fitted only from the rungs that qualify (`Curves.gated_fit`). A rung qualifies when a session in the window that carries a best at it was hard by ADR 0024 (its best 20 minutes held `Thresholds.effort_hard_s` or more of heart rate above the Z3 ceiling) or is marked as a test (ADR 0020). A qualifying rung's value is the MAX over every best at it, as ADR 0024 §3 reads its window: a best held above a hard one's power is evidence of a higher limit, never of a lower one. How well a line fits never qualifies a rung.
 
 Unlike ADR 0024's derivation (its §5), a window with no heart rate in it gets no exemption. A derived FTP from unjudged bests is still the athlete's best 20 minutes; a CP fit through unjudged bests is a line whose W′ a flat curve drives to almost nothing, so it is wrong in kind rather than in degree. Without a heart rate only a marked test qualifies a rung (`stride test <id> cp3-12`, or `5k` and `css` for a run's and a swim's speed).
 

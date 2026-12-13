@@ -5,9 +5,11 @@
 import Db
 import Report
 import Output
-import Metrics
-import RenderFitness
+import Dates
+import Fitness
+import Scoring
 import Sql
+import RenderFitness
 import pf.Path
 
 ReportSeason :: [].{
@@ -101,7 +103,7 @@ ReportSeason :: [].{
 				# the same row loudly, and so should this. Parseable is not enough either
 				# -- date_str_to_days accepts "2026-3-05", which sorts after every 2026-1x
 				# day and yields a negative span.
-				days = (Metrics.usable_date_days(d)).map_err(|_| BadDailyLoadDay(d))?
+				days = (Dates.usable_date_days(d)).map_err(|_| BadDailyLoadDay(d))?
 				Ok({ days, tss, ctl, atl, tsb })
 			},
 		})?
@@ -152,7 +154,7 @@ ReportSeason :: [].{
 					# ftp_end for its month and publishes the threshold running backwards.
 					# (`d` is substr(start_local, 1, 10), so every value named here and in the
 					# error is a ten-character PREFIX of the column, never the column itself.)
-					days = (Metrics.usable_date_days(d)).map_err(|_| BadActivityDate(d, example_id))?
+					days = (Dates.usable_date_days(d)).map_err(|_| BadActivityDate(d, example_id))?
 					Ok({ days, fam, n, easy_s, mod_s, hard_s, ftp_lo, ftp_hi })
 				},
 			})?
@@ -168,11 +170,11 @@ ReportSeason :: [].{
 					Ok({ month, load })
 				},
 			})?
-			weeks = Metrics.weekly_rollup(day_rows)
+			weeks = Fitness.weekly_rollup(day_rows)
 			# a week whose Sunday has not passed is still accumulating, so its
 			# load is a partial sum and cannot be regressed against full weeks
 			today = Db.today_days!(Db.resolve_time_mode!(path))
-			blocks = Metrics.season_blocks(
+			blocks = Fitness.season_blocks(
 				List.map(weeks, |w| { week_start: w.week_start, tss: w.tss, sessions: w.sessions, complete: w.week_start + 6 < today }),
 				season_gap_weeks,
 			)
@@ -194,7 +196,7 @@ ReportSeason :: [].{
 					easy = List.fold(inside, 0.0, |a, r| a + r.easy_s)
 					moderate = List.fold(inside, 0.0, |a, r| a + r.mod_s)
 					hard = List.fold(inside, 0.0, |a, r| a + r.hard_s)
-					pcts = Metrics.coverage_pcts(easy, moderate, hard)
+					pcts = Scoring.coverage_pcts(easy, moderate, hard)
 					# collapse the per-date rows to one row per family before
 					# picking the dominant one
 					fams = fold_families(inside)
@@ -215,8 +217,8 @@ ReportSeason :: [].{
 					closed : Bool
 					closed = block_idx + 1 < nblocks or this_week - b.last_week >= (season_gap_weeks + 1) * 7
 					{
-						start_date: Metrics.days_to_date_str(b.first_week),
-						end_date: Metrics.days_to_date_str(last_day),
+						start_date: Dates.days_to_date_str(b.first_week),
+						end_date: Dates.days_to_date_str(last_day),
 						weeks: b.weeks,
 						span_weeks,
 						closed,
@@ -254,11 +256,11 @@ ReportSeason :: [].{
 					}
 				},
 			)
-			this_month = Metrics.month_key(today)
+			this_month = Dates.month_key(today)
 			months = List.map(
 				month_load,
 				|m| {
-					fams = fold_families(List.keep_if(pol_rows, |r| Metrics.month_key(r.days) == m.month))
+					fams = fold_families(List.keep_if(pol_rows, |r| Dates.month_key(r.days) == m.month))
 					ftp = dominant_ftp(fams)
 					sessions = List.fold(fams, 0, |a, f| a + f.n)
 					{

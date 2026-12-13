@@ -17,7 +17,7 @@ import http.Response
 import Streams
 import core.Route
 import Drain
-import Metrics
+import Dates
 import Config
 import Platform
 import Render
@@ -186,7 +186,7 @@ Strava :: [].{
 		# UnreadableConfig, not CorruptToken: that tag was raised here and handled
 		# nowhere, so a value the user can set with `config set` surfaced as
 		# internal_error -- "please open an issue" for their own typo (#208).
-		expires_at = (Metrics.arg_i64(expires_str)).map_err(|_| UnreadableConfig("strava_expires_at", expires_str))?
+		expires_at = (Dates.arg_i64(expires_str)).map_err(|_| UnreadableConfig("strava_expires_at", expires_str))?
 		now = Db.now_secs!({})
 		if (now < (expires_at - 60))
 			Ok(access)
@@ -592,7 +592,7 @@ Strava :: [].{
 				match Db.config_opt!(path, "last_sync_epoch")? {
 					NotFound => None
 					Found(epoch_str) =>
-						match Metrics.arg_i64(epoch_str) {
+						match Dates.arg_i64(epoch_str) {
 							Ok(e) => Some((e - 2592000).max(0))
 							Err(_) => return Err(UnreadableConfig("last_sync_epoch", epoch_str))
 						}
@@ -612,7 +612,7 @@ Strava :: [].{
 		# ("" window_start). NULL synced_at rows (imports) are exempt regardless.
 		window_start =
 			match after_epoch {
-				Some(a) => Metrics.epoch_to_iso(a + 86400)
+				Some(a) => Dates.epoch_to_iso(a + 86400)
 				None => ""
 			}
 		# BEFORE the first request: a run that STARTS with the day's allowance spent has
@@ -675,7 +675,7 @@ Strava :: [].{
 			pending_laps: pl,
 			stopped: Drain.sync_stopped_label(f.stop),
 			resumable,
-			resume_at: if (resume_epoch == 0) "" else Metrics.epoch_to_iso(resume_epoch),
+			resume_at: if (resume_epoch == 0) "" else Dates.epoch_to_iso(resume_epoch),
 			analyzed,
 			computed: f.settled.computed,
 			# `sync!` replaces this with the forecast step it runs after the Strava
@@ -865,7 +865,7 @@ Strava :: [].{
 						\\LEFT JOIN streams s ON s.activity_id = a.id
 						\\LEFT JOIN stream_retries r ON r.activity_id = a.id
 						\\${stream_queue_where}
-						\\ORDER BY COALESCE(r.attempts, 0), ${Metrics.rank_ts_sql("a.start_local", Desc)}
+						\\ORDER BY COALESCE(r.attempts, 0), ${Dates.rank_ts_sql("a.start_local", Desc)}
 					,
 					bindings: [
 						{ name: ":all", value: Integer(if (all) 1 else 0) },
@@ -906,7 +906,7 @@ Strava :: [].{
 						\\LEFT JOIN strength_notes n ON n.activity_id = a.id
 						\\WHERE COALESCE(a.sport_family, a.sport_type) = 'WeightTraining'
 						\\  AND (:all = 1 OR n.activity_id IS NULL OR a.start_local >= datetime('now', '-31 days'))
-						\\ORDER BY ${Metrics.rank_ts_sql("a.start_local", Desc)}
+						\\ORDER BY ${Dates.rank_ts_sql("a.start_local", Desc)}
 					,
 					bindings: [{ name: ":all", value: Integer(if (all) 1 else 0) }],
 					rows: Sql.i64("id"),
@@ -920,7 +920,7 @@ Strava :: [].{
 					path: Path.utf8(path),
 					query: \\SELECT r.activity_id AS id FROM route_state r
 						\\${route_queue_where}
-						\\ORDER BY r.attempts, ${Metrics.rank_ts_sql("r.start_local", Desc)}
+						\\ORDER BY r.attempts, ${Dates.rank_ts_sql("r.start_local", Desc)}
 					,
 					bindings: [
 						{ name: ":all", value: Integer(if (all) 1 else 0) },
@@ -934,7 +934,7 @@ Strava :: [].{
 					path: Path.utf8(path),
 					query: \\SELECT l.activity_id AS id FROM lap_state l
 						\\${lap_queue_where}
-						\\ORDER BY l.attempts, ${Metrics.rank_ts_sql("l.start_local", Desc)}
+						\\ORDER BY l.attempts, ${Dates.rank_ts_sql("l.start_local", Desc)}
 					,
 					bindings: [
 						{ name: ":all", value: Integer(if (all) 1 else 0) },
@@ -1701,7 +1701,7 @@ Strava :: [].{
 		match Db.config_opt!(path, key)? {
 			NotFound => Ok(Known(0))
 			Found(v) =>
-				match Metrics.arg_i64(v) {
+				match Dates.arg_i64(v) {
 					Ok(n) => Ok(Known(n))
 					Err(_) => Ok(Corrupt(v))
 				}
