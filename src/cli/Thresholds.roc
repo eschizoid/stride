@@ -111,19 +111,20 @@ Thresholds :: [].{
 
 	# A pace window none of whose bests heart rate judged holds evidence only
 	# when its fastest 20 minutes stand clearly above the window's easy
-	# 20 minutes. Without heart rate, speed is the only witness, and an
+	# running. Without heart rate, speed is the only witness, and an
 	# easy-only window's fastest best is its easy pace: derived from it, the
 	# threshold reads every easy run as moderate or hard. A threshold derived
 	# from a window must therefore read the window's easy runs as easy by the
 	# run family's pace bands (Intensity.run_easy_below, Friel's top of zone 2
-	# at 0.88 of threshold speed): at least a quarter of its bests, its lower
-	# quartile, must lie below 0.88 x 0.95 of its fastest, so the fastest
-	# stands at least 1 / 0.836, about 1.2 times, above them. Endurance
-	# athletes run most of their sessions easy, about four in five (Seiler
-	# 2010, doi.org/10.1123/ijspp.5.3.276), so a quarter still finds the easy
-	# runs in a short window after a break, where a hard and a moderate run
-	# can be half of it, while one slow jog among easy runs does not make the
-	# easy pace a hard effort. The quarter and the line are a labelled best
+	# at 0.88 of threshold speed): at least a quarter of its sessions' running
+	# speeds (running_speed), their lower quartile, must lie below 0.88 x 0.95
+	# of its fastest 20-minute best, so the fastest stands at least 1 / 0.836,
+	# about 1.2 times, above them. Endurance athletes run most of their
+	# sessions easy, about four in five (Seiler 2010,
+	# doi.org/10.1123/ijspp.5.3.276), so a quarter still finds the easy runs
+	# in a short window after a break, where a hard and a moderate run can be
+	# half of it, while one slow jog among easy runs does not make the easy
+	# pace a hard effort. The quarter and the line are a labelled best
 	# approximation (ADR 0026), read from the athlete's own window rather than
 	# a population figure. It cannot tell a tempo run from a threshold effort:
 	# a tempo run that far above the easy runs stands as evidence, and the
@@ -131,8 +132,23 @@ Thresholds :: [].{
 	pace_contrast : F64
 	pace_contrast = 0.95 * Intensity.run_easy_below
 
-	# whether a window's fastest 20-minute speed stands above its lower
-	# quartile 20-minute speed by the contrast; the SQL twin is
+	# A session's running speed, the speed its running holds: the faster of
+	# its 20-minute best and its speed over its working seconds (WorkRest's
+	# reading, stored as `work_speed`, 0 when not known). A run/walk's best
+	# 20 minutes hold its walks, so they read slower than the running between
+	# them, which its working seconds hold alone; a continuous run's working
+	# speed is its average, no faster than its best. Read as its 20-minute
+	# best, a run/walk would stand for an easy pace below the athlete's
+	# continuous jogs, and the jogs would read as the hard effort.
+	running_speed : F64, F64 -> F64
+	running_speed = |best, working| if (working > best) working else best
+
+	# running_speed over an activity_metrics alias `m`, its SQL twin
+	running_speed_sql : Str -> Str
+	running_speed_sql = |m| "MAX(${m}.best_20min_speed, COALESCE(${m}.work_speed, 0))"
+
+	# whether a window's fastest 20-minute speed stands above the lower
+	# quartile of its running speeds by the contrast; the SQL twin is
 	# pace_contrast_sql
 	pace_contrast_holds : F64, F64 -> Bool
 	pace_contrast_holds = |fastest, quartile| fastest > 0.0 and quartile < pace_contrast * fastest
@@ -145,18 +161,19 @@ Thresholds :: [].{
 	pace_evidence_sql = |best, effort, window|
 		"(SUM(CASE WHEN COALESCE(${best}, 0) > 0 AND ${effort} >= ${effort_hard_s.to_str()} THEN 1 ELSE 0 END) > 0 OR (COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN ${effort} END) = 0 AND ${pace_contrast_sql(window)}))"
 
-	# The SQL twin of pace_contrast_holds: at least a quarter of the window's
-	# 20-minute speed bests lie below pace_contrast x the fastest, which is
-	# the lower quartile lying below it. `window` is a FROM and WHERE whose
-	# rows expose the best as `pc.best_20min_speed`.
+	# The SQL twin of pace_contrast_holds: at least a quarter of the running
+	# speeds of the window's sessions with a 20-minute speed best lie below
+	# pace_contrast x the fastest best, which is their lower quartile lying
+	# below it. `window` is a FROM and WHERE whose activity_metrics rows are
+	# aliased `pc`.
 	pace_contrast_sql : Str -> Str
 	pace_contrast_sql = |window|
-		"(SELECT 4 * SUM(CASE WHEN c.b < ${pace_contrast.to_str()} * c.mx THEN 1 ELSE 0 END) >= COUNT(*) FROM (SELECT pc.best_20min_speed AS b, MAX(pc.best_20min_speed) OVER () AS mx ${window} AND COALESCE(pc.best_20min_speed, 0) > 0) c)"
+		"(SELECT 4 * SUM(CASE WHEN c.b < ${pace_contrast.to_str()} * c.mx THEN 1 ELSE 0 END) >= COUNT(*) FROM (SELECT ${running_speed_sql("pc")} AS b, MAX(pc.best_20min_speed) OVER () AS mx ${window} AND COALESCE(pc.best_20min_speed, 0) > 0) c)"
 
-	# The lower quartile of a window's 20-minute bests, the best at a quarter
-	# of the count rounded up, read from the list ascending (the order a query
-	# gives them in), 0 with none: the value pace_contrast_holds reads and
-	# doctor shows.
+	# The lower quartile of a window's speeds, the one at a quarter of the
+	# count rounded up, read from the list ascending (the order a query gives
+	# them in), 0 with none: the value pace_contrast_holds reads and doctor
+	# shows.
 	lower_quartile : List(F64) -> F64
 	lower_quartile = |ascending| if (List.is_empty(ascending)) 0.0 else List.get(ascending, (List.len(ascending) - 1) // 4) ?? 0.0
 
@@ -406,18 +423,24 @@ Thresholds :: [].{
 	# 'not_analyzed' with no metrics row; 'no_css' for a swim with a distance
 	# and no threshold pace, which a hard 400 m and a faster 200 m (css_window)
 	# or a marked css test would give it, and with nothing else the ladder
-	# reads; 'no_signal' for any other session the ladder found nothing to
-	# score in. `doctor` counts the swims and `activity` reports the reason
-	# from this one expression.
+	# reads; 'no_threshold_pace' for a run with a distance and no threshold
+	# pace, whose window holds no hard effort (ADR 0024), and with no heart
+	# rate, rating or relative effort, so the athlete's rating would score it
+	# on session-RPE; 'no_signal' for any other session the ladder found
+	# nothing to score in. `doctor` counts the swims and the runs and
+	# `activity` reports the reason from this one expression.
 	unscored_reason_sql : Str, Str -> Str
 	unscored_reason_sql = |a, m|
-		"(CASE WHEN ${m}.activity_id IS NULL THEN '${unscored_not_analyzed}' WHEN COALESCE(${m}.load_model, '') NOT IN ('', 'none') THEN '' WHEN ${a}.sport_family = '${Sports.canonical("Swim")}' AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_css}' ELSE '${unscored_no_signal}' END)"
+		"(CASE WHEN ${m}.activity_id IS NULL THEN '${unscored_not_analyzed}' WHEN COALESCE(${m}.load_model, '') NOT IN ('', 'none') THEN '' WHEN ${a}.sport_family = '${Sports.canonical("Swim")}' AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_css}' WHEN ${Sports.speed_scores_sql("${a}.sport_type")} AND NOT ${Sports.on_water_sql(a)} AND NOT ${Sports.erg_paced_sql("${a}.sport_type")} AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_threshold_pace}' ELSE '${unscored_no_signal}' END)"
 
 	unscored_not_analyzed : Str
 	unscored_not_analyzed = "not_analyzed"
 
 	unscored_no_css : Str
 	unscored_no_css = "no_css"
+
+	unscored_no_threshold_pace : Str
+	unscored_no_threshold_pace = "no_threshold_pace"
 
 	unscored_no_signal : Str
 	unscored_no_signal = "no_signal"
@@ -1156,3 +1179,24 @@ expect Thresholds.pace_contrast > 0.8359 and Thresholds.pace_contrast < 0.8361
 expect Thresholds.pace_contrast_holds(3.6, 2.45) and Thresholds.pace_contrast_holds(1.0, 0.835)
 expect !(Thresholds.pace_contrast_holds(1.0, 0.837)) and !(Thresholds.pace_contrast_holds(2.6, 2.45)) and !(Thresholds.pace_contrast_holds(0.0, 0.0))
 expect Thresholds.lower_quartile([2.4, 2.5, 3.6]) == 2.4 and Thresholds.lower_quartile([2.4, 2.5, 3.5, 3.6]) == 2.4 and Thresholds.lower_quartile([2.3, 2.4, 2.9, 3.1, 3.4]) == 2.4 and Thresholds.lower_quartile([2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.4]) == 2.4 and Thresholds.lower_quartile([2.45, 3.6]) == 2.45 and Thresholds.lower_quartile([]) == 0.0
+
+# A strapless Couch to 5K window: run/walks whose 20-minute bests read
+# 1.75 m/s, their running between the walks at 2.3, and continuous jogs at
+# 2.25. Read as 20-minute bests the run/walks would stand for the easy pace,
+# 1.75 under 0.836 x 2.25, and an easy jog would derive the threshold; read
+# as running speeds, the jogs are no faster than the running in the
+# run/walks, and the window holds no hard effort.
+expect {
+	run_walks = List.repeat({ best: 1.75, working: 2.3 }, 3)
+	jogs = List.repeat({ best: 2.25, working: 2.2 }, 3)
+	window = List.concat(run_walks, jogs)
+	fastest = List.fold(window, 0.0, |m, s| if (s.best > m) s.best else m)
+	ascending = |xs| List.sort_with(xs, |a, b| if (a < b) Before else if (a > b) After else Same)
+	by_running = Thresholds.lower_quartile(ascending(List.map(window, |s| Thresholds.running_speed(s.best, s.working))))
+	by_best = Thresholds.lower_quartile(ascending(List.map(window, |s| s.best)))
+	!(Thresholds.pace_contrast_holds(fastest, by_running)) and Thresholds.pace_contrast_holds(fastest, by_best)
+}
+
+# a continuous run's working speed is its average, below its best, so its
+# best stands; a run/walk's running is faster than its best 20 minutes
+expect Thresholds.running_speed(3.4, 2.9) == 3.4 and Thresholds.running_speed(1.75, 2.3) == 2.3 and Thresholds.running_speed(2.0, 0.0) == 2.0

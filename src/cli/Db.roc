@@ -530,14 +530,17 @@ Db :: [].{
 			rows: Sql.i64("span"),
 		})?
 		best_span_s = List.first(spans).ok_or(0)
-		# the window's bests ascending, for the lower quartile a pace window no
-		# heart rate judged is read against (Thresholds.pace_contrast_holds)
+		# the window's sessions with a best, ascending by what the lower
+		# quartile reads: a pace window's running speeds (Thresholds.running_speed),
+		# against which a window no heart rate judged is read
+		# (Thresholds.pace_contrast_holds), and a power window's bests
+		per_session = if (signal == "power") best else Thresholds.running_speed_sql("m")
 		ascending = Sql.query_many!({
 			path: Path.utf8(path),
-			query: \\SELECT CAST(${best} AS REAL) AS b
+			query: \\SELECT CAST(${per_session} AS REAL) AS b
 				\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff AND COALESCE(${best}, 0) > 0
-				\\ORDER BY ${best}
+				\\ORDER BY ${per_session}
 			,
 			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }],
 			rows: Sql.f64("b"),

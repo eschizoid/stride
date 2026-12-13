@@ -1790,3 +1790,12 @@ expect {
 		and k(Bool.True, Bool.False, Bool.False, Bool.True) == Unverified
 		and k(Bool.True, Bool.False, Bool.False, Bool.False) == Measured
 }
+
+# a run whose pace has no threshold (its window holds no hard effort, ADR
+# 0024) and no heart rate scores on the athlete's rating, as session-RPE,
+# and with no rating is unscored, never scored on its own pace
+expect {
+	rated = Scoring.tss_ladder({ ..Scoring.ladder_base, ngp: Ok(2.3), threshold_speed: 0.0, sport_type: "Run", rpe: Ok(4.0) })
+	bare = Scoring.tss_ladder({ ..Scoring.ladder_base, ngp: Ok(2.3), threshold_speed: 0.0, sport_type: "Run" })
+	rated.model == "session_rpe" and (rated.tss - 40.0).abs() < 0.001 and bare.model == "none" and bare.tss.abs() < 0.001
+}

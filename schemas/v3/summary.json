@@ -772,7 +772,7 @@
           },
           "quartile_best": {
             "type": "number",
-            "description": "The lower quartile of the window's 20-minute bests on the signal (W, or m/s for a pace), 0 with no best. A pace window none of whose bests heart rate judged derives only when it lies below 0.836 of `best` (Thresholds.pace_contrast)."
+            "description": "The lower quartile, over the window's sessions with a 20-minute best on the signal, of their 20-minute bests (W) or, for a pace, their running speeds (m/s, each the faster of its 20-minute best and its speed over its working seconds, so a run/walk reads its running), 0 with no best. A pace window none of whose bests heart rate judged derives only when it lies below 0.836 of `best` (Thresholds.pace_contrast)."
           }
         }
       }

@@ -158,9 +158,11 @@
 # recording's spacing and hold pace bests read between their samples
 # (beginner_check), unless `stride summary` gives her riding a fitness of
 # its own under her larger running one, the families adding up to her
-# overall fitness, and unless `stride doctor` says her running has no
+# overall fitness, unless `stride doctor` says her running has no
 # threshold pace because none of her judged bests was hard, with the span
-# of those bests carried to its row and to her pace curve. Each of the
+# of those bests carried to its row and to her pace curve, and unless her
+# runs, their heart rate taken away, still take no threshold pace, her
+# run/walks read by their running beside her jogs. Each of the
 # other three fails unless no stored heart-rate sample passes the zone 3
 # ceiling, no session holds a second in zone 4 or 5 or the hard minutes of
 # ADR 0024 in its best 20, and no session is scored against a derived
@@ -650,6 +652,10 @@ shape_phone_runner() {
   # holding no hard effort and no heart rate, and the run that ends it
   # (1096, a twenty-minute block) is the first hard one in its window
   echo "UPDATE sess SET kind = 'easy', hard_s = 0, reps = 1, rec = 0 WHERE sport = 'Run' AND id BETWEEN 1097 AND 1135;"
+  # two runs of the spell are rated, as an athlete who reads doctor's
+  # unscored line rates them: a run with no threshold pace scores on its
+  # rating (session-RPE) where the rest of the spell stays unscored
+  rate "id IN (1100, 1105)"
   gps_streams "sport = 'Run' AND trn IS NULL"
   # a treadmill run every twelve days, each a twenty-minute effort. Strava
   # lists one as Run with trainer true (the reference's trainer: "whether
@@ -2305,6 +2311,13 @@ $paced"
   if [ "$s" = phone-runner ]; then
     easy_only="$(sqlite3 "$fx/fixture.sqlite" "SELECT COUNT(*) FROM sess x WHERE x.sport = 'Run' AND x.id IN (SELECT id FROM stops_fx) AND NOT EXISTS (SELECT 1 FROM sess x2 WHERE x2.sport = 'Run' AND x2.id IN (SELECT id FROM stops_fx) AND x2.kind <> 'easy' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days'))")"
     [ "$easy_only" -gt 0 ] || fail "no run stands in 60 days of easy runs alone, so nothing holds a strapless window without evidence to no threshold"
+    # its two rated runs score on their ratings, with no threshold pace, and
+    # doctor counts the spell's other runs as unscored for want of one
+    base_id="$(sqlite3 "$fx/fixture.sqlite" "SELECT v FROM id_base")"
+    rated="$(sqlite3 "$db" "SELECT group_concat(m.load_model || '/' || CAST(COALESCE(m.threshold_pace_used, 0) AS INTEGER), ',') FROM activity_metrics m WHERE m.activity_id IN ($((base_id + 1100)), $((base_id + 1105)))")"
+    [ "$rated" = "session_rpe/0,session_rpe/0" ] || fail "a rated run with no threshold pace does not score on its rating (load model/threshold: $rated)"
+    unrated="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2>/dev/null | jq -r '.data.runs_without_threshold')"
+    [ "$unrated" -gt 0 ] || fail "doctor counts no run unscored for want of a threshold pace ($unrated)"
   fi
   misfiled="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(ids_check)")" || fail "the ids check's SQL failed"
   [ -z "$misfiled" ] || fail "stored ids differ from the ids the mock served:
@@ -2373,6 +2386,19 @@ $unlike"
     untested="$(jq -r '.data.markers.work_share | [.known, .sport, .late_sessions] | map(tostring) | join(",")' "$fx/doctor.json")"
     tested="$(HOME="$fx/tested" STRIDE_FORMAT=json "$cli" doctor | jq -r '.data.markers.work_share | [.known, .sport, .late_sessions] | map(tostring) | join(",")')"
     [ "$tested" = "$untested" ] || fail "her work share changed once a test set her threshold mid-window (known, sport, later runs read: $tested, before the test $untested)"
+    # Her runs without a strap: a Couch to 5K window holds run/walks, whose
+    # best 20 minutes hold their walks, beside her continuous jogs, and with
+    # no heart rate it must still find no hard effort in them, reading each
+    # run/walk by the running between its walks (Thresholds.running_speed),
+    # so none of her runs takes a threshold pace
+    mkdir -p "$fx/strapless/.stride"
+    sqlite3 "$db" ".backup '$fx/strapless/.stride/db.sqlite'"
+    sqlite3 "$fx/strapless/.stride/db.sqlite" "UPDATE streams SET raw_json = json_remove(CAST(raw_json AS TEXT), '\$.heartrate') WHERE activity_id IN (SELECT id FROM activities WHERE sport_type = 'Run'); UPDATE activities SET avg_hr = NULL WHERE sport_type = 'Run';" || fail "stripping her runs' heart rate failed"
+    HOME="$fx/strapless" "$cli" analyze > "$fx/strapless.log" 2>&1 || fail "analyze of her runs without heart rate failed"
+    strapless="$(sqlite3 "$fx/strapless/.stride/db.sqlite" "SELECT COUNT(*) || '/' || SUM(COALESCE(m.threshold_pace_used, 0) > 0) FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_type = 'Run' AND m.best_20min_z4_s IS NULL")"
+    case "$strapless" in
+      0/*|*/[1-9]*) fail "without heart rate her easy runs set a threshold pace (runs unjudged/with a threshold: $strapless)" ;;
+    esac
   fi
   # The work share reads sessions of working and resting with no threshold
   # in force: the beginner's run/walks above, and the easy swimmer's swims,

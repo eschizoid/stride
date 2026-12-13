@@ -17,7 +17,10 @@ the reason means.
      effort, the athlete's own median (`imputed`), scaled heart rate (`calibrated_hr`) or
      an erg's watts read on another scale (`erg_unverified`); none is
      unscored. `zero_load` counts every analyzed session with a load of 0, unscored
-     (`none`) sessions included.
+     (`none`) sessions included. `runs_without_threshold` counts the unscored runs that
+     have pace and lack only a threshold pace and anything else to score on; a rating
+     scores each on session-RPE, so ask the athlete to rate them (`stride rate <id>
+     <1-10>`) rather than reading their pace against a guessed threshold.
    - zones: `zones_set` says whether global zones exist and `sport_zone_overrides`
      counts per-sport zone keys. `global_zones.families` lists the families that share
      one set of global zones, each with `refused` (sessions left without a threshold by

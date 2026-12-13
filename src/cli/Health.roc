@@ -929,6 +929,7 @@ Health :: [].{
 		conf_medium : I64,
 		conf_low : I64,
 		conf_none : I64,
+		runs_without_threshold : I64,
 		hr_missing_streak : I64,
 		pending_streams : I64,
 		pending_routes : I64,
@@ -976,8 +977,12 @@ Health :: [].{
 
 	scoring_area : Counts -> Area
 	scoring_area = |c| {
+		# unscored runs with pace lack a threshold, not a signal: they are named
+		# apart from the sessions with nothing to score, with what scores them
+		bare = c.conf_none - c.runs_without_threshold
 		checks = [
-			if (c.conf_none > 0) Ok({ v: "attention", i: item("unscored", "${c.conf_none.to_str()} ${plural(c.conf_none, "session", "sessions")}", "no power, pace, heart rate, rating or relative effort to score from", "") }) else Err({}),
+			if (bare > 0) Ok({ v: "attention", i: item("unscored", "${bare.to_str()} ${plural(bare, "session", "sessions")}", "no power, pace, heart rate, rating or relative effort to score from", "") }) else Err({}),
+			if (c.runs_without_threshold > 0) Ok({ v: "attention", i: item("unscored runs", "${c.runs_without_threshold.to_str()} ${plural(c.runs_without_threshold, "run", "runs")}", "pace with no threshold to score it against, since their 60 days hold no hard effort, and no heart rate, rating or relative effort", "`stride rate <id> <1-10>` scores one from your rating; a hard 20 minutes or `stride test <id> 5k` sets the threshold") }) else Err({}),
 			if (c.strength_unrated > 0) Ok({ v: "attention", i: item("ratings", "${c.strength_unrated.to_str()} unrated", "strength sessions scored from heart rate scaled by your other ratings", "`stride rate <id> <1-10>` scores one from your rating") }) else Err({}),
 			if (c.hr_missing_streak >= 3) Ok({ v: "attention", i: item("heart rate", "${c.hr_missing_streak.to_str()} in a row", "the latest endurance sessions recorded no usable heart rate", "a strap or a watch's heart rate fills it again") }) else Err({}),
 		]
@@ -1388,11 +1393,21 @@ expect {
 
 # ── the areas and the sentence over them ───────────────────────────────
 counts0 : Health.Counts
-counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", undateable: 0, unrankable: 0, time_ok: Bool.True, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0 }
+counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", undateable: 0, unrankable: 0, time_ok: Bool.True, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, runs_without_threshold: 0, hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0 }
 
 expect (Health.data_area(counts0)).summary == "512 activities, each dated and scored" and (Health.data_area(counts0)).verdict == "sound"
 expect (Health.data_area({ ..counts0, unanalyzed: 3 })).verdict == "attention" and (Health.data_area({ ..counts0, undateable: 1 })).verdict == "problem"
 expect (Health.scoring_area(counts0)).summary == "every session scored, mostly on heart rate or your ratings"
+# Unscored runs with pace and no threshold are named apart from the
+# sessions with nothing to score, saying what is missing and that a rating
+# scores them; the sessions with nothing keep their own line
+expect {
+	items = (Health.scoring_area({ ..counts0, conf_none: 5, runs_without_threshold: 3 })).items
+	only_runs = (Health.scoring_area({ ..counts0, conf_none: 3, runs_without_threshold: 3 })).items
+	List.map(items, |i| "${i.label}: ${i.value}") == ["unscored: 2 sessions", "unscored runs: 3 runs"]
+		and List.map(only_runs, |i| i.label) == ["unscored runs"]
+		and List.all(only_runs, |i| Str.contains(i.evidence, "no threshold") and !(Str.contains(i.evidence, "no power, pace")) and Str.contains(i.next, "`stride rate <id> <1-10>`"))
+}
 expect (Health.sync_area(counts0)).summary == "nothing waiting on Strava" and (Health.sync_area({ ..counts0, pending_streams: 4 })).verdict == "attention"
 
 expect {
