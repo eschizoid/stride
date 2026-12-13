@@ -585,10 +585,11 @@ Report :: [].{
 	# The markers an athlete's easy training carries (Health), over the last
 	# Health.marker_days: the efficiency trend and durability read the steady
 	# sessions (steady_sessions!), a ride's efficiency from its power alone,
-	# since a rider's speed follows the terrain. The work share reads every
-	# session of those families whose share of work is told (WorkRest), with
-	# whether it was scored against a threshold, an FTP or a threshold pace,
-	# which Health.work_share judges the athlete by.
+	# since a rider's speed follows the terrain; when neither has a reading,
+	# every sport's steady sessions say why (Health.steady_cause). The work
+	# share reads every session of those families whose share of work is
+	# told (WorkRest), with whether it was scored against a threshold, an FTP
+	# or a threshold pace, which Health.work_share judges the athlete by.
 	Markers : { efficiency : Health.Efficiency, durability : Health.Durability, zone_check : Health.ZoneCheck, work_share : Health.WorkShare }
 
 	markers! : Str, I64 => Try(Markers, _)
@@ -671,10 +672,35 @@ Report :: [].{
 			},
 		})?
 		work_sessions = List.keep_oks(worked, |w| (Dates.date_str_to_days(w.date)).map_ok(|day| { day, date: w.date, sport: w.sport, place: w.place, working_s: w.working_s, read_s: w.read_s, longest_s: w.longest_s, scored: w.scored }))
+		# every sport's steady sessions of the window, those the markers read
+		# and those they do not, for why neither marker has a reading
+		# (Health.steady_cause)
+		census = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(CAST(x.sport AS TEXT), '') AS sport, COUNT(*) AS n, SUM(x.hr) AS with_hr, SUM(x.out) AS with_output, SUM(x.hr * x.out) AS with_both
+				\\FROM (SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
+				\\             CASE WHEN ${Metrics.usable_hr_sql("a.avg_hr", "COALESCE(m.z1_s,0)+COALESCE(m.z2_s,0)+COALESCE(m.z3_s,0)+COALESCE(m.z4_s,0)+COALESCE(m.z5_s,0)")} THEN 1 ELSE 0 END AS hr,
+				\\             CASE WHEN COALESCE(m.normalized_power, 0) > 0 OR (COALESCE(a.sport_family, '') <> 'Ride' AND COALESCE(a.distance, 0) > 0) THEN 1 ELSE 0 END AS out
+				\\      FROM activities a
+				\\      JOIN activity_metrics m ON m.activity_id = a.id
+				\\      LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
+				\\      WHERE a.start_local >= :cutoff AND COALESCE(ai.hard_session, 0) = 0 AND COALESCE(a.moving_time, 0) >= 1200) x
+				\\GROUP BY x.sport ORDER BY n DESC, x.sport
+			,
+			bindings: [{ name: ":cutoff", value: String(cutoff) }],
+			rows: |cols| |stmt| {
+				sport = Sql.str("sport")(cols)(stmt)?
+				sessions = Sql.i64("n")(cols)(stmt)?
+				with_hr = Sql.i64("with_hr")(cols)(stmt)?
+				with_output = Sql.i64("with_output")(cols)(stmt)?
+				with_both = Sql.i64("with_both")(cols)(stmt)?
+				Ok({ sport, sessions, with_hr, with_output, with_both })
+			},
+		})?
 		basis = Health.zone_basis(bounds, { lthr: List.map(lthr, |v| (v.round_to_i64_try()).ok_or(0)), age })
 		Ok({
-			efficiency: Health.efficiency(steady, today),
-			durability: Health.durability(drifts),
+			efficiency: Health.efficiency_marker(Health.efficiency(steady, today), census),
+			durability: Health.durability_marker(Health.durability(drifts), census),
 			zone_check: Health.zone_check({ bounds, basis, maxima, sessions_in_z4: in_z4, age }),
 			work_share: Health.work_share(work_sessions, today),
 		})

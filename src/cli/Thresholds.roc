@@ -1,4 +1,5 @@
 import Curves
+import Dates
 import Intensity
 import Metrics
 import Pace
@@ -437,12 +438,16 @@ Thresholds :: [].{
 	# reads; 'no_threshold_pace' for a run with a distance and no threshold
 	# pace, whose window holds no hard effort (ADR 0024), and with no heart
 	# rate, rating or relative effort, so the athlete's rating would score it
-	# on session-RPE; 'no_signal' for any other session the ladder found
-	# nothing to score in. `doctor` counts the swims and the runs and
-	# `activity` reports the reason from this one expression.
+	# on session-RPE; 'too_few_measured' for a dated session of a sport with
+	# no pace rung, a moving time and no power number, which the fill
+	# (Scoring.fill_load) would score from the athlete's own median had the
+	# Scoring.fill_window_days before it held Scoring.fill_min_sessions
+	# measured sessions of its sport type; 'no_signal' for any other session
+	# the ladder found nothing to score in. `doctor` counts each reason and
+	# `activity` reports it from this one expression.
 	unscored_reason_sql : Str, Str -> Str
 	unscored_reason_sql = |a, m|
-		"(CASE WHEN ${m}.activity_id IS NULL THEN '${unscored_not_analyzed}' WHEN COALESCE(${m}.load_model, '') NOT IN ('', 'none') THEN '' WHEN ${a}.sport_family = '${Sports.canonical("Swim")}' AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_css}' WHEN ${Sports.speed_scores_sql("${a}.sport_type")} AND NOT ${Sports.on_water_sql(a)} AND NOT ${Sports.erg_paced_sql("${a}.sport_type")} AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_threshold_pace}' ELSE '${unscored_no_signal}' END)"
+		"(CASE WHEN ${m}.activity_id IS NULL THEN '${unscored_not_analyzed}' WHEN COALESCE(${m}.load_model, '') NOT IN ('', 'none') THEN '' WHEN ${a}.sport_family = '${Sports.canonical("Swim")}' AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_css}' WHEN ${Sports.speed_scores_sql("${a}.sport_type")} AND NOT ${Sports.on_water_sql(a)} AND NOT ${Sports.erg_paced_sql("${a}.sport_type")} AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_threshold_pace}' WHEN COALESCE(${a}.sport_type, '') <> '' AND NOT (${Sports.speed_scores_sql("COALESCE(${a}.sport_type, '')")}) AND COALESCE(${a}.moving_time, 0) > 0 AND COALESCE(${m}.np_source, '') = '' AND ${Dates.rankable_sql("${a}.start_local")} THEN '${unscored_too_few_measured}' ELSE '${unscored_no_signal}' END)"
 
 	unscored_not_analyzed : Str
 	unscored_not_analyzed = "not_analyzed"
@@ -453,8 +458,15 @@ Thresholds :: [].{
 	unscored_no_threshold_pace : Str
 	unscored_no_threshold_pace = "no_threshold_pace"
 
+	unscored_too_few_measured : Str
+	unscored_too_few_measured = "too_few_measured"
+
 	unscored_no_signal : Str
 	unscored_no_signal = "no_signal"
+
+	# every reason a session can carry no load, in the order the SQL tries them
+	unscored_reasons : List(Str)
+	unscored_reasons = [unscored_not_analyzed, unscored_no_css, unscored_no_threshold_pace, unscored_too_few_measured, unscored_no_signal]
 
 	# css_window as an aggregate over a window of sessions, for analyze's
 	# SELECT and its recompute WHERE: NULL with fewer than two 400 m efforts
