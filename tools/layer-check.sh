@@ -46,16 +46,17 @@ rank_of() { case "$1" in core) echo 0 ;; io) echo 1 ;; analytics) echo 2 ;; app)
 
 fail=0
 
-# ── the gate scans five homes, one folder each: src/cli/*.roc (the engine),
+# ── the gate scans six homes, one folder each: src/cli/*.roc (the engine),
 # src/viz/*.roc (the window), src/core/*.roc (the package BOTH apps import),
-# src/net/*.roc (the HTTP package BOTH apps import) and src/strength/*.roc
-# (the engine's strength-notes parser package). A .roc anywhere else under
-# src/ — src/ itself included — or under term/ means the layout changed under
-# the gate: fail loudly rather than let an unscanned file ride along. Only
-# DIRECT children of the five folders count; a nested src/cli/sub/X.roc is
-# outside the scan and must trip like any other stray. term/ is stride-term,
-# a Zig program the window reaches over loopback HTTP and never by import
-# (ADR 0027), so it has no layer row and holds no Roc.
+# src/net/*.roc (the HTTP package BOTH apps import), src/map/*.roc (the
+# window's street-map package) and src/strength/*.roc (the engine's
+# strength-notes parser package). A .roc anywhere else under src/ — src/
+# itself included — or under term/ means the layout changed under the gate:
+# fail loudly rather than let an unscanned file ride along. Only DIRECT
+# children of the six folders count; a nested src/cli/sub/X.roc is outside
+# the scan and must trip like any other stray. term/ is stride-term, a Zig
+# program the window reaches over loopback HTTP and never by import (ADR
+# 0027), so it has no layer row and holds no Roc.
 #
 # The packages are scanned for STRAYS but have no layer rows: each sits
 # beneath the app that declares it by construction, since a package cannot
@@ -65,8 +66,10 @@ fail=0
 # core cannot import strength or net; strength declares core and may. net
 # sits beneath the io layer: its header may declare only http and core, so it
 # names no platform and can reach the network only through a send function an
-# app hands it, and its modules import only one another (checked below).
-stray=$(find src term -name '*.roc' ! \( -path 'src/cli/*' ! -path 'src/cli/*/*' \) ! \( -path 'src/viz/*' ! -path 'src/viz/*/*' \) ! \( -path 'src/core/*' ! -path 'src/core/*/*' \) ! \( -path 'src/net/*' ! -path 'src/net/*/*' \) ! \( -path 'src/strength/*' ! -path 'src/strength/*/*' \))
+# app hands it, and its modules import only one another (checked below). map
+# declares the window's platform alone, for its point type, and is imported
+# only by the map view's modules (checked below).
+stray=$(find src term -name '*.roc' ! \( -path 'src/cli/*' ! -path 'src/cli/*/*' \) ! \( -path 'src/viz/*' ! -path 'src/viz/*/*' \) ! \( -path 'src/core/*' ! -path 'src/core/*/*' \) ! \( -path 'src/net/*' ! -path 'src/net/*/*' \) ! \( -path 'src/map/*' ! -path 'src/map/*/*' \) ! \( -path 'src/strength/*' ! -path 'src/strength/*/*' \))
 if [ -n "$stray" ]; then
   echo "layer-check: .roc files outside the scanned homes:" >&2
   echo "$stray" >&2
@@ -121,6 +124,52 @@ for f in src/net/*.roc; do
   fi
 done
 
+# ── map: the street map's decoding and geometry, beneath the map view ──
+# The package's header declares the window's platform and nothing else: Geo's
+# point is roc-ray's Math.Vec2, the type every window module draws with, so
+# the package names the same roc-ray release main.roc does, and a bump of one
+# without the other fails here. Its modules import one another and, qualified,
+# rr only. On the window's side, map.* is imported by the map view (Map, its
+# street names MapNames and its playback and heat Motion) and by the four
+# modules that hold every view's share: main's wiring, Ui's model, Db's
+# queries and Gate's expects. Any other window module importing it fails.
+rr_of() { grep -oE 'rr: platform "[^"]*"' "$1" || true; }
+map_deps=$(sed -n 's/^package \[[^]]*\] *{\(.*\)}.*$/\1/p' src/map/package.roc | grep -oE '(^|[,{ ])[a-z][a-z_]*:' | tr -d ' ,{:' | sort | tr '\n' ' ')
+[ "$map_deps" = "rr " ] || {
+  echo "layer-check: src/map/package.roc declares '$map_deps' — the map package may depend on the window's platform (rr) only" >&2
+  fail=1
+}
+map_rr=$(rr_of src/map/package.roc)
+if [ -z "$map_rr" ] || [ "$map_rr" != "$(rr_of src/viz/main.roc)" ]; then
+  echo "layer-check: src/map/package.roc names '$map_rr', src/viz/main.roc '$(rr_of src/viz/main.roc)' — the map package must name the window's roc-ray release" >&2
+  fail=1
+fi
+map_members=$(ls src/map/*.roc | xargs -n1 basename | sed 's/\.roc$//' | grep -vx package)
+for f in src/map/*.roc; do
+  m=$(basename "$f" .roc)
+  [ "$m" = package ] && continue
+  deps=$(scan "$f") || exit 1
+  for dep in $deps; do
+    echo "$map_members" | grep -qx "$dep" || {
+      echo "layer-check: map/$m imports $dep, which is not a map module" >&2
+      fail=1
+    }
+  done
+  q=$( (grep -oE '^import [a-z][a-z_]*\.' "$f" || true) | sed -E 's/^import ([a-z_]+)\./\1/' | sort -u | grep -vx rr || true)
+  if [ -n "$q" ]; then
+    echo "layer-check: map/$m imports from '$q' — the map package reaches only rr" >&2
+    fail=1
+  fi
+done
+for f in src/viz/*.roc; do
+  m=$(basename "$f" .roc)
+  grep -qE '^import map\.' "$f" || continue
+  case "$m" in
+    Map|MapNames|Motion|main|Ui|Db|Gate) ;;
+    *) echo "layer-check: viz/$m imports the map package — only the map view (Map, MapNames, Motion) and main, Ui, Db and Gate may" >&2; fail=1 ;;
+  esac
+done
+
 # ── viz: its own app, its own world — modules import only their siblings ──
 viz_members=$(ls src/viz/*.roc | xargs -n1 basename | sed 's/\.roc$//')
 for f in src/viz/*.roc; do
@@ -135,23 +184,25 @@ for f in src/viz/*.roc; do
 done
 
 # ── the window's source guards read every module ──
-# Gate.roc's words gate and marks guard read the src/viz sources listed in
+# Gate.roc's words gate and marks guard read the window's sources listed in
 # Gate.sources, each imported as text and named in an entry. Every module
-# of src/viz but Gate itself must be both, and nothing else may be, so a
-# new module cannot slip past either guard and a removed one leaves no
-# stale entry.
+# of src/viz but Gate itself, imported by its bare file name, and every
+# module of src/map, imported from ../map/, must be both, and nothing else
+# may be, so a new module cannot slip past either guard and a removed one
+# leaves no stale entry.
 gate=src/viz/Gate.roc
-want=$(printf '%s\n' $viz_members | grep -vx Gate | sort)
-imported=$( (grep -oE '^import "[A-Za-z]+\.roc" as [a-z_]+ : Str' "$gate" || true) | sed -E 's/^import "([A-Za-z]+)\.roc".*/\1/' | sort)
+want=$( { printf '%s\n' $viz_members | grep -vx Gate; printf '../map/%s\n' $map_members; } | sort)
+imported=$( (grep -oE '^import "(\.\./map/)?[A-Za-z]+\.roc" as [a-z_]+ : Str' "$gate" || true) | sed -E 's/^import "([./A-Za-z]+)\.roc".*/\1/' | sort)
 listed=$( (grep -oE '\{ name: "[A-Za-z]+", src: [a-z_]+ \}' "$gate" || true) | sed -E 's/^\{ name: "([A-Za-z]+)".*/\1/' | sort)
-if [ "$want" != "$imported" ] || [ "$want" != "$listed" ]; then
-  echo "layer-check: Gate.sources does not match src/viz — every module but Gate must be imported as text and listed, and nothing else:" >&2
+want_names=$(printf '%s\n' "$want" | sed 's|^\.\./map/||' | sort)
+if [ "$want" != "$imported" ] || [ "$want_names" != "$listed" ]; then
+  echo "layer-check: Gate.sources does not match src/viz and src/map — every module but Gate must be imported as text and listed, and nothing else:" >&2
   echo "  missing an import: $(comm -23 <(echo "$want") <(echo "$imported") | tr '\n' ' ')" >&2
   echo "  imported, no module: $(comm -13 <(echo "$want") <(echo "$imported") | tr '\n' ' ')" >&2
-  echo "  missing an entry: $(comm -23 <(echo "$want") <(echo "$listed") | tr '\n' ' ')" >&2
-  echo "  listed, no module: $(comm -13 <(echo "$want") <(echo "$listed") | tr '\n' ' ')" >&2
+  echo "  missing an entry: $(comm -23 <(echo "$want_names") <(echo "$listed") | tr '\n' ' ')" >&2
+  echo "  listed, no module: $(comm -13 <(echo "$want_names") <(echo "$listed") | tr '\n' ' ')" >&2
   fail=1
 fi
 
-[ "$fail" = 0 ] && echo "layer-check: every import points down; viz stays behind the database; net names no platform; Gate reads every window module"
+[ "$fail" = 0 ] && echo "layer-check: every import points down; viz stays behind the database; net names no platform; map stays beneath the map view; Gate reads every window module"
 exit "$fail"

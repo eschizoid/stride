@@ -1,6 +1,6 @@
 import rr.Color
+import map.Mvt
 import Labels
-import Mvt
 import Scene
 import Theme
 

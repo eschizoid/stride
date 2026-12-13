@@ -12,10 +12,10 @@ import Platform
 import core.ZoneSource
 import rr.Sqlite
 import rr.Cmd
-import Geo
+import map.Geo
+import map.Tiles
 import Motion
 import Pane
-import Tiles
 
 Db :: [].{
 	CurvePt : { dur_s : I64, watts : F32 }
