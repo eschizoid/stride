@@ -406,6 +406,7 @@ GateKit :: [].{
 			coach_on: beside(sz),
 			coach: Idle,
 			coach_who: "",
+			ctrl_tab: Bool.False,
 			pane: { ..Pane.closed, open: beside(sz) },
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
 			publish: { busy: Bool.False, err: "", landed: 0, fails: 0, due: 0 },

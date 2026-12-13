@@ -417,6 +417,11 @@ Ui :: [].{
 		# what the coach's terminal runs, as its chip names it (Agent.name),
 		# "" until a start has answered
 		coach_who : Str,
+		# whether Control+Tab reaches the window (Platform.focus_chord), as
+		# the coach's start found its system; until a start has answered the
+		# hint lines name the click, the way between the coach and the views
+		# on every system
+		ctrl_tab : Bool,
 		# the coach panel beside the views (Pane): open or closed, the side
 		# with the keyboard, the split and the divider's drag
 		pane : Pane.State,
