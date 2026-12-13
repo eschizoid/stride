@@ -17,4 +17,4 @@ jobs:
           Expand-Archive stride-app-windows-x86_64.zip -DestinationPath rel
       - name: Drive the released window with real keys
         shell: pwsh
-        run: ./tools/viz-keys-windows.ps1 rel/stride-app/stride-viz.exe rel/stride-app/bin/stride.exe
+        run: ./tools/viz-keys-windows.ps1 rel/stride-app

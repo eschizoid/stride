@@ -566,6 +566,15 @@ save_why = |r|
 
 expect save_why(Ok({})) == "" and save_why(Err("database is locked")) == "database is locked"
 
+# an S or V answer's note, stamped with the tick it landed at, so the
+# recording badge's place shows it for Chrome.note_ticks
+noted : Ui.Model, [ShotAnswer(Str, Try({}, Captures.ShotError)), RecAnswered(Captures.RecAnswer), RecWaits] -> Ui.Model
+noted = |model, answer|
+	match Captures.key_note(answer) {
+		Ok(n) => { ..model, key_note: { text: n.text, bad: n.bad, at: model.tick } }
+		Err(Quiet) => model
+	}
+
 pane_task! : Load.Access, Pane.State => Msg
 pane_task! = |acc, s|
 	match Load.open_db!(acc) {
@@ -634,10 +643,18 @@ poll_task! = |acc, last_id|
 # framebuffer answers Ok without writing and a file an earlier capture left
 # would otherwise pass for this one's
 dir_shot_task! : App.Io, I64, Str => Msg
-dir_shot_task! = |io, id, name| {
+dir_shot_task! = |io, id, name| DirShot({ id, res: shot_file!(io, name) })
+
+# The S key's screenshot, judged the same way, so the note it leaves on
+# screen names a file only once one is there
+key_shot_task! : App.Io, Str => Msg
+key_shot_task! = |io, name| Shot({ name, res: shot_file!(io, name) })
+
+shot_file! : App.Io, Str => Try({}, Captures.ShotError)
+shot_file! = |io, name| {
 	rel = Captures.capture_path("", name)
 	before = Captures.file_seen!(io, rel)
-	res = match Files.RelativePath.from_str(name) {
+	match Files.RelativePath.from_str(name) {
 		Err(_) => Err(Host(PathInvalid))
 		Ok(p) =>
 			match io.capture().screenshot!(p) {
@@ -645,7 +662,6 @@ dir_shot_task! = |io, id, name| {
 				Err(e) => Err(Host(e))
 			}
 	}
-	DirShot({ id, res })
 }
 
 # Reports a directive's terminal outcome from the task lane.
@@ -790,7 +806,8 @@ Msg : [
 	# current, so a reply for a superseded switch lands nowhere
 	GhostSwitched({ tr : List(F32), du : F32, gen : U64, day : Str }),
 	GhostSwitchFailed(U64),
-	Shot(Try({}, Capture.ScreenshotError)),
+	# the S key's screenshot answer, with the file it was asked to write
+	Shot({ name : Str, res : Try({}, Captures.ShotError) }),
 	# a directive's screenshot answer, tagged with its row so the S key's cannot close it
 	DirShot({ id : I64, res : Try({}, Captures.ShotError) }),
 	RecCmd(Captures.RecAnswer),
@@ -898,9 +915,9 @@ update! = |model0, program_input, io| {
 		model0,
 		|acc, msg|
 			match msg {
-				Shot(_) => acc
+				Shot(s) => noted(acc, ShotAnswer(s.name, s.res))
 				DirShot(_) => acc
-				RecCmd(_) => acc
+				RecCmd(r) => noted(acc, RecAnswered(r))
 				MarkDone(mid) => if (mid == acc.quit_mark_pending) ({ ..acc, quit_mark_pending: -1 }) else acc
 				# also the boot task's failure exit: the splash must never spin
 				# forever, so a dead load hands over to the skeleton's own screens.
@@ -979,7 +996,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (UpdateMap.map_on_reload(acc.map_load)).load, map_stale: (UpdateMap.map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, ctrl_tab: acc.ctrl_tab, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, Frame.ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, icons: acc.icons, set_ui: acc.set_ui, pages: acc.pages, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, health_off: acc.health_off, health: (if (acc.booting) fresh.health else acc.health), health_gen: acc.health_gen, health_due: Bool.True }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (UpdateMap.map_on_reload(acc.map_load)).load, map_stale: (UpdateMap.map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, ctrl_tab: acc.ctrl_tab, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, Frame.ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, key_note: acc.key_note, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, icons: acc.icons, set_ui: acc.set_ui, pages: acc.pages, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, health_off: acc.health_off, health: (if (acc.booting) fresh.health else acc.health), health_gen: acc.health_gen, health_due: Bool.True }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -1236,20 +1253,25 @@ update! = |model0, program_input, io| {
 		# capture.
 		_ = if d.is_key_pressed(KeyS) {
 			shot_name = Str.concat(Directive.view_basename(view), ".png")
-			match Files.RelativePath.from_str(shot_name) {
-				Ok(p) => Task.spawn!(program_input, || Shot(io.capture().screenshot!(p)))
-				Err(_) => {}
+			Task.spawn!(program_input, || key_shot_task!(io, shot_name))
+		}
+		# V toggles a recording (start_recording!), named for the view it
+		# started on, in the format the window's system records
+		# (Platform.recording_ext); until the load has asked the system, V
+		# says the recording waits rather than guess a format
+		v_pressed = d.is_key_pressed(KeyV)
+		v_rec = Captures.recording_name(Directive.view_basename(view), model.rec_ext)
+		_ = if v_pressed {
+			match (program_input.capture, v_rec) {
+				(Active(_), _) => Task.spawn!(program_input, || RecCmd(io.capture().stop!().map_err(|e| StopRefused(e))))
+				(_, Ok(rec_name)) => Task.spawn!(program_input, || RecCmd(Captures.start_recording!(io, rec_name)))
+				(_, Err(_)) => {}
 			}
 		}
-		# V toggles a recording (start_webm!), named for the view it started on
-		_ = if d.is_key_pressed(KeyV) {
-			match program_input.capture {
-				Active(_) => Task.spawn!(program_input, || RecCmd(io.capture().stop!().map_err(|e| StopRefused(e))))
-				_ => {
-					rec_name = Str.concat(Directive.view_basename(view), ".webm")
-					Task.spawn!(program_input, || RecCmd(Captures.start_webm!(io, rec_name)))
-				}
-			}
+		key_note2 = match (v_pressed, program_input.capture, v_rec) {
+			(Bool.True, Active(_), _) => model.key_note
+			(Bool.True, _, Err(_)) => (noted(model, RecWaits)).key_note
+			_ => model.key_note
 		}
 		{ want_days, want_family } = UpdateCurve.window_step({ model, d, view, directive, clicked_chip, win, m0 })
 		{ want_sport, want_sel, want_ghost } = UpdateTrace.keys_step({ model, d, view })
@@ -1498,28 +1520,38 @@ update! = |model0, program_input, io| {
 			_ => Bool.False
 		}
 		cap_pending = Captures.capture_is_pending(pending1)
-		refused9 = if (directive.has_d and directive.id >= 0) (Directive.join_refusal(Directive.refusals_for(UpdateCoach.judged(directive, model.coach_on), cursor_why, want_sel2, model.trace_sel, model.trace_ids, rec_active, cap_pending), Directive.join_refusal(UpdateCurve.curve_refusal(model.curve_keys, directive.family), Directive.join_refusal(UpdateCoach.pane_off_refusal(model.coach_on, directive.pane), Directive.join_refusal(UpdateLists.week_refusal(directive.cursor_day, week_why), set_why))))) else ""
+		# a directive's recording is named for the view it lands on, in the
+		# format the window's system records, and is refused by name until
+		# the load has asked the system
+		cap_name = Directive.view_basename(view2)
+		dir_rec = Captures.recording_name(cap_name, model.rec_ext)
+		rec_why = match dir_rec {
+			Err(_) if directive.capture == "webm_start" => "capture webm_start: the window has not finished loading"
+			_ => ""
+		}
+		refused9 = if (directive.has_d and directive.id >= 0) (Directive.join_refusal(Directive.refusals_for(UpdateCoach.judged(directive, model.coach_on), cursor_why, want_sel2, model.trace_sel, model.trace_ids, rec_active, cap_pending), Directive.join_refusal(UpdateCurve.curve_refusal(model.curve_keys, directive.family), Directive.join_refusal(UpdateCoach.pane_off_refusal(model.coach_on, directive.pane), Directive.join_refusal(UpdateLists.week_refusal(directive.cursor_day, week_why), Directive.join_refusal(rec_why, set_why)))))) else ""
 		# a capture the refusals let through waits on the host for its mark;
 		# the test is the predicate that produced the refusal, so refusal text
 		# elsewhere in the row cannot suppress it. The file is named for the
 		# view the directive lands on; the start is called from this frame,
 		# so the frame after it reads the host's answer
-		cap_ok = directive.has_d and directive.id >= 0 and directive.capture != "" and Directive.capture_refusal_for(directive.capture, rec_active, cap_pending) == ""
-		cap_name = Directive.view_basename(view2)
+		cap_ok = directive.has_d and directive.id >= 0 and directive.capture != "" and Directive.capture_refusal_for(directive.capture, rec_active, cap_pending) == "" and rec_why == ""
+		dir_rec_name = dir_rec ?? ""
 		_ = if cap_ok and directive.capture == "webm_start" {
-			_ = Captures.start_webm!(io, Str.concat(cap_name, ".webm"))
+			_ = Captures.start_recording!(io, dir_rec_name)
 			{}
 		}
 		_ = if (cap_ok and directive.capture == "webm_stop") (Task.spawn!(program_input, || RecCmd(io.capture().stop!().map_err(|e| StopRefused(e)))))
-		v_starts = d.is_key_pressed(KeyV) and !rec_active
 		rec_path2 =
-			if (cap_ok and directive.capture == "webm_start") (Captures.capture_path(model.cwd, Str.concat(cap_name, ".webm")))
-			else if (v_starts) (Captures.capture_path(model.cwd, Str.concat(Directive.view_basename(view), ".webm")))
-			else model.rec_path
+			if (cap_ok and directive.capture == "webm_start") (Captures.capture_path(model.cwd, dir_rec_name))
+			else match (v_pressed and !rec_active, v_rec) {
+				(Bool.True, Ok(v_name)) => Captures.capture_path(model.cwd, v_name)
+				_ => model.rec_path
+			}
 		wait9 = |name9, path9| { id: directive.id, refused: refused9, path: path9, name: name9, since: tick }
 		pending2 =
 			if (cap_ok and directive.capture == "png") (ArmedShot(wait9(Str.concat(cap_name, ".png"), Captures.capture_path(model.cwd, Str.concat(cap_name, ".png")))))
-			else if (cap_ok and directive.capture == "webm_start") (AwaitingStart(wait9(Str.concat(cap_name, ".webm"), rec_path2)))
+			else if (cap_ok and directive.capture == "webm_start") (AwaitingStart(wait9(dir_rec_name, rec_path2)))
 			else if (cap_ok and directive.capture == "webm_stop") (AwaitingStop(wait9("", model.rec_path)))
 			else pending1
 		# the bus poll, at the panel's period (polls_bus says when)
@@ -1613,7 +1645,7 @@ update! = |model0, program_input, io| {
 		used = !List.is_empty(d.events) or typing_used or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
 		last_active = if (used) tick else model.last_active
 		_ = Window.set_target_fps!(Capped(Frame.frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, set_ui: set_ui2, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, health_off: health_off2, health: health2, health_due: Bool.False, health_gen: health_gen2, week_cursor: week_cursor3, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_laps: trace_laps2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, publish: publish2, typing: typing2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
+		Ok({ ..model, set_ui: set_ui2, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, health_off: health_off2, health: health2, health_due: Bool.False, health_gen: health_gen2, week_cursor: week_cursor3, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_laps: trace_laps2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, publish: publish2, typing: typing2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
 	}
 }
 

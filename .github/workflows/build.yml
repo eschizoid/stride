@@ -825,6 +825,15 @@ jobs:
         shell: pwsh
         run: ./tools/viz-term-windows.ps1 stage/stride-app/stride-viz.exe stage/stride-app/bin/stride.exe stage/stride-app/bin/stride-term.exe
 
+      # the package, started by its launcher from System32 and drawn through
+      # software OpenGL, takes real key presses on the power tab: the range
+      # keys, S, Control with minus and equals, R, U, V twice, TAB and ESC,
+      # each read back from the bus and the files it writes; then the window
+      # alone in a folder nobody may write keeps running through S and V
+      - name: Drive the window with real keys
+        shell: pwsh
+        run: ./tools/viz-keys-windows.ps1 stage/stride-app
+
       # the package this branch builds, for a check on a real Windows machine
       - name: Upload the package
         uses: actions/upload-artifact@v7
