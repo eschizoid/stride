@@ -951,7 +951,7 @@ Marks :: [].{
 	dot : Pt, [Data, Mid, Big, End], Color.Rgba -> List(Shape)
 	dot = |c, size, color| disc(c, dot_r(size), color)
 
-	# The degree sign the window's font atlases lack: a small ring centred on
+	# The degree sign as a mark: a small ring centred on
 	# c, its stroke a twelfth of the text size it sits in, the arc carried
 	# past its start so the ring closes.
 	degree : Pt, F32, Color.Rgba -> List(Shape)

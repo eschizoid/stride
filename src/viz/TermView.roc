@@ -1,6 +1,7 @@
 import rr.Color
 import rr.Draw
 import Chrome
+import Glyphs
 import Labels
 import Marks
 import Pane
@@ -200,9 +201,10 @@ TermView :: [].{
 	# into one box per run of a colour along a row; the cursor's block; and
 	# each cell's glyph pieces, underline and strike line, in its ink. A
 	# wide character's pieces span its two cells, and the spacer cell after
-	# it draws nothing of its own.
-	shapes : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 } -> List(Marks.Shape)
-	shapes = |g, a, c| {
+	# it draws nothing of its own. A character the data face covers
+	# (`covers`) is text, so it has no pieces here.
+	shapes : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 }, (U32 -> Bool) -> List(Marks.Shape)
+	shapes = |g, a, c, covers| {
 		rows = List.map_with_index(List.repeat(0.U8, g.rows), |_, y| y)
 		grounds = List.join_map(
 			rows,
@@ -234,7 +236,7 @@ TermView :: [].{
 					on_cursor = g.cursor_shown and g.cursor_x == x and g.cursor_y == y
 					ink = if (on_cursor) Theme.term_ground else TermGrid.ink(cl)
 					box = cell_box(a, c, x, y, if (TermGrid.flagged(cl, TermGrid.wide)) 2 else 1)
-					drawn = if (TermGrid.flagged(cl, TermGrid.spacer)) [] else List.join_map(TermGrid.pieces(TermGrid.glyph(cl.cp), box), |p| piece(p, ink))
+					drawn = if (TermGrid.flagged(cl, TermGrid.spacer) or covers(cl.cp)) [] else List.join_map(TermGrid.pieces(TermGrid.glyph(cl.cp), box), |p| piece(p, ink))
 					under = if (TermGrid.flagged(cl, TermGrid.underline)) Marks.block({ x: box.x, y: box.y + box.h - Theme.term_light_w * 2.0, w: box.w, h: Theme.term_light_w }, ink) else []
 					struck = if (TermGrid.flagged(cl, TermGrid.strike)) Marks.block({ x: box.x, y: box.y + box.h / 2.0, w: box.w, h: Theme.term_light_w }, ink) else []
 					List.join([drawn, under, struck])
@@ -257,16 +259,16 @@ TermView :: [].{
 	# Each row's text, placed at its run's first column, a cell's line
 	# centred on the font's size. A bold run is drawn twice, the second a
 	# hair to the right, since the window's face has one weight.
-	text : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 } -> List(Labels.Placed(Scene.Item))
-	text = |g, a, c| {
+	text : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 }, (U32 -> Bool) -> List(Labels.Placed(Scene.Item))
+	text = |g, a, c, covers| {
 		rows = List.map_with_index(List.repeat(0.U8, g.rows), |_, y| y)
 		List.join_map(
 			rows,
 			|y|
 				List.join_map(
-					TermGrid.runs(g, y),
+					TermGrid.runs(g, y, covers),
 					|r| {
-						b = cell_box(a, c, r.col, y, U64.max(1, Str.count_utf8_bytes(r.text)))
+						b = cell_box(a, c, r.col, y, U64.max(1, Glyphs.count(r.text)))
 						at = |dx| { box: { x: b.x + dx, y: b.y + (c.h - Theme.term_size) / 2.0, w: b.w, h: Theme.term_size }, region: a, item: Scene.data(r.text, Theme.term_size, r.ink) }
 						if (r.bold) [at(0.0), at(Theme.term_bold_dx)] else [at(0.0)]
 					},
@@ -302,8 +304,9 @@ TermView :: [].{
 		match model.coach {
 			Live(l) => {
 				g = if (focused) l.grid else { ..l.grid, cursor_shown: Bool.False }
-				Marks.draw!(frame, List.concat(shapes(g, a, c), if (focused) [] else hollow(l.grid, a, c)))
-				Scene.draw!(frame, model, text(g, a, c))
+				covers = |cp| cp >= 0x80 and Glyphs.covers((Scene.faces(model)).data, cp)
+				Marks.draw!(frame, List.concat(shapes(g, a, c, covers), if (focused) [] else hollow(l.grid, a, c)))
+				Scene.draw!(frame, model, text(g, a, c, covers))
 			}
 			_ => {}
 		}
@@ -342,7 +345,7 @@ expect {
 expect {
 	cl = |bg| { cp: ' ', fg: DefaultFg, bg, flags: 0 }
 	g = { ..TermGrid.empty, cols: 4, rows: 1, cells: [cl(Palette(1)), cl(Palette(1)), cl(DefaultBg), cl(Palette(2))] }
-	s = TermView.shapes(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 })
+	s = TermView.shapes(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, |_| Bool.False)
 	List.map(s, Marks.bounds) == [{ x: 0.0, y: 0.0, w: 20.0, h: 20.0 }, { x: 30.0, y: 0.0, w: 10.0, h: 20.0 }]
 }
 
@@ -351,7 +354,7 @@ expect {
 expect {
 	cl = |cp, flags| { cp, fg: DefaultFg, bg: DefaultBg, flags }
 	g = { ..TermGrid.empty, cols: 3, rows: 1, cells: [cl(0x4E2D, TermGrid.wide), cl(0x4E2D, TermGrid.spacer), cl('a', 0)] }
-	s = TermView.shapes(g, { x: 0.0, y: 0.0, w: 30.0, h: 20.0 }, { w: 10.0, h: 20.0 })
+	s = TermView.shapes(g, { x: 0.0, y: 0.0, w: 30.0, h: 20.0 }, { w: 10.0, h: 20.0 }, |_| Bool.False)
 	List.len(s) == 4 and List.all(s, |sh| (Marks.bounds(sh)).x + (Marks.bounds(sh)).w <= 20.0 - Theme.term_inset + 0.001) and List.any(s, |sh| (Marks.bounds(sh)).w > 10.0)
 }
 
@@ -360,7 +363,7 @@ expect {
 expect {
 	cl = |cp, flags| { cp, fg: DefaultFg, bg: DefaultBg, flags }
 	g = { ..TermGrid.empty, cols: 4, rows: 1, cells: [cl('a', 0), cl(' ', 0), cl('b', TermGrid.bold), cl('c', TermGrid.bold)] }
-	t = TermView.text(g, { x: 5.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 })
+	t = TermView.text(g, { x: 5.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, |_| Bool.False)
 	List.map(t, |p| p.box.x) == [5.0, 25.0, 25.0 + Theme.term_bold_dx] and List.map(t, |p| p.item.text) == ["a", "bc", "bc"]
 }
 
@@ -376,3 +379,15 @@ expect {
 # the chip says why input was lost until input lands, and otherwise the
 # terminal's state
 expect TermView.chip_text("", "shell", Starting) == "starting stride-term" and TermView.chip_text("typing was lost: x", "shell", Starting) == "typing was lost: x"
+
+# a character the data face covers is text in its column, drawn with no
+# placeholder, and the run it is in spans its cells
+expect {
+	cl = |cp| { cp, fg: DefaultFg, bg: DefaultBg, flags: 0 }
+	g = { ..TermGrid.empty, cols: 4, rows: 1, cells: [cl('1'), cl(0x2013), cl('9'), cl(0x2192)] }
+	covers = |cp| cp == 0x2013 or cp == 0x2192
+	t = TermView.text(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, covers)
+	TermView.shapes(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, covers) == []
+		and List.map(t, |p| p.item.text) == ["1–9→"] and List.map(t, |p| p.box.w) == [40.0]
+		and List.len(TermView.shapes(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, |_| Bool.False)) == 8
+}
