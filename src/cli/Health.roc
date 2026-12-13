@@ -1140,12 +1140,18 @@ Health :: [].{
 		else if (c.conf_medium >= c.conf_low) "mostly on heart rate"
 		else "mostly on estimates"
 
+	# How the athlete rates a session: on Strava's save screen, which sync
+	# reads with the activity's detail, or with `stride rate`, which wins
+	# over a rating given in Strava
+	rating_how : Str
+	rating_how = "a rating on Strava's save screen (\"How did that activity feel?\") or `stride rate <id> <1-10>`"
+
 	# One SCORING item per reason a session carries no load
 	# (Thresholds.unscored_reason_sql), with the sports it holds, why, and
 	# what scores one. A session analyze has not reached is DATA's.
 	unscored_items : List(Unscored) -> List(Item)
 	unscored_items = |rows| {
-		rate = "`stride rate <id> <1-10>` scores one from your rating"
+		rate = "${rating_how} scores one from your rating"
 		List.keep_oks(
 			List.drop_if(Thresholds.unscored_reasons, |r| r == Thresholds.unscored_not_analyzed),
 			|reason| {
@@ -1196,7 +1202,7 @@ Health :: [].{
 	scoring_area = |c| {
 		unscored = List.map(unscored_items(c.unscored), |i| { v: "attention", i })
 		checks = [
-			if (c.strength_unrated > 0) Ok({ v: "attention", i: item("ratings", "${c.strength_unrated.to_str()} unrated", ratings_evidence(c), "`stride rate <id> <1-10>` scores one from your rating") }) else Err({}),
+			if (c.strength_unrated > 0) Ok({ v: "attention", i: item("ratings", "${c.strength_unrated.to_str()} unrated", ratings_evidence(c), "${rating_how} scores one from your rating") }) else Err({}),
 			if (c.hr_missing_streak >= 3) Ok({ v: "attention", i: item("heart rate", "${c.hr_missing_streak.to_str()} in a row", "the latest endurance sessions recorded no usable heart rate", "a strap or a watch's heart rate fills it again") }) else Err({}),
 		]
 		found = List.concat(unscored, List.keep_oks(checks, |x| x))
@@ -1712,9 +1718,9 @@ expect {
 			"walking and hiking with no power, heart rate, rating or relative effort, and fewer than 5 measured sessions of its sport in the 90 days before each to fill its load from",
 			"yoga with no power, pace, heart rate, rating or relative effort to score from",
 		]
-		and List.all(items, |i| Str.starts_with(i.next, "`stride rate <id> <1-10>` scores one from your rating"))
+		and List.all(items, |i| Str.starts_with(i.next, "${Health.rating_how} scores one from your rating") and Str.contains(i.next, "Strava's save screen") and Str.contains(i.next, "`stride rate <id> <1-10>`"))
 		and (List.get(items, 0)).map_ok(|i| Str.contains(i.next, "`stride test <id> css`")) == Ok(Bool.True)
-		and (List.get(items, 2)).map_ok(|i| i.next) == Ok("`stride rate <id> <1-10>` scores one from your rating; with 5 measured sessions of its sport in the 90 days before one, it fills from their median")
+		and (List.get(items, 2)).map_ok(|i| i.next) == Ok("${Health.rating_how} scores one from your rating; with 5 measured sessions of its sport in the 90 days before one, it fills from their median")
 		and List.all(items, |i| !(Metrics.has_coaching_language(i.evidence)) and !(Metrics.has_coaching_language(i.next)))
 		and List.map((Health.scoring_area({ ..counts0, conf_none: 3, unscored: [u("no_threshold_pace", "Run", 3)] })).items, |i| i.label) == ["unscored runs"]
 }

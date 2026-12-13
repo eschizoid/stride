@@ -22,7 +22,7 @@ Db :: [].{
 	# reads, so a database an older engine last wrote lacks the views the
 	# window's loaders query until some `stride` command opens it.
 	engine_schema : I64
-	engine_schema = 75
+	engine_schema = 76
 
 	# Brings a database behind engine_schema up to it before the window
 	# reads it, by having the engine open it once with a command that
@@ -131,6 +131,7 @@ Db :: [].{
 	load_plan_at! = DbDays.load_plan_at!
 	load_unlinked_at! = DbDays.load_unlinked_at!
 	unlinked_detail = DbDays.unlinked_detail
+	day_detail_q = DbDays.day_detail_q
 	WeekLoad : DbDays.WeekLoad
 	no_week_load = DbDays.no_week_load
 	load_week_tss! = DbDays.load_week_tss!

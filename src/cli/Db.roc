@@ -625,7 +625,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 75
+	schema_version = 76
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -657,6 +657,9 @@ Db :: [].{
 		Sql.execute!({ path: Path.utf8(path), query: Schema.routes, bindings: [] })?
 		# v67: a swim's laps (mirror), drained after the routes
 		Sql.execute!({ path: Path.utf8(path), query: Schema.laps, bindings: [] })?
+		# v76: the rating the athlete gives in Strava (mirror), read from each
+		# activity's detail after its laps
+		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_details, bindings: [] })?
 		# v54: the weather forecast (ADR 0023), mirror tier, and the view every
 		# surface reads it through
 		Sql.execute!({ path: Path.utf8(path), query: Schema.weather_days, bindings: [] })?
@@ -915,6 +918,9 @@ Db :: [].{
 		# stretches), 1 or 0, NULL where the reader did not read it; computed
 		# tier, filled when analyze rescores
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_run_walk INTEGER")?
+		# v76: the Strava rating and its preference the metrics row was scored
+		# from (Analyze.e_spe), so a rating arriving later rescores the row
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN spe_used INTEGER")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten
@@ -1042,6 +1048,9 @@ Db :: [].{
 		Sql.execute!({ path: Path.utf8(path), query: Schema.lap_state, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.lap_rows_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.lap_rows, bindings: [] })?
+		# v76: the rating in force per session, either source
+		Sql.execute!({ path: Path.utf8(path), query: Schema.session_ratings_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.session_ratings, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: "CREATE INDEX IF NOT EXISTS idx_planned_sessions_date_id ON planned_sessions (target_date, id)", bindings: [] })
 	}
 

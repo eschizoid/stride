@@ -20,6 +20,9 @@
     "laps_fetched",
     "laps_skipped",
     "pending_laps",
+    "details_fetched",
+    "details_skipped",
+    "pending_details",
     "stopped",
     "resumable",
     "resume_at",
@@ -86,6 +89,18 @@
     },
     "pending_laps": {
       "description": "swims (the Swim family, with moving time and distance) a plain `sync` still owes a laps fetch: those with no stored laps, counting those whose earlier fetches failed fewer than 3 times",
+      "type": "integer"
+    },
+    "details_fetched": {
+      "description": "activities whose detail was read and stored this run for the rating the athlete gave in Strava (perceived_exertion, 1 to 10, and prefer_perceived_exertion), which the activity list sends only as null: an activity of the rolling 31-day window once, and again, at most once a day, while it stays in the window and its stored detail holds no rating, so a rating set after the first read arrives (a run never waits a read window for such a re-read); a strength session of any date by its description read. Older activities are read only by `stride sync --all`, which reads every detail again. A 404 stores a detail with no rating. The details drain runs only after the laps drain walked its queue, on what is left of the same read window",
+      "type": "integer"
+    },
+    "details_skipped": {
+      "description": "detail reads whose body stride could not use: not UTF-8, or a rating that is neither a number nor null. Nothing was stored, so the activity is asked again on the next sync",
+      "type": "integer"
+    },
+    "pending_details": {
+      "description": "activities of the rolling 31-day window, outside the strength family, a plain `sync` still owes a detail read: those with no stored detail. Unrated details the drain re-reads inside the window are not counted, and older activities are never owed (`stride sync --all` reads them)",
       "type": "integer"
     },
     "stopped": {

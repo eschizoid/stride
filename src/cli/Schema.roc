@@ -165,6 +165,24 @@ Schema :: [].{
 		\\  attempts    INTEGER NOT NULL DEFAULT 0
 		\\)
 
+	# mirror tier: one row per activity whose detail sync has read, holding
+	# the rating the athlete gave in Strava, `perceived_exertion`, the 1 to
+	# 10 slider of the app's save screen ("How did that activity feel?"),
+	# and `prefer_perceived_exertion`, 1 when the athlete asked Strava to
+	# score the activity from the rating rather than heart rate, 0 when not;
+	# each NULL while Strava sends null, until the athlete sets the slider.
+	# Absent means not yet read. Kept apart from `activities`, which a sync
+	# replaces row by row from the activity list, and from `ratings`, the
+	# judgment tier `stride rate` writes, which a Strava rating never
+	# overwrites.
+	activity_details =
+		\\CREATE TABLE IF NOT EXISTS activity_details (
+		\\  activity_id               INTEGER PRIMARY KEY REFERENCES activities(id),
+		\\  perceived_exertion        REAL,
+		\\  prefer_perceived_exertion INTEGER,
+		\\  fetched_at                INTEGER NOT NULL
+		\\)
+
 	# mirror tier, the routes pattern: one row per swim whose laps sync has
 	# asked Strava for. raw_json is the laps answer (an array of Lap objects)
 	# as Strava sent it, or '[]' when Strava had none (a 404); either retires
@@ -874,4 +892,22 @@ Schema :: [].{
 		\\JOIN activities a ON a.id = l.activity_id,
 		\\     json_each(CASE WHEN json_valid(l.raw_json) AND json_type(l.raw_json) = 'array' THEN l.raw_json ELSE '[]' END) j
 		\\WHERE ${Sports.sql_canonical_case("a.sport_type")} = 'Swim'
+
+	# The rating each rated session carries: the one `stride rate` stored
+	# (`ratings`, judgment tier), else the one the athlete gave in Strava
+	# (`activity_details`, mirror tier), with `source` naming which. A
+	# session with neither has no row. Every reader of "is this session
+	# rated, and how hard" reads it here; scoring reads both sources apart,
+	# since the ladder names the rung each one scores from.
+	session_ratings_drop =
+		\\DROP VIEW IF EXISTS session_ratings
+	session_ratings =
+		\\CREATE VIEW session_ratings AS
+		\\SELECT a.id AS activity_id,
+		\\       CAST(COALESCE(r.rpe, d.perceived_exertion) AS REAL) AS rpe,
+		\\       CASE WHEN r.activity_id IS NOT NULL THEN 'stride' ELSE 'strava' END AS source
+		\\FROM activities a
+		\\LEFT JOIN ratings r ON r.activity_id = a.id
+		\\LEFT JOIN activity_details d ON d.activity_id = a.id
+		\\WHERE r.rpe IS NOT NULL OR d.perceived_exertion IS NOT NULL
 }
