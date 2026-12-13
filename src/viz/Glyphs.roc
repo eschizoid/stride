@@ -26,7 +26,9 @@ Glyphs :: [].{
 	# shapes, so they meet their neighbours (TermGrid.glyph). Quicksand, the
 	# prose face, carries fewer of them, and one it lacks is drawn from the
 	# data face's page, so every character in `wanted` draws in either face.
-	# A character outside `wanted` draws as the face draws one it lacks.
+	# A character outside `wanted` that the coaches print is drawn as the
+	# closest character the window draws (stand_ins); any other draws as
+	# the face draws one it lacks.
 
 	# the visible ASCII characters a page's slots are, `!` to `~`; the space
 	# is never drawn, only advanced over
@@ -44,20 +46,141 @@ Glyphs :: [].{
 		[0x2010, 0x2013, 0x2014, 0x2016, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2020, 0x2021, 0x2022, 0x2024, 0x2026, 0x2030, 0x2032, 0x2033, 0x2039, 0x203A, 0x203C],
 		[0x20AC, 0x2116, 0x2122],
 		span(0x2190, 0x2199),
-		[0x21A9, 0x21AA, 0x21E7],
-		[0x2212, 0x2219, 0x221A, 0x221E, 0x2234, 0x2248, 0x2260, 0x2261, 0x2264, 0x2265],
-		[0x2318, 0x2325, 0x232B, 0x23CE, 0x23FB, 0x23FC, 0x23FD, 0x23FE],
-		[0x25A0, 0x25A1, 0x25AA, 0x25AB, 0x25B2, 0x25B3, 0x25B6, 0x25B7, 0x25BA, 0x25BC, 0x25BD, 0x25C0, 0x25C1, 0x25C4, 0x25C6, 0x25C7, 0x25CB, 0x25CF, 0x25E6],
+		[0x21A9, 0x21AA, 0x21E5, 0x21E7],
+		[0x2212, 0x2219, 0x221A, 0x221E, 0x2234, 0x2235, 0x2237, 0x2248, 0x2260, 0x2261, 0x2264, 0x2265, 0x22EE],
+		[0x2303, 0x2318, 0x2325, 0x232B, 0x23CE, 0x23FB, 0x23FC, 0x23FD, 0x23FE],
+		[0x25A0, 0x25A1, 0x25AA, 0x25AB, 0x25B2, 0x25B3, 0x25B6, 0x25B7, 0x25B8, 0x25BA, 0x25BC, 0x25BD, 0x25BE, 0x25C0, 0x25C1, 0x25C4, 0x25C6, 0x25C7, 0x25C8, 0x25C9, 0x25CB, 0x25CC, 0x25CE, 0x25CF, 0x25D4, 0x25E6, 0x25EF],
 		[0x26A0, 0x26A1, 0x2713, 0x2715, 0x2717, 0x2736, 0x276E, 0x276F, 0x2794, 0x279C],
 	])
 
 	span : U32, U32 -> List(U32)
 	span = |from, to| List.map_with_index(List.repeat(0.U8, U32.to_u64(to - from) + 1), |_, i| from + U64.to_u32_wrap(i))
 
+	# ── what the coaches print that the face lacks ─────────────────────────
+	# Each symbol Claude Code, Codex and Antigravity print that JetBrains
+	# Mono does not carry, and the character drawn in its place: the closest
+	# one the window draws, by shape first and meaning second. Only the
+	# drawing changes: the terminal, its scrollback and copied text keep the
+	# program's own character. A pick whose reason is not its likeness:
+	#
+	# - ✻ ✳ ✽ ✢, Claude Code's spinner frames, become * * * +, so the
+	#   spinner still turns through distinct marks beside its native ✶.
+	# - The braille dot spinners (⠋ ⠙ ⠹ ... and Codex's one-dot ⠁ ⠂ ⠄ ...)
+	#   have no glyph in the face: a one-dot frame is ·, and the multi-dot
+	#   frames alternate • and ● in the order the programs show them, so
+	#   no two frames in a row are the same and the spinner still moves.
+	# - ↻ becomes ↪ and ⌕ ○: the face has no circle arrow and no
+	#   magnifier, and a curved arrow and a ring keep their outlines.
+	# - ⑂, a branch, becomes ⌥, the one branching line the face carries.
+	# - ⏱, ◷ and ◐ become ◔, the face's one partly filled circle.
+	# - ☑ and ☒ become ■ and ☐ becomes □, so a ticked box still differs from an
+	#   empty one.
+	# - ☁ and ❤, which only label a state, become ○ and ●.
+	stand_ins : List({ from : U32, to : U32 })
+	stand_ins = [
+		{ from: 0x2011, to: 0x2010 },
+		{ from: 0x203B, to: '*' },
+		{ from: 0x2139, to: 'i' },
+		{ from: 0x21AF, to: 0x2193 },
+		{ from: 0x21B3, to: 0x2192 },
+		{ from: 0x21B5, to: 0x23CE },
+		{ from: 0x21BB, to: 0x21AA },
+		{ from: 0x2315, to: 0x25CB },
+		{ from: 0x23BF, to: 0x2514 },
+		{ from: 0x23F1, to: 0x25D4 },
+		{ from: 0x23F5, to: 0x25B8 },
+		{ from: 0x23F8, to: 0x2016 },
+		{ from: 0x23FA, to: 0x25CF },
+		{ from: 0x2442, to: 0x2325 },
+		{ from: 0x24D8, to: 'i' },
+		{ from: 0x25D0, to: 0x25D4 },
+		{ from: 0x25F7, to: 0x25D4 },
+		{ from: 0x25FB, to: 0x25A1 },
+		{ from: 0x25FC, to: 0x25A0 },
+		{ from: 0x2601, to: 0x25CB },
+		{ from: 0x2610, to: 0x25A1 },
+		{ from: 0x2611, to: 0x25A0 },
+		{ from: 0x2612, to: 0x25A0 },
+		{ from: 0x2714, to: 0x2713 },
+		{ from: 0x2718, to: 0x2717 },
+		{ from: 0x2722, to: '+' },
+		{ from: 0x2726, to: 0x25C6 },
+		{ from: 0x2727, to: 0x25C7 },
+		{ from: 0x2728, to: 0x2736 },
+		{ from: 0x2733, to: '*' },
+		{ from: 0x273B, to: '*' },
+		{ from: 0x273D, to: '*' },
+		{ from: 0x2764, to: 0x25CF },
+		{ from: 0x29C9, to: 0x25A1 },
+		{ from: 0x2801, to: 0xB7 },
+		{ from: 0x2802, to: 0xB7 },
+		{ from: 0x2804, to: 0xB7 },
+		{ from: 0x2808, to: 0xB7 },
+		{ from: 0x2810, to: 0xB7 },
+		{ from: 0x2820, to: 0xB7 },
+		{ from: 0x2840, to: 0xB7 },
+		{ from: 0x2880, to: 0xB7 },
+		{ from: 0x280B, to: 0x2022 },
+		{ from: 0x2819, to: 0x25CF },
+		{ from: 0x2839, to: 0x2022 },
+		{ from: 0x2838, to: 0x25CF },
+		{ from: 0x283C, to: 0x2022 },
+		{ from: 0x2834, to: 0x25CF },
+		{ from: 0x2826, to: 0x2022 },
+		{ from: 0x2827, to: 0x25CF },
+		{ from: 0x2807, to: 0x2022 },
+		{ from: 0x280F, to: 0x25CF },
+		{ from: 0x283F, to: 0x25CF },
+	]
+
+	# the character drawn for a code point: its stand-in, or itself
+	stand_in : U32 -> U32
+	stand_in = |cp|
+		if cp < 0x2000 {
+			cp
+		} else {
+			match List.find_first(stand_ins, |s| s.from == cp) {
+				Ok(s) => s.to
+				Err(_) => cp
+			}
+		}
+
+	# The non-ASCII characters the coaches print in their interfaces:
+	# Claude Code 2.1.332's symbol and spinner constants and the `figures`
+	# table it bundles, read from the installed program; Codex 0.177.4's
+	# terminal interface (codex-rs/tui/src at tag rust-v0.177.4, outside
+	# its tests and its TeX renderer, emoji and CJK aside); and the glyphs
+	# Antigravity's CLI documentation shows it printing (▇ ⚠ ─ and the
+	# arrows).
+	coach_symbols : List(U32)
+	coach_symbols = List.join([
+		[0xB7, 0xBB, 0xD7, 0x2011, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x2039, 0x203A, 0x203B],
+		[0x2139, 0x2190, 0x2191, 0x2192, 0x2193, 0x21AA, 0x21AF, 0x21B3, 0x21B5, 0x21BB, 0x21E5, 0x21E7],
+		[0x2212, 0x2219, 0x2234, 0x2235, 0x2237, 0x2260, 0x22EE, 0x2303, 0x2315, 0x2318, 0x2325, 0x23BF, 0x23CE, 0x23F1, 0x23F5, 0x23F8, 0x23FA, 0x2442, 0x24D8],
+		[0x2500, 0x2502, 0x2503, 0x2506, 0x250A, 0x250C, 0x2510, 0x2514, 0x2518, 0x251C, 0x2524, 0x252C, 0x2534, 0x253C, 0x256D, 0x256E, 0x256F, 0x2570, 0x2571],
+		[0x2581, 0x2582, 0x2583, 0x2584, 0x2585, 0x2586, 0x2587, 0x2588, 0x258C, 0x258E, 0x2591],
+		[0x25A0, 0x25A1, 0x25AA, 0x25B2, 0x25B6, 0x25B8, 0x25BE, 0x25C0, 0x25C6, 0x25C7, 0x25C8, 0x25C9, 0x25CB, 0x25CC, 0x25CE, 0x25CF, 0x25D0, 0x25E6, 0x25EF, 0x25F7, 0x25FB, 0x25FC],
+		[0x2601, 0x2610, 0x2611, 0x2612, 0x26A0, 0x2713, 0x2714, 0x2715, 0x2717, 0x2718, 0x2722, 0x2726, 0x2727, 0x2728, 0x2733, 0x2736, 0x273B, 0x273D, 0x2764, 0x276F],
+		[0x2801, 0x2802, 0x2804, 0x2807, 0x2808, 0x280B, 0x280F, 0x2810, 0x2819, 0x2820, 0x2826, 0x2827, 0x2834, 0x2838, 0x2839, 0x283C, 0x283F, 0x2840, 0x2880, 0x29C9],
+	])
+
+	# whether the coach panel draws a code point as a character, not the
+	# placeholder: printable ASCII, a paged character, or box drawing and
+	# block elements, which it draws as shapes (TermGrid.glyph), after its
+	# stand-in
+	in_panel : U32 -> Bool
+	in_panel = |cp| {
+		t = stand_in(cp)
+		drawable(t) or (t >= 0x2500 and t <= 0x259F)
+	}
+
 	# whether the window draws a code point: printable ASCII, or one it
-	# loads a page for
+	# loads a page for, itself or through its stand-in
 	drawable : U32 -> Bool
-	drawable = |cp| (cp >= 0x20 and cp < 0x7F) or List.contains(wanted, cp)
+	drawable = |cp| {
+		t = stand_in(cp)
+		(t >= 0x20 and t < 0x7F) or List.contains(wanted, t)
+	}
 
 	# ── reading a TrueType file ─────────────────────────────────────────────
 	# Big-endian, as TrueType is. A read past the end reads 0.
@@ -301,9 +424,13 @@ Glyphs :: [].{
 		found.at
 	}
 
-	# whether a face draws a code point: printable ASCII, or one of its pages
+	# whether a face draws a code point, itself or through its stand-in:
+	# printable ASCII, or one of its pages
 	covers : Face, U32 -> Bool
-	covers = |face, cp| (cp >= 0x20 and cp < 0x7F) or slot_of(face, cp).is_ok()
+	covers = |face, cp| {
+		t = stand_in(cp)
+		(t >= 0x20 and t < 0x7F) or slot_of(face, t).is_ok()
+	}
 
 	# A string's code points, read from its UTF-8, each with its bytes. A
 	# Roc string is valid UTF-8, so every sequence is whole.
@@ -352,7 +479,8 @@ Glyphs :: [].{
 
 	# A string as the runs a face draws it in: ASCII, and any character the
 	# face has no page for, in the face's own font, and each paged character
-	# as its slot in its page, neighbours in one font joined.
+	# as its slot in its page, neighbours in one font joined. A character
+	# with a stand-in (stand_ins) is drawn as its stand-in.
 	runs : Face, Str -> List(Run)
 	runs = |face, s|
 		if List.all(Str.to_utf8(s), |c| c < 0x80) or List.is_empty(face.pages) {
@@ -366,9 +494,14 @@ Glyphs :: [].{
 						if p.cp < 0x80 {
 							{ font: Base, bytes: p.bytes }
 						} else {
-							match slot_of(face, p.cp) {
-								Ok(at) => { font: Page(at.page), bytes: [at.slot] }
-								Err(_) => { font: Base, bytes: p.bytes }
+							t = stand_in(p.cp)
+							if t < 0x80 {
+								{ font: Base, bytes: [U32.to_u8_wrap(t)] }
+							} else {
+								match slot_of(face, t) {
+									Ok(at) => { font: Page(at.page), bytes: [at.slot] }
+									Err(_) => { font: Base, bytes: p.bytes }
+								}
 							}
 						}
 					match List.last(acc) {
@@ -480,4 +613,27 @@ expect {
 	plain_w = one.measure({ text: "Cafe!", size: 10.0, spacing: 1.0 }).width
 	(Glyphs.width(face, "Café!", 10.0, 1.0) - plain_w).abs() < 0.001
 		and List.map(Glyphs.placed(face, "Café!", 10.0, 1.0), |p| { text: p.text, dx: p.dx }) == [{ text: "Caf", dx: 0.0 }, { text: "!", dx: 21.0 }, { text: "!", dx: 28.0 }]
+}
+
+# Every symbol the coaches print draws in the coach panel as a character,
+# itself or through its stand-in, and never as the placeholder
+expect List.keep_if(Glyphs.coach_symbols, |cp| !(Glyphs.in_panel(cp))) == []
+
+# a stand-in replaces only a character the shipped JetBrains Mono lacks,
+# with one the window draws: ASCII, a paged character, or box drawing;
+# and every symbol the coaches print that the face carries is paged
+expect {
+	mono = Glyphs.shipped.mono
+	shape = |t| t >= 0x2500 and t <= 0x259F
+	Glyphs.carried(mono, List.map(Glyphs.stand_ins, |s| s.from)) == []
+		and List.all(Glyphs.stand_ins, |s| (s.to >= 0x20 and s.to < 0x7F) or List.contains(Glyphs.wanted, s.to) or shape(s.to))
+		and List.all(Glyphs.carried(mono, Glyphs.coach_symbols), |c| List.contains(Glyphs.wanted, c.cp) or shape(c.cp))
+}
+
+# a character with a stand-in is drawn as it: in a page, or as ASCII in
+# the face's own font, and a face reports it covered
+expect {
+	face = { base: Text.font_stub, pages: [{ font: Text.font_stub, cps: [0x25CF, 0x2713] }] }
+	Glyphs.runs(face, "⏺ ✔ ✢ ok") == [{ font: Page(0), text: "!" }, { font: Base, text: " " }, { font: Page(0), text: "\"" }, { font: Base, text: " + ok" }]
+		and Glyphs.covers(face, 0x23FA) and Glyphs.covers(face, 0x2722) and Glyphs.stand_in(0x23BF) == 0x2514 and Glyphs.stand_in(0xE9) == 0xE9
 }
