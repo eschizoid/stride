@@ -1,4 +1,5 @@
 import rr.Text
+import Theme
 import "../../assets/fonts/JetBrainsMono-Regular.ttf" as mono_ttf : List(U8)
 import "../../assets/fonts/Quicksand-Medium.ttf" as prose_ttf : List(U8)
 
@@ -691,4 +692,14 @@ expect {
 	face = { base: Text.font_stub, pages: [{ font: Text.font_stub, cps: [0x25CF, 0x2713] }] }
 	Glyphs.runs(face, "⏺ ✔ ✢ ok") == [{ font: Page(0), text: "!" }, { font: Base, text: " " }, { font: Page(0), text: "\"" }, { font: Base, text: " + ok" }]
 		and Glyphs.covers(face, 0x23FA) and Glyphs.covers(face, 0x2722) and Glyphs.stand_in(0x23BF) == 0x2514 and Glyphs.stand_in(0xE9) == 0xE9
+}
+
+# the design tokens' two faces are the files the window compiles in, prose
+# in Quicksand and data in JetBrains Mono
+expect {
+	faces = List.keep_if(Theme.tokens, |t| t.kind == "fontFamily")
+	List.map(faces, |t| { path: t.path, family: t.value, file: t.file }) == [
+		{ path: "font.prose", family: "Quicksand", file: Glyphs.face_file(Prose).name },
+		{ path: "font.data", family: "JetBrains Mono", file: Glyphs.face_file(Data).name },
+	]
 }

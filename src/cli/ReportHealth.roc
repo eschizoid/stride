@@ -291,6 +291,25 @@ ReportHealth :: [].{
 			bindings: [],
 			row: Sql.i64("n"),
 		})?
+		# every session with no load, by its sport type and why
+		# (Thresholds.unscored_reason_sql), for SCORING's items; a session
+		# analyze has not reached is DATA's
+		unscored = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(CAST(x.why AS TEXT), '') AS why, COALESCE(CAST(x.sport AS TEXT), '') AS sport, COUNT(*) AS n
+				\\FROM (SELECT COALESCE(CAST(${Thresholds.unscored_reason_sql("a", "m")} AS TEXT), '') AS why, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport
+				\\      FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id) x
+				\\WHERE x.why NOT IN ('', '${Thresholds.unscored_not_analyzed}')
+				\\GROUP BY x.why, x.sport ORDER BY n DESC, x.why, x.sport
+			,
+			bindings: [],
+			rows: |cols| |stmt| {
+				reason = Sql.str("why")(cols)(stmt)?
+				sport = Sql.str("sport")(cols)(stmt)?
+				n = Sql.i64("n")(cols)(stmt)?
+				Ok({ reason, sport, n })
+			},
+		})?
 		cfg = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT (SELECT COUNT(DISTINCT ${Sports.power_population_sql("a")}) FROM activity_metrics m
@@ -307,19 +326,23 @@ ReportHealth :: [].{
 				Ok({ derived_ftp_sports, zones_set, sport_zone_overrides })
 			},
 		})?
-		# strength-class sessions without a rating: aggregate in Roc so the sport
-		# list can't drift from Sports.class
+		# strength-class sessions without a rating, and what scored each:
+		# aggregate in Roc so the sport list can't drift from Sports.class
 		sports = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, CASE WHEN r.activity_id IS NULL THEN 0 ELSE 1 END AS rated FROM activities a LEFT JOIN session_ratings r ON r.activity_id = a.id",
+			query: "SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, CASE WHEN r.activity_id IS NULL THEN 0 ELSE 1 END AS rated, COALESCE(CAST(m.load_model AS TEXT), '') AS lm FROM activities a LEFT JOIN session_ratings r ON r.activity_id = a.id LEFT JOIN activity_metrics m ON m.activity_id = a.id",
 			bindings: [],
 			rows: |cols| |stmt| {
 				sport = Sql.str("sport")(cols)(stmt)?
 				rated = Sql.i64("rated")(cols)(stmt)?
-				Ok({ sport, rated })
+				lm = Sql.str("lm")(cols)(stmt)?
+				Ok({ sport, rated, lm })
 			},
 		})?
-		strength_unrated = List.len(List.keep_if(sports, |r| Sports.class(r.sport) == StrengthLike and r.rated == 0))
+		unrated_lifts = List.keep_if(sports, |r| Sports.class(r.sport) == StrengthLike and r.rated == 0)
+		strength_unrated = List.len(unrated_lifts)
+		strength_calibrated = List.len(List.keep_if(unrated_lifts, |r| r.lm == Scoring.calibrated_load_model)).to_i64_wrap()
+		strength_hr_alone = List.len(List.keep_if(unrated_lifts, |r| List.contains(Scoring.hr_load_models, r.lm))).to_i64_wrap()
 		rated_total = List.len(List.keep_if(sports, |r| r.rated == 1))
 		missing_sets = Report.strength_without_sets_ids!(path, today)?
 		unread_sets = Report.strength_unread!(path, today)?
@@ -486,7 +509,8 @@ ReportHealth :: [].{
 		# a family no threshold row names as scored without one
 		fam_models = Sql.query_many!({
 			path: Path.utf8(path),
-			query: \\SELECT COALESCE(CAST(COALESCE(a.sport_family, a.sport_type) AS TEXT), '') AS fam, COALESCE(CAST(m.load_model AS TEXT), '') AS lm, COUNT(*) AS n
+			query: \\SELECT COALESCE(CAST(COALESCE(a.sport_family, a.sport_type) AS TEXT), '') AS fam, COALESCE(CAST(m.load_model AS TEXT), '') AS lm, COUNT(*) AS n,
+				\\       COALESCE(CAST(MAX(${Thresholds.unscored_reason_sql("a", "m")}) AS TEXT), '') AS why
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE a.start_local >= :cutoff
 				\\GROUP BY fam, lm ORDER BY fam, n DESC, lm
@@ -496,7 +520,8 @@ ReportHealth :: [].{
 				fam = Sql.str("fam")(cols)(stmt)?
 				lm = Sql.str("lm")(cols)(stmt)?
 				n = Sql.i64("n")(cols)(stmt)?
-				Ok({ fam, lm, n })
+				why = Sql.str("why")(cols)(stmt)?
+				Ok({ fam, lm, n, why })
 			},
 		})?
 		unthresholded = RenderActivity.scored_without_threshold(fam_models)
@@ -514,11 +539,14 @@ ReportHealth :: [].{
 			strength_without_sets: (List.len(missing_sets)).to_i64_wrap(),
 			strength_unread_lines: List.fold(unread_sets, 0, |n, u| n + List.len(u.lines).to_i64_wrap()),
 			strength_unrated: strength_unrated.to_i64_wrap(),
+			strength_calibrated,
+			strength_hr_alone,
+			rated: rated_total.to_i64_wrap(),
 			conf_high: conf.hi,
 			conf_medium: conf.med,
 			conf_low: conf.lo,
 			conf_none: conf.non,
-			runs_without_threshold: no_threshold,
+			unscored,
 			hr_missing_streak: hr_missing_streak.to_i64_wrap(),
 			pending_streams: pending,
 			pending_routes: pending_r,

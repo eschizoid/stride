@@ -540,8 +540,9 @@ changes above.
 - **`roc test` counts an expect that does not compile apart from passes and
   failures**: the summary reads `N passed / M failed / K compiler errors` and
   the run exits 1 while every compiled expect still runs. The exit code is the
-  verdict; a pinned count, as `tools/roc-viz.sh` keeps, catches expects that
-  stop existing.
+  verdict; `--verbose` lists each expect that passed as `PASS: <file>:<line>`,
+  which `tools/roc-viz.sh` matches against the expects the source declares to
+  catch one that stops running.
 - **`roc test --main=src/cli/main.roc <module>` runs every expect reachable
   from the app**, so its count is not that file's.
 - **The e2e harness stops at the first failing `check!`.** A negative control

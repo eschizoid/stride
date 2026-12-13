@@ -552,7 +552,7 @@
           },
           "unscored_reason": {
             "type": "string",
-            "description": "Why one of the sport's unscored sessions carries no load, as activity's unscored_reason gives it (not_analyzed, no_css, no_threshold_pace, no_signal), or empty when every session was scored."
+            "description": "Why one of the sport's unscored sessions carries no load, as activity's unscored_reason gives it (not_analyzed, no_css, no_threshold_pace, too_few_measured, no_signal), or empty when every session was scored."
           }
         }
       }
@@ -828,7 +828,9 @@
             "early_sessions",
             "late_sessions",
             "since",
-            "place"
+            "place",
+            "reason_code",
+            "reason"
           ],
           "properties": {
             "known": {
@@ -878,6 +880,22 @@
                 "on water"
               ],
               "description": "Where the sessions read were recorded: indoor where their speed does not count (a trainer, a treadmill, a virtual sport), on water for rows on the water, empty otherwise. Indoor and outdoor sessions of one sport are never pooled."
+            },
+            "reason_code": {
+              "type": "string",
+              "enum": [
+                "",
+                "too_few",
+                "no_sessions",
+                "sport_not_read",
+                "no_output",
+                "no_hr"
+              ],
+              "description": "Why the trend is not known, empty when it is: `too_few` when steady sessions of a sport it reads carry heart rate and power or speed but no sport holds two in each half; else, from every sport's steady sessions of the window (20 minutes or more and not hard), `no_sessions` when there are none, `sport_not_read` when those carrying heart rate and speed are all of sports neither marker reads (walking and hiking among them; rides, runs, rows and swims are read), `no_output` when those with heart rate carry no power or speed (an elliptical, a class, a lift), `no_hr` when none carries heart rate."
+            },
+            "reason": {
+              "type": "string",
+              "description": "The same in one sentence, empty when `known` is true."
             }
           }
         },
@@ -929,9 +947,13 @@
               "enum": [
                 "",
                 "no_drift",
-                "output_not_held"
+                "output_not_held",
+                "no_sessions",
+                "sport_not_read",
+                "no_output",
+                "no_hr"
               ],
-              "description": "Why the marker is absent, empty when `known` is true: `no_drift` when no steady session in the window has a drift reading (it needs heart rate and power, or speed on a run or swim), `output_not_held` when every one that has one changed its output by more than 5% between its halves."
+              "description": "Why the marker is absent, empty when `known` is true: `no_drift` when steady sessions of a sport it reads carry heart rate and power or speed but none has a drift reading (it needs heart rate and power, or speed on a run or swim), `output_not_held` when every one that has one changed its output by more than 5% between its halves; else `no_sessions`, `sport_not_read`, `no_output` or `no_hr`, as `efficiency` gives them, from the window's steady sessions."
             },
             "reason": {
               "type": "string",

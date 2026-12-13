@@ -614,10 +614,12 @@ RenderActivity :: [].{
 	}
 
 	# Each sport family in `rows` (its sessions counted by the rung that
-	# scored them, most first), in plain words, with how its sessions were
-	# scored: the rungs that scored any, and the unscored count. A family a
-	# threshold row names is dropped by the THRESHOLDS area itself.
-	scored_without_threshold : List({ fam : Str, lm : Str, n : I64 }) -> List({ name : Str, how : Str })
+	# scored them, most first, with why an unscored group carries no load,
+	# Thresholds.unscored_reason_sql's code), in plain words, with how its
+	# sessions were scored: the rungs that scored any, and the unscored count
+	# with the reason of its largest group. A family a threshold row names is
+	# dropped by the THRESHOLDS area itself.
+	scored_without_threshold : List({ fam : Str, lm : Str, n : I64, why : Str }) -> List({ name : Str, how : Str })
 	scored_without_threshold = |rows| {
 		fams = List.fold(rows, [], |acc, r| if (List.contains(acc, r.fam)) acc else List.append(acc, r.fam))
 		List.map(
@@ -625,9 +627,11 @@ RenderActivity :: [].{
 			|f| {
 				mine = List.keep_if(rows, |r| r.fam == f)
 				scored = List.map(List.keep_if(mine, |r| !(Scoring.unscored(r.lm))), |r| load_model_name(r.lm))
-				unscored_n = List.fold(List.keep_if(mine, |r| Scoring.unscored(r.lm)), 0, |a, r| a + r.n)
+				open = List.keep_if(mine, |r| Scoring.unscored(r.lm))
+				unscored_n = List.fold(open, 0, |a, r| a + r.n)
+				why = (List.first(open)).map_ok(|r| r.why).ok_or("no_signal")
 				scored_text = if (List.is_empty(scored)) "" else "scored from ${Str.join_with(scored, ", ")}, which ${if (List.len(scored) == 1) "needs" else "need"} no threshold"
-				unscored_text = if (unscored_n == 0) "" else "${unscored_n.to_str()} unscored: ${unscored_why("no_signal", f)}"
+				unscored_text = if (unscored_n == 0) "" else "${unscored_n.to_str()} unscored: ${unscored_why(why, f)}"
 				{ name: Sports.plain_name(f), how: Str.join_with(List.keep_if([scored_text, unscored_text], |t| !(Str.is_empty(t))), "; ") }
 			},
 		)
@@ -645,22 +649,25 @@ RenderActivity :: [].{
 	# Why a session carries no load, from its unscored reason
 	# (Thresholds.unscored_reason_sql's codes) and its sport: a strength-like
 	# session scores from a rating or heart rate, a swim with a distance from
-	# a threshold pace too, and any other session from a threshold for its
-	# power or pace as well.
+	# a threshold pace too, any other session from a threshold for its power
+	# or pace as well, and a sport with no pace rung from the athlete's own
+	# median once enough of its sessions before it are measured.
 	unscored_why : Str, Str -> Str
 	unscored_why = |reason, sport|
 		if (reason == "not_analyzed") "not analyzed yet"
 		else if (reason == "no_css") "no heart rate or rating, and no threshold pace (critical swim speed) for its pace"
 		else if (reason == "no_threshold_pace") "no heart rate or rating, and no threshold pace for its pace, since its 60 days hold no hard effort"
+		else if (reason == "too_few_measured") "no power, heart rate or rating, and fewer than ${Scoring.fill_min_sessions.to_str()} measured ${Sports.plain_name(sport)} sessions in the ${Scoring.fill_window_days.to_str()} days before it to fill its load from"
 		else if (List.contains(Sports.strength_like, sport)) "no heart rate and no rating"
 		else "no heart rate or rating, and no threshold for its power or pace"
 
 	# The one command that scores an unscored session, `id` its activity id
 	# or a placeholder: analyze for one it has not reached, else the
-	# athlete's rating of it, which scores any sport.
+	# athlete's rating of it, which scores any sport, given on Strava's save
+	# screen or with `stride rate`
 	unscored_fix : Str, Str -> Str
 	unscored_fix = |reason, id|
-		if (reason == "not_analyzed") "`stride analyze` scores it" else "`stride rate ${id} <1-10>` scores it from your rating"
+		if (reason == "not_analyzed") "`stride analyze` scores it" else "a rating on Strava's save screen or `stride rate ${id} <1-10>` scores it from your rating"
 
 	# ── compare command screen ──────────────────────────────────────────
 	# this rolling window vs the prior one, metric by metric, with a signed delta
@@ -995,7 +1002,8 @@ expect RenderActivity.unscored_why("no_signal", "WeightTraining") == "no heart r
 	and RenderActivity.unscored_why("no_signal", "Run") == "no heart rate or rating, and no threshold for its power or pace"
 	and RenderActivity.unscored_why("no_css", "Swim") == "no heart rate or rating, and no threshold pace (critical swim speed) for its pace"
 	and RenderActivity.unscored_why("no_threshold_pace", "Run") == "no heart rate or rating, and no threshold pace for its pace, since its 60 days hold no hard effort"
-	and RenderActivity.unscored_fix("no_signal", "42") == "`stride rate 42 <1-10>` scores it from your rating"
+	and RenderActivity.unscored_why("too_few_measured", "Walk") == "no power, heart rate or rating, and fewer than 5 measured walking sessions in the 90 days before it to fill its load from"
+	and RenderActivity.unscored_fix("no_signal", "42") == "a rating on Strava's save screen or `stride rate 42 <1-10>` scores it from your rating"
 	and RenderActivity.unscored_fix("not_analyzed", "42") == "`stride analyze` scores it"
 
 # ── interval structure rendering ────────────────────────────────────
@@ -1247,10 +1255,10 @@ expect RenderActivity.progress_group_label(Metric, "Walk", "Morning Walk", Simil
 	and RenderActivity.progress_group_label(Metric, "Hike", "Hill", LoneNoDistance) == "Hill (no distance recorded — can't match similar hikes)"
 	and RenderActivity.sessions_noun("VirtualRide") == "rides" and RenderActivity.sessions_noun("Yoga") == "sessions"
 
-# a walker's families read how each was scored, a family with unscored
-# sessions says why
-expect RenderActivity.scored_without_threshold([{ fam: "Walk", lm: "imputed", n: 30 }, { fam: "Walk", lm: "hr_zones", n: 10 }, { fam: "Walk", lm: "none", n: 4 }, { fam: "Yoga", lm: "hr_zones", n: 3 }])
+# a walker's families read how each was scored, and a family with unscored
+# sessions says why, by the reason its sessions carry
+expect RenderActivity.scored_without_threshold([{ fam: "Walk", lm: "imputed", n: 30, why: "" }, { fam: "Walk", lm: "hr_zones", n: 10, why: "" }, { fam: "Walk", lm: "none", n: 4, why: "too_few_measured" }, { fam: "Yoga", lm: "hr_zones", n: 3, why: "" }, { fam: "Yoga", lm: "none", n: 1, why: "no_signal" }])
 	== [
-		{ name: "walking", how: "scored from your median for the sport, time in heart-rate zones, which need no threshold; 4 unscored: no heart rate or rating, and no threshold for its power or pace" },
-		{ name: "yoga", how: "scored from time in heart-rate zones, which needs no threshold" },
+		{ name: "walking", how: "scored from your median for the sport, time in heart-rate zones, which need no threshold; 4 unscored: no power, heart rate or rating, and fewer than 5 measured walking sessions in the 90 days before it to fill its load from" },
+		{ name: "yoga", how: "scored from time in heart-rate zones, which needs no threshold; 1 unscored: no heart rate and no rating" },
 	]
