@@ -165,7 +165,7 @@ Theme :: [].{
 	# the reward pair: gold for earned things (a peak, a level, a plan's
 	# done day), and ice for the streak, ember_c
 	gold_c : Color.Rgba
-	gold_c = Color.from_hex_rgb(0xf7d354)
+	gold_c = Color.from_hex_rgb(0xf7d36f)
 	ember_c : Color.Rgba
 	ember_c = Color.from_hex_rgb(0x9ff0ff)
 	# the highlight, for the rare moments the window wants noticed: a new
@@ -276,18 +276,21 @@ Theme :: [].{
 
 	# ── the coach's terminal ─────────────────────────────────────────────
 	# A program on the coach's terminal names its colours as the sixteen
-	# ANSI colours, and each is drawn in a palette colour of the same hue,
-	# so its output reads in the window's palette. Green takes the rowing
-	# colour, magenta the Run colour and bright magenta yoga's, since the
-	# fatigue violet never colours text; blue is the volume ramp's second
-	# step, since the swim colour is too dark to read as text on the panel,
-	# and bright cyan the ramp's lightest step. Every colour but black, the
-	# card, clears 4.5:1 on the panel (an expect under the rule below). Text
-	# with no colour of its own is the muted ink, bold the bright ink and
-	# faint the faint ink, on the panel; the cursor is the bright ink. A
-	# 256-colour or truecolour value is drawn as the program sent it.
+	# ANSI colours, and each is drawn in a colour of the same hue that sits
+	# with the palette, so its output reads in the window's palette. Green
+	# takes the rowing colour; magenta is term_magenta, a pink no sport
+	# wears, and bright magenta yoga's, since the fatigue violet never
+	# colours text; blue is the volume ramp's second step, since the swim
+	# colour is too dark to read as text on the panel, and bright cyan the
+	# ramp's lightest step. Every colour but black, the card, clears 4.5:1
+	# on the panel (an expect under the rule below). Text with no colour of
+	# its own is the muted ink, bold the bright ink and faint the faint
+	# ink, on the panel; the cursor is the bright ink. A 256-colour or
+	# truecolour value is drawn as the program sent it.
+	term_magenta : Color.Rgba
+	term_magenta = Color.from_hex_rgb(0xef6cd5)
 	term_ansi : List(Color.Rgba)
-	term_ansi = [card, alarm_c, sport_color("Rowing"), gold_c, (List.get(volume_ramp, 1)) ?? ctl_c, sport_color("Run"), tsb_c, ink_muted, ink_faint, loss_c, walk_c, gold_c, ctl_c, yoga_c, (List.get(volume_ramp, 3)) ?? ctl_c, ink]
+	term_ansi = [card, alarm_c, sport_color("Rowing"), gold_c, (List.get(volume_ramp, 1)) ?? ctl_c, term_magenta, tsb_c, ink_muted, ink_faint, loss_c, walk_c, gold_c, ctl_c, yoga_c, (List.get(volume_ramp, 3)) ?? ctl_c, ink]
 	term_text : Color.Rgba
 	term_text = ink_muted
 	term_bold : Color.Rgba
@@ -588,8 +591,8 @@ Theme :: [].{
 
 	sport_hues : List({ sports : List(Str), color : Color.Rgba })
 	sport_hues = [
-		{ sports: ["Ride"], color: Color.from_hex_rgb(0xdbff0f) },
-		{ sports: ["Run"], color: Color.from_hex_rgb(0xef6cd5) },
+		{ sports: ["Ride"], color: Color.from_hex_rgb(0xc3eb00) },
+		{ sports: ["Run"], color: Color.from_hex_rgb(0xa78fcc) },
 		{ sports: ["Rowing"], color: Color.from_hex_rgb(0x6ecf8b) },
 		{ sports: ["Swim"], color: swim_c },
 		{ sports: ["Walk"], color: walk_c },
@@ -820,7 +823,7 @@ Theme :: [].{
 
 	# the sixteen ANSI colours, black to white and then the bright eight, are
 	# these colours and no others
-	expect term_ansi == List.map([0x172029, 0xff5470, 0x6ecf8b, 0xf7d354, 0x3384c6, 0xef6cd5, 0x19e3c4, 0xb3c1d1, 0x8a9bb0, 0xff9db0, 0xdbe6b3, 0xf7d354, 0x3cb6f5, 0xdebadc, 0xa6e2fb, 0xffffff], Color.from_hex_rgb)
+	expect term_ansi == List.map([0x172029, 0xff5470, 0x6ecf8b, 0xf7d36f, 0x3384c6, 0xef6cd5, 0x19e3c4, 0xb3c1d1, 0x8a9bb0, 0xff9db0, 0xdbe6b3, 0xf7d36f, 0x3cb6f5, 0xdebadc, 0xa6e2fb, 0xffffff], Color.from_hex_rgb)
 	expect term_text == ink_muted and term_bold == ink and term_faint == ink_faint and term_ground == panel and term_cursor == ink
 
 	# every ANSI colour but black, the card, reads as text on the panel

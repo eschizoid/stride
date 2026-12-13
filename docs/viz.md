@@ -481,7 +481,7 @@ months it was trained. Under them one card holds the three panels, which
 label the sport's peak and latest fitness and its threshold's best on the
 lines themselves, and at the foot a card of its own holds the strip, which
 splits every session by sport, widest first, each sport in its own colour:
-cycling volt, running pink, rowing green, swimming ultramarine, walking
+cycling volt, running periwinkle, rowing green, swimming ultramarine, walking
 and hiking pale sage, strength olive, yoga and pilates mauve, and any other
 sport the neutral grey. Each segment wide enough for its name is named
 under it; the segments too narrow are named together in one run, in strip
