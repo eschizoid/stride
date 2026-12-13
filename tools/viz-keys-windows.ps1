@@ -192,11 +192,11 @@ function Shot {
 $plain = Shot
 Row 'S' 'captures\power.png under the home, not empty' $(if ($plain -ne '') { 'captures\power.png under the home, not empty' } else { "no captures\power.png under the home $(Ended)" })
 Press @(0x11, 0xBD)
-Start-Sleep -Seconds 2
+Start-Sleep -Seconds 5
 $smaller = Shot
 Row 'Ctrl+-' 'a picture other than the one before' $(if ($smaller -ne '' -and $smaller -ne $plain) { 'a picture other than the one before' } elseif ($smaller -eq '') { "no screenshot $(Ended)" } else { 'the same picture' })
 Press @(0x11, 0xBB)
-Start-Sleep -Seconds 2
+Start-Sleep -Seconds 5
 $back = Shot
 Row 'Ctrl+=' 'the picture before Ctrl+-' $(if ($back -eq $plain) { 'the picture before Ctrl+-' } elseif ($back -eq '') { "no screenshot $(Ended)" } else { 'another picture' })
 
