@@ -21,7 +21,9 @@
 # a cut-off download runs nothing. It then runs the installer's functions on
 # local files: a download that fails its checksum or is not listed is
 # refused, an installed tree is replaced in place and loses the files the new
-# one lacks, and only the files the installer moved aside are cleared.
+# one lacks, and only the files the installer moved aside are cleared. On
+# Windows, a tree stopped partway by a file held open without sharing
+# deletion is put back whole.
 #
 # `release` runs install.ps1 cut off at every line, as `irm | iex` would run
 # a cut-off download, and checks that no cut writes an install or changes the
@@ -35,9 +37,9 @@
 # the app into STRIDE_INSTALL_DIR, checks that an app failing its checksum
 # leaves the older command and app in place, holds the command and the
 # window open, installs the latest over them, and checks that both are
-# replaced while running, that the athlete's directory is kept, that the
-# files moved aside are cleared by the next install, and that no installed
-# file carries the Mark of the Web.
+# replaced, that the install closed the two programs and named them, that
+# nothing is left moved aside, that the athlete's directory is kept, and
+# that no installed file carries the Mark of the Web.
 #
 # `local` takes a folder holding this checkout's stride-cli-windows-x86_64.exe
 # and stride-app-windows-x86_64.zip, writes its SHA256SUMS.txt, installs the
@@ -195,8 +197,9 @@ function Test-Static {
   }
 
   # a tree installed over an older one: replaced file by file, the folder
-  # kept, a file the new tree lacks gone, a file moved aside left for the
-  # sweep, and the sweep clearing only what the installer moved aside
+  # kept, a file the new tree lacks gone, the old copies the journal moved
+  # aside removed once it completes, and the sweep clearing only what the
+  # installer moved aside
   $old = Join-Path $d 'app'
   New-Item -ItemType Directory -Force -Path (Join-Path $old 'bin') | Out-Null
   [IO.File]::WriteAllText(([IO.Path]::Combine($old, 'bin', 'stride.exe')), 'old')
@@ -206,7 +209,10 @@ function Test-Static {
   [IO.File]::WriteAllText(([IO.Path]::Combine($new, 'bin', 'stride.exe')), 'new')
   [IO.File]::WriteAllText((Join-Path $new 'launch.bat'), 'new')
   $folder = (Get-Item -LiteralPath $old).CreationTimeUtc
-  Install-StrideTree $new $old
+  $journal = New-Object Collections.ArrayList
+  Install-StrideTree $new $old $journal
+  $held = @(Complete-StrideJournal $journal)
+  if ($held.Count -ne 0) { Fail "Complete-StrideJournal kept old copies of $($held -join ', ') that nothing holds" }
   if ([IO.File]::ReadAllText(([IO.Path]::Combine($old, 'bin', 'stride.exe'))) -ne 'new') { Fail 'Install-StrideTree did not replace bin\stride.exe' }
   if ([IO.File]::ReadAllText((Join-Path $old 'launch.bat')) -ne 'new') { Fail 'Install-StrideTree did not add launch.bat' }
   if (Test-Path -LiteralPath (Join-Path $old 'gone.txt')) { Fail 'Install-StrideTree kept a file the new tree lacks' }
@@ -224,7 +230,33 @@ function Test-Static {
   if (-not (Test-Path -LiteralPath (Join-Path $shared 'theirs.old'))) { Fail 'Clear-StrideOld removed a file the installer never moved aside' }
   Clear-StrideOld $shared -Recurse
   if (Test-Path -LiteralPath ([IO.Path]::Combine($shared, 'sub', 'a.0.stride-old'))) { Fail 'Clear-StrideOld -Recurse kept a file beneath the folder' }
-  Write-Host 'install-check: a download failing its checksum or unlisted is refused, and a tree is replaced in place'
+
+  if ($onWindows) {
+    # a file held open without sharing deletion, which Windows refuses to
+    # rename, stops a tree partway with an error naming it, and undoing the
+    # journal leaves every file as it was, with nothing moved aside
+    $before = Join-Path $d 'before'
+    New-Item -ItemType Directory -Force -Path (Join-Path $before 'sub') | Out-Null
+    $after = Join-Path $d 'after'
+    New-Item -ItemType Directory -Force -Path (Join-Path $after 'sub') | Out-Null
+    foreach ($n in 'a.txt', 'sub\b.txt', 'z.txt', 'gone.txt') { [IO.File]::WriteAllText((Join-Path $before $n), "old $n") }
+    foreach ($n in 'a.txt', 'sub\b.txt', 'z.txt', 'added.txt') { [IO.File]::WriteAllText((Join-Path $after $n), "new $n") }
+    $snap = { @(Get-ChildItem -LiteralPath $before -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($before.Length) + '=' + [IO.File]::ReadAllText($_.FullName) }) -join ';' }
+    $was = & $snap
+    $journal = New-Object Collections.ArrayList
+    $lock = [IO.File]::Open((Join-Path $before 'z.txt'), 'Open', 'Read', 'Read')
+    $msg = ''
+    try {
+      try { Install-StrideTree $after $before $journal } catch { $msg = $_.Exception.Message }
+      if ($msg -notlike '*could not replace*z.txt*') { Fail "Install-StrideTree over a held file said '$msg', not that it could not replace z.txt" }
+      if ($journal.Count -eq 0) { Fail 'Install-StrideTree replaced nothing before the held file, so undoing it proves nothing' }
+      $lost = @(Undo-StrideJournal $journal)
+    } finally { $lock.Close() }
+    if ($lost.Count -ne 0) { Fail "Undo-StrideJournal could not restore $($lost -join ', ')" }
+    $now = & $snap
+    if ($now -ne $was) { Fail "undoing the journal left '$now', not '$was'" }
+  }
+  Write-Host 'install-check: a download failing its checksum or unlisted is refused, a tree is replaced in place, and one stopped by a held file is put back whole'
 }
 
 # ---- Windows ------------------------------------------------------------
@@ -619,26 +651,25 @@ function Test-Release([string]$Older) {
   Write-Host 'install-check: an app failing its checksum leaves the older command and app in place'
   $holders = @((Start-Holder $exe), (Start-Holder (Join-Path $app 'stride-viz.exe')))
   try {
-    Install-Ok $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools } $res)
+    $r = Invoke-Installer $installer $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools } $res)
+    Write-Host $r.Out
+    if ($r.Code -ne 0) { Fail "install.ps1 failed (exit $($r.Code))" }
     $v = Get-Version $exe
     if ($v -ne "stride $($latest.TrimStart('v'))") { Fail "the update left a command saying '$v', not stride $($latest.TrimStart('v'))" }
     if ((Get-Item -LiteralPath (Join-Path $app 'stride-viz.exe')).Length -eq (Get-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE')).Length) { Fail 'the update did not replace the running stride-viz.exe' }
     if (Test-Path -LiteralPath (Join-Path $app 'from-the-older-install')) { Fail "the update kept a file the new app lacks in $app" }
+    foreach ($h in $holders) { if (-not $h.HasExited) { Fail "the update left running the program at $($h.Path), from the install it replaced" } }
+    $closed = @($r.Out -split "`r?`n" | Where-Object { $_ -like "closed Stride's programs*" })
+    if ($closed.Count -ne 1 -or $closed[0] -notlike '*stride.exe (pid*' -or $closed[0] -notlike '*stride-viz.exe (pid*') { Fail 'the update did not name the two programs it closed' }
     $held = @(Get-ChildItem -LiteralPath $tools, $app -Recurse -Force -File -Filter '*.stride-old')
-    if ($held.Count -ne 2) { Fail "the update moved aside $($held.Count) running files, not 2: $($held.Name -join ', ')" }
+    if ($held.Count -ne 0) { Fail "the update left $($held.Name -join ', ') moved aside although it closed the programs that held them" }
   } finally {
     foreach ($h in $holders) { if (-not $h.HasExited) { $h.Kill(); $h.WaitForExit() } }
   }
   Assert-AthleteDir $prof
   Assert-PathOnce $tools
-  # the next install clears what the last one moved aside, once nothing holds it
-  Install-Ok $prof (Add-Pin @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools } $res)
-  $held = @(Get-ChildItem -LiteralPath $tools, $app -Recurse -Force -File -Filter '*.stride-old')
-  if ($held.Count -ne 0) { Fail "a later install left $($held.Name -join ', ')" }
-  Assert-AthleteDir $prof
-  Assert-PathOnce $tools
   Assert-NoMark @($tools, $app)
-  Write-Host "install-check: $latest installs over $Older in place while both programs run, and the athlete's directory is kept"
+  Write-Host "install-check: $latest installs over $Older in place, closing both programs that ran from the older install, and the athlete's directory is kept"
 }
 
 function Test-Local([string]$Folder) {

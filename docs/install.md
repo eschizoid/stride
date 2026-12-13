@@ -11,7 +11,7 @@ curl -fsSL https://raw.githubusercontent.com/eschizoid/stride/main/install.sh | 
 stride setup
 ```
 
-On Windows, run it in PowerShell. You don't need administrator rights.
+On Windows, run it in PowerShell opened normally, not as administrator. You don't need administrator rights ([On Windows](#on-windows)).
 
 ```powershell
 irm https://raw.githubusercontent.com/eschizoid/stride/main/install.ps1 | iex
@@ -34,6 +34,14 @@ You can set these variables before running an installer:
 
 To update, run the same installer line again. It replaces the command and the app with the newer release in place, and it keeps `~/.stride`, which holds your database and images, along with the menu entry or shortcuts. Every app package carries its own copy of the command from the same build, and the app runs that copy, so the app and its numbers always come from one release.
 
+## On Windows
+
+Open PowerShell or Windows Terminal normally, not as administrator. Stride installs into your own profile, so it needs no administrator rights, and it works from any folder. A terminal opened as administrator starts in `C:\Windows\System32` and runs everything it starts as administrator. The installer warns when it runs that way and installs for your account as usual, but a Stride program started from such a terminal is one a later update from an ordinary terminal cannot close.
+
+Before an update replaces anything, the installer closes the Stride window and any `stride` command running from the folders it replaces, and names each one. If it cannot replace a file, for example because another program holds it open, it puts every file back as it was and names the file. If it runs inside Stride's coach panel, it leaves the window open and tells you to reopen it.
+
+To update through a coding agent, open a terminal normally, start the agent in your home folder, for example after `cd ~`, and ask it to run the installer line. An agent started in `C:\Windows\System32` cannot write there, and its commands may fail. Codex asks before a command uses the network: approve that one installer command when it asks, rather than giving it full access. Other agents ask in their own way; approve the installer command alone.
+
 ## Installing from the release page
 
 None of the downloads is code signed. macOS Gatekeeper and Windows SmartScreen warn only about files a browser downloaded, which carry the quarantine attribute on macOS and the Mark of the Web on Windows. Neither `curl` nor PowerShell adds those marks, so an app installed by the one line installers opens with no warning, and CI checks that the installed files carry neither mark. If you download from the [release page](https://github.com/eschizoid/stride/releases/latest) in a browser instead, follow the steps for your system.
@@ -44,7 +52,7 @@ On macOS, unzip `stride-app-macos-arm64.zip` (or the `x86_64` one), move `Stride
 ln -s /Applications/Stride.app/Contents/MacOS/stride ~/.local/bin/stride
 ```
 
-On Windows, unzip `stride-app-windows-x86_64.zip` anywhere and double-click `install.cmd` inside it once. It puts Stride in the Start menu, and on the Desktop when you have one, and it adds the package's `bin` folder to your `PATH`. When SmartScreen says "Windows protected your PC", click More info and then Run anyway. When Windows asks whether to run a file whose publisher could not be verified, click Run.
+On Windows, unzip `stride-app-windows-x86_64.zip` anywhere and double-click `install.cmd` inside it once. It puts Stride in the Start menu, and on the Desktop when you have one, and it adds the package's `bin` folder to your `PATH`. Running it again, for example after unpacking a newer package over the same folder, rewrites the shortcuts and leaves one `PATH` entry; close Stride before unpacking over its folder, since Windows does not overwrite a running program. When SmartScreen says "Windows protected your PC", click More info and then Run anyway. When Windows asks whether to run a file whose publisher could not be verified, click Run.
 
 On Linux, unpack `stride-app-linux-x86_64.tar.gz` and run `stride-app/install.sh` once. It adds Stride to the application menu and links `~/.local/bin/stride` to the app's own copy of the command, unless another copy of the command is already there.
 

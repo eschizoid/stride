@@ -116,6 +116,25 @@ you speak.
 A quick question ("how am I doing?") needs only `stride summary --json`. A whole week
 in one call is `stride review [week|YYYY-MM-DD] --json`.
 
+## Updating Stride
+
+To update Stride, run its installer line again; it replaces the command and the app in
+place and keeps the athlete's data. On macOS and Linux:
+`curl -fsSL https://raw.githubusercontent.com/eschizoid/stride/main/install.sh | sh`.
+On Windows, in PowerShell:
+`irm https://raw.githubusercontent.com/eschizoid/stride/main/install.ps1 | iex`.
+
+- The installer downloads, so your agent may ask to let that one command use the
+  network. Ask the athlete to approve that command alone. **Never ask for full access,
+  administrator rights or a sandbox bypass** to update Stride; it installs into the
+  athlete's own profile and needs none of them.
+- Start from the athlete's home folder. If your shell runs in `C:\Windows\System32`, or
+  cannot write where it runs, stop and ask the athlete to open a terminal normally (not
+  as administrator), change to their home folder and start you again there.
+- On Windows the installer closes Stride's window and any running `stride` command
+  before replacing them, so tell the athlete first. Run from the window's coach panel,
+  it leaves the window open and says to reopen it; relay that.
+
 ## The references
 
 The rest of this skill lives in `references/`, one subject per file, each linked from
