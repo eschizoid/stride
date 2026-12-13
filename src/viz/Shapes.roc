@@ -938,6 +938,7 @@ expect {
 	!(List.is_empty(fs))
 		and List.all(fs, |f| !(Str.contains(advice(f), "harder")) and !(Str.contains(advice(f), "all-out")) and !(Str.contains(advice(f), "Hard ")))
 		and List.any(fs, |f| Str.starts_with(advice(f), "These bests come from easy"))
+}
 
 # The settings view's cards follow the box rule at every size, and its
 # states say what they are: on a Full view the refused age shows the
