@@ -1,0 +1,12 @@
+# Secret scanning exceptions. tools/viz-bus.sh seeds these fake Strava
+# credentials into a throwaway database and fails if the string s3cr3t ever
+# reaches the window's tables or `stride viz`; none of them is a real secret.
+version: 2
+secret:
+  ignored-matches:
+    - name: fake Strava access token in tools/viz-bus.sh
+      match: tok-s3cr3t-access
+    - name: fake Strava client secret in tools/viz-bus.sh
+      match: tok-s3cr3t-client
+    - name: fake Strava refresh token in tools/viz-bus.sh
+      match: tok-s3cr3t-refresh
