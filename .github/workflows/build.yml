@@ -443,7 +443,7 @@ jobs:
             xvfb xauth libgl1-mesa-dri sqlite3
 
       - name: Download the binaries and the helper
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: viz-linux-*
           merge-multiple: true
@@ -558,7 +558,7 @@ jobs:
             xvfb xauth libgl1-mesa-dri sqlite3 xdotool
 
       - name: Download the binaries and the helper
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: viz-linux-*
           merge-multiple: true
@@ -750,7 +750,7 @@ jobs:
         run: roc build src/cli/main.roc --output=stride-cli-windows-x86_64.exe --opt=dev
 
       # the helper viz-helper-windows built
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: viz-windows-helper
           path: ${{ runner.temp }}/term-windows/bin
@@ -990,7 +990,7 @@ jobs:
         run: roc build src/cli/main.roc --output=stride.exe --opt=dev
 
       - name: Download the homes viz-shapes analyzed on Linux
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: analyze-homes
 
