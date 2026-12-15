@@ -358,6 +358,9 @@ Shapes :: [].{
 		ride = |name| { name, units: Metric, sports: [{ sport: "Ride", sessions: 100 }] }
 		runner = |name| { name, units: Metric, sports: [{ sport: "Run", sessions: 42 }] }
 		run_keys = { power: [], pace: ["pace:Run", "pace:IndoorRun"] }
+		# the engine's answer for her treadmill curve: eight easy runs this
+		# window, split by heart rate, and none in the window before
+		treadmill_effort = "{\"data\":{\"bests_effort\":{\"before\":{\"hard\":0,\"sessions\":0,\"unsplit\":0},\"now\":{\"hard\":0,\"sessions\":8,\"unsplit\":0}},\"bests_reading\":\"compare\"}}"
 		[
 			{ name: "new", a: ride("new"), key: "Ride", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), curve: List.keep_if(m.curve, |p| p.dur_s <= 300), curve_prev: [], curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True } } } },
 			{ name: "no power meter", a: ride("no power meter"), key: "Ride", days: 90, edit: |m| { ..m, est_power: ["Ride"], prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
@@ -373,7 +376,7 @@ Shapes :: [].{
 			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
 			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" }, bests: "easy" } } },
 			{ name: "walker", a: { name: "walker", units: Metric, sports: [{ sport: "Walk", sessions: 104 }, { sport: "Hike", sessions: 13 }] }, key: "pace:Walk", days: 90, edit: |m| { ..m, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, bests: "easy_untold", easy_only: Bool.True } } },
-			{ name: "indoor runner treadmill", a: runner("indoor runner treadmill"), key: "pace:IndoorRun", days: 30, edit: |m| { ..m, curve_keys: run_keys, curve_info: { ..m.curve_info, eff: { known: Bool.True, delta_pct: 4.1, name: "indoor running", lens: "speed" } } } },
+			{ name: "indoor runner treadmill", a: runner("indoor runner treadmill"), key: "pace:IndoorRun", days: 30, edit: |m| { ..m, curve_keys: run_keys, curve_prev: [], curve_info: { ..m.curve_info, eff: { known: Bool.True, delta_pct: 4.1, name: "indoor running", lens: "speed" }, bests: (Db.parse_fit(treadmill_effort, Bool.True)).bests } } },
 			{ name: "indoor runner road", a: runner("indoor runner road"), key: "pace:Run", days: 30, edit: |m| { ..m, curve_keys: run_keys, curve: [], curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, other_place: 8 } } },
 		]
 	}
@@ -800,6 +803,18 @@ expect {
 		and List.all(est, |f| Str.contains(words(f), "estimated power only (no power meter)"))
 		and List.all(drawn, |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).head)))
 		and List.all(List.keep_if(drawn, |f| !(GateKit.beside(f.model.win))), |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).advice)))
+}
+
+# A beginner whose runs moved onto a treadmill, every one of them easy by
+# her heart rate and none in the window before: her treadmill card reads
+# her bests as easy efforts at every size it has room for the advice, and
+# never asks for harder efforts.
+expect {
+	fs = List.keep_if(Shapes.power_fixtures, |f| Str.starts_with(f.name, "indoor runner treadmill power") and f.model.view == 1)
+	advice = |f| Str.join_with((Curve.story(f.model, GateKit.measure)).advice, " ")
+	told = List.keep_if(fs, |f| !(Str.is_empty(advice(f))))
+	!(List.is_empty(told))
+		and List.all(told, |f| advice(f) == "These bests come from easy runs: the curve shows the pace your easy runs hold at each duration, not a limit.")
 }
 
 # A beginner's easy rides read as easy efforts, with what her steady rides

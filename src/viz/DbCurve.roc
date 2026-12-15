@@ -278,11 +278,16 @@ DbCurve :: [].{
 	# session the activity_intensity view calls hard, and some went unsplit.
 	# The engine counts such a session toward no threshold unless it is
 	# marked as a test, so its bests are no more a limit than an easy one's.
+	# A window whose sessions heart rate split, none of them hard, beside a
+	# window before that holds none reads "easy": its bests are easy efforts
+	# whether or not there is anything to compare them with.
 	bests_read : Str, Str -> Str
 	bests_read = |reading, out| {
 		e = bests_effort(out)
 		untold = e.now.sessions > 0 and e.before.sessions > 0 and e.now.hard == 0 and e.before.hard == 0 and e.now.unsplit + e.before.unsplit > 0
+		first_easy = e.now.sessions > 0 and e.now.hard == 0 and e.now.unsplit == 0 and e.before.sessions == 0
 		if (reading == "compare" and untold) "easy_untold"
+		else if (reading == "compare" and first_easy) "easy"
 		else if (Str.is_empty(reading)) "compare"
 		else reading
 	}
@@ -315,9 +320,10 @@ DbCurve :: [].{
 	}
 
 	# a walker whose walks behind both windows' bests were easy where heart
-	# rate could tell, and many strapless, reads them as easy efforts; one
-	# hard session, a window with no session, or no unsplit session leaves
-	# the engine's reading as it is
+	# rate could tell, and many strapless, reads them as easy efforts, and so
+	# does a window of split sessions, none hard, beside an empty window
+	# before; one hard session, an empty window beside unsplit sessions, or
+	# no unsplit session in two windows leaves the engine's reading as it is
 	expect {
 		of = |now, before| "{\"data\":{\"bests_effort\":{\"before\":${before},\"now\":${now}},\"bests_reading\":\"compare\",\"cs\":0}}"
 		walker = of("{\"hard\":0,\"sessions\":51,\"unsplit\":38}", "{\"hard\":0,\"sessions\":52,\"unsplit\":39}")
@@ -325,6 +331,8 @@ DbCurve :: [].{
 			and bests_effort(walker) == { now: { sessions: 51, unsplit: 38, hard: 0 }, before: { sessions: 52, unsplit: 39, hard: 0 } }
 			and (parse_fit(of("{\"hard\":1,\"sessions\":51,\"unsplit\":38}", "{\"hard\":0,\"sessions\":52,\"unsplit\":39}"), Bool.True)).bests == "compare"
 			and (parse_fit(of("{\"hard\":0,\"sessions\":51,\"unsplit\":38}", "{\"hard\":0,\"sessions\":0,\"unsplit\":0}"), Bool.True)).bests == "compare"
+			and (parse_fit(of("{\"hard\":0,\"sessions\":8,\"unsplit\":0}", "{\"hard\":0,\"sessions\":0,\"unsplit\":0}"), Bool.True)).bests == "easy"
+			and (parse_fit(of("{\"hard\":1,\"sessions\":8,\"unsplit\":0}", "{\"hard\":0,\"sessions\":0,\"unsplit\":0}"), Bool.True)).bests == "compare"
 			and (parse_fit(of("{\"hard\":0,\"sessions\":5,\"unsplit\":0}", "{\"hard\":0,\"sessions\":5,\"unsplit\":0}"), Bool.True)).bests == "compare"
 			and (parse_fit(Str.replace_each(walker, "\"compare\"", "\"easy\""), Bool.True)).bests == "easy"
 			and (parse_fit("{\"data\":{\"cs\":0}}", Bool.True)).bests == "compare"
