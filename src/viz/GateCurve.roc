@@ -1,3 +1,4 @@
+import core.Bus
 import Curve
 import Db
 import GateKit
@@ -35,7 +36,7 @@ GateCurve :: [].{
 		r20 = rec({ rung: "20min", secs: 1200, share: 1.0 })
 		fit =
 			if days == 30 {
-				band = Curve.d_prime_band(Str.drop_prefix(key, "pace:"))
+				band = Curve.d_prime_band(Str.drop_prefix(Bus.curve_base(key), "pace:"))
 				{ cp: if (pace) r20 * 0.96 / 1000.0 else r20 * 0.96, w_prime: if (pace) (band.lo + band.hi) / 2.0 else 15000.0, r2: 0.95, points: 4.0, ok: Bool.True }
 			} else {
 				{ cp: if (pace) r20 * 0.9 / 1000.0 else r20 * 0.9, w_prime: if (pace) 2.0 else 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
@@ -92,7 +93,7 @@ GateCurve :: [].{
 				|sz| List.join(
 					List.map(
 						long_sports,
-						|key| List.map([30, 60, 90], |days| { name: "${a.name} power ${key} ${I64.to_str(days)}d at ${GateKit.size_name(sz)}", model: { ..curve_model(GateKit.athlete_model(a, sz), a, key, days), curve_keys: { power: List.concat(["Ride", "Rowing"], long_sports), pace: ["pace:Rowing"] } } }),
+						|key| List.map([30, 60, 90], |days| { name: "${a.name} power ${key} ${I64.to_str(days)}d at ${GateKit.size_name(sz)}", model: { ..curve_model(GateKit.athlete_model(a, sz), a, key, days), curve_keys: { power: List.concat(["Ride", "Rowing"], long_sports), pace: ["pace:Rowing"], settings: [] } } }),
 					),
 				),
 			),

@@ -212,7 +212,6 @@ Sports :: [].{
 	power_population = |word|
 		if (Str.with_ascii_lowercased(word) == Str.with_ascii_lowercased(on_water_population)) on_water_population else family_head(word)
 
-
 	# the sport family a power population belongs to, the family it is drawn,
 	# coloured and worded as: rows on the water are rowing
 	population_family : Str -> Str

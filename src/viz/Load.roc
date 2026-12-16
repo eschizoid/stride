@@ -162,7 +162,7 @@ Load :: [].{
 	# face, so a window that cannot reach the athlete's data says why.
 	skeleton : Str -> _
 	skeleton = |err|
-		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], sd: { seed: 0.0, first: "", age: 0 }, ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [] }, ep: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "", sn: Db.no_settings }
+		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], sd: { seed: 0.0, first: "", age: 0 }, ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [], settings: [] }, ep: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "", sn: Db.no_settings }
 
 	# Everything the window knows, rebuilt from the local stride sources in one
 	# call: the database for every series, plus the engine's power-curve

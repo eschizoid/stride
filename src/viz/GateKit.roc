@@ -162,7 +162,7 @@ GateKit :: [].{
 	curve_keys_of : Athlete -> Db.CurveKeys
 	curve_keys_of = |a| {
 		hs = athlete_heads(a)
-		{ power: List.keep_if(hs, |h| Sports.class(h) == Endurance), pace: List.map(List.keep_if(hs, |h| List.contains(Sports.pace_target_families, h)), |h| "pace:${h}") }
+		{ power: List.keep_if(hs, |h| Sports.class(h) == Endurance), pace: List.map(List.keep_if(hs, |h| List.contains(Sports.pace_target_families, h)), |h| "pace:${h}"), settings: [] }
 	}
 
 	# ── the calendar the fixtures live on: the last days up to the as-of day,
@@ -196,7 +196,7 @@ GateKit :: [].{
 	base_of : Str -> F32
 	base_of = |key|
 		if Str.starts_with(key, "pace:") {
-			fam = Sports.canonical(Str.drop_prefix(key, "pace:"))
+			fam = Sports.canonical(Str.drop_prefix(Bus.curve_base(key), "pace:"))
 			dist = Sports.pace_unit(fam).dist_m
 			secs = if (dist >= 1000) 300 else if (dist >= 500) 115 else 95
 			I64.to_f32(dist) * 1000.0 / I64.to_f32(secs)
@@ -299,7 +299,7 @@ GateKit :: [].{
 			curve_days: 90,
 			curve_family: "Ride",
 			curve_shown: { fam: "Ride", days: 90 },
-			curve_keys: { power: [], pace: [] },
+			curve_keys: { power: [], pace: [], settings: [] },
 			est_power: [],
 			curve_unbested: 0,
 			curve_info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 },

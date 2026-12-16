@@ -106,6 +106,9 @@ Db :: [].{
 	load_estimated_power! = DbCurve.load_estimated_power!
 	load_top_family! = DbCurve.load_top_family!
 	default_curve = DbCurve.default_curve
+	resolve_setting = DbCurve.resolve_setting
+	recorded_settings = DbCurve.recorded_settings
+	KeySettings : DbCurve.KeySettings
 	no_curve = DbCurve.no_curve
 	PrRung : DbCurve.PrRung
 	load_prs! = DbCurve.load_prs!

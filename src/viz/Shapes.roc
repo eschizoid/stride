@@ -357,7 +357,8 @@ Shapes :: [].{
 		none = { value: 0.0, kind: "none", date: "none" }
 		ride = |name| { name, units: Metric, sports: [{ sport: "Ride", sessions: 100 }] }
 		runner = |name| { name, units: Metric, sports: [{ sport: "Run", sessions: 42 }] }
-		run_keys = { power: [], pace: ["pace:Run", "pace:IndoorRun"] }
+		run_keys = { power: [], pace: ["pace:Run"], settings: [{ key: "pace:Run", settings: ["outdoor", "treadmill"], latest: "treadmill" }] }
+		ride_keys = { power: ["Ride", "Rowing"], pace: ["pace:Rowing"], settings: [{ key: "Ride", settings: ["outdoor", "indoor"], latest: "indoor" }, { key: "Rowing", settings: ["erg", "water"], latest: "water" }] }
 		# the engine's answer for her treadmill curve: eight easy runs this
 		# window, split by heart rate, and none in the window before
 		treadmill_effort = "{\"data\":{\"bests_effort\":{\"before\":{\"hard\":0,\"sessions\":0,\"unsplit\":0},\"now\":{\"hard\":0,\"sessions\":8,\"unsplit\":0}},\"bests_reading\":\"compare\"}}"
@@ -370,14 +371,16 @@ Shapes :: [].{
 			{ name: "rower pace", a: { name: "rower pace", units: Imperial, sports: [{ sport: "Rowing", sessions: 200 }] }, key: "pace:Rowing", days: 30, edit: keep },
 			{ name: "swimmer", a: { name: "swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 90 }] }, key: "pace:Swim", days: 90, edit: keep },
 			{ name: "easy swimmer", a: { name: "easy swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 47 }] }, key: "pace:Swim", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [], curve_unbested: 47 } },
-			{ name: "gym only", a: { name: "gym only", units: Metric, sports: [{ sport: "WeightTraining", sessions: 65 }] }, key: Db.no_curve, days: 90, edit: |m| { ..m, curve_keys: { power: [], pace: [] }, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
+			{ name: "gym only", a: { name: "gym only", units: Metric, sports: [{ sport: "WeightTraining", sessions: 65 }] }, key: Db.no_curve, days: 90, edit: |m| { ..m, curve_keys: { power: [], pace: [], settings: [] }, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
 			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }), curve_prev: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }) } },
 			{ name: "long break", a: ride("long break"), key: "Ride", days: 30, edit: |m| { ..m, curve: [] } },
 			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
 			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" }, bests: "easy" } } },
 			{ name: "walker", a: { name: "walker", units: Metric, sports: [{ sport: "Walk", sessions: 104 }, { sport: "Hike", sessions: 13 }] }, key: "pace:Walk", days: 90, edit: |m| { ..m, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, bests: "easy_untold", easy_only: Bool.True } } },
-			{ name: "indoor runner treadmill", a: runner("indoor runner treadmill"), key: "pace:IndoorRun", days: 30, edit: |m| { ..m, curve_keys: run_keys, curve_prev: [], curve_info: { ..m.curve_info, eff: { known: Bool.True, delta_pct: 4.1, name: "indoor running", lens: "speed" }, bests: (Db.parse_fit(treadmill_effort, Bool.True)).bests } } },
-			{ name: "indoor runner road", a: runner("indoor runner road"), key: "pace:Run", days: 30, edit: |m| { ..m, curve_keys: run_keys, curve: [], curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, other_place: 8 } } },
+			{ name: "indoor runner treadmill", a: runner("indoor runner treadmill"), key: "pace:Run@treadmill", days: 30, edit: |m| { ..m, curve_keys: run_keys, curve_prev: [], curve_info: { ..m.curve_info, eff: { known: Bool.True, delta_pct: 4.1, name: "indoor running", lens: "speed" }, bests: (Db.parse_fit(treadmill_effort, Bool.True)).bests } } },
+			{ name: "indoor runner road", a: runner("indoor runner road"), key: "pace:Run@outdoor", days: 30, edit: |m| { ..m, curve_keys: run_keys, curve: [], curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, other_place: 8 } } },
+			{ name: "cyclist indoors", a: { name: "cyclist indoors", units: Metric, sports: [{ sport: "Ride", sessions: 150 }, { sport: "Rowing", sessions: 40 }] }, key: "Ride@indoor", days: 90, edit: |m| { ..m, curve_keys: ride_keys } },
+			{ name: "rower on the water", a: { name: "rower on the water", units: Metric, sports: [{ sport: "Ride", sessions: 150 }, { sport: "Rowing", sessions: 40 }] }, key: "Rowing@water", days: 60, edit: |m| { ..m, curve_keys: ride_keys } },
 		]
 	}
 
