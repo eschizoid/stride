@@ -6,13 +6,13 @@
 //!
 //! The launching process binds the port, then starts the helper with no
 //! console and no standard streams, inheriting exactly two pipe ends: one
-//! it hands the listening socket, the port it bound, the token and the
-//! idle time through, and one the helper reports back on. Neither the
-//! token nor the idle time is in the helper's environment, so the program
-//! on the terminal, which inherits that environment, never sees them. The
-//! window's command call reads the launching process's streams to their
-//! end, and the helper holds neither, so the call returns once the
-//! launching process exits.
+//! it hands the listening socket, the port it bound, the token, the idle
+//! time and the window's pid through, and one the helper reports back on.
+//! Neither the token nor the idle time is in the helper's environment, so
+//! the program on the terminal, which inherits that environment, never
+//! sees them. The window's command call reads the launching process's
+//! streams to their end, and the helper holds neither, so the call returns
+//! once the launching process exits.
 const std = @import("std");
 const w = @import("win32.zig");
 const grid = @import("grid.zig");
@@ -192,7 +192,8 @@ const handoff_env = "STRIDE_TERM_HANDOFF";
 
 /// What crosses the handoff pipe: the listening socket as
 /// WSADuplicateSocketW describes it for the helper's process, the port
-/// it is bound to, the token, and the idle time.
+/// it is bound to, the token, the idle time, and the window's pid, since
+/// the helper's own parent is the launching process.
 const Payload = extern struct {
     socket: w.WSAPROTOCOL_INFOW,
     /// WSADuplicateSocketW's error when it could not describe the socket,
@@ -200,10 +201,40 @@ const Payload = extern struct {
     socket_error: c_int,
     port: u16,
     token: [protocol.token_len]u8,
+    window: i32,
     idle_ns: u64 align(4),
 };
 
-pub const Handoff = struct { listener: Socket, port: u16, ready: Ready, token: [protocol.token_len]u8, idle_ns: u64 };
+pub const Handoff = struct { listener: Socket, port: u16, ready: Ready, token: [protocol.token_len]u8, idle_ns: u64, window: i32 };
+
+/// The process that started the launching process: the window, whose
+/// command call runs this executable directly and waits for it. Read in
+/// the launching process; 0 when Windows does not say.
+pub fn launcherParent() i32 {
+    var info: w.ProcessBasicInformation = undefined;
+    if (w.NtQueryInformationProcess(w.GetCurrentProcess(), 0, &info, @sizeOf(w.ProcessBasicInformation), null) != 0) return 0;
+    return std.math.cast(i32, info.parent_pid) orelse 0;
+}
+
+/// A handle on the window that is signalled once it has ended, or null
+/// when the window was gone, or never named, when the watch began.
+pub const WindowWatch = ?w.HANDLE;
+
+/// Begins watching the window. Called in the helper while the launching
+/// process still waits for it to report, so the window, which waits on
+/// the launching process, is still running unless it crashed; a handle
+/// keeps naming that process after it ends, whatever process later takes
+/// its pid.
+pub fn watchWindow(window: i32) WindowWatch {
+    if (window <= 0) return null;
+    return w.OpenProcess(w.SYNCHRONIZE, 0, @bitCast(window));
+}
+
+/// Whether the window has ended, without waiting.
+pub fn windowEnded(watch: WindowWatch) bool {
+    const h = watch orelse return true;
+    return w.WaitForSingleObject(h, 0) == w.WAIT_OBJECT_0;
+}
 
 /// In the helper: what the launching process handed over, after which
 /// the handoff pipe is closed. Null in a launching process. A handoff the
@@ -225,7 +256,7 @@ pub fn handedOver() ?Handoff {
     if (!w.startWinsock()) refuse(ready, "stride-term: the helper cannot start Winsock (WSA error {d})\n", .{w.WSAGetLastError()});
     const s = w.WSASocketW(w.FROM_PROTOCOL_INFO, w.FROM_PROTOCOL_INFO, w.FROM_PROTOCOL_INFO, &p.socket, 0, socket_flags);
     if (s == w.invalid_socket) refuse(ready, "stride-term: the helper cannot open the socket it was handed (WSA error {d})\n", .{w.WSAGetLastError()});
-    return .{ .listener = s, .port = p.port, .ready = ready, .token = p.token, .idle_ns = p.idle_ns };
+    return .{ .listener = s, .port = p.port, .ready = ready, .token = p.token, .idle_ns = p.idle_ns, .window = p.window };
 }
 
 fn refuse(ready: Ready, comptime fmt: []const u8, args: anytype) noreturn {
@@ -247,7 +278,7 @@ pub const Detached = union(enum) {
 /// a Ctrl+C aimed at the window's console does not reach it. Returns in
 /// the launching process only: the helper starts over at main and finds
 /// its handoff there.
-pub fn detach(listener: Socket, port: u16, token: *const [protocol.token_len]u8, idle_ns: u64) Detached {
+pub fn detach(listener: Socket, port: u16, token: *const [protocol.token_len]u8, idle_ns: u64, window: i32) Detached {
     const inheritable: w.SECURITY_ATTRIBUTES = .{ .bInheritHandle = 1 };
     var ready_r: w.HANDLE = undefined;
     var ready_w: w.HANDLE = undefined;
@@ -292,7 +323,7 @@ pub fn detach(listener: Socket, port: u16, token: *const [protocol.token_len]u8,
 
     // A socket that cannot be described for the helper goes over with the
     // error instead, which the helper reports through the ready pipe.
-    var p: Payload = .{ .socket = .{}, .socket_error = 0, .port = port, .token = token.*, .idle_ns = idle_ns };
+    var p: Payload = .{ .socket = .{}, .socket_error = 0, .port = port, .token = token.*, .window = window, .idle_ns = idle_ns };
     if (w.WSADuplicateSocketW(listener, pi.dwProcessId, &p.socket) != 0) p.socket_error = w.WSAGetLastError();
     w.writeAll(hand_w, std.mem.asBytes(&p));
     _ = w.CloseHandle(hand_w);

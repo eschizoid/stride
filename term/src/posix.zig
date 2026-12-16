@@ -132,9 +132,71 @@ pub fn shutdownSocket(s: Socket) void {
     _ = sys.shutdown(s, sys.SHUT_RDWR);
 }
 
+/// The process that started the launching process: the window, whose
+/// command call runs this executable directly and waits for it. Read in
+/// the launching process, before the helper forks off it; 1 when that
+/// process has already ended and the launch was handed to init.
+pub fn launcherParent() i32 {
+    return sys.getppid();
+}
+
+/// How the helper learns that its window has ended: on macOS a kernel
+/// event queue holding the window's exit, on Linux a descriptor for the
+/// window that turns readable when it ends, and where neither can be had,
+/// the window's pid, asked with signal 0. `ended` is a window that was
+/// gone, or never named, when the watch began.
+pub const WindowWatch = union(enum) { kqueue: sys.fd_t, pidfd: sys.fd_t, pid: sys.pid_t, ended };
+
+/// Begins watching the window. Called in the helper while the launching
+/// process still waits for it to report, so the window, which waits on
+/// the launching process, is still running unless it crashed.
+pub fn watchWindow(window: i32) WindowWatch {
+    if (window <= 1) return .ended;
+    switch (builtin.os.tag) {
+        .macos => {
+            const kq = sys.kqueue();
+            if (kq < 0) return .{ .pid = window };
+            sys.setCloexec(kq);
+            const change: sys.Kevent = .{ .ident = @intCast(window), .filter = sys.EVFILT_PROC, .flags = sys.EV_ADD, .fflags = sys.NOTE_EXIT, .data = 0, .udata = null };
+            if (sys.kevent(kq, @ptrCast(&change), 1, null, 0, null) != 0) {
+                const e = sys.errno();
+                _ = sys.close(kq);
+                return if (e == sys.ESRCH) .ended else .{ .pid = window };
+            }
+            return .{ .kqueue = kq };
+        },
+        else => {
+            const fd = sys.syscall(sys.SYS_pidfd_open, @as(c_int, window), @as(c_uint, 0));
+            if (fd < 0) return if (sys.errno() == sys.ESRCH) .ended else .{ .pid = window };
+            sys.setCloexec(@intCast(fd));
+            return .{ .pidfd = @intCast(fd) };
+        },
+    }
+}
+
+/// Whether the window has ended, without waiting. The kernel event queue
+/// reports an exit once, so the caller keeps the first true it is given.
+/// The pid's answer counts an ended window its parent has not yet reaped
+/// as running; it is the fallback, where neither descriptor can be had.
+pub fn windowEnded(watch: WindowWatch) bool {
+    switch (watch) {
+        .ended => return true,
+        .kqueue => |kq| if (builtin.os.tag == .macos) {
+            var event: sys.Kevent = undefined;
+            const now: sys.Timespec = .{ .sec = 0, .nsec = 0 };
+            return sys.kevent(kq, null, 0, @ptrCast(&event), 1, &now) > 0;
+        } else unreachable,
+        .pidfd => |fd| {
+            var fds = [_]sys.PollFd{.{ .fd = fd, .events = sys.POLLIN }};
+            return sys.poll(&fds, 1, 0) > 0;
+        },
+        .pid => |p| return sys.kill(p, 0) != 0 and sys.errno() == sys.ESRCH,
+    }
+}
+
 /// What the launching process passed the helper, on systems where the
 /// helper is a new process rather than a fork. Never on these.
-pub const Handoff = struct { listener: Socket, port: u16, ready: Ready, token: [32]u8, idle_ns: u64 };
+pub const Handoff = struct { listener: Socket, port: u16, ready: Ready, token: [32]u8, idle_ns: u64, window: i32 };
 
 pub fn handedOver() ?Handoff {
     return null;
@@ -150,12 +212,13 @@ pub const Detached = union(enum) {
 
 /// Forks the helper off the launching process. The helper starts its own
 /// session, so the window's process group and terminal are not its own.
-/// The port, the token and the idle time are already in this process's
-/// memory, which the fork keeps.
-pub fn detach(listener: Socket, port: u16, token: *const [32]u8, idle_ns: u64) Detached {
+/// The port, the token, the idle time and the window are already in this
+/// process's memory, which the fork keeps.
+pub fn detach(listener: Socket, port: u16, token: *const [32]u8, idle_ns: u64, window: i32) Detached {
     _ = port;
     _ = token;
     _ = idle_ns;
+    _ = window;
     var ready: [2]sys.fd_t = undefined;
     if (sys.pipe(&ready) != 0) return .{ .failed = .{ .what = "create a pipe", .code = sys.errno() } };
     sys.setCloexec(ready[0]);
@@ -376,6 +439,27 @@ fn reaped(c: *Child) c_int {
         if (c.tryReap()) |s| return s;
         sys.sleepMs(5);
     }
+}
+
+test "a watched window reads as running until it ends, and a window never named as ended" {
+    const p = sys.fork();
+    if (p < 0) return error.Fork;
+    if (p == 0) {
+        sys.sleepMs(300);
+        sys._exit(0);
+    }
+    const watch = watchWindow(p);
+    try std.testing.expect(watch != .pid and watch != .ended);
+    try std.testing.expect(!windowEnded(watch));
+    // Unreaped: the window's parent may not have reaped it yet, and it has
+    // ended all the same.
+    var waited: u32 = 0;
+    while (!windowEnded(watch) and waited < 3000) : (waited += 10) sys.sleepMs(10);
+    try std.testing.expect(waited < 3000);
+    var c: Child = .{ .pid = p };
+    _ = reaped(&c);
+    try std.testing.expect(windowEnded(watchWindow(1)));
+    try std.testing.expect(windowEnded(watchWindow(p)));
 }
 
 test "a running child is hung up and its status read once it ends" {

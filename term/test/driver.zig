@@ -86,11 +86,26 @@ const Launch = struct {
     status: u8,
     out: []u8,
     err: []u8,
+    /// The stand-in the launch ran under, which the helper takes for its
+    /// window; null when the driver ran it.
+    window: ?i32 = null,
 
     fn deinit(self: Launch) void {
         alloc.free(self.out);
         alloc.free(self.err);
     }
+};
+
+/// The process a launch runs under, which the helper takes for its window
+/// (protocol.zig): the helper stays while that process lives.
+const Window = enum {
+    /// The driver itself, which outlives every test: the window lives.
+    driver,
+    /// A stand-in that runs the launch, then waits until the test ends it.
+    stand_in,
+    /// A stand-in that ends as soon as the launch has answered: a window
+    /// that quit.
+    quits,
 };
 
 const Options = struct {
@@ -103,6 +118,7 @@ const Options = struct {
     port_env: ?[]const u8 = null,
     cols: []const u8 = "40",
     rows: []const u8 = "8",
+    window: Window = .driver,
 };
 
 /// Everything the tests do that the systems do differently.
@@ -183,6 +199,61 @@ const Posix = struct {
         var status: c_int = 0;
         _ = sys.waitpid(pid, &status, 0);
         return .{ .status = @intCast((status >> 8) & 0xff), .out = stdout, .err = stderr };
+    }
+
+    fn readExact(fd: sys.fd_t, buf: []u8) bool {
+        var len: usize = 0;
+        while (len < buf.len) {
+            const n = sys.read(fd, buf[len..].ptr, buf.len - len);
+            if (n < 0 and sys.errno() == sys.EINTR) continue;
+            if (n <= 0) return false;
+            len += @intCast(n);
+        }
+        return true;
+    }
+
+    /// Runs a program to completion as `run` does, from a stand-in: a
+    /// forked process that runs it, reports what it answered, and then
+    /// waits, for at most a minute, until `endWindow` ends it. The program
+    /// is the stand-in's child, so a helper takes the stand-in for its
+    /// window.
+    fn runAsWindow(argv: []const []const u8, extra: []const []const u8) !Launch {
+        var report: [2]sys.fd_t = undefined;
+        if (sys.pipe(&report) != 0) return error.Pipe;
+        const stand_in = sys.fork();
+        if (stand_in < 0) return error.Fork;
+        if (stand_in == 0) {
+            _ = sys.close(report[0]);
+            sys.setCloexec(report[1]);
+            const l = run(argv, extra) catch sys._exit(126);
+            var head: [9]u8 = undefined;
+            head[0] = l.status;
+            std.mem.writeInt(u32, head[1..5], @intCast(l.out.len), .little);
+            std.mem.writeInt(u32, head[5..9], @intCast(l.err.len), .little);
+            sys.writeAll(report[1], &head);
+            sys.writeAll(report[1], l.out);
+            sys.writeAll(report[1], l.err);
+            sys.sleepMs(60_000);
+            sys._exit(0);
+        }
+        _ = sys.close(report[1]);
+        defer _ = sys.close(report[0]);
+        errdefer endWindow(stand_in);
+        var head: [9]u8 = undefined;
+        if (!readExact(report[0], &head)) return error.StandIn;
+        const out = try alloc.alloc(u8, std.mem.readInt(u32, head[1..5], .little));
+        errdefer alloc.free(out);
+        const err = try alloc.alloc(u8, std.mem.readInt(u32, head[5..9], .little));
+        errdefer alloc.free(err);
+        if (!readExact(report[0], out) or !readExact(report[0], err)) return error.StandIn;
+        return .{ .status = head[0], .out = out, .err = err, .window = stand_in };
+    }
+
+    /// Ends a stand-in at once, as a window that crashes ends.
+    fn endWindow(pid: i32) void {
+        _ = sys.kill(pid, sys.SIGKILL);
+        var status: c_int = 0;
+        _ = sys.waitpid(pid, &status, 0);
     }
 
     /// A process that has ended but is not yet reaped still answers signal 0;
@@ -367,6 +438,67 @@ const Win = struct {
         return .{ .status = @truncate(code), .out = stdout, .err = stderr };
     }
 
+    /// Runs a program to completion as `run` does, from a stand-in: the
+    /// probe's `window` mode, which runs it, writes what it answered to
+    /// files beside a path it is given, and then waits, for at most a
+    /// minute, until `endWindow` ends it. The program is the stand-in's
+    /// child, so a helper takes the stand-in for its window.
+    fn runAsWindow(argv: []const []const u8, extra: []const []const u8) !Launch {
+        for ([_][]const u8{ protocol.token_env ++ "=", protocol.idle_env ++ "=" }) |e| try setEnv(e, true);
+        for (extra) |e| try setEnv(e, false);
+        defer for (extra) |e| setEnv(e, true) catch {};
+
+        const dir = try tempDir();
+        defer alloc.free(dir);
+        defer removeDir(dir);
+        const base = try std.fmt.allocPrintSentinel(alloc, "{s}\\launch", .{dir}, 0);
+        defer alloc.free(base);
+        var names: [3][:0]u8 = undefined;
+        for (&names, [_][]const u8{ "status", "out", "err" }) |*n, ext| n.* = try std.fmt.allocPrintSentinel(alloc, "{s}.{s}", .{ base, ext }, 0);
+        defer for (names) |n| {
+            removeFile(n);
+            alloc.free(n);
+        };
+
+        var args: std.ArrayList([]const u8) = .empty;
+        defer args.deinit(alloc);
+        try args.appendSlice(alloc, &.{ build_options.probe, "window", base });
+        try args.appendSlice(alloc, argv);
+        const line = try cmdline.join(alloc, args.items);
+        defer alloc.free(line);
+        const wline = try w.wide(alloc, line);
+        defer alloc.free(wline);
+        var si: w.STARTUPINFOW = .{ .cb = @sizeOf(w.STARTUPINFOW) };
+        var pi: w.PROCESS_INFORMATION = undefined;
+        if (w.CreateProcessW(null, wline, null, null, 0, w.DETACHED_PROCESS, null, null, &si, &pi) == 0) return error.Spawn;
+        _ = w.CloseHandle(pi.hThread);
+        _ = w.CloseHandle(pi.hProcess);
+        const stand_in: i32 = @bitCast(pi.dwProcessId);
+        errdefer endWindow(stand_in);
+
+        // The status is written last, once the other two are whole.
+        const deadline = monotonicNs() + 30 * std.time.ns_per_s;
+        while (!exists(names[0])) {
+            if (monotonicNs() > deadline or !Win.processAlive(stand_in)) return error.StandIn;
+            sleepMs(20);
+        }
+        const status_text = try readFile(names[0]);
+        defer alloc.free(status_text);
+        const status = std.fmt.parseInt(u8, std.mem.trim(u8, status_text, " \r\n"), 10) catch return error.StandIn;
+        const out = try readFile(names[1]);
+        errdefer alloc.free(out);
+        const err = try readFile(names[2]);
+        return .{ .status = status, .out = out, .err = err, .window = stand_in };
+    }
+
+    /// Ends a stand-in at once, as a window that crashes ends.
+    fn endWindow(pid: i32) void {
+        const h = w.OpenProcess(w.PROCESS_TERMINATE | w.SYNCHRONIZE, 0, @bitCast(pid)) orelse return;
+        defer _ = w.CloseHandle(h);
+        _ = w.TerminateProcess(h, 1);
+        _ = w.WaitForSingleObject(h, 5000);
+    }
+
     fn processAlive(pid: i32) bool {
         const h = w.OpenProcess(w.SYNCHRONIZE | w.PROCESS_QUERY_LIMITED_INFORMATION, 0, @bitCast(pid)) orelse return false;
         defer _ = w.CloseHandle(h);
@@ -526,7 +658,8 @@ const Win = struct {
 };
 
 /// Runs the helper's launching process to completion, as the window's
-/// command call does, and returns its exit code and both streams.
+/// command call does, and returns its exit code and both streams. The
+/// launch runs under the process `opts.window` names.
 fn launch(opts: Options, port: u16, dir: []const u8, program: []const []const u8) !Launch {
     var argv: std.ArrayList([]const u8) = .empty;
     defer argv.deinit(alloc);
@@ -542,7 +675,16 @@ fn launch(opts: Options, port: u16, dir: []const u8, program: []const []const u8
     if (opts.token) |t| try env.append(alloc, try std.fmt.allocPrint(alloc, "{s}={s}", .{ protocol.token_env, t }));
     if (opts.idle_ms) |ms| try env.append(alloc, try std.fmt.allocPrint(alloc, "{s}={s}", .{ protocol.idle_env, ms }));
     if (opts.port_env) |p| try env.append(alloc, try std.fmt.allocPrint(alloc, "{s}={s}", .{ protocol.port_env, p }));
-    return os.run(argv.items, env.items);
+    switch (opts.window) {
+        .driver => return os.run(argv.items, env.items),
+        .stand_in => return os.runAsWindow(argv.items, env.items),
+        .quits => {
+            var l = try os.runAsWindow(argv.items, env.items);
+            os.endWindow(l.window.?);
+            l.window = null;
+            return l;
+        },
+    }
 }
 
 /// Tries at drawing a free port before a test gives up.
@@ -560,6 +702,7 @@ fn launchFree(opts: Options, dir: []const u8, program: []const []const u8) !Free
         const port = try os.freePort();
         const l = try launch(opts, port, dir, program);
         if (l.status != @backingInt(protocol.Exit.port_taken) or draws == port_draws) return .{ .launch = l, .port = port };
+        if (l.window) |w| os.endWindow(w);
         l.deinit();
     }
 }
@@ -681,6 +824,8 @@ const Helper = struct {
     pid: i32,
     port: u16,
     dir: Dir,
+    /// The stand-in for its window, while one runs.
+    window: ?i32 = null,
 
     fn start(opts: Options, program: []const []const u8) !Helper {
         return startIn(try Dir.make(), opts, program);
@@ -693,6 +838,7 @@ const Helper = struct {
         const l = free.launch;
         const port = free.port;
         defer l.deinit();
+        errdefer if (l.window) |w| os.endWindow(w);
         if (l.status != 0) {
             std.debug.print("launch failed ({d}): {s}\n", .{ l.status, l.err });
             return error.LaunchFailed;
@@ -702,14 +848,21 @@ const Helper = struct {
         try std.testing.expectEqualStrings(version_text, it.next() orelse "");
         try std.testing.expectEqual(port, try std.fmt.parseInt(u16, it.next() orelse "", 10));
         const pid = try std.fmt.parseInt(i32, it.next() orelse "", 10);
-        return .{ .pid = pid, .port = port, .dir = dir };
+        return .{ .pid = pid, .port = port, .dir = dir, .window = l.window };
     }
 
     fn alive(self: Helper) bool {
         return processAlive(self.pid);
     }
 
+    /// Ends the stand-in for the helper's window, as a window that crashes.
+    fn endWindow(self: *Helper) void {
+        if (self.window) |w| os.endWindow(w);
+        self.window = null;
+    }
+
     fn stop(self: Helper) void {
+        if (self.window) |w| os.endWindow(w);
         os.stop(self.pid);
         _ = waitUntil(3000, self, gone);
         self.dir.remove();
@@ -875,12 +1028,12 @@ fn refuses(port: u16) bool {
     return false;
 }
 
-test "the helper exits once authenticated requests stop, and not before" {
+test "once its window has quit, the helper exits when authenticated requests stop, and not before" {
     const dir = try Dir.make();
     var buf: [512]u8 = undefined;
     const program = try programs.pidThenSleep(dir.file(&buf, "child.pid"));
     defer programs.freePidThenSleep(program);
-    const h = try Helper.startIn(dir, .{ .idle_ms = "800" }, program);
+    const h = try Helper.startIn(dir, .{ .idle_ms = "800", .window = .quits }, program);
     defer h.stop();
 
     // Polled while the program starts, so the helper does not go idle first.
@@ -911,6 +1064,39 @@ test "the helper exits once authenticated requests stop, and not before" {
         os.sleepMs(100);
     }
     try std.testing.expect(!h.alive());
+    try std.testing.expect(!h.dir.exists(protocol.session_file));
+    try std.testing.expect(refuses(h.port));
+    try std.testing.expect(waitUntil(3000, child, childGone));
+}
+
+// A window's requests ride its frames, which stop while the system naps
+// it, minimizes it or sleeps; the window lives on, and so does its helper.
+test "a helper outlasts any pause in its window's requests while the window lives" {
+    var h = try Helper.start(.{ .idle_ms = "300", .window = .stand_in }, &programs.sleeper);
+    defer h.stop();
+    _ = try sendStatus(h.port, .{ .target = "/grid" });
+    // Five times the idle time without a request.
+    os.sleepMs(1500);
+    try std.testing.expect(h.alive());
+    try std.testing.expect(h.dir.exists(protocol.session_file));
+    try std.testing.expectEqual(@as(u16, 200), try sendStatus(h.port, .{ .target = "/grid" }));
+}
+
+test "a helper ends soon after its window quits or crashes, and leaves nothing running" {
+    const dir = try Dir.make();
+    var buf: [512]u8 = undefined;
+    const program = try programs.pidThenSleep(dir.file(&buf, "child.pid"));
+    defer programs.freePidThenSleep(program);
+    var h = try Helper.startIn(dir, .{ .idle_ms = "300", .window = .stand_in }, program);
+    defer h.stop();
+    const child = try awaitPid(h, "child.pid");
+    os.sleepMs(600);
+    try std.testing.expect(h.alive());
+
+    // Ended at once, as a window that crashes ends: the helper exits within
+    // its idle time and its program's hang-up.
+    h.endWindow();
+    try std.testing.expect(waitUntil(3000, h, gone));
     try std.testing.expect(!h.dir.exists(protocol.session_file));
     try std.testing.expect(refuses(h.port));
     try std.testing.expect(waitUntil(3000, child, childGone));
@@ -1158,7 +1344,7 @@ test "the token does not stay in the helper's environment where another process 
 }
 
 test "a helper leaves the session file of another helper in the same directory" {
-    const a = try Helper.start(.{ .idle_ms = "800" }, &programs.sleeper);
+    const a = try Helper.start(.{ .idle_ms = "800", .window = .quits }, &programs.sleeper);
     defer a.stop();
     const b = try launchFree(.{ .token = other_token }, a.dir.path, &programs.sleeper);
     const lb = b.launch;
@@ -1224,14 +1410,15 @@ fn awaitPid(h: Helper, name: []const u8) !i32 {
 }
 
 // An agent starts processes of its own (node, its tools); some hold no
-// console or ignore the hang-up. A helper that goes idle hangs its
-// program up and, two seconds later, ends every process it started.
+// console or ignore the hang-up. A helper that goes idle once its window
+// has quit hangs its program up and, two seconds later, ends every process
+// it started.
 test "a helper that goes idle ends every process the program started" {
     const dir = try Dir.make();
     var buf: [512]u8 = undefined;
     const program = try programs.tree(dir.file(&buf, "child.pid"));
     defer programs.freeTree(program);
-    const h = try Helper.startIn(dir, .{ .idle_ms = "800" }, program);
+    const h = try Helper.startIn(dir, .{ .idle_ms = "800", .window = .quits }, program);
     defer h.stop();
     const grandchild = try awaitPid(h, "child.pid");
     try std.testing.expect(processAlive(grandchild));

@@ -63,6 +63,9 @@ var idle_ns: u64 = protocol.idle_ms_default * std.time.ns_per_ms;
 var last_seen: std.atomic.Value(u64) = .init(0);
 var session_path: [:0]u8 = undefined;
 var listening: plat.Socket = undefined;
+/// The window: the process that ran the launch, and the watch on it.
+var window_pid: i32 = 0;
+var window: plat.WindowWatch = undefined;
 
 fn lock() void {
     mutex.lock();
@@ -102,6 +105,7 @@ pub fn main(init: std.process.Init.Minimal) void {
     if (plat.handedOver()) |h| {
         token = h.token;
         idle_ns = h.idle_ns;
+        window_pid = h.window;
         session_path = sessionPath(args[3], h.ready);
         daemon(h.ready, h.listener, h.port, parseSide(args[4], "cols"), parseSide(args[5], "rows"), args[6..]);
     }
@@ -113,7 +117,8 @@ pub fn main(init: std.process.Init.Minimal) void {
     session_path = std.fmt.allocPrintSentinel(gpa, "{s}/{s}", .{ args[3], protocol.session_file }, 0) catch quit(.failed, "stride-term: out of memory\n", .{});
 
     const bound = listenLoopback(ports);
-    switch (plat.detach(bound.socket, bound.port, &token, idle_ns)) {
+    window_pid = plat.launcherParent();
+    switch (plat.detach(bound.socket, bound.port, &token, idle_ns, window_pid)) {
         .launcher => |l| awaitReady(l.read, bound.port, l.pid),
         .failed => |f| quit(.failed, "stride-term: cannot {s} (error {d})\n", .{ f.what, f.code }),
         .helper => |ready| {
@@ -227,6 +232,7 @@ fn daemon(ready: plat.Ready, listener: plat.Socket, port: u16, cols: u16, rows: 
         .no_terminal => |e| refuse(ready, "stride-term: cannot open a pseudo-terminal (error {d})\n", .{e}),
         .out_of_memory => refuse(ready, "stride-term: out of memory\n", .{}),
     }
+    window = plat.watchWindow(window_pid);
     last_seen.store(plat.monotonicNs(), .release);
     _ = std.Thread.spawn(.{}, watchdog, .{}) catch refuse(ready, "stride-term: cannot start the watchdog\n", .{});
 
@@ -324,15 +330,18 @@ fn readLoop() void {
     unlock();
 }
 
-/// Ends the helper once no authenticated request has arrived for the idle
-/// time. The session file goes first, so a helper that binds the port
-/// after this one never has its file removed, and the port next, so a
-/// window that sees the file gone can start a helper on it while this one
-/// waits out its program's hang-up.
+/// Ends the helper once its window has ended and no authenticated request
+/// has arrived for the idle time (protocol.zig). The session file goes
+/// first, so a helper that binds the port after this one never has its
+/// file removed, and the port next, so a window that sees the file gone
+/// can start a helper on it while this one waits out its program's
+/// hang-up.
 fn watchdog() void {
+    var window_ended = false;
     while (true) {
         plat.sleepMs(100);
-        if (plat.monotonicNs() -% last_seen.load(.acquire) > idle_ns) {
+        if (!window_ended) window_ended = plat.windowEnded(window);
+        if (window_ended and plat.monotonicNs() -% last_seen.load(.acquire) > idle_ns) {
             removeOwnSession();
             // shut down first: on Linux a listening socket closed while a
             // thread waits in accept on it keeps listening until that

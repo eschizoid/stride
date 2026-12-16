@@ -56,12 +56,14 @@ pub fn build(b: *std.Build) void {
     });
     driver_mod.addImport("protocol", protocol);
     if (windows) {
-        // Windows has no /bin/sh for the driver's scripts; the probe is
-        // the program it runs on the terminal there.
+        // Windows has no /bin/sh for the driver's scripts and no fork; the
+        // probe is the program it runs on the terminal there, and the
+        // stand-in window it launches under.
         const win32 = b.createModule(.{ .root_source_file = b.path("src/win32.zig"), .target = target, .optimize = optimize });
         const cmdline = b.createModule(.{ .root_source_file = b.path("src/cmdline.zig"), .target = target, .optimize = optimize });
         const probe_mod = b.createModule(.{ .root_source_file = b.path("test/probe.zig"), .target = target, .optimize = optimize });
         probe_mod.addImport("win32", win32);
+        probe_mod.addImport("cmdline", cmdline);
         const probe = b.addExecutable(.{ .name = "stride-term-probe", .root_module = probe_mod });
         options.addOptionPath("probe", probe.getEmittedBin());
         driver_mod.addImport("win32", win32);
