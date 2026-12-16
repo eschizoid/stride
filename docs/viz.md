@@ -1201,31 +1201,48 @@ when all sixteen are held the panel says so. Setting `STRIDE_TERM_PORT` to
 one of those ports where the window is launched pins the helper to it, for
 debugging with a port known in advance.
 A session file another window left (`~/.stride/term-session`) is reused
-instead when it names this protocol and one of those ports and the helper runs the very
-program this window would start, which the window that launched it records
-in `~/.stride/term-program`. A helper running another program, or with no
-record of one, is sent nothing and left to exit, which it does within its
-idle time once no window polls it, and a new one is launched then; when it
-outlasts ten seconds another window still polls it, and the panel says to
-close that window. So the chip never names one program while another runs.
-Either way the window first
-sends a fresh nonce without the token and sends the token, or anything else,
-only to a process that answers with HMAC-SHA256 of the nonce keyed by the
-token (`Digest`, held to FIPS 180-4's and RFC 4231's vectors). It then polls
-the grid on every frame no poll is out, open or closed, which is also the
-heartbeat that keeps the helper running. Resizing the window or dragging the
-divider resizes the terminal to the rows and columns of the panel's cells
-once the new size has held for 200 ms, so a drag resizes it once, when it
-stops. A poll whose connection is refused or dropped
-is sent once more before the terminal is called stopped, since the helper
-drops the oldest unauthenticated connection when many arrive at once. A
-stopped terminal says why in the panel, in the helper's own sentence when it
-gave one (every port held by another program, say); when the program on the
-first port is a stride-term from another release, which answers this window's
-protocol with 409, it names that helper's protocol and how to stop it. Opening
-the panel again starts the terminal again. Once no window polls, the helper exits within its idle
-time and removes its session file. `src/viz/Term.roc` is the only code that
-talks to the helper.
+instead when it names this protocol and one of those ports and the helper
+runs the very program this window would start, which the window that
+launched it records in `~/.stride/term-program`. A helper running another
+program, or with no record of one, is sent nothing and left to exit, and a
+new one is launched once it has; when it outlasts ten seconds, the window
+that started it still runs or another window still polls it, and the panel
+says to close that window. So the chip never names one program while
+another runs. Either way the window first sends a fresh nonce without the
+token and sends the token, or anything else, only to a process that answers
+with HMAC-SHA256 of the nonce keyed by the token (`Digest`, held to FIPS
+180-4's and RFC 4231's vectors). It then polls the grid on every frame no
+poll is out, open or closed. Resizing the window or dragging the divider
+resizes the terminal to the rows and columns of the panel's cells once the
+new size has held for 200 ms, so a drag resizes it once, when it stops.
+
+The helper lives as long as the window that started it, however long that
+window goes without polling (`term/src/protocol.zig` states the rule). The
+window's polls ride its frames, and frames stop or slow whenever the system
+says so: the window minimized, covered or unfocused, macOS napping it, the
+machine asleep. The helper therefore does not count the window's silence:
+it watches the window's process, the one that ran its launch, and ends only
+once that process has ended and no poll has reached it for its idle time
+(`idle_ms_default`), removing its session file and ending the
+program on the terminal and everything it started. A second window that
+reuses the helper keeps it running by its polls once the first has closed.
+
+A poll whose connection is refused or dropped is sent once more before the
+terminal is called stopped, since the helper drops the oldest
+unauthenticated connection when many arrive at once. A terminal that fails
+to start says why in the panel, in the helper's own sentence when it gave
+one (every port held by another program, say); when the program on the
+first port is a stride-term from another release, which answers this
+window's protocol with 409, it names that helper's protocol and how to stop
+it. A helper lost while the window runs (killed, or crashed) leaves the
+panel saying so in words: that the coach's terminal stopped and why, and
+that hiding the panel and showing it again (``Ctrl+` `` twice, or the coach
+chip twice) starts it again, where the coach picks up its last conversation
+unless `coach_resume` is off (`Term.lost_text`). The words are drawn in the
+panel's ink and the pill says `stopped` beside its coral dot. Showing the
+panel on a stopped terminal starts a new helper, reading `coach_agent` and
+`coach_resume` afresh, so the agent resumes as it does at a launch.
+`src/viz/Term.roc` is the only code that talks to the helper.
 
 The terminal runs the coach the athlete chose (`src/viz/Agent.roc`):
 

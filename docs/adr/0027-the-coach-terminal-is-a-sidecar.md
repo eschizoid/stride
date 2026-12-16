@@ -187,3 +187,24 @@ token or a keystroke only to the process that answers its challenge on the port 
 file names, so a program that takes another of the sixteen gains nothing. The launch
 argument changed shape, so the protocol moved to 4 (point 3), and a helper and window from
 releases on either side of the change refuse each other in words.
+
+## Update, 2026-12-16
+
+Point 5's idle exit ended the helper under a window that was still running (#1075). The
+window's requests ride its frames, and frames stop or slow for as long as the system pleases:
+a window minimized, covered or unfocused, an app macOS naps, a machine asleep, whose sleep
+macOS's monotonic clock counts. A window stopped outright for eight seconds came back to a
+helper that had exited and a panel that called the terminal stopped.
+
+Point 5 now reads: the helper lives as long as its window, and ends once its window has ended
+and no authenticated request has arrived for its idle time. Its window is the process that
+ran the launch, the launching process's parent, since the window's command call starts
+`stride-term` directly and waits for it. The helper watches that process for its end where
+each system reports one: a kernel event queue's `NOTE_EXIT` on macOS, a process descriptor
+(`pidfd_open`) on Linux, a process handle on Windows, where the launching process hands the
+window's pid to the helper's second process with the socket. Nothing outlives the window by
+more than the idle time, as before. A second window that reuses a helper through the session
+file keeps it running by its requests alone once the window that started it has ended. The
+launch and the routes are unchanged, so the protocol stays at 4. When a helper is lost anyway,
+killed or crashed, hiding the panel and showing it again starts a new one, and the panel says
+so in words.

@@ -12,6 +12,8 @@
 # - the agent is an npm install, which leaves a .cmd shim, and an argument
 #   holding `&` (the checkout path the first prompt names) reaches it whole,
 #   so cmd.exe never read it;
+# - the window suspended outright for longer than the helper's idle time,
+#   as a window the system stops drawing, keeps its helper;
 # - the helper and everything it started are gone, with the session file,
 #   once the window is.
 #
@@ -25,6 +27,17 @@
 # stand-in from a local folder.
 param([string]$Viz, [string]$Stride, [string]$Helper)
 $ErrorActionPreference = 'Stop'
+# suspends and resumes a process whole, every thread at once
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class StrideSuspend {
+  [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+  [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+  [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);
+  [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);
+}
+'@
 function Fail([string]$Why) { Write-Output "::error::$Why"; exit 1 }
 foreach ($f in $Viz, $Stride, $Helper) { if (-not (Test-Path -LiteralPath $f)) { Fail "viz-term-windows: no $f" } }
 $Viz = (Resolve-Path -LiteralPath $Viz).Path
@@ -122,6 +135,18 @@ function Invoke-Run([string]$Name, [string[]]$PathDirs, [bool]$DevBuild) {
   $tree = $kids + @($kids | ForEach-Object { $p = $_.ProcessId; Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $p } })
   if (-not ($tree | Where-Object { $_.Name -eq 'node.exe' })) { Fail "${Name}: no node.exe runs under the helper: $(($tree | ForEach-Object Name) -join ', ')" }
   if ($tree | Where-Object { $_.Name -eq 'cmd.exe' }) { Fail "${Name}: cmd.exe runs under the helper, so it read the agent's arguments" }
+
+  # the window suspended for 8 s, past the helper's idle time: the same
+  # helper still runs when it resumes
+  $h = [StrideSuspend]::OpenProcess(0x0800, $false, $win.Id)
+  if ($h -eq [IntPtr]::Zero) { Fail "${Name}: the window could not be opened to suspend it" }
+  [void][StrideSuspend]::NtSuspendProcess($h)
+  Start-Sleep -Seconds 8
+  $alive = [bool](Get-Process -Id $helperPid -ErrorAction SilentlyContinue)
+  [void][StrideSuspend]::NtResumeProcess($h)
+  [void][StrideSuspend]::CloseHandle($h)
+  if (-not $alive) { Fail "${Name}: the helper exited while its window was suspended for 8 s" }
+  if ([int]((Get-Content -Raw -LiteralPath $session).Trim().Split(' ')[3]) -ne $helperPid) { Fail "${Name}: the session file names another helper after the window's pause" }
 
   Stop-Process -Id $win.Id -Force
   $deadline = (Get-Date).AddSeconds(30)

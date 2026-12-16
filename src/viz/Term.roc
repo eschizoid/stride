@@ -137,8 +137,9 @@ Term :: [].{
 		}
 
 	# the terminal once a poll has answered: a new screen replaces the
-	# last, the same screen keeps it, and a lost helper stops the terminal;
-	# an answer that finds the terminal no longer live changes nothing
+	# last, the same screen keeps it, and a lost helper stops the terminal
+	# with what happened and how to start it again (lost_text); an answer
+	# that finds the terminal no longer live changes nothing
 	landed : Link, Answer -> Link
 	landed = |link, ans|
 		match link {
@@ -146,10 +147,21 @@ Term :: [].{
 				match ans {
 					Same => Live({ ..l, asking: Bool.False })
 					Fresh(g) => Live({ ..l, grid: g, asking: Bool.False })
-					Lost(why) => Gone(why)
+					Lost(why) => Gone(lost_text(why))
 				}
 			other => other
 		}
+
+	# What the panel says once the helper is lost: that the coach's
+	# terminal stopped and why, and that hiding and showing the panel
+	# starts it again (UpdateCoach.step!), where the agent picks up its last
+	# conversation unless config coach_resume is off (Agent.start_of).
+	lost_text : Str -> Str
+	lost_text = |why| {
+		said = Str.trim(why)
+		reason = if (Str.ends_with(said, ".")) Str.drop_suffix(said, ".") else said
+		"The coach's terminal stopped: ${reason}. Hide the panel and show it again (Ctrl+` or the coach button) to start it again; the coach picks up its last conversation unless coach_resume is off."
+	}
 
 	# a live terminal holding a screen with no helper behind it, whose empty
 	# token no helper takes, with the Command keyboard or the other: what
@@ -450,13 +462,14 @@ Term :: [].{
 		}
 
 	# How long a start waits for a helper running another program to exit.
-	# The helper exits once no authenticated request has reached it for its
-	# idle time and removes its session file; this window sends it none.
+	# The helper exits once the window that started it has ended and no
+	# authenticated request has reached it for its idle time, and removes
+	# its session file; this window sends it none.
 	wait_ms : U64
 	wait_ms = 10000
 
-	# why a helper running another program outlasted the wait: another
-	# window still polls it
+	# why a helper running another program outlasted the wait: the window
+	# that started it still runs, or another window still polls it
 	replace_text : Str
 	replace_text = "The coach terminal still runs another program for another Stride window. Close that window, then close and reopen the panel."
 
@@ -541,7 +554,7 @@ Term :: [].{
 				_ => "another"
 			}
 			named = if (theirs == "") "" else " (protocol ${theirs}; this window speaks ${protocol})"
-			Ok("127.0.0.1:${U64.to_str(port_first)} is held by ${age} stride-term from another stride release${named}. It exits shortly after the window that started it stops polling it: quit that Stride window, or end it with `${stop}`, then open the panel again.")
+			Ok("127.0.0.1:${U64.to_str(port_first)} is held by ${age} stride-term from another stride release${named}. It exits shortly after the window that started it quits: quit that Stride window, or end it with `${stop}`, then open the panel again.")
 		}
 
 	# Asks for the rows `scroll` names past generation `gen`. When the
@@ -553,7 +566,7 @@ Term :: [].{
 		ask = if (resized) 0 else gen
 		match send_twice!(io, request(s.port, grid_path(ask, scroll), s.token)) {
 			Ok(r) => answer_of(Response.status(r), Response.body(r))
-			Err(_) => Lost("stride-term stopped answering on 127.0.0.1:${U64.to_str(s.port)}")
+			Err(_) => Lost("stride-term no longer answers on 127.0.0.1:${U64.to_str(s.port)}")
 		}
 	}
 
@@ -678,7 +691,17 @@ expect {
 	Term.pollable(out).is_err() and Term.pollable(live).is_ok()
 		and Term.landed(out, Fresh(g)) == Live({ session: s, grid: g, asking: Bool.False, scroll: Bottom, shown: Bottom })
 		and Term.landed(Term.landed(out, Fresh(g)), Same) == Live({ session: s, grid: g, asking: Bool.False, scroll: Bottom, shown: Bottom })
-		and Term.landed(out, Lost("gone")) == Gone("gone")
+		and Term.landed(out, Lost("gone")) == Gone(Term.lost_text("gone"))
+}
+
+# a lost helper says what happened in words, the helper's sentence or the
+# window's, and how to start the terminal again, without a doubled stop
+expect {
+	t = Term.lost_text("stride-term no longer answers on 127.0.0.1:47821")
+	Str.starts_with(t, "The coach's terminal stopped: stride-term no longer answers on 127.0.0.1:47821. ")
+		and Str.contains(t, "Hide the panel and show it again (Ctrl+` or the coach button) to start it again")
+		and Str.contains(t, "picks up its last conversation unless coach_resume is off")
+		and Str.starts_with(Term.lost_text("stride-term: out of memory.\n"), "The coach's terminal stopped: stride-term: out of memory. Hide")
 }
 
 # The wheel and the page keys move the rows shown from the rows the

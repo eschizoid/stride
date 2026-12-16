@@ -27,6 +27,9 @@
 #   paste run as typed lines, and the same paste framed for a script that
 #   set bracketed paste; paste reads a file the window's third argument
 #   names, so no run touches the system's clipboard;
+# - a window stopped outright for longer than the helper's idle time, as
+#   one the system naps or a machine asleep, keeps its helper, and what it
+#   types after the pause reaches the shell through it;
 # - a window reopened with the coach at its narrowest reuses the helper
 #   and resizes its terminal, which `stty size` in the shell reports;
 # - with a capture directory, the window runs on the display and each
@@ -40,8 +43,10 @@
 #   ~/.stride/coach with the checkout's plugin and the first prompt, begins
 #   a new conversation and leaves the panel's marker, runs stride's doctor
 #   and summary, greets and hears a typed line; started again it resumes
-#   with `--continue` and the resume prompt; a resume it refuses for want
-#   of a conversation starts a new one and says why; and with coach_resume
+#   with `--continue` and the resume prompt; its helper killed under the
+#   window, hiding and showing the panel starts a new one where it resumes
+#   the same way; a resume it refuses for want of a conversation starts a
+#   new one and says why; and with coach_resume
 #   off it starts a new one; a stand-in `codex`, chosen and opened at once
 #   after Claude Code's window quits, waits out the helper still running
 #   Claude Code and starts a new one rather than reuse it, with the first
@@ -450,7 +455,29 @@ at() { echo $((o + $1)); }
 held=""; c=$(at 680); while [ "$c" -lt "$(at 740)" ]; do held="$held,$c:$backspace"; c=$((c + 1)); done
 keys="$o:$ctrl_tab,$(at 50):$enter~,$(at 100):$enter~,$(at 140):$left~,$(at 230):$backspace~,$(at 260):$enter~,$(at 330):$enter~,$(at 540):$ctrl_c,$(at 610):$enter~$held,$(at 770):$enter~,$(at 810):$paste_keys,$(at 840):$enter~,$(at 910):$enter~,$(at 1040):$paste_keys,$(at 1070):$enter~,$(at 1140):$enter~"
 text="$(text_at "$(at 30)" clear),$(text_at "$(at 70)" 'echo typed-é-中'),$(text_at "$(at 110)" 'echo helo'),$(text_at "$(at 170)" l),$(text_at "$(at 200)" X),$(text_at "$(at 300)" 'sleep 30 && echo slept'),$(text_at "$(at 580)" 'echo after-interrupt'),$(text_at "$(at 650)" 'echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),$(text_at "$(at 880)" "sh $work/bracket.sh"),$(text_at "$(at 1110)" 'echo all-typed')"
+# This window launches a helper of its own: the last window's has exited.
+waited=0
+while helper_running || [ -e "$session" ]; do
+  waited=$((waited + 1)); [ "$waited" -lt 40 ] || fail "the last window's helper still runs 20 s after it ended"
+  sleep 0.5
+done
 start_scripted "$keys" "$text"
+# A window whose frames stop for longer than the helper's idle time, as
+# they do while the system naps the window or the machine sleeps, keeps
+# its helper: the window is stopped outright for 8 s, and this suite
+# sends the helper nothing meanwhile. The keys are typed on the window's
+# cycles, which stop with it, so what it types after the pause reaches
+# the shell only through a terminal still live.
+waited=0
+until [ -s "$session" ]; do
+  waited=$((waited + 1)); [ "$waited" -lt 60 ] || fail "no session file within 30 s of the typing window's start"
+  sleep 0.5
+done
+paused_helper="$(cut -d' ' -f4 "$session")"
+kill -STOP "$pid"
+sleep 8
+kill -0 "$paused_helper" 2>/dev/null || { kill -CONT "$pid"; fail "the helper exited while its window was stopped for 8 s"; }
+kill -CONT "$pid"
 waited=0
 until grep -qx 'all-typed' "$work/screen.txt" 2>/dev/null; do
   waited=$((waited + 1)); [ "$waited" -lt 300 ] || { cat "$work/screen.txt" >&2; fail "the typed lines did not reach the shell within 150 s"; }
@@ -459,6 +486,8 @@ until grep -qx 'all-typed' "$work/screen.txt" 2>/dev/null; do
   grid >/dev/null && grid_text | sed 's/\.*$//' > "$work/screen.txt"
 done
 helper_pid="$(cut -d' ' -f4 "$session")"
+[ "$helper_pid" = "$paused_helper" ] || fail "the window typed through a new helper, $helper_pid, rather than the one it had before its pause, $paused_helper"
+ok "a window stopped for 8 s, past the helper's idle time, keeps its helper and types through it afterwards"
 # the screen's code points, one per cell, to find what the text grid
 # shows as dots
 od -An -v -tu1 -j28 "$work/grid.bin" | tr -s ' \n' '\n' | sed '/^$/d' | awk '{ i = (NR - 1) % 13; if (i < 4) cp += $1 * 256 ^ i; if (i == 3) { print cp; cp = 0 } }' > "$work/codepoints.txt"
@@ -639,6 +668,31 @@ ok "Claude Code started again in the coach directory resumes its last conversati
 capture "coach-agent-claude-resumed"
 stop_window
 await_gone "claude resumed"
+
+# A helper lost under a live window, killed here: hiding the panel and
+# showing it again (Ctrl+` twice, on cycles past the kill) starts a new
+# helper, where Claude Code resumes its last conversation. The panel opens
+# at launch from the window's own table, with the keyboard on the views.
+q "INSERT OR REPLACE INTO viz_state (key, value) VALUES ('coach_open', '1');"
+start_scripted "900:341+96,930:341+96" "99999:x"
+await_screen "coach-greeting from claude: doctor answered data, summary answered"
+lost_helper="$(cut -d' ' -f4 "$session")"
+[ "$(q "SELECT pane FROM viz_focus")" = views ] || fail "the panel was hidden before its helper was killed; the toggles' cycles came too soon"
+kill -9 "$lost_helper"
+waited=0
+until [ -s "$session" ] && [ "$(cut -d' ' -f4 "$session")" != "$lost_helper" ] && helper_running; do
+  waited=$((waited + 1)); [ "$waited" -lt 120 ] || fail "hiding and showing the panel did not start a new helper within 60 s of the last one's loss"
+  kill -0 "$pid" 2>/dev/null || fail "the window ended while its helper was lost"
+  sleep 0.5
+done
+await_screen "coach-greeting from claude: doctor answered data, summary answered"
+for want in 'conversation: resumed by continue' 'prompt: resume'; do
+  grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the helper started after a loss did not report '$want'"; }
+done
+ok "a helper killed under the window comes back when the panel is hidden and shown, and Claude Code resumes its last conversation"
+capture "coach-agent-claude-recovered"
+stop_window
+await_gone "claude recovered"
 
 # a resume Claude Code refuses, having no conversation there, starts a new
 # one, and the terminal says why
