@@ -697,12 +697,12 @@ shape_phone_runner() {
   series 2000 Run 40 2 12 NULL 0 NULL "(3.6 - i * 0.008) * 1.12" hard
   echo "UPDATE sess SET trn = 1 WHERE id BETWEEN 2000 AND 2099;"
   streams "id BETWEEN 2000 AND 2099" "dist moving cadence"
-  # a trail run and a virtual run every three weeks, each kept in a speed
-  # population of its own by its sport type: a trail on the phone's GPS at
-  # the road's effort and 15% slower for the ground, and a virtual run
-  # (Zwift's VirtualRun, a treadmill by its name) with a footpod's distance
-  # one sample a second, a twenty-minute effort as the treadmill runs are
-  series 2100 TrailRun 12 4 21 NULL 0 NULL "(3.6 - i * 0.006) * 0.85" mixed
+  # a trail run and a virtual run every three weeks, each a twenty-minute
+  # effort kept in a speed population of its own by its sport type: a trail
+  # on the phone's GPS at the road's effort and 15% slower for the ground,
+  # and a virtual run (Zwift's VirtualRun, a treadmill by its name) with a
+  # footpod's distance one sample a second
+  series 2100 TrailRun 12 4 21 NULL 0 NULL "(3.6 - i * 0.006) * 0.85" hard
   gps_streams "id BETWEEN 2100 AND 2199"
   series 2200 VirtualRun 12 9 21 NULL 0 NULL "(3.6 - i * 0.006) * 1.10" hard
   streams "id BETWEEN 2200 AND 2299" "dist moving cadence"
