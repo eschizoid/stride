@@ -269,6 +269,11 @@ DbCurve :: [].{
 		parse_fit(out, Str.starts_with(curve, Bus.pace_prefix))
 	}
 
+	# the setting an unbested session must be at, bound as `:set`, every
+	# setting at ""
+	unbested_at : Str
+	unbested_at = " AND (:set = '' OR ${Sports.session_setting_sql("a")} = :set)"
+
 	# The sessions of a pace curve's sport type that hold a recording and
 	# none of its ladder's bests: analyze read each one's stream and found
 	# no continuous stretch as long as the ladder's shortest rung, which a
@@ -278,7 +283,7 @@ DbCurve :: [].{
 	load_unbested! = |db, curve|
 		match Bus.curve_key(curve) {
 			Pace(sp) if curve != "" =>
-				match db.query!("SELECT CAST(COUNT(*) AS INTEGER) AS n FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = :sp AND COALESCE(a.distance, 0) > 0 AND EXISTS (SELECT 1 FROM streams s WHERE s.activity_id = a.id) AND (:set = '' OR ${Sports.session_setting_sql("a")} = :set) AND NOT EXISTS (SELECT 1 FROM activity_pace_ladder l WHERE l.activity_id = a.id)", [{ name: ":sp", value: String(sp) }, { name: ":set", value: String(Bus.curve_setting(curve)) }]) {
+				match db.query!("SELECT CAST(COUNT(*) AS INTEGER) AS n FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = :sp AND COALESCE(a.distance, 0) > 0 AND EXISTS (SELECT 1 FROM streams s WHERE s.activity_id = a.id) AND NOT EXISTS (SELECT 1 FROM activity_pace_ladder l WHERE l.activity_id = a.id)${unbested_at}", [{ name: ":sp", value: String(sp) }, { name: ":set", value: String(Bus.curve_setting(curve)) }]) {
 					Ok(rows) =>
 						match List.first(rows) {
 							Ok(r) => r.i64("n") ?? 0

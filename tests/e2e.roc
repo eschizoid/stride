@@ -10645,7 +10645,7 @@ b_cross_surface! = |ctx| {
 	# stands on must equal the unpivot's - a rung added to one and not the
 	# other fails here by name
 	prs_grep = "cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"WITH best AS[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//'"
-	prs_q = Str.trim(sh!("${prs_grep} | sed 's/[$][{]lad[.]val[}]/watts/g; s/[$][{]lad[.]view[}]/activity_power_ladder/g; s/[$][{]lad[.]keycol[}]/sport_family/g; s/[$][{]lad[.]rungs[}]/power_ladder_rungs/g' | sed \"s/:fam/'Ride'/\""))
+	prs_q = Str.trim(sh!("${prs_grep} | sed 's/[$][{]lad[.]val[}]/watts/g; s/[$][{]lad[.]view[}]/activity_power_ladder/g; s/[$][{]lad[.]keycol[}]/sport_family/g; s/[$][{]lad[.]rungs[}]/power_ladder_rungs/g; s/[$][{]set_sql[}]//g' | sed \"s/:fam/'Ride'/\""))
 	book = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(secs || ':' || w), '') FROM (${prs_q});"))
 	cli_book = strjq!(ctx, ["power-curve", "3650", "Ride"], "[.data.points[] | (.dur_s | tostring) + \":\" + ((.watts | round) | tostring)] | join(\",\")")
 	check!("the window's record-book query, read from its source, equals the CLI's all-time Ride curve at every rung (${book})", !Str.is_empty(prs_q) and !Str.is_empty(book) and book == cli_book)?
@@ -10660,7 +10660,7 @@ b_cross_surface! = |ctx| {
 	# the comparison, so the parity reads real rows whatever ran before
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,avg_hr) VALUES (9641,'Pace Ladder','Run','${ctx.today}T22:00:00Z',1800,8000,10,160);")
 	_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed) VALUES (9641,40.0,190.0,1800,1,4.6667,4.1667,4.0);")
-	pace_q = Str.trim(sh!("${prs_grep} | sed 's/[$][{]lad[.]val[}]/speed * 1000.0/g; s/[$][{]lad[.]view[}]/activity_pace_ladder/g; s/[$][{]lad[.]keycol[}]/sport_type/g; s/[$][{]lad[.]rungs[}]/pace_ladder_rungs/g' | sed \"s/:fam/'Run'/\""))
+	pace_q = Str.trim(sh!("${prs_grep} | sed 's/[$][{]lad[.]val[}]/speed * 1000.0/g; s/[$][{]lad[.]view[}]/activity_pace_ladder/g; s/[$][{]lad[.]keycol[}]/sport_type/g; s/[$][{]lad[.]rungs[}]/pace_ladder_rungs/g; s/[$][{]set_sql[}]//g' | sed \"s/:fam/'Run'/\""))
 	pace_book = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(secs || ':' || w), '') FROM (${pace_q}) WHERE w > 0;"))
 	cli_pace = strjq!(ctx, ["pace-curve", "3650", "Run"], "[.data.points[] | (.dur_s | tostring) + \":\" + ((.speed * 1000 | round) | tostring)] | join(\",\")")
 	check!("the window's record-book query over the speed ladder equals the CLI's all-time Run pace curve at every rung (${pace_book})", !Str.is_empty(pace_book) and pace_book == cli_pace)?
@@ -10678,7 +10678,7 @@ b_cross_surface! = |ctx| {
 	# to its time without heart rate; once its stream is stored it is a swim
 	# with no best, and once it holds a 5-minute best it is not
 	zw_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"WITH mondays\\(wk\\)[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//'"))
-	ub_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"SELECT CAST\\(COUNT\\(\\*\\) AS INTEGER\\) AS n FROM activities a JOIN activity_metrics m[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//' | sed \"s/:sp/'Swim'/\""))
+	ub_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"SELECT CAST\\(COUNT\\(\\*\\) AS INTEGER\\) AS n FROM activities a JOIN activity_metrics m[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//; s/[$][{][a-z_]*[}]//g' | sed \"s/:sp/'Swim'/\""))
 	week_sums! = || Str.trim(sql!(ctx.db, "SELECT COALESCE(SUM(secs), 0) || '|' || COALESCE(SUM(nohr), 0) FROM (${zw_q});"))
 	unbested! = || Str.trim(sql!(ctx.db, "SELECT n FROM (${ub_q});"))
 	zones_on = Str.trim(sql!(ctx.db, "SELECT zones_set FROM hr_zone_config;")) == "1"
