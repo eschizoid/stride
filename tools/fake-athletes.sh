@@ -62,6 +62,8 @@
 #                 sampled unevenly in coarse steps, with stops, some runs
 #                 holding a threshold block and some five repeats, and a
 #                 spell of easy runs alone longer than a threshold window;
+#                 treadmill runs with no heart rate, a trail run and a
+#                 virtual run every three weeks;
 #                 and walks, hikes and ski days the phone records too, with
 #                 distance, some with a chest strap's heart rate and the
 #                 rest with none
@@ -695,6 +697,15 @@ shape_phone_runner() {
   series 2000 Run 40 2 12 NULL 0 NULL "(3.6 - i * 0.008) * 1.12" hard
   echo "UPDATE sess SET trn = 1 WHERE id BETWEEN 2000 AND 2099;"
   streams "id BETWEEN 2000 AND 2099" "dist moving cadence"
+  # a trail run and a virtual run every three weeks, each kept in a speed
+  # population of its own by its sport type: a trail on the phone's GPS at
+  # the road's effort and 15% slower for the ground, and a virtual run
+  # (Zwift's VirtualRun, a treadmill by its name) with a footpod's distance
+  # one sample a second, a twenty-minute effort as the treadmill runs are
+  series 2100 TrailRun 12 4 21 NULL 0 NULL "(3.6 - i * 0.006) * 0.85" mixed
+  gps_streams "id BETWEEN 2100 AND 2199"
+  series 2200 VirtualRun 12 9 21 NULL 0 NULL "(3.6 - i * 0.006) * 1.10" hard
+  streams "id BETWEEN 2200 AND 2299" "dist moving cadence"
   # the same phone on walks, hikes and a winter of ski days, some with a
   # chest strap paired and the rest without. Strava's API reference lists
   # Walk, Hike and AlpineSki among its sport types; an activity recorded
@@ -1991,8 +2002,8 @@ EOF3
 # too; no run scored against a threshold speed above 0.95 of the best 20
 # minutes a run of its own population ever stored, so a treadmill never
 # raises the road's threshold nor the road a treadmill's; every treadmill
-# run without power that has a threshold in force scored on pace against
-# it; no row on the water carrying a threshold speed or a pace score; and
+# run without power that has a threshold in force, its own or the road's,
+# scored on pace against it; no row on the water carrying a threshold speed or a pace score; and
 # every row scored against an FTP no higher than 0.95 of the best 20-minute
 # power its own population ever stored (rows on the water, or every other
 # row), so oarlock watts and erg watts never share a MAX. Prints one line
@@ -2002,7 +2013,7 @@ indoor_check() {
 WITH r AS (
   SELECT a.id, a.sport_type AS sport,
          CASE WHEN a.sport_type IN ('VirtualRide', 'VirtualRun', 'VirtualRow') OR a.trainer IS 1 THEN 'indoor' WHEN a.trainer IS 0 THEN 'outdoor' ELSE 'unknown' END AS place,
-         a.moving_time AS mt, m.load_model AS model, COALESCE(m.threshold_pace_used, 0) AS thr, COALESCE(m.ftp_used, 0) AS ftp,
+         a.moving_time AS mt, m.load_model AS model, COALESCE(m.threshold_pace_used, 0) AS thr, COALESCE(m.pace_cross_used, 0) AS xthr, COALESCE(m.ftp_used, 0) AS ftp,
          COALESCE(m.best_20min_w, 0) AS b20w, COALESCE(m.best_20min_speed, 0) AS b20s, COALESCE(m.best_300s_speed, 0) AS b5s,
          MAX(COALESCE(m.best_300s_speed, 0), COALESCE(m.best_600s_speed, 0), COALESCE(m.best_20min_speed, 0),
              COALESCE(m.after_30min_300s_speed, 0), COALESCE(m.after_30min_1200s_speed, 0), COALESCE(m.after_60min_300s_speed, 0),
@@ -2012,7 +2023,7 @@ WITH r AS (
 c AS (SELECT *, CASE WHEN sport = 'Rowing' THEN place <> 'outdoor' WHEN sport IN ('VirtualRun', 'VirtualRow', 'Run') THEN 1 ELSE place <> 'indoor' END AS stores,
              sport = 'Rowing' AND place = 'outdoor' AS water,
              sport = 'Run' AND place = 'indoor' AS treadmill,
-             CASE WHEN sport = 'Run' AND place = 'indoor' THEN 'IndoorRun' ELSE sport END AS pop FROM r)
+             CASE WHEN sport = 'Run' AND place = 'indoor' THEN 'Run treadmill' ELSE sport END AS pop FROM r)
 SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || ', ' || place || '): a speed best of ' || printf('%.3f', any_speed) || ' m/s stored, though it stores none'
 FROM c WHERE NOT stores AND any_speed > 0
 UNION ALL
@@ -2023,7 +2034,7 @@ SELECT 'session ' || (c.id - (SELECT v FROM id_base)) || ' (' || c.sport || ', '
 FROM c WHERE c.sport IN ('Run', 'VirtualRun', 'TrailRun') AND c.thr > 0.95 * COALESCE((SELECT MAX(c2.b20s) FROM c c2 WHERE c2.pop = c.pop AND c2.stores), 0) * 1.001
 UNION ALL
 SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (treadmill): scored ' || model || ' with a threshold speed of ' || printf('%.3f', thr) || ' m/s in force'
-FROM c WHERE treadmill AND thr > 0 AND model NOT IN ('power_stream', 'weighted_watts', 'avg_watts', 'rtss')
+FROM c WHERE treadmill AND (thr > 0 OR xthr > 0) AND model NOT IN ('power_stream', 'weighted_watts', 'avg_watts', 'rtss', 'rtss_cross_setting')
 UNION ALL
 SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (on the water): scored ' || model || ' with a threshold speed of ' || printf('%.3f', thr) || ' m/s'
 FROM c WHERE water AND (thr <> 0 OR model = 'rtss')
@@ -2459,6 +2470,15 @@ $paced"
     [ "$rated" = "session_rpe/0,session_rpe/0" ] || fail "a rated run with no threshold pace does not score on its rating (load model/threshold: $rated)"
     unrated="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2>/dev/null | jq -r '.data.runs_without_threshold')"
     [ "$unrated" -gt 0 ] || fail "doctor counts no run unscored for want of a threshold pace ($unrated)"
+    # its virtual and trail runs keep curves of their own, by their sport
+    # types, a virtual run at the treadmill setting by its name
+    kept="$(HOME="$home" STRIDE_FORMAT=json "$cli" pace-curve 180 VirtualRun | jq -r '[.data.setting, (.data.points | length > 0)] | map(tostring) | join(",")'),$(HOME="$home" STRIDE_FORMAT=json "$cli" pace-curve 180 TrailRun | jq -r '[.data.setting, (.data.points | length > 0)] | map(tostring) | join(",")')"
+    [ "$kept" = "treadmill,true,outdoor,true" ] || fail "its virtual and trail runs do not keep curves of their own (setting, points: $kept)"
+    # its treadmill runs, with no heart rate and no threshold of their own,
+    # score against the road's, labelled, and none is left unscored while the
+    # road holds one
+    cross="$(sqlite3 "$db" "SELECT SUM(m.load_model = 'rtss_cross_setting') || '/' || SUM(m.load_model = 'none' AND COALESCE(m.pace_cross_used, 0) > 0) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Run' AND a.trainer = 1")"
+    case "$cross" in 0/*|*/[1-9]*) fail "its treadmill runs are not scored against the road's threshold where theirs is missing (cross-scored/unscored with one: $cross)" ;; esac
   fi
   # the midblock athlete's history opens mid-training (shape_midblock):
   # its fitness starts seeded, its form is not high modeled fatigue, and
@@ -2560,15 +2580,15 @@ $unlike"
     # her road curve over her last four weeks, all on the treadmill, holds
     # no best and says where her runs went, naming the curve that draws them
     run pace-curve 28 Run --json > "$fx/pace-road.json" 2> "$fx/pace-road.log" || fail "stride pace-curve 28 Run --json failed"
-    road="$(jq -r '.data | [.place, (.points | length), .other_place_sessions, (.split_note | test("on a treadmill") and test("stride pace-curve 28 IndoorRun"))] | map(tostring) | join(",")' "$fx/pace-road.json")"
+    road="$(jq -r '.data | [.setting, (.points | length), .other_place_sessions, (.split_note | test("on a treadmill") and test("stride pace-curve 28 Run treadmill"))] | map(tostring) | join(",")' "$fx/pace-road.json")"
     [ "$road" = "outdoor,0,8,true" ] || fail "her road curve over four weeks on the treadmill does not name the treadmill runs (place, points, across the split, named: $road)"
     # her treadmill curve holds her treadmill runs' bests, read between her
     # Smart recording's samples as her road runs' are, its efficiency and
     # its threshold reason her treadmill runs' alone: two weeks of them
     # against the two before, and none of them hard
-    run pace-curve 14 IndoorRun --json > "$fx/pace-tread.json" 2> "$fx/pace-tread.log" || fail "stride pace-curve 14 IndoorRun --json failed"
-    tread="$(jq -r '.data | [.sport, .place, (.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Read between a sparse recording")), .efficiency.known, .efficiency.place, .threshold_reason_code] | map(tostring) | join(",")' "$fx/pace-tread.json")"
-    [ "$tread" = "IndoorRun,indoor,true,true,true,indoor,none_hard" ] || fail "her treadmill curve is not her treadmill runs' (sport, place, spans read between samples, sentence, efficiency known, its place, threshold reason: $tread)"
+    run pace-curve 14 Run treadmill --json > "$fx/pace-tread.json" 2> "$fx/pace-tread.log" || fail "stride pace-curve 14 Run treadmill --json failed"
+    tread="$(jq -r '.data | [.sport, .setting, (.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Read between a sparse recording")), .efficiency.known, .efficiency.place, .threshold_reason_code] | map(tostring) | join(",")' "$fx/pace-tread.json")"
+    [ "$tread" = "Run,treadmill,true,true,true,indoor,none_hard" ] || fail "her treadmill curve is not her treadmill runs' (sport, place, spans read between samples, sentence, efficiency known, its place, threshold reason: $tread)"
     # her road curve over 90 days is her road runs' alone: its 20 minutes
     # are the fastest a road run of hers stored in that window
     run pace-curve 90 Run --json > "$fx/pace-road90.json" 2> "$fx/pace-road90.log" || fail "stride pace-curve 90 Run --json failed"
@@ -2578,8 +2598,8 @@ $unlike"
     # doctor gives her treadmill runs a threshold row of their own, judged
     # by her heart rate and none hard, beside running's
     run doctor --json > "$fx/doctor.json" 2> "$fx/doctor.log" || fail "stride doctor --json failed"
-    rows="$(jq -r '[.data.areas[] | select(.area == "THRESHOLDS") | .items[] | select(.label == "running" or .label == "indoor running") | "\(.label):\(.reason_code)"] | join(",")' "$fx/doctor.json")"
-    [ "$rows" = "running:none_hard,indoor running:none_hard" ] || fail "doctor's running rows read '$rows', not running and indoor running, each none_hard"
+    rows="$(jq -r '[.data.areas[] | select(.area == "THRESHOLDS") | .items[] | select(.label == "running" or .label == "treadmill running") | "\(.label):\(.reason_code)"] | join(",")' "$fx/doctor.json")"
+    [ "$rows" = "running:none_hard,treadmill running:none_hard" ] || fail "doctor's running rows read '$rows', not running and treadmill running, each none_hard"
   fi
   # The work share reads sessions of working and resting with no threshold
   # in force: the beginner's run/walks above, and the easy swimmer's swims,

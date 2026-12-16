@@ -9082,13 +9082,15 @@ b_indoor! = |ctx| {
 	_ = gate_session!(run.db, 9702, "Run", "2026-03-04", 0, 3, 0)
 	_ = gate_session!(run.db, 9705, "Run", "2026-03-01", 0, 2, 0)
 	_ = gate_session!(run.db, 9706, "Run", "2026-03-03", 0, 2, 0)
+	_ = gate_session!(run.db, 9707, "Run", "2026-03-05", 0, 2, 0)
 	_ = gate_session!(run.db, 9703, "Run", "2026-03-06", 0, 4, 0)
 	_ = flag!(run.db, "9698, 9699, 9701, 9702", "0")
-	_ = flag!(run.db, "9703, 9705, 9706", "1")
+	_ = flag!(run.db, "9703, 9705, 9706, 9707", "1")
 	_ = stride!(ctx.bin, run.home, ["analyze"])
 	check!("a treadmill run stores its speed best for the treadmill runs (${val!(run.db, "ROUND(best_20min_speed, 3)", 9703)})", val!(run.db, "ROUND(best_20min_speed, 3)", 9703) == "4.0" and val!(run.db, "ROUND(best_300s_speed, 3)", 9703) == "4.0")?
 	check!("...is scored on pace against the threshold the treadmill runs set (${val!(run.db, "ROUND(threshold_pace_used, 3)", 9703)})", val!(run.db, "ROUND(threshold_pace_used, 3)", 9703) == "3.8" and val!(run.db, "load_model", 9703) == "rtss")?
 	check!("...and the road runs keep the threshold their own bests set (${val!(run.db, "ROUND(threshold_pace_used, 3)", 9702)})", val!(run.db, "ROUND(threshold_pace_used, 3)", 9702) == "2.85")?
+	check!("a treadmill run whose own runs set no threshold yet is scored against the road's, labelled, rather than left unscored (${val!(run.db, "load_model", 9707)}, own ${val!(run.db, "ROUND(threshold_pace_used, 3)", 9707)}, road ${val!(run.db, "ROUND(pace_cross_used, 3)", 9707)})", val!(run.db, "load_model", 9707) == "rtss_cross_setting" and val!(run.db, "ROUND(threshold_pace_used, 3)", 9707) == "0.0" and val!(run.db, "ROUND(pace_cross_used, 3)", 9707) == "2.85")?
 	_ = gate_session!(run.db, 9704, "Run", "2026-03-08", 0, 4, 0)
 	_ = stride!(ctx.bin, run.home, ["analyze"])
 	check!("a run listed without the indoor flag keeps its speed best, and it sets the road threshold (${val!(run.db, "ROUND(threshold_pace_used, 3)", 9704)})", val!(run.db, "ROUND(best_20min_speed, 3)", 9704) == "4.0" and val!(run.db, "ROUND(threshold_pace_used, 3)", 9704) == "3.8")?
@@ -9106,8 +9108,8 @@ b_indoor! = |ctx| {
 	# runs, and the road curve no longer holds its best
 	_ = flag!(run.db, "9704", "1")
 	_ = stride!(ctx.bin, run.home, ["analyze"])
-	top! = |sport| strjq!({ ..ctx, home: run.home }, ["pace-curve", "400", sport], "[.data.points[] | select(.dur_s == 1200) | .speed] | map(tostring) | join(\",\")")
-	check!("...a flag filled in later moves it to the treadmill runs on the next analyze (${val!(run.db, "ROUND(threshold_pace_used, 3)", 9704)}, road ${top!("Run")}, treadmill ${top!("IndoorRun")})", val!(run.db, "ROUND(best_20min_speed, 3)", 9704) == "4.0" and val!(run.db, "ROUND(threshold_pace_used, 3)", 9704) == "5.0" and top!("Run") == "3" and top!("IndoorRun") == "4")?
+	top! = |setting| strjq!({ ..ctx, home: run.home }, ["pace-curve", "400", "Run", setting], "[.data.points[] | select(.dur_s == 1200) | .speed] | map(tostring) | join(\",\")")
+	check!("...a flag filled in later moves it to the treadmill runs on the next analyze (${val!(run.db, "ROUND(threshold_pace_used, 3)", 9704)}, road ${top!("outdoor")}, treadmill ${top!("treadmill")})", val!(run.db, "ROUND(best_20min_speed, 3)", 9704) == "4.0" and val!(run.db, "ROUND(threshold_pace_used, 3)", 9704) == "5.0" and top!("outdoor") == "3" and top!("treadmill") == "4")?
 	_ = sh!("rm -rf '${run.home}'")
 	# ── every block of a speed curve reads one population: road runs at 3 m/s
 	# and treadmill runs at 4 m/s, each with heart rate under zone 3 that
@@ -9124,20 +9126,20 @@ b_indoor! = |ctx| {
 	_ = flag!(split.db, "9745, 9746, 9747, 9748", "1")
 	_ = stride!(ctx.bin, split.home, ["analyze"])
 	_ = sql!(split.db, "UPDATE activity_metrics SET after_30min_1200s_speed = 2.9 WHERE activity_id = 9744; UPDATE activity_metrics SET after_30min_1200s_speed = 3.9 WHERE activity_id = 9748;")
-	blocks = "[.data.sport, .data.place, (.data.points[] | select(.dur_s == 1200) | .speed), .data.threshold_reason_code, (.data.threshold_reason | test(\"5:33\")), (.data.threshold_reason | test(\"4:10\")), .data.efficiency.place, (.data.efficiency.early * 100 | round), .data.bests_effort.now.sessions, (.data.durability[] | select(.threshold_s == 1800 and .dur_s == 1200) | .after_speed), .data.other_place_sessions, .data.split_note] | map(tostring) | join(\"|\")"
+	blocks = "[.data.sport, .data.setting, (.data.points[] | select(.dur_s == 1200) | .speed), .data.threshold_reason_code, (.data.threshold_reason | test(\"5:33\")), (.data.threshold_reason | test(\"4:10\")), .data.efficiency.place, (.data.efficiency.early * 100 | round), .data.bests_effort.now.sessions, (.data.durability[] | select(.threshold_s == 1800 and .dur_s == 1200) | .after_speed), .data.other_place_sessions, .data.split_note] | map(tostring) | join(\"|\")"
 	road = strjq!(sctx, ["pace-curve", "30", "Run"], blocks)
-	tread = strjq!(sctx, ["pace-curve", "30", "IndoorRun"], blocks)
+	tread = strjq!(sctx, ["pace-curve", "30", "Run", "treadmill"], blocks)
 	check!("the road runs' curve reads the road runs in every block (${road})", road == "Run|outdoor|3|none_hard|true|false||129|2|2.9|2|")?
-	check!("...and the treadmill runs' curve the treadmill runs in every block (${tread})", tread == "IndoorRun|indoor|4|none_hard|false|true|indoor|160|2|3.9|2|")?
+	check!("...and the treadmill runs' curve the treadmill runs in every block (${tread})", tread == "Run|treadmill|4|none_hard|false|true|indoor|160|2|3.9|2|")?
 	conforms! = |schema, args| Str.trim(sh!("HOME='${split.home}' STRIDE_FORMAT=json '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
-	check!("...both conforming to their schema", conforms!("pace_curve", "pace-curve 30 Run") and conforms!("pace_curve", "pace-curve 30 IndoorRun"))?
+	check!("...both conforming to their schema", conforms!("pace_curve", "pace-curve 30 Run") and conforms!("pace_curve", "pace-curve 30 Run treadmill"))?
 	empty_road = strjq!(sctx, ["pace-curve", "10", "Run"], "[(.data.points | length), .data.other_place_sessions, .data.split_note] | map(tostring) | join(\"|\")")
-	check!("a window whose runs were all on the treadmill says so on the road curve and names the curve that draws them (${empty_road})", empty_road == "0|1|the last 10 days hold 1 run with a pace best, on a treadmill, whose pace stride keeps apart from the road's, so the outdoor curve has none; `stride pace-curve 10 IndoorRun` draws theirs" and Str.contains(stride_human!(ctx.bin, split.home, ["pace-curve", "10", "Run"]), "so the outdoor curve has none"))?
+	check!("a window whose runs were all on the treadmill says so on the road curve and names the curve that draws them (${empty_road})", empty_road == "0|1|the last 10 days hold 1 session with a pace best, on a treadmill, whose pace stride keeps apart, so the running curve has none; `stride pace-curve 10 Run treadmill` draws theirs" and Str.contains(stride_human!(ctx.bin, split.home, ["pace-curve", "10", "Run"]), "so the running curve has none"))?
 	rows! = || strjq!(sctx, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .items[] | \"\\(.label):\\(.reason_code)\"] | join(\",\")")
-	check!("doctor gives the treadmill runs a threshold row of their own beside running's (${rows!()})", rows!() == "running:none_hard,indoor running:none_hard" and conforms!("doctor", "doctor"))?
+	check!("doctor gives the treadmill runs a threshold row of their own beside running's (${rows!()})", rows!() == "running:none_hard,treadmill running:none_hard" and conforms!("doctor", "doctor"))?
 	_ = sql!(split.db, "UPDATE activities SET start_local = date('now', '-100 days') || 'T09:00:00Z' WHERE id IN (9741, 9742, 9743, 9744);")
 	_ = stride!(ctx.bin, split.home, ["analyze"])
-	check!("...and once every run of its 60 days is on the treadmill, running's row names the split (${rows!()})", rows!() == "running:other_place,indoor running:none_hard" and strjq!(sctx, ["pace-curve", "30", "Run"], ".data.threshold_reason_code") == "other_place")?
+	check!("...and once every run of its 60 days is on the treadmill, running's row names the split (${rows!()})", rows!() == "running:other_place,treadmill running:none_hard" and strjq!(sctx, ["pace-curve", "30", "Run"], ".data.threshold_reason_code") == "other_place")?
 	_ = sh!("rm -rf '${split.home}'")
 	# ── rows: erg rows at 240 W with a 4 m/s distance, rows on the water at
 	# 200 W on their oarlocks with a 3 m/s distance, and a row listed without
@@ -11996,15 +11998,16 @@ b_migration! = |ctx| {
 	_ = stride!(ctx.bin, v76home, ["config", "get", "timezone"])
 	check!("migrating a v76 database adds the start of fitness and the family view that reads it", Str.trim(sql!(v76db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name = 'load_start') || '/' || (SELECT COUNT(*) FROM sqlite_master WHERE name = 'monthly_family_fitness' AND sql LIKE '%load_start%') || '/' || (SELECT COUNT(*) FROM load_start) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/1/0/78")?
 	_ = sh!("rm -rf '${v76home}'")
-	# v78 keys the treadmill runs' rows of the pace ladder by their own
-	# population: a v77 database whose view keyed them by sport type reads a
-	# treadmill run's best under IndoorRun once migrated
+	# v78 gives every row of the ladder views its setting and every metrics
+	# row the other setting's threshold it may be scored from: a v77
+	# database reads a treadmill run's best at the treadmill setting once
+	# migrated
 	v77home = Str.trim(sh!("mktemp -d"))
 	v77db = "${v77home}/.stride/db.sqlite"
 	_ = stride!(ctx.bin, v77home, ["init"])
-	_ = sql!(v77db, "DROP VIEW activity_pace_ladder; CREATE VIEW activity_pace_ladder AS SELECT a.id AS activity_id, a.start_local AS start_local, a.sport_type AS sport_type, '20min' AS rung, 1200 AS secs, m.best_20min_speed AS speed FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_20min_speed, 0) > 0; INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,trainer) VALUES (9881,'treadmill','Run','2026-05-04T08:00:00Z',1500,4500,1); INSERT INTO activity_metrics (activity_id, best_20min_speed) VALUES (9881, 3.0); PRAGMA user_version = 77;")
+	_ = sql!(v77db, "DROP VIEW activity_pace_ladder; ALTER TABLE activity_metrics DROP COLUMN pace_cross_used; CREATE VIEW activity_pace_ladder AS SELECT a.id AS activity_id, a.start_local AS start_local, a.sport_type AS sport_type, '20min' AS rung, 1200 AS secs, m.best_20min_speed AS speed FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_20min_speed, 0) > 0; INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,trainer) VALUES (9881,'treadmill','Run','2026-05-04T08:00:00Z',1500,4500,1); INSERT INTO activity_metrics (activity_id, best_20min_speed) VALUES (9881, 3.0); PRAGMA user_version = 77;")
 	_ = stride!(ctx.bin, v77home, ["config", "get", "timezone"])
-	check!("migrating a v77 database keys a treadmill run's pace best by the treadmill runs' population", Str.trim(sql!(v77db, "SELECT (SELECT group_concat(sport_type) FROM activity_pace_ladder WHERE activity_id = 9881) || '/' || (SELECT user_version FROM pragma_user_version);")) == "IndoorRun/78")?
+	check!("migrating a v77 database keys a treadmill run's pace best by its setting", Str.trim(sql!(v77db, "SELECT (SELECT group_concat(setting) FROM activity_pace_ladder WHERE activity_id = 9881) || '/' || (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'pace_cross_used') || '/' || (SELECT user_version FROM pragma_user_version);")) == "treadmill/1/78")?
 	_ = sh!("rm -rf '${v77home}'")
 	# A history that opens mid-training: an hour of lifting rated 5 every day
 	# for six weeks through today, 50 load a day from its first day. Fitness
