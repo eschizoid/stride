@@ -328,6 +328,21 @@ Scoring :: [].{
 		}
 	}
 
+	# The ladder for a session whose own pace population holds no threshold
+	# speed while its cross population's (`cross`, above 0) does. The
+	# cross-setting pace rung sits below heart rate, since the two settings
+	# read pace differently and heart rate reads the session itself: a
+	# session with usable heart rate scores from it, and only one without
+	# falls to its pace against the other setting's threshold, labelled
+	# cross_setting_load_model. Every other rung keeps its place.
+	cross_setting_ladder = |input, cross| {
+		own = tss_ladder({ ..input, threshold_speed: 0.0 })
+		if (List.contains(hr_load_models, own.model)) own else {
+			across = tss_ladder({ ..input, threshold_speed: cross })
+			if (across.model == "rtss") { ..across, model: cross_setting_load_model } else across
+		}
+	}
+
 	# The heart-rate rung's name for a session with `zone_seconds` of heart
 	# rate attributed to zones: time in zones when there is any, else its
 	# average heart rate placed in one zone.
@@ -376,9 +391,10 @@ Scoring :: [].{
 	erg_load_model : Str
 	erg_load_model = "erg_pace"
 
-	# the label of a session scored on its pace against the threshold the other
-	# setting of its sport type sets, its own setting having none (a treadmill
-	# run against the road's, an open-water swim against the pool's): an
+	# the label of a session scored on its pace against the threshold its
+	# family sets at the other setting, its own population having none and
+	# the session no usable heart rate (cross_setting_ladder: a treadmill run
+	# against the road's, an open-water swim against the pool's): an
 	# approximation, since the two settings read pace differently
 	cross_setting_load_model : Str
 	cross_setting_load_model = "rtss_cross_setting"
@@ -1885,3 +1901,12 @@ expect {
 # a rating
 expect Scoring.strava_rating(-1) == { rpe: Err(Missing), prefer: Bool.False }
 expect Scoring.strava_rating(60 * 4 + 2) == { rpe: Ok(6.0), prefer: Bool.True } and Scoring.strava_rating(75 * 4 + 1) == { rpe: Ok(7.5), prefer: Bool.False } and Scoring.strava_rating(30 * 4) == { rpe: Ok(3.0), prefer: Bool.False }
+
+# a session scored across settings: usable heart rate scores it, and only a
+# session without falls to its pace against the other setting's threshold
+expect {
+	base = { ..Scoring.ladder_base, sport_type: "Run", ngp: Ok(3.0) }
+	with_hr = Scoring.cross_setting_ladder({ ..base, zones: { ..Scoring.test_zeroz, z2: 3600 } }, 3.0)
+	without = Scoring.cross_setting_ladder(base, 3.0)
+	with_hr.model == "hr_zones" and without.model == "rtss_cross_setting" and (without.tss - Scoring.tss_ladder({ ..base, threshold_speed: 3.0 }).tss).abs() < 0.001
+}
