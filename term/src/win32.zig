@@ -98,6 +98,7 @@ pub const WSAPROTOCOL_INFOW = extern struct { bytes: [628]u8 align(4) = undefine
 pub const CREATE_NEW_PROCESS_GROUP: DWORD = 0x00000200;
 pub const CREATE_UNICODE_ENVIRONMENT: DWORD = 0x00000400;
 pub const DETACHED_PROCESS: DWORD = 0x00000008;
+pub const CREATE_NO_WINDOW: DWORD = 0x08000000;
 pub const CREATE_SUSPENDED: DWORD = 0x00000004;
 pub const JobObjectExtendedLimitInformation: c_int = 9;
 pub const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: DWORD = 0x00002000;
@@ -194,6 +195,7 @@ pub extern "kernel32" fn GetExitCodeProcess(h: HANDLE, code: *DWORD) callconv(.w
 pub extern "kernel32" fn TerminateProcess(h: HANDLE, code: u32) callconv(.winapi) BOOL;
 pub extern "kernel32" fn OpenProcess(access: DWORD, inherit: BOOL, pid: DWORD) callconv(.winapi) ?HANDLE;
 pub extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) DWORD;
+pub extern "kernel32" fn GetCurrentProcess() callconv(.winapi) HANDLE;
 pub extern "kernel32" fn ExitProcess(code: u32) callconv(.winapi) noreturn;
 pub extern "kernel32" fn Sleep(ms: DWORD) callconv(.winapi) void;
 pub extern "kernel32" fn QueryPerformanceCounter(count: *i64) callconv(.winapi) BOOL;
@@ -224,7 +226,8 @@ pub extern "kernel32" fn GetConsoleMode(h: HANDLE, mode: *DWORD) callconv(.winap
 pub extern "kernel32" fn SetConsoleMode(h: HANDLE, mode: DWORD) callconv(.winapi) BOOL;
 pub extern "kernel32" fn GetConsoleScreenBufferInfo(h: HANDLE, info: *CONSOLE_SCREEN_BUFFER_INFO) callconv(.winapi) BOOL;
 
-/// `PROCESS_BASIC_INFORMATION`, of which only the PEB's address is read.
+/// `PROCESS_BASIC_INFORMATION`: the PEB's address, and the pid of the
+/// process that started this one.
 pub const ProcessBasicInformation = extern struct {
     exit_status: i32,
     peb: usize,

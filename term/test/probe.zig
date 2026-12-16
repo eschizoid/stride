@@ -16,8 +16,15 @@
 //!   probe tree <file>    start `probe hold` with no console, as an agent
 //!                        starts node, write its pid to <file>, then as sleep
 //!   probe hold           wait for ever, holding no console
+//!   probe window <path> <program> [args...]
+//!                        stand in for the window: run the program to
+//!                        completion, write its standard output and error
+//!                        to <path>.out and <path>.err and then its exit
+//!                        code to <path>.status, then wait for a minute,
+//!                        or until it is ended
 const std = @import("std");
 const w = @import("win32");
+const cmdline = @import("cmdline");
 
 /// A one-pixel RGB image in the Kitty graphics protocol between two
 /// brackets; the driver's POSIX script prints the same bytes.
@@ -62,10 +69,75 @@ fn env(name: []const u8, buf: []u8) []const u8 {
     return buf[0..len];
 }
 
+fn readAll(a: std.mem.Allocator, h: w.HANDLE) []u8 {
+    var list: std.ArrayList(u8) = .empty;
+    var buf: [4096]u8 = undefined;
+    while (true) {
+        var got: w.DWORD = 0;
+        if (w.ReadFile(h, &buf, buf.len, &got, null) == 0 or got == 0) break;
+        list.appendSlice(a, buf[0..got]) catch w.ExitProcess(2);
+    }
+    return list.items;
+}
+
+/// Writes `bytes` to `path`, through a file beside it renamed into place,
+/// so a reader sees all of it or none.
+fn writeWhole(a: std.mem.Allocator, path: []const u8, bytes: []const u8) void {
+    const tmp = std.fmt.allocPrint(a, "{s}.tmp", .{path}) catch w.ExitProcess(2);
+    const wtmp = w.wide(a, tmp) catch w.ExitProcess(2);
+    const wpath = w.wide(a, path) catch w.ExitProcess(2);
+    const h = w.CreateFileW(wtmp, w.GENERIC_WRITE, 0, null, w.CREATE_NEW, w.FILE_ATTRIBUTE_NORMAL, null);
+    if (h == w.invalid_handle) w.ExitProcess(3);
+    w.writeAll(h, bytes);
+    _ = w.CloseHandle(h);
+    if (w.MoveFileExW(wtmp, wpath, w.MOVEFILE_REPLACE_EXISTING) == 0) w.ExitProcess(3);
+}
+
+/// The `window` mode: the program runs as this process's child, with its
+/// two output streams on pipes this process reads to their end.
+fn standIn(a: std.mem.Allocator, base: []const u8, program: []const []const u8) noreturn {
+    const inheritable: w.SECURITY_ATTRIBUTES = .{ .bInheritHandle = 1 };
+    var out_r: w.HANDLE = undefined;
+    var out_w: w.HANDLE = undefined;
+    var err_r: w.HANDLE = undefined;
+    var err_w: w.HANDLE = undefined;
+    if (w.CreatePipe(&out_r, &out_w, &inheritable, 0) == 0) w.ExitProcess(3);
+    if (w.CreatePipe(&err_r, &err_w, &inheritable, 0) == 0) w.ExitProcess(3);
+    _ = w.SetHandleInformation(out_r, w.HANDLE_FLAG_INHERIT, 0);
+    _ = w.SetHandleInformation(err_r, w.HANDLE_FLAG_INHERIT, 0);
+    const line = cmdline.join(a, program) catch w.ExitProcess(2);
+    const wline = w.wide(a, line) catch w.ExitProcess(2);
+    var si: w.STARTUPINFOW = .{ .cb = @sizeOf(w.STARTUPINFOW), .dwFlags = w.STARTF_USESTDHANDLES, .hStdOutput = out_w, .hStdError = err_w };
+    var pi: w.PROCESS_INFORMATION = undefined;
+    // This process has no console, so the program is given one that draws
+    // no window.
+    const started = w.CreateProcessW(null, wline, null, null, 1, w.CREATE_NO_WINDOW, null, null, &si, &pi);
+    _ = w.CloseHandle(out_w);
+    _ = w.CloseHandle(err_w);
+    if (started == 0) w.ExitProcess(3);
+    _ = w.CloseHandle(pi.hThread);
+    const out_bytes = readAll(a, out_r);
+    const err_bytes = readAll(a, err_r);
+    _ = w.WaitForSingleObject(pi.hProcess, w.INFINITE);
+    var code: w.DWORD = 0;
+    _ = w.GetExitCodeProcess(pi.hProcess, &code);
+    var text: [16]u8 = undefined;
+    writeWhole(a, std.fmt.allocPrint(a, "{s}.out", .{base}) catch w.ExitProcess(2), out_bytes);
+    writeWhole(a, std.fmt.allocPrint(a, "{s}.err", .{base}) catch w.ExitProcess(2), err_bytes);
+    writeWhole(a, std.fmt.allocPrint(a, "{s}.status", .{base}) catch w.ExitProcess(2), std.fmt.bufPrint(&text, "{d}", .{@as(u8, @truncate(code))}) catch unreachable);
+    w.Sleep(60_000);
+    w.ExitProcess(0);
+}
+
 pub fn main(init: std.process.Init.Minimal) void {
     const args = init.args.toSlice(std.heap.page_allocator) catch w.ExitProcess(2);
     if (args.len < 2) w.ExitProcess(2);
     const mode = args[1];
+    if (std.mem.eql(u8, mode, "window") and args.len >= 4) {
+        const program = std.heap.page_allocator.alloc([]const u8, args.len - 3) catch w.ExitProcess(2);
+        for (args[3..], program) |arg, *slot| slot.* = arg;
+        standIn(std.heap.page_allocator, args[2], program);
+    }
 
     // Escape sequences are the console's to interpret only when asked.
     if (w.GetStdHandle(w.STD_OUTPUT_HANDLE)) |h| {

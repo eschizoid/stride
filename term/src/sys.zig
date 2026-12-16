@@ -55,6 +55,7 @@ pub const TIOCSWINSZ: c_ulong = if (os == .macos) 0x80087467 else 0x5414;
 pub const CLOCK_MONOTONIC: c_int = if (os == .macos) 6 else 1;
 
 pub const EINTR = 4;
+pub const ESRCH = 3;
 pub const EADDRINUSE: c_int = if (os == .macos) 48 else 98;
 pub const ECONNREFUSED: c_int = if (os == .macos) 61 else 111;
 
@@ -96,6 +97,7 @@ pub extern "c" fn waitpid(pid: pid_t, status: *c_int, options: c_int) pid_t;
 pub extern "c" fn fork() pid_t;
 pub extern "c" fn setsid() pid_t;
 pub extern "c" fn getpid() pid_t;
+pub extern "c" fn getppid() pid_t;
 pub extern "c" fn dup2(a: fd_t, b: fd_t) c_int;
 pub extern "c" fn pipe(fds: *[2]fd_t) c_int;
 pub extern "c" fn fcntl(fd: fd_t, cmd: c_int, ...) c_int;
@@ -136,6 +138,21 @@ pub extern "c" fn mkdtemp(template: [*:0]u8) ?[*:0]u8;
 pub extern "c" fn rmdir(path: [*:0]const u8) c_int;
 pub extern "c" fn access(path: [*:0]const u8, mode: c_int) c_int;
 pub extern "c" fn shutdown(fd: fd_t, how: c_int) c_int;
+
+/// macOS's kernel event queue, which reports a process's exit
+/// (EVFILT_PROC with NOTE_EXIT); Linux has none.
+pub const Kevent = extern struct { ident: usize, filter: i16, flags: u16, fflags: u32, data: isize, udata: ?*anyopaque };
+pub const EVFILT_PROC: i16 = -5;
+pub const EV_ADD: u16 = 0x0001;
+pub const NOTE_EXIT: u32 = 0x80000000;
+pub extern "c" fn kqueue() c_int;
+pub extern "c" fn kevent(kq: c_int, changes: ?[*]const Kevent, nchanges: c_int, events: ?[*]Kevent, nevents: c_int, timeout: ?*const Timespec) c_int;
+
+/// Linux's descriptor for a process, readable once the process has ended
+/// (`pidfd_open`, through `syscall`, since glibc wraps it only from 2.36);
+/// macOS has none. The number is the same on every Linux architecture.
+pub const SYS_pidfd_open: c_long = 434;
+pub extern "c" fn syscall(number: c_long, ...) c_long;
 
 pub fn errno() c_int {
     return std.c._errno().*;

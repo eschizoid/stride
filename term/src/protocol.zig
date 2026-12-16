@@ -38,10 +38,24 @@
 //! terminal, not to the rows asked for.
 //!
 //! A request in another protocol version gets 409 and a sentence naming
-//! both versions; a missing or wrong token gets 401. Only an authenticated
-//! request counts as a heartbeat: the helper exits when none has arrived
-//! for `idle_ms_default`, so a window that quits or crashes leaves nothing
-//! running.
+//! both versions; a missing or wrong token gets 401.
+//!
+//! The helper lives as long as its window, however long the window goes
+//! without a request, and ends soon after it. Its window is the process
+//! that ran the launch: the window's command call starts this executable
+//! directly and waits for it, so that process is the launching process's
+//! parent, and the helper watches it for its end (on macOS a kernel event,
+//! on Linux a process descriptor, on Windows a process handle). A window's
+//! requests ride its frames, and frames stop or slow for as long as the
+//! system pleases: a window minimized, covered or unfocused, an app the
+//! system naps, a machine asleep, whose sleep a monotonic clock may count.
+//! None of that ends the window, so none of it ends the helper. The helper
+//! exits once its window has ended and no authenticated request has
+//! arrived for `idle_ms_default`, so a window that quits or crashes leaves
+//! nothing running once that time has passed. Only an authenticated
+//! request counts as a heartbeat, which keeps the helper running for a
+//! second window that reuses it through the session file once the first
+//! has ended.
 //!
 //! The challenge lets a window confirm that the process on the port holds
 //! the token before it sends the token or a keystroke there: it sends a
@@ -57,6 +71,7 @@ pub const version_header = "Stride-Term-Protocol";
 pub const token_env = "STRIDE_TERM_TOKEN";
 
 /// Shortens the idle exit for tests; it can only lower `idle_ms_default`.
+/// The idle time counts only once the window has ended.
 pub const idle_env = "STRIDE_TERM_IDLE_MS";
 pub const idle_ms_default: u64 = 5000;
 
@@ -263,7 +278,7 @@ pub fn launchMismatchMessage(buf: []u8, window: []const u8) []const u8 {
 
 pub fn requestMismatchMessage(buf: []u8, window: ?[]const u8) []const u8 {
     if (window) |w| {
-        return std.fmt.bufPrint(buf, "stride-term speaks protocol {d} and this request speaks protocol {s}: the window and the running stride-term come from different stride releases. Close the window; stride-term exits {d} seconds after its last request, and the next window starts its own.\n", .{ version, w, idle_ms_default / 1000 }) catch buf;
+        return std.fmt.bufPrint(buf, "stride-term speaks protocol {d} and this request speaks protocol {s}: the window and the running stride-term come from different stride releases. Close the window that started it; stride-term exits {d} seconds after that window and its last request, and the next window starts its own.\n", .{ version, w, idle_ms_default / 1000 }) catch buf;
     }
     return std.fmt.bufPrint(buf, "stride-term speaks protocol {d} and this request names no protocol in its {s} header.\n", .{ version, version_header }) catch buf;
 }

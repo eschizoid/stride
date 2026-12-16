@@ -166,7 +166,9 @@ TermView :: [].{
 		}
 	}
 
-	# the reason a stopped terminal gives, wrapped to the area
+	# the reason a stopped terminal gives, wrapped to the area and drawn in
+	# the panel's ink: a sentence to read, while the pill's dot carries the
+	# problem's colour
 	gone_lines : Term.Link, F32, Scene.Measure -> List(Str)
 	gone_lines = |link, w, measure|
 		match link {
@@ -224,7 +226,7 @@ TermView :: [].{
 		hint = Chrome.fit_hint(measure, 13.0, Prose, foot.w - 2.0 * Pane.coach_pad, groups.own, groups.keep, [])
 		gone = List.map_with_index(
 			gone_lines(model.coach, a.w, measure),
-			|l, i| Scene.fixed(measure, Scene.data(l, Theme.term_size, Theme.alarm_c), { x: a.x, y: a.y + U64.to_f32(i) * c.h, align: Left }, a),
+			|l, i| Scene.fixed(measure, Scene.data(l, Theme.term_size, Theme.ink), { x: a.x, y: a.y + U64.to_f32(i) * c.h, align: Left }, a),
 		)
 		List.join([
 			[Scene.fixed(measure, Scene.prose(title_text, name_size, if (focused) Theme.ink else Theme.ink_muted), { x: p.x + name_x, y: p.y + 24.0 - name_size / 2.0, align: Left }, head)],
