@@ -491,7 +491,7 @@ ReportHealth :: [].{
 		# where the ride family's FTP today was set, indoors or out, the FTP
 		# `zones` and `power-curve` report, read from a test by their rule
 		ride_ftp = Db.sport_ftp!(path, today, "Ride")?
-		ride_test = Db.test_in_force_today!(path, today, "power", "Ride")?
+		ride_test = Db.test_in_force_today!(path, today, "power", "Ride", "")?
 		ride_from_test = Thresholds.test_sets_threshold(ride_test.value, ride_ftp)
 		ftp_setting = Db.ftp_setting!(path, "Ride", Dates.days_to_date_str(today - 60), ride_ftp, if (ride_from_test) ride_test.activity_id else 0)?
 		# the ride family's critical power as `tte` fits it today, or why it
@@ -1386,7 +1386,7 @@ ReportHealth :: [].{
 		ftp = Db.sport_ftp!(path, today, "Ride")?
 		# which number the FTP is: a marked test in force at least as high as the
 		# derivation (ADR 0020), or the derivation
-		test = Db.test_in_force_today!(path, today, "power", Sports.canonical("Ride"))?
+		test = Db.test_in_force_today!(path, today, "power", Sports.canonical("Ride"), "")?
 		source = if (Thresholds.test_sets_threshold(test.value, ftp)) "test" else "derived"
 		hr =
 			match Analyze.load_zone_config!(path) {
@@ -1681,7 +1681,7 @@ ReportHealth :: [].{
 		cpfit = power_fit!(path, cutoff, pf)?
 		# a marked power test in force for the family (ADR 0020): the threshold a
 		# curve can anchor on when its fit is unusable
-		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, today, "power", Sports.canonical(sport))?
+		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, today, "power", Sports.canonical(sport), "")?
 		test_known : Bool
 		test_known = test.value > 0.0
 		# the family's FTP today, the one stride scores with and `zones` reports:
@@ -1934,7 +1934,7 @@ ReportHealth :: [].{
 		threshold_speed = if (Str.is_empty(sport)) 0.0 else Db.derive_family_threshold_speed!(path, today, sport)?
 		erg_test_sets =
 			if !(Str.is_empty(sport)) and Sports.erg_paced(Sports.family_head(sport)) {
-				power_test = Db.test_in_force_today!(path, today, "power", Sports.canonical(sport))?
+				power_test = Db.test_in_force_today!(path, today, "power", Sports.canonical(sport), "")?
 				Thresholds.test_sets_threshold(power_test.value, Db.derive_sport_ftp!(path, today, Sports.canonical(sport))?)
 			} else {
 				Bool.False

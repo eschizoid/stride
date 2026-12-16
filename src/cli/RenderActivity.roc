@@ -586,6 +586,7 @@ RenderActivity :: [].{
 		else if (m == "rtss") "pace"
 		else if (m == Scoring.erg_load_model) "erg pace as Concept2 watts"
 		else if (m == Scoring.erg_unverified_load_model) "erg power, scale unverified"
+		else if (m == Scoring.cross_setting_load_model) "pace, against the other setting's threshold"
 		else if (m == "hr_zones") "time in heart-rate zones"
 		else if (m == "hr_avg") "average heart rate"
 		else if (m == "session_rpe") "your rating (session-RPE)"

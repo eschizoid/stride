@@ -336,22 +336,34 @@ Db :: [].{
 			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }],
 			row: Sql.f64("b"),
 		})?
-		test = test_in_force_today!(path, today, "power", sport)?
+		test = test_in_force_today!(path, today, "power", sport, "")?
 		Ok(Thresholds.threshold_with_test(Thresholds.ftp_from_best_20min(best), test.value))
 	}
-	# The stored columns a threshold test's population is selected by: on power
-	# the power population a word names (Sports.population_columns), on pace the
-	# speed population at family level (Sports.pace_columns), which no row on
-	# the water joins.
-	test_population : Str, Str -> { family : Str, water : I64, indoor : I64 }
-	test_population = |signal, word|
+	# The stored columns a threshold's population is selected by: on power the
+	# power population a word names (Sports.population_columns), every setting
+	# of it, since power is one measure indoors and out; on pace the family at
+	# one setting where its pace splits by setting (pace_setting), which no row
+	# on the water joins.
+	test_population : Str, Str, Str -> { family : Str, water : I64, setting : Str }
+	test_population = |signal, word, chosen|
 		if signal == "power" {
 			p = Sports.population_columns(Sports.power_population(word))
-			{ family: p.family, water: p.water, indoor: 0 }
+			{ family: p.family, water: p.water, setting: "" }
 		} else {
-			p = Sports.pace_columns(word)
-			{ family: p.family, water: 0, indoor: p.indoor }
+			{ family: Sports.family_head(word), water: 0, setting: pace_setting(word, chosen) }
 		}
+
+	# The setting a family's pace threshold is read at: the one named, else
+	# the family's default, where its pace splits by setting (Sports.pace_splits);
+	# "" for every other family, whose sessions share one threshold.
+	pace_setting : Str, Str -> Str
+	pace_setting = |word, chosen|
+		if !(Sports.pace_splits(word)) "" else if (Str.is_empty(chosen)) (List.first(Sports.settings(word))).ok_or("") else chosen
+
+	# the SQL test that a session over alias `a` is at the bound `:setting`,
+	# true for every session when it is ""
+	at_setting_sql : Str -> Str
+	at_setting_sql = |a| "(:setting = '' OR ${Sports.session_setting_sql(a)} = :setting)"
 
 	# The newest threshold test on `signal` in force today for the power population
 	# a word names (Sports.power_population): one whose session is no older than
@@ -359,24 +371,23 @@ Db :: [].{
 	# is, so callers take the higher of it and their derivation without a branch.
 	# Family-wide for pace too: today's figures are family figures, while analyze
 	# scores each pace session against its own sport type's tests. A test on a row
-	# on the water belongs to the water's population alone, a pace test on a
-	# treadmill run to the treadmill runs' (Sports.pace_columns), and a pace test
-	# on a session that stores no speed best (Sports.speed_stored_sql) sets
-	# nothing.
-	test_in_force_today! : Str, I64, Str, Str => Try({ value : F64, date : Str, kind : Str, activity_id : I64 }, _)
-	test_in_force_today! = |path, today, signal, family| {
+	# on the water belongs to the water's population alone, a pace test to its
+	# setting's (`setting`, pace_setting), and a pace test on a session that
+	# stores no speed best (Sports.speed_stored_sql) sets nothing.
+	test_in_force_today! : Str, I64, Str, Str, Str => Try({ value : F64, date : Str, kind : Str, activity_id : I64 }, _)
+	test_in_force_today! = |path, today, signal, family, setting| {
 		cutoff = Dates.days_to_date_str(today - Thresholds.test_in_force_days)
-		pop = test_population(signal, family)
+		pop = test_population(signal, family, setting)
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(tt.value AS REAL) AS v, COALESCE(substr(CAST(ta.start_local AS TEXT), 1, 10), '') AS d,
 				\\       COALESCE(CAST(tt.kind AS TEXT), '') AS k, tt.activity_id AS id
 				\\FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id
 				\\WHERE tt.signal = :sig AND ta.sport_family = :fam AND ${Sports.on_water_sql("ta")} = :water
-				\\  AND (tt.signal <> 'pace' OR (${Sports.speed_stored_sql("ta")} AND ${Sports.indoor_run_sql("ta")} = :indoor)) AND ta.start_local >= :cutoff
+				\\  AND (tt.signal <> 'pace' OR (${Sports.speed_stored_sql("ta")} AND ${at_setting_sql("ta")})) AND ta.start_local >= :cutoff
 				\\ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1
 			,
-			bindings: [{ name: ":sig", value: String(signal) }, { name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":indoor", value: Integer(pop.indoor) }],
+			bindings: [{ name: ":sig", value: String(signal) }, { name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":setting", value: String(pop.setting) }],
 			rows: |cols| |stmt| {
 				value = Sql.f64("v")(cols)(stmt)?
 				date = Sql.str("d")(cols)(stmt)?
@@ -440,23 +451,23 @@ Db :: [].{
 	# fastest 400 m and 200 m swum between rests (Thresholds.css_window); for every other
 	# family, by the rules derive_sport_ftp! uses for power, the best 20-minute speed
 	# × 0.95, once two sessions of the family carry one and the window holds threshold
-	# evidence. A word naming the treadmill runs (Sports.pace_columns) reads their
-	# population, and every other word its family's sessions without them.
+	# evidence, among the family's sessions at the setting named or its default
+	# where the family's pace splits by setting (pace_setting).
 	# The projection prices a planned pace target with it. Only a family
 	# whose speed may stand for its effort has one (Sports.speed_scores): a ride, a
 	# walk or any other sport answers 0 whatever its speeds. An erg's one threshold is its FTP
 	# (Sports.erg_paced), so its threshold speed is the speed whose Concept2
 	# watts are its FTP today, in the whole watts analyze stores, over the
 	# athlete's erg scale today (Scoring.erg_scale, 1 without one).
-	derive_family_threshold_speed! : Str, I64, Str => Try(F64, _)
-	derive_family_threshold_speed! = |path, today, family|
-		if Sports.erg_paced(Sports.pace_columns(family).family) {
+	derive_family_threshold_speed! : Str, I64, Str, Str => Try(F64, _)
+	derive_family_threshold_speed! = |path, today, family, setting|
+		if Sports.erg_paced(Sports.family_head(family)) {
 			ftp = sport_ftp!(path, today, Sports.family_head(family))?
 			ratios = erg_ratio_rows!(path)?
 			scale = Scoring.erg_scale(ratios, today * 86400) ?? 1.0
 			Ok(Scoring.concept2_speed(ftp / scale))
-		} else if Sports.speed_scores(Sports.pace_columns(family).family) {
-			derive_speed_threshold!(path, today, family)
+		} else if Sports.speed_scores(Sports.family_head(family)) {
+			derive_speed_threshold!(path, today, family, setting)
 		} else {
 			Ok(0.0)
 		}
@@ -493,11 +504,11 @@ Db :: [].{
 			},
 		})
 
-	derive_speed_threshold! : Str, I64, Str => Try(F64, _)
-	derive_speed_threshold! = |path, today, family| {
+	derive_speed_threshold! : Str, I64, Str, Str => Try(F64, _)
+	derive_speed_threshold! = |path, today, family, setting| {
 		cutoff = Dates.days_to_date_str(today - Health.window_days)
-		pop = Sports.pace_columns(family)
-		binds = [{ name: ":fam", value: String(pop.family) }, { name: ":cutoff", value: String(cutoff) }, { name: ":indoor", value: Integer(pop.indoor) }]
+		pop = test_population("pace", family, setting)
+		binds = [{ name: ":fam", value: String(pop.family) }, { name: ":cutoff", value: String(cutoff) }, { name: ":setting", value: String(pop.setting) }]
 		derived =
 			if Sports.canonical(family) == "Swim" {
 				# critical swim speed through the window's fastest 400 m and 200 m
@@ -522,12 +533,12 @@ Db :: [].{
 			} else {
 				Sql.query!({
 					path: Path.utf8(path),
-					query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Thresholds.pace_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s", "FROM activity_metrics pc JOIN activities pb ON pb.id = pc.activity_id WHERE pb.sport_family = :fam AND ${Sports.indoor_run_sql("pb")} = :indoor AND pb.start_local >= :cutoff")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND ${Sports.indoor_run_sql("a")} = :indoor AND a.start_local >= :cutoff",
+					query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Thresholds.pace_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s", "FROM activity_metrics pc JOIN activities pb ON pb.id = pc.activity_id WHERE pb.sport_family = :fam AND ${at_setting_sql("pb")} AND pb.start_local >= :cutoff")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND ${at_setting_sql("a")} AND a.start_local >= :cutoff",
 					bindings: binds,
 					row: Sql.f64("s"),
 				})?
 			}
-		test = test_in_force_today!(path, today, "pace", family)?
+		test = test_in_force_today!(path, today, "pace", family, setting)?
 		Ok(Thresholds.threshold_with_test(derived, test.value))
 	}
 
@@ -537,9 +548,9 @@ Db :: [].{
 	# and effort seconds Thresholds.threshold_evidence_sql judges. A power
 	# population is a family split by whether its rows are on the water
 	# (Sports.power_population), and a session carries its signal when it has
-	# metered power (Health.metered_sql). A pace population is the family split
-	# by whether its sessions were treadmill runs (Sports.pace_columns), and a
-	# session carries its signal when its stored stream holds a distance series
+	# metered power (Health.metered_sql). A pace population is the family at one
+	# setting where its pace splits by setting (pace_setting), and a session
+	# carries its signal when its stored stream holds a distance series
 	# and it stores speed bests (Sports.speed_stored_sql). A
 	# long session recorded too sparsely for a best (Curves.too_sparse) is
 	# counted unless it is a pool swim, whose stream steps by a length: a
@@ -552,13 +563,13 @@ Db :: [].{
 	# type): the sessions with a heart-rate stream, those
 	# storing a 400 m and a 200 m effort, and the fastest of each; for every
 	# population but swimming they are 0.
-	threshold_window! : Str, I64, Str, Str, Str => Try(Health.Window, _)
-	threshold_window! = |path, today, signal, population, owed_sql| {
+	threshold_window! : Str, I64, Str, Str, Str, Str => Try(Health.Window, _)
+	threshold_window! = |path, today, signal, population, setting, owed_sql| {
 		cutoff = Dates.days_to_date_str(today - Health.window_days)
-		pop = test_population(signal, population)
+		pop = test_population(signal, population, setting)
 		best = if (signal == "power") "m.best_20min_w" else "m.best_20min_speed"
 		carries = if (signal == "power") Health.metered_sql("a", "m") else "${Sports.speed_stored_sql("a")} AND instr(CAST(s.raw_json AS TEXT), '\"distance\"') > 0"
-		water = if (signal == "power") " AND ${Sports.on_water_sql("a")} = :water AND :indoor = :indoor" else " AND :water = :water AND ${Sports.indoor_run_sql("a")} = :indoor"
+		water = if (signal == "power") " AND ${Sports.on_water_sql("a")} = :water AND :setting = :setting" else " AND :water = :water AND ${at_setting_sql("a")}"
 		hr_stream = "instr(CAST(s.raw_json AS TEXT), '\"heartrate\"') > 0"
 		span = if (signal == "power") "1200" else "COALESCE(m.best_20min_span_s, 1200)"
 		# the span of the highest best, read from the row that holds it: a
@@ -570,7 +581,7 @@ Db :: [].{
 				\\WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff AND COALESCE(${best}, 0) > 0
 				\\ORDER BY ${best} DESC, a.id LIMIT 1
 			,
-			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":indoor", value: Integer(pop.indoor) }],
+			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":setting", value: String(pop.setting) }],
 			rows: Sql.i64("span"),
 		})?
 		best_span_s = List.first(spans).ok_or(0)
@@ -585,7 +596,7 @@ Db :: [].{
 				\\WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff AND COALESCE(${best}, 0) > 0
 				\\ORDER BY ${best}
 			,
-			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":indoor", value: Integer(pop.indoor) }],
+			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":setting", value: String(pop.setting) }],
 			rows: |cols| |stmt| {
 				b = Sql.f64("b")(cols)(stmt)?
 				rw = Sql.i64("rw")(cols)(stmt)?
@@ -593,15 +604,14 @@ Db :: [].{
 			},
 		})?
 		contrast = Thresholds.contrast_window(contrast_rows)
-		# the family's sessions across the treadmill split from this population
-		# (Sports.pace_counterpart), so a window empty on its own side names the
-		# other; 0 for a population without that split
+		# the family's sessions at its other setting, so a window empty at its
+		# own names the other; 0 for a population whose pace does not split
 		other_place =
-			if signal == "pace" and !(Str.is_empty(Sports.pace_counterpart(Sports.pace_population(population)))) {
+			if signal == "pace" and !(Str.is_empty(pop.setting)) {
 				Sql.query!({
 					path: Path.utf8(path),
-					query: "SELECT COUNT(*) AS n FROM activities a WHERE a.sport_family = :fam AND ${Sports.indoor_run_sql("a")} <> :indoor AND a.start_local >= :cutoff",
-					bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":indoor", value: Integer(pop.indoor) }, { name: ":cutoff", value: String(cutoff) }],
+					query: "SELECT COUNT(*) AS n FROM activities a WHERE a.sport_family = :fam AND ${Sports.session_setting_sql("a")} <> :setting AND a.start_local >= :cutoff",
+					bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":setting", value: String(pop.setting) }, { name: ":cutoff", value: String(cutoff) }],
 					row: Sql.i64("n"),
 				})?
 			} else {
@@ -627,7 +637,7 @@ Db :: [].{
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN streams s ON s.activity_id = a.id LEFT JOIN stream_retries r ON r.activity_id = a.id
 				\\WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff
 			,
-			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":indoor", value: Integer(pop.indoor) }, { name: ":hard", value: Integer(Thresholds.effort_hard_s.to_i64_wrap()) }, { name: ":sparse", value: Integer(Metrics.max_sample_gap_s) }, { name: ":swim", value: String(Sports.canonical("Swim")) }, { name: ":head", value: String(Sports.family_head(population)) }],
+			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":setting", value: String(pop.setting) }, { name: ":hard", value: Integer(Thresholds.effort_hard_s.to_i64_wrap()) }, { name: ":sparse", value: Integer(Metrics.max_sample_gap_s) }, { name: ":swim", value: String(Sports.canonical("Swim")) }, { name: ":head", value: String(Sports.family_head(population)) }],
 			row: |cols| |stmt| {
 				sessions = Sql.i64("sessions")(cols)(stmt)?
 				signal_sessions = Sql.i64("signal_n")(cols)(stmt)?
@@ -652,18 +662,18 @@ Db :: [].{
 	# The newest test on `signal` for a population, whatever its age: the one
 	# whose threshold the derivation alone replaces once it is past
 	# Thresholds.test_in_force_days. Empty fields when the population has none.
-	newest_test! : Str, Str, Str => Try({ kind : Str, date : Str }, _)
-	newest_test! = |path, signal, population| {
-		pop = test_population(signal, population)
+	newest_test! : Str, Str, Str, Str => Try({ kind : Str, date : Str }, _)
+	newest_test! = |path, signal, population, setting| {
+		pop = test_population(signal, population, setting)
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(CAST(tt.kind AS TEXT), '') AS k, COALESCE(substr(CAST(ta.start_local AS TEXT), 1, 10), '') AS d
 				\\FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id
 				\\WHERE tt.signal = :sig AND ta.sport_family = :fam AND ${Sports.on_water_sql("ta")} = :water
-				\\  AND (tt.signal <> 'pace' OR (${Sports.speed_stored_sql("ta")} AND ${Sports.indoor_run_sql("ta")} = :indoor))
+				\\  AND (tt.signal <> 'pace' OR (${Sports.speed_stored_sql("ta")} AND ${at_setting_sql("ta")}))
 				\\ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1
 			,
-			bindings: [{ name: ":sig", value: String(signal) }, { name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":indoor", value: Integer(pop.indoor) }],
+			bindings: [{ name: ":sig", value: String(signal) }, { name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":setting", value: String(pop.setting) }],
 			rows: |cols| |stmt| {
 				kind = Sql.str("k")(cols)(stmt)?
 				date = Sql.str("d")(cols)(stmt)?
@@ -975,6 +985,9 @@ Db :: [].{
 		# v76: the Strava rating and its preference the metrics row was scored
 		# from (Analyze.e_spe), so a rating arriving later rescores the row
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN spe_used INTEGER")?
+		# v78: the other setting's threshold speed a session with none of its own
+		# setting was scored against (Analyze.cross_threshold_sql), 0 otherwise
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN pace_cross_used REAL")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten

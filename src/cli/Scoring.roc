@@ -360,10 +360,11 @@ Scoring :: [].{
 	# (erg_load_model); medium is heart rate or a session rating; low is
 	# relative effort, Strava's opaque estimate, the fill from the athlete's
 	# own median for the sport (imputed_load_model), an unrated lift's heart
-	# rate scaled by the athlete's own ratings (calibrated_load_model), and an
-	# erg row's watts scored against an FTP read on another scale
-	# (erg_unverified_load_model). By unit: the power, pace and heart-rate
-	# rungs score in TSS, and a rating, relative effort, the fill, the
+	# rate scaled by the athlete's own ratings (calibrated_load_model), an erg
+	# row's watts scored against an FTP read on another scale
+	# (erg_unverified_load_model), and a pace scored against the other
+	# setting's threshold (cross_setting_load_model). By unit: the power,
+	# pace and heart-rate rungs score in TSS, and a rating, relative effort, the fill, the
 	# calibration or an unverified erg row scores load that is only
 	# TSS-commensurate. By source: every name but the fill's reads something
 	# the session itself recorded (recorded_load_models); the calibration
@@ -374,6 +375,13 @@ Scoring :: [].{
 	# the pace rung's name for an erg scored as Concept2 watts (Sports.erg_paced)
 	erg_load_model : Str
 	erg_load_model = "erg_pace"
+
+	# the label of a session scored on its pace against the threshold the other
+	# setting of its sport type sets, its own setting having none (a treadmill
+	# run against the road's, an open-water swim against the pool's): an
+	# approximation, since the two settings read pace differently
+	cross_setting_load_model : Str
+	cross_setting_load_model = "rtss_cross_setting"
 
 	# the label of an erg row scored on its own watts against an FTP read on
 	# another scale, before the athlete's erg scale is known (erg_kind)
@@ -395,13 +403,13 @@ Scoring :: [].{
 	imputed_load_model = "imputed"
 
 	low_load_models : List(Str)
-	low_load_models = ["relative_effort", imputed_load_model, calibrated_load_model, erg_unverified_load_model]
+	low_load_models = ["relative_effort", imputed_load_model, calibrated_load_model, erg_unverified_load_model, cross_setting_load_model]
 
 	recorded_load_models : List(Str)
-	recorded_load_models = List.concat(List.concat(high_load_models, medium_load_models), ["relative_effort", calibrated_load_model, erg_unverified_load_model])
+	recorded_load_models = List.concat(List.concat(high_load_models, medium_load_models), ["relative_effort", calibrated_load_model, erg_unverified_load_model, cross_setting_load_model])
 
 	tss_load_models : List(Str)
-	tss_load_models = List.concat(high_load_models, hr_load_models)
+	tss_load_models = List.concat(List.append(high_load_models, cross_setting_load_model), hr_load_models)
 
 	# Whether a session carries no load: no metrics row ("", analyze has not
 	# reached it) or a ladder that found nothing to score ("none"). Its stored
