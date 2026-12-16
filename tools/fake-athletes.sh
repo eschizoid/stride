@@ -1943,14 +1943,17 @@ EOF5
 # 1% above it, which a set's fastest 400 and 200 read (1.087 m/s) and a
 # test's two all-out swims read to the second's rounding, where 0.95 of a
 # 20-minute best, the derivation of every other sport, reads 1.045 m/s
-# from the monthly 1,500 at CSS. Only a swim whose heart rate shows a hard
-# effort stores its efforts: a 200 m effort on every set in a metres pool
-# with heart rate, none on a steady swim, whose heart rate stays under the
-# Z3 ceiling, and none on any swim without heart rate. Prints one line per
-# difference, nothing when all agree.
+# from the monthly 1,500 at CSS. A pool swim is scored against the pool's
+# own, and an open-water swim, whose swims hold no pair of hard efforts
+# between rests to set open water's own, against the pool's, read from
+# the other setting (pace_cross_used). Only a swim whose heart rate shows
+# a hard effort stores its efforts: a 200 m effort on every set in a
+# metres pool with heart rate, none on a steady swim, whose heart rate
+# stays under the Z3 ceiling, and none on any swim without heart rate.
+# Prints one line per difference, nothing when all agree.
 css_check() {
   cat <<'EOF6'
-WITH m AS (SELECT activity_id - (SELECT v FROM id_base) AS id, threshold_pace_used AS thr, best_400m_s AS c400, best_200m_s AS c200 FROM h.activity_metrics)
+WITH m AS (SELECT activity_id - (SELECT v FROM id_base) AS id, CASE WHEN COALESCE(threshold_pace_used, 0) > 0 THEN threshold_pace_used ELSE pace_cross_used END AS thr, best_400m_s AS c400, best_200m_s AS c200 FROM h.activity_metrics)
 SELECT 'session ' || m.id || ': threshold ' || COALESCE(m.thr, 'none') || ' m/s against a CSS of 1.10'
 FROM m WHERE m.id IN (SELECT id FROM pool_fx UNION ALL SELECT id FROM ow_fx) AND NOT (COALESCE(m.thr, 0) BETWEEN 1.10 * 0.97 AND 1.10 * 1.01)
 UNION ALL
@@ -2624,16 +2627,17 @@ $unlike"
   # three lake swims: the beginner's Smart recording samples under 30 s
   # apart, and a pool swim's stream, which steps by a length, is never
   # counted as sparse, her own pool swims' lengths more than 30 s apart
-  # included. Doctor counts the lake swims and names them as why her
-  # swimming has no critical swim speed, and `activity` says so on each of
-  # them and on none of her pool swims. Read by this build's doctor over
+  # included. Doctor counts the lake swims and names them as why her open
+  # water swimming has no critical swim speed, her pool row stating its own
+  # reason, and `activity` says so on each of them and on none of her pool
+  # swims. Read by this build's doctor over
   # the database it scored (`scored`), so the shape an older release
   # built is held to it too, on the copy this build rescored.
   HOME="$(dirname "$(dirname "$scored")")" STRIDE_API_BASE="$base" "$cli" doctor --json > "$fx/doctor-now.json" 2> "$fx/doctor-now.log" || fail "this build's stride doctor --json failed"
   sparse="$(jq -r '[.data.thresholds[] | .too_sparse] | add // 0' "$fx/doctor-now.json")"
   if [ "$s" = easy-swimmer ]; then
-    named="$sparse,$(jq -r '[.data.thresholds[] | select(.sport == "Swim") | .reason_code] | join(",")' "$fx/doctor-now.json")"
-    [ "$named" = "3,too_sparse" ] || fail "doctor does not count her three lake swims too sparse and name it for swimming (count, reason: $named): $(jq -c '[.data.thresholds[] | {sport, too_sparse, reason_code}]' "$fx/doctor-now.json")"
+    named="$sparse,$(jq -r '[.data.thresholds[] | select(.sport == "Swim") | "\(.setting):\(.reason_code)"] | join(",")' "$fx/doctor-now.json")"
+    [ "$named" = "3,pool:no_hard_400,open water:too_sparse" ] || fail "doctor does not count her three lake swims too sparse and name it for swimming (count, reason: $named): $(jq -c '[.data.thresholds[] | {sport, too_sparse, reason_code}]' "$fx/doctor-now.json")"
     base_id="$(sqlite3 "$fx/fixture.sqlite" "SELECT v FROM id_base")"
     told=""
     for id in $(sqlite3 "$fx/fixture.sqlite" "SELECT id FROM lake_fx UNION ALL SELECT id FROM pool_fx ORDER BY id"); do
