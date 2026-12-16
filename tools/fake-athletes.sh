@@ -1996,27 +1996,31 @@ EOF3
 # over the athlete's database attached as `h`, where a session is indoors
 # when its type is virtual or its trainer flag is true, outdoors when the
 # flag is false, and unknown when it has none, and its speed population is
-# its type, or the treadmill runs' for a Run indoors: no speed best of any
-# length for a session that stores none (a row on the water, and any other
-# indoor session of a type that is not Run, VirtualRun or VirtualRow); a
-# 5-minute speed best for every unknown session of a type that scores on
-# speed whose stored stream holds distance over five minutes or more, so
-# an unknown flag counts, and for every treadmill run's stream that does
-# too; no run scored against a threshold speed above 0.95 of the best 20
-# minutes a run of its own population ever stored, so a treadmill never
-# raises the road's threshold nor the road a treadmill's; every treadmill
-# run without power that has a threshold in force, its own or the road's,
-# scored on pace against it; no row on the water carrying a threshold speed or a pace score; and
-# every row scored against an FTP no higher than 0.95 of the best 20-minute
-# power its own population ever stored (rows on the water, or every other
-# row), so oarlock watts and erg watts never share a MAX. Prints one line
-# per session that differs, nothing when all agree.
+# its type, or the treadmill runs' for a Run or a VirtualRun indoors: no
+# speed best of any length for a session that stores none (a row on the
+# water, and any other indoor session of a type that is not Run, VirtualRun
+# or VirtualRow); a 5-minute speed best for every unknown session of a type
+# that scores on speed whose stored stream holds distance over five minutes
+# or more, so an unknown flag counts, and for every treadmill run's stream
+# that does too; no run scored against a threshold speed above 0.95 of the
+# best 20 minutes a run of its own population ever stored, so a treadmill
+# never raises the road's threshold nor the road a treadmill's; every
+# treadmill run without power that has a threshold of its own in force
+# scored on pace against it, and every one with only the road's in force
+# scored on its heart rate when it has heart rate and on its pace against
+# the road's, labelled, when it has none; no row on the water carrying a
+# threshold speed or a pace score; and every row scored against an FTP no
+# higher than 0.95 of the best 20-minute power its own population ever
+# stored (rows on the water, or every other row), so oarlock watts and erg
+# watts never share a MAX. Prints one line per session that differs,
+# nothing when all agree.
 indoor_check() {
   cat <<'EOF5'
 WITH r AS (
   SELECT a.id, a.sport_type AS sport,
          CASE WHEN a.sport_type IN ('VirtualRide', 'VirtualRun', 'VirtualRow') OR a.trainer IS 1 THEN 'indoor' WHEN a.trainer IS 0 THEN 'outdoor' ELSE 'unknown' END AS place,
          a.moving_time AS mt, m.load_model AS model, COALESCE(m.threshold_pace_used, 0) AS thr, COALESCE(m.pace_cross_used, 0) AS xthr, COALESCE(m.ftp_used, 0) AS ftp,
+         a.avg_hr IS NOT NULL AS hr,
          COALESCE(m.best_20min_w, 0) AS b20w, COALESCE(m.best_20min_speed, 0) AS b20s, COALESCE(m.best_300s_speed, 0) AS b5s,
          MAX(COALESCE(m.best_300s_speed, 0), COALESCE(m.best_600s_speed, 0), COALESCE(m.best_20min_speed, 0),
              COALESCE(m.after_30min_300s_speed, 0), COALESCE(m.after_30min_1200s_speed, 0), COALESCE(m.after_60min_300s_speed, 0),
@@ -2025,8 +2029,8 @@ WITH r AS (
   FROM h.activities a JOIN h.activity_metrics m ON m.activity_id = a.id),
 c AS (SELECT *, CASE WHEN sport = 'Rowing' THEN place <> 'outdoor' WHEN sport IN ('VirtualRun', 'VirtualRow', 'Run') THEN 1 ELSE place <> 'indoor' END AS stores,
              sport = 'Rowing' AND place = 'outdoor' AS water,
-             sport = 'Run' AND place = 'indoor' AS treadmill,
-             CASE WHEN sport = 'Run' AND place = 'indoor' THEN 'Run treadmill' ELSE sport END AS pop FROM r)
+             sport IN ('Run', 'VirtualRun') AND place = 'indoor' AS treadmill,
+             CASE WHEN sport IN ('Run', 'VirtualRun') AND place = 'indoor' THEN 'Run treadmill' ELSE sport END AS pop FROM r)
 SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (' || sport || ', ' || place || '): a speed best of ' || printf('%.3f', any_speed) || ' m/s stored, though it stores none'
 FROM c WHERE NOT stores AND any_speed > 0
 UNION ALL
@@ -2037,7 +2041,10 @@ SELECT 'session ' || (c.id - (SELECT v FROM id_base)) || ' (' || c.sport || ', '
 FROM c WHERE c.sport IN ('Run', 'VirtualRun', 'TrailRun') AND c.thr > 0.95 * COALESCE((SELECT MAX(c2.b20s) FROM c c2 WHERE c2.pop = c.pop AND c2.stores), 0) * 1.001
 UNION ALL
 SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (treadmill): scored ' || model || ' with a threshold speed of ' || printf('%.3f', thr) || ' m/s in force'
-FROM c WHERE treadmill AND (thr > 0 OR xthr > 0) AND model NOT IN ('power_stream', 'weighted_watts', 'avg_watts', 'rtss', 'rtss_cross_setting')
+FROM c WHERE treadmill AND thr > 0 AND model NOT IN ('power_stream', 'weighted_watts', 'avg_watts', 'rtss')
+UNION ALL
+SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (treadmill, ' || CASE WHEN hr THEN 'heart rate' ELSE 'no heart rate' END || '): scored ' || model || ' with only the road''s threshold speed of ' || printf('%.3f', xthr) || ' m/s in force'
+FROM c WHERE treadmill AND thr = 0 AND xthr > 0 AND model NOT IN ('power_stream', 'weighted_watts', 'avg_watts') AND NOT ((hr AND model IN ('hr_zones', 'hr_avg')) OR (NOT hr AND model = 'rtss_cross_setting'))
 UNION ALL
 SELECT 'session ' || (id - (SELECT v FROM id_base)) || ' (on the water): scored ' || model || ' with a threshold speed of ' || printf('%.3f', thr) || ' m/s'
 FROM c WHERE water AND (thr <> 0 OR model = 'rtss')
@@ -2482,6 +2489,17 @@ $paced"
     # road holds one
     cross="$(sqlite3 "$db" "SELECT SUM(m.load_model = 'rtss_cross_setting') || '/' || SUM(m.load_model = 'none' AND COALESCE(m.pace_cross_used, 0) > 0) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Run' AND a.trainer = 1")"
     case "$cross" in 0/*|*/[1-9]*) fail "its treadmill runs are not scored against the road's threshold where theirs is missing (cross-scored/unscored with one: $cross)" ;; esac
+    # its virtual runs are treadmill runs, one population with them
+    # (Sports.pace_population), so with no threshold of their own they score
+    # against the road's as the treadmill runs do; doctor reads the same
+    # populations analyze scores by: the running row is the road runs'
+    # threshold, which no virtual run's speed raises, and its trail runs and
+    # treadmill runs have rows of their own
+    vr="$(sqlite3 "$db" "SELECT SUM(m.load_model = 'rtss_cross_setting') || '/' || SUM(m.load_model = 'none') FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'VirtualRun'")"
+    case "$vr" in 0/*|*/[1-9]*) fail "its virtual runs are not scored against the road's threshold with the treadmill runs (cross-scored/unscored: $vr)" ;; esac
+    road="$(sqlite3 "$db" "SELECT printf('%.3f', m.threshold_pace_used) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Run' AND a.trainer = 0 AND m.threshold_pace_used > 0 ORDER BY a.start_local DESC LIMIT 1")"
+    rows="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor | jq -r '[.data.thresholds[] | select(.signal == "pace") | "\(.name):\(.value * 1000 | round / 1000)"] | join(",")')"
+    [ "$rows" = "running:$(printf '%s' "$road" | sed 's/0*$//'),treadmill running:0,trail running:0" ] || fail "doctor's pace rows are not the populations analyze scores by (rows: $rows; newest road run scored at $road)"
   fi
   # the midblock athlete's history opens mid-training (shape_midblock):
   # its fitness starts seeded, its form is not high modeled fatigue, and
