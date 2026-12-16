@@ -905,7 +905,7 @@ Curve :: [].{
 		crow = row_of(model)
 		# the title gives way where the chip row's first control leaves it no
 		# room, as on a Narrow view
-		first_control = List.fold([crow.sports.box, crow.range.box, crow.modes.box], panel.x + panel.w, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
+		first_control = List.fold([crow.sports.box, crow.range.box, crow.modes.box, crow.toggle.box], panel.x + panel.w, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
 		title_fits = 36.0 + measure(title_text(model.curve_shown.fam), 15.0, Prose) + Theme.group_gap <= first_control
 		head = List.concat(
 			if (title_fits) [fix(Scene.prepared(model.curve_title, title_text(model.curve_shown.fam), 15.0, Prose, Theme.ink_muted), 36.0, 70.0, Left, panel)] else [],
@@ -1290,10 +1290,17 @@ Curve :: [].{
 			else List.append(lead(first_n, [cur]), cur)
 		sports = Segmented.ending(right, List.map(shown, chip_label), Segmented.index_of(shown, cur))
 		modes_end = if (List.is_empty(shown)) right else sports.box.x - Theme.group_gap
-		modes = Segmented.ending(modes_end, if (other == "") [] else mode_labels, if (pace_on) 1 else 0)
-		toggle_end = if (other == "") modes_end else modes.box.x - Theme.group_gap
+		# the power and pace pair, and left of it the setting toggle; where the
+		# two do not both fit inside the view's left edge, the toggle keeps its
+		# place and the pair gives way, since the setting is what the view
+		# reads and the other kind of curve is a pill away
+		paired = Segmented.ending(modes_end, if (other == "") [] else mode_labels, if (pace_on) 1 else 0)
+		both_fit = other == "" or List.is_empty(set_labels) or paired.box.x - Theme.group_gap - Segmented.span(set_labels) >= Theme.edge_l
+		modes = if (both_fit) paired else Segmented.ending(modes_end, [], 0)
+		kept_keys = if (both_fit) mode_keys else []
+		toggle_end = if (other == "" or !(both_fit)) modes_end else modes.box.x - Theme.group_gap
 		toggle = Segmented.ending(toggle_end, set_labels, Segmented.index_of(set_labels, Bus.curve_setting(cur0)))
-		{ sports, sport_keys: shown, range, modes, mode_keys, toggle, toggle_keys: List.map(set_labels, |s| Bus.with_setting(cur, s)) }
+		{ sports, sport_keys: shown, range, modes, mode_keys: kept_keys, toggle, toggle_keys: List.map(set_labels, |s| Bus.with_setting(cur, s)) }
 	}
 
 	# the range a click at (x, y) picks, by index
