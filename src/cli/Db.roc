@@ -522,8 +522,8 @@ Db :: [].{
 				sport_type = (List.first(List.keep_if(Sports.members(Sports.family_head(family)), |m| Str.with_ascii_lowercased(m) == low))).ok_or(Sports.family_head(family))
 				covers = Sql.query_many!({
 					path: Path.utf8(path),
-					query: "SELECT CAST(COALESCE(m.best_400m_s, 0) AS REAL) AS c400, CAST(COALESCE(m.best_200m_s, 0) AS REAL) AS c200 FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_type = :st AND a.start_local >= :cutoff",
-					bindings: [{ name: ":st", value: String(sport_type) }, { name: ":cutoff", value: String(cutoff) }],
+					query: "SELECT CAST(COALESCE(m.best_400m_s, 0) AS REAL) AS c400, CAST(COALESCE(m.best_200m_s, 0) AS REAL) AS c200 FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_type = :st AND a.start_local >= :cutoff AND ${at_setting_sql("a")}",
+					bindings: [{ name: ":st", value: String(sport_type) }, { name: ":cutoff", value: String(cutoff) }, { name: ":setting", value: String(pop.setting) }],
 					rows: |cols| |stmt| {
 						c400 = Sql.f64("c400")(cols)(stmt)?
 						c200 = Sql.f64("c200")(cols)(stmt)?
