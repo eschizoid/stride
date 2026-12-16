@@ -264,39 +264,44 @@ RenderFitness :: [].{
 		}
 	}
 
-	# What a speed curve with no best says when the sessions across the
-	# treadmill split (Sports.pace_counterpart) hold `other` bests in the
-	# same window: that the runs were recorded on the other side, and the
-	# curve that draws them. "" for a population without that split, or when
-	# the other side holds none either.
-	split_note : U64, Str, I64 -> Str
-	split_note = |days, population, other| {
+	# A curve's sport in plain words at its setting: the sport's own name at
+	# its type's default setting (Sports.type_settings), the setting first
+	# otherwise ("treadmill running", "open water swimming").
+	curve_name : Str, Str -> Str
+	curve_name = |sport, setting|
+		if (Str.is_empty(setting) or List.first(Sports.type_settings(sport)) == Ok(setting)) Sports.plain_name(sport)
+		else "${setting} ${Sports.plain_name(sport)}"
+
+	# What a speed curve with no best says when the sessions of its sport type
+	# at its other setting hold `other` bests in the same window: that the
+	# sessions were done there, and the curve that draws them. "" for a sport
+	# type with one setting, or when the other setting holds none either.
+	split_note : U64, Str, Str, I64 -> Str
+	split_note = |days, sport, setting, other| {
 		n = U64.to_str(days)
-		counter = Sports.pace_counterpart(population)
-		runs = if (other == 1) "1 run with a pace best," else "${other.to_str()} runs with a pace best, all of them"
+		counter = if (List.len(Sports.type_settings(sport)) == 2) Sports.other_setting(sport, setting) else ""
+		held = if (other == 1) "1 session with a pace best," else "${other.to_str()} sessions with a pace best, all of them"
 		if (Str.is_empty(counter) or other <= 0)
 			""
-		else if (population == Sports.indoor_run_population)
-			"the last ${n} days hold ${runs} outdoors, so the indoor curve has none; `stride pace-curve ${n} ${counter}` draws theirs"
 		else
-			"the last ${n} days hold ${runs} on a treadmill, whose pace stride keeps apart from the road's, so the outdoor curve has none; `stride pace-curve ${n} ${counter}` draws theirs"
+			"the last ${n} days hold ${held} ${Sports.setting_where(counter)}, whose pace stride keeps apart, so the ${curve_name(sport, setting)} curve has none; `stride pace-curve ${n} ${sport} ${if (Str.contains(counter, " ")) "\"${counter}\"" else counter}` draws theirs"
 	}
 
 	# What an empty speed curve for a named sport says: a sport done in place
 	# records no distance and so has no speed curve; any other sport had no
 	# session in the window with a distance stream, which a GPS watch, a foot
-	# pod or a speed sensor records; and a sport that records power has its
-	# power curve.
-	pace_absent_text : U64, Str -> Str
-	pace_absent_text = |days, sport| {
+	# pod or a speed sensor records, or on a treadmill a watch or a foot pod;
+	# and a sport that records power has its power curve.
+	pace_absent_text : U64, Str, Str -> Str
+	pace_absent_text = |days, sport, setting| {
 		n = U64.to_str(days)
-		power_part = if (power_capable(sport) and sport != Sports.indoor_run_population) "; `stride power-curve ${n} ${sport}` reads its power" else ""
+		power_part = if (power_capable(sport)) "; `stride power-curve ${n} ${sport}` reads its power" else ""
 		fam = Sports.family_head(sport)
-		device = if (sport == Sports.indoor_run_population) "a watch or a foot pod on the treadmill records" else if (fam == "Rowing") "an erg's monitor connected through the row records" else if (fam == "Swim") "a watch counting a pool swim's lengths, or GPS in open water, records" else "a GPS watch, a foot pod or a speed sensor records"
+		device = if (setting == "treadmill") "a watch or a foot pod on the treadmill records" else if (fam == "Rowing") "an erg's monitor connected through the row records" else if (fam == "Swim") "a watch counting a pool swim's lengths, or GPS in open water, records" else "a GPS watch, a foot pod or a speed sensor records"
 		if (List.contains(Sports.strength_like, sport) or List.contains(["Elliptical", "StairStepper"], sport))
 			"${Sports.plain_name(sport)} records no distance, so it has no speed curve"
 		else
-			"no ${Sports.population_name(sport)} session in the last ${n} days with a distance stream, which ${device} one${power_part}"
+			"no ${curve_name(sport, setting)} session in the last ${n} days with a distance stream, which ${device} one${power_part}"
 	}
 
 	# ── power-duration curve screen ─────────────────────────────────────
@@ -347,7 +352,7 @@ RenderFitness :: [].{
 	#
 	# CS prints as a PACE, not as a converted speed. It is a running number and runners
 	# read 4:00/km, not 4.17 m/s or 9.3 mph, the same rule the segment screens follow.
-	pace_curve_screen : [Metric, Imperial], { window_days : U64, sport : Str, points : List({ dur_s : U64, speed : F64 }), cs : F64, d_prime : F64, fit_r2 : F64, fit_points : I64, fit_status : Str, fit_reason : Str, available_sports : List(Str), split_note : Str } -> Str
+	pace_curve_screen : [Metric, Imperial], { window_days : U64, sport : Str, setting : Str, points : List({ dur_s : U64, speed : F64 }), cs : F64, d_prime : F64, fit_r2 : F64, fit_points : I64, fit_status : Str, fit_reason : Str, available_sports : List(Str), split_note : Str } -> Str
 	pace_curve_screen = |units, pc| {
 		dur_label = |s|
 			if (s < 60) "${U64.to_str(s)}s"
@@ -355,8 +360,8 @@ RenderFitness :: [].{
 			else "${U64.to_str(s // 60)}m${U64.to_str(s % 60)}s"
 		# a sport reads its pace over its own distance (core Units.pace_basis):
 		# a row per 500 m, a swim per 100 m, the foot sports per km or mile
-		basis = Units.pace_basis(units, Sports.population_family(pc.sport))
-		sport_lbl = Sports.population_name(pc.sport)
+		basis = Units.pace_basis(units, pc.sport)
+		sport_lbl = curve_name(pc.sport, pc.setting)
 		header = "speed-duration curve — ${sport_lbl}, last ${U64.to_str(pc.window_days)} days"
 		# No sport named means no fit, deliberately. Pooling every sport that stores a speed
 		# would fit ONE curve through unrelated populations — and because analyze writes the
@@ -370,11 +375,11 @@ RenderFitness :: [].{
 			listed = if (List.is_empty(pc.available_sports)) "none in this window" else Str.join_with(pc.available_sports, ", ")
 			"speed-duration curve — last ${U64.to_str(pc.window_days)} days\n\ncritical speed is per-sport: a pool swim, an open-water swim and a trail run\ndo not share a speed model, so there is no combined curve to draw.\n\nname one — sports with speed data in this window: ${listed}\n\n  stride pace-curve ${U64.to_str(pc.window_days)} <sport>"
 		} else if List.is_empty(pc.points) {
-			"${header}\n\n${if (Str.is_empty(pc.split_note)) pace_absent_text(pc.window_days, pc.sport) else pc.split_note}"
+			"${header}\n\n${if (Str.is_empty(pc.split_note)) pace_absent_text(pc.window_days, pc.sport, pc.setting) else pc.split_note}"
 		} else {
 			table = Render.render_table(
 				["duration", "best pace (min${basis.label})"],
-				List.map(pc.points, |p| [dur_label(p.dur_s), Units.sport_pace(units, Sports.population_family(pc.sport), p.speed)]),
+				List.map(pc.points, |p| [dur_label(p.dur_s), Units.sport_pace(units, pc.sport, p.speed)]),
 			)
 			# suppressed below 3 points, for the reason power_curve_screen gives.
 			quality =
@@ -394,7 +399,7 @@ RenderFitness :: [].{
 				# both must be positive: pace_curve! already zeroes a non-positive fit, but
 				# gate here too so a stray negative D′ can never print as a real fit
 				if (pc.cs > 0.0 and pc.d_prime > 0.0)
-					"→ Critical Speed ${Units.sport_pace(units, Sports.population_family(pc.sport), pc.cs)} min${basis.label} · D′ ${dprime}${quality}"
+					"→ Critical Speed ${Units.sport_pace(units, pc.sport, pc.cs)} min${basis.label} · D′ ${dprime}${quality}"
 				else
 					{
 						# Several causes, and they are not interchangeable. Too few rungs is a
@@ -932,7 +937,7 @@ expect {
 # says why and what would set one, on the power curve and the pace curve
 expect {
 	easy = RenderFitness.power_curve_screen({ window_days: 90, sport: "Ride", points: [{ dur_s: 300, watts: 96.0 }, { dur_s: 600, watts: 95.0 }, { dur_s: 1200, watts: 94.5 }], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: RenderFitness.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0), estimated_sessions: 0, absent_text: "no power data in this window." })
-	run = RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 2.6 }, { dur_s: 600, speed: 2.55 }, { dur_s: 1200, speed: 2.5 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: RenderFitness.fit_reason("no_hard_effort", 90, "5k", 0.0, 0.0), split_note: "" })
+	run = RenderFitness.pace_curve_screen(Metric, { setting: "", available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 2.6 }, { dur_s: 600, speed: 2.55 }, { dur_s: 1200, speed: 2.5 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: RenderFitness.fit_reason("no_hard_effort", 90, "5k", 0.0, 0.0), split_note: "" })
 	Str.contains(easy, "→ Critical Power: none, because fewer than two of the 5-, 10- and 20-minute bests of the last 90 days come from a hard session")
 		and Str.contains(easy, "`stride test <id> cp3-12`") and !(Str.contains(easy, "kJ"))
 		and Str.contains(run, "→ Critical Speed: none, because") and Str.contains(run, "`stride test <id> 5k`")
@@ -942,8 +947,8 @@ expect {
 # reader's units while the underlying payload stays SI — the same session, two readings.
 expect {
 	pts = [{ dur_s: 300, speed: 4.6667 }, { dur_s: 600, speed: 4.3 }, { dur_s: 1200, speed: 4.1667 }]
-	m = RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: pts, cs: 4.0, d_prime: 200.0, fit_r2: 0.91, fit_points: 3.I64, fit_status: "fitted", fit_reason: "", split_note: "" })
-	i = RenderFitness.pace_curve_screen(Imperial, { available_sports: ["Run"], window_days: 90, sport: "Run", points: pts, cs: 4.0, d_prime: 200.0, fit_r2: 0.91, fit_points: 3.I64, fit_status: "fitted", fit_reason: "", split_note: "" })
+	m = RenderFitness.pace_curve_screen(Metric, { setting: "", available_sports: ["Run"], window_days: 90, sport: "Run", points: pts, cs: 4.0, d_prime: 200.0, fit_r2: 0.91, fit_points: 3.I64, fit_status: "fitted", fit_reason: "", split_note: "" })
+	i = RenderFitness.pace_curve_screen(Imperial, { setting: "", available_sports: ["Run"], window_days: 90, sport: "Run", points: pts, cs: 4.0, d_prime: 200.0, fit_r2: 0.91, fit_points: 3.I64, fit_status: "fitted", fit_reason: "", split_note: "" })
 	# 1000/4.0 = 250 s -> 4:10/km; 1609.344/4.0 = 402.3 s -> 6:42/mi; 200 m -> 219 yd
 	Str.contains(m, "Critical Speed 4:10 min/km") and Str.contains(m, "D′ 200 m")
 		and Str.contains(i, "Critical Speed 6:42 min/mi") and Str.contains(i, "D′ 219 yd")
@@ -953,26 +958,26 @@ expect {
 # rowing pace curve does (core Units.pace_basis): 3.7117 m/s is 2:15/500m,
 # never the 4:29/km a running pace would print
 expect {
-	row = RenderFitness.pace_curve_screen(Imperial, { available_sports: ["Rowing"], window_days: 90, sport: "Rowing", points: [{ dur_s: 300, speed: 3.7117 }], cs: 3.53, d_prime: 53.0, fit_r2: 0.97, fit_points: 3.I64, fit_status: "fitted", fit_reason: "", split_note: "" })
+	row = RenderFitness.pace_curve_screen(Imperial, { setting: "", available_sports: ["Rowing"], window_days: 90, sport: "Rowing", points: [{ dur_s: 300, speed: 3.7117 }], cs: 3.53, d_prime: 53.0, fit_r2: 0.97, fit_points: 3.I64, fit_status: "fitted", fit_reason: "", split_note: "" })
 	Str.contains(row, "best pace (min/500m)") and Str.contains(row, "2:15") and Str.contains(row, "Critical Speed 2:22 min/500m")
 		and !(Str.contains(row, "min/km")) and !(Str.contains(row, "min/mi")) and Str.contains(row, "speed-duration curve — rowing,")
 }
 # a fit refused (cs 0) must not print as a real fit, and two points is not a quality signal
 expect {
-	none = RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 1200, speed: 4.1667 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 1.I64, fit_status: "too_few_bests", fit_reason: "", split_note: "" })
-	thin = RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 4.6667 }, { dur_s: 1200, speed: 4.1667 }], cs: 4.0, d_prime: 200.0, fit_r2: 1.0, fit_points: 2.I64, fit_status: "fitted", fit_reason: "", split_note: "" })
-	empty = RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 30, sport: "Run", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests", fit_reason: "", split_note: "" })
+	none = RenderFitness.pace_curve_screen(Metric, { setting: "", available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 1200, speed: 4.1667 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 1.I64, fit_status: "too_few_bests", fit_reason: "", split_note: "" })
+	thin = RenderFitness.pace_curve_screen(Metric, { setting: "", available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 4.6667 }, { dur_s: 1200, speed: 4.1667 }], cs: 4.0, d_prime: 200.0, fit_r2: 1.0, fit_points: 2.I64, fit_status: "fitted", fit_reason: "", split_note: "" })
+	empty = RenderFitness.pace_curve_screen(Metric, { setting: "", available_sports: ["Run"], window_days: 30, sport: "Run", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests", fit_reason: "", split_note: "" })
 	# no sport named: refuse a pooled fit and name what the athlete CAN ask for, rather than
 	# fitting one curve through rides and runs together and labelling it "all pace sports"
-	nosport = RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run", "Rowing"], window_days: 30, sport: "", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "no_sport", fit_reason: "", split_note: "" })
-	bare = RenderFitness.pace_curve_screen(Metric, { available_sports: [], window_days: 30, sport: "", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "no_sport", fit_reason: "", split_note: "" })
+	nosport = RenderFitness.pace_curve_screen(Metric, { setting: "", available_sports: ["Run", "Rowing"], window_days: 30, sport: "", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "no_sport", fit_reason: "", split_note: "" })
+	bare = RenderFitness.pace_curve_screen(Metric, { setting: "", available_sports: [], window_days: 30, sport: "", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "no_sport", fit_reason: "", split_note: "" })
 	Str.contains(none, "needs bests at two different durations") and !(Str.contains(none, "Critical Speed 0"))
 		# three rungs DESCENDING but too steeply for the model — the fitted ceiling lands below
 		# zero, so the fit is refused for a reason that is neither a data gap nor a flat curve.
 		# 10.0/3.0/2.0 m/s renders 1:40, 5:33, 8:20 per km: visibly descending, and the old
 		# single message told the reader they were not.
 		and Str.contains(
-			RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 10.0 }, { dur_s: 600, speed: 3.0 }, { dur_s: 1200, speed: 2.0 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "inconsistent", fit_reason: "", split_note: "" }),
+			RenderFitness.pace_curve_screen(Metric, { setting: "", available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 10.0 }, { dur_s: 600, speed: 3.0 }, { dur_s: 1200, speed: 2.0 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "inconsistent", fit_reason: "", split_note: "" }),
 			"fall too steeply",
 		)
 		and !(Str.contains(thin, "fit quality 1.00")) and Str.contains(thin, "a fit quality needs 3")
@@ -982,26 +987,28 @@ expect {
 		# three rungs at the SAME speed: enough data, but a flat curve the model must decline.
 		# The data-gap message would be false here — the table above it shows three durations.
 		and Str.contains(
-			RenderFitness.pace_curve_screen(Metric, { available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 4.0 }, { dur_s: 600, speed: 4.0 }, { dur_s: 1200, speed: 4.0 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "inconsistent", fit_reason: "", split_note: "" }),
+			RenderFitness.pace_curve_screen(Metric, { setting: "", available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 4.0 }, { dur_s: 600, speed: 4.0 }, { dur_s: 1200, speed: 4.0 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "inconsistent", fit_reason: "", split_note: "" }),
 			"hold or rise with duration",
 		)
 }
 
-# A curve empty on one side of the treadmill split names the other side's
-# bests and the curve that draws them; with none there either, or for a
-# sport without that split, it says what records a distance, worded for a
-# treadmill on the indoor side. The indoor curve reads its paces per km and
-# is titled for where it was run.
+# A curve empty at its setting names the sessions of its sport type at the
+# other setting and the curve that draws them, for a run and a swim alike;
+# with none there either, or for a sport type with one setting, it says
+# what records a distance, worded for a treadmill at that setting. A curve
+# at its sport type's other setting is titled with it and reads its paces
+# in the sport's own unit.
 expect {
-	base = { available_sports: [], window_days: 30, sport: "Run", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests", fit_reason: "", split_note: "" }
-	outdoor_note = RenderFitness.split_note(30, "Run", 4)
-	indoor_note = RenderFitness.split_note(30, "IndoorRun", 1)
-	outdoor_note == "the last 30 days hold 4 runs with a pace best, all of them on a treadmill, whose pace stride keeps apart from the road's, so the outdoor curve has none; `stride pace-curve 30 IndoorRun` draws theirs"
-		and indoor_note == "the last 30 days hold 1 run with a pace best, outdoors, so the indoor curve has none; `stride pace-curve 30 Run` draws theirs"
-		and RenderFitness.split_note(30, "Run", 0) == "" and RenderFitness.split_note(30, "Swim", 3) == "" and RenderFitness.split_note(30, "TrailRun", 3) == ""
-		and RenderFitness.pace_curve_screen(Metric, { ..base, split_note: outdoor_note }) == "speed-duration curve — running, last 30 days\n\n${outdoor_note}"
-		and RenderFitness.pace_curve_screen(Metric, { ..base, sport: "IndoorRun" }) == "speed-duration curve — indoor running, last 30 days\n\nno indoor running session in the last 30 days with a distance stream, which a watch or a foot pod on the treadmill records one"
-		and Str.contains(RenderFitness.pace_curve_screen(Metric, { ..base, sport: "IndoorRun", points: [{ dur_s: 1200, speed: 2.5 }], fit_points: 1.I64 }), "6:40")
+	base = { setting: "outdoor", available_sports: [], window_days: 30, sport: "Run", points: [], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 0.I64, fit_status: "too_few_bests", fit_reason: "", split_note: "" }
+	road_note = RenderFitness.split_note(30, "Run", "outdoor", 4)
+	belt_note = RenderFitness.split_note(30, "Run", "treadmill", 1)
+	road_note == "the last 30 days hold 4 sessions with a pace best, all of them on a treadmill, whose pace stride keeps apart, so the running curve has none; `stride pace-curve 30 Run treadmill` draws theirs"
+		and belt_note == "the last 30 days hold 1 session with a pace best, outdoors, whose pace stride keeps apart, so the treadmill running curve has none; `stride pace-curve 30 Run outdoor` draws theirs"
+		and RenderFitness.split_note(30, "Swim", "pool", 2) == "the last 30 days hold 2 sessions with a pace best, all of them in open water, whose pace stride keeps apart, so the swimming curve has none; `stride pace-curve 30 Swim \"open water\"` draws theirs"
+		and RenderFitness.split_note(30, "Run", "outdoor", 0) == "" and RenderFitness.split_note(30, "VirtualRun", "treadmill", 3) == "" and RenderFitness.split_note(30, "Walk", "", 3) == ""
+		and RenderFitness.pace_curve_screen(Metric, { ..base, split_note: road_note }) == "speed-duration curve — running, last 30 days\n\n${road_note}"
+		and RenderFitness.pace_curve_screen(Metric, { ..base, setting: "treadmill" }) == "speed-duration curve — treadmill running, last 30 days\n\nno treadmill running session in the last 30 days with a distance stream, which a watch or a foot pod on the treadmill records one; `stride power-curve 30 Run` reads its power"
+		and Str.contains(RenderFitness.pace_curve_screen(Metric, { ..base, setting: "treadmill", points: [{ dur_s: 1200, speed: 2.5 }], fit_points: 1.I64 }), "6:40")
 }
 
 # zone-gap warning fires on 0 Z5 unless she trains easily; empty last-hard reads as none on record
@@ -1412,8 +1419,8 @@ expect RenderFitness.power_absent_text(90, "", ["Walk", "Hike"], ["Walk", "Hike"
 
 # an empty speed curve says a lift records no distance, and points a ride to
 # its power curve
-expect RenderFitness.pace_absent_text(90, "WeightTraining") == "strength records no distance, so it has no speed curve"
-	and RenderFitness.pace_absent_text(90, "Ride") == "no cycling session in the last 90 days with a distance stream, which a GPS watch, a foot pod or a speed sensor records one; `stride power-curve 90 Ride` reads its power"
+expect RenderFitness.pace_absent_text(90, "WeightTraining", "") == "strength records no distance, so it has no speed curve"
+	and RenderFitness.pace_absent_text(90, "Ride", "") == "no cycling session in the last 90 days with a distance stream, which a GPS watch, a foot pod or a speed sensor records one; `stride power-curve 90 Ride` reads its power"
 
 # a swim's missing critical speed names the swim protocol, never the
 # 3- and 12-minute efforts of the other sports
@@ -1421,7 +1428,7 @@ expect Str.ends_with(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0
 	and !(Str.contains(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0.0), "12-minute"))
 
 # rows with a total distance alone are pointed at the erg's monitor
-expect RenderFitness.pace_absent_text(90, "Rowing") == "no rowing session in the last 90 days with a distance stream, which an erg's monitor connected through the row records one; `stride power-curve 90 Rowing` reads its power"
+expect RenderFitness.pace_absent_text(90, "Rowing", "") == "no rowing session in the last 90 days with a distance stream, which an erg's monitor connected through the row records one; `stride power-curve 90 Rowing` reads its power"
 
 # Every start reads as what it is, seeded or zero and why, with no advice;
 # the seeded sentence labels `load`, `analyze` and `summary` while the seed

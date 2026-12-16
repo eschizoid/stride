@@ -1413,20 +1413,18 @@ Report :: [].{
 	# first NON-NULL, so a stored 0.0 in the 20-min rung would mask positive 5- and 10-min
 	# ones — and Db.roc documents these columns as "0/NULL = no data", so 0 is an admitted
 	# stored value, and a COALESCEd test would deny a sport whose curve fits.
-	# Each is a speed population (Sports.pace_population_sql), so the treadmill
-	# runs are named apart from the runs.
 	# Ordered by row count so the sport they train most is named first.
 	sports_with_speed! : Str, I64, U64 => Try(List(Str), _)
 	sports_with_speed! = |path, today, days| {
 		cutoff = Dates.days_to_date_str(today - (days).to_i64_wrap())
 		Sql.query_many!({
 			path: Path.utf8(path),
-			query: \\SELECT COALESCE(CAST(${Sports.pace_population_sql("a")} AS TEXT), '') AS s
+			query: \\SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS s
 				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
 				\\WHERE a.start_local >= :cutoff
 				\\  AND (COALESCE(m.best_20min_speed, 0) > 0 OR COALESCE(m.best_600s_speed, 0) > 0
 				\\       OR COALESCE(m.best_300s_speed, 0) > 0)
-				\\GROUP BY s
+				\\GROUP BY a.sport_type
 				\\ORDER BY COUNT(*) DESC
 			,
 			bindings: [{ name: ":cutoff", value: String(cutoff) }],

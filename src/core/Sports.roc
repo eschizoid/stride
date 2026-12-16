@@ -307,6 +307,19 @@ Sports :: [].{
 		else if (chosen == "water") "rowing on water"
 		else "${chosen} ${plain_name(family_head(fam_word))}"
 
+	# The settings a sport type can be at: a virtual type's one, by its
+	# name, and every other type its family's (`settings`), the default first.
+	type_settings : Str -> List(Str)
+	type_settings = |sport| {
+		low = Str.with_ascii_lowercased(sport)
+		if (low == "virtualride") ["indoor"]
+		else if (low == "virtualrun") ["treadmill"]
+		else if (low == "virtualrow") ["erg"]
+		else settings(sport)
+	}
+
+	expect type_settings("VirtualRun") == ["treadmill"] and type_settings("Run") == ["outdoor", "treadmill"] and type_settings("Kayaking") == []
+
 	# Where a setting is, as a sentence says it: "outdoors", "on a
 	# treadmill", "in open water"; "" for none.
 	setting_where : Str -> Str

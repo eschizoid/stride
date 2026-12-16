@@ -354,11 +354,12 @@ Db :: [].{
 		}
 
 	# The setting a family's pace threshold is read at: the one named, else
-	# the family's default, where its pace splits by setting (Sports.pace_splits);
-	# "" for every other family, whose sessions share one threshold.
+	# the sport type's default (Sports.type_settings: a virtual run's is the
+	# treadmill), where its pace splits by setting (Sports.pace_splits); "" for
+	# every other family, whose sessions share one threshold.
 	pace_setting : Str, Str -> Str
 	pace_setting = |word, chosen|
-		if !(Sports.pace_splits(word)) "" else if (Str.is_empty(chosen)) (List.first(Sports.settings(word))).ok_or("") else chosen
+		if !(Sports.pace_splits(word)) "" else if (Str.is_empty(chosen)) (List.first(Sports.type_settings(word))).ok_or("") else chosen
 
 	# the SQL test that a session over alias `a` is at the bound `:setting`,
 	# true for every session when it is ""

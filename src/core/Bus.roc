@@ -208,11 +208,8 @@ Bus :: [].{
 	power_populations : List(Str)
 	power_populations = List.append(family_heads, Sports.on_water_population)
 
-	# the speed populations a pace curve can be drawn for: the sport types of
-	# the families Sports reads effort as pace for, and the treadmill runs, a
-	# population of their own (Sports.indoor_run_population)
 	pace_sport_types : List(Str)
-	pace_sport_types = List.append(List.keep_if(List.join(List.map(Sports.families, |f| f.sports)), |s| List.contains(Sports.pace_target_families, Sports.canonical(s))), Sports.indoor_run_population)
+	pace_sport_types = List.keep_if(List.join(List.map(Sports.families, |f| f.sports)), |s| List.contains(Sports.pace_target_families, Sports.canonical(s)))
 
 	# the refusal a directive's family earns before any window judges it:
 	# '' asks for no change, a family head or a pace key over a pace sport
@@ -458,7 +455,7 @@ expect Bus.capture_refusal("gif") == "capture gif not png/webm_start/webm_stop"
 # asked for
 expect Bus.family_refusal("RowingOnWater") == "" and Bus.family_refusal("rowingonwater") == "family rowingonwater not a sport family or pace:<sport>"
 expect Bus.family_refusal("") == "" and Bus.family_refusal("Ride") == "" and Bus.family_refusal("Rowing") == "" and Bus.family_refusal("Run") == "" and Bus.family_refusal("Swim") == ""
-expect Bus.family_refusal("pace:Run") == "" and Bus.family_refusal("pace:OpenWaterSwim") == "" and Bus.family_refusal("pace:VirtualRow") == "" and Bus.family_refusal("pace:Hike") == "" and Bus.family_refusal("pace:IndoorRun") == ""
+expect Bus.family_refusal("pace:Run") == "" and Bus.family_refusal("pace:OpenWaterSwim") == "" and Bus.family_refusal("pace:VirtualRow") == "" and Bus.family_refusal("pace:Hike") == ""
 expect Bus.family_refusal("Bike") == "family Bike not a sport family or pace:<sport>" and Bus.family_refusal("GravelRide") == "family GravelRide not a sport family or pace:<sport>"
 expect Bus.family_refusal("pace:Ride") == "family pace:Ride not a pace sport" and Bus.family_refusal("pace:") == "family pace: not a pace sport"
 # no cycling type takes a pace curve, whatever its name

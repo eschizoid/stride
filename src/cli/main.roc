@@ -137,8 +137,13 @@ help_text =
 	\\    activities [limit] [sport]  recent sessions with metrics (default 30)
 	\\    activity <id>               one session in depth: zones, bests, hard minutes
 	\\    load [days]                 fitness/fatigue/form series (default 90)
-	\\    power-curve [days] [sport]  power-duration curve + Critical Power (alias: pc)
-	\\    pace-curve [days] [sport]   speed-duration curve + Critical Speed; name a sport (alias: cs)
+	\\    power-curve [days] [sport] [setting]
+	\\                                power-duration curve + Critical Power (alias: pc);
+	\\                                a setting (indoor, outdoor) narrows the curve
+	\\    pace-curve [days] [sport] [setting]
+	\\                                speed-duration curve + Critical Speed; name a
+	\\                                sport (alias: cs), and a setting (treadmill,
+	\\                                open water) for the other one
 	\\
 	\\WHAT SHOULD I DO?
 	\\    plan                        planning bundle: summary + open sessions + 14d
@@ -490,8 +495,8 @@ dispatch! = |cmd|
 		Command.Reps(date) => ReportSessions.reps!(date)
 		Command.Activity(id_str) => ReportSessions.activity!(id_str)
 		Command.Load(days) => Report.load_series!(days)
-		Command.PowerCurve(days, sport) => ReportHealth.power_curve!(days, sport)
-		Command.PaceCurve(days, sport) => ReportHealth.pace_curve!(days, sport)
+		Command.PowerCurve(days, sport, setting) => ReportHealth.power_curve!(days, sport, setting)
+		Command.PaceCurve(days, sport, setting) => ReportHealth.pace_curve!(days, sport, setting)
 		Command.Season => ReportSeason.season!({})
 		Command.WeekView => Plan.plan_view!(ThisWeek)
 		Command.WeekViewAll => Plan.plan_view!(AllTime)

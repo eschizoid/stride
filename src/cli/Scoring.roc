@@ -1385,7 +1385,7 @@ expect Scoring.rescore_cap(0) == 64 and Scoring.rescore_cap(1000) == 8064
 # the SQL IN-lists the coverage and doctor queries splice, as text
 expect Metrics.sql_names(Scoring.high_load_models) == "'power_stream','weighted_watts','avg_watts','rtss','erg_pace'"
 expect Metrics.sql_names(Scoring.medium_load_models) == "'hr_zones','hr_avg','session_rpe','strava_rpe'"
-expect Metrics.sql_names(Scoring.low_load_models) == "'relative_effort','imputed','calibrated_hr','erg_unverified'"
+expect Metrics.sql_names(Scoring.low_load_models) == "'relative_effort','imputed','calibrated_hr','erg_unverified','rtss_cross_setting'"
 
 # the fill's load is low confidence and only TSS-commensurate, and it is not a
 # rung that read the session: every other rung is, so a median reads them all
