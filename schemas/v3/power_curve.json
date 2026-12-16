@@ -28,7 +28,8 @@
     "fit_known",
     "fit_status",
     "fit_reason",
-    "fit_qualified_points"
+    "fit_qualified_points",
+    "setting"
   ],
   "additionalKeys": false,
   "properties": {
@@ -369,6 +370,10 @@
     "fit_qualified_points": {
       "type": "integer",
       "description": "How many of the rungs `fit_points` counts qualify; the fit is made from these alone."
+    },
+    "setting": {
+      "type": "string",
+      "description": "The setting the curve, its fit, efficiency, durability and the effort behind its bests read: indoor or outdoor for a ride, erg or water for a row, as named; empty for every setting together. The FTP is the sport's one at every setting (the rows on the water's for a row on the water), since power is the same measure indoors and out."
     }
   }
 }

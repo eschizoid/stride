@@ -672,12 +672,13 @@
           "best_span_s",
           "quartile_best",
           "contrast_best",
-          "other_place"
+          "other_place",
+          "setting"
         ],
         "properties": {
           "sport": {
             "type": "string",
-            "description": "The population: a family head (Ride, Run, Rowing, Swim), RowingOnWater for the rows on the water, or IndoorRun for the treadmill runs' pace."
+            "description": "The population: a family head (Ride, Run, Rowing, Swim), or RowingOnWater for the rows on the water."
           },
           "name": {
             "type": "string",
@@ -738,7 +739,7 @@
               "one_pace",
               "past_record"
             ],
-            "description": "Why it is absent, empty when known. no_sessions: no session of the sport in 60 days. other_place: none of the population's own in 60 days while the family's sessions across the treadmill split (`other_place`) hold some: the runs were all on a treadmill for running's row, or all outdoors for indoor running's. awaiting_streams: some sessions still wait for their streams and fewer than two bests are read. no_power: none recorded power from a meter. no_pace: none holds a distance stream recorded where its pace counts. no_best: none holds 20 minutes of the signal. pace_unreadable: sessions of 20 minutes or more held fewer than two unbroken 20-minute stretches of pace. too_sparse: fewer than two bests, and some sessions of 20 minutes or more are recorded too sparsely for one, their samples a median of more than 30 s apart. one_best: one session holds a 20-minute best and the derivation needs two. none_hard: every best was judged by heart rate and none spent needed_s above the Z3 ceiling. no_hr_to_judge: none of the judged bests was hard and some bests carry too little heart rate to judge. no_hard_pace: no heart rate judged any pace best, and the fastest is not about 1.2 times the speed of a quarter of them (`quartile_best`), as a hard effort stands beside easy running. not_derived: no count explains it. For swimming's pace, critical swim speed (Health.css_absence): no_hr_to_judge: no swim carries heart rate. no_hard_400: no swim holds a 400 m effort between rests that ended above the Z3 ceiling. one_best: one swim holds one. no_200: two or more hold a hard 400 m and none a separate hard 200 m. one_pace: the fastest 200 m is not faster per metre than the fastest 400 m. past_record: the pair gives a speed past the 400 m world record's."
+            "description": "Why it is absent, empty when known. no_sessions: no session of the sport in 60 days. other_place: none of the row's setting in 60 days while the other setting holds some (`other_place`). awaiting_streams: some sessions still wait for their streams and fewer than two bests are read. no_power: none recorded power from a meter. no_pace: none holds a distance stream recorded where its pace counts. no_best: none holds 20 minutes of the signal. pace_unreadable: sessions of 20 minutes or more held fewer than two unbroken 20-minute stretches of pace. too_sparse: fewer than two bests, and some sessions of 20 minutes or more are recorded too sparsely for one, their samples a median of more than 30 s apart. one_best: one session holds a 20-minute best and the derivation needs two. none_hard: every best was judged by heart rate and none spent needed_s above the Z3 ceiling. no_hr_to_judge: none of the judged bests was hard and some bests carry too little heart rate to judge. no_hard_pace: no heart rate judged any pace best, and the fastest is not about 1.2 times the speed of a quarter of them (`quartile_best`), as a hard effort stands beside easy running. not_derived: no count explains it. For swimming's pace, critical swim speed (Health.css_absence): no_hr_to_judge: no swim carries heart rate. no_hard_400: no swim holds a 400 m effort between rests that ended above the Z3 ceiling. one_best: one swim holds one. no_200: two or more hold a hard 400 m and none a separate hard 200 m. one_pace: the fastest 200 m is not faster per metre than the fastest 400 m. past_record: the pair gives a speed past the 400 m world record's."
           },
           "reason": {
             "type": "string",
@@ -842,7 +843,11 @@
           },
           "other_place": {
             "type": "integer",
-            "description": "Sessions of the family in the window recorded across the treadmill split from this population (Sports.pace_counterpart): the treadmill runs for running's row, the runs off the treadmill for indoor running's; 0 for every population without that split."
+            "description": "Sessions of the family in the window at the other setting of a pace threshold read at one (`setting`): the treadmill runs for running's row, the pool swims for open water's; 0 for every row without a setting."
+          },
+          "setting": {
+            "type": "string",
+            "description": "The setting a pace threshold is read at where the family's pace splits by setting: outdoor or treadmill for running, pool or open water for swimming; empty for every other row, power included, whose sessions share one threshold."
           }
         }
       }
