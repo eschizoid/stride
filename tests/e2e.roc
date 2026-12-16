@@ -9111,6 +9111,30 @@ b_indoor! = |ctx| {
 	top! = |setting| strjq!({ ..ctx, home: run.home }, ["pace-curve", "400", "Run", setting], "[.data.points[] | select(.dur_s == 1200) | .speed] | map(tostring) | join(\",\")")
 	check!("...a flag filled in later moves it to the treadmill runs on the next analyze (${val!(run.db, "ROUND(threshold_pace_used, 3)", 9704)}, road ${top!("outdoor")}, treadmill ${top!("treadmill")})", val!(run.db, "ROUND(best_20min_speed, 3)", 9704) == "4.0" and val!(run.db, "ROUND(threshold_pace_used, 3)", 9704) == "5.0" and top!("outdoor") == "3" and top!("treadmill") == "4")?
 	_ = sh!("rm -rf '${run.home}'")
+	# ── one pace population per setting (Sports.pace_population), the one
+	# analyze scores by and doctor reads: road runs at 2 and 3 m/s set the road
+	# threshold (2.85 m/s), which trail runs at 4 m/s, a population of their
+	# own, never raise; virtual runs at 2 and 4 m/s are treadmill runs, so a
+	# treadmill run beside them is scored against the threshold they set
+	# (3.8 m/s) rather than across the split. In a home of its own, a
+	# treadmill run with heart rate whose population sets no threshold scores
+	# from its heart rate, and one without from its pace against the road's.
+	pop = gate_home!(ctx.bin)?
+	List.for_each!([(9720, "Run", "2026-02-26", 2), (9721, "Run", "2026-02-28", 3), (9722, "TrailRun", "2026-02-27", 4), (9723, "TrailRun", "2026-03-01", 4), (9724, "VirtualRun", "2026-02-27", 2), (9725, "VirtualRun", "2026-03-01", 4), (9726, "Run", "2026-03-04", 4), (9727, "Run", "2026-03-03", 3)], |t| gate_session!(pop.db, t.0, t.1, t.2, 0, t.3, 0))
+	_ = flag!(pop.db, "9720, 9721, 9722, 9723, 9727", "0")
+	_ = flag!(pop.db, "9726", "1")
+	_ = stride!(ctx.bin, pop.home, ["analyze"])
+	check!("a road run is scored against the road runs' threshold, which trail runs never raise (${val!(pop.db, "ROUND(threshold_pace_used, 3)", 9727)})", val!(pop.db, "ROUND(threshold_pace_used, 3)", 9727) == "2.85")?
+	check!("...and a treadmill run against the threshold the virtual runs beside it set, on their own population (${val!(pop.db, "load_model", 9726)}, ${val!(pop.db, "ROUND(threshold_pace_used, 3)", 9726)})", val!(pop.db, "load_model", 9726) == "rtss" and val!(pop.db, "ROUND(threshold_pace_used, 3)", 9726) == "3.8")?
+	_ = sh!("rm -rf '${pop.home}'")
+	hr = gate_home!(ctx.bin)?
+	List.for_each!([(9730, "2026-02-26", 2, 0), (9731, "2026-02-28", 3, 0), (9732, "2026-03-02", 2, 150), (9733, "2026-03-02", 2, 0)], |t| gate_session!(hr.db, t.0, "Run", t.1, 0, t.2, t.3))
+	_ = flag!(hr.db, "9730, 9731", "0")
+	_ = flag!(hr.db, "9732, 9733", "1")
+	_ = stride!(ctx.bin, hr.home, ["analyze"])
+	check!("a treadmill run with heart rate whose own runs set no threshold scores from its heart rate, the rung above the cross-setting pace (${val!(hr.db, "load_model", 9732)}, road ${val!(hr.db, "ROUND(pace_cross_used, 3)", 9732)})", List.contains(["hr_zones", "hr_avg"], val!(hr.db, "load_model", 9732)) and val!(hr.db, "ROUND(pace_cross_used, 3)", 9732) == "2.85")?
+	check!("...and one without heart rate from its pace against the road's, labelled (${val!(hr.db, "load_model", 9733)})", val!(hr.db, "load_model", 9733) == "rtss_cross_setting")?
+	_ = sh!("rm -rf '${hr.home}'")
 	# ── every block of a speed curve reads one population: road runs at 3 m/s
 	# and treadmill runs at 4 m/s, each with heart rate under zone 3 that
 	# falls 5 bpm from the 60 to 30 days before today to the last 30, the

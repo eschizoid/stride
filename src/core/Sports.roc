@@ -299,10 +299,13 @@ Sports :: [].{
 	# A sport in plain words at a setting: its family's name at the default
 	# setting, and the other setting named before it ("treadmill running",
 	# "open water swimming", "indoor cycling"; a row on the water is "rowing
-	# on water").
+	# on water"). A type with a pace population of its own (`own_pace_types`)
+	# is named by its type at every setting ("trail running").
 	setting_name : Str, Str -> Str
 	setting_name = |fam_word, chosen|
-		if (chosen == "" or List.first(settings(fam_word)) == Ok(chosen)) plain_name(family_head(fam_word))
+		if (Str.with_ascii_lowercased(fam_word) == "trailrun") "trail running"
+		else if (Str.with_ascii_lowercased(fam_word) == "openwaterswim") "open water swimming"
+		else if (chosen == "" or List.first(settings(fam_word)) == Ok(chosen)) plain_name(family_head(fam_word))
 		else if (chosen == "water") "rowing on water"
 		else "${chosen} ${plain_name(family_head(fam_word))}"
 
@@ -333,6 +336,59 @@ Sports :: [].{
 		else ""
 
 	expect setting_where("treadmill") == "on a treadmill" and setting_where("open water") == "in open water" and setting_where("") == ""
+
+	# ── pace populations ─────────────────────────────────────────────────
+	# The population a session's pace threshold is derived over and scored
+	# against, the one rule analyze's scoring and every threshold read today
+	# share. In a family whose pace splits by setting (`pace_splits`) it is
+	# the family at the session's setting, so a virtual run, which is always
+	# on a treadmill (`type_settings`), joins the treadmill runs, and an
+	# outdoor run is a road run alone. A type with a population of its own
+	# (`own_pace_types`: a trail run's ground, an open-water swim Strava
+	# typed apart) never joins its family's, and every other type is its own
+	# population. `pace_population` takes a word and the setting the
+	# threshold is read at, and answers "" for a family whose pace does not
+	# split, whose rows today read the whole family.
+	own_pace_types : List(Str)
+	own_pace_types = ["TrailRun", "OpenWaterSwim"]
+
+	pace_population : Str, Str -> Str
+	pace_population = |word, chosen| {
+		low = Str.with_ascii_lowercased(word)
+		match List.first(List.keep_if(own_pace_types, |t| Str.with_ascii_lowercased(t) == low)) {
+			Ok(t) => t
+			Err(_) => if (pace_splits(word)) "${family_head(word)}@${chosen}" else ""
+		}
+	}
+
+	# the SQL twin of `pace_population` over an activities alias: a session's
+	# own population, its sport type where its family's pace does not split
+	pace_population_sql : Str -> Str
+	pace_population_sql = |a| "(CASE WHEN ${pace_splits_sql("${a}.sport_family")} AND ${a}.sport_type NOT IN (${Str.join_with(List.map(own_pace_types, |t| "'${t}'"), ", ")}) THEN ${a}.sport_family || '@' || ${session_setting_sql(a)} ELSE ${a}.sport_type END)"
+
+	# The population across the setting split from one: the family at its
+	# other setting, "" for a population with no setting (a trail run's has
+	# no treadmill counterpart).
+	cross_population : Str -> Str
+	cross_population = |population|
+		match Str.split_on(population, "@") {
+			[fam, at] if !(Str.is_empty(at)) => "${fam}@${other_setting(fam, at)}"
+			_ => ""
+		}
+
+	# the SQL twin of `cross_population` for a session over an activities alias
+	cross_population_sql : Str -> Str
+	cross_population_sql = |a| {
+		split_fams = List.keep_if(List.keep_oks(families, |f| List.first(f.sports)), pace_splits)
+		whens = Str.join_with(List.map(split_fams, |f| Str.join_with(List.map(settings(f), |s| "WHEN '${f}@${s}' THEN '${f}@${other_setting(f, s)}'"), " ")), " ")
+		"(CASE ${pace_population_sql(a)} ${whens} ELSE '' END)"
+	}
+
+	expect pace_population("VirtualRun", "treadmill") == "Run@treadmill" and pace_population("Run", "treadmill") == "Run@treadmill" and pace_population("run", "outdoor") == "Run@outdoor"
+	expect pace_population("TrailRun", "outdoor") == "TrailRun" and pace_population("OpenWaterSwim", "pool") == "OpenWaterSwim" and pace_population("Swim", "open water") == "Swim@open water" and pace_population("Rowing", "") == ""
+	expect setting_name("TrailRun", "outdoor") == "trail running" and setting_name("OpenWaterSwim", "pool") == "open water swimming" and setting_name("Run", "treadmill") == "treadmill running" and setting_name("VirtualRun", "outdoor") == "running"
+	expect cross_population("Run@outdoor") == "Run@treadmill" and cross_population("Swim@open water") == "Swim@pool" and cross_population("TrailRun") == "" and cross_population("") == ""
+	expect Str.contains(pace_population_sql("a"), "a.sport_type NOT IN ('TrailRun', 'OpenWaterSwim')") and Str.contains(cross_population_sql("a"), "WHEN 'Run@outdoor' THEN 'Run@treadmill' WHEN 'Run@treadmill' THEN 'Run@outdoor' WHEN 'Swim@pool' THEN 'Swim@open water'")
 
 	# A run on a treadmill: Strava's Run type with a flag saying it was
 	# recorded on a machine. A belt's speed is the treadmill's or the watch's

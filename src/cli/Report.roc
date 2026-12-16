@@ -475,15 +475,15 @@ Report :: [].{
 	# (Sports.speed_scores) on a threshold of its own: an erg's one threshold
 	# is its FTP (Sports.erg_paced), so rowing has its power row alone. A
 	# family whose pace splits by setting (Sports.pace_splits) has a pace row
-	# at its default setting, and one at its other whenever the window holds
-	# a session there. Busiest first.
+	# per pace population (pace_rows), the populations analyze scores by.
+	# Busiest first.
 	threshold_inputs! : Str, I64 => Try(List(ThresholdInput), _)
 	threshold_inputs! = |path, today| {
 		cutoff = Dates.days_to_date_str(today - Health.window_days)
 		pops = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(${Sports.power_population_sql("a")} AS TEXT) AS pop, CAST(a.sport_family AS TEXT) AS fam, COUNT(*) AS n,
-				\\       MAX(CASE WHEN ${Health.metered_sql("a", "m")} THEN 1 ELSE 0 END) AS metered, CAST(COALESCE(GROUP_CONCAT(DISTINCT ${Sports.session_setting_sql("a")}), '') AS TEXT) AS sets
+				\\       MAX(CASE WHEN ${Health.metered_sql("a", "m")} THEN 1 ELSE 0 END) AS metered, CAST(COALESCE(GROUP_CONCAT(DISTINCT ${Sports.pace_population_sql("a")}), '') AS TEXT) AS sets
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE a.start_local >= :cutoff AND COALESCE(a.sport_family, '') <> ''
 				\\GROUP BY pop, fam ORDER BY n DESC, pop
@@ -503,13 +503,29 @@ Report :: [].{
 			|acc, p| {
 				power = if ((p.pop == "Ride" or p.pop == "Rowing" or p.metered == 1) and Sports.class(p.fam) == Endurance) [{ sport: p.pop, setting: "", signal: "power" }] else []
 				paced = Sports.speed_scores(p.fam) and !(Sports.erg_paced(p.fam))
-				at = if (Sports.pace_splits(p.fam)) List.keep_if(Sports.settings(p.fam), |s| List.first(Sports.settings(p.fam)) == Ok(s) or List.contains(p.sets, s)) else [""]
-				pace = if (paced) List.keep_if(List.map(at, |s| { sport: p.fam, setting: s, signal: "pace" }), |w| !(List.any(acc, |a| a.signal == "pace" and a.sport == w.sport and a.setting == w.setting))) else []
+				at = if (Sports.pace_splits(p.fam)) pace_rows(p.fam, p.sets) else [{ sport: p.fam, setting: "" }]
+				pace = if (paced) List.keep_if(List.map(at, |r| { sport: r.sport, setting: r.setting, signal: "pace" }), |w| !(List.any(acc, |a| a.signal == "pace" and a.sport == w.sport and a.setting == w.setting))) else []
 				List.concat(acc, List.concat(power, pace))
 			},
 		)
 		List.map_try!(wanted, |w| threshold_input!(path, today, w.sport, w.setting, w.signal))
 	}
+
+	# The pace rows of a family whose pace splits by setting, one per pace
+	# population (Sports.pace_population) the window holds: its default
+	# setting's always, then its other setting's and each type with a
+	# population of its own (Sports.own_pace_types) the window's sessions
+	# `held`, each named by the word and setting threshold_input! reads.
+	pace_rows : Str, List(Str) -> List({ sport : Str, setting : Str })
+	pace_rows = |fam, held| {
+		at = List.map(Sports.settings(fam), |s| { sport: fam, setting: s, pop: Sports.pace_population(fam, s) })
+		own = List.map(List.keep_if(Sports.own_pace_types, |t| Sports.family_head(t) == fam), |t| { sport: t, setting: "", pop: t })
+		List.map(List.keep_if(List.concat(at, own), |r| List.first(at).map_ok(|d| d.pop) == Ok(r.pop) or List.contains(held, r.pop)), |r| { sport: r.sport, setting: r.setting })
+	}
+
+	expect pace_rows("Run", ["Run@treadmill", "TrailRun"]) == [{ sport: "Run", setting: "outdoor" }, { sport: "Run", setting: "treadmill" }, { sport: "TrailRun", setting: "" }]
+	expect pace_rows("Run", ["Run@outdoor"]) == [{ sport: "Run", setting: "outdoor" }]
+	expect pace_rows("Swim", ["Swim@open water"]) == [{ sport: "Swim", setting: "pool" }, { sport: "Swim", setting: "open water" }]
 
 	threshold_input! : Str, I64, Str, Str, Str => Try(ThresholdInput, _)
 	threshold_input! = |path, today, sport, given, signal| {

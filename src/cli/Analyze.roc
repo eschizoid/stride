@@ -637,7 +637,7 @@ Analyze :: [].{
 	trailing_threshold_sql = |op|
 		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t2.best_400m_s", "t2.best_200m_s")} WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.pace_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s", trailing_pace_window_sql(op))} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t2 JOIN activities b2 ON b2.id = t2.activity_id
-		\\          WHERE b2.sport_type = a.sport_type AND ${Sports.session_setting_sql("b2")} ${op} ${Sports.session_setting_sql("a")}
+		\\          WHERE ${pace_peer_sql("b2", op)}
 		\\            AND b2.start_local <= a.start_local
 		\\            AND b2.start_local >= date(a.start_local, '-60 days'))
 
@@ -645,7 +645,7 @@ Analyze :: [].{
 	trailing_pace_window_sql : Str -> Str
 	trailing_pace_window_sql = |op|
 		\\FROM activity_metrics pc JOIN activities pb ON pb.id = pc.activity_id
-		\\          WHERE pb.sport_type = a.sport_type AND ${Sports.session_setting_sql("pb")} ${op} ${Sports.session_setting_sql("a")}
+		\\          WHERE ${pace_peer_sql("pb", op)}
 		\\            AND pb.start_local <= a.start_local
 		\\            AND pb.start_local >= date(a.start_local, '-60 days')
 
@@ -653,19 +653,19 @@ Analyze :: [].{
 	cold_threshold_sql = |op|
 		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t3.best_400m_s", "t3.best_200m_s")} WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.pace_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s", cold_pace_window_sql(op))} THEN MAX(t3.best_20min_speed) * 0.95 ELSE 0 END
 		\\          FROM activity_metrics t3 JOIN activities b3 ON b3.id = t3.activity_id
-		\\          WHERE b3.sport_type = a.sport_type AND ${Sports.session_setting_sql("b3")} ${op} ${Sports.session_setting_sql("a")}
+		\\          WHERE ${pace_peer_sql("b3", op)}
 		\\            AND date(b3.start_local) <= date((SELECT MIN(b4.start_local) FROM activities b4
-		\\                                              WHERE b4.sport_type = a.sport_type AND ${Sports.session_setting_sql("b4")} ${op} ${Sports.session_setting_sql("a")}), '+60 days')
+		\\                                              WHERE ${pace_peer_sql("b4", op)}), '+60 days')
 		\\            AND date(a.start_local) <= date((SELECT MIN(b5.start_local) FROM activities b5
-		\\                                              WHERE b5.sport_type = a.sport_type AND ${Sports.session_setting_sql("b5")} ${op} ${Sports.session_setting_sql("a")}), '+60 days'))
+		\\                                              WHERE ${pace_peer_sql("b5", op)}), '+60 days'))
 
 	# the cold-start pace window again, under the aliases Thresholds.pace_contrast_sql reads
 	cold_pace_window_sql : Str -> Str
 	cold_pace_window_sql = |op|
 		\\FROM activity_metrics pc JOIN activities pb ON pb.id = pc.activity_id
-		\\          WHERE pb.sport_type = a.sport_type AND ${Sports.session_setting_sql("pb")} ${op} ${Sports.session_setting_sql("a")}
+		\\          WHERE ${pace_peer_sql("pb", op)}
 		\\            AND date(pb.start_local) <= date((SELECT MIN(pb4.start_local) FROM activities pb4
-		\\                                              WHERE pb4.sport_type = a.sport_type AND ${Sports.session_setting_sql("pb4")} ${op} ${Sports.session_setting_sql("a")}), '+60 days')
+		\\                                              WHERE ${pace_peer_sql("pb4", op)}), '+60 days')
 
 	# Whether the evidence rule took the outer `a`'s threshold away: its stored
 	# metrics row `m` scored with none on a signal whose deciding arm held two
@@ -710,21 +710,21 @@ Analyze :: [].{
 	# A test is in force for the activities of its population dated on or after it
 	# and inside Thresholds.test_in_force_days of it; the newest such test wins, so a
 	# later, lower test replaces an earlier one, and the derivation still wins
-	# whenever it is higher. Power pools by sport family and pace by sport type,
-	# the same populations the derivations use, and rows on the water
-	# (Sports.on_water) form a population of their own on both, so oarlock watts
-	# and erg watts never meet in one MAX. Used verbatim in the SELECT and the
-	# recompute WHERE, so marking or removing a test rescores exactly the rows it
-	# moves. Only a sport whose speed may stand for its effort has a threshold
-	# speed (Sports.speed_scores), and a row on the water has none: every other
-	# row stores 0, so nothing downstream can read a ride's, a walk's, a ski
-	# day's or a boat's speed as its threshold. Treadmill runs (Sports.indoor_run)
-	# form a speed population of their own: their bests are stored for it, every
-	# pace arm splits a sport type by it, and a treadmill run is scored against
-	# the threshold the treadmill runs set, never the outdoor runs', nor they
-	# against its. An erg (Sports.erg_paced, not on the water) has no threshold
-	# speed of its own here: its one threshold is its FTP, and analyze stores as
-	# its threshold speed the speed whose Concept2 watts are that FTP
+	# whenever it is higher. Power pools by sport family and pace by its population
+	# (Sports.pace_population_sql, the rule doctor's rows read too), the same
+	# populations the derivations use, and rows on the water (Sports.on_water)
+	# form a population of their own on both, so oarlock watts and erg watts never
+	# meet in one MAX. Used verbatim in the SELECT and the recompute WHERE, so
+	# marking or removing a test rescores exactly the rows it moves. Only a sport
+	# whose speed may stand for its effort has a threshold speed
+	# (Sports.speed_scores), and a row on the water has none: every other row
+	# stores 0, so nothing downstream can read a ride's, a walk's, a ski day's or
+	# a boat's speed as its threshold. A run or a swim is scored against the
+	# threshold its own setting's sessions set, never the other setting's, nor
+	# they against its, except through the labelled cross-setting rung
+	# (cross_threshold_sql). An erg (Sports.erg_paced, not on the water) has no
+	# threshold speed of its own here: its one threshold is its FTP, and analyze
+	# stores as its threshold speed the speed whose Concept2 watts are that FTP
 	# (Scoring.concept2_speed), which the recompute WHERE holds to the stored FTP.
 	period_ftp_sql : Str
 	period_ftp_sql = "MAX(COALESCE(${test_in_force_sql("power", "sport_family", "=")}, 0), ${derived_ftp_sql})"
@@ -732,27 +732,36 @@ Analyze :: [].{
 	period_threshold_sql : Str
 	period_threshold_sql = setting_threshold_sql("=")
 
-	# The threshold the other setting of the session's sport type sets on its
-	# date, for a sport whose pace threshold splits by setting
-	# (Sports.pace_splits), else 0: what a session with no threshold of its
-	# own setting is scored against, labelled (Scoring.cross_setting_load_model).
+	# The threshold the session's cross population (Sports.cross_population_sql:
+	# its family at the other setting) sets on its date, for a sport whose pace
+	# threshold splits by setting (Sports.pace_splits), else 0, and 0 for a
+	# population with no counterpart (a trail run's): what a session with no
+	# threshold of its own population is scored against when it has no usable
+	# heart rate (Scoring.cross_setting_ladder).
 	cross_threshold_sql : Str
 	cross_threshold_sql = "(CASE WHEN ${Sports.pace_splits_sql("a.sport_family")} THEN ${setting_threshold_sql("<>")} ELSE 0 END)"
 
-	# the threshold in force for the outer `a` among the sessions of its sport
-	# type whose setting compares to its own by `op`
+	# the threshold in force for the outer `a` over its own pace population
+	# (`op` "=") or its cross population ("<>")
 	setting_threshold_sql : Str -> Str
-	setting_threshold_sql = |op| "(CASE WHEN ${Sports.speed_scores_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND NOT ${Sports.erg_paced_sql("a.sport_type")} THEN MAX(COALESCE(${test_in_force_sql("pace", "sport_type", op)}, 0), ${derived_threshold_sql(op)}) ELSE 0 END)"
+	setting_threshold_sql = |op| "(CASE WHEN ${Sports.speed_scores_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND NOT ${Sports.erg_paced_sql("a.sport_type")} THEN MAX(COALESCE(${test_in_force_sql("pace", "sport_family", op)}, 0), ${derived_threshold_sql(op)}) ELSE 0 END)"
+
+	# the sessions over alias `x` that share the outer `a`'s pace population
+	# (`op` "=") or hold its cross population ("<>"), narrowed by family first
+	# so the family index serves the scan
+	pace_peer_sql : Str, Str -> Str
+	pace_peer_sql = |x, op| "${x}.sport_family = a.sport_family AND ${Sports.pace_population_sql(x)} = ${if (op == "=") Sports.pace_population_sql("a") else Sports.cross_population_sql("a")}"
 
 	# the newest test on `signal` in force for the outer `a`, NULL when none is;
-	# `key` is the activities column that names the population, split by whether
-	# the session was on the water and, for pace, by whether it was a treadmill
-	# run (Sports.indoor_run_sql); a pace test on a session that stores no speed
-	# best (Sports.speed_stored_sql: a row on the water, an indoor ride) sets
-	# nothing, the rule the derivation follows by storing no speed best for it
+	# `key` is the activities column that names a power population, split by
+	# whether the session was on the water, and a pace test counts for the
+	# sessions it is a pace peer of (pace_peer_sql); a pace test on a session
+	# that stores no speed best (Sports.speed_stored_sql: a row on the water,
+	# an indoor ride) sets nothing, the rule the derivation follows by storing
+	# no speed best for it
 	test_in_force_sql : Str, Str, Str -> Str
 	test_in_force_sql = |signal, key, op|
-		"(SELECT tt.value FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id WHERE tt.signal = '${signal}' AND ta.${key} = a.${key} AND ${Sports.on_water_sql("ta")} = ${Sports.on_water_sql("a")} AND (tt.signal <> 'pace' OR (${Sports.speed_stored_sql("ta")} AND ${Sports.session_setting_sql("ta")} ${op} ${Sports.session_setting_sql("a")})) AND ta.start_local <= a.start_local AND ta.start_local >= date(a.start_local, '-${Thresholds.test_in_force_days.to_str()} days') ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1)"
+		"(SELECT tt.value FROM threshold_tests tt JOIN activities ta ON ta.id = tt.activity_id WHERE tt.signal = '${signal}' AND ta.${key} = a.${key} AND ${Sports.on_water_sql("ta")} = ${Sports.on_water_sql("a")} AND (tt.signal <> 'pace' OR (${Sports.speed_stored_sql("ta")} AND ${pace_peer_sql("ta", op)})) AND ta.start_local <= a.start_local AND ta.start_local >= date(a.start_local, '-${Thresholds.test_in_force_days.to_str()} days') ORDER BY ta.start_local DESC, tt.activity_id DESC LIMIT 1)"
 
 	derived_threshold_sql : Str -> Str
 	derived_threshold_sql = |op|
@@ -1205,9 +1214,10 @@ Analyze :: [].{
 		# An erg's one threshold is its FTP; its threshold speed is the speed whose
 		# Concept2 watts are that FTP over its erg scale, never derived from its speeds apart.
 		# A session of a sport whose pace splits by setting (Sports.pace_splits)
-		# with no threshold of its own setting is scored against the other
-		# setting's, a labelled approximation (Scoring.cross_setting_load_model),
-		# so separating the two never leaves a session it scored unscored.
+		# with no threshold of its own population and no usable heart rate is
+		# scored against its cross population's, a labelled approximation
+		# (Scoring.cross_setting_ladder), so separating the two never leaves a
+		# session it scored unscored.
 		cross = !(erg_row) and row.pthr <= 0.0 and row.pthr_cross > 0.0
 		threshold_speed = if (erg_row) Scoring.concept2_speed(row.pftp / scale) else if (cross) row.pthr_cross else row.pthr
 		ngp_for_ladder =
@@ -1236,7 +1246,7 @@ Analyze :: [].{
 				Null => Err(Missing)
 
 			}
-		ladder = Scoring.tss_ladder({
+		ladder_in = {
 			np_stream: if (erg_formula) Err(TooShort) else np_stream,
 			weighted_watts: if (erg_formula) Err(Missing) else nn(row.waw),
 			avg_watts: if (erg_formula) Err(Missing) else nn(row.aw),
@@ -1258,11 +1268,12 @@ Analyze :: [].{
 			device_watts: row.dw,
 			dur_s: (row.mt).to_f64(),
 			moving_time: row.mt,
-		})
+		}
+		ladder = if (cross) Scoring.cross_setting_ladder(ladder_in, row.pthr_cross) else Scoring.tss_ladder(ladder_in)
 		tss = ladder.tss
 		# a row with watts alone scored on them against an FTP read on another
 		# scale (Scoring.erg_kind's Unverified) carries the label that says so
-		model = if (erg_unverified and List.contains(["power_stream", "weighted_watts", "avg_watts"], ladder.model)) Scoring.erg_unverified_load_model else if (cross and ladder.model == "rtss") Scoring.cross_setting_load_model else ladder.model
+		model = if (erg_unverified and List.contains(["power_stream", "weighted_watts", "avg_watts"], ladder.model)) Scoring.erg_unverified_load_model else ladder.model
 
 		np_binding =
 			match ladder.np {
