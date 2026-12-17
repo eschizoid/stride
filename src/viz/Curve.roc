@@ -592,8 +592,10 @@ Curve :: [].{
 	#   chart_least_w beside the card and the card's rows all fit its height;
 	# - stacked, the chart over the bests card, both the content's width:
 	#   on a Narrow view, or where the card's rows outrun its height beside
-	#   the chart and fit it under the chart with the chart at chart_least.
-	#   The card is as tall as its rows and the chart takes the rest.
+	#   the chart and fit it under the chart with the chart at its least:
+	#   chart_least, or the height its key's rows and a plot of plot_least
+	#   take (chart_need) where that is more. The card is as tall as its rows
+	#   and the chart takes the rest.
 	#
 	# Only where neither holds does the card scroll: its heading and column
 	# names stay, and its rows below them show from the athlete's offset
@@ -711,15 +713,10 @@ Curve :: [].{
 	chart_least : F32
 	chart_least = 150.0
 
-	# Under a lead long enough to leave the stacked cards less than both
-	# their least, the chart gives way further, down to chart_floor, so the
-	# bests card keeps card_least: its heading, a row and the counts at its
-	# edges.
-	chart_floor : F32
-	chart_floor = 110.0
-
-	card_least : F32
-	card_least = card_head + 2.0 * hint_h + note_pitch + advice_gap + card_foot
+	# the least height the plot keeps inside the chart's card, so its scale
+	# names two steps apart
+	plot_least : F32
+	plot_least = 60.0
 
 	chart_least_w : F32
 	chart_least_w = 240.0
@@ -740,6 +737,43 @@ Curve :: [].{
 	# the card's height for its rows: its heading, the rows and its foot
 	need_of : List(Body) -> F32
 	need_of = |ls| card_head + Scroll.px_total(List.map(ls, |l| l.h)) + card_foot
+
+	# The key, flowing in rows across a chart card from x0 to x1, its first
+	# row at y: this window, the window before, the threshold. The note an
+	# empty window before leaves wraps to the card, whole, and stands on rows
+	# of its own.
+	key_of : Scene.Measure, Str, I64, List(Best), Try({ v : I64, label : Str }, [NoThreshold]), F32, F32, F32 -> List(Legend)
+	key_of = |measure, curve, days, bs, thr, x0, x1, y| {
+		note_all = wrap_to(measure, "${prev_name(days)}: ${no_sessions(curve)}", legend_size, Prose, x1 - x0)
+		key_note = List.map(note_all, |l| { kind: Note, label: l })
+		items = List.join([
+			if (List.any(bs, |b| b.now > 0)) [{ kind: Now, label: now_name(days) }] else [],
+			if (List.any(bs, |b| b.prev > 0)) [{ kind: Before, label: prev_name(days) }] else key_note,
+			match thr {
+				Ok(t) => [{ kind: Thr, label: t.label }]
+				Err(_) => []
+			},
+		])
+		(
+			List.fold(
+				items,
+				{ x: x0, y, out: [] },
+				|acc, it| {
+					w = (if (it.kind == Note) 0.0 else Theme.key_line_w + 6.0) + measure(it.label, legend_size, Prose)
+					at = if (acc.x > x0 and (it.kind == Note or acc.x + w > x1)) { x: x0, y: acc.y + legend_pitch } else { x: acc.x, y: acc.y }
+					{ x: if (it.kind == Note) x1 + 1.0 else at.x + w + 20.0, y: at.y, out: List.append(acc.out, { kind: it.kind, label: it.label, x: at.x, y: at.y }) }
+				},
+			)
+		).out
+	}
+
+	# the least height of a chart card whose top is at y: its key's rows, a
+	# plot of plot_least, the duration names and the caption under it
+	chart_need : List(Legend), F32 -> F32
+	chart_need = |legend, y| {
+		key_bot = List.fold(legend, y, |a, e| F32.max(a, e.y + legend_size))
+		key_bot - y + 26.0 + plot_least + 6.0 + Theme.tick_size + Theme.tick_gap + 24.0
+	}
 
 	story : Ui.Model, Scene.Measure -> Story
 	story = |model, measure| {
@@ -773,13 +807,19 @@ Curve :: [].{
 		# side by side where the chart keeps its width and the card its rows,
 		# else stacked where the rows fit under the chart, else side by side
 		# from Half up and stacked on a Narrow view, the card scrolling
-		wide = !(Theme.narrow(win.w)) and content - side_w - cards_gap >= chart_least_w
+		# the key across either chart card, whose rows the chart's least height
+		# holds over its plot (chart_need)
+		thr = threshold(curve, units, model.curve_info)
+		pair_w = content - side_w - cards_gap
+		key_pair = key_of(measure, curve, days, bs, thr, left + inset, left + pair_w - inset, top + 14.0)
+		key_stack = key_of(measure, curve, days, bs, thr, left + inset, right - inset, top + 14.0)
+		chart_low = F32.max(chart_least, chart_need(key_stack, top))
+		wide = !(Theme.narrow(win.w)) and pair_w >= chart_least_w and bottom - top >= chart_need(key_pair, top)
 		pair_fits = top + need_of(beside) <= bottom
-		stack_fits = top + chart_least + cards_gap + need_of(under) <= bottom
+		stack_fits = top + chart_low + cards_gap + need_of(under) <= bottom
 		stacked = !wide or (!pair_fits and stack_fits)
 		ls = if (stacked) under else beside
-		chart_min = F32.min(chart_least, F32.max(chart_floor, bottom - top - cards_gap - card_least))
-		side_y = F32.max(top + chart_min + cards_gap, bottom - need_of(ls))
+		side_y = F32.max(top + chart_low + cards_gap, bottom - need_of(ls))
 		side = if (stacked) { x: left, y: side_y, w: content, h: bottom - side_y } else { x: right - side_w, y: top, w: side_w, h: bottom - top }
 		chart = if (stacked) { x: left, y: top, w: content, h: side.y - cards_gap - top } else { x: left, y: top, w: side.x - cards_gap - left, h: bottom - top }
 		chg_x = side.x + side.w - inset
@@ -834,33 +874,7 @@ Curve :: [].{
 				_ => Err(NotSaid)
 			},
 		)
-		thr = threshold(curve, units, model.curve_info)
-		any_prev = List.any(bs, |b| b.prev > 0)
-		# the key, flowing in rows across the chart card; the note an empty
-		# window before leaves wraps to the card and stands on rows of its own
-		key_x0 = chart.x + inset
-		key_x1 = chart.x + chart.w - inset
-		note_all = wrap_to(measure, "${prev_name(days)}: ${no_sessions(curve)}", legend_size, Prose, key_x1 - key_x0)
-		key_note = List.map(note_all, |l| { kind: Note, label: l })
-		items = List.join([
-			if (List.any(bs, |b| b.now > 0)) [{ kind: Now, label: now_name(days) }] else [],
-			if (any_prev) [{ kind: Before, label: prev_name(days) }] else key_note,
-			match thr {
-				Ok(t) => [{ kind: Thr, label: t.label }]
-				Err(_) => []
-			},
-		])
-		legend = (
-			List.fold(
-				items,
-				{ x: key_x0, y: chart.y + 14.0, out: [] },
-				|acc, it| {
-					w = (if (it.kind == Note) 0.0 else Theme.key_line_w + 6.0) + measure(it.label, legend_size, Prose)
-					at = if (acc.x > key_x0 and (it.kind == Note or acc.x + w > key_x1)) { x: key_x0, y: acc.y + legend_pitch } else { x: acc.x, y: acc.y }
-					{ x: if (it.kind == Note) key_x1 + 1.0 else at.x + w + 20.0, y: at.y, out: List.append(acc.out, { kind: it.kind, label: it.label, x: at.x, y: at.y }) }
-				},
-			)
-		).out
+		legend = if (stacked) key_stack else key_pair
 		key_bot = List.fold(legend, chart.y, |a, e| F32.max(a, e.y + legend_size))
 		caption_y = chart.y + chart.h - 12.0 - 12.0
 		p_top = key_bot + 26.0

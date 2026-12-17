@@ -1923,9 +1923,10 @@ helpers act on them, so a view does not keep a width of its own:
   side with their tops and bottoms level, or, on a Narrow view and where
   the card's rows outrun it beside the chart, the chart over the card at
   the content's width, the card as tall as its rows and the chart giving
-  up height down to 150 points; only then does the card scroll, a whole
-  row a wheel notch, its heading kept and the rows past either edge
-  counted there;
+  up height down to its least (`Curve.chart_least`), or to what its
+  key's rows and a plot need where that is more (`Curve.chart_need`);
+  only then does the card scroll, a whole row a wheel notch, its heading
+  kept and the rows past either edge counted there;
 - a row of labels under an axis names the ticks it has room for
   (`Chart.roomy`, from the left, or `Chart.roomy_right`, from the newest
   week), every other week on a Narrow weeks tab; the load mode writes the

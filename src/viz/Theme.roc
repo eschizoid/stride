@@ -1140,6 +1140,7 @@ expect Theme.width(980.0) == Full and Theme.width(979.0) == Half and Theme.width
 expect Theme.lead_size(980.0) == 18.0 and Theme.lead_size(600.0) == 18.0 and Theme.lead_size(500.0) == 16.0 and Theme.lead_size(432.0) == 16.0
 	and Theme.lead_size(432.0) == Theme.step_down(Theme.lead_size(980.0))
 	and Theme.lead_pitch(980.0) == 24.0 and Theme.lead_pitch(432.0) == 22.0
+	and Theme.type_ladder == [30.0, 18.0, 16.0, 15.0, 14.0, 13.0, 12.0, 11.0, 10.0]
 	and List.all(List.map2(List.drop_last(Theme.type_ladder, 1), List.drop_first(Theme.type_ladder, 1), |a, b| a > b), |x| x)
 	and Theme.step_down(10.0) == 10.0 and Theme.step_down(17.0) == 17.0
 

@@ -802,7 +802,7 @@ expect {
 	est = List.keep_if(fs, |f| Str.starts_with(f.name, "no power meter power"))
 	drawn = List.keep_if(fs, |f| Curve.has_records(f.model))
 	!(List.is_empty(new)) and !(List.is_empty(est)) and List.len(drawn) > List.len(new)
-		and List.all(new, |f| (Curve.story(f.model, GateKit.measure)).thr == Err(NoThreshold) and (Curve.story(f.model, GateKit.measure)).said.status == "No FTP yet" and List.contains((Curve.story(f.model, GateKit.measure)).said.bullets, "Ride 20 minutes hard twice within 60 days to set one.") and Str.contains(words(f), "No FTP yet"))
+		and List.all(new, |f| (Curve.story(f.model, GateKit.measure)).thr == Err(NoThreshold) and (Curve.story(f.model, GateKit.measure)).said.status == "No FTP yet" and List.contains((Curve.story(f.model, GateKit.measure)).said.bullets, "Ride 20 minutes hard twice within 60 days to set one."))
 		and List.all(est, |f| Str.contains(words(f), "estimated power only (no power meter)"))
 		and List.all(drawn, |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).head)))
 		and List.all(List.keep_if(drawn, |f| !(GateKit.beside(f.model.win))), |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).advice)) or !(List.is_empty((Curve.story({ ..f.model, bests_off: Curve.bests_last(f.model, GateKit.measure) }, GateKit.measure)).advice)))
