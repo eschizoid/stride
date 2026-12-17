@@ -745,70 +745,6 @@ Curves :: [].{
 			|acc, p| if (p.dur_s > acc.dur_s) p else acc,
 		)
 
-	# W' balance through a ride: what is left of the anaerobic capacity at each
-	# moment. Above CP it drains at (P - CP); below CP it reconstitutes toward
-	# full, exponentially, with a time constant that depends on HOW far below CP
-	# the athlete is — recovery at 100 W under CP is much faster than at 10 W
-	# under it. This is the Skiba 2012 INTEGRAL form, evaluated as an
-	# exponential recurrence. It is NOT the Froncioni/Skiba differential form,
-	# which carries no tau and reconstitutes nothing at exactly CP — the two
-	# can land far apart on a real session, so the name is load-bearing.
-	# Tau follows Skiba's fit, 546*e^(-0.01*DCP) + 316, computed from the
-	# INSTANTANEOUS sub-CP deficit per sample rather than Skiba's ride-mean,
-	# a variant that moves W' by a few percent on real data.
-	#
-	# Returns the balance AFTER each sample, so the minimum over the list is the
-	# deepest the athlete went. Pauses are bridged at max_sample_gap_s like
-	# everywhere else — an unrecorded hour is not an hour of recovery.
-	w_prime_balance : List({ t : I64, v : F64 }), { cp : F64, w_prime : F64 } -> List(F64)
-	w_prime_balance = |pairs, fit|
-		(
-			List.fold(
-				pairs,
-				{ bal: fit.w_prime, prev_t: Err({}), out: [] },
-				|acc, p| {
-					dt =
-						match acc.prev_t {
-							Ok(pt) => {
-								raw = p.t - pt
-								if (raw > Metrics.max_sample_gap_s) Metrics.max_sample_gap_s else if (raw < 0) 0 else raw
-							}
-							Err(_) => 0
-						}
-					dtf = (dt).to_f64()
-					over = p.v - fit.cp
-					next =
-						if over > 0.0 {
-							# NOT floored at zero. A balance that goes negative is the
-							# model telling you it does not fit this rider — clamping
-							# converts "the CP fit is wrong" into the entirely plausible
-							# "you emptied the tank and got some back", and because
-							# clamping resets the deficit, everything AFTER the first
-							# clamp is wrong too, not just the minimum. GoldenCheetah and the Skiba/Froncioni literature
-							# both let it go negative for exactly this reason.
-							acc.bal - over * dtf
-						} else {
-							# DCP is how far below CP this sample sits; deeper recovery
-							# refills faster, which is what the exponent encodes
-							dcp = fit.cp - p.v
-							tau = 546.0 * Metrics.exp_neg(0.01 * dcp) + 316.0
-							deficit = fit.w_prime - acc.bal
-							acc.bal + deficit * (1.0 - Metrics.exp_neg(dtf / tau))
-						}
-					# The clock never runs backwards. A stamp EARLIER than the last
-					# one charges dt = 0 above, but advancing prev_t to it would then
-					# re-charge the span up to the next stamp — t = 0,10,5,20 would bill
-					# 25s of drain across a 20s window. Callers resample sorted, so
-					# this guard is the function's own.
-					latest = match acc.prev_t {
-						Ok(pt) => if (p.t > pt) p.t else pt
-						Err(_) => p.t
-					}
-					{ bal: next, prev_t: Ok(latest), out: List.append(acc.out, next) }
-				},
-			)
-		).out
-
 	# a rest of three seconds still ends a stretch of the lap series at the
 	# laps' break, where a swim's turn bound would stitch the two intervals
 	expect {
@@ -1161,65 +1097,6 @@ expect {
 	(a.dur_s - 600.0).abs() < 0.001 and (a.value - 4.4).abs() < 0.001
 		and (b.dur_s - 300.0).abs() < 0.001
 		and (c.dur_s).abs() < 0.001 and (c.value).abs() < 0.001
-}
-
-# W' balance: drains above CP, reconstitutes below it, is ALLOWED to go
-# negative, and a recording gap is bridged rather than credited as recovery
-expect {
-	fit = { cp: 250.0, w_prime: 20000.0 }
-	hard = Iter.fold((0.I64..<100).iter(), [], |acc, i| List.append(acc, { t: i, v: 350.0 }))
-	bal = Curves.w_prime_balance(hard, fit)
-	# 100 samples at 100W over CP = 10 kJ spent, half the tank
-	spent = match List.last(bal) {
-		Ok(b) => (b - 10000.0).abs() < 200.0
-		Err(_) => False
-	}
-	# then easy riding puts some back
-	rest = List.concat(hard, Iter.fold((0.I64..<300).iter(), [], |acc, i| List.append(acc, { t: 100 + i, v: 150.0 })))
-	recovered = match List.last(Curves.w_prime_balance(rest, fit)) {
-		Ok(b) => b > 10000.0 and b <= 20000.0
-		Err(_) => False
-	}
-	# An effort past the tank's capacity goes NEGATIVE, and must: clamping at
-	# zero would reset the accumulated deficit, so every sample after the first
-	# clamp is scored against a tank that silently refilled. The negative is
-	# also the only signal that the FIT does not describe this rider, which is
-	# information the caller needs (Report flags it as `model_exceeded`).
-	epic = Iter.fold((0.I64..<1000).iter(), [], |acc, i| List.append(acc, { t: i, v: 400.0 }))
-	epic_bal = Curves.w_prime_balance(epic, fit)
-	# 1000s at 150W over CP = 150 kJ against a 20 kJ tank: 130 kJ past empty.
-	# A floor here reports 0 and hides a 7.5x model failure as "emptied".
-	overdrawn = match List.last(epic_bal) {
-		Ok(b) => (b + 130000.0).abs() < 500.0
-		Err(_) => False
-	}
-	# monotone down throughout, since the power never drops back below CP
-	never_refills = match (List.first(epic_bal), List.last(epic_bal)) {
-		(Ok(f), Ok(l)) => l < f
-		_ => False
-	}
-	spent and recovered and overdrawn and never_refills
-}
-
-# the clock never runs backwards: a stamp EARLIER than the last charges no
-# time AND does not let the next stamp re-bill the span it already covered
-expect {
-	fit = { cp: 250.0, w_prime: 20000.0 }
-	p = |t, v| { t, v }
-	# 0,10,5,20 spans 20s at 100W over CP = 2000 J spent, not 2500
-	jumbled = Curves.w_prime_balance([p(0, 350.0), p(10, 350.0), p(5, 350.0), p(20, 350.0)], fit)
-	correct = match List.last(jumbled) {
-		Ok(b) => (b - 18000.0).abs() < 0.001
-		Err(_) => False
-	}
-	# and sorted input is completely unaffected -- the guard is defensive, and
-	# a guard that changed the normal path would be a regression
-	sorted = Curves.w_prime_balance([p(0, 350.0), p(5, 350.0), p(10, 350.0), p(20, 350.0)], fit)
-	unchanged = match List.last(sorted) {
-		Ok(b) => (b - 18000.0).abs() < 0.001
-		Err(_) => False
-	}
-	correct and unchanged
 }
 
 # ── pace bests between samples ──────────────────────────────────────────

@@ -11,6 +11,27 @@ Series :: [].{
 	max_fill_gap : I64
 	max_fill_gap = 10
 
+	# The longest gap between two samples that still counts as elapsed training time.
+	# Anything longer is a pause or a dropout: crediting it to whichever band or zone the
+	# NEXT sample lands in would invent intensity that was never ridden. The cost is that a
+	# stream genuinely sampled slower than this loses the excess, accepted because the
+	# alternative manufactures time. Every time-weighted sum reads this one bound: the
+	# engine's zones and bands, and the W' balance both binaries draw (core WPrime).
+	max_sample_gap_s : I64
+	max_sample_gap_s = 30
+
+	# A negative watt is impossible; a 1-second sample above 2500 W exceeds the
+	# highest human peak power ever recorded (elite track sprinters top out ~2500 W),
+	# so it's a misreporting trainer / sensor glitch, not effort. Dropping the sample
+	# stops one spike from inflating NP and the 20-min best that estimates FTP — and,
+	# because an FTP change rescales all history, from corrupting the whole series.
+	# This catches GLITCHES (impossible samples), not plausible-but-suspect *sustained*
+	# values (e.g. a miscalibrated trainer reading a steady 489 W) — that's a coaching
+	# judgment the doctor/coach flags, not something a filter should silently discard.
+	valid_watts : F64 -> Bool
+	valid_watts = |w|
+		w >= 0.0 and w <= 2500.0
+
 	# Resample to 1 Hz, returning (elapsed_second, value) pairs. ONE implementation for both
 	# kinds of stream; the mode picks how a fillable gap is bridged:
 	#

@@ -181,3 +181,13 @@ What a surface does refuse is a model that contradicts the athlete. `tte`, the W
 - **Consistency.** No fitted best may sit more than 3% (`Fit.tolerance`, about 2.5 standard deviations of the per-best error a line through three all-out bests leaves, a labelled approximation) above the model's value at its duration. A best above the curve outlasts the model's own prediction at its power, the failure `contradicts_model` reports. A line through one all-out effort and two submaximal ones can keep a plausible W′ and an r² near 0.9 while leaving its 20-minute best 5% above it. This check catches what neither the band nor r² can.
 
 A refused fit is published as absent with `fit_status` `implausible` or `contradicted` and a reason that names the best it contradicts (ADR 0004's update of the same date). `contradicts_model` stays the check on a fit that passes: it reads every best on record, not only the fitted ones.
+
+## Update, 2026-12-16: W′ balance is known only against a fit that describes the session (#889, #890)
+
+W′ balance spends the model second by second, so it is held to the same two grounds and one more. One rule in core (`WPrime.read`) decides it for `stride activity` and for the window's session trace, which draws the series that `activity` summarises.
+
+- **A usable fit.** The fit as it stood over the 90 days before the session must be `fitted` by the rule above. Any other `fit_status` leaves the balance unknown with that fit's own `fit_reason`, never a number from a fit a surface refuses.
+- **A meter's watts.** Strava's estimated watts measure nothing above critical power, so a session whose watts are estimated has no balance, and says so.
+- **A session inside the fit.** A balance below zero is the session doing more work above CP than the fit's W′ holds. That is the consistency ground applied to the session itself: like a best above the curve, the session outlasts the model's own prediction, so the fit does not describe it. The balance is then unknown, `model_exceeded` says which absence it is, and `min_j` keeps how far past empty the model went. A fit inside the W′ band can still be too small for a hard session, since the band is a labelled approximation; this ground is what catches that case for the session it fails.
+
+`activity` carries `reason`, the first of these that applies, beside the fit's `fit_status` and `fit_reason`. The model is Skiba's 2012 integral form, stated with its formula and source in core `WPrime`.

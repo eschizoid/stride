@@ -9904,25 +9904,35 @@ b_progress_structure! = |ctx| {
 	seed_ramp_stream!(ctx.db, 1042, 3600, 320, 300, 200)
 	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr,device_watts) VALUES (1041,'Estimated Steady','Ride','2025-07-16T10:00:00Z',3600,20000,150,0);")
 	seed_power_stream!(ctx.db, 1041, 3600, 200)
+	# an hour at 400 W after both: far more work above any CP the fixture fits
+	# than a W' holds
+	_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,avg_hr,device_watts) VALUES (1043,'Overdone','Ride','2025-07-17T10:00:00Z',3600,20000,170,1);")
+	seed_power_stream!(ctx.db, 1043, 3600, 400)
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	# until the ramp is judged hard no ride of the family's 90 days is: each carries a heart rate
 	# and none a stored hard judgement, so the bests may all be easy and the balance
 	# has no fit to spend, and says why
 	wb975_easy = strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status + \"/\" + (.cp_used | tostring) + \"/\" + (.fit_reason | contains(\"cp3-12\") | tostring)")
 	check!("a W-prime balance has no fit while no best of the family's window came from a hard effort, and says why (${wb975_easy})", wb975_easy == "false/no_hard_effort/0/true")?
+	check!("...its reason is the fit's own, and it carries no number", strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | .reason == .fit_reason and .reason != \"\" and .min_j == 0 and .end_j == 0 and .model_exceeded == false") == "true")?
 	# the ramp's best 20 minutes held ten minutes of heart rate above zone 3, a hard
 	# effort, which is what lets its bests into the fit (Curves.gated_fit)
 	_ = sql!(ctx.db, "UPDATE activity_metrics SET best_20min_z4_s = 600 WHERE activity_id = 1042;")
 	wb1041 = strjq!(ctx, ["activity", "1041"], ".data.w_prime_balance | (.known | tostring) + \"/\" + (.cp_used | round | tostring)")
 	wb975 = strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | (.known | tostring) + \"/\" + (.cp_used | round | tostring)")
 	check!("no W-prime balance is known for an estimated-watts ride, where the measured ride beside it has one against the same fit (${wb1041} vs ${wb975})", Str.starts_with(wb1041, "false/") and wb1041 != "false/0" and Str.starts_with(wb975, "true/") and wb975 != "true/0")?
+	check!("...the estimated ride says its watts are an estimate, and the known balance has no reason and stays at or above zero", strjq!(ctx, ["activity", "1041"], ".data.w_prime_balance.reason | contains(\"estimate\")") == "true" and strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | .reason == \"\" and .min_j >= 0 and .model_exceeded == false") == "true")?
+	# a ride past the fit's W' is no balance of that fit: unknown, flagged as
+	# exceeded with the depth kept, and the reason says by how much
+	wb1043 = strjq!(ctx, ["activity", "1043"], ".data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status + \"/\" + (.model_exceeded | tostring) + \"/\" + (.min_j < 0 | tostring) + \"/\" + (.reason | startswith(\"this ride did \") | tostring)")
+	check!("a ride that takes the balance below zero has no W-prime balance, flagged as past the fit (${wb1043})", wb1043 == "false/fitted/true/true/true")?
 	# the same window with no heart rate anywhere in it judges no session hard,
 	# so its bests fit nothing until a session is marked as a test: a flat
 	# line through unjudged bests is no model of anyone. The change is undone
 	# from a backup before anything after it reads the database.
 	strapless = Str.trim(sh!("db='${ctx.db}'; bk='${ctx.home}/strapless.sqlite'; sqlite3 \"$db\" \".backup '$bk'\"; sqlite3 \"$db\" 'UPDATE activities SET avg_hr = NULL; UPDATE activity_metrics SET z1_s = 0, z2_s = 0, z3_s = 0, z4_s = 0, z5_s = 0, best_20min_z4_s = NULL;'; a=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 975 2>/dev/null | jq -r '.data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status'); sqlite3 \"$db\" \"INSERT INTO threshold_tests (activity_id, kind, signal, value) VALUES (1042, 'cp3-12', 'power', 250.0);\"; b=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 975 2>/dev/null | jq -r '.data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status'); sqlite3 \"$db\" \".restore '$bk'\"; rm -f \"$bk\"; echo \"$a $b\""))
 	check!("with no heart rate in the window no best qualifies a fit, and a marked test does (${strapless})", strapless == "false/no_hard_effort true/fitted")?
-	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (1041, 1042); DELETE FROM activity_metrics WHERE activity_id IN (1041, 1042); DELETE FROM streams WHERE activity_id IN (1041, 1042); DELETE FROM activity_segments WHERE activity_id IN (1041, 1042);")
+	_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (1041, 1042, 1043); DELETE FROM activity_metrics WHERE activity_id IN (1041, 1042, 1043); DELETE FROM streams WHERE activity_id IN (1041, 1042, 1043); DELETE FROM activity_segments WHERE activity_id IN (1041, 1042, 1043);")
 	_ = stride!(ctx.bin, ctx.home, ["analyze"])
 	check!("the anchor day yields exactly one structure group", strjq!(ctx, ["progress", "2025-07-15"], "[.data.groups[] | select(.grouped_by == \"structure\")] | length") == "1")?
 	check!("...holding all three same-shape sessions across three names", strjq!(ctx, ["progress", "2025-07-15"], "[.data.groups[] | select(.grouped_by == \"structure\")][0].sessions | length") == "3")?

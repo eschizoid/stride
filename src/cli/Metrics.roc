@@ -1,4 +1,5 @@
 import core.Series
+import core.WPrime
 Metrics :: [].{
 	# ── the engine's shared training-science primitives ─────────────────
 	# What more than one of the metrics modules reads, kept once so no two
@@ -183,14 +184,9 @@ Metrics :: [].{
 		hi - lo == (window - 1).to_i64_wrap()
 	}
 
-	# The longest gap between two samples that still counts as elapsed training time.
-	# Anything longer is a pause or a dropout: crediting it to whichever band or zone the
-	# NEXT sample lands in would invent intensity that was never ridden. The cost is that a
-	# stream genuinely sampled slower than this loses the excess — accepted deliberately,
-	# because the alternative manufactures time. Shared by time_in_zones and time_in_bands
-	# so the two can never drift apart.
+	# the longest gap that still counts as elapsed training time, core.Series's
 	max_sample_gap_s : I64
-	max_sample_gap_s = 30.I64
+	max_sample_gap_s = Series.max_sample_gap_s
 
 	# the heart-rate zone, 1 to 5, a sample falls in
 	zone_of : F64, ZoneBounds -> U8
@@ -222,19 +218,9 @@ Metrics :: [].{
 		}
 	}
 
-	# e^(-x) for x >= 0. There is no `.exp()` on this compiler — the method
-	# does not exist on F64 at all, so the CTL/ATL factors in core.Load are
-	# literals — but `.pow()` does exist and is correct to full double
-	# precision, which is what W' balance needs (tau varies with how far below
-	# CP each sample sits, so no lookup table covers the range).
-	# Negative input would be e^(+x); callers pass magnitudes, and the guard
-	# keeps a sign slip from silently returning a plausible number.
+	# e^(-x) for x >= 0, core WPrime's, where the W' balance model needs it
 	exp_neg : F64 -> F64
-	exp_neg = |x|
-		if (x < 0.0) 1.0 else e_const.pow(0.0 - x)
-
-	e_const : F64
-	e_const = 2.718281828459045
+	exp_neg = WPrime.exp_neg
 
 	# mean of a float list; 0.0 on empty
 	mean : List(F64) -> F64
@@ -298,17 +284,10 @@ Metrics :: [].{
 	expect Metrics.usable_hr_sql("s", "z") == "(CAST(s AS REAL) BETWEEN 35 AND 220 OR z > 0)"
 
 	# ── power sample validity ───────────────────────────────────────────
-	# A negative watt is impossible; a 1-second sample above 2500 W exceeds the
-	# highest human peak power ever recorded (elite track sprinters top out ~2500 W),
-	# so it's a misreporting trainer / sensor glitch, not effort. Dropping the sample
-	# stops one spike from inflating NP and the 20-min best that estimates FTP — and,
-	# because an FTP change rescales all history, from corrupting the whole series.
-	# This catches GLITCHES (impossible samples), not plausible-but-suspect *sustained*
-	# values (e.g. a miscalibrated trainer reading a steady 489 W) — that's a coaching
-	# judgment the doctor/coach flags, not something a filter should silently discard.
+	# which watt samples are real, core.Series's rule, which the window's W'
+	# balance reads too
 	valid_watts : F64 -> Bool
-	valid_watts = |w|
-		w >= 0.0 and w <= 2500.0
+	valid_watts = Series.valid_watts
 
 	# ONE vocabulary shared by every boundary guard — a tripwire for coaching language
 	# reappearing in any label producer, without triplicating the list.

@@ -26,6 +26,7 @@ import core.Fmt
 import core.Laps
 import core.Sports
 import core.Units
+import core.WPrime
 import Streams
 import Csv
 import Sql
@@ -268,40 +269,32 @@ ReportSessions :: [].{
 						}
 						Null => { max_hr: 0.0, best_60: 0.0, best_180: 0.0, best_300: 0.0, best_1200: 0.0, easy_s: 0, moderate_s: 0, hard_s: 0, failed: False, has_watts: False, has_dist: False, splits_payload: [], splits_display: [] }
 					}
-				# W' balance (#186): what the ride did to the anaerobic tank,
-				# against the fit as it stood on the ride's own date. Summary
-				# rather than the series — a per-second array in every activity
-				# payload would dwarf everything else, and min/end answer the
-				# question ("how close to empty, and did it come back?").
+				# W' balance: what the ride did to the capacity above critical
+				# power, against the fit as it stood before the ride's own date,
+				# known only by core WPrime's rule. Summary rather than the
+				# series: a per-second array in every activity payload would
+				# dwarf everything else, and the lowest and last values answer
+				# the question (how close to empty, and did it come back); the
+				# window draws the series from the same rule and the stream.
 				cpfit = Report.cp_fit_as_of!(path, a.family, a.date, 90.U64)?
-				# ANNOTATED: this payload is encode-only, and an unconstrained
-				# tag serializes as the STRING "True" (the trap this repo keeps
-				# rediscovering — pinned in e2e for the other flags)
-				wbal_known : Bool
-				# an estimated-watts stream is no measurement of the tank either
-				wbal_known = cpfit.cp > 0.0 and a.dw and (
+				fit_reason = RenderFitness.fit_reason(cpfit.status, 90, "cp3-12", cpfit.over_dur_s, cpfit.over)
+				wbasis = { usable: cpfit.status == "fitted", fit_reason, cp: cpfit.cp, w_prime: cpfit.w_prime, measured: a.dw }
+				# the stream is decoded only when the rule would read it
+				wwatts =
 					match raw_opt {
-						NotNull(_) => True
-						Null => False
-					}
-				)
-				wbal =
-					match raw_opt {
-						NotNull(_) if cpfit.cp > 0.0 and a.dw => {
+						NotNull(_) if wbasis.usable and a.dw => {
 							decoded2 = Streams.decode_streams(raw_opt)
-							wp = List.keep_if(Streams.stream_pairs(decoded2.streams.time, decoded2.streams.watts), |p| Metrics.valid_watts(p.v))
-							series = Curves.w_prime_balance(Metrics.resample_1s_pairs(wp, Hold), { cp: cpfit.cp, w_prime: cpfit.w_prime })
-							if List.is_empty(series) {
-								{ min_j: 0.0, end_j: 0.0, computed: False }
-							} else {
-								lowest = List.fold(series, cpfit.w_prime, |acc, b| if (b < acc) b else acc)
-								{ min_j: lowest, end_j: (List.last(series)).ok_or(0.0), computed: True }
-							}
+							Streams.stream_pairs(decoded2.streams.time, decoded2.streams.watts)
 						}
-						_ => { min_j: 0.0, end_j: 0.0, computed: False }
+						_ => []
 					}
+				wbal = WPrime.read(wbasis, wwatts)
+				# ANNOTATED: this payload is encode-only, and an unconstrained
+				# tag serializes as the STRING "True"
 				wbal_ok : Bool
-				wbal_ok = wbal_known and wbal.computed
+				wbal_ok = wbal.known
+				wbal_exceeded : Bool
+				wbal_exceeded = wbal.exceeded
 				pintensity = { easy_s: detail.easy_s, moderate_s: detail.moderate_s, hard_s: detail.hard_s }
 				has_power_intensity = (pintensity.easy_s + pintensity.moderate_s + pintensity.hard_s) > 0
 
@@ -490,11 +483,15 @@ ReportSessions :: [].{
 							end_j: wbal.end_j,
 							known: wbal_ok,
 							# A balance below zero is the MODEL failing, not the
-							# athlete succeeding: it means the fitted W' is too
-							# small to explain what was ridden. Reported as its
-							# own flag because a bare negative number reads as a
-							# measurement, and this one is a diagnosis of the fit.
-							model_exceeded: wbal_ok and wbal.min_j < 0.0,
+							# athlete succeeding: the fit's W' is too small to
+							# explain what was ridden, so the balance is not known
+							# and this flag says which absence it is, `min_j`
+							# keeping how far past empty the model went.
+							model_exceeded: wbal_exceeded,
+							# why `known` is false, the first of: the fit's own
+							# reason, estimated watts, no power stream, the ride
+							# past the fit's W' (core WPrime); "" when known
+							reason: wbal.reason,
 							cp_used: cpfit.cp,
 							w_prime_used: cpfit.w_prime,
 							fit_points: cpfit.points,
@@ -503,7 +500,7 @@ ReportSessions :: [].{
 							# why the fit is absent (Curves.gated_fit), so `known:
 							# false` from no fit reads apart from one from no stream
 							fit_status: cpfit.status,
-							fit_reason: RenderFitness.fit_reason(cpfit.status, 90, "cp3-12", cpfit.over_dur_s, cpfit.over),
+							fit_reason,
 						},
 						interval_summary,
 						# TRUE = the detector actually ran with a signal (power, or
