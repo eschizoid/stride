@@ -39,7 +39,8 @@
 #   the focus row names them, config keeps them, and a relaunched window
 #   reads them back; a value outside their vocabulary is refused by name.
 # - a directive naming RowingOnWater, the rows on the water's power
-#   population, switches the power view to their curve and focus names it.
+#   population, switches the power view to their curve, which focus names
+#   as the rowing family at its water setting, Rowing@water.
 # - a trace_id above 2^53 selects exactly that session over the newer one
 #   at 2^53, the id a 64-bit float would round it to, and the focus row
 #   names it back unchanged.
@@ -229,8 +230,8 @@ q "INSERT INTO weather_fetch (id, fetched_at, req_lat, req_lon, req_timezone, co
 wx="$(HOME="$home" PATH="$bin:$PATH" STRIDE_WEATHER_BASE=http://127.0.0.1:9 stride weather --json | jq -r '[.data.fetched, .data.fetch_reason, .data.matches_config, .data.days[0].forecast_known, .data.days[1].weather_code] | @tsv')"
 [ "$wx" = "$(printf 'false\tfresh\ttrue\ttrue\t95')" ] || fail "the seeded forecast as the engine reads it: got '$wx'"
 
-# two rows on the water with an oarlock's power: the power view lists their
-# curve as a population of its own, RowingOnWater, apart from the erg's
+# two rows on the water with an oarlock's power: the power view draws their
+# curve at the rowing family's water setting, apart from the erg's
 q "INSERT INTO activities (id, name, sport_type, start_local, moving_time, trainer) VALUES
    (9201, 'a row on the water', 'Rowing', date('now', 'localtime', '-6 day') || 'T07:00:00Z', 2400, 0),
    (9202, 'a row on the water', 'Rowing', date('now', 'localtime', '-4 day') || 'T07:00:00Z', 2400, 0);
@@ -338,12 +339,13 @@ closed "$id"
 expect "a pane while the coach panel is off" "applied_partial|pane coach refused: the coach panel is off|"
 
 # the rows on the water's power curve, named by its population key: the
-# window takes it as a family, draws it and writes it back in focus
+# window takes it as the rowing family at its water setting, draws it and
+# writes that key back in focus
 id="$(direct "view, family" "1, 'RowingOnWater'")"
 closed "$id"
 expect "a directive naming the rows on the water's power curve" "applied||"
-await "the water's curve in focus" "SELECT curve_family FROM viz_focus WHERE view = 1 AND curve_family = 'RowingOnWater'"
-expect "the curve family the window wrote back" "RowingOnWater"
+await "the water's curve in focus" "SELECT curve_family FROM viz_focus WHERE view = 1 AND curve_family = 'Rowing@water'"
+expect "the curve family the window wrote back" "Rowing@water"
 
 # a session named by an id above 2^53
 id="$(direct "view, trace_id" "2, $big")"

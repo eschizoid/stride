@@ -37,6 +37,7 @@
             "bad_period",
             "bad_pick",
             "bad_rpe",
+            "bad_setting",
             "bad_target",
             "bad_test_kind",
             "bad_value",

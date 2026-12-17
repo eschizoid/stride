@@ -322,7 +322,7 @@ jobs:
         id: groups
         run: |
           set -euo pipefail
-          groups='rich easy-swimmer new midblock
+          groups='rich easy-swimmer new midblock indoor-runner
           rower nopower swimmer walker flat
           phone-runner gaps easy-hr beginner strength-only'
           listed="$(sh tools/fake-athletes.sh --list | LC_ALL=C sort)"

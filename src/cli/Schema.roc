@@ -538,9 +538,10 @@ Schema :: [].{
 	# power ladder and which population each row belongs to live here and
 	# nowhere else. `sport_family` is the power population
 	# (Sports.power_population_sql): the family, or the rows on the water under
-	# a key of their own, so oarlock and erg watts never meet in one curve. 0
-	# and NULL in a raw best_* column both mean unrecorded, and the view emits no
-	# row for either. Windowed bests, all-time PRs and health reports aggregate
+	# a key of their own, so oarlock and erg watts never meet in one curve.
+	# `setting` is the session's setting (Sports.session_setting_sql), which a
+	# curve of one setting reads. 0 and NULL in a raw best_* column both mean
+	# unrecorded, and the view emits no row for either. Windowed bests, all-time PRs and health reports aggregate
 	# this differently, but they unpivot identically.
 	# the ladder's rungs as a LIST, one row each whether or not any session
 	# has recorded one: the unpivot below emits a row only where a session
@@ -560,39 +561,39 @@ Schema :: [].{
 		\\DROP VIEW IF EXISTS activity_power_ladder
 	activity_power_ladder =
 		\\CREATE VIEW activity_power_ladder AS
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, '5s' AS rung, 5 AS secs, m.best_5s_w AS watts
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '5s' AS rung, 5 AS secs, m.best_5s_w AS watts
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_5s_w, 0) > 0
 		\\UNION ALL
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, '15s' AS rung, 15 AS secs, m.best_15s_w AS watts
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '15s' AS rung, 15 AS secs, m.best_15s_w AS watts
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_15s_w, 0) > 0
 		\\UNION ALL
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, '30s' AS rung, 30 AS secs, m.best_30s_w AS watts
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '30s' AS rung, 30 AS secs, m.best_30s_w AS watts
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_30s_w, 0) > 0
 		\\UNION ALL
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, '1min' AS rung, 60 AS secs, m.best_60s_w AS watts
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '1min' AS rung, 60 AS secs, m.best_60s_w AS watts
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_60s_w, 0) > 0
 		\\UNION ALL
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, '5min' AS rung, 300 AS secs, m.best_300s_w AS watts
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '5min' AS rung, 300 AS secs, m.best_300s_w AS watts
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_300s_w, 0) > 0
 		\\UNION ALL
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, '10min' AS rung, 600 AS secs, m.best_600s_w AS watts
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '10min' AS rung, 600 AS secs, m.best_600s_w AS watts
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_600s_w, 0) > 0
 		\\UNION ALL
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, '20min' AS rung, 1200 AS secs, m.best_20min_w AS watts
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '20min' AS rung, 1200 AS secs, m.best_20min_w AS watts
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_20min_w, 0) > 0
 		\\UNION ALL
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, '60min' AS rung, 3600 AS secs, m.best_3600s_w AS watts
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '60min' AS rung, 3600 AS secs, m.best_3600s_w AS watts
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_3600s_w, 0) > 0
 
 	# the speed twin of the power ladder: one row per activity per recorded
-	# speed rung, in m/s, keyed by the exact sport_type as well as the family
-	# - critical speed is fitted per sport, since a pool swim and an
-	# open-water swim do not share a speed model. `span_s` is the moving
-	# seconds the best covers: the rung's seconds on a 1 Hz recording, more
-	# for a best read between a sparse recording's samples
-	# (Curves.sample_best). The rung list stands beside
-	# it for the same reason power_ladder_rungs does, and the two are pinned
-	# equal by the e2e suite.
+	# speed rung, in m/s, keyed by the exact sport_type as well as the family,
+	# since critical speed is fitted per sport, and by the session's setting
+	# (Sports.session_setting_sql), so a belt's speed and the road's, or a
+	# pool's and open water's, never meet in one curve. `span_s` is the
+	# moving seconds the best covers: the rung's seconds on a 1 Hz recording,
+	# more for a best read between a sparse recording's samples
+	# (Curves.sample_best). The rung list stands beside it for the same reason
+	# power_ladder_rungs does, and the two are pinned equal by the e2e suite.
 	pace_ladder_rungs_drop =
 		\\DROP VIEW IF EXISTS pace_ladder_rungs
 	pace_ladder_rungs =
@@ -603,13 +604,13 @@ Schema :: [].{
 		\\DROP VIEW IF EXISTS activity_pace_ladder
 	activity_pace_ladder =
 		\\CREATE VIEW activity_pace_ladder AS
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, '5min' AS rung, 300 AS secs, m.best_300s_speed AS speed, COALESCE(m.best_300s_span_s, 300) AS span_s
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '5min' AS rung, 300 AS secs, m.best_300s_speed AS speed, COALESCE(m.best_300s_span_s, 300) AS span_s
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_300s_speed, 0) > 0
 		\\UNION ALL
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, '10min' AS rung, 600 AS secs, m.best_600s_speed AS speed, COALESCE(m.best_600s_span_s, 600) AS span_s
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '10min' AS rung, 600 AS secs, m.best_600s_speed AS speed, COALESCE(m.best_600s_span_s, 600) AS span_s
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_600s_speed, 0) > 0
 		\\UNION ALL
-		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, '20min' AS rung, 1200 AS secs, m.best_20min_speed AS speed, COALESCE(m.best_20min_span_s, 1200) AS span_s
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '20min' AS rung, 1200 AS secs, m.best_20min_speed AS speed, COALESCE(m.best_20min_span_s, 1200) AS span_s
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_20min_speed, 0) > 0
 
 	# twelve Monday weeks of load and CTL slope: the week's TSS, its
@@ -725,6 +726,10 @@ Schema :: [].{
 	pace_spine_sql : Str
 	pace_spine_sql = sql_list(Sports.pace_target_families)
 
+	# the families whose pace threshold splits by setting (Sports.pace_splits)
+	pace_split_sql : Str
+	pace_split_sql = sql_list(List.keep_if(Sports.pace_target_families, Sports.pace_splits))
+
 	monthly_threshold =
 		\\CREATE VIEW monthly_threshold AS
 		\\-- one row per family, month and threshold KIND: a family can hold both a
@@ -743,16 +748,20 @@ Schema :: [].{
 		\\  WHERE COALESCE(m.ftp_used, 0) > 0 AND NOT ${Sports.on_water_sql("a")}),
 		\\pw_last AS (SELECT fam, month, MAX(k) AS k FROM pw GROUP BY fam, month),
 		\\pc AS (
-		\\  SELECT fm.fam AS fam, fm.month AS month, a.start_local || ':' || printf('%020d', a.id) AS k, m.threshold_pace_used AS v
+		\\  SELECT fm.fam AS fam, fm.month AS month, a.start_local || ':' || printf('%020d', a.id) AS k, m.threshold_pace_used AS v,
+		\\         CASE WHEN fm.fam IN (${pace_split_sql}) THEN ${Sports.session_setting_sql("a")} ELSE '' END AS setting
 		\\  FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
 		\\  JOIN activity_family_month fm ON fm.activity_id = a.id
+		\\  -- a pace spine is one setting's threshold where a family's pace splits
+		\\  -- by setting (Sports.pace_splits); threshold_pace_used is always the
+		\\  -- session's own setting's, never the other one it may be scored from
 		\\  WHERE COALESCE(m.threshold_pace_used, 0) > 0 AND fm.fam IN (${pace_spine_sql})),
-		\\pc_last AS (SELECT fam, month, MAX(k) AS k FROM pc GROUP BY fam, month)
-		\\SELECT pw.month AS month, pw.fam AS fam, 'power' AS kind, CAST(pw.v AS REAL) AS value
+		\\pc_last AS (SELECT fam, month, setting, MAX(k) AS k FROM pc GROUP BY fam, month, setting)
+		\\SELECT pw.month AS month, pw.fam AS fam, 'power' AS kind, CAST(pw.v AS REAL) AS value, '' AS setting
 		\\FROM pw JOIN pw_last l ON l.fam = pw.fam AND l.month = pw.month AND l.k = pw.k
 		\\UNION ALL
-		\\SELECT pc.month AS month, pc.fam AS fam, 'pace' AS kind, CAST(pc.v AS REAL) AS value
-		\\FROM pc JOIN pc_last l ON l.fam = pc.fam AND l.month = pc.month AND l.k = pc.k
+		\\SELECT pc.month AS month, pc.fam AS fam, 'pace' AS kind, CAST(pc.v AS REAL) AS value, pc.setting AS setting
+		\\FROM pc JOIN pc_last l ON l.fam = pc.fam AND l.month = pc.month AND l.setting = pc.setting AND l.k = pc.k
 		\\-- tonnage is not a threshold: this view is the monthly SPINE series, keyed
 		\\-- by kind, and the strength arm sums a month's lifted mass (kg) per family.
 		\\-- The view keeps its threshold-era name because the window's spine discovery
@@ -774,7 +783,7 @@ Schema :: [].{
 		\\SELECT fm.month AS month,
 		\\       fm.fam AS fam,
 		\\       'tonnage' AS kind,
-		\\       CAST(SUM(s.sets * s.reps * s.weight_kg) AS REAL) AS value
+		\\       CAST(SUM(s.sets * s.reps * s.weight_kg) AS REAL) AS value, '' AS setting
 		\\FROM activities a JOIN strength_sets s ON s.activity_id = a.id
 		\\JOIN activity_family_month fm ON fm.activity_id = a.id
 		\\JOIN strength_coverage c ON c.month = fm.month AND c.fam = fm.fam

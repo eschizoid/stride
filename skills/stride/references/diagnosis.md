@@ -43,8 +43,9 @@ the reason means.
    - Strava's fields: `strava_fields` counts the activities carrying Strava's indoor
      flag (`trainer`), power-meter flag (`device_watts`) and workout type, which come
      from the activity list, and the moving, grade and cadence streams. Scoring reads
-     the indoor flag: an indoor session's speed stays out of the speed bests and
-     thresholds, but a session without the flag keeps its speed. A `trainer` count well
+     the indoor flag: an indoor session's speed stays out of the outdoor speed bests
+     and thresholds (treadmill runs keep their own setting, `treadmill`), and a session
+     without the flag counts as outdoors. A `trainer` count well
      below `activities` means activities listed before Stride stored the flag, so an
      unflagged treadmill run can shape the road threshold pace. `stride sync --all`
      re-lists every activity and fills the flag and workout type; the three streams fill
@@ -83,7 +84,7 @@ the athlete their training never reached the hard zones and plan the test `next`
 names; `no_hr_to_judge` means some bests had no heart rate; `no_hard_pace` means no run carried heart rate and the fastest 20 minutes stand less than 1.2 times above a quarter of them (`quartile_best`), as easy runs alone do, so plan a hard 20 minutes or the test `next` names; `one_best`, `no_best`,
 `pace_unreadable`, `too_sparse` (recordings whose samples lie more than 30 s apart),
 `no_pace` and `no_power` are data gaps `next` says how to close, and
-`awaiting_streams` means a `stride sync` is still owed. Swimming's pace row is critical swim speed, judged by its own rules: `no_hr_to_judge` means no swim carries heart rate, `no_hard_400` that none holds a 400 m effort ending above Z3, `one_best` that one does, `no_200` that no separate hard 200 m was swum, `one_pace` that the fastest 200 m is no faster per metre than the fastest 400 m, and `past_record` a recording fault; `efforts_400`, `efforts_200`, `best_400_s` and `best_200_s` hold the counts. An erg's one threshold is its
+`awaiting_streams` means a `stride sync` is still owed. `other_place` means the row's own setting holds no session while the other setting holds `other_place` of them (running's row when every run was on a treadmill, `treadmill running`'s when every run was outdoors, and swimming's likewise for pool and open water): the athlete kept training, so read the other row. Swimming's pace row is critical swim speed, judged by its own rules: `no_hr_to_judge` means no swim carries heart rate, `no_hard_400` that none holds a 400 m effort ending above Z3, `one_best` that one does, `no_200` that no separate hard 200 m was swum, `one_pace` that the fastest 200 m is no faster per metre than the fastest 400 m, and `past_record` a recording fault; `efforts_400`, `efforts_200`, `best_400_s` and `best_200_s` hold the counts. An erg's one threshold is its
 FTP, so rowing has a power row and no pace row.
 
 **What easy training shows.** `markers.efficiency` compares power or speed per

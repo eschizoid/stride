@@ -53,7 +53,11 @@ Health :: [].{
 	# `efforts_200` those storing a hard 400 m and 200 m effort, and
 	# `best_400_s` and `best_200_s` the fastest of each in seconds (0 with
 	# none). Every other population counts them 0.
-	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64, too_sparse : I64, best_span_s : I64, quartile_best : F64, contrast_best : F64 }
+	# `other_place` counts the family's sessions at the other setting of a
+	# pace threshold read at one (Sports.other_setting): the treadmill runs for
+	# the outdoor runs' window, the pool swims for open water's, and 0 for
+	# every population whose pace does not split by setting.
+	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64, too_sparse : I64, best_span_s : I64, quartile_best : F64, contrast_best : F64, other_place : I64 }
 
 	# Whether a session, over an activities alias `a` and its metrics alias
 	# `m`, carries power from a meter: a power best analyze stored, which it
@@ -68,11 +72,13 @@ Health :: [].{
 
 	# Why a window yields no threshold. A window with two bests and evidence
 	# always yields one, so `NotDerived` names the state no count explains.
-	Absence : [NoSessions, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, PastRecord]
+	Absence : [NoSessions, OtherPlace, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, PastRecord]
 
 	absence : Str, Window -> Absence
 	absence = |signal, w|
-		if w.sessions == 0 {
+		if w.sessions == 0 and w.other_place > 0 {
+			OtherPlace
+		} else if w.sessions == 0 {
 			NoSessions
 		} else if w.awaiting > 0 and w.bests < 2 {
 			AwaitingStreams
@@ -143,6 +149,7 @@ Health :: [].{
 	code_name = |a|
 		match a {
 			NoSessions => "no_sessions"
+			OtherPlace => "other_place"
 			AwaitingStreams => "awaiting_streams"
 			NoPower => "no_power"
 			NoPace => "no_pace"
@@ -162,7 +169,7 @@ Health :: [].{
 
 	# every code a reason can carry, "" being a threshold that is set
 	reason_codes : List(Str)
-	reason_codes = List.map([NoSessions, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, PastRecord], code_name)
+	reason_codes = List.map([NoSessions, OtherPlace, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, PastRecord], code_name)
 
 	# The threshold a row names, in words: an FTP for power, a threshold pace
 	# for speed.
@@ -194,9 +201,11 @@ Health :: [].{
 		}
 
 	# The sentence saying why a threshold is absent, from the window's counts.
-	# `name` is the sport in plain words and `expired` names a marked test
-	# past Thresholds.test_in_force_days ("" when there is none).
-	sentence : [Metric, Imperial], { signal : Str, sport : Str, name : Str, expired : Str }, Window -> Str
+	# `name` is the sport in plain words, `setting` the setting a pace
+	# threshold is read at where the family's pace splits by setting
+	# (Sports.pace_splits; "" for every other) and `expired` names a marked
+	# test past Thresholds.test_in_force_days ("" when there is none).
+	sentence : [Metric, Imperial], { signal : Str, sport : Str, name : Str, expired : Str, setting : Str }, Window -> Str
 	sentence = |units, r, w| {
 		hard_line = Fmt.mmss(Thresholds.effort_hard_s.to_i64_wrap())
 		best = value_text(units, r.signal, r.sport, w.best)
@@ -206,10 +215,11 @@ Health :: [].{
 				css_sentence({ name: r.name }, w)
 			} else {
 				match absence(r.signal, w) {
+					OtherPlace => "${w.other_place.to_str()} ${Sports.plain_name(r.sport)} ${plural(w.other_place, "session", "sessions")} in ${window_days.to_str()} days, all of them ${Sports.setting_where(Sports.other_setting(r.sport, r.setting))}, whose pace has a threshold of its own, and none ${Sports.setting_where(r.setting)}"
 					NoSessions => "no ${r.name} session in the last ${window_days.to_str()} days"
 					AwaitingStreams => "${w.awaiting.to_str()} ${r.name} ${plural(w.awaiting, "session", "sessions")} in ${window_days.to_str()} days still ${plural(w.awaiting, "waits", "wait")} for ${plural(w.awaiting, "its stream", "their streams")} from Strava, so ${if (w.awaiting == 1) "its" else "their"} 20-minute ${plural(w.awaiting, "best is", "bests are")} not read yet"
 					NoPower => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with power from a power meter${if (Sports.erg_paced(r.sport)) " or a distance stream from an erg's monitor; a total distance alone holds no 20-minute best" else ""}"
-					NoPace => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with a distance stream recorded where its pace counts"
+					NoPace => if (r.setting == "treadmill") "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with a distance stream" else "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with a distance stream recorded where its pace counts"
 					NoBest => "no ${r.name} session in ${window_days.to_str()} days holds 20 minutes of ${if (r.signal == "power") "power" else "pace that counts"}"
 					PaceUnreadable => "${w.bests.to_str()} of ${w.long_signal.to_str()} ${r.name} sessions of 20 minutes or more held an unbroken 20 minutes of pace; a threshold pace needs two"
 					TooSparse => "${w.too_sparse.to_str()} of ${w.long_signal.to_str()} ${r.name} sessions of 20 minutes or more ${plural(w.too_sparse, "is", "are")} recorded too sparsely for a best, ${plural(w.too_sparse, "its", "their")} samples a median of more than ${Metrics.max_sample_gap_s.to_str()} s apart; ${what(r.signal)} needs two sessions with a 20-minute best"
@@ -257,7 +267,7 @@ Health :: [].{
 		}
 
 	# What sets the threshold, as a statement of what the engine reads.
-	next : { signal : Str, family : Str, name : Str }, Window -> Str
+	next : { signal : Str, family : Str, name : Str, setting : Str }, Window -> Str
 	next = |r, w| if (is_css(r.signal, r.family)) css_next({ name: r.name }, w) else {
 		kind = test_kind_for(r.signal, r.family)
 		test = if (Str.is_empty(kind)) "" else "`stride test <id> ${kind}`"
@@ -266,7 +276,8 @@ Health :: [].{
 		match absence(r.signal, w) {
 			AwaitingStreams => "`stride sync` fetches them, and `stride analyze` reads their bests"
 			NoPower => if (Sports.erg_paced(r.family)) "rowing with the erg's monitor connected, which records power and distance through the row, gives ${r.name} its FTP; heart rate scores it meanwhile" else "a power meter or smart trainer gives ${r.name} its power; heart rate scores it meanwhile"
-			NoPace => "GPS or a foot pod, outdoors, gives ${r.name} its pace; heart rate scores it meanwhile"
+			OtherPlace => "a session ${Sports.setting_where(r.setting)} recorded with its distance gives ${r.name} its pace; ${Sports.setting_name(r.family, Sports.other_setting(r.family, r.setting))}'s threshold reads the sessions ${Sports.setting_where(Sports.other_setting(r.family, r.setting))}"
+			NoPace => if (r.setting == "treadmill") "a watch or foot pod recording the distance of a treadmill run gives ${r.name} its pace; heart rate scores it meanwhile" else "GPS or a foot pod, outdoors, gives ${r.name} its pace; heart rate scores it meanwhile"
 			PaceUnreadable => "a watch recording every second keeps 20 minutes of pace unbroken${if (Str.is_empty(test)) "" else "; a marked test sets one too: ${test}"}"
 			TooSparse => "a device recording a sample at least every ${Metrics.max_sample_gap_s.to_str()} s gives a session its bests${if (Str.is_empty(test) or r.signal == "power") "" else "; a marked test, timed over its samples, sets one too: ${test}"}"
 			NoHardPace => "20 minutes run well above the easy runs sets it, as does a heart-rate strap judging the runs${if (Str.is_empty(test)) "" else ", or a marked test: ${test}"}"
@@ -289,6 +300,7 @@ Health :: [].{
 	# `expired_date` name a marked test past its days, empty when none is.
 	Row : {
 		sport : Str,
+		setting : Str,
 		name : Str,
 		signal : Str,
 		known : Bool,
@@ -322,11 +334,12 @@ Health :: [].{
 		best_span_s : I64,
 		quartile_best : F64,
 		contrast_best : F64,
+		other_place : I64,
 	}
 
 	# `test` is the test in force today (value 0 when none), `expired` the
 	# newest one past its days ("" when none).
-	row : [Metric, Imperial], { sport : Str, signal : Str, value : F64, test : { value : F64, kind : Str, date : Str }, expired : { kind : Str, date : Str } }, Window -> Row
+	row : [Metric, Imperial], { sport : Str, setting : Str, signal : Str, value : F64, test : { value : F64, kind : Str, date : Str }, expired : { kind : Str, date : Str } }, Window -> Row
 	row = |units, r, w| {
 		known : Bool
 		known = r.value > 0.0
@@ -335,7 +348,8 @@ Health :: [].{
 		max_z4_known = w.judged > 0
 		said = {
 			sport: r.sport,
-			name: if (r.sport == Sports.on_water_population) "rowing on water" else Sports.plain_name(Sports.population_family(r.sport)),
+			setting: r.setting,
+			name: if (r.sport == Sports.on_water_population) "rowing on water" else Sports.setting_name(r.sport, r.setting),
 			signal: r.signal,
 			known,
 			value: r.value,
@@ -368,13 +382,14 @@ Health :: [].{
 			best_span_s: w.best_span_s,
 			quartile_best: w.quartile_best,
 			contrast_best: w.contrast_best,
+			other_place: w.other_place,
 		}
 		in_units(units, said)
 	}
 
 	# the window a row was judged from
 	window_of : Row -> Window
-	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s, too_sparse: r.too_sparse, best_span_s: r.best_span_s, quartile_best: r.quartile_best, contrast_best: r.contrast_best }
+	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s, too_sparse: r.too_sparse, best_span_s: r.best_span_s, quartile_best: r.quartile_best, contrast_best: r.contrast_best, other_place: r.other_place }
 
 	# A row's reason and what sets it, worded in `units` (a pace reads per
 	# kilometre or per mile); the code and every count stay as they are.
@@ -386,7 +401,7 @@ Health :: [].{
 		if r.known {
 			{ ..r, reason_code: "", reason: "", next: "" }
 		} else {
-			{ ..r, reason_code: code_name(cause(r.signal, fam, w)), reason: sentence(units, { signal: r.signal, sport: fam, name: r.name, expired }, w), next: next({ signal: r.signal, family: fam, name: r.name }, w) }
+			{ ..r, reason_code: code_name(cause(r.signal, fam, w)), reason: sentence(units, { signal: r.signal, sport: fam, name: r.name, expired, setting: r.setting }, w), next: next({ signal: r.signal, family: fam, name: r.name, setting: r.setting }, w) }
 		}
 	}
 
@@ -1358,7 +1373,7 @@ Health :: [].{
 
 # ── the reasons, one per count shape ───────────────────────────────────
 w0 : Health.Window
-w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0, too_sparse: 0, best_span_s: 1200, quartile_best: 0.0, contrast_best: 0.0 }
+w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0, too_sparse: 0, best_span_s: 1200, quartile_best: 0.0, contrast_best: 0.0, other_place: 0 }
 
 expect Health.absence("power", { ..w0, sessions: 0 }) == NoSessions
 expect Health.absence("power", { ..w0, signal_sessions: 0, bests: 0 }) == NoPower
@@ -1381,13 +1396,38 @@ expect Health.absence("pace", { ..w0, judged: 0, best: 3.6, contrast_best: 3.6, 
 expect Health.absence("power", { ..w0, judged: 0, best: 260.0, contrast_best: 260.0, quartile_best: 250.0 }) == NotDerived
 expect Health.absence("pace", { ..w0, best: 2.6, contrast_best: 2.6, quartile_best: 2.45 }) == NoneHard
 expect {
-	s = Health.sentence(Metric, { signal: "pace", sport: "Run", name: "running", expired: "" }, { ..w0, judged: 0, best: 2.6, contrast_best: 2.6, quartile_best: 2.45 })
-	n = Health.next({ signal: "pace", family: "Run", name: "running" }, { ..w0, judged: 0, best: 2.6, contrast_best: 2.6, quartile_best: 2.45 })
+	s = Health.sentence(Metric, { signal: "pace", sport: "Run", name: "running", expired: "", setting: "" }, { ..w0, judged: 0, best: 2.6, contrast_best: 2.6, quartile_best: 2.45 })
+	n = Health.next({ signal: "pace", family: "Run", name: "running", setting: "" }, { ..w0, judged: 0, best: 2.6, contrast_best: 2.6, quartile_best: 2.45 })
 	s == "6 running sessions in 60 days hold a 20-minute best and no heart rate to judge one, and among those that are not run/walks the fastest (6:25 /km) is not 1.2 times the speed of a quarter of them (lower quartile 6:48 /km), as a hard effort stands beside easy running; a threshold pace needs one that is"
 		and n == "20 minutes run well above the easy runs sets it, as does a heart-rate strap judging the runs, or a marked test: `stride test <id> 5k`"
 }
 
-expect Health.reason_codes == ["no_sessions", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "too_sparse", "one_best", "none_hard", "no_hr_to_judge", "no_hard_pace", "not_derived", "no_hard_400", "no_200", "one_pace", "past_record"]
+# A pace threshold read at one setting whose window holds no session of
+# its own, while the family's sessions at the other setting do, names the
+# setting they were at rather than an empty window, for a run and a swim
+# alike; a window empty at both is still empty. A treadmill window with
+# runs and no distance names what records one on a treadmill.
+expect {
+	w = { ..w0, sessions: 0, other_place: 4 }
+	out = { signal: "pace", sport: "Run", name: "running", expired: "", setting: "outdoor" }
+	tread = { ..out, name: "treadmill running", setting: "treadmill" }
+	Health.absence("pace", w) == OtherPlace
+		and Health.absence("pace", { ..w0, sessions: 0 }) == NoSessions
+		and Health.sentence(Metric, out, w) == "4 running sessions in 60 days, all of them on a treadmill, whose pace has a threshold of its own, and none outdoors"
+		and Health.sentence(Metric, tread, w) == "4 running sessions in 60 days, all of them outdoors, whose pace has a threshold of its own, and none on a treadmill"
+		and Health.next({ signal: "pace", family: "Run", name: "running", setting: "outdoor" }, w) == "a session outdoors recorded with its distance gives running its pace; treadmill running's threshold reads the sessions on a treadmill"
+		and Health.next({ signal: "pace", family: "Run", name: "treadmill running", setting: "treadmill" }, w) == "a session on a treadmill recorded with its distance gives treadmill running its pace; running's threshold reads the sessions outdoors"
+		and Health.next({ signal: "pace", family: "Run", name: "treadmill running", setting: "treadmill" }, { ..w0, signal_sessions: 0 }) == "a watch or foot pod recording the distance of a treadmill run gives treadmill running its pace; heart rate scores it meanwhile"
+}
+
+# a row is named for its setting: the default reads as the sport, the
+# other with its setting first
+expect {
+	r = |sport, setting| (Health.row(Metric, { sport, setting, signal: "pace", value: 0.0, test: { value: 0.0, kind: "", date: "" }, expired: { kind: "", date: "" } }, { ..w0, sessions: 0, other_place: 3 })).name
+	r("Run", "treadmill") == "treadmill running" and r("Run", "outdoor") == "running" and r("Swim", "open water") == "open water swimming" and r("Ride", "") == "cycling" and r("RowingOnWater", "") == "rowing on water"
+}
+
+expect Health.reason_codes == ["no_sessions", "other_place", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "too_sparse", "one_best", "none_hard", "no_hr_to_judge", "no_hard_pace", "not_derived", "no_hard_400", "no_200", "one_pace", "past_record"]
 
 # A window whose long sessions are recorded too sparsely for a best says so
 # while it holds fewer than two bests, on either signal; with two bests the
@@ -1396,8 +1436,8 @@ expect Health.absence("pace", { ..w0, bests: 1, judged: 1, too_sparse: 3 }) == T
 expect Health.absence("power", { ..w0, bests: 0, judged: 0, too_sparse: 2 }) == TooSparse
 expect Health.absence("pace", { ..w0, too_sparse: 2 }) == NoneHard
 expect {
-	s = |sig, w| Health.sentence(Metric, { signal: sig, sport: if (sig == "power") "Ride" else "Run", name: if (sig == "power") "cycling" else "running", expired: "" }, w)
-	n = |sig, w| Health.next({ signal: sig, family: if (sig == "power") "Ride" else "Run", name: if (sig == "power") "cycling" else "running" }, w)
+	s = |sig, w| Health.sentence(Metric, { signal: sig, sport: if (sig == "power") "Ride" else "Run", name: if (sig == "power") "cycling" else "running", expired: "", setting: "" }, w)
+	n = |sig, w| Health.next({ signal: sig, family: if (sig == "power") "Ride" else "Run", name: if (sig == "power") "cycling" else "running", setting: "" }, w)
 	s("pace", { ..w0, bests: 0, judged: 0, too_sparse: 1 }) == "1 of 6 running sessions of 20 minutes or more is recorded too sparsely for a best, its samples a median of more than 30 s apart; a threshold pace needs two sessions with a 20-minute best"
 		and s("power", { ..w0, bests: 1, judged: 1, too_sparse: 4 }) == "4 of 6 cycling sessions of 20 minutes or more are recorded too sparsely for a best, their samples a median of more than 30 s apart; an FTP needs two sessions with a 20-minute best"
 		and n("pace", { ..w0, bests: 0, judged: 0, too_sparse: 1 }) == "a device recording a sample at least every 30 s gives a session its bests; a marked test, timed over its samples, sets one too: `stride test <id> 5k`"
@@ -1428,8 +1468,8 @@ expect Health.cause("pace", "Swim", { ..sw0, with_hr: 0, efforts_400: 0, efforts
 expect Health.cause("pace", "Swim", { ..sw0, efforts_400: 1, too_sparse: 1 }) == TooSparse
 expect Health.cause("pace", "Swim", { ..sw0, too_sparse: 2 }) == NotDerived
 expect {
-	s = Health.sentence(Metric, { signal: "pace", sport: "Swim", name: "swimming", expired: "" }, { ..sw0, efforts_400: 0, efforts_200: 0, too_sparse: 3 })
-	n = Health.next({ signal: "pace", family: "Swim", name: "swimming" }, { ..sw0, efforts_400: 0, efforts_200: 0, too_sparse: 3 })
+	s = Health.sentence(Metric, { signal: "pace", sport: "Swim", name: "swimming", expired: "", setting: "" }, { ..sw0, efforts_400: 0, efforts_200: 0, too_sparse: 3 })
+	n = Health.next({ signal: "pace", family: "Swim", name: "swimming", setting: "" }, { ..sw0, efforts_400: 0, efforts_200: 0, too_sparse: 3 })
 	s == "3 of 6 swimming sessions of 20 minutes or more are recorded too sparsely to time an effort over, their samples a median of more than 30 s apart; critical swim speed needs a hard 400 m in two swims"
 		and n == "a device recording a sample at least every 30 s, or a pool swim recorded with its lengths, gives a swim its efforts; ${Sports.css_how}: `stride test <id> css`"
 }
@@ -1438,7 +1478,7 @@ expect Health.cause("pace", "Run", sw0) == Health.absence("pace", sw0) and Healt
 
 # each swimming sentence and what sets it, pinned whole
 expect {
-	s = |w| Health.sentence(Metric, { signal: "pace", sport: "Swim", name: "swimming", expired: "" }, w)
+	s = |w| Health.sentence(Metric, { signal: "pace", sport: "Swim", name: "swimming", expired: "", setting: "" }, w)
 	s({ ..sw0, with_hr: 0, efforts_400: 0, efforts_200: 0 }) == "6 swimming sessions in 60 days, none with heart rate to judge a 400 m or 200 m effort by"
 		and s({ ..sw0, efforts_400: 0, efforts_200: 0 }) == "no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3"
 		and s({ ..sw0, efforts_400: 1 }) == "one swimming session in 60 days holds a hard 400 m effort (6:00); critical swim speed needs two"
@@ -1447,14 +1487,14 @@ expect {
 		and s({ ..sw0, best_400_s: 200.0, best_200_s: 95.0 }) == "the fastest 400 m (3:20) and 200 m (1:35) give a speed past the 400 m world record's, so one of them is a recording fault"
 }
 expect {
-	n = |w| Health.next({ signal: "pace", family: "Swim", name: "swimming" }, w)
+	n = |w| Health.next({ signal: "pace", family: "Swim", name: "swimming", setting: "" }, w)
 	n({ ..sw0, with_hr: 0, efforts_400: 0, efforts_200: 0 }) == "a heart-rate strap recording the swims lets their efforts count, or a marked test: `stride test <id> css`"
 		and n({ ..sw0, efforts_400: 1 }) == "${Sports.css_how}: `stride test <id> css`"
 }
 
 # each sentence, pinned whole (ADR 0012's closed-set guard)
 expect {
-	s = |sig, w| Health.sentence(Metric, { signal: sig, sport: if (sig == "power") "Ride" else "Run", name: if (sig == "power") "cycling" else "running", expired: "" }, w)
+	s = |sig, w| Health.sentence(Metric, { signal: sig, sport: if (sig == "power") "Ride" else "Run", name: if (sig == "power") "cycling" else "running", expired: "", setting: "" }, w)
 	s("power", { ..w0, sessions: 0 }) == "no cycling session in the last 60 days"
 		and s("power", { ..w0, signal_sessions: 0, bests: 0 }) == "6 cycling sessions in 60 days, none with power from a power meter"
 		and s("power", { ..w0, bests: 0 }) == "no cycling session in 60 days holds 20 minutes of power"
@@ -1467,11 +1507,11 @@ expect {
 		and s("power", { ..w0, hard: 1 }) == "the 60-day derivation found none"
 }
 
-expect Health.sentence(Metric, { signal: "power", sport: "Ride", name: "cycling", expired: "your ftp20 test on 2026-08-01 is past its 90 days" }, { ..w0, sessions: 0 }) == "no cycling session in the last 60 days; your ftp20 test on 2026-08-01 is past its 90 days"
+expect Health.sentence(Metric, { signal: "power", sport: "Ride", name: "cycling", expired: "your ftp20 test on 2026-08-01 is past its 90 days", setting: "" }, { ..w0, sessions: 0 }) == "no cycling session in the last 60 days; your ftp20 test on 2026-08-01 is past its 90 days"
 
 # what sets each one, pinned whole, by signal and sport
 expect {
-	n = |sig, fam, w| Health.next({ signal: sig, family: fam, name: "x" }, w)
+	n = |sig, fam, w| Health.next({ signal: sig, family: fam, name: "x", setting: "" }, w)
 	n("power", "Ride", w0) == "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"
 		and n("pace", "Run", w0) == "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> 5k`"
 		and n("pace", "Swim", w0) == "a heart-rate strap recording the swims lets their efforts count, or a marked test: `stride test <id> css`"
@@ -1485,7 +1525,7 @@ expect {
 # no sentence a reason or a remedy prints is advice (ADR 0012's second layer)
 expect {
 	ws = [{ ..w0, sessions: 0 }, { ..w0, signal_sessions: 0, bests: 0 }, { ..w0, bests: 0 }, { ..w0, bests: 1, judged: 1 }, w0, { ..w0, judged: 4 }, { ..w0, hard: 1 }]
-	texts = List.join(List.map(ws, |w| [Health.sentence(Metric, { signal: "power", sport: "Ride", name: "cycling", expired: "" }, w), Health.next({ signal: "power", family: "Ride", name: "cycling" }, w), Health.next({ signal: "pace", family: "Run", name: "running" }, w)]))
+	texts = List.join(List.map(ws, |w| [Health.sentence(Metric, { signal: "power", sport: "Ride", name: "cycling", expired: "", setting: "" }, w), Health.next({ signal: "power", family: "Ride", name: "cycling", setting: "" }, w), Health.next({ signal: "pace", family: "Run", name: "running", setting: "" }, w)]))
 	List.all(texts, |t| !(Metrics.has_coaching_language(t)))
 }
 
@@ -1493,9 +1533,9 @@ expect {
 # seconds above zone 3 are flagged absent when no best was judged
 expect {
 	t0 = { value: 0.0, kind: "", date: "" }
-	set = Health.row(Metric, { sport: "Ride", signal: "power", value: 235.0, test: t0, expired: { kind: "", date: "" } }, { ..w0, hard: 2 })
-	refused = Health.row(Metric, { sport: "Ride", signal: "power", value: 0.0, test: t0, expired: { kind: "", date: "" } }, w0)
-	unjudged = Health.row(Metric, { sport: "Rowing", signal: "power", value: 0.0, test: t0, expired: { kind: "", date: "" } }, { ..w0, bests: 1, judged: 0 })
+	set = Health.row(Metric, { sport: "Ride", setting: "", signal: "power", value: 235.0, test: t0, expired: { kind: "", date: "" } }, { ..w0, hard: 2 })
+	refused = Health.row(Metric, { sport: "Ride", setting: "", signal: "power", value: 0.0, test: t0, expired: { kind: "", date: "" } }, w0)
+	unjudged = Health.row(Metric, { sport: "Rowing", setting: "", signal: "power", value: 0.0, test: t0, expired: { kind: "", date: "" } }, { ..w0, bests: 1, judged: 0 })
 	set.known and set.source == "derived" and set.reason_code == "" and set.reason == ""
 		and !refused.known and refused.source == "none" and refused.reason_code == "none_hard" and refused.max_z4_s == 10 and refused.max_z4_known
 		and unjudged.reason_code == "one_best" and !unjudged.max_z4_known and unjudged.max_z4_s == 0 and unjudged.name == "rowing"
@@ -1503,7 +1543,7 @@ expect {
 
 # a test in force at or above the derivation is what sets the row
 expect {
-	r = Health.row(Metric, { sport: "Ride", signal: "power", value: 250.0, test: { value: 250.0, kind: "ftp20", date: "2026-12-01" }, expired: { kind: "", date: "" } }, w0)
+	r = Health.row(Metric, { sport: "Ride", setting: "", signal: "power", value: 250.0, test: { value: 250.0, kind: "ftp20", date: "2026-12-01" }, expired: { kind: "", date: "" } }, w0)
 	r.source == "test" and r.test_kind == "ftp20" and Health.set_line(Metric, r) == "from your ftp20 test on 2026-12-01" and Health.value_line(Metric, r) == "FTP 250 W"
 }
 
@@ -1756,9 +1796,9 @@ expect {
 	t0 = { value: 0.0, kind: "", date: "" }
 	no = { kind: "", date: "" }
 	rows = [
-		Health.row(Metric, { sport: "Rowing", signal: "power", value: 71.0, test: t0, expired: no }, { ..w0, hard: 1, best: 75.0 }),
-		Health.row(Metric, { sport: "Ride", signal: "power", value: 0.0, test: t0, expired: no }, w0),
-		Health.row(Metric, { sport: "Run", signal: "pace", value: 0.0, test: t0, expired: no }, { ..w0, bests: 0, judged: 0 }),
+		Health.row(Metric, { sport: "Rowing", setting: "", signal: "power", value: 71.0, test: t0, expired: no }, { ..w0, hard: 1, best: 75.0 }),
+		Health.row(Metric, { sport: "Ride", setting: "", signal: "power", value: 0.0, test: t0, expired: no }, w0),
+		Health.row(Metric, { sport: "Run", setting: "", signal: "pace", value: 0.0, test: t0, expired: no }, { ..w0, bests: 0, judged: 0 }),
 	]
 	a = Health.thresholds_area(Metric, rows, [])
 	e = { known: Bool.True, sport: "VirtualRide", place: "", name: "cycling", lens: "power", early: 1.0, late: 1.06, delta_pct: 6.0, early_sessions: 3, late_sessions: 3, since: "2026-09-14", reason_code: "", reason: "" }
@@ -1783,12 +1823,12 @@ expect !(Metrics.has_coaching_language(Health.week_sentence({ sessions: 5, movin
 expect {
 	w = { ..w0, signal_sessions: 0, long_signal: 0, bests: 0, judged: 0 }
 	Health.absence("pace", w) == NoPace
-		and Health.sentence(Metric, { signal: "pace", sport: "Run", name: "running", expired: "" }, w) == "6 running sessions in 60 days, none with a distance stream recorded where its pace counts"
-		and Health.next({ signal: "pace", family: "Run", name: "running" }, w) == "GPS or a foot pod, outdoors, gives running its pace; heart rate scores it meanwhile"
+		and Health.sentence(Metric, { signal: "pace", sport: "Run", name: "running", expired: "", setting: "" }, w) == "6 running sessions in 60 days, none with a distance stream recorded where its pace counts"
+		and Health.next({ signal: "pace", family: "Run", name: "running", setting: "" }, w) == "GPS or a foot pod, outdoors, gives running its pace; heart rate scores it meanwhile"
 }
 
 # the rows on the water are named apart from the erg's
-expect (Health.row(Metric, { sport: "RowingOnWater", signal: "power", value: 0.0, test: { value: 0.0, kind: "", date: "" }, expired: { kind: "", date: "" } }, w0)).name == "rowing on water"
+expect (Health.row(Metric, { sport: "RowingOnWater", setting: "", signal: "power", value: 0.0, test: { value: 0.0, kind: "", date: "" }, expired: { kind: "", date: "" } }, w0)).name == "rowing on water"
 
 # zones from a marked test are a measured threshold, never judged against
 # the recorded maximum: a tt30 at 172 bpm with a recorded 196 is not zones
@@ -1829,21 +1869,21 @@ expect {
 	Health.absence("pace", w) == AwaitingStreams
 		and Health.absence("pace", { ..w, awaiting: 0 }) == NoPace
 		and Health.absence("power", { ..w0, awaiting: 2 }) == NoneHard
-		and Health.sentence(Metric, { signal: "pace", sport: "Run", name: "running", expired: "" }, w) == "3 running sessions in 60 days still wait for their streams from Strava, so their 20-minute bests are not read yet"
-		and Health.next({ signal: "pace", family: "Run", name: "running" }, w) == "`stride sync` fetches them, and `stride analyze` reads their bests"
+		and Health.sentence(Metric, { signal: "pace", sport: "Run", name: "running", expired: "", setting: "" }, w) == "3 running sessions in 60 days still wait for their streams from Strava, so their 20-minute bests are not read yet"
+		and Health.next({ signal: "pace", family: "Run", name: "running", setting: "" }, w) == "`stride sync` fetches them, and `stride analyze` reads their bests"
 }
 
 # an erg with neither watts nor a distance series is told what gives an erg
 # its FTP, which its pace does as well as its power
-expect Health.next({ signal: "power", family: "Rowing", name: "rowing" }, { ..w0, signal_sessions: 0, bests: 0 }) == "rowing with the erg's monitor connected, which records power and distance through the row, gives rowing its FTP; heart rate scores it meanwhile"
+expect Health.next({ signal: "power", family: "Rowing", name: "rowing", setting: "" }, { ..w0, signal_sessions: 0, bests: 0 }) == "rowing with the erg's monitor connected, which records power and distance through the row, gives rowing its FTP; heart rate scores it meanwhile"
 
 # an easy-only athlete is one with endurance time, no hard session in 28
 # days and no threshold set; lifting alone, one threshold or one hard day
 # makes her no longer one
 expect {
 	t0 = { value: 0.0, kind: "", date: "" }
-	set = Health.row(Metric, { sport: "Ride", signal: "power", value: 235.0, test: t0, expired: { kind: "", date: "" } }, { ..w0, hard: 2 })
-	refused = Health.row(Metric, { sport: "Ride", signal: "power", value: 0.0, test: t0, expired: { kind: "", date: "" } }, w0)
+	set = Health.row(Metric, { sport: "Ride", setting: "", signal: "power", value: 235.0, test: t0, expired: { kind: "", date: "" } }, { ..w0, hard: 2 })
+	refused = Health.row(Metric, { sport: "Ride", setting: "", signal: "power", value: 0.0, test: t0, expired: { kind: "", date: "" } }, w0)
 	Health.easy_only([refused, refused], 0, Bool.True) and Health.easy_only([], 0, Bool.True) and !(Health.easy_only([], 0, Bool.False))
 		and !(Health.easy_only([refused, set], 0, Bool.True)) and !(Health.easy_only([refused], 1, Bool.True))
 }
@@ -1937,7 +1977,7 @@ expect {
 # rows on an erg without its monitor's power or distance stream: the
 # sentence names the stream an erg row derives from, since each row's total
 # distance alone holds no 20-minute best
-expect Health.sentence(Metric, { signal: "power", sport: "Rowing", name: "rowing", expired: "" }, { ..w0, sessions: 2, signal_sessions: 0, bests: 0 }) == "2 rowing sessions in 60 days, none with power from a power meter or a distance stream from an erg's monitor; a total distance alone holds no 20-minute best"
+expect Health.sentence(Metric, { signal: "power", sport: "Rowing", name: "rowing", expired: "", setting: "" }, { ..w0, sessions: 2, signal_sessions: 0, bests: 0 }) == "2 rowing sessions in 60 days, none with power from a power meter or a distance stream from an erg's monitor; a total distance alone holds no 20-minute best"
 
 # a walker with no threshold row reads each sport she trains and how it is
 # scored, and the verdict counts no threshold for it

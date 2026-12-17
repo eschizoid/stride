@@ -225,6 +225,206 @@ Sports :: [].{
 	population_columns = |population|
 		if (population == on_water_population) ({ family: "Rowing", water: 1 }) else { family: population, water: 0 }
 
+	# ── settings ─────────────────────────────────────────────────────────
+	# Where a session was done within its sport, the one rule every curve,
+	# best, efficiency and durability reading is keyed by beside the sport,
+	# and every pace threshold of a sport whose speed differs by it. A family
+	# has two settings or none, its default first, each in the sport's own
+	# words: a ride outdoors or indoors (the trainer flag, a virtual ride), a
+	# run outdoors or on a treadmill (the trainer flag, a virtual run), a row
+	# on an erg or on the water (`on_water`, so a row whose flag is unknown is
+	# an erg row), and a swim in a pool or in open water (a stored route that
+	# holds positions, the reading `Pace.recorded` takes). A session whose
+	# flag is unknown is read at the family's default.
+	settings : Str -> List(Str)
+	settings = |fam_word| {
+		head = family_head(fam_word)
+		if (head == "Ride") ["outdoor", "indoor"]
+		else if (head == "Run") ["outdoor", "treadmill"]
+		else if (head == "Rowing") ["erg", "water"]
+		else if (head == "Swim") ["pool", "open water"]
+		else []
+	}
+
+	# a session's setting: `place` is `setting`'s reading of the trainer flag,
+	# `gps` whether its stored route holds positions; "" for a sport with no
+	# settings
+	session_setting : Str, [Indoor, Outdoor, Unknown], Bool -> Str
+	session_setting = |sport, place, gps| {
+		fam = canonical(sport)
+		if (fam == "Ride") (if (place == Indoor) "indoor" else "outdoor")
+		else if (fam == "Run") (if (place == Indoor) "treadmill" else "outdoor")
+		else if (fam == "Rowing") (if (on_water(sport, place)) "water" else "erg")
+		else if (fam == "Swim") (if (gps) "open water" else "pool")
+		else ""
+	}
+
+	# the SQL twin of `session_setting` over an activities alias, reading the
+	# stored route for a swim alone
+	session_setting_sql : Str -> Str
+	session_setting_sql = |a| {
+		indoor = "(${a}.sport_type IN (${Str.join_with(List.map(virtual_types, |s| "'${s}'"), ", ")}) OR ${a}.trainer IS 1)"
+		gps = "EXISTS (SELECT 1 FROM routes sg WHERE sg.activity_id = ${a}.id AND json_type(CAST(sg.raw_json AS TEXT), '$.latlng') IS NOT NULL)"
+		"(CASE ${a}.sport_family WHEN 'Ride' THEN (CASE WHEN ${indoor} THEN 'indoor' ELSE 'outdoor' END) WHEN 'Run' THEN (CASE WHEN ${indoor} THEN 'treadmill' ELSE 'outdoor' END) WHEN 'Rowing' THEN (CASE WHEN ${on_water_sql(a)} THEN 'water' ELSE 'erg' END) WHEN 'Swim' THEN (CASE WHEN ${gps} THEN 'open water' ELSE 'pool' END) ELSE '' END)"
+	}
+
+	# Whether a family's pace threshold is split by setting: only where the
+	# pace itself is read differently, a belt's or a watch's estimate against
+	# the road, walls and turns against sighting and currents. Power is the
+	# same measure indoors and out, so a ride's FTP and an erg's stay one per
+	# sport (ADR 0003), apart from the rows on the water, whose oarlock reads
+	# another scale.
+	pace_splits : Str -> Bool
+	pace_splits = |fam_word| family_head(fam_word) == "Run" or family_head(fam_word) == "Swim"
+
+	# the SQL test for a family column naming a family whose pace splits by
+	# setting, the twin of `pace_splits`; names are our own literals
+	pace_splits_sql : Str -> Str
+	pace_splits_sql = |col| "${col} IN (${Str.join_with(List.map(List.keep_if(List.keep_oks(families, |f| List.first(f.sports)), pace_splits), |s| "'${s}'"), ", ")})"
+
+	# The setting a word names for a family, matched without regard to case:
+	# one of its settings, "" for none named, or Err for a word it lacks.
+	setting_named : Str, Str -> Try(Str, [NoSuchSetting])
+	setting_named = |fam_word, word| {
+		low = Str.with_ascii_lowercased(Str.replace_each(word, "-", " "))
+		if (Str.is_empty(low)) Ok("")
+		else List.first(List.keep_if(settings(fam_word), |s| s == low)).map_err(|_| NoSuchSetting)
+	}
+
+	# The setting the across-the-split reading names for one of a family's
+	# settings: its other one, "" for a family without settings.
+	other_setting : Str, Str -> Str
+	other_setting = |fam_word, chosen| (List.first(List.keep_if(settings(fam_word), |s| s != chosen))).ok_or("")
+
+	# A sport in plain words at a setting: its family's name at the default
+	# setting, and the other setting named before it ("treadmill running",
+	# "open water swimming", "indoor cycling"; a row on the water is "rowing
+	# on water"). A type with a pace population of its own (`own_pace_types`)
+	# is named by its type at every setting ("trail running").
+	setting_name : Str, Str -> Str
+	setting_name = |fam_word, chosen|
+		if (Str.with_ascii_lowercased(fam_word) == "trailrun") "trail running"
+		else if (Str.with_ascii_lowercased(fam_word) == "openwaterswim") "open water swimming"
+		else if (chosen == "" or List.first(settings(fam_word)) == Ok(chosen)) plain_name(family_head(fam_word))
+		else if (chosen == "water") "rowing on water"
+		else "${chosen} ${plain_name(family_head(fam_word))}"
+
+	# The settings a sport type can be at: a virtual type's one, by its
+	# name, and every other type its family's (`settings`), the default first.
+	type_settings : Str -> List(Str)
+	type_settings = |sport| {
+		low = Str.with_ascii_lowercased(sport)
+		if (low == "virtualride") ["indoor"]
+		else if (low == "virtualrun") ["treadmill"]
+		else if (low == "virtualrow") ["erg"]
+		else settings(sport)
+	}
+
+	expect type_settings("VirtualRun") == ["treadmill"] and type_settings("Run") == ["outdoor", "treadmill"] and type_settings("Kayaking") == []
+
+	# Where a setting is, as a sentence says it: "outdoors", "on a
+	# treadmill", "in open water"; "" for none.
+	setting_where : Str -> Str
+	setting_where = |chosen|
+		if (chosen == "outdoor") "outdoors"
+		else if (chosen == "indoor") "indoors"
+		else if (chosen == "treadmill") "on a treadmill"
+		else if (chosen == "erg") "on an erg"
+		else if (chosen == "water") "on the water"
+		else if (chosen == "pool") "in a pool"
+		else if (chosen == "open water") "in open water"
+		else ""
+
+	expect setting_where("treadmill") == "on a treadmill" and setting_where("open water") == "in open water" and setting_where("") == ""
+
+	# ── pace populations ─────────────────────────────────────────────────
+	# The population a session's pace threshold is derived over and scored
+	# against, the one rule analyze's scoring and every threshold read today
+	# share. In a family whose pace splits by setting (`pace_splits`) it is
+	# the family at the session's setting, so a virtual run, which is always
+	# on a treadmill (`type_settings`), joins the treadmill runs, and an
+	# outdoor run is a road run alone. A type with a population of its own
+	# (`own_pace_types`: a trail run's ground, an open-water swim Strava
+	# typed apart) never joins its family's, and every other type is its own
+	# population. `pace_population` takes a word and the setting the
+	# threshold is read at, and answers "" for a family whose pace does not
+	# split, whose rows today read the whole family.
+	own_pace_types : List(Str)
+	own_pace_types = ["TrailRun", "OpenWaterSwim"]
+
+	pace_population : Str, Str -> Str
+	pace_population = |word, chosen| {
+		low = Str.with_ascii_lowercased(word)
+		match List.first(List.keep_if(own_pace_types, |t| Str.with_ascii_lowercased(t) == low)) {
+			Ok(t) => t
+			Err(_) => if (pace_splits(word)) "${family_head(word)}@${chosen}" else ""
+		}
+	}
+
+	# the SQL twin of `pace_population` over an activities alias: a session's
+	# own population, its sport type where its family's pace does not split
+	pace_population_sql : Str -> Str
+	pace_population_sql = |a| "(CASE WHEN ${pace_splits_sql("${a}.sport_family")} AND ${a}.sport_type NOT IN (${Str.join_with(List.map(own_pace_types, |t| "'${t}'"), ", ")}) THEN ${a}.sport_family || '@' || ${session_setting_sql(a)} ELSE ${a}.sport_type END)"
+
+	# The population across the setting split from one: the family at its
+	# other setting, "" for a population with no setting (a trail run's has
+	# no treadmill counterpart).
+	cross_population : Str -> Str
+	cross_population = |population|
+		match Str.split_on(population, "@") {
+			[fam, at] if !(Str.is_empty(at)) => "${fam}@${other_setting(fam, at)}"
+			_ => ""
+		}
+
+	# the SQL twin of `cross_population` for a session over an activities alias
+	cross_population_sql : Str -> Str
+	cross_population_sql = |a| {
+		split_fams = List.keep_if(List.keep_oks(families, |f| List.first(f.sports)), pace_splits)
+		whens = Str.join_with(List.map(split_fams, |f| Str.join_with(List.map(settings(f), |s| "WHEN '${f}@${s}' THEN '${f}@${other_setting(f, s)}'"), " ")), " ")
+		"(CASE ${pace_population_sql(a)} ${whens} ELSE '' END)"
+	}
+
+	expect pace_population("VirtualRun", "treadmill") == "Run@treadmill" and pace_population("Run", "treadmill") == "Run@treadmill" and pace_population("run", "outdoor") == "Run@outdoor"
+	expect pace_population("TrailRun", "outdoor") == "TrailRun" and pace_population("OpenWaterSwim", "pool") == "OpenWaterSwim" and pace_population("Swim", "open water") == "Swim@open water" and pace_population("Rowing", "") == ""
+	expect setting_name("TrailRun", "outdoor") == "trail running" and setting_name("OpenWaterSwim", "pool") == "open water swimming" and setting_name("Run", "treadmill") == "treadmill running" and setting_name("VirtualRun", "outdoor") == "running"
+	expect cross_population("Run@outdoor") == "Run@treadmill" and cross_population("Swim@open water") == "Swim@pool" and cross_population("TrailRun") == "" and cross_population("") == ""
+	expect Str.contains(pace_population_sql("a"), "a.sport_type NOT IN ('TrailRun', 'OpenWaterSwim')") and Str.contains(cross_population_sql("a"), "WHEN 'Run@outdoor' THEN 'Run@treadmill' WHEN 'Run@treadmill' THEN 'Run@outdoor' WHEN 'Swim@pool' THEN 'Swim@open water'")
+
+	# A run on a treadmill: Strava's Run type with a flag saying it was
+	# recorded on a machine. A belt's speed is the treadmill's or the watch's
+	# estimate of it, so it stores its bests for the treadmill runs, a speed
+	# population of its own, and never for the road's (`speed_counts`). A
+	# TrailRun recorded indoors stores no speed at all.
+	indoor_run : Str, [Indoor, Outdoor, Unknown] -> Bool
+	indoor_run = |sport, place| sport == "Run" and place == Indoor
+
+	# the SQL twin of `indoor_run` over a table alias, 1 or 0, never NULL
+	indoor_run_sql : Str -> Str
+	indoor_run_sql = |a| "(${a}.sport_type = 'Run' AND ${a}.trainer IS 1)"
+
+	# Whether a session stores speed bests: where its speed counts toward its
+	# type's speed numbers, and a treadmill run, toward the treadmill runs'.
+	speed_stored : Str, [Indoor, Outdoor, Unknown] -> Bool
+	speed_stored = |sport, place| speed_counts(sport, place) or indoor_run(sport, place)
+
+	# the SQL twin of `speed_stored` over a table alias, 1 or 0, never NULL
+	speed_stored_sql : Str -> Str
+	speed_stored_sql = |a| "(${speed_counts_sql(a)} OR ${indoor_run_sql(a)})"
+
+	expect settings("bike") == ["outdoor", "indoor"] and settings("VirtualRun") == ["outdoor", "treadmill"] and settings("Rowing") == ["erg", "water"] and settings("Swim") == ["pool", "open water"] and settings("Walk") == []
+	expect session_setting("VirtualRide", setting("VirtualRide", Err(Missing)), Bool.False) == "indoor" and session_setting("GravelRide", Unknown, Bool.False) == "outdoor"
+	expect session_setting("Run", Indoor, Bool.False) == "treadmill" and session_setting("VirtualRun", setting("VirtualRun", Err(Missing)), Bool.False) == "treadmill" and session_setting("TrailRun", Outdoor, Bool.True) == "outdoor" and session_setting("Run", Unknown, Bool.False) == "outdoor"
+	expect session_setting("Rowing", Outdoor, Bool.False) == "water" and session_setting("Rowing", Unknown, Bool.False) == "erg" and session_setting("VirtualRow", Indoor, Bool.False) == "erg"
+	expect session_setting("Swim", Unknown, Bool.True) == "open water" and session_setting("Swim", Unknown, Bool.False) == "pool" and session_setting("Walk", Indoor, Bool.True) == ""
+	expect pace_splits("Run") and pace_splits("TrailRun") and pace_splits("swim") and !(pace_splits("Ride")) and !(pace_splits("Rowing"))
+	expect pace_splits_sql("a.sport_family") == "a.sport_family IN ('Run', 'Swim')"
+	expect setting_named("Run", "Treadmill") == Ok("treadmill") and setting_named("Swim", "open-water") == Ok("open water") and setting_named("Run", "") == Ok("") and setting_named("Ride", "water") == Err(NoSuchSetting)
+	expect other_setting("Run", "outdoor") == "treadmill" and other_setting("Swim", "open water") == "pool" and other_setting("Walk", "") == ""
+	expect setting_name("Run", "treadmill") == "treadmill running" and setting_name("Run", "outdoor") == "running" and setting_name("Swim", "open water") == "open water swimming" and setting_name("Rowing", "water") == "rowing on water" and setting_name("Ride", "") == "cycling"
+	expect indoor_run("Run", Indoor) and !(indoor_run("Run", Outdoor)) and !(indoor_run("TrailRun", Indoor)) and !(indoor_run("VirtualRun", Indoor))
+	expect speed_stored("Run", Indoor) and !(speed_counts("Run", Indoor)) and !(speed_stored("TrailRun", Indoor)) and !(speed_stored("Ride", Indoor)) and !(speed_stored("Rowing", Outdoor))
+	expect speed_stored("Run", Outdoor) and speed_stored("Run", Unknown) and speed_stored("VirtualRun", Indoor) and speed_stored("Rowing", Indoor)
+
 	expect speed_counts_sql("a") == "(CASE WHEN a.sport_type = 'Rowing' THEN a.trainer IS NOT 0 WHEN a.sport_type IN ('VirtualRun', 'VirtualRow') THEN 1 ELSE NOT (a.sport_type IN ('VirtualRide', 'VirtualRun', 'VirtualRow') OR a.trainer IS 1) END)"
 	expect power_population_sql("a") == "(CASE WHEN (a.sport_type = 'Rowing' AND a.trainer IS 0) THEN 'RowingOnWater' ELSE a.sport_family END)"
 	expect power_population("rowingonwater") == "RowingOnWater" and power_population("rowing") == "Rowing" and power_population("VirtualRow") == "Rowing" and power_population("bike") == "Ride"

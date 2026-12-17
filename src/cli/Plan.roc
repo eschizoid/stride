@@ -1487,7 +1487,7 @@ Plan :: [].{
 					Err(other) => Err(other)
 				}
 			)?
-		pace_thresholds = List.map_try!(Sports.pace_target_families, |family| (Db.derive_family_threshold_speed!(path, today, family)).map_ok(|speed| { family, speed }))?
+		pace_thresholds = List.map_try!(Sports.pace_target_families, |family| (Db.derive_family_threshold_speed!(path, today, family, "")).map_ok(|speed| { family, speed }))?
 		Ok({ ftp, zones, pace_thresholds })
 	}
 	# A planned session names no sport, so a power target is priced at the FTP

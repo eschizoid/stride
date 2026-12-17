@@ -472,7 +472,7 @@ Report :: [].{
 	# (Db.sport_ftp! for power, Db.derive_family_threshold_speed! for pace),
 	# the test in force, the newest test once it is past its days, and the
 	# derivation's window counted (Db.threshold_window!).
-	ThresholdInput : { sport : Str, signal : Str, value : F64, test : { value : F64, kind : Str, date : Str }, expired : { kind : Str, date : Str }, window : Health.Window }
+	ThresholdInput : { sport : Str, setting : Str, signal : Str, value : F64, test : { value : F64, kind : Str, date : Str }, expired : { kind : Str, date : Str }, window : Health.Window }
 
 	# The thresholds stride scores by, one per population and signal, for every
 	# sport trained in the derivation's window: the power of the ride family,
@@ -480,15 +480,17 @@ Report :: [].{
 	# metered power there, strength-like sports aside (Sports.class), and the
 	# pace of every family whose speed scores ahead of heart rate
 	# (Sports.speed_scores) on a threshold of its own: an erg's one threshold
-	# is its FTP (Sports.erg_paced), so rowing has its power row alone. Busiest
-	# first.
+	# is its FTP (Sports.erg_paced), so rowing has its power row alone. A
+	# family whose pace splits by setting (Sports.pace_splits) has a pace row
+	# per pace population (pace_rows), the populations analyze scores by.
+	# Busiest first.
 	threshold_inputs! : Str, I64 => Try(List(ThresholdInput), _)
 	threshold_inputs! = |path, today| {
 		cutoff = Dates.days_to_date_str(today - Health.window_days)
 		pops = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(${Sports.power_population_sql("a")} AS TEXT) AS pop, CAST(a.sport_family AS TEXT) AS fam, COUNT(*) AS n,
-				\\       MAX(CASE WHEN ${Health.metered_sql("a", "m")} THEN 1 ELSE 0 END) AS metered
+				\\       MAX(CASE WHEN ${Health.metered_sql("a", "m")} THEN 1 ELSE 0 END) AS metered, CAST(COALESCE(GROUP_CONCAT(DISTINCT ${Sports.pace_population_sql("a")}), '') AS TEXT) AS sets
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE a.start_local >= :cutoff AND COALESCE(a.sport_family, '') <> ''
 				\\GROUP BY pop, fam ORDER BY n DESC, pop
@@ -498,40 +500,61 @@ Report :: [].{
 				pop = Sql.str("pop")(cols)(stmt)?
 				fam = Sql.str("fam")(cols)(stmt)?
 				metered = Sql.i64("metered")(cols)(stmt)?
-				Ok({ pop, fam, metered })
+				sets = Sql.str("sets")(cols)(stmt)?
+				Ok({ pop, fam, metered, sets: Str.split_on(sets, ",") })
 			},
 		})?
 		wanted = List.fold(
 			pops,
 			[],
 			|acc, p| {
-				power = if ((p.pop == "Ride" or p.pop == "Rowing" or p.metered == 1) and Sports.class(p.fam) == Endurance) [{ sport: p.pop, signal: "power" }] else []
-				pace = if (Sports.speed_scores(p.fam) and !(Sports.erg_paced(p.fam)) and !(List.any(acc, |w| w.signal == "pace" and w.sport == p.fam))) [{ sport: p.fam, signal: "pace" }] else []
+				power = if ((p.pop == "Ride" or p.pop == "Rowing" or p.metered == 1) and Sports.class(p.fam) == Endurance) [{ sport: p.pop, setting: "", signal: "power" }] else []
+				paced = Sports.speed_scores(p.fam) and !(Sports.erg_paced(p.fam))
+				at = if (Sports.pace_splits(p.fam)) pace_rows(p.fam, p.sets) else [{ sport: p.fam, setting: "" }]
+				pace = if (paced) List.keep_if(List.map(at, |r| { sport: r.sport, setting: r.setting, signal: "pace" }), |w| !(List.any(acc, |a| a.signal == "pace" and a.sport == w.sport and a.setting == w.setting))) else []
 				List.concat(acc, List.concat(power, pace))
 			},
 		)
-		List.map_try!(wanted, |w| threshold_input!(path, today, w.sport, w.signal))
+		List.map_try!(wanted, |w| threshold_input!(path, today, w.sport, w.setting, w.signal))
 	}
 
-	threshold_input! : Str, I64, Str, Str => Try(ThresholdInput, _)
-	threshold_input! = |path, today, sport, signal| {
-		value = if (signal == "power") Db.sport_ftp!(path, today, sport)? else Db.derive_family_threshold_speed!(path, today, sport)?
-		t = Db.test_in_force_today!(path, today, signal, sport)?
-		newest = Db.newest_test!(path, signal, sport)?
+	# The pace rows of a family whose pace splits by setting, one per pace
+	# population (Sports.pace_population) the window holds: its default
+	# setting's always, then its other setting's and each type with a
+	# population of its own (Sports.own_pace_types) the window's sessions
+	# `held`, each named by the word and setting threshold_input! reads.
+	pace_rows : Str, List(Str) -> List({ sport : Str, setting : Str })
+	pace_rows = |fam, held| {
+		at = List.map(Sports.settings(fam), |s| { sport: fam, setting: s, pop: Sports.pace_population(fam, s) })
+		own = List.map(List.keep_if(Sports.own_pace_types, |t| Sports.family_head(t) == fam), |t| { sport: t, setting: "", pop: t })
+		List.map(List.keep_if(List.concat(at, own), |r| List.first(at).map_ok(|d| d.pop) == Ok(r.pop) or List.contains(held, r.pop)), |r| { sport: r.sport, setting: r.setting })
+	}
+
+	expect pace_rows("Run", ["Run@treadmill", "TrailRun"]) == [{ sport: "Run", setting: "outdoor" }, { sport: "Run", setting: "treadmill" }, { sport: "TrailRun", setting: "" }]
+	expect pace_rows("Run", ["Run@outdoor"]) == [{ sport: "Run", setting: "outdoor" }]
+	expect pace_rows("Swim", ["Swim@open water"]) == [{ sport: "Swim", setting: "pool" }, { sport: "Swim", setting: "open water" }]
+
+	threshold_input! : Str, I64, Str, Str, Str => Try(ThresholdInput, _)
+	threshold_input! = |path, today, sport, given, signal| {
+		# the setting the row reads, its family's default where none is named
+		setting = if (signal == "pace") Db.pace_setting(sport, given) else ""
+		value = if (signal == "power") Db.sport_ftp!(path, today, sport)? else Db.derive_family_threshold_speed!(path, today, sport, setting)?
+		t = Db.test_in_force_today!(path, today, signal, sport, setting)?
+		newest = Db.newest_test!(path, signal, sport, setting)?
 		newest_day = (Dates.date_str_to_days(newest.date)) ?? (today + 1)
 		expired = if (value <= 0.0 and newest_day < today - Thresholds.test_in_force_days) newest else { kind: "", date: "" }
-		window = Db.threshold_window!(path, today, signal, sport, Strava.stream_owed_sql)?
-		Ok({ sport, signal, value, test: { value: t.value, kind: t.kind, date: t.date }, expired, window })
+		window = Db.threshold_window!(path, today, signal, sport, setting, Strava.stream_owed_sql)?
+		Ok({ sport, setting, signal, value, test: { value: t.value, kind: t.kind, date: t.date }, expired, window })
 	}
 
 	threshold_rows : [Metric, Imperial], List(ThresholdInput) -> List(Health.Row)
-	threshold_rows = |units, inputs| List.map(inputs, |i| Health.row(units, { sport: i.sport, signal: i.signal, value: i.value, test: i.test, expired: i.expired }, i.window))
+	threshold_rows = |units, inputs| List.map(inputs, |i| Health.row(units, { sport: i.sport, setting: i.setting, signal: i.signal, value: i.value, test: i.test, expired: i.expired }, i.window))
 
 	# one threshold's row today, for a surface that names a single sport
-	threshold_row! : Str, I64, [Metric, Imperial], Str, Str => Try(Health.Row, _)
-	threshold_row! = |path, today, units, sport, signal| {
-		i = threshold_input!(path, today, sport, signal)?
-		Ok(Health.row(units, { sport: i.sport, signal: i.signal, value: i.value, test: i.test, expired: i.expired }, i.window))
+	threshold_row! : Str, I64, [Metric, Imperial], Str, Str, Str => Try(Health.Row, _)
+	threshold_row! = |path, today, units, sport, setting, signal| {
+		i = threshold_input!(path, today, sport, setting, signal)?
+		Ok(Health.row(units, { sport: i.sport, setting: i.setting, signal: i.signal, value: i.value, test: i.test, expired: i.expired }, i.window))
 	}
 
 	# The steady sessions every efficiency and durability reading takes:
@@ -955,7 +978,7 @@ Report :: [].{
 		})?
 		# a marked ride test in force raises the estimate (ADR 0020), the rule
 		# scoring applies through period_ftp_sql
-		ride_test = Db.test_in_force_today!(path, Db.today_days!(mode), "power", Sports.canonical("Ride"))?
+		ride_test = Db.test_in_force_today!(path, Db.today_days!(mode), "power", Sports.canonical("Ride"), "")?
 		derived_ftp = Thresholds.ftp_from_best_20min(ftp_best_row)
 		ride_test_known : Bool
 		ride_test_known = ride_test.value > 0.0

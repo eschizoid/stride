@@ -74,8 +74,8 @@ Command := [
 	Reps(Str),
 	Activity(Str),
 	Load(U64),
-	PowerCurve(U64, Str),
-	PaceCurve(U64, Str),
+	PowerCurve(U64, Str, Str),
+	PaceCurve(U64, Str, Str),
 	Season,
 	WeekView,
 	WeekViewAll,
@@ -245,18 +245,22 @@ Command := [
 			["load"] => Ok(Load(90))
 			["load", n] => count(n, |c| Load(c))
 			["season"] => Ok(Season)
-			["power-curve"] => Ok(PowerCurve(90, ""))
-			["pc"] => Ok(PowerCurve(90, ""))
-			["power-curve", n] => count(n, |c| PowerCurve(c, ""))
-			["pc", n] => count(n, |c| PowerCurve(c, ""))
-			["power-curve", n, sport] => count(n, |c| PowerCurve(c, sport))
-			["pc", n, sport] => count(n, |c| PowerCurve(c, sport))
-			["pace-curve"] => Ok(PaceCurve(90, ""))
-			["cs"] => Ok(PaceCurve(90, ""))
-			["pace-curve", n] => count(n, |c| PaceCurve(c, ""))
-			["cs", n] => count(n, |c| PaceCurve(c, ""))
-			["pace-curve", n, sport] => count(n, |c| PaceCurve(c, sport))
-			["cs", n, sport] => count(n, |c| PaceCurve(c, sport))
+			["power-curve"] => Ok(PowerCurve(90, "", ""))
+			["pc"] => Ok(PowerCurve(90, "", ""))
+			["power-curve", n] => count(n, |c| PowerCurve(c, "", ""))
+			["pc", n] => count(n, |c| PowerCurve(c, "", ""))
+			["power-curve", n, sport] => count(n, |c| PowerCurve(c, sport, ""))
+			["power-curve", n, sport, setting] => count(n, |c| PowerCurve(c, sport, setting))
+			["pc", n, sport] => count(n, |c| PowerCurve(c, sport, ""))
+			["pc", n, sport, setting] => count(n, |c| PowerCurve(c, sport, setting))
+			["pace-curve"] => Ok(PaceCurve(90, "", ""))
+			["cs"] => Ok(PaceCurve(90, "", ""))
+			["pace-curve", n] => count(n, |c| PaceCurve(c, "", ""))
+			["cs", n] => count(n, |c| PaceCurve(c, "", ""))
+			["pace-curve", n, sport] => count(n, |c| PaceCurve(c, sport, ""))
+			["pace-curve", n, sport, setting] => count(n, |c| PaceCurve(c, sport, setting))
+			["cs", n, sport] => count(n, |c| PaceCurve(c, sport, ""))
+			["cs", n, sport, setting] => count(n, |c| PaceCurve(c, sport, setting))
 			["week"] => Ok(WeekView)
 			["week", "all"] => Ok(WeekViewAll)
 			# optional fifth argument: a structured target `<reps>x<rep>@<signal>` on
@@ -605,10 +609,10 @@ Command := [
 		## compare declaring this code would satisfy it even if `load` did not — a gate
 		## that is green because of its neighbours, not because of the form under it.
 		errs(reads("load", [opt_ex("<days>", "30")], "load.json"), ["bad_count", "unreadable_daily_load_day"]),
-		errs(reads("power-curve", [opt_ex("<days>", "30"), opt_ex("<sport>", "Ride")], "power_curve.json"), ["bad_count"]),
-		errs(reads("pc", [opt_ex("<days>", "30"), opt_ex("<sport>", "Ride")], "power_curve.json"), ["bad_count"]),
-		errs(reads("pace-curve", [opt_ex("<days>", "30"), opt_ex("<sport>", "Run")], "pace_curve.json"), ["bad_count"]),
-		errs(reads("cs", [opt_ex("<days>", "30"), opt_ex("<sport>", "Run")], "pace_curve.json"), ["bad_count"]),
+		errs(reads("power-curve", [opt_ex("<days>", "30"), opt_ex("<sport>", "Ride"), opt_ex("<setting>", "indoor")], "power_curve.json"), ["bad_count", "bad_setting"]),
+		errs(reads("pc", [opt_ex("<days>", "30"), opt_ex("<sport>", "Ride"), opt_ex("<setting>", "indoor")], "power_curve.json"), ["bad_count", "bad_setting"]),
+		errs(reads("pace-curve", [opt_ex("<days>", "30"), opt_ex("<sport>", "Run"), opt_ex("<setting>", "treadmill")], "pace_curve.json"), ["bad_count", "bad_setting"]),
+		errs(reads("cs", [opt_ex("<days>", "30"), opt_ex("<sport>", "Run"), opt_ex("<setting>", "treadmill")], "pace_curve.json"), ["bad_count", "bad_setting"]),
 
 		## A DATE, not a workout name: the handler queries
 		## `substr(start_local, 1, 10) = :date` and answers `no_workout_on_date`, and
@@ -757,17 +761,17 @@ expect
 	}
 expect
 	match Command.parse(["power-curve"]) {
-		Ok(PowerCurve(90, "")) => True
+		Ok(PowerCurve(90, "", "")) => True
 		_ => False
 	}
 expect
 	match Command.parse(["pc", "60"]) {
-		Ok(PowerCurve(60, "")) => True
+		Ok(PowerCurve(60, "", "")) => True
 		_ => False
 	}
 expect
 	match Command.parse(["pc", "60", "Ride"]) {
-		Ok(PowerCurve(60, "Ride")) => True
+		Ok(PowerCurve(60, "Ride", "")) => True
 		_ => False
 	}
 expect
@@ -1145,11 +1149,11 @@ expect match Command.parse(["load"]) {
 	_ => False
 }
 expect match Command.parse(["power-curve"]) {
-	Ok(PowerCurve(90, "")) => True
+	Ok(PowerCurve(90, "", "")) => True
 	_ => False
 }
 expect match Command.parse(["pc"]) {
-	Ok(PowerCurve(90, "")) => True
+	Ok(PowerCurve(90, "", "")) => True
 	_ => False
 }
 expect match Command.parse(["progress"]) {
@@ -1337,15 +1341,24 @@ expect {
 	r.mode == ForceJson and r.rest == ["skip", "5", "--human"]
 }
 expect match Command.parse(["pace-curve"]) {
-	Ok(PaceCurve(90, "")) => True
+	Ok(PaceCurve(90, "", "")) => True
 	_ => False
 }
 expect match Command.parse(["cs"]) {
-	Ok(PaceCurve(90, "")) => True
+	Ok(PaceCurve(90, "", "")) => True
 	_ => False
 }
 expect match Command.parse(["pace-curve", "60", "Run"]) {
-	Ok(PaceCurve(60, "Run")) => True
+	Ok(PaceCurve(60, "Run", "")) => True
+	_ => False
+}
+# a curve names its setting after the sport
+expect match Command.parse(["pace-curve", "60", "Run", "treadmill"]) {
+	Ok(PaceCurve(60, "Run", "treadmill")) => True
+	_ => False
+}
+expect match Command.parse(["pc", "90", "Ride", "indoor"]) {
+	Ok(PowerCurve(90, "Ride", "indoor")) => True
 	_ => False
 }
 

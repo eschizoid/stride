@@ -103,12 +103,13 @@ ThresholdTest :: [].{
 		family = Sports.canonical(s.sport)
 		wanted = Thresholds.test_family(kind)
 		# where the session was recorded (Sports.setting): a pace test reads the
-		# session's speed, and a treadmill's belt or a boat on the water does not
-		# measure the speed its type's threshold is set from (Sports.speed_counts)
+		# session's speed, and sets the threshold of the speed population it
+		# stores its bests for (Sports.speed_stored): a treadmill run's sets the
+		# treadmill runs', while a boat on the water or an indoor ride stores none
 		place = Sports.setting(s.sport, if (s.trn == 1) Ok(Bool.True) else if (s.trn == 0) Ok(Bool.False) else Err(Missing))
 		if wanted != "" and wanted != family {
 			Output.err_out!("test_wrong_sport", "a ${kind} test is a ${wanted} protocol; activity ${I64.to_str(s.id)} is ${s.sport}")
-		} else if signal == "pace" and !(Sports.speed_counts(s.sport, place)) {
+		} else if signal == "pace" and !(Sports.speed_stored(s.sport, place)) {
 			Output.err_out!("test_speed_not_counted", "activity ${I64.to_str(s.id)} was ${if (Sports.on_water(s.sport, place)) "rowed on the water, where a boat's speed follows wind and stream" else "recorded on a training machine (Strava's indoor flag), whose belt does not measure the speed an outdoor session does"}, so its speed sets no threshold pace; mark a ${kind} test on a session recorded ${if (Sports.on_water(s.sport, place)) "on an erg" else "outdoors"}")
 		} else {
 			streams = if (s.raw == "") Streams.empty_streams else (Streams.decode_streams(NotNull(s.raw))).streams

@@ -1,3 +1,4 @@
+import core.Sports
 import rr.Sqlite
 import rr.Cmd
 import DbKit
@@ -26,11 +27,21 @@ DbCareer :: [].{
 	# reason the trace picker caches its sessions.
 	CareerSpine : { fam : Str, kind : Str, rows : List(CareerMonth) }
 	CareerSport : { sport : Str, sessions : I64, hours10 : I64, dist_m : F64 }
+	# A pace spine is read at its family's default setting (Sports.settings:
+	# outdoors, in a pool), where the engine keeps one per setting; the rows
+	# of every other kind carry none.
+	default_setting_sql : Str
+	default_setting_sql = {
+		heads = List.keep_oks(Sports.families, |f| List.first(f.sports))
+		defaults = List.keep_oks(heads, |h| List.first(Sports.settings(h)))
+		"COALESCE(setting, '') IN ('', ${Str.join_with(List.map(defaults, |s| "'${s}'"), ", ")})"
+	}
+
 	# Strength has its own tab, which reads lifts rather than monthly tonnage,
 	# so the career spine leaves the tonnage kind out.
 	load_spine_fams! : Sqlite.Database => List(SpineFam)
 	load_spine_fams! = |db|
-		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(kind AS TEXT) AS k, COUNT(*) AS n FROM monthly_threshold WHERE kind <> 'tonnage' GROUP BY fam, kind ORDER BY n DESC, fam", []) {
+		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(kind AS TEXT) AS k, COUNT(*) AS n FROM monthly_threshold WHERE kind <> 'tonnage' AND ${default_setting_sql} GROUP BY fam, kind ORDER BY n DESC, fam", []) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(
@@ -154,7 +165,7 @@ DbCareer :: [].{
 	# threshold has no row here, and the assembler above scores it 0.
 	load_all_thresholds! : Sqlite.Database => List({ fam : Str, kind : Str, month : Str, spine_v : I64 })
 	load_all_thresholds! = |db|
-		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(kind AS TEXT) AS k, CAST(month AS TEXT) AS m, CAST(value AS REAL) AS v FROM monthly_threshold", []) {
+		match db.query!("SELECT CAST(fam AS TEXT) AS f, CAST(kind AS TEXT) AS k, CAST(month AS TEXT) AS m, CAST(value AS REAL) AS v FROM monthly_threshold WHERE ${default_setting_sql}", []) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(

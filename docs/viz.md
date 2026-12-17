@@ -2202,9 +2202,11 @@ INSERT INTO viz_directives (view, capture) VALUES (1, 'png');
 -- 'RowingOnWater' to the rows on the water's, a power population apart from
 -- the rowing family's erg;
 -- 'pace:' and a sport type ('pace:Run', 'pace:Swim', 'pace:Rowing') to that
--- sport's pace curve and critical-speed fit. A value outside that
--- vocabulary is refused by name, and so is a valid one the athlete has no
--- data for.
+-- sport's pace curve and critical-speed fit. Either may end in '@' and a
+-- setting of its sport ('Ride@indoor', 'pace:Run@treadmill', 'Rowing@water',
+-- 'pace:Swim@open water'), the curve of that setting alone. A value outside
+-- that vocabulary is refused by name, and so is a valid one the athlete has
+-- no data for.
 INSERT INTO viz_directives (view, family) VALUES (1, 'pace:Run');
 -- layers: the trace's layers, set exactly - 'blocks', 'heart_rate', both
 -- joined by a comma ('blocks,heart_rate'), or 'none'. They are kept for
@@ -2738,6 +2740,14 @@ SPEED curve. Speed is keyed by the exact sport type because critical speed is
 fitted per sport, a pool swim and an open-water swim sharing no speed model,
 and only the sports whose effort is their pace (the run, walk, swim and
 rowing families) take a pace curve: a ride's speed follows the terrain.
+A sport whose sessions on record were done at both of its settings (a ride
+outdoors and indoors, a run outdoors and on a treadmill, a row on an erg and
+on the water, a swim in a pool and in open water) keeps one pill and gains a
+setting toggle beside the pair, in the sport's own words, which narrows every
+block of the view to that setting (ADR 0003); the view opens on the setting
+of the sport's latest session, and a sport with one setting on record shows
+no toggle. A curve at a setting with no best in its window while the other
+setting holds some says where the sessions were and which toggle draws them.
 
 The chip row's controls come from the data. Left of the range control,
 right-aligned, the sport control lists the curves the athlete has on record,

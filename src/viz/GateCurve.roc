@@ -1,5 +1,8 @@
+import core.Bus
+import Chart
 import Curve
 import Db
+import Theme
 import GateKit
 import Ui
 
@@ -35,7 +38,7 @@ GateCurve :: [].{
 		r20 = rec({ rung: "20min", secs: 1200, share: 1.0 })
 		fit =
 			if days == 30 {
-				band = Curve.d_prime_band(Str.drop_prefix(key, "pace:"))
+				band = Curve.d_prime_band(Str.drop_prefix(Bus.curve_base(key), "pace:"))
 				{ cp: if (pace) r20 * 0.96 / 1000.0 else r20 * 0.96, w_prime: if (pace) (band.lo + band.hi) / 2.0 else 15000.0, r2: 0.95, points: 4.0, ok: Bool.True }
 			} else {
 				{ cp: if (pace) r20 * 0.9 / 1000.0 else r20 * 0.9, w_prime: if (pace) 2.0 else 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
@@ -53,7 +56,7 @@ GateCurve :: [].{
 			prs,
 			curve,
 			curve_prev: prev,
-			curve_info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" },
+			curve_info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 },
 		}
 	}
 
@@ -92,7 +95,7 @@ GateCurve :: [].{
 				|sz| List.join(
 					List.map(
 						long_sports,
-						|key| List.map([30, 60, 90], |days| { name: "${a.name} power ${key} ${I64.to_str(days)}d at ${GateKit.size_name(sz)}", model: { ..curve_model(GateKit.athlete_model(a, sz), a, key, days), curve_keys: { power: List.concat(["Ride", "Rowing"], long_sports), pace: ["pace:Rowing"] } } }),
+						|key| List.map([30, 60, 90], |days| { name: "${a.name} power ${key} ${I64.to_str(days)}d at ${GateKit.size_name(sz)}", model: { ..curve_model(GateKit.athlete_model(a, sz), a, key, days), curve_keys: { power: List.concat(["Ride", "Rowing"], long_sports), pace: ["pace:Rowing"], settings: [] } } }),
 					),
 				),
 			),
@@ -223,4 +226,33 @@ expect {
 				and Curve.shapes(pending, GateKit.measure) == Curve.shapes(on_screen, GateKit.measure)
 		},
 	)
+}
+
+# The table holds the durations the chart and its sentence use, in both
+# faces at every size: where it sits beside the chart, a row for every rung
+# the chart plots; under the chart, where fewer rows fit, a row for each
+# duration the headline on screen names, or as many of them as fit.
+expect {
+	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
+	ok = |measure|
+		List.all(
+			models,
+			|f| {
+				s = Curve.story(f.model, measure)
+				said = Str.join_with(s.head, " ")
+				rowed = |secs| List.any(s.rows, |r| r.name == Curve.row_name(secs))
+				named = List.keep_if(s.xs, |x| Curve.names_secs(said, x.secs))
+				plotted = Theme.narrow(f.model.win.w) or List.all(s.xs, |x| rowed(x.secs))
+				plotted and (List.all(named, |x| rowed(x.secs)) or List.all(s.rows, |r| List.any(named, |x| Curve.row_name(x.secs) == r.name)))
+			},
+		)
+	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+}
+
+# This window's line wears its sport's colour at every setting a curve key
+# names, never the colour of a sport no family holds.
+expect {
+	keys = List.concat(["Ride@indoor", "Ride@outdoor", "Rowing@water", "Rowing@erg", "pace:Run@treadmill", "pace:Swim@open water", "RowingOnWater"], List.map(GateCurve.curve_models, |f| f.model.curve_shown.fam))
+	List.all(keys, |k| Chart.color(Curve.now_role(k)) == Theme.sport_color(Str.drop_prefix(Bus.curve_base(k), "pace:")) and Chart.color(Curve.now_role(k)) != Theme.sport_color("NoSuchSport"))
+		and Chart.color(Curve.now_role("Ride@indoor")) == Theme.sport_color("Ride") and Chart.color(Curve.now_role("Rowing@water")) == Theme.sport_color("Rowing")
 }
