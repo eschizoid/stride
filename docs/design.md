@@ -30,7 +30,7 @@ The ground is near-black with a blue cast. Steel cards sit on it, and ice-white 
 | Token | Colour | Why |
 |---|---|---|
 | `color.load.fitness` | `#3cb6f5` | The logo's azure, from the middle of the S. |
-| `color.load.fatigue` | `#8c6cf8` | The logo's violet, from the summit arrow. At 4.4:1 on a card it is a line colour and never text. |
+| `color.load.fatigue` | `#8c6cf8` | The logo's violet, from the summit arrow. It also draws W′ balance on the session trace, the capacity above critical power a session spends as it tires. At 4.4:1 on a card it is a line colour and never text. |
 | `color.load.form` | `#19e3c4` | The logo's teal, from the foot of the S. |
 | `color.meaning.gain` | `#19e3c4` | Anything that improved wears form's teal, so better reads as one colour everywhere. |
 | `color.meaning.warning` | `#ff5470` | A coral red that leans toward rose: a warm warning that stays far from Strava's orange. |

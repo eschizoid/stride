@@ -914,7 +914,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `shift+[` / `shift+]` (trace view) | summon / walk the ghost overlay (the footer and its label call it "compare") through sessions of the live one's KIND - same sport, same unit; the walk skips the live session itself, and stepping past the last compatible one dismisses it |
 | `C` (trace view) | clear the ghost in one press, from any state |
 | `X` (trace view) | cycle the picker's sport filter (all / each sport the menu holds); the header names the active filter |
-| `B` / `H` or the `blocks` / `heart rate` segments (trace view) | turn the blocks shaded behind the trace, or heart rate on its own right-hand axis, on and off; each segment, and its key in the footer, shows only while the session has that layer, and the choice is kept for every session and the next launch |
+| `B` / `H` / `W` or the `blocks` / `heart rate` / `W′ balance` segments (trace view) | turn the blocks shaded behind the trace, or heart rate or W′ balance on the right-hand axis, on and off; heart rate and W′ balance share that axis, so turning one on turns the other off; each segment, and its key in the footer, shows only while the session can show that layer, and the choice is kept for every session and the next launch |
 | wheel / drag / `0` (trace view) | zoom anchored at the cursor's moment, pan while held, reset - the window is [pan, pan+1/zoom] of the session |
 | wheel / drag / `0` (map view) | zoom at the cursor, pan while a drag that began on the map is held, return to the opening view |
 | click a route (map view, every mode) | open its session's card and highlight the route; where routes overlap, the session that started last; a click on no route closes the card |
@@ -2199,8 +2199,9 @@ INSERT INTO viz_directives (view, capture) VALUES (1, 'png');
 -- vocabulary is refused by name, and so is a valid one the athlete has no
 -- data for.
 INSERT INTO viz_directives (view, family) VALUES (1, 'pace:Run');
--- layers: the trace's layers, set exactly - 'blocks', 'heart_rate', both
--- joined by a comma ('blocks,heart_rate'), or 'none'. They are kept for
+-- layers: the trace's layers, set exactly - 'blocks', and 'heart_rate' or
+-- 'w_prime_balance' (never both: they share the right axis), joined by a
+-- comma ('blocks,heart_rate'), or 'none'. They are kept for
 -- the next launch, and a layer the shown session has no data for draws on
 -- the next session that has it; anything else is refused by name.
 INSERT INTO viz_directives (view, layers) VALUES (2, 'blocks,heart_rate');
@@ -2812,23 +2813,40 @@ power meter recorded them and heart rate otherwise, and the y axis names its
 unit once, on its top tick (`300 W`, `150 bpm`, `4:10 /km`), so the two can never be confused. Heart rate is drawn in the heart-rate red on every sport, power and pace in the sport's colour, and a compared session in the neutral grey. Both axes carry labelled gridlines, and
 the x step follows the VISIBLE span, so zooming in earns finer ticks.
 
-Beside its primary signal the trace draws two layers the athlete turns on
-and off, from one segmented control after the heading or with `B` and `H`:
-`blocks`, the detector's blocks shaded behind the trace, and `heart rate`,
-the session's heart rate as a thinner red line on an axis of its own at the
-right, in bpm from zero with round ticks and no gridlines of its own. Each
-segment shows only while the session has that layer: blocks where the
+Beside its primary signal the trace draws three layers the athlete turns
+on and off, from one segmented control after the heading or with `B`, `H`
+and `W`: `blocks`, the detector's blocks shaded behind the trace; `heart
+rate`, the session's heart rate as a thinner red line on an axis of its own
+at the right, in bpm from zero with round ticks and no gridlines of its
+own; and `W′ balance`, the capacity above critical power left through the
+session, as a thinner line in fatigue's violet on the same right-hand axis,
+in kJ from zero to a tenth over the W′ it is read against. Heart rate and
+W′ balance share that axis, so turning one on turns the other off. Each
+segment shows only while the session can show that layer: blocks where the
 detector found any, heart rate where the stream carries it and the primary
 signal is power or pace (a heart-rate trace, lifting included, offers no
-second heart-rate line). Both segments, either or neither may be filled.
-Blocks start on and heart rate off; the choice holds from one session to
-the next and is kept in config as `trace_layers` for the next launch. With
-blocks off the heading still counts them. While heart rate is drawn a key
-under the heading names both lines, their units and the side each axis
-reads on: `power (W, left)` and `heart rate (bpm, right)`. A compared
-session's ghost is its primary signal only, and heart rate is the shown
-session's alone, so the plot never carries more than three lines; the
-comparison row then says so, `compare (grey, power only)`.
+second heart-rate line), and W′ balance on every power trace. Blocks start
+on and the right axis empty; the choice holds from one session to the next
+and is kept in config as `trace_layers` for the next launch. With blocks
+off the heading still counts them. While heart rate or W′ balance is drawn
+a key under the heading names both lines, their units and the side each
+axis reads on: `power (W, left)` and `heart rate (bpm, right)` or `W′
+balance (kJ, right)`. A compared session's ghost is its primary signal
+only, and the right-hand line is the shown session's alone, so the plot
+never carries more than three lines; the comparison row then says so,
+`compare (grey, power only)`.
+
+W′ balance is the engine's: `stride activity` decides whether the session
+has one, by the rule core `WPrime` states (the CP fit of the 90 days before
+the session is `fitted`, the watts are a meter's, and the balance never
+falls below zero), and gives the fit's CP and W′. The window computes the
+line from the same module over the session's stored power stream, so its
+lowest and last points are the payload's `min_j` and `end_j`, and draws it
+at the samples the power trace keeps. With the layer on and no balance
+known, nothing is drawn on the right axis and the engine's `reason` is said
+on up to three rows of its own between the comparison row and the plot,
+`no W′ balance: ...`, the plot starting under them. The model is Skiba's
+2012 integral form, with its formula and source in `src/core/WPrime.roc`.
 
 A lifting session (the WeightTraining family, the gate the engine's
 `strength_sets` rebuild uses) has no power or pace for the detector, so its

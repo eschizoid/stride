@@ -247,6 +247,43 @@ Trace :: [].{
 	plot_top : F32
 	plot_top = row2_y + 28.0
 
+	# W' balance turned on with none to draw says why on rows of its own
+	# between the comparison row and the plot, wrapped to the card's inner
+	# width as drawn, at most note_most of them, the last cut with "..." when
+	# the reason runs on; the plot starts under them
+	note_lines : Ui.Model, Scene.Measure -> List(Str)
+	note_lines = |model, measure| {
+		note = wbal_note(model)
+		if note == "" {
+			[]
+		} else {
+			room = (chart_box(model, measure)).w - 2.0 * Theme.card_pad
+			lines = Wrap.to_width(note, room, |s| measure(s, key_size, Data))
+			if List.len(lines) <= note_most {
+				lines
+			} else {
+				kept = List.take_first(lines, note_most)
+				over = Str.join_with(List.drop_first(lines, note_most - 1), " ")
+				List.append(List.drop_last(kept, 1), cut_text(measure, over, key_size, room))
+			}
+		}
+	}
+
+	note_most : U64
+	note_most = 3
+
+	note_step : F32
+	note_step = 16.0
+
+	note_y : U64 -> F32
+	note_y = |i| plot_top - 8.0 + U64.to_f32(i) * note_step
+
+	note_room : Ui.Model, Scene.Measure -> F32
+	note_room = |model, measure| {
+		n = List.len(note_lines(model, measure))
+		if (n == 0) 0.0 else U64.to_f32(n) * note_step + 4.0
+	}
+
 	cards_h : F32 -> F32
 	cards_h = |win_h| win_h - Theme.card_floor - cards_top
 
@@ -340,18 +377,20 @@ Trace :: [].{
 	# The trace's own keys are fixed text and never drop, so the line must
 	# fit the minimum window in the widest face it can be drawn in, the
 	# platform's built-in one; the label gate judges it in both faces at
-	# every window size, and an expect holds its widest form, both layer
-	# keys in it, inside the panel there. A layer's key is named only while
-	# its segment shows, so the footer offers no key the control does not.
+	# every window size, and an expect holds its widest form, every layer
+	# key in it, inside the panel there. The layer keys share one item,
+	# their segments naming the layers they turn over (`B/H/W  layers`),
+	# and a layer's key is named only while its segment shows, so the
+	# footer offers no key the control does not.
 	hint_for : List(Layer) -> Str
 	hint_for = |ls| {
-		layer_keys = Str.join_with(List.map(ls, |l| "   ${layer_key(l)}  ${layer_label(l)}"), "")
+		layer_keys = if (List.is_empty(ls)) "" else "   ${Str.join_with(List.map(ls, layer_key), "/")}  ${if (List.len(ls) == 1) "layer" else "layers"}"
 		"[ / ]  older/newer   X  sport filter   shift+[ / ]  compare   C  clear${layer_keys}   wheel/drag/0  zoom/pan/reset   TAB  map"
 	}
 
 	# the footer with every layer's key, the widest it is drawn
 	hint_text : Str
-	hint_text = hint_for([Blocks, HeartRate])
+	hint_text = hint_for([Blocks, HeartRate, WBal])
 
 	# the key that turns a layer over
 	layer_key : Layer -> Str
@@ -359,6 +398,7 @@ Trace :: [].{
 		match l {
 			Blocks => "B"
 			HeartRate => "H"
+			WBal => "W"
 		}
 
 	# the keys every view shares, after the trace's own on the footer row
@@ -382,10 +422,11 @@ Trace :: [].{
 	geom = |model, measure| {
 		pace = if (pace_axis(model.trace_unit)) pace_dist(model.trace_unit, model.units) else 0.0
 		s = value_scale(model.trace, model.ghost, pace)
-		ph = model.win.h - Theme.card_floor - Theme.card_pad - Theme.tick_gap - Theme.tick_size - plot_top
-		top_w = List.fold(ticks_in(model.trace_unit, s, pace, { x: 0.0, y: plot_top, w: 0.0, h: ph }), 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data)))
+		top = plot_top + note_room(model, measure)
+		ph = model.win.h - Theme.card_floor - Theme.card_pad - Theme.tick_gap - Theme.tick_size - top
+		top_w = List.fold(ticks_in(model.trace_unit, s, pace, { x: 0.0, y: top, w: 0.0, h: ph }), 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data)))
 		left = F32.max(Theme.pad_l + Theme.card_pad, tick_floor + top_w + Theme.tick_gap)
-		{ left, top: plot_top, pw: model.win.w - left - right_pad(model, measure), ph, s, pace }
+		{ left, top, pw: model.win.w - left - right_pad(model, measure), ph, s, pace }
 	}
 
 	# The value scale of both traces. Watts and heart rate run from zero to
@@ -484,16 +525,20 @@ Trace :: [].{
 	heading_end = |model, measure| Theme.edge_l + measure(heading(model), heading_size, Data)
 
 	# ── the layers ───────────────────────────────────────────────────────
-	# The trace always draws its primary signal, and two layers the athlete
-	# turns on and off (core Bus.Layers): the detected blocks shaded behind
-	# it, and heart rate on an axis of its own at the right. Each layer's
-	# toggle is a segment of one control after the heading, and shows only
-	# while the session holds that layer's data: blocks where the detector
-	# found any, heart rate where the stream carries it and the primary is
-	# not heart rate already. A layer draws when its toggle shows and the
-	# athlete has it on, so with the ghost the plot carries at most three
-	# lines: the primary, the ghost's primary and this session's heart rate.
-	Layer : [Blocks, HeartRate]
+	# The trace always draws its primary signal, and three layers the
+	# athlete turns on and off (core Bus.Layers): the detected blocks shaded
+	# behind it, and heart rate or W' balance on the axis at the plot's
+	# right, which reads one scale, so turning one of the two on turns the
+	# other off. Each layer's toggle is a segment of one control after the
+	# heading, and shows only while the session can show that layer: blocks
+	# where the detector found any, heart rate where the stream carries it
+	# and the primary is not heart rate already, W' balance on every power
+	# trace, drawn where the engine knows it and otherwise saying why not
+	# (wbal_note). A layer draws when its toggle shows and the athlete has
+	# it on, so with the ghost the plot carries at most three lines: the
+	# primary, the ghost's primary and this session's heart rate or W'
+	# balance.
+	Layer : [Blocks, HeartRate, WBal]
 
 	has_blocks : Ui.Model -> Bool
 	has_blocks = |model| !(List.is_empty(model.trace)) and !(List.is_empty(model.segs)) and !(lifting_shown(model))
@@ -501,15 +546,19 @@ Trace :: [].{
 	has_hr : Ui.Model -> Bool
 	has_hr = |model| !(List.is_empty(model.trace)) and model.trace_unit != "bpm" and List.any(model.trace_hr, |v| v > 0.0)
 
+	has_wbal : Ui.Model -> Bool
+	has_wbal = |model| !(List.is_empty(model.trace)) and model.trace_unit == "W"
+
 	# the layers the session can show, in the control's order
 	offered : Ui.Model -> List(Layer)
-	offered = |model| List.concat(if (has_blocks(model)) [Blocks] else [], if (has_hr(model)) [HeartRate] else [])
+	offered = |model| List.join([if (has_blocks(model)) [Blocks] else [], if (has_hr(model)) [HeartRate] else [], if (has_wbal(model)) [WBal] else []])
 
 	layer_label : Layer -> Str
 	layer_label = |l|
 		match l {
 			Blocks => "blocks"
 			HeartRate => "heart rate"
+			WBal => "W′ balance"
 		}
 
 	layer_on : Bus.Layers, Layer -> Bool
@@ -517,14 +566,17 @@ Trace :: [].{
 		match l {
 			Blocks => ls.blocks
 			HeartRate => ls.hr
+			WBal => ls.wbal
 		}
 
-	# the layers with one of them turned over, as its key or its segment does
+	# the layers with one of them turned over, as its key or its segment
+	# does; heart rate or W' balance turned on turns the other off
 	flip : Bus.Layers, Layer -> Bus.Layers
 	flip = |ls, l|
 		match l {
 			Blocks => { ..ls, blocks: !(ls.blocks) }
-			HeartRate => { ..ls, hr: !(ls.hr) }
+			HeartRate => if (ls.hr) { ..ls, hr: Bool.False } else Bus.with_right(ls, Hr)
+			WBal => if (ls.wbal) { ..ls, wbal: Bool.False } else Bus.with_right(ls, Wbal)
 		}
 
 	blocks_drawn : Ui.Model -> Bool
@@ -533,13 +585,24 @@ Trace :: [].{
 	hr_drawn : Ui.Model -> Bool
 	hr_drawn = |model| has_hr(model) and model.layers.hr
 
+	# W' balance draws where the engine knows it: a line of two samples or
+	# more against a W' above zero
+	wbal_drawn : Ui.Model -> Bool
+	wbal_drawn = |model| has_wbal(model) and model.layers.wbal and List.len(model.trace_wbal.line) > 1 and model.trace_wbal.w_prime_kj > 0.0
+
+	# with W' balance on and none to draw, the engine's reason, said on its
+	# own rows over the plot (note_lines); "" otherwise
+	wbal_note : Ui.Model -> Str
+	wbal_note = |model|
+		if (has_wbal(model) and model.layers.wbal and !(wbal_drawn(model)) and model.trace_wbal.why != "") "no W′ balance: ${model.trace_wbal.why}" else ""
+
 	# the layers after this frame's presses: a key turns its layer over only
 	# while that layer's toggle shows, so a key never changes a layer the
 	# athlete cannot see
-	pressed : Ui.Model, { b : Bool, h : Bool } -> Bus.Layers
+	pressed : Ui.Model, { b : Bool, h : Bool, w : Bool } -> Bus.Layers
 	pressed = |model, down| {
 		once = |ls, l, hit| if (hit and List.contains(offered(model), l)) flip(ls, l) else ls
-		once(once(model.layers, Blocks, down.b), HeartRate, down.h)
+		once(once(once(model.layers, Blocks, down.b), HeartRate, down.h), WBal, down.w)
 	}
 
 	# the toggles after the heading, group_gap clear of it; where the row
@@ -600,19 +663,33 @@ Trace :: [].{
 
 	keys : Ui.Model, Scene.Measure -> List(Key)
 	keys = |model, measure|
-		if hr_drawn(model) {
-			# a Narrow view (Theme.width) names each line alone, without its unit
-			# or its axis's side
-			slim = Theme.narrow(model.win.w)
-			first = if (slim) primary_word(model.trace_unit) else "${primary_word(model.trace_unit)} (${model.trace_unit}, left)"
-			x2 = key_x0 + key_text_dx + measure(first, key_size, Data) + key_gap
-			[
-				{ x: key_x0, text: first, role: line_role(model.trace_unit, sel_sport(model)), beside: Bool.False },
-				{ x: x2, text: (if (slim) "heart rate" else "heart rate (bpm, right)"), role: HeartRate, beside: Bool.True },
-			]
-		} else {
-			[]
+		match right_line(model) {
+			Ok(r) => {
+				# a Narrow view (Theme.width) names each line alone, without its unit
+				# or its axis's side
+				slim = Theme.narrow(model.win.w)
+				first = if (slim) primary_word(model.trace_unit) else "${primary_word(model.trace_unit)} (${model.trace_unit}, left)"
+				x2 = key_x0 + key_text_dx + measure(first, key_size, Data) + key_gap
+				[
+					{ x: key_x0, text: first, role: line_role(model.trace_unit, sel_sport(model)), beside: Bool.False },
+					{ x: x2, text: (if (slim) r.word else "${r.word} (${r.unit}, right)"), role: r.role, beside: Bool.True },
+				]
+			}
+			Err(_) => []
 		}
+
+	# the line drawn on the right axis, its words, unit and role: heart rate
+	# or W' balance, whichever is drawn
+	right_line : Ui.Model -> Try({ word : Str, unit : Str, role : Chart.Role }, [NoRight])
+	right_line = |model|
+		if (hr_drawn(model)) Ok({ word: "heart rate", unit: "bpm", role: HeartRate })
+		else if (wbal_drawn(model)) Ok({ word: "W′ balance", unit: "kJ", role: wbal_role })
+		else Err(NoRight)
+
+	# W' balance is drawn in fatigue's violet: the capacity a session spends
+	# as it tires
+	wbal_role : Chart.Role
+	wbal_role = Fatigue
 
 	# where the key's words end, or the panel's left edge with no key
 	keys_end : Ui.Model, Scene.Measure -> F32
@@ -662,13 +739,39 @@ Trace :: [].{
 		Chart.worded(s, box(g), y_grid(s.hi), "bpm")
 	}
 
+	# ── the W' balance axis ───────────────────────────────────────────────
+	# W' balance reads on its own scale at the right, in kJ from zero to a
+	# tenth over the W' it is read against, so a full tank sits just under
+	# the plot's top; its rules are the primary axis's alone. A balance the
+	# engine knows never falls below zero (core WPrime), so zero is the
+	# floor.
+	wbal_scale : F32 -> Chart.Scale
+	wbal_scale = |w_prime_kj| { lo: 0.0, hi: F32.max(w_prime_kj, 1.0) * 1.1 }
+
+	# a kJ step that leaves a few rules under a W' of a few kJ to a few tens
+	kj_step : F32 -> F32
+	kj_step = |hi| if (hi <= 6.0) (1.0) else if (hi <= 15.0) (2.0) else if (hi <= 30.0) (5.0) else 10.0
+
+	wbal_ticks : Ui.Model, Geom -> List(Chart.Tick)
+	wbal_ticks = |model, g| {
+		s = wbal_scale(model.trace_wbal.w_prime_kj)
+		Chart.worded(s, box(g), grid_by(s.hi, kj_step(s.hi)), "kJ")
+	}
+
+	# the ticks of the line on the right axis, none without one
+	side_ticks : Ui.Model, Geom -> List(Chart.Tick)
+	side_ticks = |model, g| if (hr_drawn(model)) hr_ticks(model, g) else if (wbal_drawn(model)) wbal_ticks(model, g) else []
+
 	# The y grid of a watts or heart-rate axis: a value at each step under
 	# the ceiling, so a level can be read off the plot instead of guessed.
 	# The axis starts at zero, the same origin the trace itself is scaled
 	# against.
 	y_grid : F32 -> List({ v : F32, label : Str })
-	y_grid = |hi| {
-		ystep = y_step(hi)
+	y_grid = |hi| grid_by(hi, y_step(hi))
+
+	# a value at each step under the ceiling, labelled as a whole number
+	grid_by : F32, F32 -> List({ v : F32, label : Str })
+	grid_by = |hi, ystep| {
 		ycount = (F32.round_to_u64_try(F32.div_floor_by(hi, ystep))) ?? 0
 		List.keep_oks(
 			List.map_with_index(List.repeat({}, ycount), |_u, k| (U64.to_f32(k) + 1.0) * ystep),
@@ -783,7 +886,7 @@ Trace :: [].{
 				ghost =
 					if model.ghost_day != "" {
 						gname = List.fold(model.trace_ids, "", |acc, ge| if (ge.day == model.ghost_day) ge.name else acc)
-						what = if (hr_drawn(model)) ", ${primary_word(model.trace_unit)} only" else ""
+						what = if (right_line(model).is_ok()) ", ${primary_word(model.trace_unit)} only" else ""
 						[row("compare (grey${what}): ${gname}  ${model.ghost_day}   C clears", 12.0, Theme.ink_muted, row2_y, cin_right - plot_left)]
 					} else {
 						[]
@@ -871,9 +974,10 @@ Trace :: [].{
 					}
 				List.join([
 					Chart.tick_texts(measure, y_ticks(model, g), box(g), 0, chart),
-					if (hr_drawn(model)) Chart.side_texts(measure, hr_ticks(model, g), box(g), 0, chart) else [],
+					Chart.side_texts(measure, side_ticks(model, g), box(g), 0, chart),
 					Chart.x_texts(measure, List.map(x_grid(model, g), |gx| { x: gx.x, label: fmt_clock(gx.s) }), box(g), chart),
 					zoom,
+					List.map_with_index(note_lines(model, measure), |ln, i| in_chart(Scene.data(ln, key_size, ink_muted), key_x0, note_y(i), Left)),
 				])
 			}
 		# the footer: the trace's own keys, then the keys every view shares
@@ -967,7 +1071,7 @@ Trace :: [].{
 					[]
 				}
 			live = List.map(pieces(g, model.trace, tx), |pts| Line({ pts: Chart.clip(pts, x_min, x_max), role: line_role(model.trace_unit, sel_sport(model)), how: Straight }))
-			hr = if (hr_drawn(model)) hr_series(model, g) else []
+			hr = if (hr_drawn(model)) hr_series(model, g) else if (wbal_drawn(model)) wbal_series(model, g) else []
 			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans })] else []
 			key = List.map(keys(model, measure), |k| Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
 			List.join([blocks, grid, ghost, live, hr, key])
@@ -987,6 +1091,24 @@ Trace :: [].{
 			List.map(runs, |pts| Beside({ pts: Chart.clip(pts, g.left, g.left + g.pw), role: HeartRate })),
 			SideTicks({ x: g.left + g.pw, ys: List.map(hr_ticks(model, g), |t| t.y), role: HeartRate }),
 		)
+	}
+
+	# This session's W' balance over its power, on the kJ scale and the
+	# trace's own camera, one unbroken line (a balance of zero is a reading,
+	# not a gap), and the marks joining its axis's labels to it at the
+	# plot's right.
+	wbal_series : Ui.Model, Geom -> List(Chart.Series)
+	wbal_series = |model, g| {
+		line = model.trace_wbal.line
+		s = wbal_scale(model.trace_wbal.w_prime_kj)
+		b = box(g)
+		nlast = List.len(line) - 1
+		wx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
+		pts = List.map_with_index(line, |v, i| { x: wx(i), y: Chart.y_at(s, b, v) })
+		[
+			Beside({ pts: Chart.clip(pts, g.left, g.left + g.pw), role: wbal_role }),
+			SideTicks({ x: g.left + g.pw, ys: List.map(wbal_ticks(model, g), |t| t.y), role: wbal_role }),
+		]
 	}
 
 	# the runs of consecutive beats above zero, each as its points; a zero

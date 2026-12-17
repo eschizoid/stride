@@ -74,7 +74,7 @@
     },
     "layers": {
       "type": "string",
-      "description": "the trace layers the directive asked for: blocks and heart_rate joined by a comma, or none; empty when it asked for no change; a value outside that vocabulary is refused by name"
+      "description": "the trace layers the directive asked for: blocks, and heart_rate or w_prime_balance, joined by a comma, or none; empty when it asked for no change; a value outside that vocabulary is refused by name"
     }
   }
 }

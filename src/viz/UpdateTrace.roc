@@ -256,7 +256,7 @@ UpdateTrace :: [].{
 	# camera, the ghost beside it, the sport filter and the layers, and the
 	# samples a cache hit lands. The fetches it asks for are spawned by the
 	# caller.
-	switch_step : { model : Ui.Model, d : Devices.Snapshot, view : U8, ctrl : Bool, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, win : { w : F32, h : F32 }, directive : Ui.Asked, map_open : I64, want_sel : U64, want_ghost : I64, want_sport : Str } -> { want_sel2 : U64, moving : Bool, trace_fetch : Bool, trace_gen2 : U64, wheel : { x : F32, y : F32 }, trace_zoom2 : F32, trace_pan2 : F32, want_ghost2 : I64, want_sport2 : Str, layers2 : Bus.Layers, ghost_gen2 : U64, ghost_fetch : Bool, ghost_loading2 : Bool, ghost2 : List(F32), ghost_day2 : Str, ghost_dur2 : F32, trace2 : List(F32), segs2m : List(Db.Seg), trace_splits2 : List(Series.Split), trace_laps2 : Db.LapPanel, trace_sets2 : Db.StrengthLog, trace_hr2 : List(F32), trace_dur2 : F32, trace_day2 : Str, trace_unit2 : Str }
+	switch_step : { model : Ui.Model, d : Devices.Snapshot, view : U8, ctrl : Bool, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, win : { w : F32, h : F32 }, directive : Ui.Asked, map_open : I64, want_sel : U64, want_ghost : I64, want_sport : Str } -> { want_sel2 : U64, moving : Bool, trace_fetch : Bool, trace_gen2 : U64, wheel : { x : F32, y : F32 }, trace_zoom2 : F32, trace_pan2 : F32, want_ghost2 : I64, want_sport2 : Str, layers2 : Bus.Layers, ghost_gen2 : U64, ghost_fetch : Bool, ghost_loading2 : Bool, ghost2 : List(F32), ghost_day2 : Str, ghost_dur2 : F32, trace2 : List(F32), segs2m : List(Db.Seg), trace_splits2 : List(Series.Split), trace_laps2 : Db.LapPanel, trace_sets2 : Db.StrengthLog, trace_hr2 : List(F32), trace_wbal2 : { line : List(F32), w_prime_kj : F32, why : Str }, trace_dur2 : F32, trace_day2 : Str, trace_unit2 : Str }
 	switch_step = |{ model, d, view, ctrl, m, layout, win, directive, map_open, want_sel, want_ghost, want_sport }| {
 		# The map's card opens the session whose route was clicked. A
 		# directive's session wins over it: an id names one session exactly
@@ -329,7 +329,7 @@ UpdateTrace :: [].{
 		# directive can land a session the filter excludes, and the reset
 		# keeps the header honest instead of claiming a sport the trace is not
 		want_sport2 = sport_for_sel(model.trace_ids, want_sel2, want_sport)
-		# The trace's layers. B and H turn one over, as a click on its segment
+		# The trace's layers. B, H and W turn one over, as a click on its segment
 		# of the layer control does, only on the trace view and only while
 		# that toggle shows (Trace.pressed); a directive's layers set both
 		# wherever it lands, and one outside the vocabulary leaves them be. A
@@ -340,7 +340,7 @@ UpdateTrace :: [].{
 			} else if view != 2 {
 				model.layers
 			} else {
-				keyed = Trace.pressed(model, { b: d.is_key_pressed(KeyB) and !ctrl, h: d.is_key_pressed(KeyH) and !ctrl })
+				keyed = Trace.pressed(model, { b: d.is_key_pressed(KeyB) and !ctrl, h: d.is_key_pressed(KeyH) and !ctrl, w: d.is_key_pressed(KeyW) and !ctrl })
 				clicked = if (d.mouse.is_button_pressed(Left)) (Trace.layer_at(model, Scene.measure_of(model), m.x, m.y)) else Err(Miss)
 				match clicked {
 					Ok(l) => Trace.flip(keyed, l)
@@ -415,6 +415,10 @@ UpdateTrace :: [].{
 			Ok(sc) => sc.hr
 			Err(_) => if (switching) ([]) else model.trace_hr
 		}
+		trace_wbal2 = match switched {
+			Ok(sc) => sc.wb
+			Err(_) => if (switching) ({ line: [], w_prime_kj: 0.0, why: "" }) else model.trace_wbal
+		}
 		trace_dur2 = match switched {
 			Ok(sc) => sc.du
 			Err(_) => if (switching) (1.0) else model.trace_dur
@@ -436,7 +440,7 @@ UpdateTrace :: [].{
 					Err(_) => model.trace_unit
 				}
 			} else model.trace_unit
-		{ want_sel2, moving, trace_fetch, trace_gen2, wheel, trace_zoom2, trace_pan2, want_ghost2, want_sport2, layers2, ghost_gen2, ghost_fetch, ghost_loading2, ghost2, ghost_day2, ghost_dur2, trace2, segs2m, trace_splits2, trace_laps2, trace_sets2, trace_hr2, trace_dur2, trace_day2, trace_unit2 }
+		{ want_sel2, moving, trace_fetch, trace_gen2, wheel, trace_zoom2, trace_pan2, want_ghost2, want_sport2, layers2, ghost_gen2, ghost_fetch, ghost_loading2, ghost2, ghost_day2, ghost_dur2, trace2, segs2m, trace_splits2, trace_laps2, trace_sets2, trace_hr2, trace_wbal2, trace_dur2, trace_day2, trace_unit2 }
 	}
 
 	# The trace view's keys: the picker's walk and sport filter, and the
@@ -595,7 +599,7 @@ expect {
 expect {
 	row = |id, day| { id, day, name: "", sport: "Ride", chan: "w" }
 	picker = [row(50, "2026-11-15"), row(40, "2026-11-10"), row(30, "2026-11-10"), row(20, "2026-06-01")]
-	entry = { tr: [], hr: [], sg: [], du: 0.0, un: "", sp: [], lp: Db.no_laps, st: { rows: [], pasted: Bool.False } }
+	entry = { tr: [], hr: [], sg: [], du: 0.0, un: "", sp: [], lp: Db.no_laps, st: { rows: [], pasted: Bool.False }, wb: { line: [], w_prime_kj: 0.0, why: "" } }
 	base = { ..Gate.empty_model(Gate.default_size), trace_ids: picker, trace_sel: 3, ghost_sel: 2, trace_cache: List.repeat(entry, 4) }
 	mid = row(35, "2026-11-10")
 	old = row(10, "2025-10-10")

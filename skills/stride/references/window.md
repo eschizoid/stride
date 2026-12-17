@@ -30,8 +30,9 @@ full access; wait for them rather than retrying.
      dismisses the ghost. `cursor_day` parks the cursor on a day; on the weeks tab it
      also picks the week holding it.
    - `family`: the power view's curve, a family head (`'Ride'`, `'Rowing'`) or
-     `'pace:<sport_type>'`. `layers`: `'blocks'`, `'heart_rate'`, both joined by a
-     comma, or `'none'`.
+     `'pace:<sport_type>'`. `layers`: `'blocks'`, and `'heart_rate'` or
+     `'w_prime_balance'` (never both: they share the right axis), joined by a comma,
+     or `'none'`.
    - `capture = 'png'` writes the landed view to `captures/<view>.png` under the
      window's launch directory.
    - `pane`: `'coach'` opens the coach panel with the keyboard on the coach, `'views'`
