@@ -737,11 +737,7 @@ expect {
 
 # the label gate over every shape: no two texts overlap, none leaves its
 # region or covers a shape but its own, and the wording rule holds
-expect {
-	fails = Shapes.failures(|f| GateKit.judge(Shapes.owned_of(f.model, GateKit.measure), Shapes.marks_of(f.model, GateKit.measure)), Shapes.fixtures)
-	dbg List.take_first(fails, 6)
-	fails == []
-}
+expect Shapes.failures(|f| GateKit.judge(Shapes.owned_of(f.model, GateKit.measure), Shapes.marks_of(f.model, GateKit.measure)), Shapes.fixtures) == []
 
 # the shape properties over every shape, in the brand faces and in the
 # built-in face
