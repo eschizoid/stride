@@ -470,6 +470,19 @@ Chrome :: [].{
 	filled_between = |filled, from, to|
 		List.keep_if(filled, |f| (from == "" or day_key(f.day) >= day_key(from)) and (to == "" or day_key(f.day) <= day_key(to)))
 
+	# The label of a seeded start (ADR 0029, Db.load_seed!) on a view whose
+	# earliest day shown is `back` days before the series' today: where the
+	# engine started fitness and fatigue, while the seed still moves that
+	# day's numbers (under 90 days from the history's first day, the rule
+	# the engine's screens label by). A start from zero writes none.
+	seed_note : Db.Seed, I64 -> Str
+	seed_note = |seed, back|
+		if seed.seed > 0.0 and seed.age - back < 90 {
+			"fitness and fatigue start at ${Db.reading(F64.to_f32_wrap(seed.seed))} on ${seed.first}, seeded from the history's first four weeks"
+		} else {
+			""
+		}
+
 	# a canonical day as a number that orders as the calendar does
 	# (2026-11-12 is 20261112), 0 when the text is not one
 	day_key : Str -> I64

@@ -346,6 +346,32 @@ Ramp :: [].{
 			Err(_) => Theme.edge_l + Theme.card_pad
 		}
 
+	# The label of a seeded start (Chrome.seed_note) while the seed still
+	# moves the first drawn week: the weeks run one a calendar week, the
+	# newest the running one, `days` of it lived. A chart with no week drawn
+	# writes none.
+	seed_text : Ui.Model -> Str
+	seed_text = |model|
+		match List.first(drawn_bars(model)) {
+			Ok(b) => {
+				last = List.len(model.ramp_weeks) - 1
+				at = List.find_first_index(model.ramp_weeks, |w| w.wk == b.w.wk) ?? last
+				Chrome.seed_note(model.seed, 7 * (last - at).to_i64_wrap() + (newest(model)).days - 1)
+			}
+
+			Err(_) => ""
+		}
+
+	# the note row's text: the filled sessions' note and the seeded start's
+	# label, each when it has something to say, cut to one line of the
+	# card's room with three dots
+	note_text : Ui.Model -> Str
+	note_text = |model| {
+		room = (span(model.win.w)).right - (Theme.edge_l + Theme.card_pad)
+		joined = Str.join_with(List.keep_if([filled_text(model), seed_text(model)], |t| t != ""), " - ")
+		Str.join_with(Wrap.fit(joined, Wrap.cols_for(room, 6.0), 1), "")
+	}
+
 	# where the filled note sits: the note row under the key, from the
 	# card's inner left edge; the key row's right belongs to the week in
 	# focus (focus_texts)
@@ -437,7 +463,7 @@ Ramp :: [].{
 					Chart.tick_texts(measure, ticks(model.win, s), value_box(model.win), 1, card),
 					focus_texts(model, measure),
 					List.map(key_row(measure, win_w), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, Weeks.key_y, Left, card)),
-					if (filled_text(model) == "") [] else [Scene.kept(measure, Scene.data(filled_text(model), 10.0, ink_faint), note_spots(win_w), 2, card)],
+					if (note_text(model) == "") [] else [Scene.kept(measure, Scene.data(note_text(model), 10.0, ink_faint), note_spots(win_w), 2, card)],
 					per_bar,
 				])
 			}

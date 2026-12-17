@@ -195,6 +195,21 @@ Table :: [].{
 		{ back, kept, rows }
 	}
 
+	# The label of a seeded start (Chrome.seed_note) while the seed still
+	# moves the oldest row on the page: one row a calendar day, the newest
+	# the series' today. A table with no row writes none.
+	seed_text : Ui.Model -> Str
+	seed_text = |model|
+		match List.first((page_for(model, model.cursor)).rows) {
+			Ok(r) => Chrome.seed_note(model.seed, (List.len(model.data) - 1 - r.i).to_i64_wrap())
+			Err(_) => ""
+		}
+
+	# the caption: the page's position, and after it the seeded start's
+	# label when it has one
+	caption_text : Str, Str -> Str
+	caption_text = |pos, seed| if (seed == "") pos else "${pos} - ${seed}"
+
 	# the page this model renders for a scroll - the SAME geometry the draw
 	# uses, so a click lands on the row the eye sees when the caller passes
 	# the cursor the frame drew with. The panel state is not an input: the
@@ -350,7 +365,7 @@ Table :: [].{
 			} else {
 				""
 			}
-		pos = if (pos_text == "") [] else [fix(Scene.data(pos_text, 13.0, ink_muted), inner.x, caption_y, Left, card)]
+		pos = if (pos_text == "") [] else [fix(Scene.data(Str.join_with(Wrap.fit(caption_text(pos_text, seed_text(model)), Wrap.cols_for(inner.w, 7.8), 1), ""), 13.0, ink_muted), inner.x, caption_y, Left, card)]
 		head = List.join([
 			[fix(Scene.prepared(model.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)],
 			# the column headers head the rows, so with no row there are none and

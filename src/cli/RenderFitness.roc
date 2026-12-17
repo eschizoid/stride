@@ -31,6 +31,20 @@ RenderFitness :: [].{
 			""
 		}
 
+	# seeded_note for a surface whose earliest day shown is `earliest`, an
+	# epoch day, counted from the history's first day. A first day that does
+	# not read as a date counts as the earliest, so a seeded start is
+	# labelled rather than lost.
+	seeded_note_on : { start : Str, seed : F64, first_date : Str, opening_date : Str, early_load : F64, late_load : F64 }, I64 -> Str
+	seeded_note_on = |from, earliest|
+		seeded_note(
+			from,
+			match Dates.usable_date_days(from.first_date) {
+				Ok(first) => earliest - first
+				Err(_) => 0
+			},
+		)
+
 	# Where fitness and fatigue started, for every start code (ADR 0029): the
 	# line doctor prints whatever the history's length, since that is where the
 	# athlete checks what the numbers stand on.
@@ -1402,4 +1416,18 @@ expect {
 		and RenderFitness.seeded_note(from("zero_rising", 0.0), 10) == ""
 		and RenderFitness.with_note("table", "note") == "table\nnote"
 		and RenderFitness.with_note("table", "") == "table"
+}
+
+# A surface labels a seeded start by its earliest day shown, counted from
+# the history's first day: 88 days on is labelled, 90 is not, and a first
+# day that does not read as a date is labelled rather than lost.
+expect {
+	from = { start: "seeded", seed: 50.0, first_date: "2026-10-01", opening_date: "2026-10-01", early_load: 700.0, late_load: 700.0 }
+	undated = { start: "seeded", seed: 50.0, first_date: "", opening_date: "", early_load: 700.0, late_load: 700.0 }
+	day = |s| (Dates.date_str_to_days(s)).ok_or(0)
+	RenderFitness.seeded_note_on(from, day("2026-12-28")) == RenderFitness.seeded_note(from, 88)
+		and !(Str.is_empty(RenderFitness.seeded_note_on(from, day("2026-12-28"))))
+		and RenderFitness.seeded_note_on(from, day("2026-12-30")) == ""
+		and RenderFitness.seeded_note_on(undated, 0) == RenderFitness.seeded_note(undated, 0)
+		and !(Str.is_empty(RenderFitness.seeded_note_on(undated, 0)))
 }

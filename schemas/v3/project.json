@@ -19,7 +19,8 @@
     "hypothetical",
     "series",
     "load_sources",
-    "forecast_check"
+    "forecast_check",
+    "fitness_start"
   ],
   "properties": {
     "target_date": {
@@ -342,6 +343,45 @@
         "problem": {
           "type": "string",
           "description": "Why the check could not run, in plain words; empty when it ran."
+        }
+      }
+    },
+    "fitness_start": {
+      "description": "Where fitness and fatigue started (ADR 0029), as `summary` gives it.",
+      "type": "object",
+      "additionalKeys": false,
+      "required": [
+        "start",
+        "first_date",
+        "opening_date",
+        "seed",
+        "early_load",
+        "late_load"
+      ],
+      "properties": {
+        "start": {
+          "type": "string",
+          "enum": [
+            "seeded",
+            "zero_rising",
+            "zero_pending",
+            "zero_unjudged"
+          ]
+        },
+        "first_date": {
+          "type": "string"
+        },
+        "opening_date": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "number"
+        },
+        "early_load": {
+          "type": "number"
+        },
+        "late_load": {
+          "type": "number"
         }
       }
     }

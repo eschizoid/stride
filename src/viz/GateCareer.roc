@@ -231,6 +231,8 @@ GateCareer :: [].{
 									# no threshold anywhere: every family is a page without a trend
 									pages("${a.name} career with no threshold at ${GateKit.size_name(sz)}", { ..m, career_spines: career_pages([], m.career_sports), career_tests: [] }),
 									pages("${a.name} career with filled sessions at ${GateKit.size_name(sz)}", { ..m, filled: GateKit.filled_of(a) }),
+									pages("${a.name} career seeded at ${GateKit.size_name(sz)}", { ..m, seed: GateKit.young_seed }),
+									pages("${a.name} career seeded with filled sessions at ${GateKit.size_name(sz)}", { ..m, filled: GateKit.filled_of(a), seed: GateKit.young_seed }),
 								])
 							},
 						),

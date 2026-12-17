@@ -117,11 +117,18 @@ with none, the row is not there. The career page's fitness panel and the
 weeks tab's load mode carry the same note, counting the page's family over
 its whole arc and every sport from the first drawn week on; on a narrow
 window the load mode writes it on the row under its key.
-When the engine seeded fitness and fatigue (ADR 0029) and the history is
-under 90 days old, the same row labels the seed after that count, or
-alone ("fitness and fatigue start at 50.0 on 2026-10-20, seeded from the
-history's first four weeks"), the start `stride summary` names; a
-start from zero writes nothing.
+When the engine seeded fitness and fatigue (ADR 0029), the same row labels
+the seed after that count, or alone ("fitness and fatigue start at 50.0 on
+2026-10-20, seeded from the history's first four weeks"), the start
+`stride summary` names, while the seed still moves the numbers the view
+draws: under 90 days from the history's first day to the board's today,
+to the load mode's first drawn week, and to the oldest day on the log's
+page, whose caption carries the label after the page's position. The
+career page draws every month from the first, so its fitness chart labels
+a seeded start for as long as the history has one ("fitness starts on
+2026-10-20, seeded from the history's first four weeks"), on a page whose
+fitness line holds the history's first month. A start from zero writes
+nothing.
 The legend's row, right of the legend inside the chart card, names each
 sport family with load on a measured day the range draws beside its own
 fitness, fittest first ("fitness by sport: cycling 34.0, strength 13.3,
