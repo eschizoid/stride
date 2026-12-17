@@ -489,13 +489,25 @@ Curve :: [].{
 	fit_bests = |bs| List.map(List.keep_if(bs, |b| b.now > 0 and b.secs >= 300 and b.secs <= 1200), |b| b.secs)
 
 	# ── the table's rows ────────────────────────────────────────────────────
-	# the durations the table reads: every rung of a ladder of five or
-	# fewer, and of a longer one these
-	table_secs : List(I64)
-	table_secs = [5, 60, 300, 1200, 3600]
-
+	# the durations the table reads: every rung the chart plots, so each
+	# duration the chart and the headline use has its row
 	table_rows : List(Best) -> List(Best)
-	table_rows = |bs| if (List.len(bs) <= 5) bs else List.keep_if(bs, |b| List.contains(table_secs, b.secs))
+	table_rows = |bs| bs
+
+	# whether text names a duration, by its words ("10 minutes") or as an
+	# adjective ("10-minute"), a space before either so 15 seconds never
+	# names 5
+	names_secs : Str, I64 -> Bool
+	names_secs = |said, secs| Str.contains(" ${said}", " ${in_words(secs)}") or Str.contains(" ${said}", " ${adjective(secs)}")
+
+	# The rows a card with room for `n` keeps, in the ladder's order: the
+	# durations `said` names first, then the shortest efforts.
+	rows_kept : List(Best), Str, U64 -> List(Best)
+	rows_kept = |bs, said, n| {
+		named = |b| names_secs(said, b.secs)
+		chosen = List.take_first(List.concat(List.keep_if(bs, named), List.drop_if(bs, named)), n)
+		List.keep_if(bs, |b| List.any(chosen, |c| c.secs == b.secs))
+	}
 
 	# a best as its cell prints it: watts with their unit, or the pace bare,
 	# its unit in the column's head; absent for none
@@ -655,10 +667,12 @@ Curve :: [].{
 		cols = { name_x: side.x + inset, now_x, prev_x, chg_x }
 		head_y = side.y + 44.0
 		# the rows the card has room for with a line of the source under them,
-		# which under the chart may be fewer than the table holds: the shortest
-		# efforts first
+		# which under the chart may be fewer than the table holds: the
+		# durations the headline on screen names first, then the shortest
+		# efforts (rows_kept)
 		fit_rows = F32.floor_to_u64_try((side.y + side.h - 22.0 - note_pitch - head_y) / table_pitch - 1.0) ?? 0
-		rows = List.map_with_index(List.take_first(rows0, if (stacked) fit_rows else List.len(rows0)), |r, i| { name: r.name, now: r.now, prev: r.prev, change: r.change, y: head_y + table_pitch * U64.to_f32(i + 1) })
+		kept = if (stacked) rows_kept(trs, Str.join_with(head, " "), fit_rows) else trs
+		rows = List.map_with_index(kept, |b, i| { name: row_name(b.secs), now: cell(curve, units, b.now), prev: cell(curve, units, b.prev), change: change_of(curve, units, b), y: head_y + table_pitch * U64.to_f32(i + 1) })
 		src = source_text(curve, units, days, model.curve_info, bs)
 		note_w = side.w - 2.0 * inset
 		source_y = head_y + table_pitch * U64.to_f32(List.len(rows) + 1) + 12.0
@@ -795,9 +809,9 @@ Curve :: [].{
 	ln_2 = 0.6931472
 
 	# this window's role: the sport's colour, for a power family or a pace
-	# sport
+	# sport, at every setting the key names (Bus.curve_base)
 	now_role : Str -> Chart.Role
-	now_role = |key| Sport(Str.drop_prefix(key, "pace:"))
+	now_role = |key| Sport(Str.drop_prefix(Bus.curve_base(key), "pace:"))
 
 	# The value axis. A power axis is in watts from a round step under the
 	# lowest value to one over the highest, the threshold counted among the
@@ -1649,12 +1663,15 @@ expect {
 		and (Curve.source_text("pace:Run", Metric, 90, { ..read, span_note: "", other_place: 0 }, [])).text != (Curve.source_text("pace:Run", Metric, 90, read, [])).text
 }
 
-# the table reads five durations of the power ladder and every rung of the
-# pace ladder; a power cell carries its unit and a pace cell leaves it to
-# the column's head
+# the table reads every rung of the power ladder and of the pace ladder; a
+# card with room for fewer keeps the durations its headline names first,
+# then the shortest; a power cell carries its unit and a pace cell leaves
+# it to the column's head
 expect {
 	pace = [{ secs: 300, now: 4000, prev: 0 }, { secs: 600, now: 0, prev: 0 }, { secs: 1200, now: 3600, prev: 3600 }]
-	List.map(Curve.table_rows(ride_bests), |b| b.secs) == [5, 60, 300, 1200, 3600]
+	List.map(Curve.table_rows(ride_bests), |b| b.secs) == [5, 15, 30, 60, 300, 600, 1200, 3600]
+		and List.map(Curve.rows_kept(ride_bests, "Your 10-minute power is down: 260 W against 262 W before.", 2), |b| b.secs) == [5, 600]
+		and List.map(Curve.rows_kept(ride_bests, "Your power is up at 3 durations from 5 seconds to 15 seconds, most at 5 seconds.", 3), |b| b.secs) == [5, 15, 30]
 		and List.len(Curve.table_rows(pace)) == 3
 		and Curve.cell("Ride", Metric, 320) == "320 W" and Curve.cell("Ride", Metric, 0) == "-"
 		and Curve.cell("pace:Run", Metric, 4000) == "4:10" and Curve.col_head("pace:Run", Metric, "now") == "now ${Curve.col_unit("pace:Run", Metric)}" and Curve.col_head("Ride", Metric, "now") == "now"
