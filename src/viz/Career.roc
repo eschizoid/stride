@@ -972,11 +972,6 @@ Career :: [].{
 			_ => ""
 		}
 
-	# the fitness panel's note: the filled sessions' count and the seeded
-	# start's label, each when it has something to say
-	note_text : Ui.Model, Db.CareerSpine -> Str
-	note_text = |model, cur| Str.join_with(List.keep_if([filled_text(model, cur), seed_text(model, cur)], |t| t != ""), " - ")
-
 	# one month's slot on the axis
 	slot : Geom -> F32
 	slot = |g| g.plot_w / g.shown
@@ -1853,24 +1848,38 @@ Career :: [].{
 		# panel, where its line would be
 		# cut to the plot's width with three dots where it runs past it
 		unscored = if (g.has_fit and !(g.scored)) [fix(Scene.data(cut_to(measure, unscored_text(g.cur.fam), 12.0, g.plot_w), 12.0, ink_muted), g.plot_l, g.line_top + 6.0, Left, card)] else []
-		# The fitness panel's note (note_text): the count of sessions whose
-		# load the engine approximated and the seeded start's label. It sits
-		# after the panel's title, else at the title row's right end, else at
-		# the hours title row's right end, the first of them clear of the
-		# line's dots, cut with three dots to the room after the title. On a
-		# window narrower than the smallest, where the line's peak may rise
-		# into the fitness title's row, it is cut to the room after the hours
+		# a fitness line that carries sessions whose load the engine
+		# approximated says how many: after the panel's title, else at
+		# the title row's right end, else at the hours title row's right end,
+		# the first of them clear of the line's dots. On a window narrower
+		# than the smallest, where the line's peak may rise into the fitness
+		# title's row, it is cut with three dots to the room after the hours
 		# panel's title and sits there, else after the fitness title.
 		filled =
-			if note_text(model, g.cur) == "" {
+			if filled_text(model, g.cur) == "" {
 				[]
 			} else {
 				title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
 				hours_end = g.plot_l + measure(hours_title, 13.0, Prose) + 16.0
 				narrow = !(Theme.full(win_w))
-				ft = cut_to(measure, note_text(model, g.cur), 11.0, g.plot_l + g.plot_w - (if (narrow) hours_end else title_end))
+				ft = if (narrow) cut_to(measure, filled_text(model, g.cur), 11.0, g.plot_l + g.plot_w - hours_end) else filled_text(model, g.cur)
 				spots = if (narrow) [{ x: hours_end, y: g.titles.hours + 2.0, align: Left }, { x: title_end, y: g.titles.fit + 2.0, align: Left }] else [{ x: title_end, y: g.titles.fit + 2.0, align: Left }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.hours + 2.0, align: Right }]
 				[Scene.kept(measure, Scene.data(ft, 11.0, ink_faint), spots, prio_note, card)]
+			}
+		# a seeded start's label (seed_text), placed after the filled note:
+		# at the hours title row's right end, else at the fitness title
+		# row's right end, else after either title, the first clear of the
+		# line's dots and the filled note, cut with three dots to the room
+		# after the longer title. With no spot clear it yields.
+		seeded =
+			if seed_text(model, g.cur) == "" {
+				[]
+			} else {
+				title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
+				hours_end = g.plot_l + measure(hours_title, 13.0, Prose) + 16.0
+				st = cut_to(measure, seed_text(model, g.cur), 11.0, g.plot_l + g.plot_w - F32.max(title_end, hours_end))
+				spots = [{ x: g.plot_l + g.plot_w, y: g.titles.hours + 2.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: hours_end, y: g.titles.hours + 2.0, align: Left }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
+				[Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
 			}
 		# a threshold panel with too few months says what it has instead
 		# the note in the lines its panel holds, the last cut with three dots
@@ -1946,7 +1955,7 @@ Career :: [].{
 				),
 			),
 		)
-		List.join([card_texts, titles, grid, unscored, filled, note, milestone_texts, stale, tests, years, legend_texts])
+		List.join([card_texts, titles, grid, unscored, filled, seeded, note, milestone_texts, stale, tests, years, legend_texts])
 	}
 
 	# what the chart's labels keep off: the chrome, every shape the view

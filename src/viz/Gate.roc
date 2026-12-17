@@ -510,8 +510,8 @@ expect {
 		and !(List.any(Table.owned(older, GateKit.measure), |o| Str.contains(o.key, "seeded")))
 }
 
-# The career view labels a seeded start on the fitness panel's note, after
-# the filled sessions' count, on a page whose fitness line holds the
+# The career view labels a seeded start beside the fitness panel, apart
+# from the filled sessions' count, on a page whose fitness line holds the
 # history's first month; a page whose family began later, or a zero seed,
 # is not labelled.
 expect {
@@ -524,7 +524,6 @@ expect {
 		and Career.seed_text(m, page(0)) == label
 		and Career.seed_text(m, page(-1)) == ""
 		and Career.seed_text({ ..m, seed: { seed: 0.0, first: "", age: 0 } }, page(12)) == ""
-		and Career.note_text({ ..m, filled: gate_scaled }, { ..page(12), fam: "WeightTraining" }) == "includes 1 ${Career.sport_word("WeightTraining")} session scored from heart rate and your ratings - ${label}"
 		and List.any(seeded, |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, label)))
 		and !(List.any(List.keep_if(GateCareer.career_models, |f| !(Str.contains(f.name, "seeded"))), |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "seeded from"))))
 }
