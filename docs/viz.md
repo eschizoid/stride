@@ -124,7 +124,7 @@ the seed after that count, or alone ("fitness and fatigue start at 50.0 on
 draws: under 90 days from the history's first day to the board's today,
 to the load mode's first drawn week, and to the oldest day on the log's
 page, whose caption carries the label after the page's position. The
-career page draws every month from the first, so its fitness panel labels
+career page draws every month from the first, so its fitness chart labels
 a seeded start for as long as the history has one ("fitness starts on
 2026-10-20, seeded from the history's first four weeks"), on a page whose
 fitness line holds the history's first month. A start from zero writes

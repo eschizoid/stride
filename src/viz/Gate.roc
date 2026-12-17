@@ -510,20 +510,22 @@ expect {
 		and !(List.any(Table.owned(older, GateKit.measure), |o| Str.contains(o.key, "seeded")))
 }
 
-# The career view labels a seeded start beside the fitness panel, apart
-# from the filled sessions' count, on a page whose fitness line holds the
-# history's first month; a page whose family began later, or a zero seed,
-# is not labelled.
+# The career view labels a seeded start in the fitness chart, from its
+# title row to the threshold panel's title, apart from the filled
+# sessions' count, on a page whose fitness line holds the history's first
+# month; a page whose family began later, or a zero seed, is not
+# labelled.
 expect {
 	m = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), seed: GateKit.young_seed }
 	month = |fit| { month: "2026-08", load: 10, spine_v: 0, fit, partial: Bool.False }
 	page = |fit| { fam: "Ride", kind: Career.no_trend, rows: [month(fit), month(40)] }
 	label = "fitness starts on 2026-08-15, seeded from the history's first four weeks"
-	seeded = List.keep_if(GateCareer.career_models, |f| Str.contains(f.name, "career seeded with filled sessions"))
+	seeded = List.keep_if(GateCareer.career_models, |f| Str.contains(f.name, "career seeded"))
 	Career.seed_text(m, page(12)) == label
 		and Career.seed_text(m, page(0)) == label
 		and Career.seed_text(m, page(-1)) == ""
 		and Career.seed_text({ ..m, seed: { seed: 0.0, first: "", age: 0 } }, page(12)) == ""
 		and List.any(seeded, |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, label)))
+		and List.all(seeded, |f| List.all(List.keep_if(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "fitness starts on")), |o| o.box.y >= (Career.geom(f.model)).titles.fit - 1.0 and o.box.y + o.box.h <= (Career.geom(f.model)).titles.th))
 		and !(List.any(List.keep_if(GateCareer.career_models, |f| !(Str.contains(f.name, "seeded"))), |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "seeded from"))))
 }
