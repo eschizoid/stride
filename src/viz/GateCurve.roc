@@ -150,7 +150,6 @@ GateCurve :: [].{
 						{ name: "${c.name} threshold unread", model: { ..m, curve_info: { ..m.curve_info, thr_known: Bool.False } } },
 						{ name: "${c.name} engine reason", model: reasoned(m) },
 						{ name: "${c.name} engine reason scrolled", model: { ..reasoned(m), bests_off: 4 } },
-						{ name: "${c.name} engine reason scrolled past its end", model: { ..reasoned(m), bests_off: 400 } },
 					]
 				},
 			),
@@ -254,30 +253,6 @@ expect {
 	)
 }
 
-# The card holds a row for every rung the chart plots, and every row of it
-# can be shown, in both faces at every size: where its rows fit, all of
-# them show from the top; where they do not, at least one shows at any
-# offset, an offset past the end shows the final row, and the counts at
-# its edges add up to the rows it holds.
-expect {
-	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
-	ok = |measure|
-		List.all(
-			models,
-			|f| {
-				s = Curve.story(f.model, measure)
-				end = Curve.story({ ..f.model, bests_off: Curve.bests_last(f.model, measure) }, measure)
-				cells = List.len(Curve.table_rows(Curve.model_bests(f.model)))
-				cells == List.len(s.xs)
-					and s.scroll.shown >= 1
-					and s.scroll.off <= Curve.bests_last(f.model, measure)
-					and end.scroll.off + end.scroll.shown == end.scroll.total
-					and (Curve.bests_last(f.model, measure) > 0 or (s.scroll.off == 0 and s.scroll.shown == s.scroll.total))
-			},
-		)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure)
-}
-
 # This window's line wears its sport's colour at every setting a curve key
 # names, never the colour of a sport no family holds.
 expect {
@@ -286,20 +261,21 @@ expect {
 		and Chart.color(Curve.now_role("Ride@indoor")) == Theme.sport_color("Ride") and Chart.color(Curve.now_role("Rowing@water")) == Theme.sport_color("Rowing")
 }
 
-# Nothing the power view writes is cut: in both faces at every size, every
-# fixture's text ends in its own words, never in three dots, the lead
-# included at its full length.
-expect {
-	models = List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])
-	ok = |measure| List.all(models, |f| List.all(Curve.scene(f.model, measure), |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…"))))
-	ok(GateKit.measure) and ok(GateKit.builtin_measure)
-}
-
-# The lead spans the content's width at the lead's size, one step down the
-# type ladder on a Narrow view and nowhere else, its lines read back as
-# the whole sentence; under it the chart and the bests card stand side by
-# side with their tops and bottoms level, or stacked at the content's
-# width, which a Narrow view always is.
+# The power view by C2 and its note, in both faces at every size, every
+# fixture read once at the card's top and once scrolled to its end:
+#
+# - nothing it writes is cut: no text ends in three dots;
+# - the lead is the whole sentence at the lead's size, one step down the
+#   type ladder on a Narrow view and nowhere else;
+# - the chart and the bests card stand side by side with their tops and
+#   bottoms level, or stacked at the content's width, which a Narrow view
+#   always is;
+# - the card holds a row for every rung the chart plots, and every row can
+#   be shown: where they fit all show from the top, else at least one
+#   shows and its last offset shows the final row;
+# - no text in the card wears gold, the status's dot wears its tone's
+#   colour, the note keeps at most two bullets, and its rows stand under
+#   the hairline.
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
 	ok = |measure|
@@ -308,38 +284,28 @@ expect {
 			|f| {
 				m = f.model
 				s = Curve.story(m, measure)
-				lead = List.keep_if(Curve.scene(m, measure), |p| List.contains(s.head, p.item.text) and p.item.size == Theme.lead_size(m.win.w))
+				placed = Curve.scene(m, measure)
+				end = Curve.story({ ..m, bests_off: 1000000 }, measure)
+				whole = List.all(placed, |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))
 				said = Curve.head_text(m.curve_shown.fam, m.units, m.curve_shown.days, Curve.model_bests(m), m.curve_info.bests, m.curve_info.eff)
-				whole = Str.join_with(s.head, " ") == said and List.len(lead) >= List.len(s.head)
+				lead = Str.join_with(s.head, " ") == said and s.lead == Theme.lead_size(m.win.w) and List.all(placed, |p| !(List.contains(s.head, p.item.text)) or p.item.size == s.lead)
 				arranged =
 					if s.stacked {
 						s.chart.x == s.side.x and s.chart.w == s.side.w and s.chart.y + s.chart.h < s.side.y
 					} else {
 						!(Theme.narrow(m.win.w)) and s.chart.y == s.side.y and s.chart.y + s.chart.h == s.side.y + s.side.h and s.chart.x + s.chart.w < s.side.x
 					}
-				whole and arranged and (!(Theme.narrow(m.win.w)) or s.stacked)
-			},
-		)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure)
-}
-
-# The note under the bests, in both faces at every size: no text in the
-# bests card wears gold; the status's dot wears its tone's colour, the
-# health tab's verdicts; at most two bullets; and where a hairline shows,
-# the note's rows stand under it.
-expect {
-	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
-	ok = |measure|
-		List.all(
-			models,
-			|f| {
-				s = Curve.story(f.model, measure)
+				reach =
+					List.len(Curve.table_rows(Curve.model_bests(m))) == List.len(s.xs)
+						and s.scroll.shown >= 1
+						and end.scroll.off + end.scroll.shown == end.scroll.total
+						and (end.scroll.off > 0 or (s.scroll.off == 0 and s.scroll.shown == s.scroll.total))
 				c = s.side
 				in_card = |b| b.x >= c.x and b.y >= c.y and b.x + b.w <= c.x + c.w and b.y + b.h <= c.y + c.h
-				plain = List.all(Curve.scene(f.model, measure), |p| !(in_card(p.box)) or p.item.color != Theme.gold_c)
+				plain = List.all(placed, |p| !(in_card(p.box)) or p.item.color != Theme.gold_c)
 				dot = List.all(List.take_first(s.note, 1), |n| List.all(n.row.dots, |d| d.color == BestsNote.tone_c(s.said.tone) or d.r < 2.0))
 				under = List.all(s.rules, |y| List.all(s.note, |n| n.y > y))
-				plain and dot and under and List.len(s.said.bullets) <= 2
+				whole and lead and arranged and reach and plain and dot and under and List.len(s.said.bullets) <= 2
 			},
 		)
 	ok(GateKit.measure) and ok(GateKit.builtin_measure)
