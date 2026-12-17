@@ -76,7 +76,7 @@ Curve :: [].{
 	note_shapes : Story -> List(Marks.Shape)
 	note_shapes = |s| {
 		x0 = s.side.x + inset
-		rules = List.join(List.map(s.rules, |y| Marks.baseline(x0, s.side.x + s.side.w - inset, y)))
+		rules = List.join(List.map(s.rules, |y| Marks.block({ x: x0, y, w: s.side.w - 2.0 * inset, h: Theme.hair_w }, Color.with_alpha(Theme.ink_faint, Theme.a_base))))
 		dots = List.join(List.map(s.note, |n| List.join(List.map(n.row.dots, |d| Marks.disc({ x: x0 + d.x, y: n.y + d.dy }, d.r, d.color)))))
 		List.join([rules, dots, Scroll.shapes(s.scroll.at, s.scroll.off, s.scroll.shown, s.scroll.total)])
 	}
@@ -711,6 +711,16 @@ Curve :: [].{
 	chart_least : F32
 	chart_least = 150.0
 
+	# Under a lead long enough to leave the stacked cards less than both
+	# their least, the chart gives way further, down to chart_floor, so the
+	# bests card keeps card_least: its heading, a row and the counts at its
+	# edges.
+	chart_floor : F32
+	chart_floor = 110.0
+
+	card_least : F32
+	card_least = card_head + 2.0 * hint_h + note_pitch + advice_gap + card_foot
+
 	chart_least_w : F32
 	chart_least_w = 240.0
 
@@ -768,7 +778,8 @@ Curve :: [].{
 		stack_fits = top + chart_least + cards_gap + need_of(under) <= bottom
 		stacked = !wide or (!pair_fits and stack_fits)
 		ls = if (stacked) under else beside
-		side_y = F32.max(top + chart_least + cards_gap, bottom - need_of(ls))
+		chart_min = F32.min(chart_least, F32.max(chart_floor, bottom - top - cards_gap - card_least))
+		side_y = F32.max(top + chart_min + cards_gap, bottom - need_of(ls))
 		side = if (stacked) { x: left, y: side_y, w: content, h: bottom - side_y } else { x: right - side_w, y: top, w: side_w, h: bottom - top }
 		chart = if (stacked) { x: left, y: top, w: content, h: side.y - cards_gap - top } else { x: left, y: top, w: side.x - cards_gap - left, h: bottom - top }
 		chg_x = side.x + side.w - inset
