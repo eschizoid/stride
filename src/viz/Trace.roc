@@ -247,40 +247,127 @@ Trace :: [].{
 	plot_top : F32
 	plot_top = row2_y + 28.0
 
-	# W' balance turned on with none to draw says why on rows of its own
-	# between the comparison row and the plot, wrapped to the card's inner
-	# width as drawn, at most note_most of them, the last cut with "..." when
-	# the reason runs on; the plot starts under them
-	note_lines : Ui.Model, Scene.Measure -> List(Str)
-	note_lines = |model, measure| {
-		note = wbal_note(model)
-		if note == "" {
-			[]
+	# W' balance turned on with none to draw says why under the key, on
+	# rows of its own between the comparison row and the plot: the
+	# engine's reason split at its "; " into at most two bullets, why and
+	# then what would set it, in the prose face (docs/design.md, rule 5),
+	# a command the reason quotes in backticks drawn after its words in
+	# the data face. Each bullet wraps to the card's inner width as drawn,
+	# at most note_most rows, the last cut with "..." when it runs on; the
+	# plot starts under the rows.
+	NoteRow : { bullet : Bool, prose : Str, cmd : Str }
+
+	note_rows : Ui.Model, Scene.Measure -> List(NoteRow)
+	note_rows = |model, measure|
+		if wbal_unknown(model) {
+			room = (chart_box(model, measure)).w - 2.0 * Theme.card_pad - note_indent
+			List.join_map(reason_bullets(model.trace_wbal.why), |b| bullet_rows(measure, b, room))
 		} else {
-			room = (chart_box(model, measure)).w - 2.0 * Theme.card_pad
-			lines = Wrap.to_width(note, room, |s| measure(s, key_size, Data))
-			if List.len(lines) <= note_most {
-				lines
+			[]
+		}
+
+	# The engine's reason as bullets: the words before its first "; " and
+	# those after, each opening with a capital; the why ends in a full
+	# stop, and a command in backticks leaves the words for the data face,
+	# its brackets and backticks dropped.
+	reason_bullets : Str -> List({ prose : Str, cmd : Str })
+	reason_bullets = |why| {
+		halves = Str.split_on(why, "; ")
+		first = (List.first(halves)) ?? ""
+		rest = Str.join_with(List.drop_first(halves, 1), "; ")
+		List.keep_if([bullet_of(first, Bool.True), bullet_of(rest, Bool.False)], |b| b.prose != "" or b.cmd != "")
+	}
+
+	bullet_of : Str, Bool -> { prose : Str, cmd : Str }
+	bullet_of = |s, stop| {
+		parts = Str.split_on(s, "`")
+		cmd = if (List.len(parts) >= 3) ((List.get(parts, 1)) ?? "") else ""
+		words = Str.trim_end(Str.drop_suffix(Str.trim_end(if (cmd == "") s else ((List.first(parts)) ?? "")), "("))
+		ended = if (words == "") words else if (cmd != "") "${words}," else if (stop and !(Str.ends_with(words, "."))) "${words}." else words
+		{ prose: capital(ended), cmd }
+	}
+
+	# a text with its first letter a capital, when it opens with one in a-z
+	capital : Str -> Str
+	capital = |s| {
+		bytes = Str.to_utf8(s)
+		match List.first(bytes) {
+			Ok(b) if b >= 'a' and b <= 'z' => Str.from_utf8_lossy(List.prepend(List.drop_first(bytes, 1), b - 32))
+			_ => s
+		}
+	}
+
+	# One bullet's rows: its words wrapped to `room` in the prose face, the
+	# command after the last row's words where it fits and on a row of its
+	# own where it does not; past note_most rows the last kept row is cut
+	# to its words with "..." and the command is left out.
+	bullet_rows : Scene.Measure, { prose : Str, cmd : Str }, F32 -> List(NoteRow)
+	bullet_rows = |measure, b, room| {
+		width = |s| measure(s, note_size, Prose)
+		lines = if (b.prose == "") [] else Wrap.to_width(b.prose, room, width)
+		last = (List.last(lines)) ?? ""
+		fits = last != "" and width("${last} ") + measure(b.cmd, cmd_size, Data) <= room
+		plain = List.map(lines, |l| { bullet: Bool.False, prose: l, cmd: "" })
+		rows =
+			if b.cmd == "" {
+				plain
+			} else if fits {
+				List.append(List.drop_last(plain, 1), { bullet: Bool.False, prose: last, cmd: b.cmd })
 			} else {
-				kept = List.take_first(lines, note_most)
-				over = Str.join_with(List.drop_first(lines, note_most - 1), " ")
-				List.append(List.drop_last(kept, 1), cut_text(measure, over, key_size, room))
+				List.append(plain, { bullet: Bool.False, prose: "", cmd: b.cmd })
 			}
+		capped =
+			if List.len(rows) <= note_most {
+				rows
+			} else {
+				kept = List.take_first(rows, note_most)
+				over = Str.join_with(List.drop_first(lines, note_most - 1), " ")
+				List.append(List.drop_last(kept, 1), { bullet: Bool.False, prose: cut_prose(measure, over, room), cmd: "" })
+			}
+		List.map_with_index(capped, |r, i| { ..r, bullet: i == 0 })
+	}
+
+	# prose cut to a width: the longest opening, cut on a code point, that
+	# fits with three dots after it
+	cut_prose : Scene.Measure, Str, F32 -> Str
+	cut_prose = |measure, s, room| {
+		cut = "${Str.trim_end(s)}..."
+		if (measure(cut, note_size, Prose) <= room or s == "") cut
+		else {
+			bytes = Str.to_utf8(s)
+			shorter = (List.first(List.keep_oks([1.U64, 2, 3, 4], |k| Str.from_utf8(List.drop_last(bytes, k))))) ?? ""
+			cut_prose(measure, shorter, room)
 		}
 	}
 
 	note_most : U64
 	note_most = 3
 
+	note_size : F32
+	note_size = 13.0
+
+	cmd_size : F32
+	cmd_size = 12.0
+
 	note_step : F32
-	note_step = 16.0
+	note_step = 18.0
+
+	# from the card's inner left edge to a bullet's words; its dot sits in
+	# the space before them
+	note_indent : F32
+	note_indent = 12.0
 
 	note_y : U64 -> F32
 	note_y = |i| plot_top - 8.0 + U64.to_f32(i) * note_step
 
+	# where a row's command starts: after its words and a space, or at the
+	# words' own start on a row of its own
+	cmd_x : Scene.Measure, NoteRow -> F32
+	cmd_x = |measure, r| key_x0 + note_indent + (if (r.prose == "") 0.0 else measure("${r.prose} ", note_size, Prose))
+
 	note_room : Ui.Model, Scene.Measure -> F32
 	note_room = |model, measure| {
-		n = List.len(note_lines(model, measure))
+		n = List.len(note_rows(model, measure))
 		if (n == 0) 0.0 else U64.to_f32(n) * note_step + 4.0
 	}
 
@@ -534,7 +621,7 @@ Trace :: [].{
 	# where the detector found any, heart rate where the stream carries it
 	# and the primary is not heart rate already, W' balance on every power
 	# trace, drawn where the engine knows it and otherwise saying why not
-	# (wbal_note). A layer draws when its toggle shows and the athlete has
+	# (wbal_unknown). A layer draws when its toggle shows and the athlete has
 	# it on, so with the ghost the plot carries at most three lines: the
 	# primary, the ghost's primary and this session's heart rate or W'
 	# balance.
@@ -590,11 +677,10 @@ Trace :: [].{
 	wbal_drawn : Ui.Model -> Bool
 	wbal_drawn = |model| has_wbal(model) and model.layers.wbal and List.len(model.trace_wbal.line) > 1 and model.trace_wbal.w_prime_kj > 0.0
 
-	# with W' balance on and none to draw, the engine's reason, said on its
-	# own rows over the plot (note_lines); "" otherwise
-	wbal_note : Ui.Model -> Str
-	wbal_note = |model|
-		if (has_wbal(model) and model.layers.wbal and !(wbal_drawn(model)) and model.trace_wbal.why != "") "no W′ balance: ${model.trace_wbal.why}" else ""
+	# W' balance on and none to draw, with the engine's reason: the key
+	# says which absence it is and the rows under it say why (note_rows)
+	wbal_unknown : Ui.Model -> Bool
+	wbal_unknown = |model| has_wbal(model) and model.layers.wbal and !(wbal_drawn(model)) and model.trace_wbal.why != ""
 
 	# the layers after this frame's presses: a key turns its layer over only
 	# while that layer's toggle shows, so a key never changes a layer the
@@ -638,11 +724,15 @@ Trace :: [].{
 	}
 
 	# ── the key ──────────────────────────────────────────────────────────
-	# While heart rate is drawn a key on the chart card's first row names
-	# both lines, each by a sample of its stroke, its unit and the side its
-	# axis reads on: "power (W, left)", "heart rate (bpm, right)". It starts
+	# While heart rate or W' balance is drawn a key on the chart card's
+	# first row names both lines, each by a sample of its stroke, its unit
+	# and the side its axis reads on: "power (W, left)", "heart rate (bpm,
+	# right)". With W' balance on and none known, its item says which
+	# absence it is beside a dot in the gold the health tab gives a verdict
+	# worth checking: "W' balance: not known" without a usable fit, "W'
+	# balance: past the fit" for a ride the fit does not describe. It starts
 	# at the card's inner left edge (key_x0).
-	Key : { x : F32, text : Str, role : Chart.Role, beside : Bool }
+	Key : { x : F32, text : Str, role : Chart.Role, beside : Bool, dot : Bool }
 
 	key_x0 : F32
 	key_x0 = Theme.edge_l + Theme.card_pad
@@ -663,7 +753,7 @@ Trace :: [].{
 
 	keys : Ui.Model, Scene.Measure -> List(Key)
 	keys = |model, measure|
-		match right_line(model) {
+		match right_key(model) {
 			Ok(r) => {
 				# a Narrow view (Theme.width) names each line alone, without its unit
 				# or its axis's side
@@ -671,12 +761,33 @@ Trace :: [].{
 				first = if (slim) primary_word(model.trace_unit) else "${primary_word(model.trace_unit)} (${model.trace_unit}, left)"
 				x2 = key_x0 + key_text_dx + measure(first, key_size, Data) + key_gap
 				[
-					{ x: key_x0, text: first, role: line_role(model.trace_unit, sel_sport(model)), beside: Bool.False },
-					{ x: x2, text: (if (slim) r.word else "${r.word} (${r.unit}, right)"), role: r.role, beside: Bool.True },
+					{ x: key_x0, text: first, role: line_role(model.trace_unit, sel_sport(model)), beside: Bool.False, dot: Bool.False },
+					{ x: x2, text: (if (slim) r.slim else r.full), role: r.role, beside: Bool.True, dot: r.dot },
 				]
 			}
 			Err(_) => []
 		}
+
+	# the key's second item: the line on the right axis, or which absence
+	# a W' balance turned on without one is
+	right_key : Ui.Model -> Try({ full : Str, slim : Str, role : Chart.Role, dot : Bool }, [NoRight])
+	right_key = |model|
+		match right_line(model) {
+			Ok(r) => Ok({ full: "${r.word} (${r.unit}, right)", slim: r.word, role: r.role, dot: Bool.False })
+			Err(_) =>
+				if wbal_unknown(model) {
+					t = if (model.trace_wbal.past) wbal_past_text else wbal_unknown_text
+					Ok({ full: t, slim: t, role: Reward, dot: Bool.True })
+				} else {
+					Err(NoRight)
+				}
+		}
+
+	wbal_unknown_text : Str
+	wbal_unknown_text = "W′ balance: not known"
+
+	wbal_past_text : Str
+	wbal_past_text = "W′ balance: past the fit"
 
 	# the line drawn on the right axis, its words, unit and role: heart rate
 	# or W' balance, whichever is drawn
@@ -713,9 +824,19 @@ Trace :: [].{
 		else if (List.is_empty(keys(model, measure))) Err(NoLead)
 		else Ok(keys_end(model, measure))
 
-	# a key's sample, centred on its words' row
+	# a key's sample, centred on its words' row: a line's swatch, or the
+	# attention dot centred where the swatch would be
 	key_box : Key -> Labels.Rect
-	key_box = |k| { x: k.x, y: key_top + (key_size - Theme.key_line_h) / 2.0, w: Theme.key_line_w, h: Theme.key_line_h }
+	key_box = |k|
+		if k.dot {
+			c = key_dot_c(k)
+			{ x: c.x - Theme.dot_mid_r, y: c.y - Theme.dot_mid_r, w: 2.0 * Theme.dot_mid_r, h: 2.0 * Theme.dot_mid_r }
+		} else {
+			{ x: k.x, y: key_top + (key_size - Theme.key_line_h) / 2.0, w: Theme.key_line_w, h: Theme.key_line_h }
+		}
+
+	key_dot_c : Key -> Labels.Pt
+	key_dot_c = |k| { x: k.x + Theme.key_line_w / 2.0, y: key_top + key_size / 2.0 }
 
 	# the session on screen's sport, "" with none
 	sel_sport : Ui.Model -> Str
@@ -977,7 +1098,8 @@ Trace :: [].{
 					Chart.side_texts(measure, side_ticks(model, g), box(g), 0, chart),
 					Chart.x_texts(measure, List.map(x_grid(model, g), |gx| { x: gx.x, label: fmt_clock(gx.s) }), box(g), chart),
 					zoom,
-					List.map_with_index(note_lines(model, measure), |ln, i| in_chart(Scene.data(ln, key_size, ink_muted), key_x0, note_y(i), Left)),
+					note_texts(model, measure, chart),
+					wbal_texts(model, measure, g, chart),
 				])
 			}
 		# the footer: the trace's own keys, then the keys every view shares
@@ -1073,8 +1195,8 @@ Trace :: [].{
 			live = List.map(pieces(g, model.trace, tx), |pts| Line({ pts: Chart.clip(pts, x_min, x_max), role: line_role(model.trace_unit, sel_sport(model)), how: Straight }))
 			hr = if (hr_drawn(model)) hr_series(model, g) else if (wbal_drawn(model)) wbal_series(model, g) else []
 			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans })] else []
-			key = List.map(keys(model, measure), |k| Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
-			List.join([blocks, grid, ghost, live, hr, key])
+			key = List.map(keys(model, measure), |k| if (k.dot) Dots({ pts: [key_dot_c(k)], size: Event, role: k.role }) else Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
+			List.join([blocks, grid, ghost, live, hr, key, note_dots(model, measure)])
 		}
 
 	# This session's heart rate over its primary, on the heart-rate scale
@@ -1094,21 +1216,104 @@ Trace :: [].{
 	}
 
 	# This session's W' balance over its power, on the kJ scale and the
-	# trace's own camera, one unbroken line (a balance of zero is a reading,
-	# not a gap), and the marks joining its axis's labels to it at the
-	# plot's right.
+	# trace's own camera: a dashed level at W', where full is; one
+	# unbroken line (a balance of zero is a reading, not a gap); a dot on
+	# its lowest point while that point is in view; and the marks joining
+	# its axis's labels to it at the plot's right.
 	wbal_series : Ui.Model, Geom -> List(Chart.Series)
 	wbal_series = |model, g| {
 		line = model.trace_wbal.line
 		s = wbal_scale(model.trace_wbal.w_prime_kj)
 		b = box(g)
+		pts = wbal_pts(model, g)
+		low = match wbal_low(model, g) {
+			Ok(p) => [Dots({ pts: [p], size: Event, role: wbal_role })]
+			Err(_) => []
+		}
+		List.concat(
+			[
+				Level({ y: Chart.y_at(s, b, model.trace_wbal.w_prime_kj), x0: g.left, x1: g.left + g.pw, role: wbal_role }),
+				Beside({ pts: Chart.clip(pts, g.left, g.left + g.pw), role: wbal_role }),
+				SideTicks({ x: g.left + g.pw, ys: List.map(wbal_ticks(model, g), |t| t.y), role: wbal_role }),
+			],
+			if (List.is_empty(line)) [] else low,
+		)
+	}
+
+	# the line's points on the trace's camera
+	wbal_pts : Ui.Model, Geom -> List(Labels.Pt)
+	wbal_pts = |model, g| {
+		line = model.trace_wbal.line
+		s = wbal_scale(model.trace_wbal.w_prime_kj)
 		nlast = List.len(line) - 1
 		wx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
-		pts = List.map_with_index(line, |v, i| { x: wx(i), y: Chart.y_at(s, b, v) })
-		[
-			Beside({ pts: Chart.clip(pts, g.left, g.left + g.pw), role: wbal_role }),
-			SideTicks({ x: g.left + g.pw, ys: List.map(wbal_ticks(model, g), |t| t.y), role: wbal_role }),
-		]
+		List.map_with_index(line, |v, i| { x: wx(i), y: Chart.y_at(s, box(g), v) })
+	}
+
+	# the line's lowest point, the first of equals, while it is in view
+	wbal_low : Ui.Model, Geom -> Try(Labels.Pt, [OutOfView])
+	wbal_low = |model, g| {
+		pts = wbal_pts(model, g)
+		lowest = List.fold(
+			pts,
+			Err(OutOfView),
+			|acc, p| match acc {
+				Ok(q) => if (p.y > q.y) Ok(p) else acc
+				Err(_) => Ok(p)
+			},
+		)
+		match lowest {
+			Ok(p) if p.x >= g.left and p.x <= g.left + g.pw => Ok(p)
+			_ => Err(OutOfView)
+		}
+	}
+
+	# W' and the lowest balance as their labels say them, in kJ to a tenth
+	kj_text : F32 -> Str
+	kj_text = |kj| Fmt.tenths(F32.round_to_i64_try(kj * 10.0) ?? 0)
+
+	# The reason's rows: each row's words in the prose face and muted ink,
+	# its command after them in the data face and bright ink.
+	note_texts : Ui.Model, Scene.Measure, Labels.Rect -> List(Labels.Label(Scene.Item))
+	note_texts = |model, measure, chart| {
+		in_chart = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, chart)
+		List.join(
+			List.map_with_index(
+				note_rows(model, measure),
+				|r, i| List.concat(
+					if (r.prose == "") [] else [in_chart(Scene.prose(r.prose, note_size, Theme.ink_muted), key_x0 + note_indent, note_y(i), Left)],
+					if (r.cmd == "") [] else [in_chart(Scene.data(r.cmd, cmd_size, Theme.ink), cmd_x(measure, r), note_y(i) + 1.0, Left)],
+				),
+			),
+		)
+	}
+
+	# While W' balance is drawn: "W' 7.8 kJ" in the muted ink over the
+	# dashed level at its right end, under it where the level is too near
+	# the plot's top, and "2.4 kJ left" in the bright ink beside the
+	# lowest point's dot, the engine's lowest balance (`min_j`), right of
+	# it where it fits and else left, below and else above.
+	wbal_texts : Ui.Model, Scene.Measure, Geom, Labels.Rect -> List(Labels.Label(Scene.Item))
+	wbal_texts = |model, measure, g, chart|
+		if wbal_drawn(model) {
+			s = wbal_scale(model.trace_wbal.w_prime_kj)
+			ly = Chart.y_at(s, box(g), model.trace_wbal.w_prime_kj)
+			right = g.left + g.pw - 8.0
+			full = Scene.kept(measure, Scene.data("W′ ${kj_text(model.trace_wbal.w_prime_kj)} kJ", key_size, Theme.ink_muted), [{ x: right, y: ly - key_size - 6.0, align: Right }, { x: right, y: ly + 6.0, align: Right }], 1, chart)
+			low = match wbal_low(model, g) {
+				Ok(p) => [Scene.kept(measure, Scene.data("${kj_text(model.trace_wbal.low_kj)} kJ left", key_size, Theme.ink), [{ x: p.x + 8.0, y: p.y + 4.0, align: Left }, { x: p.x - 8.0, y: p.y + 4.0, align: Right }, { x: p.x + 8.0, y: p.y - key_size - 4.0, align: Left }, { x: p.x - 8.0, y: p.y - key_size - 4.0, align: Right }], 1, chart)]
+				Err(_) => []
+			}
+			List.prepend(low, full)
+		} else {
+			[]
+		}
+
+	# the bullets' dots, in the faint ink, one at each bullet's first row
+	note_dots : Ui.Model, Scene.Measure -> List(Chart.Series)
+	note_dots = |model, measure| {
+		ys = List.keep_oks(List.map_with_index(note_rows(model, measure), |r, i| if (r.bullet) Ok(note_y(i) + note_size / 2.0) else Err(NoBullet)), |y| y)
+		if (List.is_empty(ys)) [] else [Dots({ pts: List.map(ys, |y| { x: key_x0 + note_indent / 2.0 - 2.0, y }), size: Changed, role: Rug })]
 	}
 
 	# the runs of consecutive beats above zero, each as its points; a zero

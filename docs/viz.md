@@ -2839,14 +2839,23 @@ never carries more than three lines; the comparison row then says so,
 W′ balance is the engine's: `stride activity` decides whether the session
 has one, by the rule core `WPrime` states (the CP fit of the 90 days before
 the session is `fitted`, the watts are a meter's, and the balance never
-falls below zero), and gives the fit's CP and W′. The window computes the
-line from the same module over the session's stored power stream, so its
-lowest and last points are the payload's `min_j` and `end_j`, and draws it
-at the samples the power trace keeps. With the layer on and no balance
-known, nothing is drawn on the right axis and the engine's `reason` is said
-on up to three rows of its own between the comparison row and the plot,
-`no W′ balance: ...`, the plot starting under them. The model is Skiba's
-2012 integral form, with its formula and source in `src/core/WPrime.roc`.
+falls below zero), and gives the fit's CP and W′ and the lowest balance.
+The window computes the line from the same module over the session's
+stored power stream, so its lowest and last points are the payload's
+`min_j` and `end_j`, and draws it at the samples the power trace keeps,
+with a dashed violet level at W′ labelled `W′ 7.8 kJ` in the muted ink, a
+violet dot on the lowest point labelled with the payload's `min_j` in the
+bright ink (`2.4 kJ left`, while that point is in view), and the unit on
+the right axis's top tick (`8 kJ`). With the layer on and no balance
+known, nothing is drawn on the right axis. The key keeps its second item
+beside a gold dot, the health tab's verdict worth checking, saying which
+absence it is: `W′ balance: not known` without a usable fit, `W′ balance:
+past the fit` for a ride the fit does not describe (`model_exceeded`).
+Under it the engine's `reason` splits at its "; " into at most two
+bullets in the prose face, why and then what would set it, each up to
+three rows, with a command the reason quotes in the data face; no text is
+gold, and the plot starts under the rows. The model is Skiba's 2012
+integral form, with its formula and source in `src/core/WPrime.roc`.
 
 A lifting session (the WeightTraining family, the gate the engine's
 `strength_sets` rebuild uses) has no power or pace for the detector, so its

@@ -533,12 +533,14 @@ DbTrace :: [].{
 	# ── W' balance ──────────────────────────────────────────────────────
 	# What the trace's W' balance layer draws: the balance in kJ at each
 	# sample the power trace keeps (load_trace!), with the W' it is read
-	# against, or the engine's reason it has none. A session whose trace is
-	# not power has no line and no reason.
-	Wbal : { line : List(F32), w_prime_kj : F32, why : Str }
+	# against and the engine's lowest balance (`min_j`) in kJ; or, with no
+	# line, the engine's reason it has none and whether that is the ride
+	# going past its fit (`model_exceeded`). A session whose trace is not
+	# power has no line and no reason.
+	Wbal : { line : List(F32), w_prime_kj : F32, low_kj : F32, past : Bool, why : Str }
 
 	no_wbal : Wbal
-	no_wbal = { line: [], w_prime_kj: 0.0, why: "" }
+	no_wbal = { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" }
 
 	# The engine decides whether a session has a W' balance and against
 	# which fit (`stride activity`'s `w_prime_balance`, by core WPrime's
@@ -563,9 +565,9 @@ DbTrace :: [].{
 					Ok(rows) => (List.first(rows)).map_ok(|r| r.i64("c") ?? 0) ?? 0
 					Err(_) => 0
 				}
-				{ line: wbal_line(times, watts, trace_step(count), { cp: read.cp, w_prime: read.w_prime }), w_prime_kj: F64.to_f32_wrap(read.w_prime / 1000.0), why: "" }
+				{ line: wbal_line(times, watts, trace_step(count), { cp: read.cp, w_prime: read.w_prime }), w_prime_kj: F64.to_f32_wrap(read.w_prime / 1000.0), low_kj: F64.to_f32_wrap(read.min_j / 1000.0), past: Bool.False, why: "" }
 			} else {
-				{ ..no_wbal, why: if (read.why == "") "the engine gave no W′ balance for this session" else read.why }
+				{ ..no_wbal, past: read.past, why: if (read.why == "") "the engine gave no W′ balance for this session" else read.why }
 			}
 		}
 
@@ -585,8 +587,10 @@ DbTrace :: [].{
 		}
 
 	# the engine's verdict on a session's W' balance, read from its
-	# `activity` JSON: known, the fit's CP and W' (J), and why not
-	parse_wbal : Str -> { known : Bool, cp : F64, w_prime : F64, why : Str }
+	# `activity` JSON: known, the fit's CP and W' (J), the lowest balance
+	# (J), whether the ride went past the fit (`model_exceeded`), and why
+	# it is not known
+	parse_wbal : Str -> { known : Bool, cp : F64, w_prime : F64, min_j : F64, past : Bool, why : Str }
 	parse_wbal = |out| {
 		obj = match Str.split_on(out, "\"w_prime_balance\":{") {
 			[_, rest, ..] => (List.first(Str.split_on(rest, "}"))) ?? ""
@@ -595,7 +599,7 @@ DbTrace :: [].{
 		num = |key| (F64.from_str(DbKit.json_number(obj, key))) ?? 0.0
 		cp = num("cp_used")
 		wp = num("w_prime_used")
-		{ known: Str.contains(obj, "\"known\":true") and cp > 0.0 and wp > 0.0, cp, w_prime: wp, why: DbKit.json_string(obj, "reason") }
+		{ known: Str.contains(obj, "\"known\":true") and cp > 0.0 and wp > 0.0, cp, w_prime: wp, min_j: num("min_j"), past: Str.contains(obj, "\"model_exceeded\":true"), why: DbKit.json_string(obj, "reason") }
 	}
 
 	# The balance, in kJ, at each sample the power trace keeps: the watts
@@ -641,9 +645,11 @@ expect DbTrace.trace_step(0) == 1 and DbTrace.trace_step(800) == 1 and DbTrace.t
 expect {
 	known = DbTrace.parse_wbal("{\"data\":{\"w_prime_balance\":{\"cp_used\":252.5,\"fit_reason\":\"\",\"known\":true,\"min_j\":3454.4,\"reason\":\"\",\"w_prime_used\":6965.5},\"x\":{\"known\":false}}}")
 	gone = DbTrace.parse_wbal("{\"data\":{\"w_prime_balance\":{\"cp_used\":0,\"fit_reason\":\"the bests fit nothing\",\"known\":false,\"reason\":\"the bests fit nothing\",\"w_prime_used\":0}}}")
-	known == { known: Bool.True, cp: 252.5, w_prime: 6965.5, why: "" }
-		and gone == { known: Bool.False, cp: 0.0, w_prime: 0.0, why: "the bests fit nothing" }
-		and DbTrace.parse_wbal("") == { known: Bool.False, cp: 0.0, w_prime: 0.0, why: "" }
+	past = DbTrace.parse_wbal("{\"data\":{\"w_prime_balance\":{\"cp_used\":254.2,\"known\":false,\"min_j\":-5733.1,\"model_exceeded\":true,\"reason\":\"this ride did 5.7 kJ more\",\"w_prime_used\":6416.1}}}")
+	known == { known: Bool.True, cp: 252.5, w_prime: 6965.5, min_j: 3454.4, past: Bool.False, why: "" }
+		and gone == { known: Bool.False, cp: 0.0, w_prime: 0.0, min_j: 0.0, past: Bool.False, why: "the bests fit nothing" }
+		and !(past.known) and past.past and past.why == "this ride did 5.7 kJ more"
+		and DbTrace.parse_wbal("") == { known: Bool.False, cp: 0.0, w_prime: 0.0, min_j: 0.0, past: Bool.False, why: "" }
 }
 
 # a 1 Hz series read at ascending seconds holds its last value through a

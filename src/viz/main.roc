@@ -825,7 +825,7 @@ Msg : [
 	Reloaded(Ui.Model),
 	HealthLoaded({ gen : U64, health : Db.HealthRead }),
 	ReloadFailed,
-	TraceSwitched({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, gen : U64, day : Str, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog, wb : { line : List(F32), w_prime_kj : F32, why : Str } }),
+	TraceSwitched({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, gen : U64, day : Str, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog, wb : { line : List(F32), w_prime_kj : F32, low_kj : F32, past : Bool, why : Str } }),
 	MapLoaded({ map : Db.MapData, gen : U64 }),
 	# the picker row of a session the map opened that the picker did not
 	# hold, or NoTrace when its stream holds nothing the trace can plot

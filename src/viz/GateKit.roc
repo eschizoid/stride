@@ -283,7 +283,7 @@ GateKit :: [].{
 			trace_laps: Db.no_laps,
 			trace_sets: { rows: [], pasted: Bool.False },
 			trace_hr: [],
-			trace_wbal: { line: [], w_prime_kj: 0.0, why: "" },
+			trace_wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" },
 			layers: Bus.default_layers,
 			trace_sport: "",
 			ghost: [],
