@@ -1878,7 +1878,7 @@ Career :: [].{
 			} else {
 				title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
 				st = cut_to(measure, seed_text(model, g.cur), 11.0, g.plot_l + g.plot_w - title_end)
-				spots = [{ x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.line_bot + 4.0, align: Right }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
+				spots = [{ x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.line_bot + 3.0, align: Right }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
 				[Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
 			}
 		# a threshold panel with too few months says what it has instead
