@@ -233,10 +233,10 @@ expect {
 }
 
 # The rule, one absence at a time. A fit that is not usable gives its own
-# reason and no number, whatever the stream holds.
+# reason and no number, whatever CP, W' and stream it carries.
 expect {
 	hard = steady(0, 100, 350.0)
-	r = WPrime.read({ usable: Bool.False, fit_reason: "no fit", cp: 0.0, w_prime: 0.0, measured: Bool.True }, hard)
+	r = WPrime.read({ usable: Bool.False, fit_reason: "no fit", cp: 250.0, w_prime: 20000.0, measured: Bool.True }, hard)
 	r == { known: Bool.False, min_j: 0.0, end_j: 0.0, exceeded: Bool.False, reason: "no fit" }
 }
 
