@@ -166,7 +166,7 @@ BestsNote :: [].{
 	# run a space's width past the one before it
 	runs : Scene.Measure, List(Word), F32 -> List(Run)
 	runs = |measure, ws, size| {
-		gap = measure("x x", size, Prose) - measure("xx", size, Prose)
+		gap = space_w(measure, size)
 		merged = List.fold(
 			ws,
 			[],
@@ -188,6 +188,11 @@ BestsNote :: [].{
 		).out
 	}
 
+	# the room a space between two words takes, as the face lays a line out:
+	# what "x x" measures past two of "x"
+	space_w : Scene.Measure, F32 -> F32
+	space_w = |measure, size| measure("x x", size, Prose) - 2.0 * measure("x", size, Prose)
+
 	# a line's width: where its last run ends
 	width : List(Run) -> F32
 	width = |rs|
@@ -201,17 +206,20 @@ BestsNote :: [].{
 	# Nothing is cut: every word of the sentence is on some line.
 	wrap : Scene.Measure, Str, F32, F32 -> List(List(Run))
 	wrap = |measure, s, size, room| {
+		gap = space_w(measure, size)
 		done = List.fold(
 			words(s),
-			{ lines: [], cur: [] },
-			|acc, w|
+			{ lines: [], cur: [], w: 0.0 },
+			|acc, w| {
+				wd = measure(w.text, size, w.face)
 				if List.is_empty(acc.cur) {
-					{ ..acc, cur: [w] }
-				} else if width(runs(measure, List.append(acc.cur, w), size)) <= room {
-					{ ..acc, cur: List.append(acc.cur, w) }
+					{ ..acc, cur: [w], w: wd }
+				} else if acc.w + gap + wd <= room {
+					{ ..acc, cur: List.append(acc.cur, w), w: acc.w + gap + wd }
 				} else {
-					{ lines: List.append(acc.lines, acc.cur), cur: [w] }
-				},
+					{ lines: List.append(acc.lines, acc.cur), cur: [w], w: wd }
+				}
+			},
 		)
 		List.map(if (List.is_empty(done.cur)) done.lines else List.append(done.lines, done.cur), |l| runs(measure, l, size))
 	}
