@@ -87,10 +87,12 @@ setting): a ride outdoor or indoor, a run outdoor or on a treadmill (a VirtualRu
 treadmill run), a row on an erg or on the water, a swim in a pool or in open water. Name
 the setting after the sport: `stride pace-curve 30 Run treadmill --json`, `stride
 power-curve 90 Ride indoor --json`; `setting` in the payload says which every block read.
-Only pace thresholds split by setting (running and swimming each have a row per setting
-in `doctor`, such as `treadmill running`); a session whose setting has no threshold is
-scored against the other setting's, `rtss_cross_setting`, a low-confidence
-approximation. A row with `reason_code` `other_place`, or a curve with a `split_note`,
+Only pace thresholds split by setting: running and swimming have a row per pace
+population in `doctor` (`running` is road runs alone, `treadmill running` holds treadmill
+and virtual runs, `trail running` and `open water swimming` their own), the same
+populations every session is scored against. A session whose population has no threshold
+scores from its heart rate, and only one without heart rate is scored against the other
+setting's threshold, `rtss_cross_setting`, a low-confidence approximation. A row with `reason_code` `other_place`, or a curve with a `split_note`,
 means the window's sessions were all at the other setting: say so and read that curve,
 rather than telling the athlete they stopped training. An indoor ride and a row on the
 water store no speed best. Power has one FTP per sport indoors and out;
