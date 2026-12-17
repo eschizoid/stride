@@ -524,14 +524,10 @@ Shapes :: [].{
 	# whether any nav pill carries the health tab's gold dot
 	dotted : Ui.Model -> Bool
 	dotted = |m|
-		List.any(
-			List.map_with_index(m.nav, |_nv, i| i),
-			|i|
-				match Chrome.health_dot(m, i) {
-					Ok(_) => Bool.True
-					Err(_) => Bool.False
-				},
-		)
+		match Chrome.health_dot(m) {
+			Ok(_) => Bool.True
+			Err(_) => Bool.False
+		}
 
 	# ── the views and the checks ────────────────────────────────────────────
 	scene_of : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -814,7 +810,7 @@ expect {
 # never asks for harder efforts.
 expect {
 	fs = List.keep_if(Shapes.power_fixtures, |f| Str.starts_with(f.name, "indoor runner treadmill power") and f.model.view == 1)
-	advice = |f| Str.join_with((Curve.story(f.model, GateKit.measure)).advice, " ")
+	advice = |f| Str.join_with(List.map((Curve.story(f.model, GateKit.measure)).advice, |a| a.text), " ")
 	told = List.keep_if(fs, |f| !(Str.is_empty(advice(f))))
 	!(List.is_empty(told))
 		and List.all(told, |f| advice(f) == "These bests come from easy runs: the curve shows the pace your easy runs hold at each duration, not a limit.")
@@ -963,14 +959,14 @@ expect {
 	!(List.is_empty(swim)) and !(List.is_empty(gym)) and !(List.is_empty(walk))
 		and List.all(swim, |f| f.empty == Curve.unbested_note("Swim", 47, 300))
 		and List.all(gym, |f| f.empty == Curve.no_curve_text and Curve.title_text(f.model.curve_family) == "your best power and pace")
-		and List.all(walk, |f| Str.starts_with(head(f.model), "No walk behind these bests") and !(Str.contains((Curve.source_text(f.model.curve_family, f.model.units, f.model.curve_days, f.model.curve_info, Curve.model_bests(f.model))).text, "all-out")))
+		and List.all(walk, |f| Str.starts_with(head(f.model), "No walk behind these bests") and !(Str.contains(Str.join_with((Curve.note_of(f.model.curve_family, f.model.units, f.model.curve_days, f.model.curve_info, Curve.model_bests(f.model))).bullets, " "), "all-out")))
 }
 
 # The walker's and the beginner's power views, whose bests are easy efforts,
 # tell neither to go harder at any size where the advice fits.
 expect {
 	fs = List.keep_if(Shapes.power_fixtures, |f| Str.starts_with(f.name, "walker power") or Str.starts_with(f.name, "beginner power"))
-	advice = |f| Str.join_with((Curve.story(f.model, GateKit.measure)).advice, " ")
+	advice = |f| Str.join_with(List.map((Curve.story(f.model, GateKit.measure)).advice, |a| a.text), " ")
 	!(List.is_empty(fs))
 		and List.all(fs, |f| !(Str.contains(advice(f), "harder")) and !(Str.contains(advice(f), "all-out")) and !(Str.contains(advice(f), "Hard ")))
 		and List.any(fs, |f| Str.starts_with(advice(f), "These bests come from easy"))

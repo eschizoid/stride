@@ -1914,20 +1914,27 @@ helpers act on them, so a view does not keep a width of its own:
   (`Theme.tile_cell`), or keeps its most needed tiles: the form board its
   three numbers, the career page moving time and distance, the zones mode
   its two readings;
-- a card beside another stands under it on a Narrow view: the power view's
-  table under its chart, keeping the rows it has room for, the chart
-  keeping at least 150 points; the lifts tab's session card under its list,
-  the weeks and tonnage charts giving way;
+- a card beside another stands under it on a Narrow view: the lifts tab's
+  session card under its list, the weeks and tonnage charts giving way;
+- the power view lays out by the narrow-window rule C2 (docs/design.md,
+  rule 4): its lead sentence spans the content's width, whole, at the
+  lead's size, one step down the type ladder on a Narrow view
+  (`Theme.lead_size`); under it the chart and the bests card stand side by
+  side with their tops and bottoms level, or, on a Narrow view and where
+  the card's rows outrun it beside the chart, the chart over the card at
+  the content's width, the card as tall as its rows and the chart giving
+  up height down to 150 points; only then does the card scroll, a whole
+  row a wheel notch, its heading kept and the rows past either edge
+  counted there;
 - a row of labels under an axis names the ticks it has room for
   (`Chart.roomy`, from the left, or `Chart.roomy_right`, from the newest
   week), every other week on a Narrow weeks tab; the load mode writes the
   changes its chips have room for, and a value label with no room inside
   its region gives way (`Chart.value_texts`);
-- a long line wraps, or ends in three dots where its box holds fewer
-  lines: the power view's headline keeps three lines on a Narrow view, and
-  the plan's week load, the zones note, the career threshold note and the
-  power view's threshold source keep what their boxes hold; a title with
-  no room beside the chip row's controls gives way, and the plan drops its
+- a long line wraps, or, outside the power view, ends in three dots where
+  its box holds fewer lines: the plan's week load, the zones note and the
+  career threshold note keep what their boxes hold; a title with no room
+  beside the chip row's controls gives way, and the plan drops its
   weather column on a Narrow view.
 
 The label gate holds every view to its boxes at every size it judges,
@@ -2663,13 +2670,7 @@ moved, whole (`-25 %`), or the seconds a pace moved (`-10 s`, faster), teal
 for a gain, coral for a loss and `same` in grey when it rounds to nothing; a
 best only one window holds shows `-`.
 
-Under the table, one line on the threshold's source (the lines below),
-and with a usable fit the critical power or pace
-the window's 5 to 20-minute bests give (`Critical power 252 W, from your 5,
-10 and 20-minute bests.`). A source longer than the card has room for, as on
-a short window or beside the coach panel, keeps the lines that fit and ends
-the last in an ellipsis; the whole text is the command's own (the lines
-below). Under it, where the card has room, one sentence on what would lift the
+Under the table, in the muted ink, one sentence on what would lift the
 curve: where it fell most, the efforts that train that end (`Sprints and
 1-minute efforts would bring the left of the curve back up.`); with no fall,
 the longest duration with no best this window; with neither, that harder
@@ -2678,6 +2679,26 @@ windows, the sentence says what the curve shows instead and asks for no
 harder effort: `These bests come from easy walks: the curve shows the pace
 your easy walks hold at each duration, not a limit.`, or, with a duration
 that has no best, the session that puts one there.
+
+Under a hairline, the note on the threshold (`src/viz/BestsNote.roc`), in
+three levels that read apart. A status line in the bright ink behind a dot
+in the health tab's verdict colours: teal for a threshold that is set,
+gold for one that needs attention (none yet, a test due, an answer that
+could not be read), grey for a sport that uses none (`No threshold pace
+for walking`). Then at most two bullets in the muted ink: why, then what
+would set it, each the engine's sentence or the view's own split where the
+lines below join them, the first letter raised: `Best 20 minutes 96 W, with
+0:00 above zone 3 at most; an FTP needs 5:00 there in one of them.`, then
+the engine's `ftp_next`, ending in its marked test's command
+(`stride test <id> ftp20`). A command the engine marks with backticks, and a
+value (a time such as `6:40`, a number with its unit such as `96 W`), are
+drawn in the data face. A bullet left free takes the critical power or pace
+the window's 5 to 20-minute bests give with a usable fit (`Critical power
+252 W, from your 5, 10 and 20-minute bests.`), or what would set one. Last,
+in the faint ink, the data note: the engine's sentence on bests read between
+a sparse recording's samples (`bests_span_note`). No text in the card wears
+gold; the dot carries the attention. Nothing is cut: a card with no room for
+all its rows scrolls (Widths).
 
 The threshold is the engine's own, the number it scores with and `stride
 zones` reports for rides: `stride power-curve` names it as `ftp_w` (`stride
@@ -2688,11 +2709,11 @@ swim, critical swim speed through the fastest 400 m and a separate faster
 to a marked test in force, with `ftp_source` (`threshold_source`) saying
 which of the two set it. A test is due by the rule the tab has always used:
 the window's critical power fit (critical speed on a pace curve, from the
-same command) is not usable and no marked test is in force; the source line
-then reads in gold. A usable fit is one the engine published with W' between 5
+same command) is not usable and no marked test is in force; the note's dot
+then wears gold. A usable fit is one the engine published with W' between 5
 and 40 kJ (D' inside the sport's own band on a pace curve: 5-100 m swimming,
 50-400 m on foot, and an erg's speed fit standing with its power fit), and a marked test stays in force for the
-engine's 90 days. The bands are core Fit's, the rule the engine refuses a fit by, so the tab never shows a model the engine would not spend, and a fit's r2 never refuses it (ADR 0013). The engine also refuses a fit with a best more than 3% above its curve, which then reaches the tab as no fit. The lines:
+engine's 90 days. The bands are core Fit's, the rule the engine refuses a fit by, so the tab never shows a model the engine would not spend, and a fit's r2 never refuses it (ADR 0013). The engine also refuses a fit with a best more than 3% above its curve, which then reaches the tab as no fit. The lines the note is split from, its status the words before the dash and its bullets the rest:
 
 - due, naming what made the fit unusable: `Test due: your 5, 10 and
   20-minute bests of the last 90 days were not flat out - ride 20 minutes as

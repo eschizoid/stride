@@ -155,7 +155,7 @@ The full rule and its Theme roles are in [the Boxes section of the window's note
 
 **Enforced by** the label gate's `Labels.nested`, which judges every view the rule covers and is run by `just viz-test`.
 
-### 4. Layout follows the width, and text never shrinks
+### 4. Layout follows the width, and text keeps its size
 
 A view takes its layout from the width it is given, at the breakpoints defined in `Theme.width`:
 
@@ -165,15 +165,25 @@ A view takes its layout from the width it is given, at the breakpoints defined i
   - the tab bar shows icons only;
   - a row of cards stacks;
   - a table drops columns, least needed first;
-  - a long line wraps or ends in an ellipsis.
+  - a long line wraps, and outside a C2 view (below) may end in three dots where its box holds fewer lines.
 
-Text is drawn at the same size beside the coach panel as without it. The full list is in [Widths](viz.md#widths).
+**The type ladder.** Text is drawn at the sizes of `Theme.type_ladder`, in logical points: 30, 18, 16, 15, 14, 13, 12, 11 and 10. One size changes with the width: a view's lead sentence is 18 points from Half up and one fixed step down the ladder, 16, on a Narrow view (`Theme.lead_size`; the design canvas draws the same step as 24 to 22 px). The lead never shrinks further, and no other text shrinks to fit: every other size is the same beside the coach panel as without it. The full list is in [Widths](viz.md#widths).
+
+**C2: a lead over a chart and its card.** A view whose lead sentence stands over a chart with a card beside it, which today is the power view (the trace's splits column already shares its chart's top and height, and the weeks and career views keep their cards in a row above their charts), lays out as the canvas's NarrowWindow artboard, option C2:
+
+- the lead spans the content's full width, and is whole: it never ends in "…" or three dots;
+- the chart stands at the left and the card at the right, their top edges and their bottom edges level;
+- it reflows before it scrolls: on a Narrow view, or where the card's rows outrun its height beside the chart, the chart stands over the card, both at the content's width, the card as tall as its rows and the chart giving up height down to its floor;
+- only where that still does not fit does the card scroll, a whole row at a time, its heading kept and the rows past either edge counted there.
 
 **Enforced by:**
 
-- Theme's expects, which hold the breakpoints;
+- Theme's expects, which hold the breakpoints, the ladder's order and the lead's one step;
+- the power view's gate in `src/viz/GateCurve.roc`, which holds every fixture at every gate size in both faces to the lead at its size and whole, to the two arrangements, to no text ending in three dots, and to every row of the card being reachable;
 - the label gate, which judges every view at half the default window, at the narrowest panel share, at 100% and on a wide display;
 - `tools/viz-pane.sh` (`just viz-pane`), which checks that every view's wordmark measures the same beside the open panel as with the panel closed.
+
+The tab bar keeps every tab reachable at every width: the pills are the tabs in their order, inside the content's width and clear of each other, a click picks the pill under it, and the health tab's gold dot is drawn only on the health pill's top right corner. **Enforced by** the expect at the end of `src/viz/GateChrome.roc`, which sweeps every width from 400 to 1512 points beside the gate sizes, with the coach panel's flag off and on and the panel closed and open.
 
 ### 5. Two faces, compiled in
 
@@ -200,6 +210,18 @@ Every icon the window draws is a [Lucide](https://lucide.dev) icon (ISC licence,
 - the marks guard in `src/viz/Gate.roc`, under which a module draws a texture only through `Marks.icon!`, tinted by a Theme colour;
 - NavIcons' and Chrome's expects, which give every tab an icon file of its own;
 - `tools/package-viz.sh`, which carries every icon in every package and checks each one's hash.
+
+### 8. A threshold note is a status, bullets and a data note
+
+Under a card of bests, the threshold is said in three levels, as the canvas's BestsNote artboard draws it (`src/viz/BestsNote.roc`):
+
+- one status line in the bright ink, behind a dot in the health tab's verdict colour: teal for set, gold for needs attention, grey for not used;
+- at most two bullets in the muted ink: why, then what would set it. The words are the engine's and the view's own sentences, split where they join, never new ones. A command and a value are drawn in the data face;
+- last, only when the recording needs one, a data note in the faint ink.
+
+No text in the note wears gold: gold stays on the dot, so it still means "look here", as it does on the health tab.
+
+**Enforced by** BestsNote's expects, which hold the split, the faces and that wrapping keeps every word, and the power view's gate in `src/viz/GateCurve.roc`, which holds every fixture at every size in both faces to no gold text in the card, the status's dot in its tone's colour and at most two bullets.
 
 ## Reference designs
 
