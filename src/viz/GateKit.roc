@@ -489,6 +489,15 @@ GateKit :: [].{
 		List.map(seq(12), |d| "2026-11-${two(d)}"),
 	])
 
+	# a seeded start on the first of series_days, 89 days before the as-of
+	# day, so the seed still moves every day the series holds
+	young_seed : Db.Seed
+	young_seed = { seed: 50.0, first: "2026-08-15", age: 89 }
+
+	# the label Chrome.seed_note writes for young_seed
+	young_seed_label : Str
+	young_seed_label = "fitness and fatigue start at 50.0 on 2026-08-15, seeded from the history's first four weeks"
+
 	# Two shapes of series, alternating by athlete. A steady one holds form
 	# within a few points of zero, so the zero rule sits at the top of the
 	# load rug, and its biggest day is the day before the last, a bar that

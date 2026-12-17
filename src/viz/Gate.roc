@@ -475,3 +475,56 @@ expect {
 		and List.any(Ramp.owned({ ..base, filled: gate_filled }, GateKit.measure), |o| Str.contains(o.key, "includes 6 sessions scored from your usual effort or ratings"))
 		and !(List.any(Ramp.owned(base, GateKit.measure), |o| Str.contains(o.key, "usual effort") or Str.contains(o.key, "your ratings")))
 }
+
+# A seeded start (Chrome.seed_note) labels the load mode's note row while
+# the seed still moves its first drawn week, after the filled sessions'
+# note; a zero seed, or one older than the drawn weeks by 90 days, is not
+# labelled.
+expect {
+	base = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), view: 7, ramp_weeks: GateWeeks.ramp_weeks_of(0) }
+	young = { ..base, seed: GateKit.young_seed }
+	Ramp.seed_text(young) == GateKit.young_seed_label
+		and Ramp.note_text({ ..young, filled: gate_scaled }) == "includes 1 session scored from heart rate and your ratings - ${GateKit.young_seed_label}"
+		and Ramp.seed_text({ ..young, seed: { ..GateKit.young_seed, age: 200 } }) == ""
+		and Ramp.seed_text(base) == ""
+		and Ramp.seed_text({ ..young, ramp_weeks: [] }) == ""
+		and List.any(Ramp.owned(young, GateKit.measure), |o| Str.contains(o.key, GateKit.young_seed_label))
+		and !(List.any(Ramp.owned(base, GateKit.measure), |o| Str.contains(o.key, "seeded")))
+}
+
+# The log labels a seeded start on its caption, after the page's position,
+# while the seed still moves the oldest row on the page: scrolled back into
+# the seeded days it says so, and on the newest page of an older history it
+# does not.
+expect {
+	base = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), view: 3, data: GateKit.board_series(0), days: GateKit.series_days, day_notes: GateKit.day_notes_of(GateKit.first_athlete) }
+	young = { ..base, seed: GateKit.young_seed }
+	older = { ..base, seed: { ..GateKit.young_seed, age: 150 } }
+	Table.seed_text(young) == GateKit.young_seed_label
+		and Table.seed_text(older) == ""
+		and Table.seed_text({ ..older, cursor: 60 }) == GateKit.young_seed_label
+		and Table.seed_text(base) == ""
+		and Table.caption_text("days 66-90 of 90", "") == "days 66-90 of 90"
+		and Table.caption_text("days 66-90 of 90", GateKit.young_seed_label) == "days 66-90 of 90 - ${GateKit.young_seed_label}"
+		and List.any(Table.owned(young, GateKit.measure), |o| Str.contains(o.key, GateKit.young_seed_label))
+		and !(List.any(Table.owned(older, GateKit.measure), |o| Str.contains(o.key, "seeded")))
+}
+
+# The career view labels a seeded start on the fitness panel's note, after
+# the filled sessions' count, on a page whose fitness line holds the
+# history's first month; a page whose family began later, or a zero seed,
+# is not labelled.
+expect {
+	m = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), seed: GateKit.young_seed }
+	month = |fit| { month: "2026-08", load: 10, spine_v: 0, fit, partial: Bool.False }
+	page = |fit| { fam: "Ride", kind: Career.no_trend, rows: [month(fit), month(40)] }
+	label = "fitness starts on 2026-08-15, seeded from the history's first four weeks"
+	seeded = List.keep_if(GateCareer.career_models, |f| Str.contains(f.name, "career seeded with filled sessions"))
+	Career.seed_text(m, page(12)) == label
+		and Career.seed_text(m, page(0)) == label
+		and Career.seed_text(m, page(-1)) == ""
+		and Career.seed_text({ ..m, seed: { seed: 0.0, first: "", age: 0 } }, page(12)) == ""
+		and Career.note_text({ ..m, filled: gate_scaled }, { ..page(12), fam: "WeightTraining" }) == "includes 1 ${Career.sport_word("WeightTraining")} session scored from heart rate and your ratings - ${label}"
+		and List.any(seeded, |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, label)))
+		and !(List.any(List.keep_if(GateCareer.career_models, |f| !(Str.contains(f.name, "seeded"))), |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "seeded from"))))
+}

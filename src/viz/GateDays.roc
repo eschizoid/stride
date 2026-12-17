@@ -186,6 +186,7 @@ GateDays :: [].{
 							base = { ..GateKit.athlete_model(a, sz), view: 3, data: GateKit.board_series(k), days: GateKit.series_days, day_notes: GateKit.day_notes_of(a), table_head: List.map(Table.head_texts, |_t| Text.Prepared.stub) }
 							[
 								{ name: "${a.name} log at ${GateKit.size_name(sz)}", model: base },
+								{ name: "${a.name} log seeded at ${GateKit.size_name(sz)}", model: { ..base, seed: GateKit.young_seed } },
 								{ name: "${a.name} log scrolled with a day open at ${GateKit.size_name(sz)}", model: { ..base, cursor: 30, detail_day: "2026-10-13", detail: detail_lines(a) } },
 								{ name: "${a.name} log with a day loading at ${GateKit.size_name(sz)}", model: { ..base, detail_day: "2026-11-12", detail: [] } },
 							]

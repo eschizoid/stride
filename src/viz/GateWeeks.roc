@@ -148,6 +148,7 @@ GateWeeks :: [].{
 								{ name: "${a.name} ${mode} with gains alone at ${GateKit.size_name(sz)}", model: { ..base, ramp_weeks: signed_ramp(base.ramp_weeks, 1) } },
 								{ name: "${a.name} ${mode} with losses alone at ${GateKit.size_name(sz)}", model: { ..base, ramp_weeks: signed_ramp(base.ramp_weeks, -1) } },
 								{ name: "${a.name} ${mode} with filled sessions at ${GateKit.size_name(sz)}", model: { ..base, filled: GateKit.filled_of(a) } },
+								{ name: "${a.name} ${mode} seeded with filled sessions at ${GateKit.size_name(sz)}", model: { ..base, filled: GateKit.filled_of(a), seed: GateKit.young_seed } },
 							]
 						},
 					),

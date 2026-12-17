@@ -77,3 +77,7 @@ already established when the history began.
   start together on every run, so nothing goes stale.
 - The two-thirds cut is a judgment between two readings, stated here and pinned by expects in
   `src/cli/Fitness.roc`. Moving it is a change to this decision.
+
+## Update, 2026-12-16: every surface near a seeded start labels it
+
+Point 4's rule reaches every surface that shows fitness, fatigue or form. `compare`, `review`, `events` and `project` carry `fitness_start` as `summary` does, and their human screens print the same sentence while the seed still moves the earliest number they show: the prior window's closing fitness, the fitness carried into the week, and the baseline a projection walks from. In the window, the weeks tab's load mode and the day tab's log label it by their earliest day shown, as the form board labels it by today. The career view draws every month from the first, so it labels a seeded start for as long as the history has one, on a page whose fitness line holds the history's first month. The rule is one in each app: `RenderFitness.seeded_note` in the engine and `Chrome.seed_note` in the window, each under 90 days from the history's first day.

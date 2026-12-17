@@ -959,6 +959,24 @@ Career :: [].{
 		Chrome.filled_note(mine, if (!(Theme.full(model.win.w))) "" else page_word(cur))
 	}
 
+	# The label of a seeded start (ADR 0029, Db.load_seed!) on a page whose
+	# fitness line holds a value in the history's first month, as the line
+	# of a family that carried load in the opening does. The career draws
+	# every month from the first, so the label stays while the history is
+	# seeded. A start from zero, or a page whose family began later, writes
+	# none.
+	seed_text : Ui.Model, Db.CareerSpine -> Str
+	seed_text = |model, cur|
+		match List.first(cur.rows) {
+			Ok(r) if model.seed.seed > 0.0 and r.fit >= 0 => "fitness starts on ${model.seed.first}, seeded from the history's first four weeks"
+			_ => ""
+		}
+
+	# the fitness panel's note: the filled sessions' count and the seeded
+	# start's label, each when it has something to say
+	note_text : Ui.Model, Db.CareerSpine -> Str
+	note_text = |model, cur| Str.join_with(List.keep_if([filled_text(model, cur), seed_text(model, cur)], |t| t != ""), " - ")
+
 	# one month's slot on the axis
 	slot : Geom -> F32
 	slot = |g| g.plot_w / g.shown
@@ -1835,21 +1853,22 @@ Career :: [].{
 		# panel, where its line would be
 		# cut to the plot's width with three dots where it runs past it
 		unscored = if (g.has_fit and !(g.scored)) [fix(Scene.data(cut_to(measure, unscored_text(g.cur.fam), 12.0, g.plot_w), 12.0, ink_muted), g.plot_l, g.line_top + 6.0, Left, card)] else []
-		# a fitness line that carries sessions whose load the engine
-		# approximated says how many: after the panel's title, else at
-		# the title row's right end, else at the hours title row's right end,
-		# the first of them clear of the line's dots. On a window narrower
-		# than the smallest, where the line's peak may rise into the fitness
-		# title's row, it is cut with three dots to the room after the hours
+		# The fitness panel's note (note_text): the count of sessions whose
+		# load the engine approximated and the seeded start's label. It sits
+		# after the panel's title, else at the title row's right end, else at
+		# the hours title row's right end, the first of them clear of the
+		# line's dots, cut with three dots to the room after the title. On a
+		# window narrower than the smallest, where the line's peak may rise
+		# into the fitness title's row, it is cut to the room after the hours
 		# panel's title and sits there, else after the fitness title.
 		filled =
-			if filled_text(model, g.cur) == "" {
+			if note_text(model, g.cur) == "" {
 				[]
 			} else {
 				title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
 				hours_end = g.plot_l + measure(hours_title, 13.0, Prose) + 16.0
 				narrow = !(Theme.full(win_w))
-				ft = if (narrow) cut_to(measure, filled_text(model, g.cur), 11.0, g.plot_l + g.plot_w - hours_end) else filled_text(model, g.cur)
+				ft = cut_to(measure, note_text(model, g.cur), 11.0, g.plot_l + g.plot_w - (if (narrow) hours_end else title_end))
 				spots = if (narrow) [{ x: hours_end, y: g.titles.hours + 2.0, align: Left }, { x: title_end, y: g.titles.fit + 2.0, align: Left }] else [{ x: title_end, y: g.titles.fit + 2.0, align: Left }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.hours + 2.0, align: Right }]
 				[Scene.kept(measure, Scene.data(ft, 11.0, ink_faint), spots, prio_note, card)]
 			}

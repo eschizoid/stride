@@ -594,7 +594,7 @@ jobs:
             if [ "$1" = beginner ]; then
               command cp -R shapes-homes/beginner pane-home || { echo "the beginner's home did not copy for the pane check"; return 1; }
             fi
-            xvfb-run -n "$2" -s '-screen 0 1920x1080x24' bash tools/viz-shapes.sh ./stage/stride-app/stride-app shapes-homes shapes-captures 0,1,6,7,8,9,14,15 "$1" ||
+            xvfb-run -n "$2" -s '-screen 0 1920x1080x24' bash tools/viz-shapes.sh ./stage/stride-app/stride-app shapes-homes shapes-captures 0,1,3,4,6,7,8,9,14,15 "$1" ||
               { echo "a view of the $1 athlete did not capture"; return 1; }
             echo "the $1 athlete built in $((t1 - t0)) s and captured in $(($(date +%s) - t1)) s"
           }
