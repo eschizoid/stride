@@ -111,7 +111,7 @@ GateCurve :: [].{
 	reasoned : Ui.Model -> Ui.Model
 	reasoned = |m| {
 		pace = Str.starts_with(m.curve_family, "pace:")
-		why = if (pace) "best 20 minutes 6:40 /km, with 0:00 above zone 3 at most; a threshold pace needs 5:00 there in one of them" else "best 20 minutes 108 W, with 0:10 above zone 3 at most; an FTP needs 5:00 there in one of them"
+		why = if (pace) "best 20 minutes 6:40 ${Curve.col_unit("pace:Run", Metric)}, with 0:00 above zone 3 at most; a threshold pace needs 5:00 there in one of them" else "best 20 minutes 108 W, with 0:10 above zone 3 at most; an FTP needs 5:00 there in one of them"
 		next = if (pace) "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> 5k`" else "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"
 		span = if (pace) "Read between a sparse recording's samples: the 5-minute best over 5:13, the 10-minute best over 10:06, the 20-minute best over 20:17 of moving time." else ""
 		{ ..m, curve_info: { ..m.curve_info, thr: 0.0, why, next, easy_only: Bool.True, span_note: span, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True } } }

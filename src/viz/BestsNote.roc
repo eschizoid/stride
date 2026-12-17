@@ -98,10 +98,14 @@ BestsNote :: [].{
 		if (s == "" or Str.ends_with(s, "`") or Str.ends_with(s, ".") or Str.ends_with(s, "?") or Str.ends_with(s, "!")) up else "${up}."
 	}
 
-	# the units a value's number carries in the engine's and the view's
-	# sentences, read with any stop after them
-	units : List(Str)
-	units = ["W", "/km", "/mi", "/500m", "/100m", "/100yd", "%", "bpm"]
+	# a unit a value's number carries in the engine's and the view's
+	# sentences, read with any stop after it: watts, a percent, beats a
+	# minute, or a pace's distance after its slash
+	unit : Str -> Bool
+	unit = |t| {
+		b = bare(t)
+		b == "W" or b == "%" or b == "bpm" or (Str.starts_with(b, "/") and Str.count_utf8_bytes(b) > 1)
+	}
 
 	bare : Str -> Str
 	bare = |t| Str.drop_suffix(Str.drop_suffix(Str.drop_suffix(Str.drop_suffix(t, ","), "."), ";"), ":")
@@ -135,7 +139,7 @@ BestsNote :: [].{
 					if i % 2 == 1 {
 						if (List.is_empty(toks)) [] else [{ text: Str.join_with(toks, " "), face: Data }]
 					} else {
-						unit_at = |k| (List.get(toks, k)).map_ok(|n| List.contains(units, bare(n))) ?? Bool.False
+						unit_at = |k| (List.get(toks, k)).map_ok(unit) ?? Bool.False
 						joined = List.fold_with_index(
 							toks,
 							{ out: [], skip: Bool.False },
@@ -266,9 +270,9 @@ expect BestsNote.sentence("one 20-minute effort sets it, or a marked test: `stri
 # a command between backticks is one data word; a clock, a value and its
 # unit are data; a duration's number and a date stay prose
 expect {
-	ws = BestsNote.words("Best 20 minutes 6:40 /km, with 0:00 above zone 3 at most, 96 W; a marked test: `stride test <id> 5k`")
+	ws = BestsNote.words("Best 20 minutes 6:40 /mi, with 0:00 above zone 3 at most, 96 W; a marked test: `stride test <id> 5k`")
 	data = List.map(List.keep_if(ws, |w| w.face == Data), |w| w.text)
-	data == ["6:40 /km,", "0:00", "96 W;", "stride test <id> 5k"]
+	data == ["6:40 /mi,", "0:00", "96 W;", "stride test <id> 5k"]
 		and List.any(ws, |w| w.text == "20" and w.face == Prose)
 		and (List.map(BestsNote.words("set on 10-27"), |w| w.face)) == [Prose, Prose, Prose]
 }
@@ -279,7 +283,7 @@ expect {
 # the status's dot first
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
-	s = "Best 20 minutes 6:40 /km, with 0:00 above zone 3 at most; a threshold pace needs 5:00 there in one of them"
+	s = "Best 20 minutes 6:40 /mi, with 0:00 above zone 3 at most; a threshold pace needs 5:00 there in one of them"
 	whole = |room| {
 		ls = BestsNote.wrap(m, s, 13.0, room)
 		back = Str.join_with(List.map(ls, |l| Str.join_with(List.map(l, |r| r.text), " ")), " ")
