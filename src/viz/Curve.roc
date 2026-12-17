@@ -592,15 +592,17 @@ Curve :: [].{
 	#   chart_least_w beside the card and the card's rows all fit its height;
 	# - stacked, the chart over the bests card, both the content's width:
 	#   on a Narrow view, or where the card's rows outrun its height beside
-	#   the chart and fit it under the chart with the chart at its least:
-	#   chart_least, or the height its key's rows and a plot of plot_least
-	#   take (chart_need) where that is more. The card is as tall as its rows
-	#   and the chart takes the rest.
+	#   the chart and fit it under the chart with the chart at its least.
+	#   The card is as tall as its rows and the chart takes the rest. The
+	#   chart's least is chart_least, less where the card would keep under
+	#   card_least, but never less than its key's rows and a plot of
+	#   plot_least take (chart_need).
 	#
 	# Only where neither holds does the card scroll: its heading and column
 	# names stay, and its rows below them show from the athlete's offset
 	# (Ui.Model's bests_off), a whole row at a time, with the rows above and
-	# below counted at its edges (Scroll).
+	# below counted at its edges (Scroll) where a row fits between the
+	# counts, and the scrollbar alone where it does not.
 	#
 	# The card's rows under its column names: the table's, one per rung;
 	# the curve's line, what would lift it, in the muted ink; a hairline;
@@ -625,7 +627,7 @@ Curve :: [].{
 
 	# where the card's rows scroll: the first shown, how many show, how many
 	# there are, and the strip they show in
-	Shown : { off : U64, shown : U64, total : U64, at : { x : F32, top : F32, bottom : F32, hint_x : F32 } }
+	Shown : { off : U64, shown : U64, total : U64, hinted : Bool, at : { x : F32, top : F32, bottom : F32, hint_x : F32 } }
 
 	Story : {
 		head : List(Str),
@@ -716,7 +718,13 @@ Curve :: [].{
 	# the least height the plot keeps inside the chart's card, so its scale
 	# names two steps apart
 	plot_least : F32
-	plot_least = 60.0
+	plot_least = 40.0
+
+	# the least the stacked bests card keeps, which the chart gives way to
+	# down to chart_need: its heading, a row, the counts at its edges and
+	# its foot
+	card_least : F32
+	card_least = card_head + 2.0 * hint_h + table_pitch + card_foot
 
 	chart_least_w : F32
 	chart_least_w = 240.0
@@ -811,7 +819,7 @@ Curve :: [].{
 		pair_w = content - side_w - cards_gap
 		key_pair = if (Theme.narrow(win.w)) [] else key_of(measure, curve, days, bs, thr, left + inset, left + pair_w - inset, top + 14.0)
 		key_stack = key_of(measure, curve, days, bs, thr, left + inset, right - inset, top + 14.0)
-		chart_low = F32.max(chart_least, chart_need(key_stack, top))
+		chart_low = F32.max(chart_need(key_stack, top), F32.min(chart_least, bottom - top - cards_gap - card_least))
 		wide = !(Theme.narrow(win.w)) and pair_w >= chart_least_w and bottom - top >= chart_need(key_pair, top)
 		# each arrangement's rows laid out only where it is weighed
 		beside = if (wide) card_rows(measure, bs, advice, said, side_w - 2.0 * inset) else []
@@ -834,12 +842,15 @@ Curve :: [].{
 		body_top = head_y + table_pitch
 		room_all = side.y + side.h - card_foot - body_top
 		fits = Scroll.px_total(heights) <= room_all
-		last = if (fits) 0 else Scroll.last_offset(heights, room_all - 2.0 * hint_h)
+		# a card with no room for a row between the counts keeps the scrollbar
+		# as its only cue
+		hinted = room_all - 2.0 * hint_h >= table_pitch
+		last = if (fits) 0 else Scroll.last_offset(heights, if (hinted) room_all - 2.0 * hint_h else room_all)
 		off = if (fits) 0 else U64.min(model.bests_off, last)
-		strip_top = if (off > 0) body_top + hint_h else body_top
-		room = if (fits) room_all else if (off > 0) room_all - 2.0 * hint_h else room_all - hint_h
+		strip_top = if (off > 0 and hinted) body_top + hint_h else body_top
+		room = if (fits or !hinted) room_all else if (off > 0) room_all - 2.0 * hint_h else room_all - hint_h
 		shown = if (fits) List.len(ls) else Scroll.shown(heights, off, room)
-		scroll = { off, shown, total: List.len(ls), at: { x: side.x + side.w - 6.0 - Theme.scroll_w, top: strip_top, bottom: strip_top + room, hint_x: side.x + inset } }
+		scroll = { off, shown, total: List.len(ls), hinted, at: { x: side.x + side.w - 6.0 - Theme.scroll_w, top: strip_top, bottom: strip_top + room, hint_x: side.x + inset } }
 		placed = (
 			List.fold(
 				List.take_first(List.drop_first(ls, off), shown),
@@ -1167,7 +1178,7 @@ Curve :: [].{
 		advice = List.map(s.advice, |l| fix(Scene.prose(l.text, note_size, muted), side.x + inset, l.y, Left, side))
 		# the note's runs, each in its face, at its place on its row
 		note = List.join(List.map(s.note, |n| List.map(n.row.texts, |t| fix({ text: t.text, size: t.size, color: t.color, face: t.face, prep: Fresh }, side.x + inset + t.x, n.y + t.dy, Left, side))))
-		hints = Scroll.hints(measure, s.scroll.at, s.scroll.off, s.scroll.shown, s.scroll.total, side)
+		hints = if (s.scroll.hinted) Scroll.hints(measure, s.scroll.at, s.scroll.off, s.scroll.shown, s.scroll.total, side) else []
 		List.join([head, legend, ticks, xs, cap, title, loading, heads, rows, advice, note, hints, points])
 	}
 
