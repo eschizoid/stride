@@ -11991,10 +11991,30 @@ b_migration! = |ctx| {
 	mid_doc = strjq!(mid_ctx, ["doctor"], "[.data.fitness_start.start, (.data.fitness_start.seed * 10 | round)] | map(tostring) | join(\"/\")")
 	mid_doc_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' doctor 2>&1"))
 	check!("...and doctor carries the seed and prints where fitness started (${mid_doc})", mid_doc == "seeded/500" and Str.contains(mid_doc_text, "fitness start: at 50.0 on "))?
+	# compare, review, events and project show fitness from the seeded weeks
+	# too: each carries the start in its payload and names the seed under
+	# its screen
+	seed_says = |text| Str.contains(text, "fitness and fatigue start at 50.0 on ")
+	mid_start = ".data.fitness_start | [.start, (.seed * 10 | round)] | map(tostring) | join(\"/\")"
+	mid_cmp = strjq!(mid_ctx, ["compare", "week"], mid_start)
+	mid_cmp_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' compare week 2>&1"))
+	check!("...and compare carries the seed and names it under its windows (${mid_cmp})", mid_cmp == "seeded/500" and seed_says(mid_cmp_text))?
+	mid_rev = strjq!(mid_ctx, ["review"], mid_start)
+	mid_rev_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' review 2>&1"))
+	check!("...and review carries the seed and names it under the week (${mid_rev})", mid_rev == "seeded/500" and seed_says(mid_rev_text))?
+	_ = stride!(ctx.bin, mid_ctx.home, ["event", "add", ten_days_out!(mid_ctx), "seeded race"])
+	mid_ev = strjq!(mid_ctx, ["events"], mid_start)
+	mid_ev_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' events 2>&1"))
+	check!("...and events carries the seed and names it under the projections (${mid_ev})", mid_ev == "seeded/500" and seed_says(mid_ev_text))?
+	mid_proj = strjq!(mid_ctx, ["project", ten_days_out!(mid_ctx)], mid_start)
+	mid_proj_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' project ${ten_days_out!(mid_ctx)} 2>&1"))
+	check!("...and project carries the seed and names it under the projection (${mid_proj})", mid_proj == "seeded/500" and seed_says(mid_proj_text))?
 	_ = sql!(mid_db, "UPDATE activities SET moving_time = 600 + (id - 9950) * 120; DELETE FROM activity_metrics;")
 	_ = stride!(ctx.bin, mid_ctx.home, ["analyze"])
 	rising = strjq!(mid_ctx, ["summary"], "[.data.fitness_start.start, .data.fitness_start.seed] | map(tostring) | join(\"/\")")
 	check!("the same hours rising from nothing start from zero (${rising})", rising == "zero_rising/0" and Str.trim(sql!(mid_db, "SELECT start || '/' || seed FROM load_start;")) == "zero_rising/0.0")?
+	rising_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' compare week 2>&1; HOME='${mid_ctx.home}' '${ctx.bin}' review 2>&1; HOME='${mid_ctx.home}' '${ctx.bin}' events 2>&1"))
+	check!("...and compare, review and events name no seed for it", !(Str.contains(rising_text, "seeded from")) and Str.contains(rising_text, "fitness"))?
 	_ = sh!("rm -rf '${mid_ctx.home}'")
 	# v51 adds each session's maximum heart rate to the activity mirror: a v50
 	# database gains the column, its rows keep every other field, and NULL there

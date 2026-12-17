@@ -19,7 +19,8 @@ commands.json	commands,flags,universal_error_codes	commands,flags,universal_erro
 commands.json	example,name,required	example,name,required	-	properties.commands.items.properties.args.items
 compare.json	ctl,easy_pct,hard_min,has_data,polarization_known,sessions,tss,unscored_sessions	ctl,easy_pct,hard_min,has_data,polarization_known,sessions,tss,unscored_sessions	doc	properties.current
 compare.json	ctl,easy_pct,hard_min,has_data,polarization_known,sessions,tss,unscored_sessions	ctl,easy_pct,hard_min,has_data,polarization_known,sessions,tss,unscored_sessions	doc	properties.prior
-compare.json	current,period,prior,window_label	current,period,prior,window_label	doc	$
+compare.json	current,fitness_start,period,prior,window_label	current,fitness_start,period,prior,window_label	doc	$
+compare.json	early_load,first_date,late_load,opening_date,seed,start	early_load,first_date,late_load,opening_date,seed,start	-	properties.fitness_start
 complete.json	activity,completed_session,detected_known,detected_mean_dur_s,detected_mean_watts,detected_reps,dropped_substitute,exec_known,exec_reason,hr_in_s,hr_mean,hr_over_s,hr_under_s,pace_actual_s,pace_basis,pace_pct,pace_reps,pace_reps_delta,released_substitute_of,replaced_activity,reps_delta,rest,rpe_actual,rpe_known,target_dist_m,target_dur_s,target_hr_hi,target_hr_lo,target_kind,target_known,target_literal,target_pace_s,target_pace_unit,target_reps,target_rpe,target_watts,target_zone,watts_pct,zone_above_s,zone_below_s,zone_in_s	completed_session,dropped_substitute,replaced_activity	doc	$
 config.json	key,redacted,value	key,value	doc	$
 config_list.json	key,redacted,status	key,redacted,status	-	properties.keys.items
@@ -51,8 +52,9 @@ event_add.json	days_away,event_date,id,name	days_away,event_date,id,name	doc	$
 event_remove.json	removed	removed	-	$
 events.json	atl,ctl,date,known,tsb	atl,ctl,date,known,tsb	doc	properties.events.items.properties.plan_end
 events.json	atl,ctl,days_away,event_date,id,load_sources,name,plan_end,planned_in_window,sessions_projected,tsb,unprojected	atl,ctl,days_away,event_date,id,load_sources,name,plan_end,planned_in_window,sessions_projected,tsb,unprojected	doc	properties.events.items
-events.json	baseline_known,events,ftp_known,projected_from	baseline_known,events,ftp_known,projected_from	doc	$
+events.json	baseline_known,events,fitness_start,ftp_known,projected_from	baseline_known,events,fitness_start,ftp_known,projected_from	doc	$
 events.json	date,reason,target_literal	date,reason,target_literal	-	properties.events.items.properties.unprojected.items
+events.json	early_load,first_date,late_load,opening_date,seed,start	early_load,first_date,late_load,opening_date,seed,start	-	properties.fitness_start
 events.json	estimate,habit,none,rest,target	estimate,habit,none,rest,target	doc	properties.events.items.properties.load_sources
 import.json	imported,skipped	imported,skipped	doc	$
 init.json	initialized	initialized	-	$
@@ -84,11 +86,12 @@ power_curve.json	indoor,outdoor,set_by,unknown	indoor,outdoor,set_by,unknown	doc
 progress.json	anchor_date,anchor_scored,groups	anchor_date,anchor_scored,groups	doc	$
 progress.json	avg_hr,avg_hr_scored,date,decoupling_known,decoupling_pct,distance_m,moving_time,np_w,output_kj,rpe,score,sport,tss	avg_hr,date,decoupling_known,decoupling_pct,distance_m,moving_time,np_w,output_kj,rpe,score,sport,tss	-	properties.groups.items.properties.sessions.items
 progress.json	grouped_by,hidden,hidden_lens,hidden_scope,lens,name,sessions	grouped_by,hidden,hidden_lens,hidden_scope,lens,name,sessions	doc	properties.groups.items
-project.json	atl,baseline_known,ctl,days_away,forecast_check,ftp_known,hypothetical,load_sources,plan_source,projected_from,series,sessions_considered,sessions_projected,target_date,tsb,unprojected	atl,baseline_known,ctl,days_away,forecast_check,ftp_known,hypothetical,load_sources,plan_source,projected_from,series,sessions_considered,sessions_projected,target_date,tsb,unprojected	doc	$
+project.json	atl,baseline_known,ctl,days_away,fitness_start,forecast_check,ftp_known,hypothetical,load_sources,plan_source,projected_from,series,sessions_considered,sessions_projected,target_date,tsb,unprojected	atl,baseline_known,ctl,days_away,fitness_start,forecast_check,ftp_known,hypothetical,load_sources,plan_source,projected_from,series,sessions_considered,sessions_projected,target_date,tsb,unprojected	doc	$
 project.json	atl,ctl,date,load,load_known,load_source,tsb	atl,ctl,date,load,load_known,load_source,tsb	doc	properties.series.items
 project.json	date,dur_s,reps,target_kind,target_literal,watts	date,dur_s,reps,target_kind,target_literal,watts	doc	properties.hypothetical.items
 project.json	date,reason,target_literal	date,reason,target_literal	doc	properties.unprojected.items
 project.json	days_out,fatigue_bias,fatigue_mae,fatigue_max,fatigue_unchanged_mae,fitness_bias,fitness_mae,fitness_max,fitness_unchanged_mae,form_bias,form_mae,form_max,form_unchanged_mae,known,last_base,load_sources,weeks_checked	days_out,fatigue_bias,fatigue_mae,fatigue_max,fatigue_unchanged_mae,fitness_bias,fitness_mae,fitness_max,fitness_unchanged_mae,form_bias,form_mae,form_max,form_unchanged_mae,known,last_base,load_sources,weeks_checked	doc	properties.forecast_check.properties.horizons.items
+project.json	early_load,first_date,late_load,opening_date,seed,start	early_load,first_date,late_load,opening_date,seed,start	-	properties.fitness_start
 project.json	estimate,habit,none,rest,target	estimate,habit,none,rest,target	doc	properties.forecast_check.properties.horizons.items.properties.load_sources
 project.json	estimate,habit,none,rest,target	estimate,habit,none,rest,target	doc	properties.load_sources
 project.json	horizons,problem,ran,weeks	horizons,problem,ran,weeks	doc	properties.forecast_check
@@ -105,9 +108,10 @@ review.json	atl,ctl,day,known,tsb	atl,ctl,day,known,tsb	doc	properties.fitness.p
 review.json	atl,ctl,day,known,tsb	atl,ctl,day,known,tsb	doc	properties.fitness.properties.start
 review.json	awaiting_rating,sessions,with_sets,without_sets	awaiting_rating,sessions,with_sets,without_sets	doc	properties.strength
 review.json	completed_activity_id,detail,execution,id,planned_load,planned_load_known,session_type,skipped_reason,status,substitute_activity_id,target_date,unprojected_reason	completed_activity_id,detail,execution,id,planned_load,planned_load_known,session_type,skipped_reason,status,substitute_activity_id,target_date,unprojected_reason	doc	properties.sessions.items
-review.json	days,fitness,in_progress,intensity,load,sessions,sports,strength,unplanned,week_end,week_start	days,fitness,in_progress,intensity,load,sessions,sports,strength,unplanned,week_end,week_start	doc	$
+review.json	days,fitness,fitness_start,in_progress,intensity,load,sessions,sports,strength,unplanned,week_end,week_start	days,fitness,fitness_start,in_progress,intensity,load,sessions,sports,strength,unplanned,week_end,week_start	doc	$
 review.json	detected_known,detected_mean_dur_s,detected_mean_watts,detected_reps,exec_known,exec_reason,hr_in_s,hr_mean,hr_over_s,hr_under_s,pace_actual_s,pace_basis,pace_pct,pace_reps,pace_reps_delta,reps_delta,rpe_actual,rpe_known,target_dist_m,target_dur_s,target_hr_hi,target_hr_lo,target_kind,target_known,target_literal,target_pace_s,target_pace_unit,target_reps,target_rpe,target_watts,target_zone,watts_pct,zone_above_s,zone_below_s,zone_in_s	detected_known,detected_mean_dur_s,detected_mean_watts,detected_reps,exec_known,exec_reason,hr_in_s,hr_mean,hr_over_s,hr_under_s,pace_actual_s,pace_basis,pace_pct,pace_reps,pace_reps_delta,reps_delta,rpe_actual,rpe_known,target_dist_m,target_dur_s,target_hr_hi,target_hr_lo,target_kind,target_known,target_literal,target_pace_s,target_pace_unit,target_reps,target_rpe,target_watts,target_zone,watts_pct,zone_above_s,zone_below_s,zone_in_s	-	properties.sessions.items.properties.execution
 review.json	distance_m,family,load,moving_time,sessions,unscored_sessions	distance_m,family,load,moving_time,sessions,unscored_sessions	doc	properties.sports.items
+review.json	early_load,first_date,late_load,opening_date,seed,start	early_load,first_date,late_load,opening_date,seed,start	-	properties.fitness_start
 review.json	easy_pct,easy_s,hard_days,hard_pct,hard_s,hard_spacing_known,hard_spacing_median_days,moderate_pct,moderate_s,polarization_known	easy_pct,easy_s,hard_days,hard_pct,hard_s,hard_spacing_known,hard_spacing_median_days,moderate_pct,moderate_s,polarization_known	-	properties.intensity
 review.json	end,start	end,start	doc	properties.fitness
 season.json	blocks,gap_weeks,months	blocks,gap_weeks,months	doc	$

@@ -224,7 +224,14 @@ Report :: [].{
 						ctl,
 						has_data: w.sessions > 0 or ctl > 0.0,
 					}
-					Output.out!({ period, window_label: label, current: block(cur, cur_ctl), prior: block(pri, pri_ctl) }, RenderActivity.compare_screen)
+					# where fitness and fatigue started (ADR 0029), labelled under the
+					# screen while the seed moves the prior window's closing fitness
+					start = Analyze.load_start!(path)?
+					note = RenderFitness.seeded_note_on(start, anchor - days)
+					Output.out!(
+						{ period, window_label: label, current: block(cur, cur_ctl), prior: block(pri, pri_ctl), fitness_start: start },
+						|p| RenderFitness.with_note(RenderActivity.compare_screen({ period: p.period, window_label: p.window_label, current: p.current, prior: p.prior }), note),
+					)
 				}
 			}
 		}
@@ -1529,11 +1536,7 @@ Report :: [].{
 			Render.reverse_list(days_known),
 			|r, d| { day: r.day, sessions: (count_of(r.day)).n, unscored_sessions: (count_of(r.day)).u, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, fitness_start: start.start, families: Dict.get(by_day, d).ok_or([]) },
 		)
-		since_start = match Dates.usable_date_days(start.first_date) {
-			Ok(first) => lo - first
-			Err(_) => 0
-		}
-		note = RenderFitness.seeded_note(start, since_start)
+		note = RenderFitness.seeded_note_on(start, lo)
 		# an empty series is a sentence rather than a header row: `analyze`
 		# builds daily_load from the activities on record, and with none on
 		# record the first run is what is missing. A zero-day window is empty
