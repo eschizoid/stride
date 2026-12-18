@@ -174,7 +174,7 @@ A view takes its layout from the width it is given, at the breakpoints defined i
 - the lead spans the content's full width, and is whole: it never ends in "…" or three dots;
 - the chart stands at the left and the card at the right, their top edges and their bottom edges level, wherever the chart keeps its least width beside the card (`Curve.chart_least_w`), the views' share beside the coach panel at the default split included. The card is as wide as its table needs, and widens where that lets its rows fit: the chart gives up width and height first;
 - only where the chart cannot keep that width beside the card does the chart stand over the card, both at the content's width, the card as tall as its rows and the chart giving up height down to its floor;
-- a card whose rows still outrun it keeps the note right under its table and the curve's line after it, so the note's status shows first, and then scrolls, a whole row at a time, its heading kept and the rows past either edge counted there.
+- a card whose rows still outrun it keeps the note right under its table and the curve's line after it, so the note's status shows first, and then scrolls, a whole row at a time, its heading kept, a scrollbar at its edge and the rows it hides counted on its title row.
 
 **Enforced by:**
 

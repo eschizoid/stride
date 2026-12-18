@@ -1930,9 +1930,8 @@ helpers act on them, so a view does not keep a width of its own:
   its heading and a row (`Curve.card_least`), but never below what its
   key's rows and a plot need (`Curve.chart_need`); a card whose rows still
   outrun it keeps the note under its table and the curve's line after it,
-  then scrolls, a whole row a wheel notch, its heading kept and the rows
-  past either edge counted there, or the scrollbar alone where no row fits
-  between the counts;
+  then scrolls, a whole row a wheel notch, its heading kept, a scrollbar
+  at its edge and the rows it hides counted on its title row;
 - a row of labels under an axis names the ticks it has room for
   (`Chart.roomy`, from the left, or `Chart.roomy_right`, from the newest
   week), every other week on a Narrow weeks tab; the load mode writes the
