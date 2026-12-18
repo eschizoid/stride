@@ -588,8 +588,9 @@ Curve :: [].{
 	# - side by side, the chart at the left and the bests card at the right,
 	#   their tops and their bottoms level, both down to the hint row. The
 	#   bests card is as wide as its table needs and at least side_share of
-	#   the content, at most side_most. This holds wherever the chart keeps
-	#   chart_least_w beside the card and the card's rows all fit its height;
+	#   the content, at most side_most, and widens to side_most where that
+	#   lets its rows fit. This holds wherever the chart keeps chart_least_w
+	#   beside the card and the card's rows all fit its height;
 	# - stacked, the chart over the bests card, both the content's width:
 	#   on a Narrow view, or where the card's rows outrun its height beside
 	#   the chart and fit it under the chart with the chart at its least.
@@ -807,23 +808,33 @@ Curve :: [].{
 		prev_w = widest(List.append(List.map(rows0, |r| r.prev), col_head(curve, units, "before")))
 		chg_w = widest(List.append(List.map(rows0, |r| r.change.text), "change"))
 		need = 2.0 * inset + name_w + now_w + prev_w + chg_w + 3.0 * col_gap
-		side_w = F32.max(need, F32.min(side_most, content * side_share))
+		side_w0 = F32.max(need, F32.min(side_most, content * side_share))
 		said = note_of(curve, units, days, model.curve_info, bs)
 		advice = split_advice(curve, units, days, bs, model.curve_info)
-		# side by side where the chart keeps its width and the card its rows,
-		# else stacked where the rows fit under the chart, else side by side
-		# from Half up and stacked on a Narrow view, the card scrolling
 		# the key across either chart card, whose rows the chart's least height
 		# holds over its plot (chart_need)
 		thr = threshold(curve, units, model.curve_info)
-		pair_w = content - side_w - cards_gap
-		key_pair = if (Theme.narrow(win.w)) [] else key_of(measure, curve, days, bs, thr, left + inset, left + pair_w - inset, top + 14.0)
+		pair_w = content - side_w0 - cards_gap
+		key0 = if (Theme.narrow(win.w)) [] else key_of(measure, curve, days, bs, thr, left + inset, left + pair_w - inset, top + 14.0)
 		key_stack = key_of(measure, curve, days, bs, thr, left + inset, right - inset, top + 14.0)
 		chart_low = F32.max(chart_need(key_stack, top), F32.min(chart_least, bottom - top - cards_gap - card_least))
-		wide = !(Theme.narrow(win.w)) and pair_w >= chart_least_w and bottom - top >= chart_need(key_pair, top)
+		# side by side where the chart keeps its width and the card its rows,
+		# else stacked where the rows fit under the chart, else side by side
+		# from Half up and stacked on a Narrow view, the card scrolling
+		wide = !(Theme.narrow(win.w)) and pair_w >= chart_least_w and bottom - top >= chart_need(key0, top)
 		# each arrangement's rows laid out only where it is weighed
-		beside = if (wide) card_rows(measure, bs, advice, said, side_w - 2.0 * inset) else []
-		pair_fits = wide and top + need_of(beside) <= bottom
+		beside0 = if (wide) card_rows(measure, bs, advice, said, side_w0 - 2.0 * inset) else []
+		fits0 = wide and top + need_of(beside0) <= bottom
+		# a card whose rows outrun it widens to side_most first, where the
+		# chart keeps chart_least_w beside it
+		side_w1 = F32.max(side_w0, side_most)
+		wider = wide and !fits0 and side_w1 > side_w0 and content - side_w1 - cards_gap >= chart_least_w
+		beside1 = if (wider) card_rows(measure, bs, advice, said, side_w1 - 2.0 * inset) else []
+		fits1 = wider and top + need_of(beside1) <= bottom
+		side_w = if (fits1) side_w1 else side_w0
+		beside = if (fits1) beside1 else beside0
+		pair_fits = fits0 or fits1
+		key_pair = if (fits1) key_of(measure, curve, days, bs, thr, left + inset, right - side_w1 - cards_gap - inset, top + 14.0) else key0
 		under = if (pair_fits) [] else card_rows(measure, bs, advice, said, content - 2.0 * inset)
 		stack_fits = !(pair_fits) and top + chart_low + cards_gap + need_of(under) <= bottom
 		stacked = !wide or (!pair_fits and stack_fits)

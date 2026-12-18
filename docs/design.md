@@ -173,7 +173,7 @@ A view takes its layout from the width it is given, at the breakpoints defined i
 
 - the lead spans the content's full width, and is whole: it never ends in "…" or three dots;
 - the chart stands at the left and the card at the right, their top edges and their bottom edges level;
-- it reflows before it scrolls: on a Narrow view, or where the card's rows outrun its height beside the chart, the chart stands over the card, both at the content's width, the card as tall as its rows and the chart giving up height down to its floor;
+- it reflows before it scrolls: the card first widens where that lets its rows fit beside the chart; then, on a Narrow view, or where the card's rows still outrun its height beside the chart, the chart stands over the card, both at the content's width, the card as tall as its rows and the chart giving up height down to its floor;
 - only where that still does not fit does the card scroll, a whole row at a time, its heading kept and the rows past either edge counted there.
 
 **Enforced by:**

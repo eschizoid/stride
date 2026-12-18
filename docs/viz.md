@@ -1920,8 +1920,9 @@ helpers act on them, so a view does not keep a width of its own:
   rule 4): its lead sentence spans the content's width, whole, at the
   lead's size, one step down the type ladder on a Narrow view
   (`Theme.lead_size`); under it the chart and the bests card stand side by
-  side with their tops and bottoms level, or, on a Narrow view and where
-  the card's rows outrun it beside the chart, the chart over the card at
+  side with their tops and bottoms level, the card widening to its widest
+  where that lets its rows fit; or, on a Narrow view and where the card's
+  rows outrun it beside the chart even so, the chart over the card at
   the content's width, the card as tall as its rows and the chart giving
   up height down to its least (`Curve.chart_least`), and further where the
   card would keep less than its heading and a row (`Curve.card_least`), but
