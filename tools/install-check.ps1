@@ -444,10 +444,11 @@ function Get-LatestTag {
   ($u -replace '.*/tag/', '').Trim()
 }
 
-# whether a release has every asset in $need attached
+# whether a release has every asset in $need attached; each request is
+# retried, since one dropped connection is not a missing asset
 function Test-Assets([string]$Tag) {
   foreach ($f in $need) {
-    & curl.exe -fsIL -o NUL "$repoUrl/releases/download/$Tag/$f"
+    & curl.exe -fsIL --retry 3 --retry-all-errors --retry-delay 2 -o NUL "$repoUrl/releases/download/$Tag/$f"
     if ($LASTEXITCODE -ne 0) { return $false }
   }
   $true

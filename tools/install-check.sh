@@ -100,11 +100,12 @@ latest_tag() {
   curl -fsSIL -o /dev/null -w '%{url_effective}' "$repo_url/releases/latest" | sed 's|.*/tag/||'
 }
 
-# whether release $1 has every asset in $need attached
+# whether release $1 has every asset in $need attached; each request is
+# retried, since one dropped connection is not a missing asset
 has_assets() {
   local f
   for f in $need; do
-    curl -fsIL -o /dev/null "$repo_url/releases/download/$1/$f" 2>/dev/null || return 1
+    curl -fsIL --retry 3 --retry-all-errors --retry-delay 2 -o /dev/null "$repo_url/releases/download/$1/$f" 2>/dev/null || return 1
   done
 }
 
