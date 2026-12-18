@@ -6,6 +6,7 @@ import core.Fit
 import core.Fmt
 import core.Sports
 import core.Units
+import BestsNote
 import Career
 import Chart
 import Chrome
@@ -14,6 +15,7 @@ import DisplayScale
 import Labels
 import Marks
 import Scene
+import Scroll
 import Segmented
 import Theme
 import Ui
@@ -61,11 +63,22 @@ Curve :: [].{
 				chips,
 				Marks.card(s.chart),
 				Marks.card(s.side),
+				note_shapes(s),
 				Chart.shapes(series(s, now_role(model.curve_shown.fam))),
 			])
 		} else {
 			chips
 		}
+	}
+
+	# the bests card's own marks: the hairline over the note, the note's
+	# dots, and the scrollbar while its rows scroll
+	note_shapes : Story -> List(Marks.Shape)
+	note_shapes = |s| {
+		x0 = s.side.x + inset
+		rules = List.join(List.map(s.rules, |y| Marks.block({ x: x0, y, w: s.side.w - 2.0 * inset, h: Theme.hair_w }, Color.with_alpha(Theme.ink_faint, Theme.a_base))))
+		dots = List.join(List.map(s.note, |n| List.join(List.map(n.row.dots, |d| Marks.disc({ x: x0 + d.x, y: n.y + d.dy }, d.r, d.color)))))
+		List.join([rules, dots, Scroll.shapes(s.scroll.at, s.scroll.off, s.scroll.shown, s.scroll.total)])
 	}
 
 	# the chart as the chart module draws it
@@ -453,34 +466,78 @@ Curve :: [].{
 		else Err(NoThreshold)
 	}
 
-	# The line under the table: the threshold's source as the top line
-	# reads it (top_line), and with a usable fit the critical power or pace
-	# the window's 5 to 20-minute bests give. When the engine has no fit
-	# because too few of those bests came from a hard effort (easy_only), it
-	# says so and what would set one, an effort of the curve's own sport:
-	# bests from easy sessions are not the athlete's limits. A sport whose
-	# speed never scores (a walk, a hike) uses no critical pace, so its line
-	# asks for none. A best read between a sparse recording's samples, which
-	# covers more moving time than its rung, is named with its span in the
-	# engine's own sentence (span_note).
-	source_text : Str, [Metric, Imperial], I64, Db.CurveInfo, List(Best) -> { text : Str, due : Bool }
-	source_text = |curve, units, days, info, bs| {
+	# The note under the table (BestsNote): the top line's verdict on the
+	# threshold as a status (top_line, by the same rule), then why and what
+	# would set it as at most two bullets, each the engine's sentence or the
+	# view's own as it stands in the top line, split where the line joins
+	# them; then, where a bullet is free, the critical power or pace the
+	# window's 5 to 20-minute bests give with a usable fit, or, when the
+	# engine has no fit because too few of those bests came from a hard
+	# effort (easy_only), what would set one, an effort of the curve's own
+	# sport. A sport whose speed never scores (a walk, a hike) uses no
+	# critical pace, so its note asks for none. A best read between a sparse
+	# recording's samples, which covers more moving time than its rung, is
+	# named in the engine's own sentence as the data note (span_note).
+	note_of : Str, [Metric, Imperial], I64, Db.CurveInfo, List(Best) -> BestsNote.Note
+	note_of = |curve, units, days, info, bs| {
 		fits = fit_bests(bs)
-		note = top_line(curve, units, days, info, fits)
-		cp = F32.round_to_i64_try(if (is_pace(curve)) (info.fit.cp * 1000.0) else info.fit.cp) ?? 0
-		named = if (is_pace(curve)) "Critical pace" else "Critical power"
+		pace = is_pace(curve)
+		verb = effort_verb(curve)
+		swim = pace and verb == "swim"
+		thr_name = if (pace) "threshold pace" else "FTP"
+		thr_v = F32.round_to_i64_try(if (pace) (info.thr * 1000.0) else info.thr) ?? 0
+		shown = v_text(curve, units, thr_v)
+		due = !(fit_usable_for(curve, info.fit)) and info.test.value <= 0.0
+		unscored_speed =
+			match Bus.curve_key(curve) {
+				Pace(sp) => if (Sports.speed_scores(Sports.population_family(sp))) "" else Sports.plain_name(sp)
+				Power(_) => ""
+			}
+		head =
+			if !(info.thr_known) or !(info.fit.ok) {
+				{ status: "Your ${thr_name} could not be read from stride", tone: Attention, bullets: ["press R to try again, or update stride"] }
+			} else if unscored_speed != "" {
+				{ status: "No threshold pace for ${unscored_speed}", tone: Unused, bullets: ["its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort"] }
+			} else if thr_v <= 0 and info.why != "" {
+				{ status: "No ${thr_name} yet", tone: Attention, bullets: List.keep_if([info.why, info.next], |t| t != "") }
+			} else if thr_v <= 0 and swim {
+				{ status: "No ${thr_name} yet", tone: Attention, bullets: [Sports.css_how] }
+			} else if thr_v <= 0 {
+				test_way = if (pace and verb == "run") ", or run 5 km as fast as you can and mark it as a test" else " to set one"
+				how_first = if (pace) "without stopping" else "hard"
+				{ status: "No ${thr_name} yet", tone: Attention, bullets: ["${verb} 20 minutes ${how_first} twice within 60 days${test_way}"] }
+			} else if due {
+				why =
+					if (info.fit.points < 2.0) "too few hard 5 to 20-minute efforts in the ${now_name(days)} to check your ${thr_name}"
+					else "${bests_named(fits)} of the ${now_name(days)} ${if_one(fits, "was", "were")} not flat out"
+				how = if (swim) "swim 400 m and 200 m as hard as you can" else if (pace) "${verb} 20 minutes as hard as you can without stopping" else "${verb} 20 minutes as hard as you can"
+				{ status: "Test due: ${thr_name} now ${shown}", tone: Attention, bullets: [why, "${how} to update your ${thr_name}"] }
+			} else if info.from_test {
+				{ status: "${thr_name} ${shown}", tone: Set, bullets: ["set by your test on ${short_day(info.test.date)}"] }
+			} else if info.test.value > 0.0 {
+				above = if (pace) "faster" else "higher"
+				from = if (swim) "your fastest 400 m and 200 m" else "your best 20 minutes"
+				{ status: "${thr_name} ${shown}", tone: Set, bullets: ["from ${from} of the last 60 days, ${above} than your test on ${short_day(info.test.date)}"] }
+			} else {
+				{ status: "${thr_name} ${shown}, no test due", tone: Set, bullets: [] }
+			}
+		cp = F32.round_to_i64_try(if (pace) (info.fit.cp * 1000.0) else info.fit.cp) ?? 0
+		named = if (pace) "critical pace" else "critical power"
 		used =
 			match Bus.curve_key(curve) {
 				Pace(sp) => Sports.speed_scores(sp)
 				Power(_) => Bool.True
 			}
 		extra =
-			if (fit_usable_for(curve, info.fit) and info.thr_known and cp > 0 and !(List.is_empty(fits))) " ${named} ${v_text(curve, units, cp)}, from ${bests_named(fits)}."
-			else if (info.easy_only and used and !(List.is_empty(fits))) " No ${Str.with_ascii_lowercased(named)} yet: too few of ${bests_named(fits)} of the ${now_name(days)} came from a hard effort. A 3-minute and a 12-minute all-out effort in one ${effort_noun(curve)} would set it."
-			else ""
-		base = "${note.text}${if (extra == "") "" else "."}${extra}"
-		spanned = if (info.span_note == "") base else if (extra == "") "${base}. ${info.span_note}" else "${base} ${info.span_note}"
-		{ text: spanned, due: note.due }
+			if (fit_usable_for(curve, info.fit) and info.thr_known and cp > 0 and !(List.is_empty(fits))) ["${named} ${v_text(curve, units, cp)}, from ${bests_named(fits)}"]
+			else if (info.easy_only and used and !(List.is_empty(fits))) ["no ${named} yet: too few of ${bests_named(fits)} of the ${now_name(days)} came from a hard effort. A 3-minute and a 12-minute all-out effort in one ${effort_noun(curve)} would set it"]
+			else []
+		{
+			status: BestsNote.raised(head.status),
+			tone: head.tone,
+			bullets: List.map(List.take_first(List.concat(head.bullets, extra), BestsNote.most_bullets), BestsNote.sentence),
+			data: info.span_note,
+		}
 	}
 
 	# the window's bests the fit reads: this window's 5, 10 and 20-minute
@@ -499,15 +556,6 @@ Curve :: [].{
 	# names 5
 	names_secs : Str, I64 -> Bool
 	names_secs = |said, secs| Str.contains(" ${said}", " ${in_words(secs)}") or Str.contains(" ${said}", " ${adjective(secs)}")
-
-	# The rows a card with room for `n` keeps, in the ladder's order: the
-	# durations `said` names first, then the shortest efforts.
-	rows_kept : List(Best), Str, U64 -> List(Best)
-	rows_kept = |bs, said, n| {
-		named = |b| names_secs(said, b.secs)
-		chosen = List.take_first(List.concat(List.keep_if(bs, named), List.drop_if(bs, named)), n)
-		List.keep_if(bs, |b| List.any(chosen, |c| c.secs == b.secs))
-	}
 
 	# a best as its cell prints it: watts with their unit, or the pace bare,
 	# its unit in the column's head; absent for none
@@ -532,13 +580,40 @@ Curve :: [].{
 	}
 
 	# ── the layout the drawing, the scene and the gate share ───────────────
-	# The headline from body_top, wrapped to the content's width; under it
-	# the chart's card and, at the right, the table's card, both down to the
-	# hint row. The side card is as wide as its table needs and at least
-	# side_share of the content, at most side_most. In the chart's card, the
-	# key's rows at its top, then the plot, the duration names under it and
-	# the axis's caption under them; the value scale's labels in a gutter
-	# left of the plot.
+	# The lead sentence from body_top, across the content's whole width at
+	# the lead's size (Theme.lead_size: one step down below a Full view, as
+	# beside the coach panel), and whole: it never ends in three dots. Under
+	# it the chart's card and the bests card, in one of two arrangements
+	# chosen by the width alone (docs/design.md, rule 4):
+	#
+	# - side by side, the chart at the left and the bests card at the right,
+	#   their tops and their bottoms level, both down to the hint row,
+	#   wherever the chart keeps chart_least_w beside the card. The card is
+	#   as wide as its table needs and at least side_share of the content,
+	#   at most side_most, and widens to side_most where that lets its rows
+	#   fit and the chart still keeps chart_least_w: the chart gives up width
+	#   and height first;
+	# - stacked, the chart over the bests card, both the content's width,
+	#   where the chart cannot keep chart_least_w beside it. The card is as
+	#   tall as its rows and the chart takes the rest, down to its least:
+	#   chart_least, less where the card would keep under card_least, but
+	#   never less than its key's rows and a plot of plot_least take
+	#   (chart_need).
+	#
+	# A card whose rows outrun it keeps the note right under the table and
+	# the curve's line after it, so its status shows first; then it
+	# scrolls: its heading and column names stay, and its rows below them
+	# show from the athlete's offset (Ui.Model's bests_off), a whole row at
+	# a time, with a scrollbar at its edge and the rows it hides counted on
+	# its title row (counts_text).
+	#
+	# The card's rows under its column names: the table's, one per rung,
+	# the pace's unit named once in the card's title; the curve's line,
+	# what would lift it, in the muted ink; a hairline; then the note
+	# (BestsNote). In the chart's card, the key's rows at its top, a name
+	# too wide for its row wrapping onto the next, then the plot, the
+	# duration names under it and the axis's caption under them; the value
+	# scale's labels in a gutter left of the plot.
 	Legend : { kind : [Now, Before, Thr, Note], label : Str, x : F32, y : F32 }
 
 	Tick : { label : Str, y : F32 }
@@ -549,8 +624,20 @@ Curve :: [].{
 
 	Cols : { name_x : F32, now_x : F32, prev_x : F32, chg_x : F32 }
 
+	# a row of the bests card under its column names, and its height
+	Line : [Cell(Best), Advice(Str), Rule, Said(BestsNote.Row)]
+
+	Body : { line : Line, h : F32, dy : F32 }
+
+	# where the card's rows scroll: the first shown, how many show, how many
+	# there are, and the strip they show in
+	Shown : { off : U64, shown : U64, total : U64, hinted : Bool, at : { x : F32, top : F32, bottom : F32, hint_x : F32 } }
+
 	Story : {
 		head : List(Str),
+		lead : F32,
+		lead_pitch : F32,
+		stacked : Bool,
 		chart : Labels.Rect,
 		side : Labels.Rect,
 		legend : List(Legend),
@@ -564,19 +651,14 @@ Curve :: [].{
 		cols : Cols,
 		head_y : F32,
 		rows : List(TRow),
-		source : List(Str),
-		due : Bool,
-		source_y : F32,
-		advice : List(Str),
-		advice_y : F32,
+		advice : List({ text : Str, y : F32 }),
+		rules : List(F32),
+		note : List({ row : BestsNote.Row, y : F32 }),
+		said : BestsNote.Note,
+		scroll : Shown,
 		caption_y : F32,
+		caption_lines : List(Str),
 	}
-
-	head_size : F32
-	head_size = 18.0
-
-	head_pitch : F32
-	head_pitch = 24.0
 
 	legend_size : F32
 	legend_size = 13.0
@@ -611,23 +693,113 @@ Curve :: [].{
 	cards_gap : F32
 	cards_gap = 16.0
 
-	# the chart card's share of the height the two cards split when the
-	# table's card stands under it
-	chart_share : F32
-	chart_share = 0.66
+	# the room above the curve's line, and the hairline's row with the line
+	# at rule_at in it
+	advice_gap : F32
+	advice_gap = 10.0
 
-	# the least the table's card under the chart keeps: its heading and
-	# column names, two rows and a line of the source
-	side_least : F32
-	side_least = 44.0 + 3.0 * table_pitch + 12.0 + note_pitch + 10.0
+	rule_h : F32
+	rule_h = 18.0
 
-	# the least the chart's card keeps when the table's card stands under
-	# it, which the table's card gives way to
+	rule_at : F32
+	rule_at = 8.0
+
+	# the card's heading and column names above its rows, and its foot
+	card_head : F32
+	card_head = 44.0 + table_pitch
+
+	card_foot : F32
+	card_foot = 10.0
+
+	# the least the chart's card keeps under the lead, which the bests card
+	# gives way to; and the least width it keeps beside the bests card
 	chart_least : F32
 	chart_least = 150.0
 
+	# the least height the plot keeps inside the chart's card, so its scale
+	# names two steps apart
+	plot_least : F32
+	plot_least = 40.0
+
+	# the least the stacked bests card keeps, which the chart gives way to
+	# down to chart_need: its heading, a row and its foot
+	card_least : F32
+	card_least = card_head + table_pitch + card_foot
+
+	chart_least_w : F32
+	chart_least_w = 150.0
+
 	caption : Str
 	caption = "how long the effort lasted"
+
+	caption_pitch : F32
+	caption_pitch = 14.0
+
+	# The bests card's rows `w` wide: the table's, the curve's line wrapped,
+	# the hairline, then the note's.
+	card_rows : List(Best), { ws : List(BestsNote.Sized), gap : F32 }, BestsNote.Measured, F32, Bool -> List(Body)
+	card_rows = |bs, advice, note, w, late| {
+		cells = List.map(table_rows(bs), |b| { line: Cell(b), h: table_pitch, dy: 0.0 })
+		lines = List.map_with_index(List.map(BestsNote.lines_of(advice.ws, advice.gap, w), |rs| Str.join_with(List.map(rs, |r| r.text), " ")), |l, i| { line: Advice(l), h: note_pitch + (if (i == 0) advice_gap else 0.0), dy: if (i == 0) advice_gap else 0.0 })
+		noted = List.map(BestsNote.rows_at(note, w), |r| { line: Said(r), h: r.h, dy: 0.0 })
+		rule = [{ line: Rule, h: rule_h, dy: rule_at }]
+		if (late) List.join([cells, rule, noted, lines]) else List.join([cells, lines, rule, noted])
+	}
+
+	# the card's height for its rows: its heading, the rows and its foot
+	need_of : List(Body) -> F32
+	need_of = |ls| card_head + Scroll.px_total(List.map(ls, |l| l.h)) + card_foot
+
+	# The key, flowing in rows across a chart card from x0 to x1, its first
+	# row at y: this window, the window before, the threshold. The note an
+	# empty window before leaves wraps to the card, whole, and stands on rows
+	# of its own.
+	key_of : Scene.Measure, Str, I64, List(Best), Try({ v : I64, label : Str }, [NoThreshold]), F32, F32, F32 -> List(Legend)
+	key_of = |measure, curve, days, bs, thr, x0, x1, y| {
+		note_all = wrap_to(measure, "${prev_name(days)}: ${no_sessions(curve)}", legend_size, Prose, x1 - x0)
+		key_note = List.map(note_all, |l| { kind: Note, label: l })
+		items0 = List.join([
+			if (List.any(bs, |b| b.now > 0)) [{ kind: Now, label: now_name(days) }] else [],
+			if (List.any(bs, |b| b.prev > 0)) [{ kind: Before, label: prev_name(days) }] else key_note,
+			match thr {
+				Ok(t) => [{ kind: Thr, label: t.label }]
+				Err(_) => []
+			},
+		])
+		# a name too wide for a row beside its sample, as on a narrow chart,
+		# keeps its first words there and its rest on rows of their own
+		items = List.join(
+			List.map(
+				items0,
+				|it|
+					if it.kind == Note {
+						[it]
+					} else {
+						parts = wrap_to(measure, it.label, legend_size, Prose, x1 - x0 - Theme.key_line_w - 6.0)
+						List.concat([{ kind: it.kind, label: (List.first(parts)) ?? it.label }], List.map(List.drop_first(parts, 1), |l| { kind: Note, label: l }))
+					},
+			),
+		)
+		(
+			List.fold(
+				items,
+				{ x: x0, y, out: [] },
+				|acc, it| {
+					w = (if (it.kind == Note) 0.0 else Theme.key_line_w + 6.0) + measure(it.label, legend_size, Prose)
+					at = if (acc.x > x0 and (it.kind == Note or acc.x + w > x1)) { x: x0, y: acc.y + legend_pitch } else { x: acc.x, y: acc.y }
+					{ x: if (it.kind == Note) x1 + 1.0 else at.x + w + 20.0, y: at.y, out: List.append(acc.out, { kind: it.kind, label: it.label, x: at.x, y: at.y }) }
+				},
+			)
+		).out
+	}
+
+	# the least height of a chart card whose top is at y: its key's rows, a
+	# plot of plot_least, the duration names and the caption under it
+	chart_need : List(Legend), F32 -> F32
+	chart_need = |legend, y| {
+		key_bot = List.fold(legend, y, |a, e| F32.max(a, e.y + legend_size))
+		key_bot - y + 26.0 + plot_least + 6.0 + Theme.tick_size + Theme.tick_gap + 24.0
+	}
 
 	story : Ui.Model, Scene.Measure -> Story
 	story = |model, measure| {
@@ -638,84 +810,116 @@ Curve :: [].{
 		bs = model_bests(model)
 		left = Theme.edge_l
 		right = Theme.right_edge(win.w)
-		# three lines of it on a Narrow view (Theme.width), the last cut with
-		# three dots, so the chart keeps its height
-		head_all = wrap_to(measure, head_text(curve, units, days, bs, model.curve_info.bests, model.curve_info.eff), head_size, Prose, right - left)
-		head = if (Theme.narrow(win.w)) fit_lines(measure, head_all, 3, head_size, right - left) else head_all
-		top = Theme.body_top + U64.to_f32(U64.max(1, List.len(head))) * head_pitch + 10.0
+		content = right - left
+		lead = Theme.lead_size(win.w)
+		lead_pitch = Theme.lead_pitch(win.w)
+		head = wrap_to(measure, head_text(curve, units, days, bs, model.curve_info.bests, model.curve_info.eff), lead, Prose, content)
+		top = Theme.body_top + U64.to_f32(U64.max(1, List.len(head))) * lead_pitch + 10.0
 		bottom = win.h - 44.0
 		# the table's columns, right to left from the side card's inner edge
 		trs = table_rows(bs)
 		rows0 = List.map(trs, |b| { name: row_name(b.secs), now: cell(curve, units, b.now), prev: cell(curve, units, b.prev), change: change_of(curve, units, b) })
 		widest = |strs| List.fold(strs, 0.0, |a, t| F32.max(a, measure(t, table_size, Data)))
 		name_w = widest(List.append(List.map(rows0, |r| r.name), "effort"))
-		now_w = widest(List.append(List.map(rows0, |r| r.now), col_head(curve, units, "now")))
-		prev_w = widest(List.append(List.map(rows0, |r| r.prev), col_head(curve, units, "before")))
+		now_w = widest(List.append(List.map(rows0, |r| r.now), "now"))
+		prev_w = widest(List.append(List.map(rows0, |r| r.prev), "before"))
 		chg_w = widest(List.append(List.map(rows0, |r| r.change.text), "change"))
 		need = 2.0 * inset + name_w + now_w + prev_w + chg_w + 3.0 * col_gap
-		side_w = F32.max(need, F32.min(side_most, (right - left) * side_share))
-		# the table's card beside the chart's, or under it on a Narrow view
-		# (Theme.width), where the chart takes the full width and chart_share
-		# of the height the two cards share
-		stacked = Theme.narrow(win.w)
-		under = F32.max(top + chart_least, F32.min(top + (bottom - top) * chart_share + cards_gap / 2.0, bottom - side_least))
-		side = if (stacked) { x: left, y: under, w: right - left, h: bottom - under } else { x: right - side_w, y: top, w: side_w, h: bottom - top }
-		chart = if (stacked) { x: left, y: top, w: right - left, h: side.y - cards_gap - top } else { x: left, y: top, w: side.x - cards_gap - left, h: bottom - top }
+		side_w0 = F32.max(need, F32.min(side_most, content * side_share))
+		said = note_of(curve, units, days, model.curve_info, bs)
+		# the note's and the curve line's words, measured once for every width
+		# the card is weighed at
+		note_ws = BestsNote.measured(measure, said)
+		advice = { ws: List.map(List.keep_if(Str.split_on(split_advice(curve, units, days, bs, model.curve_info), " "), |t| t != ""), |t| { text: t, face: Prose, w: measure(t, note_size, Prose) }), gap: BestsNote.space_w(measure, note_size) }
+		# the key across either chart card, whose rows the chart's least height
+		# holds over its plot (chart_need)
+		thr = threshold(curve, units, model.curve_info)
+		pair_w = content - side_w0 - cards_gap
+		key0 = key_of(measure, curve, days, bs, thr, left + inset, left + pair_w - inset, top + 14.0)
+		# side by side wherever the chart keeps its least width beside the card
+		wide = pair_w >= chart_least_w and bottom - top >= chart_need(key0, top)
+		# the stacked chart's key and least height, weighed only where it stacks
+		key_stack = if (wide) [] else key_of(measure, curve, days, bs, thr, left + inset, right - inset, top + 14.0)
+		chart_low = if (wide) 0.0 else F32.max(chart_need(key_stack, top), F32.min(chart_least, bottom - top - cards_gap - card_least))
+		# each arrangement's rows laid out only where it is weighed
+		beside0 = if (wide) card_rows(bs, advice, note_ws, side_w0 - 2.0 * inset, Bool.False) else []
+		fits0 = wide and top + need_of(beside0) <= bottom
+		# a card whose rows outrun it widens to side_most, where the chart
+		# keeps chart_least_w beside it
+		side_w1 = F32.max(side_w0, side_most)
+		wider = wide and !fits0 and side_w1 > side_w0 and content - side_w1 - cards_gap >= chart_least_w
+		beside1 = if (wider) card_rows(bs, advice, note_ws, side_w1 - 2.0 * inset, Bool.False) else []
+		fits1 = wider and top + need_of(beside1) <= bottom
+		side_w = if (wider) side_w1 else side_w0
+		# a card that still outruns its height keeps the note under the table
+		# and the curve's line after it, so the status shows first
+		beside = if (fits1) beside1 else if (fits0 or !wide) beside0 else card_rows(bs, advice, note_ws, side_w - 2.0 * inset, Bool.True)
+		key_pair = if (wider) key_of(measure, curve, days, bs, thr, left + inset, right - side_w1 - cards_gap - inset, top + 14.0) else key0
+		under0 = if (wide) [] else card_rows(bs, advice, note_ws, content - 2.0 * inset, Bool.False)
+		under = if (wide or top + chart_low + cards_gap + need_of(under0) <= bottom) under0 else card_rows(bs, advice, note_ws, content - 2.0 * inset, Bool.True)
+		stacked = !wide
+		ls = if (stacked) under else beside
+		side_y = F32.max(top + chart_low + cards_gap, bottom - need_of(ls))
+		side = if (stacked) { x: left, y: side_y, w: content, h: bottom - side_y } else { x: right - side_w, y: top, w: side_w, h: bottom - top }
+		chart = if (stacked) { x: left, y: top, w: content, h: side.y - cards_gap - top } else { x: left, y: top, w: side.x - cards_gap - left, h: bottom - top }
 		chg_x = side.x + side.w - inset
 		prev_x = chg_x - chg_w - col_gap
 		now_x = prev_x - prev_w - col_gap
 		cols = { name_x: side.x + inset, now_x, prev_x, chg_x }
 		head_y = side.y + 44.0
-		# the rows the card has room for with a line of the source under them,
-		# which under the chart may be fewer than the table holds: the
-		# durations the headline on screen names first, then the shortest
-		# efforts (rows_kept)
-		fit_rows = F32.floor_to_u64_try((side.y + side.h - 22.0 - note_pitch - head_y) / table_pitch - 1.0) ?? 0
-		kept = if (stacked) rows_kept(trs, Str.join_with(head, " "), fit_rows) else trs
-		rows = List.map_with_index(kept, |b, i| { name: row_name(b.secs), now: cell(curve, units, b.now), prev: cell(curve, units, b.prev), change: change_of(curve, units, b), y: head_y + table_pitch * U64.to_f32(i + 1) })
-		src = source_text(curve, units, days, model.curve_info, bs)
-		note_w = side.w - 2.0 * inset
-		source_y = head_y + table_pitch * U64.to_f32(List.len(rows) + 1) + 12.0
-		# the source, wrapped to the card, in the lines the card has room for
-		# above its foot (fit_lines)
-		source_room = F32.floor_to_u64_try((side.y + side.h - 10.0 - source_y) / note_pitch) ?? 0
-		source = fit_lines(measure, wrap_to(measure, src.text, note_size, Prose, note_w), source_room, note_size, note_w)
-		# the advice, whole, where the card has room for it under the source
-		# line, else left out
-		advice_y = source_y + note_pitch * U64.to_f32(List.len(source)) + 10.0
-		advice_all = wrap_to(measure, split_advice(curve, units, days, bs, model.curve_info), note_size, Prose, note_w)
-		advice = if (advice_y + note_pitch * U64.to_f32(List.len(advice_all)) <= side.y + side.h - 8.0) advice_all else []
-		thr = threshold(curve, units, model.curve_info)
-		any_prev = List.any(bs, |b| b.prev > 0)
-		# the key, flowing in rows across the chart card; the note an empty
-		# window before leaves wraps to the card and stands on rows of its own
-		key_x0 = chart.x + inset
-		key_x1 = chart.x + chart.w - inset
-		# one line of it on a Narrow view (Theme.width), cut with three dots, so
-		# the key leaves the plot its height
-		note_all = wrap_to(measure, "${prev_name(days)}: ${no_sessions(curve)}", legend_size, Prose, key_x1 - key_x0)
-		note = List.map(if (stacked) fit_lines(measure, note_all, 1, legend_size, key_x1 - key_x0) else note_all, |l| { kind: Note, label: l })
-		items = List.join([
-			if (List.any(bs, |b| b.now > 0)) [{ kind: Now, label: now_name(days) }] else [],
-			if (any_prev) [{ kind: Before, label: prev_name(days) }] else note,
-			match thr {
-				Ok(t) => [{ kind: Thr, label: t.label }]
-				Err(_) => []
-			},
-		])
-		legend = (
+		# the rows the card shows: all of them where they fit, else from the
+		# athlete's offset, the rows past the card's foot counted on its
+		# title row
+		heights = List.map(ls, |l| l.h)
+		body_top = head_y + table_pitch
+		room_all = side.y + side.h - card_foot - body_top
+		fits = Scroll.px_total(heights) <= room_all
+		last = if (fits) 0 else Scroll.last_offset(heights, room_all)
+		off = if (fits) 0 else U64.min(model.bests_off, last)
+		strip_top = body_top
+		room = room_all
+		shown = if (fits) List.len(ls) else Scroll.shown(heights, off, room)
+		scroll = { off, shown, total: List.len(ls), hinted: !(fits), at: { x: side.x + side.w - 6.0 - Theme.scroll_w, top: strip_top, bottom: strip_top + room, hint_x: side.x + inset } }
+		placed = (
 			List.fold(
-				items,
-				{ x: key_x0, y: chart.y + 14.0, out: [] },
-				|acc, it| {
-					w = (if (it.kind == Note) 0.0 else Theme.key_line_w + 6.0) + measure(it.label, legend_size, Prose)
-					at = if (acc.x > key_x0 and (it.kind == Note or acc.x + w > key_x1)) { x: key_x0, y: acc.y + legend_pitch } else { x: acc.x, y: acc.y }
-					{ x: if (it.kind == Note) key_x1 + 1.0 else at.x + w + 20.0, y: at.y, out: List.append(acc.out, { kind: it.kind, label: it.label, x: at.x, y: at.y }) }
-				},
+				List.take_first(List.drop_first(ls, off), shown),
+				{ y: strip_top, out: [] },
+				|acc, l| { y: acc.y + l.h, out: List.append(acc.out, { line: l.line, y: acc.y + l.dy }) },
 			)
 		).out
+		rows = List.keep_oks(
+			placed,
+			|p| match p.line {
+				Cell(b) => Ok({ name: row_name(b.secs), now: cell(curve, units, b.now), prev: cell(curve, units, b.prev), change: change_of(curve, units, b), y: p.y })
+				_ => Err(NotACell)
+			},
+		)
+		advice_lines = List.keep_oks(
+			placed,
+			|p| match p.line {
+				Advice(t) => Ok({ text: t, y: p.y })
+				_ => Err(NotAdvice)
+			},
+		)
+		rules = List.keep_oks(
+			placed,
+			|p| match p.line {
+				Rule => Ok(p.y)
+				_ => Err(NotARule)
+			},
+		)
+		note = List.keep_oks(
+			placed,
+			|p| match p.line {
+				Said(r) => Ok({ row: r, y: p.y })
+				_ => Err(NotSaid)
+			},
+		)
+		legend = if (stacked) key_stack else key_pair
 		key_bot = List.fold(legend, chart.y, |a, e| F32.max(a, e.y + legend_size))
-		caption_y = chart.y + chart.h - 12.0 - 12.0
+		# the axis's caption, wrapped to a chart too narrow for it on one line
+		caption_lines = wrap_to(measure, caption, 12.0, Prose, chart.w - 2.0 * inset)
+		caption_y = chart.y + chart.h - 12.0 - 12.0 - caption_pitch * U64.to_f32(U64.max(1, List.len(caption_lines)) - 1)
 		p_top = key_bot + 26.0
 		p_bot = caption_y - 6.0 - Theme.tick_size - Theme.tick_gap
 		axis = y_axis(curve, units, bs, thr, p_bot - p_top)
@@ -736,6 +940,9 @@ Curve :: [].{
 		)
 		{
 			head,
+			lead,
+			lead_pitch,
+			stacked,
 			chart,
 			side,
 			legend,
@@ -749,14 +956,46 @@ Curve :: [].{
 			cols,
 			head_y,
 			rows,
-			source,
-			due: src.due,
-			source_y,
-			advice,
-			advice_y,
+			advice: advice_lines,
+			rules,
+			note,
+			said,
+			scroll,
 			caption_y,
+			caption_lines,
 		}
 	}
+
+	# the rows a scrolled card hides, as its title row says them: the rows
+	# below its foot while there are any, else the rows above its first
+	counts_text : Shown -> Str
+	counts_text = |sc| {
+		h = Scroll.hidden(sc.off, sc.shown, sc.total)
+		if (h.below > 0) "${U64.to_str(h.below)} below" else "${U64.to_str(h.above)} above"
+	}
+
+	# the furthest the bests card scrolls: its last offset, 0 where its rows
+	# fit (story)
+	bests_last : Ui.Model, Scene.Measure -> U64
+	bests_last = |model, measure|
+		if has_records(model) {
+			s = story({ ..model, bests_off: 1000000 }, measure)
+			s.scroll.off
+		} else {
+			0
+		}
+
+	# whether a wheel at a point moves the bests card: the point is on the
+	# card and the card has rows to scroll
+	wheels_card : Ui.Model, Scene.Measure, F32, F32 -> Bool
+	wheels_card = |model, measure, x, y|
+		if has_records(model) {
+			s = story(model, measure)
+			c = s.side
+			x >= c.x and x <= c.x + c.w and y >= c.y and y <= c.y + c.h and s.scroll.shown < s.scroll.total
+		} else {
+			Bool.False
+		}
 
 	now_name : I64 -> Str
 	now_name = |days| "last ${I64.to_str(days)} days"
@@ -889,17 +1128,22 @@ Curve :: [].{
 	# spot around their dot that is clear (Chart.value_spots) or are left
 	# out; the layout keeps the fixed text apart, and the gate proves it.
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
-	scene = |model, measure| Labels.place(texts(model, measure), obstacles(model, measure))
+	scene = |model, measure| {
+		# one layout for the text and what it keeps off
+		laid = if (has_records(model)) Ok(story(model, measure)) else Err(NoRecords)
+		Labels.place(texts(model, measure, laid), obstacles(model, measure, laid))
+	}
 
 	# what the points' values keep off: the chrome, the dots and the lines
-	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
-	obstacles = |model, measure|
-		if has_records(model) {
-			s = story(model, measure)
-			segs = |pts| List.map2(List.drop_last(pts, 1), List.drop_first(pts, 1), |a, b| { x0: a.x, y0: a.y, x1: b.x, y1: b.y })
-			{ boxes: List.concat(Chrome.boxes(model, measure), List.map(s.points, |q| dot_box(q.at))), segs: List.concat(segs(s.now), segs(s.before)) }
-		} else {
-			{ boxes: [], segs: [] }
+	obstacles : Ui.Model, Scene.Measure, Try(Story, [NoRecords]) -> Labels.Obstacles
+	obstacles = |model, measure, laid|
+		match laid {
+			Ok(s) => {
+				segs = |pts| List.map2(List.drop_last(pts, 1), List.drop_first(pts, 1), |a, b| { x0: a.x, y0: a.y, x1: b.x, y1: b.y })
+				{ boxes: List.concat(Chrome.boxes(model, measure), List.map(s.points, |q| dot_box(q.at))), segs: List.concat(segs(s.now), segs(s.before)) }
+			}
+
+			Err(_) => { boxes: [], segs: [] }
 		}
 
 	dot_box : Chart.Pt -> Labels.Rect
@@ -912,8 +1156,8 @@ Curve :: [].{
 	owned : Ui.Model, Scene.Measure -> List(Labels.Owned)
 	owned = |model, measure| List.concat(Scene.owned(Chrome.placed(model, measure)), Scene.owned(scene(model, measure)))
 
-	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	texts = |model, measure| {
+	texts : Ui.Model, Scene.Measure, Try(Story, [NoRecords]) -> List(Labels.Label(Scene.Item))
+	texts = |model, measure, laid| {
 		panel = Labels.panel(model.win)
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		crow = row_of(model)
@@ -927,20 +1171,23 @@ Curve :: [].{
 		)
 		chips = List.join([Segmented.texts(crow.sports, measure, []), Segmented.texts(crow.range, measure, List.map(model.subs, |s| s.chip)), Segmented.texts(crow.modes, measure, []), Segmented.texts(crow.toggle, measure, [])])
 		none = wrap_item(measure, Scene.data(none_text(model), 14.0, Theme.ink_muted), panel.x + panel.w - 36.0)
-		body = if (has_records(model)) story_texts(model, measure) else List.map_with_index(none, |it, k| fix(it, 36.0, 110.0 + U64.to_f32(k) * 20.0, Left, panel))
+		body =
+			match laid {
+				Ok(s) => story_texts(model, measure, s)
+				Err(_) => List.map_with_index(none, |it, k| fix(it, 36.0, 110.0 + U64.to_f32(k) * 20.0, Left, panel))
+			}
 		List.join([head, chips, body])
 	}
 
-	story_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	story_texts = |model, measure| {
-		s = story(model, measure)
+	story_texts : Ui.Model, Scene.Measure, Story -> List(Labels.Label(Scene.Item))
+	story_texts = |model, measure, s| {
 		curve = model.curve_shown.fam
 		units = model.units
 		panel = Labels.panel(model.win)
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		faint = Theme.ink_faint
 		muted = Theme.ink_muted
-		head = List.map_with_index(s.head, |l, i| fix(Scene.prose(l, head_size, Theme.ink), Theme.edge_l, Theme.body_top + U64.to_f32(i) * head_pitch, Left, panel))
+		head = List.map_with_index(s.head, |l, i| fix(Scene.prose(l, s.lead, Theme.ink), Theme.edge_l, Theme.body_top + U64.to_f32(i) * s.lead_pitch, Left, panel))
 		legend = List.map(s.legend, |e| fix(Scene.prose(e.label, legend_size, muted), if (e.kind == Note) e.x else e.x + Theme.key_line_w + 6.0, e.y, Left, s.chart))
 		ticks = List.map(s.ticks, |t| fix(Scene.data(t.label, Theme.tick_size, faint), s.plot.x - Theme.tick_gap, t.y - Theme.tick_size / 2.0, Right, s.chart))
 		# a duration whose name would cover a labelled point's dot, as on a
@@ -952,17 +1199,17 @@ Curve :: [].{
 			List.any(s.points, |q| Labels.intersects(box, { x: q.at.x - dot_r, y: q.at.y - dot_r, w: 2.0 * dot_r, h: 2.0 * dot_r }))
 		}
 		xs = List.map(List.keep_if(roomy(measure, s.xs), |x| !(on_dot(x))), |x| fix(Scene.data(x.label, Theme.tick_size, faint), x.x, s.plot.y + s.plot.h + Theme.tick_gap, Center, s.chart))
-		cap = [fix(Scene.prose(caption, 12.0, faint), s.plot.x + s.plot.w / 2.0, s.caption_y, Center, s.chart)]
+		cap = List.map_with_index(s.caption_lines, |l, i| fix(Scene.prose(l, 12.0, faint), s.chart.x + s.chart.w / 2.0, s.caption_y + caption_pitch * U64.to_f32(i), Center, s.chart))
 		points = List.map(s.points, |q| Scene.free(measure, Chart.value_item(q.text), Chart.value_spots(q.at), 2, s.chart))
 		c = s.cols
 		side = s.side
-		title = [fix(Scene.prose("your bests", 15.0, Theme.ink), side.x + inset, side.y + 14.0, Left, side)]
+		title = [fix(Scene.prose(col_head(curve, units, "your bests"), 15.0, Theme.ink), side.x + inset, side.y + 14.0, Left, side)]
 		loading = if (model.reloading) [fix(Scene.data(loading_note, 11.0, muted), side.x + side.w - inset, side.y + 16.0, Right, side)] else []
 		col = |t, x, y, colr| fix(Scene.data(t, table_size, colr), x, y, Right, side)
 		heads = [
 			fix(Scene.data("effort", table_size, faint), c.name_x, s.head_y, Left, side),
-			col(col_head(curve, units, "now"), c.now_x, s.head_y, faint),
-			col(col_head(curve, units, "before"), c.prev_x, s.head_y, faint),
+			col("now", c.now_x, s.head_y, faint),
+			col("before", c.prev_x, s.head_y, faint),
 			col("change", c.chg_x, s.head_y, faint),
 		]
 		rows = List.join(
@@ -976,9 +1223,11 @@ Curve :: [].{
 				],
 			),
 		)
-		source = List.map_with_index(s.source, |l, i| fix(Scene.prose(l, note_size, if (s.due) Theme.gold_c else muted), side.x + inset, s.source_y + U64.to_f32(i) * note_pitch, Left, side))
-		advice = List.map_with_index(s.advice, |l, i| fix(Scene.prose(l, note_size, muted), side.x + inset, s.advice_y + U64.to_f32(i) * note_pitch, Left, side))
-		List.join([head, legend, ticks, xs, cap, title, loading, heads, rows, source, advice, points])
+		advice = List.map(s.advice, |l| fix(Scene.prose(l.text, note_size, muted), side.x + inset, l.y, Left, side))
+		# the note's runs, each in its face, at its place on its row
+		note = List.join(List.map(s.note, |n| List.map(n.row.texts, |t| fix({ text: t.text, size: t.size, color: t.color, face: t.face, prep: Fresh }, side.x + inset + t.x, n.y + t.dy, Left, side))))
+		hints = if (s.scroll.hinted and !(model.reloading)) [fix(Scene.data(counts_text(s.scroll), 10.0, faint), side.x + side.w - inset, side.y + 17.0, Right, side)] else []
+		List.join([head, legend, ticks, xs, cap, title, loading, heads, rows, advice, note, hints, points])
 	}
 
 	# The duration names a plot has room for: from the left, each that
@@ -1043,21 +1292,6 @@ Curve :: [].{
 		)
 		if (last.cur == "") last.done else List.append(last.done, last.cur)
 	}
-
-	# Wrapped lines cut to the number a box has room for: a text longer than
-	# the room keeps its first lines, and the last kept ends in an ellipsis
-	# after the most words that fit beside it in the width.
-	fit_lines : Scene.Measure, List(Str), U64, F32, F32 -> List(Str)
-	fit_lines = |measure, lines, room, size, width|
-		if (List.len(lines) <= room) lines
-		else if (room == 0) []
-		else {
-			kept = List.take_first(lines, room)
-			words = Str.split_on(List.last(kept) ?? "", " ")
-			heads = List.map_with_index(words, |_, i| Str.join_with(List.take_first(words, i + 1), " "))
-			cut = List.last(List.keep_if(heads, |h| measure("${h}...", size, Prose) <= width)) ?? ""
-			List.append(List.drop_last(kept, 1), "${cut}...")
-		}
 
 	# a value as it prints: watts, or the pace in the sport's own unit
 	v_text : Str, [Metric, Imperial], I64 -> Str
@@ -1151,7 +1385,8 @@ Curve :: [].{
 		} else if unscored_speed != "" {
 			{ text: "No threshold pace for ${unscored_speed} - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", due: Bool.False }
 		} else if thr_v <= 0 and info.why != "" {
-			{ text: "No ${thr_name} yet - ${info.why}", due: Bool.True }
+			why = if (info.next == "") info.why else "${info.why}; ${info.next}"
+			{ text: "No ${thr_name} yet - ${why}", due: Bool.True }
 		} else if thr_v <= 0 and swim {
 			{ text: "No ${thr_name} yet - ${Sports.css_how}", due: Bool.True }
 		} else if thr_v <= 0 {
@@ -1625,7 +1860,7 @@ expect {
 # value; none for a threshold of 0, an unread answer, or a walk
 expect {
 	fit = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
-	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
+	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
 	Curve.threshold("Ride", Metric, info) == Ok({ v: 235, label: "FTP 235 W" })
 		and Curve.threshold("pace:Run", Metric, { ..info, thr: 4.0 }) == Ok({ v: 4000, label: "threshold 4:10 ${Curve.col_unit("pace:Run", Metric)}" })
 		and Curve.threshold("Ride", Metric, { ..info, thr: 0.0 }) == Err(NoThreshold)
@@ -1633,24 +1868,24 @@ expect {
 		and Curve.threshold("pace:Walk", Metric, { ..info, thr: 1.4 }) == Err(NoThreshold)
 }
 
-# the line under the table: the threshold's source, then with a usable fit
-# the critical power the window's 5 to 20-minute bests give; a beginner
-# with no threshold is told what sets one
+# the note under the table: the threshold's verdict as its status, then
+# with a usable fit the critical power the window's 5 to 20-minute bests
+# give; a beginner with no threshold is told what sets one
 expect {
 	good = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: good, test: none, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
-	(Curve.source_text("Ride", Metric, 90, info, ride_bests)).text == "FTP 235 W - no test due. Critical power 252 W, from your 5, 10 and 20-minute bests."
-		and (Curve.source_text("Ride", Metric, 90, { ..info, thr: 0.0, fit: { ..good, cp: 0.0, ok: Bool.True, r2: 0.0, w_prime: 0.0, points: 0.0 } }, [])).text == "No FTP yet - ride 20 minutes hard twice within 60 days to set one"
+	info = { fit: good, test: none, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
+	Curve.note_of("Ride", Metric, 90, info, ride_bests) == { status: "FTP 235 W, no test due", tone: Set, bullets: ["Critical power 252 W, from your 5, 10 and 20-minute bests."], data: "" }
+		and Curve.note_of("Ride", Metric, 90, { ..info, thr: 0.0, fit: { ..good, cp: 0.0, ok: Bool.True, r2: 0.0, w_prime: 0.0, points: 0.0 } }, []) == { status: "No FTP yet", tone: Attention, bullets: ["Ride 20 minutes hard twice within 60 days to set one."], data: "" }
 }
 
 # an athlete whose bests are all easy is told she has no critical power and
 # what would set one, beside what sets her FTP
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	easy = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.True, span_note: "", other_place: 0 }
-	(Curve.source_text("Ride", Metric, 90, easy, ride_bests)).text == "No FTP yet - ride 20 minutes hard twice within 60 days to set one. No critical power yet: too few of your 5, 10 and 20-minute bests of the last 90 days came from a hard effort. A 3-minute and a 12-minute all-out effort in one ride would set it."
-		and (Curve.source_text("Ride", Metric, 90, { ..easy, easy_only: Bool.False, span_note: "", other_place: 0 }, ride_bests)).text == "No FTP yet - ride 20 minutes hard twice within 60 days to set one"
+	easy = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.True, span_note: "", other_place: 0 }
+	(Curve.note_of("Ride", Metric, 90, easy, ride_bests)).bullets == ["Ride 20 minutes hard twice within 60 days to set one.", "No critical power yet: too few of your 5, 10 and 20-minute bests of the last 90 days came from a hard effort. A 3-minute and a 12-minute all-out effort in one ride would set it."]
+		and (Curve.note_of("Ride", Metric, 90, { ..easy, easy_only: Bool.False, span_note: "", other_place: 0 }, ride_bests)).bullets == ["Ride 20 minutes hard twice within 60 days to set one."]
 }
 
 # a pace curve whose bests were read between a sparse recording's samples
@@ -1659,19 +1894,16 @@ expect {
 	note = "Read between a sparse recording's samples: the 10-minute best over 10:07, the 20-minute best over 20:06 of moving time."
 	read = Db.parse_fit("{\"schema_version\":3,\"data\":{\"cs\":0,\"d_prime\":0,\"fit_r2\":0,\"fit_points\":3,\"test_value\":0,\"threshold_speed\":0,\"fit_status\":\"no_hard_effort\",\"bests_span_note\":\"${note}\"}}", Bool.True)
 	read.span_note == note
-		and Str.ends_with((Curve.source_text("pace:Run", Metric, 90, read, [])).text, ". ${note}")
-		and (Curve.source_text("pace:Run", Metric, 90, { ..read, span_note: "", other_place: 0 }, [])).text != (Curve.source_text("pace:Run", Metric, 90, read, [])).text
+		and (Curve.note_of("pace:Run", Metric, 90, read, [])).data == note
+		and (Curve.note_of("pace:Run", Metric, 90, { ..read, span_note: "", other_place: 0 }, [])).data == ""
 }
 
 # the table reads every rung of the power ladder and of the pace ladder; a
-# card with room for fewer keeps the durations its headline names first,
-# then the shortest; a power cell carries its unit and a pace cell leaves
-# it to the column's head
+# power cell carries its unit and a pace cell leaves it to the column's
+# head
 expect {
 	pace = [{ secs: 300, now: 4000, prev: 0 }, { secs: 600, now: 0, prev: 0 }, { secs: 1200, now: 3600, prev: 3600 }]
 	List.map(Curve.table_rows(ride_bests), |b| b.secs) == [5, 15, 30, 60, 300, 600, 1200, 3600]
-		and List.map(Curve.rows_kept(ride_bests, "Your 10-minute power is down: 260 W against 262 W before.", 2), |b| b.secs) == [5, 600]
-		and List.map(Curve.rows_kept(ride_bests, "Your power is up at 3 durations from 5 seconds to 15 seconds, most at 5 seconds.", 3), |b| b.secs) == [5, 15, 30]
 		and List.len(Curve.table_rows(pace)) == 3
 		and Curve.cell("Ride", Metric, 320) == "320 W" and Curve.cell("Ride", Metric, 0) == "-"
 		and Curve.cell("pace:Run", Metric, 4000) == "4:10" and Curve.col_head("pace:Run", Metric, "now") == "now ${Curve.col_unit("pace:Run", Metric)}" and Curve.col_head("Ride", Metric, "now") == "now"
@@ -1718,16 +1950,15 @@ expect {
 		and Curve.wrap_to(m, "aa bb", 16.0, Prose, 20.0) == ["aa bb"]
 }
 
-# lines that fit their room stand whole; more than the room keeps the first
-# lines and ends the last kept in an ellipsis that fits the width, and a
-# room of none keeps nothing
+# The engine's reason and what sets the threshold, which its JSON gives
+# apart, are the note's two bullets in that order, each the engine's own
+# sentence raised and stopped, under a status in the attention colour; a
+# command keeps its backticks for the data face and no stop after it.
 expect {
-	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size / 16.0
-	lines = ["aa bb cc", "dd ee ff", "gg hh"]
-	Curve.fit_lines(m, lines, 3, 16.0, 8.0) == lines
-		and Curve.fit_lines(m, lines, 2, 16.0, 8.0) == ["aa bb cc", "dd ee..."]
-		and Curve.fit_lines(m, lines, 1, 16.0, 11.0) == ["aa bb cc..."]
-		and Curve.fit_lines(m, lines, 0, 16.0, 8.0) == []
+	out = "{\"data\":{\"cp\":96.0,\"w_prime\":200.0,\"fit_r2\":0.99,\"fit_points\":3,\"test_value\":0,\"ftp_w\":0,\"ftp_source\":\"derived\",\"ftp_reason\":\"best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them\",\"ftp_next\":\"one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`\"}}"
+	note = Curve.note_of("Ride", Metric, 90, Db.parse_fit(out, Bool.False), [])
+	note == { status: "No FTP yet", tone: Attention, bullets: ["Best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them.", "One 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"], data: "" }
+		and BestsNote.tone_c(note.tone) == Theme.gold_c
 }
 
 # an empty window before is named in the key for the sport and what its
@@ -1743,7 +1974,7 @@ expect Curve.fit_bests(List.map(ride_bests, |b| if (b.secs == 600) { ..b, now: 0
 expect {
 	weak = { cp: 252.9, w_prime: 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: weak, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
+	info = { fit: weak, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
 	all3 = [300, 600, 1200]
 	due = Curve.top_line("Ride", Metric, 90, info, all3)
 	due == { text: "Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP (now 241 W)", due: Bool.True }
@@ -1800,15 +2031,15 @@ expect {
 	good = { cp: 250.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
 	all3 = [300, 600, 1200]
-	low = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 217.0, kind: "ftp20", date: "2026-11-14" }, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }, all3)
-	high = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 246.5, kind: "cp3-12", date: "2026-10-27" }, thr: 246.5, thr_known: Bool.True, from_test: Bool.True, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }, all3)
-	usable = Curve.top_line("Ride", Metric, 90, { fit: good, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }, all3)
+	low = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 217.0, kind: "ftp20", date: "2026-11-14" }, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }, all3)
+	high = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 246.5, kind: "cp3-12", date: "2026-10-27" }, thr: 246.5, thr_known: Bool.True, from_test: Bool.True, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }, all3)
+	usable = Curve.top_line("Ride", Metric, 90, { fit: good, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }, all3)
 	low == { text: "FTP 241 W - from your best 20 minutes of the last 60 days, higher than your test on 11-14", due: Bool.False }
 		and !(Str.contains(low.text, "set by your test"))
 		and high == { text: "FTP 247 W - set by your test on 10-27", due: Bool.False }
 		and usable == { text: "FTP 241 W - no test due", due: Bool.False }
 		and !(Str.contains(usable.text, "flat out"))
-		and (Curve.top_line("pace:Run", Metric, 90, { fit: weak, test: { value: 3.2, kind: "5k", date: "2026-11-02" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }, all3)).text == "threshold pace ${Curve.v_text("pace:Run", Metric, 3500)} - from your best 20 minutes of the last 60 days, faster than your test on 11-02"
+		and (Curve.top_line("pace:Run", Metric, 90, { fit: weak, test: { value: 3.2, kind: "5k", date: "2026-11-02" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }, all3)).text == "threshold pace ${Curve.v_text("pace:Run", Metric, 3500)} - from your best 20 minutes of the last 60 days, faster than your test on 11-02"
 }
 
 # a curve with no threshold says how to get one, in the sport's own verb,
@@ -1816,7 +2047,7 @@ expect {
 # 200 m its critical swim speed is read from
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
 	Curve.top_line("Ride", Metric, 90, info, []) == { text: "No FTP yet - ride 20 minutes hard twice within 60 days to set one", due: Bool.True }
 		and (Curve.top_line("Rowing", Metric, 90, info, [])).text == "No FTP yet - row 20 minutes hard twice within 60 days to set one"
 		and (Curve.top_line("RowingOnWater", Metric, 90, info, [])).text == "No FTP yet - row 20 minutes hard twice within 60 days to set one"
@@ -1830,7 +2061,7 @@ expect {
 # engine answered, and asks for no test
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
 	Curve.top_line("pace:Walk", Metric, 90, info, []) == { text: "No threshold pace for walking - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", due: Bool.False }
 		and (Curve.top_line("pace:Hike", Imperial, 90, { ..info, thr: 1.4 }, [])).text == "No threshold pace for hiking - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort"
 }
@@ -1838,7 +2069,7 @@ expect {
 # a pace curve's due line asks for the effort without stopping and reads
 # the threshold as a pace in the sport's unit
 expect {
-	info = { fit: { cp: 3.4, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
+	info = { fit: { cp: 3.4, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
 	(Curve.top_line("pace:Run", Metric, 60, info, [300, 600, 1200])).text == "Test due: your 5, 10 and 20-minute bests of the last 60 days were not flat out - run 20 minutes as hard as you can without stopping to update your threshold pace (now ${Curve.v_text("pace:Run", Metric, 3500)})" and Curve.pace_secs(3500, 1000.0) == 286
 }
 
@@ -1984,7 +2215,7 @@ expect {
 	keys = { power: ["Ride"], pace: ["pace:Run"], settings: [{ key: "pace:Run", settings: ["outdoor", "treadmill"], latest: "treadmill" }, { key: "Ride", settings: ["indoor"], latest: "indoor" }] }
 	r = Curve.row_beside(1400.0, keys, "pace:Run@treadmill", 30, 340.0)
 	ride = Curve.row_beside(1400.0, keys, "Ride", 30, 340.0)
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 2.5, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 8 }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 2.5, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 8 }
 	empty = [{ secs: 300, now: 0, prev: 2400 }, { secs: 1200, now: 0, prev: 2300 }]
 	r.toggle_keys == ["pace:Run@outdoor", "pace:Run@treadmill"]
 		and List.map(r.toggle.segs, |s| s.label) == ["outdoor", "treadmill"] and List.map(r.toggle.segs, |s| s.on) == [Bool.False, Bool.True]
@@ -2067,10 +2298,11 @@ expect (Db.parse_fit("{\"data\":{\"bests_reading\":\"hard_before_only\",\"ftp_w\
 # in a run; walks and hikes are named alike on their chips.
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "easy_untold", easy_only: Bool.True, span_note: "", other_place: 0 }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "easy_untold", easy_only: Bool.True, span_note: "", other_place: 0 }
 	bs = [{ secs: 300, now: 1557, prev: 1524 }, { secs: 600, now: 1549, prev: 1520 }, { secs: 1200, now: 1541, prev: 1515 }]
-	walk = Curve.source_text("pace:Walk", Metric, 90, info, bs)
-	run = Curve.source_text("pace:Run", Metric, 90, info, bs)
+	said = |n| { text: Str.join_with(List.concat([n.status], n.bullets), " ") }
+	walk = said(Curve.note_of("pace:Walk", Metric, 90, info, bs))
+	run = said(Curve.note_of("pace:Run", Metric, 90, info, bs))
 	Curve.head_text("pace:Walk", Metric, 90, bs, "easy_untold", Db.no_eff) == "No walk behind these bests, in the last 90 days or the 90 before, was hard where heart rate could tell, so they read as easy efforts, not your limits. Your speed per heartbeat on steady walks needs two of them with heart rate in each window to compare."
 		and Str.starts_with(Curve.head_text("pace:Hike", Metric, 90, bs, "easy_untold", Db.no_eff), "No hike behind these bests")
 		and !(Str.contains(walk.text, "all-out")) and !(Str.contains(walk.text, "run")) and !(Str.contains(walk.text, "critical pace"))

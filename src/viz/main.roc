@@ -1195,16 +1195,11 @@ update! = |model0, program_input, io| {
 		}
 		# nav clicks mirror the render geometry exactly (right-anchored pills)
 		nav_click =
-			if d.mouse.is_button_pressed(Left) and m0.y >= 30.0 and m0.y <= 54.0 {
-				nav_n = List.len(model.nav)
-				List.fold(
-					List.map_with_index(model.nav, |nv2, vi| { nv2, vi }),
-					-1,
-					|acc, x| {
-						nx2 = Chrome.nav_x(win.w, nav_n, x.vi)
-						if (m0.x >= nx2 and m0.x <= nx2 + Chrome.nav_w(win.w, nav_n, x.vi)) (U8.to_i64(x.nv2.v)) else acc
-					},
-				)
+			if d.mouse.is_button_pressed(Left) {
+				match Chrome.tab_at(win.w, model.nav, m0) {
+					Ok(v) => U8.to_i64(v)
+					Err(_) => -1
+				}
 			} else -1
 		# the tabs' mode chips: week, log and year switch the day tab between
 		# the plan, table and heat views, and zones and load switch the weeks
@@ -1232,7 +1227,7 @@ update! = |model0, program_input, io| {
 			}
 		) else view_input
 		{ clicked_chip, range, walked, cursor } = UpdateBoard.range_step({ model, d, view, win, m0, directive })
-		{ lifts_off2, last_off2, week_off2, health_off2, week_cursor2 } = UpdateLists.scroll_step({ model, d, win, m0 })
+		{ lifts_off2, last_off2, bests_off2, week_off2, health_off2, week_cursor2 } = UpdateLists.scroll_step({ model, d, win, m0 })
 		m = m0
 		# the settings view: a directive's setting the view takes, the frame's
 		# clicks and keys, and the write they ask for, run in a task of its own
@@ -1403,16 +1398,11 @@ update! = |model0, program_input, io| {
 				None => Bool.False
 			}
 		)
-		over_nav = m.y >= 30.0 and m.y <= 54.0 and (
-			List.fold(
-				List.map_with_index(model.nav, |nv3, vi3| { nv3, vi3 }),
-				Bool.False,
-				|acc, x| {
-					nx3 = Chrome.nav_x(win.w, List.len(model.nav), x.vi3)
-					if (m.x >= nx3 and m.x <= nx3 + Chrome.nav_w(win.w, List.len(model.nav), x.vi3)) Bool.True else acc
-				},
-			)
-		)
+		over_nav =
+			match Chrome.tab_at(win.w, model.nav, m) {
+				Ok(_) => Bool.True
+				Err(_) => Bool.False
+			}
 		_ = Mouse.set_cursor!(if (on_div or dragging) ResizeEastWest else if (over_chip or over_row or over_nav) PointingHand else Default)
 		{ spine_idx } = UpdateLists.career_step({ model, d, view, m })
 		# a view switch stamps this tick, and render fades the new view in
@@ -1646,7 +1636,7 @@ update! = |model0, program_input, io| {
 		used = !List.is_empty(d.events) or typing_used or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
 		last_active = if (used) tick else model.last_active
 		_ = Window.set_target_fps!(Capped(Frame.frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, set_ui: set_ui2, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, week_off: week_off2, health_off: health_off2, health: health2, health_due: Bool.False, health_gen: health_gen2, week_cursor: week_cursor3, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_laps: trace_laps2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, publish: publish2, typing: typing2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
+		Ok({ ..model, set_ui: set_ui2, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, bests_off: bests_off2, week_off: week_off2, health_off: health_off2, health: health2, health_due: Bool.False, health_gen: health_gen2, week_cursor: week_cursor3, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_laps: trace_laps2, trace_sets: trace_sets2, trace_hr: trace_hr2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, publish: publish2, typing: typing2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
 	}
 }
 
@@ -1663,22 +1653,23 @@ scene! = |model, frame| {
 	# the nav: one pill per tab, each visible and clickable, the active
 	# tab's pill filled; TAB walks the same pills from the keyboard
 	List.for_each!(
-		List.map_with_index(model.nav, |nv, ni| { nv, ni }),
+		Chrome.pills(model.win.w, model.nav),
 		|x| {
-			pill = Chrome.nav_pill(model.win.w, List.len(model.nav), x.ni)
-			on2 = x.nv.v == Map.group(Weeks.group(Days.group(model.view)))
+			pill = x.box
+			on2 = x.v == Map.group(Weeks.group(Days.group(model.view)))
 			hov2 = model.mouse_x >= pill.x and model.mouse_x <= pill.x + pill.w and model.mouse_y >= pill.y and model.mouse_y <= pill.y + pill.h
 			style2 = if (on2) (Draw.filled(Color.with_alpha(Theme.on_c, Theme.a_toggle_on))) else if (hov2) (Draw.filled(Color.with_alpha(Theme.ink, Theme.a_toggle_hot))) else Draw.filled(Theme.card)
 			frame.rounded_rectangle!({ x: pill.x, y: pill.y, width: pill.w, height: pill.h, radius: 7.0, segments: 6, style: style2 })
 			# the tab's Lucide icon, tinted in its pill's ink
-			Chrome.nav_icon!(model, frame, x.nv.v, pill, on2)
-			# the health tab's gold dot, while doctor finds an area to check
-			match Chrome.health_dot(model, x.ni) {
-				Ok(dot) => frame.circle!({ center: { x: dot.x + dot.w / 2.0, y: dot.y + dot.h / 2.0 }, radius: dot.w / 2.0, style: Draw.filled(Theme.gold_c) })
-				Err(_) => {}
-			}
+			Chrome.nav_icon!(model, frame, x.v, pill, on2)
 		},
 	)
+	# the health tab's gold dot, while doctor finds an area to check, on
+	# the health pill drawn above
+	_ = match Chrome.health_dot(model) {
+		Ok(dot) => frame.circle!({ center: { x: dot.x + dot.w / 2.0, y: dot.y + dot.h / 2.0 }, radius: dot.w / 2.0, style: Draw.filled(Theme.gold_c) })
+		Err(_) => {}
+	}
 	# the update chip under its words, which the chrome's text below writes;
 	# a stacked title row's chip is the strip's (overlay!)
 	if !(Chrome.stacked(model.win.w)) {

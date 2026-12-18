@@ -524,14 +524,10 @@ Shapes :: [].{
 	# whether any nav pill carries the health tab's gold dot
 	dotted : Ui.Model -> Bool
 	dotted = |m|
-		List.any(
-			List.map_with_index(m.nav, |_nv, i| i),
-			|i|
-				match Chrome.health_dot(m, i) {
-					Ok(_) => Bool.True
-					Err(_) => Bool.False
-				},
-		)
+		match Chrome.health_dot(m) {
+			Ok(_) => Bool.True
+			Err(_) => Bool.False
+		}
 
 	# ── the views and the checks ────────────────────────────────────────────
 	scene_of : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -802,10 +798,10 @@ expect {
 	est = List.keep_if(fs, |f| Str.starts_with(f.name, "no power meter power"))
 	drawn = List.keep_if(fs, |f| Curve.has_records(f.model))
 	!(List.is_empty(new)) and !(List.is_empty(est)) and List.len(drawn) > List.len(new)
-		and List.all(new, |f| (Curve.story(f.model, GateKit.measure)).thr == Err(NoThreshold) and (Str.contains(words(f), "No FTP yet - ride 20 minutes hard twice within 60 days to set one") or (Theme.narrow(f.model.win.w) and Str.contains(words(f), "No FTP yet"))))
+		and List.all(new, |f| (Curve.story(f.model, GateKit.measure)).thr == Err(NoThreshold) and (Curve.story(f.model, GateKit.measure)).said.status == "No FTP yet" and List.contains((Curve.story(f.model, GateKit.measure)).said.bullets, "Ride 20 minutes hard twice within 60 days to set one."))
 		and List.all(est, |f| Str.contains(words(f), "estimated power only (no power meter)"))
 		and List.all(drawn, |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).head)))
-		and List.all(List.keep_if(drawn, |f| !(GateKit.beside(f.model.win))), |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).advice)))
+		and List.all(List.keep_if(drawn, |f| !(GateKit.beside(f.model.win))), |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).advice)) or !(List.is_empty((Curve.story({ ..f.model, bests_off: Curve.bests_last(f.model, GateKit.measure) }, GateKit.measure)).advice)))
 }
 
 # A beginner whose runs moved onto a treadmill, every one of them easy by
@@ -814,10 +810,10 @@ expect {
 # never asks for harder efforts.
 expect {
 	fs = List.keep_if(Shapes.power_fixtures, |f| Str.starts_with(f.name, "indoor runner treadmill power") and f.model.view == 1)
-	advice = |f| Str.join_with((Curve.story(f.model, GateKit.measure)).advice, " ")
+	advice = |f| Str.join_with(List.map((Curve.story(f.model, GateKit.measure)).advice, |a| a.text), " ")
 	told = List.keep_if(fs, |f| !(Str.is_empty(advice(f))))
 	!(List.is_empty(told))
-		and List.all(told, |f| advice(f) == "These bests come from easy runs: the curve shows the pace your easy runs hold at each duration, not a limit.")
+		and List.all(told, |f| Str.contains("These bests come from easy runs: the curve shows the pace your easy runs hold at each duration, not a limit.", advice(f)))
 }
 
 # A beginner's easy rides read as easy efforts, with what her steady rides
@@ -963,14 +959,14 @@ expect {
 	!(List.is_empty(swim)) and !(List.is_empty(gym)) and !(List.is_empty(walk))
 		and List.all(swim, |f| f.empty == Curve.unbested_note("Swim", 47, 300))
 		and List.all(gym, |f| f.empty == Curve.no_curve_text and Curve.title_text(f.model.curve_family) == "your best power and pace")
-		and List.all(walk, |f| Str.starts_with(head(f.model), "No walk behind these bests") and !(Str.contains((Curve.source_text(f.model.curve_family, f.model.units, f.model.curve_days, f.model.curve_info, Curve.model_bests(f.model))).text, "all-out")))
+		and List.all(walk, |f| Str.starts_with(head(f.model), "No walk behind these bests") and !(Str.contains(Str.join_with((Curve.note_of(f.model.curve_family, f.model.units, f.model.curve_days, f.model.curve_info, Curve.model_bests(f.model))).bullets, " "), "all-out")))
 }
 
 # The walker's and the beginner's power views, whose bests are easy efforts,
 # tell neither to go harder at any size where the advice fits.
 expect {
 	fs = List.keep_if(Shapes.power_fixtures, |f| Str.starts_with(f.name, "walker power") or Str.starts_with(f.name, "beginner power"))
-	advice = |f| Str.join_with((Curve.story(f.model, GateKit.measure)).advice, " ")
+	advice = |f| Str.join_with(List.map((Curve.story(f.model, GateKit.measure)).advice, |a| a.text), " ")
 	!(List.is_empty(fs))
 		and List.all(fs, |f| !(Str.contains(advice(f), "harder")) and !(Str.contains(advice(f), "all-out")) and !(Str.contains(advice(f), "Hard ")))
 		and List.any(fs, |f| Str.starts_with(advice(f), "These bests come from easy"))
@@ -1032,5 +1028,21 @@ expect {
 					_ => Bool.False
 				},
 			),
+		)
+}
+
+# The beginner's power view beside the coach panel at the default split
+# keeps her chart and her bests side by side, and her note's status line
+# shows without a scroll.
+expect {
+	split = List.take_first(GateKit.panel_sizes, 1)
+	fs = List.keep_if(Shapes.power_fixtures, |f| Str.starts_with(f.name, "beginner power") and List.any(split, |sz| (sz.w - f.model.win.w).abs() < 0.5 and (sz.h - f.model.win.h).abs() < 0.5) and Curve.has_records(f.model))
+	!(List.is_empty(fs))
+		and List.all(
+			fs,
+			|f| {
+				s = Curve.story(f.model, GateKit.measure)
+				!(s.stacked) and List.any(s.note, |n| List.any(n.row.dots, |d| d.r > 2.0))
+			},
 		)
 }

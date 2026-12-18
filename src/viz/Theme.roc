@@ -63,6 +63,37 @@ Theme :: [].{
 	narrow : F32 -> Bool
 	narrow = |ww| width(ww) == Narrow
 
+	# ── the type ladder ─────────────────────────────────────────────────────
+	# The sizes text is drawn at, in logical points, largest first: the
+	# wordmark, a view's lead sentence, then the steps of titles, data,
+	# notes and ticks. A size changes with the width at one place only: a
+	# view's lead sentence, which spans the content's width over a chart
+	# and its card, is lead_full on a Full view and one step down the ladder
+	# below it, as beside the coach panel, so a long lead takes fewer lines
+	# where the content is narrower. Nothing else shrinks to fit, and the
+	# lead never shrinks further.
+	type_ladder : List(F32)
+	type_ladder = [30, 18, 16, 15, 14, 13, 12, 11, 10]
+
+	# the size one step down the ladder from a size on it; the smallest
+	# step, or a size off the ladder, stays as it is
+	step_down : F32 -> F32
+	step_down = |size|
+		match List.find_first_index(type_ladder, |s| s == size) {
+			Ok(i) => (List.get(type_ladder, i + 1)) ?? size
+			Err(_) => size
+		}
+
+	lead_full : F32
+	lead_full = 18
+
+	lead_size : F32 -> F32
+	lead_size = |ww| if (full(ww)) lead_full else step_down(lead_full)
+
+	# a lead line's pitch: its size and the leading every lead keeps
+	lead_pitch : F32 -> F32
+	lead_pitch = |ww| lead_size(ww) + 6
+
 	# A row of n tiles on the content's width at a breakpoint: one row while
 	# the view is wider than Narrow, two to a row when it is Narrow; each
 	# cell's left edge, width and row, gap apart
@@ -1103,6 +1134,15 @@ Theme :: [].{
 # the default window and at the narrowest the panel allows is Narrow, and
 # a share between is Half
 expect Theme.width(980.0) == Full and Theme.width(979.0) == Half and Theme.width(600.0) == Half and Theme.width(500.0) == Narrow and Theme.width(432.0) == Narrow
+
+# the lead is 18 points on a Full view and one step down the ladder, 16,
+# below it; the ladder runs largest first, and its last step stays put
+expect Theme.lead_size(980.0) == 18.0 and Theme.lead_size(979.0) == 16.0 and Theme.lead_size(600.0) == 16.0 and Theme.lead_size(500.0) == 16.0 and Theme.lead_size(432.0) == 16.0
+	and Theme.lead_size(432.0) == Theme.step_down(Theme.lead_size(980.0))
+	and Theme.lead_pitch(980.0) == 24.0 and Theme.lead_pitch(432.0) == 22.0
+	and Theme.type_ladder == [30.0, 18.0, 16.0, 15.0, 14.0, 13.0, 12.0, 11.0, 10.0]
+	and List.all(List.map2(List.drop_last(Theme.type_ladder, 1), List.drop_first(Theme.type_ladder, 1), |a, b| a > b), |x| x)
+	and Theme.step_down(10.0) == 10.0 and Theme.step_down(17.0) == 17.0
 
 # a row of four tiles is one row at Full and Half, and two by two at
 # Narrow, each pair filling the content's width

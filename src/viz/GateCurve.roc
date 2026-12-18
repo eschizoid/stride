@@ -1,4 +1,5 @@
 import core.Bus
+import BestsNote
 import Chart
 import Curve
 import Db
@@ -56,7 +57,7 @@ GateCurve :: [].{
 			prs,
 			curve,
 			curve_prev: prev,
-			curve_info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 },
+			curve_info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 },
 		}
 	}
 
@@ -102,6 +103,20 @@ GateCurve :: [].{
 		)
 	}
 
+	# A curve the engine answered with no threshold, its reason and what sets
+	# one in its own words, its fit absent for want of a hard effort, and
+	# bests read between a sparse recording's samples: the note's fullest
+	# state, a status, two bullets with a command and values in them, and a
+	# data note.
+	reasoned : Ui.Model -> Ui.Model
+	reasoned = |m| {
+		pace = Str.starts_with(m.curve_family, "pace:")
+		why = if (pace) "best 20 minutes 6:40 ${Curve.col_unit("pace:Run", Metric)}, with 0:00 above zone 3 at most; a threshold pace needs 5:00 there in one of them" else "best 20 minutes 108 W, with 0:10 above zone 3 at most; an FTP needs 5:00 there in one of them"
+		next = if (pace) "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> 5k`" else "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"
+		span = if (pace) "Read between a sparse recording's samples: the 5-minute best over 5:13, the 10-minute best over 10:06, the 20-minute best over 20:17 of moving time." else ""
+		{ ..m, curve_info: { ..m.curve_info, thr: 0.0, why, next, easy_only: Bool.True, span_note: span, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True } } }
+	}
+
 	# The rows' and the card's other strings, on every 90-day fixture. "new
 	# athlete": no threshold yet, nothing in the window before, and no best
 	# ever past 5 minutes, so the card says how to get a threshold (on foot,
@@ -133,6 +148,8 @@ GateCurve :: [].{
 						{ name: "${c.name} too few for a fit", model: { ..m, curve: List.keep_if(m.curve, |p| p.dur_s < 1200), curve_prev: List.keep_if(m.curve_prev, |p| p.dur_s < 1200), curve_info: { ..m.curve_info, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } },
 						{ name: "${c.name} test under the derivation", model: { ..m, curve_info: { ..m.curve_info, test: { ..m.curve_info.test, value: m.curve_info.thr * 0.9 }, from_test: Bool.False } } },
 						{ name: "${c.name} threshold unread", model: { ..m, curve_info: { ..m.curve_info, thr_known: Bool.False } } },
+						{ name: "${c.name} engine reason", model: reasoned(m) },
+						{ name: "${c.name} engine reason scrolled", model: { ..reasoned(m), bests_off: 4 } },
 					]
 				},
 			),
@@ -149,7 +166,9 @@ expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure
 # the gate above judges the strings it claims to: a run's two ways to a
 # threshold, both test-due lines (bests not flat out, too few to fit), a
 # threshold that could not be read, a test that set the threshold and one
-# under the derivation, a usable fit with its critical power, the empty
+# under the derivation, a usable fit with its critical power, the engine's
+# reason and what sets a threshold with its command, a sparse recording's
+# note, the empty
 # window before, a change that reads the same, a headline that names what
 # held, what fell and what rose and one with nothing to compare, the
 # advice on what would lift the curve, and both long sport names in plain
@@ -160,17 +179,18 @@ expect {
 	words = |f| Str.join_with(List.map(Curve.scene(f.model, GateKit.measure), |p| p.item.text), " ")
 	all = List.map(models, words)
 	shows = |s| List.any(all, |t| Str.contains(t, s))
-	shows("No threshold pace yet - run 20 minutes")
-		and shows("Test due: your 5, 10 and 20-minute bests of the last 60 days were not flat out") and shows("Test due: too few hard 5 to 20-minute efforts in the last 90 days")
-		and shows("set by your test on 10-27")
-		and shows("- no test due. Critical power ")
+	shows("No threshold pace yet") and shows("Run 20 minutes without stopping twice within 60 days")
+		and shows("Test due: FTP now ") and shows("Your 5, 10 and 20-minute bests of the last 60 days were not flat out.") and shows("Too few hard 5 to 20-minute efforts in the last 90 days")
+		and shows("Set by your test on 10-27.")
+		and shows("no test due") and shows("Critical power ")
+		and shows("a marked test: stride test <id> 5k") and shows("a marked test: stride test <id> ftp20") and shows("Read between a sparse recording's samples: the 5-minute best over 5:13")
 		and shows("the 90 days before: no runs with a recorded pace")
 		and List.any(models, |f| List.any(Curve.scene(f.model, GateKit.measure), |p| p.item.text == "same"))
 		and (shows(" is where it was.") or shows(" are where they were.") or shows(" held at ")) and shows(" is down") and shows(" is up") and shows(" is faster")
 		and shows("Nothing in the 90 days before to compare with")
 		and shows("would bring the") and shows("would put a best on the curve")
 		and shows("Your FTP could not be read from stride")
-		and shows("from your best 20 minutes of the last 60 days, higher than your test on 10-27")
+		and shows("From your best 20 minutes of the last 60 days, higher than your test on 10-27.")
 		and shows("stand up paddling")
 		and shows("high intensity interval training")
 }
@@ -201,7 +221,8 @@ expect {
 				units = List.all(s.points, |q| Str.contains(q.text, " "))
 				at = |t, x, y| List.any(placed, |q| q.item.text == t and (q.box.x + q.box.w - x).abs() < 0.6 and (q.box.y - y).abs() < 0.6)
 				cols = List.all(s.rows, |r| at(r.now, s.cols.now_x, r.y) and at(r.prev, s.cols.prev_x, r.y) and at(r.change.text, s.cols.chg_x, r.y))
-				notes = s.advice_y + U64.to_f32(List.len(s.advice)) * Curve.note_pitch <= s.side.y + s.side.h
+				foot = s.side.y + s.side.h
+				notes = List.all(s.advice, |a| a.y + Curve.note_pitch <= foot + 0.01) and List.all(s.note, |n| n.y + n.row.h <= foot + 0.01) and List.all(s.rules, |y| y <= foot)
 				lines and order and level and units and cols and notes and p.w > 0.0 and p.h > 0.0
 			},
 		)
@@ -228,31 +249,94 @@ expect {
 	)
 }
 
-# The table holds the durations the chart and its sentence use, in both
-# faces at every size: where it sits beside the chart, a row for every rung
-# the chart plots; under the chart, where fewer rows fit, a row for each
-# duration the headline on screen names, or as many of them as fit.
-expect {
-	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
-	ok = |measure|
-		List.all(
-			models,
-			|f| {
-				s = Curve.story(f.model, measure)
-				said = Str.join_with(s.head, " ")
-				rowed = |secs| List.any(s.rows, |r| r.name == Curve.row_name(secs))
-				named = List.keep_if(s.xs, |x| Curve.names_secs(said, x.secs))
-				plotted = Theme.narrow(f.model.win.w) or List.all(s.xs, |x| rowed(x.secs))
-				plotted and (List.all(named, |x| rowed(x.secs)) or List.all(s.rows, |r| List.any(named, |x| Curve.row_name(x.secs) == r.name)))
-			},
-		)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure)
-}
-
 # This window's line wears its sport's colour at every setting a curve key
 # names, never the colour of a sport no family holds.
 expect {
 	keys = List.concat(["Ride@indoor", "Ride@outdoor", "Rowing@water", "Rowing@erg", "pace:Run@treadmill", "pace:Swim@open water", "RowingOnWater"], List.map(GateCurve.curve_models, |f| f.model.curve_shown.fam))
 	List.all(keys, |k| Chart.color(Curve.now_role(k)) == Theme.sport_color(Str.drop_prefix(Bus.curve_base(k), "pace:")) and Chart.color(Curve.now_role(k)) != Theme.sport_color("NoSuchSport"))
 		and Chart.color(Curve.now_role("Ride@indoor")) == Theme.sport_color("Ride") and Chart.color(Curve.now_role("Rowing@water")) == Theme.sport_color("Rowing")
+}
+
+# The power view by C2 and its note, in both faces at every size, every
+# fixture read once at the card's top and once scrolled to its end:
+#
+# - nothing it writes is cut: no text ends in three dots;
+# - the lead is the whole sentence at the lead's size, one step down the
+#   type ladder on a Narrow view and nowhere else;
+# - the chart and the bests card stand side by side with their tops and
+#   bottoms level, or stacked at the content's width;
+# - the card holds a row for every rung the chart plots, and every row can
+#   be shown: where they fit all show from the top, else at least one
+#   shows and its last offset shows the final row;
+# - no text in the card wears gold, the status's dot wears its tone's
+#   colour, the note keeps at most two bullets, and its rows stand under
+#   the hairline.
+expect {
+	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
+	ok = |measure|
+		List.all(
+			models,
+			|f| {
+				m = f.model
+				s = Curve.story(m, measure)
+				placed = Curve.scene(m, measure)
+				whole = List.all(placed, |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))
+				said = Curve.head_text(m.curve_shown.fam, m.units, m.curve_shown.days, Curve.model_bests(m), m.curve_info.bests, m.curve_info.eff)
+				lead = Str.join_with(s.head, " ") == said and s.lead == Theme.lead_size(m.win.w) and List.all(placed, |p| !(List.contains(s.head, p.item.text)) or p.item.size == s.lead)
+				arranged =
+					if s.stacked {
+						s.chart.x == s.side.x and s.chart.w == s.side.w and s.chart.y + s.chart.h < s.side.y
+					} else {
+						s.chart.y == s.side.y and s.chart.y + s.chart.h == s.side.y + s.side.h and s.chart.x + s.chart.w < s.side.x
+					}
+				reach =
+					List.len(Curve.table_rows(Curve.model_bests(m))) == List.len(s.xs)
+						and s.scroll.shown >= 1
+						and (
+							if s.scroll.shown == s.scroll.total and s.scroll.off == 0 {
+								Bool.True
+							} else {
+								end = Curve.story({ ..m, bests_off: 1000000 }, measure)
+								end.scroll.off > 0 and end.scroll.off + end.scroll.shown == end.scroll.total
+							}
+						)
+				c = s.side
+				in_card = |b| b.x >= c.x and b.y >= c.y and b.x + b.w <= c.x + c.w and b.y + b.h <= c.y + c.h
+				plain = List.all(placed, |p| !(in_card(p.box)) or p.item.color != Theme.gold_c)
+				dot = List.all(List.take_first(s.note, 1), |n| List.all(n.row.dots, |d| d.color == BestsNote.tone_c(s.said.tone) or d.r < 2.0))
+				under = List.all(s.rules, |y| List.all(s.note, |n| n.y > y))
+				whole and lead and arranged and (s.stacked == (s.side.x == s.chart.x)) and reach and plain and dot and under and List.len(s.said.bullets) <= 2
+			},
+		)
+	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+}
+
+# Beside the coach panel the pair stays side by side: in the canvas's C2
+# view, 650 by 494 points, and in the views' share at the default split,
+# every curve on record, once per unit system, keeps the chart at the
+# left and the bests card at the right in both faces, and the note's status line shows
+# without a scroll in the faces the window ships with.
+expect {
+	sizes = List.concat([{ w: 650.0, h: 494.0 }], List.take_first(GateKit.panel_sizes, 1))
+	# each curve key in each unit system once, from the first athlete who
+	# has it: the layout depends on the curve and its units, not on who
+	picks = List.fold(
+		GateKit.athletes,
+		[],
+		|acc, a| {
+			keys = GateKit.curve_keys_of(a)
+			List.concat(acc, List.map(List.keep_if(List.concat(keys.power, keys.pace), |k| !(List.any(acc, |p| p.key == k and p.a.units == a.units))), |k| { a, key: k }))
+		},
+	)
+	models = List.join(List.map(sizes, |sz| List.map(picks, |p| GateCurve.curve_model(GateKit.athlete_model(p.a, sz), p.a, p.key, 90))))
+	status = |s| List.any(s.note, |n| List.any(n.row.dots, |d| d.r > 2.0))
+	ok = |measure, shows|
+		List.all(
+			models,
+			|m| {
+				s = Curve.story(m, measure)
+				!(s.stacked) and (!(shows) or status(s))
+			},
+		)
+	!(List.is_empty(models)) and ok(GateKit.measure, Bool.True) and ok(GateKit.builtin_measure, Bool.False)
 }

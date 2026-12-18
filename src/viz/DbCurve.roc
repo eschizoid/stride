@@ -298,8 +298,8 @@ DbCurve :: [].{
 	# call leaves the text empty, and a `stride` that predates the threshold
 	# fields answers without them: either way the threshold is not known,
 	# which is its own state, never a threshold of 0. A threshold the engine
-	# answered with 0 is known: the family has none, and `why` is the
-	# engine's reason for that and what sets one, "" when it gave none.
+	# answered with 0 is known: the family has none, `why` is the engine's
+	# reason for that and `next` what sets one, each "" when it gave none.
 	# `eff` is the engine's efficiency across the two windows (parse_eff)
 	# and `bests` its reading of how hard the sessions behind each window's
 	# bests were: "easy", "hard_now_only", "hard_before_only" or "compare".
@@ -310,7 +310,7 @@ DbCurve :: [].{
 	# `other_place` is the engine's count of runs across the treadmill split
 	# that hold a pace best in the window (`other_place_sessions`), 0 from a
 	# power curve and from a `stride` that predates the field.
-	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str, other_place : I64 }
+	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, next : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str, other_place : I64 }
 
 	parse_fit : Str, Bool -> FitRead
 	parse_fit = |out, pace| {
@@ -330,7 +330,8 @@ DbCurve :: [].{
 			thr: if (thr > 0.0) thr else 0.0,
 			thr_known: thr >= 0.0,
 			from_test: DbKit.json_string(out, if (pace) "threshold_source" else "ftp_source") == "test",
-			why: DbKit.engine_why(out, if (pace) "threshold" else "ftp"),
+			why: DbKit.json_string(out, if (pace) "threshold_reason" else "ftp_reason"),
+			next: DbKit.json_string(out, if (pace) "threshold_next" else "ftp_next"),
 			eff: parse_eff(out),
 			# what the two windows' bests can say (the engine's `bests_reading`),
 			# read as they are when the engine gave no reading (bests_read)
