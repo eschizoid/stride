@@ -2900,11 +2900,13 @@ known, nothing is drawn on the right axis. The key keeps its second item
 beside a gold dot, the health tab's verdict worth checking, saying which
 absence it is: `W′ balance: not known` without a usable fit, `W′ balance:
 past the fit` for a ride the fit does not describe (`model_exceeded`).
-Under it the engine's `reason` splits at its "; " into at most two
-bullets in the prose face, why and then what would set it, each up to
-three rows, with a command the reason quotes in the data face; no text is
-gold, and the plot starts under the rows. The model is Skiba's 2012
-integral form, with its formula and source in `src/core/WPrime.roc`.
+Under it, drawn as the bests note is (`src/viz/BestsNote.roc`), the
+engine's `reason` splits at its "; " into at most two bullets in the
+muted ink, why and then what would set it, each up to three lines, the
+last cut with "..." when it runs on; a value (`3.1 kJ`) and a command the
+reason quotes are in the data face, no text is gold, and the plot starts
+under the rows. The model is Skiba's 2012 integral form, with its formula
+and source in `src/core/WPrime.roc`.
 
 A lifting session (the WeightTraining family, the gate the engine's
 `strength_sets` rebuild uses) has no power or pace for the detector, so its
