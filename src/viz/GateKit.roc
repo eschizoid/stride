@@ -162,7 +162,7 @@ GateKit :: [].{
 	curve_keys_of : Athlete -> Db.CurveKeys
 	curve_keys_of = |a| {
 		hs = athlete_heads(a)
-		{ power: List.keep_if(hs, |h| Sports.class(h) == Endurance), pace: List.map(List.keep_if(hs, |h| List.contains(Sports.pace_target_families, h)), |h| "pace:${h}") }
+		{ power: List.keep_if(hs, |h| Sports.class(h) == Endurance), pace: List.map(List.keep_if(hs, |h| List.contains(Sports.pace_target_families, h)), |h| "pace:${h}"), settings: [] }
 	}
 
 	# ── the calendar the fixtures live on: the last days up to the as-of day,
@@ -196,7 +196,7 @@ GateKit :: [].{
 	base_of : Str -> F32
 	base_of = |key|
 		if Str.starts_with(key, "pace:") {
-			fam = Sports.canonical(Str.drop_prefix(key, "pace:"))
+			fam = Sports.canonical(Str.drop_prefix(Bus.curve_base(key), "pace:"))
 			dist = Sports.pace_unit(fam).dist_m
 			secs = if (dist >= 1000) 300 else if (dist >= 500) 115 else 95
 			I64.to_f32(dist) * 1000.0 / I64.to_f32(secs)
@@ -294,16 +294,17 @@ GateKit :: [].{
 			trace_zoom: 1.0,
 			lifts_off: 0,
 			last_off: 0,
+			bests_off: 0,
 			week_off: 0.0,
 			trace_pan: 0.0,
 			trace_cache: [],
 			curve_days: 90,
 			curve_family: "Ride",
 			curve_shown: { fam: "Ride", days: 90 },
-			curve_keys: { power: [], pace: [] },
+			curve_keys: { power: [], pace: [], settings: [] },
 			est_power: [],
 			curve_unbested: 0,
-			curve_info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "" },
+			curve_info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 },
 			data: [],
 			days: [],
 			day_notes: [],
@@ -489,6 +490,15 @@ GateKit :: [].{
 		List.map(seq(31), |d| "2026-10-${two(d)}"),
 		List.map(seq(12), |d| "2026-11-${two(d)}"),
 	])
+
+	# a seeded start on the first of series_days, 89 days before the as-of
+	# day, so the seed still moves every day the series holds
+	young_seed : Db.Seed
+	young_seed = { seed: 50.0, first: "2026-08-15", age: 89 }
+
+	# the label Chrome.seed_note writes for young_seed
+	young_seed_label : Str
+	young_seed_label = "fitness and fatigue start at 50.0 on 2026-08-15, seeded from the history's first four weeks"
 
 	# Two shapes of series, alternating by athlete. A steady one holds form
 	# within a few points of zero, so the zero rule sits at the top of the

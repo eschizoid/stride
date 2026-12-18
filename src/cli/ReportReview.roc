@@ -1,3 +1,4 @@
+import Analyze
 import Db
 import Output
 import Plan
@@ -51,7 +52,12 @@ ReportReview :: [].{
 				# a week with nothing planned in a database with no activity at all is
 				# the unfinished first run, not a week to review
 				first_run = !(Report.has_activities!(path)?)
-				Output.out!(payload, |p| if (first_run and List.is_empty(p.sessions)) Report.no_activities_text else review_screen(p))
+				# where fitness and fatigue started (ADR 0029), labelled under the
+				# screen while the seed moves the fitness carried into the week, when
+				# either end of the week has fitness on record
+				shown = payload.fitness.start.known or payload.fitness.end.known
+				note = if (shown) RenderFitness.seeded_note_on(payload.fitness_start, Dates.week_monday(day) - 1) else ""
+				Output.out!(payload, |p| if (first_run and List.is_empty(p.sessions)) Report.no_activities_text else RenderFitness.with_note(review_screen(p), note))
 			}
 		}
 	}
@@ -295,6 +301,8 @@ ReportReview :: [].{
 				awaiting_rating: List.len(List.keep_if(acts, |a| Sports.class(a.sport) == StrengthLike and a.rated == 0)).to_i64_wrap(),
 			},
 			fitness: { start: point(start_rows, mon - 1), end: point(end_rows, end_day) },
+			# where the fitness at both ends started from (ADR 0029), as summary carries it
+			fitness_start: Analyze.load_start!(path)?,
 		})
 	}
 

@@ -959,6 +959,19 @@ Career :: [].{
 		Chrome.filled_note(mine, if (!(Theme.full(model.win.w))) "" else page_word(cur))
 	}
 
+	# The label of a seeded start (ADR 0029, Db.load_seed!) on a page whose
+	# fitness line holds a value in the history's first month, as the line
+	# of a family that carried load in the opening does. The career draws
+	# every month from the first, so the label stays while the history is
+	# seeded. A start from zero, or a page whose family began later, writes
+	# none.
+	seed_text : Ui.Model, Db.CareerSpine -> Str
+	seed_text = |model, cur|
+		match List.first(cur.rows) {
+			Ok(r) if model.seed.seed > 0.0 and r.fit >= 0 => "fitness starts on ${model.seed.first}, seeded from the history's first four weeks"
+			_ => ""
+		}
+
 	# one month's slot on the axis
 	slot : Geom -> F32
 	slot = |g| g.plot_w / g.shown
@@ -1853,6 +1866,21 @@ Career :: [].{
 				spots = if (narrow) [{ x: hours_end, y: g.titles.hours + 2.0, align: Left }, { x: title_end, y: g.titles.fit + 2.0, align: Left }] else [{ x: title_end, y: g.titles.fit + 2.0, align: Left }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.hours + 2.0, align: Right }]
 				[Scene.kept(measure, Scene.data(ft, 11.0, ink_faint), spots, prio_note, card)]
 			}
+		# a seeded start's label (seed_text) belongs to the fitness chart,
+		# placed after the filled note: at the fitness title row's right
+		# end, else under the chart at its right end, else after the
+		# fitness title, the first clear of the line's dots and the filled
+		# note, cut with three dots to the room after the title. With no
+		# spot clear it yields.
+		seeded =
+			if seed_text(model, g.cur) == "" {
+				[]
+			} else {
+				title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
+				st = cut_to(measure, seed_text(model, g.cur), 11.0, g.plot_l + g.plot_w - title_end)
+				spots = [{ x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.line_bot + 3.0, align: Right }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
+				[Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
+			}
 		# a threshold panel with too few months says what it has instead
 		# the note in the lines its panel holds, the last cut with three dots
 		note_room = U64.max(1, F32.floor_to_u64_try((g.th_bot - g.th_top) / 18.0) ?? 1)
@@ -1927,7 +1955,7 @@ Career :: [].{
 				),
 			),
 		)
-		List.join([card_texts, titles, grid, unscored, filled, note, milestone_texts, stale, tests, years, legend_texts])
+		List.join([card_texts, titles, grid, unscored, filled, seeded, note, milestone_texts, stale, tests, years, legend_texts])
 	}
 
 	# what the chart's labels keep off: the chrome, every shape the view

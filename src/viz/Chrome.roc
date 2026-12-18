@@ -470,6 +470,19 @@ Chrome :: [].{
 	filled_between = |filled, from, to|
 		List.keep_if(filled, |f| (from == "" or day_key(f.day) >= day_key(from)) and (to == "" or day_key(f.day) <= day_key(to)))
 
+	# The label of a seeded start (ADR 0029, Db.load_seed!) on a view whose
+	# earliest day shown is `back` days before the series' today: where the
+	# engine started fitness and fatigue, while the seed still moves that
+	# day's numbers (under 90 days from the history's first day, the rule
+	# the engine's screens label by). A start from zero writes none.
+	seed_note : Db.Seed, I64 -> Str
+	seed_note = |seed, back|
+		if seed.seed > 0.0 and seed.age - back < 90 {
+			"fitness and fatigue start at ${Db.reading(F64.to_f32_wrap(seed.seed))} on ${seed.first}, seeded from the history's first four weeks"
+		} else {
+			""
+		}
+
 	# a canonical day as a number that orders as the calendar does
 	# (2026-11-12 is 20261112), 0 when the text is not one
 	day_key : Str -> I64
@@ -573,7 +586,7 @@ Chrome :: [].{
 		# the label centres in the span right of the mark, not on the pill,
 		# which would put it under the mark; a pill too narrow for both
 		# writes none (labelled)
-		pills =
+		nav_labels =
 			if (labelled(win.w, n)) (
 				List.map_with_index(
 					model.nav,
@@ -593,7 +606,7 @@ Chrome :: [].{
 			Ok(t) => [Scene.fixed(measure, Scene.data("level", 9.0, Theme.ink_muted), { x: 23.0, y: win.h - 50.0, align: Center }, gauge_zone(win)), Scene.fixed(measure, Scene.data(t, 10.0, Theme.gold_c), { x: 23.0, y: win.h - 38.0, align: Center }, panel)]
 			Err(_) => []
 		}
-		List.join([head, pills, rec, lvl])
+		List.join([head, nav_labels, rec, lvl])
 	}
 
 	# the boot splash's words, centred where they sit under the mark, and
@@ -629,31 +642,55 @@ Chrome :: [].{
 	shapes : Ui.Model -> List(Labels.Rect)
 	shapes = |model| List.map(marks(model), |m| m.box)
 
-	# The health tab's gold dot, on the top right corner of the i-th pill
-	# when that pill is the health tab's and doctor found an area to check
-	# (Db.health_flagged): centred on the pill's top edge, above its label.
-	health_dot : Ui.Model, U64 -> Try(Labels.Rect, [Clear])
-	health_dot = |model, i|
-		match List.get(model.nav, i) {
-			Ok(nv) if nv.v == 14 and Db.health_flagged(model.health) => {
-				pill = nav_pill(model.win.w, List.len(model.nav), i)
-				r = 3.0
-				Ok({ x: pill.x + pill.w - 4.0 - r, y: pill.y - r, w: 2.0 * r, h: 2.0 * r })
-			}
+	# The tabs as the nav draws them: each tab's view and its pill, left to
+	# right. The render draws these, the clicks and the hover test them
+	# (tab_at), and the health tab's dot stands on one of them, so a dot, a
+	# pill and a click can never disagree about where a tab is.
+	pills : F32, List({ p : Text.Prepared, v : U8 }) -> List({ v : U8, box : Labels.Rect })
+	pills = |win_w, nav| List.map_with_index(nav, |nv, i| { v: nv.v, box: nav_pill(win_w, List.len(nav), i) })
 
-			_ => Err(Clear)
+	# the tab whose pill holds a point, in the views' units
+	tab_at : F32, List({ p : Text.Prepared, v : U8 }), { x : F32, y : F32 } -> Try(U8, [NoTab])
+	tab_at = |win_w, nav, pt|
+		match List.find_first(pills(win_w, nav), |t| pt.x >= t.box.x and pt.x <= t.box.x + t.box.w and pt.y >= t.box.y and pt.y <= t.box.y + t.box.h) {
+			Ok(t) => Ok(t.v)
+			Err(_) => Err(NoTab)
 		}
+
+	# The health tab's gold dot, while doctor found an area to check
+	# (Db.health_flagged): on the top right corner of the health tab's
+	# pill, centred on its top edge, found among the pills the nav draws,
+	# so where no health pill is drawn there is no dot.
+	health_dot : Ui.Model -> Try(Labels.Rect, [Clear])
+	health_dot = |model|
+		if Db.health_flagged(model.health) {
+			match List.find_first(pills(model.win.w, model.nav), |t| t.v == 14) {
+				Ok(t) => Ok(corner_dot(t.box))
+				Err(_) => Err(Clear)
+			}
+		} else {
+			Err(Clear)
+		}
+
+	# a dot of dot_r centred on a pill's top edge, dot_in from its right end
+	corner_dot : Labels.Rect -> Labels.Rect
+	corner_dot = |pill| { x: pill.x + pill.w - dot_in - dot_r, y: pill.y - dot_r, w: 2.0 * dot_r, h: 2.0 * dot_r }
+
+	dot_r : F32
+	dot_r = 3.0
+
+	dot_in : F32
+	dot_in = 4.0
 
 	# the same shapes as the gate holds a view's text off them
 	marks : Ui.Model -> List(Labels.Mark)
 	marks = |model| {
-		n = List.len(model.nav)
 		chip = if (stacked(model.win.w)) [] else List.concat([{ key: "the update chip", box: sync_slot(model.win, model.coach_on) }], coach_mark(model))
-		dot = List.keep_oks(List.map_with_index(model.nav, |_nv, i| health_dot(model, i)), |r| r.map_ok(|b| { key: "the health tab's dot", box: b }))
-		pills = List.join([List.map_with_index(model.nav, |nv, i| { key: "the ${nav_name(nv.v)} pill", box: nav_pill(model.win.w, n, i) }), dot, chip])
+		dot = List.keep_oks([health_dot(model)], |r| r.map_ok(|b| { key: "the health tab's dot", box: b }))
+		tabs = List.join([List.map(pills(model.win.w, model.nav), |t| { key: "the ${nav_name(t.v)} pill", box: t.box }), dot, chip])
 		match Hud.rail_box(model) {
-			Ok(b) => List.concat(pills, [{ key: "the XP rail", box: b }, { key: "the level gauge's word", box: gauge_zone(model.win) }])
-			Err(_) => pills
+			Ok(b) => List.concat(tabs, [{ key: "the XP rail", box: b }, { key: "the level gauge's word", box: gauge_zone(model.win) }])
+			Err(_) => tabs
 		}
 	}
 

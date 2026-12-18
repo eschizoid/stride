@@ -78,11 +78,23 @@ older one. `--apply-zones` (tt30 only) writes all four heart-rate zone keys for 
 sport type in the test's family from that threshold. Run `stride analyze --json`
 afterwards; it rescores the sessions the test moves. `stride test remove <activity_id>
 --json` unmarks one. Refusals: `test_wrong_sport`, `test_speed_not_counted` (a
-treadmill run or a row on the water, whose speed sets no pace), `test_needs_power`,
+row on the water or an indoor ride, whose speed sets no pace), `test_needs_power`,
 `test_needs_hr`, `test_needs_distance`, `test_distance_not_covered` (a stream with no 400 m and separate 200 m between rests, as in a yards pool), `test_implausible`, `zones_need_lthr`,
 `bad_test_kind`.
 
-**Indoor and outdoor.** A treadmill run, an indoor ride and a row on the water store no
-speed best, so their speed sets no threshold pace. Rides share one FTP indoors and out;
+**Settings.** Every curve, best, efficiency and durability reading is keyed by (sport,
+setting): a ride outdoor or indoor, a run outdoor or on a treadmill (a VirtualRun is a
+treadmill run), a row on an erg or on the water, a swim in a pool or in open water. Name
+the setting after the sport: `stride pace-curve 30 Run treadmill --json`, `stride
+power-curve 90 Ride indoor --json`; `setting` in the payload says which every block read.
+Only pace thresholds split by setting: running and swimming have a row per pace
+population in `doctor` (`running` is road runs alone, `treadmill running` holds treadmill
+and virtual runs, `trail running` and `open water swimming` their own), the same
+populations every session is scored against. A session whose population has no threshold
+scores from its heart rate, and only one without heart rate is scored against the other
+setting's threshold, `rtss_cross_setting`, a low-confidence approximation. A row with `reason_code` `other_place`, or a curve with a `split_note`,
+means the window's sessions were all at the other setting: say so and read that curve,
+rather than telling the athlete they stopped training. An indoor ride and a row on the
+water store no speed best. Power has one FTP per sport indoors and out;
 `ftp_setting` says where the sessions behind it were recorded, which is worth naming,
 since riders usually hold more power outdoors.

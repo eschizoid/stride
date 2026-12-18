@@ -4,6 +4,7 @@
   "type": "object",
   "required": [
     "current",
+    "fitness_start",
     "period",
     "prior",
     "window_label"
@@ -50,6 +51,45 @@
         "unscored_sessions": {
           "type": "integer",
           "description": "Sessions in the window that carry no load (no metrics row, or load_model none). tss sums the scored sessions only, so while either window holds one the two totals are not compared."
+        }
+      }
+    },
+    "fitness_start": {
+      "description": "Where fitness and fatigue started (ADR 0029), as `summary` gives it.",
+      "type": "object",
+      "additionalKeys": false,
+      "required": [
+        "start",
+        "first_date",
+        "opening_date",
+        "seed",
+        "early_load",
+        "late_load"
+      ],
+      "properties": {
+        "start": {
+          "type": "string",
+          "enum": [
+            "seeded",
+            "zero_rising",
+            "zero_pending",
+            "zero_unjudged"
+          ]
+        },
+        "first_date": {
+          "type": "string"
+        },
+        "opening_date": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "number"
+        },
+        "early_load": {
+          "type": "number"
+        },
+        "late_load": {
+          "type": "number"
         }
       }
     },

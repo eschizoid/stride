@@ -750,17 +750,11 @@ Board :: [].{
 		}
 	}
 
-	# The label of a seeded start (ADR 0029, Db.load_seed!): where the engine
-	# started fitness and fatigue, while the seed still moves today's numbers
-	# (under 90 days of history, the rule `stride summary` labels by). A start
-	# from zero, or a board with no plot, writes none.
+	# The label of a seeded start (Chrome.seed_note) while the seed still
+	# moves today's numbers, the rule `stride summary` labels by. A board
+	# with no plot writes none.
 	seed_text : Ui.Model -> Str
-	seed_text = |model|
-		if plotted(model) and model.seed.seed > 0.0 and model.seed.age < 90 {
-			"fitness and fatigue start at ${Db.reading(F64.to_f32_wrap(model.seed.seed))} on ${model.seed.first}, seeded from the history's first four weeks"
-		} else {
-			""
-		}
+	seed_text = |model| if (plotted(model)) Chrome.seed_note(model.seed, 0) else ""
 
 	# the key band's last row: the filled sessions' note and the seeded
 	# start's label, each when it has something to say

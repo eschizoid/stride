@@ -22,7 +22,7 @@ Db :: [].{
 	# reads, so a database an older engine last wrote lacks the views the
 	# window's loaders query until some `stride` command opens it.
 	engine_schema : I64
-	engine_schema = 77
+	engine_schema = 78
 
 	# Brings a database behind engine_schema up to it before the window
 	# reads it, by having the engine open it once with a command that
@@ -106,6 +106,9 @@ Db :: [].{
 	load_estimated_power! = DbCurve.load_estimated_power!
 	load_top_family! = DbCurve.load_top_family!
 	default_curve = DbCurve.default_curve
+	resolve_setting = DbCurve.resolve_setting
+	recorded_settings = DbCurve.recorded_settings
+	KeySettings : DbCurve.KeySettings
 	no_curve = DbCurve.no_curve
 	PrRung : DbCurve.PrRung
 	load_prs! = DbCurve.load_prs!

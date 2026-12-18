@@ -9,7 +9,10 @@ UpdateCurve :: [].{
 	# a curve key the athlete has data for: one of the loaded power families or
 	# pace keys
 	curve_on_record : Db.CurveKeys, Str -> Bool
-	curve_on_record = |keys, f| List.contains(keys.power, f) or List.contains(keys.pace, f)
+	curve_on_record = |keys, f| {
+		b = Bus.curve_base(Db.resolve_setting(keys, f))
+		List.contains(keys.power, b) or List.contains(keys.pace, b)
+	}
 
 	# the window's half of a family's judgement: Bus.family_refusal has already
 	# named a key outside the vocabulary, and a valid key with nothing on record
@@ -44,15 +47,15 @@ UpdateCurve :: [].{
 		# or the curve or mode chip clicked on the power view
 		clicked_family = if (view == 1 and d.mouse.is_button_pressed(Left)) (Curve.family_at(Curve.row(win.w, model.curve_keys, model.curve_shown.fam, model.curve_shown.days), m0.x, m0.y)) else ""
 		want_family =
-			if (directive.has_d and directive.family != "" and Bus.family_refusal(directive.family) == "" and curve_on_record(model.curve_keys, directive.family)) directive.family
-			else if (clicked_family != "") clicked_family
+			if (directive.has_d and directive.family != "" and Bus.family_refusal(directive.family) == "" and curve_on_record(model.curve_keys, directive.family)) Db.resolve_setting(model.curve_keys, directive.family)
+			else if (clicked_family != "") Db.resolve_setting(model.curve_keys, clicked_family)
 			else model.curve_family
 		{ want_days, want_family }
 	}
 }
 
-expect UpdateCurve.curve_refusal({ power: ["Ride", "Rowing"], pace: ["pace:Rowing"] }, "Run") == "family Run: no power on record (have Ride, Rowing, pace:Rowing)"
-expect UpdateCurve.curve_refusal({ power: ["Ride"], pace: [] }, "pace:Swim") == "family pace:Swim: no pace on record (have Ride)"
-expect UpdateCurve.curve_refusal({ power: ["Ride"], pace: ["pace:Run"] }, "pace:Run") == "" and UpdateCurve.curve_refusal({ power: [], pace: [] }, "") == ""
+expect UpdateCurve.curve_refusal({ power: ["Ride", "Rowing"], pace: ["pace:Rowing"], settings: [] }, "Run") == "family Run: no power on record (have Ride, Rowing, pace:Rowing)"
+expect UpdateCurve.curve_refusal({ power: ["Ride"], pace: [], settings: [] }, "pace:Swim") == "family pace:Swim: no pace on record (have Ride)"
+expect UpdateCurve.curve_refusal({ power: ["Ride"], pace: ["pace:Run"], settings: [] }, "pace:Run") == "" and UpdateCurve.curve_refusal({ power: [], pace: [], settings: [] }, "") == ""
 # a key outside the vocabulary is the static refusal's, never named twice
-expect UpdateCurve.curve_refusal({ power: [], pace: [] }, "Bike") == ""
+expect UpdateCurve.curve_refusal({ power: [], pace: [], settings: [] }, "Bike") == ""

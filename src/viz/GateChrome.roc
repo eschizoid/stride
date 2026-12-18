@@ -3,6 +3,7 @@ import Board
 import Career
 import Chrome
 import Curve
+import Db
 import GateBoard
 import GateEmpty
 import GateKit
@@ -272,4 +273,51 @@ expect {
 	List.contains(NavIcons.files, NavIcons.whistle_file)
 		and List.all(GateKit.sizes, |sz| List.all(faces, |face| List.all([Bool.False, Bool.True], |open| worn(model(sz, open), face))))
 		and Chrome.coach_icon(off) == Err(Hidden)
+}
+
+# The health tab's gold dot is drawn only on the health tab, and every tab
+# stays reachable: at every gate size, the views' share beside the coach
+# panel at both splits among them; at widths from 400 to 1512 points a
+# coarse step apart, at both sides of the breakpoints and at both sides
+# of every width where the title row stacks or unstacks; with the coach
+# panel's flag off, and on with the panel closed and open. The pills the nav draws are the tabs in their order,
+# each inside the content's width, wide enough for its icon, clear of the
+# next, and a click at its middle picks its tab; the dot sits on the
+# health pill's top edge in its right half; nothing else of the chrome
+# covers a pill or the dot where the window draws them. With no health
+# pill drawn there is no dot, and with nothing to check there is none.
+expect {
+	doc = "{\"schema_version\":\"3\",\"data\":{\"activities\":3,\"scored_by\":[{\"model\":\"hr\",\"n\":1}],\"areas\":[{\"area\":\"DATA\",\"items\":[],\"summary\":\"3 activities, each dated and scored\",\"verdict\":\"sound\"},{\"area\":\"THRESHOLDS\",\"items\":[{\"evidence\":\"one running session in 60 days holds a 20-minute best\",\"label\":\"running\",\"next\":\"a second session sets it; `stride test <id> 5k` marks one\",\"reason_code\":\"one_best\",\"value\":\"no pace\"}],\"summary\":\"0 of 1 set; none yet for running\",\"verdict\":\"attention\"}],\"markers\":{\"durability\":{\"date\":\"\",\"drift_pct\":0,\"held\":false,\"known\":false,\"moving_time\":0,\"name\":\"\",\"sport\":\"\"},\"efficiency\":{\"delta_pct\":6.4,\"early\":1.2,\"early_sessions\":3,\"known\":true,\"late\":1.3,\"late_sessions\":4,\"lens\":\"power\",\"name\":\"indoor cycling\",\"place\":\"indoor\",\"since\":\"2026-09-14\",\"sport\":\"VirtualRide\"},\"zone_check\":{\"age\":0,\"age_known\":false,\"basis\":\"setting\",\"finding\":\"fits\",\"implied_max\":189,\"known\":true,\"recorded_known\":true,\"recorded_max\":181,\"sessions_in_z4\":2,\"tanaka_max\":0,\"z4_start\":159}},\"verdict\":\"your data is sound; no threshold is set yet.\"}}"
+	flagged = Db.parse_health(doc)
+	fine = List.map_with_index(List.repeat({}, 1113), |_u, i| 400.0 + U64.to_f32(i))
+	flips = List.join(List.map(List.keep_if(fine, |w| w > 400.0 and Chrome.stacked(w) != Chrome.stacked(w - 1.0)), |w| [w - 1.0, w]))
+	coarse = List.map_with_index(List.repeat({}, 21), |_u, i| 400.0 + 55.6 * U64.to_f32(i))
+	sweep = List.map(List.join([coarse, [599.0, 600.0, 979.0, 980.0], flips]), |w| { w, h: 600.0 })
+	model = |sz, coach, open| { ..GateKit.empty_model(sz), health: flagged, coach_on: coach, pane: { ..Pane.closed, open } }
+	ours = |k| Str.ends_with(k.key, " pill") or k.key == "the health tab's dot"
+	ok = |m| {
+		tabs = Chrome.pills(m.win.w, m.nav)
+		on_row = List.all(tabs, |t| t.box.x >= Theme.edge_l - 0.01 and t.box.x + t.box.w <= Theme.right_edge(m.win.w) + 0.01 and t.box.w >= Chrome.nav_mark_side)
+		apart = List.all(List.map2(List.drop_last(tabs, 1), List.drop_first(tabs, 1), |a, b| a.box.x + a.box.w < b.box.x), |x| x)
+		reach = List.all(tabs, |t| Chrome.tab_at(m.win.w, m.nav, { x: t.box.x + t.box.w / 2.0, y: t.box.y + t.box.h / 2.0 }) == Ok(t.v))
+		dot =
+			match (Chrome.health_dot(m), List.find_first(tabs, |t| t.v == 14)) {
+				(Ok(d), Ok(h)) => {
+					cx = d.x + d.w / 2.0
+					((d.y + d.h / 2.0) - h.box.y).abs() < 0.01 and cx > h.box.x + h.box.w / 2.0 and cx < h.box.x + h.box.w
+				}
+
+				_ => Bool.False
+			}
+		marks = if (Chrome.stacked(m.win.w)) GateChrome.title_marks(m) else Chrome.marks(m)
+		clear = List.all(List.keep_if(marks, ours), |a| List.all(List.drop_if(marks, ours), |b| !(Labels.intersects(a.box, b.box))))
+		List.map(tabs, |t| t.v) == Chrome.nav_views and on_row and apart and reach and dot and clear
+	}
+	no_tab = { ..model({ w: 980.0, h: 600.0 }, Bool.True, Bool.False), nav: List.keep_if((GateKit.empty_model({ w: 980.0, h: 600.0 })).nav, |nv| nv.v != 14) }
+	calm = { ..model({ w: 980.0, h: 600.0 }, Bool.True, Bool.False), health: Db.parse_health("") }
+	states = [{ coach: Bool.False, open: Bool.False }, { coach: Bool.True, open: Bool.False }, { coach: Bool.True, open: Bool.True }]
+	!(List.is_empty(flips))
+		and List.all(List.concat(GateKit.sizes, sweep), |sz| List.all(states, |st| ok(model(sz, st.coach, st.open))))
+		and Chrome.health_dot(no_tab) == Err(Clear)
+		and Chrome.health_dot(calm) == Err(Clear)
 }

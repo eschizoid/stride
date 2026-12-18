@@ -183,16 +183,46 @@ Bus :: [].{
 	# sport's SPEED curve. Speed is keyed by the exact sport type because
 	# critical speed is fitted per sport: a pool swim and an open-water swim
 	# do not share a speed model. Only the families whose speed is their
-	# effort take a pace curve - a ride's speed follows the terrain.
+	# effort take a pace curve - a ride's speed follows the terrain. Either
+	# may end in '@' and a setting of its sport (Sports.settings: 'Ride@indoor',
+	# 'pace:Run@treadmill', 'Rowing@water'), the curve of that setting alone.
 	pace_prefix : Str
 	pace_prefix = "pace:"
 
 	CurveKey : [Power(Str), Pace(Str)]
 
 	curve_key : Str -> CurveKey
-	curve_key = |k|
-		if (Str.starts_with(k, pace_prefix)) Pace(Str.drop_prefix(k, pace_prefix))
-		else Power(k)
+	curve_key = |k| {
+		b = curve_base(k)
+		if (Str.starts_with(b, pace_prefix)) Pace(Str.drop_prefix(b, pace_prefix))
+		else Power(b)
+	}
+
+	# a curve key without its setting
+	curve_base : Str -> Str
+	curve_base = |k| (List.first(Str.split_on(k, "@"))).ok_or(k)
+
+	# the setting a curve key names, "" for every setting
+	curve_setting : Str -> Str
+	curve_setting = |k|
+		match Str.split_on(k, "@") {
+			[_, s] => s
+			_ => ""
+		}
+
+	# a curve key at a setting, its base alone for ""
+	with_setting : Str, Str -> Str
+	with_setting = |k, s| if (Str.is_empty(s)) curve_base(k) else "${curve_base(k)}@${s}"
+
+	# the settings a curve key's sport can be at: a pace key's sport type's
+	# (Sports.type_settings), a power key's family's, the rows on the water's
+	# being the rowing family's
+	key_settings : Str -> List(Str)
+	key_settings = |k|
+		match curve_key(k) {
+			Pace(sp) => Sports.type_settings(sp)
+			Power(fam) => Sports.settings(Sports.population_family(fam))
+		}
 
 	pace_key : Str -> Str
 	pace_key = |sport_type| Str.concat(pace_prefix, sport_type)
@@ -219,6 +249,7 @@ Bus :: [].{
 	family_refusal : Str -> Str
 	family_refusal = |f|
 		if (f == "") ""
+		else if (!(Str.is_empty(curve_setting(f))) and !(List.contains(key_settings(f), curve_setting(f)))) "family ${f} names no setting of its sport (${Str.join_with(key_settings(f), ", ")})"
 		else match curve_key(f) {
 			Power(fam) => if (List.contains(power_populations, fam)) "" else "family ${f} not a sport family or pace:<sport>"
 			Pace(sp) => if (List.contains(pace_sport_types, sp)) "" else "family ${f} not a pace sport"
@@ -474,6 +505,8 @@ expect Bus.family_refusal("pace:Ride") == "family pace:Ride not a pace sport" an
 # no cycling type takes a pace curve, whatever its name
 expect List.all(Sports.family("bike"), |s| Bus.family_refusal(Bus.pace_key(s)) == "family pace:${s} not a pace sport")
 expect Bus.curve_key("pace:Swim") == Pace("Swim") and Bus.curve_key("Ride") == Power("Ride") and Bus.pace_key("Run") == "pace:Run"
+expect Bus.curve_key("pace:Run@treadmill") == Pace("Run") and Bus.curve_setting("pace:Run@treadmill") == "treadmill" and Bus.curve_setting("Ride") == "" and Bus.curve_base("Ride@indoor") == "Ride" and Bus.with_setting("Ride@indoor", "outdoor") == "Ride@outdoor" and Bus.with_setting("Ride@indoor", "") == "Ride"
+expect Bus.family_refusal("Ride@indoor") == "" and Bus.family_refusal("Rowing@water") == "" and Bus.family_refusal("pace:Swim@open water") == "" and Bus.family_refusal("pace:VirtualRun@treadmill") == "" and Bus.family_refusal("pace:Run@pool") == "family pace:Run@pool names no setting of its sport (outdoor, treadmill)"
 expect Str.contains(Bus.winner_sql, "AS fm, ")
 # a directive asking nothing of the short rungs passes; any value is refused
 expect Bus.short_refusal(-1) == "" and Bus.short_refusal(1) == "short 1 refused: the power view shows no duration under 5 minutes" and Bus.short_refusal(0) == "short 0 refused: the power view shows no duration under 5 minutes" and Bus.short_refusal(2) == "short 2 refused: the power view shows no duration under 5 minutes"

@@ -1,8 +1,10 @@
 import rr.Devices
 import Board
 import Career
+import Curve
 import Health
 import Plan
+import Scene
 import Scroll
 import Strength
 import Ui
@@ -32,7 +34,7 @@ UpdateLists :: [].{
 	# The lists the wheel and the arrows scroll (the lifts and a session
 	# card, the plan's week ladder, the health lists), and the week a click
 	# picks on the weeks tab.
-	scroll_step : { model : Ui.Model, d : Devices.Snapshot, win : { w : F32, h : F32 }, m0 : { x : F32, y : F32 } } -> { lifts_off2 : U64, last_off2 : U64, week_off2 : F32, health_off2 : { thr : U64, easy : U64 }, week_cursor2 : Str }
+	scroll_step : { model : Ui.Model, d : Devices.Snapshot, win : { w : F32, h : F32 }, m0 : { x : F32, y : F32 } } -> { lifts_off2 : U64, last_off2 : U64, bests_off2 : U64, week_off2 : F32, health_off2 : { thr : U64, easy : U64 }, week_cursor2 : Str }
 	scroll_step = |{ model, d, win, m0 }| {
 		# a wheel notch or an up/down arrow scrolls the lifts list one row and
 		# the plan's week ladder one lift row's height of pixels, or to the next
@@ -56,12 +58,17 @@ UpdateLists :: [].{
 		lifts_off2 = if (model.view == 9 and scroll_by != 0 and !on_card) Scroll.step(lifts_off1, scroll_by, lifts_ends.lifts) else lifts_off1
 		last_off2 = if (on_card) Scroll.step(last_off1, wheel_by, lifts_ends.card) else last_off1
 		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.px_step(model.week_off, { notches: wheel_by, rows: if (wheel_by != 0) 0 else scroll_by }, lad.heights, lad.room) else Scroll.px_clamp(model.week_off, Scroll.px_last(lad.heights, lad.room))
+		# on the power view a wheel over the bests card moves its rows while
+		# they outrun it (Curve.wheels_card), clamped to their last offset
+		curve_model = { ..model, win }
+		curve_measure = Scene.measure_of(model)
+		bests_off2 = if (model.view == 1 and wheel_by != 0 and Curve.wheels_card(curve_model, curve_measure, m0.x, m0.y)) Scroll.step(model.bests_off, wheel_by, Curve.bests_last(curve_model, curve_measure)) else model.bests_off
 		# on the health tab the list under the pointer scrolls, the thresholds
 		# list for a key (Health.scrolled)
 		health_off2 = if (model.view == Health.view) Health.scrolled({ ..model, win }, m0.x, m0.y, wheel_by, if (wheel_by != 0) 0 else scroll_by) else model.health_off
 		# a click on a week's bar in either weeks mode picks it for both
 		week_cursor2 = if (Weeks.is_week(model.view) and d.mouse.is_button_pressed(Left) and m0.y > Weeks.chip_bottom) (Weeks.pick(model.week_cursor, Weeks.hovered_week({ ..model, mouse_x: m0.x, mouse_y: m0.y, win }))) else model.week_cursor
-		{ lifts_off2, last_off2, week_off2, health_off2, week_cursor2 }
+		{ lifts_off2, last_off2, bests_off2, week_off2, health_off2, week_cursor2 }
 	}
 
 	# The career view's arc: a kind chip's click, or F to cycle it.

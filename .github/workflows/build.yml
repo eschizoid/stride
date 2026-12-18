@@ -241,10 +241,10 @@ jobs:
   # The app window (src/viz/main.roc) uses the roc-ray platform on the engine's
   # compiler, and nothing in check-and-test imports it. This job checks it through
   # tools/roc-viz.sh, the wrapper that holds a test run to the expects the source
-  # declares.
+  # declares. Its limit leaves room for a slow runner over the gate's usual run.
   viz-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -322,7 +322,7 @@ jobs:
         id: groups
         run: |
           set -euo pipefail
-          groups='rich easy-swimmer new midblock
+          groups='rich easy-swimmer new midblock indoor-runner
           rower nopower swimmer walker flat
           phone-runner gaps easy-hr beginner strength-only'
           listed="$(sh tools/fake-athletes.sh --list | LC_ALL=C sort)"

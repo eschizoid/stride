@@ -1487,7 +1487,7 @@ Plan :: [].{
 					Err(other) => Err(other)
 				}
 			)?
-		pace_thresholds = List.map_try!(Sports.pace_target_families, |family| (Db.derive_family_threshold_speed!(path, today, family)).map_ok(|speed| { family, speed }))?
+		pace_thresholds = List.map_try!(Sports.pace_target_families, |family| (Db.derive_family_threshold_speed!(path, today, family, "")).map_ok(|speed| { family, speed }))?
 		Ok({ ftp, zones, pace_thresholds })
 	}
 	# A planned session names no sport, so a power target is priced at the FTP
@@ -1751,7 +1751,14 @@ Plan :: [].{
 				{ id: ev.id, event_date: ev.event_date, name: ev.name, days_away: ev_days - today, ctl: proj.ctl, atl: proj.atl, tsb: proj.tsb, planned_in_window: proj.considered, sessions_projected: proj.projected, unprojected: proj.unprojected, plan_end, load_sources: proj.sources }
 			},
 		)
-		Output.out!({ projected_from: base.day, baseline_known: base.known, ftp_known, events: projected }, |p| RenderPlan.events_screen(p))
+		# where the baseline's fitness and fatigue started (ADR 0029), labelled
+		# under the screen while the seed moves the baseline the walk starts on
+		start = Analyze.load_start!(path)?
+		note = if (List.is_empty(projected)) "" else RenderFitness.seeded_note_on(start, base_days)
+		Output.out!(
+			{ projected_from: base.day, baseline_known: base.known, ftp_known, events: projected, fitness_start: start },
+			|p| RenderFitness.with_note(RenderPlan.events_screen({ projected_from: p.projected_from, baseline_known: p.baseline_known, ftp_known: p.ftp_known, events: p.events }), note),
+		)
 	}
 
 	# ── taper projection (ADR 0010) ────────────────────────────────────────
@@ -1807,6 +1814,9 @@ Plan :: [].{
 							}
 							proj = Projection.project_plan({ ctl: base.ctl, atl: base.atl }, base_days, horizon, source.sessions, inp, source.fill)
 							check = forecast_check_soft!(path, base_days, inp)
+							# where the baseline's fitness and fatigue started (ADR 0029), labelled
+							# under the screen while the seed moves the baseline the walk starts on
+							start = Analyze.load_start!(path)?
 							Output.out!(
 								{
 									target_date: date_str,
@@ -1825,9 +1835,10 @@ Plan :: [].{
 									series: proj.series,
 									load_sources: proj.sources,
 									forecast_check: check,
+									fitness_start: start,
 								},
 								# the human screen states the horizon; the series is for the window and the coach
-								|p| RenderPlan.project_screen({ target_date: p.target_date, days_away: p.days_away, projected_from: p.projected_from, baseline_known: p.baseline_known, ftp_known: p.ftp_known, plan_source: p.plan_source, ctl: p.ctl, atl: p.atl, tsb: p.tsb, sessions_considered: p.sessions_considered, sessions_projected: p.sessions_projected, unprojected: p.unprojected, hypothetical: p.hypothetical, load_sources: p.load_sources, forecast_check: p.forecast_check }),
+								|p| RenderFitness.with_note(RenderPlan.project_screen({ target_date: p.target_date, days_away: p.days_away, projected_from: p.projected_from, baseline_known: p.baseline_known, ftp_known: p.ftp_known, plan_source: p.plan_source, ctl: p.ctl, atl: p.atl, tsb: p.tsb, sessions_considered: p.sessions_considered, sessions_projected: p.sessions_projected, unprojected: p.unprojected, hypothetical: p.hypothetical, load_sources: p.load_sources, forecast_check: p.forecast_check }), RenderFitness.seeded_note_on(start, base_days)),
 							)
 						}
 					}

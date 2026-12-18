@@ -156,6 +156,9 @@ Ui :: [].{
 		# card (Scroll)
 		lifts_off : U64,
 		last_off : U64,
+		# the first row drawn under the power view's bests card's heading, when
+		# its rows outrun the card at its smallest (Scroll)
+		bests_off : U64,
 		# the plan ladder's offset in pixels (Scroll.px_step): its rows wrap to
 		# different heights, so it moves by pixels where the lifts list moves by
 		# rows
