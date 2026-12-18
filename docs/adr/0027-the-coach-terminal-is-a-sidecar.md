@@ -230,12 +230,18 @@ differs, then waits for the next want: the helper sends a grid when the terminal
 never faster than the window takes them, and one want out at a time keeps a slow window from
 piling up grids it would only throw away. A task in the window waits on the connection for
 the next frame and `update!` folds it into the model; keystrokes, wants and resizes go out
-one write at a time, in the order they were made.
+one write at a time, in the order they were made. A write that fails may leave part of a
+frame on the wire, after which the helper would read the next frame from its middle, so the
+window closes the connection and calls the helper lost.
 
 Point 3 stands with frames for headers: a hello in another protocol gets a refusal frame
-naming both versions in the sentence a 409 carried, the window says the same of an answer or
-refusal in another version, and the hello, the answer and the refusal keep their shape in
-every later version so the two can always say so. A window from this release meets a helper
+naming both versions in the sentence a 409 carried. A window that reads an answer or a
+refusal in another protocol sends that port nothing more and, when it cannot start a helper
+of its own instead, names both versions in the same words; the hello, the answer and the
+refusal keep their shape in every later version so the two can always say so. Before it has
+shown the token, a window reads a frame only as long as an answer or a refusal's sentence
+needs, so a program holding a port cannot make it read more, and after it, a grid no larger
+than the largest terminal's. A window from this release meets a helper
 from an HTTP release only through the session file, whose protocol it does not reuse, or
 when every port is held; then the helper never answers the hello, and the panel says every
 port is held. The protocol moves to 5.

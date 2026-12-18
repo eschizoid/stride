@@ -39,10 +39,11 @@
 //! answer and a refusal keep their shape in every protocol version, so a
 //! window and a helper from different releases can still tell each other
 //! which version each speaks: a hello in another version gets a refusal
-//! that names both, and a window that reads an answer or refusal in
-//! another version says so in the same words. A wrong token, a frame of
-//! an unknown kind or shape, or a window frame past `max_window_frame`
-//! gets a refusal naming what was wrong.
+//! that names both, and a window that reads an answer or a refusal in
+//! another version sends that port nothing more and, when it cannot start
+//! a helper of its own instead, names both versions too. A wrong token, a
+//! frame of an unknown kind or shape, or a window frame past
+//! `max_window_frame` gets a refusal naming what was wrong.
 //!
 //! A want asks for one grid: as soon as the terminal's generation differs
 //! from the one named, the helper sends the rows asked for, then waits for
@@ -215,6 +216,15 @@ pub const Exit = enum(u8) {
 /// draws them in its own theme; every other palette entry arrives resolved.
 pub const header_len = 28;
 pub const cell_len = 13;
+
+/// The widest and tallest terminal a window may ask for, so a grid frame's
+/// payload is at most `header_len + max_side * max_side * cell_len` bytes,
+/// the most a window reads from the helper in one frame. Before it has
+/// shown the token a window reads at most `max_unproven_frame` bytes of a
+/// frame's payload, room for an answer or a refusal's sentence; a longer
+/// frame tells it the program on the port is not its stride-term.
+pub const max_side = 1000;
+pub const max_unproven_frame = 1024;
 
 /// The fewest rows the helper keeps above the screen once that many have
 /// scrolled off it. libghostty-vt drops the oldest a page of rows at a
@@ -416,4 +426,11 @@ test "a hello in another version is refused with both versions named" {
     var want: [64]u8 = undefined;
     try std.testing.expect(std.mem.indexOf(u8, text, try std.fmt.bufPrint(&want, "stride-term speaks protocol {d}", .{version})) != null);
     try std.testing.expect(std.mem.indexOf(u8, text, try std.fmt.bufPrint(&want, "this window speaks protocol {d}", .{version + 1})) != null);
+}
+
+test "every frame the helper sends before the token fits what a window reads then" {
+    var buf: [512]u8 = undefined;
+    const longest = helloMismatchMessage(&buf, std.math.maxInt(u16));
+    try std.testing.expect(2 + longest.len <= max_unproven_frame);
+    try std.testing.expect(answer_frame_len <= max_unproven_frame);
 }

@@ -71,6 +71,19 @@ Term :: [].{
 	live_rows : U32
 	live_rows = 0xffff_ffff
 
+	# The longest payload the window reads in one frame (protocol.zig's
+	# max_side and max_unproven_frame): before the token is shown, room for
+	# an answer or a refusal's sentence, and from then on the grid of the
+	# largest terminal. A longer frame is not one its stride-term sends.
+	max_unproven_frame : U64
+	max_unproven_frame = 1024
+
+	max_side : U64
+	max_side = 1000
+
+	max_grid_frame : U64
+	max_grid_frame = TermGrid.header_len + max_side * max_side * TermGrid.cell_len
+
 	# The loopback ports a helper may listen on: sixteen, from 47821, room
 	# for as many windows and test runs on one machine at once.
 	port_first : U64
@@ -349,12 +362,13 @@ Term :: [].{
 	protocol_number : U16
 	protocol_number = U16.from_str(protocol) ?? 0
 
-	# a frame's payload length and kind from its first five bytes; a length
-	# word that does not count the kind byte is no frame
-	head_of : List(U8) -> Try({ len : U64, kind : U8 }, [NoFrame])
-	head_of = |h| {
-		n = TermGrid.u32_at(h, 0)
-		if (List.len(h) < 5 or n == 0) Err(NoFrame) else Ok({ len: U32.to_u64(n) - 1, kind: List.get(h, 4) ?? 0 })
+	# a frame's payload length and kind from its first five bytes, when it
+	# is one the window reads: a length word that does not count the kind
+	# byte, or that counts a payload longer than `limit`, is no frame
+	head_of : List(U8), U64 -> Try({ len : U64, kind : U8 }, [NoFrame])
+	head_of = |h, limit| {
+		n = U32.to_u64(TermGrid.u32_at(h, 0))
+		if (List.len(h) < 5 or n == 0 or n > limit + 1) Err(NoFrame) else Ok({ len: n - 1, kind: List.get(h, 4) ?? 0 })
 	}
 
 	# the version an answer or refusal names, and the rest of its payload
@@ -453,20 +467,22 @@ Term :: [].{
 		}
 
 	# The next frame on the connection, its head waited for as long as
-	# `wait` allows and the rest within request_ms. Err says why there is
-	# none: the helper closed the connection, or stopped answering.
-	read_frame! : Tcp.Connection, Tcp.Timeout, U64 => Try({ kind : U8, payload : List(U8) }, Str)
-	read_frame! = |conn, wait, port| {
+	# `wait` allows and the rest within request_ms, when its payload is at
+	# most `limit` bytes. Err says why there is none: the helper closed the
+	# connection, stopped answering, or sent a frame no stride-term sends,
+	# whose payload the window does not read.
+	read_frame! : Tcp.Connection, Tcp.Timeout, U64, U64 => Try({ kind : U8, payload : List(U8) }, Str)
+	read_frame! = |conn, wait, limit, port| {
 		gone = "stride-term no longer answers on 127.0.0.1:${U64.to_str(port)}"
 		match conn.read_exact!({ count: 5, timeout: wait }) {
 			Ok(h) =>
-				match head_of(h) {
+				match head_of(h, limit) {
 					Ok(head) =>
 						match read_bytes!(conn, head.len, []) {
 							Ok(payload) => Ok({ kind: head.kind, payload })
 							Err(_) => Err(gone)
 						}
-					Err(_) => Err("stride-term sent a frame the window cannot read")
+					Err(_) => Err("the program on 127.0.0.1:${U64.to_str(port)} sent a frame no stride-term sends")
 				}
 			Err(UnexpectedEof) => Err("stride-term closed its connection on 127.0.0.1:${U64.to_str(port)}")
 			Err(_) => Err(gone)
@@ -480,28 +496,60 @@ Term :: [].{
 		if (said == "") "stride-term refused the window" else said
 	}
 
+	# What the reply to a hello carrying `nonce` says of the program on
+	# `port`: Ok when it is an answer in this window's protocol that only a
+	# holder of `token` could give. A reply in another protocol, an answer or
+	# a refusal, is a stride-term from another release, named in
+	# release_text's words with `stop`, the system's command that ends one;
+	# a refusal in this protocol says why in its own words; anything else
+	# did not prove itself. The check is plain string equality, which needs
+	# no constant time: the answer is never secret from the process that
+	# sent it, a timing difference could tell that process only how much of
+	# one nonce's answer it guessed, and the window checks one answer per
+	# nonce and sends that port nothing after a wrong one.
+	proof_of : { kind : U8, payload : List(U8) }, { token : Str, nonce : Str, port : U64, stop : Str } -> Try({}, Str)
+	proof_of = |f, c| {
+		unproven = "the program on 127.0.0.1:${U64.to_str(c.port)} did not prove it is the window's stride-term, so the window sent it nothing"
+		v = versioned(f.payload)
+		if (f.kind != kind_answer and f.kind != kind_refused) or List.len(f.payload) < 2 {
+			Err(unproven)
+		} else if v.version != U16.to_u64(protocol_number) {
+			match release_text(c.port, v.version, c.stop) {
+				Ok(why) => Err(why)
+				Err(_) => Err(unproven)
+			}
+		} else if f.kind == kind_refused {
+			Err(refusal_text(f.payload))
+		} else if Str.from_utf8_lossy(v.rest) == answer_for(c.token, c.nonce) {
+			Ok({})
+		} else {
+			Err(unproven)
+		}
+	}
+
 	# Whether the process on the port holds the token: a connection to it
-	# is sent a hello with a fresh nonce and no token, and its answer is
-	# checked here; Ok carries the connection, which has shown nothing yet.
-	# The check is plain string equality, which needs no constant time: the
-	# answer is never secret from the process that sent it, a timing
-	# difference could tell that process only how much of one nonce's answer
-	# it guessed, and the window checks one answer per nonce and sends that
-	# port nothing after a wrong one.
+	# is sent a hello with a fresh nonce and no token, and its reply is
+	# judged by proof_of; Ok carries the connection, which has shown
+	# nothing yet. Every other outcome closes it.
 	challenged! : App.Io, Platform.System, U64, Str => Try(Tcp.Connection, Str)
 	challenged! = |io, system, port, token| {
 		nonce = random_hex!(io, system)?
 		conn = connect!(io, port)?
-		unproven = "the program on 127.0.0.1:${U64.to_str(port)} did not prove it is the window's stride-term, so the window sent it nothing"
-		match conn.write!(hello_frame(nonce)) {
-			Ok(_) =>
-				match read_frame!(conn, Milliseconds(request_ms), port) {
-					Ok(f) if f.kind == kind_answer and Str.from_utf8_lossy((versioned(f.payload)).rest) == answer_for(token, nonce) => Ok(conn)
-					Ok(f) if f.kind == kind_refused => Err(refusal_text(f.payload))
-					Ok(_) => Err(unproven)
-					Err(_) => Err(unproven)
-				}
-			Err(_) => Err("stride-term did not answer on 127.0.0.1:${U64.to_str(port)}")
+		judged =
+			match conn.write!(hello_frame(nonce)) {
+				Ok(_) =>
+					match read_frame!(conn, Milliseconds(request_ms), max_unproven_frame, port) {
+						Ok(f) => proof_of(f, { token, nonce, port, stop: Platform.stop_command(system) })
+						Err(_) => proof_of({ kind: 0, payload: [] }, { token, nonce, port, stop: Platform.stop_command(system) })
+					}
+				Err(_) => Err("stride-term did not answer on 127.0.0.1:${U64.to_str(port)}")
+			}
+		match judged {
+			Ok(_) => Ok(conn)
+			Err(why) => {
+				_ = conn.close!()
+				Err(why)
+			}
 		}
 	}
 
@@ -695,30 +743,34 @@ Term :: [].{
 	other_release! : App.Io, Platform.System => Try(Str, [NotOther])
 	other_release! = |io, system|
 		match (random_hex!(io, system), connect!(io, port_first)) {
-			(Ok(nonce), Ok(conn)) =>
-				match conn.write!(hello_frame(nonce)) {
-					Ok(_) =>
-						match read_frame!(conn, Milliseconds(request_ms), port_first) {
-							Ok(f) if f.kind == kind_refused or f.kind == kind_answer => release_text((versioned(f.payload)).version, Platform.stop_command(system))
-							_ => Err(NotOther)
-						}
-					Err(_) => Err(NotOther)
-				}
+			(Ok(nonce), Ok(conn)) => {
+				said =
+					match conn.write!(hello_frame(nonce)) {
+						Ok(_) =>
+							match read_frame!(conn, Milliseconds(request_ms), max_unproven_frame, port_first) {
+								Ok(f) if (f.kind == kind_refused or f.kind == kind_answer) and List.len(f.payload) >= 2 => release_text(port_first, (versioned(f.payload)).version, Platform.stop_command(system))
+								_ => Err(NotOther)
+							}
+						Err(_) => Err(NotOther)
+					}
+				_ = conn.close!()
+				said
+			}
 			_ => Err(NotOther)
 		}
 
-	# the sentence for a stride-term that names protocol `theirs`, one this
-	# window does not speak, older or newer, and how to stop it, by `stop`,
-	# the system's command that ends every stride-term
+	# the sentence for a stride-term on `port` that names protocol
+	# `theirs`, one this window does not speak, older or newer, and how to
+	# stop it, by `stop`, the system's command that ends every stride-term
 	# (Platform.stop_command)
-	release_text : U64, Str -> Try(Str, [NotOther])
-	release_text = |theirs, stop| {
+	release_text : U64, U64, Str -> Try(Str, [NotOther])
+	release_text = |port, theirs, stop| {
 		ours = U16.to_u64(protocol_number)
 		if theirs == ours {
 			Err(NotOther)
 		} else {
 			age = if (theirs < ours) "an older" else "a newer"
-			Ok("127.0.0.1:${U64.to_str(port_first)} is held by ${age} stride-term from another stride release (protocol ${U64.to_str(theirs)}; this window speaks ${protocol}). It exits shortly after the window that started it quits: quit that Stride window, or end it with `${stop}`, then open the panel again.")
+			Ok("127.0.0.1:${U64.to_str(port)} is held by ${age} stride-term from another stride release (protocol ${U64.to_str(theirs)}; this window speaks ${protocol}). It exits shortly after the window that started it quits: quit that Stride window, or end it with `${stop}`, then open the panel again.")
 		}
 	}
 
@@ -727,7 +779,7 @@ Term :: [].{
 	# or the connection's end, each of which loses the helper.
 	read! : Session => Answer
 	read! = |Session.(s)|
-		match read_frame!(s.conn, WaitForever, s.port) {
+		match read_frame!(s.conn, WaitForever, max_grid_frame, s.port) {
 			Ok(f) if f.kind == kind_grid =>
 				match TermGrid.decode(f.payload) {
 					Ok(g) => Fresh(g)
@@ -738,14 +790,20 @@ Term :: [].{
 			Err(why) => Lost(why)
 		}
 
-	# Writes frames to the helper: typed bytes, a want, a resize. Not sent
-	# twice: bytes that reached the helper before a failure would type
-	# twice.
+	# Writes frames to the helper: typed bytes, a want, a resize. A write
+	# that fails may have sent part of a frame, after which the helper would
+	# read whatever came next as the rest of it, so the connection is closed
+	# and the helper lost (UpdateCoach.typed_link); its reading task wakes
+	# with the close. Nothing is sent twice: bytes that reached the helper
+	# before a failure would type twice.
 	send! : Session, List(U8) => Try({}, Str)
 	send! = |Session.(s), bytes|
 		match s.conn.write!(bytes) {
 			Ok(_) => Ok({})
-			Err(_) => Err("stride-term did not take what the window sent")
+			Err(_) => {
+				_ = s.conn.close!()
+				Err("stride-term did not take what the window sent")
+			}
 		}
 }
 
@@ -802,7 +860,7 @@ expect {
 # the frames the window reads: a head names the payload's length and kind,
 # a length that does not count the kind byte is no frame, and an answer or
 # a refusal starts with the protocol its sender speaks
-expect Term.head_of([9, 0, 0, 0, 66]) == Ok({ len: 8, kind: 66 }) and Term.head_of([0, 0, 0, 0, 66]) == Err(NoFrame) and Term.versioned([4, 0, 'h', 'i']) == { version: 4, rest: ['h', 'i'] }
+expect Term.head_of([9, 0, 0, 0, 66], 8) == Ok({ len: 8, kind: 66 }) and Term.head_of([0, 0, 0, 0, 66], 8) == Err(NoFrame) and Term.versioned([4, 0, 'h', 'i']) == { version: 4, rest: ['h', 'i'] }
 
 # a terminal drawn at a size asks for no resize to that same size
 expect Term.resize_due(Term.drawn({ ..TermGrid.empty, cols: 80, rows: 24 }, Bool.False), { size: { cols: 80, rows: 24 }, at: 0 }, Term.settle_ms) == Err(NoResize)
@@ -922,20 +980,20 @@ expect {
 expect {
 	stop = "pkill -f stride-term"
 	ours = U16.to_u64(Term.protocol_number)
-	older = Term.release_text(1, stop)
-	newer = Term.release_text(ours + 1, stop)
+	older = Term.release_text(47821, 1, stop)
+	newer = Term.release_text(47830, ours + 1, stop)
 	match older {
 		Ok(s) => Str.contains(s, "an older stride-term") and Str.contains(s, "(protocol 1; this window speaks ${Term.protocol})") and Str.contains(s, "`${stop}`")
 		Err(_) => Bool.False
 	}
 		and (
 			match newer {
-				Ok(s) => Str.contains(s, "a newer stride-term") and Str.contains(s, "`${stop}`")
+				Ok(s) => Str.starts_with(s, "127.0.0.1:47830 is held by a newer stride-term") and Str.contains(s, "`${stop}`")
 				Err(_) => Bool.False
 			}
 		)
-		and List.all(Platform.systems, |sys| Str.contains((Term.release_text(1, Platform.stop_command(sys))) ?? "", "`${Platform.stop_command(sys)}`"))
-		and Term.release_text(ours, stop) == Err(NotOther)
+		and List.all(Platform.systems, |sys| Str.contains((Term.release_text(47821, 1, Platform.stop_command(sys))) ?? "", "`${Platform.stop_command(sys)}`"))
+		and Term.release_text(47821, ours, stop) == Err(NotOther)
 }
 
 # a running helper is reused only for the very program it was launched
@@ -945,4 +1003,43 @@ expect {
 	claude = ["sh", "-c", "x", "sh", "/h/.stride/coach", "claude code", "claude", "hi"]
 	Term.reused(Term.program_text(shell), shell) and !(Term.reused(Term.program_text(shell), claude)) and !(Term.reused("", shell)) and Term.wait_ms == 10000
 		and Term.program_text(["ab", "c"]) != Term.program_text(["a", "bc"]) and Term.program_text(["a b"]) != Term.program_text(["a", "b"])
+}
+
+# A frame longer than the window reads is no frame: before the token, room
+# for an answer or a refusal's sentence and no more, and after it the grid
+# of the largest terminal, protocol.zig's max_side on each side
+expect {
+	at = |n| [U64.to_u8_wrap(n % 256), U64.to_u8_wrap(n // 256 % 256), U64.to_u8_wrap(n // 65536 % 256), U64.to_u8_wrap(n // 16777216 % 256), 64]
+	Term.head_of(at(Term.max_unproven_frame + 1), Term.max_unproven_frame) == Ok({ len: Term.max_unproven_frame, kind: 64 })
+		and Term.head_of(at(Term.max_unproven_frame + 2), Term.max_unproven_frame) == Err(NoFrame)
+		and Term.head_of([255, 255, 255, 255, 64], Term.max_unproven_frame) == Err(NoFrame)
+		and Term.max_grid_frame == 28 + 1000 * 1000 * 13
+		and Term.head_of(at(Term.max_grid_frame + 1), Term.max_grid_frame).is_ok() and Term.head_of(at(Term.max_grid_frame + 2), Term.max_grid_frame) == Err(NoFrame)
+}
+
+# The reply to a hello: an answer in this window's protocol holding the
+# HMAC proves the helper; the right HMAC in another protocol is a helper
+# from another release, named with the port, and so is a refusal in one; a
+# refusal in this protocol says why in its own words; a wrong HMAC, a frame
+# of another kind and no reply at all prove nothing
+expect {
+	token = "00112233445566778899aabbccddeeff"
+	nonce = "ffeeddccbbaa99887766554433221100"
+	c = { token, nonce, port: 47822, stop: "pkill -f stride-term" }
+	ours = Term.protocol_number
+	reply = |kind, version, text| { kind, payload: List.concat([U16.to_u8_wrap(version), U16.to_u8_wrap(version // 256)], Str.to_utf8(text)) }
+	answer = Term.answer_for(token, nonce)
+	unproven = Err("the program on 127.0.0.1:47822 did not prove it is the window's stride-term, so the window sent it nothing")
+	other = |r|
+		match r {
+			Err(why) => Str.starts_with(why, "127.0.0.1:47822 is held by an older stride-term from another stride release (protocol 4;")
+			Ok(_) => Bool.False
+		}
+	Term.proof_of(reply(Term.kind_answer, ours, answer), c) == Ok({})
+		and other(Term.proof_of(reply(Term.kind_answer, ours - 1, answer), c))
+		and other(Term.proof_of(reply(Term.kind_refused, ours - 1, "stride-term speaks protocol 4"), c))
+		and Term.proof_of(reply(Term.kind_refused, ours, "stride-term: the nonce must be 32 lowercase hexadecimal characters\n"), c) == Err("stride-term: the nonce must be 32 lowercase hexadecimal characters")
+		and Term.proof_of(reply(Term.kind_answer, ours, Term.answer_for("fedcba9876543210fedcba9876543210", nonce)), c) == unproven
+		and Term.proof_of(reply(Term.kind_grid, ours, answer), c) == unproven
+		and Term.proof_of({ kind: 0, payload: [] }, c) == unproven
 }

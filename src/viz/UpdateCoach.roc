@@ -31,6 +31,16 @@ UpdateCoach :: [].{
 			}
 		}
 
+	# What a write to the helper leaves of the terminal: one that went out
+	# keeps it, and one that failed loses the helper, since part of a frame
+	# may be on the wire and Term.send! has closed the connection.
+	typed_link : Term.Link, Try({}, Str) -> Term.Link
+	typed_link = |link, r|
+		match r {
+			Ok(_) => link
+			Err(why) => Term.landed(link, Lost(why))
+		}
+
 	# The launcher's optional third argument, `--paste-file=<path>`: a file
 	# under the launch directory whose text, read at launch, paste sends in
 	# place of the clipboard, so a test pastes without touching the system's
@@ -284,3 +294,12 @@ expect {
 # the coach panel's number is one no published view takes, below the last,
 # so no tab or published view lists it
 expect U8.to_i64(TermView.view) < Directive.last_view and !(List.any(Directive.caps_views, |cv| cv.id == U8.to_i64(TermView.view)))
+
+# a write that went out keeps the terminal live; one that failed, which
+# may have left part of a frame on the wire, loses the helper with why
+expect {
+	live = Term.drawn({ ..TermGrid.empty, cols: 2, rows: 1 }, Bool.False)
+	UpdateCoach.typed_link(live, Ok({})) == live
+		and UpdateCoach.typed_link(live, Err("stride-term did not take what the window sent")) == Gone(Term.lost_text("stride-term did not take what the window sent"))
+		and UpdateCoach.typed_link(Idle, Err("x")) == Idle
+}

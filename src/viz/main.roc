@@ -1046,9 +1046,9 @@ update! = |model0, program_input, io| {
 				# the coach terminal's start and its frames (Term.started, Term.landed)
 				TermStarted(st) => { ..acc, coach: Term.started(st.started), coach_who: st.who, coach_began: st.began, ctrl_tab: st.ctrl_tab }
 				TermRead(ans) => { ..acc, coach: Term.landed(acc.coach, ans) }
-				# the next write may go; input after a write that failed would land
-				# in a terminal that is no longer taking it, so the rest is dropped
-				TermTyped(r) => { ..acc, typing: UpdateCoach.typed_answer(acc.typing, r) }
+				# the next write may go; a write that failed loses the helper, and
+				# the input queued behind it is dropped (UpdateCoach.typed_link)
+				TermTyped(r) => { ..acc, typing: UpdateCoach.typed_answer(acc.typing, r), coach: UpdateCoach.typed_link(acc.coach, r) }
 				# a settings write's answer, landed at this tick
 				SettingWritten(sw) => { ..acc, set_ui: { ..acc.set_ui, outcomes: UpdateSettings.landed(acc.set_ui.outcomes, sw.key, sw.tried, sw.was, sw.answer, tick) } }
 			},

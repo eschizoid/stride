@@ -35,8 +35,6 @@ pub const std_options: std.Options = .{ .logFn = discardLog };
 
 fn discardLog(comptime _: std.log.Level, comptime _: @EnumLiteral(), comptime _: []const u8, _: anytype) void {}
 
-/// The widest and tallest terminal a window may ask for.
-const max_cells_side = 1000;
 /// Connections that have not yet shown the token. Each is served on its
 /// own thread; past this many, the oldest is dropped.
 const max_unauthenticated = 32;
@@ -160,7 +158,7 @@ fn readEnvironment(given: protocol.Ports) protocol.Ports {
 
 fn parseSide(text: []const u8, name: []const u8) u16 {
     const n = std.fmt.parseInt(u16, text, 10) catch 0;
-    if (n == 0 or n > max_cells_side) quit(.usage, "stride-term: {s} must be 1 to {d}; it is '{s}'\n", .{ name, max_cells_side, text });
+    if (n == 0 or n > protocol.max_side) quit(.usage, "stride-term: {s} must be 1 to {d}; it is '{s}'\n", .{ name, protocol.max_side, text });
     return n;
 }
 
@@ -518,7 +516,7 @@ fn serveWindow(peer: *Peer) void {
                 const c = std.mem.readInt(u16, f.payload[0..2], .little);
                 const r = std.mem.readInt(u16, f.payload[2..4], .little);
                 var text: [128]u8 = undefined;
-                if (c == 0 or r == 0 or c > max_cells_side or r > max_cells_side) return peer.refuse(std.fmt.bufPrint(&text, "stride-term: cols and rows must be 1 to {d}\n", .{max_cells_side}) catch "");
+                if (c == 0 or r == 0 or c > protocol.max_side or r > protocol.max_side) return peer.refuse(std.fmt.bufPrint(&text, "stride-term: cols and rows must be 1 to {d}\n", .{protocol.max_side}) catch "");
                 // The terminal first: a size it refuses leaves the screen as
                 // it was, and the window's next grid shows the size it has.
                 if (plat.ptyResize(c, r) == null) {
