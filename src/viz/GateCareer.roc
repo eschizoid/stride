@@ -88,6 +88,10 @@ GateCareer :: [].{
 	short_runner : GateKit.Athlete
 	short_runner = { name: "short runs beside rides", units: Metric, sports: [{ sport: "Ride", sessions: 300 }, { sport: "Rowing", sessions: 120 }, { sport: "Run", sessions: 20 }] }
 
+	# an athlete whose rides and rows open at their best threshold
+	opens_at_best : GateKit.Athlete
+	opens_at_best = { name: "rides and rows that open at their best", units: Metric, sports: [{ sport: "Ride", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }
+
 	# an athlete whose sports sit in no family and carry long Strava names,
 	# beside a ride trend: stand-up paddling with a power trend, the rest
 	# pages without one, each named on its cards and in its heading
@@ -125,6 +129,19 @@ GateCareer :: [].{
 			{ ..s, rows }
 		}
 	}
+
+	# a trend whose first month is its best, every later month below it; a
+	# page without a trend is left as it is
+	best_first : Db.CareerSpine -> Db.CareerSpine
+	best_first = |s|
+		if (s.kind == Career.no_trend) s
+		else {
+			top = List.fold(s.rows, 0, |a, r| if (r.spine_v > a) r.spine_v else a)
+			{ ..s, rows: List.map_with_index(s.rows, |r, i| if (i == 0) { ..r, spine_v: top + top // 20 } else r) }
+		}
+
+	first_month : Str
+	first_month = (List.first(GateKit.months)) ?? ""
 
 	# the career view's text in the strip's card: its legend
 	strip_band : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -241,6 +258,16 @@ GateCareer :: [].{
 						m = career_model(GateKit.athlete_model(short_runner, sz), short_runner)
 						pages("${short_runner.name} career at ${GateKit.size_name(sz)}", { ..m, career_spines: career_pages(List.keep_if(m.career_spines, |s| s.fam != "Run"), m.career_sports) })
 					},
+					# a history that opens at its best threshold, lower in every
+					# month since, with a test in that first month and fitness
+					# seeded: the best's dot beside the axis's ticks, under the
+					# panel's title, the line dropping one month after it
+					{
+						m = career_model(GateKit.athlete_model(opens_at_best, sz), opens_at_best)
+						spines = List.map(m.career_spines, best_first)
+						tests = List.keep_oks(spines, |s| if (s.kind == Career.no_trend) Err(NoTrend) else Ok({ fam: s.fam, month: first_month, kind: "ftp20", signal: s.kind }))
+						pages("${opens_at_best.name} career seeded at ${GateKit.size_name(sz)}", { ..m, career_spines: spines, career_tests: tests, seed: GateKit.young_seed })
+					},
 					{
 						m = career_model(GateKit.athlete_model(long_names, sz), long_names)
 						# stand-up paddling carries power, so it draws a trend
@@ -280,6 +307,31 @@ expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Care
 # the window places the kind chips by the model's own font, so the models
 # carry that face as their font
 expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.builtin_measure), Career.marks(m, GateKit.builtin_measure)), List.map(GateCareer.career_models, |e| { ..e, model: { ..e.model, font: GateKit.builtin_font } })) == []
+
+# The threshold chart's best keeps off every other label at every size the
+# gate checks, in both faces: on every settled page that draws a best, its
+# label is written once, shares no area with any other text and meets no
+# segment of the threshold's line. A history that opens at its best, the
+# line dropping a month later, is among them, and its test in that month
+# is named on the best's label, with no label of its own.
+expect {
+	clear = |m, face| {
+		g = Career.geom(m)
+		owned = Career.owned(m, face)
+		bests = if (g.ready) List.keep_if(owned, |o| Str.starts_with(o.key, "'best ")) else []
+		drawn = !(g.ready) or !(Career.p_done(g)) or List.is_empty(Career.best_dots(g)) or List.len(bests) == 1
+		drawn
+			and List.all(bests, |b| List.len(List.keep_if(owned, |o| Labels.intersects(o.box, b.box))) == 1)
+			and List.all(bests, |b| !(List.any(Career.step_segs(g), |sg| Labels.crosses(b.box, sg))))
+	}
+	first = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, GateCareer.opens_at_best.name) and (Career.geom(e.model)).ready)
+	named = |e| {
+		keys = List.map(Career.owned(e.model, GateKit.measure), |o| o.key)
+		List.any(keys, |k| Str.starts_with(k, "'best ") and Str.ends_with(k, ", ftp20 test'")) and !(List.contains(keys, "'ftp20 test'"))
+	}
+	!(List.is_empty(first)) and List.all(first, named)
+		and List.all(GateCareer.career_models, |e| clear(e.model, GateKit.measure) and clear({ ..e.model, font: GateKit.builtin_font }, GateKit.builtin_measure))
+}
 
 # no career page, flat and one-month pages among them, labels two quarter
 # marks alike, and each mark's label is written on a page that draws a chart
