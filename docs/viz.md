@@ -2286,7 +2286,7 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   detail_day TEXT, sport TEXT, family TEXT,
   curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT,
   sync_state TEXT, sync_new INTEGER, layers TEXT, pane TEXT, week TEXT,
-  setting TEXT);
+  setting TEXT, text_size INTEGER);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
@@ -2308,10 +2308,14 @@ CREATE TABLE IF NOT EXISTS viz_focus (
 -- became of its last write: `units=imperial saved, was metric`,
 -- `age=41 refused 210: age takes whole years from 1 to 120 — got '210'`,
 -- `strava=connected` (setting, NULL while another view shows or no row
--- is selected; never a stored credential)
+-- is selected; never a stored credential), and on every view the text
+-- size Control with minus, equals or 0 asked for, as a percent from 100
+-- to 200 (text_size; a window too small for that size draws at the
+-- largest size it fits)
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
-       sync_state, sync_new, layers, pane, week, setting, updated_at
+       sync_state, sync_new, layers, pane, week, setting, text_size,
+       updated_at
 FROM viz_focus;
 
 -- a focus write that failed: one row, in a table of its own because the

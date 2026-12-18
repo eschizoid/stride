@@ -78,7 +78,11 @@ ASCII to bake into the atlas, and refuse a longer one with `GlyphsOutOfRange`;
 the window's font matches end in `_`, so they need no new branch. Its WebM
 encoder records on Windows, so every system records WebM. It also opens TCP
 sockets under `TcpLoopback` and `TcpAny` grants, which the window does not
-declare.
+declare. On Windows it opens the window no larger than the display: CI's
+1024x768 display gets a 1024x720 window where 0.14.0 opened 1470x900, and at
+that size the text size draws no larger than about 104% (`DisplayScale.layout`),
+so Ctrl+- from 150% changes no pixel. `tools/viz-keys-windows.ps1` reads the
+text size from the focus row's `text_size` for that reason.
 
 On 0.1.0, `roc check` of the window can segfault in `boxy_lowering` instead
 of printing the type errors a platform change leaves. A throwaway app that
