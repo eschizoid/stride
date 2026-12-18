@@ -212,7 +212,7 @@ so in words.
 ## Update, 2026-12-18
 
 The window reaches its helper over one TCP connection rather than a loopback HTTP request a
-frame. roc-ray 0.15 has a `Tcp` module: a connection's waiting reads and writes run
+frame (#1086). roc-ray 0.15 has a `Tcp` module: a connection's waiting reads and writes run
 in tasks, a task can wait on a read while another writes, and the connection stays open
 between frames. Polling asked the helper for the grid on every frame no poll was out, a new
 connection each time, and learned of a change only on its next poll. The helper stays a
@@ -260,3 +260,22 @@ and never by import. The test driver and the panel suite speak the frames too: t
 `term/test/driver.zig` proves each guard above against the built helper, and on macOS and
 Linux `term/test/client.zig`, built beside the helper as `stride-term-client`, is the
 window's side of the connection `tools/viz-term.sh` reads the screen and types through.
+
+Measured on an x86_64 Mac with the window headless (`--host-headless`), the panel open on a
+shell, 25 letters typed by `--host-keys` 30 frames apart and then a shell loop printing the
+date every 20 ms, three runs of each, polling and one connection alternated back to back.
+Other programs held the machine's load average between 20 and 50 throughout, which slows
+every frame, so the frame rates are comparable only with each other, not with the spikes'
+230. Keystroke to echo is from the frame the key is typed on to the frame that first draws a
+new screen after it.
+
+| | polling (protocol 4) | one connection (protocol 5) |
+|---|---|---|
+| keystroke to echo, median of 25 | 68, 78 and 91 ms | 24, 33 and 34 ms |
+| frames from keystroke to echo | 2 in every keystroke | 1 in every keystroke |
+| frames per second while typing | 18.7 to 28.3 | 24.8 to 27.6 |
+| frames per second while the shell streams output | 20.0 to 24.6 | 23.2 to 27.2 |
+
+A poll that goes out on the keystroke's frame reaches the helper before the program has
+echoed, so polling draws the echo two frames on; the helper pushes the echo as the program
+writes it, and the connection draws it on the next frame.
