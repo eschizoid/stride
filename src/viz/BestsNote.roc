@@ -162,36 +162,48 @@ BestsNote :: [].{
 			),
 		)
 
+	# a word with its width at the size it is drawn at
+	Sized : { text : Str, face : Scene.Face, w : F32 }
+
+	# A note's words measured once, at their sizes, with the room a space
+	# takes at each size: a card lays the note out at several widths while
+	# it weighs its arrangements, and wrapping by these widths measures
+	# nothing again.
+	Measured : { note : Note, status : List(Sized), bullets : List(List(Sized)), data : List(Sized), gaps : { status : F32, bullet : F32, data : F32 } }
+
+	measured : Scene.Measure, Note -> Measured
+	measured = |measure, note| {
+		sized = |s, size| List.map(words(s), |w| { text: w.text, face: w.face, w: measure(w.text, size, w.face) })
+		{
+			note,
+			status: sized(note.status, status_size),
+			bullets: List.map(List.take_first(note.bullets, most_bullets), |b| sized(b, bullet_size)),
+			data: if (note.data == "") [] else sized(note.data, data_size),
+			gaps: { status: space_w(measure, status_size), bullet: space_w(measure, bullet_size), data: space_w(measure, data_size) },
+		}
+	}
+
+	# the room a space between two words takes, as the face lays a line out:
+	# what "x x" measures past two of "x", so a line's width is its words'
+	# widths and a gap between each two
+	space_w : Scene.Measure, F32 -> F32
+	space_w = |measure, size| measure("x x", size, Prose) - 2.0 * measure("x", size, Prose)
+
 	# a line's words as runs: neighbours of one face joined by a space, each
-	# run a space's width past the one before it
-	runs : Scene.Measure, List(Word), F32 -> List(Run)
-	runs = |measure, ws, size| {
-		gap = space_w(measure, size)
+	# run a space past the one before it
+	runs_of : List(Sized), F32 -> List(Run)
+	runs_of = |ws, gap| {
 		merged = List.fold(
 			ws,
 			[],
 			|acc, w|
 				match List.last(acc) {
-					Ok(l) if l.face == w.face => List.append(List.drop_last(acc, 1), { ..l, text: "${l.text} ${w.text}" })
+					Ok(l) if l.face == w.face => List.append(List.drop_last(acc, 1), { ..l, text: "${l.text} ${w.text}", w: l.w + gap + w.w })
 					_ => List.append(acc, w)
 				},
 		)
-		(
-			List.fold(
-				merged,
-				{ x: 0.0, out: [] },
-				|acc, w| {
-					wd = measure(w.text, size, w.face)
-					{ x: acc.x + wd + gap, out: List.append(acc.out, { text: w.text, face: w.face, x: acc.x, w: wd }) }
-				},
-			)
-		).out
+		(List.fold(merged, { x: 0.0, out: [] }, |acc, r| { x: acc.x + r.w + gap, out: List.append(acc.out, { text: r.text, face: r.face, x: acc.x, w: r.w }) })).out
 	}
-
-	# the room a space between two words takes, as the face lays a line out:
-	# what "x x" measures past two of "x"
-	space_w : Scene.Measure, F32 -> F32
-	space_w = |measure, size| measure("x x", size, Prose) - 2.0 * measure("x", size, Prose)
 
 	# a line's width: where its last run ends
 	width : List(Run) -> F32
@@ -201,28 +213,29 @@ BestsNote :: [].{
 			Err(_) => 0.0
 		}
 
-	# A sentence wrapped to `room` at `size`: each line takes the most words
-	# whose runs fit, and a word wider than the room stands on a line alone.
-	# Nothing is cut: every word of the sentence is on some line.
-	wrap : Scene.Measure, Str, F32, F32 -> List(List(Run))
-	wrap = |measure, s, size, room| {
-		gap = space_w(measure, size)
+	# Words wrapped to `room`: each line takes the most words that fit, and a
+	# word wider than the room stands on a line alone. Nothing is cut: every
+	# word is on some line.
+	lines_of : List(Sized), F32, F32 -> List(List(Run))
+	lines_of = |ws, gap, room| {
 		done = List.fold(
-			words(s),
+			ws,
 			{ lines: [], cur: [], w: 0.0 },
-			|acc, w| {
-				wd = measure(w.text, size, w.face)
+			|acc, w|
 				if List.is_empty(acc.cur) {
-					{ ..acc, cur: [w], w: wd }
-				} else if acc.w + gap + wd <= room {
-					{ ..acc, cur: List.append(acc.cur, w), w: acc.w + gap + wd }
+					{ ..acc, cur: [w], w: w.w }
+				} else if acc.w + gap + w.w <= room {
+					{ ..acc, cur: List.append(acc.cur, w), w: acc.w + gap + w.w }
 				} else {
-					{ lines: List.append(acc.lines, acc.cur), cur: [w], w: wd }
-				}
-			},
+					{ lines: List.append(acc.lines, acc.cur), cur: [w], w: w.w }
+				},
 		)
-		List.map(if (List.is_empty(done.cur)) done.lines else List.append(done.lines, done.cur), |l| runs(measure, l, size))
+		List.map(if (List.is_empty(done.cur)) done.lines else List.append(done.lines, done.cur), |l| runs_of(l, gap))
 	}
+
+	# a sentence wrapped to `room` at `size`
+	wrap : Scene.Measure, Str, F32, F32 -> List(List(Run))
+	wrap = |measure, s, size, room| lines_of(List.map(words(s), |w| { text: w.text, face: w.face, w: measure(w.text, size, w.face) }), space_w(measure, size), room)
 
 	# a wrapped line as a row's texts, `x` in from the note's left edge
 	texts_of : List(Run), F32, F32, Color.Rgba, F32 -> List(Text)
@@ -232,19 +245,22 @@ BestsNote :: [].{
 	# bullet's lines, a dot on its first; then the data note's lines. A row
 	# that opens a bullet or the data note carries the gap above it.
 	rows : Scene.Measure, Note, F32 -> List(Row)
-	rows = |measure, note, w| {
+	rows = |measure, note, w| rows_at(measured(measure, note), w)
+
+	rows_at : Measured, F32 -> List(Row)
+	rows_at = |m, w| {
 		status = List.map_with_index(
-			wrap(measure, note.status, status_size, w - status_indent),
+			lines_of(m.status, m.gaps.status, w - status_indent),
 			|l, i| {
-				dots = if (i == 0) [{ x: 4.0, dy: status_size / 2.0 + 1.0, r: 4.0, color: tone_c(note.tone) }] else []
+				dots = if (i == 0) [{ x: 4.0, dy: status_size / 2.0 + 1.0, r: 4.0, color: tone_c(m.note.tone) }] else []
 				{ texts: texts_of(l, status_size, status_indent, Theme.ink, 0.0), dots, h: status_pitch }
 			},
 		)
 		bullets = List.join(
 			List.map(
-				List.take_first(note.bullets, most_bullets),
+				m.bullets,
 				|b| List.map_with_index(
-					wrap(measure, b, bullet_size, w - bullet_indent),
+					lines_of(b, m.gaps.bullet, w - bullet_indent),
 					|l, i| {
 						top = if (i == 0) bullet_gap else 0.0
 						dots = if (i == 0) [{ x: 3.0, dy: top + bullet_size / 2.0 + 1.0, r: 1.5, color: Theme.ink_faint }] else []
@@ -254,7 +270,7 @@ BestsNote :: [].{
 			),
 		)
 		data = List.map_with_index(
-			if (note.data == "") [] else wrap(measure, note.data, data_size, w),
+			lines_of(m.data, m.gaps.data, w),
 			|l, i| {
 				top = if (i == 0) data_gap else 0.0
 				{ texts: texts_of(l, data_size, 0.0, Theme.ink_faint, top), dots: [], h: data_pitch + top }

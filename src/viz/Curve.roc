@@ -735,12 +735,12 @@ Curve :: [].{
 
 	# The bests card's rows `w` wide: the table's, the curve's line wrapped,
 	# the hairline, then the note's.
-	card_rows : Scene.Measure, List(Best), Str, BestsNote.Note, F32 -> List(Body)
-	card_rows = |measure, bs, advice, note, w| {
+	card_rows : List(Best), { ws : List(BestsNote.Sized), gap : F32 }, BestsNote.Measured, F32 -> List(Body)
+	card_rows = |bs, advice, note, w| {
 		cells = List.map(table_rows(bs), |b| { line: Cell(b), h: table_pitch, dy: 0.0 })
-		lines = List.map_with_index(wrap_to(measure, advice, note_size, Prose, w), |l, i| { line: Advice(l), h: note_pitch + (if (i == 0) advice_gap else 0.0), dy: if (i == 0) advice_gap else 0.0 })
-		said = List.map(BestsNote.rows(measure, note, w), |r| { line: Said(r), h: r.h, dy: 0.0 })
-		List.join([cells, lines, [{ line: Rule, h: rule_h, dy: rule_at }], said])
+		lines = List.map_with_index(List.map(BestsNote.lines_of(advice.ws, advice.gap, w), |rs| Str.join_with(List.map(rs, |r| r.text), " ")), |l, i| { line: Advice(l), h: note_pitch + (if (i == 0) advice_gap else 0.0), dy: if (i == 0) advice_gap else 0.0 })
+		noted = List.map(BestsNote.rows_at(note, w), |r| { line: Said(r), h: r.h, dy: 0.0 })
+		List.join([cells, lines, [{ line: Rule, h: rule_h, dy: rule_at }], noted])
 	}
 
 	# the card's height for its rows: its heading, the rows and its foot
@@ -810,7 +810,10 @@ Curve :: [].{
 		need = 2.0 * inset + name_w + now_w + prev_w + chg_w + 3.0 * col_gap
 		side_w0 = F32.max(need, F32.min(side_most, content * side_share))
 		said = note_of(curve, units, days, model.curve_info, bs)
-		advice = split_advice(curve, units, days, bs, model.curve_info)
+		# the note's and the curve line's words, measured once for every width
+		# the card is weighed at
+		note_ws = BestsNote.measured(measure, said)
+		advice = { ws: List.map(List.keep_if(Str.split_on(split_advice(curve, units, days, bs, model.curve_info), " "), |t| t != ""), |t| { text: t, face: Prose, w: measure(t, note_size, Prose) }), gap: BestsNote.space_w(measure, note_size) }
 		# the key across either chart card, whose rows the chart's least height
 		# holds over its plot (chart_need)
 		thr = threshold(curve, units, model.curve_info)
@@ -823,19 +826,19 @@ Curve :: [].{
 		# from Half up and stacked on a Narrow view, the card scrolling
 		wide = !(Theme.narrow(win.w)) and pair_w >= chart_least_w and bottom - top >= chart_need(key0, top)
 		# each arrangement's rows laid out only where it is weighed
-		beside0 = if (wide) card_rows(measure, bs, advice, said, side_w0 - 2.0 * inset) else []
+		beside0 = if (wide) card_rows(bs, advice, note_ws, side_w0 - 2.0 * inset) else []
 		fits0 = wide and top + need_of(beside0) <= bottom
 		# a card whose rows outrun it widens to side_most first, where the
 		# chart keeps chart_least_w beside it
 		side_w1 = F32.max(side_w0, side_most)
 		wider = wide and !fits0 and side_w1 > side_w0 and content - side_w1 - cards_gap >= chart_least_w
-		beside1 = if (wider) card_rows(measure, bs, advice, said, side_w1 - 2.0 * inset) else []
+		beside1 = if (wider) card_rows(bs, advice, note_ws, side_w1 - 2.0 * inset) else []
 		fits1 = wider and top + need_of(beside1) <= bottom
 		side_w = if (fits1) side_w1 else side_w0
 		beside = if (fits1) beside1 else beside0
 		pair_fits = fits0 or fits1
 		key_pair = if (fits1) key_of(measure, curve, days, bs, thr, left + inset, right - side_w1 - cards_gap - inset, top + 14.0) else key0
-		under = if (pair_fits) [] else card_rows(measure, bs, advice, said, content - 2.0 * inset)
+		under = if (pair_fits) [] else card_rows(bs, advice, note_ws, content - 2.0 * inset)
 		stack_fits = !(pair_fits) and top + chart_low + cards_gap + need_of(under) <= bottom
 		stacked = !wide or (!pair_fits and stack_fits)
 		ls = if (stacked) under else beside
