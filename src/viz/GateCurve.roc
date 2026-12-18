@@ -161,7 +161,11 @@ GateCurve :: [].{
 # size, in the brand faces and in the built-in face; no text over a chip,
 # a card it does not belong to, a labelled dot or a key's sample
 expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.measure), Curve.marks(m, GateKit.measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])) == []
-expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure), Curve.marks(m, GateKit.builtin_measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])) == []
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure), Curve.marks(m, GateKit.builtin_measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]))
+	dbg List.take_first(fails, 8)
+	fails == []
+}
 
 # the gate above judges the strings it claims to: a run's two ways to a
 # threshold, both test-due lines (bests not flat out, too few to fit), a
@@ -323,6 +327,11 @@ expect {
 		),
 	)
 	status = |s| List.any(s.note, |n| List.any(n.row.dots, |d| d.r > 2.0))
+	why = |m| {
+		s = Curve.story(m, GateKit.measure)
+		if (!(s.stacked) and status(s)) Err(Fine) else Ok("${m.curve_shown.fam} ${F32.to_str(m.win.w)}x${F32.to_str(m.win.h)} stacked=${if (s.stacked) "y" else "n"} side=${F32.to_str(s.side.w)} chart=${F32.to_str(s.chart.w)} top=${F32.to_str(s.side.y)} off=${U64.to_str(s.scroll.off)} shown=${U64.to_str(s.scroll.shown)}/${U64.to_str(s.scroll.total)} heads=${U64.to_str(List.len(s.head))}")
+	}
+	dbg List.take_first(List.keep_oks(models, why), 10)
 	ok = |measure|
 		List.all(
 			models,
