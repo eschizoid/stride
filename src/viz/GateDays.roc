@@ -4,6 +4,7 @@ import core.Sports
 import Curve
 import Db
 import GateKit
+import Glyphs
 import Heat
 import Labels
 import Marks
@@ -359,8 +360,8 @@ expect {
 # Today's card carries today's weather block on its head line, its icon
 # inside the card and its fetch time under it while the forecast is over a
 # day old; on the ladder each day from today on carries its block on its
-# first row alone, past days none; in both faces at every size. The degree
-# signs and middle dots are spaces in the placed text, drawn as marks.
+# first row alone, past days none; in both faces at every size. The placed
+# text carries its degree signs and middle dots.
 expect List.all(
 	List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "scrolled to today") and Plan.wx_shown(e.model)),
 	|e| {
@@ -371,7 +372,7 @@ expect List.all(
 		reads = |measure| {
 			placed = Plan.scene(e.model, measure)
 			in_card = List.map(List.keep_if(placed, |p| Labels.inside(p.box, card) and p.box.x >= Plan.wx_x(e.model)), |p| p.item.text)
-			in_card == ["12  / 4  C", "60% rain   25 km/h", "forecast from 11-10 09:14"] or in_card == ["54  / 39  F", "60% rain   16 mph", "forecast from 11-10 09:14"]
+			in_card == ["12° / 4° C", "60% rain · 25 km/h", "forecast from 11-10 09:14"] or in_card == ["54° / 39° F", "60% rain · 16 mph", "forecast from 11-10 09:14"]
 		}
 		List.any(skies, |m| m.key == "today's weather icon" and m.sky == Rain and Labels.inside(m.box, card))
 			and List.len(ahead) > 0
@@ -396,15 +397,14 @@ expect List.all(
 	},
 )
 
-# A sign's mark sits in the middle of the space it stands in: the space
-# starts after its prefix and the text's glyph spacing, which a measure of
-# the prefix with the space after it reads, in both faces, and at the
-# line's left edge for a sign that opens the line.
+# The weather block draws its degree signs and middle dots as text: both
+# are characters the window draws, and every line of every day's block
+# holds only characters it draws.
+expect Glyphs.drawable(0xB0) and Glyphs.drawable(0xB7)
 expect {
-	l = { text: "12° / 4°", dx: 0.0, dy: 0.0, size: 12.0, color: Theme.ink }
-	mid = |measure, g| measure(Str.concat(g.prefix, " "), 12.0, Data) - measure(" ", 12.0, Data) / 2.0
-	ok = |measure| List.all(Plan.glyphs_of(l.text), |g| (Plan.glyph_x(measure, l, g) - mid(measure, g)).abs() < 0.01)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure) and (Plan.glyph_x(GateKit.measure, l, { prefix: "", kind: Dot }) - GateKit.measure(" ", 12.0, Data) / 2.0).abs() < 0.01
+	days = ["2026-11-12", "2026-11-13", "2026-11-15", "2026-11-16"]
+	lines = List.join(List.join(List.map([Metric, Imperial], |u| List.map(days, |d| List.map(Plan.block_lines(Plan.cell(GateDays.plan_forecast, u, d)), |l| l.text)))))
+	List.len(lines) > 0 and List.all(lines, |t| List.all(Glyphs.points(t), |p| Glyphs.drawable(p.cp)))
 }
 
 # Every weather block on the plan tab shares one x: with the ladder resting
@@ -422,7 +422,7 @@ expect List.all(
 		same_icon = List.all(card_icon, |c| List.all(row_icon, |r| (c.box.x - r.box.x).abs() < 0.01)) and !(List.is_empty(card_icon)) and !(List.is_empty(row_icon))
 		aligned = |measure| {
 			placed = Plan.scene(m, measure)
-			lines = List.map(Plan.card_lines(m), |l| Plan.stand_in(l.text))
+			lines = List.map(Plan.card_lines(m), |l| l.text)
 			List.all(
 				lines,
 				|t| {
@@ -434,7 +434,7 @@ expect List.all(
 		today_row = List.take_first(List.keep_if(Plan.whole_rows(m), |r| r.p.day == m.plan_wx.today), 1)
 		tops = |measure| {
 			placed = Plan.scene(m, measure)
-			temp = Plan.stand_in((List.first(Plan.card_lines(m))).map_ok(|l| l.text) ?? "")
+			temp = (List.first(Plan.card_lines(m))).map_ok(|l| l.text) ?? ""
 			ys = List.map(List.keep_if(placed, |p| p.item.text == temp), |p| p.box.y)
 			head = List.keep_if(placed, |p| p.item.text == (Plan.today_card(m)).head)
 			days = List.keep_if(placed, |p| List.any(today_row, |r| r.p.day == p.item.text and (p.box.y - r.top).abs() < 0.01))
@@ -561,35 +561,23 @@ expect {
 	ok(GateKit.measure) and ok(GateKit.builtin_measure)
 }
 
-# a line's degree signs and middle dots: each is a space in the placed
-# text, found with the text before it, so its mark sits in that space
-expect Plan.stand_in("12° / 4°") == "12  / 4 " and Plan.stand_in("60% rain · 25 km/h") == "60% rain   25 km/h"
-# The high and low name their scale once: a degree mark after each number
-# and the scale's letter one space after the last mark, C under metric and
-# F under imperial, on the rows' blocks and today's card alike.
+# The high and low name their scale once: a degree sign after each number
+# and the scale's letter one space after the last, C under metric and F
+# under imperial, on the rows' blocks and today's card alike.
 expect {
-	pieces = |units, date|
+	temp = |units, date|
 		match Plan.cell(GateDays.plan_forecast, units, date) {
-			Shown(s) => { placed: Plan.stand_in(s.temp), glyphs: Plan.glyphs_of(s.temp) }
-			_ => { placed: "", glyphs: [] }
+			Shown(s) => s.temp
+			_ => ""
 		}
-	metric = pieces(Metric, "2026-11-12")
-	imperial = pieces(Imperial, "2026-11-13")
-	last_then = |p, letter| match List.last(p.glyphs) {
-		Ok(g) => Str.concat(g.prefix, "  ${letter}") == p.placed
-		Err(_) => Bool.False
-	}
 	m = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), view: 4, plan: GateDays.plan_rows(GateKit.first_athlete), plan_wx: GateDays.plan_forecast }
 	card = List.map(Plan.card_lines(m), |l| l.text)
-	metric.placed == "12  / 4  C"
-		and metric.glyphs == [{ prefix: "12", kind: Degree }, { prefix: "12  / 4", kind: Degree }]
-		and last_then(metric, "C")
-		and imperial.placed == "10  / -5  F"
-		and imperial.glyphs == [{ prefix: "10", kind: Degree }, { prefix: "10  / -5", kind: Degree }]
-		and last_then(imperial, "F")
+	temp(Metric, "2026-11-12") == "12° / 4° C"
+		and temp(Imperial, "2026-11-13") == "10° / -5° F"
 		and List.contains(card, "12° / 4° C")
 }
-expect Plan.glyphs_of("12° / 4°") == [{ prefix: "12", kind: Degree }, { prefix: "12  / 4", kind: Degree }] and Plan.glyphs_of("60% rain · 25 km/h") == [{ prefix: "60% rain ", kind: Dot }] and Plan.glyphs_of("no forecast") == []
+# the rain chance and the wind share a line, a middle dot between them
+expect List.contains(List.map(Plan.block_lines(Plan.cell(GateDays.plan_forecast, Metric, "2026-11-12")), |l| l.text), "60% rain · 25 km/h")
 
 # The ladder fills the window's height: its room runs from under today's
 # card to the `more below` line over the load strip at every size, and

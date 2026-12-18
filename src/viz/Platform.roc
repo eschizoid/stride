@@ -76,14 +76,12 @@ Platform :: [].{
 	focus_chord : System -> Bool
 	focus_chord = |system| system != Mac
 
-	# The format a recording is written in, named by its file's extension.
-	# roc-ray's WebM encoder ends the process with an access violation at
-	# the first frame it encodes on Windows, at any scale and window size,
-	# while its GIF encoder records there; macOS and linux record WebM.
-	# tools/viz-keys-windows.ps1 holds the window on Windows to it: V starts
-	# a recording, the window keeps running and the file is written.
+	# The format a recording is written in, named by its file's extension:
+	# WebM on every system. tools/viz-keys-windows.ps1 holds the window on
+	# Windows to it: V starts a WebM recording, the window keeps running and
+	# the file is written.
 	recording_ext : System -> Str
-	recording_ext = |system| if (system == Windows) "gif" else "webm"
+	recording_ext = |_| "webm"
 
 	# ── programs and scripts ─────────────────────────────────────────────
 
@@ -414,8 +412,8 @@ expect {
 # Control+Tab reaches the window on linux and Windows, and not on macOS
 expect !(Platform.focus_chord(Mac)) and Platform.focus_chord(Posix) and Platform.focus_chord(Windows)
 
-# a recording is a GIF on Windows and a WebM on macOS and linux
-expect Platform.recording_ext(Windows) == "gif" and Platform.recording_ext(Mac) == "webm" and Platform.recording_ext(Posix) == "webm"
+# a recording is a WebM on every system
+expect List.all(Platform.systems, |s| Platform.recording_ext(s) == "webm")
 
 # every stride-term ends by `pkill` on macOS and linux and by
 # Stop-Process on Windows

@@ -1,6 +1,5 @@
 import rr.Color
 import rr.Draw
-import rr.Text
 import Marks
 import core.Fmt
 import core.Sports
@@ -638,65 +637,9 @@ Plan :: [].{
 		if (wx_shown(model)) List.concat(block_lines(c), stale) else []
 	}
 
-	# A line's degree signs and middle dots are drawn as marks: the placed
-	# text holds a space where each stands (stand_in), and the mark sits in
-	# that space (glyph_shapes).
-	stand_in : Str -> Str
-	stand_in = |s| Str.replace_each(Str.replace_each(s, "°", " "), "·", " ")
-
-	# each degree sign and middle dot in a line, with the text before it as
-	# the placed text holds it
-	Glyph : { prefix : Str, kind : [Degree, Dot] }
-
-	glyphs_of : Str -> List(Glyph)
-	glyphs_of = |s| {
-		walk = List.fold(
-			Str.to_utf8(s),
-			{ done: [], lead: Bool.False, out: [] },
-			|acc, b|
-				if acc.lead and (b == 0xB0 or b == 0xB7) {
-					{ done: List.append(acc.done, ' '), lead: Bool.False, out: List.append(acc.out, { prefix: Str.from_utf8_lossy(acc.done), kind: if (b == 0xB0) Degree else Dot }) }
-				} else if b == 0xC2 {
-					{ ..acc, lead: Bool.True }
-				} else {
-					{ ..acc, done: List.append(acc.done, b), lead: Bool.False }
-				},
-		)
-		walk.out
-	}
-
-	# A glyph's centre from its line's left edge: the text draws each glyph
-	# after the one before it and `Text.default_spacing` more, so the space
-	# a sign stands in starts that spacing past its prefix's width (at the
-	# line's left edge when the prefix is empty), and the mark sits in the
-	# middle of the space.
-	glyph_x : Scene.Measure, Line, Glyph -> F32
-	glyph_x = |measure, l, g| {
-		space = measure(" ", l.size, Data)
-		lead = if (g.prefix == "") 0.0 else measure(g.prefix, l.size, Data) + Text.default_spacing
-		lead + space / 2.0
-	}
-
-	# the marks for a line placed left-aligned at (x, y): a ring high in a
-	# degree sign's space, a dot mid-height in a middle dot's
-	glyph_shapes : Scene.Measure, Line, F32, F32 -> List(Marks.Shape)
-	glyph_shapes = |measure, l, x, y|
-		List.join(
-			List.map(
-				glyphs_of(l.text),
-				|g| {
-					cx = x + l.dx + glyph_x(measure, l, g)
-					match g.kind {
-						Degree => Marks.degree({ x: cx, y: y + l.dy + l.size * 0.3 }, l.size, l.color)
-						Dot => Marks.disc({ x: cx, y: y + l.dy + l.size * 0.55 }, l.size * 0.1, l.color)
-					}
-				},
-			),
-		)
-
 	# a block's lines placed at (x, y) in the region given
 	line_texts : Scene.Measure, List(Line), F32, F32, Labels.Rect -> List(Labels.Label(Scene.Item))
-	line_texts = |measure, lines, x, y, region| List.map(lines, |l| Scene.fixed(measure, Scene.data(stand_in(l.text), l.size, l.color), { x: x + l.dx, y: y + l.dy, align: Left }, region))
+	line_texts = |measure, lines, x, y, region| List.map(lines, |l| Scene.fixed(measure, Scene.data(l.text, l.size, l.color), { x: x + l.dx, y: y + l.dy, align: Left }, region))
 
 	# the icon a day's block draws, when it draws one
 	cell_sky : Cell -> Try(Sky, [NoIcon])
@@ -912,8 +855,7 @@ Plan :: [].{
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
 		s = shown_rows(model)
-		card_glyphs = glyph_lines(measure, card_lines(model), wx_x(model), card_wx_y)
-		Marks.draw!(frame, List.concat(frame_shapes(model), card_glyphs))
+		Marks.draw!(frame, frame_shapes(model))
 		icons!(frame, model, sky_marks(model, []))
 		Scene.draw!(frame, model, Labels.place(frame_texts(model, measure), { boxes: Chrome.boxes(model, measure), segs: [] }))
 		Scroll.clipped!(
@@ -921,8 +863,7 @@ Plan :: [].{
 			s.clip,
 			model.ui_scale,
 			|f| {
-				row_glyphs = List.join(List.map(wx_rows(model, s.rows), |w| glyph_lines(measure, block_lines(w.cell), wx_x(model), w.top)))
-				Marks.draw!(f, List.concat(row_shapes(model, s.rows), row_glyphs))
+				Marks.draw!(f, row_shapes(model, s.rows))
 				icons!(f, model, List.drop_first(sky_marks(model, s.rows), List.len(sky_marks(model, []))))
 				Scene.draw!(f, model, Labels.place(row_texts(model, measure, s.rows), { boxes: [], segs: [] }))
 			},
@@ -942,10 +883,6 @@ Plan :: [].{
 				Err(_) => {}
 			},
 		)
-
-	# the glyph marks of a block's lines placed at (x, y)
-	glyph_lines : Scene.Measure, List(Line), F32, F32 -> List(Marks.Shape)
-	glyph_lines = |measure, lines, x, y| List.join(List.map(lines, |l| glyph_shapes(measure, l, x, y)))
 
 	# The view's fixed surfaces, all through Marks: the quest pips, colored
 	# by what became of each day, the whole row pulsing when every

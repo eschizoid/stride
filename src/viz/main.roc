@@ -15,7 +15,7 @@
 ## the http package roc-ray's requests and responses are written in, and the
 ## net package the street map's tile fetches go through, handed roc-ray's
 ## send function.
-app [Model, program] { core: "../core/package.roc", http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst", map: "../map/package.roc", net: "../net/package.roc", rr: platform "https://github.com/lukewilliamboswell/roc-ray/releases/download/0.14.0/default-FVprsBFbDLgQMWXEvpcuwJTuakRAeq1dV6jcfG71n8B8.tar.zst" }
+app [Model, program] { core: "../core/package.roc", http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst", map: "../map/package.roc", net: "../net/package.roc", rr: platform "https://github.com/lukewilliamboswell/roc-ray/releases/download/0.15.0-rc.1/default-57XMBNWkMbrJugagk7AmwncFSxomvjf2SpJX8uhtQkym.tar.zst" }
 
 import rr.App
 import rr.Assets
@@ -959,7 +959,7 @@ update! = |model0, program_input, io| {
 				# a dropped write must not leave the coach stale: resetting
 				# last_focus makes the next throttle tick try again, and the
 				# failure stays in the model for the header chip to say
-				FocusWriteFailed(ff) => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Refused(ff), acc.now_secs), last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "", week: "", setting: "" } }
+				FocusWriteFailed(ff) => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Refused(ff), acc.now_secs), last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "", week: "", setting: "", text_size: -1 } }
 				# a session-naming directive replaces the picker with the one it
 				# was read against, so the refusal below and the selection it
 				# resolves both see the database as it is. The trace cache is
@@ -1492,6 +1492,8 @@ update! = |model0, program_input, io| {
 			# the settings view's selected setting and what became of its last
 			# write, named while the view shows
 			setting: (if (view2 == Settings.view) Settings.focus_text({ ..model, set_ui: set_ui2 }) else ""),
+			# the text size asked for, as a percent, on every view
+			text_size: ui_percent,
 		}
 		# written when what the human sees changed, at most twice a second,
 		# and on a heartbeat regardless: updated_at is the coach's liveness

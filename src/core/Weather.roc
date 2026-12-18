@@ -7,8 +7,7 @@
 # is stale, why a day has no forecast, and the one-line reading. Every
 # value arrives SI (degrees Celsius, millimetres, metres per second,
 # percent) and is converted through core.Units at the last moment. The text
-# is ASCII apart from the degree sign, which the CLI prints and the window
-# draws as a mark, since its font atlases carry printable ASCII alone.
+# is ASCII apart from the degree sign, which both surfaces print.
 import Fmt
 import Units
 

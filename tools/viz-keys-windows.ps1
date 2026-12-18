@@ -15,8 +15,8 @@
 #   and a release, as a keyboard sends it, with the window in front;
 # - each key's outcome is read back: 1, 2 and 3 the power curve's window in
 #   the focus row; S a screenshot under the home's captures folder; Control
-#   with minus and then with equals a different picture and then the first
-#   one again; R the window still on the power tab; U a sync the focus row
+#   with minus and then with equals the focus row's text size from 150 to
+#   125 and back; R the window still on the power tab; U a sync the focus row
 #   reports; V a recording started with the window still running, and V
 #   again the recording's file written, not empty; TAB the next view in the
 #   focus row; ESC the window gone and its focus row with it;
@@ -244,24 +244,21 @@ function Picture([string]$A, [string]$B) {
 function Word([string]$Got) { ($Got -split ' \(')[0] }
 $plain = Shot 'plain'
 Row 'S' 'captures\power.png under the home, not empty' $(if ($plain -ne '') { 'captures\power.png under the home, not empty' } else { "no captures\power.png under the home $(Ended)" })
-# a still window draws one state as one picture, so the scale's pictures
-# below are judged against this one
+# a still window draws one state as one picture
 $again = Shot 'again'
 $got = Picture $plain $again
 Row 'S again' 'the same picture' (Word $got)
 Write-Output "S again: $got"
+# The text size is read from the focus row, not from a picture: a window
+# smaller than the size asked for draws at the largest size it fits, so two
+# sizes can draw alike.
+$size0 = Focus "COALESCE(text_size, '')"
 Press @(0x11, 0xBD)
-Start-Sleep -Seconds 5
-$smaller = Shot 'smaller'
-$got = Picture $plain $smaller
-Row 'Ctrl+-' 'another picture' (Word $got)
-Write-Output "Ctrl+-: $got"
+$ok = Until { (Focus "COALESCE(text_size, '')") -eq '125' } 10
+Row 'Ctrl+-' 'text_size 150 then 125 in the focus row' $(if ($size0 -eq '150' -and $ok) { 'text_size 150 then 125 in the focus row' } else { "text_size $size0 then $(Focus "COALESCE(text_size, '')") $(Ended)" })
 Press @(0x11, 0xBB)
-Start-Sleep -Seconds 5
-$back = Shot 'back'
-$got = Picture $plain $back
-Row 'Ctrl+=' 'the same picture' (Word $got)
-Write-Output "Ctrl+=: $got"
+$ok = Until { (Focus "COALESCE(text_size, '')") -eq '150' } 10
+Row 'Ctrl+=' 'text_size 150 again in the focus row' $(if ($ok) { 'text_size 150 again in the focus row' } else { "text_size $(Focus "COALESCE(text_size, '')") $(Ended)" })
 
 Press @(0x52)
 Start-Sleep -Seconds 4
@@ -272,14 +269,14 @@ $synced = Until { (Focus "COALESCE(sync_state, '')") -notin @('', 'idle') } 20
 Row 'U' 'a sync in the focus row' $(if ($synced) { 'a sync in the focus row' } else { "sync_state '$(Focus 'sync_state')' $(Ended)" })
 Until { (Focus "COALESCE(sync_state, '')") -ne 'running' } 60 | Out-Null
 
-$gif = Join-Path $caps 'power.gif'
+$webm = Join-Path $caps 'power.webm'
 Press @(0x56)
 Start-Sleep -Seconds 6
 Row 'V' 'the window running, recording' $(if (-not $script:win.HasExited) { 'the window running, recording' } else { Ended })
 Press @(0x56)
-$written = Until { (Test-Path -LiteralPath $gif) -and (Get-Item -LiteralPath $gif).Length -gt 0 } 30
+$written = Until { (Test-Path -LiteralPath $webm) -and (Get-Item -LiteralPath $webm).Length -gt 0 } 30
 Start-Sleep -Seconds 3
-Row 'V again' 'captures\power.gif written, the window running' $(if ($written -and -not $script:win.HasExited) { 'captures\power.gif written, the window running' } else { "$(if (Test-Path -LiteralPath $gif) { "power.gif of $((Get-Item -LiteralPath $gif).Length) bytes" } else { 'no power.gif' }) $(Ended)" })
+Row 'V again' 'captures\power.webm written, the window running' $(if ($written -and -not $script:win.HasExited) { 'captures\power.webm written, the window running' } else { "$(if (Test-Path -LiteralPath $webm) { "power.webm of $((Get-Item -LiteralPath $webm).Length) bytes" } else { 'no power.webm' }) $(Ended)" })
 
 Press @(0x09)
 Until { (Focus 'view') -eq '9' } 10 | Out-Null
@@ -306,7 +303,7 @@ Press @(0x56)
 Start-Sleep -Seconds 6
 Press @(0x56)
 Start-Sleep -Seconds 6
-Row 'V locked' 'the window running, nothing written' $(if (-not $script:win.HasExited -and -not (Test-Path -LiteralPath (Join-Path $locked 'captures\power.gif'))) { 'the window running, nothing written' } else { "$(Ended)" })
+Row 'V locked' 'the window running, nothing written' $(if (-not $script:win.HasExited -and -not (Test-Path -LiteralPath (Join-Path $locked 'captures\power.webm'))) { 'the window running, nothing written' } else { "$(Ended)" })
 Press @(0x1B)
 $gone = Until { $script:win.HasExited } 30
 Row 'ESC locked' 'the window gone' $(if ($gone) { 'the window gone' } else { 'the window still running' })

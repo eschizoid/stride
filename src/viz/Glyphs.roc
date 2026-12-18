@@ -5,17 +5,18 @@ import "../../assets/fonts/Quicksand-Medium.ttf" as prose_ttf : List(U8)
 
 Glyphs :: [].{
 	# ── the characters past ASCII the window draws (pure) ──────────────────
-	# roc-ray loads a font with raylib's default glyph set, the 95 printable
-	# ASCII characters, and its loading call takes no other set. So the
-	# window draws every other character it carries through pages: copies
-	# of a face whose character map sends the 94 visible ASCII characters,
-	# `!` to `~`, to 94 other glyphs of the same face. A page is the face's
-	# own bytes with a character map table appended and the table directory
-	# pointed at it, so its glyphs, advances and outlines are the face's. A
-	# string is drawn as runs: ASCII in the face itself, and each other
-	# character the window loads as its slot's ASCII character in the page
-	# that holds it, the runs placed one after another by the measure that
-	# lays the string out.
+	# roc-ray bakes a font's atlas with the 95 printable ASCII characters
+	# and, when its loading call names them in `glyphs`, up to
+	# `Draw.max_font_glyphs` more. The window loads each face with ASCII
+	# alone and draws every other character it carries through pages:
+	# copies of a face whose character map sends the 94 visible ASCII
+	# characters, `!` to `~`, to 94 other glyphs of the same face. A page is
+	# the face's own bytes with a character map table appended and the
+	# table directory pointed at it, so its glyphs, advances and outlines
+	# are the face's. A string is drawn as runs: ASCII in the face itself,
+	# and each other character the window loads as its slot's ASCII
+	# character in the page that holds it, the runs placed one after
+	# another by the measure that lays the string out.
 	#
 	# `wanted` is what the window loads: Latin-1 and Latin Extended-A
 	# (accented names, µ, °, ±, ×), General Punctuation (dashes, quotes, the

@@ -237,8 +237,8 @@ forecast view or the clock does not answer, as on a database no engine
 has migrated, that it could not read the forecast, naming `stride sync`.
 The focus row's `weather` names what today's block
 says while the plan view shows it. The window shows no credit line for
-the data. The degree sign and the middle dot are drawn as marks in a
-space the text leaves for them. The window reads the forecast from the
+the data. The degree sign and the middle dot are text in the data face,
+like the digits beside them. The window reads the forecast from the
 `weather_forecast` view alone and never fetches it: `stride sync` and
 `stride weather` do. The icons are Lucide's (ISC licence, its notice
 shipped as `ISC-Lucide.txt` beside the fonts' licences), one per group of
@@ -907,7 +907,7 @@ and resumes, and the clock starts over each time the mode opens.
 | `R` | reload everything from the database without reopening |
 | `U` | update: run `stride sync --json` from the window, the same sync a terminal runs, and reload every view when it brought anything; one run at a time, so a second `U` while one runs does nothing. The window also runs one by itself when it opens and the last sync is over an hour old (never on a database that has never synced). The chip right of the title says what it is doing (below) |
 | `G` | toggle the glow pass - the scene renders offscreen and its bright parts come back blurred and added on top; if the GPU refuses any of it, the app draws exactly as before the pass existed |
-| `V` | toggle a recording of the screen into `captures/` under the window's working directory (your home folder for the packaged app, whose launcher starts it there), named for the view it started on: a WebM on macOS and linux, a GIF on Windows, where the platform's WebM encoder ends the process; FixedStep timing, so the same data replays to the same file. The badge under the nav pills shows it running, then where it was saved or why it failed |
+| `V` | toggle a recording of the screen into `captures/` under the window's working directory (your home folder for the packaged app, whose launcher starts it there), named for the view it started on, a WebM on every system; FixedStep timing, so the same data replays to the same file. The badge under the nav pills shows it running, then where it was saved or why it failed |
 | nav pills (top right; on a row of their own under the wordmark when the views are too narrow for one title row) | click any view directly; the active one is lit in the ink, never a data colour - each wears its Lucide icon (Icons) in its pill's ink alone |
 | `TAB` | cycle the nav left to right, from today outward: form board / the day tab / the weeks tab / session trace / map / power view / lifts / career / health / settings; from any day mode it steps on to the weeks tab, from either weeks mode to the trace, and from any map mode to power. View ids do not follow this order: the coach steers by id |
 | `week` / `log` / `year` segments (day tab) | switch the day tab between the plan, the data table and the heatmap |
@@ -1796,9 +1796,10 @@ naming the face: raylib answers bytes it cannot read with its own default
 face, which has other widths, so a window drawing in it would lay out and
 measure text the athlete never sees (`Glyphs.is_face`).
 
-roc-ray loads a font with raylib's default glyph set, the printable ASCII
-characters, and its loading call takes no other set, so the window draws
-the characters past ASCII through pages (`src/viz/Glyphs.roc`): copies of a
+roc-ray bakes a font's atlas with the printable ASCII characters and, when
+its loading call names them in `glyphs`, up to `Draw.max_font_glyphs` more.
+The window loads each face with ASCII alone and draws the characters past
+ASCII through pages (`src/viz/Glyphs.roc`): copies of a
 face whose character map sends the 94 visible ASCII characters to 94 other
 glyphs of the same face, built from the face's own bytes at boot and loaded
 as 24 px atlases. A string with such characters is drawn run by run, each
@@ -2192,8 +2193,7 @@ INSERT INTO viz_directives (trace_id, ghost_id) VALUES (20355183143, 20342052869
 -- half a second elsewhere - and no trace fetch in flight), to
 -- captures/<view>.png under the window's working directory
 -- (your home folder for the app bundle, the repo for `just viz`);
--- 'webm_start' / 'webm_stop' begin and end a recording of it, a WebM on macOS and linux and
--- a GIF on Windows (the V key's row above says why). A row
+-- 'webm_start' / 'webm_stop' begin and end a WebM recording of it. A row
 -- written at launch waits for the boot load, so its capture shows the
 -- loaded view and never the splash. The row stays pending until the host
 -- answers - a PNG written, a recording running, a recording finished -
@@ -2287,7 +2287,7 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   detail_day TEXT, sport TEXT, family TEXT,
   curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT,
   sync_state TEXT, sync_new INTEGER, layers TEXT, pane TEXT, week TEXT,
-  setting TEXT);
+  setting TEXT, text_size INTEGER);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
@@ -2309,10 +2309,14 @@ CREATE TABLE IF NOT EXISTS viz_focus (
 -- became of its last write: `units=imperial saved, was metric`,
 -- `age=41 refused 210: age takes whole years from 1 to 120 — got '210'`,
 -- `strava=connected` (setting, NULL while another view shows or no row
--- is selected; never a stored credential)
+-- is selected; never a stored credential), and on every view the text
+-- size Control with minus, equals or 0 asked for, as a percent from 100
+-- to 200 (text_size; a window too small for that size draws at the
+-- largest size it fits)
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
-       sync_state, sync_new, layers, pane, week, setting, updated_at
+       sync_state, sync_new, layers, pane, week, setting, text_size,
+       updated_at
 FROM viz_focus;
 
 -- a focus write that failed: one row, in a table of its own because the
