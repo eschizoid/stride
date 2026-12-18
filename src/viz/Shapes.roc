@@ -1030,3 +1030,19 @@ expect {
 			),
 		)
 }
+
+# The beginner's power view beside the coach panel at the default split
+# keeps her chart and her bests side by side, and her note's status line
+# shows without a scroll.
+expect {
+	split = List.take_first(GateKit.panel_sizes, 1)
+	fs = List.keep_if(Shapes.power_fixtures, |f| Str.starts_with(f.name, "beginner power") and List.any(split, |sz| (sz.w - f.model.win.w).abs() < 0.5 and (sz.h - f.model.win.h).abs() < 0.5) and Curve.has_records(f.model))
+	!(List.is_empty(fs))
+		and List.all(
+			fs,
+			|f| {
+				s = Curve.story(f.model, GateKit.measure)
+				!(s.stacked) and List.any(s.note, |n| List.any(n.row.dots, |d| d.r > 2.0))
+			},
+		)
+}

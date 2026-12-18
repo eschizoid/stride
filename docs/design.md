@@ -163,23 +163,23 @@ A view takes its layout from the width it is given, at the breakpoints defined i
 - **Half**, from 600 points, stacks the title row.
 - **Narrow**, below 600 points:
   - the tab bar shows icons only;
-  - a row of cards stacks;
+  - a row of cards stacks, but a C2 view (below) keeps its chart and card side by side while the chart has room;
   - a table drops columns, least needed first;
   - a long line wraps, and outside a C2 view (below) may end in three dots where its box holds fewer lines.
 
-**The type ladder.** Text is drawn at the sizes of `Theme.type_ladder`, in logical points: 30, 18, 16, 15, 14, 13, 12, 11 and 10. One size changes with the width: a view's lead sentence is 18 points from Half up and one fixed step down the ladder, 16, on a Narrow view (`Theme.lead_size`; the design canvas draws the same step as 24 to 22 px). The lead never shrinks further, and no other text shrinks to fit: every other size is the same beside the coach panel as without it. The full list is in [Widths](viz.md#widths).
+**The type ladder.** Text is drawn at the sizes of `Theme.type_ladder`, in logical points: 30, 18, 16, 15, 14, 13, 12, 11 and 10. One size changes with the width: a view's lead sentence is 18 points on a Full view and one fixed step down the ladder, 16, below it, as beside the coach panel (`Theme.lead_size`; the design canvas draws the same step as 24 to 22 px). The lead never shrinks further, and no other text shrinks to fit: every other size is the same beside the coach panel as without it. The full list is in [Widths](viz.md#widths).
 
 **C2: a lead over a chart and its card.** A view whose lead sentence stands over a chart with a card beside it, which today is the power view (the trace's splits column already shares its chart's top and height, and the weeks and career views keep their cards in a row above their charts), lays out as the canvas's NarrowWindow artboard, option C2:
 
 - the lead spans the content's full width, and is whole: it never ends in "…" or three dots;
-- the chart stands at the left and the card at the right, their top edges and their bottom edges level;
-- it reflows before it scrolls: the card first widens where that lets its rows fit beside the chart; then, on a Narrow view, or where the card's rows still outrun its height beside the chart, the chart stands over the card, both at the content's width, the card as tall as its rows and the chart giving up height down to its floor;
-- only where that still does not fit does the card scroll, a whole row at a time, its heading kept and the rows past either edge counted there.
+- the chart stands at the left and the card at the right, their top edges and their bottom edges level, wherever the chart keeps its least width beside the card (`Curve.chart_least_w`), the views' share beside the coach panel at the default split included. The card is as wide as its table needs, and widens where that lets its rows fit: the chart gives up width and height first;
+- only where the chart cannot keep that width beside the card does the chart stand over the card, both at the content's width, the card as tall as its rows and the chart giving up height down to its floor;
+- a card whose rows still outrun it keeps the note right under its table and the curve's line after it, so the note's status shows first, and then scrolls, a whole row at a time, its heading kept and the rows past either edge counted there.
 
 **Enforced by:**
 
 - Theme's expects, which hold the breakpoints, the ladder's order and the lead's one step;
-- the power view's gate in `src/viz/GateCurve.roc`, which holds every fixture at every gate size in both faces to the lead at its size and whole, to the two arrangements, to no text ending in three dots, and to every row of the card being reachable;
+- the power view's gate in `src/viz/GateCurve.roc`, which holds every fixture at every gate size in both faces to the lead at its size and whole, to the two arrangements, to no text ending in three dots, and to every row of the card being reachable, and every curve in the canvas's 650 by 494 view and in the views' share at the default split to the pair side by side with the note's status on screen;
 - the label gate, which judges every view at half the default window, at the narrowest panel share, at 100% and on a wide display;
 - `tools/viz-pane.sh` (`just viz-pane`), which checks that every view's wordmark measures the same beside the open panel as with the panel closed.
 

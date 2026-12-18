@@ -581,36 +581,40 @@ Curve :: [].{
 
 	# ── the layout the drawing, the scene and the gate share ───────────────
 	# The lead sentence from body_top, across the content's whole width at
-	# the lead's size (Theme.lead_size: one step down on a Narrow view), and
-	# whole: it never ends in three dots. Under it the chart's card and the
-	# bests card, in one of two arrangements (docs/design.md, rule 4):
+	# the lead's size (Theme.lead_size: one step down below a Full view, as
+	# beside the coach panel), and whole: it never ends in three dots. Under
+	# it the chart's card and the bests card, in one of two arrangements
+	# chosen by the width alone (docs/design.md, rule 4):
 	#
 	# - side by side, the chart at the left and the bests card at the right,
-	#   their tops and their bottoms level, both down to the hint row. The
-	#   bests card is as wide as its table needs and at least side_share of
-	#   the content, at most side_most, and widens to side_most where that
-	#   lets its rows fit. This holds wherever the chart keeps chart_least_w
-	#   beside the card and the card's rows all fit its height;
-	# - stacked, the chart over the bests card, both the content's width:
-	#   on a Narrow view, or where the card's rows outrun its height beside
-	#   the chart and fit it under the chart with the chart at its least.
-	#   The card is as tall as its rows and the chart takes the rest. The
-	#   chart's least is chart_least, less where the card would keep under
-	#   card_least, but never less than its key's rows and a plot of
-	#   plot_least take (chart_need).
+	#   their tops and their bottoms level, both down to the hint row,
+	#   wherever the chart keeps chart_least_w beside the card. The card is
+	#   as wide as its table needs and at least side_share of the content,
+	#   at most side_most, and widens to side_most where that lets its rows
+	#   fit and the chart still keeps chart_least_w: the chart gives up width
+	#   and height first;
+	# - stacked, the chart over the bests card, both the content's width,
+	#   where the chart cannot keep chart_least_w beside it. The card is as
+	#   tall as its rows and the chart takes the rest, down to its least:
+	#   chart_least, less where the card would keep under card_least, but
+	#   never less than its key's rows and a plot of plot_least take
+	#   (chart_need).
 	#
-	# Only where neither holds does the card scroll: its heading and column
-	# names stay, and its rows below them show from the athlete's offset
-	# (Ui.Model's bests_off), a whole row at a time, with the rows above and
-	# below counted at its edges (Scroll) where a row fits between the
-	# counts, and the scrollbar alone where it does not.
+	# A card whose rows outrun it keeps the note right under the table and
+	# the curve's line after it, so its status shows first; then it
+	# scrolls: its heading and column names stay, and its rows below them
+	# show from the athlete's offset (Ui.Model's bests_off), a whole row at
+	# a time, with the rows above and below counted at its edges (Scroll)
+	# where a row fits between the counts, and the scrollbar alone where it
+	# does not.
 	#
-	# The card's rows under its column names: the table's, one per rung;
-	# the curve's line, what would lift it, in the muted ink; a hairline;
-	# then the note (BestsNote). In the chart's card, the key's rows at its
-	# top, then the plot, the duration names under it and the axis's
-	# caption under them; the value scale's labels in a gutter left of the
-	# plot.
+	# The card's rows under its column names: the table's, one per rung,
+	# the pace's unit named once in the card's title; the curve's line,
+	# what would lift it, in the muted ink; a hairline; then the note
+	# (BestsNote). In the chart's card, the key's rows at its top, a name
+	# too wide for its row wrapping onto the next, then the plot, the
+	# duration names under it and the axis's caption under them; the value
+	# scale's labels in a gutter left of the plot.
 	Legend : { kind : [Now, Before, Thr, Note], label : Str, x : F32, y : F32 }
 
 	Tick : { label : Str, y : F32 }
@@ -728,19 +732,20 @@ Curve :: [].{
 	card_least = card_head + 2.0 * hint_h + table_pitch + card_foot
 
 	chart_least_w : F32
-	chart_least_w = 240.0
+	chart_least_w = 150.0
 
 	caption : Str
 	caption = "how long the effort lasted"
 
 	# The bests card's rows `w` wide: the table's, the curve's line wrapped,
 	# the hairline, then the note's.
-	card_rows : List(Best), { ws : List(BestsNote.Sized), gap : F32 }, BestsNote.Measured, F32 -> List(Body)
-	card_rows = |bs, advice, note, w| {
+	card_rows : List(Best), { ws : List(BestsNote.Sized), gap : F32 }, BestsNote.Measured, F32, Bool -> List(Body)
+	card_rows = |bs, advice, note, w, late| {
 		cells = List.map(table_rows(bs), |b| { line: Cell(b), h: table_pitch, dy: 0.0 })
 		lines = List.map_with_index(List.map(BestsNote.lines_of(advice.ws, advice.gap, w), |rs| Str.join_with(List.map(rs, |r| r.text), " ")), |l, i| { line: Advice(l), h: note_pitch + (if (i == 0) advice_gap else 0.0), dy: if (i == 0) advice_gap else 0.0 })
 		noted = List.map(BestsNote.rows_at(note, w), |r| { line: Said(r), h: r.h, dy: 0.0 })
-		List.join([cells, lines, [{ line: Rule, h: rule_h, dy: rule_at }], noted])
+		rule = [{ line: Rule, h: rule_h, dy: rule_at }]
+		if (late) List.join([cells, rule, noted, lines]) else List.join([cells, lines, rule, noted])
 	}
 
 	# the card's height for its rows: its heading, the rows and its foot
@@ -755,7 +760,7 @@ Curve :: [].{
 	key_of = |measure, curve, days, bs, thr, x0, x1, y| {
 		note_all = wrap_to(measure, "${prev_name(days)}: ${no_sessions(curve)}", legend_size, Prose, x1 - x0)
 		key_note = List.map(note_all, |l| { kind: Note, label: l })
-		items = List.join([
+		items0 = List.join([
 			if (List.any(bs, |b| b.now > 0)) [{ kind: Now, label: now_name(days) }] else [],
 			if (List.any(bs, |b| b.prev > 0)) [{ kind: Before, label: prev_name(days) }] else key_note,
 			match thr {
@@ -763,6 +768,20 @@ Curve :: [].{
 				Err(_) => []
 			},
 		])
+		# a name too wide for a row beside its sample, as on a narrow chart,
+		# keeps its first words there and its rest on rows of their own
+		items = List.join(
+			List.map(
+				items0,
+				|it|
+					if it.kind == Note {
+						[it]
+					} else {
+						parts = wrap_to(measure, it.label, legend_size, Prose, x1 - x0 - Theme.key_line_w - 6.0)
+						List.concat([{ kind: it.kind, label: (List.first(parts)) ?? it.label }], List.map(List.drop_first(parts, 1), |l| { kind: Note, label: l }))
+					},
+			),
+		)
 		(
 			List.fold(
 				items,
@@ -804,8 +823,8 @@ Curve :: [].{
 		rows0 = List.map(trs, |b| { name: row_name(b.secs), now: cell(curve, units, b.now), prev: cell(curve, units, b.prev), change: change_of(curve, units, b) })
 		widest = |strs| List.fold(strs, 0.0, |a, t| F32.max(a, measure(t, table_size, Data)))
 		name_w = widest(List.append(List.map(rows0, |r| r.name), "effort"))
-		now_w = widest(List.append(List.map(rows0, |r| r.now), col_head(curve, units, "now")))
-		prev_w = widest(List.append(List.map(rows0, |r| r.prev), col_head(curve, units, "before")))
+		now_w = widest(List.append(List.map(rows0, |r| r.now), "now"))
+		prev_w = widest(List.append(List.map(rows0, |r| r.prev), "before"))
 		chg_w = widest(List.append(List.map(rows0, |r| r.change.text), "change"))
 		need = 2.0 * inset + name_w + now_w + prev_w + chg_w + 3.0 * col_gap
 		side_w0 = F32.max(need, F32.min(side_most, content * side_share))
@@ -818,29 +837,28 @@ Curve :: [].{
 		# holds over its plot (chart_need)
 		thr = threshold(curve, units, model.curve_info)
 		pair_w = content - side_w0 - cards_gap
-		key0 = if (Theme.narrow(win.w)) [] else key_of(measure, curve, days, bs, thr, left + inset, left + pair_w - inset, top + 14.0)
+		key0 = key_of(measure, curve, days, bs, thr, left + inset, left + pair_w - inset, top + 14.0)
 		key_stack = key_of(measure, curve, days, bs, thr, left + inset, right - inset, top + 14.0)
 		chart_low = F32.max(chart_need(key_stack, top), F32.min(chart_least, bottom - top - cards_gap - card_least))
-		# side by side where the chart keeps its width and the card its rows,
-		# else stacked where the rows fit under the chart, else side by side
-		# from Half up and stacked on a Narrow view, the card scrolling
-		wide = !(Theme.narrow(win.w)) and pair_w >= chart_least_w and bottom - top >= chart_need(key0, top)
+		# side by side wherever the chart keeps its least width beside the card
+		wide = pair_w >= chart_least_w and bottom - top >= chart_need(key0, top)
 		# each arrangement's rows laid out only where it is weighed
-		beside0 = if (wide) card_rows(bs, advice, note_ws, side_w0 - 2.0 * inset) else []
+		beside0 = if (wide) card_rows(bs, advice, note_ws, side_w0 - 2.0 * inset, Bool.False) else []
 		fits0 = wide and top + need_of(beside0) <= bottom
 		# a card whose rows outrun it widens to side_most first, where the
 		# chart keeps chart_least_w beside it
 		side_w1 = F32.max(side_w0, side_most)
 		wider = wide and !fits0 and side_w1 > side_w0 and content - side_w1 - cards_gap >= chart_least_w
-		beside1 = if (wider) card_rows(bs, advice, note_ws, side_w1 - 2.0 * inset) else []
+		beside1 = if (wider) card_rows(bs, advice, note_ws, side_w1 - 2.0 * inset, Bool.False) else []
 		fits1 = wider and top + need_of(beside1) <= bottom
 		side_w = if (fits1) side_w1 else side_w0
-		beside = if (fits1) beside1 else beside0
-		pair_fits = fits0 or fits1
+		# a card that still outruns its height keeps the note under the table
+		# and the curve's line after it, so the status shows first
+		beside = if (fits1) beside1 else if (fits0 or !wide) beside0 else card_rows(bs, advice, note_ws, side_w0 - 2.0 * inset, Bool.True)
 		key_pair = if (fits1) key_of(measure, curve, days, bs, thr, left + inset, right - side_w1 - cards_gap - inset, top + 14.0) else key0
-		under = if (pair_fits) [] else card_rows(bs, advice, note_ws, content - 2.0 * inset)
-		stack_fits = !(pair_fits) and top + chart_low + cards_gap + need_of(under) <= bottom
-		stacked = !wide or (!pair_fits and stack_fits)
+		under0 = if (wide) [] else card_rows(bs, advice, note_ws, content - 2.0 * inset, Bool.False)
+		under = if (wide or top + chart_low + cards_gap + need_of(under0) <= bottom) under0 else card_rows(bs, advice, note_ws, content - 2.0 * inset, Bool.True)
+		stacked = !wide
 		ls = if (stacked) under else beside
 		side_y = F32.max(top + chart_low + cards_gap, bottom - need_of(ls))
 		side = if (stacked) { x: left, y: side_y, w: content, h: bottom - side_y } else { x: right - side_w, y: top, w: side_w, h: bottom - top }
@@ -1169,13 +1187,13 @@ Curve :: [].{
 		points = List.map(s.points, |q| Scene.free(measure, Chart.value_item(q.text), Chart.value_spots(q.at), 2, s.chart))
 		c = s.cols
 		side = s.side
-		title = [fix(Scene.prose("your bests", 15.0, Theme.ink), side.x + inset, side.y + 14.0, Left, side)]
+		title = [fix(Scene.prose(col_head(curve, units, "your bests"), 15.0, Theme.ink), side.x + inset, side.y + 14.0, Left, side)]
 		loading = if (model.reloading) [fix(Scene.data(loading_note, 11.0, muted), side.x + side.w - inset, side.y + 16.0, Right, side)] else []
 		col = |t, x, y, colr| fix(Scene.data(t, table_size, colr), x, y, Right, side)
 		heads = [
 			fix(Scene.data("effort", table_size, faint), c.name_x, s.head_y, Left, side),
-			col(col_head(curve, units, "now"), c.now_x, s.head_y, faint),
-			col(col_head(curve, units, "before"), c.prev_x, s.head_y, faint),
+			col("now", c.now_x, s.head_y, faint),
+			col("before", c.prev_x, s.head_y, faint),
 			col("change", c.chg_x, s.head_y, faint),
 		]
 		rows = List.join(

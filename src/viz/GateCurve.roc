@@ -264,8 +264,7 @@ expect {
 # - the lead is the whole sentence at the lead's size, one step down the
 #   type ladder on a Narrow view and nowhere else;
 # - the chart and the bests card stand side by side with their tops and
-#   bottoms level, or stacked at the content's width, which a Narrow view
-#   always is;
+#   bottoms level, or stacked at the content's width;
 # - the card holds a row for every rung the chart plots, and every row can
 #   be shown: where they fit all show from the top, else at least one
 #   shows and its last offset shows the final row;
@@ -289,7 +288,7 @@ expect {
 					if s.stacked {
 						s.chart.x == s.side.x and s.chart.w == s.side.w and s.chart.y + s.chart.h < s.side.y
 					} else {
-						!(Theme.narrow(m.win.w)) and s.chart.y == s.side.y and s.chart.y + s.chart.h == s.side.y + s.side.h and s.chart.x + s.chart.w < s.side.x
+						s.chart.y == s.side.y and s.chart.y + s.chart.h == s.side.y + s.side.h and s.chart.x + s.chart.w < s.side.x
 					}
 				reach =
 					List.len(Curve.table_rows(Curve.model_bests(m))) == List.len(s.xs)
@@ -301,8 +300,36 @@ expect {
 				plain = List.all(placed, |p| !(in_card(p.box)) or p.item.color != Theme.gold_c)
 				dot = List.all(List.take_first(s.note, 1), |n| List.all(n.row.dots, |d| d.color == BestsNote.tone_c(s.said.tone) or d.r < 2.0))
 				under = List.all(s.rules, |y| List.all(s.note, |n| n.y > y))
-				whole and lead and arranged and reach and plain and dot and under and List.len(s.said.bullets) <= 2
+				whole and lead and arranged and (s.stacked == (s.side.x == s.chart.x)) and reach and plain and dot and under and List.len(s.said.bullets) <= 2
 			},
 		)
 	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+}
+
+# Beside the coach panel the pair stays side by side: in the canvas's C2
+# view, 650 by 494 points, and in the views' share at the default split,
+# every athlete's every curve keeps the chart at the left and the bests
+# card at the right, and the note's status line shows without a scroll,
+# in both faces.
+expect {
+	sizes = List.concat([{ w: 650.0, h: 494.0 }], List.take_first(GateKit.panel_sizes, 1))
+	models = List.join(
+		List.map(
+			GateKit.athletes,
+			|a| {
+				keys = GateKit.curve_keys_of(a)
+				List.join(List.map(sizes, |sz| List.map(List.concat(keys.power, keys.pace), |key| GateCurve.curve_model(GateKit.athlete_model(a, sz), a, key, 90))))
+			},
+		),
+	)
+	status = |s| List.any(s.note, |n| List.any(n.row.dots, |d| d.r > 2.0))
+	ok = |measure|
+		List.all(
+			models,
+			|m| {
+				s = Curve.story(m, measure)
+				!(s.stacked) and status(s)
+			},
+		)
+	!(List.is_empty(models)) and ok(GateKit.measure) and ok(GateKit.builtin_measure)
 }

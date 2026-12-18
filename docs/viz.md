@@ -1918,18 +1918,21 @@ helpers act on them, so a view does not keep a width of its own:
   session card under its list, the weeks and tonnage charts giving way;
 - the power view lays out by the narrow-window rule C2 (docs/design.md,
   rule 4): its lead sentence spans the content's width, whole, at the
-  lead's size, one step down the type ladder on a Narrow view
+  lead's size, one step down the type ladder below a Full view
   (`Theme.lead_size`); under it the chart and the bests card stand side by
-  side with their tops and bottoms level, the card widening to its widest
-  where that lets its rows fit; or, on a Narrow view and where the card's
-  rows outrun it beside the chart even so, the chart over the card at
-  the content's width, the card as tall as its rows and the chart giving
-  up height down to its least (`Curve.chart_least`), and further where the
-  card would keep less than its heading and a row (`Curve.card_least`), but
-  never below what its key's rows and a plot need (`Curve.chart_need`);
-  only then does the card scroll, a whole row a wheel notch, its heading
-  kept and the rows past either edge counted there, or the scrollbar alone
-  where no row fits between the counts;
+  side with their tops and bottoms level wherever the chart keeps its
+  least width beside the card (`Curve.chart_least_w`), as at the default
+  split beside the coach panel, the card as wide as its table needs and
+  widening where that lets its rows fit; only at the narrowest share does
+  the chart stand over the card at the content's width, the card as tall
+  as its rows and the chart giving up height down to its least
+  (`Curve.chart_least`), and further where the card would keep less than
+  its heading and a row (`Curve.card_least`), but never below what its
+  key's rows and a plot need (`Curve.chart_need`); a card whose rows still
+  outrun it keeps the note under its table and the curve's line after it,
+  then scrolls, a whole row a wheel notch, its heading kept and the rows
+  past either edge counted there, or the scrollbar alone where no row fits
+  between the counts;
 - a row of labels under an axis names the ticks it has room for
   (`Chart.roomy`, from the left, or `Chart.roomy_right`, from the newest
   week), every other week on a Narrow weeks tab; the load mode writes the
@@ -2669,10 +2672,10 @@ a recorded pace`).
 The table reads the bests at 5 seconds, 1, 5 and 20 minutes and an hour on
 a power curve, and at every rung of a pace curve: `effort`, `now`, `before`
 and `change`. A power cell carries its unit (`320 W`); a pace cell leaves it
-to its column's head (`now /km`). The change is the percent a power best
-moved, whole (`-25 %`), or the seconds a pace moved (`-10 s`, faster), teal
-for a gain, coral for a loss and `same` in grey when it rounds to nothing; a
-best only one window holds shows `-`.
+to the card's title, which names it once (`your bests /km`). The change
+is the percent a power best moved, whole (`-25 %`), or the seconds a pace
+moved (`-10 s`, faster), teal for a gain, coral for a loss and `same` in
+grey when it rounds to nothing; a best only one window holds shows `-`.
 
 Under the table, in the muted ink, one sentence on what would lift the
 curve: where it fell most, the efforts that train that end (`Sprints and
