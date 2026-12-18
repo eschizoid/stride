@@ -260,9 +260,9 @@ GateCareer :: [].{
 					# under the panel's title and the seeded start's note
 					{
 						m = career_model(GateKit.athlete_model(short_runner, sz), short_runner)
-						spines = List.map(m.career_spines, best_first)
+						spines = career_pages(List.map(List.keep_if(m.career_spines, |s| s.fam != "Run"), best_first), m.career_sports)
 						tests = List.keep_oks(spines, |s| if (s.kind == Career.no_trend) Err(NoTrend) else Ok({ fam: s.fam, month: first_month, kind: "ftp20", signal: s.kind }))
-						pages("${short_runner.name} career best in its first month at ${GateKit.size_name(sz)}", { ..m, career_spines: spines, career_tests: tests, seed: GateKit.young_seed })
+						pages("${short_runner.name} career seeded, best in its first month at ${GateKit.size_name(sz)}", { ..m, career_spines: spines, career_tests: tests, seed: GateKit.young_seed })
 					},
 					{
 						m = career_model(GateKit.athlete_model(long_names, sz), long_names)
@@ -316,7 +316,7 @@ expect {
 		drawn = !(g.ready) or !(Career.p_done(g)) or List.is_empty(Career.best_dots(g)) or List.len(bests) == 1
 		drawn and List.all(bests, |b| List.len(List.keep_if(owned, |o| Labels.intersects(o.box, b.box))) == 1)
 	}
-	first = List.keep_if(GateCareer.career_models, |e| Str.contains(e.name, " best in its first month at "))
+	first = List.keep_if(GateCareer.career_models, |e| Str.contains(e.name, ", best in its first month at "))
 	!(List.is_empty(first))
 		and List.all(GateCareer.career_models, |e| clear(e.model, GateKit.measure) and clear({ ..e.model, font: GateKit.builtin_font }, GateKit.builtin_measure))
 }
@@ -680,3 +680,97 @@ expect {
 	!(List.is_empty(pages)) and List.all(pages, |e| ok(firstbest(e.model)))
 		and GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), List.map(pages, |e| { ..e, model: firstbest(e.model) })) == []
 }
+
+# DIAG-START
+diag_fails : List(Str)
+diag_fails = GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), List.keep_if(GateCareer.career_models, |e| Str.contains(e.name, ", best in its first month at ")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "'ftp20 test' overlaps")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "overlaps 'ftp20 test'")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "'best ")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "overlaps 'best")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "threshold watts")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "covers")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "leaves its region")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "fitness starts")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "Ride power")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "Rowing power")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "Rowing pace")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "' overlaps '")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "test dot")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "best threshold dot")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "W' overlaps")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "overlaps '2")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "overlaps '1")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "'ftp20 test' covers")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "'best")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "career -")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, "seeded from")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, " at ${GateKit.size_name((List.get(GateKit.sizes, 0)) ?? { w: 0.0, h: 0.0 })} ")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, " at ${GateKit.size_name((List.get(GateKit.sizes, 1)) ?? { w: 0.0, h: 0.0 })} ")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, " at ${GateKit.size_name((List.get(GateKit.sizes, 2)) ?? { w: 0.0, h: 0.0 })} ")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, " at ${GateKit.size_name((List.get(GateKit.sizes, 3)) ?? { w: 0.0, h: 0.0 })} ")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, " at ${GateKit.size_name((List.get(GateKit.sizes, 4)) ?? { w: 0.0, h: 0.0 })} ")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, " at ${GateKit.size_name((List.get(GateKit.sizes, 5)) ?? { w: 0.0, h: 0.0 })} ")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, " at ${GateKit.size_name((List.get(GateKit.sizes, 6)) ?? { w: 0.0, h: 0.0 })} ")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, " at ${GateKit.size_name((List.get(GateKit.sizes, 7)) ?? { w: 0.0, h: 0.0 })} ")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, " at ${GateKit.size_name((List.get(GateKit.sizes, 8)) ?? { w: 0.0, h: 0.0 })} ")))
+
+expect !(List.any(diag_fails, |f| Str.contains(f, " at ${GateKit.size_name((List.get(GateKit.sizes, 9)) ?? { w: 0.0, h: 0.0 })} ")))
+
+expect List.len(GateKit.sizes) < 9
+
+expect List.len(GateKit.sizes) < 7
+# DIAG-END
+
+diag_first : List({ name : Str, model : Ui.Model })
+diag_first = List.keep_if(GateCareer.career_models, |e| Str.contains(e.name, ", best in its first month at ") and Str.contains(e.name, "Ride power"))
+
+diag_best : Ui.Model -> List({ box : Labels.Rect, dot : { x : F32, y : F32 } })
+diag_best = |m| {
+	g = Career.geom(m)
+	d = (List.last(Career.best_dots(g))) ?? { x: 0.0, y: 0.0, i: 0, v: 0 }
+	List.map(List.keep_if(Career.scene(m, GateKit.measure), |p| Str.starts_with(p.item.text, "best ")), |p| { box: p.box, dot: { x: d.x, y: d.y } })
+}
+
+expect List.all(diag_first, |e| List.all(diag_best(e.model), |b| b.box.y + b.box.h <= b.dot.y))
+
+expect List.all(diag_first, |e| List.all(diag_best(e.model), |b| b.box.y >= b.dot.y))
+
+expect List.all(diag_first, |e| List.all(diag_best(e.model), |b| b.box.x >= b.dot.x))
+
+expect List.all(diag_first, |e| List.all(diag_best(e.model), |b| b.box.x + b.box.w <= b.dot.x))
+
+expect List.all(diag_first, |e| List.len(diag_best(e.model)) == 1)
+
+expect List.all(diag_first, |e| (Career.geom(e.model)).th_top < (List.last(Career.best_dots(Career.geom(e.model))) ?? { x: 0.0, y: 0.0, i: 0, v: 0 }).y - 20.0)
+# DIAG-END2
