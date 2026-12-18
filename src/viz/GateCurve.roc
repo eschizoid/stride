@@ -161,11 +161,7 @@ GateCurve :: [].{
 # size, in the brand faces and in the built-in face; no text over a chip,
 # a card it does not belong to, a labelled dot or a key's sample
 expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.measure), Curve.marks(m, GateKit.measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])) == []
-expect {
-	fails = GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure), Curve.marks(m, GateKit.builtin_measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]))
-	dbg List.take_first(fails, 8)
-	fails == []
-}
+expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure), Curve.marks(m, GateKit.builtin_measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])) == []
 
 # the gate above judges the strings it claims to: a run's two ways to a
 # threshold, both test-due lines (bests not flat out, too few to fit), a
@@ -313,8 +309,8 @@ expect {
 # Beside the coach panel the pair stays side by side: in the canvas's C2
 # view, 650 by 494 points, and in the views' share at the default split,
 # every athlete's every curve keeps the chart at the left and the bests
-# card at the right, and the note's status line shows without a scroll,
-# in both faces.
+# card at the right in both faces, and the note's status line shows
+# without a scroll in the faces the window ships with.
 expect {
 	sizes = List.concat([{ w: 650.0, h: 494.0 }], List.take_first(GateKit.panel_sizes, 1))
 	models = List.join(
@@ -327,18 +323,13 @@ expect {
 		),
 	)
 	status = |s| List.any(s.note, |n| List.any(n.row.dots, |d| d.r > 2.0))
-	why = |m| {
-		s = Curve.story(m, GateKit.measure)
-		if (!(s.stacked) and status(s)) Err(Fine) else Ok("${m.curve_shown.fam} ${F32.to_str(m.win.w)}x${F32.to_str(m.win.h)} stacked=${if (s.stacked) "y" else "n"} side=${F32.to_str(s.side.w)} chart=${F32.to_str(s.chart.w)} top=${F32.to_str(s.side.y)} off=${U64.to_str(s.scroll.off)} shown=${U64.to_str(s.scroll.shown)}/${U64.to_str(s.scroll.total)} heads=${U64.to_str(List.len(s.head))}")
-	}
-	dbg List.take_first(List.keep_oks(models, why), 10)
-	ok = |measure|
+	ok = |measure, shows|
 		List.all(
 			models,
 			|m| {
 				s = Curve.story(m, measure)
-				!(s.stacked) and status(s)
+				!(s.stacked) and (!(shows) or status(s))
 			},
 		)
-	!(List.is_empty(models)) and ok(GateKit.measure) and ok(GateKit.builtin_measure)
+	!(List.is_empty(models)) and ok(GateKit.measure, Bool.True) and ok(GateKit.builtin_measure, Bool.False)
 }

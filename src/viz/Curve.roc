@@ -604,9 +604,8 @@ Curve :: [].{
 	# the curve's line after it, so its status shows first; then it
 	# scrolls: its heading and column names stay, and its rows below them
 	# show from the athlete's offset (Ui.Model's bests_off), a whole row at
-	# a time, with the rows above and below counted at its edges (Scroll)
-	# where a row fits between the counts, and the scrollbar alone where it
-	# does not.
+	# a time, with a scrollbar at its edge and the rows it hides counted on
+	# its title row (counts_text).
 	#
 	# The card's rows under its column names: the table's, one per rung,
 	# the pace's unit named once in the card's title; the curve's line,
@@ -658,6 +657,7 @@ Curve :: [].{
 		said : BestsNote.Note,
 		scroll : Shown,
 		caption_y : F32,
+		caption_lines : List(Str),
 	}
 
 	legend_size : F32
@@ -711,10 +711,6 @@ Curve :: [].{
 	card_foot : F32
 	card_foot = 10.0
 
-	# the line the scroll's counts take at the card's top and foot
-	hint_h : F32
-	hint_h = 14.0
-
 	# the least the chart's card keeps under the lead, which the bests card
 	# gives way to; and the least width it keeps beside the bests card
 	chart_least : F32
@@ -726,16 +722,18 @@ Curve :: [].{
 	plot_least = 40.0
 
 	# the least the stacked bests card keeps, which the chart gives way to
-	# down to chart_need: its heading, a row, the counts at its edges and
-	# its foot
+	# down to chart_need: its heading, a row and its foot
 	card_least : F32
-	card_least = card_head + 2.0 * hint_h + table_pitch + card_foot
+	card_least = card_head + table_pitch + card_foot
 
 	chart_least_w : F32
 	chart_least_w = 150.0
 
 	caption : Str
 	caption = "how long the effort lasted"
+
+	caption_pitch : F32
+	caption_pitch = 14.0
 
 	# The bests card's rows `w` wide: the table's, the curve's line wrapped,
 	# the hairline, then the note's.
@@ -845,17 +843,17 @@ Curve :: [].{
 		# each arrangement's rows laid out only where it is weighed
 		beside0 = if (wide) card_rows(bs, advice, note_ws, side_w0 - 2.0 * inset, Bool.False) else []
 		fits0 = wide and top + need_of(beside0) <= bottom
-		# a card whose rows outrun it widens to side_most first, where the
-		# chart keeps chart_least_w beside it
+		# a card whose rows outrun it widens to side_most, where the chart
+		# keeps chart_least_w beside it
 		side_w1 = F32.max(side_w0, side_most)
 		wider = wide and !fits0 and side_w1 > side_w0 and content - side_w1 - cards_gap >= chart_least_w
 		beside1 = if (wider) card_rows(bs, advice, note_ws, side_w1 - 2.0 * inset, Bool.False) else []
 		fits1 = wider and top + need_of(beside1) <= bottom
-		side_w = if (fits1) side_w1 else side_w0
+		side_w = if (wider) side_w1 else side_w0
 		# a card that still outruns its height keeps the note under the table
 		# and the curve's line after it, so the status shows first
-		beside = if (fits1) beside1 else if (fits0 or !wide) beside0 else card_rows(bs, advice, note_ws, side_w0 - 2.0 * inset, Bool.True)
-		key_pair = if (fits1) key_of(measure, curve, days, bs, thr, left + inset, right - side_w1 - cards_gap - inset, top + 14.0) else key0
+		beside = if (fits1) beside1 else if (fits0 or !wide) beside0 else card_rows(bs, advice, note_ws, side_w - 2.0 * inset, Bool.True)
+		key_pair = if (wider) key_of(measure, curve, days, bs, thr, left + inset, right - side_w1 - cards_gap - inset, top + 14.0) else key0
 		under0 = if (wide) [] else card_rows(bs, advice, note_ws, content - 2.0 * inset, Bool.False)
 		under = if (wide or top + chart_low + cards_gap + need_of(under0) <= bottom) under0 else card_rows(bs, advice, note_ws, content - 2.0 * inset, Bool.True)
 		stacked = !wide
@@ -869,20 +867,18 @@ Curve :: [].{
 		cols = { name_x: side.x + inset, now_x, prev_x, chg_x }
 		head_y = side.y + 44.0
 		# the rows the card shows: all of them where they fit, else from the
-		# athlete's offset, a hint's line kept at each edge with rows past it
+		# athlete's offset, the rows past the card's foot counted on its
+		# title row
 		heights = List.map(ls, |l| l.h)
 		body_top = head_y + table_pitch
 		room_all = side.y + side.h - card_foot - body_top
 		fits = Scroll.px_total(heights) <= room_all
-		# a card with no room for a row between the counts keeps the scrollbar
-		# as its only cue
-		hinted = room_all - 2.0 * hint_h >= table_pitch
-		last = if (fits) 0 else Scroll.last_offset(heights, if (hinted) room_all - 2.0 * hint_h else room_all)
+		last = if (fits) 0 else Scroll.last_offset(heights, room_all)
 		off = if (fits) 0 else U64.min(model.bests_off, last)
-		strip_top = if (off > 0 and hinted) body_top + hint_h else body_top
-		room = if (fits or !hinted) room_all else if (off > 0) room_all - 2.0 * hint_h else room_all - hint_h
+		strip_top = body_top
+		room = room_all
 		shown = if (fits) List.len(ls) else Scroll.shown(heights, off, room)
-		scroll = { off, shown, total: List.len(ls), hinted, at: { x: side.x + side.w - 6.0 - Theme.scroll_w, top: strip_top, bottom: strip_top + room, hint_x: side.x + inset } }
+		scroll = { off, shown, total: List.len(ls), hinted: !(fits), at: { x: side.x + side.w - 6.0 - Theme.scroll_w, top: strip_top, bottom: strip_top + room, hint_x: side.x + inset } }
 		placed = (
 			List.fold(
 				List.take_first(List.drop_first(ls, off), shown),
@@ -920,7 +916,9 @@ Curve :: [].{
 		)
 		legend = if (stacked) key_stack else key_pair
 		key_bot = List.fold(legend, chart.y, |a, e| F32.max(a, e.y + legend_size))
-		caption_y = chart.y + chart.h - 12.0 - 12.0
+		# the axis's caption, wrapped to a chart too narrow for it on one line
+		caption_lines = wrap_to(measure, caption, 12.0, Prose, chart.w - 2.0 * inset)
+		caption_y = chart.y + chart.h - 12.0 - 12.0 - caption_pitch * U64.to_f32(U64.max(1, List.len(caption_lines)) - 1)
 		p_top = key_bot + 26.0
 		p_bot = caption_y - 6.0 - Theme.tick_size - Theme.tick_gap
 		axis = y_axis(curve, units, bs, thr, p_bot - p_top)
@@ -963,7 +961,16 @@ Curve :: [].{
 			said,
 			scroll,
 			caption_y,
+			caption_lines,
 		}
+	}
+
+	# the rows a scrolled card hides, as its title row says them: the rows
+	# below its foot while there are any, else the rows above its first
+	counts_text : Shown -> Str
+	counts_text = |sc| {
+		h = Scroll.hidden(sc.off, sc.shown, sc.total)
+		if (h.below > 0) "${U64.to_str(h.below)} below" else "${U64.to_str(h.above)} above"
 	}
 
 	# the furthest the bests card scrolls: its last offset, 0 where its rows
@@ -1183,7 +1190,7 @@ Curve :: [].{
 			List.any(s.points, |q| Labels.intersects(box, { x: q.at.x - dot_r, y: q.at.y - dot_r, w: 2.0 * dot_r, h: 2.0 * dot_r }))
 		}
 		xs = List.map(List.keep_if(roomy(measure, s.xs), |x| !(on_dot(x))), |x| fix(Scene.data(x.label, Theme.tick_size, faint), x.x, s.plot.y + s.plot.h + Theme.tick_gap, Center, s.chart))
-		cap = [fix(Scene.prose(caption, 12.0, faint), s.plot.x + s.plot.w / 2.0, s.caption_y, Center, s.chart)]
+		cap = List.map_with_index(s.caption_lines, |l, i| fix(Scene.prose(l, 12.0, faint), s.chart.x + s.chart.w / 2.0, s.caption_y + caption_pitch * U64.to_f32(i), Center, s.chart))
 		points = List.map(s.points, |q| Scene.free(measure, Chart.value_item(q.text), Chart.value_spots(q.at), 2, s.chart))
 		c = s.cols
 		side = s.side
@@ -1210,7 +1217,7 @@ Curve :: [].{
 		advice = List.map(s.advice, |l| fix(Scene.prose(l.text, note_size, muted), side.x + inset, l.y, Left, side))
 		# the note's runs, each in its face, at its place on its row
 		note = List.join(List.map(s.note, |n| List.map(n.row.texts, |t| fix({ text: t.text, size: t.size, color: t.color, face: t.face, prep: Fresh }, side.x + inset + t.x, n.y + t.dy, Left, side))))
-		hints = if (s.scroll.hinted) Scroll.hints(measure, s.scroll.at, s.scroll.off, s.scroll.shown, s.scroll.total, side) else []
+		hints = if (s.scroll.hinted and !(model.reloading)) [fix(Scene.data(counts_text(s.scroll), 10.0, faint), side.x + side.w - inset, side.y + 17.0, Right, side)] else []
 		List.join([head, legend, ticks, xs, cap, title, loading, heads, rows, advice, note, hints, points])
 	}
 
