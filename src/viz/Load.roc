@@ -75,44 +75,19 @@ Load :: [].{
 			}
 		}
 
-	# One face compiled into the window (Glyphs.face_file), at one size. A
-	# face that decodes to the platform's own face instead (Glyphs.is_face)
-	# is named, and init! stops the window on it: raylib's own face has
-	# other widths, so a window drawing in it lays out and measures text the
-	# athlete never sees.
-	brand_font! : Glyphs.Shipped, I32 => Try(Text.Font, [FaceUnreadable(Str)])
-	brand_font! = |face, size| {
+	# One face compiled into the window (Glyphs.face_file), at one size, its
+	# atlas baked with `glyphs` past ASCII. A face that decodes to the
+	# platform's own face instead (Glyphs.is_face) is named, and init! stops
+	# the window on it: raylib's own face has other widths, so a window
+	# drawing in it lays out and measures text the athlete never sees.
+	brand_font! : Glyphs.Shipped, I32, Str => Try(Text.Font, [FaceUnreadable(Str)])
+	brand_font! = |face, size, glyphs| {
 		f = Glyphs.face_file(face)
 		builtin = Draw.read_builtin_font!()
-		match Draw.decode_font!({ format: Ttf, bytes: f.bytes, size }) {
+		match Draw.decode_font!({ format: Ttf, bytes: f.bytes, size, glyphs }) {
 			Ok(font) if Glyphs.is_face(font, builtin) => Ok(font)
 			_ => Err(FaceUnreadable(f.name))
 		}
-	}
-
-	# The pages of a face that draw the characters past ASCII the window
-	# loads (Glyphs), each an atlas at `size`. They load once at boot, like the
-	# flame, and Reloaded carries them forward. A page that decodes to the
-	# platform's own face names its face, as the face itself does.
-	brand_pages! : Glyphs.Shipped, I32, Bool => Try(List(Glyphs.Loaded), [FaceUnreadable(Str)])
-	brand_pages! = |face, size, boot| {
-		f = Glyphs.face_file(face)
-		builtin = Draw.read_builtin_font!()
-		var $loaded = []
-		var $failed = Bool.False
-		if boot {
-			for p in Glyphs.pages(f.bytes, Glyphs.wanted) {
-				match Draw.decode_font!({ format: Ttf, bytes: p.bytes, size }) {
-					Ok(font) if Glyphs.is_face(font, builtin) => {
-						$loaded = List.append($loaded, { font, cps: p.cps })
-					}
-					_ => {
-						$failed = Bool.True
-					}
-				}
-			}
-		}
-		if ($failed) Err(FaceUnreadable(f.name)) else Ok($loaded)
 	}
 
 	# an authored PNG from img/: the repo's in a dev checkout, ~/.stride/img
@@ -301,11 +276,16 @@ Load :: [].{
 		# Quicksand carries prose; JetBrains Mono carries data. Small labels
 		# use an atlas close to their displayed size: shrinking title-sized
 		# glyphs to captions loses thin strokes between samples. Titles and
-		# KPI digits have their own larger atlases.
-		head = brand_font!(Prose, 24)?
-		title_font = brand_font!(Prose, 48)?
-		mono_big = brand_font!(Data, 48)?
-		mono = brand_font!(Data, 24)?
+		# KPI digits have their own larger atlases. The two 24 px faces draw
+		# every fresh text, so the boot bakes the characters past ASCII the
+		# window draws into them, and Reloaded carries those two forward; a
+		# reload's own copies only prepare text, like the larger atlases, and
+		# a prepared copy draws only ASCII itself (Scene.draw!).
+		baked = if (boot) Glyphs.baked else ""
+		head = brand_font!(Prose, 24, baked)?
+		title_font = brand_font!(Prose, 48, "")?
+		mono_big = brand_font!(Data, 48, "")?
+		mono = brand_font!(Data, 24, baked)?
 		mk! = |txt, sz| Text.Run.{ content: txt, font: if (sz >= 24) title_font else head, size: sz }.prepare!()
 		mkm! = |txt, sz| Text.Run.{ content: txt, font: mono, size: sz }.prepare!()
 		mkb! = |txt, sz| Text.Run.{ content: txt, font: mono_big, size: sz }.prepare!()
@@ -534,7 +514,6 @@ Load :: [].{
 			icons: load_icons!(acc, boot),
 			font: mono,
 			prose: head,
-			pages: { data: brand_pages!(Data, 24, boot)?, prose: brand_pages!(Prose, 24, boot)? },
 			hint: mk!(Board.hint_text, 13)?,
 			empty: mk!(Board.empty_text, 16)?,
 			range: 90.U64,
@@ -570,9 +549,10 @@ Load :: [].{
 			Err(_) => { c: [], cpv: [], prs: [], ub: 0 }
 		}
 		ft = Db.load_fit!(acc.io.commands(), curve_days, curve_family)
-		# the same face the full loader prepares the title with, so a window
-		# switch cannot re-set it in a different type
-		head = brand_font!(Prose, 24)?
+		# the same face and size the full loader prepares the title with, so a
+		# window switch cannot re-set it in a different type; a prepared copy
+		# draws only ASCII itself (Scene.draw!), so it bakes nothing past it
+		head = brand_font!(Prose, 24, "")?
 		Ok({
 			days: curve_days,
 			fam: curve_family,

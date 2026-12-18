@@ -29,12 +29,11 @@ Scene :: [].{
 	# way a Top-aligned draw call reads its position
 	Anchor : { x : F32, y : F32, align : [Left, Center, Right] }
 
-	# the measure of two fonts with no pages, drawing ASCII alone
+	# the measure of two fonts, the data face's and the prose face's: a
+	# string is as wide as the runs it is drawn in (Glyphs.width)
 	measure_with : Text.Font, Text.Font -> Measure
-	measure_with = |data_font, prose_font| measure_faces({ data: Glyphs.plain(data_font), prose: Glyphs.plain(prose_font) })
+	measure_with = |data_font, prose_font| measure_faces(Glyphs.pair(data_font, prose_font))
 
-	# The measure of two faces with their pages: a string is as wide as the
-	# runs it is drawn in (Glyphs.width).
 	measure_faces : { data : Glyphs.Face, prose : Glyphs.Face } -> Measure
 	measure_faces = |fs| |text, size, face| Glyphs.width(face_of(fs, face), text, size, Text.default_spacing)
 
@@ -45,11 +44,11 @@ Scene :: [].{
 			Prose => fs.prose
 		}
 
-	# The faces the window draws with: each font with its own pages, and
-	# the prose face with the data face's after its own, so a character
-	# Quicksand lacks and JetBrains Mono carries draws in JetBrains Mono.
+	# The faces the window draws with: the prose face lends from the data
+	# face, so a character Quicksand lacks and JetBrains Mono carries draws
+	# in JetBrains Mono.
 	faces : Ui.Model -> { data : Glyphs.Face, prose : Glyphs.Face }
-	faces = |model| { data: { base: model.font, pages: model.pages.data }, prose: { base: model.prose, pages: List.concat(model.pages.prose, model.pages.data) } }
+	faces = |model| Glyphs.pair(model.font, model.prose)
 
 	# the window's own measure: the fonts the model draws with
 	measure_of : Ui.Model -> Measure
@@ -117,8 +116,9 @@ Scene :: [].{
 		)
 
 	# Each placement drawn: a copy prepared at load as prepared, and a fresh
-	# string, or a prepared one holding a character past ASCII, which its
-	# one font would draw as the face's placeholder, run by run.
+	# string, or a prepared one holding a character past ASCII, run by run
+	# in its face, since the font it was prepared in may lack that character
+	# and only a run applies the stand-ins and the lending face.
 	draw! : Draw.Frame, Ui.Model, List(Labels.Placed(Item)) => {}
 	draw! = |frame, model, placed| {
 		fs = faces(model)

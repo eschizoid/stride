@@ -8,7 +8,6 @@ import rr.Texture
 import map.Geo
 import map.Tiles
 import Db
-import Glyphs
 import Motion
 import Agent
 import Sync
@@ -264,14 +263,12 @@ Ui :: [].{
 		# tinted as it draws, loaded at boot and carried across reloads; an
 		# icon that did not load leaves its place empty and its words alone
 		icons : List({ name : Str, tex : Texture.Texture }),
-		# the data face (JetBrains Mono) every fresh view text draws in, and the
-		# prose face (Quicksand) the prepared titles, legends and hints use
+		# the data face (JetBrains Mono) and the prose face (Quicksand) at 24
+		# px that every fresh text draws in, each baked at boot with the
+		# characters past ASCII the window draws (Glyphs.baked) and carried
+		# across reloads
 		font : Text.Font,
 		prose : Text.Font,
-		# the pages of each face that draw the characters past ASCII the
-		# window loads (Glyphs), the data face's and the prose face's own;
-		# none when a face could not be read
-		pages : { data : List(Glyphs.Loaded), prose : List(Glyphs.Loaded) },
 		hint : Text.Prepared,
 		empty : Text.Prepared,
 		range : U64,
