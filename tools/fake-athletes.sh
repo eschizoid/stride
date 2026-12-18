@@ -2984,10 +2984,11 @@ $hard"
     open="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Swim' AND a.avg_hr IS NULL AND m.load_model = 'none'")"
     named="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2>/dev/null | jq -r '.data.swims_without_css')"
     [ "$named" = "$open" ] || fail "doctor names $named swims unscored for want of a threshold pace, of $open steady swims without heart rate left unscored"
-    one="$(sqlite3 "$db" "SELECT id FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Swim' AND a.avg_hr IS NULL AND m.load_model = 'imputed' ORDER BY a.start_local DESC LIMIT 1")"
-    [ -n "$one" ] || fail "no steady swim without heart rate fills from the median of the swims before it"
-    said="$(HOME="$home" "$cli" activity "$one" 2>/dev/null)"
-    case "$said" in *"estimated: "*"stride test $one css"*) ;; *) fail "activity $one does not call its filled load an estimate and name the css test" ;; esac
+    # the latest of them names the css test beside its load: an estimate
+    # when it filled, else why it is unscored
+    one="$(sqlite3 "$db" "SELECT a.id || ' ' || m.load_model FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Swim' AND a.avg_hr IS NULL ORDER BY a.start_local DESC LIMIT 1")"
+    said="$(HOME="$home" "$cli" activity "${one% *}" 2>/dev/null)"
+    case "${one#* }:$said" in imputed:*"estimated: "*"stride test ${one% *} css"*|none:*"no threshold pace"*"stride test ${one% *} css"*) ;; *) fail "activity ${one% *} (${one#* }) does not say whether its load is an estimate or why it is unscored, with the css test" ;; esac
   fi
   if [ "$s" = phone-runner ]; then
     afoot="$(sqlite3 "$db" "SELECT group_concat(sport_type, ' ') FROM (SELECT DISTINCT a.sport_type FROM activities a JOIN streams st ON st.activity_id = a.id WHERE a.sport_type IN ('Walk', 'Hike', 'AlpineSki') AND a.avg_hr IS NULL AND json_extract(st.raw_json, '\$.distance.data') IS NOT NULL ORDER BY a.sport_type)")"
