@@ -14,6 +14,11 @@ import "fixtures/doctor-easy-hr.json" as doctor_easy_hr : Str
 import "fixtures/doctor-rich.json" as doctor_rich : Str
 import "fixtures/doctor-swimmer.json" as doctor_swimmer : Str
 import "fixtures/doctor-midblock.json" as doctor_midblock : Str
+import "fixtures/doctor-two-signal.json" as doctor_two_signal : Str
+import "fixtures/doctor-ramp-low.json" as doctor_ramp_low : Str
+import "fixtures/doctor-ramp-high.json" as doctor_ramp_high : Str
+import "fixtures/doctor-odd-sports.json" as doctor_odd_sports : Str
+import "fixtures/doctor-lifter.json" as doctor_lifter : Str
 import "fixtures/doctor-empty.json" as doctor_empty : Str
 import "fixtures/doctor-set.json" as doctor_set : Str
 import "fixtures/doctor-durability-absent.json" as doctor_durability_absent : Str
@@ -445,6 +450,11 @@ Shapes :: [].{
 		{ name: "rich", json: doctor_rich, empty: "" },
 		{ name: "swimmer", json: doctor_swimmer, empty: "" },
 		{ name: "midblock", json: doctor_midblock, empty: "" },
+		{ name: "two-signal", json: doctor_two_signal, empty: "" },
+		{ name: "ramp-low", json: doctor_ramp_low, empty: "" },
+		{ name: "ramp-high", json: doctor_ramp_high, empty: "" },
+		{ name: "odd-sports", json: doctor_odd_sports, empty: "" },
+		{ name: "lifter", json: doctor_lifter, empty: "" },
 		{ name: "empty history", json: doctor_empty, empty: "no activities yet" },
 		{ name: "everything set", json: doctor_set, empty: "" },
 		{ name: "durability absent", json: doctor_durability_absent, empty: "" },
