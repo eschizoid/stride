@@ -15,7 +15,7 @@
 ## the http package roc-ray's requests and responses are written in, and the
 ## net package the street map's tile fetches go through, handed roc-ray's
 ## send function.
-app [Model, program] { core: "../core/package.roc", http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst", map: "../map/package.roc", net: "../net/package.roc", rr: platform "https://github.com/lukewilliamboswell/roc-ray/releases/download/0.14.0/default-FVprsBFbDLgQMWXEvpcuwJTuakRAeq1dV6jcfG71n8B8.tar.zst" }
+app [Model, program] { core: "../core/package.roc", http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst", map: "../map/package.roc", net: "../net/package.roc", rr: platform "https://github.com/lukewilliamboswell/roc-ray/releases/download/0.15.0-rc.1/default-57XMBNWkMbrJugagk7AmwncFSxomvjf2SpJX8uhtQkym.tar.zst" }
 
 import rr.App
 import rr.Assets

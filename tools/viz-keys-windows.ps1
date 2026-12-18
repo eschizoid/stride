@@ -272,14 +272,14 @@ $synced = Until { (Focus "COALESCE(sync_state, '')") -notin @('', 'idle') } 20
 Row 'U' 'a sync in the focus row' $(if ($synced) { 'a sync in the focus row' } else { "sync_state '$(Focus 'sync_state')' $(Ended)" })
 Until { (Focus "COALESCE(sync_state, '')") -ne 'running' } 60 | Out-Null
 
-$gif = Join-Path $caps 'power.gif'
+$webm = Join-Path $caps 'power.webm'
 Press @(0x56)
 Start-Sleep -Seconds 6
 Row 'V' 'the window running, recording' $(if (-not $script:win.HasExited) { 'the window running, recording' } else { Ended })
 Press @(0x56)
-$written = Until { (Test-Path -LiteralPath $gif) -and (Get-Item -LiteralPath $gif).Length -gt 0 } 30
+$written = Until { (Test-Path -LiteralPath $webm) -and (Get-Item -LiteralPath $webm).Length -gt 0 } 30
 Start-Sleep -Seconds 3
-Row 'V again' 'captures\power.gif written, the window running' $(if ($written -and -not $script:win.HasExited) { 'captures\power.gif written, the window running' } else { "$(if (Test-Path -LiteralPath $gif) { "power.gif of $((Get-Item -LiteralPath $gif).Length) bytes" } else { 'no power.gif' }) $(Ended)" })
+Row 'V again' 'captures\power.webm written, the window running' $(if ($written -and -not $script:win.HasExited) { 'captures\power.webm written, the window running' } else { "$(if (Test-Path -LiteralPath $webm) { "power.webm of $((Get-Item -LiteralPath $webm).Length) bytes" } else { 'no power.webm' }) $(Ended)" })
 
 Press @(0x09)
 Until { (Focus 'view') -eq '9' } 10 | Out-Null
@@ -306,7 +306,7 @@ Press @(0x56)
 Start-Sleep -Seconds 6
 Press @(0x56)
 Start-Sleep -Seconds 6
-Row 'V locked' 'the window running, nothing written' $(if (-not $script:win.HasExited -and -not (Test-Path -LiteralPath (Join-Path $locked 'captures\power.gif'))) { 'the window running, nothing written' } else { "$(Ended)" })
+Row 'V locked' 'the window running, nothing written' $(if (-not $script:win.HasExited -and -not (Test-Path -LiteralPath (Join-Path $locked 'captures\power.webm'))) { 'the window running, nothing written' } else { "$(Ended)" })
 Press @(0x1B)
 $gone = Until { $script:win.HasExited } 30
 Row 'ESC locked' 'the window gone' $(if ($gone) { 'the window gone' } else { 'the window still running' })

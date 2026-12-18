@@ -179,8 +179,8 @@ Captures :: [].{
 	RecAnswer : Try({}, [StartRefused(Capture.StartError), StopRefused(Capture.StopError), BadRecording])
 
 	# the file a recording of a view is written to, in the format its
-	# extension names (Platform.recording_ext); none until the window knows
-	# its system, since the wrong format can end the window
+	# extension names (Platform.recording_ext); none until the load has
+	# named that format
 	recording_name : Str, Str -> Try(Str, [SystemUnknown])
 	recording_name = |view_name, ext| if (ext == "") Err(SystemUnknown) else Ok("${view_name}.${ext}")
 

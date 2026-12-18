@@ -71,6 +71,15 @@ paths are `Files.RelativePath`, made from runtime text with `from_str`;
 whose output carries `status: Exited(code)`; the SQLite handle is
 `Sqlite.Database` and its failures are `SqliteError(code, message)`.
 
+roc-ray 0.15.0-rc.1 builds on 0.1.0 with no warnings, links raylib 6.2 and
+ships the same four targets. `Draw.decode_font!` and `Draw.load_store_font!`
+take an optional `glyphs` string, up to `Draw.max_font_glyphs` characters past
+ASCII to bake into the atlas, and refuse a longer one with `GlyphsOutOfRange`;
+the window's font matches end in `_`, so they need no new branch. Its WebM
+encoder records on Windows, so every system records WebM. It also opens TCP
+sockets under `TcpLoopback` and `TcpAny` grants, which the window does not
+declare.
+
 On 0.1.0, `roc check` of the window can segfault in `boxy_lowering` instead
 of printing the type errors a platform change leaves. A throwaway app that
 imports the window's modules one at a time reports them.
