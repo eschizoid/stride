@@ -201,7 +201,7 @@
         },
         "layers": {
           "type": "string",
-          "description": "the trace layers the athlete has on, kept across launches: blocks and heart_rate joined by a comma in that order, or none; a layer the shown session has no data for is not drawn; empty when the window has not reported them"
+          "description": "the trace layers the athlete has on, kept across launches: blocks, heart_rate and w_prime_balance joined by a comma in that order, never heart_rate beside w_prime_balance, or none; a layer the shown session has no data for is not drawn; empty when the window has not reported them"
         },
         "pane": {
           "type": "string",

@@ -1,6 +1,7 @@
 import core.Bus
 import core.Series
 import rr.App
+import rr.Cmd
 import rr.Assets
 import rr.Draw
 import rr.Files
@@ -12,6 +13,7 @@ import Career
 import Chrome
 import Curve
 import Db
+import DbTrace
 import Directive
 import DisplayScale
 import Glyphs
@@ -203,7 +205,7 @@ Load :: [].{
 				# to the one-session load the cache-miss path spawns (trace_task!
 				# / ghost_task!), so the cost is paid per session looked at.
 				un = Db.units!(db)
-				tcache = load_tcache!(db, un, List.take_first(tids, 1))
+				tcache = load_tcache!(acc.io.commands(), db, un, List.take_first(tids, 1))
 				tr = match List.first(tcache) {
 					Ok(t0) => t0.tr
 					Err(_) => []
@@ -379,6 +381,10 @@ Load :: [].{
 			trace_hr: match List.first(loaded.tcache) {
 				Ok(t3) => t3.hr
 				Err(_) => []
+			},
+			trace_wbal: match List.first(loaded.tcache) {
+				Ok(t4) => t4.wb
+				Err(_) => DbTrace.no_wbal
 			},
 			layers: loaded.ly,
 			units: loaded.un,
@@ -580,16 +586,17 @@ Load :: [].{
 	}
 
 	# One cache entry per picker row it is given, in the same order: trace,
-	# segments, duration, unit, splits and sets. The load passes only the
-	# newest row. Recursion because an effectful body cannot reassign an
-	# outer var.
-	load_tcache! : Sqlite.Database, [Metric, Imperial], List(UpdateTrace.TraceId) => List({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog })
-	load_tcache! = |db, units, ids|
+	# segments, duration, unit, splits, sets and W' balance. The load passes
+	# only the newest row. Recursion because an effectful body cannot
+	# reassign an outer var.
+	load_tcache! : Cmd.Runner, Sqlite.Database, [Metric, Imperial], List(UpdateTrace.TraceId) => List({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog, wb : DbTrace.Wbal })
+	load_tcache! = |runner, db, units, ids|
 		match List.first(ids) {
 			Err(_) => []
 			Ok(te) => {
 				tr9 = Db.load_trace!(db, te.id, te.chan)
 				hr9 = Db.load_trace_hr!(db, te.id, te.chan)
+				wb9 = DbTrace.load_wbal!(runner, db, te.id, te.chan)
 				sg9 = Db.load_segs!(db, te.id)
 				du9 = Db.load_dur!(db, te.id)
 				# splits only where a pace trace draws them - the panel is the
@@ -600,7 +607,7 @@ Load :: [].{
 				# the unit travels with the samples so a cache read needs no second
 				# lookup into the picker row; prepend so picker order survives
 				# without List.reverse, which this stdlib lacks
-				List.prepend(load_tcache!(db, units, List.drop_first(ids, 1)), { tr: tr9, hr: hr9, sg: sg9, du: du9, un: Db.trace_unit(te.chan, units, te.sport), sp: sp9, lp: lp9, st: st9 })
+				List.prepend(load_tcache!(runner, db, units, List.drop_first(ids, 1)), { tr: tr9, hr: hr9, sg: sg9, du: du9, un: Db.trace_unit(te.chan, units, te.sport), sp: sp9, lp: lp9, st: st9, wb: wb9 })
 			}
 		}
 

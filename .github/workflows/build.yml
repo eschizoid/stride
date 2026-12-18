@@ -81,7 +81,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for m in Fit Fmt Sports Platform; do
+          for m in Fit Fmt Sports Platform WPrime; do
             echo "--- roc test src/core/$m.roc (the package both binaries import) ---"
             roc test "src/core/$m.roc"
           done

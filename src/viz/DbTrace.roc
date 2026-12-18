@@ -2,6 +2,8 @@ import core.Laps
 import core.Series
 import core.Sports
 import core.Units
+import core.WPrime
+import rr.Cmd
 import rr.Sqlite
 import DbKit
 
@@ -527,6 +529,139 @@ DbTrace :: [].{
 				}
 			}
 		}
+
+	# ── W' balance ──────────────────────────────────────────────────────
+	# What the trace's W' balance layer draws: the balance in kJ at each
+	# sample the power trace keeps (load_trace!), with the W' it is read
+	# against and the engine's lowest balance (`min_j`) in kJ; or, with no
+	# line, the engine's reason it has none and whether that is the ride
+	# going past its fit (`model_exceeded`). A session whose trace is not
+	# power has no line and no reason.
+	Wbal : { line : List(F32), w_prime_kj : F32, low_kj : F32, past : Bool, why : Str }
+
+	no_wbal : Wbal
+	no_wbal = { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" }
+
+	# The engine decides whether a session has a W' balance and against
+	# which fit (`stride activity`'s `w_prime_balance`, by core WPrime's
+	# rule); the window computes the line from the same rule over the
+	# session's stored power stream, so the line's lowest and last points
+	# are the payload's `min_j` and `end_j`. A `stride` that fails or
+	# predates the fields gives no line and says the engine gave none.
+	load_wbal! : Cmd.Runner, Sqlite.Database, I64, Str => Wbal
+	load_wbal! = |runner, db, aid, chan|
+		if chan != watts_chan {
+			no_wbal
+		} else {
+			out = match runner.run_utf8!({ program: "stride", args: ["activity", I64.to_str(aid), "--json"] }) {
+				Ok(o) => if (o.status == Exited(0)) o.stdout else ""
+				Err(_) => ""
+			}
+			read = parse_wbal(out)
+			if read.known {
+				times = load_stream_arr!(db, aid, "$.time.data")
+				watts = load_keyed!(db, aid, watts_chan)
+				count = match db.query!("SELECT COALESCE(json_array_length(raw_json, :chan), 0) AS c FROM streams WHERE activity_id = :aid", [{ name: ":aid", value: Integer(aid) }, { name: ":chan", value: String(watts_chan) }]) {
+					Ok(rows) => (List.first(rows)).map_ok(|r| r.i64("c") ?? 0) ?? 0
+					Err(_) => 0
+				}
+				{ line: wbal_line(times, watts, trace_step(count), { cp: read.cp, w_prime: read.w_prime }), w_prime_kj: F64.to_f32_wrap(read.w_prime / 1000.0), low_kj: F64.to_f32_wrap(read.min_j / 1000.0), past: Bool.False, why: "" }
+			} else {
+				{ ..no_wbal, past: read.past, why: if (read.why == "") "the engine gave no W′ balance for this session" else read.why }
+			}
+		}
+
+	# a stream's non-null values with their indices, in stream order
+	load_keyed! : Sqlite.Database, I64, Str => List({ k : I64, v : F64 })
+	load_keyed! = |db, aid, path|
+		match db.query!("SELECT j.key AS k, CAST(j.value AS REAL) AS v FROM streams, json_each(json_extract(streams.raw_json, :p)) AS j WHERE streams.activity_id = :aid AND j.value IS NOT NULL ORDER BY j.key", [{ name: ":aid", value: Integer(aid) }, { name: ":p", value: String(path) }]) {
+			Err(_) => []
+			Ok(rows) => List.keep_oks(
+				rows,
+				|r| {
+					k = r.i64("k") ? |_| "bad k"
+					v = r.f64("v") ? |_| "bad v"
+					Ok({ k, v })
+				},
+			)
+		}
+
+	# the engine's verdict on a session's W' balance, read from its
+	# `activity` JSON: known, the fit's CP and W' (J), the lowest balance
+	# (J), whether the ride went past the fit (`model_exceeded`), and why
+	# it is not known
+	parse_wbal : Str -> { known : Bool, cp : F64, w_prime : F64, min_j : F64, past : Bool, why : Str }
+	parse_wbal = |out| {
+		obj = match Str.split_on(out, "\"w_prime_balance\":{") {
+			[_, rest, ..] => (List.first(Str.split_on(rest, "}"))) ?? ""
+			_ => ""
+		}
+		num = |key| (F64.from_str(DbKit.json_number(obj, key))) ?? 0.0
+		cp = num("cp_used")
+		wp = num("w_prime_used")
+		{ known: Str.contains(obj, "\"known\":true") and cp > 0.0 and wp > 0.0, cp, w_prime: wp, min_j: num("min_j"), past: Str.contains(obj, "\"model_exceeded\":true"), why: DbKit.json_string(obj, "reason") }
+	}
+
+	# The balance, in kJ, at each sample the power trace keeps: the watts
+	# samples whose index is a multiple of `step`, each read at its own
+	# second. WPrime.series holds the stream to 1 Hz, so a kept sample's
+	# balance is the series' last second at or before it, and W' before
+	# the first.
+	wbal_line : List(F64), List({ k : I64, v : F64 }), I64, { cp : F64, w_prime : F64 } -> List(F32)
+	wbal_line = |times, watts, step, fit| {
+		at = |k| ((List.get(times, I64.to_u64_wrap(k))) ?? 0.0).round_to_i64_try() ?? 0
+		bal = WPrime.series(List.map(watts, |p| { t: at(p.k), v: p.v }), fit)
+		kept = List.keep_if(watts, |p| step <= 1 or p.k % step == 0)
+		List.map(balance_at(bal, List.map(kept, |p| at(p.k)), fit.w_prime), |j| F64.to_f32_wrap(j / 1000.0))
+	}
+
+	# a 1 Hz series read at ascending seconds: the last value at or before
+	# each, `full` before the first
+	balance_at : List({ t : I64, v : F64 }), List(I64), F64 -> List(F64)
+	balance_at = |series, secs, full|
+		(
+			List.fold(
+				secs,
+				{ i: 0, cur: full, out: [] },
+				|acc, s| {
+					moved = advance(series, acc.i, acc.cur, s)
+					{ i: moved.i, cur: moved.cur, out: List.append(acc.out, moved.cur) }
+				},
+			)
+		).out
+
+	advance : List({ t : I64, v : F64 }), U64, F64, I64 -> { i : U64, cur : F64 }
+	advance = |series, i, cur, s|
+		match List.get(series, i) {
+			Ok(p) if p.t <= s => advance(series, i + 1, p.v, s)
+			_ => { i, cur }
+		}
 }
 
 expect DbTrace.trace_step(0) == 1 and DbTrace.trace_step(800) == 1 and DbTrace.trace_step(1599) == 1 and DbTrace.trace_step(1600) == 2 and DbTrace.trace_step(14349) == 17
+
+# the engine's W' balance read from its JSON: a known balance with its fit,
+# an absent one with its reason, and no answer at all as absent with none
+expect {
+	known = DbTrace.parse_wbal("{\"data\":{\"w_prime_balance\":{\"cp_used\":252.5,\"fit_reason\":\"\",\"known\":true,\"min_j\":3454.4,\"reason\":\"\",\"w_prime_used\":6965.5},\"x\":{\"known\":false}}}")
+	gone = DbTrace.parse_wbal("{\"data\":{\"w_prime_balance\":{\"cp_used\":0,\"fit_reason\":\"the bests fit nothing\",\"known\":false,\"reason\":\"the bests fit nothing\",\"w_prime_used\":0}}}")
+	past = DbTrace.parse_wbal("{\"data\":{\"w_prime_balance\":{\"cp_used\":254.2,\"known\":false,\"min_j\":-5733.1,\"model_exceeded\":true,\"reason\":\"this ride did 5.7 kJ more\",\"w_prime_used\":6416.1}}}")
+	known == { known: Bool.True, cp: 252.5, w_prime: 6965.5, min_j: 3454.4, past: Bool.False, why: "" }
+		and gone == { known: Bool.False, cp: 0.0, w_prime: 0.0, min_j: 0.0, past: Bool.False, why: "the bests fit nothing" }
+		and !(past.known) and past.past and past.why == "this ride did 5.7 kJ more"
+		and DbTrace.parse_wbal("") == { known: Bool.False, cp: 0.0, w_prime: 0.0, min_j: 0.0, past: Bool.False, why: "" }
+}
+
+# a 1 Hz series read at ascending seconds holds its last value through a
+# gap, and is full before its first second
+expect DbTrace.balance_at([{ t: 2, v: 9.0 }, { t: 3, v: 8.0 }, { t: 7, v: 6.0 }], [0, 2, 5, 7, 9], 10.0) == [10.0, 9.0, 8.0, 6.0, 6.0]
+
+# The line keeps the samples the power trace keeps, every third here, each
+# read at its own second: 100 W over CP spends 0.1 kJ a second from 20 kJ.
+# A null sample, absent from the keyed watts, moves no kept index.
+expect {
+	times = List.map(DbTrace.seconds(0, 10), |i| I64.to_f64(i))
+	watts = List.keep_if(List.map(DbTrace.seconds(0, 10), |i| { k: i, v: 350.0 }), |p| p.k != 4)
+	line = DbTrace.wbal_line(times, watts, 3, { cp: 250.0, w_prime: 20000.0 })
+	List.len(line) == 4 and List.all(List.map2(line, [20.0, 19.7, 19.4, 19.1], |a, b| (a - b).abs() < 0.001), |ok| ok)
+}

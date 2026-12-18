@@ -41,10 +41,14 @@
   the move counts as working. For a beginner this is the progress to name: a larger
   share running, a longer continuous run, more speed or watts a beat in the working
   stretches. A run/walk's running stretches are its `segments`.
-- **W′ balance:** a `w_prime_balance.min_j` below 0 means the model failed
-  (`model_exceeded: true`), not that the athlete dug deep. `known: false` means no fit
-  or no power stream; `fit_status` other than `fitted` names the first, and
-  `no_hard_effort` means the 90 days before held no hard effort to fit (`fit_reason`).
+- **W′ balance:** how deep the session went into the capacity above critical power
+  (`min_j`, normalise by `w_prime_used`) and what came back by its end (`end_j`), by
+  Skiba's model against the CP fit of the 90 days before it. Quote it only when
+  `known: true`; otherwise relay `reason` and quote no number. `model_exceeded: true`
+  means the session did more work above CP than the fit's W′ holds, so the fit does
+  not describe it: say the fit is too small, never that the athlete dug past empty.
+  `fit_status` other than `fitted` means no fit stood before it, and `no_hard_effort`
+  means the 90 days before held no hard effort to fit (`fit_reason`).
 - **Against their own history:** `baselines` per metric (`ef`, `np`, `decoupling`) with
   `percentile`. High is good for `ef` and `np`, low for `decoupling`; weigh it by
   `sample_count`.

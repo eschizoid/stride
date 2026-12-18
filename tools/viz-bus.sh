@@ -160,14 +160,20 @@ mkdir -p "$home" "$launch" "$bin"
 # two seconds slow to answer `project`, which the boot load calls, and
 # twenty slow to answer `doctor`, which the health tab's own task calls,
 # leaving a mark once that wait is over. It logs every call the window
-# makes, and refuses `sync`, so no run of this suite can reach Strava
+# makes, marks each call in flight with a running.<pid> file it removes as
+# the call ends, and refuses `sync`, so no run of this suite can reach
+# Strava
 cat > "$bin/stride" <<EOF
 #!/bin/sh
 printf '%s\\n' "\$*" >> "$work/stride.log"
 [ "\${1:-}" = sync ] && { echo "viz-bus: a sync reached the refusing stride" >&2; exit 3; }
+: > "$work/running.\$\$"
 [ "\${1:-}" = project ] && sleep 2
 [ "\${1:-}" = doctor ] && { sleep 20; : > "$work/doctor.done"; }
-exec "$cli" "\$@"
+"$cli" "\$@"
+rc=\$?
+rm -f "$work/running.\$\$"
+exit \$rc
 EOF
 chmod +x "$bin/stride"
 
@@ -333,7 +339,18 @@ await "the layers kept for the next launch" "SELECT value FROM config WHERE key 
 expect "the layers config keeps" "heart_rate"
 id="$(direct "layers" "'hr'")"
 closed "$id"
-expect "layers outside the vocabulary" "applied_partial|layers hr not a comma list of blocks/heart_rate, or none|"
+expect "layers outside the vocabulary" "applied_partial|layers hr not a comma list of blocks/heart_rate/w_prime_balance with at most one of heart_rate and w_prime_balance, or none|"
+id="$(direct "view, layers" "2, 'blocks,w_prime_balance'")"
+closed "$id"
+expect "a directive turning W' balance on" "applied||"
+await "W' balance in focus" "SELECT layers FROM viz_focus WHERE layers = 'blocks,w_prime_balance'"
+expect "the layers with W' balance" "blocks,w_prime_balance"
+id="$(direct "view, layers" "2, 'heart_rate'")"
+closed "$id"
+await "the layers back on heart rate" "SELECT layers FROM viz_focus WHERE layers = 'heart_rate'"
+id="$(direct "layers" "'heart_rate,w_prime_balance'")"
+closed "$id"
+expect "heart rate beside W' balance" "applied_partial|layers heart_rate,w_prime_balance not a comma list of blocks/heart_rate/w_prime_balance with at most one of heart_rate and w_prime_balance, or none|"
 id="$(direct "pane" "'coach'")"
 closed "$id"
 expect "a pane while the coach panel is off" "applied_partial|pane coach refused: the coach panel is off|"
@@ -367,6 +384,14 @@ launch() {
 stop_window
 stub="$work/stub"; mkdir -p "$stub"
 printf '#!/bin/sh\nexit 1\n' > "$stub/stride"; chmod +x "$stub/stride"
+# a call the stopped window started runs on after it, and every engine
+# command migrates the database it opens, so the database is set back to
+# schema 54 only once each call has ended
+waited=0
+while ls "$work"/running.* >/dev/null 2>&1; do
+  [ "$waited" -lt "$limit" ] || fail "a stride call the window started was still running after ${limit}s: $(ls "$work" | grep running | tr '\n' ' ')"
+  sleep 1; waited=$((waited + 1))
+done
 q "DROP VIEW IF EXISTS units_evidence; INSERT OR REPLACE INTO config (key, value) VALUES ('units', 'imperial'); PRAGMA user_version = 54;"
 launch
 await "the plan's weather on an unmigrated database" "SELECT weather FROM viz_focus WHERE view = 4 AND COALESCE(weather, '') <> ''"

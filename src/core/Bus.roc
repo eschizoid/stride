@@ -265,42 +265,55 @@ Bus :: [].{
 	focus_upsert_sql = "INSERT INTO viz_focus (id, updated_at, view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync_state, sync_new, layers, pane, week, setting) VALUES (1, datetime('now'), :v, :rg, NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:dd, ''), NULLIF(:sp, ''), NULLIF(:fm, ''), NULLIF(:cf, ''), NULLIF(:cs, -1), NULLIF(:mi, -1), NULLIF(:wx, ''), NULLIF(:ss, ''), :sn, NULLIF(:ly, ''), NULLIF(:pn, ''), NULLIF(:wk, ''), NULLIF(:sg, '')) ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, view = excluded.view, range = excluded.range, cursor_day = excluded.cursor_day, trace_day = excluded.trace_day, ghost_day = excluded.ghost_day, trace_id = excluded.trace_id, ghost_id = excluded.ghost_id, detail_day = excluded.detail_day, sport = excluded.sport, family = excluded.family, curve_family = excluded.curve_family, curve_short = excluded.curve_short, map_id = excluded.map_id, weather = excluded.weather, sync_state = excluded.sync_state, sync_new = excluded.sync_new, layers = excluded.layers, pane = excluded.pane, week = excluded.week, setting = excluded.setting"
 
 	# ── the trace's layers ───────────────────────────────────────────────
-	# The trace draws its primary signal always and two layers the athlete
-	# turns on and off: the detected blocks shaded behind it, and heart
-	# rate on its own axis beside power or pace. One spelling serves the
-	# directive that sets them, the focus row that reports them and the
-	# config row that keeps them across launches: the layers on, in the
-	# order layer_words names them and joined by commas, or "none".
-	Layers : { blocks : Bool, hr : Bool }
+	# The trace draws its primary signal always and three layers the
+	# athlete turns on and off: the detected blocks shaded behind it, and
+	# heart rate or W' balance on the axis at the plot's right, beside power
+	# or pace. The right axis reads one scale, so heart rate and W' balance
+	# are never on together. One spelling serves the directive that sets
+	# them, the focus row that reports them and the config row that keeps
+	# them across launches: the layers on, in the order layer_words names
+	# them and joined by commas, or "none".
+	Layers : { blocks : Bool, hr : Bool, wbal : Bool }
 
-	# what a trace shows before the athlete has chosen: the blocks, and no
-	# heart rate
+	# what a trace shows before the athlete has chosen: the blocks, and
+	# nothing on the right axis
 	default_layers : Layers
-	default_layers = { blocks: Bool.True, hr: Bool.False }
+	default_layers = { blocks: Bool.True, hr: Bool.False, wbal: Bool.False }
 
 	layer_words : List(Str)
-	layer_words = ["blocks", "heart_rate"]
+	layer_words = ["blocks", "heart_rate", "w_prime_balance"]
 
 	no_layers : Str
 	no_layers = "none"
 
 	layers_text : Layers -> Str
 	layers_text = |l| {
-		on = List.keep_oks([(l.blocks, "blocks"), (l.hr, "heart_rate")], |p| if (p.0) Ok(p.1) else Err(Off))
+		on = List.keep_oks([(l.blocks, "blocks"), (l.hr, "heart_rate"), (l.wbal, "w_prime_balance")], |p| if (p.0) Ok(p.1) else Err(Off))
 		if (List.is_empty(on)) no_layers else Str.join_with(on, ",")
 	}
 
 	# The layers a text names, set exactly: every layer it names is on and
 	# every other off. A word outside layer_words, a word named twice, an
-	# empty item or "none" beside a layer reads as nothing.
+	# empty item, "none" beside a layer, or heart rate beside W' balance
+	# reads as nothing.
 	layers_of : Str -> Try(Layers, [Unread])
 	layers_of = |s|
-		if (s == no_layers) Ok({ blocks: Bool.False, hr: Bool.False })
+		if (s == no_layers) Ok({ blocks: Bool.False, hr: Bool.False, wbal: Bool.False })
 		else {
 			words = Str.split_on(s, ",")
 			known = List.all(words, |w| List.contains(layer_words, w))
 			once = List.all(layer_words, |w| List.count_if(words, |x| x == w) <= 1)
-			if (known and once and !(List.is_empty(words))) Ok({ blocks: List.contains(words, "blocks"), hr: List.contains(words, "heart_rate") }) else Err(Unread)
+			l = { blocks: List.contains(words, "blocks"), hr: List.contains(words, "heart_rate"), wbal: List.contains(words, "w_prime_balance") }
+			if (known and once and !(List.is_empty(words)) and !(l.hr and l.wbal)) Ok(l) else Err(Unread)
+		}
+
+	# the layers with heart rate or W' balance turned on, the other turned
+	# off, since the two share the right axis; any other change is as asked
+	with_right : Layers, [Hr, Wbal] -> Layers
+	with_right = |l, which|
+		match which {
+			Hr => if (l.hr) l else { ..l, hr: Bool.True, wbal: Bool.False }
+			Wbal => if (l.wbal) l else { ..l, wbal: Bool.True, hr: Bool.False }
 		}
 
 	# the refusal a directive's layers earn: '' asks for no change, a text
@@ -310,7 +323,7 @@ Bus :: [].{
 		if (s == "") ""
 		else match layers_of(s) {
 			Ok(_) => ""
-			Err(_) => "layers ${s} not a comma list of blocks/heart_rate, or none"
+			Err(_) => "layers ${s} not a comma list of blocks/heart_rate/w_prime_balance with at most one of heart_rate and w_prime_balance, or none"
 		}
 
 	# ── the window's own state ─────────────────────────────────────────
@@ -505,12 +518,17 @@ expect Str.contains(Bus.focus_error_record_sql, "ON CONFLICT(id) DO UPDATE SET f
 # the layers' one spelling: each layer on in layer_words' order, or none;
 # a text names the layers on exactly, and a misspelling, a repeat or an
 # empty item reads as nothing and is refused by name
-expect Bus.layers_text({ blocks: Bool.True, hr: Bool.True }) == "blocks,heart_rate" and Bus.layers_text(Bus.default_layers) == "blocks" and Bus.layers_text({ blocks: Bool.False, hr: Bool.True }) == "heart_rate" and Bus.layers_text({ blocks: Bool.False, hr: Bool.False }) == "none"
-expect List.all([{ blocks: Bool.True, hr: Bool.True }, { blocks: Bool.True, hr: Bool.False }, { blocks: Bool.False, hr: Bool.True }, { blocks: Bool.False, hr: Bool.False }], |l| Bus.layers_of(Bus.layers_text(l)) == Ok(l))
-expect Bus.layers_of("heart_rate,blocks") == Ok({ blocks: Bool.True, hr: Bool.True }) and Bus.layers_of("hr") == Err(Unread) and Bus.layers_of("blocks,blocks") == Err(Unread) and Bus.layers_of("blocks,") == Err(Unread) and Bus.layers_of("none,blocks") == Err(Unread) and Bus.layers_of("") == Err(Unread)
-expect Bus.layers_refusal("") == "" and Bus.layers_refusal("none") == "" and Bus.layers_refusal("blocks,heart_rate") == "" and Bus.layers_refusal("hr") == "layers hr not a comma list of blocks/heart_rate, or none"
-# a stored value nothing reads leaves the defaults: blocks on, heart rate off
-expect Bus.layers_stored("") == { blocks: Bool.True, hr: Bool.False } and Bus.layers_stored("heart_rate") == { blocks: Bool.False, hr: Bool.True } and Bus.layers_stored("HR") == Bus.default_layers
+expect Bus.layers_text({ blocks: Bool.True, hr: Bool.True, wbal: Bool.False }) == "blocks,heart_rate" and Bus.layers_text(Bus.default_layers) == "blocks" and Bus.layers_text({ blocks: Bool.False, hr: Bool.True, wbal: Bool.False }) == "heart_rate" and Bus.layers_text({ blocks: Bool.False, hr: Bool.False, wbal: Bool.False }) == "none"
+expect Bus.layers_text({ blocks: Bool.True, hr: Bool.False, wbal: Bool.True }) == "blocks,w_prime_balance" and Bus.layers_text({ blocks: Bool.False, hr: Bool.False, wbal: Bool.True }) == "w_prime_balance"
+expect List.all([{ blocks: Bool.True, hr: Bool.True, wbal: Bool.False }, { blocks: Bool.True, hr: Bool.False, wbal: Bool.False }, { blocks: Bool.False, hr: Bool.True, wbal: Bool.False }, { blocks: Bool.False, hr: Bool.False, wbal: Bool.False }, { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }, { blocks: Bool.False, hr: Bool.False, wbal: Bool.True }], |l| Bus.layers_of(Bus.layers_text(l)) == Ok(l))
+expect Bus.layers_of("heart_rate,blocks") == Ok({ blocks: Bool.True, hr: Bool.True, wbal: Bool.False }) and Bus.layers_of("hr") == Err(Unread) and Bus.layers_of("blocks,blocks") == Err(Unread) and Bus.layers_of("blocks,") == Err(Unread) and Bus.layers_of("none,blocks") == Err(Unread) and Bus.layers_of("") == Err(Unread)
+# heart rate and W' balance share the right axis, so a text naming both
+# reads as nothing, and turning one on turns the other off
+expect Bus.layers_of("w_prime_balance,blocks") == Ok({ blocks: Bool.True, hr: Bool.False, wbal: Bool.True }) and Bus.layers_of("heart_rate,w_prime_balance") == Err(Unread) and Bus.layers_of("blocks,heart_rate,w_prime_balance") == Err(Unread)
+expect Bus.with_right({ blocks: Bool.True, hr: Bool.True, wbal: Bool.False }, Wbal) == { blocks: Bool.True, hr: Bool.False, wbal: Bool.True } and Bus.with_right({ blocks: Bool.False, hr: Bool.False, wbal: Bool.True }, Hr) == { blocks: Bool.False, hr: Bool.True, wbal: Bool.False } and Bus.with_right(Bus.default_layers, Hr) == { blocks: Bool.True, hr: Bool.True, wbal: Bool.False }
+expect Bus.layers_refusal("") == "" and Bus.layers_refusal("none") == "" and Bus.layers_refusal("blocks,heart_rate") == "" and Bus.layers_refusal("blocks,w_prime_balance") == "" and Bus.layers_refusal("hr") == "layers hr not a comma list of blocks/heart_rate/w_prime_balance with at most one of heart_rate and w_prime_balance, or none"
+# a stored value nothing reads leaves the defaults: blocks on, nothing on the right axis
+expect Bus.layers_stored("") == { blocks: Bool.True, hr: Bool.False, wbal: Bool.False } and Bus.layers_stored("heart_rate") == { blocks: Bool.False, hr: Bool.True, wbal: Bool.False } and Bus.layers_stored("HR") == Bus.default_layers and Bus.layers_stored("heart_rate,w_prime_balance") == Bus.default_layers
 # the coach panel is on only when config says "on"
 expect Bus.coach_on("on") and !(Bus.coach_on("")) and !(Bus.coach_on("off")) and !(Bus.coach_on("ON")) and List.all(Bus.coach_values, |v| Bus.coach_on(v) == (v == "on"))
 

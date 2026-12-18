@@ -683,7 +683,7 @@ config_unset! = |key| {
 			} else if p.key == "strength_log_weight" {
 				"${p.key} removed — Strava-log weights read as per hand again from the next analyze"
 			} else if p.key == "trace_layers" {
-				"${p.key} removed — the window's trace shows the blocks and no heart rate from its next launch"
+				"${p.key} removed — the window's trace shows the blocks, with nothing on its right axis, from its next launch"
 			} else if p.key == "coach_panel" {
 				"${p.key} removed — the window's coach panel is off from its next launch"
 			} else if p.key == "coach_agent" {
@@ -765,7 +765,7 @@ config_store! = |key, val|
 	else if (key == "trace_layers" and !(Config.is_layers_value(val)))
 		Output.err_out!(
 			"bad_value",
-			"trace_layers takes blocks, heart_rate, both joined by a comma, or none — got '${val}'",
+			"trace_layers takes blocks, and heart_rate or w_prime_balance, joined by a comma, or none — got '${val}'",
 		)
 	else if (key == "coach_panel" and !(Config.is_coach_value(val)))
 		Output.err_out!(

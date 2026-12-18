@@ -30,13 +30,13 @@ The ground is near-black with a blue cast. Steel cards sit on it, and ice-white 
 | Token | Colour | Why |
 |---|---|---|
 | `color.load.fitness` | `#3cb6f5` | The logo's azure, from the middle of the S. |
-| `color.load.fatigue` | `#8c6cf8` | The logo's violet, from the summit arrow. At 4.4:1 on a card it is a line colour and never text. |
+| `color.load.fatigue` | `#8c6cf8` | The logo's violet, from the summit arrow. It also draws W′ balance on the session trace, the capacity above critical power a session spends as it tires. At 4.4:1 on a card it is a line colour and never text. |
 | `color.load.form` | `#19e3c4` | The logo's teal, from the foot of the S. |
 | `color.meaning.gain` | `#19e3c4` | Anything that improved wears form's teal, so better reads as one colour everywhere. |
 | `color.meaning.warning` | `#ff5470` | A coral red that leans toward rose: a warm warning that stays far from Strava's orange. |
 | `color.meaning.loss` | `#ff9db0` | A soft pink for a drop too small to warn about. |
 | `color.meaning.heart-rate` | `#d81b60` | A crimson set apart from the warning, so a heart-rate line never reads as "worse". It is a line, never text. |
-| `color.meaning.earned` | `#f7d36f` | Gold for things that were earned: a peak, a level, a plan's done day. |
+| `color.meaning.earned` | `#f7d36f` | Gold for things that were earned: a peak, a level, a plan's done day. It is also the dot beside a verdict worth checking (the health tab's attention, a trace layer with nothing known). |
 | `color.meaning.streak` | `#9ff0ff` | Glacier's ice accent, for the training streak. |
 | `color.meaning.highlight` | `#9ff0ff` | The same ice, kept for the rare moments (rule 2). |
 
