@@ -1,6 +1,7 @@
 import core.Bus
 import core.Series
 import core.Sports
+import BestsNote
 import Chart
 import Db
 import GateKit
@@ -406,7 +407,7 @@ expect {
 		and List.map(text("6.0 kJ left"), |p| p.item.color) == [Theme.ink]
 		and List.map(Trace.keys(m, GateKit.measure), |k| k.text) == ["power (W, left)", "W′ balance (kJ, right)"]
 		and !(List.any(placed, |p| Str.contains(p.item.text, "bpm")))
-		and Trace.note_rows(m, GateKit.measure) == []
+		and List.is_empty(Trace.note_rows(m, GateKit.measure))
 }
 
 # the lowest point out of the camera's view draws no dot and no label:
@@ -447,32 +448,38 @@ expect {
 		},
 	)
 	faces = |t| List.map(List.keep_if(placed, |p| p.item.text == t), |p| p.item.face)
+	rows = Trace.note_rows(gone, GateKit.measure)
 	!(Trace.wbal_drawn(gone)) and !(List.contains(List.map(ss, series_kind), "beside"))
 		and List.map(keys, |k| k.text) == ["power (W, left)", "W′ balance: not known"] and gold
-		and Trace.note_rows(gone, GateKit.measure) == [{ bullet: Bool.True, prose: "No fit stood before this ride.", cmd: "" }, { bullet: Bool.True, prose: "A marked test would set one,", cmd: "stride test <id> cp3-12" }]
+		and List.map(rows, row_texts) == [["No fit stood before this ride."], ["A marked test would set one,", "stride test <id> cp3-12"]]
+		and List.all(rows, opens_bullet)
 		and faces("No fit stood before this ride.") == [Prose] and faces("stride test <id> cp3-12") == [Data]
 		and !(List.any(placed, |p| p.item.color == Theme.gold_c))
 		and !(List.any(placed, |p| Str.ends_with(p.item.text, " kJ")))
 		and (Trace.geom(gone, GateKit.measure)).top > (Trace.geom(known, GateKit.measure)).top
-		and !(Trace.wbal_unknown(silent)) and Trace.note_rows(silent, GateKit.measure) == [] and (Trace.geom(silent, GateKit.measure)).top == (Trace.geom(known, GateKit.measure)).top
+		and !(Trace.wbal_unknown(silent)) and List.is_empty(Trace.note_rows(silent, GateKit.measure)) and (Trace.geom(silent, GateKit.measure)).top == (Trace.geom(known, GateKit.measure)).top
 		and !(Trace.wbal_unknown({ ..gone, layers: Bus.default_layers }))
 }
 
-# a ride past its fit says so in the key, apart from one with no fit
+# a ride past its fit says so in the key, apart from one with no fit; its
+# values and its command are in the data face
 expect {
 	m = { ..layer_model(0, 0), layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }, trace_wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.True, why: GateTrace.past_reason } }
 	rows = Trace.note_rows(m, GateKit.measure)
+	data = |t| List.any(rows, |r| List.any(r.texts, |x| x.text == t and x.face == Data))
 	List.map(Trace.keys(m, GateKit.measure), |k| k.text) == ["power (W, left)", "W′ balance: past the fit"]
-		and Str.starts_with((List.first(rows)).map_ok(|r| r.prose) ?? "", "This ride did 3.1 kJ more work")
-		and List.any(rows, |r| r.cmd == "stride test <id> cp3-12")
+		and Str.starts_with(BestsNote.said(List.take_first(rows, 1)), "This ride did 3.1 kJ more work")
+		and data("3.1 kJ") and data("7.8 kJ") and data("stride test <id> cp3-12")
 }
 
 # a reason with no "; " is one bullet with its full stop, and a command
 # with no room after its words takes a row of its own
 expect {
 	one = Trace.reason_bullets("this ride's watts are Strava's estimate")
-	one == [{ prose: "This ride's watts are Strava's estimate.", cmd: "" }]
-		and Trace.bullet_rows(GateKit.measure, { prose: "A test,", cmd: "stride test <id> cp3-12" }, 60.0) == [{ bullet: Bool.True, prose: "A test,", cmd: "" }, { bullet: Bool.False, prose: "", cmd: "stride test <id> cp3-12" }]
+	tight = Trace.reason_rows(GateKit.measure, "a test (`stride test <id> cp3-12`)", 60.0 + BestsNote.bullet_indent)
+	one == ["This ride's watts are Strava's estimate."]
+		and List.map(tight, row_texts) == [["A test,"], ["stride test <id> cp3-12"]]
+		and List.map(tight, opens_bullet) == [Bool.True, Bool.False]
 }
 
 # the longest reason keeps each bullet to at most three rows at the
@@ -480,8 +487,9 @@ expect {
 expect {
 	m = { ..GateTrace.trace_model(GateKit.athlete_model(layer_athlete, { w: 432.0, h: 566.0 }), layer_athlete, 0, 0), layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }, trace_wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: GateTrace.long_wbal_reason } }
 	rows = Trace.note_rows(m, GateKit.measure)
-	firsts = List.keep_oks(List.map_with_index(rows, |r, i| if (r.bullet) Ok(i) else Err(Rest)), |x| x)
-	List.len(firsts) == 2 and List.len(rows) <= 6 and Str.starts_with((List.first(rows)).map_ok(|r| r.prose) ?? "", "Fewer than two")
+	List.len(List.keep_if(rows, opens_bullet)) == 2 and List.len(rows) <= 6
+		and Str.starts_with(BestsNote.said(List.take_first(rows, 1)), "Fewer than two")
+		and List.any(rows, |r| Str.ends_with(BestsNote.said([r]), "..."))
 }
 
 # The lowest point's label never sits on the power line: in every W'
@@ -516,16 +524,26 @@ expect {
 		and !(Trace.seg_hits({ x: 0.0, y: 0.0 }, { x: 9.0, y: 30.0 }, b))
 }
 
-# A command after a bullet's words starts one space past them, even under
-# a measure that leaves out a text's trailing space
+# A command after a bullet's words starts one space past them, and at
+# least the note's face_gap, even under a measure that leaves out a
+# text's trailing space
 expect {
 	trimmed = |s, size, face| GateKit.measure(Str.trim_end(s), size, face)
-	r = { bullet: Bool.False, prose: "would set one that does,", cmd: "stride test <id> cp3-12" }
-	ends = Trace.key_x0 + Trace.note_indent + trimmed(r.prose, Trace.note_size, Prose)
-	gap = Trace.cmd_x(trimmed, r) - ends
-	space = F32.max(Trace.cmd_gap, trimmed("a a", Trace.note_size, Prose) - trimmed("aa", Trace.note_size, Prose))
-	gap >= Trace.cmd_gap and (gap - space).abs() < 0.01
+	texts = List.join(List.map(Trace.reason_rows(trimmed, "would set one that does (`stride test <id> cp3-12`)", 1000.0), |r| r.texts))
+	none = { text: "", face: Prose, size: 0.0, color: Theme.ink, x: 0.0, dy: 0.0 }
+	words = (List.get(texts, 0)) ?? none
+	cmd = (List.get(texts, 1)) ?? none
+	gap = cmd.x - (words.x + trimmed(words.text, words.size, words.face))
+	space = F32.max(BestsNote.face_gap, trimmed("x x", BestsNote.bullet_size, Prose) - 2.0 * trimmed("x", BestsNote.bullet_size, Prose))
+	List.len(texts) == 2 and words.face == Prose and cmd.face == Data and gap >= BestsNote.face_gap and (gap - space).abs() < 0.01
 }
+
+# a note row's texts, and whether it opens a bullet: the dot on its first line
+row_texts : BestsNote.Row -> List(Str)
+row_texts = |r| List.map(r.texts, |t| t.text)
+
+opens_bullet : BestsNote.Row -> Bool
+opens_bullet = |r| !(List.is_empty(r.dots))
 
 series_kind : Chart.Series -> Str
 series_kind = |s|

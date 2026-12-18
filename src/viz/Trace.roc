@@ -5,6 +5,7 @@ import core.Laps
 import core.Series
 import core.Sports
 import core.Units
+import BestsNote
 import Chart
 import Chrome
 import Db
@@ -248,139 +249,58 @@ Trace :: [].{
 	plot_top = row2_y + 28.0
 
 	# W' balance turned on with none to draw says why under the key, on
-	# rows of its own between the comparison row and the plot: the
-	# engine's reason split at its "; " into at most two bullets, why and
-	# then what would set it, in the prose face (docs/design.md, rule 5),
-	# a command the reason quotes in backticks drawn after its words in
-	# the data face. Each bullet wraps to the card's inner width as drawn,
-	# at most note_most rows, the last cut with "..." when it runs on; the
+	# rows of its own between the comparison row and the plot, drawn as
+	# every note is (BestsNote): the key's item is its status, and the
+	# engine's reason, split at its "; ", is its bullets, why and then what
+	# would set it. Each bullet wraps to the card's inner width as drawn,
+	# at most note_most lines, the last cut with "..." when it runs on; the
 	# plot starts under the rows.
-	NoteRow : { bullet : Bool, prose : Str, cmd : Str }
-
-	note_rows : Ui.Model, Scene.Measure -> List(NoteRow)
+	note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	note_rows = |model, measure|
 		if wbal_unknown(model) {
-			room = (chart_box(model, measure)).w - 2.0 * Theme.card_pad - note_indent
-			List.join_map(reason_bullets(model.trace_wbal.why), |b| bullet_rows(measure, b, room))
+			reason_rows(measure, model.trace_wbal.why, (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
 		} else {
 			[]
 		}
 
+	# the engine's reason as a note's rows `w` wide, its status in the key
+	reason_rows : Scene.Measure, Str, F32 -> List(BestsNote.Row)
+	reason_rows = |measure, why, w| BestsNote.rows(measure, { status: "", tone: Unused, bullets: reason_bullets(why), data: "" }, w, AtMost(note_most))
+
 	# The engine's reason as bullets: the words before its first "; " and
-	# those after, each opening with a capital; the why ends in a full
-	# stop, and a command in backticks leaves the words for the data face,
-	# its brackets and backticks dropped.
-	reason_bullets : Str -> List({ prose : Str, cmd : Str })
+	# those after, each a sentence as a note's bullet says it.
+	reason_bullets : Str -> List(Str)
 	reason_bullets = |why| {
 		halves = Str.split_on(why, "; ")
 		first = (List.first(halves)) ?? ""
 		rest = Str.join_with(List.drop_first(halves, 1), "; ")
-		List.keep_if([bullet_of(first, Bool.True), bullet_of(rest, Bool.False)], |b| b.prose != "" or b.cmd != "")
+		List.map(List.keep_if([bullet_of(first), bullet_of(rest)], |b| b != ""), BestsNote.sentence)
 	}
 
-	bullet_of : Str, Bool -> { prose : Str, cmd : Str }
-	bullet_of = |s, stop| {
+	# a half of the reason as its words, and a command it quotes in
+	# brackets and backticks after them and a comma, still in its backticks
+	# and its brackets dropped
+	bullet_of : Str -> Str
+	bullet_of = |s| {
 		parts = Str.split_on(s, "`")
 		cmd = if (List.len(parts) >= 3) ((List.get(parts, 1)) ?? "") else ""
 		words = Str.trim_end(Str.drop_suffix(Str.trim_end(if (cmd == "") s else ((List.first(parts)) ?? "")), "("))
-		ended = if (words == "") words else if (cmd != "") "${words}," else if (stop and !(Str.ends_with(words, "."))) "${words}." else words
-		{ prose: capital(ended), cmd }
-	}
-
-	# a text with its first letter a capital, when it opens with one in a-z
-	capital : Str -> Str
-	capital = |s| {
-		bytes = Str.to_utf8(s)
-		match List.first(bytes) {
-			Ok(b) if b >= 'a' and b <= 'z' => Str.from_utf8_lossy(List.prepend(List.drop_first(bytes, 1), b - 32))
-			_ => s
-		}
-	}
-
-	# One bullet's rows: its words wrapped to `room` in the prose face, the
-	# command after the last row's words where it fits and on a row of its
-	# own where it does not; past note_most rows the last kept row is cut
-	# to its words with "..." and the command is left out.
-	bullet_rows : Scene.Measure, { prose : Str, cmd : Str }, F32 -> List(NoteRow)
-	bullet_rows = |measure, b, room| {
-		width = |s| measure(s, note_size, Prose)
-		lines = if (b.prose == "") [] else Wrap.to_width(b.prose, room, width)
-		last = (List.last(lines)) ?? ""
-		fits = last != "" and width(last) + space_w(measure) + measure(b.cmd, cmd_size, Data) <= room
-		plain = List.map(lines, |l| { bullet: Bool.False, prose: l, cmd: "" })
-		rows =
-			if b.cmd == "" {
-				plain
-			} else if fits {
-				List.append(List.drop_last(plain, 1), { bullet: Bool.False, prose: last, cmd: b.cmd })
-			} else {
-				List.append(plain, { bullet: Bool.False, prose: "", cmd: b.cmd })
-			}
-		capped =
-			if List.len(rows) <= note_most {
-				rows
-			} else {
-				kept = List.take_first(rows, note_most)
-				over = Str.join_with(List.drop_first(lines, note_most - 1), " ")
-				List.append(List.drop_last(kept, 1), { bullet: Bool.False, prose: cut_prose(measure, over, room), cmd: "" })
-			}
-		List.map_with_index(capped, |r, i| { ..r, bullet: i == 0 })
-	}
-
-	# prose cut to a width: the longest opening, cut on a code point, that
-	# fits with three dots after it
-	cut_prose : Scene.Measure, Str, F32 -> Str
-	cut_prose = |measure, s, room| {
-		cut = "${Str.trim_end(s)}..."
-		if (measure(cut, note_size, Prose) <= room or s == "") cut
-		else {
-			bytes = Str.to_utf8(s)
-			shorter = (List.first(List.keep_oks([1.U64, 2, 3, 4], |k| Str.from_utf8(List.drop_last(bytes, k))))) ?? ""
-			cut_prose(measure, shorter, room)
-		}
+		if (cmd == "") words else if (words == "") "`${cmd}`" else "${words}, `${cmd}`"
 	}
 
 	note_most : U64
 	note_most = 3
 
-	note_size : F32
-	note_size = 13.0
-
-	cmd_size : F32
-	cmd_size = 12.0
-
-	note_step : F32
-	note_step = 18.0
-
-	# from the card's inner left edge to a bullet's words; its dot sits in
-	# the space before them
-	note_indent : F32
-	note_indent = 12.0
-
-	note_y : U64 -> F32
-	note_y = |i| plot_top - 8.0 + U64.to_f32(i) * note_step
-
-	# where a row's command starts: after its words and a space, or at the
-	# words' own start on a row of its own
-	cmd_x : Scene.Measure, NoteRow -> F32
-	cmd_x = |measure, r| key_x0 + note_indent + (if (r.prose == "") 0.0 else measure(r.prose, note_size, Prose) + space_w(measure))
-
-	# The gap between a bullet's words and its command: a space in the
-	# prose face at the note's size, measured between two letters since a
-	# measure may leave out a text's trailing space, and at least
-	# cmd_gap, since the window's measure of a space between letters can
-	# still come out narrower than the space the face draws.
-	space_w : Scene.Measure -> F32
-	space_w = |measure| F32.max(cmd_gap, measure("a a", note_size, Prose) - measure("aa", note_size, Prose))
-
-	cmd_gap : F32
-	cmd_gap = 6.0
+	# the note's rows at the y each is drawn at, the first bullet's words
+	# where the comparison row leaves room under the key
+	note_placed : Ui.Model, Scene.Measure -> List(BestsNote.Placed)
+	note_placed = |model, measure| {
+		start = plot_top - 8.0 - BestsNote.bullet_gap
+		(List.fold(note_rows(model, measure), { y: start, out: [] }, |acc, r| { y: acc.y + r.h, out: List.append(acc.out, { row: r, y: acc.y }) })).out
+	}
 
 	note_room : Ui.Model, Scene.Measure -> F32
-	note_room = |model, measure| {
-		n = List.len(note_rows(model, measure))
-		if (n == 0) 0.0 else U64.to_f32(n) * note_step + 4.0
-	}
+	note_room = |model, measure| List.fold(note_rows(model, measure), 0.0, |acc, r| acc + r.h)
 
 	cards_h : F32 -> F32
 	cards_h = |win_h| win_h - Theme.card_floor - cards_top
@@ -1161,7 +1081,7 @@ Trace :: [].{
 	# over them with its axis's ticks while that layer is on, each line
 	# clipped to the plot; then the key's samples
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
-	shapes = |model, measure| List.concat(Marks.boxes(boxes(model, measure)), Chart.shapes(series(model, measure)))
+	shapes = |model, measure| List.join([Marks.boxes(boxes(model, measure)), Chart.shapes(series(model, measure)), BestsNote.shapes(note_placed(model, measure), key_x0)])
 
 	series : Ui.Model, Scene.Measure -> List(Chart.Series)
 	series = |model, measure|
@@ -1205,7 +1125,7 @@ Trace :: [].{
 			hr = if (hr_drawn(model)) hr_series(model, g) else if (wbal_drawn(model)) wbal_series(model, g) else []
 			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans })] else []
 			key = List.map(keys(model, measure), |k| if (k.dot) Dots({ pts: [key_dot_c(k)], size: Event, role: k.role }) else Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
-			List.join([blocks, grid, ghost, live, hr, key, note_dots(model, measure)])
+			List.join([blocks, grid, ghost, live, hr, key])
 		}
 
 	# This session's heart rate over its primary, on the heart-rate scale
@@ -1281,21 +1201,9 @@ Trace :: [].{
 	kj_text : F32 -> Str
 	kj_text = |kj| Fmt.tenths(F32.round_to_i64_try(kj * 10.0) ?? 0)
 
-	# The reason's rows: each row's words in the prose face and muted ink,
-	# its command after them in the data face and bright ink.
+	# the reason's rows as a note draws them, from the card's inner left edge
 	note_texts : Ui.Model, Scene.Measure, Labels.Rect -> List(Labels.Label(Scene.Item))
-	note_texts = |model, measure, chart| {
-		in_chart = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, chart)
-		List.join(
-			List.map_with_index(
-				note_rows(model, measure),
-				|r, i| List.concat(
-					if (r.prose == "") [] else [in_chart(Scene.prose(r.prose, note_size, Theme.ink_muted), key_x0 + note_indent, note_y(i), Left)],
-					if (r.cmd == "") [] else [in_chart(Scene.data(r.cmd, cmd_size, Theme.ink), cmd_x(measure, r), note_y(i) + 1.0, Left)],
-				),
-			),
-		)
-	}
+	note_texts = |model, measure, chart| BestsNote.texts(measure, note_placed(model, measure), key_x0, chart)
 
 	# While W' balance is drawn: "W' 7.8 kJ" in the muted ink over the
 	# dashed level at its right end, under it where the level is too near
@@ -1423,13 +1331,6 @@ Trace :: [].{
 			Ok(_) => Bool.True
 			Err(_) => Bool.False
 		}
-	}
-
-	# the bullets' dots, in the faint ink, one at each bullet's first row
-	note_dots : Ui.Model, Scene.Measure -> List(Chart.Series)
-	note_dots = |model, measure| {
-		ys = List.keep_oks(List.map_with_index(note_rows(model, measure), |r, i| if (r.bullet) Ok(note_y(i) + note_size / 2.0) else Err(NoBullet)), |y| y)
-		if (List.is_empty(ys)) [] else [Dots({ pts: List.map(ys, |y| { x: key_x0 + note_indent / 2.0 - 2.0, y }), size: Changed, role: Rug })]
 	}
 
 	# the runs of consecutive beats above zero, each as its points; a zero

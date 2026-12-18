@@ -211,17 +211,17 @@ Every icon the window draws is a [Lucide](https://lucide.dev) icon (ISC licence,
 - NavIcons' and Chrome's expects, which give every tab an icon file of its own;
 - `tools/package-viz.sh`, which carries every icon in every package and checks each one's hash.
 
-### 8. A threshold note is a status, bullets and a data note
+### 8. A note on a missing number is a status, bullets and a data note
 
-Under a card of bests, the threshold is said in three levels, as the canvas's BestsNote artboard draws it (`src/viz/BestsNote.roc`):
+A note that says why a number is missing, or how it was set, is said in three levels, as the canvas's BestsNote artboard draws it, and every view draws it through the same code (`src/viz/BestsNote.roc`): under a card of bests, the threshold; under the session trace's key, why W′ balance is not known, the key's item beside its gold dot standing as the status.
 
 - one status line in the bright ink, behind a dot in the health tab's verdict colour: teal for set, gold for needs attention, grey for not used;
-- at most two bullets in the muted ink: why, then what would set it. The words are the engine's and the view's own sentences, split where they join, never new ones. A command and a value are drawn in the data face;
+- at most two bullets in the muted ink: why, then what would set it. The words are the engine's and the view's own sentences, split where they join, never new ones. A command and a value are drawn in the data face. Where the note pushes a plot down rather than scrolling in a card, each bullet keeps to three lines, the last cut with "...";
 - last, only when the recording needs one, a data note in the faint ink.
 
 No text in the note wears gold: gold stays on the dot, so it still means "look here", as it does on the health tab.
 
-**Enforced by** BestsNote's expects, which hold the split, the faces and that wrapping keeps every word, and the power view's gate in `src/viz/GateCurve.roc`, which holds every fixture at every size in both faces to no gold text in the card, the status's dot in its tone's colour and at most two bullets.
+**Enforced by** BestsNote's expects, which hold the split, the faces, the cut and that wrapping keeps every word; the power view's gate in `src/viz/GateCurve.roc`, which holds every fixture at every size in both faces to no gold text in the card, the status's dot in its tone's colour and at most two bullets; and the trace's gate in `src/viz/GateTrace.roc`, which holds the W′ note's bullets, faces and cut.
 
 ## Reference designs
 

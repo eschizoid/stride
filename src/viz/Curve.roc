@@ -77,8 +77,7 @@ Curve :: [].{
 	note_shapes = |s| {
 		x0 = s.side.x + inset
 		rules = List.join(List.map(s.rules, |y| Marks.block({ x: x0, y, w: s.side.w - 2.0 * inset, h: Theme.hair_w }, Color.with_alpha(Theme.ink_faint, Theme.a_base))))
-		dots = List.join(List.map(s.note, |n| List.join(List.map(n.row.dots, |d| Marks.disc({ x: x0 + d.x, y: n.y + d.dy }, d.r, d.color)))))
-		List.join([rules, dots, Scroll.shapes(s.scroll.at, s.scroll.off, s.scroll.shown, s.scroll.total)])
+		List.join([rules, BestsNote.shapes(s.note, x0), Scroll.shapes(s.scroll.at, s.scroll.off, s.scroll.shown, s.scroll.total)])
 	}
 
 	# the chart as the chart module draws it
@@ -741,7 +740,7 @@ Curve :: [].{
 	card_rows = |bs, advice, note, w, late| {
 		cells = List.map(table_rows(bs), |b| { line: Cell(b), h: table_pitch, dy: 0.0 })
 		lines = List.map_with_index(List.map(BestsNote.lines_of(advice.ws, advice.gap, w), |rs| Str.join_with(List.map(rs, |r| r.text), " ")), |l, i| { line: Advice(l), h: note_pitch + (if (i == 0) advice_gap else 0.0), dy: if (i == 0) advice_gap else 0.0 })
-		noted = List.map(BestsNote.rows_at(note, w), |r| { line: Said(r), h: r.h, dy: 0.0 })
+		noted = List.map(BestsNote.rows_at(note, w, All), |r| { line: Said(r), h: r.h, dy: 0.0 })
 		rule = [{ line: Rule, h: rule_h, dy: rule_at }]
 		if (late) List.join([cells, rule, noted, lines]) else List.join([cells, lines, rule, noted])
 	}
@@ -1224,8 +1223,7 @@ Curve :: [].{
 			),
 		)
 		advice = List.map(s.advice, |l| fix(Scene.prose(l.text, note_size, muted), side.x + inset, l.y, Left, side))
-		# the note's runs, each in its face, at its place on its row
-		note = List.join(List.map(s.note, |n| List.map(n.row.texts, |t| fix({ text: t.text, size: t.size, color: t.color, face: t.face, prep: Fresh }, side.x + inset + t.x, n.y + t.dy, Left, side))))
+		note = BestsNote.texts(measure, s.note, side.x + inset, side)
 		hints = if (s.scroll.hinted and !(model.reloading)) [fix(Scene.data(counts_text(s.scroll), 10.0, faint), side.x + side.w - inset, side.y + 17.0, Right, side)] else []
 		List.join([head, legend, ticks, xs, cap, title, loading, heads, rows, advice, note, hints, points])
 	}
