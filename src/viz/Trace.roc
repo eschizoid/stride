@@ -306,7 +306,7 @@ Trace :: [].{
 		width = |s| measure(s, note_size, Prose)
 		lines = if (b.prose == "") [] else Wrap.to_width(b.prose, room, width)
 		last = (List.last(lines)) ?? ""
-		fits = last != "" and width("${last} ") + measure(b.cmd, cmd_size, Data) <= room
+		fits = last != "" and width(last) + space_w(measure) + measure(b.cmd, cmd_size, Data) <= room
 		plain = List.map(lines, |l| { bullet: Bool.False, prose: l, cmd: "" })
 		rows =
 			if b.cmd == "" {
@@ -363,7 +363,18 @@ Trace :: [].{
 	# where a row's command starts: after its words and a space, or at the
 	# words' own start on a row of its own
 	cmd_x : Scene.Measure, NoteRow -> F32
-	cmd_x = |measure, r| key_x0 + note_indent + (if (r.prose == "") 0.0 else measure("${r.prose} ", note_size, Prose))
+	cmd_x = |measure, r| key_x0 + note_indent + (if (r.prose == "") 0.0 else measure(r.prose, note_size, Prose) + space_w(measure))
+
+	# The gap between a bullet's words and its command: a space in the
+	# prose face at the note's size, measured between two letters since a
+	# measure may leave out a text's trailing space, and at least
+	# cmd_gap, since the window's measure of a space between letters can
+	# still come out narrower than the space the face draws.
+	space_w : Scene.Measure -> F32
+	space_w = |measure| F32.max(cmd_gap, measure("a a", note_size, Prose) - measure("aa", note_size, Prose))
+
+	cmd_gap : F32
+	cmd_gap = 6.0
 
 	note_room : Ui.Model, Scene.Measure -> F32
 	note_room = |model, measure| {
@@ -1161,12 +1172,10 @@ Trace :: [].{
 			x_min = g.left
 			x_max = g.left + g.pw
 			total_s = model.trace_dur
-			nlast = List.len(model.trace) - 1
 			# Segments carry SECONDS while the trace is downsampled samples, so
 			# both map through the session's own duration rather than through
-			# each other's index.
+			# each other's index (live_pieces).
 			sx = |sec| cam(model, g, sec / total_s)
-			tx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
 			# blocks clamp to the plot edges; one fully outside draws nothing
 			spans = List.keep_oks(
 				model.segs,
@@ -1192,7 +1201,7 @@ Trace :: [].{
 				} else {
 					[]
 				}
-			live = List.map(pieces(g, model.trace, tx), |pts| Line({ pts: Chart.clip(pts, x_min, x_max), role: line_role(model.trace_unit, sel_sport(model)), how: Straight }))
+			live = List.map(live_pieces(model, g), |pts| Line({ pts, role: line_role(model.trace_unit, sel_sport(model)), how: Straight }))
 			hr = if (hr_drawn(model)) hr_series(model, g) else if (wbal_drawn(model)) wbal_series(model, g) else []
 			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans })] else []
 			key = List.map(keys(model, measure), |k| if (k.dot) Dots({ pts: [key_dot_c(k)], size: Event, role: k.role }) else Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
@@ -1291,8 +1300,9 @@ Trace :: [].{
 	# While W' balance is drawn: "W' 7.8 kJ" in the muted ink over the
 	# dashed level at its right end, under it where the level is too near
 	# the plot's top, and "2.4 kJ left" in the bright ink beside the
-	# lowest point's dot, the engine's lowest balance (`min_j`), right of
-	# it where it fits and else left, below and else above.
+	# lowest point's dot, the engine's lowest balance (`min_j`), at the
+	# first spot low_spot finds clear of the power line; with none clear
+	# the dot is drawn alone.
 	wbal_texts : Ui.Model, Scene.Measure, Geom, Labels.Rect -> List(Labels.Label(Scene.Item))
 	wbal_texts = |model, measure, g, chart|
 		if wbal_drawn(model) {
@@ -1300,14 +1310,120 @@ Trace :: [].{
 			ly = Chart.y_at(s, box(g), model.trace_wbal.w_prime_kj)
 			right = g.left + g.pw - 8.0
 			full = Scene.kept(measure, Scene.data("W′ ${kj_text(model.trace_wbal.w_prime_kj)} kJ", key_size, Theme.ink_muted), [{ x: right, y: ly - key_size - 6.0, align: Right }, { x: right, y: ly + 6.0, align: Right }], 1, chart)
-			low = match wbal_low(model, g) {
-				Ok(p) => [Scene.kept(measure, Scene.data("${kj_text(model.trace_wbal.low_kj)} kJ left", key_size, Theme.ink), [{ x: p.x + 8.0, y: p.y + 4.0, align: Left }, { x: p.x - 8.0, y: p.y + 4.0, align: Right }, { x: p.x + 8.0, y: p.y - key_size - 4.0, align: Left }, { x: p.x - 8.0, y: p.y - key_size - 4.0, align: Right }], 1, chart)]
+			low = match low_spot(model, measure, g) {
+				Ok(a) => [Scene.kept(measure, Scene.data(low_text(model), key_size, Theme.ink), [a], 1, chart)]
 				Err(_) => []
 			}
 			List.prepend(low, full)
 		} else {
 			[]
 		}
+
+	low_text : Ui.Model -> Str
+	low_text = |model| "${kj_text(model.trace_wbal.low_kj)} kJ left"
+
+	# Where the lowest point's label goes: beside its dot, right of it and
+	# then left, just below it and then just above, then a row further
+	# away each way, until a spot inside the plot keeps the label's box,
+	# low_pad wider each way, off every drawn piece of the power line.
+	low_spot : Ui.Model, Scene.Measure, Geom -> Try(Scene.Anchor, [NoRoom])
+	low_spot = |model, measure, g|
+		match wbal_low(model, g) {
+			Err(_) => Err(NoRoom)
+			Ok(p) => {
+				w = measure(low_text(model), key_size, Data)
+				line = live_pieces(model, g)
+				rows = (F32.round_to_u64_try(g.ph / low_step) ?? 0) + 1
+				spots = List.join_map(
+					List.map_with_index(List.repeat({}, rows), |_u, k| U64.to_f32(k) * low_step),
+					|d| [
+						{ x: p.x + 8.0, y: p.y + 4.0 + d, align: Left },
+						{ x: p.x - 8.0, y: p.y + 4.0 + d, align: Right },
+						{ x: p.x + 8.0, y: p.y - key_size - 4.0 - d, align: Left },
+						{ x: p.x - 8.0, y: p.y - key_size - 4.0 - d, align: Right },
+					],
+				)
+				clear = |a| {
+					b = anchor_box(a, w)
+					inside = b.x >= g.left and b.x + b.w <= g.left + g.pw and b.y >= g.top and b.y + b.h <= g.top + g.ph
+					inside and !(line_crosses(line, pad_box(b, low_pad)))
+				}
+				(List.first(List.keep_if(spots, clear))).map_err(|_| NoRoom)
+			}
+		}
+
+	low_step : F32
+	low_step = 16.0
+
+	low_pad : F32
+	low_pad = 2.0
+
+	# a label's box from its anchor, `w` wide and key_size high
+	anchor_box : Scene.Anchor, F32 -> Labels.Rect
+	anchor_box = |a, w|
+		match a.align {
+			Left => { x: a.x, y: a.y, w, h: key_size }
+			Center => { x: a.x - w / 2.0, y: a.y, w, h: key_size }
+			Right => { x: a.x - w, y: a.y, w, h: key_size }
+		}
+
+	pad_box : Labels.Rect, F32 -> Labels.Rect
+	pad_box = |b, d| { x: b.x - d, y: b.y - d, w: b.w + 2.0 * d, h: b.h + 2.0 * d }
+
+	# the power line as drawn: each piece of the primary trace on the
+	# trace's camera, clipped to the plot
+	live_pieces : Ui.Model, Geom -> List(List(Labels.Pt))
+	live_pieces = |model, g| {
+		nlast = List.len(model.trace) - 1
+		tx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
+		List.map(pieces(g, model.trace, tx), |pts| Chart.clip(pts, g.left, g.left + g.pw))
+	}
+
+	# whether any segment of the pieces touches a box, a piece of one point
+	# by that point
+	line_crosses : List(List(Labels.Pt)), Labels.Rect -> Bool
+	line_crosses = |line, b|
+		List.any(
+			line,
+			|pts|
+				if List.len(pts) == 1 {
+					List.any(pts, |q| seg_hits(q, q, b))
+				} else {
+					List.any(List.map2(List.drop_last(pts, 1), List.drop_first(pts, 1), |a, c| { a, c }), |s| seg_hits(s.a, s.c, b))
+				},
+		)
+
+	# whether the segment from a to c touches a box, by clipping it to the
+	# box's four edges (Liang and Barsky)
+	seg_hits : Labels.Pt, Labels.Pt, Labels.Rect -> Bool
+	seg_hits = |a, c, b| {
+		dx = c.x - a.x
+		dy = c.y - a.y
+		edges = [{ p: 0.0 - dx, q: a.x - b.x }, { p: dx, q: b.x + b.w - a.x }, { p: 0.0 - dy, q: a.y - b.y }, { p: dy, q: b.y + b.h - a.y }]
+		walked = List.fold(
+			edges,
+			Ok({ lo: 0.0, hi: 1.0 }),
+			|acc, e|
+				match acc {
+					Err(_) => acc
+					Ok(t) =>
+						if e.p == 0.0 {
+							if (e.q < 0.0) Err(Outside) else acc
+						} else {
+							u = e.q / e.p
+							if e.p < 0.0 {
+								if (u > t.hi) Err(Outside) else Ok({ ..t, lo: F32.max(t.lo, u) })
+							} else {
+								if (u < t.lo) Err(Outside) else Ok({ ..t, hi: F32.min(t.hi, u) })
+							}
+						}
+				},
+		)
+		match walked {
+			Ok(_) => Bool.True
+			Err(_) => Bool.False
+		}
+	}
 
 	# the bullets' dots, in the faint ink, one at each bullet's first row
 	note_dots : Ui.Model, Scene.Measure -> List(Chart.Series)

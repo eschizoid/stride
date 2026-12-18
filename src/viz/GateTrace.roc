@@ -484,6 +484,49 @@ expect {
 	List.len(firsts) == 2 and List.len(rows) <= 6 and Str.starts_with((List.first(rows)).map_ok(|r| r.prose) ?? "", "Fewer than two")
 }
 
+# The lowest point's label never sits on the power line: in every W'
+# fixture at every size and in both faces, the label's box keeps off every
+# drawn piece of power, and at home it is drawn. A power line that runs
+# from zero to its peak at every sample leaves no clear spot near the dot,
+# so the dot is drawn without its label.
+expect {
+	label_clear = |m, measure| {
+		g = Trace.geom(m, measure)
+		line = Trace.live_pieces(m, g)
+		List.all(List.keep_if(Trace.scene(m, measure), |p| Str.ends_with(p.item.text, " kJ left")), |p| !(Trace.line_crosses(line, p.box)))
+	}
+	wbal = List.keep_if(GateTrace.trace_models, |f| Str.contains(f.name, "W′ balance"))
+	home = { ..layer_model(0, 0), layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True } }
+	zigzag = { ..home, trace: List.map_with_index(List.repeat({}, 800), |_u, i| if (i % 2 == 0) 0.0 else 300.0) }
+	labelled = |m| List.any(Trace.scene(m, GateKit.measure), |p| Str.ends_with(p.item.text, " kJ left"))
+	!(List.is_empty(wbal))
+		and List.all(wbal, |f| label_clear(f.model, GateKit.measure) and label_clear(f.model, GateKit.builtin_measure))
+		and labelled(home) and label_clear(home, GateKit.measure)
+		and label_clear(zigzag, GateKit.measure) and !(labelled(zigzag)) and Trace.wbal_low(zigzag, Trace.geom(zigzag, GateKit.measure)).is_ok()
+}
+
+# a segment touches a box when it crosses it, ends in it or runs along
+# its edge, and not when it passes beside it
+expect {
+	b = { x: 10.0, y: 10.0, w: 20.0, h: 10.0 }
+	Trace.seg_hits({ x: 0.0, y: 15.0 }, { x: 40.0, y: 15.0 }, b)
+		and Trace.seg_hits({ x: 15.0, y: 0.0 }, { x: 15.0, y: 12.0 }, b)
+		and Trace.seg_hits({ x: 0.0, y: 10.0 }, { x: 40.0, y: 10.0 }, b)
+		and !(Trace.seg_hits({ x: 0.0, y: 5.0 }, { x: 40.0, y: 5.0 }, b))
+		and !(Trace.seg_hits({ x: 0.0, y: 0.0 }, { x: 9.0, y: 30.0 }, b))
+}
+
+# A command after a bullet's words starts one space past them, even under
+# a measure that leaves out a text's trailing space
+expect {
+	trimmed = |s, size, face| GateKit.measure(Str.trim_end(s), size, face)
+	r = { bullet: Bool.False, prose: "would set one that does,", cmd: "stride test <id> cp3-12" }
+	ends = Trace.key_x0 + Trace.note_indent + trimmed(r.prose, Trace.note_size, Prose)
+	gap = Trace.cmd_x(trimmed, r) - ends
+	space = F32.max(Trace.cmd_gap, trimmed("a a", Trace.note_size, Prose) - trimmed("aa", Trace.note_size, Prose))
+	gap >= Trace.cmd_gap and (gap - space).abs() < 0.01
+}
+
 series_kind : Chart.Series -> Str
 series_kind = |s|
 	match s {
