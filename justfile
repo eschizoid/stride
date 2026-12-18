@@ -349,7 +349,7 @@ schema-check: build
 # the main one, BAD_STREAM_PORT, WX_PORT and so on).
 #
 # Every driver run's output is kept together and handed to tools/e2e-checks.sh
-# at the end, which fails when a check the drivers declare in tests/e2e.roc
+# at the end, which fails when a check the drivers declare in tests/
 # reported fewer times than the source says it runs, and tools/test-baseline.sh
 # then holds the declared count against the base branch.
 e2e-sync: build
@@ -509,9 +509,9 @@ summary: build
 # sync + analyze + summary in one go
 up: sync analyze summary
 
-# ── e2e test suite (native Roc: tests/e2e.roc — sandboxed HOME, no network) ──
+# ── e2e test suite (native Roc: tests/e2e.roc and its modules — sandboxed HOME, no network) ──
 # The suite's output goes to tools/e2e-checks.sh, which fails when a check the
-# offline driver declares in tests/e2e.roc reported fewer times than the source
+# offline driver declares in tests/ reported fewer times than the source
 # says it runs, and tools/test-baseline.sh then holds the declared count against
 # the base branch.
 e2e: _roc-pin

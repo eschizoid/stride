@@ -67,9 +67,9 @@ just fmt       # roc fmt over src/ and tests/
 - **Toolchain:** the Roc release named by the `roc-release` default in
   `.github/actions/setup-roc/action.yml` is the one compiler pin for both apps;
   `tools/pin-check.sh` holds every copy to it. basic-cli 0.28 for the engine,
-  basic-webserver 0.22 for `tests/e2e.roc`, roc-ray for the window, builtin JSON. Every
-  recipe that runs roc first runs `tools/roc-version-check.sh`, which names the fix when
-  the PATH's `roc` is not the pin; `ROC=` and `ROC_VIZ=` name an explicit one.
+  basic-webserver 0.22 for the e2e harness in `tests/`, roc-ray for the window, builtin
+  JSON. Every recipe that runs roc first runs `tools/roc-version-check.sh`, which names
+  the fix when the PATH's `roc` is not the pin; `ROC=` and `ROC_VIZ=` name an explicit one.
 - **Prerequisites:** `just`, `jq`, `sqlite3`, `gh`, the pinned Roc, and for `term/` the
   Zig release `term/build.zig.zon` pins.
 - **Build with `--opt=dev`** (seconds rather than minutes). `just build`, CI and the
@@ -86,7 +86,7 @@ checks, what it cannot see, and how to move its pins on purpose. The test and de
 gates keep no count to edit. Each compares what the source declares with what ran:
 `tools/expects-ran.sh` (through `just test` and `tools/roc-viz.sh`) matches every
 expect against the runner's per-test report, `tools/e2e-checks.sh` every check in
-`tests/e2e.roc` against the reports its drivers print, and `tools/blob-safety.sh`
+`tests/` against the reports its drivers print, and `tools/blob-safety.sh`
 every decode against what its scan read. `tools/test-baseline.sh` then holds the
 declared counts against the base branch: adding a test or a decode edits no file,
 and removing one fails unless the branch's commits (merges left out) state it in a line
@@ -100,8 +100,8 @@ script's header; a squash merge keeps those lines in its body.
 | `roc test` | `just test` | every pure expect, then a fresh build and the offline e2e | no |
 | `tools/expects-ran.sh` | `just test` (through `tools/engine-tests.sh`), `just viz-test` | every expect an engine module or the window declares is one the runner reports passing | no |
 | `tools/test-baseline.sh` | `just test`, `just e2e`, `just viz-test`, `just blob-safety` | the declared tests and decodes are no fewer than the base's, except by what `Removes-tests:` lines state, per kind and count | no |
-| `tests/e2e.roc` | `just e2e`, `just e2e-sync` | the offline suite; the drivers against loopback mocks | no |
-| `tools/e2e-checks.sh` | `just e2e`, `just e2e-sync` | every check `tests/e2e.roc` declares reported passing as many times as the source runs it | no |
+| `tests/e2e.roc` and its modules | `just e2e`, `just e2e-sync` | the offline suite; the drivers against loopback mocks | no |
+| `tools/e2e-checks.sh` | `just e2e`, `just e2e-sync` | every check the modules in `tests/` declare reported passing as many times as the source runs it; a name defined once across them, and no call qualified by its module | no |
 | `roc fmt --check` | `just fmt-check` | every `.roc` file is in formatter form | no |
 | `tools/skill-shapes.sh` | `just skill-shapes` | the skill's payload keys (SKILL.md and its references) against `schemas/v3/` | no |
 | `tools/blob-safety.sh` | `just blob-safety` | every TEXT decode is one the scan reads, and is projected through `CAST(... AS TEXT)` | no |
@@ -115,7 +115,7 @@ script's header; a squash merge keeps those lines in its body.
 | `tools/issue-claims.sh` | `just issue-claims` | no comment or doc calls a closed issue open | **yes** |
 | `tools/layer-check.sh` | `just layer-check` | every import points down its layer; viz stays behind the database | no |
 | `tools/platform-check.sh` | `just platform-check` | no file outside the Platform modules and the helper's system files names or branches on an operating system | no |
-| `tools/module-size.sh` | `just module-size` | no module under `src/` is longer than the line budget the script sets | no |
+| `tools/module-size.sh` | `just module-size` | no module under `src/` or `tests/` is longer than the line budget the script sets | no |
 | `tools/roc-viz.sh` | `just viz-check`, `just viz-test` | the window type-checks, and every expect the source declares is one the runner reports passing | no |
 | `tools/viz-bus.sh` | `just viz-bus` | the real window, headless, honours its bus | no |
 | `tools/viz-pane.sh` | `just viz-pane` | every view keeps off the divider beside the open coach panel at two splits and the text size it has with the panel closed, and the map centres its routes | no |
@@ -152,7 +152,7 @@ Tools you run:
 | `src/strength/` | one strength-set adapter per source (ADR 0018) | `parse` and `unread` under `Adapter.roc`'s contract, a row in `src/cli/Strength.roc`'s ordered table, and a real `sample` pinned by its own expect |
 | `src/viz/` | the window (docs/viz.md): each view's queries beside their decoders in its `Db<View>` module (shared helpers in `DbKit`, the names the rest of the window reads in `Db`), its fixtures and expects in its `Gate<View>` module (shared athletes and judges in `GateKit`), and its frame's input and update in its `Update<View>` module (`UpdateCoach` for the coach panel), which `main.roc` wires: it folds the tasks' answers in, runs each step and spawns the tasks a step asks for | an entry in `Gate.sources` in `src/viz/Gate.roc` (the `Gate` modules excepted); a new importer of the coach terminal's modules or of `Pane` moves the coach rule in `tools/layer-check.sh` |
 | `term/` | stride-term, the coach panel's Zig helper (ADR 0027); `term/src/protocol.zig` is the one source of every value both sides share | nothing in Roc; it is reached over loopback HTTP, never imported |
-| `tests/e2e.roc` | the e2e harness, one binary in several roles; its header lists the roles and seams | |
+| `tests/` | the e2e harness, one binary in several roles: `e2e.roc` is its entry, whose header lists the roles and seams; each role is a module beside it (`E2eOffline`, `E2eSync`, `E2eStops`, `E2eWeather`, `E2eMock`), the offline suite's checks are one `E2e<Group>` module per command group, and `E2eKit` holds what they share | a check goes in its group's module; a new group is a call in `run_scenarios!` (`E2eOffline`); modules call each other through `import ... exposing [...]`, never qualified, and define each name once across `tests/` (`tools/e2e-checks.sh`) |
 
 `tools/layer-check.sh` fails on a `.roc` file anywhere else. The engine's layers and
 why: ADR 0001, ADR 0016. Write logic as a pure function with expects first, then a
@@ -260,7 +260,7 @@ A mockup or design starts from docs/design.md and the tokens, never from memory.
 - **Prove a test before trusting it**: revert the fix, watch it fail, restore. The e2e
   harness stops at the first failing check, so revert one fix at a time.
 - **Sync decode and bind changes are verified against real Strava data**; the mock's
-  strings cannot reach heap-string paths (`tests/e2e.roc` header).
+  strings cannot reach heap-string paths (the header of `tests/e2e.roc`).
 - **Output:** table padding is display width; emit single-width glyphs only. Human
   output is numbers in tables, meaning in legends and a verdict line; the CLI draws no
   graphs (the window does).

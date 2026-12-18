@@ -33,7 +33,7 @@
 # Each is filled through `stride sync` against a Strava that serves the
 # shape, then `stride strength import` for the lifting logs and `stride
 # rate` for the ratings, then `stride analyze`. The Strava is the e2e
-# mock (tests/e2e.roc, E2E_MODE=mock) on a loopback port, answering from
+# mock (tests/E2eMock.roc, E2E_MODE=mock) on a loopback port, answering from
 # files this script writes (E2E_FIXTURE_DIR): the activity list's pages,
 # each activity's streams, a swim's laps, the route of a session whose
 # streams hold positions, the detail of each activity the shape gave a

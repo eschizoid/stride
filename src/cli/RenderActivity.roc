@@ -245,7 +245,7 @@ RenderActivity :: [].{
 	# say "over 60 days" with the comparison still at `> 90` and the whole suite
 	# stayed green. Deriving both from this constant makes the drift impossible rather
 	# than merely detectable. The inclusivity — `>`, so exactly 90 is NOT a break — is
-	# pinned in `tests/e2e.roc`, because a constant cannot express it. Comments across
+	# pinned in `tests/E2eProgress.roc`, because a constant cannot express it. Comments across
 	# the repo quote the literal 90 as history; only the operator and the legend
 	# follow this constant, so moving the number means reading those too.
 	gap_days : I64

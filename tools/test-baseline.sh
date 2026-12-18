@@ -14,7 +14,7 @@
 #   `tools/expects-ran.sh scope-viz`;
 # - engine-expects, engine-asserts: the same in `tools/expects-ran.sh
 #   scope-engine`, the modules tools/engine-tests.sh runs;
-# - e2e-reports: the reports tests/e2e.roc declares with each driver run once,
+# - e2e-reports: the reports the e2e harness in tests/ declares with each driver run once,
 #   `tools/e2e-checks.sh count`;
 # - blob-decodes: the TEXT decodes the source declares, `tools/blob-safety.sh
 #   count`.

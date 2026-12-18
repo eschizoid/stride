@@ -1,9 +1,19 @@
 #!/usr/bin/env sh
-# e2e-checks: every check tests/e2e.roc declares for a set of drivers reported
+# e2e-checks: every check the e2e harness declares for a set of drivers reported
 # passing as many times as the source says it runs.
 #
 # Usage: sh tools/e2e-checks.sh offline|sync LOG...
 #        sh tools/e2e-checks.sh count
+#
+# The source is every .roc file in tests/, read as one text: the entry module
+# tests/e2e.roc, which holds `program` and `init!`, and the modules beside it.
+# A module's definitions sit one tab inside its `Name :: [].{ ... }` block, and
+# the scan reads each line of the block one tab shallower, so a definition reads
+# the same in a module as at the top of the entry. The modules call each other's
+# definitions unqualified, through `import ... exposing [...]`, and an import
+# line is no call. So a top-level name is defined once across tests/, and a
+# definition is never named through its module (`E2eKit.sh!`); the scan fails
+# on either, since it would misattribute the calls.
 #
 # The DECLARED side is read from the source. A check is a `check!(` or
 # `check_near!(` call whose first argument is a string literal; its name becomes
@@ -63,14 +73,25 @@ for log in "$@"; do
   [ -r "$log" ] || { echo "e2e-checks: cannot read $log" >&2; exit 2; }
 done
 
-awk -v set_name="$set_name" -v src=tests/e2e.roc '
+# the entry first, then every module beside it
+[ -r tests/e2e.roc ] || { echo "e2e-checks: cannot read tests/e2e.roc" >&2; exit 2; }
+srcs=tests/e2e.roc
+for f in tests/*.roc; do
+  [ "$f" = tests/e2e.roc ] || srcs="$srcs $f"
+done
+
+# shellcheck disable=SC2086
+awk -v set_name="$set_name" -v srcs="$srcs" -v src="tests/*.roc" '
 # W marks an interpolation in a pattern: a control character no check name holds.
-BEGIN { W = "\037"; top = ""; depth = 0; pending = 0; run = 1 }
+BEGIN {
+  W = "\037"; top = ""; depth = 0; pending = 0; run = 1
+  n = split(srcs, sl, " "); for (k = 1; k <= n; k++) issrc[sl[k]] = 1
+}
 
 function indent(s,    n) { n = 0; while (substr(s, n + 1, 1) == "\t") n++; return n }
 
 # ── the RAN side: every passing check line from the logs, split into runs ──
-FILENAME != src {
+!(FILENAME in issrc) {
   if (substr($0, 1, 7) == "  ok   ") {
     name = substr($0, 8); ran[++nran] = name
     if (((run, name) in inrun) && !(name in dupseen)) { dupseen[name] = 1; dup[++ndup] = name }
@@ -80,8 +101,17 @@ FILENAME != src {
 }
 
 # ── the DECLARED side ──
+# the block of a module opens and closes at the margin; the lines inside it are read
+# one tab shallower
+FNR == 1 { inblock = 0 }
+/^[A-Z][A-Za-z0-9_]* :: \[\]\.\{ *$/ {
+  m = $0; sub(/ ::.*/, "", m); module[m] = 1
+  inblock = 1; top = ""; depth = 0; next
+}
+inblock && /^\} *$/ { inblock = 0; top = ""; depth = 0; next }
 {
   line = $0
+  if (inblock) sub(/^\t/, "", line)
   ind = indent(line)
   blank = (line ~ /^[ \t]*$/)
   comment = (line ~ /^[ \t]*#/)
@@ -92,7 +122,9 @@ FILENAME != src {
   }
   # a top-level definition starts; any closure stack ends
   if (line ~ /^[a-z_][a-z0-9_]*!? = /) {
-    top = line; sub(/ = .*/, "", top); defined[top] = FNR; depth = 0
+    top = line; sub(/ = .*/, "", top)
+    if (top in at) bad[++nbad] = FILENAME ":" FNR " (" top "): defined again, after " at[top] "; a name is defined once across tests/"
+    defined[top] = FNR; at[top] = FILENAME ":" FNR; depth = 0
     base[top] = 1
   } else if (line ~ /^[A-Za-z_]/) {
     top = ""; depth = 0
@@ -112,6 +144,14 @@ FILENAME != src {
     base[stack[depth]] = ind + (line ~ /^\t+\{ *$/ ? 1 : 0)
   }
   if (comment) next
+  # every `Name.member` this line holds, kept to hold against the modules
+  s = line
+  while (match(s, /[A-Z][A-Za-z0-9_]*\.[a-z_]/)) {
+    before = RSTART > 1 ? substr(s, RSTART - 1, 1) : ""
+    q = substr(s, RSTART, RLENGTH - 2)
+    s = substr(s, RSTART + RLENGTH)
+    if (before !~ /[A-Za-z0-9_.]/) { nq++; q_mod[nq] = q; q_at[nq] = FILENAME ":" FNR }
+  }
   # who runs this line, and whether every run of it reaches the line
   if (one != "") { owner = one; uncond = 1 }
   else {
@@ -144,8 +184,8 @@ FILENAME != src {
     s = rest
     if (before ~ /[A-Za-z0-9_.]/) continue
     t = rest; sub(/^[ \t]+/, "", t)
-    if (t == "") { pending = 1; pend_line = FNR; pend_def = owner; pend_uncond = uncond; continue }
-    site(FNR, owner, uncond, t)
+    if (t == "") { pending = 1; pend_line = FILENAME ":" FNR; pend_def = owner; pend_uncond = uncond; continue }
+    site(FILENAME ":" FNR, owner, uncond, t)
   }
   # the banner a driver ends on
   if (top ~ /^run_[a-z_]*!$/ && match(line, /Stdout\.line!\("[^"]*CHECKS PASS"\)/))
@@ -249,6 +289,8 @@ function runs(d,    total, c) {
 }
 
 END {
+  for (k = 1; k <= nq; k++)
+    if (q_mod[k] in module) bad[++nbad] = q_at[k] ": names a definition through its module " q_mod[k] "; import it with exposing, since the scan reads no qualified call"
   for (e in entries) reach(e)
   for (d in mark) live[d] = 1
   for (d in mark) delete mark[d]
@@ -261,9 +303,9 @@ END {
     if (set_name != "count" && (set_name == "offline") != (dr == "run_all!")) continue
     isdriver[dr] = 1; ndrivers++; reach(dr)
     if (set_name == "count") { drv_runs[dr] = 1; continue }
-    if (!(dr in banner_of)) { bad[++nbad] = defined[dr] " (" dr "): this driver prints no `... CHECKS PASS` banner, so its runs cannot be counted"; continue }
+    if (!(dr in banner_of)) { bad[++nbad] = at[dr] " (" dr "): this driver prints no `... CHECKS PASS` banner, so its runs cannot be counted"; continue }
     drv_runs[dr] = banners[banner_of[dr]] + 0
-    if (drv_runs[dr] == 0) bad[++nbad] = defined[dr] " (" dr "): the logs hold no run of this driver (no \"" banner_of[dr] "\" line)"
+    if (drv_runs[dr] == 0) bad[++nbad] = at[dr] " (" dr "): the logs hold no run of this driver (no \"" banner_of[dr] "\" line)"
   }
   if (ndrivers == 0) { print "e2e-checks: init! dispatches to no " set_name " driver in " src; exit 1 }
 
@@ -280,7 +322,7 @@ END {
     if (index(p, W)) wild[p] = 1
   }
   if (set_name == "count") {
-    if (nbad > 0) { for (i = 1; i <= nbad; i++) print "e2e-checks: " src ":" bad[i] > "/dev/stderr"; exit 1 }
+    if (nbad > 0) { for (i = 1; i <= nbad; i++) print "e2e-checks: " bad[i] > "/dev/stderr"; exit 1 }
     print declared + 0; exit 0
   }
 
@@ -290,14 +332,14 @@ END {
     if (nm in want) { hit = nm; nhit = 1 }
     for (p in wild) if (matches(nm, p)) { nhit++; if (hit == "") hit = p; else other = p }
     if (nhit == 1) have[hit]++
-    else if (nhit == 0) bad[++nbad] = " a report no declared check matches, so the source scan misread: \"" nm "\""
+    else if (nhit == 0) bad[++nbad] = src ": a report no declared check matches, so the source scan misread: \"" nm "\""
     else if (!((hit, other) in ambiguous)) {
       ambiguous[hit, other] = 1
       a = hit; gsub(W, "*", a); o = other; gsub(W, "*", o)
       bad[++nbad] = substr(lines[hit], 2) " and" lines[other] ": \"" a "\" and \"" o "\" both match the report \"" nm "\"; rename one so each report names its check"
     }
   }
-  for (k = 1; k <= ndup; k++) bad[++nbad] = " one driver run reported \"" dup[k] "\" twice; name each case so every report is its own"
+  for (k = 1; k <= ndup; k++) bad[++nbad] = src ": one driver run reported \"" dup[k] "\" twice; name each case so every report is its own"
   for (p in want) {
     if ((have[p] + 0) < want[p]) {
       shown = p; gsub(W, "*", shown)
@@ -306,10 +348,10 @@ END {
   }
   if (nbad > 0) {
     print "e2e-checks: " nbad " problem(s) with the checks " src " declares for the " set_name " drivers:"
-    for (i = 1; i <= nbad; i++) print "  " src ":" bad[i]
+    for (i = 1; i <= nbad; i++) print "  " bad[i]
     exit 1
   }
   if (declared == 0) { print "e2e-checks: the " set_name " drivers declare no checks in " src "; the scan read nothing"; exit 1 }
   print "e2e-checks: all " declared " reports the " set_name " drivers declare came in (" nran " passing reports)"
 }
-' tests/e2e.roc "$@"
+' $srcs "$@"
