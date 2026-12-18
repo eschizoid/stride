@@ -398,7 +398,7 @@ rather than at head, because pre-1.0 there was no published consumer for a paral
 serve, and the 1.x promise is the new directory plus the bump rather than an archive at
 head.
 
-Error codes are additive in 1.x. The vocabulary is published, and `tests/e2e.roc` diffs the
+Error codes are additive in 1.x. The vocabulary is published, and `tests/E2eAnalyze.roc` diffs the
 enum against the codes the source emits, so the two cannot silently disagree. Note what the
 diff does not enforce. It asserts set equality, so deleting a code from the source and the
 enum together passes green. Additivity was a promise this document made with nothing

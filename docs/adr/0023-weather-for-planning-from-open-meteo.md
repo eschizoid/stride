@@ -305,7 +305,7 @@ The engine's own shape constrains the rest:
    response decoder are pure and pinned by expects on a sample response; the `weather`
    command and `weather place`; the sync step; the `plan`, `sync` and `doctor` fields;
    `schemas/v3/weather.json` and the added keys; `docs/commands.md`; SKILL.md and
-   `tools/skill-shapes.pins`. The e2e seam: the mock in `tests/e2e.roc` serves
+   `tools/skill-shapes.pins`. The e2e seam: the mock in `tests/E2eMock.roc` serves
    `/v1/forecast` and `/v1/search`, selected by `E2E_*` flags into a good answer with a
    `null` element, a 400 with a reason, an undecodable body and a geocoding miss, plus
    a loopback port nothing listens on for the unreachable case. The offline suite sets

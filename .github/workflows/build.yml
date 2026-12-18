@@ -128,7 +128,7 @@ jobs:
   # The two e2e suites, each in its own job, build the real binary and run
   # against it with a sandboxed HOME and no network. Neither reads what the
   # other writes, so they run side by side, and each recipe ends by matching
-  # the checks its drivers declare in tests/e2e.roc against the checks they
+  # the checks its drivers declare in tests/ against the checks they
   # reported passing (tools/e2e-checks.sh). Each builds the command it tests
   # and reads nothing another job makes, so both start with the run and wait
   # on no other job; a failure in check-and-test still fails the run. They
@@ -138,7 +138,7 @@ jobs:
   # viz-link-windows runs on the command it builds there: the home rule and
   # the timezone offset read.
   #
-  # The offline suite: tests/e2e.roc's run_all against the built binary.
+  # The offline suite: run_all (tests/E2eOffline.roc) against the built binary.
   e2e:
     runs-on: macos-latest
     steps:

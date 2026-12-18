@@ -44,7 +44,7 @@ Config :: [].{
 	# never been read from config.
 	# Hoisted out of `known_key` so it can be ENUMERATED: `config unset` writes one
 	# sentence per key, and a membership typed from memory drifts from the routed
-	# branches. `tests/e2e.roc` walks this list and asserts every member reaches a
+	# branches. `tests/E2eSetup.roc` walks this list and asserts every member reaches a
 	# routed branch.
 	plain_keys : List(Str)
 	plain_keys = [
