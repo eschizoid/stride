@@ -2523,4 +2523,32 @@ E2eAnalyze :: [].{
 		check!("...until an analyze that can write recomputes them", strjq!(ctx, ["analyze"], ".data.computed") == "3")?
 		Ok({})
 	}
+
+	# ── the fill reaches a swim: a swim with a distance and nothing else the
+	# ladder reads, no heart rate, rating, relative effort or threshold pace,
+	# fills from the athlete's own median for swimming once five measured swims
+	# started in the 90 days before it (ADR 0003). The measured swims score
+	# their relative effort over an hour each, so each one's load per hour is
+	# its relative effort; their median is 30.
+	b_pace_fill! : Ctx => Try({}, _)
+	b_pace_fill! = |ctx| {
+		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,relative_effort) VALUES (6941,'Swim Ten','Swim','2017-03-01T07:00:00Z',3600,3000,10),(6942,'Swim Twenty','Swim','2017-03-08T07:00:00Z',3600,3000,20),(6943,'Swim Thirty','Swim','2017-03-15T07:00:00Z',3600,3000,30),(6944,'Swim Forty','Swim','2017-03-22T07:00:00Z',3600,3000,40);")
+		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (6946,'Strapless Swim','Swim','2017-04-05T07:00:00Z',2400,2000);")
+		_ = stride!(ctx.bin, ctx.home, ["analyze"])
+		fill! = |{}| Str.trim(sql!(ctx.db, "SELECT load_model || '/' || printf('%.2f', COALESCE(tss, 0)) FROM activity_metrics WHERE activity_id = 6946;"))
+		four = fill!({})
+		why4 = strjq!(ctx, ["activity", "6946"], ".data.unscored_reason")
+		check!("four measured swims leave a strapless swim with no threshold pace unscored, for want of measured swims to fill from (${four}, ${why4})", four == "none/0.00" and why4 == "too_few_measured")?
+		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,relative_effort) VALUES (6945,'Swim Fifty','Swim','2017-03-29T07:00:00Z',3600,3000,50);")
+		_ = stride!(ctx.bin, ctx.home, ["analyze"])
+		five = fill!({})
+		check!("a fifth measured swim fills it at the median per hour times its 40 minutes (${five})", five == "imputed/20.00")?
+		human = stride_human!(ctx.bin, ctx.home, ["activity", "6946"])
+		check!("...and activity calls its load an estimate and names the rating and the css test that score it instead", Str.contains(human, "estimated: ") and Str.contains(human, "`stride rate 6946 <1-10>`") and Str.contains(human, "`stride test 6946 css`"))?
+		named = strjq!(ctx, ["doctor"], "[.data.areas[] | select(.area == \"SCORING\") | .items[] | select(.reason_code == \"imputed\") | .next] | join(\"\")")
+		check!("...and doctor's SCORING names the estimated sessions and the css test for a swim", Str.contains(named, "`stride test <id> css`"))?
+		_ = sql!(ctx.db, "DELETE FROM activities WHERE id BETWEEN 6941 AND 6946; DELETE FROM activity_metrics WHERE activity_id BETWEEN 6941 AND 6946;")
+		_ = stride!(ctx.bin, ctx.home, ["analyze"])
+		Ok({})
+	}
 }

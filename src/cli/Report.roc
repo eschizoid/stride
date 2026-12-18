@@ -79,7 +79,7 @@ Report :: [].{
 		})
 
 	# zone + TSS totals for activities on/after a cutoff date
-	zone_sum! : Str, Str => Try({ z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, tss : F64, measured : F64, easy : I64, moderate : I64, hard : I64, sessions : I64, moving_time : I64, distance_m : F64, hr_streams : I64, intensity_streams : I64, unscored : I64 }, _)
+	zone_sum! : Str, Str => Try({ z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, tss : F64, measured : F64, easy : I64, moderate : I64, hard : I64, sessions : I64, moving_time : I64, distance_m : F64, hr_streams : I64, intensity_streams : I64, unscored : I64, imputed : I64, imputed_tss : F64 }, _)
 	zone_sum! = |path, cutoff|
 		Sql.query!({
 			path: Path.utf8(path),
@@ -98,7 +98,10 @@ Report :: [].{
 				\\       CAST(COALESCE(SUM(a.distance),0) AS REAL) AS distance_m,
 				\\       COALESCE(SUM(CASE WHEN s.raw_json LIKE '%"heartrate"%' THEN 1 ELSE 0 END),0) AS hr_streams,
 				\\       COALESCE(SUM(CASE WHEN s.raw_json LIKE '%"heartrate"%' OR s.raw_json LIKE '%"watts"%' OR s.raw_json LIKE '%"distance"%' THEN 1 ELSE 0 END),0) AS intensity_streams,
-				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored
+				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored,
+				\\       -- the sessions the fill estimated (Scoring.fill_load) and their load
+				\\       COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 1 ELSE 0 END),0) AS imputed,
+				\\       CAST(COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN m.tss ELSE 0 END),0) AS REAL) AS imputed_tss
 				\\FROM activities a
 				\\LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
@@ -123,7 +126,9 @@ Report :: [].{
 				hr_streams = Sql.i64("hr_streams")(cols)(stmt)?
 				intensity_streams = Sql.i64("intensity_streams")(cols)(stmt)?
 				unscored = Sql.i64("unscored")(cols)(stmt)?
-				Ok({ z1, z2, z3, z4, z5, tss, measured, easy, moderate, hard, sessions, moving_time, distance_m, hr_streams, intensity_streams, unscored })
+				imputed = Sql.i64("imputed")(cols)(stmt)?
+				imputed_tss = Sql.f64("imputed_tss")(cols)(stmt)?
+				Ok({ z1, z2, z3, z4, z5, tss, measured, easy, moderate, hard, sessions, moving_time, distance_m, hr_streams, intensity_streams, unscored, imputed, imputed_tss })
 			},
 		})
 
@@ -992,6 +997,7 @@ Report :: [].{
 				\\       COALESCE(SUM(a.moving_time),0) AS moving_time, CAST(COALESCE(SUM(a.distance),0) AS REAL) AS distance_m,
 				\\       COALESCE(MAX(substr(CAST(a.start_local AS TEXT), 1, 10)), '') AS last_date,
 				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored_sessions,
+				\\       COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 1 ELSE 0 END),0) AS imputed_sessions,
 				\\       COALESCE(CAST(MAX(${Thresholds.unscored_reason_sql("a", "m")}) AS TEXT), '') AS unscored_reason
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE a.start_local >= :cutoff
@@ -1009,7 +1015,8 @@ Report :: [].{
 				last_date = Sql.str("last_date")(cols)(stmt)?
 				unscored_sessions = Sql.i64("unscored_sessions")(cols)(stmt)?
 				unscored_reason = Sql.str("unscored_reason")(cols)(stmt)?
-				Ok({ sport, sessions, tss, moving_time, distance_m, last_date, unscored_sessions, unscored_reason })
+				imputed_sessions = Sql.i64("imputed_sessions")(cols)(stmt)?
+				Ok({ sport, sessions, tss, moving_time, distance_m, last_date, unscored_sessions, unscored_reason, imputed_sessions })
 			},
 		})?
 
@@ -1333,6 +1340,8 @@ Report :: [].{
 				hard_pct: sh7.hard,
 				sessions: zsum7.sessions,
 				unscored_sessions: zsum7.unscored,
+				imputed_sessions: zsum7.imputed,
+				imputed_tss: zsum7.imputed_tss,
 				moving_time: zsum7.moving_time,
 				distance_m: zsum7.distance_m,
 				hr_streams: zsum7.hr_streams,
@@ -1353,6 +1362,8 @@ Report :: [].{
 				measured_pct: measured_pct,
 				sessions: zsum.sessions,
 				unscored_sessions: zsum.unscored,
+				imputed_sessions: zsum.imputed,
+				imputed_tss: zsum.imputed_tss,
 				moving_time: zsum.moving_time,
 				distance_m: zsum.distance_m,
 				hr_streams: zsum.hr_streams,

@@ -257,10 +257,10 @@ E2eProgress :: [].{
 		models = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model, ',') FROM (SELECT load_model FROM activity_metrics WHERE activity_id BETWEEN 8201 AND 8205 ORDER BY activity_id);"))
 		check!("...and a swim with no threshold, heart rate, rating or relative effort is unscored (${models})", models == "none,none,none,none,none")?
 		why_unscored = strjq!(ctx, ["activity", "8201"], ".data.unscored_reason")
-		check!("...and activity says it is for want of a threshold pace (${why_unscored})", why_unscored == "no_css" and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "8201"]), "unscored: no threshold pace yet"))?
-		css_item = strjq!(ctx, ["doctor"], "[.data.areas[] | select(.area == \"SCORING\") | .items[] | select(.reason_code == \"no_css\") | .value] | join(\",\")")
+		check!("...and activity says it is for want of a threshold pace and of measured swims to fill from (${why_unscored})", why_unscored == "too_few_measured" and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "8201"]), "no threshold pace") and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "8201"]), "`stride test 8201 css`"))?
+		css_item = strjq!(ctx, ["doctor"], "[.data.areas[] | select(.area == \"SCORING\") | .items[] | select(.reason_code == \"too_few_measured\") | .next] | join(\"\")")
 		css_n = strjq!(ctx, ["doctor"], ".data.swims_without_css | tostring")
-		check!("...and doctor names the unscored swims apart by that reason, as many as it counts (${css_item})", css_item == "${css_n} swims" and css_n != "0")?
+		check!("...and doctor counts the unscored swims and names the css test beside the rating (${css_n})", Str.contains(css_item, "`stride test <id> css`") and css_n != "0")?
 		check!("a wall rest breaks the 20 minutes, leaving the 5-minute best between rests", cm_s!("8203", "best_20min_speed") == "0" and cm_s!("8203", "best_300s_speed") == "89")?
 		check!("...while a turn's few seconds without distance do not", cm_s!("8204", "best_20min_speed") == "89")?
 		# 25 m in 20 s is 1.25 m/s; stitched across its rests it would set the threshold

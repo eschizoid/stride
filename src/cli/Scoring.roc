@@ -462,17 +462,20 @@ Scoring :: [].{
 	fill_open : FillRow -> Bool
 	fill_open = |r| (r.model == "none" or r.model == imputed_load_model) and Str.is_empty(r.np_source)
 
-	## The load of an open session (fill_open) in a sport with no pace rung
-	## (Sports.speed_scores): the median load per hour of the athlete's
-	## sessions of the same sport type scored by a rung that read something
-	## they recorded (recorded_load_models), that started in the
-	## fill_window_days before it, times its moving time. Fewer than
-	## fill_min_sessions such sessions, a sport scored on speed, an empty
-	## sport type, an undated session or no moving time is Unfilled. A filled
-	## session is never a measured one, so one fill never feeds another.
+	## The load of an open session (fill_open): the median load per hour of
+	## the athlete's sessions of the same sport type scored by a rung that
+	## read something they recorded (recorded_load_models), that started in
+	## the fill_window_days before it, times its moving time. A swim, a run or
+	## a row is open like any other session: its pace scores only against a
+	## threshold pace, which an athlete who never swims or runs hard never
+	## has, so without heart rate, a rating or relative effort the ladder
+	## reads nothing else on it. Fewer than fill_min_sessions such sessions,
+	## an empty sport type, an undated session or no moving time is Unfilled.
+	## A filled session is never a measured one, so one fill never feeds
+	## another.
 	fill_load : List(FillRow), FillRow -> [Filled(F64), Unfilled]
 	fill_load = |rows, s| {
-		if Str.is_empty(s.sport) or Sports.speed_scores(s.sport) or s.moving_s <= 0 or !(s.dated) {
+		if Str.is_empty(s.sport) or s.moving_s <= 0 or !(s.dated) {
 			Unfilled
 		} else {
 			from = s.at - fill_window_days * 86400
@@ -1477,16 +1480,26 @@ expect {
 }
 
 # a sport type no table names fills from its own sessions and never from
-# another sport's; an empty sport type, an undated session and a sport that
-# scores on speed never fill
+# another sport's; an empty sport type and an undated session never fill
 expect {
 	as_sport = |s| List.map(five_walks, |r| { ..r, sport: s })
 	Scoring.fill_load(five_walks, { ..walk_open, sport: "Hoverboarding" }) == Unfilled
 		and filled_as(Scoring.fill_load(as_sport("Hoverboarding"), { ..walk_open, sport: "Hoverboarding" }), 20.0)
 		and Scoring.fill_load(as_sport(""), { ..walk_open, sport: "" }) == Unfilled
 		and Scoring.fill_load(five_walks, { ..walk_open, dated: False }) == Unfilled
-		and Scoring.fill_load(as_sport("Run"), { ..walk_open, sport: "Run" }) == Unfilled
 		and Scoring.fill_load(five_walks, { ..walk_open, moving_s: 0 }) == Unfilled
+}
+
+# a swim, a run and a row with no threshold pace and nothing else to score
+# them fill like any other sport, from their own type's measured sessions,
+# paced ones among them, and never from another type's
+expect {
+	as_sport = |s, model| List.map(five_walks, |r| { ..r, sport: s, model })
+	filled_as(Scoring.fill_load(as_sport("Swim", "hr_zones"), { ..walk_open, sport: "Swim" }), 20.0)
+		and filled_as(Scoring.fill_load(as_sport("Run", "rtss"), { ..walk_open, sport: "Run" }), 20.0)
+		and filled_as(Scoring.fill_load(as_sport("Rowing", "power_stream"), { ..walk_open, sport: "Rowing" }), 20.0)
+		and Scoring.fill_load(five_walks, { ..walk_open, sport: "Swim" }) == Unfilled
+		and Scoring.fill_load(as_sport("Swim", "hr_zones"), { ..walk_open, sport: "OpenWaterSwim" }) == Unfilled
 }
 
 # the writes: an unscored walk takes the fill; a walk the fill scored keeps

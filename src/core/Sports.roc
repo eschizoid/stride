@@ -455,6 +455,21 @@ Sports :: [].{
 	css_how : Str
 	css_how = "a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one"
 
+	# What sets a run's threshold pace, the effort or the marked test
+	run_threshold_how : Str
+	run_threshold_how = "a hard 20 minutes or `stride test <id> 5k` sets the threshold"
+
+	# What would score the pace of the swims and runs among `sports` (sport
+	# types): the threshold pace each family's pace is scored against, from
+	# a hard effort or a marked test; "" when none of them is a swim or a run
+	pace_threshold_how : List(Str) -> Str
+	pace_threshold_how = |sports| {
+		any_of = |fam| List.any(sports, |s| canonical(s) == canonical(fam))
+		swims = if (any_of("Swim")) ["for a swim, ${css_how}: `stride test <id> css`"] else []
+		runs = if (any_of("Run")) ["for a run, ${run_threshold_how}"] else []
+		Str.join_with(List.concat(swims, runs), "; ")
+	}
+
 	family_head : Str -> Str
 	family_head = |word| {
 		low = Str.with_ascii_lowercased(word)

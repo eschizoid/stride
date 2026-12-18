@@ -159,7 +159,9 @@
         "intensity_streams",
         "load_coverage",
         "polarization_known",
-        "unscored_sessions"
+        "unscored_sessions",
+        "imputed_sessions",
+        "imputed_tss"
       ],
       "additionalKeys": false,
       "properties": {
@@ -240,6 +242,14 @@
         "unscored_sessions": {
           "type": "integer",
           "description": "Sessions in the window that carry no load (no metrics row, or load_model none); tss sums the scored ones only."
+        },
+        "imputed_sessions": {
+          "type": "integer",
+          "description": "Sessions in the window the fill scored (load_model imputed): no power, heart rate, rating or relative effort of their own, and for a swim or a run no threshold pace, so their load is the athlete's median load per hour for the sport over the 90 days before each, an estimate. A rating, or for a swim or a run a threshold pace, scores one from the session itself."
+        },
+        "imputed_tss": {
+          "type": "number",
+          "description": "The part of tss the imputed sessions carry, an estimate rather than a reading."
         }
       }
     },
@@ -258,7 +268,9 @@
         "load_coverage",
         "measured_pct",
         "polarization_known",
-        "unscored_sessions"
+        "unscored_sessions",
+        "imputed_sessions",
+        "imputed_tss"
       ],
       "additionalKeys": false,
       "properties": {
@@ -339,6 +351,14 @@
         "unscored_sessions": {
           "type": "integer",
           "description": "Sessions in the window that carry no load (no metrics row, or load_model none); tss sums the scored ones only."
+        },
+        "imputed_sessions": {
+          "type": "integer",
+          "description": "Sessions in the window the fill scored (load_model imputed): no power, heart rate, rating or relative effort of their own, and for a swim or a run no threshold pace, so their load is the athlete's median load per hour for the sport over the 90 days before each, an estimate. A rating, or for a swim or a run a threshold pace, scores one from the session itself."
+        },
+        "imputed_tss": {
+          "type": "number",
+          "description": "The part of tss the imputed sessions carry, an estimate rather than a reading."
         }
       }
     },
@@ -563,7 +583,8 @@
           "distance_m",
           "last_date",
           "unscored_sessions",
-          "unscored_reason"
+          "unscored_reason",
+          "imputed_sessions"
         ],
         "additionalKeys": false,
         "properties": {
@@ -591,7 +612,11 @@
           },
           "unscored_reason": {
             "type": "string",
-            "description": "Why one of the sport's unscored sessions carries no load, as activity's unscored_reason gives it (not_analyzed, no_css, no_threshold_pace, too_few_measured, no_signal), or empty when every session was scored."
+            "description": "Why one of the sport's unscored sessions carries no load, as activity's unscored_reason gives it (not_analyzed, too_few_measured, no_css, no_threshold_pace, no_signal), or empty when every session was scored."
+          },
+          "imputed_sessions": {
+            "type": "integer",
+            "description": "The sport's sessions in the 28 days the fill scored (load_model imputed) at the athlete's median for the sport, an estimate; tss includes their load."
           }
         }
       }

@@ -2249,21 +2249,20 @@ EOF5
 }
 
 # What the engine must store for every session the ladder leaves with
-# nothing to read (no power number, and unscored or filled), of a sport
-# that is not a run, a row or a swim, as SQL over the athlete's database
-# attached as `h`: the median load per hour of the sessions of its sport
-# type scored by anything else that started in the 90 days before it,
-# times its moving time, under `imputed`, when there are five or more of
-# them, and an unscored 0 under `none` when there are fewer. The median is
-# computed here in SQL, apart from the engine's. Prints one line per
-# session that differs, nothing when all agree.
+# nothing to read (no power number, and unscored or filled), a run, a row
+# or a swim with no threshold pace included, as SQL over the athlete's
+# database attached as `h`: the median load per hour of the sessions of
+# its sport type scored by anything else that started in the 90 days
+# before it, times its moving time, under `imputed`, when there are five
+# or more of them, and an unscored 0 under `none` when there are fewer.
+# The median is computed here in SQL, apart from the engine's. Prints one
+# line per session that differs, nothing when all agree.
 fill_check() {
   cat <<'EOF4'
 WITH s AS (
   SELECT a.id, a.sport_type AS sport, CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) AS at, COALESCE(a.moving_time, 0) AS mt,
          COALESCE(m.tss, 0) AS tss, m.load_model AS model, m.np_source
-  FROM h.activities a JOIN h.activity_metrics m ON m.activity_id = a.id
-  WHERE a.sport_type NOT IN ('Run', 'VirtualRun', 'TrailRun', 'Rowing', 'VirtualRow', 'Swim', 'OpenWaterSwim')),
+  FROM h.activities a JOIN h.activity_metrics m ON m.activity_id = a.id),
 o AS (SELECT * FROM s WHERE model IN ('none', 'imputed') AND np_source IS NULL),
 r AS (SELECT o.id, x.tss * 3600.0 / x.mt AS rate FROM o JOIN s x
       ON x.sport = o.sport AND x.at < o.at AND x.at >= o.at - 90 * 86400 AND x.mt > 0 AND x.model NOT IN ('none', 'imputed')),
@@ -2668,12 +2667,15 @@ $paced"
     easy_only="$(sqlite3 "$fx/fixture.sqlite" "SELECT COUNT(*) FROM sess x WHERE x.sport = 'Run' AND x.id IN (SELECT id FROM stops_fx) AND NOT EXISTS (SELECT 1 FROM sess x2 WHERE x2.sport = 'Run' AND x2.id IN (SELECT id FROM stops_fx) AND x2.kind <> 'easy' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days'))")"
     [ "$easy_only" -gt 0 ] || fail "no run stands in 60 days of easy runs alone, so nothing holds a strapless window without evidence to no threshold"
     # its two rated runs score on their ratings, with no threshold pace, and
-    # doctor counts the spell's other runs as unscored for want of one
+    # each of the spell's other runs either fills from the median of the
+    # runs before it or, with too few, is one doctor counts as unscored for
+    # want of a threshold pace
     base_id="$(sqlite3 "$fx/fixture.sqlite" "SELECT v FROM id_base")"
     rated="$(sqlite3 "$db" "SELECT group_concat(m.load_model || '/' || CAST(COALESCE(m.threshold_pace_used, 0) AS INTEGER), ',') FROM activity_metrics m WHERE m.activity_id IN ($((base_id + 1100)), $((base_id + 1105)))")"
     [ "$rated" = "session_rpe/0,session_rpe/0" ] || fail "a rated run with no threshold pace does not score on its rating (load model/threshold: $rated)"
     unrated="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2>/dev/null | jq -r '.data.runs_without_threshold')"
-    [ "$unrated" -gt 0 ] || fail "doctor counts no run unscored for want of a threshold pace ($unrated)"
+    bare="$(sqlite3 "$db" "SELECT SUM(m.load_model = 'imputed') || '/' || COUNT(*) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_family = 'Run' AND COALESCE(a.distance, 0) > 0 AND COALESCE(m.threshold_pace_used, 0) = 0 AND m.load_model IN ('none', 'imputed')")"
+    [ "${bare#*/}" -gt 0 ] && [ "$(( ${bare%/*} + unrated ))" = "${bare#*/}" ] || fail "the runs with no threshold pace and nothing else to score them are not each filled or counted by doctor (filled/all: $bare, doctor counts $unrated)"
     # its virtual and trail runs keep curves of their own, by their sport
     # types, a virtual run at the treadmill setting by its name
     kept="$(HOME="$home" STRIDE_FORMAT=json "$cli" pace-curve 180 VirtualRun | jq -r '[.data.setting, (.data.points | length > 0)] | map(tostring) | join(",")'),$(HOME="$home" STRIDE_FORMAT=json "$cli" pace-curve 180 TrailRun | jq -r '[.data.setting, (.data.points | length > 0)] | map(tostring) | join(",")')"
@@ -2970,26 +2972,27 @@ $hard"
   # effort: those with heart rate hold it in easy zones, so none shows a
   # hard effort (ADR 0024), none stores a 400 m or 200 m effort and no
   # critical swim speed derives. Those with heart rate score on it; those
-  # without are unscored, and doctor, activity and the human doctor screen
-  # say why and what sets one (Thresholds.unscored_reason_sql)
+  # without fill from the median of the swims before them (fill_check
+  # holds the load) or, with too few, are unscored, and doctor and activity
+  # say which and what scores one from the swim itself
   if [ "$s" = rich ]; then
     swims="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim'")"
     bare="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim' AND avg_hr IS NULL")"
     [ "$bare" -gt 0 ] && [ "$bare" -lt "$swims" ] || fail "the shape holds $bare of $swims swims without heart rate, so its steady-swim check would not hold both kinds"
-    off="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Swim' AND (m.best_400m_s IS NOT NULL OR m.best_200m_s IS NOT NULL OR COALESCE(m.threshold_pace_used, 0) > 0 OR (a.avg_hr IS NOT NULL AND m.load_model NOT LIKE 'hr%') OR (a.avg_hr IS NULL AND m.load_model <> 'none'))")"
-    [ "$off" = 0 ] || fail "$off steady swims store an effort, carry a threshold pace or score on something but their heart rate or nothing"
+    off="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Swim' AND (m.best_400m_s IS NOT NULL OR m.best_200m_s IS NOT NULL OR COALESCE(m.threshold_pace_used, 0) > 0 OR (a.avg_hr IS NOT NULL AND m.load_model NOT LIKE 'hr%') OR (a.avg_hr IS NULL AND m.load_model NOT IN ('none', 'imputed')))")"
+    [ "$off" = 0 ] || fail "$off steady swims store an effort, carry a threshold pace or score on something but their heart rate, the median or nothing"
+    open="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Swim' AND a.avg_hr IS NULL AND m.load_model = 'none'")"
     named="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2>/dev/null | jq -r '.data.swims_without_css')"
-    [ "$named" = "$bare" ] || fail "doctor names $named swims unscored for want of a threshold pace, of $bare steady swims without heart rate"
-    said="$(HOME="$home" "$cli" doctor 2>/dev/null)"
-    case "$said" in *"swims unscored for want of a threshold pace (critical swim speed): $bare"*"stride test <id> css"*) ;; *) fail "doctor's screen does not name the unscored swims and what sets a threshold pace" ;; esac
-    one="$(sqlite3 "$db" "SELECT id FROM activities WHERE sport_type = 'Swim' AND avg_hr IS NULL ORDER BY start_local DESC LIMIT 1")"
-    why="$(HOME="$home" STRIDE_FORMAT=json "$cli" activity "$one" 2>/dev/null | jq -r '[.data.load_model, .data.unscored_reason] | join("/")')"
-    [ "$why" = "none/no_css" ] || fail "activity $one reports its load as $why, not none/no_css"
+    [ "$named" = "$open" ] || fail "doctor names $named swims unscored for want of a threshold pace, of $open steady swims without heart rate left unscored"
+    one="$(sqlite3 "$db" "SELECT id FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Swim' AND a.avg_hr IS NULL AND m.load_model = 'imputed' ORDER BY a.start_local DESC LIMIT 1")"
+    [ -n "$one" ] || fail "no steady swim without heart rate fills from the median of the swims before it"
+    said="$(HOME="$home" "$cli" activity "$one" 2>/dev/null)"
+    case "$said" in *"estimated: "*"stride test $one css"*) ;; *) fail "activity $one does not call its filled load an estimate and name the css test" ;; esac
   fi
   if [ "$s" = phone-runner ]; then
     afoot="$(sqlite3 "$db" "SELECT group_concat(sport_type, ' ') FROM (SELECT DISTINCT a.sport_type FROM activities a JOIN streams st ON st.activity_id = a.id WHERE a.sport_type IN ('Walk', 'Hike', 'AlpineSki') AND a.avg_hr IS NULL AND json_extract(st.raw_json, '\$.distance.data') IS NOT NULL ORDER BY a.sport_type)")"
     [ "$afoot" = "AlpineSki Hike Walk" ] || fail "the shape holds no walk, hike and ski day with a distance stream and no heart rate (has: $afoot), so its speed check would hold nothing"
-    filled="$(sqlite3 "$db" "SELECT group_concat(sport_type, ' ') FROM (SELECT DISTINCT a.sport_type FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE m.load_model = 'imputed' ORDER BY a.sport_type)")"
+    filled="$(sqlite3 "$db" "SELECT group_concat(sport_type, ' ') FROM (SELECT DISTINCT a.sport_type FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE m.load_model = 'imputed' AND a.sport_type IN ('Walk', 'Hike', 'AlpineSki') ORDER BY a.sport_type)")"
     [ "$filled" = "AlpineSki Hike Walk" ] || fail "the shape fills no walk, hike and ski day from the median (has: $filled), so its fill check would hold nothing"
   fi
   if [ "$s" = strength-only ]; then

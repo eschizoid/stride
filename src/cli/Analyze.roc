@@ -1819,15 +1819,16 @@ Analyze :: [].{
 	}
 
 	# ── the fill: a session with no signal, at the athlete's own median ──
-	# Scoring.fill_writes over every scored session of a sport with no pace
-	# rung, written after the scoring passes and before the daily load. It
-	# runs on every analyze and every sync's settle, after every rescore, so
-	# a fill always reads the measured sessions as they stand: one that enters
-	# or leaves a session's window, or is rescored, moves its median at the
-	# next run. The fill writes only `tss` and `load_model`; every other
-	# column of the row is the ladder's, so no threshold, best, curve, split,
-	# interval or decoupling reads the fill. The writes are one transaction,
-	# so a reader never meets half the fill.
+	# Scoring.fill_writes over every scored session of each sport type that
+	# holds an open session (Scoring.fill_open), written after the scoring
+	# passes and before the daily load. It runs on every analyze and every
+	# sync's settle, after every rescore, so a fill always reads the measured
+	# sessions as they stand: one that enters or leaves a session's window,
+	# or is rescored, moves its median at the next run. The fill writes only
+	# `tss` and `load_model`; every other column of the row is the ladder's,
+	# so no threshold, best, curve, split, interval or decoupling reads the
+	# fill. The writes are one transaction, so a reader never meets half the
+	# fill.
 	fill_unsignalled! : Str => Try({}, _)
 	fill_unsignalled! = |path| {
 		rows = Sql.query_many!({
@@ -1838,8 +1839,7 @@ Analyze :: [].{
 				\\       COALESCE(a.moving_time, 0) AS mt, CAST(COALESCE(m.tss, 0) AS REAL) AS load,
 				\\       COALESCE(CAST(m.load_model AS TEXT), '') AS model, COALESCE(CAST(m.np_source AS TEXT), '') AS npsrc
 				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
-				\\WHERE NOT (${Sports.speed_scores_sql("COALESCE(a.sport_type, '')")})
-				\\  AND COALESCE(a.sport_type, '') IN (SELECT COALESCE(a2.sport_type, '') FROM activity_metrics m2 JOIN activities a2 ON a2.id = m2.activity_id
+				\\WHERE COALESCE(a.sport_type, '') IN (SELECT COALESCE(a2.sport_type, '') FROM activity_metrics m2 JOIN activities a2 ON a2.id = m2.activity_id
 				\\                                    WHERE m2.load_model IN ('none', '${Scoring.imputed_load_model}') AND m2.np_source IS NULL)
 			,
 			bindings: [],
@@ -2159,5 +2159,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 60
+	metrics_rev = 61
 }
