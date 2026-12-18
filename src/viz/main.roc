@@ -31,7 +31,6 @@ import rr.Task
 import rr.Text
 import rr.Texture
 import rr.Time
-import rr.Url
 import rr.Window
 import core.Bus
 import core.Series
@@ -101,8 +100,9 @@ program = { init!, update!, render! }
 # run time, and a declaration is decided from the text of the path. So the
 # launcher resolves it and passes it as the first argument, and the config is
 # built from argv. Launched without one, the window still opens — it declares
-# nothing beyond the launch directory, the programs, the two origins and the
-# clipboard's read, and says on its face that it has no database.
+# nothing beyond the launch directory, the programs, the tile origin, the
+# helper's loopback ports and the clipboard's read, and says on its face that
+# it has no database.
 #
 # The launch-directory grant is read-only: for `just viz` that is the checkout
 # (the dev-run img), and for the packaged launchers, which change to the home
@@ -134,14 +134,14 @@ program = { init!, update!, render! }
 # only on the coach's paste chord, which only the flag's panel takes, and
 # never written. Captures need no grant: the platform writes them beneath the
 # configured output directory, `capture_dir`, relative to the working
-# directory. One network origin is OpenFreeMap's, which serves the street
+# directory. The one HTTP origin is OpenFreeMap's, which serves the street
 # map's TileJSON and its tiles (Tiles); a redirect to any other origin is
-# refused. The others are the sixteen loopback ports stride-term may serve
-# the terminal on (Term.origins), each named exactly, port included, since
-# roc-ray grants HTTP by origin or everywhere and has no loopback range: the
-# helper listens on the first of them free and names it in its session
-# file, so two windows or test runs on one machine never ask for the same
-# port, and no origin off this machine is granted.
+# refused. The window's TCP connections go only to the sixteen loopback
+# ports stride-term may serve the terminal on (Term.ports), each granted by
+# its address and port rather than by TcpLoopback, which would grant every
+# port on the machine: the helper listens on the first of them free and
+# names it in its session file, so two windows or test runs on one machine
+# never ask for the same port, and no address off this machine is granted.
 stride_dir_of : List(Str) -> Str
 stride_dir_of = |args| match List.get(args, 1) {
 	Ok(a) => a
@@ -177,7 +177,7 @@ config_for_args = |args| {
 			Command("stride-term"),
 			Command("term/zig-out/bin/stride-term"),
 		],
-		List.keep_oks(Term.origins, |o| Url.parse(o).map_ok(|u| HttpOrigin(u))),
+		List.map(Term.ports, |port| TcpConnect(Term.address_of(port))),
 		[
 			ClipboardRead,
 			EnvVar(still_var),
@@ -208,10 +208,10 @@ config_for_args = |args| {
 # directory read-write, the launch directory read-only, the five programs,
 # the system's by the very names Platform runs and stride-term by both
 # names Term runs it by, the tile origin, whose URL is the one Tiles fetches
-# from, the sixteen loopback origins Term may send to and no other port,
-# the clipboard's read and not its write, and the one environment variable
-# that starts the window still: twenty-six, and twenty-five launched with
-# no directory
+# from, a TCP connection to each of the sixteen loopback ports Term may
+# reach and to no other port, the clipboard's read and not its write, and
+# the one environment variable that starts the window still: twenty-six,
+# and twenty-five launched with no directory
 expect {
 	args = ["stride-viz", "/h/.stride", "/h"]
 	p = config_for_args(args).permissions
@@ -221,7 +221,7 @@ expect {
 		and List.contains(p, Directory({ path: "/h/.stride", mode: ReadWrite })) and List.contains(p, WorkingDirectory(ReadOnly))
 		and List.contains(p, HttpOrigin("https://tiles.openfreemap.org")) and Tiles.origin_url == "https://tiles.openfreemap.org"
 		and List.contains(p, Command(Term.helper)) and List.contains(p, Command(Term.dev_helper)) and Term.helper == "stride-term" and Term.dev_helper == "term/zig-out/bin/stride-term"
-		and List.len(Term.origins) == 16 and List.all(Term.origins, |o| (Url.parse(o).map_ok(|u| List.contains(p, HttpOrigin(u)))) ?? Bool.False) and !(List.contains(p, HttpOrigin("http://127.0.0.1:47837"))) and !(List.contains(p, HttpOrigin("http://127.0.0.1:47820")))
+		and List.len(Term.ports) == 16 and List.all(Term.ports, |port| List.contains(p, TcpConnect(Term.address_of(port)))) and !(List.contains(p, TcpConnect({ host: "127.0.0.1", port: 47837 }))) and !(List.contains(p, TcpConnect({ host: "127.0.0.1", port: 47820 }))) and !(List.contains(p, TcpLoopback)) and !(List.contains(p, TcpAny))
 		and List.contains(p, ClipboardRead) and !(List.contains(p, ClipboardWrite))
 		and List.contains(p, EnvVar("STRIDE_VIZ_STILL")) and still_var == "STRIDE_VIZ_STILL"
 		and List.len(p) == 26 and List.len(config_for_args(["stride-viz"]).permissions) == 25
@@ -850,10 +850,10 @@ Msg : [
 	# a sync's answer and the last sync on record after it, -1 when the
 	# database could not be read
 	SyncDone({ outcome : Sync.Outcome, last : I64 }),
-	# the coach terminal's start, a session or why there is none, a poll's
-	# answer, and whether the helper took what the window typed (Term)
+	# the coach terminal's start, a session or why there is none, the next
+	# frame its helper sent, and whether a write to it went out (Term)
 	TermStarted({ started : Try(Term.Session, Str), who : Str, began : Agent.Began, ctrl_tab : Bool }),
-	TermPolled(Term.Answer),
+	TermRead(Term.Answer),
 	# a settings write's answer: the key, the value tried, the value held
 	# before it, and what the engine said
 	SettingWritten({ key : Str, tried : Str, was : Str, answer : Db.Written }),
@@ -1043,12 +1043,12 @@ update! = |model0, program_input, io| {
 				# not be read at, after which it is asked for again
 				SourceRead(Ok(t)) => { ..acc, map_source: Known(t), map_plan_due: Bool.True }
 				SourceRead(Err(_)) => { ..acc, map_source: Unreachable(tick), map_plan_due: Bool.True }
-				# the coach terminal's start and its polls (Term.started, Term.landed)
+				# the coach terminal's start and its frames (Term.started, Term.landed)
 				TermStarted(st) => { ..acc, coach: Term.started(st.started), coach_who: st.who, coach_began: st.began, ctrl_tab: st.ctrl_tab }
-				TermPolled(ans) => { ..acc, coach: Term.landed(acc.coach, ans) }
-				# the next request may go; input the helper refused would land in a
-				# terminal that is no longer taking it, so the rest is dropped
-				TermTyped(r) => { ..acc, typing: UpdateCoach.typed_answer(acc.typing, r) }
+				TermRead(ans) => { ..acc, coach: Term.landed(acc.coach, ans) }
+				# the next write may go; a write that failed loses the helper, and
+				# the input queued behind it is dropped (UpdateCoach.typed_link)
+				TermTyped(r) => { ..acc, typing: UpdateCoach.typed_answer(acc.typing, r), coach: UpdateCoach.typed_link(acc.coach, r) }
 				# a settings write's answer, landed at this tick
 				SettingWritten(sw) => { ..acc, set_ui: { ..acc.set_ui, outcomes: UpdateSettings.landed(acc.set_ui.outcomes, sw.key, sw.tried, sw.was, sw.answer, tick) } }
 			},
@@ -1321,7 +1321,7 @@ update! = |model0, program_input, io| {
 		}
 		health2 = if (model.health_due and model.stride_dir == "") Unread("the window was started without a stride directory") else model.health
 		now_ms = program_input.time.simulation_nanos // 1_000_000
-		{ coach_size, coach_starts, want2, typing_on, typed, coach_poll, coach2, sending, typing2 } = UpdateCoach.step!({ model, model0, d0, io, panel_on, dragging, lay, raw, now_ms })
+		{ coach_size, coach_starts, typing_on, typed, coach_read, coach2, sending, typing2 } = UpdateCoach.step!({ model, model0, d0, io, panel_on, dragging, lay, raw, now_ms })
 		_ = if coach_starts {
 			accc = { io, dir: model.stride_dir }
 			cwdc = model.cwd
@@ -1337,21 +1337,14 @@ update! = |model0, program_input, io| {
 				},
 			)
 		}
-		_ = match coach_poll {
-			Ok(p) => {
-				sess = p.session
-				genc = p.gen
-				scrollc = p.scroll
-				have = { cols: p.grid.cols, rows: p.grid.rows }
-				asked = Term.settled(want2, have, now_ms)
-				Task.spawn!(program_input, || TermPolled(Term.poll!(io, sess, genc, scrollc, have, asked)))
-			}
+		_ = match coach_read {
+			Ok(sess) => Task.spawn!(program_input, || TermRead(Term.read!(sess)))
 			Err(_) => {}
 		}
 		_ = match Term.session_of(model.coach) {
 			Ok(sess) if !(List.is_empty(sending.send)) => {
 				bytes = sending.send
-				Task.spawn!(program_input, || TermTyped(Term.type!(io, sess, bytes)))
+				Task.spawn!(program_input, || TermTyped(Term.send!(sess, bytes)))
 			}
 			_ => {}
 		}
@@ -1360,7 +1353,7 @@ update! = |model0, program_input, io| {
 			program_input.messages,
 			|msg|
 				match msg {
-					TermPolled(Fresh(_)) => Bool.True
+					TermRead(Fresh(_)) => Bool.True
 					_ => Bool.False
 				},
 		)

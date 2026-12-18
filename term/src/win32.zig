@@ -211,6 +211,9 @@ pub extern "kernel32" fn RemoveDirectoryW(path: [*:0]const u16) callconv(.winapi
 pub extern "kernel32" fn GetTempPathW(size: DWORD, buf: [*]u16) callconv(.winapi) DWORD;
 pub extern "kernel32" fn AcquireSRWLockExclusive(lock: *SRWLOCK) callconv(.winapi) void;
 pub extern "kernel32" fn ReleaseSRWLockExclusive(lock: *SRWLOCK) callconv(.winapi) void;
+pub const CONDITION_VARIABLE = ?*anyopaque;
+pub extern "kernel32" fn SleepConditionVariableSRW(cv: *CONDITION_VARIABLE, lock: *SRWLOCK, ms: DWORD, flags: u32) callconv(.winapi) BOOL;
+pub extern "kernel32" fn WakeAllConditionVariable(cv: *CONDITION_VARIABLE) callconv(.winapi) void;
 pub extern "kernel32" fn ReadProcessMemory(process: HANDLE, address: usize, buf: [*]u8, n: usize, got: ?*usize) callconv(.winapi) BOOL;
 pub extern "advapi32" fn ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl: [*:0]const u16, revision: DWORD, sd: *?*anyopaque, size: ?*u32) callconv(.winapi) BOOL;
 pub extern "advapi32" fn ConvertSecurityDescriptorToStringSecurityDescriptorW(sd: *anyopaque, revision: DWORD, info: DWORD, sddl: *?[*:0]u16, len: ?*u32) callconv(.winapi) BOOL;

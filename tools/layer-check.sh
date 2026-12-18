@@ -55,7 +55,7 @@ fail=0
 # fail loudly rather than let an unscanned file ride along. Only DIRECT
 # children of the six folders count; a nested src/cli/sub/X.roc is outside
 # the scan and must trip like any other stray. term/ is stride-term, a Zig
-# program the window reaches over loopback HTTP and never by import (ADR
+# program the window reaches over loopback TCP and never by import (ADR
 # 0027), so it has no layer row and holds no Roc.
 #
 # The packages are scanned for STRAYS but have no layer rows: each sits

@@ -2,7 +2,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const manifest = @import("build.zig.zon");
 
-// zig build                  the helper, at zig-out/bin/stride-term
+// zig build                  the helper, at zig-out/bin/stride-term, and on macOS and
+//                            Linux stride-term-client, which tools/viz-term.sh uses
 // zig build test             the unit tests, then the driver against the built helper
 pub fn build(b: *std.Build) void {
     // The manifest's minimum_zig_version is the pin, and it is exact:
@@ -69,7 +70,14 @@ pub fn build(b: *std.Build) void {
         driver_mod.addImport("win32", win32);
         driver_mod.addImport("cmdline", cmdline);
     } else {
-        driver_mod.addImport("sys", b.createModule(.{ .root_source_file = b.path("src/sys.zig"), .target = target, .optimize = optimize, .link_libc = true }));
+        const sys = b.createModule(.{ .root_source_file = b.path("src/sys.zig"), .target = target, .optimize = optimize, .link_libc = true });
+        driver_mod.addImport("sys", sys);
+        // A window's side of the connection, which tools/viz-term.sh reads
+        // the helper's screen and types through beside the window it drives.
+        const client_mod = b.createModule(.{ .root_source_file = b.path("test/client.zig"), .target = target, .optimize = optimize, .link_libc = true });
+        client_mod.addImport("protocol", protocol);
+        client_mod.addImport("sys", sys);
+        b.installArtifact(b.addExecutable(.{ .name = "stride-term-client", .root_module = client_mod }));
     }
     driver_mod.addOptions("build_options", options);
     const driver = b.addRunArtifact(b.addTest(.{ .root_module = driver_mod }));

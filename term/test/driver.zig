@@ -338,6 +338,14 @@ const Posix = struct {
     fn recvAll(s: Socket) ![]u8 {
         return readAll(s);
     }
+    /// What arrives within `ms` into `buf`: 0 when the helper closed its
+    /// end, null when nothing came in time.
+    fn recvWithin(s: Socket, buf: []u8, ms: c_int) ?usize {
+        var fds = [_]sys.PollFd{.{ .fd = s, .events = sys.POLLIN }};
+        if (sys.poll(&fds, 1, ms) <= 0) return null;
+        const n = sys.read(s, buf.ptr, buf.len);
+        return if (n <= 0) 0 else @intCast(n);
+    }
     /// Whether the helper has closed its end: readable, with nothing to read.
     fn closedByPeer(s: Socket) bool {
         var fds = [_]sys.PollFd{.{ .fd = s, .events = sys.POLLIN }};
@@ -598,6 +606,14 @@ const Win = struct {
         }
         return list.toOwnedSlice(alloc);
     }
+    /// What arrives within `ms` into `buf`: 0 when the helper closed its
+    /// end, null when nothing came in time.
+    fn recvWithin(s: Socket, buf: []u8, ms: c_int) ?usize {
+        var fds = [_]w.PollFd{.{ .fd = s, .events = w.POLLRDNORM }};
+        if (w.WSAPoll(&fds, 1, ms) <= 0) return null;
+        const n = w.recv(s, buf.ptr, @intCast(@min(buf.len, std.math.maxInt(c_int))), 0);
+        return if (n <= 0) 0 else @intCast(n);
+    }
     /// Whether the helper has closed its end: a read that does not wait
     /// finds the end of the stream, or a reset, rather than nothing yet.
     fn closedByPeer(s: Socket) bool {
@@ -766,59 +782,135 @@ const Dir = struct {
     }
 };
 
-const Response = struct {
-    status: u16,
-    head: []const u8,
-    body: []const u8,
-    raw: []u8,
+/// One frame from the helper; `payload` is owned.
+const Frame = struct {
+    kind: u8,
+    payload: []u8,
 
-    fn deinit(self: Response) void {
-        alloc.free(self.raw);
+    fn deinit(self: Frame) void {
+        alloc.free(self.payload);
     }
 
-    fn header(self: Response, name: []const u8) ?[]const u8 {
-        var lines = std.mem.splitSequence(u8, self.head, "\r\n");
-        _ = lines.next();
-        while (lines.next()) |line| {
-            const colon = std.mem.indexOfScalar(u8, line, ':') orelse continue;
-            if (std.ascii.eqlIgnoreCase(line[0..colon], name)) return std.mem.trim(u8, line[colon + 1 ..], " ");
-        }
-        return null;
+    fn is(self: Frame, kind: protocol.Kind) bool {
+        return self.kind == @backingInt(kind);
+    }
+
+    /// The protocol an answer or a refusal names.
+    fn version(self: Frame) u16 {
+        return std.mem.readInt(u16, self.payload[0..2], .little);
+    }
+
+    /// What follows the protocol in an answer or a refusal.
+    fn text(self: Frame) []const u8 {
+        return self.payload[2..];
     }
 };
 
-const Request = struct {
-    method: []const u8 = "GET",
-    target: []const u8,
-    token: ?[]const u8 = token,
-    protocol: ?[]const u8 = version_text,
-    body: []const u8 = "",
-};
+/// How long the driver waits for a frame it expects.
+const frame_ms = 5000;
 
-fn send(port: u16, req: Request) !Response {
+fn writeFrame(s: os.Socket, kind: protocol.Kind, payload: []const u8) void {
+    const head = protocol.frameHead(kind, payload.len);
+    os.sendAll(s, &head);
+    os.sendAll(s, payload);
+}
+
+fn recvExact(s: os.Socket, buf: []u8, deadline: u64) !void {
+    var len: usize = 0;
+    while (len < buf.len) {
+        const now = os.monotonicNs();
+        if (now >= deadline) return error.Timeout;
+        const ms: c_int = @intCast((deadline - now) / std.time.ns_per_ms + 1);
+        const n = os.recvWithin(s, buf[len..], ms) orelse return error.Timeout;
+        if (n == 0) return error.Closed;
+        len += n;
+    }
+}
+
+/// The next frame within `ms`: error.Timeout when none began, error.Closed
+/// when the helper closed the connection first.
+fn readFrameWithin(s: os.Socket, ms: u64) !Frame {
+    const deadline = os.monotonicNs() + ms * std.time.ns_per_ms;
+    var head: [protocol.frame_head_len]u8 = undefined;
+    try recvExact(s, &head, deadline);
+    const h = protocol.parseHead(&head) orelse return error.BadFrame;
+    const payload = try alloc.alloc(u8, h.len);
+    errdefer alloc.free(payload);
+    try recvExact(s, payload, deadline + frame_ms * std.time.ns_per_ms);
+    return .{ .kind = h.kind, .payload = payload };
+}
+
+fn readFrame(s: os.Socket) !Frame {
+    return readFrameWithin(s, frame_ms);
+}
+
+fn helloPayload(buf: *[protocol.hello_len]u8, version: u16, nonce: []const u8) []const u8 {
+    std.mem.writeInt(u16, buf[0..2], version, .little);
+    @memcpy(buf[2..], nonce);
+    return buf;
+}
+
+/// Opens a connection and sends a hello in protocol `version` with
+/// `nonce`; the frame the helper answers with.
+fn hello(port: u16, version: u16, nonce: []const u8) !struct { s: os.Socket, reply: Frame } {
     const s = os.socket();
-    defer os.close(s);
+    errdefer os.close(s);
     if (!os.connect(s, port)) return error.ConnectionRefused;
-    var head: std.ArrayList(u8) = .empty;
-    defer head.deinit(alloc);
-    try head.print(alloc, "{s} {s} HTTP/1.1\r\nHost: 127.0.0.1:{d}\r\nContent-Length: {d}\r\n", .{ req.method, req.target, port, req.body.len });
-    if (req.token) |t| try head.print(alloc, "Authorization: Bearer {s}\r\n", .{t});
-    if (req.protocol) |p| try head.print(alloc, "{s}: {s}\r\n", .{ protocol.version_header, p });
-    try head.appendSlice(alloc, "\r\n");
-    os.sendAll(s, head.items);
-    os.sendAll(s, req.body);
-    const raw = try os.recvAll(s);
-    errdefer alloc.free(raw);
-    const end = (std.mem.indexOf(u8, raw, "\r\n\r\n") orelse return error.NoHead) + 4;
-    const status = try std.fmt.parseInt(u16, raw[9..12], 10);
-    return .{ .status = status, .head = raw[0..end], .body = raw[end..], .raw = raw };
+    var buf: [protocol.hello_len]u8 = undefined;
+    writeFrame(s, .hello, helloPayload(&buf, version, nonce));
+    return .{ .s = s, .reply = try readFrame(s) };
 }
 
-fn sendStatus(port: u16, req: Request) !u16 {
-    const r = try send(port, req);
-    defer r.deinit();
-    return r.status;
-}
+/// A window's connection: the challenge answered as protocol.zig defines
+/// it, then the token shown.
+const Conn = struct {
+    s: os.Socket,
+
+    fn open(port: u16, tok: []const u8) !Conn {
+        const nonce = "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf";
+        const h = try hello(port, protocol.version, nonce);
+        errdefer os.close(h.s);
+        defer h.reply.deinit();
+        if (!h.reply.is(.answer)) return error.NotAnswered;
+        if (!std.mem.eql(u8, h.reply.text(), &protocol.challengeAnswer(tok, nonce))) return error.WrongAnswer;
+        writeFrame(h.s, .token, tok);
+        return .{ .s = h.s };
+    }
+
+    fn close(self: Conn) void {
+        os.close(self.s);
+    }
+
+    fn want(self: Conn, gen: u32, top: ?u32) void {
+        var p: [protocol.want_len]u8 = undefined;
+        std.mem.writeInt(u32, p[0..4], gen, .little);
+        std.mem.writeInt(u32, p[4..8], top orelse protocol.live_rows, .little);
+        writeFrame(self.s, .want, &p);
+    }
+
+    fn input(self: Conn, bytes: []const u8) void {
+        writeFrame(self.s, .input, bytes);
+    }
+
+    fn resize(self: Conn, c: u16, r: u16) void {
+        var p: [protocol.resize_len]u8 = undefined;
+        std.mem.writeInt(u16, p[0..2], c, .little);
+        std.mem.writeInt(u16, p[2..4], r, .little);
+        writeFrame(self.s, .resize, &p);
+    }
+
+    /// The rows asked for, at once.
+    fn grid(self: Conn, top: ?u32) !Frame {
+        self.want(0, top);
+        const f = try readFrame(self.s);
+        if (!f.is(.grid)) {
+            defer f.deinit();
+            std.debug.print("asked for a grid, got kind {d}: {s}\n", .{ f.kind, f.payload });
+            return error.NotAGrid;
+        }
+        return f;
+    }
+};
 
 const Helper = struct {
     pid: i32,
@@ -868,41 +960,54 @@ const Helper = struct {
         self.dir.remove();
     }
 
-    fn grid(self: Helper) !Response {
-        return send(self.port, .{ .target = "/grid" });
+    fn connect(self: Helper) !Conn {
+        return Conn.open(self.port, token);
     }
 
-    /// Polls the grid until some row contains `text`, as a window polls.
-    fn waitForTextWithin(self: Helper, text: []const u8, ms: u64) !Response {
+    /// The live screen, over a connection of its own.
+    fn grid(self: Helper) !Frame {
+        const c = try self.connect();
+        defer c.close();
+        return c.grid(null);
+    }
+
+    /// Asks for the screen on `c` until some row contains `text`.
+    fn waitForTextOn(c: Conn, text: []const u8, ms: u64) !Frame {
         const deadline = os.monotonicNs() + ms * std.time.ns_per_ms;
         while (os.monotonicNs() < deadline) {
-            const r = try self.grid();
-            if (r.status == 200 and gridHas(r.body, text)) return r;
-            r.deinit();
+            const g = try c.grid(null);
+            if (gridHas(g.payload, text)) return g;
+            g.deinit();
             os.sleepMs(50);
         }
-        const r = try self.grid();
-        defer r.deinit();
+        const g = try c.grid(null);
+        defer g.deinit();
         std.debug.print("never saw '{s}' on the grid:\n", .{text});
-        dumpGrid(r.body);
+        dumpGrid(g.payload);
         return error.TextNeverAppeared;
     }
 
-    fn waitForText(self: Helper, text: []const u8) !Response {
+    fn waitForTextWithin(self: Helper, text: []const u8, ms: u64) !Frame {
+        const c = try self.connect();
+        defer c.close();
+        return waitForTextOn(c, text, ms);
+    }
+
+    fn waitForText(self: Helper, text: []const u8) !Frame {
         return self.waitForTextWithin(text, 5000);
     }
 
     /// The generation of a screen that has stopped changing: the same over
     /// 300 ms. A Windows console host draws its first screen while its
     /// program starts; on macOS and Linux the first read is already still.
-    fn settled(self: Helper) !u32 {
+    fn settled(c: Conn) !u32 {
         var last: u32 = 0;
         var since = os.monotonicNs();
         const deadline = since + first_text_ms * std.time.ns_per_ms;
         while (os.monotonicNs() < deadline) : (os.sleepMs(50)) {
-            const r = try self.grid();
-            defer r.deinit();
-            const gen = generation(r.body);
+            const g = try c.grid(null);
+            defer g.deinit();
+            const gen = generation(g.payload);
             if (gen != last) {
                 last = gen;
                 since = os.monotonicNs();
@@ -970,52 +1075,93 @@ fn dumpGrid(g: []const u8) void {
     for (0..rows(g)) |y| std.debug.print("|{s}|\n", .{protocol.rowText(&buf, g, y)});
 }
 
-test "a request without the token, or with a wrong one, is refused" {
+/// Whether the helper refuses the connection with a sentence holding
+/// `words` and then closes it.
+fn refusedWith(s: os.Socket, words: []const u8) !void {
+    const f = try readFrame(s);
+    defer f.deinit();
+    if (!f.is(.refused)) {
+        std.debug.print("expected a refusal, got kind {d}\n", .{f.kind});
+        return error.NotRefused;
+    }
+    try std.testing.expectEqual(protocol.version, f.version());
+    if (std.mem.indexOf(u8, f.text(), words) == null) {
+        std.debug.print("the refusal '{s}' lacks '{s}'\n", .{ f.text(), words });
+        return error.WrongRefusal;
+    }
+    try std.testing.expectError(error.Closed, readFrame(s));
+}
+
+test "a connection without the token, or with a wrong one, is refused and types nothing" {
+    os.survivePeerClose();
     const h = try Helper.start(.{}, &programs.sleeper);
     defer h.stop();
+    const nonce = "00112233445566778899aabbccddeeff";
 
-    for ([_]?[]const u8{ null, other_token, token[0..31], "" }) |t| {
-        const r = try send(h.port, .{ .target = "/grid", .token = t });
-        defer r.deinit();
-        try std.testing.expectEqual(@as(u16, 401), r.status);
-        try std.testing.expectEqualStrings(version_text, r.header(protocol.version_header).?);
+    for ([_][]const u8{ other_token, token[0..31], "" }) |t| {
+        const c = try hello(h.port, protocol.version, nonce);
+        defer os.close(c.s);
+        c.reply.deinit();
+        writeFrame(c.s, .token, t);
+        try refusedWith(c.s, "does not carry the window's token");
     }
-    try std.testing.expectEqual(@as(u16, 401), try sendStatus(h.port, .{ .method = "POST", .target = "/input", .token = other_token, .body = "pwned" }));
-    try std.testing.expectEqual(@as(u16, 401), try sendStatus(h.port, .{ .method = "POST", .target = "/resize?cols=10&rows=3", .token = null }));
+    // Typing in place of the token is refused as well, and types nothing.
+    {
+        const c = try hello(h.port, protocol.version, nonce);
+        defer os.close(c.s);
+        c.reply.deinit();
+        writeFrame(c.s, .input, "pwned");
+        try refusedWith(c.s, "does not carry the window's token");
+    }
 
     // The terminal echoes what reaches it, so accepted input shows on the
     // grid and the refused input would have too.
-    try std.testing.expectEqual(@as(u16, 204), try sendStatus(h.port, .{ .method = "POST", .target = "/input", .body = "typed" }));
-    const g = try h.waitForTextWithin("typed", first_text_ms);
+    const c = try h.connect();
+    defer c.close();
+    c.input("typed");
+    const g = try Helper.waitForTextOn(c, "typed", first_text_ms);
     defer g.deinit();
-    try std.testing.expect(!gridHas(g.body, "pwned"));
-    try std.testing.expectEqual(@as(usize, 40), cols(g.body));
-    try std.testing.expectEqual(@as(usize, 8), rows(g.body));
-    try std.testing.expectEqual(@as(usize, protocol.header_len + 40 * 8 * protocol.cell_len), g.body.len);
-    try std.testing.expectEqualStrings(version_text, g.header(protocol.version_header).?);
+    try std.testing.expect(!gridHas(g.payload, "pwned"));
+    try std.testing.expectEqual(@as(usize, 40), cols(g.payload));
+    try std.testing.expectEqual(@as(usize, 8), rows(g.payload));
+    try std.testing.expectEqual(@as(usize, protocol.header_len + 40 * 8 * protocol.cell_len), g.payload.len);
 }
 
 test "the challenge is answered only with the token" {
+    os.survivePeerClose();
     const h = try Helper.start(.{}, &programs.sleeper);
     defer h.stop();
     const nonce = "00112233445566778899aabbccddeeff";
 
     // Asked without the token: the answer proves the helper holds it, and
     // the asker has revealed nothing.
-    const r = try send(h.port, .{ .target = "/challenge?nonce=" ++ nonce, .token = null });
-    defer r.deinit();
-    try std.testing.expectEqual(@as(u16, 200), r.status);
-    try std.testing.expectEqualStrings(&protocol.challengeAnswer(token, nonce), r.body);
-    try std.testing.expect(!std.mem.eql(u8, &protocol.challengeAnswer(other_token, nonce), r.body));
+    const r = try hello(h.port, protocol.version, nonce);
+    defer os.close(r.s);
+    defer r.reply.deinit();
+    try std.testing.expect(r.reply.is(.answer));
+    try std.testing.expectEqual(protocol.version, r.reply.version());
+    try std.testing.expectEqualStrings(&protocol.challengeAnswer(token, nonce), r.reply.text());
+    try std.testing.expect(!std.mem.eql(u8, &protocol.challengeAnswer(other_token, nonce), r.reply.text()));
 
-    const again = try send(h.port, .{ .target = "/challenge?nonce=ffeeddccbbaa99887766554433221100", .token = null });
-    defer again.deinit();
-    try std.testing.expectEqual(@as(u16, 200), again.status);
-    try std.testing.expect(!std.mem.eql(u8, r.body, again.body));
+    const again = try hello(h.port, protocol.version, "ffeeddccbbaa99887766554433221100");
+    defer os.close(again.s);
+    defer again.reply.deinit();
+    try std.testing.expect(again.reply.is(.answer));
+    try std.testing.expect(!std.mem.eql(u8, r.reply.text(), again.reply.text()));
 
-    for ([_][]const u8{ "/challenge", "/challenge?nonce=0011", "/challenge?nonce=" ++ token[0..31] ++ "G" }) |target| {
-        try std.testing.expectEqual(@as(u16, 400), try sendStatus(h.port, .{ .target = target, .token = null }));
+    for ([_][]const u8{ "00112233445566778899aabbccddeefG", "00112233445566778899AABBCCDDEEFF" }) |bad| {
+        const b = try hello(h.port, protocol.version, bad);
+        defer os.close(b.s);
+        defer b.reply.deinit();
+        try std.testing.expect(b.reply.is(.refused));
+        try std.testing.expect(std.mem.indexOf(u8, b.reply.text(), "nonce") != null);
     }
+
+    // A connection must open with a hello.
+    const s = try connectIdle(h.port);
+    defer os.close(s);
+    writeFrame(s, .token, token);
+    try refusedWith(s, "begins with a hello");
 }
 
 fn childGone(pid: i32) bool {
@@ -1023,12 +1169,13 @@ fn childGone(pid: i32) bool {
 }
 
 fn refuses(port: u16) bool {
-    const r = send(port, .{ .target = "/grid" }) catch return true;
-    r.deinit();
+    const c = Conn.open(port, token) catch return true;
+    c.close();
     return false;
 }
 
-test "once its window has quit, the helper exits when authenticated requests stop, and not before" {
+test "once its window has quit, the helper exits when its last connection has been closed for the idle time, and not before" {
+    os.survivePeerClose();
     const dir = try Dir.make();
     var buf: [512]u8 = undefined;
     const program = try programs.pidThenSleep(dir.file(&buf, "child.pid"));
@@ -1036,31 +1183,30 @@ test "once its window has quit, the helper exits when authenticated requests sto
     const h = try Helper.startIn(dir, .{ .idle_ms = "800", .window = .quits }, program);
     defer h.stop();
 
-    // Polled while the program starts, so the helper does not go idle first.
-    const pid_text = blk: {
-        const deadline = os.monotonicNs() + first_text_ms * std.time.ns_per_ms;
-        while (os.monotonicNs() < deadline) : (os.sleepMs(20)) {
-            _ = sendStatus(h.port, .{ .target = "/grid" }) catch {};
-            const t = h.dir.read("child.pid") catch continue;
-            if (std.mem.indexOfScalar(u8, t, '\n') != null) break :blk t;
-            alloc.free(t);
-        }
-        return error.ChildNeverStarted;
-    };
-    defer alloc.free(pid_text);
-    const child = try std.fmt.parseInt(i32, std.mem.trim(u8, pid_text, " \r\n"), 10);
+    // A connection open from the start, so the helper does not go idle
+    // while the program starts.
+    const c = try h.connect();
+    const child = try awaitPid(h, "child.pid");
 
-    // Polled for twice the idle time, it stays.
-    for (0..8) |_| {
-        try std.testing.expectEqual(@as(u16, 200), try sendStatus(h.port, .{ .target = "/grid" }));
-        os.sleepMs(200);
-    }
+    // Held open for twice the idle time, sending nothing, it keeps the
+    // helper.
+    os.sleepMs(1600);
     try std.testing.expect(h.alive());
+    const g = try c.grid(null);
+    g.deinit();
+    c.close();
 
-    // A challenge needs no token, so it keeps nobody alive.
+    // A hello needs no token, so it keeps nobody alive.
     const deadline = os.monotonicNs() + 3 * std.time.ns_per_s;
     while (h.alive() and os.monotonicNs() < deadline) {
-        _ = sendStatus(h.port, .{ .target = "/challenge?nonce=00112233445566778899aabbccddeeff", .token = null }) catch {};
+        const r = hello(h.port, protocol.version, "00112233445566778899aabbccddeeff") catch {
+            // refused once the helper has let the port go, while it waits
+            // out its program's hang-up
+            os.sleepMs(100);
+            continue;
+        };
+        r.reply.deinit();
+        os.close(r.s);
         os.sleepMs(100);
     }
     try std.testing.expect(!h.alive());
@@ -1069,17 +1215,19 @@ test "once its window has quit, the helper exits when authenticated requests sto
     try std.testing.expect(waitUntil(3000, child, childGone));
 }
 
-// A window's requests ride its frames, which stop while the system naps
-// it, minimizes it or sleeps; the window lives on, and so does its helper.
-test "a helper outlasts any pause in its window's requests while the window lives" {
+// A window minimized, napped by the system or asleep sends nothing, and
+// may hold no connection open; it lives on, and so does its helper.
+test "a helper outlasts any pause in its window's traffic while the window lives" {
     var h = try Helper.start(.{ .idle_ms = "300", .window = .stand_in }, &programs.sleeper);
     defer h.stop();
-    _ = try sendStatus(h.port, .{ .target = "/grid" });
-    // Five times the idle time without a request.
+    const first = try h.grid();
+    first.deinit();
+    // Five times the idle time with no connection open.
     os.sleepMs(1500);
     try std.testing.expect(h.alive());
     try std.testing.expect(h.dir.exists(protocol.session_file));
-    try std.testing.expectEqual(@as(u16, 200), try sendStatus(h.port, .{ .target = "/grid" }));
+    const again = try h.grid();
+    again.deinit();
 }
 
 test "a helper ends soon after its window quits or crashes, and leaves nothing running" {
@@ -1126,21 +1274,23 @@ test "a second client reuses the running helper through the session file" {
     try std.testing.expectEqual(h.pid, s.pid);
 
     // The second client knows only the file: it checks the process on the
-    // port holds the token, then reads the same screen the first one does.
-    const nonce = "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf";
-    const c = try send(s.port, .{ .target = "/challenge?nonce=" ++ nonce, .token = null });
-    defer c.deinit();
-    try std.testing.expectEqualStrings(&protocol.challengeAnswer(&s.token, nonce), c.body);
-    _ = try h.settled();
-    const first = try h.grid();
-    defer first.deinit();
-    const second = try send(s.port, .{ .target = "/grid", .token = &s.token });
-    defer second.deinit();
-    try std.testing.expectEqual(@as(u16, 200), second.status);
-    try std.testing.expectEqualSlices(u8, first.body, second.body);
-    var target: [32]u8 = undefined;
-    const unchanged = try std.fmt.bufPrint(&target, "/grid?gen={d}", .{generation(second.body)});
-    try std.testing.expectEqual(@as(u16, 204), try sendStatus(s.port, .{ .target = unchanged, .token = &s.token }));
+    // port holds the token, then reads the same screen the first one does,
+    // while the first holds its own connection.
+    const first = try h.connect();
+    defer first.close();
+    _ = try Helper.settled(first);
+    const a = try first.grid(null);
+    defer a.deinit();
+    const second = try Conn.open(s.port, &s.token);
+    defer second.close();
+    const b = try second.grid(null);
+    defer b.deinit();
+    try std.testing.expectEqualSlices(u8, a.payload, b.payload);
+
+    // A want past the current generation waits: nothing comes while the
+    // terminal stays as it is.
+    second.want(generation(b.payload), null);
+    try std.testing.expectError(error.Timeout, readFrameWithin(second.s, 300));
 
     // A second launch while it runs finds the port taken and leaves the
     // running helper and its file alone.
@@ -1171,6 +1321,7 @@ test "a port another program holds is reported in words" {
 }
 
 test "a window and a helper from different releases refuse each other" {
+    os.survivePeerClose();
     const dir = try Dir.make();
     defer dir.remove();
     const l = try launch(.{ .protocol = "999" }, try os.freePort(), dir.path, &programs.sleeper);
@@ -1180,16 +1331,20 @@ test "a window and a helper from different releases refuse each other" {
     try std.testing.expect(std.mem.indexOf(u8, l.err, "protocol " ++ version_text) != null);
     try std.testing.expect(!dir.exists(protocol.session_file));
 
+    // A hello in another version gets a refusal that names both, in the
+    // helper's version, and the connection closes.
     const h = try Helper.start(.{}, &programs.sleeper);
     defer h.stop();
-    for ([_]?[]const u8{ "999", null }) |p| {
-        for ([_][]const u8{ "/grid", "/challenge?nonce=00112233445566778899aabbccddeeff" }) |target| {
-            const r = try send(h.port, .{ .target = target, .protocol = p });
-            defer r.deinit();
-            try std.testing.expectEqual(@as(u16, 409), r.status);
-            try std.testing.expect(std.mem.indexOf(u8, r.body, "protocol " ++ version_text) != null);
-            try std.testing.expectEqualStrings(version_text, r.header(protocol.version_header).?);
-        }
+    for ([_]u16{ 999, protocol.version - 1 }) |v| {
+        const r = try hello(h.port, v, "00112233445566778899aabbccddeeff");
+        defer os.close(r.s);
+        defer r.reply.deinit();
+        try std.testing.expect(r.reply.is(.refused));
+        try std.testing.expectEqual(protocol.version, r.reply.version());
+        try std.testing.expect(std.mem.indexOf(u8, r.reply.text(), "stride-term speaks protocol " ++ version_text) != null);
+        var theirs: [48]u8 = undefined;
+        try std.testing.expect(std.mem.indexOf(u8, r.reply.text(), try std.fmt.bufPrint(&theirs, "this window speaks protocol {d}", .{v})) != null);
+        try std.testing.expectError(error.Closed, readFrame(r.s));
     }
 }
 
@@ -1206,31 +1361,39 @@ test "a launch without a 128-bit token refuses to start" {
 }
 
 test "a program's output reaches the grid and typed input reaches the program" {
+    os.survivePeerClose();
     const h = try Helper.start(.{}, &programs.talk);
     defer h.stop();
+    const c = try h.connect();
+    defer c.close();
 
-    const g = try h.waitForTextWithin("hello red", first_text_ms);
+    const g = try Helper.waitForTextOn(c, "hello red", first_text_ms);
     defer g.deinit();
-    const at = findText(g.body, "hello red").?;
-    try std.testing.expectEqual([4]u8{ @backingInt(protocol.Colour.default_fg), 0, 0, 0 }, protocol.Cell.at(g.body, at.x, at.y).fg);
-    try std.testing.expectEqual([4]u8{ @backingInt(protocol.Colour.palette), 1, 0, 0 }, protocol.Cell.at(g.body, at.x + 6, at.y).fg);
+    const at = findText(g.payload, "hello red").?;
+    try std.testing.expectEqual([4]u8{ @backingInt(protocol.Colour.default_fg), 0, 0, 0 }, protocol.Cell.at(g.payload, at.x, at.y).fg);
+    try std.testing.expectEqual([4]u8{ @backingInt(protocol.Colour.palette), 1, 0, 0 }, protocol.Cell.at(g.payload, at.x + 6, at.y).fg);
 
-    var target: [32]u8 = undefined;
-    const unchanged = try std.fmt.bufPrint(&target, "/grid?gen={d}", .{try h.settled()});
-    try std.testing.expectEqual(@as(u16, 204), try sendStatus(h.port, .{ .target = unchanged }));
-
-    try std.testing.expectEqual(@as(u16, 204), try sendStatus(h.port, .{ .method = "POST", .target = "/input", .body = "abc\r" }));
-    const got = try h.waitForText("got:abc");
+    // A want past the settled screen's generation is answered by the
+    // program's next output, unasked: the helper sends the grid when the
+    // terminal changes.
+    c.want(try Helper.settled(c), null);
+    try std.testing.expectError(error.Timeout, readFrameWithin(c.s, 300));
+    c.input("abc\r");
+    const pushed = try readFrame(c.s);
+    defer pushed.deinit();
+    try std.testing.expect(pushed.is(.grid));
+    const got = try Helper.waitForTextOn(c, "got:abc", 5000);
     got.deinit();
 
     // The program sees the new size as the system reports it.
-    try std.testing.expectEqual(@as(u16, 204), try sendStatus(h.port, .{ .method = "POST", .target = "/resize?cols=50&rows=12" }));
-    try std.testing.expectEqual(@as(u16, 204), try sendStatus(h.port, .{ .method = "POST", .target = "/input", .body = "\r" }));
-    const sized = try h.waitForText("12 50");
+    c.resize(50, 12);
+    c.input("\r");
+    const sized = try Helper.waitForTextOn(c, "12 50", 5000);
     defer sized.deinit();
-    try std.testing.expectEqual(@as(usize, 50), cols(sized.body));
-    try std.testing.expectEqual(@as(usize, 12), rows(sized.body));
-    try std.testing.expectEqual(@as(u16, 400), try sendStatus(h.port, .{ .method = "POST", .target = "/resize?cols=0&rows=12" }));
+    try std.testing.expectEqual(@as(usize, 50), cols(sized.payload));
+    try std.testing.expectEqual(@as(usize, 12), rows(sized.payload));
+    c.resize(0, 12);
+    try refusedWith(c.s, "cols and rows must be 1 to");
 }
 
 test "the terminal answers a program's queries on its input" {
@@ -1249,8 +1412,8 @@ test "a program that cannot start says so on the grid" {
     while (os.monotonicNs() < deadline) : (os.sleepMs(20)) {
         const r = try h.grid();
         defer r.deinit();
-        if (r.body[8] == @backingInt(protocol.Child.exited)) {
-            try std.testing.expectEqual(@as(i32, 127), std.mem.readInt(i32, r.body[16..20], .little));
+        if (r.payload[8] == @backingInt(protocol.Child.exited)) {
+            try std.testing.expectEqual(@as(i32, 127), std.mem.readInt(i32, r.payload[16..20], .little));
             return;
         }
     }
@@ -1282,6 +1445,16 @@ fn closedCount(closed: []const bool) usize {
     return n;
 }
 
+/// Whether the helper has closed the connection, after whatever it sent
+/// before closing it, such as a refusal.
+fn closedAfterAny(s: os.Socket) bool {
+    var buf: [256]u8 = undefined;
+    while (true) {
+        const n = os.recvWithin(s, &buf, 1000) orelse return false;
+        if (n == 0) return true;
+    }
+}
+
 test "connections that send nothing or trickle bytes without the token hold up neither the window nor the heartbeat" {
     os.survivePeerClose();
     const h = try Helper.start(.{ .idle_ms = "1500" }, &programs.sleeper);
@@ -1302,19 +1475,22 @@ test "connections that send nothing or trickle bytes without the token hold up n
     for (&trickle) |*s| s.* = try connectIdle(h.port);
     defer for (trickle) |s| os.close(s);
 
-    // Polled for twice the idle time while the others hold their
-    // connections open and the tricklers send a byte every round.
+    // A window connects and reads its screen every round for twice the
+    // idle time, while the others hold their connections open and the
+    // tricklers send a byte every round.
     const start = os.monotonicNs();
     while (os.monotonicNs() - start < 3 * std.time.ns_per_s) {
-        for (trickle) |s| os.sendSome(s, "G");
+        for (trickle) |s| os.sendSome(s, "\x01");
         const before = os.monotonicNs();
-        try std.testing.expectEqual(@as(u16, 200), try sendStatus(h.port, .{ .target = "/grid" }));
+        const g = try h.grid();
+        g.deinit();
         try std.testing.expect(os.monotonicNs() - before < 500 * std.time.ns_per_ms);
         os.sleepMs(150);
     }
     try std.testing.expect(h.alive());
-    // One deadline covers a whole request, so a trickle does not extend it.
-    for (trickle) |s| try std.testing.expect(os.closedByPeer(s));
+    // A trickle gains nothing: its bytes make no hello, and one deadline
+    // covers the whole handshake.
+    for (trickle) |s| try std.testing.expect(closedAfterAny(s));
 }
 
 test "the token does not stay in the helper's environment where another process reads it" {
@@ -1356,13 +1532,10 @@ test "a helper leaves the session file of another helper in the same directory" 
     const pid_b = try std.fmt.parseInt(i32, it.next() orelse "", 10);
     defer os.stop(pid_b);
 
-    // B is kept alive while A goes idle and exits.
-    const start = os.monotonicNs();
-    while (a.alive() and os.monotonicNs() - start < 3 * std.time.ns_per_s) {
-        try std.testing.expectEqual(@as(u16, 200), try sendStatus(port_b, .{ .target = "/grid", .token = other_token }));
-        os.sleepMs(100);
-    }
-    try std.testing.expect(!a.alive());
+    // B is kept alive by a connection open while A goes idle and exits.
+    const keep = try Conn.open(port_b, other_token);
+    defer keep.close();
+    try std.testing.expect(waitUntil(3000, a, gone));
     const text = try a.dir.read(protocol.session_file);
     defer alloc.free(text);
     const s = protocol.parseSession(text) orelse return error.Unparsed;
@@ -1382,8 +1555,6 @@ test "a listener on 0.0.0.0 holding the port is reported as the port taken" {
     try std.testing.expect(!dir.exists(protocol.session_file));
 }
 
-/// The pid a program on the terminal wrote to `name` in the helper's
-/// directory, polling the helper meanwhile so it does not go idle.
 fn sessionGone(d: Dir) bool {
     return !d.exists(protocol.session_file);
 }
@@ -1397,10 +1568,14 @@ fn portFree(port: u16) bool {
     return os.bindListen(s, port, false);
 }
 
+/// The pid a program on the terminal wrote to `name` in the helper's
+/// directory, holding a connection open meanwhile so the helper does not
+/// go idle, and closing it once the pid is read.
 fn awaitPid(h: Helper, name: []const u8) !i32 {
+    const c = try h.connect();
+    defer c.close();
     const deadline = os.monotonicNs() + first_text_ms * std.time.ns_per_ms;
     while (os.monotonicNs() < deadline) : (os.sleepMs(20)) {
-        _ = sendStatus(h.port, .{ .target = "/grid" }) catch {};
         const t = h.dir.read(name) catch continue;
         defer alloc.free(t);
         if (std.mem.indexOfScalar(u8, t, '\n') == null) continue;
@@ -1435,9 +1610,10 @@ test "a Kitty graphics image is consumed and leaves the text around it as it was
     defer h.stop();
     const g = try h.waitForTextWithin("img:[]", first_text_ms);
     defer g.deinit();
-    try std.testing.expect(!gridHas(g.body, "Ga="));
-    try std.testing.expect(!gridHas(g.body, "AAAA"));
-    try std.testing.expectEqual(@as(u16, 200), try sendStatus(h.port, .{ .target = "/grid" }));
+    try std.testing.expect(!gridHas(g.payload, "Ga="));
+    try std.testing.expect(!gridHas(g.payload, "AAAA"));
+    const again = try h.grid();
+    again.deinit();
     try std.testing.expect(h.alive());
 }
 
@@ -1446,31 +1622,47 @@ fn u32At(g: []const u8, at: usize) u32 {
 }
 
 test "the rows scrolled off the screen are read back from the scrollback, and the live screen stays" {
+    os.survivePeerClose();
     const h = try Helper.start(.{}, &programs.lines);
     defer h.stop();
-    const live = try h.waitForTextWithin("line 30", first_text_ms);
+    const c = try h.connect();
+    defer c.close();
+    const live = try Helper.waitForTextOn(c, "line 30", first_text_ms);
     defer live.deinit();
-    const total = u32At(live.body, 20);
+    const total = u32At(live.payload, 20);
     try std.testing.expect(total >= 31);
-    try std.testing.expectEqual(total - @as(u32, @intCast(rows(live.body))), u32At(live.body, 24));
-    try std.testing.expect(!gridHas(live.body, "line 1 "));
+    try std.testing.expectEqual(total - @as(u32, @intCast(rows(live.payload))), u32At(live.payload, 24));
+    try std.testing.expect(!gridHas(live.payload, "line 1 "));
 
-    const back = try send(h.port, .{ .target = "/grid?gen=0&top=0" });
+    const back = try c.grid(0);
     defer back.deinit();
-    try std.testing.expectEqual(@as(u16, 200), back.status);
-    try std.testing.expectEqual(@as(u32, 0), u32At(back.body, 24));
-    try std.testing.expectEqual(total, u32At(back.body, 20));
-    try std.testing.expect(gridHas(back.body, "line 1 "));
-    try std.testing.expect(!gridHas(back.body, "line 30"));
-    try std.testing.expectEqual(@as(u8, 0), back.body[10]);
+    try std.testing.expectEqual(@as(u32, 0), u32At(back.payload, 24));
+    try std.testing.expectEqual(total, u32At(back.payload, 20));
+    try std.testing.expect(gridHas(back.payload, "line 1 "));
+    try std.testing.expect(!gridHas(back.payload, "line 30"));
+    try std.testing.expectEqual(@as(u8, 0), back.payload[10]);
 
-    // the read further back left the live screen where it was
+    // the read further back left the live screen where it was, for this
+    // connection and any other
     const again = try h.grid();
     defer again.deinit();
-    try std.testing.expect(gridHas(again.body, "line 30"));
-    try std.testing.expectEqual(u32At(live.body, 24), u32At(again.body, 24));
+    try std.testing.expect(gridHas(again.payload, "line 30"));
+    try std.testing.expectEqual(u32At(live.payload, 24), u32At(again.payload, 24));
 
-    try std.testing.expectEqual(@as(u16, 400), try sendStatus(h.port, .{ .target = "/grid?gen=0&top=x" }));
+    // a want of another shape is refused
+    writeFrame(c.s, .want, "short");
+    try refusedWith(c.s, "a want is a generation and a row");
+}
+
+test "a frame longer than any a window sends is refused" {
+    os.survivePeerClose();
+    const h = try Helper.start(.{}, &programs.sleeper);
+    defer h.stop();
+    const c = try h.connect();
+    defer c.close();
+    const head = protocol.frameHead(.input, protocol.max_window_frame);
+    os.sendAll(c.s, &head);
+    try refusedWith(c.s, "a window's frame is at most");
 }
 
 /// The port a ready line names.
@@ -1512,8 +1704,7 @@ test "a launch over a range of ports listens on the first one free, and its sess
     const s = protocol.parseSession(text) orelse return error.Unparsed;
     try std.testing.expectEqual(port, s.port);
     const g = try h.grid();
-    defer g.deinit();
-    try std.testing.expectEqual(@as(u16, 200), g.status);
+    g.deinit();
 }
 
 test "a range whose every port is held is reported in words" {

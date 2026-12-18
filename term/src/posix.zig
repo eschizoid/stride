@@ -30,6 +30,19 @@ pub const Mutex = struct {
     }
 };
 
+/// Wakes the threads that wait on it while they hold a Mutex.
+pub const Cond = struct {
+    c: std.c.pthread_cond_t = .{},
+
+    pub fn wait(self: *Cond, m: *Mutex) void {
+        _ = std.c.pthread_cond_wait(&self.c, &m.m);
+    }
+
+    pub fn broadcast(self: *Cond) void {
+        _ = std.c.pthread_cond_broadcast(&self.c);
+    }
+};
+
 pub const monotonicNs = sys.monotonicNs;
 pub const sleepMs = sys.sleepMs;
 

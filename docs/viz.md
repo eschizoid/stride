@@ -1179,7 +1179,8 @@ screen, which keeps no history, hears it as three up or down arrows a
 notch unless it turned alternate scroll (mode 1007) off; and there the
 hint line says the wheel goes to the program and Shift+Page Up and Page
 Down go to it too. The window asks the helper for the rows it shows
-(`/grid?top=`), and the helper reads them without moving its live screen.
+(a want names the scrollback row), and the helper reads them without moving
+its live screen.
 
 The window keeps whether the panel is open and where the split is in its
 own table, `viz_state` (keys `coach_open` and `coach_split`), written in one
@@ -1202,7 +1203,7 @@ linux launchers put the package's own helper first on the PATH
 (docs/packaging.md), so a build left under the home, their launch
 directory, never shadows it. It creates a 128-bit token from `/dev/urandom` (through the `sh` grant), passes
 it in the helper's environment, and launches the helper with the sixteen
-loopback ports from 47821 to 47836 its `HttpOrigin` grants name and the
+loopback ports from 47821 to 47836 its `TcpConnect` grants name and the
 size the panel's grid holds. The helper listens on the first of those ports
 no other program holds and names it in its ready line and its session file,
 where the window reads it, so two windows from different homes, or a test
@@ -1216,34 +1217,40 @@ runs the very program this window would start, which the window that
 launched it records in `~/.stride/term-program`. A helper running another
 program, or with no record of one, is sent nothing and left to exit, and a
 new one is launched once it has; when it outlasts ten seconds, the window
-that started it still runs or another window still polls it, and the panel
-says to close that window. So the chip never names one program while
-another runs. Either way the window first sends a fresh nonce without the
-token and sends the token, or anything else, only to a process that answers
-with HMAC-SHA256 of the nonce keyed by the token (`Digest`, held to FIPS
-180-4's and RFC 4231's vectors). It then polls the grid on every frame no
-poll is out, open or closed. Resizing the window or dragging the divider
-resizes the terminal to the rows and columns of the panel's cells once the
-new size has held for 200 ms, so a drag resizes it once, when it stops.
+that started it still runs or another window is still connected to it, and
+the panel says to close that window. So the chip never names one program
+while another runs. Either way the window connects over TCP, sends a hello
+with a fresh nonce and without the token, and sends the token, or anything
+else, only to a process that answers with HMAC-SHA256 of the nonce keyed by
+the token (`Digest`, held to FIPS 180-4's and RFC 4231's vectors). It keeps
+that one connection while the terminal is live, open or closed: a task
+waits on it for the helper's next frame, and the window keeps one want out
+for the rows it shows, which the helper answers with a grid as soon as the
+terminal has changed, so a new screen arrives when it is made rather than
+when the window next asks. Keys, wants and resizes go out one write at a
+time, in the order they were made. Resizing the window or dragging the
+divider resizes the terminal to the rows and columns of the panel's cells
+once the new size has held for 200 ms, so a drag resizes it once, when it
+stops.
 
 The helper lives as long as the window that started it, however long that
-window goes without polling (`term/src/protocol.zig` states the rule). The
-window's polls ride its frames, and frames stop or slow whenever the system
-says so: the window minimized, covered or unfocused, macOS napping it, the
-machine asleep. The helper therefore does not count the window's silence:
-it watches the window's process, the one that ran its launch, and ends only
-once that process has ended and no poll has reached it for its idle time
-(`idle_ms_default`), removing its session file and ending the
-program on the terminal and everything it started. A second window that
-reuses the helper keeps it running by its polls once the first has closed.
+window goes without sending anything (`term/src/protocol.zig` states the
+rule). Frames stop or slow whenever the system says so: the window
+minimized, covered or unfocused, macOS napping it, the machine asleep. The
+helper therefore does not count the window's silence: it watches the
+window's process, the one that ran its launch, and ends only once that
+process has ended, no connection that showed the token is open, and the
+last one closed its idle time ago (`idle_ms_default`), removing its session
+file and ending the program on the terminal and everything it started. A
+window that quits or crashes closes its connection with it. A second window
+that reuses the helper keeps it running by its open connection once the
+first has closed.
 
-A poll whose connection is refused or dropped is sent once more before the
-terminal is called stopped, since the helper drops the oldest
-unauthenticated connection when many arrive at once. A terminal that fails
-to start says why in the panel, in the helper's own sentence when it gave
-one (every port held by another program, say); when the program on the
-first port is a stride-term from another release, which answers this
-window's protocol with 409, it names that helper's protocol and how to stop
+A terminal that fails to start says why in the panel, in the helper's own
+sentence when it gave one (every port held by another program, say); when
+the program on the first port is a stride-term from another release, which
+answers this window's hello with a refusal naming its own protocol, it
+names that helper's protocol and how to stop
 it. A helper lost while the window runs (killed, or crashed) leaves the
 panel saying so in words: that the coach's terminal stopped and why, and
 that hiding the panel and showing it again (``Ctrl+` `` twice, or the coach
@@ -1454,8 +1461,8 @@ character, so a glyph the font lacks always shows.
 viz-term`) runs the real window against the real helper in a fake home: the
 flag off refusing view 13 and starting nothing, a program holding one port
 hearing the challenge and never the token while the window's own helper starts on another, a held port `STRIDE_TERM_PORT` pins the helper to starting none, the panel opened by a directive
-starting the helper at its grid's size and keeping it past its idle time by
-the window's polls, a shell on it (`coach_agent shell`) running `ls
+starting the helper at its grid's size and keeping it past its idle time while
+the window runs, a shell on it (`coach_agent shell`) running `ls
 --color`, `git log --color` and a printf of box drawing, blocks, the ANSI
 colours, a 256-colour bar and a truecolour gradient, the window typing into
 the shell from scripted keys and text (non-ASCII text, a line edited with

@@ -1,34 +1,34 @@
 import rr.App
 import rr.Files
-import http.Request
-import http.Response
+import rr.Tcp
 import Digest
 import TermGrid
-import net.Headers
 import Platform
 
 Term :: [].{
 	# ── the coach terminal's transport ─────────────────────────────────────
 	# The only code that talks to stride-term, the helper that holds the
-	# coach's terminal (term/, ADR 0027). The window sees a Session and four
-	# calls: start, poll, type and resize. How the helper is reached, the
-	# port, the token and the challenge stay here, so a terminal facility
-	# in the platform could replace the loopback hop without touching what
-	# draws the grid.
+	# coach's terminal (term/, ADR 0027). The window sees a Session and the
+	# calls that start it, read its next screen and send it frames. How the
+	# helper is reached, the port, the token and the challenge stay here, so
+	# a terminal facility in the platform could replace the loopback hop
+	# without touching what draws the grid.
 	#
 	# The values the two sides share are term/src/protocol.zig's: the
-	# protocol version, its header, the variable the token travels in, the
-	# session file, the ready word and the exit codes. The ports are the
-	# window's: its network grant names each of them, and the window passes
-	# them at launch. The helper listens on the first one no other program
-	# holds and names it in its ready line and its session file, where the
-	# window reads it, so two windows, or a test run beside the athlete's
-	# own window, each reach a helper of their own.
+	# protocol version, the frames and their kinds, the variable the token
+	# travels in, the session file, the ready word and the exit codes. The
+	# ports are the window's: its network grant names each of them, and the
+	# window passes them at launch. The helper listens on the first one no
+	# other program holds and names it in its ready line and its session
+	# file, where the window reads it, so two windows, or a test run beside
+	# the athlete's own window, each reach a helper of their own.
+	#
+	# The window holds one connection to its helper. A task waits on it for
+	# the next frame, which is a grid the helper sends once the terminal
+	# has changed since the generation the window's last want named; the
+	# window's keys, wants and resizes go out on it one write at a time.
 	protocol : Str
-	protocol = "4"
-
-	version_header : Str
-	version_header = "Stride-Term-Protocol"
+	protocol = "5"
 
 	token_env : Str
 	token_env = "STRIDE_TERM_TOKEN"
@@ -41,6 +41,48 @@ Term :: [].{
 
 	exit_port_taken : I64
 	exit_port_taken = 3
+
+	# the kind byte of each frame (protocol.zig's Kind)
+	kind_hello : U8
+	kind_hello = 1
+
+	kind_token : U8
+	kind_token = 2
+
+	kind_want : U8
+	kind_want = 3
+
+	kind_input : U8
+	kind_input = 4
+
+	kind_resize : U8
+	kind_resize = 5
+
+	kind_answer : U8
+	kind_answer = 64
+
+	kind_refused : U8
+	kind_refused = 65
+
+	kind_grid : U8
+	kind_grid = 66
+
+	# a want's scrollback row that asks for the live screen
+	live_rows : U32
+	live_rows = 0xffff_ffff
+
+	# The longest payload the window reads in one frame (protocol.zig's
+	# max_side and max_unproven_frame): before the token is shown, room for
+	# an answer or a refusal's sentence, and from then on the grid of the
+	# largest terminal. A longer frame is not one its stride-term sends.
+	max_unproven_frame : U64
+	max_unproven_frame = 1024
+
+	max_side : U64
+	max_side = 1000
+
+	max_grid_frame : U64
+	max_grid_frame = TermGrid.header_len + max_side * max_side * TermGrid.cell_len
 
 	# The loopback ports a helper may listen on: sixteen, from 47821, room
 	# for as many windows and test runs on one machine at once.
@@ -57,13 +99,10 @@ Term :: [].{
 	ports_arg : Str
 	ports_arg = "${U64.to_str(port_first)}-${U64.to_str(port_first + port_count - 1)}"
 
-	# the origin of the helper on a port
-	origin_of : U64 -> Str
-	origin_of = |p| "http://127.0.0.1:${U64.to_str(p)}"
-
-	# the origins the window's HttpOrigin grants name, one a port
-	origins : List(Str)
-	origins = List.map(ports, origin_of)
+	# the loopback address and port of the helper on a port, as the window's
+	# TcpConnect grants name it
+	address_of : U64 -> { host : Str, port : U16 }
+	address_of = |p| { host: "127.0.0.1", port: U64.to_u16_wrap(p) }
 
 	# a port a session file or a ready line names, when it is one of the
 	# window's
@@ -84,8 +123,9 @@ Term :: [].{
 	helper : Str
 	helper = "stride-term"
 
-	# How long one exchange may take. A grid is a few tens of kilobytes on
-	# loopback; an answer this late is a helper that has stopped.
+	# How long the challenge's answer and the rest of a frame already begun
+	# may take. A grid is a few tens of kilobytes on loopback; an answer this
+	# late is a helper that has stopped.
 	request_ms : U64
 	request_ms = 2000
 
@@ -98,22 +138,25 @@ Term :: [].{
 
 	# The window's terminal: not started, starting, live, or stopped, with
 	# the reason in words. A live terminal holds the last screen the helper
-	# sent, whether a poll is out, the rows the panel shows (`scroll`), and
-	# the rows the last poll asked for (`shown`), which the screen it holds
-	# answers once that poll lands.
-	Link : [Idle, Starting, Live({ session : Session, grid : TermGrid.Grid, asking : Bool, scroll : Scroll, shown : Scroll }), Gone(Str)]
+	# sent; whether a task waits for its next frame (`reading`); whether a
+	# want is out (`asking`); the rows the panel shows (`scroll`) and the
+	# rows the last want asked for (`shown`), which the screen it holds
+	# answers once that want's grid lands; and the size the window last
+	# asked the terminal to be (`sized`).
+	Link : [Idle, Starting, Live({ session : Session, grid : TermGrid.Grid, reading : Bool, asking : Bool, scroll : Scroll, shown : Scroll, sized : Size }), Gone(Str)]
 
 	# The rows the panel shows: the live screen, or the screen's worth from
-	# a row of the history on (protocol.zig's `/grid?top=`). A row is
-	# counted from the oldest the helper keeps, so new output scrolling the
-	# live screen on leaves the rows the athlete reads where they are.
+	# a row of the history on (protocol.zig's want). A row is counted from
+	# the oldest the helper keeps, so new output scrolling the live screen
+	# on leaves the rows the athlete reads where they are.
 	Scroll : [Bottom, From(U64)]
 
 	# a helper the window has proven holds its token, the port it listens
-	# on, and whether the window's keyboard is the Command one
-	# (Platform.command_keys), which decides the paste chord and what Alt
-	# sends
-	Session :: { token : Str, port : U64, command : Bool }.{
+	# on, the connection to it, the size it was started at (0 by 0 for a
+	# helper the window reuses, whose size it does not know), and whether
+	# the window's keyboard is the Command one (Platform.command_keys),
+	# which decides the paste chord and what Alt sends
+	Session :: { token : Str, port : U64, conn : Tcp.Connection, size : Size, command : Bool }.{
 		is_eq : Session, Session -> Bool
 		is_eq = |Session.(a), Session.(b)| a.token == b.token and a.port == b.port
 
@@ -121,12 +164,12 @@ Term :: [].{
 		uses_command = |Session.(s)| s.command
 	}
 
-	# what a poll brought: the screen unchanged, a new one, or why the
+	# what a read of the connection brought: a new screen, or why the
 	# helper can no longer be reached
-	Answer : [Same, Fresh(TermGrid.Grid), Lost(Str)]
+	Answer : [Fresh(TermGrid.Grid), Lost(Str)]
 
 	live_of : Session, TermGrid.Grid -> Link
-	live_of = |s, g| Live({ session: s, grid: g, asking: Bool.False, scroll: Bottom, shown: Bottom })
+	live_of = |Session.(s), g| Live({ session: Session.(s), grid: g, reading: Bool.False, asking: Bool.False, scroll: Bottom, shown: Bottom, sized: s.size })
 
 	# the terminal once a start has answered
 	started : Try(Session, Str) -> Link
@@ -136,17 +179,16 @@ Term :: [].{
 			Err(why) => Gone(why)
 		}
 
-	# the terminal once a poll has answered: a new screen replaces the
-	# last, the same screen keeps it, and a lost helper stops the terminal
-	# with what happened and how to start it again (lost_text); an answer
-	# that finds the terminal no longer live changes nothing
+	# the terminal once a read has answered: a new screen replaces the last
+	# and answers the want that was out, and a lost helper stops the
+	# terminal with what happened and how to start it again (lost_text); an
+	# answer that finds the terminal no longer live changes nothing
 	landed : Link, Answer -> Link
 	landed = |link, ans|
 		match link {
 			Live(l) =>
 				match ans {
-					Same => Live({ ..l, asking: Bool.False })
-					Fresh(g) => Live({ ..l, grid: g, asking: Bool.False })
+					Fresh(g) => Live({ ..l, grid: g, reading: Bool.False, asking: Bool.False })
 					Lost(why) => Gone(lost_text(why))
 				}
 			other => other
@@ -167,9 +209,9 @@ Term :: [].{
 	# token no helper takes, with the Command keyboard or the other: what
 	# the gate lays the view out over
 	drawn : TermGrid.Grid, Bool -> Link
-	drawn = |g, command| live_of(Session.({ token: "", port: 0, command }), g)
+	drawn = |g, command| live_of(Session.({ token: "", port: 0, conn: Tcp.Connection.stub, size: { cols: g.cols, rows: g.rows }, command }), g)
 
-	# the session a live terminal types through, whether or not a poll is out
+	# the session a live terminal types through, whether or not a want is out
 	session_of : Link -> Try(Session, [NotLive])
 	session_of = |link|
 		match link {
@@ -204,7 +246,7 @@ Term :: [].{
 
 	# The terminal with its rows moved `delta` rows, back through the
 	# history for a negative delta: from the rows the screen it holds shows,
-	# so a move made while a poll is out moves from what the athlete sees.
+	# so a move made while a want is out moves from what the athlete sees.
 	# A move past the history's oldest row stops there, and one that reaches
 	# the live screen follows it again.
 	scrolled : Link, I64 -> Link
@@ -227,24 +269,111 @@ Term :: [].{
 			other => other
 		}
 
-	# What a poll of a live terminal with no poll out sends: the session, the
-	# screen it holds, the rows to ask for, and the generation to ask past,
-	# 0 when the rows asked for are not the rows the screen holds, so the
-	# helper sends them whether or not the terminal has changed.
-	pollable : Link -> Try({ session : Session, grid : TermGrid.Grid, scroll : Scroll, gen : U32 }, [NotPollable])
+	# What a want from a live terminal sends: the rows to ask for, and the
+	# generation to ask past, 0 when the rows asked for are not the rows the
+	# screen holds, so the helper sends them at once. A want goes when none
+	# is out, or when the rows the panel shows are not the ones the want out
+	# asked for, which the helper then answers in its place.
+	pollable : Link -> Try({ scroll : Scroll, gen : U32 }, [NotPollable])
 	pollable = |link|
 		match link {
-			Live(l) if !(l.asking) => Ok({ session: l.session, grid: l.grid, scroll: l.scroll, gen: if (l.scroll == l.shown) l.grid.gen else 0 })
+			Live(l) if !(l.asking) or l.scroll != l.shown => Ok({ scroll: l.scroll, gen: if (l.scroll == l.shown) l.grid.gen else 0 })
 			_ => Err(NotPollable)
 		}
 
-	# the terminal with a poll out for the rows it shows
+	# the terminal with a want out for the rows it shows
 	asking : Link -> Link
 	asking = |link|
 		match link {
 			Live(l) => Live({ ..l, asking: Bool.True, shown: l.scroll })
 			other => other
 		}
+
+	# a live terminal no task reads yet, and the session to read it through
+	readable : Link -> Try(Session, [NotReadable])
+	readable = |link|
+		match link {
+			Live(l) if !(l.reading) => Ok(l.session)
+			_ => Err(NotReadable)
+		}
+
+	# the terminal with a task reading its connection
+	reading : Link -> Link
+	reading = |link|
+		match link {
+			Live(l) => Live({ ..l, reading: Bool.True })
+			other => other
+		}
+
+	# The size to resize a live terminal to: the size the panel asks for
+	# once it has settled (settled), when that is not the size last asked
+	# for and holds a cell.
+	resize_due : Link, Want, U64 -> Try(Size, [NoResize])
+	resize_due = |link, w, now|
+		match link {
+			Live(l) => {
+				to = settled(w, l.sized, now)
+				if (to != l.sized and to.cols > 0 and to.rows > 0) Ok(to) else Err(NoResize)
+			}
+			_ => Err(NoResize)
+		}
+
+	# the terminal once a resize to `size` has been sent
+	resized : Link, Size -> Link
+	resized = |link, size|
+		match link {
+			Live(l) => Live({ ..l, sized: size })
+			other => other
+		}
+
+	# ── frames ─────────────────────────────────────────────────────────────
+	# protocol.zig's: a little-endian u32 counting what follows it, a kind
+	# byte, then the kind's payload
+	le16 : U64 -> List(U8)
+	le16 = |v| [U64.to_u8_wrap(v % 256), U64.to_u8_wrap(v // 256 % 256)]
+
+	le32 : U64 -> List(U8)
+	le32 = |v| List.concat(le16(v % 65536), le16(v // 65536 % 65536))
+
+	frame : U8, List(U8) -> List(U8)
+	frame = |kind, payload| List.join([le32(List.len(payload) + 1), [kind], payload])
+
+	# the frame asking for the rows `scroll` names past generation `gen`
+	want_frame : U32, Scroll -> List(U8)
+	want_frame = |gen, scroll| {
+		top = match scroll {
+			Bottom => U32.to_u64(live_rows)
+			From(row) => U64.min(row, U32.to_u64(live_rows) - 1)
+		}
+		frame(kind_want, List.concat(le32(U32.to_u64(gen)), le32(top)))
+	}
+
+	resize_frame : Size -> List(U8)
+	resize_frame = |size| frame(kind_resize, List.concat(le16(size.cols), le16(size.rows)))
+
+	# typed bytes as a frame, and nothing for nothing typed
+	input_frame : List(U8) -> List(U8)
+	input_frame = |bytes| if (List.is_empty(bytes)) [] else frame(kind_input, bytes)
+
+	hello_frame : Str -> List(U8)
+	hello_frame = |nonce| frame(kind_hello, List.concat(le16(U16.to_u64(protocol_number)), Str.to_utf8(nonce)))
+
+	# the protocol as the hello names it
+	protocol_number : U16
+	protocol_number = U16.from_str(protocol) ?? 0
+
+	# a frame's payload length and kind from its first five bytes, when it
+	# is one the window reads: a length word that does not count the kind
+	# byte, or that counts a payload longer than `limit`, is no frame
+	head_of : List(U8), U64 -> Try({ len : U64, kind : U8 }, [NoFrame])
+	head_of = |h, limit| {
+		n = U32.to_u64(TermGrid.u32_at(h, 0))
+		if (List.len(h) < 5 or n == 0 or n > limit + 1) Err(NoFrame) else Ok({ len: n - 1, kind: List.get(h, 4) ?? 0 })
+	}
+
+	# the version an answer or refusal names, and the rest of its payload
+	versioned : List(U8) -> { version : U64, rest : List(U8) }
+	versioned = |p| { version: TermGrid.u16_at(p, 0), rest: List.drop_first(p, 2) }
 
 	is_token : Str -> Bool
 	is_token = |s| {
@@ -307,55 +436,131 @@ Term :: [].{
 			_ => Err(NotReady)
 		}
 
-	request : U64, Str, Str -> Request
-	request = |port, method_path, token| {
-		base = Request.from_method(GET).with_uri(Str.concat(origin_of(port), method_path)).with_timeout(TimeoutMilliseconds(request_ms)).add_header(version_header, protocol)
-		if (token == "") base else base.add_header("Authorization", "Bearer ${token}")
-	}
-
-	# One exchange, sent again once when the connection was refused or
-	# dropped: the helper drops the oldest of the connections still waiting
-	# to show the token when more arrive, so a burst of them can cost the
-	# window one request. Every exchange sent here is safe to send twice.
-	send_twice! : App.Io, Request => Try(Response, [Unreached])
-	send_twice! = |io, req|
-		match io.http().send!(req) {
-			Ok(r) => Ok(r)
-			Err(e) if again(e) =>
-				match io.http().send!(req) {
-					Ok(r) => Ok(r)
-					Err(_) => Err(Unreached)
+	# ── the connection ─────────────────────────────────────────────────────
+	# A connection to the process on a loopback port of the window's
+	connect! : App.Io, U64 => Try(Tcp.Connection, Str)
+	connect! = |io, port| {
+		at = address_of(port)
+		match Tcp.Host.from_str(at.host) {
+			Ok(host) =>
+				match io.tcp().connect!({ host, port: at.port, timeout: Milliseconds(request_ms) }) {
+					Ok(c) => Ok(c)
+					Err(PermissionDenied) => Err("the window does not declare 127.0.0.1:${U64.to_str(port)}")
+					Err(_) => Err("stride-term did not answer on 127.0.0.1:${U64.to_str(port)}")
 				}
-			Err(_) => Err(Unreached)
-		}
-
-	# a failure that is sent again: a connection refused or dropped, and not a
-	# deadline, which a helper that has stopped answering would only meet
-	# twice
-	again : [PermissionDenied, InvalidUrl(_), HttpError(_)] -> Bool
-	again = |e|
-		match e {
-			HttpError(NetworkError) => Bool.True
-			HttpError(MalformedResponse) => Bool.True
-			_ => Bool.False
-		}
-
-	# Whether the process on the port holds the token: it is asked with a
-	# fresh nonce and no token, and its answer is checked here. The check is
-	# plain string equality, which needs no constant time: the answer is
-	# never secret from the process that sent it, a timing difference could
-	# tell that process only how much of one nonce's answer it guessed, and
-	# the window checks one answer per nonce and sends that port nothing
-	# after a wrong one.
-	proven! : App.Io, Platform.System, U64, Str => Try({}, Str)
-	proven! = |io, system, port, token| {
-		nonce = random_hex!(io, system)?
-		match send_twice!(io, request(port, "/challenge?nonce=${nonce}", "")) {
-			Ok(r) if Response.status(r) == 200 and Str.from_utf8_lossy(Response.body(r)) == answer_for(token, nonce) => Ok({})
-			Ok(_) => Err("the program on 127.0.0.1:${U64.to_str(port)} did not prove it is the window's stride-term, so the window sent it nothing")
-			Err(_) => Err("stride-term did not answer on 127.0.0.1:${U64.to_str(port)}")
+			Err(_) => Err("127.0.0.1 is not an address")
 		}
 	}
+
+	# `count` bytes from the connection, read a platform read's worth at a
+	# time, each within request_ms
+	read_bytes! : Tcp.Connection, U64, List(U8) => Try(List(U8), [Short])
+	read_bytes! = |conn, count, got|
+		if count == 0 {
+			Ok(got)
+		} else {
+			n = U64.min(count, U32.to_u64(Tcp.max_read_bytes))
+			match conn.read_exact!({ count: U64.to_u32_wrap(n), timeout: Milliseconds(request_ms) }) {
+				Ok(b) => read_bytes!(conn, count - n, List.concat(got, b))
+				Err(_) => Err(Short)
+			}
+		}
+
+	# The next frame on the connection, its head waited for as long as
+	# `wait` allows and the rest within request_ms, when its payload is at
+	# most `limit` bytes. Err says why there is none: the helper closed the
+	# connection, stopped answering, or sent a frame no stride-term sends,
+	# whose payload the window does not read.
+	read_frame! : Tcp.Connection, Tcp.Timeout, U64, U64 => Try({ kind : U8, payload : List(U8) }, Str)
+	read_frame! = |conn, wait, limit, port| {
+		gone = "stride-term no longer answers on 127.0.0.1:${U64.to_str(port)}"
+		match conn.read_exact!({ count: 5, timeout: wait }) {
+			Ok(h) =>
+				match head_of(h, limit) {
+					Ok(head) =>
+						match read_bytes!(conn, head.len, []) {
+							Ok(payload) => Ok({ kind: head.kind, payload })
+							Err(_) => Err(gone)
+						}
+					Err(_) => Err("the program on 127.0.0.1:${U64.to_str(port)} sent a frame no stride-term sends")
+				}
+			Err(UnexpectedEof) => Err("stride-term closed its connection on 127.0.0.1:${U64.to_str(port)}")
+			Err(_) => Err(gone)
+		}
+	}
+
+	# what a refusal says, or the window's words when it says nothing
+	refusal_text : List(U8) -> Str
+	refusal_text = |payload| {
+		said = Str.trim(Str.from_utf8_lossy((versioned(payload)).rest))
+		if (said == "") "stride-term refused the window" else said
+	}
+
+	# What the reply to a hello carrying `nonce` says of the program on
+	# `port`: Ok when it is an answer in this window's protocol that only a
+	# holder of `token` could give. A reply in another protocol, an answer or
+	# a refusal, is a stride-term from another release, named in
+	# release_text's words with `stop`, the system's command that ends one;
+	# a refusal in this protocol says why in its own words; anything else
+	# did not prove itself. The check is plain string equality, which needs
+	# no constant time: the answer is never secret from the process that
+	# sent it, a timing difference could tell that process only how much of
+	# one nonce's answer it guessed, and the window checks one answer per
+	# nonce and sends that port nothing after a wrong one.
+	proof_of : { kind : U8, payload : List(U8) }, { token : Str, nonce : Str, port : U64, stop : Str } -> Try({}, Str)
+	proof_of = |f, c| {
+		unproven = "the program on 127.0.0.1:${U64.to_str(c.port)} did not prove it is the window's stride-term, so the window sent it nothing"
+		v = versioned(f.payload)
+		if (f.kind != kind_answer and f.kind != kind_refused) or List.len(f.payload) < 2 {
+			Err(unproven)
+		} else if v.version != U16.to_u64(protocol_number) {
+			match release_text(c.port, v.version, c.stop) {
+				Ok(why) => Err(why)
+				Err(_) => Err(unproven)
+			}
+		} else if f.kind == kind_refused {
+			Err(refusal_text(f.payload))
+		} else if Str.from_utf8_lossy(v.rest) == answer_for(c.token, c.nonce) {
+			Ok({})
+		} else {
+			Err(unproven)
+		}
+	}
+
+	# Whether the process on the port holds the token: a connection to it
+	# is sent a hello with a fresh nonce and no token, and its reply is
+	# judged by proof_of; Ok carries the connection, which has shown
+	# nothing yet. Every other outcome closes it.
+	challenged! : App.Io, Platform.System, U64, Str => Try(Tcp.Connection, Str)
+	challenged! = |io, system, port, token| {
+		nonce = random_hex!(io, system)?
+		conn = connect!(io, port)?
+		judged =
+			match conn.write!(hello_frame(nonce)) {
+				Ok(_) =>
+					match read_frame!(conn, Milliseconds(request_ms), max_unproven_frame, port) {
+						Ok(f) => proof_of(f, { token, nonce, port, stop: Platform.stop_command(system) })
+						Err(_) => proof_of({ kind: 0, payload: [] }, { token, nonce, port, stop: Platform.stop_command(system) })
+					}
+				Err(_) => Err("stride-term did not answer on 127.0.0.1:${U64.to_str(port)}")
+			}
+		match judged {
+			Ok(_) => Ok(conn)
+			Err(why) => {
+				_ = conn.close!()
+				Err(why)
+			}
+		}
+	}
+
+	# Shows the token on a connection whose helper has answered the
+	# challenge, and with it the session the window types through.
+	authed! : Tcp.Connection, { token : Str, port : U64, size : Size, command : Bool } => Try(Session, Str)
+	authed! = |conn, s|
+		match conn.write!(frame(kind_token, Str.to_utf8(s.token))) {
+			Ok(_) => Ok(Session.({ token: s.token, port: s.port, conn, size: s.size, command: s.command }))
+			Err(_) => Err("stride-term closed its connection on 127.0.0.1:${U64.to_str(s.port)}")
+		}
 
 	# the session file's token and port, when the athlete's directory holds one
 	stored_token! : App.Io, Str => Try({ token : Str, port : U64 }, [Unread])
@@ -410,12 +615,19 @@ Term :: [].{
 	start! : App.Io, Platform.System, Str, Size, List(Str) => Try(Session, Str)
 	start! = |io, system, dir, size, program|
 		match stored_token!(io, dir) {
-			Ok(t) if proven!(io, system, t.port, t.token).is_ok() =>
-				if reused(stored_program!(io, dir), program) {
-					Ok(Session.({ token: t.token, port: t.port, command: Platform.command_keys(system) }))
-				} else {
-					outlived!(io, system, dir)?
-					launch!(io, system, dir, size, program)
+			Ok(t) =>
+				match challenged!(io, system, t.port, t.token) {
+					Ok(conn) =>
+						if reused(stored_program!(io, dir), program) {
+							authed!(conn, { token: t.token, port: t.port, size: { cols: 0, rows: 0 }, command: Platform.command_keys(system) })
+						} else {
+							# a connection that never showed the token keeps no
+							# helper alive, and it is closed before the wait
+							_ = conn.close!()
+							outlived!(io, system, dir)?
+							launch!(io, system, dir, size, program)
+						}
+					Err(_) => launch!(io, system, dir, size, program)
 				}
 			_ => launch!(io, system, dir, size, program)
 		}
@@ -469,7 +681,7 @@ Term :: [].{
 	wait_ms = 10000
 
 	# why a helper running another program outlasted the wait: the window
-	# that started it still runs, or another window still polls it
+	# that started it still runs, or another window is still connected to it
 	replace_text : Str
 	replace_text = "The coach terminal still runs another program for another Stride window. Close that window, then close and reopen the panel."
 
@@ -486,9 +698,9 @@ Term :: [].{
 			Ok(o) if o.status == Exited(0) =>
 				match ready(o.stdout) {
 					Ok(port) => {
-						proven!(io, system, port, token)?
+						conn = challenged!(io, system, port, token)?
 						kept!(io, dir, program)
-						Ok(Session.({ token, port, command: Platform.command_keys(system) }))
+						authed!(conn, { token, port, size, command: Platform.command_keys(system) })
 					}
 					Err(_) => Err("${path} ended without naming a port the window may reach")
 				}
@@ -519,103 +731,80 @@ Term :: [].{
 	wanted : Want, Size, U64 -> Want
 	wanted = |w, size, now| if (size == w.size) w else { size, at: now }
 
-	# the size a poll asks for: the one wanted once it has settled, and
+	# the size a resize asks for: the one wanted once it has settled, and
 	# until then the size the terminal has
 	settled : Want, Size, U64 -> Size
 	settled = |w, have, now| if (now >= w.at + settle_ms) w.size else have
 
 	# When every port is held, the first may hold a stride-term from another
-	# release, which answers a request in this window's protocol with 409
-	# and its own version in the protocol header. Asked with a fresh nonce
-	# and no token, it says which.
+	# release, which answers a hello in this window's protocol with a
+	# refusal naming its own version, a shape every version keeps. Asked
+	# with a fresh nonce and no token, it says which.
 	other_release! : App.Io, Platform.System => Try(Str, [NotOther])
 	other_release! = |io, system|
-		match random_hex!(io, system) {
-			Ok(nonce) =>
-				match io.http().send!(request(port_first, "/challenge?nonce=${nonce}", "")) {
-					Ok(r) => release_text(Response.status(r), List.map(Response.headers(r), |h| h.to_str()), Platform.stop_command(system))
-					Err(_) => Err(NotOther)
-				}
-			Err(_) => Err(NotOther)
+		match (random_hex!(io, system), connect!(io, port_first)) {
+			(Ok(nonce), Ok(conn)) => {
+				said =
+					match conn.write!(hello_frame(nonce)) {
+						Ok(_) =>
+							match read_frame!(conn, Milliseconds(request_ms), max_unproven_frame, port_first) {
+								Ok(f) if (f.kind == kind_refused or f.kind == kind_answer) and List.len(f.payload) >= 2 => release_text(port_first, (versioned(f.payload)).version, Platform.stop_command(system))
+								_ => Err(NotOther)
+							}
+						Err(_) => Err(NotOther)
+					}
+				_ = conn.close!()
+				said
+			}
+			_ => Err(NotOther)
 		}
 
-	# the sentence for a 409 from the port: a stride-term of another
-	# protocol, older or newer, holds it, and how to stop it, by `stop`, the
-	# system's command that ends every stride-term (Platform.stop_command)
-	release_text : U16, List(Str), Str -> Try(Str, [NotOther])
-	release_text = |status, lines, stop|
-		if status != 409 {
+	# the sentence for a stride-term on `port` that names protocol
+	# `theirs`, one this window does not speak, older or newer, and how to
+	# stop it, by `stop`, the system's command that ends every stride-term
+	# (Platform.stop_command)
+	release_text : U64, U64, Str -> Try(Str, [NotOther])
+	release_text = |port, theirs, stop| {
+		ours = U16.to_u64(protocol_number)
+		if theirs == ours {
 			Err(NotOther)
 		} else {
-			theirs = List.fold(lines, "", |found, l| if (found != "") found else (Headers.named(l, version_header) ?? ""))
-			age = match (U64.from_str(theirs), U64.from_str(protocol)) {
-				(Ok(t), Ok(w)) if t < w => "an older"
-				(Ok(t), Ok(w)) if t > w => "a newer"
-				_ => "another"
+			age = if (theirs < ours) "an older" else "a newer"
+			Ok("127.0.0.1:${U64.to_str(port)} is held by ${age} stride-term from another stride release (protocol ${U64.to_str(theirs)}; this window speaks ${protocol}). It exits shortly after the window that started it quits: quit that Stride window, or end it with `${stop}`, then open the panel again.")
+		}
+	}
+
+	# The next frame the helper sends, waited for as long as it takes: a
+	# grid once the terminal has changed since the want out, or a refusal,
+	# or the connection's end, each of which loses the helper.
+	read! : Session => Answer
+	read! = |Session.(s)|
+		match read_frame!(s.conn, WaitForever, max_grid_frame, s.port) {
+			Ok(f) if f.kind == kind_grid =>
+				match TermGrid.decode(f.payload) {
+					Ok(g) => Fresh(g)
+					Err(_) => Lost("stride-term sent a screen the window cannot read")
+				}
+			Ok(f) if f.kind == kind_refused => Lost(refusal_text(f.payload))
+			Ok(_) => Lost("stride-term sent a frame the window does not read")
+			Err(why) => Lost(why)
+		}
+
+	# Writes frames to the helper: typed bytes, a want, a resize. A write
+	# that fails may have sent part of a frame, after which the helper would
+	# read whatever came next as the rest of it, so the connection is closed
+	# and the helper lost (UpdateCoach.typed_link); its reading task wakes
+	# with the close. Nothing is sent twice: bytes that reached the helper
+	# before a failure would type twice.
+	send! : Session, List(U8) => Try({}, Str)
+	send! = |Session.(s), bytes|
+		match s.conn.write!(bytes) {
+			Ok(_) => Ok({})
+			Err(_) => {
+				_ = s.conn.close!()
+				Err("stride-term did not take what the window sent")
 			}
-			named = if (theirs == "") "" else " (protocol ${theirs}; this window speaks ${protocol})"
-			Ok("127.0.0.1:${U64.to_str(port_first)} is held by ${age} stride-term from another stride release${named}. It exits shortly after the window that started it quits: quit that Stride window, or end it with `${stop}`, then open the panel again.")
 		}
-
-	# Asks for the rows `scroll` names past generation `gen`. When the
-	# terminal is not `want` big, it is resized first and the whole screen
-	# asked for.
-	poll! : App.Io, Session, U32, Scroll, Size, Size => Answer
-	poll! = |io, Session.(s), gen, scroll, have, want| {
-		resized = want != have and (resize!(io, Session.(s), want)).is_ok()
-		ask = if (resized) 0 else gen
-		match send_twice!(io, request(s.port, grid_path(ask, scroll), s.token)) {
-			Ok(r) => answer_of(Response.status(r), Response.body(r))
-			Err(_) => Lost("stride-term no longer answers on 127.0.0.1:${U64.to_str(s.port)}")
-		}
-	}
-
-	# the grid route asking past generation `gen` for the rows `scroll` names
-	grid_path : U32, Scroll -> Str
-	grid_path = |gen, scroll|
-		match scroll {
-			Bottom => "/grid?gen=${U32.to_str(gen)}"
-			From(row) => "/grid?gen=${U32.to_str(gen)}&top=${U64.to_str(row)}"
-		}
-
-	# what a grid request's reply means
-	answer_of : U16, List(U8) -> Answer
-	answer_of = |status, body|
-		if status == 204 {
-			Same
-		} else if status == 200 {
-			match TermGrid.decode(body) {
-				Ok(g) => Fresh(g)
-				Err(_) => Lost("stride-term sent a screen the window cannot read")
-			}
-		} else if status == 401 {
-			Lost("stride-term refused the window's token")
-		} else {
-			said = Str.trim(Str.from_utf8_lossy(body))
-			Lost(if (said == "") "stride-term answered ${U16.to_str(status)}" else said)
-		}
-
-	# Sends bytes to the terminal as typed. Not sent twice: a request that
-	# reached the helper before its connection dropped would type twice.
-	type! : App.Io, Session, List(U8) => Try({}, Str)
-	type! = |io, Session.(s), bytes| {
-		req = request(s.port, "/input", s.token).with_method(POST).with_body(bytes)
-		match io.http().send!(req) {
-			Ok(r) if Response.status(r) == 204 => Ok({})
-			Ok(r) => Err(Str.trim(Str.from_utf8_lossy(Response.body(r))))
-			Err(_) => Err("stride-term did not take the input")
-		}
-	}
-
-	resize! : App.Io, Session, Size => Try({}, Str)
-	resize! = |io, Session.(s), size| {
-		req = request(s.port, "/resize?cols=${U64.to_str(size.cols)}&rows=${U64.to_str(size.rows)}", s.token).with_method(POST)
-		match send_twice!(io, req) {
-			Ok(r) if Response.status(r) == 204 => Ok({})
-			Ok(r) => Err(Str.trim(Str.from_utf8_lossy(Response.body(r))))
-			Err(_) => Err("stride-term did not answer the resize")
-		}
-	}
 }
 
 # a token or nonce is 32 lowercase hexadecimal characters; od's spaced
@@ -653,44 +842,53 @@ expect Term.helper_choice(Bool.True, Bool.True) == "stride-term" and Term.helper
 expect Term.ready("stride-term ${Term.protocol} 47821 4242\n") == Ok(47821) and Term.ready("stride-term ${Term.protocol} 47830 4242\n") == Ok(47830) and Term.ready("stride-term ${Term.protocol} 47837 4242\n") == Err(NotReady) and Term.ready("stride-term 1 47821 4242") == Err(NotReady) and Term.ready("") == Err(NotReady)
 
 # the launch passes every port the grant names, sixteen from 47821, as one
-# range, and each port's origin is loopback on it
-expect Term.ports_arg == "47821-47836" and List.len(Term.ports) == 16 and List.first(Term.origins) == Ok("http://127.0.0.1:47821") and List.last(Term.origins) == Ok("http://127.0.0.1:47836")
+# range, and each port is loopback's
+expect Term.ports_arg == "47821-47836" and List.len(Term.ports) == 16 and Term.address_of(47821) == { host: "127.0.0.1", port: 47821 } and Term.address_of(47836) == { host: "127.0.0.1", port: 47836 }
 
-# a grid request's reply: 204 is the same screen, 200 a new one, and
-# anything else ends the session with the helper's own sentence
+# the frames the window writes are protocol.zig's: a little-endian length
+# that counts the kind byte, the kind, then the payload, whose numbers are
+# little-endian too
 expect {
-	grid = List.concat([1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], ['x', 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0])
-	ok = match Term.answer_of(200, grid) {
-		Fresh(g) => g.cols == 1 and g.rows == 1
-		_ => Bool.False
-	}
-	ok and Term.answer_of(204, []) == Same
-		and Term.answer_of(401, []) == Lost("stride-term refused the window's token")
-		and Term.answer_of(409, Str.to_utf8("stride-term speaks protocol 3\n")) == Lost("stride-term speaks protocol 3")
-		and Term.answer_of(500, []) == Lost("stride-term answered 500")
-		and Term.answer_of(200, [1, 2]) == Lost("stride-term sent a screen the window cannot read")
+	Term.want_frame(5, Bottom) == [9, 0, 0, 0, 3, 5, 0, 0, 0, 255, 255, 255, 255]
+		and Term.want_frame(0, From(37)) == [9, 0, 0, 0, 3, 0, 0, 0, 0, 37, 0, 0, 0]
+		and Term.resize_frame({ cols: 300, rows: 24 }) == [5, 0, 0, 0, 5, 44, 1, 24, 0]
+		and Term.input_frame([]) == [] and Term.input_frame(['l', 's']) == [3, 0, 0, 0, 4, 'l', 's']
+		and Term.hello_frame("00112233445566778899aabbccddeeff") == List.concat([35, 0, 0, 0, 1, 5, 0], Str.to_utf8("00112233445566778899aabbccddeeff"))
+		and Term.protocol_number == 5
 }
 
+# the frames the window reads: a head names the payload's length and kind,
+# a length that does not count the kind byte is no frame, and an answer or
+# a refusal starts with the protocol its sender speaks
+expect Term.head_of([9, 0, 0, 0, 66], 8) == Ok({ len: 8, kind: 66 }) and Term.head_of([0, 0, 0, 0, 66], 8) == Err(NoFrame) and Term.versioned([4, 0, 'h', 'i']) == { version: 4, rest: ['h', 'i'] }
+
+# a terminal drawn at a size asks for no resize to that same size
+expect Term.resize_due(Term.drawn({ ..TermGrid.empty, cols: 80, rows: 24 }, Bool.False), { size: { cols: 80, rows: 24 }, at: 0 }, Term.settle_ms) == Err(NoResize)
+
+# a refusal's words are the helper's sentence, or the window's when it
+# says nothing
+expect Term.refusal_text([5, 0, 's', 'a', 'i', 'd', '\n']) == "said" and Term.refusal_text([5, 0]) == "stride-term refused the window"
+
 # A start that answered with a session is live with no screen yet, one that
-# failed is stopped with its reason. A poll's new screen lands, the same
-# screen keeps the last, a lost helper stops the terminal, and an answer
-# to a terminal no longer live changes nothing.
+# failed is stopped with its reason. A read's new screen lands, a lost
+# helper stops the terminal, and an answer to a terminal no longer live
+# changes nothing.
 expect {
 	gone = Term.started(Err("no helper"))
 	g = { ..TermGrid.empty, cols: 2, rows: 1, gen: 5 }
 	gone == Gone("no helper")
 		and Term.landed(gone, Fresh(g)) == Gone("no helper")
-		and Term.landed(Idle, Same) == Idle
+		and Term.landed(Idle, Lost("x")) == Idle
 		and Term.pollable(gone).is_err()
+		and Term.readable(gone).is_err()
 }
 expect {
-	s = Term.Session.({ token: "t", port: 47821, command: Bool.False })
+	s = Term.Session.({ token: "t", port: 47821, conn: Tcp.Connection.stub, size: { cols: 2, rows: 1 }, command: Bool.False })
 	live = Term.started(Ok(s))
 	g = { ..TermGrid.empty, cols: 2, rows: 1, gen: 5 }
-	out = Term.asking(live)
-	Term.pollable(out).is_err() and Term.pollable(live).is_ok()
-		and Term.landed(out, Fresh(g)) == Live({ session: s, grid: g, asking: Bool.False, scroll: Bottom, shown: Bottom })
-		and Term.landed(Term.landed(out, Fresh(g)), Same) == Live({ session: s, grid: g, asking: Bool.False, scroll: Bottom, shown: Bottom })
+	out = Term.reading(Term.asking(live))
+	Term.pollable(out).is_err() and Term.pollable(live).is_ok() and Term.readable(out).is_err() and Term.readable(live).is_ok()
+		and Term.landed(out, Fresh(g)) == Live({ session: s, grid: g, reading: Bool.False, asking: Bool.False, scroll: Bottom, shown: Bottom, sized: { cols: 2, rows: 1 } })
 		and Term.landed(out, Lost("gone")) == Gone(Term.lost_text("gone"))
 }
 
@@ -722,24 +920,21 @@ expect {
 		and scroll(Term.to_bottom(Term.scrolled(live, -3))) == Bottom and Term.scrolled(Idle, -3) == Idle
 }
 
-# A poll asks for the rows the panel shows: past the screen's generation
+# A want asks for the rows the panel shows: past the screen's generation
 # while the screen it holds shows them, and from generation 0 once they
-# change, until the poll that asked for them is out
+# change. One want is out at a time, until the rows the panel shows are
+# not the rows it asked for, when a new one replaces it.
 expect {
 	g = { ..TermGrid.empty, cols: 2, rows: 10, gen: 5, total: 50, top: 40 }
 	live = Term.drawn(g, Bool.False)
 	back = Term.scrolled(live, -3)
-	ask = |link| Term.pollable(link) ?? { session: Term.Session.({ token: "", port: 0, command: Bool.False }), grid: g, scroll: Bottom, gen: 99 }
+	ask = |link| Term.pollable(link) ?? { scroll: Bottom, gen: 99 }
 	(ask(live)).gen == 5 and (ask(live)).scroll == Bottom
 		and (ask(back)).gen == 0 and (ask(back)).scroll == From(37)
+		and Term.pollable(Term.asking(live)).is_err()
+		and (ask(Term.scrolled(Term.asking(live), -3))).gen == 0
 		and (ask(Term.landed(Term.asking(back), Fresh({ ..g, top: 37, gen: 6 })))).gen == 6
-		and (ask(Term.landed(Term.asking(back), Same))).gen == 5
-		and Term.grid_path(5, Bottom) == "/grid?gen=5" and Term.grid_path(0, From(37)) == "/grid?gen=0&top=37"
 }
-
-# a refused or dropped connection is sent again once; a deadline, a
-# refused grant or a bad URL is not
-expect Term.again(HttpError(NetworkError)) and Term.again(HttpError(MalformedResponse)) and !(Term.again(HttpError(Timeout))) and !(Term.again(PermissionDenied)) and !(Term.again(HttpError(Busy)))
 
 # A resize waits until the size the panel asks for has held for settle_ms:
 # a size that keeps changing keeps the terminal's, and the last one is
@@ -755,36 +950,50 @@ expect {
 		and Term.settled(w1, a, 1100) == a and Term.settled(w2, a, 1100 + Term.settle_ms - 1) == a and Term.settled(w2, a, 1100 + Term.settle_ms) == c
 }
 
-# the window types through a live terminal whether or not a poll is out,
+# A live terminal is resized to the size the panel asks for once it has
+# settled, once; a reused helper, whose size the window does not know, is
+# resized as soon as a size settles, and never to a size with no cell
+expect {
+	live = Term.drawn({ ..TermGrid.empty, cols: 80, rows: 24 }, Bool.False)
+	w = { size: { cols: 100, rows: 30 }, at: 0 }
+	unknown = Term.started(Ok(Term.Session.({ token: "t", port: 47821, conn: Tcp.Connection.stub, size: { cols: 0, rows: 0 }, command: Bool.False })))
+	Term.resize_due(live, w, 100) == Err(NoResize) and Term.resize_due(live, w, Term.settle_ms) == Ok({ cols: 100, rows: 30 })
+		and Term.resize_due(Term.resized(live, { cols: 100, rows: 30 }), w, Term.settle_ms) == Err(NoResize)
+		and Term.resize_due(unknown, w, Term.settle_ms) == Ok({ cols: 100, rows: 30 })
+		and Term.resize_due(unknown, { size: { cols: 0, rows: 0 }, at: 0 }, Term.settle_ms) == Err(NoResize)
+		and Term.resize_due(Idle, w, Term.settle_ms) == Err(NoResize)
+}
+
+# the window types through a live terminal whether or not a want is out,
 # and reads its modes and keyboard from it; a terminal not yet live has no
 # modes set and no Command keyboard
 expect {
 	g = { ..TermGrid.empty, cols: 2, rows: 1, modes: { ..TermGrid.modes_of(0), bracketed: Bool.True } }
-	live = Term.asking(Term.landed(Term.started(Ok(Term.Session.({ token: "t", port: 47821, command: Bool.True }))), Fresh(g)))
+	live = Term.asking(Term.landed(Term.started(Ok(Term.Session.({ token: "t", port: 47821, conn: Tcp.Connection.stub, size: { cols: 2, rows: 1 }, command: Bool.True }))), Fresh(g)))
 	Term.session_of(live).is_ok() and Term.session_of(Starting).is_err() and Term.command_keys(Term.asking(live)) and !(Term.command_keys(Starting))
 		and Term.modes(live) == g.modes and Term.modes(Idle) == TermGrid.modes_of(0)
 }
 
-# A 409 from the port names the other release's protocol and how to stop
-# it, with the stop command of every system; any other answer is not a
-# stride-term of another release
+# A helper that names another protocol is from another release, older or
+# newer, and the sentence says how to stop it, with the stop command of
+# every system; one that names this window's protocol is not
 expect {
 	stop = "pkill -f stride-term"
-	older = Term.release_text(409, ["Content-Type: text/plain", "stride-term-protocol: 1"], stop)
-	newer = Term.release_text(409, ["Stride-Term-Protocol: ${U64.to_str((U64.from_str(Term.protocol) ?? 0) + 1)}"], stop)
+	ours = U16.to_u64(Term.protocol_number)
+	older = Term.release_text(47821, 1, stop)
+	newer = Term.release_text(47830, ours + 1, stop)
 	match older {
 		Ok(s) => Str.contains(s, "an older stride-term") and Str.contains(s, "(protocol 1; this window speaks ${Term.protocol})") and Str.contains(s, "`${stop}`")
 		Err(_) => Bool.False
 	}
 		and (
 			match newer {
-				Ok(s) => Str.contains(s, "a newer stride-term") and Str.contains(s, "`${stop}`")
+				Ok(s) => Str.starts_with(s, "127.0.0.1:47830 is held by a newer stride-term") and Str.contains(s, "`${stop}`")
 				Err(_) => Bool.False
 			}
 		)
-		and List.all(Platform.systems, |sys| Str.contains((Term.release_text(409, ["Stride-Term-Protocol: 1"], Platform.stop_command(sys))) ?? "", "`${Platform.stop_command(sys)}`"))
-		and Term.release_text(200, ["Stride-Term-Protocol: 1"], stop) == Err(NotOther)
-		and Term.release_text(401, [], stop) == Err(NotOther)
+		and List.all(Platform.systems, |sys| Str.contains((Term.release_text(47821, 1, Platform.stop_command(sys))) ?? "", "`${Platform.stop_command(sys)}`"))
+		and Term.release_text(47821, ours, stop) == Err(NotOther)
 }
 
 # a running helper is reused only for the very program it was launched
@@ -794,4 +1003,43 @@ expect {
 	claude = ["sh", "-c", "x", "sh", "/h/.stride/coach", "claude code", "claude", "hi"]
 	Term.reused(Term.program_text(shell), shell) and !(Term.reused(Term.program_text(shell), claude)) and !(Term.reused("", shell)) and Term.wait_ms == 10000
 		and Term.program_text(["ab", "c"]) != Term.program_text(["a", "bc"]) and Term.program_text(["a b"]) != Term.program_text(["a", "b"])
+}
+
+# A frame longer than the window reads is no frame: before the token, room
+# for an answer or a refusal's sentence and no more, and after it the grid
+# of the largest terminal, protocol.zig's max_side on each side
+expect {
+	at = |n| [U64.to_u8_wrap(n % 256), U64.to_u8_wrap(n // 256 % 256), U64.to_u8_wrap(n // 65536 % 256), U64.to_u8_wrap(n // 16777216 % 256), 64]
+	Term.head_of(at(Term.max_unproven_frame + 1), Term.max_unproven_frame) == Ok({ len: Term.max_unproven_frame, kind: 64 })
+		and Term.head_of(at(Term.max_unproven_frame + 2), Term.max_unproven_frame) == Err(NoFrame)
+		and Term.head_of([255, 255, 255, 255, 64], Term.max_unproven_frame) == Err(NoFrame)
+		and Term.max_grid_frame == 28 + 1000 * 1000 * 13
+		and Term.head_of(at(Term.max_grid_frame + 1), Term.max_grid_frame).is_ok() and Term.head_of(at(Term.max_grid_frame + 2), Term.max_grid_frame) == Err(NoFrame)
+}
+
+# The reply to a hello: an answer in this window's protocol holding the
+# HMAC proves the helper; the right HMAC in another protocol is a helper
+# from another release, named with the port, and so is a refusal in one; a
+# refusal in this protocol says why in its own words; a wrong HMAC, a frame
+# of another kind and no reply at all prove nothing
+expect {
+	token = "00112233445566778899aabbccddeeff"
+	nonce = "ffeeddccbbaa99887766554433221100"
+	c = { token, nonce, port: 47822, stop: "pkill -f stride-term" }
+	ours = Term.protocol_number
+	reply = |kind, version, text| { kind, payload: List.concat([U16.to_u8_wrap(version), U16.to_u8_wrap(version // 256)], Str.to_utf8(text)) }
+	answer = Term.answer_for(token, nonce)
+	unproven = Err("the program on 127.0.0.1:47822 did not prove it is the window's stride-term, so the window sent it nothing")
+	other = |r|
+		match r {
+			Err(why) => Str.starts_with(why, "127.0.0.1:47822 is held by an older stride-term from another stride release (protocol 4;")
+			Ok(_) => Bool.False
+		}
+	Term.proof_of(reply(Term.kind_answer, ours, answer), c) == Ok({})
+		and other(Term.proof_of(reply(Term.kind_answer, ours - 1, answer), c))
+		and other(Term.proof_of(reply(Term.kind_refused, ours - 1, "stride-term speaks protocol 4"), c))
+		and Term.proof_of(reply(Term.kind_refused, ours, "stride-term: the nonce must be 32 lowercase hexadecimal characters\n"), c) == Err("stride-term: the nonce must be 32 lowercase hexadecimal characters")
+		and Term.proof_of(reply(Term.kind_answer, ours, Term.answer_for("fedcba9876543210fedcba9876543210", nonce)), c) == unproven
+		and Term.proof_of(reply(Term.kind_grid, ours, answer), c) == unproven
+		and Term.proof_of({ kind: 0, payload: [] }, c) == unproven
 }

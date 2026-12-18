@@ -17,9 +17,9 @@ import Ui
 
 UpdateCoach :: [].{
 
-	# What the helper's answer to typed input leaves: input it took lets the
-	# next request go and clears the reason the last was lost; a refusal
-	# drops what was queued behind it but closes a paste it cut short
+	# What a write to the helper leaves: one that went out lets the next go
+	# and clears the reason the last was lost; one that failed drops what
+	# was queued behind it but closes a paste it cut short
 	# (TermKeys.failed), and the panel's chip says which was lost and why.
 	typed_answer : Ui.Typing, Try({}, Str) -> Ui.Typing
 	typed_answer = |t, r|
@@ -29,6 +29,16 @@ UpdateCoach :: [].{
 				f = TermKeys.failed(t.out)
 				{ ..t, out: f.out, err: (if (f.cut) "a paste was cut short: ${why}" else "typing was lost: ${why}") }
 			}
+		}
+
+	# What a write to the helper leaves of the terminal: one that went out
+	# keeps it, and one that failed loses the helper, since part of a frame
+	# may be on the wire and Term.send! has closed the connection.
+	typed_link : Term.Link, Try({}, Str) -> Term.Link
+	typed_link = |link, r|
+		match r {
+			Ok(_) => link
+			Err(why) => Term.landed(link, Lost(why))
 		}
 
 	# The launcher's optional third argument, `--paste-file=<path>`: a file
@@ -152,20 +162,21 @@ UpdateCoach :: [].{
 
 	# The coach terminal's frame: whether the panel starts it, the size its
 	# grid asks for, the keys and the paste typed into it, the wheel over it,
-	# the poll it is due, and the next input on its way to the helper. The
-	# start, the poll and the send are spawned by the caller; the paste is
-	# read here.
-	step! : { model : Ui.Model, model0 : Ui.Model, d0 : Devices.Snapshot, io : App.Io, panel_on : Bool, dragging : Bool, lay : Pane.Layout, raw : { x : F32, y : F32 }, now_ms : U64 } => { coach_size : Term.Size, coach_starts : Bool, want2 : Term.Want, typing_on : Bool, typed : TermKeys.Step, coach_poll : Try({ session : Term.Session, grid : TermGrid.Grid, scroll : Term.Scroll, gen : U32 }, [NotPollable]), coach2 : Term.Link, sending : { send : List(U8), out : TermKeys.Out }, typing2 : Ui.Typing }
+	# the frames due to the helper, and whether a task is due to read its
+	# connection. The start, the read and the write are spawned by the
+	# caller; the paste is read here.
+	step! : { model : Ui.Model, model0 : Ui.Model, d0 : Devices.Snapshot, io : App.Io, panel_on : Bool, dragging : Bool, lay : Pane.Layout, raw : { x : F32, y : F32 }, now_ms : U64 } => { coach_size : Term.Size, coach_starts : Bool, typing_on : Bool, typed : TermKeys.Step, coach_read : Try(Term.Session, [NotReadable]), coach2 : Term.Link, sending : { send : List(U8), out : TermKeys.Out }, typing2 : Ui.Typing }
 	step! = |{ model, model0, d0, io, panel_on, dragging, lay, raw, now_ms }| {
 		# The coach terminal, only while the coach panel's flag is on: the panel
 		# starts it the first time it opens, and again when it opens on a
 		# terminal that has stopped, each start reading config coach_agent and
 		# coach_resume afresh and running the agent they name or it finds
-		# (Agent.start!). A live terminal is polled whenever no poll is out,
-		# open or closed, since the helper exits once it has heard nothing for
-		# its idle time. A poll asks for the size the panel's grid holds once
-		# that size has settled (Term.settled), so resizing the window or
-		# dragging the divider resizes the terminal when it stops.
+		# (Agent.start!). A live terminal keeps a task reading its connection
+		# and a want out for the rows the panel shows, open or closed, so the
+		# helper sends each new screen as it comes. The terminal is resized
+		# to the size the panel's grid holds once that size has settled
+		# (Term.settled), so resizing the window or dragging the divider
+		# resizes the terminal when it stops.
 		coach_size = TermView.size_for(lay.coach, Scene.measure_of(model))
 		coach_starts = panel_on and model.stride_dir != "" and (
 			match model.coach {
@@ -178,7 +189,7 @@ UpdateCoach :: [].{
 		# The coach's keyboard (TermKeys), while the coach has it, as the key
 		# gate judged it: this frame's keys and the held key's repeats, and on
 		# the paste chord the clipboard, queued behind what is still on its
-		# way and sent to a live terminal one request at a time. Keys typed
+		# way and sent to a live terminal one write at a time. Keys typed
 		# while the terminal starts wait for it; a terminal that has stopped
 		# takes nothing, so what was queued for it is dropped. Shift with Page
 		# Up or Page Down pages the history while the screen keeps one.
@@ -215,24 +226,45 @@ UpdateCoach :: [].{
 		to_program = !(List.is_empty(typed.bytes)) or typed.paste or !(List.is_empty(wheel_bytes))
 		coach_rows = wheel_rows + typed.page * U64.to_i64_wrap(coach_grid.rows)
 		coach_s = if (to_program) Term.to_bottom(model.coach) else Term.scrolled(model.coach, coach_rows)
-		coach_poll = if (model.coach_on) Term.pollable(coach_s) else Err(NotPollable)
-		coach2 = if (coach_starts) Starting else if (coach_poll.is_ok()) Term.asking(coach_s) else coach_s
 		out1 =
 			match model.coach {
 				Gone(_) => TermKeys.idle_out
 				_ => { ..model.typing.out, queued: List.join([model.typing.out.queued, typed.bytes, pasted ?? [], wheel_bytes]) }
 			}
-		sending =
-			match Term.session_of(model.coach) {
-				Ok(_) => TermKeys.next(out1)
-				Err(_) => { send: [], out: out1 }
-			}
+		# One write is out at a time, so the helper reads the frames in the
+		# order they were made: when none is, this frame's write carries a
+		# resize that is due, a want that is due, and the next of the typed
+		# bytes, any of which may be absent.
+		live = Term.session_of(model.coach).is_ok()
+		free = live and !(out1.busy)
+		keys = if (live) TermKeys.next(out1) else { send: [], out: out1 }
+		resize = if (free) Term.resize_due(coach_s, want2, now_ms) else Err(NoResize)
+		want = if (free and model.coach_on) Term.pollable(coach_s) else Err(NotPollable)
+		send = List.join([
+			match resize {
+				Ok(size) => Term.resize_frame(size)
+				Err(_) => []
+			},
+			match want {
+				Ok(p) => Term.want_frame(p.gen, p.scroll)
+				Err(_) => []
+			},
+			Term.input_frame(keys.send),
+		])
+		coach_w = if (want.is_ok()) Term.asking(coach_s) else coach_s
+		coach_z = match resize {
+			Ok(size) => Term.resized(coach_w, size)
+			Err(_) => coach_w
+		}
+		coach_read = Term.readable(coach_z)
+		coach2 = if (coach_starts) Starting else if (coach_read.is_ok()) Term.reading(coach_z) else coach_z
+		sending = { send, out: if (List.is_empty(send)) keys.out else { ..keys.out, busy: Bool.True } }
 		typing_err = match pasted {
 			Err(why) => "nothing pasted: ${why}"
 			Ok(_) => model.typing.err
 		}
 		typing2 = { ..model.typing, held: typed.held, out: sending.out, want: want2, err: typing_err }
-		{ coach_size, coach_starts, want2, typing_on, typed, coach_poll, coach2, sending, typing2 }
+		{ coach_size, coach_starts, typing_on, typed, coach_read, coach2, sending, typing2 }
 	}
 }
 
@@ -262,3 +294,12 @@ expect {
 # the coach panel's number is one no published view takes, below the last,
 # so no tab or published view lists it
 expect U8.to_i64(TermView.view) < Directive.last_view and !(List.any(Directive.caps_views, |cv| cv.id == U8.to_i64(TermView.view)))
+
+# a write that went out keeps the terminal live; one that failed, which
+# may have left part of a frame on the wire, loses the helper with why
+expect {
+	live = Term.drawn({ ..TermGrid.empty, cols: 2, rows: 1 }, Bool.False)
+	UpdateCoach.typed_link(live, Ok({})) == live
+		and UpdateCoach.typed_link(live, Err("stride-term did not take what the window sent")) == Gone(Term.lost_text("stride-term did not take what the window sent"))
+		and UpdateCoach.typed_link(Idle, Err("x")) == Idle
+}
