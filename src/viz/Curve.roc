@@ -836,10 +836,11 @@ Curve :: [].{
 		thr = threshold(curve, units, model.curve_info)
 		pair_w = content - side_w0 - cards_gap
 		key0 = key_of(measure, curve, days, bs, thr, left + inset, left + pair_w - inset, top + 14.0)
-		key_stack = key_of(measure, curve, days, bs, thr, left + inset, right - inset, top + 14.0)
-		chart_low = F32.max(chart_need(key_stack, top), F32.min(chart_least, bottom - top - cards_gap - card_least))
 		# side by side wherever the chart keeps its least width beside the card
 		wide = pair_w >= chart_least_w and bottom - top >= chart_need(key0, top)
+		# the stacked chart's key and least height, weighed only where it stacks
+		key_stack = if (wide) [] else key_of(measure, curve, days, bs, thr, left + inset, right - inset, top + 14.0)
+		chart_low = if (wide) 0.0 else F32.max(chart_need(key_stack, top), F32.min(chart_least, bottom - top - cards_gap - card_least))
 		# each arrangement's rows laid out only where it is weighed
 		beside0 = if (wide) card_rows(bs, advice, note_ws, side_w0 - 2.0 * inset, Bool.False) else []
 		fits0 = wide and top + need_of(beside0) <= bottom
@@ -1127,17 +1128,22 @@ Curve :: [].{
 	# spot around their dot that is clear (Chart.value_spots) or are left
 	# out; the layout keeps the fixed text apart, and the gate proves it.
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
-	scene = |model, measure| Labels.place(texts(model, measure), obstacles(model, measure))
+	scene = |model, measure| {
+		# one layout for the text and what it keeps off
+		laid = if (has_records(model)) Ok(story(model, measure)) else Err(NoRecords)
+		Labels.place(texts(model, measure, laid), obstacles(model, measure, laid))
+	}
 
 	# what the points' values keep off: the chrome, the dots and the lines
-	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
-	obstacles = |model, measure|
-		if has_records(model) {
-			s = story(model, measure)
-			segs = |pts| List.map2(List.drop_last(pts, 1), List.drop_first(pts, 1), |a, b| { x0: a.x, y0: a.y, x1: b.x, y1: b.y })
-			{ boxes: List.concat(Chrome.boxes(model, measure), List.map(s.points, |q| dot_box(q.at))), segs: List.concat(segs(s.now), segs(s.before)) }
-		} else {
-			{ boxes: [], segs: [] }
+	obstacles : Ui.Model, Scene.Measure, Try(Story, [NoRecords]) -> Labels.Obstacles
+	obstacles = |model, measure, laid|
+		match laid {
+			Ok(s) => {
+				segs = |pts| List.map2(List.drop_last(pts, 1), List.drop_first(pts, 1), |a, b| { x0: a.x, y0: a.y, x1: b.x, y1: b.y })
+				{ boxes: List.concat(Chrome.boxes(model, measure), List.map(s.points, |q| dot_box(q.at))), segs: List.concat(segs(s.now), segs(s.before)) }
+			}
+
+			Err(_) => { boxes: [], segs: [] }
 		}
 
 	dot_box : Chart.Pt -> Labels.Rect
@@ -1150,8 +1156,8 @@ Curve :: [].{
 	owned : Ui.Model, Scene.Measure -> List(Labels.Owned)
 	owned = |model, measure| List.concat(Scene.owned(Chrome.placed(model, measure)), Scene.owned(scene(model, measure)))
 
-	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	texts = |model, measure| {
+	texts : Ui.Model, Scene.Measure, Try(Story, [NoRecords]) -> List(Labels.Label(Scene.Item))
+	texts = |model, measure, laid| {
 		panel = Labels.panel(model.win)
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		crow = row_of(model)
@@ -1165,13 +1171,16 @@ Curve :: [].{
 		)
 		chips = List.join([Segmented.texts(crow.sports, measure, []), Segmented.texts(crow.range, measure, List.map(model.subs, |s| s.chip)), Segmented.texts(crow.modes, measure, []), Segmented.texts(crow.toggle, measure, [])])
 		none = wrap_item(measure, Scene.data(none_text(model), 14.0, Theme.ink_muted), panel.x + panel.w - 36.0)
-		body = if (has_records(model)) story_texts(model, measure) else List.map_with_index(none, |it, k| fix(it, 36.0, 110.0 + U64.to_f32(k) * 20.0, Left, panel))
+		body =
+			match laid {
+				Ok(s) => story_texts(model, measure, s)
+				Err(_) => List.map_with_index(none, |it, k| fix(it, 36.0, 110.0 + U64.to_f32(k) * 20.0, Left, panel))
+			}
 		List.join([head, chips, body])
 	}
 
-	story_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	story_texts = |model, measure| {
-		s = story(model, measure)
+	story_texts : Ui.Model, Scene.Measure, Story -> List(Labels.Label(Scene.Item))
+	story_texts = |model, measure, s| {
 		curve = model.curve_shown.fam
 		units = model.units
 		panel = Labels.panel(model.win)

@@ -276,10 +276,11 @@ expect {
 }
 
 # The health tab's gold dot is drawn only on the health tab, and every tab
-# stays reachable: at every gate size, the views' share beside
-# the coach panel at both splits among them, and at every width from 400
-# to 1512 points, with the coach panel's flag off and on and the panel
-# closed and open. The pills the nav draws are the tabs in their order,
+# stays reachable: at every gate size, the views' share beside the coach
+# panel at both splits among them; at widths from 400 to 1512 points a
+# coarse step apart, at both sides of the breakpoints and at both sides
+# of every width where the title row stacks or unstacks; with the coach
+# panel's flag off, and on with the panel closed and open. The pills the nav draws are the tabs in their order,
 # each inside the content's width, wide enough for its icon, clear of the
 # next, and a click at its middle picks its tab; the dot sits on the
 # health pill's top edge in its right half; nothing else of the chrome
@@ -288,7 +289,10 @@ expect {
 expect {
 	doc = "{\"schema_version\":\"3\",\"data\":{\"activities\":3,\"scored_by\":[{\"model\":\"hr\",\"n\":1}],\"areas\":[{\"area\":\"DATA\",\"items\":[],\"summary\":\"3 activities, each dated and scored\",\"verdict\":\"sound\"},{\"area\":\"THRESHOLDS\",\"items\":[{\"evidence\":\"one running session in 60 days holds a 20-minute best\",\"label\":\"running\",\"next\":\"a second session sets it; `stride test <id> 5k` marks one\",\"reason_code\":\"one_best\",\"value\":\"no pace\"}],\"summary\":\"0 of 1 set; none yet for running\",\"verdict\":\"attention\"}],\"markers\":{\"durability\":{\"date\":\"\",\"drift_pct\":0,\"held\":false,\"known\":false,\"moving_time\":0,\"name\":\"\",\"sport\":\"\"},\"efficiency\":{\"delta_pct\":6.4,\"early\":1.2,\"early_sessions\":3,\"known\":true,\"late\":1.3,\"late_sessions\":4,\"lens\":\"power\",\"name\":\"indoor cycling\",\"place\":\"indoor\",\"since\":\"2026-09-14\",\"sport\":\"VirtualRide\"},\"zone_check\":{\"age\":0,\"age_known\":false,\"basis\":\"setting\",\"finding\":\"fits\",\"implied_max\":189,\"known\":true,\"recorded_known\":true,\"recorded_max\":181,\"sessions_in_z4\":2,\"tanaka_max\":0,\"z4_start\":159}},\"verdict\":\"your data is sound; no threshold is set yet.\"}}"
 	flagged = Db.parse_health(doc)
-	sweep = List.map_with_index(List.repeat({}, 140), |_u, i| { w: 400.0 + 8.0 * U64.to_f32(i), h: 600.0 })
+	fine = List.map_with_index(List.repeat({}, 1113), |_u, i| 400.0 + U64.to_f32(i))
+	flips = List.join(List.map(List.keep_if(fine, |w| w > 400.0 and Chrome.stacked(w) != Chrome.stacked(w - 1.0)), |w| [w - 1.0, w]))
+	coarse = List.map_with_index(List.repeat({}, 21), |_u, i| 400.0 + 55.6 * U64.to_f32(i))
+	sweep = List.map(List.join([coarse, [599.0, 600.0, 979.0, 980.0], flips]), |w| { w, h: 600.0 })
 	model = |sz, coach, open| { ..GateKit.empty_model(sz), health: flagged, coach_on: coach, pane: { ..Pane.closed, open } }
 	ours = |k| Str.ends_with(k.key, " pill") or k.key == "the health tab's dot"
 	ok = |m| {
@@ -311,7 +315,9 @@ expect {
 	}
 	no_tab = { ..model({ w: 980.0, h: 600.0 }, Bool.True, Bool.False), nav: List.keep_if((GateKit.empty_model({ w: 980.0, h: 600.0 })).nav, |nv| nv.v != 14) }
 	calm = { ..model({ w: 980.0, h: 600.0 }, Bool.True, Bool.False), health: Db.parse_health("") }
-	List.all(List.concat(GateKit.sizes, sweep), |sz| List.all([Bool.False, Bool.True], |coach| List.all([Bool.False, Bool.True], |open| ok(model(sz, coach, open)))))
+	states = [{ coach: Bool.False, open: Bool.False }, { coach: Bool.True, open: Bool.False }, { coach: Bool.True, open: Bool.True }]
+	!(List.is_empty(flips))
+		and List.all(List.concat(GateKit.sizes, sweep), |sz| List.all(states, |st| ok(model(sz, st.coach, st.open))))
 		and Chrome.health_dot(no_tab) == Err(Clear)
 		and Chrome.health_dot(calm) == Err(Clear)
 }

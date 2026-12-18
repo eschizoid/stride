@@ -183,7 +183,7 @@ A view takes its layout from the width it is given, at the breakpoints defined i
 - the label gate, which judges every view at half the default window, at the narrowest panel share, at 100% and on a wide display;
 - `tools/viz-pane.sh` (`just viz-pane`), which checks that every view's wordmark measures the same beside the open panel as with the panel closed.
 
-The tab bar keeps every tab reachable at every width: the pills are the tabs in their order, inside the content's width and clear of each other, a click picks the pill under it, and the health tab's gold dot is drawn only on the health pill's top right corner. **Enforced by** the expect at the end of `src/viz/GateChrome.roc`, which sweeps every width from 400 to 1512 points beside the gate sizes, with the coach panel's flag off and on and the panel closed and open.
+The tab bar keeps every tab reachable at every width: the pills are the tabs in their order, inside the content's width and clear of each other, a click picks the pill under it, and the health tab's gold dot is drawn only on the health pill's top right corner. **Enforced by** the expect at the end of `src/viz/GateChrome.roc`, which checks the gate sizes and widths from 400 to 1512 points, a coarse step apart and at both sides of the breakpoints and of every width where the title row stacks, with the coach panel's flag off and on and the panel closed and open.
 
 ### 5. Two faces, compiled in
 

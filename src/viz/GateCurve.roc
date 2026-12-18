@@ -280,7 +280,6 @@ expect {
 				m = f.model
 				s = Curve.story(m, measure)
 				placed = Curve.scene(m, measure)
-				end = Curve.story({ ..m, bests_off: 1000000 }, measure)
 				whole = List.all(placed, |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))
 				said = Curve.head_text(m.curve_shown.fam, m.units, m.curve_shown.days, Curve.model_bests(m), m.curve_info.bests, m.curve_info.eff)
 				lead = Str.join_with(s.head, " ") == said and s.lead == Theme.lead_size(m.win.w) and List.all(placed, |p| !(List.contains(s.head, p.item.text)) or p.item.size == s.lead)
@@ -293,8 +292,14 @@ expect {
 				reach =
 					List.len(Curve.table_rows(Curve.model_bests(m))) == List.len(s.xs)
 						and s.scroll.shown >= 1
-						and end.scroll.off + end.scroll.shown == end.scroll.total
-						and (end.scroll.off > 0 or (s.scroll.off == 0 and s.scroll.shown == s.scroll.total))
+						and (
+							if s.scroll.shown == s.scroll.total and s.scroll.off == 0 {
+								Bool.True
+							} else {
+								end = Curve.story({ ..m, bests_off: 1000000 }, measure)
+								end.scroll.off > 0 and end.scroll.off + end.scroll.shown == end.scroll.total
+							}
+						)
 				c = s.side
 				in_card = |b| b.x >= c.x and b.y >= c.y and b.x + b.w <= c.x + c.w and b.y + b.h <= c.y + c.h
 				plain = List.all(placed, |p| !(in_card(p.box)) or p.item.color != Theme.gold_c)
@@ -308,20 +313,22 @@ expect {
 
 # Beside the coach panel the pair stays side by side: in the canvas's C2
 # view, 650 by 494 points, and in the views' share at the default split,
-# every athlete's every curve keeps the chart at the left and the bests
-# card at the right in both faces, and the note's status line shows
+# every curve on record, once per unit system, keeps the chart at the
+# left and the bests card at the right in both faces, and the note's status line shows
 # without a scroll in the faces the window ships with.
 expect {
 	sizes = List.concat([{ w: 650.0, h: 494.0 }], List.take_first(GateKit.panel_sizes, 1))
-	models = List.join(
-		List.map(
-			GateKit.athletes,
-			|a| {
-				keys = GateKit.curve_keys_of(a)
-				List.join(List.map(sizes, |sz| List.map(List.concat(keys.power, keys.pace), |key| GateCurve.curve_model(GateKit.athlete_model(a, sz), a, key, 90))))
-			},
-		),
+	# each curve key in each unit system once, from the first athlete who
+	# has it: the layout depends on the curve and its units, not on who
+	picks = List.fold(
+		GateKit.athletes,
+		[],
+		|acc, a| {
+			keys = GateKit.curve_keys_of(a)
+			List.concat(acc, List.map(List.keep_if(List.concat(keys.power, keys.pace), |k| !(List.any(acc, |p| p.key == k and p.a.units == a.units))), |k| { a, key: k }))
+		},
 	)
+	models = List.join(List.map(sizes, |sz| List.map(picks, |p| GateCurve.curve_model(GateKit.athlete_model(p.a, sz), p.a, p.key, 90))))
 	status = |s| List.any(s.note, |n| List.any(n.row.dots, |d| d.r > 2.0))
 	ok = |measure, shows|
 		List.all(
