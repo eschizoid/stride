@@ -487,8 +487,8 @@ expect {
 # The lowest point's label never sits on the power line: in every W'
 # fixture at every size and in both faces, the label's box keeps off every
 # drawn piece of power, and at home it is drawn. A power line that runs
-# from zero to its peak at every sample leaves no clear spot near the dot,
-# so the dot is drawn without its label.
+# from zero to its peak at every sample crosses every spot beside the dot,
+# so the label moves to the first row clear of it, over the peak.
 expect {
 	label_clear = |m, measure| {
 		g = Trace.geom(m, measure)
@@ -502,7 +502,7 @@ expect {
 	!(List.is_empty(wbal))
 		and List.all(wbal, |f| label_clear(f.model, GateKit.measure) and label_clear(f.model, GateKit.builtin_measure))
 		and labelled(home) and label_clear(home, GateKit.measure)
-		and label_clear(zigzag, GateKit.measure) and !(labelled(zigzag)) and Trace.wbal_low(zigzag, Trace.geom(zigzag, GateKit.measure)).is_ok()
+		and label_clear(zigzag, GateKit.measure) and labelled(zigzag) and Trace.wbal_low(zigzag, Trace.geom(zigzag, GateKit.measure)).is_ok()
 }
 
 # a segment touches a box when it crosses it, ends in it or runs along
