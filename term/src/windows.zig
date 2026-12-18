@@ -41,6 +41,19 @@ pub const Mutex = struct {
     }
 };
 
+/// Wakes the threads that wait on it while they hold a Mutex.
+pub const Cond = struct {
+    c: w.CONDITION_VARIABLE = null,
+
+    pub fn wait(self: *Cond, m: *Mutex) void {
+        _ = w.SleepConditionVariableSRW(&self.c, &m.l, w.INFINITE, 0);
+    }
+
+    pub fn broadcast(self: *Cond) void {
+        w.WakeAllConditionVariable(&self.c);
+    }
+};
+
 const alloc = std.heap.c_allocator;
 
 pub fn monotonicNs() u64 {

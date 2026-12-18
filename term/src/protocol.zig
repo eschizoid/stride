@@ -18,60 +18,123 @@
 //! failure it prints one sentence to stderr and exits with one of the
 //! codes in `Exit`.
 //!
-//! Every request carries `Stride-Term-Protocol: <version>`, and every
-//! reply carries the helper's. Every route but `/challenge` also requires
-//! `Authorization: Bearer <token>`:
+//! The window talks to the helper over one TCP connection, which stays
+//! open for as long as the window shows the terminal. Each side sends
+//! frames: a little-endian u32, the length of what follows it, then a
+//! kind byte (`Kind`) and the kind's payload. A window's frame is at most
+//! `max_window_frame` bytes; a grid frame is as long as its grid.
 //!
-//!   GET  /grid?gen=N[&top=T] 200 with the grid, or 204 when generation N is current
-//!   POST /input              the body is written to the terminal as typed bytes
-//!   POST /resize?cols=C&rows=R
-//!   GET  /challenge?nonce=X  200 with `challengeAnswer(token, X)`
+//!   window  hello   u16 protocol, then a fresh 32-character nonce
+//!   helper  answer  u16 protocol, then `challengeAnswer(token, nonce)`
+//!   window  token   the 32-character token
+//!   window  want    u32 generation, u32 scrollback row (`live_rows` for
+//!                   the live screen)
+//!   helper  grid    the grid (below)
+//!   window  input   bytes written to the terminal as typed
+//!   window  resize  u16 cols, u16 rows
+//!   helper  refused u16 protocol, then a sentence; the connection closes
 //!
-//! Without `top` the grid is the live screen. With it, the grid is the
-//! screen's worth of rows that starts at row T of the scrollback, row 0
-//! being the oldest row kept, and it stops at the live screen's last row
-//! however large T is: the history the window scrolls back through. The
-//! helper keeps `scrollback_lines` rows above the screen. Asking for a
-//! row leaves the live screen as it was, so the program's output and every
-//! other request see the live screen. A window asking for another row
-//! asks with a generation of 0: the generation counts changes to the
-//! terminal, not to the rows asked for.
+//! The hello comes first and the token second, within `handshake_ms` of
+//! the connection; nothing else is read before the token. A hello, an
+//! answer and a refusal keep their shape in every protocol version, so a
+//! window and a helper from different releases can still tell each other
+//! which version each speaks: a hello in another version gets a refusal
+//! that names both, and a window that reads an answer or refusal in
+//! another version says so in the same words. A wrong token, a frame of
+//! an unknown kind or shape, or a window frame past `max_window_frame`
+//! gets a refusal naming what was wrong.
 //!
-//! A request in another protocol version gets 409 and a sentence naming
-//! both versions; a missing or wrong token gets 401.
+//! A want asks for one grid: as soon as the terminal's generation differs
+//! from the one named, the helper sends the rows asked for, then waits for
+//! the next want. A want that arrives while another waits replaces it. So
+//! the helper sends a grid when the terminal changes and never faster than
+//! the window takes them. A generation of 0 asks for the rows at once.
 //!
-//! The helper lives as long as its window, however long the window goes
-//! without a request, and ends soon after it. Its window is the process
-//! that ran the launch: the window's command call starts this executable
-//! directly and waits for it, so that process is the launching process's
-//! parent, and the helper watches it for its end (on macOS a kernel event,
-//! on Linux a process descriptor, on Windows a process handle). A window's
-//! requests ride its frames, and frames stop or slow for as long as the
-//! system pleases: a window minimized, covered or unfocused, an app the
-//! system naps, a machine asleep, whose sleep a monotonic clock may count.
-//! None of that ends the window, so none of it ends the helper. The helper
-//! exits once its window has ended and no authenticated request has
-//! arrived for `idle_ms_default`, so a window that quits or crashes leaves
-//! nothing running once that time has passed. Only an authenticated
-//! request counts as a heartbeat, which keeps the helper running for a
-//! second window that reuses it through the session file once the first
-//! has ended.
+//! Without a scrollback row the grid is the live screen. With one, the
+//! grid is the screen's worth of rows that starts at row T of the
+//! scrollback, row 0 being the oldest row kept, and it stops at the live
+//! screen's last row however large T is: the history the window scrolls
+//! back through. The helper keeps `scrollback_lines` rows above the
+//! screen. Asking for a row leaves the live screen as it was, so the
+//! program's output and every other connection see the live screen. A
+//! window asking for other rows asks with a generation of 0: the
+//! generation counts changes to the terminal, not to the rows asked for.
+//!
+//! The helper lives as long as its window, and ends soon after it. Its
+//! window is the process that ran the launch: the window's command call
+//! starts this executable directly and waits for it, so that process is
+//! the launching process's parent, and the helper watches it for its end
+//! (on macOS a kernel event, on Linux a process descriptor, on Windows a
+//! process handle). A window that is minimized, covered, napped by the
+//! system or asleep keeps its connection open and its process running, so
+//! none of that ends the helper. The helper exits once its window has
+//! ended, no connection that showed the token is open, and the last one
+//! closed `idle_ms_default` ago. A window that quits or crashes closes its
+//! connections with it, so nothing runs once that time has passed; a
+//! second window that reuses the helper through the session file keeps it
+//! running by its open connection once the first has ended.
 //!
 //! The challenge lets a window confirm that the process on the port holds
-//! the token before it sends the token or a keystroke there: it sends a
-//! fresh nonce without the token, and only a holder of the token can
+//! the token before it sends the token or a keystroke there: its hello
+//! carries a fresh nonce and no token, and only a holder of the token can
 //! answer with the HMAC. The answer reveals nothing about the token.
 const std = @import("std");
 
-/// Bumped whenever a route, a header, the grid layout or the session file
-/// changes shape; the two sides compare it before anything else.
-pub const version: u16 = 4;
+/// Bumped whenever a frame, the grid layout or the session file changes
+/// shape; the two sides compare it before anything else.
+pub const version: u16 = 5;
 
-pub const version_header = "Stride-Term-Protocol";
 pub const token_env = "STRIDE_TERM_TOKEN";
 
+/// The kind byte of a frame; the window sends the first five, the helper
+/// the rest.
+pub const Kind = enum(u8) {
+    hello = 1,
+    token = 2,
+    want = 3,
+    input = 4,
+    resize = 5,
+    answer = 64,
+    refused = 65,
+    grid = 66,
+};
+
+/// The length word and the kind byte.
+pub const frame_head_len = 5;
+/// The longest frame a window sends, its length word included.
+pub const max_window_frame = 64 * 1024;
+/// How long a connection has, from its accept, to send its hello and its
+/// token; one deadline, so a sender that trickles bytes gains nothing.
+pub const handshake_ms = 2000;
+/// A want's scrollback row that asks for the live screen.
+pub const live_rows: u32 = 0xffff_ffff;
+
+pub const hello_len = 2 + nonce_len;
+pub const answer_frame_len = 2 + answer_len;
+pub const want_len = 8;
+pub const resize_len = 4;
+
+/// A frame's length word and kind byte, for a payload of `len` bytes.
+pub fn frameHead(kind: Kind, len: usize) [frame_head_len]u8 {
+    var h: [frame_head_len]u8 = undefined;
+    std.mem.writeInt(u32, h[0..4], @intCast(len + 1), .little);
+    h[4] = @backingInt(kind);
+    return h;
+}
+
+/// A frame's kind byte and payload length from its first five bytes; null
+/// when the length word does not count the kind byte.
+pub const Head = struct { kind: u8, len: usize };
+
+pub fn parseHead(h: *const [frame_head_len]u8) ?Head {
+    const n = std.mem.readInt(u32, h[0..4], .little);
+    if (n == 0) return null;
+    return .{ .kind = h[4], .len = n - 1 };
+}
+
 /// Shortens the idle exit for tests; it can only lower `idle_ms_default`.
-/// The idle time counts only once the window has ended.
+/// The idle time counts only once the window has ended and no connection
+/// that showed the token is open.
 pub const idle_env = "STRIDE_TERM_IDLE_MS";
 pub const idle_ms_default: u64 = 5000;
 
@@ -276,11 +339,8 @@ pub fn launchMismatchMessage(buf: []u8, window: []const u8) []const u8 {
     return std.fmt.bufPrint(buf, "stride-term: the window speaks protocol {s} and this stride-term speaks protocol {d}, so they come from different stride releases. Install one release of stride so the window and its stride-term match.\n", .{ window, version }) catch buf;
 }
 
-pub fn requestMismatchMessage(buf: []u8, window: ?[]const u8) []const u8 {
-    if (window) |w| {
-        return std.fmt.bufPrint(buf, "stride-term speaks protocol {d} and this request speaks protocol {s}: the window and the running stride-term come from different stride releases. Close the window that started it; stride-term exits {d} seconds after that window and its last request, and the next window starts its own.\n", .{ version, w, idle_ms_default / 1000 }) catch buf;
-    }
-    return std.fmt.bufPrint(buf, "stride-term speaks protocol {d} and this request names no protocol in its {s} header.\n", .{ version, version_header }) catch buf;
+pub fn helloMismatchMessage(buf: []u8, window: u16) []const u8 {
+    return std.fmt.bufPrint(buf, "stride-term speaks protocol {d} and this window speaks protocol {d}: the window and the running stride-term come from different stride releases. Close the window that started it; stride-term exits {d} seconds after that window and its last connection, and the next window starts its own.\n", .{ version, window, idle_ms_default / 1000 }) catch buf;
 }
 
 test "a token is 32 lowercase hexadecimal characters" {
@@ -339,4 +399,21 @@ test "the ports a launch names are one port or a range, first to last" {
     try std.testing.expect(parsePorts("70000") == null);
     const r = parsePorts("47821-47836").?;
     try std.testing.expect(r.has(47821) and r.has(47836) and !r.has(47837) and !r.has(47820));
+}
+
+test "a frame's head carries its kind and the length of what follows the length word" {
+    const h = frameHead(.want, want_len);
+    try std.testing.expectEqualSlices(u8, &.{ 9, 0, 0, 0, @backingInt(Kind.want) }, &h);
+    const back = parseHead(&h) orelse return error.Unparsed;
+    try std.testing.expectEqual(@as(u8, @backingInt(Kind.want)), back.kind);
+    try std.testing.expectEqual(@as(usize, want_len), back.len);
+    try std.testing.expect(parseHead(&.{ 0, 0, 0, 0, 1 }) == null);
+}
+
+test "a hello in another version is refused with both versions named" {
+    var buf: [512]u8 = undefined;
+    const text = helloMismatchMessage(&buf, version + 1);
+    var want: [64]u8 = undefined;
+    try std.testing.expect(std.mem.indexOf(u8, text, try std.fmt.bufPrint(&want, "stride-term speaks protocol {d}", .{version})) != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, try std.fmt.bufPrint(&want, "this window speaks protocol {d}", .{version + 1})) != null);
 }

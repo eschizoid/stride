@@ -1,8 +1,8 @@
 //! stride-term: holds the coach panel's terminal for the window. It owns
 //! one program on a pseudo-terminal and that program's screen state
-//! (libghostty-vt), and serves both on 127.0.0.1 so a roc-ray window can
-//! draw and type through its ordinary HTTP effect. `protocol.zig` is the
-//! contract with the window.
+//! (libghostty-vt), and serves both on 127.0.0.1, over one TCP connection
+//! per window, so a roc-ray window can draw and type through its TCP
+//! effect. `protocol.zig` is the contract with the window.
 //!
 //! The launching process binds a port before anything else, the first of
 //! the ports the window passed that no other program holds, so ports all
@@ -20,7 +20,6 @@
 const std = @import("std");
 const vt = @import("ghostty-vt");
 const protocol = @import("protocol.zig");
-const http = @import("http.zig");
 const grid = @import("grid.zig");
 const cmdline = @import("cmdline.zig");
 const plat = @import("plat.zig").system;
@@ -38,13 +37,8 @@ fn discardLog(comptime _: std.log.Level, comptime _: @EnumLiteral(), comptime _:
 
 /// The widest and tallest terminal a window may ask for.
 const max_cells_side = 1000;
-/// The largest request, head and body together.
-const max_request = 64 * 1024;
-/// How long a connection has, from its accept to its last byte, to send its
-/// whole request; one deadline, so a sender that trickles bytes gains nothing.
-const request_deadline_ms = 2000;
-/// Connections still sending a request that has not shown the token. Each
-/// is served on its own thread; past this many, the oldest is dropped.
+/// Connections that have not yet shown the token. Each is served on its
+/// own thread; past this many, the oldest is dropped.
 const max_unauthenticated = 32;
 /// Connections the kernel completes before the helper accepts them. Past
 /// this many, a new connection waits for the kernel to retry its
@@ -57,9 +51,14 @@ var stream: vt.TerminalStream = undefined;
 var render: vt.RenderState = .empty;
 var generation: u32 = 1;
 var child_state: grid.ChildState = .{};
+/// Wakes every pusher when the terminal or a connection's want changes.
+var changed: plat.Cond = .{};
 
 var token: [protocol.token_len]u8 = undefined;
 var idle_ns: u64 = protocol.idle_ms_default * std.time.ns_per_ms;
+/// The connections that have shown the token and are open, and when the
+/// last of them closed: the helper's heartbeat once its window has ended.
+var authenticated: std.atomic.Value(u32) = .init(0);
 var last_seen: std.atomic.Value(u64) = .init(0);
 var session_path: [:0]u8 = undefined;
 var listening: plat.Socket = undefined;
@@ -253,9 +252,19 @@ fn daemon(ready: plat.Ready, listener: plat.Socket, port: u16, cols: u16, rows: 
 }
 
 /// One accepted connection, on its own thread, so a connection that sends
-/// slowly or not at all never holds up another.
+/// slowly or not at all never holds up another. Until it has shown the
+/// token it holds a slot among the unauthenticated, and its hello and token
+/// must arrive within one deadline; from then on it is a window's, and
+/// lasts until either side closes it.
 fn connection(conn: plat.Socket, slot: usize) void {
-    serve(conn, slot, plat.monotonicNs() + request_deadline_ms * std.time.ns_per_ms);
+    var peer: Peer = .{ .sock = conn };
+    if (handshake(&peer, plat.monotonicNs() + protocol.handshake_ms * std.time.ns_per_ms)) {
+        unauthenticated.release(slot, conn);
+        _ = authenticated.fetchAdd(1, .acq_rel);
+        serveWindow(&peer);
+        last_seen.store(plat.monotonicNs(), .release);
+        _ = authenticated.fetchSub(1, .acq_rel);
+    }
     unauthenticated.release(slot, conn);
     plat.closeSocket(conn);
 }
@@ -321,27 +330,29 @@ fn readLoop() void {
         lock();
         stream.nextSlice(buf[0..n]);
         generation +%= 1;
+        changed.broadcast();
         unlock();
     }
     const ended = plat.childEnded();
     lock();
     child_state = ended;
     generation +%= 1;
+    changed.broadcast();
     unlock();
 }
 
-/// Ends the helper once its window has ended and no authenticated request
-/// has arrived for the idle time (protocol.zig). The session file goes
-/// first, so a helper that binds the port after this one never has its
-/// file removed, and the port next, so a window that sees the file gone
-/// can start a helper on it while this one waits out its program's
-/// hang-up.
+/// Ends the helper once its window has ended, no connection that showed
+/// the token is open, and the last one closed the idle time ago
+/// (protocol.zig). The session file goes first, so a helper that binds the
+/// port after this one never has its file removed, and the port next, so a
+/// window that sees the file gone can start a helper on it while this one
+/// waits out its program's hang-up.
 fn watchdog() void {
     var window_ended = false;
     while (true) {
         plat.sleepMs(100);
         if (!window_ended) window_ended = plat.windowEnded(window);
-        if (window_ended and plat.monotonicNs() -% last_seen.load(.acquire) > idle_ns) {
+        if (window_ended and authenticated.load(.acquire) == 0 and plat.monotonicNs() -% last_seen.load(.acquire) > idle_ns) {
             removeOwnSession();
             // shut down first: on Linux a listening socket closed while a
             // thread waits in accept on it keeps listening until that
@@ -365,108 +376,192 @@ fn removeOwnSession() void {
     plat.deleteFile(session_path);
 }
 
-fn reply(conn: plat.Socket, status: []const u8, content_type: []const u8, body: []const u8) void {
-    var head: [256]u8 = undefined;
-    plat.sendAll(conn, http.replyHead(&head, status, content_type, body.len) catch return);
-    plat.sendAll(conn, body);
-}
+/// A connection's side of the conversation. The connection's thread reads
+/// the window's frames and its pusher sends the grids; `send` keeps their
+/// frames whole on the wire. `want` and `closed` are guarded by the
+/// terminal's mutex, and `changed` wakes the pusher when either, or the
+/// terminal, changes.
+const Peer = struct {
+    sock: plat.Socket,
+    send: plat.Mutex = .{},
+    want: ?Want = null,
+    closed: bool = false,
 
-fn say(conn: plat.Socket, status: []const u8, text: []const u8) void {
-    reply(conn, status, "text/plain; charset=utf-8", text);
-}
+    fn frame(self: *Peer, kind: protocol.Kind, payload: []const []const u8) void {
+        var len: usize = 0;
+        for (payload) |p| len += p.len;
+        const head = protocol.frameHead(kind, len);
+        self.send.lock();
+        defer self.send.unlock();
+        plat.sendAll(self.sock, &head);
+        for (payload) |p| plat.sendAll(self.sock, p);
+    }
 
-/// Reads what has arrived into `buf` from `start`; returns `start` when the
-/// peer has closed or the request's deadline has passed.
-fn readMore(conn: plat.Socket, buf: []u8, start: usize, deadline: u64) usize {
-    const now = plat.monotonicNs();
-    if (now >= deadline) return start;
-    const wait_ms: c_int = @intCast((deadline - now + std.time.ns_per_ms - 1) / std.time.ns_per_ms);
-    return start + plat.recvWithin(conn, buf[start..], wait_ms);
-}
+    /// Says why in a refusal; the caller then closes the connection.
+    fn refuse(self: *Peer, text: []const u8) void {
+        var v: [2]u8 = undefined;
+        std.mem.writeInt(u16, &v, protocol.version, .little);
+        self.frame(.refused, &.{ &v, text });
+    }
+};
 
-fn serve(conn: plat.Socket, slot: usize, deadline: u64) void {
-    var buf: [max_request]u8 = undefined;
+/// The rows a window last asked for, and the generation it holds.
+const Want = struct { gen: u32, top: ?u32 };
+
+/// Fills `buf` from the connection; false when the peer closed it or the
+/// deadline passed first. A null deadline waits for as long as it takes.
+fn readFull(conn: plat.Socket, buf: []u8, deadline: ?u64) bool {
     var len: usize = 0;
-    const head_end = while (true) {
-        if (http.headEnd(buf[0..len])) |end| break end;
-        if (len == buf.len) return say(conn, "431 Request Header Fields Too Large", "");
-        const more = readMore(conn, &buf, len, deadline);
-        if (more == len) return;
-        len = more;
+    while (len < buf.len) {
+        const wait_ms: c_int = if (deadline) |d| blk: {
+            const now = plat.monotonicNs();
+            if (now >= d) return false;
+            break :blk @intCast((d - now + std.time.ns_per_ms - 1) / std.time.ns_per_ms);
+        } else -1;
+        const n = plat.recvWithin(conn, buf[len..], wait_ms);
+        if (n == 0) return false;
+        len += n;
+    }
+    return true;
+}
+
+/// The next frame's head and payload, the payload read into `buf`; null
+/// when the connection ended or the deadline passed, or after a refusal
+/// for a frame longer than any the window sends.
+fn readFrame(peer: *Peer, buf: []u8, deadline: ?u64) ?struct { kind: u8, payload: []u8 } {
+    var head: [protocol.frame_head_len]u8 = undefined;
+    if (!readFull(peer.sock, &head, deadline)) return null;
+    const h = protocol.parseHead(&head) orelse {
+        peer.refuse("stride-term: a frame's length must count its kind byte\n");
+        return null;
     };
-    const head = buf[0..head_end];
-    const req = http.parse(head) orelse return say(conn, "400 Bad Request", "stride-term: the request line is not HTTP/1.x\n");
+    if (h.len > buf.len) {
+        var text: [128]u8 = undefined;
+        peer.refuse(std.fmt.bufPrint(&text, "stride-term: a window's frame is at most {d} bytes\n", .{protocol.max_window_frame}) catch "");
+        return null;
+    }
+    if (!readFull(peer.sock, buf[0..h.len], deadline)) return null;
+    return .{ .kind = h.kind, .payload = buf[0..h.len] };
+}
 
+const max_payload = protocol.max_window_frame - protocol.frame_head_len;
+
+/// The hello and the token, before the deadline. The hello is answered
+/// whatever follows it and counts as no heartbeat; true once the token
+/// matches.
+fn handshake(peer: *Peer, deadline: u64) bool {
+    var buf: [max_payload]u8 = undefined;
+    const hello = readFrame(peer, &buf, deadline) orelse return false;
+    if (hello.kind != @backingInt(protocol.Kind.hello) or hello.payload.len != protocol.hello_len) {
+        peer.refuse("stride-term: a connection begins with a hello\n");
+        return false;
+    }
+    const theirs = std.mem.readInt(u16, hello.payload[0..2], .little);
     var text: [512]u8 = undefined;
-    const theirs = http.header(head, protocol.version_header);
-    const ours = std.fmt.bufPrint(text[0..8], "{d}", .{protocol.version}) catch unreachable;
-    if (theirs == null or !std.mem.eql(u8, theirs.?, ours)) {
-        return say(conn, "409 Conflict", protocol.requestMismatchMessage(&text, theirs));
+    if (theirs != protocol.version) {
+        peer.refuse(protocol.helloMismatchMessage(&text, theirs));
+        return false;
     }
-
-    if (std.mem.eql(u8, req.path, "/challenge")) {
-        // Answered without the token and without counting as a heartbeat.
-        if (!std.mem.eql(u8, req.method, "GET")) return say(conn, "405 Method Not Allowed", "");
-        const nonce = http.queryValue(req.query, "nonce") orelse "";
-        if (!protocol.isLowerHex(nonce, protocol.nonce_len)) return say(conn, "400 Bad Request", "stride-term: the nonce must be 32 lowercase hexadecimal characters\n");
-        const answer = protocol.challengeAnswer(&token, nonce);
-        return say(conn, "200 OK", &answer);
+    const nonce = hello.payload[2..];
+    if (!protocol.isLowerHex(nonce, protocol.nonce_len)) {
+        peer.refuse("stride-term: the nonce must be 32 lowercase hexadecimal characters\n");
+        return false;
     }
+    var v: [2]u8 = undefined;
+    std.mem.writeInt(u16, &v, protocol.version, .little);
+    const answer = protocol.challengeAnswer(&token, nonce);
+    peer.frame(.answer, &.{ &v, &answer });
 
-    const given = http.bearer(head) orelse "";
-    if (!protocol.tokenMatches(&token, given)) return say(conn, "401 Unauthorized", "stride-term: this request does not carry the window's token\n");
-    unauthenticated.release(slot, conn);
-    last_seen.store(plat.monotonicNs(), .release);
+    const shown = readFrame(peer, &buf, deadline) orelse return false;
+    if (shown.kind != @backingInt(protocol.Kind.token) or !protocol.tokenMatches(&token, shown.payload)) {
+        peer.refuse("stride-term: this connection does not carry the window's token\n");
+        return false;
+    }
+    return true;
+}
 
-    if (std.mem.eql(u8, req.method, "GET") and std.mem.eql(u8, req.path, "/grid")) {
-        const seen = std.fmt.parseInt(u32, http.queryValue(req.query, "gen") orelse "0", 10) catch 0;
-        const top: ?u32 = if (http.queryValue(req.query, "top")) |t|
-            std.fmt.parseInt(u32, t, 10) catch return say(conn, "400 Bad Request", "stride-term: top must be a scrollback row, a whole number\n")
-        else
-            null;
+/// A window's connection once it has shown the token: its frames are read
+/// here until it closes, and a pusher thread sends it a grid whenever a
+/// want of its own is answered. A frame the window would never send ends
+/// the connection with a refusal saying why.
+fn serveWindow(peer: *Peer) void {
+    const pusher = std.Thread.spawn(.{ .stack_size = plat.connection_stack }, push, .{peer}) catch {
+        peer.refuse("stride-term: cannot start a connection's pusher\n");
+        return;
+    };
+    defer {
         lock();
-        if (seen == generation) {
-            unlock();
-            return say(conn, "204 No Content", "");
+        peer.closed = true;
+        changed.broadcast();
+        unlock();
+        // shut down first, so a pusher blocked in a send to a window that
+        // stopped reading wakes
+        plat.shutdownSocket(peer.sock);
+        pusher.join();
+    }
+    var buf: [max_payload]u8 = undefined;
+    while (true) {
+        const f = readFrame(peer, &buf, null) orelse return;
+        const kind = std.enums.fromInt(protocol.Kind, f.kind) orelse return peer.refuse("stride-term: a frame of a kind no window sends\n");
+        switch (kind) {
+            .want => {
+                if (f.payload.len != protocol.want_len) return peer.refuse("stride-term: a want is a generation and a row\n");
+                const top = std.mem.readInt(u32, f.payload[4..8], .little);
+                lock();
+                peer.want = .{ .gen = std.mem.readInt(u32, f.payload[0..4], .little), .top = if (top == protocol.live_rows) null else top };
+                changed.broadcast();
+                unlock();
+            },
+            .input => plat.ptyWrite(f.payload),
+            .resize => {
+                if (f.payload.len != protocol.resize_len) return peer.refuse("stride-term: a resize is cols and rows\n");
+                const c = std.mem.readInt(u16, f.payload[0..2], .little);
+                const r = std.mem.readInt(u16, f.payload[2..4], .little);
+                var text: [128]u8 = undefined;
+                if (c == 0 or r == 0 or c > max_cells_side or r > max_cells_side) return peer.refuse(std.fmt.bufPrint(&text, "stride-term: cols and rows must be 1 to {d}\n", .{max_cells_side}) catch "");
+                // The terminal first: a size it refuses leaves the screen as
+                // it was, and the window's next grid shows the size it has.
+                if (plat.ptyResize(c, r) == null) {
+                    lock();
+                    stream.handler.resize(.{ .cols = c, .rows = r }) catch {};
+                    generation +%= 1;
+                    changed.broadcast();
+                    unlock();
+                }
+            },
+            else => return peer.refuse("stride-term: a frame of a kind no window sends\n"),
         }
-        const g = grid.encode(gpa, &render, &terminal, child_state, generation, top) catch {
+    }
+}
+
+/// Sends the connection a grid each time its want is answered: once the
+/// terminal's generation differs from the one the want names. The grid is
+/// encoded under the terminal's lock and sent outside it, so a slow reader
+/// holds up only its own connection.
+fn push(peer: *Peer) void {
+    lock();
+    defer unlock();
+    while (true) {
+        while (!peer.closed and !(peer.want != null and peer.want.?.gen != generation)) changed.wait(&mutex);
+        if (peer.closed) return;
+        const w = peer.want.?;
+        peer.want = null;
+        const g = grid.encode(gpa, &render, &terminal, child_state, generation, w.top) catch {
             unlock();
-            return say(conn, "500 Internal Server Error", "stride-term: out of memory\n");
+            peer.refuse("stride-term: out of memory\n");
+            plat.shutdownSocket(peer.sock);
+            lock();
+            return;
         };
         unlock();
-        defer gpa.free(g);
-        return reply(conn, "200 OK", "application/octet-stream", g);
-    }
-    if (std.mem.eql(u8, req.method, "POST") and std.mem.eql(u8, req.path, "/input")) {
-        const want = http.contentLength(head) orelse return say(conn, "400 Bad Request", "stride-term: unreadable Content-Length\n");
-        if (want > buf.len - head_end) return say(conn, "413 Content Too Large", std.fmt.bufPrint(&text, "stride-term: input arrives in pieces of at most {d} bytes\n", .{buf.len - head_end}) catch "");
-        while (len < head_end + want) {
-            const more = readMore(conn, &buf, len, deadline);
-            if (more == len) return;
-            len = more;
-        }
-        plat.ptyWrite(buf[head_end .. head_end + want]);
-        return say(conn, "204 No Content", "");
-    }
-    if (std.mem.eql(u8, req.method, "POST") and std.mem.eql(u8, req.path, "/resize")) {
-        const c = std.fmt.parseInt(u16, http.queryValue(req.query, "cols") orelse "", 10) catch 0;
-        const r = std.fmt.parseInt(u16, http.queryValue(req.query, "rows") orelse "", 10) catch 0;
-        if (c == 0 or r == 0 or c > max_cells_side or r > max_cells_side) return say(conn, "400 Bad Request", std.fmt.bufPrint(&text, "stride-term: cols and rows must be 1 to {d}\n", .{max_cells_side}) catch "");
-        // The terminal first: a size it refuses leaves the screen as it was,
-        // and the window hears why.
-        if (plat.ptyResize(c, r)) |e| return say(conn, "500 Internal Server Error", std.fmt.bufPrint(&text, "stride-term: the terminal refused {d}x{d} (error {d})\n", .{ c, r, e }) catch "");
+        peer.frame(.grid, &.{g});
+        gpa.free(g);
         lock();
-        stream.handler.resize(.{ .cols = c, .rows = r }) catch {};
-        generation +%= 1;
-        unlock();
-        return say(conn, "204 No Content", "");
     }
-    return say(conn, "404 Not Found", "");
 }
 
 test {
     _ = protocol;
-    _ = http;
     _ = grid;
     _ = cmdline;
     _ = plat;

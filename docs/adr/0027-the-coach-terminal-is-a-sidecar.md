@@ -208,3 +208,55 @@ file keeps it running by its requests alone once the window that started it has 
 launch and the routes are unchanged, so the protocol stays at 4. When a helper is lost anyway,
 killed or crashed, hiding the panel and showing it again starts a new one, and the panel says
 so in words.
+
+## Update, 2026-12-18
+
+The window reaches its helper over one TCP connection rather than a loopback HTTP request a
+frame. roc-ray 0.15 has a `Tcp` module: a connection's waiting reads and writes run
+in tasks, a task can wait on a read while another writes, and the connection stays open
+between frames. Polling asked the helper for the grid on every frame no poll was out, a new
+connection each time, and learned of a change only on its next poll. The helper stays a
+sidecar, as decided: roc-ray still runs a child only to completion and has no
+pseudo-terminal, so `forkpty`, ConPTY, libghostty-vt and the launch are unchanged. Only the
+transport changes.
+
+Both sides send length-prefixed frames, each a little-endian u32 length, a kind byte and a
+payload, all defined in `term/src/protocol.zig` (point 2). A connection opens with the
+window's hello, which names its protocol and carries a fresh nonce; the helper answers with
+its own protocol and the challenge's HMAC, and only then does the window send the token, and
+after it wants, keystrokes and resizes. A want names the generation the window holds and the
+rows it shows, and the helper answers it with a grid as soon as the terminal's generation
+differs, then waits for the next want: the helper sends a grid when the terminal changes,
+never faster than the window takes them, and one want out at a time keeps a slow window from
+piling up grids it would only throw away. A task in the window waits on the connection for
+the next frame and `update!` folds it into the model; keystrokes, wants and resizes go out
+one write at a time, in the order they were made.
+
+Point 3 stands with frames for headers: a hello in another protocol gets a refusal frame
+naming both versions in the sentence a 409 carried, the window says the same of an answer or
+refusal in another version, and the hello, the answer and the refusal keep their shape in
+every later version so the two can always say so. A window from this release meets a helper
+from an HTTP release only through the session file, whose protocol it does not reuse, or
+when every port is held; then the helper never answers the hello, and the panel says every
+port is held. The protocol moves to 5.
+
+Point 4 stands: the token travels in the environment, the challenge comes before the token
+on every connection, the token is compared in constant time, nothing but a hello is read
+before it, and a launch that finds every port held says so before any program starts. The
+window's network grant is now sixteen `TcpConnect` grants, one for each of the loopback
+ports, rather than `TcpLoopback`, which would grant every port on the machine.
+
+Point 5 stands, with a connection in place of a request. Connections that have not shown the
+token are still capped and still given one deadline, now for the hello and the token
+together. A connection that has shown the token keeps the helper running for as long as it
+is open; the helper still watches its window's process, and still exits once the window has
+ended and no such connection has been open for the idle time. The idle time is kept: a
+window that quits or crashes closes its connection with it, so the helper sees the end of
+the stream at once, but a second window that reuses the helper may be between connections,
+and the idle time is what keeps the helper for it, as it did between polls.
+
+Point 7 stands with the transport named: the window reaches the helper over loopback TCP,
+and never by import. The test driver and the panel suite speak the frames too: the driver in
+`term/test/driver.zig` proves each guard above against the built helper, and on macOS and
+Linux `term/test/client.zig`, built beside the helper as `stride-term-client`, is the
+window's side of the connection `tools/viz-term.sh` reads the screen and types through.

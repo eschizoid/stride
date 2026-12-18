@@ -31,7 +31,7 @@ expect {
 			live(Signaled(9)),
 			Term.started(Err("stride-term: 127.0.0.1:47821 is already in use by another program, so the coach panel cannot start. Quit the program holding that port and open the panel again.")),
 			Term.landed(live(Running), Lost("stride-term no longer answers on 127.0.0.1:47821")),
-			Term.started(Err(Term.release_text(409, ["Stride-Term-Protocol: 1"], "pkill -f stride-term") ?? "")),
+			Term.started(Err(Term.release_text(1, "pkill -f stride-term") ?? "")),
 			Term.started(Err(Agent.unread_text("database is locked"))),
 			Term.started(Err(Agent.unknown_text("gemini"))),
 			Term.started(Err(Term.replace_text)),

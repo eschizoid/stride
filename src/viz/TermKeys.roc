@@ -457,9 +457,9 @@ TermKeys :: [].{
 	# ── the bytes on their way ─────────────────────────────────────────────
 	# What the window has typed and the helper has not yet taken, and
 	# whether the bytes sent so far leave a bracketed paste open. One
-	# request is out at a time, so the terminal receives the bytes in the
-	# order they were typed, and a request carries at most a chunk, well
-	# under the helper's largest request.
+	# write is out at a time, so the terminal receives the bytes in the
+	# order they were typed, and a write carries at most a chunk, well
+	# under the largest frame the helper takes from a window.
 	Out : { busy : Bool, queued : List(U8), open : Bool }
 
 	idle_out : Out
@@ -480,9 +480,9 @@ TermKeys :: [].{
 		U64.max(keys, U64.max(List.len(paste_open), List.len(paste_close)))
 	}
 
-	# Where a request ends: a chunk, or before an ESC that starts within the
+	# Where a write ends: a chunk, or before an ESC that starts within the
 	# longest sequence's reach of a full chunk's end, so no paste bracket or
-	# key sequence is split between two requests (pasted text holds no ESC
+	# key sequence is split between two writes (pasted text holds no ESC
 	# of its own).
 	cut_at : List(U8) -> U64
 	cut_at = |q|
@@ -533,10 +533,10 @@ TermKeys :: [].{
 			{ send, out: { busy: Bool.True, queued: List.drop_first(o.queued, n), open: opened(o.open, send) } }
 		}
 
-	# After a request the helper did not take: the rest of the queue is
-	# dropped, since it would land in a terminal that is not taking input,
-	# but a paste whose opening bracket went out is closed, or the program
-	# would read every later key as pasted. Whether a paste was cut short.
+	# After a write that failed: the rest of the queue is dropped, since it
+	# would land in a terminal that is not taking input, but a paste whose
+	# opening bracket went out is closed, or the program would read every
+	# later key as pasted. Whether a paste was cut short.
 	failed : Out -> { out : Out, cut : Bool }
 	failed = |o| {
 		cut = o.open or last_index(o.queued, paste_close).is_ok()
@@ -659,7 +659,7 @@ expect {
 		and TermKeys.paste_bytes("x\u(1b)[201~\u(3)é\t", Bool.False) == List.join([['x', ' ', '[', '2', '0', '1', '~', ' '], Str.to_utf8("é"), ['\t']])
 }
 
-# one request out at a time, in the order typed, at most a chunk each
+# one write out at a time, in the order typed, at most a chunk each
 expect {
 	big = List.repeat('a', TermKeys.chunk + 5)
 	a = TermKeys.next({ ..TermKeys.idle_out, queued: big })

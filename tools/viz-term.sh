@@ -14,11 +14,11 @@
 #   saying the port is held);
 # - with a port free, a directive naming the panel opens it beside the
 #   views, the panel starts the helper with the size its grid holds, and
-#   the window keeps polling it past the helper's idle exit;
+#   the window's connection keeps it past the helper's idle exit;
 # - a shell on the terminal runs `ls --color`, `git log --color` and a
 #   printf of box drawing, block elements, the sixteen ANSI colours, a
 #   256-colour bar, a truecolour gradient, the attributes and characters
-#   the window's font lacks, typed through the helper's own route with the
+#   the window's font lacks, typed over a connection of this suite's with the
 #   session file's token, and the screen the helper holds is the one the
 #   window asked for;
 # - the window itself types into the shell from scripted keys and text:
@@ -65,7 +65,7 @@
 set -eu
 
 [ $# -ge 3 ] || { echo "usage: sh tools/viz-term.sh <stride command> <window binary> <stride-term binary> [capture dir]" >&2; exit 2; }
-for t in sqlite3 curl git nc od lsof; do
+for t in sqlite3 git nc od lsof; do
   command -v "$t" >/dev/null 2>&1 || { echo "viz-term: needs $t" >&2; exit 2; }
 done
 repo_root="$(cd "$(dirname "$0")/.." && pwd -P)"
@@ -81,6 +81,10 @@ fi
 for x in "$cli" "$viz" "$helper"; do
   [ -x "$x" ] || { echo "viz-term: $x is not an executable" >&2; exit 2; }
 done
+# the window's side of the connection that `zig build` leaves beside the
+# helper, which this suite reads the screen and types through
+client="$(dirname "$helper")/stride-term-client"
+[ -x "$client" ] || { echo "viz-term: $client is not an executable; zig build in term/ builds it beside the helper" >&2; exit 2; }
 
 
 # the window's paste chord here: Cmd+V on macOS, Ctrl+Shift+V elsewhere
@@ -105,7 +109,7 @@ nc_pids=""
 cleanup() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
   for p in $nc_pids; do kill "$p" 2>/dev/null || true; done
-  # a helper this run started exits on its own once no window polls it
+  # a helper this run started exits on its own once no window holds it
   rm -rf "$work"
 }
 trap cleanup EXIT INT TERM
@@ -202,11 +206,11 @@ capture() {
   ok "captured $shots/$1.png"
 }
 
-# the helper's grid, fetched with the session file's token
-token() { cut -d' ' -f5 "$session"; }
+# the helper's grid, read and typed into over a connection of this suite's
+# own with the session file's token (term/test/client.zig)
 session_port() { cut -d' ' -f3 "$session"; }
 grid() {
-  curl -s -o "$work/grid.bin" -w '%{http_code}' -H "Authorization: Bearer $(token)" -H "Stride-Term-Protocol: $proto" "http://127.0.0.1:$(session_port)/grid?gen=0"
+  "$client" grid "$session" > "$work/grid.bin" 2>/dev/null
 }
 # a little-endian u16 of the grid's header
 header_u16() { od -An -tu2 -j "$1" -N2 "$work/grid.bin" | tr -d ' '; }
@@ -218,7 +222,7 @@ grid_text() {
     awk -v cols="$cols" '{ c = ($1 >= 32 && $1 < 127) ? sprintf("%c", $1) : "."; line = line c; if (NR % cols == 0) { print line; line = "" } }'
 }
 type_text() {
-  curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary "$1" -H "Authorization: Bearer $(token)" -H "Stride-Term-Protocol: $proto" "http://127.0.0.1:$(session_port)/input"
+  "$client" type "$session" "$1"
 }
 
 # ── the flag off: the view is unknown and nothing starts ────────────────────
@@ -285,11 +289,17 @@ until helper_running && [ -s "$session" ] && [ "$(session_port)" != "$impostor" 
   waited=$((waited + 1)); [ "$waited" -lt 60 ] || fail "no helper of the window's own started beside the impostor on $impostor"
   sleep 0.5
 done
-grep -q 'GET /challenge?nonce=' "$work/impostor.log" || fail "the program on the port was not asked the challenge"
-if grep -q "$impostor_token" "$work/impostor.log" || grep -qi 'authorization' "$work/impostor.log"; then
+# what the program on a port heard, as the kinds of its frames: hellos (1)
+# and nothing else, so no token and no keystroke
+only_hellos() {
+  kinds="$("$client" kinds < "$1" | sort -u)"
+  [ "$kinds" = 1 ]
+}
+only_hellos "$work/impostor.log" || fail "the program on the port was not sent a hello alone: kinds $(printf '%s' "$kinds" | tr '\n' ' ')"
+if grep -q "$impostor_token" "$work/impostor.log"; then
   fail "the window sent the program on the port a token"
 fi
-[ "$(grid)" = 200 ] || fail "the window's own helper on $(session_port) refused the session file's token"
+grid || fail "the window's own helper on $(session_port) refused the session file's token"
 ok "an impostor on 127.0.0.1:$impostor hears the challenge and no token, and the window's helper starts on $(session_port)"
 capture "coach-terminal-impostor"
 stop_window
@@ -302,12 +312,13 @@ done
 
 # ── the port the helper is pinned to held ───────────────────────────────────
 # STRIDE_TERM_PORT, set where the window starts, pins the helper to one of
-# the window's ports. With a program on that port answering every request
-# as a protocol-1 helper answers one in another protocol (409 naming its
+# the window's ports. With a program on that port answering every hello as
+# a protocol-1 helper answers one in another protocol (a refusal naming its
 # version), the helper cannot bind, no holder hears a token, no helper runs,
 # and the panel says why. Only the pinned port is held, so a run of this
 # suite beside this one still finds its own.
-older_reply="HTTP/1.1 409 Conflict\r\nStride-Term-Protocol: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+# the refusal: its length, its kind (65), protocol 1, then its sentence
+older_reply='\040\000\000\000\101\001\000stride-term speaks protocol 1'
 listen_free "while :; do printf '$older_reply'; sleep 0.2; done" "$work/older.log" || fail "no port of $ports is free for the older helper"
 term_port=$held
 start_window
@@ -315,7 +326,7 @@ direct "view" "13"
 [ "$answer" = "applied||" ] || fail "with the pinned port held a directive for view 13 closed '$answer'"
 sleep 6
 helper_running && fail "a helper runs although the port it was pinned to, $term_port, was held"
-grep -qi 'authorization' "$work/older.log" && fail "the window sent the program holding $term_port a token"
+[ ! -s "$work/older.log" ] || only_hellos "$work/older.log" || fail "the window sent the program holding $term_port more than a hello"
 ok "with the port STRIDE_TERM_PORT pins it to held, the helper does not start and the holder hears no token"
 capture "coach-terminal-port-held"
 stop_window
@@ -392,20 +403,20 @@ while [ ! -s "$session" ]; do
   sleep 0.5
 done
 helper_running || fail "the session file names a helper that is not running"
-# past the helper's idle time: only the window's polls keep it running
+# past the helper's idle time: the window it serves still runs
 sleep 7
-helper_running || fail "the helper exited although the window was polling it"
-[ "$(grid)" = 200 ] || fail "the helper refused the session file's token"
+helper_running || fail "the helper exited although its window still runs"
+grid || fail "the helper refused the session file's token"
 cols="$(header_u16 0)"; rows="$(header_u16 2)"
 [ "$cols" -ge 40 ] && [ "$cols" -lt 125 ] && [ "$rows" -gt 20 ] || fail "the terminal is ${cols}x${rows}, not the size the panel's grid holds"
-ok "the panel started the helper at ${cols}x${rows}, and the window's polls keep it past its idle time"
+ok "the panel started the helper at ${cols}x${rows}, and it stays past its idle time while its window runs"
 capture "coach-terminal-prompt"
 
 # the demo in three screens, each short enough for the panel's narrowest
 # grid, so none scrolls what it is checked for off the screen
 shown() {
-  [ "$(type_text "clear; sh $work/show.sh $demo $1
-")" = 204 ] || fail "the helper refused the typed command"
+  type_text "clear; sh $work/show.sh $demo $1
+" || fail "the helper refused the typed command"
   sleep 3
   grid >/dev/null
   grid_text > "$work/screen.txt"
@@ -419,7 +430,7 @@ shown() {
 shown list 'ls --color' 'notes.txt' 'run.sh*' 'git log --color' 'merge the interval week'
 shown glyphs 'box drawing' 'blocks and shades'
 shown colours 'col15' 'not in the font'
-ok "the shell's output is on the screen the window polls"
+ok "the shell's output is on the screen the helper holds"
 capture "coach-terminal-colour"
 stop_window
 
@@ -606,7 +617,7 @@ await_gone() {
 # row, and in $work/joined.txt, its rows joined
 await_screen() {
   waited=0
-  until [ -s "$session" ] && [ "$(grid)" = 200 ] && grid_text | sed 's/\.*$//' > "$work/screen.txt" && grid_text | tr -d '\n' > "$work/joined.txt" && grep -qF -- "$1" "$work/joined.txt"; do
+  until [ -s "$session" ] && grid && grid_text | sed 's/\.*$//' > "$work/screen.txt" && grid_text | tr -d '\n' > "$work/joined.txt" && grep -qF -- "$1" "$work/joined.txt"; do
     waited=$((waited + 1)); [ "$waited" -lt 60 ] || { cat "$work/screen.txt" >&2 2>/dev/null; fail "the screen did not show '$1' within 30 s"; }
     kill -0 "$pid" 2>/dev/null || fail "the window ended while waiting for '$1'"
     sleep 0.5
@@ -647,8 +658,8 @@ await_screen "coach-greeting from claude: doctor answered data, summary answered
 for want in 'stand-in claude started' 'cwd: the coach directory' 'prompt: doctor and summary' "prompt: the skill's file" "plugin: the checkout's root"; do
   grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for claude did not report '$want'"; }
 done
-[ "$(type_text "how is my week
-")" = 204 ] || fail "the helper refused input for the coach"
+type_text "how is my week
+" || fail "the helper refused input for the coach"
 await_screen "heard: how is my week"
 ok "Claude Code starts in the coach directory with the plugin and the first prompt, greets from doctor and summary, and hears the athlete"
 capture "coach-agent-claude"
