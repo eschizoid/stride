@@ -1544,6 +1544,30 @@ Career :: [].{
 		Chart.stated(List.concat(fit, best))
 	}
 
+	# A labelled point with every test marked at it named after its words,
+	# "best 247 W, ftp20 test": one point states one label, so a test in the
+	# best's month gives no label of its own.
+	tested : Ui.Model, Geom, Chart.Stated -> Chart.Stated
+	tested = |model, g, s| {
+		kinds = List.keep_oks(test_marks(model, g), |t| if (Chart.same_pt(s.at, { x: t.x, y: t.y })) Ok("${t.kind} test") else Err(Elsewhere))
+		if (List.is_empty(kinds)) s else { ..s, text: Str.join_with(List.prepend(kinds, s.text), ", ") }
+	}
+
+	# The room the threshold's line leaves past a point's run: the line runs
+	# flat at the point's height, through its steps and carries, to where it
+	# drops, so a label may stand at that height just past the drop, or over
+	# or under the run's end. A point the line leaves at once offers none.
+	run_spots : Geom, Labels.Pt -> List(Scene.Anchor)
+	run_spots = |g, at| {
+		segs = step_segs(g)
+		flat = |end, s| if ((s.y0 - at.y).abs() < 0.5 and (s.y1 - at.y).abs() < 0.5 and s.x0 <= end + 0.5 and s.x1 > end) s.x1 else end
+		end = List.fold(segs, List.fold(segs, at.x, flat), flat)
+		r = Marks.dot_r(Mid) + Theme.label_gap
+		h = Theme.value_size
+		x = end + Theme.label_gap
+		if (end - at.x < 0.5) [] else [{ x, y: at.y - h / 2.0, align: Left }, { x: end, y: at.y - r - h, align: Right }, { x, y: at.y - r - h, align: Left }, { x, y: at.y + r, align: Left }]
+	}
+
 	# whether the sweep has settled, when the page's dots stand
 	p_done : Geom -> Bool
 	p_done = |g| g.p >= 1.0
@@ -1886,8 +1910,11 @@ Career :: [].{
 		note_room = U64.max(1, F32.floor_to_u64_try((g.th_bot - g.th_top) / 18.0) ?? 1)
 		note_cols = F32.floor_to_u64_try(g.plot_w / note_char_w) ?? 40
 		note = if (g.ready) [] else List.map_with_index(Wrap.fit(strip_note(units, g.cur, why_of(model, g.cur.fam)), note_cols, note_room), |l, k| fix(Scene.data(l, 12.0, ink_muted), g.plot_l, g.th_top + 18.0 * U64.to_f32(k), Left, card))
-		# the labelled points (milestones), once the sweep settles
-		milestone_texts = if (p_done(g)) Chart.value_texts(measure, milestones(units, g), List.concat(spine_segs(g), step_segs(g)), prio_milestone, chart) else []
+		# the labelled points (milestones), once the sweep settles, each
+		# naming the tests marked at its point (tested), and offered the
+		# room the threshold's line leaves past its run (run_spots)
+		stated = List.map(milestones(units, g), |s| tested(model, g, s))
+		milestone_texts = if (p_done(g)) Chart.value_texts_with(measure, stated, |s| run_spots(g, s.at), List.concat(spine_segs(g), step_segs(g)), prio_milestone, chart) else []
 		# A threshold whose last months went unmeasured: the panel's title row
 		# says after the title since when and what would measure it again, and
 		# the carried value names the month it was measured in, over or under
@@ -1922,7 +1949,7 @@ Career :: [].{
 				_ => []
 			}
 		tests = List.map(
-			test_marks(model, g),
+			List.keep_if(test_marks(model, g), |t| !(p_done(g) and List.any(stated, |s| Chart.same_pt(s.at, { x: t.x, y: t.y })))),
 			|t| {
 				under = { x: t.x, y: t.y + 10.0, align: Center }
 				over = { x: t.x, y: t.y - 20.0, align: Center }

@@ -545,9 +545,12 @@ with the fastest and slowest months clear of its end marks. The unit is
 in the panel's title (`threshold pace /500m -
 rowing`). The threshold is a step line, since a threshold holds until a hard effort
 moves it, with a dot in the highlight's ice at each new best, where the
-threshold changed, the highest named on its dot, and a dot in the sport's
-colour at each month it resumes in after months with none; a month holding
-a marked test carries an ice dot too, named for the test; a month with no
+threshold changed, the highest named on its dot, its label over or under
+the dot or, where the line drops a month after it, at its height just past
+the drop; and a dot in the sport's colour at each month it resumes in
+after months with none. A month holding a marked test carries an ice dot
+too, named for the test, and in the best's month the best's label names
+it (`best 247 W, ftp20 test`); a month with no
 measured neighbour is a short level tick. Where months go unmeasured the value is carried as a faded
 dash, across a gap between measured months and past the last measured
 one to the axis's end; a threshold not measured since an earlier month
