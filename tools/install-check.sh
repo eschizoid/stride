@@ -97,7 +97,7 @@ fi
 
 # the latest release's tag, as GitHub's redirect for releases/latest names it
 latest_tag() {
-  curl -fsSIL -o /dev/null -w '%{url_effective}' "$repo_url/releases/latest" | sed 's|.*/tag/||'
+  curl --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 -fsSIL -o /dev/null -w '%{url_effective}' "$repo_url/releases/latest" | sed 's|.*/tag/||'
 }
 
 # whether release $1 has every asset in $need attached; each request is
@@ -105,16 +105,16 @@ latest_tag() {
 has_assets() {
   local f
   for f in $need; do
-    curl -fsIL --retry 3 --retry-all-errors --retry-delay 2 -o /dev/null "$repo_url/releases/download/$1/$f" 2>/dev/null || return 1
+    curl --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 -fsIL -o /dev/null "$repo_url/releases/download/$1/$f" 2>/dev/null || return 1
   done
 }
 
 # a GitHub API response, read with GH_TOKEN when it is set
 api() {
   if [ -n "${GH_TOKEN:-}" ]; then
-    curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$1"
+    curl --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 -fsSL -H "Authorization: Bearer $GH_TOKEN" "$1"
   else
-    curl -fsSL "$1"
+    curl --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 -fsSL "$1"
   fi
 }
 
@@ -415,7 +415,7 @@ case "$mode" in
       # is replaced, so the command and the app stay one release's
       mirror="$work/mirror"; mkdir -p "$mirror"
       case "$os" in macos) pkg="stride-app-macos-$arch.zip" ;; linux) pkg="stride-app-linux-x86_64.tar.gz" ;; esac
-      for f in "$cli" "$pkg"; do curl -fsSL -o "$mirror/$f" "$repo_url/releases/download/$latest/$f"; done
+      for f in "$cli" "$pkg"; do curl --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 -fsSL -o "$mirror/$f" "$repo_url/releases/download/$latest/$f"; done
       printf '%s  %s\n%s  %s\n' "$(hash_of "$mirror/$cli")" "$cli" "$(printf '0%.0s' $(seq 64))" "$pkg" > "$mirror/SHA256SUMS.txt"
       if out="$(run_install "$home" STRIDE_INSTALL_APP=1 STRIDE_DOWNLOAD_BASE="file://$mirror" 2>&1)"; then
         echo "::error::install.sh installed an app that failed its checksum"; exit 1
