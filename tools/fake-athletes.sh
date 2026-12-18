@@ -30,6 +30,21 @@
 #   midblock   a history that begins while training is under way: fitness
 #              and fatigue starting where the athlete stood, not from zero
 #
+#   load model  the question the history asks of it
+#   two-signal  every session scored by more than one signal: power or
+#               pace beside a heart rate that trails it, relative effort
+#               and, on some, a rating, so the rungs meet on one session
+#   ramp-low    a single spike week, a four-week build and a return after
+#   ramp-high   a break, at a low fitness and at a high one: a ramp read
+#               as a week's change in fitness at either size
+#   odd-sports  the sports no rung was checked on: strapless walks and
+#               hikes, a ski day with the lifts in its distance, a sail, a
+#               soccer match, yoga at 80 to 100 bpm and unrated lifts
+#               without heart rate, so hours of sessions carry no load
+#   lifter      lifting as the bulk of the load, beside a run a week;
+#               strength-only is the athlete who lifts alone, and midblock
+#               the history that starts mid-training
+#
 # Each is filled through `stride sync` against a Strava that serves the
 # shape, then `stride strength import` for the lifting logs and `stride
 # rate` for the ratings, then `stride analyze`. The Strava is the e2e
@@ -116,6 +131,19 @@
 #                 power or distance: the elliptical, the stair machine,
 #                 classes, lifting and yoga, all easy, nothing rated or
 #                 logged (shape_easy_hr)
+#   two-signal    twenty-six weeks of rides with power and runs with
+#                 distance, each with a heart rate that trails the effort
+#                 and Strava's relative effort, every third rated
+#                 (shape_two_signal)
+#   ramp-low      a year of rides with power and heart rate at a fitness
+#   ramp-high     under 30 and over 45: twelve weeks off, a return, a
+#                 spike week and a four-week build (ramp_rides)
+#   odd-sports    twenty-six weeks of weekly rides with power beside
+#                 strapless walks, hikes and sails, soccer, yoga, ski days
+#                 and lifts with no signal at all (shape_odd_sports)
+#   lifter        twenty-six weeks of lifting four days a week, logged,
+#                 with a strap, half of it rated, and a run a week
+#                 (shape_lifter)
 #
 # Some sessions of the trained shapes carry the habits real recordings
 # have, so a number derived from those shapes meets them as it meets a real
@@ -229,6 +257,16 @@
 # of history, is held to `stride doctor` answering it within
 # doctor_bound_s seconds (doubled_sql).
 #
+# The load model's histories are held to what stride reports of them, so a
+# change to the load model meets a check that names the history it moves:
+# two-signal to scoring each session on its power or pace with its heart
+# rate, relative effort and rating stored beside it, and to a block's zone
+# 5 seconds showing the heart rate's lag; ramp-low and ramp-high to which
+# weeks the window's ramp limit marks; odd-sports to the rung each sport
+# scores on, the unscored ones included, and to the 28 days' load coverage
+# reading whole beside its unscored sessions; and the lifter to her lifts'
+# rungs and a lifting fitness above her running one.
+#
 # Dates are counted back from the day the build runs, read from SQLite's
 # clock in UTC, and the months a shape needs whole (the one power month,
 # the break) are anchored to calendar months, so a shape is the same story
@@ -245,7 +283,7 @@
 #   shape builds them; CI's matrix of fake athletes is read from it.
 set -eu
 
-all_shapes="new nopower phone-runner strength-only rower flat gaps rich swimmer beginner indoor-runner easy-swimmer walker easy-hr midblock"
+all_shapes="new nopower phone-runner strength-only rower flat gaps rich swimmer beginner indoor-runner easy-swimmer walker easy-hr midblock two-signal ramp-low ramp-high odd-sports lifter"
 usage="usage: sh tools/fake-athletes.sh <stride command> <e2e binary> <out dir> [--old <stride 0.29.0>] [shape ...]
        sh tools/fake-athletes.sh --list"
 
@@ -349,11 +387,13 @@ EOF
 # other hard session may be a 5- or 10-minute block instead, alternately,
 # while a twenty-minute one still falls inside every 60 days (rich's rides,
 # one every 11 days, hold one every 44), so its curve has a best of each
-# length to fit; `hard` makes every session a twenty-minute effort.
+# length to fit; `hard` makes every session a twenty-minute effort, and
+# `easy` every session easy throughout.
 kind_of() {
   k=${2:-id}
   case "$1" in
     hard) echo "'hard'" ;;
+    easy) echo "'easy'" ;;
     sparse|sparse-varied) echo "CASE WHEN ($k) % 2 = 0 THEN 'hard' WHEN ($k) % 4 = 1 THEN 'moderate' ELSE 'easy' END" ;;
     *) echo "CASE WHEN ($k) % 4 = 0 THEN 'hard' WHEN ($k) % 8 = 2 THEN 'moderate' ELSE 'easy' END" ;;
   esac
@@ -473,7 +513,11 @@ EOF
 # sess) picks, as Strava keys it by type: power, heart rate and distance,
 # each easy outside the session's block and at the block's own level
 # through it, and the moving flag, grade and cadence where `kinds` names
-# them. The reference's stream models give the shapes: MovingStream is
+# them. `hrlag` in place of `hr` gives a heart rate that trails the
+# effort, closing on each new level with a 30-second time constant, so it
+# stands within 5% of the gap after 90 s: an assumption standing for
+# heart-rate kinetics at the start and end of a block, which a real
+# recording confirms or corrects. The reference's stream models give the shapes: MovingStream is
 # booleans, SmoothGradeStream floats in percent, CadenceStream integers in
 # rotations per minute. The values are assumptions a real response
 # confirms or corrects: a session with no stop is moving throughout, every
@@ -499,7 +543,10 @@ streams() {
   fields=""
   inblock="t >= 600 AND t < 600 + l"
   case "$kinds" in *watts*) fields="$fields, 'watts', json_object('data', json_group_array(CAST(CASE WHEN $inblock THEN p * fp ELSE p * 0.6 END AS INTEGER)))" ;; esac
-  case "$kinds" in *hr*) fields="$fields, 'heartrate', json_object('data', json_group_array(CASE WHEN $inblock THEN hb ELSE he END))" ;; esac
+  case "$kinds" in
+    *hrlag*) fields="$fields, 'heartrate', json_object('data', json_group_array(CAST(ROUND(CASE WHEN $inblock THEN hb - (hb - he) * exp(-(t - 600) / 30.0) WHEN l > 0 AND t >= 600 + l THEN he + (hb - he) * exp(-(t - 600 - l) / 30.0) ELSE he END) AS INTEGER)))" ;;
+    *hr*) fields="$fields, 'heartrate', json_object('data', json_group_array(CASE WHEN $inblock THEN hb ELSE he END))" ;;
+  esac
   stroke="((5 * (2 * t / 5) + 1) / 2)"
   stroke_err="CASE WHEN 2 * t / 5 = 0 THEN 0 ELSE ((((id * 7919 + (2 * t / 5) * 104729 + 12345) * 2654435761) % 4294967296) >> 22) % 5 * 0.1 - 0.2 END"
   case "$kinds" in *dist*) fields="$fields, 'distance', json_object('data', json_group_array(CASE WHEN c2 = 1 THEN ROUND($(dist_at "$stroke") + $stroke_err, 1) ELSE ROUND($(dist_at t), 1) END))" ;; esac
@@ -508,7 +555,7 @@ streams() {
   case "$kinds" in *grade*) fields="$fields, 'grade_smooth', json_object('data', json_group_array(0.0))" ;; esac
   case "$kinds" in *cadence*) fields="$fields, 'cadence', json_object('data', json_group_array(CASE sport WHEN 'Rowing' THEN CASE WHEN $inblock THEN 28 ELSE 22 END WHEN 'Run' THEN CASE WHEN $inblock THEN 88 ELSE 82 END ELSE CASE WHEN $inblock THEN 92 ELSE 85 END END))" ;; esac
   cat <<EOF
-WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < 7200)
+WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < (SELECT MAX(secs) FROM sess))
 INSERT OR REPLACE INTO streams_fx (id, body)
 SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(t))$fields)
               FROM (SELECT t, x.id AS id, x.sport AS sport, x.p AS p, x.v AS v, x.l AS l, x.hb AS hb, x.he AS he, x.fp AS fp, x.fv AS fv, x.fe AS fe, x.reps AS reps, x.rec AS rec, x.c2 AS c2 FROM s WHERE t < x.secs ORDER BY t))
@@ -632,6 +679,153 @@ shape_new() {
 shape_midblock() {
   series 1000 Ride 42 1 1 8.0 1 250 NULL mixed
   streams "sport = 'Ride'" "watts hr moving cadence"
+}
+
+# ── the load model's histories ─────────────────────────────────────────────
+# Each holds what one question about the load model needs to be asked of:
+# a session scored by more than one signal, a ramp at two sizes of fitness,
+# the sports no rung was checked on, and lifting as the bulk of the load.
+# The build loop states what stride reports on each.
+#
+# Two signals on one session. A rider and runner, twenty-six weeks, a ride
+# and a run every three days each, trained as every trained shape is
+# (kind_of's mixed): the rides carry power and the runs a 1 Hz distance,
+# and every one a chest strap's heart rate that trails the effort
+# (streams' hrlag). Every third session is rated besides. Strava lists a
+# session's relative effort as `suffer_score`, which stride stores from the
+# listing; its formula is unpublished, so each session's is Edwards'
+# summated heart-rate zone score (minutes in each zone times the zone's
+# number; Edwards 1993, The Heart Rate Monitor Book) at the zones every
+# shape sets, halved: an assumption a real listing confirms or corrects.
+shape_two_signal() {
+  series 1000 Ride 60 1 3 8.0 1 250 NULL mixed
+  series 2000 Run 60 2 3 NULL 1 NULL 3.6 mixed
+  streams "sport = 'Ride'" "watts hrlag moving cadence"
+  streams "sport = 'Run'" "dist hrlag moving grade cadence"
+  rate "id % 3 = 0"
+  cat <<'EOF'
+INSERT INTO list_patch_fx (id, patch)
+SELECT id, json_object('suffer_score', ROUND(((secs - l) * 2 + l * CASE kind WHEN 'hard' THEN 5 ELSE 3 END) / 120.0)) FROM sess_x WHERE hr = 1;
+EOF
+}
+
+# The ramp. Two cyclists ride with power and heart rate through the same
+# year at two sizes, so a week's ramp is read at a low fitness and at a
+# high one. In weeks counted back from the current one (0), each rides her
+# usual week from week 48 to 41, takes twelve weeks off (40 to 29), rides
+# her usual week again for seventeen (28 to 12), adds a second ride to each
+# riding day of one week (11, the spike), rides her usual week for three,
+# builds for four (7 to 4) with a second ride on each riding day, longer
+# each week, and rides her usual week again to the current one. A usual
+# ride trains as every trained shape does (kind_of's mixed); a second ride
+# is easy throughout.
+#   ramp-low   four rides a week (Tuesday, Thursday, Saturday and Sunday)
+#              of 45 minutes, against a threshold of 180 W; second rides of
+#              45 minutes in the spike and of 60 to 75 in the build
+#   ramp-high  six rides a week (all but Monday) of 90 minutes, against
+#              300 W; second rides of 120 minutes in the spike and of 100
+#              to 150 in the build
+# Weeks are counted from Monday, as stride's are.
+ramp_rides() {
+  days=$1 s1=$2 p=$3 spike=$4 b7=$5 b6=$6 b5=$7 b4=$8
+  cat <<EOF
+CREATE TABLE ramp_days AS
+WITH RECURSIVE k(d) AS (SELECT 0 UNION ALL SELECT d + 1 FROM k WHERE d < 48 * 7 + 6)
+SELECT d, date('now', '-' || d || ' days') AS day,
+       CAST(ROUND((julianday(date('now', '-6 days', 'weekday 1')) - julianday(date('now', '-' || d || ' days', '-6 days', 'weekday 1'))) / 7) AS INTEGER) AS w,
+       CAST(strftime('%w', 'now', '-' || d || ' days') AS INTEGER) AS dow
+FROM k;
+INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s)
+SELECT 1000 + d, 'Ride', day, $s1, 8.0, 1, $p, NULL, $(kind_of mixed "1000 + d"), $(hard_of mixed "1000 + d")
+FROM ramp_days WHERE $days AND w <= 48 AND w NOT BETWEEN 29 AND 40;
+INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s)
+SELECT 2000 + d, 'Ride', day, CASE w WHEN 11 THEN $spike WHEN 7 THEN $b7 WHEN 6 THEN $b6 WHEN 5 THEN $b5 ELSE $b4 END, 8.0, 1, $p, NULL, 'easy', 0
+FROM ramp_days WHERE $days AND w IN (11, 7, 6, 5, 4);
+EOF
+  streams "sport = 'Ride'" "watts hr moving cadence"
+}
+shape_ramp_low() { ramp_rides "dow IN (2, 4, 6, 0)" 2700 180 2700 3600 3900 4200 4500; }
+shape_ramp_high() { ramp_rides "dow <> 1" 5400 300 7200 6000 7000 8000 9000; }
+
+# The sports no load rung was checked on, beside a weekly ride with power
+# and heart rate, for twenty-six weeks: walks every three days and hikes of
+# three to four and a half hours every other week, both on a phone's GPS
+# with no strap (gps_streams); a sail of three hours every other week, its
+# distance a phone's GPS's too; a soccer match every week and a yoga class
+# every week, each with a chest strap and no distance; a lifting session
+# every week with neither a strap nor a rating nor a log; and four
+# consecutive ski days of five hours, with a strap, five weeks back.
+# Strava's API reference lists Walk, Hike, Sail, Soccer, Yoga,
+# WeightTraining and AlpineSki among its sport types. A ski day's distance
+# counts the lifts: twenty-minute cycles of twelve minutes riding a lift at
+# 3.5 m/s, its heart rate 95 bpm, and eight skiing down at 9 m/s, at 140. A
+# match warms up from 100 to 150 bpm over ten minutes, then holds 150 with
+# a 40-second sprint at 172 every four minutes; a class holds 82 bpm, and
+# 96 through a four-minute flow every ten. Each heart rate carries up to 3
+# bpm of noise. The levels are assumptions a real recording confirms or
+# corrects.
+shape_odd_sports() {
+  series 1000 Ride 26 3 7 8.0 1 240 NULL sparse
+  streams "sport = 'Ride'" "watts hr moving cadence"
+  # an easy session's distance runs at 0.68 of `v` (sess_x's `fe`), so each
+  # `v` is its moving speed over 0.68
+  series 2000 Walk 60 1 3 NULL 0 NULL 2.06 easy
+  series 3000 Hike 13 6 14 NULL 0 NULL 1.62 easy
+  series 5000 Sail 13 13 14 NULL 0 NULL 4.12 easy
+  echo "UPDATE sess SET secs = 10800 + (id % 3) * 2700 WHERE sport = 'Hike'; UPDATE sess SET secs = 10800 WHERE sport = 'Sail';"
+  gps_streams "sport IN ('Walk', 'Hike', 'Sail')"
+  series 6000 Soccer 26 4 7 NULL 1 NULL NULL easy
+  series 7000 Yoga 26 5 7 NULL 1 NULL NULL easy
+  series 8000 WeightTraining 26 6 7 NULL 0 NULL NULL easy
+  echo "UPDATE sess SET secs = 5400 WHERE sport = 'Soccer'; UPDATE sess SET secs = 3600 WHERE sport = 'Yoga'; UPDATE sess SET secs = 3000 WHERE sport = 'WeightTraining';"
+  series 4000 AlpineSki 4 35 1 5.7 1 NULL NULL easy
+  echo "UPDATE sess SET secs = 18000 WHERE sport = 'AlpineSki';"
+  cat <<'EOF'
+CREATE TABLE odd_hr AS
+WITH RECURSIVE s(t) AS (SELECT 0 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < 18000),
+x AS (SELECT x.id, x.sport, s.t, ((((x.id * 7919 + s.t * 104729 + 12345) * 2654435761) % 4294967296) >> 20) % 7 - 3 AS noise
+      FROM sess x JOIN s ON s.t < x.secs WHERE x.sport IN ('AlpineSki', 'Soccer', 'Yoga'))
+SELECT id, sport, t,
+       CASE sport WHEN 'AlpineSki' THEN CASE WHEN t % 1200 < 720 THEN 95 ELSE 140 END
+                  WHEN 'Soccer' THEN CASE WHEN t < 600 THEN CAST(100 + 50.0 * t / 600 AS INTEGER) WHEN t % 240 < 40 THEN 172 ELSE 150 END
+                  ELSE CASE WHEN t % 600 >= 120 AND t % 600 < 360 THEN 96 ELSE 82 END END + noise AS hr,
+       CASE WHEN sport = 'AlpineSki' THEN (t / 1200) * 6840.0 + CASE WHEN t % 1200 < 720 THEN (t % 1200) * 3.5 ELSE 2520 + (t % 1200 - 720) * 9.0 END END AS d
+FROM x;
+CREATE INDEX odd_hr_by_id ON odd_hr (id, t);
+INSERT OR REPLACE INTO streams_fx (id, body)
+SELECT x.id, (SELECT json_object('time', json_object('data', json_group_array(t)), 'heartrate', json_object('data', json_group_array(hr)),
+                                 'moving', json_object('data', json_group_array(json('true'))))
+              FROM (SELECT t, hr FROM odd_hr o WHERE o.id = x.id ORDER BY t))
+FROM sess x WHERE x.sport IN ('AlpineSki', 'Soccer', 'Yoga');
+UPDATE streams_fx SET body = json_set(body, '$.distance', json_object('data', (SELECT json_group_array(ROUND(d, 1)) FROM (SELECT d FROM odd_hr o WHERE o.id = streams_fx.id ORDER BY t))))
+WHERE id IN (SELECT id FROM sess WHERE sport = 'AlpineSki');
+INSERT INTO list_patch_fx (id, patch)
+SELECT id, json_object('average_heartrate', ROUND(AVG(hr), 1), 'max_heartrate', MAX(hr) + 0.0) FROM odd_hr GROUP BY id;
+UPDATE list_patch_fx SET patch = json_set(patch, '$.distance', (SELECT ROUND(MAX(d), 1) FROM odd_hr o WHERE o.id = list_patch_fx.id))
+WHERE id IN (SELECT id FROM sess WHERE sport = 'AlpineSki');
+EOF
+}
+
+# Lifting as the bulk of the load: twenty-six weeks of an hour's lifting on
+# Monday, Tuesday, Thursday and Friday, logged in Strava with a chest strap,
+# the heart rate 25 beats under the other sports' as strength-only's is
+# (that shape says why), every lift's sets logged with the weights rising,
+# and every other lift rated, so each unrated one has rated ones near it to
+# be calibrated by; beside them a run a week, with distance and heart rate,
+# trained as a sport trained weekly is (kind_of's sparse).
+shape_lifter() {
+  cat <<EOF
+WITH RECURSIVE k(d) AS (SELECT 0 UNION ALL SELECT d + 1 FROM k WHERE d < 26 * 7 - 1),
+x AS (SELECT d, date('now', '-' || d || ' days') AS day FROM k WHERE CAST(strftime('%w', 'now', '-' || d || ' days') AS INTEGER) IN (1, 2, 4, 5)),
+y AS (SELECT 1000 + row_number() OVER (ORDER BY d) - 1 AS id, day FROM x)
+INSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s, hro)
+SELECT id, 'WeightTraining', day, 3600, NULL, 1, NULL, NULL, $(kind_of mixed), $(hard_of mixed), -25 FROM y;
+EOF
+  streams "sport = 'WeightTraining'" "hr moving"
+  logs 1000 104 1
+  rate "sport = 'WeightTraining' AND id % 2 = 0"
+  series 2000 Run 26 2 7 NULL 1 NULL 3.4 sparse
+  streams "sport = 'Run'" "dist hr moving grade cadence"
 }
 
 # the one month the indoor rides, the erg rows and the timed runs fall in:
@@ -2512,6 +2706,77 @@ $paced"
       seeded/*/true) ;;
       *) fail "a history that opens mid-training reads as a start from nothing (start/form/ramp within limit: $started)" ;;
     esac
+  fi
+  # The load model's histories (shape_two_signal and the three after it),
+  # each held to what stride reports of it.
+  #
+  # two-signal: every ride and run carries a heart rate and a relative
+  # effort beside its power or pace, every third a rating too, and each
+  # scores on its power or pace once a hard session has set a threshold,
+  # the first two of each sport on their heart rate before one has; a
+  # twenty-minute block's heart rate reaches zone 5 only once it has closed
+  # on the block's level, so every such session stores less than the block
+  # and no more than 90 s less in zone 5.
+  if [ "$s" = two-signal ]; then
+    signals="$(sqlite3 "$db" "SELECT group_concat(r, ', ') FROM (SELECT a.sport_type || ' ' || m.load_model || ' ' || COUNT(*) || '/' || SUM(a.avg_hr IS NOT NULL) || '/' || SUM(COALESCE(a.relative_effort, 0) > 0) || '/' || SUM(r.activity_id IS NOT NULL) AS r FROM activities a JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN ratings r ON r.activity_id = a.id GROUP BY a.sport_type, m.load_model ORDER BY a.sport_type, m.load_model)")"
+    [ "$signals" = "Ride hr_zones 2/2/2/0, Ride power_stream 58/58/58/20, Run hr_zones 2/2/2/1, Run rtss 58/58/58/19" ] || fail "its sessions do not score on their power or pace with a heart rate, a relative effort and, on every third, a rating beside it (sport, load model, sessions/with heart rate/with relative effort/rated: $signals)"
+    lag="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; SELECT COUNT(*) || '/' || COALESCE(SUM(m.z5_s < 1200 AND m.z5_s >= 1200 - 90), 0) FROM sess x JOIN h.activity_metrics m ON m.activity_id = x.id + (SELECT v FROM id_base) WHERE x.kind = 'hard' AND x.hard_s = 1200")"
+    case "$lag" in 0/*) fail "it holds no twenty-minute block" ;; "${lag#*/}/${lag#*/}") ;; *) fail "a twenty-minute block's zone 5 seconds do not show its heart rate trailing it (blocks/within 90 s under the block: $lag)" ;; esac
+  fi
+  # ramp-low and ramp-high: the weekly ramp, fitness at the end of a week
+  # less fitness at the end of the week before, the rule of the
+  # weekly_ramp view the window's ramp tab reads, over every week of the
+  # history, and the window marks a week whose ramp passes 6 a week
+  # (src/viz/Ramp.roc's ramp_limit). The high rider's spike week, each
+  # week of her build and her first week back from the break pass it, and
+  # no week of the low rider's does, though her build grows her fitness by
+  # a larger share of itself each week. Her fitness before the spike is
+  # held under 30 (low) or over 45 (high), as the list of shapes says, and
+  # the view's row for the spike week to the ramp computed here.
+  case "$s" in
+    ramp-low|ramp-high)
+      ramps="$(sqlite3 "$db" "WITH wk AS (SELECT CAST(ROUND((julianday((SELECT mon FROM week_bounds)) - julianday(date(day, '-6 days', 'weekday 1'))) / 7) AS INTEGER) AS w, MAX(day) AS last FROM daily_load GROUP BY 1),
+        r AS (SELECT a.w, da.ctl - pb.ctl AS ramp, da.ctl AS ctl FROM wk a JOIN wk b ON b.w = a.w + 1 JOIN daily_load da ON da.day = a.last JOIN daily_load pb ON pb.day = b.last)
+        SELECT printf('spike %.1f, build %.1f to %.1f, back %.1f, highest %.1f, fitness %.1f, view %.1f',
+          (SELECT ramp FROM r WHERE w = 11), (SELECT MIN(ramp) FROM r WHERE w BETWEEN 4 AND 7), (SELECT MAX(ramp) FROM r WHERE w BETWEEN 4 AND 7),
+          (SELECT ramp FROM r WHERE w = 28), (SELECT MAX(ramp) FROM r), (SELECT ctl FROM r WHERE w = 12),
+          (SELECT ramp FROM weekly_ramp WHERE wk = date((SELECT mon FROM week_bounds), '-77 days')))
+        || '|' || ((SELECT ramp FROM r WHERE w = 11) > 6) || ((SELECT MIN(ramp) FROM r WHERE w BETWEEN 4 AND 7) > 6) || ((SELECT ramp FROM r WHERE w = 28) > 6)
+        || ((SELECT MAX(ramp) FROM r) > 6) || ((SELECT ctl FROM r WHERE w = 12) > 45) || ((SELECT ctl FROM r WHERE w = 12) < 30)
+        || (ABS((SELECT ramp FROM r WHERE w = 11) - (SELECT ramp FROM weekly_ramp WHERE wk = date((SELECT mon FROM week_bounds), '-77 days'))) < 0.01)")" || fail "the ramp check's SQL failed"
+      # spike, build, back, any week, fitness over 45, fitness under 30, view
+      case "$s" in ramp-low) want=0000011 ;; *) want=1111101 ;; esac
+      [ "${ramps#*|}" = "$want" ] || fail "the window's ramp flag does not read its year as stated (${ramps%|*}; spike, build, back, any week past 6, fitness over 45, under 30, view agrees: ${ramps#*|}, want $want)"
+      ;;
+  esac
+  # odd-sports: each sport scores on the rung its signals allow, and those
+  # with no signal (the strapless walks, hikes and sails, and the lifts with
+  # neither a strap nor a rating nor a log) go unscored, none of them having
+  # a measured session of its sport to be filled from. `summary` counts the
+  # 28 days' unscored sessions and `doctor` the history's, and the 28 days'
+  # load coverage is shared out over the scored load alone, so it reads
+  # known and whole while hours of sessions carry no load.
+  if [ "$s" = odd-sports ]; then
+    models="$(sqlite3 "$db" "SELECT group_concat(r, ', ') FROM (SELECT sport_type || ':' || group_concat(load_model, '+') AS r FROM (SELECT DISTINCT a.sport_type, m.load_model FROM activities a JOIN activity_metrics m ON m.activity_id = a.id ORDER BY a.sport_type, m.load_model) GROUP BY sport_type ORDER BY sport_type)")"
+    [ "$models" = "AlpineSki:hr_zones, Hike:none, Ride:power_stream, Sail:none, Soccer:hr_zones, Walk:none, WeightTraining:none, Yoga:hr_zones" ] || fail "its sports do not score on the rungs their signals allow (sport:load models: $models)"
+    unscored="$(sqlite3 "$db" "SELECT COUNT(*) || ' ' || printf('%.1f', COALESCE(SUM(a.moving_time), 0) / 3600.0) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE m.load_model = 'none' AND date(a.start_local) >= date('now', '-27 days')")"
+    hours="$(sqlite3 "$db" "SELECT printf('%.1f', SUM(moving_time) / 3600.0) FROM activities WHERE date(start_local) >= date('now', '-27 days')")"
+    read_28="$(HOME="$home" STRIDE_FORMAT=json "$cli" summary 2>/dev/null | jq -r '.data.last_28d | [.load_coverage.known, (.load_coverage.high_pct + .load_coverage.medium_pct + .load_coverage.low_pct), .unscored_sessions] | map(tostring) | join(" ")')"
+    [ "$read_28" = "true 100 ${unscored% *}" ] || fail "summary's 28 days do not read a whole coverage beside their unscored sessions (known, coverage, unscored: $read_28; $unscored h of $hours h unscored in the database)"
+    none_all="$(sqlite3 "$db" "SELECT COUNT(*) FROM activity_metrics WHERE load_model = 'none'")"
+    conf_none="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2>/dev/null | jq -r '.data.conf_none')"
+    [ "$conf_none" = "$none_all" ] || fail "doctor counts $conf_none sessions unscored, of $none_all in the database"
+  fi
+  # lifter: rated lifts score on their ratings and unrated ones on their
+  # heart rate scaled by the ratings near them, her runs on their pace, and
+  # `summary` gives the lifting a fitness of its own above her running's,
+  # the families adding up to her overall fitness.
+  if [ "$s" = lifter ]; then
+    models="$(sqlite3 "$db" "SELECT group_concat(r, ', ') FROM (SELECT sport_type || ':' || group_concat(load_model, '+') AS r FROM (SELECT DISTINCT a.sport_type, m.load_model FROM activities a JOIN activity_metrics m ON m.activity_id = a.id ORDER BY a.sport_type, m.load_model) GROUP BY sport_type ORDER BY sport_type)")"
+    [ "$models" = "Run:rtss, WeightTraining:calibrated_hr+session_rpe" ] || fail "her lifts and runs do not score on the rungs their signals allow (sport:load models: $models)"
+    run summary --json > "$fx/summary.json" 2> "$fx/summary.log" || fail "stride summary failed"
+    split="$(jq -r '.data | ([(.family_fitness // [])[] | {key: .family, value: .ctl}] | from_entries) as $f | [($f.WeightTraining // 0) > ($f.Run // 0), ($f.Run // 0) > 0, ((([(.family_fitness // [])[].ctl] | add // 0) - .fitness_ctl) | fabs) < 0.05] | map(tostring) | join(" ")' "$fx/summary.json")"
+    [ "$split" = "true true true" ] || fail "her fitness per sport is not a lifting fitness above a running one, adding up to her overall fitness (lifting > run, run > 0, sum = overall: $split; $(jq -c '[.data.fitness_ctl, .data.family_fitness]' "$fx/summary.json"))"
   fi
   misfiled="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(ids_check)")" || fail "the ids check's SQL failed"
   [ -z "$misfiled" ] || fail "stored ids differ from the ids the mock served:
