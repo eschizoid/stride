@@ -162,8 +162,8 @@ Labels :: [].{
 	}
 
 	# The glyph rule: the window draws printable ASCII and the characters
-	# it loads pages for (Glyphs.wanted), and any other character as the
-	# face's placeholder, so every placed text holds only those.
+	# it bakes into its faces (Glyphs.wanted), and any other character as
+	# the face's placeholder, so every placed text holds only those.
 	glyphs : List(Owned) -> List(Str)
 	glyphs = |texts| List.keep_oks(texts, |t| if (List.all(Glyphs.points(t.key), |p| Glyphs.drawable(p.cp))) Err(Printable) else Ok("${t.key} holds a character no font atlas of the window carries"))
 
