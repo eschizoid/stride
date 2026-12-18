@@ -277,13 +277,15 @@ Load :: [].{
 		# use an atlas close to their displayed size: shrinking title-sized
 		# glyphs to captions loses thin strokes between samples. Titles and
 		# KPI digits have their own larger atlases. The two 24 px faces draw
-		# every fresh text, so they bake the characters past ASCII the window
-		# draws; the larger ones only prepare copies, and a prepared copy draws
-		# only ASCII itself (Scene.draw!).
-		head = brand_font!(Prose, 24, Glyphs.baked)?
+		# every fresh text, so the boot bakes the characters past ASCII the
+		# window draws into them, and Reloaded carries those two forward; a
+		# reload's own copies only prepare text, like the larger atlases, and
+		# a prepared copy draws only ASCII itself (Scene.draw!).
+		baked = if (boot) Glyphs.baked else ""
+		head = brand_font!(Prose, 24, baked)?
 		title_font = brand_font!(Prose, 48, "")?
 		mono_big = brand_font!(Data, 48, "")?
-		mono = brand_font!(Data, 24, Glyphs.baked)?
+		mono = brand_font!(Data, 24, baked)?
 		mk! = |txt, sz| Text.Run.{ content: txt, font: if (sz >= 24) title_font else head, size: sz }.prepare!()
 		mkm! = |txt, sz| Text.Run.{ content: txt, font: mono, size: sz }.prepare!()
 		mkb! = |txt, sz| Text.Run.{ content: txt, font: mono_big, size: sz }.prepare!()

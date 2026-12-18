@@ -264,9 +264,9 @@ Ui :: [].{
 		# icon that did not load leaves its place empty and its words alone
 		icons : List({ name : Str, tex : Texture.Texture }),
 		# the data face (JetBrains Mono) and the prose face (Quicksand) at 24
-		# px, each baked with the characters past ASCII the window draws
-		# (Glyphs.baked): every fresh text draws in one of them, and the
-		# smaller prepared titles, legends and hints in the prose face
+		# px that every fresh text draws in, each baked at boot with the
+		# characters past ASCII the window draws (Glyphs.baked) and carried
+		# across reloads
 		font : Text.Font,
 		prose : Text.Font,
 		hint : Text.Prepared,

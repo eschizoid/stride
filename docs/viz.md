@@ -1799,30 +1799,31 @@ measure text the athlete never sees (`Glyphs.is_face`).
 roc-ray bakes a font's atlas with the printable ASCII characters and, when its
 loading call names them in `glyphs`, up to `Draw.max_font_glyphs` more,
 leaving out any the file lacks. The window loads its two 24 px faces, the ones
-every fresh text draws in, with `Glyphs.wanted` baked in
-(`src/viz/Glyphs.roc`), and learns which of those characters each face carries
-from the loaded atlas's own glyph list, so a string draws as it is. Every
-character in `Glyphs.wanted` is one JetBrains Mono carries, which an expect
-checks against the shipped file: Latin-1 and Latin Extended-A (accented names,
-µ, °, ±, ×), the dashes, quotes, ellipsis, bullets, daggers and primes of
-General Punctuation, the euro, № and ™, the arrows ← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪ ⇧,
-the signs − ∙ √ ∞ ∴ ≈ ≠ ≡ ≤ ≥, the keys ⌘ ⌥ ⌫ ⏎ and the power symbols, the
-squares, triangles, diamonds and circles of Geometric Shapes, and ⚠ ⚡ ✓ ✕ ✗ ✶
-❮ ❯ ➔ ➜. Quicksand carries the accented letters and most of the punctuation
-itself; a prose string is drawn in runs, and a character Quicksand lacks, an
-arrow or a tick, is drawn in JetBrains Mono, placed by the same measure that
-lays the string out. The larger atlases only prepare copies of titles and
-digits, and a prepared copy that holds a character past ASCII is drawn as runs
-instead, so they bake nothing past ASCII. Box drawing and block elements are
-not among the baked characters: the coach panel draws those as shapes. The
-symbols Claude Code, Codex and Antigravity print that JetBrains Mono lacks
-(`Glyphs.coach_symbols`, with where each set was read) are drawn as the
-closest character the window draws (`Glyphs.stand_ins`): ⏺ as ●, ⎿ as └, ✻ ✳ ✽
-as *, ✢ as +, ✔ as ✓, and the braille spinner frames as dots. Only the drawing
-changes: the terminal, its scrollback and copied text keep the program's own
-characters. Any other character, a CJK ideograph or an emoji, draws as a
-question mark in the views and as a hollow box in the coach panel, and the
-label gate fails a placed text that holds one.
+every fresh text draws in, once at boot with `Glyphs.wanted` baked in
+(`src/viz/Glyphs.roc`), carries them across reloads, and learns which of those
+characters each face carries from the loaded atlas's own glyph list, so a
+string draws as it is. Every character in `Glyphs.wanted` is one JetBrains
+Mono carries, which an expect checks against the shipped file: Latin-1 and
+Latin Extended-A (accented names, µ, °, ±, ×), the dashes, quotes, ellipsis,
+bullets, daggers and primes of General Punctuation, the euro, № and ™, the
+arrows ← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪ ⇧, the signs − ∙ √ ∞ ∴ ≈ ≠ ≡ ≤ ≥, the keys ⌘ ⌥
+⌫ ⏎ and the power symbols, the squares, triangles, diamonds and circles of
+Geometric Shapes, and ⚠ ⚡ ✓ ✕ ✗ ✶ ❮ ❯ ➔ ➜. Quicksand carries the accented
+letters and most of the punctuation itself; a prose string is drawn in runs,
+and a character Quicksand lacks, an arrow or a tick, is drawn in JetBrains
+Mono, placed by the same measure that lays the string out. The larger atlases
+only prepare copies of titles and digits, and a prepared copy that holds a
+character past ASCII is drawn as runs instead, so they bake nothing past
+ASCII. Box drawing and block elements are not among the baked characters: the
+coach panel draws those as shapes. The symbols Claude Code, Codex and
+Antigravity print that JetBrains Mono lacks (`Glyphs.coach_symbols`, with
+where each set was read) are drawn as the closest character the window draws
+(`Glyphs.stand_ins`): ⏺ as ●, ⎿ as └, ✻ ✳ ✽ as *, ✢ as +, ✔ as ✓, and the
+braille spinner frames as dots. Only the drawing changes: the terminal, its
+scrollback and copied text keep the program's own characters. Any other
+character, a CJK ideograph or an emoji, draws as a question mark in the views
+and as a hollow box in the coach panel, and the label gate fails a placed text
+that holds one.
 
 ## Icons
 
