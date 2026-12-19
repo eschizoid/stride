@@ -4,6 +4,7 @@ import rr.Shader
 import rr.Text
 import rr.Texture
 import Db
+import StateBoard
 import StateCareer
 import StateCoach
 import StateCurve
@@ -31,42 +32,19 @@ Ui :: [].{
 	# each field it names
 	Asked : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str }
 	# a copy the window prepared at load beside the string and size it was
-	# prepared from, for text no view can derive again from the model
-	Txt : { p : Text.Prepared, s : Str, size : F32 }
+	# prepared from (StateBoard.Txt)
+	Txt : StateBoard.Txt
 
 	Model : {
 		title : Text.Prepared,
 		subs : List({ p : Text.Prepared, r : U64, chip : Text.Prepared }),
-		leg_fit : Text.Prepared,
-		leg_fat : Text.Prepared,
-		leg_form : Text.Prepared,
-		ev_label : Txt,
-		ev_found : Bool,
-		ev_idx : U64,
-		ev_warn : Txt,
-		ev_warn_found : Bool,
-		stale : Text.Prepared,
-		stale_found : Bool,
+		# the form board (StateBoard)
+		board : StateBoard.State,
 		view : U8,
 		# the power view (StateCurve)
 		curve : StateCurve.State,
 		# the plan tab (StatePlan)
 		plan : StatePlan.State,
-		kpis : List({ v : Text.Prepared, cap : Text.Prepared, sel : U8 }),
-		ev_tile_name : List(Txt),
-		ev_tile_proj : List(Txt),
-		# the engine's projected series past the plot's last day through the
-		# written plan's last session (Board.plan_span), empty when nothing
-		# is planned ahead, and the board's key for each range, naming the
-		# days that range draws
-		proj : List(Db.ProjDay),
-		proj_keys : List({ r : U64, t : Txt }),
-		# the forecast check's line under the key, none or one
-		proj_check : List(Txt),
-		ev_tile_sub : Txt,
-		zero_note : Text.Prepared,
-		ridden_found : Bool,
-		ridden_note : Txt,
 		# the trace view (StateTrace)
 		trace : StateTrace.State,
 		# the athlete's unit preference, read once at load; every surface
@@ -153,8 +131,6 @@ Ui :: [].{
 		# across reloads
 		font : Text.Font,
 		prose : Text.Font,
-		hint : Text.Prepared,
-		empty : Text.Prepared,
 		range : U64,
 		mouse_x : F32,
 		mouse_y : F32,
@@ -179,10 +155,6 @@ Ui :: [].{
 		# where the engine seeded fitness and fatigue (Db.load_seed!), which
 		# the form board labels while the seed still moves its numbers
 		seed : Db.Seed,
-		# each family's fitness on the series' today and the last day it
-		# carried load (Db.load_family_today!), which the form board names
-		# for the families its range holds
-		fam_fit : List(Db.FamFit),
 		rec_status : Capture.Status,
 		# a capture a directive asked for whose mark waits on the host: a PNG
 		# armed until the view has settled and then until the screenshot task

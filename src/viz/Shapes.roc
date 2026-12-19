@@ -246,7 +246,7 @@ Shapes :: [].{
 							[30.U64, 60, 90],
 							|r| {
 								m = GateBoard.board_model(GateKit.athlete_model(a, sz), a, 0, r, 1)
-								{ name: "${s.name} form ${U64.to_str(r)}d at ${GateKit.size_name(sz)}", model: { ..m, data: s.data, days: s.days, proj: [], ev_found: Bool.False, ridden_found: Bool.False, ev_warn_found: Bool.False }, empty: "" }
+								{ name: "${s.name} form ${U64.to_str(r)}d at ${GateKit.size_name(sz)}", model: { ..m, data: s.data, days: s.days, board: { ..m.board, proj: [], ev_found: Bool.False, ridden_found: Bool.False, ev_warn_found: Bool.False } }, empty: "" }
 							},
 						),
 					),

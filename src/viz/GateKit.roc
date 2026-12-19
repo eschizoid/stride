@@ -9,6 +9,7 @@ import Labels
 import Pane
 import Scene
 import StateHealth
+import StateBoard
 import StateCoach
 import StateLifts
 import StateMap
@@ -246,6 +247,10 @@ GateKit :: [].{
 	with_plan : Ui.Model, (StatePlan.State -> StatePlan.State) -> Ui.Model
 	with_plan = |m, f| { ..m, plan: f(m.plan) }
 
+	# the model with its form board state changed by `f`
+	with_board : Ui.Model, (StateBoard.State -> StateBoard.State) -> Ui.Model
+	with_board = |m, f| { ..m, board: f(m.board) }
+
 	# the model with its weeks tab state changed by `f`
 	with_weeks : Ui.Model, (StateWeeks.State -> StateWeeks.State) -> Ui.Model
 	with_weeks = |m, f| { ..m, weeks: f(m.weeks) }
@@ -265,16 +270,31 @@ GateKit :: [].{
 		{
 			title: p,
 			subs: [],
-			leg_fit: p,
-			leg_fat: p,
-			leg_form: p,
-			ev_label: t,
-			ev_found: Bool.False,
-			ev_idx: 0,
-			ev_warn: t,
-			ev_warn_found: Bool.False,
-			stale: p,
-			stale_found: Bool.False,
+			board: {
+				leg_fit: p,
+				leg_fat: p,
+				leg_form: p,
+				ev_label: t,
+				ev_found: Bool.False,
+				ev_idx: 0,
+				ev_warn: t,
+				ev_warn_found: Bool.False,
+				stale: p,
+				stale_found: Bool.False,
+				kpis: [],
+				ev_tile_name: [],
+				ev_tile_proj: [],
+				proj: [],
+				proj_keys: [],
+				proj_check: [],
+				ev_tile_sub: t,
+				zero_note: p,
+				ridden_found: Bool.False,
+				ridden_note: t,
+				hint: p,
+				empty: p,
+				fam_fit: [],
+			},
 			view: 0,
 			curve: {
 				pts: [],
@@ -309,16 +329,6 @@ GateKit :: [].{
 				heat_title: p,
 				heat_hint: p,
 			},
-			kpis: [],
-			ev_tile_name: [],
-			ev_tile_proj: [],
-			proj: [],
-			proj_keys: [],
-			proj_check: [],
-			ev_tile_sub: t,
-			zero_note: p,
-			ridden_found: Bool.False,
-			ridden_note: t,
 			trace: StateTrace.initial,
 			units: Metric,
 			lifts: {
@@ -356,8 +366,6 @@ GateKit :: [].{
 			settings: StateSettings.initial(Db.no_settings),
 			font: data_font,
 			prose: prose_font,
-			hint: p,
-			empty: p,
 			range: 90,
 			mouse_x: -1.0,
 			mouse_y: -1.0,
@@ -389,7 +397,6 @@ GateKit :: [].{
 			career_sports: [],
 			filled: [],
 			seed: { seed: 0.0, first: "", age: 0 },
-			fam_fit: [],
 			rec_status: Idle,
 			pending_capture: NoCapture,
 			rec_path: "",
