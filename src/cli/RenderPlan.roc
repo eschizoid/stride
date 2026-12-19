@@ -116,7 +116,7 @@ RenderPlan :: [].{
 		# the projected state in the text `stride events` and the window's event
 		# card print for the same date (core Load.projected_on); a past horizon
 		# shows the baseline, so it names the baseline's own day
-		nums = "  ${Load.projected_on(if (p.days_away < 0) p.projected_from else p.target_date, p.ctl, p.tsb)} (fatigue ${Render.fmt1(p.atl)})"
+		nums = "  ${Load.projected_on(if (p.days_away < 0) p.projected_from else p.target_date, p.ctl, p.tsb)} (fatigue ${Render.fmt1(p.atl)}), ${Load.after_that_day}"
 		hyp =
 			if (List.is_empty(p.hypothetical)) ""
 			else Str.join_with(List.map(p.hypothetical, |h| "\n  hypothetical: ${h.date} ${h.target_literal}"), "")
@@ -237,7 +237,7 @@ RenderPlan :: [].{
 				if (!(p.baseline_known)) "\nno computed history to project from — every number above is decay over zero; with activities on record `stride analyze` builds it, and with none `stride setup` syncs your history"
 				else ""
 			body = Str.join_with(
-				List.concat(["projected fitness, fatigue and form from ${p.projected_from} over the open plan"], rows),
+				List.concat(["projected fitness, fatigue and form from ${p.projected_from} over the open plan, each ${Load.after_that_day}"], rows),
 				"\n",
 			)
 			"${body}${base_note}"
@@ -408,4 +408,4 @@ expect RenderPlan.check_line(check_some) == "8 weeks to 11-08, 2 weeks out: fitn
 # listed one by one; a target its inputs cannot price is named with why
 expect
 	RenderPlan.project_screen({ target_date: "2026-12-27", days_away: 31, projected_from: "2026-11-26", baseline_known: True, ftp_known: True, plan_source: "recorded", ctl: 37.1, atl: 39.0, tsb: -1.9, sessions_considered: 32, sessions_projected: 0, unprojected: [{ date: "2026-11-27", target_literal: "", reason: "no_target" }, { date: "2026-11-28", target_literal: "1x1:00:00@HR125-147", reason: "no_hr_zones" }], hypothetical: [], load_sources: { target: 0, estimate: 30, habit: 0, rest: 1, none: 0 }, forecast_check: check_none })
-		== "projected to 2026-12-27 (in 31d) from 2026-11-26, over the recorded plan\n  2026-12-27: fitness 37.1, form -1.9 (fatigue 39.0)\n  31 projected days: 30 estimated from your history, 1 rest\n  not from its target: 2026-11-28 1x1:00:00@HR125-147: no heart-rate zones set\n  too little history yet to check the forecast at 2 weeks out"
+		== "projected to 2026-12-27 (in 31d) from 2026-11-26, over the recorded plan\n  2026-12-27: fitness 37.1, form -1.9 (fatigue 39.0), after that day's training\n  31 projected days: 30 estimated from your history, 1 rest\n  not from its target: 2026-11-28 1x1:00:00@HR125-147: no heart-rate zones set\n  too little history yet to check the forecast at 2 weeks out"

@@ -252,7 +252,7 @@ RenderSync :: [].{
 	today_verdict : [Some(F64), None], [Known(F64), Unknown] -> Str
 	today_verdict = |tsb, delta|
 		match tsb {
-			Some(t) => "→ today: form ${Load.reading(t)}${Render.form_trend_phrase(t, delta)} — ${Fitness.form_label(t)}"
+			Some(t) => "→ today: ${Load.form_now(t)}${Render.form_trend_phrase(t, delta)} — ${Fitness.form_label(t)}"
 			None => ""
 		}
 
@@ -372,8 +372,8 @@ expect {
 # deleted from the format string, and these pin each forwarded value.
 # the routine transcript of ADR 0021, singular where the count is one
 expect
-	RenderSync.sync_screen({ ..RenderSync.sync_fixture, synced: 25, new_activities: 1, streams_fetched: 1, notes_fetched: 11 }, FromDrain(Complete), { ..RenderSync.sync_note_fixture, verdict: "→ today: form -1, down 4 from a week ago — balanced" })
-		== "synced 1 new activity, streams for 1, 11 strength descriptions; everything analyzed\n→ today: form -1, down 4 from a week ago — balanced"
+	RenderSync.sync_screen({ ..RenderSync.sync_fixture, synced: 25, new_activities: 1, streams_fetched: 1, notes_fetched: 11 }, FromDrain(Complete), { ..RenderSync.sync_note_fixture, verdict: "→ today: form -1.0 after today's training, down 4.0 from a week ago — balanced" })
+		== "synced 1 new activity, streams for 1, 11 strength descriptions; everything analyzed\n→ today: form -1.0 after today's training, down 4.0 from a week ago — balanced"
 expect
 	RenderSync.sync_screen({ ..RenderSync.sync_fixture, synced: 22, new_activities: 2, updated_activities: 1, streams_fetched: 5, notes_fetched: 1, routes_fetched: 3 }, FromDrain(Complete), RenderSync.sync_note_fixture)
 		== "synced 2 new activities, 1 updated, streams for 5, 1 strength description, routes for 3; everything analyzed"
@@ -423,12 +423,12 @@ expect
 		== "synced routes for 3 (2 routes would not decode); everything analyzed"
 
 # the verdict line analyze and sync both print, and none before there is form
-expect RenderSync.today_verdict(Some(-1.2), Known(-4.0)) == "→ today: form -1.2, down 4.0 from a week ago — balanced"
+expect RenderSync.today_verdict(Some(-1.2), Known(-4.0)) == "→ today: form -1.2 after today's training, down 4.0 from a week ago — balanced"
 # a change of 0.3 is a change: form -1.2 after -1.5 reads up 0.3, never level, and the
 # change is the difference of the two printed forms (-1.24 after -1.56 prints -1.2 and
 # -1.6, up 0.4), not the raw 0.32
-expect RenderSync.today_verdict(Some(-1.2), Known(0.3)) == "→ today: form -1.2, up 0.3 from a week ago — balanced"
-	and RenderSync.today_verdict(Some(-1.24), Known(0.32)) == "→ today: form -1.2, up 0.4 from a week ago — balanced"
+expect RenderSync.today_verdict(Some(-1.2), Known(0.3)) == "→ today: form -1.2 after today's training, up 0.3 from a week ago — balanced"
+	and RenderSync.today_verdict(Some(-1.24), Known(0.32)) == "→ today: form -1.2 after today's training, up 0.4 from a week ago — balanced"
 expect RenderSync.today_verdict(None, Known(-4.0)) == ""
 expect Str.contains(RenderSync.unsettled_note(8064), "8064 scores without settling")
 

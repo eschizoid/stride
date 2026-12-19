@@ -380,8 +380,10 @@ Board :: [].{
 	kpi_short : U8 -> Str
 	kpi_short = |sel| if (sel == 0) "fitness" else if (sel == 1) "fatigue" else "form"
 
+	# The form card names when its value applies: the tile reads the
+	# series' last day, and a day's form carries that day's load (ADR 0030).
 	kpi_caption : U8 -> Str
-	kpi_caption = |sel| if (sel == 0) "fitness - 42-day load avg" else if (sel == 1) "fatigue - 7-day load avg" else "form - fitness minus fatigue"
+	kpi_caption = |sel| if (sel == 0) "fitness - 42-day load avg" else if (sel == 1) "fatigue - 7-day load avg" else "form - after the day's load"
 
 	end_text : List(Db.Point), U8 -> Str
 	end_text = |data, sel| kpi_value(data, sel)

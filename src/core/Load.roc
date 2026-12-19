@@ -293,6 +293,24 @@ Load :: [].{
 	expect form_label(-18.3) == "high modeled fatigue" and form_label(-14.2) == "modeled fatigue building" and form_label(20.0) == "very fresh"
 	expect form_caveat(20.0) == " — load has been light lately" and form_caveat(-18.3) == ""
 
+	# ── when form applies (ADR 0030) ─────────────────────────────────────
+	# A day's form carries that day's training: step folds the day's load
+	# into fitness and fatigue before subtracting them. The form the
+	# TrainingPeaks chart shows on a date is the one the day before left,
+	# so it equals stride's form for the day before that date. The engine's
+	# screens name when a form they print applies in these words.
+	after_today : Str
+	after_today = "after today's training"
+
+	after_that_day : Str
+	after_that_day = "after that day's training"
+
+	# today's form as a verdict line leads with it
+	form_now : F64 -> Str
+	form_now = |tsb| "form ${reading(tsb)} ${after_today}"
+
+	expect form_now(-1.24) == "form -1.2 after today's training" and form_now(10.0) == "form 10.0 after today's training"
+
 	# A projected day's fitness and form, named by the date they are for, so
 	# two surfaces showing the same date show the same text.
 	projected_on : Str, F64, F64 -> Str

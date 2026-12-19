@@ -1074,7 +1074,7 @@ Health :: [].{
 	week_sentence : { sessions : I64, moving_time : I64, easy_pct : I64, polarization_known : Bool, ctl : F64, ramp_7d : F64, tsb : F64, form_label : Str } -> Str
 	week_sentence = |w| {
 		easy = if (w.polarization_known) ", ${w.easy_pct.to_str()}% of it easy" else ""
-		"last 7 days: ${w.sessions.to_str()} ${plural(w.sessions, "session", "sessions")} over ${Fmt.hours_tenths(w.moving_time)} h${easy}; fitness ${Load.reading(w.ctl)}, ${Fmt.tenths_signed(Load.change_tenths(w.ctl, w.ramp_7d))} in 7 days; form ${Load.reading(w.tsb)}, ${w.form_label}"
+		"last 7 days: ${w.sessions.to_str()} ${plural(w.sessions, "session", "sessions")} over ${Fmt.hours_tenths(w.moving_time)} h${easy}; fitness ${Load.reading(w.ctl)}, ${Fmt.tenths_signed(Load.change_tenths(w.ctl, w.ramp_7d))} in 7 days; ${Load.form_now(w.tsb)}, ${w.form_label}"
 	}
 
 	# The next open planned session as summary leads with it, "" when none is.
@@ -1989,8 +1989,8 @@ expect {
 # summary's lead, pinned whole
 expect
 	Health.week_sentence({ sessions: 5, moving_time: 19800, easy_pct: 85, polarization_known: Bool.True, ctl: 54.31, ramp_7d: -2.0, tsb: 7.5, form_label: "fresh" })
-		== "last 7 days: 5 sessions over 5.5 h, 85% of it easy; fitness 54.3, -2.0 in 7 days; form 7.5, fresh"
-expect Health.week_sentence({ sessions: 1, moving_time: 3600, easy_pct: 0, polarization_known: Bool.False, ctl: 3.0, ramp_7d: 3.0, tsb: -3.0, form_label: "balanced" }) == "last 7 days: 1 session over 1.0 h; fitness 3.0, +3.0 in 7 days; form -3.0, balanced"
+		== "last 7 days: 5 sessions over 5.5 h, 85% of it easy; fitness 54.3, -2.0 in 7 days; form 7.5 after today's training, fresh"
+expect Health.week_sentence({ sessions: 1, moving_time: 3600, easy_pct: 0, polarization_known: Bool.False, ctl: 3.0, ramp_7d: 3.0, tsb: -3.0, form_label: "balanced" }) == "last 7 days: 1 session over 1.0 h; fitness 3.0, +3.0 in 7 days; form -3.0 after today's training, balanced"
 expect Health.planned_line({ known: Bool.True, date: "2026-12-12", session_type: "endurance", detail: "90 min" }) == "next planned: 2026-12-12 endurance" and Health.planned_line({ known: Bool.False, date: "", session_type: "", detail: "" }) == ""
 expect !(Metrics.has_coaching_language(Health.week_sentence({ sessions: 5, moving_time: 19800, easy_pct: 85, polarization_known: Bool.True, ctl: 54.31, ramp_7d: -2.0, tsb: 7.5, form_label: "fresh" })))
 

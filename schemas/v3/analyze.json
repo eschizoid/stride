@@ -33,7 +33,8 @@
       "description": "true when scoring reached its fixed point, which every run does unless its rescores never settle: past eight scores per activity the run stops with false, which is a stride bug to report rather than something to run again."
     },
     "form_tsb": {
-      "type": "number"
+      "type": "number",
+      "description": "Today's fitness minus today's fatigue, after today's training: it already carries today's sessions (ADR 0030)."
     },
     "form_tsb_known": {
       "type": "boolean"

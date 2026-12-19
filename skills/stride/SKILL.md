@@ -77,7 +77,11 @@ ratio (the median of their 20 nearest such rows), which `stride activity` report
 pace's Concept2 watts. A row with watts and no distance scores on its watts against that
 FTP as `erg_unverified`. Session-RPE load is hours × rating × 10. Load is a mixed model, not pure TSS.
 
-**Form and time.** CTL, ATL and TSB are as of today, rest days included. "Today" is the
+**Form and time.** CTL, ATL and TSB are as of today, rest days included, and each day's
+values are after that day's training: today's form already carries today's sessions. Say
+"after today's training" when you quote it. TrainingPeaks shows on a date the form the
+day before left, so its reading for tomorrow is stride's for today (ADR 0030, which also
+states the form bands and their source). "Today" is the
 local day from config `timezone`; `timezone_known: false` means it may be the UTC day.
 `summary`, `analyze`, `doctor`, `compare`, `review`, `events` and `project` carry
 `fitness_start`, where fitness and fatigue started, and each `load` row its code:
