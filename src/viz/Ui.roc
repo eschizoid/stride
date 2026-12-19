@@ -4,6 +4,7 @@ import rr.Shader
 import rr.Text
 import rr.Texture
 import Db
+import StateCareer
 import StateCoach
 import StateCurve
 import StateHealth
@@ -183,20 +184,11 @@ Ui :: [].{
 		zone_weeks : List(Db.ZoneWeek),
 		hr_zones : Db.HrZones,
 		zone_basis : Db.ZoneBasis,
-		career_spines : List(Db.CareerSpine),
-		# months a marked test sets a family's spine from (Db.load_test_months!)
-		career_tests : List({ fam : Str, month : Str, kind : Str, signal : Str }),
-		# the engine's reason each page's sport has no threshold and what sets
-		# one, "" for a page with a threshold (Db.load_career_why!)
-		career_why : List({ fam : Str, why : Str }),
+		# the career view (StateCareer)
+		career : StateCareer.State,
 		# the health tab (StateHealth)
 		health : StateHealth.State,
 		career_sports : List(Db.CareerSport),
-		# per-family monthly load and session count, so the career view can show
-		# what the SELECTED family did in each month rather than only the pooled
-		# ground bar. Every family is loaded once, so cycling the spine with F
-		# needs no round trip.
-		career_fam_months : List(Db.FamMonth),
 		# the sessions whose load the engine approximated, from the athlete's
 		# median for their sport or from heart rate scaled by their ratings
 		# (Db.load_filled!), which a view drawing load or fitness counts in a
@@ -209,8 +201,6 @@ Ui :: [].{
 		# carried load (Db.load_family_today!), which the form board names
 		# for the families its range holds
 		fam_fit : List(Db.FamFit),
-		# which family's arc the career view is drawing; F cycles it
-		spine_idx : U64,
 		zones_title : Text.Prepared,
 		zones_hint : Text.Prepared,
 		ramp_weeks : List(Db.RampWeek),

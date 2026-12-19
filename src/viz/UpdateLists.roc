@@ -80,7 +80,7 @@ UpdateLists :: [].{
 		spine_idx =
 			match clicked_kind {
 				Ok(i) => i
-				Err(_) => if (view == 8 and d.is_key_pressed(KeyF)) (model.spine_idx + 1) else model.spine_idx
+				Err(_) => if (view == 8 and d.is_key_pressed(KeyF)) (model.career.spine_idx + 1) else model.career.spine_idx
 			}
 		{ spine_idx }
 	}

@@ -96,6 +96,7 @@ import "Frame.roc" as frame_src : Str
 import "Load.roc" as load_src : Str
 import "NavIcons.roc" as nav_icons_src : Str
 import "Still.roc" as still_src : Str
+import "StateCareer.roc" as state_career_src : Str
 import "StateCoach.roc" as state_coach_src : Str
 import "StateCurve.roc" as state_curve_src : Str
 import "StateHealth.roc" as state_health_src : Str
@@ -207,6 +208,7 @@ Gate :: [].{
 		{ name: "Load", src: load_src },
 		{ name: "NavIcons", src: nav_icons_src },
 		{ name: "Still", src: still_src },
+		{ name: "StateCareer", src: state_career_src },
 		{ name: "StateCoach", src: state_coach_src },
 		{ name: "StateCurve", src: state_curve_src },
 		{ name: "StateHealth", src: state_health_src },
@@ -272,7 +274,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 81
+expect List.len(Gate.sources) == 82
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the
@@ -470,7 +472,7 @@ expect {
 		and Career.filled_text(m, page("Run")) == ""
 		and Career.filled_text(m, page("")) == "includes 6 sessions scored from your usual effort or ratings"
 		and Career.filled_text({ ..m, filled: [] }, page("Walk")) == ""
-		and List.all(List.keep_if(GateCareer.career_models, |f| Str.contains(f.name, "with filled sessions")), |f| List.any(Career.owned(f.model, GateKit.measure), |o| GateKit.opens(o.key, Career.filled_text(f.model, Career.spine_at(f.model.career_spines, f.model.spine_idx)))))
+		and List.all(List.keep_if(GateCareer.career_models, |f| Str.contains(f.name, "with filled sessions")), |f| List.any(Career.owned(f.model, GateKit.measure), |o| GateKit.opens(o.key, Career.filled_text(f.model, Career.spine_at(f.model.career.spines, f.model.career.spine_idx)))))
 		and !(List.any(List.keep_if(GateCareer.career_models, |f| !(Str.contains(f.name, "with filled sessions"))), |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "usual effort") or Str.contains(o.key, "your ratings"))))
 }
 

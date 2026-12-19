@@ -162,9 +162,12 @@ Shapes :: [].{
 		{
 			..base,
 			view: 8,
-			# a page without a trend stands on the shape's own months
-			career_spines: List.map(pages, |p| if (p.kind == Career.no_trend) { ..p, rows: List.map_with_index(ms, |_m, i| row(p.fam, 0, i)) } else p),
-			career_fam_months: List.join(List.map(s.sports, |sp| List.map_with_index(ms, |m, i| if (List.contains(s.rest, i)) { fam: sp.sport, month: m, load: 0, sessions: 0, secs: 0 } else { fam: sp.sport, month: m, load: 300, sessions: 4, secs: 4 * 3600 + U64.to_i64_wrap((i * 1300) % 7200) }))),
+			career: {
+				..base.career,
+				# a page without a trend stands on the shape's own months
+				spines: List.map(pages, |p| if (p.kind == Career.no_trend) { ..p, rows: List.map_with_index(ms, |_m, i| row(p.fam, 0, i)) } else p),
+				fam_months: List.join(List.map(s.sports, |sp| List.map_with_index(ms, |m, i| if (List.contains(s.rest, i)) { fam: sp.sport, month: m, load: 0, sessions: 0, secs: 0 } else { fam: sp.sport, month: m, load: 300, sessions: 4, secs: 4 * 3600 + U64.to_i64_wrap((i * 1300) % 7200) }))),
+			},
 		}
 	}
 
@@ -181,10 +184,10 @@ Shapes :: [].{
 						|sz| {
 							m = career_model(s, sz)
 							List.map_with_index(
-								m.career_spines,
+								m.career.spines,
 								|p, i| {
 									empty = if (s.months < 2) Career.one_month_text else ""
-									{ name: "${s.name} career ${p.fam} ${p.kind} at ${GateKit.size_name(sz)}", model: { ..m, spine_idx: i }, empty }
+									{ name: "${s.name} career ${p.fam} ${p.kind} at ${GateKit.size_name(sz)}", model: { ..m, career: { ..m.career, spine_idx: i } }, empty }
 								},
 							)
 						},
@@ -740,7 +743,7 @@ expect {
 		and List.all(
 			fs,
 			|f|
-				match List.get(f.model.career_spines, f.model.spine_idx) {
+				match List.get(f.model.career.spines, f.model.career.spine_idx) {
 					Ok(cur) => Str.contains(Career.strip_note(Metric, cur, ""), "unrated swims without heart rate go unscored") and Str.contains(Career.strip_note(Metric, cur, ""), "css test")
 					Err(_) => Bool.False
 				},
