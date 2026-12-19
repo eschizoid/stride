@@ -46,7 +46,7 @@ GateEmpty :: [].{
 				GateKit.sizes,
 				|sz| {
 					p = Text.Prepared.stub
-					base = { ..GateKit.empty_model(sz), subs: [{ p, r: 30, chip: p }, { p, r: 60, chip: p }, { p, r: 90, chip: p }], strength: { ..Db.empty_strength_view, weeks } }
+					base = { ..GateKit.with_lifts(GateKit.empty_model(sz), |t| { ..t, strength: { ..Db.empty_strength_view, weeks } }), subs: [{ p, r: 30, chip: p }, { p, r: 60, chip: p }, { p, r: 90, chip: p }] }
 					unscored = { ..base, career_sports: [{ sport: "Ride", sessions: 1, hours10: 46, dist_m: 101700.0 }], plan: [one_ride_row], week_tss: { ..Db.no_week_load, analyzed: Bool.False, sessions: 1 } }
 					scored = {
 						..unscored,

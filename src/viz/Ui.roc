@@ -8,6 +8,7 @@ import StateCareer
 import StateCoach
 import StateCurve
 import StateHealth
+import StateLifts
 import StateMap
 import StateSettings
 import StateTrace
@@ -70,10 +71,8 @@ Ui :: [].{
 		# the athlete's unit preference, read once at load; every surface
 		# converts at the last moment through core.Units, never in SQL
 		units : [Metric, Imperial],
-		# the first row drawn in the lifts list and in the lifts view's session
-		# card (Scroll)
-		lifts_off : U64,
-		last_off : U64,
+		# the lifts view (StateLifts)
+		lifts : StateLifts.State,
 		# the plan ladder's offset in pixels (Scroll.px_step): its rows wrap to
 		# different heights, so it moves by pixels where the lifts list moves by
 		# rows
@@ -177,7 +176,6 @@ Ui :: [].{
 		plan_hint : Text.Prepared,
 		nav : List({ p : Text.Prepared, v : U8 }),
 		heat : List(Db.HeatDay),
-		strength : Db.StrengthView,
 		heat_events : List(Str),
 		heat_title : Text.Prepared,
 		heat_hint : Text.Prepared,

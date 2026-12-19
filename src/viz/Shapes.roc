@@ -288,7 +288,7 @@ Shapes :: [].{
 				lifts_shapes,
 				|s| List.map(
 					GateKit.sizes,
-					|sz| { name: "${s.name} lifts at ${GateKit.size_name(sz)}", model: { ..GateKit.athlete_model(GateKit.first_athlete, sz), view: 9, strength: s.strength }, empty: s.empty },
+					|sz| { name: "${s.name} lifts at ${GateKit.size_name(sz)}", model: { ..GateKit.with_lifts(GateKit.athlete_model(GateKit.first_athlete, sz), |t| { ..t, strength: s.strength }), view: 9 }, empty: s.empty },
 				),
 			),
 		)

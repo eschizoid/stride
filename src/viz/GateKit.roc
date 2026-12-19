@@ -10,6 +10,7 @@ import Pane
 import Scene
 import StateHealth
 import StateCoach
+import StateLifts
 import StateMap
 import StateSettings
 import StateTrace
@@ -239,6 +240,10 @@ GateKit :: [].{
 	with_health : Ui.Model, Db.HealthRead -> Ui.Model
 	with_health = |m, read| { ..m, health: { ..m.health, read } }
 
+	# the model with its lifts view state changed by `f`
+	with_lifts : Ui.Model, (StateLifts.State -> StateLifts.State) -> Ui.Model
+	with_lifts = |m, f| { ..m, lifts: f(m.lifts) }
+
 	# the model with the coach panel's flag set
 	coached : Ui.Model, Bool -> Ui.Model
 	coached = |m, on| { ..m, coach: { ..m.coach, on } }
@@ -292,8 +297,11 @@ GateKit :: [].{
 			ridden_note: t,
 			trace: StateTrace.initial,
 			units: Metric,
-			lifts_off: 0,
-			last_off: 0,
+			lifts: {
+				off: 0,
+				last_off: 0,
+				strength: Db.empty_strength_view,
+			},
 			week_off: 0.0,
 			data: [],
 			days: [],
@@ -344,7 +352,6 @@ GateKit :: [].{
 			plan_hint: p,
 			nav: List.map(Chrome.nav_views, |v| { p, v }),
 			heat: [],
-			strength: Db.empty_strength_view,
 			heat_events: [],
 			heat_title: p,
 			heat_hint: p,

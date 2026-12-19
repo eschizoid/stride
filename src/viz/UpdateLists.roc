@@ -51,10 +51,10 @@ UpdateLists :: [].{
 		wheel_by = Scroll.notch(notch.y)
 		scroll_by = if (wheel_by != 0) wheel_by else if (d.is_key_pressed(KeyDown)) 1 else if (d.is_key_pressed(KeyUp)) (-1) else 0
 		on_card = model.view == 9 and wheel_by != 0 and Strength.wheels_card({ ..model, win }, m0.x, m0.y)
-		lifts_ends = if (model.view == 9 and scroll_by != 0) Strength.ends(model) else { lifts: model.lifts_off, card: model.last_off }
+		lifts_ends = if (model.view == 9 and scroll_by != 0) Strength.ends(model) else { lifts: model.lifts.off, card: model.lifts.last_off }
 		lad = Plan.ladder(model)
-		lifts_off1 = model.lifts_off.min(lifts_ends.lifts)
-		last_off1 = model.last_off.min(lifts_ends.card)
+		lifts_off1 = model.lifts.off.min(lifts_ends.lifts)
+		last_off1 = model.lifts.last_off.min(lifts_ends.card)
 		lifts_off2 = if (model.view == 9 and scroll_by != 0 and !on_card) Scroll.step(lifts_off1, scroll_by, lifts_ends.lifts) else lifts_off1
 		last_off2 = if (on_card) Scroll.step(last_off1, wheel_by, lifts_ends.card) else last_off1
 		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.px_step(model.week_off, { notches: wheel_by, rows: if (wheel_by != 0) 0 else scroll_by }, lad.heights, lad.room) else Scroll.px_clamp(model.week_off, Scroll.px_last(lad.heights, lad.room))

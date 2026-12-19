@@ -100,6 +100,7 @@ import "StateCareer.roc" as state_career_src : Str
 import "StateCoach.roc" as state_coach_src : Str
 import "StateCurve.roc" as state_curve_src : Str
 import "StateHealth.roc" as state_health_src : Str
+import "StateLifts.roc" as state_lifts_src : Str
 import "StateMap.roc" as state_map_src : Str
 import "StateSettings.roc" as state_settings_src : Str
 import "StateTrace.roc" as state_trace_src : Str
@@ -212,6 +213,7 @@ Gate :: [].{
 		{ name: "StateCoach", src: state_coach_src },
 		{ name: "StateCurve", src: state_curve_src },
 		{ name: "StateHealth", src: state_health_src },
+		{ name: "StateLifts", src: state_lifts_src },
 		{ name: "StateMap", src: state_map_src },
 		{ name: "StateSettings", src: state_settings_src },
 		{ name: "StateTrace", src: state_trace_src },
@@ -274,7 +276,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 82
+expect List.len(Gate.sources) == 83
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the
