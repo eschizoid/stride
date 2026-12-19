@@ -552,6 +552,18 @@ RenderFitness :: [].{
 		Str.join_with(List.join([hr_lines, [""], power_lines]), "\n")
 	}
 
+	# What the load of a window is scored from, under its load line. The
+	# confidence line shares out the load (high is power, or pace on a run,
+	# a row or a swim; medium heart rate or a rating; low an estimate) and
+	# is absent when the window holds no load rather than claiming 0/0/0.
+	# An unscored session adds no load to share, so a line counts them, in
+	# sessions and hours, whenever there is one.
+	coverage_lines = |c| {
+		load = if (c.known) ["    confidence: ${I64.to_str(c.high_pct)}% high · ${I64.to_str(c.medium_pct)}% medium · ${I64.to_str(c.low_pct)}% low, of the load"] else []
+		unscored = if (c.unscored.sessions > 0) ["    unscored: ${I64.to_str(c.unscored.sessions)} of ${I64.to_str(c.sessions)} sessions, ${Fmt.hours_tenths(c.unscored.moving_time)} of ${Fmt.hours_tenths(c.moving_time)}h, with no load in the numbers above"] else []
+		List.concat(load, unscored)
+	}
+
 	# ── summary command screen ──────────────────────────────────────────
 	# renders the human report straight from the summary payload — ONE source of
 	# numbers for the whole screen. (No type annotation: the payload is the summary
@@ -674,15 +686,7 @@ RenderFitness :: [].{
 					"    ${I64.to_str(z.sessions)} sessions · ${Fmt.hours_tenths(z.moving_time)}h · ${Render.fmt1(Render.dist_value(units, z.distance_m))} ${Render.dist_unit(units)}",
 					"    training load: ${Render.fmt0(z.tss)}${if (z.unscored_sessions > 0) " from the scored sessions, ${z.unscored_sessions.to_str()} unscored" else ""}${if (z.imputed_sessions > 0) ", ${Render.fmt0(z.imputed_tss)} of it estimated at your median for the sport on ${z.imputed_sessions.to_str()} ${if (z.imputed_sessions == 1) "session" else "sessions"} with no power, heart rate, rating or relative effort (sport mix below)" else ""} (${I64.to_str(z.measured_pct)}% measured by power or pace — rest estimated from HR/RPE; see doctor)${if (unthresholded) "; sessions with power or pace but no threshold score by heart rate, a rating or your median for the sport" else ""}",
 				],
-				# tier line: descriptive provenance for the load number above
-				# it — high = measured power OR distance-measured pace, medium = HR/RPE,
-				# low = Strava relative-effort. States the mix, prescribes nothing; absent when
-				# the window is empty rather than claiming 0/0/0.
-				if z.load_coverage.known {
-					["    confidence: ${I64.to_str(z.load_coverage.high_pct)}% high · ${I64.to_str(z.load_coverage.medium_pct)}% medium · ${I64.to_str(z.load_coverage.low_pct)}% low"]
-				} else {
-					[]
-				},
+				coverage_lines(z.load_coverage),
 				zone_lines,
 				polarization_lines,
 				boundary_lines,
@@ -887,6 +891,34 @@ RenderFitness :: [].{
 	}
 }
 
+# a summary window's coverage counts: four sessions, two hours, all scored
+# on power or pace
+cov0 = {
+	sessions: 4.I64,
+	moving_time: 7200.I64,
+	high: { sessions: 4.I64, moving_time: 7200.I64 },
+	medium: { sessions: 0.I64, moving_time: 0.I64 },
+	low: { sessions: 0.I64, moving_time: 0.I64 },
+	estimated: { sessions: 0.I64, moving_time: 0.I64 },
+	unscored: { sessions: 0.I64, moving_time: 0.I64 },
+	high_pct: 100.I64,
+	medium_pct: 0.I64,
+	low_pct: 0.I64,
+	known: Bool.True,
+}
+
+# the confidence line shares out the load; a window whose sessions carry
+# no load says so in sessions and hours, and with no load at all only that
+# line stands
+expect {
+	whole = RenderFitness.coverage_lines(cov0)
+	gap = RenderFitness.coverage_lines({ ..cov0, sessions: 29, moving_time: 153360, high_pct: 33, medium_pct: 67, unscored: { sessions: 17, moving_time: 100080 } })
+	bare = RenderFitness.coverage_lines({ ..cov0, known: Bool.False, high_pct: 0, unscored: { sessions: 4, moving_time: 7200 } })
+	whole == ["    confidence: 100% high · 0% medium · 0% low, of the load"]
+		and gap == ["    confidence: 33% high · 67% medium · 0% low, of the load", "    unscored: 17 of 29 sessions, 27.8 of 42.6h, with no load in the numbers above"]
+		and bare == ["    unscored: 4 of 4 sessions, 2.0 of 2.0h, with no load in the numbers above"]
+}
+
 # short window: daily table, rest rows, verdict; long window: weekly rollup
 expect {
 	d = |day, tss| { day, sessions: 0, unscored: 0, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
@@ -1052,7 +1084,7 @@ expect {
 		load_days: 400,
 		ctl_warming_up: False,
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
-		last_28d: { polarization_known: Bool.True, tss: 100.0, z1_s: 600.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 100.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 4.I64, intensity_streams: 4.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { high_pct: 100.I64, medium_pct: 0.I64, low_pct: 0.I64, known: True } },
+		last_28d: { polarization_known: Bool.True, tss: 100.0, z1_s: 600.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 100.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 4.I64, intensity_streams: 4.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { ..cov0, high_pct: 100.I64, medium_pct: 0.I64, low_pct: 0.I64, known: True } },
 		last_7d: { polarization_known: Bool.True, tss: 50.0, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 2.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
 		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
@@ -1124,7 +1156,7 @@ expect {
 		load_days: 400,
 		ctl_warming_up: False,
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
-		last_28d: { polarization_known: Bool.True, tss: 100.0, z1_s: 600.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 100.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 4.I64, intensity_streams: 4.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { high_pct: 100.I64, medium_pct: 0.I64, low_pct: 0.I64, known: True } },
+		last_28d: { polarization_known: Bool.True, tss: 100.0, z1_s: 600.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 100.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 4.I64, intensity_streams: 4.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { ..cov0, high_pct: 100.I64, medium_pct: 0.I64, low_pct: 0.I64, known: True } },
 		last_7d: { polarization_known: Bool.True, tss: 50.0, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 2.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
 		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
@@ -1160,7 +1192,7 @@ expect {
 		load_days: 400,
 		ctl_warming_up: False,
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
-		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
+		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { ..cov0, high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
 		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
 		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
@@ -1197,7 +1229,7 @@ expect {
 		load_days: 400,
 		ctl_warming_up: False,
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
-		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
+		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { ..cov0, high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
 		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
 		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
@@ -1236,7 +1268,7 @@ expect {
 		load_days: 400,
 		ctl_warming_up: False,
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
-		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
+		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { ..cov0, high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
 		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
 		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",

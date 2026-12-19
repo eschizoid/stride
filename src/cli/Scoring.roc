@@ -361,31 +361,65 @@ Scoring :: [].{
 		}
 	}
 
-	# confidence tiers (high = measured power OR distance-measured pace, medium = HR/RPE,
-	# low = relative_effort, the athlete's own median (imputed) or an unrated lift's heart
-	# rate scaled by the athlete's ratings (calibrated_hr), none = unscored) are derived
-	# from load_model at READ time in the doctor query (see the CASE there). Not stored —
-	# it's a pure function of a column that already exists, so a column would be redundant
-	# denormalization.
-
 	# The load_model names analyze writes, grouped three ways from one set of
-	# lists. By confidence: high is measured power, or pace against a threshold
-	# derived from measured speed (rtss), or an erg's pace scored as the
-	# Concept2 watts its monitor restates from the flywheel's measured power
-	# (erg_load_model); medium is heart rate or a session rating; low is
-	# relative effort, Strava's opaque estimate, the fill from the athlete's
-	# own median for the sport (imputed_load_model), an unrated lift's heart
-	# rate scaled by the athlete's own ratings (calibrated_load_model), an erg
-	# row's watts scored against an FTP read on another scale
-	# (erg_unverified_load_model), and a pace scored against the other
-	# setting's threshold (cross_setting_load_model). By unit: the power,
-	# pace and heart-rate rungs score in TSS, and a rating, relative effort, the fill, the
-	# calibration or an unverified erg row scores load that is only
-	# TSS-commensurate. By source: every name but the fill's reads something
-	# the session itself recorded (recorded_load_models); the calibration
-	# reads the session's heart rate.
+	# lists. By confidence: high is measured power (power_load_models), or a
+	# pace rung (pace_load_models: pace against a threshold derived from
+	# measured speed, or an erg's pace scored as the Concept2 watts its
+	# monitor restates from the flywheel's measured power) on a sport whose
+	# pace is its effort (`confidence`); medium is heart rate or a session
+	# rating; low is relative effort, Strava's opaque estimate, the fill from
+	# the athlete's own median for the sport (imputed_load_model), an unrated
+	# lift's heart rate scaled by the athlete's own ratings
+	# (calibrated_load_model), an erg row's watts scored against an FTP read
+	# on another scale (erg_unverified_load_model), and a pace scored against
+	# the other setting's threshold (cross_setting_load_model). By unit: the
+	# power, pace and heart-rate rungs score in TSS, and a rating, relative
+	# effort, the fill, the calibration or an unverified erg row scores load
+	# that is only TSS-commensurate. By source: every name but the fill's
+	# reads something the session itself recorded (recorded_load_models); the
+	# calibration reads the session's heart rate.
+	power_load_models : List(Str)
+	power_load_models = ["power_stream", "weighted_watts", "avg_watts"]
+
+	pace_load_models : List(Str)
+	pace_load_models = ["rtss", erg_load_model]
+
 	high_load_models : List(Str)
-	high_load_models = ["power_stream", "weighted_watts", "avg_watts", "rtss", erg_load_model]
+	high_load_models = List.concat(power_load_models, pace_load_models)
+
+	# A session's confidence tier, read from its load_model and sport type
+	# and never stored, since both are columns already. A pace rung is High
+	# only on a sport whose pace is its effort (Sports.speed_scores: the run,
+	# rowing and swim families) and Low on any other, where speed follows
+	# the ground, the wind or a lift as much as the athlete. No metrics row
+	# (""), "none" and a name outside every list are Unscored.
+	Confidence : [High, Medium, Low, Unscored]
+
+	confidence : Str, Str -> Confidence
+	confidence = |model, sport|
+		if (List.contains(power_load_models, model)) High
+		else if (List.contains(pace_load_models, model)) (if (Sports.speed_scores(sport)) High else Low)
+		else if (List.contains(medium_load_models, model)) Medium
+		else if (List.contains(low_load_models, model)) Low
+		else Unscored
+
+	# `confidence` as SQL over an activity_metrics alias `m` and an
+	# activities alias `a`: 'high', 'medium', 'low' or 'none'. A missing
+	# metrics row or sport type reads as `confidence` reads "". The names
+	# are our own literals, so the splice is safe.
+	confidence_sql : Str, Str -> Str
+	confidence_sql = |m, a|
+		"CASE WHEN ${m}.load_model IN (${Metrics.sql_names(power_load_models)}) THEN 'high' WHEN ${m}.load_model IN (${Metrics.sql_names(pace_load_models)}) THEN (CASE WHEN ${Sports.speed_scores_sql("${a}.sport_type")} THEN 'high' ELSE 'low' END) WHEN ${m}.load_model IN (${Metrics.sql_names(medium_load_models)}) THEN 'medium' WHEN ${m}.load_model IN (${Metrics.sql_names(low_load_models)}) THEN 'low' ELSE 'none' END"
+
+	# the tier `confidence_sql` writes for a tier
+	confidence_word : Confidence -> Str
+	confidence_word = |c|
+		match c {
+			High => "high"
+			Medium => "medium"
+			Low => "low"
+			Unscored => "none"
+		}
 
 	# the pace rung's name for an erg scored as Concept2 watts (Sports.erg_paced)
 	erg_load_model : Str
@@ -655,6 +689,59 @@ Scoring :: [].{
 				low_pct: List.get(out, 2) ?? 0,
 			}
 		}
+	}
+
+	# ── coverage: what share of the training carries a load ─────────────
+	# Load-weighted shares cannot see an unscored session, whose load is no
+	# reading, so coverage also counts sessions and moving time, unscored
+	# ones included. One CoverageRow is a query's count for one family, one
+	# confidence tier (confidence_sql's word) and whether the fill estimated
+	# the load (imputed_load_model). An estimated session is scored, in the
+	# low tier, and `estimated` counts it again on its own, as summary's
+	# `imputed_sessions` beside `unscored_sessions` does.
+	CoverageRow : { family : Str, tier : Str, estimated : Bool, sessions : I64, moving_time : I64 }
+
+	Share : { sessions : I64, moving_time : I64 }
+
+	Tally : { sessions : I64, moving_time : I64, high : Share, medium : Share, low : Share, estimated : Share, unscored : Share }
+
+	FamilyTally : { family : Str, sessions : I64, moving_time : I64, high : Share, medium : Share, low : Share, estimated : Share, unscored : Share }
+
+	no_share : Share
+	no_share = { sessions: 0, moving_time: 0 }
+
+	no_tally : Tally
+	no_tally = { sessions: 0, moving_time: 0, high: no_share, medium: no_share, low: no_share, estimated: no_share, unscored: no_share }
+
+	tally_row : Tally, CoverageRow -> Tally
+	tally_row = |t, r| {
+		plus = |a| { sessions: a.sessions + r.sessions, moving_time: a.moving_time + r.moving_time }
+		base = { ..t, sessions: t.sessions + r.sessions, moving_time: t.moving_time + r.moving_time, estimated: if (r.estimated) plus(t.estimated) else t.estimated }
+		if (r.tier == "high") { ..base, high: plus(t.high) }
+		else if (r.tier == "medium") { ..base, medium: plus(t.medium) }
+		else if (r.tier == "low") { ..base, low: plus(t.low) }
+		else { ..base, unscored: plus(t.unscored) }
+	}
+
+	tally : List(CoverageRow) -> Tally
+	tally = |rows| List.fold(rows, no_tally, tally_row)
+
+	# every family's tally, the most moving time first, a tie in the order
+	# the rows name them
+	coverage_families : List(CoverageRow) -> List(FamilyTally)
+	coverage_families = |rows| {
+		names = List.fold(rows, [], |acc, r| if (List.contains(acc, r.family)) acc else List.append(acc, r.family))
+		each = List.map_with_index(names, |f, i| { i, family: f, t: tally(List.keep_if(rows, |r| r.family == f)) })
+		sorted = List.sort_with(
+			each,
+			|a, b|
+				if (a.t.moving_time > b.t.moving_time) Before
+				else if (a.t.moving_time < b.t.moving_time) After
+				else if (a.i < b.i) Before
+				else if (a.i > b.i) After
+				else Same,
+		)
+		List.map(sorted, |e| { family: e.family, sessions: e.t.sessions, moving_time: e.t.moving_time, high: e.t.high, medium: e.t.medium, low: e.t.low, estimated: e.t.estimated, unscored: e.t.unscored })
 	}
 
 	# ── analyze's fixed point ────────────────────────────────────────────
@@ -1405,6 +1492,51 @@ expect Scoring.rescore_cap(0) == 64 and Scoring.rescore_cap(1000) == 8064
 expect Metrics.sql_names(Scoring.high_load_models) == "'power_stream','weighted_watts','avg_watts','rtss','erg_pace'"
 expect Metrics.sql_names(Scoring.medium_load_models) == "'hr_zones','hr_avg','session_rpe','strava_rpe'"
 expect Metrics.sql_names(Scoring.low_load_models) == "'relative_effort','imputed','calibrated_hr','erg_unverified','rtss_cross_setting'"
+
+# a pace rung is high confidence on a run, a row or a swim and low on any
+# other sport; power is high whatever the sport, and every other list keeps
+# its tier
+expect {
+	c = Scoring.confidence
+	c("rtss", "Run") == High and c("rtss", "TrailRun") == High and c("rtss", "OpenWaterSwim") == High and c("erg_pace", "Rowing") == High
+		and c("rtss", "Walk") == Low and c("rtss", "Hike") == Low and c("rtss", "AlpineSki") == Low and c("rtss", "Sail") == Low and c("erg_pace", "Kayaking") == Low and c("rtss", "") == Low
+		and c("power_stream", "Walk") == High and c("avg_watts", "Ride") == High
+		and c("hr_zones", "Walk") == Medium and c("session_rpe", "WeightTraining") == Medium
+		and c("imputed", "Run") == Low and c("rtss_cross_setting", "Run") == Low and c("relative_effort", "Ride") == Low
+		and c("none", "Run") == Unscored and c("", "Run") == Unscored and c("unknown", "Run") == Unscored
+}
+
+# the SQL twin names the same tiers in the order `confidence` reads them
+expect {
+	sql = Scoring.confidence_sql("m", "a")
+	Str.starts_with(sql, "CASE WHEN m.load_model IN ('power_stream','weighted_watts','avg_watts') THEN 'high' WHEN m.load_model IN ('rtss','erg_pace') THEN (CASE WHEN a.sport_type IN ('Run', 'VirtualRun', 'TrailRun', 'Rowing', 'VirtualRow', 'Swim', 'OpenWaterSwim') THEN 'high' ELSE 'low' END)")
+		and Str.ends_with(sql, "THEN 'low' ELSE 'none' END")
+		and List.all([High, Medium, Low, Unscored], |t| Str.contains(sql, "'${Scoring.confidence_word(t)}'"))
+}
+
+# coverage counts every session and its moving time, the unscored ones
+# included; an estimated session is scored in the low tier and counted
+# again as estimated; families run from the most moving time
+expect {
+	row = |family, tier, estimated, sessions, hours| { family, tier, estimated, sessions, moving_time: hours * 3600 }
+	rows = [
+		row("Ride", "high", Bool.False, 4, 4),
+		row("Walk", "none", Bool.False, 6, 9),
+		row("Walk", "low", Bool.True, 2, 2),
+		row("Walk", "medium", Bool.False, 1, 1),
+	]
+	t = Scoring.tally(rows)
+	fams = Scoring.coverage_families(rows)
+	t.sessions == 13 and t.moving_time == 16 * 3600
+		and t.high == { sessions: 4, moving_time: 4 * 3600 } and t.medium.sessions == 1 and t.low.sessions == 2
+		and t.estimated == { sessions: 2, moving_time: 2 * 3600 } and t.unscored == { sessions: 6, moving_time: 9 * 3600 }
+		and List.map(fams, |f| f.family) == ["Walk", "Ride"]
+		and List.map(fams, |f| f.unscored.sessions) == [6, 0]
+		and List.map(fams, |f| f.sessions) == [9, 4]
+}
+
+# no session: every count is 0, and no family is named
+expect Scoring.tally([]) == Scoring.no_tally and List.is_empty(Scoring.coverage_families([]))
 
 # the fill's load is low confidence and only TSS-commensurate, and it is not a
 # rung that read the session: every other rung is, so a median reads them all

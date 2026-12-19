@@ -2761,20 +2761,24 @@ $paced"
   # odd-sports: each sport scores on the rung its signals allow, and those
   # with no signal (the strapless walks, hikes and sails, and the lifts with
   # neither a strap nor a rating nor a log) go unscored, none of them having
-  # a measured session of its sport to be filled from. `summary` counts the
-  # 28 days' unscored sessions and `doctor` the history's, and the 28 days'
-  # load coverage is shared out over the scored load alone, so it reads
-  # known and whole while hours of sessions carry no load.
+  # a measured session of its sport to be filled from. The 28 days' load
+  # coverage shares out the scored load alone, so it reads known and whole,
+  # and beside it the same block counts the unscored sessions and their
+  # hours as the database holds them; `doctor` counts the history's, in all
+  # and per family, and its SCORING summary gives them in hours.
   if [ "$s" = odd-sports ]; then
     models="$(sqlite3 "$db" "SELECT group_concat(r, ', ') FROM (SELECT sport_type || ':' || group_concat(load_model, '+') AS r FROM (SELECT DISTINCT a.sport_type, m.load_model FROM activities a JOIN activity_metrics m ON m.activity_id = a.id ORDER BY a.sport_type, m.load_model) GROUP BY sport_type ORDER BY sport_type)")"
     [ "$models" = "AlpineSki:hr_zones, Hike:none, Ride:power_stream, Sail:none, Soccer:hr_zones, Walk:none, WeightTraining:none, Yoga:hr_zones" ] || fail "its sports do not score on the rungs their signals allow (sport:load models: $models)"
-    unscored="$(sqlite3 "$db" "SELECT COUNT(*) || ' ' || printf('%.1f', COALESCE(SUM(a.moving_time), 0) / 3600.0) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE m.load_model = 'none' AND date(a.start_local) >= date('now', '-27 days')")"
-    hours="$(sqlite3 "$db" "SELECT printf('%.1f', SUM(moving_time) / 3600.0) FROM activities WHERE date(start_local) >= date('now', '-27 days')")"
-    read_28="$(HOME="$home" STRIDE_FORMAT=json "$cli" summary 2>/dev/null | jq -r '.data.last_28d | [.load_coverage.known, (.load_coverage.high_pct + .load_coverage.medium_pct + .load_coverage.low_pct), .unscored_sessions] | map(tostring) | join(" ")')"
-    [ "$read_28" = "true 100 ${unscored% *}" ] || fail "summary's 28 days do not read a whole coverage beside their unscored sessions (known, coverage, unscored: $read_28; $unscored h of $hours h unscored in the database)"
-    none_all="$(sqlite3 "$db" "SELECT COUNT(*) FROM activity_metrics WHERE load_model = 'none'")"
-    conf_none="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2>/dev/null | jq -r '.data.conf_none')"
-    [ "$conf_none" = "$none_all" ] || fail "doctor counts $conf_none sessions unscored, of $none_all in the database"
+    cutoff="$(HOME="$home" STRIDE_FORMAT=json "$cli" summary 2>/dev/null | jq -r '.data.as_of')"
+    want_28="$(sqlite3 "$db" "SELECT SUM(CASE WHEN m.load_model = 'none' THEN 1 ELSE 0 END) || ' ' || SUM(CASE WHEN m.load_model = 'none' THEN a.moving_time ELSE 0 END) || ' ' || COUNT(*) || ' ' || SUM(a.moving_time) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.start_local >= date('$cutoff', '-27 days')")"
+    read_28="$(HOME="$home" STRIDE_FORMAT=json "$cli" summary 2>/dev/null | jq -r '.data.last_28d | [.load_coverage.known, (.load_coverage.high_pct + .load_coverage.medium_pct + .load_coverage.low_pct), .unscored_sessions, .load_coverage.unscored.sessions, .load_coverage.unscored.moving_time, .load_coverage.sessions, .load_coverage.moving_time] | map(tostring) | join(" ")')"
+    [ "$read_28" = "true 100 ${want_28%% *} $want_28" ] || fail "summary's 28 days do not count their unscored sessions and hours beside a whole load coverage (known, coverage, unscored, unscored sessions and seconds, sessions and seconds: $read_28; the database: $want_28)"
+    none_all="$(sqlite3 "$db" "SELECT COUNT(*) || ' ' || SUM(a.moving_time) FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE m.load_model = 'none'")"
+    run doctor --json > "$fx/doctor-coverage.json" 2> "$fx/doctor-coverage.log" || fail "stride doctor failed"
+    read_all="$(jq -r '.data | [.conf_none, .coverage.total.unscored.sessions, .coverage.total.unscored.moving_time, ([.coverage.families[].unscored.moving_time] | add), ([.coverage.families[].sessions] | add) == .coverage.total.sessions] | map(tostring) | join(" ")' "$fx/doctor-coverage.json")"
+    [ "$read_all" = "${none_all% *} $none_all ${none_all#* } true" ] || fail "doctor does not count the history's unscored sessions and hours, in all and per family, as the database holds them (conf_none, unscored sessions and seconds, the families' unscored seconds, families add up: $read_all; the database: $none_all)"
+    said="$(jq -r '.data.areas[] | select(.area == "SCORING") | .summary' "$fx/doctor-coverage.json")"
+    case "$said" in *" sessions scored ("*" of "*" h), "*) ;; *) fail "doctor's SCORING summary does not give the scored hours ($said)" ;; esac
   fi
   # lifter: rated lifts score on their ratings and unrated ones on their
   # heart rate scaled by the ratings near them, her runs on their pace, and
