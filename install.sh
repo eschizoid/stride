@@ -69,10 +69,12 @@ main() {
     fail "$dir/stride is not a file; move it, or set STRIDE_INSTALL_DIR to another folder"
   fi
 
+  # a download that stalls or drops is tried three times, and a connection
+  # that does not open in 20 s counts as stalled
   if command -v curl >/dev/null 2>&1; then
-    fetch() { curl -fsSL -o "$2" "$1"; }
+    fetch() { curl -fsSL --retry 3 --connect-timeout 20 -o "$2" "$1"; }
   elif command -v wget >/dev/null 2>&1; then
-    fetch() { wget -q -O "$2" "$1"; }
+    fetch() { wget -q --tries=3 --timeout=20 -O "$2" "$1"; }
   else
     fail "needs curl or wget"
   fi

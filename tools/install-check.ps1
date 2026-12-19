@@ -439,15 +439,16 @@ $need = @('SHA256SUMS.txt', 'stride-cli-windows-x86_64.exe', 'stride-app-windows
 
 # the latest release's tag, as GitHub's redirect for releases/latest names it
 function Get-LatestTag {
-  $u = & curl.exe -fsSIL -o NUL -w '%{url_effective}' "$repoUrl/releases/latest"
+  $u = & curl.exe --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 -fsSIL -o NUL -w '%{url_effective}' "$repoUrl/releases/latest"
   if ($LASTEXITCODE -ne 0) { Fail 'could not read the latest release from GitHub' }
   ($u -replace '.*/tag/', '').Trim()
 }
 
-# whether a release has every asset in $need attached
+# whether a release has every asset in $need attached; each request is
+# retried, since one dropped connection is not a missing asset
 function Test-Assets([string]$Tag) {
   foreach ($f in $need) {
-    & curl.exe -fsIL -o NUL "$repoUrl/releases/download/$Tag/$f"
+    & curl.exe --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 -fsIL -o NUL "$repoUrl/releases/download/$Tag/$f"
     if ($LASTEXITCODE -ne 0) { return $false }
   }
   $true
@@ -457,7 +458,7 @@ function Test-Assets([string]$Tag) {
 function Invoke-Api([string]$Url) {
   $auth = @()
   if ($env:GH_TOKEN) { $auth = @('-H', "Authorization: Bearer $env:GH_TOKEN") }
-  $out = & curl.exe -fsSL @auth $Url
+  $out = & curl.exe --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 -fsSL @auth $Url
   if ($LASTEXITCODE -ne 0) { Fail "could not read $Url from the GitHub API" }
   ($out -join "`n") | ConvertFrom-Json
 }
@@ -637,9 +638,9 @@ function Test-Release([string]$Older) {
   $mirror = Join-Path $scratch 'mirror'
   New-Item -ItemType Directory -Path $mirror | Out-Null
   $cliName = 'stride-cli-windows-x86_64.exe'
-  & curl.exe -fsSL -o (Join-Path $mirror $cliName) "$repoUrl/releases/download/$latest/$cliName"
+  & curl.exe --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 -fsSL -o (Join-Path $mirror $cliName) "$repoUrl/releases/download/$latest/$cliName"
   if ($LASTEXITCODE -ne 0) { Fail "could not download $latest's windows command" }
-  & curl.exe -fsSL -o (Join-Path $mirror 'stride-app-windows-x86_64.zip') "$repoUrl/releases/download/$latest/stride-app-windows-x86_64.zip"
+  & curl.exe --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 -fsSL -o (Join-Path $mirror 'stride-app-windows-x86_64.zip') "$repoUrl/releases/download/$latest/stride-app-windows-x86_64.zip"
   if ($LASTEXITCODE -ne 0) { Fail "could not download $latest's windows app" }
   [IO.File]::WriteAllText((Join-Path $mirror 'SHA256SUMS.txt'), "$(Get-Sha (Join-Path $mirror $cliName))  $cliName`n$('0' * 64)  stride-app-windows-x86_64.zip`n")
   $r = Invoke-Installer $installer $prof @{ STRIDE_INSTALL_APP = '1'; STRIDE_INSTALL_DIR = $tools; STRIDE_DOWNLOAD_BASE = [Uri]::new((Join-Path $mirror '')).AbsoluteUri.TrimEnd('/') }
@@ -934,7 +935,7 @@ function Get-Sqlite {
   $dir = Join-Path $scratch 'sqlite'
   $zip = Join-Path $scratch 'sqlite.zip'
   if (-not (Test-Path -LiteralPath $dir)) {
-    & curl.exe -fsSL -o $zip 'https://www.sqlite.org/2024/sqlite-tools-win-x64-3470200.zip'
+    & curl.exe --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 -fsSL -o $zip 'https://www.sqlite.org/2024/sqlite-tools-win-x64-3470200.zip'
     if ($LASTEXITCODE -ne 0) { Fail 'could not download the sqlite3 tools' }
     Expand-Archive -LiteralPath $zip -DestinationPath $dir
   }
