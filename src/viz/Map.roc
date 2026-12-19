@@ -17,6 +17,7 @@ import Motion
 import Pane
 import Scene
 import Segmented
+import StateMap
 import Theme
 import Ui
 
@@ -120,15 +121,10 @@ Map :: [].{
 	# the map has not landed yet: its load is waiting to start or running
 	loading : Ui.Model -> Bool
 	loading = |model|
-		match model.map_load {
+		match model.map.load {
 			Loaded => Bool.False
 			_ => Bool.True
 		}
-
-	# the camera a picture that was never painted holds: no zoom the view
-	# ever has, so the first frame that shows the map paints it
-	unpainted : Geo.Cam
-	unpainted = { cx: 0.0, cy: 0.0, mpp: 0.0 }
 
 	# the map's rectangle: the panel between the title row and the hint row
 	rect : { w : F32, h : F32 } -> Geo.Rect
@@ -138,7 +134,7 @@ Map :: [].{
 	# else the opening Geo.opening picks, which follows the window as it
 	# resizes
 	cam : Ui.Model -> Geo.Cam
-	cam = |model| if (model.map_moved) model.map_cam else Geo.opening(model.map.fit, model.map.focus, rect(model.win))
+	cam = |model| if (model.map.moved) model.map.cam else Geo.opening(model.map.data.fit, model.map.data.focus, rect(model.win))
 
 	# how each kind draws, by Mvt.line_kinds' codes: its colour and opacity
 	# (the street map's tokens in Theme), its width in logical pixels, and
@@ -184,21 +180,21 @@ Map :: [].{
 
 	# the tiles the camera shows, at the zoom its scale needs (Tiles.view)
 	cells : Ui.Model, Geo.Cam -> List(Tiles.Cell)
-	cells = |model, c| (Tiles.view(c, rect(model.win), model.map.origin)).cells
+	cells = |model, c| (Tiles.view(c, rect(model.win), model.map.data.origin)).cells
 
 	# whether the map has anything to show, and so any tile to fetch: a
 	# route with GPS
 	has_data : Ui.Model -> Bool
-	has_data = |model| !(List.is_empty(model.map.routes))
+	has_data = |model| !(List.is_empty(model.map.data.routes))
 
 	# whether any tile of the view, its own or an ancestor's, is drawn
 	tiles_shown : Ui.Model, Geo.Cam -> Bool
-	tiles_shown = |model, c| List.any(cells(model, c), |cell| Tiles.shown(model.map_tiles, cell).is_ok())
+	tiles_shown = |model, c| List.any(cells(model, c), |cell| Tiles.shown(model.map.tiles, cell).is_ok())
 
 	# whether the view's tiles have all had their answer (Tiles.settled); a
 	# map with nothing to show fetches none and is settled at once
 	tiles_settled : Ui.Model -> Bool
-	tiles_settled = |model| !(has_data(model)) or Tiles.settled(model.map_tiles, cells(model, cam(model)), model.map_source)
+	tiles_settled = |model| !(has_data(model)) or Tiles.settled(model.map.tiles, cells(model, cam(model)), model.map.source)
 
 	# whether a tile of the view is still on its way: a task is reading it,
 	# or it waits on a source not yet read
@@ -207,13 +203,13 @@ Map :: [].{
 		has_data(model) and List.any(
 			cells(model, cam(model)),
 			|cell|
-				match List.find_first(model.map_tiles, |s| s.key == cell.key) {
+				match List.find_first(model.map.tiles, |s| s.key == cell.key) {
 					Err(_) => Bool.True
 					Ok(s) =>
 						match s.state {
 							Fetching => Bool.True
 							Waiting =>
-								match model.map_source {
+								match model.map.source {
 									Unreachable(_) => Bool.False
 									_ => Bool.True
 								}
@@ -282,8 +278,8 @@ Map :: [].{
 	paint_tiles! : Ui.Model, Geo.Cam, [Whole, Squared(F32)], Draw.Frame => {}
 	paint_tiles! = |model, c, how, frame| {
 		r = rect(model.win)
-		o = model.map.origin
-		shown = List.keep_oks(cells(model, c), |cell| Tiles.shown(model.map_tiles, cell).map_ok(|s| { cell, s }))
+		o = model.map.data.origin
+		shown = List.keep_oks(cells(model, c), |cell| Tiles.shown(model.map.tiles, cell).map_ok(|s| { cell, s }))
 		match how {
 			Squared(k) =>
 				List.for_each!(
@@ -345,11 +341,11 @@ Map :: [].{
 	# name shows as the window's other text does.
 	paint_picture! : Ui.Model, Draw.Frame => {}
 	paint_picture! = |model, frame|
-		match model.map_rt {
+		match model.map.rt {
 			Target(t) => {
 				k = picture_zoom(t.w, model.full.w, model.ui_scale)
 				zoom = Camera.default.with_zoom(k) ?? Camera.default
-				c = model.map_painted
+				c = model.map.painted
 				_ = frame.with_camera!(zoom, |g| Ok(paint_tiles!(model, c, Squared(k), g)))
 				placed = names(model, c, Scene.measure_of(model))
 				match t.text {
@@ -454,14 +450,14 @@ Map :: [].{
 	# street map's note; none when the corner holds no note
 	note : Ui.Model -> Try(Scene.Item, [NoNote])
 	note = |model|
-		if model.map.err != "" {
-			Ok(Scene.prose(clip(model.map.err), 13.0, Theme.alarm_c))
-		} else if model.map_cache_err != "" {
-			Ok(Scene.prose(clip(model.map_cache_err), 13.0, Theme.alarm_c))
-		} else if loading(model) and List.is_empty(model.map.routes) {
+		if model.map.data.err != "" {
+			Ok(Scene.prose(clip(model.map.data.err), 13.0, Theme.alarm_c))
+		} else if model.map.cache_err != "" {
+			Ok(Scene.prose(clip(model.map.cache_err), 13.0, Theme.alarm_c))
+		} else if loading(model) and List.is_empty(model.map.data.routes) {
 			Ok(Scene.prose(loading_text, 13.0, Theme.ink_muted))
-		} else if List.is_empty(model.map.routes) {
-			Ok(Scene.prose(no_routes_text(model.map.gap), 13.0, Theme.ink_muted))
+		} else if List.is_empty(model.map.data.routes) {
+			Ok(Scene.prose(no_routes_text(model.map.data.gap), 13.0, Theme.ink_muted))
 		} else if base_note(model) != "" {
 			Ok(Scene.prose(base_note(model), 13.0, Theme.ink_muted))
 		} else {
@@ -514,7 +510,7 @@ Map :: [].{
 
 	key_of : Ui.Model -> Try(Key, [NoKey])
 	key_of = |model|
-		if List.is_empty(model.map.routes) {
+		if List.is_empty(model.map.data.routes) {
 			Err(NoKey)
 		} else if model.view == 11 {
 			Ok({ lo: "less", steps: List.map_with_index(List.repeat(0, heat_key_n), |_z, i| Motion.heat_rgba(U64.to_f32(i) / U64.to_f32(heat_key_n - 1))), hi: "more" })
@@ -560,7 +556,7 @@ Map :: [].{
 	# then the key's swatches
 	overlay_shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	overlay_shapes = |model, measure| {
-		backings = if (List.is_empty(model.map.routes)) [] else List.join(List.map(overlay_chips(model, measure), |b| Marks.round(b, Theme.chip_r, Color.with_alpha(Theme.panel, Theme.a_backing))))
+		backings = if (List.is_empty(model.map.data.routes)) [] else List.join(List.map(overlay_chips(model, measure), |b| Marks.round(b, Theme.chip_r, Color.with_alpha(Theme.panel, Theme.a_backing))))
 		swatches =
 			match key_chip(model, measure) {
 				Ok(k) => List.join(List.map_with_index(k.key.steps, |c, i| Marks.round(key_swatch(k.box, k.swatch_x, i), Theme.swatch_r, c)))
@@ -613,8 +609,8 @@ Map :: [].{
 	name_runs : Ui.Model, Geo.Cam -> List(MapNames.Run)
 	name_runs = |model, c| {
 		r = rect(model.win)
-		o = model.map.origin
-		shown = List.keep_oks(cells(model, c), |cell| Tiles.shown(model.map_tiles, cell))
+		o = model.map.data.origin
+		shown = List.keep_oks(cells(model, c), |cell| Tiles.shown(model.map.tiles, cell))
 		once = List.fold(shown, [], |acc, s| if (List.any(acc, |x| x.z == s.z and x.col == s.col and x.row == s.row)) acc else List.append(acc, s))
 		var $out = []
 		for s in once {
@@ -636,7 +632,7 @@ Map :: [].{
 	route_lines : Ui.Model, Geo.Cam -> List(List(Geo.Pt))
 	route_lines = |model, c| {
 		r = rect(model.win)
-		List.keep_oks(model.map.routes, |l| if (Geo.visible(c, r, l.box)) Ok(if (c.mpp > far_mpp) l.far else l.pts) else Err(Hidden))
+		List.keep_oks(model.map.data.routes, |l| if (Geo.visible(c, r, l.box)) Ok(if (c.mpp > far_mpp) l.far else l.pts) else Err(Hidden))
 	}
 
 	# Each name centred in its placed box and turned about its centre, at
@@ -704,7 +700,7 @@ Map :: [].{
 	route_series : Ui.Model, Geo.Cam, (Db.MapLine -> Chart.Role) -> List(Chart.Series)
 	route_series = |model, c, role_of| {
 		r = rect(model.win)
-		List.keep_oks(model.map.routes, |l| if (Geo.visible(c, r, l.box)) Ok(Line({ pts: Geo.strip(c, r, if (c.mpp > far_mpp) l.far else l.pts, 1.0), role: role_of(l), how: Straight })) else Err(Hidden))
+		List.keep_oks(model.map.data.routes, |l| if (Geo.visible(c, r, l.box)) Ok(Line({ pts: Geo.strip(c, r, if (c.mpp > far_mpp) l.far else l.pts, 1.0), role: role_of(l), how: Straight })) else Err(Hidden))
 	}
 
 	# every route the camera shows, in strips of one speed band each from
@@ -719,7 +715,7 @@ Map :: [].{
 		wide = c.mpp > far_mpp
 		List.join(
 			List.keep_oks(
-				model.map.routes,
+				model.map.data.routes,
 				|l|
 					if Geo.visible(c, r, l.box) {
 						ss = if (wide) Motion.strips(l.far, l.fbands, |p| Geo.to_screen(c, r, p), 1.0) else Motion.strips(l.pts, l.bands, |p| Geo.to_screen(c, r, p), 1.0)
@@ -750,7 +746,7 @@ Map :: [].{
 
 	heat_ready : Ui.Model -> Bool
 	heat_ready = |model|
-		match model.map_heat {
+		match model.map.heat {
 			Ready(_) => Bool.True
 			_ => Bool.False
 		}
@@ -760,9 +756,9 @@ Map :: [].{
 	# built, so a frame does not walk every route for it
 	longest : Ui.Model -> F32
 	longest = |model|
-		match model.map_speed {
+		match model.map.speed {
 			Built(b) => b.longest
-			Unbuilt => longest_of(model.map)
+			Unbuilt => longest_of(model.map.data)
 		}
 
 	longest_of : Db.MapData -> F32
@@ -780,8 +776,8 @@ Map :: [].{
 	# every route's marker at the playback time
 	markers : Ui.Model -> List(Motion.Mark)
 	markers = |model| {
-		t = Motion.play_time(model.map_play.secs, longest(model))
-		List.map(model.map.routes, |l| Motion.mark(l.pts, l.ts, t))
+		t = Motion.play_time(model.map.play.secs, longest(model))
+		List.map(model.map.data.routes, |l| Motion.mark(l.pts, l.ts, t))
 	}
 
 	# One marker per route at the playback time, drawn every frame over the
@@ -795,7 +791,7 @@ Map :: [].{
 	marker_shapes : Ui.Model, Geo.Cam -> List(Marks.Shape)
 	marker_shapes = |model, c| {
 		r = rect(model.win)
-		ms = match model.map_marks {
+		ms = match model.map.marks {
 			Held(kept) => kept
 			Stale => markers(model)
 		}
@@ -832,7 +828,7 @@ Map :: [].{
 	# one frame of the map's press: a press begins on the map, follows the
 	# cursor while the button is held, and on its release is a click at the
 	# last place it was held, unless it strayed
-	press_step : Ui.MapPress, { down : Bool, pressed : Bool, on_map : Bool, x : F32, y : F32 } -> { press : Ui.MapPress, click : Try(Geo.Pt, [NoClick]) }
+	press_step : StateMap.Press, { down : Bool, pressed : Bool, on_map : Bool, x : F32, y : F32 } -> { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }
 	press_step = |p, i|
 		match p {
 			Held(h) => {
@@ -912,10 +908,10 @@ Map :: [].{
 	# the route of the session the card is up for, on a map mode
 	picked : Ui.Model -> Try(Db.MapLine, [NoCard])
 	picked = |model|
-		match model.map_card {
+		match model.map.card {
 			Open(o) =>
 				if is_map(model.view) {
-					match List.find_first(model.map.routes, |l| l.session.id == o.id) {
+					match List.find_first(model.map.data.routes, |l| l.session.id == o.id) {
 						Ok(l) => Ok(l)
 						Err(_) => Err(NoCard)
 					}
@@ -1016,7 +1012,7 @@ Map :: [].{
 	# the map's edge, so the card stays up beside the nearest part of the map
 	card : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, lines : List(Labels.Label(Scene.Item)) }, [NoCard])
 	card = |model, measure|
-		match (picked(model), model.map_card) {
+		match (picked(model), model.map.card) {
 			(Ok(l), Open(o)) => {
 				r = rect(model.win)
 				ls = card_lines(l.session, model.units, o.state)
@@ -1062,10 +1058,10 @@ Map :: [].{
 	# A card waiting on its session, or with no trace to open, opens nothing,
 	# and a card whose route is no longer loaded closes on a map mode's next
 	# frame and opens nothing.
-	act : Ui.Model, Try(Geo.Pt, [NoClick]), { enter : Bool, esc : Bool }, Scene.Measure -> { card : Ui.MapCard, open : I64 }
+	act : Ui.Model, Try(Geo.Pt, [NoClick]), { enter : Bool, esc : Bool }, Scene.Measure -> { card : StateMap.Card, open : I64 }
 	act = |model, click, keys, measure| {
 		up = match picked(model) {
-			Ok(_) => model.map_card
+			Ok(_) => model.map.card
 			Err(_) => Closed
 		}
 		ready = match up {
@@ -1077,7 +1073,7 @@ Map :: [].{
 			Closed => -1
 		}
 		if !(is_map(model.view)) {
-			{ card: model.map_card, open: -1 }
+			{ card: model.map.card, open: -1 }
 		} else {
 			match click {
 				Ok(p) => {
@@ -1090,7 +1086,7 @@ Map :: [].{
 					} else {
 						r = rect(model.win)
 						c = cam(model)
-						match hit(model.map.routes, c, r, p.x, p.y) {
+						match hit(model.map.data.routes, c, r, p.x, p.y) {
 							Ok(s) => { card: Open({ id: s.id, at: Geo.to_world(c, r, p.x, p.y), state: Ready }), open: -1 }
 							Err(_) => { card: Closed, open: -1 }
 						}
@@ -1135,7 +1131,7 @@ Map :: [].{
 		}
 
 	# the session a card waits on for its picker row, -1 when it waits on none
-	waiting_on : Ui.MapCard -> I64
+	waiting_on : StateMap.Card -> I64
 	waiting_on = |c|
 		match c {
 			Open(o) =>
@@ -1146,7 +1142,7 @@ Map :: [].{
 			Closed => -1
 		}
 
-	with_state : Ui.MapCard, [Ready, Opening, NoTrace] -> Ui.MapCard
+	with_state : StateMap.Card, [Ready, Opening, NoTrace] -> StateMap.Card
 	with_state = |c, state|
 		match c {
 			Open(o) => Open({ ..o, state })
@@ -1172,7 +1168,7 @@ Map :: [].{
 		corner =
 			match note(model) {
 				Ok(it) => [fix(fitted(model, measure, it), r.x + 14.0, r.y + 14.0, Left, r)]
-				Err(_) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map_play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)] else []
+				Err(_) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map.play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)] else []
 			}
 		# the title gives way where its row cannot hold it between the chips
 		# and the content's right edge
@@ -1216,17 +1212,17 @@ Map :: [].{
 		Marks.draw!(frame, Marks.round(r, Theme.map_r, Theme.card))
 		sc = model.ui_scale
 		px = { x: r.x * sc, y: (r.y + model.shift) * sc, width: r.w * sc, height: r.h * sc }
-		off = Geo.to_screen(c, r, Geo.to_world(model.map_painted, r, r.x, r.y))
+		off = Geo.to_screen(c, r, Geo.to_world(model.map.painted, r, r.x, r.y))
 		dest = picture_box(model.full, { x: off.x - r.x, y: off.y - r.y })
 		_ = frame.with_scissor!(
 			px,
 			|f| {
-				match model.map_rt {
+				match model.map.rt {
 					Target(t) => Marks.picture!(f, t.rt, dest)
 					_ => paint!(model, c, f)
 				}
 				if model.view == 11 {
-					match model.map_heat {
+					match model.map.heat {
 						Ready(h) => {
 							_ = f.with_shader!(
 								h.shader,

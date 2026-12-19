@@ -5,11 +5,9 @@ import rr.Draw
 import rr.Shader
 import rr.Text
 import rr.Texture
-import map.Geo
-import map.Tiles
 import Db
-import Motion
 import Agent
+import StateMap
 import Sync
 import Pane
 import Term
@@ -28,15 +26,6 @@ Ui :: [].{
 	# a directive as the frame reads it: whether one arrived this frame, and
 	# each field it names
 	Asked : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str }
-	# a left press that began on the map: where the cursor was last, where
-	# the press began, and whether the cursor has since strayed past the
-	# distance a click allows, which makes the press a drag
-	MapPress : [Idle, Held({ x : F32, y : F32, ox : F32, oy : F32, far : Bool })]
-	# the map's card: closed, or up for the session whose route was clicked,
-	# anchored at the clicked point in map metres. Opening waits on that
-	# session's picker row, read for a session the trace picker does not
-	# hold; NoTrace says its stream holds nothing the trace can plot.
-	MapCard : [Closed, Open({ id : I64, at : Geo.Pt, state : [Ready, Opening, NoTrace] })]
 	# a copy the window prepared at load beside the string and size it was
 	# prepared from, for text no view can derive again from the model
 	Txt : { p : Text.Prepared, s : Str, size : F32 }
@@ -375,66 +364,8 @@ Ui :: [].{
 		# walked on into (0 on a measured day)
 		cursor : I64,
 		cursor_ahead : U64,
-		# the map view: every route
-		map : Db.MapData,
-		# Unloaded until a load task is spawned, Loading while it runs, and
-		# Loaded once its map has landed; a finished reload (R) sets a loaded
-		# map back to Unloaded and marks a loading one stale (map_on_reload)
-		map_load : [Unloaded, Loading, Loaded],
-		# the identity of the newest map load, stamped on the task it spawns
-		map_gen : U64,
-		# R was pressed while the map was being read, so it is read once more
-		# when that read lands
-		map_stale : Bool,
-		# the camera the athlete moved the map to; until map_moved says they
-		# have, the view opens where Geo.opening puts it
-		map_cam : Geo.Cam,
-		map_moved : Bool,
-		# the left button held on a press that began on the map (Map.press_step)
-		map_drag : MapPress,
-		# the card a click on a route opened (Map.act)
-		map_card : MapCard,
-		# the map's offscreen picture, sized to the framebuffer's pixels and
-		# allocated the first time the view shows, with the shader its names
-		# are blended in through (Map.text_frag), NoText when the GPU refused
-		# it. Refused remembers the size the GPU refused at, so a resize earns
-		# one fresh attempt; without a picture the view draws every line
-		# straight to the frame
-		map_rt : [NoTarget, Refused({ w : F32, h : F32 }), Target({ rt : Draw.RenderTexture, w : F32, h : F32, text : [NoText, Text(Shader({ gain : F32 }))] })],
-		# whether this frame's render repaints the picture, and the camera the
-		# picture holds once it has
-		map_paint : Bool,
-		map_painted : Geo.Cam,
-		# the mode the picture was painted for, since each mode paints its own
-		map_painted_view : U8,
-		# the heat mode's texture of summed passes and the shader that
-		# tone-maps it, built the first time heat shows and sized to the
-		# window's pixels; Unavailable remembers the size the GPU refused at,
-		# and heat mode then draws the routes as routes mode does
-		map_heat : [Unbuilt, Unavailable({ w : F32, h : F32 }), Ready({ rt : Draw.RenderTexture, shader : Shader({ top : F32 }), w : F32, h : F32 })],
-		# playback's clock in seconds of play, which runs only while the play
-		# mode shows and is not paused, and starts over each time it opens
-		map_play : { secs : F32, paused : Bool },
-		# whether the landed map's routes carry their speed bands yet, the
-		# tick of the frame that worked them out (Db.with_bands), and the
-		# route seconds the longest route lasts (Map.longest): Unbuilt until
-		# playback first shows a landed map, and again whenever a map lands
-		map_speed : [Unbuilt, Built({ tick : U64, longest : F32 })],
-		# the markers paused playback draws, placed once while the clock
-		# stands still (Motion.step_marks)
-		map_marks : Motion.Marks,
-		# the street map's tiles the window holds, and the state of the
-		# TileJSON their addresses are read from (Tiles)
-		map_tiles : List(Tiles.Slot),
-		map_source : Tiles.Source,
-		# the camera and tick the tiles were last planned at, and whether
-		# something has changed them since (a tile landed, the source was read,
-		# the map was read); UpdateMap.plan_now says when a frame plans again
-		map_planned : { cam : Geo.Cam, tick : U64 },
-		map_plan_due : Bool,
-		# why the last tile the window fetched could not be kept in the
-		# cache, "" once one has been
-		map_cache_err : Str,
+		# the map view (StateMap)
+		map : StateMap.State,
 		# the coach panel's flag, config coach_panel as the last load read
 		# it (core Bus.coach_key): off, the window draws as it would without
 		# the panel and never starts its terminal

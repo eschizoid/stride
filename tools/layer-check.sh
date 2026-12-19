@@ -130,11 +130,11 @@ done
 # the package names the same roc-ray release main.roc does, and a bump of one
 # without the other fails here. Its modules import one another and, qualified,
 # rr only. On the window's side, map.* is imported by the map view (Map, its
-# street names MapNames, its playback and heat Motion, and its input and
-# update UpdateMap), by the map's queries and tile cache (DbMap, DbTiles), and
-# by the modules that hold every view's share: main's wiring, Ui's model and
-# the gate's expects (Gate and the Gate<View> modules beside it). Any other
-# window module importing it fails.
+# street names MapNames, its playback and heat Motion, its input and update
+# UpdateMap, and its state StateMap), by the map's queries and tile cache
+# (DbMap, DbTiles), and by the modules that hold every view's share: main's
+# wiring, Ui's model and the gate's expects (Gate and the Gate<View> modules
+# beside it). Any other window module importing it fails.
 rr_of() { grep -oE 'rr: platform "[^"]*"' "$1" || true; }
 map_deps=$(sed -n 's/^package \[[^]]*\] *{\(.*\)}.*$/\1/p' src/map/package.roc | grep -oE '(^|[,{ ])[a-z][a-z_]*:' | tr -d ' ,{:' | sort | tr '\n' ' ')
 [ "$map_deps" = "rr " ] || {
@@ -167,8 +167,8 @@ for f in src/viz/*.roc; do
   m=$(basename "$f" .roc)
   grep -qE '^import map\.' "$f" || continue
   case "$m" in
-    Map|MapNames|Motion|UpdateMap|DbMap|DbTiles|main|Ui|Gate|Gate[A-Z]*) ;;
-    *) echo "layer-check: viz/$m imports the map package — only the map view (Map, MapNames, Motion, UpdateMap), its queries and tile cache (DbMap, DbTiles), and main, Ui and the gate (Gate, Gate<View>) may" >&2; fail=1 ;;
+    Map|MapNames|Motion|UpdateMap|StateMap|DbMap|DbTiles|main|Ui|Gate|Gate[A-Z]*) ;;
+    *) echo "layer-check: viz/$m imports the map package — only the map view (Map, MapNames, Motion, UpdateMap, StateMap), its queries and tile cache (DbMap, DbTiles), and main, Ui and the gate (Gate, Gate<View>) may" >&2; fail=1 ;;
   esac
 done
 

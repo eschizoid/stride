@@ -18,12 +18,12 @@ import Directive
 import DisplayScale
 import Glyphs
 import Heat
-import Map
 import NavIcons
 import Pane
 import Platform
 import Plan
 import Ramp
+import StateMap
 import Table
 import Theme
 import Trace
@@ -454,27 +454,7 @@ Load :: [].{
 			glow: Unbuilt,
 			last_directive: { id: -1.I64, refused: "", result: "" },
 			glow_on: Bool.False,
-			map: Db.no_map,
-			map_load: Unloaded,
-			map_gen: 0,
-			map_stale: Bool.False,
-			map_cam: Map.unpainted,
-			map_moved: Bool.False,
-			map_drag: Idle,
-			map_card: Closed,
-			map_rt: NoTarget,
-			map_paint: Bool.False,
-			map_painted: Map.unpainted,
-			map_painted_view: 0,
-			map_heat: Unbuilt,
-			map_play: { secs: 0.0, paused: Bool.False },
-			map_speed: Unbuilt,
-			map_marks: Stale,
-			map_tiles: [],
-			map_source: Unasked,
-			map_planned: { cam: Map.unpainted, tick: 0 },
-			map_plan_due: Bool.True,
-			map_cache_err: "",
+			map: StateMap.initial,
 			coach_on: loaded.co,
 			coach: Idle,
 			coach_who: "",

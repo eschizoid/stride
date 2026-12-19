@@ -76,6 +76,7 @@ import Term
 import TermKeys
 import TermView
 import Trace
+import StateMap
 import Ui
 import Captures
 import Directive
@@ -998,7 +999,7 @@ update! = |model0, program_input, io| {
 							}
 					}
 				Reloaded(fresh) => {
-					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: acc.map, map_tiles: acc.map_tiles, map_source: acc.map_source, map_cache_err: acc.map_cache_err, map_planned: acc.map_planned, map_plan_due: acc.map_plan_due, map_heat: acc.map_heat, map_play: acc.map_play, map_speed: acc.map_speed, map_marks: acc.map_marks, map_gen: acc.map_gen, map_load: (UpdateMap.map_on_reload(acc.map_load)).load, map_stale: (UpdateMap.map_on_reload(acc.map_load)).stale, map_cam: acc.map_cam, map_moved: acc.map_moved, map_card: acc.map_card, map_rt: acc.map_rt, range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, coach_began: acc.coach_began, ctrl_tab: acc.ctrl_tab, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, Frame.ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, key_note: acc.key_note, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, icons: acc.icons, set_ui: acc.set_ui, font: acc.font, prose: acc.prose, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, health_off: acc.health_off, health: (if (acc.booting) fresh.health else acc.health), health_gen: acc.health_gen, health_due: Bool.True }
+					merged = { ..fresh, layers: (if (acc.booting) fresh.layers else acc.layers), map: StateMap.on_reload(acc.map, fresh.map), range: acc.range, view: acc.view, coach: acc.coach, coach_who: acc.coach_who, coach_began: acc.coach_began, ctrl_tab: acc.ctrl_tab, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, Frame.ticks_per_second), busy: acc.publish.busy }, typing: acc.typing, full: acc.full, shift: acc.shift, spine_idx: acc.spine_idx, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, detail_day: acc.detail_day, detail: acc.detail, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, key_note: acc.key_note, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, icons: acc.icons, set_ui: acc.set_ui, font: acc.font, prose: acc.prose, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, health_off: acc.health_off, health: (if (acc.booting) fresh.health else acc.health), health_gen: acc.health_gen, health_due: Bool.True }
 					# R reads the curve it was pressed on, and it is the slow path.
 					# A chip clicked while it ran has since moved curve_days or
 					# curve_family and landed its own curve; when the two disagree
@@ -1021,8 +1022,8 @@ update! = |model0, program_input, io| {
 				TraceSwitched(sw) => if (sw.gen != acc.trace_gen) acc else { ..acc, trace: sw.tr, trace_hr: sw.hr, trace_wbal: sw.wb, segs: sw.sg, trace_dur: sw.du, trace_day: sw.day, trace_unit: sw.un, trace_splits: sw.sp, trace_laps: sw.lp, trace_sets: sw.st, trace_loading: Bool.False }
 				# the map lands only from the newest load and is repainted, its
 				# speed bands not yet worked out; one R marked stale while it was
-				# read is read once more (map_on_landing)
-				MapLoaded(ml) => if (ml.gen != acc.map_gen) acc else { ..acc, map: ml.map, map_speed: Unbuilt, map_marks: Stale, map_load: UpdateMap.map_on_landing(acc.map_stale), map_stale: Bool.False, map_painted: Map.unpainted, map_plan_due: Bool.True }
+				# read is read once more (StateMap.load_on_landing)
+				MapLoaded(ml) => if (ml.gen != acc.map.gen) acc else { ..acc, map: { ..acc.map, data: ml.map, speed: Unbuilt, marks: Stale, load: StateMap.load_on_landing(acc.map.stale), stale: Bool.False, painted: StateMap.unpainted, plan_due: Bool.True } }
 				# a session the map opened joins the picker where newest-first
 				# order puts it (with_opened); the frame body opens a card still
 				# waiting on it, and a card whose session has no trace says so
@@ -1030,8 +1031,8 @@ update! = |model0, program_input, io| {
 					match mo.row {
 						Ok(row) => UpdateTrace.with_opened(acc, row)
 						Err(_) =>
-							match acc.map_card {
-								Open(o) => if (o.id == mo.id) { ..acc, map_card: Open({ ..o, state: NoTrace }) } else acc
+							match acc.map.card {
+								Open(o) => if (o.id == mo.id) { ..acc, map: { ..acc.map, card: Open({ ..o, state: NoTrace }) } } else acc
 								Closed => acc
 							}
 					}
@@ -1041,8 +1042,8 @@ update! = |model0, program_input, io| {
 				TileAnswer(ta) => UpdateMap.tile_landed(acc, ta.ans, ta.cache, tick)
 				# the template a tile fetch needs, or the tick the TileJSON could
 				# not be read at, after which it is asked for again
-				SourceRead(Ok(t)) => { ..acc, map_source: Known(t), map_plan_due: Bool.True }
-				SourceRead(Err(_)) => { ..acc, map_source: Unreachable(tick), map_plan_due: Bool.True }
+				SourceRead(Ok(t)) => { ..acc, map: { ..acc.map, source: Known(t), plan_due: Bool.True } }
+				SourceRead(Err(_)) => { ..acc, map: { ..acc.map, source: Unreachable(tick), plan_due: Bool.True } }
 				# the coach terminal's start and its frames (Term.started, Term.landed)
 				TermStarted(st) => { ..acc, coach: Term.started(st.started), coach_who: st.who, coach_began: st.began, ctrl_tab: st.ctrl_tab }
 				TermRead(ans) => { ..acc, coach: Term.landed(acc.coach, ans) }
@@ -1103,7 +1104,7 @@ update! = |model0, program_input, io| {
 			_ => acc9
 		},
 	)
-	cap_step = Captures.capture_step(model.pending_capture, { shot: shot_done, rec: program_input.capture, settled: Captures.view_settled({ view: model.view, view_anim: model.view_anim, tick, trace_loading: model.trace_loading, ghost_loading: model.ghost_loading, reloading: model.reloading, map_loading: UpdateMap.map_unread(model.map_load) or (Captures.capture_is_pending(model.pending_capture) and !(Map.tiles_settled(model))) }) and Still.still_settled(model), tick })
+	cap_step = Captures.capture_step(model.pending_capture, { shot: shot_done, rec: program_input.capture, settled: Captures.view_settled({ view: model.view, view_anim: model.view_anim, tick, trace_loading: model.trace_loading, ghost_loading: model.ghost_loading, reloading: model.reloading, map_loading: UpdateMap.map_unread(model.map.load) or (Captures.capture_is_pending(model.pending_capture) and !(Map.tiles_settled(model))) }) and Still.still_settled(model), tick })
 	pending1 = cap_step.next
 	_ = match cap_step.act {
 		Nothing => {}
@@ -1466,7 +1467,7 @@ update! = |model0, program_input, io| {
 			curve_family: want_family,
 			curve_short: Curve.focus_short,
 			# the session the map's card is up for, named while a map mode shows it
-			map_id: Map.map_focus({ ..model, view: view2, map_card: map_card2 }),
+			map_id: Map.map_focus({ ..model, view: view2, map: { ..model.map, card: map_card2 } }),
 			# what the plan's weather column says for today, named while the
 			# plan view shows it
 			weather: (if (view2 == 4) Plan.weather_focus(model) else ""),
@@ -1566,15 +1567,15 @@ update! = |model0, program_input, io| {
 		picture_px = { w: pixels.w * dpi.x, h: pixels.h * dpi.y }
 		map_rt2 =
 			if !(Map.is_map(view2)) {
-				model.map_rt
+				model.map.rt
 			} else {
-				match model.map_rt {
-					Target(t) => if (t.w == picture_px.w and t.h == picture_px.h) model.map_rt else picture_rt!(picture_px, t.text)
-					Refused(r) => if (r.w == picture_px.w and r.h == picture_px.h) model.map_rt else picture_rt!(picture_px, NoText)
+				match model.map.rt {
+					Target(t) => if (t.w == picture_px.w and t.h == picture_px.h) model.map.rt else picture_rt!(picture_px, t.text)
+					Refused(r) => if (r.w == picture_px.w and r.h == picture_px.h) model.map.rt else picture_rt!(picture_px, NoText)
 					NoTarget => picture_rt!(picture_px, NoText)
 				}
 			}
-		map_fresh = match (model.map_rt, map_rt2) {
+		map_fresh = match (model.map.rt, map_rt2) {
 			(Target(a), Target(b)) => a.w != b.w or a.h != b.h
 			(_, Target(_)) => Bool.True
 			_ => Bool.False
@@ -1597,17 +1598,17 @@ update! = |model0, program_input, io| {
 				Task.spawn!(program_input, || source_task!(accs2))
 				Asking
 			} else {
-				model.map_source
+				model.map.source
 			}
 		# heat's texture and shader are built the first time heat shows and
 		# follow the window's pixels; a refusal is kept at its size
 		map_heat2 =
 			if view2 != 11 {
-				model.map_heat
+				model.map.heat
 			} else {
-				match model.map_heat {
-					Ready(h) => if (h.w == pixels.w and h.h == pixels.h) model.map_heat else build_map_heat!(pixels)
-					Unavailable(u) => if (u.w == pixels.w and u.h == pixels.h) model.map_heat else build_map_heat!(pixels)
+				match model.map.heat {
+					Ready(h) => if (h.w == pixels.w and h.h == pixels.h) model.map.heat else build_map_heat!(pixels)
+					Unavailable(u) => if (u.w == pixels.w and u.h == pixels.h) model.map.heat else build_map_heat!(pixels)
 					Unbuilt => build_map_heat!(pixels)
 				}
 			}
@@ -1633,7 +1634,7 @@ update! = |model0, program_input, io| {
 		used = !List.is_empty(d.events) or typing_used or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
 		last_active = if (used) tick else model.last_active
 		_ = Window.set_target_fps!(Capped(Frame.frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, set_ui: set_ui2, map: map2, map_speed: map_speed2, map_marks: map_marks2, map_tiles: tile_plan.slots, map_source: map_source2, map_planned: (if (planning) { cam: map_shown, tick } else model.map_planned), map_plan_due: model.map_plan_due and !planning, map_heat: map_heat2, map_play: map_play2, map_painted_view: (if (map_paint2) view2 else model.map_painted_view), map_load: (if (map_spawn) Loading else model.map_load), map_gen: map_gen2, map_cam: map_cam2, map_moved: map_moved2, map_drag: map_drag2, map_card: map_card2, map_rt: map_rt2, map_paint: map_paint2, map_painted: (if (map_paint2) map_shown else model.map_painted), lifts_off: lifts_off2, last_off: last_off2, bests_off: bests_off2, week_off: week_off2, health_off: health_off2, health: health2, health_due: Bool.False, health_gen: health_gen2, week_cursor: week_cursor3, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_laps: trace_laps2, trace_sets: trace_sets2, trace_hr: trace_hr2, trace_wbal: trace_wbal2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, publish: publish2, typing: typing2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
+		Ok({ ..model, set_ui: set_ui2, map: { ..model.map, data: map2, speed: map_speed2, marks: map_marks2, tiles: tile_plan.slots, source: map_source2, planned: (if (planning) { cam: map_shown, tick } else model.map.planned), plan_due: model.map.plan_due and !planning, heat: map_heat2, play: map_play2, painted_view: (if (map_paint2) view2 else model.map.painted_view), load: (if (map_spawn) Loading else model.map.load), gen: map_gen2, cam: map_cam2, moved: map_moved2, drag: map_drag2, card: map_card2, rt: map_rt2, paint: map_paint2, painted: (if (map_paint2) map_shown else model.map.painted) }, lifts_off: lifts_off2, last_off: last_off2, bests_off: bests_off2, week_off: week_off2, health_off: health_off2, health: health2, health_due: Bool.False, health_gen: health_gen2, week_cursor: week_cursor3, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), trace_zoom: trace_zoom2, trace_pan: trace_pan2, curve_days: want_days, curve_family: want_family, trace_sel: want_sel2, trace_refetch: Bool.False, trace_gen: trace_gen2, trace_loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace_loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, trace: trace2, segs: segs2m, trace_dur: trace_dur2, trace_day: trace_day2, trace_unit: trace_unit2, trace_splits: trace_splits2, trace_laps: trace_laps2, trace_sets: trace_sets2, trace_hr: trace_hr2, trace_wbal: trace_wbal2, layers: layers2, trace_sport: want_sport2, tick, view_anim, spine_idx, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, detail_day: detail_day2, detail: (if (detail_day2 != model.detail_day) [] else model.detail), mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, coach: coach2, pane: pane2, pane_save: pane_save2, publish: publish2, typing: typing2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b })
 	}
 }
 
@@ -1842,8 +1843,8 @@ overlay! = |model, frame| {
 # standing.
 paint_map! : Model, Draw.Frame => {}
 paint_map! = |model, frame|
-	if Map.is_map(model.view) and model.map_paint {
-		match model.map_rt {
+	if Map.is_map(model.view) and model.map.paint {
+		match model.map.rt {
 			Target(t) => {
 				_ = frame.with_render_texture!(
 					t.rt,
@@ -1856,13 +1857,13 @@ paint_map! = |model, frame|
 			}
 			_ => {}
 		}
-		match model.map_heat {
+		match model.map.heat {
 			Ready(h) if model.view == 11 => {
 				_ = frame.with_render_texture!(
 					h.rt,
 					|f| {
 						f.clear!(Color.transparent)
-						f.with_blend_mode!(AddColors, |g| g.with_camera!(zoomed(model.ui_scale), |k| Ok(Map.paint_heat!(model, model.map_painted, k))))
+						f.with_blend_mode!(AddColors, |g| g.with_camera!(zoomed(model.ui_scale), |k| Ok(Map.paint_heat!(model, model.map.painted, k))))
 					},
 				)
 				{}

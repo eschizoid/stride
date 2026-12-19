@@ -81,7 +81,7 @@ Still :: [].{
 			Starting => Bool.False
 			_ => Bool.True
 		}
-		!(m.still) or (doctor and coach and (m.view != 12 or UpdateMap.speed_ready(m.map_speed, m.tick)))
+		!(m.still) or (doctor and coach and (m.view != 12 or UpdateMap.speed_ready(m.map.speed, m.tick)))
 	}
 }
 
@@ -106,6 +106,6 @@ expect {
 	s = { ..m, still: Bool.True }
 	Still.still_settled(m) and !(Still.still_settled(s)) and Still.still_settled({ ..s, health: Unread("slow") })
 		and !(Still.still_settled({ ..s, health: Unread("slow"), coach: Starting }))
-		and !(Still.still_settled({ ..s, health: Unread("slow"), view: 12, map_speed: Unbuilt, tick: 9 }))
-		and Still.still_settled({ ..s, health: Unread("slow"), view: 12, map_speed: Built({ tick: 3, longest: 60.0 }), tick: 9 })
+		and !(Still.still_settled({ ..s, health: Unread("slow"), view: 12, map: { ..s.map, speed: Unbuilt }, tick: 9 }))
+		and Still.still_settled({ ..s, health: Unread("slow"), view: 12, map: { ..s.map, speed: Built({ tick: 3, longest: 60.0 }) }, tick: 9 })
 }
