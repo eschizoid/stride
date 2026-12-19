@@ -600,7 +600,10 @@ Curves :: [].{
 	# The hyperbolic fit over a ladder's rungs, from the qualifying ones alone,
 	# kept only when `usable` accepts its ceiling and capacity (the intercept
 	# and the slope: CP and W', or CS and D', by the rule in core Fit) and no
-	# qualifying best sits above its curve (core Fit.contradiction).
+	# best at any of its rungs sits above its curve (core Fit.contradiction).
+	# A best that does not qualify cannot place the curve, since it may be
+	# submaximal, but one held above the curve still outlasts the model's own
+	# prediction at its power, so it refutes the fit as a qualifying one does.
 	# `available` counts the rungs with a best, `qualified`
 	# those that qualify, and `over_dur_s` and `over` name the best a
 	# `contradicted` fit sits under and by how much (0 otherwise). `status`
@@ -635,7 +638,7 @@ Curves :: [].{
 					if !(usable(f.intercept, f.slope)) {
 						absent("implausible")
 					} else {
-						match Fit.contradiction(f.intercept, f.slope, pts) {
+						match Fit.contradiction(f.intercept, f.slope, List.map(avail, |r| { dur_s: r.dur_s, y: r.y })) {
 							Ok(c) => { ..absent("contradicted"), over_dur_s: c.dur_s, over: c.over }
 							Err(_) => { intercept: f.intercept, slope: f.slope, r2: f.r2, available: na, qualified: nq, status: "fitted", over_dur_s: 0.0, over: 0.0 }
 						}
@@ -657,6 +660,15 @@ Curves :: [].{
 		# rungs alone, leaving out the one that does not qualify
 		shaped = gated_fit([{ dur_s: 300.0, y: 316.6667, qualified: Bool.True }, { dur_s: 600.0, y: 150.0, qualified: Bool.False }, { dur_s: 1200.0, y: 266.6667, qualified: Bool.True }], |_, w| Fit.usable_power(w))
 		shaped.status == "fitted" and (shaped.intercept - 250.0).abs() < 0.1 and (shaped.slope - 20000.0).abs() < 1.0 and shaped.available == 3 and shaped.qualified == 2
+	}
+
+	expect {
+		# a 10-minute best that does not qualify cannot place the curve, but
+		# one held 5% above the curve its qualifying 5- and 20-minute bests
+		# give outlasts that curve's prediction, and refutes it
+		cp = |t| 250.0 + 20000.0 / t
+		above = gated_fit([{ dur_s: 300.0, y: cp(300.0), qualified: Bool.True }, { dur_s: 600.0, y: cp(600.0) * 1.05, qualified: Bool.False }, { dur_s: 1200.0, y: cp(1200.0), qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		above.status == "contradicted" and above.over_dur_s == 600.0 and above.qualified == 2 and above.intercept == 0.0
 	}
 
 	expect {
