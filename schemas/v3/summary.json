@@ -71,7 +71,8 @@
       "type": "number"
     },
     "form_tsb": {
-      "type": "number"
+      "type": "number",
+      "description": "Today's fitness minus today's fatigue, after today's training: it already carries today's sessions (ADR 0030)."
     },
     "form_state": {
       "type": "string",

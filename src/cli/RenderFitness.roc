@@ -138,7 +138,7 @@ RenderFitness :: [].{
 					# for — and now it SAYS so: a streak filling the window renders "N+"
 					# rather than a bare N that reads as a measurement
 					band = Render.band_days_phrase(Fitness.days_in_band(tsb_series, anchor))
-					"→ today: form ${Load.reading(today.tsb)}${trend} — ${Fitness.form_label(today.tsb)}${band}"
+					"→ today: ${Load.form_now(today.tsb)}${trend} —${Fitness.form_label(today.tsb)}${band}"
 				}
 				Err(_) => ""
 			}
@@ -174,6 +174,7 @@ RenderFitness :: [].{
 			)
 			legend =
 				\\one row per Mon-Sun week — is fitness (ctl) climbing? is weekly load steady or ramping?
+				\\form at end is after the week's last day of training
 				\\(use `stride load 14` or fewer days for the daily view)
 			"${table}\n\n${verdict}\n\n${legend}"
 		} else {
@@ -194,7 +195,7 @@ RenderFitness :: [].{
 				\\load:           training load the day added (power TSS, HR, or sRPE — see doctor)
 				\\fitness (ctl):  long-term base, 42d avg — want it climbing slowly
 				\\fatigue (atl):  short-term tiredness, 7d avg — spikes after big days, fades with rest
-				\\form (tsb):     fitness - fatigue (same day) — negative = fatigued,
+				\\form (tsb):     fitness - fatigue after the day's training — negative = fatigued,
 				\\                positive = fresh; a hard session drops it the same day
 			"${table}\n\n${verdict}\n\n${legend}"
 		}
@@ -652,7 +653,7 @@ RenderFitness :: [].{
 					# the tag is reconstructed from the pair the payload carries, the same way the
 					# trend clause is: JSON needs a number, the renderer needs to know whether
 					# that number is exact or a floor
-					"  → form ${Load.reading(s.form_tsb)}${Render.form_trend_phrase(s.form_tsb, if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Fitness.form_label(s.form_tsb)}${Render.band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
+					"  → ${Load.form_now(s.form_tsb)}${Render.form_trend_phrase(s.form_tsb, if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Fitness.form_label(s.form_tsb)}${Render.band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
 					# Numbers, no verdict: the usual sustainable band is the coach's
 					# knowledge, not the engine's. Signed, because a taper reads negative
 					# and clamping that to 0 would hide a deliberate unload. Each number
@@ -1078,7 +1079,7 @@ expect {
 		and Str.contains(out, "fitness ramp: +4.0 in the last 7 days")
 		and Str.contains(out, "-1.0 a week averaged in the last 28 days")
 		# the verdict carries the trend, not just the band
-		and Str.contains(out, "form 10.0, up 5.0 from a week ago")
+		and Str.contains(out, "form 10.0 after today's training, up 5.0 from a week ago")
 		# the label NAMES the state and no longer prescribes, and the streak says
 		# how long it has held — the thing a band label cannot express
 		and Str.contains(out, "fresh, 16 days in this band")
@@ -1139,7 +1140,7 @@ expect {
 		zones_estimate: ZoneSource.none,
 	}
 	out = RenderFitness.summary_screen(Metric, s)
-	Str.contains(out, "form 10.0 —") and !(Str.contains(out, "week ago"))
+	Str.contains(out, "form 10.0 after today's training —") and !(Str.contains(out, "week ago"))
 }
 
 # Missing detailed data is unavailable, never a false zero or a bogus Z5 warning.

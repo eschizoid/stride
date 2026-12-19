@@ -49,7 +49,8 @@ from the same TSB the teal line ends on).
 ## What the form board shows
 
 Big-number tiles carry the artifact's reading aids: fitness, fatigue and form
-with their one-line meanings, plus an event slot that counts down to the next
+with their one-line meanings, form's saying it is read after the day's load
+(ADR 0030), plus an event slot that counts down to the next
 event, says "ridden" for up to a week after one, and names the add command
 when none is planned. A long event name wraps to two lines rather than
 losing its end. Under the countdown the slot carries the projection. With an

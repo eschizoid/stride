@@ -27,7 +27,8 @@
         "type": "string"
       },
       "tsb": {
-        "type": "number"
+        "type": "number",
+        "description": "The day's fitness minus its fatigue, after that day's training (ADR 0030)."
       },
       "tss": {
         "type": "number"

@@ -326,7 +326,7 @@ ReportReview :: [].{
 			} else {
 				"intensity  - (no zone data in the week)"
 			}
-		fit = |f| if (f.known) "fitness ${Load.reading(f.ctl)} fatigue ${Load.reading(f.atl)} form ${Load.reading(f.tsb)} (${f.day})" else "not on record"
+		fit = |f| if (f.known) "fitness ${Load.reading(f.ctl)} fatigue ${Load.reading(f.atl)} form ${Load.reading(f.tsb)} (${f.day}, ${Load.after_that_day})" else "not on record"
 		lines = List.join([
 			[head, "", "sessions"],
 			if (List.is_empty(session_lines)) ["  none planned"] else session_lines,
