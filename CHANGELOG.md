@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.33.0](https://github.com/eschizoid/stride/compare/v0.32.0...v0.33.0) (2026-12-19)
+
+
+### Features
+
+* a rating given on Strava's save screen scores the session ([a96c9f7](https://github.com/eschizoid/stride/commit/a96c9f799aed2696fb6f6f72a92921be2a7899c4))
+* a session with no signal scores from the athlete's own median for its sport, swims and runs included ([49a0d91](https://github.com/eschizoid/stride/commit/49a0d910cc4305ff8343fa90d5cefcf3c22bf164))
+* doctor compares each load rung with power or pace on sessions that carry both ([f93e874](https://github.com/eschizoid/stride/commit/f93e87476bedb43c3f2089ea1c3ac03676cbdd16))
+* every curve is keyed by sport and setting, and treadmill runs and open-water swims keep their own pace ([332ea53](https://github.com/eschizoid/stride/commit/332ea537dca63bdfe35f84ddab467ef523aef75f))
+* every surface that shows fitness near a seeded start labels it ([7fb24ce](https://github.com/eschizoid/stride/commit/7fb24cecdcf71cc60a4163357c8cd4015537f304))
+* **viz:** a settings view changes stride's settings through the engine, and every icon is Lucide's ([017d92b](https://github.com/eschizoid/stride/commit/017d92bb4d983ba8a908b71270c21034069e9378))
+* **viz:** narrow windows reflow the lead, chart and bests, and the bests note is a status line with bullets ([e1f24ce](https://github.com/eschizoid/stride/commit/e1f24ce715b59b6529b51a5a9d9b83ca63970e47))
+* **viz:** the coach button wears Lucide's whistle ([8d91d0d](https://github.com/eschizoid/stride/commit/8d91d0d8d65a759d22bcb02e60635043c122d1fc))
+* **viz:** the coach panel talks to its helper over one TCP connection ([f7840b2](https://github.com/eschizoid/stride/commit/f7840b244fe1a2be3f9429d6e386a4aae6189a4e))
+* **viz:** the window runs on roc-ray 0.15.0-rc.1, and Windows records WebM like every system ([ee0f697](https://github.com/eschizoid/stride/commit/ee0f697995ec437d2aa1d26a15b644f7e02600d4))
+* W′ balance only from a usable critical-power fit, drawn as a layer on the session trace ([a7ea4f0](https://github.com/eschizoid/stride/commit/a7ea4f0e10c715d19bb883c2d5a86d77481e533f))
+
+
+### Bug Fixes
+
+* a history that opens mid-training starts fitness and fatigue from its first weeks' load, not from zero ([0eb9714](https://github.com/eschizoid/stride/commit/0eb9714ec46a87b77cc3c7f3d6bdd823f124cfcf))
+* doctor says why each session is unscored, why efficiency and durability are missing, and what scored an unrated lift ([f539974](https://github.com/eschizoid/stride/commit/f5399744353df858e63d23d1ebf48220f02d0745))
+* the installer and its CI check retry a download that stalls or drops ([e3bb89d](https://github.com/eschizoid/stride/commit/e3bb89d4cc4989b64beee567f9316f9a3e2540f4))
+* the window counts every session's hours, opens the power tab on a sport the athlete trains, reads easy-only bests as easy efforts and shows doctor's work share, and doctor prints ride lines only for an athlete who rides ([7964b6f](https://github.com/eschizoid/stride/commit/7964b6fb945b3548745df36f045e737a4467fa40))
+* the Windows installer upgrades a running Stride and an administrator's install without full access ([3afb664](https://github.com/eschizoid/stride/commit/3afb664330bfea89a03f77bd0ff526b0526ce18d))
+* **viz:** the career threshold's best label keeps off its other labels at narrow widths ([1334b3e](https://github.com/eschizoid/stride/commit/1334b3e2748c5bead0d2eb0b807db8f50340d569))
+* **viz:** the career view names each sport in a legend that wraps to its width ([5048d0d](https://github.com/eschizoid/stride/commit/5048d0d7ec109a76f93e3c8dc7129f096dd09f07))
+* **viz:** the coach panel lets its agent write the stride folder, so the coach can open the database without full access ([fc1fe11](https://github.com/eschizoid/stride/commit/fc1fe111622a83f0a93e224a31eef6eb4c6360de))
+* **viz:** the coach panel stays connected while the window is idle, and restarts its helper when it is lost ([7ec7dd2](https://github.com/eschizoid/stride/commit/7ec7dd2e9a7d11aee4c1063bbfe9ba571ef45c8b))
+* **viz:** the coach pill shows the agent's state in colour, and in words when it stopped ([440d1a7](https://github.com/eschizoid/stride/commit/440d1a73d9357899f59eb59d76f478d101ae248d))
+* **viz:** the power view never draws one curve's bests under another curve's name while a switch loads ([e38eb4e](https://github.com/eschizoid/stride/commit/e38eb4e57a32de7c97bba7b510cd3bd8c2c26dee))
+* **viz:** the W′ note draws as the bests note does, values and commands in mono ([5167b86](https://github.com/eschizoid/stride/commit/5167b8602eb8dd9ce7c79e10e4870c3c898b9c51))
+* **viz:** V records instead of ending the window on Windows, and S and V say on screen what they saved ([a318ef1](https://github.com/eschizoid/stride/commit/a318ef16e0c45ef14d13559e149ee75555023ca1))
+
 ## [0.32.0](https://github.com/eschizoid/stride/compare/v0.31.0...v0.32.0) (2026-12-13)
 
 
