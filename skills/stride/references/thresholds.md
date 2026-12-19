@@ -41,16 +41,17 @@ Z3 ceiling, so an easy warm-up 400 never pairs with hard 200s. Two swims must ho
 are hard, not all-out: a 400 m short of all-out pulls the derived CSS down and a
 200 m short of it pulls it up, so treat it as an estimate and prefer a test. Strava
 records every swim as `Swim`, so pool and open-water swims share one CSS there. A
-swim with no heart rate sets no derived CSS: only a `css` test does. A swim left
-unscored for want of one says so: `activity`'s `unscored_reason` is `no_css` (else
-`""` when scored, `not_analyzed`, `no_threshold_pace`, `too_few_measured` or `no_signal`), and `doctor`'s
-`swims_without_css` counts them. A run is the same: with no heart rate its window
-sets a threshold pace only when its fastest 20 minutes stand about 1.2 times above a
-quarter of its runs, so a strapless runner of easy runs has none, and a run without
-one and without heart rate, a rating or relative effort is unscored
-(`unscored_reason: no_threshold_pace`, counted by `doctor`'s `runs_without_threshold`).
-Its pace is never scored against an invented threshold; ask the athlete to rate it,
-`stride rate <id> <1-10>`, which scores it on session-RPE.
+swim with no heart rate sets no derived CSS: only a `css` test does. A run is the
+same: with no heart rate its window sets a threshold pace only when its fastest 20
+minutes stand about 1.2 times above a quarter of its runs, so a strapless runner of
+easy runs has none. A swim or a run without a threshold pace and without heart rate,
+a rating or relative effort is never scored against an invented threshold: it fills
+from the athlete's own median load per hour for its sport (`load_model: imputed`),
+an estimate, once 5 measured sessions of its sport started in the 90 days before it,
+and with fewer it is unscored (`activity`'s `unscored_reason: too_few_measured`,
+counted by `doctor`'s `swims_without_css` and `runs_without_threshold`). Either way
+ask the athlete to rate it, `stride rate <id> <1-10>`, which scores it on
+session-RPE, or to set the threshold pace with a hard effort or a test.
 
 Where to read today's threshold: rides in `summary.ftp` (`estimated_ftp_w`, with
 `derived_ftp_w`, `best_20min_w_60d` and `source`); any power family in

@@ -276,20 +276,39 @@ ReportHealth :: [].{
 		capped_r = Strava.capped_routes!(path)?
 		pending_l = Strava.pending_laps!(path)?
 		capped_l = Strava.capped_laps!(path)?
-		# swims left unscored for want of a threshold pace (Thresholds.unscored_reason_sql)
+		# swims and runs left unscored with a distance and no threshold pace
+		# (Thresholds.unscored_reason_sql): the fill had too few measured
+		# sessions of their sport to score them from, or could not read them
+		why_sql = Thresholds.unscored_reason_sql("a", "m")
+		no_pace_threshold = |fam, own|
+			"SELECT COUNT(*) AS n FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE ${why_sql} IN ('${Thresholds.unscored_too_few_measured}', '${own}') AND a.sport_family = '${Sports.canonical(fam)}' AND COALESCE(a.distance, 0) > 0 AND COALESCE(m.threshold_pace_used, 0) = 0"
 		no_css = Sql.query!({
 			path: Path.utf8(path),
-			query: "SELECT COUNT(*) AS n FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE ${Thresholds.unscored_reason_sql("a", "m")} = '${Thresholds.unscored_no_css}'",
+			query: no_pace_threshold("Swim", Thresholds.unscored_no_css),
 			bindings: [],
 			row: Sql.i64("n"),
 		})?
-		# runs left unscored for want of a threshold pace and anything else the
-		# ladder reads (Thresholds.unscored_reason_sql), which a rating scores
 		no_threshold = Sql.query!({
 			path: Path.utf8(path),
-			query: "SELECT COUNT(*) AS n FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE ${Thresholds.unscored_reason_sql("a", "m")} = '${Thresholds.unscored_no_threshold_pace}'",
+			query: no_pace_threshold("Run", Thresholds.unscored_no_threshold_pace),
 			bindings: [],
 			row: Sql.i64("n"),
+		})?
+		# the sessions the fill estimated (Scoring.fill_load), by sport type,
+		# for SCORING's estimated item
+		imputed = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, COUNT(*) AS n
+				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
+				\\WHERE m.load_model = :imputed
+				\\GROUP BY a.sport_type ORDER BY n DESC, a.sport_type
+			,
+			bindings: [{ name: ":imputed", value: String(Scoring.imputed_load_model) }],
+			rows: |cols| |stmt| {
+				sport = Sql.str("sport")(cols)(stmt)?
+				n = Sql.i64("n")(cols)(stmt)?
+				Ok({ sport, n })
+			},
 		})?
 		# every session with no load, by its sport type and why
 		# (Thresholds.unscored_reason_sql), for SCORING's items; a session
@@ -555,6 +574,7 @@ ReportHealth :: [].{
 			conf_low: conf.lo,
 			conf_none: conf.non,
 			unscored,
+			imputed,
 			hr_missing_streak: hr_missing_streak.to_i64_wrap(),
 			pending_streams: pending,
 			pending_routes: pending_r,
@@ -727,18 +747,18 @@ ReportHealth :: [].{
 						["  swims whose laps would not decode after ${(Strava.stream_attempt_cap).to_str()} or more fetches: ${(p.laps_retry_capped).to_str()} — their rests are read from their streams; `stride sync --all` fetches the laps again"]
 					else
 						[]
-				# swims unscored for want of a threshold pace, named with what sets one, as
-				# rides on estimated power are named above
+				# swims unscored for want of a threshold pace, named with what scores
+				# them meanwhile and what sets one
 				no_css_line =
 					if (p.swims_without_css > 0)
-						["  swims unscored for want of a threshold pace (critical swim speed): ${(p.swims_without_css).to_str()} — ${Sports.css_how} (`stride test <id> css` marks one), then `stride analyze`"]
+						["  swims unscored for want of a threshold pace (critical swim speed), of heart rate and of ${Scoring.fill_min_sessions.to_str()} measured swims before each to fill from: ${(p.swims_without_css).to_str()} — ${Health.rating_how} scores one from your rating; ${Sports.css_how} (`stride test <id> css` marks one), then `stride analyze`"]
 					else
 						[]
 				# runs unscored for want of a threshold pace, named with what scores
 				# them meanwhile and what sets one
 				no_threshold_line =
 					if (p.runs_without_threshold > 0)
-						["  runs unscored for want of a threshold pace (no hard effort in their 60 days) and of heart rate: ${(p.runs_without_threshold).to_str()} — ${Health.rating_how} scores one from your rating; a hard 20 minutes or `stride test <id> 5k` sets the threshold"]
+						["  runs unscored for want of a threshold pace (no hard effort in their 60 days), of heart rate and of ${Scoring.fill_min_sessions.to_str()} measured runs before each to fill from: ${(p.runs_without_threshold).to_str()} — ${Health.rating_how} scores one from your rating; ${Sports.run_threshold_how}"]
 					else
 						[]
 				# silent when no set is shared, like the fault lines above. Zones of a

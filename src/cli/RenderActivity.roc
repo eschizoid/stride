@@ -658,7 +658,7 @@ RenderActivity :: [].{
 		if (reason == "not_analyzed") "not analyzed yet"
 		else if (reason == "no_css") "no heart rate or rating, and no threshold pace (critical swim speed) for its pace"
 		else if (reason == "no_threshold_pace") "no heart rate or rating, and no threshold pace for its pace, since its 60 days hold no hard effort"
-		else if (reason == "too_few_measured") "no power, heart rate or rating, and fewer than ${Scoring.fill_min_sessions.to_str()} measured ${Sports.plain_name(sport)} sessions in the ${Scoring.fill_window_days.to_str()} days before it to fill its load from"
+		else if (reason == "too_few_measured") "no power, heart rate or rating${if (Str.is_empty(Sports.pace_threshold_how([sport]))) "" else ", no threshold pace"}, and fewer than ${Scoring.fill_min_sessions.to_str()} measured ${Sports.plain_name(sport)} sessions in the ${Scoring.fill_window_days.to_str()} days before it to fill its load from"
 		else if (List.contains(Sports.strength_like, sport)) "no heart rate and no rating"
 		else "no heart rate or rating, and no threshold for its power or pace"
 
@@ -669,6 +669,33 @@ RenderActivity :: [].{
 	unscored_fix : Str, Str -> Str
 	unscored_fix = |reason, id|
 		if (reason == "not_analyzed") "`stride analyze` scores it" else "a rating on Strava's save screen or `stride rate ${id} <1-10>` scores it from your rating"
+
+	# unscored_fix, and for a swim or a run the fill had too few measured
+	# sessions to score, the threshold pace that would score its pace
+	unscored_fix_for : Str, Str, Str -> Str
+	unscored_fix_for = |reason, sport, id| {
+		paced = Sports.pace_threshold_how([sport])
+		if (reason == "too_few_measured" and !(Str.is_empty(paced))) "${unscored_fix(reason, id)}; ${Str.replace_each(paced, "<id>", id)}" else unscored_fix(reason, id)
+	}
+
+	# What scores a session of `sport` the fill estimated (Scoring.fill_load)
+	# from the session itself: the athlete's rating of it, or for a swim or a
+	# run the threshold pace its pace would score against. `id` is its
+	# activity id or a placeholder.
+	imputed_fix : Str, Str -> Str
+	imputed_fix = |sport, id| {
+		paced = Sports.pace_threshold_how([sport])
+		"a rating on Strava's save screen or `stride rate ${id} <1-10>` scores it from your rating${if (Str.is_empty(paced)) "" else "; ${Str.replace_each(paced, "<id>", id)}"}"
+	}
+
+	# What a session the fill estimated says under its load: the load is the
+	# athlete's median for the sport, an estimate, and what scores the
+	# session itself instead (imputed_fix).
+	imputed_note : Str, Str -> Str
+	imputed_note = |sport, id| {
+		paced = !(Str.is_empty(Sports.pace_threshold_how([sport])))
+		"estimated: no power, heart rate, rating or relative effort${if (paced) " and no threshold pace" else ""}, so its load is your median load per hour for ${Sports.plain_name(sport)} over the ${Scoring.fill_window_days.to_str()} days before it; ${imputed_fix(sport, id)}"
+	}
 
 	# ── compare command screen ──────────────────────────────────────────
 	# this rolling window vs the prior one, metric by metric, with a signed delta
@@ -1006,6 +1033,23 @@ expect RenderActivity.unscored_why("no_signal", "WeightTraining") == "no heart r
 	and RenderActivity.unscored_why("too_few_measured", "Walk") == "no power, heart rate or rating, and fewer than 5 measured walking sessions in the 90 days before it to fill its load from"
 	and RenderActivity.unscored_fix("no_signal", "42") == "a rating on Strava's save screen or `stride rate 42 <1-10>` scores it from your rating"
 	and RenderActivity.unscored_fix("not_analyzed", "42") == "`stride analyze` scores it"
+	and RenderActivity.unscored_why("too_few_measured", "Swim") == "no power, heart rate or rating, no threshold pace, and fewer than 5 measured swimming sessions in the 90 days before it to fill its load from"
+	and RenderActivity.unscored_fix_for("too_few_measured", "Swim", "42") == "a rating on Strava's save screen or `stride rate 42 <1-10>` scores it from your rating; for a swim, ${Sports.css_how}: `stride test 42 css`"
+	and RenderActivity.unscored_fix_for("too_few_measured", "Walk", "42") == RenderActivity.unscored_fix("too_few_measured", "42")
+	and RenderActivity.unscored_fix_for("no_signal", "Run", "42") == RenderActivity.unscored_fix("no_signal", "42")
+
+# a session the fill estimated says its load is an estimate, names the
+# rating that scores it instead, and for a swim or a run the threshold
+# pace with its own id; a walk names no threshold
+expect {
+	swim = RenderActivity.imputed_note("Swim", "42")
+	walk = RenderActivity.imputed_note("Walk", "7")
+	Str.starts_with(swim, "estimated: no power, heart rate, rating or relative effort and no threshold pace, so its load is your median load per hour for swimming over the 90 days before it")
+		and Str.contains(swim, "`stride rate 42 <1-10>`")
+		and Str.contains(swim, "`stride test 42 css`")
+		and Str.contains(RenderActivity.imputed_note("Run", "9"), "`stride test 9 5k`")
+		and walk == "estimated: no power, heart rate, rating or relative effort, so its load is your median load per hour for walking over the 90 days before it; a rating on Strava's save screen or `stride rate 7 <1-10>` scores it from your rating"
+}
 
 # ── interval structure rendering ────────────────────────────────────
 

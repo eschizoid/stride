@@ -474,13 +474,22 @@ RenderFitness :: [].{
 		else if (tss < 0.5) "unscored"
 		else "${Render.fmt0(tss)} load, ${unscored_n.to_str()} unscored"
 
+	# load_cell with the sessions the fill estimated (Scoring.fill_load)
+	# counted beside it, so a load that is partly the athlete's median reads
+	# as partly estimated
+	estimated_load_cell : F64, I64, I64 -> Str
+	estimated_load_cell = |tss, unscored_n, imputed_n|
+		if (imputed_n == 0) load_cell(tss, unscored_n) else "${load_cell(tss, unscored_n)}, ${imputed_n.to_str()} estimated"
+
 	# One sport's lines in summary's sport mix: its sessions, time, distance
 	# where it records one and load, then, when some of its sessions carry
-	# no load, why and what scores one.
+	# no load, why and what scores one, and when the fill estimated some,
+	# that they are estimates and what scores one from the session itself.
 	sport_mix_lines = |units, name, row| {
-		head = "    ${name}: ${I64.to_str(row.sessions)} sessions · ${Fmt.hours_tenths(row.moving_time)}h · ${dist_cell(units, row.distance_m)}${load_cell(row.tss, row.unscored_sessions)}"
-		if (row.unscored_sessions == 0) [head]
-		else [head, "      unscored: ${RenderActivity.unscored_why(row.unscored_reason, row.sport)}; ${RenderActivity.unscored_fix(row.unscored_reason, "<id>")}"]
+		head = "    ${name}: ${I64.to_str(row.sessions)} sessions · ${Fmt.hours_tenths(row.moving_time)}h · ${dist_cell(units, row.distance_m)}${estimated_load_cell(row.tss, row.unscored_sessions, row.imputed_sessions)}"
+		unscored = if (row.unscored_sessions == 0) [] else ["      unscored: ${RenderActivity.unscored_why(row.unscored_reason, row.sport)}; ${RenderActivity.unscored_fix_for(row.unscored_reason, row.sport, "<id>")}"]
+		estimated = if (row.imputed_sessions == 0) [] else ["      estimated: ${row.imputed_sessions.to_str()} at your median load per hour for ${name}, with no power, heart rate, rating or relative effort of their own; ${RenderActivity.imputed_fix(row.sport, "<id>")}"]
+		List.join([[head], unscored, estimated])
 	}
 
 	# Fitness by sport, and beside it the sports trained in the 28 days that
@@ -599,9 +608,9 @@ RenderFitness :: [].{
 			}
 		last7_line =
 			if (s.last_7d.intensity_streams > 0 and s.last_7d.polarization_known)
-				"  last 7 days: ${I64.to_str(s.last_7d.sessions)} sessions · ${Fmt.hours_tenths(s.last_7d.moving_time)}h · ${dist_cell(units, s.last_7d.distance_m)}${load_cell(s.last_7d.tss, s.last_7d.unscored_sessions)} — ${I64.to_str(s.last_7d.easy_pct)}% easy / ${I64.to_str(s.last_7d.moderate_pct)}% moderate / ${I64.to_str(s.last_7d.hard_pct)}% hard"
+				"  last 7 days: ${I64.to_str(s.last_7d.sessions)} sessions · ${Fmt.hours_tenths(s.last_7d.moving_time)}h · ${dist_cell(units, s.last_7d.distance_m)}${estimated_load_cell(s.last_7d.tss, s.last_7d.unscored_sessions, s.last_7d.imputed_sessions)} — ${I64.to_str(s.last_7d.easy_pct)}% easy / ${I64.to_str(s.last_7d.moderate_pct)}% moderate / ${I64.to_str(s.last_7d.hard_pct)}% hard"
 			else
-				"  last 7 days: ${I64.to_str(s.last_7d.sessions)} sessions · ${Fmt.hours_tenths(s.last_7d.moving_time)}h · ${dist_cell(units, s.last_7d.distance_m)}${load_cell(s.last_7d.tss, s.last_7d.unscored_sessions)} — intensity unavailable"
+				"  last 7 days: ${I64.to_str(s.last_7d.sessions)} sessions · ${Fmt.hours_tenths(s.last_7d.moving_time)}h · ${dist_cell(units, s.last_7d.distance_m)}${estimated_load_cell(s.last_7d.tss, s.last_7d.unscored_sessions, s.last_7d.imputed_sessions)} — intensity unavailable"
 		last_hard_str =
 			if (s.last_hard_session_date != "") s.last_hard_session_date
 			else if (z.intensity_streams == 0) "unavailable (no detailed streams)"
@@ -610,7 +619,7 @@ RenderFitness :: [].{
 			if (List.is_empty(s.sports_28d)) []
 			else List.concat(
 				["", "  sport mix (28d):"],
-				List.join(List.map(Render.by_plain_name(s.sports_28d, |sp| sp.sport, |a, b| { ..a, sessions: a.sessions + b.sessions, moving_time: a.moving_time + b.moving_time, distance_m: a.distance_m + b.distance_m, tss: a.tss + b.tss, unscored_sessions: a.unscored_sessions + b.unscored_sessions }), |e| sport_mix_lines(units, e.name, e.row))),
+				List.join(List.map(Render.by_plain_name(s.sports_28d, |sp| sp.sport, |a, b| { ..a, sessions: a.sessions + b.sessions, moving_time: a.moving_time + b.moving_time, distance_m: a.distance_m + b.distance_m, tss: a.tss + b.tss, unscored_sessions: a.unscored_sessions + b.unscored_sessions, imputed_sessions: a.imputed_sessions + b.imputed_sessions }), |e| sport_mix_lines(units, e.name, e.row))),
 			)
 		# the lead: the week, the next planned session, each absent threshold
 		# with why and what sets it, and, while no threshold is set, what easy
@@ -662,7 +671,7 @@ RenderFitness :: [].{
 					"",
 					"  last 28 days:",
 					"    ${I64.to_str(z.sessions)} sessions · ${Fmt.hours_tenths(z.moving_time)}h · ${Render.fmt1(Render.dist_value(units, z.distance_m))} ${Render.dist_unit(units)}",
-					"    training load: ${Render.fmt0(z.tss)}${if (z.unscored_sessions > 0) " from the scored sessions, ${z.unscored_sessions.to_str()} unscored" else ""} (${I64.to_str(z.measured_pct)}% measured by power or pace — rest estimated from HR/RPE; see doctor)${if (unthresholded) "; sessions with power or pace but no threshold score by heart rate" else ""}",
+					"    training load: ${Render.fmt0(z.tss)}${if (z.unscored_sessions > 0) " from the scored sessions, ${z.unscored_sessions.to_str()} unscored" else ""}${if (z.imputed_sessions > 0) ", ${Render.fmt0(z.imputed_tss)} of it estimated at your median for the sport on ${z.imputed_sessions.to_str()} ${if (z.imputed_sessions == 1) "session" else "sessions"} with no power, heart rate, rating or relative effort (sport mix below)" else ""} (${I64.to_str(z.measured_pct)}% measured by power or pace — rest estimated from HR/RPE; see doctor)${if (unthresholded) "; sessions with power or pace but no threshold score by heart rate, a rating or your median for the sport" else ""}",
 				],
 				# tier line: descriptive provenance for the load number above
 				# it — high = measured power OR distance-measured pace, medium = HR/RPE,
@@ -1042,13 +1051,13 @@ expect {
 		load_days: 400,
 		ctl_warming_up: False,
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
-		last_28d: { polarization_known: Bool.True, tss: 100.0, z1_s: 600.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 100.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 4.I64, intensity_streams: 4.I64, unscored_sessions: 0.I64, load_coverage: { high_pct: 100.I64, medium_pct: 0.I64, low_pct: 0.I64, known: True } },
-		last_7d: { polarization_known: Bool.True, tss: 50.0, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 2.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64 },
+		last_28d: { polarization_known: Bool.True, tss: 100.0, z1_s: 600.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 100.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 4.I64, intensity_streams: 4.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { high_pct: 100.I64, medium_pct: 0.I64, low_pct: 0.I64, known: True } },
+		last_7d: { polarization_known: Bool.True, tss: 50.0, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 2.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
 		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
 		hard_days: { d14: 1.I64, d28: 2.I64, spacing_median_days_28d: 3.I64, spacing_known: True, days_since_last: 0.I64, days_since_known: True },
 		pending_sessions: 2.I64,
-		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason: "" }],
+		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason: "", imputed_sessions: 0.I64 }],
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],
@@ -1063,6 +1072,7 @@ expect {
 	part = RenderFitness.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run", "Swim"], all: Bool.False, words: "an age formula", partial: Bool.False } })
 	no_hr = RenderFitness.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run"], all: Bool.True, words: "an age formula", partial: Bool.False }, last_28d: { ..s.last_28d, hr_streams: 0 } })
 	upper = RenderFitness.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run"], all: Bool.True, words: "an age formula", partial: Bool.True } })
+	est = RenderFitness.summary_screen(Metric, { ..s, last_28d: { ..s.last_28d, imputed_sessions: 3, imputed_tss: 42.0 }, last_7d: { ..s.last_7d, imputed_sessions: 1 }, sports_28d: [{ sport: "Swim", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 3000.0, unscored_sessions: 0.I64, unscored_reason: "", imputed_sessions: 3.I64 }] })
 	Str.contains(out, "stride report") and Str.contains(out, "zone gap") and Str.contains(out, "none on record")
 		# a build and an unload each keep their sign in the same line
 		and Str.contains(out, "fitness ramp: +4.0 in the last 7 days")
@@ -1086,6 +1096,12 @@ expect {
 		and !(Str.contains(no_hr, "easy/moderate boundary"))
 		# zones 3 and 4 set by hand over a zone 2 from the formula name the top of zone 2
 		and Str.contains(upper, "\n    easy/moderate boundary: estimated, your zone 2 ceiling comes from an age formula, not a test\n")
+		# a load partly at the athlete's median says how much, on how many
+		# sessions, and for each sport what scores one from the session itself
+		and Str.contains(est, "training load: 100, 42 of it estimated at your median for the sport on 3 sessions with no power, heart rate, rating or relative effort (sport mix below)")
+		and Str.contains(est, "\n    swimming: 4 sessions · 2.0h · 3.0 km · 100 load, 3 estimated\n      estimated: 3 at your median load per hour for swimming, with no power, heart rate, rating or relative effort of their own; a rating on Strava's save screen or `stride rate <id> <1-10>` scores it from your rating; for a swim, ")
+		and Str.contains(est, "50 load, 1 estimated")
+		and !(Str.contains(out, "estimated at your median"))
 }
 
 # too little history says nothing about the trend rather than claiming form is level.
@@ -1107,13 +1123,13 @@ expect {
 		load_days: 400,
 		ctl_warming_up: False,
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
-		last_28d: { polarization_known: Bool.True, tss: 100.0, z1_s: 600.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 100.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 4.I64, intensity_streams: 4.I64, unscored_sessions: 0.I64, load_coverage: { high_pct: 100.I64, medium_pct: 0.I64, low_pct: 0.I64, known: True } },
-		last_7d: { polarization_known: Bool.True, tss: 50.0, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 2.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64 },
+		last_28d: { polarization_known: Bool.True, tss: 100.0, z1_s: 600.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 100.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 4.I64, intensity_streams: 4.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { high_pct: 100.I64, medium_pct: 0.I64, low_pct: 0.I64, known: True } },
+		last_7d: { polarization_known: Bool.True, tss: 50.0, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 2.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
 		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
 		hard_days: { d14: 1.I64, d28: 2.I64, spacing_median_days_28d: 3.I64, spacing_known: True, days_since_last: 0.I64, days_since_known: True },
 		pending_sessions: 2.I64,
-		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason: "" }],
+		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason: "", imputed_sessions: 0.I64 }],
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],
@@ -1143,13 +1159,13 @@ expect {
 		load_days: 400,
 		ctl_warming_up: False,
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
-		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
-		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64 },
+		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
+		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
 		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
 		hard_days: { d14: 0.I64, d28: 0.I64, spacing_median_days_28d: 0.I64, spacing_known: False, days_since_last: 0.I64, days_since_known: False },
 		pending_sessions: 0.I64,
-		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason: "" }],
+		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason: "", imputed_sessions: 0.I64 }],
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],
@@ -1180,13 +1196,13 @@ expect {
 		load_days: 400,
 		ctl_warming_up: False,
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
-		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
-		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64 },
+		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
+		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
 		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
 		hard_days: { d14: 0.I64, d28: 0.I64, spacing_median_days_28d: 0.I64, spacing_known: False, days_since_last: 0.I64, days_since_known: False },
 		pending_sessions: 0.I64,
-		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason: "" }],
+		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason: "", imputed_sessions: 0.I64 }],
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],
@@ -1219,13 +1235,13 @@ expect {
 		load_days: 400,
 		ctl_warming_up: False,
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
-		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
-		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64 },
+		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
+		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
 		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
 		hard_days: { d14: 0.I64, d28: 0.I64, spacing_median_days_28d: 0.I64, spacing_known: False, days_since_last: 0.I64, days_since_known: False },
 		pending_sessions: 0.I64,
-		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason: "" }],
+		sports_28d: [{ sport: "Run", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason: "", imputed_sessions: 0.I64 }],
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
 		thresholds: [],

@@ -529,7 +529,9 @@ ReportSessions :: [].{
 					scale_str = if (a.erg_scale_known and a.load_model == Scoring.erg_load_model) " · pace read as watts × ${Render.fmt2(a.erg_scale)}, your erg's own scale" else ""
 					Stdout.line!("load   ${load_str}${np_str}${scale_str}")?
 					# an unscored session's reason and what scores it, on its own line
-					(if (Scoring.unscored(a.load_model) and a.unscored_reason != Thresholds.unscored_no_css and a.unscored_reason != Thresholds.unscored_no_threshold_pace) Stdout.line!("       ${RenderActivity.unscored_why(a.unscored_reason, a.sport)}; ${RenderActivity.unscored_fix(a.unscored_reason, a.id.to_str())}") else Ok({}))?
+					(if (Scoring.unscored(a.load_model) and a.unscored_reason != Thresholds.unscored_no_css and a.unscored_reason != Thresholds.unscored_no_threshold_pace) Stdout.line!("       ${RenderActivity.unscored_why(a.unscored_reason, a.sport)}; ${RenderActivity.unscored_fix_for(a.unscored_reason, a.sport, a.id.to_str())}") else Ok({}))?
+					# a load the fill estimated says so, and what scores the session instead
+					(if (a.load_model == Scoring.imputed_load_model) Stdout.line!("       ${RenderActivity.imputed_note(a.sport, a.id.to_str())}") else Ok({}))?
 					# zone times are a reading only with a heart-rate stream: without one
 					# the row says so and what records one, never five zeros
 					hr_text = RenderActivity.no_hr_stream_text(a.hr_known, a.avg_hr)

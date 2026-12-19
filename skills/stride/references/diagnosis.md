@@ -17,16 +17,20 @@ the reason means.
      effort, the athlete's own median (`imputed`), scaled heart rate (`calibrated_hr`) or
      an erg's watts read on another scale (`erg_unverified`); none is
      unscored. `zero_load` counts every analyzed session with a load of 0, unscored
-     (`none`) sessions included. `runs_without_threshold` counts the unscored runs that
-     have pace and lack only a threshold pace and anything else to score on; a rating
-     scores each on session-RPE, so ask the athlete to rate them (`stride rate <id>
-     <1-10>`) rather than reading their pace against a guessed threshold. The SCORING
-     area names each group of unscored sessions as an item whose `reason_code` is the
-     reason `activity` gives (`no_css`, `no_threshold_pace`, `too_few_measured`,
+     (`none`) sessions included. `runs_without_threshold` and `swims_without_css` count
+     the unscored runs and swims that have pace and lack a threshold pace, anything else
+     to score on and the 5 measured sessions of their sport in 90 days the fill reads;
+     a rating scores each on session-RPE, so ask the athlete to rate them (`stride rate
+     <id> <1-10>`) rather than reading their pace against a guessed threshold. The
+     SCORING area names each group of unscored sessions as an item whose `reason_code`
+     is the reason `activity` gives (`too_few_measured`, `no_css`, `no_threshold_pace`,
      `no_signal`), with the sports it holds and what scores one. `too_few_measured` is a
-     walk, a class or another sport with no pace rung whose 90 days before it hold fewer
-     than 5 measured sessions of its sport to fill its load from; a rating scores it and
-     counts as measured. The `ratings` item says whether unrated lifts are scaled by the
+     session with nothing the ladder reads, a swim or a run with no threshold pace
+     included, whose 90 days before it hold fewer than 5 measured sessions of its sport
+     to fill its load from; a rating scores it and counts as measured. An item with
+     `reason_code` `imputed` counts the sessions the fill scored at the athlete's median:
+     their load is an estimate, which a rating replaces, and for a swim or a run a
+     threshold pace. The `ratings` item says whether unrated lifts are scaled by the
      athlete's ratings (`calibrated_hr`) or scored on heart rate alone, which is what an
      athlete who has rated none gets.
    - zones: `zones_set` says whether global zones exist and `sport_zone_overrides`

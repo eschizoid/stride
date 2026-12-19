@@ -66,7 +66,9 @@ watts and scored with the power formula), `rtss` (pace; runs, rows and swims
 only), `hr_zones`, `hr_avg`, `session_rpe` (a rating given with `stride rate`), `strava_rpe` (a rating given on Strava's save screen, which `stride rate` always overrides), `relative_effort`. A Strava rating the athlete asked Strava to score from ranks above heart rate for that session. Strength-class sports rank
 either rating above heart rate. `imputed` fills a session with no signal from the
 athlete's own median load per hour for that sport (five measured sessions in 90 days
-needed); `calibrated_hr` scales an unrated lift's heart-rate load by the athlete's own
+needed), a swim or a run with no threshold pace included; it is an estimate, which the
+athlete's rating replaces, and for a swim or a run a threshold pace from a hard effort or
+a test; `calibrated_hr` scales an unrated lift's heart-rate load by the athlete's own
 ratings (five rated lifts needed). Both count toward daily load only, and `none` is
 unscored. On an erg, once the athlete has 5 or more rows with both watts and distance, a
 row without watts reads its pace as Concept2 watts times their own measured-over-formula

@@ -431,23 +431,22 @@ Thresholds :: [].{
 	css_max_speed = 400.0 / 219.96
 
 	# Why a session carries no load, as SQL over its activity `a` and its
-	# metrics row `m` (LEFT JOINed): '' when the ladder scored it;
-	# 'not_analyzed' with no metrics row; 'no_css' for a swim with a distance
-	# and no threshold pace, which a hard 400 m and a faster 200 m (css_window)
-	# or a marked css test would give it, and with nothing else the ladder
-	# reads; 'no_threshold_pace' for a run with a distance and no threshold
-	# pace, whose window holds no hard effort (ADR 0024), and with no heart
-	# rate, rating or relative effort, so the athlete's rating would score it
-	# on session-RPE; 'too_few_measured' for a dated session of a sport with
-	# no pace rung, a moving time and no power number, which the fill
-	# (Scoring.fill_load) would score from the athlete's own median had the
-	# Scoring.fill_window_days before it held Scoring.fill_min_sessions
-	# measured sessions of its sport type; 'no_signal' for any other session
-	# the ladder found nothing to score in. `doctor` counts each reason and
+	# metrics row `m` (LEFT JOINed): '' when the ladder or the fill scored it;
+	# 'not_analyzed' with no metrics row; 'too_few_measured' for a dated
+	# session with a sport type, a moving time and no power number, which
+	# the fill (Scoring.fill_load) would score from the athlete's own median
+	# had the Scoring.fill_window_days before it held
+	# Scoring.fill_min_sessions measured sessions of its sport type, a swim
+	# or a run with no threshold pace included; 'no_css' for any other swim
+	# with a distance and no threshold pace, which a hard 400 m and a faster
+	# 200 m (css_window) or a marked css test would give it; 'no_threshold_pace'
+	# for any other run with a distance and no threshold pace, whose window
+	# holds no hard effort (ADR 0024); 'no_signal' for any other session the
+	# ladder found nothing to score in. `doctor` counts each reason and
 	# `activity` reports it from this one expression.
 	unscored_reason_sql : Str, Str -> Str
 	unscored_reason_sql = |a, m|
-		"(CASE WHEN ${m}.activity_id IS NULL THEN '${unscored_not_analyzed}' WHEN COALESCE(${m}.load_model, '') NOT IN ('', 'none') THEN '' WHEN ${a}.sport_family = '${Sports.canonical("Swim")}' AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_css}' WHEN ${Sports.speed_scores_sql("${a}.sport_type")} AND NOT ${Sports.on_water_sql(a)} AND NOT ${Sports.erg_paced_sql("${a}.sport_type")} AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_threshold_pace}' WHEN COALESCE(${a}.sport_type, '') <> '' AND NOT (${Sports.speed_scores_sql("COALESCE(${a}.sport_type, '')")}) AND COALESCE(${a}.moving_time, 0) > 0 AND COALESCE(${m}.np_source, '') = '' AND ${Dates.rankable_sql("${a}.start_local")} THEN '${unscored_too_few_measured}' ELSE '${unscored_no_signal}' END)"
+		"(CASE WHEN ${m}.activity_id IS NULL THEN '${unscored_not_analyzed}' WHEN COALESCE(${m}.load_model, '') NOT IN ('', 'none') THEN '' WHEN COALESCE(${a}.sport_type, '') <> '' AND COALESCE(${a}.moving_time, 0) > 0 AND COALESCE(${m}.np_source, '') = '' AND ${Dates.rankable_sql("${a}.start_local")} THEN '${unscored_too_few_measured}' WHEN ${a}.sport_family = '${Sports.canonical("Swim")}' AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_css}' WHEN ${Sports.speed_scores_sql("${a}.sport_type")} AND NOT ${Sports.on_water_sql(a)} AND NOT ${Sports.erg_paced_sql("${a}.sport_type")} AND COALESCE(${a}.distance, 0) > 0 AND COALESCE(${m}.threshold_pace_used, 0) = 0 THEN '${unscored_no_threshold_pace}' ELSE '${unscored_no_signal}' END)"
 
 	unscored_not_analyzed : Str
 	unscored_not_analyzed = "not_analyzed"
@@ -466,7 +465,7 @@ Thresholds :: [].{
 
 	# every reason a session can carry no load, in the order the SQL tries them
 	unscored_reasons : List(Str)
-	unscored_reasons = [unscored_not_analyzed, unscored_no_css, unscored_no_threshold_pace, unscored_too_few_measured, unscored_no_signal]
+	unscored_reasons = [unscored_not_analyzed, unscored_too_few_measured, unscored_no_css, unscored_no_threshold_pace, unscored_no_signal]
 
 	# css_window as an aggregate over a window of sessions, for analyze's
 	# SELECT and its recompute WHERE: NULL with fewer than two 400 m efforts
