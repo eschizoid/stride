@@ -9,6 +9,7 @@ import Labels
 import Pane
 import Scene
 import StateMap
+import StateTrace
 import Theme
 import Ui
 
@@ -267,37 +268,12 @@ GateKit :: [].{
 			ridden_found: Bool.False,
 			ridden_note: t,
 			curve_empty: p,
-			trace: [],
-			segs: [],
-			trace_dur: 1.0,
-			trace_ids: [],
-			trace_sel: 0,
-			trace_gen: 0,
-			trace_refetch: Bool.False,
-			trace_loading: Bool.False,
-			ghost_loading: Bool.False,
-			trace_day: "",
-			trace_unit: "W",
+			trace: StateTrace.initial,
 			units: Metric,
-			trace_splits: [],
-			trace_laps: Db.no_laps,
-			trace_sets: { rows: [], pasted: Bool.False },
-			trace_hr: [],
-			trace_wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" },
-			layers: Bus.default_layers,
-			trace_sport: "",
-			ghost: [],
-			ghost_dur: 1.0,
-			ghost_sel: -1,
-			ghost_gen: 0,
-			ghost_day: "",
-			trace_zoom: 1.0,
 			lifts_off: 0,
 			last_off: 0,
 			bests_off: 0,
 			week_off: 0.0,
-			trace_pan: 0.0,
-			trace_cache: [],
 			curve_days: 90,
 			curve_family: "Ride",
 			curve_shown: { fam: "Ride", days: 90 },

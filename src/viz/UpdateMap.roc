@@ -98,7 +98,7 @@ UpdateMap :: [].{
 		# row lands in, while its card still waits on it.
 		map_step = if (Map.is_map(model.view)) (Map.press_step(model.map.drag, { down: d.mouse.is_button_down(Left), pressed: d.mouse.is_button_pressed(Left), on_map: Map.on_map(win, m0.x, m0.y), x: m0.x, y: m0.y })) else { press: Idle, click: Err(NoClick) }
 		map_act = Map.act({ ..model, win }, map_step.click, { enter: d.is_key_pressed(KeyEnter) or d.is_key_pressed(KeyKpEnter), esc: d.is_key_pressed(KeyEscape) }, Scene.measure_of(model))
-		map_listed = map_act.open >= 0 and List.any(model.trace_ids, |e| e.id == map_act.open)
+		map_listed = map_act.open >= 0 and List.any(model.trace.ids, |e| e.id == map_act.open)
 		map_open = if (map_listed) map_act.open else if (Map.is_map(model.view) and map_landed >= 0 and map_landed == Map.waiting_on(model.map.card)) map_landed else -1
 		map_card2 = if (map_open >= 0) (Map.with_state(map_act.card, Ready)) else if (map_act.open >= 0) (Map.with_state(map_act.card, Opening)) else map_act.card
 		{ map_step, map_act, map_listed, map_open, map_card2 }

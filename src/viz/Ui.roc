@@ -1,5 +1,3 @@
-import core.Bus
-import core.Series
 import rr.Capture
 import rr.Draw
 import rr.Shader
@@ -8,6 +6,7 @@ import rr.Texture
 import Db
 import Agent
 import StateMap
+import StateTrace
 import Sync
 import Pane
 import Term
@@ -69,77 +68,11 @@ Ui :: [].{
 		ridden_found : Bool,
 		ridden_note : Txt,
 		curve_empty : Text.Prepared,
-		trace : List(F32),
-		segs : List(Db.Seg),
-		trace_dur : F32,
-		trace_ids : List({ id : I64, day : Str, name : Str, sport : Str, chan : Str }),
-		trace_sel : U64,
-		# the identity of the trace fetch that may still land: bumped on every
-		# switch, stamped onto the fetch it spawns, and a reply applies only if
-		# it carries the current value. A picker index is not an identity - it
-		# is reused across switches and reassigned by a picker re-read - so a
-		# reply is matched to its request, never to a position.
-		trace_gen : U64,
-		# raised when a re-read picker no longer holds the SHOWN session, so
-		# the next frame fetches the selection it fell to instead of leaving
-		# the vanished session's samples under a neighbour's name; the frame
-		# that spawns the fetch lowers it
-		trace_refetch : Bool,
-		# true exactly while a fetch for the CURRENT trace_gen is outstanding: a
-		# switch to a session not in the boot cache fetches its samples off the
-		# main loop and blanks the plot until they land, and this is what lets
-		# the blank read as "loading" rather than as the "no samples" message,
-		# which is only true of a session whose stream really is empty. Raised
-		# when that fetch spawns; lowered by its reply, or by a later switch
-		# that answers from the cache and so has nothing outstanding.
-		trace_loading : Bool,
-		# a ghost fetch spawned for the current generation has not answered yet
-		ghost_loading : Bool,
-		trace_day : Str,
-		# what the y axis is counting for the SELECTED session, which follows
-		# the stream it actually carries rather than its sport alone: watts
-		# where a power meter recorded them, pace on a pace family carrying
-		# distance and time, heart rate otherwise. Strength work never has
-		# watts, and neither does a road ride without a meter.
-		trace_unit : Str,
+		# the trace view (StateTrace)
+		trace : StateTrace.State,
 		# the athlete's unit preference, read once at load; every surface
 		# converts at the last moment through core.Units, never in SQL
 		units : [Metric, Imperial],
-		# the SELECTED session's distance splits, present only for the pace
-		# channel - the same core.Series rows the CLI prints, segmented at
-		# the athlete's split length
-		trace_splits : List(Series.Split),
-		# the selected swim's laps and pool when its laps mark a rest, shown
-		# in the splits' place
-		trace_laps : Db.LapPanel,
-		# the selected strength session's stored sets, empty for any other
-		trace_sets : Db.StrengthLog,
-		# the selected session's heart rate beside its power or pace, drawn
-		# on the trace's own time base; empty when heart rate is the trace
-		# itself or the stream carries none
-		trace_hr : List(F32),
-		# the selected session's W' balance in kJ at each sample of its
-		# power trace, with its W'; empty with the engine's reason when it
-		# has none, and with no reason when the trace is not power
-		# (DbTrace.load_wbal!)
-		trace_wbal : { line : List(F32), w_prime_kj : F32, low_kj : F32, past : Bool, why : Str },
-		# the trace's layers as the athlete left them, kept in config across
-		# launches (core Bus.layers_key)
-		layers : Bus.Layers,
-		# the picker's sport filter; "" offers every sport. [ and ] step to
-		# the next session this filter admits, so the selection index still
-		# addresses the full menu and every cache lookup stays valid
-		trace_sport : Str,
-		ghost : List(F32),
-		ghost_dur : F32,
-		ghost_sel : I64,
-		# the ghost fetch's identity, as trace_gen is the trace's: bumped on
-		# every ghost change including a dismissal, so a slow load can neither
-		# resurrect a cleared ghost nor overwrite a newer pick
-		ghost_gen : U64,
-		ghost_day : Str,
-		# the trace camera: zoom >= 1 windows [pan, pan + 1/zoom] of the session
-		trace_zoom : F32,
 		# the first row drawn in the lifts list and in the lifts view's session
 		# card (Scroll)
 		lifts_off : U64,
@@ -151,11 +84,6 @@ Ui :: [].{
 		# different heights, so it moves by pixels where the lifts list moves by
 		# rows
 		week_off : F32,
-		trace_pan : F32,
-		# the sessions whose samples are in memory, by picker index: the load
-		# caches the newest and a picker re-read empties it; a switch or ghost
-		# to a cached index answers without a fetch
-		trace_cache : List({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog, wb : { line : List(F32), w_prime_kj : F32, low_kj : F32, past : Bool, why : Str } }),
 		curve_days : I64,
 		# the curve the power view draws, a Bus curve key: a family head for
 		# that family's power, or pace:<sport_type> for that sport's speed

@@ -180,13 +180,13 @@ UpdateTrace :: [].{
 	# before it.
 	with_opened : Ui.Model, TraceId -> Ui.Model
 	with_opened = |m, row|
-		if List.any(m.trace_ids, |e| e.id == row.id) {
+		if List.any(m.trace.ids, |e| e.id == row.id) {
 			m
 		} else {
 			k = day_key(row.day)
-			at = (List.find_first_index(m.trace_ids, |e| day_key(e.day) < k or (day_key(e.day) == k and e.id < row.id))) ?? List.len(m.trace_ids)
-			ids = List.concat(List.append(List.take_first(m.trace_ids, at), row), List.drop_first(m.trace_ids, at))
-			{ ..m, trace_ids: ids, trace_cache: List.take_first(m.trace_cache, at), trace_sel: if (m.trace_sel >= at) m.trace_sel + 1 else m.trace_sel, ghost_sel: if (m.ghost_sel >= U64.to_i64_wrap(at)) m.ghost_sel + 1 else m.ghost_sel }
+			at = (List.find_first_index(m.trace.ids, |e| day_key(e.day) < k or (day_key(e.day) == k and e.id < row.id))) ?? List.len(m.trace.ids)
+			ids = List.concat(List.append(List.take_first(m.trace.ids, at), row), List.drop_first(m.trace.ids, at))
+			{ ..m, trace: { ..m.trace, ids: ids, cache: List.take_first(m.trace.cache, at), sel: if (m.trace.sel >= at) m.trace.sel + 1 else m.trace.sel, ghost_sel: if (m.trace.ghost_sel >= U64.to_i64_wrap(at)) m.trace.ghost_sel + 1 else m.trace.ghost_sel } }
 		}
 
 	# a YYYY-MM-DD day as the number its digits spell, which orders as the days do
@@ -265,16 +265,16 @@ UpdateTrace :: [].{
 		# Cmd panics in update!, and the task lane is where Sqlite and text
 		# preparation park legally
 		want_sel2 =
-			if (directive.has_d and directive.trace_id >= 0) (sel_for_id(model.trace_ids, directive.trace_id, want_sel))
-			else if (directive.has_d and directive.trace_day != "") (sel_for_day(model.trace_ids, directive.trace_day, want_sel))
-			else if (map_open >= 0) (sel_for_id(model.trace_ids, map_open, want_sel))
+			if (directive.has_d and directive.trace_id >= 0) (sel_for_id(model.trace.ids, directive.trace_id, want_sel))
+			else if (directive.has_d and directive.trace_day != "") (sel_for_day(model.trace.ids, directive.trace_day, want_sel))
+			else if (map_open >= 0) (sel_for_id(model.trace.ids, map_open, want_sel))
 			else want_sel
 		# a switch is the selection moving, or a refetch the picker re-read
 		# asked for: the shown session is gone and the index it fell to
 		# names a session whose samples are not on screen. NoSwitch joins
 		# List.get's OutOfBounds in one inferred error union
-		moving = want_sel2 != model.trace_sel or model.trace_refetch
-		switched = if (moving) (List.get(model.trace_cache, want_sel2)) else Err(NoSwitch)
+		moving = want_sel2 != model.trace.sel or model.trace.refetch
+		switched = if (moving) (List.get(model.trace.cache, want_sel2)) else Err(NoSwitch)
 		# a switch that misses the cache fetches off the main loop and blanks the
 		# plot until it lands; a switch that HITS answers from memory this frame,
 		# so only the miss is a load in flight
@@ -286,49 +286,49 @@ UpdateTrace :: [].{
 		)
 		# every switch opens a new generation, fetch or not: a hit also retires
 		# whatever fetch the previous selection still had in flight
-		trace_gen2 = if (moving) (model.trace_gen + 1) else model.trace_gen
+		trace_gen2 = if (moving) (model.trace.gen + 1) else model.trace.gen
 		# the trace camera: wheel zooms anchored at the cursor's moment, a held
 		# left drag pans, 0 resets - and a session switch resets (the window
 		# belonged to the old ride)
 		wheel = d.mouse.wheel_delta()
 		zoom_raw =
-			if (view != 2) model.trace_zoom
+			if (view != 2) model.trace.zoom
 			else if (d.is_key_pressed(Key0) and !ctrl) 1.0
-			else if (wheel.y > 0.1) (model.trace_zoom * 1.15)
-			else if (wheel.y < -0.1) (model.trace_zoom / 1.15)
-			else model.trace_zoom
+			else if (wheel.y > 0.1) (model.trace.zoom * 1.15)
+			else if (wheel.y < -0.1) (model.trace.zoom / 1.15)
+			else model.trace.zoom
 		trace_zoom2 = if (moving) (1.0) else F32.min(20.0, F32.max(1.0, zoom_raw))
 		pan_raw =
-			if (view != 2) model.trace_pan
+			if (view != 2) model.trace.pan
 			else if ((d.is_key_pressed(Key0) and !ctrl) or moving) 0.0
 			else {
 				tg9 = Trace.geom(model, Scene.measure_of(model))
 				pw9 = tg9.pw
 				u9 = F32.min(1.0, F32.max(0.0, (m.x - tg9.left) / pw9))
-				if trace_zoom2 != model.trace_zoom {
+				if trace_zoom2 != model.trace.zoom {
 					# hold the moment under the cursor still through the zoom
-					t9 = model.trace_pan + u9 / model.trace_zoom
+					t9 = model.trace.pan + u9 / model.trace.zoom
 					t9 - u9 / trace_zoom2
 				} else if layout.scale == model.ui_scale and d.mouse.is_button_down(Left) and m.y > Theme.pad_t and m.y < win.h - Theme.pad_b {
-					model.trace_pan - (m.x - model.mouse_x) / pw9 / trace_zoom2
-				} else model.trace_pan
+					model.trace.pan - (m.x - model.mouse_x) / pw9 / trace_zoom2
+				} else model.trace.pan
 			}
 		trace_pan2 = F32.min(1.0 - 1.0 / trace_zoom2, F32.max(0.0, pan_raw))
 		# a directive naming a ghost of another kind is refused rather than
 		# honoured: ghost_matches is the same test the keyboard path applies
 		want_ghost_raw =
 			if (directive.has_d and directive.ghost_day == "none") (-1)
-			else if (directive.has_d and directive.ghost_id >= 0) (ghost_for_id(model.trace_ids, entry_at(model.trace_ids, want_sel2), directive.ghost_id, want_ghost))
-			else if (directive.has_d and directive.ghost_day != "") (ghost_for_day(model.trace_ids, entry_at(model.trace_ids, want_sel2), directive.ghost_day, want_ghost))
+			else if (directive.has_d and directive.ghost_id >= 0) (ghost_for_id(model.trace.ids, entry_at(model.trace.ids, want_sel2), directive.ghost_id, want_ghost))
+			else if (directive.has_d and directive.ghost_day != "") (ghost_for_day(model.trace.ids, entry_at(model.trace.ids, want_sel2), directive.ghost_day, want_ghost))
 			else want_ghost
 		# whatever chose the ghost, the PAIR is re-judged against this frame's
 		# selection: a ghost summoned beside one session must not outlive a
 		# switch to a session of another kind
-		want_ghost2 = ghost_for_sel(model.trace_ids, want_sel2, want_ghost_raw)
+		want_ghost2 = ghost_for_sel(model.trace.ids, want_sel2, want_ghost_raw)
 		# the filter is re-judged against the same frame-true selection: a
 		# directive can land a session the filter excludes, and the reset
 		# keeps the header honest instead of claiming a sport the trace is not
-		want_sport2 = sport_for_sel(model.trace_ids, want_sel2, want_sport)
+		want_sport2 = sport_for_sel(model.trace.ids, want_sel2, want_sport)
 		# The trace's layers. B, H and W turn one over, as a click on its segment
 		# of the layer control does, only on the trace view and only while
 		# that toggle shows (Trace.pressed); a directive's layers set both
@@ -336,9 +336,9 @@ UpdateTrace :: [].{
 		# change is kept in config for the next launch.
 		layers2 =
 			if directive.has_d and directive.layers != "" {
-				(Bus.layers_of(directive.layers)) ?? model.layers
+				(Bus.layers_of(directive.layers)) ?? model.trace.layers
 			} else if view != 2 {
-				model.layers
+				model.trace.layers
 			} else {
 				keyed = Trace.pressed(model, { b: d.is_key_pressed(KeyB) and !ctrl, h: d.is_key_pressed(KeyH) and !ctrl, w: d.is_key_pressed(KeyW) and !ctrl })
 				clicked = if (d.mouse.is_button_pressed(Left)) (Trace.layer_at(model, Scene.measure_of(model), m.x, m.y)) else Err(Miss)
@@ -348,16 +348,16 @@ UpdateTrace :: [].{
 				}
 			}
 		ghost_hit =
-			if want_ghost2 != model.ghost_sel and want_ghost2 >= 0 {
+			if want_ghost2 != model.trace.ghost_sel and want_ghost2 >= 0 {
 				match I64.to_u64_try(want_ghost2) {
-					Ok(gu9) => List.get(model.trace_cache, gu9)
+					Ok(gu9) => List.get(model.trace.cache, gu9)
 					Err(_) => Err(OutOfBounds)
 				}
 			} else Err(NoSwitch)
 		# any ghost change - a new pick, a cache hit, or a dismissal - opens a
 		# new generation, so a load still in flight for the old pick lands nowhere
-		ghost_gen2 = if (want_ghost2 != model.ghost_sel) (model.ghost_gen + 1) else model.ghost_gen
-		ghost_fetch = want_ghost2 != model.ghost_sel and want_ghost2 >= 0 and (
+		ghost_gen2 = if (want_ghost2 != model.trace.ghost_sel) (model.trace.ghost_gen + 1) else model.trace.ghost_gen
+		ghost_fetch = want_ghost2 != model.trace.ghost_sel and want_ghost2 >= 0 and (
 			match ghost_hit {
 				Ok(_) => Bool.False
 				Err(_) => Bool.True
@@ -365,81 +365,81 @@ UpdateTrace :: [].{
 		)
 		# the flag a capture waits on: raised with the fetch, lowered by its
 		# answer, and dropped by a change that needs no fetch (a hit, a dismissal)
-		ghost_loading2 = if (ghost_fetch) Bool.True else if (want_ghost2 != model.ghost_sel) Bool.False else model.ghost_loading
+		ghost_loading2 = if (ghost_fetch) Bool.True else if (want_ghost2 != model.trace.ghost_sel) Bool.False else model.trace.ghost_loading
 		# any ghost change clears the overlay this frame: a failed load leaves
 		# no ghost rather than the previous one
 		ghost2 = match ghost_hit {
 			Ok(gc) => gc.tr
-			Err(_) => if (want_ghost2 != model.ghost_sel) ([]) else model.ghost
+			Err(_) => if (want_ghost2 != model.trace.ghost_sel) ([]) else model.trace.ghost
 		}
 		ghost_day2 = match ghost_hit {
 			Ok(_) => match I64.to_u64_try(want_ghost2) {
 				Ok(gu8) => (
-					match List.get(model.trace_ids, gu8) {
+					match List.get(model.trace.ids, gu8) {
 						Ok(ge) => ge.day
 						Err(_) => ""
 					}
 				)
 				Err(_) => ""
 			}
-			Err(_) => if (want_ghost2 != model.ghost_sel) ("") else model.ghost_day
+			Err(_) => if (want_ghost2 != model.trace.ghost_sel) ("") else model.trace.ghost_day
 		}
 		ghost_dur2 = match ghost_hit {
 			Ok(gc) => gc.du
-			Err(_) => model.ghost_dur
+			Err(_) => model.trace.ghost_dur
 		}
 		# a cache hit lands its data this frame; a miss clears rather than
 		# drawing the previous ride under the new day
 		switching = moving
 		trace2 = match switched {
 			Ok(sc) => sc.tr
-			Err(_) => if (switching) ([]) else model.trace
+			Err(_) => if (switching) ([]) else model.trace.samples
 		}
 		segs2m = match switched {
 			Ok(sc) => sc.sg
-			Err(_) => if (switching) ([]) else model.segs
+			Err(_) => if (switching) ([]) else model.trace.segs
 		}
 		trace_splits2 = match switched {
 			Ok(sc) => sc.sp
-			Err(_) => if (switching) ([]) else model.trace_splits
+			Err(_) => if (switching) ([]) else model.trace.splits
 		}
 		trace_laps2 = match switched {
 			Ok(sc) => sc.lp
-			Err(_) => if (switching) (Db.no_laps) else model.trace_laps
+			Err(_) => if (switching) (Db.no_laps) else model.trace.laps
 		}
 		trace_sets2 = match switched {
 			Ok(sc) => sc.st
-			Err(_) => if (switching) ({ rows: [], pasted: Bool.False }) else model.trace_sets
+			Err(_) => if (switching) ({ rows: [], pasted: Bool.False }) else model.trace.sets
 		}
 		trace_hr2 = match switched {
 			Ok(sc) => sc.hr
-			Err(_) => if (switching) ([]) else model.trace_hr
+			Err(_) => if (switching) ([]) else model.trace.hr
 		}
 		trace_wbal2 = match switched {
 			Ok(sc) => sc.wb
-			Err(_) => if (switching) ({ line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" }) else model.trace_wbal
+			Err(_) => if (switching) ({ line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" }) else model.trace.wbal
 		}
 		trace_dur2 = match switched {
 			Ok(sc) => sc.du
-			Err(_) => if (switching) (1.0) else model.trace_dur
+			Err(_) => if (switching) (1.0) else model.trace.dur
 		}
 		trace_day2 =
 			if switching {
-				match List.get(model.trace_ids, want_sel2) {
+				match List.get(model.trace.ids, want_sel2) {
 					Ok(se) => se.day
-					Err(_) => model.trace_day
+					Err(_) => model.trace.day
 				}
-			} else model.trace_day
+			} else model.trace.day
 		# the unit is re-derived from the picker row's CHANNEL, not read from
 		# the cache entry, so it is right on a cache miss too - the axis must
 		# never label a heart-rate trace in watts while the samples load
 		trace_unit2 =
 			if switching {
-				match List.get(model.trace_ids, want_sel2) {
+				match List.get(model.trace.ids, want_sel2) {
 					Ok(se) => Db.trace_unit(se.chan, model.units, se.sport)
-					Err(_) => model.trace_unit
+					Err(_) => model.trace.unit
 				}
-			} else model.trace_unit
+			} else model.trace.unit
 		{ want_sel2, moving, trace_fetch, trace_gen2, wheel, trace_zoom2, trace_pan2, want_ghost2, want_sport2, layers2, ghost_gen2, ghost_fetch, ghost_loading2, ghost2, ghost_day2, ghost_dur2, trace2, segs2m, trace_splits2, trace_laps2, trace_sets2, trace_hr2, trace_wbal2, trace_dur2, trace_day2, trace_unit2 }
 	}
 
@@ -451,36 +451,36 @@ UpdateTrace :: [].{
 		# A filter change moves the selection itself, because the session the
 		# window is showing may be one the new filter does not admit.
 		shifted = d.is_key_down(KeyLeftShift) or d.is_key_down(KeyRightShift)
-		want_sport = if (view == 2 and !shifted and d.is_key_pressed(KeyX)) (next_sport(model.trace_ids, model.trace_sport)) else model.trace_sport
+		want_sport = if (view == 2 and !shifted and d.is_key_pressed(KeyX)) (next_sport(model.trace.ids, model.trace.sport)) else model.trace.sport
 		want_sel =
-			if (view != 2 or shifted) model.trace_sel
-			else if (want_sport != model.trace_sport) (first_admitted(model.trace_ids, want_sport, model.trace_sel))
-			else if (d.is_key_pressed(KeyLeftBracket)) (next_admitted(model.trace_ids, model.trace_sel, want_sport, Bool.True))
-			else if (d.is_key_pressed(KeyRightBracket)) (next_admitted(model.trace_ids, model.trace_sel, want_sport, Bool.False))
-			else model.trace_sel
+			if (view != 2 or shifted) model.trace.sel
+			else if (want_sport != model.trace.sport) (first_admitted(model.trace.ids, want_sport, model.trace.sel))
+			else if (d.is_key_pressed(KeyLeftBracket)) (next_admitted(model.trace.ids, model.trace.sel, want_sport, Bool.True))
+			else if (d.is_key_pressed(KeyRightBracket)) (next_admitted(model.trace.ids, model.trace.sel, want_sport, Bool.False))
+			else model.trace.sel
 		# shift+[ summons/ages the ghost; shift+] youngs it and clears it when
 		# it would pass the newest candidate. -1 is no ghost. next_ghost owns
 		# the bounds, so running off either end dismisses rather than sticks;
 		# it admits only sessions of the live one's kind, never the live
 		# session's own index.
 		want_ghost =
-			if (view != 2) model.ghost_sel
+			if (view != 2) model.trace.ghost_sel
 			# C clears in ONE press from any state - stepping the ghost off the
 			# end also clears, but from deep in the menu that is many presses,
 			# each one looking like nothing happened
 			else if (d.is_key_pressed(KeyC)) (-1)
-			else if (!shifted) model.ghost_sel
+			else if (!shifted) model.trace.ghost_sel
 			else if d.is_key_pressed(KeyLeftBracket) {
-				start = if (model.ghost_sel < 0) (
-					match U64.to_i64_try(model.trace_sel) {
+				start = if (model.trace.ghost_sel < 0) (
+					match U64.to_i64_try(model.trace.sel) {
 						Ok(ts9) => ts9
 						Err(_) => -1
 					}
-				) else model.ghost_sel
-				next_ghost(model.trace_ids, start, model.trace_sel, Bool.True)
+				) else model.trace.ghost_sel
+				next_ghost(model.trace.ids, start, model.trace.sel, Bool.True)
 			}
-			else if (d.is_key_pressed(KeyRightBracket)) (if (model.ghost_sel >= 0) (next_ghost(model.trace_ids, model.ghost_sel, model.trace_sel, Bool.False)) else -1)
-			else model.ghost_sel
+			else if (d.is_key_pressed(KeyRightBracket)) (if (model.trace.ghost_sel >= 0) (next_ghost(model.trace.ids, model.trace.ghost_sel, model.trace.sel, Bool.False)) else -1)
+			else model.trace.ghost_sel
 		{ want_sport, want_sel, want_ghost }
 	}
 }
@@ -600,16 +600,17 @@ expect {
 	row = |id, day| { id, day, name: "", sport: "Ride", chan: "w" }
 	picker = [row(50, "2026-11-15"), row(40, "2026-11-10"), row(30, "2026-11-10"), row(20, "2026-06-01")]
 	entry = { tr: [], hr: [], sg: [], du: 0.0, un: "", sp: [], lp: Db.no_laps, st: { rows: [], pasted: Bool.False }, wb: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" } }
-	base = { ..Gate.empty_model(Gate.default_size), trace_ids: picker, trace_sel: 3, ghost_sel: 2, trace_cache: List.repeat(entry, 4) }
+	m0 = Gate.empty_model(Gate.default_size)
+	base = { ..m0, trace: { ..m0.trace, ids: picker, sel: 3, ghost_sel: 2, cache: List.repeat(entry, 4) } }
 	mid = row(35, "2026-11-10")
 	old = row(10, "2025-10-10")
 	may = row(15, "2026-05-31")
 	a = UpdateTrace.with_opened(UpdateTrace.with_opened(UpdateTrace.with_opened(base, old), may), mid)
 	b = UpdateTrace.with_opened(UpdateTrace.with_opened(UpdateTrace.with_opened(base, mid), may), old)
-	List.map(a.trace_ids, |e| e.id) == [50, 40, 35, 30, 20, 15, 10]
-		and List.map(b.trace_ids, |e| e.id) == [50, 40, 35, 30, 20, 15, 10]
-		and (List.get(a.trace_ids, a.trace_sel)).map_ok(|e| e.id) == Ok(20) and (List.get(b.trace_ids, b.trace_sel)).map_ok(|e| e.id) == Ok(20)
-		and (List.get(a.trace_ids, (I64.to_u64_try(a.ghost_sel)) ?? 0)).map_ok(|e| e.id) == Ok(30) and List.len(UpdateTrace.with_opened(base, old).trace_cache) == 4 and List.len(a.trace_cache) == 2 and List.len(UpdateTrace.with_opened(base, may).trace_ids) == 5 and List.len(UpdateTrace.with_opened(UpdateTrace.with_opened(base, may), may).trace_ids) == 5
+	List.map(a.trace.ids, |e| e.id) == [50, 40, 35, 30, 20, 15, 10]
+		and List.map(b.trace.ids, |e| e.id) == [50, 40, 35, 30, 20, 15, 10]
+		and (List.get(a.trace.ids, a.trace.sel)).map_ok(|e| e.id) == Ok(20) and (List.get(b.trace.ids, b.trace.sel)).map_ok(|e| e.id) == Ok(20)
+		and (List.get(a.trace.ids, (I64.to_u64_try(a.trace.ghost_sel)) ?? 0)).map_ok(|e| e.id) == Ok(30) and List.len(UpdateTrace.with_opened(base, old).trace.cache) == 4 and List.len(a.trace.cache) == 2 and List.len(UpdateTrace.with_opened(base, may).trace.ids) == 5 and List.len(UpdateTrace.with_opened(UpdateTrace.with_opened(base, may), may).trace.ids) == 5
 		and UpdateTrace.day_key("2026-05-31") < UpdateTrace.day_key("2026-11-10")
 }
 

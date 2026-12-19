@@ -24,6 +24,7 @@ import Platform
 import Plan
 import Ramp
 import StateMap
+import StateTrace
 import Table
 import Theme
 import Trace
@@ -332,43 +333,44 @@ Load :: [].{
 			curve_keys: loaded.keys,
 			est_power: loaded.ep,
 			curve_unbested: loaded.ub,
-			trace_ids: loaded.tids,
-			trace_sel: 0.U64,
-			trace_gen: 0.U64,
-			trace_refetch: Bool.False,
-			trace_loading: Bool.False,
-			ghost_loading: Bool.False,
-			trace_day: match List.first(loaded.tids) {
-				Ok(x) => x.day
-				Err(_) => ""
+			trace: {
+				..StateTrace.initial,
+				samples: loaded.tr,
+				segs: loaded.sg,
+				dur: loaded.du,
+				ids: loaded.tids,
+				day: match List.first(loaded.tids) {
+					Ok(x) => x.day
+					Err(_) => ""
+				},
+				unit: match List.first(loaded.tcache) {
+					Ok(t1) => t1.un
+					Err(_) => "W"
+				},
+				splits: match List.first(loaded.tcache) {
+					Ok(t2) => t2.sp
+					Err(_) => []
+				},
+				laps: match List.first(loaded.tcache) {
+					Ok(t2) => t2.lp
+					Err(_) => Db.no_laps
+				},
+				sets: match List.first(loaded.tcache) {
+					Ok(t2) => t2.st
+					Err(_) => { rows: [], pasted: Bool.False }
+				},
+				hr: match List.first(loaded.tcache) {
+					Ok(t3) => t3.hr
+					Err(_) => []
+				},
+				wbal: match List.first(loaded.tcache) {
+					Ok(t4) => t4.wb
+					Err(_) => DbTrace.no_wbal
+				},
+				layers: loaded.ly,
+				cache: loaded.tcache,
 			},
-			trace_unit: match List.first(loaded.tcache) {
-				Ok(t1) => t1.un
-				Err(_) => "W"
-			},
-			trace_splits: match List.first(loaded.tcache) {
-				Ok(t2) => t2.sp
-				Err(_) => []
-			},
-			trace_laps: match List.first(loaded.tcache) {
-				Ok(t2) => t2.lp
-				Err(_) => Db.no_laps
-			},
-			trace_sets: match List.first(loaded.tcache) {
-				Ok(t2) => t2.st
-				Err(_) => { rows: [], pasted: Bool.False }
-			},
-			trace_hr: match List.first(loaded.tcache) {
-				Ok(t3) => t3.hr
-				Err(_) => []
-			},
-			trace_wbal: match List.first(loaded.tcache) {
-				Ok(t4) => t4.wb
-				Err(_) => DbTrace.no_wbal
-			},
-			layers: loaded.ly,
 			units: loaded.un,
-			trace_sport: "",
 			curve_hint: mk!(Curve.hint_text, 13)?,
 			table_hint: mk!(Table.hint_text, 13)?,
 			table_title: mk!(Table.title_text, 15)?,
@@ -388,26 +390,15 @@ Load :: [].{
 			ridden_found: loaded.rd.ago >= 0 and loaded.rd.ago <= 7 and loaded.e.day != "",
 			ridden_note: mkt!(Board.ev_line(head, loaded.rd.name, " done, ${I64.to_str(loaded.rd.ago)}d ago", 10.0), 10)?,
 			curve_empty: mk!("no rides in the selected window - the curve has nothing to draw", 16)?,
-			trace: loaded.tr,
-			ghost: [],
-			ghost_dur: 1.0,
-			ghost_sel: -1,
-			ghost_gen: 0.U64,
 			quitting: Bool.False,
 			quit_tick: 0.U64,
 			focus_cleared: Bool.False,
 			quit_mark_pending: -1.I64,
-			ghost_day: "",
-			trace_zoom: 1.0,
 			lifts_off: 0,
 			last_off: 0,
 			bests_off: 0,
 			week_off: 0.0,
 			week_cursor: "",
-			trace_pan: 0.0,
-			trace_cache: loaded.tcache,
-			segs: loaded.sg,
-			trace_dur: loaded.du,
 			curve_info: ft,
 			data: loaded.s.data,
 			days: loaded.s.days,

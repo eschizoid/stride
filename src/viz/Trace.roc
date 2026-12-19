@@ -153,7 +153,7 @@ Trace :: [].{
 
 	# whether the selected session is a lifting one
 	lifting_shown : Ui.Model -> Bool
-	lifting_shown = |model| match List.get(model.trace_ids, model.trace_sel) {
+	lifting_shown = |model| match List.get(model.trace.ids, model.trace.sel) {
 		Ok(te) => strength_session(te.sport)
 		Err(_) => Bool.False
 	}
@@ -174,21 +174,21 @@ Trace :: [].{
 
 	# the line for the session on screen, empty unless it is a lifting one
 	lift_line : Ui.Model -> Str
-	lift_line = |model| if (lifting_shown(model)) exercises_text(model.trace_sets) else ""
+	lift_line = |model| if (lifting_shown(model)) exercises_text(model.trace.sets) else ""
 
 	# the splits a pace session's panel prints, at most 14
 	shown_splits : Ui.Model -> List(Series.Split)
-	shown_splits = |model| if (pace_axis(model.trace_unit)) List.take_first(model.trace_splits, 14) else []
+	shown_splits = |model| if (pace_axis(model.trace.unit)) List.take_first(model.trace.splits, 14) else []
 
 	split_row : Ui.Model, Series.Split -> Str
-	split_row = |model, r| "${I64.to_str(r.n)}  ${split_pace(model.trace_unit, model.units, r.distance_m, r.elapsed_s)}"
+	split_row = |model, r| "${I64.to_str(r.n)}  ${split_pace(model.trace.unit, model.units, r.distance_m, r.elapsed_s)}"
 
 	# A swim whose laps mark a rest prints its laps in the splits' place, at
 	# most 14, numbered as Strava numbers them: each interval's distance in the
 	# pool's own unit and its pace on the trace's axis, the pace carrying the
 	# distance it is per, and each rest's length as a duration.
 	shown_laps : Ui.Model -> List(Laps.Lap)
-	shown_laps = |model| if (pace_axis(model.trace_unit)) List.take_first(model.trace_laps.laps, 14) else []
+	shown_laps = |model| if (pace_axis(model.trace.unit)) List.take_first(model.trace.laps.laps, 14) else []
 
 	lap_head : Str -> Str
 	lap_head = |pool| if (pool == "") "laps" else "laps (pool ${pool})"
@@ -200,7 +200,7 @@ Trace :: [].{
 		else "${I64.to_str(F64.round_to_i64_try(m) ?? 0)} m"
 
 	lap_row : Ui.Model, U64, Laps.Lap -> Str
-	lap_row = |model, i, l| lap_text(model.trace_laps.pool, model.trace_unit, model.units, i + 1, l)
+	lap_row = |model, i, l| lap_text(model.trace.laps.pool, model.trace.unit, model.units, i + 1, l)
 
 	lap_text : Str, Str, [Metric, Imperial], U64, Laps.Lap -> Str
 	lap_text = |pool, unit, units, n, l|
@@ -219,9 +219,9 @@ Trace :: [].{
 	column_lines = |model| {
 		laps = shown_laps(model)
 		splits = shown_splits(model)
-		if (!(List.is_empty(laps))) List.prepend(List.map_with_index(laps, |l, i| lap_row(model, i, l)), lap_head(model.trace_laps.pool))
+		if (!(List.is_empty(laps))) List.prepend(List.map_with_index(laps, |l, i| lap_row(model, i, l)), lap_head(model.trace.laps.pool))
 		else if (List.is_empty(splits)) []
-		else List.prepend(List.map(splits, |r| split_row(model, r)), split_head(model.trace_unit, model.units))
+		else List.prepend(List.map(splits, |r| split_row(model, r)), split_head(model.trace.unit, model.units))
 	}
 
 	column_size : F32
@@ -258,7 +258,7 @@ Trace :: [].{
 	note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	note_rows = |model, measure|
 		if wbal_unknown(model) {
-			reason_rows(measure, model.trace_wbal.why, (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
+			reason_rows(measure, model.trace.wbal.why, (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
 		} else {
 			[]
 		}
@@ -388,7 +388,7 @@ Trace :: [].{
 	# where it found any and the blocks layer is on, so the two can be
 	# compared by eye — which is the whole point: a table of segments cannot
 	# show you that a "work" block started thirty seconds before the effort
-	# did. The plotted channel varies per session; model.trace_unit names what
+	# did. The plotted channel varies per session; model.trace.unit names what
 	# the samples count. The shapes draw from geom and every string from
 	# scene, so the drawing, the label placer and the gate read one layout.
 	#
@@ -438,11 +438,11 @@ Trace :: [].{
 
 	geom : Ui.Model, Scene.Measure -> Geom
 	geom = |model, measure| {
-		pace = if (pace_axis(model.trace_unit)) pace_dist(model.trace_unit, model.units) else 0.0
-		s = value_scale(model.trace, model.ghost, pace)
+		pace = if (pace_axis(model.trace.unit)) pace_dist(model.trace.unit, model.units) else 0.0
+		s = value_scale(model.trace.samples, model.trace.ghost, pace)
 		top = plot_top + note_room(model, measure)
 		ph = model.win.h - Theme.card_floor - Theme.card_pad - Theme.tick_gap - Theme.tick_size - top
-		top_w = List.fold(ticks_in(model.trace_unit, s, pace, { x: 0.0, y: top, w: 0.0, h: ph }), 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data)))
+		top_w = List.fold(ticks_in(model.trace.unit, s, pace, { x: 0.0, y: top, w: 0.0, h: ph }), 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data)))
 		left = F32.max(Theme.pad_l + Theme.card_pad, tick_floor + top_w + Theme.tick_gap)
 		{ left, top, pw: model.win.w - left - right_pad(model, measure), ph, s, pace }
 	}
@@ -498,7 +498,7 @@ Trace :: [].{
 	# every x runs through the camera: the visible window is [pan, pan +
 	# 1/zoom] of the session, in session-fraction space
 	cam : Ui.Model, Geom, F32 -> F32
-	cam = |model, g, frac| g.left + g.pw * (frac - model.trace_pan) * model.trace_zoom
+	cam = |model, g, frac| g.left + g.pw * (frac - model.trace.pan) * model.trace.zoom
 
 	# the plot's line while the picker holds no session: the first run
 	# while the database holds no activity, else the stream that fills it
@@ -520,15 +520,15 @@ Trace :: [].{
 	# way.
 	heading : Ui.Model -> Str
 	heading = |model| {
-		nsegs = List.len(List.keep_if(model.segs, |sg| sg.kind == "work"))
+		nsegs = List.len(List.keep_if(model.trace.segs, |sg| sg.kind == "work"))
 		blocks =
-			if (List.is_empty(model.trace) or lifting_shown(model)) ("")
-			else if (!(List.is_empty(model.trace_laps.laps))) (if (nsegs == 1) " - 1 interval from its laps" else " - ${U64.to_str(nsegs)} intervals from its laps")
+			if (List.is_empty(model.trace.samples) or lifting_shown(model)) ("")
+			else if (!(List.is_empty(model.trace.laps.laps))) (if (nsegs == 1) " - 1 interval from its laps" else " - ${U64.to_str(nsegs)} intervals from its laps")
 			else if (nsegs == 0) (" - no intervals detected")
 			else if (nsegs == 1) (" - 1 detected block") else " - ${U64.to_str(nsegs)} detected blocks"
 		# a Narrow view (Theme.width) names the blocks alone
-		stream_rests = if (Str.is_empty(blocks) or !(List.is_empty(model.trace_laps.laps)) or model.trace_laps.rests != "stream" or Theme.narrow(model.win.w)) "" else ", rests from its stream"
-		if (List.is_empty(model.trace_ids)) "session trace" else "${primary_word(model.trace_unit)} trace${blocks}${stream_rests}"
+		stream_rests = if (Str.is_empty(blocks) or !(List.is_empty(model.trace.laps.laps)) or model.trace.laps.rests != "stream" or Theme.narrow(model.win.w)) "" else ", rests from its stream"
+		if (List.is_empty(model.trace.ids)) "session trace" else "${primary_word(model.trace.unit)} trace${blocks}${stream_rests}"
 	}
 
 	# the primary signal in a word, by the unit its axis counts
@@ -559,13 +559,13 @@ Trace :: [].{
 	Layer : [Blocks, HeartRate, WBal]
 
 	has_blocks : Ui.Model -> Bool
-	has_blocks = |model| !(List.is_empty(model.trace)) and !(List.is_empty(model.segs)) and !(lifting_shown(model))
+	has_blocks = |model| !(List.is_empty(model.trace.samples)) and !(List.is_empty(model.trace.segs)) and !(lifting_shown(model))
 
 	has_hr : Ui.Model -> Bool
-	has_hr = |model| !(List.is_empty(model.trace)) and model.trace_unit != "bpm" and List.any(model.trace_hr, |v| v > 0.0)
+	has_hr = |model| !(List.is_empty(model.trace.samples)) and model.trace.unit != "bpm" and List.any(model.trace.hr, |v| v > 0.0)
 
 	has_wbal : Ui.Model -> Bool
-	has_wbal = |model| !(List.is_empty(model.trace)) and model.trace_unit == "W"
+	has_wbal = |model| !(List.is_empty(model.trace.samples)) and model.trace.unit == "W"
 
 	# the layers the session can show, in the control's order
 	offered : Ui.Model -> List(Layer)
@@ -598,20 +598,20 @@ Trace :: [].{
 		}
 
 	blocks_drawn : Ui.Model -> Bool
-	blocks_drawn = |model| has_blocks(model) and model.layers.blocks
+	blocks_drawn = |model| has_blocks(model) and model.trace.layers.blocks
 
 	hr_drawn : Ui.Model -> Bool
-	hr_drawn = |model| has_hr(model) and model.layers.hr
+	hr_drawn = |model| has_hr(model) and model.trace.layers.hr
 
 	# W' balance draws where the engine knows it: a line of two samples or
 	# more against a W' above zero
 	wbal_drawn : Ui.Model -> Bool
-	wbal_drawn = |model| has_wbal(model) and model.layers.wbal and List.len(model.trace_wbal.line) > 1 and model.trace_wbal.w_prime_kj > 0.0
+	wbal_drawn = |model| has_wbal(model) and model.trace.layers.wbal and List.len(model.trace.wbal.line) > 1 and model.trace.wbal.w_prime_kj > 0.0
 
 	# W' balance on and none to draw, with the engine's reason: the key
 	# says which absence it is and the rows under it say why (note_rows)
 	wbal_unknown : Ui.Model -> Bool
-	wbal_unknown = |model| has_wbal(model) and model.layers.wbal and !(wbal_drawn(model)) and model.trace_wbal.why != ""
+	wbal_unknown = |model| has_wbal(model) and model.trace.layers.wbal and !(wbal_drawn(model)) and model.trace.wbal.why != ""
 
 	# the layers after this frame's presses: a key turns its layer over only
 	# while that layer's toggle shows, so a key never changes a layer the
@@ -619,7 +619,7 @@ Trace :: [].{
 	pressed : Ui.Model, { b : Bool, h : Bool, w : Bool } -> Bus.Layers
 	pressed = |model, down| {
 		once = |ls, l, hit| if (hit and List.contains(offered(model), l)) flip(ls, l) else ls
-		once(once(once(model.layers, Blocks, down.b), HeartRate, down.h), WBal, down.w)
+		once(once(once(model.trace.layers, Blocks, down.b), HeartRate, down.h), WBal, down.w)
 	}
 
 	# the toggles after the heading, group_gap clear of it; where the row
@@ -635,7 +635,7 @@ Trace :: [].{
 	control = |model, measure| {
 		ls = offered(model)
 		x = if (heading_shown(model, measure)) heading_end(model, measure) + Theme.group_gap else Theme.edge_l
-		Segmented.toggles(x, List.map(ls, layer_label), List.map(ls, |l| layer_on(model.layers, l)))
+		Segmented.toggles(x, List.map(ls, layer_label), List.map(ls, |l| layer_on(model.trace.layers, l)))
 	}
 
 	# the layer whose segment is under (x, y)
@@ -689,10 +689,10 @@ Trace :: [].{
 				# a Narrow view (Theme.width) names each line alone, without its unit
 				# or its axis's side
 				slim = Theme.narrow(model.win.w)
-				first = if (slim) primary_word(model.trace_unit) else "${primary_word(model.trace_unit)} (${model.trace_unit}, left)"
+				first = if (slim) primary_word(model.trace.unit) else "${primary_word(model.trace.unit)} (${model.trace.unit}, left)"
 				x2 = key_x0 + key_text_dx + measure(first, key_size, Data) + key_gap
 				[
-					{ x: key_x0, text: first, role: line_role(model.trace_unit, sel_sport(model)), beside: Bool.False, dot: Bool.False },
+					{ x: key_x0, text: first, role: line_role(model.trace.unit, sel_sport(model)), beside: Bool.False, dot: Bool.False },
 					{ x: x2, text: (if (slim) r.slim else r.full), role: r.role, beside: Bool.True, dot: r.dot },
 				]
 			}
@@ -707,7 +707,7 @@ Trace :: [].{
 			Ok(r) => Ok({ full: "${r.word} (${r.unit}, right)", slim: r.word, role: r.role, dot: Bool.False })
 			Err(_) =>
 				if wbal_unknown(model) {
-					t = if (model.trace_wbal.past) wbal_past_text else wbal_unknown_text
+					t = if (model.trace.wbal.past) wbal_past_text else wbal_unknown_text
 					Ok({ full: t, slim: t, role: Reward, dot: Bool.True })
 				} else {
 					Err(NoRight)
@@ -772,7 +772,7 @@ Trace :: [].{
 	# the session on screen's sport, "" with none
 	sel_sport : Ui.Model -> Str
 	sel_sport = |model|
-		match List.get(model.trace_ids, model.trace_sel) {
+		match List.get(model.trace.ids, model.trace.sel) {
 			Ok(te) => te.sport
 			Err(_) => ""
 		}
@@ -787,7 +787,7 @@ Trace :: [].{
 
 	hr_ticks : Ui.Model, Geom -> List(Chart.Tick)
 	hr_ticks = |model, g| {
-		s = hr_scale(model.trace_hr)
+		s = hr_scale(model.trace.hr)
 		Chart.worded(s, box(g), y_grid(s.hi), "bpm")
 	}
 
@@ -806,7 +806,7 @@ Trace :: [].{
 
 	wbal_ticks : Ui.Model, Geom -> List(Chart.Tick)
 	wbal_ticks = |model, g| {
-		s = wbal_scale(model.trace_wbal.w_prime_kj)
+		s = wbal_scale(model.trace.wbal.w_prime_kj)
 		Chart.worded(s, box(g), grid_by(s.hi, kj_step(s.hi)), "kJ")
 	}
 
@@ -839,7 +839,7 @@ Trace :: [].{
 	# on the top one: "300 W", "150 bpm", and on a pace axis Chart's round
 	# paces with the unit after the fastest, "4:30 /km".
 	y_ticks : Ui.Model, Geom -> List(Chart.Tick)
-	y_ticks = |model, g| ticks_in(model.trace_unit, g.s, g.pace, box(g))
+	y_ticks = |model, g| ticks_in(model.trace.unit, g.s, g.pace, box(g))
 
 	ticks_in : Str, Chart.Scale, F32, Labels.Rect -> List(Chart.Tick)
 	ticks_in = |unit, s, pace, b|
@@ -859,12 +859,12 @@ Trace :: [].{
 	# would stack them on the edge.
 	x_grid : Ui.Model, Geom -> List({ x : F32, s : F32 })
 	x_grid = |model, g| {
-		xstep = x_step(model.trace_dur, model.trace_zoom)
-		xcount = (F32.round_to_u64_try(F32.div_floor_by(model.trace_dur, xstep))) ?? 0
+		xstep = x_step(model.trace.dur, model.trace.zoom)
+		xcount = (F32.round_to_u64_try(F32.div_floor_by(model.trace.dur, xstep))) ?? 0
 		List.keep_oks(
 			List.map_with_index(List.repeat({}, xcount + 1), |_u, k| U64.to_f32(k) * xstep),
 			|s| {
-				x = cam(model, g, s / model.trace_dur)
+				x = cam(model, g, s / model.trace.dur)
 				if (x >= g.left and x <= g.left + g.pw) Ok({ x, s }) else Err(Outside)
 			},
 		)
@@ -926,20 +926,20 @@ Trace :: [].{
 		# ticks, whose top one can stand on that edge; while heart rate is
 		# drawn it says the ghost is the primary signal alone.
 		picker =
-			if List.is_empty(model.trace_ids) {
+			if List.is_empty(model.trace.ids) {
 				[]
 			} else {
-				sel = (List.get(model.trace_ids, model.trace_sel)) ?? { id: 0, day: model.trace_day, name: "", sport: "", chan: "" }
-				filt = if (model.trace_sport == "") ("all sports") else "${model.trace_sport} only"
+				sel = (List.get(model.trace.ids, model.trace.sel)) ?? { id: 0, day: model.trace.day, name: "", sport: "", chan: "" }
+				filt = if (model.trace.sport == "") ("all sports") else "${model.trace.sport} only"
 				name_room = right - (head_row_end(model, measure) + column_gap)
 				row = |text, size, ink, y, room| in_chart(Scene.data(fit_text(measure, text, size, room), size, ink), cin_right, y, Right)
-				plot_left = if (List.is_empty(model.trace)) cin.x else (geom(model, measure)).left
+				plot_left = if (List.is_empty(model.trace.samples)) cin.x else (geom(model, measure)).left
 				picker_room = (lead_end(model, measure)).map_ok(|e| cin_right - (e + column_gap)) ?? (cin_right - cin.x)
 				ghost =
-					if model.ghost_day != "" {
-						gname = List.fold(model.trace_ids, "", |acc, ge| if (ge.day == model.ghost_day) ge.name else acc)
-						what = if (right_line(model).is_ok()) ", ${primary_word(model.trace_unit)} only" else ""
-						[row("compare (grey${what}): ${gname}  ${model.ghost_day}   C clears", 12.0, Theme.ink_muted, row2_y, cin_right - plot_left)]
+					if model.trace.ghost_day != "" {
+						gname = List.fold(model.trace.ids, "", |acc, ge| if (ge.day == model.trace.ghost_day) ge.name else acc)
+						what = if (right_line(model).is_ok()) ", ${primary_word(model.trace.unit)} only" else ""
+						[row("compare (grey${what}): ${gname}  ${model.trace.ghost_day}   C clears", 12.0, Theme.ink_muted, row2_y, cin_right - plot_left)]
 					} else {
 						[]
 					}
@@ -952,7 +952,7 @@ Trace :: [].{
 					List.concat(
 						name_row,
 						[
-							row("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace_sel + 1)}/${U64.to_str(List.len(model.trace_ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, row1_y, picker_room),
+							row("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace.sel + 1)}/${U64.to_str(List.len(model.trace.ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, row1_y, picker_room),
 						],
 					),
 					ghost,
@@ -972,16 +972,16 @@ Trace :: [].{
 			if !(List.is_empty(shown_laps(model))) {
 				shown = shown_laps(model)
 				List.join([
-					[col(lap_head(model.trace_laps.pool), ink_muted, row1_y)],
+					[col(lap_head(model.trace.laps.pool), ink_muted, row1_y)],
 					List.map_with_index(shown, |l, i| col(lap_row(model, i, l), ink_faint, row1_y + 18.0 + U64.to_f32(i) * 16.0)),
-					more(List.len(model.trace_laps.laps) - List.len(shown), row1_y + 18.0 + 14.0 * 16.0),
+					more(List.len(model.trace.laps.laps) - List.len(shown), row1_y + 18.0 + 14.0 * 16.0),
 				])
 			} else if !(List.is_empty(shown_splits(model))) {
 				shown = shown_splits(model)
 				List.join([
-					[col(split_head(model.trace_unit, model.units), ink_muted, row1_y)],
+					[col(split_head(model.trace.unit, model.units), ink_muted, row1_y)],
 					List.map_with_index(shown, |r, i| col(split_row(model, r), ink_faint, row1_y + 18.0 + U64.to_f32(i) * 16.0)),
-					more(List.len(model.trace_splits) - List.len(shown), row1_y + 18.0 + 14.0 * 16.0),
+					more(List.len(model.trace.splits) - List.len(shown), row1_y + 18.0 + 14.0 * 16.0),
 				])
 			} else {
 				[]
@@ -998,7 +998,7 @@ Trace :: [].{
 		# The plot is blank for one of two reasons, and they must not read
 		# alike. A LOAD IN FLIGHT: only the boot-cached session is in memory,
 		# so switching to any other blanks the plot until its samples arrive
-		# off the main loop (trace_loading, latched from the fetch spawn) -
+		# off the main loop (trace.loading, latched from the fetch spawn) -
 		# saying "no samples" there is a lie the athlete reads as data loss.
 		# GENUINELY EMPTY: the session is loaded and its chosen channel holds
 		# nothing - the menu gates on the stream key being present, an empty
@@ -1008,10 +1008,10 @@ Trace :: [].{
 		# picker says what fills it, wrapped to the panel's width: the first run
 		# while no activity exists, else a session synced with its stream.
 		plot =
-			if List.is_empty(model.trace) {
-				if model.trace_loading {
+			if List.is_empty(model.trace.samples) {
+				if model.trace.loading {
 					[in_chart(Scene.data("loading trace...", 13.0, ink_muted), chart.x + chart.w / 2.0, chart.y + chart.h / 2.0, Center)]
-				} else if !(List.is_empty(model.trace_ids)) {
+				} else if !(List.is_empty(model.trace.ids)) {
 					[in_chart(Scene.data("this session's stream holds no plottable samples", 13.0, ink_muted), chart.x + chart.w / 2.0, chart.y + chart.h / 2.0, Center)]
 				} else {
 					List.map_with_index(Wrap.to_width(empty_text(model), cin.w, |s| measure(s, 15.0, Prose)), |ln, i| in_chart(Scene.prose(ln, 15.0, ink_muted), cin.x, cin.y + U64.to_f32(i) * 19.0, Left))
@@ -1019,8 +1019,8 @@ Trace :: [].{
 			} else {
 				g = geom(model, measure)
 				zoom =
-					if model.trace_zoom > 1.01 {
-						[Scene.kept(measure, Scene.data(zoom_text(model.trace_zoom), 11.0, ink_muted), [{ x: cin_right, y: row2_y, align: Right }, { x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }], 2, chart)]
+					if model.trace.zoom > 1.01 {
+						[Scene.kept(measure, Scene.data(zoom_text(model.trace.zoom), 11.0, ink_muted), [{ x: cin_right, y: row2_y, align: Right }, { x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }], 2, chart)]
 					} else {
 						[]
 					}
@@ -1039,7 +1039,7 @@ Trace :: [].{
 		# session keys move nothing, so the footer holds the tab key and the
 		# shared keys alone.
 		hint =
-			if List.is_empty(model.trace_ids) {
+			if List.is_empty(model.trace.ids) {
 				[fix(Chrome.hint(model, measure, Scene.prose(bare_hint_text, 13.0, ink_faint), 36.0), 36.0, win_h - 30.0, Left)]
 			} else if model.coach_on or measure(hint_for(offered(model)), 13.0, Prose) > panel.x + panel.w - 36.0 {
 				[fix(Chrome.hint(model, measure, Scene.prose("${hint_for(offered(model))}   ${keys_text}", 13.0, ink_faint), 36.0), 36.0, win_h - 30.0, Left)]
@@ -1085,20 +1085,20 @@ Trace :: [].{
 
 	series : Ui.Model, Scene.Measure -> List(Chart.Series)
 	series = |model, measure|
-		if List.is_empty(model.trace) {
+		if List.is_empty(model.trace.samples) {
 			[]
 		} else {
 			g = geom(model, measure)
 			x_min = g.left
 			x_max = g.left + g.pw
-			total_s = model.trace_dur
+			total_s = model.trace.dur
 			# Segments carry SECONDS while the trace is downsampled samples, so
 			# both map through the session's own duration rather than through
 			# each other's index (live_pieces).
 			sx = |sec| cam(model, g, sec / total_s)
 			# blocks clamp to the plot edges; one fully outside draws nothing
 			spans = List.keep_oks(
-				model.segs,
+				model.trace.segs,
 				|sg| {
 					x0 = F32.max(x_min, sx(I64.to_f32(sg.start_s)))
 					x1 = F32.min(x_max, sx(I64.to_f32(sg.start_s + sg.dur_s)))
@@ -1114,14 +1114,14 @@ Trace :: [].{
 			# fit, and a longer one stops at the edge: the part past the plot
 			# is clipped away.
 			ghost =
-				if List.len(model.ghost) > 1 {
-					gn = List.len(model.ghost) - 1
-					gx = |i| cam(model, g, (model.ghost_dur * U64.to_f32(i) / U64.to_f32(gn)) / total_s)
-					List.map(pieces(g, model.ghost, gx), |pts| Ghost({ pts: Chart.clip(pts, x_min, x_max) }))
+				if List.len(model.trace.ghost) > 1 {
+					gn = List.len(model.trace.ghost) - 1
+					gx = |i| cam(model, g, (model.trace.ghost_dur * U64.to_f32(i) / U64.to_f32(gn)) / total_s)
+					List.map(pieces(g, model.trace.ghost, gx), |pts| Ghost({ pts: Chart.clip(pts, x_min, x_max) }))
 				} else {
 					[]
 				}
-			live = List.map(live_pieces(model, g), |pts| Line({ pts, role: line_role(model.trace_unit, sel_sport(model)), how: Straight }))
+			live = List.map(live_pieces(model, g), |pts| Line({ pts, role: line_role(model.trace.unit, sel_sport(model)), how: Straight }))
 			hr = if (hr_drawn(model)) hr_series(model, g) else if (wbal_drawn(model)) wbal_series(model, g) else []
 			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans })] else []
 			key = List.map(keys(model, measure), |k| if (k.dot) Dots({ pts: [key_dot_c(k)], size: Event, role: k.role }) else Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
@@ -1133,11 +1133,11 @@ Trace :: [].{
 	# and the marks joining its axis's labels to it at the plot's right.
 	hr_series : Ui.Model, Geom -> List(Chart.Series)
 	hr_series = |model, g| {
-		s = hr_scale(model.trace_hr)
+		s = hr_scale(model.trace.hr)
 		b = box(g)
-		nlast = List.len(model.trace_hr) - 1
+		nlast = List.len(model.trace.hr) - 1
 		hx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
-		runs = hr_runs(model.trace_hr, |i, v| { x: hx(i), y: Chart.y_at(s, b, v) })
+		runs = hr_runs(model.trace.hr, |i, v| { x: hx(i), y: Chart.y_at(s, b, v) })
 		List.append(
 			List.map(runs, |pts| Beside({ pts: Chart.clip(pts, g.left, g.left + g.pw), role: HeartRate })),
 			SideTicks({ x: g.left + g.pw, ys: List.map(hr_ticks(model, g), |t| t.y), role: HeartRate }),
@@ -1151,8 +1151,8 @@ Trace :: [].{
 	# its axis's labels to it at the plot's right.
 	wbal_series : Ui.Model, Geom -> List(Chart.Series)
 	wbal_series = |model, g| {
-		line = model.trace_wbal.line
-		s = wbal_scale(model.trace_wbal.w_prime_kj)
+		line = model.trace.wbal.line
+		s = wbal_scale(model.trace.wbal.w_prime_kj)
 		b = box(g)
 		pts = wbal_pts(model, g)
 		low = match wbal_low(model, g) {
@@ -1161,7 +1161,7 @@ Trace :: [].{
 		}
 		List.concat(
 			[
-				Level({ y: Chart.y_at(s, b, model.trace_wbal.w_prime_kj), x0: g.left, x1: g.left + g.pw, role: wbal_role }),
+				Level({ y: Chart.y_at(s, b, model.trace.wbal.w_prime_kj), x0: g.left, x1: g.left + g.pw, role: wbal_role }),
 				Beside({ pts: Chart.clip(pts, g.left, g.left + g.pw), role: wbal_role }),
 				SideTicks({ x: g.left + g.pw, ys: List.map(wbal_ticks(model, g), |t| t.y), role: wbal_role }),
 			],
@@ -1172,8 +1172,8 @@ Trace :: [].{
 	# the line's points on the trace's camera
 	wbal_pts : Ui.Model, Geom -> List(Labels.Pt)
 	wbal_pts = |model, g| {
-		line = model.trace_wbal.line
-		s = wbal_scale(model.trace_wbal.w_prime_kj)
+		line = model.trace.wbal.line
+		s = wbal_scale(model.trace.wbal.w_prime_kj)
 		nlast = List.len(line) - 1
 		wx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
 		List.map_with_index(line, |v, i| { x: wx(i), y: Chart.y_at(s, box(g), v) })
@@ -1214,10 +1214,10 @@ Trace :: [].{
 	wbal_texts : Ui.Model, Scene.Measure, Geom, Labels.Rect -> List(Labels.Label(Scene.Item))
 	wbal_texts = |model, measure, g, chart|
 		if wbal_drawn(model) {
-			s = wbal_scale(model.trace_wbal.w_prime_kj)
-			ly = Chart.y_at(s, box(g), model.trace_wbal.w_prime_kj)
+			s = wbal_scale(model.trace.wbal.w_prime_kj)
+			ly = Chart.y_at(s, box(g), model.trace.wbal.w_prime_kj)
 			right = g.left + g.pw - 8.0
-			full = Scene.kept(measure, Scene.data("W′ ${kj_text(model.trace_wbal.w_prime_kj)} kJ", key_size, Theme.ink_muted), [{ x: right, y: ly - key_size - 6.0, align: Right }, { x: right, y: ly + 6.0, align: Right }], 1, chart)
+			full = Scene.kept(measure, Scene.data("W′ ${kj_text(model.trace.wbal.w_prime_kj)} kJ", key_size, Theme.ink_muted), [{ x: right, y: ly - key_size - 6.0, align: Right }, { x: right, y: ly + 6.0, align: Right }], 1, chart)
 			low = match low_spot(model, measure, g) {
 				Ok(a) => [Scene.kept(measure, Scene.data(low_text(model), key_size, Theme.ink), [a], 1, chart)]
 				Err(_) => []
@@ -1228,7 +1228,7 @@ Trace :: [].{
 		}
 
 	low_text : Ui.Model -> Str
-	low_text = |model| "${kj_text(model.trace_wbal.low_kj)} kJ left"
+	low_text = |model| "${kj_text(model.trace.wbal.low_kj)} kJ left"
 
 	# Where the lowest point's label goes: beside its dot, right of it and
 	# then left, just below it and then just above, then a row further
@@ -1282,9 +1282,9 @@ Trace :: [].{
 	# trace's camera, clipped to the plot
 	live_pieces : Ui.Model, Geom -> List(List(Labels.Pt))
 	live_pieces = |model, g| {
-		nlast = List.len(model.trace) - 1
+		nlast = List.len(model.trace.samples) - 1
 		tx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
-		List.map(pieces(g, model.trace, tx), |pts| Chart.clip(pts, g.left, g.left + g.pw))
+		List.map(pieces(g, model.trace.samples, tx), |pts| Chart.clip(pts, g.left, g.left + g.pw))
 	}
 
 	# whether any segment of the pieces touches a box, a piece of one point
