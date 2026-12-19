@@ -43,6 +43,7 @@ import Settings
 import Strength
 import Theme
 import Trace
+import StateSettings
 import Ui
 import Zones
 
@@ -512,11 +513,11 @@ Shapes :: [].{
 		full = { values: settings_full, connected: Bool.True, utc_day: "2026-11-14", read: Bool.True }
 		at = |name, sz, settings, health, ui| {
 			base = GateKit.athlete_model(GateKit.first_athlete, sz)
-			{ name: "${name} settings at ${GateKit.size_name(sz)}", model: { ..base, view: Settings.view, settings, health, set_ui: ui(base.tick), now_secs: 1763103600 }, empty: "" }
+			{ name: "${name} settings at ${GateKit.size_name(sz)}", model: { ..base, view: Settings.view, health, now_secs: 1763103600, settings: { ..base.settings, stored: settings, ui: ui(base.tick) } }, empty: "" }
 		}
-		plain = |_tick| Ui.no_set_ui
-		edited = |tick| { ..Ui.no_set_ui, sel: "age", edit: Typing({ key: "timezone", text: "America/New_Yo" }), outcomes: [{ key: "age", tried: "210", state: Refused("age takes whole years from 1 to 120 — got '210'") }, { key: "units", tried: "imperial", state: Saved({ was: "metric", now: "imperial", at: tick }) }, { key: "coach_agent", tried: "codex", state: Saving }] }
-		down = |_tick| { ..Ui.no_set_ui, sel: "strava", off: 99, off2: 99 }
+		plain = |_tick| StateSettings.no_set_ui
+		edited = |tick| { ..StateSettings.no_set_ui, sel: "age", edit: Typing({ key: "timezone", text: "America/New_Yo" }), outcomes: [{ key: "age", tried: "210", state: Refused("age takes whole years from 1 to 120 — got '210'") }, { key: "units", tried: "imperial", state: Saved({ was: "metric", now: "imperial", at: tick }) }, { key: "coach_agent", tried: "codex", state: Saving }] }
+		down = |_tick| { ..StateSettings.no_set_ui, sel: "strava", off: 99, off2: 99 }
 		List.join(
 			List.map(
 				GateKit.sizes,

@@ -10,6 +10,7 @@ import Pane
 import Scene
 import StateCoach
 import StateMap
+import StateSettings
 import StateTrace
 import Theme
 import Ui
@@ -316,8 +317,7 @@ GateKit :: [].{
 			scale_at: 0,
 			logo: NoLogo,
 			icons: [],
-			settings: Db.no_settings,
-			set_ui: Ui.no_set_ui,
+			settings: StateSettings.initial(Db.no_settings),
 			font: data_font,
 			prose: prose_font,
 			hint: p,

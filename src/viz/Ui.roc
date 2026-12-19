@@ -7,6 +7,7 @@ import Db
 import StateCoach
 import StateCurve
 import StateMap
+import StateSettings
 import StateTrace
 import Sync
 import Pane
@@ -280,24 +281,7 @@ Ui :: [].{
 		# how far a stacked title row moves the views down (Chrome.stacked),
 		# 0 on a window wide enough for one title row
 		shift : F32,
-		# the settings view (view 15): the stored config it shows, read at
-		# every load (Db.load_settings!), and what the athlete is doing on it,
-		# carried across reloads (SetUi)
-		settings : Db.SettingsRead,
-		set_ui : SetUi,
+		# the settings view (StateSettings)
+		settings : StateSettings.State,
 	}
-
-	# The settings view's own state: the selected setting by its key ("" for
-	# none; "strava" is the connection's row), a field being typed into, the
-	# outcome of the last write of each key that has one, and the first
-	# block each of its lists draws (Scroll).
-	SetUi : { sel : Str, edit : [Idle, Typing({ key : Str, text : Str })], outcomes : List(SetOutcome), off : U64, off2 : U64 }
-
-	# A write of one key from the window: the value tried, and what became
-	# of it: on its way, stored (the value it had before, the value stored,
-	# and the tick it landed at), or refused with the engine's message.
-	SetOutcome : { key : Str, tried : Str, state : [Saving, Saved({ was : Str, now : Str, at : U64 }), Refused(Str)] }
-
-	no_set_ui : SetUi
-	no_set_ui = { sel: "", edit: Idle, outcomes: [], off: 0, off2: 0 }
 }

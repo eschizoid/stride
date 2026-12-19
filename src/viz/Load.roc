@@ -25,6 +25,7 @@ import Plan
 import Ramp
 import StateCoach
 import StateMap
+import StateSettings
 import StateTrace
 import Table
 import Theme
@@ -455,8 +456,7 @@ Load :: [].{
 			publish: { busy: Bool.False, err: loaded.pb, landed: 0, fails: 0, due: 0 },
 			full: { w: initial_layout.w, h: initial_layout.h },
 			shift: 0.0,
-			settings: loaded.sn,
-			set_ui: Ui.no_set_ui,
+			settings: StateSettings.initial(loaded.sn),
 			ramp_title: mk!(Ramp.title_text, 15)?,
 			ramp_hint: mk!(Ramp.hint_text, 13)?,
 			zones_title: mk!(Zones.title_text, 15)?,
