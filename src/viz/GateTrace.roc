@@ -200,7 +200,7 @@ GateTrace :: [].{
 	past_reason = "this ride did 3.1 kJ more work above critical power than the 7.8 kJ of W′ the fit before it holds, so that fit does not describe it; a 3-minute and a 12-minute all-out effort in one session would set one that does (`stride test <id> cp3-12`)"
 
 	long_wbal_reason : Str
-	long_wbal_reason = "fewer than two of the 5-, 10- and 20-minute bests of the last 90 days come from a hard session (5 minutes or more of heart rate above zone 3 in its best 20 minutes) or a session marked as a test, and a session without a heart rate counts only when marked, so they may be easy efforts rather than limits; a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate or, without one, once marked as a test (`stride test <id> cp3-12`)"
+	long_wbal_reason = "fewer than two of the 5-, 10- and 20-minute bests of the last 90 days were all-out by the heart rate over their own window (a 20-minute best with 5 minutes or more above zone 3, a 5- or 10-minute best with half of it in zone 5) or come from a session marked as a test, and a best without a heart rate counts only when marked, so they may be easy efforts or stretches of longer ones rather than limits; a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate or, without one, once marked as a test (`stride test <id> cp3-12`)"
 
 	long_session_name : Str
 	long_session_name = "120 min Two for One Power Zone Endurance with Christian and Matt on the Lakefront, then the Long Way Home Along the River Path Past the Harbour and Back Up the Hill to the Car Park"

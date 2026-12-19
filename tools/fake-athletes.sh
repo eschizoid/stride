@@ -1058,7 +1058,10 @@ shape_rich() {
   # carry a GPS distance at 25 km/h
   echo "UPDATE sess SET trn = 1, v = 9.4 WHERE sport = 'Ride' AND id % 3 = 0;"
   echo "UPDATE sess SET v = 7.0 WHERE sport = 'Ride' AND trn IS NULL;"
-  streams "sport = 'Ride'" "watts hr dist moving cadence"
+  # the rides' heart rate trails each effort (streams' hrlag), so a 5- or
+  # 10-minute all-out block reaches its level a minute in, as a real one
+  # does, and is a real test of the rule that admits it to the curve's fit
+  streams "sport = 'Ride'" "watts hrlag dist moving cadence"
   series 20000 Run 90 2 16 NULL 1 NULL "4.0 - ((i / 10) % 4) * 0.08" sparse
   # every fifth run on a treadmill, its belt 12% faster than the road at
   # the same effort (shape_phone_runner says why), and every fifth run

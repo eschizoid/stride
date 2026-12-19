@@ -2754,10 +2754,10 @@ engine's 90 days. The bands are core Fit's, the rule the engine refuses a fit by
   test on 11-14` (`faster than` on a pace curve, and `from your fastest
   400 m and 200 m` on a swim's);
 - a usable fit and no test: `FTP 241 W - no test due`;
-- no critical power because too few of the window's 5 to 20-minute bests came
-  from a hard effort (the engine's `fit_status` `no_hard_effort`): the line
+- no critical power because too few of the window's 5 to 20-minute bests were
+  all-out efforts (the engine's `fit_status` `no_hard_effort`): the line
   adds `No critical power yet: too few of your 5, 10 and 20-minute bests of
-  the last 90 days came from a hard effort. A 3-minute and a 12-minute all-out
+  the last 90 days were all-out efforts. A 3-minute and a 12-minute all-out
   effort in one ride would set it.`, the effort named for the curve's sport;
   a walk's or a hike's pace curve, whose speed never scores, asks for none;
 - no threshold, by the engine's own answer: `No FTP yet - ` followed by

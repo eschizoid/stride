@@ -216,7 +216,7 @@ RenderFitness :: [].{
 		if status == "too_few_bests" {
 			"fewer than two of the 5-, 10- and 20-minute bests are on record in ${window}; ${set_one}"
 		} else if status == "no_hard_effort" {
-			"fewer than two of the 5-, 10- and 20-minute bests of ${window} come from a hard session (${U64.to_str(Thresholds.effort_hard_s // 60)} minutes or more of heart rate above zone 3 in its best 20 minutes) or a session marked as a test, and a session without a heart rate counts only when marked, so they may be easy efforts rather than limits; ${set_one}"
+			"fewer than two of the 5-, 10- and 20-minute bests of ${window} were all-out by the heart rate over their own window (a 20-minute best with ${U64.to_str(Thresholds.effort_hard_s // 60)} minutes or more above zone 3, a 5- or 10-minute best with half of it in zone 5) or come from a session marked as a test, and a best without a heart rate counts only when marked, so they may be easy efforts or stretches of longer ones rather than limits; ${set_one}"
 		} else if status == "inconsistent" {
 			"the hard 5- to 20-minute bests of ${window} do not fall on one curve (a longer best at or above a shorter one, or a fall too steep for one athlete); ${set_one}"
 		} else if status == "implausible" {
@@ -241,7 +241,7 @@ RenderFitness :: [].{
 
 	expect {
 		easy = RenderFitness.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0)
-		Str.contains(easy, "the last 90 days") and Str.contains(easy, "5 minutes or more of heart rate above zone 3")
+		Str.contains(easy, "the last 90 days") and Str.contains(easy, "a 20-minute best with 5 minutes or more above zone 3") and Str.contains(easy, "a 5- or 10-minute best with half of it in zone 5")
 			and Str.contains(easy, "3-minute and a 12-minute all-out effort") and Str.contains(easy, "`stride test <id> cp3-12`")
 			and RenderFitness.fit_reason("fitted", 90, "cp3-12", 0.0, 0.0) == ""
 			and Str.starts_with(RenderFitness.fit_reason("too_few_bests", 30, "5k", 0.0, 0.0), "fewer than two of the 5-, 10- and 20-minute bests are on record in the last 30 days")
@@ -961,7 +961,7 @@ expect {
 expect {
 	easy = RenderFitness.power_curve_screen({ window_days: 90, sport: "Ride", points: [{ dur_s: 300, watts: 96.0 }, { dur_s: 600, watts: 95.0 }, { dur_s: 1200, watts: 94.5 }], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: RenderFitness.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0), estimated_sessions: 0, absent_text: "no power data in this window." })
 	run = RenderFitness.pace_curve_screen(Metric, { setting: "", available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 2.6 }, { dur_s: 600, speed: 2.55 }, { dur_s: 1200, speed: 2.5 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: RenderFitness.fit_reason("no_hard_effort", 90, "5k", 0.0, 0.0), split_note: "" })
-	Str.contains(easy, "→ Critical Power: none, because fewer than two of the 5-, 10- and 20-minute bests of the last 90 days come from a hard session")
+	Str.contains(easy, "→ Critical Power: none, because fewer than two of the 5-, 10- and 20-minute bests of the last 90 days were all-out by the heart rate over their own window")
 		and Str.contains(easy, "`stride test <id> cp3-12`") and !(Str.contains(easy, "kJ"))
 		and Str.contains(run, "→ Critical Speed: none, because") and Str.contains(run, "`stride test <id> 5k`")
 }

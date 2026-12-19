@@ -304,7 +304,7 @@ DbCurve :: [].{
 	# and `bests` its reading of how hard the sessions behind each window's
 	# bests were: "easy", "hard_now_only", "hard_before_only" or "compare".
 	# `easy_only` is the engine saying its fit is absent because too few
-	# of the window's 5- to 20-minute bests came from a hard effort (its
+	# of the window's 5- to 20-minute bests were all-out efforts (its
 	# `fit_status` `no_hard_effort`); a `stride` that predates the field
 	# never says so.
 	# `other_place` is the engine's count of runs across the treadmill split

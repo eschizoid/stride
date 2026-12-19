@@ -922,9 +922,17 @@ E2eProgress :: [].{
 		wb975_easy = strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status + \"/\" + (.cp_used | tostring) + \"/\" + (.fit_reason | contains(\"cp3-12\") | tostring)")
 		check!("a W-prime balance has no fit while no best of the family's window came from a hard effort, and says why (${wb975_easy})", wb975_easy == "false/no_hard_effort/0/true")?
 		check!("...its reason is the fit's own, and it carries no number", strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | .reason == .fit_reason and .reason != \"\" and .min_j == 0 and .end_j == 0 and .model_exceeded == false") == "true")?
-		# the ramp's best 20 minutes held ten minutes of heart rate above zone 3, a hard
-		# effort, which is what lets its bests into the fit (Curves.gated_fit)
+		# a hard 20 minutes alone admits its own 20-minute rung and not its 5- and
+		# 10-minute bests, which are stretches of it rather than all-out efforts of
+		# their own, so one rung qualifies and no fit stands
 		_ = sql!(ctx.db, "UPDATE activity_metrics SET best_20min_z4_s = 600 WHERE activity_id = 1042;")
+		wb975_twenty = strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status")
+		check!("a hard 20 minutes does not admit its own 5- and 10-minute bests to the fit (${wb975_twenty})", wb975_twenty == "false/no_hard_effort")?
+		# the ramp's best 20 minutes held ten minutes of heart rate above zone 3, a hard
+		# effort, and its 5- and 10-minute bests their whole windows above zone 4,
+		# all-out efforts, which is what lets each of its bests into the fit
+		# (Curves.gated_fit)
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET best_20min_z4_s = 600, best_300s_w_z5_s = 300, best_600s_w_z5_s = 600 WHERE activity_id = 1042;")
 		wb1041 = strjq!(ctx, ["activity", "1041"], ".data.w_prime_balance | (.known | tostring) + \"/\" + (.cp_used | round | tostring)")
 		wb975 = strjq!(ctx, ["activity", "975"], ".data.w_prime_balance | (.known | tostring) + \"/\" + (.cp_used | round | tostring)")
 		check!("no W-prime balance is known for an estimated-watts ride, where the measured ride beside it has one against the same fit (${wb1041} vs ${wb975})", Str.starts_with(wb1041, "false/") and wb1041 != "false/0" and Str.starts_with(wb975, "true/") and wb975 != "true/0")?
@@ -937,7 +945,7 @@ E2eProgress :: [].{
 		# so its bests fit nothing until a session is marked as a test: a flat
 		# line through unjudged bests is no model of anyone. The change is undone
 		# from a backup before anything after it reads the database.
-		strapless = Str.trim(sh!("db='${ctx.db}'; bk='${ctx.home}/strapless.sqlite'; sqlite3 \"$db\" \".backup '$bk'\"; sqlite3 \"$db\" 'UPDATE activities SET avg_hr = NULL; UPDATE activity_metrics SET z1_s = 0, z2_s = 0, z3_s = 0, z4_s = 0, z5_s = 0, best_20min_z4_s = NULL;'; a=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 975 2>/dev/null | jq -r '.data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status'); sqlite3 \"$db\" \"INSERT INTO threshold_tests (activity_id, kind, signal, value) VALUES (1042, 'cp3-12', 'power', 250.0);\"; b=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 975 2>/dev/null | jq -r '.data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status'); sqlite3 \"$db\" \".restore '$bk'\"; rm -f \"$bk\"; echo \"$a $b\""))
+		strapless = Str.trim(sh!("db='${ctx.db}'; bk='${ctx.home}/strapless.sqlite'; sqlite3 \"$db\" \".backup '$bk'\"; sqlite3 \"$db\" 'UPDATE activities SET avg_hr = NULL; UPDATE activity_metrics SET z1_s = 0, z2_s = 0, z3_s = 0, z4_s = 0, z5_s = 0, best_20min_z4_s = NULL, best_300s_w_z5_s = NULL, best_600s_w_z5_s = NULL;'; a=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 975 2>/dev/null | jq -r '.data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status'); sqlite3 \"$db\" \"INSERT INTO threshold_tests (activity_id, kind, signal, value) VALUES (1042, 'cp3-12', 'power', 250.0);\"; b=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 975 2>/dev/null | jq -r '.data.w_prime_balance | (.known | tostring) + \"/\" + .fit_status'); sqlite3 \"$db\" \".restore '$bk'\"; rm -f \"$bk\"; echo \"$a $b\""))
 		check!("with no heart rate in the window no best qualifies a fit, and a marked test does (${strapless})", strapless == "false/no_hard_effort true/fitted")?
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (1041, 1042, 1043); DELETE FROM activity_metrics WHERE activity_id IN (1041, 1042, 1043); DELETE FROM streams WHERE activity_id IN (1041, 1042, 1043); DELETE FROM activity_segments WHERE activity_id IN (1041, 1042, 1043);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
