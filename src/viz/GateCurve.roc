@@ -5,6 +5,7 @@ import Curve
 import Db
 import Theme
 import GateKit
+import StateCurve
 import Ui
 
 GateCurve :: [].{
@@ -49,17 +50,24 @@ GateCurve :: [].{
 			..base,
 			view: 1,
 			units: a.units,
-			curve_family: key,
-			curve_keys: GateKit.curve_keys_of(a),
-			est_power: [],
-			curve_days: days,
-			curve_shown: { fam: key, days },
-			prs,
-			curve,
-			curve_prev: prev,
-			curve_info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 },
+			curve: {
+				..base.curve,
+				family: key,
+				keys: GateKit.curve_keys_of(a),
+				est_power: [],
+				days: days,
+				shown: { fam: key, days },
+				prs,
+				pts: curve,
+				prev: prev,
+				info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 },
+			},
 		}
 	}
+
+	# the model with its power view state changed by `f`
+	curved : Ui.Model, (StateCurve.State -> StateCurve.State) -> Ui.Model
+	curved = |m, f| { ..m, curve: f(m.curve) }
 
 	curve_models : List({ name : Str, model : Ui.Model })
 	curve_models =
@@ -96,7 +104,7 @@ GateCurve :: [].{
 				|sz| List.join(
 					List.map(
 						long_sports,
-						|key| List.map([30, 60, 90], |days| { name: "${a.name} power ${key} ${I64.to_str(days)}d at ${GateKit.size_name(sz)}", model: { ..curve_model(GateKit.athlete_model(a, sz), a, key, days), curve_keys: { power: List.concat(["Ride", "Rowing"], long_sports), pace: ["pace:Rowing"], settings: [] } } }),
+						|key| List.map([30, 60, 90], |days| { name: "${a.name} power ${key} ${I64.to_str(days)}d at ${GateKit.size_name(sz)}", model: curved(curve_model(GateKit.athlete_model(a, sz), a, key, days), |t| { ..t, keys: { power: List.concat(["Ride", "Rowing"], long_sports), pace: ["pace:Rowing"], settings: [] } }) }),
 					),
 				),
 			),
@@ -110,11 +118,11 @@ GateCurve :: [].{
 	# data note.
 	reasoned : Ui.Model -> Ui.Model
 	reasoned = |m| {
-		pace = Str.starts_with(m.curve_family, "pace:")
+		pace = Str.starts_with(m.curve.family, "pace:")
 		why = if (pace) "best 20 minutes 6:40 ${Curve.col_unit("pace:Run", Metric)}, with 0:00 above zone 3 at most; a threshold pace needs 5:00 there in one of them" else "best 20 minutes 108 W, with 0:10 above zone 3 at most; an FTP needs 5:00 there in one of them"
 		next = if (pace) "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> 5k`" else "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"
 		span = if (pace) "Read between a sparse recording's samples: the 5-minute best over 5:13, the 10-minute best over 10:06, the 20-minute best over 20:17 of moving time." else ""
-		{ ..m, curve_info: { ..m.curve_info, thr: 0.0, why, next, easy_only: Bool.True, span_note: span, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True } } }
+		{ ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, why, next, easy_only: Bool.True, span_note: span, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True } } } }
 	}
 
 	# The rows' and the card's other strings, on every 90-day fixture. "new
@@ -133,23 +141,23 @@ GateCurve :: [].{
 	story_models =
 		List.join(
 			List.map(
-				List.keep_if(List.concat(curve_models, long_models), |c| c.model.curve_days == 90),
+				List.keep_if(List.concat(curve_models, long_models), |c| c.model.curve.days == 90),
 				|c| {
 					m = c.model
 					keep5 = |pts| List.keep_if(pts, |p| p.dur_s <= 300)
-					prev5 = match List.find_first(m.curve_prev, |q| q.dur_s == 300) {
+					prev5 = match List.find_first(m.curve.prev, |q| q.dur_s == 300) {
 						Ok(q) => q.watts
 						Err(_) => 0.0
 					}
-					level = List.map(m.curve, |p| if (p.dur_s == 300 and prev5 > 0.0) { ..p, watts: prev5 + 1.0 } else p)
+					level = List.map(m.curve.pts, |p| if (p.dur_s == 300 and prev5 > 0.0) { ..p, watts: prev5 + 1.0 } else p)
 					[
-						{ name: "${c.name} new athlete", model: { ..m, prs: List.map(m.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), curve: keep5(m.curve), curve_prev: [], curve_info: { ..m.curve_info, thr: 0.0, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } },
-						{ name: "${c.name} mixed rows", model: { ..m, curve: List.keep_if(level, |p| p.dur_s != 600), curve_prev: List.keep_if(m.curve_prev, |p| p.dur_s != 1200) } },
-						{ name: "${c.name} too few for a fit", model: { ..m, curve: List.keep_if(m.curve, |p| p.dur_s < 1200), curve_prev: List.keep_if(m.curve_prev, |p| p.dur_s < 1200), curve_info: { ..m.curve_info, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } },
-						{ name: "${c.name} test under the derivation", model: { ..m, curve_info: { ..m.curve_info, test: { ..m.curve_info.test, value: m.curve_info.thr * 0.9 }, from_test: Bool.False } } },
-						{ name: "${c.name} threshold unread", model: { ..m, curve_info: { ..m.curve_info, thr_known: Bool.False } } },
+						{ name: "${c.name} new athlete", model: { ..m, curve: { ..m.curve, prs: List.map(m.curve.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), pts: keep5(m.curve.pts), prev: [], info: { ..m.curve.info, thr: 0.0, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } } },
+						{ name: "${c.name} mixed rows", model: { ..m, curve: { ..m.curve, pts: List.keep_if(level, |p| p.dur_s != 600), prev: List.keep_if(m.curve.prev, |p| p.dur_s != 1200) } } },
+						{ name: "${c.name} too few for a fit", model: { ..m, curve: { ..m.curve, pts: List.keep_if(m.curve.pts, |p| p.dur_s < 1200), prev: List.keep_if(m.curve.prev, |p| p.dur_s < 1200), info: { ..m.curve.info, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } } },
+						{ name: "${c.name} test under the derivation", model: { ..m, curve: { ..m.curve, info: { ..m.curve.info, test: { ..m.curve.info.test, value: m.curve.info.thr * 0.9 }, from_test: Bool.False } } } },
+						{ name: "${c.name} threshold unread", model: { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr_known: Bool.False } } } },
 						{ name: "${c.name} engine reason", model: reasoned(m) },
-						{ name: "${c.name} engine reason scrolled", model: { ..reasoned(m), bests_off: 4 } },
+						{ name: "${c.name} engine reason scrolled", model: curved(reasoned(m), |t| { ..t, bests_off: 4 }) },
 					]
 				},
 			),
@@ -233,15 +241,15 @@ expect {
 # directive applied while its data is on its way) changes nothing the view
 # draws but the loading note: the pills, the title, the units, the colour,
 # the threshold and the data all stay those of the curve on screen
-# (Ui.Model.curve_shown) until the asked curve's data replaces it whole.
+# (StateCurve's shown) until the asked curve's data replaces it whole.
 expect {
 	models = List.take_first(GateCurve.curve_models, 12)
 	List.all(
 		models,
 		|f| {
 			on_screen = { ..f.model, reloading: Bool.True }
-			asked = if (f.model.curve_family == "pace:Rowing") "pace:Run" else "pace:Rowing"
-			pending = { ..on_screen, curve_family: asked, curve_days: if (f.model.curve_days == 30) 90 else 30 }
+			asked = if (f.model.curve.family == "pace:Rowing") "pace:Run" else "pace:Rowing"
+			pending = { ..on_screen, curve: { ..on_screen.curve, family: asked, days: if (f.model.curve.days == 30) 90 else 30 } }
 			Curve.owned(pending, GateKit.measure) == Curve.owned(on_screen, GateKit.measure)
 				and Curve.marks(pending, GateKit.measure) == Curve.marks(on_screen, GateKit.measure)
 				and Curve.shapes(pending, GateKit.measure) == Curve.shapes(on_screen, GateKit.measure)
@@ -252,7 +260,7 @@ expect {
 # This window's line wears its sport's colour at every setting a curve key
 # names, never the colour of a sport no family holds.
 expect {
-	keys = List.concat(["Ride@indoor", "Ride@outdoor", "Rowing@water", "Rowing@erg", "pace:Run@treadmill", "pace:Swim@open water", "RowingOnWater"], List.map(GateCurve.curve_models, |f| f.model.curve_shown.fam))
+	keys = List.concat(["Ride@indoor", "Ride@outdoor", "Rowing@water", "Rowing@erg", "pace:Run@treadmill", "pace:Swim@open water", "RowingOnWater"], List.map(GateCurve.curve_models, |f| f.model.curve.shown.fam))
 	List.all(keys, |k| Chart.color(Curve.now_role(k)) == Theme.sport_color(Str.drop_prefix(Bus.curve_base(k), "pace:")) and Chart.color(Curve.now_role(k)) != Theme.sport_color("NoSuchSport"))
 		and Chart.color(Curve.now_role("Ride@indoor")) == Theme.sport_color("Ride") and Chart.color(Curve.now_role("Rowing@water")) == Theme.sport_color("Rowing")
 }
@@ -281,7 +289,7 @@ expect {
 				s = Curve.story(m, measure)
 				placed = Curve.scene(m, measure)
 				whole = List.all(placed, |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))
-				said = Curve.head_text(m.curve_shown.fam, m.units, m.curve_shown.days, Curve.model_bests(m), m.curve_info.bests, m.curve_info.eff)
+				said = Curve.head_text(m.curve.shown.fam, m.units, m.curve.shown.days, Curve.model_bests(m), m.curve.info.bests, m.curve.info.eff)
 				lead = Str.join_with(s.head, " ") == said and s.lead == Theme.lead_size(m.win.w) and List.all(placed, |p| !(List.contains(s.head, p.item.text)) or p.item.size == s.lead)
 				arranged =
 					if s.stacked {
@@ -296,7 +304,7 @@ expect {
 							if s.scroll.shown == s.scroll.total and s.scroll.off == 0 {
 								Bool.True
 							} else {
-								end = Curve.story({ ..m, bests_off: 1000000 }, measure)
+								end = Curve.story({ ..m, curve: { ..m.curve, bests_off: 1000000 } }, measure)
 								end.scroll.off > 0 and end.scroll.off + end.scroll.shown == end.scroll.total
 							}
 						)

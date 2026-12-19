@@ -64,7 +64,7 @@ Curve :: [].{
 				Marks.card(s.chart),
 				Marks.card(s.side),
 				note_shapes(s),
-				Chart.shapes(series(s, now_role(model.curve_shown.fam))),
+				Chart.shapes(series(s, now_role(model.curve.shown.fam))),
 			])
 		} else {
 			chips
@@ -133,7 +133,7 @@ Curve :: [].{
 	bests_of = |prs, now, prev| List.map(prs, |pr| { secs: pr.secs, now: window_w(now, pr.secs), prev: window_w(prev, pr.secs) })
 
 	model_bests : Ui.Model -> List(Best)
-	model_bests = |model| bests_of(model.prs, model.curve, model.curve_prev)
+	model_bests = |model| bests_of(model.curve.prs, model.curve.pts, model.curve.prev)
 
 	# the window's best at one duration, in whole units; 0 when it has none
 	window_w : List(Db.CurvePt), I64 -> I64
@@ -602,7 +602,7 @@ Curve :: [].{
 	# A card whose rows outrun it keeps the note right under the table and
 	# the curve's line after it, so its status shows first; then it
 	# scrolls: its heading and column names stay, and its rows below them
-	# show from the athlete's offset (Ui.Model's bests_off), a whole row at
+	# show from the athlete's offset (StateCurve's bests_off), a whole row at
 	# a time, with a scrollbar at its edge and the rows it hides counted on
 	# its title row (counts_text).
 	#
@@ -802,9 +802,9 @@ Curve :: [].{
 
 	story : Ui.Model, Scene.Measure -> Story
 	story = |model, measure| {
-		curve = model.curve_shown.fam
+		curve = model.curve.shown.fam
 		units = model.units
-		days = model.curve_shown.days
+		days = model.curve.shown.days
 		win = model.win
 		bs = model_bests(model)
 		left = Theme.edge_l
@@ -812,7 +812,7 @@ Curve :: [].{
 		content = right - left
 		lead = Theme.lead_size(win.w)
 		lead_pitch = Theme.lead_pitch(win.w)
-		head = wrap_to(measure, head_text(curve, units, days, bs, model.curve_info.bests, model.curve_info.eff), lead, Prose, content)
+		head = wrap_to(measure, head_text(curve, units, days, bs, model.curve.info.bests, model.curve.info.eff), lead, Prose, content)
 		top = Theme.body_top + U64.to_f32(U64.max(1, List.len(head))) * lead_pitch + 10.0
 		bottom = win.h - 44.0
 		# the table's columns, right to left from the side card's inner edge
@@ -825,14 +825,14 @@ Curve :: [].{
 		chg_w = widest(List.append(List.map(rows0, |r| r.change.text), "change"))
 		need = 2.0 * inset + name_w + now_w + prev_w + chg_w + 3.0 * col_gap
 		side_w0 = F32.max(need, F32.min(side_most, content * side_share))
-		said = note_of(curve, units, days, model.curve_info, bs)
+		said = note_of(curve, units, days, model.curve.info, bs)
 		# the note's and the curve line's words, measured once for every width
 		# the card is weighed at
 		note_ws = BestsNote.measured(measure, said)
-		advice = { ws: List.map(List.keep_if(Str.split_on(split_advice(curve, units, days, bs, model.curve_info), " "), |t| t != ""), |t| { text: t, face: Prose, w: measure(t, note_size, Prose) }), gap: BestsNote.space_w(measure, note_size) }
+		advice = { ws: List.map(List.keep_if(Str.split_on(split_advice(curve, units, days, bs, model.curve.info), " "), |t| t != ""), |t| { text: t, face: Prose, w: measure(t, note_size, Prose) }), gap: BestsNote.space_w(measure, note_size) }
 		# the key across either chart card, whose rows the chart's least height
 		# holds over its plot (chart_need)
-		thr = threshold(curve, units, model.curve_info)
+		thr = threshold(curve, units, model.curve.info)
 		pair_w = content - side_w0 - cards_gap
 		key0 = key_of(measure, curve, days, bs, thr, left + inset, left + pair_w - inset, top + 14.0)
 		# side by side wherever the chart keeps its least width beside the card
@@ -874,7 +874,7 @@ Curve :: [].{
 		room_all = side.y + side.h - card_foot - body_top
 		fits = Scroll.px_total(heights) <= room_all
 		last = if (fits) 0 else Scroll.last_offset(heights, room_all)
-		off = if (fits) 0 else U64.min(model.bests_off, last)
+		off = if (fits) 0 else U64.min(model.curve.bests_off, last)
 		strip_top = body_top
 		room = room_all
 		shown = if (fits) List.len(ls) else Scroll.shown(heights, off, room)
@@ -978,7 +978,7 @@ Curve :: [].{
 	bests_last : Ui.Model, Scene.Measure -> U64
 	bests_last = |model, measure|
 		if has_records(model) {
-			s = story({ ..model, bests_off: 1000000 }, measure)
+			s = story({ ..model, curve: { ..model.curve, bests_off: 1000000 } }, measure)
 			s.scroll.off
 		} else {
 			0
@@ -1115,7 +1115,7 @@ Curve :: [].{
 	# the rows with values on record or in either window: every rung at
 	# zero IS the no-records state, since the loader materializes every rung
 	has_records : Ui.Model -> Bool
-	has_records = |model| !(List.is_empty(model.prs)) and List.fold(model.prs, 0.I64, |a, pr| a + pr.w) != 0
+	has_records = |model| !(List.is_empty(model.curve.prs)) and List.fold(model.curve.prs, 0.I64, |a, pr| a + pr.w) != 0
 
 	# where the view's body starts, under the chips: the XP rail's hover
 	# band on this view begins here
@@ -1163,10 +1163,10 @@ Curve :: [].{
 		# the title gives way where the chip row's first control leaves it no
 		# room, as on a Narrow view
 		first_control = List.fold([crow.sports.box, crow.range.box, crow.modes.box, crow.toggle.box], panel.x + panel.w, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
-		title_fits = 36.0 + measure(title_text(model.curve_shown.fam), 15.0, Prose) + Theme.group_gap <= first_control
+		title_fits = 36.0 + measure(title_text(model.curve.shown.fam), 15.0, Prose) + Theme.group_gap <= first_control
 		head = List.concat(
-			if (title_fits) [fix(Scene.prepared(model.curve_title, title_text(model.curve_shown.fam), 15.0, Prose, Theme.ink_muted), 36.0, 70.0, Left, panel)] else [],
-			[fix(Chrome.hint(model, measure, Scene.prepared(model.curve_hint, hint_text, 13.0, Prose, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
+			if (title_fits) [fix(Scene.prepared(model.curve.title, title_text(model.curve.shown.fam), 15.0, Prose, Theme.ink_muted), 36.0, 70.0, Left, panel)] else [],
+			[fix(Chrome.hint(model, measure, Scene.prepared(model.curve.hint, hint_text, 13.0, Prose, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
 		)
 		chips = List.join([Segmented.texts(crow.sports, measure, []), Segmented.texts(crow.range, measure, List.map(model.subs, |s| s.chip)), Segmented.texts(crow.modes, measure, []), Segmented.texts(crow.toggle, measure, [])])
 		none = wrap_item(measure, Scene.data(none_text(model), 14.0, Theme.ink_muted), panel.x + panel.w - 36.0)
@@ -1180,7 +1180,7 @@ Curve :: [].{
 
 	story_texts : Ui.Model, Scene.Measure, Story -> List(Labels.Label(Scene.Item))
 	story_texts = |model, measure, s| {
-		curve = model.curve_shown.fam
+		curve = model.curve.shown.fam
 		units = model.units
 		panel = Labels.panel(model.win)
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
@@ -1507,7 +1507,7 @@ Curve :: [].{
 	row_start = |r| List.fold([r.sports.box, r.range.box, r.modes.box, r.toggle.box], 1000000.0, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
 
 	row_of : Ui.Model -> Row
-	row_of = |model| row(model.win.w, model.curve_keys, model.curve_shown.fam, model.curve_shown.days)
+	row_of = |model| row(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days)
 
 	row_beside : F32, Db.CurveKeys, Str, I64, F32 -> Row
 	row_beside = |win_w, keys, cur0, days, title_reserve| {
@@ -1689,11 +1689,11 @@ Curve :: [].{
 	none_text = |model|
 		Chrome.empty_line(
 			model,
-			if (model.curve_shown.fam == Db.no_curve) no_curve_text
-			else match Bus.curve_key(model.curve_shown.fam) {
-				Pace(sp) if model.curve_unbested > 0 => unbested_note(sp, model.curve_unbested, shortest_rung(model.prs))
-				Pace(_) => "${empty_note(model.curve_shown.fam, model.est_power)} - a session recorded with its distance fills it"
-				Power(_) => "${empty_note(model.curve_shown.fam, model.est_power)} - a session recorded with a power meter fills it"
+			if (model.curve.shown.fam == Db.no_curve) no_curve_text
+			else match Bus.curve_key(model.curve.shown.fam) {
+				Pace(sp) if model.curve.unbested > 0 => unbested_note(sp, model.curve.unbested, shortest_rung(model.curve.prs))
+				Pace(_) => "${empty_note(model.curve.shown.fam, model.curve.est_power)} - a session recorded with its distance fills it"
+				Power(_) => "${empty_note(model.curve.shown.fam, model.curve.est_power)} - a session recorded with a power meter fills it"
 			},
 		)
 

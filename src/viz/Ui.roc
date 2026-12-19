@@ -5,6 +5,7 @@ import rr.Text
 import rr.Texture
 import Db
 import Agent
+import StateCurve
 import StateMap
 import StateTrace
 import Sync
@@ -43,12 +44,8 @@ Ui :: [].{
 		stale : Text.Prepared,
 		stale_found : Bool,
 		view : U8,
-		curve : List(Db.CurvePt),
-		# the same rungs over the window immediately BEFORE the visible one -
-		# what each power-view row's change is measured from
-		curve_prev : List(Db.CurvePt),
-		curve_title : Text.Prepared,
-		curve_hint : Text.Prepared,
+		# the power view (StateCurve)
+		curve : StateCurve.State,
 		table_hint : Text.Prepared,
 		table_title : Text.Prepared,
 		table_head : List(Text.Prepared),
@@ -67,7 +64,6 @@ Ui :: [].{
 		zero_note : Text.Prepared,
 		ridden_found : Bool,
 		ridden_note : Txt,
-		curve_empty : Text.Prepared,
 		# the trace view (StateTrace)
 		trace : StateTrace.State,
 		# the athlete's unit preference, read once at load; every surface
@@ -77,36 +73,10 @@ Ui :: [].{
 		# card (Scroll)
 		lifts_off : U64,
 		last_off : U64,
-		# the first row drawn under the power view's bests card's heading, when
-		# its rows outrun the card at its smallest (Scroll)
-		bests_off : U64,
 		# the plan ladder's offset in pixels (Scroll.px_step): its rows wrap to
 		# different heights, so it moves by pixels where the lifts list moves by
 		# rows
 		week_off : F32,
-		curve_days : I64,
-		# the curve the power view draws, a Bus curve key: a family head for
-		# that family's power, or pace:<sport_type> for that sport's speed
-		curve_family : Str,
-		# The curve key and window the power view's data was read for: the
-		# curve, the window before, the records, the engine's fit and the
-		# title belong to this key. curve_family and curve_days are the curve
-		# asked for, which a chip, a key or a directive moves at once while
-		# its data loads; the view draws its pills, title, units, colour,
-		# threshold and data from this key alone, so one frame never shows two
-		# curves at once.
-		curve_shown : { fam : Str, days : I64 },
-		# the curves the athlete has data for: the power families and the pace
-		# keys the chips offer
-		curve_keys : Db.CurveKeys,
-		# the power families whose only watts are Strava's estimate
-		est_power : List(Str),
-		# the sessions of the pace curve's sport that hold a recording and no
-		# best on its ladder (Db.load_unbested!), 0 for any other curve
-		curve_unbested : I64,
-		# what the power tab's top line reads: the window's fit, a marked test
-		# in force, and the engine's newest threshold for the curve
-		curve_info : Db.CurveInfo,
 		data : List(Db.Point),
 		days : List(Str),
 		day_notes : List({ day : Str, note : Str }),
@@ -255,7 +225,6 @@ Ui :: [].{
 		# the week picked in the weeks tab, shared by its zones and load modes;
 		# empty when none is picked
 		week_cursor : Str,
-		prs : List(Db.PrRung),
 		rec_status : Capture.Status,
 		# a capture a directive asked for whose mark waits on the host: a PNG
 		# armed until the view has settled and then until the screenshot task

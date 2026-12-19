@@ -62,7 +62,7 @@ UpdateLists :: [].{
 		# they outrun it (Curve.wheels_card), clamped to their last offset
 		curve_model = { ..model, win }
 		curve_measure = Scene.measure_of(model)
-		bests_off2 = if (model.view == 1 and wheel_by != 0 and Curve.wheels_card(curve_model, curve_measure, m0.x, m0.y)) Scroll.step(model.bests_off, wheel_by, Curve.bests_last(curve_model, curve_measure)) else model.bests_off
+		bests_off2 = if (model.view == 1 and wheel_by != 0 and Curve.wheels_card(curve_model, curve_measure, m0.x, m0.y)) Scroll.step(model.curve.bests_off, wheel_by, Curve.bests_last(curve_model, curve_measure)) else model.curve.bests_off
 		# on the health tab the list under the pointer scrolls, the thresholds
 		# list for a key (Health.scrolled)
 		health_off2 = if (model.view == Health.view) Health.scrolled({ ..model, win }, m0.x, m0.y, wheel_by, if (wheel_by != 0) 0 else scroll_by) else model.health_off
