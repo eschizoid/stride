@@ -13,9 +13,15 @@ the reason means.
      counts; `ftp_setting` describes the ride family's FTP only.
    - scoring: `scored_by` counts sessions per `load_model`, and `conf_high`,
      `conf_medium`, `conf_low` and `conf_none` give the confidence mix. High is measured
-     power or pace (`erg_pace` included); medium is heart rate or a rating; low is relative
-     effort, the athlete's own median (`imputed`), scaled heart rate (`calibrated_hr`) or
-     an erg's watts read on another scale (`erg_unverified`); none is
+     power, or pace on a run, a row or a swim (`erg_pace` included); medium is heart rate
+     or a rating; low is relative effort, the athlete's own median (`imputed`), scaled
+     heart rate (`calibrated_hr`), an erg's watts read on another scale (`erg_unverified`)
+     or pace on any other sport; none is unscored. `coverage` counts every session of the
+     history and its `moving_time` (seconds) by tier, in `total` and per sport family in
+     `families`, the unscored ones included: read `unscored.moving_time` against
+     `moving_time` before trusting fitness built from a history of long sessions with no
+     load, since a load share cannot see a session that carries none. `estimated` is the
+     part of `low` the fill scored at the athlete's median; those sessions are scored, not
      unscored. `zero_load` counts every analyzed session with a load of 0, unscored
      (`none`) sessions included. `runs_without_threshold` and `swims_without_css` count
      the unscored runs and swims that have pace and lack a threshold pace, anything else

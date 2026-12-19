@@ -203,7 +203,14 @@
             "high_pct",
             "medium_pct",
             "low_pct",
-            "known"
+            "known",
+            "sessions",
+            "moving_time",
+            "high",
+            "medium",
+            "low",
+            "estimated",
+            "unscored"
           ],
           "additionalKeys": false,
           "properties": {
@@ -218,6 +225,104 @@
             },
             "known": {
               "type": "boolean"
+            },
+            "sessions": {
+              "type": "integer",
+              "description": "every session, the unscored ones included"
+            },
+            "moving_time": {
+              "type": "integer",
+              "description": "their moving time in seconds"
+            },
+            "high": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": [
+                "sessions",
+                "moving_time"
+              ],
+              "description": "sessions scored on power, or on pace on a run, a row or a swim",
+              "properties": {
+                "sessions": {
+                  "type": "integer"
+                },
+                "moving_time": {
+                  "type": "integer",
+                  "description": "seconds"
+                }
+              }
+            },
+            "medium": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": [
+                "sessions",
+                "moving_time"
+              ],
+              "description": "sessions scored on heart rate or a rating",
+              "properties": {
+                "sessions": {
+                  "type": "integer"
+                },
+                "moving_time": {
+                  "type": "integer",
+                  "description": "seconds"
+                }
+              }
+            },
+            "low": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": [
+                "sessions",
+                "moving_time"
+              ],
+              "description": "sessions scored on relative effort, your median for the sport, heart rate scaled by your ratings, an unverified erg row, pace against the other setting's threshold, or pace on any other sport",
+              "properties": {
+                "sessions": {
+                  "type": "integer"
+                },
+                "moving_time": {
+                  "type": "integer",
+                  "description": "seconds"
+                }
+              }
+            },
+            "estimated": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": [
+                "sessions",
+                "moving_time"
+              ],
+              "description": "the low-tier sessions the fill scored at your median load per hour for the sport (load_model imputed), counted again here; they are scored, not unscored",
+              "properties": {
+                "sessions": {
+                  "type": "integer"
+                },
+                "moving_time": {
+                  "type": "integer",
+                  "description": "seconds"
+                }
+              }
+            },
+            "unscored": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": [
+                "sessions",
+                "moving_time"
+              ],
+              "description": "sessions with no load: no signal to score from, or not yet analyzed",
+              "properties": {
+                "sessions": {
+                  "type": "integer"
+                },
+                "moving_time": {
+                  "type": "integer",
+                  "description": "seconds"
+                }
+              }
             }
           }
         },
@@ -312,7 +417,14 @@
             "high_pct",
             "medium_pct",
             "low_pct",
-            "known"
+            "known",
+            "sessions",
+            "moving_time",
+            "high",
+            "medium",
+            "low",
+            "estimated",
+            "unscored"
           ],
           "additionalKeys": false,
           "properties": {
@@ -327,6 +439,104 @@
             },
             "known": {
               "type": "boolean"
+            },
+            "sessions": {
+              "type": "integer",
+              "description": "every session, the unscored ones included"
+            },
+            "moving_time": {
+              "type": "integer",
+              "description": "their moving time in seconds"
+            },
+            "high": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": [
+                "sessions",
+                "moving_time"
+              ],
+              "description": "sessions scored on power, or on pace on a run, a row or a swim",
+              "properties": {
+                "sessions": {
+                  "type": "integer"
+                },
+                "moving_time": {
+                  "type": "integer",
+                  "description": "seconds"
+                }
+              }
+            },
+            "medium": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": [
+                "sessions",
+                "moving_time"
+              ],
+              "description": "sessions scored on heart rate or a rating",
+              "properties": {
+                "sessions": {
+                  "type": "integer"
+                },
+                "moving_time": {
+                  "type": "integer",
+                  "description": "seconds"
+                }
+              }
+            },
+            "low": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": [
+                "sessions",
+                "moving_time"
+              ],
+              "description": "sessions scored on relative effort, your median for the sport, heart rate scaled by your ratings, an unverified erg row, pace against the other setting's threshold, or pace on any other sport",
+              "properties": {
+                "sessions": {
+                  "type": "integer"
+                },
+                "moving_time": {
+                  "type": "integer",
+                  "description": "seconds"
+                }
+              }
+            },
+            "estimated": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": [
+                "sessions",
+                "moving_time"
+              ],
+              "description": "the low-tier sessions the fill scored at your median load per hour for the sport (load_model imputed), counted again here; they are scored, not unscored",
+              "properties": {
+                "sessions": {
+                  "type": "integer"
+                },
+                "moving_time": {
+                  "type": "integer",
+                  "description": "seconds"
+                }
+              }
+            },
+            "unscored": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": [
+                "sessions",
+                "moving_time"
+              ],
+              "description": "sessions with no load: no signal to score from, or not yet analyzed",
+              "properties": {
+                "sessions": {
+                  "type": "integer"
+                },
+                "moving_time": {
+                  "type": "integer",
+                  "description": "seconds"
+                }
+              }
             }
           }
         },
@@ -548,7 +758,14 @@
         "high_pct",
         "medium_pct",
         "low_pct",
-        "known"
+        "known",
+        "sessions",
+        "moving_time",
+        "high",
+        "medium",
+        "low",
+        "estimated",
+        "unscored"
       ],
       "additionalKeys": false,
       "properties": {
@@ -563,6 +780,104 @@
         },
         "known": {
           "type": "boolean"
+        },
+        "sessions": {
+          "type": "integer",
+          "description": "every session, the unscored ones included"
+        },
+        "moving_time": {
+          "type": "integer",
+          "description": "their moving time in seconds"
+        },
+        "high": {
+          "type": "object",
+          "additionalKeys": false,
+          "required": [
+            "sessions",
+            "moving_time"
+          ],
+          "description": "sessions scored on power, or on pace on a run, a row or a swim",
+          "properties": {
+            "sessions": {
+              "type": "integer"
+            },
+            "moving_time": {
+              "type": "integer",
+              "description": "seconds"
+            }
+          }
+        },
+        "medium": {
+          "type": "object",
+          "additionalKeys": false,
+          "required": [
+            "sessions",
+            "moving_time"
+          ],
+          "description": "sessions scored on heart rate or a rating",
+          "properties": {
+            "sessions": {
+              "type": "integer"
+            },
+            "moving_time": {
+              "type": "integer",
+              "description": "seconds"
+            }
+          }
+        },
+        "low": {
+          "type": "object",
+          "additionalKeys": false,
+          "required": [
+            "sessions",
+            "moving_time"
+          ],
+          "description": "sessions scored on relative effort, your median for the sport, heart rate scaled by your ratings, an unverified erg row, pace against the other setting's threshold, or pace on any other sport",
+          "properties": {
+            "sessions": {
+              "type": "integer"
+            },
+            "moving_time": {
+              "type": "integer",
+              "description": "seconds"
+            }
+          }
+        },
+        "estimated": {
+          "type": "object",
+          "additionalKeys": false,
+          "required": [
+            "sessions",
+            "moving_time"
+          ],
+          "description": "the low-tier sessions the fill scored at your median load per hour for the sport (load_model imputed), counted again here; they are scored, not unscored",
+          "properties": {
+            "sessions": {
+              "type": "integer"
+            },
+            "moving_time": {
+              "type": "integer",
+              "description": "seconds"
+            }
+          }
+        },
+        "unscored": {
+          "type": "object",
+          "additionalKeys": false,
+          "required": [
+            "sessions",
+            "moving_time"
+          ],
+          "description": "sessions with no load: no signal to score from, or not yet analyzed",
+          "properties": {
+            "sessions": {
+              "type": "integer"
+            },
+            "moving_time": {
+              "type": "integer",
+              "description": "seconds"
+            }
+          }
         }
       }
     },

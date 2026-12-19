@@ -84,6 +84,10 @@ E2eSurfaces :: [].{
 		# erg_pace: a rung missing from this list leaves the mapping free to drop it.
 		powr = strjq!(ctx, ["doctor"], "[.data.scored_by[] | select(.model==\"power_stream\" or .model==\"weighted_watts\" or .model==\"avg_watts\" or .model==\"rtss\" or .model==\"erg_pace\") | .n] | add // 0")
 		check!("conf_high == every rung mapped to high", ch == powr)?
+		# coverage counts activities, not metrics rows: every session and its
+		# moving time, each in one tier, the families adding up to the total
+		cov_adds = strjq!(ctx, ["doctor"], ".data | .coverage.total as $t | [$t.sessions == .activities, $t.high.sessions + $t.medium.sessions + $t.low.sessions + $t.unscored.sessions == $t.sessions, $t.high.moving_time + $t.medium.moving_time + $t.low.moving_time + $t.unscored.moving_time == $t.moving_time, ([.coverage.families[].moving_time] | add // 0) == $t.moving_time, $t.estimated.sessions <= $t.low.sessions] | all")
+		check!("doctor's coverage counts every activity once, its tiers and families adding up to it (${cov_adds})", cov_adds == "true")?
 		# The guard is only as strong as the rungs that EXIST when it runs: a rung
 		# with zero rows leaves both sides of the equality unchanged, so dropping it
 		# from the mapping is invisible. That is an ordering property, not a fixture

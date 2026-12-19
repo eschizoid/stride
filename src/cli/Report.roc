@@ -58,16 +58,18 @@ Report :: [].{
 	medium_models_sql = Metrics.sql_names(Scoring.medium_load_models)
 	low_models_sql = Metrics.sql_names(Scoring.low_load_models)
 
-	# TSS-weighted tier sums for one window: {high, medium, low} as F64 TSS
+	# TSS-weighted tier sums for one window: {high, medium, low} as F64 TSS,
+	# each session in its Scoring.confidence tier
 	coverage_sums! : Str, Str => Try({ high : F64, medium : F64, low : F64 }, _)
 	coverage_sums! = |path, cutoff|
 		Sql.query!({
 			path: Path.utf8(path),
-			query: \\SELECT CAST(COALESCE(SUM(CASE WHEN m.load_model IN (${high_models_sql}) THEN m.tss ELSE 0 END),0) AS REAL) AS hi,
-				\\       CAST(COALESCE(SUM(CASE WHEN m.load_model IN (${medium_models_sql}) THEN m.tss ELSE 0 END),0) AS REAL) AS med,
-				\\       CAST(COALESCE(SUM(CASE WHEN m.load_model IN (${low_models_sql}) THEN m.tss ELSE 0 END),0) AS REAL) AS lo
-				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
-				\\WHERE a.start_local >= :cutoff
+			query: \\SELECT CAST(COALESCE(SUM(CASE WHEN x.conf = 'high' THEN x.tss ELSE 0 END),0) AS REAL) AS hi,
+				\\       CAST(COALESCE(SUM(CASE WHEN x.conf = 'medium' THEN x.tss ELSE 0 END),0) AS REAL) AS med,
+				\\       CAST(COALESCE(SUM(CASE WHEN x.conf = 'low' THEN x.tss ELSE 0 END),0) AS REAL) AS lo
+				\\FROM (SELECT ${Scoring.confidence_sql("m", "a")} AS conf, m.tss AS tss
+				\\      FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
+				\\      WHERE a.start_local >= :cutoff) x
 			,
 			bindings: [{ name: ":cutoff", value: String(cutoff) }],
 			row: |cols| |stmt| {
@@ -75,6 +77,34 @@ Report :: [].{
 				med = Sql.f64("med")(cols)(stmt)?
 				lo = Sql.f64("lo")(cols)(stmt)?
 				Ok({ high: hi, medium: med, low: lo })
+			},
+		})
+
+	# Every session since a cutoff ("" for the whole history, undated ones
+	# included), counted with its moving time by family, confidence tier and
+	# whether the fill estimated it (Scoring.CoverageRow). A session analyze
+	# has not reached has no metrics row and counts in the 'none' tier.
+	coverage_rows! : Str, Str => Try(List(Scoring.CoverageRow), _)
+	coverage_rows! = |path, cutoff|
+		Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT CAST(x.family AS TEXT) AS family, CAST(x.tier AS TEXT) AS tier, x.estimated AS estimated, COUNT(*) AS sessions, COALESCE(SUM(x.moving_time),0) AS moving_time
+				\\FROM (SELECT COALESCE(CAST(a.sport_family AS TEXT), '') AS family, CAST(${Scoring.confidence_sql("m", "a")} AS TEXT) AS tier,
+				\\             CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 1 ELSE 0 END AS estimated, a.moving_time AS moving_time
+				\\      FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
+				\\      WHERE :cutoff = '' OR a.start_local >= :cutoff) x
+				\\GROUP BY x.family, x.tier, x.estimated ORDER BY x.family, x.tier, x.estimated
+			,
+			bindings: [{ name: ":cutoff", value: String(cutoff) }],
+			rows: |cols| |stmt| {
+				family = Sql.str("family")(cols)(stmt)?
+				tier = Sql.str("tier")(cols)(stmt)?
+				estimated = Sql.i64("estimated")(cols)(stmt)?
+				sessions = Sql.i64("sessions")(cols)(stmt)?
+				moving_time = Sql.i64("moving_time")(cols)(stmt)?
+				row : Scoring.CoverageRow
+				row = { family, tier, estimated: estimated != 0, sessions, moving_time }
+				Ok(row)
 			},
 		})
 
@@ -1022,24 +1052,26 @@ Report :: [].{
 
 		cutoff7 = Dates.days_to_date_str(anchor - 6)
 		zsum7 = zone_sum!(path, cutoff7)?
-		# TSS-weighted confidence coverage per window: 7d and 28d speak for
-		# the load numbers beside them; 90d spans two CTL time constants, so it is
-		# the honest provenance for CTL/ATL/TSB. Percentages sum to exactly 100
-		# (Scoring.coverage_pcts) and known=false marks an empty window — 0/0/0
-		# with known true would claim a measurement nobody took (ADR 0009).
+		# Confidence coverage per window: 7d and 28d speak for the load
+		# numbers beside them; 90d spans two CTL time constants, so it is the
+		# honest provenance for CTL/ATL/TSB. The percentages share out the
+		# load, sum to exactly 100 (Scoring.coverage_pcts), and known=false
+		# marks a window with no load: 0/0/0 with known true would claim a
+		# measurement nobody took (ADR 0009). An unscored session carries no
+		# load, so the tiers also count sessions and moving time, the
+		# unscored ones included (Scoring.tally).
 		cutoff90 = Dates.days_to_date_str(anchor - 89)
-		cov7_raw = coverage_sums!(path, cutoff7)?
-		cov28_raw = coverage_sums!(path, cutoff28)?
-		cov90_raw = coverage_sums!(path, cutoff90)?
-		cov_block = |c| {
+		cov_block! = |cutoff| {
+			c = coverage_sums!(path, cutoff)?
+			t = Scoring.tally(coverage_rows!(path, cutoff)?)
 			pcts = Scoring.coverage_pcts(c.high, c.medium, c.low)
 			known : Bool
 			known = c.high + c.medium + c.low > 0.0
-			{ high_pct: pcts.high_pct, medium_pct: pcts.medium_pct, low_pct: pcts.low_pct, known }
+			Ok({ high_pct: pcts.high_pct, medium_pct: pcts.medium_pct, low_pct: pcts.low_pct, known, sessions: t.sessions, moving_time: t.moving_time, high: t.high, medium: t.medium, low: t.low, estimated: t.estimated, unscored: t.unscored })
 		}
-		cov7 = cov_block(cov7_raw)
-		cov28 = cov_block(cov28_raw)
-		cov90 = cov_block(cov90_raw)
+		cov7 = cov_block!(cutoff7)?
+		cov28 = cov_block!(cutoff28)?
+		cov90 = cov_block!(cutoff90)?
 		# fitness per sport family on the anchor day, each family's CTL walked
 		# over its own load alone (the families `load` reports), for every
 		# family with load in the same 90 days the form coverage spans. The

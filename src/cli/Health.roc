@@ -1106,7 +1106,9 @@ Health :: [].{
 	# heart rate standing beside them; `unscored` counts the sessions with
 	# no load by sport type and Thresholds.unscored_reason_sql's reason, and
 	# `imputed` the sessions the fill estimated (Scoring.fill_load) by sport
-	# type.
+	# type, each with its moving time in seconds; `coverage` counts every
+	# session of the history and its moving time by confidence tier, the
+	# unscored ones included (Scoring.tally).
 	Counts : {
 		activities : I64,
 		unanalyzed : I64,
@@ -1127,7 +1129,8 @@ Health :: [].{
 		conf_low : I64,
 		conf_none : I64,
 		unscored : List(Unscored),
-		imputed : List({ sport : Str, n : I64 }),
+		imputed : List(Imputed),
+		coverage : Scoring.Tally,
 		hr_missing_streak : I64,
 		pending_streams : I64,
 		pending_routes : I64,
@@ -1135,7 +1138,13 @@ Health :: [].{
 		capped : I64,
 	}
 
-	Unscored : { reason : Str, sport : Str, n : I64 }
+	Unscored : { reason : Str, sport : Str, n : I64, moving_time : I64 }
+
+	Imputed : { sport : Str, n : I64, moving_time : I64 }
+
+	# a count of sessions with the hours they took, as SCORING's items give it
+	sessions_hours : I64, I64, Str, Str -> Str
+	sessions_hours = |n, moving_time, one, many| "${n.to_str()} ${plural(n, one, many)}, ${Fmt.hours_tenths(moving_time)} h"
 
 	data_area : Counts -> Area
 	data_area = |c| {
@@ -1196,20 +1205,21 @@ Health :: [].{
 			|reason| {
 				mine = List.keep_if(rows, |r| r.reason == reason)
 				n = List.fold(mine, 0, |acc, r| acc + r.n)
+				h = List.fold(mine, 0, |acc, r| acc + r.moving_time)
 				names = and_list(dedup(List.map(mine, |r| Sports.plain_name(r.sport))))
 				fill = "${Scoring.fill_min_sessions.to_str()} measured sessions of its sport in the ${Scoring.fill_window_days.to_str()} days before"
 				paced = Sports.pace_threshold_how(List.map(mine, |r| r.sport))
 				if n == 0 {
 					Err({})
 				} else if reason == Thresholds.unscored_no_css {
-					Ok({ label: "unscored swims", value: "${n.to_str()} ${plural(n, "swim", "swims")}", evidence: "pace with no threshold pace (critical swim speed) to score it against, and no heart rate, rating or relative effort", next: "${rate}; ${Sports.css_how}: `stride test <id> css`", reason_code: reason })
+					Ok({ label: "unscored swims", value: sessions_hours(n, h, "swim", "swims"), evidence: "pace with no threshold pace (critical swim speed) to score it against, and no heart rate, rating or relative effort", next: "${rate}; ${Sports.css_how}: `stride test <id> css`", reason_code: reason })
 				} else if reason == Thresholds.unscored_no_threshold_pace {
-					Ok({ label: "unscored runs", value: "${n.to_str()} ${plural(n, "run", "runs")}", evidence: "pace with no threshold to score it against, since their 60 days hold no hard effort, and no heart rate, rating or relative effort", next: "${rate}; ${Sports.run_threshold_how}", reason_code: reason })
+					Ok({ label: "unscored runs", value: sessions_hours(n, h, "run", "runs"), evidence: "pace with no threshold to score it against, since their 60 days hold no hard effort, and no heart rate, rating or relative effort", next: "${rate}; ${Sports.run_threshold_how}", reason_code: reason })
 				} else if reason == Thresholds.unscored_too_few_measured {
 					evidence = "${names} with no power, heart rate, rating or relative effort${if (Str.is_empty(paced)) "" else ", nor a threshold pace to score a pace against"}, and fewer than ${fill} each to fill its load from"
-					Ok({ label: "unscored", value: "${n.to_str()} ${plural(n, "session", "sessions")}", evidence, next: "${rate}; with ${fill} one, it fills from their median${if (Str.is_empty(paced)) "" else "; ${paced}"}", reason_code: reason })
+					Ok({ label: "unscored", value: sessions_hours(n, h, "session", "sessions"), evidence, next: "${rate}; with ${fill} one, it fills from their median${if (Str.is_empty(paced)) "" else "; ${paced}"}", reason_code: reason })
 				} else {
-					Ok({ label: "unscored", value: "${n.to_str()} ${plural(n, "session", "sessions")}", evidence: "${names} with no power, pace, heart rate, rating or relative effort to score from", next: rate, reason_code: reason })
+					Ok({ label: "unscored", value: sessions_hours(n, h, "session", "sessions"), evidence: "${names} with no power, pace, heart rate, rating or relative effort to score from", next: rate, reason_code: reason })
 				}
 			},
 		)
@@ -1220,9 +1230,10 @@ Health :: [].{
 	# reading of the session, so the item says so and what makes one exact,
 	# the athlete's rating of it, or for a swim or a run the threshold pace
 	# its pace would score against. Err when the fill estimated none.
-	imputed_item : List({ sport : Str, n : I64 }) -> Try(Item, [NoneImputed])
+	imputed_item : List(Imputed) -> Try(Item, [NoneImputed])
 	imputed_item = |rows| {
 		n = List.fold(rows, 0, |acc, r| acc + r.n)
+		h = List.fold(rows, 0, |acc, r| acc + r.moving_time)
 		names = and_list(dedup(List.map(rows, |r| Sports.plain_name(r.sport))))
 		paced = Sports.pace_threshold_how(List.map(rows, |r| r.sport))
 		if n == 0 {
@@ -1230,7 +1241,7 @@ Health :: [].{
 		} else {
 			Ok({
 				label: "estimated",
-				value: "${n.to_str()} ${plural(n, "session", "sessions")}",
+				value: sessions_hours(n, h, "session", "sessions"),
 				evidence: "${names} with no power, heart rate, rating or relative effort${if (Str.is_empty(paced)) "" else " and no threshold pace"}, each scored at your median load per hour for its sport over the ${Scoring.fill_window_days.to_str()} days before it, an estimate rather than a reading",
 				next: "${rating_how} scores one from your rating instead${if (Str.is_empty(paced)) "" else "; ${paced}"}",
 				reason_code: Scoring.imputed_load_model,
@@ -1272,11 +1283,14 @@ Health :: [].{
 			imputed_item(c.imputed).map_ok(|i| { v: "sound", i }).map_err(|_| {}),
 		]
 		found = List.concat(unscored, List.keep_oks(checks, |x| x))
-		total = c.conf_high + c.conf_medium + c.conf_low + c.conf_none
+		# the sessions and hours scored, of every session the history holds:
+		# one not yet analyzed is unscored here, and DATA names it
+		cov = c.coverage
+		scored = cov.sessions - cov.unscored.sessions
 		summary =
-			if (total == 0) "nothing scored yet"
-			else if (c.conf_none == 0) "every session scored, ${mostly(c)}"
-			else "${(total - c.conf_none).to_str()} of ${total.to_str()} sessions scored, ${mostly(c)}"
+			if (scored <= 0) "nothing scored yet"
+			else if (cov.unscored.sessions == 0) "every session scored, ${mostly(c)}"
+			else "${scored.to_str()} of ${cov.sessions.to_str()} sessions scored (${Fmt.hours_tenths(cov.moving_time - cov.unscored.moving_time)} of ${Fmt.hours_tenths(cov.moving_time)} h), ${mostly(c)}"
 		{ area: "SCORING", verdict: verdict_of(List.map(found, |f| f.v)), summary, items: List.map(found, |f| f.i) }
 	}
 
@@ -1894,13 +1908,24 @@ expect {
 
 # ── the areas and the sentence over them ───────────────────────────────
 counts0 : Health.Counts
-counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", undateable: 0, unrankable: 0, time_ok: Bool.True, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, strength_calibrated: 0, strength_hr_alone: 0, rated: 40, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, unscored: [], imputed: [], hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0 }
+counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", undateable: 0, unrankable: 0, time_ok: Bool.True, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, strength_calibrated: 0, strength_hr_alone: 0, rated: 40, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, unscored: [], imputed: [], coverage: { ..Scoring.no_tally, sessions: 512, moving_time: 512 * 3600 }, hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0 }
 
 expect (Health.data_area(counts0)).summary == "512 activities, each dated and scored" and (Health.data_area(counts0)).verdict == "sound"
 expect (Health.data_area({ ..counts0, unanalyzed: 3 })).verdict == "attention" and (Health.data_area({ ..counts0, undateable: 1 })).verdict == "problem"
 expect (Health.scoring_area(counts0)).summary == "every session scored, mostly on heart rate or your ratings"
 # an athlete who has rated nothing is not told her load came from ratings
 expect (Health.scoring_area({ ..counts0, rated: 0 })).summary == "every session scored, mostly on heart rate"
+
+# A history whose long sessions went unscored says so in hours as well as
+# sessions, a session not yet analyzed counting as unscored, and one with
+# nothing scored says that rather than share out nothing
+expect {
+	long = { ..Scoring.no_tally, sessions: 194, moving_time: 301 * 3600, unscored: { sessions: 112, moving_time: 183 * 3600 } }
+	none = { ..Scoring.no_tally, sessions: 5, moving_time: 5 * 3600, unscored: { sessions: 5, moving_time: 5 * 3600 } }
+	(Health.scoring_area({ ..counts0, rated: 0, coverage: long })).summary == "82 of 194 sessions scored (118.0 of 301.0 h), mostly on heart rate"
+		and (Health.scoring_area({ ..counts0, coverage: none })).summary == "nothing scored yet"
+		and (Health.scoring_area({ ..counts0, coverage: Scoring.no_tally })).summary == "nothing scored yet"
+}
 
 # A history with unscored sessions does not read as each one scored: DATA
 # says how many are unscored and SCORING names them
@@ -1912,10 +1937,10 @@ expect (Health.data_area({ ..counts0, conf_none: 29 })).summary == "512 activiti
 # pace and no critical swim speed, runs with pace and no threshold, and
 # sessions with nothing
 expect {
-	u = |reason, sport, n| { reason, sport, n }
+	u = |reason, sport, n| { reason, sport, n, moving_time: n * 3600 }
 	c = { ..counts0, conf_none: 47, unscored: [u("no_css", "Swim", 29), u("no_threshold_pace", "Run", 3), u("too_few_measured", "Walk", 12), u("too_few_measured", "Hike", 5), u("no_signal", "Yoga", 1)] }
 	items = (Health.scoring_area(c)).items
-	List.map(items, |i| "${i.label}: ${i.value}: ${i.reason_code}") == ["unscored: 17 sessions: too_few_measured", "unscored swims: 29 swims: no_css", "unscored runs: 3 runs: no_threshold_pace", "unscored: 1 session: no_signal"]
+	List.map(items, |i| "${i.label}: ${i.value}: ${i.reason_code}") == ["unscored: 17 sessions, 17.0 h: too_few_measured", "unscored swims: 29 swims, 29.0 h: no_css", "unscored runs: 3 runs, 3.0 h: no_threshold_pace", "unscored: 1 session, 1.0 h: no_signal"]
 		and List.map(items, |i| i.evidence) == [
 			"walking and hiking with no power, heart rate, rating or relative effort, and fewer than 5 measured sessions of its sport in the 90 days before each to fill its load from",
 			"pace with no threshold pace (critical swim speed) to score it against, and no heart rate, rating or relative effort",
@@ -1933,7 +1958,7 @@ expect {
 # fill from is named with the threshold pace that would score its pace
 # beside the rating, and a walk is not
 expect {
-	u = |reason, sport, n| { reason, sport, n }
+	u = |reason, sport, n| { reason, sport, n, moving_time: n * 3600 }
 	items = (Health.scoring_area({ ..counts0, conf_none: 11, unscored: [u("too_few_measured", "Swim", 8), u("too_few_measured", "Run", 3)] })).items
 	walk = (Health.scoring_area({ ..counts0, conf_none: 2, unscored: [u("too_few_measured", "Walk", 2)] })).items
 	List.map(items, |i| i.evidence) == ["swimming and running with no power, heart rate, rating or relative effort, nor a threshold pace to score a pace against, and fewer than 5 measured sessions of its sport in the 90 days before each to fill its load from"]
@@ -1945,10 +1970,10 @@ expect {
 # an estimate and names the rating, and for swims the threshold pace, that
 # makes one exact; it leaves the verdict and the summary as they were
 expect {
-	c = { ..counts0, conf_low: 26, imputed: [{ sport: "Swim", n: 24 }, { sport: "Walk", n: 2 }] }
+	c = { ..counts0, conf_low: 26, imputed: [{ sport: "Swim", n: 24, moving_time: 24 * 3600 }, { sport: "Walk", n: 2, moving_time: 7200 }] }
 	area = Health.scoring_area(c)
-	walks = (Health.scoring_area({ ..counts0, imputed: [{ sport: "Walk", n: 2 }] })).items
-	List.map(area.items, |i| "${i.label}: ${i.value}: ${i.reason_code}") == ["estimated: 26 sessions: imputed"]
+	walks = (Health.scoring_area({ ..counts0, imputed: [{ sport: "Walk", n: 2, moving_time: 7200 }] })).items
+	List.map(area.items, |i| "${i.label}: ${i.value}: ${i.reason_code}") == ["estimated: 26 sessions, 26.0 h: imputed"]
 		and area.verdict == (Health.scoring_area(counts0)).verdict
 		and List.map(area.items, |i| i.evidence) == ["swimming and walking with no power, heart rate, rating or relative effort and no threshold pace, each scored at your median load per hour for its sport over the 90 days before it, an estimate rather than a reading"]
 		and List.map(area.items, |i| i.next) == ["${Health.rating_how} scores one from your rating instead; for a swim, ${Sports.css_how}: `stride test <id> css`"]

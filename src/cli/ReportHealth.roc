@@ -217,16 +217,17 @@ ReportHealth :: [].{
 		})?
 		conf = Sql.query!({
 			path: Path.utf8(path),
-			query: \\-- confidence tiers derived from load_model at read time (not stored): high =
-				\\-- measured power or distance-measured pace (rtss, erg_pace), medium = HR/RPE, low =
-				\\-- relative_effort, imputed, calibrated_hr or erg_unverified, none = unscored. The e2e cross-checks the high count against
-				\\-- this rung list with one fixture row per rung that survives to b_doctor!, so a
-				\\-- new rung here needs its own surviving fixture row or the guard stops covering it.
-				\\SELECT COALESCE(SUM(CASE WHEN load_model IN (${Report.high_models_sql}) THEN 1 ELSE 0 END),0) AS hi,
-				\\       COALESCE(SUM(CASE WHEN load_model IN (${Report.medium_models_sql}) THEN 1 ELSE 0 END),0) AS med,
-				\\       COALESCE(SUM(CASE WHEN load_model IN (${Report.low_models_sql}) THEN 1 ELSE 0 END),0) AS lo,
-				\\       COALESCE(SUM(CASE WHEN load_model IS NULL OR load_model NOT IN (${Report.high_models_sql},${Report.medium_models_sql},${Report.low_models_sql}) THEN 1 ELSE 0 END),0) AS non
-				\\FROM activity_metrics
+			query: \\-- each metrics row in its confidence tier, read from its load_model and sport
+				\\-- (Scoring.confidence_sql), never stored. The e2e cross-checks the high count
+				\\-- against the high rung list with one fixture row per rung that survives to
+				\\-- b_doctor!, so a new rung here needs its own surviving fixture row or the
+				\\-- guard stops covering it.
+				\\SELECT COALESCE(SUM(CASE WHEN x.conf = 'high' THEN 1 ELSE 0 END),0) AS hi,
+				\\       COALESCE(SUM(CASE WHEN x.conf = 'medium' THEN 1 ELSE 0 END),0) AS med,
+				\\       COALESCE(SUM(CASE WHEN x.conf = 'low' THEN 1 ELSE 0 END),0) AS lo,
+				\\       COALESCE(SUM(CASE WHEN x.conf = 'none' THEN 1 ELSE 0 END),0) AS non
+				\\FROM (SELECT ${Scoring.confidence_sql("m", "a")} AS conf
+				\\      FROM activity_metrics m LEFT JOIN activities a ON a.id = m.activity_id) x
 			,
 			bindings: [],
 			row: |cols| |stmt| {
@@ -298,7 +299,7 @@ ReportHealth :: [].{
 		# for SCORING's estimated item
 		imputed = Sql.query_many!({
 			path: Path.utf8(path),
-			query: \\SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, COUNT(*) AS n
+			query: \\SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, COUNT(*) AS n, COALESCE(SUM(a.moving_time),0) AS moving_time
 				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
 				\\WHERE m.load_model = :imputed
 				\\GROUP BY a.sport_type ORDER BY n DESC, a.sport_type
@@ -307,7 +308,10 @@ ReportHealth :: [].{
 			rows: |cols| |stmt| {
 				sport = Sql.str("sport")(cols)(stmt)?
 				n = Sql.i64("n")(cols)(stmt)?
-				Ok({ sport, n })
+				moving_time = Sql.i64("moving_time")(cols)(stmt)?
+				row : Health.Imputed
+				row = { sport, n, moving_time }
+				Ok(row)
 			},
 		})?
 		# every session with no load, by its sport type and why
@@ -315,8 +319,8 @@ ReportHealth :: [].{
 		# analyze has not reached is DATA's
 		unscored = Sql.query_many!({
 			path: Path.utf8(path),
-			query: \\SELECT COALESCE(CAST(x.why AS TEXT), '') AS why, COALESCE(CAST(x.sport AS TEXT), '') AS sport, COUNT(*) AS n
-				\\FROM (SELECT COALESCE(CAST(${Thresholds.unscored_reason_sql("a", "m")} AS TEXT), '') AS why, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport
+			query: \\SELECT COALESCE(CAST(x.why AS TEXT), '') AS why, COALESCE(CAST(x.sport AS TEXT), '') AS sport, COUNT(*) AS n, COALESCE(SUM(x.moving_time),0) AS moving_time
+				\\FROM (SELECT COALESCE(CAST(${Thresholds.unscored_reason_sql("a", "m")} AS TEXT), '') AS why, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, a.moving_time AS moving_time
 				\\      FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id) x
 				\\WHERE x.why NOT IN ('', '${Thresholds.unscored_not_analyzed}')
 				\\GROUP BY x.why, x.sport ORDER BY n DESC, x.why, x.sport
@@ -326,9 +330,16 @@ ReportHealth :: [].{
 				reason = Sql.str("why")(cols)(stmt)?
 				sport = Sql.str("sport")(cols)(stmt)?
 				n = Sql.i64("n")(cols)(stmt)?
-				Ok({ reason, sport, n })
+				moving_time = Sql.i64("moving_time")(cols)(stmt)?
+				row : Health.Unscored
+				row = { reason, sport, n, moving_time }
+				Ok(row)
 			},
 		})?
+		# every session of the history with its moving time, by family and
+		# confidence tier, the unscored ones included
+		cov_rows = Report.coverage_rows!(path, "")?
+		coverage = { total: Scoring.tally(cov_rows), families: Scoring.coverage_families(cov_rows) }
 		cfg = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT (SELECT COUNT(DISTINCT ${Sports.power_population_sql("a")}) FROM activity_metrics m
@@ -612,6 +623,7 @@ ReportHealth :: [].{
 			conf_none: conf.non,
 			unscored,
 			imputed,
+			coverage: coverage.total,
 			hr_missing_streak: hr_missing_streak.to_i64_wrap(),
 			pending_streams: pending,
 			pending_routes: pending_r,
@@ -651,6 +663,11 @@ ReportHealth :: [].{
 			conf_medium: conf.med,
 			conf_low: conf.lo,
 			conf_none: conf.non,
+			# every session of the history and its moving time by confidence
+			# tier, in all and per family, the unscored ones included; an
+			# estimated session is in the low tier and counted again in
+			# `estimated` (Scoring.tally)
+			coverage,
 			# each family's heart-rate, relative-effort and rating load against
 			# power or pace on the sessions that carry both (Health.rung_ratios)
 			rung_ratios: rungs,
@@ -849,12 +866,14 @@ ReportHealth :: [].{
 						[
 							"",
 							"  confidence (how measured each load is):",
-							"    high (power/pace): ${(p.conf_high).to_str()}",
+							"    high (power, or pace on a run, a row or a swim): ${(p.conf_high).to_str()}",
 							"    medium (HR / RPE): ${(p.conf_medium).to_str()}",
-							"    low (relative effort, your median, scaled heart rate): ${(p.conf_low).to_str()}",
+							"    low (relative effort, your median, scaled heart rate, pace on another sport): ${(p.conf_low).to_str()}",
 							"    none (unscored): ${(p.conf_none).to_str()}",
 							"",
 						],
+						RenderDoctor.coverage_lines(p.coverage),
+						[""],
 						RenderDoctor.rung_lines(p.rung_ratios),
 						[
 							"",

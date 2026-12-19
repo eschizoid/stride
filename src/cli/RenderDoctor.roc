@@ -1,5 +1,6 @@
 import Health
 import Render
+import core.Fmt
 import core.Sports
 
 # The human screens of the install's state: `doctor`'s areas, `viz` and
@@ -143,6 +144,30 @@ RenderDoctor :: [].{
 		}
 	}
 
+	# `doctor`'s coverage lines: of every session and hour, how many are
+	# scored, then the hours in each confidence tier that holds any, the
+	# estimated ones (in the low tier) and the unscored ones, in all and
+	# for each family, the most hours first
+	coverage_lines : { total : CoverageTally, families : List({ family : Str, sessions : I64, moving_time : I64, high : Share, medium : Share, low : Share, estimated : Share, unscored : Share }) } -> List(Str)
+	coverage_lines = |c| {
+		h = |s| "${Fmt.hours_tenths(s)}h"
+		line = |name, t| {
+			median = if (t.estimated.sessions > 0) " (your median ${h(t.estimated.moving_time)})" else ""
+			tiers = List.keep_oks(
+				[{ label: "power or pace", s: t.high, more: "" }, { label: "heart rate or rating", s: t.medium, more: "" }, { label: "estimates", s: t.low, more: median }, { label: "unscored", s: t.unscored, more: "" }],
+				|e| if (e.s.sessions > 0) Ok("${e.label} ${h(e.s.moving_time)}${e.more}") else Err({}),
+			)
+			"    ${name}: ${(t.sessions - t.unscored.sessions).to_str()} of ${t.sessions.to_str()} sessions scored, ${h(t.moving_time - t.unscored.moving_time)} of ${h(t.moving_time)}${if (List.is_empty(tiers)) "" else " · ${Str.join_with(tiers, " · ")}"}"
+		}
+		head = "  coverage, unscored sessions included:"
+		if (c.total.sessions == 0) [head, "    no session yet"]
+		else List.join([[head, line("all", c.total)], List.map(c.families, |f| line(if (Str.is_empty(f.family)) "no sport" else Sports.plain_name(f.family), { sessions: f.sessions, moving_time: f.moving_time, high: f.high, medium: f.medium, low: f.low, estimated: f.estimated, unscored: f.unscored }))])
+	}
+
+	Share : { sessions : I64, moving_time : I64 }
+
+	CoverageTally : { sessions : I64, moving_time : I64, high : Share, medium : Share, low : Share, estimated : Share, unscored : Share }
+
 	# `doctor`'s ride lines, its FTP and its critical power, for an athlete
 	# with a cycling session on record (`ride_cp.sessions`); an athlete who
 	# never rides gets neither, since a ride's FTP and fit say nothing of her
@@ -217,3 +242,21 @@ expect {
 	lines = RenderDoctor.rung_lines({ min_sessions: 10, sessions: 5, two_signal_sessions: 3, known: Bool.False, families: [{ family: "Run", sessions: 5, rungs: [few] }] })
 	List.last(lines) == Ok("    too few sessions carry two signals: 3 of the 5 scored on power or pace carry heart rate, relative effort or a rating, and a ratio is read from 10 in one sport")
 }
+
+# the coverage lines count every session and hour, the unscored ones
+# included, in all and for each family, and name only the tiers that hold
+# a session, the estimated hours inside the low tier's
+expect {
+	sh = |sessions, hours| { sessions, moving_time: hours * 3600 }
+	none = sh(0, 0)
+	walk = { family: "Walk", sessions: 9, moving_time: 12 * 3600, high: none, medium: sh(1, 1), low: sh(2, 2), estimated: sh(2, 2), unscored: sh(6, 9) }
+	ride = { family: "Ride", sessions: 4, moving_time: 4 * 3600, high: sh(4, 4), medium: none, low: none, estimated: none, unscored: none }
+	total = { sessions: 13, moving_time: 16 * 3600, high: sh(4, 4), medium: sh(1, 1), low: sh(2, 2), estimated: sh(2, 2), unscored: sh(6, 9) }
+	RenderDoctor.coverage_lines({ total, families: [walk, ride] }) == [
+		"  coverage, unscored sessions included:",
+		"    all: 7 of 13 sessions scored, 7.0h of 16.0h · power or pace 4.0h · heart rate or rating 1.0h · estimates 2.0h (your median 2.0h) · unscored 9.0h",
+		"    walking: 3 of 9 sessions scored, 3.0h of 12.0h · heart rate or rating 1.0h · estimates 2.0h (your median 2.0h) · unscored 9.0h",
+		"    cycling: 4 of 4 sessions scored, 4.0h of 4.0h · power or pace 4.0h",
+	]
+}
+expect RenderDoctor.coverage_lines({ total: { sessions: 0, moving_time: 0, high: { sessions: 0, moving_time: 0 }, medium: { sessions: 0, moving_time: 0 }, low: { sessions: 0, moving_time: 0 }, estimated: { sessions: 0, moving_time: 0 }, unscored: { sessions: 0, moving_time: 0 } }, families: [] }) == ["  coverage, unscored sessions included:", "    no session yet"]
