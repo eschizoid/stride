@@ -11,6 +11,7 @@ import Map
 import MapNames
 import Marks
 import Scene
+import StateMap
 import Theme
 import Ui
 
@@ -85,22 +86,26 @@ GateMap :: [].{
 		}
 	}
 
+	# the model with the map's routes replaced, the rest of its state kept
+	with_data : Ui.Model, Db.MapData -> Ui.Model
+	with_data = |m, d| { ..m, map: { ..m.map, data: d } }
+
 	# the model with the fixture route's card up, opened at a point on screen
 	with_card : Ui.Model, F32, F32 -> Ui.Model
-	with_card = |m, sx, sy| { ..m, map_card: Open({ id: route_session.id, at: Geo.to_world(Map.cam(m), Map.rect(m.win), sx, sy), state: Ready }) }
+	with_card = |m, sx, sy| { ..m, map: { ..m.map, card: Open({ id: route_session.id, at: Geo.to_world(Map.cam(m), Map.rect(m.win), sx, sy), state: Ready }) } }
 
 	# the map with its names drawn on every tile, at the camera given, or at
-	# the opening when it is Map.unpainted
+	# the opening when it is StateMap.unpainted
 	with_names : Ui.Model, Geo.Cam -> Ui.Model
 	with_names = |m, c| {
-		moved = if (c.mpp > 0.0) { ..m, map_moved: Bool.True, map_cam: c } else m
+		moved = if (c.mpp > 0.0) { ..m, map: { ..m.map, moved: Bool.True, cam: c } } else m
 		with_tiles(moved, Drawn(names_tile), Known("t"))
 	}
 
 	# the model with every tile its view shows in one state, and the source
 	# in another
 	with_tiles : Ui.Model, [Fetching, Waiting, Drawn(Mvt.Tile), Failed(U64)], Tiles.Source -> Ui.Model
-	with_tiles = |m, st, src| { ..m, map_source: src, map_tiles: List.map(Map.cells(m, Map.cam(m)), |c| { key: c.key, state: st, refresh: Done, used: 0 }) }
+	with_tiles = |m, st, src| { ..m, map: { ..m.map, source: src, tiles: List.map(Map.cells(m, Map.cam(m)), |c| { key: c.key, state: st, refresh: Done, used: 0 }) } }
 
 	# the map with routes and no tiles yet, while the tiles are fetched;
 	# with its tiles drawn; with a tile of names drawn on every cell, at
@@ -123,32 +128,32 @@ GateMap :: [].{
 					List.map(
 						GateKit.sizes,
 						|sz| {
-							base = { ..GateKit.athlete_model(a, sz), view: 10, map: map_fixture }
+							base = with_data({ ..GateKit.athlete_model(a, sz), view: 10 }, map_fixture)
 							[
 								{ name: "${a.name} map at ${GateKit.size_name(sz)}", model: base },
 								{ name: "${a.name} map with its tiles at ${GateKit.size_name(sz)}", model: with_tiles(base, Drawn(Mvt.empty), Known("t")) },
-								{ name: "${a.name} map with its names at ${GateKit.size_name(sz)}", model: with_names(base, Map.unpainted) },
+								{ name: "${a.name} map with its names at ${GateKit.size_name(sz)}", model: with_names(base, StateMap.unpainted) },
 								{ name: "${a.name} map with its names wide at ${GateKit.size_name(sz)}", model: with_names(base, { ..Map.cam(base), mpp: 150.0 }) },
 								{ name: "${a.name} map with its names at street level at ${GateKit.size_name(sz)}", model: with_names(base, { ..Map.cam(base), mpp: 1.0 }) },
-								{ name: "${a.name} map playback with its names at ${GateKit.size_name(sz)}", model: with_names({ ..base, view: 12, map_play: { secs: 125.0, paused: Bool.False } }, Map.unpainted) },
-								{ name: "${a.name} map with its names and a cache it cannot write at ${GateKit.size_name(sz)}", model: with_names({ ..base, map_cache_err: Str.repeat("could not keep a street-map tile: ", 6) }, Map.unpainted) },
-								{ name: "${a.name} map with its names and a card at the middle at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect(base.win).x + Map.rect(base.win).w / 2.0, Map.rect(base.win).y + Map.rect(base.win).h / 2.0), Map.unpainted) },
-								{ name: "${a.name} map with its names and a card at the top left at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect(base.win).x + 1.0, Map.rect(base.win).y + 1.0), Map.unpainted) },
-								{ name: "${a.name} map with its names and a card at the right edge at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect(base.win).x + Map.rect(base.win).w - 1.0, Map.rect(base.win).y + Map.rect(base.win).h / 2.0), Map.unpainted) },
-								{ name: "${a.name} map with its names and a card at the bottom right at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect(base.win).x + Map.rect(base.win).w - 1.0, Map.rect(base.win).y + Map.rect(base.win).h - 1.0), Map.unpainted) },
+								{ name: "${a.name} map playback with its names at ${GateKit.size_name(sz)}", model: with_names({ ..base, view: 12, map: { ..base.map, play: { secs: 125.0, paused: Bool.False } } }, StateMap.unpainted) },
+								{ name: "${a.name} map with its names and a cache it cannot write at ${GateKit.size_name(sz)}", model: with_names({ ..base, map: { ..base.map, cache_err: Str.repeat("could not keep a street-map tile: ", 6) } }, StateMap.unpainted) },
+								{ name: "${a.name} map with its names and a card at the middle at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect(base.win).x + Map.rect(base.win).w / 2.0, Map.rect(base.win).y + Map.rect(base.win).h / 2.0), StateMap.unpainted) },
+								{ name: "${a.name} map with its names and a card at the top left at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect(base.win).x + 1.0, Map.rect(base.win).y + 1.0), StateMap.unpainted) },
+								{ name: "${a.name} map with its names and a card at the right edge at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect(base.win).x + Map.rect(base.win).w - 1.0, Map.rect(base.win).y + Map.rect(base.win).h / 2.0), StateMap.unpainted) },
+								{ name: "${a.name} map with its names and a card at the bottom right at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect(base.win).x + Map.rect(base.win).w - 1.0, Map.rect(base.win).y + Map.rect(base.win).h - 1.0), StateMap.unpainted) },
 								{ name: "${a.name} map offline at ${GateKit.size_name(sz)}", model: with_tiles(base, Failed(0), Unreachable(0)) },
-								{ name: "${a.name} map with a cache it cannot write at ${GateKit.size_name(sz)}", model: { ..base, view: 12, map_cache_err: Str.repeat("could not keep a street-map tile: ", 6) } },
-								{ name: "${a.name} map without routes at ${GateKit.size_name(sz)}", model: { ..base, map: Db.no_map } },
-								{ name: "${a.name} map with a route an ocean away at ${GateKit.size_name(sz)}", model: { ..base, map: madrid_fixture } },
+								{ name: "${a.name} map with a cache it cannot write at ${GateKit.size_name(sz)}", model: { ..base, view: 12, map: { ..base.map, cache_err: Str.repeat("could not keep a street-map tile: ", 6) } } },
+								{ name: "${a.name} map without routes at ${GateKit.size_name(sz)}", model: with_data(base, Db.no_map) },
+								{ name: "${a.name} map with a route an ocean away at ${GateKit.size_name(sz)}", model: with_data(base, madrid_fixture) },
 								{ name: "${a.name} map heat at ${GateKit.size_name(sz)}", model: { ..base, view: 11 } },
-								{ name: "${a.name} map playback at ${GateKit.size_name(sz)}", model: { ..base, view: 12, map_play: { secs: 125.0, paused: Bool.False } } },
-								{ name: "${a.name} map playback with no routes at ${GateKit.size_name(sz)}", model: { ..base, view: 12, map: Db.no_map } },
-								{ name: "${a.name} map heat with no routes at ${GateKit.size_name(sz)}", model: { ..base, view: 11, map: Db.no_map } },
-								{ name: "${a.name} map with nothing synced at ${GateKit.size_name(sz)}", model: { ..base, map: { ..Db.no_map, gap: NothingSynced } } },
-								{ name: "${a.name} map with routes that would not read at ${GateKit.size_name(sz)}", model: { ..base, map: { ..Db.no_map, gap: Unread } } },
-								{ name: "${a.name} map heat with sessions that carry no GPS at ${GateKit.size_name(sz)}", model: { ..base, view: 11, map: { ..Db.no_map, gap: NoGps } } },
-								{ name: "${a.name} map loading at ${GateKit.size_name(sz)}", model: { ..base, map: Db.no_map, map_load: Loading } },
-								{ name: "${a.name} map with a failed read at ${GateKit.size_name(sz)}", model: { ..base, map: { ..Db.no_map, err: Str.repeat("could not read the routes: ", 8) } } },
+								{ name: "${a.name} map playback at ${GateKit.size_name(sz)}", model: { ..base, view: 12, map: { ..base.map, play: { secs: 125.0, paused: Bool.False } } } },
+								{ name: "${a.name} map playback with no routes at ${GateKit.size_name(sz)}", model: with_data({ ..base, view: 12 }, Db.no_map) },
+								{ name: "${a.name} map heat with no routes at ${GateKit.size_name(sz)}", model: with_data({ ..base, view: 11 }, Db.no_map) },
+								{ name: "${a.name} map with nothing synced at ${GateKit.size_name(sz)}", model: with_data(base, { ..Db.no_map, gap: NothingSynced }) },
+								{ name: "${a.name} map with routes that would not read at ${GateKit.size_name(sz)}", model: with_data(base, { ..Db.no_map, gap: Unread }) },
+								{ name: "${a.name} map heat with sessions that carry no GPS at ${GateKit.size_name(sz)}", model: with_data({ ..base, view: 11 }, { ..Db.no_map, gap: NoGps }) },
+								{ name: "${a.name} map loading at ${GateKit.size_name(sz)}", model: { ..base, map: { ..base.map, data: Db.no_map, load: Loading } } },
+								{ name: "${a.name} map with a failed read at ${GateKit.size_name(sz)}", model: with_data(base, { ..Db.no_map, err: Str.repeat("could not read the routes: ", 8) }) },
 							]
 						},
 					),
@@ -170,13 +175,13 @@ GateMap :: [].{
 			List.map(
 				GateKit.athletes,
 				|a| {
-					base = { ..GateKit.athlete_model(a, GateKit.default_size), view: 10, map: map_fixture }
+					base = with_data({ ..GateKit.athlete_model(a, GateKit.default_size), view: 10 }, map_fixture)
 					r = Map.rect(base.win)
 					c = Map.cam(base)
 					spots = [{ n: "middle", x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }, { n: "top left", x: r.x + 1.0, y: r.y + 1.0 }, { n: "top right", x: r.x + r.w - 1.0, y: r.y + 1.0 }, { n: "bottom left", x: r.x + 1.0, y: r.y + r.h - 1.0 }, { n: "bottom right", x: r.x + r.w - 1.0, y: r.y + r.h - 1.0 }, { n: "left of the map", x: r.x - 300.0, y: r.y + r.h / 2.0 }, { n: "right of the map", x: r.x + r.w + 300.0, y: r.y + r.h / 2.0 }, { n: "above the map", x: r.x + r.w / 2.0, y: r.y - 300.0 }, { n: "below the map", x: r.x + r.w / 2.0, y: r.y + r.h + 300.0 }]
 					up = |sport, watts, st, sx, sy, v| {
 						s = { ..route_session, sport, watts }
-						{ ..base, view: v, map: { ..map_fixture, routes: List.map(map_fixture.routes, |l| { ..l, session: s }) }, map_card: Open({ id: s.id, at: Geo.to_world(c, r, sx, sy), state: st }) }
+						{ ..base, view: v, map: { ..base.map, data: { ..map_fixture, routes: List.map(map_fixture.routes, |l| { ..l, session: s }) }, card: Open({ id: s.id, at: Geo.to_world(c, r, sx, sy), state: st }) } }
 					}
 					per_sport = List.join(
 						List.map(
@@ -239,7 +244,7 @@ expect {
 					Ok(_) => 1
 					Err(_) => 0
 				}
-				pair = if (List.is_empty(m.map.routes)) [] else if (m.view == 11) ["less", "more"] else if (m.view == 12) ["slower", "faster"] else []
+				pair = if (List.is_empty(m.map.data.routes)) [] else if (m.view == 11) ["less", "more"] else if (m.view == 12) ["slower", "faster"] else []
 				keyed = List.map(key_words, |w| w.item.text) == pair and List.len(chips) == U64.min(List.len(pair), 1) + corner
 				inside and clear and held and keyed
 			},
@@ -255,12 +260,12 @@ expect {
 	long = "could not read the routes: the database is held by another program"
 	ok = |measure|
 		List.all(
-			List.keep_if(GateMap.map_models, |e| e.model.view == 10 and !(List.is_empty(e.model.map.routes))),
+			List.keep_if(GateMap.map_models, |e| e.model.view == 10 and !(List.is_empty(e.model.map.data.routes))),
 			|e| List.all(
 				[10, 11, 12],
 				|v| {
-					m = { ..e.model, view: v, map: { ..e.model.map, err: long } }
-					clock_w = match Map.corner_text({ ..e.model, view: 12, map_cache_err: "" }) {
+					m = { ..e.model, view: v, map: { ..e.model.map, data: { ..e.model.map.data, err: long } } }
+					clock_w = match Map.corner_text({ ..e.model, view: 12, map: { ..e.model.map, cache_err: "" } }) {
 						Ok(it) => Scene.width(measure, it)
 						Err(_) => 0.0
 					}
@@ -316,15 +321,15 @@ expect {
 # its own for each gap, and the one an indoor athlete's synced sessions
 # leave never says a sync will fetch a route
 expect {
-	base = { ..GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), view: 11, map: GateMap.map_fixture }
+	base = GateMap.with_data({ ..GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), view: 11 }, GateMap.map_fixture)
 	keys = |m| List.map(Map.owned(m, GateKit.measure), |o| o.key)
-	empty_with = |gap| keys({ ..base, view: 10, map: { ..Db.no_map, gap } })
+	empty_with = |gap| keys(GateMap.with_data({ ..base, view: 10 }, { ..Db.no_map, gap }))
 	gaps = [NothingSynced, Owed, Unread, NoGps]
 	texts = List.map(gaps, Map.no_routes_text)
 	key_words = ["'less'", "'more'", "'slower'", "'faster'"]
 	keyless = |m| List.all(key_words, |w| !(List.contains(keys(m), w)))
 	List.contains(keys(base), "'less'") and List.contains(keys(base), "'more'")
-		and keyless({ ..base, map: Db.no_map }) and keyless({ ..base, view: 12, map: Db.no_map })
+		and keyless(GateMap.with_data(base, Db.no_map)) and keyless(GateMap.with_data({ ..base, view: 12 }, Db.no_map))
 		and List.all(gaps, |g| List.contains(empty_with(g), "'${Map.no_routes_text(g)}'"))
 		and List.all(texts, |t| List.len(List.keep_if(texts, |u| u == t)) == 1)
 		and !(Str.contains(Map.no_routes_text(NoGps), "fetches"))
@@ -335,7 +340,7 @@ expect {
 expect List.all(
 	GateKit.sizes,
 	|sz| {
-		m = { ..GateKit.empty_model(sz), view: 10, map: GateMap.madrid_fixture }
+		m = GateMap.with_data({ ..GateKit.empty_model(sz), view: 10 }, GateMap.madrid_fixture)
 		r = Map.rect(m.win)
 		c = Map.cam(m)
 		List.all(
@@ -354,7 +359,7 @@ expect List.all(
 expect List.all(
 	GateKit.sizes,
 	|sz| {
-		base = { ..GateKit.empty_model(sz), view: 10, map: GateMap.map_fixture }
+		base = GateMap.with_data({ ..GateKit.empty_model(sz), view: 10 }, GateMap.map_fixture)
 		Map.base_note(base) == Map.fetching_text
 			and Map.base_note(GateMap.with_tiles(base, Fetching, Known("t"))) == Map.fetching_text
 			and Map.base_note(GateMap.with_tiles(base, Waiting, Asking)) == Map.fetching_text
@@ -370,10 +375,10 @@ expect List.all(
 expect List.all(
 	GateKit.sizes,
 	|sz| {
-		base = { ..GateKit.empty_model(sz), view: 10, map: GateMap.map_fixture }
+		base = GateMap.with_data({ ..GateKit.empty_model(sz), view: 10 }, GateMap.map_fixture)
 		!(Map.tiles_settled(base)) and !(Map.tiles_settled(GateMap.with_tiles(base, Fetching, Known("t"))))
 			and Map.tiles_settled(GateMap.with_tiles(base, Drawn(Mvt.empty), Known("t"))) and Map.tiles_settled(GateMap.with_tiles(base, Failed(0), Unreachable(0)))
-			and Map.tiles_settled({ ..base, map: Db.no_map })
+			and Map.tiles_settled(GateMap.with_data(base, Db.no_map))
 	},
 )
 
@@ -421,11 +426,14 @@ expect List.all(
 # line from opening to ready, and another for a card that grows when its
 # last line outgrows the name, or that opens somewhere else
 expect {
-	base = { ..GateKit.empty_model(GateKit.default_size), view: 10, map: GateMap.map_fixture }
+	base = GateMap.with_data({ ..GateKit.empty_model(GateKit.default_size), view: 10 }, GateMap.map_fixture)
 	r = Map.rect(base.win)
 	mid = { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }
-	up = |st, x| { ..GateMap.with_card(base, x, mid.y), map_card: Map.with_state((GateMap.with_card(base, x, mid.y)).map_card, st) }
-	short = |m| { ..m, map: { ..m.map, routes: List.map(m.map.routes, |l| { ..l, session: { ..l.session, name: "Loop" } }) } }
+	up = |st, x| {
+		c = GateMap.with_card(base, x, mid.y)
+		{ ..c, map: { ..c.map, card: Map.with_state(c.map.card, st) } }
+	}
+	short = |m| { ..m, map: { ..m.map, data: { ..m.map.data, routes: List.map(m.map.data.routes, |l| { ..l, session: { ..l.session, name: "Loop" } }) } } }
 	key = |m| Map.card_key(m, GateKit.measure)
 	key(base) == ""
 		and key(up(Opening, mid.x)) == key(up(Ready, mid.x)) and key(up(Ready, mid.x)) != ""
@@ -437,7 +445,8 @@ expect {
 # close in, where the route runs far past the map's edges, every point it
 # draws lies inside the map, and some of the route was cut away
 expect {
-	base = { ..GateKit.empty_model(GateKit.default_size), view: 10, map: GateMap.map_fixture, map_moved: Bool.True, map_cam: { cx: 0.0, cy: 0.0, mpp: 1.0 } }
+	base0 = { ..GateKit.empty_model(GateKit.default_size), view: 10 }
+	base = { ..base0, map: { ..base0.map, data: GateMap.map_fixture, moved: Bool.True, cam: { cx: 0.0, cy: 0.0, mpp: 1.0 } } }
 	r = Map.rect(base.win)
 	m = GateMap.with_card(base, r.x + r.w / 2.0, r.y + r.h / 2.0)
 	c = Map.cam(m)
@@ -494,9 +503,9 @@ expect List.all(
 expect List.all(
 	GateKit.sizes,
 	|sz| {
-		base = { ..GateKit.empty_model(sz), view: 12, map: GateMap.map_fixture }
+		base = GateMap.with_data({ ..GateKit.empty_model(sz), view: 12 }, GateMap.map_fixture)
 		said = |m| List.map(Map.owned(m, GateKit.measure), |o| o.key)
-		failing = said({ ..base, map_cache_err: "could not keep a street-map tile: disk I/O error" })
+		failing = said({ ..base, map: { ..base.map, cache_err: "could not keep a street-map tile: disk I/O error" } })
 		List.contains(failing, "'could not keep a street-map tile: disk I/O error'") and !(List.any(failing, |k| Str.contains(k, "into each session")))
 			and !(List.any(said(base), |k| Str.contains(k, "could not")))
 	},
@@ -508,7 +517,7 @@ expect List.all(
 # whose route is no longer loaded closes and opens nothing; off the map
 # the card is left as it is, neither up nor named in the focus row
 expect {
-	base = { ..GateKit.empty_model(GateKit.default_size), view: 10, map: GateMap.map_fixture }
+	base = GateMap.with_data({ ..GateKit.empty_model(GateKit.default_size), view: 10 }, GateMap.map_fixture)
 	r = Map.rect(base.win)
 	c = Map.cam(base)
 	on = Geo.to_screen(c, r, { x: 1200.0, y: 400.0 })
@@ -520,13 +529,13 @@ expect {
 			Closed => -1
 		}
 	opened = Map.act(base, Ok(on), keys, GateKit.measure)
-	up = { ..base, map_card: opened.card }
+	up = { ..base, map: { ..base.map, card: opened.card } }
 	inside = match Map.card(up, GateKit.measure) {
 		Ok(cd) => { x: cd.box.x + cd.box.w / 2.0, y: cd.box.y + cd.box.h / 2.0 }
 		Err(_) => off
 	}
-	held = |st| { ..up, map_card: Map.with_state(up.map_card, st) }
-	gone = { ..up, map_card: Open({ id: 99, at: { x: 0.0, y: 0.0 }, state: Ready }) }
+	held = |st| { ..up, map: { ..up.map, card: Map.with_state(up.map.card, st) } }
+	gone = { ..up, map: { ..up.map, card: Open({ id: 99, at: { x: 0.0, y: 0.0 }, state: Ready }) } }
 	id_of(opened.card) == 1 and opened.open == -1
 		and (Map.act(up, Ok(inside), keys, GateKit.measure)).open == 1
 		and (Map.act(up, Err(NoClick), { ..keys, enter: Bool.True }, GateKit.measure)).open == 1
@@ -538,5 +547,5 @@ expect {
 		and id_of((Map.act({ ..up, view: 2 }, Ok(on), keys, GateKit.measure)).card) == 1
 		and Map.card_up(up) and Map.card_up({ ..up, view: 12 }) and !(Map.card_up({ ..up, view: 2 })) and !(Map.card_up(base))
 		and Map.map_focus(up) == 1 and Map.map_focus({ ..up, view: 2 }) == -1 and Map.map_focus(base) == -1
-		and Map.waiting_on(held(Opening).map_card) == 1 and Map.waiting_on(up.map_card) == -1
+		and Map.waiting_on(held(Opening).map.card) == 1 and Map.waiting_on(up.map.card) == -1
 }

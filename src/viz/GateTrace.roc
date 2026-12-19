@@ -6,6 +6,7 @@ import Chart
 import Db
 import GateKit
 import Labels
+import StateTrace
 import Theme
 import Trace
 import Ui
@@ -82,27 +83,34 @@ GateTrace :: [].{
 		{
 			..base,
 			view: 2,
-			trace_ids: ids,
-			trace_sel: sel,
-			trace_day: entry.day,
-			trace: samples_of(entry.sport),
-			trace_hr: if (entry.chan == Db.hr_chan) [] else List.map_with_index(List.repeat({}, 800), |_u, i| 110.0 + 50.0 * tri(i)),
-			trace_wbal: if (entry.chan == Db.watts_chan) wbal_line else { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" },
-			layers: if (moved == 1) { blocks: Bool.True, hr: Bool.True, wbal: Bool.False } else Bus.default_layers,
-			trace_dur: 3600.0,
-			trace_unit: unit,
-			segs: if (entry.chan == Db.hr_chan) [] else [{ kind: "work", start_s: 600, dur_s: 480 }, { kind: "recovery", start_s: 1080, dur_s: 240 }, { kind: "work", start_s: 1320, dur_s: 480 }, { kind: "work", start_s: 2040, dur_s: 480 }],
-			trace_splits: if (entry.chan == Db.pace_chan) splits_of(a.units, entry.sport) else [],
-			trace_laps: if (entry.chan == Db.pace_chan and Sports.canonical(entry.sport) == "Swim") (if (a.name == "swimmer") pool_laps else { ..Db.no_laps, rests: "stream" }) else Db.no_laps,
-			trace_sets: { rows: if (Trace.strength_session(entry.sport)) GateKit.set_rows else [], pasted: Bool.False },
-			trace_sport: if (moved == 1) entry.sport else "",
-			trace_zoom: if (moved == 1) 2.5 else 1.0,
-			trace_pan: if (moved == 1) 0.2 else 0.0,
-			ghost: if (moved == 1 and ghost.chan == entry.chan) List.map(samples_of(ghost.sport), |v| v * 0.9) else [],
-			ghost_dur: 3000.0,
-			ghost_day: if (moved == 1 and ghost.chan == entry.chan) ghost.day else "",
+			trace: {
+				..base.trace,
+				ids: ids,
+				sel: sel,
+				day: entry.day,
+				samples: samples_of(entry.sport),
+				hr: if (entry.chan == Db.hr_chan) [] else List.map_with_index(List.repeat({}, 800), |_u, i| 110.0 + 50.0 * tri(i)),
+				wbal: if (entry.chan == Db.watts_chan) wbal_line else { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" },
+				layers: if (moved == 1) { blocks: Bool.True, hr: Bool.True, wbal: Bool.False } else Bus.default_layers,
+				dur: 3600.0,
+				unit: unit,
+				segs: if (entry.chan == Db.hr_chan) [] else [{ kind: "work", start_s: 600, dur_s: 480 }, { kind: "recovery", start_s: 1080, dur_s: 240 }, { kind: "work", start_s: 1320, dur_s: 480 }, { kind: "work", start_s: 2040, dur_s: 480 }],
+				splits: if (entry.chan == Db.pace_chan) splits_of(a.units, entry.sport) else [],
+				laps: if (entry.chan == Db.pace_chan and Sports.canonical(entry.sport) == "Swim") (if (a.name == "swimmer") pool_laps else { ..Db.no_laps, rests: "stream" }) else Db.no_laps,
+				sets: { rows: if (Trace.strength_session(entry.sport)) GateKit.set_rows else [], pasted: Bool.False },
+				sport: if (moved == 1) entry.sport else "",
+				zoom: if (moved == 1) 2.5 else 1.0,
+				pan: if (moved == 1) 0.2 else 0.0,
+				ghost: if (moved == 1 and ghost.chan == entry.chan) List.map(samples_of(ghost.sport), |v| v * 0.9) else [],
+				ghost_dur: 3000.0,
+				ghost_day: if (moved == 1 and ghost.chan == entry.chan) ghost.day else "",
+			},
 		}
 	}
+
+	# the model with its trace state changed by `f`
+	traced : Ui.Model, (StateTrace.State -> StateTrace.State) -> Ui.Model
+	traced = |m, f| { ..m, trace: f(m.trace) }
 
 	trace_models : List({ name : Str, model : Ui.Model })
 	trace_models = {
@@ -129,9 +137,9 @@ GateTrace :: [].{
 					a = (List.first(GateKit.athletes)) ?? { name: "", units: Metric, sports: [] }
 					m = trace_model(GateKit.athlete_model(a, sz), a, 0, 0)
 					[
-						{ name: "trace loading at ${GateKit.size_name(sz)}", model: { ..m, trace: [], trace_loading: Bool.True } },
-						{ name: "trace with no samples at ${GateKit.size_name(sz)}", model: { ..m, trace: [] } },
-						{ name: "trace with no sessions at ${GateKit.size_name(sz)}", model: { ..m, trace: [], trace_ids: [] } },
+						{ name: "trace loading at ${GateKit.size_name(sz)}", model: { ..m, trace: { ..m.trace, samples: [], loading: Bool.True } } },
+						{ name: "trace with no samples at ${GateKit.size_name(sz)}", model: { ..m, trace: { ..m.trace, samples: [] } } },
+						{ name: "trace with no sessions at ${GateKit.size_name(sz)}", model: { ..m, trace: { ..m.trace, samples: [], ids: [] } } },
 					]
 				},
 			),
@@ -149,7 +157,7 @@ GateTrace :: [].{
 						a.sports,
 						|s, sel| {
 							m = trace_model(GateKit.athlete_model(a, sz), a, sel, 1)
-							{ name: "trace ${s.sport} with long session names at ${GateKit.size_name(sz)}", model: { ..m, trace_ids: List.map(m.trace_ids, |e| { ..e, name: long_session_name }) } }
+							{ name: "trace ${s.sport} with long session names at ${GateKit.size_name(sz)}", model: { ..m, trace: { ..m.trace, ids: List.map(m.trace.ids, |e| { ..e, name: long_session_name }) } } }
 						},
 					)
 				},
@@ -166,10 +174,10 @@ GateTrace :: [].{
 					m = trace_model(GateKit.athlete_model(wbal_athlete, sz), wbal_athlete, 0, 1)
 					home = trace_model(GateKit.athlete_model(wbal_athlete, sz), wbal_athlete, 0, 0)
 					[
-						{ name: "trace with W′ balance zoomed with a ghost at ${GateKit.size_name(sz)}", model: { ..m, layers: on } },
-						{ name: "trace with W′ balance at home at ${GateKit.size_name(sz)}", model: { ..home, layers: on } },
-						{ name: "trace with W′ balance not known at ${GateKit.size_name(sz)}", model: { ..m, layers: on, trace_wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: long_wbal_reason } } },
-						{ name: "trace past its fit at ${GateKit.size_name(sz)}", model: { ..m, layers: on, trace_wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.True, why: past_reason } } },
+						{ name: "trace with W′ balance zoomed with a ghost at ${GateKit.size_name(sz)}", model: { ..m, trace: { ..m.trace, layers: on } } },
+						{ name: "trace with W′ balance at home at ${GateKit.size_name(sz)}", model: { ..home, trace: { ..home.trace, layers: on } } },
+						{ name: "trace with W′ balance not known at ${GateKit.size_name(sz)}", model: { ..m, trace: { ..m.trace, layers: on, wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: long_wbal_reason } } } },
+						{ name: "trace past its fit at ${GateKit.size_name(sz)}", model: { ..m, trace: { ..m.trace, layers: on, wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.True, why: past_reason } } } },
 					]
 				},
 			),
@@ -211,23 +219,23 @@ expect GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.builtin_measure
 expect {
 	ok = |measure|
 		List.all(
-			List.keep_if(GateTrace.trace_models, |f| !(List.is_empty(f.model.trace))),
+			List.keep_if(GateTrace.trace_models, |f| !(List.is_empty(f.model.trace.samples))),
 			|f| {
 				g = Trace.geom(f.model, measure)
 				placed = Trace.scene(f.model, measure)
 				ticks = Trace.y_ticks(f.model, g)
-				word = Trace.unit_word(f.model.trace_unit)
+				word = Trace.unit_word(f.model.trace.unit)
 				top = (List.last(ticks) ?? { v: 0.0, y: 0.0, label: "" }).label
 				left = g.left
 				List.is_empty(ticks)
 					or (Str.ends_with(top, " ${word}")
 						and List.len(List.keep_if(placed, |p| p.item.text == top and p.box.x + p.box.w <= left)) == 1
 						and List.all(List.drop_last(ticks, 1), |t| !(Str.contains(t.label, word)))
-						and !(List.any(placed, |p| p.item.text == f.model.trace_unit or p.item.text == word)))
+						and !(List.any(placed, |p| p.item.text == f.model.trace.unit or p.item.text == word)))
 			},
 		)
 	ok(GateKit.measure) and ok(GateKit.builtin_measure)
-		and List.any(GateTrace.trace_models, |f| Trace.pace_axis(f.model.trace_unit) and !(List.is_empty(f.model.trace)))
+		and List.any(GateTrace.trace_models, |f| Trace.pace_axis(f.model.trace.unit) and !(List.is_empty(f.model.trace.samples)))
 }
 
 # ── the trace's layers ──────────────────────────────────────────────────
@@ -252,22 +260,22 @@ expect {
 	Trace.offered(ride) == [Blocks, HeartRate, WBal] and labels(ride) == ["blocks", "heart rate", "W′ balance"]
 		and Trace.offered(layer_model(2, 0)) == [Blocks, HeartRate]
 		and Trace.offered(layer_model(3, 0)) == [] and labels(layer_model(3, 0)) == []
-		and Trace.offered({ ..ride, trace_hr: [] }) == [Blocks, WBal] and labels({ ..ride, trace_hr: [] }) == ["blocks", "W′ balance"]
-		and Trace.offered({ ..ride, trace_hr: List.repeat(0.0, 800) }) == [Blocks, WBal]
-		and Trace.offered({ ..ride, segs: [] }) == [HeartRate, WBal] and labels({ ..ride, segs: [] }) == ["heart rate", "W′ balance"]
-		and Trace.offered({ ..ride, trace_wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "no fit" } }) == [Blocks, HeartRate, WBal]
-		and Trace.offered({ ..ride, trace_unit: "bpm" }) == [Blocks]
-		and Trace.offered({ ..ride, trace: [] }) == []
+		and Trace.offered({ ..ride, trace: { ..ride.trace, hr: [] } }) == [Blocks, WBal] and labels({ ..ride, trace: { ..ride.trace, hr: [] } }) == ["blocks", "W′ balance"]
+		and Trace.offered({ ..ride, trace: { ..ride.trace, hr: List.repeat(0.0, 800) } }) == [Blocks, WBal]
+		and Trace.offered({ ..ride, trace: { ..ride.trace, segs: [] } }) == [HeartRate, WBal] and labels({ ..ride, trace: { ..ride.trace, segs: [] } }) == ["heart rate", "W′ balance"]
+		and Trace.offered({ ..ride, trace: { ..ride.trace, wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "no fit" } } }) == [Blocks, HeartRate, WBal]
+		and Trace.offered({ ..ride, trace: { ..ride.trace, unit: "bpm" } }) == [Blocks]
+		and Trace.offered({ ..ride, trace: { ..ride.trace, samples: [] } }) == []
 }
 
 # Before the athlete chooses, the blocks are on and heart rate off: the
 # ride shades its blocks, draws no heart rate, no key and no right axis,
 # and its control fills the blocks segment alone
 expect {
-	ride = { ..layer_model(0, 0), layers: (GateKit.empty_model(GateKit.default_size)).layers }
+	ride = GateTrace.traced(layer_model(0, 0), |t| { ..t, layers: (GateKit.empty_model(GateKit.default_size)).trace.layers })
 	texts = List.map(Trace.scene(ride, GateKit.measure), |p| p.item.text)
 	kinds = List.map(Trace.series(ride, GateKit.measure), series_kind)
-	ride.layers == Bus.default_layers and Bus.default_layers == { blocks: Bool.True, hr: Bool.False, wbal: Bool.False }
+	ride.trace.layers == Bus.default_layers and Bus.default_layers == { blocks: Bool.True, hr: Bool.False, wbal: Bool.False }
 		and Trace.blocks_drawn(ride) and !(Trace.hr_drawn(ride)) and !(Trace.wbal_drawn(ride))
 		and List.map((Trace.control(ride, GateKit.measure)).segs, |s| s.on) == [Bool.True, Bool.False, Bool.False]
 		and List.contains(kinds, "blocks") and !(List.contains(kinds, "beside"))
@@ -280,12 +288,12 @@ expect {
 expect {
 	ride = layer_model(0, 0)
 	lift = layer_model(3, 0)
-	off = { ..ride, layers: { blocks: Bool.False, hr: Bool.True, wbal: Bool.False } }
+	off = { ..ride, trace: { ..ride.trace, layers: { blocks: Bool.False, hr: Bool.True, wbal: Bool.False } } }
 	none = { b: Bool.False, h: Bool.False, w: Bool.False }
 	Trace.pressed(ride, { ..none, b: Bool.True }) == { blocks: Bool.False, hr: Bool.False, wbal: Bool.False }
 		and Trace.pressed(ride, { ..none, h: Bool.True }) == { blocks: Bool.True, hr: Bool.True, wbal: Bool.False }
-		and Trace.pressed(lift, { b: Bool.True, h: Bool.True, w: Bool.True }) == lift.layers
-		and Trace.pressed({ ..ride, trace_hr: [] }, { ..none, h: Bool.True }) == ride.layers
+		and Trace.pressed(lift, { b: Bool.True, h: Bool.True, w: Bool.True }) == lift.trace.layers
+		and Trace.pressed({ ..ride, trace: { ..ride.trace, hr: [] } }, { ..none, h: Bool.True }) == ride.trace.layers
 		and Trace.heading(off) == Trace.heading(ride) and Str.ends_with(Trace.heading(off), "detected blocks")
 		and !(List.contains(List.map(Trace.series(off, GateKit.measure), series_kind), "blocks"))
 }
@@ -300,8 +308,8 @@ expect {
 	kinds = List.map(ss, series_kind)
 	lines = List.keep_if(["line", "ghost", "beside"], |k| List.contains(kinds, k))
 	beside = List.keep_oks(ss, beside_of)
-	alone = List.keep_oks(Trace.series({ ..cmp, ghost: [], ghost_day: "" }, GateKit.measure), beside_of)
-	cmp.ghost_day != "" and Trace.hr_drawn(cmp)
+	alone = List.keep_oks(Trace.series({ ..cmp, trace: { ..cmp.trace, ghost: [], ghost_day: "" } }, GateKit.measure), beside_of)
+	cmp.trace.ghost_day != "" and Trace.hr_drawn(cmp)
 		and lines == ["line", "ghost", "beside"]
 		and !(List.is_empty(beside)) and beside == alone
 		and List.map(Trace.keys(cmp, GateKit.measure), |k| k.text) == ["power (W, left)", "heart rate (bpm, right)"]
@@ -312,14 +320,14 @@ expect {
 # round ticks from the trace's own steps, the unit on the top one, each
 # label starting right of the plot, and none while heart rate is off
 expect {
-	cmp = { ..layer_model(0, 1), trace_hr: List.map_with_index(List.repeat({}, 800), |_u, i| 100.0 + U64.to_f32(i % 61)) }
+	cmp = GateTrace.traced(layer_model(0, 1), |t| { ..t, hr: List.map_with_index(List.repeat({}, 800), |_u, i| 100.0 + U64.to_f32(i % 61)) })
 	g = Trace.geom(cmp, GateKit.measure)
 	ts = Trace.hr_ticks(cmp, g)
 	placed = Trace.scene(cmp, GateKit.measure)
 	right = List.keep_if(placed, |p| p.box.x >= g.left + g.pw)
 	List.map(ts, |t| t.label) == ["50", "100", "150 bpm"]
 		and List.all(["50", "100", "150 bpm"], |l| List.any(right, |p| p.item.text == l))
-		and !(List.any(Trace.scene({ ..cmp, layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.False } }, GateKit.measure), |p| p.item.text == "150 bpm"))
+		and !(List.any(Trace.scene({ ..cmp, trace: { ..cmp.trace, layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.False } } }, GateKit.measure), |p| p.item.text == "150 bpm"))
 }
 
 # the footer's keys, every layer's among them, end inside the panel at the
@@ -341,7 +349,7 @@ expect {
 	names = |m, k| List.any(foot(m), |t| Str.contains(t, "   ${k}  "))
 	ride = layer_model(0, 0)
 	lift = layer_model(3, 0)
-	names(ride, "B/H/W") and names({ ..ride, trace_hr: [] }, "B/W") and names({ ..ride, segs: [] }, "H/W")
+	names(ride, "B/H/W") and names({ ..ride, trace: { ..ride.trace, hr: [] } }, "B/W") and names({ ..ride, trace: { ..ride.trace, segs: [] } }, "H/W")
 		and names(layer_model(2, 0), "B/H")
 		and foot(lift) == [Trace.hint_for([])] and !(List.any(foot(lift), |t| Str.contains(t, "layer")))
 		and Str.contains(Trace.hint_for([WBal]), "   W  layer   ")
@@ -357,14 +365,14 @@ beside_of = |s|
 # Heart rate and W' balance share the right axis: W turns W' balance on
 # and heart rate off, H the reverse, and W on a pace trace changes nothing
 expect {
-	ride = { ..layer_model(0, 0), layers: { blocks: Bool.True, hr: Bool.True, wbal: Bool.False } }
+	ride = GateTrace.traced(layer_model(0, 0), |t| { ..t, layers: { blocks: Bool.True, hr: Bool.True, wbal: Bool.False } })
 	none = { b: Bool.False, h: Bool.False, w: Bool.False }
 	w_on = Trace.pressed(ride, { ..none, w: Bool.True })
 	run = layer_model(2, 0)
 	w_on == { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }
-		and Trace.pressed({ ..ride, layers: w_on }, { ..none, h: Bool.True }) == { blocks: Bool.True, hr: Bool.True, wbal: Bool.False }
-		and Trace.pressed({ ..ride, layers: w_on }, { ..none, w: Bool.True }) == { blocks: Bool.True, hr: Bool.False, wbal: Bool.False }
-		and Trace.pressed(run, { ..none, w: Bool.True }) == run.layers
+		and Trace.pressed({ ..ride, trace: { ..ride.trace, layers: w_on } }, { ..none, h: Bool.True }) == { blocks: Bool.True, hr: Bool.True, wbal: Bool.False }
+		and Trace.pressed({ ..ride, trace: { ..ride.trace, layers: w_on } }, { ..none, w: Bool.True }) == { blocks: Bool.True, hr: Bool.False, wbal: Bool.False }
+		and Trace.pressed(run, { ..none, w: Bool.True }) == run.trace.layers
 }
 
 # W' balance on a ride the engine knows it for draws one violet line beside
@@ -375,7 +383,7 @@ expect {
 # their sides, heart rate is not drawn beside it, and nothing is said
 # under the key
 expect {
-	m = { ..layer_model(0, 0), layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True } }
+	m = GateTrace.traced(layer_model(0, 0), |t| { ..t, layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True } })
 	g = Trace.geom(m, GateKit.measure)
 	ss = Trace.series(m, GateKit.measure)
 	violet = |pick| List.count_if(ss, pick)
@@ -414,7 +422,7 @@ expect {
 # one dip near the ride's end, the camera on its first eighth
 expect {
 	late = { line: List.map_with_index(List.repeat({}, 800), |_u, i| if (i == 700) 6.0 else 18.0), w_prime_kj: 18.0, low_kj: 6.0, past: Bool.False, why: "" }
-	m = { ..layer_model(0, 0), layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }, trace_wbal: late, trace_zoom: 8.0, trace_pan: 0.0 }
+	m = GateTrace.traced(layer_model(0, 0), |t| { ..t, layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }, wbal: late, zoom: 8.0, pan: 0.0 })
 	low_dot = List.any(
 		Trace.series(m, GateKit.measure),
 		|s| match s {
@@ -434,9 +442,9 @@ expect {
 # ride the engine said nothing about draws nothing and says nothing.
 expect {
 	on = { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }
-	known = { ..layer_model(0, 0), layers: on }
-	gone = { ..known, trace_wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "no fit stood before this ride; a marked test would set one (`stride test <id> cp3-12`)" } }
-	silent = { ..known, trace_wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" } }
+	known = GateTrace.traced(layer_model(0, 0), |t| { ..t, layers: on })
+	gone = { ..known, trace: { ..known.trace, wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "no fit stood before this ride; a marked test would set one (`stride test <id> cp3-12`)" } } }
+	silent = { ..known, trace: { ..known.trace, wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" } } }
 	ss = Trace.series(gone, GateKit.measure)
 	placed = Trace.scene(gone, GateKit.measure)
 	keys = Trace.keys(gone, GateKit.measure)
@@ -458,13 +466,13 @@ expect {
 		and !(List.any(placed, |p| Str.ends_with(p.item.text, " kJ")))
 		and (Trace.geom(gone, GateKit.measure)).top > (Trace.geom(known, GateKit.measure)).top
 		and !(Trace.wbal_unknown(silent)) and List.is_empty(Trace.note_rows(silent, GateKit.measure)) and (Trace.geom(silent, GateKit.measure)).top == (Trace.geom(known, GateKit.measure)).top
-		and !(Trace.wbal_unknown({ ..gone, layers: Bus.default_layers }))
+		and !(Trace.wbal_unknown({ ..gone, trace: { ..gone.trace, layers: Bus.default_layers } }))
 }
 
 # a ride past its fit says so in the key, apart from one with no fit; its
 # values and its command are in the data face
 expect {
-	m = { ..layer_model(0, 0), layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }, trace_wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.True, why: GateTrace.past_reason } }
+	m = GateTrace.traced(layer_model(0, 0), |t| { ..t, layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }, wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.True, why: GateTrace.past_reason } })
 	rows = Trace.note_rows(m, GateKit.measure)
 	data = |t| List.any(rows, |r| List.any(r.texts, |x| x.text == t and x.face == Data))
 	List.map(Trace.keys(m, GateKit.measure), |k| k.text) == ["power (W, left)", "W′ balance: past the fit"]
@@ -485,7 +493,7 @@ expect {
 # the longest reason keeps each bullet to at most three rows at the
 # narrowest window, the last cut with "..." when it runs past them
 expect {
-	m = { ..GateTrace.trace_model(GateKit.athlete_model(layer_athlete, { w: 432.0, h: 566.0 }), layer_athlete, 0, 0), layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }, trace_wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: GateTrace.long_wbal_reason } }
+	m = GateTrace.traced(GateTrace.trace_model(GateKit.athlete_model(layer_athlete, { w: 432.0, h: 566.0 }), layer_athlete, 0, 0), |t| { ..t, layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }, wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: GateTrace.long_wbal_reason } })
 	rows = Trace.note_rows(m, GateKit.measure)
 	List.len(List.keep_if(rows, opens_bullet)) == 2 and List.len(rows) <= 6
 		and Str.starts_with(BestsNote.said(List.take_first(rows, 1)), "Fewer than two")
@@ -504,8 +512,8 @@ expect {
 		List.all(List.keep_if(Trace.scene(m, measure), |p| Str.ends_with(p.item.text, " kJ left")), |p| !(Trace.line_crosses(line, p.box)))
 	}
 	wbal = List.keep_if(GateTrace.trace_models, |f| Str.contains(f.name, "W′ balance"))
-	home = { ..layer_model(0, 0), layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True } }
-	zigzag = { ..home, trace: List.map_with_index(List.repeat({}, 800), |_u, i| if (i % 2 == 0) 0.0 else 300.0) }
+	home = GateTrace.traced(layer_model(0, 0), |t| { ..t, layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True } })
+	zigzag = { ..home, trace: { ..home.trace, samples: List.map_with_index(List.repeat({}, 800), |_u, i| if (i % 2 == 0) 0.0 else 300.0) } }
 	labelled = |m| List.any(Trace.scene(m, GateKit.measure), |p| Str.ends_with(p.item.text, " kJ left"))
 	!(List.is_empty(wbal))
 		and List.all(wbal, |f| label_clear(f.model, GateKit.measure) and label_clear(f.model, GateKit.builtin_measure))

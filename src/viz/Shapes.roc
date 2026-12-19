@@ -43,6 +43,8 @@ import Settings
 import Strength
 import Theme
 import Trace
+import StateHealth
+import StateSettings
 import Ui
 import Zones
 
@@ -160,9 +162,12 @@ Shapes :: [].{
 		{
 			..base,
 			view: 8,
-			# a page without a trend stands on the shape's own months
-			career_spines: List.map(pages, |p| if (p.kind == Career.no_trend) { ..p, rows: List.map_with_index(ms, |_m, i| row(p.fam, 0, i)) } else p),
-			career_fam_months: List.join(List.map(s.sports, |sp| List.map_with_index(ms, |m, i| if (List.contains(s.rest, i)) { fam: sp.sport, month: m, load: 0, sessions: 0, secs: 0 } else { fam: sp.sport, month: m, load: 300, sessions: 4, secs: 4 * 3600 + U64.to_i64_wrap((i * 1300) % 7200) }))),
+			career: {
+				..base.career,
+				# a page without a trend stands on the shape's own months
+				spines: List.map(pages, |p| if (p.kind == Career.no_trend) { ..p, rows: List.map_with_index(ms, |_m, i| row(p.fam, 0, i)) } else p),
+				fam_months: List.join(List.map(s.sports, |sp| List.map_with_index(ms, |m, i| if (List.contains(s.rest, i)) { fam: sp.sport, month: m, load: 0, sessions: 0, secs: 0 } else { fam: sp.sport, month: m, load: 300, sessions: 4, secs: 4 * 3600 + U64.to_i64_wrap((i * 1300) % 7200) }))),
+			},
 		}
 	}
 
@@ -179,10 +184,10 @@ Shapes :: [].{
 						|sz| {
 							m = career_model(s, sz)
 							List.map_with_index(
-								m.career_spines,
+								m.career.spines,
 								|p, i| {
 									empty = if (s.months < 2) Career.one_month_text else ""
-									{ name: "${s.name} career ${p.fam} ${p.kind} at ${GateKit.size_name(sz)}", model: { ..m, spine_idx: i }, empty }
+									{ name: "${s.name} career ${p.fam} ${p.kind} at ${GateKit.size_name(sz)}", model: { ..m, career: { ..m.career, spine_idx: i } }, empty }
 								},
 							)
 						},
@@ -241,7 +246,7 @@ Shapes :: [].{
 							[30.U64, 60, 90],
 							|r| {
 								m = GateBoard.board_model(GateKit.athlete_model(a, sz), a, 0, r, 1)
-								{ name: "${s.name} form ${U64.to_str(r)}d at ${GateKit.size_name(sz)}", model: { ..m, data: s.data, days: s.days, proj: [], ev_found: Bool.False, ridden_found: Bool.False, ev_warn_found: Bool.False }, empty: "" }
+								{ name: "${s.name} form ${U64.to_str(r)}d at ${GateKit.size_name(sz)}", model: { ..m, data: s.data, days: s.days, board: { ..m.board, proj: [], ev_found: Bool.False, ridden_found: Bool.False, ev_warn_found: Bool.False } }, empty: "" }
 							},
 						),
 					),
@@ -283,7 +288,7 @@ Shapes :: [].{
 				lifts_shapes,
 				|s| List.map(
 					GateKit.sizes,
-					|sz| { name: "${s.name} lifts at ${GateKit.size_name(sz)}", model: { ..GateKit.athlete_model(GateKit.first_athlete, sz), view: 9, strength: s.strength }, empty: s.empty },
+					|sz| { name: "${s.name} lifts at ${GateKit.size_name(sz)}", model: { ..GateKit.with_lifts(GateKit.athlete_model(GateKit.first_athlete, sz), |t| { ..t, strength: s.strength }), view: 9 }, empty: s.empty },
 				),
 			),
 		)
@@ -334,7 +339,7 @@ Shapes :: [].{
 					GateKit.sizes,
 					|sz| {
 						base = { ..GateKit.athlete_model(GateKit.first_athlete, sz), data: GateKit.board_series(0), days: GateKit.series_days }
-						{ name: "${s.name} ${if (view == 6) "zones" else "load"} at ${GateKit.size_name(sz)}", model: { ..base, view, zone_weeks: s.zones, ramp_weeks: s.ramp, hr_zones: GateWeeks.hr_zones_of(0) }, empty: if (view == 6) s.empty6 else s.empty7 }
+						{ name: "${s.name} ${if (view == 6) "zones" else "load"} at ${GateKit.size_name(sz)}", model: { ..base, view, weeks: { ..base.weeks, zones: s.zones, ramp: s.ramp, hr_zones: GateWeeks.hr_zones_of(0) } }, empty: if (view == 6) s.empty6 else s.empty7 }
 					},
 				),
 			),
@@ -368,24 +373,24 @@ Shapes :: [].{
 		# window, split by heart rate, and none in the window before
 		treadmill_effort = "{\"data\":{\"bests_effort\":{\"before\":{\"hard\":0,\"sessions\":0,\"unsplit\":0},\"now\":{\"hard\":0,\"sessions\":8,\"unsplit\":0}},\"bests_reading\":\"compare\"}}"
 		[
-			{ name: "new", a: ride("new"), key: "Ride", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), curve: List.keep_if(m.curve, |p| p.dur_s <= 300), curve_prev: [], curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True } } } },
-			{ name: "no power meter", a: ride("no power meter"), key: "Ride", days: 90, edit: |m| { ..m, est_power: ["Ride"], prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
-			{ name: "rower rides", a: ride("rower rides"), key: "Ride", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
+			{ name: "new", a: ride("new"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, prs: List.map(m.curve.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), pts: List.keep_if(m.curve.pts, |p| p.dur_s <= 300), prev: [], info: { ..m.curve.info, thr: 0.0, test: none, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True } } } } },
+			{ name: "no power meter", a: ride("no power meter"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, est_power: ["Ride"], prs: List.map(m.curve.prs, |pr| { ..pr, w: 0 }), pts: [], prev: [] } } },
+			{ name: "rower rides", a: ride("rower rides"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, prs: List.map(m.curve.prs, |pr| { ..pr, w: 0 }), pts: [], prev: [] } } },
 			{ name: "phone-only runner", a: { name: "phone-only runner", units: Metric, sports: [{ sport: "Run", sessions: 180 }] }, key: "pace:Run", days: 90, edit: keep },
 			{ name: "rower", a: { name: "rower", units: Metric, sports: [{ sport: "Rowing", sessions: 200 }] }, key: "Rowing", days: 60, edit: keep },
 			{ name: "rower pace", a: { name: "rower pace", units: Imperial, sports: [{ sport: "Rowing", sessions: 200 }] }, key: "pace:Rowing", days: 30, edit: keep },
 			{ name: "swimmer", a: { name: "swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 90 }] }, key: "pace:Swim", days: 90, edit: keep },
-			{ name: "easy swimmer", a: { name: "easy swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 47 }] }, key: "pace:Swim", days: 90, edit: |m| { ..m, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [], curve_unbested: 47 } },
-			{ name: "gym only", a: { name: "gym only", units: Metric, sports: [{ sport: "WeightTraining", sessions: 65 }] }, key: Db.no_curve, days: 90, edit: |m| { ..m, curve_keys: { power: [], pace: [], settings: [] }, prs: List.map(m.prs, |pr| { ..pr, w: 0 }), curve: [], curve_prev: [] } },
-			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }), curve_prev: List.map(m.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }) } },
-			{ name: "long break", a: ride("long break"), key: "Ride", days: 30, edit: |m| { ..m, curve: [] } },
+			{ name: "easy swimmer", a: { name: "easy swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 47 }] }, key: "pace:Swim", days: 90, edit: |m| { ..m, curve: { ..m.curve, prs: List.map(m.curve.prs, |pr| { ..pr, w: 0 }), pts: [], prev: [], unbested: 47 } } },
+			{ name: "gym only", a: { name: "gym only", units: Metric, sports: [{ sport: "WeightTraining", sessions: 65 }] }, key: Db.no_curve, days: 90, edit: |m| { ..m, curve: { ..m.curve, keys: { power: [], pace: [], settings: [] }, prs: List.map(m.curve.prs, |pr| { ..pr, w: 0 }), pts: [], prev: [] } } },
+			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, pts: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }), prev: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }) } } },
+			{ name: "long break", a: ride("long break"), key: "Ride", days: 30, edit: |m| { ..m, curve: { ..m.curve, pts: [] } } },
 			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
-			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" }, bests: "easy" } } },
-			{ name: "walker", a: { name: "walker", units: Metric, sports: [{ sport: "Walk", sessions: 104 }, { sport: "Hike", sessions: 13 }] }, key: "pace:Walk", days: 90, edit: |m| { ..m, curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, bests: "easy_untold", easy_only: Bool.True } } },
-			{ name: "indoor runner treadmill", a: runner("indoor runner treadmill"), key: "pace:Run@treadmill", days: 30, edit: |m| { ..m, curve_keys: run_keys, curve_prev: [], curve_info: { ..m.curve_info, eff: { known: Bool.True, delta_pct: 4.1, name: "indoor running", lens: "speed" }, bests: (Db.parse_fit(treadmill_effort, Bool.True)).bests } } },
-			{ name: "indoor runner road", a: runner("indoor runner road"), key: "pace:Run@outdoor", days: 30, edit: |m| { ..m, curve_keys: run_keys, curve: [], curve_info: { ..m.curve_info, thr: 0.0, test: none, from_test: Bool.False, other_place: 8 } } },
-			{ name: "cyclist indoors", a: { name: "cyclist indoors", units: Metric, sports: [{ sport: "Ride", sessions: 150 }, { sport: "Rowing", sessions: 40 }] }, key: "Ride@indoor", days: 90, edit: |m| { ..m, curve_keys: ride_keys } },
-			{ name: "rower on the water", a: { name: "rower on the water", units: Metric, sports: [{ sport: "Ride", sessions: 150 }, { sport: "Rowing", sessions: 40 }] }, key: "Rowing@water", days: 60, edit: |m| { ..m, curve_keys: ride_keys } },
+			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" }, bests: "easy" } } } },
+			{ name: "walker", a: { name: "walker", units: Metric, sports: [{ sport: "Walk", sessions: 104 }, { sport: "Hike", sessions: 13 }] }, key: "pace:Walk", days: 90, edit: |m| { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, test: none, from_test: Bool.False, bests: "easy_untold", easy_only: Bool.True } } } },
+			{ name: "indoor runner treadmill", a: runner("indoor runner treadmill"), key: "pace:Run@treadmill", days: 30, edit: |m| { ..m, curve: { ..m.curve, keys: run_keys, prev: [], info: { ..m.curve.info, eff: { known: Bool.True, delta_pct: 4.1, name: "indoor running", lens: "speed" }, bests: (Db.parse_fit(treadmill_effort, Bool.True)).bests } } } },
+			{ name: "indoor runner road", a: runner("indoor runner road"), key: "pace:Run@outdoor", days: 30, edit: |m| { ..m, curve: { ..m.curve, keys: run_keys, pts: [], info: { ..m.curve.info, thr: 0.0, test: none, from_test: Bool.False, other_place: 8 } } } },
+			{ name: "cyclist indoors", a: { name: "cyclist indoors", units: Metric, sports: [{ sport: "Ride", sessions: 150 }, { sport: "Rowing", sessions: 40 }] }, key: "Ride@indoor", days: 90, edit: |m| { ..m, curve: { ..m.curve, keys: ride_keys } } },
+			{ name: "rower on the water", a: { name: "rower on the water", units: Metric, sports: [{ sport: "Ride", sessions: 150 }, { sport: "Rowing", sessions: 40 }] }, key: "Rowing@water", days: 60, edit: |m| { ..m, curve: { ..m.curve, keys: ride_keys } } },
 		]
 	}
 
@@ -462,7 +467,7 @@ Shapes :: [].{
 
 	health_fixtures : List(Fixture)
 	health_fixtures = {
-		at = |name, sz, health, off, empty| { name: "${name} health at ${GateKit.size_name(sz)}", model: { ..GateKit.athlete_model(GateKit.first_athlete, sz), view: 14, health, health_off: off }, empty }
+		at = |name, sz, health, off, empty| { name: "${name} health at ${GateKit.size_name(sz)}", model: { ..GateKit.athlete_model(GateKit.first_athlete, sz), view: 14, health: { ..StateHealth.initial, read: health, off } }, empty }
 		top = { thr: 0, easy: 0 }
 		List.join(
 			List.map(
@@ -512,11 +517,11 @@ Shapes :: [].{
 		full = { values: settings_full, connected: Bool.True, utc_day: "2026-11-14", read: Bool.True }
 		at = |name, sz, settings, health, ui| {
 			base = GateKit.athlete_model(GateKit.first_athlete, sz)
-			{ name: "${name} settings at ${GateKit.size_name(sz)}", model: { ..base, view: Settings.view, settings, health, set_ui: ui(base.tick), now_secs: 1763103600 }, empty: "" }
+			{ name: "${name} settings at ${GateKit.size_name(sz)}", model: { ..base, view: Settings.view, now_secs: 1763103600, settings: { ..base.settings, stored: settings, ui: ui(base.tick) }, health: { ..base.health, read: health } }, empty: "" }
 		}
-		plain = |_tick| Ui.no_set_ui
-		edited = |tick| { ..Ui.no_set_ui, sel: "age", edit: Typing({ key: "timezone", text: "America/New_Yo" }), outcomes: [{ key: "age", tried: "210", state: Refused("age takes whole years from 1 to 120 — got '210'") }, { key: "units", tried: "imperial", state: Saved({ was: "metric", now: "imperial", at: tick }) }, { key: "coach_agent", tried: "codex", state: Saving }] }
-		down = |_tick| { ..Ui.no_set_ui, sel: "strava", off: 99, off2: 99 }
+		plain = |_tick| StateSettings.no_set_ui
+		edited = |tick| { ..StateSettings.no_set_ui, sel: "age", edit: Typing({ key: "timezone", text: "America/New_Yo" }), outcomes: [{ key: "age", tried: "210", state: Refused("age takes whole years from 1 to 120 — got '210'") }, { key: "units", tried: "imperial", state: Saved({ was: "metric", now: "imperial", at: tick }) }, { key: "coach_agent", tried: "codex", state: Saving }] }
+		down = |_tick| { ..StateSettings.no_set_ui, sel: "strava", off: 99, off2: 99 }
 		List.join(
 			List.map(
 				GateKit.sizes,
@@ -738,7 +743,7 @@ expect {
 		and List.all(
 			fs,
 			|f|
-				match List.get(f.model.career_spines, f.model.spine_idx) {
+				match List.get(f.model.career.spines, f.model.career.spine_idx) {
 					Ok(cur) => Str.contains(Career.strip_note(Metric, cur, ""), "unrated swims without heart rate go unscored") and Str.contains(Career.strip_note(Metric, cur, ""), "css test")
 					Err(_) => Bool.False
 				},
@@ -811,7 +816,7 @@ expect {
 		and List.all(new, |f| (Curve.story(f.model, GateKit.measure)).thr == Err(NoThreshold) and (Curve.story(f.model, GateKit.measure)).said.status == "No FTP yet" and List.contains((Curve.story(f.model, GateKit.measure)).said.bullets, "Ride 20 minutes hard twice within 60 days to set one."))
 		and List.all(est, |f| Str.contains(words(f), "estimated power only (no power meter)"))
 		and List.all(drawn, |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).head)))
-		and List.all(List.keep_if(drawn, |f| !(GateKit.beside(f.model.win))), |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).advice)) or !(List.is_empty((Curve.story({ ..f.model, bests_off: Curve.bests_last(f.model, GateKit.measure) }, GateKit.measure)).advice)))
+		and List.all(List.keep_if(drawn, |f| !(GateKit.beside(f.model.win))), |f| !(List.is_empty((Curve.story(f.model, GateKit.measure)).advice)) or !(List.is_empty((Curve.story({ ..f.model, curve: { ..f.model.curve, bests_off: Curve.bests_last(f.model, GateKit.measure) } }, GateKit.measure)).advice)))
 }
 
 # A beginner whose runs moved onto a treadmill, every one of them easy by
@@ -864,7 +869,7 @@ expect {
 		and List.all(
 			widest,
 			|f|
-				match f.model.health {
+				match f.model.health.read {
 					Read(d) => {
 						absent = List.keep_if((Health.area_of(d, "THRESHOLDS")).items, |i| !(Str.is_empty(i.reason_code)))
 						!(List.is_empty(absent))
@@ -882,9 +887,9 @@ expect {
 # with every area sound has none on any pill.
 expect {
 	set = List.keep_if(Shapes.health_fixtures, |f| Str.starts_with(f.name, "everything set health"))
-	flagged = List.keep_if(Shapes.health_fixtures, |f| Db.health_flagged(f.model.health))
+	flagged = List.keep_if(Shapes.health_fixtures, |f| Db.health_flagged(f.model.health.read))
 	!(List.is_empty(set)) and !(List.is_empty(flagged))
-		and List.all(set, |f| !(Shapes.dotted(f.model)) and !(Db.health_flagged(f.model.health)))
+		and List.all(set, |f| !(Shapes.dotted(f.model)) and !(Db.health_flagged(f.model.health.read)))
 		and List.all(flagged, |f| Shapes.dotted(f.model))
 }
 
@@ -898,14 +903,14 @@ expect {
 	narrow = List.keep_if(rich, |f| !(Health.wide(f.model.win.w)))
 	wide = List.keep_if(rich, |f| Health.wide(f.model.win.w))
 	parts = |f|
-		match f.model.health {
+		match f.model.health.read {
 			Read(d) => { cards: List.len(Health.cards(f.model, GateKit.measure, d)), lists: List.map(Health.lists(f.model, GateKit.measure, d), |l| List.len(l.blocks)) }
 			_ => { cards: 0, lists: [] }
 		}
 	tops = |f| List.map(List.take_first(Health.boxes(f.model, GateKit.measure), 2), |b| b.key)
 	!(List.is_empty(narrow)) and !(List.is_empty(wide)) and List.all(narrow, |f| GateKit.beside(f.model.win)) and List.all(wide, |f| !(GateKit.beside(f.model.win)))
 		and List.all(narrow, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 4] })
-		and List.all(List.keep_if(narrow, |f| f.model.health_off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
+		and List.all(List.keep_if(narrow, |f| f.model.health.off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
 		and List.all(wide, |f| parts(f) == { cards: 5, lists: [4, 4] })
 }
 
@@ -923,7 +928,7 @@ expect {
 		and List.all(
 			fs,
 			|f|
-				match f.model.health {
+				match f.model.health.read {
 					Read(d) => !(d.markers.durability.known) and !(Str.is_empty(d.markers.durability.reason)) and Str.contains(words(f), d.markers.durability.reason) and Str.contains(words(f), "not measured yet") and !(Str.contains(words(f), "heart-rate drift on"))
 					_ => Bool.False
 				},
@@ -939,12 +944,12 @@ expect {
 	at = |name| List.keep_if(Shapes.health_fixtures, |f| f.name == "${name} health at 2560x1440")
 	words = |f| Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " ")
 	first_mark = |f|
-		match f.model.health {
+		match f.model.health.read {
 			Read(d) => (List.first(Health.markers(d))) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }
 			_ => { label: "", value: "", color: Theme.ink, sub: "", next: "" }
 		}
 	last_mark = |f|
-		match f.model.health {
+		match f.model.health.read {
 			Read(d) => (List.last(Health.markers(d))) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }
 			_ => { label: "", value: "", color: Theme.ink, sub: "", next: "" }
 		}
@@ -965,11 +970,11 @@ expect {
 	swim = of("easy swimmer")
 	gym = of("gym only")
 	walk = of("walker")
-	head = |m| Curve.head_text(m.curve_family, m.units, m.curve_days, Curve.model_bests(m), m.curve_info.bests, m.curve_info.eff)
+	head = |m| Curve.head_text(m.curve.family, m.units, m.curve.days, Curve.model_bests(m), m.curve.info.bests, m.curve.info.eff)
 	!(List.is_empty(swim)) and !(List.is_empty(gym)) and !(List.is_empty(walk))
 		and List.all(swim, |f| f.empty == Curve.unbested_note("Swim", 47, 300))
-		and List.all(gym, |f| f.empty == Curve.no_curve_text and Curve.title_text(f.model.curve_family) == "your best power and pace")
-		and List.all(walk, |f| Str.starts_with(head(f.model), "No walk behind these bests") and !(Str.contains(Str.join_with((Curve.note_of(f.model.curve_family, f.model.units, f.model.curve_days, f.model.curve_info, Curve.model_bests(f.model))).bullets, " "), "all-out")))
+		and List.all(gym, |f| f.empty == Curve.no_curve_text and Curve.title_text(f.model.curve.family) == "your best power and pace")
+		and List.all(walk, |f| Str.starts_with(head(f.model), "No walk behind these bests") and !(Str.contains(Str.join_with((Curve.note_of(f.model.curve.family, f.model.units, f.model.curve.days, f.model.curve.info, Curve.model_bests(f.model))).bullets, " "), "all-out")))
 }
 
 # The walker's and the beginner's power views, whose bests are easy efforts,

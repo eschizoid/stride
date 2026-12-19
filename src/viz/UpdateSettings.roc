@@ -3,6 +3,7 @@ import core.ConfigKeys
 import Scene
 import Scroll
 import Settings
+import StateSettings
 import Ui
 
 UpdateSettings :: [].{
@@ -38,11 +39,11 @@ UpdateSettings :: [].{
 		}
 
 	# the outcomes with a write on its way for a key, its last outcome replaced
-	saving : List(Ui.SetOutcome), Str, Str -> List(Ui.SetOutcome)
+	saving : List(StateSettings.SetOutcome), Str, Str -> List(StateSettings.SetOutcome)
 	saving = |os, k, v| List.append(List.keep_if(os, |o| o.key != k), { key: k, tried: v, state: Saving })
 
 	# a write's answer folded into the outcomes, landed at `tick`
-	landed : List(Ui.SetOutcome), Str, Str, Str, [Stored(Str), Removed, Refused(Str)], U64 -> List(Ui.SetOutcome)
+	landed : List(StateSettings.SetOutcome), Str, Str, Str, [Stored(Str), Removed, Refused(Str)], U64 -> List(StateSettings.SetOutcome)
 	landed = |os, k, tried, was, answer, tick| {
 		state = match answer {
 			Stored(v) => Saved({ was, now: v, at: tick })
@@ -148,9 +149,9 @@ UpdateSettings :: [].{
 	# notch scrolls the list under the pointer, and a selection the keys or
 	# a directive moved is brought into view. Leaving the view puts a field
 	# down.
-	step : { model : Ui.Model, d : Devices.Snapshot, d0 : Devices.Snapshot, view : U8, m : { x : F32, y : F32 }, setting : Str } -> { ui : Ui.SetUi, ask : Try(Ask, [NoWrite]) }
+	step : { model : Ui.Model, d : Devices.Snapshot, d0 : Devices.Snapshot, view : U8, m : { x : F32, y : F32 }, setting : Str } -> { ui : StateSettings.SetUi, ask : Try(Ask, [NoWrite]) }
 	step = |{ model, d, d0, view, m, setting }| {
-		ui0 = model.set_ui
+		ui0 = model.settings.ui
 		measure = Scene.measure_of(model)
 		dir = match asked(setting) {
 			Nothing => { ui: ui0, ask: Err(NoWrite), moved: Bool.False }
@@ -247,7 +248,7 @@ UpdateSettings :: [].{
 				Err(_) => r.ui
 			}
 			wheel = Scroll.notch((d.mouse.wheel_delta()).y)
-			offs = Settings.scrolled({ ..model, set_ui: ui2 }, measure, m.x, m.y, wheel, dir.moved or r.moved)
+			offs = Settings.scrolled({ ..model, settings: { ..model.settings, ui: ui2 } }, measure, m.x, m.y, wheel, dir.moved or r.moved)
 			{ ui: { ..ui2, off: offs.off, off2: offs.off2 }, ask }
 		}
 	}
@@ -258,7 +259,7 @@ UpdateSettings :: [].{
 	typing = |model|
 		model.view == Settings.view
 			and (
-				match model.set_ui.edit {
+				match model.settings.ui.edit {
 					Typing(_) => Bool.True
 					Idle => Bool.False
 				}

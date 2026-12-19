@@ -6,9 +6,17 @@ import Chrome
 import Db
 import DisplayScale
 import Labels
-import Map
 import Pane
 import Scene
+import StateHealth
+import StateBoard
+import StateCoach
+import StateLifts
+import StateMap
+import StatePlan
+import StateWeeks
+import StateSettings
+import StateTrace
 import Theme
 import Ui
 
@@ -231,6 +239,30 @@ GateKit :: [].{
 	filled_of : Athlete -> List(Db.Filled)
 	filled_of = |a| List.join(List.map(a.sports, |s| List.concat(List.repeat({ sport: s.sport, day: "2026-11-10", scaled: False }, 104), List.repeat({ sport: s.sport, day: "2026-11-10", scaled: True }, 104))))
 
+	# the model with doctor's answer on the health tab
+	with_health : Ui.Model, Db.HealthRead -> Ui.Model
+	with_health = |m, read| { ..m, health: { ..m.health, read } }
+
+	# the model with its plan tab state changed by `f`
+	with_plan : Ui.Model, (StatePlan.State -> StatePlan.State) -> Ui.Model
+	with_plan = |m, f| { ..m, plan: f(m.plan) }
+
+	# the model with its form board state changed by `f`
+	with_board : Ui.Model, (StateBoard.State -> StateBoard.State) -> Ui.Model
+	with_board = |m, f| { ..m, board: f(m.board) }
+
+	# the model with its weeks tab state changed by `f`
+	with_weeks : Ui.Model, (StateWeeks.State -> StateWeeks.State) -> Ui.Model
+	with_weeks = |m, f| { ..m, weeks: f(m.weeks) }
+
+	# the model with its lifts view state changed by `f`
+	with_lifts : Ui.Model, (StateLifts.State -> StateLifts.State) -> Ui.Model
+	with_lifts = |m, f| { ..m, lifts: f(m.lifts) }
+
+	# the model with the coach panel's flag set
+	coached : Ui.Model, Bool -> Ui.Model
+	coached = |m, on| { ..m, coach: { ..m.coach, on } }
+
 	empty_model : { w : F32, h : F32 } -> Ui.Model
 	empty_model = |sz| {
 		p = Text.Prepared.stub
@@ -238,73 +270,72 @@ GateKit :: [].{
 		{
 			title: p,
 			subs: [],
-			leg_fit: p,
-			leg_fat: p,
-			leg_form: p,
-			ev_label: t,
-			ev_found: Bool.False,
-			ev_idx: 0,
-			ev_warn: t,
-			ev_warn_found: Bool.False,
-			stale: p,
-			stale_found: Bool.False,
+			board: {
+				leg_fit: p,
+				leg_fat: p,
+				leg_form: p,
+				ev_label: t,
+				ev_found: Bool.False,
+				ev_idx: 0,
+				ev_warn: t,
+				ev_warn_found: Bool.False,
+				stale: p,
+				stale_found: Bool.False,
+				kpis: [],
+				ev_tile_name: [],
+				ev_tile_proj: [],
+				proj: [],
+				proj_keys: [],
+				proj_check: [],
+				ev_tile_sub: t,
+				zero_note: p,
+				ridden_found: Bool.False,
+				ridden_note: t,
+				hint: p,
+				empty: p,
+				fam_fit: [],
+			},
 			view: 0,
-			curve: [],
-			curve_prev: [],
-			curve_title: p,
-			curve_hint: p,
-			table_hint: p,
-			table_title: p,
-			table_head: [],
-			kpis: [],
-			ev_tile_name: [],
-			ev_tile_proj: [],
-			proj: [],
-			proj_keys: [],
-			proj_check: [],
-			ev_tile_sub: t,
-			zero_note: p,
-			ridden_found: Bool.False,
-			ridden_note: t,
-			curve_empty: p,
-			trace: [],
-			segs: [],
-			trace_dur: 1.0,
-			trace_ids: [],
-			trace_sel: 0,
-			trace_gen: 0,
-			trace_refetch: Bool.False,
-			trace_loading: Bool.False,
-			ghost_loading: Bool.False,
-			trace_day: "",
-			trace_unit: "W",
+			curve: {
+				pts: [],
+				prev: [],
+				title: p,
+				hint: p,
+				empty: p,
+				bests_off: 0,
+				days: 90,
+				family: "Ride",
+				shown: { fam: "Ride", days: 90 },
+				keys: { power: [], pace: [], settings: [] },
+				est_power: [],
+				unbested: 0,
+				info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 },
+				prs: [],
+			},
+			plan: {
+				table_hint: p,
+				table_title: p,
+				table_head: [],
+				week_off: 0.0,
+				detail_day: "",
+				detail: [],
+				rows: [],
+				week_tss: Db.no_week_load,
+				week: { done: 0, total: 0 },
+				wx: Db.no_forecast,
+				title: p,
+				hint: p,
+				heat_events: [],
+				heat_title: p,
+				heat_hint: p,
+			},
+			trace: StateTrace.initial,
 			units: Metric,
-			trace_splits: [],
-			trace_laps: Db.no_laps,
-			trace_sets: { rows: [], pasted: Bool.False },
-			trace_hr: [],
-			trace_wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" },
-			layers: Bus.default_layers,
-			trace_sport: "",
-			ghost: [],
-			ghost_dur: 1.0,
-			ghost_sel: -1,
-			ghost_gen: 0,
-			ghost_day: "",
-			trace_zoom: 1.0,
-			lifts_off: 0,
-			last_off: 0,
-			bests_off: 0,
-			week_off: 0.0,
-			trace_pan: 0.0,
-			trace_cache: [],
-			curve_days: 90,
-			curve_family: "Ride",
-			curve_shown: { fam: "Ride", days: 90 },
-			curve_keys: { power: [], pace: [], settings: [] },
-			est_power: [],
-			curve_unbested: 0,
-			curve_info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 },
+			lifts: {
+				off: 0,
+				last_off: 0,
+				strength: Db.empty_strength_view,
+			},
 			data: [],
 			days: [],
 			day_notes: [],
@@ -332,56 +363,40 @@ GateKit :: [].{
 			scale_at: 0,
 			logo: NoLogo,
 			icons: [],
-			settings: Db.no_settings,
-			set_ui: Ui.no_set_ui,
+			settings: StateSettings.initial(Db.no_settings),
 			font: data_font,
 			prose: prose_font,
-			hint: p,
-			empty: p,
 			range: 90,
 			mouse_x: -1.0,
 			mouse_y: -1.0,
 			win: sz,
 			ui_percent: DisplayScale.default_percent,
 			ui_scale: 1.0,
-			detail_day: "",
-			detail: [],
-			plan: [],
-			week_tss: Db.no_week_load,
-			plan_week: { done: 0, total: 0 },
-			plan_wx: Db.no_forecast,
 			bus_note: NoDirective,
-			plan_title: p,
-			plan_hint: p,
 			nav: List.map(Chrome.nav_views, |v| { p, v }),
 			heat: [],
-			strength: Db.empty_strength_view,
-			heat_events: [],
-			heat_title: p,
-			heat_hint: p,
-			zone_weeks: [],
-			hr_zones: Unread,
-			zone_basis: Db.no_basis,
-			career_spines: [],
-			career_tests: [],
-			career_why: [],
-			health: Unasked,
-			health_off: { thr: 0, easy: 0 },
-			health_due: Bool.False,
-			health_gen: 0,
+			weeks: {
+				zones: [],
+				hr_zones: Unread,
+				basis: Db.no_basis,
+				zones_title: p,
+				zones_hint: p,
+				ramp: [],
+				ramp_title: p,
+				ramp_hint: p,
+				cursor: "",
+			},
+			career: {
+				spines: [],
+				tests: [],
+				why: [],
+				fam_months: [],
+				spine_idx: 0,
+			},
+			health: StateHealth.initial,
 			career_sports: [],
-			career_fam_months: [],
 			filled: [],
 			seed: { seed: 0.0, first: "", age: 0 },
-			fam_fit: [],
-			spine_idx: 0,
-			zones_title: p,
-			zones_hint: p,
-			ramp_weeks: [],
-			ramp_title: p,
-			ramp_hint: p,
-			week_cursor: "",
-			prs: [],
 			rec_status: Idle,
 			pending_capture: NoCapture,
 			rec_path: "",
@@ -390,36 +405,11 @@ GateKit :: [].{
 			last_directive: { id: -1, refused: "", result: "" },
 			glow: Unbuilt,
 			glow_on: Bool.False,
-			map: Db.no_map,
-			map_load: Loaded,
-			map_gen: 0,
-			map_stale: Bool.False,
-			map_cam: Map.unpainted,
-			map_moved: Bool.False,
-			map_drag: Idle,
-			map_card: Closed,
-			map_rt: NoTarget,
-			map_paint: Bool.False,
-			map_painted: Map.unpainted,
-			map_painted_view: 0,
-			map_heat: Unbuilt,
-			map_play: { secs: 0.0, paused: Bool.False },
-			map_speed: Unbuilt,
-			map_marks: Stale,
-			map_tiles: [],
-			map_source: Unasked,
-			map_planned: { cam: Map.unpainted, tick: 0 },
-			map_plan_due: Bool.True,
-			map_cache_err: "",
-			coach_on: beside(sz),
-			coach: Idle,
-			coach_who: "",
-			coach_began: Ran,
-			ctrl_tab: Bool.False,
+			map: { ..StateMap.initial, load: Loaded },
+			coach: StateCoach.initial(beside(sz)),
 			pane: { ..Pane.closed, open: beside(sz) },
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
 			publish: { busy: Bool.False, err: "", landed: 0, fails: 0, due: 0 },
-			typing: Ui.no_typing,
 			full: sz,
 			shift: 0.0,
 			mouse_in: Bool.False,

@@ -177,10 +177,10 @@ Board :: [].{
 	ev_stack : Ui.Model -> List({ t : Ui.Txt, c : Color.Rgba })
 	ev_stack = |model|
 		List.join([
-			List.map(model.ev_tile_name, |t| { t, c: Theme.ink_muted }),
-			[{ t: model.ev_tile_sub, c: Theme.ink_faint }],
-			List.map(model.ev_tile_proj, |t| { t, c: Theme.ink_faint }),
-			if (model.ridden_found and List.is_empty(model.ev_tile_proj)) [{ t: model.ridden_note, c: Theme.ink_faint }] else [],
+			List.map(model.board.ev_tile_name, |t| { t, c: Theme.ink_muted }),
+			[{ t: model.board.ev_tile_sub, c: Theme.ink_faint }],
+			List.map(model.board.ev_tile_proj, |t| { t, c: Theme.ink_faint }),
+			if (model.board.ridden_found and List.is_empty(model.board.ev_tile_proj)) [{ t: model.board.ridden_note, c: Theme.ink_faint }] else [],
 		])
 
 	# each line's top, the lines stacked tile_line_gap apart from `top`
@@ -254,7 +254,7 @@ Board :: [].{
 		card = chart_card(model)
 		inner = Marks.room(card)
 		if legend_shown(model) {
-			List.map2(legend, [model.leg_fit, model.leg_fat, model.leg_form], |l, p| Scene.fixed(measure, Scene.prepared(p, l.name, legend_size, Prose, Theme.ink_muted), { x: inner.x + l.dx + 20.0, y: inner.y, align: Left }, card))
+			List.map2(legend, [model.board.leg_fit, model.board.leg_fat, model.board.leg_form], |l, p| Scene.fixed(measure, Scene.prepared(p, l.name, legend_size, Prose, Theme.ink_muted), { x: inner.x + l.dx + 20.0, y: inner.y, align: Left }, card))
 		} else {
 			[]
 		}
@@ -441,18 +441,18 @@ Board :: [].{
 	# share of the plan's span the model holds (drawn). A projection
 	# continues a plotted series, so a board too short to plot draws none
 	shown_proj : Ui.Model -> List(Db.ProjDay)
-	shown_proj = |model| if (U64.min(model.range, List.len(model.data)) >= 2) drawn(model.proj, model.range) else []
+	shown_proj = |model| if (U64.min(model.range, List.len(model.data)) >= 2) drawn(model.board.proj, model.range) else []
 
 	# whether the plot marks the event: its day is among the days the range
 	# draws. ev_idx indexes the full series, measured and projected, so the
 	# range's cut from the front shifts it and the range's share of the
 	# projection bounds it
 	marks_event : Ui.Model, Geom -> Bool
-	marks_event = |model, g| model.ev_found and model.ev_idx >= g.off and model.ev_idx < g.off + g.n
+	marks_event = |model, g| model.board.ev_found and model.board.ev_idx >= g.off and model.board.ev_idx < g.off + g.n
 
 	# a projected day's index in the plot, when `i` is one
 	proj_day : Ui.Model, Geom, U64 -> Try(Db.ProjDay, [Measured])
-	proj_day = |model, g, i| if (i < g.meas) Err(Measured) else List.get(model.proj, i - g.meas).map_err(|_| Measured)
+	proj_day = |model, g, i| if (i < g.meas) Err(Measured) else List.get(model.board.proj, i - g.meas).map_err(|_| Measured)
 
 	# the day cursor as the arrow keys walk it: `back` days before the
 	# latest measured day (-1 off), or `ahead` projected days after it
@@ -648,8 +648,8 @@ Board :: [].{
 
 	key_rows : Ui.Model -> U64
 	key_rows = |model| {
-		key = if (List.any(model.proj_keys, |k| k.r == model.range)) 1 else 0
-		warn = if (model.ev_warn_found) 1 else 0
+		key = if (List.any(model.board.proj_keys, |k| k.r == model.range)) 1 else 0
+		warn = if (model.board.ev_warn_found) 1 else 0
 		filled = if (note_text(model) == "") 0 else 1
 		warn + key + check_rows(model) + filled
 	}
@@ -658,7 +658,7 @@ Board :: [].{
 	# the check has a line, else none
 	check_rows : Ui.Model -> U64
 	check_rows = |model|
-		match model.proj_check {
+		match model.board.proj_check {
 			[_] if !(List.is_empty(shown_proj(model))) => 1
 			_ => 0
 		}
@@ -667,8 +667,8 @@ Board :: [].{
 	# check's, then the filled note's, each on the next row the band holds
 	key_row_y : Ui.Model, Geom, [Warn, Key, Check, Filled] -> F32
 	key_row_y = |model, g, row| {
-		warn = if (model.ev_warn_found) 1.0 else 0.0
-		key = if (List.any(model.proj_keys, |k| k.r == model.range)) 1.0 else 0.0
+		warn = if (model.board.ev_warn_found) 1.0 else 0.0
+		key = if (List.any(model.board.proj_keys, |k| k.r == model.range)) 1.0 else 0.0
 		before = match row {
 			Warn => 0.0
 			Key => warn
@@ -686,7 +686,7 @@ Board :: [].{
 	range_fams = |model| {
 		plotted_days = List.take_last(model.days, U64.min(model.range, List.len(model.data)))
 		match List.first(plotted_days) {
-			Ok(from) if plotted(model) => List.keep_if(model.fam_fit, |f| is_date(f.last) and !(earlier(f.last, from)))
+			Ok(from) if plotted(model) => List.keep_if(model.board.fam_fit, |f| is_date(f.last) and !(earlier(f.last, from)))
 			_ => []
 		}
 	}
@@ -1082,7 +1082,7 @@ Board :: [].{
 		# its last
 		tiles = List.join(
 			List.map_with_index(
-				if (List.is_empty(model.data)) [] else model.kpis,
+				if (List.is_empty(model.data)) [] else model.board.kpis,
 				|k, i| {
 					tb = tile_box(model, i)
 					[
@@ -1110,13 +1110,13 @@ Board :: [].{
 		# an event the database could not read says so on the key band's first
 		# row, right first: the header rows belong to the pills and chips
 		warn =
-			if model.ev_warn_found {
-				[Scene.kept(measure, key_item(model, measure, model.ev_warn, Theme.alarm_c), [{ x: card_right(model.win.w), y: key_row_y(model, g, Warn), align: Right }, { x: g.left + 6.0, y: key_row_y(model, g, Warn), align: Left }], prio_warn, key_box(model, g))]
+			if model.board.ev_warn_found {
+				[Scene.kept(measure, key_item(model, measure, model.board.ev_warn, Theme.alarm_c), [{ x: card_right(model.win.w), y: key_row_y(model, g, Warn), align: Right }, { x: g.left + 6.0, y: key_row_y(model, g, Warn), align: Left }], prio_warn, key_box(model, g))]
 			} else {
 				[]
 			}
 		# bottom-right status corner, mirroring the hint line
-		stale = if (model.stale_found) [fix(Scene.prepared(model.stale, stale_text(model.days), 13.0, Prose, ink_faint), win_w - 40.0, win_h - 30.0, Right, panel)] else []
+		stale = if (model.board.stale_found) [fix(Scene.prepared(model.board.stale, stale_text(model.days), 13.0, Prose, ink_faint), win_w - 40.0, win_h - 30.0, Right, panel)] else []
 		# a line the board writes in place of its plot, inside the chart's
 		# card, in as many lines as the card's width needs
 		card = chart_card(model)
@@ -1129,11 +1129,11 @@ Board :: [].{
 				said(Scene.prose(Chrome.no_scored_text, 16.0, ink_muted))
 			} else {
 				match Chart.state(List.len(model.data), 2) {
-					Empty => said(Scene.prepared(model.empty, empty_text, 16.0, Prose, ink_muted))
+					Empty => said(Scene.prepared(model.board.empty, empty_text, 16.0, Prose, ink_muted))
 					Sparse => said(Scene.prose(one_day_text, 16.0, ink_muted))
 					# the key hint shares the footer row with the stale note, and
 					# gives it the row in a face too wide for both
-					Plot => List.append(plot_texts(model, measure, g), Scene.free(measure, Chrome.hint(model, measure, Scene.prepared(model.hint, hint_text, 13.0, Prose, ink_faint), Theme.edge_l), [{ x: Theme.edge_l, y: win_h - 30.0, align: Left }], prio_hint, panel))
+					Plot => List.append(plot_texts(model, measure, g), Scene.free(measure, Chrome.hint(model, measure, Scene.prepared(model.board.hint, hint_text, 13.0, Prose, ink_faint), Theme.edge_l), [{ x: Theme.edge_l, y: win_h - 30.0, align: Left }], prio_hint, panel))
 				}
 			}
 		List.join([verdict, tiles, ev_tile, chips, sub, legend_texts(model, measure), warn, stale, body])
@@ -1175,14 +1175,14 @@ Board :: [].{
 		# past the plot instead, and in a face too wide for that ends on the
 		# card's edge.
 		ends = Chart.end_texts(measure, end_values(g), { edge: card_right(model.win.w), past: g.left + g.pw + 8.0, outer: card.x + card.w }, prio_end, card)
-		zero = Scene.kept(measure, Scene.prepared(model.zero_note, zero_text, 11.0, Prose, ink_faint), zero_spots(g), prio_zero, card)
+		zero = Scene.kept(measure, Scene.prepared(model.board.zero_note, zero_text, 11.0, Prose, ink_faint), zero_spots(g), prio_zero, card)
 		# the projection's key in the band over the plot, naming the days the
 		# range being viewed draws: just past the last measured day, else the
 		# plot's right end. A board drawing no projection says so at the
 		# plot's right end
 		kb = key_box(model, g)
 		key =
-			match List.first(List.keep_if(model.proj_keys, |k| k.r == model.range)) {
+			match List.first(List.keep_if(model.board.proj_keys, |k| k.r == model.range)) {
 				Ok(k) => {
 					kx = x_at(g, g.meas - 1) + 8.0
 					rx = card_right(model.win.w)
@@ -1193,7 +1193,7 @@ Board :: [].{
 			}
 		# the forecast check on the band's second row, at the same two ends
 		check =
-			match model.proj_check {
+			match model.board.proj_check {
 				[t] if g.n > g.meas => {
 					kx = x_at(g, g.meas - 1) + 8.0
 					rx = card_right(model.win.w)
@@ -1231,8 +1231,8 @@ Board :: [].{
 		# and an event past the days the range draws has no marker.
 		event =
 			if marks_event(model, g) {
-				ex = x_at(g, model.ev_idx - g.off)
-				[Scene.free(measure, Scene.txt(model.ev_label, Prose, ink_muted), [{ x: ex - 6.0, y: g.top + 4.0, align: Right }, { x: ex + 6.0, y: g.top + 4.0, align: Left }], prio_event, plot_box(g))]
+				ex = x_at(g, model.board.ev_idx - g.off)
+				[Scene.free(measure, Scene.txt(model.board.ev_label, Prose, ink_muted), [{ x: ex - 6.0, y: g.top + 4.0, align: Right }, { x: ex + 6.0, y: g.top + 4.0, align: Left }], prio_event, plot_box(g))]
 			} else {
 				[]
 			}
@@ -1323,7 +1323,7 @@ Board :: [].{
 			}
 			Err(_) => []
 		}
-		kpi_dots = if (List.is_empty(model.data)) [] else Chart.shapes(List.map_with_index(model.kpis, |k, i| Dots({ pts: [kpi_dot(model, i)], size: Event, role: sel_role(k.sel) })))
+		kpi_dots = if (List.is_empty(model.data)) [] else Chart.shapes(List.map_with_index(model.board.kpis, |k, i| Dots({ pts: [kpi_dot(model, i)], size: Event, role: sel_role(k.sel) })))
 		chips = Segmented.shapes(range_of(model), model.mouse_x, model.mouse_y)
 		List.join([verdict, Marks.boxes(boxes(model)), legend_marks(model), kpi_dots, chips, if (plotted(model)) plot_shapes(model, geom(model)) else []])
 	}
@@ -1359,7 +1359,7 @@ Board :: [].{
 					[Grid({ ys: List.map(ticks(g), |t| t.y), x0: g.left, x1: x_max }), Reference({ y: zy, x0: g.left, x1: x_max, spans: [] })],
 					[Bars({ boxes: List.keep_oks(bs, |b| if (b.planned) Err(Planned) else Ok(b.box)), role: Rug }), Planned({ boxes: List.keep_oks(bs, |b| if (b.planned) Ok(b.box) else Err(Measured)), role: Rug })],
 					[Area({ pts: List.map_with_index(measured, |p, i| { x: x_at(g, i), y: y_at(g, p.ctl) }), base: zy, role: Fitness, how: Straight })],
-					if (marks_event(model, g)) [Marker({ x: x_at(g, model.ev_idx - g.off), y0: g.top, y1: g.top + g.ph })] else [],
+					if (marks_event(model, g)) [Marker({ x: x_at(g, model.board.ev_idx - g.off), y0: g.top, y1: g.top + g.ph })] else [],
 					series(2),
 					series(1),
 					series(0),

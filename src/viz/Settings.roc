@@ -115,8 +115,8 @@ Settings :: [].{
 	# ── values ─────────────────────────────────────────────────────────────
 	stored : Ui.Model, Str -> Str
 	stored = |model, k|
-		if (k == "strava") (if (model.settings.connected) "connected" else "not connected")
-		else ((List.first(List.keep_if(model.settings.values, |v| v.key == k))).map_ok(|v| v.value)) ?? ""
+		if (k == "strava") (if (model.settings.stored.connected) "connected" else "not connected")
+		else ((List.first(List.keep_if(model.settings.stored.values, |v| v.key == k))).map_ok(|v| v.value)) ?? ""
 
 	# What became of a key's last write from the window, with the value it
 	# tried: none, on its way, stored (the value before, the value stored
@@ -125,7 +125,7 @@ Settings :: [].{
 
 	write_of : Ui.Model, Str -> Write
 	write_of = |model, k|
-		match List.first(List.keep_if(model.set_ui.outcomes, |o| o.key == k)) {
+		match List.first(List.keep_if(model.settings.ui.outcomes, |o| o.key == k)) {
 			Ok(o) =>
 				match o.state {
 					Saving => Saving(o.tried)
@@ -149,7 +149,7 @@ Settings :: [].{
 	# or refused as it was tried, else the value held
 	shown : Ui.Model, Str -> Str
 	shown = |model, k|
-		match model.set_ui.edit {
+		match model.settings.ui.edit {
 			Typing(t) if t.key == k => t.text
 			_ =>
 				match write_of(model, k) {
@@ -181,7 +181,7 @@ Settings :: [].{
 	# the per-sport zone keys stored, which the zones card lists after the
 	# four every sport shares
 	sport_zones : Ui.Model -> List(Str)
-	sport_zones = |model| List.keep_if(List.map(model.settings.values, |v| v.key), ConfigKeys.sport_zone)
+	sport_zones = |model| List.keep_if(List.map(model.settings.stored.values, |v| v.key), ConfigKeys.sport_zone)
 
 	# every key the view selects, in the order up and down walk them
 	keys : Ui.Model -> List(Str)
@@ -192,7 +192,7 @@ Settings :: [].{
 	# entries refused, a write on its way, and that stride checks each.
 	headline : Ui.Model -> Str
 	headline = |model| {
-		ws = List.map(model.set_ui.outcomes, |o| { key: o.key, w: write_of(model, o.key) })
+		ws = List.map(model.settings.ui.outcomes, |o| { key: o.key, w: write_of(model, o.key) })
 		last = List.fold(
 			ws,
 			{ key: "", now: "", at: 0 },
@@ -232,7 +232,7 @@ Settings :: [].{
 	# nothing selected.
 	focus_text : Ui.Model -> Str
 	focus_text = |model| {
-		k = model.set_ui.sel
+		k = model.settings.ui.sel
 		if k == "" {
 			""
 		} else {
@@ -351,7 +351,7 @@ Settings :: [].{
 
 	tone_of : Ui.Model, Str -> Tone
 	tone_of = |model, k|
-		match model.set_ui.edit {
+		match model.settings.ui.edit {
 			Typing(t) if t.key == k => Typing
 			_ =>
 				match write_of(model, k) {
@@ -485,7 +485,7 @@ Settings :: [].{
 
 	# the selected row's light, under everything it holds
 	lit : Ui.Model, List(Str), F32, F32 -> List(Piece)
-	lit = |model, ks, w, h| if (List.contains(ks, model.set_ui.sel)) [Lit({ x: 0.0, y: 1.0, w, h: h - 1.0 })] else []
+	lit = |model, ks, w, h| if (List.contains(ks, model.settings.ui.sel)) [Lit({ x: 0.0, y: 1.0, w, h: h - 1.0 })] else []
 
 	# the hairline over a row that is not its card's first
 	rule : Bool, F32 -> List(Piece)
@@ -597,7 +597,7 @@ Settings :: [].{
 		{
 			lines: List.join([[line(name, label_size, Prose, Theme.ink, 0.0, 10.0), key_line, line("lat", note_size, Data, Theme.ink_faint, x0, cy + 6.0), line("lon", note_size, Data, Theme.ink_faint, lon_l, cy + 6.0)], stacked(notes, 0.0, 44.0, note_size, Prose, Theme.ink_muted), la.lines, lo.lines, a1.lines, a2.lines]),
 			pieces: List.join([lit(model, ks, w, h), rule(Bool.False, w), la.pieces, lo.pieces, a1.pieces, a2.pieces]),
-			hits: List.join([[{ box: { x: 0.0, y: 0.0, w, h }, act: Select(if (model.set_ui.sel == "weather_lon") "weather_lon" else "weather_lat") }], la.hits, lo.hits]),
+			hits: List.join([[{ box: { x: 0.0, y: 0.0, w, h }, act: Select(if (model.settings.ui.sel == "weather_lon") "weather_lon" else "weather_lat") }], la.hits, lo.hits]),
 			keys: ks,
 			h,
 		}
@@ -630,7 +630,7 @@ Settings :: [].{
 
 	derived_blocks : Ui.Model, Scene.Measure, F32 -> List(Block)
 	derived_blocks = |model, measure, w|
-		match model.health {
+		match model.health.read {
 			Read(d) => {
 				thr = (List.first(List.keep_if(d.areas, |a| a.area == "THRESHOLDS"))) ?? { area: "THRESHOLDS", verdict: "", summary: "doctor did not report the thresholds", items: [] }
 				if (List.is_empty(thr.items)) [note(measure, thr.summary, w, Theme.ink_muted)]
@@ -644,7 +644,7 @@ Settings :: [].{
 	# where the zones came from, in doctor's words, and what sets them
 	zones_source : Ui.Model -> Str
 	zones_source = |model| {
-		from = match model.health {
+		from = match model.health.read {
 			Read(d) => ((List.first(List.keep_if(d.areas, |a| a.area == "ZONES"))).map_ok(|a| "${a.summary}. ")) ?? ""
 			_ => ""
 		}
@@ -654,7 +654,7 @@ Settings :: [].{
 	# the Strava connection: connected or not, and never a stored value
 	strava : Ui.Model, Scene.Measure, F32 -> Block
 	strava = |model, measure, w| {
-		on = model.settings.connected
+		on = model.settings.stored.connected
 		head = if (on) "Strava connected" else "Strava not connected"
 		says = if (on) "Your Strava app's ID and secret and the access tokens are stored on this computer. stride renews the token itself and never shows any of them. To connect again, run stride auth in a terminal." else "stride holds no Strava login. Run stride setup in a terminal to connect Strava, then press R."
 		ls = wrap_to(measure, says, note_size, Prose, w)
@@ -683,7 +683,7 @@ Settings :: [].{
 	kept_rows : Ui.Model -> List({ label : Str, key : Str, value : Str })
 	kept_rows = |model| {
 		last = I64.from_str(stored(model, "last_sync_epoch")) ?? -1
-		reads = if (stored(model, "strava_reads_day") == model.settings.utc_day) stored(model, "strava_reads_today") else "0"
+		reads = if (stored(model, "strava_reads_day") == model.settings.stored.utc_day) stored(model, "strava_reads_today") else "0"
 		limit = stored(model, "strava_limit_day")
 		layers = stored(model, "trace_layers")
 		[
@@ -809,11 +809,11 @@ Settings :: [].{
 		if wide(ww) {
 			lw = (content_w(ww) - Theme.card_gap) / 2.0
 			[
-				shelf("the settings list", Theme.edge_l, lw, [0, 1, 2], model.set_ui.off),
-				shelf("the stride list", Theme.edge_l + lw + Theme.card_gap, content_w(ww) - lw - Theme.card_gap, [3, 4, 5, 6], model.set_ui.off2),
+				shelf("the settings list", Theme.edge_l, lw, [0, 1, 2], model.settings.ui.off),
+				shelf("the stride list", Theme.edge_l + lw + Theme.card_gap, content_w(ww) - lw - Theme.card_gap, [3, 4, 5, 6], model.settings.ui.off2),
 			]
 		} else {
-			[shelf("the settings list", Theme.edge_l, content_w(ww), [0, 1, 2, 3, 4, 5, 6], model.set_ui.off)]
+			[shelf("the settings list", Theme.edge_l, content_w(ww), [0, 1, 2, 3, 4, 5, 6], model.settings.ui.off)]
 		}
 	}
 
@@ -902,7 +902,7 @@ Settings :: [].{
 	scrolled : Ui.Model, Scene.Measure, F32, F32, I64, Bool -> { off : U64, off2 : U64 }
 	scrolled = |model, measure, x, y, wheel, keep_sel|
 		if wheel == 0 and !keep_sel {
-			{ off: model.set_ui.off, off2: model.set_ui.off2 }
+			{ off: model.settings.ui.off, off2: model.settings.ui.off2 }
 		} else {
 			ls = lists(model, measure)
 			one = |i, off|
@@ -911,12 +911,12 @@ Settings :: [].{
 						last = Scroll.last_offset(heights(l), room_h(l))
 						over = Marks.inside(x, y, l.panel)
 						stepped = if (wheel != 0 and over) Scroll.step(off, wheel, last) else off.min(last)
-						if (keep_sel) shown_with(l, model.set_ui.sel, stepped) else stepped
+						if (keep_sel) shown_with(l, model.settings.ui.sel, stepped) else stepped
 					}
 
 					Err(_) => off
 				}
-			{ off: one(0, model.set_ui.off), off2: one(1, model.set_ui.off2) }
+			{ off: one(0, model.settings.ui.off), off2: one(1, model.settings.ui.off2) }
 		}
 
 	# an offset that shows the block holding a key, the one given when it

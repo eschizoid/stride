@@ -183,7 +183,7 @@ expect {
 expect {
 	inside = |a, b| a.x >= b.x - 0.01 and a.y >= b.y - 0.01 and a.x + a.w <= b.x + b.w + 0.01 and a.y + a.h <= b.y + b.h + 0.01
 	nothing = { key: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
-	model = |sz, open| { ..GateKit.empty_model(sz), coach_on: Bool.True, pane: { ..Pane.closed, open } }
+	model = |sz, open| { ..GateKit.coached(GateKit.empty_model(sz), Bool.True), pane: { ..Pane.closed, open } }
 	word_of = |m, face| (List.first(List.keep_if(Scene.owned(Chrome.head_placed(m, face)), |o| o.key == "'${Chrome.coach_label}'"))) ?? nothing
 	ok = |m, face| {
 		c = Chrome.coach_chip(m.win)
@@ -197,7 +197,7 @@ expect {
 			and !(Chrome.on_coach_chip(m.win, { x: c.x - 1.0, y: c.y + c.h / 2.0 }))
 			and GateChrome.chrome_clean(m, face)
 	}
-	off = { ..GateKit.empty_model({ w: 980.0, h: 600.0 }), coach_on: Bool.False }
+	off = GateKit.coached(GateKit.empty_model({ w: 980.0, h: 600.0 }), Bool.False)
 	faces = [GateKit.measure, GateKit.builtin_measure]
 	List.all(GateKit.sizes, |sz| List.all(faces, |face| List.all([Bool.False, Bool.True], |open| ok(model(sz, open), face))))
 		and !(List.any(Chrome.marks(off), |k| k.key == "the coach chip"))
@@ -225,7 +225,7 @@ expect {
 	!(List.is_empty(alone)) and !(List.is_empty(beside))
 		and List.all(alone, |e| names(e, GateKit.measure, "U update") and names(e, GateKit.builtin_measure, "U update"))
 		and List.all(beside, |e| names(e, GateKit.measure, "click for the coach") and names(e, GateKit.builtin_measure, "Ctrl+` hide coach"))
-		and List.all(beside, |e| names({ ..e, model: { ..e.model, ctrl_tab: Bool.True } }, GateKit.measure, "Ctrl+Tab coach") and names({ ..e, model: { ..e.model, ctrl_tab: Bool.True } }, GateKit.builtin_measure, "Ctrl+` hide coach"))
+		and List.all(beside, |e| names({ ..e, model: { ..e.model, coach: { ..e.model.coach, ctrl_tab: Bool.True } } }, GateKit.measure, "Ctrl+Tab coach") and names({ ..e, model: { ..e.model, coach: { ..e.model.coach, ctrl_tab: Bool.True } } }, GateKit.builtin_measure, "Ctrl+` hide coach"))
 }
 
 # the scale beside the chip after a Ctrl +/- press, at every gate size in
@@ -254,7 +254,7 @@ expect List.all([GateKit.measure, GateKit.builtin_measure], |face| face(Chrome.c
 # square is inside the chip, wholly left of the chip's word, and in the
 # word's ink; with the flag off there is no whistle
 expect {
-	model = |sz, open| { ..GateKit.empty_model(sz), coach_on: Bool.True, pane: { ..Pane.closed, open } }
+	model = |sz, open| { ..GateKit.coached(GateKit.empty_model(sz), Bool.True), pane: { ..Pane.closed, open } }
 	worn = |m, face| {
 		c = Chrome.coach_chip(m.win)
 		words = List.keep_if(Chrome.head_placed(m, face), |p| p.item.text == Chrome.coach_label)
@@ -268,7 +268,7 @@ expect {
 			_ => Bool.False
 		}
 	}
-	off = { ..GateKit.empty_model({ w: 980.0, h: 600.0 }), coach_on: Bool.False }
+	off = GateKit.coached(GateKit.empty_model({ w: 980.0, h: 600.0 }), Bool.False)
 	faces = [GateKit.measure, GateKit.builtin_measure]
 	List.contains(NavIcons.files, NavIcons.whistle_file)
 		and List.all(GateKit.sizes, |sz| List.all(faces, |face| List.all([Bool.False, Bool.True], |open| worn(model(sz, open), face))))
@@ -293,7 +293,7 @@ expect {
 	flips = List.join(List.map(List.keep_if(fine, |w| w > 400.0 and Chrome.stacked(w) != Chrome.stacked(w - 1.0)), |w| [w - 1.0, w]))
 	coarse = List.map_with_index(List.repeat({}, 21), |_u, i| 400.0 + 55.6 * U64.to_f32(i))
 	sweep = List.map(List.join([coarse, [599.0, 600.0, 979.0, 980.0], flips]), |w| { w, h: 600.0 })
-	model = |sz, coach, open| { ..GateKit.empty_model(sz), health: flagged, coach_on: coach, pane: { ..Pane.closed, open } }
+	model = |sz, coach, open| { ..GateKit.with_health(GateKit.coached(GateKit.empty_model(sz), coach), flagged), pane: { ..Pane.closed, open } }
 	ours = |k| Str.ends_with(k.key, " pill") or k.key == "the health tab's dot"
 	ok = |m| {
 		tabs = Chrome.pills(m.win.w, m.nav)
@@ -314,7 +314,7 @@ expect {
 		List.map(tabs, |t| t.v) == Chrome.nav_views and on_row and apart and reach and dot and clear
 	}
 	no_tab = { ..model({ w: 980.0, h: 600.0 }, Bool.True, Bool.False), nav: List.keep_if((GateKit.empty_model({ w: 980.0, h: 600.0 })).nav, |nv| nv.v != 14) }
-	calm = { ..model({ w: 980.0, h: 600.0 }, Bool.True, Bool.False), health: Db.parse_health("") }
+	calm = GateKit.with_health(model({ w: 980.0, h: 600.0 }, Bool.True, Bool.False), Db.parse_health(""))
 	states = [{ coach: Bool.False, open: Bool.False }, { coach: Bool.True, open: Bool.False }, { coach: Bool.True, open: Bool.True }]
 	!(List.is_empty(flips))
 		and List.all(List.concat(GateKit.sizes, sweep), |sz| List.all(states, |st| ok(model(sz, st.coach, st.open))))

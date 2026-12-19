@@ -74,7 +74,7 @@ TermView :: [].{
 	# the ways back to the views and the key that hides the panel. Before
 	# them, where the wheel goes (scroll_note). A panel too narrow for the
 	# line drops its first groups from their end, and never the ways back.
-	# Where Control+Tab does not reach the window (`chord` false, Ui.Model's
+	# Where Control+Tab does not reach the window (`chord` false, StateCoach's
 	# ctrl_tab), the ways between the panels name the click alone.
 	hint_groups : Bool, Bool, Str, TermGrid.Grid -> { own : List(Str), keep : List(Str) }
 	hint_groups = |focused, chord, paste, g| {
@@ -210,7 +210,7 @@ TermView :: [].{
 
 	# the model's chip
 	model_chip : Ui.Model, Labels.Rect, Scene.Measure -> { box : Labels.Rect, words_x : F32, words : Str, mid : Try(Labels.Pt, [NoMid]) }
-	model_chip = |model, p, measure| chip_of(p, measure, pill_words(model.typing.err, model.coach_who, model.coach_began, model.coach))
+	model_chip = |model, p, measure| chip_of(p, measure, pill_words(model.coach.typing.err, model.coach.who, model.coach.began, model.coach.link))
 
 	labels : Ui.Model, Labels.Rect, Bool, Scene.Measure -> List(Labels.Label(Scene.Item))
 	labels = |model, p, focused, measure| {
@@ -222,10 +222,10 @@ TermView :: [].{
 		chip = cw.box
 		words_x = cw.words_x
 		words = cw.words
-		groups = hint_groups(focused, model.ctrl_tab, paste_of(model.coach), Term.grid_of(model.coach))
+		groups = hint_groups(focused, model.coach.ctrl_tab, paste_of(model.coach.link), Term.grid_of(model.coach.link))
 		hint = Chrome.fit_hint(measure, 13.0, Prose, foot.w - 2.0 * Pane.coach_pad, groups.own, groups.keep, [])
 		gone = List.map_with_index(
-			gone_lines(model.coach, a.w, measure),
+			gone_lines(model.coach.link, a.w, measure),
 			|l, i| Scene.fixed(measure, Scene.data(l, Theme.term_size, Theme.ink), { x: a.x, y: a.y + U64.to_f32(i) * c.h, align: Left }, a),
 		)
 		List.join([
@@ -258,7 +258,7 @@ TermView :: [].{
 			Marks.stroke([{ x: mx, y: cy - 4.0 }, { x: mx + 5.0, y: cy }, { x: mx, y: cy + 4.0 }], 1.5, ink),
 			Marks.stroke([{ x: mx + 7.0, y: cy + 5.0 }, { x: mx + 12.0, y: cy + 5.0 }], 1.5, ink),
 			Marks.chip(chip, ink, Bool.False),
-			Marks.dot({ x: chip.x + Theme.chip_px + Theme.dot_end_r, y: chip.y + chip.h / 2.0 }, End, pill_color(pill(model.coach_began, model.coach))),
+			Marks.dot({ x: chip.x + Theme.chip_px + Theme.dot_end_r, y: chip.y + chip.h / 2.0 }, End, pill_color(pill(model.coach.began, model.coach.link))),
 			mid,
 			Marks.block({ x: p.x + Pane.coach_pad, y: p.y + head_h, w: F32.max(0.0, p.w - 2.0 * Pane.coach_pad), h: 1.0 }, Color.with_alpha(Theme.ink_faint, Theme.a_grid)),
 		])
@@ -396,7 +396,7 @@ TermView :: [].{
 		a = area(p)
 		c = cell(measure)
 		Marks.draw!(frame, head_shapes(model, p, focused, measure))
-		match model.coach {
+		match model.coach.link {
 			Live(l) => {
 				g = if (focused) l.grid else { ..l.grid, cursor_shown: Bool.False }
 				covers = |cp| cp >= 0x80 and Glyphs.covers((Scene.faces(model)).data, cp)

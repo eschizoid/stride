@@ -72,11 +72,11 @@ GateLifts :: [].{
 							base = { ..GateKit.athlete_model(a, sz), view: 9 }
 							if List.any(GateKit.athlete_heads(a), |h| Sports.class(h) == StrengthLike) {
 								[
-									{ name: "${a.name} lifts at ${GateKit.size_name(sz)}", model: { ..base, strength: strength_of(Metric) } },
-									{ name: "${a.name} lifts in pounds, scrolled at ${GateKit.size_name(sz)}", model: { ..base, strength: strength_of(Imperial), lifts_off: 10, last_off: 4 } },
-									{ name: "${a.name} lifts in their first month at ${GateKit.size_name(sz)}", model: { ..base, strength: { ..strength_of(Metric), tonnage: [{ month: "2026-11", kg: 1900.0, covered: 1, total: 1, partial: Bool.True }] } } },
-									{ name: "${a.name} lifts with one finished month at ${GateKit.size_name(sz)}", model: { ..base, strength: { ..strength_of(Imperial), tonnage: [{ month: "2026-10", kg: 9000.0, covered: 4, total: 6, partial: Bool.False }, { month: "2026-11", kg: 1900.0, covered: 1, total: 1, partial: Bool.True }] } } },
-									{ name: "${a.name} lifts with three lifts at ${GateKit.size_name(sz)}", model: { ..base, strength: few_lifts_of(Metric) } },
+									{ name: "${a.name} lifts at ${GateKit.size_name(sz)}", model: { ..base, lifts: { ..base.lifts, strength: strength_of(Metric) } } },
+									{ name: "${a.name} lifts in pounds, scrolled at ${GateKit.size_name(sz)}", model: { ..base, lifts: { ..base.lifts, strength: strength_of(Imperial), off: 10, last_off: 4 } } },
+									{ name: "${a.name} lifts in their first month at ${GateKit.size_name(sz)}", model: { ..base, lifts: { ..base.lifts, strength: { ..strength_of(Metric), tonnage: [{ month: "2026-11", kg: 1900.0, covered: 1, total: 1, partial: Bool.True }] } } } },
+									{ name: "${a.name} lifts with one finished month at ${GateKit.size_name(sz)}", model: { ..base, lifts: { ..base.lifts, strength: { ..strength_of(Imperial), tonnage: [{ month: "2026-10", kg: 9000.0, covered: 4, total: 6, partial: Bool.False }, { month: "2026-11", kg: 1900.0, covered: 1, total: 1, partial: Bool.True }] } } } },
+									{ name: "${a.name} lifts with three lifts at ${GateKit.size_name(sz)}", model: { ..base, lifts: { ..base.lifts, strength: few_lifts_of(Metric) } } },
 								]
 							} else {
 								[{ name: "${a.name} lifts with no lifting at ${GateKit.size_name(sz)}", model: base }]
@@ -94,7 +94,7 @@ GateLifts :: [].{
 		lifter = { name: "lifter", units: Imperial, sports: [{ sport: "WeightTraining", sessions: 140 }] }
 		sv = strength_of(Imperial)
 		last = { ..sv.last, log: { rows: List.take_first(GateKit.set_rows, n), pasted: Bool.False } }
-		{ ..GateKit.athlete_model(lifter, sz), view: 9, strength: { ..sv, last, unlogged: [] } }
+		{ ..GateKit.with_lifts(GateKit.athlete_model(lifter, sz), |t| { ..t, strength: { ..sv, last, unlogged: [] } }), view: 9 }
 	}
 }
 
@@ -109,7 +109,7 @@ expect {
 				m = f.model
 				room = Strength.list_room(m)
 				s = Strength.shown_lifts(m, measure)
-				hs = List.map((Strength.layout(measure, m.strength.lifts, m.win.w)).lines, |ls| Strength.row_height(List.len(ls)))
+				hs = List.map((Strength.layout(measure, m.lifts.strength.lifts, m.win.w)).lines, |ls| Strength.row_height(List.len(ls)))
 				used = List.fold(List.take_first(List.drop_first(hs, s.off), s.n_shown), 0.0, |a, h| a + h)
 				next = (List.get(hs, s.off + s.n_shown)) ?? 0.0
 				(Theme.narrow(m.win.w) or (Strength.lift_top + room - (m.win.h - Strength.lift_foot)).abs() < 0.01) and (next == 0.0 or used + next > room)
@@ -127,7 +127,7 @@ expect List.all(
 		m = f.model
 		s = Strength.shown_lifts(m, GateKit.measure)
 		lb = Strength.list_box(m, GateKit.measure)
-		hidden = Scroll.hidden(s.off, s.n_shown, List.len(m.strength.lifts))
+		hidden = Scroll.hidden(s.off, s.n_shown, List.len(m.lifts.strength.lifts))
 		last = List.fold(s.rows, Strength.lift_top + Strength.row_h, |a, r| F32.max(a, r.y + Strength.row_height(List.len(r.lines))))
 		want = if (hidden.below > 0) s.at.bottom + Strength.hint_h + Theme.card_pad else last + Theme.card_pad
 		Strength.bare(m) or (lb.y + lb.h - want).abs() < 0.01
@@ -143,7 +143,7 @@ expect GateKit.failures(|m| GateKit.judge(Strength.owned(m, GateKit.builtin_meas
 # the gate above judges one-day lifts: in every lifting model wider than
 # Narrow, whose list shows the column's whole height, scrolled and not,
 # some shown row is a lift logged on one day
-expect List.all(List.keep_if(GateLifts.lifts_models, |f| !(List.is_empty(f.model.strength.lifts)) and !(Theme.narrow(f.model.win.w))), |f| List.any((Strength.shown_lifts(f.model, GateKit.measure)).rows, |r| Strength.first_day(r.l)))
+expect List.all(List.keep_if(GateLifts.lifts_models, |f| !(List.is_empty(f.model.lifts.strength.lifts)) and !(Theme.narrow(f.model.win.w))), |f| List.any((Strength.shown_lifts(f.model, GateKit.measure)).rows, |r| Strength.first_day(r.l)))
 
 # The weeks chart's key: beside its heading, a swatch for each part of a
 # week's stack, in the part's role as the stacks draw it and drawn among
@@ -195,7 +195,7 @@ expect {
 	List.all(
 		List.keep_if(GateKit.sizes, |sz| !(Theme.narrow(sz.w))),
 		|sz| {
-			model = { ..GateKit.athlete_model(GateKit.first_athlete, sz), view: 9, strength: { ..GateLifts.strength_of(Metric), tonnage } }
+			model = { ..GateKit.with_lifts(GateKit.athlete_model(GateKit.first_athlete, sz), |t| { ..t, strength: { ..GateLifts.strength_of(Metric), tonnage } }), view: 9 }
 			placed = Strength.scene(model, GateKit.measure)
 			texts = List.map(placed, |p| p.item.text)
 			at = |t| List.keep_if(placed, |p| p.item.text == t)
@@ -230,7 +230,7 @@ expect {
 # the tonnage key's swatches are the chart's own marks: a dot as a whole
 # month wears and a ring as a part month wears, each before its words
 expect {
-	model = { ..GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), view: 9, strength: GateLifts.strength_of(Metric) }
+	model = { ..GateKit.with_lifts(GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), |t| { ..t, strength: GateLifts.strength_of(Metric) }), view: 9 }
 	g = Strength.ton_geom(GateKit.measure, model, (Strength.shown_last(model)).weeks_top)
 	key = Strength.ton_key(GateKit.measure, g.box)
 	series = Strength.charts(model, GateKit.measure)
@@ -252,7 +252,7 @@ expect {
 			GateLifts.lifts_models,
 			|f| {
 				s = Strength.shown_lifts(f.model, face)
-				lifts = f.model.strength.lifts
+				lifts = f.model.lifts.strength.lifts
 				w = Strength.name_w(face, lifts, f.model.win.w)
 				longest = List.fold(lifts, 0.0, |a, l| F32.max(a, face(l.exercise, Strength.name_size, Data)))
 				stacked = List.map2(List.drop_last(s.rows, 1), List.drop_first(s.rows, 1), |a, b| (b.y - a.y - Strength.row_height(List.len(a.lines))).abs() < 0.01)
@@ -271,7 +271,7 @@ expect {
 
 # the frame's one-pass layout wraps each shown name exactly as wrapping it
 # alone in the shared column does, in both faces
-expect List.all([GateKit.measure, GateKit.builtin_measure], |face| List.all(GateLifts.lifts_models, |f| List.all((Strength.shown_lifts(f.model, face)).rows, |r| r.lines == Strength.name_lines(face, r.l.exercise, Strength.name_w(face, f.model.strength.lifts, f.model.win.w)))))
+expect List.all([GateKit.measure, GateKit.builtin_measure], |face| List.all(GateLifts.lifts_models, |f| List.all((Strength.shown_lifts(f.model, face)).rows, |r| r.lines == Strength.name_lines(face, r.l.exercise, Strength.name_w(face, f.model.lifts.strength.lifts, f.model.win.w)))))
 
 # the default window at the default scale lays out at the minimum size,
 # and its session card shows every exercise of a five- or six-exercise
@@ -297,7 +297,7 @@ expect {
 expect {
 	long = GateLifts.session_model(20, GateKit.default_size)
 	lines = Strength.last_lines(long)
-	at4 = Strength.shown_last({ ..long, last_off: 4 })
+	at4 = Strength.shown_last({ ..long, lifts: { ..long.lifts, last_off: 4 } })
 	card = Strength.last_card(long.win.h, at4.total, Bool.False)
 	first = (List.first(at4.rows)).ok_or({ s: "", y: 0.0 })
 	at4.off == 4
@@ -313,7 +313,7 @@ expect {
 expect {
 	long = GateLifts.session_model(20, GateKit.default_size)
 	last = Strength.last_last(long)
-	at99 = Strength.shown_last({ ..long, last_off: 99 })
+	at99 = Strength.shown_last({ ..long, lifts: { ..long.lifts, last_off: 99 } })
 	last > 0
 		and at99.off == last
 		and at99.hint == "${U64.to_str(last)} more above"

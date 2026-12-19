@@ -18,12 +18,16 @@ import Directive
 import DisplayScale
 import Glyphs
 import Heat
-import Map
 import NavIcons
 import Pane
 import Platform
 import Plan
 import Ramp
+import StateHealth
+import StateCoach
+import StateMap
+import StateSettings
+import StateTrace
 import Table
 import Theme
 import Trace
@@ -312,103 +316,127 @@ Load :: [].{
 				{ p: mk!(Board.sub_text(60, as_of), 15)?, r: 60.U64, chip: mkm!("60d", 12)? },
 				{ p: mk!(Board.sub_text(90, as_of), 15)?, r: 90.U64, chip: mkm!("90d", 12)? },
 			],
-			leg_fit: mk!("Fitness", 15)?,
-			leg_fat: mk!("Fatigue", 15)?,
-			leg_form: mk!("Form", 15)?,
-			ev_label: mkt!(loaded.e.name, 13)?,
-			ev_found: ev.found,
-			ev_idx: ev.idx,
-			ev_warn: mkt!(if (loaded.e.err != "") loaded.e.err else loaded.rd.err, 13)?,
-			ev_warn_found: loaded.e.err != "" or loaded.rd.err != "",
-			stale: mk!(Board.stale_text(loaded.s.days), 13)?,
-			stale_found: loaded.st > 0,
+			board: {
+				kpis: [
+					{ v: mkb!(Board.kpi_value(loaded.s.data, 0), 27)?, cap: mk!(Board.kpi_caption(0), 11)?, sel: 0.U8 },
+					{ v: mkb!(Board.kpi_value(loaded.s.data, 1), 27)?, cap: mk!(Board.kpi_caption(1), 11)?, sel: 1.U8 },
+					{ v: mkb!(Board.kpi_value(loaded.s.data, 2), 27)?, cap: mk!(Board.kpi_caption(2), 11)?, sel: 2.U8 },
+				],
+				leg_fit: mk!("Fitness", 15)?,
+				leg_fat: mk!("Fatigue", 15)?,
+				leg_form: mk!("Form", 15)?,
+				ev_label: mkt!(loaded.e.name, 13)?,
+				ev_found: ev.found,
+				ev_idx: ev.idx,
+				ev_warn: mkt!(if (loaded.e.err != "") loaded.e.err else loaded.rd.err, 13)?,
+				ev_warn_found: loaded.e.err != "" or loaded.rd.err != "",
+				stale: mk!(Board.stale_text(loaded.s.days), 13)?,
+				stale_found: loaded.st > 0,
+				ev_tile_name: List.map_try!(ev_name.lines, |l| mkt!(l, ev_name.size))?,
+				ev_tile_proj: List.map_try!(Board.tile_lines(loaded.e.day, loaded.ph, proj, ev_proj), |l| mkt!(l, 10))?,
+				proj: proj_days,
+				proj_keys: List.map_try!(ranges, |r| mkt!(Board.key_text(loaded.pe, Board.drawn(proj_days, r)), 11).map_ok(|t| { r, t }))?,
+				proj_check: List.map_try!(Board.check_key_text(proj.check), |l| mkt!(l, 11))?,
+				ev_tile_sub: mkt!(ev_tile.sub, 11)?,
+				zero_note: mk!(Board.zero_text, 11)?,
+				ridden_found: loaded.rd.ago >= 0 and loaded.rd.ago <= 7 and loaded.e.day != "",
+				ridden_note: mkt!(Board.ev_line(head, loaded.rd.name, " done, ${I64.to_str(loaded.rd.ago)}d ago", 10.0), 10)?,
+				fam_fit: loaded.ff,
+				hint: mk!(Board.hint_text, 13)?,
+				empty: mk!(Board.empty_text, 16)?,
+			},
 			view: 0,
-			curve: loaded.c,
-			curve_prev: loaded.cpv,
-			curve_title: mk!(Curve.title_text(cf), 15)?,
-			curve_days,
-			curve_family: cf,
-			curve_shown: { fam: cf, days: curve_days },
-			curve_keys: loaded.keys,
-			est_power: loaded.ep,
-			curve_unbested: loaded.ub,
-			trace_ids: loaded.tids,
-			trace_sel: 0.U64,
-			trace_gen: 0.U64,
-			trace_refetch: Bool.False,
-			trace_loading: Bool.False,
-			ghost_loading: Bool.False,
-			trace_day: match List.first(loaded.tids) {
-				Ok(x) => x.day
-				Err(_) => ""
+			curve: {
+				pts: loaded.c,
+				prev: loaded.cpv,
+				title: mk!(Curve.title_text(cf), 15)?,
+				days: curve_days,
+				family: cf,
+				shown: { fam: cf, days: curve_days },
+				keys: loaded.keys,
+				est_power: loaded.ep,
+				unbested: loaded.ub,
+				hint: mk!(Curve.hint_text, 13)?,
+				empty: mk!("no rides in the selected window - the curve has nothing to draw", 16)?,
+				bests_off: 0,
+				info: ft,
+				prs: loaded.prs,
 			},
-			trace_unit: match List.first(loaded.tcache) {
-				Ok(t1) => t1.un
-				Err(_) => "W"
+			trace: {
+				..StateTrace.initial,
+				samples: loaded.tr,
+				segs: loaded.sg,
+				dur: loaded.du,
+				ids: loaded.tids,
+				day: match List.first(loaded.tids) {
+					Ok(x) => x.day
+					Err(_) => ""
+				},
+				unit: match List.first(loaded.tcache) {
+					Ok(t1) => t1.un
+					Err(_) => "W"
+				},
+				splits: match List.first(loaded.tcache) {
+					Ok(t2) => t2.sp
+					Err(_) => []
+				},
+				laps: match List.first(loaded.tcache) {
+					Ok(t2) => t2.lp
+					Err(_) => Db.no_laps
+				},
+				sets: match List.first(loaded.tcache) {
+					Ok(t2) => t2.st
+					Err(_) => { rows: [], pasted: Bool.False }
+				},
+				hr: match List.first(loaded.tcache) {
+					Ok(t3) => t3.hr
+					Err(_) => []
+				},
+				wbal: match List.first(loaded.tcache) {
+					Ok(t4) => t4.wb
+					Err(_) => DbTrace.no_wbal
+				},
+				layers: loaded.ly,
+				cache: loaded.tcache,
 			},
-			trace_splits: match List.first(loaded.tcache) {
-				Ok(t2) => t2.sp
-				Err(_) => []
-			},
-			trace_laps: match List.first(loaded.tcache) {
-				Ok(t2) => t2.lp
-				Err(_) => Db.no_laps
-			},
-			trace_sets: match List.first(loaded.tcache) {
-				Ok(t2) => t2.st
-				Err(_) => { rows: [], pasted: Bool.False }
-			},
-			trace_hr: match List.first(loaded.tcache) {
-				Ok(t3) => t3.hr
-				Err(_) => []
-			},
-			trace_wbal: match List.first(loaded.tcache) {
-				Ok(t4) => t4.wb
-				Err(_) => DbTrace.no_wbal
-			},
-			layers: loaded.ly,
 			units: loaded.un,
-			trace_sport: "",
-			curve_hint: mk!(Curve.hint_text, 13)?,
-			table_hint: mk!(Table.hint_text, 13)?,
-			table_title: mk!(Table.title_text, 15)?,
-			table_head: List.map_try!(Table.head_texts, |t| mk!(t, 13))?,
-			kpis: [
-				{ v: mkb!(Board.kpi_value(loaded.s.data, 0), 27)?, cap: mk!(Board.kpi_caption(0), 11)?, sel: 0.U8 },
-				{ v: mkb!(Board.kpi_value(loaded.s.data, 1), 27)?, cap: mk!(Board.kpi_caption(1), 11)?, sel: 1.U8 },
-				{ v: mkb!(Board.kpi_value(loaded.s.data, 2), 27)?, cap: mk!(Board.kpi_caption(2), 11)?, sel: 2.U8 },
-			],
-			ev_tile_name: List.map_try!(ev_name.lines, |l| mkt!(l, ev_name.size))?,
-			ev_tile_proj: List.map_try!(Board.tile_lines(loaded.e.day, loaded.ph, proj, ev_proj), |l| mkt!(l, 10))?,
-			proj: proj_days,
-			proj_keys: List.map_try!(ranges, |r| mkt!(Board.key_text(loaded.pe, Board.drawn(proj_days, r)), 11).map_ok(|t| { r, t }))?,
-			proj_check: List.map_try!(Board.check_key_text(proj.check), |l| mkt!(l, 11))?,
-			ev_tile_sub: mkt!(ev_tile.sub, 11)?,
-			zero_note: mk!(Board.zero_text, 11)?,
-			ridden_found: loaded.rd.ago >= 0 and loaded.rd.ago <= 7 and loaded.e.day != "",
-			ridden_note: mkt!(Board.ev_line(head, loaded.rd.name, " done, ${I64.to_str(loaded.rd.ago)}d ago", 10.0), 10)?,
-			curve_empty: mk!("no rides in the selected window - the curve has nothing to draw", 16)?,
-			trace: loaded.tr,
-			ghost: [],
-			ghost_dur: 1.0,
-			ghost_sel: -1,
-			ghost_gen: 0.U64,
+			plan: {
+				table_hint: mk!(Table.hint_text, 13)?,
+				table_title: mk!(Table.title_text, 15)?,
+				table_head: List.map_try!(Table.head_texts, |t| mk!(t, 13))?,
+				week_off: 0.0,
+				rows: loaded.pl,
+				week_tss: loaded.wk,
+				week: loaded.pw,
+				wx: loaded.wx,
+				heat_events: loaded.hev,
+				heat_title: mk!(Heat.title_text, 15)?,
+				heat_hint: mk!(Heat.hint_text, 13)?,
+				title: mk!(Plan.title_text, 15)?,
+				hint: mk!(Plan.hint_text, 13)?,
+				detail_day: "",
+				detail: [],
+			},
 			quitting: Bool.False,
 			quit_tick: 0.U64,
 			focus_cleared: Bool.False,
 			quit_mark_pending: -1.I64,
-			ghost_day: "",
-			trace_zoom: 1.0,
-			lifts_off: 0,
-			last_off: 0,
-			bests_off: 0,
-			week_off: 0.0,
-			week_cursor: "",
-			trace_pan: 0.0,
-			trace_cache: loaded.tcache,
-			segs: loaded.sg,
-			trace_dur: loaded.du,
-			curve_info: ft,
+			lifts: {
+				off: 0,
+				last_off: 0,
+				strength: loaded.sv,
+			},
+			weeks: {
+				cursor: "",
+				zones: loaded.zw,
+				hr_zones: loaded.hz,
+				basis: loaded.zb,
+				ramp: loaded.rw,
+				ramp_title: mk!(Ramp.title_text, 15)?,
+				ramp_hint: mk!(Ramp.hint_text, 13)?,
+				zones_title: mk!(Zones.title_text, 15)?,
+				zones_hint: mk!(Zones.hint_text, 13)?,
+			},
 			data: loaded.s.data,
 			days: loaded.s.days,
 			stride_dir: acc.dir,
@@ -420,32 +448,19 @@ Load :: [].{
 			bus_clock: 0,
 			last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "", week: "", setting: "", text_size: -1 },
 			day_notes: loaded.nts,
-			plan: loaded.pl,
-			week_tss: loaded.wk,
-			plan_week: loaded.pw,
-			plan_wx: loaded.wx,
 			bus_note: loaded.bn,
 			heat: loaded.ht,
-			strength: loaded.sv,
-			heat_events: loaded.hev,
-			zone_weeks: loaded.zw,
-			hr_zones: loaded.hz,
-			zone_basis: loaded.zb,
-			career_spines: loaded.csp,
-			career_tests: loaded.ctm,
-			career_why: cwhy,
-			health: Unasked,
-			health_off: { thr: 0, easy: 0 },
-			health_due: Bool.False,
-			health_gen: 0,
+			career: {
+				spines: loaded.csp,
+				tests: loaded.ctm,
+				why: cwhy,
+				fam_months: loaded.cfm,
+				spine_idx: 0,
+			},
+			health: StateHealth.initial,
 			career_sports: loaded.cs,
-			career_fam_months: loaded.cfm,
 			filled: loaded.fl,
 			seed: loaded.sd,
-			fam_fit: loaded.ff,
-			spine_idx: 0,
-			ramp_weeks: loaded.rw,
-			prs: loaded.prs,
 			rec_status: Idle,
 			pending_capture: NoCapture,
 			rec_path: "",
@@ -454,48 +469,14 @@ Load :: [].{
 			glow: Unbuilt,
 			last_directive: { id: -1.I64, refused: "", result: "" },
 			glow_on: Bool.False,
-			map: Db.no_map,
-			map_load: Unloaded,
-			map_gen: 0,
-			map_stale: Bool.False,
-			map_cam: Map.unpainted,
-			map_moved: Bool.False,
-			map_drag: Idle,
-			map_card: Closed,
-			map_rt: NoTarget,
-			map_paint: Bool.False,
-			map_painted: Map.unpainted,
-			map_painted_view: 0,
-			map_heat: Unbuilt,
-			map_play: { secs: 0.0, paused: Bool.False },
-			map_speed: Unbuilt,
-			map_marks: Stale,
-			map_tiles: [],
-			map_source: Unasked,
-			map_planned: { cam: Map.unpainted, tick: 0 },
-			map_plan_due: Bool.True,
-			map_cache_err: "",
-			coach_on: loaded.co,
-			coach: Idle,
-			coach_who: "",
-			coach_began: Ran,
-			ctrl_tab: Bool.False,
+			map: StateMap.initial,
+			coach: StateCoach.initial(loaded.co),
 			pane: loaded.pn,
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
 			publish: { busy: Bool.False, err: loaded.pb, landed: 0, fails: 0, due: 0 },
-			typing: Ui.no_typing,
 			full: { w: initial_layout.w, h: initial_layout.h },
 			shift: 0.0,
-			settings: loaded.sn,
-			set_ui: Ui.no_set_ui,
-			ramp_title: mk!(Ramp.title_text, 15)?,
-			ramp_hint: mk!(Ramp.hint_text, 13)?,
-			zones_title: mk!(Zones.title_text, 15)?,
-			zones_hint: mk!(Zones.hint_text, 13)?,
-			heat_title: mk!(Heat.title_text, 15)?,
-			heat_hint: mk!(Heat.hint_text, 13)?,
-			plan_title: mk!(Plan.title_text, 15)?,
-			plan_hint: mk!(Plan.hint_text, 13)?,
+			settings: StateSettings.initial(loaded.sn),
 			nav: List.map_try!(Chrome.nav_views, |v| Ok({ p: mk!(Chrome.nav_name(v), 12)?, v }))?,
 			status: mkt!(if (boot) "" else loaded.s.err, 16)?,
 			has_error: !boot and loaded.s.err != "",
@@ -514,16 +495,12 @@ Load :: [].{
 			icons: load_icons!(acc, boot),
 			font: mono,
 			prose: head,
-			hint: mk!(Board.hint_text, 13)?,
-			empty: mk!(Board.empty_text, 16)?,
 			range: 90.U64,
 			mouse_x: 0.0,
 			mouse_y: 0.0,
 			win: { w: initial_layout.w, h: initial_layout.h },
 			ui_percent: DisplayScale.default_percent,
 			ui_scale: initial_layout.scale,
-			detail_day: "",
-			detail: [],
 			mouse_in: Bool.False,
 			pointer_seen: Bool.False,
 			cursor: -1,

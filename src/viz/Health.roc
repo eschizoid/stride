@@ -399,8 +399,8 @@ Health :: [].{
 			lr = room_of(left)
 			rr = room_of(right)
 			[
-				{ key: "the thresholds card", panel: left, heading: thr_heading, room: lr, blocks: thr_blocks(measure, d, lr.w), off: model.health_off.thr, frames: [] },
-				{ key: "the easy training card", panel: right, heading: easy_heading, room: rr, blocks: easy_blocks(measure, d, rr.w), off: model.health_off.easy, frames: [] },
+				{ key: "the thresholds card", panel: left, heading: thr_heading, room: lr, blocks: thr_blocks(measure, d, lr.w), off: model.health.off.thr, frames: [] },
+				{ key: "the easy training card", panel: right, heading: easy_heading, room: rr, blocks: easy_blocks(measure, d, rr.w), off: model.health.off.easy, frames: [] },
 			]
 		} else {
 			# the scroll hints stand bare over and under the boxes' room
@@ -415,7 +415,7 @@ Health :: [].{
 					in_group(6, List.prepend(easy_blocks(measure, d, r.w), heading_block(easy_heading))),
 				]),
 			)
-			[{ key: "the health list", panel: p, heading: "", room: r, blocks: f.blocks, off: model.health_off.thr, frames: f.frames }]
+			[{ key: "the health list", panel: p, heading: "", room: r, blocks: f.blocks, off: model.health.off.thr, frames: f.frames }]
 		}
 	}
 
@@ -491,19 +491,19 @@ Health :: [].{
 	scrolled : Ui.Model, F32, F32, I64, I64 -> { thr : U64, easy : U64 }
 	scrolled = |model, x, y, wheel, keys| {
 		measure = Scene.measure_of(model)
-		match model.health {
+		match model.health.read {
 			Read(d) => {
 				ls = lists(model, measure, d)
 				last = |i| (List.get(ls, i)).map_ok(|l| Scroll.last_offset(heights(l), l.room.bottom - l.room.top)) ?? 0
 				on_easy = (List.get(ls, 1)).map_ok(|l| Marks.inside(x, y, l.panel)) ?? Bool.False
 				over_easy = List.len(ls) > 1 and on_easy
 				step = if (wheel != 0) wheel else keys
-				thr = if (step != 0 and !(over_easy and wheel != 0)) Scroll.step(model.health_off.thr, step, last(0)) else model.health_off.thr.min(last(0))
-				easy = if (wheel != 0 and over_easy) Scroll.step(model.health_off.easy, wheel, last(1)) else model.health_off.easy.min(last(1))
+				thr = if (step != 0 and !(over_easy and wheel != 0)) Scroll.step(model.health.off.thr, step, last(0)) else model.health.off.thr.min(last(0))
+				easy = if (wheel != 0 and over_easy) Scroll.step(model.health.off.easy, wheel, last(1)) else model.health.off.easy.min(last(1))
 				{ thr, easy }
 			}
 
-			_ => model.health_off
+			_ => model.health.off
 		}
 	}
 
@@ -529,7 +529,7 @@ Health :: [].{
 		foot = Scene.fixed(measure, Chrome.hint(model, measure, Scene.data(hint_text, 13.0, Theme.ink_faint), Theme.edge_l), { x: Theme.edge_l, y: model.win.h - 30.0, align: Left }, panel)
 		note = |t| List.map_with_index(wrap_to(measure, t, 13.0, Data, content_w(ww)), |l, i| Scene.fixed(measure, Scene.data(l, 13.0, Theme.ink_muted), { x: Theme.edge_l, y: cards_top(measure, ww) + U64.to_f32(i) * 17.0, align: Left }, panel))
 		body =
-			match model.health {
+			match model.health.read {
 				Unasked => note(waiting_text)
 				Unread(why) => note(unread_text(why))
 				Read(d) =>
@@ -562,7 +562,7 @@ Health :: [].{
 	# every dot the tab draws, with its key and its centre
 	dots : Ui.Model, Scene.Measure -> List({ key : Str, x : F32, y : F32, color : Color.Rgba })
 	dots = |model, measure|
-		match model.health {
+		match model.health.read {
 			Read(d) =>
 				List.concat(
 					List.join(List.map(cards(model, measure, d), |c| List.map(c.block.dots, |dt| { key: "${c.key}'s dot", x: c.box.x + dt.x, y: c.box.y + dt.y, color: dt.color }))),
@@ -576,7 +576,7 @@ Health :: [].{
 	# lists' cards, on a narrow one the boxes its one list shows
 	boxes : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	boxes = |model, measure|
-		match model.health {
+		match model.health.read {
 			Read(d) =>
 				List.concat(
 					List.map(cards(model, measure, d), |c| { key: c.key, box: c.box }),
@@ -597,7 +597,7 @@ Health :: [].{
 
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure|
-		match model.health {
+		match model.health.read {
 			Read(d) =>
 				List.join([
 					Marks.boxes(boxes(model, measure)),

@@ -46,14 +46,14 @@ GateEmpty :: [].{
 				GateKit.sizes,
 				|sz| {
 					p = Text.Prepared.stub
-					base = { ..GateKit.empty_model(sz), subs: [{ p, r: 30, chip: p }, { p, r: 60, chip: p }, { p, r: 90, chip: p }], strength: { ..Db.empty_strength_view, weeks } }
-					unscored = { ..base, career_sports: [{ sport: "Ride", sessions: 1, hours10: 46, dist_m: 101700.0 }], plan: [one_ride_row], week_tss: { ..Db.no_week_load, analyzed: Bool.False, sessions: 1 } }
+					base = { ..GateKit.with_lifts(GateKit.empty_model(sz), |t| { ..t, strength: { ..Db.empty_strength_view, weeks } }), subs: [{ p, r: 30, chip: p }, { p, r: 60, chip: p }, { p, r: 90, chip: p }] }
+					unscored = { ..base, career_sports: [{ sport: "Ride", sessions: 1, hours10: 46, dist_m: 101700.0 }], plan: { ..base.plan, rows: [one_ride_row], week_tss: { ..Db.no_week_load, analyzed: Bool.False, sessions: 1 } } }
 					scored = {
 						..unscored,
 						data: [{ ctl: 5.6, atl: 31.4, tsb: -25.8, tss: 235.0 }, { ctl: 5.5, atl: 27.5, tsb: -22.0, tss: 0.0 }, { ctl: 5.3, atl: 24.1, tsb: -18.8, tss: 0.0 }],
 						days: ["2026-11-24", "2026-11-25", "2026-11-26"],
 						heat: [{ day: "2026-11-24", tss: 235, dow: 2 }],
-						week_tss: { ..Db.no_week_load, this: 235, sessions: 1 },
+						plan: { ..unscored.plan, week_tss: { ..Db.no_week_load, this: 235, sessions: 1 } },
 					}
 					List.join(
 						List.map(

@@ -545,12 +545,12 @@ Strength :: [].{
 	# and hands it to the cards, the drawing and the text (cards_of).
 	shown_lifts : Ui.Model, Scene.Measure -> Shown
 	shown_lifts = |model, measure| {
-		lifts = model.strength.lifts
+		lifts = model.lifts.strength.lifts
 		lay = layout(measure, lifts, model.win.w)
 		hs = List.map(lay.lines, |ls| row_height(List.len(ls)))
 		room = list_room(model)
 		last = Scroll.last_offset(hs, room)
-		off = model.lifts_off.min(last)
+		off = model.lifts.off.min(last)
 		n_shown = Scroll.shown(hs, off, room)
 		rows = List.fold(
 			List.map2(List.take_first(List.drop_first(lifts, off), n_shown), List.take_first(List.drop_first(lay.lines, off), n_shown), |l, lines| { l, lines }),
@@ -674,7 +674,7 @@ Strength :: [].{
 
 	list_box_of : Ui.Model, Shown -> Labels.Rect
 	list_box_of = |model, s| {
-		hidden = Scroll.hidden(s.off, s.n_shown, List.len(model.strength.lifts))
+		hidden = Scroll.hidden(s.off, s.n_shown, List.len(model.lifts.strength.lifts))
 		written = if (hidden.below > 0) s.at.bottom + hint_h else List.fold(s.rows, lift_top + row_h, |a, r| F32.max(a, r.y + row_height(List.len(r.lines))))
 		bottom = F32.min(cards_foot(model.win.h), written + Theme.card_pad)
 		{ x: Theme.edge_l, y: Theme.body_top, w: list_right(model.win.w) - Theme.edge_l, h: bottom - Theme.body_top }
@@ -694,10 +694,10 @@ Strength :: [].{
 	session_place_of : Ui.Model, Shown, Labels.Rect -> Place
 	session_place_of = |model, s, lb| {
 		ww = model.win.w
-		hidden = Scroll.hidden(s.off, s.n_shown, List.len(model.strength.lifts))
+		hidden = Scroll.hidden(s.off, s.n_shown, List.len(model.lifts.strength.lifts))
 		top = lb.y + lb.h + Theme.card_gap
 		n = List.len(last_lines(model))
-		need = 2.0 * Theme.card_pad + head_drop(unlogged_note(model.strength.unlogged) != "") + U64.to_f32(n) * last_pitch
+		need = 2.0 * Theme.card_pad + head_drop(unlogged_note(model.lifts.strength.unlogged) != "") + U64.to_f32(n) * last_pitch
 		if Theme.narrow(ww) or (hidden.above == 0 and hidden.below == 0 and n > 0 and top + need <= cards_foot(model.win.h)) {
 			{ left: Bool.True, top, x: Theme.edge_l + Theme.card_pad, w: list_right(ww) - Theme.edge_l - 2.0 * Theme.card_pad }
 		} else {
@@ -780,7 +780,7 @@ Strength :: [].{
 	weeks_axis : Scene.Measure, Ui.Model, F32 -> WeeksAxis
 	weeks_axis = |measure, model, weeks_top| {
 		rx = right_x(model.win.w)
-		sc = count_scale(model.strength.weeks)
+		sc = count_scale(model.lifts.strength.weeks)
 		scale = { lo: 0.0, hi: sc.hi }
 		probe = Chart.ticks(scale, { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, sc.step, Points)
 		x = rx + List.fold(probe, 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data))) + Theme.tick_gap
@@ -799,7 +799,7 @@ Strength :: [].{
 	ton_geom = |measure, model, weeks_top| {
 		rw = right_w(model.win.w)
 		ton = ton_span(tight(model.win.w), model.win.h, weeks_top)
-		slots = ton_months(measure, model.strength.mass, model.strength.tonnage, rw, ton_most)
+		slots = ton_months(measure, model.lifts.strength.mass, model.lifts.strength.tonnage, rw, ton_most)
 		{ box: { x: right_x(model.win.w), y: ton.top, w: rw, h: ton.bottom - ton.top }, slots, hi: List.fold(List.keep_if(slots, plotted), 1.0, |a, m| F64.max(a, m.kg)) }
 	}
 
@@ -860,7 +860,7 @@ Strength :: [].{
 	# whether the tonnage chart draws: from the second finished month, in a
 	# window that leaves it its least height
 	ton_drawn : Ui.Model, F32 -> Bool
-	ton_drawn = |model, weeks_top| charted_col(model) and ton_charted(model.strength.tonnage) and (ton_span(tight(model.win.w), model.win.h, weeks_top)).drawn and !(bare(model))
+	ton_drawn = |model, weeks_top| charted_col(model) and ton_charted(model.lifts.strength.tonnage) and (ton_span(tight(model.win.w), model.win.h, weeks_top)).drawn and !(bare(model))
 
 	# a session line's pitch, and the tighter one a long session falls back to
 	last_pitch : F32
@@ -924,7 +924,7 @@ Strength :: [].{
 	session_card_of : Ui.Model, Place -> { top : F32, pitch : F32, room : F32, scrolls : Bool, weeks_top : F32 }
 	session_card_of = |model, p| {
 		n = List.len(last_lines(model))
-		note = unlogged_note(model.strength.unlogged) != ""
+		note = unlogged_note(model.lifts.strength.unlogged) != ""
 		if p.left {
 			if Theme.narrow(model.win.w) {
 				top = p.top + Theme.card_pad + head_drop(note)
@@ -942,7 +942,7 @@ Strength :: [].{
 	# that says why there are none; empty when there is no session
 	last_lines : Ui.Model -> List(Str)
 	last_lines = |model| {
-		sv = model.strength
+		sv = model.lifts.strength
 		if (sv.last.id < 0) []
 		else if (List.is_empty(sv.last.log.rows)) [Trace.no_sets_note(sv.last.log.pasted)]
 		else List.map(sv.last.log.rows, |r| (List.first(Wrap.fit(set_text(sv.mass, r), 46, 1))).ok_or(""))
@@ -973,7 +973,7 @@ Strength :: [].{
 		card = session_card_of(model, p)
 		heights = List.repeat(card.pitch, total)
 		last = Scroll.last_offset(heights, card.room)
-		off = model.last_off.min(last)
+		off = model.lifts.last_off.min(last)
 		n_shown = Scroll.shown(heights, off, card.room)
 		{
 			rows: List.map_with_index(List.take_first(List.drop_first(lines, off), n_shown), |s, i| { s, y: card.top + U64.to_f32(i) * card.pitch }),
@@ -1060,7 +1060,7 @@ Strength :: [].{
 	# tonnage, no lifts column. The line is the first run while no activity
 	# exists at all.
 	bare : Ui.Model -> Bool
-	bare = |model| model.strength.last.id < 0
+	bare = |model| model.lifts.strength.last.id < 0
 
 	empty_text : Ui.Model -> Str
 	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text else no_lifts_text
@@ -1075,8 +1075,8 @@ Strength :: [].{
 		panel = Labels.panel(model.win)
 		# the unit every view reads in (Db.units!): config units when set,
 		# else what the stored weights were entered in
-		units = model.strength.mass
-		sv = model.strength
+		units = model.lifts.strength.mass
+		sv = model.lifts.strength
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		at_in = |region| |str, sz, x, y, c| Scene.fixed(measure, Scene.data(str, sz, c), { x, y, align: Left }, region)
@@ -1206,7 +1206,7 @@ Strength :: [].{
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure| {
 		s = shown_lifts(model, measure)
-		h = Scroll.hidden(s.off, s.n_shown, List.len(model.strength.lifts))
+		h = Scroll.hidden(s.off, s.n_shown, List.len(model.lifts.strength.lifts))
 		c = cards(model)
 		sl = c.sl
 		hl = Scroll.hidden(sl.off, sl.n_shown, sl.total)
@@ -1217,7 +1217,7 @@ Strength :: [].{
 			List.join(List.map(s.rows, |r| if (first_day(r.l)) [{ key: "the ${r.l.exercise} point", box: lone_box(model.win.w, r.mid) }] else [{ key: "the ${r.l.exercise} sparkline", box: spark_box(model.win.w, s.spark_x, r.mid) }, { key: "the ${r.l.exercise} direction", box: arrow_box(model.win.w, r.mid) }])),
 			if (h.above == 0 and h.below == 0) [] else [{ key: "the scrollbar", box: { x: s.at.x, y: s.at.top, w: 3.0, h: s.at.bottom - s.at.top } }],
 			if (hl.above == 0 and hl.below == 0) [] else [{ key: "the session card's scrollbar", box: { x: sl.at.x, y: sl.at.top, w: 3.0, h: sl.at.bottom - sl.at.top } }],
-			if (List.is_empty(model.strength.weeks) or !(charted_col(model))) [] else [{ key: "the weeks chart", box: { ..(weeks_axis(measure, model, ct)).box, h: bars_h + 1.0 } }],
+			if (List.is_empty(model.lifts.strength.weeks) or !(charted_col(model))) [] else [{ key: "the weeks chart", box: { ..(weeks_axis(measure, model, ct)).box, h: bars_h + 1.0 } }],
 			if (charted_col(model)) List.map(key_rows(measure, model.win.w, sl.weeks_top), |k| { key: "the ${k.name} swatch", box: k.swatch }) else [],
 			if (ton_drawn(model, ct)) ton_marks(measure, ton_geom(measure, model, ct)) else [],
 		])
@@ -1228,7 +1228,7 @@ Strength :: [].{
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
-		sv = model.strength
+		sv = model.lifts.strength
 		f = frame_of(model)
 		Marks.draw!(frame, shapes_with(model, measure, f.s, f.c))
 		if !(List.is_empty(sv.lifts)) {
@@ -1276,7 +1276,7 @@ Strength :: [].{
 
 	charts_of : Ui.Model, Scene.Measure, Cards -> List(Chart.Series)
 	charts_of = |model, measure, c| {
-		sv = model.strength
+		sv = model.lifts.strength
 		sl = c.sl
 		n_w = List.len(sv.weeks)
 		weeks =

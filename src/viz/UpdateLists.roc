@@ -51,23 +51,23 @@ UpdateLists :: [].{
 		wheel_by = Scroll.notch(notch.y)
 		scroll_by = if (wheel_by != 0) wheel_by else if (d.is_key_pressed(KeyDown)) 1 else if (d.is_key_pressed(KeyUp)) (-1) else 0
 		on_card = model.view == 9 and wheel_by != 0 and Strength.wheels_card({ ..model, win }, m0.x, m0.y)
-		lifts_ends = if (model.view == 9 and scroll_by != 0) Strength.ends(model) else { lifts: model.lifts_off, card: model.last_off }
+		lifts_ends = if (model.view == 9 and scroll_by != 0) Strength.ends(model) else { lifts: model.lifts.off, card: model.lifts.last_off }
 		lad = Plan.ladder(model)
-		lifts_off1 = model.lifts_off.min(lifts_ends.lifts)
-		last_off1 = model.last_off.min(lifts_ends.card)
+		lifts_off1 = model.lifts.off.min(lifts_ends.lifts)
+		last_off1 = model.lifts.last_off.min(lifts_ends.card)
 		lifts_off2 = if (model.view == 9 and scroll_by != 0 and !on_card) Scroll.step(lifts_off1, scroll_by, lifts_ends.lifts) else lifts_off1
 		last_off2 = if (on_card) Scroll.step(last_off1, wheel_by, lifts_ends.card) else last_off1
-		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.px_step(model.week_off, { notches: wheel_by, rows: if (wheel_by != 0) 0 else scroll_by }, lad.heights, lad.room) else Scroll.px_clamp(model.week_off, Scroll.px_last(lad.heights, lad.room))
+		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.px_step(model.plan.week_off, { notches: wheel_by, rows: if (wheel_by != 0) 0 else scroll_by }, lad.heights, lad.room) else Scroll.px_clamp(model.plan.week_off, Scroll.px_last(lad.heights, lad.room))
 		# on the power view a wheel over the bests card moves its rows while
 		# they outrun it (Curve.wheels_card), clamped to their last offset
 		curve_model = { ..model, win }
 		curve_measure = Scene.measure_of(model)
-		bests_off2 = if (model.view == 1 and wheel_by != 0 and Curve.wheels_card(curve_model, curve_measure, m0.x, m0.y)) Scroll.step(model.bests_off, wheel_by, Curve.bests_last(curve_model, curve_measure)) else model.bests_off
+		bests_off2 = if (model.view == 1 and wheel_by != 0 and Curve.wheels_card(curve_model, curve_measure, m0.x, m0.y)) Scroll.step(model.curve.bests_off, wheel_by, Curve.bests_last(curve_model, curve_measure)) else model.curve.bests_off
 		# on the health tab the list under the pointer scrolls, the thresholds
 		# list for a key (Health.scrolled)
-		health_off2 = if (model.view == Health.view) Health.scrolled({ ..model, win }, m0.x, m0.y, wheel_by, if (wheel_by != 0) 0 else scroll_by) else model.health_off
+		health_off2 = if (model.view == Health.view) Health.scrolled({ ..model, win }, m0.x, m0.y, wheel_by, if (wheel_by != 0) 0 else scroll_by) else model.health.off
 		# a click on a week's bar in either weeks mode picks it for both
-		week_cursor2 = if (Weeks.is_week(model.view) and d.mouse.is_button_pressed(Left) and m0.y > Weeks.chip_bottom) (Weeks.pick(model.week_cursor, Weeks.hovered_week({ ..model, mouse_x: m0.x, mouse_y: m0.y, win }))) else model.week_cursor
+		week_cursor2 = if (Weeks.is_week(model.view) and d.mouse.is_button_pressed(Left) and m0.y > Weeks.chip_bottom) (Weeks.pick(model.weeks.cursor, Weeks.hovered_week({ ..model, mouse_x: m0.x, mouse_y: m0.y, win }))) else model.weeks.cursor
 		{ lifts_off2, last_off2, bests_off2, week_off2, health_off2, week_cursor2 }
 	}
 
@@ -80,7 +80,7 @@ UpdateLists :: [].{
 		spine_idx =
 			match clicked_kind {
 				Ok(i) => i
-				Err(_) => if (view == 8 and d.is_key_pressed(KeyF)) (model.spine_idx + 1) else model.spine_idx
+				Err(_) => if (view == 8 and d.is_key_pressed(KeyF)) (model.career.spine_idx + 1) else model.career.spine_idx
 			}
 		{ spine_idx }
 	}

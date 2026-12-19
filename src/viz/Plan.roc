@@ -187,7 +187,7 @@ Plan :: [].{
 	# lists in the ladder, as `week` lists it.
 	today_card : Ui.Model -> { today : Db.PlanRow, head : Str, dlines : List(Str), rlines : List(Str), h : F32 }
 	today_card = |model| {
-		plan = model.plan
+		plan = model.plan.rows
 		win_w = model.win.w
 		none = if (Chrome.first_run(model)) Chrome.first_run_text else no_plan_text
 		blank = { day: "", wi: -1, typ: "", detail: none, rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.False, done_day: "", act_name: "", act_secs: 0, act_load: 0, act_load_known: Bool.False, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 }
@@ -245,7 +245,7 @@ Plan :: [].{
 	# the data face's advance with a margin, so the prescription and the
 	# weather block run up to it and no further.
 	status_w : Ui.Model -> F32
-	status_w = |model| List.fold(model.plan, 0.0, |acc, p| acc.max(U64.to_f32(Str.count_utf8_bytes(status_text(p))) * 7.4))
+	status_w = |model| List.fold(model.plan.rows, 0.0, |acc, p| acc.max(U64.to_f32(Str.count_utf8_bytes(status_text(p))) * 7.4))
 
 	# where the status column starts; its words end on the ladder card's
 	# inner right edge (inner_right)
@@ -303,14 +303,14 @@ Plan :: [].{
 		wide = Wrap.cols_for(status_x(model) - 16.0 - text_at(model.win.w), 7.2)
 		top = 100.0 + (today_card(model)).h + Theme.card_gap + Theme.card_pad
 		room = (model.win.h - list_foot - top).max(30.0)
-		{ heights: List.map(model.plan, |p| row_height(p, if (p.past) wide else cols, text_drop(model.win.w))), top, room, cols, wide }
+		{ heights: List.map(model.plan.rows, |p| row_height(p, if (p.past) wide else cols, text_drop(model.win.w))), top, room, cols, wide }
 	}
 
 	# the model with the ladder resting on a row's top, as a fixture asks
 	at_row : Ui.Model, U64 -> Ui.Model
 	at_row = |model, i| {
 		l = ladder(model)
-		{ ..model, week_off: Scroll.px_at_row(l.heights, i, l.room) }
+		{ ..model, plan: { ..model.plan, week_off: Scroll.px_at_row(l.heights, i, l.room) } }
 	}
 
 	title_text : Str
@@ -357,10 +357,10 @@ Plan :: [].{
 	shown_rows : Ui.Model -> { rows : List(Row), pos : F32, heights : List(F32), at : { x : F32, top : F32, bottom : F32, hint_x : F32 }, clip : Labels.Rect }
 	shown_rows = |model| {
 		lad = ladder(model)
-		pos = Scroll.px_clamp(model.week_off, Scroll.px_last(lad.heights, lad.room))
+		pos = Scroll.px_clamp(model.plan.week_off, Scroll.px_last(lad.heights, lad.room))
 		w = Scroll.window(lad.heights, pos, lad.room)
 		walk = List.fold(
-			List.take_first(List.drop_first(model.plan, w.first), w.n),
+			List.take_first(List.drop_first(model.plan.rows, w.first), w.n),
 			{ out: [], y: w.shift },
 			|acc, p| {
 				cols = cols_of(lad.cols, lad.wide, p)
@@ -631,7 +631,7 @@ Plan :: [].{
 	card_lines = |model| {
 		c = card_cell(model)
 		stale = match c {
-			Shown(_) if model.plan_wx.stale => [{ text: "forecast from ${model.plan_wx.fetched_local}", dx: wx_text_dx, dy: wx_line3, size: 10.0, color: Theme.ink_faint }]
+			Shown(_) if model.plan.wx.stale => [{ text: "forecast from ${model.plan.wx.fetched_local}", dx: wx_text_dx, dy: wx_line3, size: 10.0, color: Theme.ink_faint }]
 			_ => []
 		}
 		if (wx_shown(model)) List.concat(block_lines(c), stale) else []
@@ -675,7 +675,7 @@ Plan :: [].{
 					if r.p.past or List.contains(acc.seen, r.p.day) {
 						acc
 					} else {
-						c = row_cell(model.plan_wx, model.units, r.p.day)
+						c = row_cell(model.plan.wx, model.units, r.p.day)
 						{ seen: List.append(acc.seen, r.p.day), out: if (c == Blank) acc.out else List.append(acc.out, { top: r.top, day: r.p.day, cell: c, whole: r.whole }) }
 					},
 			)
@@ -684,7 +684,7 @@ Plan :: [].{
 
 	# today's card's block: today's cell, unless the window has no data
 	card_cell : Ui.Model -> Cell
-	card_cell = |model| if (Chrome.first_run(model)) Blank else cell(model.plan_wx, model.units, model.plan_wx.today)
+	card_cell = |model| if (Chrome.first_run(model)) Blank else cell(model.plan.wx, model.units, model.plan.wx.today)
 
 	# the sky in a word, as the focus row names it
 	sky_word : Sky -> Str
@@ -753,8 +753,8 @@ Plan :: [].{
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		# the quest label counts the done sessions beside the pips; the title
 		# shares their row and gives way to them where the row holds only one
-		qt = model.plan_week.total
-		qd = model.plan_week.done
+		qt = model.plan.week.total
+		qd = model.plan.week.done
 		complete = qd >= qt
 		quest_text = if (qt <= 0) "" else if (complete) "week complete" else "${I64.to_str(qd)} of ${I64.to_str(qt)} done"
 		# a row too narrow for the label between the mode control and the
@@ -764,7 +764,7 @@ Plan :: [].{
 		quest_w = if (quest_text == "" or !quest_fits) 0.0 else measure(quest_text, 11.0, Data)
 		# and to the content's right edge when no week is planned
 		title_fits = Days.title_x + measure(title_text, 15.0, Prose) + Theme.group_gap <= (if (quest_text == "") Theme.right_edge(win_w) else pips_x(win_w) - 10.0 - quest_w)
-		head = if (title_fits) [fix(Scene.prepared(model.plan_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else []
+		head = if (title_fits) [fix(Scene.prepared(model.plan.title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else []
 		card = today_card(model)
 		cb = card_box(win_w, card.h)
 		nd = U64.to_f32(List.len(card.dlines))
@@ -782,9 +782,9 @@ Plan :: [].{
 		# directive.
 		foot = List.join([
 			# the week's load line, cut to one line of the card with three dots
-			if (Chrome.first_run(model)) [] else [fix(Scene.data(Str.join_with(Wrap.fit(strip_text(model.week_tss), Wrap.cols_for((ladder_box(model)).w - 2.0 * Theme.card_pad, 7.8), 1), ""), 13.0, ink_muted), day_x, strip_y(win_h), Left, ladder_box(model))],
+			if (Chrome.first_run(model)) [] else [fix(Scene.data(Str.join_with(Wrap.fit(strip_text(model.plan.week_tss), Wrap.cols_for((ladder_box(model)).w - 2.0 * Theme.card_pad, 7.8), 1), ""), 13.0, ink_muted), day_x, strip_y(win_h), Left, ladder_box(model))],
 			List.map(coach_lines(model.bus_note), |ln| fix(Scene.data(ln, 11.0, ink_faint), 36.0, win_h - 66.0, Left, panel)),
-			[fix(Chrome.hint(model, measure, Scene.prepared(model.plan_hint, hint_text, 13.0, Prose, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel)],
+			[fix(Chrome.hint(model, measure, Scene.prepared(model.plan.hint, hint_text, 13.0, Prose, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel)],
 		])
 		List.join([head, quest, card_texts, Scroll.px_hints(measure, s.at, s.heights, s.pos, ladder_box(model)), foot, Days.chip_texts(model, measure)])
 	}
@@ -837,7 +837,7 @@ Plan :: [].{
 		List.join([
 			Chrome.marks(model),
 			Days.chip_marks,
-			if (model.plan_week.total > 0) [{ key: "the done pips", box: { x: pips_x(model.win.w), y: 70.0, w: 7.0 * (pip_w + 4.0) - 4.0, h: 8.0 } }] else [],
+			if (model.plan.week.total > 0) [{ key: "the done pips", box: { x: pips_x(model.win.w), y: 70.0, w: 7.0 * (pip_w + 4.0) - 4.0, h: 8.0 } }] else [],
 			boxes(model),
 			[{ key: "today's stripe", box: stripe_box(card.h) }],
 			List.map(rows, |r| { key: "the ${r.p.day} type pill", box: type_pill(r.top) }),
@@ -891,13 +891,13 @@ Plan :: [].{
 	frame_shapes : Ui.Model -> List(Marks.Shape)
 	frame_shapes = |model| {
 		win_w = model.win.w
-		qt = model.plan_week.total
-		complete = qt > 0 and model.plan_week.done >= qt
+		qt = model.plan.week.total
+		complete = qt > 0 and model.plan.week.done >= qt
 		t9 = model.tick % 40
 		tri9 = (if (t9 < 20) (U64.to_f32(t9)) else U64.to_f32(40 - t9)) / 20.0
 		pips =
 			if qt > 0 {
-				List.join(List.map_with_index(week_kinds(model.plan), |k, i| Marks.round(pip_box(win_w, i), Theme.pip_r, if (complete and k == Done) Marks.fade_in(Chart.color(Reward), Theme.a_focus, (200.0 + tri9 * 55.0) / 255.0) else pip_color(k))))
+				List.join(List.map_with_index(week_kinds(model.plan.rows), |k, i| Marks.round(pip_box(win_w, i), Theme.pip_r, if (complete and k == Done) Marks.fade_in(Chart.color(Reward), Theme.a_focus, (200.0 + tri9 * 55.0) / 255.0) else pip_color(k))))
 			} else {
 				[]
 			}

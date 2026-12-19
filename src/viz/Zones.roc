@@ -116,7 +116,7 @@ Zones :: [].{
 	# for which sports when not all, and what their zones came from.
 	full_headline : Ui.Model -> Str
 	full_headline = |model| {
-		h = headline(model.zone_weeks)
+		h = headline(model.weeks.zones)
 		e = estimate_text(shown_zones(model))
 		if (Str.is_empty(h) or Str.is_empty(e)) h else "${h} ${e}"
 	}
@@ -213,7 +213,7 @@ Zones :: [].{
 	# weeks on screen: a split with no heart rate in it keys the classes
 	# alone, as with no zones set
 	shown_zones : Ui.Model -> Db.HrZones
-	shown_zones = |model| if (no_hr_split(model.zone_basis)) NotSet else model.hr_zones
+	shown_zones = |model| if (no_hr_split(model.weeks.basis)) NotSet else model.weeks.hr_zones
 
 	# A Narrow view's key (Theme.width) names the classes alone, without
 	# the heart-rate zones each spans, and its note is cut to one line of the
@@ -226,8 +226,8 @@ Zones :: [].{
 
 	shown_note : Ui.Model -> Str
 	shown_note = |model|
-		match model.hr_zones {
-			Set(_) if no_hr_split(model.zone_basis) => no_hr_text
+		match model.weeks.hr_zones {
+			Set(_) if no_hr_split(model.weeks.basis) => no_hr_text
 			hz => source_note(hz)
 		}
 
@@ -273,10 +273,10 @@ Zones :: [].{
 	# and the strap that splits them; else the session that fills it
 	empty_text : Ui.Model -> Str
 	empty_text = |model| {
-		no_hr = List.fold(model.zone_weeks, 0, |a, w| a + w.no_hr_s)
-		match model.hr_zones {
+		no_hr = List.fold(model.weeks.zones, 0, |a, w| a + w.no_hr_s)
+		match model.weeks.hr_zones {
 			NotSet => Chrome.empty_line(model, "no easy, moderate or hard time in the last 12 weeks - no heart-rate zones set, so a session with power or pace fills it")
-			_ if model.zone_basis.avg_only > 0 => Chrome.empty_line(model, avg_only_text)
+			_ if model.weeks.basis.avg_only > 0 => Chrome.empty_line(model, avg_only_text)
 			_ if no_hr > 0 => Chrome.empty_line(model, no_hr_empty(no_hr))
 			_ => Chrome.empty_line(model, "no easy, moderate or hard time in the last 12 weeks - an endurance session with heart rate, power or pace fills it")
 		}
@@ -290,7 +290,7 @@ Zones :: [].{
 
 	# the chart draws once any week holds polarized time
 	charted : Ui.Model -> Bool
-	charted = |model| List.any(model.zone_weeks, |w| split_s(w) > 0)
+	charted = |model| List.any(model.weeks.zones, |w| split_s(w) > 0)
 
 	# each class's height on a share bar `h` tall: easy, moderate and hard,
 	# base first, together the whole bar; nothing for a week with no
@@ -371,8 +371,8 @@ Zones :: [].{
 		key_y = card_top + Theme.card_pad
 		note_y = if (Str.is_empty(shown_note(model))) key_y else key_y + 18.0
 		top = note_y + 32.0
-		newest = (List.last(model.zone_weeks)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }
-		o = overall(model.zone_weeks)
+		newest = (List.last(model.weeks.zones)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }
+		o = overall(model.weeks.zones)
 		# a Narrow view (Theme.width) keeps the two readings and drops the
 		# tile that explains the rule, so each tile keeps a readable width
 		all_specs = [
@@ -478,14 +478,14 @@ Zones :: [].{
 	}
 
 	bars : Ui.Model, Scene.Measure -> List(Bar)
-	bars = |model, measure| bars_of(model.zone_weeks, model.win, layout(model, measure))
+	bars = |model, measure| bars_of(model.weeks.zones, model.win, layout(model, measure))
 
 	# the bars with room under them for their date, hours and easy share
 	# (Chart.roomy_right, from the newest week, judged by the widest of the
 	# three), so a plot too narrow for every week labels every other
 	labelled : Ui.Model, Scene.Measure, Layout -> List(Bar)
 	labelled = |model, measure, lay| {
-		all_bars = bars_of(model.zone_weeks, model.win, lay)
+		all_bars = bars_of(model.weeks.zones, model.win, lay)
 		widest = |b| {
 			ws = [Weeks.week_label(b.w.wk), hours_text(b.w, so_far_fits(model, measure, b.w)), easy_text(b.w)]
 			List.fold(ws, "", |a, t| if (measure(t, row_size, Data) > measure(a, row_size, Data)) t else a)
@@ -505,7 +505,7 @@ Zones :: [].{
 
 	# whether a running week's hours and "so far" fit its slot
 	so_far_fits : Ui.Model, Scene.Measure, Db.ZoneWeek -> Bool
-	so_far_fits = |model, measure, w| measure(hours_text(w, Bool.True), row_size, Data) <= Weeks.slot_w(model.win.w, List.len(model.zone_weeks)) - 4.0
+	so_far_fits = |model, measure, w| measure(hours_text(w, Bool.True), row_size, Data) <= Weeks.slot_w(model.win.w, List.len(model.weeks.zones)) - 4.0
 
 	row_names : List(Str)
 	row_names = ["week", "hours", "easy"]
@@ -544,7 +544,7 @@ Zones :: [].{
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		head = if (Weeks.tight(win_w)) [] else [fix(Scene.prepared(model.zones_title, title_text, 15.0, Prose, ink_muted), Weeks.title_x, 70.0, Left, panel)]
+		head = if (Weeks.tight(win_w)) [] else [fix(Scene.prepared(model.weeks.zones_title, title_text, 15.0, Prose, ink_muted), Weeks.title_x, 70.0, Left, panel)]
 		chart =
 			if !(charted(model)) {
 				# the empty chart's line, inside its card, wrapped to its room
@@ -600,7 +600,7 @@ Zones :: [].{
 					tiles,
 				])
 			}
-		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.zones_hint, hint_text, 13.0, Prose, ink_faint), pad), pad, win_h - 30.0, Left, panel)]
+		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.weeks.zones_hint, hint_text, 13.0, Prose, ink_faint), pad), pad, win_h - 30.0, Left, panel)]
 		List.join([head, chart, foot, Weeks.chip_texts(model, measure)])
 	}
 
@@ -625,7 +625,7 @@ Zones :: [].{
 				boxes(model, measure),
 				[{ key: "the 80/20 line", box: line_box(lay, model.win) }],
 				List.map(key_row(key_zones(model), measure, lay.key_y), |k| { key: "the ${k.name} swatch", box: k.swatch }),
-				List.map(bars_of(model.zone_weeks, model.win, lay), |b| { key: "the ${b.w.wk} bar", box: b.box }),
+				List.map(bars_of(model.weeks.zones, model.win, lay), |b| { key: "the ${b.w.wk} bar", box: b.box }),
 			])
 		} else {
 			List.join([Chrome.marks(model), Weeks.chip_marks, boxes(model, measure)])
@@ -650,7 +650,7 @@ Zones :: [].{
 		if charted(model) {
 			lay = layout(model, measure)
 			focus = Weeks.focus_week(model)
-			bs = bars_of(model.zone_weeks, model.win, lay)
+			bs = bars_of(model.weeks.zones, model.win, lay)
 			split = List.keep_if(bs, |b| split_s(b.w) > 0)
 			keys = key_row(key_zones(model), measure, lay.key_y)
 			List.join([

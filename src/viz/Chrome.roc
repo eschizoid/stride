@@ -115,12 +115,12 @@ Chrome :: [].{
 	coach_marks : Ui.Model -> List(Marks.Shape)
 	coach_marks = |model| {
 		lit = model.pane.open
-		if (model.coach_on) Marks.chip(coach_chip(model.win), if (lit) Theme.on_c else Theme.ink_muted, lit) else []
+		if (model.coach.on) Marks.chip(coach_chip(model.win), if (lit) Theme.on_c else Theme.ink_muted, lit) else []
 	}
 
 	# the chip as a mark a label keeps off, while it is drawn
 	coach_mark : Ui.Model -> List(Labels.Mark)
-	coach_mark = |model| if (model.coach_on) [{ key: "the coach chip", box: coach_chip(model.win) }] else []
+	coach_mark = |model| if (model.coach.on) [{ key: "the coach chip", box: coach_chip(model.win) }] else []
 
 	# the whistle the chip wears while it is drawn: its file, its square,
 	# inset at the chip's left and centred on its height, and its ink
@@ -128,7 +128,7 @@ Chrome :: [].{
 	coach_icon = |model| {
 		c = coach_chip(model.win)
 		box = { x: c.x + nav_mark_x, y: c.y + (c.h - coach_mark_side) / 2.0, w: coach_mark_side, h: coach_mark_side }
-		if (model.coach_on) Ok({ file: NavIcons.whistle_file, box, ink: NavIcons.nav_ink(model.pane.open) }) else Err(Hidden)
+		if (model.coach.on) Ok({ file: NavIcons.whistle_file, box, ink: NavIcons.nav_ink(model.pane.open) }) else Err(Hidden)
 	}
 
 	# the whistle, tinted in its ink; one that did not load draws none and
@@ -150,7 +150,7 @@ Chrome :: [].{
 	coach_text = |model, measure| {
 		c = coach_chip(model.win)
 		color = NavIcons.nav_ink(model.pane.open)
-		if (model.coach_on) [Scene.fixed(measure, Scene.prose(coach_label, sync_size, color), { x: c.x + (coach_mark_w + c.w) / 2.0, y: c.y + Theme.chip_py, align: Center }, c)] else []
+		if (model.coach.on) [Scene.fixed(measure, Scene.prose(coach_label, sync_size, color), { x: c.x + (coach_mark_w + c.w) / 2.0, y: c.y + Theme.chip_py, align: Center }, c)] else []
 	}
 
 	# where the words start: past the chip's padding, the dot and its gap
@@ -181,7 +181,7 @@ Chrome :: [].{
 	sync_chip : Ui.Model, Scene.Measure -> SyncChip
 	sync_chip = |model, measure| {
 		c = Sync.with_publish(Sync.with_layout(Sync.header(model.sync, model.focus_err, model.last_sync, model.now_secs, model.tick), model.sync, model.focus_err, model.pane_save.err), model.sync, model.focus_err, model.publish.err)
-		slot = sync_slot(model.win, model.coach_on)
+		slot = sync_slot(model.win, model.coach.on)
 		scale_w = match scale_text(model) {
 			Ok(t) => measure(t, sync_size, Data) + scale_gap
 			Err(_) => 0.0
@@ -566,7 +566,7 @@ Chrome :: [].{
 
 	# the strip's shape its words keep off: the update chip's slot
 	strip_marks : Ui.Model -> List(Labels.Mark)
-	strip_marks = |model| List.concat([{ key: "the update chip", box: sync_slot(model.win, model.coach_on) }], coach_mark(model))
+	strip_marks = |model| List.concat([{ key: "the update chip", box: sync_slot(model.win, model.coach.on) }], coach_mark(model))
 
 	# the title row's words where main.roc draws them: the view's own top
 	# row, or the strip above a stacked one
@@ -663,7 +663,7 @@ Chrome :: [].{
 	# so where no health pill is drawn there is no dot.
 	health_dot : Ui.Model -> Try(Labels.Rect, [Clear])
 	health_dot = |model|
-		if Db.health_flagged(model.health) {
+		if Db.health_flagged(model.health.read) {
 			match List.find_first(pills(model.win.w, model.nav), |t| t.v == 14) {
 				Ok(t) => Ok(corner_dot(t.box))
 				Err(_) => Err(Clear)
@@ -685,7 +685,7 @@ Chrome :: [].{
 	# the same shapes as the gate holds a view's text off them
 	marks : Ui.Model -> List(Labels.Mark)
 	marks = |model| {
-		chip = if (stacked(model.win.w)) [] else List.concat([{ key: "the update chip", box: sync_slot(model.win, model.coach_on) }], coach_mark(model))
+		chip = if (stacked(model.win.w)) [] else List.concat([{ key: "the update chip", box: sync_slot(model.win, model.coach.on) }], coach_mark(model))
 		dot = List.keep_oks([health_dot(model)], |r| r.map_ok(|b| { key: "the health tab's dot", box: b }))
 		tabs = List.join([List.map(pills(model.win.w, model.nav), |t| { key: "the ${nav_name(t.v)} pill", box: t.box }), dot, chip])
 		match Hud.rail_box(model) {
@@ -711,7 +711,7 @@ Chrome :: [].{
 	hint_sep = "   "
 
 	# the panel's keys for the hint line, by the panel's state and whether
-	# Control+Tab reaches the window (Ui.Model's ctrl_tab): where it does not,
+	# Control+Tab reaches the window (StateCoach's ctrl_tab): where it does not,
 	# the click is the way between the coach and the views
 	coach_hints : Bool, Pane.State, Bool -> { own : Bool, keys : List(Str) }
 	coach_hints = |on, pane, chord|
@@ -762,7 +762,7 @@ Chrome :: [].{
 	hint : Ui.Model, Scene.Measure, Scene.Item, F32 -> Scene.Item
 	hint = |model, measure, it, x| {
 		room = (Labels.panel(model.win)).x + (Labels.panel(model.win)).w - x
-		text = hint_text(model.coach_on, model.pane, model.ctrl_tab, measure, it.text, it.size, it.face, room)
+		text = hint_text(model.coach.on, model.pane, model.coach.ctrl_tab, measure, it.text, it.size, it.face, room)
 		if (text == it.text) it else { ..it, text, prep: Fresh }
 	}
 }

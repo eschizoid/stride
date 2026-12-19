@@ -27,7 +27,7 @@ UpdateBoard :: [].{
 				Err(_) => walked.ahead
 			}
 		row_hit =
-			if view == 3 and d.mouse.is_button_pressed(Left) and m.x >= 36.0 and m.x < Table.table_edge(win.w, model.detail_day) and m.y >= Table.rows_top {
+			if view == 3 and d.mouse.is_button_pressed(Left) and m.x >= 36.0 and m.x < Table.table_edge(win.w, model.plan.detail_day) and m.y >= Table.rows_top {
 				total = List.len(model.data)
 				# the page laid out for the pre-click state: rows have their own heights, so the
 				# hit is looked up by span rather than divided out of a pitch
@@ -56,7 +56,7 @@ UpdateBoard :: [].{
 						}
 				}
 			} else ""
-		detail_day2 = if (row_hit.hit) (if (clicked_day == model.detail_day) "" else clicked_day) else model.detail_day
+		detail_day2 = if (row_hit.hit) (if (clicked_day == model.plan.detail_day) "" else clicked_day) else model.plan.detail_day
 		# a clicked table row parks the crosshair on its day, a measured one;
 		# otherwise the cursor stands where the arrows and a directive put it
 		cursor2 = if (row_hit.hit) row_hit.cb else cursor_pre
@@ -129,7 +129,7 @@ UpdateBoard :: [].{
 		# Curve.row on the power view)
 		clicked_chip =
 			if (view == 0 or view == 1) and d.mouse.is_button_pressed(Left) {
-				match (if (view == 0) Segmented.hit(Board.range_control(win.w, model.range), m0.x, m0.y) else Curve.range_at(win.w, model.curve_keys, model.curve_shown.fam, m0.x, m0.y)) {
+				match (if (view == 0) Segmented.hit(Board.range_control(win.w, model.range), m0.x, m0.y) else Curve.range_at(win.w, model.curve.keys, model.curve.shown.fam, m0.x, m0.y)) {
 					Ok(0) => 30.U64
 					Ok(1) => 60.U64
 					Ok(2) => 90.U64

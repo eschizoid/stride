@@ -484,9 +484,9 @@ Career :: [].{
 	# each draws
 	subtitle : Ui.Model -> Str
 	subtitle = |model| {
-		cur = spine_at(model.career_spines, model.spine_idx)
+		cur = spine_at(model.career.spines, model.career.spine_idx)
 		# a Narrow view (Theme.width) leaves the F key to the hint line
-		switch_note = if (List.len(model.career_spines) > 1 and !(Theme.narrow(model.win.w))) "   F  next sport" else ""
+		switch_note = if (List.len(model.career.spines) > 1 and !(Theme.narrow(model.win.w))) "   F  next sport" else ""
 		if (cur.fam == "") "career - every month since the first session"
 		else "career - ${page_word(cur)}${switch_note}"
 	}
@@ -513,7 +513,7 @@ Career :: [].{
 	kind_chips : Ui.Model -> Kinds
 	kind_chips = |model| {
 		w = model.font.measure({ text: subtitle(model), size: 14.0, spacing: Text.default_spacing }).width
-		kind_chips_at(model.career_spines, model.spine_idx, Theme.edge_l + w + Theme.group_gap)
+		kind_chips_at(model.career.spines, model.career.spine_idx, Theme.edge_l + w + Theme.group_gap)
 	}
 
 	# the spine index under (x, y), if a kind segment is there
@@ -864,7 +864,7 @@ Career :: [].{
 
 	geom : Ui.Model -> Geom
 	geom = |model| {
-		cur = spine_at(model.career_spines, model.spine_idx)
+		cur = spine_at(model.career.spines, model.career.spine_idx)
 		measured = List.len(List.keep_if(cur.rows, |m| m.spine_v > 0))
 		ready = cur.kind != no_trend and measured >= spine_need(cur.kind)
 		months = cur.rows
@@ -890,7 +890,7 @@ Career :: [].{
 		pace_m = pace_m_of(model.units, cur.kind, cur.fam)
 		rows = panels_of(model.win.w, model.win.h, comp_h(model), ready, List.len(note_lines(model.units, cur, why_of(model, cur.fam), model.win.w - Theme.pad_r - pad - Theme.card_pad)))
 		pace = pace_axis_of(pace_m, fmin, fmax, th_reach(rows.p2b - rows.p2t))
-		secs = List.map(months, |m| List.fold(model.career_fam_months, 0.I64, |a, fm| if (fm.fam == cur.fam and fm.month == m.month) (fm.secs) else a))
+		secs = List.map(months, |m| List.fold(model.career.fam_months, 0.I64, |a, fm| if (fm.fam == cur.fam and fm.month == m.month) (fm.secs) else a))
 		smax = List.fold(secs, 0.I64, |a, s| if (s > a) s else a)
 		hours = hours_axis(smax)
 		{
@@ -1095,7 +1095,7 @@ Career :: [].{
 	# the engine's reason a page's sport has no threshold and what sets one,
 	# "" when it gave none
 	why_of : Ui.Model, Str -> Str
-	why_of = |model, fam| (List.first(List.keep_if(model.career_why, |w| w.fam == fam))).map_ok(|w| w.why).ok_or("")
+	why_of = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| w.why).ok_or("")
 
 	note_lines : [Metric, Imperial], Db.CareerSpine, Str, F32 -> List(Str)
 	note_lines = |units, cur, why, plot_w| {
@@ -1683,7 +1683,7 @@ Career :: [].{
 	test_marks = |model, g|
 		if (!(g.ready)) [] else {
 			List.keep_oks(
-				model.career_tests,
+				model.career.tests,
 				|t|
 					if marks_spine(t, g.cur.fam, g.cur.kind) {
 						match List.first(List.keep_if(List.map_with_index(g.months, |m, i| { m, i }), |x| x.m.month == t.month)) {
@@ -1827,7 +1827,7 @@ Career :: [].{
 			if sp.fam == "" {
 				List.fold(g.months, 0.I64, |a, m| if (m.load > 0) (a + 1) else a)
 			} else {
-				List.fold(model.career_fam_months, 0.I64, |a, fm| if (fm.fam == sp.fam and fm.sessions > 0) (a + 1) else a)
+				List.fold(model.career.fam_months, 0.I64, |a, fm| if (fm.fam == sp.fam and fm.sessions > 0) (a + 1) else a)
 			}
 		# a family that records no distance says so rather than showing a
 		# zero: 0 km under a lifting arc reads as a measurement that came back

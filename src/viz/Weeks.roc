@@ -181,7 +181,7 @@ Weeks :: [].{
 
 	# the week a mode's bars are keyed by, for each slot
 	weeks_of : Ui.Model -> List(Str)
-	weeks_of = |model| if (model.view == 7) (List.map(model.ramp_weeks, |w| w.wk)) else List.map(model.zone_weeks, |w| w.wk)
+	weeks_of = |model| if (model.view == 7) (List.map(model.weeks.ramp, |w| w.wk)) else List.map(model.weeks.zones, |w| w.wk)
 
 	hovered_week : Ui.Model -> Str
 	hovered_week = |model| {
@@ -194,7 +194,7 @@ Weeks :: [].{
 	focus_week : Ui.Model -> Str
 	focus_week = |model| {
 		h = hovered_week(model)
-		if (h != "") h else model.week_cursor
+		if (h != "") h else model.weeks.cursor
 	}
 
 	# a click on a bar picks its week; a click on the picked week drops it
@@ -287,7 +287,7 @@ Weeks :: [].{
 	focus_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	focus_texts = |model, measure| {
 		wk = focus_week(model)
-		line = week_line(wk, model.zone_weeks, model.ramp_weeks)
+		line = week_line(wk, model.weeks.zones, model.weeks.ramp)
 		shown = if (narrow(model.win.w)) fit_parts(measure, line, 12.0, (card_box(model.win.w)).x - card_gap - pad) else line
 		if (wk == "") [] else [Scene.fixed(measure, Scene.data(shown, 12.0, Theme.ink), { x: pad, y: 96.0, align: Left }, Labels.panel(model.win))]
 	}

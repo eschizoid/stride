@@ -15,7 +15,7 @@ GateCareer :: [].{
 	# has room for
 	writes_note : Ui.Model -> Bool
 	writes_note = |m| {
-		cur = Career.spine_at(m.career_spines, m.spine_idx)
+		cur = Career.spine_at(m.career.spines, m.career.spine_idx)
 		note = Career.strip_note(m.units, cur, Career.why_of(m, cur.fam))
 		owned = Career.owned(m, GateKit.measure)
 		GateKit.writes(owned, note) or (Theme.narrow(m.win.w) and GateKit.writes(owned, Str.join_with(List.take_first(Str.split_on(note, " "), 3), " ")))
@@ -64,9 +64,12 @@ GateCareer :: [].{
 		{
 			..base,
 			view: 8,
-			career_spines: career_pages(spines, base.career_sports),
-			career_tests: List.map(keys.power, |h| { fam: h, month: "2026-03", kind: "cp3-12", signal: "power" }),
-			career_fam_months: List.join(List.map(hs, |h| List.map_with_index(GateKit.months, |m, i| { fam: h, month: m, load: 300 + U64.to_i64_wrap((i * 13) % 200), sessions: if (i == 9 or i == 10) 0 else 6, secs: if (i == 9 or i == 10) 0 else 14400 + U64.to_i64_wrap((i * 1700) % 30000) }))),
+			career: {
+				..base.career,
+				spines: career_pages(spines, base.career_sports),
+				tests: List.map(keys.power, |h| { fam: h, month: "2026-03", kind: "cp3-12", signal: "power" }),
+				fam_months: List.join(List.map(hs, |h| List.map_with_index(GateKit.months, |m, i| { fam: h, month: m, load: 300 + U64.to_i64_wrap((i * 13) % 200), sessions: if (i == 9 or i == 10) 0 else 6, secs: if (i == 9 or i == 10) 0 else 14400 + U64.to_i64_wrap((i * 1700) % 30000) }))),
+			},
 		}
 	}
 
@@ -233,7 +236,7 @@ GateCareer :: [].{
 
 	career_models : List({ name : Str, model : Ui.Model })
 	career_models = {
-		pages = |name, m| List.map_with_index(m.career_spines, |s, i| { name: "${name} ${s.fam} ${s.kind}", model: { ..m, spine_idx: i } })
+		pages = |name, m| List.map_with_index(m.career.spines, |s, i| { name: "${name} ${s.fam} ${s.kind}", model: { ..m, career: { ..m.career, spine_idx: i } } })
 		List.join(
 			List.map(
 				GateKit.sizes,
@@ -246,7 +249,7 @@ GateCareer :: [].{
 								List.join([
 									pages("${a.name} career at ${GateKit.size_name(sz)}", m),
 									# no threshold anywhere: every family is a page without a trend
-									pages("${a.name} career with no threshold at ${GateKit.size_name(sz)}", { ..m, career_spines: career_pages([], m.career_sports), career_tests: [] }),
+									pages("${a.name} career with no threshold at ${GateKit.size_name(sz)}", { ..m, career: { ..m.career, spines: career_pages([], m.career_sports), tests: [] } }),
 									pages("${a.name} career with filled sessions at ${GateKit.size_name(sz)}", { ..m, filled: GateKit.filled_of(a) }),
 									pages("${a.name} career seeded at ${GateKit.size_name(sz)}", { ..m, seed: GateKit.young_seed }),
 									pages("${a.name} career seeded with filled sessions at ${GateKit.size_name(sz)}", { ..m, filled: GateKit.filled_of(a), seed: GateKit.young_seed }),
@@ -256,7 +259,7 @@ GateCareer :: [].{
 					),
 					{
 						m = career_model(GateKit.athlete_model(short_runner, sz), short_runner)
-						pages("${short_runner.name} career at ${GateKit.size_name(sz)}", { ..m, career_spines: career_pages(List.keep_if(m.career_spines, |s| s.fam != "Run"), m.career_sports) })
+						pages("${short_runner.name} career at ${GateKit.size_name(sz)}", { ..m, career: { ..m.career, spines: career_pages(List.keep_if(m.career.spines, |s| s.fam != "Run"), m.career_sports) } })
 					},
 					# a history that opens at its best threshold, lower in every
 					# month since, with a test in that first month and fitness
@@ -264,21 +267,21 @@ GateCareer :: [].{
 					# panel's title, the line dropping one month after it
 					{
 						m = career_model(GateKit.athlete_model(opens_at_best, sz), opens_at_best)
-						spines = List.map(m.career_spines, best_first)
+						spines = List.map(m.career.spines, best_first)
 						tests = List.keep_oks(spines, |s| if (s.kind == Career.no_trend) Err(NoTrend) else Ok({ fam: s.fam, month: first_month, kind: "ftp20", signal: s.kind }))
-						pages("${opens_at_best.name} career seeded at ${GateKit.size_name(sz)}", { ..m, career_spines: spines, career_tests: tests, seed: GateKit.young_seed })
+						pages("${opens_at_best.name} career seeded at ${GateKit.size_name(sz)}", { ..m, seed: GateKit.young_seed, career: { ..m.career, spines: spines, tests: tests } })
 					},
 					{
 						m = career_model(GateKit.athlete_model(long_names, sz), long_names)
 						# stand-up paddling carries power, so it draws a trend
-						trends = List.append(List.keep_if(m.career_spines, |s| s.kind != Career.no_trend), { fam: "StandUpPaddling", kind: "power", rows: spine_rows("StandUpPaddling", "power", 1) })
-						pages("${long_names.name} career at ${GateKit.size_name(sz)}", { ..m, career_spines: career_pages(trends, m.career_sports) })
+						trends = List.append(List.keep_if(m.career.spines, |s| s.kind != Career.no_trend), { fam: "StandUpPaddling", kind: "power", rows: spine_rows("StandUpPaddling", "power", 1) })
+						pages("${long_names.name} career at ${GateKit.size_name(sz)}", { ..m, career: { ..m.career, spines: career_pages(trends, m.career_sports) } })
 					},
 					# a first ride: one month on record, beside the streak and the
 					# level its hours earn
 					{
 						m = career_model(GateKit.athlete_model(one_ride, sz), one_ride)
-						pages("${one_ride.name} career at ${GateKit.size_name(sz)}", { ..m, career_spines: List.map(m.career_spines, |s| { ..s, rows: List.take_last(s.rows, 1) }) })
+						pages("${one_ride.name} career at ${GateKit.size_name(sz)}", { ..m, career: { ..m.career, spines: List.map(m.career.spines, |s| { ..s, rows: List.take_last(s.rows, 1) }) } })
 					},
 					# every trend of the athlete with every family, at one value in
 					# every measured month, and measured in one month alone
@@ -286,8 +289,8 @@ GateCareer :: [].{
 						a = sparse_athlete
 						m = career_model(GateKit.athlete_model(a, sz), a)
 						List.concat(
-							pages("${a.name} flat career at ${GateKit.size_name(sz)}", { ..m, career_spines: List.map(m.career_spines, |s| sparse_spine(s, Flat)) }),
-							pages("${a.name} one threshold month career at ${GateKit.size_name(sz)}", { ..m, career_spines: List.map(m.career_spines, |s| sparse_spine(s, OneMonth)) }),
+							pages("${a.name} flat career at ${GateKit.size_name(sz)}", { ..m, career: { ..m.career, spines: List.map(m.career.spines, |s| sparse_spine(s, Flat)) } }),
+							pages("${a.name} one threshold month career at ${GateKit.size_name(sz)}", { ..m, career: { ..m.career, spines: List.map(m.career.spines, |s| sparse_spine(s, OneMonth)) } }),
 						)
 					},
 					# an empty database: no page at all
@@ -353,7 +356,7 @@ expect List.all(
 # none was; and every one of them draws the family's fitness over every
 # month, power and pace alike
 expect {
-	cur = |e| Career.spine_at(e.model.career_spines, e.model.spine_idx)
+	cur = |e| Career.spine_at(e.model.career.spines, e.model.career.spine_idx)
 	sparse = |tag| List.keep_if(GateCareer.career_models, |e| Str.contains(e.name, tag) and (cur(e)).kind != Career.no_trend and (cur(e)).kind != "tonnage")
 	keys = |e| List.map(Career.owned(e.model, GateKit.measure), |o| o.key)
 	value = |e| {
@@ -393,8 +396,8 @@ expect List.all(GateCareer.career_models, |e| List.all(Career.hour_bars(Career.g
 # cost the full year after it its label: a career starting in December
 # names the next year
 expect {
-	base = List.first(List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career_spines, e.model.spine_idx)).kind == "power")) ?? { name: "", model: GateKit.empty_model({ w: 980.0, h: 600.0 }) }
-	late = { ..base.model, career_spines: List.map(base.model.career_spines, |s| { ..s, rows: List.prepend(s.rows, { month: "2023-12", load: 400, spine_v: 0, fit: 10, partial: Bool.False }) }) }
+	base = List.first(List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind == "power")) ?? { name: "", model: GateKit.empty_model({ w: 980.0, h: 600.0 }) }
+	late = { ..base.model, career: { ..base.model.career, spines: List.map(base.model.career.spines, |s| { ..s, rows: List.prepend(s.rows, { month: "2023-12", load: 400, spine_v: 0, fit: 10, partial: Bool.False }) }) } }
 	years = Career.year_spans(Career.geom(late))
 	List.any(years, |y| y.year == "2024" and y.named) and List.all(years, |y| y.named == (y.x1 - y.x0 >= Career.year_gap))
 }
@@ -440,7 +443,7 @@ expect List.all(
 # running page at every size, and a database with no threshold at all,
 # where every page is one
 expect {
-	none = List.keep_if(GateCareer.career_models, |e| (Career.spine_at(e.model.career_spines, e.model.spine_idx)).kind == Career.no_trend)
+	none = List.keep_if(GateCareer.career_models, |e| (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind == Career.no_trend)
 	runs = List.keep_if(none, |e| Str.starts_with(e.name, GateCareer.short_runner.name) and Str.ends_with(e.name, " Run none"))
 	List.len(runs) == List.len(GateKit.sizes) and List.any(none, |e| Str.contains(e.name, "with no threshold"))
 }
@@ -449,9 +452,9 @@ expect {
 # measured and what would measure one; the rides page beside it draws its
 # threshold, and each page's heading names its sport
 expect {
-	at = |fam| List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, GateCareer.short_runner.name) and (Career.spine_at(e.model.career_spines, e.model.spine_idx)).fam == fam)
+	at = |fam| List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, GateCareer.short_runner.name) and (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).fam == fam)
 	runs = at("Run")
-	rides = List.keep_if(at("Ride"), |e| (Career.spine_at(e.model.career_spines, e.model.spine_idx)).kind == "power")
+	rides = List.keep_if(at("Ride"), |e| (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind == "power")
 	says = |e, t| GateKit.writes(Career.owned(e.model, GateKit.measure), t)
 	!(List.is_empty(runs)) and !(List.is_empty(rides))
 		and List.all(runs, |e| Career.subtitle(e.model) == (if (Theme.narrow(e.model.win.w)) "career - running" else "career - running   F  next sport") and says(e, if (Theme.narrow(e.model.win.w)) "not measured yet" else "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"))
@@ -492,7 +495,7 @@ expect {
 # paddling as a power trend, the other three as pages without one
 expect {
 	long = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, GateCareer.long_names.name))
-	cur = |e| Career.spine_at(e.model.career_spines, e.model.spine_idx)
+	cur = |e| Career.spine_at(e.model.career.spines, e.model.career.spine_idx)
 	List.len(List.keep_if(long, |e| (cur(e)).kind == Career.no_trend)) == 3 * List.len(GateKit.sizes)
 		and List.len(List.keep_if(long, |e| (cur(e)).fam == "StandUpPaddling" and (cur(e)).kind == "power")) == List.len(GateKit.sizes)
 }
@@ -502,7 +505,7 @@ expect {
 # carries a raw Strava spelling
 expect {
 	long = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, GateCareer.long_names.name))
-	sup = List.keep_if(long, |e| (Career.spine_at(e.model.career_spines, e.model.spine_idx)).fam == "StandUpPaddling")
+	sup = List.keep_if(long, |e| (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).fam == "StandUpPaddling")
 	raw = ["standuppaddling", "StandUpPaddling", "highintensityintervaltraining", "HighIntensityIntervalTraining", "backcountryski", "BackcountrySki", "ebikeride", "EBikeRide"]
 	!(List.is_empty(sup))
 		and List.all(sup, |e| Career.subtitle(e.model) == (if (Theme.narrow(e.model.win.w)) "career - stand up paddling" else "career - stand up paddling   F  next sport"))
@@ -534,7 +537,7 @@ expect List.all(
 # baseline, under the cards, is not a card
 expect {
 	short = |e| { ..e.model, career_sports: [{ sport: "Ride", sessions: 1, hours10: 7, dist_m: 400.0 }] }
-	rides = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career_spines, e.model.spine_idx)).fam == "Ride")
+	rides = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).fam == "Ride")
 	keys = |m| List.map(List.keep_if(Career.owned(m, GateKit.measure), |o| o.box.y < Career.tiles_bottom(m.win.w)), |o| o.key)
 	!(List.is_empty(rides))
 		and List.all(rides, |e| List.contains(keys(short(e)), "'42 min'") and List.contains(keys(short(e)), "'0.4 km'") and !(List.contains(keys(short(e)), "'0 h'")) and !(List.contains(keys(short(e)), "'0 km'")))
@@ -543,12 +546,12 @@ expect {
 # a sport whose fitness peaks in its latest month labels that point once,
 # as now and peak, and writes neither label alone, in either face
 expect {
-	ride = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career_spines, e.model.spine_idx)).kind == "power")
-	rising = |m| { ..m, career_spines: List.map(m.career_spines, |s| { ..s, rows: List.map_with_index(s.rows, |r, i| { ..r, fit: 100 + U64.to_i64_wrap(i) * 10 }) }) }
+	ride = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind == "power")
+	rising = |m| { ..m, career: { ..m.career, spines: List.map(m.career.spines, |s| { ..s, rows: List.map_with_index(s.rows, |r, i| { ..r, fit: 100 + U64.to_i64_wrap(i) * 10 }) }) } }
 	labelled = |e, measure| {
 		m = rising(e.model)
 		keys = List.map(Career.owned(m, measure), |o| o.key)
-		top = List.fold(List.map((Career.spine_at(m.career_spines, m.spine_idx)).rows, |r| r.fit), 0.I64, |a, f| if (f > a) f else a)
+		top = List.fold(List.map((Career.spine_at(m.career.spines, m.career.spine_idx)).rows, |r| r.fit), 0.I64, |a, f| if (f > a) f else a)
 		w = Career.fit_word(top)
 		List.len(List.keep_if(keys, |k| k == "'now ${w}, peak'")) == 1 and !(List.contains(keys, "'now ${w}'")) and !(List.contains(keys, "'peak ${w}'"))
 	}
@@ -559,7 +562,7 @@ expect {
 # never "not measured", which promises a measurement; a sport whose
 # threshold is yet to be measured says not measured, or not set and why
 expect {
-	cur = |e| Career.spine_at(e.model.career_spines, e.model.spine_idx)
+	cur = |e| Career.spine_at(e.model.career.spines, e.model.career.spine_idx)
 	keys = |e| List.map(Career.owned(e.model, GateKit.measure), |o| o.key)
 	none = List.keep_if(GateCareer.career_models, |e| (cur(e)).kind == Career.no_trend and ((cur(e)).fam == "WeightTraining" or (cur(e)).fam == "Yoga") and (Career.geom(e.model)).n >= 2)
 	runs = List.keep_if(GateCareer.career_models, |e| (cur(e)).kind == Career.no_trend and (cur(e)).fam == "Run" and (Career.geom(e.model)).n >= 2)
@@ -577,13 +580,13 @@ expect {
 # across the gap as the step the data would draw. A threshold measured
 # through the axis's last month is not stale.
 expect {
-	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
 	pages = List.keep_if(GateCareer.career_models, |e| ((Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power") or (Str.starts_with(e.name, "Rowing only career at ") and (cur(e.model)).kind == "pace")) and Career.p_done(Career.geom(e.model)))
 	stale = |m| {
 		n = List.len((cur(m)).rows)
-		{ ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i + 3 >= n) { ..r, spine_v: 0 } else r) }) }
+		{ ..m, career: { ..m.career, spines: List.map(m.career.spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i + 3 >= n) { ..r, spine_v: 0 } else r) }) } }
 	}
-	gapped = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i == 2) { ..r, spine_v: 0 } else r) }) }
+	gapped = |m| { ..m, career: { ..m.career, spines: List.map(m.career.spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i == 2) { ..r, spine_v: 0 } else r) }) } }
 	keys = |m| List.map(Career.owned(m, GateKit.measure), |o| o.key)
 	stale_ok = |m| {
 		g = Career.geom(m)
@@ -620,9 +623,9 @@ expect Career.stale_note("Ride", "power", "2026-03") == "no hard 20-minute ride 
 # draws no fitness line, states no peak or now anywhere on the page, and
 # says in the panel what would score it, in a page the gate passes
 expect {
-	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
 	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and Career.p_done(Career.geom(e.model)))
-	zero = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map(sp.rows, |r| { ..r, fit: 0 }) }) }
+	zero = |m| { ..m, career: { ..m.career, spines: List.map(m.career.spines, |sp| { ..sp, rows: List.map(sp.rows, |r| { ..r, fit: 0 }) }) } }
 	ok = |m| {
 		g = Career.geom(m)
 		keys = List.map(Career.owned(m, GateKit.measure), |o| o.key)
@@ -637,9 +640,9 @@ expect {
 # A history shorter than the eight-month axis stands in its middle: its
 # first and last months are as far from the plot's centre on either side
 expect {
-	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
 	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power")
-	short = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.take_last(sp.rows, 3) }) }
+	short = |m| { ..m, career: { ..m.career, spines: List.map(m.career.spines, |sp| { ..sp, rows: List.take_last(sp.rows, 3) }) } }
 	centred = |m| {
 		g = Career.geom(m)
 		mid = g.plot_l + g.plot_w / 2.0
@@ -651,9 +654,9 @@ expect {
 # A threshold that resumes after months with none marks the month it
 # resumes in with a dot, a new best or not
 expect {
-	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
 	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and Career.p_done(Career.geom(e.model)))
-	gapped = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i == 2) { ..r, spine_v: 0 } else if (i == 3) { ..r, spine_v: 1 } else r) }) }
+	gapped = |m| { ..m, career: { ..m.career, spines: List.map(m.career.spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i == 2) { ..r, spine_v: 0 } else if (i == 3) { ..r, spine_v: 1 } else r) }) } }
 	ok = |m| {
 		g = Career.geom(m)
 		p = { x: Career.xf(g, 3), y: Career.yf(g, 1) }
@@ -680,9 +683,9 @@ expect List.all(
 # label's box meets no segment of the threshold's steps, and the page
 # passes the gate
 expect {
-	cur = |m| Career.spine_at(m.career_spines, m.spine_idx)
+	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
 	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and Career.p_done(Career.geom(e.model)))
-	firstbest = |m| { ..m, career_spines: List.map(m.career_spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i < 3) { ..r, spine_v: 2470 } else if (i < 6) { ..r, spine_v: 2050 } else { ..r, spine_v: 2470 }) }) }
+	firstbest = |m| { ..m, career: { ..m.career, spines: List.map(m.career.spines, |sp| { ..sp, rows: List.map_with_index(sp.rows, |r, i| if (i < 3) { ..r, spine_v: 2470 } else if (i < 6) { ..r, spine_v: 2050 } else { ..r, spine_v: 2470 }) }) } }
 	ok = |m| {
 		g = Career.geom(m)
 		segs = Career.step_segs(g)
