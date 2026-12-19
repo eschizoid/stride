@@ -48,7 +48,7 @@
   means the session did more work above CP than the fit's W′ holds, so the fit does
   not describe it: say the fit is too small, never that the athlete dug past empty.
   `fit_status` other than `fitted` means no fit stood before it, and `no_hard_effort`
-  means the 90 days before held no hard effort to fit (`fit_reason`).
+  means the 90 days before held too few all-out efforts to fit (`fit_reason`).
 - **Against their own history:** `baselines` per metric (`ef`, `np`, `decoupling`) with
   `percentile`. High is good for `ef` and `np`, low for `decoupling`; weigh it by
   `sample_count`.

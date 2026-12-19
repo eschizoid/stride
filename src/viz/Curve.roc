@@ -529,7 +529,7 @@ Curve :: [].{
 			}
 		extra =
 			if (fit_usable_for(curve, info.fit) and info.thr_known and cp > 0 and !(List.is_empty(fits))) ["${named} ${v_text(curve, units, cp)}, from ${bests_named(fits)}"]
-			else if (info.easy_only and used and !(List.is_empty(fits))) ["no ${named} yet: too few of ${bests_named(fits)} of the ${now_name(days)} came from a hard effort. A 3-minute and a 12-minute all-out effort in one ${effort_noun(curve)} would set it"]
+			else if (info.easy_only and used and !(List.is_empty(fits))) ["no ${named} yet: too few of ${bests_named(fits)} of the ${now_name(days)} were all-out efforts. A 3-minute and a 12-minute all-out effort in one ${effort_noun(curve)} would set it"]
 			else []
 		{
 			status: BestsNote.raised(head.status),
@@ -1882,7 +1882,7 @@ expect {
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
 	easy = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.True, span_note: "", other_place: 0 }
-	(Curve.note_of("Ride", Metric, 90, easy, ride_bests)).bullets == ["Ride 20 minutes hard twice within 60 days to set one.", "No critical power yet: too few of your 5, 10 and 20-minute bests of the last 90 days came from a hard effort. A 3-minute and a 12-minute all-out effort in one ride would set it."]
+	(Curve.note_of("Ride", Metric, 90, easy, ride_bests)).bullets == ["Ride 20 minutes hard twice within 60 days to set one.", "No critical power yet: too few of your 5, 10 and 20-minute bests of the last 90 days were all-out efforts. A 3-minute and a 12-minute all-out effort in one ride would set it."]
 		and (Curve.note_of("Ride", Metric, 90, { ..easy, easy_only: Bool.False, span_note: "", other_place: 0 }, ride_bests)).bullets == ["Ride 20 minutes hard twice within 60 days to set one."]
 }
 
