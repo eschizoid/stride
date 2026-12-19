@@ -23,6 +23,7 @@ import Pane
 import Platform
 import Plan
 import Ramp
+import StateHealth
 import StateCoach
 import StateMap
 import StateSettings
@@ -430,10 +431,7 @@ Load :: [].{
 			career_spines: loaded.csp,
 			career_tests: loaded.ctm,
 			career_why: cwhy,
-			health: Unasked,
-			health_off: { thr: 0, easy: 0 },
-			health_due: Bool.False,
-			health_gen: 0,
+			health: StateHealth.initial,
 			career_sports: loaded.cs,
 			career_fam_months: loaded.cfm,
 			filled: loaded.fl,

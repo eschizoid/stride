@@ -72,7 +72,7 @@ Still :: [].{
 	still_settled : Ui.Model -> Bool
 	still_settled = |m| {
 		doctor = m.stride_dir == "" or (
-			match m.health {
+			match m.health.read {
 				Unasked => Bool.False
 				_ => Bool.True
 			}
@@ -104,8 +104,8 @@ expect {
 expect {
 	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), stride_dir: "/h/.stride", view: 0 }
 	s = { ..m, still: Bool.True }
-	Still.still_settled(m) and !(Still.still_settled(s)) and Still.still_settled({ ..s, health: Unread("slow") })
-		and !(Still.still_settled({ ..s, health: Unread("slow"), coach: { ..s.coach, link: Starting } }))
-		and !(Still.still_settled({ ..s, health: Unread("slow"), view: 12, map: { ..s.map, speed: Unbuilt }, tick: 9 }))
-		and Still.still_settled({ ..s, health: Unread("slow"), view: 12, map: { ..s.map, speed: Built({ tick: 3, longest: 60.0 }) }, tick: 9 })
+	Still.still_settled(m) and !(Still.still_settled(s)) and Still.still_settled({ ..s, health: { ..s.health, read: Unread("slow") } })
+		and !(Still.still_settled({ ..s, coach: { ..s.coach, link: Starting }, health: { ..s.health, read: Unread("slow") } }))
+		and !(Still.still_settled({ ..s, view: 12, map: { ..s.map, speed: Unbuilt }, tick: 9, health: { ..s.health, read: Unread("slow") } }))
+		and Still.still_settled({ ..s, view: 12, map: { ..s.map, speed: Built({ tick: 3, longest: 60.0 }) }, tick: 9, health: { ..s.health, read: Unread("slow") } })
 }

@@ -65,7 +65,7 @@ UpdateLists :: [].{
 		bests_off2 = if (model.view == 1 and wheel_by != 0 and Curve.wheels_card(curve_model, curve_measure, m0.x, m0.y)) Scroll.step(model.curve.bests_off, wheel_by, Curve.bests_last(curve_model, curve_measure)) else model.curve.bests_off
 		# on the health tab the list under the pointer scrolls, the thresholds
 		# list for a key (Health.scrolled)
-		health_off2 = if (model.view == Health.view) Health.scrolled({ ..model, win }, m0.x, m0.y, wheel_by, if (wheel_by != 0) 0 else scroll_by) else model.health_off
+		health_off2 = if (model.view == Health.view) Health.scrolled({ ..model, win }, m0.x, m0.y, wheel_by, if (wheel_by != 0) 0 else scroll_by) else model.health.off
 		# a click on a week's bar in either weeks mode picks it for both
 		week_cursor2 = if (Weeks.is_week(model.view) and d.mouse.is_button_pressed(Left) and m0.y > Weeks.chip_bottom) (Weeks.pick(model.week_cursor, Weeks.hovered_week({ ..model, mouse_x: m0.x, mouse_y: m0.y, win }))) else model.week_cursor
 		{ lifts_off2, last_off2, bests_off2, week_off2, health_off2, week_cursor2 }

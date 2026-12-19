@@ -663,7 +663,7 @@ Chrome :: [].{
 	# so where no health pill is drawn there is no dot.
 	health_dot : Ui.Model -> Try(Labels.Rect, [Clear])
 	health_dot = |model|
-		if Db.health_flagged(model.health) {
+		if Db.health_flagged(model.health.read) {
 			match List.find_first(pills(model.win.w, model.nav), |t| t.v == 14) {
 				Ok(t) => Ok(corner_dot(t.box))
 				Err(_) => Err(Clear)

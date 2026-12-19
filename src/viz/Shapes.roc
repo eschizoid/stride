@@ -43,6 +43,7 @@ import Settings
 import Strength
 import Theme
 import Trace
+import StateHealth
 import StateSettings
 import Ui
 import Zones
@@ -463,7 +464,7 @@ Shapes :: [].{
 
 	health_fixtures : List(Fixture)
 	health_fixtures = {
-		at = |name, sz, health, off, empty| { name: "${name} health at ${GateKit.size_name(sz)}", model: { ..GateKit.athlete_model(GateKit.first_athlete, sz), view: 14, health, health_off: off }, empty }
+		at = |name, sz, health, off, empty| { name: "${name} health at ${GateKit.size_name(sz)}", model: { ..GateKit.athlete_model(GateKit.first_athlete, sz), view: 14, health: { ..StateHealth.initial, read: health, off } }, empty }
 		top = { thr: 0, easy: 0 }
 		List.join(
 			List.map(
@@ -513,7 +514,7 @@ Shapes :: [].{
 		full = { values: settings_full, connected: Bool.True, utc_day: "2026-11-14", read: Bool.True }
 		at = |name, sz, settings, health, ui| {
 			base = GateKit.athlete_model(GateKit.first_athlete, sz)
-			{ name: "${name} settings at ${GateKit.size_name(sz)}", model: { ..base, view: Settings.view, health, now_secs: 1763103600, settings: { ..base.settings, stored: settings, ui: ui(base.tick) } }, empty: "" }
+			{ name: "${name} settings at ${GateKit.size_name(sz)}", model: { ..base, view: Settings.view, now_secs: 1763103600, settings: { ..base.settings, stored: settings, ui: ui(base.tick) }, health: { ..base.health, read: health } }, empty: "" }
 		}
 		plain = |_tick| StateSettings.no_set_ui
 		edited = |tick| { ..StateSettings.no_set_ui, sel: "age", edit: Typing({ key: "timezone", text: "America/New_Yo" }), outcomes: [{ key: "age", tried: "210", state: Refused("age takes whole years from 1 to 120 — got '210'") }, { key: "units", tried: "imperial", state: Saved({ was: "metric", now: "imperial", at: tick }) }, { key: "coach_agent", tried: "codex", state: Saving }] }
@@ -865,7 +866,7 @@ expect {
 		and List.all(
 			widest,
 			|f|
-				match f.model.health {
+				match f.model.health.read {
 					Read(d) => {
 						absent = List.keep_if((Health.area_of(d, "THRESHOLDS")).items, |i| !(Str.is_empty(i.reason_code)))
 						!(List.is_empty(absent))
@@ -883,9 +884,9 @@ expect {
 # with every area sound has none on any pill.
 expect {
 	set = List.keep_if(Shapes.health_fixtures, |f| Str.starts_with(f.name, "everything set health"))
-	flagged = List.keep_if(Shapes.health_fixtures, |f| Db.health_flagged(f.model.health))
+	flagged = List.keep_if(Shapes.health_fixtures, |f| Db.health_flagged(f.model.health.read))
 	!(List.is_empty(set)) and !(List.is_empty(flagged))
-		and List.all(set, |f| !(Shapes.dotted(f.model)) and !(Db.health_flagged(f.model.health)))
+		and List.all(set, |f| !(Shapes.dotted(f.model)) and !(Db.health_flagged(f.model.health.read)))
 		and List.all(flagged, |f| Shapes.dotted(f.model))
 }
 
@@ -899,14 +900,14 @@ expect {
 	narrow = List.keep_if(rich, |f| !(Health.wide(f.model.win.w)))
 	wide = List.keep_if(rich, |f| Health.wide(f.model.win.w))
 	parts = |f|
-		match f.model.health {
+		match f.model.health.read {
 			Read(d) => { cards: List.len(Health.cards(f.model, GateKit.measure, d)), lists: List.map(Health.lists(f.model, GateKit.measure, d), |l| List.len(l.blocks)) }
 			_ => { cards: 0, lists: [] }
 		}
 	tops = |f| List.map(List.take_first(Health.boxes(f.model, GateKit.measure), 2), |b| b.key)
 	!(List.is_empty(narrow)) and !(List.is_empty(wide)) and List.all(narrow, |f| GateKit.beside(f.model.win)) and List.all(wide, |f| !(GateKit.beside(f.model.win)))
 		and List.all(narrow, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 4] })
-		and List.all(List.keep_if(narrow, |f| f.model.health_off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
+		and List.all(List.keep_if(narrow, |f| f.model.health.off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
 		and List.all(wide, |f| parts(f) == { cards: 5, lists: [4, 4] })
 }
 
@@ -924,7 +925,7 @@ expect {
 		and List.all(
 			fs,
 			|f|
-				match f.model.health {
+				match f.model.health.read {
 					Read(d) => !(d.markers.durability.known) and !(Str.is_empty(d.markers.durability.reason)) and Str.contains(words(f), d.markers.durability.reason) and Str.contains(words(f), "not measured yet") and !(Str.contains(words(f), "heart-rate drift on"))
 					_ => Bool.False
 				},
@@ -940,12 +941,12 @@ expect {
 	at = |name| List.keep_if(Shapes.health_fixtures, |f| f.name == "${name} health at 2560x1440")
 	words = |f| Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " ")
 	first_mark = |f|
-		match f.model.health {
+		match f.model.health.read {
 			Read(d) => (List.first(Health.markers(d))) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }
 			_ => { label: "", value: "", color: Theme.ink, sub: "", next: "" }
 		}
 	last_mark = |f|
-		match f.model.health {
+		match f.model.health.read {
 			Read(d) => (List.last(Health.markers(d))) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }
 			_ => { label: "", value: "", color: Theme.ink, sub: "", next: "" }
 		}

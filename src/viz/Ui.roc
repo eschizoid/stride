@@ -6,6 +6,7 @@ import rr.Texture
 import Db
 import StateCoach
 import StateCurve
+import StateHealth
 import StateMap
 import StateSettings
 import StateTrace
@@ -188,14 +189,8 @@ Ui :: [].{
 		# the engine's reason each page's sport has no threshold and what sets
 		# one, "" for a page with a threshold (Db.load_career_why!)
 		career_why : List({ fam : Str, why : Str }),
-		# `stride doctor --json` as the health tab reads it (Db.load_health!),
-		# the first block each of its two lists draws (Scroll), whether a load
-		# has landed since doctor last ran, and the newest run, whose answer
-		# alone lands
-		health : Db.HealthRead,
-		health_off : { thr : U64, easy : U64 },
-		health_due : Bool,
-		health_gen : U64,
+		# the health tab (StateHealth)
+		health : StateHealth.State,
 		career_sports : List(Db.CareerSport),
 		# per-family monthly load and session count, so the career view can show
 		# what the SELECTED family did in each month rather than only the pooled

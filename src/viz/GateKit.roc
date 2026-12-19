@@ -8,6 +8,7 @@ import DisplayScale
 import Labels
 import Pane
 import Scene
+import StateHealth
 import StateCoach
 import StateMap
 import StateSettings
@@ -234,6 +235,10 @@ GateKit :: [].{
 	filled_of : Athlete -> List(Db.Filled)
 	filled_of = |a| List.join(List.map(a.sports, |s| List.concat(List.repeat({ sport: s.sport, day: "2026-11-10", scaled: False }, 104), List.repeat({ sport: s.sport, day: "2026-11-10", scaled: True }, 104))))
 
+	# the model with doctor's answer on the health tab
+	with_health : Ui.Model, Db.HealthRead -> Ui.Model
+	with_health = |m, read| { ..m, health: { ..m.health, read } }
+
 	# the model with the coach panel's flag set
 	coached : Ui.Model, Bool -> Ui.Model
 	coached = |m, on| { ..m, coach: { ..m.coach, on } }
@@ -349,10 +354,7 @@ GateKit :: [].{
 			career_spines: [],
 			career_tests: [],
 			career_why: [],
-			health: Unasked,
-			health_off: { thr: 0, easy: 0 },
-			health_due: Bool.False,
-			health_gen: 0,
+			health: StateHealth.initial,
 			career_sports: [],
 			career_fam_months: [],
 			filled: [],

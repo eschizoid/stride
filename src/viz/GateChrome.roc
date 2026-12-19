@@ -293,7 +293,7 @@ expect {
 	flips = List.join(List.map(List.keep_if(fine, |w| w > 400.0 and Chrome.stacked(w) != Chrome.stacked(w - 1.0)), |w| [w - 1.0, w]))
 	coarse = List.map_with_index(List.repeat({}, 21), |_u, i| 400.0 + 55.6 * U64.to_f32(i))
 	sweep = List.map(List.join([coarse, [599.0, 600.0, 979.0, 980.0], flips]), |w| { w, h: 600.0 })
-	model = |sz, coach, open| { ..GateKit.coached(GateKit.empty_model(sz), coach), health: flagged, pane: { ..Pane.closed, open } }
+	model = |sz, coach, open| { ..GateKit.with_health(GateKit.coached(GateKit.empty_model(sz), coach), flagged), pane: { ..Pane.closed, open } }
 	ours = |k| Str.ends_with(k.key, " pill") or k.key == "the health tab's dot"
 	ok = |m| {
 		tabs = Chrome.pills(m.win.w, m.nav)
@@ -314,7 +314,7 @@ expect {
 		List.map(tabs, |t| t.v) == Chrome.nav_views and on_row and apart and reach and dot and clear
 	}
 	no_tab = { ..model({ w: 980.0, h: 600.0 }, Bool.True, Bool.False), nav: List.keep_if((GateKit.empty_model({ w: 980.0, h: 600.0 })).nav, |nv| nv.v != 14) }
-	calm = { ..model({ w: 980.0, h: 600.0 }, Bool.True, Bool.False), health: Db.parse_health("") }
+	calm = GateKit.with_health(model({ w: 980.0, h: 600.0 }, Bool.True, Bool.False), Db.parse_health(""))
 	states = [{ coach: Bool.False, open: Bool.False }, { coach: Bool.True, open: Bool.False }, { coach: Bool.True, open: Bool.True }]
 	!(List.is_empty(flips))
 		and List.all(List.concat(GateKit.sizes, sweep), |sz| List.all(states, |st| ok(model(sz, st.coach, st.open))))
