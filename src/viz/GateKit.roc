@@ -8,6 +8,7 @@ import DisplayScale
 import Labels
 import Pane
 import Scene
+import StateCoach
 import StateMap
 import StateTrace
 import Theme
@@ -232,6 +233,10 @@ GateKit :: [].{
 	filled_of : Athlete -> List(Db.Filled)
 	filled_of = |a| List.join(List.map(a.sports, |s| List.concat(List.repeat({ sport: s.sport, day: "2026-11-10", scaled: False }, 104), List.repeat({ sport: s.sport, day: "2026-11-10", scaled: True }, 104))))
 
+	# the model with the coach panel's flag set
+	coached : Ui.Model, Bool -> Ui.Model
+	coached = |m, on| { ..m, coach: { ..m.coach, on } }
+
 	empty_model : { w : F32, h : F32 } -> Ui.Model
 	empty_model = |sz| {
 		p = Text.Prepared.stub
@@ -369,15 +374,10 @@ GateKit :: [].{
 			glow: Unbuilt,
 			glow_on: Bool.False,
 			map: { ..StateMap.initial, load: Loaded },
-			coach_on: beside(sz),
-			coach: Idle,
-			coach_who: "",
-			coach_began: Ran,
-			ctrl_tab: Bool.False,
+			coach: StateCoach.initial(beside(sz)),
 			pane: { ..Pane.closed, open: beside(sz) },
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
 			publish: { busy: Bool.False, err: "", landed: 0, fails: 0, due: 0 },
-			typing: Ui.no_typing,
 			full: sz,
 			shift: 0.0,
 			mouse_in: Bool.False,

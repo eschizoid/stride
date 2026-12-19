@@ -4,14 +4,12 @@ import rr.Shader
 import rr.Text
 import rr.Texture
 import Db
-import Agent
+import StateCoach
 import StateCurve
 import StateMap
 import StateTrace
 import Sync
 import Pane
-import Term
-import TermKeys
 
 Ui :: [].{
 	# one month as the career view draws it: screen position, and whether the
@@ -263,24 +261,8 @@ Ui :: [].{
 		cursor_ahead : U64,
 		# the map view (StateMap)
 		map : StateMap.State,
-		# the coach panel's flag, config coach_panel as the last load read
-		# it (core Bus.coach_key): off, the window draws as it would without
-		# the panel and never starts its terminal
-		coach_on : Bool,
-		# the coach's terminal (Term.Link), started the first time its view
-		# shows with the flag on, and carried across reloads
-		coach : Term.Link,
-		# what the coach's terminal runs, as its chip names it (Agent.name),
-		# "" until a start has answered
-		coach_who : Str,
-		# how the coach's last start began (Agent.Began), Ran until a start
-		# has answered
-		coach_began : Agent.Began,
-		# whether Control+Tab reaches the window (Platform.focus_chord), as
-		# the coach's start found its system; until a start has answered the
-		# hint lines name the click, the way between the coach and the views
-		# on every system
-		ctrl_tab : Bool,
+		# the coach panel (StateCoach)
+		coach : StateCoach.State,
 		# the coach panel beside the views (Pane): open or closed, the side
 		# with the keyboard, the split and the divider's drag
 		pane : Pane.State,
@@ -295,12 +277,6 @@ Ui :: [].{
 		# the whole window in logical units; win is the views' share of it,
 		# all of it while the panel is closed
 		full : { w : F32, h : F32 },
-		# the coach's keyboard on its way to the terminal (TermKeys): the key
-		# held for repeat, the bytes typed and not yet taken, the size the panel
-		# asks of the terminal and since when (Term.Want), where paste reads
-		# from (the launcher's paste file is a test's seam), and why the last
-		# input was lost, "" once input lands
-		typing : Typing,
 		# how far a stacked title row moves the views down (Chrome.stacked),
 		# 0 on a window wide enough for one title row
 		shift : F32,
@@ -324,15 +300,4 @@ Ui :: [].{
 
 	no_set_ui : SetUi
 	no_set_ui = { sel: "", edit: Idle, outcomes: [], off: 0, off2: 0 }
-
-	Typing : { held : TermKeys.Held, out : TermKeys.Out, want : Term.Want, paste_from : PasteFrom, err : Str }
-
-	# where paste reads: the clipboard, the text of the file the launcher
-	# named, or that file's name when it could not be read
-	PasteFrom : [Clipboard, Fixed(Str), Unreadable(Str)]
-
-	# nothing held, nothing on its way, no size asked for yet, paste from the
-	# clipboard and nothing lost
-	no_typing : Typing
-	no_typing = { held: Nothing, out: TermKeys.idle_out, want: { size: { cols: 0, rows: 0 }, at: 0 }, paste_from: Clipboard, err: "" }
 }

@@ -189,33 +189,34 @@ done
 # The coach terminal's modules (Term, TermGrid, TermKeys, TermView, Agent,
 # UpdateCoach) are the window's side of the protocol whose one source is
 # term/src/protocol.zig, plus the panel that draws and drives it and the
-# frame's input and update for both. Outside them, only main (the wiring), Ui
-# (the model, which holds the session) and the gate (Gate and its Gate<View>
-# modules, the expects) import them. Pane, the split between the views and
-# the coach, is the panel's door for the rest of the window: beside those,
-# Chrome (the header and hint line), DbState and Load (the stored split, and
-# the busy wait every connection opens with), and Map and UpdateMap (which
-# keep the routes off the panel and fit them again when it moves) import it,
-# and no other module does. Each named module must exist, so a rename cannot
-# leave the rule excusing nothing.
+# frame's input and update for both. Outside them, only main (the wiring),
+# StateCoach (the panel's state, which holds the session) and the gate (Gate
+# and its Gate<View> modules, the expects) import them. Pane, the split
+# between the views and the coach, is the panel's door for the rest of the
+# window: beside those, Ui (the model, which holds the split), Chrome (the
+# header and hint line), DbState and Load (the stored split, and the busy
+# wait every connection opens with), and Map and UpdateMap (which keep the
+# routes off the panel and fit them again when it moves) import it, and no
+# other module does. Each named module must exist, so a rename cannot leave
+# the rule excusing nothing.
 coach_inner="Term TermGrid TermKeys TermView Agent UpdateCoach"
 coach_all="$coach_inner Pane"
-for c in $coach_all main Ui Gate Chrome DbState Load Map UpdateMap; do
+for c in $coach_all main StateCoach Gate Ui Chrome DbState Load Map UpdateMap; do
   [ -f "src/viz/$c.roc" ] || { echo "layer-check: the coach rule names $c, which is not a viz module — update the rule in tools/layer-check.sh" >&2; fail=1; }
 done
 for f in src/viz/*.roc; do
   m=$(basename "$f" .roc)
-  case " $coach_all main Ui Gate " in *" $m "*) continue ;; esac
+  case " $coach_all main StateCoach Gate " in *" $m "*) continue ;; esac
   case "$m" in Gate[A-Z]*) continue ;; esac
   deps=$(scan "$f") || exit 1
   for dep in $deps; do
     case " $coach_inner " in
-      *" $dep "*) echo "layer-check: viz/$m imports $dep — only the coach's own modules, main, Ui and the gate (Gate, Gate<View>) may; a view reaches the coach through Pane" >&2; fail=1 ;;
+      *" $dep "*) echo "layer-check: viz/$m imports $dep — only the coach's own modules, main, StateCoach and the gate (Gate, Gate<View>) may; a view reaches the coach through Pane" >&2; fail=1 ;;
     esac
     if [ "$dep" = Pane ]; then
       case "$m" in
-        Chrome|DbState|Load|Map|UpdateMap) ;;
-        *) echo "layer-check: viz/$m imports Pane — only the coach's own modules, main, Ui, the gate (Gate, Gate<View>), Chrome, DbState, Load, Map and UpdateMap may" >&2; fail=1 ;;
+        Ui|Chrome|DbState|Load|Map|UpdateMap) ;;
+        *) echo "layer-check: viz/$m imports Pane — only the coach's own modules, main, StateCoach, the gate (Gate, Gate<View>), Ui, Chrome, DbState, Load, Map and UpdateMap may" >&2; fail=1 ;;
       esac
     fi
   done

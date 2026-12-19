@@ -23,6 +23,7 @@ import Pane
 import Platform
 import Plan
 import Ramp
+import StateCoach
 import StateMap
 import StateTrace
 import Table
@@ -448,15 +449,10 @@ Load :: [].{
 			last_directive: { id: -1.I64, refused: "", result: "" },
 			glow_on: Bool.False,
 			map: StateMap.initial,
-			coach_on: loaded.co,
-			coach: Idle,
-			coach_who: "",
-			coach_began: Ran,
-			ctrl_tab: Bool.False,
+			coach: StateCoach.initial(loaded.co),
 			pane: loaded.pn,
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
 			publish: { busy: Bool.False, err: loaded.pb, landed: 0, fails: 0, due: 0 },
-			typing: Ui.no_typing,
 			full: { w: initial_layout.w, h: initial_layout.h },
 			shift: 0.0,
 			settings: loaded.sn,

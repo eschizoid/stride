@@ -13,6 +13,7 @@ import Term
 import TermGrid
 import TermKeys
 import TermView
+import StateCoach
 import Ui
 
 UpdateCoach :: [].{
@@ -21,7 +22,7 @@ UpdateCoach :: [].{
 	# and clears the reason the last was lost; one that failed drops what
 	# was queued behind it but closes a paste it cut short
 	# (TermKeys.failed), and the panel's chip says which was lost and why.
-	typed_answer : Ui.Typing, Try({}, Str) -> Ui.Typing
+	typed_answer : StateCoach.Typing, Try({}, Str) -> StateCoach.Typing
 	typed_answer = |t, r|
 		match r {
 			Ok(_) => { ..t, out: { ..t.out, busy: Bool.False }, err: "" }
@@ -60,7 +61,7 @@ UpdateCoach :: [].{
 	# Where paste reads from, as the launcher's arguments say: the clipboard,
 	# or the paste file's text, read here at launch since a file may be read in
 	# init! and never in update!.
-	paste_from! : App.Io, List(Str) => Ui.PasteFrom
+	paste_from! : App.Io, List(Str) => StateCoach.PasteFrom
 	paste_from! = |io, args| {
 		file = paste_file_of(args)
 		if file == "" {
@@ -79,7 +80,7 @@ UpdateCoach :: [].{
 
 	# What paste sends: the clipboard's text, or the paste file's. Err says
 	# why there is nothing to paste.
-	paste_text! : App.Io, Ui.PasteFrom => Try(Str, Str)
+	paste_text! : App.Io, StateCoach.PasteFrom => Try(Str, Str)
 	paste_text! = |io, from|
 		match from {
 			Clipboard =>
@@ -122,10 +123,10 @@ UpdateCoach :: [].{
 		# views lay out in their share of it; a views share too narrow for one
 		# title row stacks it and moves the views down. The chip is hit where
 		# the last frame drew it.
-		chip_press = model.coach_on and d0.mouse.is_button_pressed(Left) and Chrome.on_coach_chip(model.win, DisplayScale.point(d0.mouse.position(), model.ui_scale))
-		pane_key = Pane.keyed(model.pane, { on: model.coach_on, ctrl, chip: chip_press }, dk)
-		pane_dir = if (directive.has_d and model.coach_on) Pane.directed(pane_key, coach_view(model.coach_on, directive.view), directive.pane) else pane_key
-		panel_on = model.coach_on and pane_dir.open
+		chip_press = model.coach.on and d0.mouse.is_button_pressed(Left) and Chrome.on_coach_chip(model.win, DisplayScale.point(d0.mouse.position(), model.ui_scale))
+		pane_key = Pane.keyed(model.pane, { on: model.coach.on, ctrl, chip: chip_press }, dk)
+		pane_dir = if (directive.has_d and model.coach.on) Pane.directed(pane_key, coach_view(model.coach.on, directive.view), directive.pane) else pane_key
+		panel_on = model.coach.on and pane_dir.open
 		at = Pane.layout(ui_percent, pane_dir.split, pixels)
 		scale = at.scale
 		raw = DisplayScale.point(d0.mouse.position(), scale)
@@ -154,7 +155,7 @@ UpdateCoach :: [].{
 		# directive or a double click, or the end of a drag. One save is in
 		# flight at a time, and a change made while one is waits for its
 		# answer and is saved then, so the last change is the one kept.
-		pane_changed = model.coach_on and model.stride_dir != "" and (pane2.open != model.pane.open or double or (model.pane.drag and !dragging))
+		pane_changed = model.coach.on and model.stride_dir != "" and (pane2.open != model.pane.open or double or (model.pane.drag and !dragging))
 		save_now = (pane_changed or model.pane_save.again) and !(model.pane_save.busy)
 		pane_save2 = Pane.saving(model.pane_save, pane_changed, save_now)
 		{ panel_on, raw, on_div, dragging, pane2, lay, full, shift, win, layout, d, pointer, seen, m0, save_now, pane_save2 }
@@ -165,7 +166,7 @@ UpdateCoach :: [].{
 	# the frames due to the helper, and whether a task is due to read its
 	# connection. The start, the read and the write are spawned by the
 	# caller; the paste is read here.
-	step! : { model : Ui.Model, model0 : Ui.Model, d0 : Devices.Snapshot, io : App.Io, panel_on : Bool, dragging : Bool, lay : Pane.Layout, raw : { x : F32, y : F32 }, now_ms : U64 } => { coach_size : Term.Size, coach_starts : Bool, typing_on : Bool, typed : TermKeys.Step, coach_read : Try(Term.Session, [NotReadable]), coach2 : Term.Link, sending : { send : List(U8), out : TermKeys.Out }, typing2 : Ui.Typing }
+	step! : { model : Ui.Model, model0 : Ui.Model, d0 : Devices.Snapshot, io : App.Io, panel_on : Bool, dragging : Bool, lay : Pane.Layout, raw : { x : F32, y : F32 }, now_ms : U64 } => { coach_size : Term.Size, coach_starts : Bool, typing_on : Bool, typed : TermKeys.Step, coach_read : Try(Term.Session, [NotReadable]), coach2 : Term.Link, sending : { send : List(U8), out : TermKeys.Out }, typing2 : StateCoach.Typing }
 	step! = |{ model, model0, d0, io, panel_on, dragging, lay, raw, now_ms }| {
 		# The coach terminal, only while the coach panel's flag is on: the panel
 		# starts it the first time it opens, and again when it opens on a
@@ -179,13 +180,13 @@ UpdateCoach :: [].{
 		# resizes the terminal when it stops.
 		coach_size = TermView.size_for(lay.coach, Scene.measure_of(model))
 		coach_starts = panel_on and model.stride_dir != "" and (
-			match model.coach {
+			match model.coach.link {
 				Idle => Bool.True
 				Gone(_) => !(model.pane.open)
 				_ => Bool.False
 			}
 		)
-		want2 = Term.wanted(model.typing.want, coach_size, now_ms)
+		want2 = Term.wanted(model.coach.typing.want, coach_size, now_ms)
 		# The coach's keyboard (TermKeys), while the coach has it, as the key
 		# gate judged it: this frame's keys and the held key's repeats, and on
 		# the paste chord the clipboard, queued behind what is still on its
@@ -193,13 +194,13 @@ UpdateCoach :: [].{
 		# while the terminal starts wait for it; a terminal that has stopped
 		# takes nothing, so what was queued for it is dropped. Shift with Page
 		# Up or Page Down pages the history while the screen keeps one.
-		typing_on = model.coach_on and Pane.coach_keys(model0.pane)
-		coach_grid = Term.grid_of(model.coach)
-		typed = if (typing_on) TermKeys.frame(d0, Term.modes(model.coach), Term.command_keys(model.coach), !(coach_grid.alternate), now_ms, model.typing.held) else { bytes: [], held: Nothing, paste: Bool.False, page: 0 }
+		typing_on = model.coach.on and Pane.coach_keys(model0.pane)
+		coach_grid = Term.grid_of(model.coach.link)
+		typed = if (typing_on) TermKeys.frame(d0, Term.modes(model.coach.link), Term.command_keys(model.coach.link), !(coach_grid.alternate), now_ms, model.coach.typing.held) else { bytes: [], held: Nothing, paste: Bool.False, page: 0 }
 		pasted =
-			if typed.paste and Term.session_of(model.coach).is_ok() {
-				match paste_text!(io, model.typing.paste_from) {
-					Ok(t) => Ok(TermKeys.paste_bytes(t, (Term.modes(model.coach)).bracketed))
+			if typed.paste and Term.session_of(model.coach.link).is_ok() {
+				match paste_text!(io, model.coach.typing.paste_from) {
+					Ok(t) => Ok(TermKeys.paste_bytes(t, (Term.modes(model.coach.link)).bracketed))
 					Err(why) => Err(why)
 				}
 			} else {
@@ -225,21 +226,21 @@ UpdateCoach :: [].{
 			}
 		to_program = !(List.is_empty(typed.bytes)) or typed.paste or !(List.is_empty(wheel_bytes))
 		coach_rows = wheel_rows + typed.page * U64.to_i64_wrap(coach_grid.rows)
-		coach_s = if (to_program) Term.to_bottom(model.coach) else Term.scrolled(model.coach, coach_rows)
+		coach_s = if (to_program) Term.to_bottom(model.coach.link) else Term.scrolled(model.coach.link, coach_rows)
 		out1 =
-			match model.coach {
+			match model.coach.link {
 				Gone(_) => TermKeys.idle_out
-				_ => { ..model.typing.out, queued: List.join([model.typing.out.queued, typed.bytes, pasted ?? [], wheel_bytes]) }
+				_ => { ..model.coach.typing.out, queued: List.join([model.coach.typing.out.queued, typed.bytes, pasted ?? [], wheel_bytes]) }
 			}
 		# One write is out at a time, so the helper reads the frames in the
 		# order they were made: when none is, this frame's write carries a
 		# resize that is due, a want that is due, and the next of the typed
 		# bytes, any of which may be absent.
-		live = Term.session_of(model.coach).is_ok()
+		live = Term.session_of(model.coach.link).is_ok()
 		free = live and !(out1.busy)
 		keys = if (live) TermKeys.next(out1) else { send: [], out: out1 }
 		resize = if (free) Term.resize_due(coach_s, want2, now_ms) else Err(NoResize)
-		want = if (free and model.coach_on) Term.pollable(coach_s) else Err(NotPollable)
+		want = if (free and model.coach.on) Term.pollable(coach_s) else Err(NotPollable)
 		send = List.join([
 			match resize {
 				Ok(size) => Term.resize_frame(size)
@@ -261,20 +262,20 @@ UpdateCoach :: [].{
 		sending = { send, out: if (List.is_empty(send)) keys.out else { ..keys.out, busy: Bool.True } }
 		typing_err = match pasted {
 			Err(why) => "nothing pasted: ${why}"
-			Ok(_) => model.typing.err
+			Ok(_) => model.coach.typing.err
 		}
-		typing2 = { ..model.typing, held: typed.held, out: sending.out, want: want2, err: typing_err }
+		typing2 = { ..model.coach.typing, held: typed.held, out: sending.out, want: want2, err: typing_err }
 		{ coach_size, coach_starts, typing_on, typed, coach_read, coach2, sending, typing2 }
 	}
 }
 
 expect {
-	t = { ..Ui.no_typing, out: { busy: Bool.True, queued: List.concat(['x'], TermKeys.paste_close), open: Bool.True } }
+	t = { ..StateCoach.no_typing, out: { busy: Bool.True, queued: List.concat(['x'], TermKeys.paste_close), open: Bool.True } }
 	cut = UpdateCoach.typed_answer(t, Err("gone"))
 	took = UpdateCoach.typed_answer({ ..cut, out: { ..cut.out, busy: Bool.True } }, Ok({}))
 	cut.out.queued == TermKeys.paste_close and cut.err == "a paste was cut short: gone" and !(cut.out.busy)
 		and took.err == "" and took.out.queued == TermKeys.paste_close and !(took.out.busy)
-		and (UpdateCoach.typed_answer({ ..Ui.no_typing, out: { busy: Bool.True, queued: ['l'], open: Bool.False } }, Err("gone"))).err == "typing was lost: gone"
+		and (UpdateCoach.typed_answer({ ..StateCoach.no_typing, out: { busy: Bool.True, queued: ['l'], open: Bool.False } }, Err("gone"))).err == "typing was lost: gone"
 }
 
 expect UpdateCoach.paste_file_of(["v", "/h/.stride", "/h", "--paste-file=paste.txt"]) == "paste.txt" and UpdateCoach.paste_file_of(["v", "/h/.stride", "/h"]) == "" and UpdateCoach.paste_file_of(["v", "/h/.stride", "/h", "paste.txt"]) == "" and UpdateCoach.paste_file_of(["v", "/h/.stride", "/h", "x--paste-file=y"]) == ""

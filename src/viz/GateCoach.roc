@@ -57,7 +57,7 @@ expect {
 											[Bool.True, Bool.False],
 											|chord| {
 												m0 = GateKit.empty_model(pw.views)
-												m = { ..m0, coach: st, coach_who: "claude code", ctrl_tab: chord, pane: { ..Pane.closed, open: Bool.True, focus: (if (focused) Coach else Views) }, typing: { ..m0.typing, err: why } }
+												m = { ..m0, pane: { ..Pane.closed, open: Bool.True, focus: (if (focused) Coach else Views) }, coach: { ..m0.coach, link: st, who: "claude code", ctrl_tab: chord, typing: { ..m0.coach.typing, err: why } } }
 												GateKit.check_words(TermView.owned(m, pw.coach, focused, GateKit.measure)) == [] and GateKit.check_words(TermView.owned(m, pw.coach, focused, GateKit.builtin_measure)) == []
 											},
 										),

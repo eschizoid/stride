@@ -1041,7 +1041,7 @@ Trace :: [].{
 		hint =
 			if List.is_empty(model.trace.ids) {
 				[fix(Chrome.hint(model, measure, Scene.prose(bare_hint_text, 13.0, ink_faint), 36.0), 36.0, win_h - 30.0, Left)]
-			} else if model.coach_on or measure(hint_for(offered(model)), 13.0, Prose) > panel.x + panel.w - 36.0 {
+			} else if model.coach.on or measure(hint_for(offered(model)), 13.0, Prose) > panel.x + panel.w - 36.0 {
 				[fix(Chrome.hint(model, measure, Scene.prose("${hint_for(offered(model))}   ${keys_text}", 13.0, ink_faint), 36.0), 36.0, win_h - 30.0, Left)]
 			} else {
 				[
