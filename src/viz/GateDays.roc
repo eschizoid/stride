@@ -98,19 +98,19 @@ GateDays :: [].{
 					List.map(
 						GateKit.sizes,
 						|sz| {
-							base = { ..GateKit.athlete_model(a, sz), view: 4, plan: plan_rows(a), plan_wx: plan_forecast, week_tss: { ..Db.no_week_load, this: 412, last: 1385, sessions: 6 }, bus_note: Note("11-12 08:14 plan / 30d"), plan_week: { done: 4, total: 6 } }
+							base = { ..GateKit.with_plan(GateKit.athlete_model(a, sz), |t| { ..t, rows: plan_rows(a), wx: plan_forecast, week_tss: { ..Db.no_week_load, this: 412, last: 1385, sessions: 6 }, week: { done: 4, total: 6 } }), view: 4, bus_note: Note("11-12 08:14 plan / 30d") }
 							[
 								{ name: "${a.name} week at ${GateKit.size_name(sz)}", model: base },
-								{ name: "${a.name} week scrolled with the quest complete at ${GateKit.size_name(sz)}", model: { ..Plan.at_row(base, 4), plan_week: { done: 6, total: 6 } } },
+								{ name: "${a.name} week scrolled with the quest complete at ${GateKit.size_name(sz)}", model: GateKit.with_plan(Plan.at_row(base, 4), |t| { ..t, week: { done: 6, total: 6 } }) },
 								{ name: "${a.name} week no coach has steered at ${GateKit.size_name(sz)}", model: { ..base, bus_note: NoDirective } },
-								{ name: "${a.name} week with a session unscored at ${GateKit.size_name(sz)}", model: { ..base, week_tss: { ..base.week_tss, unscored: 1 } } },
-								{ name: "${a.name} week with no session scored at ${GateKit.size_name(sz)}", model: { ..base, week_tss: { ..base.week_tss, this: 0, unscored: 6 } } },
+								{ name: "${a.name} week with a session unscored at ${GateKit.size_name(sz)}", model: { ..base, plan: { ..base.plan, week_tss: { ..base.plan.week_tss, unscored: 1 } } } },
+								{ name: "${a.name} week with no session scored at ${GateKit.size_name(sz)}", model: { ..base, plan: { ..base.plan, week_tss: { ..base.plan.week_tss, this: 0, unscored: 6 } } } },
 								{ name: "${a.name} week with the bus unreadable at ${GateKit.size_name(sz)}", model: { ..base, bus_note: Unreadable } },
-								{ name: "${a.name} week scrolled to today at ${GateKit.size_name(sz)}", model: Plan.at_row(base, List.count_if(base.plan, |p| p.past)) },
-								{ name: "${a.name} week with no weather place set at ${GateKit.size_name(sz)}", model: { ..base, plan_wx: { ..Db.no_forecast, today: "2026-11-12" } } },
-								{ name: "${a.name} week whose forecast could not be fetched at ${GateKit.size_name(sz)}", model: { ..base, plan_wx: { ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True, last_error: "HTTP 400: the place is outside every model" } } },
-								{ name: "${a.name} week whose forecast is for another place at ${GateKit.size_name(sz)}", model: { ..base, plan_wx: { ..plan_forecast, matches_config: Bool.False } } },
-								{ name: "${a.name} week whose forecast could not be read at ${GateKit.size_name(sz)}", model: Plan.at_row({ ..base, plan_wx: { ..plan_forecast, readable: Bool.False } }, List.count_if(base.plan, |p| p.past)) },
+								{ name: "${a.name} week scrolled to today at ${GateKit.size_name(sz)}", model: Plan.at_row(base, List.count_if(base.plan.rows, |p| p.past)) },
+								{ name: "${a.name} week with no weather place set at ${GateKit.size_name(sz)}", model: { ..base, plan: { ..base.plan, wx: { ..Db.no_forecast, today: "2026-11-12" } } } },
+								{ name: "${a.name} week whose forecast could not be fetched at ${GateKit.size_name(sz)}", model: { ..base, plan: { ..base.plan, wx: { ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True, last_error: "HTTP 400: the place is outside every model" } } } },
+								{ name: "${a.name} week whose forecast is for another place at ${GateKit.size_name(sz)}", model: { ..base, plan: { ..base.plan, wx: { ..plan_forecast, matches_config: Bool.False } } } },
+								{ name: "${a.name} week whose forecast could not be read at ${GateKit.size_name(sz)}", model: Plan.at_row({ ..base, plan: { ..base.plan, wx: { ..plan_forecast, readable: Bool.False } } }, List.count_if(base.plan.rows, |p| p.past)) },
 							]
 						},
 					),
@@ -184,12 +184,12 @@ GateDays :: [].{
 					List.map(
 						GateKit.sizes,
 						|sz| {
-							base = { ..GateKit.athlete_model(a, sz), view: 3, data: GateKit.board_series(k), days: GateKit.series_days, day_notes: GateKit.day_notes_of(a), table_head: List.map(Table.head_texts, |_t| Text.Prepared.stub) }
+							base = { ..GateKit.with_plan(GateKit.athlete_model(a, sz), |t| { ..t, table_head: List.map(Table.head_texts, |_t| Text.Prepared.stub) }), view: 3, data: GateKit.board_series(k), days: GateKit.series_days, day_notes: GateKit.day_notes_of(a) }
 							[
 								{ name: "${a.name} log at ${GateKit.size_name(sz)}", model: base },
 								{ name: "${a.name} log seeded at ${GateKit.size_name(sz)}", model: { ..base, seed: GateKit.young_seed } },
-								{ name: "${a.name} log scrolled with a day open at ${GateKit.size_name(sz)}", model: { ..base, cursor: 30, detail_day: "2026-10-13", detail: detail_lines(a) } },
-								{ name: "${a.name} log with a day loading at ${GateKit.size_name(sz)}", model: { ..base, detail_day: "2026-11-12", detail: [] } },
+								{ name: "${a.name} log scrolled with a day open at ${GateKit.size_name(sz)}", model: { ..base, cursor: 30, plan: { ..base.plan, detail_day: "2026-10-13", detail: detail_lines(a) } } },
+								{ name: "${a.name} log with a day loading at ${GateKit.size_name(sz)}", model: { ..base, plan: { ..base.plan, detail_day: "2026-11-12", detail: [] } } },
 							]
 						},
 					),
@@ -254,7 +254,7 @@ GateDays :: [].{
 							base = { ..GateKit.athlete_model(a, sz), view: 5, heat: year_days, day_notes: GateKit.day_notes_of(a) }
 							[
 								{ name: "${a.name} year at ${GateKit.size_name(sz)}", model: base },
-								{ name: "${a.name} year with event days at ${GateKit.size_name(sz)}", model: { ..base, heat_events: ["2026-06-27", "2026-11-08"] } },
+								{ name: "${a.name} year with event days at ${GateKit.size_name(sz)}", model: { ..base, plan: { ..base.plan, heat_events: ["2026-06-27", "2026-11-08"] } } },
 							]
 						},
 					),
@@ -325,7 +325,7 @@ expect Plan.cell({ ..GateDays.plan_forecast, readable: Bool.False }, Metric, "20
 # words are placed once, in both faces at every size. A reason a day has
 # of its own still shows on that day's row.
 expect {
-	at_today = |m| Plan.at_row(m, List.count_if(m.plan, |p| p.past))
+	at_today = |m| Plan.at_row(m, List.count_if(m.plan.rows, |p| p.past))
 	pick = |tag| List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, tag))
 	once = |e, words|
 		List.all(
@@ -350,11 +350,11 @@ expect {
 # the focus row names what today's card shows: the sky in a word and the
 # parts as drawn, or the words of a day without a forecast
 expect {
-	m = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), view: 4, plan: GateDays.plan_rows(GateKit.first_athlete), plan_wx: GateDays.plan_forecast }
+	m = { ..GateKit.with_plan(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, rows: GateDays.plan_rows(GateKit.first_athlete), wx: GateDays.plan_forecast }), view: 4 }
 	Plan.weather_focus(m) == "rain, 12° / 4° C, 60% rain, 25 km/h"
-		and Plan.weather_focus({ ..m, plan_wx: { ..GateDays.plan_forecast, readable: Bool.False } }) == "could not read the forecast - run stride sync"
-		and Plan.weather_focus({ ..m, plan_wx: { ..GateDays.plan_forecast, place_known: Bool.False } }) == "no weather place set"
-		and Plan.weather_focus({ ..m, plan_wx: Db.no_forecast }) == ""
+		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, readable: Bool.False } } }) == "could not read the forecast - run stride sync"
+		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, place_known: Bool.False } } }) == "no weather place set"
+		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: Db.no_forecast } }) == ""
 }
 
 # Today's card carries today's weather block on its head line, its icon
@@ -418,7 +418,7 @@ expect List.all(
 		m = e.model
 		icons = Plan.sky_marks(m, Plan.whole_rows(m))
 		card_icon = List.keep_if(icons, |i| i.key == "today's weather icon")
-		row_icon = List.keep_if(icons, |i| i.key == "the ${m.plan_wx.today} weather icon")
+		row_icon = List.keep_if(icons, |i| i.key == "the ${m.plan.wx.today} weather icon")
 		same_icon = List.all(card_icon, |c| List.all(row_icon, |r| (c.box.x - r.box.x).abs() < 0.01)) and !(List.is_empty(card_icon)) and !(List.is_empty(row_icon))
 		aligned = |measure| {
 			placed = Plan.scene(m, measure)
@@ -431,7 +431,7 @@ expect List.all(
 				},
 			)
 		}
-		today_row = List.take_first(List.keep_if(Plan.whole_rows(m), |r| r.p.day == m.plan_wx.today), 1)
+		today_row = List.take_first(List.keep_if(Plan.whole_rows(m), |r| r.p.day == m.plan.wx.today), 1)
 		tops = |measure| {
 			placed = Plan.scene(m, measure)
 			temp = (List.first(Plan.card_lines(m))).map_ok(|l| l.text) ?? ""
@@ -544,7 +544,7 @@ expect {
 						left = ((List.get(Table.col_x, j)) ?? 0.0) - 1.0
 						right = left + 1.0 + Table.num_w
 						cells = List.keep_if(placed, |p| p.box.y >= Table.rows_top - 30.0 and p.box.x >= left and p.box.x + p.box.w <= right + 0.5 and p.box.x + p.box.w >= right - 30.0)
-						shown = left + 1.0 < Table.table_edge(m.win.w, m.detail_day) - 60.0
+						shown = left + 1.0 < Table.table_edge(m.win.w, m.plan.detail_day) - 60.0
 						!(shown) or (!(List.is_empty(cells)) and List.all(cells, |p| (p.box.x + p.box.w - right).abs() < 0.6))
 					},
 				)
@@ -555,7 +555,7 @@ expect {
 					_ => 0.0
 				}
 				fills = older == 0.0 or used + older > Table.rows_avail(m.win.h)
-				aligned and fills and (Table.rows_avail(m.win.h) - ((Marks.room(Table.card_box(m.win.w, m.win.h, m.detail_day))).y + (Marks.room(Table.card_box(m.win.w, m.win.h, m.detail_day))).h - Table.rows_top)).abs() < 0.01
+				aligned and fills and (Table.rows_avail(m.win.h) - ((Marks.room(Table.card_box(m.win.w, m.win.h, m.plan.detail_day))).y + (Marks.room(Table.card_box(m.win.w, m.win.h, m.plan.detail_day))).h - Table.rows_top)).abs() < 0.01
 			},
 		)
 	ok(GateKit.measure) and ok(GateKit.builtin_measure)
@@ -570,7 +570,7 @@ expect {
 			Shown(s) => s.temp
 			_ => ""
 		}
-	m = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), view: 4, plan: GateDays.plan_rows(GateKit.first_athlete), plan_wx: GateDays.plan_forecast }
+	m = { ..GateKit.with_plan(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, rows: GateDays.plan_rows(GateKit.first_athlete), wx: GateDays.plan_forecast }), view: 4 }
 	card = List.map(Plan.card_lines(m), |l| l.text)
 	temp(Metric, "2026-11-12") == "12° / 4° C"
 		and temp(Imperial, "2026-11-13") == "10° / -5° F"
@@ -610,7 +610,7 @@ expect List.all(
 # top, and the gate judges only the rows shown whole
 expect {
 	e = (List.first(List.keep_if(GateDays.plan_models, |x| Str.contains(x.name, "week at")))) ?? { name: "", model: GateKit.empty_model({ w: 1280.0, h: 800.0 }) }
-	m = { ..e.model, week_off: 9.0 }
+	m = { ..e.model, plan: { ..e.model.plan, week_off: 9.0 } }
 	s = Plan.shown_rows(m)
 	match List.first(s.rows) {
 		Ok(r) => !(r.whole) and r.top < s.at.top and List.len(Plan.whole_rows(m)) < List.len(s.rows)
@@ -635,11 +635,11 @@ expect Theme.scroll_step == Strength.row_h
 # under its cell, and the legend's swatch joins the grid's shapes; a year
 # with no event day draws neither.
 expect List.all(
-	List.keep_if(GateDays.heat_models, |e| !(List.is_empty(e.model.heat)) and !(List.is_empty(e.model.heat_events))),
+	List.keep_if(GateDays.heat_models, |e| !(List.is_empty(e.model.heat)) and !(List.is_empty(e.model.plan.heat_events))),
 	|e| {
 		lay = Heat.layout(e.model)
-		on = List.count_if(lay.cells, |c| List.contains(e.model.heat_events, c.h.day))
-		plain = { ..e.model, heat_events: [] }
+		on = List.count_if(lay.cells, |c| List.contains(e.model.plan.heat_events, c.h.day))
+		plain = { ..e.model, plan: { ..e.model.plan, heat_events: [] } }
 		on > 0 and List.len(Heat.shapes(e.model)) == List.len(Heat.shapes(plain)) + on + 1
 	},
 )

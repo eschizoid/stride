@@ -10,6 +10,7 @@ import StateCurve
 import StateHealth
 import StateLifts
 import StateMap
+import StatePlan
 import StateWeeks
 import StateSettings
 import StateTrace
@@ -49,9 +50,8 @@ Ui :: [].{
 		view : U8,
 		# the power view (StateCurve)
 		curve : StateCurve.State,
-		table_hint : Text.Prepared,
-		table_title : Text.Prepared,
-		table_head : List(Text.Prepared),
+		# the plan tab (StatePlan)
+		plan : StatePlan.State,
 		kpis : List({ v : Text.Prepared, cap : Text.Prepared, sel : U8 }),
 		ev_tile_name : List(Txt),
 		ev_tile_proj : List(Txt),
@@ -74,10 +74,6 @@ Ui :: [].{
 		units : [Metric, Imperial],
 		# the lifts view (StateLifts)
 		lifts : StateLifts.State,
-		# the plan ladder's offset in pixels (Scroll.px_step): its rows wrap to
-		# different heights, so it moves by pixels where the lifts list moves by
-		# rows
-		week_off : F32,
 		data : List(Db.Point),
 		days : List(Str),
 		day_notes : List({ day : Str, note : Str }),
@@ -165,21 +161,9 @@ Ui :: [].{
 		win : { w : F32, h : F32 },
 		ui_percent : I64,
 		ui_scale : F32,
-		detail_day : Str,
-		detail : List(Db.DayLine),
-		plan : List(Db.PlanRow),
-		week_tss : Db.WeekLoad,
-		plan_week : { done : I64, total : I64 },
-		# the stored forecast beside the plan (Db.load_forecast!)
-		plan_wx : Db.Forecast,
 		bus_note : Db.BusNote,
-		plan_title : Text.Prepared,
-		plan_hint : Text.Prepared,
 		nav : List({ p : Text.Prepared, v : U8 }),
 		heat : List(Db.HeatDay),
-		heat_events : List(Str),
-		heat_title : Text.Prepared,
-		heat_hint : Text.Prepared,
 		# the weeks tab (StateWeeks)
 		weeks : StateWeeks.State,
 		# the career view (StateCareer)

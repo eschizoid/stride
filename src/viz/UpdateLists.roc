@@ -57,7 +57,7 @@ UpdateLists :: [].{
 		last_off1 = model.lifts.last_off.min(lifts_ends.card)
 		lifts_off2 = if (model.view == 9 and scroll_by != 0 and !on_card) Scroll.step(lifts_off1, scroll_by, lifts_ends.lifts) else lifts_off1
 		last_off2 = if (on_card) Scroll.step(last_off1, wheel_by, lifts_ends.card) else last_off1
-		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.px_step(model.week_off, { notches: wheel_by, rows: if (wheel_by != 0) 0 else scroll_by }, lad.heights, lad.room) else Scroll.px_clamp(model.week_off, Scroll.px_last(lad.heights, lad.room))
+		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.px_step(model.plan.week_off, { notches: wheel_by, rows: if (wheel_by != 0) 0 else scroll_by }, lad.heights, lad.room) else Scroll.px_clamp(model.plan.week_off, Scroll.px_last(lad.heights, lad.room))
 		# on the power view a wheel over the bests card moves its rows while
 		# they outrun it (Curve.wheels_card), clamped to their last offset
 		curve_model = { ..model, win }

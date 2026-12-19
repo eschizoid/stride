@@ -206,7 +206,7 @@ Heat :: [].{
 	levels = List.map_with_index(Theme.volume_ramp, |_c, i| Chart.color(Volume(i)))
 
 	key_x : Ui.Model -> F32
-	key_x = |model| if (List.is_empty(model.heat_events)) key_left else key_left + 92.0
+	key_x = |model| if (List.is_empty(model.plan.heat_events)) key_left else key_left + 92.0
 
 	key_swatch : F32, F32, U64 -> Labels.Rect
 	key_swatch = |x, win_h, i| { x: x + 34.0 + U64.to_f32(i) * 13.0, y: key_y(win_h) + 1.0, w: 10.0, h: 10.0 }
@@ -333,7 +333,7 @@ Heat :: [].{
 		inner = Marks.room(card)
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, card)
 		# the title gives way where the chip row cannot hold it, as on a Narrow view
-		head = if (Days.title_x + measure(title_text, 15.0, Prose) <= panel.x + panel.w) [Scene.fixed(measure, Scene.prepared(model.heat_title, title_text, 15.0, Prose, ink_muted), { x: Days.title_x, y: 70.0, align: Left }, panel)] else []
+		head = if (Days.title_x + measure(title_text, 15.0, Prose) <= panel.x + panel.w) [Scene.fixed(measure, Scene.prepared(model.plan.heat_title, title_text, 15.0, Prose, ink_muted), { x: Days.title_x, y: 70.0, align: Left }, panel)] else []
 		lay = layout(model)
 		sz = lay.sz
 		grid =
@@ -359,9 +359,9 @@ Heat :: [].{
 				[fix(Scene.data("less", 11.0, ink_faint), kx, key_y(win_h), Left), fix(Scene.data("more", 11.0, ink_faint), kx + 37.0 + U64.to_f32(List.len(levels) + 1) * 13.0, key_y(win_h), Left)]
 			}
 		foot = List.join([
-			if (List.is_empty(model.heat_events)) [] else [fix(Scene.data("event day", 11.0, ink_faint), key_left + 16.0, key_y(win_h), Left)],
+			if (List.is_empty(model.plan.heat_events)) [] else [fix(Scene.data("event day", 11.0, ink_faint), key_left + 16.0, key_y(win_h), Left)],
 			key,
-			[Scene.fixed(measure, Chrome.hint(model, measure, Scene.prepared(model.heat_hint, hint_text, 13.0, Prose, ink_faint), heat_hint_x), { x: heat_hint_x, y: win_h - 30.0, align: Left }, panel)],
+			[Scene.fixed(measure, Chrome.hint(model, measure, Scene.prepared(model.plan.heat_hint, hint_text, 13.0, Prose, ink_faint), heat_hint_x), { x: heat_hint_x, y: win_h - 30.0, align: Left }, panel)],
 		])
 		List.join([head, grid, foot, Days.chip_texts(model, measure)])
 	}
@@ -377,7 +377,7 @@ Heat :: [].{
 			Days.chip_marks,
 			boxes(model),
 			if (List.is_empty(cells)) [] else List.append(List.map(bands_of(cells), |b| { key: if (b == 0) "the heat grid's upper band" else "the heat grid's lower band", box: grid_box(cells, lay.sz, b) }), { key: "the load key", box: key_box(model) }),
-			if (List.is_empty(model.heat_events)) [] else [{ key: "the event-day swatch", box: swatch(model.win.h) }],
+			if (List.is_empty(model.plan.heat_events)) [] else [{ key: "the event-day swatch", box: swatch(model.win.h) }],
 		])
 	}
 
@@ -392,10 +392,10 @@ Heat :: [].{
 		lay = layout(model)
 		side = lay.sz.cell
 		ring = Color.with_alpha(Theme.gold_c, Theme.a_ring)
-		rings = List.join(List.map(List.keep_if(lay.cells, |c| List.contains(model.heat_events, c.h.day)), |c| Marks.round({ x: c.x - 2.0, y: c.y - 2.0, w: side + 4.0, h: side + 4.0 }, Theme.ring_r, ring)))
+		rings = List.join(List.map(List.keep_if(lay.cells, |c| List.contains(model.plan.heat_events, c.h.day)), |c| Marks.round({ x: c.x - 2.0, y: c.y - 2.0, w: side + 4.0, h: side + 4.0 }, Theme.ring_r, ring)))
 		cells = List.join(List.map(lay.cells, |c| Marks.round({ x: c.x, y: c.y, w: side, h: side }, Theme.cell_r, shade(c.h.tss, lay.peak))))
 		keys = if (List.is_empty(lay.cells)) [] else List.join(List.map_with_index(List.prepend(levels, socket), |k, i| Marks.round(key_swatch(key_x(model), model.win.h, i), Theme.cell_r, k)))
-		legend = if (List.is_empty(model.heat_events)) [] else Marks.round(swatch(model.win.h), Theme.cell_r, ring)
+		legend = if (List.is_empty(model.plan.heat_events)) [] else Marks.round(swatch(model.win.h), Theme.cell_r, ring)
 		List.join([Marks.boxes(boxes(model)), rings, Marks.batched(List.join([cells, keys, legend]))])
 	}
 

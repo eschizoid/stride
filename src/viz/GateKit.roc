@@ -12,6 +12,7 @@ import StateHealth
 import StateCoach
 import StateLifts
 import StateMap
+import StatePlan
 import StateWeeks
 import StateSettings
 import StateTrace
@@ -241,6 +242,10 @@ GateKit :: [].{
 	with_health : Ui.Model, Db.HealthRead -> Ui.Model
 	with_health = |m, read| { ..m, health: { ..m.health, read } }
 
+	# the model with its plan tab state changed by `f`
+	with_plan : Ui.Model, (StatePlan.State -> StatePlan.State) -> Ui.Model
+	with_plan = |m, f| { ..m, plan: f(m.plan) }
+
 	# the model with its weeks tab state changed by `f`
 	with_weeks : Ui.Model, (StateWeeks.State -> StateWeeks.State) -> Ui.Model
 	with_weeks = |m, f| { ..m, weeks: f(m.weeks) }
@@ -287,9 +292,23 @@ GateKit :: [].{
 				info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 },
 				prs: [],
 			},
-			table_hint: p,
-			table_title: p,
-			table_head: [],
+			plan: {
+				table_hint: p,
+				table_title: p,
+				table_head: [],
+				week_off: 0.0,
+				detail_day: "",
+				detail: [],
+				rows: [],
+				week_tss: Db.no_week_load,
+				week: { done: 0, total: 0 },
+				wx: Db.no_forecast,
+				title: p,
+				hint: p,
+				heat_events: [],
+				heat_title: p,
+				heat_hint: p,
+			},
 			kpis: [],
 			ev_tile_name: [],
 			ev_tile_proj: [],
@@ -307,7 +326,6 @@ GateKit :: [].{
 				last_off: 0,
 				strength: Db.empty_strength_view,
 			},
-			week_off: 0.0,
 			data: [],
 			days: [],
 			day_notes: [],
@@ -346,20 +364,9 @@ GateKit :: [].{
 			win: sz,
 			ui_percent: DisplayScale.default_percent,
 			ui_scale: 1.0,
-			detail_day: "",
-			detail: [],
-			plan: [],
-			week_tss: Db.no_week_load,
-			plan_week: { done: 0, total: 0 },
-			plan_wx: Db.no_forecast,
 			bus_note: NoDirective,
-			plan_title: p,
-			plan_hint: p,
 			nav: List.map(Chrome.nav_views, |v| { p, v }),
 			heat: [],
-			heat_events: [],
-			heat_title: p,
-			heat_hint: p,
 			weeks: {
 				zones: [],
 				hr_zones: Unread,

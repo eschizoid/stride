@@ -298,7 +298,7 @@ Table :: [].{
 		title_cols = Wrap.cols_for(pw2 - 36.0, 7.8)
 		data_cols = Wrap.cols_for(pw2 - 36.0, 7.4)
 		blocks = List.map(
-			model.detail,
+			model.plan.detail,
 			|ln| {
 				lines = Wrap.fit(ln.title, title_cols, 2)
 				stats = Wrap.fit(ln.stats, data_cols, 2)
@@ -309,7 +309,7 @@ Table :: [].{
 		ph2 = 78.0 + List.fold(blocks, 0.0, |acc, b| acc + b.h)
 		room = model.win.h - 150.0 - 48.0 - 20.0
 		taken = List.fold(List.take_first(blocks, blocks_fit(List.map(blocks, |b| b.h), room)), { out: [], y: 148.0 }, |st, b| { out: List.append(st.out, { ln: b.ln, lines: b.lines, stats: b.stats, extra: b.extra, top: st.y }), y: st.y + b.h })
-		{ box: { x: px, y: 100.0, w: pw2, h: F32.min(ph2, model.win.h - 150.0) }, blocks: taken.out, hidden: List.len(model.detail) - List.len(taken.out), more_y: taken.y }
+		{ box: { x: px, y: 100.0, w: pw2, h: F32.min(ph2, model.win.h - 150.0) }, blocks: taken.out, hidden: List.len(model.plan.detail) - List.len(taken.out), more_y: taken.y }
 	}
 
 	# the height a block's numbers and physiology take past one line each
@@ -346,12 +346,12 @@ Table :: [].{
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		# master-detail: with the panel open, the whole table lives left of
 		# it - no element draws underneath the card
-		edge = table_edge(win_w, model.detail_day)
+		edge = table_edge(win_w, model.plan.detail_day)
 		# the arrow cursor scrolls the window back through the whole series:
 		# cursor N shows the page ending N days before the latest. A page
 		# over data always holds its newest row, so the indicator speaks only
 		# over data. It is the table's caption, on the card's first row.
-		card = card_box(win_w, win_h, model.detail_day)
+		card = card_box(win_w, win_h, model.plan.detail_day)
 		inner = Marks.room(card)
 		total = List.len(model.data)
 		page = page_for(model, model.cursor)
@@ -367,11 +367,11 @@ Table :: [].{
 			}
 		pos = if (pos_text == "") [] else [fix(Scene.data(Str.join_with(Wrap.fit(caption_text(pos_text, seed_text(model)), Wrap.cols_for(inner.w, 7.8), 1), ""), 13.0, ink_muted), inner.x, caption_y, Left, card)]
 		head = List.join([
-			[fix(Scene.prepared(model.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)],
+			[fix(Scene.prepared(model.plan.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)],
 			# the column headers head the rows, so with no row there are none and
 			# one line in the card says what fills the table
 			if (List.is_empty(model.data)) List.map_with_index(Wrap.to_width(empty_text(model), inner.w, |s| measure(s, 13.0, Data)), |ln, i| fix(Scene.data(ln, 13.0, ink_muted), inner.x, inner.y + U64.to_f32(i) * 17.0, Left, card)) else List.keep_oks(
-				List.map_with_index(List.map3(model.table_head, head_texts, col_x, |p, t, hx| { p, t, hx }), |h, j| { p: h.p, t: h.t, hx: h.hx, at: col_anchor(j) }),
+				List.map_with_index(List.map3(model.plan.table_head, head_texts, col_x, |p, t, hx| { p, t, hx }), |h, j| { p: h.p, t: h.t, hx: h.hx, at: col_anchor(j) }),
 				|h| if (h.hx < edge - 60.0) Ok(fix(Scene.prepared(h.p, h.t, 13.0, Prose, ink_faint), h.at.x, head_y, h.at.align, card)) else Err(Hidden),
 			),
 		])
@@ -386,19 +386,19 @@ Table :: [].{
 						List.keep_oks(List.map_with_index(List.map2(cells, col_x, |c, cx| { c, cx }), |e, j| { c: e.c, cx: e.cx, j }), |e| if (e.cx < edge - 60.0) Ok(fix(Scene.data(e.c, 13.0, if (e.j == 3) Theme.tsb_c else Theme.ink), (col_anchor(e.j)).x, row.top, (col_anchor(e.j)).align, card)) else Err(Hidden)),
 						# the session column: the day's names, wrapped through the
 						# shared rule, cut to the lines the row was sized for
-						List.map_with_index(note_lines_in(model.day_notes, day, win_w, model.detail_day), |ln, li| fix(Scene.data(ln, 13.0, ink_muted), session_x, row.top + U64.to_f32(li) * line_h, Left, card)),
+						List.map_with_index(note_lines_in(model.day_notes, day, win_w, model.plan.detail_day), |ln, li| fix(Scene.data(ln, 13.0, ink_muted), session_x, row.top + U64.to_f32(li) * line_h, Left, card)),
 					)
 				},
 			),
 		)
 		detail =
-			if model.detail_day != "" {
+			if model.plan.detail_day != "" {
 				d = detail_geom(model)
 				x = d.box.x + 18.0
 				in_card = |it, y| fix(it, x, y, Left, d.box)
 				List.join([
-					[in_card(Scene.data(model.detail_day, 15.0, Theme.ink), 116.0)],
-					if (List.is_empty(model.detail)) [in_card(Scene.data("loading...", 12.0, ink_muted), 148.0)] else [],
+					[in_card(Scene.data(model.plan.detail_day, 15.0, Theme.ink), 116.0)],
+					if (List.is_empty(model.plan.detail)) [in_card(Scene.data("loading...", 12.0, ink_muted), 148.0)] else [],
 					List.join(
 						List.map(
 							d.blocks,
@@ -413,7 +413,7 @@ Table :: [].{
 			} else {
 				[]
 			}
-		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.table_hint, hint_text, 13.0, Prose, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel)]
+		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.plan.table_hint, hint_text, 13.0, Prose, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel)]
 		List.join([head, pos, rows, detail, foot, Days.chip_texts(model, measure)])
 	}
 
@@ -421,8 +421,8 @@ Table :: [].{
 	# gate judges: the table's, and beside it the open day's detail
 	boxes : Ui.Model -> List(Labels.Mark)
 	boxes = |model| {
-		table = Marks.figure("table", card_box(model.win.w, model.win.h, model.detail_day))
-		if (model.detail_day != "") [table, Marks.figure("detail", (detail_geom(model)).box)] else [table]
+		table = Marks.figure("table", card_box(model.win.w, model.win.h, model.plan.detail_day))
+		if (model.plan.detail_day != "") [table, Marks.figure("detail", (detail_geom(model)).box)] else [table]
 	}
 
 	# the shapes no text may cover but its own: the pills, the mode chips,
@@ -430,7 +430,7 @@ Table :: [].{
 	marks : Ui.Model -> List(Labels.Mark)
 	marks = |model| {
 		bars =
-			if model.detail_day != "" {
+			if model.plan.detail_day != "" {
 				d = detail_geom(model)
 				List.keep_oks(d.blocks, |b| if (List.fold(b.ln.zones, 0.I64, |a, z| a + z) > 0) Ok({ key: "the zone bar of '${b.ln.title}'", box: zone_bar(d, b) }) else Err(NoZones))
 			} else {
@@ -451,7 +451,7 @@ Table :: [].{
 	# zone time as a stack, easy on the left
 	shapes : Ui.Model -> List(Marks.Shape)
 	shapes = |model| {
-		edge = table_edge(model.win.w, model.detail_day)
+		edge = table_edge(model.win.w, model.plan.detail_day)
 		left = Theme.edge_l + Theme.card_pad
 		right = edge - Theme.card_pad
 		rows = List.join(
@@ -468,7 +468,7 @@ Table :: [].{
 			),
 		)
 		zone_stacks =
-			if model.detail_day != "" {
+			if model.plan.detail_day != "" {
 				d = detail_geom(model)
 				zones = |b| {
 					ztot = List.fold(b.ln.zones, 0, |a2, z| a2 + z)
