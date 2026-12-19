@@ -1,5 +1,6 @@
 import Health
 import Render
+import core.Sports
 
 # The human screens of the install's state: `doctor`'s areas, `viz` and
 # `viz tick`, and the `config` listing.
@@ -122,6 +123,26 @@ RenderDoctor :: [].{
 		"tick: request ${t.id.to_str()} ${t.status}${if (List.is_empty(parts)) "" else " (${Str.join_with(parts, ", ")})"}"
 	}
 
+	# `doctor`'s rung lines: each family scored on power or pace, with each
+	# other rung's load as a share of that load on the sessions carrying
+	# both, or how many carry both against the fewest a ratio is read from,
+	# and a sentence when no ratio can be read at all
+	rung_lines : Health.RungRatios -> List(Str)
+	rung_lines = |r| {
+		min = r.min_sessions.to_str()
+		name = |rung| if (rung == "heart_rate") "heart rate" else if (rung == "relative_effort") "relative effort" else "rating"
+		cell = |x| if (x.known) "${name(x.rung)} ${Render.fmt2(x.ratio)} (${x.sessions.to_str()} sessions)" else "${name(x.rung)} too few (${x.sessions.to_str()} of ${min})"
+		family = |f| "    ${Sports.plain_name(f.family)}, ${f.sessions.to_str()} scored on power or pace: ${Str.join_with(List.map(f.rungs, cell), " · ")}"
+		head = "  load from each other signal as a share of power or pace, on the sessions that carry both:"
+		if List.is_empty(r.families) {
+			[head, "    too few sessions carry two signals: none is scored on power or pace, and a ratio is read from ${min} in one sport"]
+		} else if r.known {
+			List.prepend(List.map(r.families, family), head)
+		} else {
+			List.join([[head], List.map(r.families, family), ["    too few sessions carry two signals: ${r.two_signal_sessions.to_str()} of the ${r.sessions.to_str()} scored on power or pace carry heart rate, relative effort or a rating, and a ratio is read from ${min} in one sport"]])
+		}
+	}
+
 	# `doctor`'s ride lines, its FTP and its critical power, for an athlete
 	# with a cycling session on record (`ride_cp.sessions`); an athlete who
 	# never rides gets neither, since a ride's FTP and fit say nothing of her
@@ -180,3 +201,19 @@ expect RenderDoctor.viz_sync_line({ state: "synced", new: 2, last_sync: "2026-12
 expect RenderDoctor.tick_line({ id: 7, status: "applied", view: 2, range: -1, trace_day: "2026-11-25", trace_id: -1, ghost_day: "", ghost_id: -1 }) == "tick: request 7 applied (view 2, trace 2026-11-25)"
 expect RenderDoctor.tick_line({ id: 8, status: "superseded", view: -1, range: -1, trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1 }) == "tick: request 8 superseded"
 expect RenderDoctor.viz_head({ protocol: 1, published: "2026-11-26 19:45:05", staleness: 600, fstale: 90 }) == "window protocol 1, published 2026-11-26 19:45:05; a request expires after 600s, the focus after 90s"
+
+# the rung lines read each family's ratios to two places with their session
+# counts, a rung under the minimum as too few, and say when no ratio can be
+# read: no session scored on power or pace, or none with two signals enough
+expect {
+	hr = { rung: "heart_rate", sessions: 58, known: Bool.True, ratio: 1.2249, load: 1224.9, reference_load: 1000.0, reason_code: "" }
+	rated = { rung: "rating", sessions: 4, known: Bool.False, ratio: 0.0, load: 0.0, reference_load: 0.0, reason_code: "too_few_sessions" }
+	lines = RenderDoctor.rung_lines({ min_sessions: 10, sessions: 60, two_signal_sessions: 58, known: Bool.True, families: [{ family: "Ride", sessions: 60, rungs: [hr, rated] }] })
+	lines == ["  load from each other signal as a share of power or pace, on the sessions that carry both:", "    cycling, 60 scored on power or pace: heart rate 1.22 (58 sessions) · rating too few (4 of 10)"]
+}
+expect RenderDoctor.rung_lines({ min_sessions: 10, sessions: 0, two_signal_sessions: 0, known: Bool.False, families: [] }) == ["  load from each other signal as a share of power or pace, on the sessions that carry both:", "    too few sessions carry two signals: none is scored on power or pace, and a ratio is read from 10 in one sport"]
+expect {
+	few = { rung: "heart_rate", sessions: 3, known: Bool.False, ratio: 0.0, load: 0.0, reference_load: 0.0, reason_code: "too_few_sessions" }
+	lines = RenderDoctor.rung_lines({ min_sessions: 10, sessions: 5, two_signal_sessions: 3, known: Bool.False, families: [{ family: "Run", sessions: 5, rungs: [few] }] })
+	List.last(lines) == Ok("    too few sessions carry two signals: 3 of the 5 scored on power or pace carry heart rate, relative effort or a rating, and a ratio is read from 10 in one sport")
+}

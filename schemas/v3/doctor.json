@@ -63,7 +63,8 @@
     "thresholds",
     "markers",
     "ride_cp",
-    "fitness_start"
+    "fitness_start",
+    "rung_ratios"
   ],
   "additionalKeys": false,
   "properties": {
@@ -1352,6 +1353,113 @@
         },
         "late_load": {
           "type": "number"
+        }
+      }
+    },
+    "rung_ratios": {
+      "type": "object",
+      "additionalKeys": false,
+      "description": "Each sport family's heart-rate, relative-effort and rating load against its power or pace load, on the sessions scored on power or pace (load_model rtss, power_stream, weighted_watts, avg_watts or erg_pace) over the whole history that carry the other signal too: the heart-rate load analyze stored beside the power or pace load, Strava's relative effort above zero, and the session-RPE load of the session's rating (hours x rating x 10). A ratio is the summed load on the other signal over the summed power or pace load of the same sessions, read only from min_sessions of them or more. A session filled from the athlete's median (load_model imputed) is scored on no signal, so it is never counted. This describes the load model; whether to scale a signal is not stride's call.",
+      "required": [
+        "min_sessions",
+        "sessions",
+        "two_signal_sessions",
+        "known",
+        "families"
+      ],
+      "properties": {
+        "min_sessions": {
+          "type": "integer",
+          "description": "The fewest sessions carrying both signals a ratio is read from."
+        },
+        "sessions": {
+          "type": "integer",
+          "description": "Sessions scored on power or pace, every family together."
+        },
+        "two_signal_sessions": {
+          "type": "integer",
+          "description": "Of those, the sessions carrying heart rate, relative effort or a rating too."
+        },
+        "known": {
+          "type": "boolean",
+          "description": "Whether any family has a ratio; false means too few sessions carry two signals."
+        },
+        "families": {
+          "type": "array",
+          "description": "Each family with a session scored on power or pace, most such sessions first; empty when none is.",
+          "items": {
+            "type": "object",
+            "additionalKeys": false,
+            "required": [
+              "family",
+              "sessions",
+              "rungs"
+            ],
+            "properties": {
+              "family": {
+                "type": "string",
+                "description": "The family head (Ride, Run, Rowing, Swim) or the sport type of a sport outside every family."
+              },
+              "sessions": {
+                "type": "integer",
+                "description": "The family's sessions scored on power or pace."
+              },
+              "rungs": {
+                "type": "array",
+                "description": "heart_rate, relative_effort and rating, in that order.",
+                "items": {
+                  "type": "object",
+                  "additionalKeys": false,
+                  "required": [
+                    "rung",
+                    "sessions",
+                    "known",
+                    "ratio",
+                    "load",
+                    "reference_load",
+                    "reason_code"
+                  ],
+                  "properties": {
+                    "rung": {
+                      "type": "string",
+                      "enum": [
+                        "heart_rate",
+                        "relative_effort",
+                        "rating"
+                      ]
+                    },
+                    "sessions": {
+                      "type": "integer",
+                      "description": "The family's sessions scored on power or pace that carry this signal."
+                    },
+                    "known": {
+                      "type": "boolean"
+                    },
+                    "ratio": {
+                      "type": "number",
+                      "description": "load over reference_load; 0 when known is false."
+                    },
+                    "load": {
+                      "type": "number",
+                      "description": "The signal's summed load on those sessions."
+                    },
+                    "reference_load": {
+                      "type": "number",
+                      "description": "Their summed power or pace load."
+                    },
+                    "reason_code": {
+                      "type": "string",
+                      "enum": [
+                        "",
+                        "too_few_sessions"
+                      ],
+                      "description": "too_few_sessions when fewer than min_sessions carry the signal; empty when known."
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }

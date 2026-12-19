@@ -260,8 +260,9 @@
 # The load model's histories are held to what stride reports of them, so a
 # change to the load model meets a check that names the history it moves:
 # two-signal to scoring each session on its power or pace with its heart
-# rate, relative effort and rating stored beside it, and to a block's zone
-# 5 seconds showing the heart rate's lag; ramp-low and ramp-high to which
+# rate, relative effort and rating stored beside it, to a block's zone 5
+# seconds showing the heart rate's lag, and to each of those signals' load
+# against power or pace as `doctor` reports it; ramp-low and ramp-high to which
 # weeks the window's ramp limit marks; odd-sports to the rung each sport
 # scores on, the unscored ones included, and to the 28 days' load coverage
 # reading whole beside its unscored sessions; and the lifter to her lifts'
@@ -2718,12 +2719,18 @@ $paced"
   # the first two of each sport on their heart rate before one has; a
   # twenty-minute block's heart rate reaches zone 5 only once it has closed
   # on the block's level, so every such session stores less than the block
-  # and no more than 90 s less in zone 5.
+  # and no more than 90 s less in zone 5. `doctor` reads each other signal's
+  # load against the power or pace load of the sessions carrying both, to
+  # two places: the heart rate's, the relative effort's and the rating's,
+  # rides then runs.
   if [ "$s" = two-signal ]; then
     signals="$(sqlite3 "$db" "SELECT group_concat(r, ', ') FROM (SELECT a.sport_type || ' ' || m.load_model || ' ' || COUNT(*) || '/' || SUM(a.avg_hr IS NOT NULL) || '/' || SUM(COALESCE(a.relative_effort, 0) > 0) || '/' || SUM(r.activity_id IS NOT NULL) AS r FROM activities a JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN ratings r ON r.activity_id = a.id GROUP BY a.sport_type, m.load_model ORDER BY a.sport_type, m.load_model)")"
     [ "$signals" = "Ride hr_zones 2/2/2/0, Ride power_stream 58/58/58/20, Run hr_zones 2/2/2/1, Run rtss 58/58/58/19" ] || fail "its sessions do not score on their power or pace with a heart rate, a relative effort and, on every third, a rating beside it (sport, load model, sessions/with heart rate/with relative effort/rated: $signals)"
     lag="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; SELECT COUNT(*) || '/' || COALESCE(SUM(m.z5_s < 1200 AND m.z5_s >= 1200 - 90), 0) FROM sess x JOIN h.activity_metrics m ON m.activity_id = x.id + (SELECT v FROM id_base) WHERE x.kind = 'hard' AND x.hard_s = 1200")"
     case "$lag" in 0/*) fail "it holds no twenty-minute block" ;; "${lag#*/}/${lag#*/}") ;; *) fail "a twenty-minute block's zone 5 seconds do not show its heart rate trailing it (blocks/within 90 s under the block: $lag)" ;; esac
+    run doctor --json > "$fx/doctor.json" 2> "$fx/doctor.log" || fail "stride doctor --json failed"
+    rungs="$(jq -r '[.data.rung_ratios.families[] | "\(.family) \(.sessions): " + ([.rungs[] | "\(.rung) \(.sessions) \(if .known then (.ratio * 100 | round / 100 | tostring) else .reason_code end)"] | join(", "))] | join("; ")' "$fx/doctor.json")"
+    [ "$rungs" = "Ride 58: heart_rate 58 1.22, relative_effort 58 1.4, rating 20 1.11; Run 58: heart_rate 58 1.01, relative_effort 58 1.16, rating 19 0.92" ] || fail "doctor does not read each signal's load against power or pace on the sessions carrying both as its sessions give it (family sessions: signal sessions ratio: $rungs)"
   fi
   # ramp-low and ramp-high: the weekly ramp, fitness at the end of a week
   # less fitness at the end of the week before, the rule of the
@@ -2821,6 +2828,11 @@ $unlike"
     run doctor --json > "$fx/doctor.json" 2> "$fx/doctor.log" || fail "stride doctor --json failed"
     share="$(jq -r '.data.markers.work_share | [.known, .sport, (.late_pct > .early_pct), (.late_longest_s > .early_longest_s)] | map(tostring) | join(",")' "$fx/doctor.json")"
     [ "$share" = "true,Run,true,true" ] || fail "doctor's work share does not show her runs' progress (known, sport, share grew, longest grew: $share)"
+    # with no hard session she has no threshold, so no session of hers scores
+    # on power or pace, and doctor reads no other signal against one: too
+    # few sessions carry two signals
+    rungs="$(jq -r '.data.rung_ratios | [.known, .sessions, (.families | length)] | map(tostring) | join(",")' "$fx/doctor.json")"
+    [ "$rungs" = "false,0,0" ] || fail "doctor reads a signal against power or pace for an athlete with no session scored on either (known, sessions, families: $rungs)"
     # her runs' 20-minute bests, read between her Smart recording's samples,
     # are judged by the heart rate held across them, and none is hard: doctor
     # says so, rather than that her pace is unreadable or, with her bests

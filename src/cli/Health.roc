@@ -1405,6 +1405,118 @@ Health :: [].{
 
 	efficiency_line_short : Efficiency -> Str
 	efficiency_line_short = |e| "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat since ${month_name(e.since)}"
+
+	# ── each load rung against power or pace ────────────────────────────
+	# A session scored on power or pace (Scoring.high_load_models) often
+	# carries other signals the ladder passed over: a heart rate, Strava's
+	# relative effort, a rating. Each rung's load on the same sessions,
+	# summed and divided by their power or pace load, says how that rung
+	# reads the athlete's effort against the measured one, the load it would
+	# give a session that carries only that signal. A ratio is read per sport
+	# family, from its sessions that carry both, and only from
+	# rung_min_sessions of them or more. A session filled from the athlete's
+	# median (Scoring.imputed_load_model) is scored on no signal, so it is
+	# never among them.
+
+	# One session scored on power or pace: its family, that load, and each
+	# other rung's load on it, Missing when the session does not carry the
+	# rung's signal: the heart-rate rung's load as analyze stored it, Strava's
+	# relative effort, and its rating's session-RPE load (Scoring.srpe_load).
+	RungSession : { family : Str, reference : F64, hr : Try(F64, [Missing]), relative_effort : Try(F64, [Missing]), rating : Try(F64, [Missing]) }
+
+	# One rung in one family: the sessions carrying both, their summed load on
+	# the rung and on power or pace, and the ratio of the two, `known` only
+	# from rung_min_sessions sessions or more (`reason_code`
+	# `too_few_sessions` otherwise, and the ratio 0).
+	RungRatio : { rung : Str, sessions : I64, known : Bool, ratio : F64, load : F64, reference_load : F64, reason_code : Str }
+
+	# A family's sessions scored on power or pace, and each rung against them.
+	RungFamily : { family : Str, sessions : I64, rungs : List(RungRatio) }
+
+	# Every family's rungs, with the sessions scored on power or pace, those
+	# of them carrying at least one other rung's signal, and whether any
+	# ratio is known; with none known, too few sessions carry two signals.
+	RungRatios : { min_sessions : I64, sessions : I64, two_signal_sessions : I64, known : Bool, families : List(RungFamily) }
+
+	# the fewest sessions carrying both signals a ratio is read from
+	rung_min_sessions : I64
+	rung_min_sessions = 10
+
+	rung_ratio : Str, List({ reference : F64, other : Try(F64, [Missing]) }) -> RungRatio
+	rung_ratio = |rung, pairs| {
+		both = List.keep_oks(pairs, |p| Try.map_ok(p.other, |o| { reference: p.reference, other: o }))
+		n = List.len(both).to_i64_wrap()
+		load = List.fold(both, 0.0, |s, p| s + p.other)
+		reference_load = List.fold(both, 0.0, |s, p| s + p.reference)
+		known = n >= rung_min_sessions and reference_load > 0.0
+		{ rung, sessions: n, known, ratio: if (known) load / reference_load else 0.0, load, reference_load, reason_code: if (known) "" else "too_few_sessions" }
+	}
+
+	rung_family : Str, List(RungSession) -> RungFamily
+	rung_family = |family, rows| {
+		of = |rung, pick| rung_ratio(rung, List.map(rows, |r| { reference: r.reference, other: pick(r) }))
+		{
+			family,
+			sessions: List.len(rows).to_i64_wrap(),
+			rungs: [of("heart_rate", |r| r.hr), of("relative_effort", |r| r.relative_effort), of("rating", |r| r.rating)],
+		}
+	}
+
+	# the families in the order of their sessions scored on power or pace,
+	# most first, a tie in the order the rows name them
+	rung_ratios : List(RungSession) -> RungRatios
+	rung_ratios = |rows| {
+		names = List.fold(rows, [], |acc, r| if (List.contains(acc, r.family)) acc else List.append(acc, r.family))
+		families = List.map_with_index(names, |f, i| { i, fam: rung_family(f, List.keep_if(rows, |r| r.family == f)) })
+		ordered = List.map(List.sort_with(families, |a, b| if (a.fam.sessions > b.fam.sessions) Before else if (a.fam.sessions < b.fam.sessions) After else if (a.i < b.i) Before else if (a.i > b.i) After else Same), |e| e.fam)
+		two = List.keep_if(rows, |r| r.hr.is_ok() or r.relative_effort.is_ok() or r.rating.is_ok())
+		{
+			min_sessions: rung_min_sessions,
+			sessions: List.len(rows).to_i64_wrap(),
+			two_signal_sessions: List.len(two).to_i64_wrap(),
+			known: List.any(ordered, |f| List.any(f.rungs, |r| r.known)),
+			families: ordered,
+		}
+	}
+}
+
+# ── each load rung against power or pace ─────────────────────────────
+rs : Str, F64, Try(F64, [Missing]), Try(F64, [Missing]), Try(F64, [Missing]) -> Health.RungSession
+rs = |family, reference, hr, relative_effort, rating| { family, reference, hr, relative_effort, rating }
+
+# a ratio is the rung's summed load over the summed power or pace load of
+# the sessions carrying both, read from rung_min_sessions of them; a
+# session without the rung's signal counts in neither sum
+expect {
+	rides = List.concat(List.repeat(rs("Ride", 100.0, Ok(120.0), Ok(140.0), Err(Missing)), 10), [rs("Ride", 50.0, Err(Missing), Err(Missing), Err(Missing))])
+	got = Health.rung_ratios(rides)
+	fam = List.first(got.families) ?? { family: "", sessions: 0, rungs: [] }
+	hr = List.first(fam.rungs) ?? { rung: "", sessions: 0, known: Bool.False, ratio: 0.0, load: 0.0, reference_load: 0.0, reason_code: "" }
+	got.sessions == 11 and got.two_signal_sessions == 10 and got.known and fam.family == "Ride" and fam.sessions == 11
+		and hr == { rung: "heart_rate", sessions: 10, known: Bool.True, ratio: 1.2, load: 1200.0, reference_load: 1000.0, reason_code: "" }
+		and List.map(fam.rungs, |r| r.rung) == ["heart_rate", "relative_effort", "rating"]
+		and List.map(fam.rungs, |r| r.known) == [Bool.True, Bool.True, Bool.False]
+}
+
+# fewer than rung_min_sessions sessions carrying both is no ratio, flagged
+# and never zeroed into a reading; no session at all is no family
+expect {
+	got = Health.rung_ratios(List.repeat(rs("Run", 80.0, Ok(90.0), Err(Missing), Ok(70.0)), 9))
+	rungs = List.join(List.map(got.families, |f| f.rungs))
+	!got.known and got.two_signal_sessions == 9 and List.all(rungs, |r| !r.known and r.ratio == 0.0 and r.reason_code == "too_few_sessions")
+		and List.map(rungs, |r| r.sessions) == [9, 0, 9]
+}
+expect {
+	got = Health.rung_ratios([])
+	!got.known and got.sessions == 0 and got.two_signal_sessions == 0 and List.is_empty(got.families) and got.min_sessions == 10
+}
+
+# families run from the most sessions scored on power or pace, a tie in the
+# order the rows name them
+expect {
+	row = |f| rs(f, 10.0, Ok(10.0), Err(Missing), Err(Missing))
+	got = Health.rung_ratios([row("Row"), row("Ride"), row("Run"), row("Run"), row("Ride")])
+	List.map(got.families, |f| f.family) == ["Ride", "Run", "Row"]
 }
 
 # ── the reasons, one per count shape ───────────────────────────────────
