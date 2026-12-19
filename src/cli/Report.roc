@@ -1645,25 +1645,48 @@ Report :: [].{
 		Output.out!(payload, |p| if (no_history) empty else RenderFitness.with_note(RenderFitness.load_screen(List.map(p, |r| { day: r.day, sessions: r.sessions, unscored: r.unscored_sessions, imputed: r.imputed_sessions, imputed_tss: r.imputed_tss, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb }), estimated_sports), note))
 	}
 
-	# Whether a session stands for a hard effort in a critical power or speed
-	# fit (Curves.fit_evidence_sql), over `m`, its activity_metrics row, and
-	# `t`, its threshold_tests row LEFT JOINed: ADR 0024's judgement of its
-	# best 20 minutes, or a marked test.
-	fit_hard_sql : Str
-	fit_hard_sql = "(m.best_20min_z4_s >= ${Thresholds.effort_hard_s.to_str()} OR t.activity_id IS NOT NULL)"
+	# The stored seconds of Z5 heart rate in the own window of a session's
+	# best at a 5- or 10-minute rung (Thresholds.all_out_seconds), by the
+	# signal the best was read on: best_300s_w_z5_s, best_600s_speed_z5_s.
+	all_out_column : U64, [Power, Speed] -> Str
+	all_out_column = |rung_s, signal| {
+		sig =
+			match signal {
+				Power => "w"
+				Speed => "speed"
+			}
+		"m.best_${rung_s.to_str()}s_${sig}_z5_s"
+	}
+
+	# Whether a session's best at one rung of a critical power or speed fit
+	# stands for an all-out effort, over `m`, its activity_metrics row, and
+	# `t`, its threshold_tests row LEFT JOINed. A marked test always does.
+	# Otherwise the 20-minute rung stands on ADR 0024's judgement of the
+	# session's best 20 minutes, and the 5- and 10-minute rungs each on the
+	# heart rate of the best's own window (Thresholds.all_out_line), so a
+	# hard threshold ride's own shorter stretches do not stand with it.
+	fit_hard_at_sql : U64, [Power, Speed] -> Str
+	fit_hard_at_sql = |rung_s, signal|
+		if rung_s >= 1200 {
+			"(m.best_20min_z4_s >= ${Thresholds.effort_hard_s.to_str()} OR t.activity_id IS NOT NULL)"
+		} else {
+			"(${all_out_column(rung_s, signal)} >= ${Thresholds.all_out_line(rung_s).to_str()} OR t.activity_id IS NOT NULL)"
+		}
 
 	# Whether one rung of a fit qualifies, inside an aggregate over sessions
 	# whose activity_metrics row is `m` and threshold_tests row `t` (LEFT
-	# JOINed): `carries` says the row holds a best at the rung.
-	fit_evidence_for : Str -> Str
-	fit_evidence_for = |carries| Curves.fit_evidence_sql(carries, fit_hard_sql)
+	# JOINed): `carries` says the row holds a best at the rung of `rung_s`
+	# seconds on `signal`.
+	fit_evidence_for : Str, U64, [Power, Speed] -> Str
+	fit_evidence_for = |carries, rung_s, signal| Curves.fit_evidence_sql(carries, fit_hard_at_sql(rung_s, signal))
 
 	# The athlete's CP/W' fit for ONE SPORT FAMILY as of a DATE, over the same
 	# 2-20 minute band power-curve fits and by the same rule (time to exhaustion
 	# and W' balance spend this model, so they must not fit a second,
-	# differently-shaped one): only rungs that stand on a hard effort or a
-	# marked test are fitted (Curves.gated_fit), the fit is kept only with a W'
-	# an athlete holds (core Fit), and `status` says why a fit is absent.
+	# differently-shaped one): only rungs whose bests stand for an all-out
+	# effort or a marked test (fit_hard_at_sql) are fitted (Curves.gated_fit),
+	# the fit is kept only with a W' an athlete holds (core Fit), and
+	# `status` says why a fit is absent.
 	# `points` counts the bests on record, `qualified` those that qualify, and
 	# `pts` keeps every best on record, for what a reader measures against the
 	# model.
@@ -1680,15 +1703,15 @@ Report :: [].{
 	# on the water is fitted from the water's bests and an erg row from the erg's.
 	cp_fit_as_of! = |path, family, on_date, days| {
 		pop = Sports.population_columns(Sports.power_population(family))
-		q = |col| "CASE WHEN ${fit_evidence_for("COALESCE(${col}, 0) > 0")} THEN 1 ELSE 0 END"
+		q = |col, rung_s| "CASE WHEN ${fit_evidence_for("COALESCE(${col}, 0) > 0", rung_s, Power)} THEN 1 ELSE 0 END"
 		row = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(COALESCE(MAX(m.best_300s_w), 0) AS REAL) AS d300,
 				\\       CAST(COALESCE(MAX(m.best_600s_w), 0) AS REAL) AS d600,
 				\\       CAST(COALESCE(MAX(m.best_20min_w), 0) AS REAL) AS d1200,
-				\\       ${q("m.best_300s_w")} AS q300,
-				\\       ${q("m.best_600s_w")} AS q600,
-				\\       ${q("m.best_20min_w")} AS q1200
+				\\       ${q("m.best_300s_w", 300)} AS q300,
+				\\       ${q("m.best_600s_w", 600)} AS q600,
+				\\       ${q("m.best_20min_w", 1200)} AS q1200
 				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
 				\\LEFT JOIN threshold_tests t ON t.activity_id = a.id
 				\\WHERE a.sport_family = :fam AND ${Sports.on_water_sql("a")} = :water

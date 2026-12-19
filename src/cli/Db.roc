@@ -694,7 +694,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 78
+	schema_version = 79
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -995,6 +995,16 @@ Db :: [].{
 		# v78: the other setting's threshold speed a session with none of its own
 		# setting was scored against (Analyze.cross_threshold_sql), 0 otherwise
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN pace_cross_used REAL")?
+		# v79: the seconds of each 5- and 10-minute power and speed best's own
+		# window whose heart rate sat above the Z4 ceiling
+		# (Thresholds.all_out_seconds), the evidence a critical power or speed
+		# fit admits those rungs on; NULL beside no best or with heart rate
+		# over less than half the window. Computed tier, filled when analyze
+		# rescores
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_300s_w_z5_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_600s_w_z5_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_300s_speed_z5_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_600s_speed_z5_s INTEGER")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten

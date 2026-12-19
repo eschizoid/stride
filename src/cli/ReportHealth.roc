@@ -1900,16 +1900,16 @@ ReportHealth :: [].{
 	# W' up. `power-curve` publishes it, and an erg's speed fit stands with it
 	# (pace_curve!), since an erg has one threshold (ADR 0003).
 	power_fit! = |path, cutoff, pf| {
-		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}")} THEN 1 ELSE 0 END"
+		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs.to_str()}", secs, Power)} THEN 1 ELSE 0 END"
 		r = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '5min' THEN a.watts END), 0) AS REAL) AS d300,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '10min' THEN a.watts END), 0) AS REAL) AS d600,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '20min' THEN a.watts END), 0) AS REAL) AS d1200,
-				\\  ${q("300")} AS q300,
-				\\  ${q("600")} AS q600,
-				\\  ${q("1200")} AS q1200
+				\\  ${q(300)} AS q300,
+				\\  ${q(600)} AS q600,
+				\\  ${q(1200)} AS q1200
 				\\FROM activity_power_ladder a
 				\\JOIN activity_metrics m ON m.activity_id = a.activity_id
 				\\LEFT JOIN threshold_tests t ON t.activity_id = a.activity_id
@@ -2162,7 +2162,7 @@ ReportHealth :: [].{
 	speed_ladder! = |path, today, sport, setting, days| {
 		sx = (pace_filters(sport, setting)).view
 		cutoff = Dates.days_to_date_str(today - (days).to_i64_wrap())
-		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}")} THEN 1 ELSE 0 END"
+		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs.to_str()}", secs, Speed)} THEN 1 ELSE 0 END"
 		r = Sql.query!({
 			path: Path.utf8(path),
 			query: \\-- the speed ladder (columns, 0-means-unrecorded) is the
@@ -2171,9 +2171,9 @@ ReportHealth :: [].{
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '5min' THEN a.speed END), 0) AS REAL) AS d300,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '10min' THEN a.speed END), 0) AS REAL) AS d600,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '20min' THEN a.speed END), 0) AS REAL) AS d1200,
-				\\  ${q("300")} AS q300,
-				\\  ${q("600")} AS q600,
-				\\  ${q("1200")} AS q1200
+				\\  ${q(300)} AS q300,
+				\\  ${q(600)} AS q600,
+				\\  ${q(1200)} AS q1200
 				\\FROM activity_pace_ladder a
 				\\JOIN activity_metrics m ON m.activity_id = a.activity_id
 				\\LEFT JOIN threshold_tests t ON t.activity_id = a.activity_id
