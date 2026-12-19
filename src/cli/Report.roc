@@ -136,8 +136,10 @@ Report :: [].{
 	# compared against start_local; ISO makes the lexical compare correct). The
 	# p_* sums are the activity_intensity view's easy, hard and total split over
 	# the activities it marks `polarized`: the same classes and the same
-	# population `summary`, `season`, `review` and the window read.
-	window_stats! : Str, Str, Str => Try({ p_easy : I64, p_hard : I64, p_total : I64, tss : F64, sessions : I64, unscored : I64 }, _)
+	# population `summary`, `season`, `review` and the window read. `imputed`
+	# counts the sessions the fill estimated (Scoring.fill_load) and
+	# `imputed_tss` the part of tss they carry.
+	window_stats! : Str, Str, Str => Try({ p_easy : I64, p_hard : I64, p_total : I64, tss : F64, sessions : I64, unscored : I64, imputed : I64, imputed_tss : F64 }, _)
 	window_stats! = |path, from_str, to_str|
 		Sql.query!({
 			path: Path.utf8(path),
@@ -145,7 +147,9 @@ Report :: [].{
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.hard_s ELSE 0 END),0) AS p_hard,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s + ai.moderate_s + ai.hard_s ELSE 0 END),0) AS p_total,
 				\\       CAST(COALESCE(SUM(m.tss),0) AS REAL) AS tss, COUNT(*) AS sessions,
-				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored
+				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored,
+				\\       COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 1 ELSE 0 END),0) AS imputed,
+				\\       CAST(COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN m.tss ELSE 0 END),0) AS REAL) AS imputed_tss
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
 				\\WHERE a.start_local >= :from AND a.start_local < :to
@@ -158,8 +162,26 @@ Report :: [].{
 				tss = Sql.f64("tss")(cols)(stmt)?
 				sessions = Sql.i64("sessions")(cols)(stmt)?
 				unscored = Sql.i64("unscored")(cols)(stmt)?
-				Ok({ p_easy, p_hard, p_total, tss, sessions, unscored })
+				imputed = Sql.i64("imputed")(cols)(stmt)?
+				imputed_tss = Sql.f64("imputed_tss")(cols)(stmt)?
+				Ok({ p_easy, p_hard, p_total, tss, sessions, unscored, imputed, imputed_tss })
 			},
+		})
+
+	# the sport families of the sessions the fill estimated
+	# (Scoring.fill_load) within a half-open [from, to) date window, which
+	# name what scores one of them (RenderActivity.estimated_lines)
+	imputed_sports! : Str, Str, Str => Try(List(Str), _)
+	imputed_sports! = |path, from_str, to_str|
+		Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT DISTINCT COALESCE(CAST(a.sport_family AS TEXT), '') AS fam
+				\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
+				\\WHERE m.load_model = :imputed AND a.start_local >= :from AND a.start_local < :to
+				\\ORDER BY fam
+			,
+			bindings: [{ name: ":imputed", value: String(Scoring.imputed_load_model) }, { name: ":from", value: String(from_str) }, { name: ":to", value: String(to_str) }],
+			rows: Sql.str("fam"),
 		})
 
 	# CTL as of a given day (most recent daily_load row on or before it); 0 if none
@@ -223,6 +245,10 @@ Report :: [].{
 						sessions: w.sessions,
 						# sessions whose load is no reading; tss sums the scored ones
 						unscored_sessions: w.unscored,
+						# the sessions the fill estimated (Scoring.fill_load) and the part
+						# of tss they carry
+						imputed_sessions: w.imputed,
+						imputed_tss: w.imputed_tss,
 						hard_min: Fmt.minutes(w.p_hard),
 						easy_pct: (Fmt.shares(w.p_easy, w.p_total - w.p_easy - w.p_hard, w.p_hard)).easy,
 						polarization_known: w.p_total > 0,
@@ -233,9 +259,10 @@ Report :: [].{
 					# screen while the seed moves the prior window's closing fitness
 					start = Analyze.load_start!(path)?
 					note = RenderFitness.seeded_note_on(start, anchor - days)
+					estimated_sports = imputed_sports!(path, pri_from, cur_to)?
 					Output.out!(
 						{ period, window_label: label, current: block(cur, cur_ctl), prior: block(pri, pri_ctl), fitness_start: start },
-						|p| RenderFitness.with_note(RenderActivity.compare_screen({ period: p.period, window_label: p.window_label, current: p.current, prior: p.prior }), note),
+						|p| RenderFitness.with_note(RenderActivity.compare_screen({ imputed_sports: estimated_sports, period: p.period, window_label: p.window_label, current: p.current, prior: p.prior }), note),
 					)
 				}
 			}
@@ -1543,11 +1570,14 @@ Report :: [].{
 		by_day = List.fold(Fitness.family_fitness(opening_of(start), loads, lo, hi), Dict.empty(), |acc, d| Dict.insert(acc, d.day, d.families))
 		# each day's sessions and those of them that carry no load, analyzed or
 		# not, so the table counts a day's sessions rather than its load and
-		# reads an unscored one as unscored, never as rest or a 0
+		# reads an unscored one as unscored, never as rest or a 0; and those the
+		# fill estimated (Scoring.fill_load) with the part of the load they carry
 		day_counts = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS day, COUNT(*) AS n,
-				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END), 0) AS u
+				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END), 0) AS u,
+				\\       COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 1 ELSE 0 END), 0) AS i,
+				\\       CAST(COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN m.tss ELSE 0 END), 0) AS REAL) AS it
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\GROUP BY day
 			,
@@ -1556,28 +1586,31 @@ Report :: [].{
 				day = Sql.str("day")(cols)(stmt)?
 				n = Sql.i64("n")(cols)(stmt)?
 				u = Sql.i64("u")(cols)(stmt)?
-				Ok({ day, n, u })
+				i = Sql.i64("i")(cols)(stmt)?
+				it = Sql.f64("it")(cols)(stmt)?
+				Ok({ day, n, u, i, it })
 			},
 		})?
-		by_count = List.fold(day_counts, Dict.empty(), |acc, r| Dict.insert(acc, r.day, { n: r.n, u: r.u }))
-		count_of = |day| Dict.get(by_count, day).ok_or({ n: 0, u: 0 })
+		by_count = List.fold(day_counts, Dict.empty(), |acc, r| Dict.insert(acc, r.day, { n: r.n, u: r.u, i: r.i, it: r.it }))
+		count_of = |day| Dict.get(by_count, day).ok_or({ n: 0, u: 0, i: 0, it: 0.0 })
 		# every row carries where the series started (ADR 0029), so a row whose
 		# fitness and fatigue hold a seed says so; the screen labels it under the
 		# table while the window reaches the seeded weeks
-		payload : List({ day : Str, sessions : I64, unscored_sessions : I64, tss : F64, ctl : F64, atl : F64, tsb : F64, fitness_start : Str, families : List({ family : Str, tss : F64, ctl : F64, atl : F64 }) })
+		payload : List({ day : Str, sessions : I64, unscored_sessions : I64, imputed_sessions : I64, imputed_tss : F64, tss : F64, ctl : F64, atl : F64, tsb : F64, fitness_start : Str, families : List({ family : Str, tss : F64, ctl : F64, atl : F64 }) })
 		payload = List.map2(
 			ordered,
 			Render.reverse_list(days_known),
-			|r, d| { day: r.day, sessions: (count_of(r.day)).n, unscored_sessions: (count_of(r.day)).u, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, fitness_start: start.start, families: Dict.get(by_day, d).ok_or([]) },
+			|r, d| { day: r.day, sessions: (count_of(r.day)).n, unscored_sessions: (count_of(r.day)).u, imputed_sessions: (count_of(r.day)).i, imputed_tss: (count_of(r.day)).it, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, fitness_start: start.start, families: Dict.get(by_day, d).ok_or([]) },
 		)
 		note = RenderFitness.seeded_note_on(start, lo)
+		estimated_sports = imputed_sports!(path, Dates.days_to_date_str(lo), Dates.days_to_date_str(hi + 1))?
 		# an empty series is a sentence rather than a header row: `analyze`
 		# builds daily_load from the activities on record, and with none on
 		# record the first run is what is missing. A zero-day window is empty
 		# by request, so it says nothing about what the history holds.
 		no_history = List.is_empty(payload) and days > 0
 		empty = if (no_history) empty_line!(path, "no load history yet — run `stride analyze` to score your activities")? else "-"
-		Output.out!(payload, |p| if (no_history) empty else RenderFitness.with_note(RenderFitness.load_screen(List.map(p, |r| { day: r.day, sessions: r.sessions, unscored: r.unscored_sessions, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb })), note))
+		Output.out!(payload, |p| if (no_history) empty else RenderFitness.with_note(RenderFitness.load_screen(List.map(p, |r| { day: r.day, sessions: r.sessions, unscored: r.unscored_sessions, imputed: r.imputed_sessions, imputed_tss: r.imputed_tss, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb }), estimated_sports), note))
 	}
 
 	# Whether a session stands for a hard effort in a critical power or speed

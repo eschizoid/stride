@@ -320,7 +320,7 @@ Shapes :: [].{
 			{
 				name: "new",
 				zones: List.map_with_index(zw, |w, i| if (i < 10) nothing(w) else w),
-				ramp: List.map_with_index(rw, |w, i| if (i < 10) { ..w, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0 } else if (i == 10) { ..w, ctl10: 40, ramp10: 40, ctl_start: 0.0 } else { ..w, tss: 0, sessions: 1 }),
+				ramp: List.map_with_index(rw, |w, i| if (i < 10) { ..w, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0, est: 0 } else if (i == 10) { ..w, ctl10: 40, ramp10: 40, ctl_start: 0.0 } else { ..w, tss: 0, sessions: 1 }),
 				empty6: "",
 				empty7: "",
 			},

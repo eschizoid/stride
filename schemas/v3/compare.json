@@ -21,7 +21,9 @@
         "polarization_known",
         "sessions",
         "tss",
-        "unscored_sessions"
+        "unscored_sessions",
+        "imputed_sessions",
+        "imputed_tss"
       ],
       "additionalKeys": false,
       "properties": {
@@ -51,6 +53,14 @@
         "unscored_sessions": {
           "type": "integer",
           "description": "Sessions in the window that carry no load (no metrics row, or load_model none). tss sums the scored sessions only, so while either window holds one the two totals are not compared."
+        },
+        "imputed_sessions": {
+          "type": "integer",
+          "description": "Sessions the fill scored (load_model imputed): no power, heart rate, rating or relative effort of their own, and for a swim or a run no threshold pace, so their load is the athlete's median load per hour for the sport over the 90 days before each, an estimate. A rating, or for a swim or a run a threshold pace, scores one from the session itself."
+        },
+        "imputed_tss": {
+          "type": "number",
+          "description": "The part of tss the imputed sessions carry, an estimate rather than a reading."
         }
       }
     },
@@ -106,7 +116,9 @@
         "polarization_known",
         "sessions",
         "tss",
-        "unscored_sessions"
+        "unscored_sessions",
+        "imputed_sessions",
+        "imputed_tss"
       ],
       "additionalKeys": false,
       "properties": {
@@ -136,6 +148,14 @@
         "unscored_sessions": {
           "type": "integer",
           "description": "Sessions in the window that carry no load (no metrics row, or load_model none). tss sums the scored sessions only, so while either window holds one the two totals are not compared."
+        },
+        "imputed_sessions": {
+          "type": "integer",
+          "description": "Sessions the fill scored (load_model imputed): no power, heart rate, rating or relative effort of their own, and for a swim or a run no threshold pace, so their load is the athlete's median load per hour for the sport over the 90 days before each, an estimate. A rating, or for a swim or a run a threshold pace, scores one from the session itself."
+        },
+        "imputed_tss": {
+          "type": "number",
+          "description": "The part of tss the imputed sessions carry, an estimate rather than a reading."
         }
       }
     },

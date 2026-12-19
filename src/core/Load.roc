@@ -311,6 +311,28 @@ Load :: [].{
 
 	expect form_now(-1.24) == "form -1.2 after today's training" and form_now(10.0) == "form 10.0 after today's training"
 
+	# ── how much of a load is estimated ─────────────────────────────────
+	# A session scored at the athlete's own median load per hour for its
+	# sport (load_model `imputed`) carries an estimate, not a reading. A
+	# total that holds such sessions says how much of it they carry, and
+	# from estimated_matters_pct of the total on it also names what scores
+	# one from the session itself. Every surface that prints a total
+	# decides by this one rule, the engine's and the window's alike.
+	estimated_matters_pct : I64
+	estimated_matters_pct = 20
+
+	# whether `estimated` load is enough of `total` to name the fix
+	estimated_matters : F64, F64 -> Bool
+	estimated_matters = |estimated, total| total > 0.0 and estimated > 0.0 and estimated * 100.0 >= total * estimated_matters_pct.to_f64()
+
+	# the whole percent of `total` that `estimated` is, rounded, 0 for no total
+	estimated_pct : F64, F64 -> I64
+	estimated_pct = |estimated, total| if (total <= 0.0) 0 else (estimated * 100.0 / total).round_to_i64_try().ok_or(0)
+
+	expect estimated_matters(20.0, 100.0) and estimated_matters(100.0, 100.0) and !(estimated_matters(19.9, 100.0))
+	expect !(estimated_matters(0.0, 100.0)) and !(estimated_matters(5.0, 0.0))
+	expect estimated_pct(42.0, 100.0) == 42 and estimated_pct(1.0, 3.0) == 33 and estimated_pct(5.0, 0.0) == 0
+
 	# A projected day's fitness and form, named by the date they are for, so
 	# two surfaces showing the same date show the same text.
 	projected_on : Str, F64, F64 -> Str

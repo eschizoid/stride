@@ -51,7 +51,11 @@ an estimate, once 5 measured sessions of its sport started in the 90 days before
 and with fewer it is unscored (`activity`'s `unscored_reason: too_few_measured`,
 counted by `doctor`'s `swims_without_css` and `runs_without_threshold`). Either way
 ask the athlete to rate it, `stride rate <id> <1-10>`, which scores it on
-session-RPE, or to set the threshold pace with a hard effort or a test.
+session-RPE, or to set the threshold pace with a hard effort or a test. `summary`, `review`,
+`load` and `compare` state the part of each total these sessions carry
+(`imputed_sessions` beside `imputed_tss`, or `imputed_load` in `review`); a total that
+is mostly estimate is the athlete's median, not a reading, so do not read a trend from
+it until ratings or a threshold pace replace the estimates.
 
 Where to read today's threshold: rides in `summary.ftp` (`estimated_ftp_w`, with
 `derived_ftp_w`, `best_20min_w_60d` and `source`); any power family in

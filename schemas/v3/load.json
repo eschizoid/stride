@@ -13,7 +13,9 @@
       "families",
       "sessions",
       "unscored_sessions",
-      "fitness_start"
+      "fitness_start",
+      "imputed_sessions",
+      "imputed_tss"
     ],
     "additionalKeys": false,
     "properties": {
@@ -77,6 +79,14 @@
           "zero_pending",
           "zero_unjudged"
         ]
+      },
+      "imputed_sessions": {
+        "type": "integer",
+        "description": "The day's sessions the fill scored (load_model imputed) at the athlete's median load per hour for the sport, with no power, heart rate, rating or relative effort of their own, an estimate; tss includes their load."
+      },
+      "imputed_tss": {
+        "type": "number",
+        "description": "The part of tss the imputed sessions carry, an estimate rather than a reading."
       }
     }
   }

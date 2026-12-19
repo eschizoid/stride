@@ -697,6 +697,34 @@ RenderActivity :: [].{
 		"estimated: no power, heart rate, rating or relative effort${if (paced) " and no threshold pace" else ""}, so its load is your median load per hour for ${Sports.plain_name(sport)} over the ${Scoring.fill_window_days.to_str()} days before it; ${imputed_fix(sport, id)}"
 	}
 
+	# What scores one of the sessions the fill estimated among `sports`
+	# (sport types or family heads) from the session itself: imputed_fix
+	# for a total that holds several, with a placeholder id
+	imputed_fix_any : List(Str) -> Str
+	imputed_fix_any = |sports| {
+		paced = Sports.pace_threshold_how(sports)
+		"a rating on Strava's save screen or `stride rate <id> <1-10>` scores one from your rating${if (Str.is_empty(paced)) "" else "; ${paced}"}"
+	}
+
+	# The lines a screen writes under totals that hold sessions the fill
+	# estimated: for each total, `of` naming it ("the week's 420 load"),
+	# how much of it those sessions carry and on how many, and, once that
+	# share matters for any of them (core Load.estimated_matters), what
+	# scores one from the session itself (imputed_fix_any over `sports`,
+	# the estimated sessions' sports). A total holding none is left out,
+	# and with none anywhere there are no lines.
+	estimated_lines : List({ estimated : F64, total : F64, sessions : I64, of : Str }), List(Str) -> List(Str)
+	estimated_lines = |totals, sports| {
+		held = List.keep_if(totals, |t| t.sessions > 0)
+		part = |t| "${Render.fmt0(t.estimated)} of ${t.of} (${Load.estimated_pct(t.estimated, t.total).to_str()}%) on ${t.sessions.to_str()} ${if (t.sessions == 1) "session" else "sessions"}"
+		if List.is_empty(held) {
+			[]
+		} else {
+			head = "estimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: ${Str.join_with(List.map(held, part), ", ")}"
+			if (List.any(held, |t| Load.estimated_matters(t.estimated, t.total))) [head, imputed_fix_any(sports)] else [head]
+		}
+	}
+
 	# ── compare command screen ──────────────────────────────────────────
 	# this rolling window vs the prior one, metric by metric, with a signed delta
 	# The compare verdict as a PURE producer, extracted so the boundary guard can
@@ -808,10 +836,25 @@ RenderActivity :: [].{
 		# takes whatever it is given; this caller hands it displayed values,
 		# and a caller passing raw deltas could print a verdict the table
 		# beside it does not show.
+		# each window's load the fill estimated, under the verdict, with what
+		# scores one once a window's share matters
+		estimated = Str.join_with(
+			List.map(
+				estimated_lines(
+					[
+						{ estimated: c.imputed_tss, total: c.tss, sessions: c.imputed_sessions, of: "the last ${lab}'s ${Render.fmt0(c.tss)} load" },
+						{ estimated: pr.imputed_tss, total: pr.tss, sessions: pr.imputed_sessions, of: "the prior ${lab}'s ${Render.fmt0(pr.tss)}" },
+					],
+					p.imputed_sports,
+				),
+				|l| "\n  ${l}",
+			),
+			"",
+		)
 		if unscored_any {
-			"${table}\n\n→ ${compare_verdict_unscored(pr.unscored_sessions, c.unscored_sessions, ctl_d, lab)}\n  an unscored session has no heart rate, rating or threshold to score it from; ${unscored_fix("", "<id>")} (`stride activities` shows its load as -)"
+			"${table}\n\n→ ${compare_verdict_unscored(pr.unscored_sessions, c.unscored_sessions, ctl_d, lab)}\n  an unscored session has no heart rate, rating or threshold to score it from; ${unscored_fix("", "<id>")} (`stride activities` shows its load as -)${estimated}"
 		} else {
-			"${table}\n\n→ ${compare_verdict(rf(pr.tss).to_f64(), rf(c.tss).to_f64(), ctl_d, lab)}"
+			"${table}\n\n→ ${compare_verdict(rf(pr.tss).to_f64(), rf(c.tss).to_f64(), ctl_d, lab)}${estimated}"
 		}
 	}
 }
@@ -932,9 +975,19 @@ expect {
 
 # compare table + verdict render; ramp shows in the load word
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64 }
-	s = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(227.0, 6.I64, 18.I64, 17.I64, 26.0), prior: w(193.0, 5.I64, 12.I64, 37.I64, 24.0) })
+	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 }
+	s = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(227.0, 6.I64, 18.I64, 17.I64, 26.0), prior: w(193.0, 5.I64, 12.I64, 37.I64, 24.0) })
 	Str.contains(s, "load") and Str.contains(s, "+34") and Str.contains(s, "ramping") and Str.contains(s, "building")
+		and !(Str.contains(s, "estimated"))
+}
+
+# a window whose load the fill partly estimated says how much under the
+# verdict, the other window too when it holds any, and the fix once a
+# window's share matters
+expect {
+	w = |tss, n, est| { tss, sessions: 4.I64, hard_min: 0.I64, easy_pct: 100.I64, ctl: 20.0, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: n, imputed_tss: est }
+	s = RenderActivity.compare_screen({ imputed_sports: ["Swim"], period: "week", window_label: "7d", current: w(120.0, 3.I64, 90.0), prior: w(100.0, 1.I64, 10.0) })
+	Str.contains(s, "\n  estimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 90 of the last 7d's 120 load (75%) on 3 sessions, 10 of the prior 7d's 100 (10%) on 1 session\n  a rating on Strava's save screen or `stride rate <id> <1-10>` scores one from your rating; for a swim, ")
 }
 
 # a session scored in TSS says TSS; a rated or relative-effort session says
@@ -956,8 +1009,8 @@ expect RenderActivity.session_load_text(0.0, "none") == "no usable data"
 # zero prior load must NOT read as "steady 0%" — it's a resumption. The
 # window total blends TSS with session-RPE load, so the screen names it load.
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64 }
-	s = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(200.0, 4.I64, 10.I64, 40.I64, 20.0), prior: w(0.0, 0.I64, 0.I64, 0.I64, 18.0) })
+	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 }
+	s = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(200.0, 4.I64, 10.I64, 40.I64, 20.0), prior: w(0.0, 0.I64, 0.I64, 0.I64, 18.0) })
 	Str.contains(s, "load resumed (200 load vs none the prior 7d)") and !(Str.contains(s, "steady")) and !(Str.contains(s, "TSS"))
 }
 
@@ -966,8 +1019,8 @@ expect {
 # delta -43.6 rounds to -44, which contradicts the subtraction every reader
 # performs on the printed cells
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64 }
-	s = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(232.8, 5.I64, 10.I64, 40.I64, 24.0), prior: w(276.4, 6.I64, 12.I64, 38.I64, 24.0) })
+	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 }
+	s = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(232.8, 5.I64, 10.I64, 40.I64, 24.0), prior: w(276.4, 6.I64, 12.I64, 38.I64, 24.0) })
 	Str.contains(s, "276") and Str.contains(s, "233") and Str.contains(s, "-43") and !(Str.contains(s, "-44"))
 }
 
@@ -980,8 +1033,8 @@ expect {
 # beside a suppressed cell hand the reader the suppressed values back by
 # subtraction (12 + 76 and 37 + 62 recover exactly what the "-" hid).
 expect {
-	w = |tss, sessions, hard, easy, ctl, zk| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: zk, unscored_sessions: 0.I64 }
-	s = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(200.0, 4.I64, 88.I64, 99.I64, 20.0, Bool.False), prior: w(193.0, 5.I64, 12.I64, 37.I64, 24.0, Bool.True) })
+	w = |tss, sessions, hard, easy, ctl, zk| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: zk, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 }
+	s = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(200.0, 4.I64, 88.I64, 99.I64, 20.0, Bool.False), prior: w(193.0, 5.I64, 12.I64, 37.I64, 24.0, Bool.True) })
 	Str.contains(s, "-") and Str.contains(s, "37") and Str.contains(s, "12") and !(Str.contains(s, "88")) and !(Str.contains(s, "99")) and !(Str.contains(s, "+76")) and !(Str.contains(s, "+62"))
 }
 
@@ -990,9 +1043,9 @@ expect {
 # holding, though the raw change of 0.54 is over the ±0.5 line; and a
 # printed +0.6 says building
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64 }
-	h = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.66) })
-	b = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.6) })
+	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 }
+	h = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.66) })
+	b = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.6) })
 	Str.contains(h, "23.7") and Str.contains(h, "24.2") and Str.contains(h, "+0.5") and Str.contains(h, "fitness holding") and !(Str.contains(h, "building"))
 		and Str.contains(b, "+0.6") and Str.contains(b, "fitness building")
 }
@@ -1001,8 +1054,8 @@ expect {
 # 0, so the verdict must say "vs none" — a percentage against a baseline the
 # table prints as none (250% here) would contradict the column it sits under
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64 }
-	s = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(1.4, 1.I64, 0.I64, 50.I64, 5.0), prior: w(0.4, 1.I64, 0.I64, 50.I64, 5.0) })
+	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 }
+	s = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(1.4, 1.I64, 0.I64, 50.I64, 5.0), prior: w(0.4, 1.I64, 0.I64, 50.I64, 5.0) })
 	Str.contains(s, "vs none") and !(Str.contains(s, "250"))
 }
 
@@ -1011,9 +1064,9 @@ expect {
 # names what scores it, and a week of unscored swims before a scored one
 # draws no "resumed"
 expect {
-	w = |tss, sessions, unscored| { tss, sessions, hard_min: 0.I64, easy_pct: 0.I64, ctl: 1.2, polarization_known: Bool.False, unscored_sessions: unscored }
-	lift = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(0.0, 1.I64, 1.I64), prior: w(55.0, 2.I64, 1.I64) })
-	swims = RenderActivity.compare_screen({ period: "week", window_label: "7d", current: w(18.0, 2.I64, 1.I64), prior: w(0.0, 3.I64, 3.I64) })
+	w = |tss, sessions, unscored| { tss, sessions, hard_min: 0.I64, easy_pct: 0.I64, ctl: 1.2, polarization_known: Bool.False, unscored_sessions: unscored, imputed_sessions: 0.I64, imputed_tss: 0.0 }
+	lift = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(0.0, 1.I64, 1.I64), prior: w(55.0, 2.I64, 1.I64) })
+	swims = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(18.0, 2.I64, 1.I64), prior: w(0.0, 3.I64, 3.I64) })
 	Str.contains(lift, "│ load          │ 55 + 1 unscored │ unscored │ -  ")
 		and Str.contains(lift, "→ load not compared: 1 session the prior 7d and 1 session the last 7d unscored · fitness holding")
 		and Str.contains(lift, "`stride rate <id> <1-10>`")
@@ -1049,6 +1102,18 @@ expect {
 		and Str.contains(swim, "`stride test 42 css`")
 		and Str.contains(RenderActivity.imputed_note("Run", "9"), "`stride test 9 5k`")
 		and walk == "estimated: no power, heart rate, rating or relative effort, so its load is your median load per hour for walking over the 90 days before it; a rating on Strava's save screen or `stride rate 7 <1-10>` scores it from your rating"
+}
+
+# totals holding estimated sessions say how much of each is estimated; the
+# fix follows only once one share reaches the rule's threshold, and names
+# a threshold pace only for the swims and runs among them; no estimated
+# session is no line
+expect {
+	small = RenderActivity.estimated_lines([{ estimated: 10.0, total: 200.0, sessions: 1, of: "the week's 200 load" }], ["Walk"])
+	big = RenderActivity.estimated_lines([{ estimated: 30.0, total: 100.0, sessions: 3, of: "the last 7d's 100 load" }, { estimated: 0.0, total: 90.0, sessions: 0, of: "the prior 7d's 90" }], ["Swim"])
+	small == ["estimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 10 of the week's 200 load (5%) on 1 session"]
+		and big == ["estimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 30 of the last 7d's 100 load (30%) on 3 sessions", "a rating on Strava's save screen or `stride rate <id> <1-10>` scores one from your rating; for a swim, a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one: `stride test <id> css`"]
+		and RenderActivity.estimated_lines([{ estimated: 0.0, total: 90.0, sessions: 0, of: "x" }], []) == []
 }
 
 # ── interval structure rendering ────────────────────────────────────

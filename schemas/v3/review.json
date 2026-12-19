@@ -401,7 +401,9 @@
         "planned_total",
         "sessions_planned",
         "sessions_priced",
-        "unscored_sessions"
+        "unscored_sessions",
+        "imputed_load",
+        "imputed_sessions"
       ],
       "properties": {
         "planned_total": {
@@ -421,6 +423,14 @@
         "unscored_sessions": {
           "type": "integer",
           "description": "The week's sessions that carry no load (no metrics row, or load_model none); actual_total sums the others."
+        },
+        "imputed_sessions": {
+          "type": "integer",
+          "description": "The week's sessions the fill scored (load_model imputed): no power, heart rate, rating or relative effort of their own, and for a swim or a run no threshold pace, so their load is the athlete's median load per hour for the sport over the 90 days before each, an estimate. A rating, or for a swim or a run a threshold pace, scores one from the session itself."
+        },
+        "imputed_load": {
+          "type": "number",
+          "description": "The part of actual_total the imputed sessions carry, an estimate rather than a reading."
         }
       }
     },
@@ -492,7 +502,9 @@
           "load",
           "moving_time",
           "sessions",
-          "unscored_sessions"
+          "unscored_sessions",
+          "imputed_load",
+          "imputed_sessions"
         ],
         "properties": {
           "family": {
@@ -515,6 +527,14 @@
           "unscored_sessions": {
             "type": "integer",
             "description": "The family's sessions in the week that carry no load; load sums the others."
+          },
+          "imputed_sessions": {
+            "type": "integer",
+            "description": "The family's sessions in the week the fill scored (load_model imputed) at the athlete's median for the sport, an estimate; load includes their load."
+          },
+          "imputed_load": {
+            "type": "number",
+            "description": "The part of load the imputed sessions carry."
           }
         }
       }

@@ -117,7 +117,11 @@ sources ("includes 47 sessions scored from your usual effort or ratings");
 with none, the row is not there. The career page's fitness panel and the
 weeks tab's load mode carry the same note, counting the page's family over
 its whole arc and every sport from the first drawn week on; on a narrow
-window the load mode writes it on the row under its key.
+window the load mode writes it on the row under its key. When the drawn
+weeks' load is enough of an estimate to matter (core `Load.estimated_matters`,
+the rule `review`, `load` and `compare` read), the load mode's note adds the
+share (`73% of this load is estimated; a rating on Strava scores a session
+from your effort`).
 When the engine seeded fitness and fatigue (ADR 0029), the same row labels
 the seed after that count, or alone ("fitness and fatigue start at 50.0 on
 2026-10-20, seeded from the history's first four weeks"), the start
@@ -307,7 +311,9 @@ the same way in either mode: the hours of every session in it, the easy
 share of its split and the hours its sessions carried no heart rate to
 split (`1.3 h, easy 100%, 0.8 h no heart rate`, or `1.4 h, no heart rate`
 for a week with none), its load beside the load that would hold fitness
-("340 holds fitness"), and the fitness it gained. In zones it is the header line under the chips,
+("340 holds fitness"), the part of it the engine estimated at the
+athlete's median for the sport when it holds any (`46 load, 30 of it
+estimated`), and the fitness it gained. In zones it is the header line under the chips,
 the headline with no week in focus; in load it ends on the chart card's
 key row, the parts that fit beside the key, and is empty with no week in
 focus.

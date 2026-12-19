@@ -516,6 +516,22 @@ expect {
 		and !(List.any(Ramp.owned(base, GateKit.measure), |o| Str.contains(o.key, "seeded")))
 }
 
+# The load mode's note states the share of the drawn weeks' load the
+# engine estimated at the athlete's median, with what scores such a
+# session, once that share matters (core Load.estimated_matters); below it,
+# and with none, the note says nothing of it.
+expect {
+	base = { ..GateKit.with_weeks(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, ramp: GateWeeks.ramp_weeks_of(0) }), view: 7 }
+	est_of = |share| { ..base, weeks: { ..base.weeks, ramp: List.map(base.weeks.ramp, |w| { ..w, est: w.tss * share // 100 }) } }
+	most = est_of(60)
+	Str.ends_with(Ramp.estimated_text(most), "% of this load is estimated; a rating on Strava scores a session from your effort")
+		and Str.contains(Ramp.note_text(most), "of this load is estimated")
+		and List.any(Ramp.owned(most, GateKit.measure), |o| Str.contains(o.key, "of this load is estimated"))
+		and Ramp.estimated_text(est_of(5)) == ""
+		and Ramp.estimated_text(base) == ""
+		and !(List.any(Ramp.owned(base, GateKit.measure), |o| Str.contains(o.key, "estimated")))
+}
+
 # The log labels a seeded start on its caption, after the page's position,
 # while the seed still moves the oldest row on the page: scrolled back into
 # the seeded days it says so, and on the newest page of an older history it
