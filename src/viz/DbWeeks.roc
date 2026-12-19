@@ -157,8 +157,11 @@ DbWeeks :: [].{
 	# level (core.Load.hold) off it. `sessions` counts the activities that
 	# started in the week, scored or not, so a week whose load is under one
 	# point reads unscored when it held a session and rest when it held none
-	# (core Load.day_load_text), never a measured-looking 0.
-	RampWeek : { wk : Str, days : I64, tss : I64, ctl10 : I64, ramp10 : I64, ctl_start : F64, sessions : I64 }
+	# (core Load.day_load_text), never a measured-looking 0. `est` is the
+	# part of the week's load, rounded, that its sessions scored at the
+	# athlete's own median for their sport carry (load_model `imputed`), an
+	# estimate the focus line and the note state (core Load.estimated_matters).
+	RampWeek : { wk : Str, days : I64, tss : I64, ctl10 : I64, ramp10 : I64, ctl_start : F64, sessions : I64, est : I64 }
 
 	# The CTL a week started from. The view's ramp is its end-of-week CTL less
 	# the previous week's, so the start is the end less the ramp; but a week
@@ -184,7 +187,7 @@ DbWeeks :: [].{
 
 	load_ramp_weeks! : Sqlite.Database => List(RampWeek)
 	load_ramp_weeks! = |db|
-		match db.query!("SELECT CAST(wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(wk) + 1)) AS INTEGER) AS dys, CAST(ROUND(tss) AS INTEGER) AS tss, CAST(ctl_end AS REAL) AS ce, CAST(ramp AS REAL) AS rp, CAST(wk <= COALESCE((SELECT MIN(day) FROM daily_load), '') AS INTEGER) AS pre, CAST(COALESCE((SELECT s.seed FROM load_start s WHERE s.first_day >= weekly_ramp.wk AND s.first_day < date(weekly_ramp.wk, '+7 days')), 0) AS REAL) AS s0, (SELECT COUNT(*) FROM activities a WHERE substr(CAST(a.start_local AS TEXT), 1, 10) >= weekly_ramp.wk AND substr(CAST(a.start_local AS TEXT), 1, 10) < date(weekly_ramp.wk, '+7 days')) AS ns FROM weekly_ramp ORDER BY wk ASC", []) {
+		match db.query!("SELECT CAST(wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(wk) + 1)) AS INTEGER) AS dys, CAST(ROUND(tss) AS INTEGER) AS tss, CAST(ctl_end AS REAL) AS ce, CAST(ramp AS REAL) AS rp, CAST(wk <= COALESCE((SELECT MIN(day) FROM daily_load), '') AS INTEGER) AS pre, CAST(COALESCE((SELECT s.seed FROM load_start s WHERE s.first_day >= weekly_ramp.wk AND s.first_day < date(weekly_ramp.wk, '+7 days')), 0) AS REAL) AS s0, (SELECT COUNT(*) FROM activities a WHERE substr(CAST(a.start_local AS TEXT), 1, 10) >= weekly_ramp.wk AND substr(CAST(a.start_local AS TEXT), 1, 10) < date(weekly_ramp.wk, '+7 days')) AS ns, CAST(ROUND(COALESCE((SELECT SUM(m.tss) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE m.load_model = 'imputed' AND substr(CAST(a.start_local AS TEXT), 1, 10) >= weekly_ramp.wk AND substr(CAST(a.start_local AS TEXT), 1, 10) < date(weekly_ramp.wk, '+7 days')), 0)) AS INTEGER) AS est FROM weekly_ramp ORDER BY wk ASC", []) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(
@@ -198,7 +201,8 @@ DbWeeks :: [].{
 						pre = r.i64("pre") ? |_| "bad"
 						s0 = r.f64("s0") ? |_| "bad"
 						ns = r.i64("ns") ? |_| "bad"
-						Ok({ wk, days: dy, tss: ts, ctl10: Fmt.tenths_of(ce), ramp10: ramp_tenths(pre != 0, ce, rp), ctl_start: week_start_ctl(pre != 0, ce, rp, s0), sessions: ns })
+						est = r.i64("est") ? |_| "bad"
+						Ok({ wk, days: dy, tss: ts, ctl10: Fmt.tenths_of(ce), ramp10: ramp_tenths(pre != 0, ce, rp), ctl_start: week_start_ctl(pre != 0, ce, rp, s0), sessions: ns, est })
 					},
 				)
 		}

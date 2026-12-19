@@ -108,12 +108,37 @@ RenderFitness :: [].{
 		else if (tss < 0.5) "unscored (${unscored_n.to_str()})"
 		else "${Render.fmt0(tss)} + ${unscored_n.to_str()} unscored"
 
+	# what a load cell adds when the fill estimated (Scoring.fill_load) some
+	# of its sessions: the part of the load they carry, "" with none
+	estimated_of : I64, F64 -> Str
+	estimated_of = |imputed_n, imputed_tss| if (imputed_n == 0) "" else ", ${Render.fmt0(imputed_tss)} of it estimated"
+
 	# ── load command screen ─────────────────────────────────────────────
 	# daily fitness table for short windows; Mon-aligned weekly rollup beyond 14 days.
 	# `sessions` counts the day's sessions and `unscored` those of them that
-	# carry no load, which a zero load cannot say (core Load.day_load_text)
-	load_screen : List({ day : Str, sessions : I64, unscored : I64, tss : F64, ctl : F64, atl : F64, tsb : F64 }) -> Str
-	load_screen = |ordered| {
+	# carry no load, which a zero load cannot say (core Load.day_load_text);
+	# `imputed` those the fill estimated and `imputed_tss` the load they
+	# carry, which each cell and the line under the table state, with what
+	# scores one among `imputed_sports` once their share matters
+	# (RenderActivity.estimated_lines)
+	load_screen : List({ day : Str, sessions : I64, unscored : I64, imputed : I64, imputed_tss : F64, tss : F64, ctl : F64, atl : F64, tsb : F64 }), List(Str) -> Str
+	load_screen = |ordered, imputed_sports| {
+		shown = List.fold(ordered, 0.0, |acc, d| acc + d.tss)
+		estimated = Str.join_with(
+			RenderActivity.estimated_lines(
+				[
+					{
+						estimated: List.fold(ordered, 0.0, |acc, d| acc + d.imputed_tss),
+						total: shown,
+						sessions: List.fold(ordered, 0, |acc, d| acc + d.imputed),
+						of: "the ${Render.fmt0(shown)} load shown",
+					},
+				],
+				imputed_sports,
+			),
+			"\n",
+		)
+		under = |table| if (Str.is_empty(estimated)) table else "${table}\n\n${estimated}"
 		verdict =
 			match List.last(ordered) {
 				Ok(today) => {
@@ -158,7 +183,7 @@ RenderFitness :: [].{
 			# the sessions of each week and those of them unscored, counted from
 			# the days, since a day's load cannot count them
 			week_of = |days| ((days + 3) // 7) * 7 - 3
-			counts = |ws| List.fold(List.keep_if(ordered, |d| week_of(Dates.date_str_to_days(d.day).ok_or(0)) == ws), { n: 0, u: 0 }, |acc, d| { n: acc.n + d.sessions, u: acc.u + d.unscored })
+			counts = |ws| List.fold(List.keep_if(ordered, |d| week_of(Dates.date_str_to_days(d.day).ok_or(0)) == ws), { n: 0, u: 0, i: 0, it: 0.0 }, |acc, d| { n: acc.n + d.sessions, u: acc.u + d.unscored, i: acc.i + d.imputed, it: acc.it + d.imputed_tss })
 			table = Render.render_table(
 				["week of", "sessions", "load", "fitness at end", "form at end"],
 				List.map(
@@ -166,7 +191,7 @@ RenderFitness :: [].{
 					|w| [
 						Dates.days_to_date_str(w.week_start),
 						I64.to_str(counts(w.week_start).n),
-						week_load_text(w.tss, counts(w.week_start).u),
+						"${week_load_text(w.tss, counts(w.week_start).u)}${estimated_of(counts(w.week_start).i, counts(w.week_start).it)}",
 						Load.reading(w.ctl_end),
 						Load.reading(w.tsb_end),
 					],
@@ -176,7 +201,7 @@ RenderFitness :: [].{
 				\\one row per Mon-Sun week — is fitness (ctl) climbing? is weekly load steady or ramping?
 				\\form at end is after the week's last day of training
 				\\(use `stride load 14` or fewer days for the daily view)
-			"${table}\n\n${verdict}\n\n${legend}"
+			"${under(table)}\n\n${verdict}\n\n${legend}"
 		} else {
 			table = Render.render_table(
 				["day", "load", "fitness (ctl)", "fatigue (atl)", "form (tsb)"],
@@ -184,7 +209,7 @@ RenderFitness :: [].{
 					ordered,
 					|d| [
 						d.day,
-						if (d.unscored > 0 and d.tss >= 0.5) "${Render.fmt0(d.tss)} + ${d.unscored.to_str()} unscored" else Load.day_load_text(d.tss, d.sessions > 0),
+						"${if (d.unscored > 0 and d.tss >= 0.5) "${Render.fmt0(d.tss)} + ${d.unscored.to_str()} unscored" else Load.day_load_text(d.tss, d.sessions > 0)}${estimated_of(d.imputed, d.imputed_tss)}",
 						Load.reading(d.ctl),
 						Load.reading(d.atl),
 						Load.reading(d.tsb),
@@ -197,7 +222,7 @@ RenderFitness :: [].{
 				\\fatigue (atl):  short-term tiredness, 7d avg — spikes after big days, fades with rest
 				\\form (tsb):     fitness - fatigue after the day's training — negative = fatigued,
 				\\                positive = fresh; a hard session drops it the same day
-			"${table}\n\n${verdict}\n\n${legend}"
+			"${under(table)}\n\n${verdict}\n\n${legend}"
 		}
 	}
 
@@ -921,8 +946,8 @@ expect {
 
 # short window: daily table, rest rows, verdict; long window: weekly rollup
 expect {
-	d = |day, tss| { day, sessions: 0, unscored: 0, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
-	s = RenderFitness.load_screen([d("2025-01-01", 50.0), d("2025-01-02", 0.0)])
+	d = |day, tss| { day, sessions: 0, unscored: 0, imputed: 0, imputed_tss: 0.0, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
+	s = RenderFitness.load_screen([d("2025-01-01", 50.0), d("2025-01-02", 0.0)], [])
 	# Both rows sit at tsb 5.0 (Fresh) on consecutive days, and the 2-row series is fully
 	# consumed by the streak — so this is the AtLeast path, and it must render the floor
 	# marker rather than a bare 2. Without asserting the clause at all, `band = ""` in
@@ -934,15 +959,15 @@ expect {
 # a zero-load day that held a session reads unscored in the load column,
 # and the day with none beside it still reads rest
 expect {
-	d = |day, n| { day, sessions: n, unscored: n, tss: 0.0, ctl: 10.0, atl: 5.0, tsb: 5.0 }
-	s = RenderFitness.load_screen([d("2025-01-01", 1), d("2025-01-02", 0)])
+	d = |day, n| { day, sessions: n, unscored: n, imputed: 0, imputed_tss: 0.0, tss: 0.0, ctl: 10.0, atl: 5.0, tsb: 5.0 }
+	s = RenderFitness.load_screen([d("2025-01-01", 1), d("2025-01-02", 0)], [])
 	Str.contains(s, "2025-01-01 │ unscored") and Str.contains(s, "2025-01-02 │ rest")
 }
 
 expect {
-	d = |day, tss| { day, sessions: 0, unscored: 0, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
+	d = |day, tss| { day, sessions: 0, unscored: 0, imputed: 0, imputed_tss: 0.0, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
 	many = Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, d(Dates.days_to_date_str(20000 + i), 30.0)))
-	Str.contains(RenderFitness.load_screen(many), "week of")
+	Str.contains(RenderFitness.load_screen(many, []), "week of")
 }
 
 # power-curve: durations labelled, watts tabled, CP line present when cp fit; empty is graceful
@@ -1443,15 +1468,32 @@ expect {
 # week of 0 sessions and 0 load; a week with one scored and one unscored
 # counts both and names the unscored one, and a day the same
 expect {
-	d = |day, n, u, tss| { day: Dates.days_to_date_str(day), sessions: n, unscored: u, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
+	d = |day, n, u, tss| { day: Dates.days_to_date_str(day), sessions: n, unscored: u, imputed: 0, imputed_tss: 0.0, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
 	mon = Dates.days_from_civil(2026, 9, 28)
 	days = Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, if (i == 1 or i == 3) d(mon + i, 1, 1, 0.0) else if (i == 8) d(mon + i, 1, 0, 12.0) else if (i == 10) d(mon + i, 1, 1, 0.0) else d(mon + i, 0, 0, 0.0)))
-	s = RenderFitness.load_screen(days)
-	short = RenderFitness.load_screen([d(mon, 2, 1, 40.0)])
+	s = RenderFitness.load_screen(days, [])
+	short = RenderFitness.load_screen([d(mon, 2, 1, 40.0)], [])
 	Str.contains(s, "2026-09-28 │ 2        │ unscored (2)")
 		and Str.contains(s, "2026-10-05 │ 2        │ 12 + 1 unscored")
 		and Str.contains(s, "2026-10-12 │ 0        │ 0 ")
 		and Str.contains(short, "2026-09-28 │ 40 + 1 unscored")
+		and !(Str.contains(s, "estimated")) and !(Str.contains(short, "estimated"))
+}
+
+# a day and a week holding sessions the fill estimated say how much of
+# their load is estimated, and the line under the table how much of the
+# load shown, with what scores one once that share matters
+expect {
+	d = |day, i, it, tss| { day: Dates.days_to_date_str(day), sessions: i, unscored: 0, imputed: i, imputed_tss: it, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
+	mon = Dates.days_from_civil(2026, 9, 28)
+	days = Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, if (i == 2) d(mon + i, 2, 30.0, 30.0) else if (i == 9) d(mon + i, 1, 10.0, 60.0) else d(mon + i, 0, 0.0, 0.0)))
+	s = RenderFitness.load_screen(days, ["Swim"])
+	short = RenderFitness.load_screen([d(mon, 1, 10.0, 200.0)], ["Walk"])
+	Str.contains(s, "2026-09-28 │ 2        │ 30, 30 of it estimated")
+		and Str.contains(s, "2026-10-05 │ 1        │ 60, 10 of it estimated")
+		and Str.contains(s, "\n\nestimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 40 of the 90 load shown (44%) on 3 sessions\na rating on Strava's save screen or `stride rate <id> <1-10>` scores one from your rating; for a swim, ")
+		and Str.contains(short, "2026-09-28 │ 200, 10 of it estimated")
+		and Str.contains(short, "10 of the 200 load shown (5%) on 1 session\n\n→ today")
 }
 
 # zones shows the heart-rate zones in force to an athlete without an FTP, and

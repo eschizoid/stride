@@ -67,7 +67,7 @@ GateWeeks :: [].{
 				ctl10 = 480 + U64.to_i64_wrap(i) * 7
 				ramp10 = (List.get([75, -12, 18, 31, 0, -19, 42, 64, 25, 8, 12, -5], i)) ?? 0
 				ctl_start = if (i == 5 and k % 2 == 1) 150.0 else if (i == 11) I64.to_f64(ctl10 - ramp10) / 10.0 - 0.06 else I64.to_f64(ctl10 - ramp10) / 10.0
-				{ wk, days: if (i == 11) 4 else 7, tss, ctl10, ramp10, ctl_start, sessions: if (tss > 0) 1 else 0 }
+				{ wk, days: if (i == 11) 4 else 7, tss, ctl10, ramp10, ctl_start, sessions: if (tss > 0) 1 else 0, est: 0 }
 			},
 		)
 
@@ -81,7 +81,7 @@ GateWeeks :: [].{
 			weeks,
 			|w, i|
 				if i < 2 {
-					{ ..w, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0 }
+					{ ..w, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0, est: 0 }
 				} else if i == 2 {
 					{ ..w, ctl10: 113, ramp10: 0, ctl_start: 0.0 }
 				} else if i == 11 {

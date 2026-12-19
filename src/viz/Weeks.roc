@@ -222,7 +222,9 @@ Weeks :: [].{
 	# split, its load beside the load that would have held CTL, and the
 	# fitness it gained, each part only when its mode has the week and the
 	# load part only for a week inside the athlete's history, its load read
-	# as the column reads it, a week with none a rest week
+	# as the column reads it, a week with none a rest week, and with the part
+	# of it the engine estimated at the athlete's median for the sport
+	# (Db.RampWeek's `est`) when it holds any
 	week_line : Str, List(Db.ZoneWeek), List(Db.RampWeek) -> Str
 	week_line = |wk, zws, rws| {
 		z = List.first(List.keep_if(zws, |w| w.wk == wk))
@@ -233,7 +235,7 @@ Weeks :: [].{
 				Err(_) => []
 			},
 			match r {
-				Ok(rw) => [if (rw.tss >= 1) Db.num_unit(rw.tss, "load") else if (rw.sessions > 0) "load ${load_text(rw)}" else "a rest week", "${Db.grouped(F64.round_to_i64_try(Load.hold(rw.ctl_start, rw.days)) ?? 0)} holds fitness", "fitness ${Fmt.tenths_signed(rw.ramp10)}/wk"]
+				Ok(rw) => [if (rw.tss >= 1 and rw.est > 0) "${Db.num_unit(rw.tss, "load")}, ${Db.grouped(rw.est)} of it estimated" else if (rw.tss >= 1) Db.num_unit(rw.tss, "load") else if (rw.sessions > 0) "load ${load_text(rw)}" else "a rest week", "${Db.grouped(F64.round_to_i64_try(Load.hold(rw.ctl_start, rw.days)) ?? 0)} holds fitness", "fitness ${Fmt.tenths_signed(rw.ramp10)}/wk"]
 				Err(_) => []
 			},
 		])
@@ -389,20 +391,21 @@ expect Weeks.pick("", "2026-11-02") == "2026-11-02" and Weeks.pick("2026-11-02",
 # only that mode's parts
 expect {
 	zw = [{ wk: "2026-11-02", days: 7, z1: 3600, z2: 18000, z3: 3600, z4: 0, z5: 0, easy: 21600, moderate: 3600, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }]
-	rw = [{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 496, ramp10: 10, ctl_start: 48.6, sessions: 1 }]
+	rw = [{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 496, ramp10: 10, ctl_start: 48.6, sessions: 1, est: 0 }]
 	Weeks.week_line("2026-11-02", zw, rw) == "wk of 2026-11-02   7.0 h, easy 85%   393 load   340 holds fitness   fitness +1.0/wk"
 		and Weeks.week_line("2026-11-02", [], rw) == "wk of 2026-11-02   393 load   340 holds fitness   fitness +1.0/wk"
+		and Weeks.week_line("2026-11-02", [], List.map(rw, |w| { ..w, est: 1200, tss: 1393 })) == "wk of 2026-11-02   1,393 load, 1,200 of it estimated   340 holds fitness   fitness +1.0/wk"
 }
 # a week still running is held to its elapsed days, in the line as on the bar
 expect {
 	zw = [{ wk: "2026-11-09", days: 3, z1: 0, z2: 7200, z3: 0, z4: 0, z5: 0, easy: 7200, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }]
-	rw = [{ wk: "2026-11-09", days: 3, tss: 120, ctl10: 495, ramp10: -5, ctl_start: 50.0, sessions: 1 }]
+	rw = [{ wk: "2026-11-09", days: 3, tss: 120, ctl10: 495, ramp10: -5, ctl_start: 50.0, sessions: 1, est: 0 }]
 	Weeks.week_line("2026-11-09", zw, rw) == "wk of 2026-11-09   2.0 h, easy 100% so far, 3 of 7 days   120 load   150 holds fitness   fitness -0.5/wk"
 }
 # a week before the athlete's history reads no load, no holding load and no
 # fitness change, none of which was measured
 expect {
-	pre = { wk: "2026-11-02", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0 }
+	pre = { wk: "2026-11-02", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0, est: 0 }
 	Weeks.week_line("2026-11-02", [], [pre]) == "wk of 2026-11-02" and Weeks.before_history(pre) and !(Weeks.before_history({ ..pre, ctl10: 1 }))
 }
 # a week's load is never a measured-looking 0: a running week whose one
@@ -411,12 +414,12 @@ expect {
 # session reads rest; a week before history writes nothing unless it held
 # a session; a scored week writes its load, grouped
 expect {
-	lift = { wk: "2026-12-07", days: 3, tss: 0, ctl10: 11, ramp10: -1, ctl_start: 1.2, sessions: 1 }
+	lift = { wk: "2026-12-07", days: 3, tss: 0, ctl10: 11, ramp10: -1, ctl_start: 1.2, sessions: 1, est: 0 }
 	Weeks.load_text(lift) == "unscored"
 		and Str.contains(Weeks.week_line("2026-12-07", [], [lift]), "load unscored")
 		and !(Str.contains(Weeks.week_line("2026-12-07", [], [lift]), "0 load"))
 		and Weeks.load_text({ ..lift, sessions: 0 }) == "rest"
-		and Weeks.load_text({ ..lift, ctl10: 0, ctl_start: 0.0, sessions: 0 }) == ""
+		and Weeks.load_text({ ..lift, ctl10: 0, ctl_start: 0.0, sessions: 0, est: 0 }) == ""
 		and Weeks.load_text({ ..lift, ctl10: 0, ctl_start: 0.0 }) == "unscored"
 		and Weeks.load_text({ ..lift, tss: 1316 }) == "1,316"
 }

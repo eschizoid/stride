@@ -2547,6 +2547,12 @@ E2eAnalyze :: [].{
 		check!("...and activity calls its load an estimate and names the rating and the css test that score it instead", Str.contains(human, "estimated: ") and Str.contains(human, "`stride rate 6946 <1-10>`") and Str.contains(human, "`stride test 6946 css`"))?
 		named = strjq!(ctx, ["doctor"], "[.data.areas[] | select(.area == \"SCORING\") | .items[] | select(.reason_code == \"imputed\") | .next] | join(\"\")")
 		check!("...and doctor's SCORING names the estimated sessions and the css test for a swim", Str.contains(named, "`stride test <id> css`"))?
+		# the week holds the filled swim alone, so its whole load is estimated
+		week = strjq!(ctx, ["review", "2017-04-05"], "\"\\(.data.load.imputed_sessions)/\\(.data.load.imputed_load | round)/\\(.data.sports[0].imputed_sessions)\"")
+		review = stride_human!(ctx.bin, ctx.home, ["review", "2017-04-05"])
+		check!("...and review counts it in the week's load and its sport, says the week's load is all estimate and names the css test (${week})", week == "1/20/1" and Str.contains(review, "actual 20, 20 of it estimated") and Str.contains(review, "20 of the week's 20 load (100%) on 1 session") and Str.contains(review, "unlinked, 20 load, estimated") and Str.contains(review, "`stride test <id> css`"))?
+		day = strjq!(ctx, ["load", "5000"], "[.data[] | select(.day == \"2017-04-05\") | \"\\(.imputed_sessions)/\\(.imputed_tss | round)\"] | join(\"\")")
+		check!("...and load counts it on its day (${day})", day == "1/20")?
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id BETWEEN 6941 AND 6946; DELETE FROM activity_metrics WHERE activity_id BETWEEN 6941 AND 6946;")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		Ok({})
