@@ -15,20 +15,13 @@ RenderDoctor :: [].{
 	doctor_head : Str, List(Health.Area), Str -> List(Str)
 	doctor_head = |date, areas, verdict| {
 		word = |v| if (v == "attention") "check" else v
+		cols = item_columns(List.join(List.map(areas, |a| a.items)))
 		area_lines = List.map(
 			areas,
 			|a|
 				List.concat(
 					[Str.trim_end("${Render.pad_right(a.area, 12)}${Render.pad_right(word(a.verdict), 9)}${a.summary}")],
-					List.join(
-						List.map(
-							a.items,
-							|i| {
-								head = Str.trim_end("  ${Render.pad_right("${i.label} ", 12)}${Render.pad_right("${i.value} ", 16)}${i.evidence}")
-								if (Str.is_empty(i.next)) [head] else [head, "${Str.repeat(" ", 30)}-> ${i.next}"]
-							},
-						),
-					),
+					List.join(List.map(a.items, |i| item_lines(cols, i))),
 				),
 		)
 		List.join([
@@ -36,6 +29,24 @@ RenderDoctor :: [].{
 			List.join(List.map_with_index(area_lines, |ls, i| if (i == 0) ls else List.prepend(ls, ""))),
 			["", "verdict: ${verdict}", "", "`stride doctor --json` gives the same report to a coach, with a reason code per item."],
 		])
+	}
+
+	# The widths of the item columns, the same for every area so the evidence
+	# stands in one column: each the widest label or value in display width
+	# and two spaces, and never under 12 and 16, the widths a short report
+	# reads at.
+	item_columns : List(Health.Item) -> { label_w : U64, value_w : U64 }
+	item_columns = |items| {
+		widest = |f| List.fold(items, 0.U64, |acc, i| acc.max(Render.display_width(f(i))))
+		{ label_w: (widest(|i| i.label) + 2).max(12), value_w: (widest(|i| i.value) + 2).max(16) }
+	}
+
+	# an item's line, its label and value each padded to its column, and the
+	# arrow to what sets or fixes it under the evidence
+	item_lines : { label_w : U64, value_w : U64 }, Health.Item -> List(Str)
+	item_lines = |cols, i| {
+		head = Str.trim_end("  ${Render.pad_right(i.label, cols.label_w)}${Render.pad_right(i.value, cols.value_w)}${i.evidence}")
+		if (Str.is_empty(i.next)) [head] else [head, "${Str.repeat(" ", 2 + cols.label_w + cols.value_w)}-> ${i.next}"]
 	}
 
 	# a session a window request or the window's focus names, by its day and
@@ -260,3 +271,24 @@ expect {
 	]
 }
 expect RenderDoctor.coverage_lines({ total: { sessions: 0, moving_time: 0, high: { sessions: 0, moving_time: 0 }, medium: { sessions: 0, moving_time: 0 }, low: { sessions: 0, moving_time: 0 }, estimated: { sessions: 0, moving_time: 0 }, unscored: { sessions: 0, moving_time: 0 } }, families: [] }) == ["  coverage, unscored sessions included:", "    no session yet"]
+
+# No item's label or value runs into the column after it: every label and
+# value stands two spaces or more from what follows, and every area's
+# evidence and arrow start in one column, with values as long as a
+# history's unscored hours and labels as long as "unscored swims"
+expect {
+	it = |label, value, evidence, next| { label, value, evidence, next, reason_code: "" }
+	areas = [
+		{ area: "DATA", verdict: "attention", summary: "833 activities, 1 thing to check", items: [it("lifting", "3 without sets", "recent strength sessions with no sets", "paste the share summary")] },
+		{ area: "SCORING", verdict: "attention", summary: "82 of 194 sessions scored (118.0 of 301.2 h), mostly on heart rate", items: [it("unscored", "112 sessions, 183.2 h", "walking, strength, hiking and sail with no signal", "a rating scores one"), it("unscored swims", "29 swims, 29.0 h", "pace with no threshold pace", ""), it("estimated", "5 sessions, 7.2 h", "cycling and workout at your median", "a rating"), it("ratings", "52 unrated", "26 scored on heart rate alone", "")] },
+		{ area: "ZONES", verdict: "sound", summary: "set by hand", items: [it("zone check", "194 bpm", "your highest recorded is 194 bpm", "")] },
+	]
+	items = List.join(List.map(areas, |a| a.items))
+	lines = RenderDoctor.doctor_head("2026-12-19", areas, "usable")
+	heads = List.keep_if(lines, |l| List.any(items, |i| Str.starts_with(l, "  ${i.label} ") and Str.ends_with(l, i.evidence)))
+	List.len(heads) == List.len(items)
+		and List.all(items, |i| List.any(heads, |l| l == "  ${Render.pad_right(i.label, 16)}${Render.pad_right(i.value, 23)}${i.evidence}"))
+		and List.all(List.keep_if(lines, |l| Str.contains(l, "-> ")), |l| Str.starts_with(l, "${Str.repeat(" ", 41)}-> "))
+		and RenderDoctor.item_columns(items) == { label_w: 16, value_w: 23 }
+		and RenderDoctor.item_columns([it("cycling", "FTP 235 W", "", "")]) == { label_w: 12, value_w: 16 }
+}
