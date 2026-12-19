@@ -20,6 +20,11 @@
 #   reports; V a recording started with the window still running, and V
 #   again the recording's file written, not empty; TAB the next view in the
 #   focus row; ESC the window gone and its focus row with it;
+# - before ESC, a directive opens the form board, TAB then the plan and the
+#   weeks tab, and directives the weeks tab's load mode and the plan again,
+#   and each time `stride viz --json`, the coach's reading of the bus, names
+#   the view on screen, by id and name, with the focus live and the
+#   directive applied;
 # - then the window alone, started in a folder nobody may write: S and V
 #   twice leave it running and write nothing there.
 #
@@ -281,6 +286,52 @@ Row 'V again' 'captures\power.webm written, the window running' $(if ($written -
 Press @(0x09)
 Until { (Focus 'view') -eq '9' } 10 | Out-Null
 Row 'TAB' 'the next view, 9, in the focus row' "the next view, $(Focus 'view'), in the focus row$(Ended)"
+
+# what a coach reads of the window: the focus `stride viz --json` reports,
+# run as the coach runs it, against the database the window holds open,
+# as 'view <id> (<name>), live', and with a directive id the status the
+# history gives that directive
+function Coach([string]$Directive) {
+  $saved = @{ USERPROFILE = $env:USERPROFILE; HOME = $env:HOME }
+  try {
+    $env:USERPROFILE = $home_
+    Remove-Item Env:HOME -ErrorAction SilentlyContinue
+    $out = (& $strideExe viz --json 2>$null) -join "`n"
+  } finally {
+    foreach ($k in $saved.Keys) { if ($null -eq $saved[$k]) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue } else { Set-Item "Env:$k" $saved[$k] } }
+  }
+  try { $j = $out | ConvertFrom-Json } catch { return "no envelope from stride viz --json: $out" }
+  if ($j.error) { return "stride viz --json refused: $($j.error.code) $($j.error.message)" }
+  $f = $j.data.focus
+  # a live that is not a JSON boolean reads as not live
+  $said = "view $($f.view) ($($f.view_name)), $(if ($f.live -is [bool] -and $f.live) { 'live' } elseif ($f.present) { 'not live' } else { 'no focus row' })"
+  if ($Directive -ne '') { $said += ', ' + (@($j.data.history | Where-Object { "$($_.id)" -eq $Directive } | ForEach-Object { $_.status }) + @('not in the history'))[0] }
+  $said
+}
+# the view a key or a directive put on screen, as the coach reads it
+function Seen([string]$Key, [string]$View, [string]$Name, [string]$Directive) {
+  $want = "view $View ($Name), live$(if ($Directive -ne '') { ', applied' })"
+  Until { (Focus 'view') -eq $View } 30 | Out-Null
+  $script:said = ''
+  Until { $script:said = Coach $Directive; $script:said -eq $want } 15 | Out-Null
+  Row $Key $want "$($script:said)$(Ended)"
+}
+# a directive as the coach writes one, and its id
+function Steer([string]$View) { Q "INSERT INTO viz_directives (view) VALUES ($View); SELECT last_insert_rowid();" }
+
+# from the form board, TAB opens the day tab on its week mode, the plan,
+# and then the weeks tab on its zones mode; directives open the weeks tab's
+# load mode and then the plan again
+$id = Steer '0'
+Seen 'bus 0' '0' 'form-board' $id
+Press @(0x09)
+Seen 'TAB' '4' 'plan' ''
+Press @(0x09)
+Seen 'TAB' '6' 'zones' ''
+$id = Steer '7'
+Seen 'bus 7' '7' 'ramp' $id
+$id = Steer '4'
+Seen 'bus 4' '4' 'plan' $id
 
 Press @(0x1B)
 $gone = Until { $script:win.HasExited } 30
