@@ -10,6 +10,7 @@ import StateCurve
 import StateHealth
 import StateLifts
 import StateMap
+import StateWeeks
 import StateSettings
 import StateTrace
 import Sync
@@ -179,9 +180,8 @@ Ui :: [].{
 		heat_events : List(Str),
 		heat_title : Text.Prepared,
 		heat_hint : Text.Prepared,
-		zone_weeks : List(Db.ZoneWeek),
-		hr_zones : Db.HrZones,
-		zone_basis : Db.ZoneBasis,
+		# the weeks tab (StateWeeks)
+		weeks : StateWeeks.State,
 		# the career view (StateCareer)
 		career : StateCareer.State,
 		# the health tab (StateHealth)
@@ -199,14 +199,6 @@ Ui :: [].{
 		# carried load (Db.load_family_today!), which the form board names
 		# for the families its range holds
 		fam_fit : List(Db.FamFit),
-		zones_title : Text.Prepared,
-		zones_hint : Text.Prepared,
-		ramp_weeks : List(Db.RampWeek),
-		ramp_title : Text.Prepared,
-		ramp_hint : Text.Prepared,
-		# the week picked in the weeks tab, shared by its zones and load modes;
-		# empty when none is picked
-		week_cursor : Str,
 		rec_status : Capture.Status,
 		# a capture a directive asked for whose mark waits on the host: a PNG
 		# armed until the view has settled and then until the screenshot task

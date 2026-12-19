@@ -192,7 +192,7 @@ Ramp :: [].{
 	empty_text = |model| Chrome.empty_line(model, "no load in the last 12 weeks - a session stride analyze scores fills it, then press R")
 
 	charted : Ui.Model -> Bool
-	charted = |model| !(List.is_empty(model.ramp_weeks)) and List.fold(model.ramp_weeks, 0.I64, |a, w| a + w.tss) != 0
+	charted = |model| !(List.is_empty(model.weeks.ramp)) and List.fold(model.weeks.ramp, 0.I64, |a, w| a + w.tss) != 0
 
 	# the plot starts under the band's top, leaving the running week's
 	# "so far" room under the card's key rows
@@ -264,7 +264,7 @@ Ramp :: [].{
 	}
 
 	bars : Ui.Model -> List(Bar)
-	bars = |model| bars_of(model.ramp_weeks, model.win)
+	bars = |model| bars_of(model.weeks.ramp, model.win)
 
 	drawn_bars : Ui.Model -> List(Bar)
 	drawn_bars = |model| List.keep_if(bars(model), |b| b.drawn)
@@ -310,7 +310,7 @@ Ramp :: [].{
 	# whether a week's slot holds "so far" across it, which a plot too narrow
 	# for it, as on a Narrow view, leaves out
 	so_far_room : Ui.Model, Scene.Measure -> Bool
-	so_far_room = |model, measure| measure("so far", 10.0, Data) <= Weeks.slot_w_in(span(model.win.w), List.len(model.ramp_weeks)) - 4.0
+	so_far_room = |model, measure| measure("so far", 10.0, Data) <= Weeks.slot_w_in(span(model.win.w), List.len(model.weeks.ramp)) - 4.0
 
 	# the slots whose date and load have room under them (Chart.roomy_right,
 	# from the newest week, judged by the wider of the two), so a plot too
@@ -322,7 +322,7 @@ Ramp :: [].{
 	}
 
 	newest : Ui.Model -> Db.RampWeek
-	newest = |model| (List.last(model.ramp_weeks)) ?? blank
+	newest = |model| (List.last(model.weeks.ramp)) ?? blank
 
 	blank : Db.RampWeek
 	blank = { wk: "", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0 }
@@ -354,8 +354,8 @@ Ramp :: [].{
 	seed_text = |model|
 		match List.first(drawn_bars(model)) {
 			Ok(b) => {
-				last = List.len(model.ramp_weeks) - 1
-				at = List.find_first_index(model.ramp_weeks, |w| w.wk == b.w.wk) ?? last
+				last = List.len(model.weeks.ramp) - 1
+				at = List.find_first_index(model.weeks.ramp, |w| w.wk == b.w.wk) ?? last
 				Chrome.seed_note(model.seed, 7 * (last - at).to_i64_wrap() + (newest(model)).days - 1)
 			}
 
@@ -387,7 +387,7 @@ Ramp :: [].{
 		wk = Weeks.focus_week(model)
 		right = (span(model.win.w)).right
 		room = right - key_end(measure, model.win.w)
-		shown = Weeks.fit_parts(measure, Weeks.week_line(wk, model.zone_weeks, model.ramp_weeks), 12.0, room)
+		shown = Weeks.fit_parts(measure, Weeks.week_line(wk, model.weeks.zones, model.weeks.ramp), 12.0, room)
 		if (wk == "" or measure(shown, 12.0, Data) > room) [] else [Scene.fixed(measure, Scene.data(shown, 12.0, Theme.ink), { x: right, y: Weeks.key_y - 1.0, align: Right }, card_box(model.win))]
 	}
 
@@ -409,14 +409,14 @@ Ramp :: [].{
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		head = if (Weeks.tight(win_w)) [] else [fix(Scene.prepared(model.ramp_title, title_text, 15.0, Prose, ink_muted), Weeks.title_x, 70.0, Left, panel)]
+		head = if (Weeks.tight(win_w)) [] else [fix(Scene.prepared(model.weeks.ramp_title, title_text, 15.0, Prose, ink_muted), Weeks.title_x, 70.0, Left, panel)]
 		chart =
 			if !(charted(model)) {
 				# the empty chart's line, inside its card, wrapped to the card's room
 				lines = Weeks.wrap_to(measure, empty_text(model), 14.0, inner.w)
 				List.map_with_index(lines, |l, i| fix(Scene.data(l, 14.0, ink_muted), inner.x, inner.y + U64.to_f32(i) * 18.0, Left, card))
 			} else {
-				s = scale_of(model.ramp_weeks)
+				s = scale_of(model.weeks.ramp)
 				ly = line_y(win_h, s)
 				axis = (span(win_w)).left - Theme.tick_gap
 				# each reading in its tile: the value over its caption
@@ -467,7 +467,7 @@ Ramp :: [].{
 					per_bar,
 				])
 			}
-		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.ramp_hint, hint_text, 13.0, Prose, ink_faint), pad), pad, win_h - 30.0, Left, panel)]
+		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.weeks.ramp_hint, hint_text, 13.0, Prose, ink_faint), pad), pad, win_h - 30.0, Left, panel)]
 		List.join([head, chart, foot, Weeks.chip_texts(model, measure)])
 	}
 
@@ -496,7 +496,7 @@ Ramp :: [].{
 				Chrome.marks(model),
 				Weeks.chip_marks,
 				boxes(model, measure),
-				[{ key: "the holds-fitness line", box: line_box(model.win, scale_of(model.ramp_weeks)) }],
+				[{ key: "the holds-fitness line", box: line_box(model.win, scale_of(model.weeks.ramp)) }],
 				List.map(key_row(measure, model.win.w), |k| { key: "the ${k.name} swatch", box: k.swatch }),
 				List.concat(List.map(drawn_bars(model), |b| { key: "the ${b.w.wk} bar", box: b.box }), List.map(chipped(model, measure), |b| { key: "the ${b.w.wk} change", box: chip_box(b, measure) })),
 			])
@@ -524,7 +524,7 @@ Ramp :: [].{
 			List.join([
 				cards,
 				List.join(List.map(key_row(measure, model.win.w), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
-				Chart.shapes(series(model.ramp_weeks, model.win, Weeks.focus_week(model))),
+				Chart.shapes(series(model.weeks.ramp, model.win, Weeks.focus_week(model))),
 			])
 		} else {
 			cards

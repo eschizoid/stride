@@ -339,7 +339,7 @@ Shapes :: [].{
 					GateKit.sizes,
 					|sz| {
 						base = { ..GateKit.athlete_model(GateKit.first_athlete, sz), data: GateKit.board_series(0), days: GateKit.series_days }
-						{ name: "${s.name} ${if (view == 6) "zones" else "load"} at ${GateKit.size_name(sz)}", model: { ..base, view, zone_weeks: s.zones, ramp_weeks: s.ramp, hr_zones: GateWeeks.hr_zones_of(0) }, empty: if (view == 6) s.empty6 else s.empty7 }
+						{ name: "${s.name} ${if (view == 6) "zones" else "load"} at ${GateKit.size_name(sz)}", model: { ..base, view, weeks: { ..base.weeks, zones: s.zones, ramp: s.ramp, hr_zones: GateWeeks.hr_zones_of(0) } }, empty: if (view == 6) s.empty6 else s.empty7 }
 					},
 				),
 			),

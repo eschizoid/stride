@@ -12,6 +12,7 @@ import StateHealth
 import StateCoach
 import StateLifts
 import StateMap
+import StateWeeks
 import StateSettings
 import StateTrace
 import Theme
@@ -240,6 +241,10 @@ GateKit :: [].{
 	with_health : Ui.Model, Db.HealthRead -> Ui.Model
 	with_health = |m, read| { ..m, health: { ..m.health, read } }
 
+	# the model with its weeks tab state changed by `f`
+	with_weeks : Ui.Model, (StateWeeks.State -> StateWeeks.State) -> Ui.Model
+	with_weeks = |m, f| { ..m, weeks: f(m.weeks) }
+
 	# the model with its lifts view state changed by `f`
 	with_lifts : Ui.Model, (StateLifts.State -> StateLifts.State) -> Ui.Model
 	with_lifts = |m, f| { ..m, lifts: f(m.lifts) }
@@ -355,9 +360,17 @@ GateKit :: [].{
 			heat_events: [],
 			heat_title: p,
 			heat_hint: p,
-			zone_weeks: [],
-			hr_zones: Unread,
-			zone_basis: Db.no_basis,
+			weeks: {
+				zones: [],
+				hr_zones: Unread,
+				basis: Db.no_basis,
+				zones_title: p,
+				zones_hint: p,
+				ramp: [],
+				ramp_title: p,
+				ramp_hint: p,
+				cursor: "",
+			},
 			career: {
 				spines: [],
 				tests: [],
@@ -370,12 +383,6 @@ GateKit :: [].{
 			filled: [],
 			seed: { seed: 0.0, first: "", age: 0 },
 			fam_fit: [],
-			zones_title: p,
-			zones_hint: p,
-			ramp_weeks: [],
-			ramp_title: p,
-			ramp_hint: p,
-			week_cursor: "",
 			rec_status: Idle,
 			pending_capture: NoCapture,
 			rec_path: "",

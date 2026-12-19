@@ -104,6 +104,7 @@ import "StateLifts.roc" as state_lifts_src : Str
 import "StateMap.roc" as state_map_src : Str
 import "StateSettings.roc" as state_settings_src : Str
 import "StateTrace.roc" as state_trace_src : Str
+import "StateWeeks.roc" as state_weeks_src : Str
 import "UpdateBoard.roc" as update_board_src : Str
 import "UpdateCoach.roc" as update_coach_src : Str
 import "UpdateCurve.roc" as update_curve_src : Str
@@ -217,6 +218,7 @@ Gate :: [].{
 		{ name: "StateMap", src: state_map_src },
 		{ name: "StateSettings", src: state_settings_src },
 		{ name: "StateTrace", src: state_trace_src },
+		{ name: "StateWeeks", src: state_weeks_src },
 		{ name: "UpdateBoard", src: update_board_src },
 		{ name: "UpdateCoach", src: update_coach_src },
 		{ name: "UpdateCurve", src: update_curve_src },
@@ -276,7 +278,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 83
+expect List.len(Gate.sources) == 84
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the
@@ -479,7 +481,7 @@ expect {
 }
 
 expect {
-	base = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), view: 7, ramp_weeks: GateWeeks.ramp_weeks_of(0) }
+	base = { ..GateKit.with_weeks(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, ramp: GateWeeks.ramp_weeks_of(0) }), view: 7 }
 	first_wk =
 		match List.first(Ramp.drawn_bars(base)) {
 			Ok(b) => b.w.wk
@@ -489,7 +491,7 @@ expect {
 		and Ramp.filled_text({ ..base, filled: [{ sport: "Walk", day: first_wk, scaled: False }, { sport: "Walk", day: "2026-08-01", scaled: False }] }) == "includes 1 session scored from your usual effort"
 		and Ramp.filled_text({ ..base, filled: gate_scaled }) == "includes 1 session scored from heart rate and your ratings"
 		and Ramp.filled_text({ ..base, filled: [] }) == ""
-		and Ramp.filled_text({ ..base, filled: gate_filled, ramp_weeks: [] }) == ""
+		and Ramp.filled_text({ ..base, filled: gate_filled, weeks: { ..base.weeks, ramp: [] } }) == ""
 		and List.any(Ramp.owned({ ..base, filled: gate_filled }, GateKit.measure), |o| Str.contains(o.key, "includes 6 sessions scored from your usual effort or ratings"))
 		and !(List.any(Ramp.owned(base, GateKit.measure), |o| Str.contains(o.key, "usual effort") or Str.contains(o.key, "your ratings")))
 }
@@ -499,13 +501,13 @@ expect {
 # note; a zero seed, or one older than the drawn weeks by 90 days, is not
 # labelled.
 expect {
-	base = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), view: 7, ramp_weeks: GateWeeks.ramp_weeks_of(0) }
+	base = { ..GateKit.with_weeks(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, ramp: GateWeeks.ramp_weeks_of(0) }), view: 7 }
 	young = { ..base, seed: GateKit.young_seed }
 	Ramp.seed_text(young) == GateKit.young_seed_label
 		and Ramp.note_text({ ..young, filled: gate_scaled }) == "includes 1 session scored from heart rate and your ratings - ${GateKit.young_seed_label}"
 		and Ramp.seed_text({ ..young, seed: { ..GateKit.young_seed, age: 200 } }) == ""
 		and Ramp.seed_text(base) == ""
-		and Ramp.seed_text({ ..young, ramp_weeks: [] }) == ""
+		and Ramp.seed_text({ ..young, weeks: { ..young.weeks, ramp: [] } }) == ""
 		and List.any(Ramp.owned(young, GateKit.measure), |o| Str.contains(o.key, GateKit.young_seed_label))
 		and !(List.any(Ramp.owned(base, GateKit.measure), |o| Str.contains(o.key, "seeded")))
 }
