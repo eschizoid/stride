@@ -33,6 +33,17 @@ the reason means.
      threshold pace. The `ratings` item says whether unrated lifts are scaled by the
      athlete's ratings (`calibrated_hr`) or scored on heart rate alone, which is what an
      athlete who has rated none gets.
+   - load model: `rung_ratios.families` gives, per sport family, the heart-rate,
+     relative-effort and rating load as a share of power or pace load (`ratio`) on the
+     sessions scored on power or pace that carry the other signal too, with `sessions`
+     counting them; a ratio is `known` only from `min_sessions` such sessions, else
+     `reason_code` is `too_few_sessions`, and `known` false at the top means too few
+     sessions carry two signals to read any. A ratio above 1 means that signal scores
+     a session higher than its power or pace would, so a session scored on that signal
+     alone (`hr_zones`, `session_rpe`, `relative_effort`) carries that much more load
+     than a measured one. Read it as a property of the load model when comparing
+     sessions scored on different signals; it is not a fitness marker, and stride
+     never rescales a signal by it.
    - zones: `zones_set` says whether global zones exist and `sport_zone_overrides`
      counts per-sport zone keys. `global_zones.families` lists the families that share
      one set of global zones, each with `refused` (sessions left without a threshold by

@@ -552,6 +552,43 @@ ReportHealth :: [].{
 			},
 		})?
 		unthresholded = RenderActivity.scored_without_threshold(fam_models)
+		# every session scored on power or pace, with each other rung's load on
+		# it where it carries that rung's signal, for the rung comparison
+		# (Health.rung_ratios): the heart-rate rung's load analyze stored,
+		# Strava's relative effort, and the rating's session-RPE load
+		rung_rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT CAST(a.sport_family AS TEXT) AS fam, CAST(m.tss AS REAL) AS ref,
+				\\       CASE WHEN m.hr_load > 0 THEN CAST(m.hr_load AS REAL) END AS hrl,
+				\\       CASE WHEN a.relative_effort > 0 THEN CAST(a.relative_effort AS REAL) END AS re,
+				\\       CASE WHEN r.rpe > 0 AND a.moving_time > 0 THEN CAST(r.rpe AS REAL) END AS rpe,
+				\\       CAST(COALESCE(a.moving_time, 0) AS INTEGER) AS mt
+				\\FROM activities a
+				\\JOIN activity_metrics m ON m.activity_id = a.id
+				\\LEFT JOIN session_ratings r ON r.activity_id = a.id
+				\\WHERE m.load_model IN (${Report.high_models_sql}) AND m.tss > 0
+				\\  AND a.sport_family IS NOT NULL AND a.sport_family <> ''
+				\\ORDER BY fam, a.id
+			,
+			bindings: [],
+			rows: |cols| |stmt| {
+				family = Sql.str("fam")(cols)(stmt)?
+				reference = Sql.f64("ref")(cols)(stmt)?
+				hrl = Sql.nullable_f64("hrl")(cols)(stmt)?
+				re = Sql.nullable_f64("re")(cols)(stmt)?
+				rpe = Sql.nullable_f64("rpe")(cols)(stmt)?
+				mt = Sql.i64("mt")(cols)(stmt)?
+				known = |v|
+					match v {
+						NotNull(x) => Ok(x)
+						Null => Err(Missing)
+					}
+				row : Health.RungSession
+				row = { family, reference, hr: known(hrl), relative_effort: known(re), rating: Try.map_ok(known(rpe), |x| Scoring.srpe_load({ rpe: x, moving_time: mt })) }
+				Ok(row)
+			},
+		})?
+		rungs = Health.rung_ratios(rung_rows)
 		marks = Report.markers!(path, today)?
 		counts : Health.Counts
 		counts = {
@@ -614,6 +651,9 @@ ReportHealth :: [].{
 			conf_medium: conf.med,
 			conf_low: conf.lo,
 			conf_none: conf.non,
+			# each family's heart-rate, relative-effort and rating load against
+			# power or pace on the sessions that carry both (Health.rung_ratios)
+			rung_ratios: rungs,
 			runs_without_threshold: no_threshold,
 			pending_streams: pending,
 			pending_routes: pending_r,
@@ -813,6 +853,10 @@ ReportHealth :: [].{
 							"    medium (HR / RPE): ${(p.conf_medium).to_str()}",
 							"    low (relative effort, your median, scaled heart rate): ${(p.conf_low).to_str()}",
 							"    none (unscored): ${(p.conf_none).to_str()}",
+							"",
+						],
+						RenderDoctor.rung_lines(p.rung_ratios),
+						[
 							"",
 							"  hr-less endurance sessions in a row: ${(p.hr_missing_streak).to_str()}",
 							"  rides on estimated power (30d): ${(p.estimated_power_count_30d).to_str()}",
