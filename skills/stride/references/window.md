@@ -14,6 +14,15 @@ program may not write that folder, your sandbox does not cover it. Ask the athle
 to allow writes to that one folder, the one the message names, and never to give you
 full access; wait for them rather than retrying.
 
+**Approvals.** Under Claude Code, and under Codex once the athlete trusts the coach
+folder, the panel lets you run `stride` commands without a prompt, so write them as
+plain `stride ...` command lines, not wrapped in another program or piped through one
+you do not need. `stride auth`, `stride setup`, and a `stride config set` or `unset`
+of a Strava credential (the client id, the client secret or a token) still ask, as
+does anything that is not a Stride command, the `sqlite3` steering insert included.
+Antigravity asks for every command. Never ask the athlete to skip approvals or grant
+full access to save prompts.
+
 1. **Discover first.** `stride viz --json` serves what the window published at its last
    launch: `views` (`{id, name}`), `fields` (`{name, kind, accepts}`), `coach_panel`, and
    `database_path`. Read view ids there, never from memory, and name a view to the

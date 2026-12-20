@@ -927,3 +927,14 @@ expect {
 # the kept keys are the engine's bookkeeping or the window's own, never a
 # person's setting and never a secret
 expect List.all(ConfigKeys.kept, |k| Config.known_key(k) and !(Config.user_settable(k)) and !(Config.is_secret(k)))
+
+# The credentials the coach panel always asks before an agent writes are
+# exactly the keys the engine treats as a client or a session credential:
+# every one is a key it reads and no person's setting, every secret is
+# among them, and no other key it reads is.
+expect {
+	creds = ConfigKeys.credential_keys
+	List.all(creds, |k| Config.known_key(k) and !(Config.user_settable(k)))
+		and List.all(Config.secret_keys, |k| List.contains(creds, k))
+		and List.all(List.concat(Config.plain_keys, Config.secret_keys), |k| List.contains(creds, k) == (Config.is_client_credential(k) or Config.is_session_credential(k)))
+}

@@ -40,19 +40,24 @@
 # - the coach's agent, on a PATH of the system's directories and stand-in
 #   agents: Codex named and missing starts nothing; no agent found runs the
 #   shell, which says how to install one; a stand-in `claude` starts in
-#   ~/.stride/coach with the checkout's plugin and the first prompt, begins
-#   a new conversation and leaves the panel's marker, runs stride's doctor
-#   and summary, greets and hears a typed line; started again it resumes
-#   with `--continue` and the resume prompt; its helper killed under the
-#   window, hiding and showing the panel starts a new one where it resumes
-#   the same way; a resume it refuses for want of a conversation starts a
-#   new one and says why; and with coach_resume
-#   off it starts a new one; a stand-in `codex`, chosen and opened at once
-#   after Claude Code's window quits, waits out the helper still running
-#   Claude Code and starts a new one rather than reuse it, with the first
-#   prompt naming the skill's file and no plugin flag, and started again
-#   resumes with `resume --last`; a stand-in `agy`, chosen, starts with its
-#   first prompt by `-i` and no plugin flag, and started again resumes with
+#   ~/.stride/coach with the checkout's plugin, the permission file the
+#   window wrote in the coach folder's `.claude` (named by `--settings`,
+#   allowing stride and asking before a credential write) and the first
+#   prompt, begins a new conversation and leaves the panel's marker, runs
+#   stride's doctor and summary, greets and hears a typed line; started
+#   again it resumes with `--continue`, the resume prompt and the same
+#   permission file; its helper killed under the window, hiding and showing
+#   the panel starts a new one where it resumes the same way; a resume it
+#   refuses for want of a conversation starts a new one and says why; and
+#   with coach_resume off it starts a new one; a stand-in `codex`, chosen
+#   and opened at once after Claude Code's window quits, waits out the
+#   helper still running Claude Code and starts a new one rather than reuse
+#   it, with the first prompt naming the skill's file, no plugin flag or
+#   permission file, and the rules the window wrote in the coach folder's
+#   `.codex/rules` allowing stride and prompting before a credential write,
+#   and started again resumes with `resume --last` under the same rules; a
+#   stand-in `agy`, chosen, starts with its first prompt by `-i`, no plugin
+#   flag and no grant, and started again resumes with
 #   `--continue` and the resume prompt by `-i`; an agent that fails to start
 #   leaves its words and how to choose another on the screen; and a
 #   coach_agent row the window cannot read starts nothing.
@@ -563,6 +568,13 @@ cat > "$work/stand-in" <<'EOF2'
 #!/bin/sh
 me="$(basename "$0")"
 echo "stand-in $me started"
+# the grant the window wrote for this agent: Claude Code's permission file,
+# which --settings names in the coach folder, and Codex's rules there
+prev=""; settings=""
+for a do [ "$prev" = --settings ] && settings="$a"; prev="$a"; done
+if [ -n "$settings" ] && [ "$(cd "$(dirname "$settings")" 2>/dev/null && pwd -P)" = "$(cd "$HOME/.stride/coach/.claude" 2>/dev/null && pwd -P)" ] && grep -qF '"Bash(stride *)"' "$settings" && grep -qF '"Bash(stride auth *)"' "$settings" && grep -qF '"Bash(stride --json config set strava_client_secret *)"' "$settings"; then echo "grant: the permission file"; fi
+rules="$HOME/.stride/coach/.codex/rules/stride.rules"
+if [ "$me" = codex ] && [ -f "$rules" ] && grep -qF 'pattern = ["stride"],' "$rules" && grep -qF 'decision = "allow",' "$rules" && grep -qF 'pattern = ["stride", ["auth", "setup"]],' "$rules" && grep -qF 'decision = "prompt",' "$rules"; then echo "grant: the coach rules"; fi
 [ "$(pwd -P)" = "$(cd "$HOME/.stride/coach" && pwd -P)" ] && echo "cwd: the coach directory"
 # the resumes, as each agent spells its own: Claude Code's --continue
 # refuses when it has no conversation, Codex's resume --last and
@@ -655,7 +667,7 @@ await_gone "no agent installed"
 ln -s "$work/stand-in" "$agents/claude"
 open_panel "claude installed"
 await_screen "coach-greeting from claude: doctor answered data, summary answered"
-for want in 'stand-in claude started' 'cwd: the coach directory' 'prompt: doctor and summary' "prompt: the skill's file" "plugin: the checkout's root"; do
+for want in 'stand-in claude started' 'cwd: the coach directory' 'prompt: doctor and summary' "prompt: the skill's file" "plugin: the checkout's root" 'grant: the permission file'; do
   grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for claude did not report '$want'"; }
 done
 type_text "how is my week
@@ -672,7 +684,7 @@ await_gone "claude installed"
 # with --continue, the resume prompt and the plugin
 open_panel "claude resumed"
 await_screen "coach-greeting from claude: doctor answered data, summary answered"
-for want in 'conversation: resumed by continue' 'prompt: resume' 'prompt: doctor and summary' "prompt: the skill's file" "plugin: the checkout's root"; do
+for want in 'conversation: resumed by continue' 'prompt: resume' 'prompt: doctor and summary' "prompt: the skill's file" "plugin: the checkout's root" 'grant: the permission file'; do
   grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for claude, started again, did not report '$want'"; }
 done
 ok "Claude Code started again in the coach directory resumes its last conversation with the resume prompt"
@@ -746,10 +758,11 @@ until [ -s "$session" ] && [ "$(cut -d' ' -f4 "$session")" != "$claude_helper" ]
   sleep 0.5
 done
 await_screen "coach-greeting from codex: doctor answered data, summary answered"
-for want in 'stand-in codex started' 'cwd: the coach directory' 'conversation: new' 'prompt: doctor and summary' "prompt: the skill's file"; do
+for want in 'stand-in codex started' 'cwd: the coach directory' 'conversation: new' 'prompt: doctor and summary' "prompt: the skill's file" 'grant: the coach rules'; do
   grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for codex did not report '$want'"; }
 done
 grep -qxF "plugin: the checkout's root" "$work/screen.txt" && fail "codex was given Claude Code's plugin flag"
+grep -qxF 'grant: the permission file' "$work/screen.txt" && fail "codex was given Claude Code's permission file"
 [ "$(cut -d' ' -f4 "$session")" != "$claude_helper" ] || fail "the window reused the helper running Claude Code for Codex"
 ok "Codex, chosen, starts in the coach directory with the first prompt naming the skill's file"
 capture "coach-agent-codex"
@@ -760,7 +773,7 @@ await_gone "codex"
 # with resume --last and the resume prompt
 open_panel "codex resumed"
 await_screen "coach-greeting from codex: doctor answered data, summary answered"
-for want in 'conversation: resumed by last' 'prompt: resume' 'prompt: doctor and summary' "prompt: the skill's file"; do
+for want in 'conversation: resumed by last' 'prompt: resume' 'prompt: doctor and summary' "prompt: the skill's file" 'grant: the coach rules'; do
   grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for codex, started again, did not report '$want'"; }
 done
 ok "Codex started again in the coach directory resumes its last session with the resume prompt"
@@ -780,6 +793,7 @@ for want in 'stand-in agy started' 'cwd: the coach directory' 'prompt: by -i' 'c
 done
 grep -qxF 'prompt: resume' "$work/screen.txt" && fail "Antigravity's first start was given the resume prompt"
 grep -qxF "plugin: the checkout's root" "$work/screen.txt" && fail "agy was given Claude Code's plugin flag"
+grep -qE '^grant: ' "$work/screen.txt" && fail "Antigravity was handed a permission grant, which it reads only from the athlete's own settings"
 ok "Antigravity, chosen, starts in the coach directory with its first prompt by -i naming the skill's file"
 capture "coach-agent-agy"
 stop_window
