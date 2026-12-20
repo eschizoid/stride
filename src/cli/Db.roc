@@ -453,8 +453,8 @@ Db :: [].{
 		Ok({ set_by: List.first(top).ok_or("none"), indoor: counts.indoor, outdoor: counts.outdoor, unknown: counts.unknown })
 	}
 	# a family's threshold SPEED (m/s) today over the last 60 days, raised to a pace test
-	# in force, else 0. For swimming it is critical swim speed through the window's
-	# fastest 400 m and 200 m swum between rests (Thresholds.css_window); for every other
+	# in force, else 0. For swimming it is critical swim speed through a 400 m and a
+	# 200 m swum between rests, one swim's own pair first (Thresholds.css_window); for every other
 	# family, by the rules derive_sport_ftp! uses for power, the best 20-minute speed
 	# × 0.95, once two sessions of the family carry one and the window holds threshold
 	# evidence, among the sessions of the pace population the word and the
@@ -517,7 +517,7 @@ Db :: [].{
 		binds = [{ name: ":fam", value: String(pop.family) }, { name: ":cutoff", value: String(cutoff) }, { name: ":pop", value: String(pop.pop) }]
 		derived =
 			if Sports.canonical(family) == "Swim" {
-				# critical swim speed through the window's fastest 400 m and 200 m
+				# critical swim speed through the window's 400 m and 200 m
 				# efforts, by the rule analyze derives a swim's by and over its
 				# pace population (test_population), so an `OpenWaterSwim`'s efforts
 				# never meet a `Swim`'s, nor a pool swim's an open-water one's. A
@@ -526,7 +526,7 @@ Db :: [].{
 				sport_type = (List.first(List.keep_if(Sports.members(Sports.family_head(family)), |m| Str.with_ascii_lowercased(m) == low))).ok_or(Sports.family_head(family))
 				covers = Sql.query_many!({
 					path: Path.utf8(path),
-					query: "SELECT CAST(COALESCE(m.best_400m_s, 0) AS REAL) AS c400, CAST(COALESCE(m.best_200m_s, 0) AS REAL) AS c200 FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_type = :st AND a.start_local >= :cutoff AND ${at_population_sql("a")}",
+					query: "SELECT CAST(COALESCE(m.best_400m_s, 0) AS REAL) AS c400, CAST(COALESCE(m.best_200m_s, 0) AS REAL) AS c200 FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_type = :st AND a.start_local >= :cutoff AND ${at_population_sql("a")} ORDER BY a.start_local, a.id",
 					bindings: [{ name: ":st", value: String(sport_type) }, { name: ":cutoff", value: String(cutoff) }, { name: ":pop", value: String(pop.pop) }],
 					rows: |cols| |stmt| {
 						c400 = Sql.f64("c400")(cols)(stmt)?
@@ -609,6 +609,25 @@ Db :: [].{
 			},
 		})?
 		contrast = Thresholds.contrast_window(contrast_rows)
+		# each head-type session's fastest 400 m and 200 m efforts, oldest
+		# first, the pair critical swim speed is read from picked as the
+		# derivation picks it (Thresholds.css_window_pair); a window of any
+		# other population holds none
+		covers = if signal == "pace" and Sports.canonical(population) == "Swim" {
+			Sql.query_many!({
+				path: Path.utf8(path),
+				query: "SELECT CAST(COALESCE(m.best_400m_s, 0) AS REAL) AS c400, CAST(COALESCE(m.best_200m_s, 0) AS REAL) AS c200 FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_family = :fam${water} AND a.start_local >= :cutoff AND a.sport_type = :head ORDER BY a.start_local, a.id",
+				bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }, { name: ":pop", value: String(pop.pop) }, { name: ":head", value: String(Sports.family_head(population)) }],
+				rows: |cols| |stmt| {
+					c400 = Sql.f64("c400")(cols)(stmt)?
+					c200 = Sql.f64("c200")(cols)(stmt)?
+					Ok({ c400, c200 })
+				},
+			})?
+		} else {
+			[]
+		}
+		pair = Thresholds.css_window_pair(List.map(covers, |c| c.c400), List.map(covers, |c| c.c200)) ?? { t400: 0.0, t200: 0.0, same_session: Bool.False }
 		# the sessions of its cross population (Sports.cross_population: the
 		# family at its other setting), so a window empty at its own names the
 		# other; 0 for a population with no counterpart
@@ -661,7 +680,7 @@ Db :: [].{
 				best_400_s = Sql.f64("b400")(cols)(stmt)?
 				best_200_s = Sql.f64("b200")(cols)(stmt)?
 				too_sparse = Sql.i64("sparse_n")(cols)(stmt)?
-				Ok({ sessions, signal_sessions, long_signal, awaiting, bests, judged, hard, max_z4_s, best: best_v, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, too_sparse, best_span_s, quartile_best: contrast.quartile, contrast_best: contrast.fastest, other_place })
+				Ok({ sessions, signal_sessions, long_signal, awaiting, bests, judged, hard, max_z4_s, best: best_v, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, pair_400_s: pair.t400, pair_200_s: pair.t200, pair_same_session: pair.same_session, too_sparse, best_span_s, quartile_best: contrast.quartile, contrast_best: contrast.fastest, other_place })
 			},
 		})
 	}

@@ -1011,6 +1011,9 @@
           "efforts_200",
           "best_400_s",
           "best_200_s",
+          "pair_400_s",
+          "pair_200_s",
+          "pair_same_session",
           "too_sparse",
           "best_span_s",
           "quartile_best",
@@ -1080,9 +1083,10 @@
               "no_hard_400",
               "no_200",
               "one_pace",
+              "not_all_out",
               "past_record"
             ],
-            "description": "Why it is absent, empty when known. no_sessions: no session of the sport in 60 days. other_place: none of the row's setting in 60 days while the other setting holds some (`other_place`). awaiting_streams: some sessions still wait for their streams and fewer than two bests are read. no_power: none recorded power from a meter. no_pace: none holds a distance stream recorded where its pace counts. no_best: none holds 20 minutes of the signal. pace_unreadable: sessions of 20 minutes or more held fewer than two unbroken 20-minute stretches of pace. too_sparse: fewer than two bests, and some sessions of 20 minutes or more are recorded too sparsely for one, their samples a median of more than 30 s apart. one_best: one session holds a 20-minute best and the derivation needs two. none_hard: every best was judged by heart rate and none spent needed_s above the Z3 ceiling. no_hr_to_judge: none of the judged bests was hard and some bests carry too little heart rate to judge. no_hard_pace: no heart rate judged any pace best, and the fastest is not about 1.2 times the speed of a quarter of them (`quartile_best`), as a hard effort stands beside easy running. not_derived: no count explains it. For swimming's pace, critical swim speed (Health.css_absence): no_hr_to_judge: no swim carries heart rate. no_hard_400: no swim holds a 400 m effort between rests that ended above the Z3 ceiling. one_best: one swim holds one. no_200: two or more hold a hard 400 m and none a separate hard 200 m. one_pace: the fastest 200 m is not faster per metre than the fastest 400 m. past_record: the pair gives a speed past the 400 m world record's."
+            "description": "Why it is absent, empty when known. no_sessions: no session of the sport in 60 days. other_place: none of the row's setting in 60 days while the other setting holds some (`other_place`). awaiting_streams: some sessions still wait for their streams and fewer than two bests are read. no_power: none recorded power from a meter. no_pace: none holds a distance stream recorded where its pace counts. no_best: none holds 20 minutes of the signal. pace_unreadable: sessions of 20 minutes or more held fewer than two unbroken 20-minute stretches of pace. too_sparse: fewer than two bests, and some sessions of 20 minutes or more are recorded too sparsely for one, their samples a median of more than 30 s apart. one_best: one session holds a 20-minute best and the derivation needs two. none_hard: every best was judged by heart rate and none spent needed_s above the Z3 ceiling. no_hr_to_judge: none of the judged bests was hard and some bests carry too little heart rate to judge. no_hard_pace: no heart rate judged any pace best, and the fastest is not about 1.2 times the speed of a quarter of them (`quartile_best`), as a hard effort stands beside easy running. not_derived: no count explains it. For swimming's pace, critical swim speed (Health.css_absence): no_hr_to_judge: no swim carries heart rate. no_hard_400: no swim holds a 400 m effort between rests that ended above the Z3 ceiling. one_best: one swim holds one. no_200: two or more hold a hard 400 m and none a separate hard 200 m. one_pace: the fastest 200 m is not faster per metre than the fastest 400 m. not_all_out: no swim's own pair passes, and the fastest 400 m's speed is under 0.90 of the fastest 200 m's, too slow beside it for two all-out swims. past_record: the pair gives a speed past the 400 m world record's."
           },
           "reason": {
             "type": "string",
@@ -1167,6 +1171,18 @@
           "best_200_s": {
             "type": "number",
             "description": "For swimming's pace, the fastest stored 200 m effort in seconds, 0 with none."
+          },
+          "pair_400_s": {
+            "type": "number",
+            "description": "For swimming's pace, the 400 m effort in seconds critical swim speed is read from (Thresholds.css_window_pair): the 400 m of the swim whose own pair gives the fastest CSS, else the fastest 400 m; 0 with fewer than two swims storing a 400 m effort or none storing a 200 m."
+          },
+          "pair_200_s": {
+            "type": "number",
+            "description": "For swimming's pace, the 200 m effort in seconds paired with `pair_400_s`; 0 when `pair_400_s` is 0."
+          },
+          "pair_same_session": {
+            "type": "boolean",
+            "description": "For swimming's pace, whether `pair_400_s` and `pair_200_s` are one swim's own pair; false for the window's fastest of each and for every other row."
           },
           "too_sparse": {
             "type": "integer",
