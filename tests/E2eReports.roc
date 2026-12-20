@@ -162,7 +162,7 @@ E2eReports :: [].{
 		check!(
 			"load and summary print one stored day as the window's board does: 54.1, 58.0, -5.0, -11.5, a whole 210 and rest, and the printed form's band",
 			Str.contains(wmd_load, "│ 210 ") and Str.contains(wmd_load, "│ rest ") and Str.contains(wmd_load, "│ 54.1 ") and Str.contains(wmd_load, "│ 58.0 ") and Str.contains(wmd_load, "│ -11.5 ")
-				and Str.contains(wmd_load, "→ today: form -5.0") and Str.contains(wmd_load, "modeled fatigue building")
+				and Str.contains(wmd_load, "→ today: form -5.0") and Str.contains(wmd_load, " — balanced")
 				and Str.contains(wmd_sum, "fitness (CTL): 54.1   fatigue (ATL): 58.0   form (TSB): -5.0") and Str.contains(wmd_sum, "→ form -5.0"),
 		)?
 		# fitness fell from 55.14 to 54.0796 over the week: the raw change of -1.06 would

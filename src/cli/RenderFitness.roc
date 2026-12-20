@@ -968,13 +968,13 @@ expect {
 
 # short window: daily table, rest rows, verdict; long window: weekly rollup
 expect {
-	d = |day, tss| { day, sessions: 0, unscored: 0, imputed: 0, imputed_tss: 0.0, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
+	d = |day, tss| { day, sessions: 0, unscored: 0, imputed: 0, imputed_tss: 0.0, tss, ctl: 10.0, atl: 5.0, tsb: 12.0 }
 	s = RenderFitness.load_screen([d("2025-01-01", 50.0), d("2025-01-02", 0.0)], [])
-	# Both rows sit at tsb 5.0 (Fresh) on consecutive days, and the 2-row series is fully
+	# Both rows sit at tsb 12.0 (Fresh) on consecutive days, and the 2-row series is fully
 	# consumed by the streak — so this is the AtLeast path, and it must render the floor
 	# marker rather than a bare 2. Without asserting the clause at all, `band = ""` in
 	# load_screen passes every test in this file.
-	Str.contains(s, "load") and Str.contains(s, "rest") and Str.contains(s, "→ today: form 5")
+	Str.contains(s, "load") and Str.contains(s, "rest") and Str.contains(s, "→ today: form 12")
 		and Str.contains(s, ", 2+ days in this band")
 		and Str.contains(s, " — fresh") and !(Str.contains(s, "—fresh"))
 }
@@ -1162,7 +1162,7 @@ expect {
 		and Str.contains(out, "form 10.0 after today's training, up 5.0 from a week ago")
 		# the label NAMES the state and no longer prescribes, and the streak says
 		# how long it has held — the thing a band label cannot express
-		and Str.contains(out, "fresh, 16 days in this band")
+		and Str.contains(out, " — balanced, 16 days in this band")
 		and !(Str.contains(out, "good day for a big effort"))
 		# an athlete who trains easily reads what her easy training shows in
 		# the gap's place, never the gap

@@ -216,31 +216,42 @@ Load :: [].{
 
 	expect change_tenths(54.0796, -1.0604) == -10 and change_tenths(-1.2, 0.3) == 3 and change_tenths(43.1381585500629, 0.865744085332011) == 8 and change_tenths(5.0, 0.0) == 0
 
-	# The bands a form (TSB) value falls in, inclusive at the fatigued edges:
-	# -15 is already high fatigue, -5 still building, 5 already fresh, 15
-	# already very fresh. The band reads the value at the tenth it prints
-	# at (reading), so a form printed as -5.0 is always building, whether
-	# the surface holds the stored value or its printed tenth.
-	FormBand : [HighFatigue, FatigueBuilding, Balanced, Fresh, VeryFresh]
+	# The bands a form (TSB) value falls in, at the cut points two
+	# TrainingPeaks articles publish (Friel, "Applying the Numbers, Part 3:
+	# Training Stress Balance"; Simmons, "A Coach's Guide to ATL, CTL &
+	# TSB"; ADR 0030): below -30, -30 to -10, -10 to +10, +10 to +15, +15 to
+	# +25 and above +25. A band holds every edge its published range names:
+	# "below -30" and "above +25" leave out -30 and +25, so -30 is a
+	# training block's fatigue and +25 still fresh as after a taper; -10
+	# and +10 close the -10 to +10 range, so both are balanced; and +15
+	# opens the +15 to +25 range, so it is fresh as after a taper. The band
+	# reads the value at the tenth it prints at (reading), so a form printed
+	# as -10.0 is always balanced, whether the surface holds the stored
+	# value or its printed tenth.
+	FormBand : [VeryHighFatigue, BlockFatigue, Balanced, Fresh, TaperFresh, FitnessFalling]
 
 	form_band : F64 -> FormBand
 	form_band = |tsb| {
 		t = Fmt.tenths_of(tsb)
-		if t <= -150 {
-			HighFatigue
-		} else if t <= -50 {
-			FatigueBuilding
-		} else if t < 50 {
+		if t < -300 {
+			VeryHighFatigue
+		} else if t < -100 {
+			BlockFatigue
+		} else if t <= 100 {
 			Balanced
 		} else if t < 150 {
 			Fresh
+		} else if t <= 250 {
+			TaperFresh
 		} else {
-			VeryFresh
+			FitnessFalling
 		}
 	}
 
-	# a stored -4.96 prints -5.0 and is banded as the -5.0 it prints
-	expect form_band(-4.96) == FatigueBuilding and form_band(-4.94) == Balanced and form_band(4.96) == Fresh and form_band(-14.96) == HighFatigue
+	# a stored value is banded as the tenth it prints: -10.04 prints -10.0
+	# and is balanced, -10.06 prints -10.1 and is a block's fatigue
+	expect form_band(-10.04) == Balanced and form_band(-10.06) == BlockFatigue and form_band(-30.04) == BlockFatigue and form_band(-30.06) == VeryHighFatigue
+	expect form_band(10.04) == Balanced and form_band(14.96) == TaperFresh and form_band(25.04) == TaperFresh and form_band(25.06) == FitnessFalling
 
 	# ── a day's load as a person reads it ───────────────────────────────
 	# A day's load is a whole number, rounded. A day under one point of
@@ -267,31 +278,46 @@ Load :: [].{
 	expect day_load_text(0.0, Bool.True) == "unscored" and day_load_text(0.99, Bool.True) == "unscored" and day_load_text(1.0, Bool.True) == "1"
 	expect day_load_whole(48.5) == 49 and day_load_whole(48.49) == 48 and day_load_whole(0.6) == 0
 
-	# the band said in words: one set, read by the CLI's verdict line and
-	# the window's form chip alike
+	# the band said in words: one set, read by the CLI's verdict lines and
+	# the coach. Each names a state and none says what to do with it (ADR
+	# 0012): the two fresh bands past +15 say why the form is that high.
 	form_label : F64 -> Str
 	form_label = |tsb|
 		match form_band(tsb) {
-			HighFatigue => "high modeled fatigue"
-			FatigueBuilding => "modeled fatigue building"
+			VeryHighFatigue => "very high fatigue, beyond a usual training block"
+			BlockFatigue => "fatigue typical of a training block"
 			Balanced => "balanced"
 			Fresh => "fresh"
-			VeryFresh => "very fresh"
+			TaperFresh => "fresh, as after a taper"
+			FitnessFalling => "fresh for long enough that fitness is falling"
 		}
 
-	# what a very fresh form also says: the load has been light, so fitness
-	# is the thing at risk. Empty for every other band.
-	form_caveat : F64 -> Str
-	form_caveat = |tsb|
+	# the band in the fewest words that still name it, for the window's form
+	# chip, which holds 23 characters of its data face beside the colour dot.
+	# Each is its form_label where that fits and otherwise keeps the
+	# label's leading words.
+	form_short : F64 -> Str
+	form_short = |tsb|
 		match form_band(tsb) {
-			VeryFresh => " — load has been light lately"
-			_ => ""
+			VeryHighFatigue => "very high fatigue"
+			BlockFatigue => "training-block fatigue"
+			Balanced => "balanced"
+			Fresh => "fresh"
+			TaperFresh => "fresh, as after a taper"
+			FitnessFalling => "fresh, fitness falling"
 		}
 
-	expect form_band(-15.0) == HighFatigue and form_band(-14.9) == FatigueBuilding and form_band(-5.0) == FatigueBuilding
-	expect form_band(-4.9) == Balanced and form_band(4.9) == Balanced and form_band(5.0) == Fresh and form_band(14.9) == Fresh and form_band(15.0) == VeryFresh
-	expect form_label(-18.3) == "high modeled fatigue" and form_label(-14.2) == "modeled fatigue building" and form_label(20.0) == "very fresh"
-	expect form_caveat(20.0) == " — load has been light lately" and form_caveat(-18.3) == ""
+	# every edge, on it and a tenth past it
+	expect form_band(-30.0) == BlockFatigue and form_band(-30.1) == VeryHighFatigue
+	expect form_band(-10.0) == Balanced and form_band(-10.1) == BlockFatigue
+	expect form_band(10.0) == Balanced and form_band(10.1) == Fresh
+	expect form_band(15.0) == TaperFresh and form_band(14.9) == Fresh
+	expect form_band(25.0) == TaperFresh and form_band(25.1) == FitnessFalling
+	expect form_label(-35.0) == "very high fatigue, beyond a usual training block" and form_label(-18.3) == "fatigue typical of a training block" and form_label(0.0) == "balanced"
+	expect form_label(12.0) == "fresh" and form_label(20.0) == "fresh, as after a taper" and form_label(30.0) == "fresh for long enough that fitness is falling"
+	expect form_short(-35.0) == "very high fatigue" and form_short(-18.3) == "training-block fatigue" and form_short(0.0) == "balanced" and form_short(12.0) == "fresh" and form_short(20.0) == "fresh, as after a taper" and form_short(30.0) == "fresh, fitness falling"
+	# every short form fits the chip's 23 characters
+	expect List.all([-35.0, -18.3, 0.0, 12.0, 20.0, 30.0], |v| Str.count_utf8_bytes(form_short(v)) <= 23)
 
 	# ── when form applies (ADR 0030) ─────────────────────────────────────
 	# A day's form carries that day's training: step folds the day's load

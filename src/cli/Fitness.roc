@@ -190,10 +190,10 @@ Fitness :: [].{
 			Pending => "zero_pending"
 		}
 
-	# ── form interpretation (standard TSB bands) ────────────────────────
+	# ── form interpretation (the published TSB bands, ADR 0030) ─────────
 	# NAMES the modeled state; never prescribes. The engine sees modeled load only, not
 	# sleep, illness, soreness or life stress, so a band cannot know what the athlete
-	# should do next. State here; prescriptions come from the coach (ADR 0000).
+	# should do next. State here; prescriptions come from the coach (ADR 0000, ADR 0012).
 	#
 	# The band is an IDENTITY, separate from wording: `days_in_band` asks "same band?",
 	# and comparing rendered strings would let a wording change silently merge two
@@ -204,20 +204,24 @@ Fitness :: [].{
 	form_band : F64 -> FormBand
 	form_band = Load.form_band
 
-	# snake_case, enum-stable: clients switch on these, so renaming one is a contract
-	# change; the human label may evolve, these must not.
+	# snake_case, enum-stable: clients switch on these, so renaming or removing one is a
+	# contract change, and a new band adds an id. An id keeps its place in the order of
+	# the bands rather than the words of its name: `high_modeled_fatigue` is the band below
+	# -30, `modeled_fatigue_building` -30 to -10, `very_fresh` +15 to +25, and
+	# `fitness_falling` above +25. The schemas of `summary` and `analyze` state each range.
 	form_state : F64 -> Str
 	form_state = |tsb|
 		match form_band(tsb) {
-			HighFatigue => "high_modeled_fatigue"
-			FatigueBuilding => "modeled_fatigue_building"
+			VeryHighFatigue => "high_modeled_fatigue"
+			BlockFatigue => "modeled_fatigue_building"
 			Balanced => "balanced"
 			Fresh => "fresh"
-			VeryFresh => "very_fresh"
+			TaperFresh => "very_fresh"
+			FitnessFalling => "fitness_falling"
 		}
 
 	form_label : F64 -> Str
-	form_label = |tsb| "${Load.form_label(tsb)}${Load.form_caveat(tsb)}"
+	form_label = Load.form_label
 
 	# How many consecutive days, counting back from `today`, the series has stayed in the
 	# same form band. THE thing a band label structurally cannot express: 16 days at -11 and
@@ -618,7 +622,7 @@ expect {
 }
 
 # ── form band duration ───────────────────────────────────────────────
-# 16 days inside -15..-5 without ever leaving. The values DRIFT (-12.5 up to -5.1)
+# 16 days inside -30..-10 without ever leaving. The values DRIFT (-27.5 up to -10.1)
 # rather than repeating, because that is what real TSB does and because a constant
 # fixture cannot tell band identity from value equality — an implementation comparing
 # `v == now` instead of `form_band(v) == band_now` would pass a constant fixture and
@@ -628,23 +632,23 @@ expect {
 		# day 99 sits in a DIFFERENT band, so the streak has a real left edge and the walk
 		# stops because the band changed rather than because the series ran out. Without
 		# it the answer is AtLeast(16) — correct, but it would not exercise Known at all.
-		{ day: 99, tsb: -20.0 },
-		{ day: 100, tsb: -12.5 },
-		{ day: 101, tsb: -12.1 },
-		{ day: 102, tsb: -11.4 },
-		{ day: 103, tsb: -10.8 },
-		{ day: 104, tsb: -10.2 },
-		{ day: 105, tsb: -9.6 },
-		{ day: 106, tsb: -9.1 },
-		{ day: 107, tsb: -8.5 },
-		{ day: 108, tsb: -8.0 },
-		{ day: 109, tsb: -7.4 },
-		{ day: 110, tsb: -6.9 },
-		{ day: 111, tsb: -6.3 },
-		{ day: 112, tsb: -5.8 },
-		{ day: 113, tsb: -5.4 },
-		{ day: 114, tsb: -5.2 },
-		{ day: 115, tsb: -5.1 },
+		{ day: 99, tsb: -31.0 },
+		{ day: 100, tsb: -27.5 },
+		{ day: 101, tsb: -26.1 },
+		{ day: 102, tsb: -24.4 },
+		{ day: 103, tsb: -22.8 },
+		{ day: 104, tsb: -21.2 },
+		{ day: 105, tsb: -19.6 },
+		{ day: 106, tsb: -18.1 },
+		{ day: 107, tsb: -16.5 },
+		{ day: 108, tsb: -15.0 },
+		{ day: 109, tsb: -13.4 },
+		{ day: 110, tsb: -12.9 },
+		{ day: 111, tsb: -11.3 },
+		{ day: 112, tsb: -10.8 },
+		{ day: 113, tsb: -10.4 },
+		{ day: 114, tsb: -10.2 },
+		{ day: 115, tsb: -10.1 },
 	]
 	match Fitness.days_in_band(series, 115) {
 		Known(n) => n == 16
@@ -653,11 +657,11 @@ expect {
 	}
 }
 
-# -5.1 and -4.9 are numerically adjacent and in DIFFERENT bands (the boundary is -5.0).
-# This is the sharpest test of band-vs-value: any implementation comparing magnitudes
-# rather than labels calls these the same and returns 2.
+# -10.1 and -10.0 are a tenth apart and in DIFFERENT bands (-10.0 closes the balanced
+# range). This is the sharpest test of band-vs-value: any implementation comparing
+# magnitudes rather than labels calls these the same and returns 2.
 expect {
-	series = [{ day: 100, tsb: -5.1 }, { day: 101, tsb: -4.9 }]
+	series = [{ day: 100, tsb: -10.1 }, { day: 101, tsb: -10.0 }]
 	match Fitness.days_in_band(series, 101) {
 		Known(n) => n == 1
 		AtLeast(_) => False
@@ -723,26 +727,30 @@ expect {
 
 # the labels NAME the state and never prescribe
 # Band BOUNDARIES, pinned exactly. Samples sitting far from the edges let every
-# comparator here (<= vs <) survive any mutation, so these sit ON the edges. It
-# matters more than it would for prose: days_in_band derives identity from form_band,
-# so a boundary that shifts by one comparator silently changes streak COUNTS.
-expect Fitness.form_band(-15.0) == HighFatigue # <= -15 is high fatigue
-expect Fitness.form_band(-14.9) == FatigueBuilding
-expect Fitness.form_band(-5.0) == FatigueBuilding # <= -5 is still building
-expect Fitness.form_band(-4.9) == Balanced
-expect Fitness.form_band(4.9) == Balanced
-expect Fitness.form_band(5.0) == Fresh # < 5 is balanced, so 5.0 is fresh
+# comparator here (<= vs <) survive any mutation, so these sit ON the edges and a
+# tenth past them. It matters more than it would for prose: days_in_band derives
+# identity from form_band, so a boundary that shifts by one comparator silently
+# changes streak COUNTS.
+expect Fitness.form_band(-30.0) == BlockFatigue # "below -30" leaves -30 out
+expect Fitness.form_band(-30.1) == VeryHighFatigue
+expect Fitness.form_band(-10.0) == Balanced # -10 closes the -10 to +10 range
+expect Fitness.form_band(-10.1) == BlockFatigue
+expect Fitness.form_band(10.0) == Balanced # +10 closes the -10 to +10 range
+expect Fitness.form_band(10.1) == Fresh
 expect Fitness.form_band(14.9) == Fresh
-expect Fitness.form_band(15.0) == VeryFresh
+expect Fitness.form_band(15.0) == TaperFresh # +15 opens the +15 to +25 range
+expect Fitness.form_band(25.0) == TaperFresh # "above +25" leaves +25 out
+expect Fitness.form_band(25.1) == FitnessFalling
 
-expect Fitness.form_label(-20.0) == "high modeled fatigue"
-expect Fitness.form_label(-9.0) == "modeled fatigue building"
-expect Fitness.form_label(-1.0) == "balanced"
-expect Fitness.form_label(8.0) == "fresh"
-expect Fitness.form_label(20.0) == "very fresh — load has been light lately"
-# the summary verdict at form -18.3 reads the words the window chip reads for
+expect Fitness.form_label(-40.0) == "very high fatigue, beyond a usual training block"
+expect Fitness.form_label(-20.0) == "fatigue typical of a training block"
+expect Fitness.form_label(-9.0) == "balanced"
+expect Fitness.form_label(12.0) == "fresh"
+expect Fitness.form_label(20.0) == "fresh, as after a taper"
+expect Fitness.form_label(30.0) == "fresh for long enough that fitness is falling"
+# the summary verdict at form -18.3 names the band the window chip names for
 # the same value (Hud.form_band, in the window's own expects)
-expect Fitness.form_label(-18.3) == "high modeled fatigue"
+expect Fitness.form_label(-18.3) == "fatigue typical of a training block"
 
 # ── ramp rates: weekly CTL delta, honest 0 on short history ──
 # a steady +5/wk build: 28 days back is 20 lower, so both numbers agree at 5
@@ -947,18 +955,19 @@ expect {
 
 # ── the engine/coach boundary, pinned ───────────────────────────────
 # Stride describes state; it never prescribes. These expects iterate every
-# band's label and state id and fail if coaching vocabulary appears in any
-# of them.
+# band's label, short form and state id and fail if coaching vocabulary
+# appears in any of them.
 expect {
-	tsbs = [-25.0, -12.0, -2.0, 8.0, 20.0]
-	labels = List.concat(List.map(tsbs, Fitness.form_label), List.map(tsbs, Fitness.form_state))
+	tsbs = [-35.0, -20.0, -2.0, 12.0, 20.0, 30.0]
+	labels = List.join([List.map(tsbs, Fitness.form_label), List.map(tsbs, Load.form_short), List.map(tsbs, Fitness.form_state)])
 	List.all(labels, |l| !(Metrics.has_coaching_language(l)))
 }
 
-# form_state is a stable enum: exactly these five ids, snake_case, one per band
+# form_state is a stable enum: exactly these six ids, snake_case, one per band, in the
+# order of the bands
 expect {
-	ids = List.map([-25.0, -12.0, -2.0, 8.0, 20.0], Fitness.form_state)
-	ids == ["high_modeled_fatigue", "modeled_fatigue_building", "balanced", "fresh", "very_fresh"]
+	ids = List.map([-35.0, -20.0, -2.0, 12.0, 20.0, 30.0], Fitness.form_state)
+	ids == ["high_modeled_fatigue", "modeled_fatigue_building", "balanced", "fresh", "very_fresh", "fitness_falling"]
 }
 
 # Sunday is the last day of a running week, not a past one
@@ -1068,8 +1077,8 @@ unseeded = { first_day: 0, opening_day: 0, seed: 0.0, opening_load: 0.0 }
 # A history that opens at a steady 50 a day starts seeded at 50, so its
 # first weeks read as balanced and level rather than as a fatigue debt and
 # a ramp: walked from the seed, form stays at zero and fitness does not
-# move; walked from zero, the same weeks read high modeled fatigue and a
-# ramp of several points a week.
+# move; walked from zero, the same weeks read as a training block's
+# fatigue and a ramp of several points a week.
 expect {
 	steady = List.repeat(50.0, 42)
 	start = Fitness.fitness_start(steady)
@@ -1087,7 +1096,7 @@ expect {
 	start == Seeded(50.0)
 		and Fitness.start_code(start) == "seeded"
 		and List.all(seeded, |d| Fitness.form_state(d.tsb) == "balanced" and (d.ctl - 50.0).abs() < 0.000001)
-		and Fitness.form_state((day(zero, 10)).tsb) == "high_modeled_fatigue"
+		and Fitness.form_state((day(zero, 10)).tsb) == "modeled_fatigue_building"
 		and (day(zero, 13)).ctl - (day(zero, 6)).ctl > 5.0
 }
 

@@ -73,7 +73,7 @@ E2eAnalyze :: [].{
 		check!("summary as_of is today", strjq!(ctx, ["summary"], ".data.as_of") == ctx.today)?
 		# the stable machine id for the form band — one of the five enum values,
 		# never prose, never coaching vocabulary
-		check!("summary form_state is a stable band id", strjq!(ctx, ["summary"], ".data.form_state | IN(\"high_modeled_fatigue\",\"modeled_fatigue_building\",\"balanced\",\"fresh\",\"very_fresh\")") == "true")?
+		check!("summary form_state is a stable band id", strjq!(ctx, ["summary"], ".data.form_state | IN(\"high_modeled_fatigue\",\"modeled_fatigue_building\",\"balanced\",\"fresh\",\"very_fresh\",\"fitness_falling\")") == "true")?
 		# ── stimulus features: measurements only. Fixture 101 (power ride,
 		# threshold-plus for an hour) is hard by the POWER-AWARE predicate; the flags
 		# are typed booleans (the "True"-string trap), and window identities hold.
@@ -317,7 +317,7 @@ E2eAnalyze :: [].{
 		check!("form coverage carries the 90d window", strjq!(ctx, ["summary"], ".data.form_coverage_90d | (.high_pct + .medium_pct + .low_pct == 100) and ((.known | type) == \"boolean\")") == "true")?
 		# with fixtures loaded TSB is known, so the enum arm is required here; the
 		# ""-unknown arm is pinned separately on the pre-fixture empty db
-		check!("analyze form_state is a stable band id once scored", strjq!(ctx, ["analyze"], ".data.form_state | IN(\"high_modeled_fatigue\",\"modeled_fatigue_building\",\"balanced\",\"fresh\",\"very_fresh\")") == "true")?
+		check!("analyze form_state is a stable band id once scored", strjq!(ctx, ["analyze"], ".data.form_state | IN(\"high_modeled_fatigue\",\"modeled_fatigue_building\",\"balanced\",\"fresh\",\"very_fresh\",\"fitness_falling\")") == "true")?
 		# ── missing-vs-zero: the flags distinguish what the magnitudes cannot.
 		# Activity 101 has a REAL power stream -> power_known true with np_w > 0;
 		# activity 102 is HR-only -> power_known false AND np_w 0 (absence, not zero

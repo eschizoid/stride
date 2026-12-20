@@ -90,7 +90,7 @@ $ stride summary
 ── stride report (as of 2026-08-17) ──────────────────
 
   fitness (CTL): 36.2   fatigue (ATL): 42.4   form (TSB): -6.2
-  → form -6.2, up 6.1 from a week ago — modeled fatigue building, 3 days in this band
+  → form -6.2, up 6.1 from a week ago — balanced, 3 days in this band
   fitness ramp: +0.4 in the last 7 days · +2.1 a week averaged in the last 28 days
 
   last 28 days:

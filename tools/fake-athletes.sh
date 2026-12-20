@@ -674,9 +674,9 @@ shape_new() {
 # load of the weeks after it, so fitness and fatigue start from the
 # opening's mean load rather than from zero (ADR 0029), and the first
 # weeks read neither as a fatigue debt nor as a ramp. The build fails
-# unless `stride summary` says the series started seeded, its form is not
-# high modeled fatigue, and its 28-day ramp stays inside the window's
-# ramp limit.
+# unless `stride summary` says the series started seeded, its form is in
+# neither fatigue band (below -10), and its 28-day ramp stays inside the
+# window's ramp limit.
 shape_midblock() {
   series 1000 Ride 42 1 1 8.0 1 250 NULL mixed
   streams "sport = 'Ride'" "watts hr moving cadence"
@@ -2702,13 +2702,13 @@ $paced"
     [ "$rows" = "running:$(printf '%s' "$road" | sed 's/0*$//'),treadmill running:0,trail running:0" ] || fail "doctor's pace rows are not the populations analyze scores by (rows: $rows; newest road run scored at $road)"
   fi
   # the midblock athlete's history opens mid-training (shape_midblock):
-  # its fitness starts seeded, its form is not high modeled fatigue, and
+  # its fitness starts seeded, its form is in neither fatigue band, and
   # its fitness has risen by no more than the window's ramp limit, 6 a
   # week (src/viz/Ramp.roc), over the last 28 days
   if [ "$s" = midblock ]; then
     started="$(HOME="$home" STRIDE_FORMAT=json "$cli" summary 2>/dev/null | jq -r '[.data.fitness_start.start, .data.form_state, (.data.ramp_28d_avg <= 6)] | map(tostring) | join("/")')"
     case "$started" in
-      seeded/high_modeled_fatigue/*) fail "a history that opens mid-training reads as high modeled fatigue (start/form/ramp within limit: $started)" ;;
+      seeded/high_modeled_fatigue/*|seeded/modeled_fatigue_building/*) fail "a history that opens mid-training reads as fatigued (start/form/ramp within limit: $started)" ;;
       seeded/*/true) ;;
       *) fail "a history that opens mid-training reads as a start from nothing (start/form/ramp within limit: $started)" ;;
     esac

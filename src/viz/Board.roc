@@ -876,9 +876,10 @@ Board :: [].{
 	range_of = |model| range_control(model.win.w, model.range)
 
 	# the form verdict, worn as a status chip: the same TSB the teal line
-	# ends on, said in the CLI summary's words (core.Load), so the board
-	# answers "how am I?" before any axis does. Wide enough for the longest
-	# of them, "modeled fatigue building", beside the color dot.
+	# ends on, its band in the short words core.Load keeps for the chip
+	# (Load.form_short), so the board answers "how am I?" before any axis
+	# does. Wide enough for the longest of them, 23 characters, beside the
+	# color dot.
 	verdict_box : F32 -> Labels.Rect
 	verdict_box = |win_w| {
 		h = Theme.chip_bottom - Theme.chip_top
@@ -1554,7 +1555,7 @@ expect {
 	data = [yday, today]
 	Board.kpi_value(data, 0) == "54.1" and Board.kpi_value(data, 1) == "58.0" and Board.kpi_value(data, 2) == "-5.0"
 		and Board.end_text(data, 2) == "-5.0"
-		and (Hud.form_band(today.tsb)).label == "modeled fatigue building"
+		and (Hud.form_band(today.tsb)).label == "balanced"
 		and Db.load_text(yday.tss, Bool.True) == "210" and Db.load_text(today.tss, Bool.False) == "rest"
 		and Db.reading(yday.tsb) == "-11.5"
 }

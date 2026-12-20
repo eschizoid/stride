@@ -42,9 +42,11 @@ marks each sport's peak fitness in gold on its fitness line; the plan
 view turns the week into a row of seven pips (one per weekday, Monday
 first, colored by what became of that day, gold when done, pulsing when
 every session is done); and the form board wears the form verdict as a
-status chip in the words `stride summary` uses for the same value (high
-modeled fatigue / modeled fatigue building / balanced / fresh / very fresh,
-from the same TSB the teal line ends on).
+status chip naming the band `stride summary` names for the same value, from
+the same TSB the teal line ends on (ADR 0030). The chip is too narrow for
+the CLI's longer labels, so it carries each band's short form: very high
+fatigue / training-block fatigue / balanced / fresh / fresh, as after a
+taper / fresh, fitness falling.
 
 ## What the form board shows
 

@@ -183,7 +183,7 @@ E2eWindow :: [].{
 		# form and ramp: today's form -18.3 and a 3.9 rise over the last 7 days
 		_ = sql!(wctx.db, "INSERT OR REPLACE INTO daily_load (day,tss,ctl,atl,tsb) VALUES ('${ago28}',0.0,30.0,30.0,0.0),('${ago7}',0.0,36.1,40.0,-3.9),('${today}',0.0,40.0,58.3,-18.3);")
 		sum = human!(["summary"])
-		check!("summary says \"high modeled fatigue\" at form -18.3, the window chip's words for it", Str.contains(sum, "— high modeled fatigue"))?
+		check!("summary names the training-block band at form -18.3, the band the window chip names for it", Str.contains(sum, "— fatigue typical of a training block"))?
 		check!("summary's ramp reads to a tenth and names its span, as the ramp card names its own", Str.contains(sum, "fitness ramp: +3.9 in the last 7 days · +2.5 a week averaged in the last 28 days"))?
 		# the event card: the plan stops 10 days out and the event is 60 days out
 		_ = sql!(wctx.db, "INSERT INTO planned_sessions (id,created_at,target_date,session_type,detail,rationale,status,skipped_reason,target_literal) VALUES (9911,'2099-01-01','${plan_last}','strength','lift','r','open','','1x45:00@RPE6'); INSERT INTO events (created_at,event_date,name) VALUES ('2099-01-01','${event_day}','Far Race');")
