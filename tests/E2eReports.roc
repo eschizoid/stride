@@ -1072,7 +1072,7 @@ E2eReports :: [].{
 		n : U64
 		n = 2400
 		series = |f| Str.join_with(List.map(int_seq(n), f), ",")
-		e = |x| 2.718281828459045.F64.pow(0.0 - x / 30.0)
+		e = |x| (2.718281828459045.F64).pow(0.0 - x / 30.0)
 		hr_at = |i| {
 			t = i.to_f64()
 			if (t < 300.0) 130.0
