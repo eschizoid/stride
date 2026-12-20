@@ -528,6 +528,7 @@ ReportHealth :: [].{
 		# has none (Report.cp_fit_as_of!)
 		cp_days = 90.U64
 		ride_cp_fit = Report.cp_fit_as_of!(path, "Ride", Dates.days_to_date_str(today), cp_days)?
+		ride_zones = if (ride_cp_fit.status == "no_hard_effort") Report.fit_zone_words!(path, "Ride")? else ""
 		ride_cp_known : Bool
 		ride_cp_known = ride_cp_fit.status == "fitted"
 		# the cycling sessions on record: doctor prints its ride lines only for
@@ -701,7 +702,7 @@ ReportHealth :: [].{
 				fit_points: ride_cp_fit.points,
 				fit_qualified_points: ride_cp_fit.qualified,
 				fit_status: ride_cp_fit.status,
-				fit_reason: RenderFitness.fit_reason(ride_cp_fit.status, cp_days, "cp3-12", ride_cp_fit.over_dur_s, ride_cp_fit.over),
+				fit_reason: RenderFitness.fit_reason(ride_cp_fit.status, cp_days, "cp3-12", ride_cp_fit.over_dur_s, ride_cp_fit.over, ride_zones),
 				window_days: cp_days,
 				sessions: ride_sessions,
 			},
@@ -1546,7 +1547,7 @@ ReportHealth :: [].{
 						# do not fall on one curve. One sentence for all three
 						# sends a coach to prescribe a test the athlete has
 						# already done, or to read easy rides as limits.
-						Output.err_out!("no_cp_fit", "no CP model for the ${family} family: ${RenderFitness.fit_reason(fit.status, 90, "cp3-12", fit.over_dur_s, fit.over)}; `stride power-curve 90 ${family}` shows what is on record")
+						Output.err_out!("no_cp_fit", "no CP model for the ${family} family: ${RenderFitness.fit_reason(fit.status, 90, "cp3-12", fit.over_dur_s, fit.over, Report.fit_zone_words!(path, family)?)}; `stride power-curve 90 ${family}` shows what is on record")
 					} else {
 						res = Curves.time_to_exhaustion({ cp: fit.cp, w_prime: fit.w_prime }, w)
 						seconds = match res {
@@ -1791,6 +1792,7 @@ ReportHealth :: [].{
 		]
 		points = List.keep_if(raw, |p| p.watts > 0.0)
 		cpfit = power_fit!(path, cutoff, pf)?
+		cp_zones = if (cpfit.status == "no_hard_effort") Report.fit_zone_words!(path, sport)? else ""
 		# a marked power test in force for the family (ADR 0020): the threshold a
 		# curve can anchor on when its fit is unusable
 		test = if (Str.is_empty(sport)) ({ value: 0.0, date: "none", kind: "none", activity_id: 0 }) else Db.test_in_force_today!(path, today, "power", Sports.canonical(sport), "")?
@@ -1881,7 +1883,7 @@ ReportHealth :: [].{
 		fit_known : Bool
 		fit_known = cpfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport: word, setting, points, cp: cpfit.intercept, w_prime: cpfit.slope, fit_r2: cpfit.r2, fit_points: cpfit.available, fit_qualified_points: cpfit.qualified, fit_known, fit_status: cpfit.status, fit_reason: RenderFitness.fit_reason(cpfit.status, days, "cp3-12", cpfit.over_dur_s, cpfit.over), test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading },
+			{ window_days: days, sport: word, setting, points, cp: cpfit.intercept, w_prime: cpfit.slope, fit_r2: cpfit.r2, fit_points: cpfit.available, fit_qualified_points: cpfit.qualified, fit_known, fit_status: cpfit.status, fit_reason: RenderFitness.fit_reason(cpfit.status, days, "cp3-12", cpfit.over_dur_s, cpfit.over, cp_zones), test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading },
 			|p| {
 				screen = if (first_run) Report.no_activities_text else RenderFitness.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, estimated_sessions: p.estimated_sessions, absent_text })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
@@ -1900,16 +1902,16 @@ ReportHealth :: [].{
 	# W' up. `power-curve` publishes it, and an erg's speed fit stands with it
 	# (pace_curve!), since an erg has one threshold (ADR 0003).
 	power_fit! = |path, cutoff, pf| {
-		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}")} THEN 1 ELSE 0 END"
+		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs.to_str()}", secs, Power)} THEN 1 ELSE 0 END"
 		r = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '5min' THEN a.watts END), 0) AS REAL) AS d300,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '10min' THEN a.watts END), 0) AS REAL) AS d600,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '20min' THEN a.watts END), 0) AS REAL) AS d1200,
-				\\  ${q("300")} AS q300,
-				\\  ${q("600")} AS q600,
-				\\  ${q("1200")} AS q1200
+				\\  ${q(300)} AS q300,
+				\\  ${q(600)} AS q600,
+				\\  ${q(1200)} AS q1200
 				\\FROM activity_power_ladder a
 				\\JOIN activity_metrics m ON m.activity_id = a.activity_id
 				\\LEFT JOIN threshold_tests t ON t.activity_id = a.activity_id
@@ -2040,7 +2042,7 @@ ReportHealth :: [].{
 		span_note = RenderFitness.span_note(points)
 		sfit =
 			if Str.is_empty(sport) {
-				{ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: 0, qualified: 0, status: "no_sport", over_dur_s: 0.0, over: 0.0 }, reason: RenderFitness.fit_reason("no_sport", days, "", 0.0, 0.0) }
+				{ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: 0, qualified: 0, status: "no_sport", over_dur_s: 0.0, over: 0.0 }, reason: RenderFitness.fit_reason("no_sport", days, "", 0.0, 0.0, "") }
 			} else {
 				speed_fit!(path, Dates.days_to_date_str(today - (days).to_i64_wrap()), sport, ladder, days)?
 			}
@@ -2162,7 +2164,10 @@ ReportHealth :: [].{
 	speed_ladder! = |path, today, sport, setting, days| {
 		sx = (pace_filters(sport, setting)).view
 		cutoff = Dates.days_to_date_str(today - (days).to_i64_wrap())
-		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs}")} THEN 1 ELSE 0 END"
+		# a swim's short bests keep their session's 20-minute judgement
+		# (Report.fit_hard_at_sql)
+		signal = if (Sports.family_head(sport) == "Swim") Swim else Speed
+		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs.to_str()}", secs, signal)} THEN 1 ELSE 0 END"
 		r = Sql.query!({
 			path: Path.utf8(path),
 			query: \\-- the speed ladder (columns, 0-means-unrecorded) is the
@@ -2171,9 +2176,9 @@ ReportHealth :: [].{
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '5min' THEN a.speed END), 0) AS REAL) AS d300,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '10min' THEN a.speed END), 0) AS REAL) AS d600,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '20min' THEN a.speed END), 0) AS REAL) AS d1200,
-				\\  ${q("300")} AS q300,
-				\\  ${q("600")} AS q600,
-				\\  ${q("1200")} AS q1200
+				\\  ${q(300)} AS q300,
+				\\  ${q(600)} AS q600,
+				\\  ${q(1200)} AS q1200
 				\\FROM activity_pace_ladder a
 				\\JOIN activity_metrics m ON m.activity_id = a.activity_id
 				\\LEFT JOIN threshold_tests t ON t.activity_id = a.activity_id
@@ -2272,12 +2277,12 @@ ReportHealth :: [].{
 			pfit = power_fit!(path, cutoff, power_filters(sport, ""))?
 			if pfit.status == "fitted" {
 				f = cs_fit(ladder, |cs, d| Fit.usable_speed(sport, cs, d))
-				Ok({ fit: f, reason: RenderFitness.fit_reason(f.status, days, "cp3-12", f.over_dur_s, f.over) })
+				Ok({ fit: f, reason: RenderFitness.fit_reason(f.status, days, "cp3-12", f.over_dur_s, f.over, if (f.status == "no_hard_effort") Report.fit_zone_words!(path, sport)? else "") })
 			} else {
-				Ok({ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: (List.len(ladder)).to_i64_wrap(), qualified: 0, status: pfit.status, over_dur_s: pfit.over_dur_s, over: pfit.over }, reason: "an erg has one threshold, its FTP, so its speed fit stands with its power fit, and that has none: ${RenderFitness.fit_reason(pfit.status, days, "cp3-12", pfit.over_dur_s, pfit.over)}" })
+				Ok({ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: (List.len(ladder)).to_i64_wrap(), qualified: 0, status: pfit.status, over_dur_s: pfit.over_dur_s, over: pfit.over }, reason: "an erg has one threshold, its FTP, so its speed fit stands with its power fit, and that has none: ${RenderFitness.fit_reason(pfit.status, days, "cp3-12", pfit.over_dur_s, pfit.over, if (pfit.status == "no_hard_effort") Report.fit_zone_words!(path, sport)? else "")}" })
 			}
 		} else {
 			f = cs_fit(ladder, |cs, d| Fit.usable_speed(sport, cs, d))
-			Ok({ fit: f, reason: RenderFitness.fit_reason(f.status, days, RenderFitness.fit_test_kind(sport), f.over_dur_s, f.over) })
+			Ok({ fit: f, reason: RenderFitness.fit_reason(f.status, days, RenderFitness.fit_test_kind(sport), f.over_dur_s, f.over, if (f.status == "no_hard_effort") Report.fit_zone_words!(path, sport)? else "") })
 		}
 }

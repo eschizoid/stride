@@ -806,6 +806,33 @@ Report :: [].{
 	# window with no heart-rate split estimates nothing.
 	zone_estimate! : Str, Str => Try(ZoneSource.Estimate, _)
 	zone_estimate! = |path, cutoff| {
+		z = zone_inputs!(path)?
+		sports = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT DISTINCT CAST(a.sport_type AS TEXT) AS s FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id WHERE ai.day >= :cutoff AND ai.split_by = 'hr' AND ai.polarized = 1 AND COALESCE(a.sport_type, '') <> '' ORDER BY s",
+			bindings: [{ name: ":cutoff", value: String(cutoff) }],
+			rows: Sql.str("s"),
+		})?
+		Ok(if (z.set) ZoneSource.estimate(z.global, z.overrides, sports, { lthr: z.lthr, age: z.age }) else ZoneSource.none)
+	}
+
+	# What the zones that judge `sport`'s sessions were estimated from, in
+	# words (ZoneSource.estimate_words): an age formula, or one heart rate
+	# given at setup; "" when they rest on a measured threshold heart rate,
+	# were set by hand or are not set. A critical power or speed fit's
+	# heart-rate lines sit where these zones put them, so the reason an
+	# absent fit gives names it (RenderFitness.fit_reason).
+	fit_zone_words! : Str, Str => Try(Str, _)
+	fit_zone_words! = |path, sport| {
+		z = zone_inputs!(path)?
+		Ok(if (z.set) ZoneSource.estimate_words(ZoneSource.of(ZoneSource.bounds_for(z.global, z.overrides, sport), { lthr: z.lthr, age: z.age })) else "")
+	}
+
+	# The inputs core ZoneSource reads the zones' source from: whether the
+	# global ceilings are set, the ceilings, each sport's own keys, the tt30
+	# tests' threshold heart rates and the configured age.
+	zone_inputs! : Str => Try({ set : Bool, global : List(I64), overrides : List(ZoneSource.Override), lthr : List(I64), age : I64 }, _)
+	zone_inputs! = |path| {
 		global = Sql.query!({
 			path: Path.utf8(path),
 			query: "SELECT zones_set, CAST(z1_max AS REAL) AS z1, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(z4_max AS REAL) AS z4 FROM hr_zone_config",
@@ -830,12 +857,6 @@ Report :: [].{
 				Ok({ n, sport, v })
 			},
 		})?
-		sports = Sql.query_many!({
-			path: Path.utf8(path),
-			query: "SELECT DISTINCT CAST(a.sport_type AS TEXT) AS s FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id WHERE ai.day >= :cutoff AND ai.split_by = 'hr' AND ai.polarized = 1 AND COALESCE(a.sport_type, '') <> '' ORDER BY s",
-			bindings: [{ name: ":cutoff", value: String(cutoff) }],
-			rows: Sql.str("s"),
-		})?
 		lthr = Sql.query_many!({
 			path: Path.utf8(path),
 			query: "SELECT CAST(ROUND(CAST(value AS REAL)) AS INTEGER) AS v FROM threshold_tests WHERE kind = 'tt30'",
@@ -847,7 +868,7 @@ Report :: [].{
 				Found(v) => (Dates.arg_i64(Str.trim(v))) ?? 0
 				NotFound => 0
 			}
-		Ok(if (global.set == 1) ZoneSource.estimate(global.bounds, overrides, sports, { lthr, age }) else ZoneSource.none)
+		Ok({ set: global.set == 1, global: global.bounds, overrides, lthr, age })
 	}
 
 	# Each session's drift and output change as the durability marker reads
@@ -1645,25 +1666,47 @@ Report :: [].{
 		Output.out!(payload, |p| if (no_history) empty else RenderFitness.with_note(RenderFitness.load_screen(List.map(p, |r| { day: r.day, sessions: r.sessions, unscored: r.unscored_sessions, imputed: r.imputed_sessions, imputed_tss: r.imputed_tss, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb }), estimated_sports), note))
 	}
 
-	# Whether a session stands for a hard effort in a critical power or speed
-	# fit (Curves.fit_evidence_sql), over `m`, its activity_metrics row, and
-	# `t`, its threshold_tests row LEFT JOINed: ADR 0024's judgement of its
-	# best 20 minutes, or a marked test.
-	fit_hard_sql : Str
-	fit_hard_sql = "(m.best_20min_z4_s >= ${Thresholds.effort_hard_s.to_str()} OR t.activity_id IS NOT NULL)"
+	# Whether a session's best at one rung of a critical power or speed fit
+	# stands for an all-out effort, over `m`, its activity_metrics row, and
+	# `t`, its threshold_tests row LEFT JOINed. A marked test always does.
+	# Otherwise the 20-minute rung stands on ADR 0024's judgement of the
+	# session's best 20 minutes, and the 5- and 10-minute rungs each on the
+	# heart rate of the best's own window (Thresholds.all_out), so a hard
+	# threshold ride's own shorter stretches do not stand with it: a power
+	# best against its rung's seconds, which its window spans exactly, and a
+	# speed best against the wall seconds its window spans. A swim's short
+	# speed bests keep the 20-minute judgement, for the reason the
+	# Thresholds section on all-out bests states.
+	fit_hard_at_sql : U64, [Power, Speed, Swim] -> Str
+	fit_hard_at_sql = |rung_s, signal| {
+		test = "t.activity_id IS NOT NULL"
+		twenty = "m.best_20min_z4_s >= ${Thresholds.effort_hard_s.to_str()}"
+		rung = "m.best_${rung_s.to_str()}s"
+		if rung_s >= 1200 {
+			"(${twenty} OR ${test})"
+		} else {
+			match signal {
+				Power => "(${Thresholds.all_out_sql("${rung}_w_z5_s", rung_s.to_str())} OR ${test})"
+				Speed => "(${Thresholds.all_out_sql("${rung}_speed_z5_s", "${rung}_speed_wall_s")} OR ${test})"
+				Swim => "(${twenty} OR ${test})"
+			}
+		}
+	}
 
 	# Whether one rung of a fit qualifies, inside an aggregate over sessions
 	# whose activity_metrics row is `m` and threshold_tests row `t` (LEFT
-	# JOINed): `carries` says the row holds a best at the rung.
-	fit_evidence_for : Str -> Str
-	fit_evidence_for = |carries| Curves.fit_evidence_sql(carries, fit_hard_sql)
+	# JOINed): `carries` says the row holds a best at the rung of `rung_s`
+	# seconds on `signal`.
+	fit_evidence_for : Str, U64, [Power, Speed, Swim] -> Str
+	fit_evidence_for = |carries, rung_s, signal| Curves.fit_evidence_sql(carries, fit_hard_at_sql(rung_s, signal))
 
 	# The athlete's CP/W' fit for ONE SPORT FAMILY as of a DATE, over the same
 	# 2-20 minute band power-curve fits and by the same rule (time to exhaustion
 	# and W' balance spend this model, so they must not fit a second,
-	# differently-shaped one): only rungs that stand on a hard effort or a
-	# marked test are fitted (Curves.gated_fit), the fit is kept only with a W'
-	# an athlete holds (core Fit), and `status` says why a fit is absent.
+	# differently-shaped one): only rungs whose bests stand for an all-out
+	# effort or a marked test (fit_hard_at_sql) are fitted (Curves.gated_fit),
+	# the fit is kept only with a W' an athlete holds (core Fit), and
+	# `status` says why a fit is absent.
 	# `points` counts the bests on record, `qualified` those that qualify, and
 	# `pts` keeps every best on record, for what a reader measures against the
 	# model.
@@ -1680,15 +1723,15 @@ Report :: [].{
 	# on the water is fitted from the water's bests and an erg row from the erg's.
 	cp_fit_as_of! = |path, family, on_date, days| {
 		pop = Sports.population_columns(Sports.power_population(family))
-		q = |col| "CASE WHEN ${fit_evidence_for("COALESCE(${col}, 0) > 0")} THEN 1 ELSE 0 END"
+		q = |col, rung_s| "CASE WHEN ${fit_evidence_for("COALESCE(${col}, 0) > 0", rung_s, Power)} THEN 1 ELSE 0 END"
 		row = Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(COALESCE(MAX(m.best_300s_w), 0) AS REAL) AS d300,
 				\\       CAST(COALESCE(MAX(m.best_600s_w), 0) AS REAL) AS d600,
 				\\       CAST(COALESCE(MAX(m.best_20min_w), 0) AS REAL) AS d1200,
-				\\       ${q("m.best_300s_w")} AS q300,
-				\\       ${q("m.best_600s_w")} AS q600,
-				\\       ${q("m.best_20min_w")} AS q1200
+				\\       ${q("m.best_300s_w", 300)} AS q300,
+				\\       ${q("m.best_600s_w", 600)} AS q600,
+				\\       ${q("m.best_20min_w", 1200)} AS q1200
 				\\FROM activity_metrics m JOIN activities a ON a.id = m.activity_id
 				\\LEFT JOIN threshold_tests t ON t.activity_id = a.id
 				\\WHERE a.sport_family = :fam AND ${Sports.on_water_sql("a")} = :water

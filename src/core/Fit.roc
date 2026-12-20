@@ -81,16 +81,19 @@ Fit :: [].{
 			d_prime >= band.lo and d_prime <= band.hi
 		}
 
-	# the most a fitted best may sit above the model's value at its duration,
-	# as a share of that value
+	# the most a best at one of the fit's rungs may sit above the model's
+	# value at its duration, as a share of that value
 	tolerance : F64
 	tolerance = 0.03
 
-	# The fitted best the model underpredicts by more than the tolerance, the
-	# one most above it, with how far above as a share of the model's value:
-	# ceiling + capacity / duration is the model's power (or speed) at that
-	# best's duration, and a best above it outlasts the model's prediction at
-	# the best's own power.
+	# The best among `bests` the model underpredicts by more than the
+	# tolerance, the one most above it, with how far above as a share of the
+	# model's value: ceiling + capacity / duration is the model's power (or
+	# speed) at that best's duration, and a best above it outlasts the
+	# model's prediction at the best's own power. A caller passes every best
+	# at the fit's rungs, whether it qualified to place the curve or not
+	# (Curves.gated_fit): a best that may be submaximal cannot place the
+	# curve, and held above it still refutes it.
 	contradiction : F64, F64, List({ dur_s : F64, y : F64 }) -> Try({ dur_s : F64, over : F64 }, [Consistent])
 	contradiction = |ceiling, capacity, bests| {
 		worst = List.fold(

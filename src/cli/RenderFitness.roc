@@ -232,9 +232,13 @@ RenderFitness :: [].{
 	# beside the status, and the screens print it. `test_kind` is the test a
 	# session of the sport is marked with (fit_test_kind); any marked session
 	# counts as all-out. `over_dur_s` and `over` name the best a `contradicted`
-	# fit sits under, and how far above the curve that best is.
-	fit_reason : Str, U64, Str, F64, F64 -> Str
-	fit_reason = |status, days, test_kind, over_dur_s, over| {
+	# fit sits under, and how far above the curve that best is. `zones` is
+	# what the zones that judge the sport were estimated from
+	# (ZoneSource.estimate_words), "" when they were not: both heart-rate
+	# lines sit where those zones put them, so an absent fit for want of an
+	# all-out effort says a measured threshold heart rate may move them.
+	fit_reason : Str, U64, Str, F64, F64, Str -> Str
+	fit_reason = |status, days, test_kind, over_dur_s, over, zones| {
 		window = "the last ${U64.to_str(days)} days"
 		# a swim's critical speed is its critical swim speed, set by its own
 		# protocol rather than a 3- and a 12-minute effort
@@ -242,7 +246,12 @@ RenderFitness :: [].{
 		if status == "too_few_bests" {
 			"fewer than two of the 5-, 10- and 20-minute bests are on record in ${window}; ${set_one}"
 		} else if status == "no_hard_effort" {
-			"fewer than two of the 5-, 10- and 20-minute bests of ${window} come from a hard session (${U64.to_str(Thresholds.effort_hard_s // 60)} minutes or more of heart rate above zone 3 in its best 20 minutes) or a session marked as a test, and a session without a heart rate counts only when marked, so they may be easy efforts rather than limits; ${set_one}"
+			hard_min = U64.to_str(Thresholds.effort_hard_s // 60)
+			# a swim's short bests keep their session's 20-minute judgement
+			# (Report.fit_hard_at_sql)
+			judged = if (test_kind == "css") "come from a session whose best 20 minutes held ${hard_min} minutes or more of heart rate above zone 3" else "were all-out by the heart rate over their own window (a 20-minute best with ${hard_min} minutes or more above zone 3, a 5- or 10-minute best with half of it in zone 5)"
+			estimated = if (Str.is_empty(zones)) "" else "; those heart-rate lines come from zones estimated from ${zones}, so a measured threshold heart rate (a 30-minute all-out effort marked with `stride test <id> tt30 --apply-zones`) may change which bests count"
+			"fewer than two of the 5-, 10- and 20-minute bests of ${window} ${judged} or come from a session marked as a test, and a best without a heart rate counts only when marked, so they may be easy efforts or stretches of longer ones rather than limits${estimated}; ${set_one}"
 		} else if status == "inconsistent" {
 			"the hard 5- to 20-minute bests of ${window} do not fall on one curve (a longer best at or above a shorter one, or a fall too steep for one athlete); ${set_one}"
 		} else if status == "implausible" {
@@ -266,13 +275,26 @@ RenderFitness :: [].{
 	}
 
 	expect {
-		easy = RenderFitness.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0)
-		Str.contains(easy, "the last 90 days") and Str.contains(easy, "5 minutes or more of heart rate above zone 3")
+		easy = RenderFitness.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0, "")
+		Str.contains(easy, "the last 90 days") and Str.contains(easy, "a 20-minute best with 5 minutes or more above zone 3") and Str.contains(easy, "a 5- or 10-minute best with half of it in zone 5")
 			and Str.contains(easy, "3-minute and a 12-minute all-out effort") and Str.contains(easy, "`stride test <id> cp3-12`")
-			and RenderFitness.fit_reason("fitted", 90, "cp3-12", 0.0, 0.0) == ""
-			and Str.starts_with(RenderFitness.fit_reason("too_few_bests", 30, "5k", 0.0, 0.0), "fewer than two of the 5-, 10- and 20-minute bests are on record in the last 30 days")
-			and Str.starts_with(RenderFitness.fit_reason("contradicted", 90, "cp3-12", 1200.0, 0.048), "your 20-minute best of the last 90 days sits 4.8% above the curve") and Str.contains(RenderFitness.fit_reason("contradicted", 90, "cp3-12", 600.0, 0.021), "your 10-minute best of the last 90 days sits 2.1% above")
+			and RenderFitness.fit_reason("fitted", 90, "cp3-12", 0.0, 0.0, "") == ""
+			and Str.starts_with(RenderFitness.fit_reason("too_few_bests", 30, "5k", 0.0, 0.0, ""), "fewer than two of the 5-, 10- and 20-minute bests are on record in the last 30 days")
+			and Str.starts_with(RenderFitness.fit_reason("contradicted", 90, "cp3-12", 1200.0, 0.048, ""), "your 20-minute best of the last 90 days sits 4.8% above the curve") and Str.contains(RenderFitness.fit_reason("contradicted", 90, "cp3-12", 600.0, 0.021, ""), "your 10-minute best of the last 90 days sits 2.1% above")
 			and RenderFitness.fit_test_kind("TrailRun") == "5k" and RenderFitness.fit_test_kind("Swim") == "css" and RenderFitness.fit_test_kind("VirtualRow") == "cp3-12"
+	}
+
+	expect {
+		# with zones estimated from an age, an absent fit for want of an
+		# all-out effort says its heart-rate lines are estimates a measured
+		# threshold heart rate may move; a refused fit does not, and a swim's
+		# short bests are named by their session's 20 minutes
+		aged = RenderFitness.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0, "an age formula")
+		swim = RenderFitness.fit_reason("no_hard_effort", 90, "css", 0.0, 0.0, "")
+		Str.contains(aged, "those heart-rate lines come from zones estimated from an age formula") and Str.contains(aged, "`stride test <id> tt30 --apply-zones`")
+			and !(Str.contains(RenderFitness.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0, ""), "estimated"))
+			and !(Str.contains(RenderFitness.fit_reason("implausible", 90, "cp3-12", 0.0, 0.0, "an age formula"), "estimated"))
+			and Str.contains(swim, "come from a session whose best 20 minutes held 5 minutes or more of heart rate above zone 3") and !(Str.contains(swim, "zone 5"))
 	}
 
 	# The sports that can record power: a ride's power meter or smart
@@ -1018,9 +1040,9 @@ expect {
 # bests on record and no hard effort among them: the screen prints no CP and
 # says why and what would set one, on the power curve and the pace curve
 expect {
-	easy = RenderFitness.power_curve_screen({ window_days: 90, sport: "Ride", points: [{ dur_s: 300, watts: 96.0 }, { dur_s: 600, watts: 95.0 }, { dur_s: 1200, watts: 94.5 }], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: RenderFitness.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0), estimated_sessions: 0, absent_text: "no power data in this window." })
-	run = RenderFitness.pace_curve_screen(Metric, { setting: "", available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 2.6 }, { dur_s: 600, speed: 2.55 }, { dur_s: 1200, speed: 2.5 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: RenderFitness.fit_reason("no_hard_effort", 90, "5k", 0.0, 0.0), split_note: "" })
-	Str.contains(easy, "→ Critical Power: none, because fewer than two of the 5-, 10- and 20-minute bests of the last 90 days come from a hard session")
+	easy = RenderFitness.power_curve_screen({ window_days: 90, sport: "Ride", points: [{ dur_s: 300, watts: 96.0 }, { dur_s: 600, watts: 95.0 }, { dur_s: 1200, watts: 94.5 }], cp: 0.0, w_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: RenderFitness.fit_reason("no_hard_effort", 90, "cp3-12", 0.0, 0.0, ""), estimated_sessions: 0, absent_text: "no power data in this window." })
+	run = RenderFitness.pace_curve_screen(Metric, { setting: "", available_sports: ["Run"], window_days: 90, sport: "Run", points: [{ dur_s: 300, speed: 2.6 }, { dur_s: 600, speed: 2.55 }, { dur_s: 1200, speed: 2.5 }], cs: 0.0, d_prime: 0.0, fit_r2: 0.0, fit_points: 3.I64, fit_status: "no_hard_effort", fit_reason: RenderFitness.fit_reason("no_hard_effort", 90, "5k", 0.0, 0.0, ""), split_note: "" })
+	Str.contains(easy, "→ Critical Power: none, because fewer than two of the 5-, 10- and 20-minute bests of the last 90 days were all-out by the heart rate over their own window")
 		and Str.contains(easy, "`stride test <id> cp3-12`") and !(Str.contains(easy, "kJ"))
 		and Str.contains(run, "→ Critical Speed: none, because") and Str.contains(run, "`stride test <id> 5k`")
 }
@@ -1530,8 +1552,8 @@ expect RenderFitness.pace_absent_text(90, "WeightTraining", "") == "strength rec
 
 # a swim's missing critical speed names the swim protocol, never the
 # 3- and 12-minute efforts of the other sports
-expect Str.ends_with(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0.0), "a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one (`stride test <id> css`)")
-	and !(Str.contains(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0.0), "12-minute"))
+expect Str.ends_with(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0.0, ""), "a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one (`stride test <id> css`)")
+	and !(Str.contains(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0.0, ""), "12-minute"))
 
 # rows with a total distance alone are pointed at the erg's monitor
 expect RenderFitness.pace_absent_text(90, "Rowing", "") == "no rowing session in the last 90 days with a distance stream, which an erg's monitor connected through the row records one; `stride power-curve 90 Rowing` reads its power"

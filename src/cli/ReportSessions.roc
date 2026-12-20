@@ -277,7 +277,8 @@ ReportSessions :: [].{
 				# the question (how close to empty, and did it come back); the
 				# window draws the series from the same rule and the stream.
 				cpfit = Report.cp_fit_as_of!(path, a.family, a.date, 90.U64)?
-				fit_reason = RenderFitness.fit_reason(cpfit.status, 90, "cp3-12", cpfit.over_dur_s, cpfit.over)
+				fit_zones = if (cpfit.status == "no_hard_effort") Report.fit_zone_words!(path, a.family)? else ""
+				fit_reason = RenderFitness.fit_reason(cpfit.status, 90, "cp3-12", cpfit.over_dur_s, cpfit.over, fit_zones)
 				wbasis = { usable: cpfit.status == "fitted", fit_reason, cp: cpfit.cp, w_prime: cpfit.w_prime, measured: a.dw }
 				# the stream is decoded only when the rule would read it
 				wwatts =

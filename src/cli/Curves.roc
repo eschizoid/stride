@@ -562,35 +562,39 @@ Curves :: [].{
 			Err(e) => Err(e)
 		}
 
-	# ── a fit stands on a hard effort ──────────────────────────────────
+	# ── a fit stands on all-out efforts ─────────────────────────────────
 	# The critical power and critical speed models describe MAXIMAL efforts:
 	# P(t) = W'/t + CP is the most an athlete can hold for t. Submaximal bests
 	# fit the same line, often with a high r², and then describe the efforts
 	# rather than the athlete: an easy rider's 5-, 10- and 20-minute bests sit
 	# within a few watts of each other, and the line through them puts CP at
 	# her easy power with a W' near zero. A best's power or speed cannot say
-	# whether it was maximal; the heart rate its session recorded can, by the
-	# judgement a derived threshold stands on (ADR 0024): a session is hard
-	# when its best 20 minutes held effort_hard_s or more of heart rate above
-	# the Z3 ceiling. A session marked as a test (ADR 0020) is the athlete's
-	# statement that it was all-out, and counts as hard. A session without a
-	# heart rate is never judged hard, so without one only a marked test
-	# qualifies: a flat line through unjudged bests is no model of anyone.
+	# whether it was maximal; the heart rate over that best's own window can.
 	#
-	# A rung of the fit (one of its durations) qualifies when a session that
-	# carries a best at that rung is hard or marked. A qualifying rung's value
-	# is the MAX over every best at it: a best held above a hard one's power is
-	# evidence of a higher limit, never of a lower one. Only qualifying rungs
-	# are fitted, and how well a line fits them never qualifies one.
+	# A rung of the fit (one of its durations) qualifies when a session's best
+	# at that rung stands for an all-out effort on its own evidence: the
+	# 20-minute rung by the judgement a derived threshold stands on (ADR
+	# 0024: its best 20 minutes held effort_hard_s or more of heart rate
+	# above the Z3 ceiling), the 5- and 10-minute rungs by heart rate above
+	# the Z4 ceiling over half the wall span of the best's own window
+	# (Thresholds.all_out, whose section states its sources), except a
+	# swim's, which keep the 20-minute judgement for the reason that section
+	# gives. A threshold ride's own 5- and 10-minute stretches therefore do
+	# not qualify with its 20 minutes. A session marked as a test (ADR 0020)
+	# is the athlete's statement that it was all-out, and qualifies every
+	# rung it carries. A best without a heart rate is never judged all-out,
+	# so without one only a marked test qualifies: a flat line through
+	# unjudged bests is no model of anyone.
 	#
-	# The judgement is the session's, over its best 20 minutes, so a hard
-	# session's shorter bests qualify with it even where they are a stretch of
-	# its longer effort rather than efforts of their own. Such bests sit on a
-	# near-flat line, and the fit they give is refused by its capacity (Fit).
+	# A qualifying rung's value is the MAX over every best at it: a best held
+	# above an all-out one's power is evidence of a higher limit, never of a
+	# lower one. Only qualifying rungs are fitted, and how well a line fits
+	# them never qualifies one.
 	#
 	# The SQL condition, inside an aggregate over a window's sessions, under
 	# which one rung qualifies: `carries` says the row carries a best at the
-	# rung, `hard` that its session is hard or marked.
+	# rung, `hard` that the best stands for an all-out effort or its session
+	# is marked.
 	fit_evidence_sql : Str, Str -> Str
 	fit_evidence_sql = |carries, hard|
 		"(SUM(CASE WHEN ${carries} AND ${hard} THEN 1 ELSE 0 END) > 0)"
@@ -598,7 +602,10 @@ Curves :: [].{
 	# The hyperbolic fit over a ladder's rungs, from the qualifying ones alone,
 	# kept only when `usable` accepts its ceiling and capacity (the intercept
 	# and the slope: CP and W', or CS and D', by the rule in core Fit) and no
-	# qualifying best sits above its curve (core Fit.contradiction).
+	# best at any of its rungs sits above its curve (core Fit.contradiction).
+	# A best that does not qualify cannot place the curve, since it may be
+	# submaximal, but one held above the curve still outlasts the model's own
+	# prediction at its power, so it refutes the fit as a qualifying one does.
 	# `available` counts the rungs with a best, `qualified`
 	# those that qualify, and `over_dur_s` and `over` name the best a
 	# `contradicted` fit sits under and by how much (0 otherwise). `status`
@@ -633,7 +640,7 @@ Curves :: [].{
 					if !(usable(f.intercept, f.slope)) {
 						absent("implausible")
 					} else {
-						match Fit.contradiction(f.intercept, f.slope, pts) {
+						match Fit.contradiction(f.intercept, f.slope, List.map(avail, |r| { dur_s: r.dur_s, y: r.y })) {
 							Ok(c) => { ..absent("contradicted"), over_dur_s: c.dur_s, over: c.over }
 							Err(_) => { intercept: f.intercept, slope: f.slope, r2: f.r2, available: na, qualified: nq, status: "fitted", over_dur_s: 0.0, over: 0.0 }
 						}
@@ -658,6 +665,15 @@ Curves :: [].{
 	}
 
 	expect {
+		# a 10-minute best that does not qualify cannot place the curve, but
+		# one held 5% above the curve its qualifying 5- and 20-minute bests
+		# give outlasts that curve's prediction, and refutes it
+		cp = |t| 250.0 + 20000.0 / t
+		above = gated_fit([{ dur_s: 300.0, y: cp(300.0), qualified: Bool.True }, { dur_s: 600.0, y: cp(600.0) * 1.05, qualified: Bool.False }, { dur_s: 1200.0, y: cp(1200.0), qualified: Bool.True }], |_, w| Fit.usable_power(w))
+		above.status == "contradicted" and above.over_dur_s == 600.0 and above.qualified == 2 and above.intercept == 0.0
+	}
+
+	expect {
 		# one qualifying rung is too few to fit; one best on record is too few
 		# to ask; qualifying bests that rise with duration do not fit
 		one_q = gated_fit([{ dur_s: 300.0, y: 300.0, qualified: Bool.True }, { dur_s: 1200.0, y: 250.0, qualified: Bool.False }], |_, w| Fit.usable_power(w))
@@ -667,9 +683,9 @@ Curves :: [].{
 	}
 
 	expect {
-		# a threshold ride's own 5- and 10-minute bests, every rung qualified by
-		# its one hard session, sit on a near-flat line: the fit's W' of 3 kJ
-		# is refused, so no model spends it
+		# qualifying bests on a near-flat line, as the stretches of one longer
+		# all-out effort give when its heart rate qualifies them: the fit's W'
+		# of 3 kJ is refused, so no model spends it
 		flat = gated_fit([{ dur_s: 300.0, y: 262.0, qualified: Bool.True }, { dur_s: 600.0, y: 260.0, qualified: Bool.True }, { dur_s: 1200.0, y: 254.0, qualified: Bool.True }], |_, w| Fit.usable_power(w))
 		flat.status == "implausible" and flat.intercept == 0.0 and flat.slope == 0.0 and flat.qualified == 3
 	}
