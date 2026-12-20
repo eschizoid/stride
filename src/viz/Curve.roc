@@ -515,7 +515,7 @@ Curve :: [].{
 				{ status: "${thr_name} ${shown}", tone: Set, bullets: ["set by your test on ${short_day(info.test.date)}"] }
 			} else if info.test.value > 0.0 {
 				above = if (pace) "faster" else "higher"
-				from = if (swim) "your fastest 400 m and 200 m" else "your best 20 minutes"
+				from = if (swim) "your 400 m and 200 m efforts" else "your best 20 minutes"
 				{ status: "${thr_name} ${shown}", tone: Set, bullets: ["from ${from} of the last 60 days, ${above} than your test on ${short_day(info.test.date)}"] }
 			} else {
 				{ status: "${thr_name} ${shown}, no test due", tone: Set, bullets: [] }
@@ -1401,7 +1401,7 @@ Curve :: [].{
 			{ text: "${thr_name} ${shown} - set by your test on ${short_day(info.test.date)}", due: Bool.False }
 		} else if info.test.value > 0.0 {
 			above = if (pace) "faster" else "higher"
-			from = if (swim) "your fastest 400 m and 200 m" else "your best 20 minutes"
+			from = if (swim) "your 400 m and 200 m efforts" else "your best 20 minutes"
 			{ text: "${thr_name} ${shown} - from ${from} of the last 60 days, ${above} than your test on ${short_day(info.test.date)}", due: Bool.False }
 		} else {
 			{ text: "${thr_name} ${shown} - no test due", due: Bool.False }

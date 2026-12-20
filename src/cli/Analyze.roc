@@ -684,8 +684,8 @@ Analyze :: [].{
 	# on THIS activity's date, with a cold-start forward-fill gated to the sport's
 	# first 60 days, as power's is. For every sport but swimming the threshold is the
 	# sport's best 20-minute grade-adjusted SPEED × 0.95. For a swim it is critical
-	# swim speed through the window's fastest 400 m and fastest 200 m swum between
-	# rests (Thresholds.css_window_sql, ADR 0020's update), since a pool swimmer trains
+	# swim speed through a 400 m and a 200 m swum between rests, one swim's own pair
+	# first (Thresholds.css_window_sql, ADR 0020's updates), since a pool swimmer trains
 	# in sets with rests at the wall and swims no 20 minutes between them.
 	# ONE global number anchored to today would score a 2021 run against 2026 fitness
 	# and — because the window moves whenever a recent metrics row is deleted —
@@ -702,9 +702,9 @@ Analyze :: [].{
 	# by the heart-rate rule derived_ftp_sql states, except that a window no heart
 	# rate judged derives only when its fastest best stands above at least a quarter of its bests
 	# by the run family's easy margin (Thresholds.pace_evidence_sql), and for a swim
-	# by the covers' own rule, a fastest 200 m faster per metre than the fastest
-	# 400 m (Thresholds.css_window), since no 20-minute window is read for heart
-	# rate to judge.
+	# by the covers' own rules, a 200 m faster per metre than its 400 m and a
+	# 400 m fast enough beside it for two all-out swims (Thresholds.css_window),
+	# since no 20-minute window is read for heart rate to judge.
 	# The threshold in force when an activity happened (ADR 0005, ADR 0020): the
 	# derivation, raised to a marked test's threshold while that test is in force.
 	# A test is in force for the activities of its population dated on or after it
@@ -2198,5 +2198,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 62
+	metrics_rev = 63
 }

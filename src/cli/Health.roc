@@ -49,15 +49,17 @@ Health :: [].{
 	# A swimmer's threshold pace is critical swim speed (Thresholds.css_window),
 	# read from 400 m and 200 m efforts rather than 20-minute bests, so its
 	# window also counts, among the head sport type's sessions, `with_hr`
-	# those with a heart-rate stream, `efforts_400` and
-	# `efforts_200` those storing a hard 400 m and 200 m effort, and
-	# `best_400_s` and `best_200_s` the fastest of each in seconds (0 with
-	# none). Every other population counts them 0.
+	# those with a heart-rate stream, `efforts_400` and `efforts_200` those
+	# storing a hard 400 m and 200 m effort, `best_400_s` and `best_200_s`
+	# the fastest of each in seconds (0 with none), and `pair_400_s` and
+	# `pair_200_s` the pair the derivation reads (Thresholds.css_window_pair),
+	# `pair_same_session` saying whether that is one swim's own pair (0 and
+	# False with too few efforts). Every other population counts them 0.
 	# `other_place` counts the family's sessions at the other setting of a
 	# pace threshold read at one (Sports.other_setting): the treadmill runs for
 	# the outdoor runs' window, the pool swims for open water's, and 0 for
 	# every population whose pace does not split by setting.
-	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64, too_sparse : I64, best_span_s : I64, quartile_best : F64, contrast_best : F64, other_place : I64 }
+	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64, pair_400_s : F64, pair_200_s : F64, pair_same_session : Bool, too_sparse : I64, best_span_s : I64, quartile_best : F64, contrast_best : F64, other_place : I64 }
 
 	# Whether a session, over an activities alias `a` and its metrics alias
 	# `m`, carries power from a meter: a power best analyze stored, which it
@@ -72,7 +74,7 @@ Health :: [].{
 
 	# Why a window yields no threshold. A window with two bests and evidence
 	# always yields one, so `NotDerived` names the state no count explains.
-	Absence : [NoSessions, OtherPlace, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, PastRecord]
+	Absence : [NoSessions, OtherPlace, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, NotAllOut, PastRecord]
 
 	absence : Str, Window -> Absence
 	absence = |signal, w|
@@ -106,8 +108,11 @@ Health :: [].{
 
 	# Why a swimmer's window yields no critical swim speed, by the rules
 	# Thresholds.css_window derives it by: two sessions storing a hard 400 m
-	# effort, a separate hard 200 m, and the pair passing Thresholds.css_pair. A
-	# window that holds all of them derives one, so `NotDerived` again names
+	# effort, a separate hard 200 m, and a pair passing
+	# Thresholds.css_derived_pair. When no swim's own pair passes, the pair
+	# read is the window's fastest 400 m and fastest 200 m
+	# (Thresholds.css_window_pair), so the reason judges and names that pair.
+	# A window that holds all of them derives one, so `NotDerived` again names
 	# the state no count explains. An open-water swim recorded too sparsely
 	# for a best is too sparse to time an effort over, so the window names
 	# it as `absence` names a sparse session, before the efforts it lacks.
@@ -130,8 +135,9 @@ Health :: [].{
 		} else if w.efforts_200 == 0 {
 			No200
 		} else {
-			match Thresholds.css_pair(w.best_400_s, w.best_200_s) {
+			match Thresholds.css_derived_pair(w.best_400_s, w.best_200_s) {
 				Err(NotHard) => OnePace
+				Err(NotAllOut) => NotAllOut
 				Err(Implausible) => PastRecord
 				Ok(_) => NotDerived
 			}
@@ -164,12 +170,13 @@ Health :: [].{
 			NoHard400 => "no_hard_400"
 			No200 => "no_200"
 			OnePace => "one_pace"
+			NotAllOut => "not_all_out"
 			PastRecord => "past_record"
 		}
 
 	# every code a reason can carry, "" being a threshold that is set
 	reason_codes : List(Str)
-	reason_codes = List.map([NoSessions, OtherPlace, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, PastRecord], code_name)
+	reason_codes = List.map([NoSessions, OtherPlace, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, NotAllOut, PastRecord], code_name)
 
 	# The threshold a row names, in words: an FTP for power, a threshold pace
 	# for speed.
@@ -233,6 +240,12 @@ Health :: [].{
 		if (Str.is_empty(r.expired)) body else "${body}; ${r.expired}"
 	}
 
+	# A 400 m's speed over a 200 m's, 2 x t200 / t400, in whole hundredths
+	# rounded down, so a ratio under Thresholds.css_min_ratio never reads as
+	# equal to it.
+	speed_ratio_hundredths : F64, F64 -> I64
+	speed_ratio_hundredths = |t400, t200| if (t400 > 0.0) (200.0 * t200 / t400 - 0.5).round_to_i64_try().ok_or(0) else 0
+
 	# The sentence saying why a swimmer's critical swim speed is absent, from
 	# the window's counts of its 400 m and 200 m efforts.
 	css_sentence : { name : Str }, Window -> Str
@@ -250,6 +263,7 @@ Health :: [].{
 			OneBest => "one ${r.name} session in ${days} days holds a hard 400 m effort (${t400}); critical swim speed needs two"
 			No200 => "${w.efforts_400.to_str()} ${r.name} sessions in ${days} days hold a hard 400 m effort (fastest ${t400}), and none a separate hard 200 m"
 			OnePace => "the fastest 200 m (${t200}) is not faster per metre than the fastest 400 m (${t400}), so the two give no critical swim speed"
+			NotAllOut => "the fastest 400 m (${t400}) is too slow beside the fastest 200 m (${t200}) for two all-out swims: its speed is ${Fmt.hundredths(speed_ratio_hundredths(w.best_400_s, w.best_200_s))} of the 200 m's, under the ${Fmt.hundredths((Thresholds.css_min_ratio * 100.0).round_to_i64_try().ok_or(0))} all-out pairs reach, so the two give no critical swim speed"
 			PastRecord => "the fastest 400 m (${t400}) and 200 m (${t200}) give a speed past the 400 m world record's, so one of them is a recording fault"
 			_ => "the ${days}-day derivation found none"
 		}
@@ -336,6 +350,9 @@ Health :: [].{
 		efforts_200 : I64,
 		best_400_s : F64,
 		best_200_s : F64,
+		pair_400_s : F64,
+		pair_200_s : F64,
+		pair_same_session : Bool,
 		too_sparse : I64,
 		best_span_s : I64,
 		quartile_best : F64,
@@ -384,6 +401,9 @@ Health :: [].{
 			efforts_200: w.efforts_200,
 			best_400_s: w.best_400_s,
 			best_200_s: w.best_200_s,
+			pair_400_s: w.pair_400_s,
+			pair_200_s: w.pair_200_s,
+			pair_same_session: w.pair_same_session,
 			too_sparse: w.too_sparse,
 			best_span_s: w.best_span_s,
 			quartile_best: w.quartile_best,
@@ -395,7 +415,7 @@ Health :: [].{
 
 	# the window a row was judged from
 	window_of : Row -> Window
-	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s, too_sparse: r.too_sparse, best_span_s: r.best_span_s, quartile_best: r.quartile_best, contrast_best: r.contrast_best, other_place: r.other_place }
+	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s, pair_400_s: r.pair_400_s, pair_200_s: r.pair_200_s, pair_same_session: r.pair_same_session, too_sparse: r.too_sparse, best_span_s: r.best_span_s, quartile_best: r.quartile_best, contrast_best: r.contrast_best, other_place: r.other_place }
 
 	# A row's reason and what sets it, worded in `units` (a pace reads per
 	# kilometre or per mile); the code and every count stay as they are.
@@ -423,7 +443,9 @@ Health :: [].{
 		if r.source == "test" {
 			"from your ${r.test_kind} test on ${r.test_date}"
 		} else if is_css(r.signal, Sports.population_family(r.sport)) {
-			"from your fastest 400 m (${Fmt.mmss(r.best_400_s.round_to_i64_try().ok_or(0))}) and 200 m (${Fmt.mmss(r.best_200_s.round_to_i64_try().ok_or(0))}) in ${window_days.to_str()} days"
+			t400 = Fmt.mmss(r.pair_400_s.round_to_i64_try().ok_or(0))
+			t200 = Fmt.mmss(r.pair_200_s.round_to_i64_try().ok_or(0))
+			if (r.pair_same_session) "from your 400 m (${t400}) and 200 m (${t200}) in one swim within ${window_days.to_str()} days" else "from your fastest 400 m (${t400}) and 200 m (${t200}) in ${window_days.to_str()} days"
 		} else {
 			"from your best 20 minutes in ${window_days.to_str()} days, ${value_text(units, r.signal, Sports.population_family(r.sport), r.best)}"
 		}
@@ -1535,7 +1557,7 @@ expect {
 
 # ── the reasons, one per count shape ───────────────────────────────────
 w0 : Health.Window
-w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0, too_sparse: 0, best_span_s: 1200, quartile_best: 0.0, contrast_best: 0.0, other_place: 0 }
+w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0, pair_400_s: 0.0, pair_200_s: 0.0, pair_same_session: Bool.False, too_sparse: 0, best_span_s: 1200, quartile_best: 0.0, contrast_best: 0.0, other_place: 0 }
 
 expect Health.absence("power", { ..w0, sessions: 0 }) == NoSessions
 expect Health.absence("power", { ..w0, signal_sessions: 0, bests: 0 }) == NoPower
@@ -1589,7 +1611,7 @@ expect {
 	r("Run", "treadmill") == "treadmill running" and r("Run", "outdoor") == "running" and r("Swim", "open water") == "open water swimming" and r("Ride", "") == "cycling" and r("RowingOnWater", "") == "rowing on water"
 }
 
-expect Health.reason_codes == ["no_sessions", "other_place", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "too_sparse", "one_best", "none_hard", "no_hr_to_judge", "no_hard_pace", "not_derived", "no_hard_400", "no_200", "one_pace", "past_record"]
+expect Health.reason_codes == ["no_sessions", "other_place", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "too_sparse", "one_best", "none_hard", "no_hr_to_judge", "no_hard_pace", "not_derived", "no_hard_400", "no_200", "one_pace", "not_all_out", "past_record"]
 
 # A window whose long sessions are recorded too sparsely for a best says so
 # while it holds fewer than two bests, on either signal; with two bests the
@@ -1622,6 +1644,26 @@ expect Health.cause("pace", "Swim", { ..sw0, efforts_200: 0, best_200_s: 0.0 }) 
 expect Health.cause("pace", "Swim", { ..sw0, best_200_s: 180.0 }) == OnePace
 expect Health.cause("pace", "Swim", { ..sw0, best_400_s: 200.0, best_200_s: 95.0 }) == PastRecord
 expect Health.cause("pace", "Swim", sw0) == NotDerived
+# A 400 m in 396 s beside a 200 m in 176 s, the window's fastest of each,
+# swims at 2 x 176 / 396 = 0.889 of the 200 m's speed, too slow for two
+# all-out swims (Thresholds.css_all_out): the reason names the pair and why,
+# its ratio rounded down so it never reads as the floor itself
+expect {
+	w = { ..sw0, best_400_s: 396.0, best_200_s: 176.0 }
+	s = Health.sentence(Metric, { signal: "pace", sport: "Swim", name: "swimming", expired: "", setting: "" }, w)
+	Health.cause("pace", "Swim", w) == NotAllOut
+		and s == "the fastest 400 m (6:36) is too slow beside the fastest 200 m (2:56) for two all-out swims: its speed is 0.88 of the 200 m's, under the 0.90 all-out pairs reach, so the two give no critical swim speed"
+		and Health.speed_ratio_hundredths(391.0, 175.9) == 89
+}
+# a derived CSS names the pair it was read from: one swim's own pair, or
+# the window's fastest 400 m and 200 m
+expect {
+	row = |w| Health.row(Metric, { sport: "Swim", setting: "pool", signal: "pace", value: 1.087, test: { value: 0.0, kind: "", date: "" }, expired: { kind: "", date: "" } }, w)
+	own = { ..sw0, best_400_s: 350.0, pair_400_s: 360.0, pair_200_s: 176.0, pair_same_session: Bool.True }
+	fastest = { ..sw0, pair_400_s: 360.0, pair_200_s: 176.0 }
+	Health.set_line(Metric, row(own)) == "from your 400 m (6:00) and 200 m (2:56) in one swim within 60 days"
+		and Health.set_line(Metric, row(fastest)) == "from your fastest 400 m (6:00) and 200 m (2:56) in 60 days"
+}
 # An open-water swim recorded too sparsely for a best is too sparse to time
 # an effort over: a window short of two hard 400 m efforts says so, before
 # the efforts it lacks; with two the sparse swims do not matter

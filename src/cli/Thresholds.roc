@@ -491,12 +491,12 @@ Thresholds :: [].{
 	# Both swims are maximal: the line runs through all-out efforts, and
 	# a slower 400 m lowers the result while a slower 200 m raises it. A
 	# marked `css` test is that method. The derived swim threshold is its
-	# approximation from training: the same formula through the fastest
-	# 400 m effort and the fastest 200 m effort in a window's sessions, each
-	# effort judged hard on its own (swim_effort_ends), which stand in for the
-	# all-out swims. A hard effort is not an all-out one, and which of the
-	# two falls further short of all-out sets whether the result reads above
-	# or below the swimmer's CSS.
+	# approximation from training: the same formula through a 400 m effort
+	# and a 200 m effort from a window's sessions, each effort judged hard on
+	# its own (swim_effort_ends), which stand in for the all-out swims. A
+	# hard effort is not an all-out one, and which of the two falls further
+	# short of all-out sets whether the result reads above or below the
+	# swimmer's CSS.
 	#
 	# The two must be separate efforts, as the test's two swims are: a 400 m
 	# effort is a stretch between rests that covers 400 m, and a 200 m effort
@@ -506,18 +506,41 @@ Thresholds :: [].{
 	# effort, and paired with the swim's own 400 m it would give the steady
 	# pace back as critical speed. The window derives only when at least two
 	# of its sessions hold a 400 m effort, the two-session rule of every
-	# derivation, when it holds a 200 m effort, and when the pair passes
-	# css_pair. `covers400` holds each session's fastest 400 m effort and
-	# `covers200` each session's fastest 200 m effort, in seconds, 0 where a
-	# session has none.
-	css_window : List(F64), List(F64) -> Try(F64, [TooFew, NotHard, Implausible])
+	# derivation, and when it holds a 200 m effort (css_window_pair names the
+	# pair it reads), and only from a pair passing css_derived_pair.
+	# `covers400` holds each session's fastest 400 m effort and `covers200`
+	# each session's fastest 200 m effort, in seconds, 0 where a session has
+	# none, the two lists in one order of sessions.
+	css_window : List(F64), List(F64) -> Try(F64, [TooFew, NotHard, NotAllOut, Implausible])
 	css_window = |covers400, covers200| {
+		p = css_window_pair(covers400, covers200)?
+		css_derived_pair(p.t400, p.t200)
+	}
+
+	# The 400 m and 200 m a window's CSS is read from. One swim's own pair
+	# comes first: a CSS protocol swims both distances in one session, a
+	# rest between them, so both are swum on one day's form, where the
+	# window's fastest 400 m and fastest 200 m may lie up to 60 days apart.
+	# Among the sessions whose own pair passes css_derived_pair it takes the
+	# one giving the fastest CSS, which is never faster than that session's
+	# 400 m (t400 - t200 is at least half of t400 by the pace gap), and ties
+	# go to the earlier session. With no such session the pair is the
+	# window's fastest 400 m and fastest 200 m, `same_session` False, which
+	# css_derived_pair then passes or refuses. TooFew with fewer than two
+	# sessions holding a 400 m effort or none holding a 200 m effort.
+	CssPair : { t400 : F64, t200 : F64, same_session : Bool }
+
+	css_window_pair : List(F64), List(F64) -> Try(CssPair, [TooFew])
+	css_window_pair = |covers400, covers200| {
 		least = |xs| List.fold(xs, -1.0, |m, x| if (x > 0.0 and (m < 0.0 or x < m)) x else m)
 		t200 = least(covers200)
 		if List.len(List.keep_if(covers400, |x| x > 0.0)) < 2 or t200 <= 0.0 {
 			Err(TooFew)
 		} else {
-			css_pair(least(covers400), t200)
+			own = List.map2(covers400, covers200, |a, b| { t400: a, t200: b, same_session: Bool.True })
+			passing = List.keep_if(own, |p| p.t400 > 0.0 and p.t200 > 0.0 and css_derived_pair(p.t400, p.t200).is_ok())
+			cross = { t400: least(covers400), t200, same_session: Bool.False }
+			Ok(List.fold(passing, cross, |best, p| if (!(best.same_session) or p.t400 - p.t200 < best.t400 - best.t200) p else best))
 		}
 	}
 
@@ -525,11 +548,9 @@ Thresholds :: [].{
 	# or a derivation's. The 200 m is faster per metre than the 400 m by at
 	# least css_pace_gap_s over the 400 m: maximal swims at two distances
 	# differ in speed by D', the distance swum above critical speed, and two
-	# times at one pace give that pace back as critical speed. No published
-	# ratio between maximal 200 m and 400 m speeds is applied: the line's D'
-	# varies by swimmer. And the CSS is no faster than the men's 400 m
-	# freestyle world record's speed (css_max_speed), which no swimmer's
-	# critical speed reaches.
+	# times at one pace give that pace back as critical speed. And the CSS is
+	# no faster than the men's 400 m freestyle world record's speed
+	# (css_max_speed), which no swimmer's critical speed reaches.
 	css_pair : F64, F64 -> Try(F64, [NotHard, Implausible])
 	css_pair = |t400, t200|
 		if t200 <= 0.0 or t400 - 2.0 * t200 < css_pace_gap_s {
@@ -539,6 +560,37 @@ Thresholds :: [].{
 		} else {
 			Ok(200.0 / (t400 - t200))
 		}
+
+	# A derivation's pair passes css_pair and one rule more: the 400 m's
+	# speed is at least css_min_ratio of the 200 m's (css_all_out), so the
+	# two could be two all-out swims. A marked test is the athlete's
+	# statement that both were all-out, and is held to css_pair alone.
+	css_derived_pair : F64, F64 -> Try(F64, [NotHard, NotAllOut, Implausible])
+	css_derived_pair = |t400, t200|
+		match css_pair(t400, t200) {
+			Ok(v) => if (css_all_out(t400, t200)) Ok(v) else Err(NotAllOut)
+			Err(NotHard) => Err(NotHard)
+			Err(Implausible) => Err(Implausible)
+		}
+
+	# Whether a 400 m and a 200 m could be two all-out swims. On the line
+	# through them the ratio of their speeds is fixed by D' alone: v400 /
+	# v200 = 2 x t200 / t400 = 2 x (200 - D') / (400 - D'). Scott, Burden and
+	# Dekerle 2023 (J Hum Kinet 90:239-251, doi.org/10.5114/jhk/170882)
+	# timed three all-out 200 m and three all-out 400 m in each of ten
+	# national-level front crawl swimmers: D' averaged 17.9 to 23.6 m over
+	# the three pairs, a ratio of 0.93 to 0.95, its largest mean plus two
+	# standard deviations 35.4 m, and one swimmer's D' moved by 8.5 m
+	# (typical error) from one pair to the next. css_min_ratio is that mean
+	# plus two standard deviations rounded, D' 36 m. A pair below it holds a
+	# 400 m too slow beside its 200 m for two all-out swims, such as a
+	# 400 m warm-up beside hard 200s. A pair between it and the all-out
+	# average stays: one all-out pair's ratio varies that far.
+	css_all_out : F64, F64 -> Bool
+	css_all_out = |t400, t200| 2.0 * t200 >= css_min_ratio * t400
+
+	css_min_ratio : F64
+	css_min_ratio = 0.90
 
 	# How far apart, in seconds, the fastest 400 m must be from two fastest
 	# 200 m for the pair to be two paces. On the line, t400 - 2 x t200 is
@@ -594,15 +646,23 @@ Thresholds :: [].{
 
 	# css_window as an aggregate over a window of sessions, for analyze's
 	# SELECT and its recompute WHERE: NULL with fewer than two 400 m efforts
-	# or no 200 m effort, as every derivation arm is NULL with too few bests,
-	# 0 when the pair is not two paces or is faster than css_max_speed, else
-	# the CSS. `t400` and `t200` name the stored efforts.
+	# or no 200 m effort, as every derivation arm is NULL with too few bests;
+	# else the fastest CSS one session's own pair gives by css_derived_pair's
+	# rules (css_window_pair), else the CSS of the window's fastest 400 m and
+	# fastest 200 m by them, and 0 when that pair fails them. `t400` and
+	# `t200` name the stored efforts.
 	css_window_sql : Str, Str -> Str
 	css_window_sql = |t400, t200| {
 		t4 = "MIN(NULLIF(${t400}, 0))"
 		t2 = "MIN(NULLIF(${t200}, 0))"
-		"(CASE WHEN COUNT(NULLIF(${t400}, 0)) < 2 OR ${t2} IS NULL THEN NULL WHEN ${t4} - 2.0 * ${t2} >= ${css_pace_gap_s.to_str()} AND 200.0 / (${t4} - ${t2}) <= ${css_max_speed.to_str()} THEN 200.0 / (${t4} - ${t2}) ELSE 0 END)"
+		"(CASE WHEN COUNT(NULLIF(${t400}, 0)) < 2 OR ${t2} IS NULL THEN NULL ELSE COALESCE(MAX(CASE WHEN ${t400} > 0 AND ${t200} > 0 AND ${css_derived_pair_sql(t400, t200)} THEN 200.0 / (${t400} - ${t200}) END), CASE WHEN ${css_derived_pair_sql(t4, t2)} THEN 200.0 / (${t4} - ${t2}) ELSE 0 END) END)"
 	}
+
+	# css_derived_pair's rules as a SQL condition over two times, each
+	# comparison written as the Roc one is
+	css_derived_pair_sql : Str, Str -> Str
+	css_derived_pair_sql = |t4, t2|
+		"(${t4} - 2.0 * ${t2} >= ${css_pace_gap_s.to_str()} AND 200.0 / (${t4} - ${t2}) <= ${css_max_speed.to_str()} AND 2.0 * ${t2} >= ${css_min_ratio.to_str()} * ${t4})"
 
 	# The fastest seconds `d` metres were covered in, over a session's 1 Hz
 	# speed series (each pair the second it ends on and the metres per second
@@ -1061,19 +1121,82 @@ expect {
 	even = css_covers(css_laps([{ m: 400.0, off: 0.0, rest: 30 }, { m: 200.0, off: 0.0, rest: 0 }]))
 	Thresholds.css_window([even.t400, even.t400], [even.t200, even.t200]) == Err(NotHard)
 }
-# a 200 one second per 100 m faster than the 400 is two paces; the window's
-# fastest 400 and fastest 200 may come from different sessions
+# With no session's own pair passing, the window's fastest 400 and fastest
+# 200 may come from different sessions: the second session's 400 m in
+# 380 s is too slow beside its own 200 m in 170 s for two all-out swims
+# (2 x 170 / 380 = 0.89), and the first session's 400 m in 364 s, beside
+# that 200 m, gives 200 / 194
 expect
-	match Thresholds.css_window([364.0, 380.0], [200.0, 180.0]) {
-		Ok(v) => (v - 200.0 / 184.0).abs() < 0.0001
+	match Thresholds.css_window([364.0, 380.0], [0.0, 170.0]) {
+		Ok(v) => (v - 200.0 / 194.0).abs() < 0.0001
 		Err(_) => Bool.False
 	}
+# One swim's own pair comes before the window's fastest two: a swim of a
+# 400 m in 360 s and a 200 m in 176 s gives 200 / 184 = 1.087 m/s, where
+# the other swim's faster 400 m (350 s) beside the first swim's 200 m would
+# give 200 / 174 = 1.149; that other swim's own pair is one pace, its
+# 200 m in 186 s no faster per metre than its 400 m
+expect {
+	pair = Thresholds.css_window_pair([360.0, 350.0], [176.0, 186.0])
+	match Thresholds.css_window([360.0, 350.0], [176.0, 186.0]) {
+		Ok(v) => (v - 200.0 / 184.0).abs() < 0.0001 and pair == Ok({ t400: 360.0, t200: 176.0, same_session: Bool.True })
+		Err(_) => Bool.False
+	}
+}
+# among sessions whose own pairs pass, the one giving the fastest CSS
+expect
+	Thresholds.css_window_pair([360.0, 356.0, 370.0], [176.0, 176.0, 180.0]) == Ok({ t400: 356.0, t200: 176.0, same_session: Bool.True })
 # no critical swim speed is faster than the 400 m freestyle world record
 # (1.82 m/s): a 400 m in 200 s beside a 200 m in 95 s, as a GPS jump
-# makes, reads 1.90 m/s and is refused; 250 s beside 100 s reads 1.33
+# makes, reads 1.90 m/s and is refused; 240 s beside 118 s reads 1.64
 expect
-	Thresholds.css_window([200.0, 220.0], [95.0, 100.0]) == Err(Implausible)
-		and Thresholds.css_window([250.0, 260.0], [100.0, 120.0]).is_ok()
+	Thresholds.css_window([200.0, 200.0], [95.0, 95.0]) == Err(Implausible)
+		and Thresholds.css_window([240.0, 240.0], [118.0, 118.0]).is_ok()
+
+# Efforts of a swimmer whose CSS is 1.10 m/s (90.9 s per 100 m), swum
+# `off` seconds per 100 m off that pace: the times a 400 m and a 200 m take.
+css_off : F64, F64 -> F64
+css_off = |metres, off| metres / 100.0 * (100.0 / 1.10 + off)
+
+# A 400 m too slow beside its 200 m for two all-out swims is refused: a
+# 400 m at CSS + 8 beside 200 m repeats at CSS - 3 holds a speed ratio of
+# 0.889, and the 400 m warm-up at CSS + 12 beside them 0.854, each under
+# css_min_ratio, where they would derive 0.91 and 0.85 m/s for a 1.10 m/s
+# swimmer
+expect {
+	t200 = css_off(200.0, -3.0)
+	Thresholds.css_window([css_off(400.0, 8.0), css_off(400.0, 8.0)], [t200, t200]) == Err(NotAllOut)
+		and Thresholds.css_window([css_off(400.0, 12.0), css_off(400.0, 12.0)], [t200, t200]) == Err(NotAllOut)
+}
+# A 400 m pull at CSS + 6 beside the same 200s, a ratio of 0.907, stays:
+# all-out pairs reach that far (css_all_out), so the window derives
+# 200 / (387.6 - 175.8) = 0.944 m/s from it
+expect {
+	t200 = css_off(200.0, -3.0)
+	match Thresholds.css_window([css_off(400.0, 6.0), css_off(400.0, 6.0)], [t200, t200]) {
+		Ok(v) => (v - 0.944).abs() < 0.001
+		Err(_) => Bool.False
+	}
+}
+# A real all-out pair with typical swim-to-swim variation derives: a
+# front crawl swimmer of CSS 1.10 m/s and D' 20 m, the average of Scott,
+# Burden and Dekerle 2023, swims an all-out 400 m in 380 / 1.10 = 345.5 s
+# and an all-out 200 m in 180 / 1.10 = 163.6 s. One typical error apart
+# in the directions that lower the ratio, the 400 m 1.25% slower and the
+# 200 m 1.85% faster (the front crawl typical errors of that study), the
+# pair's ratio is 0.918 and it gives 1.057 m/s
+expect {
+	t400 = 380.0 / 1.10 * 1.0125
+	t200 = 180.0 / 1.10 * (1.0 - 0.0185)
+	match Thresholds.css_window([t400, t400], [t200, t200]) {
+		Ok(v) => (v - 1.057).abs() < 0.001 and (2.0 * t200 / t400 - 0.918).abs() < 0.001
+		Err(_) => Bool.False
+	}
+}
+# a marked test is held to css_pair alone: its swimmer states both swims
+# were all-out, so a pair under css_min_ratio still sets its CSS
+expect
+	Thresholds.css_speed(css_off(400.0, 8.0), css_off(200.0, -3.0)).is_ok()
 # the css test reads the same efforts: marked on one session of sets, it
 # reads the CSS the derivation reads from two of them
 expect

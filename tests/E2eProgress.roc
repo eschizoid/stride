@@ -350,6 +350,34 @@ E2eProgress :: [].{
 		no_hr = Str.trim(sql!(ctx.db, "SELECT COALESCE(best_400m_s, 'none') || '/' || CAST(ROUND(threshold_pace_used * 100) AS INTEGER) FROM activity_metrics WHERE activity_id = 8207;"))
 		check!("swims without heart rate store no efforts and derive no threshold pace (${no_hr})", no_hr == "none/0")?
 		_ = sql!(ctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (8206, '${hard_hr}'), (8207, '${hard_hr}');")
+		# the same two swims of sets with their 400s and 200s at other times
+		sets4 = |day, t400, t200| "json_array(${lap(day, "0", I64.to_str(t400), "400.0")}, ${lap(day, I64.to_str(t400), "30", "0.0")}, ${lap(day, I64.to_str(t400 + 30), I64.to_str(t400), "400.0")}, ${lap(day, I64.to_str(2 * t400 + 30), "30", "0.0")}, ${lap(day, I64.to_str(2 * t400 + 60), I64.to_str(t200), "200.0")}, ${lap(day, I64.to_str(2 * t400 + 60 + t200), "20", "0.0")}, ${lap(day, I64.to_str(2 * t400 + 80 + t200), I64.to_str(t200), "200.0")})"
+		reset_sets = |a, b| "UPDATE laps SET raw_json = ${a} WHERE activity_id = 8206; UPDATE laps SET raw_json = ${b} WHERE activity_id = 8207; DELETE FROM activity_metrics WHERE activity_id IN (8206, 8207);"
+		# 400s in 396 s beside 200s in 176 s swim at 2 x 176 / 396 = 0.889 of
+		# the 200s' speed, too slow beside them for two all-out swims
+		# (Thresholds.css_all_out): no threshold pace, and doctor names the
+		# pair and why
+		_ = sql!(ctx.db, reset_sets(sets4(d6, 396, 176), sets4(d7, 396, 176)))
+		_ = stride!(ctx.bin, ctx.home, ["analyze"])
+		slow = swim_row!("(.known, .reason_code, (.best_400_s | round), (.best_200_s | round))")
+		slow_why = swim_row!(".reason")
+		check!("a 400 m too slow beside its 200 m for two all-out swims derives no threshold pace (${cm_s!("8207", "threshold_pace_used")}, ${slow})", cm_s!("8207", "threshold_pace_used") == "0" and slow == "false,not_all_out,396,176")?
+		check!("...and doctor names the pair and why (${slow_why})", Str.starts_with(slow_why, "the fastest 400 m (6:36) is too slow beside the fastest 200 m (2:56) for two all-out swims"))?
+		# 400s in 388 s beside the same 200s, a ratio of 0.907, are a pair
+		# all-out swims reach, and derive 200 / (388 - 176)
+		_ = sql!(ctx.db, reset_sets(sets4(d6, 388, 176), sets4(d7, 388, 176)))
+		_ = stride!(ctx.bin, ctx.home, ["analyze"])
+		check!("...while 400s at a ratio of 0.907 to their 200s derive one (${cm_s!("8207", "threshold_pace_used")})", cm_s!("8207", "threshold_pace_used") == "94")?
+		# One swim's own pair comes first: the first swim's 400s in 360 s and
+		# 200s in 176 s give 200 / 184 = 1.087 m/s, where the second swim's
+		# faster 400s (350 s) beside the first swim's 200s would give 1.149;
+		# the second swim's own 200s (186 s) are no faster per metre than its
+		# 400s
+		_ = sql!(ctx.db, reset_sets(sets4(d6, 360, 176), sets4(d7, 350, 186)))
+		_ = stride!(ctx.bin, ctx.home, ["analyze"])
+		own = swim_row!("(.known, (.pair_400_s | round), (.pair_200_s | round), .pair_same_session, (.best_400_s | round))")
+		own_today = strjq!(ctx, ["pace-curve", "60", "Swim"], ".data.threshold_speed * 100 | round | tostring")
+		check!("one swim's own 400 m and 200 m set critical swim speed before the window's fastest of each (${cm_s!("8207", "threshold_pace_used")}, ${own_today}, ${own})", cm_s!("8207", "threshold_pace_used") == "109" and own_today == "109" and own == "true,360,176,true,350")?
 		# without hard intervals there is no CSS: 200s swum at the 400s' pace
 		# (180 s) put both covers on one pace, and the window derives nothing
 		_ = sql!(ctx.db, "UPDATE laps SET raw_json = ${sets(d6, 180)} WHERE activity_id = 8206; UPDATE laps SET raw_json = ${sets(d7, 180)} WHERE activity_id = 8207; DELETE FROM activity_metrics WHERE activity_id IN (8206, 8207);")
