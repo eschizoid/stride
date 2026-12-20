@@ -296,8 +296,10 @@ Metrics :: [].{
 		low = Str.with_ascii_lowercased(s)
 		# a denylist can only be defense-in-depth — the HARD guard for every finite
 		# producer is closed-set equality on its full output; this predicate backstops
-		# the branches equality can't reach
-		words = ["should", "consider", "favor", "avoid", "good day", "good time", "ready for", "take it eas", "recommend", "go hard", "back off", "rest day", "easy day", "ease off", "dial back", "hold back", "need to", "must ", "prioritize", "taper", "take a rest", "train hard", "train easy", "easier", "harder", "push", "time to", "focus on", "aim for", "try to"]
+		# the branches equality can't reach. A taper is caught as something to do
+		# ("taper now", "start tapering"), not as a word: "fresh, as after a taper"
+		# compares a state with the one a taper leaves and asks for nothing.
+		words = ["should", "consider", "favor", "avoid", "good day", "good time", "ready for", "take it eas", "recommend", "go hard", "back off", "rest day", "easy day", "ease off", "dial back", "hold back", "need to", "must ", "prioritize", "to taper", "taper now", "taper this", "taper next", "taper for", "start a taper", "start your taper", "start tapering", "begin a taper", "begin your taper", "begin tapering", "take a rest", "train hard", "train easy", "easier", "harder", "push", "time to", "focus on", "aim for", "try to"]
 		List.any(words, |w| Str.contains(low, w))
 	}
 
@@ -404,5 +406,7 @@ expect {
 		and !(Metrics.has_coaching_language("high modeled fatigue"))
 		and !(Metrics.has_coaching_language("load ramping (23%)"))
 		and !(Metrics.has_coaching_language("fitness building"))
+		and Metrics.has_coaching_language("start tapering now") and Metrics.has_coaching_language("time to taper") and Metrics.has_coaching_language("taper this week")
+		and !(Metrics.has_coaching_language("fresh, as after a taper"))
 }
 expect (Metrics.median_of([3.0, 1.0, 2.0]) - 2.0).abs() < 0.000001 and (Metrics.median_of([4.0, 1.0, 3.0, 2.0]) - 2.5).abs() < 0.000001 and Metrics.median_of([]).abs() < 0.000001

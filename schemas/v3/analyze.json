@@ -41,12 +41,14 @@
     },
     "form_state": {
       "type": "string",
+      "description": "The band form_tsb falls in at the tenth it prints, on the published TrainingPeaks cut points (ADR 0030): high_modeled_fatigue below -30, modeled_fatigue_building -30 to -10, balanced -10 to +10, fresh above +10 and below +15, very_fresh +15 to +25, fitness_falling above +25; empty while form_tsb_known is false.",
       "enum": [
         "high_modeled_fatigue",
         "modeled_fatigue_building",
         "balanced",
         "fresh",
         "very_fresh",
+        "fitness_falling",
         ""
       ]
     },

@@ -82,19 +82,22 @@ Hud :: [].{
 			Err(_) => 0
 		}
 
-	# the form verdict a TSB value earns, in the words the CLI's summary
-	# uses for the same value (core.Load), each band in its own color
+	# the form verdict a TSB value earns, in the band core.Load gives it and
+	# the short words of that band (Load.form_short), so the chip names the
+	# same band `stride summary` names for the same value, each band in its
+	# own color
 	form_band : F32 -> { label : Str, c : Color.Rgba }
 	form_band = |tsb| {
 		v = F32.to_f64(tsb)
 		c = match Load.form_band(v) {
-			HighFatigue => Theme.alarm_c
-			FatigueBuilding => Theme.atl_c
+			VeryHighFatigue => Theme.alarm_c
+			BlockFatigue => Theme.atl_c
 			Balanced => Theme.ink_muted
 			Fresh => Theme.gold_c
-			VeryFresh => Theme.tsb_c
+			TaperFresh => Theme.tsb_c
+			FitnessFalling => Theme.loss_c
 		}
-		{ label: Load.form_label(v), c }
+		{ label: Load.form_short(v), c }
 	}
 
 	# ── the XP rail: the panel's left edge, filled to level progress ──
@@ -164,7 +167,11 @@ Hud :: [].{
 	}
 }
 
-# the chip at form -18.3 reads the words `stride summary` prints for the
-# same value (Fitness.form_label, in the engine's expects), in the alarm color
-expect Hud.form_band(-18.3) == { label: "high modeled fatigue", c: Theme.alarm_c }
-expect (Hud.form_band(-14.2)).label == "modeled fatigue building" and (Hud.form_band(0.0)).label == "balanced" and (Hud.form_band(20.0)).label == "very fresh"
+# the chip at form -18.3 names the band `stride summary` names for the same
+# value (Fitness.form_label, in the engine's expects) in its short words, in
+# fatigue's color
+expect Hud.form_band(-18.3) == { label: "training-block fatigue", c: Theme.atl_c }
+expect (Hud.form_band(-35.0)).label == "very high fatigue" and (Hud.form_band(0.0)).label == "balanced" and (Hud.form_band(12.0)).label == "fresh" and (Hud.form_band(20.0)).label == "fresh, as after a taper" and (Hud.form_band(30.0)).label == "fresh, fitness falling"
+# a stored -10.04 prints -10.0, and the chip names the balanced band of the
+# value it prints
+expect (Hud.form_band(-10.04)).label == "balanced" and (Hud.form_band(-10.06)).label == "training-block fatigue"

@@ -75,3 +75,49 @@ ranges:
 - The band cuts have a written record and a comparison with their nearest published source.
   Until this decision is updated, the bands are stride's labels for modeled state, not
   Friel's training ranges.
+
+## Update, 2026-12-20: the bands follow the published cut points
+
+Decision 3 changes. `Load.form_band` reads form into the ranges the two TrainingPeaks articles
+above publish, and each band is named as a state rather than as what to do with it (ADR
+0012). The value is still read at the tenth it prints.
+
+| Form | stride's label | the window's form chip | `form_state` | the sources |
+|---|---|---|---|---|
+| below −30 | very high fatigue, beyond a usual training block | very high fatigue | `high_modeled_fatigue` | Friel: below −30 "digging too deep"; Simmons: beyond −30 "extreme strain" |
+| −30 to below −10 | fatigue typical of a training block | training-block fatigue | `modeled_fatigue_building` | Friel: −10 to −30 "productive training"; Simmons: "the ideal training zone" |
+| −10 to +10 | balanced | balanced | `balanced` | Friel: −10 to +10 "transitional" |
+| above +10, below +15 | fresh | fresh | `fresh` | no published range; the gap between Friel's +10 and +15 |
+| +15 to +25 | fresh, as after a taper | fresh, as after a taper | `very_fresh` | Friel: +15 to +25 on the day of an A-priority race; Simmons: the range for a peak performance |
+| above +25 | fresh for long enough that fitness is falling | fresh, fitness falling | `fitness_falling` | Friel: above +25 "losing fitness" |
+
+Each band holds every edge its published range names. "Below −30" and "above +25" leave −30
+and +25 out, so −30 is a training block's fatigue and +25 is fresh as after a taper. Friel's
+transitional range, −10 to +10, names both of its edges, so −10 and +10 are balanced; −10
+also closes his productive range, and an edge two ranges share goes to the band nearer zero.
+His race-day range, +15 to +25, names +15, so +15 is fresh as after a taper. The expects
+beside `Load.form_band` pin every edge, on it and a tenth past it.
+
+The labels describe. Friel's names say what the form is for (training, racing); these say
+what state it is: fatigue beyond or within a usual block, balanced, fresh, as fresh as a
+taper leaves an athlete, and fresh long enough that fitness falls. "As after a taper"
+compares the state with the one a taper leaves and does not name a phase of the athlete's
+training (ADR 0011): the coaching-language guard catches a taper as an instruction ("taper
+now", "start tapering") and lets the comparison through. The window's form chip holds 23
+characters of its data face, so it carries the short forms in the third column,
+`Load.form_short`; where the full label fits, the short form is the label.
+
+The very fresh band's caveat, "load has been light lately", is gone: the two bands above +15
+now say why form is that high.
+
+`form_state` keeps its five ids and adds `fitness_falling`. Each id keeps its place in the
+order of the bands, so `high_modeled_fatigue` is now the band below −30 and
+`modeled_fatigue_building` the band from −30 to −10, and the ranges an id covers move with
+the cut points. Under ADR 0000 §9c a field that is removed or retyped bumps
+`json_schema_version`, and no id is removed or retyped: a value added to an enum is additive,
+as a new error code is, so the version stays at 3. The schemas of `summary` and `analyze`
+list the new id and state each id's range. A reader that switches on the ids meets one value
+it has not seen.
+
+Read-time labels only: `metrics_rev`, `schema_version` and every stored number stay as they
+were.

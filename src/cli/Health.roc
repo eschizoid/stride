@@ -2013,11 +2013,11 @@ expect {
 
 # summary's lead, pinned whole
 expect
-	Health.week_sentence({ sessions: 5, moving_time: 19800, easy_pct: 85, polarization_known: Bool.True, ctl: 54.31, ramp_7d: -2.0, tsb: 7.5, form_label: "fresh" })
-		== "last 7 days: 5 sessions over 5.5 h, 85% of it easy; fitness 54.3, -2.0 in 7 days; form 7.5 after today's training, fresh"
+	Health.week_sentence({ sessions: 5, moving_time: 19800, easy_pct: 85, polarization_known: Bool.True, ctl: 54.31, ramp_7d: -2.0, tsb: 12.5, form_label: "fresh" })
+		== "last 7 days: 5 sessions over 5.5 h, 85% of it easy; fitness 54.3, -2.0 in 7 days; form 12.5 after today's training, fresh"
 expect Health.week_sentence({ sessions: 1, moving_time: 3600, easy_pct: 0, polarization_known: Bool.False, ctl: 3.0, ramp_7d: 3.0, tsb: -3.0, form_label: "balanced" }) == "last 7 days: 1 session over 1.0 h; fitness 3.0, +3.0 in 7 days; form -3.0 after today's training, balanced"
 expect Health.planned_line({ known: Bool.True, date: "2026-12-12", session_type: "endurance", detail: "90 min" }) == "next planned: 2026-12-12 endurance" and Health.planned_line({ known: Bool.False, date: "", session_type: "", detail: "" }) == ""
-expect !(Metrics.has_coaching_language(Health.week_sentence({ sessions: 5, moving_time: 19800, easy_pct: 85, polarization_known: Bool.True, ctl: 54.31, ramp_7d: -2.0, tsb: 7.5, form_label: "fresh" })))
+expect !(Metrics.has_coaching_language(Health.week_sentence({ sessions: 5, moving_time: 19800, easy_pct: 85, polarization_known: Bool.True, ctl: 54.31, ramp_7d: -2.0, tsb: 12.5, form_label: "fresh" })))
 
 # a pace sport with no distance stream where its pace counts names that, and
 # what gives it one
