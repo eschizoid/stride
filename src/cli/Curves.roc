@@ -576,13 +576,15 @@ Curves :: [].{
 	# 20-minute rung by the judgement a derived threshold stands on (ADR
 	# 0024: its best 20 minutes held effort_hard_s or more of heart rate
 	# above the Z3 ceiling), the 5- and 10-minute rungs by heart rate above
-	# the Z4 ceiling over half the best's own window (Thresholds.all_out_line,
-	# which states its sources). A threshold ride's own 5- and 10-minute
-	# stretches therefore do not qualify with its 20 minutes. A session
-	# marked as a test (ADR 0020) is the athlete's statement that it was
-	# all-out, and qualifies every rung it carries. A best without a heart
-	# rate is never judged all-out, so without one only a marked test
-	# qualifies: a flat line through unjudged bests is no model of anyone.
+	# the Z4 ceiling over half the wall span of the best's own window
+	# (Thresholds.all_out, whose section states its sources), except a
+	# swim's, which keep the 20-minute judgement for the reason that section
+	# gives. A threshold ride's own 5- and 10-minute stretches therefore do
+	# not qualify with its 20 minutes. A session marked as a test (ADR 0020)
+	# is the athlete's statement that it was all-out, and qualifies every
+	# rung it carries. A best without a heart rate is never judged all-out,
+	# so without one only a marked test qualifies: a flat line through
+	# unjudged bests is no model of anyone.
 	#
 	# A qualifying rung's value is the MAX over every best at it: a best held
 	# above an all-out one's power is evidence of a higher limit, never of a

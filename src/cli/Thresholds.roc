@@ -125,32 +125,52 @@ Thresholds :: [].{
 	# Z4 ceiling (core ZoneSource, after Friel), so a best's evidence is the
 	# seconds of its own window whose heart rate sits in Z5, above that
 	# ceiling, unjudged when heart rate covers less than half the window.
+	# Every session is judged against the zones configured today, as ADR
+	# 0024's Consequences state for the 20-minute judgement: zones carry no
+	# history, so a session from a year of other zones is read by today's.
 	#
 	# Heart rate trails the work: from an easy level it takes a minute or
 	# more to pass the threshold heart rate at the start of a short effort,
 	# so even an all-out 5 minutes cannot hold its whole window above the
-	# line. A best is all-out at half its window or more, 150 s at 5
-	# minutes and 300 s at 10, which leaves the other half for that rise.
-	# The half, and the allowance for the lag it makes, are a labelled best
-	# approximation (ADR 0026). A 5- or 10-minute stretch of a threshold ride
-	# holds heart rate at or under the line and is not all-out. A stretch of
-	# a longer all-out effort can hold it above the line, and the rule
-	# cannot tell such a stretch from an effort of its own; core Fit's
-	# capacity and consistency grounds stay the check on a fit through one.
+	# line. A best is all-out when half its window's wall span or more sits
+	# above the line, 150 s of a power best's 5 minutes and 300 s of its 10,
+	# which leaves the other half for that rise. A power best spans exactly
+	# its rung (Curves.best_window_1s skips a window across a pause); a speed
+	# best is read on moving time and can span more wall seconds than its
+	# rung, across short stops or between a sparse recording's samples, and
+	# its line is half of that span, so stops in it never lower the share of
+	# it heart rate must hold. The half, and the allowance for the lag it
+	# makes, are a labelled best approximation (ADR 0026). A 5- or 10-minute
+	# stretch of a threshold ride holds heart rate at or under the line and
+	# is not all-out. A stretch of a longer all-out effort can hold it above
+	# the line, and the rule cannot tell such a stretch from an effort of its
+	# own; core Fit's capacity and consistency grounds stay the check on a
+	# fit through one.
+	#
+	# The sources measure cycling and running. A swim's heart rate reads
+	# lower than a land sport's at the same relative effort, and a wrist
+	# sensor reads lower still in the water (ADR 0024's update for swims), so
+	# the line would refuse every swim's short bests and leave its critical
+	# speed absent for good. A swim's 5- and 10-minute speed bests are
+	# therefore judged by their session's best 20 minutes, as before, and a
+	# swimmer's threshold has its own route through critical swim speed.
 	all_out_seconds : List({ t : I64, v : F64 }), { first_t : I64, last_t : I64 }, Metrics.ZoneBounds -> [Seconds(U64), Unjudged]
 	all_out_seconds = |hr_1s, window, zb| seconds_from_zone(hr_1s, window, zb, 5)
 
-	# the seconds of Z5 heart rate at which a best at a rung of `rung_s`
-	# seconds is all-out: half of them. A best read between a sparse
-	# recording's samples can span more than its rung, and is held to its
-	# rung's line, as the stored seconds are read in SQL.
-	all_out_line : U64 -> U64
-	all_out_line = |rung_s| rung_s // 2
+	# whether `seconds` of Z5 heart rate make a best all-out over a window of
+	# `span_s` wall seconds: half of them or more. Its SQL twin is
+	# all_out_sql.
+	all_out : U64, U64 -> Bool
+	all_out = |seconds, span_s| seconds * 2 >= span_s
 
-	judge_all_out : List({ t : I64, v : F64 }), { first_t : I64, last_t : I64 }, Metrics.ZoneBounds, U64 -> [AllOut, NotAllOut, Unjudged]
-	judge_all_out = |hr_1s, window, zb, rung_s|
+	# all_out over a stored seconds column and a span, each a SQL expression
+	all_out_sql : Str, Str -> Str
+	all_out_sql = |seconds, span| "(${seconds} * 2 >= ${span})"
+
+	judge_all_out : List({ t : I64, v : F64 }), { first_t : I64, last_t : I64 }, Metrics.ZoneBounds -> [AllOut, NotAllOut, Unjudged]
+	judge_all_out = |hr_1s, window, zb|
 		match all_out_seconds(hr_1s, window, zb) {
-			Seconds(s) => if (s >= all_out_line(rung_s)) AllOut else NotAllOut
+			Seconds(s) => if (all_out(s, (window.last_t - window.first_t + 1).to_u64_wrap())) AllOut else NotAllOut
 			Unjudged => Unjudged
 		}
 
@@ -308,9 +328,9 @@ Thresholds :: [].{
 		# all-out, wherever in the effort it sits
 		hr = List.map(int_range(0, 2400), |t| { t, v: lagged(600, 128.0, 165.0)(t) })
 		judge_effort(hr, { first_t: 600, last_t: 1799 }, expect_zb) == Hard
-			and judge_all_out(hr, { first_t: 600, last_t: 899 }, expect_zb, 300) == NotAllOut
-			and judge_all_out(hr, { first_t: 1500, last_t: 1799 }, expect_zb, 300) == NotAllOut
-			and judge_all_out(hr, { first_t: 1200, last_t: 1799 }, expect_zb, 600) == NotAllOut
+			and judge_all_out(hr, { first_t: 600, last_t: 899 }, expect_zb) == NotAllOut
+			and judge_all_out(hr, { first_t: 1500, last_t: 1799 }, expect_zb) == NotAllOut
+			and judge_all_out(hr, { first_t: 1200, last_t: 1799 }, expect_zb) == NotAllOut
 	}
 
 	expect {
@@ -318,8 +338,8 @@ Thresholds :: [].{
 		# and spends its first minute under the Z4 ceiling, yet holds more than
 		# half the window above it; an all-out 10 minutes the same
 		hr = List.map(int_range(0, 2400), |t| { t, v: lagged(600, 128.0, 174.0)(t) })
-		judge_all_out(hr, { first_t: 600, last_t: 899 }, expect_zb, 300) == AllOut
-			and judge_all_out(hr, { first_t: 600, last_t: 1199 }, expect_zb, 600) == AllOut
+		judge_all_out(hr, { first_t: 600, last_t: 899 }, expect_zb) == AllOut
+			and judge_all_out(hr, { first_t: 600, last_t: 1199 }, expect_zb) == AllOut
 			and all_out_seconds(hr, { first_t: 600, last_t: 899 }, expect_zb) != Seconds(300)
 	}
 
@@ -329,11 +349,21 @@ Thresholds :: [].{
 		# nothing, and a window heart rate covers less than half of is unjudged
 		w = { first_t: 0, last_t: 299 }
 		five = |f| List.map(int_range(0, 300), |t| { t, v: f(t) })
-		judge_all_out(five(|t| if (t < 150) 169.0 else 160.0), w, expect_zb, 300) == AllOut
-			and judge_all_out(five(|t| if (t < 149) 169.0 else 160.0), w, expect_zb, 300) == NotAllOut
-			and judge_all_out(five(|_| 168.0), w, expect_zb, 300) == NotAllOut
-			and judge_all_out(List.keep_if(five(|_| 175.0), |p| p.t < 149), w, expect_zb, 300) == Unjudged
-			and all_out_line(600) == 300
+		judge_all_out(five(|t| if (t < 150) 169.0 else 160.0), w, expect_zb) == AllOut
+			and judge_all_out(five(|t| if (t < 149) 169.0 else 160.0), w, expect_zb) == NotAllOut
+			and judge_all_out(five(|_| 168.0), w, expect_zb) == NotAllOut
+			and judge_all_out(List.keep_if(five(|_| 175.0), |p| p.t < 149), w, expect_zb) == Unjudged
+			and all_out(300, 600) and !(all_out(299, 600))
+	}
+
+	expect {
+		# a speed best read on moving time across a 60-second stop spans 360
+		# wall seconds: 160 s above the Z4 ceiling are more than half of its
+		# 5-minute rung and less than half of its span, so it is not all-out,
+		# while the same 160 s over a window of exactly 300 s are
+		stopped = List.map(int_range(0, 360), |t| { t, v: if (t < 160) 172.0 else 160.0 })
+		judge_all_out(stopped, { first_t: 0, last_t: 359 }, expect_zb) == NotAllOut
+			and judge_all_out(stopped, { first_t: 0, last_t: 299 }, expect_zb) == AllOut
 	}
 
 	expect {

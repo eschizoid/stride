@@ -133,7 +133,7 @@ E2eAnalyze :: [].{
 		# period_threshold_sql never sees the row. Its best 20 minutes hold 600 s above zone 3, a
 		# hard session, and its 5- and 10-minute bests hold their whole windows above zone 4,
 		# all-out efforts, which is what lets each rung into the fit (Curves.gated_fit).
-		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed,best_20min_z4_s,best_300s_speed_z5_s,best_600s_speed_z5_s) VALUES (9003,40.0,190.0,1800,1,4.6667,4.1667,4.0,600,300,600);")
+		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed,best_20min_z4_s,best_300s_speed_z5_s,best_600s_speed_z5_s,best_300s_speed_wall_s,best_600s_speed_wall_s) VALUES (9003,40.0,190.0,1800,1,4.6667,4.1667,4.0,600,300,600,300,600);")
 		_ = sql!(ctx.db, "INSERT INTO activity_segments (activity_id,ordinal,kind,start_s,dur_s,avg_signal,signal) VALUES (9003,1,'work',0,240,4.1667,'pace'),(9003,2,'work',300,240,4.13,'pace');")
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (9001,50.0,190.0,3600,1),(9002,52.0,190.0,3600,1);")
 		# ── The SI contract and its human mirror, both SWEPT rather than enumerated. Naming

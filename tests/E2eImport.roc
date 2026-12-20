@@ -23,7 +23,7 @@ E2eImport :: [].{
 	b_tte_families! = |ctx| {
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9741,'TTE Ride','Ride','${ctx.d1}T06:00:00Z',3600,30000),(9742,'TTE Row','VirtualRow','${ctx.d1}T07:00:00Z',3600,12000),(9743,'TTE Run','Run','${ctx.d1}T08:00:00Z',3600,12000),(9744,'TTE Kayak','Kayaking','${ctx.d1}T09:00:00Z',3600,8000);")
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,metrics_rev,best_300s_w,best_600s_w,best_20min_w,best_20min_z4_s,best_300s_w_z5_s,best_600s_w_z5_s) VALUES (9741,100.0,1,2100.0,2050.0,2025.0,600,300,600),(9742,80.0,1,240.0,220.0,215.0,600,300,600),(9744,50.0,1,180.0,165.0,157.5,600,300,600);")
-		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed,best_20min_z4_s,best_300s_speed_z5_s,best_600s_speed_z5_s) VALUES (9743,60.0,1,4.8,4.4,4.2,600,300,600);")
+		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed,best_20min_z4_s,best_300s_speed_z5_s,best_600s_speed_z5_s,best_300s_speed_wall_s,best_600s_speed_wall_s) VALUES (9743,60.0,1,4.8,4.4,4.2,600,300,600,300,600);")
 		fit_of = "[.data.sport_family, (.data.cp | round), (.data.w_prime | round), .data.fit_points] | map(tostring) | join(\",\")"
 		# the power form, ride family by default and by name
 		check!("tte with no sport fits the ride family", strjq!(ctx, ["tte", "2075"], fit_of) == "Ride,2000,30000,3")?
@@ -42,9 +42,9 @@ E2eImport :: [].{
 		# 4.0, 3.99 and 3.985 m/s: a D' of about 6 m, which restates a W' under
 		# 1 kJ through Concept2's formula, so the erg's critical speed is refused
 		# while its power fit stands
-		_ = sql!(ctx.db, "UPDATE activity_metrics SET best_300s_speed = 4.0, best_600s_speed = 3.99, best_20min_speed = 3.985, best_300s_speed_z5_s = 300, best_600s_speed_z5_s = 600 WHERE activity_id = 9742;")
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET best_300s_speed = 4.0, best_600s_speed = 3.99, best_20min_speed = 3.985, best_300s_speed_z5_s = 300, best_600s_speed_z5_s = 600, best_300s_speed_wall_s = 300, best_600s_speed_wall_s = 600 WHERE activity_id = 9742;")
 		erg_cs = strjq!(ctx, ["pace-curve", "90", "VirtualRow"], "[.data.fit_status, (.data.cs | tostring), .data.fit_known] | map(tostring) | join(\",\")")
-		_ = sql!(ctx.db, "UPDATE activity_metrics SET best_300s_speed = NULL, best_600s_speed = NULL, best_20min_speed = NULL, best_300s_speed_z5_s = NULL, best_600s_speed_z5_s = NULL WHERE activity_id = 9742;")
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET best_300s_speed = NULL, best_600s_speed = NULL, best_20min_speed = NULL, best_300s_speed_z5_s = NULL, best_600s_speed_z5_s = NULL, best_300s_speed_wall_s = NULL, best_600s_speed_wall_s = NULL WHERE activity_id = 9742;")
 		check!("an erg's flat speed bests fit no critical speed while its power fit stands (${erg_cs})", erg_cs == "implausible,0,false" and strjq!(ctx, ["tte", "230", "rowing"], ".data.cp | round") == "205")?
 		# a family with no power bests refuses by name rather than borrowing the ride fit
 		swim_cp = stride!(ctx.bin, ctx.home, ["tte", "300", "swim"])

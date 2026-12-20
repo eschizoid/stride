@@ -654,6 +654,18 @@ E2eReports :: [].{
 		check!("a best with no HR to judge it is stored unjudged", gate_val!(bare.db, "best_20min_z4_s", 9622) == "null")?
 		check!("...and a window with no HR in it at all derives as it always did", gate_val!(bare.db, "CAST(ftp_used AS INTEGER)", 9622) == "190")?
 		_ = sh!("rm -rf '${bare.home}'")
+		# ── each 5- and 10-minute power best stores the heart rate over its own
+		# window: an all-out 5 minutes at 400 W and a 10-minute block at 300 W,
+		# heart rate trailing each from 130 with a 30-second time constant, to
+		# 180 and to 175. Above the Z4 ceiling of 168 the 5 minutes hold more
+		# than half their window and less than all of it, heart rate reaching
+		# the ceiling a minute in, and the 10 minutes more than half of theirs
+		lagged = gate_home!(ctx.bin)?
+		_ = lagged_ride!(lagged.db, 9605, "2026-03-04")
+		_ = stride!(ctx.bin, lagged.home, ["analyze"])
+		z5 = Str.trim(sql!(lagged.db, "SELECT COALESCE(best_300s_w_z5_s, -1) || '/' || COALESCE(best_600s_w_z5_s, -1) || '=' || (best_300s_w_z5_s BETWEEN 150 AND 299) || (best_600s_w_z5_s BETWEEN 300 AND 599) || (best_300s_w_z5_s + 200 < best_600s_w_z5_s) FROM activity_metrics WHERE activity_id = 9605;"))
+		check!("a ride's 5- and 10-minute bests each store the seconds above the Z4 ceiling in their own window (${z5})", Str.ends_with(z5, "=111"))?
+		_ = sh!("rm -rf '${lagged.home}'")
 		# ...while one judged easy does not, so an unjudged best beside an easy one is
 		# the family's only candidate, and one is not enough
 		mixed = gate_home!(ctx.bin)?
@@ -1047,6 +1059,33 @@ E2eReports :: [].{
 		hrs = if (hr > 0) ",\"heartrate\":{\"data\":[${series(|_| U64.to_str(hr))}]}" else ""
 		sid = I64.to_str(id)
 		_ = sql!(db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (${sid}, 'gate ${sid}', '${sport}', '${day}T09:00:00Z', ${U64.to_str(n)}, ${U64.to_str(n * mps)}); INSERT OR REPLACE INTO streams (activity_id, raw_json) VALUES (${sid}, '{${times}${watts}${dist}${hrs}}');")
+		{}
+	}
+
+	# one 2400 s Ride at 1 Hz: 150 W, with 400 W from 300 to 599 s and 300 W
+	# from 1200 to 1799 s, its heart rate trailing each change of effort from
+	# 130 bpm with a 30-second time constant, towards 180 in the first block
+	# and 175 in the second, so its 5-minute best is the first block and its
+	# 10-minute best the second
+	lagged_ride! : Str, I64, Str => {}
+	lagged_ride! = |db, id, day| {
+		n : U64
+		n = 2400
+		series = |f| Str.join_with(List.map(int_seq(n), f), ",")
+		e = |x| 2.718281828459045.F64.pow(0.0 - x / 30.0)
+		hr_at = |i| {
+			t = i.to_f64()
+			if (t < 300.0) 130.0
+			else if (t < 600.0) 180.0 - 50.0 * e(t - 300.0)
+			else if (t < 1200.0) 130.0 + 50.0 * e(t - 600.0)
+			else if (t < 1800.0) 175.0 - 45.0 * e(t - 1200.0)
+			else 130.0 + 45.0 * e(t - 1800.0)
+		}
+		times = "\"time\":{\"data\":[${series(|i| U64.to_str(i))}]}"
+		watts = ",\"watts\":{\"data\":[${series(|i| if (i >= 300 and i < 600) "400" else if (i >= 1200 and i < 1800) "300" else "150")}]}"
+		hrs = ",\"heartrate\":{\"data\":[${series(|i| I64.to_str((hr_at(i).round_to_i64_try()).ok_or(0)))}]}"
+		sid = I64.to_str(id)
+		_ = sql!(db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (${sid}, 'lagged ${sid}', 'Ride', '${day}T09:00:00Z', ${U64.to_str(n)}, 0); INSERT OR REPLACE INTO streams (activity_id, raw_json) VALUES (${sid}, '{${times}${watts}${hrs}}');")
 		{}
 	}
 

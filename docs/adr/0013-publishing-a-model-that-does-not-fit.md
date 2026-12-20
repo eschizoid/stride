@@ -191,3 +191,7 @@ W′ balance spends the model second by second, so it is held to the same two gr
 - **A session inside the fit.** A balance below zero is the session doing more work above CP than the fit's W′ holds. That is the consistency ground applied to the session itself: like a best above the curve, the session outlasts the model's own prediction, so the fit does not describe it. The balance is then unknown, `model_exceeded` says which absence it is, and `min_j` keeps how far past empty the model went. A fit inside the W′ band can still be too small for a hard session, since the band is a labelled approximation; this ground is what catches that case for the session it fails.
 
 `activity` carries `reason`, the first of these that applies, beside the fit's `fit_status` and `fit_reason`. The model is Skiba's 2012 integral form, stated with its formula and source in core `WPrime`.
+
+## Update, 2026-12-19: the consistency ground reads every best at the fit's rungs (#954)
+
+The consistency ground above reads every best at the fit's rungs, not only the fitted ones. ADR 0004's update of the same date admits each rung only on its own all-out effort, so a fit can stand on two rungs while a best at the third, which heart rate does not show to be all-out, sits above the curve. That best cannot place the curve, since it may be submaximal, but it still outlasts the model's prediction at its power, so `Curves.gated_fit` passes it to `Fit.contradiction` with the fitted ones and the fit is `contradicted`. The tolerance and the capacity bands are unchanged.

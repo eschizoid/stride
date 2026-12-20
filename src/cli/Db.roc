@@ -998,13 +998,16 @@ Db :: [].{
 		# v79: the seconds of each 5- and 10-minute power and speed best's own
 		# window whose heart rate sat above the Z4 ceiling
 		# (Thresholds.all_out_seconds), the evidence a critical power or speed
-		# fit admits those rungs on; NULL beside no best or with heart rate
-		# over less than half the window. Computed tier, filled when analyze
-		# rescores
+		# fit admits those rungs on, NULL beside no best or with heart rate
+		# over less than half the window; and the wall seconds each speed
+		# best's window spans, which its line is half of. Computed tier, filled
+		# when analyze rescores
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_300s_w_z5_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_600s_w_z5_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_300s_speed_z5_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_600s_speed_z5_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_300s_speed_wall_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_600s_speed_wall_s INTEGER")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten
