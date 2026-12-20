@@ -90,6 +90,14 @@ ConfigKeys :: [].{
 	# how many of them are stored, never a value
 	auth_keys : List(Str)
 	auth_keys = ["strava_access_token", "strava_refresh_token", "strava_expires_at"]
+
+	# The Strava credentials: the API app's client id and secret the athlete
+	# supplies, and the session `auth` writes and `sync` refreshes. A
+	# command that writes one changes which Strava account and app every
+	# later sync reaches, so the coach panel never lets an agent run one
+	# without asking (Agent.asked).
+	credential_keys : List(Str)
+	credential_keys = List.concat(["strava_client_id", "strava_client_secret"], auth_keys)
 }
 
 # no key the window reads a value of is a secret, and every credential is

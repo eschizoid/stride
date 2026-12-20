@@ -1361,8 +1361,9 @@ Each agent documents the one-folder grant:
   TOML literal string, which keeps Windows' backslashes. The grant
   applies under `workspace-write`, the sandbox the athlete's own setting
   chooses; the panel does not choose one. That sandbox keeps the network
-  off unless config turns it on, so a `stride sync` the coach runs there
-  needs the athlete's approval or that setting.
+  off unless config turns it on; the coach folder's rules, below, run
+  stride outside it, so `stride sync` reaches Strava once the athlete
+  trusts that folder.
 - Claude Code's [CLI reference](https://code.claude.com/docs/en/cli-reference)
   describes `--add-dir` as adding "additional working directories for
   Claude to read and edit files", and its [sandbox
@@ -1379,6 +1380,57 @@ Each agent documents the one-folder grant:
 When the command sees the database and cannot open or change it, it asks
 whether it may create a file in that folder; when it may not, the
 error says so and names the one-folder grant, never full access.
+
+The coach runs stride's own commands without asking, and asks for
+everything else as the agent always does. No mode that skips the agent's
+prompts is used, and the athlete's own settings files are never written:
+the window writes one file of rules for the agent it starts, beneath the
+coach folder, before every start (`Agent.grant`), so a newer Stride's rules
+replace an older one's. Three kinds of Stride command always ask, held once
+in `Agent.asked`: `stride auth` and `stride setup`, which store the Strava
+credentials, and `stride config set` or `stride config unset` of one of
+them (`ConfigKeys.credential_keys`, which the engine's own credential
+classes are held to). Each is asked behind a leading `--json` or `--human`
+too, since Stride reads those before its command. Everything else Stride
+does, reads and the coach's writes alike (`stride week add`, `stride
+complete`, `stride skip`, `stride rate`, `stride sync`, a person's
+`stride config set`), runs without a prompt. Steering the views is an
+`INSERT` through `sqlite3`, not a Stride command, so it still asks. The
+rules match the command as the agent writes it, so they are a convenience
+and not a boundary; each agent's documentation says so of its own rules.
+
+- Claude Code: `--settings <file>` names
+  `~/.stride/coach/.claude/stride-permissions.json` on both lines. Its
+  [CLI reference](https://code.claude.com/docs/en/cli-reference) says the
+  file's lists merge with the athlete's own settings, and its
+  [permissions page](https://code.claude.com/docs/en/permissions) that
+  rules from every settings level and the command line combine, that only
+  the allow rules in a folder's `.claude/settings.json` wait for workspace
+  trust, and that ask rules win over allow rules. The file allows `Bash(stride *)`, which matches every stride
+  command and the bare one, and asks before the commands above. On Windows
+  it also names `stride.exe` and Claude Code's PowerShell tool, which is
+  on by default there (`Platform.stride_names`, `Platform.claude_shells`).
+  A plugin carries no permission rules, so `--plugin-dir` cannot.
+- Codex: the [rules page](https://developers.openai.com/codex/rules) says
+  Codex reads every `.rules` file under `.codex/rules` of a project it
+  trusts, that an `allow` prefix rule runs the command outside its sandbox
+  without prompting, and that `prompt` wins where both match. The window
+  writes `~/.stride/coach/.codex/rules/stride.rules`: an allow for
+  `stride`, and prompts for the commands above. Outside its sandbox stride
+  can write the database and reach Strava and Open-Meteo, so `stride sync`
+  needs no approval either. Codex asks once whether to trust the coach
+  folder; until the athlete says yes it reads none of the folder's rules
+  and asks as before. Its sandbox keeps `.codex` read-only to the commands
+  it runs, so the coach cannot rewrite its own rules.
+- Antigravity: its [permissions page](https://antigravity.google/docs/permissions)
+  reads rules only from the athlete's own
+  `~/.gemini/antigravity-cli/settings.json`, which covers every folder
+  they run it in, and it has no flag or folder file for one session. The
+  panel grants it nothing and it keeps asking. An athlete who wants stride
+  to run without a prompt everywhere can add an allow rule for it there,
+  such as `command(regex:stride( .*)?)` (Windows shells match a whole line,
+  so the page advises a regex), with ask rules for the credential commands
+  above.
 
 The coach remembers. The first start of an agent in `~/.stride/coach`
 begins a new conversation and leaves a marker there (`.started-claude`,

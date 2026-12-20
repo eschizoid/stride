@@ -1,6 +1,7 @@
 import rr.App
 import rr.Files
 import core.Bus
+import core.ConfigKeys
 import Platform
 import Term
 
@@ -179,6 +180,10 @@ Agent :: [].{
 	# resumed session restores the writable folders it saved and replaces
 	# them only from `sandbox_workspace_write.writable_roots`, so its resume
 	# line sets that through `-c` (codex_roots).
+	#
+	# Claude Code's lines also name, by `--settings`, the file of permission
+	# rules the window writes before it starts (grant), which lets it run
+	# stride's own commands without asking.
 	start_of : Kind, Str, Str, Bool -> Platform.Start
 	start_of = |k, dir, root, resume| {
 		skill = if (root == "") "" else "${root}/${skill_file}"
@@ -187,7 +192,10 @@ Agent :: [].{
 		data = ["--add-dir", dir]
 		marker = ".started-${command(k)}"
 		match k {
-			Claude => { fresh: List.concat(List.concat([first_prompt(skill)], plugin), data), last: resumed(List.concat(List.concat(["--continue", resume_prompt(skill)], plugin), data)), retry: Bool.True, marker }
+			Claude => {
+				granted = List.concat(["--settings", "${dir}/${claude_settings_file}"], data)
+				{ fresh: List.concat(List.concat([first_prompt(skill)], plugin), granted), last: resumed(List.concat(List.concat(["--continue", resume_prompt(skill)], plugin), granted)), retry: Bool.True, marker }
+			}
 			Codex => { fresh: List.concat([first_prompt(skill)], data), last: resumed(["resume", "--last", resume_prompt(skill), "-c", codex_roots(dir)]), retry: Bool.False, marker }
 			Agy => { fresh: List.concat(["-i", first_prompt(skill)], data), last: resumed(List.concat(["--continue", "-i", resume_prompt(skill)], data)), retry: Bool.False, marker }
 			Shell => { fresh: [], last: [], retry: Bool.False, marker }
@@ -203,6 +211,140 @@ Agent :: [].{
 		quoted = if (Str.contains(dir, "'")) "'''${dir}'''" else "'${dir}'"
 		"sandbox_workspace_write.writable_roots=[${quoted}]"
 	}
+
+	# ── what the coach runs without asking ───────────────────────────────
+	# The panel lets the agent run stride's own commands without a
+	# permission prompt, and nothing else: every other program, an edit
+	# outside the agent's folders and any network stride does not reach keep
+	# the agent's own prompts, and no mode that skips them is used. Each
+	# agent takes the grant its documentation gives for one session or one
+	# folder, and the athlete's own settings files are never written:
+	#
+	# - Claude Code reads `--settings <file>`, whose permission lists merge
+	#   with the athlete's own. Its allow rule `Bash(stride *)` covers every
+	#   stride command, and its ask rules, which win over any allow, keep
+	#   the commands `asked` lists asking (claude_settings).
+	# - Codex reads the `.rules` files under `.codex/rules` of a folder it
+	#   trusts. An `allow` prefix rule runs a stride command outside its
+	#   sandbox without asking, so stride can write the database and reach
+	#   Strava, and a `prompt` rule, the more restrictive when both match,
+	#   keeps the commands `asked` lists asking (codex_rules). Codex asks the
+	#   athlete once whether to trust the coach folder, and reads none of its
+	#   rules until they do.
+	# - Antigravity reads permission rules only from the athlete's own
+	#   settings file, which covers every folder they run it in, so the
+	#   panel grants it nothing and it keeps asking.
+	#
+	# The window writes the file before every start, so a newer Stride's
+	# rules replace an older one's.
+
+	# The stride commands an agent always asks before running, as patterns
+	# of alternatives after the program's name: `auth` and `setup`, which
+	# store the Strava credentials, and `config set` or `config unset` of
+	# one (core ConfigKeys.credential_keys). Each is asked behind a flag
+	# stride reads before its command too (lead_flags).
+	asked : List(List(List(Str)))
+	asked = [[["auth", "setup"]], [["config"], ["set", "unset"], ConfigKeys.credential_keys]]
+
+	# the flags stride reads before its command as well as after it
+	lead_flags : List(Str)
+	lead_flags = ["--json", "--human"]
+
+	# every word sequence a pattern of alternatives matches, in order
+	spelled : List(List(Str)) -> List(List(Str))
+	spelled = |pattern| List.fold(pattern, [[]], |seqs, alts| List.join(List.map(seqs, |s| List.map(alts, |a| List.append(s, a)))))
+
+	# Claude Code's rules: one allow per shell tool and name stride is called
+	# by, and an ask for every command `asked` lists, by each of them, alone
+	# or behind a lead flag. A trailing ` *` also matches the bare command.
+	claude_rules : Platform.System -> { allow : List(Str), ask : List(Str) }
+	claude_rules = |system| {
+		heads = List.join(List.map(Platform.claude_shells(system), |tool| List.map(Platform.stride_names(system), |called| "${tool}(${called}")))
+		leads = List.join(List.map(heads, |h| List.concat([h], List.map(lead_flags, |f| "${h} ${f}"))))
+		words = List.join(List.map(asked, spelled))
+		{
+			allow: List.map(heads, |h| "${h} *)"),
+			ask: List.join(List.map(leads, |l| List.map(words, |w| "${l} ${Str.join_with(w, " ")} *)"))),
+		}
+	}
+
+	# The settings file Claude Code's `--settings` names: its permission
+	# lists and nothing else. No rule holds a quote or a backslash, so each
+	# is a JSON string as written.
+	claude_settings : Platform.System -> Str
+	claude_settings = |system| {
+		r = claude_rules(system)
+		listed = |rules| Str.join_with(List.map(rules, |x| "      \"${x}\""), ",\n")
+		"{\n  \"permissions\": {\n    \"allow\": [\n${listed(r.allow)}\n    ],\n    \"ask\": [\n${listed(r.ask)}\n    ]\n  }\n}\n"
+	}
+
+	# Codex's rules file: an allow for every name stride is called by, and a
+	# prompt for each pattern `asked` lists, alone and behind a lead flag. A
+	# position with one word is that word, and one with several is the list
+	# of alternatives Codex's prefix rules take.
+	codex_rules : Platform.System -> Str
+	codex_rules = |system| {
+		names = Platform.stride_names(system)
+		quoted = |w| "\"${w}\""
+		token = |alts|
+			match alts {
+				[one] => quoted(one)
+				_ => "[${Str.join_with(List.map(alts, quoted), ", ")}]"
+			}
+		rule = |pattern, decision, why| "prefix_rule(\n    pattern = [${Str.join_with(List.map(pattern, token), ", ")}],\n    decision = \"${decision}\",\n    justification = \"${why}\",\n)\n"
+		asks = List.join(List.map(asked, |p| [rule(List.concat([names], p), "prompt", credential_why), rule(List.concat([names, lead_flags], p), "prompt", credential_why)]))
+		Str.join_with(List.concat([codex_header, rule([names], "allow", "Stride's own command, which the coach panel runs without asking")], asks), "")
+	}
+
+	codex_header : Str
+	codex_header = "# Stride's window writes this file at every start of Codex in its coach\n# panel, so an edit here is replaced at the next one.\n"
+
+	credential_why : Str
+	credential_why = "It writes the Strava credentials every later sync uses"
+
+	# the files the grants are written to, beneath the athlete's directory
+	claude_settings_file : Str
+	claude_settings_file = "coach/.claude/stride-permissions.json"
+
+	codex_rules_file : Str
+	codex_rules_file = "coach/.codex/rules/stride.rules"
+
+	# the file the window writes beneath the athlete's directory before an
+	# agent starts, and what it holds; Antigravity and the shell take none
+	Grant : [Write({ path : Str, contents : Str }), NoGrant]
+
+	grant : Kind, Platform.System -> Grant
+	grant = |k, system|
+		match k {
+			Claude => Write({ path: claude_settings_file, contents: claude_settings(system) })
+			Codex => Write({ path: codex_rules_file, contents: codex_rules(system) })
+			Agy => NoGrant
+			Shell => NoGrant
+		}
+
+	# why nothing starts when the grant cannot be written
+	grant_text : Str, Str -> Str
+	grant_text = |dir, path| "The window could not write ${dir}/${path}, the file that lets the coach run stride's own commands without asking, so nothing was started. Check that the window may write ${dir}, then close and reopen the panel."
+
+	# writes the grant of what runs, or says why it could not
+	granted! : App.Io, Str, Choice, Platform.System => Try({}, Str)
+	granted! = |io, dir, c, system|
+		match c {
+			Run(k) =>
+				match grant(k, system) {
+					Write(g) =>
+						match (io.files().open_dir!(dir), Files.RelativePath.from_str(g.path)) {
+							(Ok(d), Ok(p)) =>
+								match d.write_text!({ path: p, contents: g.contents }) {
+									Ok({}) => Ok({})
+									Err(_) => Err(grant_text(dir, g.path))
+								}
+							_ => Err(grant_text(dir, g.path))
+						}
+					NoGrant => Ok({})
+				}
+			_ => Ok({})
+		}
 
 	# the skill's one copy under a checkout's root
 	skill_file : Str
@@ -294,8 +436,8 @@ Agent :: [].{
 		}
 
 	# Starts the coach's terminal: reads which agent to run and whether it
-	# resumes, finds it, and starts stride-term with it (Term.start!), or
-	# says why nothing starts. The name is what the chip calls what runs,
+	# resumes, finds it, writes its grant (granted!) and starts stride-term
+	# with it (Term.start!), or says why nothing starts. The name is what the chip calls what runs,
 	# `began` how the start began, and `ctrl_tab` whether Control+Tab
 	# reaches the window on the system the start found
 	# (Platform.focus_chord).
@@ -306,7 +448,11 @@ Agent :: [].{
 		ctrl_tab = Platform.focus_chord(system)
 		c = choose(settings.agent, found!(io, system))
 		match program(c, dir, plugin_root!(io, cwd), Bus.resume_on(settings.resume), system) {
-			Ok(line) => { started: Platform.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c), began: began(c), ctrl_tab }
+			Ok(line) =>
+				match granted!(io, dir, c, system) {
+					Ok({}) => { started: Platform.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c), began: began(c), ctrl_tab }
+					Err(why) => { started: Err(why), who: name(c), began: began(c), ctrl_tab }
+				}
 			Err(why) => { started: Err(why), who: name(c), began: began(c), ctrl_tab }
 		}
 	}
@@ -352,7 +498,8 @@ expect {
 # refuses; Codex starts with the first prompt naming the skill's one copy
 # and resumes with `resume --last` and the resume prompt; Antigravity
 # starts with `-i` and the first prompt and resumes with `--continue`, `-i`
-# and the resume prompt; every line of each, fresh and resumed, ends by
+# and the resume prompt; Claude Code's lines name its permission file by
+# `--settings`; every line of each, fresh and resumed, ends by
 # letting it write the athlete's directory, which holds the coach's:
 # `--add-dir` for each, except Codex's resume, which sets its writable
 # folders through `-c`; each runs through the system's line that says how
@@ -360,7 +507,8 @@ expect {
 # off none has a last line
 expect {
 	skill = "/src/stride/skills/stride/SKILL.md"
-	claude = { fresh: [Agent.first_prompt(skill), "--plugin-dir", "/src/stride", "--add-dir", "/h/.stride"], last: ["--continue", Agent.resume_prompt(skill), "--plugin-dir", "/src/stride", "--add-dir", "/h/.stride"], retry: Bool.True, marker: ".started-claude" }
+	settings = "/h/.stride/coach/.claude/stride-permissions.json"
+	claude = { fresh: [Agent.first_prompt(skill), "--plugin-dir", "/src/stride", "--settings", settings, "--add-dir", "/h/.stride"], last: ["--continue", Agent.resume_prompt(skill), "--plugin-dir", "/src/stride", "--settings", settings, "--add-dir", "/h/.stride"], retry: Bool.True, marker: ".started-claude" }
 	codex = { fresh: [Agent.first_prompt(skill), "--add-dir", "/h/.stride"], last: ["resume", "--last", Agent.resume_prompt(skill), "-c", "sandbox_workspace_write.writable_roots=['/h/.stride']"], retry: Bool.False, marker: ".started-codex" }
 	agy = { fresh: ["-i", Agent.first_prompt(skill), "--add-dir", "/h/.stride"], last: ["--continue", "-i", Agent.resume_prompt(skill), "--add-dir", "/h/.stride"], retry: Bool.False, marker: ".started-agy" }
 	List.all(
@@ -368,7 +516,7 @@ expect {
 		|s| Agent.program(Run(Claude), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", claude))
 			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", codex))
 			and Agent.program(Run(Agy), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "antigravity", "agy", agy))
-			and Agent.program(Run(Claude), "/h/.stride", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { fresh: [Agent.first_prompt(""), "--add-dir", "/h/.stride"], last: ["--continue", Agent.resume_prompt(""), "--add-dir", "/h/.stride"], retry: Bool.True, marker: ".started-claude" }))
+			and Agent.program(Run(Claude), "/h/.stride", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { fresh: [Agent.first_prompt(""), "--settings", settings, "--add-dir", "/h/.stride"], last: ["--continue", Agent.resume_prompt(""), "--settings", settings, "--add-dir", "/h/.stride"], retry: Bool.True, marker: ".started-claude" }))
 			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", { ..codex, last: [] }))
 			and Agent.program(Run(Agy), "/h/.stride", "/src/stride", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "antigravity", "agy", { ..agy, last: [] }))
 			and Agent.program(Run(Claude), "/h/.stride", "/src/stride", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { ..claude, last: [] })),
@@ -434,3 +582,69 @@ expect Agent.found_of("claude\r\ncodex\r\nagy\r\n") == { claude: Bool.True, code
 # or could not be read runs nothing, and every other choice runs a program
 expect Agent.began(Run(Codex)) == Ran and Agent.began(Run(Shell)) == Ran and Agent.began(Bare) == Ran
 	and Agent.began(Missing(Claude)) == NotInstalled and Agent.began(Unknown("gemini")) == NotRun and Agent.began(Unread("x")) == NotRun
+
+# On every system Claude Code allows stride by each shell tool and each name
+# the system calls it by (Platform.claude_shells, Platform.stride_names),
+# and asks before `auth`, `setup` and a write or removal of each Strava
+# credential by every one of them, alone and behind `--json` or `--human`;
+# no person's setting is asked, and no rule holds a quote or a backslash
+expect {
+	words = 2 + (2 * List.len(ConfigKeys.credential_keys))
+	clean = |r| !(Str.contains(r, "\"")) and !(Str.contains(r, "\\"))
+	List.all(
+		Platform.systems,
+		|s| {
+			r = Agent.claude_rules(s)
+			heads = List.join(List.map(Platform.claude_shells(s), |t| List.map(Platform.stride_names(s), |n| "${t}(${n}")))
+			r.allow == List.map(heads, |h| "${h} *)")
+				and List.len(r.ask) == List.len(heads) * 3 * words
+				and List.all(heads, |h| List.all(["auth *)", "setup *)", "--json setup *)", "--human auth *)", "config set strava_client_secret *)", "config unset strava_refresh_token *)", "--json config set strava_client_id *)", "--human config unset strava_expires_at *)"], |w| List.contains(r.ask, "${h} ${w}")))
+				and !(List.any(r.ask, |x| Str.contains(x, " units ") or Str.contains(x, " hr_z") or Str.contains(x, " week ") or Str.contains(x, " rate ")))
+				and List.all(List.concat(r.allow, r.ask), clean)
+		},
+	)
+}
+
+# Where stride has one name and Claude Code one shell, the settings file is
+# its Bash allow and the asks in order, and nothing else
+expect {
+	plain = List.keep_if(Platform.systems, |s| Platform.stride_names(s) == ["stride"] and Platform.claude_shells(s) == ["Bash"])
+	!(List.is_empty(plain))
+		and List.all(
+			plain,
+			|s| {
+				f = Agent.claude_settings(s)
+				Str.starts_with(f, "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(stride *)\"\n    ],\n    \"ask\": [\n      \"Bash(stride auth *)\",\n      \"Bash(stride setup *)\",\n      \"Bash(stride config set strava_client_id *)\",\n")
+					and Str.ends_with(f, ",\n      \"Bash(stride --human config unset strava_expires_at *)\"\n    ]\n  }\n}\n")
+			},
+		)
+}
+
+# Codex allows stride by every name the system calls it by, and prompts
+# before `auth`, `setup` and a write or removal of each Strava credential,
+# alone and behind a lead flag; where stride has one name the file is
+# exactly that
+expect {
+	creds = Str.join_with(List.map(ConfigKeys.credential_keys, |k| "\"${k}\""), ", ")
+	why = "    justification = \"It writes the Strava credentials every later sync uses\",\n)\n"
+	plain = "# Stride's window writes this file at every start of Codex in its coach\n# panel, so an edit here is replaced at the next one.\nprefix_rule(\n    pattern = [\"stride\"],\n    decision = \"allow\",\n    justification = \"Stride's own command, which the coach panel runs without asking\",\n)\nprefix_rule(\n    pattern = [\"stride\", [\"auth\", \"setup\"]],\n    decision = \"prompt\",\n${why}prefix_rule(\n    pattern = [\"stride\", [\"--json\", \"--human\"], [\"auth\", \"setup\"]],\n    decision = \"prompt\",\n${why}prefix_rule(\n    pattern = [\"stride\", \"config\", [\"set\", \"unset\"], [${creds}]],\n    decision = \"prompt\",\n${why}prefix_rule(\n    pattern = [\"stride\", [\"--json\", \"--human\"], \"config\", [\"set\", \"unset\"], [${creds}]],\n    decision = \"prompt\",\n${why}"
+	List.all(
+		Platform.systems,
+		|s| {
+			names = Platform.stride_names(s)
+			head = if (List.len(names) == 1) "\"stride\"" else "[${Str.join_with(List.map(names, |n| "\"${n}\""), ", ")}]"
+			Str.replace_each(plain, "[\"stride\"", "[${head}") == Agent.codex_rules(s)
+		},
+	)
+}
+
+# Claude Code's and Codex's grants are written in the coach folder, the one
+# Claude Code's `--settings` names; Antigravity and the shell take none
+expect List.all(
+	Platform.systems,
+	|s| Agent.grant(Claude, s) == Write({ path: "coach/.claude/stride-permissions.json", contents: Agent.claude_settings(s) })
+		and Agent.grant(Codex, s) == Write({ path: "coach/.codex/rules/stride.rules", contents: Agent.codex_rules(s) })
+		and Agent.grant(Agy, s) == NoGrant and Agent.grant(Shell, s) == NoGrant,
+)
+	and List.contains(Agent.start_of(Claude, "/h/.stride", "", Bool.True).fresh, "${Agent.workdir("/h/.stride")}/.claude/stride-permissions.json")
+	and Str.contains(Agent.grant_text("/h/.stride", "coach/.codex/rules/stride.rules"), "/h/.stride/coach/.codex/rules/stride.rules")

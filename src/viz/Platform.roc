@@ -9,8 +9,9 @@ Platform :: [].{
 	# names a system (tools/platform-check.sh): which system the window runs
 	# on, where its random bytes come from, how it searches the PATH, waits
 	# for a file to go and names its programs, how the coach's agent and
-	# shell start, which keyboard's paste chord it reads, and how it asks a
-	# zone's offset. The other modules hold a System and pass it here.
+	# shell start and which commands its grants name, which keyboard's
+	# paste chord it reads, and how it asks a zone's offset. The other
+	# modules hold a System and pass it here.
 	#
 	# roc-ray names no operating system, so the window asks `uname -s`
 	# through its `sh` grant: macOS answers Darwin; Git for Windows' sh
@@ -234,6 +235,21 @@ Platform :: [].{
 	# Windows, which puts it under %LOCALAPPDATA%\agy\bin.
 	agy_install : System -> Str
 	agy_install = |system| if (system == Windows) "irm https://antigravity.google/cli/install.ps1 | iex" else "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+
+	# The names a command line calls stride by: `stride`, and on Windows,
+	# where the installed program is an .exe, `stride.exe` too. An agent's
+	# rule matches the program's name as the command line writes it, so the
+	# coach's grants name each (Agent.claude_settings, Agent.codex_rules).
+	stride_names : System -> List(Str)
+	stride_names = |system| if (system == Windows) ["stride", "stride.exe"] else ["stride"]
+
+	# The tools Claude Code runs a command line through, as its permission
+	# rules name them: Bash on every system, and on Windows its PowerShell
+	# tool too, which it turns on by default there and runs commands through
+	# when Git Bash is absent. Elsewhere the PowerShell tool is off unless
+	# the athlete opts in, so no rule names it.
+	claude_shells : System -> List(Str)
+	claude_shells = |system| if (system == Windows) ["Bash", "PowerShell"] else ["Bash"]
 
 	# How an agent starts in the coach's directory: `fresh` is the command
 	# line that begins a new conversation, and `last` the one that picks up
@@ -482,6 +498,12 @@ expect Platform.parse_utc_offset("-0500") == Ok(-300)
 expect Platform.parse_utc_offset("+0530") == Ok(330)
 expect Platform.parse_utc_offset("+0000") == Ok(0)
 expect Platform.parse_utc_offset("INVALID") == Err(BadTz)
+
+# stride is called `stride` everywhere and `stride.exe` too on Windows, and
+# Claude Code's commands run through Bash everywhere and its PowerShell tool
+# too on Windows
+expect Platform.stride_names(Windows) == ["stride", "stride.exe"] and Platform.stride_names(Mac) == ["stride"] and Platform.stride_names(Posix) == ["stride"]
+	and Platform.claude_shells(Windows) == ["Bash", "PowerShell"] and Platform.claude_shells(Mac) == ["Bash"] and Platform.claude_shells(Posix) == ["Bash"]
 
 # the agent search asks for each of the three agents on every system, and
 # Antigravity installs by its own script for each
