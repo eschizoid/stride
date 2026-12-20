@@ -163,7 +163,7 @@ RenderFitness :: [].{
 					# for — and now it SAYS so: a streak filling the window renders "N+"
 					# rather than a bare N that reads as a measurement
 					band = Render.band_days_phrase(Fitness.days_in_band(tsb_series, anchor))
-					"→ today: ${Load.form_now(today.tsb)}${trend} —${Fitness.form_label(today.tsb)}${band}"
+					"→ today: ${Load.form_now(today.tsb)}${trend} — ${Fitness.form_label(today.tsb)}${band}"
 				}
 				Err(_) => ""
 			}
@@ -954,6 +954,7 @@ expect {
 	# load_screen passes every test in this file.
 	Str.contains(s, "load") and Str.contains(s, "rest") and Str.contains(s, "→ today: form 5")
 		and Str.contains(s, ", 2+ days in this band")
+		and Str.contains(s, " — fresh") and !(Str.contains(s, "—fresh"))
 }
 
 # a zero-load day that held a session reads unscored in the load column,
