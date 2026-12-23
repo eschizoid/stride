@@ -498,7 +498,18 @@ Trace :: [].{
 	# every x runs through the camera: the visible window is [pan, pan +
 	# 1/zoom] of the session, in session-fraction space
 	cam : Ui.Model, Geom, F32 -> F32
-	cam = |model, g, frac| g.left + g.pw * (frac - model.trace.pan) * model.trace.zoom
+	cam = |model, g, frac| cam_on(lens(model), g, frac)
+
+	# The camera's pan and zoom, read once for a function that places each
+	# sample: a closure over the model would hold the whole model, and the
+	# trace calls it for each of thousands of samples a frame.
+	Lens : { pan : F32, zoom : F32 }
+
+	lens : Ui.Model -> Lens
+	lens = |model| { pan: model.trace.pan, zoom: model.trace.zoom }
+
+	cam_on : Lens, Geom, F32 -> F32
+	cam_on = |v, g, frac| g.left + g.pw * (frac - v.pan) * v.zoom
 
 	# the plot's line while the picker holds no session: the first run
 	# while the database holds no activity, else the stream that fills it
@@ -860,11 +871,13 @@ Trace :: [].{
 	x_grid : Ui.Model, Geom -> List({ x : F32, s : F32 })
 	x_grid = |model, g| {
 		xstep = x_step(model.trace.dur, model.trace.zoom)
+		xv = lens(model)
+		dur = model.trace.dur
 		xcount = (F32.round_to_u64_try(F32.div_floor_by(model.trace.dur, xstep))) ?? 0
 		List.keep_oks(
 			List.map_with_index(List.repeat({}, xcount + 1), |_u, k| U64.to_f32(k) * xstep),
 			|s| {
-				x = cam(model, g, s / model.trace.dur)
+				x = cam_on(xv, g, s / dur)
 				if (x >= g.left and x <= g.left + g.pw) Ok({ x, s }) else Err(Outside)
 			},
 		)
@@ -1095,7 +1108,8 @@ Trace :: [].{
 			# Segments carry SECONDS while the trace is downsampled samples, so
 			# both map through the session's own duration rather than through
 			# each other's index (live_pieces).
-			sx = |sec| cam(model, g, sec / total_s)
+			sv = lens(model)
+			sx = |sec| cam_on(sv, g, sec / total_s)
 			# blocks clamp to the plot edges; one fully outside draws nothing
 			spans = List.keep_oks(
 				model.trace.segs,
@@ -1116,7 +1130,9 @@ Trace :: [].{
 			ghost =
 				if List.len(model.trace.ghost) > 1 {
 					gn = List.len(model.trace.ghost) - 1
-					gx = |i| cam(model, g, (model.trace.ghost_dur * U64.to_f32(i) / U64.to_f32(gn)) / total_s)
+					gv = lens(model)
+					gdur = model.trace.ghost_dur
+					gx = |i| cam_on(gv, g, (gdur * U64.to_f32(i) / U64.to_f32(gn)) / total_s)
 					List.map(pieces(g, model.trace.ghost, gx), |pts| Ghost({ pts: Chart.clip(pts, x_min, x_max) }))
 				} else {
 					[]
@@ -1136,7 +1152,8 @@ Trace :: [].{
 		s = hr_scale(model.trace.hr)
 		b = box(g)
 		nlast = List.len(model.trace.hr) - 1
-		hx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
+		hxv = lens(model)
+		hx = |i| if (nlast == 0) (g.left) else cam_on(hxv, g, U64.to_f32(i) / U64.to_f32(nlast))
 		runs = hr_runs(model.trace.hr, |i, v| { x: hx(i), y: Chart.y_at(s, b, v) })
 		List.append(
 			List.map(runs, |pts| Beside({ pts: Chart.clip(pts, g.left, g.left + g.pw), role: HeartRate })),
@@ -1175,7 +1192,8 @@ Trace :: [].{
 		line = model.trace.wbal.line
 		s = wbal_scale(model.trace.wbal.w_prime_kj)
 		nlast = List.len(line) - 1
-		wx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
+		wxv = lens(model)
+		wx = |i| if (nlast == 0) (g.left) else cam_on(wxv, g, U64.to_f32(i) / U64.to_f32(nlast))
 		List.map_with_index(line, |v, i| { x: wx(i), y: Chart.y_at(s, box(g), v) })
 	}
 
@@ -1283,7 +1301,8 @@ Trace :: [].{
 	live_pieces : Ui.Model, Geom -> List(List(Labels.Pt))
 	live_pieces = |model, g| {
 		nlast = List.len(model.trace.samples) - 1
-		tx = |i| if (nlast == 0) (g.left) else cam(model, g, U64.to_f32(i) / U64.to_f32(nlast))
+		txv = lens(model)
+		tx = |i| if (nlast == 0) (g.left) else cam_on(txv, g, U64.to_f32(i) / U64.to_f32(nlast))
 		List.map(pieces(g, model.trace.samples, tx), |pts| Chart.clip(pts, g.left, g.left + g.pw))
 	}
 

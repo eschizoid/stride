@@ -272,44 +272,63 @@ TermView :: [].{
 	# each cell's glyph pieces, underline and strike line, in its ink. A
 	# wide character's pieces span its two cells, and the spacer cell after
 	# it draws nothing of its own. A character the data face covers
-	# (`covers`) is text, so it has no pieces here.
+	# (`covers`) is text, so it has no pieces here. A row with no background
+	# of its own draws no box, and a cell holding a blank or a printable
+	# ASCII character, which has no pieces, with no underline or strike
+	# draws nothing; both are told by a test on the cell alone, so the
+	# empty part of a screen costs that test and no more.
 	shapes : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 }, (U32 -> Bool) -> List(Marks.Shape)
 	shapes = |g, a, c, covers| {
 		rows = List.map_with_index(List.repeat(0.U8, g.rows), |_, y| y)
+		filled = |cl|
+			match cl.bg {
+				DefaultBg => Bool.False
+				_ => Bool.True
+			}
 		grounds = List.join_map(
 			rows,
 			|y| {
 				row = List.take_first(List.drop_first(g.cells, y * g.cols), g.cols)
-				spans = List.fold(
-					List.map_with_index(row, |cl, x| { fill: TermGrid.ground(cl), x }),
-					[],
-					|acc, e|
-						match e.fill {
-							Panel => acc
-							Fill(col) =>
-								match List.last(acc) {
-									Ok(l) if l.col == col and l.x + l.n == e.x => List.append(List.drop_last(acc, 1), { ..l, n: l.n + 1 })
-									_ => List.append(acc, { col, x: e.x, n: 1 })
-								}
-						},
-				)
-				List.join_map(spans, |s| Marks.block(cell_box(a, c, s.x, y, s.n), s.col))
+				if List.any(row, filled) {
+					spans = List.fold(
+						List.map_with_index(row, |cl, x| { fill: TermGrid.ground(cl), x }),
+						[],
+						|acc, e|
+							match e.fill {
+								Panel => acc
+								Fill(col) =>
+									match List.last(acc) {
+										Ok(l) if l.col == col and l.x + l.n == e.x => List.append(List.drop_last(acc, 1), { ..l, n: l.n + 1 })
+										_ => List.append(acc, { col, x: e.x, n: 1 })
+									}
+							},
+					)
+					List.join_map(spans, |s| Marks.block(cell_box(a, c, s.x, y, s.n), s.col))
+				} else {
+					[]
+				}
 			},
 		)
 		cursor = if (g.cursor_shown and g.cursor_x < g.cols and g.cursor_y < g.rows) Marks.block(cell_box(a, c, g.cursor_x, g.cursor_y, 1), Theme.term_cursor) else []
+		lined = TermGrid.underline.bitwise_or(TermGrid.strike)
 		glyphs = List.join(
 			List.map_with_index(
 				g.cells,
 				|cl, i| {
-					x = i % U64.max(1, g.cols)
-					y = i // U64.max(1, g.cols)
-					on_cursor = g.cursor_shown and g.cursor_x == x and g.cursor_y == y
-					ink = if (on_cursor) Theme.term_ground else TermGrid.ink(cl)
-					box = cell_box(a, c, x, y, if (TermGrid.flagged(cl, TermGrid.wide)) 2 else 1)
-					drawn = if (TermGrid.flagged(cl, TermGrid.spacer) or covers(cl.cp)) [] else List.join_map(TermGrid.pieces(TermGrid.glyph(cl.cp), box), |p| piece(p, ink))
-					under = if (TermGrid.flagged(cl, TermGrid.underline)) Marks.block({ x: box.x, y: box.y + box.h - Theme.term_light_w * 2.0, w: box.w, h: Theme.term_light_w }, ink) else []
-					struck = if (TermGrid.flagged(cl, TermGrid.strike)) Marks.block({ x: box.x, y: box.y + box.h / 2.0, w: box.w, h: Theme.term_light_w }, ink) else []
-					List.join([drawn, under, struck])
+					cp = cl.cp
+					if (cp == 0 or (cp >= 0x20 and cp < 0x7F)) and cl.flags.bitwise_and(lined) == 0 {
+						[]
+					} else {
+						x = i % U64.max(1, g.cols)
+						y = i // U64.max(1, g.cols)
+						on_cursor = g.cursor_shown and g.cursor_x == x and g.cursor_y == y
+						ink = if (on_cursor) Theme.term_ground else TermGrid.ink(cl)
+						box = cell_box(a, c, x, y, if (TermGrid.flagged(cl, TermGrid.wide)) 2 else 1)
+						drawn = if (TermGrid.flagged(cl, TermGrid.spacer) or covers(cp)) [] else List.join_map(TermGrid.pieces(TermGrid.glyph(cp), box), |p| piece(p, ink))
+						under = if (TermGrid.flagged(cl, TermGrid.underline)) Marks.block({ x: box.x, y: box.y + box.h - Theme.term_light_w * 2.0, w: box.w, h: Theme.term_light_w }, ink) else []
+						struck = if (TermGrid.flagged(cl, TermGrid.strike)) Marks.block({ x: box.x, y: box.y + box.h / 2.0, w: box.w, h: Theme.term_light_w }, ink) else []
+						List.join([drawn, under, struck])
+					}
 				},
 			),
 		)
@@ -397,7 +416,11 @@ TermView :: [].{
 		match model.coach.link {
 			Live(l) => {
 				g = if (focused) l.grid else { ..l.grid, cursor_shown: Bool.False }
-				covers = |cp| cp >= 0x80 and Glyphs.covers((Scene.faces(model)).data, cp)
+				# the data face is read once here: a closure over the model
+				# would hold the whole model, and the grid calls it for each
+				# cell it cannot tell from its code point alone
+				face = (Scene.faces(model)).data
+				covers = |cp| cp >= 0x80 and Glyphs.covers(face, cp)
 				Marks.draw!(frame, List.join([shapes(g, a, c, covers), if (focused) [] else hollow(l.grid, a, c), scrollbar(l.grid, a, c)]))
 				Scene.draw!(frame, model, text(g, a, c, covers))
 			}
