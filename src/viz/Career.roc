@@ -251,11 +251,8 @@ Career :: [].{
 	legend_char_w : F32
 	legend_char_w = 6.5
 
-	# the room after the swatch, between the name, the count and the share,
-	# and between two columns
-	swatch_gap : F32
-	swatch_gap = 5.0
-
+	# the room between the name, the count and the share, and between two
+	# columns; a swatch and the room before its name are Marks' keys
 	cell_gap : F32
 	cell_gap = 6.0
 
@@ -325,7 +322,7 @@ Career :: [].{
 		n = List.len(es)
 		count_w = budget(List.map(es, |e| e.count))
 		share_w = budget(List.map(es, |e| e.share))
-		need = Theme.swatch + swatch_gap + budget(List.map(es, |e| e.name)) + cell_gap + count_w + cell_gap + share_w
+		need = Marks.swatch_room + budget(List.map(es, |e| e.name)) + cell_gap + count_w + cell_gap + share_w
 		width_of = |c| (room - col_gap * U64.to_f32(c - 1)) / U64.to_f32(c)
 		want = U64.max(U64.max(most, 1), (n + legend_rows_most - 1) // legend_rows_most)
 		cols = List.fold(List.map_with_index(List.repeat({}, want), |_u, i| i + 1), 1, |a, c| if (width_of(c) >= need) c else a)
@@ -362,7 +359,7 @@ Career :: [].{
 
 	# a compact entry's budget: its swatch, its name and its count
 	compact_w : Entry -> F32
-	compact_w = |e| Theme.swatch + swatch_gap + budget([e.name]) + cell_gap + budget([e.count])
+	compact_w = |e| Marks.swatch_room + budget([e.name]) + cell_gap + budget([e.count])
 
 	# The row of each entry of the given widths, flowing from x0 with
 	# col_gap between entries: an entry that would end past x1 starts the
@@ -445,7 +442,7 @@ Career :: [].{
 	legend_placed = |model, g, measure| {
 		es = legend_entries(model)
 		top = comp_y(model) + strip_h + legend_drop
-		swatch_at = |x, y| Marks.swatch_box(x, y + (legend_size - Theme.swatch) / 2.0)
+		swatch_at = |x, y| Marks.swatch_box(x, y, legend_size)
 		placed =
 			if compact(model) {
 				rows = flow(List.map(es, compact_w), legend_x0, legend_x1(model.win.w))
@@ -456,7 +453,7 @@ Career :: [].{
 						|st, it| {
 							x = if (it.row == st.row) st.x else legend_x0
 							y = top + U64.to_f32(it.row) * compact_pitch
-							name_x = x + Theme.swatch + swatch_gap
+							name_x = x + Marks.swatch_room
 							count_r = name_x + measure(it.e.name, legend_size, Prose) + cell_gap + measure(it.e.count, legend_size, Data)
 							{ x: x + compact_w(it.e) + col_gap, row: it.row, out: List.append(st.out, { sport: it.e.sport, name: it.e.name, count: it.e.count, share: "", swatch: swatch_at(x, y), name_x, count_r, share_r: count_r, y }) }
 						},
@@ -464,7 +461,7 @@ Career :: [].{
 				).out
 			} else {
 				gr = legend_grid(model)
-				name_room = gr.col_w - Theme.swatch - swatch_gap - cell_gap - gr.count_w - cell_gap - gr.share_w
+				name_room = gr.col_w - Marks.swatch_room - cell_gap - gr.count_w - cell_gap - gr.share_w
 				List.map_with_index(
 					es,
 					|e, i| {
@@ -473,7 +470,7 @@ Career :: [].{
 						x = legend_x0 + U64.to_f32(col) * (gr.col_w + col_gap)
 						y = top + U64.to_f32(row) * legend_pitch
 						share_r = x + gr.col_w
-						{ sport: e.sport, name: name_cut(e.name, name_room, measure), count: e.count, share: e.share, swatch: swatch_at(x, y), name_x: x + Theme.swatch + swatch_gap, count_r: share_r - gr.share_w - cell_gap, share_r, y }
+						{ sport: e.sport, name: name_cut(e.name, name_room, measure), count: e.count, share: e.share, swatch: swatch_at(x, y), name_x: x + Marks.swatch_room, count_r: share_r - gr.share_w - cell_gap, share_r, y }
 					},
 				)
 			}
@@ -1441,7 +1438,7 @@ Career :: [].{
 		}
 		g = geom(model)
 		if g.n >= 2 {
-			Marks.draw!(frame, List.concat(chart_shapes(model, g), List.join(List.map(legend_placed(model, g, measure), |p| Marks.swatch_bar(p.swatch.x, p.swatch.y, Theme.sport_color(p.sport))))))
+			Marks.draw!(frame, List.concat(chart_shapes(model, g), List.join(List.map(legend_placed(model, g, measure), |p| Marks.swatch_bar(p.swatch, Theme.sport_color(p.sport))))))
 		}
 		Scene.draw!(frame, model, scene(model, measure))
 		# the tooltip for the strip segment under the pointer, drawn ABOVE the
@@ -1449,7 +1446,7 @@ Career :: [].{
 		if g.n >= 2 {
 			match strip_tip(model, g, measure) {
 				Ok(tip) => {
-					Marks.draw!(frame, List.concat(Marks.card(tip.box), Marks.swatch_bar(tip.box.x + 10.0, tip.box.y + (tip.box.h - Theme.swatch) / 2.0, Theme.sport_color(tip.sport))))
+					Marks.draw!(frame, List.concat(Marks.card(tip.box), Marks.swatch_bar(tip.swatch, Theme.sport_color(tip.sport))))
 					Scene.draw!(frame, model, Labels.place([tip.text], { boxes: [], segs: [] }))
 				}
 				Err(_) => {}
@@ -1699,7 +1696,7 @@ Career :: [].{
 	# the strip segment under the pointer and its tooltip: the segment's
 	# FULL width counts, not the narrower drawn width, so the narrowest
 	# segment is still hoverable
-	strip_tip : Ui.Model, Geom, Scene.Measure -> Try({ box : Labels.Rect, sport : Str, text : Labels.Label(Scene.Item) }, [None])
+	strip_tip : Ui.Model, Geom, Scene.Measure -> Try({ box : Labels.Rect, swatch : Labels.Rect, sport : Str, text : Labels.Label(Scene.Item) }, [None])
 	strip_tip = |model, g, measure| {
 		cy = comp_y(model)
 		segs = strip(model, g)
@@ -1712,7 +1709,8 @@ Career :: [].{
 				tw = 8.0 * U64.to_f32(Str.count_utf8_bytes(label)) + 20.0
 				tx = F32.max(g.plot_l, F32.min(s.x0 + s.seg / 2.0 - tw / 2.0, g.plot_r - tw))
 				box = { x: tx, y: cy - 30.0, w: tw, h: 22.0 }
-				Ok({ box, sport: s.sport, text: Scene.fixed(measure, Scene.data(label, 11.0, Theme.ink), { x: tx + 24.0, y: cy - 25.0, align: Left }, box) })
+				swatch = Marks.swatch_box(tx + 10.0, cy - 25.0, 11.0)
+				Ok({ box, swatch, sport: s.sport, text: Scene.fixed(measure, Scene.data(label, 11.0, Theme.ink), { x: Marks.label_x(swatch), y: cy - 25.0, align: Left }, box) })
 			}
 			_ => Err(None)
 		}

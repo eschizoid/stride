@@ -209,8 +209,9 @@ Strength :: [].{
 			[{ name: "with sets", role: Strength }, { name: "without", role: Compare }],
 			{ at: x0, row: [] },
 			|acc, k| {
-				text_x = acc.at + Theme.swatch + 4.0
-				{ at: text_x + measure(k.name, 12.0, Data) + 14.0, row: List.append(acc.row, { name: k.name, role: k.role, swatch: Marks.swatch_box(acc.at, y + 1.0), text_x }) }
+				box = Marks.swatch_box(acc.at, y, 12.0)
+				text_x = Marks.label_x(box)
+				{ at: text_x + measure(k.name, 12.0, Data) + 14.0, row: List.append(acc.row, { name: k.name, role: k.role, swatch: box, text_x }) }
 			},
 		).row
 
@@ -840,10 +841,11 @@ Strength :: [].{
 				{ x: left, y: top, row: [] },
 				|acc, k| {
 					tw = measure(k.name, key_size, Data)
-					wrap = acc.x > left and acc.x + 2.0 * r + 4.0 + tw > right
+					lead = |at| Marks.label_x({ x: at, y: 0.0, w: 2.0 * r, h: 2.0 * r })
+					wrap = acc.x > left and lead(acc.x) + tw > right
 					x = if (wrap) left else acc.x
 					y = if (wrap) (acc.y + key_size + 4.0) else acc.y
-					text_x = x + 2.0 * r + 4.0
+					text_x = lead(x)
 					{ x: text_x + tw + 14.0, y, row: List.append(acc.row, { name: k.name, whole: k.whole, at: { x: x + r, y: y + key_size / 2.0 }, text_x, y }) }
 				},
 			)
@@ -1262,7 +1264,7 @@ Strength :: [].{
 		if bare(model) or !(charted_col(model)) {
 			[]
 		} else {
-			List.join(List.map(key_rows(measure, model.win.w, c.sl.weeks_top), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, Chart.stressed(Chart.color(k.role), Plain))))
+			List.join(List.map(key_rows(measure, model.win.w, c.sl.weeks_top), |k| Marks.swatch_bar(k.swatch, Chart.stressed(Chart.color(k.role), Plain))))
 		}
 
 	# The right column's charts as the chart module draws them: the weeks as
@@ -1557,7 +1559,7 @@ expect {
 	top = box.y + box.h + Theme.tick_gap + 2.0 * Strength.ton_row + 6.0
 	List.map(wide, |k| (k.name, k.whole)) == [("half or more logged", Bool.True), ("under half, or so far", Bool.False)]
 		and List.map(wide, |k| k.y) == [top, top]
-		and List.map(narrow, |k| k.text_x - Theme.dot_r * 2.0 - 4.0) == [100.0, 100.0]
+		and List.map(narrow, |k| k.text_x) == List.repeat(Marks.key_after(100.0 + Theme.dot_r * 2.0), 2)
 		and List.map(narrow, |k| k.y) == [top, top + Strength.key_size + 4.0]
 }
 

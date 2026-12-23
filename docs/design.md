@@ -225,6 +225,18 @@ No text in the note wears gold: gold stays on the dot, so it still means "look h
 
 **Enforced by** BestsNote's expects, which hold the split, the faces, the cut and that wrapping keeps every word; the power view's gate in `src/viz/GateCurve.roc`, which holds every fixture at every size in both faces to no gold text in the card, the status's dot in its tone's colour and at most two bullets; and the trace's gate in `src/viz/GateTrace.roc`, which holds the W′ note's bullets, faces and cut.
 
+### 9. Every filled mark has one style
+
+Every bar, stack, cell, pill and key is drawn by `src/viz/Marks.roc` with the sizes named in `src/viz/Theme.roc`. A chart reaches the bar and stack helpers through `src/viz/Chart.roc`'s series. A difference between two marks always means something:
+
+- A bar is `Marks.bar` (Chart's `Bars` or `Columns`): rounded by `bar_r` at its value end and square at its baseline, so a bar below zero is rounded at its lower end. It wears the one bar gradient. A planned bar is `Marks.bar_outline`, the same outline unfilled, and an unfinished one is fainter (`RunningBars`, or a `Running` stress).
+- A stack is `Marks.stack` (Chart's `Stacks` or `Stacked`): its parts stand `stack_gap` apart and are rounded by `seg_r` where they meet a gap. Its last part ends in `bar_r`, as a whole bar does.
+- An interval block is `Marks.shade` (Chart's `Blocks`): a flat, square ground behind a line, not a bar.
+- A heat cell is rounded by `cell_r`, and a pill or chip behind a word by `chip_r`. A pip, a rail and a switch are `Marks.capsule`.
+- A key square is `Marks.swatch_bar` at the box `Marks.swatch_box` gives: `swatch` wide, rounded by `swatch_r` and filled flat, whatever it names. Every key mark, square, line (`Marks.swatch_line_box`) or dot, is centred on its label's line, and its label starts `key_gap` after it (`Marks.label_x`). A ramp's squares are `Marks.swatch_run`, `stack_gap` apart.
+
+**Enforced by** the marks guard in `src/viz/Gate.roc` (`Marks.findings`): a view gives `Marks.round` its radius only as a Theme token, sets no corner of its own and names none of a key's sizes, so every key comes from Marks. Marks' expects hold the bar, stack and key geometry. Whether a new kind of mark takes the right corner is reviewed by eye.
+
 ## Reference designs
 
 These are the artboards from the design canvas, exported so that later work does not need access to the canvas. The palette proposal is the source of the colours above. The other five artboards show layout and content and use the palette that came before it, so take their colours from the tokens.

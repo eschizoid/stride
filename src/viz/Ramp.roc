@@ -180,7 +180,9 @@ Ramp :: [].{
 			{ x: Theme.edge_l + Theme.card_pad, row: [] },
 			|acc, c| {
 				w = measure(c.name, 10.0, Data)
-				{ x: acc.x + Theme.swatch + 4.0 + w + 14.0, row: List.append(acc.row, { name: c.name, color: Chart.color(c.role), swatch: Marks.swatch_box(acc.x, Weeks.key_y + 2.0), text_x: acc.x + Theme.swatch + 4.0 }) }
+				box = Marks.swatch_box(acc.x, Weeks.key_y, 10.0)
+				text_x = Marks.label_x(box)
+				{ x: text_x + w + 14.0, row: List.append(acc.row, { name: c.name, color: Chart.color(c.role), swatch: box, text_x }) }
 			},
 		).row
 
@@ -536,7 +538,7 @@ Ramp :: [].{
 		if charted(model) {
 			List.join([
 				cards,
-				List.join(List.map(key_row(measure, model.win.w), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
+				List.join(List.map(key_row(measure, model.win.w), |k| Marks.swatch_bar(k.swatch, k.color))),
 				Chart.shapes(series(model.weeks.ramp, model.win, Weeks.focus_week(model))),
 			])
 		} else {

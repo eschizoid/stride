@@ -474,6 +474,13 @@ Theme :: [].{
 	# the straight steps a smoothed segment is drawn in
 	smooth_steps : U64
 	smooth_steps = 8
+	# Every rounded box takes one of Theme's named corners (docs/design.md,
+	# rule 9): bar_r at a bar's value end, its baseline square; seg_r where
+	# a stack part meets the stack_gap of ground between parts; swatch_r on
+	# a key's square; cell_r on a heat cell; chip_r on a box behind a word,
+	# toggle_r on a choice inside one, plate_r on a street name's plate;
+	# card_r on a card. A rail, a pip and a switch's track are capsules,
+	# rounded by half their short side (Marks.capsule).
 	bar_r : F32
 	bar_r = 4
 	stack_gap : F32
@@ -516,14 +523,26 @@ Theme :: [].{
 	dot_end_r = 3
 	chip_r : F32
 	chip_r = 6
+	# a chosen option inside a choice row, its corners concentric with the
+	# row's, seg_inset inside it
+	toggle_r : F32
+	toggle_r = chip_r - seg_inset
+	plate_r : F32
+	plate_r = 2
 	chip_px : F32
 	chip_px = 8
 	chip_py : F32
 	chip_py = 3
+	# A key mark (Marks' keys): a square swatch wide and tall, rounded
+	# swatch_r, a line key_line_w long and key_line_h thick, or a dot
+	# key_dot_r round, each centred on its label's line, the label key_gap
+	# past its right edge.
 	swatch : F32
 	swatch = 10
 	swatch_r : F32
 	swatch_r = 2
+	key_gap : F32
+	key_gap = 6
 	key_line_w : F32
 	key_line_w = 14
 	key_line_h : F32
@@ -561,12 +580,8 @@ Theme :: [].{
 	head_halo_r = 5
 	head_done_r : F32
 	head_done_r = 2
-	# the plan view's quest pips, the stripe down today's card and the
-	# ladder's type pills
-	pip_r : F32
-	pip_r = 4
-	pill_r : F32
-	pill_r = 5
+	# the stub an empty slot keeps at its baseline, a gauge's track and a
+	# scrollbar, each a capsule this thick
 	stub_h : F32
 	stub_h = 3
 	gauge_h : F32

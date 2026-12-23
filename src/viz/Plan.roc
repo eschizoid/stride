@@ -897,12 +897,12 @@ Plan :: [].{
 		tri9 = (if (t9 < 20) (U64.to_f32(t9)) else U64.to_f32(40 - t9)) / 20.0
 		pips =
 			if qt > 0 {
-				List.join(List.map_with_index(week_kinds(model.plan.rows), |k, i| Marks.round(pip_box(win_w, i), Theme.pip_r, if (complete and k == Done) Marks.fade_in(Chart.color(Reward), Theme.a_focus, (200.0 + tri9 * 55.0) / 255.0) else pip_color(k))))
+				List.join(List.map_with_index(week_kinds(model.plan.rows), |k, i| Marks.capsule(pip_box(win_w, i), if (complete and k == Done) Marks.fade_in(Chart.color(Reward), Theme.a_focus, (200.0 + tri9 * 55.0) / 255.0) else pip_color(k))))
 			} else {
 				[]
 			}
 		card = today_card(model)
-		List.join([pips, Marks.boxes(boxes(model)), Marks.round(stripe_box(card.h), Theme.pip_r, type_color(card.today.typ))])
+		List.join([pips, Marks.boxes(boxes(model)), Marks.capsule(stripe_box(card.h), type_color(card.today.typ))])
 	}
 
 	# the rows' surfaces: today's row under its text, and each row's type pill
@@ -913,7 +913,7 @@ Plan :: [].{
 				rows,
 				|r| List.concat(
 					if (r.p.today) Marks.block({ x: Theme.edge_l + 8.0, y: r.top - 4.0, w: Theme.right_edge(model.win.w) - Theme.edge_l - 16.0, h: r.h - 3.0 }, Color.with_alpha(Theme.ink, Theme.a_today_row)) else [],
-					Marks.round(type_pill(r.top), Theme.pill_r, Color.with_alpha(type_color(r.p.typ), Theme.a_pill)),
+					Marks.round(type_pill(r.top), Theme.chip_r, Color.with_alpha(type_color(r.p.typ), Theme.a_pill)),
 				),
 			),
 		)

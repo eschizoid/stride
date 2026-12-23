@@ -688,7 +688,7 @@ Trace :: [].{
 	# from a key's sample to its words, and from one key's words to the
 	# next key's sample
 	key_text_dx : F32
-	key_text_dx = Theme.key_line_w + 6.0
+	key_text_dx = Marks.line_room
 
 	key_gap : F32
 	key_gap = 20.0
@@ -774,11 +774,15 @@ Trace :: [].{
 			c = key_dot_c(k)
 			{ x: c.x - Theme.dot_mid_r, y: c.y - Theme.dot_mid_r, w: 2.0 * Theme.dot_mid_r, h: 2.0 * Theme.dot_mid_r }
 		} else {
-			{ x: k.x, y: key_top + (key_size - Theme.key_line_h) / 2.0, w: Theme.key_line_w, h: Theme.key_line_h }
+			line_box(k)
 		}
 
 	key_dot_c : Key -> Labels.Pt
-	key_dot_c = |k| { x: k.x + Theme.key_line_w / 2.0, y: key_top + key_size / 2.0 }
+	key_dot_c = |k| { x: (line_box(k)).x + (line_box(k)).w / 2.0, y: (line_box(k)).y + (line_box(k)).h / 2.0 }
+
+	# where a key's line stands, on its words' row (Marks' keys)
+	line_box : Key -> Labels.Rect
+	line_box = |k| Marks.swatch_line_box(k.x, key_top, key_size)
 
 	# the session on screen's sport, "" with none
 	sel_sport : Ui.Model -> Str

@@ -92,9 +92,9 @@ Curve :: [].{
 			s.legend,
 			|e|
 				match e.kind {
-					Now => Ok(Key({ x: e.x, y: e.y + key_drop, role, beside: Bool.False }))
-					Before => Ok(Key({ x: e.x, y: e.y + key_drop, role: Compare, beside: Bool.False }))
-					Thr => Ok(Level({ y: e.y + legend_size / 2.0, x0: e.x, x1: e.x + Theme.key_line_w, role: thr_role }))
+					Now => Ok(Key({ x: e.x, y: (key_box(e)).y, role, beside: Bool.False }))
+					Before => Ok(Key({ x: e.x, y: (key_box(e)).y, role: Compare, beside: Bool.False }))
+					Thr => Ok(Level({ y: e.y + legend_size / 2.0, x0: e.x, x1: (key_box(e)).x + (key_box(e)).w, role: thr_role }))
 					Note => Err(NoSample)
 				},
 		)
@@ -117,10 +117,9 @@ Curve :: [].{
 	thr_role : Chart.Role
 	thr_role = Form
 
-	# a key sample's top under its text's top, so the sample sits on the
-	# text's middle
-	key_drop : F32
-	key_drop = (legend_size - Theme.key_line_h) / 2.0
+	# a legend entry's sample, on its text's line (Marks' keys)
+	key_box : Legend -> Labels.Rect
+	key_box = |e| Marks.swatch_line_box(e.x, e.y, legend_size)
 
 	# ── the durations and the bests ─────────────────────────────────────────
 	# a duration of the curve's ladder, with each window's best at it in
@@ -775,7 +774,7 @@ Curve :: [].{
 					if it.kind == Note {
 						[it]
 					} else {
-						parts = wrap_to(measure, it.label, legend_size, Prose, x1 - x0 - Theme.key_line_w - 6.0)
+						parts = wrap_to(measure, it.label, legend_size, Prose, x1 - x0 - Marks.line_room)
 						List.concat([{ kind: it.kind, label: (List.first(parts)) ?? it.label }], List.map(List.drop_first(parts, 1), |l| { kind: Note, label: l }))
 					},
 			),
@@ -785,7 +784,7 @@ Curve :: [].{
 				items,
 				{ x: x0, y, out: [] },
 				|acc, it| {
-					w = (if (it.kind == Note) 0.0 else Theme.key_line_w + 6.0) + measure(it.label, legend_size, Prose)
+					w = (if (it.kind == Note) 0.0 else Marks.line_room) + measure(it.label, legend_size, Prose)
 					at = if (acc.x > x0 and (it.kind == Note or acc.x + w > x1)) { x: x0, y: acc.y + legend_pitch } else { x: acc.x, y: acc.y }
 					{ x: if (it.kind == Note) x1 + 1.0 else at.x + w + 20.0, y: at.y, out: List.append(acc.out, { kind: it.kind, label: it.label, x: at.x, y: at.y }) }
 				},
@@ -1188,7 +1187,7 @@ Curve :: [].{
 		faint = Theme.ink_faint
 		muted = Theme.ink_muted
 		head = List.map_with_index(s.head, |l, i| fix(Scene.prose(l, s.lead, Theme.ink), Theme.edge_l, Theme.body_top + U64.to_f32(i) * s.lead_pitch, Left, panel))
-		legend = List.map(s.legend, |e| fix(Scene.prose(e.label, legend_size, muted), if (e.kind == Note) e.x else e.x + Theme.key_line_w + 6.0, e.y, Left, s.chart))
+		legend = List.map(s.legend, |e| fix(Scene.prose(e.label, legend_size, muted), if (e.kind == Note) e.x else Marks.label_x(key_box(e)), e.y, Left, s.chart))
 		ticks = List.map(s.ticks, |t| fix(Scene.data(t.label, Theme.tick_size, faint), s.plot.x - Theme.tick_gap, t.y - Theme.tick_size / 2.0, Right, s.chart))
 		# a duration whose name would cover a labelled point's dot, as on a
 		# short plot whose point sits on its floor, gives way
@@ -1263,7 +1262,7 @@ Curve :: [].{
 		if has_records(model) {
 			s = story(model, measure)
 			dots = List.map(s.points, |q| { key: "the dot of '${q.text}'", box: dot_box(q.at) })
-			samples = List.keep_oks(s.legend, |e| if (e.kind == Note) Err(NoSample) else Ok({ key: "the ${e.label} sample", box: { x: e.x, y: e.y + key_drop, w: Theme.key_line_w, h: Theme.key_line_h } }))
+			samples = List.keep_oks(s.legend, |e| if (e.kind == Note) Err(NoSample) else Ok({ key: "the ${e.label} sample", box: key_box(e) }))
 			List.join([chrome_chips, [{ key: "the chart card", box: s.chart }, { key: "the table card", box: s.side }], dots, samples])
 		} else {
 			chrome_chips

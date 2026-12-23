@@ -161,7 +161,7 @@ expect List.all(
 			List.map(key, |k| k.name) == ["with sets", "without"]
 				and List.map(key, |k| k.role) == [Strength, Compare]
 				and List.all(key, |k| List.contains(marks, "the ${k.name} swatch") and List.contains(texts, k.name))
-				and List.all(key, |k| List.all(Marks.swatch_bar(k.swatch.x, k.swatch.y, Chart.stressed(Chart.color(k.role), Plain)), |sh| List.contains(drawn, sh)))
+				and List.all(key, |k| List.all(Marks.swatch_bar(k.swatch, Chart.stressed(Chart.color(k.role), Plain)), |sh| List.contains(drawn, sh)))
 		},
 	),
 )
