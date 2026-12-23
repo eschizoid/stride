@@ -45,21 +45,23 @@
 #   allowing stride and asking before a credential write) and the first
 #   prompt, begins a new conversation and leaves the panel's marker, runs
 #   stride's doctor and summary, greets and hears a typed line; started
-#   again it resumes with `--continue`, the resume prompt and the same
-#   permission file; its helper killed under the window, hiding and showing
-#   the panel starts a new one where it resumes the same way; a resume it
-#   refuses for want of a conversation starts a new one and says why; and
-#   with coach_resume off it starts a new one; a stand-in `codex`, chosen
-#   and opened at once after Claude Code's window quits, waits out the
-#   helper still running Claude Code and starts a new one rather than reuse
-#   it, with the first prompt naming the skill's file, no plugin flag or
-#   permission file, and the rules the window wrote in the coach folder's
-#   `.codex/rules` allowing stride and prompting before a credential write,
-#   and started again resumes with `resume --last` under the same rules; a
-#   stand-in `agy`, chosen, starts with its first prompt by `-i`, no plugin
-#   flag and no grant, and started again resumes with
-#   `--continue` and the resume prompt by `-i`; an agent that fails to start
-#   leaves its words and how to choose another on the screen; and a
+#   again it resumes with `--continue`, the plugin and the same permission
+#   file and no prompt, so it runs nothing, says nothing and hears the next
+#   typed line; its helper killed under the window, hiding and showing the
+#   panel starts a new one where it resumes the same way; a resume it
+#   refuses for want of a conversation starts a new one with the first
+#   prompt, which greets, and says why; and with coach_resume off it starts
+#   a new one; a stand-in `codex`, chosen and opened at once after Claude
+#   Code's window quits, waits out the helper still running Claude Code and
+#   starts a new one rather than reuse it, with the first prompt naming the
+#   skill's file, no plugin flag or permission file, and the rules the
+#   window wrote in the coach folder's `.codex/rules` allowing stride and
+#   prompting before a credential write, and started again resumes with
+#   `resume --last` under the same rules and no prompt; a stand-in `agy`,
+#   chosen, starts with its first prompt by `-i`, no plugin flag and no
+#   grant, and started again resumes with `--continue` and no prompt; an
+#   agent that fails at its first start leaves its words and how to choose
+#   another on the screen, and removes the marker it wrote; and a
 #   coach_agent row the window cannot read starts nothing.
 #
 # No AI program runs: the shell runs while config names it, and the agent
@@ -557,10 +559,12 @@ ok "the helper exits and removes its session file once the window is gone"
 # These runs give it a PATH of the system's own directories and this
 # suite's, holding stand-in agents and never the real ones, so no AI
 # program runs and nothing reaches the network. A stand-in reports where it
-# started and with what, runs stride's doctor and summary as the first
-# prompt asks, greets, and echoes what it is typed. The launch directory
-# holds the stride plugin as a checkout does, so the window hands Claude
-# Code the plugin and names the skill's file in the first prompt.
+# started and with what; given a prompt, it runs stride's doctor and
+# summary as the first prompt asks and greets, and given none, it says so,
+# runs nothing and waits; either way it echoes what it is typed. The
+# launch directory holds the stride plugin as a checkout does, so the
+# window hands Claude Code the plugin and names the skill's file in the
+# first prompt.
 agents="$work/agents"; mkdir -p "$agents" "$launch/skills/stride" "$launch/.claude-plugin"
 command cp -Rf "$repo_root/skills/stride/." "$launch/skills/stride/"
 command cp -f "$repo_root/.claude-plugin/plugin.json" "$launch/.claude-plugin/plugin.json"
@@ -580,7 +584,9 @@ if [ "$me" = codex ] && [ -f "$rules" ] && grep -qF 'pattern = ["stride"],' "$ru
 # refuses when it has no conversation, Codex's resume --last and
 # Antigravity's --continue start a new one; Antigravity takes its prompt by
 # -i. The stand-in keeps its record of a conversation in the home, as the
-# real agents keep theirs outside the coach directory
+# real agents keep theirs outside the coach directory. A prompt is the
+# argument that follows the resume flags and -i when it is not a flag
+# itself; a resumed start is to carry none.
 mode=fresh
 if [ "${1:-}" = --continue ]; then mode=continue; shift
 elif [ "${1:-}" = resume ] && [ "${2:-}" = --last ]; then mode=last; shift 2
@@ -594,16 +600,20 @@ if [ "$mode" = fresh ] || [ ! -e "$record" ]; then
 else
   echo "conversation: resumed by $mode"
 fi
-prompt="$1"; shift
+prompt=""
+case "${1:-}" in -*|'') echo "prompt: none" ;; *) prompt="$1"; shift ;; esac
 case "$prompt" in *'`stride doctor --json`'*'`stride summary --json`'*) echo "prompt: doctor and summary" ;; esac
-case "$prompt" in *'picking up our last conversation'*) echo "prompt: resume" ;; esac
 skill="$(printf '%s' "$prompt" | sed -n 's|.*instructions are in \(/.*/skills/stride/SKILL\.md\)\..*|\1|p')"
 if [ -n "$skill" ] && [ -f "$skill" ] && [ "$(cd "$(dirname "$skill")/../.." && pwd -P)" = "$STAND_IN_LAUNCH" ]; then echo "prompt: the skill's file"; fi
 if [ "${1:-}" = --plugin-dir ] && [ -f "$2/skills/stride/SKILL.md" ] && [ "$(cd "$2" && pwd -P)" = "$STAND_IN_LAUNCH" ]; then echo "plugin: the checkout's root"; fi
 [ -n "${STAND_IN_FAIL:-}" ] && { echo "stand-in $me cannot start"; exit "$STAND_IN_FAIL"; }
 # what a command answered: data, or its error's code
 answered() { out="$(stride "$@" --json 2>/dev/null || true)"; case "$out" in *'"data":'*) echo data ;; *) printf '%s' "$out" | sed -n 's/.*"code":"\([a-z_]*\)".*/\1/p' ;; esac; }
-echo "coach-greeting from $me: doctor answered $(answered doctor), summary answered $(answered summary)"
+if [ -n "$prompt" ]; then
+  echo "coach-greeting from $me: doctor answered $(answered doctor), summary answered $(answered summary)"
+else
+  echo "coach-waiting from $me"
+fi
 while IFS= read -r line; do echo "heard: $line"; done
 EOF2
 chmod +x "$work/stand-in"
@@ -640,6 +650,16 @@ open_panel() {
   direct "view" "13"
   [ "$answer" = "applied||" ] || fail "a directive for view 13 closed '$answer' ($1)"
 }
+# A resumed start carries no prompt: the stand-in, named by the first
+# argument, reports none and the other reports the rest name, and it runs
+# neither doctor nor summary and greets no one.
+assert_quiet() {
+  label="$1"; shift
+  for want in "$@" 'prompt: none'; do
+    grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "$label did not report '$want'"; }
+  done
+  ! grep -qxF 'prompt: doctor and summary' "$work/screen.txt" && ! grep -qF 'coach-greeting' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "$label was sent a prompt"; }
+}
 
 # an agent named and missing: the panel says how to install it or choose
 # another, and nothing starts
@@ -675,19 +695,21 @@ type_text "how is my week
 await_screen "heard: how is my week"
 ok "Claude Code starts in the coach directory with the plugin and the first prompt, greets from doctor and summary, and hears the athlete"
 capture "coach-agent-claude"
-grep -qxF 'conversation: new' "$work/screen.txt" && ! grep -qxF 'prompt: resume' "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "Claude Code's first start in the coach directory did not begin a new conversation with the first prompt"; }
+grep -qxF 'conversation: new' "$work/screen.txt" && ! grep -qxF 'prompt: none' "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "Claude Code's first start in the coach directory did not begin a new conversation with the first prompt"; }
 [ -e "$home/.stride/coach/.started-claude" ] || fail "Claude Code's first start left no marker in the coach directory"
 stop_window
 await_gone "claude installed"
 
 # the next start in the same coach directory resumes the last conversation
-# with --continue, the resume prompt and the plugin
+# with --continue, the plugin and the permission file and no prompt, so it
+# waits for what the athlete types next
 open_panel "claude resumed"
-await_screen "coach-greeting from claude: doctor answered data, summary answered"
-for want in 'conversation: resumed by continue' 'prompt: resume' 'prompt: doctor and summary' "prompt: the skill's file" "plugin: the checkout's root" 'grant: the permission file'; do
-  grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for claude, started again, did not report '$want'"; }
-done
-ok "Claude Code started again in the coach directory resumes its last conversation with the resume prompt"
+await_screen "coach-waiting from claude"
+assert_quiet "the stand-in for claude, started again," 'conversation: resumed by continue' "plugin: the checkout's root" 'grant: the permission file'
+type_text "where were we
+" || fail "the helper refused input for the resumed coach"
+await_screen "heard: where were we"
+ok "Claude Code started again in the coach directory resumes its last conversation, sends it nothing and hears the athlete"
 capture "coach-agent-claude-resumed"
 stop_window
 await_gone "claude resumed"
@@ -698,7 +720,7 @@ await_gone "claude resumed"
 # at launch from the window's own table, with the keyboard on the views.
 q "INSERT OR REPLACE INTO viz_state (key, value) VALUES ('coach_open', '1');"
 start_scripted "900:341+96,930:341+96" "99999:x"
-await_screen "coach-greeting from claude: doctor answered data, summary answered"
+await_screen "coach-waiting from claude"
 lost_helper="$(cut -d' ' -f4 "$session")"
 [ "$(q "SELECT pane FROM viz_focus")" = views ] || fail "the panel was hidden before its helper was killed; the toggles' cycles came too soon"
 kill -9 "$lost_helper"
@@ -708,21 +730,20 @@ until [ -s "$session" ] && [ "$(cut -d' ' -f4 "$session")" != "$lost_helper" ] &
   kill -0 "$pid" 2>/dev/null || fail "the window ended while its helper was lost"
   sleep 0.5
 done
-await_screen "coach-greeting from claude: doctor answered data, summary answered"
-for want in 'conversation: resumed by continue' 'prompt: resume'; do
-  grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the helper started after a loss did not report '$want'"; }
-done
+await_screen "coach-waiting from claude"
+assert_quiet "the helper started after a loss" 'conversation: resumed by continue'
 ok "a helper killed under the window comes back when the panel is hidden and shown, and Claude Code resumes its last conversation"
 capture "coach-agent-claude-recovered"
 stop_window
 await_gone "claude recovered"
 
 # a resume Claude Code refuses, having no conversation there, starts a new
-# one, and the terminal says why
+# one with the first prompt, so the athlete is greeted, and the terminal
+# says why
 rm -f "$home/.stand-in-claude-conversation"
 open_panel "claude with nothing to resume"
 await_screen "coach-greeting from claude: doctor answered data, summary answered"
-for want in 'No conversation found to continue' 'conversation: new'; do
+for want in 'No conversation found to continue' 'conversation: new' 'prompt: doctor and summary'; do
   grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "a refused resume did not report '$want'"; }
 done
 grep -qF 'claude code could not resume a conversation here (it ended with code 1), so a new one starts.' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "a refused resume does not say a new conversation starts, and why"; }
@@ -735,7 +756,7 @@ await_gone "claude with nothing to resume"
 st config set coach_resume off >/dev/null
 open_panel "claude with resuming off"
 await_screen "coach-greeting from claude: doctor answered data, summary answered"
-grep -qxF 'conversation: new' "$work/screen.txt" && ! grep -qxF 'prompt: resume' "$work/screen.txt" && ! grep -qF 'could not resume' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "with coach_resume off Claude Code did not start a new conversation with the first prompt"; }
+grep -qxF 'conversation: new' "$work/screen.txt" && ! grep -qxF 'prompt: none' "$work/screen.txt" && ! grep -qF 'could not resume' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "with coach_resume off Claude Code did not start a new conversation with the first prompt"; }
 ok "with coach_resume off Claude Code starts a new conversation"
 st config unset coach_resume >/dev/null
 claude_helper="$(cut -d' ' -f4 "$session")"
@@ -770,20 +791,19 @@ stop_window
 await_gone "codex"
 
 # Codex started again in the coach directory resumes its last session
-# with resume --last and the resume prompt
+# with resume --last and no prompt
 open_panel "codex resumed"
-await_screen "coach-greeting from codex: doctor answered data, summary answered"
-for want in 'conversation: resumed by last' 'prompt: resume' 'prompt: doctor and summary' "prompt: the skill's file" 'grant: the coach rules'; do
-  grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for codex, started again, did not report '$want'"; }
-done
-ok "Codex started again in the coach directory resumes its last session with the resume prompt"
+await_screen "coach-waiting from codex"
+assert_quiet "the stand-in for codex, started again," 'conversation: resumed by last' 'grant: the coach rules'
+ok "Codex started again in the coach directory resumes its last session and sends it nothing"
 capture "coach-agent-codex-resumed"
 stop_window
 await_gone "codex resumed"
 
 # Antigravity, chosen: it starts in the coach directory with its first
 # prompt given by -i, which names the skill's file, and no plugin flag;
-# started again it resumes with --continue and the resume prompt by -i
+# started again it resumes with --continue and no prompt, by -i or
+# otherwise
 ln -s "$work/stand-in" "$agents/agy"
 st config set coach_agent agy >/dev/null
 open_panel "agy chosen"
@@ -791,7 +811,7 @@ await_screen "coach-greeting from agy: doctor answered data, summary answered"
 for want in 'stand-in agy started' 'cwd: the coach directory' 'prompt: by -i' 'conversation: new' 'prompt: doctor and summary' "prompt: the skill's file"; do
   grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for agy did not report '$want'"; }
 done
-grep -qxF 'prompt: resume' "$work/screen.txt" && fail "Antigravity's first start was given the resume prompt"
+grep -qxF 'prompt: none' "$work/screen.txt" && fail "Antigravity's first start was given no prompt"
 grep -qxF "plugin: the checkout's root" "$work/screen.txt" && fail "agy was given Claude Code's plugin flag"
 grep -qE '^grant: ' "$work/screen.txt" && fail "Antigravity was handed a permission grant, which it reads only from the athlete's own settings"
 ok "Antigravity, chosen, starts in the coach directory with its first prompt by -i naming the skill's file"
@@ -799,23 +819,26 @@ capture "coach-agent-agy"
 stop_window
 await_gone "agy chosen"
 open_panel "agy resumed"
-await_screen "coach-greeting from agy: doctor answered data, summary answered"
-for want in 'conversation: resumed by continue' 'prompt: by -i' 'prompt: resume' 'prompt: doctor and summary' "prompt: the skill's file"; do
-  grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for agy, started again, did not report '$want'"; }
-done
-ok "Antigravity started again in the coach directory resumes its last conversation with --continue and the resume prompt"
+await_screen "coach-waiting from agy"
+assert_quiet "the stand-in for agy, started again," 'conversation: resumed by continue'
+grep -qxF 'prompt: by -i' "$work/screen.txt" && fail "Antigravity, started again, was given -i"
+ok "Antigravity started again in the coach directory resumes its last conversation with --continue and sends it nothing"
 capture "coach-agent-agy-resumed"
 stop_window
 await_gone "agy resumed"
 
-# an agent that fails to start: the terminal keeps what it printed and says
-# how to choose another
+# an agent that fails at its first start: the terminal keeps what it
+# printed and says how to choose another, and the marker the start wrote
+# is removed, so the next start begins a new conversation with the first
+# prompt rather than resume one that was never saved
 st config set coach_agent claude >/dev/null
+rm -f "$home/.stride/coach/.started-claude"
 export STAND_IN_FAIL=7
 open_panel "claude failing"
 await_screen "claude code ended with code 7"
 grep -qxF 'stand-in claude cannot start' "$work/screen.txt" && grep -qF 'stride config set coach_agent' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "a failed start does not show the agent's words and how to choose another"; }
-ok "an agent that fails to start leaves its words and how to choose another on the panel"
+[ ! -e "$home/.stride/coach/.started-claude" ] || fail "a first start that failed left its marker in the coach directory"
+ok "an agent that fails at its first start leaves its words and how to choose another on the panel, and no marker"
 capture "coach-agent-failed"
 stop_window
 unset STAND_IN_FAIL
