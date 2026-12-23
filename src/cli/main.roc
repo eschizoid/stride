@@ -697,7 +697,7 @@ config_unset! = |key| {
 			} else if p.key == "coach_agent" {
 				"${p.key} removed — the coach panel runs whichever of Claude Code, Codex and Antigravity it finds, or the shell, from its next start"
 			} else if p.key == "coach_resume" {
-				"${p.key} removed — the coach panel resumes the coach's last conversation from its next start"
+				"${p.key} removed — the coach panel reopens the coach's last conversation as it was left from its next start"
 			} else if Config.is_bookkeeping(p.key) {
 				"${p.key} removed — stride recomputes or re-fetches this one as needed"
 			} else if Config.known_key(p.key) {

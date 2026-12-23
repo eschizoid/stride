@@ -1434,37 +1434,61 @@ and not a boundary; each agent's documentation says so of its own rules.
   above.
 
 The coach remembers. The first start of an agent in `~/.stride/coach`
-begins a new conversation and leaves a marker there (`.started-claude`,
-`.started-codex`, `.started-agy`); every later start resumes the coach
-folder's last conversation, with a prompt (`Agent.resume_prompt`) that has
-the coach re-read the skill, run `stride doctor --json` and `stride summary
---json` again and say what changed since they last talked. The last
-conversation is each agent's own, and each keys it on the folder the agent
-starts in, so it is the coach's and never a project's:
+begins a new conversation with the first prompt and leaves a marker there
+(`.started-claude`, `.started-codex`, `.started-agy`); every later start
+reopens the coach folder's last conversation as it was left and sends it
+nothing. The athlete finds what they were reading, and the coach waits for
+their next message without reading the skill or running a command again.
+The last conversation is each agent's own, and each keys it on the folder
+the agent starts in, so it is the coach's and never a project's. None of
+the three needs a prompt to resume, and each opens the conversation
+interactively:
 
-- Claude Code: `claude --continue`, which its `--help` describes as
-  continuing "the most recent conversation in the current directory".
-  Finding none, it prints `No conversation found to continue` and exits
-  with 1 instead of starting one. A resume that ends with a code other
-  than 0 within 15 seconds of its start is taken for that, and the panel
-  starts a new conversation with the first prompt, saying on the terminal
-  that it `could not resume a conversation here` and the code; a resumed
-  conversation that ends with an error later keeps its error on the
-  terminal and is not replaced.
-- Codex: `codex resume --last`, the most recent interactive session
-  recorded with the coach folder as its working directory (its resume
-  picker filters by working directory unless given `--all`). Finding
-  none, it starts a new session itself, with the resume prompt, which
-  then greets as the first prompt would.
-- Antigravity: `agy --continue -i`, with the resume prompt. Its [resume
+- Claude Code: `claude --continue`, with the plugin, the permission file
+  and the folder grant. Its [CLI
+  reference](https://code.claude.com/docs/en/cli-reference) lists `claude
+  -c` as continuing the "most recent conversation in current directory",
+  beside `claude -c -p "query"` for a scripted turn, and its [sessions
+  page](https://code.claude.com/docs/en/sessions) says `--continue`
+  "reopens the most recent session in the current directory" and that
+  `--plugin-dir`, `--add-dir` and `--settings` are not restored and are
+  passed again. Finding none, it prints `No conversation found to
+  continue` and exits with 1 instead of starting one. A resume that ends
+  with a code other than 0 within 15 seconds of its start is taken for
+  that, and the panel starts a new conversation with the first prompt, so
+  the athlete is greeted, saying on the terminal that it `could not resume
+  a conversation here` and the code; a resumed conversation that ends with
+  an error later keeps its error on the terminal and is not replaced.
+- Codex: `codex resume --last`, with the folder grant through `-c`. Its
+  [command reference](https://developers.openai.com/codex/cli/reference)
+  says `--last` skips the picker to "resume the most recent chat from the
+  current working directory". Finding none, it starts a new session
+  itself, which waits empty, without the greeting: nothing outside Codex
+  tells the panel that it found none.
+- Antigravity: `agy --continue`, with the folder grant. Its [resume
   guide](https://antigravity.google/docs/cli/commands/resume) says
   `--continue` resumes "the single most recent conversation associated
   with your active workspace", which it looks up by the absolute path of
   the folder it starts in, and that it "starts a fresh session for that
-  workspace" when there is none or it was deleted.
+  workspace" when there is none or it was deleted; that session waits
+  empty too. Its [CLI reference](https://antigravity.google/docs/cli/reference)
+  gives a first prompt only through `-i`, and the resumed line passes
+  none.
+
+A first start that fails, ending with a code other than 0 within those 15
+seconds, saved no conversation, so it removes the marker it wrote and the
+next start begins a new conversation with the greeting.
+
+A resumed conversation keeps the instructions it began with. Each agent
+reads the skill's file when it first uses it and keeps that text in the
+conversation; none reads it again because the conversation was reopened.
+After a Stride update the coach therefore follows the skill it read until
+it reads the file again or a new conversation starts.
 
 A new conversation the athlete starts inside an agent, with the agent's own
-command for one, is its last conversation from then on. To start every
+command for one, is its last conversation from then on, and so is one they
+start by hand in `~/.stride/coach` itself, since each agent finds the
+folder's most recent conversation and not the panel's. To start every
 coach fresh instead:
 
 ```
@@ -1475,8 +1499,11 @@ stride config unset coach_resume       # resume again (the default)
 `stride config set` takes `on` or `off` and refuses anything else; a value
 the window cannot read resumes, so a failed read never loses a
 conversation. With resuming off the marker is still written, so turning it
-back on resumes the conversation the coach last held. A second window that
-opens the panel while a helper runs the coach reuses it, as above: the
+back on resumes the conversation the coach last held. The marker is named
+for the agent, so choosing another agent and then the first again reopens
+the first one's last conversation. A second window that opens the panel
+while a helper runs the coach reuses it, as above, so the two windows
+show one running conversation and never start a second agent on it: the
 command line it would start is the same whether the agent resumed or not,
 since the choice is made on the terminal at the agent's start.
 
@@ -1540,17 +1567,19 @@ named and missing starting nothing, no agent found running the shell with
 its install note, a stand-in `claude` started in `~/.stride/coach` with the
 plugin and the first prompt, running `stride doctor --json` and `stride
 summary --json`, greeting and echoing a typed line, then started again
-resuming with `--continue` and the resume prompt, a resume it refuses for
-want of a conversation followed by a new one and the reason, and
-`coach_resume off` starting a new one, a stand-in `codex`
-chosen and opened at once after that window quits, starting a new helper
-once the one running Claude Code has exited rather than reusing it, with the
-first prompt and no plugin flag, then started again resuming with `resume
---last`, a stand-in `agy` chosen, starting with its first prompt by `-i`
-and no plugin flag and started again resuming with `--continue`, an agent
-that fails to start leaving its
-words and how to choose another, and a `coach_agent` row the window cannot
-read starting nothing. With a
+resuming with `--continue` and no prompt, running nothing and echoing the
+next typed line, the same after its helper is killed and the panel hidden
+and shown, a resume it refuses for want of a conversation followed by a
+new one with the first prompt and the reason, and `coach_resume off`
+starting a new one, a stand-in `codex` chosen and opened at once after
+that window quits, starting a new helper once the one running Claude Code
+has exited rather than reusing it, with the first prompt and no plugin
+flag, then started again resuming with `resume --last` and no prompt, a
+stand-in `agy` chosen, starting with its first prompt by `-i` and no
+plugin flag and started again resuming with `--continue` and no prompt,
+an agent that fails at its first start leaving its words, how to choose
+another and no marker, and a `coach_agent` row the window cannot read
+starting nothing. With a
 capture directory the window runs on the display and writes a PNG of each
 state; without one it runs headless. Paste reads a file the window's
 `--paste-file` argument names, so no run touches the system's clipboard,

@@ -79,7 +79,7 @@ Settings :: [].{
 		else if (k == "weather_place") "The name the forecast is shown by. stride weather place <name> in a terminal looks a town up."
 		else if (k == "coach_panel") "A terminal beside your training where the coach reads stride's numbers. Off unless on."
 		else if (k == "coach_agent") "What the panel runs. Auto picks whichever agent is installed."
-		else if (k == "coach_resume") "Opening the panel picks up where you and the coach left off. On unless off."
+		else if (k == "coach_resume") "Opening the panel returns to your last conversation as you left it. On unless off."
 		else ""
 
 	# the unit a number's field is followed by
