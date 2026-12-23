@@ -1559,7 +1559,7 @@ expect {
 	top = box.y + box.h + Theme.tick_gap + 2.0 * Strength.ton_row + 6.0
 	List.map(wide, |k| (k.name, k.whole)) == [("half or more logged", Bool.True), ("under half, or so far", Bool.False)]
 		and List.map(wide, |k| k.y) == [top, top]
-		and List.map(narrow, |k| k.text_x - Theme.dot_r * 2.0 - 4.0) == [100.0, 100.0]
+		and List.map(narrow, |k| k.text_x) == List.repeat(Marks.key_after(100.0 + Theme.dot_r * 2.0), 2)
 		and List.map(narrow, |k| k.y) == [top, top + Strength.key_size + 4.0]
 }
 
