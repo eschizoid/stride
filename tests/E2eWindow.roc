@@ -563,6 +563,13 @@ E2eWindow :: [].{
 		wk_day = Str.trim(sql!(ctx.db, "SELECT MAX(dl.day) FROM daily_load dl, (SELECT wk FROM weekly_ramp ORDER BY wk DESC LIMIT 1) w WHERE dl.day >= w.wk AND dl.day < date(w.wk, '+7 days');"))
 		cli_ctl = strjq!(ctx, ["load", "30"], "[.data[] | select(.day == \"${wk_day}\") | (.ctl * 1000 | round)] | first | tostring")
 		check!("the CLI load series and weekly_ramp agree on end-of-week CTL (${wk_ctl} on ${wk_day})", !Str.is_empty(wk_day) and wk_ctl == cli_ctl)?
+		# the four-week average: weekly_ramp's newest week judges the four
+		# weeks to the series' last day, the figure `summary` prints as
+		# ramp_28d_avg, both in thousandths; a view that leaves the week
+		# unjudged (NULL) meets a summary that prints its 0 (ADR 0031)
+		wk_four = Str.trim(sql!(ctx.db, "SELECT COALESCE(CAST(ROUND(ramp_4wk * 1000) AS INTEGER), 'null') FROM weekly_ramp ORDER BY wk DESC LIMIT 1;"))
+		cli_four = strjq!(ctx, ["summary"], ".data.ramp_28d_avg * 1000 | round | tostring")
+		check!("summary's 28-day ramp and weekly_ramp's four-week average for the running week agree (${wk_four} vs ${cli_four})", if (wk_four == "null") cli_four == "0" else !Str.is_empty(wk_four) and wk_four == cli_four)?
 		# hard seconds through the LISTING (whose hard_s is the intensity view's
 		# number; the detail command's hard_s is the HR-zone quantity, with the
 		# power split under its own names) vs the view. The fixture's organic

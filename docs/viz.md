@@ -410,16 +410,20 @@ opens it.
 
 ### Load mode
 
-The overtraining early warning, also one chart on one scale: each bar is
+How fast fitness is moving, also one chart on one scale: each bar is
 the CTL that week gained, its end-of-week CTL (now, for the running week)
 less the CTL it started from, drawn from a zero line named "holds
 fitness" in the gutter. A gain grows up and a loss grows down, every bar on
 one scale in CTL points, so two weeks that moved fitness alike stand alike
 whatever their load or how many days they have had. A bar wears the
 verdict's colour, drawn through the chart module: the muted ink for a week
-that held or lost fitness, the fitness azure for one that gained, the alarm
-coral for one that gained more than 6 CTL in the week (`Ramp.ramp_limit`,
-the one constant the colours and the key read), every bar on the bar
+that held or lost fitness, the fitness azure for one that gained, and gold
+for a fast build: a week whose four weeks gained more than 7 CTL a week on
+average (`weekly_ramp`'s `ramp_4wk`, read by `Load.fast_build`, ADR 0031),
+whatever its own change, so a single spike week is not one and the fourth
+week of a build is. A week whose four weeks begin before the history is not
+judged. The key names the band, and a judged week's line gives its average
+("+8.1 a week over 4 weeks, a fast build"). Every bar is on the bar
 gradient. The change is written bare at the bar's end, over a gain and
 under a loss, in the ink at the value size. The row under each date is the
 week's load, named `load` in the gutter beside it and never a

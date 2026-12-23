@@ -263,7 +263,7 @@
 # rate, relative effort and rating stored beside it, to a block's zone 5
 # seconds showing the heart rate's lag, and to each of those signals' load
 # against power or pace as `doctor` reports it; ramp-low and ramp-high to which
-# weeks the window's ramp limit marks; odd-sports to the rung each sport
+# weeks read as a fast build; odd-sports to the rung each sport
 # scores on, the unscored ones included, and to the 28 days' load coverage
 # reading whole beside its unscored sessions; and the lifter to her lifts'
 # rungs and a lifting fitness above her running one.
@@ -675,8 +675,8 @@ shape_new() {
 # opening's mean load rather than from zero (ADR 0029), and the first
 # weeks read neither as a fatigue debt nor as a ramp. The build fails
 # unless `stride summary` says the series started seeded, its form is in
-# neither fatigue band (below -10), and its 28-day ramp stays inside the
-# window's ramp limit.
+# neither fatigue band (below -10), and its 28-day ramp is not a fast
+# build.
 shape_midblock() {
   series 1000 Ride 42 1 1 8.0 1 250 NULL mixed
   streams "sport = 'Ride'" "watts hr moving cadence"
@@ -2703,14 +2703,14 @@ $paced"
   fi
   # the midblock athlete's history opens mid-training (shape_midblock):
   # its fitness starts seeded, its form is in neither fatigue band, and
-  # its fitness has risen by no more than the window's ramp limit, 6 a
-  # week (src/viz/Ramp.roc), over the last 28 days
+  # its fitness over the last 28 days, averaged a week, is not a fast
+  # build: no more than 7 a week at its tenth (core Load.fast_build_limit)
   if [ "$s" = midblock ]; then
-    started="$(HOME="$home" STRIDE_FORMAT=json "$cli" summary 2>/dev/null | jq -r '[.data.fitness_start.start, .data.form_state, (.data.ramp_28d_avg <= 6)] | map(tostring) | join("/")')"
+    started="$(HOME="$home" STRIDE_FORMAT=json "$cli" summary 2>/dev/null | jq -r '[.data.fitness_start.start, .data.form_state, ((.data.ramp_28d_avg * 10 | round) <= 70)] | map(tostring) | join("/")')"
     case "$started" in
-      seeded/high_modeled_fatigue/*|seeded/modeled_fatigue_building/*) fail "a history that opens mid-training reads as fatigued (start/form/ramp within limit: $started)" ;;
+      seeded/high_modeled_fatigue/*|seeded/modeled_fatigue_building/*) fail "a history that opens mid-training reads as fatigued (start/form/not a fast build: $started)" ;;
       seeded/*/true) ;;
-      *) fail "a history that opens mid-training reads as a start from nothing (start/form/ramp within limit: $started)" ;;
+      *) fail "a history that opens mid-training reads as a start from nothing (start/form/not a fast build: $started)" ;;
     esac
   fi
   # The load model's histories (shape_two_signal and the three after it),
@@ -2735,30 +2735,54 @@ $paced"
     rungs="$(jq -r '[.data.rung_ratios.families[] | "\(.family) \(.sessions): " + ([.rungs[] | "\(.rung) \(.sessions) \(if .known then (.ratio * 100 | round / 100 | tostring) else .reason_code end)"] | join(", "))] | join("; ")' "$fx/doctor.json")"
     [ "$rungs" = "Ride 58: heart_rate 58 1.22, relative_effort 58 1.4, rating 20 1.11; Run 58: heart_rate 58 1.01, relative_effort 58 1.16, rating 19 0.92" ] || fail "doctor does not read each signal's load against power or pace on the sessions carrying both as its sessions give it (family sessions: signal sessions ratio: $rungs)"
   fi
+  # Every shape this build analyzed (the older release behind nopower has a
+  # weekly_ramp with no ramp_4wk): the four-week average, fitness at the end
+  # of each Monday week less fitness 28 days before, over four, computed
+  # here over every week of the history. The view's ramp_4wk holds that
+  # figure for each week it shows, and holds NULL, unjudged, exactly where the
+  # history has no day 28 days before the week's end, so no week is judged
+  # whose four weeks begin before the history. A week whose average passes
+  # 7 a week (core Load.fast_build_limit), at the tenth it prints, is a
+  # fast build (ADR 0031): on ramp-low, beginner, lifter, midblock, gaps
+  # and rich no week is.
+  fourwk="WITH wk AS (SELECT CAST(ROUND((julianday((SELECT mon FROM week_bounds)) - julianday(date(day, '-6 days', 'weekday 1'))) / 7) AS INTEGER) AS w, date(day, '-6 days', 'weekday 1') AS mon, MAX(day) AS last FROM daily_load GROUP BY 1, 2),
+    r AS (SELECT a.w, a.mon, da.ctl - pb.ctl AS ramp, (da.ctl - p4.ctl) / 4.0 AS four, da.ctl AS ctl FROM wk a JOIN daily_load da ON da.day = a.last LEFT JOIN wk b ON b.w = a.w + 1 LEFT JOIN daily_load pb ON pb.day = b.last LEFT JOIN daily_load p4 ON p4.day = date(a.last, '-28 days'))"
+  if [ "$s" != nopower ]; then
+    fours="$(sqlite3 "$db" "$fourwk SELECT COALESCE((SELECT group_concat(w, ',') FROM (SELECT w FROM r WHERE CAST(ROUND(four * 10) AS INTEGER) > 70 ORDER BY w DESC)), '') || '|'
+      || (SELECT COUNT(*) FROM weekly_ramp v LEFT JOIN r ON r.mon = v.wk WHERE NOT ((v.ramp_4wk IS NULL AND r.four IS NULL) OR ABS(v.ramp_4wk - r.four) < 0.001)) || '|'
+      || (SELECT COUNT(*) FROM weekly_ramp v WHERE v.ramp_4wk IS NOT NULL AND date(v.wk, '+6 days', '-28 days') < (SELECT MIN(day) FROM daily_load)) || '|'
+      || (SELECT COUNT(*) FROM weekly_ramp WHERE ramp_4wk IS NOT NULL)")" || fail "the four-week check's SQL failed"
+    flagged="${fours%%|*}" rest="${fours#*|}"
+    [ "$rest" = "0|0|${rest##*|}" ] || fail "the weekly_ramp view's four-week average is not the one computed over its history, or judges a week whose four weeks begin before it (weeks that disagree, judged before history, judged: $rest)"
+    case "$s" in
+      ramp-low|beginner|lifter|midblock|gaps|rich) [ -z "$flagged" ] || fail "a week reads as a fast build (weeks back from the current one: $flagged)" ;;
+    esac
+  fi
   # ramp-low and ramp-high: the weekly ramp, fitness at the end of a week
-  # less fitness at the end of the week before, the rule of the
-  # weekly_ramp view the window's ramp tab reads, over every week of the
-  # history, and the window marks a week whose ramp passes 6 a week
-  # (src/viz/Ramp.roc's ramp_limit). The high rider's spike week, each
-  # week of her build and her first week back from the break pass it, and
-  # no week of the low rider's does, though her build grows her fitness by
-  # a larger share of itself each week. Her fitness before the spike is
-  # held under 30 (low) or over 45 (high), as the list of shapes says, and
-  # the view's row for the spike week to the ramp computed here.
+  # less fitness at the end of the week before, the view's ramp, and the
+  # four-week average above. The high rider's spike week gains more than
+  # 7 in the week and averages under 7 over its four, her first two weeks
+  # back from the break gain much and average under 7, and her build
+  # averages near 8 a week, so the fast build is the week that completes
+  # it (week 4) and no other. No week of the low rider's is one, though her
+  # build grows her fitness by a larger share of itself each week. Her
+  # fitness before the spike is held under 30 (low) or over 45 (high), as
+  # the list of shapes says, and the view's row for the spike week to the
+  # ramp computed here.
   case "$s" in
     ramp-low|ramp-high)
-      ramps="$(sqlite3 "$db" "WITH wk AS (SELECT CAST(ROUND((julianday((SELECT mon FROM week_bounds)) - julianday(date(day, '-6 days', 'weekday 1'))) / 7) AS INTEGER) AS w, MAX(day) AS last FROM daily_load GROUP BY 1),
-        r AS (SELECT a.w, da.ctl - pb.ctl AS ramp, da.ctl AS ctl FROM wk a JOIN wk b ON b.w = a.w + 1 JOIN daily_load da ON da.day = a.last JOIN daily_load pb ON pb.day = b.last)
-        SELECT printf('spike %.1f, build %.1f to %.1f, back %.1f, highest %.1f, fitness %.1f, view %.1f',
-          (SELECT ramp FROM r WHERE w = 11), (SELECT MIN(ramp) FROM r WHERE w BETWEEN 4 AND 7), (SELECT MAX(ramp) FROM r WHERE w BETWEEN 4 AND 7),
-          (SELECT ramp FROM r WHERE w = 28), (SELECT MAX(ramp) FROM r), (SELECT ctl FROM r WHERE w = 12),
+      ramps="$(sqlite3 "$db" "$fourwk SELECT printf('spike %.1f over the week and %.1f over four, build %.1f to %.1f over the week and %.1f over four, back %.1f and %.1f over the week and %.1f and %.1f over four, fitness %.1f, view %.1f',
+          (SELECT ramp FROM r WHERE w = 11), (SELECT four FROM r WHERE w = 11), (SELECT MIN(ramp) FROM r WHERE w BETWEEN 4 AND 7), (SELECT MAX(ramp) FROM r WHERE w BETWEEN 4 AND 7), (SELECT four FROM r WHERE w = 4),
+          (SELECT ramp FROM r WHERE w = 28), (SELECT ramp FROM r WHERE w = 27), (SELECT four FROM r WHERE w = 28), (SELECT four FROM r WHERE w = 27), (SELECT ctl FROM r WHERE w = 12),
           (SELECT ramp FROM weekly_ramp WHERE wk = date((SELECT mon FROM week_bounds), '-77 days')))
-        || '|' || ((SELECT ramp FROM r WHERE w = 11) > 6) || ((SELECT MIN(ramp) FROM r WHERE w BETWEEN 4 AND 7) > 6) || ((SELECT ramp FROM r WHERE w = 28) > 6)
-        || ((SELECT MAX(ramp) FROM r) > 6) || ((SELECT ctl FROM r WHERE w = 12) > 45) || ((SELECT ctl FROM r WHERE w = 12) < 30)
+        || '|' || ((SELECT ramp FROM r WHERE w = 11) > 7) || ((SELECT MIN(ramp) FROM r WHERE w BETWEEN 4 AND 7) > 7) || ((SELECT ramp FROM r WHERE w = 28) > 7)
+        || ((SELECT ctl FROM r WHERE w = 12) > 45) || ((SELECT ctl FROM r WHERE w = 12) < 30)
         || (ABS((SELECT ramp FROM r WHERE w = 11) - (SELECT ramp FROM weekly_ramp WHERE wk = date((SELECT mon FROM week_bounds), '-77 days'))) < 0.01)")" || fail "the ramp check's SQL failed"
-      # spike, build, back, any week, fitness over 45, fitness under 30, view
-      case "$s" in ramp-low) want=0000011 ;; *) want=1111101 ;; esac
-      [ "${ramps#*|}" = "$want" ] || fail "the window's ramp flag does not read its year as stated (${ramps%|*}; spike, build, back, any week past 6, fitness over 45, under 30, view agrees: ${ramps#*|}, want $want)"
+      # the spike, every build week and the first week back each gain more
+      # than 7 in the week, fitness over 45, under 30, the view agrees
+      case "$s" in ramp-low) want=000011; wflag="" ;; *) want=111101; wflag=4 ;; esac
+      [ "${ramps#*|}" = "$want" ] || fail "its year does not read as stated (${ramps%|*}; spike, build and first week back past 7 in the week, fitness over 45, under 30, view agrees: ${ramps#*|}, want $want)"
+      [ "$flagged" = "$wflag" ] || fail "the fast build is not the week that completes the build alone (${ramps%|*}; weeks read as a fast build: ${flagged:-none}, want ${wflag:-none})"
       ;;
   esac
   # odd-sports: each sport scores on the rung its signals allow, and those

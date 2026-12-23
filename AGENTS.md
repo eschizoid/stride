@@ -361,6 +361,7 @@ Decisions (docs/adr/):
 | 0028 | the fake athletes are a sport-by-level grid |
 | 0029 | where fitness and fatigue start when a history opens mid-training |
 | 0030 | form is read after the day's training, and where its bands come from |
+| 0031 | a fast build is fitness gained over four weeks past a published band |
 
 References:
 

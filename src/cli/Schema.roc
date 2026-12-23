@@ -662,7 +662,13 @@ Schema :: [].{
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_20min_speed, 0) > 0
 
 	# twelve Monday weeks of load and CTL slope: the week's TSS, its
-	# end-of-week CTL, and the ramp (CTL change vs the prior week's end).
+	# end-of-week CTL, the ramp (CTL change vs the prior week's end), and
+	# ramp_4wk, the CTL gained a week averaged over the four weeks that end
+	# on the week's last day: that day's CTL less the CTL 28 days before,
+	# over four, the figure `stride summary` prints as ramp_28d_avg and
+	# core Load.fast_build reads (ADR 0031). ramp_4wk is NULL, unjudged,
+	# when daily_load holds no day 28 days before, so no week is judged
+	# whose four weeks begin before the history (ADR 0029).
 	# Anchored on week_bounds; empty weeks materialize as zero rows.
 	weekly_ramp_drop =
 		\\DROP VIEW IF EXISTS weekly_ramp
@@ -672,13 +678,15 @@ Schema :: [].{
 		\\wtss AS (SELECT date(day, '-6 days', 'weekday 1') AS awk, SUM(COALESCE(tss, 0)) AS tss FROM daily_load WHERE day >= (SELECT date(mon, '-77 days') FROM week_bounds) GROUP BY awk),
 		\\wctl AS (SELECT date(day, '-6 days', 'weekday 1') AS awk, MAX(day) AS last_day FROM daily_load WHERE day >= (SELECT date(mon, '-84 days') FROM week_bounds) GROUP BY awk)
 		\\SELECT m.wk AS wk, COALESCE(t.tss, 0) AS tss, COALESCE(dl.ctl, 0) AS ctl_end,
-		\\       COALESCE(dl.ctl, 0) - COALESCE(prev.ctl, COALESCE(dl.ctl, 0)) AS ramp
+		\\       COALESCE(dl.ctl, 0) - COALESCE(prev.ctl, COALESCE(dl.ctl, 0)) AS ramp,
+		\\       (dl.ctl - p4.ctl) / 4.0 AS ramp_4wk
 		\\FROM mondays m
 		\\LEFT JOIN wtss t ON t.awk = m.wk
 		\\LEFT JOIN wctl wc ON wc.awk = m.wk
 		\\LEFT JOIN daily_load dl ON dl.day = wc.last_day
 		\\LEFT JOIN wctl pwc ON pwc.awk = date(m.wk, '-7 days')
 		\\LEFT JOIN daily_load prev ON prev.day = pwc.last_day
+		\\LEFT JOIN daily_load p4 ON p4.day = date(wc.last_day, '-28 days')
 
 	# the career, per sport: every session ever, its moving seconds and its
 	# meters. The one definition `stats`' all-time table and the window's

@@ -57,7 +57,10 @@ GateWeeks :: [].{
 	# that the running week starts unrounded, 0.06 under, so its end and
 	# start rounded apart read a tenth more than its ramp; and for every
 	# other athlete the rest week reads a start far above its end, which
-	# only the focus line's hold reads: a bar draws the ramp
+	# only the focus line's hold reads: a bar draws the ramp. The first four
+	# weeks are unjudged, their four weeks reaching back before the
+	# fixture, and the eighth completes a fast build, gold in the chart
+	# (ADR 0031)
 	ramp_weeks_of : U64 -> List(Db.RampWeek)
 	ramp_weeks_of = |k|
 		List.map_with_index(
@@ -67,7 +70,7 @@ GateWeeks :: [].{
 				ctl10 = 480 + U64.to_i64_wrap(i) * 7
 				ramp10 = (List.get([75, -12, 18, 31, 0, -19, 42, 64, 25, 8, 12, -5], i)) ?? 0
 				ctl_start = if (i == 5 and k % 2 == 1) 150.0 else if (i == 11) I64.to_f64(ctl10 - ramp10) / 10.0 - 0.06 else I64.to_f64(ctl10 - ramp10) / 10.0
-				{ wk, days: if (i == 11) 4 else 7, tss, ctl10, ramp10, ctl_start, sessions: if (tss > 0) 1 else 0, est: 0 }
+				{ wk, days: if (i == 11) 4 else 7, tss, ctl10, ramp10, ctl_start, sessions: if (tss > 0) 1 else 0, est: 0, four: if (i < 4) Unjudged else if (i == 7) Judged(7.4) else Judged(2.0) }
 			},
 		)
 
@@ -333,7 +336,7 @@ expect List.all(
 		card = List.keep_if(placed, |p| p.item.size == Weeks.tile_value and List.any(second, |b| Labels.inside(p.box, b)))
 		newest_bar = List.keep_if(List.take_last(Ramp.drawn_bars(e.model), 1), |b| b.w.wk == last.wk)
 		values = List.keep_if(placed, |p| p.item.size == Theme.value_size and List.any(newest_bar, |b| (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5))
-		tints = List.map(newest_bar, |b| Ramp.verdict(Ramp.delta10(b.w)))
+		tints = List.map(newest_bar, |b| Ramp.verdict(b.w))
 		List.len(card) == 1
 			and List.len(values) == List.len(newest_bar)
 			and List.all(card, |c| List.all(values, |k| k.item.text == c.item.text and k.item.color == Theme.ink) and c.item.text == Ramp.change_text(last) and (List.is_empty(newest_bar) or tints == [c.item.color]))
