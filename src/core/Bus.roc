@@ -170,6 +170,16 @@ Bus :: [].{
 	mark_status : Str -> Str
 	mark_status = |refused| if (refused == "") "applied" else "applied_partial"
 
+	# the days a directive's range may name: the form board's and the power
+	# view's windows
+	range_days : List(I64)
+	range_days = [30, 60, 90]
+
+	# the refusal a range earns: -1 (NULL) asks for no change, a day count
+	# range_days names passes, anything else is named with the vocabulary
+	range_refusal : I64 -> Str
+	range_refusal = |r| if (r == -1 or List.contains(range_days, r)) "" else "range ${r.to_str()} not ${Str.join_with(List.map(range_days, |d| d.to_str()), "/")}"
+
 	# what a directive may ask the window to capture: a PNG of the current
 	# view, or the start and the stop of a WebM recording of it; '' asks for
 	# nothing
@@ -494,6 +504,10 @@ expect Bus.mark_status("trace_day 2026-01-01 not in the picker") == "applied_par
 # the mark carries the capture's file beside the refusal, and the winner
 # reads what was asked for
 expect Str.contains(Bus.mark_sql, "result = NULLIF(:r, '')") and Str.contains(Bus.winner_sql, "AS cp, ")
+
+# the range vocabulary: nothing asked, the three windows, and anything else
+# refused in the window's words
+expect Bus.range_refusal(-1) == "" and List.all(Bus.range_days, |d| Bus.range_refusal(d) == "") and Bus.range_refusal(45) == "range 45 not 30/60/90" and Bus.range_refusal(0) == "range 0 not 30/60/90"
 
 # the capture vocabulary: nothing asked, the three kinds, and a misspelling
 expect Bus.capture_refusal("") == "" and Bus.capture_refusal("png") == "" and Bus.capture_refusal("webm_start") == "" and Bus.capture_refusal("webm_stop") == ""

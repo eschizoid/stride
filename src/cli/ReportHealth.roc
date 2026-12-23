@@ -46,6 +46,7 @@ import RenderDoctor
 import RenderWeather
 import pf.Stdout
 import pf.Path
+import pf.Sleep
 
 ReportHealth :: [].{
 	# career + year-to-date totals per sport
@@ -1355,21 +1356,7 @@ ReportHealth :: [].{
 	viz_tick! = |t| {
 		path = Db.open_db!({})?
 		exec! = |q, bindings| Sql.execute!({ path: Path.utf8(path), query: q, bindings })
-		present = match Sql.query_many!({ path: Path.utf8(path), query: Bus.sentinel_sql, bindings: [], rows: Sql.i64("c") }) {
-			Ok(rows) => match List.first(rows) {
-				Ok(c) => c
-				Err(_) => 0
-			}
-			Err(_) => 0
-		}
-		if present != Bus.sentinel_present {
-			List.for_each!(
-				Bus.ddl,
-				|q| {
-					_ = exec!(q, [])
-				},
-			)
-		}
+		migrate_bus!(path)
 		pending_rows = Sql.query_many!({ path: Path.utf8(path), query: Bus.has_pending_sql, bindings: [], rows: Sql.i64("e") })?
 		pending = match List.first(pending_rows) {
 			Ok(e) => e == 1
@@ -1453,6 +1440,134 @@ ReportHealth :: [].{
 			Output.emit_ok!(out)
 		else
 			Stdout.line!(if (out.found) RenderDoctor.tick_line({ id: out.id, status: out.status, view: out.view, range: out.range, trace_day: out.trace_day, trace_id: out.trace_id, ghost_day: out.ghost_day, ghost_id: out.ghost_id }) else "tick: nothing pending")
+	}
+
+	# The bus migration both CLI writers run before touching viz_directives:
+	# core.Bus's statement list, executed only when the sentinel says a column
+	# or table is missing. An ALTER on a column that already exists fails by
+	# design, so each statement's result is discarded.
+	migrate_bus! : Str => {}
+	migrate_bus! = |path| {
+		present = match Sql.query_many!({ path: Path.utf8(path), query: Bus.sentinel_sql, bindings: [], rows: Sql.i64("c") }) {
+			Ok(rows) => match List.first(rows) {
+				Ok(c) => c
+				Err(_) => 0
+			}
+			Err(_) => 0
+		}
+		if present != Bus.sentinel_present {
+			List.for_each!(
+				Bus.ddl,
+				|q| {
+					_ = Sql.execute!({ path: Path.utf8(path), query: q, bindings: [] })
+				},
+			)
+		}
+	}
+
+	# how long `viz show --wait` reads the row's status for: show_wait_polls
+	# reads show_poll_ms apart, ten seconds, past the once-a-second poll of a
+	# window without the coach panel open and a capture's frame
+	show_poll_ms : U64
+	show_poll_ms = 100
+
+	show_wait_polls : I64
+	show_wait_polls = 100
+
+	show_wait_secs : I64
+	show_wait_secs = (show_poll_ms.to_i64_wrap() * show_wait_polls) // 1000
+
+	# `stride viz show`: one directive row, every value bound. Command.parse
+	# checked each value against core.Bus's vocabularies; the view is checked
+	# here against the views the window published, the list of what the binary
+	# reading the bus can show, so a database no window has published to
+	# refuses before anything is written. The bus is migrated as the tick
+	# migrates it, so a row always finds its columns. With `wait` and a window
+	# whose focus row is live, the row's status is read until the window closes
+	# it or the wait runs out; with no live window the command answers at once,
+	# since a directive waits for a window up to Bus.stale_secs on its own.
+	viz_show! = |d| {
+		path = Db.open_db!({})?
+		home = Db.home!({})?
+		views = match Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT id, CAST(name AS TEXT) AS name FROM viz_views ORDER BY id",
+			bindings: [],
+			rows: |cols| |stmt| {
+				id = Sql.i64("id")(cols)(stmt)?
+				name = Sql.str("name")(cols)(stmt)?
+				Ok({ id, name })
+			},
+		}) {
+			Ok(vs) => vs
+			Err(_) => []
+		}
+		if (List.is_empty(views))
+			Output.err_out!("no_viz_capabilities", "the window has not published its views to ${path} (home from ${home.variable}) — launch the Stride app once, then ask again; nothing was written")
+		else if (d.view >= 0 and !(List.any(views, |v| v.id == d.view)))
+			Output.err_out!("bad_directive", "view ${d.view.to_str()} unknown: the window publishes ${Str.join_with(List.map(views, |v| "${v.id.to_str()} ${v.name}"), ", ")}; nothing was written")
+		else {
+			migrate_bus!(path)
+			ids = Sql.query_many!({
+				path: Path.utf8(path),
+				query: "INSERT INTO viz_directives (view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting) VALUES (NULLIF(:v, -1), NULLIF(:rg, -1), NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:fm, ''), NULLIF(:ly, ''), NULLIF(:cp, ''), NULLIF(:pn, ''), NULLIF(:sg, '')) RETURNING id",
+				bindings: [
+					{ name: ":v", value: Integer(d.view) },
+					{ name: ":rg", value: Integer(d.range) },
+					{ name: ":cd", value: String(d.cursor_day) },
+					{ name: ":td", value: String(d.trace_day) },
+					{ name: ":gd", value: String(d.ghost_day) },
+					{ name: ":ti", value: Integer(d.trace_id) },
+					{ name: ":gi", value: Integer(d.ghost_id) },
+					{ name: ":fm", value: String(d.family) },
+					{ name: ":ly", value: String(d.layers) },
+					{ name: ":cp", value: String(d.capture) },
+					{ name: ":pn", value: String(d.pane) },
+					{ name: ":sg", value: String(d.setting) },
+				],
+				rows: Sql.i64("id"),
+			})?
+			id = (List.first(ids))?
+			live = window_live!(path)
+			waited = d.wait and live
+			closed = if (waited) await_close!(path, id, show_wait_polls)? else { st: "pending", er: "", rs: "" }
+			out = { id, status: closed.st, error: closed.er, result: closed.rs, waited, wait_seconds: show_wait_secs, window_live: live, view: d.view, view_name: RenderDoctor.viz_view_name(views, d.view), range: d.range, cursor_day: d.cursor_day, trace_day: d.trace_day, ghost_day: d.ghost_day, trace_id: d.trace_id, ghost_id: d.ghost_id, family: d.family, layers: d.layers, capture: d.capture, pane: d.pane, setting: d.setting }
+			if (Output.json_mode!({}))
+				Output.emit_ok!(out)
+			else
+				Stdout.line!(RenderDoctor.show_line({ id, status: out.status, error: out.error, result: out.result, waited, live, wait_secs: show_wait_secs, stale_secs: Bus.stale_secs }))
+		}
+	}
+
+	# whether a window is drawing now: its focus row is younger than the focus
+	# staleness core.Bus states. No row, no table and an unreadable stamp are
+	# no window.
+	window_live! : Str => Bool
+	window_live! = |path|
+		match Sql.query_many!({ path: Path.utf8(path), query: "SELECT CAST(COALESCE(strftime('%s', 'now') - strftime('%s', updated_at), -1) AS INTEGER) AS age FROM viz_focus WHERE id = 1", bindings: [], rows: Sql.i64("age") }) {
+			Ok([age]) => age >= 0 and age <= Bus.focus_stale_secs
+			_ => Bool.False
+		}
+
+	# the directive's row until the window closes it or `left` reads have passed
+	await_close! = |path, id, left| {
+		rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT CAST(status AS TEXT) AS st, CAST(COALESCE(error, '') AS TEXT) AS er, CAST(COALESCE(result, '') AS TEXT) AS rs FROM viz_directives WHERE id = :id",
+			bindings: [{ name: ":id", value: Integer(id) }],
+			rows: |cols| |stmt| {
+				st = Sql.str("st")(cols)(stmt)?
+				er = Sql.str("er")(cols)(stmt)?
+				rs = Sql.str("rs")(cols)(stmt)?
+				Ok({ st, er, rs })
+			},
+		})?
+		r = List.first(rows) ?? { st: "pending", er: "", rs: "" }
+		if (r.st != "pending" or left <= 1) Ok(r)
+		else {
+			_ = Sleep.millis!(show_poll_ms)
+			await_close!(path, id, left - 1)
+		}
 	}
 
 	# The zones in force: the heart-rate zones every sport without zones of

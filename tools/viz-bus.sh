@@ -71,6 +71,10 @@
 #   the focus row then names with the keyboard still on the coach, and the
 #   health tab, which the focus row names with no week and the keyboard
 #   still on the coach.
+# - `stride viz show`, the command the coach steers with: the row it writes
+#   is applied by the real window, `--wait` returns the window's verdict, a
+#   session id at 2^53 reaches the focus row exactly, and a session the
+#   picker lacks comes back refused by name.
 # - Control+backtick from the keyboard (roc-ray's --host-keys, which feeds
 #   the same key record a window system's callbacks do): with Control coming
 #   up in the frame the backtick goes down in, as a quick press lands
@@ -607,6 +611,15 @@ steer "view" "14" "the health tab"
 await "the health tab in focus" "SELECT view FROM viz_focus WHERE view = 14 AND week IS NULL"
 seen="$(HOME="$home" PATH="$bin:$PATH" stride viz --json | jq -r '.data.focus | [.view_name, .pane, (if .week == "" then "none" else .week end)] | @tsv')"
 [ "$seen" = "$(printf 'health\tcoach\tnone')" ] || fail "stride viz's focus after the coach steered to the health tab: got '$seen', want health beside the coach's keyboard with no week"
+# the coach steering through `stride viz show`, the command the panel lets
+# it run without a prompt: the row it writes is applied by the window, and
+# `--wait` returns the window's verdict; the session id at 2^53 reaches
+# the window and the focus row exactly
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz show view=2 trace_id=$near --wait --json | jq -r '.data | [.status, .waited, .window_live] | map(tostring) | join("|")')"
+[ "$seen" = "applied|true|true" ] || fail "stride viz show --wait beside the open panel: got '$seen'"
+await "the session stride viz show named in focus" "SELECT view || '|' || trace_id FROM viz_focus WHERE view = 2 AND trace_id = $near"
+seen="$(HOME="$home" PATH="$bin:$PATH" stride viz show view=2 trace_id=1 --wait --json | jq -r '.data | [.status, .error] | join("|")')"
+[ "$seen" = "applied_partial|trace_id 1 not in the picker" ] || fail "stride viz show naming a session the picker lacks: got '$seen'"
 
 # Control+backtick from the keyboard, as a window drawing its idle frames
 # reads a quick press: Control goes down on one frame and comes up on the

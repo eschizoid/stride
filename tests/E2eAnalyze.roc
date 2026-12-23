@@ -1243,7 +1243,7 @@ E2eAnalyze :: [].{
 		check!("every 1.0 error code is still in the contract (baseline superset; missing: ${code_missing})", code_missing == "")?
 		# ...and the baselines themselves can speak: an empty pins file would make both
 		# supersets vacuously true, so their line counts are asserted alive
-		check!("the 1.0 baselines are non-empty (${Str.trim(sh!("wc -l < tools/commands-1.0.pins | tr -d ' '"))} cmds, ${Str.trim(sh!("wc -l < tools/error-codes-1.0.pins | tr -d ' '"))} codes)", Str.trim(sh!("wc -l < tools/commands-1.0.pins | tr -d ' '")) == "38" and Str.trim(sh!("wc -l < tools/error-codes-1.0.pins | tr -d ' '")) == "48")?
+		check!("the 1.0 baselines are non-empty (${Str.trim(sh!("wc -l < tools/commands-1.0.pins | tr -d ' '"))} cmds, ${Str.trim(sh!("wc -l < tools/error-codes-1.0.pins | tr -d ' '"))} codes)", Str.trim(sh!("wc -l < tools/commands-1.0.pins | tr -d ' '")) == "39" and Str.trim(sh!("wc -l < tools/error-codes-1.0.pins | tr -d ' '")) == "48")?
 		# ── §9c's coverage list, pinned to the e2e source itself. The ADR names the
 		# forms validated by NO pass, and a hand-counted list drifts, so the list is
 		# held against this file's own validate arms: each never-validated form must

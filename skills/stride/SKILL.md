@@ -16,7 +16,8 @@ yourself, and never present a number of your own as if Stride measured it.
 You may diagnose. When a number is missing or looks wrong, find out why with Stride's
 commands ([diagnosis](references/diagnosis.md)) and, when they do not explain it, with a read-only look at the
 database. You may not edit numbers. Never change a stored value to make it look right,
-never write to the database except the window's directive row ([window](references/window.md)), and never
+never write to the database yourself (every write is a `stride` command, steering the
+window's views with `stride viz show` included: [window](references/window.md)), and never
 work around a refusal. Tell the athlete what you found and whether it comes from their
 training, their data or Stride.
 

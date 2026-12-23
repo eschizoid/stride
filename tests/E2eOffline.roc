@@ -13,7 +13,7 @@ import E2eProgress exposing [b_indoor!, b_pool_swim!, b_progress_a!, b_progress_
 import E2eReports exposing [b_activities!, b_activity_detail!, b_easy_verdicts!, b_global_zones!, b_hr_split!, b_junk_filter!, b_lift_ratings!, b_load_stats!, b_period_ftp!, b_period_pace!, b_steady_drift!, b_stream_retry!, b_threshold_gate!, b_threshold_reasons!, b_top!, b_unscored_states!]
 import E2eSetup exposing [b_auth!, b_config_ftp!, b_cred_safety!, b_first_run!, b_init_config!, b_pz!]
 import E2eSurfaces exposing [b_device_watts!, b_doctor!, b_empty_reports!, b_human!, b_review!, b_weather_offline!]
-import E2eWindow exposing [b_cross_surface!, b_forecast!, b_forecast_check!, b_viz_caps!, b_viz_tick!, b_window_agrees!, b_zone_reads!]
+import E2eWindow exposing [b_cross_surface!, b_forecast!, b_forecast_check!, b_viz_caps!, b_viz_show!, b_viz_tick!, b_window_agrees!, b_zone_reads!]
 
 E2eOffline :: [].{
 	run_all! : () => Try({}, _)
@@ -111,6 +111,7 @@ E2eOffline :: [].{
 		b_weather_offline!(ctx)?
 		b_viz_caps!(ctx)?
 		b_viz_tick!(ctx)?
+		b_viz_show!(ctx)?
 		b_cross_surface!(ctx)?
 		b_window_agrees!(ctx)?
 		b_forecast!(ctx)?

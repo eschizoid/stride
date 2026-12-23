@@ -1087,9 +1087,8 @@ Opening the panel gives it to the coach and closing it gives it back to the
 views; ``Ctrl+Tab`` moves it between the two, and a click on either panel
 gives it to that panel. A directive's `pane` field does the same from the
 bus: `coach` opens the panel with the keyboard on the coach, `views` gives
-it back (`INSERT INTO viz_directives (view, pane, capture) VALUES (6,
-'coach', 'png')`); it is refused while the flag is off, and any other value
-is refused by name. A ring in the lit ink round the panel shows which side
+it back (`stride viz show view=6 pane=coach capture=png`); it is refused
+while the flag is off, and any other value is refused by name. A ring in the lit ink round the panel shows which side
 has it, the coach's name is in the bright ink while it has the keyboard, and
 the terminal's cursor is a solid block then and a hollow box otherwise.
 While the coach has the keyboard the views see no key but the window's own:
@@ -1394,8 +1393,11 @@ classes are held to). Each is asked behind a leading `--json` or `--human`
 too, since Stride reads those before its command. Everything else Stride
 does, reads and the coach's writes alike (`stride week add`, `stride
 complete`, `stride skip`, `stride rate`, `stride sync`, a person's
-`stride config set`), runs without a prompt. Steering the views is an
-`INSERT` through `sqlite3`, not a Stride command, so it still asks. The
+`stride config set`), runs without a prompt. Steering the views is
+`stride viz show`, so it runs without one too; it writes one row of the
+bus with every value checked first, and refuses a setting the settings view
+does not write, every credential among them. A raw `INSERT` through
+`sqlite3` is not a Stride command, so it still asks. The
 rules match the command as the agent writes it, so they are a convenience
 and not a boundary; each agent's documentation says so of its own rules.
 
@@ -2231,7 +2233,26 @@ inside the expect to read them.
 ## The coach's seat (ADR 0015's bus)
 
 The window is steerable and observable through two tables it maintains in the
-same database — no sockets, no protocol, just SQL:
+same database — no sockets, no protocol, just SQL.
+
+A coach steers with `stride viz show`, which writes one row of
+`viz_directives` and nothing else: each field is a `field=value` word
+(`stride viz show view=2 trace_id=20355183143`), any number in any order,
+every value bound. Before the write it refuses, as `bad_directive` with
+the field and its vocabulary, every value the window would refuse by its
+form alone: a view the window did not publish, a range other than 30, 60
+or 90, a day that is not a date, an id that is not a whole number, a
+family, layers, capture or pane outside core.Bus's words, a setting the
+settings view does not show or write (every credential among them), an
+unknown field and a field given twice. A database no window has published
+its views to answers `no_viz_capabilities`. What only the window's model
+can judge (a day not in the series, a session not in the picker, a pane
+while the panel's flag is off) is still the window's verdict, in the row's
+`error`. `--wait` reads the row until the window closes it, for ten seconds
+at most, and answers at once when no window's focus row is live, since the
+row then waits for a window on its own. Its payload is
+`schemas/v3/viz-show.json`. The SQL below is the table it writes and the
+meaning of each column:
 
 ```sql
 -- a coach writing before the window's first launch creates the table too

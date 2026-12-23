@@ -1,0 +1,97 @@
+{
+  "title": "viz show",
+  "description": "Payload of `stride viz show` — one directive written to the window's bus as one row of viz_directives, every value bound and checked before the write. id is the row's id, the one `stride viz` names in history. Each field echoes what was written: -1 in an integer field and an empty string in a text field mean the field was not given, and the row holds NULL there.",
+  "type": "object",
+  "required": [
+    "id",
+    "status",
+    "error",
+    "result",
+    "waited",
+    "wait_seconds",
+    "window_live",
+    "view",
+    "view_name",
+    "range",
+    "cursor_day",
+    "trace_day",
+    "ghost_day",
+    "trace_id",
+    "ghost_id",
+    "family",
+    "layers",
+    "capture",
+    "pane",
+    "setting"
+  ],
+  "additionalKeys": false,
+  "properties": {
+    "id": {
+      "type": "integer"
+    },
+    "status": {
+      "description": "The row's status when the command answered: pending when it did not wait, when no window was live, or when the window had not closed it within wait_seconds; otherwise the window's verdict, applied, applied_partial (error names each refused field), superseded (a newer row won) or stale.",
+      "type": "string"
+    },
+    "error": {
+      "description": "the fields the window refused and why, as it wrote them; empty when it refused none or has not answered",
+      "type": "string"
+    },
+    "result": {
+      "description": "the file a capture produced, by its absolute path; empty when none was asked for, written, or answered yet",
+      "type": "string"
+    },
+    "waited": {
+      "description": "true when --wait was given and a window was live, so the command read the row until the window closed it or wait_seconds passed",
+      "type": "boolean"
+    },
+    "wait_seconds": {
+      "description": "how long --wait reads the row's status for",
+      "type": "integer"
+    },
+    "window_live": {
+      "description": "whether a window's focus row was younger than the focus staleness when the row was written; false means no window is drawing, and the row waits for one up to the bus's staleness",
+      "type": "boolean"
+    },
+    "view": {
+      "type": "integer"
+    },
+    "view_name": {
+      "description": "the published name of view; empty when no view was given",
+      "type": "string"
+    },
+    "range": {
+      "type": "integer"
+    },
+    "cursor_day": {
+      "type": "string"
+    },
+    "trace_day": {
+      "type": "string"
+    },
+    "ghost_day": {
+      "type": "string"
+    },
+    "trace_id": {
+      "type": "integer"
+    },
+    "ghost_id": {
+      "type": "integer"
+    },
+    "family": {
+      "type": "string"
+    },
+    "layers": {
+      "type": "string"
+    },
+    "capture": {
+      "type": "string"
+    },
+    "pane": {
+      "type": "string"
+    },
+    "setting": {
+      "type": "string"
+    }
+  }
+}

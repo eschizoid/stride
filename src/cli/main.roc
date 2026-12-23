@@ -186,6 +186,12 @@ help_text =
 	\\    viz tick [--no-ack]         handle the coach's requests once, as the window does:
 	\\                                expire stale ones, set aside all but the newest and
 	\\                                mark it applied; --no-ack leaves it pending
+	\\    viz show <field=value>... [--wait]
+	\\                                ask the window to show something: view=, range=,
+	\\                                cursor_day=, trace_day=, ghost_day=, trace_id=,
+	\\                                ghost_id=, family=, layers=, capture=, pane=,
+	\\                                setting=, each checked before it is written;
+	\\                                --wait waits up to 10 seconds for the window's answer
 	\\
 	\\FLAGS
 	\\    --json                      machine output (beats STRIDE_FORMAT)
@@ -280,6 +286,7 @@ main! = |raw_args| {
 				Err(Usage(u)) => Output.usage!(u)
 				Err(BadCount(s)) => Output.err_out!("bad_count", "expected a number, got '${s}'")
 				Err(DidYouMean(s)) => Output.err_out!("usage", "did you mean `stride ${s}`?")
+				Err(BadDirective(why)) => Output.err_out!("bad_directive", "${why}; nothing was written")
 				Ok(cmd) => run_command!(cmd)
 
 			}
@@ -477,6 +484,7 @@ dispatch! = |cmd|
 		Command.Strength => ReportStrength.strength!({})
 		Command.VizCaps => ReportHealth.viz_caps!({})
 		Command.VizTick(t) => ReportHealth.viz_tick!(t)
+		Command.VizShow(d) => ReportHealth.viz_show!(d)
 		# a machine calls this alongside schema_version to negotiate, so it
 		# answers in the envelope like every other query (#182)
 		Command.Version => Output.out!({ version: version }, |p| p.version)

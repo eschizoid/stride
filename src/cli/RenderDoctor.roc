@@ -135,6 +135,17 @@ RenderDoctor :: [].{
 		"tick: request ${t.id.to_str()} ${t.status}${if (List.is_empty(parts)) "" else " (${Str.join_with(parts, ", ")})"}"
 	}
 
+	# `viz show`'s one line: the window's answer when it was waited for, or
+	# that the request is written and who will read it
+	show_line : { id : I64, status : Str, error : Str, result : Str, waited : Bool, live : Bool, wait_secs : I64, stale_secs : I64 } -> Str
+	show_line = |s| {
+		req = "request ${s.id.to_str()}"
+		if (!s.live) "${req} written; no window is open, so it waits up to ${s.stale_secs.to_str()} seconds for one to start"
+		else if (!s.waited) "${req} written; the open window reads it at its next poll, and `stride viz` shows its status"
+		else if (s.status == "pending") "${req} still pending after ${s.wait_secs.to_str()} seconds; `stride viz` shows its status"
+		else "${req} ${s.status}${if (s.error == "") "" else ": ${s.error}"}${if (s.result == "") "" else " (${s.result})"}"
+	}
+
 	# `doctor`'s rung lines: each family scored on power or pace, with each
 	# other rung's load as a share of that load on the sessions carrying
 	# both, or how many carry both against the fewest a ratio is read from,
@@ -236,6 +247,16 @@ expect {
 expect RenderDoctor.viz_sync_line({ state: "synced", new: 2, last_sync: "2026-12-03T09:00:00Z" }) == "sync: synced (2 new) - last sync 2026-12-03T09:00:00Z" and RenderDoctor.viz_sync_line({ state: "none", new: 0, last_sync: "" }) == "sync: none - never synced" and RenderDoctor.viz_sync_line({ state: "running", new: 0, last_sync: "2026-12-03T09:00:00Z" }) == "sync: running - last sync 2026-12-03T09:00:00Z"
 expect RenderDoctor.tick_line({ id: 7, status: "applied", view: 2, range: -1, trace_day: "2026-11-25", trace_id: -1, ghost_day: "", ghost_id: -1 }) == "tick: request 7 applied (view 2, trace 2026-11-25)"
 expect RenderDoctor.tick_line({ id: 8, status: "superseded", view: -1, range: -1, trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1 }) == "tick: request 8 superseded"
+# viz show names the window's answer, its refusals and file, or why there is none yet
+expect {
+	base = { id: 4, status: "pending", error: "", result: "", waited: Bool.False, live: Bool.True, wait_secs: 10, stale_secs: 600 }
+	RenderDoctor.show_line({ ..base, live: Bool.False }) == "request 4 written; no window is open, so it waits up to 600 seconds for one to start"
+		and RenderDoctor.show_line(base) == "request 4 written; the open window reads it at its next poll, and `stride viz` shows its status"
+		and RenderDoctor.show_line({ ..base, waited: Bool.True }) == "request 4 still pending after 10 seconds; `stride viz` shows its status"
+		and RenderDoctor.show_line({ ..base, waited: Bool.True, status: "applied" }) == "request 4 applied"
+		and RenderDoctor.show_line({ ..base, waited: Bool.True, status: "applied_partial", error: "trace_id 9 not in the picker" }) == "request 4 applied_partial: trace_id 9 not in the picker"
+		and RenderDoctor.show_line({ ..base, waited: Bool.True, status: "applied", result: "/tmp/captures/power.png" }) == "request 4 applied (/tmp/captures/power.png)"
+}
 expect RenderDoctor.viz_head({ protocol: 1, published: "2026-11-26 19:45:05", staleness: 600, fstale: 90 }) == "window protocol 1, published 2026-11-26 19:45:05; a request expires after 600s, the focus after 90s"
 
 # the rung lines read each family's ratios to two places with their session
