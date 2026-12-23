@@ -2731,7 +2731,8 @@ wrist's sparse, jumpy GPS; `shape_swimmer` in the script cites the source of
 each shape.
 
 `tools/viz-shapes.sh` starts the real window on each home and captures views
-through the bus, every career page by pressing F; a directive that does not
+through the bus, every career page by pressing F, and the session trace on each
+family's newest session with a detected work interval; a directive that does not
 close `applied` with a fresh PNG fails it. `just viz-shapes` runs both scripts
 on macOS into `captures/shapes/`; CI's `viz-shapes` matrix runs them under Xvfb,
 one job per group of athletes `viz-build-linux` names, which must hold every
@@ -3010,8 +3011,10 @@ makes a test due.
 ## Session trace view (TAB)
 
 The third screen: one session drawn as its measured trace, with the detector's
-blocks shaded behind it when the detector found any — work in the accent,
-recovery and warm-up/cool-down in grey. The picker offers the last 120 sessions
+blocks shaded behind it when the detector found any: a work interval in the
+session's sport colour, faded so every sport's block is equally strong
+(`Theme.work_alpha`), and a recovery, a warm-up and a cool-down in the same
+faint grey. The picker offers the last 120 sessions
 carrying a stream this window can plot, whatever their sport; the plotted
 channel is chosen per session by what the stream actually holds, watts where a
 power meter recorded them and heart rate otherwise, and the y axis names its

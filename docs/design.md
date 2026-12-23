@@ -52,6 +52,8 @@ The ground is near-black with a blue cast. Steel cards sit on it, and ice-white 
 
 Every sport colour stays at least 12 CIEDE2000 from every other sport colour and every meaning colour in normal vision. It also stays at least 6 apart under simulated protanopia, deuteranopia and tritanopia. Each one clears 3:1 on the panel, the minimum for a 2 px line. The expects under the rule in `src/viz/Theme.roc` check all of this.
 
+A sport colour means "this sport" wherever it is drawn: its line on the session trace, and also the work intervals shaded behind that line. An interval wears its sport's colour, not form's teal, because teal means form or a gain and an interval is neither. Recoveries, warm-ups and cool-downs are all the same faint grey. The sport colours range from a dark blue to a pale sage, so one opacity would not make their blocks equally strong. Each block instead takes the least opacity that lifts it `Theme.block_step` (1.4:1) above the card (`Theme.work_alpha`). Theme's expects check four things for every sport and the grey: each block is that bright and less than 0.03 brighter; each block stands further from a recovery than a recovery stands from the card; the sport's line keeps 3:1 on its own block; and W′ balance's violet keeps 3:1 on every block. Two colours fall short. The swim blue is already under 3:1 on the bare card, so its line keeps 2:1 on its block. Heart rate's crimson is under 3:1 even on the plain grey block, so it keeps 2.3:1 on every work block.
+
 | Token | Colour | Why |
 |---|---|---|
 | `color.sport.cycling` | `#c3eb00` | A deep volt: hi-vis, and dark enough that a screen that is mostly cycling does not glare. |

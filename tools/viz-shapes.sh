@@ -7,9 +7,13 @@
 # pages F cycles are every family with a trend, then every family with
 # sessions and none (Career.cycle_fams), counted here from the same views
 # the window reads, and the window's focus row must name each page's family
-# before its capture. A directive that closes any other way, a capture with
-# no file, a page the focus never names, or a window that ends fails the
-# run, naming the shape and the view, and prints the window's output.
+# before its capture. The session trace is captured once per family with a
+# detected work interval, on that family's newest such session, which the
+# window's focus row must name before its capture, so the blocks show; an
+# athlete with none is captured on the session the trace opens on. A
+# directive that closes any other way, a capture with no file, a page or
+# session the focus never names, or a window that ends fails the run,
+# naming the shape and the view, and prints the window's output.
 #
 # The window is started by a launcher with HOME set to the shape's home: the
 # macOS bundle's Contents/MacOS/launcher, or the linux package's stride-app,
@@ -120,6 +124,16 @@ capture() {
   echo "viz-shapes: $shape: ${name:-$(printf '%02d' "$view")-$(basename "$result")}"
 }
 
+# the sessions the trace is captured on: each family's newest session with a
+# detected work interval, as family|activity id, so its blocks show
+trace_sessions() {
+  q "SELECT fam || '|' || id FROM (
+       SELECT COALESCE(sport_family, sport_type) AS fam, id,
+         ROW_NUMBER() OVER (PARTITION BY COALESCE(sport_family, sport_type) ORDER BY start_local DESC, id DESC) AS rn
+       FROM activities WHERE id IN (SELECT activity_id FROM activity_segments WHERE kind = 'work'))
+     WHERE rn = 1 ORDER BY fam"
+}
+
 # the career view's pages as Career.cycle_fams orders them: each family and
 # kind with a trend, the most months first, then each family with sessions
 # and no trend, the most sessions first
@@ -176,6 +190,16 @@ for shape in $shapes; do
         i=$((i + 1))
       done <<<"$(career_pages)"
       [ "$i" -gt 0 ] || capture "the career view" 8 ""
+    elif [ "$v" = 2 ]; then
+      i=0
+      while IFS='|' read -r fam aid; do
+        [ -n "$fam" ] || continue
+        direct "a move to the trace of $fam session $aid" "view, trace_id" "2, $aid"
+        await "the trace to show $fam session $aid" "SELECT 1 FROM viz_focus WHERE view = 2 AND trace_id = $aid"
+        capture "the trace of $fam session $aid" 2 "02-trace-$fam.png"
+        i=$((i + 1))
+      done <<<"$(trace_sessions)"
+      [ "$i" -gt 0 ] || capture "the trace view" 2 ""
     else
       capture "view $v" "$v" ""
     fi
