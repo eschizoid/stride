@@ -26,21 +26,30 @@ StateCoach :: [].{
 		typing : Typing,
 	}
 
-	# The coach's keyboard on its way to the terminal (TermKeys): the key
-	# held for repeat, the bytes typed and not yet taken, the size the panel
-	# asks of the terminal and since when (Term.Want), where paste reads
-	# from (the launcher's paste file is a test's seam), and why the last
-	# input was lost, "" once input lands.
-	Typing : { held : TermKeys.Held, out : TermKeys.Out, want : Term.Want, paste_from : PasteFrom, err : Str }
+	# The coach's keyboard and mouse on their way to the terminal
+	# (TermKeys): the key held for repeat, the bytes typed and not yet
+	# taken, the size the panel asks of the terminal and since when
+	# (Term.Want), where paste reads from (the launcher's paste file is a
+	# test's seam), why the last input was lost ("" once input lands), what
+	# the pointer leaves between frames (a press sent and held, a fraction
+	# of a wheel notch), and the places a test's pointer script puts the
+	# pointer (a test's seam as well, empty for every athlete).
+	Typing : { held : TermKeys.Held, out : TermKeys.Out, want : Term.Want, paste_from : PasteFrom, err : Str, pointer : TermKeys.Pointer, script : List(PointerAt) }
 
 	# where paste reads: the clipboard, the text of the file the launcher
 	# named, or that file's name when it could not be read
 	PasteFrom : [Clipboard, Fixed(Str), Unreadable(Str)]
 
+	# One entry of a test's pointer script (UpdateCoach.pointer_script_of):
+	# on the host's cycle `cycle`, the pointer moves to the middle of the
+	# coach grid's cell `col`, `row`, with the left button held or not, and
+	# turns the wheel by `wheel`.
+	PointerAt : { cycle : U64, col : U64, row : U64, held : Bool, wheel : F32 }
+
 	# nothing held, nothing on its way, no size asked for yet, paste from the
-	# clipboard and nothing lost
+	# clipboard, nothing lost, no press held, no notch waiting and no script
 	no_typing : Typing
-	no_typing = { held: Nothing, out: TermKeys.idle_out, want: { size: { cols: 0, rows: 0 }, at: 0 }, paste_from: Clipboard, err: "" }
+	no_typing = { held: Nothing, out: TermKeys.idle_out, want: { size: { cols: 0, rows: 0 }, at: 0 }, paste_from: Clipboard, err: "", pointer: TermKeys.no_pointer, script: [] }
 
 	# the panel as a load opens it, with the flag the load read: no
 	# terminal, no start answered and nothing typed

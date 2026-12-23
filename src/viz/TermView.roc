@@ -87,16 +87,20 @@ TermView :: [].{
 
 	# What the wheel does over the terminal, as the hint line says it: how
 	# far back the panel is and how to return while it shows the history;
-	# that the wheel goes to the program when the program takes it
-	# (TermKeys.wheel); how to scroll back once rows have scrolled off; and
-	# nothing before then.
+	# that the mouse goes to the program when the program has asked for
+	# mouse reports, its clicks as well as its wheel (TermKeys.click), and
+	# that the wheel does when a program on the alternate screen takes it
+	# as arrows (TermKeys.wheel); how to scroll back once rows have
+	# scrolled off; and nothing before then.
 	scroll_note : Bool, TermGrid.Grid -> List(Str)
 	scroll_note = |focused, g| {
 		n = TermGrid.back(g)
 		lines = if (n == 1) "1 line" else "${U64.to_str(n)} lines"
 		if n > 0 {
 			[if (focused) "${lines} up, Shift+PgDn or a key returns" else "${lines} up"]
-		} else if g.modes.mouse or (g.alternate and g.modes.alt_scroll) {
+		} else if g.modes.mouse {
+			["the mouse goes to the program"]
+		} else if g.alternate and g.modes.alt_scroll {
 			["the wheel goes to the program"]
 		} else if TermGrid.has_history(g) {
 			[if (focused) "wheel or Shift+PgUp scrolls back" else "wheel scrolls back"]
@@ -386,6 +390,21 @@ TermView :: [].{
 		{ col: along(pt.x - a.x, c.w, g.cols), row: along(pt.y - a.y, c.h, g.rows) }
 	}
 
+	# whether a point is over one of the grid's cells, inside the area the
+	# grid fills: not the header above it, the hint below it, the padding
+	# beside it or the part of the area past its last whole cell
+	on_grid : Labels.Rect, { w : F32, h : F32 }, TermGrid.Grid, { x : F32, y : F32 } -> Bool
+	on_grid = |a, c, g, pt| {
+		w = F32.min(a.w, U64.to_f32(g.cols) * c.w)
+		h = F32.min(a.h, U64.to_f32(g.rows) * c.h)
+		pt.x >= a.x and pt.x < a.x + w and pt.y >= a.y and pt.y < a.y + h
+	}
+
+	# the middle of the 1-based cell `col`, `row`; 0 and one past the last
+	# name the margins beside the grid
+	cell_middle : Labels.Rect, { w : F32, h : F32 }, { col : U64, row : U64 } -> { x : F32, y : F32 }
+	cell_middle = |a, c, at| { x: a.x + (U64.to_f32(at.col) - 0.5) * c.w, y: a.y + (U64.to_f32(at.row) - 0.5) * c.h }
+
 	# the panel's header, grid and words inside the panel at p; the cursor is
 	# solid while the coach has the keyboard
 	draw! : Ui.Model, Labels.Rect, Bool, Draw.Frame => {}
@@ -504,8 +523,9 @@ expect {
 
 # Where the wheel goes, in the hint line: back through the history once
 # rows have scrolled off, how far back and how to return while the panel
-# is there, and to the program when it takes the wheel; first among the
-# groups while the panel is back, so a narrow panel keeps it
+# is there, the mouse to a program that asked for mouse reports and the
+# wheel to one on the alternate screen that takes it as arrows; first
+# among the groups while the panel is back, so a narrow panel keeps it
 expect {
 	g = { ..TermGrid.empty, cols: 80, rows: 24, total: 100, top: 76 }
 	TermView.scroll_note(Bool.True, TermGrid.empty) == [] and TermView.scroll_note(Bool.True, g) == ["wheel or Shift+PgUp scrolls back"]
@@ -513,7 +533,7 @@ expect {
 		and TermView.scroll_note(Bool.False, { ..g, top: 40 }) == ["36 lines up"]
 		and TermView.scroll_note(Bool.True, { ..g, alternate: Bool.True, total: 24, top: 0, modes: { ..TermGrid.modes_of(0), alt_scroll: Bool.True } }) == ["the wheel goes to the program"]
 		and TermView.scroll_note(Bool.True, { ..g, alternate: Bool.True, total: 24, top: 0 }) == []
-		and TermView.scroll_note(Bool.True, { ..g, modes: { ..TermGrid.modes_of(0), mouse: Bool.True } }) == ["the wheel goes to the program"]
+		and TermView.scroll_note(Bool.True, { ..g, modes: { ..TermGrid.modes_of(0), mouse: Bool.True } }) == ["the mouse goes to the program"]
 		and (TermView.hint_groups(Bool.True, "Cmd+V", { ..g, top: 40 })).own == ["36 lines up, Shift+PgDn or a key returns", "keys type into the coach", "Cmd+V paste"]
 		and (TermView.hint_groups(Bool.True, "Cmd+V", g)).own == ["keys type into the coach", "Cmd+V paste", "wheel or Shift+PgUp scrolls back"]
 }
@@ -544,6 +564,22 @@ expect {
 	g = { ..TermGrid.empty, cols: 40, rows: 10 }
 	TermView.cell_at(a, c, g, { x: 16.0, y: 56.0 }) == { col: 1, row: 1 } and TermView.cell_at(a, c, g, { x: 61.0, y: 99.0 }) == { col: 5, row: 3 }
 		and TermView.cell_at(a, c, g, { x: 0.0, y: 0.0 }) == { col: 1, row: 1 } and TermView.cell_at(a, c, g, { x: 9000.0, y: 9000.0 }) == { col: 40, row: 10 }
+}
+
+# A point is over the grid inside its cells, from the first cell's corner
+# to the last cell's far edge and no further: the padding, the header, the
+# hint and the area past the last whole cell are off it. A cell's middle
+# names that cell, at the corners as well.
+expect {
+	a = { x: 16.0, y: 56.0, w: 405.0, h: 207.0 }
+	c = { w: 10.0, h: 20.0 }
+	g = { ..TermGrid.empty, cols: 40, rows: 10 }
+	on = |x, y| TermView.on_grid(a, c, g, { x, y })
+	mid = |col, row| TermView.cell_middle(a, c, { col, row })
+	on(16.0, 56.0) and on(415.9, 255.9) and !(on(416.0, 100.0)) and !(on(100.0, 256.0)) and !(on(15.9, 100.0)) and !(on(100.0, 55.9))
+		and !(TermView.on_grid(a, c, TermGrid.empty, { x: 16.0, y: 56.0 }))
+		and TermView.cell_at(a, c, g, mid(1, 1)) == { col: 1, row: 1 } and TermView.cell_at(a, c, g, mid(40, 10)) == { col: 40, row: 10 }
+		and !(on((mid(0, 1)).x, (mid(0, 1)).y)) and !(on((mid(41, 10)).x, (mid(41, 10)).y)) and !(on((mid(5, 0)).x, (mid(5, 0)).y))
 }
 
 # a character the data face covers is text in its column, drawn with no

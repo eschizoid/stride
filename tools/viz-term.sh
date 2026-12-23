@@ -27,6 +27,13 @@
 #   paste run as typed lines, and the same paste framed for a script that
 #   set bracketed paste; paste reads a file the window's third argument
 #   names, so no run touches the system's clipboard;
+# - the window's mouse, moved by its --pointer script: a click at the
+#   shell's prompt reaches nothing; a program that turns mouse reporting on
+#   hears, in SGR's form, a click that also moves the keyboard to the
+#   coach, nothing of presses on the header or beside the grid, the release
+#   of a press dragged off the grid at the nearest cell and a turn of three
+#   notches as three wheel reports, and in X10's form a press and a
+#   release of button 3;
 # - a window stopped outright for longer than the helper's idle time, as
 #   one the system naps or a machine asleep, keeps its helper, and what it
 #   types after the pause reaches the shell through it;
@@ -180,10 +187,13 @@ start_window() {
 # Starts the window with scripted input: roc-ray's --host-keys holds keys on
 # the cycles it names (a ~ taps one; codes are raylib's) and --host-text
 # types text on them. Paste reads the launch directory's paste.txt, which
-# the window's third argument names, in place of the system's clipboard.
+# the window's --paste-file names, in place of the system's clipboard. A
+# third argument is the window's --pointer script, which moves the pointer
+# over the coach's grid on the cycles it names.
 start_scripted() {
   if [ -n "$shots" ]; then shown=""; else shown="--host-headless --host-headless-frames=1000000"; fi
-  (cd "$launch" && HOME="$home" PATH="$winpath" exec "$viz" $shown "--host-keys=$1" "--host-text=$2" "$home/.stride" "$launch" --paste-file=paste.txt) > "$work/window.log" 2>&1 &
+  pointer="${3:+--pointer=$3}"
+  (cd "$launch" && HOME="$home" PATH="$winpath" exec "$viz" $shown "--host-keys=$1" "--host-text=$2" "$home/.stride" "$launch" --paste-file=paste.txt $pointer) > "$work/window.log" 2>&1 &
   pid=$!
   await "the window's first bus poll" "SELECT 1 FROM sqlite_master WHERE name = 'viz_directives'"
 }
@@ -543,6 +553,64 @@ cols2="$(header_u16 0)"; rows2="$(header_u16 2)"
 grep -qx "$rows2 $cols2" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "stty size does not report the panel's ${rows2}x${cols2}"; }
 ok "a narrower panel resizes the terminal from ${cols1}x${rows1} to ${cols2}x${rows2}, and stty size reports it"
 capture "coach-terminal-resized"
+stop_window
+
+# ── the mouse through the window ────────────────────────────────────────────
+# A program on the coach's terminal that turns mouse reporting on hears the
+# window's clicks and wheel at the pointer's cell. roc-ray's headless host
+# scripts keys and text but not the mouse, so the window's `--pointer`
+# script moves the pointer over the coach's grid on the cycles it names,
+# by cell (0 is the margin before the first). mouse.sh turns reporting on
+# in SGR's form or X10's, reads until a `q`, and prints each report it read
+# on a line of its own with its ESC dropped.
+cat > "$work/mouse.sh" <<'EOF2'
+e=$(printf '\033')
+printf '%s[?1000h' "$e"
+[ "$1" = sgr ] && printf '%s[?1006h' "$e"
+old=$(stty -g)
+stty raw -echo
+s=""
+while :; do
+  c=$(dd bs=1 count=1 2>/dev/null)
+  [ "$c" = q ] && break
+  s="$s$c"
+done
+stty "$old"
+printf '%s[?1006l%s[?1000l' "$e" "$e"
+printf '%s\n' "$s" | tr '\033' '\n' | sed '/^$/d' | sed "s/^/got-$1:/"
+echo "mouse-$1-done"
+EOF2
+# The shell, which asks for no reports, hears nothing of a click between
+# two halves of a typed line. mouse.sh in SGR's form, started with the
+# keyboard then moved back to the views, hears: a click that moves the
+# keyboard to the coach, press and release; nothing of a press on the
+# header, nor of one in the margin beside the grid that moves onto it
+# before its release; a press on the grid whose release comes off it, at
+# the nearest cell; and a turn of the wheel by three notches as three
+# reports. Its closing q is typed after the click, so it reaches the coach
+# only because the click moved the keyboard there. mouse.sh in X10's form
+# hears a click as press and release, the release as button 3.
+mkeys="$o:$ctrl_tab,$(at 50):$enter~,$(at 160):$enter~,$(at 240):$enter~,$(at 300):$ctrl_tab,$(at 680):$enter~"
+mtext="$(text_at "$(at 30)" clear),$(text_at "$(at 80)" 'echo'),$(text_at "$(at 130)" ' clean'),$(text_at "$(at 200)" "sh $work/mouse.sh sgr"),$(text_at "$(at 560)" q),$(text_at "$(at 640)" "sh $work/mouse.sh x10"),$(text_at "$(at 840)" q)"
+mpointer="$(at 100):5.3+,$(at 102):5.3,$(at 360):5.3+,$(at 362):5.3,$(at 390):5.0+,$(at 392):5.0,$(at 420):0.5+,$(at 422):5.5+,$(at 424):5.5,$(at 450):7.2+,$(at 452):0.0+,$(at 454):0.0,$(at 480):5.3w-3,$(at 481):5.3,$(at 780):5.3+,$(at 782):5.3"
+start_scripted "$mkeys" "$mtext" "$mpointer"
+waited=0
+until grep -qx 'mouse-x10-done' "$work/screen.txt" 2>/dev/null; do
+  waited=$((waited + 1)); [ "$waited" -lt 120 ] || { cat "$work/screen.txt" >&2; fail "mouse.sh did not finish both runs within 60 s"; }
+  kill -0 "$pid" 2>/dev/null || fail "the window ended while clicking"
+  sleep 0.5
+  grid >/dev/null && grid_text | sed 's/\.*$//' > "$work/screen.txt"
+done
+grep -qx 'clean' "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "a click at the shell's prompt, which asks for no mouse reports, reached the shell"; }
+ok "a click reaches nothing while the program has asked for no mouse reports"
+got_sgr="$(grep '^got-sgr:' "$work/screen.txt" | tr '\n' ' ')"
+want_sgr="got-sgr:[<0;5;3M got-sgr:[<0;5;3m got-sgr:[<0;7;2M got-sgr:[<0;1;1m got-sgr:[<65;5;3M got-sgr:[<65;5;3M got-sgr:[<65;5;3M "
+[ "$got_sgr" = "$want_sgr" ] || { cat "$work/screen.txt" >&2; fail "mouse.sh in SGR's form heard '$got_sgr', not '$want_sgr'"; }
+ok "a program in SGR's form hears a click that moves the keyboard to the coach, a release off the grid at the nearest cell and three notches as three reports, and nothing of presses on the header or in the margin"
+got_x10="$(grep '^got-x10:' "$work/screen.txt" | tr '\n' '|')"
+[ "$got_x10" = "got-x10:[M %#|got-x10:[M#%#|" ] || { cat "$work/screen.txt" >&2; fail "mouse.sh in X10's form heard '$got_x10'"; }
+ok "a program in X10's form hears a click as a press and a release of button 3"
+capture "coach-terminal-clicked"
 
 stop_window
 waited=0
