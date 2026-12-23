@@ -716,7 +716,7 @@ Marks :: [].{
 				|j|
 					match j {
 						Mitre(_) => []
-						Round(fan) => fan
+						Round(wedge) => wedge
 					},
 			)
 			[Tris({ points: List.join(List.concat(quads, fans)), color })]
@@ -746,14 +746,14 @@ Marks :: [].{
 			da = { x: na.y, y: 0.0 - na.x }
 			db = { x: nb.y, y: 0.0 - nb.x }
 			cross = da.x * db.y - da.y * db.x
-			dot = da.x * db.x + da.y * db.y
+			along = da.x * db.x + da.y * db.y
 			# the outside of the turn, as a multiple of the normals
 			s = if (cross >= 0.0) 0.0 - 1.0 else 1.0
 			# past the limit the two directions are more than 120 degrees
-			# apart, so dot is below minus one half and the turn is pi less
-			# the arctangent of |cross| over |dot|
-			turn = pi - F64.to_f32_wrap(F64.atan(F32.to_f64(cross.abs() / dot.abs())))
-			steps = F32.to_u64_wrap(F32.floor(U64.to_f32(join_steps) * turn / pi + 0.999))
+			# apart, so `along`, the cosine of the turn, is below minus one
+			# half, and the turn is pi less the arctangent of |cross| / |along|
+			turn = pi - F64.to_f32_wrap(F64.atan(F32.to_f64(cross.abs() / along.abs())))
+			steps = F32.to_u64_wrap(U64.to_f32(join_steps) * turn / pi + 0.999)
 			rim = List.map(
 				upto(steps + 1),
 				|i|
