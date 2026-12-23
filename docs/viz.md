@@ -3016,7 +3016,7 @@ makes a test due.
 
 The third screen: one session drawn as its measured trace, with the detector's
 blocks shaded behind it when the detector found any: a work interval in the
-session's sport colour, faded so every sport's block is equally strong
+session's sport colour, faded so every sport's block stands out about as much
 (`Theme.work_alpha`), and a recovery, a warm-up and a cool-down in the same
 faint grey. The picker offers the last 120 sessions
 carrying a stream this window can plot, whatever their sport; the plotted

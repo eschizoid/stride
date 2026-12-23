@@ -667,14 +667,26 @@ Theme :: [].{
 	# of lightness, from the swim blue to the walking sage, so no one
 	# opacity makes their blocks equally strong. Each is laid over the card
 	# at the least opacity that lifts it block_step over the card (WCAG
-	# relative luminance), so every sport's block stands out as much as any
-	# other's while its line, heart rate's crimson and W′ balance's violet
-	# stay readable over it (the expects under the rule below).
+	# relative luminance), and never above block_ceiling, the opacity the
+	# neutral grey needs for that step. A dark, saturated colour, as the
+	# swim blue is, gains lightness slowly and hue fast: lifted all the way
+	# to the step it reads as a wall of colour louder than any other
+	# sport's. At the ceiling it stays a little darker than the step, so
+	# its block sits as quietly as the others and its line stands out more.
+	# Every block then stands out about as much as any other while its
+	# line, heart rate's crimson and W′ balance's violet stay readable over
+	# it (the expects under the rule below).
 	block_step : F64
 	block_step = 1.4
 
+	block_ceiling : U8
+	block_ceiling = least_alpha(other_c, 1)
+
 	work_alpha : Color.Rgba -> U8
-	work_alpha = |c| least_alpha(c, 1)
+	work_alpha = |c| {
+		a = least_alpha(c, 1)
+		if (a < block_ceiling) a else block_ceiling
+	}
 
 	# the least opacity from `a` up whose block over the card reaches
 	# block_step, or full when none does
@@ -1100,27 +1112,44 @@ Theme :: [].{
 
 	# every sport's work block, the grey of a sport with no colour among
 	# them, lifts at least block_step over the card and less than 0.03
-	# beyond it, so no sport's block stands out further than another's;
-	# and it stands further from a recovery than the recovery stands from
-	# the card, so the recovery fades back with the plain blocks
-	expect List.all(
-		List.append(sport_palette, other_c),
-		|c| {
-			b = block_seen(c)
-			contrast(b, card) >= block_step and contrast(b, card) < block_step + 0.03 and contrast(b, rest_seen) > contrast(rest_seen, card)
-		},
-	)
+	# beyond it, so no sport's block stands out further than another's,
+	# but for the swim blue alone, which the ceiling holds below the step
+	expect {
+		all = List.append(sport_palette, other_c)
+		capped = List.keep_if(all, |c| least_alpha(c, 1) > block_ceiling)
+		capped == [swim_c]
+			and work_alpha(other_c) == block_ceiling
+			and List.all(
+				all,
+				|c| {
+					k = contrast(block_seen(c), card)
+					if (List.contains(capped, c)) k < block_step else k >= block_step and k < block_step + 0.03
+				},
+			)
+	}
+
+	# the ceiling leaves the cycling, running and rowing blocks at the
+	# opacities the step gives them
+	expect List.map(["Ride", "Run", "Rowing"], |s| work_alpha(sport_color(s))) == [35, 52, 42]
+		and List.all(["Ride", "Run", "Rowing"], |s| work_alpha(sport_color(s)) == least_alpha(sport_color(s), 1))
+
+	# every block stands further from a recovery than the recovery stands
+	# from the card (CIEDE2000, normal vision), so a recovery reads as a gap
+	# between work blocks; and the capped swim block sits no further from
+	# the card than the cycling block does
+	expect List.all(List.append(sport_palette, other_c), |c| delta_e(Normal, block_seen(c), rest_seen) > delta_e(Normal, rest_seen, card))
+		and delta_e(Normal, block_seen(swim_c), card) < delta_e(Normal, block_seen(sport_color("Ride")), card)
 
 	# over its own block, each sport's line keeps sport_contrast, but for
 	# the swim blue, under sport_contrast on the bare card already, which
-	# keeps 2:1; W′ balance's violet keeps sport_contrast over every block;
-	# heart rate's crimson, under sport_contrast even on the plain block,
-	# keeps 2.3:1 over every work block
+	# keeps 2.4:1; W′ balance's violet keeps sport_contrast over every
+	# block; heart rate's crimson, under sport_contrast even on the plain
+	# block, keeps 2.3:1 over every work block
 	expect List.all(
 		List.append(sport_palette, other_c),
 		|c| {
 			b = block_seen(c)
-			line = contrast(c, b) >= sport_contrast or (c == swim_c and contrast(c, card) < sport_contrast and contrast(c, b) >= 2.0)
+			line = contrast(c, b) >= sport_contrast or (c == swim_c and contrast(c, card) < sport_contrast and contrast(c, b) >= 2.4)
 			line and contrast(atl_c, b) >= sport_contrast and contrast(hr_c, b) >= 2.3
 		},
 	)
@@ -1128,9 +1157,9 @@ Theme :: [].{
 
 	# the search finds the least opacity: one step less falls short of the
 	# step, and a colour no opacity lifts far enough is drawn in full; a
-	# work block is its colour at that opacity
-	expect List.all(sport_palette, |c| contrast(over(card, c, U8.to_f32(work_alpha(c) - 1) / 255.0), card) < block_step)
-	expect work_alpha(card) == 255
+	# work block is its colour at the lesser of that and the ceiling
+	expect List.all(sport_palette, |c| contrast(over(card, c, U8.to_f32(least_alpha(c, 1) - 1) / 255.0), card) < block_step)
+	expect least_alpha(card, 1) == 255 and work_alpha(card) == block_ceiling
 	expect List.all(sport_palette, |c| work_block(c) == Color.with_alpha(c, work_alpha(c)))
 
 	# every pair holding a sport colour, against another sport colour or a
