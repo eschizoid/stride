@@ -3,6 +3,8 @@
 ## dispatches on the tag. Keeping parsing pure makes every arg form unit-testable
 ## without a database or a process.
 import Dates
+import core.Bus
+import core.ConfigKeys
 
 Command := [
 	Init,
@@ -46,6 +48,11 @@ Command := [
 	# winner pending, the state a window crashed between apply and report
 	# leaves behind.
 	VizTick({ ack : Bool }),
+
+	## one directive for the window, written as one row of viz_directives with
+	## every value checked here against core.Bus's vocabularies; -1 and "" are
+	## a field not given. `wait` waits a bounded time for the window to close it.
+	VizShow({ view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, family : Str, layers : Str, capture : Str, pane : Str, setting : Str, wait : Bool }),
 	Compare(Str),
 
 	## one Mon-Sun week in one payload (#640); "" is the week holding today
@@ -110,7 +117,9 @@ Command := [
 	##   BadCount(Str) -> a count argument that wasn't a number
 	##   DidYouMean(Str) -> a near miss of one form, named whole (the words
 	##                   after `stride`), reported as a usage error
-	ParseErr : [ShowHelp, UnknownCmd(Str), Usage(Str), BadCount(Str), DidYouMean(Str)]
+	##   BadDirective(Str) -> a `viz show` field the window would refuse, named
+	##                   with its vocabulary, before anything is written
+	ParseErr : [ShowHelp, UnknownCmd(Str), Usage(Str), BadCount(Str), DidYouMean(Str), BadDirective(Str)]
 
 	## Output-format flags (#162), pulled out of argv before command parsing:
 	## `--json` / `--human` in ANY position, last one wins, and `--` ends flag
@@ -226,6 +235,9 @@ Command := [
 			["viz"] => Ok(VizCaps)
 			["viz", "tick"] => Ok(VizTick({ ack: True }))
 			["viz", "tick", "--no-ack"] => Ok(VizTick({ ack: False }))
+			# `--wait` reads the same before the fields as among them
+			["viz", "show", "--wait", .. as rest] => show_args(List.prepend(rest, "--wait"))
+			["viz", "show", .. as rest] => show_args(rest)
 			["pz"] => Ok(Zones)
 			# a bare asc/desc is a sort on the latest anchor, not a date named "desc"
 			["progress"] => Ok(Progress("", Asc))
@@ -570,6 +582,13 @@ Command := [
 		## core.Bus statements the window polls with; it consumes and marks rows,
 		## so it writes
 		writes("viz tick", [opt("--no-ack")], "viz-tick.json"),
+
+		## one directive row, every value checked before the write: a field
+		## outside its vocabulary is bad_directive, a view the window did not
+		## publish too, and a database no window has published to is
+		## no_viz_capabilities. Each field is optional and may come in any
+		## order; the examples name each field once.
+		errs(writes("viz show", List.append(List.map(show_examples, |e| opt_ex("<${e.field}=value>", "${e.field}=${e.example}")), opt("--wait")), "viz-show.json"), ["bad_directive", "no_viz_capabilities"]),
 		errs(reads("zones", [], "zones.json"), ["no_power_data", "no_threshold"]),
 
 		## per-exercise progression + monthly tonnage with coverage (#522);
@@ -684,6 +703,107 @@ Command := [
 			[w, .. as rest] if !(Str.starts_with(w, "--")) and w != "" => place_walk(rest, List.append(name, w), pick)
 			_ => Err(Usage(place_usage))
 		}
+
+	## `viz show`'s fields in the order the command table publishes them, each
+	## with a value its check accepts. They are the columns of viz_directives a
+	## coach may set; `short` is left out, since the window refuses any value.
+	show_examples : List({ field : Str, example : Str })
+	show_examples = [
+		{ field: "view", example: "0" },
+		{ field: "range", example: "30" },
+		{ field: "cursor_day", example: "2099-01-01" },
+		{ field: "trace_day", example: "2099-01-01" },
+		{ field: "ghost_day", example: "none" },
+		{ field: "trace_id", example: "1" },
+		{ field: "ghost_id", example: "2" },
+		{ field: "family", example: "Ride" },
+		{ field: "layers", example: "blocks" },
+		{ field: "capture", example: "png" },
+		{ field: "pane", example: "coach" },
+		{ field: "setting", example: "units" },
+	]
+
+	show_fields : List(Str)
+	show_fields = List.map(show_examples, |e| e.field)
+
+	show_usage : Str
+	show_usage = "viz show <field=value>... [--wait] — each of ${Str.join_with(show_fields, ", ")} at most once, e.g. `stride viz show view=2 trace_id=1234`"
+
+	## `viz show`'s words: field=value pairs in any order and `--wait`. More
+	## words than there are fields and the flag is an arity error; any other
+	## word the window would refuse is BadDirective, named with its vocabulary.
+	show_args : List(Str) -> Try(Command, ParseErr)
+	show_args = |words|
+		if (List.len(words) > List.len(show_fields) + 1) Err(Usage(show_usage))
+		else {
+			empty = { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, family: "", layers: "", capture: "", pane: "", setting: "", wait: Bool.False }
+			walked = List.fold_try(words, { d: empty, seen: [] }, |acc, w| show_word(acc, w))
+			match walked {
+				Err(why) => Err(BadDirective(why))
+				Ok(acc) =>
+					if (List.is_empty(acc.seen)) Err(BadDirective("a request names at least one field: ${Str.join_with(show_fields, "=, ")}="))
+					else Ok(VizShow(acc.d))
+			}
+		}
+
+	show_word = |acc, w|
+		if w == "--wait" {
+			if (acc.d.wait) Err("--wait given twice") else Ok({ ..acc, d: { ..acc.d, wait: Bool.True } })
+		} else
+			match Str.split_first(w, "=") {
+				Err(_) => Err("'${w}' is not field=value; the fields are ${Str.join_with(show_fields, ", ")}")
+				Ok({ before: k, after: v }) =>
+					if (!(List.contains(show_fields, k))) Err("unknown field '${k}'; the fields are ${Str.join_with(show_fields, ", ")}")
+					else if (List.contains(acc.seen, k)) Err("${k} given twice")
+					else if (v == "") Err("${k}= names no value")
+					else {
+						d = show_field(acc.d, k, v)?
+						Ok({ d, seen: List.append(acc.seen, k) })
+					}
+			}
+
+	## one field's value, checked by the rule the window applies to it: core.Bus
+	## for the vocabularies, a canonical date for a day, a positive whole number
+	## for an id, and for a setting the keys the settings view shows
+	show_field = |d, k, v| {
+		int = |what| match Dates.arg_i64(v) {
+			Ok(n) if n >= 0 => Ok(n)
+			_ => Err("${k} ${v} is not ${what}")
+		}
+		day = if (Dates.is_canonical_date(v)) Ok(v) else Err("${k} ${v} is not a YYYY-MM-DD date")
+		vocab = |why| if (why == "") Ok(v) else Err(why)
+		if (k == "view") Ok({ ..d, view: int("a view id")? })
+		else if k == "range" {
+			r = int("30, 60 or 90")?
+			_ = vocab(Bus.range_refusal(r))?
+			Ok({ ..d, range: r })
+		} else if (k == "cursor_day") Ok({ ..d, cursor_day: day? })
+		else if (k == "trace_day") Ok({ ..d, trace_day: day? })
+		else if (k == "ghost_day") Ok({ ..d, ghost_day: if (v == "none") v else day? })
+		else if (k == "trace_id") Ok({ ..d, trace_id: int("an activity id")? })
+		else if (k == "ghost_id") Ok({ ..d, ghost_id: int("an activity id")? })
+		else if (k == "family") Ok({ ..d, family: vocab(Bus.family_refusal(v))? })
+		else if (k == "layers") Ok({ ..d, layers: vocab(Bus.layers_refusal(v))? })
+		else if (k == "capture") Ok({ ..d, capture: vocab(Bus.capture_refusal(v))? })
+		else if (k == "pane") Ok({ ..d, pane: vocab(Bus.pane_refusal(v))? })
+		else Ok({ ..d, setting: vocab(setting_refusal(v))? })
+	}
+
+	## A directive's setting as the settings view judges it: a key it shows
+	## (ConfigKeys' settable keys, a per-sport zone key, or `strava`) selects
+	## that row, and `key=value` writes through `stride config set`, which the
+	## Strava connection refuses. No credential is a key the view shows.
+	setting_refusal : Str -> Str
+	setting_refusal = |s| {
+		shown = |k| ConfigKeys.kind_of(k).is_ok()
+		match Str.split_first(s, "=") {
+			Ok({ before: k, after: _ }) =>
+				if (k == "strava") "setting strava is read only: run stride auth in a terminal"
+				else if (shown(k)) ""
+				else "setting ${k} is not one the settings view writes"
+			Err(_) => if (s == "strava" or shown(s)) "" else "setting ${s} is not one the settings view shows"
+		}
+	}
 
 	count : Str, (U64 -> Command) -> Try(Command, ParseErr)
 	count = |s, f|
@@ -1126,6 +1246,52 @@ expect match Command.parse(["viz", "tick", "--ack"]) {
 }
 expect match Command.parse(["viz", "extra"]) {
 	Err(_) => True
+	_ => False
+}
+# viz show: each field read into its own slot, in any order, the rest unset
+expect match Command.parse(["viz", "show", "trace_id=20355183143", "view=2"]) {
+	Ok(VizShow(d)) => d.view == 2 and d.trace_id == 20355183143 and d.range == -1 and d.ghost_id == -1 and d.cursor_day == "" and d.setting == "" and !d.wait
+	_ => False
+}
+expect match Command.parse(["viz", "show", "range=60", "cursor_day=2026-12-01", "trace_day=2026-11-30", "ghost_day=none", "ghost_id=7", "--wait"]) {
+	Ok(VizShow(d)) => d.range == 60 and d.cursor_day == "2026-12-01" and d.trace_day == "2026-11-30" and d.ghost_day == "none" and d.ghost_id == 7 and d.wait
+	_ => False
+}
+expect match Command.parse(["viz", "show", "family=pace:Run@treadmill", "layers=blocks,heart_rate", "capture=webm_start", "pane=coach", "setting=units=imperial"]) {
+	Ok(VizShow(d)) => d.family == "pace:Run@treadmill" and d.layers == "blocks,heart_rate" and d.capture == "webm_start" and d.pane == "coach" and d.setting == "units=imperial"
+	_ => False
+}
+# an id past 2^53 is kept exactly, and the examples the table publishes parse
+expect match Command.parse(["viz", "show", "trace_id=9007199254740993"]) {
+	Ok(VizShow(d)) => d.trace_id == 9007199254740993
+	_ => False
+}
+expect Command.parse(List.concat(["viz", "show"], List.map(Command.show_examples, |e| "${e.field}=${e.example}"))).is_ok()
+# a setting the view shows selects or writes, an empty value removes, and
+# strava selects but never writes
+expect List.all(["setting=units", "setting=units=", "setting=hr_z2_max_ride=150", "setting=strava", "setting=coach_agent=codex"], |w| Command.parse(["viz", "show", w]).is_ok())
+# every refusal is BadDirective, named with what the window would say
+expect {
+	refused = |words, want|
+		match Command.parse(List.concat(["viz", "show"], words)) {
+			Err(BadDirective(why)) => why == want
+			_ => False
+		}
+	refused(["view=two"], "view two is not a view id") and refused(["view=-3"], "view -3 is not a view id")
+		and refused(["range=45"], "range 45 not 30/60/90") and refused(["range=x"], "range x is not 30, 60 or 90")
+		and refused(["cursor_day=2026-02-30"], "cursor_day 2026-02-30 is not a YYYY-MM-DD date") and refused(["trace_day=today"], "trace_day today is not a YYYY-MM-DD date") and refused(["ghost_day=None"], "ghost_day None is not a YYYY-MM-DD date")
+		and refused(["trace_id=1.5"], "trace_id 1.5 is not an activity id") and refused(["ghost_id=-1"], "ghost_id -1 is not an activity id")
+		and refused(["family=Bike"], "family Bike not a sport family or pace:<sport>") and refused(["layers=heart_rate,w_prime_balance"], "layers heart_rate,w_prime_balance not a comma list of blocks/heart_rate/w_prime_balance with at most one of heart_rate and w_prime_balance, or none")
+		and refused(["capture=gif"], "capture gif not png/webm_start/webm_stop") and refused(["pane=Coach"], "pane Coach not coach or views")
+		and refused(["setting=strava_client_secret=x"], "setting strava_client_secret is not one the settings view writes") and refused(["setting=strava=on"], "setting strava is read only: run stride auth in a terminal") and refused(["setting=nope"], "setting nope is not one the settings view shows")
+		and refused(["short=1"], "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting")
+		and refused(["view=1", "view=2"], "view given twice") and refused(["view=1", "--wait", "--wait"], "--wait given twice") and refused(["view="], "view= names no value")
+		and refused(["x"], "'x' is not field=value; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting")
+		and refused([], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=") and refused(["--wait"], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=")
+}
+# more words than the fields and the flag is an arity error
+expect match Command.parse(List.concat(["viz", "show"], List.repeat("x", 14))) {
+	Err(Usage(u)) => Str.starts_with(u, "viz show <field=value>")
 	_ => False
 }
 expect match Command.parse(["pz"]) {

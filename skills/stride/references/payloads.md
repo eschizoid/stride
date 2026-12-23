@@ -54,3 +54,4 @@ exist; the schema is the authority.
 | `stride import` | `{imported, skipped}`, counts of archive rows |
 | `stride weather place <name>` | `{query, matches, picked, place, lat, lon, timezone}`, match `{name, region, country, lat, lon, timezone}`; `--pick N` chooses another match |
 | `stride config get <key>` | `{key, value}`; `stride config unset <key>` returns `{key, removed}` |
+| `stride viz show <field=value>... [--wait]` | `{id, status, error, result, waited, wait_seconds, window_live, view, view_name, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting}`: the request written, each field as given (-1 or empty when not); `status` is `pending` until the window answers, which `--wait` waits for while `window_live` |

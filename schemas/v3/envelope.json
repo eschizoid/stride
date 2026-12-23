@@ -30,6 +30,7 @@
             "activity_required",
             "bad_count",
             "bad_date",
+            "bad_directive",
             "bad_id",
             "bad_json",
             "bad_metric",

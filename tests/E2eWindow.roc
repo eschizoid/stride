@@ -1,5 +1,5 @@
 # Offline checks of the forecast and of what the window and the engine share:
-# capabilities, the tick, cross-surface agreement and zone reads.
+# capabilities, the tick, the show command, cross-surface agreement and zone reads.
 
 import E2eKit exposing [Ctx, check!, fixture_tz, int_seq, need, sfloat, sh!, sql!, str_to_i64, stride!, stride_human!, strjq!, validate_schema!]
 
@@ -605,12 +605,13 @@ E2eWindow :: [].{
 	b_viz_caps! = |ctx| {
 		check!("viz before any window publish answers no_viz_capabilities", strjq!(ctx, ["viz"], ".error.code") == "no_viz_capabilities")?
 		# the payload's flagship guarantee is published == enforced. The range is
-		# spelled three times: published (caps_fields) and refused (refusals_for)
-		# in src/viz/Directive.roc, and applied by the two directive.range arms in
-		# src/viz/UpdateBoard.roc and src/viz/UpdateCurve.roc. This compares the
-		# number sets across the three, so widening or narrowing any one alone
-		# fails here by name.
-		range_parity = Str.trim(sh!("caps=$(grep 'name: \"range\"' src/viz/Directive.roc | grep -oE '[0-9]+' | LC_ALL=C sort -n | tr '\\n' ' '); enf=$(grep 'not 30/60/90' src/viz/Directive.roc | grep -oE 'dv.range != [0-9]+' | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); appb=$(grep -oE 'directive.range == [0-9]+' src/viz/UpdateBoard.roc | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); appc=$(grep -oE 'directive.range == [0-9]+' src/viz/UpdateCurve.roc | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); if [ -n \"$caps\" ] && [ -n \"$enf\" ] && [ -n \"$appb\" ] && [ -n \"$appc\" ] && [ \"$caps\" = \"$enf\" ] && [ \"$caps\" = \"$appb\" ] && [ \"$caps\" = \"$appc\" ]; then echo same; else echo \"caps=$caps enf=$enf board=$appb curve=$appc\"; fi"))
+		# spelled four times: published (caps_fields) and refused (refusals_for)
+		# in src/viz/Directive.roc, applied by the two directive.range arms in
+		# src/viz/UpdateBoard.roc and src/viz/UpdateCurve.roc, and refused
+		# before the write by `stride viz show` through core.Bus.range_days. This
+		# compares the number sets across the four, so widening or narrowing any
+		# one alone fails here by name.
+		range_parity = Str.trim(sh!("caps=$(grep 'name: \"range\"' src/viz/Directive.roc | grep -oE '[0-9]+' | LC_ALL=C sort -n | tr '\\n' ' '); enf=$(grep 'not 30/60/90' src/viz/Directive.roc | grep -oE 'dv.range != [0-9]+' | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); appb=$(grep -oE 'directive.range == [0-9]+' src/viz/UpdateBoard.roc | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); appc=$(grep -oE 'directive.range == [0-9]+' src/viz/UpdateCurve.roc | grep -oE '[0-9]+$' | LC_ALL=C sort -nu | tr '\\n' ' '); bus=$(grep -F 'range_days = [' src/core/Bus.roc | grep -oE '[0-9]+' | LC_ALL=C sort -nu | tr '\\n' ' '); if [ -n \"$caps\" ] && [ -n \"$enf\" ] && [ -n \"$appb\" ] && [ -n \"$appc\" ] && [ \"$caps\" = \"$enf\" ] && [ \"$caps\" = \"$appb\" ] && [ \"$caps\" = \"$appc\" ] && [ \"$caps\" = \"$bus\" ]; then echo same; else echo \"caps=$caps enf=$enf board=$appb curve=$appc bus=$bus\"; fi"))
 		check!("the published range set equals the enforced range set (${range_parity})", range_parity == "same")?
 		_ = sql!(ctx.db, "CREATE TABLE IF NOT EXISTS viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
 		_ = sql!(ctx.db, "CREATE TABLE IF NOT EXISTS viz_views (id INTEGER PRIMARY KEY, name TEXT NOT NULL);")
@@ -934,6 +935,70 @@ E2eWindow :: [].{
 		_ = sql!(ctx.db, "DROP TRIGGER racer;")
 		check!("viz tick payload conforms to its schema", Str.is_empty(Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz tick | jq '.data' | jq -r --slurpfile schema schemas/v3/viz-tick.json -f tools/validate.jq"))))?
 		_ = sql!(ctx.db, "DROP TABLE viz_directives; DROP TABLE viz_focus;")
+		Ok({})
+	}
+
+	# `stride viz show` writes one directive row with every value bound, and
+	# refuses before the write anything the window would refuse: a database no
+	# window has published to, a view it did not publish, and any value
+	# outside its field's vocabulary. `--wait` reads the row until the window
+	# closes it, here closed by `stride viz tick`, the window's own cycle run
+	# headless; with no live window it answers at once, and with a live one
+	# that never answers it gives up after its published wait.
+	b_viz_show! : Ctx => Try({}, _)
+	b_viz_show! = |ctx| {
+		_ = sql!(ctx.db, "DROP TABLE IF EXISTS viz_directives; DROP TABLE IF EXISTS viz_focus; DROP TABLE IF EXISTS viz_capabilities; DROP TABLE IF EXISTS viz_views; DROP TABLE IF EXISTS viz_fields;")
+		exit_of! = |args| Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' ${args} >/dev/null 2>&1; echo $?"))
+		rows! = |{}| Str.trim(sql!(ctx.db, "SELECT count(*) FROM viz_directives;"))
+		check!("viz show before any window publish answers no_viz_capabilities", strjq!(ctx, ["viz", "show", "view=0"], ".error.code") == "no_viz_capabilities")?
+		check!("...exits 1 and writes nothing, not even the bus tables", exit_of!("viz show view=0") == "1" and Str.trim(sql!(ctx.db, "SELECT count(*) FROM sqlite_master WHERE name = 'viz_directives';")) == "0")?
+		_ = sql!(ctx.db, "CREATE TABLE viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE viz_views (id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE viz_fields (field TEXT PRIMARY KEY, kind TEXT NOT NULL, accepts TEXT NOT NULL); INSERT INTO viz_capabilities (key, value) VALUES ('protocol','1'),('staleness_seconds','600'),('focus_staleness_seconds','90'),('published_at',datetime('now')); INSERT INTO viz_views (id, name) VALUES (0,'form-board'),(1,'power'),(2,'session-trace'),(15,'settings');")
+		# every field the command takes, written as one row and read back column by column
+		shown = stride!(ctx.bin, ctx.home, ["viz", "show", "view=2", "trace_id=20355183143", "range=60", "cursor_day=2026-12-01", "ghost_day=none", "family=pace:Run@treadmill", "layers=blocks,heart_rate", "capture=png", "pane=coach", "setting=units=imperial"])
+		id = Str.trim(sh!("printf '%s' '${shown}' | jq -r '.data.id'"))
+		check!("viz show answers the row's id, pending, with no window live and no wait (${shown})", Str.trim(sh!("printf '%s' '${shown}' | jq -r '.data | [.status, .waited, .window_live, .view_name, .trace_id] | map(tostring) | join(\"/\")'")) == "pending/false/false/session-trace/20355183143")?
+		row = Str.trim(sql!(ctx.db, "SELECT view || '|' || trace_id || '|' || range || '|' || cursor_day || '|' || ghost_day || '|' || family || '|' || layers || '|' || capture || '|' || pane || '|' || setting || '|' || (trace_day IS NULL) || (ghost_id IS NULL) || (short IS NULL) || '|' || status || '|' || consumed FROM viz_directives WHERE id = ${id};"))
+		check!("...and the row holds every value exactly, NULL in each field not given (${row})", row == "2|20355183143|60|2026-12-01|none|pace:Run@treadmill|blocks,heart_rate|png|coach|units=imperial|111|pending|0")?
+		check!("...its columns all there: the command migrated the bus before it wrote", Str.contains(sql!(ctx.db, "SELECT group_concat(name, ' ') FROM pragma_table_info('viz_directives');"), "setting"))?
+		check!("the viz show payload conforms to its schema", validate_schema!(ctx, "viz show view=1", "viz-show") == "")?
+		# refusals: each is bad_directive, exit 1, and no row
+		before = rows!({})
+		refusals = [
+			("view=7", "view 7 unknown: the window publishes 0 form-board, 1 power, 2 session-trace, 15 settings; nothing was written"),
+			("range=45", "range 45 not 30/60/90; nothing was written"),
+			("cursor_day=2026-02-30", "cursor_day 2026-02-30 is not a YYYY-MM-DD date; nothing was written"),
+			("trace_id=abc", "trace_id abc is not an activity id; nothing was written"),
+			("family=Bike", "family Bike not a sport family or pace:<sport>; nothing was written"),
+			("capture=gif", "capture gif not png/webm_start/webm_stop; nothing was written"),
+			("pane=Coach", "pane Coach not coach or views; nothing was written"),
+			("setting=strava_refresh_token=x", "setting strava_refresh_token is not one the settings view writes; nothing was written"),
+			("short=1", "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting; nothing was written"),
+		]
+		wrong = List.join(List.map_try!(refusals, |(word, want)| Ok(if (strjq!(ctx, ["viz", "show", word], ".error.code + \"|\" + .error.message") == "bad_directive|${want}") [] else [word]))?)
+		check!("viz show refuses each value the window would refuse, by name (wrong: ${Str.join_with(wrong, " ")})", List.is_empty(wrong))?
+		check!("...each refusal exits 1 and writes no row", exit_of!("viz show range=45") == "1" and exit_of!("viz show view=7") == "1" and rows!({}) == before)?
+		# --wait with no live window answers at once rather than waiting
+		nowin = strjq!(ctx, ["viz", "show", "view=1", "--wait"], ".data | [.status, .waited, .window_live] | map(tostring) | join(\"/\")")
+		check!("viz show --wait with no live window answers at once, pending (${nowin})", nowin == "pending/false/false")?
+		check!("...and says so in its one line", Str.contains(stride_human!(ctx.bin, ctx.home, ["viz", "show", "view=1", "--wait"]), "written; no window is open, so it waits up to 600 seconds for one to start"))?
+		# --wait with a live window: the window's cycle, run by viz tick, closes the row while the command reads it
+		_ = sql!(ctx.db, "UPDATE viz_directives SET consumed = 1, status = 'superseded' WHERE consumed = 0; INSERT OR REPLACE INTO viz_focus (id, updated_at, view, range) VALUES (1, datetime('now'), 0, 30);")
+		waited = Str.trim(sh!("( sleep 1; HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz tick >/dev/null 2>&1 ) & HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz show view=1 range=90 --wait | jq -r '.data | [.status, .waited, .window_live, .error] | map(tostring) | join(\"/\")'; wait"))
+		check!("viz show --wait with a live window reads the row until the window closes it (${waited})", waited == "applied/true/true/")?
+		_ = sql!(ctx.db, "UPDATE viz_directives SET consumed = 1, status = 'superseded' WHERE consumed = 0;")
+		waited_human = Str.trim(sh!("( sleep 1; HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz tick >/dev/null 2>&1 ) & HOME='${ctx.home}' STRIDE_FORMAT=human '${ctx.bin}' viz show view=1 capture=webm_stop --wait; wait"))
+		check!("...and its one line names the window's verdict and refusal (${waited_human})", Str.ends_with(waited_human, " applied_partial: capture webm_stop refused: the headless tick has no window to capture") and Str.starts_with(waited_human, "request "))?
+		# a live window that never answers: the wait is bounded by what the payload publishes
+		_ = sql!(ctx.db, "UPDATE viz_directives SET consumed = 1, status = 'superseded' WHERE consumed = 0; INSERT OR REPLACE INTO viz_focus (id, updated_at, view, range) VALUES (1, datetime('now'), 0, 30);")
+		bounded = Str.trim(sh!("s=$(date +%s); out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz show view=0 --wait | jq -r '.data | [.status, .waited, .wait_seconds] | map(tostring) | join(\"/\")'); e=$(date +%s); echo \"$out/$((e - s))\""))
+		check!(
+			"viz show --wait gives up pending after its published wait when the window never answers (${bounded})",
+			match Str.split_on(bounded, "/") {
+				["pending", "true", "10", secs] => str_to_i64(secs) >= 9 and str_to_i64(secs) <= 20
+				_ => Bool.False
+			},
+		)?
+		_ = sql!(ctx.db, "DROP TABLE viz_directives; DROP TABLE viz_focus; DROP TABLE viz_capabilities; DROP TABLE viz_views; DROP TABLE viz_fields;")
 		Ok({})
 	}
 
