@@ -535,9 +535,10 @@ Chart :: [].{
 		# the crosshair on the day in focus
 		Cursor({ x : F32, y0 : F32, y1 : F32 }),
 		# the spans a detector found behind a trace of a sport: a work
-		# interval in the sport's colour at Theme.work_alpha, which makes
-		# every sport's block equally strong; any other block, a recovery,
-		# a warm-up or a cool-down, in the neutral ink at a_block
+		# interval in the sport's colour at Theme.work_alpha, so every
+		# sport's block stands out about as much as any other's; any other
+		# block, a recovery, a warm-up or a cool-down, in the neutral ink at
+		# a_block
 		Blocks({ spans : List({ box : Labels.Rect, kind : [Work, Rest, Other] }), sport : Str }),
 		# another session drawn under the one shown, on the same scale:
 		# straight, in the neutral ink at the ghost opacity, never a colour
