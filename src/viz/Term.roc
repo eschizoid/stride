@@ -260,6 +260,15 @@ Term :: [].{
 			other => other
 		}
 
+	# whether the panel shows a live terminal's live screen, the cells the
+	# program draws, rather than rows of its history
+	on_live_screen : Link -> Bool
+	on_live_screen = |link|
+		match link {
+			Live(l) => l.scroll == Bottom and TermGrid.back(l.grid) == 0
+			_ => Bool.False
+		}
+
 	# the terminal back on its live screen, as a key sent to the program
 	# brings it
 	to_bottom : Link -> Link
@@ -918,6 +927,19 @@ expect {
 		and scroll(Term.scrolled(Term.drawn({ ..g, top: 30 }, Bool.False), 5)) == From(35) and scroll(Term.scrolled(Term.drawn({ ..g, top: 30 }, Bool.False), 10)) == Bottom
 		and scroll(Term.scrolled(Term.drawn({ ..g, total: 10, top: 0 }, Bool.False), -3)) == Bottom
 		and scroll(Term.to_bottom(Term.scrolled(live, -3))) == Bottom and Term.scrolled(Idle, -3) == Idle
+}
+
+# The panel shows the live screen while it follows the bottom and the
+# screen it holds is the live one: not once it scrolls back, not while the
+# screen it still holds is history on the way back to the bottom, and not
+# before the terminal is live
+expect {
+	g = { ..TermGrid.empty, cols: 2, rows: 10, gen: 5, total: 50, top: 40 }
+	live = Term.drawn(g, Bool.False)
+	Term.on_live_screen(live) and !(Term.on_live_screen(Term.scrolled(live, -3)))
+		and !(Term.on_live_screen(Term.drawn({ ..g, top: 30 }, Bool.False)))
+		and Term.on_live_screen(Term.drawn({ ..g, total: 10, top: 0 }, Bool.False))
+		and !(Term.on_live_screen(Idle)) and !(Term.on_live_screen(Starting))
 }
 
 # A want asks for the rows the panel shows: past the screen's generation

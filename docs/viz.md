@@ -1162,32 +1162,67 @@ queued behind it, but a paste whose opening bracket went out is still
 closed, so the program does not read later keys as pasted; the header's
 chip says `a paste was cut short` or `typing was lost` and why until
 input lands again, and `nothing pasted` and why when the clipboard holds
-no text. A launcher may name `--paste-file=<path>` third, a file under
+no text. Past its two directories a launcher may name two test seams, and
+no packaged launcher passes either: `--paste-file=<path>`, a file under
 the launch directory whose text, read at launch, paste sends in place of
-the clipboard, so a test pastes without touching the system's clipboard; no packaged launcher
-passes it. roc-ray passes on only the text an input method commits:
-composed input arrives, but what is being composed is not shown while it
-is typed.
+the clipboard, so a test pastes without touching the system's clipboard;
+and `--pointer=<script>`, which puts the pointer over a cell of the
+coach's grid on the host cycles it names, with the left button held or
+the wheel turned there (`UpdateCoach.pointer_script_of`), so a test
+clicks and scrolls without a mouse. roc-ray passes on only the text an
+input method commits: composed input arrives, but what is being composed
+is not shown while it is typed.
 
 The helper keeps the terminal's history, at least `scrollback_lines` rows
 above the screen (`term/src/protocol.zig`), and the panel scrolls back through
 it. The mouse wheel over the grid, whichever side has the keyboard, moves
 it three rows a notch, and Shift+Page Up and Shift+Page Down a screen at a
 time while the coach has the keyboard; the rows shown stay on the text
-being read while new output arrives, and any key or paste sent to the
-program brings the live screen back, as Shift+Page Down or the wheel does
-on reaching it. A thin scrollbar in the gutter right of the grid shows
-where the rows shown sit in the history once any row has scrolled off,
-and the hint line says how far back the panel is and how to return. The
-wheel goes where a terminal sends it (`TermKeys.wheel`): a program that
+being read while new output arrives, and any key, paste or click sent to
+the program brings the live screen back, as Shift+Page Down or the wheel
+does on reaching it. A thin scrollbar in the gutter right of the grid
+shows where the rows shown sit in the history once any row has scrolled
+off, and the hint line says how far back the panel is and how to return.
+The wheel goes where a terminal sends it (`TermKeys.wheel`): a program that
 asked for mouse reports hears it as wheel presses at the cell under the
 pointer, in SGR's form or X10's; a full-screen program on the alternate
 screen, which keeps no history, hears it as three up or down arrows a
-notch unless it turned alternate scroll (mode 1007) off; and there the
-hint line says the wheel goes to the program and Shift+Page Up and Page
-Down go to it too. The window asks the helper for the rows it shows
-(a want names the scrollback row), and the helper reads them without moving
-its live screen.
+notch unless it turned alternate scroll (mode 1007) off, and the hint line
+then says the wheel goes to the program and Shift+Page Up and Page Down go
+to it too. A notch is one unit of the wheel's delta, the step a mouse
+wheel's click reports and the unit a trackpad reports fractions of. The
+window reads the wheel once a frame as the sum of every scroll event since
+the frame before, and the whole sum counts (`TermKeys.spin`): a fast turn
+brings several notches in one frame, the fraction short of a notch waits
+for the next, and a turn the other way or the pointer leaving the panel
+drops it. One frame takes at most the notches whose three rows fill the
+panel's screen, so no frame moves the history more than a screen and a
+flick sends a program no more than a screen's worth of reports; past
+that, the rest of the turn is dropped. Each report is one notch, as a
+terminal that does not amplify the wheel sends it; how far a report moves
+is the program's choice (Claude Code moves a few lines a report, times its
+own `CLAUDE_CODE_SCROLL_SPEED`, and speeds up on a fast spin). The window
+asks the helper for the rows it shows (a want names the scrollback row),
+and the helper reads them without moving its live screen.
+
+A left click on the grid goes to a program that asked for mouse reports,
+whichever side has the keyboard (`TermKeys.click`): the press at the cell
+under the pointer and the release where the pointer is when the button
+comes up, at the nearest cell if it has left the grid, so the program never
+holds a button that was let go; SGR's form ends a release with `m`, X10's
+writes it as button 3. A click that gives the coach the keyboard reaches
+the program in the same frame, so a button the program draws works on the
+first click, and the hint line says the mouse goes to the program while it
+has asked for reports. Nothing goes for a press on the header, the hint
+line, the padding or the divider, while the program has asked for no
+reports, or while the panel shows rows of the history, whose cells are not
+the ones the program drew there; nor for the release of such a press.
+Motion with the button held, which modes 1002 and 1003 ask for and a drag
+that selects text in Claude Code needs, is not sent: the helper's modes
+byte carries the four mouse modes (9, 1000, 1002, 1003) as one bit, which
+cannot tell a program that wants motion from one in mode 1000, which reads
+none. For the same reason a program in mode 9, which asks for presses
+alone, hears the releases too. The right and middle buttons send nothing.
 
 The window keeps whether the panel is open and where the split is in its
 own table, `viz_state` (keys `coach_open` and `coach_split`), written in one

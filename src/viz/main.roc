@@ -253,7 +253,7 @@ init! = App.init_for_args(
 		# the boot builds every face the window draws in, so a face that does
 		# not decode stops the window here, naming it, before the first frame
 		match Load.load_model!({ io, dir: stride_dir_of(args) }, launch_dir_of(args), 90, "", Bool.True) {
-			Ok(m) => Ok({ ..m, still, coach: { ..m.coach, typing: { ..m.coach.typing, paste_from: UpdateCoach.paste_from!(io, args) } } })
+			Ok(m) => Ok({ ..m, still, coach: { ..m.coach, typing: { ..m.coach.typing, paste_from: UpdateCoach.paste_from!(io, args), script: UpdateCoach.pointer_script_of(args) } } })
 			Err(FaceUnreadable(name)) => {
 				_ = io.stderr().line!(Glyphs.unreadable(name))
 				Err(Exit(1))
@@ -1322,7 +1322,7 @@ update! = |model0, program_input, io| {
 		}
 		health2 = if (model.health.due and model.stride_dir == "") Unread("the window was started without a stride directory") else model.health.read
 		now_ms = program_input.time.simulation_nanos // 1_000_000
-		{ coach_size, coach_starts, typing_on, typed, coach_read, coach2, sending, typing2 } = UpdateCoach.step!({ model, model0, d0, io, panel_on, dragging, lay, raw, now_ms })
+		{ coach_size, coach_starts, typing_on, typed, coach_read, coach2, sending, typing2 } = UpdateCoach.step!({ model, model0, d0, io, panel_on, dragging, lay, raw, now_ms, cycle: program_input.time.cycle_count })
 		_ = if coach_starts {
 			accc = { io, dir: model.stride_dir }
 			cwdc = model.cwd

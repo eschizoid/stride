@@ -395,6 +395,20 @@ TermKeys :: [].{
 	# or down arrow. Anywhere else the wheel moves the panel through the
 	# terminal's history, `notch_rows` rows a notch, and the program hears
 	# nothing.
+	#
+	# A notch is one unit of the wheel's delta: the step a mouse wheel's
+	# click reports, and the unit a trackpad reports fractions of. The
+	# window reads the wheel once a frame, as the sum of every scroll event
+	# since the frame before, so the whole of that sum counts and a fast
+	# turn brings several notches in one frame (`spin`). The fraction short
+	# of a whole notch waits for the next frame, so a slow trackpad drag
+	# moves a notch each time its fractions add up to one; a turn the other
+	# way drops what was waiting, and so does the pointer leaving the panel,
+	# so no notch lands from a movement the athlete has undone. Each report
+	# is one notch, as a terminal that does not amplify the wheel sends it;
+	# how far a report moves is the program's to decide (Claude Code moves
+	# a few lines a report, times its own scroll speed, and speeds up on a
+	# fast spin).
 	Wheel : [History(I64), Send(List(U8))]
 
 	# the rows a wheel notch moves, as most terminals move them
@@ -410,7 +424,7 @@ TermKeys :: [].{
 		if notches == 0 {
 			History(0)
 		} else if g.modes.mouse {
-			Send(List.join(List.repeat(wheel_report(up, g.modes.sgr, at), n)))
+			Send(List.join(List.repeat(report(if (up) 64 else 65, Bool.False, g.modes.sgr, at), n)))
 		} else if g.alternate {
 			if (g.modes.alt_scroll) Send(List.join(List.repeat((named(if (up) KeyUp else KeyDown, none, g.modes, Bool.False)) ?? [], n * notch_rows))) else History(0)
 		} else {
@@ -418,19 +432,101 @@ TermKeys :: [].{
 		}
 	}
 
-	# One wheel press as a mouse report: button 64 up and 65 down, at the
-	# cell's column and row. SGR writes the numbers in decimal; X10 writes
-	# each as one byte past 32, so it reaches column and row 223 at most.
-	wheel_report : Bool, Bool, { col : U64, row : U64 } -> List(U8)
-	wheel_report = |up, sgr, at| {
-		button = if (up) 64 else 65
+	# The whole notches a frame's wheel brings, positive toward the user
+	# (down), and the fraction it leaves for the next frame: `rest` is what
+	# the frame before left, `wheel_y` this frame's delta as the window
+	# reads it (positive away from the user), and `cap` the most notches one
+	# frame takes. A sum within a thousandth of a whole notch is that notch,
+	# so fractions that add up to one in floating point make one. A turn
+	# past the cap moves the cap and leaves nothing waiting, so the panel
+	# stops when the hand does.
+	spin : F32, F32, U64 -> { notches : I64, rest : F32 }
+	spin = |rest, wheel_y, cap| {
+		d = 0.0 - wheel_y
+		kept = if ((rest > 0.0 and d < 0.0) or (rest < 0.0 and d > 0.0)) 0.0 else rest
+		total = kept + d
+		near = (F32.round_to_i64_try(total)) ?? 0
+		whole = if ((total - I64.to_f32(near)).abs() < 0.001) near else (F32.to_i64_try(total)) ?? 0
+		lim = U64.to_i64_wrap(cap)
+		left = total - I64.to_f32(whole)
+		if (whole > lim) { notches: lim, rest: 0.0 }
+		else if (whole < 0 - lim) { notches: 0 - lim, rest: 0.0 }
+		else { notches: whole, rest: if (left.abs() < 0.001) 0.0 else left }
+	}
+
+	# The most notches one frame takes over a screen of `rows`: the notches
+	# whose `notch_rows` fill the screen, and at least one. No frame moves
+	# the history more than a screen, which the eye follows from one frame
+	# to the next, and a flick sends a program no more reports in a frame
+	# than a screen's worth of rows at a terminal's usual three a notch.
+	spin_cap : U64 -> U64
+	spin_cap = |rows| U64.max(1, rows // notch_rows)
+
+	# ── the left button ────────────────────────────────────────────────────
+	# A left press over the grid's cells reaches a program that has asked
+	# for mouse reports as a press at the cell under the pointer, in the
+	# form it asked for, and the release of a press that went out follows
+	# wherever the pointer is then, at the nearest cell, so the program
+	# never holds a button the athlete has let go. A press anywhere else
+	# (the panel's header and hint, the divider, outside the panel), while
+	# the program has asked for no reports, or while the panel shows rows
+	# of the history in place of the live screen, whose cells are not the
+	# ones the program drew there, goes nowhere, and so does its release.
+	# A program that turns reports off while the button is held hears no
+	# release, since it has asked for none.
+	#
+	# Mouse reporting's four modes reach the window as one bit (the
+	# helper's modes byte), so a program in X10 compatibility mode (9),
+	# which asks for presses alone, hears the releases too, written as a
+	# press of button 3, which a reader of the other modes' reports
+	# parses. Motion with the button held, which modes 1002 and 1003 ask
+	# for and a drag that selects text needs, is not sent: one bit cannot
+	# tell those modes from 1000, whose program expects no motion.
+	#
+	# What a frame's input says of the left button: pressed and released
+	# at least once in the frame, held at its end, whether the pointer is
+	# over the grid's cells, whether the panel shows the live screen, and
+	# the cell under the pointer or nearest it.
+	Button : { pressed : Bool, released : Bool, down : Bool, over : Bool, live : Bool, at : { col : U64, row : U64 } }
+
+	# The reports a frame's left button sends, and whether a press that
+	# went out is held after it; `sent` says one was before the frame. A
+	# press and its release inside one frame both go, the press first; a
+	# release and a new press inside one frame send the old press's
+	# release, then the new press.
+	click : Bool, Button, TermGrid.Modes -> { bytes : List(U8), sent : Bool }
+	click = |sent, p, m| {
+		ends = sent and p.released
+		held = sent and !(p.released)
+		starts = !held and p.pressed and p.over and p.live and m.mouse
+		bytes = List.join([
+			if (ends and m.mouse) report(0, Bool.True, m.sgr, p.at) else [],
+			if (starts) report(0, Bool.False, m.sgr, p.at) else [],
+			if (starts and !(p.down)) report(0, Bool.True, m.sgr, p.at) else [],
+		])
+		{ bytes, sent: held or (starts and p.down) }
+	}
+
+	# What the pointer leaves between frames: whether a press that went to
+	# the program is held, and the fraction of a wheel notch waiting.
+	Pointer : { sent : Bool, rest : F32 }
+
+	no_pointer : Pointer
+	no_pointer = { sent: Bool.False, rest: 0.0 }
+
+	# One mouse report: `button` (0 the left, 64 and 65 the wheel up and
+	# down) pressed, or released, at the cell's column and row. SGR writes
+	# the numbers in decimal and ends a release with `m` in place of `M`;
+	# X10 writes each as one byte past 32, a release as button 3, so it
+	# reaches column and row 223 at most.
+	report : U64, Bool, Bool, { col : U64, row : U64 } -> List(U8)
+	report = |button, released, sgr, at|
 		if sgr {
-			List.join([[esc, '[', '<'], digits(button), [';'], digits(at.col), [';'], digits(at.row), ['M']])
+			List.join([[esc, '[', '<'], digits(button), [';'], digits(at.col), [';'], digits(at.row), [if (released) 'm' else 'M']])
 		} else {
 			x10 = |v| U64.to_u8_wrap(32 + U64.min(223, v))
-			[esc, '[', 'M', U64.to_u8_wrap(32 + button), x10(at.col), x10(at.row)]
+			[esc, '[', 'M', U64.to_u8_wrap(32 + (if (released) 3 else button)), x10(at.col), x10(at.row)]
 		}
-	}
 
 	# ── paste ──────────────────────────────────────────────────────────────
 	# Pasted text as xterm sends it: the bytes xterm replaces with a space
@@ -789,4 +885,73 @@ expect {
 		and TermKeys.wheel(-1, alt, at) == Send(List.join(List.repeat([27, '[', 'A'], 3))) and TermKeys.wheel(1, { ..alt, modes: { ..alt.modes, cursor_keys: Bool.True } }, at) == Send(List.join(List.repeat([27, 'O', 'B'], 3)))
 		and TermKeys.wheel(-1, { ..alt, modes: TermGrid.modes_of(0) }, at) == History(0)
 		and TermKeys.wheel(-1, { ..alt, modes: { ..sgr.modes, alt_scroll: Bool.True } }, at) == Send(Str.to_utf8("\u(1b)[<64;5;7M"))
+}
+
+# The whole of a frame's wheel counts: a delta of three is three notches
+# toward the user's opposite, ten deltas of 0.3 make three notches between
+# them with nothing left over, a turn the other way drops the fraction
+# waiting, and no frame takes more than the cap, dropping the rest
+expect {
+	three = TermKeys.spin(0.0, -3.0, 9)
+	tenths = List.fold(
+		List.repeat(-0.3, 10),
+		{ n: 0, rest: 0.0 },
+		|acc, w| {
+			s = TermKeys.spin(acc.rest, w, 9)
+			{ n: acc.n + s.notches, rest: s.rest }
+		},
+	)
+	back = TermKeys.spin(0.7, 0.5, 9)
+	flick = TermKeys.spin(0.4, -40.0, 9)
+	three == { notches: 3, rest: 0.0 } and TermKeys.spin(0.0, 3.0, 9) == { notches: -3, rest: 0.0 }
+		and tenths.n == 3 and tenths.rest == 0.0
+		and back.notches == 0 and (back.rest + 0.5).abs() < 0.0001
+		and (TermKeys.spin(-0.7, 0.5, 9)).notches == -1
+		and flick == { notches: 9, rest: 0.0 } and TermKeys.spin(0.0, 40.0, 9) == { notches: -9, rest: 0.0 }
+		and (TermKeys.spin(0.25, 0.0, 9)) == { notches: 0, rest: 0.25 }
+}
+
+# a frame moves at most a screen: the notches whose three rows fill the
+# panel's rows, and one on a screen shorter than a notch
+expect TermKeys.spin_cap(28) == 9 and TermKeys.spin_cap(24) == 8 and TermKeys.spin_cap(2) == 1 and TermKeys.spin_cap(0) == 1
+
+# a press over the grid reaches a program that asked for reports, at the
+# pointer's cell, in SGR's form with `m` for the release or X10's with
+# button 3; a press and release in one frame send both
+expect {
+	sgr = { ..TermGrid.modes_of(0), mouse: Bool.True, sgr: Bool.True }
+	x10 = { ..TermGrid.modes_of(0), mouse: Bool.True }
+	at = { col: 5, row: 3 }
+	press = { pressed: Bool.True, released: Bool.False, down: Bool.True, over: Bool.True, live: Bool.True, at }
+	tap = { ..press, released: Bool.True, down: Bool.False }
+	up = { ..press, pressed: Bool.False, released: Bool.True, down: Bool.False, at: { col: 1, row: 24 } }
+	TermKeys.click(Bool.False, press, sgr) == { bytes: Str.to_utf8("\u(1b)[<0;5;3M"), sent: Bool.True }
+		and TermKeys.click(Bool.True, up, sgr) == { bytes: Str.to_utf8("\u(1b)[<0;1;24m"), sent: Bool.False }
+		and TermKeys.click(Bool.False, tap, sgr) == { bytes: Str.to_utf8("\u(1b)[<0;5;3M\u(1b)[<0;5;3m"), sent: Bool.False }
+		and TermKeys.click(Bool.False, press, x10) == { bytes: [27, '[', 'M', 32, 37, 35], sent: Bool.True }
+		and TermKeys.click(Bool.True, up, x10) == { bytes: [27, '[', 'M', 35, 33, 56], sent: Bool.False }
+		and TermKeys.click(Bool.False, tap, x10) == { bytes: [27, '[', 'M', 32, 37, 35, 27, '[', 'M', 35, 37, 35], sent: Bool.False }
+		and TermKeys.click(Bool.False, { ..press, at: { col: 300, row: 1000 } }, x10) == { bytes: [27, '[', 'M', 32, 255, 255], sent: Bool.True }
+		and TermKeys.click(Bool.False, { ..press, at: { col: 300, row: 1000 } }, sgr) == { bytes: Str.to_utf8("\u(1b)[<0;300;1000M"), sent: Bool.True }
+}
+
+# Not sent: a press off the grid's cells, one while the program has asked
+# for no reports, one while the panel shows the history, and the release
+# of a press that was not sent. A held press stays held, and its release
+# goes even off the grid and away from the live screen.
+expect {
+	sgr = { ..TermGrid.modes_of(0), mouse: Bool.True, sgr: Bool.True }
+	at = { col: 5, row: 3 }
+	press = { pressed: Bool.True, released: Bool.False, down: Bool.True, over: Bool.True, live: Bool.True, at }
+	up = { ..press, pressed: Bool.False, released: Bool.True, down: Bool.False, over: Bool.False, live: Bool.False }
+	still = { ..press, pressed: Bool.False, over: Bool.False }
+	nothing = |s| { bytes: [], sent: s }
+	TermKeys.click(Bool.False, { ..press, over: Bool.False }, sgr) == nothing(Bool.False)
+		and TermKeys.click(Bool.False, press, TermGrid.modes_of(0)) == nothing(Bool.False)
+		and TermKeys.click(Bool.False, { ..press, live: Bool.False }, sgr) == nothing(Bool.False)
+		and TermKeys.click(Bool.False, up, sgr) == nothing(Bool.False)
+		and TermKeys.click(Bool.True, still, sgr) == nothing(Bool.True)
+		and TermKeys.click(Bool.True, up, sgr) == { bytes: Str.to_utf8("\u(1b)[<0;5;3m"), sent: Bool.False }
+		and TermKeys.click(Bool.True, up, TermGrid.modes_of(0)) == nothing(Bool.False)
+		and TermKeys.click(Bool.True, { ..press, released: Bool.True, at: { col: 7, row: 2 } }, sgr) == { bytes: Str.to_utf8("\u(1b)[<0;7;2m\u(1b)[<0;7;2M"), sent: Bool.True }
 }

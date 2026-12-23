@@ -2,13 +2,13 @@ import core.Bus
 import rr.App
 import rr.Devices
 import rr.Files
+import rr.Mouse
 import Chrome
 import Directive
 import DisplayScale
 import Frame
 import Pane
 import Scene
-import Scroll
 import Term
 import TermGrid
 import TermKeys
@@ -42,21 +42,86 @@ UpdateCoach :: [].{
 			Err(why) => Term.landed(link, Lost(why))
 		}
 
-	# The launcher's optional third argument, `--paste-file=<path>`: a file
-	# under the launch directory whose text, read at launch, paste sends in
-	# place of the clipboard, so a test pastes without touching the system's
-	# clipboard. "" when the launcher names none, which is every launcher an
-	# athlete runs.
+	# The rest of the first launcher argument, from the third on, that
+	# starts with `prefix`; "" when none does. The optional arguments past
+	# the stride and launch directories are a test's seams, and no launcher
+	# an athlete runs names any.
+	launcher_flag : List(Str), Str -> Str
+	launcher_flag = |args, prefix| {
+		found = List.keep_oks(
+			List.drop_first(args, 3),
+			|a|
+				match Str.split_first(a, prefix) {
+					Ok({ before, after }) if before == "" => Ok(after)
+					_ => Err(NotIt)
+				},
+		)
+		(List.first(found)) ?? ""
+	}
+
+	# The launcher's `--paste-file=<path>`: a file under the launch
+	# directory whose text, read at launch, paste sends in place of the
+	# clipboard, so a test pastes without touching the system's clipboard.
 	paste_file_of : List(Str) -> Str
-	paste_file_of = |args|
-		match List.get(args, 3) {
-			Ok(a) =>
-				match Str.split_first(a, "--paste-file=") {
-					Ok({ before, after }) if before == "" => after
-					_ => ""
+	paste_file_of = |args| launcher_flag(args, "--paste-file=")
+
+	# The launcher's `--pointer=<script>`: where a test puts the pointer
+	# over the coach's grid on the host cycles it names, as roc-ray's
+	# --host-keys holds keys on them, so a test clicks and turns the wheel
+	# with no mouse. Entries are separated by commas, each
+	# `cycle:col.row`, a cell of the grid counted from 1 (0 and one past
+	# the last are the margins beside it), then `+` to hold the left button
+	# there or `w` and a delta to turn the wheel there by it, as the window
+	# reads the wheel (negative toward the user). An entry it cannot read
+	# is skipped.
+	pointer_script_of : List(Str) -> List(StateCoach.PointerAt)
+	pointer_script_of = |args| {
+		script = launcher_flag(args, "--pointer=")
+		if (script == "") [] else List.keep_oks(Str.split_on(script, ","), pointer_at)
+	}
+
+	pointer_at : Str -> Try(StateCoach.PointerAt, [NotAnEntry])
+	pointer_at = |e|
+		match Str.split_on(e, ":") {
+			[c, rest] => {
+				held = Str.ends_with(rest, "+")
+				body = Str.drop_suffix(rest, "+")
+				turned = Str.split_first(body, "w")
+				cells = match turned {
+					Ok(t) => t.before
+					Err(_) => body
 				}
-			Err(_) => ""
+				wheel = match turned {
+					Ok(t) => (F32.from_str(t.after)) ?? 0.0
+					Err(_) => 0.0
+				}
+				match (U64.from_str(c), Str.split_on(cells, ".")) {
+					(Ok(cycle), [x, y]) =>
+						match (U64.from_str(x), U64.from_str(y)) {
+							(Ok(col), Ok(row)) => Ok({ cycle, col, row, held, wheel })
+							_ => Err(NotAnEntry)
+						}
+					_ => Err(NotAnEntry)
+				}
+			}
+			_ => Err(NotAnEntry)
 		}
+
+	# The pointer over the coach panel for one frame (TermKeys): where the
+	# wheel's notches go, the left button's reports, and what the pointer
+	# leaves for the next frame. `over` is the pointer on the open panel
+	# while the divider is not being dragged; off it the wheel sends
+	# nothing and leaves no fraction waiting, and a press goes nowhere,
+	# while the release of a press that went out still goes. `live` is the
+	# panel showing the live screen (Term.on_live_screen).
+	pointer_step : { d : Devices.Snapshot, over : Bool, raw : { x : F32, y : F32 }, area : { x : F32, y : F32, w : F32, h : F32 }, cell : { w : F32, h : F32 }, grid : TermGrid.Grid, live : Bool, pointer : TermKeys.Pointer } -> { wheeled : TermKeys.Wheel, click : List(U8), pointer : TermKeys.Pointer }
+	pointer_step = |p| {
+		at = TermView.cell_at(p.area, p.cell, p.grid, p.raw)
+		spun = if (p.over) TermKeys.spin(p.pointer.rest, (p.d.mouse.wheel_delta()).y, TermKeys.spin_cap(p.grid.rows)) else { notches: 0, rest: 0.0 }
+		press = { pressed: p.d.mouse.is_button_pressed(Left), released: p.d.mouse.is_button_released(Left), down: p.d.mouse.is_button_down(Left), over: p.over and TermView.on_grid(p.area, p.cell, p.grid, p.raw), live: p.live, at }
+		clicked = TermKeys.click(p.pointer.sent, press, p.grid.modes)
+		{ wheeled: TermKeys.wheel(spun.notches, p.grid, at), click: clicked.bytes, pointer: { sent: clicked.sent, rest: spun.rest } }
+	}
 
 	# Where paste reads from, as the launcher's arguments say: the clipboard,
 	# or the paste file's text, read here at launch since a file may be read in
@@ -162,12 +227,13 @@ UpdateCoach :: [].{
 	}
 
 	# The coach terminal's frame: whether the panel starts it, the size its
-	# grid asks for, the keys and the paste typed into it, the wheel over it,
-	# the frames due to the helper, and whether a task is due to read its
-	# connection. The start, the read and the write are spawned by the
-	# caller; the paste is read here.
-	step! : { model : Ui.Model, model0 : Ui.Model, d0 : Devices.Snapshot, io : App.Io, panel_on : Bool, dragging : Bool, lay : Pane.Layout, raw : { x : F32, y : F32 }, now_ms : U64 } => { coach_size : Term.Size, coach_starts : Bool, typing_on : Bool, typed : TermKeys.Step, coach_read : Try(Term.Session, [NotReadable]), coach2 : Term.Link, sending : { send : List(U8), out : TermKeys.Out }, typing2 : StateCoach.Typing }
-	step! = |{ model, model0, d0, io, panel_on, dragging, lay, raw, now_ms }| {
+	# grid asks for, the keys and the paste typed into it, the wheel and the
+	# left button over it, the frames due to the helper, and whether a task
+	# is due to read its connection. The start, the read and the write are
+	# spawned by the caller; the paste is read here, and a test's pointer
+	# script moves the pointer here on the host cycle `cycle`.
+	step! : { model : Ui.Model, model0 : Ui.Model, d0 : Devices.Snapshot, io : App.Io, panel_on : Bool, dragging : Bool, lay : Pane.Layout, raw : { x : F32, y : F32 }, now_ms : U64, cycle : U64 } => { coach_size : Term.Size, coach_starts : Bool, typing_on : Bool, typed : TermKeys.Step, coach_read : Try(Term.Session, [NotReadable]), coach2 : Term.Link, sending : { send : List(U8), out : TermKeys.Out }, typing2 : StateCoach.Typing }
+	step! = |{ model, model0, d0, io, panel_on, dragging, lay, raw, now_ms, cycle }| {
 		# The coach terminal, only while the coach panel's flag is on: the panel
 		# starts it the first time it opens, and again when it opens on a
 		# terminal that has stopped, each start reading config coach_agent and
@@ -206,31 +272,44 @@ UpdateCoach :: [].{
 			} else {
 				Ok([])
 			}
-		# The wheel over the coach's grid, whichever panel has the keyboard,
-		# goes where a terminal sends it (TermKeys.wheel): to the program
-		# that takes it, or through the terminal's history. A key or a paste
-		# sent to the program, or the wheel sent to it, returns the panel to
-		# the live screen; new output leaves it on the rows it shows.
+		# The pointer over the coach's grid, whichever panel has the keyboard
+		# (pointer_step): the wheel goes where a terminal sends it, to the
+		# program that takes it or through the terminal's history, and a left
+		# press over the grid's cells and its release go to a program that
+		# asked for mouse reports. A press that moves the keyboard to the
+		# coach reaches the program in the same frame. A key, a paste, the
+		# wheel or a click sent to the program returns the panel to the live
+		# screen; new output leaves it on the rows it shows.
 		coach_area = TermView.area(lay.coach)
 		coach_cell = TermView.cell(Scene.measure_of(model))
-		wheeled = if (panel_on and !dragging and Pane.on_coach(lay, raw)) TermKeys.wheel(Scroll.notch((d0.mouse.wheel_delta()).y), coach_grid, TermView.cell_at(coach_area, coach_cell, coach_grid, raw)) else History(0)
+		over_coach = panel_on and !dragging and Pane.on_coach(lay, raw)
+		pointed = pointer_step({ d: d0, over: over_coach, raw, area: coach_area, cell: coach_cell, grid: coach_grid, live: Term.on_live_screen(model.coach.link), pointer: model.coach.typing.pointer })
+		# a test's pointer script puts the pointer where its entries for this
+		# cycle say, which the host samples for the next cycle
+		List.for_each!(
+			List.keep_if(model.coach.typing.script, |s| s.cycle == cycle),
+			|s| {
+				m = TermView.cell_middle(coach_area, coach_cell, { col: s.col, row: s.row })
+				Mouse.set_source!(Virtual({ x: m.x * lay.scale, y: m.y * lay.scale, held: if (s.held) [Left] else [], wheel: s.wheel }))
+			},
+		)
 		wheel_bytes =
-			match wheeled {
+			match pointed.wheeled {
 				Send(b) => b
 				History(_) => []
 			}
 		wheel_rows =
-			match wheeled {
+			match pointed.wheeled {
 				History(r) => r
 				Send(_) => 0
 			}
-		to_program = !(List.is_empty(typed.bytes)) or typed.paste or !(List.is_empty(wheel_bytes))
+		to_program = !(List.is_empty(typed.bytes)) or typed.paste or !(List.is_empty(wheel_bytes)) or !(List.is_empty(pointed.click))
 		coach_rows = wheel_rows + typed.page * U64.to_i64_wrap(coach_grid.rows)
 		coach_s = if (to_program) Term.to_bottom(model.coach.link) else Term.scrolled(model.coach.link, coach_rows)
 		out1 =
 			match model.coach.link {
 				Gone(_) => TermKeys.idle_out
-				_ => { ..model.coach.typing.out, queued: List.join([model.coach.typing.out.queued, typed.bytes, pasted ?? [], wheel_bytes]) }
+				_ => { ..model.coach.typing.out, queued: List.join([model.coach.typing.out.queued, typed.bytes, pasted ?? [], wheel_bytes, pointed.click]) }
 			}
 		# One write is out at a time, so the helper reads the frames in the
 		# order they were made: when none is, this frame's write carries a
@@ -264,7 +343,7 @@ UpdateCoach :: [].{
 			Err(why) => "nothing pasted: ${why}"
 			Ok(_) => model.coach.typing.err
 		}
-		typing2 = { ..model.coach.typing, held: typed.held, out: sending.out, want: want2, err: typing_err }
+		typing2 = { ..model.coach.typing, held: typed.held, out: sending.out, want: want2, err: typing_err, pointer: pointed.pointer }
 		{ coach_size, coach_starts, typing_on, typed, coach_read, coach2, sending, typing2 }
 	}
 }
@@ -303,4 +382,58 @@ expect {
 	UpdateCoach.typed_link(live, Ok({})) == live
 		and UpdateCoach.typed_link(live, Err("stride-term did not take what the window sent")) == Gone(Term.lost_text("stride-term did not take what the window sent"))
 		and UpdateCoach.typed_link(Idle, Err("x")) == Idle
+}
+
+# the launcher's test seams are found anywhere past its two directories,
+# and a pointer script reads its cells, its held button and its wheel,
+# skipping an entry it cannot read
+expect {
+	args = ["v", "/h/.stride", "/h", "--pointer=40:5.3+,41:5.3,50:0.0,60:7.2w-3,x:1.1,61:1"]
+	UpdateCoach.paste_file_of(["v", "/h/.stride", "/h", "--pointer=1:1.1", "--paste-file=p.txt"]) == "p.txt"
+		and UpdateCoach.pointer_script_of(args) == [
+			{ cycle: 40, col: 5, row: 3, held: Bool.True, wheel: 0.0 },
+			{ cycle: 41, col: 5, row: 3, held: Bool.False, wheel: 0.0 },
+			{ cycle: 50, col: 0, row: 0, held: Bool.False, wheel: 0.0 },
+			{ cycle: 60, col: 7, row: 2, held: Bool.False, wheel: -3.0 },
+		]
+		and UpdateCoach.pointer_script_of(["v", "/h/.stride", "/h"]) == []
+}
+
+# In a window drawn at 150 %, a press at a cell's middle in the window's
+# own coordinates reaches the program at that cell, at the grid's first
+# and last cells alike, and a release with the pointer gone off the panel
+# goes at the nearest cell. A press on the panel's header, its padding or
+# the divider goes nowhere. The wheel's whole delta counts over the panel,
+# its fraction waits for the next frame, and leaving the panel drops it.
+expect {
+	lay = Pane.layout(150, Pane.default_split, { w: 2400.0, h: 1500.0 })
+	area = TermView.area(lay.coach)
+	cell = { w: 9.0, h: 18.0 }
+	grid = { ..TermGrid.empty, cols: 60, rows: 30, modes: { ..TermGrid.modes_of(0), mouse: Bool.True, sgr: Bool.True } }
+	at_px = |col, row| {
+		m = TermView.cell_middle(area, cell, { col, row })
+		{ x: m.x * lay.scale, y: m.y * lay.scale }
+	}
+	step = |d, pointer| {
+		raw = DisplayScale.point(d.mouse.position(), lay.scale)
+		UpdateCoach.pointer_step({ d, over: Pane.on_coach(lay, raw), raw, area, cell, grid, live: Bool.True, pointer })
+	}
+	press = |pt| Devices.none.with_mouse_position(pt).with_mouse_button_pressed(Left)
+	release = |pt| Devices.none.with_mouse_position(pt).with_mouse_button_released(Left)
+	first = step(press(at_px(1, 1)), TermKeys.no_pointer)
+	off = step(release({ x: 2399.0, y: 1499.0 }), first.pointer)
+	last = step(press(at_px(60, 30)), TermKeys.no_pointer)
+	last_up = step(release(at_px(60, 30)), last.pointer)
+	head = step(press(at_px(5, 0)), TermKeys.no_pointer)
+	pad = step(press(at_px(0, 5)), TermKeys.no_pointer)
+	div = step(press({ x: (Pane.divider(lay)).x * lay.scale + 1.0, y: 600.0 }), TermKeys.no_pointer)
+	spun = step(Devices.none.with_mouse_position(at_px(5, 3)).with_mouse_wheel({ x: 0.0, y: -2.5 }), TermKeys.no_pointer)
+	away = step(Devices.none.with_mouse_position({ x: 10.0, y: 10.0 }).with_mouse_wheel({ x: 0.0, y: -0.4 }), spun.pointer)
+	lay.scale == 1.5
+		and first.click == Str.to_utf8("\u(1b)[<0;1;1M") and first.pointer.sent
+		and off.click == Str.to_utf8("\u(1b)[<0;60;30m") and !(off.pointer.sent)
+		and last.click == Str.to_utf8("\u(1b)[<0;60;30M") and last_up.click == Str.to_utf8("\u(1b)[<0;60;30m")
+		and head.click == [] and pad.click == [] and div.click == [] and !(head.pointer.sent)
+		and spun.wheeled == Send(Str.to_utf8("\u(1b)[<65;5;3M\u(1b)[<65;5;3M")) and spun.pointer.rest == 0.5
+		and away.wheeled == History(0) and away.pointer.rest == 0.0
 }
