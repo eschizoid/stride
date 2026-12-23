@@ -1492,12 +1492,13 @@ The coach remembers. The first start of an agent in `~/.stride/coach`
 begins a new conversation with the first prompt and leaves a marker there
 (`.started-claude`, `.started-codex`, `.started-agy`); every later start
 reopens the coach folder's last conversation as it was left and sends it
-nothing. The athlete finds what they were reading, and the coach waits for
-their next message without reading the skill or running a command again.
-The last conversation is each agent's own, and each keys it on the folder
-the agent starts in, so it is the coach's and never a project's. None of
-the three needs a prompt to resume, and each opens the conversation
-interactively:
+nothing, unless the coach's instructions changed since that conversation
+read them (below). The athlete finds what they were reading, and the coach
+waits for their next message without reading the skill or running a
+command again. The last conversation is each agent's own, and each keys it
+on the folder the agent starts in, so it is the coach's and never a
+project's. None of the three needs a prompt to resume, and each opens the
+conversation interactively:
 
 - Claude Code: `claude --continue`, with the plugin, the permission file
   and the folder grant. Its [CLI
@@ -1536,9 +1537,28 @@ next start begins a new conversation with the greeting.
 
 A resumed conversation keeps the instructions it began with. Each agent
 reads the skill's file when it first uses it and keeps that text in the
-conversation; none reads it again because the conversation was reopened.
-After a Stride update the coach therefore follows the skill it read until
-it reads the file again or a new conversation starts.
+conversation, and none reads it again because the conversation was
+reopened. So the marker holds the mark of the skill the conversation last
+read (`Agent.skill_mark`: SHA-256 over `SKILL.md` and each reference file
+it links), and the window computes the mark of the skill it hands the
+coach now. While the two agree, a resume sends nothing. When they differ,
+as after an update that changed the instructions, or over an empty marker
+an older window left, the reopened conversation is sent one short message
+(`Agent.update_prompt`): Stride was updated, use the coaching skill again
+from the file it names, run no command, and answer in one short line. It
+goes where each agent takes a prompt on a resume: `claude --continue
+"<message>"`, `codex resume --last "<message>"`, `agy --continue -i
+"<message>"`. Claude Code's [skills page](https://code.claude.com/docs/en/skills)
+says that a skill invoked again whose rendered content differs from the
+copy already in the conversation is appended in full, so asking for the
+skill again is the reload and no new conversation is needed; Codex and
+Antigravity read the file the message names. The marker takes the new
+mark as that start begins, and a start that ends with a code other than 0
+within 15 seconds gets back the mark it held, so a failed start does not
+count as told and the next one tells again. Because the mark is the skill
+files' own, two builds that carry the same instructions share it whatever
+version they report, and an update that leaves the skill alone sends
+nothing. A window that hands no skill knows no mark and never tells.
 
 A new conversation the athlete starts inside an agent, with the agent's own
 command for one, is its last conversation from then on, and so is one they
@@ -1623,19 +1643,23 @@ its install note, a stand-in `claude` started in `~/.stride/coach` with the
 plugin and the first prompt, running `stride doctor --json` and `stride
 summary --json`, greeting and echoing a typed line, then started again
 resuming with `--continue` and no prompt, running nothing and echoing the
-next typed line, the same after its helper is killed and the panel hidden
-and shown, a resume it refuses for want of a conversation followed by a
-new one with the first prompt and the reason, a window launched outside a
-checkout handing it the plugin seeded in `~/.stride/plugin` and naming
-that copy's skill, and `coach_resume off` starting a new one, a stand-in
-`codex` chosen and opened at once after that window quits, starting a new
-helper once the one running Claude Code has exited rather than reusing
-it, with the first prompt and no plugin flag, then started again resuming
-with `resume --last` and no prompt, a stand-in `agy` chosen, starting
-with its first prompt by `-i` and no plugin flag and started again
-resuming with `--continue` and no prompt, an agent that fails at its
-first start leaving its words, how to choose another and no marker, and a
-`coach_agent` row the window cannot read starting nothing. With a
+next typed line, over an empty marker and again after a reference file of
+the skill changes resuming with the one update message alone and the time
+after with none, the same quiet resume after its helper is killed and the
+panel hidden and shown, a resume it refuses for want of a conversation
+followed by a new one with the first prompt and the reason, a window
+launched outside a checkout handing it the plugin seeded in
+`~/.stride/plugin` and naming that copy's skill, and `coach_resume off`
+starting a new one, a stand-in `codex` chosen and opened at once after
+that window quits, starting a new helper once the one running Claude Code
+has exited rather than reusing it, with the first prompt and no plugin
+flag, then started again resuming with `resume --last` and no prompt,
+after an update with the one message and then with none, a stand-in `agy`
+chosen, starting with its first prompt by `-i` and no plugin flag and
+started again resuming with `--continue` and no prompt, after an update
+with the one message by `-i` and then with none, an agent that fails at
+its first start leaving its words, how to choose another and no marker,
+and a `coach_agent` row the window cannot read starting nothing. With a
 capture directory the window runs on the display and writes a PNG of each
 state; without one it runs headless. Paste reads a file the window's
 `--paste-file` argument names, so no run touches the system's clipboard,
