@@ -660,10 +660,20 @@ Marks :: [].{
 				},
 		)
 
-	# A polyline `w` wide as one band of quads that share their edges, so
-	# no join is notched or drawn twice: an inner vertex is offset along
-	# the mean of its two segments' normals, lengthened to keep the band's
-	# width and held to twice its half-width at a sharp turn.
+	# A polyline `w` wide as one band of quads, one per segment, each the
+	# band's full width along its whole length. At a gentle turn an inner
+	# point is offset along the mean of its two segments' normals,
+	# lengthened to keep the width: the mitre, the edge the two quads share,
+	# so the join is neither notched nor drawn twice. A mitre is hw over the
+	# cosine of half the turn long, so past a turn of 120 degrees it would
+	# outgrow twice the half-width, the mitre limit. Past the limit each
+	# segment ends square across its own normal at the turn's point, and a
+	# round join fanned from the point fills the outside of the turn from
+	# one square end to the other: a spike or a one-sample drop keeps its
+	# width, its tip reaches hw past the point and no further, and the
+	# outside of the turn is drawn once. The inside of such a turn lies in
+	# both segments' bands, which overlap there as any two segments that
+	# nearly double back on each other do.
 	stroke : List(Pt), F32, Color.Rgba -> List(Shape)
 	stroke = |pts0, w, color| {
 		pts = distinct(pts0)
@@ -674,32 +684,97 @@ Marks :: [].{
 			hw = w / 2.0
 			normals = List.map2(List.drop_last(pts, 1), List.drop_first(pts, 1), unit_normal)
 			zero = { x: 0.0, y: 0.0 }
-			off = |i| {
-				na = (List.get(normals, if (i == 0) 0 else i - 1)) ?? zero
-				nb = if (i + 1 >= n) na else (List.get(normals, i)) ?? zero
-				sx = na.x + nb.x
-				sy = na.y + nb.y
-				len = F32.sqrt(sx * sx + sy * sy)
-				if len < 0.0001 {
-					{ x: nb.x * hw, y: nb.y * hw }
-				} else {
-					mx = sx / len
-					my = sy / len
-					k = hw / F32.max(mx * nb.x + my * nb.y, 0.5)
-					{ x: mx * k, y: my * k }
-				}
-			}
-			sides = List.map_with_index(
+			joins = List.map_with_index(
 				pts,
 				|p, i| {
-					o = off(i)
-					{ l: { x: p.x + o.x, y: p.y + o.y }, r: { x: p.x - o.x, y: p.y - o.y } }
+					na = (List.get(normals, if (i == 0) 0 else i - 1)) ?? zero
+					nb = if (i + 1 >= n) na else (List.get(normals, i)) ?? zero
+					join(p, na, nb, hw)
 				},
 			)
-			quads = List.map2(List.drop_last(sides, 1), List.drop_first(sides, 1), |a, b| List.concat(tri(a.l, a.r, b.r), tri(a.l, b.r, b.l)))
-			[Tris({ points: List.join(quads), color })]
+			# a segment's side at one of its points: the shared mitre, or
+			# its own normal where the turn there is past the limit
+			side = |j, nrm|
+				match j {
+					Mitre(o) => o
+					Round(_) => { x: nrm.x * hw, y: nrm.y * hw }
+				}
+			quads = List.map_with_index(
+				normals,
+				|nrm, i| {
+					p = (List.get(pts, i)) ?? zero
+					q = (List.get(pts, i + 1)) ?? zero
+					oa = side((List.get(joins, i)) ?? Mitre(zero), nrm)
+					ob = side((List.get(joins, i + 1)) ?? Mitre(zero), nrm)
+					a = { l: { x: p.x + oa.x, y: p.y + oa.y }, r: { x: p.x - oa.x, y: p.y - oa.y } }
+					b = { l: { x: q.x + ob.x, y: q.y + ob.y }, r: { x: q.x - ob.x, y: q.y - ob.y } }
+					List.concat(tri(a.l, a.r, b.r), tri(a.l, b.r, b.l))
+				},
+			)
+			fans = List.map(
+				joins,
+				|j|
+					match j {
+						Mitre(_) => []
+						Round(wedge) => wedge
+					},
+			)
+			[Tris({ points: List.join(List.concat(quads, fans)), color })]
 		}
 	}
+
+	# How a band hw either side of its line turns at p, arriving along the
+	# segment whose unit normal is na and leaving along the one whose
+	# normal is nb: the mitre's offset while the cosine of half the turn is
+	# at least one half, else a round join's triangles. The round join's rim
+	# runs on the outside of the turn from the arriving segment's square end
+	# to the leaving one's, through the arriving direction, join_steps
+	# triangles to a half turn.
+	join : Pt, Pt, Pt, F32 -> [Mitre(Pt), Round(List(Pt))]
+	join = |p, na, nb, hw| {
+		sx = na.x + nb.x
+		sy = na.y + nb.y
+		len = F32.sqrt(sx * sx + sy * sy)
+		mx = if (len < 0.0001) 0.0 else sx / len
+		my = if (len < 0.0001) 0.0 else sy / len
+		c = mx * nb.x + my * nb.y
+		if len >= 0.0001 and c >= 0.5 {
+			k = hw / c
+			Mitre({ x: mx * k, y: my * k })
+		} else {
+			# a segment's direction is its normal turned back a quarter
+			da = { x: na.y, y: 0.0 - na.x }
+			db = { x: nb.y, y: 0.0 - nb.x }
+			cross = da.x * db.y - da.y * db.x
+			along = da.x * db.x + da.y * db.y
+			# the outside of the turn, as a multiple of the normals
+			s = if (cross >= 0.0) 0.0 - 1.0 else 1.0
+			# past the limit the two directions are more than 120 degrees
+			# apart, so `along`, the cosine of the turn, is below minus one
+			# half, and the turn is pi less the arctangent of |cross| / |along|
+			turn = pi - F64.to_f32_wrap(F64.atan(F32.to_f64(cross.abs() / along.abs())))
+			steps = F32.to_u64_wrap(U64.to_f32(join_steps) * turn / pi + 0.999)
+			rim = List.map(
+				upto(steps + 1),
+				|i|
+					if i == 0 {
+						{ x: p.x + s * na.x * hw, y: p.y + s * na.y * hw }
+					} else if i == steps {
+						{ x: p.x + s * nb.x * hw, y: p.y + s * nb.y * hw }
+					} else {
+						a = turn * U64.to_f32(i) / U64.to_f32(steps)
+						{ x: p.x + hw * (F32.cos(a) * s * na.x + F32.sin(a) * da.x), y: p.y + hw * (F32.cos(a) * s * na.y + F32.sin(a) * da.y) }
+					},
+			)
+			Round(List.join(List.map2(List.drop_last(rim, 1), List.drop_first(rim, 1), |a, b| tri(p, a, b))))
+		}
+	}
+
+	# the triangles a round join spends on a half turn, fewer than a cap's:
+	# a cap is drawn twice a line, a join wherever a trace doubles back,
+	# which a noisy power trace does at many of its points
+	join_steps : U64
+	join_steps = 4
 
 	# a data line: line_w wide, each end rounded by a half disc past its
 	# last point, so a line never stops on a square corner
@@ -1436,6 +1511,115 @@ expect {
 				and Marks.wound(f) and Marks.wound(Tris(t))
 				and List.len(Marks.line([{ x: 0.0, y: 0.0 }, { x: 10.0, y: 0.0 }, { x: 10.0, y: 10.0 }], Theme.ctl_c)) == 1
 				and Marks.line([{ x: 1.0, y: 1.0 }], Theme.ctl_c) == []
+		_ => Bool.False
+	}
+}
+
+# the triangles among `pts` that hold p, an edge counting as inside when
+# `edge` is True and as outside when it is False
+holding : List(Labels.Pt), Labels.Pt, Bool -> U64
+holding = |pts, p, edge| {
+	eps = if (edge) 0.0001 else 0.0 - 0.0001
+	List.count_if(
+		List.chunks_of(pts, 3),
+		|c|
+			match c {
+				[a, b, d] => {
+					e1 = Marks.area2(a, b, p)
+					e2 = Marks.area2(b, d, p)
+					e3 = Marks.area2(d, a, p)
+					(e1 <= eps and e2 <= eps and e3 <= eps) or (e1 >= 0.0 - eps and e2 >= 0.0 - eps and e3 >= 0.0 - eps)
+				}
+				_ => Bool.False
+			},
+	)
+}
+
+covered : List(Labels.Pt), Labels.Pt -> Bool
+covered = |pts, p| holding(pts, p, Bool.True) > 0
+
+# A band drawn hw either side of the polyline `line` keeps that width
+# across every segment at its middle and a twentieth of its length in from
+# each end; around every inner point it leaves no gap within 0.9 hw, and
+# the outside of the turn there, ahead of the segment arriving and behind
+# the one leaving, is drawn at most once; and no triangle reaches further
+# from the points than twice hw, the mitre limit.
+keeps_width : List(Labels.Pt), List(Labels.Pt), F32 -> Bool
+keeps_width = |pts, line, hw| {
+	segs = List.map2(List.drop_last(line, 1), List.drop_first(line, 1), |a, b| { a, b })
+	across = |s, t, u| {
+		dx = s.b.x - s.a.x
+		dy = s.b.y - s.a.y
+		len = F32.sqrt(dx * dx + dy * dy)
+		{ x: s.a.x + dx * t - dy / len * hw * u, y: s.a.y + dy * t + dx / len * hw * u }
+	}
+	wide = List.all(segs, |s| List.all([0.05, 0.5, 0.95], |t| List.all([0.0 - 0.95, 0.0 - 0.5, 0.0, 0.5, 0.95], |u| covered(pts, across(s, t, u)))))
+	dir = |a, b| {
+		dx = b.x - a.x
+		dy = b.y - a.y
+		len = F32.sqrt(dx * dx + dy * dy)
+		{ x: dx / len, y: dy / len }
+	}
+	joins = List.map2(List.drop_last(segs, 1), List.drop_first(segs, 1), |s, t| { p: s.b, da: dir(s.a, s.b), db: dir(t.a, t.b) })
+	whole = List.all(
+		joins,
+		|j|
+			List.all(
+				List.map(Marks.upto(32), |k| 2.0 * 3.14159265 * U64.to_f32(k) / 32.0 + 0.05),
+				|a| {
+					v = { x: F32.cos(a), y: F32.sin(a) }
+					q = { x: j.p.x + 0.9 * hw * v.x, y: j.p.y + 0.9 * hw * v.y }
+					outside = v.x * j.da.x + v.y * j.da.y > 0.05 and v.x * j.db.x + v.y * j.db.y < 0.0 - 0.05
+					covered(pts, q) and (!(outside) or holding(pts, q, Bool.False) <= 1)
+				},
+			),
+	)
+	first = (List.first(line)) ?? { x: 0.0, y: 0.0 }
+	box = List.fold(line, { x0: first.x, y0: first.y, x1: first.x, y1: first.y }, |e, p| { x0: F32.min(e.x0, p.x), y0: F32.min(e.y0, p.y), x1: F32.max(e.x1, p.x), y1: F32.max(e.y1, p.y) })
+	held = List.all(pts, |p| p.x >= box.x0 - 2.0 * hw - 0.01 and p.x <= box.x1 + 2.0 * hw + 0.01 and p.y >= box.y0 - 2.0 * hw - 0.01 and p.y <= box.y1 + 2.0 * hw + 0.01)
+	wide and whole and held
+}
+
+# A line keeps its width through any turn: a spike, a one-sample drop
+# between two reversals, a zigzag, a steep step and a line that doubles
+# back on itself are each as wide across every segment as a flat line, near
+# its ends as at its middle, with no gap at a turn, the outside of a turn
+# drawn once, nothing past the mitre limit, and every triangle wound the
+# way the window fills. Where the line doubles back, its tip is a half disc
+# round the turning point, reaching hw past it and no further.
+expect {
+	hw = Theme.line_w / 2.0
+	spike = [{ x: 0.0, y: 50.0 }, { x: 10.0, y: 48.0 }, { x: 12.0, y: 0.0 }, { x: 14.0, y: 48.0 }, { x: 24.0, y: 50.0 }]
+	drop = [{ x: 0.0, y: 20.0 }, { x: 4.0, y: 18.0 }, { x: 6.0, y: 0.0 }, { x: 8.0, y: 100.0 }, { x: 10.0, y: 82.0 }, { x: 14.0, y: 80.0 }]
+	zigzag = [{ x: 0.0, y: 0.0 }, { x: 2.0, y: 20.0 }, { x: 4.0, y: 0.0 }, { x: 6.0, y: 20.0 }, { x: 8.0, y: 0.0 }]
+	step = [{ x: 0.0, y: 50.0 }, { x: 10.0, y: 50.0 }, { x: 10.5, y: 0.0 }, { x: 20.0, y: 0.0 }]
+	back = [{ x: 0.0, y: 0.0 }, { x: 10.0, y: 0.0 }, { x: 0.0, y: 0.0 }]
+	kept = List.all(
+		[spike, drop, zigzag, step, back],
+		|line|
+			match Marks.stroke(line, Theme.line_w, Theme.ctl_c) {
+				[Tris(t)] => keeps_width(t.points, line, hw) and Marks.wound(Tris(t))
+				_ => Bool.False
+			},
+	)
+	tip = match Marks.stroke(back, Theme.line_w, Theme.ctl_c) {
+		[Tris(t)] => covered(t.points, { x: 10.0 + 0.95 * hw, y: 0.0 }) and !(covered(t.points, { x: 10.0 + 1.05 * hw, y: 0.0 }))
+		_ => Bool.False
+	}
+	kept and tip
+}
+
+# below the mitre limit a turn keeps its shared mitre: a flat line and a
+# right-angle bend are the same quads, point for point
+expect {
+	pt_near = |a, b| near(a.x, b.x) and near(a.y, b.y)
+	all_near = |xs, ys| List.len(xs) == List.len(ys) and List.all(List.map2(xs, ys, pt_near), |ok| ok)
+	flat = Marks.stroke([{ x: 0.0, y: 10.0 }, { x: 10.0, y: 10.0 }], 2.0, Theme.ctl_c)
+	bend = Marks.stroke([{ x: 0.0, y: 0.0 }, { x: 10.0, y: 0.0 }, { x: 10.0, y: 10.0 }], 2.0, Theme.ctl_c)
+	match (flat, bend) {
+		([Tris(f)], [Tris(b)]) =>
+			all_near(f.points, [{ x: 0.0, y: 11.0 }, { x: 10.0, y: 9.0 }, { x: 0.0, y: 9.0 }, { x: 0.0, y: 11.0 }, { x: 10.0, y: 11.0 }, { x: 10.0, y: 9.0 }])
+				and all_near(b.points, [{ x: 0.0, y: 1.0 }, { x: 11.0, y: -1.0 }, { x: 0.0, y: -1.0 }, { x: 0.0, y: 1.0 }, { x: 9.0, y: 1.0 }, { x: 11.0, y: -1.0 }, { x: 9.0, y: 1.0 }, { x: 11.0, y: 10.0 }, { x: 11.0, y: -1.0 }, { x: 9.0, y: 1.0 }, { x: 9.0, y: 10.0 }, { x: 11.0, y: 10.0 }])
 		_ => Bool.False
 	}
 }
