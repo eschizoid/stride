@@ -474,4 +474,32 @@ Load :: [].{
 	}
 
 	expect last_days(7) == "in the last 7 days" and week_span("2026-11-23", Bool.True) == "since Monday 11-23" and week_span("2026-11-16", Bool.False) == "in the week of 11-16"
+
+	# ── a fast build (ADR 0031) ──────────────────────────────────────────
+	# Fitness gained a week, averaged over four weeks, reads as a fast
+	# build when it is more than fast_build_limit: the top of the 5 to 7 a
+	# week that Coggan's "The science of the Performance Manager"
+	# (TrainingPeaks) says, held for four or more weeks, often leads to
+	# overreaching. The average is the four weeks' change over four, fitness
+	# at the end less fitness 28 days before; one spike week moves it by a
+	# quarter of its size. It is read at the tenth it prints, so +7.0 is not
+	# a fast build and +7.1 is. A beginner's build at a few points a week is
+	# never one: no published limit covers a build relative to the athlete's
+	# own fitness. The words describe the state, never what to do (ADR 0012).
+	fast_build_limit : I64
+	fast_build_limit = 7
+
+	fast_build : F64 -> Bool
+	fast_build = |avg| Fmt.tenths_of(avg) > fast_build_limit * 10
+
+	fast_build_words : Str
+	fast_build_words = "a fast build"
+
+	# the four-week average as a surface prints it, the span named
+	four_weeks_text : F64 -> Str
+	four_weeks_text = |avg| "${Fmt.tenths_signed(Fmt.tenths_of(avg))} a week over 4 weeks${if (fast_build(avg)) ", ${fast_build_words}" else ""}"
+
+	expect !(fast_build(7.04)) and fast_build(7.06) and fast_build(7.1) and !(fast_build(7.0))
+	expect !(fast_build(-12.0)) and !(fast_build(3.1)) and fast_build(8.5)
+	expect four_weeks_text(8.06) == "+8.1 a week over 4 weeks, a fast build" and four_weeks_text(3.36) == "+3.4 a week over 4 weeks" and four_weeks_text(-1.0) == "-1.0 a week over 4 weeks"
 }

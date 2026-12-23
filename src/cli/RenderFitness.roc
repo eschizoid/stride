@@ -723,16 +723,17 @@ RenderFitness :: [].{
 					# trend clause is: JSON needs a number, the renderer needs to know whether
 					# that number is exact or a floor
 					"  → ${Load.form_now(s.form_tsb)}${Render.form_trend_phrase(s.form_tsb, if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Fitness.form_label(s.form_tsb)}${Render.band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
-					# Numbers, no verdict: the usual sustainable band is the coach's
-					# knowledge, not the engine's. Signed, because a taper reads negative
-					# and clamping that to 0 would hide a deliberate unload. Each number
-					# names its span (core Load.last_days): a rolling week is not the
-					# calendar week the window's ramp card reads. The 7-day change is the
-					# difference of today's printed fitness and the printed fitness 7 days
-					# ago (core Load.change_tenths), so it reads as `compare week`'s
-					# fitness row does. The 28-day figure is an average of four weekly
-					# changes, a quantity no other surface prints, rounded to a tenth.
-					"  fitness ramp: ${Fmt.tenths_signed(Load.change_tenths(s.fitness_ctl, s.ramp_7d))} ${Load.last_days(7)} · ${Fmt.tenths_signed((s.ramp_28d_avg * 10.0).round_to_i64_try().ok_or(0))} a week averaged ${Load.last_days(28)}",
+					# Signed, because a taper reads negative and clamping that to 0
+					# would hide a deliberate unload. Each number names its span (core
+					# Load.last_days): a rolling week is not the calendar week the
+					# window's ramp card reads. The 7-day change is the difference of
+					# today's printed fitness and the printed fitness 7 days ago (core
+					# Load.change_tenths), so it reads as `compare week`'s fitness row
+					# does. The 28-day figure is an average of four weekly changes,
+					# rounded to a tenth, the figure the weekly_ramp view's ramp_4wk
+					# gives the window for each week; past core Load.fast_build_limit
+					# both surfaces call it a fast build (ADR 0031).
+					"  fitness ramp: ${Fmt.tenths_signed(Load.change_tenths(s.fitness_ctl, s.ramp_7d))} ${Load.last_days(7)} · ${Fmt.tenths_signed((s.ramp_28d_avg * 10.0).round_to_i64_try().ok_or(0))} a week averaged ${Load.last_days(28)}${if (Load.fast_build(s.ramp_28d_avg)) ", ${Load.fast_build_words}" else ""}",
 					# Where fitness started moves the numbers above while the history is short,
 					# and a zero start that may be wrong reads LOW against absolute bands. Say so
 					# here, not only in the JSON: a human reading a confident-looking number has
@@ -1163,11 +1164,18 @@ expect {
 	part = RenderFitness.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run", "Swim"], all: Bool.False, words: "an age formula", partial: Bool.False } })
 	no_hr = RenderFitness.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run"], all: Bool.True, words: "an age formula", partial: Bool.False }, last_28d: { ..s.last_28d, hr_streams: 0 } })
 	upper = RenderFitness.summary_screen(Metric, { ..s, zones_estimated: Bool.True, zones_estimate: { sports: ["Run"], all: Bool.True, words: "an age formula", partial: Bool.True } })
+	fast = RenderFitness.summary_screen(Metric, { ..s, ramp_28d_avg: 8.06 })
+	edge = RenderFitness.summary_screen(Metric, { ..s, ramp_28d_avg: 7.0 })
 	est = RenderFitness.summary_screen(Metric, { ..s, last_28d: { ..s.last_28d, imputed_sessions: 3, imputed_tss: 42.0 }, last_7d: { ..s.last_7d, imputed_sessions: 1 }, sports_28d: [{ sport: "Swim", sessions: 4.I64, tss: 100.0, moving_time: 7200.I64, distance_m: 3000.0, unscored_sessions: 0.I64, unscored_reason: "", imputed_sessions: 3.I64 }] })
 	Str.contains(out, "stride report") and Str.contains(out, "zone gap") and Str.contains(out, "none on record")
 		# a build and an unload each keep their sign in the same line
 		and Str.contains(out, "fitness ramp: +4.0 in the last 7 days")
 		and Str.contains(out, "-1.0 a week averaged in the last 28 days")
+		# past the band of 7 a week the 28-day figure reads as a fast build, and
+		# at 7.0 or below it carries no words (ADR 0031)
+		and Str.contains(fast, "\n  fitness ramp: +4.0 in the last 7 days · +8.1 a week averaged in the last 28 days, a fast build\n")
+		and Str.contains(edge, "+7.0 a week averaged in the last 28 days\n") and !(Str.contains(edge, "fast build")) and !(Str.contains(out, "fast build"))
+		and !(Metrics.has_coaching_language(Load.fast_build_words))
 		# the verdict carries the trend, not just the band
 		and Str.contains(out, "form 10.0 after today's training, up 5.0 from a week ago")
 		# the label NAMES the state and no longer prescribes, and the streak says

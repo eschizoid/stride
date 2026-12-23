@@ -16,18 +16,19 @@ import Weeks
 Ramp :: [].{
 	# The weeks tab's load mode: twelve Monday weeks, each bar the CTL that
 	# week gained, its end (now, for the running week) less its start,
-	# drawn from a zero line named "holds fitness": a gain grows up, a loss
-	# grows down, every bar on one scale in CTL points, so equal changes
-	# stand equal. A bar wears its verdict's meaning: no verdict for a week
-	# that held or lost fitness, fitness for one that gained, the alarm for
-	# one that gained more than ramp_limit. The change is written bare at
-	# the bar's end in the ink; the week's load sits under its date, as
-	# Weeks.load_text writes it: unscored for a week whose sessions scored
-	# no load, never a 0. The running week is faded, still filling in, with
-	# "so far" over it. A week before the athlete's history, with no load
-	# and no CTL yet, draws no bar and no change, and no load under its
-	# date unless it held a session. The chart draws through the chart
-	# module.
+	# drawn from a zero line named "holds fitness": a gain grows up,
+	# a loss grows down, every bar on one scale in CTL points, so equal
+	# changes stand equal. A bar wears its verdict's meaning: no verdict
+	# for a week that held or lost fitness, fitness for one that gained,
+	# and gold for a fast build, a week whose four weeks gained more than
+	# core Load.fast_build_limit a week on average, whatever its own change
+	# (ADR 0031). The change is written bare at the bar's end in the ink;
+	# the week's load sits under its date, as Weeks.load_text writes it:
+	# unscored for a week whose sessions scored no load, never a 0. The
+	# running week is faded, still filling in, with "so far" over it. A
+	# week before the athlete's history, with no load and no CTL yet,
+	# draws no bar and no change, and no load under its date unless it
+	# held a session. The chart draws through the chart module.
 	#
 	# The figure sits in one card with its key, its note, the week in focus,
 	# its scale and its two rows, and the two readings stand in tiles of
@@ -62,7 +63,7 @@ Ramp :: [].{
 	readings = |model| {
 		last = newest(model)
 		now = { value: Fmt.tenths(last.ctl10), color: Theme.ctl_c, caption: "fitness now" }
-		if (Weeks.tight(model.win.w)) [now] else [now, { value: change_text(last), color: verdict(delta10(last)), caption: card_span(last) }]
+		if (Weeks.tight(model.win.w)) [now] else [now, { value: change_text(last), color: verdict(last), caption: card_span(last) }]
 	}
 
 	tiles : Ui.Model, Scene.Measure -> List({ box : Labels.Rect, r : Reading })
@@ -86,19 +87,26 @@ Ramp :: [].{
 		List.append(ts, Marks.figure("load chart", card_box(model.win)))
 	}
 
-	# the CTL a week may gain, in whole points, before it climbs too fast:
-	# past it a week's bar and chip turn red, and the key says so
-	ramp_limit : I64
-	ramp_limit = 6
+	# whether a week is a fast build: its four weeks' average, judged only
+	# when those four weeks lie inside the history, read by the band core
+	# Load gives every surface (ADR 0031)
+	fast : Db.RampWeek -> Bool
+	fast = |w|
+		match w.four {
+			Judged(avg) => Load.fast_build(avg)
+			Unjudged => Bool.False
+		}
 
-	# the verdict a week's change earns, in tenths of CTL, as the meaning
-	# its bar and chip wear: a flat week is not a build, so it has no
+	# the verdict a week earns, as the meaning its bar and chip wear: a
+	# fast build wears gold, the colour this tab gives a week short of
+	# 80/20, a state worth a look and not a warning; otherwise a week that
+	# gained wears fitness, and a flat week is not a build, so it has no
 	# verdict, like the weeks that lost fitness
-	verdict_role : I64 -> Chart.Role
-	verdict_role = |d10| if (d10 > ramp_limit * 10) Alarm else if (d10 > 0) Fitness else Neutral
+	verdict_role : Db.RampWeek -> Chart.Role
+	verdict_role = |w| if (fast(w)) Reward else if (delta10(w) > 0) Fitness else Neutral
 
-	verdict : I64 -> Color.Rgba
-	verdict = |d10| Chart.color(verdict_role(d10))
+	verdict : Db.RampWeek -> Color.Rgba
+	verdict = |w| Chart.color(verdict_role(w))
 
 	# the CTL a week gained, in tenths, rounded once from the unrounded
 	# difference: the view's ramp, the number the card and the CLI print;
@@ -165,12 +173,13 @@ Ramp :: [].{
 	hint_text : Str
 	hint_text = "zones / load modes   hover or click a week   TAB trace   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
-	# the key: the verdict's three meanings, each a swatch and its name
+	# the key: the verdict's three meanings, each a swatch and its name,
+	# the fast build's named for its band
 	classes : List({ name : Str, role : Chart.Role })
 	classes = [
-		{ name: "loses fitness", role: verdict_role(0) },
-		{ name: "builds fitness", role: verdict_role(1) },
-		{ name: "past +${I64.to_str(ramp_limit)} fitness a week", role: verdict_role(ramp_limit * 10 + 1) },
+		{ name: "loses fitness", role: Neutral },
+		{ name: "builds fitness", role: Fitness },
+		{ name: "fast build, 4 wk over +${I64.to_str(Load.fast_build_limit)}", role: Reward },
 	]
 
 	key_row : Scene.Measure, F32 -> List({ name : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
@@ -278,7 +287,7 @@ Ramp :: [].{
 	# what a bar and its chip both read: the change, signed, and its
 	# verdict's colour
 	look : Bar -> { text : Str, color : Color.Rgba }
-	look = |b| { text: change_text(b.w), color: verdict(delta10(b.w)) }
+	look = |b| { text: change_text(b.w), color: verdict(b.w) }
 
 	# a bar's chip around its change, centred over its slot, 4px past the
 	# bar's end: over a gain or no change, under a loss
@@ -327,7 +336,7 @@ Ramp :: [].{
 	newest = |model| (List.last(model.weeks.ramp)) ?? blank
 
 	blank : Db.RampWeek
-	blank = { wk: "", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0, est: 0 }
+	blank = { wk: "", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0, est: 0, four: Unjudged }
 
 	# The note the load mode writes after its key when the weeks it draws
 	# hold sessions whose load the engine approximated (Db.Filled): their
@@ -556,50 +565,63 @@ Ramp :: [].{
 		drawn = List.keep_if(bars_of(weeks, win), |b| b.drawn)
 		[
 			Grid({ ys: List.map(ticks(win, s), |t| t.y), x0: l.x + 2.0, x1: l.x + l.w }),
-			Columns({ cols: List.keep_oks(drawn, |b| if (b.box.h > 3.0) Ok({ box: b.box, role: verdict_role(delta10(b.w)), stress: Weeks.stress(b.w.wk, focus, b.w.days), dir: if (down(b)) Down else Up }) else Err(Flat)) }),
+			Columns({ cols: List.keep_oks(drawn, |b| if (b.box.h > 3.0) Ok({ box: b.box, role: verdict_role(b.w), stress: Weeks.stress(b.w.wk, focus, b.w.days), dir: if (down(b)) Down else Up }) else Err(Flat)) }),
 			Stubs({ boxes: List.keep_oks(drawn, |b| if (b.box.h > 3.0) Err(Grown) else Ok(b.box)) }),
 			Baseline({ x0: l.x, x1: l.x + l.w, y: l.y + (l.h - Theme.hair_w) / 2.0 }),
 		]
 	}
 
 	# twelve Monday weeks of a real athlete's weekly_ramp rows, the newest
-	# three days into its week
+	# three days into its week; a week's four-week average is read from the
+	# rows' own ends where the list holds the end four weeks before it
 	real_weeks : List(Db.RampWeek)
 	real_weeks = [
-		{ wk: "2026-09-07", days: 7, tss: 334, ctl10: 431, ramp10: 9, ctl_start: 42.2724, sessions: 1, est: 0 },
-		{ wk: "2026-09-14", days: 7, tss: 380, ctl10: 448, ramp10: 16, ctl_start: 43.1382, sessions: 1, est: 0 },
-		{ wk: "2026-09-21", days: 7, tss: 477, ctl10: 484, ramp10: 36, ctl_start: 44.7666, sessions: 1, est: 0 },
-		{ wk: "2026-09-28", days: 7, tss: 406, ctl10: 499, ramp10: 15, ctl_start: 48.4049, sessions: 1, est: 0 },
-		{ wk: "2026-10-05", days: 7, tss: 307, ctl10: 490, ramp10: -9, ctl_start: 49.8703, sessions: 1, est: 0 },
-		{ wk: "2026-10-12", days: 7, tss: 332, ctl10: 484, ramp10: -5, ctl_start: 48.9521, sessions: 1, est: 0 },
-		{ wk: "2026-10-19", days: 7, tss: 433, ctl10: 505, ramp10: 21, ctl_start: 48.4228, sessions: 1, est: 0 },
-		{ wk: "2026-10-26", days: 7, tss: 267, ctl10: 485, ramp10: -19, ctl_start: 50.4814, sessions: 1, est: 0 },
-		{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 497, ramp10: 12, ctl_start: 48.5465, sessions: 1, est: 0 },
-		{ wk: "2026-11-09", days: 7, tss: 531, ctl10: 538, ramp10: 40, ctl_start: 49.7299, sessions: 1, est: 0 },
-		{ wk: "2026-11-16", days: 7, tss: 278, ctl10: 516, ramp10: -22, ctl_start: 53.7752, sessions: 1, est: 0 },
-		{ wk: "2026-11-23", days: 3, tss: 275, ctl10: 543, ramp10: 27, ctl_start: 51.6078, sessions: 1, est: 0 },
+		{ wk: "2026-09-07", days: 7, tss: 334, ctl10: 431, ramp10: 9, ctl_start: 42.2724, sessions: 1, est: 0, four: Unjudged },
+		{ wk: "2026-09-14", days: 7, tss: 380, ctl10: 448, ramp10: 16, ctl_start: 43.1382, sessions: 1, est: 0, four: Unjudged },
+		{ wk: "2026-09-21", days: 7, tss: 477, ctl10: 484, ramp10: 36, ctl_start: 44.7666, sessions: 1, est: 0, four: Unjudged },
+		{ wk: "2026-09-28", days: 7, tss: 406, ctl10: 499, ramp10: 15, ctl_start: 48.4049, sessions: 1, est: 0, four: Unjudged },
+		{ wk: "2026-10-05", days: 7, tss: 307, ctl10: 490, ramp10: -9, ctl_start: 49.8703, sessions: 1, est: 0, four: Judged(1.475) },
+		{ wk: "2026-10-12", days: 7, tss: 332, ctl10: 484, ramp10: -5, ctl_start: 48.9521, sessions: 1, est: 0, four: Judged(0.9) },
+		{ wk: "2026-10-19", days: 7, tss: 433, ctl10: 505, ramp10: 21, ctl_start: 48.4228, sessions: 1, est: 0, four: Judged(0.525) },
+		{ wk: "2026-10-26", days: 7, tss: 267, ctl10: 485, ramp10: -19, ctl_start: 50.4814, sessions: 1, est: 0, four: Judged(-0.35) },
+		{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 497, ramp10: 12, ctl_start: 48.5465, sessions: 1, est: 0, four: Judged(0.175) },
+		{ wk: "2026-11-09", days: 7, tss: 531, ctl10: 538, ramp10: 40, ctl_start: 49.7299, sessions: 1, est: 0, four: Judged(1.35) },
+		{ wk: "2026-11-16", days: 7, tss: 278, ctl10: 516, ramp10: -22, ctl_start: 53.7752, sessions: 1, est: 0, four: Judged(0.275) },
+		{ wk: "2026-11-23", days: 3, tss: 275, ctl10: 543, ramp10: 27, ctl_start: 51.6078, sessions: 1, est: 0, four: Unjudged },
 	]
 }
 
-# a week past the limit is red, one that gained less is blue, and a flat
-# week or one that lost fitness is muted; the key's swatches are those
-# three colors, the red one named for the limit
-expect Ramp.ramp_limit == 6
-expect Ramp.verdict(61) == Theme.alarm_c and Ramp.verdict(60) == Theme.ctl_c and Ramp.verdict(1) == Theme.ctl_c
-expect Ramp.verdict(0) == Theme.ink_muted and Ramp.verdict(-19) == Theme.ink_muted
-expect List.map(Ramp.classes, |c| c.name) == ["loses fitness", "builds fitness", "past +6 fitness a week"] and List.map(Ramp.classes, |c| Chart.color(c.role)) == [Theme.ink_muted, Theme.ctl_c, Theme.alarm_c]
+# A week is a fast build when its four weeks gained more than 7 a week on
+# average, read at the tenth it prints, whatever its own change: a week of
+# +10.8 whose four weeks average +3.4, a spike, gains in blue; a week of
+# +5.1 that completes four weeks averaging +8.1 is gold; +7.0 over four
+# weeks is not a fast build and +7.1 is; a week whose four weeks begin
+# before the history is never judged, however large its change. A week
+# that gained less, or that held or lost fitness, keeps its colour. The
+# key's swatches are those three colours, the gold one named for the band,
+# and no bar wears the warning's coral.
+expect {
+	wk = |d10, four| { wk: "2026-11-16", days: 7, tss: 400, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1, est: 0, four }
+	Ramp.verdict(wk(108, Judged(3.4))) == Theme.ctl_c
+		and Ramp.verdict(wk(51, Judged(8.06))) == Theme.gold_c
+		and Ramp.verdict(wk(60, Judged(7.0))) == Theme.ctl_c and Ramp.verdict(wk(60, Judged(7.06))) == Theme.gold_c
+		and Ramp.verdict(wk(105, Unjudged)) == Theme.ctl_c
+		and Ramp.verdict(wk(0, Judged(1.0))) == Theme.ink_muted and Ramp.verdict(wk(-19, Unjudged)) == Theme.ink_muted
+		and Ramp.verdict(wk(-19, Judged(7.5))) == Theme.gold_c
+}
+expect List.map(Ramp.classes, |c| c.name) == ["loses fitness", "builds fitness", "fast build, 4 wk over +7"] and List.map(Ramp.classes, |c| Chart.color(c.role)) == [Theme.ink_muted, Theme.ctl_c, Theme.gold_c]
+expect List.all(Ramp.classes, |c| Chart.color(c.role) != Theme.alarm_c)
 
 # a week's change is rounded once, from the unrounded difference: the
 # first real week rose 0.866 from 42.27 to an end stored as 43.1, and its
 # chip and the card both read +0.9; a rise of 6.01, from 49.04 to an end
-# stored as 55.1, reads +6.0 in blue, not past the limit; every real week
-# reads the view's ramp; and a first week that began before history counts
-# its whole CTL
+# stored as 55.1, reads +6.0 in blue; every real week reads the view's
+# ramp; and a first week that began before history counts its whole CTL
 expect {
 	win = { w: 980.0, h: 600.0 }
 	sep = (List.first(Ramp.real_weeks)) ?? Ramp.blank
-	six = { wk: "2026-11-16", days: 7, tss: 600, ctl10: 551, ramp10: 60, ctl_start: 49.04, sessions: 1, est: 0 }
-	first = { wk: "2026-09-21", days: 7, tss: 513, ctl10: 113, ramp10: 0, ctl_start: Db.week_start_ctl(Bool.True, 11.3, 0.0, 0.0), sessions: 1, est: 0 }
+	six = { wk: "2026-11-16", days: 7, tss: 600, ctl10: 551, ramp10: 60, ctl_start: 49.04, sessions: 1, est: 0, four: Unjudged }
+	first = { wk: "2026-09-21", days: 7, tss: 513, ctl10: 113, ramp10: 0, ctl_start: Db.week_start_ctl(Bool.True, 11.3, 0.0, 0.0), sessions: 1, est: 0, four: Unjudged }
 	reads = |w, text, color| Ramp.change_text(w) == text and List.all(Ramp.bars_of([w], win), |b| Ramp.look(b) == { text, color })
 	reads(sep, "+0.9", Theme.ctl_c)
 		and reads(six, "+6.0", Theme.ctl_c)
@@ -608,22 +630,24 @@ expect {
 }
 
 # A history that opens at a steady 50 a day starts its first week from the
-# seed the engine stored, so that week reads level, not as a ramp past the
-# limit; walked from zero, the same week reads as one.
+# seed the engine stored, so that week reads level; walked from zero, the
+# same week gains its whole CTL. Neither is a fast build: its four weeks
+# begin before the history, so the view leaves it unjudged.
 expect {
-	seeded = { wk: "2026-09-21", days: 7, tss: 350, ctl10: 500, ramp10: 0, ctl_start: Db.week_start_ctl(Bool.True, 50.0, 0.0, 50.0), sessions: 7, est: 0 }
-	zero = { wk: "2026-09-21", days: 7, tss: 350, ctl10: 78, ramp10: 0, ctl_start: Db.week_start_ctl(Bool.True, 7.8, 0.0, 0.0), sessions: 7, est: 0 }
+	seeded = { wk: "2026-09-21", days: 7, tss: 350, ctl10: 500, ramp10: 0, ctl_start: Db.week_start_ctl(Bool.True, 50.0, 0.0, 50.0), sessions: 7, est: 0, four: Unjudged }
+	zero = { wk: "2026-09-21", days: 7, tss: 350, ctl10: 78, ramp10: 0, ctl_start: Db.week_start_ctl(Bool.True, 7.8, 0.0, 0.0), sessions: 7, est: 0, four: Unjudged }
 	Ramp.delta10(seeded) == 0
-		and Ramp.verdict_role(Ramp.delta10(seeded)) == Neutral
-		and Ramp.verdict_role(Ramp.delta10(zero)) == Alarm
+		and Ramp.verdict_role(seeded) == Neutral
+		and Ramp.delta10(zero) == 78
+		and Ramp.verdict_role(zero) == Fitness
 }
 
 # equal changes stand equal: a finished week and a running week three days
 # in, each +3.9, draw one height, and a -2.0 week draws 20/39 of it, down
 expect {
-	a = { wk: "2026-11-09", days: 7, tss: 531, ctl10: 539, ramp10: 39, ctl_start: 50.0, sessions: 1, est: 0 }
-	b = { wk: "2026-11-16", days: 3, tss: 210, ctl10: 600, ramp10: 39, ctl_start: 56.1, sessions: 1, est: 0 }
-	c = { wk: "2026-11-23", days: 7, tss: 200, ctl10: 580, ramp10: -20, ctl_start: 60.0, sessions: 1, est: 0 }
+	a = { wk: "2026-11-09", days: 7, tss: 531, ctl10: 539, ramp10: 39, ctl_start: 50.0, sessions: 1, est: 0, four: Unjudged }
+	b = { wk: "2026-11-16", days: 3, tss: 210, ctl10: 600, ramp10: 39, ctl_start: 56.1, sessions: 1, est: 0, four: Unjudged }
+	c = { wk: "2026-11-23", days: 7, tss: 200, ctl10: 580, ramp10: -20, ctl_start: 60.0, sessions: 1, est: 0, four: Unjudged }
 	match Ramp.bars_of([a, b, c], { w: 980.0, h: 600.0 }) {
 		[ba, bb, bc] => (ba.box.h - bb.box.h).abs() < 0.01 and (bc.box.h - ba.box.h * 20.0 / 39.0).abs() < 0.01 and Ramp.down(bc) and !(Ramp.down(ba))
 		_ => Bool.False
@@ -631,16 +655,17 @@ expect {
 }
 
 # a bar and its chip never disagree: on every real week and on weeks that
-# gain, lose, hold flat and climb past the limit, a bar grows from the zero
-# line the way its chip's sign reads, its chip sits at that end and both
-# wear the verdict's color; every drawn bar and chip stays inside the band
+# gain, lose, hold flat and complete a fast build, a bar grows from the
+# zero line the way its chip's sign reads, its chip sits at that end and
+# both wear the verdict's color; every drawn bar and chip stays inside the
+# band
 expect {
 	win = { w: 980.0, h: 600.0 }
 	mixed = [
-		{ wk: "2026-10-26", days: 7, tss: 600, ctl10: 600, ramp10: 72, ctl_start: 52.8, sessions: 1, est: 0 },
-		{ wk: "2026-11-02", days: 7, tss: 300, ctl10: 580, ramp10: -20, ctl_start: 60.0, sessions: 1, est: 0 },
-		{ wk: "2026-11-09", days: 7, tss: 350, ctl10: 580, ramp10: 0, ctl_start: 58.0, sessions: 1, est: 0 },
-		{ wk: "2026-11-16", days: 4, tss: 150, ctl10: 570, ramp10: -10, ctl_start: 58.0, sessions: 1, est: 0 },
+		{ wk: "2026-10-26", days: 7, tss: 600, ctl10: 600, ramp10: 72, ctl_start: 52.8, sessions: 1, est: 0, four: Judged(7.6) },
+		{ wk: "2026-11-02", days: 7, tss: 300, ctl10: 580, ramp10: -20, ctl_start: 60.0, sessions: 1, est: 0, four: Unjudged },
+		{ wk: "2026-11-09", days: 7, tss: 350, ctl10: 580, ramp10: 0, ctl_start: 58.0, sessions: 1, est: 0, four: Unjudged },
+		{ wk: "2026-11-16", days: 4, tss: 150, ctl10: 570, ramp10: -10, ctl_start: 58.0, sessions: 1, est: 0, four: Unjudged },
 	]
 	agree = |weeks| {
 		s = Ramp.scale_of(weeks)
@@ -653,7 +678,7 @@ expect {
 				d = Ramp.delta10(b.w)
 				grows = if (d > 0) ((b.box.y + b.box.h - zero).abs() < 0.01) else if (d < 0) ((b.box.y - zero).abs() < 0.01) else (b.box.y + 1.5 - zero).abs() < 0.01
 				ends = if (Ramp.down(b)) (c.y >= b.box.y + b.box.h) else c.y + c.h <= b.box.y
-				grows and ends and Str.starts_with(l.text, "-") == (d < 0) and l.color == Ramp.verdict(d) and c.y >= Ramp.plot_top - 0.01 and c.y + c.h <= Weeks.bars_bot(win.h) + 0.01
+				grows and ends and Str.starts_with(l.text, "-") == (d < 0) and l.color == Ramp.verdict(b.w) and c.y >= Ramp.plot_top - 0.01 and c.y + c.h <= Weeks.bars_bot(win.h) + 0.01
 			},
 		)
 	}
@@ -667,7 +692,7 @@ expect {
 # flat history; the ends then widen out to the step that cuts the scale
 # into at most four intervals, the same step either side of zero
 expect {
-	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1, est: 0 }
+	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1, est: 0, four: Unjudged }
 	Ramp.scale_of([wk(9), wk(40)]) == { hi: 4, lo: 0, step: 1 }
 		and Ramp.scale_of([wk(-5), wk(-22)]) == { hi: 0, lo: -4, step: 1 }
 		and Ramp.scale_of([wk(40), wk(-22), wk(11)]) == { hi: 4, lo: -4, step: 2 }
@@ -679,7 +704,7 @@ expect {
 # with gains alone the zero line sits at the plot's foot, a chip's room
 # over its base; with losses alone at its head
 expect {
-	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1, est: 0 }
+	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1, est: 0, four: Unjudged }
 	(Ramp.line_y(600.0, Ramp.scale_of([wk(40)])) - (Weeks.bars_bot(600.0) - Ramp.chip_room)).abs() < 0.01
 		and (Ramp.line_y(600.0, Ramp.scale_of([wk(-40)])) - (Ramp.plot_top + Ramp.chip_room)).abs() < 0.01
 }
@@ -689,9 +714,9 @@ expect {
 # its whole CTL as its change; the running week, and only it, is
 # marked running
 expect {
-	pre = { wk: "2026-09-07", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0, est: 0 }
-	first = { wk: "2026-09-21", days: 7, tss: 513, ctl10: 113, ramp10: 0, ctl_start: 0.0, sessions: 1, est: 0 }
-	run = { wk: "2026-09-28", days: 3, tss: 200, ctl10: 150, ramp10: 37, ctl_start: 11.3, sessions: 1, est: 0 }
+	pre = { wk: "2026-09-07", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0, est: 0, four: Unjudged }
+	first = { wk: "2026-09-21", days: 7, tss: 513, ctl10: 113, ramp10: 0, ctl_start: 0.0, sessions: 1, est: 0, four: Unjudged }
+	run = { wk: "2026-09-28", days: 3, tss: 200, ctl10: 150, ramp10: 37, ctl_start: 11.3, sessions: 1, est: 0, four: Unjudged }
 	match Ramp.bars_of([pre, pre, first, run], { w: 980.0, h: 600.0 }) {
 		[a, b, c, d] => !(a.drawn) and !(b.drawn) and c.drawn and d.drawn and !(c.running) and d.running and !(a.running) and Ramp.scale_of([pre, first, run]) == Ramp.scale_of([first, run])
 		_ => Bool.False
@@ -702,7 +727,7 @@ expect {
 # prints its ramp with, and names the calendar week it covers, never the
 # bare "per week" the summary's rolling seven days could also claim
 expect {
-	running = { wk: "2026-11-23", days: 3, tss: 210, ctl10: 559, ramp10: 39, ctl_start: 52.0, sessions: 1, est: 0 }
+	running = { wk: "2026-11-23", days: 3, tss: 210, ctl10: 559, ramp10: 39, ctl_start: 52.0, sessions: 1, est: 0, four: Unjudged }
 	done = { ..running, wk: "2026-11-16", days: 7 }
 	Ramp.change_text(running) == "+3.9" and Ramp.card_span(running) == "fitness since Monday 11-23" and Ramp.card_span(done) == "fitness in the week of 11-16"
 }
@@ -738,7 +763,7 @@ expect {
 # week's bar is faded.
 expect {
 	win = { w: 980.0, h: 600.0 }
-	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1, est: 0 }
+	wk = |d10| { wk: "2026-11-16", days: 7, tss: 300, ctl10: 500 + d10, ramp10: d10, ctl_start: 50.0, sessions: 1, est: 0, four: Unjudged }
 	labels = |weeks| List.map(Ramp.ticks(win, Ramp.scale_of(weeks)), |t| t.label)
 	# consecutive ticks stand one step apart, or two where they straddle the
 	# zero line, which carries its own label
