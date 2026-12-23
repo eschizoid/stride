@@ -1490,7 +1490,7 @@ keeps_width = |pts, line, hw| {
 		joins,
 		|j|
 			List.all(
-				List.map(List.range({ start: At(0), end: Before(32) }), |k| 2.0 * 3.14159265 * U64.to_f32(k) / 32.0 + 0.05),
+				List.map(Marks.upto(32), |k| 2.0 * 3.14159265 * U64.to_f32(k) / 32.0 + 0.05),
 				|a| {
 					v = { x: F32.cos(a), y: F32.sin(a) }
 					q = { x: j.p.x + 0.9 * hw * v.x, y: j.p.y + 0.9 * hw * v.y }
