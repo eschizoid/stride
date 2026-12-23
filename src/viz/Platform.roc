@@ -68,15 +68,6 @@ Platform :: [].{
 	command_keys : System -> Bool
 	command_keys = |system| system == Mac
 
-	# Whether Control+Tab reaches the window, so the hint lines name it as a
-	# way between the coach and the views. On macOS AppKit takes the chord
-	# for its key-view loop before GLFW sees it, so a roc-ray window never
-	# receives it there (roc-ray issue #305) and the hints name the click,
-	# which works on every system. A roc-ray release carrying roc-ray PR #306
-	# delivers the chord on macOS and removes this difference.
-	focus_chord : System -> Bool
-	focus_chord = |system| system != Mac
-
 	# The format a recording is written in, named by its file's extension:
 	# WebM on every system. tools/viz-keys-windows.ps1 holds the window on
 	# Windows to it: V starts a WebM recording, the window keeps running and
@@ -424,9 +415,6 @@ expect {
 		and Platform.program_file(Windows, "term/zig-out/bin/stride-term") == "term/zig-out/bin/stride-term.exe" and Platform.program_file(Mac, "a/b") == "a/b" and Platform.program_file(Posix, "a/b") == "a/b"
 		and Platform.command_keys(Mac) and !(Platform.command_keys(Posix)) and !(Platform.command_keys(Windows))
 }
-
-# Control+Tab reaches the window on linux and Windows, and not on macOS
-expect !(Platform.focus_chord(Mac)) and Platform.focus_chord(Posix) and Platform.focus_chord(Windows)
 
 # a recording is a WebM on every system
 expect List.all(Platform.systems, |s| Platform.recording_ext(s) == "webm")

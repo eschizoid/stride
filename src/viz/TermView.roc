@@ -74,16 +74,14 @@ TermView :: [].{
 	# the ways back to the views and the key that hides the panel. Before
 	# them, where the wheel goes (scroll_note). A panel too narrow for the
 	# line drops its first groups from their end, and never the ways back.
-	# Where Control+Tab does not reach the window (`chord` false, StateCoach's
-	# ctrl_tab), the ways between the panels name the click alone.
-	hint_groups : Bool, Bool, Str, TermGrid.Grid -> { own : List(Str), keep : List(Str) }
-	hint_groups = |focused, chord, paste, g| {
+	hint_groups : Bool, Str, TermGrid.Grid -> { own : List(Str), keep : List(Str) }
+	hint_groups = |focused, paste, g| {
 		note = scroll_note(focused, g)
 		if focused {
 			typing = List.concat(["keys type into the coach"], if (paste == "") [] else ["${paste} paste"])
-			{ own: if (TermGrid.back(g) > 0) List.concat(note, typing) else List.concat(typing, note), keep: [if (chord) "Ctrl+Tab or a click for the views" else "click for the views", "Ctrl+` hide"] }
+			{ own: if (TermGrid.back(g) > 0) List.concat(note, typing) else List.concat(typing, note), keep: ["Ctrl+Tab or a click for the views", "Ctrl+` hide"] }
 		} else {
-			{ own: note, keep: [if (chord) "Ctrl+Tab or a click for the coach" else "click for the coach"] }
+			{ own: note, keep: ["Ctrl+Tab or a click for the coach"] }
 		}
 	}
 
@@ -222,7 +220,7 @@ TermView :: [].{
 		chip = cw.box
 		words_x = cw.words_x
 		words = cw.words
-		groups = hint_groups(focused, model.coach.ctrl_tab, paste_of(model.coach.link), Term.grid_of(model.coach.link))
+		groups = hint_groups(focused, paste_of(model.coach.link), Term.grid_of(model.coach.link))
 		hint = Chrome.fit_hint(measure, 13.0, Prose, foot.w - 2.0 * Pane.coach_pad, groups.own, groups.keep, [])
 		gone = List.map_with_index(
 			gone_lines(model.coach.link, a.w, measure),
@@ -426,15 +424,12 @@ expect {
 }
 
 # the hint line says how to reach the coach, or that keys type into the
-# coach, the paste chord once the terminal is live, and how to leave it,
-# naming the click alone where Control+Tab does not reach the window
+# coach, the paste chord once the terminal is live, and how to leave it
 expect {
 	back = ["Ctrl+Tab or a click for the views", "Ctrl+` hide"]
-	TermView.hint_groups(Bool.False, Bool.True, "Cmd+V", TermGrid.empty) == { own: [], keep: ["Ctrl+Tab or a click for the coach"] }
-		and TermView.hint_groups(Bool.True, Bool.True, "Cmd+V", TermGrid.empty) == { own: ["keys type into the coach", "Cmd+V paste"], keep: back }
-		and TermView.hint_groups(Bool.True, Bool.True, "", TermGrid.empty) == { own: ["keys type into the coach"], keep: back }
-		and TermView.hint_groups(Bool.False, Bool.False, "Cmd+V", TermGrid.empty) == { own: [], keep: ["click for the coach"] }
-		and TermView.hint_groups(Bool.True, Bool.False, "Cmd+V", TermGrid.empty) == { own: ["keys type into the coach", "Cmd+V paste"], keep: ["click for the views", "Ctrl+` hide"] }
+	TermView.hint_groups(Bool.False, "Cmd+V", TermGrid.empty) == { own: [], keep: ["Ctrl+Tab or a click for the coach"] }
+		and TermView.hint_groups(Bool.True, "Cmd+V", TermGrid.empty) == { own: ["keys type into the coach", "Cmd+V paste"], keep: back }
+		and TermView.hint_groups(Bool.True, "", TermGrid.empty) == { own: ["keys type into the coach"], keep: back }
 		and TermView.paste_of(Term.drawn(TermGrid.empty, Bool.True)) == "Cmd+V" and TermView.paste_of(Term.drawn(TermGrid.empty, Bool.False)) == "Ctrl+Shift+V" and TermView.paste_of(Starting) == ""
 }
 
@@ -519,8 +514,8 @@ expect {
 		and TermView.scroll_note(Bool.True, { ..g, alternate: Bool.True, total: 24, top: 0, modes: { ..TermGrid.modes_of(0), alt_scroll: Bool.True } }) == ["the wheel goes to the program"]
 		and TermView.scroll_note(Bool.True, { ..g, alternate: Bool.True, total: 24, top: 0 }) == []
 		and TermView.scroll_note(Bool.True, { ..g, modes: { ..TermGrid.modes_of(0), mouse: Bool.True } }) == ["the wheel goes to the program"]
-		and (TermView.hint_groups(Bool.True, Bool.True, "Cmd+V", { ..g, top: 40 })).own == ["36 lines up, Shift+PgDn or a key returns", "keys type into the coach", "Cmd+V paste"]
-		and (TermView.hint_groups(Bool.True, Bool.True, "Cmd+V", g)).own == ["keys type into the coach", "Cmd+V paste", "wheel or Shift+PgUp scrolls back"]
+		and (TermView.hint_groups(Bool.True, "Cmd+V", { ..g, top: 40 })).own == ["36 lines up, Shift+PgDn or a key returns", "keys type into the coach", "Cmd+V paste"]
+		and (TermView.hint_groups(Bool.True, "Cmd+V", g)).own == ["keys type into the coach", "Cmd+V paste", "wheel or Shift+PgUp scrolls back"]
 }
 
 # the scrollbar sits in the gutter right of the grid, as tall as its rows,

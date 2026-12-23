@@ -1105,12 +1105,11 @@ hint line names, while it has the keyboard, that keys type into the coach
 and, once the terminal is live, the paste chord, then the same ways back,
 which a narrow panel never drops.
 
-On macOS ``Ctrl+Tab`` never reaches the window: AppKit takes the chord for
-its key-view loop before GLFW sees it (roc-ray issue #305). There both hint
-lines name the click instead (`click for the coach`, `click for the views`),
-and so do they on every system until the coach's first start has asked which
-system the window runs on (`Platform.focus_chord`). A roc-ray release
-carrying roc-ray PR #306 delivers the chord and removes the difference.
+``Ctrl+Tab`` reaches the window on every system, macOS included: AppKit
+takes the chord for its key-view loop unless the view with the keyboard
+claims it first, and the GLFW in the roc-ray release the window names
+claims it (roc-ray issue #305). Both hint lines name the same keys on every
+system.
 
 The coach steers the views beside it through the bus ("The coach's seat"
 below), so it can show the athlete what it is talking about: the weeks

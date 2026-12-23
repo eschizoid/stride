@@ -22,11 +22,6 @@ StateCoach :: [].{
 		# how the last start began (Agent.Began), Ran until a start has
 		# answered
 		began : Agent.Began,
-		# whether Control+Tab reaches the window (Platform.focus_chord), as the
-		# start found its system; until a start has answered the hint lines
-		# name the click, the way between the coach and the views on every
-		# system
-		ctrl_tab : Bool,
 		# the keyboard on its way to the terminal (Typing)
 		typing : Typing,
 	}
@@ -50,7 +45,7 @@ StateCoach :: [].{
 	# the panel as a load opens it, with the flag the load read: no
 	# terminal, no start answered and nothing typed
 	initial : Bool -> State
-	initial = |on| { on, link: Idle, who: "", began: Ran, ctrl_tab: Bool.False, typing: no_typing }
+	initial = |on| { on, link: Idle, who: "", began: Ran, typing: no_typing }
 
 	# What a finished reload leaves of the panel: the terminal, its start's
 	# answers and the keyboard are kept, so a reload never restarts the

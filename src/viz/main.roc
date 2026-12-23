@@ -860,7 +860,7 @@ Msg : [
 	SyncDone({ outcome : Sync.Outcome, last : I64 }),
 	# the coach terminal's start, a session or why there is none, the next
 	# frame its helper sent, and whether a write to it went out (Term)
-	TermStarted({ started : Try(Term.Session, Str), who : Str, began : Agent.Began, ctrl_tab : Bool }),
+	TermStarted({ started : Try(Term.Session, Str), who : Str, began : Agent.Began }),
 	TermRead(Term.Answer),
 	# a settings write's answer: the key, the value tried, the value held
 	# before it, and what the engine said
@@ -1045,7 +1045,7 @@ update! = |model0, program_input, io| {
 				SourceRead(Ok(t)) => { ..acc, map: { ..acc.map, source: Known(t), plan_due: Bool.True } }
 				SourceRead(Err(_)) => { ..acc, map: { ..acc.map, source: Unreachable(tick), plan_due: Bool.True } }
 				# the coach terminal's start and its frames (Term.started, Term.landed)
-				TermStarted(st) => { ..acc, coach: { ..acc.coach, link: Term.started(st.started), who: st.who, began: st.began, ctrl_tab: st.ctrl_tab } }
+				TermStarted(st) => { ..acc, coach: { ..acc.coach, link: Term.started(st.started), who: st.who, began: st.began } }
 				TermRead(ans) => { ..acc, coach: { ..acc.coach, link: Term.landed(acc.coach.link, ans) } }
 				# the next write may go; a write that failed loses the helper, and
 				# the input queued behind it is dropped (UpdateCoach.typed_link)
