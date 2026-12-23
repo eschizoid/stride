@@ -574,6 +574,15 @@ Chart :: [].{
 		# a direction mark ten wide from x, centred on y, in its direction's
 		# meaning (trend_role)
 		Trend({ x : F32, y : F32, dir : [Up, Down, Flat] }),
+		# efforts floating at their levels, as a pool swim's repeats at
+		# their paces (Marks.repeat), each box from Marks.repeat_box, in
+		# their role's colour
+		Repeats({ boxes : List(Labels.Rect), role : Role }),
+		# a bracket over each span, its top at y (Marks.bracket)
+		Brackets({ spans : List({ x0 : F32, x1 : F32 }), y : F32 }),
+		# a key's square at the box Marks.swatch_box gave, naming a filled
+		# mark in its role's colour
+		Swatch({ box : Labels.Rect, role : Role }),
 	]
 
 	dot_size : DotSize -> [Data, Mid, End]
@@ -641,6 +650,9 @@ Chart :: [].{
 			Baseline(b) => Marks.baseline(b.x0, b.x1, b.y)
 			Chips(c) => List.join(List.map(c.chips, |k| Marks.chip(k.box, color(k.role), k.focus)))
 			Trend(t) => Marks.trend(t.x, t.y, t.dir, color(trend_role(t.dir)))
+			Repeats(r) => List.join(List.map(r.boxes, |b| Marks.repeat(b, color(r.role))))
+			Brackets(b) => List.join(List.map(b.spans, |sp| Marks.bracket(sp.x0, sp.x1, b.y)))
+			Swatch(k) => Marks.swatch_bar(k.box, color(k.role))
 		}
 
 	# a block's colour: a work interval's, given, or the neutral ink at
@@ -1317,4 +1329,16 @@ expect {
 	xs = [{ x: 20.0, label: "0:00" }, { x: 40.0, label: "10:00" }, { x: 60.0, label: "20:00" }, { x: 80.0, label: "30:00" }]
 	List.map(Chart.roomy(m, xs, 10.0), |t| t.label) == ["0:00", "20:00"]
 		and List.len(Chart.roomy(m, List.map(xs, |t| { ..t, x: t.x * 3.0 }), 10.0)) == 4
+}
+
+# A swim's repeats draw as Marks' repeats in their role's colour, a set's
+# bracket as Marks' bracket over each span, and a key's square as Marks'
+# square
+expect {
+	a = Marks.repeat_box(0.0, 30.0, 50.0)
+	b = Marks.repeat_box(30.0, 60.0, 40.0)
+	k = Marks.swatch_box(0.0, 0.0, 12.0)
+	Chart.shapes([Repeats({ boxes: [a, b], role: Sport("Swim") })]) == List.concat(Marks.repeat(a, Theme.sport_color("Swim")), Marks.repeat(b, Theme.sport_color("Swim")))
+		and Chart.shapes([Brackets({ spans: [{ x0: 0.0, x1: 60.0 }, { x0: 80.0, x1: 90.0 }], y: 5.0 })]) == List.concat(Marks.bracket(0.0, 60.0, 5.0), Marks.bracket(80.0, 90.0, 5.0))
+		and Chart.shapes([Swatch({ box: k, role: Sport("Swim") })]) == Marks.swatch_bar(k, Theme.sport_color("Swim"))
 }

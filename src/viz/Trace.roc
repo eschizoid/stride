@@ -183,43 +183,136 @@ Trace :: [].{
 	split_row : Ui.Model, Series.Split -> Str
 	split_row = |model, r| "${I64.to_str(r.n)}  ${split_pace(model.trace.unit, model.units, r.distance_m, r.elapsed_s)}"
 
-	# A swim whose laps mark a rest prints its laps in the splits' place, at
-	# most 14, numbered as Strava numbers them: each interval's distance in the
-	# pool's own unit and its pace on the trace's axis, the pace carrying the
-	# distance it is per, and each rest's length as a duration.
-	shown_laps : Ui.Model -> List(Laps.Lap)
-	shown_laps = |model| if (pace_axis(model.trace.unit)) List.take_first(model.trace.laps.laps, 14) else []
+	# A swim whose laps mark a rest lists its sets in the splits' place
+	# (core Laps.sets), each a line with its name and the rest inside it,
+	# "9 × 100 m  rest 0:15", then every repeat's pace in order on the
+	# trace's axis, pace_row to a line; a set of one is one line, its
+	# distance and its pace, "500 m  1:40"; a rest between two sets is a
+	# line of its own, "rest 1:00". The list keeps to list_most lines with
+	# the line naming what the paces are per last (per_text): sets that do
+	# not fit whole are held back and counted on a line before it, and a
+	# first set longer than the list shows its first lines and is counted.
+	from_laps : Ui.Model -> Bool
+	from_laps = |model| pace_axis(model.trace.unit) and !(List.is_empty(model.trace.laps.laps))
 
 	lap_head : Str -> Str
 	lap_head = |pool| if (pool == "") "laps" else "laps (pool ${pool})"
 
-	# a lap's distance in yards when the pool is measured in yards, else metres
-	lap_dist : Str, F64 -> Str
-	lap_dist = |pool, m|
-		if (Str.ends_with(pool, " yd")) "${I64.to_str(F64.round_to_i64_try(m / 0.9144) ?? 0)} yd"
-		else "${I64.to_str(F64.round_to_i64_try(m) ?? 0)} m"
+	lap_unit : Ui.Model -> Laps.Unit
+	lap_unit = |model| Laps.unit_of(model.trace.laps.pool)
 
-	lap_row : Ui.Model, U64, Laps.Lap -> Str
-	lap_row = |model, i, l| lap_text(model.trace.laps.pool, model.trace.unit, model.units, i + 1, l)
+	groups : Ui.Model -> List(Laps.Group)
+	groups = |model| if (from_laps(model)) Laps.sets(lap_unit(model), model.trace.laps.laps) else []
 
-	lap_text : Str, Str, [Metric, Imperial], U64, Laps.Lap -> Str
-	lap_text = |pool, unit, units, n, l|
-		if (Laps.is_rest(l)) "${U64.to_str(n)}  rest ${Fmt.mmss(l.elapsed_s)}"
-		else "${U64.to_str(n)}  ${lap_dist(pool, l.distance_m)}  ${split_pace(unit, units, l.distance_m, l.elapsed_s)}${Str.drop_prefix(unit, "min")}"
+	pace_row : U64
+	pace_row = 5
 
-	expect lap_text("25 m", Db.swim_pace_unit, Metric, 1, { start_s: 0, elapsed_s: 412, distance_m: 400.0, start_index: 0, end_index: 16 }) == "1  400 m  1:43/100m"
-		and lap_text("25 m", Db.swim_pace_unit, Metric, 2, { start_s: 412, elapsed_s: 30, distance_m: 0.0, start_index: 16, end_index: 17 }) == "2  rest 0:30"
+	list_most : U64
+	list_most = 14
+
+	# a swim's pace on the trace's axis, without the distance it is per
+	lap_pace : Str, [Metric, Imperial], Laps.Lap -> Str
+	lap_pace = |unit, units, l| split_pace(unit, units, l.distance_m, l.elapsed_s)
+
+	group_lines : Laps.Unit, Str, [Metric, Imperial], Laps.Group -> List(Str)
+	group_lines = |lu, unit, units, g|
+		match g {
+			Set(s) =>
+				if List.len(s.swims) == 1 {
+					List.map(s.swims, |l| "${Laps.name(lu, g)}  ${lap_pace(unit, units, l)}")
+				} else {
+					rest = Laps.rest_text(s.rests)
+					head = if (rest == "") Laps.name(lu, g) else "${Laps.name(lu, g)}  ${rest}"
+					List.prepend(List.map(List.chunks_of(List.map(s.swims, |l| lap_pace(unit, units, l)), pace_row), |ps| Str.join_with(ps, "  ")), head)
+				}
+			Rest(_) => [Laps.name(lu, g)]
+		}
+
+	# the distance the paces are per, as the trace's axis counts it
+	per_text : Str, [Metric, Imperial] -> Str
+	per_text = |unit, units| {
+		m = fixed_pace_m(unit)
+		if (m == 0) "pace per ${Units.dist_unit(units)}" else "pace per ${I64.to_str(m)} m"
+	}
+
+	# the list's lines between its heading and its per line, and the sets
+	# held back
+	LapList : { lines : List(Str), held : U64 }
+
+	lap_list : Laps.Unit, Str, [Metric, Imperial], List(Laps.Group) -> LapList
+	lap_list = |lu, unit, units, gs| {
+		each = List.map(gs, |g| { lines: group_lines(lu, unit, units, g), set: is_set(g) })
+		total = List.fold(each, 0, |n, e| n + List.len(e.lines))
+		room = if (total + 1 <= list_most) total else list_most - 2
+		walked = List.fold(
+			each,
+			{ lines: [], held: 0, full: Bool.False },
+			|acc, e|
+				if acc.full {
+					{ ..acc, held: acc.held + (if (e.set) 1 else 0) }
+				} else if List.len(acc.lines) + List.len(e.lines) <= room {
+					{ ..acc, lines: List.concat(acc.lines, e.lines) }
+				} else if List.is_empty(acc.lines) {
+					{ lines: List.take_first(e.lines, room), held: if (e.set) 1 else 0, full: Bool.True }
+				} else {
+					{ ..acc, held: acc.held + (if (e.set) 1 else 0), full: Bool.True }
+				},
+		)
+		{ lines: walked.lines, held: walked.held }
+	}
+
+	is_set : Laps.Group -> Bool
+	is_set = |g|
+		match g {
+			Set(_) => Bool.True
+			Rest(_) => Bool.False
+		}
+
+	held_text : U64 -> Str
+	held_text = |n| if (n == 1) "+1 more set" else "+${U64.to_str(n)} more sets"
+
+	shown_list : Ui.Model -> LapList
+	shown_list = |model| lap_list(lap_unit(model), model.trace.unit, model.units, groups(model))
 
 	expect lap_head("25 yd") == "laps (pool 25 yd)" and lap_head("") == "laps"
-	expect lap_dist("25 yd", 91.44) == "100 yd" and lap_dist("25 m", 400.0) == "400 m" and lap_dist("", 100.0) == "100 m"
+
+	# a set is its name and rest, then its paces five to a line; a set of
+	# one is one line; a rest between sets a line of its own; uneven rests
+	# a range; the paces are per the axis's 100 m in a yard pool too
+	expect {
+		at = |m, s| { start_s: 0, elapsed_s: s, distance_m: m, start_index: 0, end_index: 0 }
+		six = Set({ swims: List.map([100, 98, 99, 97, 99, 98], |s| at(100.0, s)), rests: [47, 60, 197, 50, 47] })
+		yd = Set({ swims: [at(91.44, 88), at(91.44, 90)], rests: [15] })
+		group_lines(Metres, Db.swim_pace_unit, Metric, six) == ["6 × 100 m  rest 0:47-3:17", "1:40  1:38  1:39  1:37  1:39", "1:38"]
+			and group_lines(Metres, Db.swim_pace_unit, Metric, Set({ swims: [at(500.0, 500)], rests: [] })) == ["500 m  1:40"]
+			and group_lines(Metres, Db.swim_pace_unit, Metric, Rest(60)) == ["rest 1:00"]
+			and group_lines(Yards, Db.swim_pace_unit, Imperial, yd) == ["2 × 100 yd  rest 0:15", "1:36  1:38"]
+			and per_text(Db.swim_pace_unit, Imperial) == "pace per 100 m"
+	}
+
+	# A list that fits shows every line; one that does not keeps whole sets
+	# to list_most less its per line and count line and counts the sets it
+	# holds back; a first set longer than the list shows its first lines
+	# and is counted
+	expect {
+		at = |m, s| { start_s: 0, elapsed_s: s, distance_m: m, start_index: 0, end_index: 0 }
+		set = |n| Set({ swims: List.repeat(at(100.0, 90), n), rests: List.repeat(15, n - 1) })
+		small = lap_list(Metres, Db.swim_pace_unit, Metric, [set(1), Rest(60), set(10), Rest(60), set(1)])
+		long = lap_list(Metres, Db.swim_pace_unit, Metric, [set(1), Rest(30), set(20), Rest(30), set(20), Rest(30), set(1)])
+		huge = lap_list(Metres, Db.swim_pace_unit, Metric, [set(70), Rest(60), set(1)])
+		List.len(small.lines) == 7 and small.held == 0
+			and long.lines == ["100 m  1:30", "rest 0:30", "20 × 100 m  rest 0:15", "1:30  1:30  1:30  1:30  1:30", "1:30  1:30  1:30  1:30  1:30", "1:30  1:30  1:30  1:30  1:30", "1:30  1:30  1:30  1:30  1:30", "rest 0:30"]
+			and long.held == 2
+			and List.len(huge.lines) == list_most - 2 and huge.held == 2
+			and held_text(1) == "+1 more set" and held_text(2) == "+2 more sets"
+	}
 
 	# what the right column prints at column_size, its heading first: a
-	# swim's laps or a pace session's splits, nothing otherwise
+	# swim's sets or a pace session's splits, nothing otherwise
 	column_lines : Ui.Model -> List(Str)
 	column_lines = |model| {
-		laps = shown_laps(model)
 		splits = shown_splits(model)
-		if (!(List.is_empty(laps))) List.prepend(List.map_with_index(laps, |l, i| lap_row(model, i, l)), lap_head(model.trace.laps.pool))
+		if (from_laps(model)) List.join([[lap_head(model.trace.laps.pool)], (shown_list(model)).lines, [per_text(model.trace.unit, model.units)]])
 		else if (List.is_empty(splits)) []
 		else List.prepend(List.map(splits, |r| split_row(model, r)), split_head(model.trace.unit, model.units))
 	}
@@ -440,12 +533,91 @@ Trace :: [].{
 	geom = |model, measure| {
 		pace = if (pace_axis(model.trace.unit)) pace_dist(model.trace.unit, model.units) else 0.0
 		s = value_scale(model.trace.samples, model.trace.ghost, pace)
-		top = plot_top + note_room(model, measure)
+		top = plot_top + note_room(model, measure) + names_room(model)
 		ph = model.win.h - Theme.card_floor - Theme.card_pad - Theme.tick_gap - Theme.tick_size - top
 		top_w = List.fold(ticks_in(model.trace.unit, s, pace, { x: 0.0, y: top, w: 0.0, h: ph }), 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data)))
 		left = F32.max(Theme.pad_l + Theme.card_pad, tick_floor + top_w + Theme.tick_gap)
 		{ left, top, pw: model.win.w - left - right_pad(model, measure), ph, s, pace }
 	}
+
+	# ── a swim's sets ───────────────────────────────────────────────────
+	# A swim drawn from its laps names every set above the plot: a thin
+	# bracket over the set's span (Marks.bracket) with its name centred
+	# under it, in the tick type and the muted ink, on a row of its own
+	# between the comparison row and the plot, which starts names_room
+	# lower. Each span runs through the trace's camera and is cut to the
+	# plot, so a zoomed or panned set keeps its name over what shows of it,
+	# and a set out of view draws neither. A name wider than the span it
+	# names, less label_gap at either end, is left out: the list carries
+	# it.
+	names_room : Ui.Model -> F32
+	names_room = |model| if (from_laps(model)) Theme.bracket_h + Theme.tick_size + 3.0 * Theme.label_gap else 0.0
+
+	# the bracket's top and the names' top, from the plot's top
+	bracket_y : Geom -> F32
+	bracket_y = |g| g.top - Theme.bracket_h - Theme.tick_size - 3.0 * Theme.label_gap
+
+	name_y : Geom -> F32
+	name_y = |g| bracket_y(g) + Theme.bracket_h + Theme.label_gap / 2.0
+
+	# each set in view: its name and the part of its span on the plot
+	SetMark : { name : Str, x0 : F32, x1 : F32 }
+
+	set_marks : Ui.Model, Geom -> List(SetMark)
+	set_marks = |model, g| {
+		lu = lap_unit(model)
+		v = lens(model)
+		dur = model.trace.dur
+		List.keep_oks(
+			groups(model),
+			|gr|
+				match gr {
+					Set(s) => {
+						r = Laps.reach(s.swims)
+						x0 = F32.max(g.left, cam_on(v, g, I64.to_f32(r.start_s) / dur))
+						x1 = F32.min(g.left + g.pw, cam_on(v, g, I64.to_f32(r.end_s) / dur))
+						if (x1 > x0) Ok({ name: Laps.name(lu, gr), x0, x1 }) else Err(Outside)
+					}
+					Rest(_) => Err(Outside)
+				},
+		)
+	}
+
+	# Each repeat as its bar (Marks.repeat_box): at its pace on the scale,
+	# over its own seconds on the camera (core Laps.spans), cut to the plot;
+	# a repeat whose pace the scale does not hold, or out of view, draws
+	# none.
+	repeat_boxes : Ui.Model, Geom -> List(Labels.Rect)
+	repeat_boxes = |model, g| {
+		v = lens(model)
+		dur = model.trace.dur
+		right = g.left + g.pw
+		List.keep_oks(
+			Laps.spans(model.trace.laps.laps),
+			|sp| {
+				speed = if (sp.lap.elapsed_s > 0) (F64.to_f32_wrap(sp.lap.distance_m / I64.to_f64(sp.lap.elapsed_s))) else 0.0
+				if Laps.is_rest(sp.lap) or !(drawn(g, speed)) {
+					Err(Outside)
+				} else {
+					b = Marks.repeat_box(cam_on(v, g, I64.to_f32(sp.start_s) / dur), cam_on(v, g, I64.to_f32(sp.end_s) / dur), y_at(g, speed))
+					x0 = F32.max(b.x, g.left)
+					x1 = F32.min(b.x + b.w, right)
+					if (x1 > x0) Ok({ ..b, x: x0, w: x1 - x0 }) else Err(Outside)
+				}
+			},
+		)
+	}
+
+	# the names drawn: each set's whose name fits its span
+	set_names : Ui.Model, Scene.Measure, Geom -> List({ name : Str, x : F32, w : F32 })
+	set_names = |model, measure, g|
+		List.keep_oks(
+			set_marks(model, g),
+			|m| {
+				w = measure(m.name, Theme.tick_size, Data)
+				if (w <= m.x1 - m.x0 - 2.0 * Theme.label_gap) Ok({ name: m.name, x: (m.x0 + m.x1) / 2.0, w }) else Err(TooWide)
+			},
+		)
 
 	# The value scale of both traces. Watts and heart rate run from zero to
 	# a tenth over the higher trace's peak. A pace runs over the paces
@@ -560,17 +732,18 @@ Trace :: [].{
 	# right, which reads one scale, so turning one of the two on turns the
 	# other off. Each layer's toggle is a segment of one control after the
 	# heading, and shows only while the session can show that layer: blocks
-	# where the detector found any, heart rate where the stream carries it
-	# and the primary is not heart rate already, W' balance on every power
-	# trace, drawn where the engine knows it and otherwise saying why not
-	# (wbal_unknown). A layer draws when its toggle shows and the athlete has
-	# it on, so with the ghost the plot carries at most three lines: the
-	# primary, the ghost's primary and this session's heart rate or W'
-	# balance.
+	# where the detector found any and the swim is not drawn from its laps,
+	# whose repeats are their own bars and whose rests are the gaps between
+	# them; heart rate where the stream carries it and the primary is not
+	# heart rate already; W' balance on every power trace, drawn where the
+	# engine knows it and otherwise saying why not (wbal_unknown). A layer
+	# draws when its toggle shows and the athlete has it on, so with the
+	# ghost the plot carries at most three lines: the primary, the ghost's
+	# primary and this session's heart rate or W' balance.
 	Layer : [Blocks, HeartRate, WBal]
 
 	has_blocks : Ui.Model -> Bool
-	has_blocks = |model| !(List.is_empty(model.trace.samples)) and !(List.is_empty(model.trace.segs)) and !(lifting_shown(model))
+	has_blocks = |model| !(List.is_empty(model.trace.samples)) and !(List.is_empty(model.trace.segs)) and !(lifting_shown(model)) and !(from_laps(model))
 
 	has_hr : Ui.Model -> Bool
 	has_hr = |model| !(List.is_empty(model.trace.samples)) and model.trace.unit != "bpm" and List.any(model.trace.hr, |v| v > 0.0)
@@ -669,12 +842,13 @@ Trace :: [].{
 	# While heart rate or W' balance is drawn a key on the chart card's
 	# first row names both lines, each by a sample of its stroke, its unit
 	# and the side its axis reads on: "power (W, left)", "heart rate (bpm,
-	# right)". With W' balance on and none known, its item says which
-	# absence it is beside a dot in the gold the health tab gives a verdict
-	# worth checking: "W' balance: not known" without a usable fit, "W'
-	# balance: past the fit" for a ride the fit does not describe. It starts
-	# at the card's inner left edge (key_x0).
-	Key : { x : F32, text : Str, role : Chart.Role, beside : Bool, dot : Bool }
+	# right)"; a swim drawn from its laps names its repeats by a key
+	# square, since they are bars. With W' balance on and none known, its
+	# item says which absence it is beside a dot in the gold the health tab
+	# gives a verdict worth checking: "W' balance: not known" without a
+	# usable fit, "W' balance: past the fit" for a ride the fit does not
+	# describe. It starts at the card's inner left edge (key_x0).
+	Key : { x : F32, text : Str, role : Chart.Role, beside : Bool, dot : Bool, square : Bool }
 
 	key_x0 : F32
 	key_x0 = Theme.edge_l + Theme.card_pad
@@ -701,10 +875,10 @@ Trace :: [].{
 				# or its axis's side
 				slim = Theme.narrow(model.win.w)
 				first = if (slim) primary_word(model.trace.unit) else "${primary_word(model.trace.unit)} (${model.trace.unit}, left)"
-				x2 = key_x0 + key_text_dx + measure(first, key_size, Data) + key_gap
+				x2 = key_x0 + (if (from_laps(model)) Marks.swatch_room else key_text_dx) + measure(first, key_size, Data) + key_gap
 				[
-					{ x: key_x0, text: first, role: line_role(model.trace.unit, sel_sport(model)), beside: Bool.False, dot: Bool.False },
-					{ x: x2, text: (if (slim) r.slim else r.full), role: r.role, beside: Bool.True, dot: r.dot },
+					{ x: key_x0, text: first, role: line_role(model.trace.unit, sel_sport(model)), beside: Bool.False, dot: Bool.False, square: from_laps(model) },
+					{ x: x2, text: (if (slim) r.slim else r.full), role: r.role, beside: Bool.True, dot: r.dot, square: Bool.False },
 				]
 			}
 			Err(_) => []
@@ -748,7 +922,7 @@ Trace :: [].{
 	keys_end : Ui.Model, Scene.Measure -> F32
 	keys_end = |model, measure|
 		match List.last(keys(model, measure)) {
-			Ok(k) => k.x + key_text_dx + measure(k.text, key_size, Data)
+			Ok(k) => text_x(k) + measure(k.text, key_size, Data)
 			Err(_) => key_x0
 		}
 
@@ -766,16 +940,23 @@ Trace :: [].{
 		else if (List.is_empty(keys(model, measure))) Err(NoLead)
 		else Ok(keys_end(model, measure))
 
-	# a key's sample, centred on its words' row: a line's swatch, or the
-	# attention dot centred where the swatch would be
+	# A key's sample, centred on its words' row: a line's swatch, a key
+	# square for the repeats of a swim drawn from its laps, which are filled
+	# marks, or the attention dot centred where the swatch would be. Its
+	# words start key_gap past it (text_x).
 	key_box : Key -> Labels.Rect
 	key_box = |k|
 		if k.dot {
 			c = key_dot_c(k)
 			{ x: c.x - Theme.dot_mid_r, y: c.y - Theme.dot_mid_r, w: 2.0 * Theme.dot_mid_r, h: 2.0 * Theme.dot_mid_r }
+		} else if k.square {
+			Marks.swatch_box(k.x, key_top, key_size)
 		} else {
 			line_box(k)
 		}
+
+	text_x : Key -> F32
+	text_x = |k| k.x + (if (k.square) Marks.swatch_room else key_text_dx)
 
 	key_dot_c : Key -> Labels.Pt
 	key_dot_c = |k| { x: (line_box(k)).x + (line_box(k)).w / 2.0, y: (line_box(k)).y + (line_box(k)).h / 2.0 }
@@ -931,7 +1112,7 @@ Trace :: [].{
 		head = List.join([
 			if (heading_shown(model, measure)) [fix(Scene.data(heading(model), heading_size, ink_muted), Theme.edge_l, 70.0, Left)] else [],
 			Segmented.texts(control(model, measure), measure, []),
-			List.map(keys(model, measure), |k| in_chart(Scene.data(k.text, key_size, ink_muted), k.x + key_text_dx, key_top, Left)),
+			List.map(keys(model, measure), |k| in_chart(Scene.data(k.text, key_size, ink_muted), text_x(k), key_top, Left)),
 		])
 		# Which session, said the way a human remembers one: its NAME first,
 		# then the date, sport and picker position, then the filter X is
@@ -978,20 +1159,25 @@ Trace :: [].{
 		# The right column, the plot narrowed to leave it clear: a pace
 		# session's splits, one row per pace unit's distance (100 m swimming,
 		# 500 m rowing, the athlete's kilometre or mile on foot) read on the
-		# trace's own axis, or a swim's laps. Each is capped to what fits
-		# beside the plot, and the overflow line says how many rows it holds
-		# back rather than letting the session appear to end early. A line
-		# wider than the column is cut to it.
+		# trace's own axis, or a swim's sets (lap_list). Each is capped to
+		# what fits beside the plot, and the overflow line says how many rows,
+		# or for a swim how many sets, it holds back rather than letting the
+		# session appear to end early. A line wider than the column is cut to
+		# it.
 		col_room = column_room(model, measure)
 		col = |text, ink, y| in_col(Scene.data(fit_text(measure, text, column_size, col_room), column_size, ink), col_right, y, Right)
 		more = |n, y| if (n > 0) [in_col(Scene.data("+${U64.to_str(n)} more", 10.0, ink_faint), col_right, y, Right)] else []
+		row_y = |i| row1_y + 18.0 + U64.to_f32(i) * 16.0
 		splits =
-			if !(List.is_empty(shown_laps(model))) {
-				shown = shown_laps(model)
+			if from_laps(model) {
+				shown = shown_list(model)
+				n = List.len(shown.lines)
+				held = if (shown.held > 0) [in_col(Scene.data(held_text(shown.held), 10.0, ink_faint), col_right, row_y(n), Right)] else []
 				List.join([
 					[col(lap_head(model.trace.laps.pool), ink_muted, row1_y)],
-					List.map_with_index(shown, |l, i| col(lap_row(model, i, l), ink_faint, row1_y + 18.0 + U64.to_f32(i) * 16.0)),
-					more(List.len(model.trace.laps.laps) - List.len(shown), row1_y + 18.0 + 14.0 * 16.0),
+					List.map_with_index(shown.lines, |l, i| col(l, ink_faint, row_y(i))),
+					held,
+					[col(per_text(model.trace.unit, model.units), ink_muted, row_y(n + List.len(held)))],
 				])
 			} else if !(List.is_empty(shown_splits(model))) {
 				shown = shown_splits(model)
@@ -1048,6 +1234,7 @@ Trace :: [].{
 					zoom,
 					note_texts(model, measure, chart),
 					wbal_texts(model, measure, g, chart),
+					List.map(set_names(model, measure, g), |s| in_chart(Scene.data(s.name, Theme.tick_size, ink_muted), s.x, name_y(g), Center)),
 				])
 			}
 		# the footer: the trace's own keys, then the keys every view shares
@@ -1141,10 +1328,10 @@ Trace :: [].{
 				} else {
 					[]
 				}
-			live = List.map(live_pieces(model, g), |pts| Line({ pts, role: line_role(model.trace.unit, sel_sport(model)), how: Straight }))
+			live = if (from_laps(model)) [Repeats({ boxes: repeat_boxes(model, g), role: line_role(model.trace.unit, sel_sport(model)) }), Brackets({ spans: List.map(set_marks(model, g), |m| { x0: m.x0, x1: m.x1 }), y: bracket_y(g) })] else List.map(live_pieces(model, g), |pts| Line({ pts, role: line_role(model.trace.unit, sel_sport(model)), how: Straight }))
 			hr = if (hr_drawn(model)) hr_series(model, g) else if (wbal_drawn(model)) wbal_series(model, g) else []
 			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans, sport: sel_sport(model) })] else []
-			key = List.map(keys(model, measure), |k| if (k.dot) Dots({ pts: [key_dot_c(k)], size: Event, role: k.role }) else Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
+			key = List.map(keys(model, measure), |k| if (k.dot) Dots({ pts: [key_dot_c(k)], size: Event, role: k.role }) else if (k.square) Swatch({ box: key_box(k), role: k.role }) else Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
 			List.join([blocks, grid, ghost, live, hr, key])
 		}
 
