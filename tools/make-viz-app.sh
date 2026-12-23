@@ -2,22 +2,25 @@
 # Builds the viz window as a real macOS app under $VIZ_APP_DIR (default
 # ~/Applications), launchable from Launchpad/Spotlight/Dock like anything
 # else. The bundle carries its own binary (no roc needed at launch), the
-# stride command from the same build as Contents/MacOS/stride, and the
-# coach panel's helper (term/, ADR 0027) built for the window's own target,
-# its architecture and oldest macOS, as Contents/MacOS/stride-term; the
-# stride logo becomes the icon. STRIDE_CLI names a stride binary already
-# built, which the release sets to its own CLI asset; without it the
-# command is built here on the same compiler. The helper is always built
-# here, with ZIG (default `zig`), which must be the release
-# term/build.zig.zon pins.
+# stride command from the same build as Contents/MacOS/stride, the coach
+# panel's helper (term/, ADR 0027) built for the window's own target, its
+# architecture and oldest macOS, as Contents/MacOS/stride-term, and the
+# stride plugin of the same checkout, the coach's instructions, as
+# Contents/Resources/plugin; the stride logo becomes the icon. STRIDE_CLI
+# names a stride binary already built, which the release sets to its own
+# CLI asset; without it the command is built here on the same compiler.
+# The helper is always built here, with ZIG (default `zig`), which must be
+# the release term/build.zig.zon pins.
 #
 # The launcher puts the bundle's command and helper first on the PATH and
 # widens the rest: a GUI app inherits launchd's minimal PATH, and the board
 # runs `stride` for the CP fit, `stride-term` for the coach panel and `sh`
-# for the zone offset. It also passes the athlete's directory, the window's
-# read-write grant, which cannot be written into the source because it sits
-# under a home resolved at launch, and the home itself as the launch
-# directory a capture's status row names its file under.
+# for the zone offset. It replaces ~/.stride/plugin with the bundle's
+# plugin, which the window hands the coach's agent. It also passes the
+# athlete's directory, the window's read-write grant, which cannot be
+# written into the source because it sits under a home resolved at launch,
+# and the home itself as the launch directory a capture's status row names
+# its file under.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -114,6 +117,20 @@ if [ -d "$assets/img" ]; then
     echo "$(date): could not create $HOME/.stride/img - the splash and every icon will show their words alone" >> "$log" 2>/dev/null || true
   fi
 fi
+# step: seed-plugin
+# the coach's instructions: the stride skill and the plugin manifests of
+# this release, which the window hands the coach's agent from
+# ~/.stride/plugin. The copy is replaced whole at every launch, so it is
+# always this release's and keeps no file an older release left
+if [ -d "$assets/plugin" ]; then
+  rm -rf "$HOME/.stride/plugin.new"
+  if mkdir -p "$HOME/.stride" 2>/dev/null && cp -R "$assets/plugin" "$HOME/.stride/plugin.new" 2>>"$log"; then
+    rm -rf "$HOME/.stride/plugin"
+    mv "$HOME/.stride/plugin.new" "$HOME/.stride/plugin" 2>>"$log" || echo "$(date): could not write $HOME/.stride/plugin" >> "$log"
+  else
+    echo "$(date): could not copy the stride plugin to $HOME/.stride/plugin" >> "$log" 2>/dev/null || true
+  fi
+fi
 # step: home
 cd "$HOME"
 # step: start
@@ -173,6 +190,16 @@ cp img/icons/*.png "$C/Resources/img/icons/" 2>/dev/null || true
 cp img/splash-mark.png "$HOME/.stride/img/" 2>/dev/null || true
 cp img/weather/*.png "$HOME/.stride/img/weather/" 2>/dev/null || true
 cp img/icons/*.png "$HOME/.stride/img/icons/" 2>/dev/null || true
+
+# the coach's instructions of this release, the stride skill and the three
+# plugin manifests, carried for the launcher to seed into ~/.stride/plugin;
+# the folder is written afresh, so a bundle rebuilt in place keeps no file
+# an older checkout had
+rm -rf "$C/Resources/plugin"
+for f in .claude-plugin/plugin.json .codex-plugin/plugin.json .antigravity-plugin/plugin.json $(find skills/stride -type f); do
+  mkdir -p "$C/Resources/plugin/$(dirname "$f")"
+  cp "$f" "$C/Resources/plugin/$f"
+done
 
 # Apple Silicon refuses to exec an unsigned arm64 Mach-O, quarantine cleared
 # or not. Ad-hoc needs no Developer ID; the launcher is a script and needs

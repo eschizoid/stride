@@ -46,10 +46,12 @@
 # latest release with the app and then the folder over it through
 # STRIDE_DOWNLOAD_BASE, twice, and checks that stride.exe and the app's own
 # bin\stride.exe are the folder's command byte for byte, that the app's
-# stride-term answers the window's protocol, that the Start-menu shortcut is
-# written and kept, that the user's PATH names each folder once, that a new
-# shell runs the folder's command, that the athlete's directory survives
-# each update, and that no installed file carries the Mark of the Web.
+# stride-term answers the window's protocol, that the app carries this
+# checkout's stride plugin under the command's version, that the Start-menu
+# shortcut is written and kept, that the user's PATH names each folder once,
+# that a new shell runs the folder's command, that the athlete's directory
+# survives each update, and that no installed file carries the Mark of the
+# Web.
 #
 # `upgrade` takes the same folder, installs the older release <tag> with the
 # app in a fake profile, then the folder's packages over it through
@@ -430,6 +432,31 @@ function Assert-Helper([string]$App) {
   if ($rc -ne [int]$want[0]) { Fail "the installed helper, given the window's protocol $($proto[0]), exited $rc, not $($want[0]) at its usage line: $out" }
 }
 
+# the installed app's stride plugin, the coach's instructions its launcher
+# seeds into %USERPROFILE%\.stride\plugin: every file of this checkout's
+# plugin (its three manifests and every file of skills\stride) byte for
+# byte, no other file, and each manifest naming the version given, the
+# command's
+function Assert-Plugin([string]$App, [string]$Version) {
+  $dir = Join-Path $App 'plugin'
+  $manifests = @('.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.antigravity-plugin/plugin.json')
+  $root = (Resolve-Path '.').Path
+  $skill = @(Get-ChildItem -LiteralPath (Join-Path $root 'skills\stride') -Recurse -File | ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') })
+  $files = @($manifests) + $skill
+  foreach ($f in $files) {
+    $got = Join-Path $dir $f
+    if (-not (Test-Path -LiteralPath $got) -or (Get-Sha $got) -ne (Get-Sha (Join-Path $root $f))) { Fail "the installed app does not carry $f as this checkout holds it, at $got" }
+  }
+  foreach ($g in @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force)) {
+    $rel = $g.FullName.Substring($dir.Length + 1).Replace('\', '/')
+    if ($files -notcontains $rel) { Fail "the installed app's plugin holds $rel, which is no file of the plugin" }
+  }
+  foreach ($m in $manifests) {
+    $v = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $dir $m)), '(?m)^  "version": "([^"]*)",?\r?$') | ForEach-Object { $_.Groups[1].Value })
+    if ($v.Count -ne 1 -or $v[0] -ne $Version) { Fail "the installed app's $m names version '$($v -join ',')', not $Version, its command's" }
+  }
+}
+
 function Get-Sha([string]$Path) { (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant() }
 
 $repoUrl = 'https://github.com/eschizoid/stride'
@@ -697,6 +724,7 @@ function Test-Local([string]$Folder) {
     $own = Join-Path $app 'bin\stride.exe'
     if (-not (Test-Path -LiteralPath $own) -or (Get-Sha $own) -ne $want) { Fail "round $round installed an app whose bin\stride.exe is not $cli" }
     Assert-Helper $app
+    Assert-Plugin $app ($wantV -replace '^stride ', '')
     if (Test-Path -LiteralPath (Join-Path $app 'from-the-older-install')) { Fail "round $round kept a file the new app lacks" }
     $programs = Get-ProfileFolder $prof 'Programs'
     if (-not (Test-Path -LiteralPath (Join-Path $programs 'Stride.lnk'))) { Fail "round $round left no Start-menu shortcut in $programs" }

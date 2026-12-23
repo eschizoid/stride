@@ -11,22 +11,25 @@
 #   package-viz.sh linux prove                         -> launcher and install step, fresh homes
 #   package-viz.sh windows prove
 #   package-viz.sh linux start                         -> the window starts, on the display in $DISPLAY
-#   package-viz.sh macos verify <Stride.app> <stride binary>  -> the bundle's command, helper, signatures, fonts, images and launcher
+#   package-viz.sh macos verify <Stride.app> <stride binary>  -> the bundle's command, helper, signatures, fonts, images, plugin and launcher
 #   package-viz.sh macos prove <Stride.app>            -> its launcher seeds a fresh home
 #
 # Run from the repository root. A package holds the binary, the stride
 # command from the same build (the release's own CLI asset, byte for byte),
 # assets/fonts as it stands (the brand faces the window compiles in, with
 # their licences, Lucide's and the CLDR zone table's), the splash's mark,
-# every icon the window draws (Lucide's), a launcher, an install step
+# every icon the window draws (Lucide's), the stride plugin of its own
+# release under plugin/ (the three plugin manifests and every file of
+# skills/stride, the coach's instructions), a launcher, an install step
 # and an icon. Every package also holds stride-term, the coach panel's
 # helper (term/, ADR 0027), built for the package's own target and kept
 # beside the command. The launcher puts the package's own command and helper
 # first on the PATH the window inherits, seeds the images into
-# ~/.stride/img, where the window reads them, and writes no ~/.stride/fonts,
-# since the window draws in its compiled-in faces; then it starts the window
-# from the home directory with the athlete's directory as its first
-# argument. The install
+# ~/.stride/img, where the window reads them, replaces ~/.stride/plugin
+# with the package's plugin, which the window hands the coach's agent, and
+# writes no ~/.stride/fonts, since the window draws in its compiled-in
+# faces; then it starts the window from the home directory with the
+# athlete's directory as its first argument. The install
 # step puts the app in the system's menu with its icon and the command on
 # the athlete's PATH, then names `stride setup` as the next step and starts
 # the app unless STRIDE_APP_START is 0: on linux a desktop entry under
@@ -41,13 +44,17 @@
 # root, and fails when an input is missing, when the command is not the one
 # given or does not report the version src/cli/main.roc carries, when the
 # helper is not the one given or not the target's own (check_helper says
-# how that is read), when the icon or desktop entry is malformed, when
-# the windows launcher's start line or shortcut.ps1's shortcut fields drift,
-# or when the archive lacks any file listed above. `macos verify` holds the
-# bundle's helper to the same check, against the window's own target.
+# how that is read), when the plugin is not this checkout's byte for byte
+# or its manifests name another version (check_plugin_dir), when the icon
+# or desktop entry is malformed, when the windows launcher's start line or
+# shortcut.ps1's shortcut fields drift, or when the archive lacks any file
+# listed above. `macos verify` holds the bundle's helper to the same check,
+# against the window's own target, and its plugin to the same one.
 # `prove` runs the staged launcher against an empty home, checks that every
-# image arrives and no font folder does, truncates two images and checks
-# that the next launch repairs them, and checks that the launcher finds the package's own
+# image and the plugin arrive and no font folder does, truncates two images
+# and the skill and leaves a file no release carries in the seeded plugin,
+# and checks that the next launch repairs them and removes that file, and
+# checks that the launcher finds the package's own
 # command and its own helper before another of each earlier on the PATH;
 # then it runs the install step against fresh homes
 # from a folder whose path needs quoting and checks the menu entries, the
@@ -73,6 +80,14 @@ weather="sun cloud-sun cloud cloud-fog cloud-drizzle cloud-rain cloud-snow cloud
 # every other icon the window draws, under img/icons/ the same way
 icons="chart-spline calendar chart-column activity map-pin zap dumbbell mountain heart sliders-horizontal flame lock check whistle"
 images="splash-mark.png $(for n in $weather; do printf 'weather/%s.png ' "$n"; done)$(for n in $icons; do printf 'icons/%s.png ' "$n"; done)"
+# the coach's instructions, the stride plugin of this release: its three
+# manifests and every file of the skill, under plugin/ in a package and in
+# ~/.stride/plugin, where the window hands them to the coach's agent
+manifests=".claude-plugin/plugin.json .codex-plugin/plugin.json .antigravity-plugin/plugin.json"
+plugin_files() {
+  printf '%s\n' $manifests
+  find skills/stride -type f | LC_ALL=C sort
+}
 
 [ -f src/viz/main.roc ] || { echo "package-viz: run from the repository root" >&2; exit 2; }
 os="${1:-}"
@@ -87,10 +102,15 @@ stage_common() {
   for f in $faces; do need "assets/fonts/$f" "a face the window compiles in"; done
   for f in $licences; do need "assets/fonts/$f" "a licence the packages carry"; done
   for f in $images; do need "img/$f" "an image the window loads"; done
+  for f in $(plugin_files); do need "$f" "a file of the coach's instructions"; done
   rm -rf stage/stride-app
   mkdir -p stage/stride-app/fonts stage/stride-app/img/weather stage/stride-app/img/icons
   cp assets/fonts/* stage/stride-app/fonts/
   for f in $images; do cp "img/$f" "stage/stride-app/img/$f"; done
+  for f in $(plugin_files); do
+    mkdir -p "stage/stride-app/plugin/$(dirname "$f")"
+    cp "$f" "stage/stride-app/plugin/$f"
+  done
 }
 
 # every path the archive must hold, given the archiver's listing: each must
@@ -106,21 +126,44 @@ assert_listing() {
 }
 
 # the archive paths every package carries besides its own files: every file
-# in assets/fonts, and the images
+# in assets/fonts, the images and the plugin
 carried() {
   for f in assets/fonts/*; do echo "fonts/${f##*/}"; done
   for f in $licences; do echo "fonts/$f"; done
   for f in $images; do echo "img/$f"; done
+  for f in $(plugin_files); do echo "plugin/$f"; done
 }
 
-# every image in the home given, byte for byte as shipped, and no fonts
-# folder: the window reads its faces from its own binary, so a launcher
-# that writes ~/.stride/fonts writes what nothing reads
+# a plugin folder (a posix path) holds every file of this checkout's plugin
+# byte for byte and no other file, and its three manifests name the version
+# src/cli/main.roc carries, the one the command reports
+check_plugin_dir() {
+  local f n v want files
+  want="$(source_version)"
+  files="$(plugin_files)"
+  for f in $files; do
+    cmp -s "$f" "$1/$f" || { echo "::error::$1 does not carry $f as this checkout holds it"; exit 1; }
+  done
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    grep -qxF -- "${n#"$1"/}" <<<"$files" || { echo "::error::$1 holds ${n#"$1"/}, which is no file of the plugin"; exit 1; }
+  done <<<"$(find "$1" -type f)"
+  for f in $manifests; do
+    v="$(tr -d '\r' < "$1/$f" | sed -n 's/^  "version": "\(.*\)",\{0,1\}$/\1/p')"
+    [ "$v" = "$want" ] || { echo "::error::$1/$f names version '$v', not $want, the command's"; exit 1; }
+  done
+}
+
+# every image in the home given, byte for byte as shipped, the plugin
+# exactly as check_plugin_dir holds it, and no fonts folder: the window
+# reads its faces from its own binary, so a launcher that writes
+# ~/.stride/fonts writes what nothing reads
 check_seeded() {
   [ ! -e "$1/.stride/fonts" ] || { echo "::error::launcher wrote .stride/fonts, which the window never reads"; exit 1; }
   for f in $images; do
     cmp -s "img/$f" "$1/.stride/img/$f" || { echo "::error::launcher did not seed img/$f"; exit 1; }
   done
+  check_plugin_dir "$1/.stride/plugin"
 }
 
 # waits up to 20 s for check_seeded to hold in the home given, then runs it
@@ -204,7 +247,7 @@ step_block() {
 # it; the linux and macOS ones also add the folders a desktop launch leaves
 # off a minimal PATH. A step added to the macOS launcher fails here until
 # the list below and the other two launchers carry it.
-mac_steps="locate path log seed-img home start "
+mac_steps="locate path log seed-img seed-plugin home start "
 check_parity() {
   local mac linux win s k
   mac="$(mac_launcher)"
@@ -217,7 +260,7 @@ check_parity() {
     { echo "::error::the linux launcher's steps are '$(steps_of "$linux" '#')', not the macOS launcher's '$mac_steps'"; exit 1; }
   [ "$(steps_of "$win" rem)" = "$mac_steps" ] ||
     { echo "::error::the windows launcher's steps are '$(steps_of "$win" rem)', not the macOS launcher's '$mac_steps'"; exit 1; }
-  for s in log seed-img home start; do
+  for s in log seed-img seed-plugin home start; do
     [ "$(step_block "$mac" '#' "$s")" = "$(step_block "$linux" '#' "$s")" ] ||
       { echo "::error::the linux launcher's $s step differs from the macOS launcher's"; exit 1; }
   done
@@ -232,6 +275,10 @@ check_parity() {
     'seed-img|      dst="$HOME/.stride/img/${f#"$assets"/img/}"' \
     'seed-img|      if [ ! -e "$dst" ] || [ "$(wc -c < "$f")" != "$(wc -c < "$dst")" ]; then' \
     'seed-img|        cp "$f" "$dst" 2>>"$log" || echo "$(date): could not write $dst" >> "$log"' \
+    'seed-plugin|if [ -d "$assets/plugin" ]; then' \
+    'seed-plugin|  if mkdir -p "$HOME/.stride" 2>/dev/null && cp -R "$assets/plugin" "$HOME/.stride/plugin.new" 2>>"$log"; then' \
+    'seed-plugin|    rm -rf "$HOME/.stride/plugin"' \
+    'seed-plugin|    mv "$HOME/.stride/plugin.new" "$HOME/.stride/plugin" 2>>"$log" || echo "$(date): could not write $HOME/.stride/plugin" >> "$log"' \
     'home|cd "$HOME"' \
     'start|exec "$here/stride-viz" "$HOME/.stride" "$HOME"'; do
     grep -qxF -- "${k#*|}" <<<"$(step_block "$mac" '#' "${k%%|*}")" ||
@@ -255,6 +302,7 @@ check_parity() {
     'seed-img|if not exist "%USERPROFILE%\.stride\img\icons" mkdir "%USERPROFILE%\.stride\img\icons" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img\icons" - the tabs and the settings view will show their words alone>>"%log%" 2>nul' \
     'seed-img|if not exist "%USERPROFILE%\.stride\img\weather" mkdir "%USERPROFILE%\.stride\img\weather" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img\weather" - the plan'"'"'s weather will show its words alone>>"%log%" 2>nul' \
     'seed-img|if not exist "%USERPROFILE%\.stride\img" mkdir "%USERPROFILE%\.stride\img" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img" - the splash will show its words alone>>"%log%" 2>nul' \
+    'seed-plugin|if exist "%here%plugin" call :plugin' \
     'home|cd /d "%USERPROFILE%"'; do
     grep -qxF -- "${k#*|}" <<<"$(step_block "$win" rem "${k%%|*}")" ||
       { echo "::error::the windows launcher's ${k%%|*} step lacks: ${k#*|}"; exit 1; }
@@ -270,13 +318,16 @@ check_parity() {
     "\$env:here + 'stride-viz.exe' + \$q + ' ' + \$q + \$env:USERPROFILE + '\\.stride' + \$q + ' ' + \$q + \$env:USERPROFILE + \$q + ' >' + \$q + \$env:USERPROFILE + '\\.stride\\viz.log' + \$q + ' 2>&1'"; do
     grep -qF -- "$k" <<<"$start_step" || { echo "::error::the windows launcher's start step lacks: $k"; exit 1; }
   done
-  # the repair rule the seeding step calls: copy when the copy is missing
-  # or differs in size, and log a copy that fails
+  # the repair rule the image step calls: copy when the copy is missing
+  # or differs in size, and log a copy that fails; and the plugin step's
+  # mirror, which logs a copy that fails
   for k in \
     'if not exist "%dst%" goto :put' \
     'for %%A in ("%src%") do set "ssize=%%~zA"' \
     'for %%B in ("%dst%") do set "dsize=%%~zB"' \
     'if "%ssize%"=="%dsize%" goto :eof' \
+    'robocopy "%here%plugin" "%USERPROFILE%\.stride\plugin" /mir /r:1 /w:1 /njh /njs /nfl /ndl /np >nul 2>&1' \
+    'if errorlevel 8 echo %date% %time%: could not copy the stride plugin to "%USERPROFILE%\.stride\plugin">>"%log%" 2>nul' \
     'copy /y "%src%" "%dst%" >nul 2>&1 || echo %date% %time%: could not write "%dst%">>"%log%"'; do
     grep -qxF -- "$k" <<<"$win" || { echo "::error::the windows launcher's repair rule lacks: $k"; exit 1; }
   done
@@ -437,6 +488,20 @@ if [ -d "$assets/img" ]; then
     echo "$(date): could not create $HOME/.stride/img - the splash and every icon will show their words alone" >> "$log" 2>/dev/null || true
   fi
 fi
+# step: seed-plugin
+# the coach's instructions: the stride skill and the plugin manifests of
+# this release, which the window hands the coach's agent from
+# ~/.stride/plugin. The copy is replaced whole at every launch, so it is
+# always this release's and keeps no file an older release left
+if [ -d "$assets/plugin" ]; then
+  rm -rf "$HOME/.stride/plugin.new"
+  if mkdir -p "$HOME/.stride" 2>/dev/null && cp -R "$assets/plugin" "$HOME/.stride/plugin.new" 2>>"$log"; then
+    rm -rf "$HOME/.stride/plugin"
+    mv "$HOME/.stride/plugin.new" "$HOME/.stride/plugin" 2>>"$log" || echo "$(date): could not write $HOME/.stride/plugin" >> "$log"
+  else
+    echo "$(date): could not copy the stride plugin to $HOME/.stride/plugin" >> "$log" 2>/dev/null || true
+  fi
+fi
 # step: home
 cd "$HOME"
 # step: start
@@ -560,6 +625,12 @@ if not exist "%USERPROFILE%\.stride\img\weather" mkdir "%USERPROFILE%\.stride\im
 for %%f in ("%here%img\weather\*.png") do call :seed "%%~ff" img\weather
 if not exist "%USERPROFILE%\.stride\img\icons" mkdir "%USERPROFILE%\.stride\img\icons" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img\icons" - the tabs and the settings view will show their words alone>>"%log%" 2>nul
 for %%f in ("%here%img\icons\*.png") do call :seed "%%~ff" img\icons
+rem step: seed-plugin
+rem the coach's instructions: the stride skill and the plugin manifests of
+rem this release, which the window hands the coach's agent from
+rem %USERPROFILE%\.stride\plugin. robocopy /mir makes that copy this
+rem release's at every launch, removing any file an older release left
+if exist "%here%plugin" call :plugin
 rem step: home
 cd /d "%USERPROFILE%"
 rem step: start
@@ -587,6 +658,11 @@ for %%B in ("%dst%") do set "dsize=%%~zB"
 if "%ssize%"=="%dsize%" goto :eof
 :put
 copy /y "%src%" "%dst%" >nul 2>&1 || echo %date% %time%: could not write "%dst%">>"%log%"
+goto :eof
+:plugin
+rem robocopy ends with a code of 8 or more only when a copy failed
+robocopy "%here%plugin" "%USERPROFILE%\.stride\plugin" /mir /r:1 /w:1 /njh /njs /nfl /ndl /np >nul 2>&1
+if errorlevel 8 echo %date% %time%: could not copy the stride plugin to "%USERPROFILE%\.stride\plugin">>"%log%" 2>nul
 goto :eof
 BAT
 }
@@ -1050,6 +1126,7 @@ case "$os $step" in
     out="$(mktemp -d)"
     tar -xzf stride-app-linux-x86_64.tar.gz -C "$out"
     check_fonts_dir "$out/stride-app/fonts"
+    check_plugin_dir "$out/stride-app/plugin"
     check_command "$out/stride-app/bin/stride" "$cli"
     cmp -s "$out/stride-app/bin/stride-term" "$helper" ||
       { echo "::error::the archive's bin/stride-term is not $helper, the build's own"; exit 1; }
@@ -1087,6 +1164,7 @@ case "$os $step" in
     out="$(mktemp -d)"
     7z x -bso0 stride-app-windows-x86_64.zip -o"$out"
     check_fonts_dir "$out/stride-app/fonts"
+    check_plugin_dir "$out/stride-app/plugin"
     check_command "$out/stride-app/bin/stride.exe" "$cli"
     cmp -s "$out/stride-app/bin/stride-term.exe" "$helper" ||
       { echo "::error::the archive's bin/stride-term.exe is not $helper, the build's own"; exit 1; }
@@ -1130,6 +1208,7 @@ case "$os $step" in
     [ "$plist_v" = "$(source_version)" ] ||
       { echo "::error::the bundle says $plist_v, its command says $(source_version)"; exit 1; }
     check_fonts_dir "$app/Contents/Resources/fonts"
+    check_plugin_dir "$app/Contents/Resources/plugin"
     for f in $images; do
       cmp -s "img/$f" "$app/Contents/Resources/img/$f" || { echo "::error::the bundle does not carry img/$f"; exit 1; }
     done
@@ -1148,6 +1227,8 @@ case "$os $step" in
     stop "$pid"
     printf 'x' > "$fake/.stride/img/icons/flame.png"
     printf 'x' > "$fake/.stride/img/weather/cloud-rain.png"
+    printf 'x' > "$fake/.stride/plugin/skills/stride/SKILL.md"
+    : > "$fake/.stride/plugin/skills/stride/references/left-by-an-older-release.md"
     HOME="$fake" "$app/Contents/MacOS/launcher" >/dev/null 2>&1 &
     pid=$!
     wait_seeded "$fake"
@@ -1176,6 +1257,8 @@ case "$os $step" in
     stop "$pid"
     printf 'x' > "$fake/.stride/img/icons/flame.png"
     printf 'x' > "$fake/.stride/img/weather/cloud-rain.png"
+    printf 'x' > "$fake/.stride/plugin/skills/stride/SKILL.md"
+    : > "$fake/.stride/plugin/skills/stride/references/left-by-an-older-release.md"
     HOME="$fake" ./stage/stride-app/stride-app >/dev/null 2>&1 &
     pid=$!
     wait_seeded "$fake"
@@ -1270,6 +1353,8 @@ case "$os $step" in
     taskkill //IM stride-viz.exe //F >/dev/null 2>&1 || true
     printf 'x' > "$fake/.stride/img/icons/flame.png"
     printf 'x' > "$fake/.stride/img/weather/cloud-rain.png"
+    printf 'x' > "$fake/.stride/plugin/skills/stride/SKILL.md"
+    : > "$fake/.stride/plugin/skills/stride/references/left-by-an-older-release.md"
     USERPROFILE="$fakewin" cmd //C "$bat" </dev/null || true
     wait_seeded "$fake"
     taskkill //IM stride-viz.exe //F >/dev/null 2>&1 || true
