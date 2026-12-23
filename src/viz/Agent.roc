@@ -437,23 +437,20 @@ Agent :: [].{
 
 	# Starts the coach's terminal: reads which agent to run and whether it
 	# resumes, finds it, writes its grant (granted!) and starts stride-term
-	# with it (Term.start!), or says why nothing starts. The name is what the chip calls what runs,
-	# `began` how the start began, and `ctrl_tab` whether Control+Tab
-	# reaches the window on the system the start found
-	# (Platform.focus_chord).
-	start! : App.Io, Str, Str, { agent : Try(Str, Str), resume : Try(Str, Str) }, Term.Size => { started : Try(Term.Session, Str), who : Str, began : Began, ctrl_tab : Bool }
+	# with it (Term.start!), or says why nothing starts. The name is what
+	# the chip calls what runs, and `began` how the start began.
+	start! : App.Io, Str, Str, { agent : Try(Str, Str), resume : Try(Str, Str) }, Term.Size => { started : Try(Term.Session, Str), who : Str, began : Began }
 	start! = |io, dir, cwd, settings, size| {
 		known = Platform.system!(io)
 		system = known.system
-		ctrl_tab = Platform.focus_chord(system)
 		c = choose(settings.agent, found!(io, system))
 		match program(c, dir, plugin_root!(io, cwd), Bus.resume_on(settings.resume), system) {
 			Ok(line) =>
 				match granted!(io, dir, c, system) {
-					Ok({}) => { started: Platform.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c), began: began(c), ctrl_tab }
-					Err(why) => { started: Err(why), who: name(c), began: began(c), ctrl_tab }
+					Ok({}) => { started: Platform.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c), began: began(c) }
+					Err(why) => { started: Err(why), who: name(c), began: began(c) }
 				}
-			Err(why) => { started: Err(why), who: name(c), began: began(c), ctrl_tab }
+			Err(why) => { started: Err(why), who: name(c), began: began(c) }
 		}
 	}
 

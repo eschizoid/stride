@@ -710,17 +710,15 @@ Chrome :: [].{
 	hint_sep : Str
 	hint_sep = "   "
 
-	# the panel's keys for the hint line, by the panel's state and whether
-	# Control+Tab reaches the window (StateCoach's ctrl_tab): where it does not,
-	# the click is the way between the coach and the views
-	coach_hints : Bool, Pane.State, Bool -> { own : Bool, keys : List(Str) }
-	coach_hints = |on, pane, chord|
+	# the panel's keys for the hint line, by the panel's state
+	coach_hints : Bool, Pane.State -> { own : Bool, keys : List(Str) }
+	coach_hints = |on, pane|
 		if !(on) {
 			{ own: Bool.True, keys: [] }
 		} else if Pane.coach_keys(pane) {
-			{ own: Bool.False, keys: [if (chord) "Ctrl+Tab or a click for the views" else "click for the views", "Ctrl+` hide coach"] }
+			{ own: Bool.False, keys: ["Ctrl+Tab or a click for the views", "Ctrl+` hide coach"] }
 		} else if pane.open {
-			{ own: Bool.True, keys: [if (chord) "Ctrl+Tab coach" else "click for the coach", "Ctrl+` hide coach"] }
+			{ own: Bool.True, keys: ["Ctrl+Tab coach", "Ctrl+` hide coach"] }
 		} else {
 			{ own: Bool.True, keys: ["Ctrl+` or click coach"] }
 		}
@@ -734,10 +732,10 @@ Chrome :: [].{
 	is_window_key = |g| List.contains(window_keys, key_words(g))
 
 	# the line's text for a view's hint and the room it may take
-	hint_text : Bool, Pane.State, Bool, Scene.Measure, Str, F32, Scene.Face, F32 -> Str
-	hint_text = |on, pane, chord, measure, text, size, face, room| {
+	hint_text : Bool, Pane.State, Scene.Measure, Str, F32, Scene.Face, F32 -> Str
+	hint_text = |on, pane, measure, text, size, face, room| {
 		groups = List.keep_if(Str.split_on(text, hint_sep), |g| g != "")
-		c = coach_hints(on, pane, chord)
+		c = coach_hints(on, pane)
 		own = if (c.own) List.keep_if(groups, |g| !(is_window_key(g))) else []
 		win = if (c.own) List.keep_if(groups, |g| is_window_key(g)) else []
 		if (List.is_empty(c.keys) and measure(text, size, face) <= room) text else fit_hint(measure, size, face, room, own, c.keys, win)
@@ -762,7 +760,7 @@ Chrome :: [].{
 	hint : Ui.Model, Scene.Measure, Scene.Item, F32 -> Scene.Item
 	hint = |model, measure, it, x| {
 		room = (Labels.panel(model.win)).x + (Labels.panel(model.win)).w - x
-		text = hint_text(model.coach.on, model.pane, model.coach.ctrl_tab, measure, it.text, it.size, it.face, room)
+		text = hint_text(model.coach.on, model.pane, measure, it.text, it.size, it.face, room)
 		if (text == it.text) it else { ..it, text, prep: Fresh }
 	}
 }
@@ -786,13 +784,10 @@ expect {
 # window's; the coach's keyboard replaces the view's keys; a narrow room
 # drops the window's keys from the end, then the view's own, and never the
 # panel's; with the flag off a line that fits is the line the view wrote.
-# Where Control+Tab does not reach the window, the panel's keys name the
-# click instead.
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
 	text = "click a week   TAB career   R reload   ESC quit"
-	at = |on, pane, room| Chrome.hint_text(on, pane, Bool.True, m, text, 10.0, Prose, room)
-	click = |on, pane, room| Chrome.hint_text(on, pane, Bool.False, m, text, 10.0, Prose, room)
+	at = |on, pane, room| Chrome.hint_text(on, pane, m, text, 10.0, Prose, room)
 	open = { ..Pane.closed, open: Bool.True }
 	at(Bool.False, open, 1000.0) == text
 		and at(Bool.True, Pane.closed, 1000.0) == "click a week   TAB career   Ctrl+` or click coach   R reload   ESC quit"
@@ -800,12 +795,7 @@ expect {
 		and at(Bool.True, open, 350.0) == "click a week   TAB career   Ctrl+Tab coach   Ctrl+` hide coach"
 		and at(Bool.True, open, 200.0) == "Ctrl+Tab coach   Ctrl+` hide coach"
 		and at(Bool.True, { ..open, focus: Coach }, 1000.0) == "Ctrl+Tab or a click for the views   Ctrl+` hide coach"
-		and click(Bool.False, open, 1000.0) == text
-		and click(Bool.True, Pane.closed, 1000.0) == at(Bool.True, Pane.closed, 1000.0)
-		and click(Bool.True, open, 1000.0) == "click a week   TAB career   click for the coach   Ctrl+` hide coach   R reload   ESC quit"
-		and click(Bool.True, open, 200.0) == "click for the coach   Ctrl+` hide coach"
-		and click(Bool.True, { ..open, focus: Coach }, 1000.0) == "click for the views   Ctrl+` hide coach"
-		and Chrome.hint_text(Bool.False, Pane.closed, Bool.True, m, "a   R reload   b   ESC quit", 10.0, Prose, 1000.0) == "a   R reload   b   ESC quit"
+		and Chrome.hint_text(Bool.False, Pane.closed, m, "a   R reload   b   ESC quit", 10.0, Prose, 1000.0) == "a   R reload   b   ESC quit"
 		and Chrome.is_window_key("R  reload") and !(Chrome.is_window_key("TAB  map"))
 }
 
