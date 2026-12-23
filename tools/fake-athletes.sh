@@ -2972,6 +2972,17 @@ $unlapped"
     uncss="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(css_check)")" || fail "the css check's SQL failed"
     [ -z "$uncss" ] || fail "the swims' threshold is not the critical swim speed their laps hold:
 $uncss"
+    # a best read inside a longer lap keeps the lap's average and says how
+    # long the lap covers: the monthly 1,500 swum straight on from its
+    # warm-up is one lap, which holds her 10- and 20-minute bests, and the
+    # pace curve's points, its sentence and its screen give that lap's
+    # time, while a best covering its own duration goes unnamed
+    long_s="$(sqlite3 "$fx/fixture.sqlite" "SELECT MAX(l.te - l.ts) FROM pool_lap l JOIN pool_fx p ON p.id = l.id WHERE p.plan = 'tempo' AND l.dist > 0 AND p.day >= date('now', '-90 days')")"
+    long_t="$(printf '%d:%02d' $((long_s / 60)) $((long_s % 60)))"
+    run pace-curve 90 Swim --json > "$fx/pace-swim.json" 2> "$fx/pace-swim.log" || fail "stride pace-curve 90 Swim --json failed"
+    run pace-curve 90 Swim > "$fx/pace-swim.txt" 2> "$fx/pace-swim-screen.log" || fail "stride pace-curve 90 Swim failed"
+    lapped="$(jq -r --argjson s "$long_s" --arg t "$long_t" '.data | [([.points[] | select(.dur_s == 600 or .dur_s == 1200) | .span_s == $s] | length == 2 and all), (.bests_span_note | contains("Read from a swim'"'"'s laps, which record only their average: ") and contains("the 20-minute best over \($t)")), ([.points[] | select(.span_s == .dur_s) | "the \(.dur_s / 60)-minute best"] as $own | .bests_span_note as $n | all($own[]; . as $b | $n | contains($b) | not))] | map(tostring) | join(",")' "$fx/pace-swim.json"),$(grep -c "the 20-minute best over $long_t" "$fx/pace-swim.txt" || true)"
+    [ "$lapped" = "true,true,true,1" ] || fail "her bests inside the $long_t lap do not say they cover it in pace-curve's points, sentence and screen ($lapped): $(jq -c '.data | {points, bests_span_note}' "$fx/pace-swim.json")"
   fi
   # the three who never train hard: each is held to easy_check, and each
   # must hold the sessions its paragraph says, so the check reads them

@@ -1174,12 +1174,14 @@ Analyze :: [].{
 		brk = if (by_laps) Laps.rest_break_s else Pace.pace_break_s(rec)
 		# A pace best is read between samples on a sparse recording, else on
 		# the 1 Hz series (Curves.session_pace_best), and stores the span it
-		# covers beside the recording's median spacing.
+		# covers beside the recording's median spacing: on a swim read from
+		# its laps, the elapsed seconds of the laps it reads.
 		pace_src = {
 			speed: gas_1s_pairs,
 			triple: pace_triple,
 			sparse: !by_laps and Curves.reads_between_samples(rec, rec_time),
 			rules: { bound: rec_bound, break_s: brk, still: Pace.pace_still(rec) },
+			laps: if (by_laps) laps else [],
 		}
 		best20_speed_held = Curves.session_pace_best(pace_src, 1200)
 		best20_speed_win = best20_speed_held.map_ok(|b| { mean: b.mean, first_t: b.first_t, last_t: b.last_t })
@@ -2198,5 +2200,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 63
+	metrics_rev = 64
 }

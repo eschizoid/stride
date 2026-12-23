@@ -338,9 +338,9 @@ DbCurve :: [].{
 			bests: bests_read(DbKit.json_string(out, "bests_reading"), out),
 			easy_only: DbKit.json_string(out, "fit_status") == "no_hard_effort",
 			# the engine's sentence naming each best that covers more moving
-			# time than its rung, read between a sparse recording's samples
-			# (`bests_span_note`); "" from a power curve and from a `stride`
-			# that predates the field
+			# time than its rung, read between a sparse recording's samples or
+			# inside a swim's longer lap (`bests_span_note`); "" from a power
+			# curve and from a `stride` that predates the field
 			span_note: DbKit.json_string(out, "bests_span_note"),
 			other_place: if (num("other_place_sessions") > 0.0) (F32.round_to_i64_try(num("other_place_sessions")) ?? 0) else 0,
 		}

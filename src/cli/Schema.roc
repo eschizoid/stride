@@ -639,7 +639,8 @@ Schema :: [].{
 	# pool's and open water's, never meet in one curve. `span_s` is the
 	# moving seconds the best covers: the rung's seconds on a 1 Hz recording,
 	# more for a best read between a sparse recording's samples
-	# (Curves.sample_best). The rung list stands beside it for the same reason
+	# (Curves.sample_best) or inside a swim's lap longer than the rung
+	# (Laps.covered_s). The rung list stands beside it for the same reason
 	# power_ladder_rungs does, and the two are pinned equal by the e2e suite.
 	pace_ladder_rungs_drop =
 		\\DROP VIEW IF EXISTS pace_ladder_rungs
