@@ -95,7 +95,7 @@ The sync waits only while your activities still need second by second data, desc
 
 ## The coaching skill in your agent
 
-The coaching skill ships as a plugin, one copy for every agent:
+The coaching skill ships as a plugin, one copy for every agent. The desktop app carries the plugin of its own release and hands it to the coach in its panel, so the panel needs no install below; an install is for the agent you run in your own terminal, and it updates on the agent's own schedule, not with the app:
 
 - Claude Code: `/plugin marketplace add eschizoid/stride`, then install `stride`.
 - Codex: `codex plugin add`.

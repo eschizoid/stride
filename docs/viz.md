@@ -1346,13 +1346,29 @@ the stride skill, to run `stride doctor --json` and `stride summary --json`,
 and to greet the athlete in a few lines with where their training stands.
 Antigravity takes it by `agy -i`, which its CLI reference describes as
 running "an initial prompt interactively" and continuing the session.
-The skill reaches it without a second copy of `skills/stride/`.
-Launched from a checkout (`just
-viz`), whose root holds `.claude-plugin/plugin.json` and the skill, the
-window passes Claude Code `--plugin-dir <checkout>`, which loads the plugin
-for that session only, and the prompt names the skill's file for any
-agent to read. Launched from a package, the window passes neither, and the
-agent uses the plugin the athlete installed (`/plugin marketplace add
+The coach reads the coaching skill of the window's own release, so the
+window, its command and the coach's instructions always agree. Launched
+from a checkout (`just viz`), whose root holds `.claude-plugin/plugin.json`
+and the skill, the window passes Claude Code `--plugin-dir <checkout>`,
+which loads the plugin for that session only, and the first prompt names
+the skill's file for any agent to read. A package carries the plugin of
+its release (the three manifests and `skills/stride/`), and its launcher
+replaces `~/.stride/plugin` with it at every launch, removing any file an
+older release left (docs/packaging.md); launched from a package, the
+window passes `--plugin-dir ~/.stride/plugin` and names
+`~/.stride/plugin/skills/stride/SKILL.md` the same way (`Agent.plugin_root`).
+A checkout wins over the seeded copy. Both lie inside the folder every
+agent's line grants (below), so reading the skill and its references asks
+nothing. Claude Code's [plugin loading
+reference](https://code.claude.com/docs/en/plugins/loading) says a
+`--plugin-dir` plugin "replaces a same-named installed marketplace plugin"
+silently for that session, so an athlete who also installed `stride` from
+the marketplace gets the window's copy in the panel and keeps the
+marketplace's everywhere else; only managed settings that name the plugin,
+or a settings entry `"stride@inline": false`, keep the marketplace copy.
+Codex and Antigravity read the file the prompt names. A window with
+neither a checkout nor a seeded copy passes no plugin, and the agent uses
+the plugin the athlete installed (`/plugin marketplace add
 eschizoid/stride` in Claude Code, `codex plugin add` in Codex). Each agent
 signs in with its own login in the athlete's home, as in a terminal; the
 window never reads those credentials. When an agent ends with a code other
@@ -1609,16 +1625,17 @@ summary --json`, greeting and echoing a typed line, then started again
 resuming with `--continue` and no prompt, running nothing and echoing the
 next typed line, the same after its helper is killed and the panel hidden
 and shown, a resume it refuses for want of a conversation followed by a
-new one with the first prompt and the reason, and `coach_resume off`
-starting a new one, a stand-in `codex` chosen and opened at once after
-that window quits, starting a new helper once the one running Claude Code
-has exited rather than reusing it, with the first prompt and no plugin
-flag, then started again resuming with `resume --last` and no prompt, a
-stand-in `agy` chosen, starting with its first prompt by `-i` and no
-plugin flag and started again resuming with `--continue` and no prompt,
-an agent that fails at its first start leaving its words, how to choose
-another and no marker, and a `coach_agent` row the window cannot read
-starting nothing. With a
+new one with the first prompt and the reason, a window launched outside a
+checkout handing it the plugin seeded in `~/.stride/plugin` and naming
+that copy's skill, and `coach_resume off` starting a new one, a stand-in
+`codex` chosen and opened at once after that window quits, starting a new
+helper once the one running Claude Code has exited rather than reusing
+it, with the first prompt and no plugin flag, then started again resuming
+with `resume --last` and no prompt, a stand-in `agy` chosen, starting
+with its first prompt by `-i` and no plugin flag and started again
+resuming with `--continue` and no prompt, an agent that fails at its
+first start leaving its words, how to choose another and no marker, and a
+`coach_agent` row the window cannot read starting nothing. With a
 capture directory the window runs on the display and writes a PNG of each
 state; without one it runs headless. Paste reads a file the window's
 `--paste-file` argument names, so no run touches the system's clipboard,

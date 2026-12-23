@@ -57,19 +57,21 @@
 #   typed line; its helper killed under the window, hiding and showing the
 #   panel starts a new one where it resumes the same way; a resume it
 #   refuses for want of a conversation starts a new one with the first
-#   prompt, which greets, and says why; and with coach_resume off it starts
-#   a new one; a stand-in `codex`, chosen and opened at once after Claude
-#   Code's window quits, waits out the helper still running Claude Code and
-#   starts a new one rather than reuse it, with the first prompt naming the
-#   skill's file, no plugin flag or permission file, and the rules the
-#   window wrote in the coach folder's `.codex/rules` allowing stride and
-#   prompting before a credential write, and started again resumes with
-#   `resume --last` under the same rules and no prompt; a stand-in `agy`,
-#   chosen, starts with its first prompt by `-i`, no plugin flag and no
-#   grant, and started again resumes with `--continue` and no prompt; an
-#   agent that fails at its first start leaves its words and how to choose
-#   another on the screen, and removes the marker it wrote; and a
-#   coach_agent row the window cannot read starts nothing.
+#   prompt, which greets, and says why; launched outside a checkout, the
+#   window hands it the plugin seeded in ~/.stride/plugin and names that
+#   copy's skill; and with coach_resume off it starts a new one; a stand-in
+#   `codex`, chosen and opened at once after Claude Code's window quits,
+#   waits out the helper still running Claude Code and starts a new one
+#   rather than reuse it, with the first prompt naming the skill's file, no
+#   plugin flag or permission file, and the rules the window wrote in the
+#   coach folder's `.codex/rules` allowing stride and prompting before a
+#   credential write, and started again resumes with `resume --last` under
+#   the same rules and no prompt; a stand-in `agy`, chosen, starts with its
+#   first prompt by `-i`, no plugin flag and no grant, and started again
+#   resumes with `--continue` and no prompt; an agent that fails at its
+#   first start leaves its words and how to choose another on the screen,
+#   and removes the marker it wrote; and a coach_agent row the window
+#   cannot read starts nothing.
 #
 # No AI program runs: the shell runs while config names it, and the agent
 # runs stop before starting the window when the system's directories hold
@@ -674,6 +676,9 @@ case "$prompt" in *'`stride doctor --json`'*'`stride summary --json`'*) echo "pr
 skill="$(printf '%s' "$prompt" | sed -n 's|.*instructions are in \(/.*/skills/stride/SKILL\.md\)\..*|\1|p')"
 if [ -n "$skill" ] && [ -f "$skill" ] && [ "$(cd "$(dirname "$skill")/../.." && pwd -P)" = "$STAND_IN_LAUNCH" ]; then echo "prompt: the skill's file"; fi
 if [ "${1:-}" = --plugin-dir ] && [ -f "$2/skills/stride/SKILL.md" ] && [ "$(cd "$2" && pwd -P)" = "$STAND_IN_LAUNCH" ]; then echo "plugin: the checkout's root"; fi
+seeded="$(cd "$HOME/.stride/plugin" 2>/dev/null && pwd -P)"
+if [ -n "$seeded" ] && [ -n "$skill" ] && [ -f "$skill" ] && [ "$(cd "$(dirname "$skill")/../.." && pwd -P)" = "$seeded" ]; then echo "prompt: the seeded skill's file"; fi
+if [ -n "$seeded" ] && [ "${1:-}" = --plugin-dir ] && [ -f "$2/skills/stride/SKILL.md" ] && [ "$(cd "$2" && pwd -P)" = "$seeded" ]; then echo "plugin: the seeded copy"; fi
 [ -n "${STAND_IN_FAIL:-}" ] && { echo "stand-in $me cannot start"; exit "$STAND_IN_FAIL"; }
 # what a command answered: data, or its error's code
 answered() { out="$(stride "$@" --json 2>/dev/null || true)"; case "$out" in *'"data":'*) echo data ;; *) printf '%s' "$out" | sed -n 's/.*"code":"\([a-z_]*\)".*/\1/p' ;; esac; }
@@ -819,6 +824,29 @@ ok "a resume Claude Code refuses starts a new conversation and says why"
 capture "coach-agent-claude-fallback"
 stop_window
 await_gone "claude with nothing to resume"
+
+# A window launched outside a checkout hands Claude Code the plugin a
+# package's launcher seeds under the athlete's directory, by --plugin-dir,
+# and names that copy's skill in the first prompt; with resuming off the
+# start is a fresh one, so the prompt shows
+mv "$launch/.claude-plugin" "$launch/.claude-plugin.off"
+mkdir -p "$home/.stride/plugin/.claude-plugin" "$home/.stride/plugin/skills"
+command cp -f "$repo_root/.claude-plugin/plugin.json" "$home/.stride/plugin/.claude-plugin/plugin.json"
+command cp -Rf "$repo_root/skills/stride" "$home/.stride/plugin/skills/"
+st config set coach_resume off >/dev/null
+open_panel "claude with the seeded plugin"
+await_screen "coach-greeting from claude: doctor answered data, summary answered"
+for want in 'plugin: the seeded copy' "prompt: the seeded skill's file"; do
+  grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "Claude Code, started outside a checkout, did not report '$want'"; }
+done
+grep -qxF "plugin: the checkout's root" "$work/screen.txt" && fail "a window launched outside a checkout handed Claude Code the checkout's plugin"
+ok "a window launched outside a checkout hands Claude Code the plugin seeded under the athlete's directory and names its skill"
+capture "coach-agent-claude-seeded"
+stop_window
+await_gone "claude with the seeded plugin"
+st config unset coach_resume >/dev/null
+mv "$launch/.claude-plugin.off" "$launch/.claude-plugin"
+rm -rf "$home/.stride/plugin"
 
 # coach_resume off starts a new conversation although one is there
 st config set coach_resume off >/dev/null

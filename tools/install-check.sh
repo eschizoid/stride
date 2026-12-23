@@ -25,10 +25,12 @@
 # under their release names, writes its SHA256SUMS.txt, installs the latest
 # release with the app and then the folder over it through
 # STRIDE_DOWNLOAD_BASE, twice, and checks that the command is the folder's
-# byte for byte, that the app carries that same command and a coach panel
+# byte for byte, that the app carries that same command, a coach panel
 # helper built for this machine that speaks the window's protocol
-# (check_helper), that on linux the menu entry names the installed app, and
-# that the athlete's directory and the menu entry survive each update.
+# (check_helper) and this checkout's stride plugin under the command's
+# version (check_plugin), that on linux the menu entry names the installed
+# app, and that the athlete's directory and the menu entry survive each
+# update.
 #
 # The latest release is the newest one with every asset this check
 # downloads attached, and resolve_latest says when that is not GitHub's
@@ -284,6 +286,28 @@ check_helper() {
   [ "$rc" = "$want" ] || { echo "::error::the installed helper, given the window's protocol $proto, exited $rc, not $want at its usage line: $out"; exit 1; }
 }
 
+# the installed app's stride plugin, the coach's instructions its launcher
+# seeds into ~/.stride/plugin: every file of this checkout's plugin (its
+# three manifests and every file of skills/stride) byte for byte, no other
+# file, and each manifest naming the version given, the command's
+check_plugin() {
+  local app dir f n v files
+  app="$(app_home "$1")"
+  if [ "$os" = macos ]; then dir="$app/Contents/Resources/plugin"; else dir="$app/plugin"; fi
+  files="$(printf '%s\n' .claude-plugin/plugin.json .codex-plugin/plugin.json .antigravity-plugin/plugin.json; find skills/stride -type f | LC_ALL=C sort)"
+  for f in $files; do
+    cmp -s "$f" "$dir/$f" || { echo "::error::the installed app does not carry $f as this checkout holds it, at $dir/$f"; exit 1; }
+  done
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    grep -qxF -- "${n#"$dir"/}" <<<"$files" || { echo "::error::the installed app's plugin holds ${n#"$dir"/}, which is no file of the plugin"; exit 1; }
+  done <<<"$(find "$dir" -type f)"
+  for f in .claude-plugin/plugin.json .codex-plugin/plugin.json .antigravity-plugin/plugin.json; do
+    v="$(tr -d '\r' < "$dir/$f" | sed -n 's/^  "version": "\(.*\)",\{0,1\}$/\1/p')"
+    [ "$v" = "$2" ] || { echo "::error::the installed app's $f names version '$v', not $2, its command's"; exit 1; }
+  done
+}
+
 # the linux menu entry exists and runs the installed app's launcher; a
 # package without an install step writes none, and that is reported
 check_entry() {
@@ -466,6 +490,7 @@ case "$mode" in
       [ -x "$bundled" ] && [ "$(hash_of "$bundled")" = "$want" ] ||
         { echo "::error::round $round installed an app whose command is not $src/$cli"; exit 1; }
       check_helper "$home"
+      check_plugin "$home" "$("$src/$cli" --version | sed 's/^stride //')"
       check_athlete_dir "$home"
       check_app_replaced "$home" "$("$src/$cli" --version | sed 's/^stride //')"
       check_entry "$home"

@@ -22,14 +22,16 @@ Agent :: [].{
 	# below; every later one reopens the directory's last conversation as
 	# it was left and sends it nothing, so the coach waits for the athlete,
 	# unless config `coach_resume` (core Bus.resume_key) is off (Start). The
-	# stride skill reaches it without a copy: Claude Code loads a plugin for
-	# one session from the directory `--plugin-dir` names, which the
-	# checkout's root is (its `.claude-plugin/plugin.json` and
-	# `skills/stride/SKILL.md`), and the first prompt names the canonical
-	# SKILL.md for any agent to read. A window launched outside a checkout
-	# passes neither, and the agent uses the plugin the athlete installed.
-	# The agent runs under stride-term, never the window, so the window
-	# declares no program for it.
+	# stride skill reaches it from the window's own release: Claude Code
+	# loads a plugin for one session from the directory `--plugin-dir`
+	# names, the plugin root (plugin_root!), and the first prompt names that
+	# root's SKILL.md for any agent to read. Launched from a checkout, the
+	# root is the checkout's; launched from a package, it is the copy of the
+	# package's plugin its launcher seeds into the athlete's directory, so
+	# the window, its command and the coach's instructions are one release.
+	# Only a window with neither passes no root, and the agent then uses the
+	# plugin the athlete installed. The agent runs under stride-term, never
+	# the window, so the window declares no program for it.
 	Kind : [Claude, Codex, Agy, Shell]
 
 	# what the panel runs: an agent or the shell, the shell with the note
@@ -148,22 +150,22 @@ Agent :: [].{
 	use_skill = |skill| if (skill == "") "Use the stride skill." else "Use the stride skill, whose instructions are in ${skill}."
 
 	# How an agent starts (Platform.Start), given the athlete's directory,
-	# the checkout root that holds the stride plugin ("" outside one) and
-	# whether it resumes. The coach directory's last conversation is each
-	# agent's own: Claude Code's `--continue` reopens the most recent
-	# conversation in the directory and refuses when it finds none, so it
-	# retries fresh; Codex's `resume --last` takes the most recent session
-	# recorded in the directory and starts a new one when it finds none, and
-	# so does Antigravity's `--continue`, by the conversation its cache
-	# records for the directory. A resumed line carries no prompt, which
-	# none of the three needs: each opens the conversation interactively and
-	# waits for the athlete's next message, so nothing is asked again and
-	# nothing is written over what the athlete was reading. A new
-	# conversation that Codex or Antigravity starts for want of one to
-	# resume therefore starts empty, with no greeting. Antigravity takes its
-	# first prompt interactively by `-i`, since a bare prompt is not among
-	# its documented arguments. The marker is named for the command, so a
-	# change of agent starts the new one fresh.
+	# the root of the stride plugin the coach is handed (plugin_root!, ""
+	# when there is none) and whether it resumes. The coach directory's last
+	# conversation is each agent's own: Claude Code's `--continue` reopens
+	# the most recent conversation in the directory and refuses when it
+	# finds none, so it retries fresh; Codex's `resume --last` takes the
+	# most recent session recorded in the directory and starts a new one
+	# when it finds none, and so does Antigravity's `--continue`, by the
+	# conversation its cache records for the directory. A resumed line
+	# carries no prompt, which none of the three needs: each opens the
+	# conversation interactively and waits for the athlete's next message,
+	# so nothing is asked again and nothing is written over what the athlete
+	# was reading. A new conversation that Codex or Antigravity starts for
+	# want of one to resume therefore starts empty, with no greeting.
+	# Antigravity takes its first prompt interactively by `-i`, since a bare
+	# prompt is not among its documented arguments. The marker is named for
+	# the command, so a change of agent starts the new one fresh.
 	#
 	# Every line, fresh and resumed, ends by letting the agent's commands
 	# write the athlete's directory `dir`, the stride folder that holds the
@@ -345,12 +347,18 @@ Agent :: [].{
 			_ => Ok({})
 		}
 
-	# the skill's one copy under a checkout's root
+	# the skill's file under a plugin root
 	skill_file : Str
 	skill_file = "skills/stride/SKILL.md"
 
 	plugin_manifest : Str
 	plugin_manifest = ".claude-plugin/plugin.json"
+
+	# the folder under the athlete's directory where a package's launcher
+	# seeds the stride plugin of its own release, replaced whole at every
+	# launch (tools/package-viz.sh, tools/make-viz-app.sh)
+	seeded_plugin : Str
+	seeded_plugin = "plugin"
 
 	# The directory an agent starts in, under the athlete's directory.
 	workdir : Str -> Str
@@ -382,8 +390,8 @@ Agent :: [].{
 	unread_text = |why| "The window could not read which coach to run (coach_agent): ${why}. Nothing was started; close and reopen the panel to try again."
 
 	# The program the terminal runs for a choice, given the athlete's
-	# directory, the checkout root that holds the stride plugin ("" when
-	# the window was launched outside one), whether an agent resumes its
+	# directory, the root of the stride plugin the coach is handed
+	# (plugin_root!, "" when there is none), whether an agent resumes its
 	# last conversation and the window's system, or why nothing runs. The
 	# command line for an agent and for the shell is the system's
 	# (Platform.agent_line, Platform.shell_line).
@@ -398,25 +406,50 @@ Agent :: [].{
 			Unread(why) => Err(unread_text(why))
 		}
 
-	# the launch directory's root when it holds the stride plugin, as the
-	# window's working directory `cwd`, and "" otherwise
-	plugin_root! : App.Io, Str => Str
-	plugin_root! = |io, cwd|
-		match io.files().open_working_directory_read!() {
-			Ok(d) if cwd != "" => {
-				holds! = |rel|
-					match Files.RelativePath.from_str(rel) {
-						Ok(p) =>
-							match d.stat!(At(p)) {
-								Ok(md) => md.kind == File
+	# The stride plugin the coach is handed: the launch directory's root
+	# when it holds the plugin, as the window's working directory `cwd` does
+	# in a checkout; otherwise the copy a package's launcher seeds under the
+	# athlete's directory `dir` (seeded_plugin) when it holds the plugin;
+	# and "" when neither does. A checkout wins, so a window run from one
+	# hands the coach the instructions beside its own source.
+	plugin_root! : App.Io, Str, Str => Str
+	plugin_root! = |io, dir, cwd| {
+		in_checkout =
+			match io.files().open_working_directory_read!() {
+				Ok(d) if cwd != "" => {
+					holds! = |rel|
+						match Files.RelativePath.from_str(rel) {
+							Ok(p) =>
+								match d.stat!(At(p)) {
+									Ok(md) => md.kind == File
+									Err(_) => Bool.False
+								}
+							Err(_) => Bool.False
+						}
+					holds!(skill_file) and holds!(plugin_manifest)
+				}
+				_ => Bool.False
+			}
+		if (in_checkout) cwd else {
+			seeded =
+				match io.files().open_dir!(dir) {
+					Ok(d) if dir != "" => {
+						holds! = |rel|
+							match Files.RelativePath.from_str("${seeded_plugin}/${rel}") {
+								Ok(p) =>
+									match d.stat!(At(p)) {
+										Ok(md) => md.kind == File
+										Err(_) => Bool.False
+									}
 								Err(_) => Bool.False
 							}
-						Err(_) => Bool.False
+						holds!(skill_file) and holds!(plugin_manifest)
 					}
-				if (holds!(skill_file) and holds!(plugin_manifest)) cwd else ""
-			}
-			_ => ""
+					_ => Bool.False
+				}
+			if (seeded) "${dir}/${seeded_plugin}" else ""
 		}
+	}
 
 	# How a start began, which the panel's pill says once the terminal has
 	# stopped: a program run, an agent the setting names and the PATH
@@ -443,7 +476,7 @@ Agent :: [].{
 		known = Platform.system!(io)
 		system = known.system
 		c = choose(settings.agent, found!(io, system))
-		match program(c, dir, plugin_root!(io, cwd), Bus.resume_on(settings.resume), system) {
+		match program(c, dir, plugin_root!(io, dir, cwd), Bus.resume_on(settings.resume), system) {
 			Ok(line) =>
 				match granted!(io, dir, c, system) {
 					Ok({}) => { started: Platform.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c), began: began(c) }
@@ -538,6 +571,21 @@ expect {
 		and Agent.codex_roots("C:\\Users\\O'Neil\\.stride") == "sandbox_workspace_write.writable_roots=['''C:\\Users\\O'Neil\\.stride''']"
 		and Str.contains(Platform.windows_run("${dir}/coach", "codex", "codex", Agent.start_of(Codex, dir, "", Bool.True)), "$fresh=@('You are my training coach") and Str.contains(Platform.windows_run("${dir}/coach", "codex", "codex", Agent.start_of(Codex, dir, "", Bool.True)), ",'--add-dir','C:\\Users\\A B\\.stride');")
 		and Str.contains(Platform.windows_run("${dir}/coach", "codex", "codex", Agent.start_of(Codex, dir, "", Bool.True)), ",'-c','sandbox_workspace_write.writable_roots=[''C:\\Users\\A B\\.stride'']');")
+}
+
+# a package's plugin, seeded under the athlete's directory, is handed to
+# Claude Code by `--plugin-dir` and named in every agent's first prompt,
+# and both lie inside the one folder every line grants, so reading the
+# skill and its references asks nothing
+expect {
+	dir = "/h/.stride"
+	root = "${dir}/${Agent.seeded_plugin}"
+	skill = "${root}/skills/stride/SKILL.md"
+	claude = Agent.start_of(Claude, dir, root, Bool.True)
+	List.all([Claude, Codex, Agy], |k| List.any(Agent.start_of(k, dir, root, Bool.True).fresh, |a| Str.contains(a, "instructions are in ${skill}.")))
+		and List.contains(claude.fresh, root) and List.contains(claude.last, root)
+		and Str.starts_with(root, "${dir}/") and List.take_last(claude.fresh, 2) == ["--add-dir", dir]
+		and Agent.seeded_plugin == "plugin"
 }
 
 # the first prompt asks for doctor and summary and names the skill's file

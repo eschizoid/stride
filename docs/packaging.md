@@ -33,10 +33,16 @@ tarball and a windows zip. Each package carries:
 - the splash's mark and every icon the window draws, the icons Lucide's
   rendered to white PNGs (`img/splash-mark.png`, `img/weather/*.png`,
   `img/icons/*.png`);
+- the coaching plugin of the same release under `plugin/` (the bundle's
+  `Contents/Resources/plugin`): the three plugin manifests and every file of
+  `skills/stride/`, the coach's instructions, so the coach in the panel
+  reads the skill that matches the window and the command;
 - a launcher that puts the package's command and its helper first on the
   window's PATH, so the window's `Command("stride")` and
-  `Command("stride-term")` grants run its own release's, and seeds
-  `~/.stride/img`. Every launcher carries the macOS
+  `Command("stride-term")` grants run its own release's, seeds
+  `~/.stride/img`, and replaces `~/.stride/plugin` with the package's plugin
+  at every launch, removing any file an older release left, for the window
+  to hand the coach's agent (docs/viz.md). Every launcher carries the macOS
   launcher's `step:`-marked steps.
 
 Every package also carries `stride-term`, the coach panel's helper (`term/`,
@@ -98,16 +104,21 @@ or carries a light edge fringe.
 
 `tools/package-viz.sh` builds and proves the linux and windows packages and
 proves the macOS bundle. A package job fails when its package lacks or alters
-the command, a font, image, icon or install step; when the macOS or linux
+the command, a font, image, icon or install step; when its plugin is not the
+checkout's byte for byte, holds another file, or names another version than
+the command's (`check_plugin_dir`); when the macOS or linux
 package lacks the helper, or carries one built for another architecture, for
 another oldest macOS than the window's, or that does not run there and answer
 the window's protocol version (`check_helper`); when an icon hash or a
 launcher step drifts from the macOS app; when the desktop entry is malformed;
 when its launcher finds another `stride`, or on macOS and linux another
-`stride-term`, before its own or does not seed a fake home; or when its
+`stride-term`, before its own, does not seed a fake home, or does not repair
+a seeded skill cut short and remove a file no release carries; or when its
 install step does not register the app or put the command on the PATH.
-`tools/install-check.sh local` holds the installed app to the same helper
-check.
+`tools/install-check.sh local` and `tools/install-check.ps1 local` hold the
+installed app to the same helper and plugin checks. The bundle's extra files
+are resources the launcher reads; only the binaries are signed, ad hoc, so
+the plugin leaves every signature `macos verify` checks unchanged.
 
 On every pull request, `.github/workflows/build.yml` runs:
 
@@ -120,7 +131,7 @@ On every pull request, `.github/workflows/build.yml` runs:
 | `viz-shapes` | one job per group of fake athletes: packages the app, builds each athlete and captures its views under Xvfb; the group with the beginner also runs `tools/viz-pane.sh` on her home |
 | `viz-helper-windows` | builds the helper for `x86_64-windows-gnu` once, for `viz-link-windows` |
 | `viz-link-windows` | links the window, packages it with the helper, runs `tools/viz-term-windows.ps1` (the packaged window headless with its helper and an npm stand-in agent) and `tools/viz-keys-windows.ps1` (the package started from System32, drawn through software OpenGL and driven by real key presses), seeds and installs the windows app with both PowerShells |
-| `viz-app-macos` | the release's own bundle checks (`macos verify`: the launcher, the window and its signature, the command and the helper and, on arm64, their signatures, the graphics-switching key, fonts, images and launcher steps), its seeding proof and its install |
+| `viz-app-macos` | the release's own bundle checks (`macos verify`: the launcher, the window and its signature, the command and the helper and, on arm64, their signatures, the graphics-switching key, fonts, images, plugin and launcher steps), its seeding proof and its install |
 | `install-script` | the one-line installers against a published release |
 
 The hosted macOS and windows runners have no OpenGL context, so no job starts
