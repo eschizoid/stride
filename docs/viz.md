@@ -2667,7 +2667,8 @@ wrist's sparse, jumpy GPS; `shape_swimmer` in the script cites the source of
 each shape.
 
 `tools/viz-shapes.sh` starts the real window on each home and captures views
-through the bus, every career page by pressing F; a directive that does not
+through the bus, every career page by pressing F, and the session trace on each
+family's newest session with a detected work interval; a directive that does not
 close `applied` with a fresh PNG fails it. `just viz-shapes` runs both scripts
 on macOS into `captures/shapes/`; CI's `viz-shapes` matrix runs them under Xvfb,
 one job per group of athletes `viz-build-linux` names, which must hold every
