@@ -105,22 +105,18 @@ Segmented :: [].{
 		if List.is_empty(c.segs) {
 			[]
 		} else {
-			lw = Theme.seg_line_w
-			inner = { x: c.box.x + lw, y: c.box.y + lw, w: c.box.w - 2.0 * lw, h: c.box.h - 2.0 * lw }
-			r = Theme.chip_r - Theme.seg_inset
-			ring = Marks.round(c.box, Theme.chip_r, Color.with_alpha(Theme.ink_faint, Theme.a_seg_line))
-			ground = Marks.round(inner, Theme.chip_r - lw, Theme.card)
+			edge = Marks.edged(c.box, Theme.seg_line_w, Color.with_alpha(Theme.ink_faint, Theme.a_seg_line), Theme.card)
 			rules = List.join(List.map(dividers(c), |d| Marks.block(d, Color.with_alpha(Theme.ink_faint, Theme.a_seg_line))))
 			fills = List.join(
 				List.map(
 					c.segs,
 					|s|
-						if (s.on) Marks.round(s.box, r, Color.with_alpha(Theme.on_c, Theme.a_toggle_on))
-						else if (Marks.inside(mx, my, s.hit)) Marks.round(s.box, r, Color.with_alpha(Theme.ink, Theme.a_toggle_hot))
+						if (s.on) Marks.round(s.box, Theme.toggle_r, Color.with_alpha(Theme.on_c, Theme.a_toggle_on))
+						else if (Marks.inside(mx, my, s.hit)) Marks.round(s.box, Theme.toggle_r, Color.with_alpha(Theme.ink, Theme.a_toggle_hot))
 						else [],
 				),
 			)
-			List.join([ring, ground, rules, fills])
+			List.join([edge, rules, fills])
 		}
 
 	label_size : F32

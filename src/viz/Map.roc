@@ -522,21 +522,17 @@ Map :: [].{
 
 	# the key's chip in the map's bottom-left corner, where its low word,
 	# its swatches and its high word start, and the row they sit on
-	key_chip : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, lo_x : F32, swatch_x : F32, hi_x : F32, y : F32, key : Key }, [NoKey])
+	key_chip : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, lo_x : F32, run : List(Labels.Rect), hi_x : F32, y : F32, key : Key }, [NoKey])
 	key_chip = |model, measure| {
 		key = key_of(model)?
 		r = rect(model.win)
 		y = r.y + r.h - 14.0 - 2.0 * chip_pad - 8.0
 		x = r.x + 8.0
-		swatch_x = x + chip_pad + measure(key.lo, 11.0, Data) + 8.0
-		hi_x = swatch_x + U64.to_f32(List.len(key.steps)) * 12.0 + 6.0
+		run = Marks.swatch_run(Marks.key_after(x + chip_pad + measure(key.lo, 11.0, Data)), y + chip_pad, 11.0, List.len(key.steps))
+		hi_x = Marks.label_x(Marks.run_box(run))
 		w = hi_x + measure(key.hi, 11.0, Data) + chip_pad - x
-		Ok({ box: { x, y, w, h: 14.0 + 2.0 * chip_pad }, lo_x: x + chip_pad, swatch_x, hi_x, y: y + chip_pad, key })
+		Ok({ box: { x, y, w, h: 14.0 + 2.0 * chip_pad }, lo_x: x + chip_pad, run, hi_x, y: y + chip_pad, key })
 	}
-
-	# a key swatch's square, the i-th from the low end
-	key_swatch : Labels.Rect, F32, U64 -> Labels.Rect
-	key_swatch = |key_box, sx, i| { x: sx + U64.to_f32(i) * 12.0, y: key_box.y + chip_pad + 2.0, w: 10.0, h: 10.0 }
 
 	# every overlay chip the view draws over the picture
 	overlay_chips : Ui.Model, Scene.Measure -> List(Labels.Rect)
@@ -559,7 +555,7 @@ Map :: [].{
 		backings = if (List.is_empty(model.map.data.routes)) [] else List.join(List.map(overlay_chips(model, measure), |b| Marks.round(b, Theme.chip_r, Color.with_alpha(Theme.panel, Theme.a_backing))))
 		swatches =
 			match key_chip(model, measure) {
-				Ok(k) => List.join(List.map_with_index(k.key.steps, |c, i| Marks.round(key_swatch(k.box, k.swatch_x, i), Theme.swatch_r, c)))
+				Ok(k) => List.join(List.map2(k.run, k.key.steps, Marks.swatch_bar))
 				Err(_) => []
 			}
 		List.concat(backings, swatches)
@@ -658,7 +654,7 @@ Map :: [].{
 					turn,
 					|f| {
 						match layer {
-							Plate(_) => Marks.draw!(f, Marks.round(plate(p.item, x, y), MapNames.gap, plate_c))
+							Plate(_) => Marks.draw!(f, Marks.round(plate(p.item, x, y), Theme.plate_r, plate_c))
 							Name(_) => {
 								Scene.text!(f, (Scene.faces(model)).prose, p.item.item.text, p.item.item.size, p.item.item.color, { x, y })
 							}

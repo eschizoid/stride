@@ -213,6 +213,20 @@ Marks :: [].{
 	card : Rect -> List(Shape)
 	card = |b| round(b, Theme.card_r, Theme.card)
 
+	# a box rounded by half its short side: a rail, a pip, a switch's track
+	capsule : Rect, Color.Rgba -> List(Shape)
+	capsule = |b, color| round(b, F32.min(b.w, b.h) / 2.0, color)
+
+	# A control's edge: a box rounded chip_r in the edge's colour, and the
+	# ground inside it, w in from every side and rounded chip_r less w, so
+	# the edge keeps its width around the corners.
+	edged : Rect, F32, Color.Rgba, Color.Rgba -> List(Shape)
+	edged = |b, w, edge, ground| List.concat(round(b, Theme.chip_r, edge), round({ x: b.x + w, y: b.y + w, w: b.w - 2.0 * w, h: b.h - 2.0 * w }, Theme.chip_r - w, ground))
+
+	# a ring d outside a chip, its corners concentric with the chip's
+	chip_ring : Rect, F32, Color.Rgba -> List(Shape)
+	chip_ring = |b, d, color| round({ x: b.x - d, y: b.y - d, w: b.w + 2.0 * d, h: b.h + 2.0 * d }, Theme.chip_r + d, color)
+
 	# ── boxes: a figure's card and a reading's tile ──────────────────────
 	# A view boxes its content by one rule (docs/viz.md, "Boxes"): a figure
 	# (a chart, a table, a calendar, a list of rows) sits in one card with
@@ -1074,38 +1088,78 @@ Marks :: [].{
 	chip : Rect, Color.Rgba, Bool -> List(Shape)
 	chip = |b, color, hot| round(b, Theme.chip_r, Color.with_alpha(color, if (hot) Theme.a_chip_hot else Theme.a_chip))
 
-	# a key's swatch for a bar, its top-left at (x, y)
-	swatch_box : F32, F32 -> Rect
-	swatch_box = |x, y| { x, y, w: Theme.swatch, h: Theme.swatch }
+	# ── keys ─────────────────────────────────────────────────────────────
+	# A key mark names a colour beside its label: a square for a bar, a
+	# stack part, a cell, a pill or a step of a ramp, a line for a line, a
+	# dot for dots. Every key mark is centred on its label's line, the line
+	# `size` tall whose top is at y, and its label starts key_gap past the
+	# mark's right edge (label_x). A square is swatch wide and tall, rounded
+	# swatch_r at every corner and filled flat, whatever it names, so a key
+	# reads alike on every view; a ramp's squares stand stack_gap apart, as
+	# a stack's parts do. Only Theme and Marks name a key's sizes, radius
+	# and gap, so a view draws every key through these.
+	swatch_box : F32, F32, F32 -> Rect
+	swatch_box = |x, y, size| { x, y: y + (size - Theme.swatch) / 2.0, w: Theme.swatch, h: Theme.swatch }
 
-	swatch_bar : F32, F32, Color.Rgba -> List(Shape)
-	swatch_bar = |x, y, color| round(swatch_box(x, y), Theme.swatch_r, color)
+	# a ramp's n squares from x, low to high, on the line from y
+	swatch_run : F32, F32, F32, U64 -> List(Rect)
+	swatch_run = |x, y, size, n| List.map(upto(n), |i| swatch_box(x + U64.to_f32(i) * (Theme.swatch + Theme.stack_gap), y, size))
 
-	# a bar swatch whose lower half wears a second colour, as a stack does
-	swatch_split : F32, F32, Color.Rgba, Color.Rgba -> List(Shape)
-	swatch_split = |x, y, top, base| {
+	# the box a ramp's squares cover together
+	run_box : List(Rect) -> Rect
+	run_box = |bs|
+		match (List.first(bs), List.last(bs)) {
+			(Ok(a), Ok(z)) => { x: a.x, y: a.y, w: z.x + z.w - a.x, h: a.h }
+			_ => { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+		}
+
+	# a key's line, centred on the line from y as a square is
+	swatch_line_box : F32, F32, F32 -> Rect
+	swatch_line_box = |x, y, size| { x, y: y + (size - Theme.key_line_h) / 2.0, w: Theme.key_line_w, h: Theme.key_line_h }
+
+	# where a key mark's label starts
+	label_x : Rect -> F32
+	label_x = |b| key_after(b.x + b.w)
+
+	# where a ramp's squares start after the word at its low end, which
+	# ends at x
+	key_after : F32 -> F32
+	key_after = |x| x + Theme.key_gap
+
+	# the room a square or a line and its gap take before the label, for a
+	# row measured before it is placed
+	swatch_room : F32
+	swatch_room = Theme.swatch + Theme.key_gap
+
+	line_room : F32
+	line_room = Theme.key_line_w + Theme.key_gap
+
+	# a key's square at the box swatch_box gave
+	swatch_bar : Rect, Color.Rgba -> List(Shape)
+	swatch_bar = |b, color| round({ x: b.x, y: b.y, w: Theme.swatch, h: Theme.swatch }, Theme.swatch_r, color)
+
+	# a key's square whose lower half wears a second colour, as a stack does
+	swatch_split : Rect, Color.Rgba, Color.Rgba -> List(Shape)
+	swatch_split = |b, top, base| {
 		r = Theme.swatch_r
 		half = Theme.swatch / 2.0
 		List.concat(
-			shaped({ x, y, w: Theme.swatch, h: half }, { tl: r, tr: r, br: 0.0, bl: 0.0 }, top),
-			shaped({ x, y: y + half, w: Theme.swatch, h: half }, { tl: 0.0, tr: 0.0, br: r, bl: r }, base),
+			shaped({ x: b.x, y: b.y, w: Theme.swatch, h: half }, { tl: r, tr: r, br: 0.0, bl: 0.0 }, top),
+			shaped({ x: b.x, y: b.y + half, w: Theme.swatch, h: half }, { tl: 0.0, tr: 0.0, br: r, bl: r }, base),
 		)
 	}
 
-	# a key's swatch for a line, its top-left at (x, y)
-	swatch_line_box : F32, F32 -> Rect
-	swatch_line_box = |x, y| { x, y, w: Theme.key_line_w, h: Theme.key_line_h }
-
+	# a key's line at the box swatch_line_box gave, its top-left at (x, y)
 	swatch_line : F32, F32, Color.Rgba -> List(Shape)
-	swatch_line = |x, y, color| round(swatch_line_box(x, y), Theme.key_line_h / 2.0, color)
+	swatch_line = |x, y, color| round({ x, y, w: Theme.key_line_w, h: Theme.key_line_h }, Theme.key_line_h / 2.0, color)
 
-	# a key's swatch for a line drawn beside another (beside_line): as
-	# long as a line's swatch and as thick as the line it names, centred
-	# on the same row
+	# a key's line for a line drawn beside another (beside_line): as long
+	# as a line's key and as thick as the line it names, centred on the
+	# same row
 	swatch_beside : F32, F32, Color.Rgba -> List(Shape)
 	swatch_beside = |x, y, color| block({ x, y: y + (Theme.key_line_h - Theme.beside_w) / 2.0, w: Theme.key_line_w, h: Theme.beside_w }, color)
 
-	# a key's swatch for a series of dots, centred on c
+	# a key's dot, centred on c
 	swatch_dot : Pt, Color.Rgba -> List(Shape)
 	swatch_dot = |c, color| disc(c, Theme.key_dot_r, color)
 
@@ -1119,8 +1173,13 @@ Marks :: [].{
 	# - every `Draw.` it names is the Frame type, and it names no frame
 	#   method that draws a shape or a texture, called or not, so no such
 	#   method can be held under another name (Marks.icon! draws a texture);
-	# - it calls none of Marks' colour arithmetic and builds no Marks shape
-	#   by hand;
+	# - it calls none of Marks' colour arithmetic, builds no Marks shape by
+	#   hand and sets no corner of its own: every Marks.round it calls is
+	#   given its radius in place as a Theme token, and it calls none of the
+	#   outline builders under the named shapes, so every rounded box wears
+	#   one of Theme's named corners;
+	# - it names none of a key's sizes, its radius or its gap (keys), so
+	#   every legend square, line and dot is placed and drawn by Marks;
 	# - every effect it calls on a window module (`Module.name!`) is Marks',
 	#   Scene's, which draws text, or one of a module that also draws
 	#   through Marks;
@@ -1147,7 +1206,11 @@ Marks :: [].{
 	]
 
 	internals : List(Str)
-	internals = ["Marks.mix(", "Marks.blend(", "Tris("]
+	internals = ["Marks.mix(", "Marks.blend(", "Tris(", "Marks.shaped(", "Marks.graded(", "Marks.outline("]
+
+	# the Theme names of a key's sizes, its radius and its gap
+	keys : List(Str)
+	keys = ["Theme.swatch", "Theme.key_"]
 
 	# the source with every comment line dropped
 	code_of : Str -> Str
@@ -1175,12 +1238,21 @@ Marks :: [].{
 					Ok("${name} writes a colour of its own: Color.${head(rest)}")
 				},
 		)
+		corners = List.keep_oks(
+			List.drop_first(Str.split_on(code, "Marks.round("), 1),
+			|rest|
+				match arg_at(rest, 1) {
+					Ok(r) => if (token_expr(r)) Err(Clean) else Ok("${name} rounds a box by a radius that is not a Theme token: ${r}")
+					Err(_) => Ok("${name} calls Marks.round without a radius")
+				},
+		)
+		keyed = List.keep_oks(keys, |k| if (Str.contains(code, k)) Ok("${name} names a key's measure: ${k}") else Err(Clean))
 		effects = List.keep_oks(
 			effect_calls(code),
 			|m| if (List.contains(window, m) and !(List.contains(marked, m)) and m != "Marks" and m != "Scene") Ok("${name} calls an effect of ${m}, which does not draw through Marks") else Err(Clean),
 		)
 		renamed = List.keep_oks(Str.split_on(code, "\n"), |l| if (Str.starts_with(Str.trim(l), "import ") and (Str.contains(l, " as ") or Str.contains(l, "exposing"))) Ok("${name} imports under another name: ${Str.trim(l)}") else Err(Clean))
-		List.join([shapes, hidden, draws, colours, effects, renamed])
+		List.join([shapes, hidden, draws, colours, corners, keyed, effects, renamed])
 	}
 
 	head : Str -> Str
@@ -1230,6 +1302,29 @@ Marks :: [].{
 			Err(_) => Err(Missing)
 		}
 	}
+
+	# the text of a call's argument i, counted from 0, read as second_arg
+	# reads
+	arg_at : Str, U64 -> Try(Str, [Missing])
+	arg_at = |args, i| {
+		bytes = List.take_first(Str.to_utf8(args), 400)
+		match top_index(bytes, [')']) {
+			Ok(end) =>
+				match List.get(split_top(List.take_first(bytes, end)), i) {
+					Ok(a) => Ok(Str.trim(Str.from_utf8_lossy(a)))
+					Err(_) => Err(Missing)
+				}
+			Err(_) => Err(Missing)
+		}
+	}
+
+	# a call's arguments, split at every comma outside a bracket
+	split_top : List(U8) -> List(List(U8))
+	split_top = |bytes|
+		match top_index(bytes, [',']) {
+			Ok(c) => List.prepend(split_top(List.drop_first(bytes, c + 1)), List.take_first(bytes, c))
+			Err(_) => [bytes]
+		}
 
 	# whether `pat` starts at index i
 	at_index : List(U8), U64, List(U8) -> Bool
@@ -1646,16 +1741,36 @@ expect {
 # either side of its edge
 expect Marks.chip_box(100.0, 30.0, 11.0, 200.0, Above) == { x: 77.0, y: 183.0, w: 46.0, h: 17.0 } and Marks.chip_box(100.0, 30.0, 11.0, 200.0, Below) == { x: 77.0, y: 200.0, w: 46.0, h: 17.0 }
 
-# a swatch matches its mark: a bar's is swatch square, a line's
-# key_line_w by key_line_h, a dot's key_dot_r round
+# A key's square is swatch square and a line's key_line_w by key_line_h,
+# each centred on the line of the label it names and drawn where its box
+# says, the label key_gap past its right edge; a dot is key_dot_r round;
+# a ramp's squares stand stack_gap apart.
 expect {
-	bar = List.map(Marks.swatch_bar(3.0, 4.0, Theme.ctl_c), Marks.bounds)
-	ln = List.map(Marks.swatch_line(3.0, 4.0, Theme.ctl_c), Marks.bounds)
-	split = List.map(Marks.swatch_split(3.0, 4.0, Theme.ctl_c, Theme.tsb_c), Marks.bounds)
+	sq = Marks.swatch_box(3.0, 4.0, 12.0)
+	ln = Marks.swatch_line_box(3.0, 4.0, 12.0)
+	bar = List.map(Marks.swatch_bar(sq, Theme.ctl_c), Marks.bounds)
+	line = List.map(Marks.swatch_line(ln.x, ln.y, Theme.ctl_c), Marks.bounds)
+	split = List.map(Marks.swatch_split(sq, Theme.ctl_c, Theme.tsb_c), Marks.bounds)
 	dt = List.map(Marks.swatch_dot({ x: 10.0, y: 10.0 }, Theme.ctl_c), Marks.bounds)
-	bar == [{ x: 3.0, y: 4.0, w: 10.0, h: 10.0 }] and ln == [{ x: 3.0, y: 4.0, w: 14.0, h: 3.0 }]
-		and split == [{ x: 3.0, y: 4.0, w: 10.0, h: 5.0 }, { x: 3.0, y: 9.0, w: 10.0, h: 5.0 }]
+	run = Marks.swatch_run(3.0, 4.0, 12.0, 3)
+	same(sq, { x: 3.0, y: 5.0, w: 10.0, h: 10.0 }) and same(ln, { x: 3.0, y: 8.5, w: 14.0, h: 3.0 })
+		and List.map(bar, |r| same(r, sq)) == [Bool.True] and List.map(line, |r| same(r, ln)) == [Bool.True]
+		and List.map2(split, [{ x: 3.0, y: 5.0, w: 10.0, h: 5.0 }, { x: 3.0, y: 10.0, w: 10.0, h: 5.0 }], same) == [Bool.True, Bool.True]
+		and near(Marks.label_x(sq), 19.0) and near(Marks.label_x(ln), 23.0)
+		and near(Marks.swatch_room, 16.0) and near(Marks.line_room, 20.0)
+		and List.map(run, |b| b.x) == [3.0, 15.0, 27.0] and List.all(run, |b| near(b.y, 5.0))
+		and same(Marks.run_box(run), { x: 3.0, y: 5.0, w: 34.0, h: 10.0 })
 		and List.all(dt, |r| same(r, { x: 5.0, y: 5.0, w: 10.0, h: 10.0 }))
+}
+
+# a capsule rounds by half its short side, an edged box keeps its edge
+# w wide inside its chip corner, and a chip's ring stands d outside it
+expect {
+	b = { x: 10.0, y: 20.0, w: 30.0, h: 8.0 }
+	cap = Marks.capsule(b, Theme.ink)
+	List.map(cap, Marks.bounds) == List.map(Marks.round(b, 4.0, Theme.ink), Marks.bounds)
+		and List.map(Marks.edged(b, 1.0, Theme.ink, Theme.card), Marks.bounds) == [b, { x: 11.0, y: 21.0, w: 28.0, h: 6.0 }]
+		and List.map(Marks.chip_ring(b, 2.0, Theme.ink), Marks.bounds) == [{ x: 8.0, y: 18.0, w: 34.0, h: 12.0 }]
 }
 
 # a gauge fills its share of the track: rounded at both ends when the fill
@@ -1684,10 +1799,12 @@ expect {
 # The source guard: it finds a colour of a module's own, an opacity that
 # is a number, a name standing for one, a branch that is one, a frame
 # method named to be called later, Marks' colour arithmetic, a shape
-# built by hand, a style, and an effect of a module that does not draw
-# through Marks; it passes the Rgba type, token opacities written in
-# place, an if of tokens, nested calls, a comment, Scene's effects and
-# those of a module that draws through Marks.
+# built by hand, a style, a radius that is a number, a name or a sum, a
+# corner set through an outline builder, a key's measure named outside
+# Marks, and an effect of a module that does not draw through Marks; it
+# passes the Rgba type, token opacities and radii written in place, an
+# if of tokens, nested calls, a comment, Scene's effects and those of a
+# module that draws through Marks.
 expect {
 	window = ["Marks", "Scene", "Scroll", "Plan", "Zones"]
 	f = |src| Marks.findings("V", src, window, ["Scroll", "Zones"])
@@ -1712,10 +1829,20 @@ expect {
 			"import rr.Color as C\nc = C.white",
 			"import rr.Draw as D\ns = D.filled(Theme.card)",
 			"import rr.Color exposing [white]",
+			"s = Marks.round(b, r, c)",
+			"s = Marks.round(b, Theme.chip_r - 1.0, c)",
+			"s = Marks.round(b, b.h / 2.0, c)",
+			"s = Marks.round(b)",
+			"s = Marks.shaped(b, Marks.all(2.0), c)",
+			"s = Marks.outline(b, k)",
+			"x = a + Theme.swatch",
+			"x = a + Theme.key_line_w",
 		],
 		|bad| f(bad) != [],
 	)
-		and f("c : Color.Rgba\nd = Color.with_alpha(Theme.sport_color(f), Theme.a_mark)\ne = Color.with_alpha(c, if (hot) Theme.a_focus else if (run) (Theme.a_running) else Theme.a_mark)\n# Color.white and frame.circle!( in a comment\nMarks.draw!(frame, Marks.card(b))\nScroll.draw!(frame, at)\nScene.draw!(frame, model, s)\nList.for_each!(xs, f)\ndraw! : Ui.Model, Draw.Frame => {}") == []
+		and f("s = Marks.round(b, 3.0, c)") == ["V rounds a box by a radius that is not a Theme token: 3.0"]
+		and f("k = Marks.round(Marks.swatch_box(x, y, 11.0), Theme.swatch_r, c)") == ["V names a key's measure: Theme.swatch"]
+		and f("c : Color.Rgba\nd = Color.with_alpha(Theme.sport_color(f), Theme.a_mark)\ne = Color.with_alpha(c, if (hot) Theme.a_focus else if (run) (Theme.a_running) else Theme.a_mark)\n# Color.white and frame.circle!( in a comment\nMarks.draw!(frame, Marks.card(b))\nScroll.draw!(frame, at)\nScene.draw!(frame, model, s)\nList.for_each!(xs, f)\ndraw! : Ui.Model, Draw.Frame => {}\ns = Marks.round({ x: a, y: f(b, c), w: 1.0, h: 2.0 }, Theme.cell_r, shade(t, p))\nt = Marks.round(b, if (hot) Theme.chip_r else Theme.cell_r, c)\n# Marks.round(b, 3.0, c) in a comment") == []
 }
 
 # segments sharing their ends chain into one line; a gap starts another

@@ -243,10 +243,14 @@ Board :: [].{
 	legend_shown : Ui.Model -> Bool
 	legend_shown = |model| plotted(model)
 
+	# an entry's line, on the legend's row in the card's room
+	legend_line : Labels.Rect, F32 -> Labels.Rect
+	legend_line = |inner, dx| Marks.swatch_line_box(inner.x + dx, inner.y, legend_size)
+
 	legend_marks : Ui.Model -> List(Marks.Shape)
 	legend_marks = |model| {
 		inner = Marks.room(chart_card(model))
-		if (legend_shown(model)) List.join(List.map(legend, |l| Marks.swatch_line(inner.x + l.dx, inner.y + 7.0, l.c))) else []
+		if (legend_shown(model)) List.join(List.map(legend, |l| Marks.swatch_line((legend_line(inner, l.dx)).x, (legend_line(inner, l.dx)).y, l.c))) else []
 	}
 
 	legend_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
@@ -254,7 +258,7 @@ Board :: [].{
 		card = chart_card(model)
 		inner = Marks.room(card)
 		if legend_shown(model) {
-			List.map2(legend, [model.board.leg_fit, model.board.leg_fat, model.board.leg_form], |l, p| Scene.fixed(measure, Scene.prepared(p, l.name, legend_size, Prose, Theme.ink_muted), { x: inner.x + l.dx + 20.0, y: inner.y, align: Left }, card))
+			List.map2(legend, [model.board.leg_fit, model.board.leg_fat, model.board.leg_form], |l, p| Scene.fixed(measure, Scene.prepared(p, l.name, legend_size, Prose, Theme.ink_muted), { x: Marks.label_x(legend_line(inner, l.dx)), y: inner.y, align: Left }, card))
 		} else {
 			[]
 		}

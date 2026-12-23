@@ -195,25 +195,30 @@ Heat :: [].{
 	key_left : F32
 	key_left = Theme.edge_l + Theme.card_pad
 
+	# the key row's words
+	key_size : F32
+	key_size = 11.0
+
 	# the gold-ring legend's swatch, on the key's row left of the keys
 	swatch : F32 -> Labels.Rect
-	swatch = |win_h| { x: key_left, y: key_y(win_h) + 1.0, w: 10.0, h: 10.0 }
+	swatch = |win_h| Marks.swatch_box(key_left, key_y(win_h), key_size)
 
 	# The load key on the card's last row, after the event day's legend when
 	# there is one: "less", a swatch for a rest day and one per step of the
-	# volume ramp the grid draws in, then "more".
+	# volume ramp the grid draws in, then "more", the squares and words
+	# spaced as every key is (Marks' keys).
 	levels : List(Color.Rgba)
 	levels = List.map_with_index(Theme.volume_ramp, |_c, i| Chart.color(Volume(i)))
 
 	key_x : Ui.Model -> F32
 	key_x = |model| if (List.is_empty(model.plan.heat_events)) key_left else key_left + 92.0
 
-	key_swatch : F32, F32, U64 -> Labels.Rect
-	key_swatch = |x, win_h, i| { x: x + 34.0 + U64.to_f32(i) * 13.0, y: key_y(win_h) + 1.0, w: 10.0, h: 10.0 }
+	key_run : Ui.Model, Scene.Measure -> List(Labels.Rect)
+	key_run = |model, measure| Marks.swatch_run(Marks.key_after(key_x(model) + measure("less", key_size, Data)), key_y(model.win.h), key_size, List.len(levels) + 1)
 
 	# the key's swatches together, the mark no text may cover
-	key_box : Ui.Model -> Labels.Rect
-	key_box = |model| { x: key_x(model) + 34.0, y: key_y(model.win.h) + 1.0, w: U64.to_f32(List.len(levels) + 1) * 13.0 - 3.0, h: 10.0 }
+	key_box : Ui.Model, Scene.Measure -> Labels.Rect
+	key_box = |model, measure| Marks.run_box(key_run(model, measure))
 
 	# a day with no load: a socket in the panel's ground, sunk into the card
 	socket : Color.Rgba
@@ -356,10 +361,10 @@ Heat :: [].{
 			if List.is_empty(model.heat) {
 				[]
 			} else {
-				[fix(Scene.data("less", 11.0, ink_faint), kx, key_y(win_h), Left), fix(Scene.data("more", 11.0, ink_faint), kx + 37.0 + U64.to_f32(List.len(levels) + 1) * 13.0, key_y(win_h), Left)]
+				[fix(Scene.data("less", key_size, ink_faint), kx, key_y(win_h), Left), fix(Scene.data("more", key_size, ink_faint), Marks.label_x(key_box(model, measure)), key_y(win_h), Left)]
 			}
 		foot = List.join([
-			if (List.is_empty(model.plan.heat_events)) [] else [fix(Scene.data("event day", 11.0, ink_faint), key_left + 16.0, key_y(win_h), Left)],
+			if (List.is_empty(model.plan.heat_events)) [] else [fix(Scene.data("event day", key_size, ink_faint), Marks.label_x(swatch(win_h)), key_y(win_h), Left)],
 			key,
 			[Scene.fixed(measure, Chrome.hint(model, measure, Scene.prepared(model.plan.heat_hint, hint_text, 13.0, Prose, ink_faint), heat_hint_x), { x: heat_hint_x, y: win_h - 30.0, align: Left }, panel)],
 		])
@@ -368,15 +373,15 @@ Heat :: [].{
 
 	# the shapes no text may cover but its own: the pills, the mode chips,
 	# the calendar's card, the grid and the legend's swatch
-	marks : Ui.Model -> List(Labels.Mark)
-	marks = |model| {
+	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
+	marks = |model, measure| {
 		lay = layout(model)
 		cells = lay.cells
 		List.join([
 			Chrome.marks(model),
 			Days.chip_marks,
 			boxes(model),
-			if (List.is_empty(cells)) [] else List.append(List.map(bands_of(cells), |b| { key: if (b == 0) "the heat grid's upper band" else "the heat grid's lower band", box: grid_box(cells, lay.sz, b) }), { key: "the load key", box: key_box(model) }),
+			if (List.is_empty(cells)) [] else List.append(List.map(bands_of(cells), |b| { key: if (b == 0) "the heat grid's upper band" else "the heat grid's lower band", box: grid_box(cells, lay.sz, b) }), { key: "the load key", box: key_box(model, measure) }),
 			if (List.is_empty(model.plan.heat_events)) [] else [{ key: "the event-day swatch", box: swatch(model.win.h) }],
 		])
 	}
@@ -387,22 +392,22 @@ Heat :: [].{
 	# for earned and marked things, which the legend names so the meaning is
 	# not left to guess; then the key's swatches, and the event day's swatch
 	# when one is on screen.
-	shapes : Ui.Model -> List(Marks.Shape)
-	shapes = |model| {
+	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
+	shapes = |model, measure| {
 		lay = layout(model)
 		side = lay.sz.cell
 		ring = Color.with_alpha(Theme.gold_c, Theme.a_ring)
 		rings = List.join(List.map(List.keep_if(lay.cells, |c| List.contains(model.plan.heat_events, c.h.day)), |c| Marks.round({ x: c.x - 2.0, y: c.y - 2.0, w: side + 4.0, h: side + 4.0 }, Theme.ring_r, ring)))
 		cells = List.join(List.map(lay.cells, |c| Marks.round({ x: c.x, y: c.y, w: side, h: side }, Theme.cell_r, shade(c.h.tss, lay.peak))))
-		keys = if (List.is_empty(lay.cells)) [] else List.join(List.map_with_index(List.prepend(levels, socket), |k, i| Marks.round(key_swatch(key_x(model), model.win.h, i), Theme.cell_r, k)))
-		legend = if (List.is_empty(model.plan.heat_events)) [] else Marks.round(swatch(model.win.h), Theme.cell_r, ring)
+		keys = if (List.is_empty(lay.cells)) [] else List.join(List.map2(key_run(model, measure), List.prepend(levels, socket), Marks.swatch_bar))
+		legend = if (List.is_empty(model.plan.heat_events)) [] else Marks.swatch_bar(swatch(model.win.h), ring)
 		List.join([Marks.boxes(boxes(model)), rings, Marks.batched(List.join([cells, keys, legend]))])
 	}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
-		Marks.draw!(frame, shapes(model))
 		measure = Scene.measure_of(model)
+		Marks.draw!(frame, shapes(model, measure))
 		Scene.draw!(frame, model, scene(model, measure))
 		# hover: the day's story on its own line in the calendar's card,
 		# under the grid

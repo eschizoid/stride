@@ -281,13 +281,13 @@ GateDays :: [].{
 # event days, for every athlete at every size
 expect GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.measure), Plan.marks(m)), GateDays.plan_models) == []
 expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.measure), Table.marks(m)), GateDays.table_models) == []
-expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m)), GateDays.heat_models) == []
+expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m, GateKit.measure)), GateDays.heat_models) == []
 
 # the same three in the built-in face, which runs wider than the brand
 # faces, and the heat tab's hover card in both faces
 expect GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.builtin_measure), Plan.marks(m)), GateDays.plan_models) == []
 expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.builtin_measure), Table.marks(m)), GateDays.table_models) == []
-expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.builtin_measure), Heat.marks(m)), GateDays.heat_models) == []
+expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.builtin_measure), Heat.marks(m, GateKit.builtin_measure)), GateDays.heat_models) == []
 expect GateKit.failures(|m| GateDays.tip_judge(m, GateKit.measure), GateDays.heat_models) == []
 expect GateKit.failures(|m| GateDays.tip_judge(m, GateKit.builtin_measure), GateDays.heat_models) == []
 
@@ -476,7 +476,7 @@ expect List.all(
 			Ok(t) => Str.count_utf8_bytes(t.item.text) == 8
 			Err(_) => Bool.True
 		}
-		fills and named and first_year and List.contains(keys, "'less'") and List.contains(keys, "'more'") and List.any(Heat.marks(e.model), |m| m.key == "the load key")
+		fills and named and first_year and List.contains(keys, "'less'") and List.contains(keys, "'more'") and List.any(Heat.marks(e.model, GateKit.measure), |m| m.key == "the load key")
 	},
 )
 
@@ -640,7 +640,7 @@ expect List.all(
 		lay = Heat.layout(e.model)
 		on = List.count_if(lay.cells, |c| List.contains(e.model.plan.heat_events, c.h.day))
 		plain = { ..e.model, plan: { ..e.model.plan, heat_events: [] } }
-		on > 0 and List.len(Heat.shapes(e.model)) == List.len(Heat.shapes(plain)) + on + 1
+		on > 0 and List.len(Heat.shapes(e.model, GateKit.measure)) == List.len(Heat.shapes(plain, GateKit.measure)) + on + 1
 	},
 )
 

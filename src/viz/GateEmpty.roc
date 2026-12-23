@@ -107,7 +107,7 @@ GateEmpty :: [].{
 		else if (m.view == 2) Trace.marks(m, face)
 		else if (m.view == 3) Table.marks(m)
 		else if (m.view == 4) Plan.marks(m)
-		else if (m.view == 5) Heat.marks(m)
+		else if (m.view == 5) Heat.marks(m, face)
 		else if (m.view == 6) Zones.marks(m, face)
 		else if (m.view == 7) Ramp.marks(m, face)
 		else Strength.marks(m, face)

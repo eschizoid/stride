@@ -1056,7 +1056,7 @@ Settings :: [].{
 
 	# a box drawn as its edge and the field's ground inside it
 	edged : Labels.Rect, F32, Color.Rgba -> List(Marks.Shape)
-	edged = |b, w, edge| List.concat(Marks.round(b, 6.0, edge), Marks.round({ x: b.x + w, y: b.y + w, w: b.w - 2.0 * w, h: b.h - 2.0 * w }, 6.0 - w, Theme.panel))
+	edged = |b, w, edge| Marks.edged(b, w, edge, Theme.panel)
 
 	edge_w : Tone -> F32
 	edge_w = |t| if (t == Refused or t == Typing) 2.0 else 1.0
@@ -1066,16 +1066,16 @@ Settings :: [].{
 		match pc {
 			Field(f) => edged(f.box, edge_w(f.tone), edge_c(f.tone))
 			Choice(c) => {
-				ring = if (c.tone == Plain) [] else Marks.round({ x: c.ctl.box.x - 2.0, y: c.ctl.box.y - 2.0, w: c.ctl.box.w + 4.0, h: c.ctl.box.h + 4.0 }, Theme.chip_r + 2.0, edge_c(c.tone))
+				ring = if (c.tone == Plain) [] else Marks.chip_ring(c.ctl.box, 2.0, edge_c(c.tone))
 				List.concat(ring, Segmented.shapes(c.ctl, mx, my))
 			}
 
 			Switch(s) => {
 				track = if (s.on) Theme.ctl_c else Color.with_alpha(Theme.ink_faint, Theme.a_track)
-				ring = if (s.tone == Plain) [] else Marks.round({ x: s.box.x - 2.0, y: s.box.y - 2.0, w: s.box.w + 4.0, h: s.box.h + 4.0 }, s.box.h / 2.0 + 2.0, edge_c(s.tone))
+				ring = if (s.tone == Plain) [] else Marks.capsule({ x: s.box.x - 2.0, y: s.box.y - 2.0, w: s.box.w + 4.0, h: s.box.h + 4.0 }, edge_c(s.tone))
 				r = s.box.h / 2.0 - 2.0
 				knob_x = if (s.on) s.box.x + s.box.w - 2.0 - r else s.box.x + 2.0 + r
-				List.join([ring, Marks.round(s.box, s.box.h / 2.0, track), Marks.disc({ x: knob_x, y: s.box.y + s.box.h / 2.0 }, r, Theme.ink)])
+				List.join([ring, Marks.capsule(s.box, track), Marks.disc({ x: knob_x, y: s.box.y + s.box.h / 2.0 }, r, Theme.ink)])
 			}
 
 			Icon(_) => []

@@ -510,9 +510,9 @@ Zones :: [].{
 	row_names : List(Str)
 	row_names = ["week", "hours", "easy"]
 
-	# the class key on its own row (Layout.key_y): each swatch, and its text
-	# 4px right of it, the next swatch 14px past the text's end; last the
-	# 80% line's dashed swatch, a key line long
+	# the class key on its own row (Layout.key_y): each swatch and its text
+	# (Marks' keys), the next swatch 14px past the text's end; last the 80%
+	# line's dashed swatch, a key line long
 	KeyItem : { name : Str, text : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32, line : Bool }
 
 	key_row : Db.HrZones, Scene.Measure, F32 -> List(KeyItem)
@@ -522,9 +522,9 @@ Zones :: [].{
 			{ x: inner_x, row: [] },
 			|acc, e| {
 				w = measure(e.t, 10.0, Data)
-				sw = if (e.line) Theme.key_line_w else Theme.swatch
-				box = if (e.line) { x: acc.x, y: key_y + 4.0, w: sw, h: 2.0 } else Marks.swatch_box(acc.x, key_y + 2.0)
-				{ x: acc.x + sw + 4.0 + w + 14.0, row: List.append(acc.row, { name: e.name, text: e.t, color: e.color, swatch: box, text_x: acc.x + sw + 4.0, line: e.line }) }
+				box = if (e.line) Marks.swatch_line_box(acc.x, key_y, 10.0) else Marks.swatch_box(acc.x, key_y, 10.0)
+				text_x = Marks.label_x(box)
+				{ x: text_x + w + 14.0, row: List.append(acc.row, { name: e.name, text: e.t, color: e.color, swatch: box, text_x, line: e.line }) }
 			},
 		).row
 
@@ -655,8 +655,8 @@ Zones :: [].{
 			keys = key_row(key_zones(model), measure, lay.key_y)
 			List.join([
 				cards,
-				List.join(List.map(List.keep_if(keys, |k| !(k.line)), |k| Marks.swatch_bar(k.swatch.x, k.swatch.y, k.color))),
-				Chart.shapes(List.concat(series(split, List.keep_if(bs, |b| split_s(b.w) <= 0), focus, model.win, lay), List.map(List.keep_if(keys, |k| k.line), |k| Reference({ y: k.swatch.y + 1.0, x0: k.swatch.x, x1: k.swatch.x + k.swatch.w, spans: [] })))),
+				List.join(List.map(List.keep_if(keys, |k| !(k.line)), |k| Marks.swatch_bar(k.swatch, k.color))),
+				Chart.shapes(List.concat(series(split, List.keep_if(bs, |b| split_s(b.w) <= 0), focus, model.win, lay), List.map(List.keep_if(keys, |k| k.line), |k| Reference({ y: k.swatch.y + k.swatch.h / 2.0, x0: k.swatch.x, x1: k.swatch.x + k.swatch.w, spans: [] })))),
 			])
 		} else {
 			cards
