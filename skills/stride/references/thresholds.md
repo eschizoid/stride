@@ -1,115 +1,91 @@
 # Thresholds and tests
 
-**Thresholds are derived or tested, never configured.** The `ftp` and `ftp_<sport>`
-config keys refuse with `derived_key`. A power threshold (FTP) belongs to a power
-population: each sport family, with rows on the water apart from the erg. An erg has
-one threshold, its FTP: Concept2's formula (watts = 2.80 / (seconds per metre)³)
-makes its power and pace one quantity, so a row without power feeds that FTP, and the
-rowing threshold pace, which `/500m` targets are priced against, is the pace whose
-watts are the FTP over the athlete's erg scale (a power test that raises the FTP
-raises it too). A threshold pace exists only for running, rowing and swimming, the sports scored on speed, and
-analyze derives it per exact sport type: a `TrailRun` is scored against trail runs
-alone. `pace-curve`'s `threshold_speed` is the figure for the whole family, the one a
-pace target in a plan is priced against, so `pace-curve 60 Run` showing a threshold
-does not mean a trail run has one; `threshold_pace_used` in the database ([diagnosis](diagnosis.md))
-says what one session was scored with.
+**Thresholds are derived or tested, never configured.** The `ftp` and `ftp_<sport>` config keys refuse with
+`derived_key`. A power threshold (FTP) belongs to a power population: each sport family, with rows on the water apart
+from the erg. An erg has one threshold, its FTP: Concept2's formula (watts = 2.80 / (seconds per metre)³) makes its
+power and pace one quantity, so a row without power feeds that FTP, and the rowing threshold pace, which `/500m` targets
+are priced against, is the pace whose watts are the FTP over the athlete's erg scale (a power test that raises the FTP
+raises it too). A threshold pace exists only for running, rowing and swimming, the sports scored on speed, and analyze
+derives it per exact sport type: a `TrailRun` is scored against trail runs alone. `pace-curve`'s `threshold_speed` is
+the figure for the whole family, the one a pace target in a plan is priced against, so `pace-curve 60 Run` showing a
+threshold does not mean a trail run has one; `threshold_pace_used` in the database ([diagnosis](diagnosis.md)) says what
+one session was scored with.
 
-The derived threshold is the best 20-minute power or grade-adjusted speed in the 60 days
-before each activity, times 0.95. It exists only when:
+The derived threshold is the best 20-minute power or grade-adjusted speed in the 60 days before each activity, times
+0.95. It exists only when:
 
 1. at least two sessions of the population in that window carry a 20-minute best, and
-2. the window holds evidence (ADR 0024): at least one of those sessions spent five
-   minutes or more of its best 20 minutes above the sport's Z3 ceiling, or none of them
-   was judged by heart rate at all (none had heart rate covering half its best 20
-   minutes).
+2. the window holds evidence (ADR 0024): at least one of those sessions spent five minutes or more of its best 20
+   minutes above the sport's Z3 ceiling, or none of them was judged by heart rate at all (none had heart rate covering
+   half its best 20 minutes).
 
-With evidence, the threshold is the highest best in the window, however hard that
-session was. Without it the threshold is unknown: `ftp_used` is 0, power and pace
-targets go unpriced, and sessions score by heart rate. A family trained only easily
-therefore has no derived threshold, and that is the honest answer.
+With evidence, the threshold is the highest best in the window, however hard that session was. Without it the threshold
+is unknown: `ftp_used` is 0, power and pace targets go unpriced, and sessions score by heart rate. A family trained only
+easily therefore has no derived threshold, and that is the honest answer.
 
-A swim's threshold pace is critical swim speed (CSS), 200 / (t400 − t200), through
-the fastest 400 m effort and a separate 200 m effort (a stretch between rests that
-ends before 400 m, never part of a longer swim) in the sport type's swims over the
-60 days, read from the swim's stream with recording faults removed, or for a swim
-read from its laps over whole laps, since a lap's average belongs to the whole lap
-and a lap holding a warm-up and a hard set times no effort inside it. Only swims whose heart rate shows a hard effort count (300 s above the Z3
-ceiling over the swim), and in them only efforts that end with heart rate above the
-Z3 ceiling, so an easy warm-up 400 never pairs with hard 200s. Two swims must hold a
-400 m effort, the 200 m must be the faster per metre, and it is never faster than the
-400 m world record's pace; a `css` test is held to the same rules. Training efforts
-are hard, not all-out: a 400 m short of all-out pulls the derived CSS down and a
-200 m short of it pulls it up, so treat it as an estimate and prefer a test. Strava
-records every swim as `Swim`, so pool and open-water swims share one CSS there. A
-swim with no heart rate sets no derived CSS: only a `css` test does. A run is the
-same: with no heart rate its window sets a threshold pace only when its fastest 20
-minutes stand about 1.2 times above a quarter of its runs, so a strapless runner of
-easy runs has none. A swim or a run without a threshold pace and without heart rate,
-a rating or relative effort is never scored against an invented threshold: it fills
-from the athlete's own median load per hour for its sport (`load_model: imputed`),
-an estimate, once 5 measured sessions of its sport started in the 90 days before it,
-and with fewer it is unscored (`activity`'s `unscored_reason: too_few_measured`,
-counted by `doctor`'s `swims_without_css` and `runs_without_threshold`). Either way
-ask the athlete to rate it, `stride rate <id> <1-10>`, which scores it on
-session-RPE, or to set the threshold pace with a hard effort or a test. `summary`, `review`,
-`load` and `compare` state the part of each total these sessions carry
-(`imputed_sessions` beside `imputed_tss`, or `imputed_load` in `review`); a total that
-is mostly estimate is the athlete's median, not a reading, so do not read a trend from
-it until ratings or a threshold pace replace the estimates.
+A swim's threshold pace is critical swim speed (CSS), 200 / (t400 − t200), through the fastest 400 m effort and a
+separate 200 m effort (a stretch between rests that ends before 400 m, never part of a longer swim) in the sport type's
+swims over the 60 days, read from the swim's stream with recording faults removed, or for a swim read from its laps over
+whole laps, since a lap's average belongs to the whole lap and a lap holding a warm-up and a hard set times no effort
+inside it. Only swims whose heart rate shows a hard effort count (300 s above the Z3 ceiling over the swim), and in them
+only efforts that end with heart rate above the Z3 ceiling, so an easy warm-up 400 never pairs with hard 200s. Two swims
+must hold a 400 m effort, the 200 m must be the faster per metre, and it is never faster than the 400 m world record's
+pace; a `css` test is held to the same rules. Training efforts are hard, not all-out: a 400 m short of all-out pulls the
+derived CSS down and a 200 m short of it pulls it up, so treat it as an estimate and prefer a test. Strava records every
+swim as `Swim`, so pool and open-water swims share one CSS there. A swim with no heart rate sets no derived CSS: only a
+`css` test does. A run is the same: with no heart rate its window sets a threshold pace only when its fastest 20 minutes
+stand about 1.2 times above a quarter of its runs, so a strapless runner of easy runs has none. A swim or a run without
+a threshold pace and without heart rate, a rating or relative effort is never scored against an invented threshold: it
+fills from the athlete's own median load per hour for its sport (`load_model: imputed`), an estimate, once 5 measured
+sessions of its sport started in the 90 days before it, and with fewer it is unscored (`activity`'s
+`unscored_reason: too_few_measured`, counted by `doctor`'s `swims_without_css` and `runs_without_threshold`). Either way
+ask the athlete to rate it, `stride rate <id> <1-10>`, which scores it on session-RPE, or to set the threshold pace with
+a hard effort or a test. `summary`, `review`, `load` and `compare` state the part of each total these sessions carry
+(`imputed_sessions` beside `imputed_tss`, or `imputed_load` in `review`); a total that is mostly estimate is the
+athlete's median, not a reading, so do not read a trend from it until ratings or a threshold pace replace the estimates.
 
-Where to read today's threshold: rides in `summary.ftp` (`estimated_ftp_w`, with
-`derived_ftp_w`, `best_20min_w_60d` and `source`); any power family in
-`stride power-curve 60 <sport> --json` (`ftp_w`, `ftp_source`); pace in
-`stride pace-curve 60 <sport> --json` (`threshold_speed` in m/s, `threshold_source`).
-A falling estimate is detraining or a gap in the data; check `doctor` before you call
-it detraining.
+Where to read today's threshold: rides in `summary.ftp` (`estimated_ftp_w`, with `derived_ftp_w`, `best_20min_w_60d` and
+`source`); any power family in `stride power-curve 60 <sport> --json` (`ftp_w`, `ftp_source`); pace in
+`stride pace-curve 60 <sport> --json` (`threshold_speed` in m/s, `threshold_source`). A falling estimate is detraining
+or a gap in the data; check `doctor` before you call it detraining.
 
-**Tests.** A deliberate all-out session, marked as a test, sets the threshold for 90
-days whenever it is higher than the derivation:
-`stride test <activity_id> <kind> [--apply-zones] --json`.
+**Tests.** A deliberate all-out session, marked as a test, sets the threshold for 90 days whenever it is higher than the
+derivation: `stride test <activity_id> <kind> [--apply-zones] --json`.
 
-| Kind | Protocol | Sets |
-|---|---|---|
-| `ftp20` | 20 minutes all-out | power, best 20 minutes × 0.95 |
-| `ramp` | ramp test | power, 75% of the best minute |
-| `cp3-12` | all-out 3 and 12 minutes | power, two-point critical power |
-| `5k` / `3k` | run time trial | threshold pace, 94% / 90% of trial speed |
-| `css` | swim 400 m and a separate 200 m all-out, each between rests | threshold pace (critical swim speed) |
-| `tt30` | 30-minute time trial, any sport | threshold heart rate from its best 20 minutes |
+| Kind        | Protocol                                                    | Sets                                          |
+| ----------- | ----------------------------------------------------------- | --------------------------------------------- |
+| `ftp20`     | 20 minutes all-out                                          | power, best 20 minutes × 0.95                 |
+| `ramp`      | ramp test                                                   | power, 75% of the best minute                 |
+| `cp3-12`    | all-out 3 and 12 minutes                                    | power, two-point critical power               |
+| `5k` / `3k` | run time trial                                              | threshold pace, 94% / 90% of trial speed      |
+| `css`       | swim 400 m and a separate 200 m all-out, each between rests | threshold pace (critical swim speed)          |
+| `tt30`      | 30-minute time trial, any sport                             | threshold heart rate from its best 20 minutes |
 
-A test is never judged by heart rate: marking it is the athlete's statement that they
-went all out, so mark only a real test. The newest test of a population replaces an
-older one. `--apply-zones` (tt30 only) writes all four heart-rate zone keys for every
-sport type in the test's family from that threshold. Run `stride analyze --json`
-afterwards; it rescores the sessions the test moves. `stride test remove <activity_id>
---json` unmarks one. Refusals: `test_wrong_sport`, `test_speed_not_counted` (a
-row on the water or an indoor ride, whose speed sets no pace), `test_needs_power`,
-`test_needs_hr`, `test_needs_distance`, `test_distance_not_covered` (a stream with no 400 m and separate 200 m between rests, as in a yards pool), `test_implausible`, `zones_need_lthr`,
-`bad_test_kind`.
+A test is never judged by heart rate: marking it is the athlete's statement that they went all out, so mark only a real
+test. The newest test of a population replaces an older one. `--apply-zones` (tt30 only) writes all four heart-rate zone
+keys for every sport type in the test's family from that threshold. Run `stride analyze --json` afterwards; it rescores
+the sessions the test moves. `stride test remove <activity_id> --json` unmarks one. Refusals: `test_wrong_sport`,
+`test_speed_not_counted` (a row on the water or an indoor ride, whose speed sets no pace), `test_needs_power`,
+`test_needs_hr`, `test_needs_distance`, `test_distance_not_covered` (a stream with no 400 m and separate 200 m between
+rests, as in a yards pool), `test_implausible`, `zones_need_lthr`, `bad_test_kind`.
 
-**A rower's test is `ftp20`.** Suggest an all-out 20 minutes on the erg, or a 6,000 m
-row that lasts at least 20 minutes, then `stride test <id> ftp20 --json`. It reads the
-row's power stream, so the erg's monitor must record power. A row under 20 minutes is
-refused with `test_needs_power`, and a test rowed on the water sets only the rows on the
-water. Tell the rower that the 0.95 factor comes from cycling and that no rowing study
-was found behind it. If a rower offers a 2,000 m result, say it does not set a
-threshold by itself: published studies put rowing threshold power anywhere from about
-0.6 to 0.93 of 2,000 m power, so no single factor is honest. Their 2,000 m still counts
-in their power curve.
+**A rower's test is `ftp20`.** Suggest an all-out 20 minutes on the erg, or a 6,000 m row that lasts at least 20
+minutes, then `stride test <id> ftp20 --json`. It reads the row's power stream, so the erg's monitor must record power.
+A row under 20 minutes is refused with `test_needs_power`, and a test rowed on the water sets only the rows on the
+water. Tell the rower that the 0.95 factor comes from cycling and that no rowing study was found behind it. If a rower
+offers a 2,000 m result, say it does not set a threshold by itself: published studies put rowing threshold power
+anywhere from about 0.6 to 0.93 of 2,000 m power, so no single factor is honest. Their 2,000 m still counts in their
+power curve.
 
-**Settings.** Every curve, best, efficiency and durability reading is keyed by (sport,
-setting): a ride outdoor or indoor, a run outdoor or on a treadmill (a VirtualRun is a
-treadmill run), a row on an erg or on the water, a swim in a pool or in open water. Name
-the setting after the sport: `stride pace-curve 30 Run treadmill --json`, `stride
-power-curve 90 Ride indoor --json`; `setting` in the payload says which every block read.
-Only pace thresholds split by setting: running and swimming have a row per pace
-population in `doctor` (`running` is road runs alone, `treadmill running` holds treadmill
-and virtual runs, `trail running` and `open water swimming` their own), the same
-populations every session is scored against. A session whose population has no threshold
-scores from its heart rate, and only one without heart rate is scored against the other
-setting's threshold, `rtss_cross_setting`, a low-confidence approximation. A row with `reason_code` `other_place`, or a curve with a `split_note`,
-means the window's sessions were all at the other setting: say so and read that curve,
-rather than telling the athlete they stopped training. An indoor ride and a row on the
-water store no speed best. Power has one FTP per sport indoors and out;
-`ftp_setting` says where the sessions behind it were recorded, which is worth naming,
-since riders usually hold more power outdoors.
+**Settings.** Every curve, best, efficiency and durability reading is keyed by (sport, setting): a ride outdoor or
+indoor, a run outdoor or on a treadmill (a VirtualRun is a treadmill run), a row on an erg or on the water, a swim in a
+pool or in open water. Name the setting after the sport: `stride pace-curve 30 Run treadmill --json`,
+`stride power-curve 90 Ride indoor --json`; `setting` in the payload says which every block read. Only pace thresholds
+split by setting: running and swimming have a row per pace population in `doctor` (`running` is road runs alone,
+`treadmill running` holds treadmill and virtual runs, `trail running` and `open water swimming` their own), the same
+populations every session is scored against. A session whose population has no threshold scores from its heart rate, and
+only one without heart rate is scored against the other setting's threshold, `rtss_cross_setting`, a low-confidence
+approximation. A row with `reason_code` `other_place`, or a curve with a `split_note`, means the window's sessions were
+all at the other setting: say so and read that curve, rather than telling the athlete they stopped training. An indoor
+ride and a row on the water store no speed best. Power has one FTP per sport indoors and out; `ftp_setting` says where
+the sessions behind it were recorded, which is worth naming, since riders usually hold more power outdoors.
