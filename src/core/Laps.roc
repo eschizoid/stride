@@ -81,6 +81,20 @@ Laps :: [].{
 				},
 		)
 
+	# The seconds a stretch of speed_1s rests on, the stretch running from
+	# the second `first_t` to the second `last_t` (each pair's own second):
+	# the elapsed seconds of every interval lap holding one of its seconds.
+	# A lap records only its distance and elapsed time, so a stretch reading
+	# part of a lap reads the lap's average, which the whole lap covers, and
+	# a stretch of whole laps rests on its own seconds alone.
+	covered_s : List(Lap), I64, I64 -> I64
+	covered_s = |laps, first_t, last_t|
+		List.fold(
+			spans(laps),
+			0,
+			|n, s| if (!(is_rest(s.lap)) and s.start_s < last_t and s.end_s >= first_t) n + (s.end_s - s.start_s) else n,
+		)
+
 	# the longest hole between two seconds of one stretch of speed_1s
 	rest_break_s : I64
 	rest_break_s = 1
@@ -136,4 +150,28 @@ Laps :: [].{
 			and List.get(s, 80) == Ok({ t: 101, v: 1.0 })
 			and List.all(s, |p| p.t <= 80 or p.t > 100)
 	}
+
+	# a stretch of a lap's own seconds rests on that lap alone; one inside a
+	# lap rests on the whole lap; one across two laps with no rest between
+	# rests on both, and never on the rest beside them
+	expect {
+		joined = [
+			{ start_s: 0, elapsed_s: 60, distance_m: 75.0, start_index: 0, end_index: 3 },
+			{ start_s: 60, elapsed_s: 90, distance_m: 100.0, start_index: 3, end_index: 7 },
+			{ start_s: 150, elapsed_s: 30, distance_m: 0.0, start_index: 7, end_index: 8 },
+			{ start_s: 180, elapsed_s: 60, distance_m: 75.0, start_index: 8, end_index: 11 },
+		]
+		covered_s(set_laps, 1, 80) == 80
+			and covered_s(set_laps, 11, 70) == 80
+			and covered_s(set_laps, 101, 150) == 100
+			and covered_s(joined, 1, 60) == 60
+			and covered_s(joined, 61, 150) == 90
+			and covered_s(joined, 31, 90) == 150
+			and covered_s(joined, 121, 150) == 90
+			and covered_s(joined, 181, 240) == 60
+	}
+
+	# a long swim held as one lap, as a device records 400 m swum straight
+	# into a 1,500 m: any 20 minutes inside it rest on its 29:35
+	expect covered_s([{ start_s: 0, elapsed_s: 1775, distance_m: 1900.0, start_index: 0, end_index: 76 }], 300, 1499) == 1775
 }

@@ -416,15 +416,18 @@ Curves :: [].{
 	# covers: between samples on a sparse recording (sample_best), else on
 	# the 1 Hz speed series, where the span is the window. A pool swim's
 	# series is per length or per lap, read by its own bounds, and never
-	# sparse here.
-	PaceSource : { speed : List({ t : I64, v : F64 }), triple : { time : List(F64), dist : List(F64), alt : List(F64) }, sparse : Bool, rules : SampleRules }
+	# sparse here. A swim read from its laps (`laps`, else empty) carries
+	# the elapsed seconds of the laps its best reads (Laps.covered_s): a
+	# lap records only its average, so a best inside a longer lap is that
+	# lap's average and covers the whole lap.
+	PaceSource : { speed : List({ t : I64, v : F64 }), triple : { time : List(F64), dist : List(F64), alt : List(F64) }, sparse : Bool, rules : SampleRules, laps : List(Laps.Lap) }
 
 	session_pace_best : PaceSource, U64 -> Try(SampleBest, [TooShort])
 	session_pace_best = |src, window|
 		if src.sparse {
 			sample_best(src.triple, window, src.rules)
 		} else {
-			best_window_moving_within(src.speed, window, src.rules.break_s).map_ok(|b| { mean: b.mean, first_t: b.first_t, last_t: b.last_t, span_s: window.to_i64_wrap() })
+			best_window_moving_within(src.speed, window, src.rules.break_s).map_ok(|b| { mean: b.mean, first_t: b.first_t, last_t: b.last_t, span_s: if (List.is_empty(src.laps)) window.to_i64_wrap() else Laps.covered_s(src.laps, b.first_t, b.last_t) })
 		}
 
 	# whether a session's pace bests are read between samples: a sparse
@@ -1147,7 +1150,7 @@ run_rules = |r| { bound: Curves.recording_bound(r.time), break_s: Pace.pace_brea
 expect {
 	r = spaced_run(15, [{ secs: 1800, v: 2.5 }])
 	one_hz = Curves.best_window_moving_within(Pace.pace_speed_1s(r.time, r.dist, r.alt, Sampled("Run")), 1200, Pace.pace_break_s(Sampled("Run")))
-	src = { speed: Pace.pace_speed_1s(r.time, r.dist, r.alt, Sampled("Run")), triple: r, sparse: Curves.reads_between_samples(Sampled("Run"), r.time), rules: run_rules(r) }
+	src = { speed: Pace.pace_speed_1s(r.time, r.dist, r.alt, Sampled("Run")), triple: r, sparse: Curves.reads_between_samples(Sampled("Run"), r.time), rules: run_rules(r), laps: [] }
 	one_hz.is_err()
 		and Curves.sparse_recording(r.time)
 		and (
@@ -1158,6 +1161,26 @@ expect {
 		)
 		and Curves.session_pace_best(src, 600).is_ok()
 		and Curves.session_pace_best(src, 300).is_ok()
+}
+
+# A swim read from its laps: a 400 m warm-up swum straight into a 1,500 m
+# is one lap of 1,900 m in 29:35, then a rest, then a 400 m lap of exactly
+# five minutes. The 10- and 20-minute bests are the long lap's average and
+# cover its 29:35; the 5-minute best is the 400 m lap, which covers its own
+# five minutes and no more.
+expect {
+	laps = [
+		{ start_s: 0, elapsed_s: 1775, distance_m: 1900.0, start_index: 0, end_index: 76 },
+		{ start_s: 1775, elapsed_s: 60, distance_m: 0.0, start_index: 76, end_index: 77 },
+		{ start_s: 1835, elapsed_s: 300, distance_m: 400.0, start_index: 77, end_index: 93 },
+	]
+	src = { speed: Laps.speed_1s(laps), triple: { time: [], dist: [], alt: [] }, sparse: Bool.False, rules: { bound: Laps.rest_break_s, break_s: Laps.rest_break_s, still: Pace.pace_still(Lengths) }, laps }
+	held = |w| Curves.session_pace_best(src, w).map_ok(|b| (b.mean, b.span_s))
+	match (held(1200), held(600), held(300)) {
+		(Ok((m20, s20)), Ok((m10, s10)), Ok((m5, s5))) =>
+			(m20 - 1900.0 / 1775.0).abs() < 0.000001 and s20 == 1775 and (m10 - 1900.0 / 1775.0).abs() < 0.000001 and s10 == 1775 and (m5 - 400.0 / 300.0).abs() < 0.000001 and s5 == 300
+		_ => Bool.False
+	}
 }
 
 # Samples 14 s apart cannot close a window on 20 minutes: the best runs to

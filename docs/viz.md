@@ -2885,8 +2885,9 @@ value (a time such as `6:40`, a number with its unit such as `96 W`), are
 drawn in the data face. A bullet left free takes the critical power or pace
 the window's 5 to 20-minute bests give with a usable fit (`Critical power
 252 W, from your 5, 10 and 20-minute bests.`), or what would set one. Last,
-in the faint ink, the data note: the engine's sentence on bests read between
-a sparse recording's samples (`bests_span_note`). No text in the card wears
+in the faint ink, the data note: the engine's sentence on bests covering
+more time than their duration, read between a sparse recording's samples or
+inside a swim's longer lap (`bests_span_note`). No text in the card wears
 gold; the dot carries the attention. Nothing is cut: a card with no room for
 all its rows scrolls (Widths).
 

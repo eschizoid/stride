@@ -474,9 +474,10 @@ Curve :: [].{
 	# engine has no fit because too few of those bests came from a hard
 	# effort (easy_only), what would set one, an effort of the curve's own
 	# sport. A sport whose speed never scores (a walk, a hike) uses no
-	# critical pace, so its note asks for none. A best read between a sparse
-	# recording's samples, which covers more moving time than its rung, is
-	# named in the engine's own sentence as the data note (span_note).
+	# critical pace, so its note asks for none. A best covering more moving
+	# time than its rung, read between a sparse recording's samples or
+	# inside a swim's longer lap, is named in the engine's own sentence as
+	# the data note (span_note).
 	note_of : Str, [Metric, Imperial], I64, Db.CurveInfo, List(Best) -> BestsNote.Note
 	note_of = |curve, units, days, info, bs| {
 		fits = fit_bests(bs)
@@ -1894,6 +1895,14 @@ expect {
 	read.span_note == note
 		and (Curve.note_of("pace:Run", Metric, 90, read, [])).data == note
 		and (Curve.note_of("pace:Run", Metric, 90, { ..read, span_note: "", other_place: 0 }, [])).data == ""
+}
+
+# a swimming curve whose bests lie inside longer laps says how long each
+# covers under the table, in the engine's own sentence
+expect {
+	note = "Read from a swim's laps, which record only their average: the 5-minute best over 5:45, the 10-minute best over 29:35, the 20-minute best over 29:35 of moving time."
+	read = Db.parse_fit("{\"schema_version\":3,\"data\":{\"cs\":0,\"d_prime\":0,\"fit_r2\":0,\"fit_points\":3,\"test_value\":0,\"threshold_speed\":1.105,\"fit_status\":\"no_hard_effort\",\"bests_span_note\":\"${note}\"}}", Bool.True)
+	read.span_note == note and (Curve.note_of("pace:Swim", Metric, 90, read, [])).data == note
 }
 
 # the table reads every rung of the power ladder and of the pace ladder; a

@@ -84,19 +84,29 @@ RenderFitness :: [].{
 		}
 
 	# The sentence a pace curve carries when a best on it covers more moving
-	# time than its window, which a best read between a sparse recording's
-	# samples does (Curves.sample_best): each such best and the span it
-	# covers. "" when every best covers its window. The window's curve shows
-	# the same sentence.
-	span_note : List({ dur_s : U64, speed : F64, span_s : I64 }) -> Str
+	# time than its window: each such best and the span it covers, in one
+	# clause for the bests read between a sparse recording's samples
+	# (Curves.sample_best) and one for those read from a swim's laps
+	# (`laps`), where a lap records only its average, so a best inside a
+	# longer lap covers the whole lap (Laps.covered_s). "" when every best
+	# covers its window. The window's curve shows the same sentence.
+	span_note : List({ dur_s : U64, speed : F64, span_s : I64, laps : Bool }) -> Str
 	span_note = |points| {
 		long = List.keep_if(points, |p| p.speed > 0.0 and p.span_s > (p.dur_s).to_i64_wrap())
-		if List.is_empty(long) {
-			""
-		} else {
-			each = List.map(long, |p| "the ${((p.dur_s) // 60).to_str()}-minute best over ${Render.mmss(p.span_s)}")
-			"Read between a sparse recording's samples: ${Str.join_with(each, ", ")} of moving time."
-		}
+		clause = |lead, ps|
+			if List.is_empty(ps) {
+				[]
+			} else {
+				each = List.map(ps, |p| "the ${((p.dur_s) // 60).to_str()}-minute best over ${Render.mmss(p.span_s)}")
+				["${lead}: ${Str.join_with(each, ", ")} of moving time."]
+			}
+		Str.join_with(
+			List.concat(
+				clause("Read between a sparse recording's samples", List.keep_if(long, |p| !p.laps)),
+				clause("Read from a swim's laps, which record only their average", List.keep_if(long, |p| p.laps)),
+			),
+			" ",
+		)
 	}
 
 	# a week's load in `load`'s weekly table: the scored total, with the
@@ -1476,15 +1486,22 @@ expect {
 	Str.contains(text, "best 20-min power 200W") and Str.contains(text, "an FTP needs two sessions") and Str.contains(text, "hard by HR") and !(Str.contains(text, "one session carries"))
 }
 
-# A pace curve whose bests cover their windows carries no sentence; one
-# whose 10- and 20-minute bests were read between a sparse recording's
-# samples names each with the moving time it covers.
+# A pace curve whose bests cover their windows carries no sentence, a swim's
+# laps included; one whose 10- and 20-minute bests were read between a
+# sparse recording's samples names each with the moving time it covers; one
+# whose bests lie inside a swim's longer laps names each with the time its
+# lap covers, and a curve holding both says each in its own clause.
 expect {
-	exact = [{ dur_s: 300, speed: 2.5, span_s: 300 }, { dur_s: 600, speed: 2.5, span_s: 600 }, { dur_s: 1200, speed: 2.4, span_s: 1200 }]
-	long = [{ dur_s: 300, speed: 2.5, span_s: 300 }, { dur_s: 600, speed: 2.5, span_s: 607 }, { dur_s: 1200, speed: 2.4, span_s: 1206 }]
+	exact = [{ dur_s: 300, speed: 2.5, span_s: 300, laps: Bool.False }, { dur_s: 600, speed: 2.5, span_s: 600, laps: Bool.True }, { dur_s: 1200, speed: 2.4, span_s: 1200, laps: Bool.True }]
+	long = [{ dur_s: 300, speed: 2.5, span_s: 300, laps: Bool.False }, { dur_s: 600, speed: 2.5, span_s: 607, laps: Bool.False }, { dur_s: 1200, speed: 2.4, span_s: 1206, laps: Bool.False }]
+	lapped = [{ dur_s: 300, speed: 1.16, span_s: 345, laps: Bool.True }, { dur_s: 600, speed: 1.07, span_s: 1775, laps: Bool.True }, { dur_s: 1200, speed: 1.07, span_s: 1775, laps: Bool.True }]
+	both = [{ dur_s: 300, speed: 1.16, span_s: 300, laps: Bool.True }, { dur_s: 600, speed: 1.1, span_s: 606, laps: Bool.False }, { dur_s: 1200, speed: 1.07, span_s: 1775, laps: Bool.True }]
 	RenderFitness.span_note(exact) == ""
 		and RenderFitness.span_note(long) == "Read between a sparse recording's samples: the 10-minute best over 10:07, the 20-minute best over 20:06 of moving time."
+		and RenderFitness.span_note(lapped) == "Read from a swim's laps, which record only their average: the 5-minute best over 5:45, the 10-minute best over 29:35, the 20-minute best over 29:35 of moving time."
+		and RenderFitness.span_note(both) == "Read between a sparse recording's samples: the 10-minute best over 10:06 of moving time. Read from a swim's laps, which record only their average: the 20-minute best over 29:35 of moving time."
 		and !(Metrics.has_coaching_language(RenderFitness.span_note(long)))
+		and !(Metrics.has_coaching_language(RenderFitness.span_note(lapped)))
 }
 
 # a week of unscored swims counts its sessions and reads unscored, never a

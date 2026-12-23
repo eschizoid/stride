@@ -2154,7 +2154,7 @@ ReportHealth :: [].{
 		# each point with the moving seconds its best covers (speed_spans!)
 		spans = if (Str.is_empty(sport)) [] else speed_spans!(path, today, sport, setting, days)?
 		points = List.map(ladder, |p| { dur_s: p.dur_s, speed: p.speed, span_s: List.find_first(spans, |s| s.dur_s == p.dur_s).map_ok(|s| s.span_s).ok_or((p.dur_s).to_i64_wrap()) })
-		span_note = RenderFitness.span_note(points)
+		span_note = RenderFitness.span_note(List.map(points, |p| { dur_s: p.dur_s, speed: p.speed, span_s: p.span_s, laps: List.any(spans, |s| s.dur_s == p.dur_s and s.laps) }))
 		sfit =
 			if Str.is_empty(sport) {
 				{ fit: { cs: 0.0, d_prime: 0.0, r2: 0.0, points: 0, qualified: 0, status: "no_sport", over_dur_s: 0.0, over: 0.0 }, reason: RenderFitness.fit_reason("no_sport", days, "", 0.0, 0.0, "") }
@@ -2320,17 +2320,21 @@ ReportHealth :: [].{
 	}
 
 	# The moving seconds each rung's best in speed_ladder!'s window covers,
-	# read off the activity_pace_ladder view: the rung's seconds on a 1 Hz
-	# recording, more for a best read between a sparse recording's samples.
-	# One MAX per rung, so SQLite takes `span_s` from the row holding it.
-	speed_spans! : Str, I64, Str, Str, U64 => Try(List({ dur_s : U64, span_s : I64 }), _)
+	# read off the activity_pace_ladder view, and whether the swim holding it
+	# was read from its laps: the rung's seconds on a 1 Hz recording, more
+	# for a best read between a sparse recording's samples or inside a lap
+	# longer than the rung. One MAX per rung, so SQLite takes `span_s` and
+	# the lap flag from the row holding it.
+	speed_spans! : Str, I64, Str, Str, U64 => Try(List({ dur_s : U64, span_s : I64, laps : Bool }), _)
 	speed_spans! = |path, today, sport, setting, days| {
 		sx = (pace_filters(sport, setting)).view
 		cutoff = Dates.days_to_date_str(today - (days).to_i64_wrap())
 		Sql.query_many!({
 			path: Path.utf8(path),
-			query: \\SELECT a.secs AS secs, MAX(a.speed) AS top, COALESCE(a.span_s, a.secs) AS span
+			query: \\SELECT a.secs AS secs, MAX(a.speed) AS top, COALESCE(a.span_s, a.secs) AS span,
+				\\       CASE WHEN CAST(m.rests_from AS TEXT) = 'laps' THEN 1 ELSE 0 END AS laps
 				\\FROM activity_pace_ladder a
+				\\JOIN activity_metrics m ON m.activity_id = a.activity_id
 				\\WHERE a.start_local >= :cutoff${sx.frag}
 				\\GROUP BY a.secs
 			,
@@ -2338,7 +2342,8 @@ ReportHealth :: [].{
 			rows: |cols| |stmt| {
 				secs = Sql.i64("secs")(cols)(stmt)?
 				span = Sql.i64("span")(cols)(stmt)?
-				Ok({ dur_s: (secs).to_u64_wrap(), span_s: span })
+				laps = Sql.i64("laps")(cols)(stmt)?
+				Ok({ dur_s: (secs).to_u64_wrap(), span_s: span, laps: laps == 1 })
 			},
 		})
 	}

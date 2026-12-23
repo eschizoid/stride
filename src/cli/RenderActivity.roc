@@ -124,20 +124,25 @@ RenderActivity :: [].{
 
 	# The `activity` line for a session's pace bests (Curves.PaceBests): each
 	# best stored, as a pace; read between a sparse recording's samples, the
-	# recording's spacing and the moving time each best covers; a recording
-	# too sparse for a best says so. "" with no best and no reason.
+	# recording's spacing and the moving time each best covers; read from a
+	# swim's laps with a best covering more than its duration, the time each
+	# best covers, since a lap records only its average (Laps.covered_s); a
+	# recording too sparse for a best says so. "" with no best and no reason.
 	pace_bests_line : [Metric, Imperial], Str, Curves.PaceBests -> Str
 	pace_bests_line = |units, sport, b| {
 		as_pace = |v| "${Units.sport_pace(units, sport, v)}${(Units.pace_basis(units, sport)).label}"
-		rungs = List.keep_if([("5min", b.s300, b.span300_s), ("10min", b.s600, b.span600_s), ("20min", b.s1200, b.span1200_s)], |(_, v, _)| v > 0.0)
+		rungs = List.keep_if([("5min", b.s300, b.span300_s, 300), ("10min", b.s600, b.span600_s, 600), ("20min", b.s1200, b.span1200_s, 1200)], |(_, v, _, _)| v > 0.0)
+		spans = Str.join_with(List.map(rungs, |(_, _, s, _)| Render.mmss(s)), ", ")
 		if b.reason == "too_sparse" {
 			"no best: samples ${b.spacing_s.to_str()} s apart, past the ${Metrics.max_sample_gap_s.to_str()} s a best bridges"
 		} else if List.is_empty(rungs) {
 			""
 		} else {
-			shown = Str.join_with(List.map(rungs, |(n, v, _)| "${n} ${as_pace(v)}"), " · ")
+			shown = Str.join_with(List.map(rungs, |(n, v, _, _)| "${n} ${as_pace(v)}"), " · ")
 			if b.between_samples {
-				"${shown} · read between samples ${b.spacing_s.to_str()} s apart, over ${Str.join_with(List.map(rungs, |(_, _, s)| Render.mmss(s)), ", ")}"
+				"${shown} · read between samples ${b.spacing_s.to_str()} s apart, over ${spans}"
+			} else if List.any(rungs, |(_, _, s, d)| s > d) {
+				"${shown} · read from laps, which record only their average, over ${spans}"
 			} else {
 				shown
 			}
@@ -1337,16 +1342,21 @@ expect {
 
 # A session's pace bests: on a 1 Hz recording the paces alone; read between
 # a sparse recording's samples, with its spacing and the moving time each
-# best covers; a recording too sparse for any best says so, an open-water
-# swim's too and a pool swim's, which steps by a length, never;
+# best covers; read from a pool swim's laps, the time each best covers when
+# one covers more than its duration, and the paces alone when every best
+# covers its own; a recording too sparse for any best says so, an
+# open-water swim's too and a pool swim's, which steps by a length, never;
 # nothing at all without a best.
 expect {
 	stored = { s300: 2.5, s600: 2.5, s1200: 2.4, span300_s: 300, span600_s: 600, span1200_s: 1200, spacing_s: 1 }
 	sparse = { s300: 2.5, s600: 2.5, s1200: 2.4, span300_s: 309, span600_s: 608, span1200_s: 1209, spacing_s: 12 }
 	none = { s300: 0.0, s600: 0.0, s1200: 0.0, span300_s: 0, span600_s: 0, span1200_s: 0, spacing_s: 45 }
+	lapped = { s300: 1.25, s600: 1.0, s1200: 1.0, span300_s: 300, span600_s: 1775, span1200_s: 1775, spacing_s: 23 }
 	RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view(Bool.False, stored)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km"
 		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view(Bool.False, sparse)) == "5min 6:40/km · 10min 6:40/km · 20min 6:57/km · read between samples 12 s apart, over 5:09, 10:08, 20:09"
 		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view(Bool.False, { ..sparse, s1200: 0.0, span1200_s: 0 })) == "5min 6:40/km · 10min 6:40/km · read between samples 12 s apart, over 5:09, 10:08"
+		and Str.ends_with(RenderActivity.pace_bests_line(Metric, "Swim", Curves.pace_bests_view(Bool.True, lapped)), " · read from laps, which record only their average, over 5:00, 29:35, 29:35")
+		and !(Str.contains(RenderActivity.pace_bests_line(Metric, "Swim", Curves.pace_bests_view(Bool.True, { ..lapped, span600_s: 600, span1200_s: 1200 })), "laps"))
 		and RenderActivity.pace_bests_line(Metric, "Run", Curves.pace_bests_view(Bool.False, none)) == "no best: samples 45 s apart, past the 30 s a best bridges"
 		and RenderActivity.pace_bests_line(Metric, "Swim", Curves.pace_bests_view(Bool.True, none)) == ""
 		and RenderActivity.pace_bests_line(Metric, "Swim", Curves.pace_bests_view(Bool.False, { ..none, spacing_s: 150 })) == "no best: samples 150 s apart, past the 30 s a best bridges"
