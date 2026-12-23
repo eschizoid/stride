@@ -4,7 +4,7 @@ This page is stride's design reference. It lists the palette and the type by rol
 
 ## Tokens
 
-Every colour token has the role named in its path. Its `$description` in `tokens.json` says where the colour is used. The tables below add why the role has that colour. `just viz-test` runs the expects named in this section.
+Every colour token has the role named in its path. Its `$description` in `tokens.json` says where the colour is used. Each list below gives a token, its colour (or, for type, its face) and why the role has it. `just viz-test` runs the expects named in this section.
 
 - **The file and Theme agree.** In `src/viz/Theme.roc`, `Theme.design_colors` maps each token to the Theme colour it holds. One expect requires the file's colour tokens to be that list, in the same order, each with the same value and a description. A second expect requires every colour that Theme defines (`Theme.palette_all`) to have a token. Changing a colour in only one of the two files fails the first expect. Adding a colour to Theme without a token fails the second.
 - **The fonts agree.** An expect in `src/viz/Glyphs.roc` holds the two font tokens to the files the window compiles in.
@@ -15,38 +15,32 @@ Every colour token has the role named in its path. Its `$description` in `tokens
 
 The ground is near-black with a blue cast. Steel cards sit on it, and ice-white inks are drawn on the cards.
 
-| Token | Colour | Why |
-|---|---|---|
-| `color.surface.ground` | `#090c11` | The darkest step, so panels and cards stand out from it without any outline. |
-| `color.surface.panel` | `#10151c` | Holds the bare text that frames a view. Every text colour clears 4.5:1 on it. |
-| `color.surface.card` | `#172029` | The one fill for every card and tile (docs/viz.md, Boxes). It is the lightest ground, so the contrast rule is measured against it. |
-| `color.surface.glow` | `#1c2733` | A faint steel at the top of the backdrop. It gives depth and carries no meaning. |
-| `color.ink.bright` | `#ffffff` | Headlines and values: what to read first. |
-| `color.ink.muted` | `#b3c1d1` | Body text and legends: a value with no verdict. |
-| `color.ink.faint` | `#8a9bb0` | Ticks, captions, hints and comparison series. It is also the grey for a sport with no colour, so it borrows no meaning. |
+- `color.surface.ground` (`#090c11`): The darkest step, so panels and cards stand out from it without any outline.
+- `color.surface.panel` (`#10151c`): Holds the bare text that frames a view. Every text colour clears 4.5:1 on it.
+- `color.surface.card` (`#172029`): The one fill for every card and tile (docs/viz.md, Boxes). It is the lightest ground, so the contrast rule is measured against it.
+- `color.surface.glow` (`#1c2733`): A faint steel at the top of the backdrop. It gives depth and carries no meaning.
+- `color.ink.bright` (`#ffffff`): Headlines and values: what to read first.
+- `color.ink.muted` (`#b3c1d1`): Body text and legends: a value with no verdict.
+- `color.ink.faint` (`#8a9bb0`): Ticks, captions, hints and comparison series. It is also the grey for a sport with no colour, so it borrows no meaning.
 
 ### Load and meaning
 
-| Token | Colour | Why |
-|---|---|---|
-| `color.load.fitness` | `#3cb6f5` | The logo's azure, from the middle of the S. |
-| `color.load.fatigue` | `#8c6cf8` | The logo's violet, from the summit arrow. It also draws W′ balance on the session trace, the capacity above critical power a session spends as it tires. At 4.4:1 on a card it is a line colour and never text. |
-| `color.load.form` | `#19e3c4` | The logo's teal, from the foot of the S. |
-| `color.meaning.gain` | `#19e3c4` | Anything that improved wears form's teal, so better reads as one colour everywhere. |
-| `color.meaning.warning` | `#ff5470` | A coral red that leans toward rose: a warm warning that stays far from Strava's orange. |
-| `color.meaning.loss` | `#ff9db0` | A soft pink for a drop too small to warn about. |
-| `color.meaning.heart-rate` | `#d81b60` | A crimson set apart from the warning, so a heart-rate line never reads as "worse". It is a line, never text. |
-| `color.meaning.earned` | `#f7d36f` | Gold for things that were earned: a peak, a level, a plan's done day. It is also the dot beside a verdict worth checking (the health tab's attention, a trace layer with nothing known). |
-| `color.meaning.streak` | `#9ff0ff` | Glacier's ice accent, for the training streak. |
-| `color.meaning.highlight` | `#9ff0ff` | The same ice, kept for the rare moments (rule 2). |
+- `color.load.fitness` (`#3cb6f5`): The logo's azure, from the middle of the S.
+- `color.load.fatigue` (`#8c6cf8`): The logo's violet, from the summit arrow. It also draws W′ balance on the session trace, the capacity above critical power a session spends as it tires. At 4.4:1 on a card it is a line colour and never text.
+- `color.load.form` (`#19e3c4`): The logo's teal, from the foot of the S.
+- `color.meaning.gain` (`#19e3c4`): Anything that improved wears form's teal, so better reads as one colour everywhere.
+- `color.meaning.warning` (`#ff5470`): A coral red that leans toward rose: a warm warning that stays far from Strava's orange.
+- `color.meaning.loss` (`#ff9db0`): A soft pink for a drop too small to warn about.
+- `color.meaning.heart-rate` (`#d81b60`): A crimson set apart from the warning, so a heart-rate line never reads as "worse". It is a line, never text.
+- `color.meaning.earned` (`#f7d36f`): Gold for things that were earned: a peak, a level, a plan's done day. It is also the dot beside a verdict worth checking (the health tab's attention, a trace layer with nothing known).
+- `color.meaning.streak` (`#9ff0ff`): Glacier's ice accent, for the training streak.
+- `color.meaning.highlight` (`#9ff0ff`): The same ice, kept for the rare moments (rule 2).
 
 ### Intensity
 
-| Token | Colour | Why |
-|---|---|---|
-| `color.intensity.easy` | `#2b6fa8` | A deep azure step for easy time: the calm bulk of 80/20 training. |
-| `color.intensity.moderate` | `#8a8f99` | A neutral grey for the moderate middle. |
-| `color.intensity.hard` | `#ff5470` | The warning's coral red, so hard time stands out. |
+- `color.intensity.easy` (`#2b6fa8`): A deep azure step for easy time: the calm bulk of 80/20 training.
+- `color.intensity.moderate` (`#8a8f99`): A neutral grey for the moderate middle.
+- `color.intensity.hard` (`#ff5470`): The warning's coral red, so hard time stands out.
 
 ### Sports
 
@@ -54,69 +48,61 @@ Every sport colour stays at least 12 CIEDE2000 from every other sport colour and
 
 A sport colour means "this sport" wherever it is drawn: its line on the session trace, and also the work intervals shaded behind that line. An interval wears its sport's colour, not form's teal, because teal means form or a gain and an interval is neither. Recoveries, warm-ups and cool-downs are all the same faint grey. The sport colours range from a dark blue to a pale sage, so one opacity would not make their blocks equally strong. Each block instead takes the least opacity that lifts it `Theme.block_step` (1.4:1) above the card (`Theme.work_alpha`), but never more than `Theme.block_ceiling`, the opacity the neutral grey needs for that step. Only the swim blue reaches the ceiling. A dark, saturated blue gains lightness slowly and hue fast, so lifted all the way to the step it would read as a wall of blue, louder than any other sport. At the ceiling its block stays a little darker and sits as quietly as the others, and its line stands out more. The ceiling leaves cycling, running and rowing at the opacities the step gives them. Theme's expects check, for every sport and the grey: each block is that bright and less than 0.03 brighter, except the swim block, which is held under the step; each block stands further from a recovery than a recovery stands from the card (CIEDE2000), so a recovery reads as a gap; the sport's line keeps 3:1 on its own block; and W′ balance's violet keeps 3:1 on every block. Two colours fall short. The swim blue is already under 3:1 on the bare card, so its line keeps 2.4:1 on its block. Heart rate's crimson is under 3:1 even on the plain grey block, so it keeps 2.3:1 on every work block.
 
-| Token | Colour | Why |
-|---|---|---|
-| `color.sport.cycling` | `#c3eb00` | A deep volt: hi-vis, and dark enough that a screen that is mostly cycling does not glare. |
-| `color.sport.running` | `#a78fcc` | A cool periwinkle that fits the ice and steel. |
-| `color.sport.rowing` | `#6ecf8b` | Green, like water and grass. |
-| `color.sport.swimming` | `#4354ea` | Ultramarine. It is too dark for text, so a swimming name is drawn in the muted ink (`Theme.as_text`). |
-| `color.sport.walking` | `#dbe6b3` | A pale sage for walking and hiking, the gentlest sport. |
-| `color.sport.strength` | `#acac53` | Olive. Lifting has one colour on every view. |
-| `color.sport.yoga` | `#debadc` | A pale mauve for yoga and pilates. |
+- `color.sport.cycling` (`#c3eb00`): A deep volt: hi-vis, and dark enough that a screen that is mostly cycling does not glare.
+- `color.sport.running` (`#a78fcc`): A cool periwinkle that fits the ice and steel.
+- `color.sport.rowing` (`#6ecf8b`): Green, like water and grass.
+- `color.sport.swimming` (`#4354ea`): Ultramarine. It is too dark for text, so a swimming name is drawn in the muted ink (`Theme.as_text`).
+- `color.sport.walking` (`#dbe6b3`): A pale sage for walking and hiking, the gentlest sport.
+- `color.sport.strength` (`#acac53`): Olive. Lifting has one colour on every view.
+- `color.sport.yoga` (`#debadc`): A pale mauve for yoga and pilates.
 
 ### Ramps and the map
 
-| Token | Colour | Why |
-|---|---|---|
-| `color.ramp.volume-1` | `#2c5a86` | How much was done, as one azure rising in lightness: the least. |
-| `color.ramp.volume-2` | `#3384c6` | The second step of volume, light enough to be the terminal's blue. |
-| `color.ramp.volume-3` | `#3cb6f5` | The third step of volume, fitness's azure. |
-| `color.ramp.volume-4` | `#a6e2fb` | The most volume, the lightest azure. |
-| `color.ramp.speed-1` | `#3cb6f5` | Playback's slowest stretch. The speed ramp runs cool to warm and is the one data colour that names no meaning. |
-| `color.ramp.speed-2` | `#3eb1db` | An azure leaning teal. |
-| `color.ramp.speed-3` | `#19e3c4` | Teal, the middle speed. |
-| `color.ramp.speed-4` | `#f7d36f` | Gold, faster. |
-| `color.ramp.speed-5` | `#ff5470` | Coral red, the fastest stretch. |
-| `color.ramp.zone-1` | `#4d5a68` | Heart-rate zone 1, recovery, in a grey. |
-| `color.ramp.zone-2` | `#2b6fa8` | Zone 2, the easy azure. |
-| `color.ramp.zone-3` | `#8a8f99` | Zone 3, the moderate grey. |
-| `color.ramp.zone-4` | `#c47284` | Zone 4, a step between moderate and hard. |
-| `color.ramp.zone-5` | `#ff5470` | Zone 5, the hard coral red. |
-| `color.map.water` | `#5b7c99` | The street map's water, a steel blue kept apart from every data colour. |
-| `color.map.park` | `#6abf69` | The street map's parks, a green kept apart from every data colour. |
-| `color.map.water-fill` | `#293846` | Water laid over the card at a fixed strength, so tiles meet without a seam. |
-| `color.map.park-fill` | `#233632` | Parks laid over the card at a fixed strength. |
+- `color.ramp.volume-1` (`#2c5a86`): How much was done, as one azure rising in lightness: the least.
+- `color.ramp.volume-2` (`#3384c6`): The second step of volume, light enough to be the terminal's blue.
+- `color.ramp.volume-3` (`#3cb6f5`): The third step of volume, fitness's azure.
+- `color.ramp.volume-4` (`#a6e2fb`): The most volume, the lightest azure.
+- `color.ramp.speed-1` (`#3cb6f5`): Playback's slowest stretch. The speed ramp runs cool to warm and is the one data colour that names no meaning.
+- `color.ramp.speed-2` (`#3eb1db`): An azure leaning teal.
+- `color.ramp.speed-3` (`#19e3c4`): Teal, the middle speed.
+- `color.ramp.speed-4` (`#f7d36f`): Gold, faster.
+- `color.ramp.speed-5` (`#ff5470`): Coral red, the fastest stretch.
+- `color.ramp.zone-1` (`#4d5a68`): Heart-rate zone 1, recovery, in a grey.
+- `color.ramp.zone-2` (`#2b6fa8`): Zone 2, the easy azure.
+- `color.ramp.zone-3` (`#8a8f99`): Zone 3, the moderate grey.
+- `color.ramp.zone-4` (`#c47284`): Zone 4, a step between moderate and hard.
+- `color.ramp.zone-5` (`#ff5470`): Zone 5, the hard coral red.
+- `color.map.water` (`#5b7c99`): The street map's water, a steel blue kept apart from every data colour.
+- `color.map.park` (`#6abf69`): The street map's parks, a green kept apart from every data colour.
+- `color.map.water-fill` (`#293846`): Water laid over the card at a fixed strength, so tiles meet without a seam.
+- `color.map.park-fill` (`#233632`): Parks laid over the card at a fixed strength.
 
 ### The coach terminal and identity
 
 Each ANSI colour is a palette colour of the same hue, so a program's output reads in the window's palette. Every one except black clears 4.5:1 on the panel.
 
-| Token | Colour | Why |
-|---|---|---|
-| `color.terminal.black` | `#172029` | The card, so black reads as a ground. |
-| `color.terminal.red` | `#ff5470` | The warning. |
-| `color.terminal.green` | `#6ecf8b` | Rowing's green. |
-| `color.terminal.yellow` | `#f7d36f` | The earned gold. |
-| `color.terminal.blue` | `#3384c6` | The second volume step, since swimming's blue is too dark for text. |
-| `color.terminal.magenta` | `#ef6cd5` | A pink that only the terminal uses, so magenta stays magenta. |
-| `color.terminal.cyan` | `#19e3c4` | Form's teal. |
-| `color.terminal.white` | `#b3c1d1` | The muted ink. |
-| `color.terminal.bright-black` | `#8a9bb0` | The faint ink. |
-| `color.terminal.bright-red` | `#ff9db0` | The loss pink. |
-| `color.terminal.bright-green` | `#dbe6b3` | Walking's sage. |
-| `color.terminal.bright-yellow` | `#f7d36f` | The earned gold. |
-| `color.terminal.bright-blue` | `#3cb6f5` | Fitness's azure. |
-| `color.terminal.bright-magenta` | `#debadc` | Yoga's mauve. |
-| `color.terminal.bright-cyan` | `#a6e2fb` | The lightest volume step. |
-| `color.terminal.bright-white` | `#ffffff` | The bright ink. |
-| `color.identity.strava-orange` | `#fc4c02` | Strava's orange. It is never drawn, and every other token stays far from it (rule 6). |
+- `color.terminal.black` (`#172029`): The card, so black reads as a ground.
+- `color.terminal.red` (`#ff5470`): The warning.
+- `color.terminal.green` (`#6ecf8b`): Rowing's green.
+- `color.terminal.yellow` (`#f7d36f`): The earned gold.
+- `color.terminal.blue` (`#3384c6`): The second volume step, since swimming's blue is too dark for text.
+- `color.terminal.magenta` (`#ef6cd5`): A pink that only the terminal uses, so magenta stays magenta.
+- `color.terminal.cyan` (`#19e3c4`): Form's teal.
+- `color.terminal.white` (`#b3c1d1`): The muted ink.
+- `color.terminal.bright-black` (`#8a9bb0`): The faint ink.
+- `color.terminal.bright-red` (`#ff9db0`): The loss pink.
+- `color.terminal.bright-green` (`#dbe6b3`): Walking's sage.
+- `color.terminal.bright-yellow` (`#f7d36f`): The earned gold.
+- `color.terminal.bright-blue` (`#3cb6f5`): Fitness's azure.
+- `color.terminal.bright-magenta` (`#debadc`): Yoga's mauve.
+- `color.terminal.bright-cyan` (`#a6e2fb`): The lightest volume step.
+- `color.terminal.bright-white` (`#ffffff`): The bright ink.
+- `color.identity.strava-orange` (`#fc4c02`): Strava's orange. It is never drawn, and every other token stays far from it (rule 6).
 
 ### Type
 
-| Token | Face | Why |
-|---|---|---|
-| `font.prose` | Quicksand, `Quicksand-Medium.ttf` | The wordmark's rounded face, for titles, legends, captions and hints. |
-| `font.data` | JetBrains Mono, `JetBrainsMono-Regular.ttf` | A monospaced face for numbers, tables, axis ticks and the coach terminal. Digits line up in columns, and a data line never changes face partway through. |
+- `font.prose` (Quicksand, `Quicksand-Medium.ttf`): The wordmark's rounded face, for titles, legends, captions and hints.
+- `font.data` (JetBrains Mono, `JetBrainsMono-Regular.ttf`): A monospaced face for numbers, tables, axis ticks and the coach terminal. Digits line up in columns, and a data line never changes face partway through.
 
 ## Rules
 

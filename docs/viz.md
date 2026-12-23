@@ -918,44 +918,44 @@ and resumes, and the clock starts over each time the mode opens.
 
 ## Controls
 
-| key / gesture | effect |
-|---|---|
-| `Ctrl` + `+` / `-` | increase / decrease UI size in 25% steps, from 100% to 200%; the scale fits the window so navigation remains visible |
-| `Ctrl` + `0` | reset UI size to the 150% default; reloads preserve the chosen size until the app closes |
-| `1` / `2` / `3` | range 30 / 60 / 90 days (form board) |
-| `←` / `→` | walk the day cursor (form board; ← older, → newer and on into the projected days, past the last day drawn turns it off) |
-| `R` | reload everything from the database without reopening |
-| `U` | update: run `stride sync --json` from the window, the same sync a terminal runs, and reload every view when it brought anything; one run at a time, so a second `U` while one runs does nothing. The window also runs one by itself when it opens and the last sync is over an hour old (never on a database that has never synced). The chip right of the title says what it is doing (below) |
-| `G` | toggle the glow pass - the scene renders offscreen and its bright parts come back blurred and added on top; if the GPU refuses any of it, the app draws exactly as before the pass existed |
-| `V` | toggle a recording of the screen into `captures/` under the window's working directory (your home folder for the packaged app, whose launcher starts it there), named for the view it started on, a WebM on every system; FixedStep timing, so the same data replays to the same file. The badge under the nav pills shows it running, then where it was saved or why it failed |
-| nav pills (top right; on a row of their own under the wordmark when the views are too narrow for one title row) | click any view directly; the active one is lit in the ink, never a data colour - each wears its Lucide icon (Icons) in its pill's ink alone |
-| `TAB` | cycle the nav left to right, from today outward: form board / the day tab / the weeks tab / session trace / map / power view / lifts / career / health / settings; from any day mode it steps on to the weeks tab, from either weeks mode to the trace, and from any map mode to power. View ids do not follow this order: the coach steers by id |
-| `week` / `log` / `year` segments (day tab) | switch the day tab between the plan, the data table and the heatmap |
-| `zones` / `load` segments (weeks tab) | switch the weeks tab between the easy/moderate/hard split and weekly load |
-| click a week (weeks tab) | keep that week in focus in both modes; click it again to drop it |
-| `routes` / `heat` / `play` segments (map tab) | switch the map tab between the routes in their sports' colours, the summed segments as heat, and playback |
-| `P` (map playback) | pause and resume playback |
-| wheel / `↑` / `↓` (health view) | scroll the list under the pointer a block at a time; the arrows scroll the thresholds list |
-| click, `↑` / `↓`, `ENTER`, `←` / `→`, wheel (settings view) | a click types into a field, picks an option, turns a switch or selects a row; the arrows walk the rows, `ENTER` types into the selected field or turns its switch, the side arrows pick the option beside, and the wheel scrolls the list under the pointer; while a field is typed into, `ENTER` writes it through `stride config set`, `BACKSPACE` edits and `ESC` puts it down (The settings view) |
-| `1` / `2` / `3` or the range segments (power view) | re-window the rows and the top line to 30/60/90 days |
-| `shift+[` / `shift+]` (trace view) | summon / walk the ghost overlay (the footer and its label call it "compare") through sessions of the live one's KIND - same sport, same unit; the walk skips the live session itself, and stepping past the last compatible one dismisses it |
-| `C` (trace view) | clear the ghost in one press, from any state |
-| `X` (trace view) | cycle the picker's sport filter (all / each sport the menu holds); the header names the active filter |
-| `B` / `H` / `W` or the `blocks` / `heart rate` / `W′ balance` segments (trace view) | turn the blocks shaded behind the trace, or heart rate or W′ balance on the right-hand axis, on and off; heart rate and W′ balance share that axis, so turning one on turns the other off; each segment, and its key in the footer, shows only while the session can show that layer, and the choice is kept for every session and the next launch |
-| wheel / drag / `0` (trace view) | zoom anchored at the cursor's moment, pan while held, reset - the window is [pan, pan+1/zoom] of the session |
-| wheel / drag / `0` (map view) | zoom at the cursor, pan while a drag that began on the map is held, return to the opening view |
-| click a route (map view, every mode) | open its session's card and highlight the route; where routes overlap, the session that started last; a click on no route closes the card |
-| `Enter` / click the card (map view) | open the card's session on the trace view |
-| `[` / `]` (trace view) | older / newer session among those the active sport filter admits - every one is cached at load, so a switch is a memory read, not a query |
-| `←` / `→` (table view) | scroll the window through the whole series (rows fill the window height) |
-| click a date (table view) | open that day's detail panel: sessions, minutes, km, load, NP |
-| window edges | drag to resize; every view reflows live (980x600 floor; beside the open coach panel the views reflow down to 600 points wide) |
-| `S` | save a PNG of the current view into `captures/` under the window's working directory; the badge's place names the file, or why none was written, for a few seconds |
-| mouse hover | crosshair + per-day dots + a top-right readout (form board); a pointer that has not moved, pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre |
-| `ESC` | quit; on the map with a card up, close the card |
-| `Ctrl` + `` ` `` or the `coach` chip (title row) | with the coach panel's flag on, open the coach panel beside the views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's section); with it off, nothing, and no chip is drawn |
-| `Ctrl` + `Tab` | with the coach panel open, move the keyboard between the views and the coach; a click on either panel does the same. While the coach has it, the views see no key but `Ctrl` + `` ` ``, `Ctrl` + `Tab` and `Ctrl` + `+` / `-` / `0`, so ESC quits only from the views, and every other key types into the shell (the coach panel's section) |
-| drag the gap between the panels | move the split between the views and the coach, down to 400 points of views or 320 of coach; a double click puts it back at half each |
+Each key or gesture below is followed by its effect.
+
+- `Ctrl` + `+` / `-`: increase / decrease UI size in 25% steps, from 100% to 200%; the scale fits the window so navigation remains visible
+- `Ctrl` + `0`: reset UI size to the 150% default; reloads preserve the chosen size until the app closes
+- `1` / `2` / `3`: range 30 / 60 / 90 days (form board)
+- `←` / `→`: walk the day cursor (form board; ← older, → newer and on into the projected days, past the last day drawn turns it off)
+- `R`: reload everything from the database without reopening
+- `U`: update: run `stride sync --json` from the window, the same sync a terminal runs, and reload every view when it brought anything; one run at a time, so a second `U` while one runs does nothing. The window also runs one by itself when it opens and the last sync is over an hour old (never on a database that has never synced). The chip right of the title says what it is doing (below)
+- `G`: toggle the glow pass - the scene renders offscreen and its bright parts come back blurred and added on top; if the GPU refuses any of it, the app draws exactly as before the pass existed
+- `V`: toggle a recording of the screen into `captures/` under the window's working directory (your home folder for the packaged app, whose launcher starts it there), named for the view it started on, a WebM on every system; FixedStep timing, so the same data replays to the same file. The badge under the nav pills shows it running, then where it was saved or why it failed
+- nav pills (top right; on a row of their own under the wordmark when the views are too narrow for one title row): click any view directly; the active one is lit in the ink, never a data colour - each wears its Lucide icon (Icons) in its pill's ink alone
+- `TAB`: cycle the nav left to right, from today outward: form board / the day tab / the weeks tab / session trace / map / power view / lifts / career / health / settings; from any day mode it steps on to the weeks tab, from either weeks mode to the trace, and from any map mode to power. View ids do not follow this order: the coach steers by id
+- `week` / `log` / `year` segments (day tab): switch the day tab between the plan, the data table and the heatmap
+- `zones` / `load` segments (weeks tab): switch the weeks tab between the easy/moderate/hard split and weekly load
+- click a week (weeks tab): keep that week in focus in both modes; click it again to drop it
+- `routes` / `heat` / `play` segments (map tab): switch the map tab between the routes in their sports' colours, the summed segments as heat, and playback
+- `P` (map playback): pause and resume playback
+- wheel / `↑` / `↓` (health view): scroll the list under the pointer a block at a time; the arrows scroll the thresholds list
+- click, `↑` / `↓`, `ENTER`, `←` / `→`, wheel (settings view): a click types into a field, picks an option, turns a switch or selects a row; the arrows walk the rows, `ENTER` types into the selected field or turns its switch, the side arrows pick the option beside, and the wheel scrolls the list under the pointer; while a field is typed into, `ENTER` writes it through `stride config set`, `BACKSPACE` edits and `ESC` puts it down (The settings view)
+- `1` / `2` / `3` or the range segments (power view): re-window the rows and the top line to 30/60/90 days
+- `shift+[` / `shift+]` (trace view): summon / walk the ghost overlay (the footer and its label call it "compare") through sessions of the live one's KIND - same sport, same unit; the walk skips the live session itself, and stepping past the last compatible one dismisses it
+- `C` (trace view): clear the ghost in one press, from any state
+- `X` (trace view): cycle the picker's sport filter (all / each sport the menu holds); the header names the active filter
+- `B` / `H` / `W` or the `blocks` / `heart rate` / `W′ balance` segments (trace view): turn the blocks shaded behind the trace, or heart rate or W′ balance on the right-hand axis, on and off; heart rate and W′ balance share that axis, so turning one on turns the other off; each segment, and its key in the footer, shows only while the session can show that layer, and the choice is kept for every session and the next launch
+- wheel / drag / `0` (trace view): zoom anchored at the cursor's moment, pan while held, reset - the window is [pan, pan+1/zoom] of the session
+- wheel / drag / `0` (map view): zoom at the cursor, pan while a drag that began on the map is held, return to the opening view
+- click a route (map view, every mode): open its session's card and highlight the route; where routes overlap, the session that started last; a click on no route closes the card
+- `Enter` / click the card (map view): open the card's session on the trace view
+- `[` / `]` (trace view): older / newer session among those the active sport filter admits - every one is cached at load, so a switch is a memory read, not a query
+- `←` / `→` (table view): scroll the window through the whole series (rows fill the window height)
+- click a date (table view): open that day's detail panel: sessions, minutes, km, load, NP
+- window edges: drag to resize; every view reflows live (980x600 floor; beside the open coach panel the views reflow down to 600 points wide)
+- `S`: save a PNG of the current view into `captures/` under the window's working directory; the badge's place names the file, or why none was written, for a few seconds
+- mouse hover: crosshair + per-day dots + a top-right readout (form board); a pointer that has not moved, pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre
+- `ESC`: quit; on the map with a card up, close the card
+- `Ctrl` + `` ` `` or the `coach` chip (title row): with the coach panel's flag on, open the coach panel beside the views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's section); with it off, nothing, and no chip is drawn
+- `Ctrl` + `Tab`: with the coach panel open, move the keyboard between the views and the coach; a click on either panel does the same. While the coach has it, the views see no key but `Ctrl` + `` ` ``, `Ctrl` + `Tab` and `Ctrl` + `+` / `-` / `0`, so ESC quits only from the views, and every other key types into the shell (the coach panel's section)
+- drag the gap between the panels: move the split between the views and the coach, down to 400 points of views or 320 of coach; a double click puts it back at half each
 
 The trace picks each session's channel by what its stream carries: power
 when watts exist; PACE for a run, walk or swim carrying distance and time

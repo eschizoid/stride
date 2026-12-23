@@ -120,19 +120,17 @@ installed app to the same helper and plugin checks. The bundle's extra files
 are resources the launcher reads; only the binaries are signed, ad hoc, so
 the plugin leaves every signature `macos verify` checks unchanged.
 
-On every pull request, `.github/workflows/build.yml` runs:
+On every pull request, `.github/workflows/build.yml` runs these jobs, each followed by what it proves:
 
-| Job | What it proves |
-|---|---|
-| `e2e-sync` | `img/make-icons.sh --check` |
-| `viz-build-linux` | links the window and builds the command and the e2e harness once, for `viz-link-linux` and `viz-shapes` |
-| `viz-helper-linux` | builds the helper for `x86_64-linux-gnu` once, for `viz-link-linux` and `viz-shapes` |
-| `viz-link-linux` | runs `tools/viz-bus.sh`, packages, seeds and installs the linux app, starts its launcher under Xvfb (Mesa's llvmpipe), and fails unless the window comes up, lands its boot load and writes a capture of the form board through a `viz_directives` row |
-| `viz-shapes` | one job per group of fake athletes: packages the app, builds each athlete and captures its views under Xvfb; the group with the beginner also runs `tools/viz-pane.sh` on her home |
-| `viz-helper-windows` | builds the helper for `x86_64-windows-gnu` once, for `viz-link-windows` |
-| `viz-link-windows` | links the window, packages it with the helper, runs `tools/viz-term-windows.ps1` (the packaged window headless with its helper and an npm stand-in agent) and `tools/viz-keys-windows.ps1` (the package started from System32, drawn through software OpenGL and driven by real key presses), seeds and installs the windows app with both PowerShells |
-| `viz-app-macos` | the release's own bundle checks (`macos verify`: the launcher, the window and its signature, the command and the helper and, on arm64, their signatures, the graphics-switching key, fonts, images, plugin and launcher steps), its seeding proof and its install |
-| `install-script` | the one-line installers against a published release |
+- `e2e-sync`: `img/make-icons.sh --check`.
+- `viz-build-linux`: links the window and builds the command and the e2e harness once, for `viz-link-linux` and `viz-shapes`.
+- `viz-helper-linux`: builds the helper for `x86_64-linux-gnu` once, for `viz-link-linux` and `viz-shapes`.
+- `viz-link-linux`: runs `tools/viz-bus.sh`, packages, seeds and installs the linux app, starts its launcher under Xvfb (Mesa's llvmpipe), and fails unless the window comes up, lands its boot load and writes a capture of the form board through a `viz_directives` row.
+- `viz-shapes`: one job per group of fake athletes: packages the app, builds each athlete and captures its views under Xvfb; the group with the beginner also runs `tools/viz-pane.sh` on her home.
+- `viz-helper-windows`: builds the helper for `x86_64-windows-gnu` once, for `viz-link-windows`.
+- `viz-link-windows`: links the window, packages it with the helper, runs `tools/viz-term-windows.ps1` (the packaged window headless with its helper and an npm stand-in agent) and `tools/viz-keys-windows.ps1` (the package started from System32, drawn through software OpenGL and driven by real key presses), seeds and installs the windows app with both PowerShells.
+- `viz-app-macos`: the release's own bundle checks (`macos verify`: the launcher, the window and its signature, the command and the helper and, on arm64, their signatures, the graphics-switching key, fonts, images, plugin and launcher steps), its seeding proof and its install.
+- `install-script`: the one-line installers against a published release.
 
 The hosted macOS and windows runners have no OpenGL context, so no job starts
 the window there; that is verified on a real machine. A packaging defect on

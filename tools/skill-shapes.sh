@@ -45,22 +45,28 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 # The skill's files with hard-wrapped paragraphs folded to logical lines: a payload
 # literal that wraps across source lines is one `{...}` span only after folding, and a
 # line-scoped extractor finds none there. Each file's first line starts a new logical
-# line, so no paragraph folds across a file boundary. Known limit: a folded paragraph is
-# a big haystack where a common field name can be satisfied by unrelated text — a second
-# line of defence weakening, while the pin still fails on any change the pin sees (see
-# "Pin agreement").
+# line, so no paragraph folds across a file boundary. A heading that names an invocation
+# (`### `stride summary``) opens that command's section: every line under it, list
+# items included and blank lines dropped, folds into the heading's logical line up to the
+# next heading, so a command's whole payload is one line that names the command, as a
+# table row is. Known limit: a folded paragraph is a big haystack where a common field
+# name can be satisfied by unrelated text — a second line of defence weakening, while
+# the pin still fails on any change the pin sees (see "Pin agreement").
 LOGICAL="$tmp/logical.md"
 awk '
   function isnew(l) {
     # A line STARTS a new logical line when it is blank, a heading, a table row, a fence,
     # or a list bullet. Everything else continues the paragraph above it — which is what
     # Markdown means by a hard wrap. Do not require leading whitespace on continuations:
-    # the `sync` literal wraps onto a column-0 line, and a whitespace condition never
+    # a wrapped literal can continue on a column-0 line, and a whitespace condition never
     # joins it, leaving both directions blind while looking covered.
     return (l ~ /^[ \t]*$/) || (l ~ /^#/) || (l ~ /^\|/) || (l ~ /^```/) || (l ~ /^[ \t]*([-*+]|[0-9]+\.)[ \t]/)
   }
+  FNR == 1 { sect = 0 }
+  /^#/ { sect = ($0 ~ /^#+[ \t]+`stride /) }
   NR == 1 { printf "%s", $0; next }
-  FNR == 1 || isnew($0) { printf "\n%s", $0; next }
+  FNR == 1 || /^#/ || (!sect && isnew($0)) { printf "\n%s", $0; next }
+  sect && /^[ \t]*$/ { next }
   { sub(/^[ \t]+/, ""); printf " %s", $0 }
   END { printf "\n" }
 ' $SK > "$LOGICAL"
@@ -110,14 +116,15 @@ doc_for() {
     grep -vF "stride $l" "$tmp/cand" > "$tmp/cand2" || true
     mv "$tmp/cand2" "$tmp/cand"
   done < "$tmp/longer"
-  # Strip the invocation cell before searching: its argument PLACEHOLDERS would let a
-  # CLI arg satisfy a same-named payload field. `[^|]*` after the closing backtick, not
-  # ` *` — alias parentheticals sit before the pipe and the anchored form matched
-  # nothing. Known limits: prose invocations bypass the `^|` anchor, so a placeholder
-  # such as `<key>` in one still names config's required `key`, and a reworded cell can
-  # stop matching — second-line defence weakening only; the pin still fails on any
-  # change it sees (see "Pin agreement").
-  sed 's/^| *`[^`]*`[^|]*|//' "$tmp/cand"
+  # Strip the invocation, a section's heading or a table row's first cell, before
+  # searching: its argument PLACEHOLDERS would let a CLI arg satisfy a same-named payload
+  # field. In a row, `[^|]*` after the closing backtick, not ` *`: an alias parenthetical
+  # sits before the pipe, and an anchor at the backtick matches nothing there. Known
+  # limits: prose invocations bypass both anchors, so a placeholder such as `<key>` in
+  # one still names config's required `key`, and a reworded heading or cell can stop
+  # matching — second-line defence weakening only; the pin still fails on any change it
+  # sees (see "Pin agreement").
+  sed -e 's/^| *`[^`]*`[^|]*|//' -e 's/^#\{1,\}[ 	]*`[^`]*`//' "$tmp/cand"
 }
 
 # Every command reaching schema $1, unioned — picking one name alphabetically picks

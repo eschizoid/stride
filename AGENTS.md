@@ -93,66 +93,153 @@ and removing one fails unless the branch's commits (merges left out) state it in
 `Removes-tests: <kind> <count> <why>`, the kinds and their counts named in the
 script's header; a squash merge keeps those lines in its body.
 
-| Script | Recipe | Guards | Network |
-|---|---|---|---|
-| `tools/roc-version-check.sh` | every roc recipe | the `roc` in use is the pinned release | no |
-| `roc check src/cli/main.roc` | `just check` | the engine type-checks, `main.roc` included (it carries no expects) | no |
-| `roc test` | `just test` | every pure expect, then a fresh build and the offline e2e | no |
-| `tools/expects-ran.sh` | `just test` (through `tools/engine-tests.sh`), `just viz-test` | every expect an engine module or the window declares is one the runner reports passing | no |
-| `tools/test-baseline.sh` | `just test`, `just e2e`, `just viz-test`, `just blob-safety` | the declared tests and decodes are no fewer than the base's, except by what `Removes-tests:` lines state, per kind and count | no |
-| `tests/e2e.roc` and its modules | `just e2e`, `just e2e-sync` | the offline suite; the drivers against loopback mocks | no |
-| `tools/e2e-checks.sh` | `just e2e`, `just e2e-sync` | every check the modules in `tests/` declare reported passing as many times as the source runs it; a name defined once across them, and no call qualified by its module | no |
-| `roc fmt --check` | `just fmt-check` | every `.roc` file is in formatter form | no |
-| `tools/skill-shapes.sh` | `just skill-shapes` | the skill's payload keys (SKILL.md and its references) against `schemas/v3/` | no |
-| `tools/blob-safety.sh` | `just blob-safety` | every TEXT decode is one the scan reads, and is projected through `CAST(... AS TEXT)` | no |
-| `tools/adapter-fixtures.sh` | `just adapter-fixtures` | strength adapters registered, ordered and sampled | no |
-| `tools/windows-zones.sh --check` | `just windows-zones` | the Windows zone table is what CLDR's files generate | no |
-| `img/make-icons.sh --check` | none (macOS) | every icon is its master's by its transform | no |
-| `tools/command-claims.sh` | `just command-claims` | every `stride <cmd>` a doc names is in the command table | no |
-| `tools/doc-links.sh` | `just doc-links` | every path and ADR the docs name exists | no |
-| `tools/pin-check.sh` | `just pin-check` | one Roc pin, read through `tools/roc-release.sh` | no |
-| `tools/term-pin-check.sh` | `just term-pin-check` | one Zig and ghostty pin, read through `tools/zig-release.sh` | no |
-| `tools/issue-claims.sh` | `just issue-claims` | no comment or doc calls a closed issue open | **yes** |
-| `tools/layer-check.sh` | `just layer-check` | every import points down its layer; viz stays behind the database | no |
-| `tools/platform-check.sh` | `just platform-check` | no file outside the Platform modules and the helper's system files names or branches on an operating system | no |
-| `tools/module-size.sh` | `just module-size` | no module under `src/` or `tests/` is longer than the line budget the script sets | no |
-| `tools/roc-viz.sh` | `just viz-check`, `just viz-test` | the window type-checks, and every expect the source declares is one the runner reports passing | no |
-| `tools/viz-bus.sh` | `just viz-bus` | the real window, headless, honours its bus | no |
-| `tools/viz-pane.sh` | `just viz-pane` | every view keeps off the divider beside the open coach panel at two splits and the text size it has with the panel closed, and the map centres its routes | no |
-| `tools/package-viz.sh` | none (CI) | each package carries and seeds what the window needs | no |
-| `tools/install-check.sh`, `tools/install-check.ps1` | none (CI) | the one-line installers, in fake homes | **yes** |
-| `tools/viz-term-windows.ps1` | none (CI) | the packaged window on Windows starts its helper and an npm agent, with and without Git's `sh` | **yes** |
-| `tools/analyze-tables.sh` | none (CI) | `stride analyze` on Windows writes every table it writes on Linux, from the same two fake athletes | **yes**, on Windows (sqlite3) |
-| `tools/viz-keys-windows.ps1` | none (CI) | the packaged window on Windows, started by its launcher from System32 and drawn through software OpenGL, does what each real key press on the power tab names, S and V included, and keeps running through S and V in a folder it cannot write | **yes** |
-| `zig build test` in `term/` | `just term-test` | stride-term's tests and driver | **yes**, first build |
-| `tools/validate.jq`, `tools/schema-lint.jq` | read by e2e and `just schema-check` | payloads against `schemas/v3/`; schemas within what the validator reads | no |
+Each gate below names its script, then in parentheses the recipe that runs it, then
+what it guards. None needs the network unless its entry says so.
 
-Tools you run:
+- `tools/roc-version-check.sh` (every roc recipe): the `roc` in use is the pinned
+  release.
+- `roc check src/cli/main.roc` (`just check`): the engine type-checks, `main.roc`
+  included (it carries no expects).
+- `roc test` (`just test`): every pure expect, then a fresh build and the offline e2e.
+- `tools/expects-ran.sh` (`just test`, through `tools/engine-tests.sh`, and
+  `just viz-test`): every expect an engine module or the window declares is one the runner
+  reports passing.
+- `tools/test-baseline.sh` (`just test`, `just e2e`, `just viz-test`,
+  `just blob-safety`): the declared tests and decodes are no fewer than the base's, except by
+  what `Removes-tests:` lines state, per kind and count.
+- `tests/e2e.roc` and its modules (`just e2e`, `just e2e-sync`): the offline suite; the
+  drivers against loopback mocks.
+- `tools/e2e-checks.sh` (`just e2e`, `just e2e-sync`): every check the modules in
+  `tests/` declare reported passing as many times as the source runs it; a name defined
+  once across them, and no call qualified by its module.
+- `roc fmt --check` (`just fmt-check`): every `.roc` file is in formatter form.
+- `tools/skill-shapes.sh` (`just skill-shapes`): the skill's payload keys (SKILL.md and
+  its references) against `schemas/v3/`.
+- `tools/blob-safety.sh` (`just blob-safety`): every TEXT decode is one the scan reads,
+  and is projected through `CAST(... AS TEXT)`.
+- `tools/adapter-fixtures.sh` (`just adapter-fixtures`): strength adapters registered,
+  ordered and sampled.
+- `tools/windows-zones.sh --check` (`just windows-zones`): the Windows zone table is
+  what CLDR's files generate.
+- `img/make-icons.sh --check` (no recipe; macOS): every icon is its master's by its
+  transform.
+- `tools/command-claims.sh` (`just command-claims`): every `stride <cmd>` a doc names
+  is in the command table.
+- `tools/doc-links.sh` (`just doc-links`): every path and ADR the docs name exists.
+- `tools/pin-check.sh` (`just pin-check`): one Roc pin, read through
+  `tools/roc-release.sh`.
+- `tools/term-pin-check.sh` (`just term-pin-check`): one Zig and ghostty pin, read
+  through `tools/zig-release.sh`.
+- `tools/issue-claims.sh` (`just issue-claims`): no comment or doc calls a closed issue
+  open. **Needs the network.**
+- `tools/layer-check.sh` (`just layer-check`): every import points down its layer; viz
+  stays behind the database.
+- `tools/platform-check.sh` (`just platform-check`): no file outside the Platform
+  modules and the helper's system files names or branches on an operating system.
+- `tools/module-size.sh` (`just module-size`): no module under `src/` or `tests/` is
+  longer than the line budget the script sets.
+- `tools/roc-viz.sh` (`just viz-check`, `just viz-test`): the window type-checks, and
+  every expect the source declares is one the runner reports passing.
+- `tools/viz-bus.sh` (`just viz-bus`): the real window, headless, honours its bus.
+- `tools/viz-pane.sh` (`just viz-pane`): every view keeps off the divider beside the
+  open coach panel at two splits and the text size it has with the panel closed, and
+  the map centres its routes.
+- `tools/package-viz.sh` (no recipe; CI): each package carries and seeds what the
+  window needs.
+- `tools/install-check.sh`, `tools/install-check.ps1` (no recipe; CI): the one-line
+  installers, in fake homes. **Needs the network.**
+- `tools/viz-term-windows.ps1` (no recipe; CI): the packaged window on Windows starts
+  its helper and an npm agent, with and without Git's `sh`. **Needs the network.**
+- `tools/analyze-tables.sh` (no recipe; CI): `stride analyze` on Windows writes every
+  table it writes on Linux, from the same two fake athletes. **Needs the network** on
+  Windows (sqlite3).
+- `tools/viz-keys-windows.ps1` (no recipe; CI): the packaged window on Windows, started
+  by its launcher from System32 and drawn through software OpenGL, does what each real
+  key press on the power tab names, S and V included, and keeps running through S and V
+  in a folder it cannot write. **Needs the network.**
+- `zig build test` in `term/` (`just term-test`): stride-term's tests and driver.
+  **Needs the network** on its first build.
+- `tools/validate.jq`, `tools/schema-lint.jq` (read by e2e and `just schema-check`):
+  payloads against `schemas/v3/`; schemas within what the validator reads.
 
-| Script | Recipe | Does |
-|---|---|---|
-| `tools/fake-athletes.sh` | `just viz-shapes` | builds one sandboxed home per athlete data shape; CI's `viz-shapes` matrix runs it with `tools/viz-shapes.sh`, a group of athletes per job |
-| `tools/viz-shapes.sh` | `just viz-shapes` (**network**: fetches an older release) | captures every view of every fake athlete through the bus |
-| `tools/viz-term.sh` | `just viz-term` | drives the coach panel against the real stride-term |
-| `tools/make-viz-app.sh` | `just viz-app` | builds the macOS bundle |
-| `tools/package-viz.sh` | none | builds the linux and windows packages (docs/packaging.md) |
-| `tools/windows-zones.sh` | none | regenerates `src/core/WindowsZones.roc` from `tools/cldr/` |
-| `img/make-icons.sh` | none | regenerates the icons and their hashes from the master |
-| `tools/roc-release.sh`, `tools/zig-release.sh` | none | print the pinned Roc and Zig releases |
-| none | `just schema-check` | validates YOUR database's payloads; migrates the real `~/.stride` (First rules) |
+Tools you run, each with the recipe that runs it:
+
+- `tools/fake-athletes.sh` (`just viz-shapes`): builds one sandboxed home per athlete
+  data shape; CI's `viz-shapes` matrix runs it with `tools/viz-shapes.sh`, a group of
+  athletes per job.
+- `tools/viz-shapes.sh` (`just viz-shapes`; **needs the network**: fetches an older
+  release): captures every view of every fake athlete through the bus.
+- `tools/viz-term.sh` (`just viz-term`): drives the coach panel against the real
+  stride-term.
+- `tools/make-viz-app.sh` (`just viz-app`): builds the macOS bundle.
+- `tools/package-viz.sh` (no recipe): builds the linux and windows packages
+  (docs/packaging.md).
+- `tools/windows-zones.sh` (no recipe): regenerates `src/core/WindowsZones.roc` from
+  `tools/cldr/`.
+- `img/make-icons.sh` (no recipe): regenerates the icons and their hashes from the
+  master.
+- `tools/roc-release.sh`, `tools/zig-release.sh` (no recipe): print the pinned Roc and
+  Zig releases.
+- `just schema-check` (a recipe with no script of its own): validates YOUR database's
+  payloads; migrates the real `~/.stride` (First rules).
 
 ## Where code goes
 
-| Folder | What lives there | A new module needs |
-|---|---|---|
-| `src/cli/` | the engine: `main.roc` (argv to dispatch), `Command.roc` (argv to a typed `Command`, pure), effect modules by concern (`Db`, `Sql`, `Strava`, `OpenMeteo`, `Output`, `Import`), analytics (`Analyze`, `Plan`, `Setup`, `ThresholdTest`), reports (`Report` and `ReportHealth`, `ReportReview`, `ReportSeason`, `ReportSessions`, `ReportStrength`), the training science by concern (`Scoring` a session's load, `Fitness` load over days and seasons, `Projection` the plan's load forward, `Curves` bests and the CP and CS fits, `Thresholds`, `Intervals`, `Intensity` zones and the easy-hard split, `Durability` drift and post-work bests, `Progress` comparisons with the athlete's history, `Targets`, `Pace` a recording read as speed, `Dates`, and `Metrics` for what several of them share), and pure logic (`Render` with its per-command screens `RenderSync`, `RenderActivity`, `RenderFitness`, `RenderPlan`, `RenderDoctor` and `RenderWeather`, `Csv`, `Streams`, `Drain`, `Config`, `Strength`; `Schema` is DDL only), and `Platform`, every way the engine differs by operating system | a row in `tools/layer-check.sh`'s table, and, if it carries expects, a line in `tools/engine-tests.sh` |
-| `src/core/` | the pure package both apps import: a definition both surfaces state (`Sports`, `Fmt`, `Units`, `Load`, `Platform`, …) | a line in `tools/engine-tests.sh`; no layer row |
-| `src/net/` | the HTTP package both apps import: seam check, send path, status, header and body helpers | a line in `tools/engine-tests.sh`; its header may declare only `http` and `core` |
-| `src/map/` | the street map's package, which only the window imports: vector tiles (`Pbf`, `Mvt`, `Earcut`), Web Mercator geometry (`Geo`) and the tile pyramid (`Tiles`), all pure | an entry in `Gate.sources`; its header declares only the window's platform, the roc-ray release `src/viz/main.roc` names, and only the map view, `main`, `Ui`, `Db` and `Gate` import it (`tools/layer-check.sh`); its expects run in `just viz-test` |
-| `src/strength/` | one strength-set adapter per source (ADR 0018) | `parse` and `unread` under `Adapter.roc`'s contract, a row in `src/cli/Strength.roc`'s ordered table, and a real `sample` pinned by its own expect |
-| `src/viz/` | the window (docs/viz.md): each view's queries beside their decoders in its `Db<View>` module (shared helpers in `DbKit`, the names the rest of the window reads in `Db`), its fixtures and expects in its `Gate<View>` module (shared athletes and judges in `GateKit`), and its frame's input and update in its `Update<View>` module (`UpdateCoach` for the coach panel), which `main.roc` wires: it folds the tasks' answers in, runs each step and spawns the tasks a step asks for. Its state is one field of `Ui.Model`, a record declared in its `State<View>` module with the value a load opens it with and what a finished reload keeps of it (a type in `Update<View>` would make an import cycle with `Ui`, which Roc refuses); the fields every view or the frame loop reads stay at the top of the model | an entry in `Gate.sources` in `src/viz/Gate.roc` (the `Gate` modules excepted); a new importer of the coach terminal's modules or of `Pane` moves the coach rule in `tools/layer-check.sh` |
-| `term/` | stride-term, the coach panel's Zig helper (ADR 0027); `term/src/protocol.zig` is the one source of every value both sides share | nothing in Roc; it is reached over loopback TCP, never imported |
-| `tests/` | the e2e harness, one binary in several roles: `e2e.roc` is its entry, whose header lists the roles and seams; each role is a module beside it (`E2eOffline`, `E2eSync`, `E2eStops`, `E2eWeather`, `E2eMock`), the offline suite's checks are one `E2e<Group>` module per command group, and `E2eKit` holds what they share | a check goes in its group's module; a new group is a call in `run_scenarios!` (`E2eOffline`); modules call each other through `import ... exposing [...]`, never qualified, and define each name once across `tests/` (`tools/e2e-checks.sh`) |
+Each folder below says what lives there, then what a new module in it needs.
+
+- `src/cli/`: the engine: `main.roc` (argv to dispatch), `Command.roc` (argv to a typed
+  `Command`, pure), effect modules by concern (`Db`, `Sql`, `Strava`, `OpenMeteo`,
+  `Output`, `Import`), analytics (`Analyze`, `Plan`, `Setup`, `ThresholdTest`), reports
+  (`Report` and `ReportHealth`, `ReportReview`, `ReportSeason`, `ReportSessions`,
+  `ReportStrength`), the training science by concern (`Scoring` a session's load,
+  `Fitness` load over days and seasons, `Projection` the plan's load forward, `Curves`
+  bests and the CP and CS fits, `Thresholds`, `Intervals`, `Intensity` zones and the
+  easy-hard split, `Durability` drift and post-work bests, `Progress` comparisons with
+  the athlete's history, `Targets`, `Pace` a recording read as speed, `Dates`, and
+  `Metrics` for what several of them share), and pure logic (`Render` with its
+  per-command screens `RenderSync`, `RenderActivity`, `RenderFitness`, `RenderPlan`,
+  `RenderDoctor` and `RenderWeather`, `Csv`, `Streams`, `Drain`, `Config`, `Strength`;
+  `Schema` is DDL only), and `Platform`, every way the engine differs by operating
+  system. A new module needs a row in `tools/layer-check.sh`'s table, and, if it carries
+  expects, a line in `tools/engine-tests.sh`.
+- `src/core/`: the pure package both apps import: a definition both surfaces state
+  (`Sports`, `Fmt`, `Units`, `Load`, `Platform`, …). A new module needs a line in
+  `tools/engine-tests.sh`; no layer row.
+- `src/net/`: the HTTP package both apps import: seam check, send path, status, header
+  and body helpers. A new module needs a line in `tools/engine-tests.sh`; its header may
+  declare only `http` and `core`.
+- `src/map/`: the street map's package, which only the window imports: vector tiles
+  (`Pbf`, `Mvt`, `Earcut`), Web Mercator geometry (`Geo`) and the tile pyramid
+  (`Tiles`), all pure. A new module needs an entry in `Gate.sources`; its header
+  declares only the window's platform, the roc-ray release `src/viz/main.roc` names, and
+  only the map view, `main`, `Ui`, `Db` and `Gate` import it (`tools/layer-check.sh`);
+  its expects run in `just viz-test`.
+- `src/strength/`: one strength-set adapter per source (ADR 0018). A new module needs
+  `parse` and `unread` under `Adapter.roc`'s contract, a row in `src/cli/Strength.roc`'s
+  ordered table, and a real `sample` pinned by its own expect.
+- `src/viz/`: the window (docs/viz.md): each view's queries beside their decoders in
+  its `Db<View>` module (shared helpers in `DbKit`, the names the rest of the window
+  reads in `Db`), its fixtures and expects in its `Gate<View>` module (shared athletes
+  and judges in `GateKit`), and its frame's input and update in its `Update<View>`
+  module (`UpdateCoach` for the coach panel), which `main.roc` wires: it folds the
+  tasks' answers in, runs each step and spawns the tasks a step asks for. Its state is
+  one field of `Ui.Model`, a record declared in its `State<View>` module with the value
+  a load opens it with and what a finished reload keeps of it (a type in `Update<View>`
+  would make an import cycle with `Ui`, which Roc refuses); the fields every view or the
+  frame loop reads stay at the top of the model. A new module needs an entry in
+  `Gate.sources` in `src/viz/Gate.roc` (the `Gate` modules excepted); a new importer of
+  the coach terminal's modules or of `Pane` moves the coach rule in
+  `tools/layer-check.sh`.
+- `term/`: stride-term, the coach panel's Zig helper (ADR 0027); `term/src/protocol.zig`
+  is the one source of every value both sides share. A new module needs nothing in Roc;
+  it is reached over loopback TCP, never imported.
+- `tests/`: the e2e harness, one binary in several roles: `e2e.roc` is its entry, whose
+  header lists the roles and seams; each role is a module beside it (`E2eOffline`,
+  `E2eSync`, `E2eStops`, `E2eWeather`, `E2eMock`), the offline suite's checks are one
+  `E2e<Group>` module per command group, and `E2eKit` holds what they share. A check
+  goes in its group's module; a new group is a call in `run_scenarios!` (`E2eOffline`);
+  modules call each other through `import ... exposing [...]`, never qualified, and
+  define each name once across `tests/` (`tools/e2e-checks.sh`).
 
 `tools/layer-check.sh` fails on a `.roc` file anywhere else. The engine's layers and
 why: ADR 0001, ADR 0016. Write logic as a pure function with expects first, then a
@@ -178,7 +265,7 @@ on all three OSes, so a module that must hold on Windows joins that list too.
 4. An absent value is flagged or discriminated, never zeroed (ADR 0009); a boolean field
    is annotated `: Bool`.
 5. Document it in docs/commands.md and, if the coach should use it, the skill: the
-   command's row in `skills/stride/references/payloads.md` and the reference that
+   command's section in `skills/stride/references/payloads.md` and the reference that
    covers its subject, keeping `SKILL.md` to what every session needs; then
    `sh tools/skill-shapes.sh` (`--refresh` when the pin should move).
 6. Removing a command or error code fails `tools/commands-1.0.pins` or

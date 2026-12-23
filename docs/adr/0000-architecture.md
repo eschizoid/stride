@@ -86,15 +86,30 @@ remains, which is 429 rate-limit backoff, and closing it needs a stateful mock.
 
 ## 3. Data tiers and their recovery stories
 
-Every table belongs to exactly one tier, and the tier dictates how it recovers.
+Every table belongs to exactly one tier, and the tier dictates how it recovers. Each tier
+below names its tables, then its recovery.
 
-| Tier | Tables | Recovery |
-|---|---|---|
-| **Mirror** | `activities`, `streams`, `routes`, `laps`, `activity_details`, `strength_notes`, `strength_logs`, `weather_days`, `weather_fetch`, `map_tiles`, and the sync bookkeeping `stream_retries` | Re-pullable. Sync rewrites an activity each time it is listed; a deleted stream, route, laps or notes row is fetched again; a structured strength log is imported again; a deleted forecast costs one fetch; the window fetches a deleted tile again when a view next needs it. Deleting `stream_retries` costs at most the retry cap in reads per id. |
-| **Computed** | `activity_metrics`, `activity_segments`, `daily_load`, `load_start`, `strength_sets` | Rebuilt by `analyze` (segments per ADR 0008 §4, the start of `daily_load` per ADR 0029, sets per ADR 0018). |
-| **Judgment** | `planned_sessions`, `config` (tokens included), `ratings`, `events`, `threshold_tests` | Exist *only* here. Human input, which nothing can re-derive. |
-| **Coordination** | `sync_lock`, and the window's bus: `viz_directives`, `viz_focus`, `viz_focus_error`, `viz_capabilities`, `viz_views`, `viz_fields` | Disposable. Nothing in them is human input, and nothing in them outlives its own freshness window. |
-| **Layout** | `viz_state` | The window's panel state as the athlete left it. Losing it returns the layout to its defaults; it never belongs in `config`. |
+- **Mirror**: `activities`, `streams`, `routes`, `laps`, `activity_details`,
+  `strength_notes`, `strength_logs`, `weather_days`, `weather_fetch`, `map_tiles`, and the
+  sync bookkeeping `stream_retries`.
+  Recovery: re-pullable. Sync rewrites an activity each time it is listed; a deleted
+  stream, route, laps or notes row is fetched again; a structured strength log is imported
+  again; a deleted forecast costs one fetch; the window fetches a deleted tile again when a
+  view next needs it. Deleting `stream_retries` costs at most the retry cap in reads per id.
+- **Computed**: `activity_metrics`, `activity_segments`, `daily_load`, `load_start`,
+  `strength_sets`.
+  Recovery: rebuilt by `analyze` (segments per ADR 0008 §4, the start of `daily_load` per
+  ADR 0029, sets per ADR 0018).
+- **Judgment**: `planned_sessions`, `config` (tokens included), `ratings`, `events`,
+  `threshold_tests`.
+  Recovery: they exist *only* here. Human input, which nothing can re-derive.
+- **Coordination**: `sync_lock`, and the window's bus: `viz_directives`, `viz_focus`,
+  `viz_focus_error`, `viz_capabilities`, `viz_views`, `viz_fields`.
+  Recovery: disposable. Nothing in them is human input, and nothing in them outlives its
+  own freshness window.
+- **Layout**: `viz_state`.
+  Recovery: it holds the window's panel state as the athlete left it. Losing it returns
+  the layout to its defaults; it never belongs in `config`.
 
 One rule holds the design together. Human input must never be a column on a mirror table,
 or a re-sync would silently wipe it. Session-RPE ratings, threshold tests and events

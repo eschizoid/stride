@@ -181,17 +181,29 @@ On Windows, in PowerShell:
 ## The references
 
 The rest of this skill lives in `references/`, one subject per file, each linked from
-this table. When a task enters a file's area, read that file whole before you act;
-leave the others unread.
+this list with the moment to read it. When a task enters a file's area, read that file
+whole before you act; leave the others unread.
 
-| File | Read it when |
-|---|---|
-| [first-run](references/first-run.md) | a command returns `no_database`, or `missing_config` because no heart-rate zones are set; the athlete has no Strava API app yet, or wants to load a Strava account export |
-| [planning](references/planning.md) | before you propose, write or revise any planned session: targets, the sport's own fitness, weather, events and projections, and the path for an athlete who never trains hard |
-| [sessions](references/sessions.md) | you read one session in depth, judge whether a workout was hit, or compare repeated sessions or reps |
-| [thresholds](references/thresholds.md) | a question turns on FTP, threshold pace, critical swim speed or how a threshold is derived, or you suggest, mark or remove a test |
-| [strength](references/strength.md) | `data_freshness.strength_without_sets_ids` is not empty, the athlete asks about lifting progress, or a strength import reports sets |
-| [diagnosis](references/diagnosis.md) | a number is missing, zero or looks wrong, a threshold is absent, you read `doctor`, or the athlete trains only easily |
-| [window](references/window.md) | config `coach_panel` is on, the athlete mentions the window, or you may be running inside its coach panel |
-| [errors](references/errors.md) | a command answers with an `error.code` this file does not explain, or a `sync` stops or answers `resumable: true` |
-| [payloads](references/payloads.md) | you read a field this file does not explain: one table row per command, under Queries and under Writes and projections |
+- [first-run](references/first-run.md): read it when a command returns `no_database`,
+  or `missing_config` because no heart-rate zones are set; the athlete has no Strava
+  API app yet, or wants to load a Strava account export.
+- [planning](references/planning.md): read it before you propose, write or revise any
+  planned session: targets, the sport's own fitness, weather, events and projections,
+  and the path for an athlete who never trains hard.
+- [sessions](references/sessions.md): read it when you read one session in depth,
+  judge whether a workout was hit, or compare repeated sessions or reps.
+- [thresholds](references/thresholds.md): read it when a question turns on FTP,
+  threshold pace, critical swim speed or how a threshold is derived, or you suggest,
+  mark or remove a test.
+- [strength](references/strength.md): read it when
+  `data_freshness.strength_without_sets_ids` is not empty, the athlete asks about
+  lifting progress, or a strength import reports sets.
+- [diagnosis](references/diagnosis.md): read it when a number is missing, zero or
+  looks wrong, a threshold is absent, you read `doctor`, or the athlete trains only
+  easily.
+- [window](references/window.md): read it when config `coach_panel` is on, the athlete
+  mentions the window, or you may be running inside its coach panel.
+- [errors](references/errors.md): read it when a command answers with an `error.code`
+  this file does not explain, or a `sync` stops or answers `resumable: true`.
+- [payloads](references/payloads.md): read it when you read a field this file does not
+  explain: one section per command, under Queries and under Writes and projections.
