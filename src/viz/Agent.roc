@@ -4,6 +4,7 @@ import core.Bus
 import core.ConfigKeys
 import Platform
 import Term
+import Digest
 
 Agent :: [].{
 	# ── the program the coach panel runs ───────────────────────────────────
@@ -21,7 +22,11 @@ Agent :: [].{
 	# first start there begins a new conversation with the first prompt
 	# below; every later one reopens the directory's last conversation as
 	# it was left and sends it nothing, so the coach waits for the athlete,
-	# unless config `coach_resume` (core Bus.resume_key) is off (Start). The
+	# unless config `coach_resume` (core Bus.resume_key) is off (Start).
+	# When the skill the window hands the coach is not the one that
+	# conversation last read (skill_mark), as after an update, the reopened
+	# conversation is sent one short message to use the skill again, and
+	# only that once (update_prompt, Platform.Start). The
 	# stride skill reaches it from the window's own release: Claude Code
 	# loads a plugin for one session from the directory `--plugin-dir`
 	# names, the plugin root (plugin_root!), and the first prompt names that
@@ -149,23 +154,38 @@ Agent :: [].{
 	use_skill : Str -> Str
 	use_skill = |skill| if (skill == "") "Use the stride skill." else "Use the stride skill, whose instructions are in ${skill}."
 
+	# The one message a resumed conversation is sent when the skill the
+	# window hands the coach is not the one the conversation last read: use
+	# the skill again, run nothing, answer in one short line. Claude Code
+	# appends a skill's whole text again when it is invoked with content
+	# that differs from the copy already in the conversation; Codex and
+	# Antigravity read the file the message names.
+	update_prompt : Str -> Str
+	update_prompt = |skill| {
+		place = if (skill == "") "" else ", whose instructions are in ${skill},"
+		"Stride was updated since we last talked, and its coaching instructions changed. Use the stride skill again${place} and follow it from now on. Run no command now; answer in one short line."
+	}
+
 	# How an agent starts (Platform.Start), given the athlete's directory,
 	# the root of the stride plugin the coach is handed (plugin_root!, ""
-	# when there is none) and whether it resumes. The coach directory's last
-	# conversation is each agent's own: Claude Code's `--continue` reopens
-	# the most recent conversation in the directory and refuses when it
-	# finds none, so it retries fresh; Codex's `resume --last` takes the
-	# most recent session recorded in the directory and starts a new one
-	# when it finds none, and so does Antigravity's `--continue`, by the
-	# conversation its cache records for the directory. A resumed line
-	# carries no prompt, which none of the three needs: each opens the
-	# conversation interactively and waits for the athlete's next message,
-	# so nothing is asked again and nothing is written over what the athlete
-	# was reading. A new conversation that Codex or Antigravity starts for
-	# want of one to resume therefore starts empty, with no greeting.
-	# Antigravity takes its first prompt interactively by `-i`, since a bare
-	# prompt is not among its documented arguments. The marker is named for
-	# the command, so a change of agent starts the new one fresh.
+	# when there is none), the mark of its skill and whether it resumes. The
+	# coach directory's last conversation is each agent's own: Claude Code's
+	# `--continue` reopens the most recent conversation in the directory and
+	# refuses when it finds none, so it retries fresh; Codex's `resume
+	# --last` takes the most recent session recorded in the directory and
+	# starts a new one when it finds none, and so does Antigravity's
+	# `--continue`, by the conversation its cache records for the directory.
+	# A resumed line carries no prompt, which none of the three needs: each
+	# opens the conversation interactively and waits for the athlete's next
+	# message, so nothing is asked again and nothing is written over what
+	# the athlete was reading. A new conversation that Codex or Antigravity
+	# starts for want of one to resume therefore starts empty, with no
+	# greeting. The told line is the resumed one with the update prompt in
+	# the place each agent takes a prompt on a resume: Claude Code's after
+	# `--continue`, Codex's after `resume --last`, Antigravity's by `-i`.
+	# Antigravity takes its first prompt interactively by `-i` too, since a
+	# bare prompt is not among its documented arguments. The marker is named
+	# for the command, so a change of agent starts the new one fresh.
 	#
 	# Every line, fresh and resumed, ends by letting the agent's commands
 	# write the athlete's directory `dir`, the stride folder that holds the
@@ -185,21 +205,22 @@ Agent :: [].{
 	# Claude Code's lines also name, by `--settings`, the file of permission
 	# rules the window writes before it starts (grant), which lets it run
 	# stride's own commands without asking.
-	start_of : Kind, Str, Str, Bool -> Platform.Start
-	start_of = |k, dir, root, resume| {
+	start_of : Kind, Str, Str, Str, Bool -> Platform.Start
+	start_of = |k, dir, root, mark, resume| {
 		skill = if (root == "") "" else "${root}/${skill_file}"
 		plugin = if (root == "") [] else ["--plugin-dir", root]
 		resumed = |args| if (resume) args else []
 		data = ["--add-dir", dir]
 		marker = ".started-${command(k)}"
+		told = update_prompt(skill)
 		match k {
 			Claude => {
 				granted = List.concat(["--settings", "${dir}/${claude_settings_file}"], data)
-				{ fresh: List.concat(List.concat([first_prompt(skill)], plugin), granted), last: resumed(List.concat(List.concat(["--continue"], plugin), granted)), retry: Bool.True, marker }
+				{ fresh: List.concat(List.concat([first_prompt(skill)], plugin), granted), last: resumed(List.concat(List.concat(["--continue"], plugin), granted)), told: resumed(List.concat(List.concat(["--continue", told], plugin), granted)), retry: Bool.True, marker, mark }
 			}
-			Codex => { fresh: List.concat([first_prompt(skill)], data), last: resumed(["resume", "--last", "-c", codex_roots(dir)]), retry: Bool.False, marker }
-			Agy => { fresh: List.concat(["-i", first_prompt(skill)], data), last: resumed(List.concat(["--continue"], data)), retry: Bool.False, marker }
-			Shell => { fresh: [], last: [], retry: Bool.False, marker }
+			Codex => { fresh: List.concat([first_prompt(skill)], data), last: resumed(["resume", "--last", "-c", codex_roots(dir)]), told: resumed(["resume", "--last", told, "-c", codex_roots(dir)]), retry: Bool.False, marker, mark }
+			Agy => { fresh: List.concat(["-i", first_prompt(skill)], data), last: resumed(List.concat(["--continue"], data)), told: resumed(List.concat(["--continue", "-i", told], data)), retry: Bool.False, marker, mark }
+			Shell => { fresh: [], last: [], told: [], retry: Bool.False, marker, mark }
 		}
 	}
 
@@ -351,6 +372,10 @@ Agent :: [].{
 	skill_file : Str
 	skill_file = "skills/stride/SKILL.md"
 
+	# the skill's folder under a plugin root, which its reference files sit in
+	skill_dir : Str
+	skill_dir = "skills/stride"
+
 	plugin_manifest : Str
 	plugin_manifest = ".claude-plugin/plugin.json"
 
@@ -391,28 +416,31 @@ Agent :: [].{
 
 	# The program the terminal runs for a choice, given the athlete's
 	# directory, the root of the stride plugin the coach is handed
-	# (plugin_root!, "" when there is none), whether an agent resumes its
-	# last conversation and the window's system, or why nothing runs. The
-	# command line for an agent and for the shell is the system's
-	# (Platform.agent_line, Platform.shell_line).
-	program : Choice, Str, Str, Bool, Platform.System -> Try(List(Str), Str)
-	program = |c, dir, root, resume, system|
+	# (plugin_root!, "" when there is none), the mark of its skill, whether
+	# an agent resumes its last conversation and the window's system, or why
+	# nothing runs. The command line for an agent and for the shell is the
+	# system's (Platform.agent_line, Platform.shell_line).
+	program : Choice, Str, Str, Str, Bool, Platform.System -> Try(List(Str), Str)
+	program = |c, dir, root, mark, resume, system|
 		match c {
 			Run(Shell) => Ok(Platform.shell_line(system))
-			Run(k) => Ok(Platform.agent_line(system, workdir(dir), name(c), command(k), start_of(k, dir, root, resume)))
+			Run(k) => Ok(Platform.agent_line(system, workdir(dir), name(c), command(k), start_of(k, dir, root, mark, resume)))
 			Bare => Ok(Platform.bare_line(system, none_note(system)))
 			Missing(k) => Err(missing_text(k, system))
 			Unknown(s) => Err(unknown_text(s))
 			Unread(why) => Err(unread_text(why))
 		}
 
-	# The stride plugin the coach is handed: the launch directory's root
-	# when it holds the plugin, as the window's working directory `cwd` does
-	# in a checkout; otherwise the copy a package's launcher seeds under the
-	# athlete's directory `dir` (seeded_plugin) when it holds the plugin;
-	# and "" when neither does. A checkout wins, so a window run from one
-	# hands the coach the instructions beside its own source.
-	plugin_root! : App.Io, Str, Str => Str
+	# The stride plugin the coach is handed and the mark of its skill
+	# (skill_mark): the launch directory's root when it holds the plugin, as
+	# the window's working directory `cwd` does in a checkout; otherwise the
+	# copy a package's launcher seeds under the athlete's directory `dir`
+	# (seeded_plugin) when it holds the plugin; and "" with no mark when
+	# neither does. A checkout wins, so a window run from one hands the
+	# coach the instructions beside its own source.
+	Plugin : { root : Str, mark : Str }
+
+	plugin_root! : App.Io, Str, Str => Plugin
 	plugin_root! = |io, dir, cwd| {
 		in_checkout =
 			match io.files().open_working_directory_read!() {
@@ -426,12 +454,27 @@ Agent :: [].{
 								}
 							Err(_) => Bool.False
 						}
-					holds!(skill_file) and holds!(plugin_manifest)
+					read! = |rel|
+						match Files.RelativePath.from_str(rel) {
+							Ok(p) => d.read_bytes!(p) ?? []
+							Err(_) => []
+						}
+					if holds!(skill_file) and holds!(plugin_manifest) {
+						core = read!(skill_file)
+						var $refs = []
+						for rel in skill_refs(Str.from_utf8_lossy(core)) {
+							$refs = List.append($refs, { rel, bytes: read!("${skill_dir}/${rel}") })
+						}
+						Ok(skill_mark(core, $refs))
+					} else {
+						Err(Absent)
+					}
 				}
-				_ => Bool.False
+				_ => Err(Absent)
 			}
-		if (in_checkout) cwd else {
-			seeded =
+		match in_checkout {
+			Ok(mark) => { root: cwd, mark }
+			Err(_) =>
 				match io.files().open_dir!(dir) {
 					Ok(d) if dir != "" => {
 						holds! = |rel|
@@ -443,13 +486,50 @@ Agent :: [].{
 									}
 								Err(_) => Bool.False
 							}
-						holds!(skill_file) and holds!(plugin_manifest)
+						read! = |rel|
+							match Files.RelativePath.from_str("${seeded_plugin}/${rel}") {
+								Ok(p) => d.read_bytes!(p) ?? []
+								Err(_) => []
+							}
+						if holds!(skill_file) and holds!(plugin_manifest) {
+							core = read!(skill_file)
+							var $refs = []
+							for rel in skill_refs(Str.from_utf8_lossy(core)) {
+								$refs = List.append($refs, { rel, bytes: read!("${skill_dir}/${rel}") })
+							}
+							{ root: "${dir}/${seeded_plugin}", mark: skill_mark(core, $refs) }
+						} else {
+							{ root: "", mark: "" }
+						}
 					}
-					_ => Bool.False
+					_ => { root: "", mark: "" }
 				}
-			if (seeded) "${dir}/${seeded_plugin}" else ""
 		}
 	}
+
+	# the reference files a skill's core links, `references/<name>.md`,
+	# each once, in the order the core first links them
+	skill_refs : Str -> List(Str)
+	skill_refs = |core|
+		List.fold(
+			List.drop_first(Str.split_on(core, "](references/"), 1),
+			[],
+			|acc, piece|
+				match List.first(Str.split_on(piece, ")")) {
+					Ok(file) if file != "" => {
+						rel = "references/${file}"
+						if (List.contains(acc, rel)) acc else List.append(acc, rel)
+					}
+					_ => acc
+				},
+		)
+
+	# The mark of a skill: SHA-256 over its core and then each reference
+	# file the core links, each after its path, as lowercase hexadecimal.
+	# Any change to any of those files changes it, and two builds that carry
+	# the same files share it, whatever version they report.
+	skill_mark : List(U8), List({ rel : Str, bytes : List(U8) }) -> Str
+	skill_mark = |core, refs| Digest.hex(Digest.digest(List.concat(core, List.join_map(refs, |r| List.concat(Str.to_utf8("\n${r.rel}\n"), r.bytes)))))
 
 	# How a start began, which the panel's pill says once the terminal has
 	# stopped: a program run, an agent the setting names and the PATH
@@ -476,7 +556,8 @@ Agent :: [].{
 		known = Platform.system!(io)
 		system = known.system
 		c = choose(settings.agent, found!(io, system))
-		match program(c, dir, plugin_root!(io, dir, cwd), Bus.resume_on(settings.resume), system) {
+		plugin = plugin_root!(io, dir, cwd)
+		match program(c, dir, plugin.root, plugin.mark, Bus.resume_on(settings.resume), system) {
 			Ok(line) =>
 				match granted!(io, dir, c, system) {
 					Ok({}) => { started: Platform.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c), began: began(c) }
@@ -509,7 +590,7 @@ expect {
 # a setting the panel does not know, or could not read, says so in the
 # panel and runs nothing, on every system, and names every coach it runs
 expect {
-	List.all(Platform.systems, |s| Agent.program(Unread("database is locked"), "/h/.stride", "", Bool.True, s) == Err(Agent.unread_text("database is locked")) and Agent.program(Unknown("gemini"), "/h/.stride", "", Bool.True, s) == Err(Agent.unknown_text("gemini")))
+	List.all(Platform.systems, |s| Agent.program(Unread("database is locked"), "/h/.stride", "", "", Bool.True, s) == Err(Agent.unread_text("database is locked")) and Agent.program(Unknown("gemini"), "/h/.stride", "", "", Bool.True, s) == Err(Agent.unknown_text("gemini")))
 		and Str.contains(Agent.unread_text("database is locked"), "database is locked") and Str.contains(Agent.unknown_text("gemini"), "`gemini`")
 		and Str.contains(Agent.unknown_text("gemini"), "`stride config set coach_agent claude`, `codex`, `agy` or `shell`")
 }
@@ -524,53 +605,54 @@ expect {
 # Claude Code starts in the coach's directory with the first prompt and,
 # from a checkout, the plugin its root holds, and resumes with
 # `--continue` and the plugin, retrying fresh when it refuses; Codex
-# starts with the first prompt naming the skill's one copy and resumes
-# with `resume --last`; Antigravity starts with `-i` and the first prompt
-# and resumes with `--continue`; Claude Code's lines name its permission
-# file by `--settings`; every line of each, fresh and resumed, ends by
-# letting it write the athlete's directory, which holds the coach's:
-# `--add-dir` for each, except Codex's resume, which sets its writable
-# folders through `-c`; each runs through the system's line that says how
-# to choose another when it fails (Platform.agent_line), and with resuming
-# off none has a last line
+# starts with the first prompt naming the skill's file and resumes with
+# `resume --last`; Antigravity starts with `-i` and the first prompt and
+# resumes with `--continue`; each told line is its resume with the update
+# prompt where that agent takes a prompt; Claude Code's lines name its
+# permission file by `--settings`; every line of each, fresh, resumed and
+# told, ends by letting it write the athlete's directory, which holds the
+# coach's: `--add-dir` for each, except Codex's resume, which sets its
+# writable folders through `-c`; each runs through the system's line that
+# says how to choose another when it fails (Platform.agent_line), and with
+# resuming off none has a last or told line
 expect {
 	skill = "/src/stride/skills/stride/SKILL.md"
 	settings = "/h/.stride/coach/.claude/stride-permissions.json"
-	claude = { fresh: [Agent.first_prompt(skill), "--plugin-dir", "/src/stride", "--settings", settings, "--add-dir", "/h/.stride"], last: ["--continue", "--plugin-dir", "/src/stride", "--settings", settings, "--add-dir", "/h/.stride"], retry: Bool.True, marker: ".started-claude" }
-	codex = { fresh: [Agent.first_prompt(skill), "--add-dir", "/h/.stride"], last: ["resume", "--last", "-c", "sandbox_workspace_write.writable_roots=['/h/.stride']"], retry: Bool.False, marker: ".started-codex" }
-	agy = { fresh: ["-i", Agent.first_prompt(skill), "--add-dir", "/h/.stride"], last: ["--continue", "--add-dir", "/h/.stride"], retry: Bool.False, marker: ".started-agy" }
+	claude = { fresh: [Agent.first_prompt(skill), "--plugin-dir", "/src/stride", "--settings", settings, "--add-dir", "/h/.stride"], last: ["--continue", "--plugin-dir", "/src/stride", "--settings", settings, "--add-dir", "/h/.stride"], told: ["--continue", Agent.update_prompt(skill), "--plugin-dir", "/src/stride", "--settings", settings, "--add-dir", "/h/.stride"], retry: Bool.True, marker: ".started-claude", mark: "" }
+	codex = { fresh: [Agent.first_prompt(skill), "--add-dir", "/h/.stride"], last: ["resume", "--last", "-c", "sandbox_workspace_write.writable_roots=['/h/.stride']"], told: ["resume", "--last", Agent.update_prompt(skill), "-c", "sandbox_workspace_write.writable_roots=['/h/.stride']"], retry: Bool.False, marker: ".started-codex", mark: "" }
+	agy = { fresh: ["-i", Agent.first_prompt(skill), "--add-dir", "/h/.stride"], last: ["--continue", "--add-dir", "/h/.stride"], told: ["--continue", "-i", Agent.update_prompt(skill), "--add-dir", "/h/.stride"], retry: Bool.False, marker: ".started-agy", mark: "" }
 	List.all(
 		Platform.systems,
-		|s| Agent.program(Run(Claude), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", claude))
-			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", codex))
-			and Agent.program(Run(Agy), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "antigravity", "agy", agy))
-			and Agent.program(Run(Claude), "/h/.stride", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { fresh: [Agent.first_prompt(""), "--settings", settings, "--add-dir", "/h/.stride"], last: ["--continue", "--settings", settings, "--add-dir", "/h/.stride"], retry: Bool.True, marker: ".started-claude" }))
-			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", { ..codex, last: [] }))
-			and Agent.program(Run(Agy), "/h/.stride", "/src/stride", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "antigravity", "agy", { ..agy, last: [] }))
-			and Agent.program(Run(Claude), "/h/.stride", "/src/stride", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { ..claude, last: [] })),
+		|s| Agent.program(Run(Claude), "/h/.stride", "/src/stride", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", claude))
+			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", codex))
+			and Agent.program(Run(Agy), "/h/.stride", "/src/stride", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "antigravity", "agy", agy))
+			and Agent.program(Run(Claude), "/h/.stride", "", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { fresh: [Agent.first_prompt(""), "--settings", settings, "--add-dir", "/h/.stride"], last: ["--continue", "--settings", settings, "--add-dir", "/h/.stride"], told: ["--continue", Agent.update_prompt(""), "--settings", settings, "--add-dir", "/h/.stride"], retry: Bool.True, marker: ".started-claude", mark: "" }))
+			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", "", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", { ..codex, last: [], told: [] }))
+			and Agent.program(Run(Agy), "/h/.stride", "/src/stride", "", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "antigravity", "agy", { ..agy, last: [], told: [] }))
+			and Agent.program(Run(Claude), "/h/.stride", "/src/stride", "", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { ..claude, last: [], told: [] })),
 	)
 }
 
-# the stride folder reaches every agent's fresh and resumed lines as one
-# argument, a space in it included: after `--add-dir`, or in Codex's resume
-# as the one entry of its writable folders, a TOML literal string that keeps
-# Windows' backslashes and, in the multi-line form, a single quote; on
-# Windows each is one PowerShell literal
+# the stride folder reaches every agent's fresh, resumed and told lines as
+# one argument, a space in it included: after `--add-dir`, or in Codex's
+# resume as the one entry of its writable folders, a TOML literal string
+# that keeps Windows' backslashes and, in the multi-line form, a single
+# quote; on Windows each is one PowerShell literal
 expect {
 	dir = "C:\\Users\\A B\\.stride"
 	grant = ["--add-dir", dir]
 	List.all(
 		[Claude, Agy],
 		|k| {
-			st = Agent.start_of(k, dir, "", Bool.True)
-			List.take_last(st.fresh, 2) == grant and List.take_last(st.last, 2) == grant
+			st = Agent.start_of(k, dir, "", "", Bool.True)
+			List.take_last(st.fresh, 2) == grant and List.take_last(st.last, 2) == grant and List.take_last(st.told, 2) == grant
 		},
 	)
-		and List.take_last(Agent.start_of(Codex, dir, "", Bool.True).fresh, 2) == grant
-		and List.take_last(Agent.start_of(Codex, dir, "", Bool.True).last, 2) == ["-c", "sandbox_workspace_write.writable_roots=['C:\\Users\\A B\\.stride']"]
+		and List.take_last(Agent.start_of(Codex, dir, "", "", Bool.True).fresh, 2) == grant
+		and List.take_last(Agent.start_of(Codex, dir, "", "", Bool.True).last, 2) == ["-c", "sandbox_workspace_write.writable_roots=['C:\\Users\\A B\\.stride']"]
 		and Agent.codex_roots("C:\\Users\\O'Neil\\.stride") == "sandbox_workspace_write.writable_roots=['''C:\\Users\\O'Neil\\.stride''']"
-		and Str.contains(Platform.windows_run("${dir}/coach", "codex", "codex", Agent.start_of(Codex, dir, "", Bool.True)), "$fresh=@('You are my training coach") and Str.contains(Platform.windows_run("${dir}/coach", "codex", "codex", Agent.start_of(Codex, dir, "", Bool.True)), ",'--add-dir','C:\\Users\\A B\\.stride');")
-		and Str.contains(Platform.windows_run("${dir}/coach", "codex", "codex", Agent.start_of(Codex, dir, "", Bool.True)), ",'-c','sandbox_workspace_write.writable_roots=[''C:\\Users\\A B\\.stride'']');")
+		and Str.contains(Platform.windows_run("${dir}/coach", "codex", "codex", Agent.start_of(Codex, dir, "", "", Bool.True)), "$fresh=@('You are my training coach") and Str.contains(Platform.windows_run("${dir}/coach", "codex", "codex", Agent.start_of(Codex, dir, "", "", Bool.True)), ",'--add-dir','C:\\Users\\A B\\.stride');")
+		and Str.contains(Platform.windows_run("${dir}/coach", "codex", "codex", Agent.start_of(Codex, dir, "", "", Bool.True)), ",'-c','sandbox_workspace_write.writable_roots=[''C:\\Users\\A B\\.stride'']');")
 }
 
 # a package's plugin, seeded under the athlete's directory, is handed to
@@ -581,11 +663,46 @@ expect {
 	dir = "/h/.stride"
 	root = "${dir}/${Agent.seeded_plugin}"
 	skill = "${root}/skills/stride/SKILL.md"
-	claude = Agent.start_of(Claude, dir, root, Bool.True)
-	List.all([Claude, Codex, Agy], |k| List.any(Agent.start_of(k, dir, root, Bool.True).fresh, |a| Str.contains(a, "instructions are in ${skill}.")))
+	claude = Agent.start_of(Claude, dir, root, "", Bool.True)
+	List.all([Claude, Codex, Agy], |k| List.any(Agent.start_of(k, dir, root, "", Bool.True).fresh, |a| Str.contains(a, "instructions are in ${skill}.")))
 		and List.contains(claude.fresh, root) and List.contains(claude.last, root)
 		and Str.starts_with(root, "${dir}/") and List.take_last(claude.fresh, 2) == ["--add-dir", dir]
 		and Agent.seeded_plugin == "plugin"
+}
+
+# a resume after an update sends exactly one message, the update prompt,
+# where each agent takes a prompt on a resume, naming the skill's file,
+# asking for no command and one short line, and no first prompt; the mark
+# reaches the start unchanged; with resuming off there is no told line
+expect {
+	root = "/src/stride"
+	skill = "${root}/skills/stride/SKILL.md"
+	u = Agent.update_prompt(skill)
+	told = |k| (Agent.start_of(k, "/h/.stride", root, "abc", Bool.True)).told
+	List.all(
+		[Claude, Codex, Agy],
+		|k| {
+			st = Agent.start_of(k, "/h/.stride", root, "abc", Bool.True)
+			List.len(List.keep_if(st.told, |a| a == u)) == 1 and st.mark == "abc" and !(List.any(st.told, |a| Str.contains(a, "training coach")))
+		},
+	)
+		and List.take_first(told(Claude), 2) == ["--continue", u] and List.take_first(told(Codex), 3) == ["resume", "--last", u] and List.take_first(told(Agy), 3) == ["--continue", "-i", u]
+		and Str.contains(u, "in ${skill},") and Str.contains(u, "Run no command now") and Str.contains(u, "one short line")
+		and !(Str.contains(Agent.update_prompt(""), "SKILL.md"))
+		and (Agent.start_of(Codex, "/h/.stride", root, "abc", Bool.False)).told == []
+}
+
+# a skill's core links each reference file once, in order, and its mark
+# moves with any byte of the core or of a reference
+expect {
+	core = Str.to_utf8("see [a](references/a.md), [b](references/b.md) and [a](references/a.md) again")
+	refs = [{ rel: "references/a.md", bytes: [1] }, { rel: "references/b.md", bytes: [2] }]
+	Agent.skill_refs(Str.from_utf8_lossy(core)) == ["references/a.md", "references/b.md"]
+		and Agent.skill_refs("no links") == []
+		and Agent.skill_mark(core, refs) == Agent.skill_mark(core, refs)
+		and Agent.skill_mark(core, refs) != Agent.skill_mark(core, [{ rel: "references/a.md", bytes: [1] }, { rel: "references/b.md", bytes: [3] }])
+		and Agent.skill_mark(core, refs) != Agent.skill_mark(List.append(core, 32), refs)
+		and List.len(Str.to_utf8(Agent.skill_mark(core, refs))) == 64
 }
 
 # the first prompt asks for doctor and summary and names the skill's file
@@ -597,7 +714,7 @@ expect {
 	quiet = |args| !(List.any(args, |a| Str.contains(a, "training coach") or Str.contains(a, "stride doctor") or Str.contains(a, "SKILL.md") or a == "-i"))
 	Str.contains(p, "`stride doctor --json`") and Str.contains(p, "`stride summary --json`") and Str.contains(p, "in /src/stride/skills/stride/SKILL.md.")
 		and !(Str.contains(Agent.first_prompt(""), "SKILL.md"))
-		and List.all([Claude, Codex, Agy], |k| quiet(Agent.start_of(k, "/h/.stride", "/src/stride", Bool.True).last) and quiet(Agent.start_of(k, "/h/.stride", "", Bool.True).last))
+		and List.all([Claude, Codex, Agy], |k| quiet(Agent.start_of(k, "/h/.stride", "/src/stride", "", Bool.True).last) and quiet(Agent.start_of(k, "/h/.stride", "", "", Bool.True).last))
 }
 
 # the shell runs bare when chosen, with the install note when no agent was
@@ -606,8 +723,8 @@ expect {
 expect {
 	List.all(
 		Platform.systems,
-		|s| Agent.program(Run(Shell), "/h/.stride", "/src/stride", Bool.True, s) == Ok(Platform.shell_line(s)) and Agent.program(Bare, "/h/.stride", "", Bool.True, s) == Ok(Platform.bare_line(s, Agent.none_note(s)))
-			and List.all(Agent.agents, |k| Agent.program(Missing(k), "/h/.stride", "", Bool.True, s) == Err(Agent.missing_text(k, s)) and Str.contains(Agent.missing_text(k, s), "`${Agent.install(k, s)}`"))
+		|s| Agent.program(Run(Shell), "/h/.stride", "/src/stride", "", Bool.True, s) == Ok(Platform.shell_line(s)) and Agent.program(Bare, "/h/.stride", "", "", Bool.True, s) == Ok(Platform.bare_line(s, Agent.none_note(s)))
+			and List.all(Agent.agents, |k| Agent.program(Missing(k), "/h/.stride", "", "", Bool.True, s) == Err(Agent.missing_text(k, s)) and Str.contains(Agent.missing_text(k, s), "`${Agent.install(k, s)}`"))
 			and Str.contains(Agent.none_note(s), Agent.install(Agy, s)) and Str.contains(Agent.none_note(s), "coach_agent shell")
 			and Str.contains(Agent.missing_text(Codex, s), "npm install -g @openai/codex") and Str.contains(Agent.missing_text(Codex, s), "`stride config set coach_agent claude`, `agy` or `shell`")
 			and Str.contains(Agent.missing_text(Claude, s), "npm install -g @anthropic-ai/claude-code") and Str.contains(Agent.missing_text(Claude, s), "`stride config set coach_agent codex`, `agy` or `shell`")
@@ -690,5 +807,5 @@ expect List.all(
 		and Agent.grant(Codex, s) == Write({ path: "coach/.codex/rules/stride.rules", contents: Agent.codex_rules(s) })
 		and Agent.grant(Agy, s) == NoGrant and Agent.grant(Shell, s) == NoGrant,
 )
-	and List.contains(Agent.start_of(Claude, "/h/.stride", "", Bool.True).fresh, "${Agent.workdir("/h/.stride")}/.claude/stride-permissions.json")
+	and List.contains(Agent.start_of(Claude, "/h/.stride", "", "", Bool.True).fresh, "${Agent.workdir("/h/.stride")}/.claude/stride-permissions.json")
 	and Str.contains(Agent.grant_text("/h/.stride", "coach/.codex/rules/stride.rules"), "/h/.stride/coach/.codex/rules/stride.rules")

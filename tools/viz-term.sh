@@ -54,24 +54,29 @@
 #   stride's doctor and summary, greets and hears a typed line; started
 #   again it resumes with `--continue`, the plugin and the same permission
 #   file and no prompt, so it runs nothing, says nothing and hears the next
-#   typed line; its helper killed under the window, hiding and showing the
-#   panel starts a new one where it resumes the same way; a resume it
-#   refuses for want of a conversation starts a new one with the first
-#   prompt, which greets, and says why; launched outside a checkout, the
-#   window hands it the plugin seeded in ~/.stride/plugin and names that
-#   copy's skill; and with coach_resume off it starts a new one; a stand-in
-#   `codex`, chosen and opened at once after Claude Code's window quits,
-#   waits out the helper still running Claude Code and starts a new one
-#   rather than reuse it, with the first prompt naming the skill's file, no
-#   plugin flag or permission file, and the rules the window wrote in the
-#   coach folder's `.codex/rules` allowing stride and prompting before a
-#   credential write, and started again resumes with `resume --last` under
-#   the same rules and no prompt; a stand-in `agy`, chosen, starts with its
-#   first prompt by `-i`, no plugin flag and no grant, and started again
-#   resumes with `--continue` and no prompt; an agent that fails at its
-#   first start leaves its words and how to choose another on the screen,
-#   and removes the marker it wrote; and a coach_agent row the window
-#   cannot read starts nothing.
+#   typed line; over a marker an older window left empty, and again after
+#   a reference file of the skill changes, its resume carries the one
+#   update message naming the skill's file and nothing else, and the resume
+#   after carries none; its helper killed under the window, hiding and
+#   showing the panel starts a new one where it resumes the same way; a
+#   resume it refuses for want of a conversation starts a new one with the
+#   first prompt, which greets, and says why; launched outside a checkout,
+#   the window hands it the plugin seeded in ~/.stride/plugin and names
+#   that copy's skill; and with coach_resume off it starts a new one; a
+#   stand-in `codex`, chosen and opened at once after Claude Code's window
+#   quits, waits out the helper still running Claude Code and starts a new
+#   one rather than reuse it, with the first prompt naming the skill's
+#   file, no plugin flag or permission file, and the rules the window wrote
+#   in the coach folder's `.codex/rules` allowing stride and prompting
+#   before a credential write, and started again resumes with `resume
+#   --last` under the same rules and no prompt, after an update with the
+#   one update message, and after that with none; a stand-in `agy`, chosen,
+#   starts with its first prompt by `-i`, no plugin flag and no grant, and
+#   started again resumes with `--continue` and no prompt, after an update
+#   with the one update message by `-i`, and after that with none; an agent
+#   that fails at its first start leaves its words and how to choose
+#   another on the screen, and removes the marker it wrote; and a
+#   coach_agent row the window cannot read starts nothing.
 #
 # No AI program runs: the shell runs while config names it, and the agent
 # runs stop before starting the window when the system's directories hold
@@ -672,8 +677,9 @@ else
 fi
 prompt=""
 case "${1:-}" in -*|'') echo "prompt: none" ;; *) prompt="$1"; shift ;; esac
+case "$prompt" in *'Stride was updated since we last talked'*) echo "prompt: update" ;; esac
 case "$prompt" in *'`stride doctor --json`'*'`stride summary --json`'*) echo "prompt: doctor and summary" ;; esac
-skill="$(printf '%s' "$prompt" | sed -n 's|.*instructions are in \(/.*/skills/stride/SKILL\.md\)\..*|\1|p')"
+skill="$(printf '%s' "$prompt" | sed -n 's|.*instructions are in \(/.*/skills/stride/SKILL\.md\)[.,].*|\1|p')"
 if [ -n "$skill" ] && [ -f "$skill" ] && [ "$(cd "$(dirname "$skill")/../.." && pwd -P)" = "$STAND_IN_LAUNCH" ]; then echo "prompt: the skill's file"; fi
 if [ "${1:-}" = --plugin-dir ] && [ -f "$2/skills/stride/SKILL.md" ] && [ "$(cd "$2" && pwd -P)" = "$STAND_IN_LAUNCH" ]; then echo "plugin: the checkout's root"; fi
 seeded="$(cd "$HOME/.stride/plugin" 2>/dev/null && pwd -P)"
@@ -682,11 +688,11 @@ if [ -n "$seeded" ] && [ "${1:-}" = --plugin-dir ] && [ -f "$2/skills/stride/SKI
 [ -n "${STAND_IN_FAIL:-}" ] && { echo "stand-in $me cannot start"; exit "$STAND_IN_FAIL"; }
 # what a command answered: data, or its error's code
 answered() { out="$(stride "$@" --json 2>/dev/null || true)"; case "$out" in *'"data":'*) echo data ;; *) printf '%s' "$out" | sed -n 's/.*"code":"\([a-z_]*\)".*/\1/p' ;; esac; }
-if [ -n "$prompt" ]; then
-  echo "coach-greeting from $me: doctor answered $(answered doctor), summary answered $(answered summary)"
-else
-  echo "coach-waiting from $me"
-fi
+case "$prompt" in
+  '') echo "coach-waiting from $me" ;;
+  *'Stride was updated since we last talked'*) echo "coach-updated from $me" ;;
+  *) echo "coach-greeting from $me: doctor answered $(answered doctor), summary answered $(answered summary)" ;;
+esac
 while IFS= read -r line; do echo "heard: $line"; done
 EOF2
 chmod +x "$work/stand-in"
@@ -732,6 +738,22 @@ assert_quiet() {
     grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "$label did not report '$want'"; }
   done
   ! grep -qxF 'prompt: doctor and summary' "$work/screen.txt" && ! grep -qF 'coach-greeting' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "$label was sent a prompt"; }
+}
+# A resume after an update carries exactly one message, the update prompt:
+# the stand-in, named by the first argument, reports it and the other
+# reports the rest name, and it runs neither doctor nor summary, greets no
+# one and was handed no first prompt.
+assert_told() {
+  label="$1"; shift
+  for want in "$@" 'prompt: update' "prompt: the skill's file"; do
+    grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "$label did not report '$want'"; }
+  done
+  ! grep -qxF 'prompt: doctor and summary' "$work/screen.txt" && ! grep -qxF 'prompt: none' "$work/screen.txt" && ! grep -qF 'coach-greeting' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "$label was not sent the one update message alone"; }
+}
+# Changes a reference file of the skill the window hands the coach, as a
+# release that rewrote the instructions would, so its mark moves.
+update_skill() {
+  printf '\nA line a newer release added (%s).\n' "$1" >> "$launch/skills/stride/references/window.md"
 }
 
 # an agent named and missing: the panel says how to install it or choose
@@ -786,6 +808,34 @@ ok "Claude Code started again in the coach directory resumes its last conversati
 capture "coach-agent-claude-resumed"
 stop_window
 await_gone "claude resumed"
+
+# A marker an older window left empty names no skill, so the next resume
+# carries the one update message; the one after carries none. Then the
+# instructions change, as after an update, and the same holds again.
+: > "$home/.stride/coach/.started-claude"
+open_panel "claude after an empty marker"
+await_screen "coach-updated from claude"
+assert_told "the stand-in for claude, resumed over an empty marker," 'conversation: resumed by continue' "plugin: the checkout's root" 'grant: the permission file'
+stop_window
+await_gone "claude after an empty marker"
+open_panel "claude told once"
+await_screen "coach-waiting from claude"
+assert_quiet "the stand-in for claude, resumed after it was told," 'conversation: resumed by continue'
+stop_window
+await_gone "claude told once"
+update_skill claude
+open_panel "claude after an update"
+await_screen "coach-updated from claude"
+assert_told "the stand-in for claude, resumed after an update," 'conversation: resumed by continue' "plugin: the checkout's root" 'grant: the permission file'
+capture "coach-agent-claude-told"
+stop_window
+await_gone "claude after an update"
+open_panel "claude after the update was told"
+await_screen "coach-waiting from claude"
+assert_quiet "the stand-in for claude, resumed again after an update," 'conversation: resumed by continue'
+ok "Claude Code resumed over an empty marker or after an update is sent the one update message, and the resume after is sent nothing"
+stop_window
+await_gone "claude after the update was told"
 
 # A helper lost under a live window, killed here: hiding the panel and
 # showing it again (Ctrl+` twice, on cycles past the kill) starts a new
@@ -896,6 +946,21 @@ capture "coach-agent-codex-resumed"
 stop_window
 await_gone "codex resumed"
 
+# after an update Codex's next resume carries the one update message, and
+# the one after carries none
+update_skill codex
+open_panel "codex after an update"
+await_screen "coach-updated from codex"
+assert_told "the stand-in for codex, resumed after an update," 'conversation: resumed by last' 'grant: the coach rules'
+stop_window
+await_gone "codex after an update"
+open_panel "codex after the update was told"
+await_screen "coach-waiting from codex"
+assert_quiet "the stand-in for codex, resumed again after an update," 'conversation: resumed by last'
+ok "Codex resumed after an update is sent the one update message, and the resume after is sent nothing"
+stop_window
+await_gone "codex after the update was told"
+
 # Antigravity, chosen: it starts in the coach directory with its first
 # prompt given by -i, which names the skill's file, and no plugin flag;
 # started again it resumes with --continue and no prompt, by -i or
@@ -922,6 +987,22 @@ ok "Antigravity started again in the coach directory resumes its last conversati
 capture "coach-agent-agy-resumed"
 stop_window
 await_gone "agy resumed"
+
+# after an update Antigravity's next resume carries the one update message
+# by -i, and the one after carries none
+update_skill agy
+open_panel "agy after an update"
+await_screen "coach-updated from agy"
+assert_told "the stand-in for agy, resumed after an update," 'conversation: resumed by continue' 'prompt: by -i'
+stop_window
+await_gone "agy after an update"
+open_panel "agy after the update was told"
+await_screen "coach-waiting from agy"
+assert_quiet "the stand-in for agy, resumed again after an update," 'conversation: resumed by continue'
+grep -qxF 'prompt: by -i' "$work/screen.txt" && fail "Antigravity, resumed again after an update, was given -i"
+ok "Antigravity resumed after an update is sent the one update message by -i, and the resume after is sent nothing"
+stop_window
+await_gone "agy after the update was told"
 
 # an agent that fails at its first start: the terminal keeps what it
 # printed and says how to choose another, and the marker the start wrote
