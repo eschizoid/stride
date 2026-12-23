@@ -476,17 +476,27 @@ Theme :: [].{
 	smooth_steps = 8
 	# Every rounded box takes one of Theme's named corners (docs/design.md,
 	# rule 9): bar_r at a bar's value end, its baseline square; seg_r where
-	# a stack part meets the stack_gap of ground between parts; swatch_r on
-	# a key's square; cell_r on a heat cell; chip_r on a box behind a word,
-	# toggle_r on a choice inside one, plate_r on a street name's plate;
-	# card_r on a card. A rail, a pip and a switch's track are capsules,
-	# rounded by half their short side (Marks.capsule).
+	# a stack part meets the stack_gap of ground between parts, and at every
+	# corner of a repeat, a stack part standing alone; swatch_r on a key's
+	# square; cell_r on a heat cell; chip_r on a box behind a word, toggle_r
+	# on a choice inside one, plate_r on a street name's plate; card_r on a
+	# card. A rail, a pip and a switch's track are capsules, rounded by half
+	# their short side (Marks.capsule).
 	bar_r : F32
 	bar_r = 4
 	stack_gap : F32
 	stack_gap = 2
 	seg_r : F32
 	seg_r = 2
+	# a repeat floating at its level (Marks.repeat): rep_h tall, and never
+	# narrower than rep_min however short its span; a bracket over a set's
+	# span drops bracket_h at either end
+	rep_h : F32
+	rep_h = 8
+	rep_min : F32
+	rep_min = 2
+	bracket_h : F32
+	bracket_h = 4
 	line_w : F32
 	line_w = 2
 	# a second signal drawn beside a chart's primary on an axis of its own

@@ -987,13 +987,21 @@ the same way to the room right of the heading, and the rows under it to
 the panel's width.
 
 A swim whose rests analyze read from its laps (the `rests_from` it stored, never a reading of its own) is drawn from its laps instead: every second
-of an interval at that lap's pace, each second its own rather than a
-window's mean, and every rest a gap, so the intervals and rests sit where
-Strava marks them, and its laps are the blocks shaded behind the line. Its
-right column lists the laps in the splits' place, headed by the pool's
-length when analyze read one (`laps (pool 25 yd)`): each interval's
-distance in the pool's own unit with its pace on the axis, and each rest's
-length. A swim read from its stream instead, because its laps are not stored, would not read or mark no rest, says so in its heading (`rests from its stream`), as `stride activity`'s `rests_from` does.
+of an interval at that lap's pace, and every rest a gap. Each repeat is a
+short bar at its pace, as wide as its time (`Marks.repeat`), and a rest is
+the gap between two bars; no block is shaded and the blocks layer leaves
+the layers row and the footer. Every set (two or more swims of one
+distance in a row, `Laps.sets`) is named above the plot in the muted ink
+under a thin bracket as wide as the set, `9 × 100 m`, or `500 m` for a
+single swim, a name wider than its set left out; the names follow the
+zoom and the pan. With heart rate on, its line runs over the bars and the
+key names the bars by a square. Its right column lists the sets in the
+splits' place, headed by the pool's length when analyze read one
+(`laps (pool 25 yd)`): each set's name and the rest inside it, then every
+repeat's pace five to a line; a single swim's distance and pace on one
+line; each rest between sets on a line of its own; and last, what the
+paces are per (`pace per 100 m`). Sets that do not fit are counted
+(`+2 more sets`). A swim read from its stream instead, because its laps are not stored, would not read or mark no rest, says so in its heading (`rests from its stream`), as `stride activity`'s `rests_from` does.
 
 ## The update chip
 

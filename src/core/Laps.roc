@@ -5,6 +5,8 @@
 # zero yards" for a pool swim's moving time, so a rest arrives as a lap of
 # no distance. The laps are read through the engine's lap_rows view, one
 # row per lap in the order Strava lists them.
+import Fmt
+
 Laps :: [].{
 	# one lap: the seconds from the activity's start to the lap's start, its
 	# elapsed seconds, its distance in metres, and the indices of the stream
@@ -174,4 +176,182 @@ Laps :: [].{
 	# a long swim held as one lap, as a device records 400 m swum straight
 	# into a 1,500 m: any 20 minutes inside it rest on its 29:35
 	expect covered_s([{ start_s: 0, elapsed_s: 1775, distance_m: 1900.0, start_index: 0, end_index: 76 }], 300, 1499) == 1775
+
+	# ── sets ─────────────────────────────────────────────────────────────
+	# A swimmer reads a pool swim as its sets: two or more swims of one
+	# distance in a row, with only rests between them, "9 × 100 m". A swim
+	# with no other of its distance beside it is a set of one, named by its
+	# distance alone, "500 m". Distances are compared as whole lengths of
+	# the pool's own unit, so 91.44 m and 91.5 m are both 100 yd in a yard
+	# pool. The grouping reads what the laps say: a device that swims the
+	# first 100 of ten inside the warm-up lap leaves nine laps of 100, and
+	# the set reads 9 × 100.
+
+	# the unit a pool is measured in
+	Unit : [Metres, Yards]
+
+	# the unit of a pool labelled as pool_label labels it: yards when the
+	# label ends " yd", metres otherwise
+	unit_of : Str -> Unit
+	unit_of = |pool| if (Str.ends_with(pool, " yd")) Yards else Metres
+
+	# metres as whole lengths of the unit
+	in_unit : Unit, F64 -> I64
+	in_unit = |unit, m| F64.round_to_i64_try(if (unit == Yards) (m / 0.9144) else m) ?? 0
+
+	# A pool swim's laps as a swimmer reads them, in order: each set, its
+	# swims and the rest seconds between each swim and the next (as many as
+	# its swims less one, 0 where one swim follows another with no rest
+	# lap), and each rest that stands outside a set, before the first swim,
+	# between two sets or after the last. Rest laps in a row are one rest.
+	Group : [Set({ swims : List(Lap), rests : List(I64) }), Rest(I64)]
+
+	sets : Unit, List(Lap) -> List(Group)
+	sets = |unit, laps| {
+		walked = List.fold(
+			laps,
+			{ done: [], open: [], rests: [], rest_s: 0 },
+			|acc, l|
+				if is_rest(l) {
+					{ ..acc, rest_s: acc.rest_s + l.elapsed_s }
+				} else {
+					same = match List.first(acc.open) {
+						Ok(f) => in_unit(unit, f.distance_m) == in_unit(unit, l.distance_m)
+						Err(_) => Bool.False
+					}
+					if same {
+						{ ..acc, open: List.append(acc.open, l), rests: List.append(acc.rests, acc.rest_s), rest_s: 0 }
+					} else {
+						{ done: List.concat(acc.done, List.concat(closed(acc.open, acc.rests), rest_group(acc.rest_s))), open: [l], rests: [], rest_s: 0 }
+					}
+				},
+		)
+		List.concat(walked.done, List.concat(closed(walked.open, walked.rests), rest_group(walked.rest_s)))
+	}
+
+	closed : List(Lap), List(I64) -> List(Group)
+	closed = |swims, rests| if (List.is_empty(swims)) [] else [Set({ swims, rests })]
+
+	rest_group : I64 -> List(Group)
+	rest_group = |s| if (s > 0) [Rest(s)] else []
+
+	# a distance in the unit, "100 m" or "100 yd"
+	dist_text : Unit, F64 -> Str
+	dist_text = |unit, m| "${I64.to_str(in_unit(unit, m))} ${if (unit == Yards) "yd" else "m"}"
+
+	# A set's name: "9 × 100 m", or its distance alone for a set of one,
+	# "500 m". A rest outside a set is named by its length, "rest 1:00".
+	name : Unit, Group -> Str
+	name = |unit, g|
+		match g {
+			Set(s) =>
+				match List.first(s.swims) {
+					Ok(f) => if (List.len(s.swims) == 1) dist_text(unit, f.distance_m) else "${U64.to_str(List.len(s.swims))} × ${dist_text(unit, f.distance_m)}"
+					Err(_) => ""
+				}
+			Rest(secs) => "rest ${Fmt.mmss(secs)}"
+		}
+
+	# The rest inside a set: "rest 0:15" when every rest is one length,
+	# "rest 0:47-3:17" from the shortest to the longest when they differ,
+	# and "" for a set of one or one swum with no rest at all.
+	rest_text : List(I64) -> Str
+	rest_text = |rests| {
+		hi = List.fold(rests, 0, I64.max)
+		lo = List.fold(rests, hi, I64.min)
+		if (List.is_empty(rests) or hi <= 0) "" else if (lo == hi) "rest ${Fmt.mmss(hi)}" else "rest ${Fmt.mmss(lo)}-${Fmt.mmss(hi)}"
+	}
+
+	# the seconds a set spans on the session's clock, from its first swim's
+	# start to its last swim's end
+	reach : List(Lap) -> { start_s : I64, end_s : I64 }
+	reach = |swims|
+		match (List.first(swims), List.last(swims)) {
+			(Ok(a), Ok(z)) => { start_s: a.start_s, end_s: z.start_s + z.elapsed_s }
+			_ => { start_s: 0, end_s: 0 }
+		}
+
+	# laps for the expects: a swim of `m` metres in `s` seconds and a rest
+	# of `s` seconds, each starting where the one before ended
+	laid : List({ m : F64, s : I64 }) -> List(Lap)
+	laid = |ps|
+		(
+			List.fold(
+				ps,
+				{ out: [], t: 0 },
+				|acc, p| { out: List.append(acc.out, { start_s: acc.t, elapsed_s: p.s, distance_m: p.m, start_index: 0, end_index: 0 }), t: acc.t + p.s },
+			)
+		).out
+
+	swim : F64, I64 -> { m : F64, s : I64 }
+	swim = |m, s| { m, s }
+
+	rest : I64 -> { m : F64, s : I64 }
+	rest = |s| { m: 0.0, s }
+
+	names : Unit, List(Group) -> List(Str)
+	names = |unit, gs| List.map(gs, |g| name(unit, g))
+
+	# one swim and one rest: a set of one, then the rest after it
+	expect {
+		gs = sets(Metres, laid([swim(500.0, 520), rest(60)]))
+		names(Metres, gs) == ["500 m", "rest 1:00"] and gs == [Set({ swims: laid([swim(500.0, 520)]), rests: [] }), Rest(60)]
+	}
+
+	# two swims of different distance, a rest between: two sets of one and
+	# the rest standing between them
+	expect names(Metres, sets(Metres, laid([swim(200.0, 200), rest(30), swim(100.0, 95)]))) == ["200 m", "rest 0:30", "100 m"]
+
+	# six repeats on uneven rests: one set, its rests in order, read as a
+	# range from the shortest to the longest
+	expect {
+		gs = sets(Metres, laid([swim(100.0, 100), rest(47), swim(100.0, 98), rest(60), swim(100.0, 99), rest(197), swim(100.0, 97), rest(50), swim(100.0, 99), rest(47), swim(100.0, 98)]))
+		rests = List.join(
+			List.map(
+				gs,
+				|g| match g {
+					Set(s) => s.rests
+					Rest(_) => []
+				},
+			),
+		)
+		names(Metres, gs) == ["6 × 100 m"] and rests == [47, 60, 197, 50, 47] and rest_text(rests) == "rest 0:47-3:17"
+	}
+
+	# 30 × 50 m on a 10 s rest, after a warm-up 400 and before a cool-down 200
+	expect {
+		reps = List.join(List.map_with_index(List.repeat({}, 30), |_u, i| if (i == 29) [swim(50.0, 45)] else [swim(50.0, 45), rest(10)]))
+		gs = sets(Metres, laid(List.join([[swim(400.0, 420), rest(30)], reps, [rest(60), swim(200.0, 230)]])))
+		rests = List.join(
+			List.map(
+				gs,
+				|g| match g {
+					Set(s) => if (List.len(s.swims) == 30) s.rests else []
+					Rest(_) => []
+				},
+			),
+		)
+		names(Metres, gs) == ["400 m", "rest 0:30", "30 × 50 m", "rest 1:00", "200 m"] and List.len(rests) == 29 and rest_text(rests) == "rest 0:10"
+	}
+
+	# a yard pool: 100 yd laps measured a hair apart in metres are one set,
+	# named in yards; the same laps read in metres differ by nothing either
+	expect {
+		laps = laid([swim(91.44, 88), rest(15), swim(91.6, 90), rest(15), swim(91.4, 87)])
+		names(Yards, sets(Yards, laps)) == ["3 × 100 yd"] and names(Metres, sets(Metres, laps)) == ["91 m", "rest 0:15", "92 m", "rest 0:15", "91 m"] and unit_of("25 yd") == Yards and unit_of("25 m") == Metres and unit_of("") == Metres
+	}
+
+	# a first 100 swum inside the warm-up lap leaves nine laps of 100
+	expect names(Metres, sets(Metres, laid(List.join([[swim(500.0, 540), rest(20)], List.join(List.map(List.repeat({}, 9), |_u| [swim(100.0, 92), rest(15)]))])))) == ["500 m", "rest 0:20", "9 × 100 m", "rest 0:15"]
+
+	# rest laps in a row are one rest, inside a set and outside one; swims
+	# with no rest lap between them are a set whose rest is nothing
+	expect {
+		gs = sets(Metres, laid([rest(20), rest(10), swim(100.0, 90), rest(5), rest(10), swim(100.0, 91), swim(100.0, 92)]))
+		gs == [Rest(30), Set({ swims: List.keep_if(laid([rest(20), rest(10), swim(100.0, 90), rest(5), rest(10), swim(100.0, 91), swim(100.0, 92)]), |l| !(is_rest(l))), rests: [15, 0] })]
+			and rest_text([0, 0]) == "" and rest_text([]) == "" and rest_text([15, 15]) == "rest 0:15"
+	}
+
+	# a set spans its first swim's start to its last swim's end
+	expect reach(laid([swim(100.0, 90), rest(15), swim(100.0, 92)])) == { start_s: 0, end_s: 197 } and reach([]) == { start_s: 0, end_s: 0 }
 }

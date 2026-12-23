@@ -584,6 +584,39 @@ Marks :: [].{
 	stack : Rect, List(Part), [Up, Right] -> List(Shape)
 	stack = |b, parts, dir| List.join(List.map(stack_parts(b, parts, dir), |p| graded(p.box, p.corners, p.color, if (dir == Up) Up else Right)))
 
+	# ── repeats ──────────────────────────────────────────────────────────
+	# A repeat is one effort of a set floating at its level, as a pool
+	# swim's 100 at its pace: a stack part standing alone. It is rep_h tall
+	# and centred on its level, and half stack_gap short of its span at
+	# either end, so two repeats that meet stand stack_gap apart, as a
+	# stack's parts do; it is rounded seg_r at every corner and filled flat,
+	# since it has no baseline for the bar gradient to run from. A span too
+	# short to keep rep_min after its gap draws rep_min wide, centred on
+	# the span, so no effort vanishes.
+	repeat_box : F32, F32, F32 -> Rect
+	repeat_box = |x0, x1, y| {
+		inset = Theme.stack_gap / 2.0
+		w = x1 - x0 - 2.0 * inset
+		top = y - Theme.rep_h / 2.0
+		if (w >= Theme.rep_min) { x: x0 + inset, y: top, w, h: Theme.rep_h } else { x: (x0 + x1 - Theme.rep_min) / 2.0, y: top, w: Theme.rep_min, h: Theme.rep_h }
+	}
+
+	repeat : Rect, Color.Rgba -> List(Shape)
+	repeat = |b, color| round(b, Theme.seg_r, color)
+
+	# A bracket over a span from x0 to x1, its top at y: a hair_w rule
+	# across the span and, under its ends, a tick down to bracket_h, in the
+	# baseline's ink, the three meeting without overlap. A span too narrow
+	# for two ticks is the rule alone.
+	bracket : F32, F32, F32 -> List(Shape)
+	bracket = |x0, x1, y| {
+		ink = Color.with_alpha(Theme.ink_faint, Theme.a_base)
+		w = x1 - x0
+		tick = |x| block({ x, y: y + Theme.hair_w, w: Theme.hair_w, h: Theme.bracket_h - Theme.hair_w }, ink)
+		rule = block({ x: x0, y, w, h: Theme.hair_w }, ink)
+		if (w < 2.0 * Theme.hair_w) rule else List.join([rule, tick(x0), tick(x1 - Theme.hair_w)])
+	}
+
 	# ── rules ────────────────────────────────────────────────────────────
 	# A reference line at height y from x0 to x1 over bars spanning
 	# `spans`: at each bar a short ref_w tick in ink_muted on each side,
@@ -1897,4 +1930,40 @@ expect {
 	Marks.smooth_tangent(peak, 1) == 0.0 and Marks.smooth_tangent(peak, 0) == 5.0
 		and Marks.smooth_tangent([{ x: 0.0, y: 2.0 }, { x: 1.0, y: 2.0 }, { x: 2.0, y: 7.0 }], 1) == 0.0
 		and near(Marks.smooth_tangent(climb, 1), 3.0)
+}
+
+# A repeat floats rep_h tall centred on its level, half stack_gap inside
+# its span at either end, so two that meet stand stack_gap apart, rounded
+# seg_r and filled flat in one colour; a span shorter than its gap still
+# draws rep_min wide, centred on it
+expect {
+	a = Marks.repeat_box(10.0, 50.0, 100.0)
+	b = Marks.repeat_box(50.0, 90.0, 80.0)
+	tiny = Marks.repeat_box(20.0, 21.0, 100.0)
+	shapes = Marks.repeat(a, Theme.ctl_c)
+	a == { x: 10.0 + Theme.stack_gap / 2.0, y: 100.0 - Theme.rep_h / 2.0, w: 40.0 - Theme.stack_gap, h: Theme.rep_h }
+		and b.x - (a.x + a.w) == Theme.stack_gap
+		and tiny == { x: 20.5 - Theme.rep_min / 2.0, y: 100.0 - Theme.rep_h / 2.0, w: Theme.rep_min, h: Theme.rep_h }
+		and shapes == Marks.round(a, Theme.seg_r, Theme.ctl_c)
+		and List.map(shapes, Marks.bounds) == [a]
+		and List.all(Marks.repeat(tiny, Theme.ctl_c), Marks.wound)
+}
+
+# A bracket is a hair_w rule across its span and a tick under each end
+# down to bracket_h, in the baseline's ink, the three never overlapping;
+# a span too narrow for two ticks is the rule alone
+expect {
+	ink = Color.with_alpha(Theme.ink_faint, Theme.a_base)
+	br = Marks.bracket(10.0, 60.0, 30.0)
+	thin = Marks.bracket(10.0, 11.5, 30.0)
+	area = List.fold(br, 0.0, |acc, s| acc + Marks.area_of(s))
+	List.map(br, Marks.bounds) == [{ x: 10.0, y: 30.0, w: 50.0, h: Theme.hair_w }, { x: 10.0, y: 30.0 + Theme.hair_w, w: Theme.hair_w, h: Theme.bracket_h - Theme.hair_w }, { x: 60.0 - Theme.hair_w, y: 30.0 + Theme.hair_w, w: Theme.hair_w, h: Theme.bracket_h - Theme.hair_w }]
+		and (area - (50.0 * Theme.hair_w + 2.0 * Theme.hair_w * (Theme.bracket_h - Theme.hair_w))).abs() < 0.001
+		and List.all(
+			br,
+			|s| match s {
+				Tris(t) => t.color == ink
+			},
+		)
+		and List.map(thin, Marks.bounds) == [{ x: 10.0, y: 30.0, w: 1.5, h: Theme.hair_w }]
 }

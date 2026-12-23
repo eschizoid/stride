@@ -1,4 +1,5 @@
 import core.Bus
+import core.Laps
 import core.Series
 import core.Sports
 import BestsNote
@@ -55,14 +56,88 @@ GateTrace :: [].{
 		List.map(GateKit.seq(20), |n| { n, distance_m: len, elapsed_s: F64.round_to_i64_try(len / speed) ?? 0 + n % 3, elev_gain_m: 0.0, elev_known: Bool.False, avg_hr: 0.0, hr_known: Bool.False })
 	}
 
-	# a pool swim's laps in a 25-yard pool, more than the panel holds: 100s
-	# on 15 s rests
+	# a pool swim's laps, each piece a swim of `m` metres or a rest of no
+	# distance, `s` seconds long, laid end to end from the session's start
+	laid : List({ m : F64, s : I64 }) -> List(Laps.Lap)
+	laid = |ps|
+		(
+			List.fold_with_index(
+				ps,
+				{ out: [], t: 0 },
+				|acc, p, i| { out: List.append(acc.out, { start_s: acc.t, elapsed_s: p.s, distance_m: p.m, start_index: U64.to_i64_wrap(i), end_index: U64.to_i64_wrap(i) + 1 }), t: acc.t + p.s },
+			)
+		).out
+
+	# `n` swims of `m` metres in `s` seconds each, on `rest` seconds' rest
+	reps : U64, F64, I64, I64 -> List({ m : F64, s : I64 })
+	reps = |n, m, s, rest| List.drop_last(List.join(List.map(List.repeat({}, n), |_u| [{ m, s }, { m: 0.0, s: rest }])), 1)
+
+	pause : I64 -> List({ m : F64, s : I64 })
+	pause = |s| [{ m: 0.0, s }]
+
+	# the swimmer's pool swim in a 25-yard pool: a 400 warm-up, 10 × 100 on
+	# 15 s, 4 × 50 on uneven rests, a 200 cool-down
 	pool_laps : Db.LapPanel
 	pool_laps = {
 		pool: "25 yd",
 		rests: "laps",
-		laps: List.map(GateKit.seq(20), |n| { start_s: (n - 1) // 2 * 103 + (if (n % 2 == 0) 88 else 0), elapsed_s: if (n % 2 == 1) 88 else 15, distance_m: if (n % 2 == 1) 91.44 else 0.0, start_index: n, end_index: n + 1 }),
+		laps: laid(List.join([[{ m: 365.76, s: 380 }], pause(30), reps(10, 91.44, 88, 15), pause(60), [{ m: 45.72, s: 40 }, { m: 0.0, s: 20 }, { m: 45.72, s: 39 }, { m: 0.0, s: 35 }, { m: 45.72, s: 41 }, { m: 0.0, s: 25 }, { m: 45.72, s: 40 }], pause(60), [{ m: 182.88, s: 200 }]])),
 	}
+
+	# the easy swimmer's pool swim in a 25 m pool: a 200, 6 × 100 on long
+	# uneven rests at the wall, 4 × 200 on 30 s, a 100
+	easy_laps : Db.LapPanel
+	easy_laps = {
+		pool: "25 m",
+		rests: "laps",
+		laps: laid(List.join([[{ m: 200.0, s: 250 }], pause(45), [{ m: 100.0, s: 120 }, { m: 0.0, s: 47 }, { m: 100.0, s: 118 }, { m: 0.0, s: 60 }, { m: 100.0, s: 121 }, { m: 0.0, s: 197 }, { m: 100.0, s: 117 }, { m: 0.0, s: 50 }, { m: 100.0, s: 119 }, { m: 0.0, s: 47 }, { m: 100.0, s: 118 }], pause(90), reps(4, 200.0, 245, 30), pause(60), [{ m: 100.0, s: 125 }]])),
+	}
+
+	# a swim whose list runs past the card: a 400, 30 × 50, 20 × 100 and a
+	# 200, each set on its own rest
+	long_laps : Db.LapPanel
+	long_laps = {
+		pool: "25 m",
+		rests: "laps",
+		laps: laid(List.join([[{ m: 400.0, s: 420 }], pause(30), reps(30, 50.0, 45, 10), pause(60), reps(20, 100.0, 95, 15), pause(60), [{ m: 200.0, s: 230 }]])),
+	}
+
+	# the laps a pace swim of the athlete draws: the shape swimmers' pools,
+	# a stream's rests for any other swimmer, none for another sport
+	laps_of : GateKit.Athlete, Str, Str -> Db.LapPanel
+	laps_of = |a, chan, sport|
+		if chan != Db.pace_chan or Sports.canonical(sport) != "Swim" {
+			Db.no_laps
+		} else if a.name == "swimmer" {
+			pool_laps
+		} else if a.name == "easy swimmer" or a.name == "lap swimmer" {
+			easy_laps
+		} else {
+			{ ..Db.no_laps, rests: "stream" }
+		}
+
+	# the seconds the laps span
+	laps_dur : List(Laps.Lap) -> I64
+	laps_dur = |laps| List.fold(laps, 0, |acc, l| I64.max(acc, l.start_s + l.elapsed_s))
+
+	# A swim's samples read from its laps, as the window reads them
+	# (Db.pace_line over Laps.speed_1s): 800 samples across the session,
+	# each its lap's speed, nothing inside a rest.
+	lap_samples : List(Laps.Lap) -> List(F32)
+	lap_samples = |laps| {
+		dur = I64.to_f32(laps_dur(laps))
+		List.map_with_index(
+			List.repeat({}, 800),
+			|_u, i| {
+				t = dur * U64.to_f32(i) / 799.0
+				List.fold(laps, 0.0, |acc, l| if (!(Laps.is_rest(l)) and t >= I64.to_f32(l.start_s) and t <= I64.to_f32(l.start_s + l.elapsed_s)) F64.to_f32_wrap(l.distance_m / I64.to_f64(l.elapsed_s)) else acc)
+			},
+		)
+	}
+
+	# each lap as the engine's segment of it: a swim works, a rest recovers
+	lap_segs : List(Laps.Lap) -> List(Db.Seg)
+	lap_segs = |laps| List.map(laps, |l| { kind: if (Laps.is_rest(l)) "recovery" else "work", start_s: l.start_s, dur_s: l.elapsed_s })
 
 	# the athlete's picker: one session per sport, the newest first
 	picker_of : GateKit.Athlete -> List({ id : I64, day : Str, name : Str, sport : Str, chan : Str })
@@ -80,6 +155,8 @@ GateTrace :: [].{
 		entry = (List.get(ids, sel)) ?? { id: 0, day: "", name: "", sport: "Ride", chan: Db.watts_chan }
 		ghost = (List.get(ids, (sel + 1) % List.len(ids))) ?? entry
 		unit = Db.trace_unit(entry.chan, a.units, entry.sport)
+		laps = laps_of(a, entry.chan, entry.sport)
+		pool = !(List.is_empty(laps.laps))
 		{
 			..base,
 			view: 2,
@@ -88,15 +165,15 @@ GateTrace :: [].{
 				ids: ids,
 				sel: sel,
 				day: entry.day,
-				samples: samples_of(entry.sport),
+				samples: if (pool) lap_samples(laps.laps) else samples_of(entry.sport),
 				hr: if (entry.chan == Db.hr_chan) [] else List.map_with_index(List.repeat({}, 800), |_u, i| 110.0 + 50.0 * tri(i)),
 				wbal: if (entry.chan == Db.watts_chan) wbal_line else { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" },
 				layers: if (moved == 1) { blocks: Bool.True, hr: Bool.True, wbal: Bool.False } else Bus.default_layers,
-				dur: 3600.0,
+				dur: if (pool) I64.to_f32(laps_dur(laps.laps)) else 3600.0,
 				unit: unit,
-				segs: if (entry.chan == Db.hr_chan) [] else [{ kind: "work", start_s: 600, dur_s: 480 }, { kind: "recovery", start_s: 1080, dur_s: 240 }, { kind: "work", start_s: 1320, dur_s: 480 }, { kind: "work", start_s: 2040, dur_s: 480 }],
+				segs: if (pool) lap_segs(laps.laps) else if (entry.chan == Db.hr_chan) [] else [{ kind: "work", start_s: 600, dur_s: 480 }, { kind: "recovery", start_s: 1080, dur_s: 240 }, { kind: "work", start_s: 1320, dur_s: 480 }, { kind: "work", start_s: 2040, dur_s: 480 }],
 				splits: if (entry.chan == Db.pace_chan) splits_of(a.units, entry.sport) else [],
-				laps: if (entry.chan == Db.pace_chan and Sports.canonical(entry.sport) == "Swim") (if (a.name == "swimmer") pool_laps else { ..Db.no_laps, rests: "stream" }) else Db.no_laps,
+				laps: laps,
 				sets: { rows: if (Trace.strength_session(entry.sport)) GateKit.set_rows else [], pasted: Bool.False },
 				sport: if (moved == 1) entry.sport else "",
 				zoom: if (moved == 1) 2.5 else 1.0,
@@ -182,8 +259,34 @@ GateTrace :: [].{
 				},
 			),
 		)
-		List.join([sessions, blank, long, wbal])
+		# a pool swim drawn from its laps at home, zoomed and panned with a
+		# ghost and heart rate on, and one whose list runs past its card
+		pools = List.join(
+			List.map(
+				GateKit.sizes,
+				|sz| {
+					home = pool_model(sz, 0)
+					[
+						{ name: "trace of a pool swim at home at ${GateKit.size_name(sz)}", model: home },
+						{ name: "trace of a pool swim zoomed with a ghost at ${GateKit.size_name(sz)}", model: pool_model(sz, 1) },
+						{ name: "trace of a pool swim with a long list at ${GateKit.size_name(sz)}", model: with_laps(home, long_laps) },
+					]
+				},
+			),
+		)
+		List.join([sessions, blank, long, wbal, pools])
 	}
+
+	# a swimmer whose two pool swims are drawn from their laps
+	pool_athlete : GateKit.Athlete
+	pool_athlete = { name: "lap swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 40 }, { sport: "Swim", sessions: 40 }] }
+
+	pool_model : { w : F32, h : F32 }, U64 -> Ui.Model
+	pool_model = |sz, moved| trace_model(GateKit.athlete_model(pool_athlete, sz), pool_athlete, 0, moved)
+
+	# the model drawing other laps, its samples, segments and length theirs
+	with_laps : Ui.Model, Db.LapPanel -> Ui.Model
+	with_laps = |m, laps| traced(m, |t| { ..t, laps, samples: lap_samples(laps.laps), segs: lap_segs(laps.laps), dur: I64.to_f32(laps_dur(laps.laps)) })
 
 	wbal_athlete : GateKit.Athlete
 	wbal_athlete = { name: "wbal", units: Metric, sports: [{ sport: "Ride", sessions: 10 }, { sport: "Ride", sessions: 10 }] }
@@ -475,7 +578,7 @@ expect {
 	gold = List.any(
 		ss,
 		|s| match s {
-			Dots(d) => d.role == Reward and d.pts == [Trace.key_dot_c((List.last(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False })]
+			Dots(d) => d.role == Reward and d.pts == [Trace.key_dot_c((List.last(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False })]
 			_ => Bool.False
 		},
 	)
@@ -584,5 +687,151 @@ series_kind = |s|
 		Line(_) => "line"
 		Ghost(_) => "ghost"
 		Beside(_) => "beside"
+		Repeats(_) => "repeats"
 		_ => "other"
 	}
+
+# ── a pool swim drawn from its laps ──────────────────────────────────────
+pool_home : Ui.Model
+pool_home = GateTrace.pool_model(GateKit.default_size, 0)
+
+repeat_boxes_of : List(Chart.Series) -> List(Labels.Rect)
+repeat_boxes_of = |ss|
+	List.join(
+		List.keep_oks(
+			ss,
+			|s| match s {
+				Repeats(r) => Ok(r.boxes)
+				_ => Err(Other)
+			},
+		),
+	)
+
+lap_speed : Laps.Lap -> F32
+lap_speed = |l| F64.to_f32_wrap(l.distance_m / I64.to_f64(l.elapsed_s))
+
+# A pool swim drawn from its laps draws each repeat as a bar, one to a swim,
+# rep_h tall and centred at its pace, inside the plot, in the swim's colour,
+# and its rests as the gaps between them: no pace line, no blocks, and the
+# blocks layer leaves the control and the footer
+expect {
+	m = pool_home
+	g = Trace.geom(m, GateKit.measure)
+	ss = Trace.series(m, GateKit.measure)
+	kinds = List.map(ss, series_kind)
+	boxes = repeat_boxes_of(ss)
+	swims = List.keep_if(m.trace.laps.laps, |l| !(Laps.is_rest(l)))
+	roles = List.keep_oks(
+		ss,
+		|s| match s {
+			Repeats(r) => Ok(Chart.color(r.role))
+			_ => Err(Other)
+		},
+	)
+	foot = List.keep_if(List.map(Trace.scene(m, GateKit.measure), |p| p.item.text), |t| Str.starts_with(t, "[ / ]"))
+	Trace.from_laps(m) and List.len(boxes) == List.len(swims) and List.len(swims) == 12
+		and List.all(List.map2(boxes, swims, |b, l| (b.y + b.h / 2.0 - Trace.y_at(g, lap_speed(l))).abs() < 0.01 and b.h == Theme.rep_h and b.x >= g.left and b.x + b.w <= g.left + g.pw), |ok| ok)
+		and List.all(List.map2(List.drop_last(boxes, 1), List.drop_first(boxes, 1), |a, b| b.x - (a.x + a.w) >= Theme.stack_gap - 0.01), |ok| ok)
+		and roles == [Theme.sport_color("Swim")]
+		and !(List.contains(kinds, "line")) and !(List.contains(kinds, "blocks"))
+		and Trace.offered(m) == [HeartRate] and !(Trace.has_blocks(m))
+		and foot == [Trace.hint_for([HeartRate])] and !(List.any(foot, |t| Str.contains(t, "B/") or Str.contains(t, "   B  ")))
+}
+
+# a repeat narrower than its gap still draws rep_min wide: three 50s in a
+# session of long rests, each a pixel or so of the plot
+expect {
+	laps = GateTrace.laid([{ m: 0.0, s: 9000 }, { m: 50.0, s: 60 }, { m: 0.0, s: 9000 }, { m: 50.0, s: 61 }, { m: 0.0, s: 9000 }, { m: 50.0, s: 60 }, { m: 0.0, s: 9000 }])
+	m = GateTrace.with_laps(pool_home, { pool: "25 m", rests: "laps", laps })
+	boxes = repeat_boxes_of(Trace.series(m, GateKit.measure))
+	List.len(boxes) == 3 and List.all(boxes, |b| b.w == Theme.rep_min and b.h == Theme.rep_h)
+}
+
+# Each set is named above the plot, centred over its span under its
+# bracket, in the tick type and the muted ink, and a name wider than its
+# set is left out: the easy swimmer's four sets, in order
+expect {
+	m = pool_home
+	g = Trace.geom(m, GateKit.measure)
+	marks = Trace.set_marks(m, g)
+	placed = Trace.scene(m, GateKit.measure)
+	brackets = List.keep_oks(
+		Trace.series(m, GateKit.measure),
+		|s| match s {
+			Brackets(b) => Ok(b)
+			_ => Err(Other)
+		},
+	)
+	named = |sm| List.keep_if(placed, |p| p.item.text == sm.name and p.box.y + p.box.h <= g.top)
+	fits = |sm| GateKit.measure(sm.name, Theme.tick_size, Data) <= sm.x1 - sm.x0 - 2.0 * Theme.label_gap
+	List.map(marks, |sm| sm.name) == ["200 m", "6 × 100 m", "4 × 200 m", "100 m"]
+		and List.all(
+			marks,
+			|sm| {
+				ps = named(sm)
+				if fits(sm) {
+					List.len(ps) == 1 and List.all(ps, |p| p.item.color == Theme.ink_muted and p.item.size == Theme.tick_size and p.item.face == Data and (p.box.x + p.box.w / 2.0 - (sm.x0 + sm.x1) / 2.0).abs() < 0.5 and p.box.y >= Trace.bracket_y(g) + Theme.bracket_h)
+				} else {
+					List.is_empty(ps)
+				}
+			},
+		)
+		and List.count_if(marks, fits) >= 3
+		and brackets == [{ spans: List.map(marks, |sm| { x0: sm.x0, x1: sm.x1 }), y: Trace.bracket_y(g) }]
+		and Trace.bracket_y(g) > Trace.row2_y + 12.0
+}
+
+# Zoomed and panned, each name stays over what shows of its set, every
+# span inside the plot, and a set out of view draws no name and no
+# bracket; panned to the end, only the last sets are named
+expect {
+	at = |zoom, pan| GateTrace.traced(pool_home, |t| { ..t, zoom, pan })
+	ok = |m| {
+		g = Trace.geom(m, GateKit.measure)
+		marks = Trace.set_marks(m, g)
+		placed = Trace.scene(m, GateKit.measure)
+		List.all(marks, |sm| sm.x0 >= g.left and sm.x1 <= g.left + g.pw and sm.x1 > sm.x0)
+			and List.all(Trace.set_names(m, GateKit.measure, g), |n| List.any(marks, |sm| sm.name == n.name and n.x >= sm.x0 and n.x <= sm.x1) and List.any(placed, |p| p.item.text == n.name))
+	}
+	early = at(4.0, 0.0)
+	late = at(4.0, 0.75)
+	names = |m| List.map(Trace.set_marks(m, Trace.geom(m, GateKit.measure)), |sm| sm.name)
+	ok(early) and ok(late) and ok(at(2.5, 0.2))
+		and names(early) == ["200 m", "6 × 100 m"]
+		and !(List.contains(names(late), "200 m")) and List.contains(names(late), "100 m")
+}
+
+# With heart rate on, its line runs over the bars on its own axis, and the
+# key names both, the bars by a key square
+expect {
+	m = GateTrace.traced(pool_home, |t| { ..t, layers: { blocks: Bool.True, hr: Bool.True, wbal: Bool.False } })
+	ss = Trace.series(m, GateKit.measure)
+	kinds = List.map(ss, series_kind)
+	at = |k| List.fold_with_index(kinds, 1000, |acc, x, i| if (x == k and i < acc) i else acc)
+	keys = Trace.keys(m, GateKit.measure)
+	first = (List.first(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False }
+	squares = List.keep_oks(
+		ss,
+		|s| match s {
+			Swatch(k) => Ok(k.box)
+			_ => Err(Other)
+		},
+	)
+	Trace.hr_drawn(m) and at("repeats") < at("beside")
+		and List.map(keys, |k| k.text) == ["pace (min/100m, left)", "heart rate (bpm, right)"]
+		and first.square and squares == [Trace.key_box(first)]
+		and List.any(Trace.scene(m, GateKit.measure), |p| p.item.text == first.text and p.box.x == Trace.text_x(first)) and Trace.text_x(first) > Trace.key_box(first).x + Trace.key_box(first).w
+}
+
+# The list names each set with its rest and its paces and says what the
+# paces are per on its last line; a list past its card holds back whole
+# sets and counts them on a line before that one
+expect {
+	col = |m| List.keep_if(Trace.scene(m, GateKit.measure), |p| p.box.x >= (Trace.column_box(m, GateKit.measure)).x)
+	long = GateTrace.with_laps(pool_home, GateTrace.long_laps)
+	last = |m| (List.first(List.keep_if(col(m), |p| List.all(col(m), |q| q.box.y <= p.box.y)))) ?? { box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, item: { text: "", size: 0.0, color: Theme.ink, face: Data, prep: Fresh } }
+	Trace.column_lines(pool_home) == ["laps (pool 25 m)", "200 m  2:05", "rest 0:45", "6 × 100 m  rest 0:47-3:17", "2:00  1:58  2:01  1:57  1:59", "1:58", "rest 1:30", "4 × 200 m  rest 0:30", "2:03  2:03  2:03  2:03", "rest 1:00", "100 m  2:05", "pace per 100 m"]
+		and (last(pool_home)).item.text == "pace per 100 m" and (last(long)).item.text == "pace per 100 m"
+		and List.any(col(long), |p| p.item.text == "+2 more sets")
+		and !(List.any(col(pool_home), |p| Str.contains(p.item.text, "more")))
+}
