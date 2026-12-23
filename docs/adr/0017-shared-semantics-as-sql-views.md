@@ -213,3 +213,7 @@ of the three headers rather than something a wrapper has to absorb.
 ## Update, 2026-10-29. One pin, not three headers
 
 roc-ray 0.11 names no compiler and the viz app header carries none, so the convergence the 2026-09-29 update describes is now a single pin, the `setup-roc` action's default, which both binaries build on.
+
+## Update, 2026-12-23. The zone estimate's inputs
+
+Whether a span's easy/moderate boundary is an estimate (core `ZoneSource.estimate`) is read from four inputs, and each is a view both surfaces read. `hr_zone_overrides` holds each per-sport zone key analyze reads, as its zone, sport and ceiling to the beat. `hr_zone_tests` holds each tt30 test's threshold heart rate to the beat. `hr_split_sessions` holds each polarized session `activity_intensity` split by heart rate, with its day and sport type, and each reader takes the sport types of its own span. `hr_zone_config` carries the configured age beside the global ceilings. The engine's `summary`, `doctor` and the absent-fit reasons read them through `Report.zone_inputs!`, the window's weeks view through `DbWeeks.load_zone_estimate!`, and the e2e suite fails when a module outside `src/cli/Schema.roc` spells their SQL again.

@@ -844,6 +844,10 @@ E2eReports :: [].{
 		check!("config set refuses a zone key spelled with capitals, naming the lowercase key analyze reads", Str.contains(set_mixed, "unknown_key") and Str.contains(set_mixed, "hr_z2_max_ride"))?
 		_ = sql!(h.db, "INSERT OR REPLACE INTO config (key, value) VALUES ('hr_z2_max_Ride', '150');")
 		check!("...and the zone config view ignores one already stored, as analyze does (${cfg!({})})", cfg!({}) == "1/145/158/rowing")?
+		_ = sql!(h.db, "INSERT OR REPLACE INTO config (key, value) VALUES ('hr_z4_max_rowing', '0');")
+		ovr = Str.trim(sql!(h.db, "SELECT COALESCE(group_concat(zone || '/' || sport || '/' || ceiling, ','), '') FROM hr_zone_overrides;"))
+		check!("...and the per-sport zone view reads rowing's Z3 key alone, past a key spelled with capitals and one holding no positive ceiling (${ovr})", ovr == "3/rowing/145")?
+		_ = sql!(h.db, "DELETE FROM config WHERE key = 'hr_z4_max_rowing';")
 		_ = sql!(h.db, "DELETE FROM config WHERE key = 'hr_z2_max_Ride';")
 		# a strap that drops out after 600 of 1500 seconds covers under half the
 		# session, so its zone seconds do not carry the split and the power does
@@ -974,6 +978,17 @@ E2eReports :: [].{
 		_ = sql!(e.db, "UPDATE config SET value = '155' WHERE key = 'hr_z3_max'; UPDATE config SET value = '165' WHERE key = 'hr_z4_max';")
 		check!("zones 3 and 4 set by hand still name the zone 2 ceiling an estimate", strjq!(ectx, ["summary"], ".data.zones_estimate | [.all, .partial] | map(tostring) | join(\",\")") == "true,true" and Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "\n    easy/moderate boundary: estimated, your zone 2 ceiling comes from an age formula, not a test\n"))?
 		_ = sql!(e.db, age_zones)
+		# a marked 30-minute test whose threshold heart rate, to the beat, gives
+		# these ceilings makes the zone check's basis a test's, while their zone
+		# 2 ceiling, the one Tanaka's maximum at her age gives, stays an
+		# estimate; an age stored as no whole number is no age
+		_ = sql!(e.db, "INSERT INTO threshold_tests (activity_id, kind, signal, value) VALUES (9781, 'tt30', 'hr', 161.6);")
+		tested = strjq!(ectx, ["summary"], ".data | [.zones_estimated, .markers.zone_check.basis] | map(tostring) | join(\",\")")
+		tested_hr = Str.trim(sql!(e.db, "SELECT group_concat(threshold_hr) FROM hr_zone_tests;"))
+		check!("a tt30 test at 161.6 bpm, 162 to the beat, makes the zone check's basis a test's, the zone 2 ceiling still an estimate (${tested}, ${tested_hr})", tested == "true,test" and tested_hr == "162")?
+		_ = sql!(e.db, "DELETE FROM threshold_tests WHERE activity_id = 9781;")
+		ages = Str.trim(sql!(e.db, "SELECT (SELECT age FROM hr_zone_config); UPDATE config SET value = '40 years' WHERE key = 'age'; SELECT (SELECT age FROM hr_zone_config); UPDATE config SET value = '40' WHERE key = 'age';"))
+		check!("the zone config view reads the configured age, and 0 for one stored as no whole number (${ages})", ages == "40\n0")?
 		# runs on the global age-formula zones beside rides on zones of their own
 		# set by hand: only running's boundary is the estimate
 		_ = gate_session!(e.db, 9786, "Run", ago!(15), 0, 3, 135)

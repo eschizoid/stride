@@ -310,6 +310,16 @@ E2eWindow :: [].{
 		)?
 		anchor_count = Str.trim(sh!("cat src/viz/Db*.roc | grep -c \"WITH anchor AS (SELECT today FROM series_clock)\""))
 		check!("every window anchor on the series' today reads the clock view - three loaders spell the anchor, no query text names MAX(day) (${anchor_count})", anchor_count == "3" and Str.trim(sh!("cat src/viz/Db*.roc | grep -c 'db\\.query!(\"[^\"]*MAX(day)'")) == "0")?
+		# the inputs that decide whether an easy/moderate boundary is an
+		# estimate are read off views both surfaces share (hr_zone_config,
+		# hr_zone_overrides, hr_zone_tests, hr_split_sessions): outside
+		# src/cli/Schema.roc no engine or window module decodes a zone number
+		# out of a per-sport key, reads the tt30 tests' thresholds out of
+		# threshold_tests, or picks the sport types heart rate split out of
+		# activity_intensity, and each surface reads each view
+		zone_copies = Str.trim(sh!("ls src/cli/*.roc src/viz/*.roc | grep -v '/Schema[.]roc$' | xargs cat | grep -v '^[[:space:]]*#' | grep -c -e 'substr(CAST(key AS TEXT), 5, 1)' -e 'threshold_tests.*.tt30.' -e 'split_by = .hr..*sport_type' -e 'sport_type.*split_by = .hr.'"))
+		zone_readers = Str.trim(sh!("for v in hr_zone_overrides hr_zone_tests hr_split_sessions; do for d in src/cli src/viz; do grep -l \"FROM $v\" $d/*.roc | grep -vc '/Schema[.]roc$'; done; done | tr '\\n' ' '"))
+		check!("the zone estimate's inputs have one definition, the views both surfaces read: no copy of their SQL outside Schema.roc (${zone_copies}), and the engine and the window each read every view (${zone_readers})", zone_copies == "0" and List.len(Str.split_on(zone_readers, " ")) == 6 and List.all(Str.split_on(zone_readers, " "), |n| n != "0" and n != ""))?
 		fam_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"SELECT CAST\\(fam AS TEXT\\) AS f[^\"]*monthly_family_load[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//'"))
 		fam_view = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(f || '/' || m || '=' || ld || ':' || n || ':' || s), '') FROM (${fam_q});"))
 		fam_raw = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(f || '/' || m || '=' || ld || ':' || n || ':' || s), '') FROM (SELECT CAST(COALESCE(a.sport_family, a.sport_type) AS TEXT) AS f, substr(CAST(a.start_local AS TEXT), 1, 7) AS m, CAST(ROUND(COALESCE(SUM(am.tss), 0)) AS INTEGER) AS ld, COUNT(*) AS n, CAST(COALESCE(SUM(a.moving_time), 0) AS INTEGER) AS s FROM activities a JOIN activity_metrics am ON am.activity_id = a.id GROUP BY f, m ORDER BY f, m);"))
