@@ -406,11 +406,8 @@ Theme :: [].{
 	a_pill = 45
 	a_today_row : U8
 	a_today_row = 14
-	# the trace's blocks: a work interval, a recovery, anything else
-	a_work : U8
-	a_work = 52
-	a_rest : U8
-	a_rest = 36
+	# every block on the trace but a work interval: a recovery, a warm-up
+	# and a cool-down alike; a work interval's opacity is work_alpha's
 	a_block : U8
 	a_block = 18
 	# the career's monthly load: a recessive ground under the family's
@@ -663,6 +660,35 @@ Theme :: [].{
 	sport_apart_cvd = 6.0
 	sport_contrast : F64
 	sport_contrast = 3.0
+
+	# A work interval on the session trace wears its sport's colour: the
+	# block belongs to the line drawn over it, and teal means form or a
+	# gain, which an interval is not. The sport colours span a wide range
+	# of lightness, from the swim blue to the walking sage, so no one
+	# opacity makes their blocks equally strong. Each is laid over the card
+	# at the least opacity that lifts it block_step over the card (WCAG
+	# relative luminance), so every sport's block stands out as much as any
+	# other's while its line, heart rate's crimson and W′ balance's violet
+	# stay readable over it (the expects under the rule below).
+	block_step : F64
+	block_step = 1.4
+
+	work_alpha : Color.Rgba -> U8
+	work_alpha = |c| least_alpha(c, 1)
+
+	# the least opacity from `a` up whose block over the card reaches
+	# block_step, or full when none does
+	least_alpha : Color.Rgba, U8 -> U8
+	least_alpha = |c, a| if (a == 255 or contrast(over(card, c, U8.to_f32(a) / 255.0), card) >= block_step) a else least_alpha(c, a + 1)
+
+	work_block : Color.Rgba -> Color.Rgba
+	work_block = |c| Color.with_alpha(c, work_alpha(c))
+
+	# a work block and a recovery as the card under them shows them, opaque
+	block_seen : Color.Rgba -> Color.Rgba
+	block_seen = |c| over(card, c, U8.to_f32(work_alpha(c)) / 255.0)
+	rest_seen : Color.Rgba
+	rest_seen = over(card, compare_c, U8.to_f32(a_block) / 255.0)
 
 	# the colours that carry a meaning of their own beside a sport colour
 	meaning_colors : List({ name : Str, color : Color.Rgba })
@@ -1071,6 +1097,41 @@ Theme :: [].{
 
 	# every sport colour clears sport_contrast against the panel
 	expect List.all(sport_palette, |c| contrast(c, panel) >= sport_contrast)
+
+	# every sport's work block, the grey of a sport with no colour among
+	# them, lifts at least block_step over the card and less than 0.03
+	# beyond it, so no sport's block stands out further than another's;
+	# and it stands further from a recovery than the recovery stands from
+	# the card, so the recovery fades back with the plain blocks
+	expect List.all(
+		List.append(sport_palette, other_c),
+		|c| {
+			b = block_seen(c)
+			contrast(b, card) >= block_step and contrast(b, card) < block_step + 0.03 and contrast(b, rest_seen) > contrast(rest_seen, card)
+		},
+	)
+
+	# over its own block, each sport's line keeps sport_contrast, but for
+	# the swim blue, under sport_contrast on the bare card already, which
+	# keeps 2:1; W′ balance's violet keeps sport_contrast over every block;
+	# heart rate's crimson, under sport_contrast even on the plain block,
+	# keeps 2.3:1 over every work block
+	expect List.all(
+		List.append(sport_palette, other_c),
+		|c| {
+			b = block_seen(c)
+			line = contrast(c, b) >= sport_contrast or (c == swim_c and contrast(c, card) < sport_contrast and contrast(c, b) >= 2.0)
+			line and contrast(atl_c, b) >= sport_contrast and contrast(hr_c, b) >= 2.3
+		},
+	)
+	expect contrast(hr_c, rest_seen) < sport_contrast
+
+	# the search finds the least opacity: one step less falls short of the
+	# step, and a colour no opacity lifts far enough is drawn in full; a
+	# work block is its colour at that opacity
+	expect List.all(sport_palette, |c| contrast(over(card, c, U8.to_f32(work_alpha(c) - 1) / 255.0), card) < block_step)
+	expect work_alpha(card) == 255
+	expect List.all(sport_palette, |c| work_block(c) == Color.with_alpha(c, work_alpha(c)))
 
 	# every pair holding a sport colour, against another sport colour or a
 	# meaning colour, meets the rule in normal vision and under each

@@ -283,6 +283,30 @@ expect {
 		and List.is_empty(Trace.keys(ride, GateKit.measure))
 }
 
+# A power trace's and a pace trace's blocks wear the session's sport, the
+# colour its line wears
+expect List.all(
+	[layer_model(0, 0), layer_model(2, 0)],
+	|m| {
+		series = Trace.series(m, GateKit.measure)
+		blocks = List.keep_oks(
+			series,
+			|s| match s {
+				Blocks(b) => Ok(Chart.color(Sport(b.sport)))
+				_ => Err(NotBlocks)
+			},
+		)
+		lines = List.keep_oks(
+			series,
+			|s| match s {
+				Line(l) => Ok(Chart.color(l.role))
+				_ => Err(NotLine)
+			},
+		)
+		List.len(blocks) == 1 and !(List.is_empty(lines)) and List.all(lines, |c| blocks == [c])
+	},
+)
+
 # B, H and W turn a layer over only while its toggle shows; with blocks off
 # the heading still counts them and nothing is shaded
 expect {

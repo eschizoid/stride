@@ -534,10 +534,11 @@ Chart :: [].{
 		Marker({ x : F32, y0 : F32, y1 : F32 }),
 		# the crosshair on the day in focus
 		Cursor({ x : F32, y0 : F32, y1 : F32 }),
-		# the spans a detector found behind a trace: a worked block in the
-		# form colour at a_work, a rest in the neutral ink at a_rest, any
-		# other block, a warm-up or a cool-down, at a_block
-		Blocks({ spans : List({ box : Labels.Rect, kind : [Work, Rest, Other] }) }),
+		# the spans a detector found behind a trace of a sport: a work
+		# interval in the sport's colour at Theme.work_alpha, which makes
+		# every sport's block equally strong; any other block, a recovery,
+		# a warm-up or a cool-down, in the neutral ink at a_block
+		Blocks({ spans : List({ box : Labels.Rect, kind : [Work, Rest, Other] }), sport : Str }),
 		# another session drawn under the one shown, on the same scale:
 		# straight, in the neutral ink at the ghost opacity, never a colour
 		# of its own
@@ -624,7 +625,10 @@ Chart :: [].{
 			Reference(r) => Marks.ref(r.y, r.x0, r.x1, r.spans)
 			Marker(m) => Marks.marker_v(m.x, m.y0, m.y1)
 			Cursor(c) => Marks.cursor_v(c.x, c.y0, c.y1)
-			Blocks(b) => List.join(List.map(b.spans, |sp| Marks.shade(sp.box, block_color(sp.kind))))
+			Blocks(b) => {
+				work = Theme.work_block(color(Sport(b.sport)))
+				List.join(List.map(b.spans, |sp| Marks.shade(sp.box, block_color(sp.kind, work))))
+			}
 			Ghost(gh) => Marks.line(gh.pts, Color.with_alpha(color(Compare), Theme.a_ghost))
 			Beside(b) => Marks.beside_line(b.pts, color(b.role))
 			SideTicks(t) => List.join(List.map(t.ys, |y| Marks.block({ x: t.x, y: y - Theme.hair_w / 2.0, w: Theme.side_tick_w, h: Theme.hair_w }, color(t.role))))
@@ -638,11 +642,13 @@ Chart :: [].{
 			Trend(t) => Marks.trend(t.x, t.y, t.dir, color(trend_role(t.dir)))
 		}
 
-	block_color : [Work, Rest, Other] -> Color.Rgba
-	block_color = |kind|
+	# a block's colour: a work interval's, given, or the neutral ink at
+	# a_block for any other
+	block_color : [Work, Rest, Other], Color.Rgba -> Color.Rgba
+	block_color = |kind, work|
 		match kind {
-			Work => Color.with_alpha(color(Form), Theme.a_work)
-			Rest => Color.with_alpha(color(Compare), Theme.a_rest)
+			Work => work
+			Rest => Color.with_alpha(color(Compare), Theme.a_block)
 			Other => Color.with_alpha(color(Compare), Theme.a_block)
 		}
 
@@ -1220,14 +1226,21 @@ expect {
 expect near(Chart.quantile([3.0, 1.0, 2.0, 4.0], 0.5), 2.0) and near(Chart.quantile([3.0, 1.0, 2.0, 4.0], 1.0), 4.0) and Chart.quantile([5.0, 1.0], 0.0) == 1.0 and Chart.quantile([], 0.5) == 0.0
 
 # A level draws the projection's dash across its span in its role's
-# colour. Blocks shade a worked span in the form colour and every other
-# span in the neutral ink, and a ghost is the neutral ink at the ghost
-# opacity.
+# colour. Blocks shade a work interval in the session's sport colour at
+# its own work_alpha, a sport with no colour of its own in the grey, and
+# a recovery and every other span in the neutral ink at a_block; a work
+# interval never wears form's teal. A ghost is the neutral ink at the
+# ghost opacity.
 expect {
 	box = { x: 0.0, y: 0.0, w: 10.0, h: 40.0 }
 	pts = [{ x: 0.0, y: 50.0 }, { x: 10.0, y: 20.0 }]
+	plain = Marks.shade(box, Color.with_alpha(Theme.ink_faint, Theme.a_block))
+	work = |sport| (Chart.shapes([Blocks({ spans: [{ box, kind: Work }], sport })])) == Marks.shade(box, Theme.work_block(Theme.sport_color(sport)))
 	Chart.shapes([Level({ y: 40.0, x0: 10.0, x1: 200.0, role: Form })]) == Marks.dashed([{ x: 10.0, y: 40.0 }, { x: 200.0, y: 40.0 }], Theme.tsb_c)
-		and Chart.shapes([Blocks({ spans: [{ box, kind: Work }, { box, kind: Rest }, { box, kind: Other }] })]) == List.join([Marks.shade(box, Color.with_alpha(Theme.tsb_c, Theme.a_work)), Marks.shade(box, Color.with_alpha(Theme.ink_faint, Theme.a_rest)), Marks.shade(box, Color.with_alpha(Theme.ink_faint, Theme.a_block))])
+		and Chart.shapes([Blocks({ spans: [{ box, kind: Work }, { box, kind: Rest }, { box, kind: Other }], sport: "Ride" })]) == List.join([Marks.shade(box, Theme.work_block(Theme.sport_color("Ride"))), plain, plain])
+		and List.all(["Ride", "Run", "Rowing", "Swim", "Walk", "WeightTraining", "Yoga", "Crossfit"], work)
+		and Chart.shapes([Blocks({ spans: [{ box, kind: Work }], sport: "Crossfit" })]) == Marks.shade(box, Theme.work_block(Theme.other_c))
+		and List.all(["Ride", "Run", "Swim", "Crossfit"], |s| Chart.shapes([Blocks({ spans: [{ box, kind: Work }], sport: s })]) != Marks.shade(box, Theme.work_block(Theme.tsb_c)))
 		and Chart.shapes([Ghost({ pts: pts })]) == Marks.line(pts, Color.with_alpha(Theme.ink_faint, Theme.a_ghost))
 }
 

@@ -1123,7 +1123,7 @@ Trace :: [].{
 				}
 			live = List.map(live_pieces(model, g), |pts| Line({ pts, role: line_role(model.trace.unit, sel_sport(model)), how: Straight }))
 			hr = if (hr_drawn(model)) hr_series(model, g) else if (wbal_drawn(model)) wbal_series(model, g) else []
-			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans })] else []
+			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans, sport: sel_sport(model) })] else []
 			key = List.map(keys(model, measure), |k| if (k.dot) Dots({ pts: [key_dot_c(k)], size: Event, role: k.role }) else Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
 			List.join([blocks, grid, ghost, live, hr, key])
 		}

@@ -2947,8 +2947,10 @@ makes a test due.
 ## Session trace view (TAB)
 
 The third screen: one session drawn as its measured trace, with the detector's
-blocks shaded behind it when the detector found any — work in the accent,
-recovery and warm-up/cool-down in grey. The picker offers the last 120 sessions
+blocks shaded behind it when the detector found any: a work interval in the
+session's sport colour, faded so every sport's block is equally strong
+(`Theme.work_alpha`), and a recovery, a warm-up and a cool-down in the same
+faint grey. The picker offers the last 120 sessions
 carrying a stream this window can plot, whatever their sport; the plotted
 channel is chosen per session by what the stream actually holds, watts where a
 power meter recorded them and heart rate otherwise, and the y axis names its
