@@ -428,9 +428,11 @@ Schema :: [].{
 	# global ceilings, 0 where absent; `override_sports` lists, comma
 	# separated and sorted, the sports a per-sport key (hr_z<n>_max_<sport>)
 	# names, lowercase keys only, since analyze reads a sport's zones through
-	# Intensity.hr_zone_key, which lowercases the sport. The intensity split
-	# below reads `zones_set`, and the window's legend reads the whole row,
-	# so the two agree on whether zones exist.
+	# Intensity.hr_zone_key, which lowercases the sport; `age` is the
+	# configured age when it is a whole number, 0 when it is unset or not
+	# one, which core ZoneSource reads the age formula's zones by. The
+	# intensity split below reads `zones_set`, and the window's legend reads
+	# the whole row, so the two agree on whether zones exist.
 	hr_zone_config_drop =
 		\\DROP VIEW IF EXISTS hr_zone_config
 	hr_zone_config =
@@ -440,7 +442,38 @@ Schema :: [].{
 		\\       COALESCE((SELECT CAST(c.value AS REAL) FROM config c WHERE c.key = 'hr_z2_max'), 0.0) AS z2_max,
 		\\       COALESCE((SELECT CAST(c.value AS REAL) FROM config c WHERE c.key = 'hr_z3_max'), 0.0) AS z3_max,
 		\\       COALESCE((SELECT CAST(c.value AS REAL) FROM config c WHERE c.key = 'hr_z4_max'), 0.0) AS z4_max,
-		\\       COALESCE((SELECT group_concat(s, ',') FROM (SELECT DISTINCT substr(CAST(c.key AS TEXT), 11) AS s FROM config c WHERE c.key GLOB 'hr_z[1-4]_max_?*' AND CAST(c.key AS TEXT) = lower(CAST(c.key AS TEXT)) ORDER BY s)), '') AS override_sports
+		\\       COALESCE((SELECT group_concat(s, ',') FROM (SELECT DISTINCT substr(CAST(c.key AS TEXT), 11) AS s FROM config c WHERE c.key GLOB 'hr_z[1-4]_max_?*' AND CAST(c.key AS TEXT) = lower(CAST(c.key AS TEXT)) ORDER BY s)), '') AS override_sports,
+		\\       COALESCE((SELECT CASE WHEN x.t GLOB '[0-9]*' AND x.t NOT GLOB '*[^0-9]*' THEN CAST(x.t AS INTEGER)
+		\\                             WHEN x.t GLOB '-[0-9]*' AND substr(x.t, 2) NOT GLOB '*[^0-9]*' THEN CAST(x.t AS INTEGER)
+		\\                             ELSE 0 END
+		\\                 FROM (SELECT trim(CAST(c.value AS TEXT)) AS t FROM config c WHERE c.key = 'age') x), 0) AS age
+
+	# one row per per-sport zone key analyze reads (hr_z<n>_max_<sport>):
+	# `zone` is the zone it caps, 1 to 4, `sport` the lowercased sport type
+	# it names and `ceiling` its value to the beat. Only lowercase keys with
+	# a positive value count, the keys Intensity.hr_zone_key builds and
+	# analyze takes over the global ceiling. Core ZoneSource.bounds_for reads
+	# a sport's zones from these rows and hr_zone_config's global ceilings.
+	hr_zone_overrides_drop =
+		\\DROP VIEW IF EXISTS hr_zone_overrides
+	hr_zone_overrides =
+		\\CREATE VIEW hr_zone_overrides AS
+		\\SELECT CAST(substr(CAST(c.key AS TEXT), 5, 1) AS INTEGER) AS zone,
+		\\       CAST(substr(CAST(c.key AS TEXT), 11) AS TEXT) AS sport,
+		\\       CAST(ROUND(CAST(c.value AS REAL)) AS INTEGER) AS ceiling
+		\\FROM config c
+		\\WHERE c.key GLOB 'hr_z[1-4]_max_?*' AND CAST(c.key AS TEXT) = lower(CAST(c.key AS TEXT)) AND CAST(c.value AS REAL) > 0
+
+	# one row per marked 30-minute test (kind tt30): the threshold heart rate
+	# it measured, to the beat. Zones whose ceilings are the ones such a
+	# threshold gives rest on a test, not on an estimate (core ZoneSource.of).
+	hr_zone_tests_drop =
+		\\DROP VIEW IF EXISTS hr_zone_tests
+	hr_zone_tests =
+		\\CREATE VIEW hr_zone_tests AS
+		\\SELECT tt.activity_id AS activity_id, CAST(ROUND(CAST(tt.value AS REAL)) AS INTEGER) AS threshold_hr
+		\\FROM threshold_tests tt
+		\\WHERE tt.kind = 'tt30'
 
 	# one row per activity: its day, seconds by HR zone, and seconds by
 	# intensity class. The classes come from heart-rate zones first (easy
@@ -520,6 +553,20 @@ Schema :: [].{
 		\\    CROSS JOIN hr_zone_config hz
 		\\  ) s
 		\\) k
+
+	# one row per polarized session activity_intensity split by heart rate,
+	# with its day and sport type: the sessions whose zones decide whether a
+	# span's easy/moderate boundary is an estimate (core ZoneSource.estimate,
+	# sport by sport). A session with no sport type names none. Each reader
+	# takes the distinct sport types of its own span by `day`.
+	hr_split_sessions_drop =
+		\\DROP VIEW IF EXISTS hr_split_sessions
+	hr_split_sessions =
+		\\CREATE VIEW hr_split_sessions AS
+		\\SELECT ai.activity_id AS activity_id, ai.day AS day, CAST(a.sport_type AS TEXT) AS sport_type
+		\\FROM activity_intensity ai
+		\\JOIN activities a ON a.id = ai.activity_id
+		\\WHERE ai.split_by = 'hr' AND ai.polarized = 1 AND COALESCE(a.sport_type, '') <> ''
 
 	# a session's average heart rate as every surface scores and shows it:
 	# the in-band mean of its HR stream when analyze could take one

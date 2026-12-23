@@ -108,15 +108,17 @@ DbWeeks :: [].{
 				}
 		}
 
-	# What ZoneSource.estimate reads beside the global ceilings: each
-	# per-sport key's zone, sport and ceiling; the sport types of the
-	# polarized sessions the activity_intensity view split by heart rate in
-	# the twelve weeks; every tt30 test's threshold heart rate, to the beat;
-	# and the configured age, 0 when none is set or it cannot be read. A
-	# read that fails names no sport, so it estimates nothing.
+	# What ZoneSource.estimate reads beside the global ceilings, off the
+	# views the engine's summary reads them from too: each per-sport key's
+	# zone, sport and ceiling (hr_zone_overrides); the sport types of the
+	# sessions split by heart rate in the twelve weeks (hr_split_sessions);
+	# every tt30 test's threshold heart rate, to the beat (hr_zone_tests);
+	# and the configured age (hr_zone_config), 0 when none is set or it
+	# cannot be read. A read that fails names no sport, so it estimates
+	# nothing.
 	load_zone_estimate! : Sqlite.Database, List(I64) => ZoneSource.Estimate
 	load_zone_estimate! = |db, global| {
-		overrides = match db.query!("SELECT CAST(substr(CAST(key AS TEXT), 5, 1) AS INTEGER) AS n, CAST(substr(CAST(key AS TEXT), 11) AS TEXT) AS sport, CAST(ROUND(CAST(value AS REAL)) AS INTEGER) AS v FROM config WHERE key GLOB 'hr_z[1-4]_max_?*' AND CAST(key AS TEXT) = lower(CAST(key AS TEXT)) AND CAST(value AS REAL) > 0", []) {
+		overrides = match db.query!("SELECT CAST(zone AS INTEGER) AS n, CAST(sport AS TEXT) AS sport, CAST(ceiling AS INTEGER) AS v FROM hr_zone_overrides", []) {
 			Ok(rows) =>
 				List.keep_oks(
 					rows,
@@ -129,18 +131,18 @@ DbWeeks :: [].{
 				)
 			Err(_) => []
 		}
-		sports = match db.query!("SELECT DISTINCT CAST(a.sport_type AS TEXT) AS s FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id WHERE ai.day >= (SELECT date(mon, '-77 days') FROM week_bounds) AND ai.split_by = 'hr' AND ai.polarized = 1 AND COALESCE(a.sport_type, '') <> '' ORDER BY s", []) {
+		sports = match db.query!("SELECT DISTINCT CAST(sport_type AS TEXT) AS s FROM hr_split_sessions WHERE day >= (SELECT date(mon, '-77 days') FROM week_bounds) ORDER BY s", []) {
 			Ok(rows) => List.keep_oks(rows, |r| r.str("s"))
 			Err(_) => []
 		}
-		lthr = match db.query!("SELECT CAST(ROUND(value) AS INTEGER) AS v FROM threshold_tests WHERE kind = 'tt30'", []) {
+		lthr = match db.query!("SELECT CAST(threshold_hr AS INTEGER) AS v FROM hr_zone_tests", []) {
 			Ok(rows) => List.keep_oks(rows, |r| r.i64("v"))
 			Err(_) => []
 		}
-		age = match db.query!("SELECT CAST(value AS TEXT) AS v FROM config WHERE key = 'age'", []) {
+		age = match db.query!("SELECT CAST(age AS INTEGER) AS v FROM hr_zone_config", []) {
 			Ok(rows) =>
 				match List.first(rows) {
-					Ok(r) => I64.from_str(Str.trim(r.str("v") ?? "")) ?? 0
+					Ok(r) => r.i64("v") ?? 0
 					Err(_) => 0
 				}
 			Err(_) => 0

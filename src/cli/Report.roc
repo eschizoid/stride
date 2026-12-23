@@ -702,31 +702,8 @@ Report :: [].{
 				else Same,
 		)
 		drifts = held_drifts!(path, List.map(readings, |s| s.row), [])?
-		zc = Sql.query!({
-			path: Path.utf8(path),
-			query: "SELECT zones_set, CAST(z1_max AS REAL) AS z1, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(z4_max AS REAL) AS z4 FROM hr_zone_config",
-			bindings: [],
-			row: |cols| |stmt| {
-				set = Sql.i64("zones_set")(cols)(stmt)?
-				z1 = Sql.f64("z1")(cols)(stmt)?
-				z2 = Sql.f64("z2")(cols)(stmt)?
-				z3 = Sql.f64("z3")(cols)(stmt)?
-				z4 = Sql.f64("z4")(cols)(stmt)?
-				Ok({ set, bounds: List.map([z1, z2, z3, z4], |z| (z.round_to_i64_try()).ok_or(0)) })
-			},
-		})?
-		bounds = if (zc.set == 1) zc.bounds else []
-		lthr = Sql.query_many!({
-			path: Path.utf8(path),
-			query: "SELECT CAST(value AS REAL) AS v FROM threshold_tests WHERE kind = 'tt30'",
-			bindings: [],
-			rows: Sql.f64("v"),
-		})?
-		age =
-			match Db.config_opt!(path, "age")? {
-				Found(v) => (Dates.arg_i64(Str.trim(v))) ?? 0
-				NotFound => 0
-			}
+		zi = zone_inputs!(path)?
+		bounds = if (zi.set) zi.global else []
 		maxima = Sql.query_many!({
 			path: Path.utf8(path),
 			query: "SELECT CAST(max_hr AS REAL) AS m FROM activities WHERE max_hr IS NOT NULL AND start_local >= :cutoff",
@@ -789,27 +766,26 @@ Report :: [].{
 				Ok({ sport, sessions, with_hr, with_output, with_both })
 			},
 		})?
-		basis = Health.zone_basis(bounds, { lthr: List.map(lthr, |v| (v.round_to_i64_try()).ok_or(0)), age })
+		basis = Health.zone_basis(bounds, { lthr: zi.lthr, age: zi.age })
 		Ok({
 			efficiency: Health.efficiency_marker(Health.efficiency(steady, today), census),
 			durability: Health.durability_marker(Health.durability(drifts), census),
-			zone_check: Health.zone_check({ bounds, basis, maxima, sessions_in_z4: in_z4, age }),
+			zone_check: Health.zone_check({ bounds, basis, maxima, sessions_in_z4: in_z4, age: zi.age }),
 			work_share: Health.work_share(work_sessions, today),
 		})
 	}
 
 	# Where the zones that split each session by heart rate since `cutoff`
 	# came from, sport by sport, as analyze split them (core ZoneSource): the
-	# global ceilings, each sport's own keys where set, the tt30 tests'
-	# threshold heart rates and the configured age; only polarized sessions
-	# the activity_intensity view split by heart rate name a sport, so a
-	# window with no heart-rate split estimates nothing.
+	# inputs zone_inputs! reads, and the sport types of the sessions the
+	# hr_split_sessions view holds, so a window with no heart-rate split
+	# estimates nothing.
 	zone_estimate! : Str, Str => Try(ZoneSource.Estimate, _)
 	zone_estimate! = |path, cutoff| {
 		z = zone_inputs!(path)?
 		sports = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT DISTINCT CAST(a.sport_type AS TEXT) AS s FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id WHERE ai.day >= :cutoff AND ai.split_by = 'hr' AND ai.polarized = 1 AND COALESCE(a.sport_type, '') <> '' ORDER BY s",
+			query: "SELECT DISTINCT CAST(sport_type AS TEXT) AS s FROM hr_split_sessions WHERE day >= :cutoff ORDER BY s",
 			bindings: [{ name: ":cutoff", value: String(cutoff) }],
 			rows: Sql.str("s"),
 		})?
@@ -828,14 +804,16 @@ Report :: [].{
 		Ok(if (z.set) ZoneSource.estimate_words(ZoneSource.of(ZoneSource.bounds_for(z.global, z.overrides, sport), { lthr: z.lthr, age: z.age })) else "")
 	}
 
-	# The inputs core ZoneSource reads the zones' source from: whether the
-	# global ceilings are set, the ceilings, each sport's own keys, the tt30
-	# tests' threshold heart rates and the configured age.
+	# The inputs core ZoneSource reads the zones' source from, off the views
+	# the window reads them from too: whether the global ceilings are set,
+	# the ceilings to the beat and the configured age (hr_zone_config), each
+	# sport's own keys (hr_zone_overrides) and the tt30 tests' threshold
+	# heart rates (hr_zone_tests).
 	zone_inputs! : Str => Try({ set : Bool, global : List(I64), overrides : List(ZoneSource.Override), lthr : List(I64), age : I64 }, _)
 	zone_inputs! = |path| {
 		global = Sql.query!({
 			path: Path.utf8(path),
-			query: "SELECT zones_set, CAST(z1_max AS REAL) AS z1, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(z4_max AS REAL) AS z4 FROM hr_zone_config",
+			query: "SELECT zones_set, CAST(z1_max AS REAL) AS z1, CAST(z2_max AS REAL) AS z2, CAST(z3_max AS REAL) AS z3, CAST(z4_max AS REAL) AS z4, CAST(age AS INTEGER) AS age FROM hr_zone_config",
 			bindings: [],
 			row: |cols| |stmt| {
 				set = Sql.i64("zones_set")(cols)(stmt)?
@@ -843,12 +821,13 @@ Report :: [].{
 				z2 = Sql.f64("z2")(cols)(stmt)?
 				z3 = Sql.f64("z3")(cols)(stmt)?
 				z4 = Sql.f64("z4")(cols)(stmt)?
-				Ok({ set, bounds: List.map([z1, z2, z3, z4], |z| (z.round_to_i64_try()).ok_or(0)) })
+				age = Sql.i64("age")(cols)(stmt)?
+				Ok({ set, bounds: List.map([z1, z2, z3, z4], |z| (z.round_to_i64_try()).ok_or(0)), age })
 			},
 		})?
 		overrides = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT CAST(substr(CAST(key AS TEXT), 5, 1) AS INTEGER) AS n, CAST(substr(CAST(key AS TEXT), 11) AS TEXT) AS sport, CAST(ROUND(CAST(value AS REAL)) AS INTEGER) AS v FROM config WHERE key GLOB 'hr_z[1-4]_max_?*' AND CAST(key AS TEXT) = lower(CAST(key AS TEXT)) AND CAST(value AS REAL) > 0",
+			query: "SELECT CAST(zone AS INTEGER) AS n, CAST(sport AS TEXT) AS sport, CAST(ceiling AS INTEGER) AS v FROM hr_zone_overrides",
 			bindings: [],
 			rows: |cols| |stmt| {
 				n = Sql.i64("n")(cols)(stmt)?
@@ -859,16 +838,11 @@ Report :: [].{
 		})?
 		lthr = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT CAST(ROUND(CAST(value AS REAL)) AS INTEGER) AS v FROM threshold_tests WHERE kind = 'tt30'",
+			query: "SELECT CAST(threshold_hr AS INTEGER) AS v FROM hr_zone_tests",
 			bindings: [],
 			rows: Sql.i64("v"),
 		})?
-		age =
-			match Db.config_opt!(path, "age")? {
-				Found(v) => (Dates.arg_i64(Str.trim(v))) ?? 0
-				NotFound => 0
-			}
-		Ok({ set: global.set == 1, global: global.bounds, overrides, lthr, age })
+		Ok({ set: global.set == 1, global: global.bounds, overrides, lthr, age: global.age })
 	}
 
 	# Each session's drift and output change as the durability marker reads

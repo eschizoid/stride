@@ -713,7 +713,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 79
+	schema_version = 80
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -1086,12 +1086,22 @@ Db :: [].{
 		# which reads whether they are set
 		Sql.execute!({ path: Path.utf8(path), query: Schema.hr_zone_config_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.hr_zone_config, bindings: [] })?
+		# v80: the per-sport zone keys and the tested threshold heart rates,
+		# which the engine and the window read a zone estimate's source from
+		Sql.execute!({ path: Path.utf8(path), query: Schema.hr_zone_overrides_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.hr_zone_overrides, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.hr_zone_tests_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.hr_zone_tests, bindings: [] })?
 		# v30: the per-activity intensity classification, shared with the viz;
 		# v40 added its `polarized` column, which every share reader selects;
 		# v59 made heart-rate zones its first source and added `split_by` and
 		# `hard_session`
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_intensity_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_intensity, bindings: [] })?
+		# v80: the sessions split by heart rate, AFTER activity_intensity, which
+		# it reads
+		Sql.execute!({ path: Path.utf8(path), query: Schema.hr_split_sessions_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.hr_split_sessions, bindings: [] })?
 		# v53: the scored average heart rate, read by the CLI's session screens
 		# and the window's day detail alike
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_hr_drop, bindings: [] })?

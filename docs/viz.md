@@ -363,6 +363,10 @@ easy/moderate boundary is an estimate and what the zones came from: `The
 easy/moderate boundary is estimated: your zones come from an age formula,
 not a test.`, or, when some sports' zones were set otherwise, `... is
 estimated for running and swimming: their zones come from ...`.
+The window reads those inputs off the views `stride summary` reads them
+from: `hr_zone_overrides` for each sport's own keys, `hr_zone_tests` for
+the tested threshold heart rates, `hr_split_sessions` for the sports heart
+rate split, and the age on `hr_zone_config`.
 While a week is in focus, that week's header line stands in the headline's
 place.
 
