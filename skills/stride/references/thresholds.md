@@ -87,6 +87,16 @@ row on the water or an indoor ride, whose speed sets no pace), `test_needs_power
 `test_needs_hr`, `test_needs_distance`, `test_distance_not_covered` (a stream with no 400 m and separate 200 m between rests, as in a yards pool), `test_implausible`, `zones_need_lthr`,
 `bad_test_kind`.
 
+**A rower's test is `ftp20`.** Suggest an all-out 20 minutes on the erg, or a 6,000 m
+row that lasts at least 20 minutes, then `stride test <id> ftp20 --json`. It reads the
+row's power stream, so the erg's monitor must record power. A row under 20 minutes is
+refused with `test_needs_power`, and a test rowed on the water sets only the rows on the
+water. Tell the rower that the 0.95 factor comes from cycling and that no rowing study
+was found behind it. If a rower offers a 2,000 m result, say it does not set a
+threshold by itself: published studies put rowing threshold power anywhere from about
+0.6 to 0.93 of 2,000 m power, so no single factor is honest. Their 2,000 m still counts
+in their power curve.
+
 **Settings.** Every curve, best, efficiency and durability reading is keyed by (sport,
 setting): a ride outdoor or indoor, a run outdoor or on a treadmill (a VirtualRun is a
 treadmill run), a row on an erg or on the water, a swim in a pool or in open water. Name

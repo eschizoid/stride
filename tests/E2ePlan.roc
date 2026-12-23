@@ -895,7 +895,24 @@ E2ePlan :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("...and analyze scores the run against it", Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(threshold_pace_used * 1000) AS INTEGER) FROM activity_metrics WHERE activity_id = 9903;")) == "4700")?
 		check!("the run pace curve carries it", strjq!(ctx, ["pace-curve", "90", "Run"], ".data | [.test_known, .test_kind] | map(tostring) | join(\",\")") == "true,5k")?
-		_ = sql!(ctx.db, "DELETE FROM threshold_tests WHERE activity_id IN (9901,9902,9903); DELETE FROM config WHERE key GLOB 'hr_z[1-4]_max_*ride'; DELETE FROM activity_segments WHERE activity_id IN (9901,9902,9903); DELETE FROM activity_metrics WHERE activity_id IN (9901,9902,9903); DELETE FROM streams WHERE activity_id IN (9901,9902,9903); DELETE FROM activities WHERE id IN (9901,9902,9903);")
+		# a rower's threshold test is ftp20 on an erg row: a 6,000 m in 1300 s at
+		# 275 W, the Concept2 watts of its pace, holds a 20-minute best and sets the
+		# rowing FTP at 95% of it, the FTP its row is then scored against; an erg
+		# with no known scale scores a row with distance on the Concept2 watts its
+		# pace restates (ADR 0003); a 6,000 m in 1150 s holds no 20 minutes of power
+		row = |n, w| {
+			d = Iter.fold((0.I64..<n).iter(), [], |acc, t| List.append(acc, I64.to_str(t * 6000 // (n - 1))))
+			"{\"time\":{\"data\":[${Str.join_with(secs(n), ",")}]},\"distance\":{\"data\":[${Str.join_with(d, ",")}]},\"watts\":{\"data\":[${Str.join_with(same(n, w), ",")}]}}"
+		}
+		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,trainer) VALUES (9904,'6k erg','Rowing','${ctx.d1}T09:00:00Z',1300,6000,1),(9905,'fast 6k erg','Rowing','${ctx.d1}T10:00:00Z',1150,6000,1);")
+		_ = sql!(ctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (9904, '${row(1300, "275")}'), (9905, '${row(1150, "300")}');")
+		rowed = strjq!(ctx, ["test", "9904", "ftp20"], "[.data.sport, .data.signal, (.data.value | round), .data.unit] | map(tostring) | join(\",\")")
+		check!("an ftp20 test on a 6,000 m erg row of over 20 minutes sets a power threshold of 95% of its best 20 minutes (got ${rowed})", rowed == "Rowing,power,261,W")?
+		_ = stride!(ctx.bin, ctx.home, ["analyze"])
+		check!("...and analyze scores the row against it, on the Concept2 watts its pace restates", Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(ftp_used) AS INTEGER) || ',' || load_model FROM activity_metrics WHERE activity_id = 9904;")) == "261,erg_pace")?
+		check!("...which the rowing power curve carries", strjq!(ctx, ["power-curve", "90", "Rowing"], ".data | [.test_known, (.test_value | round), .test_kind] | map(tostring) | join(\",\")") == "true,261,ftp20")?
+		check!("a 6,000 m erg row of under 20 minutes is refused, naming the missing 20 minutes of power", strjq!(ctx, ["test", "9905", "ftp20"], ".error.code") == "test_needs_power")?
+		_ = sql!(ctx.db, "DELETE FROM threshold_tests WHERE activity_id IN (9901,9902,9903,9904,9905); DELETE FROM config WHERE key GLOB 'hr_z[1-4]_max_*ride'; DELETE FROM activity_segments WHERE activity_id IN (9901,9902,9903,9904,9905); DELETE FROM activity_metrics WHERE activity_id IN (9901,9902,9903,9904,9905); DELETE FROM streams WHERE activity_id IN (9901,9902,9903,9904,9905); DELETE FROM activities WHERE id IN (9901,9902,9903,9904,9905);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		Ok({})
 	}
