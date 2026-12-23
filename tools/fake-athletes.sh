@@ -2735,10 +2735,11 @@ $paced"
     rungs="$(jq -r '[.data.rung_ratios.families[] | "\(.family) \(.sessions): " + ([.rungs[] | "\(.rung) \(.sessions) \(if .known then (.ratio * 100 | round / 100 | tostring) else .reason_code end)"] | join(", "))] | join("; ")' "$fx/doctor.json")"
     [ "$rungs" = "Ride 58: heart_rate 58 1.22, relative_effort 58 1.4, rating 20 1.11; Run 58: heart_rate 58 1.01, relative_effort 58 1.16, rating 19 0.92" ] || fail "doctor does not read each signal's load against power or pace on the sessions carrying both as its sessions give it (family sessions: signal sessions ratio: $rungs)"
   fi
-  # Every shape: the four-week average, fitness at the end of each Monday
-  # week less fitness 28 days before, over four, computed here over every
-  # week of the history. The weekly_ramp view's ramp_4wk holds that figure
-  # for each week it shows, and holds NULL, unjudged, exactly where the
+  # Every shape this build analyzed (the older release behind nopower has a
+  # weekly_ramp with no ramp_4wk): the four-week average, fitness at the end
+  # of each Monday week less fitness 28 days before, over four, computed
+  # here over every week of the history. The view's ramp_4wk holds that
+  # figure for each week it shows, and holds NULL, unjudged, exactly where the
   # history has no day 28 days before the week's end, so no week is judged
   # whose four weeks begin before the history. A week whose average passes
   # 7 a week (core Load.fast_build_limit), at the tenth it prints, is a
@@ -2746,15 +2747,17 @@ $paced"
   # and rich no week is.
   fourwk="WITH wk AS (SELECT CAST(ROUND((julianday((SELECT mon FROM week_bounds)) - julianday(date(day, '-6 days', 'weekday 1'))) / 7) AS INTEGER) AS w, date(day, '-6 days', 'weekday 1') AS mon, MAX(day) AS last FROM daily_load GROUP BY 1, 2),
     r AS (SELECT a.w, a.mon, da.ctl - pb.ctl AS ramp, (da.ctl - p4.ctl) / 4.0 AS four, da.ctl AS ctl FROM wk a JOIN daily_load da ON da.day = a.last LEFT JOIN wk b ON b.w = a.w + 1 LEFT JOIN daily_load pb ON pb.day = b.last LEFT JOIN daily_load p4 ON p4.day = date(a.last, '-28 days'))"
-  fours="$(sqlite3 "$db" "$fourwk SELECT COALESCE((SELECT group_concat(w, ',') FROM (SELECT w FROM r WHERE CAST(ROUND(four * 10) AS INTEGER) > 70 ORDER BY w DESC)), '') || '|'
-    || (SELECT COUNT(*) FROM weekly_ramp v LEFT JOIN r ON r.mon = v.wk WHERE NOT ((v.ramp_4wk IS NULL AND r.four IS NULL) OR ABS(v.ramp_4wk - r.four) < 0.001)) || '|'
-    || (SELECT COUNT(*) FROM weekly_ramp v WHERE v.ramp_4wk IS NOT NULL AND date(v.wk, '+6 days', '-28 days') < (SELECT MIN(day) FROM daily_load)) || '|'
-    || (SELECT COUNT(*) FROM weekly_ramp WHERE ramp_4wk IS NOT NULL)")" || fail "the four-week check's SQL failed"
-  flagged="${fours%%|*}" rest="${fours#*|}"
-  [ "$rest" = "0|0|${rest##*|}" ] || fail "the weekly_ramp view's four-week average is not the one computed over its history, or judges a week whose four weeks begin before it (weeks that disagree, judged before history, judged: $rest)"
-  case "$s" in
-    ramp-low|beginner|lifter|midblock|gaps|rich) [ -z "$flagged" ] || fail "a week reads as a fast build (weeks back from the current one: $flagged)" ;;
-  esac
+  if [ "$s" != nopower ]; then
+    fours="$(sqlite3 "$db" "$fourwk SELECT COALESCE((SELECT group_concat(w, ',') FROM (SELECT w FROM r WHERE CAST(ROUND(four * 10) AS INTEGER) > 70 ORDER BY w DESC)), '') || '|'
+      || (SELECT COUNT(*) FROM weekly_ramp v LEFT JOIN r ON r.mon = v.wk WHERE NOT ((v.ramp_4wk IS NULL AND r.four IS NULL) OR ABS(v.ramp_4wk - r.four) < 0.001)) || '|'
+      || (SELECT COUNT(*) FROM weekly_ramp v WHERE v.ramp_4wk IS NOT NULL AND date(v.wk, '+6 days', '-28 days') < (SELECT MIN(day) FROM daily_load)) || '|'
+      || (SELECT COUNT(*) FROM weekly_ramp WHERE ramp_4wk IS NOT NULL)")" || fail "the four-week check's SQL failed"
+    flagged="${fours%%|*}" rest="${fours#*|}"
+    [ "$rest" = "0|0|${rest##*|}" ] || fail "the weekly_ramp view's four-week average is not the one computed over its history, or judges a week whose four weeks begin before it (weeks that disagree, judged before history, judged: $rest)"
+    case "$s" in
+      ramp-low|beginner|lifter|midblock|gaps|rich) [ -z "$flagged" ] || fail "a week reads as a fast build (weeks back from the current one: $flagged)" ;;
+    esac
+  fi
   # ramp-low and ramp-high: the weekly ramp, fitness at the end of a week
   # less fitness at the end of the week before, the view's ramp, and the
   # four-week average above. The high rider's spike week gains more than
