@@ -1,10 +1,13 @@
 name: build
 
-# every push, every branch, and every PR
+# Every PR, and every commit on main. A branch is tested through its PR, on the
+# merge with main that would land, so a push to it starts no second run.
 on:
   push:
+    branches: [main]
   pull_request:
-  # lets someone start a fresh run by hand, without pushing an empty commit
+  # starts a run by hand: a fresh one without an empty commit, or one for a
+  # branch that has no PR yet
   workflow_dispatch:
 
 # A branch keeps one run per ref, so a new push cancels the older run instead of

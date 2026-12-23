@@ -141,7 +141,7 @@ request rather than a release.
 
 ## Workflows
 
-`.github/workflows/build.yml` runs on every push and pull request; `release-please.yml`
+`.github/workflows/build.yml` runs on every pull request and every commit on `main`; `release-please.yml`
 keeps the release PR and, when it merges, tags the release and runs the build and upload
 jobs; `manual-release.yml` re-cuts a release on dispatch; `verify-arm64.yml` re-checks
 the linux-arm64 build on dispatch. release-please needs the repository setting that lets
