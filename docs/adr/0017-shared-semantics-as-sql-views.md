@@ -131,7 +131,7 @@ wrong.
 The driver cannot move. A package module may write `import pf.Sqlite`, but
 calling into it fails at the first use.
 
-```
+```text
 Nothing is named query! in this scope.
 ```
 

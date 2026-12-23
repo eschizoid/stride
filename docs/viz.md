@@ -577,7 +577,7 @@ Mar 2026 - row 20 minutes hard to update it`, unbroken for a pace, and for
 a swim the hard 400 m and faster 200 m its critical swim speed is read
 from). A threshold measured in fewer than two
 months is one line of text instead, `measured once: 77 W in May 2025` or
-`not set - ` followed by the engine's reason the sport has no threshold today and what sets one (the `ftp_reason` and `ftp_next`, or `threshold_reason` and `threshold_next`, of the page's `stride power-curve 60` or `stride pace-curve 60` answer), or `not measured yet` with what would measure one when the engine gave no reason; a sport with no threshold
+`not set -` followed by the engine's reason the sport has no threshold today and what sets one (the `ftp_reason` and `ftp_next`, or `threshold_reason` and `threshold_next`, of the page's `stride power-curve 60` or `stride pace-curve 60` answer), or `not measured yet` with what would measure one when the engine gave no reason; a sport with no threshold
 at all, strength, walking, hiking or yoga, says so and suggests no test, and strength's monthly tonnage is the
 lifts tab's. The third is the sport's moving hours each month as bars,
 on a scale from zero marked at round steps of hours (1, 2, 5, 10, 20 and
@@ -1057,7 +1057,7 @@ The coach panel (#821) puts the athlete's own Claude Code, Codex or Antigravity 
 the views, on a terminal that `stride-term` holds (`term/`, ADR 0027). It is
 built behind one setting, off by default:
 
-```
+```sh
 stride config set coach_panel on     # off, or `stride config unset coach_panel`, turns it off
 ```
 
@@ -1321,7 +1321,7 @@ panel on a stopped terminal starts a new helper, reading `coach_agent` and
 
 The terminal runs the coach the athlete chose (`src/viz/Agent.roc`):
 
-```
+```sh
 stride config set coach_agent claude   # Claude Code; codex for Codex, agy for Antigravity, shell for the system shell
 stride config unset coach_agent        # whichever agent the window finds
 ```
@@ -1578,7 +1578,7 @@ start by hand in `~/.stride/coach` itself, since each agent finds the
 folder's most recent conversation and not the panel's. To start every
 coach fresh instead:
 
-```
+```sh
 stride config set coach_resume off     # each start begins a new conversation
 stride config unset coach_resume       # resume again (the default)
 ```
@@ -1691,7 +1691,7 @@ expect under `bus_period_ms` holds that sum inside a second.
 
 ## Running it
 
-```
+```sh
 just viz          # opens the window
 just viz-check    # type-check only, no window
 just viz-test     # the window's pure expects, the label gate among them
@@ -1753,7 +1753,7 @@ Open Anyway lets it start (on macOS 14 and earlier, Control-click the app
 and choose Open), or the flag can be cleared once, pointing at wherever
 you put it:
 
-```
+```sh
 xattr -dr com.apple.quarantine "/Applications/Stride.app"
 ```
 
@@ -1773,7 +1773,7 @@ fonts, the images, a `stride-app` launcher that widens PATH and seeds the
 images, a desktop entry (`stride.desktop`), the menu icon
 (`stride.png`, 256 px) and `install.sh`.
 
-```
+```sh
 tar xzf stride-app-linux-x86_64.tar.gz
 ./stride-app/install.sh
 ```
@@ -2964,7 +2964,7 @@ engine's 90 days. The bands are core Fit's, the rule the engine refuses a fit by
   the last 90 days were all-out efforts. A 3-minute and a 12-minute all-out
   effort in one ride would set it.`, the effort named for the curve's sport;
   a walk's or a hike's pace curve, whose speed never scores, asks for none;
-- no threshold, by the engine's own answer: `No FTP yet - ` followed by
+- no threshold, by the engine's own answer: `No FTP yet -` followed by
   the engine's reason and what sets one (`ftp_reason` and `ftp_next`, or
   `threshold_reason` and `threshold_next`), for example `best 20 minutes 96 W,
   with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them`; an

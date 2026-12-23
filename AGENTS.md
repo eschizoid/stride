@@ -70,8 +70,9 @@ just fmt       # roc fmt over src/ and tests/
   basic-webserver 0.22 for the e2e harness in `tests/`, roc-ray for the window, builtin
   JSON. Every recipe that runs roc first runs `tools/roc-version-check.sh`, which names
   the fix when the PATH's `roc` is not the pin; `ROC=` and `ROC_VIZ=` name an explicit one.
-- **Prerequisites:** `just`, `jq`, `sqlite3`, `gh`, the pinned Roc, and for `term/` the
-  Zig release `term/build.zig.zon` pins.
+- **Prerequisites:** `just`, `jq`, `sqlite3`, `gh`, the pinned Roc, for `term/` the
+  Zig release `term/build.zig.zon` pins, and for Markdown the pinned rumdl
+  (`sh tools/rumdl-install.sh ~/.local/bin`).
 - **Build with `--opt=dev`** (seconds rather than minutes). `just build`, CI and the
   release all use it.
 - **Flags take `=`, never a space:** `--output=x`, `--main=x`, `--opt=dev`.
@@ -126,6 +127,10 @@ what it guards. None needs the network unless its entry says so.
 - `tools/command-claims.sh` (`just command-claims`): every `stride <cmd>` a doc names
   is in the command table.
 - `tools/doc-links.sh` (`just doc-links`): every path and ADR the docs name exists.
+- `tools/markdown.sh check` (`just md-check`): every tracked Markdown file is in the
+  form rumdl gives it under `.rumdl.toml`, prose wrapped at 120 columns and every table
+  aligned, at the release `tools/rumdl-release.sh` pins; the reason for each rule
+  turned off is beside it in `.rumdl.toml`.
 - `tools/pin-check.sh` (`just pin-check`): one Roc pin, read through
   `tools/roc-release.sh`.
 - `tools/term-pin-check.sh` (`just term-pin-check`): one Zig and ghostty pin, read
@@ -180,6 +185,11 @@ Tools you run, each with the recipe that runs it:
   master.
 - `tools/roc-release.sh`, `tools/zig-release.sh` (no recipe): print the pinned Roc and
   Zig releases.
+- `tools/markdown.sh fmt` (`just md-fmt`): rewrites every tracked Markdown file into
+  rumdl's form, the one `just md-check` holds.
+- `tools/rumdl-install.sh <dir>` (no recipe; **needs the network**): installs the rumdl
+  release `tools/rumdl-release.sh` pins into `<dir>`, refusing an archive whose sha256
+  is not the pinned one; `tools/rumdl-release.sh` holds that release and its digests.
 - `just schema-check` (a recipe with no script of its own): validates YOUR database's
   payloads; migrates the real `~/.stride` (First rules).
 
@@ -252,7 +262,7 @@ on all three OSes, so a module that must hold on Windows joins that list too.
 
 ## Change checklists
 
-**A command or a payload field**
+### A command or a payload field
 
 1. Parse it in `Command.roc` with expects; dispatch from `main.roc`.
 2. Emit through `out!` (payload plus a pure `<cmd>_screen` in the command's `Render*`
@@ -271,7 +281,7 @@ on all three OSes, so a module that must hold on Windows joins that list too.
 6. Removing a command or error code fails `tools/commands-1.0.pins` or
    `tools/error-codes-1.0.pins` in e2e. That is a breaking change.
 
-**A schema change**
+### A schema change
 
 1. Bump `schema_version` in `src/cli/Db.roc` and add the migration in
    `run_migrations!`; bump `engine_schema` in `src/viz/Db.roc` to the same number (e2e
@@ -281,7 +291,7 @@ on all three OSes, so a module that must hold on Windows joins that list too.
 3. Human input is never a column on a mirror table.
 4. Runs alone and merges in sequence (First rules).
 
-**Metrics math**
+### Metrics math
 
 1. Bump `metrics_rev` in `src/cli/Analyze.roc`; config provenance cannot see code.
 2. A new input joins the invalidation story: a `*_used` column compared in
@@ -294,7 +304,7 @@ on all three OSes, so a module that must hold on Windows joins that list too.
    header of `tools/fake-athletes.sh` lists, not on clean data alone.
 5. Runs alone and merges in sequence.
 
-**A window view or mode**
+### A window view or mode
 
 Its look follows docs/design.md: colours only from `src/viz/Theme.roc`, whose values
 `assets/design/tokens.json` holds and a gate keeps equal, and the rules there for empty
@@ -303,13 +313,16 @@ in CI's viz-shapes view list, its steering in the capabilities the window publis
 a live `just viz` run before calling it working (docs/viz.md, "Building on the window").
 A mockup or design starts from docs/design.md and the tokens, never from memory.
 
-**A doc or an ADR**
+### A doc or an ADR
 
 - A new file under `docs/` or `docs/adr/` moves `EXPECTED_NFILES` in
   `tools/command-claims.sh`; a changed mention of `stride <word>` can move
   `EXPECTED_UNPARSED`. Re-pin on purpose, after reading the change.
 - Every path and ADR number you name must exist (`just doc-links`).
-- A doc may truthfully name a command the binary lacks ("`stride backfill` was retired") by carrying the opt-out marker on that line; the count of markers is pinned. <!-- command-claims: quoting -->
+- Every Markdown file is in rumdl's form: run `just md-fmt` after an edit, and
+  `just md-check` holds it. A table whose cells are paragraphs belongs in sections or
+  a list, since aligning it pads every row to its longest cell.
+- A doc may truthfully name a command the binary lacks ("`stride backfill` was retired") by carrying the opt-out marker in the same paragraph or list item; the count of markers is pinned. <!-- command-claims: quoting -->
 - An ADR's decision stands; a change of course is a new ADR or an update section.
 
 ## Rules that bite

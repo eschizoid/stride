@@ -40,7 +40,7 @@ identified", and the claim is false. With three points and one predictor there i
 residual degree of freedom, so r² and the slope's t-statistic are in exact bijection, as the
 arithmetic below shows.
 
-```
+```text
 t      = sqrt(r2 / (1 - r2)) = 1.6215
 SE(W') = W' / t              = 3957 J        ->  W' = 6416 +/- 3957   (+/- 62%)
 SE(CP)                       =    8.7 W      ->  CP = 254.2 +/-   8.7 (+/-  3%)
@@ -130,7 +130,7 @@ doing" section allows it, because *a `_known` flag or a `model_exceeded` boolean
 diagnosis of the model, not advice to the athlete.* The screen already carries r² and the
 refutation, quoted verbatim below from `tte 265` on this database.
 
-```
+```text
 at 265W against CP 254 (Ride fit, W' 6.4 kJ from 3 of the 5/10/20-min bests over 90d, r2 0.72)
   ~9:56 · on record: 271W for 10:00 in this window — LONGER than the model predicts, so the fit understates this athlete
 ```

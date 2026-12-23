@@ -15,13 +15,19 @@
 #                        under their contribution, so one file's coverage cannot collapse
 #                        inside the global slack.
 #   EXPECTED_QUOTING     the exact count of `command-claims: quoting` markers. A marker
-#                        exempts its LINE, for a doc that truly names a command the
-#                        binary lacks; a new one is deliberate.
-#   EXPECTED_UNPARSED    the exact count of lines that mention `stride <lowercase-word>`
-#                        and yield no reference. Mostly prose; it moves when the extractor
-#                        stops reading a shape. On a mismatch the run lists the lines:
-#                        read each new one, then either teach the extractor or move the
-#                        pin.
+#                        exempts its LOGICAL LINE (its paragraph or list item), for a
+#                        doc that truly names a command the binary lacks; a new one is
+#                        deliberate.
+#   EXPECTED_UNPARSED    the exact count of logical lines that mention `stride
+#                        <lowercase-word>` and yield no reference. Mostly prose; it moves
+#                        when the extractor stops reading a shape. On a mismatch the run
+#                        lists the lines: read each new one, then either teach the
+#                        extractor or move the pin.
+#
+# The docs are read as logical lines (tools/md-lines.awk): a paragraph or a list item is
+# one line, however its source is wrapped, so a marker and the command it exempts stay
+# together and every count is the same before and after `just md-fmt` rewraps the
+# prose. Fenced code is read line by line.
 #
 # POSIX sh: under bash's POSIX mode `<(...)` is a syntax error that yields an empty
 # operand, and two empty sides compare equal, so a check could pass having read
@@ -49,7 +55,7 @@ skills/stride/references/planning.md=11
 skills/stride/references/diagnosis.md=11
 README.md=14'
 EXPECTED_QUOTING=2
-EXPECTED_UNPARSED=45
+EXPECTED_UNPARSED=47
 
 # ------------------------------------------- the trailing-token rule, and its self-test
 #
@@ -134,8 +140,9 @@ fi
 
 # Trap FIRST: installed after the block, a mid-block mktemp failure leaks the ones
 # already created. `rm -f ""` is a free no-op for the unset placeholders.
-NAMED=; REAL=; HELP=; ARGS=; QUOTED=; UNPARSED=; SIGA=; SIGB=; UNPLIST=; HUMANHELP=; HEADS=
-trap 'rm -f "$NAMED" "$REAL" "$HELP" "$ARGS" "$QUOTED" "$UNPARSED" "$SIGA" "$SIGB" "$UNPLIST" "$HUMANHELP" "$HEADS"' EXIT
+NAMED=; REAL=; HELP=; ARGS=; QUOTED=; UNPARSED=; SIGA=; SIGB=; UNPLIST=; HUMANHELP=; HEADS=; LOGICAL=
+trap 'rm -f "$NAMED" "$REAL" "$HELP" "$ARGS" "$QUOTED" "$UNPARSED" "$SIGA" "$SIGB" "$UNPLIST" "$HUMANHELP" "$HEADS" "$LOGICAL"' EXIT
+LOGICAL=$(mktemp) || { echo "command-claims: mktemp failed" >&2; exit 6; }
 UNPLIST=$(mktemp) || { echo "command-claims: mktemp failed" >&2; exit 6; }
 HUMANHELP=$(mktemp) || { echo "command-claims: mktemp failed" >&2; exit 6; }
 HEADS=$(mktemp) || { echo "command-claims: mktemp failed" >&2; exit 6; }
@@ -236,11 +243,15 @@ fi
 # TWO extraction rules. Rule A: an inline code span — the backtick separates a
 # reference from the English word "stride". Rule B: a fenced INVOCATION line, anchored
 # at line start (allowing `$ `, VAR=value, `./`) because fences also hold output; every
-# `stride <cmd>` on an invocation line is extracted. Fence state resets at FNR==1.
+# `stride <cmd>` on an invocation line is extracted. Fence state resets with each file.
 # TWO tokens per reference — the table's widest form, asserted below. The patterns are
 # STRINGS, not /…/ literals: a regex literal as a function argument evaluates to
 # `$0 ~ /…/` and match() gets the pattern "0" — a SILENT zero; the floors catch it, and
-# `RLENGTH < 1` covers zero-width hangs.
+# `RLENGTH < 1` covers zero-width hangs. Each record is `file<TAB>line<TAB>text` from
+# tools/md-lines.awk, written to a file first so its own failure stops the run.
+awk -f tools/md-lines.awk $FILES > "$LOGICAL" \
+  || { echo "command-claims: doc extraction failed — a listed file or glob is missing" >&2; exit 5; }
+[ -s "$LOGICAL" ] || { echo "command-claims: the docs yielded no logical line — the line reader is broken" >&2; exit 5; }
 awk -v Q="$QUOTED" -v U="$UNPARSED" -v UP="$UNPLIST" '
   function tokens(s) {
     if (match(s, /^[a-z][a-z-]*( [a-z][a-z-]*)?/)) return substr(s, RSTART, RLENGTH)
@@ -255,7 +266,7 @@ awk -v Q="$QUOTED" -v U="$UNPARSED" -v UP="$UNPLIST" '
       if (RLENGTH < 1) break
       r = RSTART; l = RLENGTH
       t = tokens(substr(rest, r + l - 1))
-      key = FILENAME "\t" FNR "\t" t
+      key = f "\t" ln "\t" t
       # `emitted` feeds the UNPARSED counter. It counts PRINTS inside the dedupe, but a
       # fully-suppressed line cannot occur: `seen` keys on (file, line, token), so the
       # first hit on a line always prints.
@@ -263,7 +274,14 @@ awk -v Q="$QUOTED" -v U="$UNPARSED" -v UP="$UNPLIST" '
       rest = substr(rest, r + l)
     }
   }
-  FNR==1 { fence = 0 }
+  # Split the record into its file, its starting line and its text, and reset fence
+  # state where a new file begins.
+  {
+    i = index($0, "\t"); rec_f = substr($0, 1, i - 1); rest_ = substr($0, i + 1)
+    i = index(rest_, "\t"); ln = substr(rest_, 1, i - 1)
+    if (rec_f != f) { f = rec_f; fence = 0 }
+    $0 = substr(rest_, i + 1)
+  }
   # BOTH CommonMark fence dialects — tilde fences are as valid as backtick ones, and a
   # reference inside an unrecognised fence is never counted, which no floor can see.
   # (No apostrophes in this awk program: it is one single-quoted shell string.)
@@ -286,12 +304,12 @@ awk -v Q="$QUOTED" -v U="$UNPARSED" -v UP="$UNPLIST" '
     # resistance, and that path admits a bogus command permanently (#376).
     if (emitted == n_before && $0 ~ /stride[[:space:]]+[a-z]/) {
       unparsed++
-      print FILENAME ":" FNR ": " substr($0, 1, 140) > UP
+      print f ":" ln ": " substr($0, 1, 140) > UP
     }
   }
   END { print (quoting + 0) > Q; print (unparsed + 0) > U }
-' $FILES > "$NAMED" \
-  || { echo "command-claims: doc extraction failed — a listed file or glob is missing" >&2; exit 5; }
+' "$LOGICAL" > "$NAMED" \
+  || { echo "command-claims: reference extraction failed" >&2; exit 5; }
 
 # ------------------------------------------------------- the probe must be able to speak
 #

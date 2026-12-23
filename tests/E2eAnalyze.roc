@@ -851,9 +851,10 @@ E2eAnalyze :: [].{
 		# shipped skill.
 		# The skill is a core SKILL.md and the reference files it links, so the
 		# checks below read them as one text: a rule moved between files is still
-		# the skill's.
-		skill_text = sh!("cat skills/stride/SKILL.md skills/stride/references/*.md")
-		core_text = sh!("cat skills/stride/SKILL.md")
+		# the skill's. Every run of whitespace reads as one space, so a phrase the
+		# checks look for is found, or banned, however the Markdown is wrapped.
+		skill_text = sh!("cat skills/stride/SKILL.md skills/stride/references/*.md | tr -s '[:space:]' ' '")
+		core_text = sh!("cat skills/stride/SKILL.md | tr -s '[:space:]' ' '")
 		# sh! swallows errors into "" — assert readability FIRST so a moved/renamed
 		# skill file fails loudly here instead of green-lighting the negative checks
 		check!("skill file is readable", !(Str.is_empty(skill_text)) and !(Str.is_empty(core_text)))?
@@ -881,8 +882,8 @@ E2eAnalyze :: [].{
 		# never pinned here: a pinned string enforces whatever the doc said when the
 		# pin was written, so a platform bump would pass while AGENTS.md kept naming
 		# the old version. major.minor is the claim (a patch or rc suffix is not a
-		# different line).
-		agents_text = sh!("cat AGENTS.md")
+		# different line). Whitespace runs read as one space, as in the skill's text.
+		agents_text = sh!("cat AGENTS.md | tr -s '[:space:]' ' '")
 		check!("AGENTS.md is readable", !(Str.is_empty(agents_text)))?
 		platform_mm = Str.trim(sh!("grep -o 'basic-cli/releases/download/[^/]*' src/cli/main.roc | head -1 |  cut -d/ -f4 | cut -d. -f1-2"))
 		check!("the engine's platform version is readable at all", !(Str.is_empty(platform_mm)))?

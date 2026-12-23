@@ -128,6 +128,22 @@ jobs:
         shell: bash
         run: roc fmt --check src tests
 
+  # Every tracked Markdown file must already be in rumdl's form under
+  # .rumdl.toml: prose wrapped at 120 columns, tables aligned. The check reads
+  # only Markdown, so one OS is enough. tools/rumdl-install.sh fetches the
+  # release tools/rumdl-release.sh pins and refuses an archive whose sha256 is
+  # not the pinned one.
+  markdown:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned rumdl, checked by its published sha256
+        run: sh tools/rumdl-install.sh "$RUNNER_TEMP/rumdl"
+
+      - name: Check Markdown formatting (rumdl)
+        run: RUMDL="$RUNNER_TEMP/rumdl/rumdl" sh tools/markdown.sh check
+
   # The two e2e suites, each in its own job, build the real binary and run
   # against it with a sandboxed HOME and no network. Neither reads what the
   # other writes, so they run side by side, and each recipe ends by matching
