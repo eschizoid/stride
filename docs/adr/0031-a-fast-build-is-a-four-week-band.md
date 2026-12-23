@@ -22,18 +22,23 @@ weeks the spike averages 3.4 a week, the return at most 6.7, and the build 8.6.
 fitness 28 days before, over four, the mean of four weekly changes (`Fitness.ramp_rates`). It
 printed it with no band.
 
-The published guidance, all on TrainingPeaks:
+The published guidance, all on TrainingPeaks, each read on its page:
 
-- Andrew Coggan, "The science of the Performance Manager": a rise in CTL of more than 5 to 7 a
-  week for four or more weeks often leads to overreaching.
-- Joe Friel, "Why ramp rate is an important training metric": a ramp of 5 to 8 a week is right
-  for most athletes.
-- Andrew Simmons, "A Coach's Guide to ATL, CTL & TSB": 5 to 7 a week for very fit athletes.
+- Andrew Coggan, "The Science of the TrainingPeaks Performance Manager": raising CTL "at a rate
+  of >5-7 TSS/d/wk for four or more weeks" is something that "appears to frequently lead to
+  illness and/or other symptoms of overreaching/overtraining".
+  <https://www.trainingpeaks.com/learn/articles/the-science-of-the-performance-manager/>
+- Joe Friel, "Why Ramp Rate is an Important Training Metric": "about 5 to 8 points per week is
+  about right for most". He adds that the right rate depends on the athlete's usual load, age,
+  experience and fitness, and that some, often elite, hold more than 10 a week for a long time.
+  <https://www.trainingpeaks.com/learn/articles/why-ramp-rate-is-an-important-training-metric/>
+- Andrew Simmons, "A Coach's Guide to ATL, CTL & TSB": "Very fit athletes can increase their CTL
+  up to five-to-seven points a week".
+  <https://www.trainingpeaks.com/coach-blog/a-coachs-guide-to-atl-ctl-tsb/>
 
-**The quotations above are not yet checked against their pages.** They are the claims the
-decision on issue #968 attributes to each article; the pages were out of reach of the
-environment that wrote this ADR. Each is to be read against its page, and this paragraph
-replaced with what each page says, before the pull request that adds this ADR merges.
+These are coaches' working rules, not measured limits. Coggan's is the only one of the three
+that names a span and a consequence. None gives a rate for a beginner or for an athlete coming
+back from a break.
 
 ## Decision
 
