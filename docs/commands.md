@@ -54,8 +54,10 @@ screen reads in the unit the stored lifting weights show when enough of them agr
 strength log), and either `timezone` (IANA, DST-aware) or `utc_offset_minutes` (fixed) to anchor "today". `weather_lat`
 and `weather_lon` (refused outside -90..90 and -180..180, stored rounded to two decimals, and the write echoes the
 stored value) and `weather_place`, the name the forecast is shown by, set the weather place;
-`stride weather place <name>` sets all three by name. FTP is **not** configured — each sport derives its own from your
-power history.
+`stride weather place <name>` sets all three by name. `workout_is_lifting` (`on` or `off`, off unless on) says your
+Workout sessions are lifting: on, a Workout with no recorded sets leaves the easy, moderate and hard split, past
+sessions included, and its load and label stay as they are. FTP is **not** configured — each sport derives its own from
+your power history.
 
 The coach panel's settings are `coach_panel` (`on` or `off`, off unless on), `coach_agent` (`claude`, `codex`, `agy` or
 `shell`; unset, whichever agent the window finds) and `coach_resume` (`on`, the default: every start after the first

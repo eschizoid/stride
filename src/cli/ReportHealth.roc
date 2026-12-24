@@ -375,6 +375,20 @@ ReportHealth :: [].{
 		strength_calibrated = List.len(List.keep_if(unrated_lifts, |r| r.lm == Scoring.calibrated_load_model)).to_i64_wrap()
 		strength_hr_alone = List.len(List.keep_if(unrated_lifts, |r| List.contains(Scoring.hr_load_models, r.lm))).to_i64_wrap()
 		rated_total = List.len(List.keep_if(sports, |r| r.rated == 1))
+		# the Workouts with no recorded sets, and those of them the split
+		# leaves out, as the activity_intensity view reads the athlete's
+		# declaration that Workouts are lifting
+		workout_rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN ai.polarized = 0 THEN 1 ELSE 0 END), 0) AS lifting FROM activities a JOIN activity_intensity ai ON ai.activity_id = a.id WHERE a.sport_type = 'Workout' AND NOT EXISTS (SELECT 1 FROM strength_sets ss WHERE ss.activity_id = a.id)",
+			bindings: [],
+			rows: |cols| |stmt| {
+				n = Sql.i64("n")(cols)(stmt)?
+				lifting = Sql.i64("lifting")(cols)(stmt)?
+				Ok({ n, lifting })
+			},
+		})?
+		workouts = List.first(workout_rows).ok_or({ n: 0, lifting: 0 })
 		missing_sets = Report.strength_without_sets_ids!(path, today)?
 		unread_sets = Report.strength_unread!(path, today)?
 		# ── data-quality watchdog: streaks and counts the engine already knows ──
@@ -618,6 +632,8 @@ ReportHealth :: [].{
 			strength_unrated: strength_unrated.to_i64_wrap(),
 			strength_calibrated,
 			strength_hr_alone,
+			workouts_setless: workouts.n,
+			workouts_lifting: workouts.lifting,
 			rated: rated_total.to_i64_wrap(),
 			conf_high: conf.hi,
 			conf_medium: conf.med,

@@ -457,7 +457,7 @@ the engine checks every change exactly as on the command line. Seven cards hold 
 left on a Full view and the rest at the right; a narrower view has one list. Each list scrolls a block at a time.
 
 - **you**: `units` (metric or imperial, a choice), `timezone` (words), `utc_offset_minutes` (a whole number of minutes),
-  `age` (whole years) and `strength_log_weight` (per hand or total).
+  `age` (whole years), `strength_log_weight` (per hand or total) and `workout_is_lifting` (a switch, off unless on).
 - **heart-rate zones**: the tops of zones 1 to 4 (`hr_z1_max` to `hr_z4_max`), four fields side by side, two on a narrow
   card, then any per-sport zone a sport has stored (`hr_z2_max_ride`), then where the zones came from in
   `stride doctor`'s words and the test that sets them.

@@ -86,6 +86,7 @@
           "strava_rpe",
           "relative_effort",
           "imputed",
+          "hr_strength",
           "calibrated_hr",
           "none",
           ""

@@ -483,7 +483,7 @@ E2eAnalyze :: [].{
 		# Absolute dates rather than ctx.d1/d2: these exist only to be scored and
 		# deleted four lines down. A check inserted between insert and delete would
 		# inherit an absolute-date neighbour in a relative fixture — convert first.
-		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr,relative_effort) VALUES (471,'HR Rung Impossible','Workout','2025-10-01T08:00:00Z',2769,250,33),(472,'HR Rung Plausible','Workout','2025-10-08T08:00:00Z',2769,139.2,33);")
+		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr,relative_effort) VALUES (471,'HR Rung Impossible','Elliptical','2025-10-01T08:00:00Z',2769,250,33),(472,'HR Rung Plausible','Elliptical','2025-10-08T08:00:00Z',2769,139.2,33);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("an impossible avg_hr falls through the load ladder's HR rung", strjq!(ctx, ["activity", "471"], ".data.load_model") == "relative_effort")?
 		check!("...while a plausible one still reaches it, so the fixture proves it can", strjq!(ctx, ["activity", "472"], ".data.load_model") == "hr_avg")?

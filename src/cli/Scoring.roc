@@ -366,18 +366,21 @@ Scoring :: [].{
 	# pace rung (pace_load_models: pace against a threshold derived from
 	# measured speed, or an erg's pace scored as the Concept2 watts its
 	# monitor restates from the flywheel's measured power) on a sport whose
-	# pace is its effort (`confidence`); medium is heart rate or a session
-	# rating; low is relative effort, Strava's opaque estimate, the fill from
-	# the athlete's own median for the sport (imputed_load_model), an unrated
-	# lift's heart rate scaled by the athlete's own ratings
+	# pace is its effort (`confidence`); medium is heart rate on a session
+	# heart rate reads (hr_rung_load_models) or a session rating; low is
+	# relative effort, Strava's opaque estimate, the fill from the athlete's
+	# own median for the sport (imputed_load_model), an unrated
+	# strength-class session's heart rate, which reads that work low, alone
+	# (hr_strength_load_model) or scaled by the athlete's own ratings
 	# (calibrated_load_model), an erg row's watts scored against an FTP read
 	# on another scale (erg_unverified_load_model), and a pace scored against
 	# the other setting's threshold (cross_setting_load_model). By unit: the
-	# power, pace and heart-rate rungs score in TSS, and a rating, relative
-	# effort, the fill, the calibration or an unverified erg row scores load
-	# that is only TSS-commensurate. By source: every name but the fill's
-	# reads something the session itself recorded (recorded_load_models); the
-	# calibration reads the session's heart rate.
+	# power, pace and heart-rate models score in TSS (hr_load_models), and a
+	# rating, relative effort, the fill, the calibration or an unverified
+	# erg row scores load that is only TSS-commensurate. By source: every
+	# name but the fill's reads something the session itself recorded
+	# (recorded_load_models); the calibration reads the session's heart
+	# rate.
 	power_load_models : List(Str)
 	power_load_models = ["power_stream", "weighted_watts", "avg_watts"]
 
@@ -438,11 +441,26 @@ Scoring :: [].{
 	erg_unverified_load_model : Str
 	erg_unverified_load_model = "erg_unverified"
 
+	# the heart-rate rung's names (hr_rung_model), which an endurance
+	# session keeps
+	hr_rung_load_models : List(Str)
+	hr_rung_load_models = ["hr_zones", "hr_avg"]
+
+	# the label of an unrated strength-class session (Sports.class) scored
+	# on its heart rate alone, too few rated sessions of its family with
+	# heart rate standing beside it to scale it (calibration_writes): its
+	# heart-rate rung's load, read at low confidence, since heart rate has
+	# no input for the load on the bar
+	hr_strength_load_model : Str
+	hr_strength_load_model = "hr_strength"
+
+	# every name whose load is the session's heart-rate load as the zones
+	# score it
 	hr_load_models : List(Str)
-	hr_load_models = ["hr_zones", "hr_avg"]
+	hr_load_models = List.append(hr_rung_load_models, hr_strength_load_model)
 
 	medium_load_models : List(Str)
-	medium_load_models = List.concat(hr_load_models, ["session_rpe", "strava_rpe"])
+	medium_load_models = List.concat(hr_rung_load_models, ["session_rpe", "strava_rpe"])
 
 	# the rungs that score a session from the athlete's own rating: the one
 	# `stride rate` stored, and the one given in Strava
@@ -453,10 +471,10 @@ Scoring :: [].{
 	imputed_load_model = "imputed"
 
 	low_load_models : List(Str)
-	low_load_models = ["relative_effort", imputed_load_model, calibrated_load_model, erg_unverified_load_model, cross_setting_load_model]
+	low_load_models = ["relative_effort", imputed_load_model, hr_strength_load_model, calibrated_load_model, erg_unverified_load_model, cross_setting_load_model]
 
 	recorded_load_models : List(Str)
-	recorded_load_models = List.concat(List.concat(high_load_models, medium_load_models), ["relative_effort", calibrated_load_model, erg_unverified_load_model, cross_setting_load_model])
+	recorded_load_models = List.concat(List.concat(high_load_models, medium_load_models), ["relative_effort", hr_strength_load_model, calibrated_load_model, erg_unverified_load_model, cross_setting_load_model])
 
 	tss_load_models : List(Str)
 	tss_load_models = List.concat(List.append(high_load_models, cross_setting_load_model), hr_load_models)
@@ -555,10 +573,9 @@ Scoring :: [].{
 	# One session as the calibration reads it: `sport` is its sport type, `at`
 	# its start in seconds (`dated` false when the start does not read as a
 	# time), `moving_s` its moving time, `load` and `model` what analyze
-	# stored for it, `hr_load` its heart-rate rung's load (0 without usable
-	# heart rate) and `zone_s` the heart-rate seconds it attributed to zones,
-	# which names that rung (hr_rung_model).
-	CalRow : { id : I64, sport : Str, at : I64, dated : Bool, moving_s : I64, load : F64, model : Str, hr_load : F64, zone_s : I64 }
+	# stored for it, and `hr_load` its heart-rate rung's load (0 without
+	# usable heart rate).
+	CalRow : { id : I64, sport : Str, at : I64, dated : Bool, moving_s : I64, load : F64, model : Str, hr_load : F64 }
 
 	calibrated_load_model : Str
 	calibrated_load_model = "calibrated_hr"
@@ -573,10 +590,11 @@ Scoring :: [].{
 	calibration_min_sessions = 5
 
 	# A session the calibration decides: a strength-class one (Sports.class)
-	# with heart rate that the heart-rate rung scored, or that the calibration
-	# did. Such a session reaches the heart-rate rung only without a rating,
-	# since the class puts session-RPE above it, so a rating takes the session
-	# out of this set when analyze rescores it.
+	# with heart rate that the heart-rate rung scored, or that the
+	# calibration labelled, scaled or not (hr_load_models,
+	# calibrated_load_model). Such a session reaches the heart-rate rung only
+	# without a rating, since the class puts session-RPE above it, so a
+	# rating takes the session out of this set when analyze rescores it.
 	calibration_open : CalRow -> Bool
 	calibration_open = |r| Sports.class(r.sport) == StrengthLike and (List.contains(hr_load_models, r.model) or r.model == calibrated_load_model) and r.hr_load > 0.0
 
@@ -628,9 +646,10 @@ Scoring :: [].{
 
 	## The writes that bring every open session (calibration_open) to what the
 	## calibration says of it now: its heart-rate load times the ratio under
-	## calibrated_load_model, or its heart-rate load under its heart-rate rung
-	## when there is no ratio. A session already holding that load and model
-	## is left out, and a session that is not open is never written.
+	## calibrated_load_model, or its heart-rate load under
+	## hr_strength_load_model when there is no ratio. A session already
+	## holding that load and model is left out, and a session that is not
+	## open is never written.
 	calibration_writes : List(CalRow) -> List({ id : I64, load : F64, model : Str })
 	calibration_writes = |rows|
 		List.keep_oks(
@@ -640,7 +659,7 @@ Scoring :: [].{
 					want =
 						match calibration_ratio(rows, r) {
 							Ratio(k) => { id: r.id, load: r.hr_load * k, model: calibrated_load_model }
-							Uncalibrated => { id: r.id, load: r.hr_load, model: hr_rung_model(r.zone_s) }
+							Uncalibrated => { id: r.id, load: r.hr_load, model: hr_strength_load_model }
 						}
 					if (want.model == r.model and (want.load - r.load).abs() < 0.000001) Err({}) else Ok(want)
 				} else {
@@ -1491,7 +1510,7 @@ expect Scoring.rescore_cap(0) == 64 and Scoring.rescore_cap(1000) == 8064
 # the SQL IN-lists the coverage and doctor queries splice, as text
 expect Metrics.sql_names(Scoring.high_load_models) == "'power_stream','weighted_watts','avg_watts','rtss','erg_pace'"
 expect Metrics.sql_names(Scoring.medium_load_models) == "'hr_zones','hr_avg','session_rpe','strava_rpe'"
-expect Metrics.sql_names(Scoring.low_load_models) == "'relative_effort','imputed','calibrated_hr','erg_unverified','rtss_cross_setting'"
+expect Metrics.sql_names(Scoring.low_load_models) == "'relative_effort','imputed','hr_strength','calibrated_hr','erg_unverified','rtss_cross_setting'"
 
 # a pace rung is high confidence on a run, a row or a swim and low on any
 # other sport; power is high whatever the sport, and every other list keeps
@@ -1688,10 +1707,10 @@ expect {
 # before it, an hour long, whose rating scored `srpe` and whose heart rate
 # reads `hr`
 lift_open : Scoring.CalRow
-lift_open = { id: 1, sport: "WeightTraining", at: 1000 * 86400, dated: True, moving_s: 3600, load: 30.0, model: "hr_zones", hr_load: 30.0, zone_s: 3600 }
+lift_open = { id: 1, sport: "WeightTraining", at: 1000 * 86400, dated: True, moving_s: 3600, load: 30.0, model: "hr_zones", hr_load: 30.0 }
 
 rated_before : I64, Str, I64, F64, F64 -> Scoring.CalRow
-rated_before = |id, sport, ago, srpe, hr| { id, sport, at: lift_open.at - ago, dated: True, moving_s: 3600, load: srpe, model: "session_rpe", hr_load: hr, zone_s: 3600 }
+rated_before = |id, sport, ago, srpe, hr| { id, sport, at: lift_open.at - ago, dated: True, moving_s: 3600, load: srpe, model: "session_rpe", hr_load: hr }
 
 # five rated lifts a day apart, each with heart rate reading 30, whose
 # ratings score 1.2, 1.4, 1.5, 1.6 and 3.0 times that, so the median is not
@@ -1803,29 +1822,51 @@ expect {
 		and Scoring.calibration_ratio(five_rated, { ..lift_open, sport: "" }) == Uncalibrated
 }
 
-# the writes: a lift its heart rate scored takes the calibration; one the
-# calibration scored keeps it unwritten while its ratio holds and returns to
-# its heart-rate load under its heart-rate rung when the ratio loses its
-# floor; a rating on the session, or no heart rate, or a sport outside the
-# strength class leaves it unwritten, so a rating always replaces the
-# calibration
+# the writes: a lift its heart rate scored takes the calibration, or
+# hr_strength at its heart-rate load when the ratio has no floor, whichever
+# heart-rate rung scored it; one the calibration scored keeps it unwritten
+# while its ratio holds and returns to hr_strength at its heart-rate load
+# when the ratio loses its floor; an hr_strength lift is unwritten until a
+# ratio has its floor, and then takes the calibration; a rating on the
+# session, or no heart rate, or a sport outside the strength class leaves
+# it unwritten, so a rating always replaces both
 expect {
 	four = List.drop_last(five_rated, 1)
+	alone = { ..lift_open, model: "hr_strength" }
 	held = Scoring.calibration_writes(List.append(five_rated, { ..lift_open, load: 45.0, model: "calibrated_hr" }))
 	lost = Scoring.calibration_writes(List.append(four, { ..lift_open, load: 45.0, model: "calibrated_hr" }))
-	lost_avg = Scoring.calibration_writes(List.append(four, { ..lift_open, load: 45.0, model: "calibrated_hr", zone_s: 0 }))
 	under = Scoring.calibration_writes(List.append(four, lift_open))
+	under_avg = Scoring.calibration_writes(List.append(four, { ..lift_open, model: "hr_avg" }))
+	stays = Scoring.calibration_writes(List.append(four, alone))
+	gains = Scoring.calibration_writes(List.append(five_rated, alone))
 	rated = Scoring.calibration_writes(List.append(five_rated, { ..lift_open, load: 50.0, model: "session_rpe" }))
 	strapless = Scoring.calibration_writes(List.append(five_rated, { ..lift_open, load: 0.0, model: "none", hr_load: 0.0 }))
 	ride = Scoring.calibration_writes(List.append(List.map(five_rated, |r| { ..r, sport: "Ride" }), { ..lift_open, sport: "Ride" }))
 	held == []
-		and lost == [{ id: 1, load: 30.0, model: "hr_zones" }]
-		and lost_avg == [{ id: 1, load: 30.0, model: "hr_avg" }]
-		and under == []
+		and lost == [{ id: 1, load: 30.0, model: "hr_strength" }]
+		and under == [{ id: 1, load: 30.0, model: "hr_strength" }]
+		and under_avg == [{ id: 1, load: 30.0, model: "hr_strength" }]
+		and stays == []
+		and gains == [{ id: 1, load: 45.0, model: "calibrated_hr" }]
 		and rated == []
 		and strapless == []
 		and ride == []
 		and List.all(List.concat(Scoring.high_load_models, ["session_rpe", "relative_effort", "imputed", "none"]), |m| !(Scoring.calibration_open({ ..lift_open, model: m })))
+}
+
+# a lift heart rate alone scored is low confidence, in TSS, a heart-rate
+# model, and a session that recorded its heart rate, so a median fill reads
+# it; an endurance session's heart-rate rung keeps medium
+expect {
+	h = Scoring.hr_strength_load_model
+	List.contains(Scoring.low_load_models, h)
+		and !(List.contains(Scoring.medium_load_models, h))
+		and List.contains(Scoring.hr_load_models, h)
+		and List.contains(Scoring.tss_load_models, h)
+		and List.contains(Scoring.recorded_load_models, h)
+		and Scoring.confidence(h, "WeightTraining") == Low
+		and Scoring.confidence("hr_zones", "WeightTraining") == Medium
+		and List.all(Scoring.hr_rung_load_models, |m| List.contains(Scoring.medium_load_models, m))
 }
 
 # Concept2's watts calculator, two of its pairs: a 1:40.0 split per 500 m
