@@ -142,6 +142,20 @@ E2eKit :: [].{
 	fixture_tz : Str
 	fixture_tz = "America/Chicago"
 
+	# Waits past a midnight that would fall inside the run. The scenarios read
+	# today once, at the start, and compare it with the day each child process
+	# reads later, on the fixture's zone and, in sqlite3's date('now'), on UTC. A
+	# run that starts within `margin` seconds of either midnight starts just after
+	# it, so the caller names a margin longer than its run takes.
+	clear_of_midnight! : I64 => {}
+	clear_of_midnight! = |margin| {
+		note = Str.trim(sh!("for z in '${fixture_tz}' UTC; do set -- $(TZ=$z date '+%H %M %S'); s=$((86400 - (1$1 - 100) * 3600 - (1$2 - 100) * 60 - (1$3 - 100))); if [ $s -le ${I64.to_str(margin)} ]; then echo \"waited $s s for midnight in $z\"; sleep $((s + 1)); fi; done"))
+		if (Str.is_empty(note)) {} else {
+			_ = Stdout.line!("  ${note}")
+			{}
+		}
+	}
+
 	sql! : Str, Str => Str
 	sql! = |db, query|
 		sh!("TZ=${fixture_tz} sqlite3 -cmd '.timeout 5000' '${db}' 2>'${sqlfail_log}.err' <<'SQLHEREDOC' || { echo \"sqlite3 failed on ${db}:\" >> '${sqlfail_log}'; cat '${sqlfail_log}.err' >> '${sqlfail_log}'; }\n${query}\nSQLHEREDOC")

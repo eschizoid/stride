@@ -6,7 +6,7 @@ import pf.Stdout
 import pf.Cmd
 import pf.OsStr
 import pf.Sleep
-import E2eKit exposing [check!, check_near!, clear_of_quarter_mark!, env_or!, exit_status_within!, from_harness!, need, next_window!, reset_sqlite_errors!, seed_power_hr_stream!, seed_power_stream!, sfloat, sh!, sql!, sqlite_errors!, str_to_i64, stride!, stride_env!]
+import E2eKit exposing [check!, check_near!, clear_of_midnight!, clear_of_quarter_mark!, env_or!, exit_status_within!, from_harness!, need, next_window!, reset_sqlite_errors!, seed_power_hr_stream!, seed_power_stream!, sfloat, sh!, sql!, sqlite_errors!, str_to_i64, stride!, stride_env!]
 
 E2eSync :: [].{
 	# ── sync mode: drive the real sync path against a running mock (a sibling instance
@@ -17,6 +17,7 @@ E2eSync :: [].{
 	# has no power, so it falls to HR. ───────────────────────────────────────────────────
 	run_sync! : () => Try({}, _)
 	run_sync! = || {
+		clear_of_midnight!(480)
 		reset_sqlite_errors!({})
 		bin = env_or!("STRIDE_BIN", "./stride")
 		base = from_harness!("STRIDE_API_BASE")?
