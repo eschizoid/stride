@@ -428,6 +428,12 @@ Theme :: [].{
 	a_card_over = 245
 	a_casing : U8
 	a_casing = 200
+	# the map of the places beside the list: a place's dot over the water,
+	# and the small dot of a place a typed filter leaves out
+	a_place : U8
+	a_place = 107
+	a_place_out : U8
+	a_place_out = 46
 	a_head_halo : U8
 	a_head_halo = 70
 	a_head_done : U8

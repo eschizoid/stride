@@ -198,7 +198,7 @@ MapPicker :: [].{
 		shown = List.keep_oks(cells(c, p.map, o), |cell| Tiles.shown(model.map.tiles, cell))
 		once = List.fold(shown, [], |acc, s| if (List.any(acc, |x| x.z == s.z and x.col == s.col and x.row == s.row)) acc else List.append(acc, s))
 		ordered = List.sort_with(once, |x, y| if (x.z < y.z) Before else if (x.z > y.z) After else Same)
-		water = faded(Theme.water_fill_c, a)
+		water = Marks.faded(Theme.water_fill_c, a)
 		List.for_each!(
 			ordered,
 			|s| {
@@ -262,36 +262,15 @@ MapPicker :: [].{
 			Staying => Err(Staying)
 		}
 
-	# a colour at a share of its opacity
-	faded : Color.Rgba, F32 -> Color.Rgba
-	faded = |col, a| if (a >= 1.0) col else Color.with_alpha(col, Marks.opacity(U8.to_f32(col.a) * a))
-
 	# shapes at a share of their opacity, as the panel fades while a place
 	# opens
 	fade_shapes : List(Marks.Shape), F32 -> List(Marks.Shape)
-	fade_shapes = |shapes, a|
-		if a >= 1.0 {
-			shapes
-		} else {
-			List.map(
-				shapes,
-				|s|
-					match s {
-						Tris(t) => Tris({ ..t, color: faded(t.color, a) })
-					},
-			)
-		}
+	fade_shapes = Marks.fade
 
 	# the dots' fill and edge: the volume ramp's third step, which means how
 	# much was done; a left-out place's small dot; the rings
 	dot_c : Color.Rgba
 	dot_c = (List.get(Theme.volume_ramp, 2)) ?? Theme.ctl_c
-
-	a_dot : U8
-	a_dot = 107
-
-	a_dim : U8
-	a_dim = 46
 
 	dim_r : F32
 	dim_r = 3.0
@@ -311,9 +290,6 @@ MapPicker :: [].{
 	centre_r : F32
 	centre_r = 2.5
 
-	a_plate : U8
-	a_plate = 224
-
 	# The card and the map's ground, under the street map's water.
 	under : Panel, F32 -> List(Marks.Shape)
 	under = |p, a| fade_shapes(List.concat(Marks.edged(p.box, 1.0, Color.with_alpha(Theme.ink_faint, Theme.a_seg_line), Color.with_alpha(Theme.card, Theme.a_card_over)), Marks.block(p.map, Theme.card)), a)
@@ -323,9 +299,9 @@ MapPicker :: [].{
 	# ring and, on a lone place, its centre; then the labels' plates.
 	over : Look, F32 -> List(Marks.Shape)
 	over = |lk, a| {
-		dims = List.join(List.map(lk.dim, |q| Marks.disc({ x: q.x, y: q.y }, dim_r, Color.with_alpha(dot_c, a_dim))))
+		dims = List.join(List.map(lk.dim, |q| Marks.disc({ x: q.x, y: q.y }, dim_r, Color.with_alpha(dot_c, Theme.a_place_out))))
 		sized = List.sort_with(lk.groups, |x, y| if (x.r > y.r) Before else if (x.r < y.r) After else Same)
-		dots = List.join(List.map(sized, |g| List.concat(Marks.disc({ x: g.x, y: g.y }, g.r, Color.with_alpha(dot_c, a_dot)), Marks.circle_band({ x: g.x, y: g.y }, g.r - edge_w / 2.0, edge_w, dot_c))))
+		dots = List.join(List.map(sized, |g| List.concat(Marks.disc({ x: g.x, y: g.y }, g.r, Color.with_alpha(dot_c, Theme.a_place)), Marks.circle_band({ x: g.x, y: g.y }, g.r - edge_w / 2.0, edge_w, dot_c))))
 		at = |i| List.get(lk.groups, i)
 		open_ring = match lk.open {
 			Ok(i) => (at(i)).map_ok(|g| Marks.circle_band({ x: g.x, y: g.y }, g.r + ring_gap, open_w, Theme.ink)) ?? []
@@ -339,7 +315,7 @@ MapPicker :: [].{
 			Ok(i) => (at(i)).map_ok(|g| if (List.len(g.members) == 1) Marks.disc({ x: g.x, y: g.y }, centre_r, Theme.ink) else []) ?? []
 			Err(_) => []
 		}
-		plates = List.join(List.map(lk.labels, |l| Marks.round(l.box, Theme.plate_r, Color.with_alpha(Theme.card, a_plate))))
+		plates = List.join(List.map(lk.labels, |l| Marks.round(l.box, Theme.plate_r, Color.with_alpha(Theme.card, Theme.a_backing))))
 		fade_shapes(List.join([dims, dots, open_ring, hi_ring, centre, plates]), a)
 	}
 
@@ -353,14 +329,14 @@ MapPicker :: [].{
 	texts : Scene.Measure, Look, Labels.Rect, F32 -> List(Labels.Label(Scene.Item))
 	texts = |measure, lk, region, a| {
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, region)
-		named = List.map(lk.labels, |l| fix(Scene.data(l.text, label_size, faded(if (l.must) Theme.ink else Theme.ink_muted, a)), l.box.x + PlaceMap.plate_pad, l.box.y + (PlaceMap.plate_h - label_size) / 2.0, Left))
-		counted = List.map(lk.counts, |c| fix(Scene.data(c.text, count_size, faded(Theme.ink, a)), c.box.x, c.box.y, Left))
+		named = List.map(lk.labels, |l| fix(Scene.data(l.text, label_size, Marks.faded(if (l.must) Theme.ink else Theme.ink_muted, a)), l.box.x + PlaceMap.plate_pad, l.box.y + (PlaceMap.plate_h - label_size) / 2.0, Left))
+		counted = List.map(lk.counts, |c| fix(Scene.data(c.text, count_size, Marks.faded(Theme.ink, a)), c.box.x, c.box.y, Left))
 		List.concat(named, counted)
 	}
 
 	# texts at a share of their opacity
 	fade_texts : List(Labels.Label(Scene.Item)), F32 -> List(Labels.Label(Scene.Item))
-	fade_texts = |ls, a| if (a >= 1.0) ls else List.map(ls, |l| { ..l, item: { ..l.item, color: faded(l.item.color, a) } })
+	fade_texts = |ls, a| if (a >= 1.0) ls else List.map(ls, |l| { ..l, item: { ..l.item, color: Marks.faded(l.item.color, a) } })
 
 	# The place a point on the map picks, and whether it stands alone or
 	# in a group: the group's first member in the list's order.

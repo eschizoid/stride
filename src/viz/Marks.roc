@@ -1092,6 +1092,25 @@ Marks :: [].{
 		if (r <= 0.0 or w <= 0.0) [] else [Tris({ points: pts, color })]
 	}
 
+	# a colour, and shapes, at a share `a` of their opacity, as a panel
+	# fades away
+	faded : Color.Rgba, F32 -> Color.Rgba
+	faded = |col, a| if (a >= 1.0) col else Color.with_alpha(col, opacity(U8.to_f32(col.a) * a))
+
+	fade : List(Shape), F32 -> List(Shape)
+	fade = |shapes, a|
+		if a >= 1.0 {
+			shapes
+		} else {
+			List.map(
+				shapes,
+				|s|
+					match s {
+						Tris(t) => Tris({ ..t, color: faded(t.color, a) })
+					},
+			)
+		}
+
 	# the sides of a disc's polygon: four a pixel of radius, from 12 to 48
 	disc_sides : F32 -> U64
 	disc_sides = |r| U64.max(12, U64.min(48, (F32.round_to_u64_try(r * 4.0)) ?? 12))
