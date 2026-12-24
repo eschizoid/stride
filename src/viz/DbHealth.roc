@@ -202,7 +202,7 @@ DbHealth :: [].{
 	# signal; a row a test or the derivation sets is not, and a doctor that
 	# predates told efforts, or answers without the rows, names none
 	expect {
-		of = |rows| "{\"schema_version\":\"3\",\"data\":{\"areas\":[],\"markers\":{\"durability\":{\"drift_pct\":0,\"held\":false,\"known\":false},\"efficiency\":{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"},\"zone_check\":{\"known\":false,\"z4_start\":0}}${rows},\"verdict\":\"\"}}"
+		of = |rows| "{\"schema_version\":\"4\",\"data\":{\"areas\":[],\"markers\":{\"durability\":{\"drift_pct\":0,\"held\":false,\"known\":false},\"efficiency\":{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"},\"zone_check\":{\"known\":false,\"z4_start\":0}}${rows},\"verdict\":\"\"}}"
 		told = |h|
 			match h {
 				Read(d) => d.told
