@@ -258,8 +258,7 @@ its first cycle and again on R, never on a frame, so the first frame does not wa
 moment after the window. A GUI app inherits a short PATH, so the search finds what the launchers put on it (docs/viz.md
 names each system's), and an agent installed elsewhere leaves the panel unoffered until the athlete sets
 `coach_panel on`. The capabilities are published once the window knows what it offers, so `stride viz` never reports the
-panel off while the search is still out. ||||||| parent of 1fd843a9 (fix(viz): the coach opens without asking to trust
-the stride folder each time)
+panel off while the search is still out.
 
 ## Update, 2026-12-24
 
