@@ -348,20 +348,28 @@ Db :: [].{
 		Ok(((raw).round_to_i64_try().ok_or(0)).to_f64())
 	}
 	derive_sport_ftp! : Str, I64, Str => Try(F64, _)
-	derive_sport_ftp! = |path, today, sport| {
-		measured = measured_ftp_today!(path, today, sport)?
-		# a told effort fills a population neither sets (ADR 0032), as it
-		# does each session analyze scores
-		if measured > 0.0 {
-			Ok(measured)
-		} else {
-			Ok((told_today!(path, today, "power", Sports.power_population(sport))?).value)
-		}
+	derive_sport_ftp! = |path, today, sport| Ok((threshold_today!(path, today, "power", sport, "")?).value)
+
+	# The threshold in force today for a population on `signal` and its
+	# source, by the rule analyze scores each session by (Told.resolve_today): a
+	# marked test, the derivation (`unjudged` where heart rate judged none
+	# of its bests), or a told effort, with the athlete's words where one
+	# sets it. Power is the population a word names; pace is the one
+	# test_population names at `setting`.
+	threshold_today! : Str, I64, Str, Str, Str => Try({ value : F64, source : Str, words : Told.Words }, _)
+	threshold_today! = |path, today, signal, sport, setting| {
+		parts = if (signal == "power") measured_ftp_today!(path, today, sport)? else measured_speed_today!(path, today, sport, setting)?
+		pop = if (signal == "power") Sports.power_population(sport) else (test_population("pace", sport, setting)).pop
+		told = told_today!(path, today, signal, pop)?
+		t = Told.resolve_today(signal, parts, told.value)
+		Ok({ value: t.value, source: t.source, words: if (t.source == Told.self_reported) told.words else Told.no_words })
 	}
 
-	# the FTP a marked test or an evidenced derivation sets today, 0 with
-	# neither
-	measured_ftp_today! : Str, I64, Str => Try(F64, _)
+	# What sets the FTP today, apart: the marked test in force (`test`, 0
+	# with none) and the 60-day derivation (`derived`, 0 with none),
+	# negative where heart rate judged none of its window's bests
+	# (Thresholds.signed_factor_sql)
+	measured_ftp_today! : Str, I64, Str => Try({ test : F64, derived : F64 }, _)
 	measured_ftp_today! = |path, today, sport| {
 		# RECENT form: best 20-min power over the last 60 days, not all-time. An old peak
 		# shouldn't keep judging today's rides as easy — FTP tracks current fitness.
@@ -376,12 +384,12 @@ Db :: [].{
 			# sport_family column, bound, keeping the predicate sargable (same
 			# rule period_ftp_sql uses in Analyze), and whether the rows are on
 			# the water, which period_ftp_sql scores as a population of its own
-			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 AND ${Thresholds.threshold_evidence_sql("m.best_20min_w", "m.best_20min_z4_s")} THEN MAX(m.best_20min_w) END, 0) AS REAL) AS b FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND ${Sports.on_water_sql("a")} = :water AND a.start_local >= :cutoff",
+			query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_w, 0)) >= 2 AND ${Thresholds.threshold_evidence_sql("m.best_20min_w", "m.best_20min_z4_s")} THEN MAX(m.best_20min_w) * ${Thresholds.signed_factor_sql("m.best_20min_w", "m.best_20min_z4_s")} END, 0) AS REAL) AS b FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND ${Sports.on_water_sql("a")} = :water AND a.start_local >= :cutoff",
 			bindings: [{ name: ":fam", value: String(pop.family) }, { name: ":water", value: Integer(pop.water) }, { name: ":cutoff", value: String(cutoff) }],
 			row: Sql.f64("b"),
 		})?
 		test = test_in_force_today!(path, today, "power", sport, "")?
-		Ok(Thresholds.threshold_with_test(Thresholds.ftp_from_best_20min(best), test.value))
+		Ok({ test: test.value, derived: best })
 	}
 	# The stored columns a threshold's population is selected by: on power the
 	# power population a word names (Sports.population_columns), every setting
@@ -555,19 +563,12 @@ Db :: [].{
 		})
 
 	derive_speed_threshold! : Str, I64, Str, Str => Try(F64, _)
-	derive_speed_threshold! = |path, today, family, setting| {
-		measured = measured_speed_today!(path, today, family, setting)?
-		# a told effort fills a population neither sets (ADR 0032)
-		if measured > 0.0 {
-			Ok(measured)
-		} else {
-			Ok((told_today!(path, today, "pace", (test_population("pace", family, setting)).pop)?).value)
-		}
-	}
+	derive_speed_threshold! = |path, today, family, setting| Ok((threshold_today!(path, today, "pace", family, setting)?).value)
 
-	# the threshold speed a marked test or an evidenced derivation sets
-	# today, 0 with neither
-	measured_speed_today! : Str, I64, Str, Str => Try(F64, _)
+	# What sets the threshold speed today, apart, as measured_ftp_today!
+	# gives the FTP's: critical swim speed is never unjudged, since it counts
+	# only the efforts of swims heart rate judged hard
+	measured_speed_today! : Str, I64, Str, Str => Try({ test : F64, derived : F64 }, _)
 	measured_speed_today! = |path, today, family, setting| {
 		cutoff = Dates.days_to_date_str(today - Health.window_days)
 		pop = test_population("pace", family, setting)
@@ -595,28 +596,31 @@ Db :: [].{
 			} else {
 				Sql.query!({
 					path: Path.utf8(path),
-					query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Thresholds.pace_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s", "FROM activity_metrics pc JOIN activities pb ON pb.id = pc.activity_id WHERE pb.sport_family = :fam AND ${at_population_sql("pb")} AND pb.start_local >= :cutoff")} THEN MAX(m.best_20min_speed) * 0.95 END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND ${at_population_sql("a")} AND a.start_local >= :cutoff",
+					query: "SELECT CAST(COALESCE(CASE WHEN COUNT(NULLIF(m.best_20min_speed, 0)) >= 2 AND ${Thresholds.pace_evidence_sql("m.best_20min_speed", "m.best_20min_z4_s", "FROM activity_metrics pc JOIN activities pb ON pb.id = pc.activity_id WHERE pb.sport_family = :fam AND ${at_population_sql("pb")} AND pb.start_local >= :cutoff")} THEN MAX(m.best_20min_speed) * ${Thresholds.signed_factor_sql("m.best_20min_speed", "m.best_20min_z4_s")} END, 0) AS REAL) AS s FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_family = :fam AND ${at_population_sql("a")} AND a.start_local >= :cutoff",
 					bindings: binds,
 					row: Sql.f64("s"),
 				})?
 			}
 		test = test_in_force_today!(path, today, "pace", family, setting)?
-		Ok(Thresholds.threshold_with_test(derived, test.value))
+		Ok({ test: test.value, derived })
 	}
 
 	# The told effort that sets a population's threshold today, and the
-	# threshold: one in force (told_today!) where neither a marked test nor
-	# an evidenced derivation sets it. `value` is 0 when none does. The
-	# surfaces read it to name a threshold's source `self_reported`.
-	told_filling! : Str, I64, Str, Str, Str => Try({ value : F64, words : Told.Words }, _)
+	# threshold: one in force (told_today!) that a marked test and a
+	# derivation heart rate judged leave empty and that no unjudged
+	# derivation stands above (threshold_today!). `value` is 0 when none
+	# does, and `unjudged` says whether an unjudged derivation sets the
+	# threshold instead. The surfaces read it to name a threshold's source
+	# `self_reported` or `unjudged`.
+	told_filling! : Str, I64, Str, Str, Str => Try({ value : F64, words : Told.Words, unjudged : Bool }, _)
 	told_filling! = |path, today, signal, sport, setting| {
-		none = { value: 0.0, words: Told.no_words }
-		if signal == "power" {
-			if (measured_ftp_today!(path, today, sport)? > 0.0) Ok(none) else told_today!(path, today, "power", Sports.power_population(sport))
-		} else if signal == "pace" and Sports.speed_scores(Sports.family_head(sport)) and !(Sports.erg_paced(Sports.family_head(sport))) {
-			if (measured_speed_today!(path, today, sport, setting)? > 0.0) Ok(none) else told_today!(path, today, "pace", (test_population("pace", sport, setting)).pop)
+		if signal == "power" or (signal == "pace" and Sports.speed_scores(Sports.family_head(sport)) and !(Sports.erg_paced(Sports.family_head(sport)))) {
+			t = threshold_today!(path, today, signal, sport, setting)?
+			unjudged : Bool
+			unjudged = t.source == Scoring.unjudged_source
+			if (t.source == Told.self_reported) Ok({ value: t.value, words: t.words, unjudged }) else Ok({ value: 0.0, words: Told.no_words, unjudged })
 		} else {
-			Ok(none)
+			Ok({ value: 0.0, words: Told.no_words, unjudged: Bool.False })
 		}
 	}
 
@@ -824,8 +828,7 @@ Db :: [].{
 	# The told threshold in force today for a population on `signal` (the
 	# keys Told.population names), 0 with the words empty when none is: today
 	# lies inside its span (Told.span) and no session of its population on
-	# or after its effort date was scored against a marked test or an
-	# evidenced derivation (Told.retired_sql).
+	# or after its effort date proves more than it (Told.retired_sql).
 	told_today! : Str, I64, Str, Str => Try({ value : F64, words : Told.Words }, _)
 	told_today! = |path, today, signal, population| {
 		rows = told_rows!(path)?
@@ -843,7 +846,7 @@ Db :: [].{
 					retired = Sql.query!({
 						path: Path.utf8(path),
 						query: "SELECT CASE WHEN ${Told.retired_sql(t, pop_of, ":today")} THEN 1 ELSE 0 END AS r",
-						bindings: [{ name: Told.date_name(t.sport), value: String(t.effort_date) }, { name: ":today", value: String(day) }],
+						bindings: [{ name: Told.date_name(t.sport), value: String(t.effort_date) }, { name: Told.value_name(t.sport), value: Real(t.value) }, { name: ":today", value: String(day) }],
 						row: Sql.i64("r"),
 					})?
 					words = (List.first(List.keep_if(rows, |w| w.sport == t.sport))).ok_or(Told.no_words)
@@ -858,7 +861,7 @@ Db :: [].{
 	# each with its best 20 minutes on the told signal, its fastest hard
 	# 400 m and the seconds of that best heart rate held above zone 3 (-1
 	# where none judged it), and the first session of its population on or
-	# after its effort date scored against a test or a derivation.
+	# after its effort date that proves more than it (Told.retires_sql).
 	told_check_inputs! : Str => Try(List(Told.CheckInput), _)
 	told_check_inputs! = |path| {
 		rows = told_rows!(path)?
@@ -886,8 +889,8 @@ Db :: [].{
 				})?
 				retired = Sql.query_many!({
 					path: Path.utf8(path),
-					query: "SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS d, CAST(COALESCE(${thr}, 0) AS REAL) AS v FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE ${in_pop} AND a.start_local >= :eff AND COALESCE(${src}, '') IN ('test', 'derived') ORDER BY a.start_local, a.id LIMIT 1",
-					bindings: List.append(binds, { name: ":eff", value: String(t.effort_date) }),
+					query: "SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS d, CAST(COALESCE(${thr}, 0) AS REAL) AS v FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE ${in_pop} AND a.start_local >= :eff AND ${Told.retires_sql(t, "m")} ORDER BY a.start_local, a.id LIMIT 1",
+					bindings: List.concat(binds, [{ name: ":eff", value: String(t.effort_date) }, { name: Told.value_name(t.sport), value: Real(t.value) }]),
 					rows: |cols| |stmt| {
 						day = Sql.str("d")(cols)(stmt)?
 						value = Sql.f64("v")(cols)(stmt)?
@@ -1221,10 +1224,12 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_300s_speed_wall_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_600s_speed_wall_s INTEGER")?
 		# v84: where the FTP and the threshold speed a row was scored against
-		# came from: 'test', 'derived', 'self_reported' (a told effort, ADR
+		# came from: 'test', 'derived', 'unjudged' (a derivation heart rate
+		# judged none of the bests of), 'self_reported' (a told effort, ADR
 		# 0032) or '' with none (Told.resolve). Confidence reads it, and a told
-		# effort is retired by the first row of its population whose source is
-		# a test or a derivation. Computed tier, filled when analyze rescores
+		# effort is retired by the first row of its population that proves
+		# more than it (Told.retires_sql). Computed tier, filled when analyze
+		# rescores
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN ftp_source_used TEXT")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN pace_source_used TEXT")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire

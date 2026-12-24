@@ -328,3 +328,7 @@ neither evidence nor a marked test scores against the athlete's self-reported th
 labelled as such, from 60 days before the told effort to 90 days after, until the first evidenced derivation or marked
 test in that population replaces it, faster or slower. A self-report is not a configuration key: it is a judgment-tier
 row of the athlete's own words, and the derivation never reads it, so the gate cannot be satisfied by it.
+
+A told effort also outranks a derivation heart rate judged none of the bests of, unless that derivation stands above it:
+[ADR 0032's update of 2026-12-24](0032-a-told-effort-sets-a-threshold-until-a-measured-one-replaces-it.md) states the
+rule and what "unjudged" means for each population.

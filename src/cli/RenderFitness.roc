@@ -797,7 +797,14 @@ RenderFitness :: [].{
 		} else if ftp.source == "self_reported" {
 			[
 				"",
-				"  FTP: ~${Render.fmt0(ftp.estimated_ftp_w)}W — from what you told stride: ${ftp.told_effort} on ${ftp.told_date}; your first hard ride with power or a test replaces it",
+				"  FTP: ~${Render.fmt0(ftp.estimated_ftp_w)}W — from what you told stride: ${ftp.told_effort} on ${ftp.told_date}; a hard ride heart rate judges, a test or a best above it replaces it",
+			]
+		} else if ftp.source == "unjudged" {
+			[
+				"",
+				"  FTP (60d): ~${Render.fmt0(ftp.estimated_ftp_w)}W — derived from your best 20-min power ${Render.fmt0(ftp.estimated_ftp_w / 0.95)}W, none of it judged by heart rate",
+				"             ${ftp_setting_line(ftp.ftp_setting)}",
+				"             ${Health.settle({ signal: "power", sport: "Ride", setting: "" })}",
 			]
 		} else if ftp.estimated_ftp_w > 0 {
 			[

@@ -79,8 +79,9 @@
 # left out beside her jogs. Each of the other three fails unless no stored
 # heart-rate sample passes the zone 3 ceiling, no session holds a second in
 # zone 4 or 5 or the hard minutes of ADR 0024 in its best 20, and no
-# session is scored against a derived threshold (easy_check), and unless it
-# holds the sessions its recording names.
+# session is scored against a threshold a test or a derivation heart rate
+# judged set (easy_check), and unless it holds the sessions its recording
+# names.
 #
 # An athlete whose runs are recorded by a phone's GPS (a gps_streams step)
 # is held to what `stride analyze` detects and stores for them: its build
@@ -307,9 +308,16 @@ EOF9
 # What a shape of an athlete who never trains hard must hold, as SQL over
 # the fixture with the athlete's database attached as `h`: no stored
 # heart-rate sample above the zone 3 ceiling her zones set, no session with
-# a second in zone 4 or 5, no best 20 minutes holding the five minutes above
-# zone 3 that make a session hard (ADR 0024), so no session scored against a
-# derived FTP or threshold pace, and at least one heart-rate stream stored.
+# a second in zone 4 or 5, and no best 20 minutes holding the five minutes
+# above zone 3 that make a session hard (ADR 0024). So no session is scored
+# against a threshold a marked test or a judged derivation set. One may be
+# scored against an unjudged derivation (the source `unjudged`, a window of
+# bests heart rate judged none of, ADR 0032's update of 2026-12-24), which
+# stands on her easy sessions and is labelled so, but only when the session
+# carries no judged best on that signal, since a judged best in the window
+# would make heart rate its judge. An erg row's threshold speed is its FTP's
+# and follows its FTP's source. With the argument `strapped` the shape must
+# also hold at least one heart-rate stream, the strap that judges her bests.
 # Prints one line per difference, nothing when all agree.
 easy_check() {
   cat <<'EOF7'
@@ -324,11 +332,19 @@ UNION ALL
 SELECT 'session ' || (activity_id - (SELECT v FROM id_base)) || ': its best 20 minutes hold ' || best_20min_z4_s || ' s above zone 3'
 FROM h.activity_metrics WHERE COALESCE(best_20min_z4_s, 0) >= 300
 UNION ALL
-SELECT 'session ' || (activity_id - (SELECT v FROM id_base)) || ': scored against an FTP of ' || COALESCE(ftp_used, 0) || ' W and a threshold pace of ' || COALESCE(threshold_pace_used, 0) || ' m/s'
-FROM h.activity_metrics WHERE COALESCE(ftp_used, 0) > 0 OR COALESCE(threshold_pace_used, 0) > 0
+SELECT 'session ' || (activity_id - (SELECT v FROM id_base)) || ': scored against an FTP of ' || COALESCE(ftp_used, 0) || ' W (' || COALESCE(ftp_source_used, '') || ') and a threshold pace of ' || COALESCE(threshold_pace_used, 0) || ' m/s (' || COALESCE(pace_source_used, '') || ')'
+FROM h.activity_metrics
+WHERE (COALESCE(ftp_used, 0) > 0 AND (COALESCE(ftp_source_used, '') <> 'unjudged' OR (COALESCE(best_20min_w, 0) > 0 AND best_20min_z4_s IS NOT NULL)))
+   OR (COALESCE(threshold_pace_used, 0) > 0 AND NOT (COALESCE(pace_source_used, '') = '' AND COALESCE(ftp_source_used, '') = 'unjudged') AND (COALESCE(pace_source_used, '') <> 'unjudged' OR (COALESCE(best_20min_speed, 0) > 0 AND best_20min_z4_s IS NOT NULL)))
+EOF7
+  if [ "${1:-}" = strapped ]; then
+    cat <<'EOF7'
 UNION ALL
 SELECT 'no heart-rate stream stored' WHERE NOT EXISTS (SELECT 1 FROM h.streams WHERE json_type(CAST(raw_json AS TEXT), '$.heartrate') IS NOT NULL);
 EOF7
+  else
+    echo ";"
+  fi
 }
 
 # What the engine must detect in a GPS-recorded session (gps_streams), as
@@ -844,6 +860,13 @@ EOF6
 #              a scored session's load is above 0, and `activities` flags
 #              each absent number (hr_known, power_known, intensity_known,
 #              zones_known) exactly where its value reads 0
+#   labels     a threshold heart rate judged none of the bests behind is
+#              named so on every surface (ADR 0032's update of 2026-12-24):
+#              no threshold row of `doctor` or `summary` that a derivation
+#              sets reads `derived` when its window holds no judged best, a
+#              swim's critical swim speed aside, every row reading
+#              `unjudged` says what settles it, and `activity` names the
+#              source `unjudged` for a load scored against one
 #
 # The athlete who never trains hard reads none as hard: the build loop holds
 # her to easy_check, as it holds the athletes of tests/athletes who never do.
@@ -870,6 +893,15 @@ random_invariants() {
       | (select($o.known? == false and ($o | has("reason_code")) and (($o.reason_code // "") == "")) | "\($c): \($p | map(tostring) | join(".")) is unknown with no reason code"),
         (select(($o | has("unscored_reason_code")) and ($o.unscored_sessions? // 0) > 0 and ($o.unscored_reason_code == "")) | "\($c): \($p | map(tostring) | join(".")) holds unscored sessions with no reason")][]'
   done
+  for c in doctor summary; do
+    HOME="$home" STRIDE_FORMAT=json "$cli" $c 2>/dev/null | jq -r --arg c "$c" '.data.thresholds[]? | select(.known == true)
+      | (select(.source == "derived" and .judged == 0 and ((.sport | test("Swim")) | not)) | "\($c): the \(.name) threshold reads derived though heart rate judged none of its \(.bests) bests"),
+        (select(.source == "unjudged" and ((.next // "") == "")) | "\($c): the \(.name) threshold reads unjudged and says nothing settles it")'
+  done
+  for id in $(sqlite3 "$db" "SELECT a.id FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE (m.load_model IN ('power_stream', 'weighted_watts', 'avg_watts', 'erg_pace') AND m.ftp_source_used = 'unjudged') OR (m.load_model = 'rtss' AND m.pace_source_used = 'unjudged') ORDER BY a.start_local DESC LIMIT 3"); do
+    named="$(HOME="$home" STRIDE_FORMAT=json "$cli" activity "$id" 2>/dev/null | jq -r '.data.threshold_source')"
+    [ "$named" = unjudged ] || echo "activity $id: scored against an unjudged threshold, which it names '$named'"
+  done
   for fam in $(sqlite3 "$db" "SELECT DISTINCT sport_family FROM activities WHERE avg_watts IS NOT NULL AND sport_family IN ('Ride', 'Rowing')"); do
     HOME="$home" STRIDE_FORMAT=json "$cli" power-curve 90 "$fam" 2>/dev/null | jq -r --arg f "$fam" 'select(.data.fit_known == false and ((.data.fit_status // "") == "")) | "power-curve \($f): no fit and no status"'
   done
@@ -892,23 +924,26 @@ UNION ALL SELECT 'session ' || l.id || ': ' || CASE WHEN (json_type(l.j, '\$.ave
 }
 
 # ── told efforts (ADR 0032) ───────────────────────────────────────────────
-# Six athletes tell stride one recent best effort for each sport they train,
-# each on a copy of their built home, which `stride analyze` then rescores:
-# the new athlete, the beginner, the walker, the easy swimmer, two-signal
-# (an intermediate whose hard sessions set every threshold) and rich (a
-# trained athlete in every sport). Gaps tells a ride on the first day back
-# from its break twice, once faster and once slower than the threshold its
-# rides then derive. For each told sport the build fails unless the told
-# threshold scores exactly the sessions of its population that its sport's
-# derivation and tests left without one, from 60 days before its effort
-# date to the day the first session on or after that date is scored against
-# a test or a derivation (read from the home as built, before anything was
-# told), and leaves every other session as it was (told_span_check). The
-# new athlete's told efforts must survive another analyze, a sync and a
-# migration; on another copy she declines both her sports, which must score
-# nothing and leave setup asking nothing more. The beginner tells a ride her
-# smart bike beats, which doctor must say. Each prints its first day and its
-# told populations before and after (told_report).
+# Seven athletes tell stride one recent best effort for each sport they
+# train, each on a copy of their built home, which `stride analyze` then
+# rescores: the new athlete, the beginner, the walker, the easy swimmer,
+# two-signal (an intermediate whose hard sessions set every threshold), rich
+# (a trained athlete in every sport) and strapless-easy (an erg rower and
+# indoor rider with no strap who trains easy, whose bests derive unjudged
+# FTPs). Gaps, whose rides carry power and no heart rate, tells a ride on
+# the first day back from its break twice, once faster and once slower than
+# the unjudged threshold its rides then derive. For each told sport the
+# build fails unless the told threshold scores exactly the sessions of its
+# population it reaches (told_span_check, which says how the reach is read
+# from the home as built, before anything was told) and leaves every other
+# session as it was. The new athlete's told efforts must survive another
+# analyze, a sync and a migration; on another copy she declines both her
+# sports, which must score nothing and leave setup asking nothing more. The
+# beginner tells a ride her smart bike beats, which doctor must say.
+# Strapless-easy's build fails unless, before she tells anything, setup asks
+# for both her efforts and doctor names both FTPs unjudged with what settles
+# them. Each prints its first day and its told populations before and after
+# (told_report).
 #
 # a told sport's population over activities alias `a`, as the engine keys it
 # (Told.population): road runs, the ride family, erg rows, pool swims
@@ -938,22 +973,34 @@ told_home() {
 }
 
 # tells one effort on a home, as the coach does: HOME SPORT EFFORT
-# EFFORT_DATE, the words `stride tell` takes
+# EFFORT_DATE, the words `stride tell` takes; the threshold it sets is
+# kept in <home>/told-<sport>, which told_span_check reads
 tell() {
-  HOME="$1" "$cli" tell "$2" "$3" "--date=$4" > /dev/null 2>> "$fx/tell.log" || fail "stride tell $2 $3 --date=$4 failed: $(tail -n 1 "$fx/tell.log")"
+  HOME="$1" STRIDE_FORMAT=json "$cli" tell "$2" "$3" "--date=$4" 2>> "$fx/tell.log" | jq -r '.data.threshold // empty' > "$1/told-$2" || fail "stride tell $2 $3 --date=$4 failed: $(tail -n 1 "$fx/tell.log")"
+  [ -s "$1/told-$2" ] || fail "stride tell $2 $3 --date=$4 answered no threshold: $(tail -n 1 "$fx/tell.log")"
 }
 
 # Prints one line per session the told threshold of SPORT, told for
 # EFFORT_DATE, scores that it should not, or should score and does not, or
 # whose threshold or source it changed where it should not: AFTER is the
 # told home's database, BEFORE the same history as built. Nothing when the
-# told threshold scored exactly its reach.
+# told threshold scored exactly its reach. Its reach, read from BEFORE (ADR
+# 0032 and its update of 2026-12-24): the sessions of its population from
+# 60 days before its date to 90 days after that no threshold scored or an
+# unjudged one no higher than the told one did, compared in whole watts or
+# thousandths of a m/s, before the first day on or after its date that a
+# session proves more on, scored against a test or a judged derivation, or
+# an unjudged one above the told threshold. The told threshold is the one
+# `tell` kept beside AFTER's home.
 told_span_check() {
   set -- "$1" "$2" "$3" "$4" $(told_cols "$3")
   pop="$(told_pop_sql "$3")"
+  told="$(cat "$(dirname "$(dirname "$1")")/told-$3" 2>/dev/null)"
+  [ -n "$told" ] || told=0
+  case "$3" in ride|row) per=1 ;; *) per=1000 ;; esac
   sqlite3 "$1" "ATTACH '$2' AS b;
-WITH r AS (SELECT COALESCE(MIN(date(a.start_local)), '9999-12-31') AS d FROM b.activities a JOIN b.activity_metrics m ON m.activity_id = a.id WHERE $pop AND date(a.start_local) >= '$4' AND COALESCE(m.$5, 0) > 0),
-e AS (SELECT a.id FROM b.activities a JOIN b.activity_metrics m ON m.activity_id = a.id WHERE $pop AND date(a.start_local) >= date('$4', '-60 days') AND date(a.start_local) <= date('$4', '+90 days') AND date(a.start_local) < (SELECT d FROM r) AND COALESCE(m.$5, 0) = 0),
+WITH r AS (SELECT COALESCE(MIN(date(a.start_local)), '9999-12-31') AS d FROM b.activities a JOIN b.activity_metrics m ON m.activity_id = a.id WHERE $pop AND date(a.start_local) >= '$4' AND COALESCE(m.$5, 0) > 0 AND (COALESCE(m.$6, '') IN ('test', 'derived') OR (COALESCE(m.$6, '') = 'unjudged' AND ROUND(m.$5 * $per) > ROUND($told * $per)))),
+e AS (SELECT a.id FROM b.activities a JOIN b.activity_metrics m ON m.activity_id = a.id WHERE $pop AND date(a.start_local) >= date('$4', '-60 days') AND date(a.start_local) <= date('$4', '+90 days') AND date(a.start_local) < (SELECT d FROM r) AND (COALESCE(m.$5, 0) = 0 OR (COALESCE(m.$6, '') = 'unjudged' AND ROUND(m.$5 * $per) <= ROUND($told * $per)))),
 t AS (SELECT m.activity_id AS id FROM main.activity_metrics m JOIN main.activities a ON a.id = m.activity_id WHERE $pop AND m.$6 = 'self_reported')
 SELECT 'session ' || id || ' is in its reach and not scored against it' FROM e WHERE id NOT IN (SELECT id FROM t)
 UNION ALL SELECT 'session ' || id || ' is scored against it outside its reach' FROM t WHERE id NOT IN (SELECT id FROM e)
@@ -999,6 +1046,16 @@ told_stories() {
       ;;
     walker) told_one walker "$week" "run 5k/25:00" ;;
     easy-swimmer) told_one easy-swimmer "$week" "swim 400m/7:00,200m/3:20" ;;
+    strapless-easy)
+      # before anything is told, her easy strapless sessions derive unjudged
+      # FTPs, which doctor names with what settles them, and setup still asks
+      asked="$(HOME="$home" "$cli" setup --json 2> /dev/null < /dev/null | jq -r '[(.data.steps[] | select(.step == "efforts") | .done), ([.data.needs[] | select(endswith("_effort"))] | join(","))] | map(tostring) | join("/")')"
+      [ "$asked" = "false/ride_effort,row_effort" ] || fail "setup does not ask for the ride and erg efforts an unjudged FTP leaves owed (asks: $asked)"
+      named="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2> /dev/null | jq -r '[.data.thresholds[] | select(.signal == "power") | "\(.sport):\(.source):\(.next | contains("settles it"))"] | sort | join(",")')"
+      [ "$named" = "Ride:unjudged:true,Rowing:unjudged:true" ] || fail "doctor does not name both strapless FTPs unjudged with what settles them (names: $named)"
+      echo "fake-athletes: $s: before telling, setup asks for $asked and doctor names $named"
+      told_one strapless-easy "$week" "row 6000m/24:00" "ride 20m/200W"
+      ;;
     two-signal) told_one two-signal "$week" "run 5k/25:00" "ride 20m/230W" ;;
     rich) told_one rich "$week" "run 10k/36:00" "ride 20m/320W" "row 6000m/20:30" "swim 400m/5:00,200m/2:24" ;;
     gaps)
@@ -1035,7 +1092,7 @@ $off"
   done
   n_told="$(sqlite3 "$th/.stride/db.sqlite" "SELECT COUNT(*) FROM activity_metrics WHERE ftp_source_used = 'self_reported' OR pace_source_used = 'self_reported'")"
   case "$name" in
-    new|beginner|easy-swimmer|gaps-faster|gaps-slower) [ "$n_told" -gt 0 ] || fail "nothing it told ($name) scored a session, though its history holds sessions no threshold scores" ;;
+    new|beginner|easy-swimmer|strapless-easy|gaps-faster|gaps-slower) [ "$n_told" -gt 0 ] || fail "nothing it told ($name) scored a session, though its history holds sessions no threshold scores" ;;
     walker) [ "$n_told" = 0 ] || fail "the walker's told run scored $n_told sessions of a sport she does not train" ;;
     new-declined)
       [ "$n_told" = 0 ] || fail "declined sports scored $n_told sessions"
@@ -1683,8 +1740,10 @@ $unworked"
       done
       ;;
   esac
-  # the three who never train hard: each is held to easy_check, and each
-  # must hold the sessions its paragraph says, so the check reads them
+  # the three who never train hard: each is held to easy_check with its
+  # strap, and each must hold the sessions its paragraph says, so the check
+  # reads them
+  strap=strapped
   case "$s" in
     easy-swimmer) held="SELECT (SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim' AND avg_hr IS NOT NULL) > 0 AND (SELECT COUNT(*) FROM activities WHERE sport_type = 'Swim' AND avg_hr IS NULL) > 0" ;;
     walker) held="SELECT (SELECT COUNT(DISTINCT sport_type) FROM activities WHERE sport_type IN ('Walk', 'Hike') AND avg_hr IS NOT NULL) = 2 AND (SELECT COUNT(DISTINCT sport_type) FROM activities WHERE sport_type IN ('Walk', 'Hike') AND avg_hr IS NULL) = 2 AND (SELECT COUNT(*) FROM routes WHERE json_type(CAST(raw_json AS TEXT), '\$.latlng') IS NOT NULL) > 0" ;;
@@ -1692,13 +1751,16 @@ $unworked"
     *) held="" ;;
   esac
   # an athlete drawn from a seed whose every sport is never trained hard is
-  # held to easy_check too
+  # held to easy_check too, with or without a strap: her draws decide whether
+  # she wears one, and without one her bests derive unjudged thresholds,
+  # which random_invariants holds every surface to labelling
   if [ -n "$spec_seed" ] && [ "$(jq -r '[.grid[]?.level] | length > 0 and all(. == "never-hard")' "$spec_file")" = true ]; then
     held="SELECT 1"
+    strap=""
   fi
   if [ -n "$held" ]; then
     [ "$(sqlite3 "$db" "$held")" = 1 ] || fail "the shape does not hold the sessions its paragraph says ($held)"
-    hard="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(easy_check)")" || fail "the easy check's SQL failed"
+    hard="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(easy_check "$strap")")" || fail "the easy check's SQL failed"
     [ -z "$hard" ] || fail "an athlete who never trains hard reads as one who does:
 $hard"
   fi

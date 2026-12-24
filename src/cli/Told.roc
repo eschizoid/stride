@@ -10,11 +10,15 @@ Told :: [].{
 	# One recent best effort per sport, in the athlete's own words, and what
 	# it scores: the threshold its sport's relation turns it into, for the
 	# population that sport's threshold belongs to, over the span it fills.
-	# A told effort fills only what a marked test and an evidenced derivation
-	# leave empty, and the first of them in its population retires it for
-	# good, faster or slower. Pure: no I/O. The words live in the judgment
-	# tier (`told_efforts`, Schema.told_efforts); the threshold is computed
-	# here whenever it is read.
+	# A told effort fills what a marked test and a derivation heart rate
+	# judged leave empty, and outranks an unjudged derivation
+	# (Thresholds.unjudged_sql) that does not stand above it. It stands until
+	# a session of its population proves more: one scored against a marked
+	# test or a judged derivation, faster or slower, or against an unjudged
+	# derivation above the told threshold. The first such session retires it
+	# for good. Pure: no I/O. The words live in the judgment tier
+	# (`told_efforts`, Schema.told_efforts); the threshold is computed here
+	# whenever it is read.
 
 	# The sports an athlete can tell an effort for, by the word the command
 	# and setup take.
@@ -193,15 +197,43 @@ Told :: [].{
 	source_column : Str -> Str
 	source_column = |sig| if (sig == "power") "ftp_source_used" else "pace_source_used"
 
+	# The column a scored row records its threshold in, per signal.
+	value_column : Str -> Str
+	value_column = |sig| if (sig == "power") "ftp_used" else "threshold_pace_used"
+
+	# How many of a signal's units a threshold is compared in: whole watts,
+	# and thousandths of a m/s, the units a scored row stores them in and
+	# the scoring query rounds them to.
+	units_per : Str -> F64
+	units_per = |sig| if (sig == "power") 1.0 else 1000.0
+
+	# a threshold on `sig` in the units it is compared in
+	in_whole : Str, F64 -> I64
+	in_whole = |sig, v| (v * units_per(sig)).round_to_i64_try().ok_or(0)
+
+	# Whether the stored metrics row over alias `m` proves more than told
+	# effort `t`: it was scored against a marked test or a derivation heart
+	# rate judged, faster or slower, or against an unjudged derivation that
+	# stands above the told threshold in the units both are compared in.
+	# The sources are the row's own, and a row a told effort scored stores
+	# neither, so a told effort cannot keep itself in force, nor retire
+	# itself through a row scored before it was told: an unjudged row
+	# retires it by its value alone.
+	retires_sql : InForce, Str -> Str
+	retires_sql = |t, m| {
+		src = "COALESCE(${m}.${source_column(t.signal)}, '')"
+		per = (in_whole(t.signal, 1.0)).to_str()
+		"(${src} IN ('test', 'derived') OR (${src} = '${Scoring.unjudged_source}' AND ROUND(${m}.${value_column(t.signal)} * ${per}) > ROUND(${value_name(t.sport)} * ${per})))"
+	}
+
 	# Whether a told effort has been retired by the time of `at_date` (a SQL
 	# date expression): a session of its population dated on or after its
-	# effort date and no later than `at_date` was scored against a marked
-	# test or an evidenced derivation. The sources are those stored rows'
-	# own, which no told effort sets, so a told effort cannot keep itself in
-	# force. `pop_of` gives an activities alias's population on the signal.
+	# effort date and no later than `at_date` proves more than it
+	# (retires_sql). `pop_of` gives an activities alias's population on the
+	# signal.
 	retired_sql : InForce, (Str -> Str), Str -> Str
 	retired_sql = |t, pop_of, at_date|
-		"EXISTS (SELECT 1 FROM activities ra JOIN activity_metrics rm ON rm.activity_id = ra.id WHERE ra.sport_family = '${population_family(t.population)}' AND ${pop_of("ra")} = '${t.population}' AND ra.start_local >= ${date_name(t.sport)} AND date(ra.start_local) <= ${at_date} AND COALESCE(rm.${source_column(t.signal)}, '') IN ('test', 'derived'))"
+		"EXISTS (SELECT 1 FROM activities ra JOIN activity_metrics rm ON rm.activity_id = ra.id WHERE ra.sport_family = '${population_family(t.population)}' AND ${pop_of("ra")} = '${t.population}' AND ra.start_local >= ${date_name(t.sport)} AND date(ra.start_local) <= ${at_date} AND ${retires_sql(t, "rm")})"
 
 	# The told threshold in force for the session over alias `a` on `sig`,
 	# 0 when none is: `pop` is the SQL naming the session's population on
@@ -221,20 +253,57 @@ Told :: [].{
 	}
 
 	# The threshold a session is scored against and its source, from what
-	# the scoring query read for it: the newest marked test in force
-	# (`test`), the higher of it and the evidenced derivation (`measured`,
-	# ADR 0020 point 3), and the told threshold in force (`told`). A marked
-	# test or a derivation always wins; a told threshold fills only where
-	# both are 0.
-	resolve : { test : F64, measured : F64, told : F64 } -> { value : F64, source : Str }
-	resolve = |r|
-		if r.measured > 0.0 {
-			{ value: r.measured, source: if (r.test > 0.0 and r.test >= r.measured) "test" else "derived" }
+	# the scoring query read for it, each in the units it compares them in
+	# (in_whole): the newest marked test in force (`test`), the evidenced
+	# derivation, negative where it is unjudged (`derived`,
+	# Thresholds.signed_factor_sql), the higher of the test and the
+	# derivation's magnitude (`measured`, ADR 0020 point 3), and the told
+	# threshold in force (`told`). A marked test or a judged derivation
+	# always wins. An unjudged derivation wins beside a test in force, with
+	# no told threshold, or above the told one; a told threshold at least as
+	# high outranks it, and fills where nothing else is set.
+	resolve : { test : F64, measured : F64, derived : F64, told : F64 } -> { value : F64, source : Str }
+	resolve = |r| {
+		unjudged = r.derived < 0.0 and -r.derived >= r.measured
+		if r.measured > 0.0 and r.test > 0.0 and r.test >= r.measured {
+			{ value: r.measured, source: "test" }
+		} else if r.measured > 0.0 and !unjudged {
+			{ value: r.measured, source: "derived" }
+		} else if r.measured > 0.0 and (r.test > 0.0 or r.told < r.measured) {
+			{ value: r.measured, source: Scoring.unjudged_source }
 		} else if r.told > 0.0 {
 			{ value: r.told, source: self_reported }
 		} else {
 			{ value: 0.0, source: "" }
 		}
+	}
+
+	# The source a surface names for the threshold it shows: `test` where its
+	# own test rule says a test sets it (Thresholds.test_sets_threshold),
+	# else a told effort's where one sets it (`told`, the told threshold
+	# that fills, 0 with none), else `unjudged` or `derived`.
+	source_beside : Bool, F64, Bool -> Str
+	source_beside = |test_sets, told, unjudged|
+		if (test_sets) "test" else if (told > 0.0) self_reported else if (unjudged) Scoring.unjudged_source else "derived"
+
+	expect source_beside(Bool.True, 190.0, Bool.True) == "test" and source_beside(Bool.False, 190.0, Bool.False) == "self_reported" and source_beside(Bool.False, 0.0, Bool.True) == "unjudged" and source_beside(Bool.False, 0.0, Bool.False) == "derived"
+
+	# resolve over a threshold's parts as the surfaces read them today, on
+	# `sig`: the marked test in force and the derivation, negative where it is
+	# unjudged, each in the signal's units, and the told threshold in force.
+	# They are compared in the units a scored row stores (in_whole), as analyze
+	# compares them, and the value is the part that sets it as it was read,
+	# so a threshold no told effort sets reads as it did before one could
+	# outrank it.
+	resolve_today : Str, { test : F64, derived : F64 }, F64 -> { value : F64, source : Str }
+	resolve_today = |sig, parts, told| {
+		in_units = |v| in_whole(sig, v).to_f64() / units_per(sig)
+		measured = Thresholds.threshold_with_test(parts.derived.abs(), parts.test)
+		derived = if (parts.derived < 0.0) -(in_units(-parts.derived)) else in_units(parts.derived)
+		r = resolve({ test: parts.test, measured: in_units(measured), derived, told: in_units(told) })
+		chosen = if (r.source == self_reported) told else if (Str.is_empty(r.source)) 0.0 else measured
+		{ value: chosen, source: r.source }
+	}
 
 	# ── the checks doctor makes (ADR 0032 §5) ───────────────────────────
 	# Each reads numbers analyze already stores, states a measurement beside
@@ -630,15 +699,53 @@ expect {
 	Told.in_span("2026-12-20", d - 60) and !(Told.in_span("2026-12-20", d - 61)) and Told.in_span("2026-12-20", d + 90) and !(Told.in_span("2026-12-20", d + 91)) and !(Told.in_span("", d))
 }
 
-# a marked test or a derivation always wins over a told threshold, whether
-# it is higher or lower; a told one fills only where both are 0; a test
+# a marked test or a judged derivation always wins over a told threshold,
+# whether it is higher or lower; a told one fills where both are 0; a test
 # names itself when it is the higher
-expect Told.resolve({ test: 0.0, measured: 0.0, told: 200.0 }) == { value: 200.0, source: "self_reported" }
-expect Told.resolve({ test: 0.0, measured: 180.0, told: 200.0 }) == { value: 180.0, source: "derived" }
-expect Told.resolve({ test: 0.0, measured: 230.0, told: 200.0 }) == { value: 230.0, source: "derived" }
-expect Told.resolve({ test: 240.0, measured: 240.0, told: 200.0 }) == { value: 240.0, source: "test" }
-expect Told.resolve({ test: 150.0, measured: 170.0, told: 200.0 }) == { value: 170.0, source: "derived" }
-expect Told.resolve({ test: 0.0, measured: 0.0, told: 0.0 }) == { value: 0.0, source: "" }
+expect Told.resolve({ test: 0.0, measured: 0.0, derived: 0.0, told: 200.0 }) == { value: 200.0, source: "self_reported" }
+expect Told.resolve({ test: 0.0, measured: 180.0, derived: 180.0, told: 200.0 }) == { value: 180.0, source: "derived" }
+expect Told.resolve({ test: 0.0, measured: 230.0, derived: 230.0, told: 200.0 }) == { value: 230.0, source: "derived" }
+expect Told.resolve({ test: 240.0, measured: 240.0, derived: 220.0, told: 200.0 }) == { value: 240.0, source: "test" }
+expect Told.resolve({ test: 150.0, measured: 170.0, derived: 170.0, told: 200.0 }) == { value: 170.0, source: "derived" }
+expect Told.resolve({ test: 0.0, measured: 0.0, derived: 0.0, told: 0.0 }) == { value: 0.0, source: "" }
+
+# A strapless rider who only rides easy: her easy rides at 120 W derive an
+# unjudged FTP of 114 W. Told 20 minutes at 200 W, an FTP of 190 W, she is
+# scored against what she told; having told nothing, against the unjudged
+# 114 W, labelled; a best above what she told replaces it.
+expect Told.resolve({ test: 0.0, measured: 114.0, derived: -114.0, told: 190.0 }) == { value: 190.0, source: "self_reported" }
+expect Told.resolve({ test: 0.0, measured: 114.0, derived: -114.0, told: 0.0 }) == { value: 114.0, source: "unjudged" }
+expect Told.resolve({ test: 0.0, measured: 196.0, derived: -196.0, told: 190.0 }) == { value: 196.0, source: "unjudged" }
+# a strapless rower on an erg, her easy rows at 108 W an unjudged FTP of
+# 103 W, told 6 km in 24:00, an FTP of 192 W; a tie keeps the told one
+expect Told.resolve({ test: 0.0, measured: 103.0, derived: -103.0, told: 192.0 }) == { value: 192.0, source: "self_reported" }
+expect Told.resolve({ test: 0.0, measured: 192.0, derived: -192.0, told: 192.0 }) == { value: 192.0, source: "self_reported" }
+# a marked test in force outranks a told effort: the higher of it and the
+# unjudged derivation scores, named by which of them sets it
+expect Told.resolve({ test: 150.0, measured: 170.0, derived: -170.0, told: 200.0 }) == { value: 170.0, source: "unjudged" }
+expect Told.resolve({ test: 180.0, measured: 180.0, derived: -170.0, told: 200.0 }) == { value: 180.0, source: "test" }
+
+# today's surfaces read the same rule, each value as it was read: a
+# strapless rider's unjudged 114.3 W gives way to her told 190 W; told
+# nothing, she reads 114.3 W, labelled unjudged; a judged derivation keeps
+# its own value whatever was told; a pace compares in thousandths of a m/s
+expect Told.resolve_today("power", { test: 0.0, derived: -114.3 }, 190.0) == { value: 190.0, source: "self_reported" }
+expect Told.resolve_today("power", { test: 0.0, derived: -114.3 }, 0.0) == { value: 114.3, source: "unjudged" }
+expect Told.resolve_today("power", { test: 0.0, derived: 114.3 }, 190.0) == { value: 114.3, source: "derived" }
+expect Told.resolve_today("pace", { test: 0.0, derived: -3.0524 }, 3.0502) == { value: 3.0524, source: "unjudged" }
+expect Told.resolve_today("pace", { test: 0.0, derived: -3.0504 }, 3.0502) == { value: 3.0502, source: "self_reported" }
+expect Told.resolve_today("power", { test: 0.0, derived: 0.0 }, 0.0) == { value: 0.0, source: "" }
+
+# a row proves more than a told effort when a marked test or a judged
+# derivation scored it, or an unjudged derivation above the told threshold
+# in the units both are stored in
+expect {
+	ride = { sport: "ride", signal: "power", population: "Ride", value: 190.0, effort_date: "2026-12-01" }
+	run = { sport: "run", signal: "pace", population: "Run@outdoor", value: 3.17, effort_date: "2026-12-01" }
+	Told.retires_sql(ride, "rm") == "(COALESCE(rm.ftp_source_used, '') IN ('test', 'derived') OR (COALESCE(rm.ftp_source_used, '') = 'unjudged' AND ROUND(rm.ftp_used * 1) > ROUND(:told_v_ride * 1)))"
+		and Str.ends_with(Told.retires_sql(run, "rm"), "AND ROUND(rm.threshold_pace_used * 1000) > ROUND(:told_v_run * 1000)))")
+		and Told.in_whole("power", 189.6) == 190 and Told.in_whole("pace", 3.1715) == 3172
+}
 
 # a declined sport and words the relation refuses put nothing in force; the
 # rest carry their population, signal and value, an erg piece on the scale
@@ -664,7 +771,7 @@ expect {
 		and Told.fill_sql([], "pace", "p", pop_of) == "0"
 		and Str.starts_with(pace, "(CASE WHEN a.sport_family = 'Run' AND ")
 		and Str.contains(pace, "date(a.start_local) >= date(:told_d_run, '-60 days') AND date(a.start_local) <= date(:told_d_run, '+90 days')")
-		and Str.contains(pace, "ra.sport_family = 'Run' AND ${pop_of("ra")} = 'Run@outdoor' AND ra.start_local >= :told_d_run AND date(ra.start_local) <= date(a.start_local) AND COALESCE(rm.pace_source_used, '') IN ('test', 'derived')")
+		and Str.contains(pace, "ra.sport_family = 'Run' AND ${pop_of("ra")} = 'Run@outdoor' AND ra.start_local >= :told_d_run AND date(ra.start_local) <= date(a.start_local) AND (COALESCE(rm.pace_source_used, '') IN ('test', 'derived')")
 		and Str.ends_with(pace, "THEN :told_v_run ELSE 0 END)")
 }
 

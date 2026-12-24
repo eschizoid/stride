@@ -23,9 +23,10 @@
       "enum": [
         "test",
         "derived",
+        "unjudged",
         "self_reported"
       ],
-      "description": "`test` when a marked ride-family power test in force sets the FTP (ADR 0020), `derived` when the 60-day estimate does. self_reported when a told effort sets it where neither a test nor the derivation does (ADR 0032)."
+      "description": "`test` when a marked ride-family power test in force sets the FTP (ADR 0020), `derived` when the 60-day estimate does. self_reported when a told effort sets it where neither a test nor a derivation heart rate judged does and no unjudged derivation stands above it (ADR 0032). unjudged when the 60-day derivation sets it and heart rate judged none of the bests in its window, so it may stand on easy sessions."
     },
     "test_kind": {
       "type": "string",

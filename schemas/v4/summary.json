@@ -658,9 +658,10 @@
           "enum": [
             "test",
             "derived",
+            "unjudged",
             "self_reported"
           ],
-          "description": "`test` when a marked test in force is at least the derivation in whole watts, the rule power-curve, zones and doctor read, so `estimated_ftp_w` is the test's threshold; `derived` otherwise. self_reported when a told effort sets it where neither a test nor the derivation does (ADR 0032)."
+          "description": "`test` when a marked test in force is at least the derivation in whole watts, the rule power-curve, zones and doctor read, so `estimated_ftp_w` is the test's threshold; `derived` otherwise. self_reported when a told effort sets it where neither a test nor a derivation heart rate judged does and no unjudged derivation stands above it (ADR 0032). unjudged when the 60-day derivation sets it and heart rate judged none of the bests in its window, so it may stand on easy sessions."
         },
         "test_known": {
           "type": "boolean",
@@ -1109,10 +1110,11 @@
             "enum": [
               "test",
               "derived",
+              "unjudged",
               "self_reported",
               "none"
             ],
-            "description": "test when a marked test in force sets it (ADR 0020), derived when the 60-day derivation does, none when absent. self_reported when a told effort sets it where neither a test nor the derivation does (ADR 0032)."
+            "description": "test when a marked test in force sets it (ADR 0020), derived when the 60-day derivation does, none when absent. self_reported when a told effort sets it where neither a test nor a derivation heart rate judged does and no unjudged derivation stands above it (ADR 0032). unjudged when the 60-day derivation sets it and heart rate judged none of the bests in its window, so it may stand on easy sessions."
           },
           "test_kind": {
             "type": "string",
@@ -1154,7 +1156,7 @@
           },
           "next": {
             "type": "string",
-            "description": "What sets it: the effort, the test command, or the equipment; empty when known."
+            "description": "What sets it: the effort, the test command, or the equipment; for a threshold whose source is unjudged, what settles it: heart rate on one hard session, a marked test, or a best effort told to stride where one sets the population's threshold; empty otherwise when known."
           },
           "sessions": {
             "type": "integer",

@@ -488,14 +488,17 @@ Sports :: [].{
 	# The sports a told effort could set a threshold for, by the word
 	# `stride tell` takes (run, ride, row on an erg, swim), that the
 	# activity list holds and that no session of was ever scored against a
-	# threshold a marked test or a hard effort set (ADR 0032: a told effort
-	# never outranks one), one row each as `s`. Setup asks for an effort in
-	# these alone, less the ones told or declined, and the window offers to
-	# tell one in them alone.
+	# threshold a marked test or a derivation heart rate judged set, the
+	# sources `test` and `derived` (ADR 0032: a told effort never outranks
+	# one), one row each as `s`. A session scored against a derivation heart
+	# rate judged none of the bests of (the source `unjudged`) leaves its
+	# sport asked, since a told effort outranks that. Setup asks for an
+	# effort in these alone, less the ones told or declined, and the window
+	# offers to tell one in them alone.
 	unmeasured_told_sports_sql : Str
 	unmeasured_told_sports_sql = "SELECT s FROM (SELECT CAST(CASE a.sport_family WHEN 'Run' THEN 'run' WHEN 'Ride' THEN 'ride' WHEN 'Swim' THEN 'swim' WHEN 'Rowing' THEN (CASE WHEN ${on_water_sql("a")} THEN '' ELSE 'row' END) ELSE '' END AS TEXT) AS s, MAX(COALESCE(m.ftp_source_used IN ('test', 'derived'), 0) OR COALESCE(m.pace_source_used IN ('test', 'derived'), 0)) AS measured FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id GROUP BY 1) WHERE measured = 0"
 
-	expect Str.starts_with(unmeasured_told_sports_sql, "SELECT s FROM (SELECT CAST(CASE a.sport_family WHEN 'Run' THEN 'run'") and Str.contains(unmeasured_told_sports_sql, "(a.sport_type = 'Rowing' AND a.trainer IS 0)") and Str.ends_with(unmeasured_told_sports_sql, "WHERE measured = 0")
+	expect Str.starts_with(unmeasured_told_sports_sql, "SELECT s FROM (SELECT CAST(CASE a.sport_family WHEN 'Run' THEN 'run'") and Str.contains(unmeasured_told_sports_sql, "(a.sport_type = 'Rowing' AND a.trainer IS 0)") and Str.ends_with(unmeasured_told_sports_sql, "WHERE measured = 0") and Str.contains(unmeasured_told_sports_sql, "m.ftp_source_used IN ('test', 'derived')") and !(Str.contains(unmeasured_told_sports_sql, "unjudged"))
 
 	# What would score the pace of the swims and runs among `sports` (sport
 	# types): the threshold pace each family's pace is scored against, from

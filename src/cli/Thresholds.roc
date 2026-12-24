@@ -56,10 +56,11 @@ Thresholds :: [].{
 	# not hard and unjudged alike: more power at a lower heart rate is evidence of
 	# a higher threshold, never of a lower one, so the gate can remove a threshold
 	# and cannot lower one. Without evidence the threshold is unknown. A power
-	# window with no HR in it at all keeps the derivation unjudged, so an athlete
-	# who never wears a strap still scores by power; a pace window with none needs
-	# its bests' own contrast (pace_evidence_sql). One judged session in the
-	# window makes heart rate the judge of all of it.
+	# window with no HR in it at all still derives, so an athlete who never
+	# wears a strap still scores by power; a pace window with none needs its
+	# bests' own contrast (pace_evidence_sql). Either threshold is unjudged
+	# (unjudged_sql below), and a told effort outranks it. One judged session
+	# in the window makes heart rate the judge of all of it.
 	#
 	# Seconds above the line rather than a mean, because heart rate trails work by
 	# a minute or more: over an interval-shaped best, HR reaches Z4 late in every
@@ -182,7 +183,9 @@ Thresholds :: [].{
 	# that carry a best on the derivation's signal speak for it.
 	threshold_evidence_sql : Str, Str -> Str
 	threshold_evidence_sql = |best, effort|
-		"(SUM(CASE WHEN COALESCE(${best}, 0) > 0 AND ${effort} >= ${effort_hard_s.to_str()} THEN 1 ELSE 0 END) > 0 OR COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN ${effort} END) = 0)"
+		"(SUM(CASE WHEN COALESCE(${best}, 0) > 0 AND ${effort} >= ${effort_hard_s.to_str()} THEN 1 ELSE 0 END) > 0 OR ${unjudged_sql(best, effort)})"
+
+	expect threshold_evidence_sql("b", "e") == "(SUM(CASE WHEN COALESCE(b, 0) > 0 AND e >= 300 THEN 1 ELSE 0 END) > 0 OR COUNT(CASE WHEN COALESCE(b, 0) > 0 THEN e END) = 0)"
 
 	# A pace window none of whose bests heart rate judged holds evidence only
 	# when its fastest 20 minutes stand clearly above the window's easy
@@ -242,7 +245,58 @@ Thresholds :: [].{
 	# own).
 	pace_evidence_sql : Str, Str, Str -> Str
 	pace_evidence_sql = |best, effort, window|
-		"(SUM(CASE WHEN COALESCE(${best}, 0) > 0 AND ${effort} >= ${effort_hard_s.to_str()} THEN 1 ELSE 0 END) > 0 OR (COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN ${effort} END) = 0 AND ${pace_contrast_sql(window)}))"
+		"(SUM(CASE WHEN COALESCE(${best}, 0) > 0 AND ${effort} >= ${effort_hard_s.to_str()} THEN 1 ELSE 0 END) > 0 OR (${unjudged_sql(best, effort)} AND ${pace_contrast_sql(window)}))"
+
+	# ── an unjudged threshold ───────────────────────────────────────────
+	# A derived threshold is unjudged when heart rate judged none of the
+	# bests on its signal in the window it derives over and no marked test
+	# sets it. Such a window holds evidence only by the arm of the rule above
+	# that reads no heart rate, so nothing in it says its fastest best was
+	# hard: an athlete who never wears a strap and only trains easy derives a
+	# threshold from her easy output. Each population reaches it by its own
+	# rule:
+	#
+	#   power   rides indoors and out, rows on an erg (measured watts or the
+	#           Concept2 watts their pace restates), rows on the water and
+	#           any other family with metered power: unjudged whenever no
+	#           best in the window carries heart rate over half its window,
+	#           whatever the spread of the bests.
+	#   pace    road runs, treadmill runs, trail runs and every other sport
+	#           whose speed scores: a window heart rate judged none of
+	#           derives only when its continuous runs hold the contrast
+	#           (pace_contrast_sql), and a threshold derived so is unjudged,
+	#           since the contrast cannot tell a tempo run from a threshold
+	#           effort.
+	#   swims   never: critical swim speed counts only the efforts of swims
+	#           heart rate judged hard (swim_hard, swim_effort_ends), so a
+	#           swim window heart rate judged none of derives nothing.
+	#
+	# An unjudged threshold still scores an athlete who told stride nothing,
+	# under the source `unjudged`. A told effort (ADR 0032) outranks it while
+	# the told threshold is at least the unjudged one (Told.resolve), and
+	# setup still asks for an effort in its sport
+	# (Sports.unmeasured_told_sports_sql).
+	#
+	# The SQL condition, inside an aggregate over a window of sessions, under
+	# which heart rate judged none of its bests: `best` names the best column
+	# and `effort` the stored seconds of Z4+ HR, NULL where unjudged.
+	unjudged_sql : Str, Str -> Str
+	unjudged_sql = |best, effort| "COUNT(CASE WHEN COALESCE(${best}, 0) > 0 THEN ${effort} END) = 0"
+
+	# unjudged_sql over a window's count of bests heart rate judged
+	# (Health.Window's `judged`), for a population that is not swimming
+	unjudged_window : I64 -> Bool
+	unjudged_window = |judged| judged == 0
+
+	# The factor a derivation's window sets its threshold by, signed: 0.95
+	# where heart rate judged a best in it and -0.95 where it judged none, so
+	# one aggregate carries both the threshold, its magnitude, and whether it
+	# is unjudged, its sign.
+	signed_factor_sql : Str, Str -> Str
+	signed_factor_sql = |best, effort| "(CASE WHEN ${unjudged_sql(best, effort)} THEN -0.95 ELSE 0.95 END)"
+
+	expect unjudged_window(0) and !(unjudged_window(2))
+	expect signed_factor_sql("b", "e") == "(CASE WHEN COUNT(CASE WHEN COALESCE(b, 0) > 0 THEN e END) = 0 THEN -0.95 ELSE 0.95 END)"
 
 	# The SQL twin of pace_contrast_holds over contrast_window: among the
 	# window's continuous runs with a 20-minute speed best, at least one and

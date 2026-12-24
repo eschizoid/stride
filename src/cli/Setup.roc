@@ -138,11 +138,13 @@ Setup :: [].{
 
 	# The sports among Told.sports the activity list holds that stride has
 	# neither a told effort nor a declination for, nor a session scored
-	# against a threshold it measured (a test or a hard effort, which a told
-	# effort never outranks, ADR 0032), in Told.sports order: road or any
-	# runs, rides, rows on an erg and swims. Only these are asked. The rule
-	# is core's (Sports.unmeasured_told_sports_sql), so the window offers to
-	# tell an effort in exactly these sports.
+	# against a threshold a marked test or a derivation heart rate judged set
+	# (which a told effort never outranks, ADR 0032), in Told.sports order:
+	# road or any runs, rides, rows on an erg and swims. A sport whose
+	# sessions an unjudged derivation scored is still asked, since a told
+	# effort outranks that. Only these are asked. The rule is core's
+	# (Sports.unmeasured_told_sports_sql), so the window offers to tell an
+	# effort in exactly these sports.
 	efforts_owed! : Str => Try(List(Str), _)
 	efforts_owed! = |path| {
 		held = Sql.query_many!({
@@ -506,7 +508,7 @@ Setup :: [].{
 				NoEstimate => ask_zones!(path)
 			}
 		} else if next == "efforts" {
-			Output.human_line!("One recent best effort per sport lets stride score your history from today, until your first hard session or a test replaces it. Enter skips a sport, and stride will not ask again.")?
+			Output.human_line!("One recent best effort per sport lets stride score your history from today, until a hard session your heart rate judges, a marked test or a best above it replaces it. Enter skips a sport, and stride will not ask again.")?
 			List.map_try!(efforts_owed!(path)?, |sport| ask_effort!(path, sport)).map_ok(|_| {})
 		} else if next == "sync" {
 			Output.human_line!("First sync. Ctrl-C stops it, and `stride setup` carries on from there.")?

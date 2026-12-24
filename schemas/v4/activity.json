@@ -751,9 +751,10 @@
         "",
         "test",
         "derived",
+        "unjudged",
         "self_reported"
       ],
-      "description": "Where the threshold the load was scored against came from: a marked test, the 60-day derivation, or a told effort (self_reported, ADR 0032, which reads medium confidence); empty when the load read no threshold."
+      "description": "Where the threshold the load was scored against came from: a marked test, the 60-day derivation, a told effort (self_reported, ADR 0032, which reads medium confidence), or a derivation heart rate judged none of the bests of (unjudged); empty when the load read no threshold."
     }
   }
 }

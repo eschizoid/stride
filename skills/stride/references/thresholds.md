@@ -78,9 +78,9 @@ offers a 2,000 m result, say it does not set a threshold by itself: published st
 anywhere from about 0.6 to 0.93 of 2,000 m power, so no single factor is honest. Their 2,000 m still counts in their
 power curve.
 
-**Told efforts.** An athlete with no test and no derived threshold in a sport can tell stride one recent best effort,
-which sets that sport's threshold until the first real hard effort or test replaces it (ADR 0032). Ask for it in the
-words [first-run](first-run.md) gives, never press, never invent one, and keep it with
+**Told efforts.** An athlete with no test and no threshold heart rate judged in a sport can tell stride one recent best
+effort, which sets that sport's threshold until a session proves more (ADR 0032). Ask for it in the words
+[first-run](first-run.md) gives, never press, never invent one, and keep it with
 `stride tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] --json` (or setup's `<sport>_effort=`
 keys on a first run). The relations: a run of 1.5 km to a half marathon, at least 3.5 minutes, carried to an hour by
 Riegel's equation, the one a `5k` or `3k` test reads; a ride's 20-minute average × 0.95 or an hour's average as it is;
@@ -94,13 +94,21 @@ found, or the monitor's average watts × 0.95; a swim's all-out 400 and 200 thro
 
 What a told effort scores, and when it stops:
 
-- It fills only sessions of its population that neither a marked test nor an evidenced derivation sets, from 60 days
-  before its date to 90 days after. A test or a derivation always wins, higher or lower.
-- The first session of its population on or after its date scored against a test or a derivation retires it for good,
-  whether the measured threshold is faster or slower; it does not come back when the derivation lapses.
+- It fills sessions of its population that neither a marked test nor a derivation heart rate judged sets, from 60 days
+  before its date to 90 days after. A test or a judged derivation always wins, higher or lower.
+- It outranks an unjudged derivation (source `unjudged`): one whose 60 days hold bests heart rate judged none of, as an
+  athlete with no strap who trains easy has, on power (rides, erg rows, rows on the water) and on pace through the runs'
+  contrast; never on swims. The unjudged one wins only when it stands above the told threshold.
+- The first session of its population on or after its date that proves more retires it for good: one scored against a
+  test or a judged derivation, faster or slower, or an unjudged derivation above the told threshold. It does not come
+  back when the derivation lapses.
 - Every surface names its source `self_reported` (`summary.ftp.source`, `zones.source`, `power-curve`'s `ftp_source`,
   `pace-curve`'s `threshold_source`, threshold rows with `told_effort`, `told_relation`, `told_date`), `activity` names
   the `threshold_source` its load was scored against, and a load it scored reads medium confidence, not high.
+- An athlete who told nothing keeps an unjudged threshold, and every one of those surfaces names it `unjudged`; a
+  threshold row's `next` says what settles it (heart rate on one hard session, a marked test, or a best effort told to
+  stride). Setup still asks for an effort in that sport. Say the number may stand on easy sessions, offer those three,
+  and never call it measured.
 - Remembered efforts err optimistic, which sets the threshold too high and scores sessions low; on a rower's remembered
   time the watts formula triples the error. `doctor`'s THRESHOLDS area checks it: `told_exceeded` (a session harder than
   it allows: the told number is too low, or the athlete got fitter), `told_above_effort` (sessions the heart rate calls

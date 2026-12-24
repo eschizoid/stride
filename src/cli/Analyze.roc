@@ -483,10 +483,12 @@ Analyze :: [].{
 				\\       CAST(a.weighted_avg_watts AS REAL) AS waw, CAST(r.rpe AS REAL) AS rpe, CAST(s.raw_json AS TEXT) AS raw,
 				\\       COALESCE(a.device_watts, 1) AS dw,
 				\\       CAST(ROUND(${measured_ftp_sql}) AS REAL) AS pftp_m,
+				\\       CAST(ROUND(${derived_ftp_sql}) AS REAL) AS pftp_d,
 				\\       CAST(ROUND(${told_ftp_sql(told)}) AS REAL) AS pftp_told,
 				\\       CAST(COALESCE(${test_in_force_sql("power", "sport_family", "=")}, 0) AS REAL) AS pftp_test,
 				\\       CASE WHEN ${Dates.rankable_sql("a.start_local")} THEN CAST(strftime('%s', substr(a.start_local, 1, 19)) AS INTEGER) ELSE 0 END AS at,
 				\\       CAST(ROUND((${setting_measured_sql("=")}) * 1000) AS REAL) / 1000.0 AS pthr_m,
+				\\       CAST(ROUND((${setting_derived_sql("=")}) * 1000) AS REAL) / 1000.0 AS pthr_d,
 				\\       CAST(ROUND((${told_pace_sql(told, "=")}) * 1000) AS REAL) / 1000.0 AS pthr_told,
 				\\       CAST(COALESCE(${test_in_force_sql("pace", "sport_family", "=")}, 0) AS REAL) AS pthr_test,
 				\\       CAST(ROUND((${cross_threshold_sql(told)}) * 1000) AS REAL) / 1000.0 AS pthr_cross,
@@ -511,14 +513,16 @@ Analyze :: [].{
 				rpe = Sql.nullable_f64("rpe")(cols)(stmt)?
 				raw = Sql.nullable_str("raw")(cols)(stmt)?
 				pftp_m = Sql.f64("pftp_m")(cols)(stmt)?
+				pftp_d = Sql.f64("pftp_d")(cols)(stmt)?
 				pftp_told = Sql.f64("pftp_told")(cols)(stmt)?
 				pftp_test = Sql.f64("pftp_test")(cols)(stmt)?
 				at = Sql.i64("at")(cols)(stmt)?
 				pthr_m = Sql.f64("pthr_m")(cols)(stmt)?
+				pthr_d = Sql.f64("pthr_d")(cols)(stmt)?
 				pthr_told = Sql.f64("pthr_told")(cols)(stmt)?
 				pthr_test = Sql.f64("pthr_test")(cols)(stmt)?
-				ftp = Told.resolve({ test: pftp_test, measured: pftp_m, told: pftp_told })
-				pace = Told.resolve({ test: pthr_test, measured: pthr_m, told: pthr_told })
+				ftp = Told.resolve({ test: pftp_test, measured: pftp_m, derived: pftp_d, told: pftp_told })
+				pace = Told.resolve({ test: pthr_test, measured: pthr_m, derived: pthr_d, told: pthr_told })
 				pthr_cross = Sql.f64("pthr_cross")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
 				s_mt = Sql.i64("s_mt")(cols)(stmt)?
@@ -611,6 +615,9 @@ Analyze :: [].{
 	# decline: the cold-start arm carries the earliest measured fitness back only to
 	# a session with no trailing window of its own, and never fills an easy window
 	# from bests ridden after it. The pace twin applies the same rules to its speeds.
+	# The value is signed: negative where heart rate judged none of the deciding
+	# arm's bests (Thresholds.signed_factor_sql), the derivation a told effort
+	# outranks (Told.resolve); its magnitude is the threshold either way.
 	derived_ftp_sql : Str
 	derived_ftp_sql =
 		\\COALESCE(
@@ -622,12 +629,13 @@ Analyze :: [].{
 	# `a`. The trailing arm reads the 60 days up to `a`; the cold-start arm, the
 	# population's first 60 days, and only for an `a` inside them. Each is NULL
 	# with fewer than two bests, 0 when it holds two and no threshold evidence,
-	# else 0.95 x the highest best. The derivations read them through COALESCE
-	# and NULLIF, and threshold_refused_sql reads the same text, so a session
+	# else 0.95 x the highest best, negative where heart rate judged none of
+	# the window's bests. The derivations read them through COALESCE and
+	# NULLIF, and threshold_refused_sql reads the same text, so a session
 	# doctor counts as refused is one the derivation refused.
 	trailing_ftp_sql : Str
 	trailing_ftp_sql =
-		\\(SELECT CASE WHEN COUNT(NULLIF(m2.best_20min_w, 0)) < 2 THEN NULL WHEN ${Thresholds.threshold_evidence_sql("m2.best_20min_w", "m2.best_20min_z4_s")} THEN MAX(m2.best_20min_w) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN COUNT(NULLIF(m2.best_20min_w, 0)) < 2 THEN NULL WHEN ${Thresholds.threshold_evidence_sql("m2.best_20min_w", "m2.best_20min_z4_s")} THEN MAX(m2.best_20min_w) * ${Thresholds.signed_factor_sql("m2.best_20min_w", "m2.best_20min_z4_s")} ELSE 0 END
 		\\          FROM activity_metrics m2 JOIN activities a2 ON a2.id = m2.activity_id
 		\\          WHERE a2.sport_family = a.sport_family AND ${Sports.on_water_sql("a2")} = ${Sports.on_water_sql("a")}
 		\\            AND a2.start_local <= a.start_local
@@ -635,7 +643,7 @@ Analyze :: [].{
 
 	cold_ftp_sql : Str
 	cold_ftp_sql =
-		\\(SELECT CASE WHEN COUNT(NULLIF(m3.best_20min_w, 0)) < 2 THEN NULL WHEN ${Thresholds.threshold_evidence_sql("m3.best_20min_w", "m3.best_20min_z4_s")} THEN MAX(m3.best_20min_w) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN COUNT(NULLIF(m3.best_20min_w, 0)) < 2 THEN NULL WHEN ${Thresholds.threshold_evidence_sql("m3.best_20min_w", "m3.best_20min_z4_s")} THEN MAX(m3.best_20min_w) * ${Thresholds.signed_factor_sql("m3.best_20min_w", "m3.best_20min_z4_s")} ELSE 0 END
 		\\          FROM activity_metrics m3 JOIN activities a3 ON a3.id = m3.activity_id
 		\\          WHERE a3.sport_family = a.sport_family AND ${Sports.on_water_sql("a3")} = ${Sports.on_water_sql("a")}
 		\\            AND date(a3.start_local) <= date((SELECT MIN(a4.start_local) FROM activities a4
@@ -649,7 +657,7 @@ Analyze :: [].{
 
 	trailing_threshold_sql : Str -> Str
 	trailing_threshold_sql = |op|
-		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t2.best_400m_s", "t2.best_200m_s")} WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.pace_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s", trailing_pace_window_sql(op))} THEN MAX(t2.best_20min_speed) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t2.best_400m_s", "t2.best_200m_s")} WHEN COUNT(NULLIF(t2.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.pace_evidence_sql("t2.best_20min_speed", "t2.best_20min_z4_s", trailing_pace_window_sql(op))} THEN MAX(t2.best_20min_speed) * ${Thresholds.signed_factor_sql("t2.best_20min_speed", "t2.best_20min_z4_s")} ELSE 0 END
 		\\          FROM activity_metrics t2 JOIN activities b2 ON b2.id = t2.activity_id
 		\\          WHERE ${pace_peer_sql("b2", op)}
 		\\            AND b2.start_local <= a.start_local
@@ -665,7 +673,7 @@ Analyze :: [].{
 
 	cold_threshold_sql : Str -> Str
 	cold_threshold_sql = |op|
-		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t3.best_400m_s", "t3.best_200m_s")} WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.pace_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s", cold_pace_window_sql(op))} THEN MAX(t3.best_20min_speed) * 0.95 ELSE 0 END
+		\\(SELECT CASE WHEN ${swim_family_sql} THEN ${Thresholds.css_window_sql("t3.best_400m_s", "t3.best_200m_s")} WHEN COUNT(NULLIF(t3.best_20min_speed, 0)) < 2 THEN NULL WHEN ${Thresholds.pace_evidence_sql("t3.best_20min_speed", "t3.best_20min_z4_s", cold_pace_window_sql(op))} THEN MAX(t3.best_20min_speed) * ${Thresholds.signed_factor_sql("t3.best_20min_speed", "t3.best_20min_z4_s")} ELSE 0 END
 		\\          FROM activity_metrics t3 JOIN activities b3 ON b3.id = t3.activity_id
 		\\          WHERE ${pace_peer_sql("b3", op)}
 		\\            AND date(b3.start_local) <= date((SELECT MIN(b4.start_local) FROM activities b4
@@ -721,15 +729,16 @@ Analyze :: [].{
 	# since no 20-minute window is read for heart rate to judge.
 	# The threshold in force when an activity happened (ADR 0005, ADR 0020, ADR
 	# 0032): the derivation, raised to a marked test's threshold while that test
-	# is in force, and where both are 0, a told effort's threshold while it is in
-	# force. A test is in force for the activities of its population dated on or
-	# after it and inside Thresholds.test_in_force_days of it; the newest such
-	# test wins, so a later, lower test replaces an earlier one, and the
-	# derivation still wins whenever it is higher (measured_ftp_sql,
-	# setting_measured_sql). A told effort fills only a session that neither
-	# sets, from Told.reach_back_days before its effort date, and is retired by
-	# the first session of its population scored against a test or a
-	# derivation (Told.fill_sql). Power pools by sport family and pace by its
+	# is in force, and a told effort's threshold while it is in force where
+	# neither a test nor a derivation heart rate judged sets it and the
+	# derivation, if any, is unjudged and no higher (Told.resolve). A test is
+	# in force for the activities of its population dated on or after it and
+	# inside Thresholds.test_in_force_days of it; the newest such test wins,
+	# so a later, lower test replaces an earlier one, and the derivation
+	# still wins whenever it is higher (measured_ftp_sql,
+	# setting_measured_sql). A told effort scores from Told.reach_back_days
+	# before its effort date, and is retired by the first session of its
+	# population that proves more (Told.fill_sql). Power pools by sport family and pace by its
 	# population (Sports.pace_population_sql, the rule doctor's rows read too),
 	# the same populations the derivations use, and rows on the water
 	# (Sports.on_water) form a population of their own on both, so oarlock
@@ -746,26 +755,49 @@ Analyze :: [].{
 	# (Scoring.concept2_speed), which the recompute WHERE holds to the stored
 	# FTP.
 	#
-	# period_ftp_sql and period_threshold_sql give the value signed, in whole
-	# watts and in thousandths of a m/s, negative when a told effort sets it,
-	# and the recompute WHERE compares them with the stored value signed by its
-	# stored source. So a session whose told threshold a test or a derivation
-	# of the same value replaces is rescored, and its source with it. The
-	# SELECT reads the same parts apart (Told.resolve), so the value a row is
-	# scored with is the value the invalidation check compares against, and
-	# telling, removing or retiring an effort, like marking or removing a
-	# test, rescores exactly the rows it moves.
+	# period_ftp_sql and period_threshold_sql give the threshold and its source
+	# as one code (resolved_code_sql), and the recompute WHERE compares it with
+	# the code of the stored value and source (stored_code_sql). So a session
+	# whose told threshold a test or a derivation of the same value replaces
+	# is rescored, and its source with it, as is one whose derivation heart
+	# rate comes to judge. The SELECT reads the same parts apart
+	# (Told.resolve), so the value a row is scored with is the value the
+	# invalidation check compares against, and telling, removing or retiring
+	# an effort, like marking or removing a test, rescores exactly the rows
+	# it moves.
 	measured_ftp_sql : Str
-	measured_ftp_sql = "MAX(COALESCE(${test_in_force_sql("power", "sport_family", "=")}, 0), ${derived_ftp_sql})"
+	measured_ftp_sql = "MAX(COALESCE(${test_in_force_sql("power", "sport_family", "=")}, 0), ABS(${derived_ftp_sql}))"
 
 	told_ftp_sql : List(Told.InForce) -> Str
 	told_ftp_sql = |told| Told.fill_sql(told, "power", Sports.power_population_sql("a"), Sports.power_population_sql)
 
 	period_ftp_sql : List(Told.InForce) -> Str
-	period_ftp_sql = |told| "COALESCE(NULLIF(ROUND(${measured_ftp_sql}), 0), -ROUND(${told_ftp_sql(told)}))"
+	period_ftp_sql = |told| resolved_code_sql(test_in_force_sql("power", "sport_family", "="), derived_ftp_sql, told_ftp_sql(told), "1")
 
 	period_threshold_sql : List(Told.InForce) -> Str
-	period_threshold_sql = |told| setting_signed_sql(told, "=")
+	period_threshold_sql = |told| setting_code_sql(told, "=")
+
+	# Told.resolve in SQL, as one code: `test` is the test in force (NULL
+	# with none), `derived` the derivation, negative where it is unjudged,
+	# and `told` the told threshold in force, each in the signal's units, and
+	# `per` the units per signal unit they are compared in (Told.in_whole). The
+	# code is twice the threshold in those units, plus one where an unjudged
+	# derivation sets it, negated where a told effort sets it, 0 with none.
+	# Each part is read once: the subquery that names them is never
+	# flattened into the expressions reading them (OFFSET 0).
+	resolved_code_sql : Str, Str, Str, Str -> Str
+	resolved_code_sql = |test, derived, told, per|
+		"(SELECT CASE WHEN p.mv > 0 AND ((p.tv > 0 AND p.tv * ${per} >= p.mv) OR NOT p.uv) THEN 2 * p.mv WHEN p.mv > 0 AND (p.tv > 0 OR p.kv < p.mv) THEN 2 * p.mv + 1 ELSE -2 * p.kv END FROM (SELECT x.tv AS tv, CAST(ROUND(MAX(x.tv, ABS(x.dv)) * ${per}) AS INTEGER) AS mv, (x.dv < 0 AND ROUND(-x.dv * ${per}) >= ROUND(MAX(x.tv, ABS(x.dv)) * ${per})) AS uv, CAST(ROUND(x.kv * ${per}) AS INTEGER) AS kv FROM (SELECT COALESCE(${test}, 0) AS tv, ${derived} AS dv, ${told} AS kv LIMIT 1 OFFSET 0) x) p)"
+
+	# The code resolved_code_sql gives, of a stored threshold `value` and its
+	# stored `source`.
+	stored_code_sql : Str, Str, Str -> Str
+	stored_code_sql = |value, source, per|
+		"((CASE WHEN COALESCE(${source}, '') = '${Told.self_reported}' THEN -2 ELSE 2 END) * CAST(ROUND(COALESCE(${value}, 0) * ${per}) AS INTEGER) + (CASE WHEN COALESCE(${source}, '') = '${Scoring.unjudged_source}' THEN 1 ELSE 0 END))"
+
+	# the threshold a code names, in the units it was compared in
+	code_value_sql : Str -> Str
+	code_value_sql = |code| "(CAST(ABS(${code}) AS INTEGER) / 2)"
 
 	# The threshold the session's cross population (Sports.cross_population_sql:
 	# its family at the other setting) sets on its date, a told effort's
@@ -775,17 +807,21 @@ Analyze :: [].{
 	# is scored against when it has no usable heart rate
 	# (Scoring.cross_setting_ladder).
 	cross_threshold_sql : List(Told.InForce) -> Str
-	cross_threshold_sql = |told| "(CASE WHEN ${Sports.pace_splits_sql("a.sport_family")} THEN ABS(${setting_signed_sql(told, "<>")}) / 1000.0 ELSE 0 END)"
+	cross_threshold_sql = |told| "(CASE WHEN ${Sports.pace_splits_sql("a.sport_family")} THEN ${code_value_sql(setting_code_sql(told, "<>"))} / 1000.0 ELSE 0 END)"
 
 	# whether the outer `a` may carry a threshold speed at all
 	pace_scored_sql : Str
 	pace_scored_sql = "${Sports.speed_scores_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} AND NOT ${Sports.erg_paced_sql("a.sport_type")}"
 
 	# the measured threshold in force for the outer `a` over its own pace
-	# population (`op` "=") or its cross population ("<>"), the told one, and
-	# the two as one signed value in thousandths of a m/s
+	# population (`op` "=") or its cross population ("<>"), its derivation
+	# alone, signed as derived_threshold_sql signs it, the told one, and the
+	# three resolved as one code in thousandths of a m/s
 	setting_measured_sql : Str -> Str
-	setting_measured_sql = |op| "(CASE WHEN ${pace_scored_sql} THEN MAX(COALESCE(${test_in_force_sql("pace", "sport_family", op)}, 0), ${derived_threshold_sql(op)}) ELSE 0 END)"
+	setting_measured_sql = |op| "(CASE WHEN ${pace_scored_sql} THEN MAX(COALESCE(${test_in_force_sql("pace", "sport_family", op)}, 0), ABS(${derived_threshold_sql(op)})) ELSE 0 END)"
+
+	setting_derived_sql : Str -> Str
+	setting_derived_sql = |op| "(CASE WHEN ${pace_scored_sql} THEN ${derived_threshold_sql(op)} ELSE 0 END)"
 
 	told_pace_sql : List(Told.InForce), Str -> Str
 	told_pace_sql = |told, op| {
@@ -793,8 +829,8 @@ Analyze :: [].{
 		if (fill == "0") "0" else "(CASE WHEN ${pace_scored_sql} THEN ${fill} ELSE 0 END)"
 	}
 
-	setting_signed_sql : List(Told.InForce), Str -> Str
-	setting_signed_sql = |told, op| "COALESCE(NULLIF(ROUND((${setting_measured_sql(op)}) * 1000), 0), -ROUND((${told_pace_sql(told, op)}) * 1000))"
+	setting_code_sql : List(Told.InForce), Str -> Str
+	setting_code_sql = |told, op| "(CASE WHEN ${pace_scored_sql} THEN ${resolved_code_sql(test_in_force_sql("pace", "sport_family", op), derived_threshold_sql(op), told_pace_sql(told, op), "1000")} ELSE 0 END)"
 
 	# the told thresholds and effort dates the scoring queries name
 	# (Told.value_name, Told.date_name), bound
@@ -900,17 +936,12 @@ Analyze :: [].{
 	pending_where : Str, List(Told.InForce) -> Str
 	pending_where = |zones_case, told|
 		\\WHERE m.activity_id IS NULL
-		\\      OR CAST(COALESCE(m.ftp_used, 0) AS INTEGER) * ${told_sign_sql("m.ftp_source_used")} <> CAST(${period_ftp_sql(told)} AS INTEGER)
-		\\      OR (CASE WHEN ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} THEN ABS(${Scoring.concept2_watts_sql("COALESCE(m.threshold_pace_used, 0)")} * COALESCE(m.erg_scale, 1.0) - COALESCE(m.ftp_used, 0)) > 0.01 ELSE CAST(ROUND(COALESCE(m.threshold_pace_used, 0) * 1000) AS INTEGER) * ${told_sign_sql("m.pace_source_used")} <> CAST(${period_threshold_sql(told)} AS INTEGER) END)
+		\\      OR ${stored_code_sql("m.ftp_used", "m.ftp_source_used", "1")} <> ${period_ftp_sql(told)}
+		\\      OR (CASE WHEN ${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")} THEN ABS(${Scoring.concept2_watts_sql("COALESCE(m.threshold_pace_used, 0)")} * COALESCE(m.erg_scale, 1.0) - COALESCE(m.ftp_used, 0)) > 0.01 ELSE ${stored_code_sql("m.threshold_pace_used", "m.pace_source_used", "1000")} <> ${period_threshold_sql(told)} END)
 		\\      OR (CASE WHEN COALESCE(m.threshold_pace_used, 0) = 0 AND ${Sports.pace_splits_sql("a.sport_family")} THEN CAST(ROUND(COALESCE(m.pace_cross_used, 0) * 1000) AS INTEGER) <> CAST(ROUND((${cross_threshold_sql(told)}) * 1000) AS INTEGER) ELSE 0 END)
 		\\      OR COALESCE(m.zones_used, '') <> (${zones_case})
 		\\      OR COALESCE(m.metrics_rev, 0) <> :rev
 		\\      OR (${inputs_changed_sql})
-
-	# -1 where a stored source column names a told effort, else 1: the sign
-	# period_ftp_sql and period_threshold_sql give a told threshold
-	told_sign_sql : Str -> Str
-	told_sign_sql = |col| "(CASE WHEN COALESCE(${col}, '') = '${Told.self_reported}' THEN -1 ELSE 1 END)"
 
 	# how many rows the run has left to score. Read ONCE before the passes so the bar has
 	# a stable denominator; passes can re-invalidate rows, so the running count may exceed
@@ -2267,5 +2298,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 67
+	metrics_rev = 68
 }
