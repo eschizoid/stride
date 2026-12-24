@@ -35,7 +35,7 @@ Analyze :: [].{
 	analyze! = |after!| {
 		path = Db.open_db!({})?
 		match load_zone_config!(path) {
-			Err(MissingConfig) => Output.missing_config!({})
+			Err(MissingConfig) => Output.missing_config!(Db.strava_connected!(path)?)
 			Err(UnreadableConfig(key, raw)) => Output.unreadable_config!(key, raw)
 			Err(other) => Err(other)
 			Ok(zb) => {

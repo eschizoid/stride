@@ -196,8 +196,11 @@ it was told.
 ### `stride import <zip|dir>`
 
 Loads a **Strava account export** (the ZIP from Settings → My Account → Download or Delete Your Account) —
-**no API credentials or subscription needed**. Summary-level data (no streams yet, so zone breakdowns stay honestly
-absent); re-import is idempotent. English-language exports only.
+**no API credentials or subscription needed**. Summary-level data only, so zone breakdowns stay honestly absent;
+re-import is idempotent. English-language exports only. It needs the database `stride init` creates. While no Strava
+account is connected, nothing counts the export's sessions as waiting on Strava: a threshold row reads `export_only`
+with its `exported` count and names the told effort that sets the threshold, doctor's SYNC area and `strava_connected`
+say a Strava export carries no second-by-second data, and unset zones are offered `stride setup max_hr=<bpm>` first.
 
 ### `stride strength import <file|->`
 

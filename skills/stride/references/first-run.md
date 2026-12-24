@@ -65,4 +65,5 @@ step whose `needs` is empty. A rerun resumes at the first step not done (`steps`
 Refusals: `bad_value` (an empty or implausible value, or an address with no code), `unknown_key`, `missing_client_creds`
 (a `code=` before the app's credentials). Day to day there is nothing to set up: the tokens are stored and sync
 refreshes them. An athlete without API credentials can load a Strava account export with
-`stride import <export.zip|dir> --json`, which gives summaries only, no streams.
+`stride import <export.zip|dir> --json` after `stride init --json`, which gives summaries only, no streams, and no sync
+to run; its zones come from `stride setup max_hr=<bpm> --json`.

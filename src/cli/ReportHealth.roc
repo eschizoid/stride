@@ -21,6 +21,7 @@ import OpenMeteo
 import Report
 import Analyze
 import Db
+import Config
 import Output
 import Curves
 import Dates
@@ -273,6 +274,7 @@ ReportHealth :: [].{
 				Ok({ trainer, device_watts, workout_type, moving, grade_smooth, cadence })
 			},
 		})?
+		connected = Db.strava_connected!(path)?
 		pending = Strava.pending_streams!(path)?
 		pending_r = Strava.pending_routes!(path)?
 		capped = Strava.capped_streams!(path)?
@@ -514,7 +516,7 @@ ReportHealth :: [].{
 		awaiting : { count : U64, known : Bool, problem : Str }
 		awaiting =
 			match Analyze.load_zone_config!(path) {
-				Err(MissingConfig) => { count: 0, known: False, problem: "hr zone bounds are not set — run `stride setup`, which proposes them from your activities' heart rates" }
+				Err(MissingConfig) => { count: 0, known: False, problem: if (connected) "hr zone bounds are not set — run `stride setup`, which proposes them from your activities' heart rates" else "hr zone bounds are not set — ${Config.zones_remedy_unconnected}" }
 				Err(UnreadableConfig(key, raw)) => { count: 0, known: False, problem: Output.unreadable_config_msg(key, raw) }
 				Err(SqliteErr(code, msg)) => { count: 0, known: False, problem: "the database refused the zone-config read (${Str.inspect(code)}): ${msg}" }
 				Err(_) => { count: 0, known: False, problem: "the zone config could not be read" }
@@ -648,6 +650,7 @@ ReportHealth :: [].{
 			pending_routes: pending_r,
 			pending_laps: pending_l,
 			capped: capped + capped_r + capped_l,
+			connected,
 		}
 		# what doctor's told-effort checks find (ADR 0032 §5)
 		told_items = List.join(List.map(Db.told_check_inputs!(path)?, |c| Told.checks(c, today)))
@@ -657,7 +660,7 @@ ReportHealth :: [].{
 				Health.scoring_area(counts),
 				Health.sync_area(counts),
 				Health.thresholds_area(units, Report.threshold_rows(units, thr_inputs), unthresholded, told_items),
-				Health.zones_area(marks.zone_check),
+				Health.zones_area(marks.zone_check, connected),
 				Health.easy_area(marks.efficiency, marks.durability, marks.work_share),
 			]
 		areas = areas_in(Metric)
@@ -699,6 +702,9 @@ ReportHealth :: [].{
 			routes_retry_capped: capped_r,
 			pending_laps: pending_l,
 			laps_retry_capped: capped_l,
+			# false on a home filled by `stride import` alone: what is pending
+			# above never arrives
+			strava_connected: connected,
 			swims_without_css: no_css,
 			# activities carrying each list flag and each moving, grade or cadence stream
 			strava_fields: fields,
@@ -877,7 +883,7 @@ ReportHealth :: [].{
 							"    with power from a power meter: ${(p.with_power).to_str()}",
 							"    ${Sports.estimated_power_only}: ${(p.with_estimated_power).to_str()}",
 							"    with streams: ${(p.with_streams).to_str()}",
-							"    with Strava's indoor flag: ${(p.strava_fields.trainer).to_str()} · power-meter flag: ${(p.strava_fields.device_watts).to_str()} · workout type: ${(p.strava_fields.workout_type).to_str()} — `stride sync --all` re-lists every activity, filling each where Strava sends it",
+							"    with Strava's indoor flag: ${(p.strava_fields.trainer).to_str()} · power-meter flag: ${(p.strava_fields.device_watts).to_str()} · workout type: ${(p.strava_fields.workout_type).to_str()}${if (p.strava_connected) " — `stride sync --all` re-lists every activity, filling each where Strava sends it" else ""}",
 							"    streams with the moving flag: ${(p.strava_fields.moving).to_str()} · grade: ${(p.strava_fields.grade_smooth).to_str()} · cadence: ${(p.strava_fields.cadence).to_str()} — streams fetched from now on carry them",
 							"    rated (session-RPE): ${(p.rated).to_str()}",
 							"",
@@ -914,9 +920,13 @@ ReportHealth :: [].{
 							} else {
 								"  would be recomputed by analyze: unknown — ${p.config_error}"
 							},
+						],
+						if (p.strava_connected or p.pending_streams + p.pending_routes + p.pending_laps == 0) [
 							if (p.pending_streams > 0) "  streams still pending: ${(p.pending_streams).to_str()} — `stride sync` fetches them" else "  streams still pending: 0",
 							if (p.pending_routes > 0) "  GPS routes still pending: ${(p.pending_routes).to_str()} — `stride sync` fetches them after the streams and descriptions" else "  GPS routes still pending: 0",
 							if (p.pending_laps > 0) "  swims' laps still pending: ${(p.pending_laps).to_str()} — `stride sync` fetches them after the routes" else "  swims' laps still pending: 0",
+						] else [
+							"  streams, GPS routes and swims' laps: ${Health.export_summary}",
 						],
 						# fault counts, printed only when non-zero: a zero here is the healthy case
 						# and a row of zeros on every run trains the eye to skip it

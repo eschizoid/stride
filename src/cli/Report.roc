@@ -606,7 +606,10 @@ Report :: [].{
 		newest = Db.newest_test!(path, signal, sport, setting)?
 		newest_day = (Dates.date_str_to_days(newest.date)) ?? (today + 1)
 		expired = if (value <= 0.0 and newest_day < today - Thresholds.test_in_force_days) newest else { kind: "", date: "" }
-		window = Db.threshold_window!(path, today, signal, sport, setting, Strava.stream_owed_sql)?
+		owed = Db.threshold_window!(path, today, signal, sport, setting, Strava.stream_owed_sql)?
+		# with no Strava account connected the streams owed never arrive, so
+		# the sessions waiting on them are counted as an export's
+		window = if (Db.strava_connected!(path)?) owed else { ..owed, awaiting: 0, exported: owed.awaiting }
 		filling = Db.told_filling!(path, today, signal, sport, setting)?
 		told = if (filling.value > 0.0) { effort: Told.describe(filling.words), relation: Told.relation_words(filling.words.relation), date: filling.words.effort_date } else { effort: "", relation: "", date: "" }
 		Ok({ sport, setting, signal, value, test: { value: t.value, kind: t.kind, date: t.date }, expired, window, told })
@@ -878,7 +881,7 @@ Report :: [].{
 		# the human closure below.
 		units = Db.units!(path)?
 		match Analyze.load_zone_config!(path) {
-			Err(MissingConfig) => Output.missing_config!({})
+			Err(MissingConfig) => Output.missing_config!(Db.strava_connected!(path)?)
 			Err(other) => Err(other)
 			Ok(zb) =>
 				match summary_payload!(path, Db.resolve_time_mode!(path), zb) {

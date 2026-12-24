@@ -83,10 +83,12 @@ trained in the 60 days, and `power-curve` and `pace-curve` carry the same reason
 minutes stand less than 1.2 times above a quarter of them (`quartile_best`), as easy runs alone do, so plan a hard 20
 minutes or the test `next` names; `one_best`, `no_best`, `pace_unreadable`, `too_sparse` (recordings whose samples lie
 more than 30 s apart), `no_pace` and `no_power` are data gaps `next` says how to close, and `awaiting_streams` means a
-`stride sync` is still owed. `other_place` means the row's own setting holds no session while the other setting holds
-`other_place` of them (running's row when every run was on a treadmill, `treadmill running`'s when every run was
-outdoors, and swimming's likewise for pool and open water): the athlete kept training, so read the other row. Swimming's
-pace row is critical swim speed, judged by its own rules: `no_hr_to_judge` means no swim carries heart rate,
+`stride sync` is still owed; `export_only` means the sessions came from a Strava export with no Strava account connected
+(`exported` counts them; `doctor`'s `strava_connected` is false), so none will ever hold a stream: never suggest a sync,
+and offer the told effort `next` names. `other_place` means the row's own setting holds no session while the other
+setting holds `other_place` of them (running's row when every run was on a treadmill, `treadmill running`'s when every
+run was outdoors, and swimming's likewise for pool and open water): the athlete kept training, so read the other row.
+Swimming's pace row is critical swim speed, judged by its own rules: `no_hr_to_judge` means no swim carries heart rate,
 `no_hard_400` that none holds a 400 m effort ending above Z3, `one_best` that one does, `no_200` that no separate hard
 200 m was swum, `one_pace` that the fastest 200 m is no faster per metre than the fastest 400 m, `not_all_out` that the
 fastest 400 m is too slow beside the fastest 200 m for two all-out swims (no swim's own pair passed either), and
