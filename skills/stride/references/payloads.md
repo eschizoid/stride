@@ -38,7 +38,7 @@ Every payload below lives under `.data`. A field this skill does not name may st
 - `last_hard_session_date`
 - `pending_sessions`
 - `ftp`
-  `{best_20min_w_60d, estimated_ftp_w, derived_ftp_w, source, test_known, test_ftp_w, test_kind, test_date, prior_60d_best_20min_w, prior_60d_known, setting}`
+  `{best_20min_w_60d, estimated_ftp_w, derived_ftp_w, source, told_effort, told_date, test_known, test_ftp_w, test_kind, test_date, prior_60d_best_20min_w, prior_60d_known, setting}`
   for the ride family, with `setting` `{set_by, indoor, outdoor, unknown}`
 - `hr_zones`
 - `load_days`
@@ -53,7 +53,7 @@ Every payload below lives under `.data`. A field this skill does not name may st
 - `verdict` (the last 7 days in one sentence of state)
 - `next_planned` `{known, date, session_type, detail}`
 - `thresholds` rows
-  `{sport, name, signal, known, value, source, test_kind, test_date, reason_code, reason, next, sessions, signal_sessions, long_signal, awaiting, bests, judged, hard, best, max_z4_s, max_z4_known, needed_s, window_days, expired_kind, expired_date, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, pair_400_s, pair_200_s, pair_same_session, too_sparse, best_span_s, quartile_best, contrast_best, other_place}`
+  `{sport, name, signal, known, value, source, test_kind, test_date, told_effort, told_relation, told_date, reason_code, reason, next, sessions, signal_sessions, long_signal, awaiting, bests, judged, hard, best, max_z4_s, max_z4_known, needed_s, window_days, expired_kind, expired_date, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, pair_400_s, pair_200_s, pair_same_session, too_sparse, best_span_s, quartile_best, contrast_best, other_place}`
   (see Why a threshold is absent, in [diagnosis](diagnosis.md))
 - `markers` `{efficiency, durability, zone_check, work_share}`:
   - `efficiency`
@@ -134,7 +134,7 @@ come first; name such a row to the athlete rather than reasoning from its date. 
 
 ### `stride activity <id>`
 
-- `{id, name, date, sport, moving_time, distance_m, tss, load_model, unscored_reason, ftp_used, np_w, intensity, power_known, intensity_known, avg_hr, max_hr, hr_known, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known, hard_s, hard_by_power_s, power_intensity, power_bests, pace_bests, decoupling_pct, decoupling_known, decoupling_signal, interval_summary, segments, hr_drift, hr_drift_known, detection_attempted, pool_length_m, pool_length_known, rests_from, work, streams_unreadable, baselines, w_prime_balance, splits, erg_scale, erg_scale_known}`
+- `{id, name, date, sport, moving_time, distance_m, tss, load_model, threshold_source, unscored_reason, ftp_used, np_w, intensity, power_known, intensity_known, avg_hr, max_hr, hr_known, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known, hard_s, hard_by_power_s, power_intensity, power_bests, pace_bests, decoupling_pct, decoupling_known, decoupling_signal, interval_summary, segments, hr_drift, hr_drift_known, detection_attempted, pool_length_m, pool_length_known, rests_from, work, streams_unreadable, baselines, w_prime_balance, splits, erg_scale, erg_scale_known}`
 - `work`
   `{read, basis, reason, share_known, working_s, resting_s, longest_s, working_pct, err_s, err_pct, longest_err_s, spacing_s, speed_mps, speed_known, watts, watts_known, hr, hr_known, per_beat, per_beat_known, per_beat_lens}`
 - `power_intensity` `{easy_s, moderate_s, hard_s}`
@@ -322,6 +322,16 @@ session again replaces its link, and `replaced_activity` names the old one.
 ### `stride test remove`
 
 `{activity_id, removed}`
+
+### `stride test report`
+
+`{sport, declined, relation, setting, distance_m, seconds, watts, distance2_m, seconds2, effort, effort_date, told_on, signal, threshold, unit, scores_from, scores_until, replaced}`
+(`relation` says which number fields carry the words; `effort` is them in plain words; `threshold` is 0 and the dates
+empty when `declined`)
+
+### `stride test remove-report`
+
+`{sport, removed}`
 
 ### `stride strength import`
 

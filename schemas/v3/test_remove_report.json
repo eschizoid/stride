@@ -1,0 +1,24 @@
+{
+  "title": "test_remove_report",
+  "description": "Result of `stride test remove-report <sport>`: the told effort, or the declination, kept for the sport is forgotten.",
+  "type": "object",
+  "additionalKeys": false,
+  "required": [
+    "sport",
+    "removed"
+  ],
+  "properties": {
+    "sport": {
+      "type": "string",
+      "enum": [
+        "run",
+        "ride",
+        "row",
+        "swim"
+      ]
+    },
+    "removed": {
+      "type": "boolean"
+    }
+  }
+}

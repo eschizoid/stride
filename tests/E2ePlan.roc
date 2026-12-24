@@ -888,6 +888,57 @@ E2ePlan :: [].{
 		check!("...and the ride power curve's FTP is the absent one zones reports", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["zones"], ".data | [.ftp_known, (.power_reason_code | IN(\"\", \"no_power\", \"no_sessions\") | not), .hr_zones.set] | map(tostring) | join(\",\")") == "false,true,true")?
 		check!("a curve over no named sport carries no FTP and no threshold speed", strjq!(ctx, ["power-curve"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == "0,derived" and strjq!(ctx, ["pace-curve"], ".data | [.threshold_speed, .threshold_source] | map(tostring) | join(\",\")") == "0,derived")?
 		check!("removing a session that is no test is refused by name", strjq!(ctx, ["test", "remove", "9901"], ".error.code") == "test_not_found")?
+		# a told effort (ADR 0032): 20 minutes at 230 W sets 95% of it, kept in the
+		# athlete's words; the fixture's rides have no derived FTP and no power
+		# test, so analyze scores the test ride against it, labelled
+		told = run_to_file!(ctx, "test report ride 20m/230W")
+		check!("a told ride of 20 minutes at 230 W sets an FTP of 218.5 W in the rider's words", jq_file!(told, "[.data.sport, .data.relation, .data.seconds, .data.watts, .data.threshold, .data.unit, .data.declined, .data.replaced, .data.effort] | map(tostring) | join(\",\")") == "ride,ftp20,1200,230,218.5,W,false,false,20 minutes at 230 W")?
+		check!("test report's payload conforms to its schema", validate_file!(told, "test_report") == "")?
+		_ = sh!("rm -f '${told}'")
+		check!("a told run is kept beside it", strjq!(ctx, ["test", "report", "run", "5k/25:00"], "[.data.relation, (.data.threshold * 1000 | round)] | map(tostring) | join(\",\")") == "riegel_hour,3172")?
+		_ = stride!(ctx.bin, ctx.home, ["analyze"])
+		check!("analyze scores a ride no derivation and no test sets against the told FTP, labelled", Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(ftp_used) AS INTEGER) || ',' || ftp_source_used FROM activity_metrics WHERE activity_id = 9901;")) == "219,self_reported")?
+		# every surface that shows the FTP names a told one, with the words
+		check!("summary's FTP is the told one, and says so", strjq!(ctx, ["summary"], ".data.ftp | [(.estimated_ftp_w * 10 | round), .source, .told_effort] | map(tostring) | join(\",\")") == "2185,self_reported,20 minutes at 230 W")?
+		check!("summary's payload, with a told FTP, conforms to its schema", validate_schema!(ctx, "summary", "summary") == "")?
+		check!("the power zones, the ride power curve and doctor's cycling row name it self_reported", strjq!(ctx, ["zones"], ".data.source") == "self_reported" and strjq!(ctx, ["power-curve", "90", "Ride"], ".data.ftp_source") == "self_reported" and strjq!(ctx, ["doctor"], "[.data.thresholds[] | select(.signal == \"power\" and .sport == \"Ride\") | .source, .told_effort] | join(\",\")") == "self_reported,20 minutes at 230 W")?
+		check!("doctor's payload, with a told FTP, conforms to its schema", validate_schema!(ctx, "doctor", "doctor") == "")?
+		check!("activity names the told threshold its load was scored against", strjq!(ctx, ["activity", "9901"], ".data.threshold_source") == "self_reported" and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "9901"]), "from what you told stride"))?
+		check!("telling a sport again replaces what was kept", strjq!(ctx, ["test", "report", "ride", "60m/210W"], "[.data.relation, .data.threshold, .data.replaced] | map(tostring) | join(\",\")") == "ftp60,210,true")?
+		declined = run_to_file!(ctx, "test report swim none")
+		check!("`none` keeps a declined sport, which sets nothing", jq_file!(declined, "[.data.declined, .data.relation, .data.threshold, .data.effort_date, .data.scores_from] | map(tostring) | join(\",\")") == "true,declined,0,,")?
+		check!("test report's payload, declining, conforms to its schema", validate_file!(declined, "test_report") == "")?
+		_ = sh!("rm -f '${declined}'")
+		check!("a 2,000 m erg piece is out of the rowing relation's range", strjq!(ctx, ["test", "report", "row", "2000m/8:10"], ".error.code") == "effort_out_of_range")?
+		check!("a 5 km faster than the world record is refused", strjq!(ctx, ["test", "report", "run", "5k/11:00"], ".error.code") == "effort_implausible")?
+		check!("words in no sport's form are refused by name", strjq!(ctx, ["test", "report", "run", "fast"], ".error.code") == "bad_effort")?
+		check!("a sport no question asks is refused", strjq!(ctx, ["test", "report", "walk", "5k/50:00"], ".error.code") == "bad_sport")?
+		check!("an effort dated after today is refused", strjq!(ctx, ["test", "report", "run", "5k/25:00", "--date=2099-01-01"], ".error.code") == "bad_date")?
+		forgot = run_to_file!(ctx, "test remove-report ride")
+		check!("test remove-report forgets a told effort", jq_file!(forgot, "[.data.sport, .data.removed] | map(tostring) | join(\",\")") == "ride,true")?
+		check!("test remove-report's payload conforms to its schema", validate_file!(forgot, "test_remove_report") == "")?
+		_ = sh!("rm -f '${forgot}'")
+		check!("...and a sport with none kept is refused by name", strjq!(ctx, ["test", "remove-report", "ride"], ".error.code") == "report_not_found")?
+		_ = stride!(ctx.bin, ctx.home, ["analyze"])
+		check!("...and analyze hands the ride back to no FTP", Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(ftp_used) AS INTEGER) || ',' || COALESCE(ftp_source_used, '') FROM activity_metrics WHERE activity_id = 9901;")) == "0,")?
+		_ = sql!(ctx.db, "DELETE FROM told_efforts;")
+		_ = stride!(ctx.bin, ctx.home, ["analyze"])
+		# doctor's told-effort checks (ADR 0032 §5), on a home of their own whose
+		# scored rows are written as analyze stores them: a ride the heart rate
+		# calls hard, its best 20 minutes under 91% of a told FTP, says the told
+		# FTP is set too high; once a measured FTP replaces it, doctor names the
+		# replacement instead
+		dhome = Str.trim(sh!("mktemp -d"))
+		dctx = { ..ctx, home: dhome, db: "${dhome}/.stride/db.sqlite" }
+		_ = stride!(ctx.bin, dhome, ["init"])
+		_ = stride!(ctx.bin, dhome, ["test", "report", "ride", "20m/250W", "--date=${ctx.d1}"])
+		_ = sql!(dctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (71,'hard ride','Ride','${ctx.d1}T07:00:00Z',3600,30000); INSERT INTO activity_metrics (activity_id,tss,ftp_used,ftp_source_used,best_20min_w,best_20min_z4_s,metrics_rev,load_model) VALUES (71,60.0,238.0,'self_reported',200.0,600,1,'power_stream');")
+		told_codes! = |c| strjq!(c, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .items[] | select(.label == \"told cycling effort\") | .reason_code] | join(\",\")")
+		check!("doctor says a told FTP a ride the heart rate calls hard sits well under is set too high", told_codes!(dctx) == "told_above_effort")?
+		check!("...and marks THRESHOLDS for attention", strjq!(dctx, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .verdict] | join(\",\")") == "attention")?
+		_ = sql!(dctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (72,'tested ride','Ride','${ctx.d1}T18:00:00Z',3600,30000); INSERT INTO activity_metrics (activity_id,tss,ftp_used,ftp_source_used,best_20min_w,best_20min_z4_s,metrics_rev,load_model) VALUES (72,70.0,214.0,'derived',225.0,600,1,'power_stream');")
+		check!("once a measured FTP replaces it, doctor names the replacement and the sessions the told one scored", told_codes!(dctx) == "told_retired" and Str.contains(strjq!(dctx, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .items[] | select(.reason_code == \"told_retired\") | .evidence] | join(\"\")"), "replaced on ${ctx.d1} by a measured one of 214 W, 9.9% lower; the 1 session before it"))?
+		_ = sh!("rm -rf '${dhome}'")
 		# tt30 is the best 20-minute heart rate; --apply-zones writes Friel's ceilings
 		# (85/89/94/99% of 160) to every sport type of the ride family
 		lthr = strjq!(ctx, ["test", "9901", "tt30", "--apply-zones"], "[.data.signal, (.data.value | round), .data.zones_applied, .data.zones.z1_max, .data.zones.z2_max, .data.zones.z3_max, .data.zones.z4_max, (.data.zone_sports | join(\"/\"))] | map(tostring) | join(\",\")")
@@ -924,6 +975,11 @@ E2ePlan :: [].{
 		check!("...and analyze scores the row against it, on the Concept2 watts its pace restates", Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(ftp_used) AS INTEGER) || ',' || load_model FROM activity_metrics WHERE activity_id = 9904;")) == "261,erg_pace")?
 		check!("...which the rowing power curve carries", strjq!(ctx, ["power-curve", "90", "Rowing"], ".data | [.test_known, (.test_value | round), .test_kind] | map(tostring) | join(\",\")") == "true,261,ftp20")?
 		check!("a 6,000 m erg row of under 20 minutes is refused, naming the missing 20 minutes of power", strjq!(ctx, ["test", "9905", "ftp20"], ".error.code") == "test_needs_power")?
+		# a marked test in force wins over a told effort of its population
+		_ = stride!(ctx.bin, ctx.home, ["test", "report", "run", "5k/25:00"])
+		_ = stride!(ctx.bin, ctx.home, ["analyze"])
+		check!("a marked test in force wins over a told run", Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(threshold_pace_used * 1000) AS INTEGER) || ',' || pace_source_used FROM activity_metrics WHERE activity_id = 9903;")) == "4650,test")?
+		_ = sql!(ctx.db, "DELETE FROM told_efforts;")
 		_ = sql!(ctx.db, "DELETE FROM threshold_tests WHERE activity_id IN (9901,9902,9903,9904,9905); DELETE FROM config WHERE key GLOB 'hr_z[1-4]_max_*ride'; DELETE FROM activity_segments WHERE activity_id IN (9901,9902,9903,9904,9905); DELETE FROM activity_metrics WHERE activity_id IN (9901,9902,9903,9904,9905); DELETE FROM streams WHERE activity_id IN (9901,9902,9903,9904,9905); DELETE FROM activities WHERE id IN (9901,9902,9903,9904,9905);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		Ok({})

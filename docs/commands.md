@@ -20,13 +20,17 @@ lists the activities, and proposes the four heart-rate zone bounds from them: th
 second-highest of the sessions' maxima, so a strap spike in one session is set aside (setup names the value), and the
 bounds come from it as below. The athlete accepts them, or types a threshold or max HR; with no heart-rate data setup
 asks for one number. The bounds are 85, 89, 94 and 99 % of threshold HR; a max HR is first turned into an estimated
-threshold of 90 % of max, so both inputs give one zone system. Then it runs the first sync to its end, waiting for
-Strava's read windows as `stride sync` does, and shows `doctor`. With `--json` it never prompts or waits: each call
-reports the next step, whether it needs the athlete at a browser, and the values it takes, and
-`stride setup <key>=<value>` supplies one (`client_id`, `client_secret`, `code`, `timezone`, `threshold_hr` or
-`max_hr`). A call with no value runs a step that needs none: the activity list, or one read window of the first sync,
-answered with the fetches still `owed` and `resume_at`, the time the next call can continue. At the zones step
-`max_hr_proposed` and `zone_bounds_proposed` carry the proposal, accepted with `stride setup max_hr=<max_hr_proposed>`.
+threshold of 90 % of max, so both inputs give one zone system. Next it asks, for each of running, cycling, rowing on an
+erg and swimming the activity list holds, for one recent best effort, in the words `stride test report` takes; Enter
+skips a sport and keeps it declined, so a rerun does not ask again, and an answer its relation refuses says why and asks
+again. Then it runs the first sync to its end, waiting for Strava's read windows as `stride sync` does, and shows
+`doctor`. With `--json` it never prompts or waits: each call reports the next step, whether it needs the athlete at a
+browser, and the values it takes, and `stride setup <key>=<value>` supplies one (`client_id`, `client_secret`, `code`,
+`timezone`, `threshold_hr`, `max_hr`, or at the efforts step `run_effort`, `ride_effort`, `row_effort` and
+`swim_effort`, each taking the effort or `none`). A call with no value runs a step that needs none: the activity list,
+or one read window of the first sync, answered with the fetches still `owed` and `resume_at`, the time the next call can
+continue. At the zones step `max_hr_proposed` and `zone_bounds_proposed` carry the proposal, accepted with
+`stride setup max_hr=<max_hr_proposed>`.
 
 ### `stride init`
 
@@ -162,6 +166,32 @@ derivation, sets the threshold.
 ### `stride test remove <activity_id>`
 
 Unmarks a threshold test. The next `stride analyze` scores the sessions it covered against the derivation again.
+
+### `stride test report <sport> <effort|none> [--date=YYYY-MM-DD] [--open-water]`
+
+_My best recent effort was this._ Keeps one recent best effort per sport in the athlete's own words, and the threshold
+it sets through a published relation (ADR 0032): a run's distance and time from 1.5 km to a half marathon
+(`run 5k/25:00`, Riegel's equation carried to an hour), a ride's 20-minute or hour's average power from a power meter
+(`ride 20m/210W`, the relation `ftp20` reads), an erg piece of 20 minutes or more by its distance and time or by the
+monitor's average watts (`row 5000m/21:40`, `row 20m/180W`, through Concept2's formula and cycling's 0.95, for which no
+rowing study was found), and a swim's all-out 400 and 200 (`swim 400m/8:10,200m/3:50`, or in yards, critical swim
+speed). `--date` is the day the effort was made, today when left out; `--open-water` says a swim's times were swum in
+open water, so they set the open-water swims' threshold and not the pool's. `none` keeps that the athlete has no such
+effort, so `stride setup` does not ask again. Telling a sport again replaces what was kept for it.
+
+The told threshold scores only the sessions of its population that no marked test and no evidenced derivation sets, from
+60 days before its date to 90 days after, until the first session of its population on or after its date is scored
+against a test or a derivation; from that day it scores nothing more, whether the measured threshold is faster or
+slower, and it does not come back. A load it scored reads medium confidence, and every surface that shows the threshold
+names its source `self_reported`. Words in no sport's form are refused with `bad_effort`; an effort outside its
+relation's range (a run under 1.5 km or 3.5 minutes or past a half marathon, a ride of any other duration, an erg piece
+under 20 minutes, a single swim time, other swim distances) with `effort_out_of_range`; and a time past the world
+record, or a 200 no faster per length than the 400, with `effort_implausible`. Run `stride analyze` afterwards.
+
+### `stride test remove-report <sport>`
+
+Forgets the told effort, or the declination, kept for a sport. The next `stride analyze` scores its sessions as before
+it was told.
 
 ### `stride import <zip|dir>`
 

@@ -1,6 +1,6 @@
 # Thresholds and tests
 
-**Thresholds are derived or tested, never configured.** The `ftp` and `ftp_<sport>` config keys refuse with
+**Thresholds are derived, tested or told, never configured.** The `ftp` and `ftp_<sport>` config keys refuse with
 `derived_key`. A power threshold (FTP) belongs to a power population: each sport family, with rows on the water apart
 from the erg. An erg has one threshold, its FTP: Concept2's formula (watts = 2.80 / (seconds per metre)³) makes its
 power and pace one quantity, so a row without power feeds that FTP, and the rowing threshold pace, which `/500m` targets
@@ -76,6 +76,36 @@ water. Tell the rower that the 0.95 factor comes from cycling and that no rowing
 offers a 2,000 m result, say it does not set a threshold by itself: published studies put rowing threshold power
 anywhere from about 0.6 to 0.93 of 2,000 m power, so no single factor is honest. Their 2,000 m still counts in their
 power curve.
+
+**Told efforts.** An athlete with no test and no derived threshold in a sport can tell stride one recent best effort,
+which sets that sport's threshold until the first real hard effort or test replaces it (ADR 0032). Ask for it in the
+words [first-run](first-run.md) gives, never press, never invent one, and keep it with
+`stride test report <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] --json` (or setup's
+`<sport>_effort=` keys on a first run). The relations: a run of 1.5 km to a half marathon, at least 3.5 minutes, carried
+to an hour by Riegel's equation, the one a `5k` or `3k` test reads; a ride's 20-minute average × 0.95 or an hour's
+average as it is; an erg piece of 20 minutes or more through Concept2's watts × 0.95, cycling's factor, for which no
+rowing study was found, or the monitor's average watts × 0.95; a swim's all-out 400 and 200 through critical swim speed,
+by the rules a `css` test passes. `--date` is the day the effort was made; `--open-water` puts a swim's times on the
+open-water swims. `none` keeps a sport declined, and setup asks no more. `stride test remove-report <sport> --json`
+forgets one. Refusals: `bad_effort` (words in no sport's form), `effort_out_of_range` (outside the relation's range,
+with the reason in `error.message`), `effort_implausible` (past a world record, or a 200 no faster per length than the
+400), `bad_sport`, `bad_date`, `report_not_found`.
+
+What a told effort scores, and when it stops:
+
+- It fills only sessions of its population that neither a marked test nor an evidenced derivation sets, from 60 days
+  before its date to 90 days after. A test or a derivation always wins, higher or lower.
+- The first session of its population on or after its date scored against a test or a derivation retires it for good,
+  whether the measured threshold is faster or slower; it does not come back when the derivation lapses.
+- Every surface names its source `self_reported` (`summary.ftp.source`, `zones.source`, `power-curve`'s `ftp_source`,
+  `pace-curve`'s `threshold_source`, threshold rows with `told_effort`, `told_relation`, `told_date`), `activity` names
+  the `threshold_source` its load was scored against, and a load it scored reads medium confidence, not high.
+- Remembered efforts err optimistic, which sets the threshold too high and scores sessions low; on a rower's remembered
+  time the watts formula triples the error. `doctor`'s THRESHOLDS area checks it: `told_exceeded` (a session harder than
+  it allows: the told number is too low, or the athlete got fitter), `told_above_effort` (sessions the heart rate calls
+  hard sat under its easy line: it is likely too high), `told_unjudged` (no heart rate to check it), and for 28 days
+  after it is replaced `told_retired`, with the measured threshold, the difference and how many sessions it scored. On
+  the first two, say what doctor measured and offer a test or telling a recent effort again; never adjust it yourself.
 
 **Settings.** Every curve, best, efficiency and durability reading is keyed by (sport, setting): a ride outdoor or
 indoor, a run outdoor or on a treadmill (a VirtualRun is a treadmill run), a row on an erg or on the water, a swim in a

@@ -328,6 +328,9 @@ Health :: [].{
 		source : Str,
 		test_kind : Str,
 		test_date : Str,
+		told_effort : Str,
+		told_relation : Str,
+		told_date : Str,
 		reason_code : Str,
 		reason : Str,
 		next : Str,
@@ -379,6 +382,9 @@ Health :: [].{
 			source: if (!known) "none" else if (from_test) "test" else "derived",
 			test_kind: if (from_test) r.test.kind else "",
 			test_date: if (from_test) r.test.date else "",
+			told_effort: "",
+			told_relation: "",
+			told_date: "",
 			reason_code: "",
 			reason: "",
 			next: "",
@@ -438,10 +444,20 @@ Health :: [].{
 		if (r.known) "${label} ${value_text(units, r.signal, Sports.population_family(r.sport), r.value)}" else "no ${label}"
 	}
 
+	# A row whose threshold a told effort sets (ADR 0032): neither a marked
+	# test nor an evidenced derivation sets it today, so its source is
+	# `self_reported`, with the athlete's words beside it. `effort` is the
+	# effort in plain words, empty when no told effort fills the row.
+	with_told : Row, { effort : Str, relation : Str, date : Str } -> Row
+	with_told = |r, t|
+		if (r.known and r.source == "derived" and !(Str.is_empty(t.effort))) { ..r, source: Scoring.self_reported_source, told_effort: t.effort, told_relation: t.relation, told_date: t.date } else r
+
 	set_line : [Metric, Imperial], Row -> Str
 	set_line = |units, r|
 		if r.source == "test" {
 			"from your ${r.test_kind} test on ${r.test_date}"
+		} else if r.source == Scoring.self_reported_source {
+			"from what you told stride: ${r.told_effort} on ${r.told_date}, through ${r.told_relation}; the first hard session or test replaces it"
 		} else if is_css(r.signal, Sports.population_family(r.sport)) {
 			t400 = Fmt.mmss(r.pair_400_s.round_to_i64_try().ok_or(0))
 			t200 = Fmt.mmss(r.pair_200_s.round_to_i64_try().ok_or(0))
@@ -1361,15 +1377,17 @@ Health :: [].{
 	# THRESHOLDS: one item per threshold row, then one per sport trained in
 	# the window that no threshold scores (`others`, each with how its
 	# sessions were scored), so a sport left out reads as scored without one
-	# rather than missing.
-	thresholds_area : [Metric, Imperial], List(Row), List({ name : Str, how : Str }) -> Area
-	thresholds_area = |units, rows, others_in| {
+	# rather than missing, then what the told-effort checks found (`told`,
+	# Told.checks), each of which marks the area for attention when it says
+	# the told threshold reads wrong.
+	thresholds_area : [Metric, Imperial], List(Row), List({ name : Str, how : Str }), List({ label : Str, value : Str, evidence : Str, next : Str, reason_code : Str, attention : Bool }) -> Area
+	thresholds_area = |units, rows, others_in, told| {
 		absent = List.keep_if(rows, |r| !r.known)
 		n = List.len(rows).to_i64_wrap()
 		k = n - List.len(absent).to_i64_wrap()
 		row_names = List.map(rows, |r| r.name)
 		others = List.keep_if(others_in, |o| !(List.contains(row_names, o.name)))
-		items = List.concat(
+		items = List.join([
 			List.map(
 				rows,
 				|r| {
@@ -1379,15 +1397,18 @@ Health :: [].{
 				},
 			),
 			List.map(others, |o| item(o.name, no_threshold_value, o.how, "")),
-		)
+			List.map(told, |t| { label: t.label, value: t.value, evidence: t.evidence, next: t.next, reason_code: t.reason_code }),
+		])
 		names = Str.join_with(dedup(List.map(absent, |r| r.name)), ", ")
 		other_names = Str.join_with(List.map(others, |o| o.name), ", ")
-		summary =
+		flagged = List.keep_if(told, |t| t.attention)
+		base =
 			if (n == 0 and List.is_empty(others)) "no sport in the last ${window_days.to_str()} days is scored by one"
 			else if (n == 0) "none to set: ${other_names} ${if (List.len(others) == 1) "scores" else "score"} without a threshold"
 			else if (List.is_empty(absent)) "${k.to_str()} of ${n.to_str()} set"
 			else "${k.to_str()} of ${n.to_str()} set; none yet for ${names}"
-		{ area: "THRESHOLDS", verdict: if (List.is_empty(absent)) "sound" else "attention", summary, items }
+		summary = if (List.is_empty(flagged)) base else "${base}; a told effort reads wrong"
+		{ area: "THRESHOLDS", verdict: if (List.is_empty(absent) and List.is_empty(flagged)) "sound" else "attention", summary, items }
 	}
 
 	dedup : List(Str) -> List(Str)
@@ -2083,7 +2104,7 @@ expect {
 		Health.row(Metric, { sport: "Ride", setting: "", signal: "power", value: 0.0, test: t0, expired: no }, w0),
 		Health.row(Metric, { sport: "Run", setting: "", signal: "pace", value: 0.0, test: t0, expired: no }, { ..w0, bests: 0, judged: 0 }),
 	]
-	a = Health.thresholds_area(Metric, rows, [])
+	a = Health.thresholds_area(Metric, rows, [], [])
 	e = { known: Bool.True, sport: "VirtualRide", place: "", name: "cycling", lens: "power", early: 1.0, late: 1.06, delta_pct: 6.0, early_sessions: 3, late_sessions: 3, since: "2026-09-14", reason_code: "", reason: "" }
 	areas = [Health.data_area(counts0), Health.scoring_area(counts0), Health.sync_area(counts0), a]
 	a.summary == "1 of 3 set; none yet for cycling, running"
@@ -2265,7 +2286,7 @@ expect Health.sentence(Metric, { signal: "power", sport: "Rowing", name: "rowing
 # a walker with no threshold row reads each sport she trains and how it is
 # scored, and the verdict counts no threshold for it
 expect {
-	a = Health.thresholds_area(Metric, [], [{ name: "walking", how: "scored from your median for the sport and time in heart-rate zones, which need no threshold" }, { name: "hiking", how: "scored from time in heart-rate zones, which needs no threshold" }])
+	a = Health.thresholds_area(Metric, [], [{ name: "walking", how: "scored from your median for the sport and time in heart-rate zones, which need no threshold" }, { name: "hiking", how: "scored from time in heart-rate zones, which needs no threshold" }], [])
 	a.summary == "none to set: walking, hiking score without a threshold"
 		and a.verdict == "sound"
 		and List.map(a.items, |i| "${i.label}|${i.value}") == ["walking|none to set", "hiking|none to set"]

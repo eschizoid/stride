@@ -31,6 +31,7 @@ import Progress
 import Scoring
 import Targets
 import Thresholds
+import Told
 import Health
 import Render
 import Plan
@@ -648,12 +649,14 @@ ReportHealth :: [].{
 			pending_laps: pending_l,
 			capped: capped + capped_r + capped_l,
 		}
+		# what doctor's told-effort checks find (ADR 0032 §5)
+		told_items = List.join(List.map(Db.told_check_inputs!(path)?, |c| Told.checks(c, today)))
 		areas_in = |units|
 			[
 				Health.data_area(counts),
 				Health.scoring_area(counts),
 				Health.sync_area(counts),
-				Health.thresholds_area(units, Report.threshold_rows(units, thr_inputs), unthresholded),
+				Health.thresholds_area(units, Report.threshold_rows(units, thr_inputs), unthresholded, told_items),
 				Health.zones_area(marks.zone_check),
 				Health.easy_area(marks.efficiency, marks.durability, marks.work_share),
 			]
@@ -1624,7 +1627,8 @@ ReportHealth :: [].{
 		# which number the FTP is: a marked test in force at least as high as the
 		# derivation (ADR 0020), or the derivation
 		test = Db.test_in_force_today!(path, today, "power", Sports.canonical("Ride"), "")?
-		source = if (Thresholds.test_sets_threshold(test.value, ftp)) "test" else "derived"
+		told = Db.told_filling!(path, today, "power", Sports.canonical("Ride"), "")?
+		source = if (Thresholds.test_sets_threshold(test.value, ftp)) "test" else if (told.value > 0.0) Told.self_reported else "derived"
 		hr =
 			match Analyze.load_zone_config!(path) {
 				Ok(zb) => Ok({ set: Bool.True, z1_max: zb.z1_max, z2_max: zb.z2_max, z3_max: zb.z3_max, z4_max: zb.z4_max })
@@ -1955,7 +1959,8 @@ ReportHealth :: [].{
 		# the 60-day derivation raised to a test in force, in whole watts, and
 		# which of the two set it, by the rule `zones` uses
 		ftp = if (Str.is_empty(sport)) 0.0 else Db.sport_ftp!(path, today, sport)?
-		ftp_source = if (Thresholds.test_sets_threshold(test.value, ftp)) "test" else "derived"
+		ftp_told = if (Str.is_empty(sport)) 0.0 else (Db.told_filling!(path, today, "power", Sports.canonical(sport), "")?).value
+		ftp_source = if (Thresholds.test_sets_threshold(test.value, ftp)) "test" else if (ftp_told > 0.0) Told.self_reported else "derived"
 		# where the sessions behind that FTP were recorded, indoors or out
 		# (Db.ftp_setting!), over the derivation's 60 days
 		ftp_setting = if (Str.is_empty(sport)) ({ set_by: "none", indoor: 0, outdoor: 0, unknown: 0 }) else Db.ftp_setting!(path, sport, Dates.days_to_date_str(today - 60), ftp, if (ftp_source == "test") test.activity_id else 0)?
@@ -2216,7 +2221,11 @@ ReportHealth :: [].{
 			} else {
 				Bool.False
 			}
-		threshold_source = if ((test_known and test.value >= threshold_speed) or erg_test_sets) "test" else "derived"
+		pace_told =
+			if (Str.is_empty(sport)) 0.0
+			else if (Sports.erg_paced(Sports.family_head(sport))) (Db.told_filling!(path, today, "power", Sports.canonical(sport), "")?).value
+			else (Db.told_filling!(path, today, "pace", sport, thr_setting)?).value
+		threshold_source = if ((test_known and test.value >= threshold_speed) or erg_test_sets) "test" else if (pace_told > 0.0) Told.self_reported else "derived"
 		# durability for the named sport: the best speed any session held
 		# after its first 30/60/90 moving minutes, beside the window's fresh
 		# best at that duration. Refused with the fit when no sport is named,

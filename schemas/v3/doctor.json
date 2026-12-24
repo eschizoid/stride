@@ -696,9 +696,13 @@
                     "no_hr",
                     "no_drift",
                     "output_not_held",
-                    "imputed"
+                    "imputed",
+                    "told_exceeded",
+                    "told_above_effort",
+                    "told_unjudged",
+                    "told_retired"
                   ],
-                  "description": "Why the item's number is absent or what holds it back, empty otherwise. THRESHOLDS: the row's reason_code. ZONES: the zone check's finding when it is `no_zones` or `recorded_above_max`. SCORING: an unscored item's reason, as `activity`'s unscored_reason gives it (too_few_measured, no_css, no_threshold_pace, no_signal), or `imputed` for the item counting the sessions scored at the athlete's median for their sport, an estimate. EASY WORK: the efficiency or durability marker's reason_code."
+                  "description": "Why the item's number is absent or what holds it back, empty otherwise. THRESHOLDS: the row's reason_code, or for a told effort (ADR 0032) told_exceeded (a session harder than it allows), told_above_effort (sessions heart rate calls hard below its line), told_unjudged (no heart rate to check it) or told_retired (replaced in the last 28 days). ZONES: the zone check's finding when it is `no_zones` or `recorded_above_max`. SCORING: an unscored item's reason, as `activity`'s unscored_reason gives it (too_few_measured, no_css, no_threshold_pace, no_signal), or `imputed` for the item counting the sessions scored at the athlete's median for their sport, an estimate. EASY WORK: the efficiency or durability marker's reason_code."
                 }
               }
             }
@@ -756,7 +760,10 @@
           "quartile_best",
           "contrast_best",
           "other_place",
-          "setting"
+          "setting",
+          "told_effort",
+          "told_relation",
+          "told_date"
         ],
         "properties": {
           "sport": {
@@ -788,9 +795,10 @@
             "enum": [
               "test",
               "derived",
+              "self_reported",
               "none"
             ],
-            "description": "test when a marked test in force sets it (ADR 0020), derived when the 60-day derivation does, none when absent."
+            "description": "test when a marked test in force sets it (ADR 0020), derived when the 60-day derivation does, none when absent. self_reported when a told effort sets it where neither a test nor the derivation does (ADR 0032)."
           },
           "test_kind": {
             "type": "string",
@@ -944,6 +952,18 @@
           "setting": {
             "type": "string",
             "description": "The setting a pace threshold is read at where the family's pace splits by setting: outdoor or treadmill for running, pool or open water for swimming; empty for every other row, power included, whose sessions share one threshold."
+          },
+          "told_effort": {
+            "type": "string",
+            "description": "The told effort that sets this threshold, in plain words, when its source is self_reported (ADR 0032); empty otherwise."
+          },
+          "told_relation": {
+            "type": "string",
+            "description": "How the told effort became the threshold, when its source is self_reported; empty otherwise."
+          },
+          "told_date": {
+            "type": "string",
+            "description": "The day the told effort was made, when its source is self_reported; empty otherwise."
           }
         }
       }

@@ -617,7 +617,9 @@
         "test_ftp_w",
         "test_kind",
         "test_date",
-        "setting"
+        "setting",
+        "told_effort",
+        "told_date"
       ],
       "additionalKeys": false,
       "properties": {
@@ -641,9 +643,10 @@
           "type": "string",
           "enum": [
             "test",
-            "derived"
+            "derived",
+            "self_reported"
           ],
-          "description": "`test` when a marked test in force is at least the derivation in whole watts, the rule power-curve, zones and doctor read, so `estimated_ftp_w` is the test's threshold; `derived` otherwise."
+          "description": "`test` when a marked test in force is at least the derivation in whole watts, the rule power-curve, zones and doctor read, so `estimated_ftp_w` is the test's threshold; `derived` otherwise. self_reported when a told effort sets it where neither a test nor the derivation does (ADR 0032)."
         },
         "test_known": {
           "type": "boolean",
@@ -688,6 +691,14 @@
               "type": "integer"
             }
           }
+        },
+        "told_effort": {
+          "type": "string",
+          "description": "The told ride effort that sets the estimate, in plain words, when source is self_reported (ADR 0032); empty otherwise."
+        },
+        "told_date": {
+          "type": "string",
+          "description": "The day that effort was made, when source is self_reported; empty otherwise."
         }
       }
     },
@@ -1048,7 +1059,10 @@
           "quartile_best",
           "contrast_best",
           "other_place",
-          "setting"
+          "setting",
+          "told_effort",
+          "told_relation",
+          "told_date"
         ],
         "properties": {
           "sport": {
@@ -1080,9 +1094,10 @@
             "enum": [
               "test",
               "derived",
+              "self_reported",
               "none"
             ],
-            "description": "test when a marked test in force sets it (ADR 0020), derived when the 60-day derivation does, none when absent."
+            "description": "test when a marked test in force sets it (ADR 0020), derived when the 60-day derivation does, none when absent. self_reported when a told effort sets it where neither a test nor the derivation does (ADR 0032)."
           },
           "test_kind": {
             "type": "string",
@@ -1236,6 +1251,18 @@
           "setting": {
             "type": "string",
             "description": "The setting a pace threshold is read at where the family's pace splits by setting: outdoor or treadmill for running, pool or open water for swimming; empty for every other row, power included, whose sessions share one threshold."
+          },
+          "told_effort": {
+            "type": "string",
+            "description": "The told effort that sets this threshold, in plain words, when its source is self_reported (ADR 0032); empty otherwise."
+          },
+          "told_relation": {
+            "type": "string",
+            "description": "How the told effort became the threshold, when its source is self_reported; empty otherwise."
+          },
+          "told_date": {
+            "type": "string",
+            "description": "The day the told effort was made, when its source is self_reported; empty otherwise."
           }
         }
       }

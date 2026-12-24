@@ -70,6 +70,7 @@ ReportSessions :: [].{
 				\\       CASE WHEN a.avg_hr IS NULL THEN 0 ELSE 1 END AS hr_known,
 				\\       CASE WHEN COALESCE(m.hr_samples_total, 0) > 0 THEN 1 ELSE 0 END AS zones_known,
 				\\       COALESCE(CAST(m.load_model AS TEXT), '') AS load_model,
+				\\       COALESCE(CAST(m.ftp_source_used AS TEXT), '') AS ftp_src, COALESCE(CAST(m.pace_source_used AS TEXT), '') AS pace_src,
 				\\       CAST(COALESCE(m.pool_length_m, 0) AS REAL) AS pool_length_m,
 				\\       CASE WHEN m.pool_length_m IS NULL THEN 0 ELSE 1 END AS pool_length_known,
 				\\       CAST(COALESCE(m.erg_scale, 0) AS REAL) AS erg_scale,
@@ -121,6 +122,8 @@ ReportSessions :: [].{
 				hr_known = Sql.i64("hr_known")(cols)(stmt)?
 				zones_known = Sql.i64("zones_known")(cols)(stmt)?
 				load_model = Sql.str("load_model")(cols)(stmt)?
+				ftp_src = Sql.str("ftp_src")(cols)(stmt)?
+				pace_src = Sql.str("pace_src")(cols)(stmt)?
 				pool_length_m = Sql.f64("pool_length_m")(cols)(stmt)?
 				pool_length_known = Sql.i64("pool_length_known")(cols)(stmt)?
 				erg_scale = Sql.f64("erg_scale")(cols)(stmt)?
@@ -159,7 +162,7 @@ ReportSessions :: [].{
 				split_by = Sql.str("split_by")(cols)(stmt)?
 				split_hard_s = Sql.i64("split_hard_s")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
-				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, pace_bests, work, unscored_reason, split_by, split_hard_s })
+				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, threshold_source: Scoring.threshold_source_of(load_model, ftp_src, pace_src), pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, pace_bests, work, unscored_reason, split_by, split_hard_s })
 			},
 		})?
 		match List.first(rows) {
@@ -401,6 +404,9 @@ ReportSessions :: [].{
 						# unscored row COALESCEs to 0) — load_model is the discriminator:
 						# "" (no metrics row) or "none" = unscored, anything else = scored
 						load_model: a.load_model,
+						# where the threshold that scored the load came from: test, derived,
+						# self_reported (a told effort, ADR 0032), or "" when no threshold did
+						threshold_source: a.threshold_source,
 						# why the load is absent (Thresholds.unscored_reason_sql): "" when scored
 						unscored_reason: a.unscored_reason,
 						np_w: a.np_w,
@@ -531,6 +537,8 @@ ReportSessions :: [].{
 					Stdout.line!("load   ${load_str}${np_str}${scale_str}")?
 					# an unscored session's reason and what scores it, on its own line
 					(if (Scoring.unscored(a.load_model) and a.unscored_reason != Thresholds.unscored_no_css and a.unscored_reason != Thresholds.unscored_no_threshold_pace) Stdout.line!("       ${RenderActivity.unscored_why(a.unscored_reason, a.sport)}; ${RenderActivity.unscored_fix_for(a.unscored_reason, a.sport, a.id.to_str())}") else Ok({}))?
+					# a load scored against a told threshold says so (ADR 0032)
+					(if (a.threshold_source == Scoring.self_reported_source) Stdout.line!("       scored against a threshold from what you told stride; your first hard session or a test replaces it") else Ok({}))?
 					# a load the fill estimated says so, and what scores the session instead
 					(if (a.load_model == Scoring.imputed_load_model) Stdout.line!("       ${RenderActivity.imputed_note(a.sport, a.id.to_str())}") else Ok({}))?
 					# a lift heart rate alone scored says the signal reads it low

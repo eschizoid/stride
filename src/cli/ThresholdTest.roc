@@ -9,6 +9,8 @@ import Intensity
 import Metrics
 import Pace
 import Thresholds
+import Told
+import Scoring
 import Render
 import core.Sports
 
@@ -194,5 +196,160 @@ ThresholdTest :: [].{
 		head = "activity ${I64.to_str(p.activity_id)} (${p.date}, ${p.sport}) marked as a ${p.kind} test: ${p.signal} threshold ${shown}, in force through ${p.in_force_until}"
 		tail = "\nrun `stride analyze` to rescore"
 		if (p.zones_applied) Str.concat(head, Str.concat("\n${p.sport} family HR zones set from it: z1 max ${Render.fmt0(p.zones.z1_max)} z2 max ${Render.fmt0(p.zones.z2_max)} z3 max ${Render.fmt0(p.zones.z3_max)} z4 max ${Render.fmt0(p.zones.z4_max)}", tail)) else Str.concat(head, tail)
+	}
+
+	# ── told efforts (ADR 0032) ─────────────────────────────────────────
+	# `stride test report <sport> <effort>` keeps one recent best effort an
+	# athlete tells stride, in their own words, for the next analyze to
+	# score; `none` keeps that they declined, so setup asks no more; `stride
+	# test remove-report <sport>` forgets it. The words are checked against
+	# their sport's relation here, so a refused effort is never stored.
+
+	report! : Str, Str, Str, Bool => Try({}, _)
+	report! = |sport, effort, date, open_water| {
+		path = Db.open_db!({})?
+		match keep!(path, sport, effort, date, open_water)? {
+			Refused(code, message) => refuse!(code, message)
+			Kept(k) => {
+				w = k.words
+				declined = w.relation == Told.declined
+				reach = Told.span(w.effort_date)
+				sig = Told.signal(w.sport)
+				payload = {
+					sport: w.sport,
+					declined,
+					relation: w.relation,
+					setting: w.setting,
+					distance_m: w.metres,
+					seconds: w.seconds,
+					watts: w.watts,
+					distance2_m: w.metres2,
+					seconds2: w.seconds2,
+					effort: Told.describe(w),
+					effort_date: w.effort_date,
+					told_on: w.told_on,
+					signal: sig,
+					threshold: k.value,
+					unit: if (declined) "" else if (sig == "power") "W" else "m/s",
+					scores_from: reach.from,
+					scores_until: reach.until,
+					replaced: k.replaced,
+				}
+				Output.out!(payload, |p| report_screen(w, p.threshold))
+			}
+		}
+	}
+
+	# A refused effort's envelope, each code named at its emit, where the
+	# error-code contract is read from.
+	refuse! : Str, Str => Try({}, _)
+	refuse! = |code, message|
+		if (code == "bad_sport") Output.err_out!("bad_sport", message)
+		else if (code == "bad_effort") Output.err_out!("bad_effort", message)
+		else if (code == "bad_date") Output.err_out!("bad_date", message)
+		else if (code == "effort_implausible") Output.err_out!("effort_implausible", message)
+		else Output.err_out!("effort_out_of_range", message)
+
+	# Reads an athlete's answer for a sport against its relation and keeps it,
+	# replacing the sport's earlier one: Kept with the words, the threshold
+	# (0 when declined) and whether one was kept before, or Refused with the
+	# error code and the plain sentence, storing nothing. `date` is the day
+	# the effort was made, empty for today. `stride setup` keeps its answers
+	# through it too.
+	keep! : Str, Str, Str, Str, Bool => Try([Kept({ words : Told.Words, value : F64, replaced : Bool }), Refused(Str, Str)], _)
+	keep! = |path, sport, effort, date, open_water| {
+		today = Db.today_days!(Db.resolve_time_mode!(path))
+		day =
+			if Str.is_empty(date) {
+				Ok(today)
+			} else if Dates.is_usable_date(date) {
+				Dates.date_str_to_days(date)
+			} else {
+				Err(BadDate)
+			}
+		match (Told.parse(sport, effort, if (open_water) "open water" else ""), day) {
+			(Err(BadSport), _) => Ok(Refused("bad_sport", "'${sport}' is not a sport stride takes a told effort for: one of ${Str.join_with(Told.sports, ", ")}"))
+			(Err(BadEffort), _) => Ok(Refused("bad_effort", "'${effort}' is not a ${Told.sport_name(sport)} effort stride reads: give it as ${Told.example(sport)}, or `none` to say there is none"))
+			(Err(SwimDistances), _) => Ok(Refused("effort_out_of_range", "stride reads critical swim speed from a 400 and a 200, the distances the published method uses; '${effort}' gives other distances, so it sets none"))
+			(Ok(_), Err(_)) => Ok(Refused("bad_date", "--date needs a calendar date written YYYY-MM-DD, the day the effort was made — got '${date}'"))
+			(Ok(_), Ok(d)) if d > today => Ok(Refused("bad_date", "${Dates.days_to_date_str(d)} is after today; a told effort is one already made"))
+			(Ok(parsed), Ok(d)) => {
+				words = { ..parsed, effort_date: if (parsed.relation == Told.declined) "" else Dates.days_to_date_str(d), told_on: Dates.days_to_date_str(today) }
+				ratios = Db.erg_ratio_rows!(path)?
+				at = Scoring.erg_scale_at(ratios, d * 86400 + 43200)
+				match Told.value(words, if (at > 0.0) at else 1.0) {
+					Err(Declined) => store_report!(path, words, 0.0)
+					Err(r) => {
+						refused = Told.refusal(words, r)
+						Ok(Refused(refused.code, refused.message))
+					}
+					Ok(v) => store_report!(path, words, v)
+				}
+			}
+		}
+	}
+
+	# stores a told effort's words, replacing the sport's earlier ones
+	store_report! : Str, Told.Words, F64 => Try([Kept({ words : Told.Words, value : F64, replaced : Bool }), Refused(Str, Str)], _)
+	store_report! = |path, w, value| {
+		replaced = has_report!(path, w.sport)?
+		null_if_zero = |v| if (v > 0.0) Real(v) else Null
+		Sql.execute!({
+			path: Path.utf8(path),
+			query: "INSERT OR REPLACE INTO told_efforts (sport, relation, setting, metres, seconds, watts, metres2, seconds2, effort_date, told_on) VALUES (:sport, :rel, :setting, :m, :s, :w, :m2, :s2, :eff, :told)",
+			bindings: [
+				{ name: ":sport", value: String(w.sport) },
+				{ name: ":rel", value: String(w.relation) },
+				{ name: ":setting", value: String(w.setting) },
+				{ name: ":m", value: null_if_zero(w.metres) },
+				{ name: ":s", value: null_if_zero(w.seconds) },
+				{ name: ":w", value: null_if_zero(w.watts) },
+				{ name: ":m2", value: null_if_zero(w.metres2) },
+				{ name: ":s2", value: null_if_zero(w.seconds2) },
+				{ name: ":eff", value: if (Str.is_empty(w.effort_date)) Null else String(w.effort_date) },
+				{ name: ":told", value: String(w.told_on) },
+			],
+		})?
+		Ok(Kept({ words: w, value, replaced }))
+	}
+
+	# the human answer to a told effort
+	report_screen : Told.Words, F64 -> Str
+	report_screen = |w, value| {
+		name = Told.sport_name(w.sport)
+		if w.relation == Told.declined {
+			"${name}: none given, and stride will not ask again. Your ${Told.scores_words(w)} score from heart rate or from how hard you say they felt; `stride test report ${w.sport} <effort>` sets one any time."
+		} else {
+			reach = Told.span(w.effort_date)
+			"${name}: ${Told.describe(w)} on ${w.effort_date} sets a threshold of ${Told.threshold_words(w.sport, value)}, through ${Told.relation_words(w.relation)}.\nIt scores your ${Told.scores_words(w)} from ${reach.from} until ${Told.replaced_by(w.sport)} sets one, and no later than ${reach.until}.\nrun `stride analyze` to rescore"
+		}
+	}
+
+	has_report! : Str, Str => Try(Bool, _)
+	has_report! = |path, sport| {
+		n = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT COUNT(*) AS n FROM told_efforts WHERE sport = :sport",
+			bindings: [{ name: ":sport", value: String(sport) }],
+			row: Sql.i64("n"),
+		})?
+		Ok(n > 0)
+	}
+
+	remove_report! : Str => Try({}, _)
+	remove_report! = |sport| {
+		path = Db.open_db!({})?
+		if !(List.contains(Told.sports, sport)) {
+			Output.err_out!("bad_sport", "'${sport}' is not a sport stride takes a told effort for: one of ${Str.join_with(Told.sports, ", ")}")
+		} else if !(has_report!(path, sport)?) {
+			Output.err_out!("report_not_found", "no told ${Told.sport_name(sport)} effort is kept")
+		} else {
+			Sql.execute!({
+				path: Path.utf8(path),
+				query: "DELETE FROM told_efforts WHERE sport = :sport",
+				bindings: [{ name: ":sport", value: String(sport) }],
+			})?
+			Output.out!({ sport, removed: Bool.True }, |p| "the told ${Told.sport_name(p.sport)} effort is forgotten — run `stride analyze` to rescore")
+		}
 	}
 }

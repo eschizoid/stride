@@ -170,6 +170,12 @@ help_text =
 	\\                                mark a session as a threshold test; it sets
 	\\                                that sport's threshold for 90 days
 	\\    test remove <activity_id>  unmark a threshold test
+	\\    test report <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water]
+	\\                                keep one recent best effort, which sets that
+	\\                                sport's threshold until a hard session or a
+	\\                                test replaces it; `none` says there is none
+	\\    test remove-report <run|ride|row|swim>
+	\\                                forget a told effort
 	\\    event add <date> <name>    record an event you are training for
 	\\    event remove <event_id>    delete an event target
 	\\    events                      projected fitness, fatigue and form on each event
@@ -497,6 +503,8 @@ dispatch! = |cmd|
 		Command.Rate(target, rpe_str) => Plan.rate!(target, rpe_str)
 		Command.Test(id, kind, apply_zones) => ThresholdTest.mark!(id, kind, apply_zones)
 		Command.TestRemove(id) => ThresholdTest.remove!(id)
+		Command.TestReport(sport, effort, date, open_water) => ThresholdTest.report!(sport, effort, date, open_water)
+		Command.TestRemoveReport(sport) => ThresholdTest.remove_report!(sport)
 		Command.Progress(name, sort) => ReportSessions.progress!(name, sort)
 		Command.Tte(watts, sport) => ReportHealth.tte!(watts, sport)
 		Command.TtePace(pace, sport) => ReportHealth.tte_pace!(pace, sport)

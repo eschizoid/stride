@@ -22,9 +22,10 @@
       "type": "string",
       "enum": [
         "test",
-        "derived"
+        "derived",
+        "self_reported"
       ],
-      "description": "`test` when a marked ride-family power test in force sets the FTP (ADR 0020), `derived` when the 60-day estimate does."
+      "description": "`test` when a marked ride-family power test in force sets the FTP (ADR 0020), `derived` when the 60-day estimate does. self_reported when a told effort sets it where neither a test nor the derivation does (ADR 0032)."
     },
     "test_kind": {
       "type": "string",

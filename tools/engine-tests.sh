@@ -67,6 +67,7 @@ t --main=src/cli/main.roc src/cli/Durability.roc
 t --main=src/cli/main.roc src/cli/Progress.roc
 t --main=src/cli/main.roc src/cli/Intervals.roc
 t --main=src/cli/main.roc src/cli/Thresholds.roc
+t --main=src/cli/main.roc src/cli/Told.roc
 t --main=src/cli/main.roc src/cli/Render.roc
 t --main=src/cli/main.roc src/cli/RenderSync.roc
 t --main=src/cli/main.roc src/cli/RenderActivity.roc

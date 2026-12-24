@@ -114,8 +114,21 @@ E2eSync :: [].{
 		check!("...with each session's maximum heart rate in the mirror", Str.trim(sql!(sdb, "SELECT group_concat(CAST(max_hr AS INTEGER), ',') FROM (SELECT max_hr FROM activities ORDER BY id);")) == "209,175")?
 		check!("...and an instruction an agent can act on, naming the value to accept", Str.contains(su!("", ".data.instruction"), "stride setup max_hr=175"))?
 		check!("the setup payload with a proposal conforms to its schema", Str.trim(sh!("HOME='${shome}' STRIDE_FORMAT=json '${bin}' setup 2>/dev/null | jq '.data' | jq -r --slurpfile schema schemas/v3/setup.json -f tools/validate.jq 2>&1")) == "")?
-		check!("one threshold HR sets all four zone bounds and the walk reaches sync", su!("threshold_hr=165", "[.data.next_step, (.data.needs | length), .data.max_hr_proposed] | @tsv") == "sync\t0\t0" and Str.trim(sql!(sdb, "SELECT group_concat(value, ',') FROM (SELECT value FROM config WHERE key IN ('hr_z1_max','hr_z2_max','hr_z3_max','hr_z4_max') ORDER BY key);")) == "140,147,155,163")?
-		check!("...and accepting the proposal stores the zones it showed", su!("max_hr=175", ".data.next_step") == "sync" and Str.trim(sql!(sdb, "SELECT group_concat(value, ',') FROM (SELECT value FROM config WHERE key IN ('hr_z1_max','hr_z2_max','hr_z3_max','hr_z4_max') ORDER BY key);")) == "134,141,149,156")?
+		check!("one threshold HR sets all four zone bounds and the walk reaches the told efforts, asking for the ride and the erg row the list holds", su!("threshold_hr=165", "[.data.next_step, (.data.needs | join(\",\")), .data.max_hr_proposed] | @tsv") == "efforts\tride_effort,row_effort\t0" and Str.trim(sql!(sdb, "SELECT group_concat(value, ',') FROM (SELECT value FROM config WHERE key IN ('hr_z1_max','hr_z2_max','hr_z3_max','hr_z4_max') ORDER BY key);")) == "140,147,155,163")?
+		check!("...and accepting the proposal stores the zones it showed", su!("max_hr=175", ".data.next_step") == "efforts" and Str.trim(sql!(sdb, "SELECT group_concat(value, ',') FROM (SELECT value FROM config WHERE key IN ('hr_z1_max','hr_z2_max','hr_z3_max','hr_z4_max') ORDER BY key);")) == "134,141,149,156")?
+		# the told efforts (ADR 0032): each answer is kept in the athlete's words,
+		# a refused one is refused by name and kept nowhere, and `none` keeps a
+		# declined sport, after which the walk reaches the first sync
+		check!("the efforts step tells the agent never to invent an effort", Str.contains(su!("", ".data.instruction"), "Never invent one"))?
+		check!("the setup payload at the efforts step conforms to its schema", Str.trim(sh!("HOME='${shome}' STRIDE_FORMAT=json '${bin}' setup 2>/dev/null | jq '.data' | jq -r --slurpfile schema schemas/v3/setup.json -f tools/validate.jq 2>&1")) == "")?
+		# a ride scored against a threshold stride measured: the athlete is not
+		# asked for a number the training already gave
+		_ = sql!(sdb, "INSERT INTO activity_metrics (activity_id, ftp_source_used) SELECT MIN(id), 'derived' FROM activities WHERE sport_family = 'Ride';")
+		check!("a sport stride measured a threshold for is not asked about", su!("max_hr=175", "[.data.next_step, (.data.needs | join(\",\"))] | @tsv") == "efforts\trow_effort")?
+		_ = sql!(sdb, "DELETE FROM activity_metrics WHERE ftp_source_used = 'derived';")
+		check!("a told ride is kept and the step asks for the erg row alone", su!("ride_effort=20m/230W", "[.data.next_step, (.data.needs | join(\",\"))] | @tsv") == "efforts\trow_effort" and Str.trim(sql!(sdb, "SELECT relation || ',' || CAST(watts AS INTEGER) FROM told_efforts WHERE sport = 'ride';")) == "ftp20,230")?
+		check!("a 2,000 m erg piece is refused by name and kept nowhere", Str.contains(Str.trim(sh!("HOME='${shome}' STRIDE_FORMAT=json '${bin}' setup row_effort=2000m/8:10 2>/dev/null")), "\"code\":\"effort_out_of_range\"") and Str.trim(sql!(sdb, "SELECT COUNT(*) FROM told_efforts WHERE sport = 'row';")) == "0")?
+		check!("`none` keeps the erg row declined and the walk reaches sync", su!("row_effort=none", ".data.next_step") == "sync" and Str.trim(sql!(sdb, "SELECT relation FROM told_efforts WHERE sport = 'row';")) == "declined")?
 		# read from a call that supplies a value, which only applies it: a bare call
 		# here would RUN the sync step
 		sync_instr = su!("max_hr=175", ".data.instruction")
@@ -134,7 +147,7 @@ E2eSync :: [].{
 		hdb = "${hhome}/.stride/db.sqlite"
 		_ = sync_stride!(bin, hhome, base, ["init"])
 		_ = sql!(hdb, "INSERT OR REPLACE INTO config (key,value) VALUES ('strava_client_id','1'),('strava_client_secret','shh'),('strava_access_token','mock-access'),('strava_refresh_token','mock-refresh'),('strava_expires_at','9999999999'),('timezone','America/Chicago');")
-		walked = sh!("printf '\\n' | HOME='${hhome}' STRIDE_API_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>'${hhome}/setup.err'")
+		walked = sh!("printf '\\n\\n\\n' | HOME='${hhome}' STRIDE_API_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>'${hhome}/setup.err'")
 		check!("human setup proposes zones from the activities, naming the spike it set aside", Str.contains(walked, "maximum heart rate at 175 bpm") and Str.contains(walked, "209 bpm, in one session only, is set aside as a likely strap spike") and Str.contains(walked, "threshold heart rate of 158 bpm") and Str.contains(walked, "134 / 141 / 149 / 156"))?
 		check!("...stores them on Enter", Str.trim(sql!(hdb, "SELECT group_concat(value, ',') FROM (SELECT value FROM config WHERE key IN ('hr_z1_max','hr_z2_max','hr_z3_max','hr_z4_max') ORDER BY key);")) == "134,141,149,156")?
 		check!("...saying they are saved without repeating the bounds it just showed", Str.contains(walked, "Zones saved.") and List.len(Str.split_on(walked, "134 / 141 / 149 / 156")) == 2)?
@@ -142,6 +155,7 @@ E2eSync :: [].{
 		check!("...listing the activities once in the whole walk (${listings})", listings == "1")?
 		check!("...and runs the first sync to the end, everything analyzed", Str.contains(walked, "everything analyzed") and Str.trim(sql!(hdb, "SELECT COUNT(*) FROM activity_metrics;")) == "2")?
 		check!("...never telling the athlete to run sync again or analyze, or to wait a vague while", !(Str.contains(walked, "sync` again")) and !(Str.contains(walked, "`stride analyze`")) and !(Str.contains(walked, "15 minutes")) and !(Str.contains(walked, "tomorrow")))?
+		check!("...asks the told efforts in plain words, keeping each sport skipped at Enter as declined", Str.contains(walked, "Cycling: your best recent 20-minute (or 60-minute) average power from a power meter") and Str.contains(walked, "Rowing (erg): a recent hard piece of 20 minutes or more") and Str.trim(sql!(hdb, "SELECT group_concat(sport || ':' || relation, ',') FROM (SELECT sport, relation FROM told_efforts ORDER BY sport);")) == "ride:declined,row:declined")?
 		check!("...and leaves setup complete", Str.trim(sh!("HOME='${hhome}' STRIDE_FORMAT=json '${bin}' setup 2>/dev/null | jq -r '.data.complete'")) == "true")?
 		_ = sh!("rm -rf '${hhome}'")
 		# the secret through the environment, as the strava_app instruction tells a

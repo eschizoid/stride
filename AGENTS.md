@@ -313,8 +313,8 @@ Each is enforced by code, e2e or a gate; the pointer holds the full statement.
 - **Load is a mixed model, not "TSS"**: power, pace and heart rate score as TSS, rated strength and HIIT as session-RPE
   (`hours × RPE × 10`, never raw Foster minutes), and every metrics row names its rung in `load_model`; confidence is
   derived from it at read time (ADR 0000 §4, ADR 0003).
-- **Data tiers:** mirror, computed, judgment (`planned_sessions`, `config`, `ratings`, `events`, `threshold_tests`),
-  coordination and layout, each with its recovery story (ADR 0000 §3).
+- **Data tiers:** mirror, computed, judgment (`planned_sessions`, `config`, `ratings`, `events`, `threshold_tests`,
+  `told_efforts`), coordination and layout, each with its recovery story (ADR 0000 §3).
 - **Invalidation:** `ftp_used`, `threshold_pace_used`, `zones_used`, `metrics_rev` and the `*_used` inputs are compared,
   not deleted, and a changed erg scale zeroes its row's `metrics_rev`; only stream arrival and a rating delete a metrics
   row; `sync` never invalidates (ADR 0000 §5).

@@ -4,6 +4,8 @@ import Strava
 import OpenMeteo
 import Analyze
 import Plan
+import ThresholdTest
+import Told
 import ReportHealth
 import Config
 import Render
@@ -13,6 +15,7 @@ import Sql
 import Drain
 import Dates
 import Platform
+import core.Sports
 import core.Units
 import pf.Stdin
 import pf.Env
@@ -129,7 +132,25 @@ Setup :: [].{
 		z4 = has!("hr_z4_max")?
 		listed = has!("last_sync_epoch")?
 		owed = owed!(path)?
-		Ok({ db: True, client: client_id and client_secret, token, timezone, listed, zones: z1 and z2 and z3 and z4, synced: listed and owed == 0 })
+		efforts = List.is_empty(efforts_owed!(path)?)
+		Ok({ db: True, client: client_id and client_secret, token, timezone, listed, zones: z1 and z2 and z3 and z4, efforts, synced: listed and owed == 0 })
+	}
+
+	# The sports among Told.sports the activity list holds that stride has
+	# neither a told effort nor a declination for, nor a session scored
+	# against a threshold it measured (a test or a hard effort, which a told
+	# effort never outranks, ADR 0032), in Told.sports order: road or any
+	# runs, rides, rows on an erg and swims. Only these are asked.
+	efforts_owed! : Str => Try(List(Str), _)
+	efforts_owed! = |path| {
+		held = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT s FROM (SELECT CAST(CASE a.sport_family WHEN 'Run' THEN 'run' WHEN 'Ride' THEN 'ride' WHEN 'Swim' THEN 'swim' WHEN 'Rowing' THEN (CASE WHEN ${Sports.on_water_sql("a")} THEN '' ELSE 'row' END) ELSE '' END AS TEXT) AS s, MAX(COALESCE(m.ftp_source_used IN ('test', 'derived'), 0) OR COALESCE(m.pace_source_used IN ('test', 'derived'), 0)) AS measured FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id GROUP BY 1) WHERE measured = 0",
+			bindings: [],
+			rows: Sql.str("s"),
+		})?
+		kept = List.map(Db.told_rows!(path)?, |w| w.sport)
+		Ok(List.keep_if(Told.sports, |s| List.contains(held, s) and !(List.contains(kept, s))))
 	}
 
 	# the fetches the first sync still owes: streams, descriptions and routes
@@ -162,6 +183,12 @@ Setup :: [].{
 			} else {
 				Err(BadInput("bad_value", "timezone= takes an IANA zone name such as America/Chicago; '${val}' is not a zone this system can place"))
 			}
+		} else if List.contains(List.map(Told.sports, effort_key), key) {
+			sport = Str.drop_suffix(key, "_effort")
+			match ThresholdTest.keep!(path, sport, val, "", Bool.False)? {
+				Refused(code, message) => Err(BadInput(code, message))
+				Kept(_) => Ok({})
+			}
 		} else if key == "threshold_hr" or key == "max_hr" {
 			match I64.from_str(val) {
 				Ok(bpm) if Config.plausible_hr(bpm) => {
@@ -171,7 +198,7 @@ Setup :: [].{
 				_ => Err(BadInput("bad_value", "${key}= takes a heart rate in whole beats per minute between 35 and 220; got '${val}'"))
 			}
 		} else {
-			Err(BadInput("unknown_key", "setup takes client_id=, client_secret=, code=, timezone=, threshold_hr= or max_hr=; got '${key}='"))
+			Err(BadInput("unknown_key", "setup takes client_id=, client_secret=, code=, timezone=, threshold_hr=, max_hr=, run_effort=, ride_effort=, row_effort= or swim_effort=; got '${key}='"))
 		}
 	}
 
@@ -231,7 +258,7 @@ Setup :: [].{
 		next = Config.setup_next(s)
 		client_id = (Strava.client_cred!(path, "STRAVA_CLIENT_ID", "strava_client_id")) ?? ""
 		proposed = if (next == "zones") Config.max_hr_estimate(session_maxima!(path)?) else NoEstimate
-		guide = step_guide(next, client_id, proposed)
+		guide = step_guide(next, client_id, proposed, if (next == "efforts") efforts_owed!(path)? else [])
 		detected = if (next == "timezone") Platform.system_zone!({}) else ""
 		complete : Bool
 		complete = next == "done"
@@ -272,8 +299,12 @@ Setup :: [].{
 			rows: Sql.f64("m"),
 		})
 
-	step_guide : Str, Str, [Estimate({ max : I64, set_aside : I64 }), NoEstimate] -> { needs : List(Str), instruction : Str, url : Str }
-	step_guide = |next, client_id, proposed|
+	# the key a told effort for `sport` is supplied by
+	effort_key : Str -> Str
+	effort_key = |sport| "${sport}_effort"
+
+	step_guide : Str, Str, [Estimate({ max : I64, set_aside : I64 }), NoEstimate], List(Str) -> { needs : List(Str), instruction : Str, url : Str }
+	step_guide = |next, client_id, proposed, owed|
 		match next {
 			"strava_app" => {
 				needs: ["client_id", "client_secret"],
@@ -308,6 +339,11 @@ Setup :: [].{
 						url: "",
 					}
 				}
+			"efforts" => {
+				needs: List.map(owed, effort_key),
+				instruction: "Ask the athlete, in conversation, for one recent best effort in each sport needs names, and pass each answer as it was given with `stride setup <sport>_effort=<effort>`: a run's distance and time without walking breaks (run_effort=5k/25:00), a ride's 20-minute or hour's average power from a power meter (ride_effort=20m/210W), an erg piece of 20 minutes or more by distance and time or by the monitor's average watts (row_effort=5000m/21:40 or row_effort=20m/180W), a swim's all-out 400 and 200 (swim_effort=400m/8:10,200m/3:50, or in yards). Never invent one or press for one: when the athlete has none or would rather not say, pass `<sport>_effort=none`, which setup keeps so it asks no more.",
+				url: "",
+			}
 			"sync" => {
 				needs: [],
 				instruction: "Run `stride setup` with no value: each call fetches what Strava's read window allows and analyzes it, and answers with owed, the fetches still owed, and resume_at, the time the next call can continue. Do not call it again before resume_at: a call sooner finds the window spent and makes no progress.",
@@ -392,7 +428,7 @@ Setup :: [].{
 	step! : Str, Str => Try({}, _)
 	step! = |path, next|
 		if next == "strava_app" {
-			guide = step_guide("strava_app", "", NoEstimate)
+			guide = step_guide("strava_app", "", NoEstimate, [])
 			Output.human_line!(guide.instruction)?
 			id = ask!("Client ID: ")?
 			secret = ask_secret!("Client Secret (not shown): ")?
@@ -467,6 +503,9 @@ Setup :: [].{
 				}
 				NoEstimate => ask_zones!(path)
 			}
+		} else if next == "efforts" {
+			Output.human_line!("One recent best effort per sport lets stride score your history from today, until your first hard session or a test replaces it. Enter skips a sport, and stride will not ask again.")?
+			List.map_try!(efforts_owed!(path)?, |sport| ask_effort!(path, sport)).map_ok(|_| {})
 		} else if next == "sync" {
 			Output.human_line!("First sync. Ctrl-C stops it, and `stride setup` carries on from there.")?
 			r = sync_step!(path, True)?
@@ -479,6 +518,29 @@ Setup :: [].{
 		} else {
 			Ok({})
 		}
+
+	# what the efforts step asks for each sport, in plain words
+	effort_prompt : Str -> Str
+	effort_prompt = |sport|
+		if (sport == "run") "Running: a recent run without walking breaks, as hard as you could keep up, as distance and time (e.g. 5k 32:00), or Enter to skip: "
+		else if (sport == "ride") "Cycling: your best recent 20-minute (or 60-minute) average power from a power meter, e.g. 20m 210W, or Enter to skip (also if you ride without one): "
+		else if (sport == "row") "Rowing (erg): a recent hard piece of 20 minutes or more, as distance and time (e.g. 5000m 21:40) or average watts (e.g. 20m 180W), or Enter to skip: "
+		else "Swimming: your recent all-out 400 and 200 front crawl times, e.g. 400m 8:10 200m 3:50 (or 400yd ... 200yd ...), or Enter to skip: "
+
+	# Asks one sport's effort until it is kept or skipped: Enter keeps the
+	# sport as declined, and an answer its relation refuses says why and asks
+	# again.
+	ask_effort! : Str, Str => Try({}, _)
+	ask_effort! = |path, sport| {
+		typed = ask!(effort_prompt(sport))?
+		match ThresholdTest.keep!(path, sport, if (typed == "") "none" else typed, "", Bool.False)? {
+			Kept(k) => if (k.words.relation == Told.declined) Ok({}) else Output.human_line!(List.first(Str.split_on(ThresholdTest.report_screen(k.words, k.value), "\n")).ok_or(""))
+			Refused(_, message) => {
+				Output.human_line!(message)?
+				ask_effort!(path, sport)
+			}
+		}
+	}
 
 	# The unit system, asked once the timezone is set and only while no `units`
 	# row reads as metric or imperial. When the stored lifting weights decide

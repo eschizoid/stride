@@ -66,6 +66,12 @@ Command := [
 	## the flag applies a tt30 test's heart rate to the family's zones
 	Test(Str, Str, Bool),
 	TestRemove(Str),
+
+	## a told effort (ADR 0032): the sport, the athlete's words or `none`, the
+	## day it was made (empty for today) and whether a swim's times were swum
+	## in open water
+	TestReport(Str, Str, Str, Bool),
+	TestRemoveReport(Str),
 	Progress(Str, [Asc, Desc]),
 
 	## time to exhaustion at a power the CALLER names (#187), against the CP
@@ -206,6 +212,20 @@ Command := [
 			["top", metric, n, sport] => count(n, |c| Top(metric, c, sport))
 			["import", src] => Ok(Import(src))
 			["rate", target, rpe_str] => Ok(Rate(target, rpe_str))
+			# the open-water flag reads before the sport as after the effort
+			["test", "report", "--open-water", sport, effort, .. as flags] =>
+				match report_flags(flags) {
+					Ok(f) => Ok(TestReport(sport, effort, f.date, Bool.True))
+					Err(_) => Err(Usage(report_usage))
+				}
+			["test", "report", sport, effort, .. as flags] =>
+				match report_flags(flags) {
+					Ok(f) => Ok(TestReport(sport, effort, f.date, f.open_water))
+					Err(_) => Err(Usage(report_usage))
+				}
+			["test", "report", ..] => Err(Usage(report_usage))
+			["test", "remove-report", sport] => Ok(TestRemoveReport(sport))
+			["test", "remove-report", ..] => Err(Usage("test remove-report <run|ride|row|swim> — forget a told effort"))
 			["test", "remove", id] => Ok(TestRemove(id))
 			["test", "remove", ..] => Err(Usage("test remove <activity_id> — unmark a threshold test"))
 			["test", id, kind] => Ok(Test(id, kind, Bool.False))
@@ -536,7 +556,7 @@ Command := [
 		## bare, it prompts at the terminal, so it is interactive; with `key=value` it
 		## reads nothing from stdin. Both can reach Strava: a `code=` exchanges it for
 		## tokens, and the bare walk runs the first sync.
-		errs({ ..writes("setup", [opt_ex("<key=value>", "timezone=UTC")], "setup.json"), network: True, interactive: True }, ["bad_value", "missing_client_creds", "missing_config", "network_unreachable", "not_authenticated", "rate_limited", "refused_api_base", "stdin_closed", "strava_error", "sync_lock_lost", "sync_running", "unknown_key", "unreadable_config"]),
+		errs({ ..writes("setup", [opt_ex("<key=value>", "timezone=UTC")], "setup.json"), network: True, interactive: True }, ["bad_effort", "bad_value", "effort_implausible", "effort_out_of_range", "missing_client_creds", "missing_config", "network_unreachable", "not_authenticated", "rate_limited", "refused_api_base", "stdin_closed", "strava_error", "sync_lock_lost", "sync_running", "unknown_key", "unreadable_config"]),
 		errs({ ..writes("sync", [opt("--all")], "sync.json"), network: True }, ["missing_client_creds", "network_unreachable", "not_authenticated", "rate_limited", "refused_api_base", "strava_error", "sync_lock_lost", "sync_running", "unreadable_config"]),
 
 		## both fetch from Open-Meteo, and both write: the forecast tables, or the
@@ -548,6 +568,8 @@ Command := [
 		errs(writes("rate", [req("<activity_id|latest>"), req("<1-10>")], "rate.json"), ["activity_not_found", "bad_id", "bad_rpe", "no_activities", "unreadable_activity_date"]),
 		errs(writes("test", [req_ex("<activity_id>", ""), req("<ftp20|ramp|cp3-12|tt30|css|5k|3k>"), opt("--apply-zones")], "test.json"), ["activity_not_found", "bad_id", "bad_test_kind", "test_distance_not_covered", "test_implausible", "test_needs_distance", "test_needs_hr", "test_needs_power", "test_speed_not_counted", "test_wrong_sport", "zones_need_lthr"]),
 		errs(writes("test remove", [req_ex("<activity_id>", "")], "test_remove.json"), ["bad_id", "test_not_found"]),
+		errs(writes("test report", [req("<run|ride|row|swim>"), req_ex("<effort|none>", "5k/25:00"), opt_ex("<--date=YYYY-MM-DD>", "--date=2026-01-01"), opt("--open-water")], "test_report.json"), ["bad_date", "bad_effort", "bad_sport", "effort_implausible", "effort_out_of_range"]),
+		errs(writes("test remove-report", [req("<run|ride|row|swim>")], "test_remove_report.json"), ["bad_sport", "report_not_found"]),
 		errs(writes("week add", [req_ex("<YYYY-MM-DD>", "2099-01-01"), req_ex("<type>", "endurance"), req_ex("<detail>", "example"), req_ex("<rationale>", "example"), opt_ex("<target>", "3x12:00@230W")], "week_add.json"), ["bad_date", "bad_target", "missing_config"]),
 		errs(writes("complete", [req("<session_id>"), opt("<activity_id>")], "complete.json"), ["activity_already_linked", "activity_not_found", "activity_required", "bad_id", "session_not_found"]),
 
@@ -815,7 +837,56 @@ Command := [
 			Ok(n) => Ok(f(n))
 			Err(_) => Err(BadCount(s))
 		}
+
+	report_usage : Str
+	report_usage = "test report <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] — keep a recent best effort, e.g. run 5k/25:00, ride 20m/210W, row 5000m/21:40 or 20m/180W, swim 400m/8:10,200m/3:50"
+
+	# a told effort's flags: the day it was made, and whether a swim's times
+	# were swum in open water; any other word is refused
+	report_flags : List(Str) -> Try({ date : Str, open_water : Bool }, [BadFlag])
+	report_flags = |flags|
+		match flags {
+			[] => Ok({ date: "", open_water: Bool.False })
+			[f, .. as rest] => {
+				tail = report_flags(rest)?
+				if f == "--open-water" {
+					Ok({ ..tail, open_water: Bool.True })
+				} else if Str.starts_with(f, "--date=") {
+					Ok({ ..tail, date: Str.drop_prefix(f, "--date=") })
+				} else {
+					Err(BadFlag)
+				}
+			}
+		}
 }
+
+# a told effort parses with its flags in either order, and a stray word is a
+# usage error; removing one takes the sport alone
+expect
+	match Command.parse(["test", "report", "run", "5k/25:00"]) {
+		Ok(TestReport("run", "5k/25:00", "", flag)) => !(flag)
+		_ => False
+	}
+expect
+	match Command.parse(["test", "report", "swim", "400m/8:10,200m/3:50", "--open-water", "--date=2026-12-01"]) {
+		Ok(TestReport("swim", "400m/8:10,200m/3:50", "2026-12-01", flag)) => flag
+		_ => False
+	}
+expect
+	match Command.parse(["test", "report", "run", "5k/25:00", "--bogus"]) {
+		Err(Usage(_)) => True
+		_ => False
+	}
+expect
+	match Command.parse(["test", "report", "run"]) {
+		Err(Usage(_)) => True
+		_ => False
+	}
+expect
+	match Command.parse(["test", "remove-report", "ride"]) {
+		Ok(TestRemoveReport("ride")) => True
+		_ => False
+	}
 
 # ── tests (ALL forms — migration preserves coverage, does not trim it) ──
 expect
@@ -1641,3 +1712,8 @@ expect match Command.parse(["weather", "place", "Chicago", "--all"]) {
 	Err(Usage(_)) => True
 	_ => False
 }
+expect
+	match Command.parse(["test", "report", "--open-water", "swim", "400m/8:10,200m/3:50"]) {
+		Ok(TestReport("swim", _, "", flag)) => flag
+		_ => False
+	}
