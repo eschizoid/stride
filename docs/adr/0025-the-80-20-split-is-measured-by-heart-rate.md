@@ -120,13 +120,27 @@ below the pace run: an easy run's fast seconds crossed the hard line, and enough
    as the hold, 30 samples; a shorter stretch reads moderate (`Intensity.held_hard`). One GPS step moves a 30 s mean by
    more than the few percent a zone 3 run sits under the hard line, so a steady run at marathon pace crosses the line
    again and again, each time for less than a window: a step entering the window and leaving it again makes the whole
-   crossing. A run held at hard pace for a window or longer keeps its stretch, so a one-minute repeat still reads hard,
-   while an effort shorter than the hold reads moderate, the limit below.
+   crossing. A run held at hard pace for a window or longer keeps its stretch, so a one-minute repeat still reads hard.
 
-   **A labelled limit (ADR 0026): an effort shorter than the hold is not resolved by pace.** On a GPS recording sampled
-   every 1 to 3 s, a 30 s mean moves about 7% with each 7 m distance step, so pace cannot tell a hard effort shorter
-   than the hold from that noise, and such an effort reads moderate: twelve 25 s hill repeats or six 20 s surges at 1.2
-   of threshold hold no hard second. Heart rate, where the run has it, still judges them (point 1).
+   **A short rep counts hard on a run without heart rate (#1025).** A hard effort shorter than the hold, a hill repeat
+   or one of a set of strides, holds no held stretch as long as the hold. On a run whose heart rate cannot carry the
+   split (the decision's point 1, the stream that leaves `avg_hr_stream` NULL), each second of a short rep counts hard
+   (`Intensity.short_reps`). A short rep is read on the graded 1 Hz speed itself: a stretch of 15 s or more and shorter
+   than the hold whose speed, smoothed over 11 s, stands at or above the hard line, a dip shorter than that window
+   inside it (a turn) read as part of it. Two tests keep GPS noise out, each by one 7 m step, the most a step moves a
+   mean: its own mean speed stands above the hard line by more than a step over its length, and the 30 samples before it
+   and the 30 after it each run below the easy line by more than a step over 30 s. ADR 0008's detector requires the same
+   of a structure, easy recoveries; its pace hold of 90 samples absorbs any piece shorter than that, so it finds no rep
+   this short, and the split reads them itself. A steady run in zone 3 has no easy running beside its fast moments and
+   cannot clear the line by a step, so it gains no hard second. The 15 s is the working and resting reader's shortest
+   stretch (ADR 0003's update of 2026-12-12), under which a GPS jump or a turn joins its neighbour; the 11 s smoothing
+   is that reader's too. Twelve 25 s hill repeats and six 20 s strides at 1.2 of threshold between easy running read
+   about 300 s and 120 s hard on twelve GPS recordings in `phone-runner`'s and `gaps`' habits, any of the strides that a
+   turn cuts under 15 s reading moderate, and a steady hour at 0.92 of threshold stays under 300 s with the road's GPS
+   jumps (the expects headed `Twelve 25 s hill repeats` and `A steady hour at 0.92` in `src/cli/Intensity.roc`). A run
+   whose heart rate carries the split keeps the hold alone: heart rate judges its short efforts, and the view reads it,
+   not the stored pace split. A run with heart rate on an athlete with no zones set, whose view reads the stored pace
+   split (the decision's point 3), therefore keeps the hold alone too. `metrics_rev` 67 rescores history.
 
 3. **Scope.** Only the run family's speed split changes. A swim's speed and its laps keep the power split's bands, and a
    run with measured running power is split on its watts as before. Thresholds, critical speed and the evidence rule do

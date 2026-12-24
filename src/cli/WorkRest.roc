@@ -202,12 +202,12 @@ WorkRest :: [].{
 	smooth_half_s : U64
 	smooth_half_s = 5
 
-	# How far a watch's GPS moves its distance at a time (ADR 0008's update
-	# on pace from a GPS stream). Over a block of W seconds one step moves
-	# its mean speed by gps_step_m / W, so a block reads as walking only when
-	# its mean speed sits that far under the running boundary.
+	# How far a watch's GPS moves its distance at a time (Pace.gps_step_m).
+	# Over a block of W seconds one step moves its mean speed by
+	# gps_step_m / W, so a block reads as walking only when its mean speed
+	# sits that far under the running boundary.
 	gps_step_m : F64
-	gps_step_m = 7.0
+	gps_step_m = Pace.gps_step_m
 
 	# the shortest stretch that stands as its own
 	min_stretch_s : I64

@@ -265,16 +265,17 @@ HR during lifting reads as easy time; a workout with no sets, such as a class wo
 `workout_is_lifting` is on. Each session is split by its heart-rate zones (easy Z1-Z2, moderate Z3, hard Z4-Z5, per
 sport where set) when it has a usable heart-rate stream, and by its power or pace otherwise (ADR 0025). A run split by
 pace reads its pace held over 30 samples and counts a hard second only inside a stretch at least that long: on a GPS
-recording sampled every 1 to 3 s, a 30 s mean moves about 7% with each 7 m distance step, so an effort shorter than the
-hold, such as a 25 s hill repeat, is not resolved by pace and reads moderate; heart rate, where the run has it, still
-judges it. A window of lifting alone reports no shares (`polarization_known: false`) rather than 0%. The zone mix and
-the hard-session date still include every session; `compare`'s hard minutes sit beside its easy share and cover the same
-sessions. With endurance time but no hard session in 28 days and no threshold set (`easy_only`), the 28-day block writes
-what easy training shows where a missing zone 5 would read as a gap; while heart rate split sessions under zones built
-from one untested number, an age formula or one heart rate given at setup, read sport by sport as analyze split them
-(`zones_estimated`, `zones_estimate`), it names the easy/moderate boundary an estimate under the polarization line, and
-which sports' boundary when not every one's, or the zone 2 ceiling alone when zones 3 and 4 were set by hand over it
-(`zones_estimate.partial`).
+recording sampled every 1 to 3 s, a 30 s mean moves about 7% with each 7 m distance step. A run without a usable
+heart-rate stream also counts a short rep hard, such as a 25 s hill repeat or a stride: 15 s or more above the hard
+line, clearing it by more than a 7 m step over its length, with 30 s of easy running either side; a run with heart rate
+keeps the hold alone, its heart rate judging its short efforts. A window of lifting alone reports no shares
+(`polarization_known: false`) rather than 0%. The zone mix and the hard-session date still include every session;
+`compare`'s hard minutes sit beside its easy share and cover the same sessions. With endurance time but no hard session
+in 28 days and no threshold set (`easy_only`), the 28-day block writes what easy training shows where a missing zone 5
+would read as a gap; while heart rate split sessions under zones built from one untested number, an age formula or one
+heart rate given at setup, read sport by sport as analyze split them (`zones_estimated`, `zones_estimate`), it names the
+easy/moderate boundary an estimate under the polarization line, and which sports' boundary when not every one's, or the
+zone 2 ceiling alone when zones 3 and 4 were set by hand over it (`zones_estimate.partial`).
 
 The verdict reads form into the bands Joe Friel and Andrew Simmons publish for TrainingPeaks (ADR 0030), at the tenth it
 prints, each named as a state and none as an instruction (ADR 0012): below -30 "very high fatigue, beyond a usual

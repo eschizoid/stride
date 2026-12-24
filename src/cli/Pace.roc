@@ -197,6 +197,12 @@ Pace :: [].{
 	swim_turn_s : I64
 	swim_turn_s = 5
 
+	# How far a watch's or a phone's GPS moves its distance at a time, about
+	# 7 m (ADR 0008's update on pace from a GPS stream). Over W seconds one
+	# step moves a mean speed by gps_step_m / W.
+	gps_step_m : F64
+	gps_step_m = 7.0
+
 	# the break_s a pace stream's bests roll with
 	# (best_rolling_mean_moving_within): a break of dt wall seconds holds
 	# dt - 1 seconds without distance gained

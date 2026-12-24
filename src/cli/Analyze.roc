@@ -1508,15 +1508,18 @@ Analyze :: [].{
 		# without power has no split here and the view reads its heart rate. A run
 		# is split on running pace bands over its held pace, never held across the
 		# start of a segment its pace was read as (ADR 0025, update of 2026-12-12);
-		# every other speed sport on the power split's bands.
+		# every other speed sport on the power split's bands. A run whose heart
+		# rate cannot carry the split, the stream that leaves avg_hr_stream NULL,
+		# also reads its short reps by pace (Intensity.short_reps).
 		run_cuts =
 			match detected {
 				Detected(signal_name, segs) if signal_name == "pace" => Intensity.segment_cuts(segs)
 				_ => []
 			}
+		run_judge = if (List.is_empty(hr_pairs) or !(hr_span_ok)) PaceAlone else HeartRate
 		speed_split = |pairs|
 			if (Sports.canonical(row.sport) == Sports.canonical("Run"))
-				Intensity.time_in_run_pace_intensity(pairs, threshold_speed, run_cuts)
+				Intensity.time_in_run_pace_intensity(pairs, threshold_speed, run_cuts, run_judge)
 			else
 				Intensity.time_in_pace_intensity(pairs, threshold_speed)
 		pintensity =
