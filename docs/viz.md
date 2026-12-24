@@ -636,12 +636,12 @@ right of the middle of the span from the map card's left edge plus 12 to the con
 Narrower, as beside the coach panel at its default split and the default text size, the map stands above the list
 wherever the card holds a map at least 200 points tall (`MapPicker.map_least`) over four rows of the list
 (`MapPicker.min_rows`), the rule and the map's inset. The card then spans the map card from its left edge plus 12 to the
-content's right edge, and the list takes the card's width and its bottom: as many rows as fit in the card's lower half,
-no more than there are places and at most ten, but never fewer than four, so the map's height follows the window and the
-places and never a typed filter. Where the card holds less, as on a window too short for both, the list stands alone, as
-above. A panel that changes shape under the open list, as when the window is resized or the coach panel opens or closes,
-fits its map afresh: its own view to every place, the view on screen to the places a typed filter keeps, and any step
-into a group dropped.
+content's right edge, and the list takes the card's width and its bottom: as many rows as fit in the card's lower half
+and at most ten, but never fewer than four; and no more than there are places, but never fewer than three, the room for
+the lines that say why nothing matches. The map's height so follows the window and the places and never a typed filter.
+Where the card holds less, as on a window too short for both, the list stands alone, as above. A panel that changes
+shape under the open list, as when the window is resized or the coach panel opens or closes, fits its map afresh: its
+own view to every place, the view on screen to the places a typed filter keeps, and any step into a group dropped.
 
 The map draws the street map's water alone, filled over the card's ground, from the same tasks, cache and budget as the
 map card. It reads one zoom coarser than `Tiles.zoom_for` gives its scale, since a map of water reads as well from those
@@ -668,9 +668,9 @@ system, so the moves are kept that short, and `STRIDE_VIZ_STILL` lands each at o
 the pointer as the map card's wheel does (`Notch.zoom`), between 450 km across and the whole world, and over the list it
 scrolls the rows. The pointer shows the pointing hand over a dot or a group, since roc-ray has no zoom cursor. Beside
 the list, the footer reads the list's keys with the click into a group and Escape's step out; above it, where the footer
-has less room and a footer too wide drops keys from its end, it leads with Escape's step out and the click into a group.
-The map card behind keeps its camera throughout, and while the list is shut the map of the places costs nothing per
-frame.
+has less room and a footer too wide drops keys from its end, it opens with how a place is picked, a click on its dot or
+its row, then Escape's step back. The map card behind keeps its camera throughout, and while the list is shut the map of
+the places costs nothing per frame.
 
 `/` is read as the character the athlete's keyboard layout typed, not as a key: roc-ray names a key by where it sits on
 a US keyboard (`KeySlash` is the key right of the full stop there, which types `-` on a German layout), while the text

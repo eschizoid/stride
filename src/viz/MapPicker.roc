@@ -43,13 +43,18 @@ MapPicker :: [].{
 			Alone
 		}
 
-	# the least height of the map above the list, and the fewest rows the
-	# list keeps under it
+	# the least height of the map above the list; the fewest rows the list
+	# keeps under it for min_rows places or more; and the fewest it keeps
+	# for fewer places, the room the lines where no place matches take
+	# (MapList.empty_lines, its second line wrapped once)
 	map_least : F32
 	map_least = 200.0
 
 	min_rows : U64
 	min_rows = 4
+
+	empty_rows : U64
+	empty_rows = 3
 
 	# the panel's height: from under the chip row to the map card's bottom
 	# less 12
@@ -65,14 +70,15 @@ MapPicker :: [].{
 	above_map_h = |h, rows| h - list_h(rows) - 1.0 - inset
 
 	# The rows the list keeps under the map: as many as fit in the panel's
-	# lower half, as many as there are places and at most MapList.max_rows,
-	# but never fewer than min_rows, so the map's height follows the window
-	# and the places and never a typed filter.
+	# lower half and at most MapList.max_rows, but never fewer than
+	# min_rows; no more than there are places, but never fewer than
+	# empty_rows. The map's height so follows the window and the places and
+	# never a typed filter.
 	above_rows : F32, U64 -> U64
 	above_rows = |h, places| {
 		room = (h / 2.0 - 1.0 - MapList.frame_h) / MapList.row_h
 		half = if (room < 0.0) 0 else (F32.floor_to_u64_try(room)) ?? 0
-		U64.max(min_rows, U64.min(places, U64.min(MapList.max_rows, half)))
+		U64.max(empty_rows, U64.min(places, U64.max(min_rows, U64.min(MapList.max_rows, half))))
 	}
 
 	# The panel: its card, the list's rectangle (its left, top, width and
@@ -462,10 +468,11 @@ expect {
 
 # Above the list, the map runs from the card's top inset down to the
 # rule, the rule stands on the list's top, and the list ends at the card's
-# bottom: four rows in a panel 412 tall with two places or twenty, and in
-# one 678 tall as many as fill its lower half for twenty and still four
-# for two, the map taking what the list leaves; the map is never shorter
-# than map_least wherever the arrangement puts it above.
+# bottom. In a panel 412 tall the list keeps four rows of twenty places
+# and three for two; in one 678 tall, as many as fill its lower half of
+# twenty, five of five, and still three for two; the map takes what the
+# list leaves, and is never shorter than map_least wherever the
+# arrangement puts it above.
 expect {
 	card_of = |h| { x: 36.0, y: 96.0, w: 428.0, h: h + 12.0 + MapList.top_y - 96.0 }
 	ok = |p, h| p.side == Top and p.box.h == h and p.map.y == p.box.y + MapPicker.inset and p.map.y + p.map.h == p.rule.y and p.rule.y + 1.0 == p.list.y
@@ -474,8 +481,10 @@ expect {
 	a2 = MapPicker.above_of(card_of(412.0), 500.0, 2)
 	a20 = MapPicker.above_of(card_of(412.0), 500.0, 20)
 	b2 = MapPicker.above_of(card_of(678.0), 745.0, 2)
+	b5 = MapPicker.above_of(card_of(678.0), 745.0, 5)
 	b20 = MapPicker.above_of(card_of(678.0), 745.0, 20)
-	ok(a2, 412.0) and ok(a20, 412.0) and ok(b2, 678.0) and ok(b20, 678.0) and a2 == a20 and rows(a20) == 4 and rows(b2) == 4 and rows(b20) == 9 and b2.map.h > b20.map.h
+	ok(a2, 412.0) and ok(a20, 412.0) and ok(b2, 678.0) and ok(b5, 678.0) and ok(b20, 678.0)
+		and rows(a2) == 3 and rows(a20) == 4 and rows(b2) == 3 and rows(b5) == 5 and rows(b20) == 9 and a2.map.h > a20.map.h and b2.map.h > b5.map.h and b5.map.h > b20.map.h
 		and a20.box.x == 48.0 and a20.box.x + a20.box.w == Theme.right_edge(500.0)
 		and List.all(List.map_with_index(List.repeat({}, 60), |_, k| U64.to_f32(k) * 10.0 + 300.0), |h| MapPicker.arranged(card_of(h), 700.0) == Alone or List.all([2, 7, 20], |n| (MapPicker.above_of(card_of(h), 700.0, n)).map.h >= MapPicker.map_least))
 }

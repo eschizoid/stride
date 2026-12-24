@@ -382,7 +382,9 @@ Map :: [].{
 	# The footer while the list is open: its own keys alone, and with the
 	# map the click into a group and the step out of it. Above the list the
 	# footer has less room, and a footer too wide drops keys from its end
-	# (Chrome.hint_text), so there the map's keys come first.
+	# (Chrome.hint_text), so there it opens with how a place is picked, a
+	# click on its dot or its row, then Escape's step back, each in its
+	# shortest words.
 	list_hint : Str
 	list_hint = "type to find   up/down choose   ENTER open   ESC close   wheel scroll"
 
@@ -390,7 +392,7 @@ Map :: [].{
 	picker_hint = "type to find   up/down choose   ENTER open   click a group to zoom in   ESC zoom out, then close"
 
 	above_hint : Str
-	above_hint = "ESC zoom out, then close   click a group to zoom in   ENTER open   up/down choose   type to find"
+	above_hint = "click a place to open   ESC back, then close   click a group to zoom in   up/down choose   ENTER open   type to find"
 
 	hint_line : Ui.Model -> Str
 	hint_line = |model|

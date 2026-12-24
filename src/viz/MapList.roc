@@ -302,10 +302,14 @@ MapList :: [].{
 			es = entries_of(model)
 			found = matches(st.query, es)
 			w = r.w
+			# the lines where no place matches, as many as the height holds
+			# under the card's frame, the first always
+			room_lines = (r.h - frame_h - pad) / 18.0
 			empty =
 				if List.is_empty(found) {
 					e = empty_lines(model, st.query)
-					List.concat(wrap(measure, e.what, 12.0, w - 4.0 * pad), wrap(measure, e.why, 11.0, w - 4.0 * pad))
+					all = List.concat(wrap(measure, e.what, 12.0, w - 4.0 * pad), wrap(measure, e.why, 11.0, w - 4.0 * pad))
+					List.take_first(all, U64.max(1, if (room_lines < 1.0) 1 else (F32.floor_to_u64_try(room_lines)) ?? 1))
 				} else {
 					[]
 				}

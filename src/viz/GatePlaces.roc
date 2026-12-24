@@ -663,10 +663,10 @@ expect GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.builtin_measure),
 # side inside one panel card, the list hung under the chip row, and the
 # footer adds the click into a group and Escape's step out of it; at every
 # size beside the open coach panel the map stands above the list in one
-# panel card, the rule between them, and the footer leads with Escape's
-# step out and the click into a group; no label covers a dot. Where the
-# panel holds no map the list stands alone and its footer names the keys it
-# answers.
+# panel card, the rule between them, and the footer opens with the click
+# that picks a place and Escape's step back; no label covers a dot. Where
+# the panel holds no map the list stands alone and its footer names the
+# keys it answers.
 expect List.all(
 	GatePlaces.twenty_models,
 	|e| {
@@ -696,7 +696,7 @@ expect List.all(
 							side =
 								if p.side == Top {
 									within and GateKit.beside(m.win) and Map.arrangement(m) == Above and p.map.y + p.map.h <= p.rule.y and c.y >= p.rule.y + p.rule.h
-										and Map.hint_line(m) == Map.above_hint and Str.starts_with(Map.above_hint, "ESC zoom out, then close   click a group to zoom in")
+										and Map.hint_line(m) == Map.above_hint and Str.starts_with(Map.above_hint, "click a place to open   ESC back, then close   click a group to zoom in")
 								} else {
 									hung and Theme.width(m.win.w) == Full and Map.arrangement(m) == Beside
 										and Map.hint_line(m) == Map.picker_hint and Str.contains(Map.picker_hint, "click a group to zoom in") and Str.contains(Map.picker_hint, "ESC zoom out, then close")
@@ -786,7 +786,9 @@ expect List.all(
 # map_least tall over the list's rows, four of the twenty and both of the
 # two, the list's card inside the panel under the rule; and at either
 # arrangement every dot of the opening fit lies inside the map, and every
-# label inside it and off the rule.
+# label inside it and off the rule. Two places, neither named yet, with a
+# filter that keeps neither, keep the card inside the panel and say why
+# nothing matches and what to do instead.
 expect {
 	beside_default = (List.first(GateKit.panel_sizes)) ?? { w: 0.0, h: 0.0 }
 	List.all(
@@ -795,6 +797,7 @@ expect {
 			base = GateKit.empty_model(sz)
 			twenty = GatePlaces.on_twenty(base, 0, GatePlaces.open_list)
 			two = { ..base, view: 10, map: { ..base.map, data: GateMap.trip_fixture, names: GateMap.trip_names, list: GatePlaces.open_list, load: Loaded } }
+			none = { ..two, map: { ..two.map, names: [], list: { ..GatePlaces.open_list, query: "xyz", moved: Bool.True } } }
 			arr = Map.arrangement(twenty)
 			rule_ok = if (Theme.width(sz.w) == Full) arr == Beside else if (GateKit.beside(sz)) arr == Above else Bool.True
 			laid_ok = |m|
@@ -815,7 +818,12 @@ expect {
 					}
 					_ => arr == Alone
 				}
-			rule_ok and laid_ok(twenty) and laid_ok(two)
+			nothing_ok =
+				match (Map.picker_panel(none), Map.list_view(none, GateKit.measure)) {
+					(Ok(p), Ok(v)) => Labels.inside(v.lay.card, p.box) and List.len(v.empty) >= 2 and List.is_empty(v.rows)
+					_ => arr == Alone
+				}
+			rule_ok and laid_ok(twenty) and laid_ok(two) and nothing_ok
 		},
 	)
 		and GateKit.beside(beside_default) and beside_default.w < Theme.full_w and Map.arrangement(GatePlaces.on_twenty(GateKit.empty_model(beside_default), 0, GatePlaces.open_list)) == Above

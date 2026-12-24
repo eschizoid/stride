@@ -718,18 +718,22 @@ expect {
 }
 
 # Above the list of places, beside the open coach panel with the views
-# holding the keyboard, the footer keeps Escape's step out of a group at
-# every size the gate lays the panel out at, and the click into a group
-# too wherever the views are 600 wide or more, in the face the window
-# draws; with the panel closed the whole line fits every size the views
-# fill alone.
+# holding the keyboard, the footer keeps the click that picks a place at
+# every size the gate lays the panel out at, Escape's step back too
+# wherever the views are 500 wide or more, as at the default split of the
+# default window, and the click into a group from 600 wide, in the face the
+# window draws; with the panel closed the whole line fits every size the
+# views fill alone.
 expect {
 	room = |w| (Labels.panel({ w, h: 600.0 })).x + (Labels.panel({ w, h: 600.0 })).w - 36.0
 	drawn = |on, pane, w| Chrome.hint_text(on, pane, GateKit.measure, Map.above_hint, 13.0, Prose, room(w))
 	open = { ..Pane.closed, open: Bool.True }
 	List.all(
 		GateKit.panel_sizes,
-		|sz| Str.contains(drawn(Bool.True, open, sz.w), "ESC zoom out, then close") and (sz.w < 600.0 or Str.contains(drawn(Bool.True, open, sz.w), "click a group to zoom in")),
+		|sz| Str.contains(drawn(Bool.True, open, sz.w), "click a place to open")
+			and (sz.w < 500.0 or Str.contains(drawn(Bool.True, open, sz.w), "ESC back, then close"))
+			and (sz.w < 600.0 or Str.contains(drawn(Bool.True, open, sz.w), "click a group to zoom in")),
 	)
+		and List.any(GateKit.panel_sizes, |sz| sz.w >= 500.0 and sz.w < 600.0)
 		and List.all(List.keep_if(GateKit.sizes, |sz| !(GateKit.beside(sz))), |sz| drawn(Bool.False, Pane.closed, sz.w) == Map.above_hint)
 }
