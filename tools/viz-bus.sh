@@ -203,7 +203,7 @@ q "WITH RECURSIVE d(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM d WHERE n < 39)
 today="$(q "SELECT today FROM series_clock")"
 day() { q "SELECT date('$today', '+$1 day')"; }
 for n in 1 2 3 4; do
-  HOME="$home" PATH="$bin:$PATH" stride week add "$(day "$n")" ride "45 minutes easy" "base" 1x45:00@RPE6 >/dev/null
+  HOME="$home" PATH="$bin:$PATH" stride plan add "$(day "$n")" ride "45 minutes easy" "base" 1x45:00@RPE6 >/dev/null
 done
 proj_day="$(day 3)"
 plan_end="$(day 4)"

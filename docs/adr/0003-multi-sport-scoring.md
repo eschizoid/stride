@@ -919,7 +919,7 @@ pace.
 
 The e2e suite pins a strapless swim with four measured swims before it unscored with `too_few_measured`, a fifth filling
 it at the median per hour times its moving time, `activity` calling the load an estimate and naming `stride rate` and
-`stride test <id> css` with its id, and doctor's estimated item naming the css test. `tools/fake-athletes.sh` holds
+`stride mark <id> css` with its id, and doctor's estimated item naming the css test. `tools/fake-athletes.sh` holds
 every shape's fill to the median its check computes in SQL apart from the engine (`fill_check`), now for every sport.
 
 Measured before and after on the fake athletes, each home built by the binary before this change and a copy of it

@@ -938,9 +938,9 @@ told_home() {
 }
 
 # tells one effort on a home, as the coach does: HOME SPORT EFFORT
-# EFFORT_DATE, the words `stride test report` takes
+# EFFORT_DATE, the words `stride tell` takes
 tell() {
-  HOME="$1" "$cli" test report "$2" "$3" "--date=$4" > /dev/null 2>> "$fx/tell.log" || fail "stride test report $2 $3 --date=$4 failed: $(tail -n 1 "$fx/tell.log")"
+  HOME="$1" "$cli" tell "$2" "$3" "--date=$4" > /dev/null 2>> "$fx/tell.log" || fail "stride tell $2 $3 --date=$4 failed: $(tail -n 1 "$fx/tell.log")"
 }
 
 # Prints one line per session the told threshold of SPORT, told for
@@ -1468,7 +1468,7 @@ $unlike"
     mkdir -p "$fx/tested/.stride"
     sqlite3 "$db" ".backup '$fx/tested/.stride/db.sqlite'"
     base_id="$(sqlite3 "$fx/fixture.sqlite" "SELECT v FROM id_base")"
-    HOME="$fx/tested" "$cli" test $((base_id + 1031)) 5k > "$fx/tested.log" 2>&1 || fail "stride test 5k on run 1031 failed"
+    HOME="$fx/tested" "$cli" mark $((base_id + 1031)) 5k > "$fx/tested.log" 2>&1 || fail "stride mark 5k on run 1031 failed"
     HOME="$fx/tested" "$cli" analyze >> "$fx/tested.log" 2>&1 || fail "analyze after the 5 km test failed"
     after_test="$(sqlite3 "$fx/tested/.stride/db.sqlite" "SELECT COUNT(*) FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_type = 'Run' AND a.id > $((base_id + 1031)) AND m.threshold_pace_used > 0")"
     [ "$after_test" -gt 0 ] || fail "the 5 km test scored no later run against a threshold pace"
@@ -1722,7 +1722,7 @@ $hard"
     # when it filled, else why it is unscored
     one="$(sqlite3 "$db" "SELECT a.id || ' ' || m.load_model FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_type = 'Swim' AND a.avg_hr IS NULL ORDER BY a.start_local DESC LIMIT 1")"
     said="$(HOME="$home" "$cli" activity "${one% *}" 2>/dev/null)"
-    case "${one#* }:$said" in imputed:*"estimated: "*"stride test ${one% *} css"*|none:*"no threshold pace"*"stride test ${one% *} css"*) ;; *) fail "activity ${one% *} (${one#* }) does not say whether its load is an estimate or why it is unscored, with the css test" ;; esac
+    case "${one#* }:$said" in imputed:*"estimated: "*"stride mark ${one% *} css"*|none:*"no threshold pace"*"stride mark ${one% *} css"*) ;; *) fail "activity ${one% *} (${one#* }) does not say whether its load is an estimate or why it is unscored, with the css test" ;; esac
   fi
   if [ "$s" = phone-runner ]; then
     afoot="$(sqlite3 "$db" "SELECT group_concat(sport_type, ' ') FROM (SELECT DISTINCT a.sport_type FROM activities a JOIN streams st ON st.activity_id = a.id WHERE a.sport_type IN ('Walk', 'Hike', 'AlpineSki') AND a.avg_hr IS NULL AND json_extract(st.raw_json, '\$.distance.data') IS NOT NULL ORDER BY a.sport_type)")"

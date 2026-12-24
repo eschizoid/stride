@@ -1,11 +1,11 @@
 {
-  "title": "test_remove_report",
-  "description": "Result of `stride test remove-report <sport>`: the told effort, or the declination, kept for the sport is forgotten.",
+  "title": "untell",
+  "description": "Result of `stride untell <sport>`: the told effort, or the declination, kept for the sport is untold: stride forgets it.",
   "type": "object",
   "additionalKeys": false,
   "required": [
     "sport",
-    "removed"
+    "untold"
   ],
   "properties": {
     "sport": {
@@ -17,7 +17,7 @@
         "swim"
       ]
     },
-    "removed": {
+    "untold": {
       "type": "boolean"
     }
   }

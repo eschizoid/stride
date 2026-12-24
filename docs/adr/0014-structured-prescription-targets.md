@@ -17,7 +17,7 @@ building to threshold, back off if the legs aren't there", which is how coaching
 
 ## Decision
 
-1. The target is optional and additive, and the prose stays canonical. `week add` gains an optional fifth argument,
+1. The target is optional and additive, and the prose stays canonical. `plan add` gains an optional fifth argument,
    which is a strict literal of the form `<reps>x<mm:ss>@<watts>W` such as `3x12:00@230W`. The literal is stored in
    three nullable judgment-tier columns beside `detail` and is never parsed out of `detail`. A session without a target
    behaves exactly as before, byte for byte, so the cost the park note named is zero. Flexible prose prescribing is
@@ -43,12 +43,12 @@ building to threshold, back off if the legs aren't there", which is how coaching
    target, and stride stores and reports it. The human render prints the comparison as numbers in the existing table
    idiom with no verdict line, because "did they hit it" is the coach's sentence to write.
 
-5. The affected surfaces are listed here exhaustively. `week add` stores the target and echoes it back, using
+5. The affected surfaces are listed here exhaustively. `plan add` stores the target and echoes it back, using
    `target_known` and impossible-zero magnitudes per ADR 0009. The `open_sessions` block of `plan` carries the same four
    fields, so planning sees standing targets, and the with-activity path of `complete` reports the comparison. Nothing
    else changes, because `adherence_28d` still counts status only, `week`'s table is untouched, and `relabel` edits
    labels rather than targets. A done session's target is part of the record, and revising an open session's target
-   means running `week add` again, which already revises in place.
+   means running `plan add` again, which already revises in place.
 
 ## Not doing
 

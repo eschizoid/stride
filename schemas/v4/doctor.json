@@ -537,7 +537,7 @@
               },
               "keys": {
                 "type": "array",
-                "description": "The exact config keys that would give each of `sports` zones of its own, the ones not yet set: `stride config set <key> <bpm>` each, or `stride test <id> tt30 --apply-zones`, which sets all four for every sport type of the family.",
+                "description": "The exact config keys that would give each of `sports` zones of its own, the ones not yet set: `stride config set <key> <bpm>` each, or `stride mark <id> tt30 --apply-zones`, which sets all four for every sport type of the family.",
                 "items": {
                   "type": "string"
                 }
@@ -1337,7 +1337,7 @@
         },
         "fit_reason": {
           "type": "string",
-          "description": "Why the model is absent and what would set one (a 3-minute and a 12-minute all-out effort in one session, or a session marked with `stride test`), as a sentence for the athlete; empty when `fit_known`."
+          "description": "Why the model is absent and what would set one (a 3-minute and a 12-minute all-out effort in one session, or a session marked with `stride mark`), as a sentence for the athlete; empty when `fit_known`."
         },
         "window_days": {
           "type": "integer"

@@ -183,7 +183,7 @@ E2eSurfaces :: [].{
 		_ = sql!(ctx.db, "INSERT INTO laps (activity_id, raw_json) VALUES (404, ${doc_laps(d404)}), (403, ${doc_laps(d403)});")
 		_ = seed_pace_stream!(ctx.db, 404, 1300, 1)
 		_ = seed_pace_stream!(ctx.db, 403, 1300, 1)
-		_ = stride!(ctx.bin, ctx.home, ["test", "404", "css"])
+		_ = stride!(ctx.bin, ctx.home, ["mark", "404", "css"])
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("a pace-scored activity survives to doctor", Str.trim(sql!(ctx.db, "SELECT load_model FROM activity_metrics WHERE activity_id=403;")) == "rtss")?
 		# one erg row scored from its pace alone that survives to b_doctor!, the
@@ -371,7 +371,7 @@ E2eSurfaces :: [].{
 		# a plan with no activity on record: the empty this-week section names
 		# setup as what brings activities in
 		_ = sql!("${probe}/.stride/db.sqlite", "INSERT INTO planned_sessions (id,created_at,target_date,session_type,detail,rationale,status,skipped_reason,target_literal) VALUES (9912,'2099-01-01','2099-01-01','endurance','probe ride','r','open','',NULL);")
-		check!("`week all` with a plan and no activity names setup in its empty this week", Str.contains(human!(["week", "all"]), "── this week ──\nnothing planned or recorded — `stride week add` plans a session, and `stride setup` syncs the activities that list here"))?
+		check!("`week all` with a plan and no activity names setup in its empty this week", Str.contains(human!(["week", "all"]), "── this week ──\nnothing planned or recorded — `stride plan add` plans a session, and `stride setup` syncs the activities that list here"))?
 		_ = sql!("${probe}/.stride/db.sqlite", "DELETE FROM planned_sessions WHERE id = 9912;")
 		check!("the JSON of the empty reports keeps its shape: empty lists stay empty lists", Str.trim(sh!("for c in 'stats' 'activities' 'top load' 'load' 'week' 'week all'; do HOME='${probe}' STRIDE_FORMAT=json '${ctx.bin}' $c | jq -c '.data'; done | tr '\\n' ' '")) == "{\"all_time\":[],\"ytd\":[],\"ytd_year\":${Str.trim(sh!("TZ='${ctx.tz}' date +%Y"))}} [] [] [] [] []")?
 		# one ride today, one the week before, neither claimed by a plan
@@ -401,7 +401,7 @@ E2eSurfaces :: [].{
 		check!("`week` lists this week's unlinked ride", Str.contains(week, "9901") and Str.contains(week, "unlinked") and !(Str.contains(week, "9902")))?
 		check!("`week all`'s this week is the same week, the ride included", Str.contains(this_week, "9901") and Str.contains(this_week, "unlinked") and !(Str.contains(this_week, "9902")))?
 		check!("...its last week holds last week's ride", Str.contains(gone_by, "9902") and !(Str.contains(gone_by, "9901")))?
-		check!("...and the days ahead, holding no plan, say what fills them", Str.contains(all, "── upcoming ──\nnothing planned past this week — `stride week add` plans a session"))?
+		check!("...and the days ahead, holding no plan, say what fills them", Str.contains(all, "── upcoming ──\nnothing planned past this week — `stride plan add` plans a session"))?
 		check!("`week all`'s payload stays the session log", Str.trim(sh!("HOME='${probe}' STRIDE_FORMAT=json '${ctx.bin}' week all | jq -c '.data'")) == "[]")?
 		# last week reads like this week: days in calendar order, and a day's
 		# session before the activity no plan claims on it
@@ -412,9 +412,9 @@ E2eSurfaces :: [].{
 		check!("`week all`'s last week runs Monday first, a day's session before its unlinked ride", Str.contains(lw, "9903") and Str.contains(before_sunday_ride, "9911") and Str.contains(before_sunday_ride, "9902"))?
 		_ = sql!(db, "DELETE FROM planned_sessions WHERE id = 9911; DELETE FROM activities WHERE id = 9903;")
 		_ = sql!(db, "DELETE FROM activities WHERE id = 9901;")
-		check!("an empty week with history on record names what fills it", Str.starts_with(human!(["week"]), "nothing planned or recorded this week (") and Str.ends_with(human!(["week"]), ") — `stride week add` plans a session, and an activity recorded this week lists here"))?
+		check!("an empty week with history on record names what fills it", Str.starts_with(human!(["week"]), "nothing planned or recorded this week (") and Str.ends_with(human!(["week"]), ") — `stride plan add` plans a session, and an activity recorded this week lists here"))?
 		_ = stride!(ctx.bin, probe, ["analyze"])
-		check!("a plan with no open session says what opens one", Str.contains(human!(["plan"]), "OPEN PLAN\nno open session — `stride week add` plans one\n"))?
+		check!("a plan with no open session says what opens one", Str.contains(human!(["plan"]), "OPEN PLAN\nno open session — `stride plan add` plans one\n"))?
 		check!("a zero-day load window over an analyzed history is an empty table, not missing history", Str.starts_with(human!(["load", "0"]), "╭") and !(Str.contains(human!(["load", "0"]), "no load history")))?
 		_ = sh!("rm -rf '${probe}'")
 		Ok({})

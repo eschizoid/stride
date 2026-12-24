@@ -2472,7 +2472,7 @@ expect {
 # 20 minutes are not rides without power
 expect {
 	mo = |m, v| { month: m, load: 100, spine_v: v, fit: 100, partial: Bool.False }
-	why = "best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them; one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"
+	why = "best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them; one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> ftp20`"
 	Career.strip_note(Metric, { fam: "Ride", kind: Career.no_trend, rows: [mo("2025-05", 0)] }, why) == "not set - ${why}"
 		and Career.strip_note(Metric, { fam: "Rowing", kind: Career.no_trend, rows: [mo("2025-05", 0)] }, "2 rowing sessions in 60 days, none with a distance stream recorded where its pace counts") == "not set - 2 rowing sessions in 60 days, none with a distance stream recorded where its pace counts"
 		and Career.strip_note(Metric, { fam: "Ride", kind: "power", rows: [mo("2025-05", 770), mo("2025-06", 0)] }, why) == "measured once: 77 W in May 2025 - a threshold needs a power meter on two hard 20-minute efforts"

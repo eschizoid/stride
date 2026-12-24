@@ -92,7 +92,7 @@ it links when a task needs them. Then talk to your agent about your training, an
    and the weather for the days ahead.
 3. `stride review` shows the week, with each session against its target, and `stride complete` and `stride skip` match
    the plan against what you did.
-4. `stride week add` plans the coming days, with targets on power (`3x12:00@230W`), heart rate (`1x60:00@HR125-147`),
+4. `stride plan add` plans the coming days, with targets on power (`3x12:00@230W`), heart rate (`1x60:00@HR125-147`),
    zone (`1x90:00@Z2`), pace (`5x4:00@4:10/km`) or effort rating (`1x45:00@RPE6`). The agent moves an outdoor ride
    indoors or to a calmer day when the forecast shows a thunderstorm, strong gusts or heavy rain, and makes a session
    shorter or easier in heat.
@@ -261,7 +261,7 @@ flowchart TD
     db -->|"JSON or tables"| coach
     db -->|"shared SQL views"| window
     tiles --> window
-    coach -->|"week add, complete, skip, rate"| judgment
+    coach -->|"plan add, complete, skip, rate"| judgment
     coach -->|"viz directives"| bus
     bus <--> window
     window -->|"coach panel, behind a flag"| term

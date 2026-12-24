@@ -2,8 +2,8 @@
 
 Contents: Queries (summary, plan, review, season, compare, load, activities, activity, progress, reps, power-curve,
 pace-curve, tte, tte pace, zones, top, stats, week, strength, weather, doctor, viz), then Writes and projections (sync,
-analyze, week add, complete, relabel, event add, events, project, test, test remove, strength import, import, weather
-place, config get). Each command is one section, headed by its invocation.
+analyze, plan add, complete, relabel, event add, events, project, mark, unmark, tell, untell, strength import, import,
+weather place, config get). Each command is one section, headed by its invocation.
 
 Every payload below lives under `.data`. A field this skill does not name may still exist; the schema is the authority.
 
@@ -276,7 +276,7 @@ month `{month, tonnage_kg, tonnage_known, covered, total}`; sessions `{total, wi
 `{computed, stream_errors, stream_errors_capped, tsb, tsb_known, form_state, form_delta_7d, form_delta_known, converged, fitness_start}`
 (`fitness_start` as in `summary`)
 
-### `stride week add`
+### `stride plan add`
 
 The session with its target: `target_known`, `target_kind` (`power`, `hr`, `zone`, `pace`, `rpe`), `target_literal`
 (canonical; an hour or more echoes as `h:mm:ss`), `target_reps`, `target_dur_s`, `target_dist_m`, `target_watts`,
@@ -328,23 +328,23 @@ session again replaces its link, and `replaced_activity` names the old one.
 
 `{activity_id, rpe}`: the rating stored, which scores the session on session-RPE at the next `analyze`.
 
-### `stride test`
+### `stride mark`
 
 `{activity_id, date, sport, kind, signal, value, unit, in_force_until, zones_applied, zones, zone_sports}`
 
-### `stride test remove`
+### `stride unmark`
 
-`{activity_id, removed}`
+`{activity_id, unmarked}`
 
-### `stride test report`
+### `stride tell`
 
 `{sport, declined, relation, setting, distance_m, seconds, watts, distance2_m, seconds2, effort, effort_date, told_on, signal, threshold, unit, scores_from, scores_until, replaced}`
 (`relation` says which number fields carry the words; `effort` is them in plain words; `threshold` is 0 and the dates
 empty when `declined`)
 
-### `stride test remove-report`
+### `stride untell`
 
-`{sport, removed}`
+`{sport, untold}`
 
 ### `stride strength import`
 

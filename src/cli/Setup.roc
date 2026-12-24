@@ -536,7 +536,7 @@ Setup :: [].{
 	ask_effort! = |path, sport| {
 		typed = ask!(effort_prompt(sport))?
 		match ThresholdTest.keep!(path, sport, if (typed == "") "none" else typed, "", Bool.False)? {
-			Kept(k) => if (k.words.relation == Told.declined) Ok({}) else Output.human_line!(List.first(Str.split_on(ThresholdTest.report_screen(k.words, k.value), "\n")).ok_or(""))
+			Kept(k) => if (k.words.relation == Told.declined) Ok({}) else Output.human_line!(List.first(Str.split_on(ThresholdTest.tell_screen(k.words, k.value), "\n")).ok_or(""))
 			Refused(_, message) => {
 				Output.human_line!(message)?
 				ask_effort!(path, sport)

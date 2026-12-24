@@ -122,7 +122,7 @@ GateCurve :: [].{
 	reasoned = |m| {
 		pace = Str.starts_with(m.curve.family, "pace:")
 		why = if (pace) "best 20 minutes 6:40 ${Curve.col_unit("pace:Run", Metric)}, with 0:00 above zone 3 at most; a threshold pace needs 5:00 there in one of them" else "best 20 minutes 108 W, with 0:10 above zone 3 at most; an FTP needs 5:00 there in one of them"
-		next = if (pace) "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> 5k`" else "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"
+		next = if (pace) "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> 5k`" else "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> ftp20`"
 		span = if (pace) "Read between a sparse recording's samples: the 5-minute best over 5:13, the 10-minute best over 10:06, the 20-minute best over 20:17 of moving time." else ""
 		{ ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, why, next, easy_only: Bool.True, span_note: span, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True } } } }
 	}
@@ -201,7 +201,7 @@ expect {
 		and shows("Test due: FTP now ") and shows("Your 5, 10 and 20-minute bests of the last 60 days were not flat out.") and shows("Too few hard 5 to 20-minute efforts in the last 90 days")
 		and shows("Set by your test on 10-27.")
 		and shows("no test due") and shows("Critical power ")
-		and shows("a marked test: stride test <id> 5k") and shows("a marked test: stride test <id> ftp20") and shows("Read between a sparse recording's samples: the 5-minute best over 5:13")
+		and shows("a marked test: stride mark <id> 5k") and shows("a marked test: stride mark <id> ftp20") and shows("Read between a sparse recording's samples: the 5-minute best over 5:13")
 		and shows("the 90 days before: no runs with a recorded pace")
 		and List.any(models, |f| List.any(Curve.scene(f.model, GateKit.measure), |p| p.item.text == "same"))
 		and (shows(" is where it was.") or shows(" are where they were.") or shows(" held at ")) and shows(" is down") and shows(" is up") and shows(" is faster")

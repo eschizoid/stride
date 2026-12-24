@@ -300,10 +300,10 @@ GateTrace :: [].{
 	# whose bests leave no hard effort to fit (RenderFitness.fit_reason)
 	# the engine's reason for a ride that went past its fit (core WPrime)
 	past_reason : Str
-	past_reason = "this ride did 3.1 kJ more work above critical power than the 7.8 kJ of W′ the fit before it holds, so that fit does not describe it; a 3-minute and a 12-minute all-out effort in one session would set one that does (`stride test <id> cp3-12`)"
+	past_reason = "this ride did 3.1 kJ more work above critical power than the 7.8 kJ of W′ the fit before it holds, so that fit does not describe it; a 3-minute and a 12-minute all-out effort in one session would set one that does (`stride mark <id> cp3-12`)"
 
 	long_wbal_reason : Str
-	long_wbal_reason = "fewer than two of the 5-, 10- and 20-minute bests of the last 90 days were all-out by the heart rate over their own window (a 20-minute best with 5 minutes or more above zone 3, a 5- or 10-minute best with half of it in zone 5) or come from a session marked as a test, and a best without a heart rate counts only when marked, so they may be easy efforts or stretches of longer ones rather than limits; a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate or, without one, once marked as a test (`stride test <id> cp3-12`)"
+	long_wbal_reason = "fewer than two of the 5-, 10- and 20-minute bests of the last 90 days were all-out by the heart rate over their own window (a 20-minute best with 5 minutes or more above zone 3, a 5- or 10-minute best with half of it in zone 5) or come from a session marked as a test, and a best without a heart rate counts only when marked, so they may be easy efforts or stretches of longer ones rather than limits; a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate or, without one, once marked as a test (`stride mark <id> cp3-12`)"
 
 	long_session_name : Str
 	long_session_name = "120 min Two for One Power Zone Endurance with Christian and Matt on the Lakefront, then the Long Way Home Along the River Path Past the Harbour and Back Up the Hill to the Car Park"
@@ -570,7 +570,7 @@ expect {
 expect {
 	on = { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }
 	known = GateTrace.traced(layer_model(0, 0), |t| { ..t, layers: on })
-	gone = { ..known, trace: { ..known.trace, wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "no fit stood before this ride; a marked test would set one (`stride test <id> cp3-12`)" } } }
+	gone = { ..known, trace: { ..known.trace, wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "no fit stood before this ride; a marked test would set one (`stride mark <id> cp3-12`)" } } }
 	silent = { ..known, trace: { ..known.trace, wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" } } }
 	ss = Trace.series(gone, GateKit.measure)
 	placed = Trace.scene(gone, GateKit.measure)
@@ -586,9 +586,9 @@ expect {
 	rows = Trace.note_rows(gone, GateKit.measure)
 	!(Trace.wbal_drawn(gone)) and !(List.contains(List.map(ss, series_kind), "beside"))
 		and List.map(keys, |k| k.text) == ["power (W, left)", "W′ balance: not known"] and gold
-		and List.map(rows, row_texts) == [["No fit stood before this ride."], ["A marked test would set one,", "stride test <id> cp3-12"]]
+		and List.map(rows, row_texts) == [["No fit stood before this ride."], ["A marked test would set one,", "stride mark <id> cp3-12"]]
 		and List.all(rows, opens_bullet)
-		and faces("No fit stood before this ride.") == [Prose] and faces("stride test <id> cp3-12") == [Data]
+		and faces("No fit stood before this ride.") == [Prose] and faces("stride mark <id> cp3-12") == [Data]
 		and !(List.any(placed, |p| p.item.color == Theme.gold_c))
 		and !(List.any(placed, |p| Str.ends_with(p.item.text, " kJ")))
 		and (Trace.geom(gone, GateKit.measure)).top > (Trace.geom(known, GateKit.measure)).top
@@ -604,16 +604,16 @@ expect {
 	data = |t| List.any(rows, |r| List.any(r.texts, |x| x.text == t and x.face == Data))
 	List.map(Trace.keys(m, GateKit.measure), |k| k.text) == ["power (W, left)", "W′ balance: past the fit"]
 		and Str.starts_with(BestsNote.said(List.take_first(rows, 1)), "This ride did 3.1 kJ more work")
-		and data("3.1 kJ") and data("7.8 kJ") and data("stride test <id> cp3-12")
+		and data("3.1 kJ") and data("7.8 kJ") and data("stride mark <id> cp3-12")
 }
 
 # a reason with no "; " is one bullet with its full stop, and a command
 # with no room after its words takes a row of its own
 expect {
 	one = Trace.reason_bullets("this ride's watts are Strava's estimate")
-	tight = Trace.reason_rows(GateKit.measure, "a test (`stride test <id> cp3-12`)", 60.0 + BestsNote.bullet_indent)
+	tight = Trace.reason_rows(GateKit.measure, "a test (`stride mark <id> cp3-12`)", 60.0 + BestsNote.bullet_indent)
 	one == ["This ride's watts are Strava's estimate."]
-		and List.map(tight, row_texts) == [["A test,"], ["stride test <id> cp3-12"]]
+		and List.map(tight, row_texts) == [["A test,"], ["stride mark <id> cp3-12"]]
 		and List.map(tight, opens_bullet) == [Bool.True, Bool.False]
 }
 
@@ -664,7 +664,7 @@ expect {
 # text's trailing space
 expect {
 	trimmed = |s, size, face| GateKit.measure(Str.trim_end(s), size, face)
-	texts = List.join(List.map(Trace.reason_rows(trimmed, "would set one that does (`stride test <id> cp3-12`)", 1000.0), |r| r.texts))
+	texts = List.join(List.map(Trace.reason_rows(trimmed, "would set one that does (`stride mark <id> cp3-12`)", 1000.0), |r| r.texts))
 	none = { text: "", face: Prose, size: 0.0, color: Theme.ink, x: 0.0, dy: 0.0 }
 	words = (List.get(texts, 0)) ?? none
 	cmd = (List.get(texts, 1)) ?? none

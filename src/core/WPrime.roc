@@ -152,7 +152,7 @@ WPrime :: [].{
 	exceeded_reason : F64, F64 -> Str
 	exceeded_reason = |past_j, w_prime_j| {
 		kj = |j| Fmt.tenths((j / 100.0).round_to_i64_try() ?? 0)
-		"this ride did ${kj(past_j)} kJ more work above critical power than the ${kj(w_prime_j)} kJ of W′ the fit before it holds, so that fit does not describe it; a 3-minute and a 12-minute all-out effort in one session would set one that does (`stride test <id> cp3-12`)"
+		"this ride did ${kj(past_j)} kJ more work above critical power than the ${kj(w_prime_j)} kJ of W′ the fit before it holds, so that fit does not describe it; a 3-minute and a 12-minute all-out effort in one session would set one that does (`stride mark <id> cp3-12`)"
 	}
 }
 

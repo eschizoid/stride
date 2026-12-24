@@ -1104,7 +1104,7 @@ expect RenderActivity.unscored_why("no_signal", "WeightTraining") == "no heart r
 	and RenderActivity.unscored_fix("no_signal", "42") == "a rating on Strava's save screen or `stride rate 42 <1-10>` scores it from your rating"
 	and RenderActivity.unscored_fix("not_analyzed", "42") == "`stride analyze` scores it"
 	and RenderActivity.unscored_why("too_few_measured", "Swim") == "no power, heart rate or rating, no threshold pace, and fewer than 5 measured swimming sessions in the 90 days before it to fill its load from"
-	and RenderActivity.unscored_fix_for("too_few_measured", "Swim", "42") == "a rating on Strava's save screen or `stride rate 42 <1-10>` scores it from your rating; for a swim, ${Sports.css_how}: `stride test 42 css`"
+	and RenderActivity.unscored_fix_for("too_few_measured", "Swim", "42") == "a rating on Strava's save screen or `stride rate 42 <1-10>` scores it from your rating; for a swim, ${Sports.css_how}: `stride mark 42 css`"
 	and RenderActivity.unscored_fix_for("too_few_measured", "Walk", "42") == RenderActivity.unscored_fix("too_few_measured", "42")
 	and RenderActivity.unscored_fix_for("no_signal", "Run", "42") == RenderActivity.unscored_fix("no_signal", "42")
 
@@ -1116,8 +1116,8 @@ expect {
 	walk = RenderActivity.imputed_note("Walk", "7")
 	Str.starts_with(swim, "estimated: no power, heart rate, rating or relative effort and no threshold pace, so its load is your median load per hour for swimming over the 90 days before it")
 		and Str.contains(swim, "`stride rate 42 <1-10>`")
-		and Str.contains(swim, "`stride test 42 css`")
-		and Str.contains(RenderActivity.imputed_note("Run", "9"), "`stride test 9 5k`")
+		and Str.contains(swim, "`stride mark 42 css`")
+		and Str.contains(RenderActivity.imputed_note("Run", "9"), "`stride mark 9 5k`")
 		and walk == "estimated: no power, heart rate, rating or relative effort, so its load is your median load per hour for walking over the 90 days before it; a rating on Strava's save screen or `stride rate 7 <1-10>` scores it from your rating"
 }
 
@@ -1129,7 +1129,7 @@ expect {
 	small = RenderActivity.estimated_lines([{ estimated: 10.0, total: 200.0, sessions: 1, of: "the week's 200 load" }], ["Walk"])
 	big = RenderActivity.estimated_lines([{ estimated: 30.0, total: 100.0, sessions: 3, of: "the last 7d's 100 load" }, { estimated: 0.0, total: 90.0, sessions: 0, of: "the prior 7d's 90" }], ["Swim"])
 	small == ["estimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 10 of the week's 200 load (5%) on 1 session"]
-		and big == ["estimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 30 of the last 7d's 100 load (30%) on 3 sessions", "a rating on Strava's save screen or `stride rate <id> <1-10>` scores one from your rating; for a swim, a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one: `stride test <id> css`"]
+		and big == ["estimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 30 of the last 7d's 100 load (30%) on 3 sessions", "a rating on Strava's save screen or `stride rate <id> <1-10>` scores one from your rating; for a swim, a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one: `stride mark <id> css`"]
 		and RenderActivity.estimated_lines([{ estimated: 0.0, total: 90.0, sessions: 0, of: "x" }], []) == []
 }
 

@@ -283,7 +283,7 @@ Told :: [].{
 				pct = if (c.value > 0.0) (c.retired.value / c.value - 1.0) * 100.0 else 0.0
 				way = if (signal(w.sport) == "power") (if (pct >= 0.0) "higher" else "lower") else if (pct >= 0.0) "faster" else "slower"
 				n = List.len(c.sessions)
-				[item("replaced on ${c.retired.day}", "your told threshold (${threshold_words(w.sport, c.value)}, from ${told}) was replaced on ${c.retired.day} by a measured one of ${threshold_words(w.sport, c.retired.value)}, ${Render.fmt1(pct.abs())}% ${way}; the ${n.to_str()} ${if (n == 1) "session before it was" else "sessions before it were"} scored against the told one", "`stride test remove-report ${w.sport}` rescores them as they were before it was told", "told_retired", Bool.False)]
+				[item("replaced on ${c.retired.day}", "your told threshold (${threshold_words(w.sport, c.value)}, from ${told}) was replaced on ${c.retired.day} by a measured one of ${threshold_words(w.sport, c.retired.value)}, ${Render.fmt1(pct.abs())}% ${way}; the ${n.to_str()} ${if (n == 1) "session before it was" else "sessions before it were"} scored against the told one", "`stride untell ${w.sport}` rescores them as they were before it was told", "told_retired", Bool.False)]
 			} else {
 				[]
 			}
@@ -303,10 +303,10 @@ Told :: [].{
 					_ =>
 						if w.sport == "swim" {
 							s = first(harder)
-							[item("harder than it allows", "a hard 400 m on ${s.day} in ${clock(s.best400_s)} is faster than your told 400 in ${clock(w.seconds)}, in ${List.len(harder).to_str()} ${if (List.len(harder) == 1) "swim" else "swims"}", "`stride test report swim <effort>` with your new times, or a css test, sets a truer one", "told_exceeded", Bool.True)]
+							[item("harder than it allows", "a hard 400 m on ${s.day} in ${clock(s.best400_s)} is faster than your told 400 in ${clock(w.seconds)}, in ${List.len(harder).to_str()} ${if (List.len(harder) == 1) "swim" else "swims"}", "`stride tell swim <effort>` with your new times, or a css test, sets a truer one", "told_exceeded", Bool.True)]
 						} else {
 							s = first(harder)
-							[item("harder than it allows", "your best 20 minutes on ${s.day} (${best_words(w.sport, s.best20)}) is above the ${best_words(w.sport, allows)} your told ${told} allows for 20 minutes, in ${List.len(harder).to_str()} ${if (List.len(harder) == 1) "session" else "sessions"}", "`stride test report ${w.sport} <effort>` with the harder effort, or a test, sets a truer one", "told_exceeded", Bool.True)]
+							[item("harder than it allows", "your best 20 minutes on ${s.day} (${best_words(w.sport, s.best20)}) is above the ${best_words(w.sport, allows)} your told ${told} allows for 20 minutes, in ${List.len(harder).to_str()} ${if (List.len(harder) == 1) "session" else "sessions"}", "`stride tell ${w.sport} <effort>` with the harder effort, or a test, sets a truer one", "told_exceeded", Bool.True)]
 						}
 				}
 			easier_item =

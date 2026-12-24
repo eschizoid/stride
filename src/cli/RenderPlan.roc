@@ -7,7 +7,7 @@ import RenderSync
 import Targets
 import Projection
 
-# The human screens of the plan: the target clauses `week add`, `complete`
+# The human screens of the plan: the target clauses `plan add`, `complete`
 # and `rate` print, `plan`'s data-freshness line, `project`, `events` and
 # the forecast check. RenderSync is imported for ADR 0012's boundary sweep
 # below, which holds sync's notes and the plan's screens to one denylist.

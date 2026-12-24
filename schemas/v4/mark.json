@@ -1,6 +1,6 @@
 {
-  "title": "test",
-  "description": "Result of `stride test <activity_id> <kind> [--apply-zones]`: the session marked as a threshold test and the threshold it yields (ADR 0020).",
+  "title": "mark",
+  "description": "Result of `stride mark <activity_id> <kind> [--apply-zones]`: the session marked as a threshold test and the threshold it yields (ADR 0020).",
   "type": "object",
   "additionalKeys": false,
   "required": [

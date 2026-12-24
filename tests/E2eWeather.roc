@@ -163,8 +163,8 @@ E2eWeather :: [].{
 		_ = wx!(base, "analyze")
 		far = Str.trim(sh!("TZ=America/Chicago date -v+20d +%F 2>/dev/null || TZ=America/Chicago date -d '+20 days' +%F"))
 		soon = Str.trim(sh!("TZ=America/Chicago date -v+1d +%F 2>/dev/null || TZ=America/Chicago date -d '+1 day' +%F"))
-		_ = wx!(base, "week add ${far} endurance 'long ride' 'base'")
-		_ = wx!(base, "week add ${soon} endurance 'long ride' 'base'")
+		_ = wx!(base, "plan add ${far} endurance 'long ride' 'base'")
+		_ = wx!(base, "plan add ${soon} endurance 'long ride' 'base'")
 		n2 = requests!({})
 		check!("plan carries the weather block and fetches nothing", wx!(dead, "plan") == "0" and wq!(".data.weather.place_known") == "true" and requests!({}) == n2)?
 		check!("...its days running through the forecast's last day, then the open session past it", wq!("[(.data.weather.days | length), .data.weather.days[-1].date, .data.weather.days[-1].absent_reason_code, .data.weather.days[15].forecast_known] | @tsv") == "17\t${far}\tbeyond_horizon\ttrue")?
@@ -172,7 +172,7 @@ E2eWeather :: [].{
 		plan_human = human!(dead, "plan")
 		check!("the human plan reads the planned day's weather in words, with no credit line", Str.contains(plan_human, "${soon} endurance: Thunderstorm, high ") and Str.contains(plan_human, "low -1°, feels like 9°") and !(Str.contains(plan_human, "Open-Meteo")))?
 		# a session years out adds its own row, not a row for every day up to it
-		_ = wx!(base, "week add 2091-03-05 endurance 'far ride' 'base'")
+		_ = wx!(base, "plan add 2091-03-05 endurance 'far ride' 'base'")
 		check!("a session years out adds one row to plan's weather, not one per day up to it", wx!(dead, "plan") == "0" and wq!("[(.data.weather.days | length), .data.weather.days[-2].date, .data.weather.days[-1].date, .data.weather.days[-1].absent_reason_code] | @tsv") == "18\t${far}\t2091-03-05\tbeyond_horizon")?
 		check!("...while every day the forecast reaches still carries it", wq!("[.data.weather.days[0:16][] | select(.forecast_known)] | length") == "16" and Str.contains(human!(dead, "plan"), "${soon} endurance: Thunderstorm, high "))?
 		check!("...in a plan payload that conforms to its schema", conforms!("plan"))?

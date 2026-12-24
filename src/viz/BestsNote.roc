@@ -350,16 +350,16 @@ BestsNote :: [].{
 
 # a sentence is raised and stopped, but a command or a stop it ends on
 # is kept
-expect BestsNote.sentence("one 20-minute effort sets it, or a marked test: `stride test <id> 5k`") == "One 20-minute effort sets it, or a marked test: `stride test <id> 5k`"
+expect BestsNote.sentence("one 20-minute effort sets it, or a marked test: `stride mark <id> 5k`") == "One 20-minute effort sets it, or a marked test: `stride mark <id> 5k`"
 	and BestsNote.sentence("best 20 minutes 96 W") == "Best 20 minutes 96 W."
 	and BestsNote.sentence("Set by your test on 10-27.") == "Set by your test on 10-27."
 
 # a command between backticks is one data word; a clock, a value and its
 # unit are data; a duration's number and a date stay prose
 expect {
-	ws = BestsNote.words("Best 20 minutes 6:40 /mi, with 0:00 above zone 3 at most, 96 W; a marked test: `stride test <id> 5k`")
+	ws = BestsNote.words("Best 20 minutes 6:40 /mi, with 0:00 above zone 3 at most, 96 W; a marked test: `stride mark <id> 5k`")
 	data = List.map(List.keep_if(ws, |w| w.face == Data), |w| w.text)
-	data == ["6:40 /mi,", "0:00", "96 W;", "stride test <id> 5k"]
+	data == ["6:40 /mi,", "0:00", "96 W;", "stride mark <id> 5k"]
 		and List.any(ws, |w| w.text == "20" and w.face == Prose)
 		and (List.map(BestsNote.words("set on 10-27"), |w| w.face)) == [Prose, Prose, Prose]
 		and List.map(List.keep_if(BestsNote.words("did 3.1 kJ more than the 7.8 kJ of W′"), |w| w.face == Data), |w| w.text) == ["3.1 kJ", "7.8 kJ"]
@@ -377,10 +377,10 @@ expect {
 		back = Str.join_with(List.map(ls, |l| Str.join_with(List.map(l, |r| r.text), " ")), " ")
 		back == s and List.all(ls, |l| BestsNote.width(l) <= room or List.len(l) == 1)
 	}
-	note = { status: "No threshold pace yet", tone: Attention, bullets: [s, "one effort sets it: `stride test <id> 5k`", "a third"], data: "Read between samples." }
+	note = { status: "No threshold pace yet", tone: Attention, bullets: [s, "one effort sets it: `stride mark <id> 5k`", "a third"], data: "Read between samples." }
 	rs = BestsNote.rows(m, note, 300.0, All)
 	List.all([60.0, 120.0, 240.0, 1000.0], whole)
-		and BestsNote.said(rs) == "No threshold pace yet ${s} one effort sets it: stride test <id> 5k Read between samples."
+		and BestsNote.said(rs) == "No threshold pace yet ${s} one effort sets it: stride mark <id> 5k Read between samples."
 		and (List.first(rs)).map_ok(|r| List.map(r.dots, |d| d.color)) == Ok([Theme.gold_c])
 }
 
@@ -407,7 +407,7 @@ expect {
 # before it, even under a measure whose space is narrower
 expect {
 	tight = |s, size, _face| if (s == "x x") 2.0 * size * 0.5 + 1.0 else U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
-	rs = BestsNote.wrap(tight, "set one, `stride test <id> cp3-12`", 13.0, 1000.0)
+	rs = BestsNote.wrap(tight, "set one, `stride mark <id> cp3-12`", 13.0, 1000.0)
 	line = (List.first(rs)) ?? []
 	match line {
 		[a, b] => a.face == Prose and b.face == Data and (b.x - (a.x + a.w) - BestsNote.face_gap).abs() < 0.01

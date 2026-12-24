@@ -98,7 +98,7 @@ the rowing family, in both arms of the derivation, in the cold-start arm's first
 `Db.derive_sport_ftp!`, so their evidence judges only their own window. The evidence rule, the 0.95 factor, the 60-day
 window and the two-session rule are unchanged.
 
-A marked pace test (ADR 0020) follows the same population. `stride test` refuses a pace test on a session whose speed
+A marked pace test (ADR 0020) follows the same population. `stride mark` refuses a pace test on a session whose speed
 does not count, with `test_speed_not_counted` and a message naming why (a treadmill's belt, a boat on the water), and a
 pace test already stored on such a session, one whose indoor flag arrived after it was marked, sets nothing:
 `Analyze.test_in_force_sql` and `Db.test_in_force_today!` read a pace test only from a session whose speed counts

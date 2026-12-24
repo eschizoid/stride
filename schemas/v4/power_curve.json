@@ -367,7 +367,7 @@
     },
     "fit_reason": {
       "type": "string",
-      "description": "Why the model is absent and what would set one (a 3-minute and a 12-minute all-out effort in one session, or a session marked with `stride test`), as a sentence for the athlete; empty when `fit_known`."
+      "description": "Why the model is absent and what would set one (a 3-minute and a 12-minute all-out effort in one session, or a session marked with `stride mark`), as a sentence for the athlete; empty when `fit_known`."
     },
     "fit_qualified_points": {
       "type": "integer",

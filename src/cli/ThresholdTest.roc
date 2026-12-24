@@ -16,8 +16,8 @@ import core.Sports
 
 # ── threshold tests (ADR 0020) ───────────────────────────────────────
 #
-# `stride test <activity_id> <kind>` marks a session as a test the athlete rode,
-# ran or swam all-out, and stores the threshold it yields; `stride test remove`
+# `stride mark <activity_id> <kind>` marks a session as a test the athlete rode,
+# ran or swam all-out, and stores the threshold it yields; `stride unmark`
 # unmarks it. Analyze reads the stored thresholds through period_ftp_sql and
 # period_threshold_sql, so the next analyze rescores exactly the sessions a mark
 # or an unmark moves. The threshold is computed here, once, from the session's
@@ -28,7 +28,7 @@ ThresholdTest :: [].{
 	mark! = |id_str, kind, apply_zones| {
 		path = Db.open_db!({})?
 		match (Dates.arg_i64(id_str), Thresholds.test_signal(kind)) {
-			(Err(_), _) => Output.err_out!("bad_id", "test needs an activity id: test <activity_id> <${Str.join_with(Thresholds.test_kinds, "|")}> [--apply-zones]")
+			(Err(_), _) => Output.err_out!("bad_id", "mark needs an activity id: mark <activity_id> <${Str.join_with(Thresholds.test_kinds, "|")}> [--apply-zones]")
 			(_, Err(_)) => Output.err_out!("bad_test_kind", "'${kind}' is not a test kind — one of ${Str.join_with(Thresholds.test_kinds, ", ")}")
 			(Ok(activity_id), Ok(signal)) =>
 				if apply_zones and signal != "hr" {
@@ -42,11 +42,11 @@ ThresholdTest :: [].{
 		}
 	}
 
-	remove! : Str => Try({}, _)
-	remove! = |id_str| {
+	unmark! : Str => Try({}, _)
+	unmark! = |id_str| {
 		path = Db.open_db!({})?
 		match Dates.arg_i64(id_str) {
-			Err(_) => Output.err_out!("bad_id", "test remove needs an activity id: test remove <activity_id>")
+			Err(_) => Output.err_out!("bad_id", "unmark needs an activity id: unmark <activity_id>")
 			Ok(activity_id) =>
 				if !(is_marked!(path, activity_id)?) {
 					Output.err_out!("test_not_found", "activity ${I64.to_str(activity_id)} is not marked as a test")
@@ -56,7 +56,7 @@ ThresholdTest :: [].{
 						query: "DELETE FROM threshold_tests WHERE activity_id = :id",
 						bindings: [{ name: ":id", value: Integer(activity_id) }],
 					})?
-					Output.out!({ activity_id, removed: Bool.True }, |p| "activity ${I64.to_str(p.activity_id)} is no longer a test — run `stride analyze` to rescore")
+					Output.out!({ activity_id, unmarked: Bool.True }, |p| "activity ${I64.to_str(p.activity_id)} is unmarked and no longer a threshold test — run `stride analyze` to rescore")
 				}
 		}
 	}
@@ -199,14 +199,14 @@ ThresholdTest :: [].{
 	}
 
 	# ── told efforts (ADR 0032) ─────────────────────────────────────────
-	# `stride test report <sport> <effort>` keeps one recent best effort an
+	# `stride tell <sport> <effort>` keeps one recent best effort an
 	# athlete tells stride, in their own words, for the next analyze to
 	# score; `none` keeps that they declined, so setup asks no more; `stride
-	# test remove-report <sport>` forgets it. The words are checked against
+	# untell <sport>` forgets it. The words are checked against
 	# their sport's relation here, so a refused effort is never stored.
 
-	report! : Str, Str, Str, Bool => Try({}, _)
-	report! = |sport, effort, date, open_water| {
+	tell! : Str, Str, Str, Bool => Try({}, _)
+	tell! = |sport, effort, date, open_water| {
 		path = Db.open_db!({})?
 		match keep!(path, sport, effort, date, open_water)? {
 			Refused(code, message) => refuse!(code, message)
@@ -235,7 +235,7 @@ ThresholdTest :: [].{
 					scores_until: reach.until,
 					replaced: k.replaced,
 				}
-				Output.out!(payload, |p| report_screen(w, p.threshold))
+				Output.out!(payload, |p| tell_screen(w, p.threshold))
 			}
 		}
 	}
@@ -278,21 +278,21 @@ ThresholdTest :: [].{
 				ratios = Db.erg_ratio_rows!(path)?
 				at = Scoring.erg_scale_at(ratios, d * 86400 + 43200)
 				match Told.value(words, if (at > 0.0) at else 1.0) {
-					Err(Declined) => store_report!(path, words, 0.0)
+					Err(Declined) => store_told!(path, words, 0.0)
 					Err(r) => {
 						refused = Told.refusal(words, r)
 						Ok(Refused(refused.code, refused.message))
 					}
-					Ok(v) => store_report!(path, words, v)
+					Ok(v) => store_told!(path, words, v)
 				}
 			}
 		}
 	}
 
 	# stores a told effort's words, replacing the sport's earlier ones
-	store_report! : Str, Told.Words, F64 => Try([Kept({ words : Told.Words, value : F64, replaced : Bool }), Refused(Str, Str)], _)
-	store_report! = |path, w, value| {
-		replaced = has_report!(path, w.sport)?
+	store_told! : Str, Told.Words, F64 => Try([Kept({ words : Told.Words, value : F64, replaced : Bool }), Refused(Str, Str)], _)
+	store_told! = |path, w, value| {
+		replaced = has_told!(path, w.sport)?
 		null_if_zero = |v| if (v > 0.0) Real(v) else Null
 		Sql.execute!({
 			path: Path.utf8(path),
@@ -314,19 +314,19 @@ ThresholdTest :: [].{
 	}
 
 	# the human answer to a told effort
-	report_screen : Told.Words, F64 -> Str
-	report_screen = |w, value| {
+	tell_screen : Told.Words, F64 -> Str
+	tell_screen = |w, value| {
 		name = Told.sport_name(w.sport)
 		if w.relation == Told.declined {
-			"${name}: none given, and stride will not ask again. Your ${Told.scores_words(w)} score from heart rate or from how hard you say they felt; `stride test report ${w.sport} <effort>` sets one any time."
+			"${name}: you told stride there is none, so it will not ask again. Your ${Told.scores_words(w)} score from heart rate or from how hard you say they felt; `stride tell ${w.sport} <effort>` sets one any time."
 		} else {
 			reach = Told.span(w.effort_date)
-			"${name}: ${Told.describe(w)} on ${w.effort_date} sets a threshold of ${Told.threshold_words(w.sport, value)}, through ${Told.relation_words(w.relation)}.\nIt scores your ${Told.scores_words(w)} from ${reach.from} until ${Told.replaced_by(w.sport)} sets one, and no later than ${reach.until}.\nrun `stride analyze` to rescore"
+			"${name}: you told stride ${Told.describe(w)} on ${w.effort_date}, which sets a threshold of ${Told.threshold_words(w.sport, value)}, through ${Told.relation_words(w.relation)}.\nIt scores your ${Told.scores_words(w)} from ${reach.from} until ${Told.replaced_by(w.sport)} sets one, and no later than ${reach.until}.\nrun `stride analyze` to rescore"
 		}
 	}
 
-	has_report! : Str, Str => Try(Bool, _)
-	has_report! = |path, sport| {
+	has_told! : Str, Str => Try(Bool, _)
+	has_told! = |path, sport| {
 		n = Sql.query!({
 			path: Path.utf8(path),
 			query: "SELECT COUNT(*) AS n FROM told_efforts WHERE sport = :sport",
@@ -336,20 +336,20 @@ ThresholdTest :: [].{
 		Ok(n > 0)
 	}
 
-	remove_report! : Str => Try({}, _)
-	remove_report! = |sport| {
+	untell! : Str => Try({}, _)
+	untell! = |sport| {
 		path = Db.open_db!({})?
 		if !(List.contains(Told.sports, sport)) {
 			Output.err_out!("bad_sport", "'${sport}' is not a sport stride takes a told effort for: one of ${Str.join_with(Told.sports, ", ")}")
-		} else if !(has_report!(path, sport)?) {
-			Output.err_out!("report_not_found", "no told ${Told.sport_name(sport)} effort is kept")
+		} else if !(has_told!(path, sport)?) {
+			Output.err_out!("told_effort_not_found", "no told ${Told.sport_name(sport)} effort is kept")
 		} else {
 			Sql.execute!({
 				path: Path.utf8(path),
 				query: "DELETE FROM told_efforts WHERE sport = :sport",
 				bindings: [{ name: ":sport", value: String(sport) }],
 			})?
-			Output.out!({ sport, removed: Bool.True }, |p| "the told ${Told.sport_name(p.sport)} effort is forgotten — run `stride analyze` to rescore")
+			Output.out!({ sport, untold: Bool.True }, |p| "the ${Told.sport_name(p.sport)} effort you told stride is untold and sets nothing — run `stride analyze` to rescore")
 		}
 	}
 }

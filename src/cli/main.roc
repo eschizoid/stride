@@ -149,13 +149,13 @@ help_text =
 	\\
 	\\WHAT SHOULD I DO?
 	\\    plan                        planning bundle: summary + open sessions + 14d
-	\\    week                        this week's sessions (Mon-Sun, all statuses)
-	\\    week all                    upcoming + this week + last week
-	\\    week add <date> <type> <detail> <rationale> [target]
+	\\    plan add <date> <type> <detail> <rationale> [target]
 	\\                                add a planned session; the optional target is
 	\\                                3x12:00@230W, 1x60:00@HR125-147, 1x90:00@Z2,
 	\\                                1x45:00@RPE6, 5x4:00@4:10/km, 10x100m@1:40/100m
 	\\                                or 6x500m@1:55/500m
+	\\    week                        this week's sessions (Mon-Sun, all statuses)
+	\\    week all                    upcoming + this week + last week
 	\\    complete <session_id> [activity_id]
 	\\                                mark done (bare = rest day)
 	\\    complete latest             close the open session on the latest activity's
@@ -168,16 +168,15 @@ help_text =
 	\\                                status and metrics stay untouched
 	\\    rate <activity_id|latest> <1-10>
 	\\                                session-RPE — scores strength honestly
-	\\    test <activity_id> <ftp20|ramp|cp3-12|tt30|css|5k|3k> [--apply-zones]
+	\\    mark <activity_id> <ftp20|ramp|cp3-12|tt30|css|5k|3k> [--apply-zones]
 	\\                                mark a session as a threshold test; it sets
 	\\                                that sport's threshold for 90 days
-	\\    test remove <activity_id>  unmark a threshold test
-	\\    test report <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water]
-	\\                                keep one recent best effort, which sets that
-	\\                                sport's threshold until a hard session or a
-	\\                                test replaces it; `none` says there is none
-	\\    test remove-report <run|ride|row|swim>
-	\\                                forget a told effort
+	\\    unmark <activity_id>        the session is no longer a threshold test
+	\\    tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water]
+	\\                                tell stride one recent best effort, which sets
+	\\                                that sport's threshold until a hard session or
+	\\                                a test replaces it; `none` says there is none
+	\\    untell <run|ride|row|swim>  forget the effort you told for that sport
 	\\    event add <date> <name>    record an event you are training for
 	\\    event remove <event_id>    delete an event target
 	\\    events                      projected fitness, fatigue and form on each event
@@ -501,10 +500,10 @@ dispatch! = |cmd|
 		Command.Import(src) => Import.import_archive!(src)
 		Command.StrengthImport(src) => Import.import_strength_log!(src)
 		Command.Rate(target, rpe_str) => Plan.rate!(target, rpe_str)
-		Command.Test(id, kind, apply_zones) => ThresholdTest.mark!(id, kind, apply_zones)
-		Command.TestRemove(id) => ThresholdTest.remove!(id)
-		Command.TestReport(sport, effort, date, open_water) => ThresholdTest.report!(sport, effort, date, open_water)
-		Command.TestRemoveReport(sport) => ThresholdTest.remove_report!(sport)
+		Command.Mark(id, kind, apply_zones) => ThresholdTest.mark!(id, kind, apply_zones)
+		Command.Unmark(id) => ThresholdTest.unmark!(id)
+		Command.Tell(sport, effort, date, open_water) => ThresholdTest.tell!(sport, effort, date, open_water)
+		Command.Untell(sport) => ThresholdTest.untell!(sport)
 		Command.Progress(name, sort) => ReportSessions.progress!(name, sort)
 		Command.Tte(watts, sport) => ReportHealth.tte!(watts, sport)
 		Command.TtePace(pace, sport) => ReportHealth.tte_pace!(pace, sport)
@@ -516,8 +515,8 @@ dispatch! = |cmd|
 		Command.Season => ReportSeason.season!({})
 		Command.WeekView => Plan.plan_view!(ThisWeek)
 		Command.WeekViewAll => Plan.plan_view!(AllTime)
-		Command.WeekAdd(date, session_type, detail, rationale) => Plan.plan_add!(date, session_type, detail, rationale, NoTarget)
-		Command.WeekAddT(date, session_type, detail, rationale, target) => Plan.plan_add!(date, session_type, detail, rationale, Target(target))
+		Command.PlanAdd(date, session_type, detail, rationale) => Plan.plan_add!(date, session_type, detail, rationale, NoTarget)
+		Command.PlanAddT(date, session_type, detail, rationale, target) => Plan.plan_add!(date, session_type, detail, rationale, Target(target))
 		Command.Relabel(session_id, session_type, detail) => Plan.relabel!(session_id, session_type, detail, KeepRationale)
 		Command.RelabelWith(session_id, session_type, detail, rationale) => Plan.relabel!(session_id, session_type, detail, SetRationale(rationale))
 		Command.EventAdd(date, name) => Plan.event_add!(date, name)
@@ -757,7 +756,7 @@ config_store! = |key, val|
 	else if (Config.is_derived(key))
 		Output.err_out!(
 			"derived_key",
-			"${key} is derived from your power history, not configured — stride uses the sport family's best 20-min power x 0.95 over the 60 days up to each activity, once one of those rides was hard by heart rate or none recorded it. Nothing to set; `stride summary` shows the current value, and `stride test` marks an all-out session when there is none.",
+			"${key} is derived from your power history, not configured — stride uses the sport family's best 20-min power x 0.95 over the 60 days up to each activity, once one of those rides was hard by heart rate or none recorded it. Nothing to set; `stride summary` shows the current value, and `stride mark <activity_id> ftp20` marks an all-out session when there is none.",
 		)
 	# A write to a key the engine never reads is refused, matching `config get`: storing
 	# it would confirm a value nothing will ever consult. Internal writers call

@@ -12,10 +12,10 @@ best evidence an athlete can produce, and nothing in the engine could tell it ap
 
 ## Decision
 
-1. **A test is a judgment-tier row.** `stride test <activity_id> <kind>` stores the session, the kind and the threshold
+1. **A test is a judgment-tier row.** `stride mark <activity_id> <kind>` stores the session, the kind and the threshold
    it yields in `threshold_tests`. The value is computed once, when the test is marked, from the session's stored
    streams with the filters analyze scores by, so a later stream re-pull cannot move a number the athlete accepted.
-   `stride test remove` deletes the row.
+   `stride unmark` deletes the row.
 
 2. **Kinds per signal, for every sport.** `ftp20`, `ramp` and `cp3-12` read a measured power stream and set a power
    threshold for the session's sport family, whatever the family. `css` is a swim protocol and `5k` / `3k` run
@@ -27,7 +27,7 @@ best evidence an athlete can produce, and nothing in the engine could tell it ap
    in force is the higher of the derivation and the newest test of the activity's population. A later test replaces an
    earlier one, even when it is lower. A higher derivation still wins, since it is newer evidence of fitness. Past 90
    days the derivation alone returns, so an old test cannot hold a detrained athlete's threshold up. analyze applies
-   this through the same SQL in its SELECT and its recompute WHERE, so marking or removing a test rescores exactly the
+   this through the same SQL in its SELECT and its recompute WHERE, so marking or unmarking a test rescores exactly the
    sessions it moves.
 
 4. **Heart rate changes zones only on request.** A `tt30` threshold changes no scoring by itself. `--apply-zones` writes
@@ -284,7 +284,7 @@ No engine behaviour changed and no metrics row moved, so `metrics_rev` stays whe
 ftp20 test on a 6,000 m erg row of over 20 minutes sets a power threshold of 95% of its best 20 minutes", with the
 checks after it, holds the rowing path: the row is scored against the test, the rowing power curve carries it, and a
 6,000 m of under 20 minutes is refused. `doctor`'s rowing row and the window's rowing power page, which read one
-sentence (`Health.next`), point a rower without an FTP at `stride test <id> ftp20`.
+sentence (`Health.next`), point a rower without an FTP at `stride mark <id> ftp20`.
 
 ## Update, 2026-12-23: a swim best read from a longer lap says how long it covers (#973)
 

@@ -1,6 +1,6 @@
 {
-  "title": "week_add",
-  "description": "Result of `stride week add` — the id the coach links against later. Revising an existing open date returns the SAME id, and REPLACES the prescription wholesale: omitting the target on a re-plan clears it. Target fields per ADR 0014 and ADR 0019: magnitudes are impossible-zero behind target_known, and target_kind names the signal.",
+  "title": "plan_add",
+  "description": "Result of `stride plan add` — the id the coach links against later. Revising an existing open date returns the SAME id, and REPLACES the prescription wholesale: omitting the target on a re-plan clears it. Target fields per ADR 0014 and ADR 0019: magnitudes are impossible-zero behind target_known, and target_kind names the signal.",
   "type": "object",
   "additionalKeys": false,
   "required": [

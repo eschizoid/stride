@@ -101,7 +101,7 @@ value, and the board drew it as the most likely future.
      than once keeps its latest session, the one the rule of one open session per day leaves open.
 
    The rebuilt plan has limits it cannot see past. A session skipped before the day it was rebuilt for still counts as
-   planned, because no skip time is stored. Changing a planned session with `week add` rewrites it and its creation
+   planned, because no skip time is stored. Changing a planned session with `plan add` rewrites it and its creation
    time, so the older version is lost and the session joins the plan only from the day it was changed. `relabel` changes
    a session's type and detail and keeps its creation time, so a later relabel shows through to the past: the session is
    estimated from the group of its new type, and a past session that completed it joins that group. A session written on
