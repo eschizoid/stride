@@ -3061,8 +3061,8 @@ $paced"
     [ "$read_28" = "true 100 ${want_28%% *} $want_28" ] || fail "summary's 28 days do not count their unscored sessions and hours beside a whole load coverage (known, coverage, unscored, unscored sessions and seconds, sessions and seconds: $read_28; the database: $want_28)"
     none_all="$(sqlite3 "$db" "SELECT COUNT(*) || ' ' || SUM(a.moving_time) FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE m.load_model = 'none'")"
     run doctor --json > "$fx/doctor-coverage.json" 2> "$fx/doctor-coverage.log" || fail "stride doctor failed"
-    read_all="$(jq -r '.data | [.conf_none, .coverage.total.unscored.sessions, .coverage.total.unscored.moving_time, ([.coverage.families[].unscored.moving_time] | add), ([.coverage.families[].sessions] | add) == .coverage.total.sessions] | map(tostring) | join(" ")' "$fx/doctor-coverage.json")"
-    [ "$read_all" = "${none_all% *} $none_all ${none_all#* } true" ] || fail "doctor does not count the history's unscored sessions and hours, in all and per family, as the database holds them (conf_none, unscored sessions and seconds, the families' unscored seconds, families add up: $read_all; the database: $none_all)"
+    read_all="$(jq -r '.data | [.coverage.total.unscored.sessions, .coverage.total.unscored.moving_time, ([.coverage.families[].unscored.moving_time] | add), ([.coverage.families[].sessions] | add) == .coverage.total.sessions] | map(tostring) | join(" ")' "$fx/doctor-coverage.json")"
+    [ "$read_all" = "$none_all ${none_all#* } true" ] || fail "doctor does not count the history's unscored sessions and hours, in all and per family, as the database holds them (unscored sessions and seconds, the families' unscored seconds, families add up: $read_all; the database: $none_all)"
     said="$(jq -r '.data.areas[] | select(.area == "SCORING") | .summary' "$fx/doctor-coverage.json")"
     case "$said" in *" sessions scored ("*" of "*" h), "*) ;; *) fail "doctor's SCORING summary does not give the scored hours ($said)" ;; esac
   fi
@@ -3074,8 +3074,8 @@ $paced"
     models="$(sqlite3 "$db" "SELECT group_concat(r, ', ') FROM (SELECT sport_type || ':' || group_concat(load_model, '+') AS r FROM (SELECT DISTINCT a.sport_type, m.load_model FROM activities a JOIN activity_metrics m ON m.activity_id = a.id ORDER BY a.sport_type, m.load_model) GROUP BY sport_type ORDER BY sport_type)")"
     [ "$models" = "Run:rtss, WeightTraining:calibrated_hr+session_rpe" ] || fail "her lifts and runs do not score on the rungs their signals allow (sport:load models: $models)"
     run summary --json > "$fx/summary.json" 2> "$fx/summary.log" || fail "stride summary failed"
-    split="$(jq -r '.data | ([(.family_fitness // [])[] | {key: .family, value: .ctl}] | from_entries) as $f | [($f.WeightTraining // 0) > ($f.Run // 0), ($f.Run // 0) > 0, ((([(.family_fitness // [])[].ctl] | add // 0) - .fitness_ctl) | fabs) < 0.05] | map(tostring) | join(" ")' "$fx/summary.json")"
-    [ "$split" = "true true true" ] || fail "her fitness per sport is not a lifting fitness above a running one, adding up to her overall fitness (lifting > run, run > 0, sum = overall: $split; $(jq -c '[.data.fitness_ctl, .data.family_fitness]' "$fx/summary.json"))"
+    split="$(jq -r '.data | ([(.family_fitness // [])[] | {key: .family, value: .ctl}] | from_entries) as $f | [($f.WeightTraining // 0) > ($f.Run // 0), ($f.Run // 0) > 0, ((([(.family_fitness // [])[].ctl] | add // 0) - .ctl) | fabs) < 0.05] | map(tostring) | join(" ")' "$fx/summary.json")"
+    [ "$split" = "true true true" ] || fail "her fitness per sport is not a lifting fitness above a running one, adding up to her overall fitness (lifting > run, run > 0, sum = overall: $split; $(jq -c '[.data.ctl, .data.family_fitness]' "$fx/summary.json"))"
   fi
   # easy-hr: nothing is rated, so her lifts, classes and yoga, each with a
   # chest strap and no rated session of its kind to scale it, score on
@@ -3088,7 +3088,7 @@ $paced"
     [ "$rungs" = "other:hr_zones, strength:hr_strength" ] || fail "her unrated sessions with a strap do not score on heart rate alone as lifting and on the heart-rate rung otherwise (kind:load model: $rungs)"
     run doctor --json > "$fx/doctor-hr-strength.json" 2> "$fx/doctor-hr-strength.log" || fail "stride doctor --json failed"
     lifts="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_type IN ('WeightTraining', 'Workout', 'Yoga')")"
-    counted="$(jq -r '[([.data.scored_by[] | select(.model == "hr_strength") | .n] | add // 0), .data.conf_low] | map(tostring) | join(" ")' "$fx/doctor-hr-strength.json")"
+    counted="$(jq -r '[([.data.scored_by[] | select(.model == "hr_strength") | .n] | add // 0), .data.coverage.total.low.sessions] | map(tostring) | join(" ")' "$fx/doctor-hr-strength.json")"
     [ "$counted" = "$lifts $lifts" ] || fail "doctor does not count her $lifts strength sessions under hr_strength at low confidence (hr_strength, low: $counted)"
     lift="$(sqlite3 "$db" "SELECT id FROM activities WHERE sport_type = 'WeightTraining' ORDER BY start_local DESC LIMIT 1")"
     said="$(run activity "$lift" 2>/dev/null)"
@@ -3168,8 +3168,8 @@ $unlike"
     # smaller than the running one, and every family she trains is inside
     # summary's 90 days, so the families add up to her overall fitness
     run summary --json > "$fx/summary.json" 2> "$fx/summary.log" || fail "stride summary failed"
-    split="$(jq -r '.data | ([(.family_fitness // [])[] | {key: .family, value: .ctl}] | from_entries) as $f | [($f.Ride // 0) > 0, ($f.Run // 0) > ($f.Ride // 0), ((([(.family_fitness // [])[].ctl] | add // 0) - .fitness_ctl) | fabs) < 0.05] | map(tostring) | join(" ")' "$fx/summary.json")"
-    [ "$split" = "true true true" ] || fail "the beginner's fitness per sport is not a riding fitness above zero under a larger running one, adding up to her overall fitness (ride > 0, run > ride, sum = overall: $split; $(jq -c '[.data.fitness_ctl, .data.family_fitness]' "$fx/summary.json"))"
+    split="$(jq -r '.data | ([(.family_fitness // [])[] | {key: .family, value: .ctl}] | from_entries) as $f | [($f.Ride // 0) > 0, ($f.Run // 0) > ($f.Ride // 0), ((([(.family_fitness // [])[].ctl] | add // 0) - .ctl) | fabs) < 0.05] | map(tostring) | join(" ")' "$fx/summary.json")"
+    [ "$split" = "true true true" ] || fail "the beginner's fitness per sport is not a riding fitness above zero under a larger running one, adding up to her overall fitness (ride > 0, run > ride, sum = overall: $split; $(jq -c '[.data.ctl, .data.family_fitness]' "$fx/summary.json"))"
     # her progress where she looks: doctor's work-share marker reads her
     # runs, the later half of the window running a larger share of each
     # than the earlier, and running longer without a break
@@ -3292,12 +3292,12 @@ $unlike"
     def form_keys: [.[] | keys[] | select(test("tsb|form"))] | length;'
   split_run summary --json > "$fx/split-summary.json" || fail "this build's stride summary --json failed"
   summed="$(jq -r "$split_jq"' .data | rest as $e | [
-      gap(([.family_fitness[].ctl] | add // 0) + $e.ctl; .fitness_ctl),
-      gap(([.family_fitness[] | .atl // 0] | add // 0) + $e.atl; .fatigue_atl),
+      gap(([.family_fitness[].ctl] | add // 0) + $e.ctl; .ctl),
+      gap(([.family_fitness[] | .atl // 0] | add // 0) + $e.atl; .atl),
       (($e.known | not) and ($e.ctl != 0 or $e.atl != 0)),
       (([.family_fitness[]] + [rest]) | form_keys > 0)
     ] | map(tostring) | join(",")' "$fx/split-summary.json")"
-  [ "$summed" = "false,false,false,false" ] || fail "summary's fitness and fatigue by sport and the earlier sports do not sum to the totals within 1e-6, or carry a form (fitness off, fatigue off, an unknown remainder holding load, a form key: $summed): $(jq -c '.data | {fitness_ctl, fatigue_atl, family_fitness, earlier_sports}' "$fx/split-summary.json")"
+  [ "$summed" = "false,false,false,false" ] || fail "summary's fitness and fatigue by sport and the earlier sports do not sum to the totals within 1e-6, or carry a form (fitness off, fatigue off, an unknown remainder holding load, a form key: $summed): $(jq -c '.data | {ctl, atl, family_fitness, earlier_sports}' "$fx/split-summary.json")"
   fams="$(jq -r '.data.family_fitness | length' "$fx/split-summary.json")"
   ever="$(sqlite3 "$scored" "SELECT COUNT(DISTINCT COALESCE(a.sport_family, a.sport_type, '')) FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE m.tss > 0")"
   split_run summary > "$fx/split-summary.txt" || fail "this build's stride summary failed"
@@ -3342,7 +3342,7 @@ $unlike"
     base_id="$(sqlite3 "$fx/fixture.sqlite" "SELECT v FROM id_base")"
     told=""
     for id in $(sqlite3 "$fx/fixture.sqlite" "SELECT id FROM lake_fx UNION ALL SELECT id FROM pool_fx ORDER BY id"); do
-      told="$told$(HOME="$(dirname "$(dirname "$scored")")" STRIDE_FORMAT=json "$cli" activity $((base_id + id)) 2>/dev/null | jq -r '.data.pace_bests.reason'),"
+      told="$told$(HOME="$(dirname "$(dirname "$scored")")" STRIDE_FORMAT=json "$cli" activity $((base_id + id)) 2>/dev/null | jq -r '.data.pace_bests.reason_code'),"
     done
     want="$(sqlite3 "$fx/fixture.sqlite" "SELECT group_concat(r, ',') || ',' FROM (SELECT CASE WHEN id IN (SELECT id FROM lake_fx) THEN 'too_sparse' ELSE '' END AS r FROM (SELECT id FROM lake_fx UNION ALL SELECT id FROM pool_fx) ORDER BY id)")"
     [ "$told" = "$want" ] || fail "activity's pace bests name too_sparse on other swims than her lake swims (by id: $told, want $want)"

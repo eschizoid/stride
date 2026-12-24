@@ -358,8 +358,8 @@ OpenMeteo :: [].{
 		rain_chance_known : Bool,
 		rain_chance_pct : F64,
 		wind_known : Bool,
-		wind_max_ms : F64,
-		gust_max_ms : F64,
+		wind_max_mps : F64,
+		gust_max_mps : F64,
 		code_known : Bool,
 		weather_code : I64,
 		conditions : Str,
@@ -415,8 +415,8 @@ OpenMeteo :: [].{
 		rain_chance_known: d.rain_chance_known,
 		rain_chance_pct: d.rain_chance_pct,
 		wind_known: d.wind_known,
-		wind_max_ms: d.wind_max_ms,
-		gust_max_ms: d.gust_max_ms,
+		wind_max_mps: d.wind_max_ms,
+		gust_max_mps: d.gust_max_ms,
 		code_known: d.code_known,
 		weather_code: d.weather_code,
 		conditions: if (d.code_known) Weather.conditions(d.weather_code) else "",
@@ -654,7 +654,7 @@ OpenMeteo :: [].{
 	# What one run did: whether it asked, whether the answer was stored, why
 	# it asked or did not (`fetch_reason`), the days stored and, on a failure,
 	# why.
-	Outcome : { attempted : Bool, ok : Bool, reason : Str, days : I64, error : Str }
+	Outcome : { attempted : Bool, ok : Bool, reason_code : Str, days : I64, error : Str }
 
 	# Fetch when the rule says so, and store the answer. Never an Err for a
 	# failed fetch: the failure is recorded in `weather_fetch` and returned.
@@ -685,8 +685,8 @@ OpenMeteo :: [].{
 		now = Db.now_secs!({})
 		d = due({ place: pl.known, forced, fetched_known: st.fetched_known, fetched_at: st.fetched_at, days_stored: st.days_stored, days_fetched: st.days_fetched, matches: st.matches_config, now })
 		match d {
-			NoPlace => Ok(Skip({ attempted: Bool.False, ok: Bool.False, reason: "no_place", days: 0, error: "" }))
-			Fresh => Ok(Skip({ attempted: Bool.False, ok: Bool.False, reason: "fresh", days: 0, error: "" }))
+			NoPlace => Ok(Skip({ attempted: Bool.False, ok: Bool.False, reason_code: "no_place", days: 0, error: "" }))
+			Fresh => Ok(Skip({ attempted: Bool.False, ok: Bool.False, reason_code: "fresh", days: 0, error: "" }))
 			_ => {
 				config_tz = cfg!(path, "timezone")?
 				Ok(Ask({ path, due: d, pl, now, today: Db.today_days!(mode), zone: request_zone(mode), config_tz }))
@@ -721,14 +721,14 @@ OpenMeteo :: [].{
 		today_n = c.today
 		kept = List.keep_if(f.days, |row| ((Dates.date_str_to_days(row.date)) ?? 0) >= today_n)
 		store!(path, { now: c.now, pl: c.pl, zone: c.zone, config_tz: c.config_tz, forecast: f, kept })?
-		Ok({ attempted: Bool.True, ok: Bool.True, reason: due_reason(c.due), days: List.len(kept).to_i64_wrap(), error: "" })
+		Ok({ attempted: Bool.True, ok: Bool.True, reason_code: due_reason(c.due), days: List.len(kept).to_i64_wrap(), error: "" })
 	}
 
 	# record why no forecast came; `attempted` is whether the request was sent
 	note_failure! : Str, Ask, Bool, Str => Try(Outcome, _)
 	note_failure! = |path, c, sent, why| {
 		record_failure!(path, c.now, why)?
-		Ok({ attempted: sent, ok: Bool.False, reason: "failed", days: 0, error: why })
+		Ok({ attempted: sent, ok: Bool.False, reason_code: "failed", days: 0, error: why })
 	}
 
 	bind_cell : Cell -> _
@@ -836,7 +836,7 @@ OpenMeteo :: [].{
 		payload : Payload
 		payload = {
 			fetched: o.ok,
-			fetch_reason: o.reason,
+			fetch_reason: o.reason_code,
 			place_known: b.place_known,
 			place: b.place,
 			lat: b.lat,
@@ -944,12 +944,12 @@ OpenMeteo :: [].{
 
 	# sync's step: fetch on the rule and narrate it as one step line. Nothing in
 	# it decides sync's exit: a fault reading or writing the weather tables is
-	# named in the step line and the payload (`reason` error, `error` why), and
+	# named in the step line and the payload (`reason_code` error, `error` why), and
 	# only an interrupt propagates, so Ctrl-C still stops the run. `attempted`
 	# is whether the request was sent: true for a fault storing a forecast that
 	# came, false for one before the request, and for a fault recording a
 	# failed fetch, whatever that fetch did.
-	SyncWeather : { attempted : Bool, ok : Bool, reason : Str, days : I64, error : Str }
+	SyncWeather : { attempted : Bool, ok : Bool, reason_code : Str, days : I64, error : Str }
 
 	sync_step! : Str => Try(SyncWeather, _)
 	sync_step! = |path|
@@ -968,7 +968,7 @@ OpenMeteo :: [].{
 	step_fault! : Bool, Str => Try(SyncWeather, _)
 	step_fault! = |attempted, why| {
 		_ = Output.step_done!("weather", why)
-		Ok({ attempted, ok: Bool.False, reason: "error", days: 0, error: why })
+		Ok({ attempted, ok: Bool.False, reason_code: "error", days: 0, error: why })
 	}
 
 	# a fault in words: SQLite's own message when it refused, else the tag

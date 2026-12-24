@@ -439,7 +439,7 @@ Fitness :: [].{
 	# remainder (Earlier), so on any day the families listed and the
 	# remainder sum to the combined series. Form is never split (core
 	# Load.split_parts says why).
-	FamilyDay : { family : Str, tss : F64, ctl : F64, atl : F64 }
+	FamilyDay : { family : Str, load : F64, ctl : F64, atl : F64 }
 
 	# The families with no load inside a window, summed on one day: their
 	# fitness and fatigue, `known` false and both zero while none of them has
@@ -497,7 +497,7 @@ Fitness :: [].{
 				d = start + (i).to_i64_wrap()
 				tss = Dict.get(by_day, d).ok_or(0.0)
 				step = load_step({ ctl_prev: acc.ctl, atl_prev: acc.atl, tss })
-				out = if (d >= lo) Dict.insert(acc.out, d, { family, tss, ctl: step.ctl, atl: step.atl }) else acc.out
+				out = if (d >= lo) Dict.insert(acc.out, d, { family, load: tss, ctl: step.ctl, atl: step.atl }) else acc.out
 				{ ctl: step.ctl, atl: step.atl, out }
 			},
 		).out
@@ -1012,7 +1012,7 @@ expect {
 	combined = combined_walk(loads, 0, 13)
 	sums_match = List.all(days, |d| sums_to(d, List.get(combined, (d.day).to_u64_wrap()).ok_or({ ctl: -1.0, atl: -1.0, tsb: 0.0 })))
 	swim = Fitness.family_walk(unseeded, [{ day: 1, family: "Swim", tss: 40.0 }], "Swim", 5, 12)
-	swim_is_rest = List.all(days, |d| d.earlier.known and Dict.get(swim, d.day) == Ok({ family: "Swim", tss: 0.0, ctl: d.earlier.ctl, atl: d.earlier.atl }))
+	swim_is_rest = List.all(days, |d| d.earlier.known and Dict.get(swim, d.day) == Ok({ family: "Swim", load: 0.0, ctl: d.earlier.ctl, atl: d.earlier.atl }))
 	names = |d| List.map(d.families, |f| f.family)
 	first = List.first(days).ok_or(no_day)
 	day10 = List.get(days, 5).ok_or(no_day)
@@ -1020,7 +1020,7 @@ expect {
 		and first.day == 5
 		and names(first) == ["Ride"]
 		and names(day10) == ["Ride", "Run"]
-		and List.all(day10.families, |f| if (f.family == "Run") (f.tss - 30.0).abs() < 0.001 else (f.tss - 80.0).abs() < 0.001)
+		and List.all(day10.families, |f| if (f.family == "Run") (f.load - 30.0).abs() < 0.001 else (f.load - 80.0).abs() < 0.001)
 		and sums_match
 		and swim_is_rest
 }

@@ -1,0 +1,107 @@
+{
+  "title": "zones",
+  "description": "Payload of `stride zones`: the heart-rate zones in force and the power zones from the cycling FTP. With no cycling FTP `ftp_known` is false, `ftp` is 0, `zones` is empty and `power_reason_code` and `power_reason` carry the reason code and sentence `doctor`'s threshold rows carry for the ride family, with what sets one. Only with no FTP and either no heart-rate zones or no activity on record does the command refuse: `no_power_data` when the rides in the derivation's 60 days carry no power from a meter (or there are none), `no_threshold` when they do and the derivation found none.",
+  "type": "object",
+  "required": [
+    "ftp_w",
+    "source",
+    "test_kind",
+    "test_date",
+    "zones",
+    "ftp_known",
+    "power_reason_code",
+    "power_reason",
+    "hr_zones"
+  ],
+  "additionalKeys": false,
+  "properties": {
+    "ftp_w": {
+      "type": "number"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "test",
+        "derived",
+        "self_reported"
+      ],
+      "description": "`test` when a marked ride-family power test in force sets the FTP (ADR 0020), `derived` when the 60-day estimate does. self_reported when a told effort sets it where neither a test nor the derivation does (ADR 0032)."
+    },
+    "test_kind": {
+      "type": "string",
+      "description": "The test in force, empty when none is."
+    },
+    "test_date": {
+      "type": "string",
+      "description": "That test's date, empty when none is in force."
+    },
+    "zones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "hi_w",
+          "lo_w",
+          "name",
+          "z"
+        ],
+        "additionalKeys": false,
+        "properties": {
+          "hi_w": {
+            "type": "number"
+          },
+          "lo_w": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "z": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ftp_known": {
+      "type": "boolean",
+      "description": "Whether a cycling FTP is in force; with none, ftp is 0 and zones is empty."
+    },
+    "power_reason_code": {
+      "type": "string",
+      "description": "Why there is no cycling FTP, as doctor's threshold row for the ride family codes it (no_sessions when no cycling session falls in the 60 days, no_power, none_hard and so on); empty when ftp_known."
+    },
+    "power_reason": {
+      "type": "string",
+      "description": "That reason as a sentence, with what sets an FTP; empty when ftp_known."
+    },
+    "hr_zones": {
+      "type": "object",
+      "required": [
+        "set",
+        "z1_max",
+        "z2_max",
+        "z3_max",
+        "z4_max"
+      ],
+      "additionalKeys": false,
+      "description": "The global heart-rate zone ceilings in bpm (config hr_z1_max..hr_z4_max), which split every sport without zones of its own; zone 5 is everything above z4_max. set is false when none are configured, and every ceiling is then 0.",
+      "properties": {
+        "set": {
+          "type": "boolean"
+        },
+        "z1_max": {
+          "type": "number"
+        },
+        "z2_max": {
+          "type": "number"
+        },
+        "z3_max": {
+          "type": "number"
+        },
+        "z4_max": {
+          "type": "number"
+        }
+      }
+    }
+  }
+}

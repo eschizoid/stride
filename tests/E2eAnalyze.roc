@@ -69,7 +69,7 @@ E2eAnalyze :: [].{
 		# catch THAT spelling, but it would still pass on a lowercase string, and on
 		# null/absent. The type check catches every one.
 		check!("analyze form_delta_known is a boolean, not a string", strjq!(ctx, ["analyze"], ".data.form_delta_known | type") == "boolean")?
-		check!("analyze form_tsb_known is a boolean too", strjq!(ctx, ["analyze"], ".data.form_tsb_known | type") == "boolean")?
+		check!("analyze tsb_known is a boolean too", strjq!(ctx, ["analyze"], ".data.tsb_known | type") == "boolean")?
 		check!("summary as_of is today", strjq!(ctx, ["summary"], ".data.as_of") == ctx.today)?
 		# the stable machine id for the form band — one of the five enum values,
 		# never prose, never coaching vocabulary
@@ -336,7 +336,7 @@ E2eAnalyze :: [].{
 		# SEPARATE — both true here (101 has power AND ftp by this point), both false
 		# on the HR-only row.
 		check!("hr row: intensity absent too", strjq!(ctx, ["activity", "102"], "(.data.intensity_known == false) and (.data.power_known == false)") == "true")?
-		check!("top rows carry the trio", strjq!(ctx, ["top", "tss", "3"], "[.data[] | has(\"power_known\") and has(\"intensity_known\") and has(\"hr_known\")] | all") == "true")?
+		check!("top rows carry the trio", strjq!(ctx, ["top", "load", "3"], "[.data[] | has(\"power_known\") and has(\"intensity_known\") and has(\"hr_known\")] | all") == "true")?
 		# ...and `top hr` no longer ranks on presence alone. `WHERE ${col} > 0` is a presence
 		# test, and `stride top hr 700` on the real database returned the same three readings
 		# that `progress` and `activity` refuse — ordered so a
@@ -362,7 +362,7 @@ E2eAnalyze :: [].{
 		# It needs a bound the fixture can actually violate: with `tss BETWEEN 35 AND 220`
 		# and the three tss rows here at 110.8, 80.0 and 55.0 — all inside it — the suite
 		# stays green and the label looks confirmed.
-		check!("...and a metric without a bound says nothing", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["top", "tss", "5"]), "of this ranking's")))?
+		check!("...and a metric without a bound says nothing", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["top", "load", "5"]), "of this ranking's")))?
 		# ...and the count tracks a SPORT FILTER. This is the only check on
 		# `${sport_where}` in the count query; without it `stride top hr 700 rowing`
 		# prints its table and then dies with "unknown parameter: :sp0" at exit 1.
@@ -815,8 +815,8 @@ E2eAnalyze :: [].{
 		metric_hint = stride_human!(ctx.bin, ctx.home, ["top", "power", "10", "gravelride"])
 		check!("metric-empty hint blames the metric, not the sport", Str.contains(metric_hint, "but none with"))?
 		# power-curve rides the same filter machinery — cover it at all (it had zero e2e)
-		check!("power-curve has real points bare", strjq!(ctx, ["pc"], ".data.points | length > 0") == "true")?
-		check!("a family word still reaches the curve's watts", strjq!(ctx, ["pc", "90", "bike"], "[.data.points[].watts] | max > 0") == "true")?
+		check!("power-curve has real points bare", strjq!(ctx, ["power-curve"], ".data.points | length > 0") == "true")?
+		check!("a family word still reaches the curve's watts", strjq!(ctx, ["power-curve", "90", "bike"], "[.data.points[].watts] | max > 0") == "true")?
 		unknown_top = stride_human!(ctx.bin, ctx.home, ["top", "distance", "10", "kayak"])
 		check!("unknown sport names the sports that exist", Str.contains(unknown_top, "sports in your data") and Str.contains(unknown_top, "GravelRide"))?
 		check!("activities honors the family too", strjq!(ctx, ["activities", "10", "bike"], "[.data[].sport] | unique | length >= 2") == "true")?
@@ -953,7 +953,7 @@ E2eAnalyze :: [].{
 
 		# ── the JSON contract as a tested artifact ────────────────────
 		#
-		# schemas/v3/*.json is the ONE source of truth for the machine interface;
+		# schemas/v4/*.json is the ONE source of truth for the machine interface;
 		# tools/validate.jq checks a payload and prints one line per violation.
 		# additionalKeys:false is the drift catcher — a payload that GAINS a field
 		# without a schema update fails here. An empty capture must not read as
@@ -979,7 +979,7 @@ E2eAnalyze :: [].{
 		# even on a refused fit, so the key has one meaning; `cp` of 0 is the
 		# refusal signal. This fixture refuses a fit while having bests, so it
 		# distinguishes the two meanings.
-		check!("a refused fit still counts the bests it had", strjq!(ctx, ["pc"], ".data | (.cp == 0) and (.fit_points > 0)") == "true")?
+		check!("a refused fit still counts the bests it had", strjq!(ctx, ["power-curve"], ".data | (.cp == 0) and (.fit_points > 0)") == "true")?
 		check!("a non-numeric power is refused", Str.contains(stride!(ctx.bin, ctx.home, ["tte", "abc"]), "bad_watts"))?
 		check!("a negative power is refused", Str.contains(stride!(ctx.bin, ctx.home, ["tte", "-50"]), "bad_watts"))?
 		check!("an exponent power is refused", Str.contains(stride!(ctx.bin, ctx.home, ["tte", "3e2"]), "bad_watts"))?
@@ -1118,7 +1118,7 @@ E2eAnalyze :: [].{
 		# the remaining query payloads (the coach reads all of these). Each
 		# runs the real command against the fixture db.
 		check!("activities conforms", validate!("activities 30", "activities") == "")?
-		check!("top conforms", validate!("top tss 20", "top") == "")?
+		check!("top conforms", validate!("top load 20", "top") == "")?
 		check!("load conforms", validate!("load 90", "load") == "")?
 		check!("stats conforms", validate!("stats", "stats") == "")?
 		check!("doctor conforms", validate!("doctor", "doctor") == "")?
@@ -1144,17 +1144,17 @@ E2eAnalyze :: [].{
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,metrics_rev,best_300s_w,best_20min_w,after_500kj_300s_w) VALUES (9041,100.0,1,9000.0,8000.0,7200.0),(9042,80.0,1,5000.0,4000.0,4500.0);")
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,metrics_rev,best_300s_speed,best_20min_speed,after_30min_300s_speed,after_60min_300s_speed) VALUES (9043,90.0,1,50.0,40.0,45.0,NULL),(9044,70.0,1,30.0,25.0,NULL,24.0);")
 		dura! = |args, q| strjq!(ctx, args, "[.data.durability[] | ${q}] | tojson")
-		check!("power-curve durability holds a ride's post-500 kJ best beside its fresh one", dura!(["pc", "90", "bike"], "select(.threshold_kj == 500 and .dur_s == 300) | [.known, .fresh_w, .after_w, (.ratio * 1000 | round), .sessions >= 1]") == "[[true,9000,7200,800,true]]")?
-		check!("...and a row's, from its own family", dura!(["pc", "90", "row"], "select(.threshold_kj == 500 and .dur_s == 300) | [.known, .fresh_w, .after_w, (.ratio * 1000 | round)]") == "[[true,5000,4500,900]]")?
-		check!("...flagging a threshold no row reached, its after and ratio 0 rather than readings", dura!(["pc", "90", "row"], "select(.threshold_kj == 2000) | [.known, .after_w, .ratio, .sessions]") == "[[false,0,0,0],[false,0,0,0]]")?
-		check!("...with every threshold at 300 s then 1200 s, in order", dura!(["pc", "90", "row"], "[.threshold_kj, .dur_s]") == "[[500,300],[500,1200],[1000,300],[1000,1200],[2000,300],[2000,1200]]")?
+		check!("power-curve durability holds a ride's post-500 kJ best beside its fresh one", dura!(["power-curve", "90", "bike"], "select(.threshold_kj == 500 and .dur_s == 300) | [.known, .fresh_w, .after_w, (.ratio * 1000 | round), .sessions >= 1]") == "[[true,9000,7200,800,true]]")?
+		check!("...and a row's, from its own family", dura!(["power-curve", "90", "row"], "select(.threshold_kj == 500 and .dur_s == 300) | [.known, .fresh_w, .after_w, (.ratio * 1000 | round)]") == "[[true,5000,4500,900]]")?
+		check!("...flagging a threshold no row reached, its after and ratio 0 rather than readings", dura!(["power-curve", "90", "row"], "select(.threshold_kj == 2000) | [.known, .after_w, .ratio, .sessions]") == "[[false,0,0,0],[false,0,0,0]]")?
+		check!("...with every threshold at 300 s then 1200 s, in order", dura!(["power-curve", "90", "row"], "[.threshold_kj, .dur_s]") == "[[500,300],[500,1200],[1000,300],[1000,1200],[2000,300],[2000,1200]]")?
 		check!("pace-curve durability holds a run's post-30-minute best beside its fresh one", dura!(["pace-curve", "90", "Run"], "select(.threshold_s == 1800 and .dur_s == 300) | [.known, .fresh_speed, .after_speed, (.ratio * 1000 | round), .sessions >= 1]") == "[[true,50,45,900,true]]")?
 		check!("...and a swim's after 60 minutes, while 30 minutes stays flagged", dura!(["pace-curve", "90", "Swim"], "select(.dur_s == 300 and .threshold_s <= 3600) | [.threshold_s, .known, (.ratio * 1000 | round)]") == "[[1800,false,0],[3600,true,800]]")?
 		check!("...and refuses with the fit when no sport is named", dura!(["pace-curve", "90"], ".") == "[]")?
 		check!("power-curve conforms with durability rows known", validate!("power-curve 90 row", "power_curve") == "")?
 		check!("pace-curve conforms with durability rows known", validate!("pace-curve 90 Swim", "pace_curve") == "")?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (9041, 9042, 9043, 9044); DELETE FROM activities WHERE id IN (9041, 9042, 9043, 9044);")
-		check!("compare conforms", validate!("compare week", "compare") == "")?
+		check!("compare conforms", validate!("compare 7d", "compare") == "")?
 		check!("progress conforms", validate!("progress", "progress") == "")?
 		# `week` is the CURRENT Mon-Sun window, and the fixture's sessions are dated
 		# relative to today — d1/d2 can both land in the PREVIOUS week, leaving the
@@ -1223,28 +1223,15 @@ E2eAnalyze :: [].{
 		# the error arm of the envelope, with its code vocabulary enumerated: an
 		# error code that is not in the schema fails here, which is the same drift
 		# bargain additionalKeys makes for payload keys
-		check!("an error envelope conforms, code included", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 99999999 2>&1 | jq -r --slurpfile schema schemas/v3/envelope.json -f tools/validate.jq 2>&1")) == "")?
+		check!("an error envelope conforms, code included", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 99999999 2>&1 | jq -r --slurpfile schema schemas/v4/envelope.json -f tools/validate.jq 2>&1")) == "")?
 		# The enum is hand-maintained beside every emit site, so it drifts both ways:
 		# a code the source no longer emits, or one it emits that the contract omits.
 		# Set equality in BOTH directions, because a count check passes when one code
 		# is swapped for another. The scan joins lines because err_out! calls wrap,
 		# and takes `[[:space:]]*` after the paren because a wrapped call puts the
 		# formatter's tabs before the code.
-		code_diff = Str.trim(sh!("cat src/cli/*.roc | tr '\\n' ' ' | grep -oE '(err_out!|emit_err!)\\([[:space:]]*\"[a-z_]+\"' | grep -oE '\"[a-z_]+\"' | tr -d '\"' | sort -u > /tmp/stride_src_codes.$$; jq -r '.properties.error.properties.code.enum[]' schemas/v3/envelope.json | sort > /tmp/stride_enum_codes.$$; diff /tmp/stride_src_codes.$$ /tmp/stride_enum_codes.$$; rm -f /tmp/stride_src_codes.$$ /tmp/stride_enum_codes.$$"))
+		code_diff = Str.trim(sh!("cat src/cli/*.roc | tr '\\n' ' ' | grep -oE '(err_out!|emit_err!)\\([[:space:]]*\"[a-z_]+\"' | grep -oE '\"[a-z_]+\"' | tr -d '\"' | sort -u > /tmp/stride_src_codes.$$; jq -r '.properties.error.properties.code.enum[]' schemas/v4/envelope.json | sort > /tmp/stride_enum_codes.$$; diff /tmp/stride_src_codes.$$ /tmp/stride_enum_codes.$$; rm -f /tmp/stride_src_codes.$$ /tmp/stride_enum_codes.$$"))
 		check!("every error code the source emits is in the contract, and vice versa", code_diff == "")?
-		# ── the 1.0 additivity guards (§9c). Set EQUALITY above cannot see a
-		# coordinated DELETION — remove a code from the source and the enum together
-		# and it stays green, for both error codes and command names. The frozen
-		# baselines make that arithmetic: the live sets must be SUPERSETS of what
-		# 1.0 shipped, so a caller branching on a 1.0 code or parsing a 1.0 command
-		# name keeps working. Additions pass untouched; only removal fails.
-		cmd_missing = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help | jq -r '.data.commands[].name' | LC_ALL=C sort -u > /tmp/stride_live_cmds.$$; LC_ALL=C comm -23 tools/commands-1.0.pins /tmp/stride_live_cmds.$$; rm -f /tmp/stride_live_cmds.$$"))
-		check!("every 1.0 command name still parses (baseline superset; missing: ${cmd_missing})", cmd_missing == "")?
-		code_missing = Str.trim(sh!("jq -r '.properties.error.properties.code.enum[]' schemas/v3/envelope.json | LC_ALL=C sort > /tmp/stride_live_codes.$$; LC_ALL=C comm -23 tools/error-codes-1.0.pins /tmp/stride_live_codes.$$; rm -f /tmp/stride_live_codes.$$"))
-		check!("every 1.0 error code is still in the contract (baseline superset; missing: ${code_missing})", code_missing == "")?
-		# ...and the baselines themselves can speak: an empty pins file would make both
-		# supersets vacuously true, so their line counts are asserted alive
-		check!("the 1.0 baselines are non-empty (${Str.trim(sh!("wc -l < tools/commands-1.0.pins | tr -d ' '"))} cmds, ${Str.trim(sh!("wc -l < tools/error-codes-1.0.pins | tr -d ' '"))} codes)", Str.trim(sh!("wc -l < tools/commands-1.0.pins | tr -d ' '")) == "39" and Str.trim(sh!("wc -l < tools/error-codes-1.0.pins | tr -d ' '")) == "48")?
 		# ── every form's payload is validated (§9c). The command table names each
 		# form and its schema; tools/payload-arms.sh reads it beside every module of
 		# the e2e source and prints each form that neither the conformance loop in
@@ -1285,24 +1272,24 @@ E2eAnalyze :: [].{
 		# key makes the selector yield [], which joins to "", which is the pass
 		# condition — it held only through an undocumented coupling to the sibling
 		# direction.
-		ncontract = Str.trim(sh!("jq -r '.properties.error.properties.code.enum | length' schemas/v3/envelope.json 2>/dev/null"))
+		ncontract = Str.trim(sh!("jq -r '.properties.error.properties.code.enum | length' schemas/v4/envelope.json 2>/dev/null"))
 		check!("the contract error-code set is non-empty (got ${ncontract})", ncontract != "" and ncontract != "0")?
 		# DECLARED -> CONTRACT. A typo, or a code deleted from the envelope but left declared.
-		notin = Str.trim(sh!("jq -r --slurpfile d '${decl_f}' '.properties.error.properties.code.enum as $c | $d[0] | map(select(. as $x | ($c | index($x)) == null)) | join(\" \")' schemas/v3/envelope.json 2>&1"))
+		notin = Str.trim(sh!("jq -r --slurpfile d '${decl_f}' '.properties.error.properties.code.enum as $c | $d[0] | map(select(. as $x | ($c | index($x)) == null)) | join(\" \")' schemas/v4/envelope.json 2>&1"))
 		check!("every declared error code exists in the envelope contract (stray: ${notin})", notin == "")?
 		# CONTRACT -> DECLARED, which is the direction that matters. A code added to the
 		# envelope and attributed to nothing is how a hand-maintained list rots; it fails here
 		# instead of sitting undiscovered. `unknown_command` is the one exemption and it is a
 		# real one — it is what you get when there IS no form, so naming a form would be false.
-		unattr = Str.trim(sh!("jq -r --slurpfile d '${decl_f}' '.properties.error.properties.code.enum | unique | map(select(. as $x | ($d[0] | index($x)) == null)) | map(select(. != \"unknown_command\")) | join(\" \")' schemas/v3/envelope.json 2>&1"))
+		unattr = Str.trim(sh!("jq -r --slurpfile d '${decl_f}' '.properties.error.properties.code.enum | unique | map(select(. as $x | ($d[0] | index($x)) == null)) | map(select(. != \"unknown_command\")) | join(\" \")' schemas/v4/envelope.json 2>&1"))
 		check!("every contract error code is attributed to a form or to universal (unattributed: ${unattr})", unattr == "")?
 		_ = sh!("rm -f '${decl_f}'")
-		check!("...and an unknown code would be caught", Str.contains(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 99999999 2>&1 | jq '.error.code = \"not_a_real_code\"' 2>&1 | jq -r --slurpfile schema schemas/v3/envelope.json -f tools/validate.jq 2>&1"), "not in enum"))?
-		check!("the envelope itself conforms", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>&1 | jq -r --slurpfile schema schemas/v3/envelope.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...and an unknown code would be caught", Str.contains(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 99999999 2>&1 | jq '.error.code = \"not_a_real_code\"' 2>&1 | jq -r --slurpfile schema schemas/v4/envelope.json -f tools/validate.jq 2>&1"), "not in enum"))?
+		check!("the envelope itself conforms", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>&1 | jq -r --slurpfile schema schemas/v4/envelope.json -f tools/validate.jq 2>&1")) == "")?
 		# the summary EMBEDDED in the plan bundle is the same shape as the standalone
 		# one — asserted, not assumed (plan.json types it loosely because the
 		# validator has no $ref)
-		check!("plan's embedded summary conforms to the summary schema", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' plan 2>&1 | jq '.data.summary' 2>&1 | jq -r --slurpfile schema schemas/v3/summary.json -f tools/validate.jq 2>&1")) == "")?
+		check!("plan's embedded summary conforms to the summary schema", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' plan 2>&1 | jq '.data.summary' 2>&1 | jq -r --slurpfile schema schemas/v4/summary.json -f tools/validate.jq 2>&1")) == "")?
 		# ...and the plan ARRAYS need rows, or their item schemas (5 and 9 required
 		# keys, plus the status enum) pass on empty arrays exactly like segments did
 		sch_done = Str.trim(strjq!(ctx, ["week", "add", "${ctx.d1}", "endurance", "schema probe done", "r"], ".data.id"))
@@ -1515,7 +1502,7 @@ E2eAnalyze :: [].{
 		# durations are the minimum that reaches the table branch.
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,avg_hr) VALUES (9005,'Width Probe','Run','${ctx.today}T07:00:00Z',1800,8000,10,150);")
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed) VALUES (9005,40.0,190.0,1800,1,4.6667,4.1667,4.0);")
-		wide = Str.trim(sh!("for c in season activities plan week 'week all' compare progress load stats zones 'power-curve' 'pace-curve 90 Run' 'top tss'; do HOME='${ctx.home}' '${ctx.bin}' $c 2>/dev/null; done | grep -E '[│╭├╰]' | while IFS= read -r l; do printf '%s' \"$l\" | LC_ALL=en_US.UTF-8 wc -m; done | tr -d ' ' | awk '$1 > 100' | sort -rn | head -1"))
+		wide = Str.trim(sh!("for c in season activities plan week 'week all' compare progress load stats zones 'power-curve' 'pace-curve 90 Run' 'top load'; do HOME='${ctx.home}' '${ctx.bin}' $c 2>/dev/null; done | grep -E '[│╭├╰]' | while IFS= read -r l; do printf '%s' \"$l\" | LC_ALL=en_US.UTF-8 wc -m; done | tr -d ' ' | awk '$1 > 100' | sort -rn | head -1"))
 		check!("no human table exceeds the 100-column budget", wide == "")?
 		# ...and that leg is LIVE. A screen that renders no table trivially fits the budget, so
 		# without this the entry above would pass on an empty refusal exactly as it would on a
@@ -1664,7 +1651,7 @@ E2eAnalyze :: [].{
 		# one PARSES, so this guard cannot fire on it — `season` refuses it through a
 		# separate `is_canonical_date` test, and a check placed there asserts the
 		# wrong mechanism and goes red.
-		check!("...and `compare` refuses the same anchor rather than answering with an empty month", strjq!(ctx, ["compare", "month"], ".error.code") == "unreadable_daily_load_day")?
+		check!("...and `compare` refuses the same anchor rather than answering with an empty month", strjq!(ctx, ["compare", "28d"], ".error.code") == "unreadable_daily_load_day")?
 		# ...and `load`, the LAST reader of this column still absorbing: it
 		# collapsed an unreadable day to epoch 0 and rendered a real-looking
 		# `1969-12-29` week with real load numbers at exit 0, on the same database
@@ -1690,7 +1677,7 @@ E2eAnalyze :: [].{
 		# unreachable and each reader would answer `internal_error` instead of naming
 		# the row.
 		_ = sql!(ctx.db, "CREATE TABLE dl_bak249n AS SELECT * FROM daily_load; DELETE FROM daily_load; INSERT INTO daily_load (day,tss,ctl,atl,tsb) VALUES (NULL, 30.0, 5.0, 5.0, 0.0);")
-		check!("a NULL daily_load day refuses by name on every reader, not internal_error", strjq!(ctx, ["load"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["summary"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["compare", "month"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["season"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["plan"], ".error.code") == "unreadable_daily_load_day")?
+		check!("a NULL daily_load day refuses by name on every reader, not internal_error", strjq!(ctx, ["load"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["summary"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["compare", "28d"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["season"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["plan"], ".error.code") == "unreadable_daily_load_day")?
 		_ = sql!(ctx.db, "DELETE FROM daily_load; INSERT INTO daily_load SELECT * FROM dl_bak249n; DROP TABLE dl_bak249n;")
 		check!("...with daily_load restored, poisoned row and all", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load WHERE day = 'not-a-date';")) == "1")?
 
@@ -1834,7 +1821,7 @@ E2eAnalyze :: [].{
 		# NOT covered: `Analyze.roc`'s `nullable_str` site — analyze prints progress
 		# lines before its JSON, so jq cannot parse the stream and the result drops
 		# from the count silently. That site is covered by `tools/blob-safety.sh`.
-		class_codes = Str.trim(sh!("h=$(mktemp -d); mkdir -p $h/.stride; /bin/cp -f '${ctx.db}' $h/.stride/db.sqlite; sqlite3 $h/.stride/db.sqlite \"DELETE FROM activities WHERE start_local IS NULL OR start_local NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]*' OR COALESCE(strftime('%Y-%m-%d', julianday(substr(CAST(start_local AS TEXT),1,10))),'x') <> substr(CAST(start_local AS TEXT),1,10); DELETE FROM daily_load WHERE day IS NULL OR day NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'; UPDATE activities SET sport_type = CAST(sport_type AS BLOB), name = CAST(name AS BLOB), start_local = CAST(start_local AS BLOB) WHERE id = (SELECT id FROM activities ORDER BY start_local DESC LIMIT 1); UPDATE daily_load SET day = CAST(day AS BLOB) WHERE day = (SELECT MAX(day) FROM daily_load);\" >/dev/null 2>&1; for c in summary plan stats doctor activities progress season load compare week; do HOME=$h STRIDE_FORMAT=json '${ctx.bin}' $c 2>&1 | jq -r '.error.code // \"ok\"'; done | grep -c internal_error"))
+		class_codes = Str.trim(sh!("h=$(mktemp -d); mkdir -p $h/.stride; /bin/cp -f '${ctx.db}' $h/.stride/db.sqlite; sqlite3 $h/.stride/db.sqlite \"DELETE FROM activities WHERE start_local IS NULL OR start_local NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]*' OR COALESCE(strftime('%Y-%m-%d', julianday(substr(CAST(start_local AS TEXT),1,10))),'x') <> substr(CAST(start_local AS TEXT),1,10); DELETE FROM daily_load WHERE day IS NULL OR day NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'; UPDATE activities SET sport_type = CAST(sport_type AS BLOB), name = CAST(name AS BLOB), start_local = CAST(start_local AS BLOB) WHERE id = (SELECT id FROM activities ORDER BY start_local DESC LIMIT 1); UPDATE daily_load SET day = CAST(day AS BLOB) WHERE day = (SELECT MAX(day) FROM daily_load);\" >/dev/null 2>&1; for c in summary plan stats doctor activities progress season load compare 7d; do HOME=$h STRIDE_FORMAT=json '${ctx.bin}' $c 2>&1 | jq -r '.error.code // \"ok\"'; done | grep -c internal_error"))
 		check!("a blob in any TEXT column crashes nothing, in a window where the date guard passes (got: ${class_codes})", class_codes == "0")?
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id = 954;")
 		# deleted immediately: `doctor`'s undateable count is pinned at 4 just below, and
@@ -1961,7 +1948,7 @@ E2eAnalyze :: [].{
 		# sweep sits after the anchor read rather than at the top of the command: with the
 		# poisoned day present it must answer `unreadable_daily_load_day`, exactly as `summary`
 		# does, and a check placed outside here would have quietly pinned the opposite order.
-		check!("`compare` refuses rather than publishing a verdict over a window a row left", strjq!(ctx, ["compare", "month"], ".error.code") == "unreadable_activity_date")?
+		check!("`compare` refuses rather than publishing a verdict over a window a row left", strjq!(ctx, ["compare", "28d"], ".error.code") == "unreadable_activity_date")?
 		_ = sql!(ctx.db, "DELETE FROM daily_load; INSERT INTO daily_load SELECT * FROM dl_bak249a; DROP TABLE dl_bak249a;")
 		check!("...and the poisoned daily_load row is back, so the checks below still have it", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load WHERE day = 'not-a-date';")) == "1")?
 		# The THIRD bucket, and the one a two-bucket split misses: `compare` and
@@ -1988,10 +1975,10 @@ E2eAnalyze :: [].{
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 940; DELETE FROM activities WHERE id = 940;")
 		# `converged: true` ALONE is not the recovery — an empty database answers
 		# exactly that at exit 0, and so does an analyze that changed nothing.
-		# Paired with two positive markers: `form_tsb_known` is true here and false
+		# Paired with two positive markers: `tsb_known` is true here and false
 		# on a database analyze did nothing to, and the rebuild really ran, which
 		# the poisoned daily_load row being gone proves.
-		check!("...and analyze recovers once the row is gone", strjq!(ctx, ["analyze"], ".data.converged") == "true" and strjq!(ctx, ["analyze"], ".data.form_tsb_known") == "true")?
+		check!("...and analyze recovers once the row is gone", strjq!(ctx, ["analyze"], ".data.converged") == "true" and strjq!(ctx, ["analyze"], ".data.tsb_known") == "true")?
 		check!("...having actually rebuilt the table, not just exited 0 over it", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load WHERE day = 'not-a-date';")) == "0" and str_to_i64(Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load;"))) > 0)?
 		_ = sql!(ctx.db, "DELETE FROM daily_load; INSERT INTO daily_load SELECT * FROM dl_bak249; DROP TABLE dl_bak249;")
 		check!("...with daily_load restored, so the probe leaves no state behind", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load;")) == dl_249)?
@@ -2062,8 +2049,8 @@ E2eAnalyze :: [].{
 		# `.data.current.has_data == null` is also what a renamed field, a moved payload or any
 		# other failure of `compare` returns — an absence on its own cannot tell those apart
 		# from the thing it is here to catch. The pair does: the message must quote the day.
-		check!("...publishing no all-zero window as if it had been measured", strjq!(ctx, ["compare", "month"], ".data.current.has_data") == "null")?
-		check!("...and saying which day it choked on, so the absence above is not the whole claim", Str.contains(strjq!(ctx, ["compare", "month"], ".error.message"), "'not-a-date'"))?
+		check!("...publishing no all-zero window as if it had been measured", strjq!(ctx, ["compare", "28d"], ".data.current.has_data") == "null")?
+		check!("...and saying which day it choked on, so the absence above is not the whole claim", Str.contains(strjq!(ctx, ["compare", "28d"], ".error.message"), "'not-a-date'"))?
 		check!("...while `summary` refuses it too, which is where this guard already was", strjq!(ctx, ["summary"], ".error.code") == "unreadable_daily_load_day")?
 		# ...and the remedy the message names actually clears it:
 		# rebuild_daily_load! must reach its DELETE even when no activity date
@@ -2191,7 +2178,7 @@ E2eAnalyze :: [].{
 		_ = sql!(an_db, "DELETE FROM activity_metrics WHERE activity_id = 811; DELETE FROM activities WHERE id = 811;")
 		# ...and with every date readable it picks the newest, not the highest-sorting string.
 		_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (700,'older','Ride','${ctx.d1}T10:00:00Z',3600),(701,'newest','Ride','${ctx.d2}T10:00:00Z',3600);")
-		check!("...and on readable dates rates the newest activity", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 7 2>/dev/null"), "\"rated\":701"))?
+		check!("...and on readable dates rates the newest activity", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 7 2>/dev/null"), "\"activity_id\":701"))?
 		# ...and on a TWO-A-DAY it rates the later session, not the higher id.
 		# Ranking on the parsed day instead of the full timestamp manufactures a tie
 		# and then breaks it by id, which has no relationship to time of day. The
@@ -2200,7 +2187,7 @@ E2eAnalyze :: [].{
 		# is the check that the morning session is not the one rated.
 		_ = sql!(an_db, "DELETE FROM ratings; DELETE FROM activities WHERE id IN (700,701);")
 		_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (800,'evening','Ride','${ctx.d1}T18:00:00Z',3600),(900,'morning','Ride','${ctx.d1}T08:00:00Z',3600);")
-		check!("...and on a two-a-day rates the LATER session, not the higher id", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 6 2>/dev/null"), "\"rated\":800"))?
+		check!("...and on a two-a-day rates the LATER session, not the higher id", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 6 2>/dev/null"), "\"activity_id\":800"))?
 		# ...and a malformed TIME on a valid DATE is refused, not ranked. The guard
 		# and the ranker must read the same span: a guard reading substr(1,10)
 		# beside a ranker comparing the whole string lets an impossible hour pass on
@@ -2226,7 +2213,7 @@ E2eAnalyze :: [].{
 		# this branch re-derived four times and came up short on every time.
 		_ = sql!(an_db, "DELETE FROM ratings;")
 		_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (830,'lower z','Ride','${ctx.d1}T18:00:00z',3600),(930,'upper Z','Ride','${ctx.d1}T18:00:00Z',3600);")
-		check!("a byte past position 19 cannot override the tie-break", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 5 2>/dev/null"), "\"rated\":930"))?
+		check!("a byte past position 19 cannot override the tie-break", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 5 2>/dev/null"), "\"activity_id\":930"))?
 		_ = sql!(an_db, "DELETE FROM ratings; DELETE FROM activities WHERE id IN (830,930);")
 		# ratings cleared just above, so this is "the refusal wrote nothing" rather than
 		# "the table happens to be empty" — the distinction the whole block is about.
@@ -2355,7 +2342,7 @@ E2eAnalyze :: [].{
 		# all-zero window, both exit 0, while season refused — half the class open
 		# inside the sentence declaring it closed.
 		check!("...and so does `summary`, on the non-canonical day and not just the unparseable one", strjq!(ctx, ["summary"], ".error.code") == "unreadable_daily_load_day")?
-		check!("...and `compare` too, rather than anchoring on a day that sorts last", strjq!(ctx, ["compare", "month"], ".error.code") == "unreadable_daily_load_day")?
+		check!("...and `compare` too, rather than anchoring on a day that sorts last", strjq!(ctx, ["compare", "28d"], ".error.code") == "unreadable_daily_load_day")?
 		_ = sql!(ctx.db, "DELETE FROM daily_load WHERE day = '${late_day}';")
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 933; DELETE FROM activities WHERE id = 933;")
 		# A CONTROLLED block, because the fixture's own data does not discriminate:
@@ -2371,7 +2358,7 @@ E2eAnalyze :: [].{
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,pi_moderate_s,pi_hard_s,z1_s,z2_s,z3_s,z4_s,z5_s,metrics_rev) VALUES (911,25.0,200.0,3000,400,200,0,0,0,0,0,1),(912,25.0,210.0,3000,400,200,0,0,0,0,0,1),(913,25.0,400.0,3000,400,200,0,0,0,0,0,1);")
 		check!("a block ends on its last TRAINING day, not its last calendar week", Str.trim(strjq!(ctx, ["season"], "[.data.blocks[] | select(.start_date == \"2010-01-04\")] | .[0].end_date")) == "2010-01-07")?
 		check!("the threshold names the family with the most sessions, not the highest number", Str.trim(strjq!(ctx, ["season"], "[.data.blocks[] | select(.start_date == \"2010-01-04\")] | .[0].ftp_family")) == "Ride")?
-		check!("and reports that family's own range", Str.trim(strjq!(ctx, ["season"], "[.data.blocks[] | select(.start_date == \"2010-01-04\")] | .[0].ftp_hi")) == "210")?
+		check!("and reports that family's own range", Str.trim(strjq!(ctx, ["season"], "[.data.blocks[] | select(.start_date == \"2010-01-04\")] | .[0].ftp_hi_w")) == "210")?
 		check!("the probe block counts activities, not days", Str.trim(strjq!(ctx, ["season"], "[.data.blocks[] | select(.start_date == \"2010-01-04\")] | .[0].sessions")) == "3")?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (911,912,913); DELETE FROM activities WHERE id IN (911,912,913); DELETE FROM daily_load WHERE day IN ('2010-01-04','2010-01-07');")
 		# The month FTP is chronological, not a min/max under chronological names: a
@@ -2381,11 +2368,11 @@ E2eAnalyze :: [].{
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (931,'ftp high','Ride','2010-03-02T06:00:00Z',3600),(932,'ftp low','Ride','2010-03-20T06:00:00Z',3600);")
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev) VALUES (931,40.0,300.0,3600,1),(932,40.0,250.0,3600,1);")
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO daily_load (day,tss,ctl,atl,tsb) VALUES ('2010-03-02',40.0,5.0,5.0,0.0),('2010-03-20',40.0,5.0,5.0,0.0);")
-		check!("a month whose threshold FELL reports start > end", strjq!(ctx, ["season"], "[.data.months[] | select(.month == \"2010-03\")] | .[0] | (.ftp_start == 300 and .ftp_end == 250)") == "true")?
+		check!("a month whose threshold FELL reports start > end", strjq!(ctx, ["season"], "[.data.months[] | select(.month == \"2010-03\")] | .[0] | (.ftp_start_w == 300 and .ftp_end_w == 250)") == "true")?
 		# ...and the unordered range still reports the same two numbers the other way
-		check!("...while lo/hi stay unordered", strjq!(ctx, ["season"], "[.data.months[] | select(.month == \"2010-03\")] | .[0] | (.ftp_lo == 250 and .ftp_hi == 300)") == "true")?
+		check!("...while lo/hi stay unordered", strjq!(ctx, ["season"], "[.data.months[] | select(.month == \"2010-03\")] | .[0] | (.ftp_lo_w == 250 and .ftp_hi_w == 300)") == "true")?
 		# blocks were already correct; pin them so the two paths cannot diverge again
-		check!("the block covering it agrees", strjq!(ctx, ["season"], "[.data.blocks[] | select(.start_date <= \"2010-03-02\" and .end_date >= \"2010-03-20\")] | .[0] | (.ftp_start == 300 and .ftp_end == 250)") == "true")?
+		check!("the block covering it agrees", strjq!(ctx, ["season"], "[.data.blocks[] | select(.start_date <= \"2010-03-02\" and .end_date >= \"2010-03-20\")] | .[0] | (.ftp_start_w == 300 and .ftp_end_w == 250)") == "true")?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (931,932); DELETE FROM activities WHERE id IN (931,932); DELETE FROM daily_load WHERE day IN ('2010-03-02','2010-03-20');")
 		check!("a known FTP range names its sport family", strjq!(ctx, ["season"], "[.data.blocks[] | select(.ftp_known and (.ftp_family | length == 0))] | length == 0") == "true")?
 		# the boundary rule, end to end: insert a training day two clear weeks after
@@ -2417,9 +2404,9 @@ E2eAnalyze :: [].{
 		# ...and the validator is not a rubber stamp: each mutation MUST be caught,
 		# or "conforms" above would mean nothing (a validator that passes everything
 		# passes everything).
-		mutate! = |filter| Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary | jq '.data | ${filter}' | jq -r --slurpfile schema schemas/v3/summary.json -f tools/validate.jq 2>&1"))
+		mutate! = |filter| Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary | jq '.data | ${filter}' | jq -r --slurpfile schema schemas/v4/summary.json -f tools/validate.jq 2>&1"))
 		check!("validator catches a MISSING required key", Str.contains(mutate!("del(.as_of)"), "missing required key"))?
-		check!("validator catches a WRONG type", Str.contains(mutate!(".form_tsb = \"x\""), "expected number"))?
+		check!("validator catches a WRONG type", Str.contains(mutate!(".tsb = \"x\""), "expected number"))?
 		check!("validator catches an UNDECLARED key (payload drift)", Str.contains(mutate!(".surprise = 1"), "absent from the schema"))?
 		check!("validator catches a bad ENUM value", Str.contains(mutate!(".form_state = \"vibing\""), "not in enum"))?
 		# the validator reads a documented SUBSET, and anything outside it is
@@ -2427,7 +2414,7 @@ E2eAnalyze :: [].{
 		# denylist of keywords. The case that matters: `additionalProperties: false`
 		# is what a JSON-Schema-literate contributor writes instead of the house
 		# `additionalKeys: false`; it looks right and would turn drift detection off.
-		check!("schemas stay inside the validator's subset", Str.trim(sh!("for f in schemas/v3/*.json; do jq -r -f tools/schema-lint.jq \"$f\" 2>&1; done")) == "")?
+		check!("schemas stay inside the validator's subset", Str.trim(sh!("for f in schemas/v4/*.json; do jq -r -f tools/schema-lint.jq \"$f\" 2>&1; done")) == "")?
 		check!("...and the linter catches the dangerous look-alike", Str.contains(sh!("echo '{\"type\":\"object\",\"additionalProperties\":false}' | jq -r -f tools/schema-lint.jq 2>&1"), "additionalProperties"))?
 
 		# keep later fixture-sensitive checks honest: remove the interval ride again
@@ -2457,13 +2444,13 @@ E2eAnalyze :: [].{
 		# invocation, several assertions about the same output
 		check!("...and omits the week-ago clause when the trend is unknown", !(Str.contains(summary_verdict, "week ago")))?
 		# power ride NP 200 @ derived FTP 190 => TSS ~110.8; its 21-min companion ~40; HR row ~55 => ~206
-		check_near!("28d tss ~206 (111 + 40 power, 55 hr)", sfloat(strjq!(ctx, ["summary"], ".data.last_28d.tss")), 205.8, 1.0)?
+		check_near!("28d tss ~206 (111 + 40 power, 55 hr)", sfloat(strjq!(ctx, ["summary"], ".data.last_28d.load")), 205.8, 1.0)?
 		mp = sfloat(strjq!(ctx, ["summary"], ".data.last_28d.measured_pct"))
 		check!("measured_pct ~73 (68..78)", mp >= 68.0 and mp <= 78.0)?
 		# FTP is derived now (the config-FTP `stale` flag was removed )
 		check_near!("derived FTP ~190 (best-20min 200 x 0.95)", sfloat(strjq!(ctx, ["summary"], ".data.ftp.estimated_ftp_w")), 190.0, 1.0)?
-		check!("fitness_ctl > 0", sfloat(strjq!(ctx, ["summary"], ".data.fitness_ctl")) > 0.0)?
-		check!("fatigue_atl > 0", sfloat(strjq!(ctx, ["summary"], ".data.fatigue_atl")) > 0.0)?
+		check!("ctl > 0", sfloat(strjq!(ctx, ["summary"], ".data.ctl")) > 0.0)?
+		check!("atl > 0", sfloat(strjq!(ctx, ["summary"], ".data.atl")) > 0.0)?
 		Ok({})
 	}
 
@@ -2563,7 +2550,7 @@ E2eAnalyze :: [].{
 		week = strjq!(ctx, ["review", "2017-04-05"], "\"\\(.data.load.imputed_sessions)/\\(.data.load.imputed_load | round)/\\(.data.sports[0].imputed_sessions)\"")
 		review = stride_human!(ctx.bin, ctx.home, ["review", "2017-04-05"])
 		check!("...and review counts it in the week's load and its sport, says the week's load is all estimate and names the css test (${week})", week == "1/20/1" and Str.contains(review, "actual 20, 20 of it estimated") and Str.contains(review, "20 of the week's 20 load (100%) on 1 session") and Str.contains(review, "unlinked, 20 load, estimated") and Str.contains(review, "`stride test <id> css`"))?
-		day = strjq!(ctx, ["load", "5000"], "[.data[] | select(.day == \"2017-04-05\") | \"\\(.imputed_sessions)/\\(.imputed_tss | round)\"] | join(\"\")")
+		day = strjq!(ctx, ["load", "5000"], "[.data[] | select(.day == \"2017-04-05\") | \"\\(.imputed_sessions)/\\(.imputed_load | round)\"] | join(\"\")")
 		check!("...and load counts it on its day (${day})", day == "1/20")?
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id BETWEEN 6941 AND 6946; DELETE FROM activity_metrics WHERE activity_id BETWEEN 6941 AND 6946;")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])

@@ -193,7 +193,7 @@ Command := [
 			["summary"] => Ok(Summary)
 			["stats"] => Ok(Stats)
 			["plan"] => Ok(Plan)
-			["compare"] => Ok(Compare("week"))
+			["compare"] => Ok(Compare("7d"))
 			["compare", period] => Ok(Compare(period))
 			["review"] => Ok(Review(""))
 			["review", "week"] => Ok(Review(""))
@@ -258,7 +258,6 @@ Command := [
 			# `--wait` reads the same before the fields as among them
 			["viz", "show", "--wait", .. as rest] => show_args(List.prepend(rest, "--wait"))
 			["viz", "show", .. as rest] => show_args(rest)
-			["pz"] => Ok(Zones)
 			# a bare asc/desc is a sort on the latest anchor, not a date named "desc"
 			["progress"] => Ok(Progress("", Asc))
 			["progress", "asc"] => Ok(Progress("", Asc))
@@ -278,21 +277,13 @@ Command := [
 			["load", n] => count(n, |c| Load(c))
 			["season"] => Ok(Season)
 			["power-curve"] => Ok(PowerCurve(90, "", ""))
-			["pc"] => Ok(PowerCurve(90, "", ""))
 			["power-curve", n] => count(n, |c| PowerCurve(c, "", ""))
-			["pc", n] => count(n, |c| PowerCurve(c, "", ""))
 			["power-curve", n, sport] => count(n, |c| PowerCurve(c, sport, ""))
 			["power-curve", n, sport, setting] => count(n, |c| PowerCurve(c, sport, setting))
-			["pc", n, sport] => count(n, |c| PowerCurve(c, sport, ""))
-			["pc", n, sport, setting] => count(n, |c| PowerCurve(c, sport, setting))
 			["pace-curve"] => Ok(PaceCurve(90, "", ""))
-			["cs"] => Ok(PaceCurve(90, "", ""))
 			["pace-curve", n] => count(n, |c| PaceCurve(c, "", ""))
-			["cs", n] => count(n, |c| PaceCurve(c, "", ""))
 			["pace-curve", n, sport] => count(n, |c| PaceCurve(c, sport, ""))
 			["pace-curve", n, sport, setting] => count(n, |c| PaceCurve(c, sport, setting))
-			["cs", n, sport] => count(n, |c| PaceCurve(c, sport, ""))
-			["cs", n, sport, setting] => count(n, |c| PaceCurve(c, sport, setting))
 			["week"] => Ok(WeekView)
 			["week", "all"] => Ok(WeekViewAll)
 			# optional fifth argument: a structured target `<reps>x<rep>@<signal>` on
@@ -422,7 +413,7 @@ Command := [
 	##   name (form)  — both directions: every multi-word name must be one the parser
 	##                  reaches, and every two-literal arm the parser has must be
 	##                  accounted for, with the leftovers pinned as a value.
-	##   schema       — must exist, every file in schemas/v3 must be claimed or pinned, AND
+	##   schema       — must exist, every file in schemas/v4 must be claimed or pinned, AND
 	##                  each form is run and its payload validated against the file it
 	##                  names. A wrong-but-existing filename looks exactly like a right one.
 	##   mutates      — run against a fixture copy; the database contents must not move.
@@ -458,7 +449,7 @@ Command := [
 		## one form an unattended agent must not call.
 		interactive : Bool,
 
-		## the file under schemas/v3 its success payload validates against, "" when the
+		## the file under schemas/v4 its success payload validates against, "" when the
 		## command has no machine payload of its own.
 		schema : Str,
 
@@ -603,14 +594,14 @@ Command := [
 		## the window's directive lifecycle run once, headless, through the same
 		## core.Bus statements the window polls with; it consumes and marks rows,
 		## so it writes
-		writes("viz tick", [opt("--no-ack")], "viz-tick.json"),
+		writes("viz tick", [opt("--no-ack")], "viz_tick.json"),
 
 		## one directive row, every value checked before the write: a field
 		## outside its vocabulary is bad_directive, a view the window did not
 		## publish too, and a database no window has published to is
 		## no_viz_capabilities. Each field is optional and may come in any
 		## order; the examples name each field once.
-		errs(writes("viz show", List.append(List.map(show_examples, |e| opt_ex("<${e.field}=value>", "${e.field}=${e.example}")), opt("--wait")), "viz-show.json"), ["bad_directive", "no_viz_capabilities"]),
+		errs(writes("viz show", List.append(List.map(show_examples, |e| opt_ex("<${e.field}=value>", "${e.field}=${e.example}")), opt("--wait")), "viz_show.json"), ["bad_directive", "no_viz_capabilities"]),
 		errs(reads("zones", [], "zones.json"), ["no_power_data", "no_threshold"]),
 
 		## per-exercise progression + monthly tonnage with coverage (#522);
@@ -623,9 +614,8 @@ Command := [
 		## `skipped` entry in the payload, not an error. The example is empty: a
 		## file path is not statically knowable, and `-` reads stdin, which an
 		## unattended caller filling arguments from this table cannot supply.
-		errs(writes("strength import", [req_ex("<file|->", "")], "strength-import.json"), ["bad_json", "unreadable_file"]),
-		errs(reads("pz", [], "zones.json"), ["no_power_data", "no_threshold"]),
-		errs(reads("compare", [opt("<week|month>")], "compare.json"), ["bad_period", "no_data", "unreadable_activity_date", "unreadable_daily_load_day"]),
+		errs(writes("strength import", [req_ex("<file|->", "")], "strength_import.json"), ["bad_json", "unreadable_file"]),
+		errs(reads("compare", [opt("<7d|28d>")], "compare.json"), ["bad_period", "no_data", "unreadable_activity_date", "unreadable_daily_load_day"]),
 		errs(reads("review", [opt_ex("<week|YYYY-MM-DD>", "week")], "review.json"), ["unreadable_activity_date", "unreadable_config"]),
 		errs(reads("activities", [opt_ex("<limit>", "5"), opt_ex("<sport>", "Ride")], "activities.json"), ["bad_count"]),
 
@@ -639,7 +629,7 @@ Command := [
 		## the metric set is CLOSED, so it is spelled out. A caller reading only this
 		## payload cannot guess it, and it is the one required argument here whose
 		## wrong value costs a round trip (`bad_metric`).
-		errs(reads("top", [req("<hr|tss|power|intensity|distance|time|output>"), opt_ex("<limit>", "5"), opt_ex("<sport>", "Ride")], "top.json"), ["bad_count", "bad_metric"]),
+		errs(reads("top", [req("<hr|load|power|intensity|distance|time|output>"), opt_ex("<limit>", "5"), opt_ex("<sport>", "Ride")], "top.json"), ["bad_count", "bad_metric"]),
 
 		## DAYS of lookback, not a row count — `power-curve` returns a fixed set of
 		## points regardless, so `<n>` beside `activities`' `<n>` left two identical
@@ -651,9 +641,7 @@ Command := [
 		## that is green because of its neighbours, not because of the form under it.
 		errs(reads("load", [opt_ex("<days>", "30")], "load.json"), ["bad_count", "unreadable_daily_load_day"]),
 		errs(reads("power-curve", [opt_ex("<days>", "30"), opt_ex("<sport>", "Ride"), opt_ex("<setting>", "indoor")], "power_curve.json"), ["bad_count", "bad_setting"]),
-		errs(reads("pc", [opt_ex("<days>", "30"), opt_ex("<sport>", "Ride"), opt_ex("<setting>", "indoor")], "power_curve.json"), ["bad_count", "bad_setting"]),
 		errs(reads("pace-curve", [opt_ex("<days>", "30"), opt_ex("<sport>", "Run"), opt_ex("<setting>", "treadmill")], "pace_curve.json"), ["bad_count", "bad_setting"]),
-		errs(reads("cs", [opt_ex("<days>", "30"), opt_ex("<sport>", "Run"), opt_ex("<setting>", "treadmill")], "pace_curve.json"), ["bad_count", "bad_setting"]),
 
 		## A DATE, not a workout name: the handler queries
 		## `substr(start_local, 1, 10) = :date` and answers `no_workout_on_date`, and
@@ -901,12 +889,12 @@ expect
 	}
 expect
 	match Command.parse(["compare"]) {
-		Ok(Compare("week")) => True
+		Ok(Compare("7d")) => True
 		_ => False
 	}
 expect
-	match Command.parse(["compare", "month"]) {
-		Ok(Compare("month")) => True
+	match Command.parse(["compare", "28d"]) {
+		Ok(Compare("28d")) => True
 		_ => False
 	}
 expect
@@ -930,17 +918,17 @@ expect
 		_ => False
 	}
 expect
-	match Command.parse(["top", "tss"]) {
-		Ok(Top("tss", 10, "")) => True
+	match Command.parse(["top", "load"]) {
+		Ok(Top("load", 10, "")) => True
 		_ => False
 	}
 expect
-	match Command.parse(["top", "tss", "5"]) {
-		Ok(Top("tss", 5, "")) => True
+	match Command.parse(["top", "load", "5"]) {
+		Ok(Top("load", 5, "")) => True
 		_ => False
 	}
 expect
-	match Command.parse(["top", "tss", "x"]) {
+	match Command.parse(["top", "load", "x"]) {
 		Err(BadCount("x")) => True
 		_ => False
 	}
@@ -960,12 +948,12 @@ expect
 		_ => False
 	}
 expect
-	match Command.parse(["pc", "60"]) {
+	match Command.parse(["power-curve", "60"]) {
 		Ok(PowerCurve(60, "", "")) => True
 		_ => False
 	}
 expect
-	match Command.parse(["pc", "60", "Ride"]) {
+	match Command.parse(["power-curve", "60", "Ride"]) {
 		Ok(PowerCurve(60, "Ride", "")) => True
 		_ => False
 	}
@@ -976,7 +964,7 @@ expect
 	}
 expect
 	match Command.parse(["pz"]) {
-		Ok(Zones) => True
+		Err(UnknownCmd("pz")) => True
 		_ => False
 	}
 expect
@@ -1213,8 +1201,8 @@ expect Command.example_of("all") == "all"
 expect Command.example_of("--all") == "--all"
 # an alternation names its own valid values; take the FIRST. Taking the last is a different
 # but still-valid metric for `top`, which is exactly why no invocation-based check catches it.
-expect Command.example_of("<hr|tss|power|intensity|distance|time|output>") == "hr"
-expect Command.example_of("<week|month>") == "week"
+expect Command.example_of("<hr|load|power|intensity|distance|time|output>") == "hr"
+expect Command.example_of("<7d|28d>") == "7d"
 expect Command.example_of("<asc|desc>") == "asc"
 # ...unless the first alternative is a METAVARIABLE, in which case the alternation does not
 # name a usable value and the answer is "not statically knowable". `rate activity_id 5` is
@@ -1383,12 +1371,12 @@ expect match Command.parse(List.concat(["viz", "show"], List.repeat("x", 16))) {
 	Err(Usage(u)) => Str.starts_with(u, "viz show <field=value>")
 	_ => False
 }
-expect match Command.parse(["pz"]) {
-	Ok(Zones) => True
+expect match Command.parse(["pc"]) {
+	Err(UnknownCmd("pc")) => True
 	_ => False
 }
 expect match Command.parse(["compare"]) {
-	Ok(Compare("week")) => True
+	Ok(Compare("7d")) => True
 	_ => False
 }
 expect match Command.parse(["activities"]) {
@@ -1407,8 +1395,8 @@ expect match Command.parse(["power-curve"]) {
 	Ok(PowerCurve(90, "", "")) => True
 	_ => False
 }
-expect match Command.parse(["pc"]) {
-	Ok(PowerCurve(90, "", "")) => True
+expect match Command.parse(["cs"]) {
+	Err(UnknownCmd("cs")) => True
 	_ => False
 }
 expect match Command.parse(["progress"]) {
@@ -1599,8 +1587,8 @@ expect match Command.parse(["pace-curve"]) {
 	Ok(PaceCurve(90, "", "")) => True
 	_ => False
 }
-expect match Command.parse(["cs"]) {
-	Ok(PaceCurve(90, "", "")) => True
+expect match Command.parse(["cs", "90", "Run"]) {
+	Err(UnknownCmd("cs")) => True
 	_ => False
 }
 expect match Command.parse(["pace-curve", "60", "Run"]) {
@@ -1612,7 +1600,7 @@ expect match Command.parse(["pace-curve", "60", "Run", "treadmill"]) {
 	Ok(PaceCurve(60, "Run", "treadmill")) => True
 	_ => False
 }
-expect match Command.parse(["pc", "90", "Ride", "indoor"]) {
+expect match Command.parse(["power-curve", "90", "Ride", "indoor"]) {
 	Ok(PowerCurve(90, "Ride", "indoor")) => True
 	_ => False
 }

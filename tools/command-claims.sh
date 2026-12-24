@@ -179,17 +179,11 @@ jq -r '.data.commands[] | .name + "\t" + ([.args[]? | (if .required then "!" els
 # The bare `--help` screen is a hand-maintained literal; only the JSON help is
 # generated from Command.specs, and they drift in the silent direction: the parser
 # accepts a command, the JSON lists it, and the screen a human actually reads omits
-# it (#376). Two rules, because the screen presents two kinds of name. A command
+# it (#376). A command
 # gets its own usage row, so the check is against the set of INVOCATION HEADS — the
 # leading command words of each indented row, cut before the first argument or the
 # column gap. A bare substring search cannot do this job: a parent like `config` is
-# a substring of its sub-verb rows, and a two-letter alias like `cs` is a substring
-# of English words (`analytics`, `metrics`), so either survives losing its own text.
-# ALIAS_MENTIONS is the pinned exception set: names presented parenthetically inside
-# their parent's row rather than as a row of their own. Those are held to a
-# whole-word mention — boundaries exclude [alnum_-], so `cs` inside `analytics` or
-# `-h` inside `--help` cannot satisfy it.
-ALIAS_MENTIONS="cs pc pz"
+# a substring of its sub-verb rows, so it survives losing its own text.
 "$STRIDE" --help > "$HUMANHELP" 2>/dev/null \
   || { echo "command-claims: \`$STRIDE --help\` failed — cannot read the human help screen" >&2; exit 3; }
 [ -s "$HUMANHELP" ] || { echo "command-claims: \`$STRIDE --help\` printed nothing — the human help cannot be checked, refusing to pass" >&2; exit 3; }
@@ -211,14 +205,8 @@ awk '/^    [a-z]/ {
 [ -s "$HEADS" ] || { echo "command-claims: no usage rows found on the help screen — the head extractor and the screen's layout disagree, refusing to pass" >&2; exit 6; }
 helpmiss=0
 while IFS= read -r _c; do
-  case " $ALIAS_MENTIONS " in
-    *" $_c "*)
-      grep -qE "(^|[^[:alnum:]_-])$_c([^[:alnum:]_-]|$)" "$HUMANHELP" \
-        || { echo "command-claims: the human help screen never mentions the alias \`$_c\` as a word while the command table declares it — the help_text literal drifted from Command.specs" >&2; helpmiss=1; } ;;
-    *)
-      grep -qxF -e "$_c" "$HEADS" \
-        || { echo "command-claims: the human help screen has no usage row headed \`$_c\` while the command table declares it — the help_text literal drifted from Command.specs" >&2; helpmiss=1; } ;;
-  esac
+  grep -qxF -e "$_c" "$HEADS" \
+    || { echo "command-claims: the human help screen has no usage row headed \`$_c\` while the command table declares it — the help_text literal drifted from Command.specs" >&2; helpmiss=1; }
 done < "$REAL"
 if [ "$helpmiss" != "0" ]; then exit 8; fi
 
@@ -450,13 +438,11 @@ complete=1,2
 config get=1
 config set=1,2
 config unset=1
-cs=1,2,3
 event add=1,2
 event remove=1
 import=1
 load=1
 pace-curve=1,2,3
-pc=1,2,3
 power-curve=1,2,3
 progress=1,2
 project=1,2

@@ -1,0 +1,383 @@
+{
+  "title": "pace_curve",
+  "description": "Payload of `stride pace-curve`. The pace-sport twin of `power_curve`: the same hyperbolic model fitted against a mean-max SPEED curve, giving `cs` (critical speed, the sustainable ceiling) and `d_prime` (D', the finite distance capacity above it). UNITS ARE SI AND DO NOT MOVE WITH THE `units` SETTING: `cs` is METRES PER SECOND and `d_prime` is METRES, whether the human screen is rendering min/km or min/mi. `d_prime` is a distance where the power model's `w_prime` is an energy — that is the real difference between the two models, not a renaming. The curve is GRADE-ADJUSTED, so a hilly interval is comparable with a flat one; raw speed would drag `cs` down for whoever runs the most terrain. Sport matching is EXACT here, not by family as `power_curve` matches: a pool swim, an open-water swim and a trail run do not share a speed model. WITH NO SPORT NAMED THE COMMAND REFUSES: `cs` 0, empty `points`, `sport` \"\" — which means no sport was named, NOT that there is no pace data. The speed ladder is stored for anything with a distance stream, so an unfiltered fit would be mostly rides and would come back at bike speed. `fit_r2` carries the same meaning and the same caveats as in `power_curve` — 1 by construction at exactly two points, 0 when no fit was made, and a quality signal only when `fit_points` is 3. `cs` of 0 is what says there is no fit. `available_sports` lists the sport_types that hold a speed ladder in the window, ordered by how much data each has. It is populated only on the refusal path (no sport named) and empty otherwise — the human screen and this field read one source, so an agent can recover from a refusal without a second call.",
+  "type": "object",
+  "required": [
+    "cs",
+    "d_prime",
+    "points",
+    "sport",
+    "window_days",
+    "fit_r2",
+    "fit_points",
+    "available_sports",
+    "test_known",
+    "test_value",
+    "test_kind",
+    "test_date",
+    "threshold_speed",
+    "threshold_source",
+    "durability",
+    "threshold_reason_code",
+    "threshold_reason",
+    "threshold_next",
+    "efficiency",
+    "bests_effort",
+    "bests_reading",
+    "bests_span_note",
+    "fit_known",
+    "fit_status",
+    "fit_reason",
+    "fit_qualified_points",
+    "other_place_sessions",
+    "split_note",
+    "setting"
+  ],
+  "additionalKeys": false,
+  "properties": {
+    "cs": {
+      "type": "number"
+    },
+    "d_prime": {
+      "type": "number"
+    },
+    "points": {
+      "type": "array",
+      "description": "The window's best speed at each rung, m/s, and the moving seconds the session holding it covered: the rung's seconds on a recording sampled every second or few, more for a best read between a sparse recording's samples. The fit reads each best at its rung's seconds.",
+      "items": {
+        "type": "object",
+        "required": [
+          "dur_s",
+          "speed",
+          "span_s"
+        ],
+        "additionalKeys": false,
+        "properties": {
+          "dur_s": {
+            "type": "integer"
+          },
+          "speed": {
+            "type": "number",
+            "description": "Metres per second."
+          },
+          "span_s": {
+            "type": "integer",
+            "description": "The moving seconds the best covers: dur_s, or up to one sample interval more for a best read between a sparse recording's samples."
+          }
+        }
+      }
+    },
+    "sport": {
+      "type": "string",
+      "description": "The sport type named, matched exactly; empty when no sport is named."
+    },
+    "window_days": {
+      "type": "integer"
+    },
+    "fit_r2": {
+      "type": "number"
+    },
+    "fit_points": {
+      "type": "integer"
+    },
+    "available_sports": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "test_known": {
+      "type": "boolean",
+      "description": "Whether a marked pace test is in force today for the named sport's family (ADR 0020); always false when no sport is named. `test_value`, `test_kind` and `test_date` are 0 and empty when false."
+    },
+    "test_value": {
+      "type": "number",
+      "description": "The test's threshold: a speed in m/s."
+    },
+    "test_kind": {
+      "type": "string"
+    },
+    "test_date": {
+      "type": "string"
+    },
+    "threshold_speed": {
+      "type": "number",
+      "description": "The named sport's family's threshold speed today in m/s, the one stride scores with: the 60-day derivation (best 20-minute speed x 0.95, once two sessions carry one) raised to a marked pace test in force. 0 when no sport is named, when the family has none, and for every sport but running, rowing and swimming, which alone score on speed."
+    },
+    "threshold_source": {
+      "type": "string",
+      "enum": [
+        "test",
+        "derived",
+        "self_reported"
+      ],
+      "description": "Which number `threshold_speed` is: `test` when the test in force is at least the derivation, `derived` otherwise (also when no test is in force). self_reported when a told effort sets it where neither a test nor the derivation does (ADR 0032)."
+    },
+    "durability": {
+      "type": "array",
+      "description": "Durability, the pace twin of `power_curve`'s: how much of a fresh best speed holds after prior time in motion. One row per threshold (1800, 3600 and 5400 moving seconds since the session began, so a stop does not count) and duration (300 s and 1200 s), thresholds in that order, each at 300 s then 1200 s, on the same grade-adjusted speed as `points`, in m/s. EMPTY when no sport is named, refused with the fit for the same reason. `fresh_speed` is the window's best at the duration regardless of prior work (0 when the sport has none). `after_speed` is the best any session held over that duration entirely after the threshold, and `ratio` is `after_speed / fresh_speed`, at most 1. `known` is the both-possible flag (ADR 0009): false when no session in the window reached the threshold with the duration still to go, and `after_speed` and `ratio` are then 0, not measurements. `sessions` counts the sessions that did.",
+      "items": {
+        "type": "object",
+        "required": [
+          "threshold_s",
+          "dur_s",
+          "fresh_speed",
+          "after_speed",
+          "ratio",
+          "known",
+          "sessions"
+        ],
+        "additionalKeys": false,
+        "properties": {
+          "threshold_s": {
+            "type": "integer"
+          },
+          "dur_s": {
+            "type": "integer"
+          },
+          "fresh_speed": {
+            "type": "number",
+            "description": "Metres per second."
+          },
+          "after_speed": {
+            "type": "number",
+            "description": "Metres per second."
+          },
+          "ratio": {
+            "type": "number"
+          },
+          "known": {
+            "type": "boolean"
+          },
+          "sessions": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "threshold_reason_code": {
+      "type": "string",
+      "enum": [
+        "",
+        "no_sessions",
+        "other_place",
+        "export_only",
+        "awaiting_streams",
+        "no_power",
+        "no_pace",
+        "no_best",
+        "pace_unreadable",
+        "too_sparse",
+        "one_best",
+        "none_hard",
+        "no_hr_to_judge",
+        "no_hard_pace",
+        "not_derived",
+        "no_hard_400",
+        "no_200",
+        "one_pace",
+        "not_all_out",
+        "past_record"
+      ],
+      "description": "Why the named sport has no threshold pace today, as `doctor`'s threshold rows say it; empty when threshold_speed is above 0, when no sport is named, and for a sport whose speed does not score. other_place: no session of the setting in 60 days while the other setting holds some. For swimming's pace, critical swim speed (Health.css_absence): no_hr_to_judge: no swim carries heart rate. no_hard_400: no swim holds a 400 m effort between rests that ended above the Z3 ceiling. one_best: one swim holds one. no_200: two or more hold a hard 400 m and none a separate hard 200 m. one_pace: the fastest 200 m is not faster per metre than the fastest 400 m. not_all_out: no swim's own pair passes, and the fastest 400 m's speed is under 0.90 of the fastest 200 m's, too slow beside it for two all-out swims. past_record: the pair gives a speed past the 400 m world record's."
+    },
+    "threshold_reason": {
+      "type": "string",
+      "description": "That reason as one sentence, in metric units; empty with the code."
+    },
+    "threshold_next": {
+      "type": "string",
+      "description": "What sets the threshold pace; empty with the code."
+    },
+    "efficiency": {
+      "type": "object",
+      "description": "Power or speed per heartbeat on steady sessions of the curve's sport, those not hard and of 20 minutes or more, of the sport type and place with the most of them: the median over the `window_days` before today against the median over the `window_days` before those, so it reads the same two windows the window's power tab compares. Each session's value is the one `progress` shows. `since` is the first session's date in the earlier window. Not known for a pooled curve that names no sport.",
+      "additionalKeys": false,
+      "required": [
+        "known",
+        "sport",
+        "name",
+        "lens",
+        "early",
+        "late",
+        "delta_pct",
+        "early_sessions",
+        "late_sessions",
+        "since",
+        "place",
+        "reason_code",
+        "reason"
+      ],
+      "properties": {
+        "known": {
+          "type": "boolean",
+          "description": "Whether each half holds two scored sessions."
+        },
+        "sport": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "The sport in plain words, `indoor` before an indoor spelling."
+        },
+        "lens": {
+          "type": "string",
+          "enum": [
+            "",
+            "power",
+            "speed"
+          ]
+        },
+        "early": {
+          "type": "number"
+        },
+        "late": {
+          "type": "number"
+        },
+        "delta_pct": {
+          "type": "number",
+          "description": "The later half against the earlier, in percent; 0 when unknown."
+        },
+        "early_sessions": {
+          "type": "integer"
+        },
+        "late_sessions": {
+          "type": "integer"
+        },
+        "since": {
+          "type": "string",
+          "description": "The first session's date in the earlier half."
+        },
+        "place": {
+          "type": "string",
+          "enum": [
+            "",
+            "indoor",
+            "on water"
+          ],
+          "description": "Where the sessions read were recorded: indoor where their speed does not count (a trainer, a treadmill, a virtual sport), on water for rows on the water, empty otherwise. Indoor and outdoor sessions of one sport are never pooled."
+        },
+        "reason_code": {
+          "type": "string",
+          "enum": [
+            "",
+            "too_few"
+          ],
+          "description": "Why the trend is not known, empty when it is: `too_few` when no sport and place holds two steady sessions with heart rate and a reading of its power or speed in each window."
+        },
+        "reason": {
+          "type": "string",
+          "description": "The same in one sentence, empty when `known` is true."
+        }
+      }
+    },
+    "bests_effort": {
+      "type": "object",
+      "additionalKeys": false,
+      "description": "How hard the sessions behind the bests were, by the activity_intensity view: `now` the `window_days` before today, `before` the `window_days` before those, the window a chart of the curve compares it with. Zero counts for a pace curve that names no sport.",
+      "required": [
+        "now",
+        "before"
+      ],
+      "properties": {
+        "now": {
+          "type": "object",
+          "additionalKeys": false,
+          "required": [
+            "sessions",
+            "unsplit",
+            "hard"
+          ],
+          "properties": {
+            "sessions": {
+              "type": "integer",
+              "description": "Sessions holding a best on the curve's ladder in this window."
+            },
+            "unsplit": {
+              "type": "integer",
+              "description": "Of them, those the activity_intensity view could split none of (no heart-rate zones, stream, power or pace split)."
+            },
+            "hard": {
+              "type": "integer",
+              "description": "Of them, those the view calls hard (5 minutes or more of hard time)."
+            }
+          }
+        },
+        "before": {
+          "type": "object",
+          "additionalKeys": false,
+          "required": [
+            "sessions",
+            "unsplit",
+            "hard"
+          ],
+          "properties": {
+            "sessions": {
+              "type": "integer",
+              "description": "Sessions holding a best on the curve's ladder in this window."
+            },
+            "unsplit": {
+              "type": "integer",
+              "description": "Of them, those the activity_intensity view could split none of (no heart-rate zones, stream, power or pace split)."
+            },
+            "hard": {
+              "type": "integer",
+              "description": "Of them, those the view calls hard (5 minutes or more of hard time)."
+            }
+          }
+        }
+      }
+    },
+    "bests_reading": {
+      "type": "string",
+      "enum": [
+        "easy",
+        "hard_now_only",
+        "hard_before_only",
+        "compare"
+      ],
+      "description": "What the two windows' bests can say: `easy` when both hold sessions, every one split and none hard, so the bests are easy efforts and a change in them is no change in what the athlete can do; `hard_now_only` or `hard_before_only` when one window held a hard session and the other only easy ones, so their bests do not compare; `compare` otherwise."
+    },
+    "bests_span_note": {
+      "type": "string",
+      "description": "One sentence naming each best that covers more moving time than its rung, read between a sparse recording's samples, with the span it covers; empty when every best covers its rung. The window's curve shows it under the table."
+    },
+    "fit_known": {
+      "type": "boolean",
+      "description": "Whether the CS/D′ model was fitted: true exactly when `fit_status` is `fitted`. When false, the fitted values and `fit_r2` are 0 and are not measurements."
+    },
+    "fit_status": {
+      "type": "string",
+      "enum": [
+        "fitted",
+        "too_few_bests",
+        "no_hard_effort",
+        "inconsistent",
+        "implausible",
+        "contradicted",
+        "no_sport"
+      ],
+      "description": "Which bests the fit stands on, and why it is absent. The model describes maximal efforts, so it is fitted only from the 5-, 10- and 20-minute rungs that qualify: a rung qualifies when a session in the window that carries a best at it was hard by ADR 0024's judgement (at least `Thresholds.effort_hard_s` seconds of heart rate above the zone 3 ceiling in its best 20 minutes) or is marked as a test (ADR 0020). A session without a heart rate is never judged hard, so without one only a marked test qualifies. The judgement is the session's, so a hard session's own shorter bests qualify with it. A qualifying rung's value is the highest best at it. How well a line fits never qualifies a rung. A fit is kept only when core Fit, the rule the window reads too, accepts it: its capacity above the ceiling (W′ in joules, D′ in metres) sits inside the band an athlete holds, and no qualifying best sits more than `Fit.tolerance` above its curve. `fitted`: two or more rungs qualify and fit. `too_few_bests`: fewer than two rungs carry a best. `no_hard_effort`: two or more do and fewer than two qualify, so the bests may be easy efforts rather than limits. `inconsistent`: the qualifying rungs do not fall on one curve. `implausible`: they do, with a capacity outside the band. `contradicted`: the capacity is plausible and a best sits above the curve, which it outlasts; `fit_reason` names that best. An erg has one threshold (ADR 0003), so an erg's speed fit takes its power fit's status while that has none, and while that is fitted its D′ must restate a W′ in the power band through Concept2's formula (W′ ≈ 8.4 CS² D′). `no_sport`: no sport was named, and critical speed is fitted per sport."
+    },
+    "fit_reason": {
+      "type": "string",
+      "description": "Why the model is absent and what would set one (a 3-minute and a 12-minute all-out effort in one session, or a session marked with `stride test`), as a sentence for the athlete; empty when `fit_known`."
+    },
+    "fit_qualified_points": {
+      "type": "integer",
+      "description": "How many of the rungs `fit_points` counts qualify; the fit is made from these alone."
+    },
+    "other_place_sessions": {
+      "type": "integer",
+      "description": "Sessions of the sport type in the window at its other setting holding a speed best; 0 for a sport type with one setting."
+    },
+    "split_note": {
+      "type": "string",
+      "description": "With no best of its own in the window and `other_place_sessions` above 0, the sentence saying the sessions were at the other setting and naming the curve that draws them; empty otherwise."
+    },
+    "setting": {
+      "type": "string",
+      "description": "The setting every block of the payload reads, the one named or else the sport type's default (Sports.type_settings): outdoor or treadmill for a run (a VirtualRun is a treadmill run), pool or open water for a swim, erg or water for a row; empty for a sport type with no settings. Where a family's pace splits by setting (running, swimming) the threshold is the setting's own."
+    }
+  }
+}

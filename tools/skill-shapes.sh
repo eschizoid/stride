@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Check the coaching skill's documented payload shapes against schemas/v3/*.json.
+# Check the coaching skill's documented payload shapes against schemas/v4/*.json.
 #
 # The skill is the coaching agent's instruction sheet: a core `SKILL.md` and the
 # reference files under `references/` that it links, all read here as one text, so a
@@ -38,7 +38,7 @@ cd "$(dirname "$0")/.."
 # fails on the missing file, so a moved references folder stops the gate.
 SK="skills/stride/SKILL.md skills/stride/references/*.md"
 
-SCHEMAS=schemas/v3
+SCHEMAS=schemas/v4
 PINS=tools/skill-shapes.pins
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
@@ -118,7 +118,7 @@ doc_for() {
   done < "$tmp/longer"
   # Strip the invocation, a section's heading or a table row's first cell, before
   # searching: its argument PLACEHOLDERS would let a CLI arg satisfy a same-named payload
-  # field. In a row, `[^|]*` after the closing backtick, not ` *`: an alias parenthetical
+  # field. In a row, `[^|]*` after the closing backtick, not ` *`: a parenthetical
   # sits before the pipe, and an anchor at the backtick matches nothing there. Known
   # limits: prose invocations bypass both anchors, so a placeholder such as `<key>` in
   # one still names config's required `key`, and a reworded heading or cell can stop
@@ -128,7 +128,7 @@ doc_for() {
 }
 
 # Every command reaching schema $1, unioned — picking one name alphabetically picks
-# the ALIAS (`pz`), which the skill never writes, blanking fully-documented schemas.
+# a form the skill never writes (`-h` for commands.json), blanking fully-documented schemas.
 doc_for_schema() {
   awk -F'\t' -v s="$1" '$2 == s {print $1}' "$tmp/join" | while IFS= read -r c; do
     [ -n "$c" ] && doc_for "$c"
@@ -219,7 +219,7 @@ while IFS="$(printf '\t')" read -r schema props req flag path; do
   [ "$flag" = "doc" ] || continue
   pinned=$((pinned + 1))
   # Label with the command that DOCUMENTS the schema, not the alphabetically first
-  # name — head -1 labels alias-reached schemas `pc`/`pz`, names the skill never writes.
+  # name — head -1 can label a schema by a form the skill never writes, such as `-h`.
   cmd=""
   for c in $(awk -F'\t' -v s="$schema" '$2 == s {print $1}' "$tmp/join"); do
     if [ -z "$cmd" ]; then cmd="$c"; fi
@@ -288,7 +288,7 @@ if [ "$n" -gt 0 ]; then
 fi
 # Both counts asserted EXACTLY, not as floors: under a floor, rows can stop matching
 # while the gate prints the same clean line a healthy tree prints.
-EXPECT_PINNED=168
+EXPECT_PINNED=169
 EXPECT_LITERALS=125
 if [ "$pinned" != "$EXPECT_PINNED" ] || [ "$literals" != "$EXPECT_LITERALS" ]; then
   echo "skill-shapes: enforced $pinned doc-pinned objects and matched $literals brace literals;"

@@ -265,7 +265,7 @@ Strava :: [].{
 		}
 	# What one sync run did, the `sync` payload. ANNOTATED and closed: the human
 	# screen is a pure function over this record, and without the annotation a new
-	# key would compile clean and ship undeclared in schemas/v3/sync.json (ADR 0000
+	# key would compile clean and ship undeclared in schemas/v4/sync.json (ADR 0000
 	# s9c). `synced` is rows re-listed; `resumable` is whether anything is still
 	# owed, re-measured from the database; `resume_at` is when a caller can
 	# continue (ISO-8601 UTC, "" when nothing is owed or nothing waits on a time);
@@ -684,7 +684,7 @@ Strava :: [].{
 			computed: f.settled.computed,
 			# `sync!` replaces this with the forecast step it runs after the Strava
 			# work; setup's sync step runs none
-			weather: { attempted: Bool.False, ok: Bool.False, reason: "", days: 0, error: "" },
+			weather: { attempted: Bool.False, ok: Bool.False, reason_code: "", days: 0, error: "" },
 		}
 		Ok({ payload, stop: f.stop, resume_epoch, settled: f.settled, requested: f.requested, again: f.again })
 	}

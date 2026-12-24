@@ -54,7 +54,7 @@ ReportSessions :: [].{
 			query: \\SELECT a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
 				\\       COALESCE(CAST(${Sports.power_population_sql("a")} AS TEXT), CAST(a.sport_type AS TEXT), '') AS family, COALESCE(CAST(a.name AS TEXT), '') AS name,
 				\\       a.moving_time AS moving_time, CAST(COALESCE(a.distance,0) AS REAL) AS distance_m,
-				\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss, CAST(COALESCE(m.normalized_power,0) AS REAL) AS np_w,
+				\\       CAST(COALESCE(m.tss,0) AS REAL) AS load, CAST(COALESCE(m.normalized_power,0) AS REAL) AS np_w,
 				\\       CAST(COALESCE(m.intensity_factor,0) AS REAL) AS intensity,
 				\\       CAST(COALESCE(m.ftp_used,0) AS REAL) AS ftp_used,
 				\\       COALESCE(a.device_watts, 1) AS dw,
@@ -100,7 +100,7 @@ ReportSessions :: [].{
 				name = Sql.str("name")(cols)(stmt)?
 				moving_time = Sql.i64("moving_time")(cols)(stmt)?
 				distance_m = Sql.f64("distance_m")(cols)(stmt)?
-				tss = Sql.f64("tss")(cols)(stmt)?
+				load = Sql.f64("load")(cols)(stmt)?
 				np_w = Sql.f64("np_w")(cols)(stmt)?
 				intensity = Sql.f64("intensity")(cols)(stmt)?
 				ftp_used = Sql.f64("ftp_used")(cols)(stmt)?
@@ -162,7 +162,7 @@ ReportSessions :: [].{
 				split_by = Sql.str("split_by")(cols)(stmt)?
 				split_hard_s = Sql.i64("split_hard_s")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
-				Ok({ id, date, sport, family, name, moving_time, distance_m, tss, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, threshold_source: Scoring.threshold_source_of(load_model, ftp_src, pace_src), pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, pace_bests, work, unscored_reason, split_by, split_hard_s })
+				Ok({ id, date, sport, family, name, moving_time, distance_m, load, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, threshold_source: Scoring.threshold_source_of(load_model, ftp_src, pace_src), pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, pace_bests, work, unscored_reason, split_by, split_hard_s })
 			},
 		})?
 		match List.first(rows) {
@@ -399,8 +399,8 @@ ReportSessions :: [].{
 						baselines,
 						moving_time: a.moving_time,
 						distance_m: a.distance_m,
-						tss: a.tss,
-						# tss 0 is AMBIGUOUS (a real recovery spin scores near-0; an
+						load: a.load,
+						# load 0 is AMBIGUOUS (a real recovery spin scores near-0; an
 						# unscored row COALESCEs to 0) — load_model is the discriminator:
 						# "" (no metrics row) or "none" = unscored, anything else = scored
 						load_model: a.load_model,
@@ -525,7 +525,7 @@ ReportSessions :: [].{
 					rests_str = if (a.rests_from == "stream") " · rests read from the stream" else ""
 					Stdout.line!("${a.date} · ${a.sport} · ${Render.mins(a.moving_time)}${dist_str}${pool_str}${rests_str}")?
 					Stdout.line!("")?
-					load_str = if (a.unscored_reason == Thresholds.unscored_no_css) "unscored: no threshold pace yet — ${Sports.css_how}" else if (a.unscored_reason == Thresholds.unscored_no_threshold_pace) "unscored: no threshold pace yet and no heart rate — a rating on Strava's save screen or `stride rate ${a.id.to_str()} <1-10>` scores it" else RenderActivity.session_load_text(a.tss, a.load_model)
+					load_str = if (a.unscored_reason == Thresholds.unscored_no_css) "unscored: no threshold pace yet — ${Sports.css_how}" else if (a.unscored_reason == Thresholds.unscored_no_threshold_pace) "unscored: no threshold pace yet and no heart rate — a rating on Strava's save screen or `stride rate ${a.id.to_str()} <1-10>` scores it" else RenderActivity.session_load_text(a.load, a.load_model)
 					# the intensity parenthetical only when it was MEASURED: a refused or
 					# underivable ratio reads back as intensity 0 with the flag false, and
 					# "(if 0.00)" beside a real NP and a plausible ftp is an impossible
@@ -677,7 +677,7 @@ ReportSessions :: [].{
 			# the decode boundary, not another CAST per column.
 			\\SELECT a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, ${Report.date_known_sql} AS date_known, ${Report.rankable_sql} AS rankable, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, COALESCE(CAST(a.name AS TEXT), '') AS name,
 			\\       a.moving_time AS moving_time, CAST(COALESCE(a.distance,0) AS REAL) AS distance_m,
-			\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss, CAST(COALESCE(m.normalized_power,0) AS REAL) AS np_w,
+			\\       CAST(COALESCE(m.tss,0) AS REAL) AS load, CAST(COALESCE(m.normalized_power,0) AS REAL) AS np_w,
 			\\       CAST(COALESCE(m.intensity_factor,0) AS REAL) AS intensity,
 			\\       COALESCE(m.z1_s,0) AS z1_s, COALESCE(m.z2_s,0) AS z2_s, COALESCE(m.z3_s,0) AS z3_s,
 			\\       COALESCE(m.z4_s,0) AS z4_s, COALESCE(m.z5_s,0) AS z5_s,
@@ -755,7 +755,7 @@ ReportSessions :: [].{
 				name = Sql.str("name")(cols)(stmt)?
 				moving_time = Sql.i64("moving_time")(cols)(stmt)?
 				distance_m = Sql.f64("distance_m")(cols)(stmt)?
-				tss = Sql.f64("tss")(cols)(stmt)?
+				load = Sql.f64("load")(cols)(stmt)?
 				np_w = Sql.f64("np_w")(cols)(stmt)?
 				intensity = Sql.f64("intensity")(cols)(stmt)?
 				z1_s = Sql.i64("z1_s")(cols)(stmt)?
@@ -773,7 +773,7 @@ ReportSessions :: [].{
 				hr_known = Sql.i64("hr_known")(cols)(stmt)?
 				zones_known = Sql.i64("zones_known")(cols)(stmt)?
 				load_model = Sql.str("load_model")(cols)(stmt)?
-				Ok({ id, date, date_known: date_known != 0, rankable: rankable != 0, sport, name, moving_time, distance_m, tss, load_model, np_w, power_known: power_known != 0, intensity, intensity_known: intensity_known != 0, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known: zones_known != 0, hard_s, hard_known: hard_known != 0, relative_effort, avg_hr, avg_hr_scored, hr_known: hr_known != 0 })
+				Ok({ id, date, date_known: date_known != 0, rankable: rankable != 0, sport, name, moving_time, distance_m, load, load_model, np_w, power_known: power_known != 0, intensity, intensity_known: intensity_known != 0, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known: zones_known != 0, hard_s, hard_known: hard_known != 0, relative_effort, avg_hr, avg_hr_scored, hr_known: hr_known != 0 })
 			},
 		})?
 		if (Output.json_mode!({}))
@@ -799,7 +799,7 @@ ReportSessions :: [].{
 							a.sport,
 							a.name,
 							Render.mins(a.moving_time),
-							(if (a.tss >= 1.0) Render.fmt0(a.tss) else "-"),
+							(if (a.load >= 1.0) Render.fmt0(a.load) else "-"),
 							(if (a.intensity > 0) Render.fmt2(a.intensity) else "-"),
 							if (a.hard_known) Render.mins(a.hard_s) else "-",
 						],
@@ -834,7 +834,7 @@ ReportSessions :: [].{
 			# an unrated lift's heart rate scaled by the athlete's ratings ranks at
 			# the load its heart rate read, so no session is ranked a best on a load
 			# it did not record
-			"tss" => Ok({ col: "(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 0 WHEN m.load_model = '${Scoring.calibrated_load_model}' THEN COALESCE(m.hr_load, 0) ELSE m.tss END)", header: "load", bound: "" })
+			"load" => Ok({ col: "(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 0 WHEN m.load_model = '${Scoring.calibrated_load_model}' THEN COALESCE(m.hr_load, 0) ELSE m.tss END)", header: "load", bound: "" })
 			"power" => Ok({ col: "m.normalized_power", header: "power (np)", bound: "" })
 			"intensity" => Ok({ col: "m.intensity_factor", header: "intensity (if)", bound: "" })
 			"distance" => Ok({ col: "a.distance", header: "distance (km)", bound: "" })
@@ -850,7 +850,7 @@ ReportSessions :: [].{
 	top_fill = |m|
 		match m {
 			"hr" => "a session recorded with a heart-rate monitor fills it"
-			"tss" => "a session `stride analyze` scores from heart rate, power, pace or a rating fills it"
+			"load" => "a session `stride analyze` scores from heart rate, power, pace or a rating fills it"
 			"power" => "a ride recorded with a power meter fills it, once `stride analyze` scores it"
 			"intensity" => "a power session scored against your FTP fills it, and `stride doctor` says what sets an FTP"
 			"distance" => "a session that records distance fills it"
@@ -888,7 +888,7 @@ ReportSessions :: [].{
 		}
 	}
 	# ranked "best sessions": top N activities by a chosen metric (vs `activities`,
-	# which is chronological). e.g. `top hr`, `top tss 5 rowing`.
+	# which is chronological). e.g. `top hr`, `top load 5 rowing`.
 	top! : Str, U64, Str => Try({}, _)
 	top! = |metric, limit, sport_filter| {
 		path = Db.open_db!({})?
@@ -896,7 +896,7 @@ ReportSessions :: [].{
 		units = Db.units!(path)?
 		match top_metric(metric) {
 			Err(_) =>
-				Output.err_out!("bad_metric", "unknown metric '${metric}' — use: hr, tss, power, intensity, distance, time, output")
+				Output.err_out!("bad_metric", "unknown metric '${metric}' — use: hr, load, power, intensity, distance, time, output")
 
 			Ok({ col, header: raw_header, bound }) => {
 				# The column label must name the same unit as its cells. Only `distance`
@@ -920,7 +920,7 @@ ReportSessions :: [].{
 					# identical projection in the activities listing above for the full argument.
 					\\SELECT a.id AS id, COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, ${Report.date_known_sql} AS date_known, ${Report.rankable_sql} AS rankable, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, COALESCE(CAST(a.name AS TEXT), '') AS name,
 					\\       a.moving_time AS moving_time, CAST(COALESCE(a.distance,0) AS REAL) AS distance_m,
-					\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss, CAST(COALESCE(m.normalized_power,0) AS REAL) AS np_w,
+					\\       CAST(COALESCE(m.tss,0) AS REAL) AS load, CAST(COALESCE(m.normalized_power,0) AS REAL) AS np_w,
 					\\       CAST(COALESCE(m.intensity_factor,0) AS REAL) AS intensity,
 					\\       CAST(COALESCE(a.avg_hr,0) AS REAL) AS avg_hr,
 					\\       CAST(COALESCE(a.avg_watts * a.moving_time / 1000.0, 0) AS REAL) AS output_kj,
@@ -948,7 +948,7 @@ ReportSessions :: [].{
 						name = Sql.str("name")(cols)(stmt)?
 						moving_time = Sql.i64("moving_time")(cols)(stmt)?
 						distance_m = Sql.f64("distance_m")(cols)(stmt)?
-						tss = Sql.f64("tss")(cols)(stmt)?
+						load = Sql.f64("load")(cols)(stmt)?
 						np_w = Sql.f64("np_w")(cols)(stmt)?
 						intensity = Sql.f64("intensity")(cols)(stmt)?
 						avg_hr = Sql.f64("avg_hr")(cols)(stmt)?
@@ -956,7 +956,7 @@ ReportSessions :: [].{
 						power_known = Sql.i64("power_known")(cols)(stmt)?
 						intensity_known = Sql.i64("intensity_known")(cols)(stmt)?
 						hr_known = Sql.i64("hr_known")(cols)(stmt)?
-						Ok({ id, date, date_known: date_known != 0, rankable: rankable != 0, sport, name, moving_time, distance_m, tss, np_w, power_known: power_known != 0, intensity, intensity_known: intensity_known != 0, avg_hr, hr_known: hr_known != 0, output_kj })
+						Ok({ id, date, date_known: date_known != 0, rankable: rankable != 0, sport, name, moving_time, distance_m, load, np_w, power_known: power_known != 0, intensity, intensity_known: intensity_known != 0, avg_hr, hr_known: hr_known != 0, output_kj })
 					},
 				})?
 				if (Output.json_mode!({}))
@@ -990,13 +990,13 @@ ReportSessions :: [].{
 						# the hint names why and what scores one
 						hint = empty_hint!(path, sport_filter, header)?
 						fam = (List.first(Sports.family(sport_filter))).ok_or(sport_filter)
-						Stdout.line!(if (metric == "tss" and Str.contains(hint, "but none with")) "${hint}: unscored, with ${RenderActivity.unscored_why("no_signal", fam)}; ${RenderActivity.unscored_fix("no_signal", "<id>")}" else hint)
+						Stdout.line!(if (metric == "load" and Str.contains(hint, "but none with")) "${hint}: unscored, with ${RenderActivity.unscored_why("no_signal", fam)}; ${RenderActivity.unscored_fix("no_signal", "<id>")}" else hint)
 					}
 				} else {
 					val = |r|
 						match metric {
 							"hr" => "${Render.fmt0(r.avg_hr)} bpm"
-							"tss" => Render.fmt0(r.tss)
+							"load" => Render.fmt0(r.load)
 							"power" => "${Render.fmt0(r.np_w)}W"
 							"intensity" => Render.fmt2(r.intensity)
 							"distance" => "${Render.fmt1(Render.dist_value(units, r.distance_m))} ${Render.dist_unit(units)}"
@@ -1420,7 +1420,7 @@ ReportSessions :: [].{
 				\\       CAST(COALESCE(ah.avg_hr_scored, 0) AS REAL) AS avg_hr_scored,
 				\\       CAST(COALESCE(rt.rpe,0) AS REAL) AS rpe,
 				\\       CAST(COALESCE(a.avg_watts * a.moving_time / 1000.0, 0) AS REAL) AS output_kj,
-				\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss,
+				\\       CAST(COALESCE(m.tss,0) AS REAL) AS load,
 				\\       COALESCE(CAST(m.np_source AS TEXT), '') AS np_source,
 				\\       CAST(COALESCE(m.decoupling_pct, 0) AS REAL) AS decoupling_pct,
 				\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known
@@ -1443,11 +1443,11 @@ ReportSessions :: [].{
 				avg_hr_scored = Sql.f64("avg_hr_scored")(cols)(stmt)?
 				rpe = Sql.f64("rpe")(cols)(stmt)?
 				output_kj = Sql.f64("output_kj")(cols)(stmt)?
-				tss = Sql.f64("tss")(cols)(stmt)?
+				load = Sql.f64("load")(cols)(stmt)?
 				np_source = Sql.str("np_source")(cols)(stmt)?
 				dpct = Sql.f64("decoupling_pct")(cols)(stmt)?
 				dknown = Sql.i64("decoupling_known")(cols)(stmt)?
-				Ok({ name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe, output_kj, tss, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id })
+				Ok({ name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe, output_kj, load, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id })
 			},
 		})?
 		# REFUSES, because `progress` computes a TREND across dates — an unreadable date
@@ -1474,7 +1474,7 @@ ReportSessions :: [].{
 					\\       CAST(COALESCE(ah.avg_hr_scored, 0) AS REAL) AS avg_hr_scored,
 					\\       CAST(COALESCE(rt.rpe,0) AS REAL) AS rpe,
 					\\       CAST(COALESCE(a.avg_watts * a.moving_time / 1000.0, 0) AS REAL) AS output_kj,
-					\\       CAST(COALESCE(m.tss,0) AS REAL) AS tss,
+					\\       CAST(COALESCE(m.tss,0) AS REAL) AS load,
 					\\       COALESCE(CAST(m.np_source AS TEXT), '') AS np_source,
 					\\       CAST(COALESCE(m.decoupling_pct, 0) AS REAL) AS decoupling_pct,
 					\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known
@@ -1513,11 +1513,11 @@ ReportSessions :: [].{
 					avg_hr_scored = Sql.f64("avg_hr_scored")(cols)(stmt)?
 					rpe = Sql.f64("rpe")(cols)(stmt)?
 					output_kj = Sql.f64("output_kj")(cols)(stmt)?
-					tss = Sql.f64("tss")(cols)(stmt)?
+					load = Sql.f64("load")(cols)(stmt)?
 					np_source = Sql.str("np_source")(cols)(stmt)?
 					dpct = Sql.f64("decoupling_pct")(cols)(stmt)?
 					dknown = Sql.i64("decoupling_known")(cols)(stmt)?
-					Ok({ name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe, output_kj, tss, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id })
+					Ok({ name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe, output_kj, load, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id })
 				},
 			})
 		shapes = Sql.query_many!({
@@ -1751,7 +1751,7 @@ ReportSessions :: [].{
 								moving_time: r.moving_time,
 								rpe: r.rpe,
 								output_kj: r.output_kj,
-								tss: r.tss,
+								load: r.load,
 								# per-session aerobic decoupling (#135), same honesty pair as
 								# everywhere else — 0.0 is a real perfect result, the flag decides
 								decoupling_pct: r.decoupling_pct,

@@ -73,9 +73,9 @@ E2eReports :: [].{
 	b_activities! = |ctx| {
 		check!("3 activities (the power ride, its companion, the HR row)", strjq!(ctx, ["activities"], ".data | length") == "3")?
 		# NP 200 @ derived FTP 190 (config-FTP removed ): TSS ~110.8, IF ~1.05
-		check_near!("101 tss ~111 (NP200 @ derived FTP 190)", sfloat(strjq!(ctx, ["activities"], ".data[] | select(.id==101) | .tss")), 110.8, 1.0)?
+		check_near!("101 tss ~111 (NP200 @ derived FTP 190)", sfloat(strjq!(ctx, ["activities"], ".data[] | select(.id==101) | .load")), 110.8, 1.0)?
 		check_near!("101 intensity ~1.05 (200/190)", sfloat(strjq!(ctx, ["activities"], ".data[] | select(.id==101) | .intensity")), 1.053, 0.02)?
-		check_near!("102 hrTSS ~55", sfloat(strjq!(ctx, ["activities"], ".data[] | select(.id==102) | .tss")), 55.0, 1.0)?
+		check_near!("102 hrTSS ~55", sfloat(strjq!(ctx, ["activities"], ".data[] | select(.id==102) | .load")), 55.0, 1.0)?
 		check!("sport filter returns 1", strjq!(ctx, ["activities", "10", "rowing"], ".data | length") == "1")?
 		check!("sport filter is 102", strjq!(ctx, ["activities", "10", "rowing"], ".data[0].id") == "102")?
 		Ok({})
@@ -84,11 +84,11 @@ E2eReports :: [].{
 	# ── top: ranked best-sessions view ───────────────────────────────────
 	b_top! : Ctx => Try({}, _)
 	b_top! = |ctx| {
-		check!("top tss ranks power ride first", strjq!(ctx, ["top", "tss"], ".data[0].id") == "101")?
+		check!("top load ranks power ride first", strjq!(ctx, ["top", "load"], ".data[0].id") == "101")?
 		check!("top hr only the HR activity (len 1)", strjq!(ctx, ["top", "hr"], ".data | length") == "1")?
 		check!("top hr is 102", strjq!(ctx, ["top", "hr"], ".data[0].id") == "102")?
-		check!("top sport filter len 1", strjq!(ctx, ["top", "tss", "5", "rowing"], ".data | length") == "1")?
-		check!("top sport filter is 102", strjq!(ctx, ["top", "tss", "5", "rowing"], ".data[0].id") == "102")?
+		check!("top sport filter len 1", strjq!(ctx, ["top", "load", "5", "rowing"], ".data | length") == "1")?
+		check!("top sport filter is 102", strjq!(ctx, ["top", "load", "5", "rowing"], ".data[0].id") == "102")?
 		check!("top output ranks 101", strjq!(ctx, ["top", "output"], ".data[0].id") == "101")?
 		check_near!("top output kJ ~720", sfloat(strjq!(ctx, ["top", "output"], ".data[0].output_kj")), 720.0, 1.0)?
 		check!("top rejects unknown metric", Str.contains(stride!(ctx.bin, ctx.home, ["top", "bogus"]), "bad_metric"))?
@@ -142,10 +142,10 @@ E2eReports :: [].{
 		)?
 		check!("load nonzero fitness", sfloat(strjq!(ctx, ["load"], ".data[-1].ctl")) > 0.0)?
 		check!("Ride 2 sessions (the power ride and its companion)", strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Ride\") | .sessions") == "2")?
-		check_near!("Ride ~1.36h (an hour plus the 21-min companion)", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Ride\") | .hours")), 1.361, 0.01)?
-		check_near!("Ride ~40km (30 plus the companion's 10)", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Ride\") | .km")), 40.0, 0.1)?
+		check_near!("Ride ~1.36h (an hour plus the 21-min companion)", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Ride\") | .moving_time / 3600")), 1.361, 0.01)?
+		check_near!("Ride ~40km (30 plus the companion's 10)", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Ride\") | .distance_m / 1000")), 40.0, 0.1)?
 		check!("Rowing 1 session", strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Rowing\") | .sessions") == "1")?
-		check_near!("Rowing ~9km", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Rowing\") | .km")), 9.0, 0.1)?
+		check_near!("Rowing ~9km", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Rowing\") | .distance_m / 1000")), 9.0, 0.1)?
 		# One stored day read by both surfaces: the window's board reads this row
 		# as Board's expect headed `the stored day the engine's e2e fixture writes`
 		# does, and `load` and `summary` must print the same text for it - fitness,
@@ -156,7 +156,7 @@ E2eReports :: [].{
 		_ = sql!(ctx.db, "CREATE TABLE dl_bak_wmd AS SELECT * FROM daily_load; DELETE FROM daily_load; INSERT INTO daily_load (day,tss,ctl,atl,tsb) VALUES (date('${ctx.today}', '-7 day'), 50.0, 55.14, 50.0, 5.14), (date('${ctx.today}', '-1 day'), 209.84, 55.38, 66.88, -11.4968), (date('${ctx.today}'), 0.0, 54.0796, 57.9763, -4.96);")
 		wmd_load = stride_human!(ctx.bin, ctx.home, ["load", "2"])
 		wmd_sum = stride_human!(ctx.bin, ctx.home, ["summary"])
-		wmd_cmp = stride_human!(ctx.bin, ctx.home, ["compare", "week"])
+		wmd_cmp = stride_human!(ctx.bin, ctx.home, ["compare", "7d"])
 		_ = sql!(ctx.db, "DELETE FROM daily_load; INSERT INTO daily_load SELECT * FROM dl_bak_wmd; DROP TABLE dl_bak_wmd;")
 		check!("daily_load is restored after the shared-reading probe", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load;")) == dl_rows_wmd)?
 		check!(
@@ -179,7 +179,7 @@ E2eReports :: [].{
 	b_activity_detail! : Ctx => Try({}, _)
 	b_activity_detail! = |ctx| {
 		check!("activity 101 id", strjq!(ctx, ["activity", "101"], ".data.id") == "101")?
-		check_near!("activity 101 tss ~111 (NP200 @ derived FTP 190)", sfloat(strjq!(ctx, ["activity", "101"], ".data.tss")), 110.8, 1.0)?
+		check_near!("activity 101 tss ~111 (NP200 @ derived FTP 190)", sfloat(strjq!(ctx, ["activity", "101"], ".data.load")), 110.8, 1.0)?
 		check_near!("activity 101 intensity ~1.05 (200/190)", sfloat(strjq!(ctx, ["activity", "101"], ".data.intensity")), 1.053, 0.02)?
 		check!("101 w60 computed from stream = 200", strjq!(ctx, ["activity", "101"], ".data.power_bests.w60") == "200")?
 		check!("no power streams -> w60 honest 0", strjq!(ctx, ["activity", "102"], ".data.power_bests.w60") == "0")?
@@ -267,7 +267,7 @@ E2eReports :: [].{
 		_ = seed_ride!(ctx.db, "8011", "Old Ride Mate", "2024-01-05T09:00:00Z", "1300", "8000", "200", "150")
 		_ = seed_power_stream!(ctx.db, 8011, 1300, 200)
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
-		old_tss = strjq!(ctx, ["activities", "50"], "[.data[] | select(.name==\"Old Ride\")][0].tss")
+		old_tss = strjq!(ctx, ["activities", "50"], "[.data[] | select(.name==\"Old Ride\")][0].load")
 		check!("old ride scored on its era's power (${old_tss})", sfloat(old_tss) > 0.0 and Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ROUND(ftp_used) AS INTEGER) FROM activity_metrics WHERE activity_id=801;")) == "power_stream/190")?
 
 		# a much stronger ride, two years later — a genuine PR well outside the old ride's window
@@ -276,11 +276,11 @@ E2eReports :: [].{
 		_ = seed_ride!(ctx.db, "8021", "New PR Mate", "2026-01-05T09:00:00Z", "1300", "8000", "300", "150")
 		_ = seed_power_stream!(ctx.db, 8021, 1300, 300)
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
-		after_tss = strjq!(ctx, ["activities", "50"], "[.data[] | select(.name==\"Old Ride\")][0].tss")
+		after_tss = strjq!(ctx, ["activities", "50"], "[.data[] | select(.name==\"Old Ride\")][0].load")
 		check!("later PR does NOT rescore the old ride", (sfloat(old_tss) - sfloat(after_tss)).abs() < 0.01)?
 
 		# ...and the new ride is scored on its own fitness, not the old ride's
-		pr_tss = strjq!(ctx, ["activities", "50"], "[.data[] | select(.name==\"New PR\")][0].tss")
+		pr_tss = strjq!(ctx, ["activities", "50"], "[.data[] | select(.name==\"New PR\")][0].load")
 		check!("new ride scored on its own window's power, not the old era's", sfloat(pr_tss) > 0.0 and Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ROUND(ftp_used) AS INTEGER) FROM activity_metrics WHERE activity_id=802;")) == "power_stream/304")?
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (801,802,8011,8021);")
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (801,802,8011,8021);")
@@ -492,8 +492,8 @@ E2eReports :: [].{
 		check!("the filled walk's load is its day's load (${day825})", day825 == "20.00")?
 		filled825 = cols825!({})
 		check!("the fill touches no best, threshold, split, decoupling or zone column (${unfilled825} / ${filled825})", filled825 == unfilled825)?
-		ranked = Str.trim(strjq!(ctx, ["top", "tss", "1000", "walk"], "[.data[].id | select(. >= 825 and . <= 837)] | sort | map(tostring) | join(\",\")"))
-		check!("`top tss` ranks the measured walks and never a filled one (${ranked})", ranked == "831,832,833,834,835,836,837")?
+		ranked = Str.trim(strjq!(ctx, ["top", "load", "1000", "walk"], "[.data[].id | select(. >= 825 and . <= 837)] | sort | map(tostring) | join(\",\")"))
+		check!("`top load` ranks the measured walks and never a filled one (${ranked})", ranked == "831,832,833,834,835,836,837")?
 		# anything measured on the session replaces the fill: a rating scores it
 		_ = stride!(ctx.bin, ctx.home, ["rate", "826", "5"])
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
@@ -531,8 +531,8 @@ E2eReports :: [].{
 		check!("the calibrated lift's load is its day's load (${day857})", day857 == "60.00")?
 		cal857 = cols857!({})
 		check!("the calibration touches no best, threshold, split, decoupling, zone or heart-rate load column (${uncal857} / ${cal857})", cal857 == uncal857)?
-		ranked_lifts = Str.trim(strjq!(ctx, ["top", "tss", "1000", "lifting"], "[.data[].id | select(. >= 851 and . <= 857)] | map(tostring) | join(\",\")"))
-		check!("`top tss` ranks the calibrated lift by the load its heart rate read, below every rated lift (${ranked_lifts})", ranked_lifts == "854,856,853,852,851,857")?
+		ranked_lifts = Str.trim(strjq!(ctx, ["top", "load", "1000", "lifting"], "[.data[].id | select(. >= 851 and . <= 857)] | map(tostring) | join(\",\")"))
+		check!("`top load` ranks the calibrated lift by the load its heart rate read, below every rated lift (${ranked_lifts})", ranked_lifts == "854,856,853,852,851,857")?
 		# a changed rating on the later lift moves the earlier one at the next
 		# analyze: 4/3, 4/3, 5/3, 2 and 3 have the median 5/3
 		_ = stride!(ctx.bin, ctx.home, ["rate", "856", "4"])
@@ -776,7 +776,7 @@ E2eReports :: [].{
 		_ = gate_session!(g.db, 9747, "Run", ago!(10), 0, 3, 0)
 		_ = stride!(ctx.bin, g.home, ["analyze"])
 		fams! = || strjq!(gctx, ["doctor"], "[.data.global_zones.families[] | .family + \":\" + (.sports | join(\"+\")) + \":\" + (.sessions | tostring) + \":\" + (.refused | tostring) + \":\" + (.keys | length | tostring)] | join(\",\")")
-		conforms! = || Str.trim(sh!("HOME='${g.home}' STRIDE_FORMAT=json '${ctx.bin}' doctor | jq '.data' | jq -r --slurpfile schema schemas/v3/doctor.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = || Str.trim(sh!("HOME='${g.home}' STRIDE_FORMAT=json '${ctx.bin}' doctor | jq '.data' | jq -r --slurpfile schema schemas/v4/doctor.json -f tools/validate.jq 2>&1")) == ""
 		check!("rows refused an FTP on the global zones while hard rides derive one", ftp!(9741) == "0" and ftp!(9742) == "0" and ftp!(9744) == "190")?
 		check!("...and a ride alone in its window has none either", ftp!(9743) == "0")?
 		check!("doctor names both families on the shared global zones, rows first with both sessions refused (${fams!()})", fams!() == "Rowing:Rowing:2:2:4,Ride:Ride:2:0:4")?
@@ -873,7 +873,7 @@ E2eReports :: [].{
 		_ = gate_session!(cmp.db, 9822, "Ride", ago!("18"), 200, 0, 165)
 		_ = gate_session!(cmp.db, 9823, "Ride", ago!("3"), 200, 0, 0)
 		_ = stride!(ctx.bin, cmp.home, ["analyze"])
-		week = strjq!({ ..ctx, home: cmp.home, db: cmp.db }, ["compare", "week"], ".data.current | [.sessions, .polarization_known, .hard_min, .easy_pct] | map(tostring) | join(\"/\")")
+		week = strjq!({ ..ctx, home: cmp.home, db: cmp.db }, ["compare", "7d"], ".data.current | [.sessions, .polarization_known, (if .hard_s <= 0 then 0 else ((.hard_s + 30) / 60 | floor) end), .easy_pct] | map(tostring) | join(\"/\")")
 		check!("compare counts a strapless ride's power split in its week (${week})", week == "1/true/25/0" or week == "1/true/24/0")?
 		_ = sh!("rm -rf '${cmp.home}'")
 		Ok({})
@@ -890,7 +890,7 @@ E2eReports :: [].{
 		e = gate_home!(ctx.bin)?
 		ectx = { ..ctx, home: e.home, db: e.db }
 		ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
-		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
 		_ = gate_session!(e.db, 9761, "Ride", ago!(20), 200, 0, 135)
 		_ = gate_session!(e.db, 9762, "Ride", ago!(10), 200, 0, 135)
 		_ = gate_session!(e.db, 9763, "Run", ago!(15), 0, 3, 135)
@@ -900,7 +900,7 @@ E2eReports :: [].{
 		check!("doctor lists every threshold of an easy-only athlete as absent, each with its reason (${rows})", rows == "Ride:power:false:none_hard,Run:pace:false:none_hard")?
 		check!("...each with a sentence and what sets it", strjq!(ectx, ["doctor"], "[.data.thresholds[] | select((.known | not) and (.reason | length) > 0 and (.next | length) > 0)] | length") == "2")?
 		check!("...and the seconds above zone 3 measured as none, against the five minutes needed", strjq!(ectx, ["doctor"], "[.data.thresholds[] | [.max_z4_s, .max_z4_known, .needed_s, .bests, .judged, .hard] | map(tostring) | join(\"/\")] | join(\",\")") == "0/true/300/2/2/0,0/true/300/2/2/0")?
-		check!("...its THRESHOLDS area names none set, with the codes", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .verdict + \":\" + .summary + \":\" + ([.items[].reason_code] | join(\"+\"))") == "attention:0 of 2 set; none yet for cycling, running:none_hard+none_hard")?
+		check!("...its THRESHOLDS area names none set, with the codes", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .state + \":\" + .summary + \":\" + ([.items[].reason_code] | join(\"+\"))") == "check:0 of 2 set; none yet for cycling, running:none_hard+none_hard")?
 		check!("...and its verdict says no threshold is set", Str.contains(strjq!(ectx, ["doctor"], ".data.verdict"), "no threshold is set yet"))?
 		check!("...in a doctor payload with no threshold that conforms to its schema", conforms!("doctor", "doctor"))?
 		shown = stride_human!(ctx.bin, e.home, ["doctor"])
@@ -953,7 +953,7 @@ E2eReports :: [].{
 		e = gate_home!(ctx.bin)?
 		ectx = { ..ctx, home: e.home, db: e.db }
 		ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
-		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
 		# the zones `stride setup max_hr=180` stores, 180 being Tanaka's maximum at 40
 		age_zones = "INSERT OR REPLACE INTO config (key, value) VALUES ('hr_z1_max', '138'), ('hr_z2_max', '144'), ('hr_z3_max', '152'), ('hr_z4_max', '160');"
 		_ = sql!(e.db, age_zones)
@@ -1037,7 +1037,7 @@ E2eReports :: [].{
 		e = gate_home!(ctx.bin)?
 		ectx = { ..ctx, home: e.home, db: e.db }
 		ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
-		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
 		series = |n, f| Str.join_with(List.map(int_seq(n), f), ",")
 		ride! = |id, name, day, n, watts, beats| sql!(e.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (${I64.to_str(id)}, '${name}', 'Ride', '${day}T09:00:00Z', ${U64.to_str(n)}, 0); INSERT INTO streams (activity_id, raw_json) VALUES (${I64.to_str(id)}, '{\"time\":{\"data\":[${series(n, |i| U64.to_str(i))}]},\"watts\":{\"data\":[${series(n, watts)}]},\"heartrate\":{\"data\":[${series(n, beats)}]}}');")
 		stored! = |id| Str.trim(sql!(e.db, "SELECT CAST(ROUND(decoupling_pct) AS INTEGER) FROM activity_metrics WHERE activity_id = ${I64.to_str(id)};"))
@@ -1119,7 +1119,7 @@ E2eReports :: [].{
 		e = gate_home!(ctx.bin)?
 		ectx = { ..ctx, home: e.home, db: e.db }
 		ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
-		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
 		human! = |args| stride_human!(ctx.bin, e.home, args)
 		_ = gate_session!(e.db, 9851, "Ride", ago!(9), 0, 0, 130)
 		_ = gate_session!(e.db, 9852, "WeightTraining", ago!(2), 0, 0, 0)
@@ -1127,12 +1127,12 @@ E2eReports :: [].{
 		_ = stride!(ctx.bin, e.home, ["analyze"])
 		models = strjq!(ectx, ["activities"], "[.data[] | .load_model] | join(\",\")")
 		check!("the lift and the walk are unscored and the ride is scored (${models})", models == "none,none,hr_zones")?
-		cmp = human!(["compare", "week"])
-		check!("compare counts the two unscored sessions and draws no load trend from their 0", strjq!(ectx, ["compare", "week"], ".data | [.current.unscored_sessions, .prior.unscored_sessions] | map(tostring) | join(\",\")") == "2,0" and Str.contains(cmp, "→ load not compared: 2 sessions the last 7d unscored") and !(Str.contains(cmp, "backed off")) and conforms!("compare", "compare week"))?
+		cmp = human!(["compare", "7d"])
+		check!("compare counts the two unscored sessions and draws no load trend from their 0", strjq!(ectx, ["compare", "7d"], ".data | [.current.unscored_sessions, .prior.unscored_sessions] | map(tostring) | join(\",\")") == "2,0" and Str.contains(cmp, "→ load not compared: 2 sessions the last 7d unscored") and !(Str.contains(cmp, "backed off")) and conforms!("compare", "compare 7d"))?
 		summ = human!(["summary"])
 		lift = strjq!(ectx, ["summary"], ".data.sports_28d[] | select(.sport == \"WeightTraining\") | [.unscored_sessions, .unscored_reason] | map(tostring) | join(\",\")")
 		check!("summary counts the lift unscored with its reason and the command that scores it, with no distance cell (${lift})", lift == "1,too_few_measured" and strjq!(ectx, ["summary"], ".data.last_7d.unscored_sessions | tostring") == "2" and Str.contains(summ, "    strength: 1 sessions · 0.4h · unscored\n      unscored: no power, heart rate or rating, and fewer than 5 measured strength sessions in the 90 days before it to fill its load from; a rating on Strava's save screen or `stride rate <id> <1-10>` scores it from your rating") and Str.contains(summ, "fitness by sport: cycling 0.") and Str.contains(summ, " unscored in the 28 days (sport mix below)") and conforms!("summary", "summary"))?
-		day = strjq!(ectx, ["load", "14"], ".data[] | select(.day == \"${ago!(2)}\") | [.sessions, .unscored_sessions, .tss] | map(tostring) | join(\",\")")
+		day = strjq!(ectx, ["load", "14"], ".data[] | select(.day == \"${ago!(2)}\") | [.sessions, .unscored_sessions, .load] | map(tostring) | join(\",\")")
 		check!("load counts the lift's day as a session with no load, not a rest day (${day})", day == "1,1,0" and Str.contains(human!(["load", "30"]), "unscored") and conforms!("load", "load 30"))?
 		check!("activities flags the hard minutes of a session with no heart-rate stream as absent", strjq!(ectx, ["activities"], "[.data[] | .hard_known | tostring] | join(\",\")") == "false,false,true" and Str.contains(human!(["activities"]), "│ 25m  │ -    │ -              │ -    │") and conforms!("activities", "activities"))?
 		act = human!(["activity", "9852"])
@@ -1166,7 +1166,7 @@ E2eReports :: [].{
 		e = gate_home!(ctx.bin)?
 		ectx = { ..ctx, home: e.home, db: e.db }
 		ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
-		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
 		scoring! = || strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"SCORING\") | .summary + \"|\" + ([.items[] | select(.label == \"ratings\") | .evidence] | join(\",\"))")
 		_ = gate_session!(e.db, 9871, "WeightTraining", ago!(2), 0, 0, 125)
 		_ = gate_session!(e.db, 9872, "WeightTraining", ago!(4), 0, 0, 125)

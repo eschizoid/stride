@@ -55,10 +55,8 @@ ReportHealth :: [].{
 	stats! : {} => Try({}, _)
 	stats! = |{}| {
 		path = Db.open_db!({})?
-		# Human table only. The JSON branch below emits the `km` and `hours` fields this schema has
-		# always carried — converted, unit-bearing payload fields, and the only
-		# exceptions to "payloads are SI". Renaming them is an envelope break, so they
-		# stay km and hours, and the setting reaches only the rendered table.
+		# Human table only: the payload carries seconds and metres, and the units
+		# setting reaches only the rendered table.
 		units = Db.units!(path)?
 		today_days = Db.today_days!(Db.resolve_time_mode!(path))
 		year = (Dates.civil_from_days(today_days)).y
@@ -74,14 +72,14 @@ ReportHealth :: [].{
 		# because a view cannot take a parameter
 		all_time = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT CAST(sport AS TEXT) AS sport, sessions, CAST(secs / 3600.0 AS REAL) AS hours, CAST(meters / 1000.0 AS REAL) AS km FROM career_totals ORDER BY sessions DESC, sport",
+			query: "SELECT CAST(sport AS TEXT) AS sport, sessions, CAST(secs AS INTEGER) AS moving_time, CAST(meters AS REAL) AS distance_m FROM career_totals ORDER BY sessions DESC, sport",
 			bindings: [],
 			rows: |cols| |stmt| {
 				sport = Sql.str("sport")(cols)(stmt)?
 				sessions = Sql.i64("sessions")(cols)(stmt)?
-				hours = Sql.f64("hours")(cols)(stmt)?
-				km = Sql.f64("km")(cols)(stmt)?
-				Ok({ sport, sessions, hours, km })
+				moving_time = Sql.i64("moving_time")(cols)(stmt)?
+				distance_m = Sql.f64("distance_m")(cols)(stmt)?
+				Ok({ sport, sessions, moving_time, distance_m })
 			},
 		})?
 		ytd = stats_rows!(path, "${(year).to_str()}-01-01")?
@@ -91,7 +89,7 @@ ReportHealth :: [].{
 			# one row per sport as the athlete names it (Render.by_plain_name),
 			# busiest first; the JSON keeps Strava's own sport_type rows
 			to_table = |rows| {
-				folded = Render.by_plain_name(rows, |r| r.sport, |a, b| { sport: a.sport, sessions: a.sessions + b.sessions, hours: a.hours + b.hours, km: a.km + b.km })
+				folded = Render.by_plain_name(rows, |r| r.sport, |a, b| { sport: a.sport, sessions: a.sessions + b.sessions, moving_time: a.moving_time + b.moving_time, distance_m: a.distance_m + b.distance_m })
 				ordered = List.sort_with(folded, |a, b| if (a.row.sessions > b.row.sessions) Before else if (a.row.sessions < b.row.sessions) After else Same)
 				Render.render_table(
 					["sport", "sessions", "time", "distance"],
@@ -100,8 +98,8 @@ ReportHealth :: [].{
 						|e| [
 							e.name,
 							(e.row.sessions).to_str(),
-							"${Render.fmt0(e.row.hours)}h",
-							(if (e.row.km >= 1.0) "${Render.fmt0(Render.dist_value(units, e.row.km * 1000.0))} ${Render.dist_unit(units)}" else "-"),
+							"${Render.fmt0(e.row.moving_time.to_f64() / 3600.0)}h",
+							(if (e.row.distance_m >= 1000.0) "${Render.fmt0(Render.dist_value(units, e.row.distance_m))} ${Render.dist_unit(units)}" else "-"),
 						],
 					),
 				)
@@ -120,13 +118,13 @@ ReportHealth :: [].{
 			}
 		}
 	}
-	stats_rows! : Str, Str => Try(List({ sport : Str, sessions : I64, hours : F64, km : F64 }), _)
+	stats_rows! : Str, Str => Try(List({ sport : Str, sessions : I64, moving_time : I64, distance_m : F64 }), _)
 	stats_rows! = |path, cutoff|
 		Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(CAST(sport_type AS TEXT), '') AS sport, COUNT(*) AS sessions,
-				\\       CAST(SUM(moving_time) / 3600.0 AS REAL) AS hours,
-				\\       CAST(COALESCE(SUM(distance), 0) / 1000.0 AS REAL) AS km
+				\\       CAST(COALESCE(SUM(moving_time), 0) AS INTEGER) AS moving_time,
+				\\       CAST(COALESCE(SUM(distance), 0) AS REAL) AS distance_m
 				\\FROM activities WHERE start_local >= :cutoff
 				\\GROUP BY sport_type ORDER BY sessions DESC, sport_type
 			,
@@ -134,9 +132,9 @@ ReportHealth :: [].{
 			rows: |cols| |stmt| {
 				sport = Sql.str("sport")(cols)(stmt)?
 				sessions = Sql.i64("sessions")(cols)(stmt)?
-				hours = Sql.f64("hours")(cols)(stmt)?
-				km = Sql.f64("km")(cols)(stmt)?
-				Ok({ sport, sessions, hours, km })
+				moving_time = Sql.i64("moving_time")(cols)(stmt)?
+				distance_m = Sql.f64("distance_m")(cols)(stmt)?
+				Ok({ sport, sessions, moving_time, distance_m })
 			},
 		})
 
@@ -676,7 +674,6 @@ ReportHealth :: [].{
 			with_estimated_power: cov.with_estimated_power,
 			with_streams: cov.with_streams,
 			unanalyzed: cov.unanalyzed,
-			zero_load: cov.zero_load,
 			undateable_activities: cov.undateable,
 			unrankable_activities: cov.unrankable,
 			rated: rated_total,
@@ -686,10 +683,6 @@ ReportHealth :: [].{
 			strength_unread_lines: List.fold(unread_sets, 0, |n, u| n + List.len(u.lines).to_i64_wrap()),
 			strength_unread_ids: List.map(unread_sets, |u| u.id),
 			scored_by: models,
-			conf_high: conf.hi,
-			conf_medium: conf.med,
-			conf_low: conf.lo,
-			conf_none: conf.non,
 			# every session of the history and its moving time by confidence
 			# tier, in all and per family, the unscored ones included; an
 			# estimated session is in the low tier and counted again in
@@ -896,10 +889,10 @@ ReportHealth :: [].{
 						[
 							"",
 							"  confidence (how measured each load is):",
-							"    high (power, or pace on a run, a row or a swim): ${(p.conf_high).to_str()}",
-							"    medium (HR / RPE): ${(p.conf_medium).to_str()}",
-							"    low (relative effort, your median, scaled heart rate, pace on another sport): ${(p.conf_low).to_str()}",
-							"    none (unscored): ${(p.conf_none).to_str()}",
+							"    high (power, or pace on a run, a row or a swim): ${(conf.hi).to_str()}",
+							"    medium (HR / RPE): ${(conf.med).to_str()}",
+							"    low (relative effort, your median, scaled heart rate, pace on another sport): ${(conf.lo).to_str()}",
+							"    none (unscored): ${(conf.non).to_str()}",
 							"",
 						],
 						RenderDoctor.coverage_lines(p.coverage),
@@ -910,7 +903,7 @@ ReportHealth :: [].{
 							"  hr-less endurance sessions in a row: ${(p.hr_missing_streak).to_str()}",
 							"  rides on estimated power (30d): ${(p.estimated_power_count_30d).to_str()}",
 							"  implausible heart-rate and power samples dropped (30d): ${Render.fmt1(p.junk_filtered_pct_30d)}% overall · worst session ${Render.fmt1(p.junk_worst_session_pct_30d)}%",
-							"  zero load (no usable data): ${(p.zero_load).to_str()}",
+							"  zero load (no usable data): ${(cov.zero_load).to_str()}",
 							"  not yet analyzed: ${(p.unanalyzed).to_str()}",
 							"  fitness start: ${RenderFitness.start_line(p.fitness_start)}",
 							# Beside "not yet analyzed", not replacing it: one is what has
@@ -1121,18 +1114,6 @@ ReportHealth :: [].{
 				Ok(rows) => List.first(rows) ?? ""
 				Err(_) => ""
 			}
-			# the short-rung column, which the window always leaves NULL since the
-			# power view folds nothing: -1 (its own read for the same reason)
-			cs_rows = Sql.query_many!({
-				path: Path.utf8(path),
-				query: "SELECT COALESCE(curve_short, -1) AS fcs FROM viz_focus WHERE id = 1",
-				bindings: [],
-				rows: Sql.i64("fcs"),
-			})
-			curve_short = match cs_rows {
-				Ok(rows) => List.first(rows) ?? -1
-				Err(_) => -1
-			}
 			# the session the map's card is up for, -1 when none is or the
 			# window never reported one (its own read for the same reason)
 			mi_rows = Sql.query_many!({
@@ -1278,12 +1259,12 @@ ReportHealth :: [].{
 				}
 				Err(_) => no_write_error
 			}
-			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", layers: "", pane: "", week: "", setting: "", place: "", places: [], sync: sync_of(Bool.False, "", 0), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", map_id: -1, weather: "", layers: "", pane: "", week: "", setting: "", place: "", places: [], sync: sync_of(Bool.False, "", 0), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 			focus = match focus_rows {
 				Err(_) => absent
 				Ok(rows) => match List.first(rows) {
 					Err(_) => absent
-					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: RenderDoctor.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, layers, pane, week, setting, place, places, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: RenderDoctor.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, map_id, weather, layers, pane, week, setting, place, places, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 				}
 			}
 			# the last ten directives, newest first, each with its status and
@@ -1414,7 +1395,7 @@ ReportHealth :: [].{
 			Ok(e) => e == 1
 			Err(_) => Bool.False
 		}
-		none = { found: Bool.False, acked: Bool.False, id: -1, status: "none", view: -1, range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, capture: "", family: "", short: -1, layers: "", error: "" }
+		none = { found: Bool.False, acked: Bool.False, id: -1, status: "none", view: -1, range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, capture: "", family: "", layers: "", error: "" }
 		or_int = |r, fallback| match r {
 			Ok(x) => x
 			Err(_) => fallback
@@ -1484,7 +1465,7 @@ ReportHealth :: [].{
 							if (!t.ack) "pending"
 							else if (List.is_empty(marked)) "raced"
 							else Bus.mark_status(cap_ref)
-						{ found: Bool.True, acked: status == Bus.mark_status(cap_ref), id: w.id, status, view: w.v, range: w.rg, cursor_day: w.cd, trace_day: w.td, trace_id: w.ti, ghost_day: w.gd, ghost_id: w.gi, capture: w.cp, family: w.fm, short: w.sh, layers: w.ly, error: cap_ref }
+						{ found: Bool.True, acked: status == Bus.mark_status(cap_ref), id: w.id, status, view: w.v, range: w.rg, cursor_day: w.cd, trace_day: w.td, trace_id: w.ti, ghost_day: w.gd, ghost_id: w.gi, capture: w.cp, family: w.fm, layers: w.ly, error: cap_ref }
 					}
 				}
 			}
@@ -1666,7 +1647,7 @@ ReportHealth :: [].{
 		} else {
 			Output.out!(
 				{
-					ftp,
+					ftp_w: ftp,
 					ftp_known,
 					source,
 					test_kind: test.kind,

@@ -151,7 +151,7 @@ Projection :: [].{
 	## price each session in a window by its target: the (day, load) pairs,
 	## and the sessions whose target could not price them, with the reason
 	## (ADR 0009: unpriced is stated, never a silent zero)
-	price_sessions : List(PlanSession), ProjectionInputs -> { loads : List({ d : I64, tss : F64 }), unprojected : List({ date : Str, target_literal : Str, reason : Str }) }
+	price_sessions : List(PlanSession), ProjectionInputs -> { loads : List({ d : I64, tss : F64 }), unprojected : List({ date : Str, target_literal : Str, reason_code : Str }) }
 	price_sessions = |sessions, inp|
 		List.fold(
 			sessions,
@@ -159,7 +159,7 @@ Projection :: [].{
 			|acc, s|
 				match projected_load(s.target, inp) {
 					Load(x) => { ..acc, loads: List.append(acc.loads, { d: s.d, tss: x }) }
-					Unprojected(r) => { ..acc, unprojected: List.append(acc.unprojected, { date: s.date, target_literal: Targets.target_literal(s.target), reason: r }) }
+					Unprojected(r) => { ..acc, unprojected: List.append(acc.unprojected, { date: s.date, target_literal: Targets.target_literal(s.target), reason_code: r }) }
 				},
 		)
 
@@ -317,7 +317,7 @@ Projection :: [].{
 	## horizon and the day-by-day series. A horizon at or before the baseline
 	## has no series and states the baseline. `projected` counts the sessions
 	## their target priced and `unprojected` names the rest with the reason.
-	project_plan : { ctl : F64, atl : F64 }, I64, I64, List(PlanSession), ProjectionInputs, Fill -> { ctl : F64, atl : F64, tsb : F64, considered : U64, projected : U64, unprojected : List({ date : Str, target_literal : Str, reason : Str }), series : List(ProjectedDay), sources : Load.Mix }
+	project_plan : { ctl : F64, atl : F64 }, I64, I64, List(PlanSession), ProjectionInputs, Fill -> { ctl : F64, atl : F64, tsb : F64, considered : U64, projected : U64, unprojected : List({ date : Str, target_literal : Str, reason_code : Str }), series : List(ProjectedDay), sources : Load.Mix }
 	project_plan = |base, base_days, horizon, sessions, inp, fill| {
 		in_window = List.keep_if(sessions, |s| s.d > base_days and s.d <= horizon)
 		priced = price_sessions(in_window, inp)
@@ -647,7 +647,7 @@ expect {
 		and List.map(p.series, |x| x.load_known) == [Bool.True, Bool.False, Bool.False, Bool.True, Bool.True, Bool.True, Bool.True, Bool.True]
 		and (mixed.load - 45.0).abs() < 0.000001
 		and ((List.get(p.series, 1)) ?? proj_day0).load.abs() < 0.000001
-		and List.map(p.unprojected, |u| u.reason) == ["no_target", "no_hr_zones"]
+		and List.map(p.unprojected, |u| u.reason_code) == ["no_target", "no_hr_zones"]
 		and p.considered == 5
 		and p.projected == 3
 		and p.sources == { target: 3, estimate: 0, habit: 0, rest: 4, none: 1 }
@@ -670,7 +670,7 @@ expect {
 		and List.all(expected, |e| (at(e.i) - e.l).abs() < 0.000001)
 		and at(0) > 0.0 and at(6) > 0.0
 		and p.projected == 3
-		and List.map(p.unprojected, |u| u.reason) == ["no_target", "no_hr_zones"]
+		and List.map(p.unprojected, |u| u.reason_code) == ["no_target", "no_hr_zones"]
 		and p.sources == { target: 2, estimate: 2, habit: 4, rest: 0, none: 0 }
 }
 

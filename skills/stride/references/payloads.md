@@ -13,10 +13,10 @@ Every payload below lives under `.data`. A field this skill does not name may st
 
 - `as_of`
 - `timezone_known`
-- `fitness_ctl`, `fatigue_atl`, `form_tsb` (after today's training)
+- `ctl`, `atl`, `tsb` (fitness, fatigue and form after today's training)
 - `family_fitness` rows `{family, ctl, atl, last_date}`, fittest first, every family with load in 90 days, and
-  `earlier_sports` `{known, ctl, atl}`, the families with none summed; together they sum to `fitness_ctl` and
-  `fatigue_atl`, and no family carries a form
+  `earlier_sports` `{known, ctl, atl}`, the families with none summed; together they sum to `ctl` and `atl`, and no
+  family carries a form
 - `ctl_warming_up`
 - `fitness_start` `{start, first_date, opening_date, seed, early_load, late_load}` (`start` is `seeded`, `zero_rising`,
   `zero_pending` or `zero_unjudged`, the last for a series built before the start was judged, which the next
@@ -28,10 +28,10 @@ Every payload below lives under `.data`. A field this skill does not name may st
 - `form_band_days` + `form_band_days_capped`
 - `form_state` (`high_modeled_fatigue` below -30, `modeled_fatigue_building` -30 to -10, `balanced` -10 to +10, `fresh`
   above +10 and below +15, `very_fresh` +15 to +25, `fitness_falling` above +25)
-- `last_7d`/`last_28d` (zone seconds, `tss`, `moving_time`, `distance_m`, `sessions`, `unscored_sessions` (sessions with
-  no load; `tss` sums the others), `imputed_sessions` and `imputed_tss` (sessions scored at the athlete's median for
-  their sport, an estimate, and the part of `tss` they carry), easy/moderate/hard shares, which are measurements only
-  with `polarization_known`, and `load_coverage`
+- `last_7d`/`last_28d` (zone seconds, `load`, `moving_time`, `distance_m`, `sessions`, `unscored_sessions` (sessions
+  with no load; `load` sums the others), `imputed_sessions` and `imputed_load` (sessions scored at the athlete's median
+  for their sport, an estimate, and the part of `load` they carry), easy/moderate/hard shares, which are measurements
+  only with `polarization_known`, and `load_coverage`
   `{high_pct, medium_pct, low_pct, known, sessions, moving_time, high, medium, low, estimated, unscored}`, the
   percentages a share of load, the tiers `{sessions, moving_time}` counting every session, unscored ones included,
   `estimated` a part of `low`)
@@ -43,7 +43,7 @@ Every payload below lives under `.data`. A field this skill does not name may st
 - `hr_zones`
 - `load_days`
 - `sports_28d` rows
-  `{sport, sessions, tss, moving_time, distance_m, last_date, unscored_sessions, unscored_reason, imputed_sessions}`
+  `{sport, sessions, load, moving_time, distance_m, last_date, unscored_sessions, unscored_reason, imputed_sessions}`
   (`unscored_reason` as `activity` codes it, empty when every session was scored; `imputed_sessions` the ones scored at
   the median)
 - `hard_days` `{d14, d28, spacing_median_days_28d, spacing_known, days_since_last, days_since_known}` (days with 5+ hard
@@ -102,44 +102,45 @@ One Monday-to-Sunday week:
 `{blocks, months, gap_weeks}`; blocks are described, never named.
 
 - Block
-  `{start_date, end_date, weeks, span_weeks, total_load, mean_weekly_load, sessions, closed, easy_pct, moderate_pct, hard_pct, polarization_known, slope_tss_per_week, trend_r2, trend_known, fitted_start_load, fitted_end_load, ftp_start, ftp_end, ftp_lo, ftp_hi, ftp_known, ftp_family, ftp_family_pct}`
-- month `{month, load, sessions, partial, ftp_family, ftp_family_pct, ftp_lo, ftp_hi, ftp_start, ftp_end, ftp_known}`
+  `{start_date, end_date, weeks, span_weeks, total_load, mean_weekly_load, sessions, closed, easy_pct, moderate_pct, hard_pct, polarization_known, slope_load_per_week, trend_r2, trend_known, fitted_start_load, fitted_end_load, ftp_start_w, ftp_end_w, ftp_lo_w, ftp_hi_w, ftp_known, ftp_family, ftp_family_pct}`
+- month
+  `{month, load, sessions, partial, ftp_family, ftp_family_pct, ftp_lo_w, ftp_hi_w, ftp_start_w, ftp_end_w, ftp_known}`
 
 Never compare a `partial` month with a complete one.
 
-### `stride compare [week|month]`
+### `stride compare [7d|28d]`
 
-`{period, window_label, current, prior, fitness_start}` (`fitness_start` as in `summary`), each side with `tss`,
-`sessions`, `unscored_sessions`, `imputed_sessions`, `imputed_tss` (the part of `tss` scored at the athlete's median for
-the sport, an estimate), `hard_min`, `easy_pct`, `ctl`, `has_data`, `polarization_known`. While either side holds an
-unscored session the two `tss` totals are not comparable: say so rather than reading a trend from them.
+`{period, current, prior, fitness_start}` (`fitness_start` as in `summary`), each side with `load`, `sessions`,
+`unscored_sessions`, `imputed_sessions`, `imputed_load` (the part of `load` scored at the athlete's median for the
+sport, an estimate), `hard_s`, `easy_pct`, `ctl`, `has_data`, `polarization_known`. While either side holds an unscored
+session the two `load` totals are not comparable: say so rather than reading a trend from them.
 
 ### `stride load [days]`
 
 Daily rows
-`{day, sessions, unscored_sessions, imputed_sessions, imputed_tss, tss, ctl, atl, tsb, fitness_start, families, earlier_sports}`
-(`imputed_tss` the part of `tss` scored at the athlete's median for the sport, an estimate) (`fitness_start` the series'
-start code, as in `summary`) (a day with `unscored_sessions` above 0 held sessions with no load, not rest), families
-`[{family, tss, ctl, atl}]`: fitness and fatigue per sport family with load in the window, and `earlier_sports`
-`{known, ctl, atl}` the families without, summed, so the two sum to the day's `ctl` and `atl` at any window length; form
-comes only from the combined `tsb`, each day's after that day's training.
+`{day, sessions, unscored_sessions, imputed_sessions, imputed_load, load, ctl, atl, tsb, fitness_start_code, families, earlier_sports}`
+(`imputed_load` the part of `load` scored at the athlete's median for the sport, an estimate) (`fitness_start_code` the
+series' start code, as in `summary`) (a day with `unscored_sessions` above 0 held sessions with no load, not rest),
+families `[{family, load, ctl, atl}]`: fitness and fatigue per sport family with load in the window, and
+`earlier_sports` `{known, ctl, atl}` the families without, summed, so the two sum to the day's `ctl` and `atl` at any
+window length; form comes only from the combined `tsb`, each day's after that day's training.
 
 ### `stride activities [N] [sport]`
 
 Rows
-`{id, date, name, sport, moving_time, distance_m, tss, np_w, intensity, load_model, hard_s, hard_known, relative_effort, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, power_known, intensity_known, hr_known, zones_known, date_known, rankable}`,
+`{id, date, name, sport, moving_time, distance_m, load, np_w, intensity, load_model, hard_s, hard_known, relative_effort, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, power_known, intensity_known, hr_known, zones_known, date_known, rankable}`,
 newest first. `date_known: false` means `date` is empty, not a date, and `rankable: false` rows (an unusable timestamp)
 come first; name such a row to the athlete rather than reasoning from its date. Sport is a family word (`bike`, `run`,
 `row`, `swim`, `walk`, `strength`) or an exact sport type.
 
 ### `stride activity <id>`
 
-- `{id, name, date, sport, moving_time, distance_m, tss, load_model, threshold_source, unscored_reason, ftp_used, np_w, intensity, power_known, intensity_known, avg_hr, max_hr, hr_known, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known, hard_s, hard_by_power_s, power_intensity, power_bests, pace_bests, decoupling_pct, decoupling_known, decoupling_signal, interval_summary, segments, hr_drift, hr_drift_known, detection_attempted, pool_length_m, pool_length_known, rests_from, work, streams_unreadable, baselines, w_prime_balance, splits, erg_scale, erg_scale_known}`
+- `{id, name, date, sport, moving_time, distance_m, load, load_model, threshold_source, unscored_reason, ftp_used, np_w, intensity, power_known, intensity_known, avg_hr, max_hr, hr_known, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known, hard_s, hard_by_power_s, power_intensity, power_bests, pace_bests, decoupling_pct, decoupling_known, decoupling_signal, interval_summary, segments, hr_drift, hr_drift_known, detection_attempted, pool_length_m, pool_length_known, rests_from, work, streams_unreadable, baselines, w_prime_balance, splits, erg_scale, erg_scale_known}`
 - `work`
-  `{read, basis, reason, share_known, working_s, resting_s, longest_s, working_pct, err_s, err_pct, longest_err_s, spacing_s, speed_mps, speed_known, watts, watts_known, hr, hr_known, per_beat, per_beat_known, per_beat_lens}`
+  `{read, basis, reason_code, share_known, working_s, resting_s, longest_s, working_pct, err_s, err_pct, longest_err_s, spacing_s, speed_mps, speed_known, watts, watts_known, hr, hr_known, per_beat, per_beat_known, per_beat_lens}`
 - `power_intensity` `{easy_s, moderate_s, hard_s}`
 - `power_bests` `{w60, w180, w300, w1200}`
-- `pace_bests` `{s300, s600, s1200, span300_s, span600_s, span1200_s, spacing_s, between_samples, reason}`
+- `pace_bests` `{s300, s600, s1200, span300_s, span600_s, span1200_s, spacing_s, between_samples, reason_code}`
 - each baseline `{current, baseline_median, percentile, delta_pct, sample_count, known}`
 - `w_prime_balance`
   `{min_j, end_j, known, model_exceeded, reason, cp_used, w_prime_used, fit_points, fit_r2, fit_family, fit_status, fit_reason}`
@@ -199,7 +200,7 @@ unusable.
 
 ### `stride zones`
 
-`{ftp, ftp_known, source, test_kind, test_date, zones, power_reason_code, power_reason, hr_zones}`, zones
+`{ftp_w, ftp_known, source, test_kind, test_date, zones, power_reason_code, power_reason, hr_zones}`, zones
 `{z, name, lo_w, hi_w}`: the ride FTP's seven power zones, where 0 is an open bound, empty with `ftp_known: false`, when
 `power_reason_code` and `power_reason` say why (`no_sessions` for an athlete who does not ride: no ride test applies to
 her); `hr_zones` `{set, z1_max, z2_max, z3_max, z4_max}`, the global heart-rate ceilings. Errors, only with no FTP and
@@ -207,11 +208,11 @@ either no heart-rate zones or no activity: `no_power_data` and `no_threshold`.
 
 ### `stride top <metric> [n] [sport]`
 
-Best sessions by `hr`, `tss`, `power`, `intensity`, `distance`, `time` or `output`; `top hr` ranks the stored `avg_hr`.
+Best sessions by `hr`, `load`, `power`, `intensity`, `distance`, `time` or `output`; `top hr` ranks the stored `avg_hr`.
 
 ### `stride stats`
 
-Career and year-to-date rows `{sport, sessions, hours, km}`.
+Career and year-to-date rows `{sport, sessions, moving_time, distance_m}`.
 
 ### `stride week`
 
@@ -222,19 +223,19 @@ whole session log.
 
 `{exercises, monthly, sessions}`; exercise `{exercise, measure, points}`, point
 `{date, top_kg, kg_reps, top_reps, total_reps, top_hold_s, total_hold_s, e1rm_kg, e1rm_reps, e1rm_known, e1rm_approx, top_per_side}`;
-month `{month, kg, tonnage_known, covered, total}`; sessions `{total, with_sets, pasted_unparsed}`.
+month `{month, tonnage_kg, tonnage_known, covered, total}`; sessions `{total, with_sets, pasted_unparsed}`.
 
 ### `stride weather [--refresh]`
 
 - `{fetched, fetch_reason, place_known, place, lat, lon, timezone, timezone_source, fetched_known, fetched_at, stale, matches_config, last_error, days}`
 - day
-  `{date, forecast_known, absent_reason, temp_known, temp_max_c, temp_min_c, feels_known, feels_max_c, feels_min_c, precip_known, precip_mm, rain_chance_known, rain_chance_pct, wind_known, wind_max_ms, gust_max_ms, code_known, weather_code, conditions}`
+  `{date, forecast_known, absent_reason, temp_known, temp_max_c, temp_min_c, feels_known, feels_max_c, feels_min_c, precip_known, precip_mm, rain_chance_known, rain_chance_pct, wind_known, wind_max_mps, gust_max_mps, code_known, weather_code, conditions}`
 
 `stride plan --json` carries the same block as `weather`, without `fetched` and `fetch_reason`.
 
 ### `stride doctor`
 
-- `{activities, with_hr, with_power, with_estimated_power, estimated_power_count_30d, with_streams, rated, unanalyzed, awaiting_metrics, awaiting_metrics_known, config_error, zero_load, scored_by, conf_high, conf_medium, conf_low, conf_none, coverage {total, families[{family, sessions, moving_time, high, medium, low, estimated, unscored}]}, rung_ratios, ftp_derived_sports, ftp_setting, ride_cp, zones_set, sport_zone_overrides, global_zones, hr_missing_streak, junk_filtered_pct_30d, junk_worst_session_pct_30d, pending_streams, streams_retry_capped, pending_routes, routes_retry_capped, pending_laps, laps_retry_capped, strava_connected, swims_without_css, runs_without_threshold, strava_fields, strength_unrated, strength_without_sets, strength_without_sets_ids, strength_unread_lines, strength_unread_ids, undateable_activities, unrankable_activities, time, time_ok, timezone_known, units, units_source, units_default_reason, units_unread_config, forecast_check, fitness_start, weather, journal_mode, concurrent_reads_ok, database_path, home_variable, other_database_path}`
+- `{activities, with_hr, with_power, with_estimated_power, estimated_power_count_30d, with_streams, rated, unanalyzed, awaiting_metrics, awaiting_metrics_known, config_error, scored_by, coverage {total, families[{family, sessions, moving_time, high, medium, low, estimated, unscored}]}, rung_ratios, ftp_derived_sports, ftp_setting, ride_cp, zones_set, sport_zone_overrides, global_zones, hr_missing_streak, junk_filtered_pct_30d, junk_worst_session_pct_30d, pending_streams, streams_retry_capped, pending_routes, routes_retry_capped, pending_laps, laps_retry_capped, strava_connected, swims_without_css, runs_without_threshold, strava_fields, strength_unrated, strength_without_sets, strength_without_sets_ids, strength_unread_lines, strength_unread_ids, undateable_activities, unrankable_activities, time, time_ok, timezone_known, units, units_source, units_default_reason, units_unread_config, forecast_check, fitness_start, weather, journal_mode, concurrent_reads_ok, database_path, home_variable, other_database_path}`
 - `ftp_setting` `{set_by, indoor, outdoor, unknown}`
 - `ride_cp`
   `{known, cp, w_prime, fit_r2, fit_points, fit_qualified_points, fit_status, fit_reason, window_days, sessions}`
@@ -247,8 +248,8 @@ month `{month, kg, tonnage_known, covered, total}`; sessions `{total, with_sets,
   `{place_known, place, fetched_known, fetched_at, stale, matches_config, last_error, timezone_source, days_stored}`
 - `forecast_check` as in `project`
 - `fitness_start` as in `summary`
-- `areas` `[{area, verdict, summary, items}]`, items `{label, value, evidence, next, reason_code}`, the screen's six
-  areas (DATA, SCORING, SYNC, THRESHOLDS, ZONES, EASY WORK) with `verdict` `sound`, `attention` or `problem`
+- `areas` `[{area, state, summary, items}]`, items `{label, value, evidence, next, reason_code}`, the screen's six areas
+  (DATA, SCORING, SYNC, THRESHOLDS, ZONES, EASY WORK) with `state` `sound`, `check` or `problem`
 - `verdict` one sentence over them
 - `thresholds` and `markers` as in `summary`
 
@@ -258,7 +259,7 @@ month `{month, kg, tonnage_known, covered, total}`; sessions `{total, with_sets,
 - views `{id, name}`
 - fields `{name, kind, accepts}`
 - focus
-  `{present, live, age_seconds, updated_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, layers, pane, week, setting, place, places, sync, write_error_known, write_error, write_error_at}`,
+  `{present, live, age_seconds, updated_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, map_id, weather, layers, pane, week, setting, place, places, sync, write_error_known, write_error, write_error_at}`,
   sync `{state, new, last_sync}`
 - history and captures rows
   `{id, created_at, status, error, applied_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, capture, result}`
@@ -268,11 +269,11 @@ month `{month, kg, tonnage_known, covered, total}`; sessions `{total, with_sets,
 ### `stride sync`
 
 `{synced, new_activities, updated_activities, pruned, streams_fetched, streams_skipped, pending_streams, notes_fetched, notes_skipped, pending_notes, routes_fetched, routes_skipped, pending_routes, laps_fetched, laps_skipped, pending_laps, details_fetched, details_skipped, pending_details, stopped, resumable, resume_at, analyzed, computed, weather}`;
-`weather` `{attempted, ok, reason, days, error}`
+`weather` `{attempted, ok, reason_code, days, error}`
 
 ### `stride analyze`
 
-`{computed, stream_errors, stream_errors_capped, form_tsb, form_tsb_known, form_state, form_delta_7d, form_delta_known, converged, fitness_start}`
+`{computed, stream_errors, stream_errors_capped, tsb, tsb_known, form_state, form_delta_7d, form_delta_known, converged, fitness_start}`
 (`fitness_start` as in `summary`)
 
 ### `stride week add`
@@ -283,7 +284,7 @@ The session with its target: `target_known`, `target_kind` (`power`, `hr`, `zone
 
 ### `stride complete`
 
-`{completed_session, replaced_activity, dropped_substitute, target_known, target_kind, target_literal, target_reps, target_dur_s, target_watts, detected_known, detected_reps, detected_mean_dur_s, detected_mean_watts, reps_delta, watts_pct, exec_known, exec_reason}`,
+`{session_id, replaced_activity, dropped_substitute, target_known, target_kind, target_literal, target_reps, target_dur_s, target_watts, detected_known, detected_reps, detected_mean_dur_s, detected_mean_watts, reps_delta, watts_pct, exec_known, exec_reason}`,
 plus per kind `{hr_under_s, hr_in_s, hr_over_s, hr_mean}`, `{zone_below_s, zone_in_s, zone_above_s}`,
 `{pace_basis, pace_actual_s, pace_pct, pace_reps, pace_reps_delta}` or `{rpe_actual, rpe_known}`. Completing a done
 session again replaces its link, and `replaced_activity` names the old one.
@@ -306,7 +307,7 @@ session again replaces its link, and `replaced_activity` names the old one.
 
 - `{target_date, days_away, projected_from, baseline_known, ftp_known, plan_source, ctl, atl, tsb, sessions_considered, sessions_projected, unprojected, hypothetical, series, load_sources, forecast_check, fitness_start}`
   (`fitness_start` as in `summary`)
-- unprojected `{date, target_literal, reason}` (`no_target`, `no_ftp`, `no_hr_zones`, `no_threshold_pace`)
+- unprojected `{date, target_literal, reason_code}` (`no_target`, `no_ftp`, `no_hr_zones`, `no_threshold_pace`)
 - hypothetical `{date, target_kind, target_literal, reps, dur_s, watts}`
 - series `{date, load, load_known, load_source, ctl, atl, tsb}`
 - `load_sources` `{target, estimate, habit, rest, none}`
@@ -335,7 +336,7 @@ empty when `declined`)
 
 ### `stride strength import`
 
-`{imported: [{activity_id, rows, sets, dropped: [{set, exercise, reason}], zeroed: [{set, exercise, recorded}]}], skipped: [{activity_id, reason, dropped}]}`;
+`{imported: [{activity_id, rows, sets, dropped: [{set, exercise, reason_code}], zeroed: [{set, exercise, recorded}]}], skipped: [{activity_id, reason_code, dropped}]}`;
 drop reasons `no_exercise_name`, `no_reps`, `bad_reps`, `bad_duration`, `unknown_weight_unit`, `bad_weight`; skip
 reasons `undecodable_workout`, `bad_activity_id`, `duplicate_activity`, `unknown_activity`, `not_strength`, `no_sets`,
 `no_usable_sets`. Only `unreadable_file` and `bad_json` fail the command.

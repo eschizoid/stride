@@ -74,8 +74,8 @@ Sync :: [].{
 		}
 
 	# ── reading the answer ──────────────────────────────────────────────────
-	# The engine's envelope: `{"schema_version":3,"data":{...}}` on success,
-	# `{"schema_version":3,"error":{"code":...,"message":...}}` on failure.
+	# The engine's envelope: `{"schema_version":4,"data":{...}}` on success,
+	# `{"schema_version":4,"error":{"code":...,"message":...}}` on failure.
 	# The sync payload's own weather block carries an `error` string, so the
 	# failure shape is told apart by `"error":{`, an object, never by the key.
 	# A success can still end short: its `stopped` names Strava's limits, and
@@ -377,8 +377,8 @@ expect Sync.plain("Strava answered 502 — try later") == "Strava answered 502" 
 # envelopes as the engine prints them: a clean run with new activities, a
 # run with nothing new, a run stopped by each limit, and the error shapes
 expect {
-	ok = |stopped, new, computed| "{\"schema_version\":3,\"data\":{\"analyzed\":true,\"computed\":${computed},\"new_activities\":${new},\"notes_fetched\":0,\"pruned\":0,\"routes_fetched\":0,\"stopped\":\"${stopped}\",\"streams_fetched\":0,\"weather\":{\"attempted\":false,\"days\":0,\"error\":\"\",\"ok\":false,\"reason\":\"fresh\"}}}"
-	err = |code, msg| "{\"schema_version\":3,\"error\":{\"code\":\"${code}\",\"message\":\"${msg}\"}}"
+	ok = |stopped, new, computed| "{\"schema_version\":4,\"data\":{\"analyzed\":true,\"computed\":${computed},\"new_activities\":${new},\"notes_fetched\":0,\"pruned\":0,\"routes_fetched\":0,\"stopped\":\"${stopped}\",\"streams_fetched\":0,\"weather\":{\"attempted\":false,\"days\":0,\"error\":\"\",\"ok\":false,\"reason\":\"fresh\"}}}"
+	err = |code, msg| "{\"schema_version\":4,\"error\":{\"code\":\"${code}\",\"message\":\"${msg}\"}}"
 	Sync.envelope(ok("complete", "2", "2")) == { new: 2, changed: Bool.True, end: Done }
 		and Sync.envelope(ok("complete", "0", "0")) == { new: 0, changed: Bool.False, end: Done }
 		and Sync.envelope(ok("budget_reached", "0", "3")) == { new: 0, changed: Bool.True, end: Ended(Limit) }

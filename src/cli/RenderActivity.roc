@@ -133,7 +133,7 @@ RenderActivity :: [].{
 		as_pace = |v| "${Units.sport_pace(units, sport, v)}${(Units.pace_basis(units, sport)).label}"
 		rungs = List.keep_if([("5min", b.s300, b.span300_s, 300), ("10min", b.s600, b.span600_s, 600), ("20min", b.s1200, b.span1200_s, 1200)], |(_, v, _, _)| v > 0.0)
 		spans = Str.join_with(List.map(rungs, |(_, _, s, _)| Render.mmss(s)), ", ")
-		if b.reason == "too_sparse" {
+		if b.reason_code == "too_sparse" {
 			"no best: samples ${b.spacing_s.to_str()} s apart, past the ${Metrics.max_sample_gap_s.to_str()} s a best bridges"
 		} else if List.is_empty(rungs) {
 			""
@@ -169,13 +169,13 @@ RenderActivity :: [].{
 			err = if (w.err_pct >= 0.5) " ± ${Render.fmt0(w.err_pct)}" else ""
 			longest_err = if (w.longest_err_s > 0) " ± ${Render.mmss(w.longest_err_s)}" else ""
 			"${Render.fmt0(w.working_pct)}%${err} ${verb} (${Render.hms(w.working_s)} of ${Render.hms(w.working_s + w.resting_s)}) · longest continuous ${Render.hms(w.longest_s)}${longest_err}${pace}${watts}${beat}"
-		} else if w.reason == "uncertain_speed" {
+		} else if w.reason_code == "uncertain_speed" {
 			"share not told: one pace between walking and jogging, which speed alone cannot place${pace}${beat}"
-		} else if w.reason == "too_coarse" {
+		} else if w.reason_code == "too_coarse" {
 			"share not told: samples ${w.spacing_s.to_str()} s apart, too far apart for stretches this short"
-		} else if w.reason == "too_sparse" {
+		} else if w.reason_code == "too_sparse" {
 			"not read: most samples lie further apart than the longest gap stride bridges"
-		} else if w.reason == "no_signal" {
+		} else if w.reason_code == "no_signal" {
 			signals = if (ride) "power or cadence stream" else if (fam == "Rowing") "stroke-rate stream, nor a distance stream from an erg's monitor (a total distance alone places no stroke)" else if (fam == "Swim") "laps marking a rest, nor a distance stream" else if (fam == "Walk") "distance stream" else "cadence or distance stream"
 			"not read: no ${signals}"
 		} else {
@@ -317,7 +317,7 @@ RenderActivity :: [].{
 					# never a fabricated 0 (0.0 is a real, perfect result)
 					("drift", |row| if (row.decoupling_known) "${Render.signed(row.decoupling_pct)}%" else "-"),
 					("kJ", |row| Render.fmt0(row.output_kj)),
-					("load", |row| if (row.tss >= 0.5) Render.fmt0(row.tss) else "-"),
+					("load", |row| if (row.load >= 0.5) Render.fmt0(row.load) else "-"),
 				]
 				SpeedHr => [
 					(Units.split_rate_head(units, (List.first(rows)).map_ok(|r| r.sport).ok_or("")), |row| Units.split_rate(units, row.sport, row.distance_m, row.moving_time)),
@@ -327,7 +327,7 @@ RenderActivity :: [].{
 					# same rule: the speed/HR lens requires `distance_m > 0`, so 0.0 km on
 					# a row it refused is an absence rather than a measurement
 					(Render.dist_unit(units), |row| if (row.distance_m > 0.0) Render.fmt1(Render.dist_value(units, row.distance_m)) else "-"),
-					("load", |row| if (row.tss >= 0.5) Render.fmt0(row.tss) else "-"),
+					("load", |row| if (row.load >= 0.5) Render.fmt0(row.load) else "-"),
 				]
 				Rpe => [
 					# "-" at zero here too, but NOT for the neighbours' reason: `lens_score(Rpe, r)`
@@ -337,7 +337,7 @@ RenderActivity :: [].{
 					("duration", |row| if (row.moving_time > 0) Render.mins(row.moving_time) else "-"),
 					("hr", hr_of),
 					("rpe", prim_of),
-					("load", |row| if (row.tss >= 0.5) Render.fmt0(row.tss) else "-"),
+					("load", |row| if (row.load >= 0.5) Render.fmt0(row.load) else "-"),
 				]
 			}
 		headers = List.prepend(List.map(cols, |c| c.0), "date")
@@ -827,9 +827,9 @@ RenderActivity :: [].{
 		table = Render.render_table(
 			["metric", "prior ${lab}", "last ${lab}", "Δ"],
 			[
-				["load", window_load_cell(pr.tss, pr.unscored_sessions), window_load_cell(c.tss, c.unscored_sessions), if (unscored_any) "-" else df(c.tss, pr.tss)],
+				["load", window_load_cell(pr.load, pr.unscored_sessions), window_load_cell(c.load, c.unscored_sessions), if (unscored_any) "-" else df(c.load, pr.load)],
 				["sessions", I64.to_str(pr.sessions), I64.to_str(c.sessions), di(c.sessions, pr.sessions)],
-				["hard (min)", zc(pr.polarization_known, I64.to_str(pr.hard_min)), zc(c.polarization_known, I64.to_str(c.hard_min)), zd(di(c.hard_min, pr.hard_min))],
+				["hard (min)", zc(pr.polarization_known, I64.to_str(Fmt.minutes(pr.hard_s))), zc(c.polarization_known, I64.to_str(Fmt.minutes(c.hard_s))), zd(di(Fmt.minutes(c.hard_s), Fmt.minutes(pr.hard_s)))],
 				["easy %", zc(pr.polarization_known, I64.to_str(pr.easy_pct)), zc(c.polarization_known, I64.to_str(c.easy_pct)), zd(di(c.easy_pct, pr.easy_pct))],
 				["fitness (ctl)", Load.reading(pr.ctl), Load.reading(c.ctl), dt],
 			],
@@ -856,8 +856,8 @@ RenderActivity :: [].{
 			List.map(
 				estimated_lines(
 					[
-						{ estimated: c.imputed_tss, total: c.tss, sessions: c.imputed_sessions, of: "the last ${lab}'s ${Render.fmt0(c.tss)} load" },
-						{ estimated: pr.imputed_tss, total: pr.tss, sessions: pr.imputed_sessions, of: "the prior ${lab}'s ${Render.fmt0(pr.tss)}" },
+						{ estimated: c.imputed_load, total: c.load, sessions: c.imputed_sessions, of: "the last ${lab}'s ${Render.fmt0(c.load)} load" },
+						{ estimated: pr.imputed_load, total: pr.load, sessions: pr.imputed_sessions, of: "the prior ${lab}'s ${Render.fmt0(pr.load)}" },
 					],
 					p.imputed_sports,
 				),
@@ -868,7 +868,7 @@ RenderActivity :: [].{
 		if unscored_any {
 			"${table}\n\n→ ${compare_verdict_unscored(pr.unscored_sessions, c.unscored_sessions, ctl_d, lab)}\n  an unscored session has no heart rate, rating or threshold to score it from; ${unscored_fix("", "<id>")} (`stride activities` shows its load as -)${estimated}"
 		} else {
-			"${table}\n\n→ ${compare_verdict(rf(pr.tss).to_f64(), rf(c.tss).to_f64(), ctl_d, lab)}${estimated}"
+			"${table}\n\n→ ${compare_verdict(rf(pr.load).to_f64(), rf(c.load).to_f64(), ctl_d, lab)}${estimated}"
 		}
 	}
 }
@@ -884,7 +884,7 @@ expect RenderActivity.progress_group_label(Imperial, "Ride", "Morning Ride", Sim
 # `all_days` is populated so this exercises the real fold, not the degenerate
 # `d - p` path.
 expect {
-	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	dayof = |x| Dates.date_str_to_days(x).ok_or(0)
 	s = RenderActivity.progress_section(Metric, "X", [pr("2025-01-01", 1.5), pr("2025-08-01", 1.2)], "2025-08-01", Ef, Asc, [dayof("2025-01-01"), dayof("2025-08-01")], 0, "a different distance for this workout")
 	marks = List.len(Str.split_on(s, "···")) - 1
@@ -894,7 +894,7 @@ expect {
 # a single session states its score and stops: comparing a value to itself yields a real
 # 0%, and "holding steady" would read as a measured finding rather than an absent one
 expect {
-	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	s = RenderActivity.progress_section(Metric, "X", [pr("2025-01-01", 1.5)], "2025-01-01", Ef, Asc, [], 0, "a different distance for this workout")
 	Str.contains(s, "first session of this workout, nothing to compare against yet") and !(Str.contains(s, "holding steady")) and !(Str.contains(s, "(0%)"))
 }
@@ -906,7 +906,7 @@ expect {
 # `all_days` is DERIVED with the fold's own function — hardcoded day numbers landed
 # on a different epoch and both cases drew a marker.
 expect {
-	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	rendered = [pr("2025-10-05", 1.5), pr("2026-01-16", 1.6)]
 	# the dropped 2025-12-06 ride is present in all_days and absent from the rows
 	dayof = |x| Dates.date_str_to_days(x).ok_or(0)
@@ -924,7 +924,7 @@ expect {
 # ...and the footer says what it withheld rather than presenting a filtered count as a
 # total. Named by lens, since WHY a session is unscorable is what the athlete can act on.
 expect {
-	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	rows = [pr("2025-10-05", 1.5), pr("2026-01-16", 1.6)]
 	dayof = |x| Dates.date_str_to_days(x).ok_or(0)
 	hid = RenderActivity.progress_section(Metric, "X", rows, "2026-01-16", Ef, Asc, [dayof("2025-10-05"), dayof("2025-12-06"), dayof("2026-01-16")], 1, "a different distance for this workout")
@@ -939,7 +939,7 @@ expect {
 # HERE because an expect can hold both arms against ONE input; the e2e reaches each
 # arm from different data.
 expect {
-	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	lone = [pr("2025-01-01", 1.5)]
 	genuine = RenderActivity.progress_section(Metric, "X", lone, "2025-01-01", Ef, Asc, [], 0, "a different distance for this workout")
 	withheld = RenderActivity.progress_section(Metric, "X", lone, "2025-01-01", Ef, Asc, [], 10, "a different distance for this workout")
@@ -953,7 +953,7 @@ expect {
 # progress table under render_table's column budget, so the bar column is never the
 # widest-column victim of squeeze-and-word-wrap (a split bar reads as broken output)
 expect {
-	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	s = RenderActivity.progress_section(Metric, "X", [pr("2025-01-01", 1.2), pr("2025-02-01", 1.66)], "2025-02-01", Ef, Asc, [], 0, "a different distance for this workout")
 	Str.contains(s, "1.66 ████████████")
 }
@@ -962,7 +962,7 @@ expect {
 # the 2025-01-01 row already contains 2025-02-01), while the trend verdict is still
 # computed chronologically (1.2 → 1.66 reads as improving, not declining)
 expect {
-	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	pr = |date, ef| { name: "X", date, sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: ef * 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	s = RenderActivity.progress_section(Metric, "X", [pr("2025-01-01", 1.2), pr("2025-02-01", 1.66)], "2025-02-01", Ef, Desc, [], 0, "a different distance for this workout")
 	before_old = List.first(Str.split_on(s, "2025-01-01")).ok_or("")
 	Str.contains(before_old, "2025-02-01") and Str.contains(s, "improving")
@@ -982,15 +982,15 @@ expect List.all(
 
 # RPE lens is lower-is-better: RPE dropping 8 -> 6 reads as improving, "above your easiest"
 expect {
-	pr = |date, rpe| { name: "Lift", date, sport: "WeightTraining", distance_m: 0.0, moving_time: 2700, np_w: 0.0, avg_hr: 0.0, avg_hr_scored: 0.0, rpe, output_kj: 0.0, tss: 0.0, np_source: "session_rpe", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	pr = |date, rpe| { name: "Lift", date, sport: "WeightTraining", distance_m: 0.0, moving_time: 2700, np_w: 0.0, avg_hr: 0.0, avg_hr_scored: 0.0, rpe, output_kj: 0.0, load: 0.0, np_source: "session_rpe", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	s = RenderActivity.progress_section(Metric, "Lift", [pr("2025-01-01", 8.0), pr("2025-02-01", 6.0), pr("2025-03-01", 7.0)], "2025-03-01", Rpe, Asc, [], 0, "a different distance for this workout")
 	Str.contains(s, "│ rpe") and Str.contains(s, "improving") and Str.contains(s, "above your easiest")
 }
 
 # compare table + verdict render; ramp shows in the load word
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 }
-	s = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(227.0, 6.I64, 18.I64, 17.I64, 26.0), prior: w(193.0, 5.I64, 12.I64, 37.I64, 24.0) })
+	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	s = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(227.0, 6.I64, 18.I64, 17.I64, 26.0), prior: w(193.0, 5.I64, 12.I64, 37.I64, 24.0) })
 	Str.contains(s, "load") and Str.contains(s, "+34") and Str.contains(s, "ramping") and Str.contains(s, "building")
 		and !(Str.contains(s, "estimated"))
 }
@@ -999,8 +999,8 @@ expect {
 # verdict, the other window too when it holds any, and the fix once a
 # window's share matters
 expect {
-	w = |tss, n, est| { tss, sessions: 4.I64, hard_min: 0.I64, easy_pct: 100.I64, ctl: 20.0, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: n, imputed_tss: est }
-	s = RenderActivity.compare_screen({ imputed_sports: ["Swim"], period: "week", window_label: "7d", current: w(120.0, 3.I64, 90.0), prior: w(100.0, 1.I64, 10.0) })
+	w = |load, n, est| { load, sessions: 4.I64, hard_s: 0.I64, easy_pct: 100.I64, ctl: 20.0, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: n, imputed_load: est }
+	s = RenderActivity.compare_screen({ imputed_sports: ["Swim"], period: "7d", window_label: "7d", current: w(120.0, 3.I64, 90.0), prior: w(100.0, 1.I64, 10.0) })
 	Str.contains(s, "\n  estimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 90 of the last 7d's 120 load (75%) on 3 sessions, 10 of the prior 7d's 100 (10%) on 1 session\n  a rating on Strava's save screen or `stride rate <id> <1-10>` scores one from your rating; for a swim, ")
 }
 
@@ -1026,8 +1026,8 @@ expect RenderActivity.session_load_text(0.0, "none") == "no usable data"
 # zero prior load must NOT read as "steady 0%" — it's a resumption. The
 # window total blends TSS with session-RPE load, so the screen names it load.
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 }
-	s = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(200.0, 4.I64, 10.I64, 40.I64, 20.0), prior: w(0.0, 0.I64, 0.I64, 0.I64, 18.0) })
+	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	s = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(200.0, 4.I64, 10.I64, 40.I64, 20.0), prior: w(0.0, 0.I64, 0.I64, 0.I64, 18.0) })
 	Str.contains(s, "load resumed (200 load vs none the prior 7d)") and !(Str.contains(s, "steady")) and !(Str.contains(s, "TSS"))
 }
 
@@ -1036,8 +1036,8 @@ expect {
 # delta -43.6 rounds to -44, which contradicts the subtraction every reader
 # performs on the printed cells
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 }
-	s = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(232.8, 5.I64, 10.I64, 40.I64, 24.0), prior: w(276.4, 6.I64, 12.I64, 38.I64, 24.0) })
+	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	s = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(232.8, 5.I64, 10.I64, 40.I64, 24.0), prior: w(276.4, 6.I64, 12.I64, 38.I64, 24.0) })
 	Str.contains(s, "276") and Str.contains(s, "233") and Str.contains(s, "-43") and !(Str.contains(s, "-44"))
 }
 
@@ -1050,8 +1050,8 @@ expect {
 # beside a suppressed cell hand the reader the suppressed values back by
 # subtraction (12 + 76 and 37 + 62 recover exactly what the "-" hid).
 expect {
-	w = |tss, sessions, hard, easy, ctl, zk| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: zk, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 }
-	s = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(200.0, 4.I64, 88.I64, 99.I64, 20.0, Bool.False), prior: w(193.0, 5.I64, 12.I64, 37.I64, 24.0, Bool.True) })
+	w = |load, sessions, hard, easy, ctl, zk| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: zk, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	s = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(200.0, 4.I64, 88.I64, 99.I64, 20.0, Bool.False), prior: w(193.0, 5.I64, 12.I64, 37.I64, 24.0, Bool.True) })
 	Str.contains(s, "-") and Str.contains(s, "37") and Str.contains(s, "12") and !(Str.contains(s, "88")) and !(Str.contains(s, "99")) and !(Str.contains(s, "+76")) and !(Str.contains(s, "+62"))
 }
 
@@ -1060,9 +1060,9 @@ expect {
 # holding, though the raw change of 0.54 is over the ±0.5 line; and a
 # printed +0.6 says building
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 }
-	h = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.66) })
-	b = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.6) })
+	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	h = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.66) })
+	b = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.6) })
 	Str.contains(h, "23.7") and Str.contains(h, "24.2") and Str.contains(h, "+0.5") and Str.contains(h, "fitness holding") and !(Str.contains(h, "building"))
 		and Str.contains(b, "+0.6") and Str.contains(b, "fitness building")
 }
@@ -1071,8 +1071,8 @@ expect {
 # 0, so the verdict must say "vs none" — a percentage against a baseline the
 # table prints as none (250% here) would contradict the column it sits under
 expect {
-	w = |tss, sessions, hard, easy, ctl| { tss, sessions, hard_min: hard, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 }
-	s = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(1.4, 1.I64, 0.I64, 50.I64, 5.0), prior: w(0.4, 1.I64, 0.I64, 50.I64, 5.0) })
+	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	s = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(1.4, 1.I64, 0.I64, 50.I64, 5.0), prior: w(0.4, 1.I64, 0.I64, 50.I64, 5.0) })
 	Str.contains(s, "vs none") and !(Str.contains(s, "250"))
 }
 
@@ -1081,9 +1081,9 @@ expect {
 # names what scores it, and a week of unscored swims before a scored one
 # draws no "resumed"
 expect {
-	w = |tss, sessions, unscored| { tss, sessions, hard_min: 0.I64, easy_pct: 0.I64, ctl: 1.2, polarization_known: Bool.False, unscored_sessions: unscored, imputed_sessions: 0.I64, imputed_tss: 0.0 }
-	lift = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(0.0, 1.I64, 1.I64), prior: w(55.0, 2.I64, 1.I64) })
-	swims = RenderActivity.compare_screen({ imputed_sports: [], period: "week", window_label: "7d", current: w(18.0, 2.I64, 1.I64), prior: w(0.0, 3.I64, 3.I64) })
+	w = |load, sessions, unscored| { load, sessions, hard_s: 0.I64, easy_pct: 0.I64, ctl: 1.2, polarization_known: Bool.False, unscored_sessions: unscored, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	lift = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(0.0, 1.I64, 1.I64), prior: w(55.0, 2.I64, 1.I64) })
+	swims = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(18.0, 2.I64, 1.I64), prior: w(0.0, 3.I64, 3.I64) })
 	Str.contains(lift, "│ load          │ 55 + 1 unscored │ unscored │ -  ")
 		and Str.contains(lift, "→ load not compared: 1 session the prior 7d and 1 session the last 7d unscored · fitness holding")
 		and Str.contains(lift, "`stride rate <id> <1-10>`")
@@ -1342,15 +1342,15 @@ expect List.map(["power_stream", "rtss", "erg_pace", "hr_zones", "session_rpe", 
 # working time of the read time, its longest run, its running pace and
 # metres a heartbeat; a share not told says why.
 expect {
-	w = { read: Bool.True, basis: "cadence", reason: "", share_known: Bool.True, working_s: 480, resting_s: 1320, longest_s: 60, working_pct: 26.7, err_s: 160, err_pct: 8.9, longest_err_s: 38, spacing_s: 20, speed_mps: 2.3, speed_known: Bool.True, watts: 0.0, watts_known: Bool.False, hr: 138.0, hr_known: Bool.True, per_beat: 1.0, per_beat_known: Bool.True, per_beat_lens: "speed" }
+	w = { read: Bool.True, basis: "cadence", reason_code: "", share_known: Bool.True, working_s: 480, resting_s: 1320, longest_s: 60, working_pct: 26.7, err_s: 160, err_pct: 8.9, longest_err_s: 38, spacing_s: 20, speed_mps: 2.3, speed_known: Bool.True, watts: 0.0, watts_known: Bool.False, hr: 138.0, hr_known: Bool.True, per_beat: 1.0, per_beat_known: Bool.True, per_beat_lens: "speed" }
 	RenderActivity.work_line(Metric, "Run", w) == "27% ± 9 running (8:00 of 30:00) · longest continuous 1:00 ± 0:38 · pace 7:15/km · 1.00 m a heartbeat"
 		and RenderActivity.work_line(Metric, "Ride", { ..w, basis: "power", err_pct: 0.2, longest_err_s: 0, speed_known: Bool.False, watts: 84.0, watts_known: Bool.True, per_beat: 0.68, per_beat_lens: "power" }) == "27% pedalling (8:00 of 30:00) · longest continuous 1:00 · 84 W · 0.68 W a heartbeat"
-		and RenderActivity.work_line(Metric, "Run", { ..w, basis: "speed", reason: "uncertain_speed", share_known: Bool.False }) == "share not told: one pace between walking and jogging, which speed alone cannot place · pace 7:15/km · 1.00 m a heartbeat"
-		and RenderActivity.work_line(Metric, "Run", { ..w, reason: "too_coarse", share_known: Bool.False }) == "share not told: samples 20 s apart, too far apart for stretches this short"
-		and RenderActivity.work_line(Metric, "Run", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "no_signal" }) == "not read: no cadence or distance stream"
-		and RenderActivity.work_line(Metric, "WeightTraining", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "not_read" }) == ""
+		and RenderActivity.work_line(Metric, "Run", { ..w, basis: "speed", reason_code: "uncertain_speed", share_known: Bool.False }) == "share not told: one pace between walking and jogging, which speed alone cannot place · pace 7:15/km · 1.00 m a heartbeat"
+		and RenderActivity.work_line(Metric, "Run", { ..w, reason_code: "too_coarse", share_known: Bool.False }) == "share not told: samples 20 s apart, too far apart for stretches this short"
+		and RenderActivity.work_line(Metric, "Run", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason_code: "no_signal" }) == "not read: no cadence or distance stream"
+		and RenderActivity.work_line(Metric, "WeightTraining", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason_code: "not_read" }) == ""
 		and RenderActivity.work_line(Metric, "Hike", { ..w, basis: "moving", working_pct: 96.4, working_s: 5205, resting_s: 195, err_pct: 0.0, longest_s: 2410, longest_err_s: 0, speed_mps: 1.1, per_beat_known: Bool.False }) == "96% hiking (1:26:45 of 1:30:00) · longest continuous 40:10 · pace 15:09/km"
-		and RenderActivity.work_line(Metric, "Walk", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "no_signal" }) == "not read: no distance stream"
+		and RenderActivity.work_line(Metric, "Walk", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason_code: "no_signal" }) == "not read: no distance stream"
 		and !(Metrics.has_coaching_language(RenderActivity.work_line(Metric, "Run", w)))
 }
 

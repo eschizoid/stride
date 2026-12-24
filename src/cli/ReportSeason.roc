@@ -231,7 +231,7 @@ ReportSeason :: [].{
 						# inside an absence belongs to a month and to no block, and
 						# one dated before any daily_load row belongs to neither.
 						sessions: List.fold(inside, 0, |acc, r| acc + r.n),
-						slope_tss_per_week: b.slope,
+						slope_load_per_week: b.slope,
 						trend_r2: b.r2,
 						trend_known: b.trend_known,
 						# the fitted line's own endpoints: a slope plus a low r2
@@ -244,14 +244,14 @@ ReportSeason :: [].{
 						hard_pct: pcts.low_pct,
 						polarization_known: easy + moderate + hard > 0.0,
 						ftp_family: ftp.ftp_family,
-						ftp_lo: ftp.ftp_lo,
-						ftp_hi: ftp.ftp_hi,
+						ftp_lo_w: ftp.ftp_lo,
+						ftp_hi_w: ftp.ftp_hi,
 						ftp_family_pct: ftp.ftp_family_pct,
 						# chronological, so the range stops reading as a direction
 						# it does not have: this block is lo 234 / hi 271 but ran
 						# 234 -> 271 -> 243 -> 239, and `zones` reports 239
-						ftp_start: ftp.ftp_start,
-						ftp_end: ftp.ftp_end,
+						ftp_start_w: ftp.ftp_start,
+						ftp_end_w: ftp.ftp_end,
 						ftp_known: ftp.ftp_known,
 					}
 				},
@@ -275,11 +275,11 @@ ReportSeason :: [].{
 						# and left the percentage beside it contradicting the new number.
 						partial: m.month == this_month,
 						ftp_family: ftp.ftp_family,
-						ftp_lo: ftp.ftp_lo,
-						ftp_hi: ftp.ftp_hi,
+						ftp_lo_w: ftp.ftp_lo,
+						ftp_hi_w: ftp.ftp_hi,
 						ftp_family_pct: ftp.ftp_family_pct,
-						ftp_start: ftp.ftp_start,
-						ftp_end: ftp.ftp_end,
+						ftp_start_w: ftp.ftp_start,
+						ftp_end_w: ftp.ftp_end,
 						ftp_known: ftp.ftp_known,
 					}
 				},

@@ -77,7 +77,7 @@ Analyze :: [].{
 					Known(_) => True
 					Unknown => False
 				}
-				# form_tsb needs the same flag as form_delta_7d: 0.0 TSB is a real and
+				# tsb needs the same flag as form_delta_7d: 0.0 TSB is a real and
 				# common value meaning "balanced", so an empty daily_load flattened to 0.0
 				# would tell a machine consumer that form is balanced when there is no form
 				# yet. The human branch prints nothing in that case, and the flag makes the
@@ -88,29 +88,29 @@ Analyze :: [].{
 					None => False
 				}
 				if Output.json_mode!({}) {
-					form_tsb =
+					tsb =
 						match form.tsb {
 							Some(t) => t
 							None => 0.0
 						}
 					# `converged` is false only when the guard in converge_metrics! stopped
 					# a run that kept rescoring without settling. form_delta_7d/known and
-					# form_tsb_known each exist because their number has a legitimate value
+					# tsb_known each exist because their number has a legitimate value
 					# (0.0) that collides with "not available".
 					Output.emit_ok!({
 						computed: res.computed,
 						stream_errors,
 						stream_errors_capped,
-						form_tsb,
+						tsb,
 						# stable band id; "" when TSB itself is unknown — an id derived
 						# from a placeholder 0.0 would claim a band nobody measured
-						form_state: if (tsb_known) Fitness.form_state(form_tsb) else "",
+						form_state: if (tsb_known) Fitness.form_state(tsb) else "",
 						form_delta_7d: match form.delta {
 							Known(d) => d
 							Unknown => 0.0
 						},
 						form_delta_known: delta_known,
-						form_tsb_known: tsb_known,
+						tsb_known,
 						converged: res.converged,
 						# where fitness and fatigue started (ADR 0029), as summary carries it
 						fitness_start: start,

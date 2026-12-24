@@ -1,0 +1,72 @@
+{
+  "title": "stats",
+  "description": "Payload of `stride stats`.",
+  "type": "object",
+  "required": [
+    "all_time",
+    "ytd",
+    "ytd_year"
+  ],
+  "additionalKeys": false,
+  "properties": {
+    "all_time": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "distance_m",
+          "moving_time",
+          "sessions",
+          "sport"
+        ],
+        "additionalKeys": false,
+        "properties": {
+          "distance_m": {
+            "type": "number"
+          },
+          "moving_time": {
+            "type": "integer",
+            "description": "Seconds."
+          },
+          "sessions": {
+            "type": "integer"
+          },
+          "sport": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ytd": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "distance_m",
+          "moving_time",
+          "sessions",
+          "sport"
+        ],
+        "additionalKeys": false,
+        "properties": {
+          "distance_m": {
+            "type": "number"
+          },
+          "moving_time": {
+            "type": "integer",
+            "description": "Seconds."
+          },
+          "sessions": {
+            "type": "integer"
+          },
+          "sport": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ytd_year": {
+      "type": "integer"
+    }
+  }
+}

@@ -196,9 +196,9 @@ onward, and the tier rule above is the one part that was never a pre-1.0 concess
 Every JSON response is wrapped and versioned so that tool callers can detect a contract change and can always tell
 success from failure.
 
-- success → `{"schema_version":3,"data":{…}}`. The version was 1 until the doctor field rename on 2026-08-06, and 2
-  until the substitute_activity_id spelling break on 2026-08-30.
-- error → `{"schema_version":3,"error":{"code":"…","message":"…"}}`
+- success → `{"schema_version":4,"data":{…}}`. The version was 1 until the doctor field rename on 2026-08-06, 2 until
+  the substitute_activity_id spelling break on 2026-08-30, and 3 until the 1.0 name cleanup (#788).
+- error → `{"schema_version":4,"error":{"code":"…","message":"…"}}`
 
 Errors are in-band on stdout, and since #163 they also exit non-zero, as the amendment below records. The envelope is
 deterministic and carries no timestamps, so golden comparisons stay stable. Human table output is a separate,
@@ -287,9 +287,9 @@ which is exactly why they need stating rather than inferring.
 | Binary version (`app.roc`, release-please) | semver, and the source of truth for "which stride is this"                                                            |
 | SQLite schema (`PRAGMA user_version`)      | migrates forward on next command, and §3's tier rule is inviolable, so judgment-tier data is never silently destroyed |
 | Envelope (`json_schema_version`)           | bumps when the WRAPPER changes, or a payload field is removed or retyped                                              |
-| CLI commands and arguments                 | additive; a name that parses in 1.x keeps parsing to the same variant                                                 |
+| CLI commands and arguments                 | none of their own: the app, its commands and its skill are one release                                                |
 | Judgment-tier data                         | survives every upgrade, unconditionally, because it cannot be re-derived                                              |
-| `schemas/v3/*.json`                        | see below, because these schemas are not a third-party contract                                                       |
+| `schemas/v4/*.json`                        | see below, because these schemas are not a third-party contract                                                       |
 
 Adding a payload key is non-breaking to readers and breaking to validators. Both halves of that were already written
 down and they appear to contradict each other. The envelope rule says adding a field does not bump the version, because
@@ -336,13 +336,14 @@ v3, which carried the substitute_activity_id break, is the worked example. The o
 than at head, because pre-1.0 there was no published consumer for a parallel copy to serve, and the 1.x promise is the
 new directory plus the bump rather than an archive at head.
 
-Error codes are additive in 1.x. The vocabulary is published, and `tests/E2eAnalyze.roc` diffs the enum against the
-codes the source emits, so the two cannot silently disagree. Note what the diff does not enforce. It asserts set
-equality, so deleting a code from the source and the enum together passes green. Additivity was a promise this document
-made with nothing checking it, since a coordinated deletion of the source and the enum together passed the equality diff
-green, and the same gap existed unstated for CLI command names. Both gaps are mechanical now, because
-`tools/error-codes-1.0.pins` and `tools/commands-1.0.pins` freeze what 1.0 ships and e2e asserts that the live sets are
-supersets, so additions pass untouched while a removed 1.0 code or command name fails by name.
+What 1.x promises is the athlete's data and one release. The data survives every update, by the SQLite row above and the
+judgment-tier row beside it. The commands, their arguments, their error codes and the coaching skill that runs them ship
+together in every release, so a command may be renamed or removed in any 1.x release as long as the skill moves in the
+same change; `tools/command-claims.sh` and `tools/skill-shapes.sh` hold the skill to the commands and payloads. The
+envelope keeps its version number so that a skill installed on its own schedule can tell it does not match the binary.
+The error-code vocabulary is published, and `tests/E2eAnalyze.roc` diffs the enum against the codes the source emits, so
+the two cannot silently disagree. Test seams such as `viz tick`, `STRIDE_API_BASE` and `STRIDE_WEATHER_BASE` are outside
+the contract.
 
 ## 10. Deliberately out of scope
 

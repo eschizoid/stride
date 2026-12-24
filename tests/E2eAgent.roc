@@ -8,11 +8,11 @@ E2eAgent :: [].{
 	## The `schema` field's VALUE, checked by running each form. Its own scenario, and
 	## registered LATE, because it has to run where the fixture has data: sitting inside
 	## b_init_config! it validated only the seven commands that succeed on an empty database,
-	## and neither `pz` nor `stats` was among them — so pointing either at the wrong existing
+	## and neither `zones` nor `stats` was among them — so pointing either at the wrong existing
 	## schema passed.
 	b_command_schemas! : Ctx => Try({}, _)
 	b_command_schemas! = |ctx| {
-		# Not merely that the file exists — both prior checks pass with `pz` pointed at
+		# Not merely that the file exists — both prior checks pass with `zones` pointed at
 		# activities.json. Of the six fields, `schema` was the purely asserted one, and
 		# a wrong-but-existing filename looks exactly like a right one.
 		# Driven from the TABLE, so the value is verified by the same act that
@@ -22,7 +22,7 @@ E2eAgent :: [].{
 		# networked forms only because auth and sync both write today — and the first
 		# version swept in `init` and `sync`, one writing to the fixture, one reaching
 		# for the network from the offline driver.
-		schema_mismatch = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.schema != \"\") | select(.mutates == false) | select(.network == false) | select([.args[] | select(.required) | select(.example == \"\")] | length == 0) | \"\\([.name] + [.args[] | select(.required) | .example] | join(\" \"))\\t\\(.schema)\"' | while IFS=$'\\t' read -r n sc; do out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' $n 2>/dev/null); echo \"$out\" | jq -e '.data' >/dev/null 2>&1 || continue; bad=$(echo \"$out\" | jq '.data' | jq -r --slurpfile schema schemas/v3/$sc -f tools/validate.jq 2>&1 | head -1); [ -z \"$bad\" ] || echo \"$n->$sc\"; done | tr '\\n' ' '"))
+		schema_mismatch = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.schema != \"\") | select(.mutates == false) | select(.network == false) | select([.args[] | select(.required) | select(.example == \"\")] | length == 0) | \"\\([.name] + [.args[] | select(.required) | .example] | join(\" \"))\\t\\(.schema)\"' | while IFS=$'\\t' read -r n sc; do out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' $n 2>/dev/null); echo \"$out\" | jq -e '.data' >/dev/null 2>&1 || continue; bad=$(echo \"$out\" | jq '.data' | jq -r --slurpfile schema schemas/v4/$sc -f tools/validate.jq 2>&1 | head -1); [ -z \"$bad\" ] || echo \"$n->$sc\"; done | tr '\\n' ' '"))
 		check!("every form's payload conforms to the schema the TABLE names for it (bad: ${schema_mismatch})", schema_mismatch == "")?
 		# ...and that loop validated a real number of forms rather than skipping them
 		# all: `validated != "0"` cannot see 15 selected vs 13 validated, and the
@@ -149,7 +149,7 @@ E2eAgent :: [].{
 		# ORDERING: required arguments must form a PREFIX. Both probes verify the
 		# required COUNT, neither its position, so swapping a required and an optional
 		# preserves both counts and passes. Not only a contract lie:
-		# schemas/v3/commands.json states "required ones first" and THREE probes build
+		# schemas/v4/commands.json states "required ones first" and THREE probes build
 		# command lines with `select(.required)`, which silently drops an optional
 		# sitting between required ones — asserting it makes those three sound rather
 		# than lucky.
@@ -292,7 +292,7 @@ E2eAgent :: [].{
 		# directions are needed in one place, because a field that is always 0 — or always the
 		# activity — satisfies exactly one of them. The re-complete below is the other half.
 		check!("...reporting that this first completion replaced nothing, as an INTEGER 0", strjq!(ctx, ["complete", "${sid}", "9220"], ".data.replaced_activity | tojson") == "0")?
-		check!("the session completes against a real activity (got ${Str.trim(done_out)})", Str.contains(done_out, "\"activity\":9220") and Str.contains(done_out, "\"completed_session\":${sid}"))?
+		check!("the session completes against a real activity (got ${Str.trim(done_out)})", Str.contains(done_out, "\"activity_id\":9220") and Str.contains(done_out, "\"session_id\":${sid}"))?
 		# The assertions a per-command test cannot make, because each of these
 		# payload fields is computed by a DIFFERENT query and only their agreement is the
 		# contract.
@@ -336,7 +336,7 @@ E2eAgent :: [].{
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9231,'first-completion probe','Ride','${ctx.d2}T06:30:00Z',1800,9000);")
 		fresh_sid = Str.trim(strjq!(ctx, ["week", "add", "${ctx.d2}", "endurance", "first-completion probe", "r"], ".data.id"))
 		fresh_out = stride!(ctx.bin, ctx.home, ["complete", fresh_sid, "9231"])
-		check!("...and the probe session really completed (got ${Str.trim(fresh_out)})", Str.contains(fresh_out, "\"activity\":9231"))?
+		check!("...and the probe session really completed (got ${Str.trim(fresh_out)})", Str.contains(fresh_out, "\"activity_id\":9231"))?
 		check!("...while a session completed once has NULL superseded, not 0", Str.trim(sql!(ctx.db, "SELECT typeof(superseded_activity_id) FROM planned_sessions WHERE id = ${fresh_sid};")) == "null")?
 		_ = sql!(ctx.db, "DELETE FROM planned_sessions WHERE id = ${fresh_sid}; DELETE FROM activities WHERE id = 9231;")
 		# ...and re-completing with the SAME activity replaces nothing, which is the
@@ -394,7 +394,7 @@ E2eAgent :: [].{
 		# lines above forbids. Fired and forgotten is house style elsewhere in this file; the
 		# block that sets the stricter standard should not be the one breaking it.
 		sub_out = stride!(ctx.bin, ctx.home, ["skip", sid2, "did something else instead", "9221"])
-		check!("...the substitution is accepted, not refused (got ${Str.trim(sub_out)})", Str.contains(sub_out, "\"substitute_activity_id\":9221") and Str.contains(sub_out, "\"skipped_session\":${sid2}"))?
+		check!("...the substitution is accepted, not refused (got ${Str.trim(sub_out)})", Str.contains(sub_out, "\"substitute_activity_id\":9221") and Str.contains(sub_out, "\"session_id\":${sid2}"))?
 		# ...and a SKIPPED session is not in the actionable list: the removal check
 		# bounds `open_sessions` from BELOW, this bounds it from above. The gap: one
 		# token (`= 'open'` -> `<> 'done'`) puts every skipped session back in the

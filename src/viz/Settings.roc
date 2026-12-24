@@ -652,7 +652,7 @@ Settings :: [].{
 	derived_blocks = |model, measure, w|
 		match model.health.read {
 			Read(d) => {
-				thr = (List.first(List.keep_if(d.areas, |a| a.area == "THRESHOLDS"))) ?? { area: "THRESHOLDS", verdict: "", summary: "doctor did not report the thresholds", items: [] }
+				thr = (List.first(List.keep_if(d.areas, |a| a.area == "THRESHOLDS"))) ?? { area: "THRESHOLDS", state: "", summary: "doctor did not report the thresholds", items: [] }
 				if (List.is_empty(thr.items)) [note(measure, thr.summary, w, Theme.ink_muted)]
 				else List.map_with_index(thr.items, |i, n| derived(measure, i, n == 0, w))
 			}

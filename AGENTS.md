@@ -92,7 +92,7 @@ network unless its entry says so.
   many times as the source runs it; a name defined once across them, and no call qualified by its module.
 - `roc fmt --check` (`just fmt-check`): every `.roc` file is in formatter form.
 - `tools/skill-shapes.sh` (`just skill-shapes`): the skill's payload keys (SKILL.md and its references) against
-  `schemas/v3/`.
+  `schemas/v4/`.
 - `tools/blob-safety.sh` (`just blob-safety`): every TEXT decode is one the scan reads, and is projected through
   `CAST(... AS TEXT)`.
 - `tools/adapter-fixtures.sh` (`just adapter-fixtures`): strength adapters registered, ordered and sampled.
@@ -128,7 +128,7 @@ network unless its entry says so.
   running through S and V in a folder it cannot write. **Needs the network.**
 - `zig build test` in `term/` (`just term-test`): stride-term's tests and driver. **Needs the network** on its first
   build.
-- `tools/validate.jq`, `tools/schema-lint.jq` (read by e2e and `just schema-check`): payloads against `schemas/v3/`;
+- `tools/validate.jq`, `tools/schema-lint.jq` (read by e2e and `just schema-check`): payloads against `schemas/v4/`;
   schemas within what the validator reads.
 - `tools/payload-arms.sh` (read by e2e): every form in the command table has its payload validated, by the conformance
   loop or by an arm in `tests/` that names the form and its schema.
@@ -217,14 +217,14 @@ all three OSes, so a module that must hold on Windows joins that list too.
 2. Emit through `out!` (payload plus a pure `<cmd>_screen` in the command's `Render*` module), so JSON goes through the
    envelope in `Output.roc`. A new failure shape is a new arm in `run_command!`, not a call-site habit. Errors are an
    envelope on stdout AND exit 1.
-3. Declare every field in `schemas/v3/<command>.json` (`additionalKeys: false`). Adding a field does not bump
+3. Declare every field in `schemas/v4/<command>.json` (`additionalKeys: false`). Adding a field does not bump
    `json_schema_version`; removing or retyping one does (ADR 0000 §7, §9c).
 4. An absent value is flagged or discriminated, never zeroed (ADR 0009); a boolean field is annotated `: Bool`.
 5. Document it in docs/commands.md and, if the coach should use it, the skill: the command's section in
    `skills/stride/references/payloads.md` and the reference that covers its subject, keeping `SKILL.md` to what every
    session needs; then `sh tools/skill-shapes.sh` (`--refresh` when the pin should move).
-6. Removing a command or error code fails `tools/commands-1.0.pins` or `tools/error-codes-1.0.pins` in e2e. That is a
-   breaking change.
+6. A command, an argument or an error code may be renamed or removed in any release, as long as the skill moves in the
+   same change; removing or retyping a payload field bumps `json_schema_version` (ADR 0000 §9c).
 
 ### A schema change
 

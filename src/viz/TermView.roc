@@ -138,7 +138,7 @@ TermView :: [].{
 
 	pill : Agent.Began, Term.Link -> Pill
 	pill = |began, link| {
-		waiting = { verdict: "attention", state: "" }
+		waiting = { verdict: "check", state: "" }
 		match link {
 			Idle => waiting
 			Starting => waiting

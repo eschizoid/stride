@@ -148,7 +148,7 @@ E2eImport :: [].{
 		_ = stride!(ctx.bin, home2, ["analyze"])
 		check!("an export-only home's thresholds are absent for the export's lack, counted, never awaited", strjq!(ex, ["summary"], "[.data.thresholds[] | \"\\(.reason_code):\\(.exported):\\(.awaiting)\"] | unique | join(\",\")") == "export_only:1:0")?
 		check!("...the ride's row names the told effort that sets its threshold", Str.contains(strjq!(ex, ["summary"], ".data.thresholds[] | select(.sport == \"Ride\") | .next"), "`stride test report ride 20m/<watts>W`"))?
-		check!("doctor says no Strava account is connected, with nothing waiting and a sound SYNC area", strjq!(ex, ["doctor"], "[.data.strava_connected, (.data.areas[] | select(.area == \"SYNC\") | .verdict, .summary)] | map(tostring) | join(\"|\")") == "false|sound|no Strava account connected: a Strava export carries no second-by-second data")?
+		check!("doctor says no Strava account is connected, with nothing waiting and a sound SYNC area", strjq!(ex, ["doctor"], "[.data.strava_connected, (.data.areas[] | select(.area == \"SYNC\") | .state, .summary)] | map(tostring) | join(\"|\")") == "false|sound|no Strava account connected: a Strava export carries no second-by-second data")?
 		check!("the plan's count of streams not held stays the one doctor reports", strjq!(ex, ["plan"], ".data.data_freshness.activities_awaiting_streams") == strjq!(ex, ["doctor"], ".data.pending_streams"))?
 		screens = Str.join_with([stride_human!(ctx.bin, home2, ["summary"]), stride_human!(ctx.bin, home2, ["doctor"]), stride_human!(ctx.bin, home2, ["plan"]), stride_human!(ctx.bin, home2, ["zones"])], "\n")
 		check!("no screen of an export-only home points at a sync or says a session waits on Strava", Str.contains(screens, "a Strava export carries no second-by-second data") and !(Str.contains(screens, "stride sync")) and !(Str.contains(screens, "from Strava, so")))?
@@ -171,7 +171,7 @@ E2eImport :: [].{
 		fx = "tests/fixtures/strava-strength-log.json"
 		paste = "Block 1\nDumbbell Crush Press\n3 × 8 • 30 lbs/side"
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (20590139628, 'connector lift', 'WeightTraining', '2018-06-04T07:00:00Z', 3600, 0), (20575593919, 'connector empty lift', 'WeightTraining', '2018-06-02T07:00:00Z', 3600, 0), (9713, 'pasted lift', 'WeightTraining', '2018-06-06T07:00:00Z', 3600, 0), (9714, 'unpasted lift', 'WeightTraining', '2018-06-08T07:00:00Z', 3600, 0), (9715, 'partly logged lift', 'WeightTraining', '2018-06-10T07:00:00Z', 3600, 0), (9716, 'unreadable lift', 'WeightTraining', '2018-06-12T07:00:00Z', 3600, 0), (9718, 'not a lift', 'Ride', '2018-06-14T07:00:00Z', 3600, 20000), (9719, 'twice-sent lift', 'WeightTraining', '2018-06-16T07:00:00Z', 3600, 0), (9721, 'push day', 'WeightTraining', '2018-07-01T07:00:00Z', 3600, 0), (9722, 'push day again', 'WeightTraining', '2018-07-04T07:00:00Z', 3600, 0), (9723, 'empty then logged', 'WeightTraining', '2018-07-06T07:00:00Z', 3600, 0), (9724, 'logged then empty', 'WeightTraining', '2018-07-08T07:00:00Z', 3600, 0), (9725, 'hold day', 'WeightTraining', '2018-07-10T07:00:00Z', 3600, 0), (9726, 'longer hold day', 'WeightTraining', '2018-07-12T07:00:00Z', 3600, 0); INSERT OR REPLACE INTO strength_notes (activity_id, description) VALUES (20590139628, '${paste}'), (9713, '${paste}'), (9718, '${paste}');")
-		check!("strength import stores the workout with sets and skips the empty one", strjq!(ctx, ["strength", "import", fx], ".data | tojson") == "{\"imported\":[{\"activity_id\":20590139628,\"dropped\":[],\"rows\":3,\"sets\":9,\"zeroed\":[{\"exercise\":\"Push Up\",\"recorded\":\"79.4 kg\",\"set\":4},{\"exercise\":\"Push Up\",\"recorded\":\"79.4 kg\",\"set\":5},{\"exercise\":\"Push Up\",\"recorded\":\"79.4 kg\",\"set\":6}]}],\"skipped\":[{\"activity_id\":\"20575593919\",\"dropped\":[],\"reason\":\"no_sets\"}]}")?
+		check!("strength import stores the workout with sets and skips the empty one", strjq!(ctx, ["strength", "import", fx], ".data | tojson") == "{\"imported\":[{\"activity_id\":20590139628,\"dropped\":[],\"rows\":3,\"sets\":9,\"zeroed\":[{\"exercise\":\"Push Up\",\"recorded\":\"79.4 kg\",\"set\":4},{\"exercise\":\"Push Up\",\"recorded\":\"79.4 kg\",\"set\":5},{\"exercise\":\"Push Up\",\"recorded\":\"79.4 kg\",\"set\":6}]}],\"skipped\":[{\"activity_id\":\"20575593919\",\"dropped\":[],\"reason_code\":\"no_sets\"}]}")?
 		check!("...as the folded rows, each naming strava as its source", Str.trim(sql!(ctx.db, "SELECT group_concat(ordinal || ':' || exercise || ':' || sets || 'x' || reps || '@' || weight_kg || ':' || source, '|') FROM (SELECT * FROM strength_sets WHERE activity_id = 20590139628 ORDER BY ordinal);")) == "0:Neutral Grip Dumbbell Bench Press:3x8@13.6:strava|1:Push Up:3x8@0.0:strava|2:Lateral Raise:3x12@5.9:strava")?
 		check!("...while the same paste still parses where no log exists, so the log won rather than the paste failing", Str.trim(sql!(ctx.db, "SELECT COUNT(*) || ':' || MIN(source) FROM strength_sets WHERE activity_id = 9713;")) == "1:peloton")?
 		check!("the stored payload is the one workout object, its activity id included", Str.trim(sh!("sqlite3 '${ctx.db}' \"SELECT payload FROM strength_logs WHERE activity_id = 20590139628;\" | jq -r '.activity_id + \":\" + (.exercise_sets | length | tostring)'")) == "20590139628:9")?
@@ -179,7 +179,7 @@ E2eImport :: [].{
 		# recorded, so the rule can change without a re-import
 		check!("...keeping the Push Up's recorded weight that the set rows count as 0 kg", Str.trim(sh!("sqlite3 '${ctx.db}' \"SELECT payload FROM strength_logs WHERE activity_id = 20590139628;\" | jq -r '[.exercise_sets[] | select(.exercise_name == \"Push Up\") | .weight.value] | unique | join(\",\")'")) == "79.4 kg")?
 		check!("...stamped with a UTC import time, and nothing stored for the skipped workout", Str.trim(sql!(ctx.db, "SELECT COUNT(*) || ':' || SUM(imported_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z') FROM strength_logs WHERE activity_id IN (20590139628, 20575593919);")) == "1:1")?
-		check!("strength import conforms to its schema", validate_schema!(ctx, "strength import ${fx}", "strength-import") == "")?
+		check!("strength import conforms to its schema", validate_schema!(ctx, "strength import ${fx}", "strength_import") == "")?
 		check!("...and the human line names each workout's outcome", Str.trim(stride_human!(ctx.bin, ctx.home, ["strength", "import", fx])) == "imported 20590139628: 3 rows, 9 sets\n  counted at 0 kg as bodyweight: Push Up, 3 sets (recorded 79.4 kg)\nskipped 20575593919: no_sets")?
 		# a lone workout object on stdin, same activity, different sets: the log
 		# and the rows are replaced, not appended to
@@ -187,7 +187,7 @@ E2eImport :: [].{
 		check!("a lone workout on stdin re-imports", Str.trim(sh!("printf '%s' '${reimport}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - | jq -c '.data.imported'")) == "[{\"activity_id\":20590139628,\"dropped\":[],\"rows\":1,\"sets\":2,\"zeroed\":[]}]")?
 		check!("...replacing the activity's log and its rows", Str.trim(sql!(ctx.db, "SELECT (SELECT COUNT(*) FROM strength_logs WHERE activity_id = 20590139628) || ':' || group_concat(exercise || ':' || sets || 'x' || reps || '@' || CAST(ROUND(weight_kg * 1000) AS INTEGER), '|') FROM strength_sets WHERE activity_id = 20590139628;")) == "1:Curl:2x10@9979")?
 		unplaceable = "[{\"activity_id\":\"99999999999\",\"exercise_sets\":[{\"exercise_name\":\"Curl\",\"reps\":{\"value\":\"10\"}}]},{\"activity_id\":\"lift-7\",\"exercise_sets\":[{\"exercise_name\":\"Curl\",\"reps\":{\"value\":\"10\"}}]},{\"exercise_sets\":[]}]"
-		check!("an unknown activity, a non-numeric id and a missing one are skipped with their reasons", Str.trim(sh!("printf '%s' '${unplaceable}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - | jq -c '.data'")) == "{\"imported\":[],\"skipped\":[{\"activity_id\":\"99999999999\",\"dropped\":[],\"reason\":\"unknown_activity\"},{\"activity_id\":\"lift-7\",\"dropped\":[],\"reason\":\"bad_activity_id\"},{\"activity_id\":\"\",\"dropped\":[],\"reason\":\"bad_activity_id\"}]}")?
+		check!("an unknown activity, a non-numeric id and a missing one are skipped with their reasons", Str.trim(sh!("printf '%s' '${unplaceable}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - | jq -c '.data'")) == "{\"imported\":[],\"skipped\":[{\"activity_id\":\"99999999999\",\"dropped\":[],\"reason_code\":\"unknown_activity\"},{\"activity_id\":\"lift-7\",\"dropped\":[],\"reason_code\":\"bad_activity_id\"},{\"activity_id\":\"\",\"dropped\":[],\"reason_code\":\"bad_activity_id\"}]}")?
 		check!("...storing nothing for them", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM strength_logs WHERE activity_id = 99999999999;")) == "0")?
 		# bodyweight progression: two Push Up sessions at the log's 79.4 kg, the
 		# second with more reps. Both store 0 kg, so only reps can show the gain.
@@ -243,7 +243,7 @@ E2eImport :: [].{
 		# before a valid one claims nothing, and a stored one makes a later one a
 		# duplicate
 		claim = "[{\"activity_id\":\"9723\",\"exercise_sets\":[]},{\"activity_id\":\"9723\",\"exercise_sets\":[{\"exercise_name\":\"Row\",\"reps\":{\"value\":\"10\"}}]},{\"activity_id\":\"9724\",\"exercise_sets\":[{\"exercise_name\":\"Row\",\"reps\":{\"value\":\"10\"}}]},{\"activity_id\":\"9724\",\"exercise_sets\":[]}]"
-		claimed = Str.trim(sh!("printf '%s' '${claim}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - | jq -c '[(.data.imported[] | \"\\(.activity_id):imported\"), (.data.skipped[] | \"\\(.activity_id):\\(.reason)\")]'"))
+		claimed = Str.trim(sh!("printf '%s' '${claim}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - | jq -c '[(.data.imported[] | \"\\(.activity_id):imported\"), (.data.skipped[] | \"\\(.activity_id):\\(.reason_code)\")]'"))
 		check!("an empty workout before a valid one for the same activity claims nothing, so the valid one lands", Str.contains(claimed, "\"9723:imported\"") and Str.contains(claimed, "\"9723:no_sets\"") and !(Str.contains(claimed, "9723:duplicate_activity")))?
 		check!("...and a stored workout makes a later one for its activity a duplicate", Str.contains(claimed, "\"9724:imported\"") and Str.contains(claimed, "\"9724:duplicate_activity\""))?
 		# a log for an activity with no stored description at all: the rebuild reads
@@ -257,13 +257,13 @@ E2eImport :: [].{
 		# a stored workout whose sets are partly unreadable: the kept set lands,
 		# and each left-out set is NAMED with its position and reason
 		partial = "{\"activity_id\":\"9715\",\"exercise_sets\":[{\"exercise_name\":\"Curl\",\"weight\":{\"value\":\"20 kg\"},\"reps\":{\"value\":\"10\"}},{\"exercise_name\":\"Curl\",\"weight\":{\"value\":\"44 stone\"},\"reps\":{\"value\":\"10\"}},{\"exercise_name\":\"Plank\",\"duration\":{\"value\":\"60\",\"unit\":\"Seconds\"}}]}"
-		check!("a workout with unreadable sets lands its readable one and names each set it left out", Str.trim(sh!("printf '%s' '${partial}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - | jq -c '.data'")) == "{\"imported\":[{\"activity_id\":9715,\"dropped\":[{\"exercise\":\"Curl\",\"reason\":\"unknown_weight_unit\",\"set\":2},{\"exercise\":\"Plank\",\"reason\":\"bad_duration\",\"set\":3}],\"rows\":1,\"sets\":1,\"zeroed\":[]}],\"skipped\":[]}")?
+		check!("a workout with unreadable sets lands its readable one and names each set it left out", Str.trim(sh!("printf '%s' '${partial}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - | jq -c '.data'")) == "{\"imported\":[{\"activity_id\":9715,\"dropped\":[{\"exercise\":\"Curl\",\"reason_code\":\"unknown_weight_unit\",\"set\":2},{\"exercise\":\"Plank\",\"reason_code\":\"bad_duration\",\"set\":3}],\"rows\":1,\"sets\":1,\"zeroed\":[]}],\"skipped\":[]}")?
 		check!("...and the human answer says so too, in the singular where it is one", Str.trim(sh!("printf '%s' '${partial}' | HOME='${ctx.home}' STRIDE_FORMAT=human '${ctx.bin}' strength import -")) == "imported 9715: 1 row, 1 set\n  left out set 2 (Curl): unknown_weight_unit\n  left out set 3 (Plank): bad_duration")?
 		# one batch holding every way a workout can fail beside one that lands: a
 		# bare-number id with a null weight (lands), a non-object, a workout whose
 		# every set is unreadable, a Ride, and a second workout for the first id
 		mixed = "[{\"activity_id\":9719,\"exercise_sets\":[{\"exercise_name\":\"Deadlift\",\"weight\":null,\"reps\":{\"value\":\"5\"}}]},42,{\"activity_id\":\"9716\",\"exercise_sets\":[{\"exercise_name\":\"Curl\",\"reps\":{\"value\":\"8-10\"}}]},{\"activity_id\":\"9718\",\"exercise_sets\":[{\"exercise_name\":\"Curl\",\"reps\":{\"value\":\"10\"}}]},{\"activity_id\":\"9719\",\"exercise_sets\":[{\"exercise_name\":\"Squat\",\"reps\":{\"value\":\"5\"}}]}]"
-		check!("one bad workout costs only itself: the good one lands and each other names its reason", Str.trim(sh!("printf '%s' '${mixed}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - | jq -c '.data'")) == "{\"imported\":[{\"activity_id\":9719,\"dropped\":[],\"rows\":1,\"sets\":1,\"zeroed\":[]}],\"skipped\":[{\"activity_id\":\"\",\"dropped\":[],\"reason\":\"undecodable_workout\"},{\"activity_id\":\"9716\",\"dropped\":[{\"exercise\":\"Curl\",\"reason\":\"bad_reps\",\"set\":1}],\"reason\":\"no_usable_sets\"},{\"activity_id\":\"9718\",\"dropped\":[],\"reason\":\"not_strength\"},{\"activity_id\":\"9719\",\"dropped\":[],\"reason\":\"duplicate_activity\"}]}")?
+		check!("one bad workout costs only itself: the good one lands and each other names its reason", Str.trim(sh!("printf '%s' '${mixed}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - | jq -c '.data'")) == "{\"imported\":[{\"activity_id\":9719,\"dropped\":[],\"rows\":1,\"sets\":1,\"zeroed\":[]}],\"skipped\":[{\"activity_id\":\"\",\"dropped\":[],\"reason_code\":\"undecodable_workout\"},{\"activity_id\":\"9716\",\"dropped\":[{\"exercise\":\"Curl\",\"reason_code\":\"bad_reps\",\"set\":1}],\"reason_code\":\"no_usable_sets\"},{\"activity_id\":\"9718\",\"dropped\":[],\"reason_code\":\"not_strength\"},{\"activity_id\":\"9719\",\"dropped\":[],\"reason_code\":\"duplicate_activity\"}]}")?
 		check!("...the first workout for an activity is the one kept, at 0 kg for its null weight", Str.trim(sql!(ctx.db, "SELECT group_concat(exercise || ':' || sets || 'x' || reps || '@' || weight_kg, '|') FROM strength_sets WHERE activity_id = 9719;")) == "Deadlift:1x5@0.0")?
 		# 9718 also carries a parseable paste, so this holds only while the
 		# rebuild reads strength-family activities alone
@@ -291,7 +291,7 @@ E2eImport :: [].{
 		# a moderate ride beside it: every share reader must read the ride alone
 		# while the lift has sets, and the lift's easy time once it has none
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO activity_metrics (activity_id, tss, z1_s, z2_s, z3_s, z4_s, z5_s) VALUES (9733, 20, 0, 0, 1000, 0, 0);")
-		shares! = |_| [strjq!(ctx, ["summary"], ".data.last_7d.easy_pct"), strjq!(ctx, ["compare", "week"], ".data.current.easy_pct"), strjq!(ctx, ["season"], ".data.blocks | max_by(.end_date) | .easy_pct")]
+		shares! = |_| [strjq!(ctx, ["summary"], ".data.last_7d.easy_pct"), strjq!(ctx, ["compare", "7d"], ".data.current.easy_pct"), strjq!(ctx, ["season"], ".data.blocks | max_by(.end_date) | .easy_pct")]
 		check!("summary's polarization_known is a boolean, true with a ride in the window", strjq!(ctx, ["summary"], ".data.last_7d.polarization_known | tostring") == "true")?
 		with_sets = shares!({})
 		_ = sql!(ctx.db, "DELETE FROM strength_sets WHERE activity_id = 9730;")
@@ -383,8 +383,8 @@ E2eImport :: [].{
 		# of this same command is narrowed the same way.
 		check!("an exponent RPE is refused", Str.contains(stride!(ctx.bin, ctx.home, ["rate", "301", "1e1"]), "bad_rpe"))?
 		check!("an exponent activity id is refused by rate", Str.contains(stride!(ctx.bin, ctx.home, ["rate", "3e2", "5"]), "bad_id"))?
-		check!("...and a fractional RPE still works", Str.contains(stride!(ctx.bin, ctx.home, ["rate", "301", "7.5"]), "\"rated\":301"))?
-		check!("rate confirms", Str.contains(stride!(ctx.bin, ctx.home, ["rate", "301", "7"]), "\"rated\":301"))?
+		check!("...and a fractional RPE still works", Str.contains(stride!(ctx.bin, ctx.home, ["rate", "301", "7.5"]), "\"activity_id\":301"))?
+		check!("rate confirms", Str.contains(stride!(ctx.bin, ctx.home, ["rate", "301", "7"]), "\"activity_id\":301"))?
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("45min @ RPE 7 => session_rpe 52.5", Str.trim(sql!(ctx.db, "SELECT load_model || '|' || ROUND(tss, 1) FROM activity_metrics WHERE activity_id=301;")) == "session_rpe|52.5")?
 		# a rated session's score is session-RPE load, not TSS, and its line says so
@@ -404,13 +404,13 @@ E2eImport :: [].{
 	# ── compare: this window vs the prior one ───────────────────────────
 	b_compare! : Ctx => Try({}, _)
 	b_compare! = |ctx| {
-		cmp_raw = stride!(ctx.bin, ctx.home, ["compare", "week"])
-		check!("compare period week", Str.contains(cmp_raw, "\"period\":\"week\""))?
-		check!("compare window 7d", Str.contains(cmp_raw, "\"window_label\":\"7d\""))?
-		check!("compare current has >=1 session", sfloat(strjq!(ctx, ["compare", "week"], ".data.current.sessions")) >= 1.0)?
-		check!("compare exposes a prior window", is_nonempty(strjq!(ctx, ["compare", "week"], ".data.prior.sessions")))?
-		check!("compare current carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.current | [has(\"tss\"),has(\"sessions\"),has(\"hard_min\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
-		check!("compare prior carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.prior | [has(\"tss\"),has(\"sessions\"),has(\"hard_min\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
+		cmp_raw = stride!(ctx.bin, ctx.home, ["compare", "7d"])
+		check!("compare period 7d", Str.contains(cmp_raw, "\"period\":\"7d\""))?
+		check!("compare 28d names its window", Str.contains(stride!(ctx.bin, ctx.home, ["compare", "28d"]), "\"period\":\"28d\""))?
+		check!("compare current has >=1 session", sfloat(strjq!(ctx, ["compare", "7d"], ".data.current.sessions")) >= 1.0)?
+		check!("compare exposes a prior window", is_nonempty(strjq!(ctx, ["compare", "7d"], ".data.prior.sessions")))?
+		check!("compare current carries all metric fields", strjq!(ctx, ["compare", "7d"], ".data.current | [has(\"load\"),has(\"sessions\"),has(\"hard_s\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
+		check!("compare prior carries all metric fields", strjq!(ctx, ["compare", "7d"], ".data.prior | [has(\"load\"),has(\"sessions\"),has(\"hard_s\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
 		check!("compare rejects unknown period", Str.contains(stride!(ctx.bin, ctx.home, ["compare", "year"]), "bad_period"))?
 		# polarization_known derives from the window's intensity seconds (the
 		# activity_intensity view's split, from zone seconds or the power/pace
@@ -426,13 +426,13 @@ E2eImport :: [].{
 		# zone checks cascade: read the FIRST failure, not the pile behind it.
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation) VALUES (9602,'zone probe ride','Ride','${ctx.today}T04:00:00Z',3600,30000,0);")
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,z2_s,metrics_rev) VALUES (9602,40.0,190.0,1200,1);")
-		check!("polarization_known lights when the window holds zone seconds", strjq!(ctx, ["compare", "week"], ".data.current.polarization_known") == "true")?
+		check!("polarization_known lights when the window holds zone seconds", strjq!(ctx, ["compare", "7d"], ".data.current.polarization_known") == "true")?
 		_ = sql!(ctx.db, "CREATE TABLE zsave AS SELECT activity_id, z1_s, z2_s, z3_s, z4_s, z5_s, pi_easy_s, pi_moderate_s, pi_hard_s FROM activity_metrics;")
 		_ = sql!(ctx.db, "UPDATE activity_metrics SET z1_s=0, z2_s=0, z3_s=0, z4_s=0, z5_s=0, pi_easy_s=0, pi_moderate_s=0, pi_hard_s=0;")
-		check!("compare discriminates a zoneless window (both sides false)", strjq!(ctx, ["compare", "week"], "[.data.current.polarization_known, .data.prior.polarization_known] | all(. == false)") == "true")?
+		check!("compare discriminates a zoneless window (both sides false)", strjq!(ctx, ["compare", "7d"], "[.data.current.polarization_known, .data.prior.polarization_known] | all(. == false)") == "true")?
 		_ = sql!(ctx.db, "UPDATE activity_metrics SET z1_s=(SELECT z1_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z2_s=(SELECT z2_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z3_s=(SELECT z3_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z4_s=(SELECT z4_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z5_s=(SELECT z5_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), pi_easy_s=(SELECT pi_easy_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), pi_moderate_s=(SELECT pi_moderate_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), pi_hard_s=(SELECT pi_hard_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id);")
 		_ = sql!(ctx.db, "DROP TABLE zsave;")
-		check!("polarization_known lights back up once the zone seconds return", strjq!(ctx, ["compare", "week"], ".data.current.polarization_known") == "true")?
+		check!("polarization_known lights back up once the zone seconds return", strjq!(ctx, ["compare", "7d"], ".data.current.polarization_known") == "true")?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 9602; DELETE FROM activities WHERE id = 9602;")
 		Ok({})
 	}

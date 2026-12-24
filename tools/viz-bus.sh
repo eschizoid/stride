@@ -429,7 +429,7 @@ printf '%s\\n' "\$*" >> "$work/stride.log"
 if [ "\${1:-}" = sync ]; then
   sleep 2
   sqlite3 -cmd '.timeout 5000' "$db" "INSERT OR REPLACE INTO config (key, value) VALUES ('last_sync_epoch', CAST(strftime('%s', 'now') AS TEXT));"
-  echo '{"schema_version":3,"data":{"analyzed":true,"computed":2,"new_activities":2,"notes_fetched":0,"notes_skipped":0,"pending_notes":0,"pending_routes":0,"pending_streams":0,"pruned":0,"resumable":false,"resume_at":"","routes_fetched":0,"routes_skipped":0,"stopped":"complete","streams_fetched":2,"streams_skipped":0,"synced":2,"updated_activities":0,"weather":{"attempted":false,"days":0,"error":"","ok":false,"reason":"fresh"}}}'
+  echo '{"schema_version":4,"data":{"analyzed":true,"computed":2,"new_activities":2,"notes_fetched":0,"notes_skipped":0,"pending_notes":0,"pending_routes":0,"pending_streams":0,"pruned":0,"resumable":false,"resume_at":"","routes_fetched":0,"routes_skipped":0,"stopped":"complete","streams_fetched":2,"streams_skipped":0,"synced":2,"updated_activities":0,"weather":{"attempted":false,"days":0,"error":"","ok":false,"reason":"fresh"}}}'
   exit 0
 fi
 exec "$cli" "\$@"

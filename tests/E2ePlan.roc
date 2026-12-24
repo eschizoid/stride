@@ -50,7 +50,7 @@ E2ePlan :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["week", "add", "2097-04-02", "endurance", "Z2 60min", "resolver probe"])
 		sid = Str.trim(sql!(ctx.db, "SELECT id FROM planned_sessions WHERE target_date='2097-04-02';"))
 		cl = run_to_file!(ctx, "complete latest")
-		check!("...and links that day's open session to that day's activity", jq_file!(cl, ".data.activity | tostring") == "9601")?
+		check!("...and links that day's open session to that day's activity", jq_file!(cl, ".data.activity_id | tostring") == "9601")?
 		check!("complete latest's payload conforms to its schema", validate_file!(cl, "complete") == "")?
 		_ = sh!("rm -f '${cl}'")
 		check!("...the session it closed is the one seeded on the activity's day", Str.trim(sql!(ctx.db, "SELECT COALESCE(completed_activity_id,0) FROM planned_sessions WHERE id=${sid};")) == "9601")?
@@ -206,9 +206,9 @@ E2ePlan :: [].{
 		check!("week add id 1", strjq!(ctx, ["week", "add", "2099-01-01", "vo2max", "d", "r"], ".data.id") == "1")?
 		# re-planning an open date REVISES it in place (same id 1), not a refuse + tombstone
 		check!("re-plan revises open in place", strjq!(ctx, ["week", "add", "2099-01-01", "threshold", "d", "r"], ".data.id") == "1")?
-		check!("skip session", Str.contains(stride!(ctx.bin, ctx.home, ["skip", "1", "sick"]), "\"skipped_session\""))?
+		check!("skip session", Str.contains(stride!(ctx.bin, ctx.home, ["skip", "1", "sick"]), "\"session_id\""))?
 		check!("re-plan after skip id 2", strjq!(ctx, ["week", "add", "2099-01-01", "threshold", "d2", "r2"], ".data.id") == "2")?
-		check!("complete session", Str.contains(stride!(ctx.bin, ctx.home, ["complete", "2", "101"]), "\"completed_session\""))?
+		check!("complete session", Str.contains(stride!(ctx.bin, ctx.home, ["complete", "2", "101"]), "\"session_id\""))?
 		check!("session 1 skipped with reason", strjq!(ctx, ["week", "all"], ".data[] | select(.id==1) | .skipped_reason") == "sick")?
 		check!("session 1 status skipped", strjq!(ctx, ["week", "all"], ".data[] | select(.id==1) | .status") == "skipped")?
 		check!("session 2 done", strjq!(ctx, ["week", "all"], ".data[] | select(.id==2) | .status") == "done")?
@@ -293,14 +293,14 @@ E2ePlan :: [].{
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (302,'first claim','Ride','${ctx.today}T05:00:00Z',1800,9000);")
 		_ = stride!(ctx.bin, ctx.home, ["complete", replan, "302"])
 		steal_json = stride!(ctx.bin, ctx.home, ["complete", replan, "300"])
-		check!("claiming a tombstone-held activity steals the link", Str.contains(steal_json, "\"completed_session\""))?
+		check!("claiming a tombstone-held activity steals the link", Str.contains(steal_json, "\"session_id\""))?
 		check!("...and the SAME payload names the completion it erased", Str.contains(steal_json, "\"replaced_activity\":302"))?
 		check!("...alongside the session it stole the link from", Str.contains(steal_json, "\"released_substitute_of\""))?
 		check!("...while dropping no substitute, which that row cannot hold", Str.trim(sh!("printf '%s' '${steal_json}' | jq -r '.data.dropped_substitute | tojson'")) == "0")?
 		# ...and a steal payload is the one the schema has to admit. The four
 		# conformance lines in the action block all land on non-steal arms, so this
 		# is the only check of `released_substitute_of` against complete.json.
-		check!("...and a steal payload conforms to complete.json", Str.trim(sh!("printf '%s' '${steal_json}' | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v3/complete.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...and a steal payload conforms to complete.json", Str.trim(sh!("printf '%s' '${steal_json}' | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v4/complete.json -f tools/validate.jq 2>&1")) == "")?
 		# ...and the human sentence carries BOTH clauses. The arm builds one string from two
 		# independent notes, so a clause dropped there is invisible to any JSON assertion.
 		# ...re-staged rather than re-read, because the steal CONSUMED the tombstone link: a
@@ -361,7 +361,7 @@ E2ePlan :: [].{
 		# `replaced_activity` does would report 0 on this payload, and that mutant was green.
 		check!("...while replacing no completion, because a skipped row holds none", Str.trim(sh!("printf '%s' '${b_json}' | jq -r '.data.replaced_activity | tojson'")) == "0")?
 		check!("...and the substitute link really is gone from the row", Str.trim(sql!(ctx.db, "SELECT COALESCE(substitute_activity_id,0) FROM planned_sessions WHERE id = ${b1.vic};")) == "0")?
-		check!("...and this payload conforms too", Str.trim(sh!("printf '%s' '${b_json}' | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v3/complete.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...and this payload conforms too", Str.trim(sh!("printf '%s' '${b_json}' | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v4/complete.json -f tools/validate.jq 2>&1")) == "")?
 		b2 = bstage!("2099-10-03", "2099-10-04", "308", "309")?
 		b_human = stride_human!(ctx.bin, ctx.home, ["complete", b2.vic, "309"])
 		check!("...and the human line names both, on a fresh instance of the same state", Str.contains(b_human, "dropping substitute activity 308") and Str.contains(b_human, "released its old substitute link on session #${b2.hold}"))?
@@ -865,12 +865,12 @@ E2ePlan :: [].{
 		check!("analyze scores the test ride against its own test", Str.trim(sql!(ctx.db, "SELECT CAST(ftp_used AS INTEGER) FROM activity_metrics WHERE activity_id = 9901;")) == "375")?
 		check!("summary's FTP is the test's, and says so", strjq!(ctx, ["summary"], ".data.ftp | [(.estimated_ftp_w | round), .source, .test_known, .test_kind, .test_date] | map(tostring) | join(\",\")") == "375,test,true,ramp,${ctx.d1}")?
 		check!("...while the derivation it beat stays visible beside it", sfloat(strjq!(ctx, ["summary"], ".data.ftp.derived_ftp_w")) < 375.0)?
-		check!("the power zones read the test's FTP", strjq!(ctx, ["zones"], ".data | [.ftp, .source, .test_kind] | map(tostring) | join(\",\")") == "375,test,ramp")?
+		check!("the power zones read the test's FTP", strjq!(ctx, ["zones"], ".data | [.ftp_w, .source, .test_kind] | map(tostring) | join(\",\")") == "375,test,ramp")?
 		check!("the ride power curve carries the test in force", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.test_known, (.test_value | round), .test_kind] | map(tostring) | join(\",\")") == "true,375,ramp")?
 		check!("...and a curve over no named sport carries none", strjq!(ctx, ["power-curve"], ".data.test_known") == "false")?
 		# the curve carries the family's FTP today and what set it, the very
 		# number and source `zones` reports, which the window prints
-		check!("the ride power curve's FTP and its source are the zones' own", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == strjq!(ctx, ["zones"], ".data | [.ftp, .source] | map(tostring) | join(\",\")"))?
+		check!("the ride power curve's FTP and its source are the zones' own", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == strjq!(ctx, ["zones"], ".data | [.ftp_w, .source] | map(tostring) | join(\",\")"))?
 		check!("the human summary names the test", Str.contains(stride_human!(ctx.bin, ctx.home, ["summary"]), "from your ramp test on ${ctx.d1}"))?
 		tr = run_to_file!(ctx, "test remove 9901")
 		check!("test remove unmarks the session", jq_file!(tr, "[.data.activity_id, .data.removed] | map(tostring) | join(\",\")") == "9901,true")?
@@ -935,7 +935,7 @@ E2ePlan :: [].{
 		_ = sql!(dctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (71,'hard ride','Ride','${ctx.d1}T07:00:00Z',3600,30000); INSERT INTO activity_metrics (activity_id,tss,ftp_used,ftp_source_used,best_20min_w,best_20min_z4_s,metrics_rev,load_model) VALUES (71,60.0,238.0,'self_reported',200.0,600,1,'power_stream');")
 		told_codes! = |c| strjq!(c, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .items[] | select(.label == \"told cycling effort\") | .reason_code] | join(\",\")")
 		check!("doctor says a told FTP a ride the heart rate calls hard sits well under is set too high", told_codes!(dctx) == "told_above_effort")?
-		check!("...and marks THRESHOLDS for attention", strjq!(dctx, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .verdict] | join(\",\")") == "attention")?
+		check!("...and marks THRESHOLDS for attention", strjq!(dctx, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .state] | join(\",\")") == "check")?
 		_ = sql!(dctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (72,'tested ride','Ride','${ctx.d1}T18:00:00Z',3600,30000); INSERT INTO activity_metrics (activity_id,tss,ftp_used,ftp_source_used,best_20min_w,best_20min_z4_s,metrics_rev,load_model) VALUES (72,70.0,214.0,'derived',225.0,600,1,'power_stream');")
 		check!("once a measured FTP replaces it, doctor names the replacement and the sessions the told one scored", told_codes!(dctx) == "told_retired" and Str.contains(strjq!(dctx, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .items[] | select(.reason_code == \"told_retired\") | .evidence] | join(\"\")"), "replaced on ${ctx.d1} by a measured one of 214 W, 9.9% lower; the 1 session before it"))?
 		_ = sh!("rm -rf '${dhome}'")
@@ -1099,7 +1099,7 @@ E2ePlan :: [].{
 		r2 = Str.trim(strjq!(ctx, ["week", "add", d3, "threshold", "tempo", "r", "1x1:00:00@2:55/km"], ".data.id"))
 		r3 = Str.trim(strjq!(ctx, ["week", "add", d4, "strength", "lift", "r", "1x45:00@RPE6"], ".data.id"))
 		r4 = Str.trim(strjq!(ctx, ["week", "add", five, "endurance", "untargeted", "r"], ".data.id"))
-		check!("the recorded plan prices every targeted kind and names the untargeted day", strjq!(ctx, ["project", ten], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.date + \":\" + .reason) | join(\";\"))] | map(tostring) | join(\",\")") == "4,3,${five}:no_target")?
+		check!("the recorded plan prices every targeted kind and names the untargeted day", strjq!(ctx, ["project", ten], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.date + \":\" + .reason_code) | join(\";\"))] | map(tostring) | join(\",\")") == "4,3,${five}:no_target")?
 		kid = Str.trim(strjq!(ctx, ["event", "add", ten, "Kinds Probe"], ".data.id"))
 		check!("...and events counts the same coverage", strjq!(ctx, ["events"], "[.data.events[] | select(.id == ${kid})][0] | [.planned_in_window, .sessions_projected] | map(tostring) | join(\",\")") == "4,3")?
 		check!("the project payload conforms to its schema with every kind priced", validate_schema!(ctx, "project ${ten}", "project") == "")?

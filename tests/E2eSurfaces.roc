@@ -77,13 +77,13 @@ E2eSurfaces :: [].{
 		check!("doctor rated 1", strjq!(ctx, ["doctor"], ".data.rated") == "1")?
 		check!("doctor strength_unrated 0", strjq!(ctx, ["doctor"], ".data.strength_unrated") == "0")?
 		check!("doctor scored_by session_rpe 1", strjq!(ctx, ["doctor"], "[.data.scored_by[] | select(.model==\"session_rpe\") | .n] | add // 0") == "1")?
-		check!("doctor conf_high >= 1", sfloat(strjq!(ctx, ["doctor"], ".data.conf_high")) >= 1.0)?
-		check!("doctor conf_medium >= 1", sfloat(strjq!(ctx, ["doctor"], ".data.conf_medium")) >= 1.0)?
-		ch = strjq!(ctx, ["doctor"], ".data.conf_high")
+		check!("doctor counts a high-confidence session", sfloat(strjq!(ctx, ["doctor"], ".data.coverage.total.high.sessions")) >= 1.0)?
+		check!("doctor counts a medium-confidence session", sfloat(strjq!(ctx, ["doctor"], ".data.coverage.total.medium.sessions")) >= 1.0)?
+		ch = strjq!(ctx, ["doctor"], ".data.coverage.total.high.sessions")
 		# This must enumerate EVERY rung the code maps to `high`, including rtss and
 		# erg_pace: a rung missing from this list leaves the mapping free to drop it.
 		powr = strjq!(ctx, ["doctor"], "[.data.scored_by[] | select(.model==\"power_stream\" or .model==\"weighted_watts\" or .model==\"avg_watts\" or .model==\"rtss\" or .model==\"erg_pace\") | .n] | add // 0")
-		check!("conf_high == every rung mapped to high", ch == powr)?
+		check!("the high tier holds every rung mapped to high", ch == powr)?
 		# coverage counts activities, not metrics rows: every session and its
 		# moving time, each in one tier, the families adding up to the total
 		cov_adds = strjq!(ctx, ["doctor"], ".data | .coverage.total as $t | [$t.sessions == .activities, $t.high.sessions + $t.medium.sessions + $t.low.sessions + $t.unscored.sessions == $t.sessions, $t.high.moving_time + $t.medium.moving_time + $t.low.moving_time + $t.unscored.moving_time == $t.moving_time, ([.coverage.families[].moving_time] | add // 0) == $t.moving_time, $t.estimated.sessions <= $t.low.sessions] | all")
@@ -215,7 +215,7 @@ E2eSurfaces :: [].{
 		# one session's load line names its unit by the rung that scored it: a
 		# power ride scores in TSS
 		act101 = stride_human!(ctx.bin, ctx.home, ["activity", "101"])
-		tss101 = strjq!(ctx, ["activity", "101"], ".data.tss | round")
+		tss101 = strjq!(ctx, ["activity", "101"], ".data.load | round")
 		check!("a power ride's load line says TSS", strjq!(ctx, ["activity", "101"], ".data.load_model") == "power_stream" and Str.contains(act101, "load   ${tss101} TSS"))?
 		check!("human summary banner", Str.contains(stride_human!(ctx.bin, ctx.home, ["summary"]), "stride report"))?
 		# `plan` is the priciest read in the suite, so every HUMAN-mode assertion here shares
@@ -304,7 +304,7 @@ E2eSurfaces :: [].{
 		check!("review's sport rows include a swim family row", rv!("[.data.sports[] | select(.family == \"Swim\")] | length") == "1")?
 		lifts = strjq!(ctx, ["activities", "1000", "strength"], "[.data[] | select(.date >= \"${mon}\" and .date <= \"${sun}\")] | length")
 		check!("review's strength count is the strength family's activities in the week (${lifts})", rv!(".data.strength.sessions | tostring") == lifts)?
-		load_sum = strjq!(ctx, ["load", "60"], "[.data[] | select(.day >= \"${mon}\" and .day <= \"${sun}\") | .tss] | add // 0")
+		load_sum = strjq!(ctx, ["load", "60"], "[.data[] | select(.day >= \"${mon}\" and .day <= \"${sun}\") | .load] | add // 0")
 		check!("review's actual load is daily_load's over the same days (load says ${load_sum})", (sfloat(rv!(".data.load.actual_total")) - sfloat(load_sum)).abs() < 0.01)?
 		check!("review's planned total is the sum of its priced sessions", rv!("(.data.load.planned_total - ([.data.sessions[].planned_load] | add)) | fabs < 0.01") == "true")?
 		check!("a day holding 5+ hard minutes is a hard day", rv!(".data.intensity.hard_days | index(\"${mon}\") != null") == "true")?
@@ -343,13 +343,13 @@ E2eSurfaces :: [].{
 		check!("an empty database's stats is the first-run sentence, not two empty tables", human!(["stats"]) == first_run)?
 		check!("...and so is its activities list", human!(["activities"]) == first_run)?
 		check!("...a sport-filtered list names no empty sport list", human!(["activities", "5", "Run"]) == first_run)?
-		check!("...a top board", human!(["top", "tss"]) == first_run)?
+		check!("...a top board", human!(["top", "load"]) == first_run)?
 		check!("...the load series", human!(["load"]) == first_run)?
 		check!("...this week", human!(["week"]) == first_run)?
 		check!("...and the whole plan log", human!(["week", "all"]) == first_run)?
 		check!("...the summary", human!(["summary"]) == first_run)?
 		check!("...the planning bundle", human!(["plan"]) == first_run)?
-		check!("...a period comparison", human!(["compare", "week"]) == first_run)?
+		check!("...a period comparison", human!(["compare", "7d"]) == first_run)?
 		check!("...the season", human!(["season"]) == first_run)?
 		check!("...the strength log", human!(["strength"]) == first_run)?
 		check!("...the progress table", human!(["progress"]) == first_run)?
@@ -367,13 +367,13 @@ E2eSurfaces :: [].{
 		check!("...as does an event projection over no history", Str.contains(human!(["events"]), "with activities on record `stride analyze` builds it, and with none `stride setup` syncs your history"))?
 		_ = sql!("${probe}/.stride/db.sqlite", "DELETE FROM events;")
 		check!("a zero-day load window is an empty table, not a claim about the history", Str.starts_with(human!(["load", "0"]), "╭"))?
-		check!("the error envelopes of the empty reports keep their codes and carry the first-run sentence", json_err!("compare week") == "no_data: ${first_run}" and json_err!("season") == "no_activities: ${first_run}" and json_err!("progress") == "no_scorable_workouts: ${first_run}" and json_err!("zones") == "no_power_data: ${first_run}" and json_err!("reps") == "no_detected_intervals: ${first_run}")?
+		check!("the error envelopes of the empty reports keep their codes and carry the first-run sentence", json_err!("compare 7d") == "no_data: ${first_run}" and json_err!("season") == "no_activities: ${first_run}" and json_err!("progress") == "no_scorable_workouts: ${first_run}" and json_err!("zones") == "no_power_data: ${first_run}" and json_err!("reps") == "no_detected_intervals: ${first_run}")?
 		# a plan with no activity on record: the empty this-week section names
 		# setup as what brings activities in
 		_ = sql!("${probe}/.stride/db.sqlite", "INSERT INTO planned_sessions (id,created_at,target_date,session_type,detail,rationale,status,skipped_reason,target_literal) VALUES (9912,'2099-01-01','2099-01-01','endurance','probe ride','r','open','',NULL);")
 		check!("`week all` with a plan and no activity names setup in its empty this week", Str.contains(human!(["week", "all"]), "── this week ──\nnothing planned or recorded — `stride week add` plans a session, and `stride setup` syncs the activities that list here"))?
 		_ = sql!("${probe}/.stride/db.sqlite", "DELETE FROM planned_sessions WHERE id = 9912;")
-		check!("the JSON of the empty reports keeps its shape: empty lists stay empty lists", Str.trim(sh!("for c in 'stats' 'activities' 'top tss' 'load' 'week' 'week all'; do HOME='${probe}' STRIDE_FORMAT=json '${ctx.bin}' $c | jq -c '.data'; done | tr '\\n' ' '")) == "{\"all_time\":[],\"ytd\":[],\"ytd_year\":${Str.trim(sh!("TZ='${ctx.tz}' date +%Y"))}} [] [] [] [] []")?
+		check!("the JSON of the empty reports keeps its shape: empty lists stay empty lists", Str.trim(sh!("for c in 'stats' 'activities' 'top load' 'load' 'week' 'week all'; do HOME='${probe}' STRIDE_FORMAT=json '${ctx.bin}' $c | jq -c '.data'; done | tr '\\n' ' '")) == "{\"all_time\":[],\"ytd\":[],\"ytd_year\":${Str.trim(sh!("TZ='${ctx.tz}' date +%Y"))}} [] [] [] [] []")?
 		# one ride today, one the week before, neither claimed by a plan
 		db = "${probe}/.stride/db.sqlite"
 		last_week = Str.trim(sql!(db, "SELECT date('${ctx.today}', '-7 days');"))
@@ -383,10 +383,10 @@ E2eSurfaces :: [].{
 		check!("a top board no session carries names the session that fills it", human!(["top", "power"]) == "no session carries power (np) data yet — a ride recorded with a power meter fills it, once `stride analyze` scores it")?
 		check!("a summary over activities analyze has not scored names analyze", human!(["summary"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
 		check!("...and so does the planning bundle", human!(["plan"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
-		check!("...and so does a period comparison", human!(["compare", "week"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
+		check!("...and so does a period comparison", human!(["compare", "7d"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
 		check!("...and the season names analyze", human!(["season"]) == "no scored training days yet — run `stride analyze` to score your activities")?
 		check!("...and the progress table", human!(["progress"]) == "nothing to compare yet — run `stride analyze` to score your activities (and `stride rate` your strength sessions)")?
-		check!("...and their error envelopes name analyze too, codes unchanged", json_err!("compare week") == "no_data: nothing analyzed yet — run `stride analyze` to score your activities" and json_err!("season") == "no_activities: no scored training days yet — run `stride analyze` to score your activities")?
+		check!("...and their error envelopes name analyze too, codes unchanged", json_err!("compare 7d") == "no_data: nothing analyzed yet — run `stride analyze` to score your activities" and json_err!("season") == "no_activities: no scored training days yet — run `stride analyze` to score your activities")?
 		check!("a strength log with rides on record says where strength sessions come from", human!(["strength"]) == "no strength sessions yet — they arrive with `stride sync` like every other activity")?
 		week = human!(["week"])
 		all = human!(["week", "all"])

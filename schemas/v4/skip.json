@@ -1,0 +1,31 @@
+{
+  "title": "skip",
+  "description": "Result of `stride skip <id> \"<reason>\" [activity|none]`. The substitute keys appear only when a link was made, released or stolen.",
+  "type": "object",
+  "additionalKeys": false,
+  "required": [
+    "session_id",
+    "reason"
+  ],
+  "properties": {
+    "session_id": {
+      "type": "integer"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "released_substitute": {
+      "type": "integer"
+    },
+    "released_substitute_of": {
+      "type": "integer"
+    },
+    "kept_substitute": {
+      "type": "integer"
+    },
+    "substitute_activity_id": {
+      "type": "integer",
+      "description": "The activity done in place of this session, under the key `plan.json` and `week.json` use for the same concept."
+    }
+  }
+}

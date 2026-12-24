@@ -1,0 +1,555 @@
+{
+  "title": "plan",
+  "description": "The planning bundle. `summary` is intentionally typed loosely here — it is the summary payload and is validated against schemas/v4/summary.json in the same run; this validator has no $ref, so cross-file composition happens at the call site rather than being faked with a duplicated copy that would drift.",
+  "type": "object",
+  "additionalKeys": false,
+  "required": [
+    "summary",
+    "recent_activities_14d",
+    "open_sessions",
+    "plan_history_28d",
+    "adherence_28d",
+    "data_freshness",
+    "weather"
+  ],
+  "properties": {
+    "summary": {
+      "type": "object"
+    },
+    "recent_activities_14d": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "date",
+          "sport",
+          "name",
+          "moving_time",
+          "load",
+          "load_model",
+          "intensity",
+          "intensity_known",
+          "z1_s",
+          "z2_s",
+          "z3_s",
+          "z4_s",
+          "z5_s",
+          "zones_known",
+          "hard_s",
+          "distance_m",
+          "np_w",
+          "power_known",
+          "relative_effort",
+          "avg_hr",
+          "hr_known",
+          "hard_known"
+        ],
+        "additionalKeys": false,
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "date": {
+            "type": "string"
+          },
+          "sport": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "moving_time": {
+            "type": "integer"
+          },
+          "load": {
+            "type": "number"
+          },
+          "load_model": {
+            "type": "string"
+          },
+          "intensity": {
+            "type": "number"
+          },
+          "intensity_known": {
+            "type": "boolean"
+          },
+          "z1_s": {
+            "type": "integer"
+          },
+          "z2_s": {
+            "type": "integer"
+          },
+          "z3_s": {
+            "type": "integer"
+          },
+          "z4_s": {
+            "type": "integer"
+          },
+          "z5_s": {
+            "type": "integer"
+          },
+          "zones_known": {
+            "type": "boolean"
+          },
+          "hard_s": {
+            "type": "integer"
+          },
+          "distance_m": {
+            "type": "number"
+          },
+          "np_w": {
+            "type": "number"
+          },
+          "power_known": {
+            "type": "boolean"
+          },
+          "relative_effort": {
+            "type": "number"
+          },
+          "avg_hr": {
+            "type": "number"
+          },
+          "hr_known": {
+            "type": "boolean"
+          },
+          "hard_known": {
+            "type": "boolean",
+            "description": "Whether hard_s is a reading: true when the session holds heart rate through it or power or pace against a threshold to split it by (the activity_intensity view's split), false when it holds none, and hard_s is then 0 with no meaning."
+          }
+        }
+      }
+    },
+    "open_sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "detail",
+          "id",
+          "rationale",
+          "session_type",
+          "target_date",
+          "target_dist_m",
+          "target_dur_s",
+          "target_hr_hi",
+          "target_hr_lo",
+          "target_kind",
+          "target_known",
+          "target_literal",
+          "target_pace_s",
+          "target_pace_unit",
+          "target_reps",
+          "target_rpe",
+          "target_watts",
+          "target_zone"
+        ],
+        "additionalKeys": false,
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "target_date": {
+            "type": "string"
+          },
+          "session_type": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "target_known": {
+            "type": "boolean",
+            "description": "True when this session carries a structured target on any signal (ADR 0014, ADR 0019); target_kind names the signal. Every magnitude is an impossible-zero field behind this flag (ADR 0009), and a magnitude another kind carries stays 0 or the empty string."
+          },
+          "target_kind": {
+            "type": "string",
+            "enum": [
+              "",
+              "power",
+              "hr",
+              "zone",
+              "pace",
+              "rpe"
+            ],
+            "description": "The signal the target is written on: power watts, a heart-rate band, an HR zone, a pace, or a session rating (RPE). Empty when target_known is false."
+          },
+          "target_literal": {
+            "type": "string",
+            "description": "The target in its canonical spelling, e.g. 3x12:00@230W, 1x1:00:00@HR125-147, 1x1:30:00@Z2, 5x4:00@4:10/km, 10x100m@1:40/100m. Empty when target_known is false."
+          },
+          "target_reps": {
+            "type": "integer"
+          },
+          "target_dur_s": {
+            "type": "integer",
+            "description": "A timed rep's length in seconds; 0 for a distance rep."
+          },
+          "target_dist_m": {
+            "type": "number",
+            "description": "A distance rep's length in metres; 0 for a timed rep. Only a pace target carries one."
+          },
+          "target_watts": {
+            "type": "number",
+            "description": "Power targets only."
+          },
+          "target_hr_lo": {
+            "type": "integer",
+            "description": "The heart-rate band's floor in bpm; hr targets only."
+          },
+          "target_hr_hi": {
+            "type": "integer",
+            "description": "The heart-rate band's cap in bpm; hr targets only."
+          },
+          "target_zone": {
+            "type": "integer",
+            "description": "The HR zone, 1-5, under the athlete's configured zones; zone targets only."
+          },
+          "target_pace_s": {
+            "type": "number",
+            "description": "Seconds per target_pace_unit; pace targets only."
+          },
+          "target_pace_unit": {
+            "type": "string",
+            "enum": [
+              "",
+              "/km",
+              "/mi",
+              "/100m",
+              "/500m"
+            ],
+            "description": "The distance a pace reads over; pace targets only."
+          },
+          "target_rpe": {
+            "type": "integer",
+            "description": "The session rating the target names, 1-10; rpe targets only."
+          }
+        }
+      }
+    },
+    "plan_history_28d": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "completed_activity_id",
+          "completed_on",
+          "detail",
+          "id",
+          "session_type",
+          "skipped_reason",
+          "status",
+          "substitute_activity_id",
+          "superseded_activity_id",
+          "target_date"
+        ],
+        "additionalKeys": false,
+        "properties": {
+          "completed_activity_id": {
+            "type": "integer"
+          },
+          "completed_on": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "session_type": {
+            "type": "string"
+          },
+          "skipped_reason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "skipped"
+            ]
+          },
+          "substitute_activity_id": {
+            "type": "integer"
+          },
+          "superseded_activity_id": {
+            "type": "integer",
+            "description": "The completion this session had BEFORE the current one replaced it, or 0 if none was ever replaced. `stride complete` on an already-done session overwrites `completed_activity_id` in place; the payload reports `replaced_activity` and the human line prints the command that restores it, but before this column that record lived in one line of stdout, once — so an athlete who noticed a week later had shell scrollback and nothing else. LAST value only: a second overwrite replaces it, and the cross-session case (a completion that also released another session's substitute link) is not covered here. 0 rather than absent, per the same rule as `completed_activity_id` — no activity has id 0, so the sentinel is unambiguous."
+          },
+          "target_date": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "adherence_28d": {
+      "type": "object",
+      "required": [
+        "planned",
+        "completed",
+        "skipped",
+        "substituted",
+        "still_open",
+        "rested",
+        "completion_pct",
+        "unplanned_activities"
+      ],
+      "additionalKeys": false,
+      "properties": {
+        "planned": {
+          "type": "integer"
+        },
+        "completed": {
+          "type": "integer"
+        },
+        "skipped": {
+          "type": "integer"
+        },
+        "substituted": {
+          "type": "integer"
+        },
+        "still_open": {
+          "type": "integer"
+        },
+        "rested": {
+          "type": "integer",
+          "description": "Open rest sessions whose target_date has passed with under 1.0 load recorded on that day. Rest is the one session type whose prescription is the absence of evidence, so these are resolved in fact while still open in the lifecycle; they are excluded from still_open and from completion_pct's denominator. A rest day that DID carry load fails this test and stays in still_open — training through a rest day is a plan deviation."
+        },
+        "completion_pct": {
+          "type": "integer"
+        },
+        "unplanned_activities": {
+          "type": "integer"
+        }
+      }
+    },
+    "data_freshness": {
+      "description": "Whether the facts in this payload are current, and what work is still owed before they are: measurements rather than a verdict, since what counts as too stale depends on the question being asked and ADR 0012 puts that judgement on the coach's side of the line. Present so a planning turn need not spend a second call on `doctor`.",
+      "type": "object",
+      "required": [
+        "newest_activity",
+        "last_sync",
+        "activities_awaiting_metrics",
+        "activities_awaiting_metrics_known",
+        "activities_awaiting_streams",
+        "strength_without_sets_ids"
+      ],
+      "additionalKeys": false,
+      "properties": {
+        "newest_activity": {
+          "type": "string",
+          "description": "Date of the newest activity in the database, YYYY-MM-DD, or \"\" when there are none. Read alongside summary.as_of, minding what that gap measures: as_of is pinned to the day `analyze` last ran, not to now, so the gap is last-activity-to-last-analyze. It equals days since the last ride only when analyze ran today; otherwise it simply stops growing. No value of it distinguishes a current install from a stale one, which is why last_sync is the primary staleness signal and this is the secondary one."
+        },
+        "last_sync": {
+          "type": "string",
+          "description": "When the last successful `sync` BEGAN, as a UTC ISO timestamp — the stamp is taken before the activity listing — or \"\" when sync has never run, when the stored value will not parse, and when it is negative. This is the payload's only full timestamp and its only UTC value; every other date here is a bare local YYYY-MM-DD. Compare it against the current date: that is the one field that detects an install where nothing has run in days."
+        },
+        "activities_awaiting_metrics": {
+          "type": "integer",
+          "description": "How many rows `analyze` would recompute right now. Shares the predicate `analyze` selects on, so beyond rows never scored it counts rows whose FTP, threshold pace, zones, metrics_rev or underlying activity inputs have changed since they were scored — a newly arrived stream being the commonest. Never fewer than doctor's `unanalyzed`, which counts only rows with no metrics at all, and equal to it in the ordinary case. Meaningless unless activities_awaiting_metrics_known is true."
+        },
+        "activities_awaiting_metrics_known": {
+          "type": "boolean",
+          "description": "False when the count could not be computed at all — the metrics predicate needs the full zone config, and an unparseable per-sport HR-zone override makes it unreadable. The count is 0 in that case and must NOT be read as \"nothing to do\". `plan` deliberately degrades here rather than failing, so one bad optional config key cannot cost the whole planning bundle; `analyze` is the command that reports the underlying error."
+        },
+        "activities_awaiting_streams": {
+          "type": "integer",
+          "description": "How many activities `sync` would still fetch streams for. Same count doctor reports as pending_streams."
+        },
+        "strength_without_sets_ids": {
+          "type": "array",
+          "description": "Strength-family activities from the last 30 local days with no stored sets, newest first: the ids to fetch from the Strava app log and pass to `stride strength import`. The same list doctor reports as strength_without_sets_ids.",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "weather": {
+      "type": "object",
+      "description": "The stored weather forecast beside the plan (ADR 0023), the block `stride weather` answers with, read from the database only so `plan` stays offline: `stride weather` and `stride sync` fetch it. All values SI; see schemas/v4/weather.json.",
+      "additionalKeys": false,
+      "required": [
+        "place_known",
+        "place",
+        "lat",
+        "lon",
+        "timezone",
+        "timezone_source",
+        "fetched_known",
+        "fetched_at",
+        "stale",
+        "matches_config",
+        "last_error",
+        "days"
+      ],
+      "properties": {
+        "place_known": {
+          "type": "boolean",
+          "description": "Whether a weather place is configured (weather_lat and weather_lon). When false nothing is fetched and every day's absent_reason is no_place."
+        },
+        "place": {
+          "type": "string",
+          "description": "The configured place's name (weather_place), or its coordinates when it has none; \"\" when place_known is false."
+        },
+        "lat": {
+          "type": "number",
+          "description": "The configured latitude, as stored to two decimals; 0 when place_known is false."
+        },
+        "lon": {
+          "type": "number",
+          "description": "The configured longitude, as stored to two decimals; 0 when place_known is false."
+        },
+        "timezone": {
+          "type": "string",
+          "description": "The timezone the stored forecast's days are counted in, as Open-Meteo answered it; \"\" when none is stored."
+        },
+        "timezone_source": {
+          "type": "string",
+          "enum": [
+            "",
+            "config",
+            "location"
+          ],
+          "description": "Where the request's timezone came from: config (the athlete's `timezone`, so a forecast day is the same calendar day as `week`'s) or location (`auto`, the zone of the coordinates, used when no recognised timezone is configured). \"\" when no forecast is stored."
+        },
+        "fetched_known": {
+          "type": "boolean",
+          "description": "Whether a forecast is stored. When false, fetched_at is \"\"."
+        },
+        "fetched_at": {
+          "type": "string",
+          "description": "When the stored forecast was fetched, a UTC ISO timestamp; \"\" when none is stored. A failed fetch leaves it as it was."
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "The stored forecast was fetched more than 24 hours ago. False when none is stored."
+        },
+        "matches_config": {
+          "type": "boolean",
+          "description": "The stored forecast was fetched for the coordinates and the timezone the config names now. False when the place or the timezone changed since, or when none is stored."
+        },
+        "last_error": {
+          "type": "string",
+          "description": "Why the last fetch attempt failed, in words; \"\" after a success or when no attempt has been made."
+        },
+        "days": {
+          "type": "array",
+          "description": "One row per local date from today through the later of the stored forecast's last day and the last open session inside the 16 days a forecast request asks for (today the first), then one row for each open session's date after that span, in date order. A date after the span with no open session has no row, so the array grows with the sessions planned, not with how far ahead the last one is; a session past the stored forecast carries forecast_known false and its absent_reason like any other day.",
+          "items": {
+            "type": "object",
+            "additionalKeys": false,
+            "required": [
+              "date",
+              "forecast_known",
+              "absent_reason",
+              "temp_known",
+              "temp_max_c",
+              "temp_min_c",
+              "feels_known",
+              "feels_max_c",
+              "feels_min_c",
+              "precip_known",
+              "precip_mm",
+              "rain_chance_known",
+              "rain_chance_pct",
+              "wind_known",
+              "wind_max_mps",
+              "gust_max_mps",
+              "code_known",
+              "weather_code",
+              "conditions"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "description": "The local calendar day, YYYY-MM-DD, counted in `timezone`."
+              },
+              "forecast_known": {
+                "type": "boolean",
+                "description": "Whether a stored forecast covers this day. When false every value below is 0 with its flag false, and absent_reason says why."
+              },
+              "absent_reason": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "no_place",
+                  "not_fetched",
+                  "not_stored",
+                  "before_forecast",
+                  "beyond_horizon"
+                ],
+                "description": "Why the day has no forecast: no_place (no weather place is set), not_fetched (a place is set and no fetch has succeeded), not_stored (a fetch succeeded and this day of it is not stored: its rows were deleted or it left a gap; the next `stride weather` or `stride sync` fetches again), before_forecast (the day falls before the stored forecast's first day, as when its days were counted in a zone ahead of stride's today), beyond_horizon (after the stored forecast's last day). \"\" when forecast_known is true."
+              },
+              "temp_known": {
+                "type": "boolean",
+                "description": "Both temperatures were supplied. Every value can be a real zero, so each group carries its own flag, read from the stored NULL; a value whose flag is false is 0, not a reading."
+              },
+              "temp_max_c": {
+                "type": "number",
+                "description": "The day's highest air temperature at 2 m, degrees Celsius."
+              },
+              "temp_min_c": {
+                "type": "number",
+                "description": "The day's lowest air temperature at 2 m, degrees Celsius."
+              },
+              "feels_known": {
+                "type": "boolean"
+              },
+              "feels_max_c": {
+                "type": "number",
+                "description": "The highest apparent (feels-like) temperature, combining wind chill, humidity and sun, degrees Celsius."
+              },
+              "feels_min_c": {
+                "type": "number",
+                "description": "The lowest apparent temperature, degrees Celsius."
+              },
+              "precip_known": {
+                "type": "boolean"
+              },
+              "precip_mm": {
+                "type": "number",
+                "description": "The day's total precipitation (rain, showers and snow), millimetres."
+              },
+              "rain_chance_known": {
+                "type": "boolean"
+              },
+              "rain_chance_pct": {
+                "type": "number",
+                "description": "The highest probability of precipitation in any hour of the day, percent. It comes from ensemble models at about 27 km."
+              },
+              "wind_known": {
+                "type": "boolean",
+                "description": "Both the wind and the gust maxima were supplied."
+              },
+              "wind_max_mps": {
+                "type": "number",
+                "description": "The day's highest wind speed at 10 m, metres per second."
+              },
+              "gust_max_mps": {
+                "type": "number",
+                "description": "The day's highest wind gust at 10 m, metres per second."
+              },
+              "code_known": {
+                "type": "boolean"
+              },
+              "weather_code": {
+                "type": "integer",
+                "description": "The WMO weather interpretation code for the day."
+              },
+              "conditions": {
+                "type": "string",
+                "description": "weather_code in plain words (61 is \"slight rain\", 95 \"thunderstorm\"); \"\" when code_known is false."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "title": "envelope",
+  "type": "object",
+  "required": [
+    "schema_version"
+  ],
+  "additionalKeys": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "enum": [
+        4
+      ],
+      "description": "The envelope version. Pinned by enum so a binary stamping the wrong version fails conformance, not just the one e2e equality check."
+    },
+    "data": {},
+    "error": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalKeys": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "activity_already_linked",
+            "activity_not_found",
+            "activity_required",
+            "bad_count",
+            "bad_date",
+            "bad_directive",
+            "bad_effort",
+            "bad_id",
+            "bad_json",
+            "bad_metric",
+            "bad_pace",
+            "bad_period",
+            "bad_pick",
+            "bad_rpe",
+            "bad_setting",
+            "bad_sport",
+            "bad_target",
+            "bad_test_kind",
+            "bad_value",
+            "bad_watts",
+            "corrupt_database",
+            "database_elsewhere",
+            "database_error",
+            "derived_key",
+            "effort_implausible",
+            "effort_out_of_range",
+            "empty_csv",
+            "event_not_found",
+            "internal_error",
+            "irregular_anchor",
+            "missing_client_creds",
+            "missing_config",
+            "network_unreachable",
+            "no_activities",
+            "no_activities_csv",
+            "no_cp_fit",
+            "no_cs_fit",
+            "no_data",
+            "no_database",
+            "no_detected_intervals",
+            "no_home",
+            "no_intervals_on_date",
+            "no_open_session",
+            "no_place_match",
+            "no_power_data",
+            "no_scorable_workouts",
+            "no_threshold",
+            "no_viz_capabilities",
+            "no_workout_on_date",
+            "not_authenticated",
+            "not_set",
+            "rate_limited",
+            "refused_api_base",
+            "report_not_found",
+            "session_done",
+            "session_not_found",
+            "stdin_closed",
+            "strava_error",
+            "sync_lock_lost",
+            "sync_running",
+            "test_distance_not_covered",
+            "test_implausible",
+            "test_needs_distance",
+            "test_needs_hr",
+            "test_needs_power",
+            "test_not_found",
+            "test_speed_not_counted",
+            "test_wrong_sport",
+            "unknown_command",
+            "unknown_key",
+            "unreadable_activity_date",
+            "unreadable_config",
+            "unreadable_daily_load_day",
+            "unreadable_database",
+            "unreadable_file",
+            "unscorable",
+            "unzip_failed",
+            "usage",
+            "weather_unreachable",
+            "zones_need_lthr"
+          ],
+          "description": "why the command failed. NOTE rate_limited also appears as sync's `stopped` value inside a SUCCESS payload at exit 0, where it means the drain did real work and then hit Strava's cap; as an error code here it means the command made no progress and exits 1. Discriminate on the envelope shape, not on the token (#227)."
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

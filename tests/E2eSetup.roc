@@ -1,4 +1,4 @@
-# Offline checks of init, config, auth, the first run, pz and credential safety.
+# Offline checks of init, config, auth, the first run, zones and credential safety.
 
 import E2eKit exposing [Ctx, check!, check_near!, exit_status!, need, sfloat, sh!, sql!, stride!, stride_env!, stride_human!, stride_status!, strjq!]
 
@@ -6,10 +6,10 @@ E2eSetup :: [].{
 	# ── init + config ────────────────────────────────────────────────────
 	b_init_config! : Ctx => Try({}, _)
 	b_init_config! = |ctx| {
-		check!("init reports initialized", Str.contains(stride!(ctx.bin, ctx.home, ["init"]), "initialized"))?
+		check!("init reports its database", Str.contains(stride!(ctx.bin, ctx.home, ["init"]), "\"database_path\""))?
 		# bumped to 2 when doctor renamed ftp_configured -> ftp_derived_sports: a renamed field
 		# IS a shape change, and the envelope version is how a caller detects one
-		check!("summary envelope is versioned", strjq!(ctx, ["summary"], ".schema_version") == "3")?
+		check!("summary envelope is versioned", strjq!(ctx, ["summary"], ".schema_version") == "4")?
 		check!("missing-config error code", Str.contains(stride!(ctx.bin, ctx.home, ["summary"]), "missing_config"))?
 		# the MACHINE message must carry the same onboarding content the human help
 		# does: an agent-driven install sees only this string. It points to setup,
@@ -141,12 +141,12 @@ E2eSetup :: [].{
 
 		# Every schema a form names must EXIST. Read from the directory, so deleting a
 		# schema file without updating the table fails here rather than at some caller.
-		missing_schemas = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[].schema | select(. != \"\")' | sort -u | while read -r f; do [ -f schemas/v3/\"$f\" ] || echo \"$f\"; done"))
-		check!("every schema a form names exists in schemas/v3", missing_schemas == "")?
+		missing_schemas = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[].schema | select(. != \"\")' | sort -u | while read -r f; do [ -f schemas/v4/\"$f\" ] || echo \"$f\"; done"))
+		check!("every schema a form names exists in schemas/v4", missing_schemas == "")?
 		# ...and the reverse: a schema nobody claims is a payload no agent can find its
 		# way to. envelope.json is the wrapper every response shares, so it is claimed by
 		# all of them and named by none.
-		unclaimed = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[].schema' | sort -u > /tmp/e2e-claimed.$$; ls schemas/v3 | grep -v '^envelope.json$' | while read -r f; do grep -qx \"$f\" /tmp/e2e-claimed.$$ || echo \"$f\"; done; rm -f /tmp/e2e-claimed.$$"))
+		unclaimed = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[].schema' | sort -u > /tmp/e2e-claimed.$$; ls schemas/v4 | grep -v '^envelope.json$' | while read -r f; do grep -qx \"$f\" /tmp/e2e-claimed.$$ || echo \"$f\"; done; rm -f /tmp/e2e-claimed.$$"))
 		# Pinned as a VALUE, not waved through by an exclusion list: these two are reached
 		# by flag rather than by subcommand — `--version` is listed under `flags`, and
 		# commands.json is the schema of this very payload — so no command form names
@@ -200,7 +200,7 @@ E2eSetup :: [].{
 		# The size of the command set: adding a described command changes a number a
 		# reader sees. The value pin on `undescribed` already fails on an empty or broken `comm`.
 		overlap = Str.trim(sh!("LC_ALL=C comm -12 '${verbs_dir}/parser' '${verbs_dir}/spec' | wc -l | tr -d ' '"))
-		check!("...and the two lists genuinely overlap on all 39 verbs (got ${overlap})", overlap == "39")?
+		check!("...and the two lists genuinely overlap on all 36 verbs (got ${overlap})", overlap == "36")?
 		_ = sh!("rm -rf '${verbs_dir}'")
 
 		# ...and the HUMAN help names every command the table declares. `help_text`
@@ -209,16 +209,14 @@ E2eSetup :: [].{
 		# a command can reach the parser and the JSON help while the human help
 		# omits it. Matched on the command as a WHOLE WORD, not the whole usage
 		# line: the help spells its arguments differently, and a SUBSTRING match is
-		# vacuous for the three aliases that have no line of their own — `cs` would
-		# be satisfied by "metrics", `pc` by "upcoming". They appear only in an
-		# "(alias: pc)" parenthetical, which -w finds.
+		# vacuous for a short name that another word contains.
 		help_dir = "${ctx.home}/.helpnames"
 		spec_names = "HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help 2>/dev/null | jq -r '.data.commands[].name' | LC_ALL=C sort -u"
 		human_help = "HOME='${ctx.home}' '${ctx.bin}' --help 2>/dev/null"
 		_ = sh!("rm -rf '${help_dir}' && mkdir -p '${help_dir}' && ${spec_names} > '${help_dir}/spec' && ${human_help} > '${help_dir}/human'")
 		# Fail-closed: an empty extraction on either side would make the loop below vacuous.
 		help_sizes = Str.trim(sh!("wc -l < '${help_dir}/spec' | tr -d ' '"))
-		check!("the help-name probe read a non-empty command table (got ${help_sizes})", help_sizes == "53")?
+		check!("the help-name probe read a non-empty command table (got ${help_sizes})", help_sizes == "50")?
 		missing_from_help = Str.trim(sh!("while IFS= read -r c; do grep -qw -- \"\$c\" '${help_dir}/human' || printf '%s ' \"\$c\"; done < '${help_dir}/spec'"))
 		check!("every command in the table is named in `stride --help` (missing: ${missing_from_help})", missing_from_help == "")?
 		_ = sh!("rm -rf '${help_dir}'")
@@ -381,7 +379,7 @@ E2eSetup :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["config", "set", "hr_z4_max", "183"])
 		# the "" arm: no activities yet, so TSB is unknown and analyze must say so
 		# honestly — form_state "" (absent), never a fabricated band id
-		check!("analyze form_state is honestly empty pre-data", strjq!(ctx, ["analyze"], ".data.form_state == \"\" and .data.form_tsb_known == false") == "true")?
+		check!("analyze form_state is honestly empty pre-data", strjq!(ctx, ["analyze"], ".data.form_state == \"\" and .data.tsb_known == false") == "true")?
 		Ok({})
 	}
 
@@ -590,11 +588,11 @@ E2eSetup :: [].{
 
 	b_pz! : Ctx => Try({}, _)
 	b_pz! = |ctx| {
-		check!("pz has 7 power zones", strjq!(ctx, ["pz"], ".data.zones | length") == "7")?
-		check_near!("pz z4 lo ~173 (FTP 190)", sfloat(strjq!(ctx, ["pz"], ".data.zones[3].lo_w")), 172.9, 1.0)?
-		check_near!("pz z4 hi ~200 (FTP 190)", sfloat(strjq!(ctx, ["pz"], ".data.zones[3].hi_w")), 199.5, 1.0)?
-		check!("pz z1 opens at 0", strjq!(ctx, ["pz"], ".data.zones[0].lo_w") == "0")?
-		check!("pz z7 open above (hi 0)", strjq!(ctx, ["pz"], ".data.zones[6].hi_w") == "0")?
+		check!("zones has 7 power zones", strjq!(ctx, ["zones"], ".data.zones | length") == "7")?
+		check_near!("zones z4 lo ~173 (FTP 190)", sfloat(strjq!(ctx, ["zones"], ".data.zones[3].lo_w")), 172.9, 1.0)?
+		check_near!("zones z4 hi ~200 (FTP 190)", sfloat(strjq!(ctx, ["zones"], ".data.zones[3].hi_w")), 199.5, 1.0)?
+		check!("zones z1 opens at 0", strjq!(ctx, ["zones"], ".data.zones[0].lo_w") == "0")?
+		check!("zones z7 open above (hi 0)", strjq!(ctx, ["zones"], ".data.zones[6].hi_w") == "0")?
 		Ok({})
 	}
 

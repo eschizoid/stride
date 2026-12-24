@@ -1997,7 +1997,7 @@ expect {
 # says so under the table in the engine's own sentence, read from its JSON
 expect {
 	note = "Read between a sparse recording's samples: the 10-minute best over 10:07, the 20-minute best over 20:06 of moving time."
-	read = Db.parse_fit("{\"schema_version\":3,\"data\":{\"cs\":0,\"d_prime\":0,\"fit_r2\":0,\"fit_points\":3,\"test_value\":0,\"threshold_speed\":0,\"fit_status\":\"no_hard_effort\",\"bests_span_note\":\"${note}\"}}", Bool.True)
+	read = Db.parse_fit("{\"schema_version\":4,\"data\":{\"cs\":0,\"d_prime\":0,\"fit_r2\":0,\"fit_points\":3,\"test_value\":0,\"threshold_speed\":0,\"fit_status\":\"no_hard_effort\",\"bests_span_note\":\"${note}\"}}", Bool.True)
 	read.span_note == note
 		and (Curve.note_of("pace:Run", Metric, 90, read, [])).data == note
 		and (Curve.note_of("pace:Run", Metric, 90, { ..read, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }, [])).data == ""
@@ -2007,7 +2007,7 @@ expect {
 # covers under the table, in the engine's own sentence
 expect {
 	note = "Read from a swim's laps, which record only their average: the 5-minute best over 5:45, the 10-minute best over 29:35, the 20-minute best over 29:35 of moving time."
-	read = Db.parse_fit("{\"schema_version\":3,\"data\":{\"cs\":0,\"d_prime\":0,\"fit_r2\":0,\"fit_points\":3,\"test_value\":0,\"threshold_speed\":1.105,\"fit_status\":\"no_hard_effort\",\"bests_span_note\":\"${note}\"}}", Bool.True)
+	read = Db.parse_fit("{\"schema_version\":4,\"data\":{\"cs\":0,\"d_prime\":0,\"fit_r2\":0,\"fit_points\":3,\"test_value\":0,\"threshold_speed\":1.105,\"fit_status\":\"no_hard_effort\",\"bests_span_note\":\"${note}\"}}", Bool.True)
 	read.span_note == note and (Curve.note_of("pace:Swim", Metric, 90, read, [])).data == note
 }
 
@@ -2107,7 +2107,7 @@ expect Curve.bests_named([300, 600, 1200]) == "your 5, 10 and 20-minute bests" a
 # an answer with one is printed, credited to the test only when its source
 # says the test set it
 expect {
-	head = "{\"schema_version\":3,\"data\":{\"window_days\":90,\"sport\":\"Ride\",\"points\":[],\"cp\":252.9,\"w_prime\":2980.0,\"fit_r2\":0.84,\"fit_points\":3,\"test_known\":false,\"test_value\":0,\"test_kind\":\"\",\"test_date\":\"\""
+	head = "{\"schema_version\":4,\"data\":{\"window_days\":90,\"sport\":\"Ride\",\"points\":[],\"cp\":252.9,\"w_prime\":2980.0,\"fit_r2\":0.84,\"fit_points\":3,\"test_known\":false,\"test_value\":0,\"test_kind\":\"\",\"test_date\":\"\""
 	old = Db.parse_fit("${head}}}", Bool.False)
 	failed = Db.parse_fit("", Bool.False)
 	none = Db.parse_fit("${head},\"ftp_w\":0,\"ftp_source\":\"derived\"}}", Bool.False)

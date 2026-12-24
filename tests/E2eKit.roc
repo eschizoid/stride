@@ -14,7 +14,7 @@ E2eKit :: [].{
 	Ctx : { bin : Str, home : Str, db : Str, today : Str, d1 : Str, d2 : Str, tz : Str }
 
 	validate_schema! : Ctx, Str, Str => Str
-	validate_schema! = |ctx, cmd, schema| Str.trim(sh!("out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' ${cmd} 2>/dev/null); if [ -z \"$out\" ]; then echo \"no output from '${cmd}' — nothing was validated\"; else printf '%s' \"$out\" | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1; fi"))
+	validate_schema! = |ctx, cmd, schema| Str.trim(sh!("out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' ${cmd} 2>/dev/null); if [ -z \"$out\" ]; then echo \"no output from '${cmd}' — nothing was validated\"; else printf '%s' \"$out\" | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1; fi"))
 
 	# One run of a form whose payload is checked on its fields AND validated:
 	# a form that writes answers differently the second time (`complete latest`
@@ -29,7 +29,7 @@ E2eKit :: [].{
 
 	# validate_schema!'s judgment over a payload run_to_file! kept
 	validate_file! : Str, Str => Str
-	validate_file! = |file, schema| Str.trim(sh!("if [ ! -s '${file}' ]; then echo \"no output in '${file}' — nothing was validated\"; else jq '.data' '${file}' 2>&1 | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1; fi"))
+	validate_file! = |file, schema| Str.trim(sh!("if [ ! -s '${file}' ]; then echo \"no output in '${file}' — nothing was validated\"; else jq '.data' '${file}' 2>&1 | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1; fi"))
 
 	# one jq filter over a payload run_to_file! kept
 	jq_file! : Str, Str => Str

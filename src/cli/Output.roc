@@ -68,36 +68,35 @@ Output :: [].{
 	zones_unset_for = |by_setup| if (by_setup) zones_unset_msg else "hr zone bounds are not set — ${Config.zones_remedy_export} (z5 is everything above hr_z4_max; FTP is derived from power history, never configured)"
 
 	# ── machine interface (JSON output for LLM/tool consumption) ────────
-	# Missing-value contract (#156, ADR 0009): literal JSON null is NOT expressible —
-	# the builtin encoder stringifies tags ("None"/"Null"), verified by probe. So the
-	# contract is per-field, in ADR 0009's three classes:
-	#   IMPOSSIBLE-ZERO fields (np_w, avg_hr, intensity, ftp_used): a real 0 cannot
-	#   occur, so 0 means "not available". THREE of those four carry a flag; ftp_used
-	#   does not, because analyze always binds it (0 when no FTP is derivable), so a
-	#   NULL-decoded flag would be all-true and carry no information (ADR 0009).
-	#   The _known companion flags decode the STORED NULLs (CASE WHEN … IS NULL),
-	#   never the coalesced magnitudes — np can
-	#   be present while intensity is NULL (power stream, no FTP yet), which is why
-	#   power_known and intensity_known are separate flags.
-	#   REAL-ZERO fields (z1_s..z5_s when zones_known, distance on strength): 0 is an
-	#   observation. tss is NOT in this class: an unscored row COALESCEs to 0, so
-	#   tss 0 is ambiguous — load_model is the discriminator ("" or "none" =
-	#   unscored; anything else = a scored near-zero effort). An all-zero zone
-	#   vector with zones_known false means "no HR stream", not "0s in every zone"
-	#   (summary avg_hr can exist without one — hr_known does not cover zones).
-	#   Where a field is BOTH possible-zero and possibly-absent (decoupling_pct,
-	#   form_delta_7d, hr_drift, rec_drop, and form_tsb in ANALYZE), a _known
-	#   flag is MANDATORY — the flag is the null. Per PAYLOAD, not per field name:
-	#   summary ships form_tsb bare because it is always computable there, so read
-	#   the schema for the command rather than assuming the name carries a flag.
-	# Surfaces: activity, activities, plan.recent_activities_14d carry
-	# power_known/intensity_known/hr_known/zones_known + load_model; top carries the
-	# first three. progress sessions carry only decoupling_known on purpose — rows exist only because
-	# the group lens scored them, so the lens signal is present by construction.
-	# Key-OMISSION (encode np_w as Try(F64, [Missing]) — Err drops the key) IS
-	# expressible today and is the JSON-idiomatic alternative; it was rejected
-	# because dropping a key is a REMOVAL (schema_version bump + every jq path
-	# needs has()-guards), while flags are additive. Revisit if a bump happens anyway.
+	# Missing-value contract (ADR 0009): the builtin encoder cannot write a JSON
+	# null (it stringifies a tag as "None"), so absence is stated per field, in
+	# three conventions:
+	#   0 with a flag. IMPOSSIBLE-ZERO fields (np_w, avg_hr, intensity, ftp_used)
+	#   read 0 when absent; np_w, avg_hr and intensity carry power_known, hr_known
+	#   and intensity_known, decoded from the STORED NULLs (CASE WHEN … IS NULL),
+	#   never from the coalesced magnitudes, since np can be present while
+	#   intensity is NULL (a power stream, no FTP yet). ftp_used carries none:
+	#   analyze always binds it, 0 when no FTP is derivable, so a flag decoded
+	#   from its NULL would be all-true. A field that is BOTH possibly zero and
+	#   possibly absent (decoupling_pct, form_delta_7d, hr_drift, rec_drop, and
+	#   tsb in ANALYZE) carries a mandatory _known flag, which is the null. The
+	#   flag is per PAYLOAD, not per name: summary ships tsb bare because it is
+	#   always computable there. REAL-ZERO fields (z1_s..z5_s when zones_known,
+	#   distance on strength) are observations at 0. A session's load is
+	#   ambiguous at 0, since an unscored row coalesces to 0: load_model
+	#   discriminates ("" or "none" unscored, anything else a scored easy effort).
+	#   An all-zero zone vector with zones_known false means no HR stream.
+	#   "" for a text field with nothing to say (a reason code when there is no
+	#   reason, a date when there is none).
+	#   -1 for an id or index the window has not reported, in viz, viz show and
+	#   viz tick only.
+	# Surfaces: activity, activities and plan.recent_activities_14d carry
+	# power_known, intensity_known, hr_known, zones_known and load_model; top
+	# carries the first three; progress sessions carry only decoupling_known,
+	# since a row exists there only because the group lens scored it.
+	# Dropping a key for an absent value is expressible (an Err in a Try field
+	# omits it), but a dropped key is a removal every reader must guard with
+	# has(), while a flag is additive, so flags are the contract.
 
 	# one payload, two mouths: JSON for machines, a pure screen for humans.
 	# The pattern for query commands — payload record + the <cmd>_screen in its Render module.
@@ -112,7 +111,7 @@ Output :: [].{
 	# the analyze payload in 9c67470 without a bump. Bump when the wrapper changes, or when
 	# a field is REMOVED or retyped — those do break a reader. See ADR 0007 Consequences.
 	json_schema_version : I64
-	json_schema_version = 3
+	json_schema_version = 4
 
 	out! = |payload, render|
 		if (json_mode!({})) emit_ok!(payload) else Stdout.line!(render(payload))

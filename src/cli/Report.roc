@@ -110,12 +110,12 @@ Report :: [].{
 		})
 
 	# zone + TSS totals for activities on/after a cutoff date
-	zone_sum! : Str, Str => Try({ z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, tss : F64, measured : F64, easy : I64, moderate : I64, hard : I64, sessions : I64, moving_time : I64, distance_m : F64, hr_streams : I64, intensity_streams : I64, unscored : I64, imputed : I64, imputed_tss : F64 }, _)
+	zone_sum! : Str, Str => Try({ z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, load : F64, measured : F64, easy : I64, moderate : I64, hard : I64, sessions : I64, moving_time : I64, distance_m : F64, hr_streams : I64, intensity_streams : I64, unscored : I64, imputed : I64, imputed_load : F64 }, _)
 	zone_sum! = |path, cutoff|
 		Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(SUM(m.z1_s),0) AS z1, COALESCE(SUM(m.z2_s),0) AS z2, COALESCE(SUM(m.z3_s),0) AS z3,
-				\\       COALESCE(SUM(m.z4_s),0) AS z4, COALESCE(SUM(m.z5_s),0) AS z5, CAST(COALESCE(SUM(m.tss),0) AS REAL) AS tss,
+				\\       COALESCE(SUM(m.z4_s),0) AS z4, COALESCE(SUM(m.z5_s),0) AS z5, CAST(COALESCE(SUM(m.tss),0) AS REAL) AS load,
 				\\       -- load from a MEASURED source — a power meter or distance-measured pace
 				\\       -- (high-confidence rungs) — vs estimated from HR/RPE/relative-effort
 				\\       CAST(COALESCE(SUM(CASE WHEN m.load_model IN (${high_models_sql}) THEN m.tss ELSE 0 END),0) AS REAL) AS measured,
@@ -132,7 +132,7 @@ Report :: [].{
 				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored,
 				\\       -- the sessions the fill estimated (Scoring.fill_load) and their load
 				\\       COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 1 ELSE 0 END),0) AS imputed,
-				\\       CAST(COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN m.tss ELSE 0 END),0) AS REAL) AS imputed_tss
+				\\       CAST(COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN m.tss ELSE 0 END),0) AS REAL) AS imputed_load
 				\\FROM activities a
 				\\LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
@@ -146,7 +146,7 @@ Report :: [].{
 				z3 = Sql.i64("z3")(cols)(stmt)?
 				z4 = Sql.i64("z4")(cols)(stmt)?
 				z5 = Sql.i64("z5")(cols)(stmt)?
-				tss = Sql.f64("tss")(cols)(stmt)?
+				load = Sql.f64("load")(cols)(stmt)?
 				measured = Sql.f64("measured")(cols)(stmt)?
 				easy = Sql.i64("easy")(cols)(stmt)?
 				moderate = Sql.i64("moderate")(cols)(stmt)?
@@ -158,8 +158,8 @@ Report :: [].{
 				intensity_streams = Sql.i64("intensity_streams")(cols)(stmt)?
 				unscored = Sql.i64("unscored")(cols)(stmt)?
 				imputed = Sql.i64("imputed")(cols)(stmt)?
-				imputed_tss = Sql.f64("imputed_tss")(cols)(stmt)?
-				Ok({ z1, z2, z3, z4, z5, tss, measured, easy, moderate, hard, sessions, moving_time, distance_m, hr_streams, intensity_streams, unscored, imputed, imputed_tss })
+				imputed_load = Sql.f64("imputed_load")(cols)(stmt)?
+				Ok({ z1, z2, z3, z4, z5, load, measured, easy, moderate, hard, sessions, moving_time, distance_m, hr_streams, intensity_streams, unscored, imputed, imputed_load })
 			},
 		})
 
@@ -169,18 +169,18 @@ Report :: [].{
 	# the activities it marks `polarized`: the same classes and the same
 	# population `summary`, `season`, `review` and the window read. `imputed`
 	# counts the sessions the fill estimated (Scoring.fill_load) and
-	# `imputed_tss` the part of tss they carry.
-	window_stats! : Str, Str, Str => Try({ p_easy : I64, p_hard : I64, p_total : I64, tss : F64, sessions : I64, unscored : I64, imputed : I64, imputed_tss : F64 }, _)
+	# `imputed_load` the part of load they carry.
+	window_stats! : Str, Str, Str => Try({ p_easy : I64, p_hard : I64, p_total : I64, load : F64, sessions : I64, unscored : I64, imputed : I64, imputed_load : F64 }, _)
 	window_stats! = |path, from_str, to_str|
 		Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s ELSE 0 END),0) AS p_easy,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.hard_s ELSE 0 END),0) AS p_hard,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s + ai.moderate_s + ai.hard_s ELSE 0 END),0) AS p_total,
-				\\       CAST(COALESCE(SUM(m.tss),0) AS REAL) AS tss, COUNT(*) AS sessions,
+				\\       CAST(COALESCE(SUM(m.tss),0) AS REAL) AS load, COUNT(*) AS sessions,
 				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored,
 				\\       COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 1 ELSE 0 END),0) AS imputed,
-				\\       CAST(COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN m.tss ELSE 0 END),0) AS REAL) AS imputed_tss
+				\\       CAST(COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN m.tss ELSE 0 END),0) AS REAL) AS imputed_load
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
 				\\WHERE a.start_local >= :from AND a.start_local < :to
@@ -190,12 +190,12 @@ Report :: [].{
 				p_easy = Sql.i64("p_easy")(cols)(stmt)?
 				p_hard = Sql.i64("p_hard")(cols)(stmt)?
 				p_total = Sql.i64("p_total")(cols)(stmt)?
-				tss = Sql.f64("tss")(cols)(stmt)?
+				load = Sql.f64("load")(cols)(stmt)?
 				sessions = Sql.i64("sessions")(cols)(stmt)?
 				unscored = Sql.i64("unscored")(cols)(stmt)?
 				imputed = Sql.i64("imputed")(cols)(stmt)?
-				imputed_tss = Sql.f64("imputed_tss")(cols)(stmt)?
-				Ok({ p_easy, p_hard, p_total, tss, sessions, unscored, imputed, imputed_tss })
+				imputed_load = Sql.f64("imputed_load")(cols)(stmt)?
+				Ok({ p_easy, p_hard, p_total, load, sessions, unscored, imputed, imputed_load })
 			},
 		})
 
@@ -233,11 +233,10 @@ Report :: [].{
 	compare! : Str => Try({}, _)
 	compare! = |period| {
 		path = Db.open_db!({})?
-		if period != "week" and period != "month" {
-			Output.err_out!("bad_period", "compare week | compare month (got '${period}')")
+		if period != "7d" and period != "28d" {
+			Output.err_out!("bad_period", "compare 7d | compare 28d (got '${period}')")
 		} else {
-			days = if (period == "month") 28 else 7
-			label = if (period == "month") "28d" else "7d"
+			days = if (period == "28d") 28 else 7
 			match Sql.query!({ path: Path.utf8(path), query: "SELECT COALESCE(CAST(day AS TEXT), '') AS day FROM daily_load ORDER BY day DESC LIMIT 1", bindings: [], row: Sql.str("day") }) {
 				Err(NoRowsReturned) => Output.err_out!("no_data", no_series_msg!(path)?)
 				Err(e) => Err(e)
@@ -267,20 +266,20 @@ Report :: [].{
 					# polarization_known is the ambiguous-zero discriminator (ADR 0009) for
 					# the two intensity rows, which cover only the activities the
 					# activity_intensity view marks `polarized`: an all-zero sum cannot tell
-					# "no intensity data" from "no polarized session", so hard_min and
+					# "no intensity data" from "no polarized session", so hard_s and
 					# easy_pct are measurements only when a polarized activity holds an
 					# easy, moderate or hard second. It is not zones_known, which tests
 					# hr_samples_total and means "an HR stream existed".
 					block = |w, ctl| {
-						tss: w.tss,
+						load: w.load,
 						sessions: w.sessions,
-						# sessions whose load is no reading; tss sums the scored ones
+						# sessions whose load is no reading; load sums the scored ones
 						unscored_sessions: w.unscored,
 						# the sessions the fill estimated (Scoring.fill_load) and the part
-						# of tss they carry
+						# of load they carry
 						imputed_sessions: w.imputed,
-						imputed_tss: w.imputed_tss,
-						hard_min: Fmt.minutes(w.p_hard),
+						imputed_load: w.imputed_load,
+						hard_s: w.p_hard,
 						easy_pct: (Fmt.shares(w.p_easy, w.p_total - w.p_easy - w.p_hard, w.p_hard)).easy,
 						polarization_known: w.p_total > 0,
 						ctl,
@@ -292,8 +291,8 @@ Report :: [].{
 					note = RenderFitness.seeded_note_on(start, anchor - days)
 					estimated_sports = imputed_sports!(path, pri_from, cur_to)?
 					Output.out!(
-						{ period, window_label: label, current: block(cur, cur_ctl), prior: block(pri, pri_ctl), fitness_start: start },
-						|p| RenderFitness.with_note(RenderActivity.compare_screen({ imputed_sports: estimated_sports, period: p.period, window_label: p.window_label, current: p.current, prior: p.prior }), note),
+						{ period, current: block(cur, cur_ctl), prior: block(pri, pri_ctl), fitness_start: start },
+						|p| RenderFitness.with_note(RenderActivity.compare_screen({ imputed_sports: estimated_sports, period: p.period, window_label: p.period, current: p.current, prior: p.prior }), note),
 					)
 				}
 			}
@@ -673,7 +672,7 @@ Report :: [].{
 				work_speed = Sql.f64("work_speed")(cols)(stmt)?
 				work_hr = Sql.f64("work_hr")(cols)(stmt)?
 				work_known = Sql.i64("work_known")(cols)(stmt)?
-				Ok({ row: { name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id }, place, work: Health.work_beat({ speed: work_speed, hr: work_hr, known: work_known == 1 }) })
+				Ok({ row: { name, date: row_date, sport, distance_m, moving_time, np_w, avg_hr, avg_hr_scored, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source, decoupling_pct: dpct, decoupling_known: dknown == 1, id: row_id }, place, work: Health.work_beat({ speed: work_speed, hr: work_hr, known: work_known == 1 }) })
 			},
 		})?
 		dated = List.keep_oks(rows, |r| (Dates.date_str_to_days(r.row.date)).map_ok(|day| { day, row: r.row, place: r.place, work: r.work }))
@@ -1057,7 +1056,7 @@ Report :: [].{
 
 		sports = Sql.query_many!({
 			path: Path.utf8(path),
-			query: \\SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, COUNT(*) AS sessions, CAST(COALESCE(SUM(m.tss),0) AS REAL) AS tss,
+			query: \\SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, COUNT(*) AS sessions, CAST(COALESCE(SUM(m.tss),0) AS REAL) AS load,
 				\\       COALESCE(SUM(a.moving_time),0) AS moving_time, CAST(COALESCE(SUM(a.distance),0) AS REAL) AS distance_m,
 				\\       COALESCE(MAX(substr(CAST(a.start_local AS TEXT), 1, 10)), '') AS last_date,
 				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored_sessions,
@@ -1065,13 +1064,13 @@ Report :: [].{
 				\\       COALESCE(CAST(MAX(${Thresholds.unscored_reason_sql("a", "m")}) AS TEXT), '') AS unscored_reason
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE a.start_local >= :cutoff
-				\\GROUP BY a.sport_type ORDER BY tss DESC, a.sport_type
+				\\GROUP BY a.sport_type ORDER BY load DESC, a.sport_type
 			,
 			bindings: [{ name: ":cutoff", value: String(cutoff28) }],
 			rows: |cols| |stmt| {
 				sport = Sql.str("sport")(cols)(stmt)?
 				sessions = Sql.i64("sessions")(cols)(stmt)?
-				tss = Sql.f64("tss")(cols)(stmt)?
+				load = Sql.f64("load")(cols)(stmt)?
 				moving_time = Sql.i64("moving_time")(cols)(stmt)?
 				distance_m = Sql.f64("distance_m")(cols)(stmt)?
 				# when this sport was last seen — '' can't happen inside the
@@ -1080,7 +1079,7 @@ Report :: [].{
 				unscored_sessions = Sql.i64("unscored_sessions")(cols)(stmt)?
 				unscored_reason = Sql.str("unscored_reason")(cols)(stmt)?
 				imputed_sessions = Sql.i64("imputed_sessions")(cols)(stmt)?
-				Ok({ sport, sessions, tss, moving_time, distance_m, last_date, unscored_sessions, unscored_reason, imputed_sessions })
+				Ok({ sport, sessions, load, moving_time, distance_m, last_date, unscored_sessions, unscored_reason, imputed_sessions })
 			},
 		})?
 
@@ -1200,7 +1199,7 @@ Report :: [].{
 		# what fraction of the 28d load is measured (power OR distance-measured pace) vs estimated
 		# (HR/RPE/RE) —
 		# so the fitness number carries its own confidence, not just doctor's
-		measured_pct = if (zsum.tss > 0.0) ((zsum.measured / zsum.tss) * 100.0).round_to_i64_try().ok_or(0) else 0
+		measured_pct = if (zsum.load > 0.0) ((zsum.measured / zsum.load) * 100.0).round_to_i64_try().ok_or(0) else 0
 		total7 = zsum7.easy + zsum7.moderate + zsum7.hard
 		easy7 = zsum7.easy
 		hard7 = zsum7.hard
@@ -1327,13 +1326,13 @@ Report :: [].{
 			as_of: latest.day,
 			# false while no recognised `timezone` is set, so "today" may be the UTC day
 			timezone_known,
-			fitness_ctl: latest.ctl,
+			ctl: latest.ctl,
 			family_fitness,
 			earlier_sports,
 			ramp_7d: ramps.ramp_7d,
 			ramp_28d_avg: ramps.ramp_28d_avg,
-			fatigue_atl: latest.atl,
-			form_tsb: latest.tsb,
+			atl: latest.atl,
+			tsb: latest.tsb,
 			# stable machine identifier for the form band; clients switch on
 			# this instead of re-deriving band boundaries from raw TSB
 			form_state: Fitness.form_state(latest.tsb),
@@ -1389,17 +1388,17 @@ Report :: [].{
 			},
 			# windowed loads with same-width adjacent prior windows; deltas raw
 			load_windows: {
-				d7: zsum7.tss,
-				d28: zsum.tss,
+				d7: zsum7.load,
+				d28: zsum.load,
 				d90: loadw.d90,
 				prior_d7: loadw.p7,
 				prior_d28: loadw.p28,
-				delta_7d: zsum7.tss - loadw.p7,
-				delta_28d: zsum.tss - loadw.p28,
+				delta_7d: zsum7.load - loadw.p7,
+				delta_28d: zsum.load - loadw.p28,
 			},
 			pending_sessions: pending,
 			last_7d: {
-				tss: zsum7.tss,
+				load: zsum7.load,
 				polarization_known: total7 > 0,
 				z1_s: zsum7.z1,
 				z2_s: zsum7.z2,
@@ -1412,7 +1411,7 @@ Report :: [].{
 				sessions: zsum7.sessions,
 				unscored_sessions: zsum7.unscored,
 				imputed_sessions: zsum7.imputed,
-				imputed_tss: zsum7.imputed_tss,
+				imputed_load: zsum7.imputed_load,
 				moving_time: zsum7.moving_time,
 				distance_m: zsum7.distance_m,
 				hr_streams: zsum7.hr_streams,
@@ -1420,7 +1419,7 @@ Report :: [].{
 				load_coverage: cov7,
 			},
 			last_28d: {
-				tss: zsum.tss,
+				load: zsum.load,
 				polarization_known: total > 0,
 				z1_s: zsum.z1,
 				z2_s: zsum.z2,
@@ -1434,7 +1433,7 @@ Report :: [].{
 				sessions: zsum.sessions,
 				unscored_sessions: zsum.unscored,
 				imputed_sessions: zsum.imputed,
-				imputed_tss: zsum.imputed_tss,
+				imputed_load: zsum.imputed_load,
 				moving_time: zsum.moving_time,
 				distance_m: zsum.distance_m,
 				hr_streams: zsum.hr_streams,
@@ -1649,11 +1648,11 @@ Report :: [].{
 		# every row carries where the series started (ADR 0029), so a row whose
 		# fitness and fatigue hold a seed says so; the screen labels it under the
 		# table while the window reaches the seeded weeks
-		payload : List({ day : Str, sessions : I64, unscored_sessions : I64, imputed_sessions : I64, imputed_tss : F64, tss : F64, ctl : F64, atl : F64, tsb : F64, fitness_start : Str, families : List({ family : Str, tss : F64, ctl : F64, atl : F64 }), earlier_sports : Fitness.Earlier })
+		payload : List({ day : Str, sessions : I64, unscored_sessions : I64, imputed_sessions : I64, imputed_load : F64, load : F64, ctl : F64, atl : F64, tsb : F64, fitness_start_code : Str, families : List({ family : Str, load : F64, ctl : F64, atl : F64 }), earlier_sports : Fitness.Earlier })
 		payload = List.map2(
 			ordered,
 			Render.reverse_list(days_known),
-			|r, d| { day: r.day, sessions: (count_of(r.day)).n, unscored_sessions: (count_of(r.day)).u, imputed_sessions: (count_of(r.day)).i, imputed_tss: (count_of(r.day)).it, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, fitness_start: start.start, families: (split_of(d)).families, earlier_sports: (split_of(d)).earlier },
+			|r, d| { day: r.day, sessions: (count_of(r.day)).n, unscored_sessions: (count_of(r.day)).u, imputed_sessions: (count_of(r.day)).i, imputed_load: (count_of(r.day)).it, load: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, fitness_start_code: start.start, families: (split_of(d)).families, earlier_sports: (split_of(d)).earlier },
 		)
 		note = RenderFitness.seeded_note_on(start, lo)
 		estimated_sports = imputed_sports!(path, Dates.days_to_date_str(lo), Dates.days_to_date_str(hi + 1))?
@@ -1665,7 +1664,7 @@ Report :: [].{
 		empty = if (no_history) empty_line!(path, "no load history yet — run `stride analyze` to score your activities")? else "-"
 		# the screen splits the last day shown, the series' today, by sport
 		today = split_of(hi)
-		Output.out!(payload, |p| if (no_history) empty else RenderFitness.with_note(RenderFitness.load_screen(List.map(p, |r| { day: r.day, sessions: r.sessions, unscored: r.unscored_sessions, imputed: r.imputed_sessions, imputed_tss: r.imputed_tss, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb }), estimated_sports, RenderFitness.split_of(today.families, today.earlier)), note))
+		Output.out!(payload, |p| if (no_history) empty else RenderFitness.with_note(RenderFitness.load_screen(List.map(p, |r| { day: r.day, sessions: r.sessions, unscored: r.unscored_sessions, imputed: r.imputed_sessions, imputed_tss: r.imputed_load, tss: r.load, ctl: r.ctl, atl: r.atl, tsb: r.tsb }), estimated_sports, RenderFitness.split_of(today.families, today.earlier)), note))
 	}
 
 	# Whether a session's best at one rung of a critical power or speed fit

@@ -100,7 +100,7 @@ E2eProgress :: [].{
 		tread = strjq!(sctx, ["pace-curve", "30", "Run", "treadmill"], blocks)
 		check!("the road runs' curve reads the road runs in every block (${road})", road == "Run|outdoor|3|none_hard|true|false||129|2|2.9|2|")?
 		check!("...and the treadmill runs' curve the treadmill runs in every block (${tread})", tread == "Run|treadmill|4|none_hard|false|true|indoor|160|2|3.9|2|")?
-		conforms! = |schema, args| Str.trim(sh!("HOME='${split.home}' STRIDE_FORMAT=json '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema, args| Str.trim(sh!("HOME='${split.home}' STRIDE_FORMAT=json '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
 		check!("...both conforming to their schema", conforms!("pace_curve", "pace-curve 30 Run") and conforms!("pace_curve", "pace-curve 30 Run treadmill"))?
 		empty_road = strjq!(sctx, ["pace-curve", "10", "Run"], "[(.data.points | length), .data.other_place_sessions, .data.split_note] | map(tostring) | join(\"|\")")
 		check!("a window whose runs were all on the treadmill says so on the road curve and names the curve that draws them (${empty_road})", empty_road == "0|1|the last 10 days hold 1 session with a pace best, on a treadmill, whose pace stride keeps apart, so the running curve has none; `stride pace-curve 10 Run treadmill` draws theirs" and Str.contains(stride_human!(ctx.bin, split.home, ["pace-curve", "10", "Run"]), "so the running curve has none"))?
@@ -579,7 +579,7 @@ E2eProgress :: [].{
 		# an impossible stored average AND a stream, so the ZONE arm is what
 		# classifies it. Without 238 the row could be counted as usable by `with_hr`
 		# while being called strapless by the streak, which is exactly what
-		# `schemas/v3/doctor.json` publishes as a guarantee about these two fields.
+		# `schemas/v4/doctor.json` publishes as a guarantee about these two fields.
 		# Later the same day as 237, so 238 is the newest row and the walk starts on
 		# it.
 		_ = seed_ride!(ctx.db, "238", "Doctor Rescued Strap", "${ctx.today}T10:00:00Z", "1300", "12000", "200", "18")

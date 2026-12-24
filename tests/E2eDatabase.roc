@@ -260,14 +260,14 @@ E2eDatabase :: [].{
 		_ = stride!(ctx.bin, mid_ctx.home, ["config", "set", "hr_z4_max", "168"])
 		_ = sql!(mid_db, "WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i < 41) INSERT INTO activities (id, name, sport_type, start_local, moving_time) SELECT 9950 + i, 'lift', 'WeightTraining', date('now', '-' || (41 - i) || ' days') || 'T07:00:00Z', 3600 FROM k; INSERT INTO ratings (activity_id, rpe, rated_at) SELECT id, 5, '2026-01-01' FROM activities;")
 		_ = stride!(ctx.bin, mid_ctx.home, ["analyze"])
-		mid = strjq!(mid_ctx, ["summary"], "[.data.fitness_start.start, (.data.fitness_start.seed * 10 | round), .data.form_state, (.data.fitness_ctl * 10 | round), (.data.ramp_7d * 10 | round), .data.ctl_warming_up, ([.data.family_fitness[].ctl] | add * 10 | round)] | map(tostring) | join(\"/\")")
+		mid = strjq!(mid_ctx, ["summary"], "[.data.fitness_start.start, (.data.fitness_start.seed * 10 | round), .data.form_state, (.data.ctl * 10 | round), (.data.ramp_7d * 10 | round), .data.ctl_warming_up, ([.data.family_fitness[].ctl] | add * 10 | round)] | map(tostring) | join(\"/\")")
 		check!("a history that opens at a steady 50 a day starts seeded at 50 and reads balanced and level, the family summing to it (${mid})", mid == "seeded/500/balanced/500/0/false/500")?
 		mid_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' summary 2>&1"))
 		check!("...and the summary says where fitness started", Str.contains(mid_text, "fitness and fatigue start at 50.0 on "))?
 		# every other surface that shows the seeded numbers labels them: `load`'s
 		# rows and screen, `analyze`'s payload and screen, `doctor`'s payload and
 		# details
-		mid_load = strjq!(mid_ctx, ["load", "7"], "[.data[].fitness_start] | unique | join(\",\")")
+		mid_load = strjq!(mid_ctx, ["load", "7"], "[.data[].fitness_start_code] | unique | join(\",\")")
 		mid_load_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' load 50 2>&1"))
 		check!("...and load labels every seeded row and names the seed under its table (${mid_load})", mid_load == "seeded" and Str.contains(mid_load_text, "fitness and fatigue start at 50.0 on "))?
 		mid_an = strjq!(mid_ctx, ["analyze"], "[.data.fitness_start.start, (.data.fitness_start.seed * 10 | round)] | map(tostring) | join(\"/\")")
@@ -281,8 +281,8 @@ E2eDatabase :: [].{
 		# its screen
 		seed_says = |text| Str.contains(text, "fitness and fatigue start at 50.0 on ")
 		mid_start = ".data.fitness_start | [.start, (.seed * 10 | round)] | map(tostring) | join(\"/\")"
-		mid_cmp = strjq!(mid_ctx, ["compare", "week"], mid_start)
-		mid_cmp_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' compare week 2>&1"))
+		mid_cmp = strjq!(mid_ctx, ["compare", "7d"], mid_start)
+		mid_cmp_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' compare 7d 2>&1"))
 		check!("...and compare carries the seed and names it under its windows (${mid_cmp})", mid_cmp == "seeded/500" and seed_says(mid_cmp_text))?
 		mid_rev = strjq!(mid_ctx, ["review"], mid_start)
 		mid_rev_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' review 2>&1"))
@@ -298,7 +298,7 @@ E2eDatabase :: [].{
 		_ = stride!(ctx.bin, mid_ctx.home, ["analyze"])
 		rising = strjq!(mid_ctx, ["summary"], "[.data.fitness_start.start, .data.fitness_start.seed] | map(tostring) | join(\"/\")")
 		check!("the same hours rising from nothing start from zero (${rising})", rising == "zero_rising/0" and Str.trim(sql!(mid_db, "SELECT start || '/' || seed FROM load_start;")) == "zero_rising/0.0")?
-		rising_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' compare week 2>&1; HOME='${mid_ctx.home}' '${ctx.bin}' review 2>&1; HOME='${mid_ctx.home}' '${ctx.bin}' events 2>&1"))
+		rising_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' compare 7d 2>&1; HOME='${mid_ctx.home}' '${ctx.bin}' review 2>&1; HOME='${mid_ctx.home}' '${ctx.bin}' events 2>&1"))
 		check!("...and compare, review and events name no seed for it", !(Str.contains(rising_text, "seeded from")) and Str.contains(rising_text, "fitness"))?
 		_ = sh!("rm -rf '${mid_ctx.home}'")
 		# v51 adds each session's maximum heart rate to the activity mirror: a v50

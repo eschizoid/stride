@@ -40,7 +40,7 @@ E2eWeather :: [].{
 		wx! = |b, args| Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${b}' '${bin}' ${args} >'${out}' 2>'${err}'; echo $?"))
 		wq! = |filter| Str.trim(sh!("jq -r '${filter}' '${out}' 2>&1"))
 		human! = |b, args| sh!("HOME='${home}' STRIDE_FORMAT=human STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${b}' '${bin}' ${args} 2>&1")
-		conforms! = |schema| Str.trim(sh!("jq '.data' '${out}' 2>&1 | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema| Str.trim(sh!("jq '.data' '${out}' 2>&1 | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
 		# moves the stored forecast's fetch time `secs` into the past
 		age! = |secs| sql!(db, "UPDATE weather_fetch SET fetched_at = CAST(strftime('%s','now') AS INTEGER) - ${secs};")
 
@@ -81,7 +81,7 @@ E2eWeather :: [].{
 		check!("...storing all sixteen days", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16")?
 		check!("...a null in the answer stored as NULL, never 0", Str.trim(sql!(db, "SELECT COUNT(*) || '/' || COALESCE(MIN(CASE WHEN temp_max_c IS NULL THEN date END), '') FROM weather_days WHERE temp_max_c IS NULL;")) == "1/${Str.trim(sh!("TZ=America/Chicago date -v+2d +%F 2>/dev/null || TZ=America/Chicago date -d '+2 days' +%F"))}")?
 		check!("...and published behind its flag", wq!("[.data.days[2].temp_known, .data.days[2].temp_max_c, .data.days[2].feels_known] | @tsv") == "false\t0\ttrue")?
-		check!("...each day in plain words, SI", wq!("[.data.days[0].conditions, .data.days[1].conditions, .data.days[0].precip_mm, .data.days[0].rain_chance_pct, .data.days[0].wind_max_ms] | @tsv") == "slight rain\tthunderstorm\t6\t60\t6.9")?
+		check!("...each day in plain words, SI", wq!("[.data.days[0].conditions, .data.days[1].conditions, .data.days[0].precip_mm, .data.days[0].rain_chance_pct, .data.days[0].wind_max_mps] | @tsv") == "slight rain\tthunderstorm\t6\t60\t6.9")?
 		check!("...the payload naming the zone, where it came from, and a current forecast", wq!("[.data.timezone, .data.timezone_source, .data.matches_config, .data.stale, .data.fetched_known, (.data.last_error == \"\")] | @tsv") == "America/Chicago\tconfig\ttrue\tfalse\ttrue\ttrue")?
 		check!("the fetched payload conforms to its schema", conforms!("weather"))?
 		wx_human = human!(base, "weather")
@@ -224,19 +224,19 @@ E2eWeather :: [].{
 		# ── sync runs the step after its Strava work ──
 		_ = sql!(db, "INSERT OR REPLACE INTO config (key,value) VALUES ('strava_client_id','1'),('strava_client_secret','shh'),('strava_access_token','mock-access'),('strava_refresh_token','mock-refresh'),('strava_expires_at','9999999999');")
 		_ = age!("20000")
-		check!("sync fetches a stale forecast after its Strava work", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason, .data.weather.days, .data.synced] | @tsv") == "true\ttrue\tstale\t16\t2")?
+		check!("sync fetches a stale forecast after its Strava work", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason_code, .data.weather.days, .data.synced] | @tsv") == "true\ttrue\tstale\t16\t2")?
 		check!("...narrating it as one step line", Str.contains(Str.trim(sh!("cat '${err}'")), "16 days for Chicago, Illinois, United States"))?
 		check!("the sync payload with weather conforms to its schema", conforms!("sync"))?
-		check!("a sync within three hours leaves the forecast alone", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.reason] | @tsv") == "false\tfresh")?
+		check!("a sync within three hours leaves the forecast alone", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.reason_code] | @tsv") == "false\tfresh")?
 		_ = age!("20000")
-		check!("a sync whose fetch fails exits as its Strava work decides", wx!(dead, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason, .data.synced] | @tsv") == "true\tfalse\tfailed\t2")?
+		check!("a sync whose fetch fails exits as its Strava work decides", wx!(dead, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason_code, .data.synced] | @tsv") == "true\tfalse\tfailed\t2")?
 		check!("...and narrates the forecast it kept", Str.contains(Str.trim(sh!("cat '${err}'")), "kept the stored forecast: could not reach Open-Meteo") and Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16")?
 		_ = wx!(base, "config unset weather_lon")
-		check!("a sync with no place makes no request", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.reason] | @tsv") == "false\tno_place")?
+		check!("a sync with no place makes no request", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.reason_code] | @tsv") == "false\tno_place")?
 		_ = wx!(base, "config set weather_lon -87.63")
 		# a fault in the weather tables is the step's, never sync's exit
 		_ = sql!(db, "DROP VIEW weather_forecast; CREATE VIEW weather_forecast AS SELECT 1 AS nope;")
-		check!("a sync whose weather tables fail exits as its Strava work decides", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason, .data.synced] | @tsv") == "false\tfalse\terror\t2")?
+		check!("a sync whose weather tables fail exits as its Strava work decides", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason_code, .data.synced] | @tsv") == "false\tfalse\terror\t2")?
 		check!("...naming the fault in the payload and the step line", Str.contains(wq!(".data.weather.error"), "the weather step could not run: the database refused it") and Str.contains(Str.trim(sh!("cat '${err}'")), "the weather step could not run"))?
 		check!("...in a sync payload that conforms to its schema", conforms!("sync"))?
 		_ = sql!(db, "PRAGMA user_version = 53;")
@@ -246,16 +246,16 @@ E2eWeather :: [].{
 		_ = age!("20000")
 		n_store = requests!({})
 		_ = sql!(db, "CREATE TRIGGER wx_refuse BEFORE DELETE ON weather_days BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;")
-		check!("a sync whose forecast cannot be stored reports the request it sent", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason, .data.synced] | @tsv") == "true\tfalse\terror\t2" and requests!({}) != n_store and Str.contains(last_request!({}), "/v1/forecast?"))?
+		check!("a sync whose forecast cannot be stored reports the request it sent", wx!(base, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason_code, .data.synced] | @tsv") == "true\tfalse\terror\t2" and requests!({}) != n_store and Str.contains(last_request!({}), "/v1/forecast?"))?
 		check!("...naming the fault as one after the answer arrived, in a payload that conforms", Str.contains(wq!(".data.weather.error"), "the forecast arrived but could not be stored: the database refused it") and conforms!("sync"))?
 		_ = sql!(db, "DROP TRIGGER wx_refuse;")
 		# attempted is whether the request was sent: a refused seam sends nothing
 		_ = age!("20000")
-		check!("a sync whose seam is refused reports no request sent", wx!("http://weather.invalid", "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason] | @tsv") == "false\tfalse\tfailed")?
+		check!("a sync whose seam is refused reports no request sent", wx!("http://weather.invalid", "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason_code] | @tsv") == "false\tfalse\tfailed")?
 		# a fault recording a failed fetch says so, attempted as the fetch was sent
 		_ = sql!(db, "CREATE TRIGGER wx_refuse_u BEFORE UPDATE ON weather_fetch BEGIN SELECT RAISE(ABORT, 'refused by the test'); END; CREATE TRIGGER wx_refuse_i BEFORE INSERT ON weather_fetch BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;")
-		check!("a refused seam whose failure cannot be recorded reports no request sent", wx!("http://weather.invalid", "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason] | @tsv") == "false\tfalse\terror" and Str.contains(wq!(".data.weather.error"), "the fetch failed (STRIDE_WEATHER_BASE names a host other than Open-Meteo") and Str.contains(wq!(".data.weather.error"), "the failure could not be recorded: the database refused it") and !(Str.contains(wq!(".data.weather.error"), "arrived")))?
-		check!("a fetch to a dead port whose failure cannot be recorded reports the request it sent", wx!(dead, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason] | @tsv") == "true\tfalse\terror" and Str.contains(wq!(".data.weather.error"), "the fetch failed (could not reach Open-Meteo") and Str.contains(wq!(".data.weather.error"), "the failure could not be recorded") and !(Str.contains(wq!(".data.weather.error"), "arrived")) and conforms!("sync"))?
+		check!("a refused seam whose failure cannot be recorded reports no request sent", wx!("http://weather.invalid", "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason_code] | @tsv") == "false\tfalse\terror" and Str.contains(wq!(".data.weather.error"), "the fetch failed (STRIDE_WEATHER_BASE names a host other than Open-Meteo") and Str.contains(wq!(".data.weather.error"), "the failure could not be recorded: the database refused it") and !(Str.contains(wq!(".data.weather.error"), "arrived")))?
+		check!("a fetch to a dead port whose failure cannot be recorded reports the request it sent", wx!(dead, "sync") == "0" and wq!("[.data.weather.attempted, .data.weather.ok, .data.weather.reason_code] | @tsv") == "true\tfalse\terror" and Str.contains(wq!(".data.weather.error"), "the fetch failed (could not reach Open-Meteo") and Str.contains(wq!(".data.weather.error"), "the failure could not be recorded") and !(Str.contains(wq!(".data.weather.error"), "arrived")) and conforms!("sync"))?
 		_ = sql!(db, "DROP TRIGGER wx_refuse_u; DROP TRIGGER wx_refuse_i;")
 
 		# ── doctor ──

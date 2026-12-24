@@ -37,7 +37,7 @@ E2eWindow :: [].{
 		srcs = strjq!(fctx, ["project", six], "[.data.series[] | \"\\(.load_source):\\(.load * 100 | round / 100):\\(.load_known)\"] | join(\",\")")
 		check!("a prose plan's days carry loads from the athlete's history, each by its rule (got ${srcs})", srcs == "estimate:60:true,estimate:40:true,rest:0:true,estimate:56.25:true,habit:40:true,estimate:60:true")?
 		check!("...and the payload counts them by source", strjq!(fctx, ["project", six], ".data.load_sources | [.target, .estimate, .habit, .rest, .none] | map(tostring) | join(\",\")") == "0,4,1,1,0")?
-		check!("...while the target coverage fields keep their meaning", strjq!(fctx, ["project", six], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.reason) | join(\";\"))] | map(tostring) | join(\",\")") == "5,0,no_target;no_target;no_target;no_target;no_hr_zones")?
+		check!("...while the target coverage fields keep their meaning", strjq!(fctx, ["project", six], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.reason_code) | join(\";\"))] | map(tostring) | join(\",\")") == "5,0,no_target;no_target;no_target;no_target;no_hr_zones")?
 		check!("the project payload conforms to its schema with every source in it", validate_schema!(fctx, "project ${six}", "project") == "")?
 		# the same plan read the old way, every untargeted day at zero, is pure
 		# decay: a hypothetical naming one session past the horizon reproduces it
@@ -73,7 +73,7 @@ E2eWindow :: [].{
 		_ = stride!(fctx.bin, fctx.home, ["week", "add", d!(6), "endurance", "Steady hour", "base", "1x1:00:00@RPE5"])
 		tsrcs = strjq!(fctx, ["project", six], "[.data.series[] | \"\\(.load_source):\\(.load * 100 | round / 100)\"] | join(\",\")")
 		check!("a well-targeted plan's days are all from targets but the rest session (got ${tsrcs})", tsrcs == "target:50,target:50,rest:0,target:50,target:20,target:50")?
-		check!("...its target fields read as they always have", strjq!(fctx, ["project", six], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.date + \":\" + .reason) | join(\";\"))] | map(tostring) | join(\",\")") == "6,5,${d!(3)}:no_target")?
+		check!("...its target fields read as they always have", strjq!(fctx, ["project", six], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.date + \":\" + .reason_code) | join(\";\"))] | map(tostring) | join(\",\")") == "6,5,${d!(3)}:no_target")?
 		th = human!(["project", six])
 		check!("...and the screen says so, with no target it could not price", Str.contains(th, "\n  6 projected days: 5 from targets, 1 rest") and !(Str.contains(th, "not from its target")))?
 		# a hypothetical day holding a priced session rating beside a heart-rate
@@ -399,7 +399,7 @@ E2eWindow :: [].{
 		ff_rest = Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(COALESCE(SUM(v), 0) * 1000) AS INTEGER) || '/' || CAST(ROUND(COALESCE(SUM(a), 0) * 1000) AS INTEGER) FROM (${ff_q}) WHERE d < date((SELECT today FROM series_clock), '-89 days');"))
 		ff_cli = strjq!(ctx, ["summary"], "[.data.family_fitness[] | .family + \"=\" + ((.ctl * 1000 | round) | tostring) + \"/\" + ((.atl * 1000 | round) | tostring) + \":\" + .last_date] | join(\",\")")
 		ff_load = strjq!(ctx, ["load", "90"], ".data[-1].families | sort_by(-.ctl) | map(.family + \"=\" + ((.ctl * 1000 | round) | tostring) + \"/\" + ((.atl * 1000 | round) | tostring)) | join(\",\")")
-		ff_overall = strjq!(ctx, ["summary"], "(.data.fitness_ctl * 1000 | round | tostring) + \"/\" + ([.data.family_fitness[].ctl] | add * 1000 | round | tostring)")
+		ff_overall = strjq!(ctx, ["summary"], "(.data.ctl * 1000 | round | tostring) + \"/\" + ([.data.family_fitness[].ctl] | add * 1000 | round | tostring)")
 		ff_earlier = strjq!(ctx, ["summary"], ".data.earlier_sports | ((.ctl * 1000 | round | tostring) + \"/\" + (.atl * 1000 | round | tostring) + \"/\" + (.known | tostring))")
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 990002; DELETE FROM activities WHERE id = 990002;")
 		check!(
@@ -826,7 +826,7 @@ E2eWindow :: [].{
 		_ = sql!(ctx.db, "ALTER TABLE viz_directives DROP COLUMN trace_id;")
 		_ = sql!(ctx.db, "ALTER TABLE viz_directives DROP COLUMN ghost_id;")
 		check!("a directive table without the id columns still lists its rows, ids -1", strjq!(ctx, ["viz"], "(.data.history | length | tostring) + \"/\" + ([.data.history[] | .trace_id] | unique | tostring) + \"/\" + (.data.history[0].id | tostring)") == "10/[-1]/17")?
-		check!("viz payload conforms to its schema", Str.is_empty(Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz | jq '.data' | jq -r --slurpfile schema schemas/v3/viz.json -f tools/validate.jq 2>&1"))))?
+		check!("viz payload conforms to its schema", Str.is_empty(Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz | jq '.data' | jq -r --slurpfile schema schemas/v4/viz.json -f tools/validate.jq 2>&1"))))?
 		# a HALF-written publish — tables present, scalars gone — must refuse the
 		# same way as no publish at all: protocol 0 is not a protocol
 		_ = sql!(ctx.db, "DELETE FROM viz_capabilities;")
@@ -902,10 +902,10 @@ E2eWindow :: [].{
 		_ = sql!(ctx.db, "INSERT INTO viz_directives (view, family) VALUES (1, 'pace:Ride');")
 		check!("...as is a pace key over a sport whose speed is not its effort", strjq!(ctx, ["viz", "tick"], ".data | .status + \"/\" + .error") == "applied_partial/family pace:Ride not a pace sport")?
 		# the power view's short rungs: the view folds none, so a directive's
-		# short is refused by name whatever its value, and the tick still echoes
-		# what was asked
+		# short is refused by name whatever its value, the refusal naming the
+		# value asked
 		_ = sql!(ctx.db, "INSERT INTO viz_directives (view, short) VALUES (1, 1);")
-		check!("a directive asking for the short rungs is refused by name, its value echoed", strjq!(ctx, ["viz", "tick"], ".data | .status + \"/\" + (.short | tostring) + \"/\" + .error") == "applied_partial/1/short 1 refused: the power view shows no duration under 5 minutes")?
+		check!("a directive asking for the short rungs is refused by name", strjq!(ctx, ["viz", "tick"], ".data | .status + \"/\" + .error") == "applied_partial/short 1 refused: the power view shows no duration under 5 minutes")?
 		_ = sql!(ctx.db, "INSERT INTO viz_directives (view, short) VALUES (1, 0);")
 		check!("...and so is one folding them", strjq!(ctx, ["viz", "tick"], ".data | .status + \"/\" + .error") == "applied_partial/short 0 refused: the power view shows no duration under 5 minutes")?
 		# pending until reported: a cycle that does not ack leaves the winner
@@ -962,7 +962,7 @@ E2eWindow :: [].{
 		check!("a winner another executor closed first is reported as raced, not applied", strjq!(ctx, ["viz", "tick"], ".data | .status + \"/\" + (.acked | tostring) + \"/\" + (.view | tostring)") == "raced/false/12")?
 		check!("...and the table carries the other executor's mark, untouched by this cycle", Str.trim(sql!(ctx.db, "SELECT status || '|' || applied_at FROM viz_directives WHERE view = 12;")) == "applied|by the other executor")?
 		_ = sql!(ctx.db, "DROP TRIGGER racer;")
-		check!("viz tick payload conforms to its schema", Str.is_empty(Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz tick | jq '.data' | jq -r --slurpfile schema schemas/v3/viz-tick.json -f tools/validate.jq"))))?
+		check!("viz tick payload conforms to its schema", Str.is_empty(Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz tick | jq '.data' | jq -r --slurpfile schema schemas/v4/viz_tick.json -f tools/validate.jq"))))?
 		_ = sql!(ctx.db, "DROP TABLE viz_directives; DROP TABLE viz_focus;")
 		Ok({})
 	}
@@ -989,7 +989,7 @@ E2eWindow :: [].{
 		row = Str.trim(sql!(ctx.db, "SELECT view || '|' || trace_id || '|' || range || '|' || cursor_day || '|' || ghost_day || '|' || family || '|' || layers || '|' || capture || '|' || pane || '|' || setting || '|' || place || '|' || map_id || '|' || (trace_day IS NULL) || (ghost_id IS NULL) || (short IS NULL) || '|' || status || '|' || consumed FROM viz_directives WHERE id = ${id};"))
 		check!("...and the row holds every value exactly, NULL in each field not given (${row})", row == "2|20355183143|60|2026-12-01|none|pace:Run@treadmill|blocks,heart_rate|png|coach|units=imperial|1|777|111|pending|0")?
 		check!("...its columns all there: the command migrated the bus before it wrote", Str.contains(sql!(ctx.db, "SELECT group_concat(name, ' ') FROM pragma_table_info('viz_directives');"), "setting"))?
-		check!("the viz show payload conforms to its schema", validate_schema!(ctx, "viz show view=1", "viz-show") == "")?
+		check!("the viz show payload conforms to its schema", validate_schema!(ctx, "viz show view=1", "viz_show") == "")?
 		# refusals: each is bad_directive, exit 1, and no row
 		before = rows!({})
 		refusals = [
@@ -1047,7 +1047,7 @@ E2eWindow :: [].{
 			n = Str.trim(sh!("[ -f '${shim}/reads' ] && wc -l < '${shim}/reads' || echo 0"))
 			"${args}=${n}"
 		}
-		commands = ["doctor", "summary", "plan", "week", "stats", "season", "events", "zones", "pz", "'review' 'week'", "'power-curve' '30' 'Ride'", "'pace-curve' '30' 'Run'", "'project' '${ctx.d1}'", "analyze"]
+		commands = ["doctor", "summary", "plan", "week", "stats", "season", "events", "zones", "'review' 'week'", "'power-curve' '30' 'Ride'", "'pace-curve' '30' 'Run'", "'project' '${ctx.d1}'", "analyze"]
 		got = Str.join_with(List.map_try!(commands, |c| Ok(reads!(c)))?, " ")
 		want = Str.join_with(List.map(commands, |c| "${c}=1"), " ")
 		_ = sh!("rm -rf '${shim}'")

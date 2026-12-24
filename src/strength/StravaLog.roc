@@ -121,7 +121,7 @@ StravaLog :: [].{
 
 	# a set left out of the rows: its 1-based position in exercise_sets, its
 	# exercise name ("" when it had none), and the reason
-	Dropped : { set : I64, exercise : Str, reason : Str }
+	Dropped : { set : I64, exercise : Str, reason_code : Str }
 
 	# a bodyweight set kept at 0 kg although the log recorded a weight: its
 	# 1-based position, its exercise name, and the weight as written
@@ -139,7 +139,7 @@ StravaLog :: [].{
 	unread : Str -> List(Str)
 	unread = |text|
 		match decode_workout(text) {
-			Ok(w) => List.map(read(w).dropped, |d| "set ${d.set.to_str()} (${d.exercise}): ${d.reason}")
+			Ok(w) => List.map(read(w).dropped, |d| "set ${d.set.to_str()} (${d.exercise}): ${d.reason_code}")
 			Err(_) => []
 		}
 
@@ -289,7 +289,7 @@ StravaLog :: [].{
 						{ ..acc, rows: fold_in(acc.rows, one), zeroed }
 					}
 					Err(why) => {
-						entry = { set: pos, exercise: Str.trim(s.exercise_name.ok_or("")), reason: reason_code(why) }
+						entry = { set: pos, exercise: Str.trim(s.exercise_name.ok_or("")), reason_code: reason_code(why) }
 						{ ..acc, dropped: List.append(acc.dropped, entry) }
 					}
 				}
@@ -613,7 +613,7 @@ expect {
 	match StravaLog.decode_workout(text) {
 		Ok(w) => {
 			r = StravaLog.read(w)
-			got = List.map(r.dropped, |d| "${d.set.to_str()}:${d.exercise}:${d.reason}")
+			got = List.map(r.dropped, |d| "${d.set.to_str()}:${d.exercise}:${d.reason_code}")
 			List.len(r.rows) == 1
 				and got == ["2:Curl:unknown_weight_unit", "3:Plank:bad_duration", "4:Curl:bad_reps", "5:Curl:bad_reps", "6::no_exercise_name", "7:Curl:bad_weight", "8:Curl:bad_weight", "9:Curl:unknown_weight_unit"]
 		}
@@ -771,9 +771,9 @@ expect {
 		(Ok(w), Ok(n)) => {
 			r = StravaLog.read(w)
 			rn = StravaLog.read(n)
-			List.map(r.dropped, |d| "${d.set.to_str()}:${d.reason}") == ["1:bad_duration", "2:bad_duration", "3:bad_duration"]
+			List.map(r.dropped, |d| "${d.set.to_str()}:${d.reason_code}") == ["1:bad_duration", "2:bad_duration", "3:bad_duration"]
 				and List.map(r.rows, |row| row.hold_s) == [30]
-				and List.map(rn.dropped, |d| "${d.set.to_str()}:${d.reason}") == ["2:bad_duration"]
+				and List.map(rn.dropped, |d| "${d.set.to_str()}:${d.reason_code}") == ["2:bad_duration"]
 				and List.map(rn.rows, |row| row.hold_s) == [0, 45]
 		}
 		_ => False
