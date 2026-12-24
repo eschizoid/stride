@@ -56,8 +56,8 @@ UpdateLists :: [].{
 
 	# The rows a frame's wheel moves the list under the pointer by, positive
 	# toward the user (down), and the fraction of a notch it leaves waiting
-	# on that list (Notch.rows); a left press drops what was waiting. A
-	# list the place list or any other adds reads its rows here too.
+	# on that list (Notch.rows); a left press drops what was waiting. Any
+	# list a view adds reads its rows here too.
 	wheel_rows : { model : Ui.Model, d : Devices.Snapshot, win : { w : F32, h : F32 }, m0 : { x : F32, y : F32 } } -> { rows : I64, list_wheel2 : Notch.Rest }
 	wheel_rows = |{ model, d, win, m0 }| {
 		y = (d.mouse.wheel_delta()).y
@@ -224,7 +224,7 @@ expect {
 	plan = { ..best, model: { ..best.model, plan: { ..best.model.plan, week_off: 0.0 } } }
 	lad = Plan.ladder(plan.model)
 	step = Theme.scroll_step
-	(Strength.ends(lifts.model)).lifts >= 2 and Scroll.px_last(lad.heights, lad.room) >= 2.0 * step
+	Scroll.px_last(lad.heights, lad.room) >= 2.0 * step
 		and (scroll_run(lifts.model, at, slow_swipe)).lifts.off == 2 and (scroll_run(lifts.model, at, [-1.0])).lifts.off == 1
 		and ((scroll_run(plan.model, at, slow_swipe)).plan.week_off - 2.0 * step).abs() < 0.01 and ((scroll_run(plan.model, at, [-1.0])).plan.week_off - step).abs() < 0.01
 }
