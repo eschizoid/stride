@@ -376,23 +376,26 @@ days before it hold fewer than 5 measured sessions of its sport to fill its load
 the session itself; and whether unrated lifts are scaled by your ratings or scored on heart rate alone), SYNC,
 THRESHOLDS (one row per sport, then one per sport trained in the 60 days that no threshold scores, such as walking or a
 class, valued `none to set` with how its sessions were scored, and for a threshold that is not set, why not, from the
-same counts the derivation reads, and the effort or the `stride mark` that sets one; swimming's row is critical swim
-speed, counted from its hard 400 m and 200 m efforts and read from one swim's own pair when one passes, else from the
-fastest of each, a 400 m too slow beside its 200 m for two all-out swims refused (`not_all_out`); a family whose pace
-splits by setting has a pace row per pace population, the same populations analyze scores each session against: its
-default setting's always (road runs alone for `running`, pool swims for `swimming`), and each other the window holds
-(`treadmill running`, treadmill and virtual runs together; `trail running`; `open water swimming`), each with its
-`setting`, since a belt's or open water's pace never sets or reads the other setting's threshold, and a row whose own
-sessions are all at the other setting says so with `reason_code` `other_setting`, counting them as
-`other_setting_sessions`; a sport whose sessions of 20 minutes or more are recorded with samples a median of more than
-30 s apart, too sparse for a best, says so with `reason_code` `too_sparse`, swimming among them when its open-water
-swims are too sparse to time an effort over, while a pool swim, whose stream steps by a length, is never counted; a
-running window no heart rate judged, whose fastest 20 minutes stand less than 1.2 times above a quarter of its runs that
-are not run/walks (`quartile_best`, read against `contrast_best`) as easy runs alone do, says so with `no_hard_pace`,
-and its runs left with neither a threshold nor heart rate, a rating or relative effort, and with fewer than 5 measured
-runs in the 90 days before each to fill from, are counted as `runs_without_threshold` (`activity`'s
-`unscored_reason_code: too_few_measured`), which `stride rate <id> <1-10>` scores on session-RPE; each row's
-`best_span_s` is the moving seconds its highest best covers, more than 1200 for a pace best read between a sparse
+same counts the derivation reads, and the effort or the `stride mark` that sets one; an FTP below the best 60 minutes of
+power its population held in those 60 days is low, since FTP is the most an athlete holds for about an hour, and an item
+says so with `reason_code` `ftp_below_hour`, the hour, its day and how far above, unless heart rate judged none of the
+bests the FTP was derived from, while a best hour below the FTP says nothing, since most athletes never ride an hour
+all-out; swimming's row is critical swim speed, counted from its hard 400 m and 200 m efforts and read from one swim's
+own pair when one passes, else from the fastest of each, a 400 m too slow beside its 200 m for two all-out swims refused
+(`not_all_out`); a family whose pace splits by setting has a pace row per pace population, the same populations analyze
+scores each session against: its default setting's always (road runs alone for `running`, pool swims for `swimming`),
+and each other the window holds (`treadmill running`, treadmill and virtual runs together; `trail running`;
+`open water swimming`), each with its `setting`, since a belt's or open water's pace never sets or reads the other
+setting's threshold, and a row whose own sessions are all at the other setting says so with `reason_code`
+`other_setting`, counting them as `other_setting_sessions`; a sport whose sessions of 20 minutes or more are recorded
+with samples a median of more than 30 s apart, too sparse for a best, says so with `reason_code` `too_sparse`, swimming
+among them when its open-water swims are too sparse to time an effort over, while a pool swim, whose stream steps by a
+length, is never counted; a running window no heart rate judged, whose fastest 20 minutes stand less than 1.2 times
+above a quarter of its runs that are not run/walks (`quartile_best`, read against `contrast_best`) as easy runs alone
+do, says so with `no_hard_pace`, and its runs left with neither a threshold nor heart rate, a rating or relative effort,
+and with fewer than 5 measured runs in the 90 days before each to fill from, are counted as `runs_without_threshold`
+(`activity`'s `unscored_reason_code: too_few_measured`), which `stride rate <id> <1-10>` scores on session-RPE; each
+row's `best_span_s` is the moving seconds its highest best covers, more than 1200 for a pace best read between a sparse
 recording's samples), ZONES (the highest heart rate you have recorded against the maximum your zones imply, and where
 the zones came from: a test, a setting, one heart rate at setup, or Tanaka's age formula, 208 - 0.7 x age, from config
 `age`) and EASY WORK (for an athlete who began the 90 days with no threshold, the share of each session spent working,
@@ -616,33 +619,36 @@ the heart rate over its own window: the 20-minute duration counts when a session
 minutes by the judgement a derived threshold uses (ADR 0024: five minutes or more of heart rate above zone 3), and the
 5- and 10-minute durations when a session's own best at that duration held heart rate in zone 5, above the threshold
 heart rate, for half its length or more, so a threshold ride's own 5- and 10-minute stretches do not count. A session
-marked as a test counts at every duration, and without a heart rate only a marked test counts. A fit is kept only when
-core Fit, the rule the window reads too, accepts it (ADR 0013): a W′ an athlete holds (5 to 40 kJ), and no best at the
-fitted durations more than 3% above the curve, a best the model would say cannot be held as long as it was; a best that
-does not count cannot place the curve but still refutes one it sits above. Easy rides alone give no fit, however well a
-line fits them: `fit_known` is false, `fit_status` says why (`too_few_bests`, `no_hard_effort`, `inconsistent`,
-`implausible` or `contradicted`, which names the best above the curve), and `fit_reason` says it in a sentence with what
-would set one, a 3-minute and a 12-minute all-out effort in one session, counted by its heart rate or, without one, once
-marked with `stride mark <id> cp3-12`. `fit_qualified_points` counts the durations that count. When the zones that judge
-the sport are estimated (from an age formula or one heart rate given at setup), the reason for `no_hard_effort` says so,
-since a measured threshold heart rate may move the lines. The JSON also carries **durability**: for 300 s and 1200 s,
-the best any session held after it had already done 500, 1000 or 2000 kJ of work, beside the window's fresh best and
-their ratio, with `known: false` where no session in the window reached the threshold. Work is counted from the measured
-power stream, so a pause adds none and a ride on estimated watts never reaches a threshold. With a sport named, the JSON
-also carries `ftp_w`, that sport family's FTP today in whole watts (the 60-day derivation raised to a marked test in
-force, the number `stride zones` reports for rides), and `ftp_source`, `test` when the test in force set it,
-`self_reported` when a told effort did, `unjudged` when the derivation did and heart rate judged none of its bests, and
-`derived` otherwise; with no sport named they are 0 and `derived`. The JSON and the screen also carry `efficiency`:
-power per heartbeat on steady sessions (not hard, 20 minutes or more) of the population, the median over the window
-against the median over the window before it, the comparison the window's power tab reads when no session behind either
-window's bests was hard. `bests_effort` counts, for this window and the one before, the sessions holding a best, those
-the `activity_intensity` view could not split and those it calls hard, and `bests_reading` says what the bests can say:
-`easy` (no hard session behind either window's), `hard_now_only` or `hard_before_only` (the windows do not compare), or
-`compare`. With no power in the window it names the sports the window holds and where their speed is read, and a sport
-that records no power says so rather than pointing to a power meter. A setting after the sport (`indoor` or `outdoor`
-for a ride, `erg` or `water` for a row) narrows the curve, its fit, efficiency, durability and `bests_effort` to the
-sessions done there, and `setting` names it (empty for every setting together); the FTP stays the sport's one, since
-power is the same measure indoors and out, and `Rowing water` reads the rows on the water's, as `RowingOnWater` does.
+marked as a test counts at every duration, and without a heart rate only a marked test counts. The 15-minute best is a
+point of the curve and never of the fit: an athlete who rides 20 minutes all-out holds, as her best 15 minutes, a
+stretch of that effort under her limit for 15, which the heart-rate rule cannot tell from an effort of its own (ADR
+0004). A fit is kept only when core Fit, the rule the window reads too, accepts it (ADR 0013): a W′ an athlete holds (5
+to 40 kJ), and no best at the fitted durations more than 3% above the curve, a best the model would say cannot be held
+as long as it was; a best that does not count cannot place the curve but still refutes one it sits above. Easy rides
+alone give no fit, however well a line fits them: `fit_known` is false, `fit_status` says why (`too_few_bests`,
+`no_hard_effort`, `inconsistent`, `implausible` or `contradicted`, which names the best above the curve), and
+`fit_reason` says it in a sentence with what would set one, a 3-minute and a 12-minute all-out effort in one session,
+counted by its heart rate or, without one, once marked with `stride mark <id> cp3-12`. `fit_qualified_points` counts the
+durations that count. When the zones that judge the sport are estimated (from an age formula or one heart rate given at
+setup), the reason for `no_hard_effort` says so, since a measured threshold heart rate may move the lines. The JSON also
+carries **durability**: for 300 s and 1200 s, the best any session held after it had already done 500, 1000 or 2000 kJ
+of work, beside the window's fresh best and their ratio, with `known: false` where no session in the window reached the
+threshold. Work is counted from the measured power stream, so a pause adds none and a ride on estimated watts never
+reaches a threshold. With a sport named, the JSON also carries `ftp_w`, that sport family's FTP today in whole watts
+(the 60-day derivation raised to a marked test in force, the number `stride zones` reports for rides), and `ftp_source`,
+`test` when the test in force set it, `self_reported` when a told effort did, `unjudged` when the derivation did and
+heart rate judged none of its bests, and `derived` otherwise; with no sport named they are 0 and `derived`. The JSON and
+the screen also carry `efficiency`: power per heartbeat on steady sessions (not hard, 20 minutes or more) of the
+population, the median over the window against the median over the window before it, the comparison the window's power
+tab reads when no session behind either window's bests was hard. `bests_effort` counts, for this window and the one
+before, the sessions holding a best, those the `activity_intensity` view could not split and those it calls hard, and
+`bests_reading` says what the bests can say: `easy` (no hard session behind either window's), `hard_now_only` or
+`hard_before_only` (the windows do not compare), or `compare`. With no power in the window it names the sports the
+window holds and where their speed is read, and a sport that records no power says so rather than pointing to a power
+meter. A setting after the sport (`indoor` or `outdoor` for a ride, `erg` or `water` for a row) narrows the curve, its
+fit, efficiency, durability and `bests_effort` to the sessions done there, and `setting` names it (empty for every
+setting together); the FTP stays the sport's one, since power is the same measure indoors and out, and `Rowing water`
+reads the rows on the water's, as `RowingOnWater` does.
 
 ### `stride pace-curve [days] [sport] [setting]`
 

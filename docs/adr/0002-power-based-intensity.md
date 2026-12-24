@@ -97,3 +97,33 @@ not rise for one, so the `activity_intensity` view reads heart-rate zones first 
 heart-rate stream and falls back to the power or pace split only for a session whose heart rate cannot carry it. "Never
 regress to HR-only intensity" now applies to load: TSS, IF, NP, the CP fit, interval detection and the activity detail's
 power split keep power and pace, and the split keeps them as its fallback.
+
+## Update, 2026-12-24: doctor checks an FTP against the best hour (#1121)
+
+The honesty caveat above names the failure that costs most: an FTP set too low inflates the hard share and the load. FTP
+is the highest power an athlete holds in a quasi-steady state for about an hour, and the time an athlete holds it before
+exhaustion runs from about 30 to 70 minutes (Coggan, quoted in Cycling Weekly, 16 July 2020); the 20-minute best times
+0.95 is a protocol for estimating it. So a best 60 minutes held above the FTP in force is direct evidence that the FTP
+is low, whatever set it.
+
+`doctor`'s THRESHOLDS area reads each power threshold stride scores by today beside the best 60 minutes its population
+held in the threshold's 60-day window (`best_3600s_w`, which analyze already stores), and when that hour is above the
+FTP in whole watts it adds an item, `reason_code` `ftp_below_hour`, naming the hour, its day and how far above it sits,
+with a test or telling stride the hour (`stride tell ride 60m/<watts>W`) as what sets a truer one; the area then reads
+`check`. Three cases say nothing:
+
+- A best hour at or below the FTP. Most athletes never ride an hour all-out, so the reverse proves nothing by itself,
+  and no FTP is ever called too high for want of a long effort that backs it.
+- A best 45 minutes above the FTP, which is why the check reads the hour and not a 45-minute best. An athlete who holds
+  the FTP for 70 minutes holds more than it for 45, by the capacity above critical power spread over the effort, so a
+  45-minute best above the FTP is what a correct FTP predicts.
+- An FTP derived from unjudged bests (heart rate judged none of them, ADR 0024 §5). THRESHOLDS already says such an FTP
+  may stand on easy sessions, and an athlete who only rides steadily holds for an hour more than 0.95 of her best 20
+  minutes, so the item would restate that as a fault. An athlete who never trains hard and records heart rate has no
+  derived FTP at all (ADR 0024), so the check never reaches her.
+
+On the fake athletes with power, rescored on this build, no FTP sits under its best hour: the trained athletes' best
+hours lie 16 to 37% under their FTPs, since their long sessions are easy with one hard block, and the beginner has no
+FTP. `strapless-easy`, who rides steadily with no heart rate, holds 120 W for an hour against an unjudged FTP of 114 W,
+and that is the case the third exception keeps silent. The item itself is tested in Health's expects and in the e2e
+suite, on a ride whose stored best hour is set above and below its FTP.

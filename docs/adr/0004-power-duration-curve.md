@@ -148,3 +148,44 @@ rungs, qualifying or not, and the fit is `contradicted` by such a best; core Fit
 longer all-out effort can hold heart rate above the threshold, so the rule cannot tell it from an effort of its own;
 core Fit's capacity and consistency grounds stay the check on a fit through one. `fit_reason` for `no_hard_effort` names
 both judgements. `schema_version` 79 adds the six columns and `metrics_rev` 62 fills them.
+
+## Update, 2026-12-24: a 15-minute best on the curve, not in the fit (#1121)
+
+The ladder gains a 15-minute rung: analyze stores each session's best 900 s of power (`best_900s_w`), the
+`power_ladder_rungs` and `activity_power_ladder` views carry it as `15min`, and `power-curve`, the window's record book
+and its curve show it. `schema_version` 86 adds the column and `metrics_rev` 71 fills it.
+
+The critical power fit does not read it. Mattioni Maturana, Fontana, Pogliaghi, Passfield and Murias (J Sci Med Sport
+2018) found that CP is overestimated when the trials behind it are all shorter than about 10 minutes, and that fits
+including two trials of 12 to 20 minutes agree with a 3-parameter criterion. That argues for a second long rung, but
+only when the rung holds a trial: a time to exhaustion at its duration. The stored best at 15 minutes is a trial only
+for an athlete who rides 15 minutes all-out. One who rides 20 minutes all-out, as stride's own advice for an FTP asks,
+and nothing of 12 to 18 holds as her best 15 minutes a stretch of that effort, under her limit for 15 by the capacity
+above critical power spread over the 5 minutes she did not ride, about W′ × (1/900 − 1/1200), 2% of her 20-minute power
+for a W′ of 80 seconds of it. Heart rate cannot tell that stretch from an effort of its own: an all-out 20 minutes holds
+heart rate above the threshold line for most of any 15 minutes of it, so the all-out rule of the update of 2026-12-19
+admits it, as it admits a stretch of a longer all-out effort at 5 and 10 minutes, where core Fit's grounds stay the
+check.
+
+Measured on every fake athlete with power in its 90 days, each built by `tools/fake-athletes.sh` on schema 85, then
+migrated and rescored on 86, the ride fit (the row fit for `rower`) without the 15-minute rung and with it admitted
+under the all-out rule, against the CP and W′ each was built with (E2eAthleteSql's model, CP = 0.933 and W′ = 80 s of
+the threshold power its newest sessions hold):
+
+- `two-signal` and `midblock`, who ride 5-, 10-, 15- and 20-minute blocks, built with 233 W and 20.0 kJ: 233 W and 20.1
+  kJ from 3 rungs, and 233 W and 20.1 kJ from 4.
+- `ramp-high`, built with 280 W and 24.0 kJ: 280 W and 24.0 kJ, and 280 W and 24.1 kJ.
+- `ramp-low`, built with 168 W and 14.4 kJ: 168 W and 14.4 kJ both ways.
+- `rower`, whose threshold rises across the window, built with 217 W and 18.6 kJ on its newest sessions: 216 W and 17.1
+  kJ, and 217 W and 17.0 kJ.
+- `rich`, who rides 5-, 10- and 20-minute blocks and no 15, built with 243 W and 20.8 kJ: 243 W and 20.8 kJ, and 239 W
+  and 21.8 kJ, its 15-minute best of 260 W a stretch of a 20-minute block, under the 266 W the model gives at 15
+  minutes.
+- `flat`, `gaps`, `odd-sports`, `strapless-easy`, `beginner` and the rows of `rich`: no fit either way, for the same
+  status (`no_hard_effort` or `inconsistent`).
+
+Where the 15-minute best was a trial it moved no fit closer to the athlete it was built from, since the fit through the
+other three already stood on the model; where it was a stretch of a longer effort it moved the fit away, CP 4 W low and
+W′ 1 kJ high. So the rung stays on the curve, where a best of any length says what the athlete held, and out of the fit,
+which keeps the 5-, 10- and 20-minute rungs. Admitting it would need evidence that a 15-minute best was an effort of its
+own, such as no longer all-out effort around it in its session, which analyze does not store.
