@@ -130,6 +130,8 @@ network unless its entry says so.
   build.
 - `tools/validate.jq`, `tools/schema-lint.jq` (read by e2e and `just schema-check`): payloads against `schemas/v3/`;
   schemas within what the validator reads.
+- `tools/judgment-rows.sh` (read by e2e): every judgment-tier row of a released database survives its migration to the
+  current schema, on every column the release had.
 
 Tools you run, each with the recipe that runs it:
 
@@ -143,6 +145,10 @@ Tools you run, each with the recipe that runs it:
 - `tools/windows-zones.sh` (no recipe): regenerates `src/core/WindowsZones.roc` from `tools/cldr/`.
 - `img/make-icons.sh` (no recipe): regenerates the icons and their hashes from the master.
 - `tools/roc-release.sh`, `tools/zig-release.sh` (no recipe): print the pinned Roc and Zig releases.
+- `tools/release-fixtures.sh <out> <tag>...` (no recipe; **needs the network**): writes a database made by each
+  release's own binary, one per schema version, into `tests/fixtures/db/releases/`, and prints the rows
+  `tests/fixtures/db/releases.tsv` holds. After a release is published, run it for that tag and add its row: e2e fails
+  once a newer release is cut while an older one has none.
 - `tools/markdown.sh fmt` (`just md-fmt`): rewrites every tracked Markdown file into rumdl's form, the one
   `just md-check` holds.
 - `tools/rumdl-install.sh <dir>` (no recipe; **needs the network**): installs the rumdl release `tools/rumdl-release.sh`

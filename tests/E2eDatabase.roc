@@ -1,6 +1,6 @@
 # Offline checks of concurrent writers and of migrating a legacy database.
 
-import E2eKit exposing [Ctx, check!, need, sh!, sql!, sqlfail_log, str_to_i64, stride!, strjq!]
+import E2eKit exposing [Ctx, check!, need, sh!, sql!, sqlfail_log, str_to_i64, stride!, stride_status!, strjq!, validate_schema!]
 import E2ePlan exposing [ten_days_out!]
 
 E2eDatabase :: [].{
@@ -415,6 +415,74 @@ E2eDatabase :: [].{
 		_ = sql!(v69kdb, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9912,'erg','VirtualRow','2026-05-05T08:00:00Z',1800);")
 		check!("migrating a v69 database whose triggers keep the family drops them, and the next insert reads its family", Str.trim(sql!(v69kdb, fam_probe)) == "2/Ride,Rowing/0/1/82")?
 		_ = sh!("rm -rf '${v69khome}'")
+		Ok({})
+	}
+
+	# ── every released schema migrates to the current one ────────────────
+	# tests/fixtures/db/releases.tsv names, for each release, the schema version
+	# its database is on and the fixture that release's own binary wrote
+	# (tools/release-fixtures.sh: its init, synthetic rows, its own analyze).
+	# Each fixture must migrate to the current schema with every judgment-tier
+	# row intact, analyze, answer a summary that conforms to its schema, and
+	# open again without a change to its schema or its judgment rows.
+	b_release_migrations! : Ctx => Try({}, _)
+	b_release_migrations! = |ctx| {
+		pins = "tests/fixtures/db/releases.tsv"
+		# A fixture is made from a release's published binary, so the newest
+		# release may still lack one; every release before it must have a row.
+		unpinned = Str.trim(sh!("grep -oE '^## \\[[0-9]+\\.[0-9]+\\.[0-9]+\\]' CHANGELOG.md | tr -d '#[] ' | sed 1d | while read -r v; do awk -F'\\t' -v t=\"v$v\" '$1 == t { f = 1 } END { exit !f }' ${pins} || printf '%s ' \"v$v\"; done"))
+		check!("every release but the newest has a row in releases.tsv (missing: ${unpinned})", unpinned == "")?
+		bad_rows = Str.trim(sh!("grep -v '^#' ${pins} | while IFS=$(printf '\\t') read -r tag v file; do f=tests/fixtures/db/releases/$file; if [ -f \"$f\" ] && [ \"$(tail -1 \"$f\")\" = \"PRAGMA user_version = $v;\" ]; then :; else printf '%s ' \"$tag\"; fi; done"))
+		check!("every row names a fixture on the schema version it states (bad: ${bad_rows})", bad_rows == "")?
+		files = Str.split_on(Str.trim(sh!("grep -v '^#' ${pins} | cut -f3 | sort -u")), "\n")
+		check!("releases.tsv names fixtures to migrate (${Str.join_with(files, " ")})", files != [] and files != [""])?
+		# ...and the row comparison can speak: one judgment row changed between two
+		# copies of a fixture is reported, by table
+		probe = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+		first = List.first(files) ?? ""
+		_ = sh!("sqlite3 '${probe}/a.sqlite' < 'tests/fixtures/db/releases/${first}' && sqlite3 '${probe}/b.sqlite' < 'tests/fixtures/db/releases/${first}' && sqlite3 '${probe}/b.sqlite' \"UPDATE config SET value = 'UTC' WHERE key = 'timezone';\"")
+		changed = Str.trim(sh!("sh tools/judgment-rows.sh '${probe}/a.sqlite' '${probe}/b.sqlite' 2>&1"))
+		check!("the row comparison reports a changed judgment row (${changed})", Str.starts_with(changed, "config: missing or changed"))?
+		_ = sh!("rm -rf '${probe}'")
+		current = Str.trim(sql!(ctx.db, "PRAGMA user_version;"))
+		release_migrate_all!(ctx, current, files)
+	}
+
+	release_migrate_all! : Ctx, Str, List(Str) => Try({}, _)
+	release_migrate_all! = |ctx, current, files|
+		match files {
+			[] => Ok({})
+			[file, .. as rest] => {
+				release_migrate_one!(ctx, current, file)?
+				release_migrate_all!(ctx, current, rest)
+			}
+		}
+
+	release_migrate_one! : Ctx, Str, Str => Try({}, _)
+	release_migrate_one! = |ctx, current, file| {
+		home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
+		db = "${home}/.stride/db.sqlite"
+		before = "${home}/before.sqlite"
+		once = "${home}/once.sqlite"
+		fixture = "tests/fixtures/db/releases/${file}"
+		loaded = Str.trim(sh!("mkdir -p '${home}/.stride' && sqlite3 '${before}' < '${fixture}' 2>&1 && sqlite3 '${db}' < '${fixture}' 2>&1"))
+		check!("${file} loads into SQLite (${loaded})", loaded == "")?
+		plan_table = if (Str.trim(sql!(before, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'planned_sessions';")) == "1") "planned_sessions" else "prescriptions"
+		seeded = Str.trim(sql!(before, "SELECT (SELECT COUNT(*) FROM ${plan_table}) || '/' || (SELECT COUNT(*) FROM config WHERE key IN ('hr_z1_max', 'hr_z2_max', 'hr_z3_max', 'hr_z4_max', 'timezone', 'strava_access_token', 'strava_refresh_token', 'strava_expires_at', 'strava_client_id', 'strava_client_secret'));"))
+		check!("${file} holds its seeded planned sessions and config before it migrates (${seeded})", seeded == "5/10")?
+		_ = stride!(ctx.bin, home, ["config", "get", "timezone"])
+		check!("${file} migrates to schema ${current}", Str.trim(sql!(db, "PRAGMA user_version;")) == current)?
+		lost = Str.trim(sh!("sh tools/judgment-rows.sh '${before}' '${db}' 2>&1"))
+		check!("${file} keeps every judgment-tier row (lost: ${lost})", lost == "")?
+		_ = sh!("sqlite3 '${db}' \".backup '${once}'\"")
+		check!("${file} analyzes once migrated", stride_status!(ctx.bin, home, ["analyze"]) == 0)?
+		check!("${file} answers a summary that conforms to its schema", validate_schema!({ ..ctx, home: home, db: db }, "summary", "summary") == "")?
+		shape = "SELECT type || ' ' || name || ' ' || COALESCE(sql, '') FROM sqlite_master ORDER BY type, name;"
+		_ = stride!(ctx.bin, home, ["config", "get", "timezone"])
+		check!("${file} opens again on the same schema version and shape", Str.trim(sql!(db, "PRAGMA user_version;")) == current and sql!(db, shape) == sql!(once, shape))?
+		again = Str.trim(sh!("sh tools/judgment-rows.sh '${once}' '${db}' 2>&1"))
+		check!("${file} keeps its judgment-tier rows through the second open (lost: ${again})", again == "")?
+		_ = sh!("rm -rf '${home}'")
 		Ok({})
 	}
 }
