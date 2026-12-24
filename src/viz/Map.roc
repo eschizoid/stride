@@ -269,15 +269,15 @@ Map :: [].{
 	list_open = |model| is_map(model.view) and model.map.list.open
 
 	# the list as this frame draws it, hung from the button and held above
-	# the map card's bottom less 12, or on a Full view in its column of the
-	# panel beside the map of the places (MapPicker)
+	# the map card's bottom less 12, or in the panel it shares with the map
+	# of the places (MapPicker)
 	list_view : Ui.Model, Scene.Measure -> Try(MapList.View, [Closed])
 	list_view = |model, measure|
 		if list_open(model) {
 			r = rect(model.win)
 			match picker_panel(model) {
-				Ok(p) => MapList.view(model, measure, p.list_x, r.y + r.h - 12.0, Bool.True)
-				Err(_) => MapList.view(model, measure, list_left(model), r.y + r.h - 12.0, Bool.False)
+				Ok(p) => MapList.view(model, measure, p.list, Bool.True)
+				Err(_) => MapList.view(model, measure, { x: list_left(model), y: MapList.top_y, w: MapList.width_of(model.win.w), h: r.y + r.h - 12.0 - MapList.top_y }, Bool.False)
 			}
 		} else {
 			Err(Closed)
@@ -293,17 +293,26 @@ Map :: [].{
 		MapList.left_of(bx, model.win.w)
 	}
 
-	# the panel that holds the list and the map of the places, while the
-	# list is open on a Full view
+	# where the map of the places stands with the list at this window
+	# (MapPicker.arranged): beside it, above it, or nowhere
+	arrangement : Ui.Model -> MapPicker.Arrangement
+	arrangement = |model| MapPicker.arranged(rect(model.win), model.win.w)
+
+	# the panel that would hold the list and the map of the places at this
+	# window, open or not, and the panel while the list is open
+	panel_at : Ui.Model -> Try(MapPicker.Panel, [NoPanel])
+	panel_at = |model| (MapPicker.panel(rect(model.win), model.win.w, list_left(model), List.len(model.map.data.places))).map_err(|_| NoPanel)
+
 	picker_panel : Ui.Model -> Try(MapPicker.Panel, [NoPanel])
-	picker_panel = |model| if (list_open(model) and MapPicker.shows(model)) Ok(MapPicker.panel_of(rect(model.win), model.win.w, list_left(model))) else Err(NoPanel)
+	picker_panel = |model| if (list_open(model)) panel_at(model) else Err(NoPanel)
 
 	# the camera the map of the places shows this frame: its own once its
-	# views are fitted, else the fit of every place the list keeps
+	# views are fitted to a map of this size, else the fit of every place
+	# the list keeps
 	picker_cam : Ui.Model, MapPicker.Panel, List(MapList.Match) -> Geo.Cam
 	picker_cam = |model, p, found| {
 		pk = model.map.list.picker
-		if (pk.fitted) MapPicker.cam_at(model, pk, p.map, model.tick) else MapPicker.fit(model, found, p.map)
+		if (MapPicker.fits(pk, p.map)) MapPicker.cam_at(model, pk, p.map, model.tick) else MapPicker.fit(model, found, p.map)
 	}
 
 	# what the map of the places draws this frame
@@ -370,16 +379,29 @@ Map :: [].{
 		else "click session   drag pan   scroll or +/- zoom   0 home   ${places}TAB power   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
 	}
 
-	# the footer while the list is open: its own keys alone, and beside the
-	# map the click into a group and the step out of it
+	# The footer while the list is open: its own keys alone, and with the
+	# map the click into a group and the step out of it. Above the list the
+	# footer has less room, and a footer too wide drops keys from its end
+	# (Chrome.hint_text), so there the map's keys come first.
 	list_hint : Str
 	list_hint = "type to find   up/down choose   ENTER open   ESC close   wheel scroll"
 
 	picker_hint : Str
 	picker_hint = "type to find   up/down choose   ENTER open   click a group to zoom in   ESC zoom out, then close"
 
+	above_hint : Str
+	above_hint = "ESC zoom out, then close   click a group to zoom in   ENTER open   up/down choose   type to find"
+
 	hint_line : Ui.Model -> Str
-	hint_line = |model| if (list_open(model)) (if (picker_panel(model).is_ok()) picker_hint else list_hint) else hint_for(model.view, places_shown(model))
+	hint_line = |model|
+		if list_open(model) {
+			match picker_panel(model) {
+				Ok(p) => if (p.side == Top) above_hint else picker_hint
+				Err(_) => list_hint
+			}
+		} else {
+			hint_for(model.view, places_shown(model))
+		}
 
 	# playback's clock as the route time every marker shows: hours and
 	# minutes into each session
@@ -494,7 +516,7 @@ Map :: [].{
 	tiles_shown : Ui.Model, Geo.Cam -> Bool
 	tiles_shown = |model, c| List.any(cells(model, c), |cell| Tiles.shown(model.map.tiles, cell).is_ok())
 
-	# whether the view's tiles, and those of the map beside the open list of
+	# whether the view's tiles, and those of the map with the open list of
 	# places, have all had their answer (Tiles.settled); a map with nothing
 	# to show fetches none and is settled at once
 	tiles_settled : Ui.Model -> Bool

@@ -1,5 +1,5 @@
 PlaceMap :: [].{
-	# The map of the athlete's own places beside the list of places (MapList,
+	# The map of the athlete's own places with the list of places (MapList,
 	# MapPicker), as pure geometry: the camera that fits a set of places, the
 	# dots and the groups they make at a camera, the labels that keep clear
 	# of them, the views a click into a group steps through, and the eased

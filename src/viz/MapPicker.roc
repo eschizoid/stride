@@ -15,35 +15,91 @@ import Theme
 import Ui
 
 MapPicker :: [].{
-	# The map of the athlete's own places beside the list of places, on a
-	# Full view: one card holds the list in its stage-one place and a map
-	# on the wider side of the map card, one selection between the two.
-	# PlaceMap holds its geometry, UpdateList steps it and Map draws it;
-	# this module lays the panel out and builds what it draws. The map
-	# draws the street map's water alone, from the same tiles, cache and
-	# budget as the map card, at one zoom coarser than the map card would
-	# read for its scale, and the places as dots that merge into groups
-	# where they would overlap.
+	# The map of the athlete's own places with the list of places: one card
+	# holds the list and a map, one selection between the two, the map
+	# beside the list on a Full view and above it on a narrower one with the
+	# height for both (arranged). PlaceMap holds its geometry, UpdateList
+	# steps it and Map draws it; this module lays the panel out and builds
+	# what it draws. The map draws the street map's water alone, from the
+	# same tiles, cache and budget as the map card, at one zoom coarser than
+	# the map card would read for its scale, and the places as dots that
+	# merge into groups where they would overlap.
 
 	# ── the panel ──────────────────────────────────────────────────────────
-	# The map shows on a Full view only; narrower, the list is the list
-	# alone.
-	shows : Ui.Model -> Bool
-	shows = |model| Theme.width(model.win.w) == Full
+	# Where the map stands, from the map card's rectangle and the window's
+	# width: beside the list on a Full view, whatever its height; narrower,
+	# above the list wherever the panel's height holds a map at least
+	# map_least tall over a list of min_rows rows; else nowhere, and the
+	# list stands alone.
+	Arrangement : [Beside, Above, Alone]
 
-	# The panel: its card, the list's column, the map's rectangle and the
-	# rule between the two. The list keeps its own left edge (MapList.left_of)
+	arranged : Geo.Rect, F32 -> Arrangement
+	arranged = |card, ww|
+		if Theme.width(ww) == Full {
+			Beside
+		} else if above_map_h(panel_h(card), min_rows) >= map_least {
+			Above
+		} else {
+			Alone
+		}
+
+	# the least height of the map above the list, and the fewest rows the
+	# list keeps under it
+	map_least : F32
+	map_least = 200.0
+
+	min_rows : U64
+	min_rows = 4
+
+	# the panel's height: from under the chip row to the map card's bottom
+	# less 12
+	panel_h : Geo.Rect -> F32
+	panel_h = |card| card.y + card.h - 12.0 - MapList.top_y
+
+	# the list's height under the map for `rows` rows, and the map's height
+	# above it in a panel `h` tall, less the rule and the map's inset
+	list_h : U64 -> F32
+	list_h = |rows| MapList.frame_h + U64.to_f32(rows) * MapList.row_h
+
+	above_map_h : F32, U64 -> F32
+	above_map_h = |h, rows| h - list_h(rows) - 1.0 - inset
+
+	# The rows the list keeps under the map: as many as fit in the panel's
+	# lower half, as many as there are places and at most MapList.max_rows,
+	# but never fewer than min_rows, so the map's height follows the window
+	# and the places and never a typed filter.
+	above_rows : F32, U64 -> U64
+	above_rows = |h, places| {
+		room = (h / 2.0 - 1.0 - MapList.frame_h) / MapList.row_h
+		half = if (room < 0.0) 0 else (F32.floor_to_u64_try(room)) ?? 0
+		U64.max(min_rows, U64.min(places, U64.min(MapList.max_rows, half)))
+	}
+
+	# The panel: its card, the list's rectangle (its left, top, width and
+	# the most height its rows may fill), the map's rectangle, the rule
+	# between the two, and the side the map takes.
+	Panel : { box : Labels.Rect, list : Labels.Rect, map : Geo.Rect, rule : Labels.Rect, side : [Left, Right, Top] }
+
+	inset : F32
+	inset = 2.0
+
+	# The panel where the arrangement places the map, for a list whose card
+	# would hang from `list_x`, over `places` places.
+	panel : Geo.Rect, F32, F32, U64 -> Try(Panel, [Alone])
+	panel = |card, ww, list_x, places|
+		match arranged(card, ww) {
+			Beside => Ok(panel_of(card, ww, list_x))
+			Above => Ok(above_of(card, ww, places))
+			Alone => Err(Alone)
+		}
+
+	# Beside the list: the list keeps its own left edge (MapList.left_of)
 	# and width; the map takes the wider side of the map card: at the left
 	# when the list's centre lies right of the middle of the span from the
 	# map card's left plus 12 to the content's right edge, else at the
 	# right. The card runs from under the chip row to the map card's bottom
 	# less 12, and the map stands `inset` inside its outer edges, clear of
 	# the card's rounded corners and its outline.
-	Panel : { box : Labels.Rect, list_x : F32, map : Geo.Rect, rule_x : F32, map_left : Bool }
-
-	inset : F32
-	inset = 2.0
-
 	panel_of : Geo.Rect, F32, F32 -> Panel
 	panel_of = |card, ww, list_x| {
 		l = card.x + 12.0
@@ -57,8 +113,36 @@ MapPicker :: [].{
 		bottom = card.y + card.h - 12.0
 		box = { x: x0, y: top, w: x1 - x0, h: bottom - top }
 		map = if (left) { x: x0 + inset, y: top + inset, w: x1 - x0 - w - inset, h: bottom - top - 2.0 * inset } else { x: lx + w + 1.0, y: top + inset, w: x1 - lx - w - 1.0 - inset, h: bottom - top - 2.0 * inset }
-		{ box, list_x: lx, map, rule_x: if (left) lx else lx + w, map_left: left }
+		rule_x = if (left) lx else lx + w
+		{ box, list: { x: lx, y: top, w, h: bottom - top }, map, rule: { x: rule_x, y: top + 1.0, w: 1.0, h: bottom - top - 2.0 }, side: if (left) Left else Right }
 	}
+
+	# Above the list: the card spans the map card from its left plus 12 to
+	# the content's right edge, and from under the chip row to the map
+	# card's bottom less 12; the list takes the card's width and its bottom
+	# above_rows rows' height, the rule stands over the list, and the map
+	# fills the rest, `inset` inside the card's outer edges.
+	above_of : Geo.Rect, F32, U64 -> Panel
+	above_of = |card, ww, places| {
+		x0 = card.x + 12.0
+		x1 = Theme.right_edge(ww)
+		top = MapList.top_y
+		h = panel_h(card)
+		lh = list_h(above_rows(h, places))
+		rule_y = top + h - lh - 1.0
+		{
+			box: { x: x0, y: top, w: x1 - x0, h },
+			list: { x: x0, y: rule_y + 1.0, w: x1 - x0, h: lh },
+			map: { x: x0 + inset, y: top + inset, w: x1 - x0 - 2.0 * inset, h: rule_y - top - inset },
+			rule: { x: x0 + 1.0, y: rule_y, w: x1 - x0 - 2.0, h: 1.0 },
+			side: Top,
+		}
+	}
+
+	# whether the picker's views were fitted to a map of this rectangle's
+	# size; a panel that changes shape fits them afresh
+	fits : StateMap.Picker, Geo.Rect -> Bool
+	fits = |pk, r| pk.fitted and (pk.fit_to.w - r.w).abs() < 0.5 and (pk.fit_to.h - r.h).abs() < 0.5
 
 	# ── the places as the map reads them ───────────────────────────────────
 	# Every place the list's matches keep, in the matches' order, and the
@@ -181,7 +265,7 @@ MapPicker :: [].{
 	wanted : Ui.Model, Panel, U64 -> List(Tiles.Key)
 	wanted = |model, p, tick| {
 		pk = model.map.list.picker
-		if !(pk.fitted) or moving(pk, tick) or !(Notch.settled(pk.swipe, tick)) {
+		if !(fits(pk, p.map)) or moving(pk, tick) or !(Notch.settled(pk.swipe, tick)) {
 			[]
 		} else {
 			List.fold(cells(pk.views.view, p.map, model.map.data.origin), [], |acc, c| if (List.contains(acc, c.key)) acc else List.append(acc, c.key))
@@ -321,7 +405,7 @@ MapPicker :: [].{
 
 	# the rule between the list and the map
 	rule : Panel, F32 -> List(Marks.Shape)
-	rule = |p, a| fade_shapes(Marks.block({ x: p.rule_x, y: p.box.y + 1.0, w: 1.0, h: p.box.h - 2.0 }, Color.with_alpha(Theme.ink_faint, Theme.a_grid)), a)
+	rule = |p, a| fade_shapes(Marks.block(p.rule, Color.with_alpha(Theme.ink_faint, Theme.a_grid)), a)
 
 	# The map's words, held to the map: each label on its plate, in the ink
 	# for the highlighted and open places and the muted ink for the rest,
@@ -358,9 +442,42 @@ expect {
 	card = { x: 36.0, y: 96.0, w: 1261.0, h: 520.0 }
 	p = MapPicker.panel_of(card, 1333.0, 949.0)
 	q = MapPicker.panel_of(card, 1333.0, 200.0)
-	p.map_left and p.box.x == 48.0 and p.box.x + p.box.w == 949.0 + 344.0 and (p.map.w - (901.0 - MapPicker.inset)).abs() < 0.01 and p.rule_x == 949.0
+	p.side == Left and p.box.x == 48.0 and p.box.x + p.box.w == 949.0 + 344.0 and (p.map.w - (901.0 - MapPicker.inset)).abs() < 0.01 and p.rule.x == 949.0 and p.list == { x: 949.0, y: MapList.top_y, w: 344.0, h: p.box.h }
 		and p.box.y == MapList.top_y and p.box.y + p.box.h == card.y + card.h - 12.0 and p.map.y == p.box.y + MapPicker.inset
-		and !(q.map_left) and q.box.x == 200.0 and q.box.x + q.box.w == Theme.right_edge(1333.0) and q.map.x > 200.0 + 344.0 and q.map.x + q.map.w == Theme.right_edge(1333.0) - MapPicker.inset
+		and q.side == Right and q.rule.x == 200.0 + 344.0 and q.box.x == 200.0 and q.box.x + q.box.w == Theme.right_edge(1333.0) and q.map.x > 200.0 + 344.0 and q.map.x + q.map.w == Theme.right_edge(1333.0) - MapPicker.inset
+}
+
+# The map stands beside the list on a Full view at any height; narrower,
+# above it exactly where the panel holds a map map_least tall over
+# min_rows rows, the rule and the inset, and a point less leaves the list
+# alone.
+expect {
+	card_of = |h| { x: 36.0, y: 96.0, w: 428.0, h: h + 12.0 + MapList.top_y - 96.0 }
+	least = MapPicker.list_h(MapPicker.min_rows) + 1.0 + MapPicker.inset + MapPicker.map_least
+	MapPicker.arranged(card_of(least), 500.0) == Above and MapPicker.arranged(card_of(least - 1.0), 500.0) == Alone
+		and MapPicker.arranged(card_of(least), 700.0) == Above and MapPicker.arranged(card_of(least - 1.0), 700.0) == Alone
+		and MapPicker.arranged(card_of(least - 1.0), Theme.full_w) == Beside and MapPicker.arranged(card_of(100.0), 1333.0) == Beside
+		and MapPicker.panel(card_of(least - 1.0), 500.0, 36.0, 20) == Err(Alone)
+}
+
+# Above the list, the map runs from the card's top inset down to the
+# rule, the rule stands on the list's top, and the list ends at the card's
+# bottom: four rows in a panel 412 tall with two places or twenty, and in
+# one 678 tall as many as fill its lower half for twenty and still four
+# for two, the map taking what the list leaves; the map is never shorter
+# than map_least wherever the arrangement puts it above.
+expect {
+	card_of = |h| { x: 36.0, y: 96.0, w: 428.0, h: h + 12.0 + MapList.top_y - 96.0 }
+	ok = |p, h| p.side == Top and p.box.h == h and p.map.y == p.box.y + MapPicker.inset and p.map.y + p.map.h == p.rule.y and p.rule.y + 1.0 == p.list.y
+		and p.list.y + p.list.h == p.box.y + p.box.h and p.list.w == p.box.w and p.map.w == p.box.w - 2.0 * MapPicker.inset and p.map.h >= MapPicker.map_least
+	rows = |p| MapList.rows_fit(p.list.h, 20)
+	a2 = MapPicker.above_of(card_of(412.0), 500.0, 2)
+	a20 = MapPicker.above_of(card_of(412.0), 500.0, 20)
+	b2 = MapPicker.above_of(card_of(678.0), 745.0, 2)
+	b20 = MapPicker.above_of(card_of(678.0), 745.0, 20)
+	ok(a2, 412.0) and ok(a20, 412.0) and ok(b2, 678.0) and ok(b20, 678.0) and a2 == a20 and rows(a20) == 4 and rows(b2) == 4 and rows(b20) == 9 and b2.map.h > b20.map.h
+		and a20.box.x == 48.0 and a20.box.x + a20.box.w == Theme.right_edge(500.0)
+		and List.all(List.map_with_index(List.repeat({}, 60), |_, k| U64.to_f32(k) * 10.0 + 300.0), |h| MapPicker.arranged(card_of(h), 700.0) == Alone or List.all([2, 7, 20], |n| (MapPicker.above_of(card_of(h), 700.0, n)).map.h >= MapPicker.map_least))
 }
 
 # The map reads one zoom coarser than the map card would at its scale,
