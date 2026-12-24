@@ -225,12 +225,15 @@ Mvt :: [].{
 	# in one call; a line is one run of one kind. A name is a place's point
 	# or one run of a named street, with its kind (by name_kinds' codes),
 	# the place's rank (OpenMapTiles ranks the larger places of a class
-	# first, from 1; 0 for a street, which has none) and its text.
+	# first, from 1; 0 for a street, which has none), its text, and, for a
+	# place, the other names the tile gives it in letters the faces draw (its
+	# English and international forms where they differ from the text), which
+	# a search may match though the map never draws them.
 	Fill : { kind : U8, tris : List(Geo.Pt) }
 
 	Line : { kind : U8, pts : List(Geo.Pt) }
 
-	Name : { kind : U8, rank : U64, text : Str, pts : List(Geo.Pt) }
+	Name : { kind : U8, rank : U64, text : Str, also : List(Str), pts : List(Geo.Pt) }
 
 	Tile : { fills : List(Fill), lines : List(Line), names : List(Name) }
 
@@ -352,6 +355,19 @@ Mvt :: [].{
 		}
 	}
 
+	# A place's text as name_from reads it, and its other readable names:
+	# the English and international forms (`name_en`, `name_int`) as each
+	# reads in the faces' letters, those equal to the text or to each other
+	# left out, so Lisboa carries Lisbon and Ciudad de México Mexico City.
+	names_from : (Str -> Str) -> { text : Str, also : List(Str) }
+	names_from = |tag_of| {
+		text = name_from(tag_of)
+		readable = |s| if (drawable_name(s)) Ok(s) else plain(s)
+		other = List.keep_oks([tag_of("name_en"), tag_of("name_int")], readable)
+		also = List.fold(other, [], |acc, s| if (s == text or List.contains(acc, s)) acc else List.append(acc, s))
+		{ text, also }
+	}
+
 	# the characters a name keeps as they are: printable ASCII, and the
 	# letters and signs of Latin-1 and Latin Extended-A past it, every one of
 	# which the window bakes into both faces (an expect beside the window's
@@ -459,21 +475,22 @@ Mvt :: [].{
 			s = if (l.extent == 0) 1.0 else extent_units / U64.to_f32(l.extent)
 			for ft in l.features {
 				if l.name == "place" or l.name == "transportation_name" {
-					text = name_of(l, ft)
+					named = names_from(|key| tag(l, ft, key))
+					text = named.text
 					coded = if (l.name == "place") place_of(tag(l, ft, "class")) else street_of(tag(l, ft, "class"))
 					match coded {
 						Ok(k) if text != "" =>
 							if l.name == "place" and ft.kind == 1 {
 								match List.first(List.join(parts(ft.geometry))) {
 									Ok(p) => {
-										$names = List.append($names, { kind: k, rank: U64.from_str(tag(l, ft, "rank")) ?? 0, text, pts: [to_pt(p, s)] })
+										$names = List.append($names, { kind: k, rank: U64.from_str(tag(l, ft, "rank")) ?? 0, text, also: named.also, pts: [to_pt(p, s)] })
 									}
 									Err(_) => {}
 								}
 							} else if l.name == "transportation_name" and ft.kind == 2 {
 								for r in parts(ft.geometry) {
 									if List.len(r) >= 2 {
-										$names = List.append($names, { kind: k, rank: 0, text, pts: List.map(r, |q| to_pt(q, s)) })
+										$names = List.append($names, { kind: k, rank: 0, text, also: [], pts: List.map(r, |q| to_pt(q, s)) })
 									}
 								}
 							}
@@ -700,4 +717,16 @@ expect {
 		and Mvt.name_from(tags("Nam Định", "Nam Định", "", "")) == "Nam Dinh"
 		and Mvt.name_from(tags("凭祥市", "", "", "")) == ""
 		and List.map(Mvt.code_points(Str.to_utf8("aé€")), |p| p.cp) == [0x61, 0xE9, 0x20AC]
+}
+
+# A place carries its English and international names where they differ
+# from the name it is drawn by, each read in the faces' letters, and no
+# copy of the drawn name or of each other.
+expect {
+	tags = |name, latin, en, int| |k| if (k == "name") name else if (k == "name:latin") latin else if (k == "name_en") en else int
+	Mvt.names_from(tags("Lisboa", "Lisboa", "Lisbon", "Lisbon")) == { text: "Lisboa", also: ["Lisbon"] }
+		and Mvt.names_from(tags("Ciudad de México", "Ciudad de México", "Mexico City", "Mexico City")) == { text: "Ciudad de México", also: ["Mexico City"] }
+		and Mvt.names_from(tags("Zürich", "Zürich", "Zurich", "Zürich")) == { text: "Zürich", also: ["Zurich"] }
+		and Mvt.names_from(tags("Boulder", "Boulder", "Boulder", "Boulder")) == { text: "Boulder", also: [] }
+		and Mvt.names_from(tags("Hà Nội", "Hà Nội", "Hanoi", "Hà Nội")) == { text: "Hanoi", also: ["Ha Noi"] }
 }

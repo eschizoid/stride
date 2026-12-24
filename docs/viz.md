@@ -613,16 +613,18 @@ width on a Narrow one, its bottom held 12 points above the map card's. It holds 
 place (its whole name, its sessions, its last day, and a faint `0` beside the first place), at most ten rows, scrolled a
 row at a time with a scrollbar at its edge, and a footer line. Typed letters filter it, case and accents aside: a name
 that starts with them ranks first, then a name with a word that does (words split at a space, `/` or `-`), then a name
-holding them anywhere, then a place only its sport families match, each rank in the row's order, the matched letters
-underlined in the ink. The open place's row is filled as a chosen segment is and the highlighted one lifted; the
-highlight opens on the open place, and the arrows, the page keys and the pointer move it. Enter opens the highlighted
-place once the highlight has moved, a click on a row opens its place, and either closes the list; Escape, the button or
-a click outside the list closes it, and a click on a tab opens that place and closes it. While it is open every
-printable key types into the field and no view key acts, the coach panel keeps its own keys, the wheel over it scrolls
-the rows rather than zooming the map, and Escape never quits the window. Opening it closes a route's card and never
-moves the camera; its open state is not written to the bus. The footer says the list is naming places from the street
-map, how many are still named by their sports, how many a filter keeps (`3 of 20`), or the list's order. A filter that
-keeps nothing says so, with the slash's alternative: `N` steps through every place.
+holding them anywhere, then a place only another name of its town matches (the English or international form the tile
+gives beside the local name it draws, so `mexico city` finds Ciudad de México and `munich` München), then a place only
+its sport families match, each rank in the row's order, the matched letters underlined in the ink when the row shows
+them. The open place's row is filled as a chosen segment is and the highlighted one lifted; the highlight opens on the
+open place, and the arrows, the page keys and the pointer move it. Enter opens the highlighted place once the highlight
+has moved, a click on a row opens its place, and either closes the list; Escape, the button or a click outside the list
+closes it, and a click on a tab opens that place and closes it. While it is open every printable key types into the
+field and no view key acts, the coach panel keeps its own keys, the wheel over it scrolls the rows rather than zooming
+the map, and Escape never quits the window. Opening it closes a route's card and never moves the camera; its open state
+is not written to the bus. The footer says the list is naming places from the street map, how many are still named by
+their sports, how many a filter keeps (`3 of 20`), or the list's order. A filter that keeps nothing says so, with the
+slash's alternative: `N` steps through every place.
 
 `/` is read as the character the athlete's keyboard layout typed, not as a key: roc-ray names a key by where it sits on
 a US keyboard (`KeySlash` is the key right of the full stop there, which types `-` on a German layout), while the text
