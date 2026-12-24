@@ -16,12 +16,13 @@
 # folder, its file named by that code point alone, except the private-use
 # ones (U+E000 to U+F8FF), which name no emoji: a sequence of several code
 # points never reaches the panel, whose grid carries one code point per cell.
-# The pictures are in code point order, each twice: once 48 pixels square,
-# then, below every one of those, once 24 pixels square, each tile with a
+# The pictures are in code point order, each three times: 48 pixels square,
+# then below every one of those 24 pixels square, then 12, each tile with a
 # transparent pixel on every side so a filtered draw never reads its
-# neighbour. The window draws the smaller copy where an emoji is 24 device
-# pixels or fewer and the larger one otherwise, so it never shrinks a copy
-# by more than half.
+# neighbour. The window draws an emoji from the smallest copy no smaller
+# than the square it fills on the screen, so it never shrinks a copy to
+# half its size or less: a wide emoji fills two cells, and one a program
+# gives one cell fills that cell, half as wide.
 #
 # The build and the app never download anything: the atlas and the table are
 # committed, and only this script reads the archive.
@@ -45,8 +46,24 @@ big=48
 small=24
 big_cols=39
 small_cols=75
+tiny=12
+tiny_cols=139
 atlas=img/emoji.png
 module=src/viz/EmojiSet.roc
+
+# the atlas's layout for $1 pictures: every level's rows of tiles, one level
+# below another, as wide as the widest level
+layout() {
+  big_rows=$((($1 + big_cols - 1) / big_cols))
+  small_rows=$((($1 + small_cols - 1) / small_cols))
+  tiny_rows=$((($1 + tiny_cols - 1) / tiny_cols))
+  width=$((big_cols * (big + 2)))
+  small_top=$((big_rows * (big + 2)))
+  tiny_top=$((small_top + small_rows * (small + 2)))
+  height=$((tiny_top + tiny_rows * (tiny + 2)))
+  [ $((small_cols * (small + 2))) -le "$width" ] && [ $((tiny_cols * (tiny + 2))) -le "$width" ] ||
+    { echo "emoji-atlas: a level is wider than the big one" >&2; exit 1; }
+}
 
 if [ "${1:-}" = "--check" ]; then
   [ -s "$atlas" ] || { echo "emoji-atlas: $atlas is missing" >&2; exit 1; }
@@ -60,18 +77,16 @@ if [ "${1:-}" = "--check" ]; then
   value() { sed -n "s/^	$1 = \([0-9][0-9]*\)\$/\1/p" "$module"; }
   count=$(grep -c '^		0x[0-9A-F][0-9A-F]*,$' "$module" || true)
   [ "$count" -gt 0 ] || { echo "emoji-atlas: $module lists no code point" >&2; exit 1; }
-  for k in big small big_cols small_cols width height small_top; do
+  for k in big small tiny big_cols small_cols tiny_cols width height small_top tiny_top; do
     [ -n "$(value "$k")" ] || { echo "emoji-atlas: $module gives no $k" >&2; exit 1; }
   done
-  [ "$(value big) $(value small) $(value big_cols) $(value small_cols)" = "$big $small $big_cols $small_cols" ] ||
+  [ "$(value big) $(value small) $(value tiny) $(value big_cols) $(value small_cols) $(value tiny_cols)" = "$big $small $tiny $big_cols $small_cols $tiny_cols" ] ||
     { echo "emoji-atlas: $module's sizes are not this script's; rerun it" >&2; exit 1; }
-  need_w=$((big_cols * (big + 2)))
-  need_top=$((((count + big_cols - 1) / big_cols) * (big + 2)))
-  need_h=$((need_top + ((count + small_cols - 1) / small_cols) * (small + 2)))
-  [ "$(value width) $(value height) $(value small_top)" = "$need_w $need_h $need_top" ] ||
-    { echo "emoji-atlas: $module says $(value width)x$(value height), small level at $(value small_top), but $count pictures need ${need_w}x$need_h at $need_top" >&2; exit 1; }
-  [ "$png_w $png_h" = "$need_w $need_h" ] ||
-    { echo "emoji-atlas: $atlas is ${png_w}x$png_h, not the ${need_w}x$need_h $module's $count pictures need; rerun the script" >&2; exit 1; }
+  layout "$count"
+  [ "$(value width) $(value height) $(value small_top) $(value tiny_top)" = "$width $height $small_top $tiny_top" ] ||
+    { echo "emoji-atlas: $module says $(value width)x$(value height), levels at $(value small_top) and $(value tiny_top), but $count pictures need ${width}x$height at $small_top and $tiny_top" >&2; exit 1; }
+  [ "$png_w $png_h" = "$width $height" ] ||
+    { echo "emoji-atlas: $atlas is ${png_w}x$png_h, not the ${width}x$height $module's $count pictures need; rerun the script" >&2; exit 1; }
   echo "emoji-atlas: $atlas is the ${png_w}x$png_h atlas $module's $count pictures need"
   exit 0
 fi
@@ -105,25 +120,23 @@ while IFS="$(printf '\t')" read -r _ hex; do
   i=$((i + 1))
 done < "$work/order"
 
-big_rows=$(((count + big_cols - 1) / big_cols))
-small_rows=$(((count + small_cols - 1) / small_cols))
-big_pitch=$((big + 2))
-small_pitch=$((small + 2))
-[ $((big_cols * big_pitch)) -eq $((small_cols * small_pitch)) ] || { echo "emoji-atlas: the two levels are not one width" >&2; exit 1; }
+layout "$count"
 
 # every picture as 72x72 RGBA, one raw frame after another, so the tiling
 # below sees one pixel format throughout; then each level scaled with its
 # colours premultiplied, so a transparent pixel's colour never bleeds into
-# an edge, padded and tiled, and the two stacked
+# an edge, padded, tiled and widened to the atlas's width, and the three
+# stacked
 ffmpeg -v error -start_number 0 -i "$work/frames/%05d.png" -vf "scale=72:72,format=rgba" -f rawvideo -pix_fmt rgba "$work/all.rgba"
 level() {
   ffmpeg -v error -f rawvideo -pix_fmt rgba -s 72x72 -i "$work/all.rgba" \
-    -vf "premultiply=inplace=1,scale=$1:$1:flags=area,unpremultiply=inplace=1,pad=$(($1 + 2)):$(($1 + 2)):1:1:color=black@0,tile=$2x$3:color=black@0" \
+    -vf "premultiply=inplace=1,scale=$1:$1:flags=area,unpremultiply=inplace=1,pad=$(($1 + 2)):$(($1 + 2)):1:1:color=black@0,tile=$2x$3:color=black@0,pad=$width:ih:0:0:color=black@0" \
     -frames:v 1 -pix_fmt rgba "$4"
 }
 level "$big" "$big_cols" "$big_rows" "$work/big.png"
 level "$small" "$small_cols" "$small_rows" "$work/small.png"
-ffmpeg -v error -y -i "$work/big.png" -i "$work/small.png" -filter_complex "vstack=inputs=2,format=rgba" -frames:v 1 -pix_fmt rgba -pred mixed -compression_level 9 "$atlas"
+level "$tiny" "$tiny_cols" "$tiny_rows" "$work/tiny.png"
+ffmpeg -v error -y -i "$work/big.png" -i "$work/small.png" -i "$work/tiny.png" -filter_complex "vstack=inputs=3,format=rgba" -frames:v 1 -pix_fmt rgba -pred mixed -compression_level 9 "$atlas"
 
 {
   printf '# The colour emoji the coach panel draws: every code point that has a\n'
@@ -135,13 +148,16 @@ ffmpeg -v error -y -i "$work/big.png" -i "$work/small.png" -filter_complex "vsta
   printf '\t# left out\n'
   printf '\tbig : U64\n\tbig = %d\n\n' "$big"
   printf '\tsmall : U64\n\tsmall = %d\n\n' "$small"
+  printf '\ttiny : U64\n\ttiny = %d\n\n' "$tiny"
   printf '\t# the tiles along a row at each level\n'
   printf '\tbig_cols : U64\n\tbig_cols = %d\n\n' "$big_cols"
   printf '\tsmall_cols : U64\n\tsmall_cols = %d\n\n' "$small_cols"
-  printf '\t# the atlas: its size, and the row of pixels the small level starts on\n'
-  printf '\twidth : U64\n\twidth = %d\n\n' "$((big_cols * big_pitch))"
-  printf '\theight : U64\n\theight = %d\n\n' "$((big_rows * big_pitch + small_rows * small_pitch))"
-  printf '\tsmall_top : U64\n\tsmall_top = %d\n\n' "$((big_rows * big_pitch))"
+  printf '\ttiny_cols : U64\n\ttiny_cols = %d\n\n' "$tiny_cols"
+  printf '\t# the atlas: its size, and the row of pixels each smaller level starts on\n'
+  printf '\twidth : U64\n\twidth = %d\n\n' "$width"
+  printf '\theight : U64\n\theight = %d\n\n' "$height"
+  printf '\tsmall_top : U64\n\tsmall_top = %d\n\n' "$small_top"
+  printf '\ttiny_top : U64\n\ttiny_top = %d\n\n' "$tiny_top"
   printf '\tcode_points : List(U32)\n'
   printf '\tcode_points = [\n'
   while IFS="$(printf '\t')" read -r _ hex; do
@@ -151,4 +167,4 @@ ffmpeg -v error -y -i "$work/big.png" -i "$work/small.png" -filter_complex "vsta
   printf '}\n'
 } > "$module"
 
-echo "emoji-atlas: $count pictures, $atlas $((big_cols * big_pitch))x$((big_rows * big_pitch + small_rows * small_pitch)), $(wc -c < "$atlas" | tr -d ' ') bytes; $module"
+echo "emoji-atlas: $count pictures, $atlas ${width}x$height, $(wc -c < "$atlas" | tr -d ' ') bytes; $module"

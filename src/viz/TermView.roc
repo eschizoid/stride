@@ -398,19 +398,23 @@ TermView :: [].{
 		)
 	}
 
-	# Whether a cell is drawn as a colour picture: a wide character the
-	# atlas holds (Emoji), shown, since a cell whose ink is its background
-	# is hidden text. A cell one column wide in the terminal's reckoning is
-	# drawn as it was, in its one cell.
-	pictured_cell : TermGrid.Cell -> Bool
-	pictured_cell = |cl| TermGrid.flagged(cl, TermGrid.wide) and cl.fg != cl.bg and Emoji.holds(cl.cp)
+	# Whether a cell is drawn as a colour picture (Emoji.pictured): a
+	# character the atlas holds, wide, followed by U+FE0F or one the data
+	# face does not draw (`covers`), and shown, since a cell whose ink is
+	# its background is hidden text. A spacer is never a picture: its wide
+	# character's picture covers it.
+	pictured_cell : (U32 -> Bool) -> (TermGrid.Cell -> Bool)
+	pictured_cell = |covers| |cl|
+		cl.fg != cl.bg
+			and !(TermGrid.flagged(cl, TermGrid.spacer))
+			and Emoji.pictured({ cp: cl.cp, wide: TermGrid.flagged(cl, TermGrid.wide), selected: TermGrid.flagged(cl, TermGrid.emoji), carried: covers(cl.cp) })
 
 	# The colour picture of each cell drawn as one (`pictured`), back to
-	# front with the text: the square of its two cells (Emoji.square) at `k`
-	# device pixels to a logical unit, cut from the atlas's copy for that
-	# size (Emoji.tile), at the dim opacity when the cell is faint. The
-	# cursor's block and the cell's background lie under it, the hollow
-	# cursor over it.
+	# front with the text: the square of its cells (Emoji.square), two for
+	# a wide character and one for a narrow one, at `k` device pixels to a
+	# logical unit, cut from the atlas's copy for that size (Emoji.tile), at
+	# the dim opacity when the cell is faint. The cursor's block and the
+	# cell's background lie under it, the hollow cursor over it.
 	pictures : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 }, F32, (TermGrid.Cell -> Bool) -> List(Marks.Cutout)
 	pictures = |g, a, c, k, pictured|
 		List.join(
@@ -420,7 +424,7 @@ TermView :: [].{
 					if pictured(cl) {
 						match Emoji.index(cl.cp) {
 							Ok(n) => {
-								into = Emoji.square(cell_box(a, c, i % U64.max(1, g.cols), i // U64.max(1, g.cols), 2), k)
+								into = Emoji.square(cell_box(a, c, i % U64.max(1, g.cols), i // U64.max(1, g.cols), if (TermGrid.flagged(cl, TermGrid.wide)) 2 else 1), k)
 								[{ from: Emoji.tile(n, into.w * k), into, faint: TermGrid.flagged(cl, TermGrid.faint) }]
 							}
 							Err(_) => []
@@ -508,7 +512,8 @@ TermView :: [].{
 					Read(_) => Bool.True
 					_ => Bool.False
 				}
-				pictured = |cl| read and pictured_cell(cl)
+				shows = pictured_cell(covers)
+				pictured = |cl| read and shows(cl)
 				Marks.draw!(frame, shapes(g, a, c, covers, pictured))
 				match model.coach.emoji {
 					Read(tex) => Marks.cutouts!(frame, tex, pictures(g, a, c, model.ui_scale * (Window.read_scale!()).x, pictured))
@@ -593,7 +598,7 @@ expect {
 	a = { x: 0.0, y: 0.0, w: 180.0, h: 20.0 }
 	c = { w: 10.0, h: 20.0 }
 	covers = |cp| cp == 0x26A1
-	emo_on = TermView.pictured_cell
+	emo_on = TermView.pictured_cell(covers)
 	emo_off = |_| Bool.False
 	pics = TermView.pictures(g, a, c, 2.0, emo_on)
 	List.map(pics, |p| p.into) == List.map_with_index(emoji, |_, i| { x: 30.0 * U64.to_f32(i), y: 0.0, w: 20.0, h: 20.0 })
@@ -604,21 +609,35 @@ expect {
 		and List.map(TermView.text(g, a, c, covers, emo_off), |p| { x: p.box.x, t: p.item.text }) == [{ x: 0.0, t: "  a  b⚡ c  d  e  f" }]
 }
 
-# A cell one column wide in the terminal's reckoning stays in its one cell
-# as it was, though the atlas holds its code point; a hidden cell, its ink
-# its background, shows no picture; a faint emoji's picture is faint; and
-# a sequence the helper sent as two wide cells, a hand and the skin tone
-# after it, is two pictures, each in its own two cells.
+# A coach's line of one-cell emoji, ❤️ x ☀ y ✔ z ❤ w, as the helper sends
+# it: each emoji one cell, ❤️ flagged for its U+FE0F. ❤️ and the bare ☀,
+# which the data face does not draw, are pictures as wide as their one
+# cell and centred on the line, from the tiny copy; the bare ✔ and ❤, which
+# the face draws through their stand-ins, stay text; and every letter
+# keeps the column it has without the atlas, where ☀ is a hollow box and
+# ❤️ is text. A hidden cell, its ink its background, shows no picture; a
+# faint emoji's picture is faint; and a sequence the helper sent as two
+# wide cells, a hand and the skin tone after it, is two pictures, each in
+# its own two cells.
 expect {
 	cl = |cp, flags| { cp, fg: DefaultFg, bg: DefaultBg, flags }
 	a = { x: 0.0, y: 0.0, w: 100.0, h: 20.0 }
 	c = { w: 10.0, h: 20.0 }
-	narrow = { ..TermGrid.empty, cols: 2, rows: 1, cells: [cl(0x2714, 0), cl('a', 0)] }
+	covers = |cp| cp == 0x2714 or cp == 0x2764
+	line = { ..TermGrid.empty, cols: 8, rows: 1, cells: [cl(0x2764, TermGrid.emoji), cl('x', 0), cl(0x2600, 0), cl('y', 0), cl(0x2714, 0), cl('z', 0), cl(0x2764, 0), cl('w', 0)] }
+	on = TermView.pictured_cell(covers)
+	off = |_| Bool.False
 	hidden = { ..TermGrid.empty, cols: 2, rows: 1, cells: [{ ..cl(0x1F4C1, TermGrid.wide), fg: Palette(1), bg: Palette(1) }, cl(0, TermGrid.spacer)] }
 	faint = { ..TermGrid.empty, cols: 2, rows: 1, cells: [cl(0x1F4C1, TermGrid.wide.bitwise_or(TermGrid.faint)), cl(0, TermGrid.spacer)] }
 	toned = { ..TermGrid.empty, cols: 4, rows: 1, cells: [cl(0x1F44D, TermGrid.wide), cl(0, TermGrid.spacer), cl(0x1F3FD, TermGrid.wide), cl(0, TermGrid.spacer)] }
-	pics = |g| TermView.pictures(g, a, c, 1.0, TermView.pictured_cell)
-	pics(narrow) == [] and List.len(TermView.shapes(narrow, a, c, |_| Bool.False, TermView.pictured_cell)) == 4
+	pics = |g| TermView.pictures(g, a, c, 1.0, on)
+	text = |pred| List.map(TermView.text(line, a, c, covers, pred), |p| { x: p.box.x, t: p.item.text })
+	List.map(pics(line), |p| p.into) == [{ x: 0.0, y: 5.0, w: 10.0, h: 10.0 }, { x: 20.0, y: 5.0, w: 10.0, h: 10.0 }]
+		and List.all(pics(line), |p| p.from.w == 12.0)
+		and TermView.shapes(line, a, c, covers, on) == []
+		and List.len(TermView.shapes(line, a, c, covers, off)) == 4
+		and text(on) == [{ x: 0.0, t: " x y✔z❤w" }]
+		and text(off) == [{ x: 0.0, t: "❤x y✔z❤w" }]
 		and pics(hidden) == []
 		and List.map(pics(faint), |p| p.faint) == [Bool.True]
 		and List.map(pics(toned), |p| p.into.x) == [0.0, 20.0]

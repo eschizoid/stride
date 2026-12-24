@@ -468,6 +468,7 @@ b 'blocks and shades'
 printf '▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉█ ▀▔▐▕ ░▒▓ ▖▗▘▙▚▛▜▝▞▟\n'
 b 'emoji'
 printf '📁 a 🧠 b ⚡ c 🔢 d 📊 e 💰 f\n'
+printf '❤️ g ☀️ h ⛰️ i ⏱️ j 🏋️ k\n'
 ;;
 colours)
 b 'the sixteen ANSI colours, then on their backgrounds'
@@ -521,10 +522,10 @@ shown() {
   done
 }
 shown list 'ls --color' 'notes.txt' 'run.sh*' 'git log --color' 'merge the interval week'
-# each emoji two cells and every letter after it in its column; the grid's
-# text reads a code point by its lowest byte, which for 🔢 (U+1F522) is a
-# quote
-shown glyphs 'box drawing' 'blocks and shades' '.. a .. b .. c ". d .. e .. f'
+# each wide emoji two cells, each one-cell emoji one, and every letter
+# after it in its column; the grid's text reads a code point by its lowest
+# byte, which for 🔢 (U+1F522) is a quote and for ❤ (U+2764) a d
+shown glyphs 'box drawing' 'blocks and shades' '.. a .. b .. c ". d .. e .. f' 'd g . h . i . j . k'
 shown colours 'col15' 'not in the font'
 ok "the shell's output is on the screen the helper holds"
 capture "coach-terminal-colour"

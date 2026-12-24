@@ -54,7 +54,9 @@ Glyphs :: [].{
 	# Mono does not carry, and the character drawn in its place: the closest
 	# one the window draws, by shape first and meaning second. Only the
 	# drawing changes: the terminal, its scrollback and copied text keep the
-	# program's own character. A pick whose reason is not its likeness:
+	# program's own character. In the coach panel a character the program
+	# followed with U+FE0F is its colour picture rather than its stand-in
+	# (Emoji). A pick whose reason is not its likeness:
 	#
 	# - ✻ ✳ ✽ ✢, Claude Code's spinner frames, become * * * +, so the
 	#   spinner still turns through distinct marks beside its native ✶.

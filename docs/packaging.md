@@ -28,9 +28,9 @@ carries:
   the change made to them, `CC-BY-Twemoji.txt`), under exactly `assets/fonts`;
 - the splash's mark, the coach panel's emoji atlas and every icon the window draws, the icons Lucide's rendered to white
   PNGs (`img/splash-mark.png`, `img/emoji.png`, `img/weather/*.png`, `img/icons/*.png`). The atlas is every Twemoji
-  picture of a single code point at two sizes, built by `tools/emoji-atlas.sh` from the Twemoji release its header pins
-  and committed; no build downloads it. It adds its PNG's size to every package and to `~/.stride/img`, and the window
-  reads it only when the coach panel first starts (docs/viz.md, the coach panel);
+  picture of a single code point at three sizes, built by `tools/emoji-atlas.sh` from the Twemoji release its header
+  pins and committed; no build downloads it. It adds its PNG's size to every package and to `~/.stride/img`, and the
+  window reads it only when the coach panel first starts (docs/viz.md, the coach panel);
 - the coaching plugin of the same release under `plugin/` (the bundle's `Contents/Resources/plugin`): the three plugin
   manifests and every file of `skills/stride/`, the coach's instructions, so the coach in the panel reads the skill that
   matches the window and the command;

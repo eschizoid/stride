@@ -11,6 +11,9 @@ EmojiSet :: [].{
 	small : U64
 	small = 24
 
+	tiny : U64
+	tiny = 12
+
 	# the tiles along a row at each level
 	big_cols : U64
 	big_cols = 39
@@ -18,15 +21,21 @@ EmojiSet :: [].{
 	small_cols : U64
 	small_cols = 75
 
-	# the atlas: its size, and the row of pixels the small level starts on
+	tiny_cols : U64
+	tiny_cols = 139
+
+	# the atlas: its size, and the row of pixels each smaller level starts on
 	width : U64
 	width = 1950
 
 	height : U64
-	height = 2370
+	height = 2524
 
 	small_top : U64
 	small_top = 1850
+
+	tiny_top : U64
+	tiny_top = 2370
 
 	code_points : List(U32)
 	code_points = [

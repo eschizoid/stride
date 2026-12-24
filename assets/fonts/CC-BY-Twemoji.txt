@@ -12,7 +12,7 @@ Licensed under the Creative Commons Attribution 4.0 International licence
 follows. They are provided as-is, without warranties.
 
 Changes made: every 72x72 picture of a single code point, the private-use
-ones left out, was scaled to 48 and to 24 pixels square and packed into the
+ones left out, was scaled to 48, 24 and 12 pixels square and packed into the
 one image img/emoji.png by tools/emoji-atlas.sh.
 
 =======================================================================

@@ -110,6 +110,7 @@ pub fn encode(
         const cells = row_cells[y].slice();
         const raws = cells.items(.raw);
         const styles = cells.items(.style);
+        const graphemes = cells.items(.grapheme);
         for (0..cols) |x| {
             const raw = raws[x];
             const style: vt.Style = if (raw.style_id == 0) .{} else styles[x];
@@ -136,6 +137,9 @@ pub fn encode(
             if (style.flags.strikethrough) flags |= Flag.strikethrough;
             if (raw.wide == .wide) flags |= Flag.wide;
             if (raw.wide == .spacer_tail or raw.wide == .spacer_head) flags |= Flag.spacer;
+            // the code points after the cell's first, which libghostty-vt keeps
+            // only for a cell that has them
+            if (raw.content_tag == .codepoint_grapheme and std.mem.indexOfScalar(u21, graphemes[x], 0xFE0F) != null) flags |= Flag.emoji;
 
             std.mem.writeInt(u32, out[at..][0..4], cp, .little);
             fg.put(out[at + 4 .. at + 8]);
@@ -364,12 +368,15 @@ test "a Kitty graphics image leaves the text around it as it was" {
     try std.testing.expectEqualStrings("img:[]......", protocol.rowText(&row, g, 0));
 }
 
-test "an emoji sequence is one code point per cell, so the text after it sits where the cells say" {
-    var f = try Fixture.init(16, 5);
+test "an emoji sequence is one code point per cell, so the text after it sits where the cells say, and U+FE0F after an emoji is flagged" {
+    var f = try Fixture.init(16, 8);
     defer f.deinit();
     // a hand and its skin tone, a family joined by U+200D, a flag, a heart
-    // and U+FE0F, a keycap, each followed by x
-    f.feed("\u{1F44D}\u{1F3FD}x\r\n\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}x\r\n\u{1F1FA}\u{1F1F8}x\r\n\u{2764}\u{FE0F}x\r\n1\u{FE0F}\u{20E3}x");
+    // and U+FE0F, a keycap, a stopwatch with U+FE0F and one without, each
+    // followed by x, and a sun, a mountain and a weight lifter, each with
+    // U+FE0F, one cell each, libghostty-vt keeping the selector after the
+    // first two only
+    f.feed("\u{1F44D}\u{1F3FD}x\r\n\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}x\r\n\u{1F1FA}\u{1F1F8}x\r\n\u{2764}\u{FE0F}x\r\n1\u{FE0F}\u{20E3}x\r\n\u{23F1}\u{FE0F}x\r\n\u{23F1}x\r\n\u{2600}\u{FE0F}\u{26F0}\u{FE0F}\u{1F3CB}\u{FE0F}x");
     const g = try f.grid();
     defer std.testing.allocator.free(g);
     const Want = struct { cp: u32, flags: u8 };
@@ -377,8 +384,11 @@ test "an emoji sequence is one code point per cell, so the text after it sits wh
         &.{ .{ .cp = 0x1F44D, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F3FD, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 'x', .flags = 0 } },
         &.{ .{ .cp = 0x1F468, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F469, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F467, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 'x', .flags = 0 } },
         &.{ .{ .cp = 0x1F1FA, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F1F8, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 'x', .flags = 0 } },
-        &.{ .{ .cp = 0x2764, .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
+        &.{ .{ .cp = 0x2764, .flags = Flag.emoji }, .{ .cp = 'x', .flags = 0 } },
         &.{ .{ .cp = '1', .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
+        &.{ .{ .cp = 0x23F1, .flags = Flag.emoji }, .{ .cp = 'x', .flags = 0 } },
+        &.{ .{ .cp = 0x23F1, .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
+        &.{ .{ .cp = 0x2600, .flags = Flag.emoji }, .{ .cp = 0x26F0, .flags = Flag.emoji }, .{ .cp = 0x1F3CB, .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
     };
     for (rows, 0..) |want, y| {
         for (want, 0..) |w, x| {

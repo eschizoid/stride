@@ -85,6 +85,10 @@ TermGrid :: [].{
 	faint = 32
 	strike : U8
 	strike = 64
+	# the program followed the cell's character with U+FE0F, asking for its
+	# emoji presentation (Emoji)
+	emoji : U8
+	emoji = 128
 
 	flagged : Cell, U8 -> Bool
 	flagged = |c, bit| c.flags.bitwise_and(bit) != 0
