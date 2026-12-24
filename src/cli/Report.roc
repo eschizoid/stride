@@ -393,8 +393,10 @@ Report :: [].{
 	# or on less than a rating says (Scoring.rating_wanted_sql), and neither
 	# rated, in stride or in Strava, nor declined (`stride rate <id>
 	# none`). Only today's, since an effort is told truly on the day it was
-	# felt. A session whose streams have not arrived is left out, since they
-	# may score it.
+	# felt. A session waits until its streams and its detail have been read:
+	# the streams may score it, and the detail holds the rating the athlete
+	# may have given in Strava, which an answer here would override. A sync
+	# stopped by the read limit can hold the one without the other.
 	ask_effort! : Str, I64 => Try(List({ id : I64, name : Str, sport : Str, moving_time : I64 }), _)
 	ask_effort! = |path, today|
 		Sql.query_many!({
@@ -403,6 +405,7 @@ Report :: [].{
 				\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE substr(a.start_local, 1, 10) = :today AND COALESCE(a.moving_time, 0) > 0 AND ${Scoring.rating_wanted_sql("m")}
 				\\  AND EXISTS (SELECT 1 FROM streams s WHERE s.activity_id = a.id)
+				\\  AND EXISTS (SELECT 1 FROM activity_details d WHERE d.activity_id = a.id)
 				\\  AND NOT EXISTS (SELECT 1 FROM session_ratings r WHERE r.activity_id = a.id)
 				\\  AND NOT EXISTS (SELECT 1 FROM rating_declined d WHERE d.activity_id = a.id)
 				\\ORDER BY a.start_local, a.id

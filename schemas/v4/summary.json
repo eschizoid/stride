@@ -1659,7 +1659,7 @@
     },
     "ask_effort": {
       "type": "array",
-      "description": "The sessions of today to ask the athlete about: analyzed, with no load or one a rating would better (the median fill, or the heart rate of a strength session), not rated in stride or in Strava, and not declined with `stride rate <id> none`. A session leaves the list when its day ends, so an older one is never asked about.",
+      "description": "The sessions of today to ask the athlete about: analyzed, with no load or one a rating would replace (the median fill, relative effort, or the heart rate of a strength session), its streams and its Strava detail read, not rated in stride or in Strava, and not declined with `stride rate <id> none`. A session leaves the list when its day ends, so an older one is never asked about.",
       "items": {
         "type": "object",
         "additionalKeys": false,

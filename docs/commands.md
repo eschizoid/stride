@@ -148,10 +148,10 @@ With Strava's "use perceived exertion" choice on, the Strava rating outranks hea
 keep their place.
 
 An effort is told truly on its own day, so stride asks about today's sessions alone. `stride summary` names each one it
-cannot score, or scores on less than a rating says (your usual load for the sport, or a strength session's heart rate),
-and asks how hard it was; the coach reads the same list (`ask_effort`) and asks in conversation. `none` leaves the
-session unrated and is remembered, so nobody asks about it again; it scores nothing, keeps a rating the session has, and
-a rating given later still counts. A session leaves the list when the day ends.
+cannot score, or scores on less than a rating says (your usual load for the sport, Strava's relative effort, or a
+strength session's heart rate), and asks how hard it was; the coach reads the same list (`ask_effort`) and asks in
+conversation. `none` leaves the session unrated and is remembered, so nobody asks about it again; it scores nothing,
+keeps a rating the session has, and a rating given later still counts. A session leaves the list when the day ends.
 
 ### `stride mark <activity_id> <kind> [--apply-zones]`
 
