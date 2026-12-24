@@ -1167,7 +1167,7 @@ Analyze :: [].{
 		# recording bridges (Curves.held_bound), and a pace best on a sparse
 		# recording is read between samples within the same bound.
 		rec_time = Streams.recorded(streams.time)
-		rec_bound = Curves.recording_bound(rec_time)
+		rec_bound = Series.recording_bound(rec_time)
 		held_bound = Curves.held_bound(rec, rec_time)
 		# held pairs: NP wants values, the bests need real seconds to reject pause-spanning windows
 		watts_1s_pairs = Series.resample_1s_pairs_within(watts_pairs, Hold, held_bound)
@@ -1446,7 +1446,7 @@ Analyze :: [].{
 		# were read between samples and whether it is too sparse for one
 		# (Curves.sparse_recording, Curves.too_sparse); NULL with fewer than
 		# two samples
-		spacing_binding = if (List.len(rec_time) >= 2) Integer(Curves.median_spacing(rec_time)) else Null
+		spacing_binding = if (List.len(rec_time) >= 2) Integer(Series.median_spacing(rec_time)) else Null
 		# A swim whose heart rate shows a hard effort by ADR 0024's rule
 		# (Thresholds.swim_hard) stores its fastest 400 m effort and its fastest
 		# 200 m effort, the efforts its sport type's CSS is derived from
@@ -1518,14 +1518,16 @@ Analyze :: [].{
 		# connection: a failure leaves the activity's previous segments and metrics
 		# row untouched for the next analyze to redo, and a full rescore pays one
 		# connection and one commit per activity rather than one per statement.
+		# A recording too sparse to bridge has no blocks (Curves.places_blocks).
+		blocks_placed = Curves.places_blocks(rec, rec_time)
 		detected =
 			if work.run_walk {
 				Detected("pace", WorkRest.segments(work))
-			} else if !(List.is_empty(watts_1s_pairs)) {
+			} else if !(List.is_empty(watts_1s_pairs)) and blocks_placed {
 				Detected("power", Intervals.detect_segments(watts_1s_pairs, Intervals.detect_power_params))
 			} else if by_laps {
 				Detected("pace", Intervals.lap_segments(laps))
-			} else if Sports.pace_routed(row.sport) and !(List.is_empty(gas_1s_pairs)) {
+			} else if Sports.pace_routed(row.sport) and !(List.is_empty(gas_1s_pairs)) and blocks_placed {
 				Detected("pace", Intervals.detect_segments(Pace.pace_detect_1s(pace_triple.time, pace_triple.dist, pace_triple.alt, rec), Intervals.detect_pace_params))
 			} else {
 				NoSegments
@@ -2299,5 +2301,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 69
+	metrics_rev = 70
 }

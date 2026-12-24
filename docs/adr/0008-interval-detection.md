@@ -158,3 +158,11 @@ at lights, and a run with one short walk break, are still detected. The detector
 minute's running is shorter than the pace hold, and depending on the GPS noise it read a 10 x 1 min run/walk between a
 walking warm-up and cool-down as no work, one block at the average of the running and the walking speed, or two.
 `metrics_rev` 54 rescores history under it.
+
+## Update, 2026-12-24: a sparse recording's blocks lie where they were run (#1189)
+
+The detector counts samples of a 1 Hz series and reads each one's clock second afterwards, so a series missing most of
+its steps places its edges wrong. A sampled pace stream now bridges its recording's own bound (ADR 0003's update of the
+same day), so a recording of a point every ten or twenty seconds gives the detector its whole session. A recording whose
+samples lie more than 30 s apart is not detected at all, on pace or on power. `metrics_rev` 70 rescores history under
+it.

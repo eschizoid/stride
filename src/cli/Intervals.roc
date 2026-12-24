@@ -744,6 +744,38 @@ gps_work = |run| {
 	List.keep_if(Intervals.detect_segments(pairs, Intervals.detect_pace_params), |s| s.kind == Work)
 }
 
+# a session of `legs`, one after another, recorded by a phone or a watch
+# that saves power, a point every one to twenty seconds, the recording
+# paused for `paused` seconds once its clock passes `at`
+uneven_run : List({ secs : F64, v : F64 }), F64, F64 -> { time : List(F64), dist : List(F64) }
+uneven_run = |legs, at, paused| {
+	total = List.fold(legs, 0.0, |acc, l| acc + l.secs)
+	steps = List.join(List.repeat([17.0, 12.0, 8.0, 4.0, 12.0, 20.0, 15.0, 11.0, 18.0, 1.0, 9.0, 18.0, 13.0, 8.0, 4.0, 12.0, 8.0, 16.0, 1.0, 20.0], 20))
+	moving = List.keep_if(List.fold(steps, [0.0], |acc, dt| List.append(acc, Metrics.last_or_zero(acc) + dt)), |t| t <= total)
+	covered = |t| (List.fold(legs, { d: 0.0, from: 0.0 }, |acc, l| { d: acc.d + l.v * (t - acc.from).max(0.0).min(l.secs), from: acc.from + l.secs })).d
+	{ time: List.map(moving, |t| if (t > at) t + paused else t), dist: List.map(moving, covered) }
+}
+
+# A beginner's run on such a recording, 30 minutes at 2.5 m/s between two
+# five-minute walks, holds one work block where it was run and at the pace
+# it was run, within a step or two of either end. Ten minutes paused inside
+# it are bridged as they are on a watch that records every second: the
+# block ends that much later and lasts no more than the longest gap
+# credited as training time.
+expect {
+	legs = [{ secs: 300.0, v: 1.3 }, { secs: 1800.0, v: 2.5 }, { secs: 300.0, v: 1.3 }]
+	near = |a, b, by| (a - b).abs() <= by
+	whole = match gps_work(uneven_run(legs, 0.0, 0.0)) {
+		[w] => near(w.start_s, 300, 40) and near(w.end_s, 2100, 40) and near(w.dur_s, 1800, 60) and (w.avg_signal - 2.5).abs() < 0.05
+		_ => False
+	}
+	paused = match gps_work(uneven_run(legs, 1200.0, 600.0)) {
+		[w] => near(w.start_s, 300, 40) and near(w.end_s, 2700, 40) and near(w.dur_s, 1800, 60) and (w.avg_signal - 2.5).abs() < 0.05
+		_ => False
+	}
+	whole and paused
+}
+
 # A steady run recorded by GPS, easy or brisk, stops and all, holds no
 # work on any sample spacing.
 expect {

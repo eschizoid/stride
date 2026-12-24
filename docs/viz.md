@@ -887,16 +887,16 @@ each second as the mean speed over a window of ten of the stream's own distance 
 minute on a watch, ten seconds on an erg, whose distance moves every second, and never under 5 or over 60 seconds. The
 line alone is smoothed; the splits and every number read the stream itself. The axis spans the line's own paces: of the
 samples moving faster than a third of the median speed, from the 2nd to the 98th percentile of speed, widened a little
-at each end. What counts as a pause follows the recording (`Series.recorded_gap`): a step between samples longer than 10
-seconds, or, where a phone or a watch saving power records every ten or twenty seconds, longer than three times its
-usual step, never past 30 seconds. The heart rate beside the pace breaks by the same rule. A pause, a stop and a pace
-outside that range are not drawn: the line breaks there rather than running along the plot's edge. The detector's blocks
-shade behind whichever channel draws, and the ghost's same-kind rule compares channels, so a pace session ghosts only
-against pace. A pace session also carries its SPLITS panel on the right — the same `core.Series` rows the CLI's activity
-screen prints, segmented at the athlete's split length (km or mile) with each row's pace in their units; long runs cap
-at what fits and say how many rows they hold back. The plot narrows to leave the column clear, and a line wider than the
-column is cut to it with three dots; the session's name is cut the same way to the room right of the heading, and the
-rows under it to the panel's width.
+at each end. What counts as a pause follows the recording, by the bound the engine reads it by
+(`Series.recording_bound`): a step between samples longer than 10 seconds, or, where a phone or a watch saving power
+records every ten or twenty seconds, longer than twice its usual step, never past 30 seconds. The heart rate beside the
+pace breaks by the same rule. A pause, a stop and a pace outside that range are not drawn: the line breaks there rather
+than running along the plot's edge. The detector's blocks shade behind whichever channel draws, and the ghost's
+same-kind rule compares channels, so a pace session ghosts only against pace. A pace session also carries its SPLITS
+panel on the right — the same `core.Series` rows the CLI's activity screen prints, segmented at the athlete's split
+length (km or mile) with each row's pace in their units; long runs cap at what fits and say how many rows they hold
+back. The plot narrows to leave the column clear, and a line wider than the column is cut to it with three dots; the
+session's name is cut the same way to the room right of the heading, and the rows under it to the panel's width.
 
 A swim whose rests analyze read from its laps (the `rests_from` it stored, never a reading of its own) is drawn from its
 laps instead: every second of an interval at that lap's pace, and every rest a gap. Each repeat is a short bar at its

@@ -660,7 +660,8 @@ changed. A recording's samples are bridged up to twice its median interval, at l
 30 s the engine credits as training time anywhere; a swim's per-length stream keeps its 120 s bound. Twice the median is
 a labelled best approximation: no device documentation states how far apart Smart recording's samples fall. A longer gap
 is a pause, neither working nor resting. A session whose median interval is longer than its bound is not read, and says
-it is too sparse. The bests, thresholds and load still read the stream at the 10 s fill bound.
+it is too sparse. The bests, and the speed that scores a session, read by the same bound (ADR 0024's update of
+2026-12-12 and this record's of 2026-12-24).
 
 The beginner fake athlete's runs follow Couch to 5K recorded in Smart mode, and her build fails unless each run's
 working seconds are those it was built with and the share of her runs spent running grows by more than 30 points from
@@ -694,7 +695,7 @@ value), and tells them apart by GPS: an indoor swim shows a laps view and no map
 where the pool length reads it: a swim whose stored route holds positions is an open-water swim (`Pace.recorded`,
 `Sampled`), and every other swim, one whose route is not stored yet included, is read as a pool swim (`Lengths`). A pool
 swim's stream steps by a length and keeps the length, turn and break bounds above. An open-water swim's stream is a
-wrist GPS's sampled distance, which is how a run's is recorded, so it takes the run's fill bound, its 30 s break and its
+wrist GPS's sampled distance, which is how a run's is recorded, so it takes a run's bound, its 30 s break and its
 reading between samples on a sparse recording, and its held signals bridge its recording's bound.
 
 Two sampled streams hold stretches without distance gained that are longer than the 10 s fill bound and are not stops.
@@ -1068,3 +1069,24 @@ pace averaged 3.753 m/s and their summed load 14,330, and interval detection fou
 over 30 m, the bests average 3.563 m/s (1.3% over), the threshold 3.217 m/s, the load 17,760, and every block is found.
 Its walks, hikes, trail, virtual and ski sessions, which carry no altitude, keep every number. `metrics_rev` 69 rescores
 history.
+
+## Update, 2026-12-24: a session's speed bridges what its recording's rate explains (#1189)
+
+The series that scores a session by its speed, and that interval detection, heart-rate drift, the pace split and the
+bests after an hour's running read, bridged steps between samples up to the 1 Hz fill bound of 10 s whatever the
+recording's rate. A phone or a watch that saves power records a point every ten or twenty seconds, so on such a
+recording the series held the short steps alone, and a reader that places a block by counting its seconds placed it by
+the seconds that were left. The series now bridges the recording's own bound, twice its median interval between 10 and
+30 s, which its watts, heart rate, bests and working stretches were already read by. The rule has one definition,
+`Series.recording_bound` in `src/core/`, and the window's trace line reads it too. A pool swim's stream keeps its 120 s
+bound. A recording whose samples lie more than 30 s apart holds too few bridged steps to place a block in, so none is
+detected (`Curves.places_blocks`).
+
+A recording of a sample every five seconds or less keeps the 10 s bound, so every number it stores is the same. Measured
+on the `beginner` fake athlete, whose 42 runs are recorded every 1 to 20 s: her 18 runs without walks, five minutes
+walked either side of the running, had no work block on 17 and a misplaced one on the other (from 1 s for 1,563 s at
+2.26 m/s, on a run from 300 s for 1,800 s at 2.48 m/s); each now holds one that starts within 2 s of the running, lasts
+within 1 s of it and reads its speed. Their drift, which wandered between -5.2% and 6.2%, reads 0.9% to 2.0%. Her loads,
+scored on heart rate, are the same. Her build fails unless each such run's block lies where it was run
+(`beginner_check`), and the expect headed `A beginner's run on such a recording` in `src/cli/Intervals.roc` holds the
+rule. `metrics_rev` 70 rescores history.

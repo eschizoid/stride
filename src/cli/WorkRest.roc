@@ -254,12 +254,12 @@ WorkRest :: [].{
 	}
 
 	# a recording's median sample interval and the gap it bridges
-	# (Curves.median_spacing, Curves.recording_bound)
+	# (core Series)
 	median_spacing : List(F64) -> I64
-	median_spacing = Curves.median_spacing
+	median_spacing = Series.median_spacing
 
 	recording_bound : List(F64) -> I64
-	recording_bound = Curves.recording_bound
+	recording_bound = Series.recording_bound
 
 	bound_of : Basis, List(F64) -> I64
 	bound_of = |b, time|

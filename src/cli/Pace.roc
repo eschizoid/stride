@@ -348,16 +348,19 @@ Pace :: [].{
 	# steps by a length's duration: half a minute for 25 m, and 120 s covers
 	# a 50 m length at 4:00/100m. Every interval of such a stream is longer
 	# than the 1 Hz bound, and under it a pool swim would carry no speed at
-	# all. A sampled stream records about once a second, where an interval
-	# past the 1 Hz bound is a dropout or a pause.
+	# all. A sampled stream bridges what its own rate explains
+	# (Series.recording_bound), the bound its watts, heart rate and bests are
+	# read by: 10 s on a watch that records every second, where a longer
+	# interval is a dropout or a pause, and more on a phone or a watch that
+	# saves power, whose long steps are most of the session.
 	swim_length_gap_s : I64
 	swim_length_gap_s = 120
 
-	pace_fill_gap : Recorded -> I64
-	pace_fill_gap = |rec|
+	pace_fill_gap : Recorded, List(F64) -> I64
+	pace_fill_gap = |rec, time|
 		match rec {
 			Lengths => swim_length_gap_s
-			Sampled(_) => Metrics.max_fill_gap
+			Sampled(_) => Series.recording_bound(time)
 		}
 
 	# The longest span without distance gained that a pool swim's
@@ -407,7 +410,7 @@ Pace :: [].{
 	pace_speed_1s : List(F64), List(F64), List(F64), Recorded -> List({ t : I64, v : F64 })
 	pace_speed_1s = |time, dist, alt, rec| {
 		still = collapse_still(time, dist, alt, pace_still(rec))
-		graded_speed_1s_within(still.time, still.dist, still.alt, pace_fill_gap(rec))
+		graded_speed_1s_within(still.time, still.dist, still.alt, pace_fill_gap(rec, time))
 	}
 
 	# How a stretch without distance gained is read, from the sample that
@@ -422,10 +425,9 @@ Pace :: [].{
 	# wall is a stretch without distance gained too, and bridging it would
 	# sell a set of fast lengths as one sustained swim at the set's average
 	# speed. A run's, a ride's and a row's is a GPS step not yet taken, up
-	# to the fill bound past which the resampler stops bridging: at their
-	# pace a step is crossed well inside it. Two sampled streams hold
-	# stretches past that bound that are not stops, and read them by what
-	# their end gains: an open-water swim's (`Covered`), whose fix is lost
+	# to the 1 Hz fill bound: at their pace a step is crossed well inside
+	# it. Two sampled streams hold stretches past that bound that are not
+	# stops, and read them by what their end gains: an open-water swim's (`Covered`), whose fix is lost
 	# whenever the watch is under water and whose distance then jumps on by
 	# what was swum, and a walk's or a hike's (`Climbed`), where one step of
 	# the GPS distance takes longer the slower the walk and the steeper the
@@ -598,7 +600,7 @@ Pace :: [].{
 	# The samples of a stream with each stretch without distance gained
 	# bridged as `rule` reads it. Under `Within` a stretch no longer than
 	# the bound is motion, and keeps only its first sample, so the
-	# resampler, given the same bound, spreads its closing step over it; a
+	# resampler, given that bound or more, spreads its closing step over it; a
 	# longer one is a stop and keeps every sample as it is. Under `Covered`
 	# and `Climbed` a stretch may be longer than the fill bound the series
 	# is resampled with, so its samples are kept, at the distance and
@@ -868,20 +870,23 @@ expect {
 
 # A pool swim, and a swim whose route is not stored yet, take the length and
 # turn bounds; an open-water swim, whose route holds positions, is sampled as
-# a run is, with the run's fill bound and 30 s break. Its stretches without
-# distance gained, and a walk's and a hike's, are read by what their end
-# gains; a run's, a ride's and a row's stay within the fill bound.
+# a run is, bridging what its recording's rate explains, with the run's 30 s
+# break. Its stretches without distance gained, and a walk's and a hike's,
+# are read by what their end gains; a run's, a ride's and a row's stay
+# within the 1 Hz fill bound.
 expect {
 	pool = Pace.recorded("Swim", NoPositions)
 	open = Pace.recorded("Swim", Positions)
 	walk = Pace.recorded("Walk", Positions)
+	seconds = [0.0, 1.0, 2.0, 3.0]
 	pool == Lengths
 		and Pace.recorded("Swim", NotStored) == Lengths
 		and Pace.recorded("OpenWaterSwim", NoPositions) == Lengths
 		and open == Sampled("Swim")
 		and Pace.recorded("Run", NoPositions) == Sampled("Run")
-		and Pace.pace_fill_gap(pool) == 120
-		and Pace.pace_fill_gap(open) == Metrics.max_fill_gap
+		and Pace.pace_fill_gap(pool, seconds) == 120
+		and Pace.pace_fill_gap(open, seconds) == Metrics.max_fill_gap
+		and Pace.pace_fill_gap(open, [0.0, 12.0, 24.0, 40.0]) == 24
 		and Pace.pace_break_s(pool) == 6
 		and Pace.pace_break_s(open) == Metrics.max_sample_gap_s
 		and Pace.pace_still(pool) == Within(5)

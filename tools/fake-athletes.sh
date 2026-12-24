@@ -240,12 +240,14 @@ port="${FAKE_MOCK_PORT:-0}"
 # over its window or less than one 20 s interval more, beside a spacing of
 # 6 to 20 s, its 20 minutes judged by the heart rate held across its
 # samples, and a run without walks holds its 20 minutes within 0.05 m/s of
-# its running speed. And the runs of her last four weeks ran a larger
-# share of their time than those of her first four by more than 30
-# points, the progress Couch to 5K builds. Her rows, which her watch
-# records with heart rate alone, are read by nothing and store the
-# reason, no signal. Prints one line per difference, nothing when all
-# agree.
+# its running speed. Such a run also holds one work segment, at that speed
+# within 0.05 m/s, starting and lasting within 40 s, two of its longest
+# steps, of the running it was built with, five minutes in. And the runs
+# of her last four weeks ran a larger share of their time than those of
+# her first four by more than 30 points, the progress Couch to 5K builds.
+# Her rows, which her watch records with heart rate alone, are read by
+# nothing and store the reason, no signal. Prints one line per difference,
+# nothing when all agree.
 beginner_check() {
   cat <<'EOF6'
 WITH z3 AS (SELECT CAST(value AS INTEGER) AS v FROM h.config WHERE key = 'hr_z3_max'),
@@ -273,6 +275,10 @@ WHERE m.best_300s_speed IS NULL OR m.best_600s_speed IS NULL OR m.best_20min_spe
    OR COALESCE(m.best_300s_span_s, 0) NOT BETWEEN 300 AND 319 OR COALESCE(m.best_600s_span_s, 0) NOT BETWEEN 600 AND 619 OR COALESCE(m.best_20min_span_s, 0) NOT BETWEEN 1200 AND 1219
    OR COALESCE(m.best_spacing_s, 0) NOT BETWEEN 6 AND 20 OR m.best_20min_z4_s IS NULL
    OR (b.wk = 0 AND ABS(m.best_20min_speed - b.rv) > 0.05)
+UNION ALL
+SELECT 'run ' || b.id || ': work ' || COALESCE((SELECT group_concat(g.start_s || ' s for ' || g.dur_s || ' s at ' || printf('%.2f', g.avg_signal), ', ') FROM h.activity_segments g WHERE g.activity_id = b.id + (SELECT v FROM id_base) AND g.kind = 'work'), 'in no segment') || ', not 300 s for ' || (b.n * b.r) || ' s at ' || printf('%.2f', b.rv)
+FROM brun b
+WHERE b.wk = 0 AND (SELECT COUNT(*) = 1 AND MAX(ABS(g.start_s - 300)) <= 40 AND MAX(ABS(g.dur_s - b.n * b.r)) <= 40 AND MAX(ABS(g.avg_signal - b.rv)) <= 0.05 FROM h.activity_segments g WHERE g.activity_id = b.id + (SELECT v FROM id_base) AND g.kind = 'work') IS NOT 1
 UNION ALL
 SELECT 'runs of her last four weeks ran ' || printf('%.0f', late) || '% of their time, her first four ' || printf('%.0f', early) || '%'
 FROM (SELECT AVG(CASE WHEN b.w >= 17 THEN 100.0 * m.work_s / (m.work_s + m.rest_s) END) AS late, AVG(CASE WHEN b.w <= 3 THEN 100.0 * m.work_s / (m.work_s + m.rest_s) END) AS early

@@ -200,7 +200,7 @@ DbTrace :: [].{
 	# The pace channel's samples: (time, distance) pairs read together,
 	# differenced to per-second SPEED by the same core.Series discipline the
 	# engine scores with (a step too long for the recording's own rate,
-	# core Series.recorded_gap, is a pause and emits nothing), then drawn
+	# core Series.recording_bound, is a pause and emits nothing), then drawn
 	# as pace_line says. One json_each per query,
 	# zipped in Roc - the single-table shape load_trace! runs, so the pace
 	# channel puts no query shape of its own through the platform.
@@ -245,9 +245,13 @@ DbTrace :: [].{
 		}
 	}
 
+	# the longest step between two of its samples a session's lines join
+	joined_gap : List({ t : I64, v : F64 }) -> I64
+	joined_gap = |pairs| Series.recording_bound(List.map(pairs, |p| (p.t).to_f64()))
+
 	# the pace line of a session drawn from its distance stream
 	stream_line : List({ t : I64, v : F64 }), U64 -> List(F32)
-	stream_line = |pairs, cap| pace_line(Series.speed_1s_within(pairs, Series.recorded_gap(pairs)), pace_window(pairs), cap)
+	stream_line = |pairs, cap| pace_line(Series.speed_1s_within(pairs, joined_gap(pairs)), pace_window(pairs), cap)
 
 	# A phone that records a point every one to twenty seconds draws a run
 	# at one pace as one line at that pace, its heart rate beside it whole
@@ -358,10 +362,11 @@ DbTrace :: [].{
 
 	# heart rate as a pace trace's time base draws it: one entry per second
 	# from the first, a beat held across a step the recording's own rate
-	# explains (core Series.recorded_gap) and a pause left out, then cut into at most `cap` runs as pace_line
-	# cuts the pace, each the mean of its beats
+	# explains (core Series.recording_bound) and a pause left out, then cut
+	# into at most `cap` runs as pace_line cuts the pace, each the mean of
+	# its beats
 	hr_line : List({ t : I64, v : F64 }), U64 -> List(F32)
-	hr_line = |pairs, cap| bucket_moving(pace_seconds(Series.resample_1s_pairs_within(pairs, Hold, Series.recorded_gap(pairs))), cap)
+	hr_line = |pairs, cap| bucket_moving(pace_seconds(Series.resample_1s_pairs_within(pairs, Hold, joined_gap(pairs))), cap)
 
 	# beats every two seconds hold through the second between them, so a
 	# five-minute stream keeps its level at every point of a line cut to
@@ -392,7 +397,7 @@ DbTrace :: [].{
 	# distance moves, counted over its moving stretches
 	pace_window : List({ t : I64, v : F64 }) -> I64
 	pace_window = |pairs| {
-		joined = Series.recorded_gap(pairs)
+		joined = joined_gap(pairs)
 		steps = List.keep_if(List.map2(pairs, List.drop_first(pairs, 1), |a, b| { dt: b.t - a.t, dd: b.v - a.v }), |st| st.dt >= 1 and st.dt <= joined)
 		span = List.fold(steps, 0, |acc, st| acc + st.dt)
 		moves = U64.to_i64_wrap(List.count_if(steps, |st| st.dd > 0.0))
