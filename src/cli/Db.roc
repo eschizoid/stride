@@ -121,6 +121,35 @@ Db :: [].{
 
 		}
 
+	# Whether a Strava account is connected: a refresh token is stored, so a
+	# sync can fetch what the activities still lack. A home filled by
+	# `stride import` alone has none, and no stream, route or lap will ever
+	# arrive for its sessions.
+	strava_connected! : Str => Try(Bool, _)
+	strava_connected! = |path|
+		match config_opt!(path, "strava_refresh_token")? {
+			Found(v) => Ok(Str.trim(v) != "")
+			NotFound => Ok(Bool.False)
+		}
+
+	# Whether the stored activities came from an export alone: some are
+	# stored and no Strava account is connected, as after `stride init` and
+	# `stride import`. A fresh home before setup holds none, and bare
+	# `stride setup` is still its next step.
+	export_only! : Str => Try(Bool, _)
+	export_only! = |path|
+		if strava_connected!(path)? {
+			Ok(Bool.False)
+		} else {
+			n = Sql.query!({
+				path: Path.utf8(path),
+				query: "SELECT COUNT(*) AS n FROM (SELECT 1 FROM activities LIMIT 1)",
+				bindings: [],
+				row: Sql.i64("n"),
+			})?
+			Ok(n > 0)
+		}
+
 	# The last sync on record as UTC ISO-8601: the epoch `sync` writes once its
 	# activity list is complete. "" when sync has never run, which is itself the
 	# answer on a fresh install. A negative stamp is "" rather than formatted:
@@ -724,7 +753,7 @@ Db :: [].{
 				best_400_s = Sql.f64("b400")(cols)(stmt)?
 				best_200_s = Sql.f64("b200")(cols)(stmt)?
 				too_sparse = Sql.i64("sparse_n")(cols)(stmt)?
-				Ok({ sessions, signal_sessions, long_signal, awaiting, bests, judged, hard, max_z4_s, best: best_v, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, pair_400_s: pair.t400, pair_200_s: pair.t200, pair_same_session: pair.same_session, too_sparse, best_span_s, quartile_best: contrast.quartile, contrast_best: contrast.fastest, other_place })
+				Ok({ sessions, signal_sessions, long_signal, awaiting, exported: 0, bests, judged, hard, max_z4_s, best: best_v, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, pair_400_s: pair.t400, pair_200_s: pair.t200, pair_same_session: pair.same_session, too_sparse, best_span_s, quartile_best: contrast.quartile, contrast_best: contrast.fastest, other_place })
 			},
 		})
 	}

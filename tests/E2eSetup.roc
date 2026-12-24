@@ -508,7 +508,10 @@ E2eSetup :: [].{
 	# 200W stream). Runs after seed+analyze so a derived FTP exists. ──────────────────────
 	# ── the first run: every message a new athlete meets before setup has run
 	# points to `stride setup`. Each state lives in a throwaway HOME: no database
-	# at all, a database with nothing in it, and one holding a single ride. No
+	# at all, a database with nothing in it, and one holding a single ride. A
+	# ride stored with no Strava account connected is what `stride import`
+	# leaves, so there the zones remedy names the one heart rate setup takes
+	# at any step rather than bare setup, whose first steps are Strava's. No
 	# Strava client credential is in the environment, and the API base is a port
 	# nothing listens on, so no check can reach the network.
 	b_first_run! : Ctx => Try({}, _)
@@ -530,10 +533,11 @@ E2eSetup :: [].{
 			sync = sh!("${run(home, "sync")} 2>/dev/null")
 			check!("${label}: sync before Strava is connected points to `stride setup`", Str.contains(sync, "run `stride setup`") and !(Str.contains(sync, "`stride auth`")))?
 			check!("${label}: ...and keeps the code not_authenticated", Str.contains(sh!("${run(home, "sync --json")} 2>/dev/null"), "\"code\":\"not_authenticated\""))?
+			zones_said = if (label == "one ride") "Give one heart rate" else "Run `stride setup`"
 			summary = sh!("${run(home, "summary")} 2>/dev/null")
-			check!("${label}: summary with no zones points to `stride setup`, offering no example value", Str.contains(summary, "Run `stride setup`") and no_example_value(summary))?
+			check!("${label}: summary with no zones points to `stride setup`, offering no example value", Str.contains(summary, zones_said) and no_example_value(summary))?
 			plan = sh!("${run(home, "plan")} 2>/dev/null")
-			check!("${label}: plan with no zones says the same", Str.contains(plan, "Run `stride setup`") and no_example_value(plan))?
+			check!("${label}: plan with no zones says the same", Str.contains(plan, zones_said) and no_example_value(plan))?
 			said = sh!("${run(home, "setup")} </dev/null 2>&1")
 			rc = exit_status!("${run(home, "setup")} </dev/null >/dev/null 2>&1")
 			check!("${label}: setup with no terminal exits non-zero (${rc}) and says how to run it", rc != "0" and Str.contains(said, "Run it in a terminal window") and Str.contains(said, "`stride setup --json`") and !(Str.contains(said, "`stride auth`")))?

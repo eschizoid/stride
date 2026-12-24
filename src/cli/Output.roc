@@ -3,6 +3,7 @@ import pf.Stderr
 import pf.Env
 import pf.OsStr
 import RenderSync
+import Config
 
 Output :: [].{
 	# ── exit status (#163) ───────────────────────────────────────────────
@@ -45,9 +46,26 @@ Output :: [].{
 		\\
 		\\(zone 5 is everything above the fourth bound; FTP is derived from your power history, never set)
 
+	# The same remedy on a home an export alone filled, where setup's first
+	# steps are Strava's and only the one heart rate works
+	# (Config.zones_remedy_export), the maximum first.
+	zone_config_help_export =
+		\\heart-rate zones are not set yet. Give one heart rate and all four zone
+		\\bounds follow from it:
+		\\
+		\\    stride setup max_hr=<bpm>         your maximum heart rate
+		\\    stride setup threshold_hr=<bpm>   your average over an all-out 30 to 60 minute effort
+		\\
+		\\(zone 5 is everything above the fourth bound; FTP is derived from your power history, never set)
+
 	# the same remedy on one line, for the machine envelope and doctor's payload
 	zones_unset_msg : Str
 	zones_unset_msg = "hr zone bounds are not set — run `stride setup`, which proposes them from the activities' heart rates, or give one heart rate and all four bounds follow: `stride setup threshold_hr=<bpm>` (the average over an all-out 30 to 60 minute effort) or `stride setup max_hr=<bpm>` (z5 is everything above hr_z4_max; FTP is derived from power history, never configured)"
+
+	# the one-line remedy: bare setup where it proposes the zones (`by_setup`),
+	# else the one heart rate
+	zones_unset_for : Bool -> Str
+	zones_unset_for = |by_setup| if (by_setup) zones_unset_msg else "hr zone bounds are not set — ${Config.zones_remedy_export} (z5 is everything above hr_z4_max; FTP is derived from power history, never configured)"
 
 	# ── machine interface (JSON output for LLM/tool consumption) ────────
 	# Missing-value contract (#156, ADR 0009): literal JSON null is NOT expressible —
@@ -374,13 +392,15 @@ Output :: [].{
 		Err(Exit(error_status))
 	}
 
-	# unconfigured HR zones: JSON error for tools, the setup help for humans
-	missing_config! : {} => Try({}, _)
-	missing_config! = |{}| {
+	# unconfigured HR zones: JSON error for tools, the setup help for humans,
+	# each worded for whether bare setup proposes the zones (`by_setup`: false
+	# on a home an export alone filled, Db.export_only!)
+	missing_config! : Bool => Try({}, _)
+	missing_config! = |by_setup| {
 		(if (json_mode!({}))
-			emit_err!("missing_config", zones_unset_msg)
+			emit_err!("missing_config", zones_unset_for(by_setup))
 		else
-			Stdout.line!(zone_config_help))?
+			Stdout.line!(if (by_setup) zone_config_help else zone_config_help_export))?
 		Err(Exit(error_status))
 	}
 }
@@ -402,4 +422,18 @@ expect {
 expect {
 	Output.refused_msg("ReadOnly", "attempt to write a readonly database", "") == "the database refused this operation (ReadOnly): attempt to write a readonly database"
 		and Output.refused_msg("ReadOnly", "attempt to write a readonly database", "C:\\Users\\A\\.stride") == "the database refused this operation (ReadOnly): attempt to write a readonly database; ${Output.unwritable_folder_msg("C:\\Users\\A\\.stride")}"
+}
+
+# Unset zones on a home an export alone filled: both the envelope and the
+# screen offer the one heart rate, the maximum first, and neither sends the
+# athlete to bare `stride setup`; every other home reads as it always has
+expect {
+	line = Output.zones_unset_for(Bool.False)
+	screen = Output.zone_config_help_export
+	Output.zones_unset_for(Bool.True) == Output.zones_unset_msg
+		and Str.starts_with(line, "hr zone bounds are not set — give one heart rate")
+		and !(Str.contains(line, "run `stride setup`")) and !(Str.contains(screen, "Run `stride setup`"))
+		and Str.contains(screen, "stride setup max_hr=<bpm>")
+		and Str.contains((List.first(Str.split_on(screen, "threshold_hr=")) ?? ""), "max_hr=")
+		and Str.contains((List.first(Str.split_on(line, "threshold_hr=")) ?? ""), "max_hr=")
 }

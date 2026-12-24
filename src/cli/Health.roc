@@ -39,7 +39,10 @@ Health :: [].{
 	# Thresholds.effort_hard_s above the Z3 ceiling; `max_z4_s` is the most any
 	# judged best spent there (read only when `judged` > 0); `best` the
 	# highest best (W or m/s, 0 with no best); `awaiting` the sessions a plain
-	# `stride sync` still owes a stream (Strava.stream_owed_sql); `too_sparse`
+	# `stride sync` still owes a stream (Strava.stream_owed_sql); `exported`
+	# the same sessions when no Strava account is connected to fetch their
+	# streams (Db.strava_connected!), as after `stride import`, with
+	# `awaiting` then 0, since nothing will arrive for them; `too_sparse`
 	# the sessions of `long_signal` whose recording is too sparse for a
 	# best, a pool swim aside (its stream steps by a length; Db.threshold_window!),
 	# its median sample interval past the longest gap a recording bridges
@@ -59,7 +62,7 @@ Health :: [].{
 	# pace threshold read at one (Sports.other_setting): the treadmill runs for
 	# the outdoor runs' window, the pool swims for open water's, and 0 for
 	# every population whose pace does not split by setting.
-	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64, pair_400_s : F64, pair_200_s : F64, pair_same_session : Bool, too_sparse : I64, best_span_s : I64, quartile_best : F64, contrast_best : F64, other_place : I64 }
+	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, exported : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64, pair_400_s : F64, pair_200_s : F64, pair_same_session : Bool, too_sparse : I64, best_span_s : I64, quartile_best : F64, contrast_best : F64, other_place : I64 }
 
 	# Whether a session, over an activities alias `a` and its metrics alias
 	# `m`, carries power from a meter: a power best analyze stored, which it
@@ -74,7 +77,7 @@ Health :: [].{
 
 	# Why a window yields no threshold. A window with two bests and evidence
 	# always yields one, so `NotDerived` names the state no count explains.
-	Absence : [NoSessions, OtherPlace, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, NotAllOut, PastRecord]
+	Absence : [NoSessions, OtherPlace, ExportOnly, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, NotAllOut, PastRecord]
 
 	absence : Str, Window -> Absence
 	absence = |signal, w|
@@ -82,6 +85,8 @@ Health :: [].{
 			OtherPlace
 		} else if w.sessions == 0 {
 			NoSessions
+		} else if w.exported > 0 and w.bests < 2 {
+			ExportOnly
 		} else if w.awaiting > 0 and w.bests < 2 {
 			AwaitingStreams
 		} else if signal == "power" and w.signal_sessions == 0 {
@@ -120,6 +125,8 @@ Health :: [].{
 	css_absence = |w|
 		if w.sessions == 0 {
 			NoSessions
+		} else if w.exported > 0 and w.efforts_400 < 2 {
+			ExportOnly
 		} else if w.awaiting > 0 and w.efforts_400 < 2 {
 			AwaitingStreams
 		} else if w.efforts_400 == 0 and w.signal_sessions == 0 {
@@ -156,6 +163,7 @@ Health :: [].{
 		match a {
 			NoSessions => "no_sessions"
 			OtherPlace => "other_place"
+			ExportOnly => "export_only"
 			AwaitingStreams => "awaiting_streams"
 			NoPower => "no_power"
 			NoPace => "no_pace"
@@ -176,7 +184,7 @@ Health :: [].{
 
 	# every code a reason can carry, "" being a threshold that is set
 	reason_codes : List(Str)
-	reason_codes = List.map([NoSessions, OtherPlace, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, NotAllOut, PastRecord], code_name)
+	reason_codes = List.map([NoSessions, OtherPlace, ExportOnly, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, NotAllOut, PastRecord], code_name)
 
 	# The threshold a row names, in words: an FTP for power, a threshold pace
 	# for speed.
@@ -224,6 +232,7 @@ Health :: [].{
 				match absence(r.signal, w) {
 					OtherPlace => "${w.other_place.to_str()} ${Sports.plain_name(r.sport)} ${plural(w.other_place, "session", "sessions")} in ${window_days.to_str()} days, all of them ${Sports.setting_where(Sports.other_setting(r.sport, r.setting))}, whose pace has a threshold of its own, and none ${Sports.setting_where(r.setting)}"
 					NoSessions => "no ${r.name} session in the last ${window_days.to_str()} days"
+					ExportOnly => exported_sentence(r.name, w.exported, "20-minute best")
 					AwaitingStreams => "${w.awaiting.to_str()} ${r.name} ${plural(w.awaiting, "session", "sessions")} in ${window_days.to_str()} days still ${plural(w.awaiting, "waits", "wait")} for ${plural(w.awaiting, "its stream", "their streams")} from Strava, so ${if (w.awaiting == 1) "its" else "their"} 20-minute ${plural(w.awaiting, "best is", "bests are")} not read yet"
 					NoPower => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with power from a power meter${if (Sports.erg_paced(r.sport)) " or a distance stream from an erg's monitor; a total distance alone holds no 20-minute best" else ""}"
 					NoPace => if (r.setting == "treadmill") "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with a distance stream" else "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${window_days.to_str()} days, none with a distance stream recorded where its pace counts"
@@ -255,6 +264,7 @@ Health :: [].{
 		days = window_days.to_str()
 		match css_absence(w) {
 			NoSessions => "no ${r.name} session in the last ${days} days"
+			ExportOnly => exported_sentence(r.name, w.exported, "400 m or 200 m effort")
 			AwaitingStreams => "${w.awaiting.to_str()} ${r.name} ${plural(w.awaiting, "session", "sessions")} in ${days} days still ${plural(w.awaiting, "waits", "wait")} for ${plural(w.awaiting, "its stream", "their streams")} from Strava, so ${if (w.awaiting == 1) "its" else "their"} 400 m and 200 m efforts are not read yet"
 			NoPace => "${w.sessions.to_str()} ${r.name} ${plural(w.sessions, "session", "sessions")} in ${days} days, none with a distance stream recorded where its pace counts"
 			TooSparse => "${w.too_sparse.to_str()} of ${w.long_signal.to_str()} ${r.name} sessions of 20 minutes or more ${plural(w.too_sparse, "is", "are")} recorded too sparsely to time an effort over, ${plural(w.too_sparse, "its", "their")} samples a median of more than ${Metrics.max_sample_gap_s.to_str()} s apart; critical swim speed needs a hard 400 m in two swims"
@@ -275,10 +285,58 @@ Health :: [].{
 	meanwhile_how : Str
 	meanwhile_how = "until one is set, a session scores from its heart rate, a rating (`stride rate <id> <1-10>`) or, with neither, your median for the sport"
 
+	# What a session loaded from a Strava export lacks, said in these words
+	# on every surface that meets one while no Strava account is connected:
+	# the threshold rows of summary, plan, zones, the curves and doctor,
+	# doctor's SYNC area and details, and the plan's freshness line.
+	no_streams_words : Str
+	no_streams_words = "a Strava export carries no second-by-second data"
+
+	# What a surface says where it would count what a sync still fetches,
+	# when no Strava account is connected to fetch it.
+	export_summary : Str
+	export_summary = "no Strava account connected: ${no_streams_words}"
+
+	# Why a threshold is absent when its sessions came from an export:
+	# `count` of them, none holding the `best` the derivation reads.
+	exported_sentence : Str, I64, Str -> Str
+	exported_sentence = |name, count, best| "${count.to_str()} ${name} ${plural(count, "session", "sessions")} in ${window_days.to_str()} days ${plural(count, "holds", "hold")} no ${best}: ${no_streams_words}, and no Strava account is connected to fetch it"
+
+	# The told effort (ADR 0032) that sets a population's threshold, as the
+	# command an athlete types, "" for a population no told effort fills:
+	# a ride's power, an erg's power, road runs' pace and either swim
+	# setting's critical swim speed (Told.population).
+	told_how : Str, Str, Str -> Str
+	told_how = |signal, population, setting|
+		if signal == "power" and population == "Ride" {
+			"`stride test report ride 20m/<watts>W`"
+		} else if signal == "power" and population == "Rowing" {
+			"`stride test report row <metres>m/<time>`"
+		} else if signal == "pace" and population == "Run" and setting == "outdoor" {
+			"`stride test report run <distance>/<time>`"
+		} else if signal == "pace" and population == "Swim" and setting == "open water" {
+			"`stride test report swim 400m/<time>,200m/<time> --open-water`"
+		} else if signal == "pace" and population == "Swim" {
+			"`stride test report swim 400m/<time>,200m/<time>`"
+		} else {
+			""
+		}
+
+	# What helps a population whose sessions came from an export: the told
+	# effort `how` names, whose threshold prices a plan's targets, since no
+	# session of the export holds a best to derive one from; the sessions
+	# themselves score from their heart rate or a rating either way.
+	export_next : Str -> Str
+	export_next = |how| {
+		scored = "the sessions score from their heart rate or a rating (`stride rate <id> <1-10>`)"
+		if (Str.is_empty(how)) scored else "a recent best effort you tell stride sets the threshold your plan's targets are read against: ${how}; ${scored}"
+	}
+
 	# What sets a swimmer's critical swim speed.
 	css_next : { name : Str }, Window -> Str
 	css_next = |r, w|
 		match css_absence(w) {
+			ExportOnly => export_next("")
 			AwaitingStreams => "`stride sync` fetches them, and `stride analyze` reads their efforts"
 			NoPace => "GPS or a pool swim recorded with its lengths gives ${r.name} its pace; heart rate scores it meanwhile"
 			TooSparse => "a device recording a sample at least every ${Metrics.max_sample_gap_s.to_str()} s, or a pool swim recorded with its lengths, gives a swim its efforts; ${Sports.css_how}: `stride test <id> css`; ${meanwhile_how}"
@@ -294,6 +352,7 @@ Health :: [].{
 		effort = "one 20-minute effort with ${Fmt.mmss(Thresholds.effort_hard_s.to_i64_wrap())} above zone 3"
 		marked = if (Str.is_empty(test)) "${effort} sets it" else "${effort} sets it, or a marked test: ${test}"
 		match absence(r.signal, w) {
+			ExportOnly => export_next("")
 			AwaitingStreams => "`stride sync` fetches them, and `stride analyze` reads their bests"
 			NoPower => if (Sports.erg_paced(r.family)) "rowing with the erg's monitor connected, which records power and distance through the row, gives ${r.name} its FTP; heart rate scores it meanwhile" else "a power meter or smart trainer gives ${r.name} its power; heart rate scores it meanwhile"
 			OtherPlace => "a session ${Sports.setting_where(r.setting)} recorded with its distance gives ${r.name} its pace; ${Sports.setting_name(r.family, Sports.other_setting(r.family, r.setting))}'s threshold reads the sessions ${Sports.setting_where(Sports.other_setting(r.family, r.setting))}"
@@ -338,6 +397,7 @@ Health :: [].{
 		signal_sessions : I64,
 		long_signal : I64,
 		awaiting : I64,
+		exported : I64,
 		bests : I64,
 		judged : I64,
 		hard : I64,
@@ -392,6 +452,7 @@ Health :: [].{
 			signal_sessions: w.signal_sessions,
 			long_signal: w.long_signal,
 			awaiting: w.awaiting,
+			exported: w.exported,
 			bests: w.bests,
 			judged: w.judged,
 			hard: w.hard,
@@ -421,7 +482,7 @@ Health :: [].{
 
 	# the window a row was judged from
 	window_of : Row -> Window
-	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s, pair_400_s: r.pair_400_s, pair_200_s: r.pair_200_s, pair_same_session: r.pair_same_session, too_sparse: r.too_sparse, best_span_s: r.best_span_s, quartile_best: r.quartile_best, contrast_best: r.contrast_best, other_place: r.other_place }
+	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, exported: r.exported, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s, pair_400_s: r.pair_400_s, pair_200_s: r.pair_200_s, pair_same_session: r.pair_same_session, too_sparse: r.too_sparse, best_span_s: r.best_span_s, quartile_best: r.quartile_best, contrast_best: r.contrast_best, other_place: r.other_place }
 
 	# A row's reason and what sets it, worded in `units` (a pace reads per
 	# kilometre or per mile); the code and every count stay as they are.
@@ -433,7 +494,9 @@ Health :: [].{
 		if r.known {
 			{ ..r, reason_code: "", reason: "", next: "" }
 		} else {
-			{ ..r, reason_code: code_name(cause(r.signal, fam, w)), reason: sentence(units, { signal: r.signal, sport: fam, name: r.name, expired, setting: r.setting }, w), next: next({ signal: r.signal, family: fam, name: r.name, setting: r.setting }, w) }
+			why = cause(r.signal, fam, w)
+			then = if (why == ExportOnly) export_next(told_how(r.signal, r.sport, r.setting)) else next({ signal: r.signal, family: fam, name: r.name, setting: r.setting }, w)
+			{ ..r, reason_code: code_name(why), reason: sentence(units, { signal: r.signal, sport: fam, name: r.name, expired, setting: r.setting }, w), next: then }
 		}
 	}
 
@@ -1092,10 +1155,13 @@ Health :: [].{
 			_ => "your highest recorded, ${z.recorded_max.to_str()} bpm, fits zones built from a maximum of ${z.implied_max.to_str()} bpm"
 		}
 
-	zone_next : ZoneCheck -> Str
-	zone_next = |z|
+	# what the zone check's finding asks for, worded for whether bare setup
+	# proposes the zones (`by_setup`; false on a home an export alone
+	# filled, Config.zones_remedy_export)
+	zone_next : ZoneCheck, Bool -> Str
+	zone_next = |z, by_setup|
 		match z.finding {
-			"no_zones" => "`stride setup` proposes them from your sessions' heart rates"
+			"no_zones" => if (by_setup) "`stride setup` proposes them from your sessions' heart rates" else Config.zones_remedy_export
 			"recorded_above_max" => "a 30-minute all-out effort marked with `stride test <id> tt30 --apply-zones` sets zones from your own threshold"
 			_ => ""
 		}
@@ -1150,7 +1216,8 @@ Health :: [].{
 	# `imputed` the sessions the fill estimated (Scoring.fill_load) by sport
 	# type, each with its moving time in seconds; `coverage` counts every
 	# session of the history and its moving time by confidence tier, the
-	# unscored ones included (Scoring.tally).
+	# unscored ones included (Scoring.tally); `connected` whether a Strava
+	# account is connected to fetch what is pending (Db.strava_connected!).
 	Counts : {
 		activities : I64,
 		unanalyzed : I64,
@@ -1180,6 +1247,7 @@ Health :: [].{
 		pending_routes : I64,
 		pending_laps : I64,
 		capped : I64,
+		connected : Bool,
 	}
 
 	Unscored : { reason : Str, sport : Str, n : I64, moving_time : I64 }
@@ -1365,7 +1433,12 @@ Health :: [].{
 		]
 		found = List.keep_oks(checks, |x| x)
 		summary = if (List.is_empty(found)) "nothing waiting on Strava" else "${found_count(found)} waiting on Strava"
-		{ area: "SYNC", verdict: verdict_of(List.map(found, |f| f.v)), summary, items: List.map(found, |f| f.i) }
+		# what is pending with no account to fetch it is an export's lack,
+		# which nothing the athlete runs would fill
+		if (!c.connected and waiting > 0)
+			{ area: "SYNC", verdict: "sound", summary: export_summary, items: [] }
+		else
+			{ area: "SYNC", verdict: verdict_of(List.map(found, |f| f.v)), summary, items: List.map(found, |f| f.i) }
 	}
 
 	# The value a THRESHOLDS item shows for a sport trained in the window that
@@ -1414,8 +1487,8 @@ Health :: [].{
 	dedup : List(Str) -> List(Str)
 	dedup = |xs| List.fold(xs, [], |acc, x| if (List.contains(acc, x)) acc else List.append(acc, x))
 
-	zones_area : ZoneCheck -> Area
-	zones_area = |z| {
+	zones_area : ZoneCheck, Bool -> Area
+	zones_area = |z, by_setup| {
 		verdict =
 			match z.finding {
 				"no_zones" => "problem"
@@ -1424,7 +1497,7 @@ Health :: [].{
 				_ => "sound"
 			}
 		head = if (z.known) "${basis_text(z.basis, z.age)}; zone 4 starts at ${z.z4_start.to_str()} bpm" else "not set"
-		main = { label: "zone check", value: if (z.recorded_known) "${z.recorded_max.to_str()} bpm" else "-", evidence: zone_sentence(z), next: zone_next(z), reason_code: if (z.finding == "recorded_above_max" or z.finding == "no_zones") z.finding else "" }
+		main = { label: "zone check", value: if (z.recorded_known) "${z.recorded_max.to_str()} bpm" else "-", evidence: zone_sentence(z), next: zone_next(z, by_setup), reason_code: if (z.finding == "recorded_above_max" or z.finding == "no_zones") z.finding else "" }
 		tanaka = tanaka_line(z)
 		extra = if (Str.is_empty(tanaka)) [] else [item("age formula", "${z.tanaka_max.to_str()} bpm", tanaka, "")]
 		{ area: "ZONES", verdict, summary: head, items: List.concat([main], extra) }
@@ -1602,7 +1675,7 @@ expect {
 
 # ── the reasons, one per count shape ───────────────────────────────────
 w0 : Health.Window
-w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0, pair_400_s: 0.0, pair_200_s: 0.0, pair_same_session: Bool.False, too_sparse: 0, best_span_s: 1200, quartile_best: 0.0, contrast_best: 0.0, other_place: 0 }
+w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, exported: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0, pair_400_s: 0.0, pair_200_s: 0.0, pair_same_session: Bool.False, too_sparse: 0, best_span_s: 1200, quartile_best: 0.0, contrast_best: 0.0, other_place: 0 }
 
 expect Health.absence("power", { ..w0, sessions: 0 }) == NoSessions
 expect Health.absence("power", { ..w0, signal_sessions: 0, bests: 0 }) == NoPower
@@ -1656,7 +1729,30 @@ expect {
 	r("Run", "treadmill") == "treadmill running" and r("Run", "outdoor") == "running" and r("Swim", "open water") == "open water swimming" and r("Ride", "") == "cycling" and r("RowingOnWater", "") == "rowing on water"
 }
 
-expect Health.reason_codes == ["no_sessions", "other_place", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "too_sparse", "one_best", "none_hard", "no_hr_to_judge", "no_hard_pace", "not_derived", "no_hard_400", "no_200", "one_pace", "not_all_out", "past_record"]
+expect Health.reason_codes == ["no_sessions", "other_place", "export_only", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "too_sparse", "one_best", "none_hard", "no_hr_to_judge", "no_hard_pace", "not_derived", "no_hard_400", "no_200", "one_pace", "not_all_out", "past_record"]
+
+# Sessions an export loaded, with no Strava account to fetch their streams,
+# are said to lack them for good: no row waits on Strava or points at
+# `stride sync`, and each names the told effort that prices its targets
+expect {
+	none = { value: 0.0, kind: "", date: "" }
+	gone = { ..w0, signal_sessions: 0, long_signal: 0, bests: 0, judged: 0, exported: 26 }
+	row = |sport, setting, signal, w| Health.row(Metric, { sport, setting, signal, value: 0.0, test: none, expired: { kind: "", date: "" } }, w)
+	ride = row("Ride", "", "power", gone)
+	run = row("Run", "outdoor", "pace", gone)
+	trail = row("TrailRun", "", "pace", gone)
+	swim = row("Swim", "open water", "pace", { ..gone, efforts_400: 0, efforts_200: 0 })
+	ride.reason_code == "export_only"
+		and ride.reason == "26 cycling sessions in 60 days hold no 20-minute best: a Strava export carries no second-by-second data, and no Strava account is connected to fetch it"
+		and ride.next == "a recent best effort you tell stride sets the threshold your plan's targets are read against: `stride test report ride 20m/<watts>W`; the sessions score from their heart rate or a rating (`stride rate <id> <1-10>`)"
+		and run.next == "a recent best effort you tell stride sets the threshold your plan's targets are read against: `stride test report run <distance>/<time>`; the sessions score from their heart rate or a rating (`stride rate <id> <1-10>`)"
+		and trail.next == "the sessions score from their heart rate or a rating (`stride rate <id> <1-10>`)"
+		and swim.reason_code == "export_only"
+		and swim.reason == "26 open water swimming sessions in 60 days hold no 400 m or 200 m effort: a Strava export carries no second-by-second data, and no Strava account is connected to fetch it"
+		and Str.contains(swim.next, "--open-water")
+		and List.all([ride, run, trail, swim], |r| !(Str.contains(r.reason, "stride sync")) and !(Str.contains(r.next, "stride sync")) and !(Str.contains(r.reason, "wait")))
+		and (row("Ride", "", "power", { ..gone, exported: 0, awaiting: 26 })).reason_code == "awaiting_streams"
+}
 
 # A window whose long sessions are recorded too sparsely for a best says so
 # while it holds fewer than two bests, on either signal; with two bests the
@@ -1989,14 +2085,14 @@ expect {
 		and (Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 })).finding == "no_zones"
 		and Health.zone_sentence(never) == "your highest recorded is 142 bpm, under zone 4: no session in 90 days reached it, which an athlete who has not trained hard also shows"
 		and Health.zone_sentence(above) == "your heart rate has reached 190 bpm, above the 180 bpm maximum your zones were built from"
-		and (Health.zones_area(never)).summary == "from an age formula (Tanaka, 208 - 0.7 x age 40 = 180 bpm); zone 4 starts at 153 bpm"
-		and (Health.zones_area(never)).verdict == "sound" and Health.zone_next(never) == ""
-		and (Health.zones_area(fits)).verdict == "sound"
+		and (Health.zones_area(never, Bool.True)).summary == "from an age formula (Tanaka, 208 - 0.7 x age 40 = 180 bpm); zone 4 starts at 153 bpm"
+		and (Health.zones_area(never, Bool.True)).verdict == "sound" and Health.zone_next(never, Bool.True) == ""
+		and (Health.zones_area(fits, Bool.True)).verdict == "sound"
 }
 
 # ── the areas and the sentence over them ───────────────────────────────
 counts0 : Health.Counts
-counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", undateable: 0, unrankable: 0, time_ok: Bool.True, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, strength_calibrated: 0, strength_hr_alone: 0, workouts_setless: 0, workouts_lifting: 0, rated: 40, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, unscored: [], imputed: [], coverage: { ..Scoring.no_tally, sessions: 512, moving_time: 512 * 3600 }, hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0 }
+counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", undateable: 0, unrankable: 0, time_ok: Bool.True, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, strength_calibrated: 0, strength_hr_alone: 0, workouts_setless: 0, workouts_lifting: 0, rated: 40, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, unscored: [], imputed: [], coverage: { ..Scoring.no_tally, sessions: 512, moving_time: 512 * 3600 }, hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0, connected: Bool.True }
 
 expect (Health.data_area(counts0)).summary == "512 activities, each dated and scored" and (Health.data_area(counts0)).verdict == "sound"
 expect (Health.data_area({ ..counts0, unanalyzed: 3 })).verdict == "attention" and (Health.data_area({ ..counts0, undateable: 1 })).verdict == "problem"
@@ -2096,6 +2192,25 @@ expect {
 }
 expect (Health.sync_area(counts0)).summary == "nothing waiting on Strava" and (Health.sync_area({ ..counts0, pending_streams: 4 })).verdict == "attention"
 
+# with no Strava account connected, what is pending is an export's lack:
+# nothing waits on Strava, nothing points at a sync, and the verdict stands
+expect {
+	gone = Health.sync_area({ ..counts0, pending_streams: 60, pending_routes: 60, connected: Bool.False })
+	empty = Health.sync_area({ ..counts0, connected: Bool.False })
+	gone.summary == "no Strava account connected: a Strava export carries no second-by-second data"
+		and gone.verdict == "sound" and List.is_empty(gone.items)
+		and empty.summary == "nothing waiting on Strava"
+}
+
+# unset zones on a home an export alone filled name the one heart rate,
+# the maximum first, and never bare `stride setup`, whose first steps are
+# Strava's; every other home keeps the pointer at setup
+expect {
+	z = { known: Bool.False, basis: "", z4_start: 0, implied_max: 0, recorded_max: 0, recorded_known: Bool.False, sessions_in_z4: 0, age: 0, age_known: Bool.False, tanaka_max: 0, finding: "no_zones" }
+	Health.zone_next(z, Bool.False) == "give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>` (your maximum heart rate) or `stride setup threshold_hr=<bpm>` (your average over an all-out 30 to 60 minute effort)"
+		and Health.zone_next(z, Bool.True) == "`stride setup` proposes them from your sessions' heart rates"
+}
+
 expect {
 	t0 = { value: 0.0, kind: "", date: "" }
 	no = { kind: "", date: "" }
@@ -2143,9 +2258,9 @@ expect {
 	m = Health.zone_check({ bounds: tested, basis: "test", maxima: [196.0, 196.0], sessions_in_z4: 9, age: 0 })
 	hand = Health.zone_check({ bounds: [118, 147, 158, 168], basis: "setting", maxima: [194.0, 194.0], sessions_in_z4: 9, age: 0 })
 	setup = Health.zone_check({ bounds: Config.zone_bounds(Max(175)), basis: "heart_rate", maxima: [194.0, 194.0], sessions_in_z4: 9, age: 0 })
-	m.finding == "measured" and (Health.zones_area(m)).verdict == "sound" and Health.zone_next(m) == ""
+	m.finding == "measured" and (Health.zones_area(m, Bool.True)).verdict == "sound" and Health.zone_next(m, Bool.True) == ""
 		and Health.zone_sentence(m) == "your zones come from a marked 30-minute test, a measured threshold; your highest recorded is 196 bpm"
-		and hand.finding == "unjudged" and (Health.zones_area(hand)).verdict == "sound"
+		and hand.finding == "unjudged" and (Health.zones_area(hand, Bool.True)).verdict == "sound"
 		and Health.zone_sentence(hand) == "your highest recorded is 194 bpm; zones set by hand imply no maximum to check it against"
 		and setup.finding == "recorded_above_max"
 }

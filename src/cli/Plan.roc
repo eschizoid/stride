@@ -532,7 +532,7 @@ Plan :: [].{
 				Ok(Bool.True)
 			}
 		if !(zones_ok?) {
-			Output.missing_config!({})
+			Output.missing_config!(!(Db.export_only!(path)?))
 		} else {
 			# guard: one open planned session per date — skip or complete the old one first
 			existing = Sql.query!({
@@ -1855,7 +1855,7 @@ Plan :: [].{
 		# the human branch below.
 		units = Db.units!(path)?
 		match Analyze.load_zone_config!(path) {
-			Err(MissingConfig) => Output.missing_config!({})
+			Err(MissingConfig) => Output.missing_config!(!(Db.export_only!(path)?))
 			Err(other) => Err(other)
 			Ok(zb) =>
 				match Report.summary_payload!(path, mode, zb) {
@@ -2077,6 +2077,10 @@ Plan :: [].{
 						}
 						awaiting_metrics = awaiting.count
 						awaiting_streams = Strava.pending_streams!(path)?
+						# with no Strava account connected the screen names no sync for
+						# them: an export's sessions never get a stream
+						# (Health.no_streams_words), which doctor's SYNC area says
+						connected = Db.strava_connected!(path)?
 						missing_sets = Report.strength_without_sets_ids!(path, Db.today_days!(mode))?
 						# Date only, lining up with summary.as_of — but mind what the gap measures:
 						# rebuild_daily_load! floors the series at local today, so as_of is pinned to the
@@ -2142,7 +2146,7 @@ Plan :: [].{
 							fresh_line = RenderPlan.freshness_note({
 								activities_awaiting_metrics: awaiting_metrics,
 								activities_awaiting_metrics_known: awaiting.known,
-								activities_awaiting_streams: awaiting_streams,
+								activities_awaiting_streams: if (connected) awaiting_streams else 0,
 							})
 							if fresh_line != "" {
 								Stdout.line!(fresh_line)?

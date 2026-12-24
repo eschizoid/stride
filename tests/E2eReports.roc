@@ -912,15 +912,19 @@ E2eReports :: [].{
 		check!("zones gives the same reason beside the heart-rate zones in force, since these rides carry power", strjq!(ectx, ["zones"], ".data | [.ftp_known, .power_reason_code, .hr_zones.set] | map(tostring) | join(\",\")") == "false,none_hard,true" and Str.contains(stride_human!(ctx.bin, e.home, ["zones"]), "(none_hard)") and conforms!("zones", "zones"))?
 		# an erg rower with no power meter has an FTP read from the erg's pace (an
 		# erg's one threshold), so rowing has a power row and no pace row; and a
-		# swim whose stream sync still owes is waiting, not missing its pace
+		# swim with no stream is not missing its pace: with no Strava account
+		# connected it is an export's, and with one it waits for its stream
 		_ = gate_session!(e.db, 9766, "Rowing", ago!(12), 0, 3, 135)
 		_ = gate_session!(e.db, 9767, "Rowing", ago!(6), 0, 3, 135)
 		_ = sql!(e.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (9768, 'swim 9768', 'Swim', '${ago!(4)}T07:00:00Z', 1800, 1500);")
 		_ = stride!(ctx.bin, e.home, ["analyze"])
 		rows3 = strjq!(ectx, ["doctor"], "[.data.thresholds[] | select(.sport == \"Rowing\" or .sport == \"Swim\") | .sport + \":\" + .signal + \":\" + .reason_code] | join(\",\")")
 		check!("an erg rower without power is judged on the FTP her pace gives, with no pace row (${rows3})", Str.contains(rows3, "Rowing:power:none_hard") and !(Str.contains(rows3, "Rowing:pace")))?
-		check!("...and a swim still owed its stream is waiting for it", Str.contains(rows3, "Swim:pace:awaiting_streams"))?
-		_ = sql!(e.db, "DELETE FROM activities WHERE id IN (9766, 9767, 9768); DELETE FROM activity_metrics WHERE activity_id IN (9766, 9767, 9768); DELETE FROM streams WHERE activity_id IN (9766, 9767);")
+		check!("...and with no Strava account connected, a swim with no stream is an export's, never awaited", Str.contains(rows3, "Swim:pace:export_only"))?
+		# a connected account owes the swim its stream: it waits for it
+		_ = sql!(e.db, "INSERT OR REPLACE INTO config (key, value) VALUES ('strava_refresh_token', 'e2e-refresh');")
+		check!("...while a connected account's swim still owed its stream is waiting for it", Str.contains(strjq!(ectx, ["doctor"], "[.data.thresholds[] | select(.sport == \"Swim\") | .signal + \":\" + .reason_code] | join(\",\")"), "pace:awaiting_streams"))?
+		_ = sql!(e.db, "DELETE FROM config WHERE key = 'strava_refresh_token'; DELETE FROM activities WHERE id IN (9766, 9767, 9768); DELETE FROM activity_metrics WHERE activity_id IN (9766, 9767, 9768); DELETE FROM streams WHERE activity_id IN (9766, 9767);")
 		_ = stride!(ctx.bin, e.home, ["analyze"])
 		_ = sql!(e.db, "UPDATE activities SET max_hr = 140;")
 		_ = stride!(ctx.bin, e.home, ["config", "set", "age", "40"])

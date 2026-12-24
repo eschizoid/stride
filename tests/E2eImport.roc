@@ -131,6 +131,30 @@ E2eImport :: [].{
 		_ = sh!("cd '${expdir}' && zip -q export.zip activities.csv 2>/dev/null")
 		check!("import from zip", Str.contains(stride!(ctx.bin, ctx.home, ["import", "${expdir}/export.zip"]), "\"imported\":2"))?
 		check!("missing export explains itself", Str.contains(stride_human!(ctx.bin, ctx.home, ["import", "/nonexistent-dir-xyz"]), "no activities.csv"))?
+		# an export loaded into a home with no Strava account connected: its
+		# sessions never get a stream, so no surface says they wait on Strava
+		# or points at a sync, and unset zones name the one heart rate first
+		home2 = Str.trim(sh!("mktemp -d"))
+		ex = { ..ctx, home: home2, db: "${home2}/.stride/db.sqlite" }
+		_ = stride!(ctx.bin, home2, ["init"])
+		_ = stride!(ctx.bin, home2, ["import", expdir])
+		unset = strjq!(ex, ["summary"], "[.error.code, .error.message] | join(\"|\")")
+		check!("an export-only home without zones is offered the one heart rate, the maximum first, and never bare setup", Str.starts_with(unset, "missing_config|hr zone bounds are not set — give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>`"))?
+		unset_screen = stride_human!(ctx.bin, home2, ["summary"])
+		check!("...and its screen does the same", Str.contains(unset_screen, "Give one heart rate") and !(Str.contains(unset_screen, "Run `stride setup`")))?
+		check!("...as doctor's zone check does", strjq!(ex, ["doctor"], ".data.areas[] | select(.area == \"ZONES\") | .items[0].next") == "give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>` (your maximum heart rate) or `stride setup threshold_hr=<bpm>` (your average over an all-out 30 to 60 minute effort)")?
+		_ = stride!(ctx.bin, home2, ["setup", "max_hr=185"])
+		_ = sql!(ex.db, "UPDATE activities SET start_local = '${ctx.d1}T06:30:00Z' WHERE id IN (9001, 9002);")
+		_ = stride!(ctx.bin, home2, ["analyze"])
+		check!("an export-only home's thresholds are absent for the export's lack, counted, never awaited", strjq!(ex, ["summary"], "[.data.thresholds[] | \"\\(.reason_code):\\(.exported):\\(.awaiting)\"] | unique | join(\",\")") == "export_only:1:0")?
+		check!("...the ride's row names the told effort that sets its threshold", Str.contains(strjq!(ex, ["summary"], ".data.thresholds[] | select(.sport == \"Ride\") | .next"), "`stride test report ride 20m/<watts>W`"))?
+		check!("doctor says no Strava account is connected, with nothing waiting and a sound SYNC area", strjq!(ex, ["doctor"], "[.data.strava_connected, (.data.areas[] | select(.area == \"SYNC\") | .verdict, .summary)] | map(tostring) | join(\"|\")") == "false|sound|no Strava account connected: a Strava export carries no second-by-second data")?
+		check!("the plan's count of streams not held stays the one doctor reports", strjq!(ex, ["plan"], ".data.data_freshness.activities_awaiting_streams") == strjq!(ex, ["doctor"], ".data.pending_streams"))?
+		screens = Str.join_with([stride_human!(ctx.bin, home2, ["summary"]), stride_human!(ctx.bin, home2, ["doctor"]), stride_human!(ctx.bin, home2, ["plan"]), stride_human!(ctx.bin, home2, ["zones"])], "\n")
+		check!("no screen of an export-only home points at a sync or says a session waits on Strava", Str.contains(screens, "a Strava export carries no second-by-second data") and !(Str.contains(screens, "stride sync")) and !(Str.contains(screens, "from Strava, so")))?
+		check!("an export-only home's doctor conforms to its schema", validate_schema!(ex, "doctor", "doctor") == "")?
+		check!("...and so does its summary", validate_schema!(ex, "summary", "summary") == "")?
+		_ = sh!("rm -rf '${home2}'")
 		_ = sh!("rm -rf '${expdir}'")
 		Ok({})
 	}
