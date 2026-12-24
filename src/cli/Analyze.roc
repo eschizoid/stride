@@ -1464,6 +1464,7 @@ Analyze :: [].{
 			laps,
 			time: Streams.recorded(streams.time),
 			dist: Streams.stream_pairs(streams.time, streams.distance),
+			alt: Streams.stream_pairs(streams.time, streams.altitude),
 			cadence: Streams.stream_pairs(streams.time, streams.cadence),
 			watts: watts_pairs,
 			hr: hr_pairs,
