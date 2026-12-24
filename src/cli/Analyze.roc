@@ -1464,6 +1464,7 @@ Analyze :: [].{
 			laps,
 			time: Streams.recorded(streams.time),
 			dist: Streams.stream_pairs(streams.time, streams.distance),
+			alt: Streams.stream_pairs(streams.time, streams.altitude),
 			cadence: Streams.stream_pairs(streams.time, streams.cadence),
 			watts: watts_pairs,
 			hr: hr_pairs,
@@ -1473,10 +1474,11 @@ Analyze :: [].{
 		work_real = |known, v| if (known) Real(v) else Null
 		# ADR 0008: detected interval structure — same lifecycle as the metrics row
 		# (invalidate paths DELETE it; it recomputes here whenever the row recomputes).
-		# A run that walks between its running stretches (WorkRest's run_walk)
-		# reports those stretches as its segments: the running minutes of a
-		# run/walk are shorter than the pace detector's hold, which reads them
-		# with the walks between as one block at their average speed. Otherwise
+		# A run the working and resting reader reads as a run/walk
+		# (WorkRest.run_walk_of) reports its running stretches as its segments:
+		# the running minutes of a run/walk are shorter than the pace detector's
+		# hold, which reads them with the walks between as one block at their
+		# average speed. A run with a single short walk break is detected. Otherwise
 		# power detects when real watts exist; pace only for pace-routed sports
 		# (runs/swims) — a meter-less RIDE must not get run-tuned pace detection of its
 		# terrain speed. Segments are detected before the transaction opens, so its
@@ -1506,15 +1508,18 @@ Analyze :: [].{
 		# without power has no split here and the view reads its heart rate. A run
 		# is split on running pace bands over its held pace, never held across the
 		# start of a segment its pace was read as (ADR 0025, update of 2026-12-12);
-		# every other speed sport on the power split's bands.
+		# every other speed sport on the power split's bands. A run whose heart
+		# rate cannot carry the split, the stream that leaves avg_hr_stream NULL,
+		# also reads its short reps by pace (Intensity.short_reps).
 		run_cuts =
 			match detected {
 				Detected(signal_name, segs) if signal_name == "pace" => Intensity.segment_cuts(segs)
 				_ => []
 			}
+		run_judge = if (List.is_empty(hr_pairs) or !(hr_span_ok)) PaceAlone else HeartRate
 		speed_split = |pairs|
 			if (Sports.canonical(row.sport) == Sports.canonical("Run"))
-				Intensity.time_in_run_pace_intensity(pairs, threshold_speed, run_cuts)
+				Intensity.time_in_run_pace_intensity(pairs, threshold_speed, run_cuts, run_judge)
 			else
 				Intensity.time_in_pace_intensity(pairs, threshold_speed)
 		pintensity =
@@ -2262,5 +2267,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 66
+	metrics_rev = 67
 }

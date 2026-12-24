@@ -265,16 +265,17 @@ HR during lifting reads as easy time; a workout with no sets, such as a class wo
 `workout_is_lifting` is on. Each session is split by its heart-rate zones (easy Z1-Z2, moderate Z3, hard Z4-Z5, per
 sport where set) when it has a usable heart-rate stream, and by its power or pace otherwise (ADR 0025). A run split by
 pace reads its pace held over 30 samples and counts a hard second only inside a stretch at least that long: on a GPS
-recording sampled every 1 to 3 s, a 30 s mean moves about 7% with each 7 m distance step, so an effort shorter than the
-hold, such as a 25 s hill repeat, is not resolved by pace and reads moderate; heart rate, where the run has it, still
-judges it. A window of lifting alone reports no shares (`polarization_known: false`) rather than 0%. The zone mix and
-the hard-session date still include every session; `compare`'s hard minutes sit beside its easy share and cover the same
-sessions. With endurance time but no hard session in 28 days and no threshold set (`easy_only`), the 28-day block writes
-what easy training shows where a missing zone 5 would read as a gap; while heart rate split sessions under zones built
-from one untested number, an age formula or one heart rate given at setup, read sport by sport as analyze split them
-(`zones_estimated`, `zones_estimate`), it names the easy/moderate boundary an estimate under the polarization line, and
-which sports' boundary when not every one's, or the zone 2 ceiling alone when zones 3 and 4 were set by hand over it
-(`zones_estimate.partial`).
+recording sampled every 1 to 3 s, a 30 s mean moves about 7% with each 7 m distance step. A run without a usable
+heart-rate stream also counts a short rep hard, such as a 25 s hill repeat or a stride: 15 s or more above the hard
+line, clearing it by more than a 7 m step over its length, with 30 s of easy running either side; a run with heart rate
+keeps the hold alone, its heart rate judging its short efforts. A window of lifting alone reports no shares
+(`polarization_known: false`) rather than 0%. The zone mix and the hard-session date still include every session;
+`compare`'s hard minutes sit beside its easy share and cover the same sessions. With endurance time but no hard session
+in 28 days and no threshold set (`easy_only`), the 28-day block writes what easy training shows where a missing zone 5
+would read as a gap; while heart rate split sessions under zones built from one untested number, an age formula or one
+heart rate given at setup, read sport by sport as analyze split them (`zones_estimated`, `zones_estimate`), it names the
+easy/moderate boundary an estimate under the polarization line, and which sports' boundary when not every one's, or the
+zone 2 ceiling alone when zones 3 and 4 were set by hand over it (`zones_estimate.partial`).
 
 The verdict reads form into the bands Joe Friel and Andrew Simmons publish for TrainingPeaks (ADR 0030), at the tenth it
 prints, each named as a state and none as an instruction (ADR 0012): below -30 "very high fatigue, beyond a usual
@@ -575,17 +576,20 @@ speed, split at the athlete's own two paces when the run's speeds fall in two mo
 m/s is standing); an erg by its stroke rate, or its distance; a swim by laps that mark a rest, or else a pool swim by
 its per-length stream, where 6 s or more without distance gained is a rest, and an open-water swim (one whose stored
 route holds positions) by its GPS distance; a ride by its measured watts, or its cadence, where coasting on the move
-counts as riding and only a stop is rest; a walk or a hike by its speed, moving at 0.5 m/s or more against stopped. An
-open-water swim's GPS loses its fix under water and a walk's moves in steps, so a stretch of either without distance
-gained is a stop, and a rest, only when the distance that ends it, at the recording's median speed, leaves more than 10
-s unaccounted for. Samples are bridged up to twice the recording's median interval, between 10 and 30 s (120 s for a
-pool swim's per-length stream), so a watch in Smart recording mode, its samples 10 to 20 s apart, is read through; a
-longer gap is a pause. A stretch shorter than 15 s joins a neighbour, except an open-water swim's or a walk's stop,
-which stands from 11 s. The share is not told (`work.share_known` false) for a run read by speed alone at one pace
-between 1.7 and 2.3 m/s, where walking and jogging overlap, or when more than half the working stretches are no longer
-than the error on their edges, which a sparse recording's sample spacing sets; a session whose signal was not recorded,
-or whose samples mostly lie further apart than any bridge, says so (`work.read` false, `work.reason`). A run that walks
-between its running stretches reports those stretches as its segments.
+counts as riding and only a stop is rest; a walk or a hike by its speed, moving at 0.5 m/s or more against stopped, or
+beside a climb at that speed graded by the climb's cost. An open-water swim's GPS loses its fix under water and a walk's
+moves in steps, so a stretch of either without distance gained is a stop, and a rest, only when the distance that ends
+it, at the recording's median speed, leaves more than 10 s unaccounted for; on a walk's or a hike's climb, more than 10
+m gained in the 180 s beside the stretch, the climb's own speed stands in for the median. Samples are bridged up to
+twice the recording's median interval, between 10 and 30 s (120 s for a pool swim's per-length stream), so a watch in
+Smart recording mode, its samples 10 to 20 s apart, is read through; a longer gap is a pause. A stretch shorter than 15
+s joins a neighbour, except an open-water swim's or a walk's stop, which stands from 11 s. The share is not told
+(`work.share_known` false) for a run read by speed alone at one pace between 1.7 and 2.3 m/s, where walking and jogging
+overlap, or when more than half the working stretches are no longer than the error on their edges, which a sparse
+recording's sample spacing sets; a session whose signal was not recorded, or whose samples mostly lie further apart than
+any bridge, says so (`work.read` false, `work.reason`). A run/walk, a run that walks in two or more of the gaps between
+its running stretches or for a twentieth of its running span in one, reports those stretches as its segments, and is
+left out of the strapless threshold comparison; a run with one short walk break is a run.
 
 ### `stride power-curve [days] [sport] [setting]` (alias `stride pc`)
 

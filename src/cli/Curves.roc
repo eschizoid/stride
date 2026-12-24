@@ -1328,6 +1328,58 @@ expect {
 	stood(1, 50, 15) and stood(2, 50, 20) and stood(3, 65, 15) and stood(4, 65, 20) and trod(1) and trod(2)
 }
 
+# A hike of twenty minutes at 1.3 m/s, ten minutes climbing at 0.35 m/s on
+# a 30% grade and twenty more at 1.3 m/s, on a phone's GPS (7 m steps, so
+# a step every 20 s on the climb), its elevation at each sample where the
+# hike stands on the clock: `stand` is a stop of so many seconds at the
+# moving second `at`, `drift` the metres the elevation rises through it,
+# and `jitter` the metres each sample's elevation strays either way.
+climb_hike : I64, { at : I64, secs : I64 }, F64, I64 -> { time : List(F64), dist : List(F64), alt : List(F64) }
+climb_hike = |seed, stand, drift, jitter| {
+	r = Pace.gps_run(seed, [{ secs: 1200, cms: 130 }, { secs: 600, cms: 35 }, { secs: 1200, cms: 130 }], if (stand.secs > 0) [{ at: stand.at, secs: stand.secs, paused: Bool.False }] else [])
+	at = stand.at.to_f64()
+	secs = stand.secs.to_f64()
+	stray = |t| ((t.round_to_i64_try().ok_or(0) * 7919 + 13) % (2 * jitter + 1) - jitter).to_f64()
+	alt = List.map(
+		r.time,
+		|t| {
+			moved = if (t < at) t else if (t < at + secs) at else t - secs
+			stood = if (secs > 0.0) drift * (t - at).max(0.0).min(secs) / secs else 0.0
+			0.105 * (moved - 1200.0).max(0.0).min(600.0) + stood + stray(t)
+		},
+	)
+	{ time: r.time, dist: r.dist, alt }
+}
+
+# A steep, slow climb inside a hike is walked, not stood (Pace.climb_speed):
+# the climb_hike's every second stays in its series, so the hike holds its
+# whole fifty minutes, and its 5-minute best is the flat legs' 1.3 m/s,
+# the climb's grade-adjusted 1.22 under it. Read at the hike's median
+# speed alone, most of the climb is stops and its 5-minute best reads far
+# faster than the hike was walked.
+expect {
+	hike = |seed| {
+		r = climb_hike(seed, { at: 0, secs: 0 }, 0.0, 0)
+		b = gps_read(r, r.alt, Sampled("Hike"))
+		b.secs >= 2990 and b.secs <= 3001 and near_frac(b.b5, 1.3, 0.03)
+	}
+	List.all([1, 2, 3, 4, 5, 6], hike)
+}
+
+# A stand stays a stop whatever its elevation does: the climb_hike standing
+# three minutes on the flat while its elevation drifts up 15 m, each sample
+# straying 2 m either way, and standing a minute halfway up the climb,
+# holds no more of either stand in its series than the seconds its closing
+# step takes, and loses none of its moving seconds to it beyond them.
+expect {
+	stood = |seed, stand, drift, jitter| {
+		r = climb_hike(seed, stand, drift, jitter)
+		n = gps_read(r, r.alt, Sampled("Hike")).secs
+		n >= 2980 and n <= 3010
+	}
+	List.all([1, 2, 3], |seed| stood(seed, { at: 600, secs: 180 }, 15.0, 2) and stood(seed, { at: 1500, secs: 60 }, 0.0, 0))
+}
+
 # An open-water swim recorded by a wrist's GPS, its fix lost for 2 to 15 s
 # in every 30, holds its 5- and 20-minute bests and its NGP within 3% of
 # the speed it was swum at. Read by a pool swim's rules it has no 20-minute

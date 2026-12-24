@@ -197,6 +197,12 @@ Pace :: [].{
 	swim_turn_s : I64
 	swim_turn_s = 5
 
+	# How far a watch's or a phone's GPS moves its distance at a time, about
+	# 7 m (ADR 0008's update on pace from a GPS stream). Over W seconds one
+	# step moves a mean speed by gps_step_m / W.
+	gps_step_m : F64
+	gps_step_m = 7.0
+
 	# the break_s a pace stream's bests roll with
 	# (best_rolling_mean_moving_within): a break of dt wall seconds holds
 	# dt - 1 seconds without distance gained
@@ -232,8 +238,10 @@ Pace :: [].{
 	# How a stretch without distance gained is read, from the sample that
 	# last gained to the one that next gains: `Within(s)`, motion when it
 	# lasts at most s seconds; `Covered`, motion when the distance its end
-	# gains covers it (covers_stretch).
-	Still : [Within(I64), Covered]
+	# gains covers it at the recording's median speed (covers_stretch);
+	# `Climbed`, as `Covered`, at the climb's own speed where the route
+	# climbs beside the stretch (climb_speed).
+	Still : [Within(I64), Covered, Climbed]
 
 	# A pool swim's stretch is a turn at most (swim_turn_s): a rest at the
 	# wall is a stretch without distance gained too, and bridging it would
@@ -242,39 +250,127 @@ Pace :: [].{
 	# to the fill bound past which the resampler stops bridging: at their
 	# pace a step is crossed well inside it. Two sampled streams hold
 	# stretches past that bound that are not stops, and read them by what
-	# their end gains (`Covered`): an open-water swim's, whose fix is lost
+	# their end gains: an open-water swim's (`Covered`), whose fix is lost
 	# whenever the watch is under water and whose distance then jumps on by
-	# what was swum, and a walk's or a hike's, where one step of the GPS
-	# distance takes longer the slower the walk and the steeper the climb.
+	# what was swum, and a walk's or a hike's (`Climbed`), where one step of
+	# the GPS distance takes longer the slower the walk and the steeper the
+	# climb.
 	pace_still : Recorded -> Still
 	pace_still = |rec|
 		match rec {
 			Lengths => Within(swim_turn_s)
 			Sampled(sport) =>
-				if (List.contains(["Swim", "Walk"], Sports.canonical(sport))) Covered else Within(Metrics.max_fill_gap)
+				if (Sports.canonical(sport) == "Walk") Climbed else if (Sports.canonical(sport) == "Swim") Covered else Within(Metrics.max_fill_gap)
 		}
 
 	# A stretch without distance gained ends one of two ways. Motion the
 	# GPS had not registered, a step not yet taken or a fix lost under
 	# water, ends in a gain covering the stretch at the pace around it; a
 	# stop ends in a gain covering only the moments since moving again. The
-	# seconds the closing gain takes at the recording's own median speed
-	# between gaining samples (median_gain_speed) are its moving seconds,
-	# and the rest of the stretch is time it does not account for. That
-	# rest is read by the rule a run's stream is read by: up to the 1 Hz
-	# fill bound it is a GPS step not yet taken, and past it a stop of that
-	# many seconds. A run's rule is this one with no seconds accounted for,
-	# which at a run's pace, a step crossed in a second or two, is all but
-	# the same. The median speed is the athlete's own pace on the recording,
-	# a labelled best approximation of the pace around each stretch (ADR
-	# 0026): a climb walked far slower than the median accounts for fewer
-	# of its seconds than it took. A stretch longer than max_sample_gap_s,
-	# the longest gap stride credits as training time anywhere, is a stop
-	# whatever it gains.
+	# seconds the closing gain takes at the pace around the stretch are its
+	# moving seconds, and the rest of the stretch is time it does not
+	# account for. That rest is read by the rule a run's stream is read by:
+	# up to the 1 Hz fill bound it is a GPS step not yet taken, and past it
+	# a stop of that many seconds. A run's rule is this one with no seconds
+	# accounted for, which at a run's pace, a step crossed in a second or
+	# two, is all but the same. The pace around a stretch is the recording's
+	# own median speed between gaining samples (median_gain_speed), a
+	# labelled best approximation (ADR 0026), and on a walk's or a hike's
+	# climb the climb's own speed (climb_speed). A stretch longer than
+	# max_sample_gap_s, the longest gap stride credits as training time
+	# anywhere, is a stop whatever it gains.
 	covers_stretch : F64, F64, F64 -> Bool
-	covers_stretch = |secs, gained, median| {
-		moving = if (median > 0.0) gained / median else 0.0
+	covers_stretch = |secs, gained, speed| {
+		moving = if (speed > 0.0) gained / speed else 0.0
 		secs <= (Metrics.max_sample_gap_s).to_f64() and secs - moving <= (Metrics.max_fill_gap).to_f64()
+	}
+
+	# The height a route must gain beside a stretch to be a climb. Strava
+	# counts elevation gain only once "climbing [occurs] consistently for
+	# more than 10 meters for activities without strong barometric data",
+	# and 2 m with it (Strava, Elevation on Strava FAQ): a phone's elevation
+	# is noisy, and Strava smooths it before it counts any. The 10 m holds
+	# for either source.
+	climb_rise_m : F64
+	climb_rise_m = 10.0
+
+	# The seconds either side of a stretch whose height gain makes it a
+	# climb: long enough that a hike's steep, slow climb, a step of a phone's
+	# GPS distance every 20 s on a 30% grade, gains more than climb_rise_m
+	# in them, and short enough that a hike's flat stretches beside a short
+	# climb do not reach it. A labelled best approximation (ADR 0026).
+	climb_flank_s : F64
+	climb_flank_s = 180.0
+
+	# The speed the pace around a stretch of a walk or a hike is read at.
+	# A walk's speed falls far below its median on a steep climb, and its
+	# GPS distance then steps so slowly that each step leaves a stretch the
+	# median cannot account for, so a climb read at the median loses most of
+	# its seconds as stops. Each flank of the stretch, the samples within
+	# climb_flank_s before its first sample and those within it after its
+	# last, climbs when it gains more than climb_rise_m, and a climbing
+	# flank's own distance over its seconds is the climb's speed. The
+	# stretch reads at the slower of the median and each climbing flank's
+	# speed. A stop on the flat, a stand drifting in elevation included,
+	# reads at the median, since only the height gained beside it counts and
+	# none of its own; a stop on a climb reads at the climb's speed, which
+	# its closing step still covers in the seconds that step takes, so it
+	# remains a stop past the fill bound. `xs` holds the recording's samples
+	# and `i` and `j` the indexes of the stretch's first and last.
+	climb_speed : List({ t : F64, d : F64, a : F64 }), U64, U64, F64 -> F64
+	climb_speed = |xs, i, j, median| {
+		n = List.len(xs)
+		at = |k| List.get(xs, k) ?? { t: 0.0, d: 0.0, a: 0.0 }
+		first = at(i)
+		last = at(j)
+		from = first_where(xs, |x| x.t < first.t - climb_flank_s, 0, i)
+		to = (first_where(xs, |x| x.t <= last.t + climb_flank_s, j, n)) - 1
+		flank = |a, z| {
+			secs = z.t - a.t
+			if (z.a - a.a > climb_rise_m and secs > 0.0 and z.d > a.d) Ok((z.d - a.d) / secs) else Err(Level)
+		}
+		slower = |v, f|
+			match f {
+				Ok(c) => v.min(c)
+				Err(_) => v
+			}
+		slower(slower(median, flank(at(from), first)), flank(last, at(to)))
+	}
+
+	# The first index in [lo, hi) of a list ordered by `before` at which
+	# `before` no longer holds, hi when it holds throughout.
+	first_where : List(a), (a -> Bool), U64, U64 -> U64
+	first_where = |xs, before, lo, hi|
+		if lo >= hi {
+			lo
+		} else {
+			mid = lo + (hi - lo) // 2
+			match List.get(xs, mid) {
+				Ok(x) if before(x) => first_where(xs, before, mid + 1, hi)
+				_ => first_where(xs, before, lo, mid)
+			}
+		}
+
+	# The grade of the climb each sample of a walk's or a hike's recording
+	# lies beside, read as climb_speed reads a stretch's flanks: of the
+	# samples within climb_flank_s before it and those within it after it,
+	# each that gains more than climb_rise_m over distance gained is a climb
+	# at its height over its distance, and the steeper is the sample's
+	# grade; 0 beside no climb.
+	climb_grade : List(F64), List(F64), List(F64) -> List(F64)
+	climb_grade = |time, dist, alt| {
+		xs = List.map2(List.map2(time, dist, |t, d| { t, d }), alt, |x, a| { t: x.t, d: x.d, a })
+		n = List.len(xs)
+		at = |k| List.get(xs, k) ?? { t: 0.0, d: 0.0, a: 0.0 }
+		flank = |a, z| if (z.a - a.a > climb_rise_m and z.d > a.d) (z.a - a.a) / (z.d - a.d) else 0.0
+		List.map_with_index(
+			xs,
+			|x, i| {
+				from = first_where(xs, |y| y.t < x.t - climb_flank_s, 0, i)
+				to = (first_where(xs, |y| y.t <= x.t + climb_flank_s, i, n)) - 1
+				flank(at(from), x).max(flank(x, at(to)))
+			},
+		)
 	}
 
 	# The median speed between a recording's gaining samples, each from the
@@ -329,46 +425,55 @@ Pace :: [].{
 	# the bound is motion, and keeps only its first sample, so the
 	# resampler, given the same bound, spreads its closing step over it; a
 	# longer one is a stop and keeps every sample as it is. Under `Covered`
-	# a stretch may be longer than the fill bound the series is resampled
-	# with, so its samples are kept, at the distance and altitude its
-	# closing step reaches by each one, and the resampler meets no gap the
-	# stream did not have. The step is spread over the whole stretch when
-	# it covers it (covers_stretch), and over a stop's last seconds when it
-	# does not: as many as the step takes at the recording's median speed
-	# between gaining samples, since a stop's closing step was walked or
-	# swum once moving again, so its seconds are the stop's moving seconds.
-	# A stretch the stream ends in keeps every sample as it is.
+	# and `Climbed` a stretch may be longer than the fill bound the series
+	# is resampled with, so its samples are kept, at the distance and
+	# altitude its closing step reaches by each one, and the resampler meets
+	# no gap the stream did not have. The step is spread over the whole
+	# stretch when it covers it (covers_stretch), and over a stop's last
+	# seconds when it does not: as many as the step takes at the pace around
+	# the stretch, since a stop's closing step was walked or swum once
+	# moving again, so its seconds are the stop's moving seconds. That pace
+	# is the recording's median speed between gaining samples, and under
+	# `Climbed` the climb's own where the route climbs beside the stretch
+	# (climb_speed). A stretch the stream ends in keeps every sample as it
+	# is.
 	collapse_still : List(F64), List(F64), List(F64), Still -> { time : List(F64), dist : List(F64), alt : List(F64) }
 	collapse_still = |time, dist, alt, rule| {
 		samples = List.map2(List.map2(time, dist, |t, d| { t, d }), alt, |x, a| { t: x.t, d: x.d, a })
+		indexed = List.map_with_index(samples, |x, i| { t: x.t, d: x.d, a: x.a, i })
+		spread = |p, s, held, speed| {
+			from =
+				if covers_stretch(s.t - p.t, s.d - p.d, speed) {
+					p.t
+				} else if speed > 0.0 {
+					(s.t - (s.d - p.d) / speed).max(p.t)
+				} else {
+					s.t
+				}
+			List.map(
+				held,
+				|h|
+					if h.t > from {
+						{ ..h, d: p.d + (s.d - p.d) * (h.t - from) / (s.t - from), a: p.a + (s.a - p.a) * (h.t - from) / (s.t - from) }
+					} else {
+						h
+					},
+			)
+		}
 		bridge =
 			match rule {
 				Within(bound) => |p, s, held| if (s.t - p.t <= (bound).to_f64()) [] else held
 				Covered => {
 					median = median_gain_speed(time, dist)
-					|p, s, held| {
-						from =
-							if covers_stretch(s.t - p.t, s.d - p.d, median) {
-								p.t
-							} else if median > 0.0 {
-								(s.t - (s.d - p.d) / median).max(p.t)
-							} else {
-								s.t
-							}
-						List.map(
-							held,
-							|h|
-								if h.t > from {
-									{ t: h.t, d: p.d + (s.d - p.d) * (h.t - from) / (s.t - from), a: p.a + (s.a - p.a) * (h.t - from) / (s.t - from) }
-								} else {
-									h
-								},
-						)
-					}
+					|p, s, held| spread(p, s, held, median)
+				}
+				Climbed => {
+					median = median_gain_speed(time, dist)
+					|p, s, held| spread(p, s, held, climb_speed(samples, p.i, s.i, median))
 				}
 			}
 		walked = List.fold(
-			samples,
+			indexed,
 			{ out: [], anchor: Err(NoAnchor), held: [] },
 			|acc, s|
 				match acc.anchor {
@@ -574,8 +679,8 @@ expect {
 		and Pace.pace_break_s(open) == Metrics.max_sample_gap_s
 		and Pace.pace_still(pool) == Within(5)
 		and Pace.pace_still(open) == Covered
-		and Pace.pace_still(walk) == Covered
-		and Pace.pace_still(Pace.recorded("Hike", NotStored)) == Covered
+		and Pace.pace_still(walk) == Climbed
+		and Pace.pace_still(Pace.recorded("Hike", NotStored)) == Climbed
 		and Pace.pace_still(Sampled("Run")) == Within(Metrics.max_fill_gap)
 		and Pace.pace_still(Sampled("TrailRun")) == Within(Metrics.max_fill_gap)
 		and Pace.pace_still(Sampled("Ride")) == Within(Metrics.max_fill_gap)

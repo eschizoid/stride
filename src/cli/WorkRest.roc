@@ -33,14 +33,17 @@ import Pace
 # GPS's, holding while the fix is lost under water and jumping on at the
 # next, and a walk's or a hike's moves a GPS step at a time, the slower the
 # longer between steps. Both are read the way their stored pace numbers
-# read them (Pace.pace_still, `Covered`): a stretch without distance gained
-# whose closing gain, at the recording's median speed, leaves more than the
-# fill bound unaccounted for is a stop, and any other is motion. A stop is
-# rest. An open-water swim's second is work while it gains distance; a
-# walk's while it moves at stop_speed or more, the speed under which a
-# second on foot is standing. Every stop that rule finds stands as a rest:
-# it is longer than the fill bound, so the shortest resting stretch these
-# readings keep is one second past it.
+# read them (Pace.pace_still, `Covered` and `Climbed`): a stretch without
+# distance gained whose closing gain, at the pace around it, leaves more
+# than the fill bound unaccounted for is a stop, and any other is motion.
+# The pace around it is the recording's median speed, and on a walk's or a
+# hike's climb the climb's own (Pace.climb_speed). A stop is rest. An
+# open-water swim's second is work while it gains distance; a walk's while
+# it moves at stop_speed or more, the speed under which a second on foot
+# is standing, or beside a climb while its speed graded by the climb's
+# cost reaches it (walk_seconds). Every stop that rule finds stands as a
+# rest: it is longer than the fill bound, so the shortest resting stretch
+# these readings keep is one second past it.
 #
 # Sparse recordings. Garmin's Smart recording "records key points where you
 # change direction, pace, or heart rate" where Every Second "records points
@@ -91,8 +94,9 @@ WorkRest :: [].{
 	# open-water swim from a pool swim, Pace.recorded), its laps, the
 	# stream's time samples, and each signal as (elapsed second, value)
 	# pairs with null samples dropped. `watts` holds measured watts only,
-	# `hr` in-band heart rate only.
-	Recording : { sport : Str, erg : Bool, route : [Positions, NoPositions, NotStored], laps : List(Laps.Lap), time : List(F64), dist : List({ t : I64, v : F64 }), cadence : List({ t : I64, v : F64 }), watts : List({ t : I64, v : F64 }), hr : List({ t : I64, v : F64 }) }
+	# `hr` in-band heart rate only; `alt` is the altitude stream, which
+	# only a walk's or a hike's reading reads.
+	Recording : { sport : Str, erg : Bool, route : [Positions, NoPositions, NotStored], laps : List(Laps.Lap), time : List(F64), dist : List({ t : I64, v : F64 }), alt : List({ t : I64, v : F64 }), cadence : List({ t : I64, v : F64 }), watts : List({ t : I64, v : F64 }), hr : List({ t : I64, v : F64 }) }
 
 	Basis : [RunCadence, RunSpeed, StrokeRate, Flywheel, SwimLaps, SwimStream, SwimGps, PedalWatts, PedalCadence, Moving]
 
@@ -198,12 +202,12 @@ WorkRest :: [].{
 	smooth_half_s : U64
 	smooth_half_s = 5
 
-	# How far a watch's GPS moves its distance at a time (ADR 0008's update
-	# on pace from a GPS stream). Over a block of W seconds one step moves
-	# its mean speed by gps_step_m / W, so a block reads as walking only when
-	# its mean speed sits that far under the running boundary.
+	# How far a watch's GPS moves its distance at a time (Pace.gps_step_m).
+	# Over a block of W seconds one step moves its mean speed by
+	# gps_step_m / W, so a block reads as walking only when its mean speed
+	# sits that far under the running boundary.
 	gps_step_m : F64
-	gps_step_m = 7.0
+	gps_step_m = Pace.gps_step_m
 
 	# the shortest stretch that stands as its own
 	min_stretch_s : I64
@@ -292,13 +296,56 @@ WorkRest :: [].{
 
 	# An open-water swim's or a walk's seconds by its distance, each stretch
 	# without distance gained read as its stored pace numbers read it
-	# (Pace.collapse_still, `Covered`): one its closing gain accounts for is
-	# motion, its gain spread over it, and any other a stop, its seconds
-	# without distance.
-	covered_seconds : List({ t : I64, v : F64 }), I64 -> List({ t : I64, v : F64 })
-	covered_seconds = |dist, bound| {
-		collapsed = Pace.collapse_still(List.map(dist, |p| I64.to_f64(p.t)), List.map(dist, |p| p.v), List.map(dist, |_| 0.0), Covered)
+	# (Pace.collapse_still, `Covered` for a swim and `Climbed` for a walk,
+	# over the altitude at each distance sample): one its closing gain
+	# accounts for is motion, its gain spread over it, and any other a stop,
+	# its seconds without distance.
+	covered_seconds : List({ t : I64, v : F64 }), List(F64), I64, Pace.Still -> List({ t : I64, v : F64 })
+	covered_seconds = |dist, alt, bound, rule| {
+		collapsed = Pace.collapse_still(List.map(dist, |p| I64.to_f64(p.t)), List.map(dist, |p| p.v), alt, rule)
 		speed_seconds(List.map2(collapsed.time, collapsed.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), bound)
+	}
+
+	# A walk's altitude at each of its distance samples: the altitude
+	# recorded at that second, else the last recorded before it, else the
+	# first recorded; flat with none.
+	walk_alt : List({ t : I64, v : F64 }), List({ t : I64, v : F64 }) -> List(F64)
+	walk_alt = |dist, alt| {
+		by_t = to_dict(alt)
+		first = List.first(alt).map_ok(|p| p.v).ok_or(0.0)
+		(
+			List.fold(
+				dist,
+				{ out: [], last: first },
+				|acc, p| {
+					v = Dict.get(by_t, p.t).ok_or(acc.last)
+					{ out: List.append(acc.out, v), last: v }
+				},
+			)
+		).out
+	}
+
+	# A walk's or a hike's seconds, each as working or not. A second on
+	# foot is walking at stop_speed or more (Bohannon and Andrews, above),
+	# a speed on the flat. Beside a climb a second is walking when its
+	# flat-equivalent speed, its speed graded by the climb's cost
+	# (Pace.minetti_ratio at Pace.climb_grade, the climb's grade over its
+	# flank rather than the second's own, which a step of a phone's
+	# elevation swings far either way), reaches stop_speed, so a steep slow
+	# climb is walked however slowly its distance moves. A second without
+	# distance is standing wherever it lies.
+	walk_seconds : Recording, I64 -> List({ t : I64, working : Bool, walked : Bool })
+	walk_seconds = |r, bound| {
+		alt = walk_alt(r.dist, r.alt)
+		time = List.map(r.dist, |p| I64.to_f64(p.t))
+		dist = List.map(r.dist, |p| p.v)
+		collapsed = Pace.collapse_still(time, dist, alt, Climbed)
+		ts = List.map(r.dist, |p| p.t)
+		grades = Pace.climb_grade(time, dist, alt)
+		pairs = List.map2(List.map2(List.drop_last(ts, 1), List.drop_first(ts, 1), |a, z| { a, z }), List.map2(List.drop_last(grades, 1), List.drop_first(grades, 1), |x, y| x.max(y)), |p, g| { a: p.a, z: p.z, g })
+		climbing = List.fold(pairs, Dict.empty(), |d, p| if (p.g <= 0.0 or p.z - p.a <= 0 or p.z - p.a > bound) d else Iter.fold((p.a + 1..=p.z).iter(), d, |dd, s| Dict.insert(dd, s, Pace.minetti_ratio(p.g))))
+		cost = |t| Dict.get(climbing, t).ok_or(1.0)
+		List.map(speed_seconds(List.map2(collapsed.time, collapsed.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), bound), |s| { t: s.t, working: s.v >= stop_speed or s.v * cost(s.t) >= stop_speed, walked: False })
 	}
 
 	# A swim's seconds from its laps (Laps.spans): an interval lap's at its
@@ -379,9 +426,9 @@ WorkRest :: [].{
 			Flywheel | SwimStream =>
 				List.map(speed_seconds(r.dist, bound), |s| { t: s.t, working: s.v > 0.0, walked: False })
 			SwimGps =>
-				List.map(covered_seconds(r.dist, bound), |s| { t: s.t, working: s.v > 0.0, walked: False })
+				List.map(covered_seconds(r.dist, List.map(r.dist, |_| 0.0), bound, Covered), |s| { t: s.t, working: s.v > 0.0, walked: False })
 			Moving =>
-				List.map(covered_seconds(r.dist, bound), |s| { t: s.t, working: s.v >= stop_speed, walked: False })
+				walk_seconds(r, bound)
 			SwimLaps =>
 				List.map(lap_seconds(r.laps), |s| { t: s.t, working: s.working, walked: False })
 		}
@@ -572,7 +619,7 @@ WorkRest :: [].{
 				if List.is_empty(secs) or (b != SwimLaps and spacing > bound) {
 					none("too_sparse")
 				} else {
-					speed_secs = if (b == SwimLaps) List.map(lap_seconds(r.laps), |s| { t: s.t, v: s.v }) else if (b == RunCadence or b == RunSpeed) run_seconds(r.dist, bound) else if (b == SwimGps or b == Moving) covered_seconds(r.dist, bound) else speed_seconds(r.dist, bound)
+					speed_secs = if (b == SwimLaps) List.map(lap_seconds(r.laps), |s| { t: s.t, v: s.v }) else if (b == RunCadence or b == RunSpeed) run_seconds(r.dist, bound) else if (b == SwimGps) covered_seconds(r.dist, List.map(r.dist, |_| 0.0), bound, Covered) else if (b == Moving) covered_seconds(r.dist, walk_alt(r.dist, r.alt), bound, Climbed) else speed_seconds(r.dist, bound)
 					pieces = stretches_of(secs, to_dict(speed_secs), to_dict(held_seconds(r.hr, bound)), to_dict(held_seconds(r.watts, bound)))
 					parts = settled(pieces, min_stretches(b), b == RunSpeed, cut)
 					base = { ..none(""), basis: basis_name(b), bound_s: bound, spacing_s: spacing }
@@ -598,7 +645,7 @@ WorkRest :: [].{
 									longest_s: summed.longest_s,
 									err_s: List.fold(work, 0, |acc, e| acc + e.err),
 									longest_err_s: longest.err,
-									run_walk: (b == RunCadence or b == RunSpeed) and walks_between(parts, b == RunSpeed, cut),
+									run_walk: (b == RunCadence or b == RunSpeed) and run_walk_of(parts, b == RunSpeed, cut),
 									stretches: parts,
 								},
 								summed,
@@ -692,28 +739,56 @@ WorkRest :: [].{
 	walk_break_s : I64
 	walk_break_s = 30
 
-	# Whether a walk break lies between two working stretches: a resting
-	# stretch at least walk_break_s long and mostly walked, and read by
-	# speed, at a mean speed clearly a walk's: stop_speed or more, and under
-	# the running boundary by more than one GPS step over its length. A
-	# run/walk, as against a run with stops.
-	walks_between : List(Stretch), Bool, F64 -> Bool
-	walks_between = |parts, by_speed, line|
-		(
-			List.fold(
-				parts,
-				{ seen_work: False, walk_after: False, found: False },
-				|acc, s| {
-					m = mean_speed(s)
-					walk_speed = !by_speed or (m >= stop_speed and m < line - gps_step_m / I64.to_f64(s.secs))
-					if s.working {
-						{ seen_work: True, walk_after: False, found: acc.found or acc.walk_after }
-					} else {
-						{ ..acc, walk_after: acc.walk_after or (acc.seen_work and s.secs >= walk_break_s and s.walked_s * 2 > s.secs and walk_speed) }
+	# The share of a run's running span that a single walk break must hold
+	# to make it a run/walk: a twentieth, so a minute's walk inside a run of
+	# 20 minutes, the window the threshold rule reads its bests over, leaves
+	# it a run. Structured run/walk sessions walk more, or more often. Every
+	# run/walk session of the NHS Couch to 5K plan walks at least twice
+	# between its running stretches but two, which walk once: 5 of 21
+	# minutes (run 8, walk 5, run 8) and 3 of 23 (run 10, walk 3, run 10),
+	# 24% and 13% of their span. Galloway's run-walk-run ratios, from run
+	# 4 min and walk 30 s at 8 minutes a mile to run 10 s and walk 30 s at
+	# 16, walk at least a tenth of every cycle and repeat it through the
+	# session. A labelled best approximation (ADR 0026).
+	walk_share_min : F64
+	walk_share_min = 0.05
+
+	# Whether a run is a run/walk, as against a run with a walk break or with
+	# stops. A walk break is a resting stretch at least walk_break_s long and
+	# mostly walked, and read by speed, at a mean speed clearly a walk's:
+	# stop_speed or more, and under the running boundary by more than one
+	# GPS step over its length. A run is a run/walk when walk breaks lie in
+	# two or more of the gaps between its working stretches, or in one gap
+	# holding at least walk_share_min of the seconds from its first working
+	# stretch to the end of its last.
+	run_walk_of : List(Stretch), Bool, F64 -> Bool
+	run_walk_of = |parts, by_speed, line| {
+		walk = |s| {
+			m = mean_speed(s)
+			walk_speed = !by_speed or (m >= stop_speed and m < line - gps_step_m / I64.to_f64(s.secs))
+			!(s.working) and s.secs >= walk_break_s and s.walked_s * 2 > s.secs and walk_speed
+		}
+		gaps = List.fold(
+			parts,
+			{ seen_work: False, span_s: 0.I64, gap_s: 0.I64, gap_walked_s: 0.I64, breaks: 0.I64, walked_s: 0.I64 },
+			|acc, s|
+				if s.working {
+					found = acc.seen_work and acc.gap_walked_s > 0
+					{
+						seen_work: True,
+						span_s: acc.span_s + (if (acc.seen_work) acc.gap_s else 0) + s.secs,
+						gap_s: 0,
+						gap_walked_s: 0,
+						breaks: if (found) acc.breaks + 1 else acc.breaks,
+						walked_s: if (found) acc.walked_s + acc.gap_walked_s else acc.walked_s,
 					}
+				} else {
+					{ ..acc, gap_s: acc.gap_s + s.secs, gap_walked_s: if (walk(s)) acc.gap_walked_s + s.secs else acc.gap_walked_s }
 				},
-			)
-		).found
+		)
+		gaps.breaks >= 2 or (gaps.breaks == 1 and gaps.span_s > 0 and I64.to_f64(gaps.walked_s) >= walk_share_min * I64.to_f64(gaps.span_s))
+	}
+
 	# A run/walk's stretches as its segments: each working stretch a work
 	# segment at its speed, the walks between them recoveries, the first and
 	# last resting stretch the warm-up and cool-down. Stretches of one kind
@@ -857,7 +932,7 @@ wr_record = |legs, every| {
 
 # a run's recording for the reader, with or without its cadence stream
 wr_run : { time : List(F64), dist : List({ t : I64, v : F64 }), cadence : List({ t : I64, v : F64 }) }, Bool -> WorkRest.Recording
-wr_run = |rec, with_cadence| { sport: "Run", erg: False, route: NotStored, laps: [], time: rec.time, dist: rec.dist, cadence: if (with_cadence) rec.cadence else [], watts: [], hr: [] }
+wr_run = |rec, with_cadence| { sport: "Run", erg: False, route: NotStored, laps: [], time: rec.time, dist: rec.dist, alt: [], cadence: if (with_cadence) rec.cadence else [], watts: [], hr: [] }
 
 # Couch to 5K's first run: a 5-minute walk, eight times 60 s running at
 # 2.3 m/s and 90 s walking at 1.45 m/s, and a 5-minute walk
@@ -974,7 +1049,7 @@ expect {
 	watts = List.map_with_index(secs, |_, i| { t: i.to_i64_wrap(), v: if (i >= 900 and i < 960) 0.0 else if (i % 60 < 5) 0.0 else 150.0 })
 	hr = List.map_with_index(secs, |_, i| { t: i.to_i64_wrap(), v: if (i >= 900 and i < 960) 100.0 else 130.0 })
 	time = List.map(watts, |p| I64.to_f64(p.t))
-	r = WorkRest.read({ sport: "VirtualRide", erg: False, route: NotStored, laps: [], time, dist: [], cadence: [], watts, hr })
+	r = WorkRest.read({ sport: "VirtualRide", erg: False, route: NotStored, laps: [], time, dist: [], alt: [], cadence: [], watts, hr })
 	r.basis == "power" and wr_near(r.resting_s, 60, 5) and wr_near(r.longest_s, 900, 6) and (r.hr - 130.0).abs() < 0.5 and r.watts_known and r.watts < 150.0 and r.watts > 130.0 and !(r.speed_known)
 }
 
@@ -982,7 +1057,7 @@ expect {
 # paused between them, the paused minutes rest.
 expect {
 	rate = List.map_with_index(List.repeat({}, 1020), |_, i| { t: i.to_i64_wrap(), v: if ((i >= 300 and i < 360) or (i >= 660 and i < 720)) 0.0 else 24.0 })
-	r = WorkRest.read({ sport: "Rowing", erg: Bool.True, route: NotStored, laps: [], time: List.map(rate, |p| I64.to_f64(p.t)), dist: [], cadence: rate, watts: [], hr: [] })
+	r = WorkRest.read({ sport: "Rowing", erg: Bool.True, route: NotStored, laps: [], time: List.map(rate, |p| I64.to_f64(p.t)), dist: [], alt: [], cadence: rate, watts: [], hr: [] })
 	r.basis == "stroke_rate" and wr_near(r.working_s, 899, 2) and wr_near(r.resting_s, 120, 2) and wr_near(r.longest_s, 300, 1)
 }
 
@@ -991,7 +1066,7 @@ expect {
 expect {
 	lap = |start, secs, m| { start_s: start, elapsed_s: secs, distance_m: m, start_index: 0, end_index: 0 }
 	laps = [lap(0, 100, 100.0), lap(100, 20, 0.0), lap(120, 100, 100.0), lap(220, 20, 0.0), lap(240, 100, 100.0), lap(340, 20, 0.0), lap(360, 100, 100.0)]
-	r = WorkRest.read({ sport: "Swim", erg: Bool.False, route: NotStored, laps, time: [], dist: [], cadence: [], watts: [], hr: [] })
+	r = WorkRest.read({ sport: "Swim", erg: Bool.False, route: NotStored, laps, time: [], dist: [], alt: [], cadence: [], watts: [], hr: [] })
 	r.basis == "laps" and r.working_s == 400 and r.resting_s == 60 and r.longest_s == 100 and (r.speed - 1.0).abs() < 0.001
 }
 
@@ -1002,7 +1077,7 @@ expect {
 	at = [0, 30, 60, 90, 120, 140, 170, 200, 230, 260]
 	m = [0.0, 25.0, 50.0, 75.0, 100.0, 100.0, 125.0, 150.0, 175.0, 200.0]
 	dist = List.map2(at, m, |t, v| { t, v })
-	r = WorkRest.read({ sport: "Swim", erg: Bool.False, route: NoPositions, laps: [], time: List.map(at, |t| I64.to_f64(t)), dist, cadence: [], watts: [], hr: [] })
+	r = WorkRest.read({ sport: "Swim", erg: Bool.False, route: NoPositions, laps: [], time: List.map(at, |t| I64.to_f64(t)), dist, alt: [], cadence: [], watts: [], hr: [] })
 	r.basis == "stream" and r.working_s == 240 and r.resting_s == 20 and r.longest_s == 120
 }
 
@@ -1021,14 +1096,37 @@ expect {
 		and !(WorkRest.view({ ..stored, hr_known: Bool.False }).per_beat_known)
 }
 
-# A walk of 20 s between two runs is too short for a walk break; one of
-# 40 s makes the run a run/walk.
+# A walk of 20 s between two runs is too short for a walk break, twice
+# over; two walks of 40 s are two walk breaks and make the run a run/walk.
 expect {
 	run = { secs: 600, mps: 2.6, cad: 82.0 }
 	walk = |secs| { secs, mps: 1.45, cad: 56.0 }
-	brief = WorkRest.read(wr_run(wr_record([run, walk(20), run], 1), Bool.True))
-	broken = WorkRest.read(wr_run(wr_record([run, walk(40), run], 1), Bool.True))
-	!(brief.run_walk) and wr_near(brief.resting_s, 20, 2) and broken.run_walk
+	brief = WorkRest.read(wr_run(wr_record([run, walk(20), run, walk(20), run], 1), Bool.True))
+	broken = WorkRest.read(wr_run(wr_record([run, walk(40), run, walk(40), run], 1), Bool.True))
+	!(brief.run_walk) and wr_near(brief.resting_s, 40, 3) and broken.run_walk
+}
+
+# A continuous run with one walk break is a run: forty minutes at 3.2 m/s
+# with a minute's walk at 1.45 m/s after the first twenty, read by its
+# cadence and by its speed, every second and in Smart mode, and on a
+# phone's GPS (Pace.gps_record with the road's turns, jumps and stops) on
+# twelve sample draws. A single walk break holding more of the running
+# span still makes a run/walk: Couch to 5K's run 10, walk 3, run 10, and
+# the beginner fake athlete's run 10, walk 1.5, run 10, each between a
+# 5-minute walking warm-up and cool-down; and so does its first run, a
+# minute's running between walks of 90 s.
+expect {
+	tempo = [{ secs: 1200, mps: 3.2, cad: 86.0 }, { secs: 60, mps: 1.45, cad: 56.0 }, { secs: 1200, mps: 3.2, cad: 86.0 }]
+	once = |walk_s| [{ secs: 300, mps: 1.45, cad: 56.0 }, { secs: 600, mps: 2.4, cad: 80.0 }, { secs: walk_s, mps: 1.45, cad: 56.0 }, { secs: 600, mps: 2.4, cad: 80.0 }, { secs: 300, mps: 1.45, cad: 56.0 }]
+	read = |legs, every, cad| WorkRest.read(wr_run(wr_record(legs, every), cad))
+	all_ways = |legs, want| List.all([read(legs, 1, Bool.True), read(legs, 1, Bool.False), read(legs, 12, Bool.True), read(legs, 12, Bool.False)], |r| r.share_known and r.run_walk == want)
+	moving = Pace.gps_seconds([{ secs: 1200, cms: 320 }, { secs: 60, cms: 145 }, { secs: 1200, cms: 320 }])
+	phone = |seed| WorkRest.read(wr_gps("Run", NotStored, Pace.gps_record(seed, Pace.gps_rough(moving), Pace.gps_stops)))
+	all_ways(tempo, Bool.False)
+		and Iter.fold((1.I64..=12).iter(), Bool.True, |ok, seed| ok and !(phone(seed).run_walk))
+		and all_ways(once(180), Bool.True)
+		and all_ways(once(90), Bool.True)
+		and all_ways(wr_c25k_first, Bool.True)
 }
 
 # A beginner's run/walk between a 5-minute walking warm-up and cool-down,
@@ -1047,7 +1145,7 @@ expect {
 	# a moving second's place on the clock: every stop before it adds its seconds
 	clock = |m, stops| m + List.fold(stops, 0, |acc, s| if (s.at <= m) acc + s.secs else acc)
 	found = |rec, stops| {
-		r = WorkRest.read({ sport: "Run", erg: Bool.False, route: NotStored, laps: [], time: rec.time, dist: List.map2(rec.time, rec.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), cadence: [], watts: [], hr: [] })
+		r = WorkRest.read({ sport: "Run", erg: Bool.False, route: NotStored, laps: [], time: rec.time, dist: List.map2(rec.time, rec.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), alt: [], cadence: [], watts: [], hr: [] })
 		works = List.keep_if(WorkRest.segments(r), |s| s.kind == Work)
 		# each minute's start, and where it resumes after a stop inside it
 		want = Iter.fold((0.I64..<10).iter(), [], |acc, k| List.append(acc, { at: clock(300 + 120 * k, stops), resumes: List.keep_oks(stops, |s| if (s.at > 300 + 120 * k and s.at < 360 + 120 * k) Ok(clock(s.at, stops)) else Err(Outside)) }))
@@ -1122,14 +1220,14 @@ expect {
 	coasting = |i| i >= 600 and i < 660
 	watts = List.map_with_index(secs, |_, i| { t: i.to_i64_wrap(), v: if (stopped(i) or coasting(i)) 0.0 else 180.0 })
 	dist = List.map_with_index(List.append(secs, {}), |_, i| { t: i.to_i64_wrap(), v: Iter.fold((0.U64..<i).iter(), 0.0.F64, |d, k| d + (if (stopped(k)) 0.0 else if (coasting(k)) 12.0 else 8.0)) })
-	r = WorkRest.read({ sport: "Ride", erg: Bool.False, route: NotStored, laps: [], time: List.map(dist, |p| I64.to_f64(p.t)), dist, cadence: [], watts, hr: [] })
+	r = WorkRest.read({ sport: "Ride", erg: Bool.False, route: NotStored, laps: [], time: List.map(dist, |p| I64.to_f64(p.t)), dist, alt: [], cadence: [], watts, hr: [] })
 	r.basis == "power" and wr_near(r.resting_s, 60, 3) and wr_near(r.longest_s, 1200, 3)
 }
 
 # A session on a GPS stream for the reader, from Pace's recordings: its
 # sport, where its route stands and the recording.
 wr_gps : Str, [Positions, NoPositions, NotStored], { time : List(F64), dist : List(F64) } -> WorkRest.Recording
-wr_gps = |sport, route, rec| { sport, erg: Bool.False, route, laps: [], time: rec.time, dist: List.map2(rec.time, rec.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), cadence: [], watts: [], hr: [] }
+wr_gps = |sport, route, rec| { sport, erg: Bool.False, route, laps: [], time: rec.time, dist: List.map2(rec.time, rec.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), alt: [], cadence: [], watts: [], hr: [] }
 
 # A walk on a phone's GPS (Pace.gps_run: samples 1 to 3 s apart, the
 # distance in 7 m steps, stops at lights) reads as moving against stopped,
@@ -1163,6 +1261,43 @@ expect {
 	steady.basis == "gps" and steady.share_known and steady.resting_s == 0 and wr_near(steady.working_s, 1800, 3) and steady.longest_s == steady.working_s and (steady.speed - 1.0).abs() < 0.03
 		and wr_near(stopped.resting_s, 60, 12) and wr_near(stopped.longest_s, 900, 15)
 		and pool.basis == "stream" and pool.resting_s > 120
+}
+
+# A hike for the reader with its elevation: twenty minutes at 1.3 m/s,
+# ten climbing at 0.35 m/s on a 30% grade and twenty at 1.3 m/s on a
+# phone's GPS (Pace.gps_run), standing `secs` seconds at the moving second
+# `at` while its elevation rises `drift` metres, each sample's elevation
+# straying `jitter` metres either way.
+wr_hike : I64, I64, F64, I64 -> WorkRest.Recording
+wr_hike = |at, secs, drift, jitter| {
+	rec = Pace.gps_run(3, [{ secs: 1200, cms: 130 }, { secs: 600, cms: 35 }, { secs: 1200, cms: 130 }], if (secs > 0) [{ at, secs, paused: Bool.False }] else [])
+	a = at.to_f64()
+	s = secs.to_f64()
+	stray = |t| ((t.round_to_i64_try().ok_or(0) * 7919 + 13) % (2 * jitter + 1) - jitter).to_f64()
+	alt = List.map(
+		rec.time,
+		|t| {
+			moved = if (t < a) t else if (t < a + s) a else t - s
+			stood = if (s > 0.0) drift * (t - a).max(0.0).min(s) / s else 0.0
+			{ t: t.round_to_i64_try().ok_or(0), v: 0.105 * (moved - 1200.0).max(0.0).min(600.0) + stood + stray(t) }
+		},
+	)
+	{ ..wr_gps("Hike", Positions, rec), alt }
+}
+
+# A steep, slow climb inside a hike is hiked: the climb's 0.35 m/s, under
+# stop_speed on the flat, reaches it graded by the climb's cost, so the
+# hike's fifty minutes are work. A stand stays a rest whatever its
+# elevation does: three minutes on the flat while the elevation drifts up
+# 15 m, each sample straying 2 m either way, and a minute halfway up the
+# climb, each rest for its length.
+expect {
+	climb = WorkRest.read(wr_hike(0, 0, 0.0, 0))
+	drifted = WorkRest.read(wr_hike(600, 180, 15.0, 2))
+	halfway = WorkRest.read(wr_hike(1500, 60, 0.0, 0))
+	climb.share_known and wr_near(climb.working_s, 3000, 15) and climb.resting_s <= 15
+		and wr_near(drifted.working_s, 3000, 20) and wr_near(drifted.resting_s, 180, 15)
+		and wr_near(halfway.working_s, 3000, 25) and wr_near(halfway.resting_s, 60, 25)
 }
 
 # A walk's and a hike's work is called walking and hiking.

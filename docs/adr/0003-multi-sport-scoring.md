@@ -648,9 +648,11 @@ swim keeps its lengths whatever their length, and its laps as marked. A run read
 smoothed over 11 s, with a watch's 7 m GPS steps bridged as the stored pace numbers bridge them; each stretch is then
 judged on its own mean speed, and one within a GPS step's error of the boundary (7 m over its length) joins the
 neighbour whose speed it is nearer. A walk break read by speed must also average a walker's speed, 0.5 m/s or more and
-under 2 m/s by more than that error. A run is a run/walk when a walk break, a resting stretch of 30 s or more mostly
-walked, lies between two working stretches: half Couch to 5K's shortest walk, and longer than a short stop the GPS
-bridging leaves at a walker's speed. Both lengths are labelled best approximations.
+under 2 m/s by more than that error. A walk break is a resting stretch of 30 s or more mostly walked: half Couch to 5K's
+shortest walk, and longer than a short stop the GPS bridging leaves at a walker's speed. A run is a run/walk when walk
+breaks lie in two or more of the gaps between its working stretches, or in one gap holding at least a twentieth of the
+seconds from its first working stretch to the end of its last, so a run with one short walk break is a run (ADR 0024's
+update of 2026-12-13 gives the sources). The lengths and the twentieth are labelled best approximations.
 
 Sparse recordings are read through. Garmin's Smart recording "records key points where you change direction, pace, or
 heart rate" (Forerunner 230 owner's manual), so the interval between two of its samples is a stretch in which nothing
@@ -705,16 +707,37 @@ dropped and the step after it credited to its last sample interval, so the stret
 it as faster than the distance it covered. A pool swim's 5 s turn bound read an open-water swim the same way, and its 6
 s break ended its bests at every lost fix.
 
-Those two streams read a stretch by what its end gains (`Pace.pace_still`, `Covered`). The seconds the closing gain
-takes at the recording's own median speed between gaining samples are its moving seconds, and the rest of the stretch is
-the time its gain does not account for. That rest is read by the rule a run's stream is read by: up to the fill bound it
-is a GPS step not yet taken, so the step is spread over the whole stretch, and past it the stretch is a stop of that
-many seconds, the closing step spread over its moving seconds alone. A stretch longer than 30 s, the longest gap the
-engine credits as training time anywhere, is a stop whatever it gains. The run's rule is this one with no seconds
-accounted for, and at a run's pace a step is crossed in a second or two, so runs, rides and rows keep the fill bound as
-before. The median speed is a labelled best approximation of the pace around each stretch, read from the athlete's own
-recording (ADR 0026): no device documentation states how long a fix may be lost or a step may take, and a climb walked
-far slower than the recording's median accounts for fewer of its seconds than it took.
+Those two streams read a stretch by what its end gains (`Pace.pace_still`: `Covered` for an open-water swim, `Climbed`
+for a walk or a hike). The seconds the closing gain takes at the pace around the stretch are its moving seconds, and the
+rest of the stretch is the time its gain does not account for. That rest is read by the rule a run's stream is read by:
+up to the fill bound it is a GPS step not yet taken, so the step is spread over the whole stretch, and past it the
+stretch is a stop of that many seconds, the closing step spread over its moving seconds alone. A stretch longer than 30
+s, the longest gap the engine credits as training time anywhere, is a stop whatever it gains. The run's rule is this one
+with no seconds accounted for, and at a run's pace a step is crossed in a second or two, so runs, rides and rows keep
+the fill bound as before. The pace around a stretch is the recording's own median speed between gaining samples, a
+labelled best approximation read from the athlete's own recording (ADR 0026): no device documentation states how long a
+fix may be lost or a step may take.
+
+A walk or a hike reads a stretch on a climb at the climb's own pace (`Pace.climb_speed`, #1030). A climb walked far
+slower than the recording's median, ten minutes at 0.35 m/s on a 30% grade inside a hike at 1.3 m/s, steps its GPS
+distance every 20 s, and read at the median each step left about two thirds of its stretch unaccounted for, so the climb
+lost most of its seconds as stops and the hike's 5-minute grade-adjusted best read near 3 m/s. Each flank of a stretch,
+the samples within 180 s before its first sample and those within 180 s after its last, climbs when it gains more than
+10 m, and the stretch reads at the slower of the median and each climbing flank's distance over its seconds. Strava
+counts elevation gain only once "climbing [occurs] consistently for more than 10 meters for activities without strong
+barometric data", and 2 m with it
+([Strava, Elevation on Strava FAQ](https://support.strava.com/hc/en-us/articles/115001294564-Elevation-on-Strava-FAQ)),
+so 10 m is a gain the noise of a phone's elevation does not make; the 180 s is a labelled best approximation, long
+enough that a step every 20 s on a 30% grade gains more than 10 m in it. Only the flanks' height counts, never the
+stretch's own, so a stand drifting in elevation reads at the median and stays a stop, and a stand on a climb reads at
+the climb's pace, which its closing step covers in the seconds that step takes, so it too stays a stop past the fill
+bound. The working and resting reader reads the same stretches, and counts a second beside a climb as walked when its
+speed graded by the climb's grade over the flank (`Pace.climb_grade`, `Pace.minetti_ratio`) reaches the 0.5 m/s under
+which a second on foot is standing. A walk's or a hike's moving time and bests move, never its load, which its speed
+does not score; a run, a ride, a row and a swim read as before. The expects headed
+`A steep, slow climb inside a hike is walked` and `A stand stays a stop whatever its elevation does` in
+`src/cli/Curves.roc` and `A steep, slow climb inside a hike is hiked` in `src/cli/WorkRest.roc` hold the rule, and
+`metrics_rev` 67 rescores history.
 
 A walk's speed still scores no load (#895, above); its bests are stored and drawn, and now read the distance covered
 over their seconds. An open-water swim's bests, NGP, sTSS, split, decoupling and pace segments read the same series. Its

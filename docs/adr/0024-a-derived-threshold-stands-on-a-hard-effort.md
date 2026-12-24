@@ -248,13 +248,23 @@ short window after a break, where a hard and a moderate run can be half of it, w
 not make the easy pace a hard effort.
 
 A run/walk stands for no easy pace, so the comparison reads continuous runs alone (`Thresholds.contrast_window`,
-`continuous_sql`): the sessions the working and resting reader of ADR 0003's update of 2026-12-12 read as run/walks, a
-walk break between two running stretches (`work_run_walk`, schema v75), are left out, the fastest included, and a window
-with no continuous run holds no evidence. A run/walk's best 20 minutes hold its walks, and the reader finds its walk
-breaks but reads a slow runner's running, close to her walking, a little slow: running at 2.0 m/s between walks at 1.5,
-its working speed reads 1.67 to 1.73 m/s. By either number a Couch to 5K run/walk reads slower than the same runner's
-continuous jog at 2.1, and the jog would stand as the hard effort and set the threshold at easy pace. Comparing
-continuous runs alone needs only the reader's run/walk call, not its reading of two close speeds.
+`continuous_sql`): the sessions the working and resting reader of ADR 0003's update of 2026-12-12 read as run/walks
+(`work_run_walk`, schema v75) are left out, the fastest included, and a window with no continuous run holds no evidence.
+A run/walk is a run that walks often or walks much, not one that walks once (`WorkRest.run_walk_of`): walk breaks, each
+a resting stretch of 30 s or more mostly walked, lie in two or more of the gaps between its running stretches, or in one
+gap that holds at least a twentieth of the seconds from its first running stretch to the end of its last. Structured
+run/walk sessions walk more or more often: every run/walk session of the NHS Couch to 5K plan
+([NHS](https://www.nhs.uk/better-health/get-active/get-running-with-couch-to-5k/couch-to-5k-running-plan/)) walks at
+least twice but two, which walk once for 24% and 13% of their span (run 8, walk 5, run 8; run 10, walk 3, run 10), and
+Galloway's run-walk-run ratios ([Galloway](https://www.jeffgalloway.com/training/marathon-training/)) walk at least a
+tenth of every cycle and repeat it. A tempo run with one minute's walk break, or a run that walks one short hill, stays
+in the comparison: a minute's walk is a twentieth of a 20-minute run, the window the comparison reads. The twentieth is
+a labelled best approximation (ADR 0026), and `metrics_rev` 67 rereads every run under it. A run/walk's best 20 minutes
+hold its walks, and the reader finds its walk breaks but reads a slow runner's running, close to her walking, a little
+slow: running at 2.0 m/s between walks at 1.5, its working speed reads 1.67 to 1.73 m/s. By either number a Couch to 5K
+run/walk reads slower than the same runner's continuous jog at 2.1, and the jog would stand as the hard effort and set
+the threshold at easy pace. Comparing continuous runs alone needs only the reader's run/walk call, not its reading of
+two close speeds.
 
 A pace window none of whose bests heart rate judged derives only when the contrast holds
 (`Thresholds.pace_evidence_sql`, in both arms of analyze's pace derivation and in `Db.derive_speed_threshold!`);
