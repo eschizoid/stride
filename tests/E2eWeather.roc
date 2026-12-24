@@ -265,10 +265,12 @@ E2eWeather :: [].{
 
 		# ── setup asks for units after the timezone, then offers the place ──
 		creds = "('strava_client_id','1'),('strava_client_secret','shh'),('strava_access_token','mock-access'),('strava_refresh_token','mock-refresh'),('strava_expires_at','9999999999'),('hr_z1_max','134'),('hr_z2_max','141'),('hr_z3_max','149'),('hr_z4_max','156')"
+		# every sport's told effort declined, so the walk asks for none (ADR 0032)
+		told_none = "INSERT INTO told_efforts (sport, relation, told_on) VALUES ('run','declined','2026-01-01'),('ride','declined','2026-01-01'),('row','declined','2026-01-01'),('swim','declined','2026-01-01');"
 		shome = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 		sdb = "${shome}/.stride/db.sqlite"
 		_ = sync_stride!(bin, shome, base, ["init"])
-		_ = sql!(sdb, "INSERT OR REPLACE INTO config (key,value) VALUES ${creds};")
+		_ = sql!(sdb, "INSERT OR REPLACE INTO config (key,value) VALUES ${creds}; ${told_none}")
 		# a lifter who logs in pounds: 135, 30 and 20 lb, stored as their exact kilograms
 		_ = sql!(sdb, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8803,'setup lift','WeightTraining','2026-01-05T07:00:00Z',3600,0); INSERT INTO strength_sets (activity_id,ordinal,exercise,sets,reps,weight_kg,source) VALUES (8803,1,'Bench Press',3,8,61.23496995,'e2e'),(8803,2,'Dumbbell Row',3,10,13.6077711,'e2e'),(8803,3,'Curl',3,10,9.0718474,'e2e');")
 		walked = sh!("printf 'America/Chicago\\n\\nChicago\\n' | HOME='${shome}' STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>/dev/null")
@@ -279,14 +281,14 @@ E2eWeather :: [].{
 		# a first run, before any set is stored: Enter must not pin metric for good
 		shome3 = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 		_ = sync_stride!(bin, shome3, base, ["init"])
-		_ = sql!("${shome3}/.stride/db.sqlite", "INSERT OR REPLACE INTO config (key,value) VALUES ${creds};")
+		_ = sql!("${shome3}/.stride/db.sqlite", "INSERT OR REPLACE INTO config (key,value) VALUES ${creds}; ${told_none}")
 		first = sh!("printf 'America/Chicago\\n\\n\\n' | HOME='${shome3}' STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>/dev/null")
 		check!("on a first run with no set stored, Enter at the units stores nothing and says the weights will decide", Str.contains(first, "Enter follows your logged lifting weights, metric until they show which") and Str.contains(first, "Units: following your logged lifting weights") and Str.trim(sql!("${shome3}/.stride/db.sqlite", "SELECT COUNT(*) FROM config WHERE key = 'units';")) == "0")?
 		check!("...so doctor reads the default, for want of any weight", Str.trim(sh!("HOME='${shome3}' STRIDE_FORMAT=json '${bin}' doctor 2>/dev/null | jq -r '[.data.units, .data.units_source, .data.units_default_reason] | @tsv'")) == "metric\tdefault\tno_weights")?
 		_ = sh!("rm -rf '${shome3}'")
 		shome2 = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 		_ = sync_stride!(bin, shome2, base, ["init"])
-		_ = sql!("${shome2}/.stride/db.sqlite", "INSERT OR REPLACE INTO config (key,value) VALUES ${creds};")
+		_ = sql!("${shome2}/.stride/db.sqlite", "INSERT OR REPLACE INTO config (key,value) VALUES ${creds}; ${told_none}")
 		skipped = sh!("printf 'America/Chicago\\nImperial\\n\\n' | HOME='${shome2}' STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>/dev/null")
 		check!("a system typed in any case at the units step is stored in its canonical spelling", Str.contains(skipped, "Units: imperial.") and Str.trim(sql!("${shome2}/.stride/db.sqlite", "SELECT value FROM config WHERE key = 'units';")) == "imperial")?
 		check!("...and Enter at the place skips it, the walk carrying on", Str.contains(skipped, "No weather place set; `stride weather place <name>` sets one any time.") and Str.trim(sql!("${shome2}/.stride/db.sqlite", "SELECT COUNT(*) FROM config WHERE key LIKE 'weather_%';")) == "0" and Str.contains(skipped, "everything analyzed"))?

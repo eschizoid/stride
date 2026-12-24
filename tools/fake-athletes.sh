@@ -2639,8 +2639,10 @@ EOF
 # a test or a derivation (read from the home as built, before anything was
 # told), and leaves every other session as it was (told_span_check). The
 # new athlete's told efforts must survive another analyze, a sync and a
-# migration. Each prints its first day and its told populations before and
-# after (told_report).
+# migration; on another copy she declines both her sports, which must score
+# nothing and leave setup asking nothing more. The beginner tells a ride her
+# smart bike beats, which doctor must say. Each prints its first day and its
+# told populations before and after (told_report).
 #
 # a told sport's population over activities alias `a`, as the engine keys it
 # (Told.population): road runs, the ride family, erg rows, pool swims
@@ -2718,7 +2720,10 @@ told_fitness() { sqlite3 "$1" "SELECT COALESCE((SELECT printf('%.1f', ctl) FROM 
 told_stories() {
   week="$(sqlite3 "$db" "SELECT date('now', '-7 days')")"
   case "$s" in
-    new) told_one new "$week" "run 5k/25:00" "ride 20m/230W" ;;
+    new)
+      told_one new "$week" "run 5k/25:00" "ride 20m/230W"
+      told_one new-declined "$week" "run none" "ride none"
+      ;;
     beginner)
       told_one beginner "$week" "run 5k/30:00" "ride 20m/170W" "row 4000m/20:00"
       # a told ride well under what her smart bike records: doctor says her
@@ -2753,6 +2758,8 @@ told_one() {
   HOME="$th" "$cli" analyze > "$fx/told-$name.log" 2>&1 || fail "stride analyze after telling ($name) failed"
   for words in "$@"; do
     sport="${words%% *}"
+    # a declined sport sets nothing, which the count below holds
+    [ "${words#* }" = none ] && continue
     off="$(told_span_check "$th/.stride/db.sqlite" "$db" "$sport" "$eff")"
     [ -z "$off" ] || fail "the told $sport effort ($name) does not score exactly its reach:
 $off"
@@ -2762,6 +2769,12 @@ $off"
   case "$name" in
     new|beginner|easy-swimmer|gaps-faster|gaps-slower) [ "$n_told" -gt 0 ] || fail "nothing it told ($name) scored a session, though its history holds sessions no threshold scores" ;;
     walker) [ "$n_told" = 0 ] || fail "the walker's told run scored $n_told sessions of a sport she does not train" ;;
+    new-declined)
+      [ "$n_told" = 0 ] || fail "declined sports scored $n_told sessions"
+      # setup keeps a declined sport answered, so it asks no more
+      asked="$(HOME="$th" "$cli" setup --json 2> /dev/null | jq -r '[(.data.steps[] | select(.step == "efforts") | .done), ([.data.needs[] | select(endswith("_effort"))] | join(","))] | map(tostring) | join("/")')"
+      [ "$asked" = "true/" ] || fail "setup asks again for sports the athlete declined (efforts done/needs: $asked)"
+      ;;
   esac
   echo "fake-athletes: $s: told ($name): fitness on the last day $(told_fitness "$db") before, $(told_fitness "$th/.stride/db.sqlite") after"
   if [ "$name" = beginner-low ]; then

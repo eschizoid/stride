@@ -208,6 +208,56 @@ ThresholdTest :: [].{
 	report! : Str, Str, Str, Bool => Try({}, _)
 	report! = |sport, effort, date, open_water| {
 		path = Db.open_db!({})?
+		match keep!(path, sport, effort, date, open_water)? {
+			Refused(code, message) => refuse!(code, message)
+			Kept(k) => {
+				w = k.words
+				declined = w.relation == Told.declined
+				reach = Told.span(w.effort_date)
+				sig = Told.signal(w.sport)
+				payload = {
+					sport: w.sport,
+					declined,
+					relation: w.relation,
+					setting: w.setting,
+					distance_m: w.metres,
+					seconds: w.seconds,
+					watts: w.watts,
+					distance2_m: w.metres2,
+					seconds2: w.seconds2,
+					effort: Told.describe(w),
+					effort_date: w.effort_date,
+					told_on: w.told_on,
+					signal: sig,
+					threshold: k.value,
+					unit: if (declined) "" else if (sig == "power") "W" else "m/s",
+					scores_from: reach.from,
+					scores_until: reach.until,
+					replaced: k.replaced,
+				}
+				Output.out!(payload, |p| report_screen(w, p.threshold))
+			}
+		}
+	}
+
+	# A refused effort's envelope, each code named at its emit, where the
+	# error-code contract is read from.
+	refuse! : Str, Str => Try({}, _)
+	refuse! = |code, message|
+		if (code == "bad_sport") Output.err_out!("bad_sport", message)
+		else if (code == "bad_effort") Output.err_out!("bad_effort", message)
+		else if (code == "bad_date") Output.err_out!("bad_date", message)
+		else if (code == "effort_implausible") Output.err_out!("effort_implausible", message)
+		else Output.err_out!("effort_out_of_range", message)
+
+	# Reads an athlete's answer for a sport against its relation and keeps it,
+	# replacing the sport's earlier one: Kept with the words, the threshold
+	# (0 when declined) and whether one was kept before, or Refused with the
+	# error code and the plain sentence, storing nothing. `date` is the day
+	# the effort was made, empty for today. `stride setup` keeps its answers
+	# through it too.
+	keep! : Str, Str, Str, Str, Bool => Try([Kept({ words : Told.Words, value : F64, replaced : Bool }), Refused(Str, Str)], _)
+	keep! = |path, sport, effort, date, open_water| {
 		today = Db.today_days!(Db.resolve_time_mode!(path))
 		day =
 			if Str.is_empty(date) {
@@ -218,32 +268,30 @@ ThresholdTest :: [].{
 				Err(BadDate)
 			}
 		match (Told.parse(sport, effort, if (open_water) "open water" else ""), day) {
-			(Err(BadSport), _) => Output.err_out!("bad_sport", "'${sport}' is not a sport stride takes a told effort for: one of ${Str.join_with(Told.sports, ", ")}")
-			(Err(BadEffort), _) => Output.err_out!("bad_effort", "'${effort}' is not a ${Told.sport_name(sport)} effort stride reads: give it as ${Told.example(sport)}, or `none` to say there is none")
-			(Err(SwimDistances), _) => Output.err_out!("effort_out_of_range", "stride reads critical swim speed from a 400 and a 200, the distances the published method uses; '${effort}' gives other distances, so it sets none")
-			(Ok(_), Err(_)) => Output.err_out!("bad_date", "--date needs a calendar date written YYYY-MM-DD, the day the effort was made — got '${date}'")
-			(Ok(_), Ok(d)) if d > today => Output.err_out!("bad_date", "${Dates.days_to_date_str(d)} is after today; a told effort is one already made")
+			(Err(BadSport), _) => Ok(Refused("bad_sport", "'${sport}' is not a sport stride takes a told effort for: one of ${Str.join_with(Told.sports, ", ")}"))
+			(Err(BadEffort), _) => Ok(Refused("bad_effort", "'${effort}' is not a ${Told.sport_name(sport)} effort stride reads: give it as ${Told.example(sport)}, or `none` to say there is none"))
+			(Err(SwimDistances), _) => Ok(Refused("effort_out_of_range", "stride reads critical swim speed from a 400 and a 200, the distances the published method uses; '${effort}' gives other distances, so it sets none"))
+			(Ok(_), Err(_)) => Ok(Refused("bad_date", "--date needs a calendar date written YYYY-MM-DD, the day the effort was made — got '${date}'"))
+			(Ok(_), Ok(d)) if d > today => Ok(Refused("bad_date", "${Dates.days_to_date_str(d)} is after today; a told effort is one already made"))
 			(Ok(parsed), Ok(d)) => {
 				words = { ..parsed, effort_date: if (parsed.relation == Told.declined) "" else Dates.days_to_date_str(d), told_on: Dates.days_to_date_str(today) }
 				ratios = Db.erg_ratio_rows!(path)?
 				at = Scoring.erg_scale_at(ratios, d * 86400 + 43200)
 				match Told.value(words, if (at > 0.0) at else 1.0) {
-					Err(Declined) => keep_report!(path, words, 0.0)
+					Err(Declined) => store_report!(path, words, 0.0)
 					Err(r) => {
 						refused = Told.refusal(words, r)
-						# each code named at its emit, where the error-code contract is read from
-						if (refused.code == "effort_implausible") Output.err_out!("effort_implausible", refused.message) else Output.err_out!("effort_out_of_range", refused.message)
+						Ok(Refused(refused.code, refused.message))
 					}
-					Ok(v) => keep_report!(path, words, v)
+					Ok(v) => store_report!(path, words, v)
 				}
 			}
 		}
 	}
 
-	# stores a told effort's words, replacing the sport's earlier ones, and
-	# answers with what it sets
-	keep_report! : Str, Told.Words, F64 => Try({}, _)
-	keep_report! = |path, w, value| {
+	# stores a told effort's words, replacing the sport's earlier ones
+	store_report! : Str, Told.Words, F64 => Try([Kept({ words : Told.Words, value : F64, replaced : Bool }), Refused(Str, Str)], _)
+	store_report! = |path, w, value| {
 		replaced = has_report!(path, w.sport)?
 		null_if_zero = |v| if (v > 0.0) Real(v) else Null
 		Sql.execute!({
@@ -262,30 +310,7 @@ ThresholdTest :: [].{
 				{ name: ":told", value: String(w.told_on) },
 			],
 		})?
-		declined = w.relation == Told.declined
-		reach = Told.span(w.effort_date)
-		sig = Told.signal(w.sport)
-		payload = {
-			sport: w.sport,
-			declined,
-			relation: w.relation,
-			setting: w.setting,
-			distance_m: w.metres,
-			seconds: w.seconds,
-			watts: w.watts,
-			distance2_m: w.metres2,
-			seconds2: w.seconds2,
-			effort: Told.describe(w),
-			effort_date: w.effort_date,
-			told_on: w.told_on,
-			signal: sig,
-			threshold: value,
-			unit: if (declined) "" else if (sig == "power") "W" else "m/s",
-			scores_from: reach.from,
-			scores_until: reach.until,
-			replaced,
-		}
-		Output.out!(payload, |p| report_screen(w, p.threshold))
+		Ok(Kept({ words: w, value, replaced }))
 	}
 
 	# the human answer to a told effort

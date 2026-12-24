@@ -20,13 +20,17 @@ lists the activities, and proposes the four heart-rate zone bounds from them: th
 second-highest of the sessions' maxima, so a strap spike in one session is set aside (setup names the value), and the
 bounds come from it as below. The athlete accepts them, or types a threshold or max HR; with no heart-rate data setup
 asks for one number. The bounds are 85, 89, 94 and 99 % of threshold HR; a max HR is first turned into an estimated
-threshold of 90 % of max, so both inputs give one zone system. Then it runs the first sync to its end, waiting for
-Strava's read windows as `stride sync` does, and shows `doctor`. With `--json` it never prompts or waits: each call
-reports the next step, whether it needs the athlete at a browser, and the values it takes, and
-`stride setup <key>=<value>` supplies one (`client_id`, `client_secret`, `code`, `timezone`, `threshold_hr` or
-`max_hr`). A call with no value runs a step that needs none: the activity list, or one read window of the first sync,
-answered with the fetches still `owed` and `resume_at`, the time the next call can continue. At the zones step
-`max_hr_proposed` and `zone_bounds_proposed` carry the proposal, accepted with `stride setup max_hr=<max_hr_proposed>`.
+threshold of 90 % of max, so both inputs give one zone system. Next it asks, for each of running, cycling, rowing on an
+erg and swimming the activity list holds, for one recent best effort, in the words `stride test report` takes; Enter
+skips a sport and keeps it declined, so a rerun does not ask again, and an answer its relation refuses says why and asks
+again. Then it runs the first sync to its end, waiting for Strava's read windows as `stride sync` does, and shows
+`doctor`. With `--json` it never prompts or waits: each call reports the next step, whether it needs the athlete at a
+browser, and the values it takes, and `stride setup <key>=<value>` supplies one (`client_id`, `client_secret`, `code`,
+`timezone`, `threshold_hr`, `max_hr`, or at the efforts step `run_effort`, `ride_effort`, `row_effort` and
+`swim_effort`, each taking the effort or `none`). A call with no value runs a step that needs none: the activity list,
+or one read window of the first sync, answered with the fetches still `owed` and `resume_at`, the time the next call can
+continue. At the zones step `max_hr_proposed` and `zone_bounds_proposed` carry the proposal, accepted with
+`stride setup max_hr=<max_hr_proposed>`.
 
 ### `stride init`
 

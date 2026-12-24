@@ -329,14 +329,17 @@ Config :: [].{
 	#   timezone    `timezone` is set
 	#   activities  the activity list has been fetched (last_sync_epoch is set)
 	#   zones       hr_z1_max..hr_z4_max are all set
+	#   efforts     each of run, ride, row and swim the activity list holds has
+	#               a told effort or a declination kept (ADR 0032)
 	#   sync        the activity list is fetched and no stream, description or
 	#               route is still owed
 	# Zones come after the activity list because the list carries each
-	# session's maximum heart rate, which is what setup proposes zones from.
+	# session's maximum heart rate, which is what setup proposes zones from,
+	# and efforts after it, since only the sports the list holds are asked.
 	setup_steps : List(Str)
-	setup_steps = ["init", "strava_app", "authorize", "timezone", "activities", "zones", "sync"]
+	setup_steps = ["init", "strava_app", "authorize", "timezone", "activities", "zones", "efforts", "sync"]
 
-	SetupState : { db : Bool, client : Bool, token : Bool, timezone : Bool, listed : Bool, zones : Bool, synced : Bool }
+	SetupState : { db : Bool, client : Bool, token : Bool, timezone : Bool, listed : Bool, zones : Bool, efforts : Bool, synced : Bool }
 
 	setup_done : SetupState, Str -> Bool
 	setup_done = |s, step|
@@ -347,6 +350,7 @@ Config :: [].{
 			"timezone" => s.timezone
 			"activities" => s.listed
 			"zones" => s.zones
+			"efforts" => s.efforts
 			"sync" => s.synced
 			_ => True
 		}
@@ -379,6 +383,8 @@ Config :: [].{
 			} else {
 				"Give one heart rate and the four zone bounds follow from it: `stride setup threshold_hr=<bpm>` (your average over an all-out 30 to 60 minute effort) or `stride setup max_hr=<bpm>`."
 			}
+		} else if next == "efforts" {
+			"Tell stride one recent best effort for each sport you train, so your history is scored from today: run `stride setup` in a terminal, or `stride test report <sport> <effort>`. Say none for a sport where you have no such effort."
 		} else if next == "sync" {
 			"Run `stride setup` in a terminal: it runs the first sync to its end, waiting for Strava's read windows."
 		} else {
@@ -797,7 +803,7 @@ expect Config.api_base_allowed("https://www.strava.com:443") == True
 
 # setup walks its steps in order and resumes at the first unmet one
 expect {
-	none = { db: Bool.False, client: Bool.False, token: Bool.False, timezone: Bool.False, listed: Bool.False, zones: Bool.False, synced: Bool.False }
+	none = { db: Bool.False, client: Bool.False, token: Bool.False, timezone: Bool.False, listed: Bool.False, zones: Bool.False, efforts: Bool.False, synced: Bool.False }
 	tz = { ..none, db: Bool.True, client: Bool.True, token: Bool.True, timezone: Bool.True }
 	Config.setup_next(none) == "init"
 		and Config.setup_next({ ..none, db: Bool.True }) == "strava_app"
@@ -805,13 +811,14 @@ expect {
 		and Config.setup_next({ ..none, db: Bool.True, client: Bool.True, token: Bool.True }) == "timezone"
 		and Config.setup_next(tz) == "activities"
 		and Config.setup_next({ ..tz, listed: Bool.True }) == "zones"
-		and Config.setup_next({ ..tz, listed: Bool.True, zones: Bool.True }) == "sync"
-		and Config.setup_next({ ..tz, listed: Bool.True, zones: Bool.True, synced: Bool.True }) == "done"
+		and Config.setup_next({ ..tz, listed: Bool.True, zones: Bool.True }) == "efforts"
+		and Config.setup_next({ ..tz, listed: Bool.True, zones: Bool.True, efforts: Bool.True }) == "sync"
+		and Config.setup_next({ ..tz, listed: Bool.True, zones: Bool.True, efforts: Bool.True, synced: Bool.True }) == "done"
 }
 # the zones step comes after the activity list, whose heart rates it proposes from
-expect Config.setup_next({ db: Bool.True, client: Bool.True, token: Bool.True, timezone: Bool.True, listed: Bool.False, zones: Bool.True, synced: Bool.False }) == "activities"
+expect Config.setup_next({ db: Bool.True, client: Bool.True, token: Bool.True, timezone: Bool.True, listed: Bool.False, zones: Bool.True, efforts: Bool.True, synced: Bool.False }) == "activities"
 # a step already satisfied is skipped even when an earlier one is not
-expect Config.setup_next({ db: Bool.True, client: Bool.False, token: Bool.False, timezone: Bool.True, listed: Bool.True, zones: Bool.True, synced: Bool.False }) == "strava_app"
+expect Config.setup_next({ db: Bool.True, client: Bool.False, token: Bool.False, timezone: Bool.True, listed: Bool.True, zones: Bool.True, efforts: Bool.True, synced: Bool.False }) == "strava_app"
 
 # the max HR estimate: a strap spike in one session is the value dropped
 expect Config.max_hr_estimate([150.0, 209.0, 187.0, 186.0]) == Estimate({ max: 187, set_aside: 209 })

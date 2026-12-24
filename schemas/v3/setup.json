@@ -31,6 +31,7 @@
         "timezone",
         "activities",
         "zones",
+        "efforts",
         "sync",
         "done"
       ],
@@ -42,7 +43,7 @@
     },
     "needs": {
       "type": "array",
-      "description": "The `key=value` inputs the next step takes, one per `stride setup` call. For zones either one of threshold_hr and max_hr does. Empty for activities and sync, which the next `stride setup` call with no value runs, and when complete.",
+      "description": "The `key=value` inputs the next step takes, one per `stride setup` call. For zones either one of threshold_hr and max_hr does. Empty for activities and sync, which the next `stride setup` call with no value runs, and when complete. For efforts, one `<sport>_effort` per sport the activity list holds with no told effort or declination kept (ADR 0032), each taking the effort in its sport's words or none.",
       "items": {
         "type": "string",
         "enum": [
@@ -51,7 +52,11 @@
           "code",
           "timezone",
           "threshold_hr",
-          "max_hr"
+          "max_hr",
+          "run_effort",
+          "ride_effort",
+          "row_effort",
+          "swim_effort"
         ]
       }
     },
@@ -94,6 +99,7 @@
               "timezone",
               "activities",
               "zones",
+              "efforts",
               "sync"
             ]
           },
