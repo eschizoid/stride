@@ -527,20 +527,25 @@ sparse. Power bests and the heart rate a best is judged by (ADR 0024) hold each 
 bridge.
 
 Its `work` line reads the session as working and resting stretches, the way a beginner's run/walk, an erg with pauses, a
-swim with rests at the wall or a ride with stops is trained: the share of it that was work, give or take its error, the
-working time of the read time, the longest continuous working stretch, the working stretches' pace (a ride's watts) and
-their output a heartbeat. Each sport is read from one signal, named in the JSON's `work.basis`: a run by its cadence (70
-strides a minute, 140 steps, and over is running) or, without cadence, by its speed, split at the athlete's own two
-paces when the run's speeds fall in two modes and otherwise at 2 m/s (under 0.5 m/s is standing); an erg by its stroke
-rate, or its distance; a swim by laps that mark a rest, or its stream, where 6 s or more without distance gained is a
-rest; a ride by its measured watts, or its cadence, where coasting on the move counts as riding and only a stop is rest.
-Samples are bridged up to twice the recording's median interval, between 10 and 30 s (120 s for a swim's per-length
-stream), so a watch in Smart recording mode, its samples 10 to 20 s apart, is read through; a longer gap is a pause. A
-stretch shorter than 15 s joins a neighbour. The share is not told (`work.share_known` false) for a run read by speed
-alone at one pace between 1.7 and 2.3 m/s, where walking and jogging overlap, or when more than half the working
-stretches are no longer than the error on their edges, which a sparse recording's sample spacing sets; a session whose
-signal was not recorded, or whose samples mostly lie further apart than any bridge, says so (`work.read` false,
-`work.reason`). A run that walks between its running stretches reports those stretches as its segments.
+swim with rests at the wall, a ride with stops or a walk with stops at lights is trained: the share of it that was work,
+give or take its error, the working time of the read time, the longest continuous working stretch, the working
+stretches' pace (a ride's watts) and their output a heartbeat. Each sport is read from one signal, named in the JSON's
+`work.basis`: a run by its cadence (70 strides a minute, 140 steps, and over is running) or, without cadence, by its
+speed, split at the athlete's own two paces when the run's speeds fall in two modes and otherwise at 2 m/s (under 0.5
+m/s is standing); an erg by its stroke rate, or its distance; a swim by laps that mark a rest, or else a pool swim by
+its per-length stream, where 6 s or more without distance gained is a rest, and an open-water swim (one whose stored
+route holds positions) by its GPS distance; a ride by its measured watts, or its cadence, where coasting on the move
+counts as riding and only a stop is rest; a walk or a hike by its speed, moving at 0.5 m/s or more against stopped. An
+open-water swim's GPS loses its fix under water and a walk's moves in steps, so a stretch of either without distance
+gained is a stop, and a rest, only when the distance that ends it, at the recording's median speed, leaves more than 10
+s unaccounted for. Samples are bridged up to twice the recording's median interval, between 10 and 30 s (120 s for a
+pool swim's per-length stream), so a watch in Smart recording mode, its samples 10 to 20 s apart, is read through; a
+longer gap is a pause. A stretch shorter than 15 s joins a neighbour, except an open-water swim's or a walk's stop,
+which stands from 11 s. The share is not told (`work.share_known` false) for a run read by speed alone at one pace
+between 1.7 and 2.3 m/s, where walking and jogging overlap, or when more than half the working stretches are no longer
+than the error on their edges, which a sparse recording's sample spacing sets; a session whose signal was not recorded,
+or whose samples mostly lie further apart than any bridge, says so (`work.read` false, `work.reason`). A run that walks
+between its running stretches reports those stretches as its segments.
 
 ### `stride power-curve [days] [sport] [setting]` (alias `stride pc`)
 

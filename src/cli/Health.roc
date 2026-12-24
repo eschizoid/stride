@@ -719,7 +719,7 @@ Health :: [].{
 	# follows, so nothing measures it: "". `name` is the sport in words.
 	work_share_next : Str, Str -> Str
 	work_share_next = |code, name|
-		if (code == "no_sessions") "a run, row, swim or ride recorded with its cadence, distance, laps or power measures it; walks and gym sessions carry no work share"
+		if (code == "no_sessions") "a run, row, swim, ride, walk or hike recorded with its cadence, distance, laps or power measures it; gym sessions carry no work share"
 		else if (code == "too_few") "two ${name} sessions in each half of ${marker_days.to_str()} days measure it"
 		else if (code == "no_rests") "${name} sessions with rests between their efforts measure it"
 		else ""
@@ -2233,7 +2233,7 @@ expect {
 		and !(rides.known) and rides.reason_code == "no_rests" and Health.work_share_line(rides) == "" and both.sport == "Run"
 		and !(few.known) and few.reason_code == "too_few"
 		and Health.work_share([], today).reason_code == "no_sessions"
-		and (Health.work_share([], today)).next == "a run, row, swim or ride recorded with its cadence, distance, laps or power measures it; walks and gym sessions carry no work share"
+		and (Health.work_share([], today)).next == "a run, row, swim, ride, walk or hike recorded with its cadence, distance, laps or power measures it; gym sessions carry no work share"
 		and few.next == "two running sessions in each half of 90 days measure it"
 		and rides.next == "indoor cycling sessions with rests between their efforts measure it"
 		and w.next == ""

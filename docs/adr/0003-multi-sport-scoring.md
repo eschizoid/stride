@@ -947,3 +947,37 @@ view is read, so past sessions move at once and switching it off restores them. 
 a hard Workout still counts as a hard day, since the hard-session rule reads every session. `schema_version` 82 rebuilds
 the view. Doctor's SCORING area names the Workouts with no recorded sets and which side of the split they stand on, with
 the command that moves them, and the window's settings offer the key beside the athlete's other settings.
+
+## Update, 2026-12-23: walks, hikes and open-water swims are read as working and resting (#926)
+
+The working and resting reader of the 2026-12-12 update read an open-water swim by the pool's rule, 6 s without distance
+gained a rest at the wall, so every fix its watch lost under water for 6 s or more read as a rest, and it did not read
+walks and hikes at all. Both are now read through the stop rule of the 2026-12-13 update (#874), the rule their stored
+pace numbers already read them by, and each signal is stored in `work_basis` as the others are.
+
+- An open-water swim, a swim whose stored route holds positions (`Pace.recorded`), is read by its GPS distance (`gps`)
+  when it has no laps that mark a rest. A stretch without distance gained whose closing gain, at the recording's median
+  speed, leaves more than the 10 s fill bound unaccounted for is a stop, and a stop is rest; a lost fix, whose jump
+  covers it, is swimming. A second that gains distance is work.
+- A walk or a hike is read by its speed, moving against stopped (`moving`), on its distance read through the same rule,
+  so a GPS step not yet taken is motion. A second at 0.5 m/s or more is work, the speed under which a second on foot is
+  standing (Bohannon and Andrews 2011, cited above), and below it a second is rest. A walk is not split at the running
+  boundary, so its share is its time on the move.
+
+Every stop that rule finds is longer than the fill bound, so both readings keep a resting stretch from 11 s and still
+join a working stretch shorter than 15 s to a neighbour. One consequence is a labelled best approximation (ADR 0026):
+the closing step of a short stand is spread over the stand with the step, so a hiker at 0.7 m/s, whose 7 m GPS step
+takes 10 s, standing for 5 s reads that stretch, about 17 s, under 0.5 m/s and as a rest. The `activity` line calls a
+walk's work walking and a hike's hiking, gives its pace and its longest continuous walk, and says
+`not read: no distance stream` for one without distance. The work-share marker reads walks and hikes beside rides, runs,
+rows and swims; a walker's stops at lights are too small a part of each walk for it, so it says she trains without
+rests.
+
+An erg row recorded with heart rate alone stays unread, with `no_signal`: the beginner fake athlete records her rows on
+a Garmin Forerunner 230, whose owner's manual names a run, a ride and training indoors and no rowing profile or stroke
+rate, so her rows carry neither a stroke rate nor an erg's distance and `activity` says so. A Concept2 monitor records
+both, but nothing in her shape reaches Strava from one.
+
+The expects headed `A walk on a phone's GPS` and `An open-water swim on a wrist's GPS` in `src/cli/WorkRest.roc` hold
+the rules on recordings built as the fake athletes' are; the swimmer's, the walker's, the easy swimmer's and the
+beginner's builds hold them on their shapes. Nothing is scored from the reading. `metrics_rev` 65 rescores history.

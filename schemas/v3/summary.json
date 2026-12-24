@@ -1515,7 +1515,7 @@
               "type": "string"
             },
             "verb": {
-              "description": "what its work is called: running, rowing, swimming or pedalling; \"\" when not known",
+              "description": "what its work is called: running, rowing, swimming, pedalling, walking or hiking; \"\" when not known",
               "type": "string"
             },
             "early_pct": {

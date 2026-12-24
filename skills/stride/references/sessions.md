@@ -28,9 +28,11 @@
   `power`: watts a beat, `speed`: metres a beat). `basis` names the one signal it was read by; `read: false` with
   `reason` (`no_signal`, `too_sparse`) means it could not be read, and `share_known: false` (`uncertain_speed`: one pace
   between walking and jogging with no cadence; `too_coarse`: samples too far apart, `spacing_s`) means the share is not
-  told: never quote a share then. A ride coasting on the move counts as working. For a beginner this is the progress to
-  name: a larger share running, a longer continuous run, more speed or watts a beat in the working stretches. A
-  run/walk's running stretches are its `segments`.
+  told: never quote a share then. A ride coasting on the move counts as working. A walk or a hike (`basis` `moving`) is
+  work while moving and rest while stopped; an open-water swim (`gps`) is work while it gains distance, and a fix lost
+  under water is not a rest, only a stop is. For a beginner this is the progress to name: a larger share running, a
+  longer continuous run, more speed or watts a beat in the working stretches. A run/walk's running stretches are its
+  `segments`.
 - **W′ balance:** how deep the session went into the capacity above critical power (`min_j`, normalise by
   `w_prime_used`) and what came back by its end (`end_j`), by Skiba's model against the CP fit of the 90 days before it.
   Quote it only when `known: true`; otherwise relay `reason` and quote no number. `model_exceeded: true` means the
