@@ -3,6 +3,7 @@ import map.Geo
 import map.Mvt
 import map.Tiles
 import Chart
+import Chrome
 import Db
 import DisplayScale
 import GateKit
@@ -11,6 +12,7 @@ import Map
 import MapNames
 import MapPlaces
 import Marks
+import Pane
 import Segmented
 import Scene
 import StateMap
@@ -678,4 +680,37 @@ expect {
 	Map.focus_place(m) == "Tripton 2, Dec 14" and Map.focus_places(m) == "Homeville 3, Oct 20\nTripton 2, Dec 14"
 		and Map.focus_place({ ..m, map: { ..m.map, place: 0 } }) == "Homeville 3, Oct 20"
 		and Map.focus_place({ ..m, view: 2 }) == "" and Map.focus_places({ ..m, view: 2 }) == ""
+}
+
+# The map's hints name its zoom. In the face the window draws, every hint
+# is whole at every size the views fill alone, and in the wider built-in
+# face only the window's keys drop off its end. Beside the open coach
+# panel the zoom keeps its place in both faces wherever the views are 600
+# wide or more. Where they are 500 to 600 wide, as at the default split of
+# the default window at the default scale, it keeps its place in the face
+# the window draws for routes and heat, while playback's line, which opens
+# with P, keeps P and drops the keys after the first two.
+expect {
+	zoom = "scroll or +/- zoom"
+	hints = [Map.hint_text(10), Map.hint_text(11), Map.hint_text(12), Map.hint_for(10, Bool.True), Map.hint_for(12, Bool.True)]
+	room = |w| (Labels.panel({ w, h: 600.0 })).x + (Labels.panel({ w, h: 600.0 })).w - 36.0
+	drawn = |on, pane, face, t, w| Chrome.hint_text(on, pane, face, t, 13.0, Prose, room(w))
+	open = { ..Pane.closed, open: Bool.True }
+	own = |t| List.keep_if(Str.split_on(t, "   "), |g| g != "" and !(Chrome.is_window_key(g)))
+	alone = List.keep_if(GateKit.sizes, |sz| !(GateKit.beside(sz)))
+	beside_ok = |t, sz|
+		if sz.w >= 600.0 {
+			Str.contains(drawn(Bool.True, open, GateKit.measure, t, sz.w), zoom) and Str.contains(drawn(Bool.True, open, GateKit.builtin_measure, t, sz.w), zoom)
+		} else if sz.w >= 500.0 and !(Str.starts_with(t, "P pause")) {
+			Str.contains(drawn(Bool.True, open, GateKit.measure, t, sz.w), zoom)
+		} else {
+			Bool.True
+		}
+	List.all(
+		hints,
+		|t| Str.contains(t, zoom)
+			and List.all(alone, |sz| drawn(Bool.False, Pane.closed, GateKit.measure, t, sz.w) == t and List.all(own(t), |g| Str.contains(drawn(Bool.False, Pane.closed, GateKit.builtin_measure, t, sz.w), g)))
+			and List.all(GateKit.panel_sizes, |sz| beside_ok(t, sz)),
+	)
+		and List.any(GateKit.panel_sizes, |sz| sz.w >= 500.0 and sz.w < 600.0) and List.any(GateKit.panel_sizes, |sz| sz.w >= 600.0)
 }

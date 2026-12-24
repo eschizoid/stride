@@ -48,6 +48,10 @@ StateMap :: [].{
 		names : List(MapPlaces.Named),
 		# the left button held on a press that began on the map (Map.press_step)
 		drag : Press,
+		# the wheel's swipe on the map: the tick it last moved there, 0 before
+		# it ever has, and the notches it has zoomed since it began, positive
+		# in (UpdateMap.swipe_step)
+		swipe : { at : U64, notches : F32 },
 		# the card a click on a route opened (Map.act)
 		card : Card,
 		# the map's offscreen picture, sized to the framebuffer's pixels and
@@ -111,6 +115,7 @@ StateMap :: [].{
 		place: 0,
 		names: [],
 		drag: Idle,
+		swipe: { at: 0, notches: 0.0 },
 		card: Closed,
 		rt: NoTarget,
 		paint: Bool.False,

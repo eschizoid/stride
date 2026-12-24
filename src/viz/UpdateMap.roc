@@ -3,6 +3,7 @@ import map.Mvt
 import map.Tiles
 import rr.Devices
 import rr.Draw
+import rr.Keys
 import rr.Shader
 import Captures
 import Db
@@ -217,18 +218,23 @@ UpdateMap :: [].{
 		{ map2, map_speed2, map_play2, map_marks2, map_paint2 }
 	}
 
-	# The map views' load and tiles for this frame: whether the picture's
-	# camera or size moved, whether the map is read again, and the tiles the
+	# The map views' load and tiles for this frame: whether the camera shows
+	# a zoom a notch or more from the picture's, whether the window was
+	# resized, whether the camera is at rest (no drag held, and the wheel's
+	# swipe settled), whether the map is read again, and the tiles the
 	# camera wants (Tiles.plan). The read and the fetches are spawned by the
 	# caller.
-	tiles_step : { model : Ui.Model, win : { w : F32, h : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, tick : U64, map_drag2 : StateMap.Press, map_shown : Geo.Cam } -> { map_zoomed : Bool, map_resized : Bool, map_idle : Bool, map_spawn : Bool, map_gen2 : U64, planning : Bool, tile_plan : Tiles.Plan, template : Str }
-	tiles_step = |{ model, win, layout, view2, tick, map_drag2, map_shown }| {
-		map_zoomed = (map_shown.mpp - model.map.painted.mpp).abs() > map_shown.mpp * 0.00001
+	tiles_step : { model : Ui.Model, win : { w : F32, h : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, tick : U64, map_drag2 : StateMap.Press, map_shown : Geo.Cam, map_swipe2 : { at : U64, notches : F32 } } -> { map_zoomed : Bool, map_resized : Bool, map_idle : Bool, map_spawn : Bool, map_gen2 : U64, planning : Bool, tile_plan : Tiles.Plan, template : Str }
+	tiles_step = |{ model, win, layout, view2, tick, map_drag2, map_shown, map_swipe2 }| {
+		map_zoomed = notch_off(model.map.painted, map_shown)
 		map_resized = layout.scale != model.ui_scale or win.w != model.win.w or win.h != model.win.h
-		map_idle = match map_drag2 {
-			Idle => Bool.True
-			Held(_) => Bool.False
-		}
+		at_rest = settled(map_swipe2, tick)
+		map_idle = at_rest and (
+			match map_drag2 {
+				Idle => Bool.True
+				Held(_) => Bool.False
+			}
+		)
 		# the map loads in a task once the boot load has landed, and again
 		# after R; the newest load is the one that lands
 		map_spawn = !(model.booting) and (
@@ -239,12 +245,12 @@ UpdateMap :: [].{
 		)
 		map_gen2 = if (map_spawn) model.map.gen + 1 else model.map.gen
 		# the street map's tiles: while a map mode shows a landed map with
-		# something on it, a frame plan_now picks plans the tiles the camera
-		# wants (Tiles.plan), starts a task for each one it picks, and reads
-		# the TileJSON first when a tile needs the network and no template is
-		# known
+		# something on it and the wheel's swipe has settled, a frame plan_now
+		# picks plans the tiles the camera wants (Tiles.plan), starts a task
+		# for each one it picks, and reads the TileJSON first when a tile
+		# needs the network and no template is known
 		tiles_on = Map.is_map(view2) and !(map_unread(model.map.load)) and Map.has_data(model)
-		planning = tiles_on and plan_now({ due: model.map.plan_due, was_map: Map.is_map(model.view), resized: map_resized, cam: map_shown, planned: model.map.planned, tick })
+		planning = tiles_on and at_rest and plan_now({ due: model.map.plan_due, was_map: Map.is_map(model.view), resized: map_resized, cam: map_shown, planned: model.map.planned, tick })
 		tile_plan =
 			if planning {
 				want = List.map(Tiles.wanted(Map.cells({ ..model, win }, map_shown)), |c| c.key)
@@ -259,18 +265,96 @@ UpdateMap :: [].{
 		{ map_zoomed, map_resized, map_idle, map_spawn, map_gen2, planning, tile_plan, template }
 	}
 
+	# ── the zoom ───────────────────────────────────────────────────────────
+	# A notch is one unit of the wheel's delta: the step a mouse wheel's
+	# click reports, and the unit a trackpad reports fractions of. GLFW,
+	# which roc-ray's window sits on, reports a mouse wheel's click as one
+	# notch on every system; a trackpad on macOS as a tenth of the points
+	# the system scrolled by; a touchpad on Windows in 120ths of a notch,
+	# and its pinch as the wheel with Control held; and a touchpad on X11 as
+	# whole clicks. The window reads the sum of every report since the
+	# frame before.
+	#
+	# A notch zooms the map by `notch_zoom`, and a frame by `notch_zoom`
+	# raised to its notches, so a movement zooms by the same factor however
+	# the frames cut it, a movement of a few hundredths of a notch zooms by
+	# its share, and the same movement back returns to the same picture. No
+	# frame zooms more than `frame_notches`, one mouse-wheel click's step,
+	# and no swipe more than `swipe_notches`. A swipe is the wheel moving
+	# one way with no rest as long as `settle_ticks`, so it holds the
+	# momentum a trackpad on macOS reports after the fingers lift, and a
+	# flick stops short of the map's limit however long its momentum runs;
+	# a turn the other way starts a new swipe at once.
+	#
+	# Until the wheel has rested for `settle_ticks`, the picture is laid back
+	# scaled to the zoom the map shows (Map.picture_box) and repainted only
+	# once it is a notch from it, and no tiles are planned, so a swipe
+	# repaints no more often than a wheel clicking a notch a frame and asks
+	# for the tiles of the zoom it rests at.
+	notch_zoom : F32
+	notch_zoom = 1.25
+
+	frame_notches : F32
+	frame_notches = 1.0
+
+	swipe_notches : F32
+	swipe_notches = 10.0
+
+	settle_ticks : U64
+	settle_ticks = Frame.ticks_per_second // 10
+
+	# the factor `n` notches zoom by, above 1 closer
+	notch_factor : F32 -> F32
+	notch_factor = |n| if (n == 0.0) 1.0 else F32.pow(notch_zoom, n)
+
+	# whether the wheel has rested on the map for settle_ticks, or never
+	# moved there
+	settled : { at : U64, notches : F32 }, U64 -> Bool
+	settled = |s, tick| s.at == 0 or tick >= s.at + settle_ticks
+
+	# The notches a frame's wheel delta `y`, positive away from the user,
+	# which zooms in, takes on the frame at `tick`, and the swipe after it.
+	swipe_step : { at : U64, notches : F32 }, F32, U64 -> { notches : F32, swipe : { at : U64, notches : F32 } }
+	swipe_step = |s, y, tick|
+		if y == 0.0 {
+			{ notches: 0.0, swipe: s }
+		} else {
+			going = !(settled(s, tick)) and ((y > 0.0 and s.notches >= 0.0) or (y < 0.0 and s.notches <= 0.0))
+			base = if (going) s.notches else 0.0
+			want = F32.max(0.0 - frame_notches, F32.min(frame_notches, y))
+			took = if (want > 0.0) F32.min(want, F32.max(0.0, swipe_notches - base)) else F32.max(want, F32.min(0.0, 0.0 - swipe_notches - base))
+			{ notches: took, swipe: { at: U64.max(tick, 1), notches: base + took } }
+		}
+
+	# The camera after a frame's wheel delta `y` zooms it at the pointer
+	# `at` inside the map's rectangle `r`, the swipe after it, and whether
+	# the frame zoomed.
+	wheel_step : { cam : Geo.Cam, r : Geo.Rect, swipe : { at : U64, notches : F32 }, y : F32, at : { x : F32, y : F32 }, tick : U64 } -> { cam : Geo.Cam, swipe : { at : U64, notches : F32 }, zoomed : Bool }
+	wheel_step = |w| {
+		step = swipe_step(w.swipe, w.y, w.tick)
+		cam = if (step.notches == 0.0) w.cam else Geo.zoom_at(w.cam, w.r, notch_factor(step.notches), w.at.x, w.at.y)
+		{ cam, swipe: step.swipe, zoomed: step.notches != 0.0 }
+	}
+
+	# whether a picture painted at one camera is a notch or more from the
+	# zoom of another
+	notch_off : Geo.Cam, Geo.Cam -> Bool
+	notch_off = |painted, shown| painted.mpp >= shown.mpp * notch_zoom * 0.9999 or shown.mpp >= painted.mpp * notch_zoom * 0.9999
+
 	# The map views' camera for this frame: a drag carries it, the wheel
-	# zooms at the cursor, a place picked opens on that place, 0 returns to
+	# zooms at the cursor (wheel_step), `+` and `-` without Control a notch
+	# at the map's centre, a place picked opens on that place, 0 returns to
 	# the first place, and a move of the coach panel fits the open place
 	# again.
-	camera_step : { model : Ui.Model, d : Devices.Snapshot, ctrl : Bool, win : { w : F32, h : F32 }, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, wheel : { x : F32, y : F32 }, map_step : { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }, pane2 : Pane.State, pick : Pick } -> { map_drag2 : StateMap.Press, map_cam2 : Geo.Cam, map_moved2 : Bool, map_place2 : U64, map_shown : Geo.Cam }
-	camera_step = |{ model, d, ctrl, win, m, layout, view2, wheel, map_step, pane2, pick }| {
-		# the map camera: the wheel zooms at the cursor, a left press that
-		# began on the map carries the map with it while held (Map.press_step),
-		# a place picked opens the map on it, and 0 returns to the first
-		# place's opening view. A session picked frames its own route. A UI
-		# resize moves every logical point, so a drag spanning one is not
-		# carried.
+	camera_step : { model : Ui.Model, d : Devices.Snapshot, ctrl : Bool, win : { w : F32, h : F32 }, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, tick : U64, wheel : { x : F32, y : F32 }, map_step : { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }, pane2 : Pane.State, pick : Pick } -> { map_drag2 : StateMap.Press, map_cam2 : Geo.Cam, map_moved2 : Bool, map_place2 : U64, map_shown : Geo.Cam, map_swipe2 : { at : U64, notches : F32 } }
+	camera_step = |{ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick }| {
+		# the map camera: the wheel zooms at the cursor, whether Control is
+		# held or not, `+` (or `=`, the key it shares) and `-` zoom a notch at
+		# the map's centre while Control is up, a left press that began on the
+		# map carries the map with it while held (Map.press_step), a place
+		# picked opens the map on it, and 0 returns to the first place's
+		# opening view. A session picked frames its own route. A UI resize
+		# moves every logical point, so a drag spanning one is not carried.
 		map_r = Map.rect(win)
 		map_cam0 = Map.cam({ ..model, win })
 		on_map = m.x >= map_r.x and m.x <= map_r.x + map_r.w and m.y >= map_r.y and m.y <= map_r.y + map_r.h
@@ -283,13 +367,17 @@ UpdateMap :: [].{
 			Ok(_) => Bool.True
 			Err(_) => Bool.False
 		}
-		map_zoom = if (Map.is_map(view2) and on_map and wheel.y > 0.1) 1.25 else if (Map.is_map(view2) and on_map and wheel.y < -0.1) 0.8 else 1.0
 		map_fit = Map.is_map(view2) and d.is_key_pressed(Key0) and !ctrl
 		map_cam1 = match map_dragged {
 			Ok(dd) => Geo.pan(map_cam0, dd.dx, dd.dy)
 			Err(_) => map_cam0
 		}
-		map_cam_z = if (map_zoom != 1.0) Geo.zoom_at(map_cam1, map_r, map_zoom, m.x, m.y) else map_cam1
+		wheeled = wheel_step({ cam: map_cam1, r: map_r, swipe: model.map.swipe, y: if (Map.is_map(view2) and on_map) wheel.y else 0.0, at: m, tick })
+		key_in = d.is_key_pressed(KeyEqual) or d.is_key_pressed(KeyKpAdd)
+		key_out = d.is_key_pressed(KeyMinus) or d.is_key_pressed(KeyKpSubtract)
+		key_notches = if (!(Map.is_map(view2)) or ctrl) 0.0 else (if (key_in) 1.0 else 0.0) - (if (key_out) 1.0 else 0.0)
+		map_cam_z = if (key_notches != 0.0) Geo.zoom_at(wheeled.cam, map_r, notch_factor(key_notches), map_r.x + map_r.w / 2.0, map_r.y + map_r.h / 2.0) else wheeled.cam
+		map_zoomed = wheeled.zoomed or key_notches != 0.0
 		# the route of a session picked, framed as a place is
 		framed = match pick {
 			Session(id) =>
@@ -320,9 +408,9 @@ UpdateMap :: [].{
 			Ok(_) => Bool.True
 			Err(_) => Bool.False
 		}
-		map_moved2 = if (on_route) Bool.True else if (map_refit) Bool.False else model.map.moved or map_did_drag or map_zoom != 1.0
+		map_moved2 = if (on_route) Bool.True else if (map_refit) Bool.False else model.map.moved or map_did_drag or map_zoomed
 		map_shown = Map.cam({ ..model, win, map: { ..model.map, moved: map_moved2, cam: map_cam2, place: map_place2 } })
-		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown }
+		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown, map_swipe2: wheeled.swipe }
 	}
 }
 
@@ -444,4 +532,151 @@ expect {
 	again = UpdateMap.landed(got.map, Gate.trip_fixture)
 	moved = UpdateMap.landed({ ..got.map, tiles: [] }, { ..Gate.trip_fixture, origin: { x: o.x + 1.0, y: o.y } })
 	words == ["Ride 3, Oct 20", "Tripton 2, Dec 14"] and again.names == got.map.names and moved.names == [] and again.load == Loaded
+}
+
+# The map's frames as the window runs them: a model on the routes with its
+# camera moved to `cam`, and one frame's wheel delta at the pointer `at`
+# on the tick `tick`, with Control up or held
+zoom_model : Geo.Cam -> Ui.Model
+zoom_model = |cam| {
+	base = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), view: 10 }
+	{ ..base, map: { ..base.map, data: Gate.map_fixture, load: Loaded, moved: Bool.True, cam } }
+}
+
+zoom_frame : Ui.Model, { y : F32, tick : U64, at : { x : F32, y : F32 }, ctrl : Bool, keys : List(Keys.Key) } -> Ui.Model
+zoom_frame = |model, f| {
+	d = List.fold(f.keys, Devices.none.with_mouse_wheel({ x: 0.0, y: f.y }), |acc, k| acc.with_key_pressed(k))
+	out = UpdateMap.camera_step({ model, d, ctrl: f.ctrl, win: model.win, m: f.at, layout: { scale: model.ui_scale, w: model.win.w, h: model.win.h }, view2: model.view, tick: f.tick, wheel: { x: 0.0, y: f.y }, map_step: { press: Idle, click: Err(NoClick) }, pane2: model.pane, pick: Keep })
+	{ ..model, map: { ..model.map, cam: out.map_cam2, moved: out.map_moved2, swipe: out.map_swipe2 } }
+}
+
+# every camera a run of frames passes through, one frame a tick from
+# tick 100, the pointer held at `at`
+zoom_run : Ui.Model, List(F32), { x : F32, y : F32 } -> List(Ui.Model)
+zoom_run = |model, ys, at|
+	List.fold(
+		ys,
+		[model],
+		|acc, y| {
+			last = (List.last(acc)) ?? model
+			List.append(acc, zoom_frame(last, { y, tick: 100 + List.len(acc), at, ctrl: Bool.False, keys: [] }))
+		},
+	)
+
+# A slow two-finger swipe on a macOS trackpad, half a point a report and a
+# report a frame, which GLFW scales to five hundredths of a notch: every
+# frame zooms a little closer, the twenty together exactly one notch, and
+# the place under the pointer stays under it through every frame
+expect {
+	at = { x: 700.0, y: 200.0 }
+	m = zoom_model({ cx: -9753000.0, cy: 5142000.0, mpp: 40.0 })
+	r = Map.rect(m.win)
+	under = Geo.to_world(m.map.cam, r, at.x, at.y)
+	run = zoom_run(m, List.repeat(0.05, 20), at)
+	cams = List.map(run, |x| x.map.cam)
+	pairs = List.map_with_index(List.drop_first(cams, 1), |c, i| { was: (List.get(cams, i)) ?? c, now: c })
+	end = (List.last(cams)) ?? m.map.cam
+	List.all(pairs, |p| p.now.mpp < p.was.mpp and p.was.mpp < p.now.mpp * 1.02)
+		and List.all(
+			cams,
+			|c| {
+				s = Geo.to_screen(c, r, under)
+				(s.x - at.x).abs() < 0.05 and (s.y - at.y).abs() < 0.05
+			},
+		)
+		and (end.mpp * 1.25 - 40.0).abs() < 40.0 * 0.001
+}
+
+# A flick on a macOS trackpad: four frames of the fingers' fast movement,
+# then the momentum the system reports after they lift, falling by a
+# thirtieth a frame for two seconds. No frame zooms more than one notch,
+# the flick stops at swipe_notches far short of the closest zoom, and once
+# the wheel has rested settle_ticks the next swipe zooms again
+expect {
+	at = { x: 490.0, y: 300.0 }
+	m = zoom_model({ cx: -9753000.0, cy: 5142000.0, mpp: 1000.0 })
+	flick = List.concat([3.0, 8.0, 12.0, 9.0], List.map_with_index(List.repeat(0.0, 120), |_, i| 6.0 * F32.pow(0.967, U64.to_f32(i))))
+	run = zoom_run(m, flick, at)
+	cams = List.map(run, |x| x.map.cam)
+	pairs = List.map_with_index(List.drop_first(cams, 1), |c, i| { was: (List.get(cams, i)) ?? c, now: c })
+	last = (List.last(run)) ?? m
+	end = last.map.cam
+	rested = zoom_frame(last, { y: 1.0, tick: 100 + List.len(run) + UpdateMap.settle_ticks, at, ctrl: Bool.False, keys: [] })
+	List.all(pairs, |p| p.was.mpp <= p.now.mpp * 1.25 * 1.0001)
+		and (end.mpp * F32.pow(1.25, UpdateMap.swipe_notches) - 1000.0).abs() < 1000.0 * 0.001
+		and end.mpp > Geo.min_mpp * 100.0
+		and (rested.map.cam.mpp * 1.25 - end.mpp).abs() < end.mpp * 0.0001
+}
+
+# One notch of a mouse wheel zooms by the step it always has, 1.25 in and
+# 0.8 out, at the pointer, to the bit; four notches in four frames are four
+# such steps
+expect {
+	at = { x: 300.0, y: 400.0 }
+	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
+	m = zoom_model(c)
+	r = Map.rect(m.win)
+	tick = 100
+	one_in = zoom_frame(m, { y: 1.0, tick, at, ctrl: Bool.False, keys: [] })
+	one_out = zoom_frame(m, { y: -1.0, tick, at, ctrl: Bool.False, keys: [] })
+	four = zoom_run(m, [1.0, 1.0, 1.0, 1.0], at)
+	steps = List.fold([1, 2, 3, 4], c, |acc, _| Geo.zoom_at(acc, r, 1.25, at.x, at.y))
+	one_in.map.cam == Geo.zoom_at(c, r, 1.25, at.x, at.y) and one_out.map.cam == Geo.zoom_at(c, r, 0.8, at.x, at.y)
+		and ((List.last(four)) ?? m).map.cam == steps
+		and UpdateMap.notch_factor(1.0) == 1.25 and UpdateMap.notch_factor(-1.0) == 0.8
+}
+
+# a swipe in and the same swipe back return to the same picture, and the
+# way in zooms by its notches' sum, however the frames cut it
+expect {
+	at = { x: 200.0, y: 450.0 }
+	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
+	m = zoom_model(c)
+	way_in = [0.05, 0.3, 0.7, 0.2, 0.08]
+	inward = zoom_run(m, way_in, at)
+	mid = ((List.last(inward)) ?? m).map.cam
+	back = zoom_run((List.last(inward)) ?? m, [-0.08, -0.2, -0.7, -0.3, -0.05], at)
+	end = ((List.last(back)) ?? m).map.cam
+	(mid.mpp * F32.pow(1.25, 1.33) - 40.0).abs() < 40.0 * 0.001
+		and (end.mpp - 40.0).abs() < 40.0 * 0.0005 and (end.cx - c.cx).abs() < 40.0 * 0.05 and (end.cy - c.cy).abs() < 40.0 * 0.05
+}
+
+# `+` (the `=` key, or the keypad's) and `-` zoom a notch at the map's
+# centre while Control is up and leave the map alone with it held, the
+# text size's chord; off the map they do nothing. The wheel with Control
+# held, a pinch on a Windows touchpad, zooms by its size at the pointer
+expect {
+	at = { x: 300.0, y: 200.0 }
+	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
+	m = zoom_model(c)
+	r = Map.rect(m.win)
+	mid = { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }
+	key = |model, k, ctrl| (zoom_frame(model, { y: 0.0, tick: 100, at, ctrl, keys: [k] })).map.cam
+	pinch = zoom_frame(m, { y: 0.4, tick: 100, at, ctrl: Bool.True, keys: [] })
+	key(m, KeyEqual, Bool.False) == Geo.zoom_at(c, r, 1.25, mid.x, mid.y) and key(m, KeyKpAdd, Bool.False) == Geo.zoom_at(c, r, 1.25, mid.x, mid.y)
+		and key(m, KeyMinus, Bool.False) == Geo.zoom_at(c, r, 0.8, mid.x, mid.y) and key(m, KeyKpSubtract, Bool.False) == Geo.zoom_at(c, r, 0.8, mid.x, mid.y)
+		and key(m, KeyEqual, Bool.True) == c and key(m, KeyMinus, Bool.True) == c
+		and key({ ..m, view: 2 }, KeyEqual, Bool.False) == c
+		and (pinch.map.cam.mpp * F32.pow(1.25, 0.4) - 40.0).abs() < 40.0 * 0.001
+}
+
+# Mid-swipe the picture is repainted only once the zoom is a notch from
+# it, and no tiles are planned; once the wheel has rested settle_ticks the
+# map is at rest, so the picture is repainted at the zoom it rests at and
+# its tiles are planned
+expect {
+	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
+	m0 = zoom_model(c)
+	m = { ..m0, map: { ..m0.map, painted: c, planned: { cam: c, tick: 90 }, plan_due: Bool.False } }
+	step = |shown, swipe, tick| UpdateMap.tiles_step({ model: m, win: m.win, layout: { scale: m.ui_scale, w: m.win.w, h: m.win.h }, view2: 10, tick, map_drag2: Idle, map_shown: shown, map_swipe2: swipe })
+	part = { ..c, mpp: 40.0 / F32.pow(1.25, 0.6) }
+	notch = { ..c, mpp: 40.0 / 1.25 }
+	swiping = { at: 100, notches: 0.6 }
+	mid = step(part, swiping, 101)
+	whole = step(notch, swiping, 101)
+	rest = step(part, swiping, 100 + UpdateMap.settle_ticks)
+	!(mid.map_zoomed) and !(mid.map_idle) and !(mid.planning)
+		and whole.map_zoomed and !(whole.planning)
+		and !(rest.map_zoomed) and rest.map_idle and rest.planning
+		and UpdateMap.settled({ at: 0, notches: 0.0 }, 3)
 }
