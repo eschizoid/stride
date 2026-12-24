@@ -159,7 +159,8 @@ it. When a task enters a file's area, read that file whole before you act; leave
 - [sessions](references/sessions.md): read it when you read one session in depth, judge whether a workout was hit, or
   compare repeated sessions or reps.
 - [thresholds](references/thresholds.md): read it when a question turns on FTP, threshold pace, critical swim speed or
-  how a threshold is derived, or you suggest, mark or remove a test.
+  how a threshold is derived, you suggest, mark or remove a test, or an athlete tells, or doctor checks, a recent best
+  effort.
 - [strength](references/strength.md): read it when `data_freshness.strength_without_sets_ids` is not empty, the athlete
   asks about lifting progress, or a strength import reports sets.
 - [diagnosis](references/diagnosis.md): read it when a number is missing, zero or looks wrong, a threshold is absent,

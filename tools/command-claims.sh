@@ -55,7 +55,7 @@ skills/stride/references/planning.md=11
 skills/stride/references/diagnosis.md=11
 README.md=14'
 EXPECTED_QUOTING=2
-EXPECTED_UNPARSED=47
+EXPECTED_UNPARSED=51
 
 # ------------------------------------------- the trailing-token rule, and its self-test
 #

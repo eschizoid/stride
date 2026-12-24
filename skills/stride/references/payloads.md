@@ -323,6 +323,16 @@ session again replaces its link, and `replaced_activity` names the old one.
 
 `{activity_id, removed}`
 
+### `stride test report`
+
+`{sport, declined, relation, setting, distance_m, seconds, watts, distance2_m, seconds2, effort, effort_date, told_on, signal, threshold, unit, scores_from, scores_until, replaced}`
+(`relation` says which number fields carry the words; `effort` is them in plain words; `threshold` is 0 and the dates
+empty when `declined`)
+
+### `stride test remove-report`
+
+`{sport, removed}`
+
 ### `stride strength import`
 
 `{imported: [{activity_id, rows, sets, dropped: [{set, exercise, reason}], zeroed: [{set, exercise, recorded}]}], skipped: [{activity_id, reason, dropped}]}`;
