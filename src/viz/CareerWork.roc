@@ -108,27 +108,49 @@ CareerWork :: [].{
 	verb : Key -> Str
 	verb = |k| WorkShare.verb(k.sport)
 
+	# A page's sport and place among its family's work pages `keys`: its
+	# name, or where another page of the family has the same name, as a
+	# trail run and a virtual run both read running, a sport type other
+	# than the family's head in its own words, with its place where the
+	# sport does not name it already.
+	name_among : Key, List(Key) -> Str
+	name_among = |k, keys| {
+		plain = name(k)
+		clash = List.any(keys, |o| o != k and name(o) == plain)
+		own = Sports.words_of(k.sport)
+		if (!clash or Sports.canonical(k.sport) == k.sport) plain
+		else if (k.place == "" or List.contains(Sports.virtual_types, k.sport)) own
+		else if (k.place == "water") "${own} on water"
+		else "indoor ${own}"
+	}
+
 	# the place's words after a panel's title, where they say more than
 	# the work's own word
-	named : Key -> Str
-	named = |k| if (name(k) == verb(k)) "" else " - ${name(k)}"
+	named : Key, List(Key) -> Str
+	named = |k, keys| if (name_among(k, keys) == verb(k)) "" else " - ${name_among(k, keys)}"
 
-	# the share panel's title; on a Narrow view the same in fewer words
-	share_title : Key, Bool -> Str
-	share_title = |k, narrow| if (narrow) "share ${verb(k)}${named(k)}" else "share of each session ${verb(k)}${named(k)}"
+	# the share panel's title, among the family's work pages `keys`; on a
+	# Narrow view the same in fewer words
+	share_title : Key, List(Key), Bool -> Str
+	share_title = |k, keys, narrow| if (narrow) "share ${verb(k)}${named(k, keys)}" else "share of each session ${verb(k)}${named(k, keys)}"
 
 	longest_title : Key -> Str
 	longest_title = |k| "longest continuous ${verb(k)}"
 
-	# A page's segment on the kind control: "work share", or the sport and
-	# place where the family has more than one work page, and the family's
-	# page without a threshold, which draws its fitness, "fitness".
-	chip_word : Str, U64 -> Str
-	chip_word = |kind, in_family|
+	# A page's segment on the kind control: "work share", or its sport and
+	# place among the family's work pages `keys` where there is more than
+	# one, and the family's page without a threshold, which draws its
+	# fitness, "fitness".
+	chip_word : Str, List(Key) -> Str
+	chip_word = |kind, keys|
 		match key_of(kind) {
-			Ok(k) => if (in_family > 1) name(k) else "work share"
+			Ok(k) => if (List.len(keys) > 1) name_among(k, keys) else "work share"
 			Err(_) => if (kind == "none") "fitness" else kind
 		}
+
+	# the work pages' sports and places among a family's pages' kinds
+	keys_of : List(Str) -> List(Key)
+	keys_of = |kinds| List.keep_oks(kinds, key_of)
 
 	# ── where a session stands ───────────────────────────────────────────
 	# the days of a month, YYYY-MM
@@ -255,9 +277,20 @@ expect {
 expect {
 	run = { sport: "Run", place: "" }
 	ride = { sport: "VirtualRide", place: "indoor" }
-	CareerWork.share_title(run, Bool.False) == "share of each session running" and CareerWork.longest_title(run) == "longest continuous running"
-		and CareerWork.share_title(ride, Bool.False) == "share of each session pedalling - indoor cycling" and CareerWork.share_title(ride, Bool.True) == "share pedalling - indoor cycling"
-		and CareerWork.chip_word("work/Hike/", 2) == "hiking" and CareerWork.chip_word("work/Run/", 1) == "work share" and CareerWork.chip_word("none", 0) == "fitness" and CareerWork.chip_word("pace", 0) == "pace"
+	walks = [{ sport: "Walk", place: "" }, { sport: "Hike", place: "" }]
+	CareerWork.share_title(run, [run], Bool.False) == "share of each session running" and CareerWork.longest_title(run) == "longest continuous running"
+		and CareerWork.share_title(ride, [ride], Bool.False) == "share of each session pedalling - indoor cycling" and CareerWork.share_title(ride, [ride], Bool.True) == "share pedalling - indoor cycling"
+		and CareerWork.chip_word("work/Hike/", walks) == "hiking" and CareerWork.chip_word("work/Run/", [run]) == "work share" and CareerWork.chip_word("none", []) == "fitness" and CareerWork.chip_word("pace", []) == "pace"
+}
+
+# A family's work pages that would read alike are told apart: beside a
+# run, a trail run and a virtual run read as their own sport, a treadmill
+# run as indoor running, and the run as running.
+expect {
+	keys = CareerWork.keys_of(["pace", "work/Run/", "work/Run/indoor", "work/VirtualRun/", "work/TrailRun/", "none"])
+	List.map(["work/Run/", "work/Run/indoor", "work/VirtualRun/", "work/TrailRun/", "none"], |k| CareerWork.chip_word(k, keys)) == ["running", "indoor running", "virtual run", "trail run", "fitness"]
+		and CareerWork.share_title({ sport: "TrailRun", place: "" }, keys, Bool.False) == "share of each session running - trail run"
+		and List.len(keys) == 4
 }
 
 # Sessions with no share are counted with the engine's reason, never drawn

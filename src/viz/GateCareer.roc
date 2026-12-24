@@ -803,10 +803,10 @@ expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.builtin_measur
 # indoor rides by their place, then the families with no trend; the swims
 # whose lake swims went unread keep their page, and lifting has none.
 expect {
-	kinds = |name| List.map(List.keep_if(GateCareer.work_models, |e| Str.starts_with(e.name, name) and Str.ends_with(e.name, "at ${GateKit.size_name(GateKit.default_size)}")), |e| (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind)
-	bare = kinds("beginner who runs and walks career ")
+	kinds = |name, trended| List.map(List.keep_if(GateCareer.work_models, |e| Str.starts_with(e.name, name) and Str.contains(e.name, "with trends") == trended and Str.ends_with(e.name, "at ${GateKit.size_name(GateKit.default_size)}")), |e| (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind)
+	bare = kinds("beginner who runs and walks career ", Bool.False)
 	works = List.keep_if(bare, CareerWork.is_work)
-	trends = kinds("beginner who runs and walks career with trends ")
+	trends = kinds("beginner who runs and walks career with trends ", Bool.True)
 	works == ["work/Run/", "work/VirtualRide/indoor", "work/Walk/", "work/Hike/", "work/Swim/"]
 		and List.take_first(bare, 5) == works
 		and !(List.any(bare, |k| Str.contains(k, "WeightTraining")))

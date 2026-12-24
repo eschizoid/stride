@@ -508,7 +508,7 @@ Career :: [].{
 		same = List.keep_if(List.map_with_index(spines, |s, i| { s, i }), |x| cur.fam != "" and x.s.fam == cur.fam)
 		shown = if (List.len(same) < 2) [] else same
 		idxs = List.map(shown, |x| x.i)
-		works = List.count_if(shown, |x| CareerWork.is_work(x.s.kind))
+		works = CareerWork.keys_of(List.map(shown, |x| x.s.kind))
 		{ control: Segmented.from(x0, List.map(shown, |x| CareerWork.chip_word(x.s.kind, works)), (List.find_first_index(idxs, |i| i == cur_i)) ?? List.len(idxs)), idxs }
 	}
 
@@ -1922,22 +1922,23 @@ Career :: [].{
 		work_key = CareerWork.key_of(g.cur.kind)
 		work = work_key.is_ok()
 		th_title = if (Theme.narrow(win_w)) ((List.first(Str.split_on(strip_title(units, g.cur), " - "))) ?? strip_title(units, g.cur)) else strip_title(units, g.cur)
-		share_title = work_key.map_ok(|k| CareerWork.share_title(k, Theme.narrow(win_w))) ?? fit_title
+		family_keys = CareerWork.keys_of(List.map(List.keep_if(model.career.spines, |s| s.fam == g.cur.fam), |s| s.kind))
+		share_title = work_key.map_ok(|k| CareerWork.share_title(k, family_keys, Theme.narrow(win_w))) ?? fit_title
 		titles = [
 			fix(Scene.prose(share_title, 13.0, Theme.ink), g.plot_l, g.titles.fit, Left, card),
 			fix(Scene.prose(work_key.map_ok(CareerWork.longest_title) ?? th_title, 13.0, Theme.ink), g.plot_l, g.titles.th, Left, card),
 			fix(Scene.prose(hours_title, 13.0, Theme.ink), g.plot_l, g.titles.hours, Left, card),
 		]
 		# a work page's sessions with no share, counted with the engine's
-		# reason after the share panel's title, or the longest panel's where
-		# that leaves more room, cut with three dots to the room left of the
-		# plot's right edge
+		# reason after the share panel's title, or after the longest panel's
+		# where the share panel's leaves too little room, cut with three dots
+		# to the room left of the plot's right edge
 		no_share =
 			if work {
 				said = CareerWork.no_share_note(work_sessions(model, g))
 				share_x = g.plot_l + measure(share_title, 13.0, Prose) + 16.0
 				longest_x = g.plot_l + measure(work_key.map_ok(CareerWork.longest_title) ?? "", 13.0, Prose) + 16.0
-				at = if (g.plot_r - share_x >= F32.min(g.plot_r - longest_x, measure(said, 11.0, Data))) { x: share_x, y: g.titles.fit } else { x: longest_x, y: g.titles.th }
+				at = if (g.plot_r - share_x >= no_share_least) { x: share_x, y: g.titles.fit } else { x: longest_x, y: g.titles.th }
 				if (said == "" or g.plot_r - at.x < no_share_least) [] else [fix(Scene.data(cut_to(measure, said, 11.0, g.plot_r - at.x), 11.0, ink_faint), at.x, at.y + 2.0, Left, card)]
 			} else {
 				[]

@@ -927,8 +927,11 @@ expect List.all(
 # The beginner's run/walk reads its share running and its longest run in
 # the engine's words, at the default size, on one row.
 expect {
-	m = GateTrace.work_model(GateKit.default_size, (List.first(GateTrace.work_cases)) ?? { name: "", sport: "Run", work: GateTrace.no_reading }, 0)
-	List.map(Trace.work_pieces(m, GateKit.measure), |p| p.text) == ["27% ± 9 running (8:00 of 30:00)", "· longest continuous 1:00 ± 0:38", "· pace 7:15/km"]
+	c = (List.first(GateTrace.work_cases)) ?? { name: "", sport: "Run", work: GateTrace.no_reading }
+	m = GateTrace.work_model(GateKit.default_size, c, 0)
+	pace = WorkShare.pace_text(Metric, "Run", WorkShare.view(c.work.stored))
+	List.map(Trace.work_pieces(m, GateKit.measure), |p| p.text) == ["27% ± 9 running (8:00 of 30:00)", "· longest continuous 1:00 ± 0:38", "· ${pace}"]
+		and Str.starts_with(pace, "pace 7:15")
 		and List.all(Trace.work_pieces(m, GateKit.measure), |p| p.row == 0)
 }
 

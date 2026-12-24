@@ -251,8 +251,8 @@ Trace :: [].{
 		}
 
 	# A share not told or a session not read as a note: its status the
-	# engine's words before their first ": " after the line's name, "work:
-	# not read", and its bullet the words after them.
+	# engine's words before their first ": " after the line's name, as
+	# "Work: not read", and its bullet the words after them.
 	work_note : Ui.Model -> Try(BestsNote.Note, [NoNote])
 	work_note = |model|
 		match work_shown(model) {

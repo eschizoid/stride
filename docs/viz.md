@@ -419,14 +419,15 @@ each session's share of work as a dot in the sport's colour at its day on the mo
 axis from zero in round minutes, at most two steps (`longest continuous running`, `0:00`, `20:00`, `40:00`); its third
 the family's hours per month, as on every page. A beginner's run/walks that grow from a third running and a minute's
 longest run to three quarters and half an hour read as two clouds of dots rising left to right. A session of the sport
-and place whose share is not told, or that was not read, draws no dot: the first panel's title row counts them and gives
+and place whose share is not told, or that was not read, draws no dot: the share panel's title row counts them and gives
 the engine's reason for the most of them,
-`3 of 38 sessions have no share - not read: most samples lie further apart than the longest gap stride bridges`, after
-the share panel's title or the longest panel's where that leaves more room, cut with three dots to the plot's edge, so
-no session reads as a measured 0 %. The family's segment beside the title reads `work share`, or the sport and place
-where the family has more than one work page (`walking`, `hiking`), and its page without a threshold, which draws its
-fitness, reads `fitness`. The words are the engine's (core `WorkShare` and `Sports.place_name`), so the page,
-`stride activity` and doctor name a session's work alike.
+`3 of 38 sessions have no share - not read: most samples lie further apart than the longest gap stride bridges`, or the
+longest panel's title row where the share panel's leaves too little room, cut with three dots to the plot's edge, so no
+session reads as a measured 0 %. The family's segment beside the title reads `work share`, or the sport and place where
+the family has more than one work page (`walking`, `hiking`), a sport type other than the family's head in its own words
+where two would read alike (`running`, `trail run`, `virtual run`), which the share panel's title names too; and its
+page without a threshold, which draws its fitness, reads `fitness`. The words are the engine's (core `WorkShare` and
+`Sports.place_name`), so the page, `stride activity` and doctor name a session's work alike.
 
 ![The career view](img/career.png)
 
