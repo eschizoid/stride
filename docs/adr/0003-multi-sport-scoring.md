@@ -1004,3 +1004,67 @@ both, but nothing in her shape reaches Strava from one.
 The expects headed `A walk on a phone's GPS` and `An open-water swim on a wrist's GPS` in `src/cli/WorkRest.roc` hold
 the rules on recordings built as the fake athletes' are; the swimmer's, the walker's, the easy swimmer's and the
 beginner's builds hold them on their shapes. Nothing is scored from the reading. `metrics_rev` 65 rescores history.
+
+## Update, 2026-12-24: a run's grade is read over a distance (#1181)
+
+Every grade the engine reads comes from one altitude, `Pace.grade_altitude`: the 1 Hz speed series
+(`Pace.pace_speed_1s`) and so the pace bests, the threshold pace derived from the 20-minute best, NGP and the rTSS or
+sTSS it scores, the pace intensity split, pace decoupling and interval detection, and the bests read between the samples
+of a sparse recording (`Curves.sample_best`). Grade had been the rise between neighbouring samples over the distance
+between them, a few metres at 1 Hz, so a metre of altitude noise read as a grade of tens of percent, and Minetti's cost
+is convex near level: grade that swings both ways costs more than the level it averages. A watch or a phone without a
+barometer reads its altitude from GPS, which wanders by metres within a minute, and on a flat course read that way the
+running audit (#866) measured the threshold pace 7.5% and the summed load 9.6% high.
+
+The method is published. De Smet, Verleysen, Francaux and Baijot (2018, doi.org/10.5220/0006937000560062) resample a
+running course's altitude every metre of distance and take the grade at each metre as the mean altitude over the n
+metres ahead less the mean over the n metres behind, over n; they chose 120 m for marathon courses recorded by
+barometric watches. Documented tools read grade over a distance too: intervals.icu over a rolling 50 m
+(forum.intervals.icu/t/gradient-charts-of-intervals-icu-vs-veloviewer/47871), NREL's GradeIT with a Savitzky-Golay
+filter 600 ft wide on a 100 ft grid (github.com/NREL/gradeit, `docs/filters.md`), and pandas-xyz with one 35 m wide on a
+5 m grid (github.com/aaron-schroeder/pandas-xyz, `z_smooth_distance`). Strava smooths elevation, more where there is no
+barometer, and publishes no window (support.strava.com/hc/en-us/articles/216919447-Elevation). The engine reads de Smet
+et al.'s grade on a 3 m grid, dividing by the distance between the two means' middles, so a window the recording's start
+or end shortens still reads a straight climb exactly; the grades integrated from the recording's start are the altitude
+every reader grades by, so the grade between any two samples is the mean of the grid's between them. A window in
+distance holds at any sampling rate. Samples that gain no distance, a stop or a GPS's step back, drop the altitude they
+move by, as the 1 Hz series already did at a stop, so a barometer's drift at a light is no climb. A recording without
+altitude keeps the flat altitude its reader gives it, and a constant altitude reads level.
+
+The reach, n, is a labelled best approximation (ADR 0026), 30 m. A climb's grade spreads over the reach either side of
+its foot and its top, and where the ground beside it is covered far faster than the climb, as on a hike's steep climb,
+the spread grade is walked at the faster pace and raises the flat's speed. Measured on the recordings the expects build
+(a runner whose 20-minute block at 2.5 to 4 m/s sets the threshold that block and an easy hour are scored against, on a
+flat course with a phone's altitude against the same course with a barometer's; the hike of `Curves.climb_hike`, a 30%
+climb at 0.35 m/s between flats walked at 1.3 m/s, whose 5-minute best an expect holds within 3% of 1.3 m/s):
+
+| Grade read                   | Threshold pace, phone over barometer | Load, phone over barometer | Hike's 5-minute best |
+| ---------------------------- | ------------------------------------ | -------------------------- | -------------------- |
+| between neighbouring samples | +5.3 to +8.7%                        | +2.5 to +5.3%              | 1.311 m/s            |
+| over 30 m either side        | +1.3 to +1.8%                        | +0.7 to +1.2%              | 1.328 to 1.337 m/s   |
+| over 45 m either side        | +0.8 to +0.9%                        | -0.1 to +0.3%              | 1.344 to 1.353 m/s   |
+| over 60 m either side        | +0.4%                                | -0.5 to 0.0%               | 1.359 to 1.369 m/s   |
+
+The issue asks for the phone's altitude to score within 1% of the barometer's in threshold pace and in load. A reach of
+45 m or more meets it and spreads the hike's climb onto the flat beside it past the 3% its expect holds; 30 m keeps the
+climb and leaves the threshold 1.3 to 1.8% high, about a fifth of what neighbouring samples gave. On the same recordings
+a barometer's altitude moves threshold and load less than 0.3% from a course with no altitude. A hill keeps its rise to
+the centimetre; a climb longer than the reach reads its own grade in its middle; and on a flat 3 km a climb of 60 m at
+15%, 100 m at 10%, 200 m at 8% or 400 m at 6% keeps the course's flat-equivalent distance within 0.2% of the clean
+profile's, the steepest losing part of the extra cost Minetti's convex curve gives it. A rolling course of 5 m either
+way every 400 m keeps its cost within half of 1%, and one every 200 m, at up to 16%, within 2.5%. A 2% climb recorded in
+whole metres reads within half of 1% of the straight climb, where neighbouring samples read it over 3% high. The expects
+headed `A flat 3 km at 3 m/s with a phone's altitude`, `A hill keeps its rise` and
+`A rolling course keeps its average cost` in `src/cli/Pace.roc`, and
+`A runner on a flat course whose phone records its altitude` and `A run over a hill keeps its grade-adjusted pace` in
+`src/cli/Curves.roc`, hold these.
+
+The `phone-runner` fake athlete carries the habit: a hard road run every twelve days on a watch without a barometer, its
+altitude a GPS's over a flat course, so every threshold window of its last nine months holds one, and its build fails
+unless each such run's 20-minute best and every threshold pace derived beside it stay within 3% of the speeds it was
+built with (`pace_check`). Measured on that athlete, its database rescored by each rule: read between neighbouring
+samples, the watch runs' 20-minute bests averaged 4.615 m/s against the 3.516 they were run at, the road runs' threshold
+pace averaged 3.753 m/s and their summed load 14,330, and interval detection found none of the watch runs' blocks; read
+over 30 m, the bests average 3.563 m/s (1.3% over), the threshold 3.217 m/s, the load 17,760, and every block is found.
+Its walks, hikes, trail, virtual and ski sessions, which carry no altitude, keep every number. `metrics_rev` 69 rescores
+history.

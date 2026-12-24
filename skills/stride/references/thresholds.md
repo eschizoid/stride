@@ -23,6 +23,12 @@ With evidence, the threshold is the highest best in the window, however hard tha
 is unknown: `ftp_used` is 0, power and pace targets go unpriced, and sessions score by heart rate. A family trained only
 easily therefore has no derived threshold, and that is the honest answer.
 
+A run's grade-adjusted speed reads its grade over a short stretch of distance either side of each point, never between
+neighbouring samples, so the altitude a watch or a phone without a barometer reads from GPS, which wanders by metres
+within a minute, is not counted as climbing. Such a runner's threshold pace can still read up to 2% faster than a
+barometer's would. A climb keeps its rise, and a long one its grade; a hill much shorter than the stretch is read at a
+lower grade over a longer one.
+
 A swim's threshold pace is critical swim speed (CSS), 200 / (t400 − t200), through the fastest 400 m effort and a
 separate 200 m effort (a stretch between rests that ends before 400 m, never part of a longer swim) in the sport type's
 swims over the 60 days, read from the swim's stream with recording faults removed, or for a swim read from its laps over

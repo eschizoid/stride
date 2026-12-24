@@ -308,7 +308,8 @@ Curves :: [].{
 	# than `break_s` together end a stretch, as a break longer than
 	# `break_s` does on the 1 Hz moving axis (best_window_moving_within).
 	# Each moving interval's distance is graded by the interval's own grade
-	# (minetti_ratio), the grade the 1 Hz series reads at every second
+	# (minetti_ratio) on the altitude read over a distance
+	# (Pace.grade_altitude), the grade the 1 Hz series reads at every second
 	# inside it. `first_t` is the first second the best covers and `last_t`
 	# the sample it ends on, so the heart rate over the same seconds can be
 	# read (effort_seconds).
@@ -339,7 +340,7 @@ Curves :: [].{
 	# stop breaks
 	sample_runs : { time : List(F64), dist : List(F64), alt : List(F64) }, I64, I64 -> List(List(Piece))
 	sample_runs = |s, bound, break_s| {
-		samples = List.map2(List.map2(s.time, s.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), d }), s.alt, |x, a| { t: x.t, d: x.d, a })
+		samples = List.map2(List.map2(s.time, s.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), d }), Pace.grade_altitude(s.dist, s.alt), |x, a| { t: x.t, d: x.d, a })
 		close = |runs, cur| if (List.is_empty(cur)) runs else List.append(runs, cur)
 		walked = List.fold(
 			samples,
@@ -1046,6 +1047,57 @@ expect {
 	block = |seed| gps_bests(Pace.gps_run(seed, [{ secs: 600, cms: 245 }, { secs: 1200, cms: 360 }, { secs: 1800, cms: 245 }], two_stops))
 	held = |b| near_frac(b.b20, 3.6, 0.03) and near_frac(b.b5, 3.6, 0.03)
 	held(block(1)) and held(block(7))
+}
+
+# A run's 20-minute best, NGP and seconds over the series the stored numbers
+# read, with the altitude `alt` gives its recording
+graded_read = |r, alt| {
+	pairs = Pace.pace_speed_1s(r.time, r.dist, alt(r.time), Sampled("Run"))
+	{ b20: Curves.best_rolling_mean_moving_within(pairs, 1200, Pace.pace_break_s(Sampled("Run"))) ?? 0.0, ngp: Scoring.normalized_power(List.map(pairs, |p| p.v)) ?? 0.0, secs: List.len(pairs).to_f64() }
+}
+
+# Threshold and load of a runner whose hard run, a 20-minute block inside
+# easy running, sets the threshold (0.95 of its 20-minute best) that it and
+# an easy hour are scored against
+graded_runner = |cms, alt| {
+	hard = graded_read(Pace.gps_run(cms, [{ secs: 600, cms: 280 }, { secs: 1200, cms }, { secs: 600, cms: 280 }], Pace.gps_stops), alt)
+	easy = graded_read(Pace.gps_run(cms + 1, [{ secs: 3600, cms: 250 }], Pace.gps_stops), alt)
+	threshold = 0.95 * hard.b20
+	load = |x| Scoring.pace_tss({ ngp_speed: x.ngp, threshold_speed: threshold, dur_s: x.secs, exponent: 2.0 })
+	{ threshold, load: load(hard) + load(easy) }
+}
+
+# A runner on a flat course whose phone records its altitude (gps_altitude)
+# reads a threshold within 2% and a load within 1.5% of the same runner's
+# with a barometer's altitude, with a block at 2.5, 3, 3.5 or 4 m/s; with
+# the barometer's, threshold and load read within 0.3% of a course with no
+# altitude at all.
+expect {
+	agree = |cms| {
+		noisy = graded_runner(cms, |t| Pace.gps_altitude(cms, t))
+		baro = graded_runner(cms, Pace.baro_altitude)
+		flat = graded_runner(cms, |t| List.repeat(0.0, List.len(t)))
+		close = |x, want, frac| ((x - want) / want).abs() < frac
+		close(noisy.threshold, baro.threshold, 0.02) and close(noisy.load, baro.load, 0.015) and close(baro.threshold, flat.threshold, 0.003) and close(baro.load, flat.load, 0.003)
+	}
+	List.all([250, 300, 350, 400], agree)
+}
+
+# A run over a hill keeps its grade-adjusted pace: at 3 m/s on a flat
+# course, a climb of 60 m at 15%, 100 m at 10%, 200 m at 8% or 400 m at 6%
+# reads the run's mean graded speed within half of 1% of the speed times
+# the hill's cost on the clean profile
+expect {
+	r = Pace.gps_run(7, [{ secs: 1500, cms: 300 }], [])
+	total = List.last(r.dist) ?? 1.0
+	kept = |len, g| {
+		prof = |t| List.map(List.map(t, |x| x * 3.0), |d| if (d < 1000.0) 0.0 else if (d < 1000.0 + len) (d - 1000.0) * g else len * g)
+		pairs = Pace.pace_speed_1s(r.time, r.dist, prof(r.time), Sampled("Run"))
+		got = List.sum(List.map(pairs, |p| p.v)) / List.len(pairs).to_f64()
+		want = 3.0 * (total - len + len * Pace.minetti_ratio(g)) / total
+		((got - want) / want).abs() < 0.005
+	}
+	kept(60.0, 0.15) and kept(100.0, 0.10) and kept(200.0, 0.08) and kept(400.0, 0.06)
 }
 
 # TTE: the model's own arithmetic, and its two honest refusals

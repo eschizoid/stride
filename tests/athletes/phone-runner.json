@@ -1,9 +1,10 @@
 {
   "name": "phone-runner",
   "about": [
-    "Runs paced by the phone's GPS: distance, no heart rate, sampled unevenly in coarse steps, with stops, some runs holding a threshold block and some five repeats, and a spell of easy runs alone longer than a threshold window; treadmill runs with no heart rate, a trail run and a virtual run every three weeks; and walks, hikes and ski days the phone records too, with distance, some with a chest strap's heart rate and the rest with none."
+    "Runs paced by the phone's GPS: distance, no heart rate, sampled unevenly in coarse steps, with stops, some runs holding a threshold block and some five repeats, and a spell of easy runs alone longer than a threshold window; a hard road run every twelve days on a watch without a barometer, its altitude a GPS's over a flat course; treadmill runs with no heart rate, a trail run and a virtual run every three weeks; and walks, hikes and ski days the phone records too, with distance, some with a chest strap's heart rate and the rest with none."
   ],
   "grid": [{ "sport": "running", "level": "trained" }],
+  "edges": [{ "case": "noisy-altitude", "catches": "a flat run whose altitude a GPS reads, wandering by metres within a minute, read as climbing: a grade taken between neighbouring samples raises its 20-minute best and every threshold pace derived from it" }],
   "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
   "steps": [
     { "do": "series", "id0": 1000, "sport": "Run", "n": 180, "from": 1, "step": 3, "v": "3.6 - i * 0.002", "mode": "mixed", "note": "a run every three days for eighteen months, getting faster, each recorded by a phone's GPS" },
@@ -18,6 +19,8 @@
     { "do": "gps_streams", "where": "id BETWEEN 2100 AND 2199" },
     { "do": "series", "id0": 2200, "sport": "VirtualRun", "n": 12, "from": 9, "step": 21, "v": "(3.6 - i * 0.006) * 1.10", "mode": "hard" },
     { "do": "streams", "where": "id BETWEEN 2200 AND 2299", "kinds": ["dist", "moving", "cadence"] },
+    { "do": "series", "id0": 2300, "sport": "Run", "n": 22, "from": 6, "step": 12, "v": "3.6 - i * 0.008", "mode": "hard", "note": "a road run every twelve days for the last nine months, each a twenty-minute effort at the road's own speed, recorded by a watch without a barometer, one sample a second, its altitude read from GPS: Strava's elevation article says a device without a barometric altimeter has its elevation from its GPS data, and a GPS's vertical reading wanders by metres within a minute. Over a flat course the altitude is the streams step's alt, a swing of 1.5 m either way every 40 s and half a metre of jitter, an assumption a real recording confirms or corrects. The runs stop before the spell of easy running, so no window of the spell holds one" },
+    { "do": "streams", "where": "id BETWEEN 2300 AND 2399", "kinds": ["dist", "moving", "alt", "cadence"] },
     { "do": "series", "id0": 3000, "sport": "Walk", "n": 60, "from": 2, "step": 4, "v": "1.45", "mode": "mixed", "note": "the same phone on walks, hikes and a winter of ski days, some with a chest strap paired and the rest without. Strava's API reference lists Walk, Hike and AlpineSki among its sport types; an activity recorded with a heart-rate monitor is listed with average_heartrate and max_heartrate and its streams hold heartrate (beats per minute), and one recorded without is listed with neither and its streams hold distance, the moving flag and the grade alone. A ski day's distance can count the lifts, so its speed is gravity's and the lift's" },
     { "do": "series", "id0": 3200, "sport": "Hike", "n": 20, "from": 5, "step": 14, "v": "1.2", "mode": "mixed" },
     { "do": "series", "id0": 3400, "sport": "AlpineSki", "n": 12, "from": 40, "step": 7, "v": "5.0", "mode": "mixed" },

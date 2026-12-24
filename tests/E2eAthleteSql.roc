@@ -226,10 +226,11 @@ E2eAthleteSql :: [].{
 	# CadenceStream integers in rotations per minute. The values are
 	# assumptions a real response confirms or corrects: a session with no stop
 	# is moving throughout, every shape is flat (no elevation gain), so its
-	# grade is 0, an altitude stream (`alt`) is a GPS's reading of flat water,
-	# swinging 1.5 m either way every 40 s with up to half a metre of jitter,
-	# and cadence is 85 easy and 92 in the block for a ride's pedalling, 22 and
-	# 28 for a row's strokes and 82 and 88 for a run's steps per foot.
+	# grade is 0, an altitude stream (`alt`) is a GPS's reading of flat
+	# ground or water, swinging 1.5 m either way every 40 s with up to half a
+	# metre of jitter, and cadence is 85 easy and 92 in the block for a ride's
+	# pedalling, 22 and 28 for a row's strokes and 82 and 88 for a run's
+	# steps per foot.
 	#
 	# An erg row's distance (`c2`) is the one its monitor records. Concept2's
 	# Logbook API lists a row as strokes, each with its running time in tenths

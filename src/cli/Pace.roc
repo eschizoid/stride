@@ -21,13 +21,187 @@ Pace :: [].{
 		(c / 3.6).max(0.4)
 	}
 
-	# flat-equivalent distance: each segment's delta-distance weighted by its grade
-	# factor. dist = cumulative metres, alt = metres, index-aligned (Strava distance +
+	# ── grade over a distance: de Smet et al. (2018) ─────────────────
+	# A recording's altitude moves by more than its ground does. A GPS's
+	# vertical reading wanders by metres within a minute, a basemap's or a
+	# barometer's steps by its resolution, and a recording standing still
+	# drifts with the weather. Read between neighbouring samples, a few
+	# metres apart at 1 Hz, a metre of wander is a grade of tens of
+	# percent, and Minetti's cost is convex near level, so grade that swings
+	# both ways costs more than the level it averages: a flat run reads
+	# faster and harder the noisier its altitude.
+	#
+	# Grade is read over a distance instead. "Long-Distance Running Routes'
+	# Flat Equivalent Distances from Race Results and Elevation Profiles"
+	# (de Smet, Verleysen, Francaux and Baijot, icSPORTS 2018,
+	# doi.org/10.5220/0006937000560062) resamples the altitude every metre of
+	# distance and takes the grade at each metre as the mean altitude over
+	# the n metres ahead less the mean over the n metres behind, over n. So
+	# does grade_altitude, on a grid of grade_grid_m, with the distance
+	# between the two means' middles as the divisor: the reach and one grid
+	# step inside a recording, and less within the reach of either end,
+	# where each window holds what the recording has, so a straight climb
+	# reads its own grade to its first and last metre. The altitude each
+	# sample is graded by is those grades integrated from the recording's
+	# start, so the grade between any two samples is the mean of the grid's
+	# grades between them, every reader of a grade reads one rule, and the
+	# rise over a stretch longer than the window is the recording's.
+	#
+	# A distance holds at any sampling rate, and time without distance
+	# carries no grade: the samples of a stop, or of distance that goes back
+	# (a GPS's jitter), stand at the distance the recording last reached and
+	# the altitude they move by is dropped, so altitude that drifts while
+	# standing is no climb, as grade_step's re-anchoring at a stop drops it.
+	# A recording without altitude (a treadmill, a pool, water) is graded by
+	# the flat altitude its caller gives it, and any constant altitude reads
+	# level.
+	#
+	# The reach is a labelled best approximation (ADR 0026). The paper chose
+	# 120 m for whole race courses from barometric watches, where a longer
+	# reach costs a course only its corners. A climb's grade spreads over
+	# the reach either side of its foot and its top, and where the climb is
+	# far slower than the ground beside it, as a hike's steep climb walked at
+	# a quarter of its pace on the flat is, the spread grade is walked at the
+	# faster pace and raises the flat's speed. At 30 m the hike of Curves'
+	# climb_hike, a 30% climb at 0.35 m/s between flats walked at 1.3 m/s,
+	# keeps its 5-minute best within 3% of the flat's pace, and a runner on a
+	# flat course whose phone records its altitude (gps_altitude, the fake
+	# athletes' `alt` stream) reads a threshold within 2% and a load within
+	# 1.5% of the same runner's with a barometer's altitude, where a flat
+	# course read between neighbouring samples costs a fifth more. A longer
+	# reach removes more of the noise and spreads a climb further. A hill
+	# longer than the reach keeps its grade in its middle; a shorter one
+	# keeps its rise, at a lower grade over a longer stretch, losing part of
+	# the extra cost Minetti's convex curve gives a steep grade.
+	grade_reach_m : F64
+	grade_reach_m = 30.0
+
+	# The spacing of the distance grid the altitude is read on, fine beside
+	# the reach and about what a run covers between the samples of a 1 Hz
+	# recording, and the most points the grid takes: a recording whose
+	# distance spans more than the cap's spacings is read on a coarser grid,
+	# so a distance stream that jumps by a GPS fault's thousands of
+	# kilometres costs no more than a long ride.
+	grade_grid_m : F64
+	grade_grid_m = 3.0
+
+	grade_grid_cap : F64
+	grade_grid_cap = 200000.0
+
+	# The altitude each sample of an index-aligned distance and altitude
+	# pair is graded by, the grades over grade_reach_m integrated from the
+	# recording's start; empty for an empty recording, and the first
+	# sample's altitude throughout for one whose distance never advances.
+	grade_altitude : List(F64), List(F64) -> List(F64)
+	grade_altitude = |dist, alt| grade_altitude_over(dist, alt, grade_reach_m)
+
+	grade_altitude_over : List(F64), List(F64), F64 -> List(F64)
+	grade_altitude_over = |dist, alt, reach| {
+		walked = List.fold(
+			List.map2(dist, alt, |d, a| { d, a }),
+			{ pts: [], last: Err(NoSample), xs: [] },
+			|acc, s|
+				match acc.last {
+					Err(_) => { pts: [{ x: s.d, a: s.a }], last: Ok({ x: s.d, level: s.a, a: s.a }), xs: [s.d] }
+					Ok(l) =>
+						if s.d > l.x {
+							level = l.level + (s.a - l.a)
+							{ pts: List.append(acc.pts, { x: s.d, a: level }), last: Ok({ x: s.d, level, a: s.a }), xs: List.append(acc.xs, s.d) }
+						} else {
+							{ pts: acc.pts, last: Ok({ ..l, a: s.a }), xs: List.append(acc.xs, l.x) }
+						}
+				},
+		)
+		pts = walked.pts
+		match (List.first(pts), List.last(pts)) {
+			(Ok(first), Ok(last)) if last.x > first.x => {
+				span = last.x - first.x
+				h = grade_grid_m.max(span / grade_grid_cap)
+				steps = (span / h).floor_to_u64_try().ok_or(0)
+				grid = (
+					Iter.fold(
+						(0.U64..=steps).iter(),
+						{ out: [], j: 0.U64 },
+						|acc, k| {
+							x = first.x + U64.to_f64(k) * h
+							j = profile_index(pts, acc.j, x)
+							{ out: List.append(acc.out, profile_at(pts, j, x)), j }
+						},
+					)
+				).out
+				prefix = List.fold(grid, [0.0.F64], |acc, a| List.append(acc, (List.last(acc) ?? 0.0) + a))
+				m = U64.max(1, (reach / h).round_to_u64_try().ok_or(1))
+				at = |l, i| List.get(l, i) ?? 0.0
+				grades = List.map_with_index(
+					grid,
+					|a, k| {
+						ca = U64.min(m, steps - k)
+						cb = U64.min(m, k)
+						ahead = if (ca > 0) (at(prefix, k + ca + 1) - at(prefix, k + 1)) / U64.to_f64(ca) else a
+						behind = if (cb > 0) (at(prefix, k) - at(prefix, k - cb)) / U64.to_f64(cb) else a
+						apart = (if (ca > 0) U64.to_f64(ca + 1) / 2.0 else 0.0) + (if (cb > 0) U64.to_f64(cb + 1) / 2.0 else 0.0)
+						if (apart > 0.0) (ahead - behind) / (apart * h) else 0.0
+					},
+				)
+				smooth = (
+					List.fold(
+						grades,
+						{ out: [], prev: Err(NoGrade) },
+						|acc, g|
+							match acc.prev {
+								Err(_) => { out: [first.a], prev: Ok({ s: first.a, g }) }
+								Ok(p) => {
+									s = p.s + h * (p.g + g) / 2.0
+									{ out: List.append(acc.out, s), prev: Ok({ s, g }) }
+								}
+							},
+					)
+				).out
+				List.map(
+					walked.xs,
+					|x| {
+						u = (x - first.x) / h
+						k = U64.min(steps, u.floor_to_u64_try().ok_or(0))
+						base = at(smooth, k)
+						if k >= steps {
+							base + at(grades, k) * (x - (first.x + U64.to_f64(k) * h))
+						} else {
+							base + (at(smooth, k + 1) - base) * (u - U64.to_f64(k))
+						}
+					},
+				)
+			}
+			(Ok(first), _) => List.map(walked.xs, |_| first.a)
+			_ => []
+		}
+	}
+
+	# the last point of a profile ordered by distance at or before x, from j on
+	profile_index : List({ x : F64, a : F64 }), U64, F64 -> U64
+	profile_index = |pts, j, x|
+		match List.get(pts, j + 1) {
+			Ok(p) if p.x <= x => profile_index(pts, j + 1, x)
+			_ => j
+		}
+
+	# the altitude of a profile at x, on the straight line from point j to the next
+	profile_at : List({ x : F64, a : F64 }), U64, F64 -> F64
+	profile_at = |pts, j, x| {
+		p = List.get(pts, j) ?? { x, a: 0.0 }
+		match List.get(pts, j + 1) {
+			Ok(q) if q.x > p.x => p.a + (q.a - p.a) * ((x - p.x) / (q.x - p.x)).max(0.0).min(1.0)
+			_ => p.a
+		}
+	}
+
+	# flat-equivalent distance: each segment's delta-distance weighted by the factor
+	# of its grade over a distance (grade_altitude). dist = cumulative metres, alt =
+	# metres, index-aligned (Strava distance +
 	# altitude streams). Segments with non-positive delta-distance (GPS jitter / pauses)
 	# contribute nothing; fewer than two samples -> 0. Pace reuses Render.pace_per_dist.
 	grade_adjusted_distance : List(F64), List(F64) -> F64
 	grade_adjusted_distance = |dist, alt| {
-		samples = List.map2(dist, alt, |d, a| { d, a })
+		samples = List.map2(dist, grade_altitude(dist, alt), |d, a| { d, a })
 		res = List.fold(
 			samples,
 			{ prev: Err(NoPrev), gad: 0.0 },
@@ -75,15 +249,16 @@ Pace :: [].{
 	pace_step_case = |dt, dd, bound|
 		if (dt <= 0.0) NoTime else if (dt > (bound).to_f64()) Gap else if (dd > 0.0) Moving else Stopped
 
-	# grade-adjusted speed per interval, each carrying the REAL second it ends on, so a
-	# rolling window over the result can tell contiguous seconds from stitched ones.
+	# grade-adjusted speed per interval, its grade read over a distance (grade_altitude),
+	# each carrying the REAL second it ends on, so a rolling window over the result can
+	# tell contiguous seconds from stitched ones.
 	grade_adjusted_speed_pairs : List(F64), List(F64), List(F64) -> List({ t : I64, v : F64 })
 	grade_adjusted_speed_pairs = |time, dist, alt| grade_adjusted_speed_pairs_within(time, dist, alt, Metrics.max_fill_gap)
 
 	grade_adjusted_speed_pairs_within : List(F64), List(F64), List(F64), I64 -> List({ t : I64, v : F64 })
 	grade_adjusted_speed_pairs_within = |time, dist, alt, bound| {
 		td = List.map2(time, dist, |t, d| { t, d })
-		samples = List.map2(td, alt, |x, a| { t: x.t, d: x.d, a })
+		samples = List.map2(td, grade_altitude(dist, alt), |x, a| { t: x.t, d: x.d, a })
 		List.fold(
 			samples,
 			{ prev: Err(NoPrev), out: [] },
@@ -527,6 +702,37 @@ Pace :: [].{
 		{ time: walked.time, dist: walked.dist }
 	}
 
+	# The altitude a phone or a watch without a barometer records over a flat
+	# course, as the fake athletes' `alt` stream holds it (E2eAthleteSql's
+	# streams): a swing of 1.5 m either way every 40 s and up to half a metre
+	# of jitter at each sample, in tenths of a metre, drawn from `seed` and the
+	# sample's second. An assumption standing for a GPS's vertical wander,
+	# which a real recording confirms or corrects.
+	gps_altitude : I64, List(F64) -> List(F64)
+	gps_altitude = |seed, time|
+		List.map(
+			time,
+			|tf| {
+				t = tf.round_to_i64_try().ok_or(0)
+				h = (((seed * 7919 + t * 104729 + 12345) * 2654435761) % 4294967296) // 4194304
+				1.5 - (((t % 40) - 20).abs()).to_f64() * 0.15 + (h % 11).to_f64() * 0.1 - 0.5
+			},
+		)
+
+	# The altitude a barometer records over the same flat course: in tenths
+	# of a metre, wandering less than a metre either way over minutes as the
+	# air pressure moves (a swing of 0.6 m every 300 s and of 0.3 m every
+	# 97 s), an assumption a real recording confirms or corrects.
+	baro_altitude : List(F64) -> List(F64)
+	baro_altitude = |time|
+		List.map(
+			time,
+			|t| {
+				wave = 0.6 * (t * 6.283185 / 300.0).sin() + 0.3 * (t * 6.283185 / 97.0).sin()
+				(wave * 10.0).round_to_i64_try().ok_or(0).to_f64() / 10.0
+			},
+		)
+
 	# stops at lights and turns, 5 to 40 seconds, some recorded standing still
 	# and some paused
 	gps_stops : List({ at : I64, secs : I64, paused : Bool })
@@ -736,4 +942,115 @@ expect {
 	still = Pace.gps_record(1, Pace.gps_seconds([{ secs: 3600, cms: 245 }]), []).dist
 	repeats = List.len(List.keep_if(List.map2(List.drop_last(still, 1), List.drop_first(still, 1), |a, b| b == a), |r| r)).to_f64() / (List.len(still) - 1).to_f64()
 	spaced and stepped and repeats > 0.2 and repeats < 0.4
+}
+
+# ── grade over a distance (grade_altitude) ──────────────────────────
+
+# metres 0, step, 2 step, ... up to `to`
+metres = |step, to| Iter.fold((0.I64..=(to / step).floor_to_i64_try().ok_or(0)).iter(), [], |acc, i| List.append(acc, i.to_f64() * step))
+
+# the flat-equivalent distance graded between neighbouring samples, the
+# grade every reader took before it was read over a distance
+neighbour_gad = |dist, alt|
+	List.fold(
+		List.map2(List.map2(List.drop_last(dist, 1), List.drop_first(dist, 1), |a, b| b - a), List.map2(List.drop_last(alt, 1), List.drop_first(alt, 1), |a, b| b - a), |dd, da| { dd, da }),
+		0.0,
+		|acc, s| if (s.dd > 0.0) acc + s.dd * Pace.minetti_ratio(s.da / s.dd) else acc,
+	)
+
+within = |x, want, frac| ((x - want) / want).abs() < frac
+
+# A straight climb, a straight descent and a level stretch, sampled unevenly
+# with samples repeating their distance, read their own altitude at every
+# sample, the first and the last included, so their own grade between any two
+expect {
+	dist = [0.0, 3.0, 3.0, 7.0, 20.0, 21.0, 60.0, 61.0, 200.0, 200.0, 230.0]
+	straight = |g| {
+		alt = List.map(dist, |d| 100.0 + g * d)
+		List.all(List.map2(Pace.grade_altitude(dist, alt), alt, |s, a| (s - a).abs() < 0.000001), |ok| ok)
+	}
+	straight(0.05) and straight(-0.08) and straight(0.0)
+}
+
+# An empty recording reads nothing, and one whose distance never advances
+# reads its first altitude throughout: time without distance is no climb
+expect {
+	List.is_empty(Pace.grade_altitude([], [])) and Pace.grade_altitude([5.0, 5.0, 5.0], [1.0, 2.0, 3.0]) == [1.0, 1.0, 1.0]
+}
+
+# A stop's altitude is no climb: 300 m at 10 m, a minute standing at 300 m
+# while the altitude drifts up 3 m, a GPS's step back by 2 m, then 300 m
+# more at the drifted altitude, reads level throughout
+expect {
+	before = metres(3.0, 300.0)
+	stand = List.repeat(300.0, 60)
+	after = List.map(metres(3.0, 297.0), |d| d + 303.0)
+	dist = List.join([before, stand, [298.0], after])
+	alt = List.join([List.repeat(10.0, List.len(before)), List.map_with_index(stand, |_, k| 10.0 + 3.0 * (k + 1).to_f64() / 60.0), [13.0], List.repeat(13.0, List.len(after))])
+	List.all(Pace.grade_altitude(dist, alt), |a| (a - 10.0).abs() < 0.000001)
+}
+
+# A distance stream that jumps by a GPS fault's ten thousand kilometres is
+# read on a coarser grid, sample for sample, and a constant altitude stays
+# level across it
+expect {
+	out = Pace.grade_altitude([0.0, 1.0, 2.0, 10000000.0, 10000001.0], List.repeat(5.0, 5))
+	List.len(out) == 5 and List.all(out, |a| (a - 5.0).abs() < 0.000001)
+}
+
+# A flat 3 km at 3 m/s with a phone's altitude (gps_altitude) reads within
+# 2% of its distance in flat-equivalent metres, where graded between
+# neighbouring samples it reads over 20% more; with a barometer's altitude
+# within half of 1%. A 2% climb recorded in whole metres reads within half
+# of 1% of the straight climb, and a level course whose altitude flickers
+# between two whole metres within half of 1% of level, where graded
+# between neighbouring samples each reads over 3% more.
+expect {
+	d = metres(3.0, 3000.0)
+	t = List.map(d, |x| x / 3.0)
+	noisy = Pace.gps_altitude(1, t)
+	baro = Pace.baro_altitude(t)
+	climb = List.map(d, |x| 100.0 + 0.02 * x)
+	stair = List.map(climb, |a| a.floor_to_i64_try().ok_or(0).to_f64())
+	flicker = List.map(d, |x| (10.5 + 0.3 * (x * 0.05).sin()).round_to_i64_try().ok_or(0).to_f64())
+	straight = Pace.grade_adjusted_distance(d, climb)
+	within(Pace.grade_adjusted_distance(d, noisy), 3000.0, 0.02)
+		and neighbour_gad(d, noisy) > 3000.0 * 1.2
+		and within(Pace.grade_adjusted_distance(d, baro), 3000.0, 0.005)
+		and within(Pace.grade_adjusted_distance(d, stair), straight, 0.005)
+		and neighbour_gad(d, stair) > straight * 1.03
+		and within(Pace.grade_adjusted_distance(d, flicker), 3000.0, 0.005)
+		and neighbour_gad(d, flicker) > 3000.0 * 1.03
+}
+
+# A hill keeps its rise to the centimetre and its cost: on a flat 3 km, a
+# climb of 60 m at 15%, 100 m at 10%, 200 m at 8% or 400 m at 6% from the
+# 1000th metre reads the course within 0.2% of its flat-equivalent metres
+# graded on the clean profile, and the climbs longer than the window read
+# their own grade between every two samples of their middle, from the
+# reach past their foot to the reach before their top
+expect {
+	d = metres(3.0, 3000.0)
+	hill = |len, g| {
+		prof = List.map(d, |x| if (x < 1000.0) 0.0 else if (x < 1000.0 + len) (x - 1000.0) * g else len * g)
+		s = Pace.grade_altitude(d, prof)
+		pairs = List.map2(d, s, |x, a| { x, a })
+		middle = List.keep_if(pairs, |p| p.x >= 1000.0 + Pace.grade_reach_m + 3.0 and p.x <= 1000.0 + len - Pace.grade_reach_m - 3.0)
+		steady = List.all(List.map2(List.drop_last(middle, 1), List.drop_first(middle, 1), |p, q| ((q.a - p.a) / (q.x - p.x) - g).abs() < 0.000001), |ok| ok)
+		rise = ((List.last(s) ?? 0.0) - (List.first(s) ?? 0.0) - len * g).abs() < 0.01
+		rise and steady and within(Pace.grade_adjusted_distance(d, prof), neighbour_gad(d, prof), 0.002)
+	}
+	hill(60.0, 0.15) and hill(100.0, 0.10) and hill(200.0, 0.08) and hill(400.0, 0.06)
+}
+
+# A rolling course keeps its average cost: hills of 5 m either way every
+# 400 m read within half of 1% of the clean profile's flat-equivalent
+# metres, and steeper ones every 200 m, at up to 16%, within 2.5%, the
+# loss of a reach as long as a quarter of each climb
+expect {
+	d = metres(3.0, 3000.0)
+	roll = |wave| List.map(d, |x| 5.0 * (x * 6.283185 / wave).sin())
+	long = roll(400.0)
+	short = roll(200.0)
+	within(Pace.grade_adjusted_distance(d, long), neighbour_gad(d, long), 0.005) and within(Pace.grade_adjusted_distance(d, short), neighbour_gad(d, short), 0.025)
 }
