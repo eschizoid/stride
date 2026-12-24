@@ -646,6 +646,34 @@ Report :: [].{
 		Ok({ sport, setting, signal, value, test: { value: t.value, kind: t.kind, date: t.date }, expired, window, told, unjudged: filling.unjudged })
 	}
 
+	# The best 60 minutes of power each power population in `inputs` held
+	# in the threshold window (Health.window_days through today), with the
+	# day it was held, for Health.hour_items; a population with no hour on
+	# record has no row.
+	best_hours! : Str, I64, List(ThresholdInput) => Try(List({ sport : Str, watts : F64, day : Str }), _)
+	best_hours! = |path, today, inputs| {
+		cutoff = Dates.days_to_date_str(today - Health.window_days)
+		found = List.map_try!(
+			List.keep_if(inputs, |i| i.signal == "power"),
+			|i|
+				Sql.query_many!({
+					path: Path.utf8(path),
+					query: \\SELECT CAST(m.best_3600s_w AS REAL) AS w, CAST(substr(a.start_local, 1, 10) AS TEXT) AS day
+						\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
+						\\WHERE ${Sports.power_population_sql("a")} = :pop AND a.start_local >= :cutoff AND COALESCE(m.best_3600s_w, 0) > 0
+						\\ORDER BY m.best_3600s_w DESC, a.start_local DESC LIMIT 1
+					,
+					bindings: [{ name: ":pop", value: String(i.sport) }, { name: ":cutoff", value: String(cutoff) }],
+					rows: |cols| |stmt| {
+						watts = Sql.f64("w")(cols)(stmt)?
+						day = Sql.str("day")(cols)(stmt)?
+						Ok({ sport: i.sport, watts, day })
+					},
+				}),
+		)?
+		Ok(List.join(found))
+	}
+
 	threshold_rows : [Metric, Imperial], List(ThresholdInput) -> List(Health.Row)
 	threshold_rows = |units, inputs| List.map(inputs, |i| Health.with_told(Health.row(units, { sport: i.sport, setting: i.setting, signal: i.signal, value: i.value, test: i.test, expired: i.expired }, i.window), i.told, i.unjudged))
 

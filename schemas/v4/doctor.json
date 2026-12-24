@@ -686,9 +686,10 @@
                     "told_exceeded",
                     "told_above_effort",
                     "told_unjudged",
-                    "told_retired"
+                    "told_retired",
+                    "ftp_below_hour"
                   ],
-                  "description": "Why the item's number is absent or what holds it back, empty otherwise. THRESHOLDS: the row's reason_code, or for a told effort (ADR 0032) told_exceeded (a session harder than it allows), told_above_effort (sessions heart rate calls hard below its line), told_unjudged (no heart rate to check it) or told_retired (replaced in the last 28 days). ZONES: the zone check's finding when it is `no_zones` or `recorded_above_max`. SCORING: an unscored item's reason, as `activity`'s unscored_reason_code gives it (too_few_measured, no_css, no_threshold_pace, no_signal), or `imputed` for the item counting the sessions scored at the athlete's median for their sport, an estimate. EASY WORK: the efficiency or durability marker's reason_code."
+                  "description": "Why the item's number is absent or what holds it back, empty otherwise. THRESHOLDS: the row's reason_code, or for a told effort (ADR 0032) told_exceeded (a session harder than it allows), told_above_effort (sessions heart rate calls hard below its line), told_unjudged (no heart rate to check it) or told_retired (replaced in the last 28 days), or ftp_below_hour for a power threshold under the best 60 minutes its population held in the 60 days. ZONES: the zone check's finding when it is `no_zones` or `recorded_above_max`. SCORING: an unscored item's reason, as `activity`'s unscored_reason_code gives it (too_few_measured, no_css, no_threshold_pace, no_signal), or `imputed` for the item counting the sessions scored at the athlete's median for their sport, an estimate. EASY WORK: the efficiency or durability marker's reason_code."
                 }
               }
             }
