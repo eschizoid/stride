@@ -91,7 +91,9 @@ help_text =
 	\\                                `config get` reads a value
 	\\    config get <key>            read one key's value
 	\\    config set <key> <value>    write one key (hr zone bounds, timezone, units, age,
-	\\                                weather_lat, weather_lon, weather_place)
+	\\                                weather_lat, weather_lon, weather_place,
+	\\                                strength_log_weight, workout_is_lifting, utc_offset_minutes,
+	\\                                coach_panel, coach_agent, coach_resume)
 	\\    config unset <key>          remove a key outright
 	\\                                — FTP is derived, never set
 	\\
@@ -185,7 +187,8 @@ help_text =
 	\\                                back, never stored)
 	\\
 	\\REFERENCE
-	\\    zones                       power-zone watt ranges (7) from your FTP (alias: pz)
+	\\    zones                       the heart-rate zones in force, and power-zone watt
+	\\                                ranges (7) from your FTP (alias: pz)
 	\\    viz                         what the window can be asked to show: its views, the
 	\\                                request fields and how long a request lasts (launch
 	\\                                the app once first)
@@ -196,7 +199,8 @@ help_text =
 	\\                                ask the window to show something: view=, range=,
 	\\                                cursor_day=, trace_day=, ghost_day=, trace_id=,
 	\\                                ghost_id=, family=, layers=, capture=, pane=,
-	\\                                setting=, each checked before it is written;
+	\\                                setting=, place=, map_id=, each checked before it
+	\\                                is written;
 	\\                                --wait waits up to 10 seconds for the window's answer
 	\\
 	\\FLAGS

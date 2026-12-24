@@ -179,8 +179,7 @@ The ladder is one card under today's, its rows, scroll hints and scrollbar insid
 line, and it fills the window's height, from under today's card down to the `more below` line over the load strip. Its
 rows wrap to different heights, so it scrolls in pixels: a wheel notch moves it a lift row's height, the step the lifts
 list moves a row at a time, and the up and down keys move it to the next or the previous row's top, clamped at both
-ends. The rows its edges cut draw clipped to the list, never over the card or the footer. brightest. A code outside the
-table draws no icon; its numbers still show.
+ends. The rows its edges cut draw clipped to the list, never over the card or the footer.
 
 ## The heat view
 
@@ -218,8 +217,8 @@ with no week in focus; in load it ends on the chart card's key row, the parts th
 no week in focus.
 
 The current week, until the series covers all seven of its days, is marked in both modes: in zones its bar is faded and
-its hours read "so far"; in load its bar is an outline and "so far" sits over its change on a gain, or over the bar's
-top at the line on a loss.
+its hours read "so far"; in load its bar is faded too and "so far" sits over its change on a gain, or over the bar's top
+at the line on a loss.
 
 ### Zones mode
 
@@ -302,13 +301,13 @@ holding zero, so gains alone put the line at the plot's foot and losses alone at
 grows on the side of the larger change, so a flat history does not stretch a tenth of a point across the plot. The ends
 then widen out to the smallest of 1, 2 and 5 times a power of ten that cuts the scale into at most four steps, so the
 ticks above zero and below it stand one step apart. The gutter labels every step but zero in CTL points, the unit once,
-on the top one (`-2`, `+2`, `+4`, `+6 fitness`), a faint grid rule at each, and the line's 0. The running week is an
-outline, still filling in, with "so far" over it. The weeks come from the `weekly_ramp` view - the one definition of
-weekly ramp; a week's start is its end-of-week CTL less its ramp, except a week that begins on or before the first day
-of history, which started where the engine started `daily_load`: from `load_start`'s seed when the history opened with
-training under way, else from zero (ADR 0029). The first week of history counts its CTL less that start as its change,
-so a history that opens mid-training does not read as a ramp. A week before the athlete's history, with no load and no
-CTL yet, draws no bar and no change. A directive with view 7 opens it.
+on the top one (`-2`, `+2`, `+4`, `+6 fitness`), a faint grid rule at each, and the line's 0. The running week is faded,
+still filling in, with "so far" over it. The weeks come from the `weekly_ramp` view - the one definition of weekly ramp;
+a week's start is its end-of-week CTL less its ramp, except a week that begins on or before the first day of history,
+which started where the engine started `daily_load`: from `load_start`'s seed when the history opened with training
+under way, else from zero (ADR 0029). The first week of history counts its CTL less that start as its change, so a
+history that opens mid-training does not read as a ramp. A week before the athlete's history, with no load and no CTL
+yet, draws no bar and no change. A directive with view 7 opens it.
 
 ![The ramp view](img/ramp.png)
 
@@ -707,14 +706,16 @@ Each key or gesture below is followed by its effect.
 - `Enter` / click the card (map view): open the card's session on the trace view
 - `[` / `]` (trace view): older / newer session among those the active sport filter admits - every one is cached at
   load, so a switch is a memory read, not a query
-- `←` / `→` (table view): scroll the window through the whole series (rows fill the window height)
-- click a date (table view): open that day's detail panel: sessions, minutes, km, load, NP
+- `←` / `→`, `↑` / `↓` or the wheel (table view): scroll the window through the whole series (rows fill the window
+  height)
+- click a date (table view): open that day's detail panel, each session's time, distance in your units, load and
+  normalized power, its intensity, heart rate and rating, and a zone bar; click the row again to close it
 - window edges: drag to resize; every view reflows live (980x600 floor; beside the open coach panel the views reflow
-  down to 600 points wide)
+  down to 400 points wide)
 - `S`: save a PNG of the current view into `captures/` under the window's working directory; the badge's place names the
   file, or why none was written, for a few seconds
-- mouse hover: crosshair + per-day dots + a top-right readout (form board); a pointer that has not moved, pressed or
-  scrolled since launch hovers nothing, since until then the host reports it at the window's centre
+- mouse hover: crosshair + per-day dots + a day card beside the crosshair (form board); a pointer that has not moved,
+  pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre
 - `ESC`: quit; on the map with a card up, close the card
 - `Ctrl` + `` ` `` or the `coach` chip (title row): with the coach panel's flag on, open the coach panel beside the
   views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's section);
@@ -788,7 +789,10 @@ slot, so no state reaches the pills at any width. It is status only, not a butto
 | another sync holding the database (`sync_running`, `sync_lock_lost`, or a `database_error` naming a busy or locked database) | grey `already syncing`, and `already syncing, clears by 14:15` when the engine names the time the hold clears by |
 | the 30-minute deadline passed (the host killed the run)                                                                      | coral `update timed out`; the views reload anyway, since the run may have stored activities first                |
 | the host already running as many programs as it allows                                                                       | coral `busy, try again`                                                                                          |
-| anything else                                                                                                                | coral, the error message's opening clause in plain ASCII (`no network, try later` for `network_unreachable`)     |
+| no Strava app credentials (`missing_client_creds`)                                                                           | coral `run stride setup in Terminal`, naming `stride setup`                                                      |
+| Strava answered with an error (`strava_error`)                                                                               | coral `Strava error, try later`                                                                                  |
+| a sync stop no row above names                                                                                               | coral `sync stopped: <stop>`                                                                                     |
+| any other error                                                                                                              | coral, the error message's opening clause in plain ASCII (`no network, try later` for `network_unreachable`)     |
 
 The focus row carries the state (`sync_state`, one of `core.Bus.sync_states`) and `sync_new`, and `stride viz --json`
 serves them as `focus.sync` `{state, new, last_sync}`, `state` `none` when no window has reported one or the focus row
@@ -1636,16 +1640,18 @@ fixtures per view:
 career view, the lifts tab, the weeks tab's two modes, every session's trace, zoomed with a ghost and heart rate on, and
 the health tab, over one fake athlete per data shape: a new athlete, a cyclist with no power meter and one month of
 indoor power, a phone-only runner, lifting alone, a rower, a flat history, a six-month break, a long history of every
-sport, a swimmer in pools and open water, and four athletes who never train hard: a beginner, an easy swimmer, a walker
-and a gym-goer with heart rate alone (ADR 0028 lays them out as a grid of sport by level). The health tab reads the
-answer `stride doctor --json` gave on each of those databases, kept as `src/viz/fixtures/doctor-<shape>.json` and read
-through the window's own parser, beside an empty history, an athlete with every area sound and one whose durability
-marker is absent with doctor's reason, each at the top of its lists and scrolled, and the tab before doctor's answer
-lands and when it cannot be read. Beside the label gate, no axis may repeat a tick label, no value may be written twice
-over one point, no number may print as NaN or infinity, and a view with nothing to draw must say so in its own words
-with no measured-looking 0% or 100%. `tools/fake-athletes.sh` builds the same shapes as databases, synced by `stride`
-from the e2e mock serving each as Strava would, and `tools/viz-shapes.sh` captures the real window over each through the
-bus (`just viz-shapes` on macOS; in CI, `viz-shapes` jobs under Xvfb, each taking a group of athletes and uploading each
+sport, a swimmer in pools and open water, a history that opens mid-training, a lifter who runs once a week, an athlete
+whose every session carries two signals, ramps at a low and a high fitness, sports no load rung was checked on, and four
+athletes who never train hard: a beginner (once more with her recent runs on a treadmill), an easy swimmer, a walker and
+a gym-goer with heart rate alone (ADR 0028 lays them out as a grid of sport by level). The health tab reads the answer
+`stride doctor --json` gave on each of those databases, kept as `src/viz/fixtures/doctor-<shape>.json` and read through
+the window's own parser, beside an empty history, an athlete with every area sound and one whose durability marker is
+absent with doctor's reason, each at the top of its lists and scrolled, and the tab before doctor's answer lands and
+when it cannot be read. Beside the label gate, no axis may repeat a tick label, no value may be written twice over one
+point, no number may print as NaN or infinity, and a view with nothing to draw must say so in its own words with no
+measured-looking 0% or 100%. `tools/fake-athletes.sh` builds the same shapes as databases, synced by `stride` from the
+e2e mock serving each as Strava would, and `tools/viz-shapes.sh` captures the real window over each through the bus
+(`just viz-shapes` on macOS; in CI, `viz-shapes` jobs under Xvfb, each taking a group of athletes and uploading each
 one's PNGs as the `viz-shapes-<athlete>` artifact).
 
 **Still captures.** `tools/viz-shapes.sh` and `tools/viz-pane.sh` start the window with `STRIDE_VIZ_STILL=1`, so two
@@ -1699,6 +1705,10 @@ CREATE TABLE IF NOT EXISTS viz_directives (
   consumed INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'pending',  -- applied | applied_partial | superseded | stale
   error TEXT, result TEXT, applied_at TEXT); -- result: the file a capture wrote, once it exists
+-- the window and `stride viz show` both run the rest of the bus's DDL
+-- first, which adds family, layers, setting, place, map_id, pane and
+-- short with ALTER TABLE; a row written by hand that names them needs
+-- one of the two to have run on this database
 
 -- steer: the window polls once a second, four times a second while the
 -- coach panel is open, applies the newest unconsumed row, and consumes
@@ -2050,24 +2060,24 @@ and its id in that capture step's view list; a new athlete joins a group in `viz
   athlete's directory sits under a home known only at run time, so it cannot be written there: the launcher resolves it
   and passes it as the first argument (the launch directory is the second), and the startup config is built from argv.
   The window declares that directory read-write, its working directory read-only (the checkout for `just viz`; the
-  athlete's home for the packaged launchers, which change to it before they exec), four programs, two network origins,
-  the clipboard's read and one environment variable. The programs are `stride` for the CP fit; `sh`, which asks `date`
-  for the zone offset under the configured timezone, `pwd` for the working directory, `od` for the coach terminal's
-  token, `uname` for whether the window runs on macOS, which decides the coach's paste chord, and `command -v` for
-  whether the PATH holds `stride-term` and which of Claude Code, Codex and Antigravity it holds; `stride-term`, the
-  coach terminal's helper, by name and as the build `just term` leaves in a dev checkout, which runs only when the PATH
-  holds none, run only while the coach panel's flag is on (see the coach terminal's section), whose child on its
-  terminal is the coach's agent, so no declaration names that agent; and `powershell`, which asks Windows for that
-  offset where there is no tz database to ask, after the zone's IANA name is mapped to its Windows id through CLDR's
-  table (`core.Platform`). roc-ray names no operating system to grant by, so all of them are declared everywhere; the
-  window runs `powershell` only when the `sh` script yields no offset for a name that table maps. One origin is
-  OpenFreeMap's, for the map tab's street-map tiles; the others are the sixteen loopback origins from
-  `http://127.0.0.1:47821` to `:47836`, on the first free one of which the helper serves the coach terminal. The
-  clipboard is read on the coach's paste chord and never written. The variable is `STRIDE_VIZ_STILL`, read once at
-  start, which the capture tools set to 1 to run the window still (see "Still captures"). Captures need no declaration:
-  the platform writes them beneath `captures/`, relative to the working directory, and a capture's status row names the
-  file by that directory's absolute path. Nothing else: no other variable, no other origin, no other program, no
-  clipboard write. Launched with no argument, the window opens and says it has no database.
+  athlete's home for the packaged launchers, which change to it before they exec), four programs, one network origin,
+  sixteen loopback addresses, the clipboard's read and one environment variable. The programs are `stride` for the CP
+  fit; `sh`, which asks `date` for the zone offset under the configured timezone, `pwd` for the working directory, `od`
+  for the coach terminal's token, `uname` for whether the window runs on macOS, which decides the coach's paste chord,
+  and `command -v` for whether the PATH holds `stride-term` and which of Claude Code, Codex and Antigravity it holds;
+  `stride-term`, the coach terminal's helper, by name and as the build `just term` leaves in a dev checkout, which runs
+  only when the PATH holds none, run only while the coach panel's flag is on (see the coach terminal's section), whose
+  child on its terminal is the coach's agent, so no declaration names that agent; and `powershell`, which asks Windows
+  for that offset where there is no tz database to ask, after the zone's IANA name is mapped to its Windows id through
+  CLDR's table (`core.Platform`). roc-ray names no operating system to grant by, so all of them are declared everywhere;
+  the window runs `powershell` only when the `sh` script yields no offset for a name that table maps. The origin is
+  OpenFreeMap's, for the map tab's street-map tiles; the addresses are TCP connections to 127.0.0.1, ports 47821 to
+  47836, on the first free one of which the helper serves the coach terminal. The clipboard is read on the coach's paste
+  chord and never written. The variable is `STRIDE_VIZ_STILL`, read once at start, which the capture tools set to 1 to
+  run the window still (see "Still captures"). Captures need no declaration: the platform writes them beneath
+  `captures/`, relative to the working directory, and a capture's status row names the file by that directory's absolute
+  path. Nothing else: no other variable, no other origin, no other program, no clipboard write. Launched with no
+  argument, the window opens and says it has no database.
 - `has` is a reserved word; uppercase identifiers are types.
 
 ## The power view (TAB)
@@ -2234,7 +2244,7 @@ silently break the parse, and a missing field reads as an unusable fit, which ma
 
 ## Session trace view (TAB)
 
-The third screen: one session drawn as its measured trace, with the detector's blocks shaded behind it when the detector
+The trace tab: one session drawn as its measured trace, with the detector's blocks shaded behind it when the detector
 found any: a work interval in the session's sport colour, faded so every sport's block stands out about as much
 (`Theme.work_alpha`), and a recovery, a warm-up and a cool-down in the same faint grey. The picker offers the last 120
 sessions carrying a stream this window can plot, whatever their sport; the plotted channel is chosen per session by what

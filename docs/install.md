@@ -113,7 +113,9 @@ takes these steps in order:
    `localhost` as the callback domain, and then asks for the app's client ID and secret.
 3. It opens Strava's authorize page and receives the code on a local port when you click Authorize. If that fails, you
    can paste the address the browser landed on.
-4. It detects your timezone and asks you to confirm it, so that "today" means your local day.
+4. It detects your timezone and asks you to confirm it, so that "today" means your local day. Then it asks whether the
+   screens should read in metric or imperial units, and for your town, for the weather forecast beside your plan; Enter
+   skips either, and `stride config set units` or `stride weather place <town>` sets it later.
 5. It lists your activities and proposes heart rate zones from them. It takes your maximum heart rate as the second
    highest of your sessions' maximums, so that one spike from a heart rate strap is set aside, and it names the value it
    set aside. You can accept the zones, or type a threshold or maximum heart rate of your own. When you have no heart
@@ -137,17 +139,31 @@ first of Claude Code, Codex and Antigravity it finds on the PATH. Each one insta
   and `irm https://antigravity.google/cli/install.ps1 | iex` in PowerShell on Windows, which puts it under
   `%LOCALAPPDATA%\agy\bin`
 
-The agent signs in with its own login, as it does in a terminal, and the panel never reads its credentials.
+The agent signs in with its own login, as it does in a terminal, and the panel never reads its credentials. Each start
+after the first reopens the agent's last conversation and sends it nothing, so it waits for you to type; after an update
+changes the coaching instructions, it sends one short message asking the agent to read them again.
+`stride config set coach_resume off` starts a new conversation every time instead.
 [docs/viz.md](viz.md#the-coach-panel-behind-its-flag) describes the panel.
 
 ## Without a Strava subscription
 
 Holding Strava API credentials needs an active Strava subscription, as
 [Strava's announcement](https://communityhub.strava.com/insider-journal-9/an-update-to-our-developer-program-13428)
-explains. Without one, `stride import <export.zip>` loads the account export that Strava emails you, which you can
-request in Strava under Settings, My Account, Download or Delete Your Account. The export has only one summary per
-activity, so nothing that needs the second by second data, such as normalized power, power and pace curves, or interval
-detection, exists for those activities.
+explains. Without one, load the account export that Strava emails you, which you can request in Strava under Settings,
+My Account, Download or Delete Your Account. `stride setup` cannot help here, since its first step is the API app, so
+run these instead:
+
+```bash
+stride init                                  # creates the empty database
+stride import ~/Downloads/export_12345.zip   # the export's path
+stride config set timezone America/Chicago   # your timezone
+stride setup max_hr=185                      # your maximum heart rate, or threshold_hr=<bpm>
+stride analyze
+```
+
+`stride setup max_hr=185` keeps the zones and still lists the Strava steps as not done; leave them. The export has only
+one summary per activity, so nothing that needs the second by second data, such as normalized power, power and pace
+curves, or interval detection, exists for those activities.
 
 ## The first sync
 

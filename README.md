@@ -26,12 +26,12 @@ write your plan for the weeks ahead. Your whole training history stays in one fi
 Stride works with whatever you record. Each session is scored on the best data it has, so you don't need a power meter,
 a chest strap or any particular watch.
 
-| What you record                                    | What Stride scores the session on          |
-| -------------------------------------------------- | ------------------------------------------ |
-| A power meter, on a bike or a rower                | power                                      |
-| A GPS watch or phone, on a run, ride, swim or hike | pace, adjusted for hills on runs and hikes |
-| A heart rate strap or watch                        | heart rate                                 |
-| Nothing, for lifting, yoga or a class              | how hard you rate it, from 1 to 10         |
+| What you record                                           | What Stride scores the session on  |
+| --------------------------------------------------------- | ---------------------------------- |
+| A power meter, on a bike or a rower                       | power                              |
+| A watch on a run or a swim, or a rowing machine's monitor | pace, adjusted for hills on runs   |
+| A heart rate strap or watch                               | heart rate                         |
+| Nothing, for lifting, yoga or a class                     | how hard you rate it, from 1 to 10 |
 
 ## What you see
 
@@ -111,17 +111,23 @@ each one's installer, and [docs/viz.md](docs/viz.md#the-coach-panel-behind-its-f
 $ stride summary
 ── stride report (as of 2026-08-17) ──────────────────
 
+  last 7 days: 5 sessions over 4.6 h, 62% of it easy; fitness 36.2, +0.4 in 7 days; form -6.2 after today's training, balanced
+
   fitness (CTL): 36.2   fatigue (ATL): 42.4   form (TSB): -6.2
-  → form -6.2, up 6.1 from a week ago — balanced, 3 days in this band
+  fitness by sport: cycling 24.0, running 12.2
+  fatigue by sport: cycling 29.1, running 13.3
+  → form -6.2 after today's training, up 6.1 from a week ago — balanced, 3 days in this band
   fitness ramp: +0.4 in the last 7 days · +2.1 a week averaged in the last 28 days
 
   last 28 days:
     21 sessions · 19.1h · 324.9 km
     training load: 1232 (75% measured by power or pace — rest estimated from HR/RPE; see doctor)
+    confidence: 75% high · 25% medium · 0% low, of the load
     time in HR zones: Z1 211m  Z2 243m  Z3 70m  Z4 263m  Z5 0m
     polarization: 54% easy (Z1-2) / 15% moderate (Z3) / 31% hard (Z4-5)
 
   FTP (60d): ~239W — derived from your best 20-min power 252W
+             set outdoors · 20-min bests in the window: 2 indoor, 7 outdoor
 ```
 
 ## Install
@@ -180,10 +186,11 @@ Each sport below is followed by what its load is scored by.
   ratings of that sport once five rated sessions with heart rate exist, else plain heart rate.
 - **Walk, Hike and anything else**: heart rate.
 
-Every sport then falls back the same way: Strava's relative effort, then your own median load for that sport (marked as
-filled from your usual effort), and only then unscored. A sport falls to the next measure when its threshold is unknown,
-e.g., when no 20-minute best in the last 60 days was hard by heart rate. The scaled heart rate, the relative effort and
-the median fill are approximations, so they carry low confidence, and they never set a threshold or a best.
+Every sport then falls back the same way: your effort rating, then Strava's relative effort, then your own median load
+for that sport (marked as filled from your usual effort), and only then unscored. A sport falls to the next measure when
+its threshold is unknown, e.g., when no 20-minute best in the last 60 days was hard by heart rate. The scaled heart
+rate, the relative effort and the median fill are approximations, so they carry low confidence, and they never set a
+threshold or a best.
 
 </details>
 
@@ -280,8 +287,9 @@ its arguments and error codes, and `schemas/v3/` describes every payload.
 
 You need `just` and the pinned Roc release, whose tag is the `roc-release` default in
 `.github/actions/setup-roc/action.yml`, downloadable from
-[`roc-lang/roc`'s releases](https://github.com/roc-lang/roc/releases). `just install` builds the command and links it
-into `~/.local/bin`, and `just viz-app` builds the desktop app.
+[`roc-lang/roc`'s releases](https://github.com/roc-lang/roc/releases). `just install` builds the command and copies it
+into `~/.local/bin`. On macOS, `just viz-app` builds the desktop app, which also needs the Zig release that
+`term/build.zig.zon` pins.
 
 ```bash
 git clone https://github.com/eschizoid/stride.git && cd stride
