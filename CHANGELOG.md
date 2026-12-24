@@ -1,5 +1,59 @@
 # Changelog
 
+## [0.34.0](https://github.com/eschizoid/stride/compare/v0.33.0...v0.34.0) (2026-12-24)
+
+
+### Features
+
+* a new athlete's best recent effort scores their history from day one ([16098b0](https://github.com/eschizoid/stride/commit/16098b04063b32c7c7900def5a5992aef3dae43b))
+* every sport says how much of a session was work, walks and open-water swims included ([30c9acc](https://github.com/eschizoid/stride/commit/30c9accbe7182b112825cab1d6e1750a1ee903b9))
+* fatigue is shown per sport as well as overall, summing to the total ([107e62c](https://github.com/eschizoid/stride/commit/107e62cd93d6956770d57042b4882087e31638fc))
+* form bands follow the published cut points, labelled as states ([382334c](https://github.com/eschizoid/stride/commit/382334ca2260f913c329366843aab9ebbcb3f0c9))
+* form says it is read after today's training, and its bands are sourced ([b1b0bd5](https://github.com/eschizoid/stride/commit/b1b0bd543827d13de2edfeb77de0e681e5b55f40))
+* lifting scored from heart rate is labelled as such, and Workout can be declared lifting ([8b67e60](https://github.com/eschizoid/stride/commit/8b67e60ff4bfc0cabc2bf0e8be47d4d409fc65e6))
+* review, load, compare and the weeks tab say how much of a total is estimated ([8be60d4](https://github.com/eschizoid/stride/commit/8be60d482d3041b4298bc5a568be786e349149f9))
+* scoring coverage counts hours as well as sessions, unscored ones included ([6f3a7da](https://github.com/eschizoid/stride/commit/6f3a7da2f89472526c1193be0574c138195d98c1))
+* stride viz show steers the window, so the coach needs no raw SQL ([d09b5c2](https://github.com/eschizoid/stride/commit/d09b5c2f0e474a51eaba460a4760ed684c7dc15b))
+* the relations that turn one told effort into a threshold ([0f38ca8](https://github.com/eschizoid/stride/commit/0f38ca8dd327ccbdd6c0f445121bb43f5c6c6f77))
+* **viz:** a pool swim draws each repeat as a bar at its pace, with its sets named ([20b630c](https://github.com/eschizoid/stride/commit/20b630c801bc2eb0987436c09475cc74117a9fd0))
+* **viz:** a threshold the athlete told stride is drawn and named as told ([136dd71](https://github.com/eschizoid/stride/commit/136dd712d3a14915400cdfe9c65c4e301c660a48))
+* **viz:** any of an athlete's places on the map is a click and a few letters away ([7b0aa02](https://github.com/eschizoid/stride/commit/7b0aa02b32e203902b039b13cb00846d1c653148))
+* **viz:** the coach button is there for anyone who has an agent ([c8dcd20](https://github.com/eschizoid/stride/commit/c8dcd2096ccdf614b103295226f540305b5e899e))
+* **viz:** the coach panel draws emoji in colour ([0a3016c](https://github.com/eschizoid/stride/commit/0a3016cf5867f24ebb7bf3145c6d3c5ccfd812d4))
+* **viz:** the coach runs stride's own commands without asking, and still asks for anything else ([504093f](https://github.com/eschizoid/stride/commit/504093f42a26fc8bf8d26ddd11105d2a64989325))
+* **viz:** the list of places stands beside a map of them ([a4f542f](https://github.com/eschizoid/stride/commit/a4f542f17260fbb7d84319950f17b2e882770a08))
+* **viz:** the map names every place you train in and goes to each in one action ([ad5ed86](https://github.com/eschizoid/stride/commit/ad5ed86e46e5a0a22f29806c8eb5962f8fa37842))
+
+
+### Bug Fixes
+
+* a critical power or speed fit admits each 5- and 10-minute best only on its own all-out heart rate ([c5aff13](https://github.com/eschizoid/stride/commit/c5aff136950a3bcad7ff3a5e8d471ae6f3e8a395))
+* a swim best read from a longer lap says how long it covers ([73a6c96](https://github.com/eschizoid/stride/commit/73a6c968e755b7a1e990e12cb857360989835156))
+* a walk break, a steep climb and short hard reps are read for what they are ([49ac754](https://github.com/eschizoid/stride/commit/49ac754665f565cd862d8307b007e48433455411))
+* an athlete who imports an export is never told to wait for Strava ([206811e](https://github.com/eschizoid/stride/commit/206811e958c43ae99d8a5bcb3a646e301a1a87fc))
+* an FTP from easy sessions without heart rate never outranks what the athlete told stride ([6ab547d](https://github.com/eschizoid/stride/commit/6ab547d1732a0dbf3babad7993f449ea8f19037f))
+* critical swim speed refuses a 400 m too slow beside its 200 m for two all-out swims, and reads one swim's own pair first ([680a111](https://github.com/eschizoid/stride/commit/680a111c0867fed870ded69aca4cc8faa5641ea8))
+* load's verdict keeps the space before its form band ([dfcb68a](https://github.com/eschizoid/stride/commit/dfcb68ac32ef458b55fdc62d82e5984c2339fea6))
+* the ramp flag is a sourced four-week band, and reads as a fast build ([b27ecc7](https://github.com/eschizoid/stride/commit/b27ecc7ddb7656d818dfe66e5c99a9be889117c5))
+* **viz:** a line keeps its width through steep drops and spikes ([794e965](https://github.com/eschizoid/stride/commit/794e965f95ac0641b3ce8508563a9288177b7650))
+* **viz:** a swim's interval blocks sit as quietly as other sports' ([4193da6](https://github.com/eschizoid/stride/commit/4193da61b6e902181a7fc5e7eeef639f1b1b3336))
+* **viz:** after an update the coach reads the new instructions in the same conversation ([3d8d768](https://github.com/eschizoid/stride/commit/3d8d768149a3afb0eb30aeb6a74b575e253a55c2))
+* **viz:** bars, squares and legend marks share one style on every chart ([bfd7772](https://github.com/eschizoid/stride/commit/bfd7772bb73a9c3a83f74a733cda26e65ce4b7ec))
+* **viz:** clicks reach the coach's program, and the wheel scrolls at the speed you turn it ([c1d7fb1](https://github.com/eschizoid/stride/commit/c1d7fb1a97fa9a855619ac595bd5cac381109098))
+* **viz:** Control+Tab moves between the coach and the views on macOS too ([e0408b6](https://github.com/eschizoid/stride/commit/e0408b6dfb4e67a4df5b7f6a73b51fa75b73464e))
+* **viz:** interval blocks wear the session's sport colour, not form's teal ([3835c25](https://github.com/eschizoid/stride/commit/3835c258bba8e0da29cc7a178063df476575c579))
+* **viz:** lists and the trace follow two fingers on a trackpad ([f78c3ed](https://github.com/eschizoid/stride/commit/f78c3edb4f7fad01b9f736f1efb8c71b76f90c08))
+* **viz:** the app carries the coach's instructions of its own release ([d1e67d0](https://github.com/eschizoid/stride/commit/d1e67d083c799f083c2856acd090a06bcdab2995))
+* **viz:** the coach reopens the conversation where it was left, and says nothing until asked ([82feda7](https://github.com/eschizoid/stride/commit/82feda76062386d0c9416c1a64cde2d49b6b2ac1))
+* **viz:** the coach reopens without a question or a message ([9b2e3b4](https://github.com/eschizoid/stride/commit/9b2e3b4434454a63d0ecabe13aa17e37a927d12c))
+* **viz:** the map draws names with accents ([eb75e9c](https://github.com/eschizoid/stride/commit/eb75e9c76e1a79ad4eb868005b11b58950e9fce0))
+* **viz:** two fingers on a trackpad zoom the map smoothly ([643585f](https://github.com/eschizoid/stride/commit/643585fdca1ff5631bdd124cd778d4ae5c4edee9))
+
+
+### Performance Improvements
+
+* **viz:** the coach panel draws without touching the whole model for every character ([0baacd9](https://github.com/eschizoid/stride/commit/0baacd9c78e80d1ad2ea5163eb8c34fbaafeac0e))
+
 ## [0.33.0](https://github.com/eschizoid/stride/compare/v0.32.0...v0.33.0) (2026-12-19)
 
 
