@@ -941,6 +941,24 @@ jobs:
         shell: pwsh
         run: ./tools/viz-term-windows.ps1 stage/stride-app/stride-viz.exe stage/stride-app/bin/stride.exe stage/stride-app/bin/stride-term.exe
 
+      # the packaged window and helper with an npm stand-in printing emoji
+      # and wide characters through ConPTY: the cells the helper serves, and
+      # the window's own captures of the panel through software OpenGL at
+      # 150% and 100%
+      - name: Draw emoji in the coach panel
+        shell: pwsh
+        run: ./tools/viz-emoji-windows.ps1 stage/stride-app "$env:RUNNER_TEMP/viz-emoji"
+
+      # those captures, to look at
+      - name: Upload the coach panel's emoji captures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: viz-emoji-windows
+          path: ${{ runner.temp }}/viz-emoji
+          if-no-files-found: warn
+          retention-days: 7
+
       # the package, started by its launcher from System32 and drawn through
       # software OpenGL, takes real key presses on the power tab: the range
       # keys, S, Control with minus and equals, R, U, V twice, TAB and ESC,
@@ -1233,6 +1251,13 @@ jobs:
         working-directory: term
         shell: bash
         run: zig build test --summary all
+
+      # the unit tests again in the build the packages carry, where feed.zig's
+      # test of the library holds the release's own behaviour on each system
+      - name: Run its unit tests in ReleaseFast
+        working-directory: term
+        shell: bash
+        run: zig build unit -Doptimize=ReleaseFast --summary all
 
   # The one-line installers, run against the published releases on every
   # platform they serve: tools/install-check.sh (install.sh, macOS and linux)

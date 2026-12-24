@@ -1,5 +1,6 @@
 import rr.Color
 import Db
+import Glyphs
 import Labels
 import MapPlaces
 import Marks
@@ -18,12 +19,13 @@ MapList :: [].{
 	# (StateMap.PlaceList) and Map draws it.
 
 	# ── typed letters and matching ─────────────────────────────────────────
-	# Typed text as the list keeps it: printable ASCII, the range the
-	# window's faces draw, with a Latin letter that carries an accent
-	# folded to its base letter and a combining mark dropped, so `são` and
-	# `sa` plus a combining tilde both read `sao`; any other character is
-	# dropped. The street map's names are printable ASCII already
-	# (Mvt.name_of).
+	# Text as the list compares it: printable ASCII, with a Latin letter
+	# that carries an accent folded to its base letter and a combining mark
+	# dropped, so `são` and `sa` plus a combining tilde both read `sao`; any
+	# other character is dropped. Typed letters are kept this way, and a
+	# place's name, which keeps its accents (Mvt.name_of), is folded the same
+	# way to be matched, so `sao` finds São Paulo and `queretaro` finds
+	# Querétaro.
 	ascii_of : Str -> Str
 	ascii_of = |s| Str.from_utf8_lossy(folded(Str.to_utf8(s)))
 
@@ -36,20 +38,31 @@ MapList :: [].{
 	latin_a = Str.to_utf8("AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs")
 
 	folded : List(U8) -> List(U8)
-	folded = |bs| {
+	folded = |bs| (fold_spans(bs)).bytes
+
+	# The folded bytes, and for each of them the byte of the original it
+	# came from, so a match in the folded text is underlined over the
+	# original's letters, accents and all.
+	fold_spans : List(U8) -> { bytes : List(U8), starts : List(U64) }
+	fold_spans = |bs| {
 		var $out = []
+		var $starts = []
 		var $i = 0
 		n = List.len(bs)
 		while $i < n {
 			b = List.get(bs, $i) ?? 0
 			if b >= 32 and b < 127 {
 				$out = List.append($out, b)
+				$starts = List.append($starts, $i)
 				$i = $i + 1
 			} else if b >= 0xC0 and b < 0xE0 {
 				c = List.get(bs, $i + 1) ?? 0
 				cp = U8.to_u64(b - 0xC0) * 64 + U8.to_u64(c - 0x80)
 				base = if (cp >= 0xC0 and cp < 0x100) List.get(latin1, cp - 0xC0) ?? 42 else if (cp >= 0x100 and cp < 0x180) List.get(latin_a, cp - 0x100) ?? 42 else 42
-				$out = if (base == 42) $out else List.append($out, base)
+				if base != 42 {
+					$out = List.append($out, base)
+					$starts = List.append($starts, $i)
+				}
 				$i = $i + 2
 			} else if b >= 0xE0 and b < 0xF0 {
 				$i = $i + 3
@@ -59,21 +72,24 @@ MapList :: [].{
 				$i = $i + 1
 			}
 		}
-		$out
+		{ bytes: $out, starts: $starts }
 	}
 
 	lower : Str -> Str
 	lower = |s| Str.from_utf8_lossy(List.map(Str.to_utf8(s), |b| if (b >= 65 and b <= 90) b + 32 else b))
 
 	# a place as the list matches it: its whole name, compass word included
-	# (MapPlaces.full_names), and its sport families
-	Entry : { name : Str, sports : List(Str) }
+	# (MapPlaces.full_names), the other names the street map gives its town
+	# (MapPlaces.Named's `also`), and its sport families
+	Entry : { name : Str, also : List(Str), sports : List(Str) }
 
 	# A place the query matches: its index among the places, its rank (1
 	# the name starts with the query, 2 a word of the name does, 3 the name
-	# holds it anywhere, 4 only a sport word holds it; 0 for every place
-	# while nothing is typed), and the matched letters' first byte and
-	# length in the name, a length of 0 underlining nothing.
+	# holds it anywhere, 4 only another name of its town holds it, as
+	# `mexico city` finds Ciudad de México, 5 only a sport word holds it; 0
+	# for every place while nothing is typed), and the matched letters' first
+	# byte and length in the name, a length of 0 underlining nothing, since
+	# the row shows neither the other names nor the sports.
 	Match : { place : U64, rank : U8, at : U64, len : U64 }
 
 	# Every place the query matches, best rank first and in the places'
@@ -90,23 +106,38 @@ MapList :: [].{
 			ranked = List.keep_oks(
 				all,
 				|x| {
-					nb = Str.to_utf8(lower(x.e.name))
+					raw = Str.to_utf8(x.e.name)
+					fs = fold_spans(raw)
+					nb = Str.to_utf8(lower(Str.from_utf8_lossy(fs.bytes)))
+					# a match at folded byte i, ql long, as bytes of the name itself
+					span = |i| {
+						from = (List.get(fs.starts, i)) ?? 0
+						to = (List.get(fs.starts, i + ql)) ?? List.len(raw)
+						{ at: from, len: to - from }
+					}
 					at = |i| List.take_first(List.drop_first(nb, i), ql) == q
 					spots = List.map_with_index(nb, |_, i| i)
 					word = List.find_first(spots, |i| i > 0 and at(i) and List.contains([32, 47, 45], List.get(nb, i - 1) ?? 0))
 					any = List.find_first(spots, at)
 					if at(0) {
-						Ok({ place: x.i, rank: 1, at: 0, len: ql })
+						Ok({ place: x.i, rank: 1, at: (span(0)).at, len: (span(0)).len })
 					} else {
 						match (word, any) {
-							(Ok(i), _) => Ok({ place: x.i, rank: 2, at: i, len: ql })
-							(_, Ok(i)) => Ok({ place: x.i, rank: 3, at: i, len: ql })
-							_ => if (List.any(x.e.sports, |s| Str.contains(lower(s), Str.from_utf8_lossy(q)))) Ok({ place: x.i, rank: 4, at: 0, len: 0 }) else Err(NoMatch)
+							(Ok(i), _) => Ok({ place: x.i, rank: 2, at: (span(i)).at, len: (span(i)).len })
+							(_, Ok(i)) => Ok({ place: x.i, rank: 3, at: (span(i)).at, len: (span(i)).len })
+							_ =>
+								if List.any(x.e.also, |o| Str.contains(lower(ascii_of(o)), Str.from_utf8_lossy(q))) {
+									Ok({ place: x.i, rank: 4, at: 0, len: 0 })
+								} else if List.any(x.e.sports, |s| Str.contains(lower(s), Str.from_utf8_lossy(q))) {
+									Ok({ place: x.i, rank: 5, at: 0, len: 0 })
+								} else {
+									Err(NoMatch)
+								}
 						}
 					}
 				},
 			)
-			List.join(List.map([1, 2, 3, 4], |r| List.keep_if(ranked, |m| m.rank == r)))
+			List.join(List.map([1, 2, 3, 4, 5], |r| List.keep_if(ranked, |m| m.rank == r)))
 		}
 	}
 
@@ -224,7 +255,7 @@ MapList :: [].{
 	View : { lay : Layout, entries : List(Entry), found : List(Match), top : U64, rows : List({ m : Match, box : Labels.Rect }), empty : List(Str) }
 
 	entries_of : Ui.Model -> List(Entry)
-	entries_of = |model| List.map2(MapPlaces.full_names(model.map.data.places, model.map.names), model.map.data.places, |n, p| { name: n, sports: p.sports })
+	entries_of = |model| List.map2(MapPlaces.full_names(model.map.data.places, model.map.names), model.map.data.places, |n, p| { name: n, also: (List.find_first(model.map.names, |nm| nm.cell == p.cell)).map_ok(|nm| nm.also) ?? [], sports: p.sports })
 
 	# the line where no place matches, and the line under it
 	empty_lines : Ui.Model, Str -> { what : Str, why : Str }
@@ -339,7 +370,7 @@ MapList :: [].{
 		if measure(s, size, Data) <= w {
 			s
 		} else {
-			shorter = Str.trim_end(Str.from_utf8_lossy(List.drop_last(Str.to_utf8(s), 1)))
+			shorter = Str.trim_end(Glyphs.shorter(s))
 			if (shorter == "") "..." else if (measure("${shorter}...", size, Data) <= w) "${shorter}..." else cut_to(measure, shorter, size, w)
 		}
 
@@ -395,7 +426,7 @@ MapList :: [].{
 				v.rows,
 				|r| {
 					p = (List.get(model.map.data.places, r.m.place)) ?? { box: { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 }, anchor: { x: 0.0, y: 0.0 }, cell: 0, ids: [], count: 0, last: 0, last_day: "", sports: [] }
-					e = (List.get(v.entries, r.m.place)) ?? { name: "", sports: [] }
+					e = (List.get(v.entries, r.m.place)) ?? { name: "", also: [], sports: [] }
 					open = r.m.place == model.map.place
 					base = if (open) Theme.ink else if (MapPlaces.by_sport(p, model.map.names)) Theme.ink_faint else Theme.ink_muted
 					y = r.box.y + 7.0
@@ -415,7 +446,7 @@ MapList :: [].{
 	# the field's letters, their end kept where they outrun it, which is
 	# where typing happens
 	field_shown : Scene.Measure, Str, F32 -> Str
-	field_shown = |measure, s, w| if (measure(s, 12.0, Data) <= w or s == "") s else field_shown(measure, Str.from_utf8_lossy(List.drop_first(Str.to_utf8(s), 1)), w)
+	field_shown = |measure, s, w| if (measure(s, 12.0, Data) <= w or s == "") s else field_shown(measure, Glyphs.rest(s), w)
 
 	# Every shape the list draws, under its texts: the card and its
 	# outline, the field and its caret, each row's fill, the matched
@@ -434,7 +465,7 @@ MapList :: [].{
 			List.map(
 				v.rows,
 				|r| {
-					e = (List.get(v.entries, r.m.place)) ?? { name: "", sports: [] }
+					e = (List.get(v.entries, r.m.place)) ?? { name: "", also: [], sports: [] }
 					match (name_runs(measure, e.name, r.m, c.name_x, c.name_w, Theme.ink)).under {
 						Ok(u) => Marks.block({ ..u, y: r.box.y + 7.0 + 13.0 }, Color.with_alpha(Theme.ink, Theme.a_seg_line))
 						Err(_) => []
@@ -448,7 +479,7 @@ MapList :: [].{
 }
 
 entry : Str, List(Str) -> MapList.Entry
-entry = |name, sports| { name, sports }
+entry = |name, sports| { name, also: [], sports }
 
 # Typed text keeps printable ASCII, folds accented Latin letters to their
 # base and drops combining marks and other characters.
@@ -456,15 +487,16 @@ expect MapList.ascii_of("São Paulo") == "Sao Paulo" and MapList.ascii_of("sa\u(
 
 # The query matches case and accents aside: a name that starts with it
 # ranks first, then a name with a word that does, then a name holding it
-# anywhere, then a place only its sports match; within a rank the places'
+# anywhere, then a place only another name of its town matches, then one
+# only its sports match; within a rank the places'
 # order holds; with nothing typed every place stands in its order.
 expect {
 	es = [entry("Ride/Run", ["Ride", "Run"]), entry("Lisbon", ["Run"]), entry("Sao Paulo", ["Run"]), entry("Paulo Afonso", ["Ride"]), entry("Ilha Paulino", ["Walk"]), entry("Toronto", ["Ride"])]
 	got = MapList.matches("PAU", es)
 	List.map(got, |m| { place: m.place, rank: m.rank, at: m.at }) == [{ place: 3, rank: 1, at: 0 }, { place: 2, rank: 2, at: 4 }, { place: 4, rank: 2, at: 5 }]
 		and List.map(MapList.matches("são", es), |m| m.place) == [2]
-		and List.map(MapList.matches("ride", es), |m| { place: m.place, rank: m.rank }) == [{ place: 0, rank: 1 }, { place: 3, rank: 4 }, { place: 5, rank: 4 }]
-		and List.map(MapList.matches("run", es), |m| m.rank) == [2, 4, 4]
+		and List.map(MapList.matches("ride", es), |m| { place: m.place, rank: m.rank }) == [{ place: 0, rank: 1 }, { place: 3, rank: 5 }, { place: 5, rank: 5 }]
+		and List.map(MapList.matches("run", es), |m| m.rank) == [2, 5, 5]
 		and List.map(MapList.matches("onto", es), |m| { place: m.place, rank: m.rank, at: m.at, len: m.len }) == [{ place: 5, rank: 3, at: 3, len: 4 }]
 		and MapList.matches("xyz", es) == [] and List.map(MapList.matches("  ", es), |m| m.place) == [0, 1, 2, 3, 4, 5]
 }
@@ -490,4 +522,28 @@ expect {
 	MapList.foot_text({ ..f, naming: 3, unnamed: 3 }) == "naming 3 places from the street map..." and MapList.foot_text({ ..f, naming: 1 }) == "naming 1 place from the street map..."
 		and MapList.foot_text({ ..f, unnamed: 2 }) == "2 named by sport until their map loads" and MapList.foot_text({ ..f, unnamed: 1 }) == "1 named by sport until its map loads"
 		and MapList.foot_text({ ..f, query: "li", found: 3 }) == "3 of 20" and MapList.foot_text(f) == "20 places, home first, then newest"
+}
+
+# Names keep their accents and match without them: `sao` finds São Paulo
+# and `queretaro` Santiago de Querétaro, each underlined over the name's
+# own letters, accented ones included.
+expect {
+	es = [entry("São Paulo", ["Run"]), entry("Santiago de Querétaro", ["Ride"]), entry("Kraków", ["Run"])]
+	sao = MapList.matches("sao", es)
+	que = MapList.matches("queretaro", es)
+	List.map(sao, |m| { place: m.place, at: m.at, len: m.len }) == [{ place: 0, at: 0, len: 4 }]
+		and List.map(que, |m| { place: m.place, rank: m.rank, at: m.at, len: m.len }) == [{ place: 1, rank: 2, at: 12, len: 10 }]
+		and List.map(MapList.matches("krakow", es), |m| m.place) == [2] and List.map(MapList.matches("KRAKÓW", es), |m| m.place) == [2]
+}
+
+# A place is found by the other names of its town after every place its
+# shown name matches, underlining nothing in its row: `mexico city` finds
+# Ciudad de México, `lisbon` Lisboa, and `lis` finds Lisboa by its own name
+# first.
+expect {
+	es = [{ name: "Ciudad de México", also: ["Mexico City"], sports: ["Run"] }, { name: "Lisboa", also: ["Lisbon"], sports: ["Run"] }, { name: "Lisbon Falls", also: [], sports: ["Ride"] }]
+	List.map(MapList.matches("mexico city", es), |m| { place: m.place, rank: m.rank, len: m.len }) == [{ place: 0, rank: 4, len: 0 }]
+		and List.map(MapList.matches("lisbon", es), |m| { place: m.place, rank: m.rank }) == [{ place: 2, rank: 1 }, { place: 1, rank: 4 }]
+		and List.map(MapList.matches("lis", es), |m| m.place) == [1, 2]
+		and List.map(MapList.matches("ciudad", es), |m| m.rank) == [1]
 }

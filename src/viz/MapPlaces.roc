@@ -1,6 +1,7 @@
 import map.Mvt
 import map.Tiles
 import Db
+import Glyphs
 
 MapPlaces :: [].{
 	# The places the map's routes gather in (Db.Place), as the map names
@@ -30,8 +31,10 @@ MapPlaces :: [].{
 	# the ground by the secant of the latitude, so every town a place weighs
 	# is measured on the same scale. A name, once shown, changes at most
 	# once, and only to a better one (merge), so a tile dropped from the
-	# window's memory never takes a place's name away.
-	Named : { cell : I64, kind : U8, rank : U64, text : Str, fit : Fit, changed : Bool }
+	# window's memory never takes a place's name away. A name carries the
+	# town's other names the tile gives (Mvt.Name's `also`), which the list
+	# of places searches though no surface shows them.
+	Named : { cell : I64, kind : U8, rank : U64, text : Str, also : List(Str), fit : Fit, changed : Bool }
 
 	# how a town names a place: from within its reach, by how deep the
 	# anchor lies in it (a village's depth counted past every city's and
@@ -40,7 +43,7 @@ MapPlaces :: [].{
 
 	# a name as the street map first gives it
 	named : I64, U8, U64, Str, Fit -> Named
-	named = |cell, kind, rank, text, fit| { cell, kind, rank, text, fit, changed: Bool.False }
+	named = |cell, kind, rank, text, fit| { cell, kind, rank, text, also: [], fit, changed: Bool.False }
 
 	# the place kinds a place takes its name from: cities, towns and
 	# villages (Mvt.name_kinds' first three codes)
@@ -120,10 +123,10 @@ MapPlaces :: [].{
 						d = F32.sqrt(dx * dx + dy * dy)
 						r = reach(t.nm.kind, t.nm.rank)
 						depth = d / r + (if (t.nm.kind == village) 1.0 else 0.0)
-						if (d <= r) Ok(named(pl.cell, t.nm.kind, t.nm.rank, t.nm.text, Near(depth))) else Err(Far)
+						if (d <= r) Ok({ ..named(pl.cell, t.nm.kind, t.nm.rank, t.nm.text, Near(depth)), also: t.nm.also }) else Err(Far)
 					},
 				)
-				wide = List.keep_oks(placed, |t| if (t.wx >= x0 and t.wx <= x1 and t.wy >= y0 and t.wy <= y1) Ok(named(pl.cell, t.nm.kind, t.nm.rank, t.nm.text, Wide)) else Err(Far))
+				wide = List.keep_oks(placed, |t| if (t.wx >= x0 and t.wx <= x1 and t.wy >= y0 and t.wy <= y1) Ok({ ..named(pl.cell, t.nm.kind, t.nm.rank, t.nm.text, Wide), also: t.nm.also }) else Err(Far))
 				best_of(if (List.is_empty(near)) wide else near)
 			},
 		)
@@ -191,7 +194,7 @@ MapPlaces :: [].{
 	name_max = 18
 
 	cut : Str -> Str
-	cut = |s| if (Str.count_utf8_bytes(s) <= name_max) s else Str.concat(Str.trim_end(Str.from_utf8_lossy(List.take_first(Str.to_utf8(s), name_max - 3))), "...")
+	cut = |s| if (Str.count_utf8_bytes(s) <= name_max) s else Str.concat(Str.trim_end(Glyphs.head(s, name_max - 3)), "...")
 
 	# a place's name alone, cut, with no compass word
 	name_of : Db.Place, List(Named) -> Str
@@ -371,7 +374,7 @@ expect {
 	ux = F64.to_f32_wrap((origin.x - corner.x) / s * 4096.0)
 	uy = F64.to_f32_wrap((corner.y - origin.y) / s * 4096.0)
 	u = F64.to_f32_wrap(4096.0 / s)
-	town = |kind, rank, text, east, north| { kind, rank, text, pts: [{ x: ux + east * u, y: uy - north * u }] }
+	town = |kind, rank, text, east, north| { kind, rank, text, also: [], pts: [{ x: ux + east * u, y: uy - north * u }] }
 	tile = { fills: [], lines: [], names: [town(3, 0, "Inner Suburb", 50.0, 50.0), town(2, 9, "Hamlet", 300.0, 0.0), town(1, 2, "Homeville", 1000.0, 0.0), town(0, 3, "Big Homeville", -9000.0, 4000.0)] }
 	home = { ..place_at(7, 3, 1, "2026-01-01", ["Ride"]), box: { x0: -2000.0, y0: -2000.0, x1: 2000.0, y1: 2000.0 } }
 	# 25 km south of the origin, its routes 10 km out: Homeville reaches it

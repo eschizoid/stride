@@ -50,3 +50,19 @@ pub const Stream = ghostty.Stream(Handler);
 pub fn stream(terminal: *ghostty.Terminal) Stream {
     return .init(.{ .allocator = terminal.gpa(), .handler = .{ .inner = terminal.vtHandler() } });
 }
+
+// The reason `split_wide_runs` exists, held where it is set: libghostty-vt
+// fed two wide characters in one run, with no cut, loses the second exactly
+// where the system file says so. The day the library prints them right
+// there, this fails, and the split and this test go.
+test "libghostty-vt loses the second of two wide characters in one run exactly where the runs are split" {
+    const std = @import("std");
+    var terminal = try ghostty.Terminal.init(ghostty.TinyIo.init.io(), std.testing.allocator, .{ .cols = 8, .rows = 1 });
+    defer terminal.deinit(std.testing.allocator);
+    var whole = terminal.vtStream();
+    defer whole.deinit();
+    whole.nextSlice("\u{1F525}\u{1F525}x");
+    const second = terminal.screens.active.pages.getCell(.{ .active = .{ .x = 2, .y = 0 } }).?.cell.*;
+    const lost = second.content_tag != .codepoint or second.content.codepoint.data != 0x1F525 or second.wide != .wide;
+    try std.testing.expectEqual(plat.split_wide_runs, lost);
+}

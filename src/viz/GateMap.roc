@@ -90,8 +90,8 @@ GateMap :: [].{
 	# repeats a tile apart, so the placer meets crowds of every kind.
 	names_tile : Mvt.Tile
 	names_tile = {
-		place = |kind, rank, text, x, y| { kind, rank, text, pts: [{ x, y }] }
-		street = |kind, text, pts| { kind, rank: 0, text, pts }
+		place = |kind, rank, text, x, y| { kind, rank, text, also: [], pts: [{ x, y }] }
+		street = |kind, text, pts| { kind, rank: 0, text, also: [], pts }
 		zig = List.map_with_index(List.repeat({}, 41), |_, i| { x: U64.to_f32(i) * 100.0, y: if (i % 2 == 0) 3800.0 else 3900.0 })
 		{
 			fills: [],

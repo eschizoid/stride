@@ -129,13 +129,17 @@ network unless its entry says so.
   **Needs the network.**
 - `tools/viz-term-windows.ps1` (no recipe; CI): the packaged window on Windows starts its helper and an npm agent, with
   and without Git's `sh`. **Needs the network.**
+- `tools/viz-emoji-windows.ps1` (no recipe; CI): the packaged helper on Windows serves an npm agent's emoji and wide
+  characters, passed through ConPTY, in the cells the other systems give them, and the packaged window draws the panel
+  at 150% and 100% through software OpenGL. **Needs the network.**
 - `tools/analyze-tables.sh` (no recipe; CI): `stride analyze` on Windows writes every table it writes on Linux, from the
   same two fake athletes. **Needs the network** on Windows (sqlite3).
 - `tools/viz-keys-windows.ps1` (no recipe; CI): the packaged window on Windows, started by its launcher from System32
   and drawn through software OpenGL, does what each real key press on the power tab names, S and V included, and keeps
   running through S and V in a folder it cannot write. **Needs the network.**
-- `zig build test` in `term/` (`just term-test`): stride-term's tests and driver. **Needs the network** on its first
-  build.
+- `zig build test` in `term/` (`just term-test`): stride-term's tests and driver, and in CI
+  `zig build unit -Doptimize=ReleaseFast`, its unit tests in the build the packages carry. **Needs the network** on its
+  first build.
 - `tools/validate.jq`, `tools/schema-lint.jq` (read by e2e and `just schema-check`): payloads against `schemas/v4/`;
   schemas within what the validator reads.
 - `tools/payload-arms.sh` (read by e2e): every form in the command table has its payload validated, by the conformance

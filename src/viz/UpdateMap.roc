@@ -506,7 +506,7 @@ expect {
 	corner = Tiles.nw(z, cell.col, cell.row)
 	ux = F64.to_f32_wrap((at.x - corner.x) / Tiles.size(z) * 4096.0)
 	uy = F64.to_f32_wrap((corner.y - at.y) / Tiles.size(z) * 4096.0)
-	tile = { fills: [], lines: [], names: [{ kind: 0, rank: 1, text: "Tripton", pts: [{ x: ux, y: uy }] }] }
+	tile = { fills: [], lines: [], names: [{ kind: 0, rank: 1, text: "Tripton", also: [], pts: [{ x: ux, y: uy }] }] }
 	got = UpdateMap.tile_landed(m, Read({ key, tile, fresh: Bool.True, tried: Bool.True }), Untouched, 7)
 	words = MapPlaces.labels(got.map.data.places, got.map.names)
 	again = UpdateMap.landed(got.map, Gate.trip_fixture)

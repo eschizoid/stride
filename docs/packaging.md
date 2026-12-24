@@ -110,9 +110,11 @@ On every pull request, `.github/workflows/build.yml` runs these jobs, each follo
   Xvfb; the group with the beginner also runs `tools/viz-pane.sh` on her home.
 - `viz-helper-windows`: builds the helper for `x86_64-windows-gnu` once, for `viz-link-windows`.
 - `viz-link-windows`: links the window, packages it with the helper, runs `tools/viz-term-windows.ps1` (the packaged
-  window headless with its helper and an npm stand-in agent) and `tools/viz-keys-windows.ps1` (the package started from
-  System32, drawn through software OpenGL and driven by real key presses), seeds and installs the windows app with both
-  PowerShells.
+  window headless with its helper and an npm stand-in agent), `tools/viz-emoji-windows.ps1` (the packaged window and
+  helper with a stand-in printing emoji and wide characters through ConPTY: the cells the helper serves, and the panel
+  captured through software OpenGL at 150% and 100%, uploaded as `viz-emoji-windows`) and `tools/viz-keys-windows.ps1`
+  (the package started from System32, drawn through software OpenGL and driven by real key presses), seeds and installs
+  the windows app with both PowerShells.
 - `viz-app-macos`: the release's own bundle checks (`macos verify`: the launcher, the window and its signature, the
   command and the helper and, on arm64, their signatures, the graphics-switching key, fonts, images, plugin and launcher
   steps), its seeding proof and its install.

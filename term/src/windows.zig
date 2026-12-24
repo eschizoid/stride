@@ -14,6 +14,7 @@
 //! streams to their end, and the helper holds neither, so the call returns
 //! once the launching process exits.
 const std = @import("std");
+const builtin = @import("builtin");
 const w = @import("win32.zig");
 const grid = @import("grid.zig");
 const cmdline = @import("cmdline.zig");
@@ -31,13 +32,14 @@ pub const connection_stack = 4 * 1024 * 1024;
 
 /// Whether the terminal is handed a run of printable characters in pieces
 /// with no two wide characters side by side (feed.zig). libghostty-vt at
-/// the pinned commit, built for x86_64-windows-gnu, loses the second of
-/// two wide characters it prints from one run: the cursor moves past both
-/// while the second's two cells stay empty. The windows-2025 runner
-/// reproduces it in grid.zig's test of emoji sequences, which reads 👍🏽
-/// and 🇺🇸 back as one emoji and two empty cells there, and the same text
-/// printed one codepoint at a time is right.
-pub const split_wide_runs = true;
+/// the pinned commit, in a debug build for x86_64-windows-gnu, loses the
+/// second of two wide characters it prints from one run: the cursor moves
+/// past both while the second's two cells stay empty. The windows-2025
+/// runner reproduces it in feed.zig's test of the library, and the same
+/// text printed one codepoint at a time is right. A ReleaseFast build, the
+/// one the packages carry, prints both, so only a debug build, the one
+/// `zig build` leaves in a checkout, splits.
+pub const split_wide_runs = builtin.mode == .debug;
 
 pub const Mutex = struct {
     l: w.SRWLOCK = null,
