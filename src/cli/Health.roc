@@ -1155,12 +1155,13 @@ Health :: [].{
 			_ => "your highest recorded, ${z.recorded_max.to_str()} bpm, fits zones built from a maximum of ${z.implied_max.to_str()} bpm"
 		}
 
-	# what the zone check's finding asks for, worded for whether a Strava
-	# account is `connected` (Config.zones_remedy_unconnected)
+	# what the zone check's finding asks for, worded for whether bare setup
+	# proposes the zones (`by_setup`; false on a home an export alone
+	# filled, Config.zones_remedy_export)
 	zone_next : ZoneCheck, Bool -> Str
-	zone_next = |z, connected|
+	zone_next = |z, by_setup|
 		match z.finding {
-			"no_zones" => if (connected) "`stride setup` proposes them from your sessions' heart rates" else Config.zones_remedy_unconnected
+			"no_zones" => if (by_setup) "`stride setup` proposes them from your sessions' heart rates" else Config.zones_remedy_export
 			"recorded_above_max" => "a 30-minute all-out effort marked with `stride test <id> tt30 --apply-zones` sets zones from your own threshold"
 			_ => ""
 		}
@@ -1487,7 +1488,7 @@ Health :: [].{
 	dedup = |xs| List.fold(xs, [], |acc, x| if (List.contains(acc, x)) acc else List.append(acc, x))
 
 	zones_area : ZoneCheck, Bool -> Area
-	zones_area = |z, connected| {
+	zones_area = |z, by_setup| {
 		verdict =
 			match z.finding {
 				"no_zones" => "problem"
@@ -1496,7 +1497,7 @@ Health :: [].{
 				_ => "sound"
 			}
 		head = if (z.known) "${basis_text(z.basis, z.age)}; zone 4 starts at ${z.z4_start.to_str()} bpm" else "not set"
-		main = { label: "zone check", value: if (z.recorded_known) "${z.recorded_max.to_str()} bpm" else "-", evidence: zone_sentence(z), next: zone_next(z, connected), reason_code: if (z.finding == "recorded_above_max" or z.finding == "no_zones") z.finding else "" }
+		main = { label: "zone check", value: if (z.recorded_known) "${z.recorded_max.to_str()} bpm" else "-", evidence: zone_sentence(z), next: zone_next(z, by_setup), reason_code: if (z.finding == "recorded_above_max" or z.finding == "no_zones") z.finding else "" }
 		tanaka = tanaka_line(z)
 		extra = if (Str.is_empty(tanaka)) [] else [item("age formula", "${z.tanaka_max.to_str()} bpm", tanaka, "")]
 		{ area: "ZONES", verdict, summary: head, items: List.concat([main], extra) }
@@ -2201,9 +2202,9 @@ expect {
 		and empty.summary == "nothing waiting on Strava"
 }
 
-# unset zones on a home with no Strava account name the one heart rate,
+# unset zones on a home an export alone filled name the one heart rate,
 # the maximum first, and never bare `stride setup`, whose first steps are
-# Strava's; a connected home keeps the pointer at setup
+# Strava's; every other home keeps the pointer at setup
 expect {
 	z = { known: Bool.False, basis: "", z4_start: 0, implied_max: 0, recorded_max: 0, recorded_known: Bool.False, sessions_in_z4: 0, age: 0, age_known: Bool.False, tanaka_max: 0, finding: "no_zones" }
 	Health.zone_next(z, Bool.False) == "give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>` (your maximum heart rate) or `stride setup threshold_hr=<bpm>` (your average over an all-out 30 to 60 minute effort)"

@@ -111,14 +111,15 @@ Config :: [].{
 	known_key_summary : Str
 	known_key_summary = "Settable: timezone, units (metric|imperial), strength_log_weight (per_hand|total), workout_is_lifting (on|off: whether your Workout sessions are lifting, which leaves them out of the easy, moderate and hard split; off unless on), utc_offset_minutes, age (whole years, read by the zone check beside Tanaka's formula), weather_lat (-90..90), weather_lon (-180..180), weather_place (the name the forecast is shown by), hr_z1_max..hr_z4_max (optionally per sport, e.g. hr_z2_max_ride), coach_panel (on|off: the window's coach panel, off unless on), coach_agent (claude|codex|agy|shell: what the coach panel runs, Claude Code, Codex, Antigravity or the shell, else whichever agent is installed), coach_resume (on|off: whether the coach panel reopens the coach's last conversation as it was left, sending it nothing unless the coach's instructions changed, on unless off). Written by stride and rarely set by hand: last_sync_epoch, strava_client_id, strava_expires_at, strava_reads_today, strava_reads_day, strava_reads_window(_mark), strava_reads_quarter(_mark), strava_reads_daywin(_mark), strava_limit_window, strava_limit_day, strava_limit_app, strava_access_token, strava_refresh_token, strava_client_secret, trace_layers (the trace layers the window shows: blocks, and heart_rate or w_prime_balance, joined by a comma, or none). FTP is derived, never set."
 
-	# What sets unset heart-rate zones with no Strava account connected, as
-	# on a home filled by `stride import`, worded once for every surface that
-	# names the remedy. Setup's first steps are Strava's there, so bare
-	# `stride setup` cannot propose zones; the one heart rate setup stores at
-	# any step can, the maximum first. With an account connected each surface
-	# keeps its own pointer at `stride setup`.
-	zones_remedy_unconnected : Str
-	zones_remedy_unconnected = "give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>` (your maximum heart rate) or `stride setup threshold_hr=<bpm>` (your average over an all-out 30 to 60 minute effort)"
+	# What sets unset heart-rate zones on a home an export alone filled (its
+	# activities stored by `stride import`, no Strava account connected),
+	# worded once for every surface that names the remedy. Setup's first
+	# steps are Strava's there, so bare `stride setup` cannot propose zones;
+	# the one heart rate setup stores at any step can, the maximum first.
+	# Every other home, a fresh one included, keeps each surface's own
+	# pointer at `stride setup`.
+	zones_remedy_export : Str
+	zones_remedy_export = "give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>` (your maximum heart rate) or `stride setup threshold_hr=<bpm>` (your average over an all-out 30 to 60 minute effort)"
 
 	# The one key whose value is an ENUM rather than a number or free text. Validated at
 	# the WRITE for the same reason numeric_key is: a value nothing recognises would be

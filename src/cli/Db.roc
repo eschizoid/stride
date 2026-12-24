@@ -132,6 +132,24 @@ Db :: [].{
 			NotFound => Ok(Bool.False)
 		}
 
+	# Whether the stored activities came from an export alone: some are
+	# stored and no Strava account is connected, as after `stride init` and
+	# `stride import`. A fresh home before setup holds none, and bare
+	# `stride setup` is still its next step.
+	export_only! : Str => Try(Bool, _)
+	export_only! = |path|
+		if strava_connected!(path)? {
+			Ok(Bool.False)
+		} else {
+			n = Sql.query!({
+				path: Path.utf8(path),
+				query: "SELECT COUNT(*) AS n FROM (SELECT 1 FROM activities LIMIT 1)",
+				bindings: [],
+				row: Sql.i64("n"),
+			})?
+			Ok(n > 0)
+		}
+
 	# The last sync on record as UTC ISO-8601: the epoch `sync` writes once its
 	# activity list is complete. "" when sync has never run, which is itself the
 	# answer on a fresh install. A negative stamp is "" rather than formatted:

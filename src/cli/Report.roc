@@ -881,7 +881,7 @@ Report :: [].{
 		# the human closure below.
 		units = Db.units!(path)?
 		match Analyze.load_zone_config!(path) {
-			Err(MissingConfig) => Output.missing_config!(Db.strava_connected!(path)?)
+			Err(MissingConfig) => Output.missing_config!(!(Db.export_only!(path)?))
 			Err(other) => Err(other)
 			Ok(zb) =>
 				match summary_payload!(path, Db.resolve_time_mode!(path), zb) {

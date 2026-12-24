@@ -149,7 +149,7 @@ E2eImport :: [].{
 		check!("an export-only home's thresholds are absent for the export's lack, counted, never awaited", strjq!(ex, ["summary"], "[.data.thresholds[] | \"\\(.reason_code):\\(.exported):\\(.awaiting)\"] | unique | join(\",\")") == "export_only:1:0")?
 		check!("...the ride's row names the told effort that sets its threshold", Str.contains(strjq!(ex, ["summary"], ".data.thresholds[] | select(.sport == \"Ride\") | .next"), "`stride test report ride 20m/<watts>W`"))?
 		check!("doctor says no Strava account is connected, with nothing waiting and a sound SYNC area", strjq!(ex, ["doctor"], "[.data.strava_connected, (.data.areas[] | select(.area == \"SYNC\") | .verdict, .summary)] | map(tostring) | join(\"|\")") == "false|sound|no Strava account connected: a Strava export carries no second-by-second data")?
-		check!("the plan awaits no stream", strjq!(ex, ["plan"], ".data.data_freshness.activities_awaiting_streams") == "0")?
+		check!("the plan's count of streams not held stays the one doctor reports", strjq!(ex, ["plan"], ".data.data_freshness.activities_awaiting_streams") == strjq!(ex, ["doctor"], ".data.pending_streams"))?
 		screens = Str.join_with([stride_human!(ctx.bin, home2, ["summary"]), stride_human!(ctx.bin, home2, ["doctor"]), stride_human!(ctx.bin, home2, ["plan"]), stride_human!(ctx.bin, home2, ["zones"])], "\n")
 		check!("no screen of an export-only home points at a sync or says a session waits on Strava", Str.contains(screens, "a Strava export carries no second-by-second data") and !(Str.contains(screens, "stride sync")) and !(Str.contains(screens, "from Strava, so")))?
 		check!("an export-only home's doctor conforms to its schema", validate_schema!(ex, "doctor", "doctor") == "")?

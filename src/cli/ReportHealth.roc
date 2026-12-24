@@ -275,6 +275,9 @@ ReportHealth :: [].{
 			},
 		})?
 		connected = Db.strava_connected!(path)?
+		# zones on a home an export alone filled come from one heart rate,
+		# since setup there starts with Strava's steps
+		by_setup = !(Db.export_only!(path)?)
 		pending = Strava.pending_streams!(path)?
 		pending_r = Strava.pending_routes!(path)?
 		capped = Strava.capped_streams!(path)?
@@ -516,7 +519,7 @@ ReportHealth :: [].{
 		awaiting : { count : U64, known : Bool, problem : Str }
 		awaiting =
 			match Analyze.load_zone_config!(path) {
-				Err(MissingConfig) => { count: 0, known: False, problem: if (connected) "hr zone bounds are not set — run `stride setup`, which proposes them from your activities' heart rates" else "hr zone bounds are not set — ${Config.zones_remedy_unconnected}" }
+				Err(MissingConfig) => { count: 0, known: False, problem: if (by_setup) "hr zone bounds are not set — run `stride setup`, which proposes them from your activities' heart rates" else "hr zone bounds are not set — ${Config.zones_remedy_export}" }
 				Err(UnreadableConfig(key, raw)) => { count: 0, known: False, problem: Output.unreadable_config_msg(key, raw) }
 				Err(SqliteErr(code, msg)) => { count: 0, known: False, problem: "the database refused the zone-config read (${Str.inspect(code)}): ${msg}" }
 				Err(_) => { count: 0, known: False, problem: "the zone config could not be read" }
@@ -660,7 +663,7 @@ ReportHealth :: [].{
 				Health.scoring_area(counts),
 				Health.sync_area(counts),
 				Health.thresholds_area(units, Report.threshold_rows(units, thr_inputs), unthresholded, told_items),
-				Health.zones_area(marks.zone_check, connected),
+				Health.zones_area(marks.zone_check, by_setup),
 				Health.easy_area(marks.efficiency, marks.durability, marks.work_share),
 			]
 		areas = areas_in(Metric)
