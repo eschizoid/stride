@@ -249,9 +249,17 @@ function Picture([string]$A, [string]$B) {
 function Word([string]$Got) { ($Got -split ' \(')[0] }
 $plain = Shot 'plain'
 Row 'S' 'captures\power.png under the home, not empty' $(if ($plain -ne '') { 'captures\power.png under the home, not empty' } else { "no captures\power.png under the home $(Ended)" })
-# a still window draws one state as one picture
-$again = Shot 'again'
-$got = Picture $plain $again
+# a still window draws one state as one picture. The focus row names the
+# curve's window as soon as a key asks for it, and the curve is read after,
+# so the first picture can still show the one before with its "loading...":
+# pictures are taken in pairs until a pair agrees, three pairs at most
+foreach ($pair in 1..3) {
+  if ($pair -gt 1) { $plain = Shot 'plain' }
+  $again = Shot 'again'
+  $got = Picture $plain $again
+  if ((Word $got) -eq 'the same picture') { break }
+  Write-Output "pair ${pair}: $got"
+}
 Row 'S again' 'the same picture' (Word $got)
 Write-Output "S again: $got"
 # The text size is read from the focus row, not from a picture: a window
