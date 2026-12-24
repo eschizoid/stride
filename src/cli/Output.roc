@@ -446,7 +446,7 @@ Output :: [].{
 
 	# the notice, naming the skill file
 	notice_text : Str -> Str
-	notice_text = |skill| "Stride was updated, and its coaching instructions changed since this conversation last read them: read ${skill} again, and the files it links, before you answer."
+	notice_text = |skill| "Stride was updated, and its coaching instructions changed since this conversation last read them: read ${skill} again, and the files it links, before you answer. Once is enough, even if this line shows again."
 
 	# The file beside the marker that holds the mark a notice is standing
 	# for and, on the next line, when the first command carried it.

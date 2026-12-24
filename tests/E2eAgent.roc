@@ -192,7 +192,7 @@ E2eAgent :: [].{
 		marker = "${dir}/.started-claude"
 		_ = sh!("mkdir -p '${dir}/skills/stride' && : > '${skill}' && printf old > '${marker}'")
 		vars = "STRIDE_COACH_SKILL='${skill}' STRIDE_COACH_MARK=new STRIDE_COACH_MARKER='${marker}'"
-		notice = "Stride was updated, and its coaching instructions changed since this conversation last read them: read ${skill} again, and the files it links, before you answer."
+		notice = "Stride was updated, and its coaching instructions changed since this conversation last read them: read ${skill} again, and the files it links, before you answer. Once is enough, even if this line shows again."
 		run = |cmd| "HOME='${ctx.home}' ${vars} '${ctx.bin}' ${cmd}"
 		first = sh!("${run("doctor --json")} 2>/dev/null | jq -r '(.notice // \"none\") + \"|\" + (has(\"data\") | tostring)'")
 		check!("a coach's command after an update carries the notice naming the skill's file, beside data", Str.trim(first) == "${notice}|true")?
