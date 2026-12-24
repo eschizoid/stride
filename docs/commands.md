@@ -150,13 +150,14 @@ stream. A rower tests with `ftp20` on an erg row: an all-out 20 minutes, or a 6,
 shorter row is refused with `test_needs_power`, and there is no 2,000 m kind, since no single published factor turns
 2,000 m power into a threshold (ADR 0020). `css` (an all-out 400 m and a separate all-out 200 m, swim only; refused with
 `test_implausible` when the 200 m is no faster per metre or the result is past the 400 m world record's speed) and `5k`
-/ `3k` (run only; 94% and 90% of the trial speed) set a threshold speed for the session's sport type. `tt30` (the best
-20-minute heart rate of a 30-minute time trial, any sport) measures a lactate-threshold heart rate. A test sets its
-population's threshold from its own date for 90 days, whenever it is higher than the 60-day derivation; the newest test
-wins, and past 90 days the derivation alone returns. `--apply-zones` (tt30 only) writes `hr_z1_max..hr_z4_max` for every
-sport type in the session's family from Friel's percentages of LTHR (85, 89, 94, 99). One test per session: marking it
-again with another kind replaces it. Run `stride analyze` afterwards; it rescores exactly the sessions the test moves.
-`summary`, `zones`, `power-curve` and `pace-curve` say when a test, not the derivation, sets the threshold.
+/ `3k` (run only; the trial carried to an hour by Riegel's equation, ADR 0032) set a threshold speed for the session's
+sport type. `tt30` (the best 20-minute heart rate of a 30-minute time trial, any sport) measures a lactate-threshold
+heart rate. A test sets its population's threshold from its own date for 90 days, whenever it is higher than the 60-day
+derivation; the newest test wins, and past 90 days the derivation alone returns. `--apply-zones` (tt30 only) writes
+`hr_z1_max..hr_z4_max` for every sport type in the session's family from Friel's percentages of LTHR (85, 89, 94, 99).
+One test per session: marking it again with another kind replaces it. Run `stride analyze` afterwards; it rescores
+exactly the sessions the test moves. `summary`, `zones`, `power-curve` and `pace-curve` say when a test, not the
+derivation, sets the threshold.
 
 ### `stride test remove <activity_id>`
 

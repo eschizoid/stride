@@ -834,8 +834,9 @@ E2ePlan :: [].{
 	# adds only 114 W to the derivation, so the test sits above every derived FTP the
 	# fixture holds and must set the ride's own ftp_used, the summary estimate, the zones
 	# and the power curve's test fields; unmarking must hand every one back to the
-	# derivation. The run's 5k test, 94% of 5 m/s, sits above what its 20-minute best
-	# adds to the derived threshold pace the same way.
+	# derivation. The run's 5k test, 4.650 m/s, the hour's speed Riegel's equation reads
+	# from 5 km in 1000 s, sits above what its 20-minute best adds to the derived
+	# threshold pace the same way.
 	b_threshold_tests! : Ctx => Try({}, _)
 	b_threshold_tests! = |ctx| {
 		secs = |n| Iter.fold((0.I64..<n).iter(), [], |acc, t| List.append(acc, I64.to_str(t)))
@@ -890,10 +891,11 @@ E2ePlan :: [].{
 		check!("an unknown kind is refused by name", strjq!(ctx, ["test", "9901", "ftp30"], ".error.code") == "bad_test_kind")?
 		check!("a power test on a ride with no stream names the gap", strjq!(ctx, ["test", "9902", "ftp20"], ".error.code") == "test_needs_power")?
 		check!("an id no activity holds is refused", strjq!(ctx, ["test", "424242", "ftp20"], ".error.code") == "activity_not_found")?
-		# the 5k test: 94% of 5 m/s, scored on the run itself
-		check!("a 5k test sets a threshold speed of 94% of the trial's", strjq!(ctx, ["test", "9903", "5k"], "[.data.signal, .data.unit, (.data.value * 1000 | round)] | map(tostring) | join(\",\")") == "pace,m/s,4700")?
+		# the 5k test: 5 km in 1,000 s carried to an hour by Riegel's equation
+		# (Thresholds.run_hour_speed), 0.930 of 5 m/s, scored on the run itself
+		check!("a 5k test sets the hour's speed Riegel's equation reads from the trial", strjq!(ctx, ["test", "9903", "5k"], "[.data.signal, .data.unit, (.data.value * 1000 | round)] | map(tostring) | join(\",\")") == "pace,m/s,4650")?
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
-		check!("...and analyze scores the run against it", Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(threshold_pace_used * 1000) AS INTEGER) FROM activity_metrics WHERE activity_id = 9903;")) == "4700")?
+		check!("...and analyze scores the run against it", Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(threshold_pace_used * 1000) AS INTEGER) FROM activity_metrics WHERE activity_id = 9903;")) == "4650")?
 		check!("the run pace curve carries it", strjq!(ctx, ["pace-curve", "90", "Run"], ".data | [.test_known, .test_kind] | map(tostring) | join(\",\")") == "true,5k")?
 		# a rower's threshold test is ftp20 on an erg row: a 6,000 m in 1300 s at
 		# 275 W, the Concept2 watts of its pace, holds a 20-minute best and sets the
