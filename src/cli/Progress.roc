@@ -40,7 +40,7 @@ Progress :: [].{
 	# `id` is carried for ONE reason: so `progress` can name the row when it refuses an
 	# unreadable date. It lives on the row rather than in a second guard query
 	# because the guard's domain has to BE the consumer's domain, not merely match it.
-	ProgressRow : { name : Str, date : Str, sport : Str, distance_m : F64, moving_time : I64, np_w : F64, avg_hr : F64, avg_hr_scored : F64, rpe : F64, output_kj : F64, tss : F64, np_source : Str, decoupling_pct : F64, decoupling_known : Bool, id : I64 }
+	ProgressRow : { name : Str, date : Str, sport : Str, distance_m : F64, moving_time : I64, np_w : F64, avg_hr : F64, avg_hr_scored : F64, rpe : F64, output_kj : F64, load : F64, np_source : Str, decoupling_pct : F64, decoupling_known : Bool, id : I64 }
 
 	# split rows (already sorted by name) into per-workout runs
 	group_progress : List(ProgressRow) -> List({ name : Str, rows : List(ProgressRow) })
@@ -316,7 +316,7 @@ Progress :: [].{
 
 # lens selection: power ride -> Ef, run with pace+HR -> SpeedHr, rated strength -> Rpe
 expect {
-	row = |sport, np, dist, mt, rpe| { name: "X", date: "2025-01-01", sport, distance_m: dist, moving_time: mt, np_w: np, avg_hr: 150.0, avg_hr_scored: 150.0, rpe, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	row = |sport, np, dist, mt, rpe| { name: "X", date: "2025-01-01", sport, distance_m: dist, moving_time: mt, np_w: np, avg_hr: 150.0, avg_hr_scored: 150.0, rpe, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	Progress.progress_lens([row("Ride", 200.0, 0.0, 3600, 0.0)]) == Ef
 		and Progress.progress_lens([row("Run", 0.0, 10000.0, 3000, 0.0)]) == SpeedHr
 		and Progress.progress_lens([row("WeightTraining", 0.0, 0.0, 2700, 7.0)]) == Rpe
@@ -328,7 +328,7 @@ expect {
 # the same column, and trending it against NP invents an improvement. Same watts, same HR:
 # provenance alone decides.
 expect {
-	row = |lm| { name: "X", date: "2025-01-01", sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: 200.0, avg_hr: 150.0, avg_hr_scored: 150.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: lm, decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	row = |lm| { name: "X", date: "2025-01-01", sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: 200.0, avg_hr: 150.0, avg_hr_scored: 150.0, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: lm, decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	Progress.lens_score(Ef, row("power_stream")).is_ok()
 		and Progress.lens_score(Ef, row("avg_watts")).is_err()
 		and Progress.lens_score(Ef, row("weighted_watts")).is_ok()
@@ -338,7 +338,7 @@ expect {
 # expects pin the predicate, not its use; these are the only guard on the lenses
 # themselves using it instead of `avg_hr > 0.0`.
 expect {
-	hr_row = |hr| { name: "X", date: "2025-01-01", sport: "Ride", distance_m: 12000.0, moving_time: 3600, np_w: 200.0, avg_hr: hr, avg_hr_scored: hr, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	hr_row = |hr| { name: "X", date: "2025-01-01", sport: "Ride", distance_m: 12000.0, moving_time: 3600, np_w: 200.0, avg_hr: hr, avg_hr_scored: hr, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	Progress.lens_score(Ef, hr_row(150.0)).is_ok()
 		and Progress.lens_score(Ef, hr_row(18.0)).is_err()
 		and Progress.lens_score(SpeedHr, hr_row(150.0)).is_ok()
@@ -351,7 +351,7 @@ expect {
 # a fine stream must SCORE from the stream (200/147.7); stored fine with an
 # impossible stream must REFUSE, not fall back to the summary.
 expect {
-	split = |stored, stream| { name: "X", date: "2025-01-01", sport: "Ride", distance_m: 12000.0, moving_time: 3600, np_w: 200.0, avg_hr: stored, avg_hr_scored: stream, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	split = |stored, stream| { name: "X", date: "2025-01-01", sport: "Ride", distance_m: 12000.0, moving_time: 3600, np_w: 200.0, avg_hr: stored, avg_hr_scored: stream, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	scored = match Progress.lens_score(Ef, split(86.4, 147.7)) {
 		Ok(v) => v
 		Err(_) => 0.0
@@ -364,7 +364,7 @@ expect {
 
 # EF = NP/HR; RPE is lower-is-better
 expect {
-	r = { name: "X", date: "d", sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: 300.0, avg_hr: 150.0, avg_hr_scored: 150.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	r = { name: "X", date: "d", sport: "Ride", distance_m: 0.0, moving_time: 3600, np_w: 300.0, avg_hr: 150.0, avg_hr_scored: 150.0, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	(Progress.lens_score(Ef, r).ok_or(0.0) - 2.0).abs() < 0.001 and Progress.lens_higher_better(Ef) and !(Progress.lens_higher_better(Rpe))
 }
 
@@ -372,7 +372,7 @@ expect Progress.is_auto_name("Morning Ride") and Progress.is_auto_name("Lunch Gr
 
 # group_progress: adjacent same-name rows fold into one group per workout
 expect {
-	pr = |name, date, dist| { name, date, sport: "Ride", distance_m: dist, moving_time: 3600, np_w: 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	pr = |name, date, dist| { name, date, sport: "Ride", distance_m: dist, moving_time: 3600, np_w: 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	gs = Progress.group_progress([pr("A", "2025-01-01", 0.0), pr("A", "2025-02-01", 0.0), pr("B", "2025-03-01", 0.0)])
 	List.len(gs) == 2 and List.first(gs).map_ok(|g| List.len(g.rows) == 2).ok_or(False)
 }
@@ -387,7 +387,7 @@ expect {
 # this workout" falsehood. `total` differs from `List.len(rows)` on both truncating
 # kinds, which is the whole point of carrying it.
 expect {
-	pr = |name, date, dist| { name, date, sport: "Ride", distance_m: dist, moving_time: 3600, np_w: 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
+	pr = |name, date, dist| { name, date, sport: "Ride", distance_m: dist, moving_time: 3600, np_w: 100.0, avg_hr: 100.0, avg_hr_scored: 100.0, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: False, id: 0 }
 	exact = Progress.anchor_filter({ name: "Class X", rows: [pr("Class X", "2025-01-01", 0.0)] }, "2025-01-01")
 	gated = Progress.anchor_filter({ name: "Morning Ride", rows: [pr("Morning Ride", "2025-01-01", 20000.0), pr("Morning Ride", "2025-02-01", 21000.0), pr("Morning Ride", "2025-03-01", 40000.0)] }, "2025-01-01")
 	lone = Progress.anchor_filter({ name: "Morning Ride", rows: [pr("Morning Ride", "2025-01-01", 0.0), pr("Morning Ride", "2025-02-01", 21000.0)] }, "2025-01-01")

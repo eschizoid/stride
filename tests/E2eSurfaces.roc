@@ -215,7 +215,7 @@ E2eSurfaces :: [].{
 		# one session's load line names its unit by the rung that scored it: a
 		# power ride scores in TSS
 		act101 = stride_human!(ctx.bin, ctx.home, ["activity", "101"])
-		tss101 = strjq!(ctx, ["activity", "101"], ".data.tss | round")
+		tss101 = strjq!(ctx, ["activity", "101"], ".data.load | round")
 		check!("a power ride's load line says TSS", strjq!(ctx, ["activity", "101"], ".data.load_model") == "power_stream" and Str.contains(act101, "load   ${tss101} TSS"))?
 		check!("human summary banner", Str.contains(stride_human!(ctx.bin, ctx.home, ["summary"]), "stride report"))?
 		# `plan` is the priciest read in the suite, so every HUMAN-mode assertion here shares
@@ -304,7 +304,7 @@ E2eSurfaces :: [].{
 		check!("review's sport rows include a swim family row", rv!("[.data.sports[] | select(.family == \"Swim\")] | length") == "1")?
 		lifts = strjq!(ctx, ["activities", "1000", "strength"], "[.data[] | select(.date >= \"${mon}\" and .date <= \"${sun}\")] | length")
 		check!("review's strength count is the strength family's activities in the week (${lifts})", rv!(".data.strength.sessions | tostring") == lifts)?
-		load_sum = strjq!(ctx, ["load", "60"], "[.data[] | select(.day >= \"${mon}\" and .day <= \"${sun}\") | .tss] | add // 0")
+		load_sum = strjq!(ctx, ["load", "60"], "[.data[] | select(.day >= \"${mon}\" and .day <= \"${sun}\") | .load] | add // 0")
 		check!("review's actual load is daily_load's over the same days (load says ${load_sum})", (sfloat(rv!(".data.load.actual_total")) - sfloat(load_sum)).abs() < 0.01)?
 		check!("review's planned total is the sum of its priced sessions", rv!("(.data.load.planned_total - ([.data.sessions[].planned_load] | add)) | fabs < 0.01") == "true")?
 		check!("a day holding 5+ hard minutes is a hard day", rv!(".data.intensity.hard_days | index(\"${mon}\") != null") == "true")?
@@ -343,7 +343,7 @@ E2eSurfaces :: [].{
 		check!("an empty database's stats is the first-run sentence, not two empty tables", human!(["stats"]) == first_run)?
 		check!("...and so is its activities list", human!(["activities"]) == first_run)?
 		check!("...a sport-filtered list names no empty sport list", human!(["activities", "5", "Run"]) == first_run)?
-		check!("...a top board", human!(["top", "tss"]) == first_run)?
+		check!("...a top board", human!(["top", "load"]) == first_run)?
 		check!("...the load series", human!(["load"]) == first_run)?
 		check!("...this week", human!(["week"]) == first_run)?
 		check!("...and the whole plan log", human!(["week", "all"]) == first_run)?
@@ -373,7 +373,7 @@ E2eSurfaces :: [].{
 		_ = sql!("${probe}/.stride/db.sqlite", "INSERT INTO planned_sessions (id,created_at,target_date,session_type,detail,rationale,status,skipped_reason,target_literal) VALUES (9912,'2099-01-01','2099-01-01','endurance','probe ride','r','open','',NULL);")
 		check!("`week all` with a plan and no activity names setup in its empty this week", Str.contains(human!(["week", "all"]), "── this week ──\nnothing planned or recorded — `stride week add` plans a session, and `stride setup` syncs the activities that list here"))?
 		_ = sql!("${probe}/.stride/db.sqlite", "DELETE FROM planned_sessions WHERE id = 9912;")
-		check!("the JSON of the empty reports keeps its shape: empty lists stay empty lists", Str.trim(sh!("for c in 'stats' 'activities' 'top tss' 'load' 'week' 'week all'; do HOME='${probe}' STRIDE_FORMAT=json '${ctx.bin}' $c | jq -c '.data'; done | tr '\\n' ' '")) == "{\"all_time\":[],\"ytd\":[],\"ytd_year\":${Str.trim(sh!("TZ='${ctx.tz}' date +%Y"))}} [] [] [] [] []")?
+		check!("the JSON of the empty reports keeps its shape: empty lists stay empty lists", Str.trim(sh!("for c in 'stats' 'activities' 'top load' 'load' 'week' 'week all'; do HOME='${probe}' STRIDE_FORMAT=json '${ctx.bin}' $c | jq -c '.data'; done | tr '\\n' ' '")) == "{\"all_time\":[],\"ytd\":[],\"ytd_year\":${Str.trim(sh!("TZ='${ctx.tz}' date +%Y"))}} [] [] [] [] []")?
 		# one ride today, one the week before, neither claimed by a plan
 		db = "${probe}/.stride/db.sqlite"
 		last_week = Str.trim(sql!(db, "SELECT date('${ctx.today}', '-7 days');"))

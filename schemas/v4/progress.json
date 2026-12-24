@@ -69,7 +69,7 @@
                 "rpe",
                 "score",
                 "sport",
-                "tss"
+                "load"
               ],
               "additionalKeys": false,
               "properties": {
@@ -110,7 +110,7 @@
                 "sport": {
                   "type": "string"
                 },
-                "tss": {
+                "load": {
                   "type": "number"
                 }
               }

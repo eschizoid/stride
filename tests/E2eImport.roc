@@ -409,8 +409,8 @@ E2eImport :: [].{
 		check!("compare window 7d", Str.contains(cmp_raw, "\"window_label\":\"7d\""))?
 		check!("compare current has >=1 session", sfloat(strjq!(ctx, ["compare", "week"], ".data.current.sessions")) >= 1.0)?
 		check!("compare exposes a prior window", is_nonempty(strjq!(ctx, ["compare", "week"], ".data.prior.sessions")))?
-		check!("compare current carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.current | [has(\"tss\"),has(\"sessions\"),has(\"hard_min\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
-		check!("compare prior carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.prior | [has(\"tss\"),has(\"sessions\"),has(\"hard_min\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
+		check!("compare current carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.current | [has(\"load\"),has(\"sessions\"),has(\"hard_min\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
+		check!("compare prior carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.prior | [has(\"load\"),has(\"sessions\"),has(\"hard_min\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
 		check!("compare rejects unknown period", Str.contains(stride!(ctx.bin, ctx.home, ["compare", "year"]), "bad_period"))?
 		# polarization_known derives from the window's intensity seconds (the
 		# activity_intensity view's split, from zone seconds or the power/pace

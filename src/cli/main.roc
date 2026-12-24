@@ -132,7 +132,7 @@ help_text =
 	\\    season                      training blocks, monthly load, polarization, FTP
 	\\    strength                    per-exercise top-set progression + monthly
 	\\                                tonnage, each with its coverage stated
-	\\    top <metric> [n] [sport]    best sessions by a metric — hr, tss, power,
+	\\    top <metric> [n] [sport]    best sessions by a metric — hr, load, power,
 	\\                                intensity, distance, time or output
 	\\
 	\\WHAT HAPPENED?

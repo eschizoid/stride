@@ -26,7 +26,7 @@
           "sport",
           "name",
           "moving_time",
-          "tss",
+          "load",
           "load_model",
           "intensity",
           "intensity_known",
@@ -62,7 +62,7 @@
           "moving_time": {
             "type": "integer"
           },
-          "tss": {
+          "load": {
             "type": "number"
           },
           "load_model": {

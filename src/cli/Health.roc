@@ -1895,7 +1895,7 @@ expect {
 
 # ── efficiency: the earlier half of the window against the later ───────
 steady : I64, Str, F64 -> Health.Steady
-steady = |day, sport, np| { day, row: { name: "X", date: Dates.days_to_date_str(day), sport, distance_m: 0.0, moving_time: 3600, np_w: np, avg_hr: 130.0, avg_hr_scored: 130.0, rpe: 0.0, output_kj: 0.0, tss: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: Bool.False, id: 0 }, place: "", work: { per_beat: 0.0, known: Bool.False } }
+steady = |day, sport, np| { day, row: { name: "X", date: Dates.days_to_date_str(day), sport, distance_m: 0.0, moving_time: 3600, np_w: np, avg_hr: 130.0, avg_hr_scored: 130.0, rpe: 0.0, output_kj: 0.0, load: 0.0, np_source: "power_stream", decoupling_pct: 0.0, decoupling_known: Bool.False, id: 0 }, place: "", work: { per_beat: 0.0, known: Bool.False } }
 
 expect {
 	today = 20000

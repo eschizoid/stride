@@ -20,7 +20,7 @@
       "power_known",
       "rankable",
       "sport",
-      "tss"
+      "load"
     ],
     "additionalKeys": false,
     "properties": {
@@ -71,7 +71,7 @@
       "sport": {
         "type": "string"
       },
-      "tss": {
+      "load": {
         "type": "number"
       }
     }

@@ -243,7 +243,7 @@ E2eSync :: [].{
 		# 501's mock streams are a constant 200W. FTP is DERIVED, not configured: best 20-min
 		# power 200 x 0.95 = 190, so NP 200 @ derived FTP 190 => IF 1.053, TSS ~110.8 for the hour.
 		# Pin the exact value (not just >0) so the whole stream->best20->deriveFTP->NP->TSS path is checked.
-		check_near!("501 power streams score ~110.8 TSS (NP200 @ derived FTP190)", sfloat(sync_strjq!(bin, home, base, ["activity", "501"], ".data.tss")), 110.8, 1.0)?
+		check_near!("501 power streams score ~110.8 TSS (NP200 @ derived FTP190)", sfloat(sync_strjq!(bin, home, base, ["activity", "501"], ".data.load")), 110.8, 1.0)?
 		# a third ride two days after 501, ridden at more power and a Z2 heart rate, is
 		# judged not hard (no second above the Z3 ceiling); with 501's hard best in its
 		# window, the window's highest best still sets the FTP, so it scores against
@@ -424,7 +424,7 @@ E2eSync :: [].{
 		check!("...along with its stream_retries row", Str.trim(sql!(db, "SELECT count(*) FROM stream_retries WHERE activity_id=777;")) == "0")?
 		check!("...along with its strength description, log and sets", Str.trim(sql!(db, "SELECT (SELECT count(*) FROM strength_notes WHERE activity_id=777) + (SELECT count(*) FROM strength_logs WHERE activity_id=777) + (SELECT count(*) FROM strength_sets WHERE activity_id=777);")) == "0")?
 
-		check_near!("501's metrics are restored after the drain block", sfloat(sync_strjq!(bin, home, base, ["activity", "501"], ".data.tss")), 110.8, 1.0)?
+		check_near!("501's metrics are restored after the drain block", sfloat(sync_strjq!(bin, home, base, ["activity", "501"], ".data.load")), 110.8, 1.0)?
 		# the mate leaves here: the drain scenarios below count fetches by id
 		_ = sql!(db, "DELETE FROM activities WHERE id = 599; DELETE FROM activity_metrics WHERE activity_id = 599; DELETE FROM streams WHERE activity_id = 599; DELETE FROM routes WHERE activity_id = 599;")
 

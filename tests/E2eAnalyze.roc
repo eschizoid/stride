@@ -336,7 +336,7 @@ E2eAnalyze :: [].{
 		# SEPARATE — both true here (101 has power AND ftp by this point), both false
 		# on the HR-only row.
 		check!("hr row: intensity absent too", strjq!(ctx, ["activity", "102"], "(.data.intensity_known == false) and (.data.power_known == false)") == "true")?
-		check!("top rows carry the trio", strjq!(ctx, ["top", "tss", "3"], "[.data[] | has(\"power_known\") and has(\"intensity_known\") and has(\"hr_known\")] | all") == "true")?
+		check!("top rows carry the trio", strjq!(ctx, ["top", "load", "3"], "[.data[] | has(\"power_known\") and has(\"intensity_known\") and has(\"hr_known\")] | all") == "true")?
 		# ...and `top hr` no longer ranks on presence alone. `WHERE ${col} > 0` is a presence
 		# test, and `stride top hr 700` on the real database returned the same three readings
 		# that `progress` and `activity` refuse — ordered so a
@@ -362,7 +362,7 @@ E2eAnalyze :: [].{
 		# It needs a bound the fixture can actually violate: with `tss BETWEEN 35 AND 220`
 		# and the three tss rows here at 110.8, 80.0 and 55.0 — all inside it — the suite
 		# stays green and the label looks confirmed.
-		check!("...and a metric without a bound says nothing", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["top", "tss", "5"]), "of this ranking's")))?
+		check!("...and a metric without a bound says nothing", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["top", "load", "5"]), "of this ranking's")))?
 		# ...and the count tracks a SPORT FILTER. This is the only check on
 		# `${sport_where}` in the count query; without it `stride top hr 700 rowing`
 		# prints its table and then dies with "unknown parameter: :sp0" at exit 1.
@@ -1118,7 +1118,7 @@ E2eAnalyze :: [].{
 		# the remaining query payloads (the coach reads all of these). Each
 		# runs the real command against the fixture db.
 		check!("activities conforms", validate!("activities 30", "activities") == "")?
-		check!("top conforms", validate!("top tss 20", "top") == "")?
+		check!("top conforms", validate!("top load 20", "top") == "")?
 		check!("load conforms", validate!("load 90", "load") == "")?
 		check!("stats conforms", validate!("stats", "stats") == "")?
 		check!("doctor conforms", validate!("doctor", "doctor") == "")?
@@ -1515,7 +1515,7 @@ E2eAnalyze :: [].{
 		# durations are the minimum that reaches the table branch.
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,avg_hr) VALUES (9005,'Width Probe','Run','${ctx.today}T07:00:00Z',1800,8000,10,150);")
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed) VALUES (9005,40.0,190.0,1800,1,4.6667,4.1667,4.0);")
-		wide = Str.trim(sh!("for c in season activities plan week 'week all' compare progress load stats zones 'power-curve' 'pace-curve 90 Run' 'top tss'; do HOME='${ctx.home}' '${ctx.bin}' $c 2>/dev/null; done | grep -E '[│╭├╰]' | while IFS= read -r l; do printf '%s' \"$l\" | LC_ALL=en_US.UTF-8 wc -m; done | tr -d ' ' | awk '$1 > 100' | sort -rn | head -1"))
+		wide = Str.trim(sh!("for c in season activities plan week 'week all' compare progress load stats zones 'power-curve' 'pace-curve 90 Run' 'top load'; do HOME='${ctx.home}' '${ctx.bin}' $c 2>/dev/null; done | grep -E '[│╭├╰]' | while IFS= read -r l; do printf '%s' \"$l\" | LC_ALL=en_US.UTF-8 wc -m; done | tr -d ' ' | awk '$1 > 100' | sort -rn | head -1"))
 		check!("no human table exceeds the 100-column budget", wide == "")?
 		# ...and that leg is LIVE. A screen that renders no table trivially fits the budget, so
 		# without this the entry above would pass on an empty refusal exactly as it would on a
@@ -2457,7 +2457,7 @@ E2eAnalyze :: [].{
 		# invocation, several assertions about the same output
 		check!("...and omits the week-ago clause when the trend is unknown", !(Str.contains(summary_verdict, "week ago")))?
 		# power ride NP 200 @ derived FTP 190 => TSS ~110.8; its 21-min companion ~40; HR row ~55 => ~206
-		check_near!("28d tss ~206 (111 + 40 power, 55 hr)", sfloat(strjq!(ctx, ["summary"], ".data.last_28d.tss")), 205.8, 1.0)?
+		check_near!("28d tss ~206 (111 + 40 power, 55 hr)", sfloat(strjq!(ctx, ["summary"], ".data.last_28d.load")), 205.8, 1.0)?
 		mp = sfloat(strjq!(ctx, ["summary"], ".data.last_28d.measured_pct"))
 		check!("measured_pct ~73 (68..78)", mp >= 68.0 and mp <= 78.0)?
 		# FTP is derived now (the config-FTP `stale` flag was removed )
@@ -2563,7 +2563,7 @@ E2eAnalyze :: [].{
 		week = strjq!(ctx, ["review", "2017-04-05"], "\"\\(.data.load.imputed_sessions)/\\(.data.load.imputed_load | round)/\\(.data.sports[0].imputed_sessions)\"")
 		review = stride_human!(ctx.bin, ctx.home, ["review", "2017-04-05"])
 		check!("...and review counts it in the week's load and its sport, says the week's load is all estimate and names the css test (${week})", week == "1/20/1" and Str.contains(review, "actual 20, 20 of it estimated") and Str.contains(review, "20 of the week's 20 load (100%) on 1 session") and Str.contains(review, "unlinked, 20 load, estimated") and Str.contains(review, "`stride test <id> css`"))?
-		day = strjq!(ctx, ["load", "5000"], "[.data[] | select(.day == \"2017-04-05\") | \"\\(.imputed_sessions)/\\(.imputed_tss | round)\"] | join(\"\")")
+		day = strjq!(ctx, ["load", "5000"], "[.data[] | select(.day == \"2017-04-05\") | \"\\(.imputed_sessions)/\\(.imputed_load | round)\"] | join(\"\")")
 		check!("...and load counts it on its day (${day})", day == "1/20")?
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id BETWEEN 6941 AND 6946; DELETE FROM activity_metrics WHERE activity_id BETWEEN 6941 AND 6946;")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])

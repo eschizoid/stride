@@ -231,7 +231,7 @@ ReportSeason :: [].{
 						# inside an absence belongs to a month and to no block, and
 						# one dated before any daily_load row belongs to neither.
 						sessions: List.fold(inside, 0, |acc, r| acc + r.n),
-						slope_tss_per_week: b.slope,
+						slope_load_per_week: b.slope,
 						trend_r2: b.r2,
 						trend_known: b.trend_known,
 						# the fitted line's own endpoints: a slope plus a low r2

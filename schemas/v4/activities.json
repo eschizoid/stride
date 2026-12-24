@@ -22,7 +22,7 @@
       "rankable",
       "relative_effort",
       "sport",
-      "tss",
+      "load",
       "z1_s",
       "z2_s",
       "z3_s",
@@ -114,7 +114,7 @@
       "sport": {
         "type": "string"
       },
-      "tss": {
+      "load": {
         "type": "number"
       },
       "z1_s": {

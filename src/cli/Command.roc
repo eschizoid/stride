@@ -639,7 +639,7 @@ Command := [
 		## the metric set is CLOSED, so it is spelled out. A caller reading only this
 		## payload cannot guess it, and it is the one required argument here whose
 		## wrong value costs a round trip (`bad_metric`).
-		errs(reads("top", [req("<hr|tss|power|intensity|distance|time|output>"), opt_ex("<limit>", "5"), opt_ex("<sport>", "Ride")], "top.json"), ["bad_count", "bad_metric"]),
+		errs(reads("top", [req("<hr|load|power|intensity|distance|time|output>"), opt_ex("<limit>", "5"), opt_ex("<sport>", "Ride")], "top.json"), ["bad_count", "bad_metric"]),
 
 		## DAYS of lookback, not a row count — `power-curve` returns a fixed set of
 		## points regardless, so `<n>` beside `activities`' `<n>` left two identical
@@ -930,17 +930,17 @@ expect
 		_ => False
 	}
 expect
-	match Command.parse(["top", "tss"]) {
-		Ok(Top("tss", 10, "")) => True
+	match Command.parse(["top", "load"]) {
+		Ok(Top("load", 10, "")) => True
 		_ => False
 	}
 expect
-	match Command.parse(["top", "tss", "5"]) {
-		Ok(Top("tss", 5, "")) => True
+	match Command.parse(["top", "load", "5"]) {
+		Ok(Top("load", 5, "")) => True
 		_ => False
 	}
 expect
-	match Command.parse(["top", "tss", "x"]) {
+	match Command.parse(["top", "load", "x"]) {
 		Err(BadCount("x")) => True
 		_ => False
 	}
@@ -1213,7 +1213,7 @@ expect Command.example_of("all") == "all"
 expect Command.example_of("--all") == "--all"
 # an alternation names its own valid values; take the FIRST. Taking the last is a different
 # but still-valid metric for `top`, which is exactly why no invocation-based check catches it.
-expect Command.example_of("<hr|tss|power|intensity|distance|time|output>") == "hr"
+expect Command.example_of("<hr|load|power|intensity|distance|time|output>") == "hr"
 expect Command.example_of("<week|month>") == "week"
 expect Command.example_of("<asc|desc>") == "asc"
 # ...unless the first alternative is a METAVARIABLE, in which case the alternation does not

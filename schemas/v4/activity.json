@@ -39,7 +39,7 @@
     "splits",
     "sport",
     "streams_unreadable",
-    "tss",
+    "load",
     "w_prime_balance",
     "z1_s",
     "z2_s",
@@ -70,7 +70,7 @@
     "distance_m": {
       "type": "number"
     },
-    "tss": {
+    "load": {
       "type": "number"
     },
     "load_model": {

@@ -1,6 +1,6 @@
 {
   "title": "load",
-  "description": "Payload of `stride load`: the daily series, chronological. `tss`/`ctl`/`atl`/`tsb` are the combined series every sport feeds, and the only source of form. `families` splits fitness and fatigue by sport family (activities.sport_family: Ride, Run, Rowing, Swim, WeightTraining, ... or the sport_type itself for a sport in no family): the same CTL/ATL recurrence over that family's own scored load, walked over its whole history, so a day's values are the same whatever window was asked for. A family is listed only when it has scored load somewhere in the returned window, and only from its first loaded day on, so a family is ABSENT rather than a zero series that reads as detraining. The families last trained before the window are summed in each day's `earlier_sports`, so on every day the families' `ctl` and `earlier_sports.ctl` sum to the combined `ctl`, and their `atl` and `earlier_sports.atl` to the combined `atl`. Neither carries a `tsb`: a family's fitness less its fatigue is only its share of the combined form, not a readiness for the sport (ADR 0030).",
+  "description": "Payload of `stride load`: the daily series, chronological. `load`/`ctl`/`atl`/`tsb` are the combined series every sport feeds, and the only source of form. `families` splits fitness and fatigue by sport family (activities.sport_family: Ride, Run, Rowing, Swim, WeightTraining, ... or the sport_type itself for a sport in no family): the same CTL/ATL recurrence over that family's own scored load, walked over its whole history, so a day's values are the same whatever window was asked for. A family is listed only when it has scored load somewhere in the returned window, and only from its first loaded day on, so a family is ABSENT rather than a zero series that reads as detraining. The families last trained before the window are summed in each day's `earlier_sports`, so on every day the families' `ctl` and `earlier_sports.ctl` sum to the combined `ctl`, and their `atl` and `earlier_sports.atl` to the combined `atl`. Neither carries a `tsb`: a family's fitness less its fatigue is only its share of the combined form, not a readiness for the sport (ADR 0030).",
   "type": "array",
   "items": {
     "type": "object",
@@ -9,14 +9,14 @@
       "ctl",
       "day",
       "tsb",
-      "tss",
+      "load",
       "families",
       "earlier_sports",
       "sessions",
       "unscored_sessions",
       "fitness_start",
       "imputed_sessions",
-      "imputed_tss"
+      "imputed_load"
     ],
     "additionalKeys": false,
     "properties": {
@@ -33,7 +33,7 @@
         "type": "number",
         "description": "The day's fitness minus its fatigue, after that day's training (ADR 0030)."
       },
-      "tss": {
+      "load": {
         "type": "number"
       },
       "families": {
@@ -42,7 +42,7 @@
           "type": "object",
           "required": [
             "family",
-            "tss",
+            "load",
             "ctl",
             "atl"
           ],
@@ -51,7 +51,7 @@
             "family": {
               "type": "string"
             },
-            "tss": {
+            "load": {
               "type": "number",
               "description": "the load this family added that day"
             },
@@ -92,7 +92,7 @@
       },
       "unscored_sessions": {
         "type": "integer",
-        "description": "The day's sessions that carry no load (no metrics row, or load_model none); tss sums the others, so a day whose sessions are all unscored has tss 0 and unscored_sessions above 0."
+        "description": "The day's sessions that carry no load (no metrics row, or load_model none); load sums the others, so a day whose sessions are all unscored has load 0 and unscored_sessions above 0."
       },
       "fitness_start": {
         "type": "string",
@@ -105,11 +105,11 @@
       },
       "imputed_sessions": {
         "type": "integer",
-        "description": "The day's sessions the fill scored (load_model imputed) at the athlete's median load per hour for the sport, with no power, heart rate, rating or relative effort of their own, an estimate; tss includes their load."
+        "description": "The day's sessions the fill scored (load_model imputed) at the athlete's median load per hour for the sport, with no power, heart rate, rating or relative effort of their own, an estimate; load includes theirs."
       },
-      "imputed_tss": {
+      "imputed_load": {
         "type": "number",
-        "description": "The part of tss the imputed sessions carry, an estimate rather than a reading."
+        "description": "The part of load the imputed sessions carry, an estimate rather than a reading."
       }
     }
   }

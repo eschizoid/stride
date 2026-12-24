@@ -73,9 +73,9 @@ E2eReports :: [].{
 	b_activities! = |ctx| {
 		check!("3 activities (the power ride, its companion, the HR row)", strjq!(ctx, ["activities"], ".data | length") == "3")?
 		# NP 200 @ derived FTP 190 (config-FTP removed ): TSS ~110.8, IF ~1.05
-		check_near!("101 tss ~111 (NP200 @ derived FTP 190)", sfloat(strjq!(ctx, ["activities"], ".data[] | select(.id==101) | .tss")), 110.8, 1.0)?
+		check_near!("101 tss ~111 (NP200 @ derived FTP 190)", sfloat(strjq!(ctx, ["activities"], ".data[] | select(.id==101) | .load")), 110.8, 1.0)?
 		check_near!("101 intensity ~1.05 (200/190)", sfloat(strjq!(ctx, ["activities"], ".data[] | select(.id==101) | .intensity")), 1.053, 0.02)?
-		check_near!("102 hrTSS ~55", sfloat(strjq!(ctx, ["activities"], ".data[] | select(.id==102) | .tss")), 55.0, 1.0)?
+		check_near!("102 hrTSS ~55", sfloat(strjq!(ctx, ["activities"], ".data[] | select(.id==102) | .load")), 55.0, 1.0)?
 		check!("sport filter returns 1", strjq!(ctx, ["activities", "10", "rowing"], ".data | length") == "1")?
 		check!("sport filter is 102", strjq!(ctx, ["activities", "10", "rowing"], ".data[0].id") == "102")?
 		Ok({})
@@ -84,11 +84,11 @@ E2eReports :: [].{
 	# ── top: ranked best-sessions view ───────────────────────────────────
 	b_top! : Ctx => Try({}, _)
 	b_top! = |ctx| {
-		check!("top tss ranks power ride first", strjq!(ctx, ["top", "tss"], ".data[0].id") == "101")?
+		check!("top load ranks power ride first", strjq!(ctx, ["top", "load"], ".data[0].id") == "101")?
 		check!("top hr only the HR activity (len 1)", strjq!(ctx, ["top", "hr"], ".data | length") == "1")?
 		check!("top hr is 102", strjq!(ctx, ["top", "hr"], ".data[0].id") == "102")?
-		check!("top sport filter len 1", strjq!(ctx, ["top", "tss", "5", "rowing"], ".data | length") == "1")?
-		check!("top sport filter is 102", strjq!(ctx, ["top", "tss", "5", "rowing"], ".data[0].id") == "102")?
+		check!("top sport filter len 1", strjq!(ctx, ["top", "load", "5", "rowing"], ".data | length") == "1")?
+		check!("top sport filter is 102", strjq!(ctx, ["top", "load", "5", "rowing"], ".data[0].id") == "102")?
 		check!("top output ranks 101", strjq!(ctx, ["top", "output"], ".data[0].id") == "101")?
 		check_near!("top output kJ ~720", sfloat(strjq!(ctx, ["top", "output"], ".data[0].output_kj")), 720.0, 1.0)?
 		check!("top rejects unknown metric", Str.contains(stride!(ctx.bin, ctx.home, ["top", "bogus"]), "bad_metric"))?
@@ -179,7 +179,7 @@ E2eReports :: [].{
 	b_activity_detail! : Ctx => Try({}, _)
 	b_activity_detail! = |ctx| {
 		check!("activity 101 id", strjq!(ctx, ["activity", "101"], ".data.id") == "101")?
-		check_near!("activity 101 tss ~111 (NP200 @ derived FTP 190)", sfloat(strjq!(ctx, ["activity", "101"], ".data.tss")), 110.8, 1.0)?
+		check_near!("activity 101 tss ~111 (NP200 @ derived FTP 190)", sfloat(strjq!(ctx, ["activity", "101"], ".data.load")), 110.8, 1.0)?
 		check_near!("activity 101 intensity ~1.05 (200/190)", sfloat(strjq!(ctx, ["activity", "101"], ".data.intensity")), 1.053, 0.02)?
 		check!("101 w60 computed from stream = 200", strjq!(ctx, ["activity", "101"], ".data.power_bests.w60") == "200")?
 		check!("no power streams -> w60 honest 0", strjq!(ctx, ["activity", "102"], ".data.power_bests.w60") == "0")?
@@ -267,7 +267,7 @@ E2eReports :: [].{
 		_ = seed_ride!(ctx.db, "8011", "Old Ride Mate", "2024-01-05T09:00:00Z", "1300", "8000", "200", "150")
 		_ = seed_power_stream!(ctx.db, 8011, 1300, 200)
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
-		old_tss = strjq!(ctx, ["activities", "50"], "[.data[] | select(.name==\"Old Ride\")][0].tss")
+		old_tss = strjq!(ctx, ["activities", "50"], "[.data[] | select(.name==\"Old Ride\")][0].load")
 		check!("old ride scored on its era's power (${old_tss})", sfloat(old_tss) > 0.0 and Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ROUND(ftp_used) AS INTEGER) FROM activity_metrics WHERE activity_id=801;")) == "power_stream/190")?
 
 		# a much stronger ride, two years later — a genuine PR well outside the old ride's window
@@ -276,11 +276,11 @@ E2eReports :: [].{
 		_ = seed_ride!(ctx.db, "8021", "New PR Mate", "2026-01-05T09:00:00Z", "1300", "8000", "300", "150")
 		_ = seed_power_stream!(ctx.db, 8021, 1300, 300)
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
-		after_tss = strjq!(ctx, ["activities", "50"], "[.data[] | select(.name==\"Old Ride\")][0].tss")
+		after_tss = strjq!(ctx, ["activities", "50"], "[.data[] | select(.name==\"Old Ride\")][0].load")
 		check!("later PR does NOT rescore the old ride", (sfloat(old_tss) - sfloat(after_tss)).abs() < 0.01)?
 
 		# ...and the new ride is scored on its own fitness, not the old ride's
-		pr_tss = strjq!(ctx, ["activities", "50"], "[.data[] | select(.name==\"New PR\")][0].tss")
+		pr_tss = strjq!(ctx, ["activities", "50"], "[.data[] | select(.name==\"New PR\")][0].load")
 		check!("new ride scored on its own window's power, not the old era's", sfloat(pr_tss) > 0.0 and Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ROUND(ftp_used) AS INTEGER) FROM activity_metrics WHERE activity_id=802;")) == "power_stream/304")?
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (801,802,8011,8021);")
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (801,802,8011,8021);")
@@ -492,8 +492,8 @@ E2eReports :: [].{
 		check!("the filled walk's load is its day's load (${day825})", day825 == "20.00")?
 		filled825 = cols825!({})
 		check!("the fill touches no best, threshold, split, decoupling or zone column (${unfilled825} / ${filled825})", filled825 == unfilled825)?
-		ranked = Str.trim(strjq!(ctx, ["top", "tss", "1000", "walk"], "[.data[].id | select(. >= 825 and . <= 837)] | sort | map(tostring) | join(\",\")"))
-		check!("`top tss` ranks the measured walks and never a filled one (${ranked})", ranked == "831,832,833,834,835,836,837")?
+		ranked = Str.trim(strjq!(ctx, ["top", "load", "1000", "walk"], "[.data[].id | select(. >= 825 and . <= 837)] | sort | map(tostring) | join(\",\")"))
+		check!("`top load` ranks the measured walks and never a filled one (${ranked})", ranked == "831,832,833,834,835,836,837")?
 		# anything measured on the session replaces the fill: a rating scores it
 		_ = stride!(ctx.bin, ctx.home, ["rate", "826", "5"])
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
@@ -531,8 +531,8 @@ E2eReports :: [].{
 		check!("the calibrated lift's load is its day's load (${day857})", day857 == "60.00")?
 		cal857 = cols857!({})
 		check!("the calibration touches no best, threshold, split, decoupling, zone or heart-rate load column (${uncal857} / ${cal857})", cal857 == uncal857)?
-		ranked_lifts = Str.trim(strjq!(ctx, ["top", "tss", "1000", "lifting"], "[.data[].id | select(. >= 851 and . <= 857)] | map(tostring) | join(\",\")"))
-		check!("`top tss` ranks the calibrated lift by the load its heart rate read, below every rated lift (${ranked_lifts})", ranked_lifts == "854,856,853,852,851,857")?
+		ranked_lifts = Str.trim(strjq!(ctx, ["top", "load", "1000", "lifting"], "[.data[].id | select(. >= 851 and . <= 857)] | map(tostring) | join(\",\")"))
+		check!("`top load` ranks the calibrated lift by the load its heart rate read, below every rated lift (${ranked_lifts})", ranked_lifts == "854,856,853,852,851,857")?
 		# a changed rating on the later lift moves the earlier one at the next
 		# analyze: 4/3, 4/3, 5/3, 2 and 3 have the median 5/3
 		_ = stride!(ctx.bin, ctx.home, ["rate", "856", "4"])
@@ -1132,7 +1132,7 @@ E2eReports :: [].{
 		summ = human!(["summary"])
 		lift = strjq!(ectx, ["summary"], ".data.sports_28d[] | select(.sport == \"WeightTraining\") | [.unscored_sessions, .unscored_reason] | map(tostring) | join(\",\")")
 		check!("summary counts the lift unscored with its reason and the command that scores it, with no distance cell (${lift})", lift == "1,too_few_measured" and strjq!(ectx, ["summary"], ".data.last_7d.unscored_sessions | tostring") == "2" and Str.contains(summ, "    strength: 1 sessions · 0.4h · unscored\n      unscored: no power, heart rate or rating, and fewer than 5 measured strength sessions in the 90 days before it to fill its load from; a rating on Strava's save screen or `stride rate <id> <1-10>` scores it from your rating") and Str.contains(summ, "fitness by sport: cycling 0.") and Str.contains(summ, " unscored in the 28 days (sport mix below)") and conforms!("summary", "summary"))?
-		day = strjq!(ectx, ["load", "14"], ".data[] | select(.day == \"${ago!(2)}\") | [.sessions, .unscored_sessions, .tss] | map(tostring) | join(\",\")")
+		day = strjq!(ectx, ["load", "14"], ".data[] | select(.day == \"${ago!(2)}\") | [.sessions, .unscored_sessions, .load] | map(tostring) | join(\",\")")
 		check!("load counts the lift's day as a session with no load, not a rest day (${day})", day == "1,1,0" and Str.contains(human!(["load", "30"]), "unscored") and conforms!("load", "load 30"))?
 		check!("activities flags the hard minutes of a session with no heart-rate stream as absent", strjq!(ectx, ["activities"], "[.data[] | .hard_known | tostring] | join(\",\")") == "false,false,true" and Str.contains(human!(["activities"]), "│ 25m  │ -    │ -              │ -    │") and conforms!("activities", "activities"))?
 		act = human!(["activity", "9852"])
