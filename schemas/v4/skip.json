@@ -4,11 +4,11 @@
   "type": "object",
   "additionalKeys": false,
   "required": [
-    "skipped_session",
+    "session_id",
     "reason"
   ],
   "properties": {
-    "skipped_session": {
+    "session_id": {
       "type": "integer"
     },
     "reason": {
@@ -25,7 +25,7 @@
     },
     "substitute_activity_id": {
       "type": "integer",
-      "description": "The activity done in place of this session — the same key `plan.json` and `week.json` carry for the same concept. Until v3 this was spelled without `_id`, the payload being the outlier; the v2 schema recorded that retiring the second spelling belonged behind an envelope bump, and v3 was that bump."
+      "description": "The activity done in place of this session, under the key `plan.json` and `week.json` use for the same concept."
     }
   }
 }

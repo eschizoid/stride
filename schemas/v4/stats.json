@@ -14,18 +14,19 @@
       "items": {
         "type": "object",
         "required": [
-          "hours",
-          "km",
+          "distance_m",
+          "moving_time",
           "sessions",
           "sport"
         ],
         "additionalKeys": false,
         "properties": {
-          "hours": {
+          "distance_m": {
             "type": "number"
           },
-          "km": {
-            "type": "number"
+          "moving_time": {
+            "type": "integer",
+            "description": "Seconds."
           },
           "sessions": {
             "type": "integer"
@@ -41,18 +42,19 @@
       "items": {
         "type": "object",
         "required": [
-          "hours",
-          "km",
+          "distance_m",
+          "moving_time",
           "sessions",
           "sport"
         ],
         "additionalKeys": false,
         "properties": {
-          "hours": {
+          "distance_m": {
             "type": "number"
           },
-          "km": {
-            "type": "number"
+          "moving_time": {
+            "type": "integer",
+            "description": "Seconds."
           },
           "sessions": {
             "type": "integer"

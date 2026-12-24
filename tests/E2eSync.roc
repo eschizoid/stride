@@ -802,7 +802,7 @@ E2eSync :: [].{
 		check!("the strength payload conforms to its schema", Str.trim(sh!("jq '.data' '${sto}' 2>&1 | jq -r --slurpfile schema schemas/v4/strength.json -f tools/validate.jq 2>&1")) == "")?
 		# 30 lbs/side is one 30 lb dumbbell per hand, 13.6077711 kg top; 3*8*13.6078… = 326.59 kg·reps
 		check!("a per-exercise point carries the day's top set and kg-reps", stq!("[.data.exercises[] | select(.exercise == \"Dumbbell Crush Press\") | .points[0] | ((.top_kg * 1000) | round), (.kg_reps | round)] | join(\"/\")") == "13608/327")?
-		check!("a drawing month reports its tonnage with its denominators", stq!("[.data.monthly[] | select(.month == \"2026-07\") | (.kg | round), (.tonnage_known | tostring), .covered, .total] | join(\"/\")") == "871/true/1/2")?
+		check!("a drawing month reports its tonnage with its denominators", stq!("[.data.monthly[] | select(.month == \"2026-07\") | (.tonnage_kg | round), (.tonnage_known | tostring), .covered, .total] | join(\"/\")") == "871/true/1/2")?
 		check!("the session counts split the gaps into their kinds", stq!("[.data.sessions.total, .data.sessions.with_sets, .data.sessions.pasted_unparsed] | join(\"/\")") == "3/2/0")?
 		# a paste that parsed to NOTHING is a different fact from no paste, and
 		# the count sees it without an analyze: it reads notes against sets
@@ -814,7 +814,7 @@ E2eSync :: [].{
 		# a table can qualify a number where a curve cannot
 		_ = sql!(db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time) VALUES (506, 'coverage probe class', 'Workout', '2026-07-31T09:00:00Z', 2700), (507, 'coverage probe class 2', 'Workout', '2026-07-31T10:00:00Z', 2700);")
 		_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' strength >'${sto}' 2>/dev/null")
-		check!("a withheld month still appears, kg an impossible-zero behind its flag", stq!("[.data.monthly[] | select(.month == \"2026-07\") | (.kg | round), (.tonnage_known | tostring), .covered, .total] | join(\"/\")") == "0/false/1/4")?
+		check!("a withheld month still appears, kg an impossible-zero behind its flag", stq!("[.data.monthly[] | select(.month == \"2026-07\") | (.tonnage_kg | round), (.tonnage_known | tostring), .covered, .total] | join(\"/\")") == "0/false/1/4")?
 		sthuman = Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' strength 2>/dev/null"))
 		check!("the human table names the gap and both capabilities in one line", Str.contains(sthuman, "3 of 5 strength sessions have no recorded sets") and Str.contains(sthuman, "paste the set breakdown into the activity description") and Str.contains(sthuman, "`stride strength import`"))?
 		check!("...renders the withheld month as a stated refusal, with its legend", Str.contains(sthuman, "no tonnage is claimed"))?
@@ -878,11 +878,11 @@ E2eSync :: [].{
 		listed = stride!(bin, home, ["activities"])
 		check!("stride activities prints both ids exactly", Str.contains(listed, "\"id\":${ride}") and Str.contains(listed, "\"id\":${lift}"))?
 		rated = stride!(bin, home, ["rate", lift, "7"])
-		check!("stride rate takes the largest id and echoes it", Str.contains(rated, "\"rated\":${lift}"))?
+		check!("stride rate takes the largest id and echoes it", Str.contains(rated, "\"activity_id\":${lift}"))?
 		check!("...and stores the rating under it", Str.trim(sql!(db, "SELECT activity_id || ':' || CAST(rpe AS INTEGER) FROM ratings;")) == "${lift}:7")?
 		sid = Str.trim(sql!(db, "INSERT INTO planned_sessions (created_at, target_date, session_type, detail, rationale, status) VALUES ('0','2026-07-28','endurance','the big id ride','r','open'); SELECT last_insert_rowid();"))
 		completed = stride!(bin, home, ["complete", sid, ride])
-		check!("stride complete links the ride by its id", Str.contains(completed, "\"activity\":${ride}"))?
+		check!("stride complete links the ride by its id", Str.contains(completed, "\"activity_id\":${ride}"))?
 		check!("...and the session stores it", Str.trim(sql!(db, "SELECT completed_activity_id || ':' || status FROM planned_sessions WHERE id = ${sid};")) == "${ride}:done")?
 		logs = "${home}/logs.json"
 		_ = sh!("printf '%s' '{\"activity_id\":\"${lift}\",\"exercise_sets\":[{\"exercise_name\":\"Back Squat\",\"weight\":{\"value\":\"60 kg\",\"unit\":\"Volume\"},\"reps\":{\"value\":\"5\",\"unit\":\"Steps\"}}]}' > '${logs}'")

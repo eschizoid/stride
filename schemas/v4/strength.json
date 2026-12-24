@@ -106,12 +106,12 @@
     },
     "monthly": {
       "type": "array",
-      "description": "Every strength month from strength_coverage, INCLUDING the months the career spine refuses — a table can qualify a number where a curve cannot. `tonnage_known` is the both-possible flag (ADR 0009): false means the month sits under the coverage bar and no tonnage is claimed for it (kg is 0 there, an impossible-zero behind the flag), true means kg is the month's summed lifted mass. covered/total is the denominator that keeps a coverage shift from reading as a training trend.",
+      "description": "Every strength month from strength_coverage, INCLUDING the months the career spine refuses — a table can qualify a number where a curve cannot. `tonnage_known` is the both-possible flag (ADR 0009): false means the month sits under the coverage bar and no tonnage is claimed for it (tonnage_kg is 0 there, an impossible-zero behind the flag), true means tonnage_kg is the month's summed lifted mass. covered/total is the denominator that keeps a coverage shift from reading as a training trend.",
       "items": {
         "type": "object",
         "required": [
           "month",
-          "kg",
+          "tonnage_kg",
           "tonnage_known",
           "covered",
           "total"
@@ -121,7 +121,7 @@
           "month": {
             "type": "string"
           },
-          "kg": {
+          "tonnage_kg": {
             "type": "number"
           },
           "tonnage_known": {

@@ -383,8 +383,8 @@ E2eImport :: [].{
 		# of this same command is narrowed the same way.
 		check!("an exponent RPE is refused", Str.contains(stride!(ctx.bin, ctx.home, ["rate", "301", "1e1"]), "bad_rpe"))?
 		check!("an exponent activity id is refused by rate", Str.contains(stride!(ctx.bin, ctx.home, ["rate", "3e2", "5"]), "bad_id"))?
-		check!("...and a fractional RPE still works", Str.contains(stride!(ctx.bin, ctx.home, ["rate", "301", "7.5"]), "\"rated\":301"))?
-		check!("rate confirms", Str.contains(stride!(ctx.bin, ctx.home, ["rate", "301", "7"]), "\"rated\":301"))?
+		check!("...and a fractional RPE still works", Str.contains(stride!(ctx.bin, ctx.home, ["rate", "301", "7.5"]), "\"activity_id\":301"))?
+		check!("rate confirms", Str.contains(stride!(ctx.bin, ctx.home, ["rate", "301", "7"]), "\"activity_id\":301"))?
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("45min @ RPE 7 => session_rpe 52.5", Str.trim(sql!(ctx.db, "SELECT load_model || '|' || ROUND(tss, 1) FROM activity_metrics WHERE activity_id=301;")) == "session_rpe|52.5")?
 		# a rated session's score is session-RPE load, not TSS, and its line says so
@@ -409,8 +409,8 @@ E2eImport :: [].{
 		check!("compare window 7d", Str.contains(cmp_raw, "\"window_label\":\"7d\""))?
 		check!("compare current has >=1 session", sfloat(strjq!(ctx, ["compare", "week"], ".data.current.sessions")) >= 1.0)?
 		check!("compare exposes a prior window", is_nonempty(strjq!(ctx, ["compare", "week"], ".data.prior.sessions")))?
-		check!("compare current carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.current | [has(\"load\"),has(\"sessions\"),has(\"hard_min\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
-		check!("compare prior carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.prior | [has(\"load\"),has(\"sessions\"),has(\"hard_min\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
+		check!("compare current carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.current | [has(\"load\"),has(\"sessions\"),has(\"hard_s\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
+		check!("compare prior carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.prior | [has(\"load\"),has(\"sessions\"),has(\"hard_s\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
 		check!("compare rejects unknown period", Str.contains(stride!(ctx.bin, ctx.home, ["compare", "year"]), "bad_period"))?
 		# polarization_known derives from the window's intensity seconds (the
 		# activity_intensity view's split, from zone seconds or the power/pace

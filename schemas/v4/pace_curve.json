@@ -57,7 +57,8 @@
             "type": "integer"
           },
           "speed": {
-            "type": "number"
+            "type": "number",
+            "description": "Metres per second."
           },
           "span_s": {
             "type": "integer",
@@ -135,10 +136,12 @@
             "type": "integer"
           },
           "fresh_speed": {
-            "type": "number"
+            "type": "number",
+            "description": "Metres per second."
           },
           "after_speed": {
-            "type": "number"
+            "type": "number",
+            "description": "Metres per second."
           },
           "ratio": {
             "type": "number"

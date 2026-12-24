@@ -142,10 +142,10 @@ E2eReports :: [].{
 		)?
 		check!("load nonzero fitness", sfloat(strjq!(ctx, ["load"], ".data[-1].ctl")) > 0.0)?
 		check!("Ride 2 sessions (the power ride and its companion)", strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Ride\") | .sessions") == "2")?
-		check_near!("Ride ~1.36h (an hour plus the 21-min companion)", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Ride\") | .hours")), 1.361, 0.01)?
-		check_near!("Ride ~40km (30 plus the companion's 10)", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Ride\") | .km")), 40.0, 0.1)?
+		check_near!("Ride ~1.36h (an hour plus the 21-min companion)", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Ride\") | .moving_time / 3600")), 1.361, 0.01)?
+		check_near!("Ride ~40km (30 plus the companion's 10)", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Ride\") | .distance_m / 1000")), 40.0, 0.1)?
 		check!("Rowing 1 session", strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Rowing\") | .sessions") == "1")?
-		check_near!("Rowing ~9km", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Rowing\") | .km")), 9.0, 0.1)?
+		check_near!("Rowing ~9km", sfloat(strjq!(ctx, ["stats"], ".data.all_time[] | select(.sport==\"Rowing\") | .distance_m / 1000")), 9.0, 0.1)?
 		# One stored day read by both surfaces: the window's board reads this row
 		# as Board's expect headed `the stored day the engine's e2e fixture writes`
 		# does, and `load` and `summary` must print the same text for it - fitness,
@@ -873,7 +873,7 @@ E2eReports :: [].{
 		_ = gate_session!(cmp.db, 9822, "Ride", ago!("18"), 200, 0, 165)
 		_ = gate_session!(cmp.db, 9823, "Ride", ago!("3"), 200, 0, 0)
 		_ = stride!(ctx.bin, cmp.home, ["analyze"])
-		week = strjq!({ ..ctx, home: cmp.home, db: cmp.db }, ["compare", "week"], ".data.current | [.sessions, .polarization_known, .hard_min, .easy_pct] | map(tostring) | join(\"/\")")
+		week = strjq!({ ..ctx, home: cmp.home, db: cmp.db }, ["compare", "week"], ".data.current | [.sessions, .polarization_known, (if .hard_s <= 0 then 0 else ((.hard_s + 30) / 60 | floor) end), .easy_pct] | map(tostring) | join(\"/\")")
 		check!("compare counts a strapless ride's power split in its week (${week})", week == "1/true/25/0" or week == "1/true/24/0")?
 		_ = sh!("rm -rf '${cmp.home}'")
 		Ok({})

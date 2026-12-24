@@ -24,8 +24,8 @@ RenderWeather :: [].{
 		rain_chance_known: d.rain_chance_known,
 		rain_chance_pct: d.rain_chance_pct,
 		wind_known: d.wind_known,
-		wind_max_ms: d.wind_max_ms,
-		gust_max_ms: d.gust_max_ms,
+		wind_max_ms: d.wind_max_mps,
+		gust_max_ms: d.gust_max_mps,
 		code_known: d.code_known,
 		weather_code: d.weather_code,
 	}
@@ -105,8 +105,8 @@ RenderWeather :: [].{
 						dash(d.feels_known, deg(d.feels_max_c)),
 						dash(d.rain_chance_known, "${Weather.whole(d.rain_chance_pct)}%"),
 						dash(d.precip_known, Weather.precip(units, d.precip_mm)),
-						dash(d.wind_known, Weather.wind(units, d.wind_max_ms)),
-						dash(d.wind_known, Weather.wind(units, d.gust_max_ms)),
+						dash(d.wind_known, Weather.wind(units, d.wind_max_mps)),
+						dash(d.wind_known, Weather.wind(units, d.gust_max_mps)),
 					],
 			)
 			table = Render.render_table(["date", "conditions", "high ${tu}", "low ${tu}", "feels ${tu}", "rain", "precip", "wind ${wu}", "gust ${wu}"], rows)

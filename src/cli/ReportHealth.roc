@@ -55,10 +55,8 @@ ReportHealth :: [].{
 	stats! : {} => Try({}, _)
 	stats! = |{}| {
 		path = Db.open_db!({})?
-		# Human table only. The JSON branch below emits the `km` and `hours` fields this schema has
-		# always carried — converted, unit-bearing payload fields, and the only
-		# exceptions to "payloads are SI". Renaming them is an envelope break, so they
-		# stay km and hours, and the setting reaches only the rendered table.
+		# Human table only: the payload carries seconds and metres, and the units
+		# setting reaches only the rendered table.
 		units = Db.units!(path)?
 		today_days = Db.today_days!(Db.resolve_time_mode!(path))
 		year = (Dates.civil_from_days(today_days)).y
@@ -74,14 +72,14 @@ ReportHealth :: [].{
 		# because a view cannot take a parameter
 		all_time = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT CAST(sport AS TEXT) AS sport, sessions, CAST(secs / 3600.0 AS REAL) AS hours, CAST(meters / 1000.0 AS REAL) AS km FROM career_totals ORDER BY sessions DESC, sport",
+			query: "SELECT CAST(sport AS TEXT) AS sport, sessions, CAST(secs AS INTEGER) AS moving_time, CAST(meters AS REAL) AS distance_m FROM career_totals ORDER BY sessions DESC, sport",
 			bindings: [],
 			rows: |cols| |stmt| {
 				sport = Sql.str("sport")(cols)(stmt)?
 				sessions = Sql.i64("sessions")(cols)(stmt)?
-				hours = Sql.f64("hours")(cols)(stmt)?
-				km = Sql.f64("km")(cols)(stmt)?
-				Ok({ sport, sessions, hours, km })
+				moving_time = Sql.i64("moving_time")(cols)(stmt)?
+				distance_m = Sql.f64("distance_m")(cols)(stmt)?
+				Ok({ sport, sessions, moving_time, distance_m })
 			},
 		})?
 		ytd = stats_rows!(path, "${(year).to_str()}-01-01")?
@@ -91,7 +89,7 @@ ReportHealth :: [].{
 			# one row per sport as the athlete names it (Render.by_plain_name),
 			# busiest first; the JSON keeps Strava's own sport_type rows
 			to_table = |rows| {
-				folded = Render.by_plain_name(rows, |r| r.sport, |a, b| { sport: a.sport, sessions: a.sessions + b.sessions, hours: a.hours + b.hours, km: a.km + b.km })
+				folded = Render.by_plain_name(rows, |r| r.sport, |a, b| { sport: a.sport, sessions: a.sessions + b.sessions, moving_time: a.moving_time + b.moving_time, distance_m: a.distance_m + b.distance_m })
 				ordered = List.sort_with(folded, |a, b| if (a.row.sessions > b.row.sessions) Before else if (a.row.sessions < b.row.sessions) After else Same)
 				Render.render_table(
 					["sport", "sessions", "time", "distance"],
@@ -100,8 +98,8 @@ ReportHealth :: [].{
 						|e| [
 							e.name,
 							(e.row.sessions).to_str(),
-							"${Render.fmt0(e.row.hours)}h",
-							(if (e.row.km >= 1.0) "${Render.fmt0(Render.dist_value(units, e.row.km * 1000.0))} ${Render.dist_unit(units)}" else "-"),
+							"${Render.fmt0(e.row.moving_time.to_f64() / 3600.0)}h",
+							(if (e.row.distance_m >= 1000.0) "${Render.fmt0(Render.dist_value(units, e.row.distance_m))} ${Render.dist_unit(units)}" else "-"),
 						],
 					),
 				)
@@ -120,13 +118,13 @@ ReportHealth :: [].{
 			}
 		}
 	}
-	stats_rows! : Str, Str => Try(List({ sport : Str, sessions : I64, hours : F64, km : F64 }), _)
+	stats_rows! : Str, Str => Try(List({ sport : Str, sessions : I64, moving_time : I64, distance_m : F64 }), _)
 	stats_rows! = |path, cutoff|
 		Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(CAST(sport_type AS TEXT), '') AS sport, COUNT(*) AS sessions,
-				\\       CAST(SUM(moving_time) / 3600.0 AS REAL) AS hours,
-				\\       CAST(COALESCE(SUM(distance), 0) / 1000.0 AS REAL) AS km
+				\\       CAST(COALESCE(SUM(moving_time), 0) AS INTEGER) AS moving_time,
+				\\       CAST(COALESCE(SUM(distance), 0) AS REAL) AS distance_m
 				\\FROM activities WHERE start_local >= :cutoff
 				\\GROUP BY sport_type ORDER BY sessions DESC, sport_type
 			,
@@ -134,9 +132,9 @@ ReportHealth :: [].{
 			rows: |cols| |stmt| {
 				sport = Sql.str("sport")(cols)(stmt)?
 				sessions = Sql.i64("sessions")(cols)(stmt)?
-				hours = Sql.f64("hours")(cols)(stmt)?
-				km = Sql.f64("km")(cols)(stmt)?
-				Ok({ sport, sessions, hours, km })
+				moving_time = Sql.i64("moving_time")(cols)(stmt)?
+				distance_m = Sql.f64("distance_m")(cols)(stmt)?
+				Ok({ sport, sessions, moving_time, distance_m })
 			},
 		})
 

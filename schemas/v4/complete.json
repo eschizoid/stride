@@ -4,15 +4,15 @@
   "type": "object",
   "additionalKeys": false,
   "required": [
-    "completed_session",
+    "session_id",
     "replaced_activity",
     "dropped_substitute"
   ],
   "properties": {
-    "completed_session": {
+    "session_id": {
       "type": "integer"
     },
-    "activity": {
+    "activity_id": {
       "type": "integer"
     },
     "rest": {

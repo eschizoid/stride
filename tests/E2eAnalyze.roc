@@ -2191,7 +2191,7 @@ E2eAnalyze :: [].{
 		_ = sql!(an_db, "DELETE FROM activity_metrics WHERE activity_id = 811; DELETE FROM activities WHERE id = 811;")
 		# ...and with every date readable it picks the newest, not the highest-sorting string.
 		_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (700,'older','Ride','${ctx.d1}T10:00:00Z',3600),(701,'newest','Ride','${ctx.d2}T10:00:00Z',3600);")
-		check!("...and on readable dates rates the newest activity", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 7 2>/dev/null"), "\"rated\":701"))?
+		check!("...and on readable dates rates the newest activity", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 7 2>/dev/null"), "\"activity_id\":701"))?
 		# ...and on a TWO-A-DAY it rates the later session, not the higher id.
 		# Ranking on the parsed day instead of the full timestamp manufactures a tie
 		# and then breaks it by id, which has no relationship to time of day. The
@@ -2200,7 +2200,7 @@ E2eAnalyze :: [].{
 		# is the check that the morning session is not the one rated.
 		_ = sql!(an_db, "DELETE FROM ratings; DELETE FROM activities WHERE id IN (700,701);")
 		_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (800,'evening','Ride','${ctx.d1}T18:00:00Z',3600),(900,'morning','Ride','${ctx.d1}T08:00:00Z',3600);")
-		check!("...and on a two-a-day rates the LATER session, not the higher id", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 6 2>/dev/null"), "\"rated\":800"))?
+		check!("...and on a two-a-day rates the LATER session, not the higher id", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 6 2>/dev/null"), "\"activity_id\":800"))?
 		# ...and a malformed TIME on a valid DATE is refused, not ranked. The guard
 		# and the ranker must read the same span: a guard reading substr(1,10)
 		# beside a ranker comparing the whole string lets an impossible hour pass on
@@ -2226,7 +2226,7 @@ E2eAnalyze :: [].{
 		# this branch re-derived four times and came up short on every time.
 		_ = sql!(an_db, "DELETE FROM ratings;")
 		_ = sql!(an_db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (830,'lower z','Ride','${ctx.d1}T18:00:00z',3600),(930,'upper Z','Ride','${ctx.d1}T18:00:00Z',3600);")
-		check!("a byte past position 19 cannot override the tie-break", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 5 2>/dev/null"), "\"rated\":930"))?
+		check!("a byte past position 19 cannot override the tie-break", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 5 2>/dev/null"), "\"activity_id\":930"))?
 		_ = sql!(an_db, "DELETE FROM ratings; DELETE FROM activities WHERE id IN (830,930);")
 		# ratings cleared just above, so this is "the refusal wrote nothing" rather than
 		# "the table happens to be empty" — the distinction the whole block is about.

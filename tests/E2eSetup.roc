@@ -6,7 +6,7 @@ E2eSetup :: [].{
 	# ── init + config ────────────────────────────────────────────────────
 	b_init_config! : Ctx => Try({}, _)
 	b_init_config! = |ctx| {
-		check!("init reports initialized", Str.contains(stride!(ctx.bin, ctx.home, ["init"]), "initialized"))?
+		check!("init reports its database", Str.contains(stride!(ctx.bin, ctx.home, ["init"]), "\"database_path\""))?
 		# bumped to 2 when doctor renamed ftp_configured -> ftp_derived_sports: a renamed field
 		# IS a shape change, and the envelope version is how a caller detects one
 		check!("summary envelope is versioned", strjq!(ctx, ["summary"], ".schema_version") == "4")?

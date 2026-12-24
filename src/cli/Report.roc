@@ -267,7 +267,7 @@ Report :: [].{
 					# polarization_known is the ambiguous-zero discriminator (ADR 0009) for
 					# the two intensity rows, which cover only the activities the
 					# activity_intensity view marks `polarized`: an all-zero sum cannot tell
-					# "no intensity data" from "no polarized session", so hard_min and
+					# "no intensity data" from "no polarized session", so hard_s and
 					# easy_pct are measurements only when a polarized activity holds an
 					# easy, moderate or hard second. It is not zones_known, which tests
 					# hr_samples_total and means "an HR stream existed".
@@ -280,7 +280,7 @@ Report :: [].{
 						# of load they carry
 						imputed_sessions: w.imputed,
 						imputed_load: w.imputed_load,
-						hard_min: Fmt.minutes(w.p_hard),
+						hard_s: w.p_hard,
 						easy_pct: (Fmt.shares(w.p_easy, w.p_total - w.p_easy - w.p_hard, w.p_hard)).easy,
 						polarization_known: w.p_total > 0,
 						ctl,

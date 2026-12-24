@@ -4,10 +4,10 @@
   "type": "object",
   "additionalKeys": false,
   "required": [
-    "initialized"
+    "database_path"
   ],
   "properties": {
-    "initialized": {
+    "database_path": {
       "type": "string"
     }
   }

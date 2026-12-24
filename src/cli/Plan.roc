@@ -70,7 +70,7 @@ Plan :: [].{
 							# rescore the activity, and analyze then refreshes the stored
 							# target results that read the rating
 							Strava.invalidate_metrics!(path, activity_id)?
-							Output.out!({ rated: activity_id, rpe }, |p| "activity ${I64.to_str(p.rated)} rated ${Render.fmt0(p.rpe)}/10 — run `stride analyze` to rescore")
+							Output.out!({ activity_id, rpe }, |p| "activity ${I64.to_str(p.activity_id)} rated ${Render.fmt0(p.rpe)}/10 — run `stride analyze` to rescore")
 						}
 				}
 			}
@@ -1021,9 +1021,9 @@ Plan :: [].{
 							store_target_result!(path, session_id, RenderPlan.target_result_text(note_fields(tm)))?
 							match steal_dead_links!(path, activity_id, session_id)? {
 								ReleasedFrom(holder) =>
-									Output.out!({ completed_session: session_id, activity: activity_id, replaced_activity: replaced, dropped_substitute: released, released_substitute_of: holder, target_known: tm.target_known, target_kind: tm.target_kind, target_literal: tm.target_literal, target_reps: tm.target_reps, target_dur_s: tm.target_dur_s, target_dist_m: tm.target_dist_m, target_watts: tm.target_watts, target_hr_lo: tm.target_hr_lo, target_hr_hi: tm.target_hr_hi, target_zone: tm.target_zone, target_pace_s: tm.target_pace_s, target_pace_unit: tm.target_pace_unit, target_rpe: tm.target_rpe, detected_known: tm.detected_known, detected_reps: tm.detected_reps, detected_mean_dur_s: tm.detected_mean_dur_s, detected_mean_watts: tm.detected_mean_watts, reps_delta: tm.reps_delta, watts_pct: tm.watts_pct, exec_known: tm.exec_known, exec_reason: tm.exec_reason, hr_under_s: tm.hr_under_s, hr_in_s: tm.hr_in_s, hr_over_s: tm.hr_over_s, hr_mean: tm.hr_mean, zone_below_s: tm.zone_below_s, zone_in_s: tm.zone_in_s, zone_above_s: tm.zone_above_s, pace_basis: tm.pace_basis, pace_actual_s: tm.pace_actual_s, pace_pct: tm.pace_pct, pace_reps: tm.pace_reps, pace_reps_delta: tm.pace_reps_delta, rpe_actual: tm.rpe_actual, rpe_known: tm.rpe_known }, |o| "planned session #${I64.to_str(o.completed_session)} completed by activity ${I64.to_str(o.activity)}${replaced_note}${released_note}${tm_note} (released its old substitute link on session #${I64.to_str(o.released_substitute_of)})")
+									Output.out!({ session_id, activity_id, replaced_activity: replaced, dropped_substitute: released, released_substitute_of: holder, target_known: tm.target_known, target_kind: tm.target_kind, target_literal: tm.target_literal, target_reps: tm.target_reps, target_dur_s: tm.target_dur_s, target_dist_m: tm.target_dist_m, target_watts: tm.target_watts, target_hr_lo: tm.target_hr_lo, target_hr_hi: tm.target_hr_hi, target_zone: tm.target_zone, target_pace_s: tm.target_pace_s, target_pace_unit: tm.target_pace_unit, target_rpe: tm.target_rpe, detected_known: tm.detected_known, detected_reps: tm.detected_reps, detected_mean_dur_s: tm.detected_mean_dur_s, detected_mean_watts: tm.detected_mean_watts, reps_delta: tm.reps_delta, watts_pct: tm.watts_pct, exec_known: tm.exec_known, exec_reason: tm.exec_reason, hr_under_s: tm.hr_under_s, hr_in_s: tm.hr_in_s, hr_over_s: tm.hr_over_s, hr_mean: tm.hr_mean, zone_below_s: tm.zone_below_s, zone_in_s: tm.zone_in_s, zone_above_s: tm.zone_above_s, pace_basis: tm.pace_basis, pace_actual_s: tm.pace_actual_s, pace_pct: tm.pace_pct, pace_reps: tm.pace_reps, pace_reps_delta: tm.pace_reps_delta, rpe_actual: tm.rpe_actual, rpe_known: tm.rpe_known }, |o| "planned session #${I64.to_str(o.session_id)} completed by activity ${I64.to_str(o.activity_id)}${replaced_note}${released_note}${tm_note} (released its old substitute link on session #${I64.to_str(o.released_substitute_of)})")
 								NothingReleased =>
-									Output.out!({ completed_session: session_id, activity: activity_id, replaced_activity: replaced, dropped_substitute: released, target_known: tm.target_known, target_kind: tm.target_kind, target_literal: tm.target_literal, target_reps: tm.target_reps, target_dur_s: tm.target_dur_s, target_dist_m: tm.target_dist_m, target_watts: tm.target_watts, target_hr_lo: tm.target_hr_lo, target_hr_hi: tm.target_hr_hi, target_zone: tm.target_zone, target_pace_s: tm.target_pace_s, target_pace_unit: tm.target_pace_unit, target_rpe: tm.target_rpe, detected_known: tm.detected_known, detected_reps: tm.detected_reps, detected_mean_dur_s: tm.detected_mean_dur_s, detected_mean_watts: tm.detected_mean_watts, reps_delta: tm.reps_delta, watts_pct: tm.watts_pct, exec_known: tm.exec_known, exec_reason: tm.exec_reason, hr_under_s: tm.hr_under_s, hr_in_s: tm.hr_in_s, hr_over_s: tm.hr_over_s, hr_mean: tm.hr_mean, zone_below_s: tm.zone_below_s, zone_in_s: tm.zone_in_s, zone_above_s: tm.zone_above_s, pace_basis: tm.pace_basis, pace_actual_s: tm.pace_actual_s, pace_pct: tm.pace_pct, pace_reps: tm.pace_reps, pace_reps_delta: tm.pace_reps_delta, rpe_actual: tm.rpe_actual, rpe_known: tm.rpe_known }, |o| "planned session #${I64.to_str(o.completed_session)} completed by activity ${I64.to_str(o.activity)}${replaced_note}${released_note}${tm_note}")
+									Output.out!({ session_id, activity_id, replaced_activity: replaced, dropped_substitute: released, target_known: tm.target_known, target_kind: tm.target_kind, target_literal: tm.target_literal, target_reps: tm.target_reps, target_dur_s: tm.target_dur_s, target_dist_m: tm.target_dist_m, target_watts: tm.target_watts, target_hr_lo: tm.target_hr_lo, target_hr_hi: tm.target_hr_hi, target_zone: tm.target_zone, target_pace_s: tm.target_pace_s, target_pace_unit: tm.target_pace_unit, target_rpe: tm.target_rpe, detected_known: tm.detected_known, detected_reps: tm.detected_reps, detected_mean_dur_s: tm.detected_mean_dur_s, detected_mean_watts: tm.detected_mean_watts, reps_delta: tm.reps_delta, watts_pct: tm.watts_pct, exec_known: tm.exec_known, exec_reason: tm.exec_reason, hr_under_s: tm.hr_under_s, hr_in_s: tm.hr_in_s, hr_over_s: tm.hr_over_s, hr_mean: tm.hr_mean, zone_below_s: tm.zone_below_s, zone_in_s: tm.zone_in_s, zone_above_s: tm.zone_above_s, pace_basis: tm.pace_basis, pace_actual_s: tm.pace_actual_s, pace_pct: tm.pace_pct, pace_reps: tm.pace_reps, pace_reps_delta: tm.pace_reps_delta, rpe_actual: tm.rpe_actual, rpe_known: tm.rpe_known }, |o| "planned session #${I64.to_str(o.session_id)} completed by activity ${I64.to_str(o.activity_id)}${replaced_note}${released_note}${tm_note}")
 							}
 						}
 					}
@@ -1129,7 +1129,7 @@ Plan :: [].{
 						released_note = if (released != 0) " (dropping substitute activity ${I64.to_str(released)}, which no longer stands in for this session)" else ""
 						# rest must be Bool-TYPED (1 == 1), not a bare `True` tag — the new
 						# builtin JSON renders a bare tag as the string "True", not true.
-						Output.out!({ completed_session: session_id, rest: 1 == 1, replaced_activity: 0.I64, dropped_substitute: released }, |p| "planned session #${(p.completed_session).to_str()} (rest) marked done${released_note}")
+						Output.out!({ session_id, rest: 1 == 1, replaced_activity: 0.I64, dropped_substitute: released }, |p| "planned session #${(p.session_id).to_str()} (rest) marked done${released_note}")
 					}
 				}
 		}
@@ -1250,9 +1250,9 @@ Plan :: [].{
 									})?
 									match List.first(kept) {
 										Ok(sub_id) =>
-											Output.out!({ skipped_session: session_id, reason, kept_substitute: sub_id }, |o| "planned session #${I64.to_str(o.skipped_session)} skipped: ${o.reason} (kept substitute ${I64.to_str(o.kept_substitute)} — pass an activity id to change it)")
+											Output.out!({ session_id, reason, kept_substitute: sub_id }, |o| "planned session #${I64.to_str(o.session_id)} skipped: ${o.reason} (kept substitute ${I64.to_str(o.kept_substitute)} — pass an activity id to change it)")
 										Err(_) =>
-											Output.out!({ skipped_session: session_id, reason }, |o| "planned session #${I64.to_str(o.skipped_session)} skipped: ${o.reason}")
+											Output.out!({ session_id, reason }, |o| "planned session #${I64.to_str(o.session_id)} skipped: ${o.reason}")
 									}
 								}
 								Sub("none") => {
@@ -1278,9 +1278,9 @@ Plan :: [].{
 									})?
 									match List.first(had) {
 										Ok(old_sub) =>
-											Output.out!({ skipped_session: session_id, reason, released_substitute: old_sub }, |o| "planned session #${I64.to_str(o.skipped_session)} skipped: ${o.reason} (released substitute ${I64.to_str(o.released_substitute)})")
+											Output.out!({ session_id, reason, released_substitute: old_sub }, |o| "planned session #${I64.to_str(o.session_id)} skipped: ${o.reason} (released substitute ${I64.to_str(o.released_substitute)})")
 										Err(_) =>
-											Output.out!({ skipped_session: session_id, reason }, |o| "planned session #${I64.to_str(o.skipped_session)} skipped: ${o.reason} (no substitute link to release)")
+											Output.out!({ session_id, reason }, |o| "planned session #${I64.to_str(o.session_id)} skipped: ${o.reason} (no substitute link to release)")
 									}
 								}
 								Sub(activity_id_str) =>
@@ -1307,9 +1307,9 @@ Plan :: [].{
 														})?
 														match steal_dead_links!(path, activity_id, session_id)? {
 															ReleasedFrom(holder) =>
-																Output.out!({ skipped_session: session_id, reason, substitute_activity_id: activity_id, released_substitute_of: holder }, |o| "planned session #${I64.to_str(o.skipped_session)} skipped: ${o.reason} (did ${I64.to_str(o.substitute_activity_id)} instead; released its old link on session #${I64.to_str(o.released_substitute_of)})")
+																Output.out!({ session_id, reason, substitute_activity_id: activity_id, released_substitute_of: holder }, |o| "planned session #${I64.to_str(o.session_id)} skipped: ${o.reason} (did ${I64.to_str(o.substitute_activity_id)} instead; released its old link on session #${I64.to_str(o.released_substitute_of)})")
 															NothingReleased =>
-																Output.out!({ skipped_session: session_id, reason, substitute_activity_id: activity_id }, |o| "planned session #${I64.to_str(o.skipped_session)} skipped: ${o.reason} (did ${I64.to_str(o.substitute_activity_id)} instead)")
+																Output.out!({ session_id, reason, substitute_activity_id: activity_id }, |o| "planned session #${I64.to_str(o.session_id)} skipped: ${o.reason} (did ${I64.to_str(o.substitute_activity_id)} instead)")
 														}
 													}
 												}
@@ -1442,7 +1442,7 @@ Plan :: [].{
 						query: "DELETE FROM events WHERE id = :id",
 						bindings: [{ name: ":id", value: Integer(event_id) }],
 					})?
-					Output.out!({ removed: event_id }, |p| "removed event #${(p.removed).to_str()}")
+					Output.out!({ id: event_id, removed: Bool.True }, |p| "removed event #${(p.id).to_str()}")
 				}
 		}
 	}

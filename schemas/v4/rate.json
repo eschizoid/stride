@@ -4,15 +4,15 @@
   "type": "object",
   "additionalKeys": false,
   "required": [
-    "rated",
+    "activity_id",
     "rpe"
   ],
   "properties": {
-    "rated": {
+    "activity_id": {
       "type": "integer"
     },
     "rpe": {
-      "type": "integer"
+      "type": "number"
     }
   }
 }

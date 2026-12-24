@@ -4,5 +4,5 @@
   "type": "object",
   "required": ["version"],
   "additionalKeys": false,
-  "properties": { "version": { "type": "string" } }
+  "properties": { "version": { "type": "string", "description": "The release as a bare semantic version, MAJOR.MINOR.PATCH, with no program name before it." } }
 }

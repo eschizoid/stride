@@ -497,7 +497,7 @@ dispatch! = |cmd|
 		Command.VizShow(d) => ReportHealth.viz_show!(d)
 		# a machine calls this alongside schema_version to negotiate, so it
 		# answers in the envelope like every other query (#182)
-		Command.Version => Output.out!({ version: version }, |p| p.version)
+		Command.Version => Output.out!({ version: Str.drop_prefix(version, "stride ") }, |p| "stride ${p.version}")
 		Command.Compare(period) => Report.compare!(period)
 		Command.Review(date) => ReportReview.review!(date)
 		Command.Activities(c, sport) => ReportSessions.activities!(c, sport)
@@ -865,5 +865,5 @@ init! = |{}| {
 	# init goes through Output.out! like every other command. The skill states an
 	# absolute — "EVERY machine response is a versioned envelope" — which is only
 	# true if the setup step honors it too.
-	Output.out!({ initialized: path }, |p| "initialized ${p.initialized}")
+	Output.out!({ database_path: path }, |p| "initialized ${p.database_path}")
 }

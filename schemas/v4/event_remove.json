@@ -4,11 +4,16 @@
   "type": "object",
   "additionalKeys": false,
   "required": [
+    "id",
     "removed"
   ],
   "properties": {
+    "id": {
+      "type": "integer",
+      "description": "The removed event's id, the one `event add` returned."
+    },
     "removed": {
-      "type": "integer"
+      "type": "boolean"
     }
   }
 }

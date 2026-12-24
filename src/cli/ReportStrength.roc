@@ -193,7 +193,7 @@ ReportStrength :: [].{
 		monthly = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(c.month AS TEXT) AS month,
-				\\       CAST(COALESCE(t.value, 0) AS REAL) AS kg,
+				\\       CAST(COALESCE(t.value, 0) AS REAL) AS tonnage_kg,
 				\\       CASE WHEN t.value IS NULL THEN 0 ELSE 1 END AS known,
 				\\       c.covered AS covered,
 				\\       c.total AS total
@@ -204,13 +204,13 @@ ReportStrength :: [].{
 			bindings: [],
 			rows: |cols| |stmt| {
 				month = Sql.str("month")(cols)(stmt)?
-				kg = Sql.f64("kg")(cols)(stmt)?
+				tonnage_kg = Sql.f64("tonnage_kg")(cols)(stmt)?
 				known = Sql.i64("known")(cols)(stmt)?
 				covered = Sql.i64("covered")(cols)(stmt)?
 				total = Sql.i64("total")(cols)(stmt)?
 				# Bool at the boundary, like every _known in the payload family —
 				# a bare tag would serialize as the STRING "True"
-				Ok({ month, kg, tonnage_known: known != 0, covered, total })
+				Ok({ month, tonnage_kg, tonnage_known: known != 0, covered, total })
 			},
 		})?
 		counts = Sql.query!({
@@ -231,7 +231,7 @@ ReportStrength :: [].{
 		})?
 		# ANNOTATED and closed: the renderer below infers an open record, and
 		# a new key would otherwise ship undeclared in schemas/v4 (ADR §9c)
-		payload : { exercises : List({ exercise : Str, measure : Str, points : List({ date : Str, top_kg : F64, kg_reps : F64, top_reps : I64, top_per_side : Bool, total_reps : I64, top_hold_s : I64, total_hold_s : I64, e1rm_kg : F64, e1rm_reps : I64, e1rm_known : Bool, e1rm_approx : Bool }) }), monthly : List({ month : Str, kg : F64, tonnage_known : Bool, covered : I64, total : I64 }), sessions : { total : I64, with_sets : I64, pasted_unparsed : I64 } }
+		payload : { exercises : List({ exercise : Str, measure : Str, points : List({ date : Str, top_kg : F64, kg_reps : F64, top_reps : I64, top_per_side : Bool, total_reps : I64, top_hold_s : I64, total_hold_s : I64, e1rm_kg : F64, e1rm_reps : I64, e1rm_known : Bool, e1rm_approx : Bool }) }), monthly : List({ month : Str, tonnage_kg : F64, tonnage_known : Bool, covered : I64, total : I64 }), sessions : { total : I64, with_sets : I64, pasted_unparsed : I64 } }
 		payload = { exercises, monthly, sessions: counts }
 		# with no session of any kind on record the first run is what is missing
 		none_text = Report.empty_line!(path, "no strength sessions yet — they arrive with `stride sync` like every other activity")?
@@ -241,7 +241,7 @@ ReportStrength :: [].{
 	# numbers in tables, meaning in legends — and no verdict line at all:
 	# progression is exactly the number a coach must not have pre-judged.
 	# `none_text` is the whole screen while no strength session is on record.
-	screen : [Metric, Imperial], Str, { exercises : List({ exercise : Str, measure : Str, points : List({ date : Str, top_kg : F64, kg_reps : F64, top_reps : I64, top_per_side : Bool, total_reps : I64, top_hold_s : I64, total_hold_s : I64, e1rm_kg : F64, e1rm_reps : I64, e1rm_known : Bool, e1rm_approx : Bool }) }), monthly : List({ month : Str, kg : F64, tonnage_known : Bool, covered : I64, total : I64 }), sessions : { total : I64, with_sets : I64, pasted_unparsed : I64 } } -> Str
+	screen : [Metric, Imperial], Str, { exercises : List({ exercise : Str, measure : Str, points : List({ date : Str, top_kg : F64, kg_reps : F64, top_reps : I64, top_per_side : Bool, total_reps : I64, top_hold_s : I64, total_hold_s : I64, e1rm_kg : F64, e1rm_reps : I64, e1rm_known : Bool, e1rm_approx : Bool }) }), monthly : List({ month : Str, tonnage_kg : F64, tonnage_known : Bool, covered : I64, total : I64 }), sessions : { total : I64, with_sets : I64, pasted_unparsed : I64 } } -> Str
 	screen = |units, none_text, p| {
 		if p.sessions.total == 0 {
 			none_text
@@ -281,7 +281,7 @@ ReportStrength :: [].{
 				p.monthly,
 				|m| [
 					m.month,
-					if (m.tonnage_known) Units.tonnage_label(units, m.kg) else "-",
+					if (m.tonnage_known) Units.tonnage_label(units, m.tonnage_kg) else "-",
 					"${(m.covered).to_str()}/${(m.total).to_str()}",
 				],
 			)

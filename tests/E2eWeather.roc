@@ -81,7 +81,7 @@ E2eWeather :: [].{
 		check!("...storing all sixteen days", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16")?
 		check!("...a null in the answer stored as NULL, never 0", Str.trim(sql!(db, "SELECT COUNT(*) || '/' || COALESCE(MIN(CASE WHEN temp_max_c IS NULL THEN date END), '') FROM weather_days WHERE temp_max_c IS NULL;")) == "1/${Str.trim(sh!("TZ=America/Chicago date -v+2d +%F 2>/dev/null || TZ=America/Chicago date -d '+2 days' +%F"))}")?
 		check!("...and published behind its flag", wq!("[.data.days[2].temp_known, .data.days[2].temp_max_c, .data.days[2].feels_known] | @tsv") == "false\t0\ttrue")?
-		check!("...each day in plain words, SI", wq!("[.data.days[0].conditions, .data.days[1].conditions, .data.days[0].precip_mm, .data.days[0].rain_chance_pct, .data.days[0].wind_max_ms] | @tsv") == "slight rain\tthunderstorm\t6\t60\t6.9")?
+		check!("...each day in plain words, SI", wq!("[.data.days[0].conditions, .data.days[1].conditions, .data.days[0].precip_mm, .data.days[0].rain_chance_pct, .data.days[0].wind_max_mps] | @tsv") == "slight rain\tthunderstorm\t6\t60\t6.9")?
 		check!("...the payload naming the zone, where it came from, and a current forecast", wq!("[.data.timezone, .data.timezone_source, .data.matches_config, .data.stale, .data.fetched_known, (.data.last_error == \"\")] | @tsv") == "America/Chicago\tconfig\ttrue\tfalse\ttrue\ttrue")?
 		check!("the fetched payload conforms to its schema", conforms!("weather"))?
 		wx_human = human!(base, "weather")

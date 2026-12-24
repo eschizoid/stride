@@ -459,8 +459,8 @@
               "rain_chance_known",
               "rain_chance_pct",
               "wind_known",
-              "wind_max_ms",
-              "gust_max_ms",
+              "wind_max_mps",
+              "gust_max_mps",
               "code_known",
               "weather_code",
               "conditions"
@@ -527,11 +527,11 @@
                 "type": "boolean",
                 "description": "Both the wind and the gust maxima were supplied."
               },
-              "wind_max_ms": {
+              "wind_max_mps": {
                 "type": "number",
                 "description": "The day's highest wind speed at 10 m, metres per second."
               },
-              "gust_max_ms": {
+              "gust_max_mps": {
                 "type": "number",
                 "description": "The day's highest wind gust at 10 m, metres per second."
               },

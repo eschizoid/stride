@@ -50,7 +50,7 @@ E2ePlan :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["week", "add", "2097-04-02", "endurance", "Z2 60min", "resolver probe"])
 		sid = Str.trim(sql!(ctx.db, "SELECT id FROM planned_sessions WHERE target_date='2097-04-02';"))
 		cl = run_to_file!(ctx, "complete latest")
-		check!("...and links that day's open session to that day's activity", jq_file!(cl, ".data.activity | tostring") == "9601")?
+		check!("...and links that day's open session to that day's activity", jq_file!(cl, ".data.activity_id | tostring") == "9601")?
 		check!("complete latest's payload conforms to its schema", validate_file!(cl, "complete") == "")?
 		_ = sh!("rm -f '${cl}'")
 		check!("...the session it closed is the one seeded on the activity's day", Str.trim(sql!(ctx.db, "SELECT COALESCE(completed_activity_id,0) FROM planned_sessions WHERE id=${sid};")) == "9601")?
@@ -206,9 +206,9 @@ E2ePlan :: [].{
 		check!("week add id 1", strjq!(ctx, ["week", "add", "2099-01-01", "vo2max", "d", "r"], ".data.id") == "1")?
 		# re-planning an open date REVISES it in place (same id 1), not a refuse + tombstone
 		check!("re-plan revises open in place", strjq!(ctx, ["week", "add", "2099-01-01", "threshold", "d", "r"], ".data.id") == "1")?
-		check!("skip session", Str.contains(stride!(ctx.bin, ctx.home, ["skip", "1", "sick"]), "\"skipped_session\""))?
+		check!("skip session", Str.contains(stride!(ctx.bin, ctx.home, ["skip", "1", "sick"]), "\"session_id\""))?
 		check!("re-plan after skip id 2", strjq!(ctx, ["week", "add", "2099-01-01", "threshold", "d2", "r2"], ".data.id") == "2")?
-		check!("complete session", Str.contains(stride!(ctx.bin, ctx.home, ["complete", "2", "101"]), "\"completed_session\""))?
+		check!("complete session", Str.contains(stride!(ctx.bin, ctx.home, ["complete", "2", "101"]), "\"session_id\""))?
 		check!("session 1 skipped with reason", strjq!(ctx, ["week", "all"], ".data[] | select(.id==1) | .skipped_reason") == "sick")?
 		check!("session 1 status skipped", strjq!(ctx, ["week", "all"], ".data[] | select(.id==1) | .status") == "skipped")?
 		check!("session 2 done", strjq!(ctx, ["week", "all"], ".data[] | select(.id==2) | .status") == "done")?
@@ -293,7 +293,7 @@ E2ePlan :: [].{
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (302,'first claim','Ride','${ctx.today}T05:00:00Z',1800,9000);")
 		_ = stride!(ctx.bin, ctx.home, ["complete", replan, "302"])
 		steal_json = stride!(ctx.bin, ctx.home, ["complete", replan, "300"])
-		check!("claiming a tombstone-held activity steals the link", Str.contains(steal_json, "\"completed_session\""))?
+		check!("claiming a tombstone-held activity steals the link", Str.contains(steal_json, "\"session_id\""))?
 		check!("...and the SAME payload names the completion it erased", Str.contains(steal_json, "\"replaced_activity\":302"))?
 		check!("...alongside the session it stole the link from", Str.contains(steal_json, "\"released_substitute_of\""))?
 		check!("...while dropping no substitute, which that row cannot hold", Str.trim(sh!("printf '%s' '${steal_json}' | jq -r '.data.dropped_substitute | tojson'")) == "0")?
