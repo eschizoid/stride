@@ -86,7 +86,8 @@
 #                 with heart rate on most sessions and a rating on about
 #                 half, with rated classes from a strength app whose
 #                 pasted sets include per-side reps, sets past 12 reps
-#                 and holds
+#                 and holds, and a lift a week recorded as a Workout with
+#                 heart rate and no sets
 #   rower         rows on an erg with power and the distance the erg's
 #                 monitor gives that power, two years, forty of them
 #                 recorded a second time with the distance alone; the
@@ -941,7 +942,13 @@ shape_phone_runner() {
 # counted from the seventh, has neither a strap nor a rating. Every tenth,
 # counted from the third, is listed with a power meter's average and
 # weighted watts and no watts stream, so it carries a normalized power and
-# no FTP to score it, and heart rate or its rating scores it.
+# no FTP to score it, and heart rate or its rating scores it. A lift a
+# week, the newest five days ago, is recorded under Strava's generic
+# `Workout` type, which the API reference's SportType enum lists beside
+# `WeightTraining`, with the strap at the logged lifts' heart rate, no
+# sets logged or pasted and no rating: the lifting an athlete records
+# under a type that holds classes worked by heart rate too, and which
+# `workout_is_lifting` declares lifting.
 shape_strength_only() {
   series 1000 WeightTraining 120 1 3 NULL 1 NULL NULL mixed
   echo "UPDATE sess SET hr = CASE WHEN id % 20 = 7 THEN 0 ELSE 1 END, hro = -25;"
@@ -955,6 +962,9 @@ shape_strength_only() {
   series 1200 WeightTraining 40 2 9 NULL 0 NULL NULL mixed
   pastes 1200 40
   rate "id BETWEEN 1200 AND 1299"
+  series 1300 Workout 26 5 7 NULL 1 NULL NULL mixed
+  echo "UPDATE sess SET hro = -25 WHERE sport = 'Workout';"
+  streams "sport = 'Workout'" "hr moving"
 }
 
 # The rows of the last four months carry a heart rate 19 beats below a
@@ -2291,8 +2301,9 @@ EOF4
 # sessions of its family with heart rate and a moving time that power did
 # not score, nearest to it in start time, earlier or later, the earlier
 # and then the lower id first at an equal distance, under `calibrated_hr`,
-# when there are five or more of them, and its heart-rate load under its
-# heart-rate rung when there are fewer.
+# when there are five or more of them, and its heart-rate load under
+# `hr_strength`, heart rate alone on a strength session, when there are
+# fewer, whichever heart-rate rung read it.
 # The median is computed here in SQL, apart from the engine's. Prints one
 # line per session that differs, nothing when all agree.
 calibration_check() {
@@ -2313,7 +2324,7 @@ med AS (SELECT id, n, AVG(k) AS med FROM q WHERE rn IN ((n + 1) / 2, (n + 2) / 2
 want AS (SELECT o.*, CASE WHEN COALESCE(med.n, 0) >= 5 THEN o.hrl * med.med END AS cal FROM o LEFT JOIN med ON med.id = o.id)
 SELECT 'session ' || id || ' (' || sport || '): ' || model || ' ' || printf('%.2f', tss) || ', calibrated ' || COALESCE(printf('%.2f', cal), 'not at all') || ' from heart-rate load ' || printf('%.2f', hrl)
 FROM want
-WHERE (cal IS NULL AND (model <> CASE WHEN zs > 0 THEN 'hr_zones' ELSE 'hr_avg' END OR ABS(tss - hrl) > 0.01))
+WHERE (cal IS NULL AND (model <> 'hr_strength' OR ABS(tss - hrl) > 0.01))
    OR (cal IS NOT NULL AND (model <> 'calibrated_hr' OR ABS(tss - cal) > 0.01))
 UNION ALL
 SELECT 'session ' || id || ' (' || sport || '): heart-rate load ' || printf('%.2f', hrl) || ', its zones score ' || printf('%.2f', zload) FROM s WHERE zs > 0 AND ABS(hrl - zload) > 0.01
@@ -2785,17 +2796,19 @@ $paced"
       [ "$flagged" = "$wflag" ] || fail "the fast build is not the week that completes the build alone (${ramps%|*}; weeks read as a fast build: ${flagged:-none}, want ${wflag:-none})"
       ;;
   esac
-  # odd-sports: each sport scores on the rung its signals allow, and those
-  # with no signal (the strapless walks, hikes and sails, and the lifts with
-  # neither a strap nor a rating nor a log) go unscored, none of them having
-  # a measured session of its sport to be filled from. The 28 days' load
-  # coverage shares out the scored load alone, so it reads known and whole,
-  # and beside it the same block counts the unscored sessions and their
-  # hours as the database holds them; `doctor` counts the history's, in all
-  # and per family, and its SCORING summary gives them in hours.
+  # odd-sports: each sport scores on the rung its signals allow, its yoga,
+  # unrated with heart rate and no rated yoga to scale it, on heart rate
+  # alone under `hr_strength`, and those with no signal (the strapless
+  # walks, hikes and sails, and the lifts with neither a strap nor a rating
+  # nor a log) go unscored, none of them having a measured session of its
+  # sport to be filled from. The 28 days' load coverage shares out the
+  # scored load alone, so it reads known and whole, and beside it the same
+  # block counts the unscored sessions and their hours as the database
+  # holds them; `doctor` counts the history's, in all and per family, and
+  # its SCORING summary gives them in hours.
   if [ "$s" = odd-sports ]; then
     models="$(sqlite3 "$db" "SELECT group_concat(r, ', ') FROM (SELECT sport_type || ':' || group_concat(load_model, '+') AS r FROM (SELECT DISTINCT a.sport_type, m.load_model FROM activities a JOIN activity_metrics m ON m.activity_id = a.id ORDER BY a.sport_type, m.load_model) GROUP BY sport_type ORDER BY sport_type)")"
-    [ "$models" = "AlpineSki:hr_zones, Hike:none, Ride:power_stream, Sail:none, Soccer:hr_zones, Walk:none, WeightTraining:none, Yoga:hr_zones" ] || fail "its sports do not score on the rungs their signals allow (sport:load models: $models)"
+    [ "$models" = "AlpineSki:hr_zones, Hike:none, Ride:power_stream, Sail:none, Soccer:hr_zones, Walk:none, WeightTraining:none, Yoga:hr_strength" ] || fail "its sports do not score on the rungs their signals allow (sport:load models: $models)"
     cutoff="$(HOME="$home" STRIDE_FORMAT=json "$cli" summary 2>/dev/null | jq -r '.data.as_of')"
     want_28="$(sqlite3 "$db" "SELECT SUM(CASE WHEN m.load_model = 'none' THEN 1 ELSE 0 END) || ' ' || SUM(CASE WHEN m.load_model = 'none' THEN a.moving_time ELSE 0 END) || ' ' || COUNT(*) || ' ' || SUM(a.moving_time) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE a.start_local >= date('$cutoff', '-27 days')")"
     read_28="$(HOME="$home" STRIDE_FORMAT=json "$cli" summary 2>/dev/null | jq -r '.data.last_28d | [.load_coverage.known, (.load_coverage.high_pct + .load_coverage.medium_pct + .load_coverage.low_pct), .unscored_sessions, .load_coverage.unscored.sessions, .load_coverage.unscored.moving_time, .load_coverage.sessions, .load_coverage.moving_time] | map(tostring) | join(" ")')"
@@ -2817,6 +2830,59 @@ $paced"
     run summary --json > "$fx/summary.json" 2> "$fx/summary.log" || fail "stride summary failed"
     split="$(jq -r '.data | ([(.family_fitness // [])[] | {key: .family, value: .ctl}] | from_entries) as $f | [($f.WeightTraining // 0) > ($f.Run // 0), ($f.Run // 0) > 0, ((([(.family_fitness // [])[].ctl] | add // 0) - .fitness_ctl) | fabs) < 0.05] | map(tostring) | join(" ")' "$fx/summary.json")"
     [ "$split" = "true true true" ] || fail "her fitness per sport is not a lifting fitness above a running one, adding up to her overall fitness (lifting > run, run > 0, sum = overall: $split; $(jq -c '[.data.fitness_ctl, .data.family_fitness]' "$fx/summary.json"))"
+  fi
+  # easy-hr: nothing is rated, so her lifts, classes and yoga, each with a
+  # chest strap and no rated session of its kind to scale it, score on
+  # heart rate alone under `hr_strength`, low confidence, while the
+  # elliptical and the stair machine keep a heart-rate rung; `doctor`
+  # counts them under that model, and `activity` says under a lift's load
+  # that heart rate reads it low.
+  if [ "$s" = easy-hr ]; then
+    rungs="$(sqlite3 "$db" "SELECT group_concat(r, ', ') FROM (SELECT DISTINCT CASE WHEN a.sport_type IN ('WeightTraining', 'Workout', 'Yoga') THEN 'strength' ELSE 'other' END || ':' || m.load_model AS r FROM activities a JOIN activity_metrics m ON m.activity_id = a.id ORDER BY r)")"
+    [ "$rungs" = "other:hr_zones, strength:hr_strength" ] || fail "her unrated sessions with a strap do not score on heart rate alone as lifting and on the heart-rate rung otherwise (kind:load model: $rungs)"
+    run doctor --json > "$fx/doctor-hr-strength.json" 2> "$fx/doctor-hr-strength.log" || fail "stride doctor --json failed"
+    lifts="$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_type IN ('WeightTraining', 'Workout', 'Yoga')")"
+    counted="$(jq -r '[([.data.scored_by[] | select(.model == "hr_strength") | .n] | add // 0), .data.conf_low] | map(tostring) | join(" ")' "$fx/doctor-hr-strength.json")"
+    [ "$counted" = "$lifts $lifts" ] || fail "doctor does not count her $lifts strength sessions under hr_strength at low confidence (hr_strength, low: $counted)"
+    lift="$(sqlite3 "$db" "SELECT id FROM activities WHERE sport_type = 'WeightTraining' ORDER BY start_local DESC LIMIT 1")"
+    said="$(run activity "$lift" 2>/dev/null)"
+    case "$said" in *"read from heart rate alone, which reads strength work low; "*"stride rate $lift <1-10>"*) ;; *) fail "activity $lift does not say its load is heart rate alone on a lift, and what scores it" ;; esac
+  fi
+  # strength-only: her weekly Workouts carry heart rate and no sets, and
+  # every other session of hers is lifting, so as built, with
+  # `workout_is_lifting` unset, each Workout counts in the easy, moderate
+  # and hard split, with seconds in it, and they are the whole of it. On a
+  # copy with the switch on, read at once with no analyze, none counts and
+  # the split holds nothing, `summary` saying its 28 days have none and
+  # `doctor` naming them read as lifting where it named them in the split;
+  # an analyze with the switch on moves no session's load, label or
+  # family; and switched off again the split is the one built.
+  if [ "$s" = strength-only ]; then
+    split_sql="SELECT COUNT(*) || '/' || COALESCE(SUM(ai.polarized), 0) || '/' || COALESCE(SUM(ai.polarized = 1 AND ai.easy_s + ai.moderate_s + ai.hard_s > 0), 0) || '/' || (SELECT COUNT(*) FROM activity_intensity x JOIN activities b ON b.id = x.activity_id WHERE x.polarized = 1 AND b.sport_type <> 'Workout') FROM activities a JOIN activity_intensity ai ON ai.activity_id = a.id WHERE a.sport_type = 'Workout' AND NOT EXISTS (SELECT 1 FROM strength_sets ss WHERE ss.activity_id = a.id)"
+    rows_sql="SELECT group_concat(r, ',') FROM (SELECT a.id || ':' || COALESCE(m.load_model, '-') || ':' || printf('%.4f', COALESCE(m.tss, 0)) || ':' || COALESCE(a.sport_family, '-') AS r FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id ORDER BY a.id)"
+    built="$(sqlite3 "$db" "$split_sql")"
+    nw="${built%%/*}"
+    [ "$nw" -gt 0 ] && [ "$built" = "$nw/$nw/$nw/0" ] || fail "her Workouts without sets are not the whole of her split with the switch unset (Workouts/in the split/with seconds in it/other sessions in it: $built)"
+    run doctor --json > "$fx/doctor-workouts.json" 2> "$fx/doctor-workouts.log" || fail "stride doctor --json failed"
+    told="$(jq -r '[.data.areas[] | select(.area == "SCORING") | .items[] | select(.label == "workouts") | .value] | join(",")' "$fx/doctor-workouts.json")"
+    [ "$told" = "$nw in the split" ] || fail "doctor does not name her $nw Workouts without sets as in the split (workouts item: $told)"
+    known="$(run summary --json 2>/dev/null | jq -r '.data.last_28d.polarization_known')"
+    [ "$known" = true ] || fail "summary's 28 days hold no split from her Workouts with the switch unset (polarization_known: $known)"
+    mkdir -p "$fx/lifting/.stride"
+    sqlite3 "$db" ".backup '$fx/lifting/.stride/db.sqlite'"
+    lifting() { HOME="$fx/lifting" "$cli" "$@"; }
+    lifting config set workout_is_lifting on > "$fx/lifting.log" 2>&1 || fail "stride config set workout_is_lifting on failed: $(cat "$fx/lifting.log")"
+    on="$(sqlite3 "$fx/lifting/.stride/db.sqlite" "$split_sql")"
+    [ "$on" = "$nw/0/0/0" ] || fail "with the switch on her Workouts still count in the split (Workouts/in the split/with seconds in it/other sessions in it: $on)"
+    known_on="$(lifting summary --json 2>/dev/null | jq -r '.data.last_28d.polarization_known')"
+    [ "$known_on" = false ] || fail "summary's 28 days still hold a split with the switch on (polarization_known: $known_on)"
+    told_on="$(lifting doctor --json 2>/dev/null | jq -r '[.data.areas[] | select(.area == "SCORING") | .items[] | select(.label == "workouts") | .value] | join(",")')"
+    [ "$told_on" = "$nw read as lifting" ] || fail "doctor does not name her $nw Workouts read as lifting with the switch on (workouts item: $told_on)"
+    lifting analyze >> "$fx/lifting.log" 2>&1 || fail "analyze with the switch on failed"
+    [ "$(sqlite3 "$fx/lifting/.stride/db.sqlite" "$rows_sql")" = "$(sqlite3 "$db" "$rows_sql")" ] || fail "an analyze with the switch on moved a session's load, label or family"
+    lifting config set workout_is_lifting off >> "$fx/lifting.log" 2>&1 || fail "stride config set workout_is_lifting off failed"
+    off="$(sqlite3 "$fx/lifting/.stride/db.sqlite" "$split_sql")"
+    [ "$off" = "$built" ] || fail "switched off again her split is not the one built ($off, built $built)"
   fi
   misfiled="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(ids_check)")" || fail "the ids check's SQL failed"
   [ -z "$misfiled" ] || fail "stored ids differ from the ids the mock served:
@@ -3132,5 +3198,8 @@ $misrowed"
   v="$(sqlite3 "$db" "PRAGMA user_version")"
   t="$(sqlite3 "$db" "SELECT COALESCE(group_concat(fam || ' ' || kind || ' ' || n, ', '), 'none') FROM (SELECT fam, kind, COUNT(*) AS n FROM monthly_threshold GROUP BY fam, kind ORDER BY fam, kind)")"
   if [ "$s" = nopower ] && [ "$v" -ge "$current" ]; then fail "--old left schema $v, not one older than this build's $current"; fi
-  echo "fake-athletes: $s: $n activities, schema $v; months of each trend: $t"
+  # the sessions this build's analyze scored, by load model, read from the
+  # database it scored
+  lm="$(sqlite3 "$scored" "SELECT COALESCE(group_concat(load_model || ' ' || n, ', '), 'none') FROM (SELECT load_model, COUNT(*) AS n FROM activity_metrics GROUP BY load_model ORDER BY load_model)")"
+  echo "fake-athletes: $s: $n activities, schema $v; months of each trend: $t; sessions by load model: $lm"
 done

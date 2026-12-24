@@ -1,0 +1,35 @@
+# release	schema_version	fixture (tests/fixtures/db/releases/), made by tools/release-fixtures.sh
+# A release on the schema version of a later one shares that later release's fixture.
+v0.1.0	4	schema-4.sql
+v0.2.0	13	schema-13.sql
+v0.3.0	13	schema-13.sql
+v0.4.0	14	schema-14.sql
+v0.5.0	15	schema-15.sql
+v0.6.0	21	schema-21.sql
+v0.7.0	23	schema-23.sql
+v0.8.0	23	schema-23.sql
+v0.9.0	25	schema-25.sql
+v0.10.0	27	schema-27.sql
+v0.11.0	28	schema-28.sql
+v0.12.0	30	schema-30.sql
+v0.13.0	31	schema-31.sql
+v0.14.0	33	schema-33.sql
+v0.15.0	33	schema-33.sql
+v0.16.0	35	schema-35.sql
+v0.17.0	37	schema-37.sql
+v0.18.0	37	schema-37.sql
+v0.19.0	39	schema-39.sql
+v0.20.0	43	schema-43.sql
+v0.21.0	46	schema-46.sql
+v0.22.0	46	schema-46.sql
+v0.23.0	50	schema-50.sql
+v0.24.0	51	schema-51.sql
+v0.25.0	51	schema-51.sql
+v0.26.0	52	schema-52.sql
+v0.27.0	55	schema-55.sql
+v0.28.0	56	schema-56.sql
+v0.29.0	59	schema-59.sql
+v0.30.0	62	schema-62.sql
+v0.31.0	73	schema-73.sql
+v0.32.0	75	schema-75.sql
+v0.33.0	78	schema-78.sql

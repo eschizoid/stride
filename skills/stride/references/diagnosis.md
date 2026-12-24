@@ -11,24 +11,27 @@ list and stop at the first step that explains what the reason means.
      history, so a threshold lost recently still counts; `ftp_setting` describes the ride family's FTP only.
    - scoring: `scored_by` counts sessions per `load_model`, and `conf_high`, `conf_medium`, `conf_low` and `conf_none`
      give the confidence mix. High is measured power, or pace on a run, a row or a swim (`erg_pace` included); medium is
-     heart rate or a rating; low is relative effort, the athlete's own median (`imputed`), scaled heart rate
-     (`calibrated_hr`), an erg's watts read on another scale (`erg_unverified`) or pace on any other sport; none is
-     unscored. `coverage` counts every session of the history and its `moving_time` (seconds) by tier, in `total` and
-     per sport family in `families`, the unscored ones included: read `unscored.moving_time` against `moving_time`
-     before trusting fitness built from a history of long sessions with no load, since a load share cannot see a session
-     that carries none. `estimated` is the part of `low` the fill scored at the athlete's median; those sessions are
-     scored, not unscored. `zero_load` counts every analyzed session with a load of 0, unscored (`none`) sessions
-     included. `runs_without_threshold` and `swims_without_css` count the unscored runs and swims that have pace and
-     lack a threshold pace, anything else to score on and the 5 measured sessions of their sport in 90 days the fill
-     reads; a rating scores each on session-RPE, so ask the athlete to rate them (`stride rate <id> <1-10>`) rather than
-     reading their pace against a guessed threshold. The SCORING area names each group of unscored sessions as an item
-     whose `reason_code` is the reason `activity` gives (`too_few_measured`, `no_css`, `no_threshold_pace`,
-     `no_signal`), with the sports it holds and what scores one. `too_few_measured` is a session with nothing the ladder
-     reads, a swim or a run with no threshold pace included, whose 90 days before it hold fewer than 5 measured sessions
-     of its sport to fill its load from; a rating scores it and counts as measured. An item with `reason_code` `imputed`
-     counts the sessions the fill scored at the athlete's median: their load is an estimate, which a rating replaces,
-     and for a swim or a run a threshold pace. The `ratings` item says whether unrated lifts are scaled by the athlete's
-     ratings (`calibrated_hr`) or scored on heart rate alone, which is what an athlete who has rated none gets.
+     heart rate or a rating; low is relative effort, the athlete's own median (`imputed`), a strength session's heart
+     rate alone (`hr_strength`) or scaled by the athlete's ratings (`calibrated_hr`), an erg's watts read on another
+     scale (`erg_unverified`) or pace on any other sport; none is unscored. `coverage` counts every session of the
+     history and its `moving_time` (seconds) by tier, in `total` and per sport family in `families`, the unscored ones
+     included: read `unscored.moving_time` against `moving_time` before trusting fitness built from a history of long
+     sessions with no load, since a load share cannot see a session that carries none. `estimated` is the part of `low`
+     the fill scored at the athlete's median; those sessions are scored, not unscored. `zero_load` counts every analyzed
+     session with a load of 0, unscored (`none`) sessions included. `runs_without_threshold` and `swims_without_css`
+     count the unscored runs and swims that have pace and lack a threshold pace, anything else to score on and the 5
+     measured sessions of their sport in 90 days the fill reads; a rating scores each on session-RPE, so ask the athlete
+     to rate them (`stride rate <id> <1-10>`) rather than reading their pace against a guessed threshold. The SCORING
+     area names each group of unscored sessions as an item whose `reason_code` is the reason `activity` gives
+     (`too_few_measured`, `no_css`, `no_threshold_pace`, `no_signal`), with the sports it holds and what scores one.
+     `too_few_measured` is a session with nothing the ladder reads, a swim or a run with no threshold pace included,
+     whose 90 days before it hold fewer than 5 measured sessions of its sport to fill its load from; a rating scores it
+     and counts as measured. An item with `reason_code` `imputed` counts the sessions the fill scored at the athlete's
+     median: their load is an estimate, which a rating replaces, and for a swim or a run a threshold pace. The `ratings`
+     item says whether unrated lifts are scaled by the athlete's ratings (`calibrated_hr`) or scored on heart rate alone
+     (`hr_strength`), which is what an athlete who has rated none gets. The `workouts` item says whether Workouts with
+     no recorded sets count in the easy/moderate/hard split or, with `workout_is_lifting` on, are read as lifting and
+     left out of it.
    - load model: `rung_ratios.families` gives, per sport family, the heart-rate, relative-effort and rating load as a
      share of power or pace load (`ratio`) on the sessions scored on power or pace that carry the other signal too, with
      `sessions` counting them; a ratio is `known` only from `min_sessions` such sessions, else `reason_code` is

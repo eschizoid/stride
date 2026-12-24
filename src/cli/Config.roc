@@ -1,5 +1,6 @@
 import core.Bus
 import core.ConfigKeys
+import core.Sports
 import core.Units
 import core.ZoneSource
 import net.Seam
@@ -51,6 +52,7 @@ Config :: [].{
 		"timezone",
 		"units",
 		"strength_log_weight",
+		"workout_is_lifting",
 		"utc_offset_minutes",
 		"age",
 		"last_sync_epoch",
@@ -91,7 +93,7 @@ Config :: [].{
 	# scanning it could not tell which four were theirs — the `unknown_key` refusal drew the
 	# distinction and the listing beside it did not.
 	user_settable : Str -> Bool
-	user_settable = |k| k == "timezone" or k == "age" or k == "units" or k == "strength_log_weight" or k == "utc_offset_minutes" or k == Bus.coach_key or k == Bus.agent_key or k == Bus.resume_key or is_weather_key(k) or is_zone_key(k)
+	user_settable = |k| k == "timezone" or k == "age" or k == "units" or k == "strength_log_weight" or k == Sports.workout_lifting_key or k == "utc_offset_minutes" or k == Bus.coach_key or k == Bus.agent_key or k == Bus.resume_key or is_weather_key(k) or is_zone_key(k)
 
 	# the forecast's place: its coordinates and the name it is shown by (ADR 0023)
 	is_weather_key : Str -> Bool
@@ -107,7 +109,7 @@ Config :: [].{
 	# Pinned against `known_key` below: every literal that predicate accepts has an expect
 	# asserting it appears here, so the two cannot drift.
 	known_key_summary : Str
-	known_key_summary = "Settable: timezone, units (metric|imperial), strength_log_weight (per_hand|total), utc_offset_minutes, age (whole years, read by the zone check beside Tanaka's formula), weather_lat (-90..90), weather_lon (-180..180), weather_place (the name the forecast is shown by), hr_z1_max..hr_z4_max (optionally per sport, e.g. hr_z2_max_ride), coach_panel (on|off: the window's coach panel, off unless on), coach_agent (claude|codex|agy|shell: what the coach panel runs, Claude Code, Codex, Antigravity or the shell, else whichever agent is installed), coach_resume (on|off: whether the coach panel reopens the coach's last conversation as it was left, sending it nothing unless the coach's instructions changed, on unless off). Written by stride and rarely set by hand: last_sync_epoch, strava_client_id, strava_expires_at, strava_reads_today, strava_reads_day, strava_reads_window(_mark), strava_reads_quarter(_mark), strava_reads_daywin(_mark), strava_limit_window, strava_limit_day, strava_limit_app, strava_access_token, strava_refresh_token, strava_client_secret, trace_layers (the trace layers the window shows: blocks, and heart_rate or w_prime_balance, joined by a comma, or none). FTP is derived, never set."
+	known_key_summary = "Settable: timezone, units (metric|imperial), strength_log_weight (per_hand|total), workout_is_lifting (on|off: whether your Workout sessions are lifting, which leaves them out of the easy, moderate and hard split; off unless on), utc_offset_minutes, age (whole years, read by the zone check beside Tanaka's formula), weather_lat (-90..90), weather_lon (-180..180), weather_place (the name the forecast is shown by), hr_z1_max..hr_z4_max (optionally per sport, e.g. hr_z2_max_ride), coach_panel (on|off: the window's coach panel, off unless on), coach_agent (claude|codex|agy|shell: what the coach panel runs, Claude Code, Codex, Antigravity or the shell, else whichever agent is installed), coach_resume (on|off: whether the coach panel reopens the coach's last conversation as it was left, sending it nothing unless the coach's instructions changed, on unless off). Written by stride and rarely set by hand: last_sync_epoch, strava_client_id, strava_expires_at, strava_reads_today, strava_reads_day, strava_reads_window(_mark), strava_reads_quarter(_mark), strava_reads_daywin(_mark), strava_limit_window, strava_limit_day, strava_limit_app, strava_access_token, strava_refresh_token, strava_client_secret, trace_layers (the trace layers the window shows: blocks, and heart_rate or w_prime_balance, joined by a comma, or none). FTP is derived, never set."
 
 	# The one key whose value is an ENUM rather than a number or free text. Validated at
 	# the WRITE for the same reason numeric_key is: a value nothing recognises would be
@@ -159,6 +161,13 @@ Config :: [].{
 	# `units`, since any value but off reads as on.
 	is_resume_value : Str -> Bool
 	is_resume_value = |v| List.contains(Bus.resume_values, v)
+
+	# `workout_is_lifting` is the seventh: whether the athlete's Workout
+	# sessions are lifting, which the easy, moderate and hard split reads
+	# (core Sports.workout_lifting_values). Gated at the write like
+	# `units`, since any value but on reads as off.
+	is_workout_lifting_value : Str -> Bool
+	is_workout_lifting_value = |v| List.contains(Sports.workout_lifting_values, v)
 
 	# Absent, empty or unrecognised all read as Metric. The write gate above rejects a bad
 	# value, so an unrecognised one here means a row written before this key existed or by
@@ -902,6 +911,9 @@ expect Config.is_agent_value("claude") and Config.is_agent_value("codex") and Co
 # whether the coach panel resumes the coach's last conversation is a person's
 # setting, on or off
 expect Config.known_key(Bus.resume_key) and Config.user_settable(Bus.resume_key) and Str.contains(Config.known_key_summary, Bus.resume_key) and Config.is_resume_value("on") and Config.is_resume_value("off") and !(Config.is_resume_value("no")) and !(Config.is_resume_value("")) and Config.numeric_key(Bus.resume_key) == Free
+# whether the athlete's Workout sessions are lifting is a person's setting,
+# on or off, off unless set
+expect Config.known_key("workout_is_lifting") and Config.user_settable("workout_is_lifting") and Str.contains(Config.known_key_summary, "workout_is_lifting (on|off") and Config.is_workout_lifting_value("on") and Config.is_workout_lifting_value("off") and !(Config.is_workout_lifting_value("yes")) and !(Config.is_workout_lifting_value("ON")) and !(Config.is_workout_lifting_value("")) and Config.numeric_key("workout_is_lifting") == Free and ConfigKeys.kind_of("workout_is_lifting") == Ok(OnOff("off"))
 
 # The settings the window offers are the keys a person sets here: every key
 # core.ConfigKeys lists is settable by the engine's own rule, every key the
@@ -922,6 +934,7 @@ expect {
 		and List.all(values(Bus.agent_key), Config.is_agent_value)
 		and List.all(values(Bus.coach_key), Config.is_coach_value)
 		and List.all(values(Bus.resume_key), Config.is_resume_value)
+		and List.all(values(Sports.workout_lifting_key), Config.is_workout_lifting_value)
 		and values("strength_log_weight") == Config.log_weight_values
 }
 # the kept keys are the engine's bookkeeping or the window's own, never a

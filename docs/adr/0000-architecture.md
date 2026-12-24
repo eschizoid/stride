@@ -176,7 +176,9 @@ The schema versions itself through `PRAGMA user_version`, whose value is the `sc
 reached through `open_db!`, applies it on the next command. The window reads the same database and states the version
 its queries expect as `engine_schema` in `src/viz/Db.roc`; the e2e suite holds the two equal, so a bump changes both.
 Migrations converge to the current schema idempotently, renaming first, then creating if not exists, then adding
-columns. Legacy-db fixtures in `tests/fixtures/db/` prove that upgrades preserve data.
+columns. Legacy-db fixtures in `tests/fixtures/db/` prove that upgrades preserve data: one database per released schema
+version, each made by that release's own binary (`tools/release-fixtures.sh`), migrates in e2e with every judgment-tier
+row intact.
 
 Pre-1.0, the schema is not a stable contract. With a tiny user base, a structural change does not need a
 backward-compatible migration path for every prior version. It is acceptable to change column types directly, to drop

@@ -427,7 +427,7 @@ E2eReports :: [].{
 		_ = seed_steady_pace_stream!(ctx.db, 821, 2400, 1, 1)
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		walk817 = Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ROUND(COALESCE(threshold_pace_used, 0) * 100) AS INTEGER) || '/' || COALESCE(pi_hard_s, 0) || '/' || COALESCE(pi_easy_s, 0) FROM activity_metrics WHERE activity_id=817;"))
-		check!("a Workout with a distance stream sets no threshold and never scores by pace: HR rung, no pace split (${walk817})", walk817 == "hr_avg/0/0/0")?
+		check!("a Workout with a distance stream sets no threshold and never scores by pace: HR rung, no pace split (${walk817})", walk817 == "hr_strength/0/0/0")?
 		check!("...and its intensity comes from HR, not from hours at its own threshold", Str.trim(sql!(ctx.db, "SELECT COALESCE(hard_s, 0) FROM activity_intensity WHERE activity_id=817;")) == "0")?
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (817,821); DELETE FROM activity_metrics WHERE activity_id IN (817,821); DELETE FROM streams WHERE activity_id IN (817,821);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
@@ -519,7 +519,7 @@ E2eReports :: [].{
 		cols857! = |{}| Str.trim(sql!(ctx.db, "SELECT COALESCE(best_20min_w, -1) || '/' || COALESCE(ftp_used, -1) || '/' || COALESCE(threshold_pace_used, -1) || '/' || COALESCE(pi_easy_s, -1) || '/' || COALESCE(decoupling_pct, -1) || '/' || COALESCE(z1_s, -1) || '/' || printf('%.2f', COALESCE(hr_load, -1)) FROM activity_metrics WHERE activity_id = 857;"))
 		under = lift857!({})
 		uncal857 = cols857!({})
-		check!("four rated lifts leave an unrated lift on its heart-rate load (${under})", under == "hr_avg/30.00")?
+		check!("four rated lifts leave an unrated lift on its heart-rate load, labelled as heart rate alone on a lift (${under})", under == "hr_strength/30.00")?
 		# a fifth rating, on a lift a year AFTER the unrated one, calibrates it at
 		# the next analyze: ratios 4/3, 5/3, 2, 3 and 7/3, median 2, a Workout
 		# among them as lifting
@@ -1169,7 +1169,7 @@ E2eReports :: [].{
 		_ = gate_session!(e.db, 9873, "WeightTraining", ago!(6), 0, 0, 125)
 		_ = stride!(ctx.bin, e.home, ["analyze"])
 		alone = scoring!()
-		check!("doctor says unrated lifts score on heart rate alone when the athlete has rated none (${alone})", alone == "every session scored, mostly on heart rate|strength sessions scored on heart rate alone, since you have rated none; 5 rated with heart rate would scale the rest by your ratings" and conforms!("doctor", "doctor"))?
+		check!("doctor says unrated lifts score on heart rate alone when the athlete has rated none (${alone})", alone == "every session scored, mostly on estimates|strength sessions scored on heart rate alone, since you have rated none; 5 rated with heart rate would scale the rest by your ratings" and conforms!("doctor", "doctor"))?
 		List.for_each!(
 			int_seq(5),
 			|k| {

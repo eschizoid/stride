@@ -65,6 +65,23 @@ Sports :: [].{
 	never_polarized : List(Str)
 	never_polarized = ["WeightTraining", "Yoga", "Pilates"]
 
+	# The config key by which an athlete declares that their `Workout`
+	# sessions are lifting. Strava's generic `Workout` type holds classes
+	# worked by heart rate as well as lifting, so a Workout with no recorded
+	# sets stays in the easy/moderate/hard share unless the key reads "on";
+	# absent, "off" or any other value keeps it there. It moves no session's
+	# load, label or family, only that share, and it is read when the share
+	# is, so it reaches past sessions too.
+	workout_lifting_key : Str
+	workout_lifting_key = "workout_is_lifting"
+
+	# the values the key is written as, and the one that turns it on
+	workout_lifting_values : List(Str)
+	workout_lifting_values = ["on", "off"]
+
+	workout_lifting_on : Str
+	workout_lifting_on = "on"
+
 	# Sports where speed IS the effort signal — runs and swims per ADR 0008.
 	# LOAD-BEARING FOR TWO POLICIES: interval detection's pace routing AND
 	# aerobic decoupling's pace arm. A meter-less RIDE must not fall through

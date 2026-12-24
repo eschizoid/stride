@@ -501,17 +501,26 @@ Schema :: [].{
 	# `polarized` is 1 when the activity counts toward an easy/moderate/hard
 	# SHARE. An 80/20 verdict is about endurance work, and wrist HR during
 	# lifting reads as easy time that would inflate it, so a type in
-	# Sports.never_polarized is always out, and any other strength-like type
-	# (Sports.class) is out when it has recorded sets: with none, a workout is
-	# most often a class worked by heart rate. Only the WeightTraining family
-	# (weight training and workout) can have sets today. Hard-session
-	# predicates read every activity, polarized or not, so a hard lifting
-	# session still counts as a hard day.
+	# Sports.never_polarized is always out, a Workout is out when the
+	# athlete has declared their Workouts lifting (workout_lifting_sql), and
+	# any other strength-like type (Sports.class) is out when it has
+	# recorded sets: with none, a workout is most often a class worked by
+	# heart rate. Only the WeightTraining family (weight training and
+	# workout) can have sets today. Hard-session predicates read every
+	# activity, polarized or not, so a hard lifting session still counts as
+	# a hard day.
 	strength_like_sql : Str
 	strength_like_sql = sql_list(Sports.strength_like)
 
 	never_polarized_sql : Str
 	never_polarized_sql = sql_list(Sports.never_polarized)
+
+	# true for a Workout while the config row Sports.workout_lifting_key
+	# reads Sports.workout_lifting_on, read from the config table as
+	# hr_zone_config reads the zones, so a change to the row reaches every
+	# session at the next read; an absent row is false
+	workout_lifting_sql : Str
+	workout_lifting_sql = "a.sport_type = 'Workout' AND COALESCE((SELECT CAST(c.value AS TEXT) FROM config c WHERE c.key = '${Sports.workout_lifting_key}'), '') = '${Sports.workout_lifting_on}'"
 
 	# sport type names as a quoted SQL list; the names are stride's own
 	# constants, so no value from outside reaches the SQL
@@ -546,6 +555,7 @@ Schema :: [].{
 		\\                     AND COALESCE(m.z1_s, 0) + COALESCE(m.z2_s, 0) + COALESCE(m.z3_s, 0) + COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) > 0 THEN 'hr'
 		\\                ELSE 'none' END AS split_by,
 		\\           CASE WHEN a.sport_type IN (${never_polarized_sql}) THEN 0
+		\\                WHEN ${workout_lifting_sql} THEN 0
 		\\                WHEN a.sport_type IN (${strength_like_sql}) AND EXISTS (SELECT 1 FROM strength_sets ss WHERE ss.activity_id = a.id) THEN 0
 		\\                ELSE 1 END AS polarized
 		\\    FROM activities a

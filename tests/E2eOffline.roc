@@ -5,7 +5,7 @@
 import pf.Stdout
 import E2eAgent exposing [b_agent_loop!, b_command_schemas!]
 import E2eAnalyze exposing [b_invalidation!, b_narration!, b_pace_fill!, b_seed_analyze!]
-import E2eDatabase exposing [b_concurrency!, b_migration!]
+import E2eDatabase exposing [b_concurrency!, b_migration!, b_release_migrations!]
 import E2eImport exposing [b_compare!, b_import!, b_rpe!, b_strength_import!, b_tte_families!]
 import E2eKit exposing [Ctx, check!, env_or!, fixture_tz, need, report_sandbox!, reset_sqlite_errors!, sh!, sqlite_errors!, stride!]
 import E2ePlan exposing [b_complete_latest!, b_events!, b_plan!, b_relabel!, b_targets!, b_threshold_tests!, b_week_plan!]
@@ -139,6 +139,7 @@ E2eOffline :: [].{
 		b_tte_families!(ctx)?
 		b_concurrency!(ctx)?
 		b_migration!(ctx)?
+		b_release_migrations!(ctx)?
 		Ok({})
 	}
 }
