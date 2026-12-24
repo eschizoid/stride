@@ -322,6 +322,17 @@ MapList :: [].{
 	placeholder : Str
 	placeholder = "type to find a place..."
 
+	# the caret of an empty field: its left edge and width, the placeholder
+	# starting a gap past it so the caret never stands on its first letter
+	caret_left : Labels.Rect -> F32
+	caret_left = |field| field.x + 7.0
+
+	caret_w : F32
+	caret_w = 1.5
+
+	placeholder_x : Labels.Rect -> F32
+	placeholder_x = |field| caret_left(field) + caret_w + 3.0
+
 	# a string cut with three dots to a width in the data face
 	cut_to : Scene.Measure, Str, F32, F32 -> Str
 	cut_to = |measure, s, size, w|
@@ -371,7 +382,7 @@ MapList :: [].{
 		card = lay.card
 		st = model.map.list
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, region)
-		field_text = if (st.query == "") fix(Scene.data(placeholder, 12.0, Theme.ink_faint), lay.field.x + 6.0, lay.field.y + 5.0, Left) else fix(Scene.data(field_shown(measure, st.query, lay.field.w - 14.0), 12.0, Theme.ink), lay.field.x + 6.0, lay.field.y + 5.0, Left)
+		field_text = if (st.query == "") fix(Scene.data(placeholder, 12.0, Theme.ink_faint), placeholder_x(lay.field), lay.field.y + 5.0, Left) else fix(Scene.data(field_shown(measure, st.query, lay.field.w - 14.0), 12.0, Theme.ink), lay.field.x + 6.0, lay.field.y + 5.0, Left)
 		c = cols_of(lay.rows)
 		head = [
 			fix(Scene.data("place", 10.0, Theme.ink_faint), c.name_x, lay.head_y + 4.0, Left),
@@ -415,8 +426,8 @@ MapList :: [].{
 		st = model.map.list
 		card = Marks.edged(lay.card, 1.0, Color.with_alpha(Theme.ink_faint, Theme.a_seg_line), Color.with_alpha(Theme.card, Theme.a_card_over))
 		field = Marks.edged(lay.field, 2.0, Theme.ink, Theme.panel)
-		caret_x = lay.field.x + 6.0 + measure(field_shown(measure, st.query, lay.field.w - 14.0), 12.0, Data) + 1.0
-		caret = Marks.block({ x: caret_x, y: lay.field.y + 5.0, w: 1.5, h: field_h - 10.0 }, Theme.ink)
+		caret_x = caret_left(lay.field) + measure(field_shown(measure, st.query, lay.field.w - 14.0), 12.0, Data)
+		caret = Marks.block({ x: caret_x, y: lay.field.y + 5.0, w: caret_w, h: field_h - 10.0 }, Theme.ink)
 		c = cols_of(lay.rows)
 		fills = List.join(List.map(v.rows, |r| Segmented.lit(r.box, row_state(model, r.m.place))))
 		unders = List.join(

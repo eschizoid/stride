@@ -508,3 +508,14 @@ expect List.all(
 		(!fits or (Map.more_of(trip).is_err() and Map.hint_line(trip) == Map.hint_for(10, Bool.True) and !(Str.contains(Map.hint_line(trip), "/ find place")))) and Map.more_of(one).is_err() and Map.hint_line(one) == Map.hint_text(10) and !(Str.contains(Map.hint_line(one), "/ find place"))
 	},
 )
+
+# An empty field's placeholder starts past its caret, so the caret never
+# stands on the placeholder's first letter, at every size.
+expect List.all(
+	List.keep_if(GatePlaces.twenty_models, |e| Str.contains(e.name, "listed at")),
+	|e|
+		match Map.list_view(e.model, GateKit.measure) {
+			Ok(v) => List.any(Map.scene(e.model, GateKit.measure), |p| p.item.text == MapList.placeholder and p.box.x >= MapList.caret_left(v.lay.field) + MapList.caret_w)
+			Err(_) => Bool.False
+		},
+)
