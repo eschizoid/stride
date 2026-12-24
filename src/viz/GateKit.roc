@@ -396,6 +396,7 @@ GateKit :: [].{
 			},
 			health: StateHealth.initial,
 			career_sports: [],
+			works: [],
 			filled: [],
 			seed: { seed: 0.0, first: "", age: 0 },
 			rec_status: Idle,

@@ -404,8 +404,29 @@ under the top), each mark carrying its unit (`0 h`, `10 h`, `20 h`, `30 h`) sinc
 numbers too, the month in progress fainter. Each panel names its quantity and the sport, as `fitness - cycling`. `F`
 steps through every sport the athlete has sessions in. The sports with a threshold come first, the most months of it
 first, and a sport that holds both a power and a pace threshold gets one page for each, with a segment per kind beside
-the title. Then come the sports with sessions and no threshold, the most sessions first. The cards and the heading name
-the sport in plain words; a name too long for a card leaves the card's caption to the heading.
+the title. Then come the work pages below, the most told sessions first, and then the sports with sessions and no
+threshold, the most sessions first, so an athlete with no threshold opens the view on how much of her sessions was work.
+The cards and the heading name the sport in plain words; a name too long for a card leaves the card's caption to the
+heading.
+
+**How much of each session was work.** Every sport and place whose sessions `stride analyze` read as working and resting
+with their share told gets a page of its own (`src/viz/CareerWork.roc`): a sport type and where it was recorded,
+outdoors, indoors on a treadmill or a trainer, or on the water, the place core `Sports.place_sql` states for doctor's
+work-share marker, so a hike stands apart from the walks and an indoor ride from the rides outside. Its first panel is
+each session's share of work as a dot in the sport's colour at its day on the month axis, on an axis marked `0 %`,
+`50 %` and `100 %` (`share of each session running`, with the place after it where it says more, as
+`share of each session pedalling - indoor cycling`); its second each session's longest continuous working stretch, on an
+axis from zero in round minutes, at most two steps (`longest continuous running`, `0:00`, `20:00`, `40:00`); its third
+the family's hours per month, as on every page. A beginner's run/walks that grow from a third running and a minute's
+longest run to three quarters and half an hour read as two clouds of dots rising left to right. A session of the sport
+and place whose share is not told, or that was not read, draws no dot: the first panel's title row counts them and gives
+the engine's reason for the most of them,
+`3 of 38 sessions have no share - not read: most samples lie further apart than the longest gap stride bridges`, after
+the share panel's title or the longest panel's where that leaves more room, cut with three dots to the plot's edge, so
+no session reads as a measured 0 %. The family's segment beside the title reads `work share`, or the sport and place
+where the family has more than one work page (`walking`, `hiking`), and its page without a threshold, which draws its
+fitness, reads `fitness`. The words are the engine's (core `WorkShare` and `Sports.place_name`), so the page,
+`stride activity` and doctor name a session's work alike.
 
 ![The career view](img/career.png)
 
@@ -2257,12 +2278,15 @@ the wall, one sample per length and a lap per interval and per rest, and in open
 the pool_swimmer recording in `tests/E2eAthleteRecordings.roc` cites the source of each shape.
 
 `tools/viz-shapes.sh` starts the real window on each home and captures views through the bus, every career page by
-pressing F, and the session trace on each family's newest session with a detected work interval; a directive that does
-not close `applied` with a fresh PNG fails it. `just viz-shapes` runs both scripts on macOS into `captures/shapes/`;
-CI's `viz-shapes` matrix runs them under Xvfb, one job per group of athletes `viz-build-linux` names, which must hold
-every athlete `tools/fake-athletes.sh --list` names, for the views its capture step lists, and uploads each athlete's
-PNGs as the `viz-shapes-<athlete>` artifact. A new view or mode joins both halves: its fixtures in `src/viz/Shapes.roc`
-and its id in that capture step's view list; a new athlete joins a group in `viz-build-linux`'s grouping step.
+pressing F, the session trace on each family's newest session with a detected work interval, on each family's newest
+session whose share of work is not told or that was not read, and on the newest open-water swim with a told share; a
+directive that does not close `applied` with a fresh PNG fails it. Each athlete's upload carries doctor's answer on the
+home as built, `doctor.json`, which the health tab's fixtures under `src/viz/fixtures/` are refreshed from.
+`just viz-shapes` runs both scripts on macOS into `captures/shapes/`; CI's `viz-shapes` matrix runs them under Xvfb, one
+job per group of athletes `viz-build-linux` names, which must hold every athlete `tools/fake-athletes.sh --list` names,
+for the views its capture step lists, and uploads each athlete's PNGs as the `viz-shapes-<athlete>` artifact. A new view
+or mode joins both halves: its fixtures in `src/viz/Shapes.roc` and its id in that capture step's view list; a new
+athlete joins a group in `viz-build-linux`'s grouping step.
 
 ## Boundaries this compiler imposes
 
@@ -2501,6 +2525,22 @@ rate, and the lifts tab lists them: the trace's card keeps the full width, and o
 when there is one, counts the exercises stored and points there (`4 exercises - sets on the lifts tab`), the picker row
 taking the room right of it. With nothing stored, the line says which absence it is: "no sets logged", or "no sets read"
 when the description holds text no adapter parsed (what `stride strength` counts as `pasted_unparsed`).
+
+**How much of the session was work.** A session `stride analyze` read as working and resting states its work share in
+the trace's card, on rows of its own under the key's row, the comparison row and the plot moving down to make room, in
+the words and units of `stride activity`'s work line (core `WorkShare`): the share of the session that was work, give or
+take its error, what the work was called and its working time of the time read, in the bright ink, then the longest
+continuous working stretch and the working stretches' pace, or a ride's watts, in the muted ink:
+`27% ± 9 running (8:00 of 30:00) · longest continuous 1:00 ± 0:38 · pace 7:15/km`. Each phrase follows the one before it
+on its row and starts the next row where the card has no room for it, and a phrase wider than a whole row wraps at its
+words, so beside the coach panel the reading takes two or three rows and is never cut. A walk reads
+`93% walking (45:00 of 48:20)`, an open-water swim `97% ± 2 swimming (29:10 of 30:00)`. A session whose share is not
+told, or that was not read, says why as every note on a missing number does (docs/design.md, rule 8): a status behind
+the gold dot, `Work: share not told` or `Work: not read`, and the engine's reason as its bullet,
+`One pace between walking and jogging, which speed alone cannot place.`,
+`Most samples lie further apart than the longest gap stride bridges.`, `No cadence or distance stream.`; it writes no
+percent. A session of a sport the reader does not read, lifting among them, and one with no reading stored have no rows,
+the lifting session's exercises line standing as before.
 
 The ghost overlay compares the live session against another of the same KIND — same sport, same unit — because an honest
 axis is not yet a meaningful comparison: a workout and a ride both plot bpm and still answer no question side by side.

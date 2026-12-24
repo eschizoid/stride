@@ -4,16 +4,20 @@
 # each view a directive (view, capture 'png') must close `applied` with a
 # `result` naming a PNG written after it, which is copied to
 # <out>/<shape>/<file>. The career view is captured once per page: the
-# pages F cycles are every family with a trend, then every family with
-# sessions and none (Career.cycle_fams), counted here from the same views
-# the window reads, and the window's focus row must name each page's family
-# before its capture. The session trace is captured once per family with a
-# detected work interval, on that family's newest such session, which the
-# window's focus row must name before its capture, so the blocks show; an
-# athlete with none is captured on the session the trace opens on. A
-# directive that closes any other way, a capture with no file, a page or
-# session the focus never names, or a window that ends fails the run,
-# naming the shape and the view, and prints the window's output.
+# pages F cycles are every family with a trend, then every sport and place
+# with a told share of work, then every family with sessions and none
+# (Career.cycle_fams), counted here from the tables the window reads, and
+# the window's focus row must name each page's family before its capture.
+# The session trace is captured once per family with a detected work
+# interval, on that family's newest such session, which the window's focus
+# row must name before its capture, so the blocks show; an athlete with
+# none is captured on the session the trace opens on. It is captured again
+# on each family's newest session whose share of work is not told or that
+# was not read, so its reason shows, and on the newest open-water swim
+# with a told share. A directive that closes any other way, a capture with
+# no file, a page or session the focus never names, or a window that ends
+# fails the run, naming the shape and the view, and prints the window's
+# output.
 #
 # The window is started by a launcher with HOME set to the shape's home: the
 # macOS bundle's Contents/MacOS/launcher, or the linux package's stride-app,
@@ -134,17 +138,51 @@ trace_sessions() {
      WHERE rn = 1 ORDER BY fam"
 }
 
+# Every session of a family the work-share reader reads (core
+# WorkShare.read_families) with what it stored, and the place it was
+# recorded in as core Sports.place_sql states it: water for a row on the
+# water, '' where the session's speed is its own, indoor otherwise.
+works_sql="SELECT a.id AS id, a.start_local AS start_local, a.sport_family AS fam, a.sport_type AS sport,
+       CASE WHEN (a.sport_type = 'Rowing' AND a.trainer IS 0) THEN 'water'
+            WHEN (CASE WHEN a.sport_type = 'Rowing' THEN a.trainer IS NOT 0 WHEN a.sport_type IN ('VirtualRun', 'VirtualRow') THEN 1
+                       ELSE NOT (a.sport_type IN ('VirtualRide', 'VirtualRun', 'VirtualRow') OR a.trainer IS 1) END) THEN ''
+            ELSE 'indoor' END AS place,
+       COALESCE(m.work_basis, '') <> '' AND m.work_s IS NOT NULL AS told, COALESCE(m.work_reason, '') AS reason,
+       COALESCE(m.route_gps_used, 0) AS gps
+     FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
+     WHERE a.sport_family IN ('Ride', 'Run', 'Rowing', 'Swim', 'Walk') AND (m.work_basis IS NOT NULL OR m.work_reason IS NOT NULL)"
+
+# the trace's further sessions: each family's newest session whose share is
+# not told or that was not read, for a reason the engine words, and the
+# newest open-water swim with a told share, as family|activity id|file
+work_trace_sessions() {
+  q "SELECT fam || '|' || id || '|' || f FROM (
+       SELECT fam, id, '02-trace-' || fam || '-no-share.png' AS f,
+         ROW_NUMBER() OVER (PARTITION BY fam ORDER BY start_local DESC, id DESC) AS rn
+       FROM ($works_sql) WHERE NOT told AND reason IN ('uncertain_speed', 'too_coarse', 'too_sparse', 'no_signal')
+       UNION ALL
+       SELECT fam, id, '02-trace-Swim-open-water.png',
+         ROW_NUMBER() OVER (ORDER BY start_local DESC, id DESC)
+       FROM ($works_sql) WHERE fam = 'Swim' AND told AND gps = 1)
+     WHERE rn = 1 ORDER BY f"
+}
+
 # the career view's pages as Career.cycle_fams orders them: each family and
-# kind with a trend, the most months first, then each family with sessions
-# and no trend, the most sessions first
+# kind with a trend, the most months first; then each sport and place with
+# a told share of work, the most told sessions first and, among equals, the
+# one told first (CareerWork.pages); then each family with sessions and no
+# trend, the most sessions first
 career_pages() {
   q "SELECT fam || '|' || kind FROM (
-       SELECT fam, kind, COUNT(*) AS n, 0 AS part FROM monthly_threshold WHERE kind <> 'tonnage' GROUP BY fam, kind
+       SELECT fam, kind, COUNT(*) AS n, 0 AS part, '' AS f0 FROM monthly_threshold WHERE kind <> 'tonnage' GROUP BY fam, kind
        UNION ALL
-       SELECT COALESCE(sport_family, sport_type), 'none', COUNT(*), 1 FROM activities
+       SELECT fam, 'work-' || sport || CASE WHEN place = '' THEN '' ELSE '-' || place END, COUNT(*), 1, MIN(start_local || printf('%020d', id))
+       FROM ($works_sql) WHERE told GROUP BY fam, sport, place
+       UNION ALL
+       SELECT COALESCE(sport_family, sport_type), 'none', COUNT(*), 2, '' FROM activities
        WHERE COALESCE(sport_family, sport_type) NOT IN (SELECT fam FROM monthly_threshold WHERE kind <> 'tonnage')
        GROUP BY COALESCE(sport_family, sport_type))
-     ORDER BY part, n DESC, fam"
+     ORDER BY part, n DESC, f0, fam"
 }
 
 for shape in $shapes; do
@@ -200,6 +238,12 @@ for shape in $shapes; do
         i=$((i + 1))
       done <<<"$(trace_sessions)"
       [ "$i" -gt 0 ] || capture "the trace view" 2 ""
+      while IFS='|' read -r fam aid file; do
+        [ -n "$fam" ] || continue
+        direct "a move to the trace of $fam session $aid" "view, trace_id" "2, $aid"
+        await "the trace to show $fam session $aid" "SELECT 1 FROM viz_focus WHERE view = 2 AND trace_id = $aid"
+        capture "the trace of $fam session $aid" 2 "$file"
+      done <<<"$(work_trace_sessions)"
     else
       capture "view $v" "$v" ""
     fi
