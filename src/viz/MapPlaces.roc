@@ -184,19 +184,66 @@ MapPlaces :: [].{
 	# of them started: "Lakeside 4, Dec 14", the year added to a day of an
 	# earlier year than the newest route's ("Jun 2024"). A place no tile has
 	# named yet is named by its sports, the two it holds most routes of.
-	# Names are cut to name_max bytes with three dots.
+	# Two places the street map gives one name each take a compass word
+	# (full_names), and every name is then cut to name_max bytes with three
+	# dots, so the row, the list, the focus row and `stride viz` agree.
 	name_max : U64
 	name_max = 18
 
 	cut : Str -> Str
 	cut = |s| if (Str.count_utf8_bytes(s) <= name_max) s else Str.concat(Str.trim_end(Str.from_utf8_lossy(List.take_first(Str.to_utf8(s), name_max - 3))), "...")
 
+	# a place's name alone, cut, with no compass word
 	name_of : Db.Place, List(Named) -> Str
-	name_of = |p, names|
+	name_of = |p, names| cut(whole_name(p, names))
+
+	whole_name : Db.Place, List(Named) -> Str
+	whole_name = |p, names|
 		match List.find_first(names, |n| n.cell == p.cell) {
-			Ok(n) => cut(n.text)
-			Err(_) => if (List.is_empty(p.sports)) "routes" else cut(Str.join_with(List.take_first(p.sports, 2), "/"))
+			Ok(n) => n.text
+			Err(_) => sport_name(p)
 		}
+
+	sport_name : Db.Place -> Str
+	sport_name = |p| if (List.is_empty(p.sports)) "routes" else Str.join_with(List.take_first(p.sports, 2), "/")
+
+	# whether a place still reads as its sports, no tile having named it
+	by_sport : Db.Place, List(Named) -> Bool
+	by_sport = |p, names| !(List.any(names, |n| n.cell == p.cell))
+
+	# Every place's whole name, uncut. Where the street map gives two places
+	# or more one name, each takes a compass word from where its start
+	# stands against the mean of theirs: west or east when it lies at least
+	# as far east or west of that mean as north or south of it, north or
+	# south otherwise ("Portland west", "Portland east"). Projected metres
+	# keep the two directions in proportion at any one latitude, so they are
+	# compared as they are. A place named by its sports takes no word: its
+	# day and count tell it apart.
+	full_names : List(Db.Place), List(Named) -> List(Str)
+	full_names = |places, names| {
+		whole = List.map(places, |p| { p, text: whole_name(p, names), named: !(by_sport(p, names)) })
+		List.map(
+			whole,
+			|e| {
+				twins = List.keep_if(whole, |o| o.named and o.text == e.text)
+				if !(e.named) or List.len(twins) < 2 {
+					e.text
+				} else {
+					k = U64.to_f32(List.len(twins))
+					mx = List.fold(twins, 0.0, |a, o| a + o.p.anchor.x) / k
+					my = List.fold(twins, 0.0, |a, o| a + o.p.anchor.y) / k
+					dx = e.p.anchor.x - mx
+					dy = e.p.anchor.y - my
+					word = if (dx.abs() >= dy.abs()) (if (dx < 0.0) "west" else "east") else if (dy < 0.0) "south" else "north"
+					"${e.text} ${word}"
+				}
+			},
+		)
+	}
+
+	# every place's name as the row's tabs write it: whole, then cut
+	names_of : List(Db.Place), List(Named) -> List(Str)
+	names_of = |places, names| List.map(full_names(places, names), cut)
 
 	months : List(Str)
 	months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -224,17 +271,50 @@ MapPlaces :: [].{
 	}
 
 	label : Db.Place, List(Named), Str -> Str
-	label = |p, names, year| {
+	label = |p, names, year| label_as(name_of(p, names), p, year)
+
+	label_as : Str, Db.Place, Str -> Str
+	label_as = |name, p, year| {
 		when = day_text(p.last_day, year)
-		if (when == "") "${name_of(p, names)} ${U64.to_str(p.count)}" else "${name_of(p, names)} ${U64.to_str(p.count)}, ${when}"
+		if (when == "") "${name} ${U64.to_str(p.count)}" else "${name} ${U64.to_str(p.count)}, ${when}"
 	}
 
 	labels : List(Db.Place), List(Named) -> List(Str)
-	labels = |places, names| List.map(places, |p| label(p, names, newest_year(places)))
+	labels = |places, names| {
+		year = newest_year(places)
+		List.map2(names_of(places, names), places, |n, p| label_as(n, p, year))
+	}
 
 	# the place after the open one, the first after the last
 	next : U64, U64 -> U64
 	next = |open, n| if (n == 0 or open + 1 >= n) 0 else open + 1
+
+	# ── naming a place from the street map ─────────────────────────────────
+	# A place still named by its sports when the list of places opens is
+	# named from the street map's tiles at naming_zoom, about 150 km across
+	# at the equator and less toward the poles, so the server learns a
+	# region rather than a route: the tiles meeting the place's routes
+	# widened by near_m, which hold every town the rule above weighs. Zoom 8
+	# carries every city and town and the larger villages.
+	naming_zoom : U64
+	naming_zoom = 8
+
+	naming_keys : Db.Place, { x : F64, y : F64 } -> List(Tiles.Key)
+	naming_keys = |p, origin| {
+		z = naming_zoom
+		nw = Tiles.cell_at({ x: origin.x + F32.to_f64(p.box.x0 - near_m), y: origin.y + F32.to_f64(p.box.y1 + near_m) }, z)
+		se = Tiles.cell_at({ x: origin.x + F32.to_f64(p.box.x1 + near_m), y: origin.y + F32.to_f64(p.box.y0 - near_m) }, z)
+		cols = span(nw.col, se.col)
+		rows = span(nw.row, se.row)
+		List.join(List.map(rows, |r| List.map(cols, |c| Tiles.key_of(z, c, r))))
+	}
+
+	span : I64, I64 -> List(I64)
+	span = |a, b| {
+		lo = I64.min(a, b)
+		hi = I64.max(a, b)
+		List.map_with_index(List.repeat({}, I64.to_u64_wrap(hi - lo + 1)), |_, i| lo + U64.to_i64_wrap(i))
+	}
 }
 
 # a place with the routes, days and sports given, at a cell
@@ -305,4 +385,37 @@ expect {
 		and MapPlaces.from_slots([home, hills, away], origin, [{ key, state: Drawn(tile), refresh: Done, used: 0 }, { key, state: Fetching, refresh: Done, used: 0 }], []) == got
 		and List.map(MapPlaces.found([home], origin, key, { ..tile, names: List.drop_if(tile.names, |n| n.text == "Homeville") }), |n| n.text) == ["Big Homeville"]
 		and List.map(MapPlaces.found([home], origin, key, { ..tile, names: List.keep_if(tile.names, |n| n.kind >= 2) }), |n| n.text) == ["Hamlet"]
+}
+
+# Two places the street map gives one name each take a compass word, east
+# and west when they lie further apart east to west than north to south,
+# north and south otherwise; a third named apart and a place named by its
+# sports take none; the label cuts the name with its word.
+expect {
+	at = |cell, x, y, sports| { ..place_at(cell, 2, 1, "2026-01-01", sports), anchor: { x, y } }
+	ps = [at(1, -50000.0, 1000.0, ["Ride"]), at(2, 40000.0, -3000.0, ["Run"]), at(3, 0.0, 0.0, ["Walk"]), at(4, 5.0, 5.0, ["Ride"])]
+	ns = [MapPlaces.named(1, 0, 3, "Portland", Wide), MapPlaces.named(2, 0, 3, "Portland", Wide), MapPlaces.named(3, 1, 3, "Salem", Wide)]
+	north = [at(1, 0.0, 90000.0, []), at(2, 1000.0, -2000.0, [])]
+	long = [MapPlaces.named(1, 0, 3, "Santiago de Compostela", Wide), MapPlaces.named(2, 0, 3, "Santiago de Compostela", Wide)]
+	MapPlaces.full_names(ps, ns) == ["Portland west", "Portland east", "Salem", "Ride"]
+		and MapPlaces.full_names(north, ns) == ["Portland north", "Portland south"]
+		and MapPlaces.full_names(north, long) == ["Santiago de Compostela north", "Santiago de Compostela south"]
+		and MapPlaces.names_of(north, long) == ["Santiago de Com...", "Santiago de Com..."]
+		and MapPlaces.labels(ps, ns) == ["Portland west 2, Jan 1", "Portland east 2, Jan 1", "Salem 2, Jan 1", "Ride 2, Jan 1"]
+		and MapPlaces.by_sport(at(4, 0.0, 0.0, ["Ride"]), ns) and !(MapPlaces.by_sport(at(3, 0.0, 0.0, []), ns))
+}
+
+# A place's naming tiles are the zoom-8 tiles meeting its routes widened by
+# near_m: one tile for a place well inside it, more for one whose widened
+# routes cross a tile's edge, and every one at zoom 8.
+expect {
+	z = MapPlaces.naming_zoom
+	s = Tiles.size(z)
+	corner = Tiles.nw(z, 40, 90)
+	inside = { x: corner.x + s / 2.0, y: corner.y - s / 2.0 }
+	edge = { x: corner.x + 1000.0, y: corner.y - s / 2.0 }
+	small = { ..place_at(1, 1, 1, "", []), box: { x0: -1000.0, y0: -1000.0, x1: 1000.0, y1: 1000.0 } }
+	MapPlaces.naming_keys(small, inside) == [Tiles.key_of(z, 40, 90)]
+		and MapPlaces.naming_keys(small, edge) == [Tiles.key_of(z, 39, 90), Tiles.key_of(z, 40, 90)]
+		and List.all(MapPlaces.naming_keys({ ..small, box: { x0: -200000.0, y0: -200000.0, x1: 200000.0, y1: 200000.0 } }, inside), |k| k.z == 8)
 }

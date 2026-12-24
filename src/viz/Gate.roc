@@ -63,6 +63,7 @@ import "Hud.roc" as hud_src : Str
 import "Labels.roc" as labels_src : Str
 import "Map.roc" as map_src : Str
 import "Marks.roc" as marks_src : Str
+import "MapList.roc" as map_list_src : Str
 import "MapNames.roc" as map_names_src : Str
 import "MapPlaces.roc" as map_places_src : Str
 import "Motion.roc" as motion_src : Str
@@ -114,6 +115,7 @@ import "UpdateBoard.roc" as update_board_src : Str
 import "UpdateCoach.roc" as update_coach_src : Str
 import "UpdateCurve.roc" as update_curve_src : Str
 import "UpdateLists.roc" as update_lists_src : Str
+import "UpdateList.roc" as update_list_src : Str
 import "UpdateMap.roc" as update_map_src : Str
 import "UpdateSettings.roc" as update_settings_src : Str
 import "UpdateTrace.roc" as update_trace_src : Str
@@ -181,6 +183,7 @@ Gate :: [].{
 		{ name: "Labels", src: labels_src },
 		{ name: "Map", src: map_src },
 		{ name: "Marks", src: marks_src },
+		{ name: "MapList", src: map_list_src },
 		{ name: "MapNames", src: map_names_src },
 		{ name: "MapPlaces", src: map_places_src },
 		{ name: "Motion", src: motion_src },
@@ -232,6 +235,7 @@ Gate :: [].{
 		{ name: "UpdateCoach", src: update_coach_src },
 		{ name: "UpdateCurve", src: update_curve_src },
 		{ name: "UpdateLists", src: update_lists_src },
+		{ name: "UpdateList", src: update_list_src },
 		{ name: "UpdateMap", src: update_map_src },
 		{ name: "UpdateSettings", src: update_settings_src },
 		{ name: "UpdateTrace", src: update_trace_src },

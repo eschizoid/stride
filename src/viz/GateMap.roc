@@ -650,9 +650,10 @@ expect {
 
 # The row of places sits on the chip row, above the map, between the modes
 # and the content's right edge, so it covers no route; the open place is
-# among the places it shows; and it counts every place it leaves out, at
-# every size, beside the coach panel and at the narrowest share; the footer
-# names N while there is a place to go to.
+# among the places it shows; and its button counts every place it leaves
+# out, or stands alone for the open place, at every size, beside the coach
+# panel and at the narrowest share; the footer names N while there is a
+# place to go to.
 expect List.all(
 	List.keep_if(GateMap.map_models, |e| Str.contains(e.name, "a home and a trip") or Str.contains(e.name, "open on the trip")),
 	|e| {
@@ -664,7 +665,11 @@ expect List.all(
 				shown = List.len(row.shown)
 				above = row.control.box.y + row.control.box.h <= (Map.rect(m.win)).y
 				within = row.control.box.x >= Map.title_x and Segmented.end(row.control) <= right + 0.01 and row.end <= right + 0.01
-				counted = if (row.note == "") shown == n else if (shown == 0) row.note == "${U64.to_str(n)} places" else row.note == "+${U64.to_str(n - shown)} more"
+				counted =
+					match row.more {
+						Err(_) => shown == n
+						Ok(b) => if (b.single) shown == 0 else b.label == "${U64.to_str(n - shown)} more"
+					}
 				open_shown = shown == 0 or List.contains(row.shown, m.map.place)
 				above and within and counted and open_shown and Str.contains(Map.hint_for(m.view, Map.places_shown(m)), "N next place")
 			}

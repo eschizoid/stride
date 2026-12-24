@@ -588,15 +588,41 @@ again to the routes no cluster holds yet (`Geo.places`), so the first place is t
 opens exactly where it did before. The first place stands first; the others follow the newest first. Each reads its
 name, the routes that start there and the day the newest started, `Lakeside 4, Dec 14`, the year added for a day before
 the newest route's year. Until a tile names it, a place is named by the two sport families it holds the most routes of
-(`Ride/Run`), never by its coordinates. A click on a place, or `N`, which steps to the next and from the last back to
-the first, opens the map on that place, framed as the first place is, and closes a card; `0` returns to the first. Heat
-and play follow the same camera. Where the row cannot hold every whole label, every place reads its name alone; where it
-cannot hold those, it shows the first places by name, the open one among them, and counts the rest (`+2 more`), or where
-not even one fits, `3 places`. The row stands on the chip row, above the map, so it covers no route. An athlete whose
-routes gather in one place sees no row and no `N` in the footer. The focus row names the open place (`place`) and every
-place (`places`, one to a line), as the row writes them, while a map mode shows two places or more, and a directive's
-`place` opens a place by its index there, and its `map_id` opens the map on that session's route with its card up;
-either switches to the routes when the directive names no view.
+(`Ride/Run`), never by its coordinates. Two places the street map gives one name each take a compass word from where
+their starts stand against the mean of theirs, `Portland west` and `Portland east`, before a name is cut to 18 bytes
+with three dots, so the row, the list, the focus row and `stride viz` agree. A click on a place, or `N`, which steps to
+the next and from the last back to the first, opens the map on that place, framed as the first place is, and closes a
+card; `0` returns to the first. Heat and play follow the same camera. Where the row cannot hold every whole label, every
+place reads its name alone; where it cannot hold those, it shows the first places by name, the open one among them, and
+after them a button counting the rest, `9 more` beside Lucide's chevron, or where not even one place fits beside it, the
+button alone, naming the open place cut with three dots to the room. While every place fits, the row and the footer are
+exactly as they are without the button. The row stands on the chip row, above the map, so it covers no route. An athlete
+whose routes gather in one place sees no row and no `N` in the footer. The focus row names the open place (`place`) and
+every place (`places`, one to a line), as the row writes them, while a map mode shows two places or more, and a
+directive's `place` opens a place by its index there, whether or not the row gives it a tab, and its `map_id` opens the
+map on that session's route with its card up; either switches to the routes when the directive names no view.
+
+The button, or `/` wherever it shows, opens the list of places (`MapList`, `UpdateList`): a card hung under the chip row
+from the button, moved left to stay inside the content's edge, 344 points wide on a Full or Half view and the content's
+width on a Narrow one, its bottom held 12 points above the map card's. It holds a typing field, a header, a row per
+place (its whole name, its sessions, its last day, and a faint `0` beside the first place), at most ten rows, scrolled a
+row at a time with a scrollbar at its edge, and a footer line. Typed letters filter it, case and accents aside: a name
+that starts with them ranks first, then a name with a word that does (words split at a space, `/` or `-`), then a name
+holding them anywhere, then a place only its sport families match, each rank in the row's order, the matched letters
+underlined in the ink. The open place's row is filled as a chosen segment is and the highlighted one lifted; the
+highlight opens on the open place, and the arrows, the page keys and the pointer move it. Enter opens the highlighted
+place once the highlight has moved, a click on a row opens its place, and either closes the list; Escape, the button or
+a click outside the list closes it, and a click on a tab opens that place and closes it. While it is open every
+printable key types into the field and no view key acts, the coach panel keeps its own keys, the wheel over it scrolls
+the rows rather than zooming the map, and Escape never quits the window. Opening it closes a route's card and never
+moves the camera; its open state is not written to the bus. The footer says the list is naming places from the street
+map, how many are still named by their sports, how many a filter keeps (`3 of 20`), or the list's order. A filter that
+keeps nothing says so, with the slash's alternative: `N` steps through every place.
+
+`/` is read as the character the athlete's keyboard layout typed, not as a key: roc-ray names a key by where it sits on
+a US keyboard (`KeySlash` is the key right of the full stop there, which types `-` on a German layout), while the text
+it delivers is the layout's own character, so Shift and 7 on a German or Spanish keyboard opens the list as the US slash
+does.
 
 A place is named after the town its routes start in, from the city, town and village points of the street-map tiles the
 window holds (`MapPlaces.near_m` and the rule beside it). Each town reaches a distance from its point: a city 12 km and
@@ -607,11 +633,21 @@ names the place, so a ride from Boulder reads Boulder though Denver is larger an
 city or town reaches the start, so a run in a big city's park takes the city's name, not that of a district the map
 carries as a village; suburbs and neighbourhoods never name a place. Where no town reaches the start, as on a trip into
 the hills, the largest town within 25 km of the place's routes names it, a city before a town and a town before a
-village. The names are found when a tile lands or the routes are read, never per frame, and never by fetching a tile. A
-name, once shown, changes at most once, and only to a better one, as when a coarse tile names a place after the largest
-town near it and a closer tile then carries the town the routes start in; it is kept while the routes keep their origin.
-`src/viz/GatePlaces.roc` holds the rule to towns decoded from real tiles, around Boulder, Annecy, Chamonix, Riva del
-Garda, Chicago and Mexico City.
+village. The names are found when a tile lands or the routes are read, never per frame. A name, once shown, changes at
+most once, and only to a better one, as when a coarse tile names a place after the largest town near it and a closer
+tile then carries the town the routes start in; it is kept while the routes keep their origin. `src/viz/GatePlaces.roc`
+holds the rule to towns decoded from real tiles, around Boulder, Annecy, Chamonix, Riva del Garda, Chicago and Mexico
+City.
+
+Most names come from the tiles a view already reads. The list asks for more: when it opens, every place still named by
+its sports and not asked for before has the zoom-8 tiles that meet its routes widened by 25 km fetched
+(`MapPlaces.naming_keys`, `UpdateList.naming_asked`). A zoom-8 tile is about 150 km across at the equator and less
+toward the poles, so OpenFreeMap learns a region the athlete trained in, not a route; at zoom 8 the tiles carry every
+city and town and the larger villages, so a small resort may keep its sports until it is opened. The tiles go through
+the same tasks, cache and budget as the view's: a plan asks for at most four of them after the view's own, the 64 MB
+cache keeps them, and one already held is not fetched again. Each place is asked for once, and its tiles are no longer
+wanted once each has landed or failed; the rows redraw as the names land, keeping the query and the highlight. Offline,
+or with OpenFreeMap refusing, the list works with the names it has and says how many are still named by sport.
 
 A click on a route opens a card for its session over the map, beside where the click landed: the session's name, its
 sport type and day, its distance and moving time in the athlete's units, and its effort as the sport reads it: the pace
@@ -627,10 +663,11 @@ or a click on the card, opens the session on the trace view. The trace picker ho
 route the window first reads that session's picker row and places it where the picker's newest-first order puts it, the
 card saying the trace is on its way; a session whose stream holds nothing the trace can plot says so on the card
 instead. A card whose route is no longer loaded closes. Esc, or a click that picks no route, closes the card, and Esc
-quits only while no card is up. Heat and play take the same click as routes mode, since the hit test is geometry over
-the routes every mode draws, and the card and the highlight draw over the heat and over playback alike. While a map mode
-shows a card, the focus row names its session (`map_id`); a window from before the column writes none, so a row it
-updates keeps whatever map_id a newer window last wrote. Map.hit is the hit test, pure and covered by expects.
+quits only while no card is up and the list of places is shut. Heat and play take the same click as routes mode, since
+the hit test is geometry over the routes every mode draws, and the card and the highlight draw over the heat and over
+playback alike. While a map mode shows a card, the focus row names its session (`map_id`); a window from before the
+column writes none, so a row it updates keeps whatever map_id a newer window last wrote. Map.hit is the hit test, pure
+and covered by expects.
 
 The map loads in a task beside the other views, which open without waiting for it; on the first load the map says it is
 being read until it lands, and it names a read that failed. One map load runs at a time: R pressed while one runs reads
@@ -733,6 +770,10 @@ limits.
   a touchpad's pinch zooms as the wheel does
 - `N` or a place's segment (map tab, routes in two places or more): open the map on the next place, or on the place
   clicked, framed as the first place is; `0` returns to the first
+- `/` or the row's `N more` button (map tab, where some place has no tab): open the list of places; while it is open,
+  letters type into its field, `up` / `down` and `PageUp` / `PageDown` move its highlight, `ENTER` opens the highlighted
+  place, a click opens the place clicked, the wheel scrolls its rows, and `ESC`, the button or a click outside it closes
+  it; no other view key acts, and `Ctrl` chords still do
 - click a route (map view, every mode): open its session's card and highlight the route; where routes overlap, the
   session that started last; a click on no route closes the card
 - `Enter` / click the card (map view): open the card's session on the trace view
@@ -748,7 +789,7 @@ limits.
   file, or why none was written, for a few seconds
 - mouse hover: crosshair + per-day dots + a day card beside the crosshair (form board); a pointer that has not moved,
   pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre
-- `ESC`: quit; on the map with a card up, close the card
+- `ESC`: quit; on the map with a card up, close the card, and with the list of places open, close the list
 - `Ctrl` + `` ` `` or the `coach` chip (title row): while the window offers the coach panel, open the coach panel beside
   the views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's
   section); not offered, nothing, and no chip is drawn
@@ -1541,6 +1582,7 @@ under `img/icons/`, rendered at 32 px for a square of at most 16 points:
 | the career view's streak chip      | a flame, in the streak's ice | `flame`              |
 | the settings view's read-only card | a lock                       | `lock`               |
 | the settings view's Strava card    | a check, in the form colour  | `check`              |
+| the map row's list button          | a chevron, in the faint ink  | `chevron-down`       |
 
 A tab's icon is 13 points square in the pill's ink, white on the lit pill and muted on the rest (`NavIcons`); a Narrow
 view's tab bar shows the icons alone. The coach chip's whistle is as tall as its word, in the word's ink, and the chip

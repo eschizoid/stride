@@ -79,34 +79,37 @@ UpdateMap :: [].{
 			Failed(e) => { ..m0, map: { ..m0.map, cache_err: e } }
 		}
 		match ans {
-			Read(r) => { ..m, map: { ..m.map, tiles: Tiles.land(m.map.tiles, ans, tick), painted: StateMap.unpainted, plan_due: Bool.True, names: MapPlaces.merge(m.map.names, MapPlaces.found(m.map.data.places, m.map.data.origin, r.key, r.tile)) } }
-			Absent(_) => { ..m, map: { ..m.map, tiles: Tiles.land(m.map.tiles, ans, tick), plan_due: Bool.True } }
+			Read(r) => { ..m, map: { ..m.map, tiles: Tiles.land(m.map.tiles, ans, tick), painted: StateMap.unpainted, plan_due: Bool.True, names: MapPlaces.merge(m.map.names, MapPlaces.found(m.map.data.places, m.map.data.origin, r.key, r.tile)), naming: naming_after(m.map.naming, ans) } }
+			Absent(_) => { ..m, map: { ..m.map, tiles: Tiles.land(m.map.tiles, ans, tick), plan_due: Bool.True, naming: naming_after(m.map.naming, ans) } }
 		}
 	}
 
 	# The newest load's map lands and is repainted, its playback bands and
 	# markers built again, and a map marked stale while it was read is read
 	# once more (StateMap.load_on_landing). The places are named again from
-	# every tile the window holds; the names found before are kept while the
-	# routes keep their origin, the point every cell is counted from.
+	# every tile the window holds; the names found before, and the naming
+	# the list of places asked for, are kept while the routes keep their
+	# origin, the point every cell is counted from.
 	landed : StateMap.State, Db.MapData -> StateMap.State
 	landed = |s, data| {
-		kept = if (data.origin == s.data.origin) s.names else []
-		{ ..s, data, speed: Unbuilt, marks: Stale, load: StateMap.load_on_landing(s.stale), stale: Bool.False, painted: StateMap.unpainted, plan_due: Bool.True, names: MapPlaces.from_slots(data.places, data.origin, s.tiles, kept) }
+		same = data.origin == s.data.origin
+		kept = if (same) s.names else []
+		{ ..s, naming: if (same) s.naming else { asked: [], keys: [] }, data, speed: Unbuilt, marks: Stale, load: StateMap.load_on_landing(s.stale), stale: Bool.False, painted: StateMap.unpainted, plan_due: Bool.True, names: MapPlaces.from_slots(data.places, data.origin, s.tiles, kept) }
 	}
 
 	# ── the places ─────────────────────────────────────────────────────────
 	# What opens another place this frame: nothing; a place by its index,
-	# from a directive's place, a click on its segment or N, which steps to
-	# the next; or the session a directive's map_id names, whose route the
-	# map then frames, its place open and its card up. A directive's choice
-	# goes first, then the click, then the key, each judged against the view
-	# the athlete was looking at: `press` is a left press this frame and
-	# `next_key` N with no Control held.
+	# from a directive's place, the list of places, a click on its segment
+	# or N, which steps to the next; or the session a directive's map_id
+	# names, whose route the map then frames, its place open and its card
+	# up. A directive's choice goes first, then the list's, then the click,
+	# then the key, each judged against the view the athlete was looking at:
+	# `press` is a left press this frame, `next_key` N with no Control held,
+	# and `listed` the place the list opened, -1 for none.
 	Pick : [Keep, Go(U64), Session(I64)]
 
-	place_pick : { model : Ui.Model, press : Bool, next_key : Bool, m0 : { x : F32, y : F32 }, asked_place : I64, asked_map : I64 } -> Pick
-	place_pick = |{ model, press, next_key, m0, asked_place, asked_map }| {
+	place_pick : { model : Ui.Model, press : Bool, next_key : Bool, m0 : { x : F32, y : F32 }, asked_place : I64, asked_map : I64, listed : I64 } -> Pick
+	place_pick = |{ model, press, next_key, m0, asked_place, asked_map, listed }| {
 		on = Map.is_map(model.view)
 		n = List.len(model.map.data.places)
 		clicked = if (on and press) Map.place_at(model, m0.x, m0.y) else -1
@@ -114,6 +117,8 @@ UpdateMap :: [].{
 			Session(asked_map)
 		} else if asked_place >= 0 and asked_place < U64.to_i64_wrap(U64.max(n, 1)) {
 			Go(I64.to_u64_wrap(asked_place))
+		} else if listed >= 0 and listed < U64.to_i64_wrap(n) {
+			Go(I64.to_u64_wrap(listed))
 		} else if clicked >= 0 {
 			Go(I64.to_u64_wrap(clicked))
 		} else if on and next_key and Map.places_shown(model) {
@@ -181,7 +186,7 @@ UpdateMap :: [].{
 		# session the picker holds opens on the trace this frame; one it
 		# lacks has its picker row read first, and opens in the frame that
 		# row lands in, while its card still waits on it.
-		map_step = if (Map.is_map(model.view)) (Map.press_step(model.map.drag, { down: d.mouse.is_button_down(Left), pressed: d.mouse.is_button_pressed(Left), on_map: Map.on_map(win, m0.x, m0.y), x: m0.x, y: m0.y })) else { press: Idle, click: Err(NoClick) }
+		map_step = if (Map.is_map(model.view)) (Map.press_step(model.map.drag, { down: d.mouse.is_button_down(Left), pressed: d.mouse.is_button_pressed(Left), on_map: Map.on_map(win, m0.x, m0.y) and !(Map.list_open(model)), x: m0.x, y: m0.y })) else { press: Idle, click: Err(NoClick) }
 		map_act = Map.act({ ..model, win }, map_step.click, { enter: d.is_key_pressed(KeyEnter) or d.is_key_pressed(KeyKpEnter), esc: d.is_key_pressed(KeyEscape) }, Scene.measure_of(model))
 		map_listed = map_act.open >= 0 and List.any(model.trace.ids, |e| e.id == map_act.open)
 		map_open = if (map_listed) map_act.open else if (Map.is_map(model.view) and map_landed >= 0 and map_landed == Map.waiting_on(model.map.card)) map_landed else -1
@@ -247,14 +252,16 @@ UpdateMap :: [].{
 		map_gen2 = if (map_spawn) model.map.gen + 1 else model.map.gen
 		# the street map's tiles: while a map mode shows a landed map with
 		# something on it and the wheel's swipe has settled, a frame plan_now
-		# picks plans the tiles the camera wants (Tiles.plan), starts a task
-		# for each one it picks, and reads the TileJSON first when a tile
-		# needs the network and no template is known
+		# picks plans the tiles the camera wants and after them the first few
+		# naming tiles the list of places asked for (Tiles.plan), starts a task
+		# for each one it picks, and reads the TileJSON first when a tile needs
+		# the network and no template is known
 		tiles_on = Map.is_map(view2) and !(map_unread(model.map.load)) and Map.has_data(model)
 		planning = tiles_on and at_rest and plan_now({ due: model.map.plan_due, was_map: Map.is_map(model.view), resized: map_resized, cam: map_shown, planned: model.map.planned, tick })
 		tile_plan =
 			if planning {
-				want = List.map(Tiles.wanted(Map.cells({ ..model, win }, map_shown)), |c| c.key)
+				view_want = List.map(Tiles.wanted(Map.cells({ ..model, win }, map_shown)), |c| c.key)
+				want = List.concat(view_want, List.take_first(List.drop_if(model.map.naming.keys, |k| List.contains(view_want, k)), naming_batch))
 				Tiles.plan(model.map.tiles, want, model.map.source, tick, tile_retry_ticks)
 			} else {
 				{ slots: model.map.tiles, start: [], ask: Bool.False }
@@ -306,9 +313,10 @@ UpdateMap :: [].{
 	camera_step : { model : Ui.Model, d : Devices.Snapshot, ctrl : Bool, win : { w : F32, h : F32 }, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, tick : U64, wheel : { x : F32, y : F32 }, map_step : { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }, pane2 : Pane.State, pick : Pick } -> { map_drag2 : StateMap.Press, map_cam2 : Geo.Cam, map_moved2 : Bool, map_place2 : U64, map_shown : Geo.Cam, map_swipe2 : Notch.Swipe }
 	camera_step = |{ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick }| {
 		# the map camera: the wheel zooms at the cursor, whether Control is
-		# held or not, `+` (or `=`, the key it shares) and `-` zoom a notch at
-		# the map's centre while Control is up, a left press that began on the
-		# map carries the map with it while held (Map.press_step), a place
+		# held or not, except while the list of places is open, whose rows it
+		# scrolls instead; `+` (or `=`, the key it shares) and `-` zoom a notch
+		# at the map's centre while Control is up, a left press that began on
+		# the map carries the map with it while held (Map.press_step), a place
 		# picked opens the map on it, and 0 returns to the first place's
 		# opening view. A session picked frames its own route. A UI resize
 		# moves every logical point, so a drag spanning one is not carried.
@@ -329,7 +337,7 @@ UpdateMap :: [].{
 			Ok(dd) => Geo.pan(map_cam0, dd.dx, dd.dy)
 			Err(_) => map_cam0
 		}
-		wheeled = wheel_step({ cam: map_cam1, r: map_r, swipe: model.map.swipe, y: if (Map.is_map(view2) and on_map) wheel.y else 0.0, at: m, tick })
+		wheeled = wheel_step({ cam: map_cam1, r: map_r, swipe: model.map.swipe, y: if (Map.is_map(view2) and on_map and !(Map.list_open(model))) wheel.y else 0.0, at: m, tick })
 		key_in = d.is_key_pressed(KeyEqual) or d.is_key_pressed(KeyKpAdd)
 		key_out = d.is_key_pressed(KeyMinus) or d.is_key_pressed(KeyKpSubtract)
 		key_notches = if (!(Map.is_map(view2)) or ctrl) 0.0 else (if (key_in) 1.0 else 0.0) - (if (key_out) 1.0 else 0.0)
@@ -369,6 +377,21 @@ UpdateMap :: [].{
 		map_shown = Map.cam({ ..model, win, map: { ..model.map, moved: map_moved2, cam: map_cam2, place: map_place2 } })
 		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown, map_swipe2: wheeled.swipe }
 	}
+
+	# the naming tiles a plan asks for beside the view's: a few at a time,
+	# never more than the tasks that run at once, so the view's own tiles go
+	# first and the window holds no more tiles than its budget for long
+	naming_batch : U64
+	naming_batch = Tiles.max_running
+
+	# a naming tile is no longer on its way once its answer lands: read, or
+	# missing after the network was tried
+	naming_after : StateMap.Naming, Tiles.Answer -> StateMap.Naming
+	naming_after = |n, ans|
+		match ans {
+			Read(r) => { ..n, keys: List.drop_if(n.keys, |k| k == r.key) }
+			Absent(a) => if (a.tried) { ..n, keys: List.drop_if(n.keys, |k| k == a.key) } else n
+		}
 }
 
 expect UpdateMap.same_cam({ cx: 10.0, cy: 20.0, mpp: 2.0 }, { cx: 10.001, cy: 20.0, mpp: 2.0 }) and !(UpdateMap.same_cam({ cx: 10.0, cy: 20.0, mpp: 2.0 }, { cx: 10.5, cy: 20.0, mpp: 2.0 })) and !(UpdateMap.same_cam({ cx: 10.0, cy: 20.0, mpp: 2.0 }, { cx: 10.0, cy: 20.0, mpp: 2.5 })) and !(UpdateMap.same_cam(StateMap.unpainted, { cx: 0.0, cy: 0.0, mpp: 1.0 }))
@@ -427,7 +450,7 @@ expect {
 	base = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), view: 10 }
 	m = { ..base, map: { ..base.map, data: Gate.trip_fixture, load: Loaded } }
 	one = { ..base, map: { ..base.map, data: Gate.map_fixture, load: Loaded } }
-	pick = |model, press, next, at, place, sess| UpdateMap.place_pick({ model, press, next_key: next, m0: at, asked_place: place, asked_map: sess })
+	pick = |model, press, next, at, place, sess| UpdateMap.place_pick({ model, press, next_key: next, m0: at, asked_place: place, asked_map: sess, listed: -1 })
 	nowhere = { x: 0.0, y: 0.0 }
 	trip_seg = match Map.place_row(m) {
 		Ok(r) =>
