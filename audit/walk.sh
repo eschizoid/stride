@@ -85,7 +85,8 @@ else
   both progress progress
   both reps reps
   both project project "$(day 21)"
-  id="$(run activities --json | pick '[.data[] | select(.sport_type == "Ride")][0].id')"
+  id="$(run activities 5 Ride --json | pick ".data[0].id")"
+  case "$id" in [0-9]*) ok "a ride to work on ($id)" ;; *) no "a ride to work on" "no id: $id" ;; esac
   both activity activity "$id"
   d="$(day 40)"
   sid="$(run plan add "$d" endurance "easy hour" "audit" "1x60:00@Z2" --json | pick .data.id)"
