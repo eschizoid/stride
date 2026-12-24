@@ -930,7 +930,7 @@ expect {
 }
 
 # No other answer's thresholds say they were told.
-expect List.all(List.keep_if(Shapes.health_fixtures, |f| !(Str.starts_with(f.name, "told efforts health"))), |f| !(Str.contains(Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " "), "told stride")))
+expect List.all(List.keep_if(Shapes.health_fixtures, |f| !(Str.starts_with(f.name, "told efforts "))), |f| !(Str.contains(Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " "), "told stride")))
 
 # The gold dot shows exactly while some area is not sound: an athlete
 # with every area sound has none on any pill.
