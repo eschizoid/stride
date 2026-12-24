@@ -3,13 +3,15 @@ import Dates
 import Intensity
 import Metrics
 import Pace
+import Scoring
 import core.Laps
 import core.Series
 import core.Sports
 Thresholds :: [].{
 	# ── thresholds ──────────────────────────────────────────────────────
 	# Derived FTP, whether a window of sessions holds threshold evidence
-	# (ADR 0024), threshold tests (ADR 0020) and critical swim speed. Pure:
+	# (ADR 0024), threshold tests (ADR 0020), critical swim speed, and the
+	# relations that turn a told effort into a threshold (ADR 0032). Pure:
 	# no I/O.
 
 	# The config key name for a sport's threshold PACE, as a SPEED in m/s (the pace
@@ -882,10 +884,181 @@ Thresholds :: [].{
 		}
 	}
 
-	# threshold running speed from a time-trial speed: Daniels' tables put
-	# threshold pace near 94% of 5 km race speed and 90% of 3 km race speed
-	run_test_threshold : Str, F64 -> F64
-	run_test_threshold = |kind, speed| if (kind == "3k") speed * 0.90 else speed * 0.94
+	# ── a told effort (ADR 0032) ────────────────────────────────────────
+	# One recent best effort an athlete tells stride becomes the threshold of
+	# its sport through a published relation, or is refused with the reason
+	# it lies outside the range that relation holds for. Each relation is the
+	# one the same sport's marked test reads, so a told effort and a marked
+	# one of the same distance and time give one threshold.
+
+	# Running: Riegel's endurance equation, t = a x d^k, fitted to world
+	# records (Riegel 1981, Am Sci 69:285-290), solved for the distance an
+	# hour covers. From an effort of `metres` in `seconds`, the hour's speed
+	# is the effort's speed x (3600 / seconds)^(1/k - 1). stride's threshold
+	# pace is the hour's speed, the running counterpart of FTP, which its
+	# derivation reads as 0.95 x the best 20 minutes (ADR 0024, ADR 0025).
+	# k is 1.06, the figure Riegel gave recreational runners and the one race
+	# calculators fix (Vickers and Vertosick 2016,
+	# doi.org/10.1186/s13102-016-0052-y; Drake, Finke and Ferguson 2024,
+	# doi.org/10.1007/s00421-023-05274-5). Riegel's figures run from 1.05 to
+	# 1.08 by age, sex and level, and one runner's own exponent is not known,
+	# so the hour's speed read from an effort far from an hour carries that
+	# spread. A marked `5k` or `3k` test reads this function over the
+	# session's fastest 5 km or 3 km.
+	run_riegel_k : F64
+	run_riegel_k = 1.06
+
+	run_hour_speed : F64, F64 -> F64
+	run_hour_speed = |metres, seconds| (metres / seconds) * (3600.0 / seconds).pow(1.0 / run_riegel_k - 1.0)
+
+	# The range a told run is read over. Riegel's equation describes efforts
+	# from about 3.5 minutes up, his endurance range. On recreational runners
+	# it was calibrated for races up to the half marathon and read the
+	# marathon at least 10 minutes too fast for half of them (Vickers and
+	# Vertosick 2016). So a run counts from 1,500 m lasting at least 3.5
+	# minutes, up to the half marathon's 21,097.5 m. The floor is the weakest
+	# edge: the time a runner holds maximal aerobic speed is near 6 minutes
+	# (Emig and Adam 2024, doi.org/10.3389/fphys.2024.1372092), and an effort
+	# shorter than that is read across the widest spread of the exponent.
+	run_min_m : F64
+	run_min_m = 1500.0
+
+	run_min_s : F64
+	run_min_s = 210.0
+
+	run_max_m : F64
+	run_max_m = 21097.5
+
+	# The men's world records from 1,500 m to the half marathon, ratified by
+	# World Athletics (as listed at
+	# en.wikipedia.org/wiki/List_of_world_records_in_athletics): 1,500 m in
+	# 3:26.00, the mile in 3:42.66, 3,000 m in 7:17.55, 5,000 m in 12:35.36
+	# and 10,000 m in 26:11.00 on the track, the half marathon in 56:51 on the
+	# road. Their speeds fall with distance, so no run is faster than the
+	# record at the longest of these distances it covers.
+	run_records : List({ metres : F64, seconds : F64 })
+	run_records = [
+		{ metres: 1500.0, seconds: 206.0 },
+		{ metres: 1609.344, seconds: 222.66 },
+		{ metres: 3000.0, seconds: 437.55 },
+		{ metres: 5000.0, seconds: 755.36 },
+		{ metres: 10000.0, seconds: 1571.0 },
+		{ metres: 21097.5, seconds: 3411.0 },
+	]
+
+	# the speed of the record at the longest distance in run_records that
+	# `metres` covers, the fastest a run of `metres` can be; 0 below them all
+	run_record_speed : F64 -> F64
+	run_record_speed = |metres|
+		List.fold(run_records, 0.0, |v, r| if (r.metres <= metres) r.metres / r.seconds else v)
+
+	# The threshold speed a told run gives: TooLong past the half marathon,
+	# TooShort under 1,500 m, PastRecord faster than the world record allows,
+	# TooShort again under 3.5 minutes.
+	run_threshold_from_effort : F64, F64 -> Try(F64, [TooShort, TooLong, PastRecord])
+	run_threshold_from_effort = |metres, seconds|
+		if metres > run_max_m {
+			Err(TooLong)
+		} else if metres < run_min_m or seconds <= 0.0 {
+			Err(TooShort)
+		} else if metres / seconds > run_record_speed(metres) {
+			Err(PastRecord)
+		} else if seconds < run_min_s {
+			Err(TooShort)
+		} else {
+			Ok(run_hour_speed(metres, seconds))
+		}
+
+	# Cycling: FTP is the highest power a rider holds for about an hour, and
+	# 0.95 x the mean power of an all-out 20 minutes estimates it (Allen and
+	# Coggan, as Borszcz et al. 2018, doi.org/10.1055/s-0044-101546, state
+	# and test it). A told 20-minute average sets ftp_from_best_20min of it,
+	# the relation a marked `ftp20` test and the derivation read, and a told
+	# hour's average is FTP itself. No factor for any other duration is
+	# published, a ramp's last minute included, so every other duration is
+	# refused.
+	ftp_from_effort : U64, F64 -> Try(F64, [UnpublishedDuration, NoEffort])
+	ftp_from_effort = |seconds, watts|
+		if watts <= 0.0 {
+			Err(NoEffort)
+		} else if seconds == 1200 {
+			Ok(ftp_from_best_20min(watts))
+		} else if seconds == 3600 {
+			Ok(watts)
+		} else {
+			Err(UnpublishedDuration)
+		}
+
+	# Rowing: an erg piece of 20 minutes or more, the effort a marked `ftp20`
+	# test reads on an erg (ADR 0020's update for rowers), turned into watts
+	# through Concept2's watts = 2.80 / pace^3 (Scoring.concept2_watts), times
+	# the athlete's erg scale (Scoring.erg_scale: 1 when it is not known, as
+	# every erg row's pace then reads Concept2 watts), and into an FTP by
+	# ftp_from_best_20min. The 0.95 is cycling's factor; no rowing study
+	# behind it was found. The piece's mean pace understates its best 20
+	# minutes, and the cube of a mean speed understates the mean of the cubed
+	# speeds, so both read low. TooShort under 20 minutes, PastRecord faster
+	# on average than Scoring.erg_record_speed, which no stroke of the fastest
+	# sprint on record reaches.
+	erg_min_s : F64
+	erg_min_s = 1200.0
+
+	erg_ftp_from_effort : F64, F64, F64 -> Try(F64, [TooShort, PastRecord])
+	erg_ftp_from_effort = |metres, seconds, scale|
+		if metres <= 0.0 or seconds < erg_min_s {
+			Err(TooShort)
+		} else if metres / seconds > Scoring.erg_record_speed {
+			Err(PastRecord)
+		} else {
+			Ok(ftp_from_best_20min(Scoring.concept2_watts(metres / seconds) * scale))
+		}
+
+	# The same piece given as the average watts its monitor showed, which
+	# read on the monitor's own scale, as a measured erg row's do.
+	erg_ftp_from_watts : F64, F64 -> Try(F64, [TooShort, NoEffort])
+	erg_ftp_from_watts = |seconds, watts|
+		if seconds < erg_min_s {
+			Err(TooShort)
+		} else if watts <= 0.0 {
+			Err(NoEffort)
+		} else {
+			Ok(ftp_from_best_20min(watts))
+		}
+
+	# Swimming: critical swim speed through an all-out 400 and 200, by the
+	# rules a marked `css` test's pair passes (css_pair): the 200 faster per
+	# length than the 400 by at least css_pace_gap_s over the 400, and no CSS
+	# past the 400 m world record's speed. The distance-time line holds in any
+	# unit, so a yards pool's 400 yd and 200 yd give (365.76 - 182.88) /
+	# (t400 - t200). Telling both times is the athlete's statement that both
+	# were all-out, as marking a test is, so css_min_ratio does not apply.
+	# OneTime when either time is missing (0): one time sets no CSS.
+	PoolUnit : [Metres, Yards]
+
+	css_from_times : PoolUnit, F64, F64 -> Try(F64, [OneTime, NotHard, PastRecord])
+	css_from_times = |unit, t400, t200| {
+		metres = match unit {
+			Metres => 200.0
+			Yards => 182.88
+		}
+		if t400 <= 0.0 or t200 <= 0.0 {
+			Err(OneTime)
+		} else if t400 - 2.0 * t200 < css_pace_gap_s {
+			Err(NotHard)
+		} else if metres / (t400 - t200) > css_max_speed {
+			Err(PastRecord)
+		} else {
+			Ok(metres / (t400 - t200))
+		}
+	}
+
+	# whether a relation gave a value within `tol` of `want`, for the expects
+	near : Try(F64, e), F64, F64 -> Bool
+	near = |r, want, tol|
+		match r {
+			Ok(v) => (v - want).abs() < tol
+			Err(_) => Bool.False
+		}
 
 	# the distance a run or swim test is timed over, in metres
 	test_distance_m : Str -> F64
@@ -979,7 +1152,7 @@ Thresholds :: [].{
 		} else if kind == "5k" or kind == "3k" {
 			d = test_distance_m(kind)
 			secs = fastest_cover_s(time, dist, d).map_err(|_| NeedsDistance)?
-			Ok(run_test_threshold(kind, d / secs))
+			Ok(run_hour_speed(d, secs))
 		} else {
 			Err(UnknownKind)
 		}
@@ -1334,8 +1507,6 @@ expect {
 		and Thresholds.swim_hard(per_length(162.0), List.take_first(swim, 700), Thresholds.expect_zb)
 		and !(Thresholds.swim_hard([], swim, Thresholds.expect_zb))
 }
-expect (Thresholds.run_test_threshold("5k", 4.0) - 3.76).abs() < 0.0001
-expect (Thresholds.run_test_threshold("3k", 4.0) - 3.6).abs() < 0.0001
 expect (Thresholds.test_distance_m("5k") - 5000.0).abs() < 0.001 and (Thresholds.test_distance_m("3k") - 3000.0).abs() < 0.001
 # fastest cover: 10 m/s for 50 s then 5 m/s for 50 s; the fastest 200 m is 20 s,
 # and the fastest 600 m takes the 500 fast metres plus 100 slow ones, 70 s
@@ -1390,13 +1561,25 @@ expect {
 }
 expect Thresholds.test_threshold("tt30", Thresholds.no_swim, [], [{ t: 0, v: 150.0 }], [], []) == Err(NeedsHr)
 expect Thresholds.test_threshold("ftp20", Thresholds.no_swim, [], [], [], []) == Err(NeedsPower)
-# a steady 4 m/s run: the 5k threshold is 94% of it
+# a steady 4 m/s run covers its fastest 5 km in 1,250 s: the marked 5k test
+# sets the hour's speed Riegel's equation gives, 3.768 m/s, the threshold a
+# told 5 km in 20:50 gives
 expect {
 	ts = Iter.fold((0.I64..<1400).iter(), [], |acc, t| List.append(acc, t.to_f64()))
 	ds = List.map(ts, |t| t * 4.0)
-	match Thresholds.test_threshold("5k", Thresholds.no_swim, [], [], ts, ds) {
-		Ok(s) => (s - 3.76).abs() < 0.001
-		Err(_) => False
+	match (Thresholds.test_threshold("5k", Thresholds.no_swim, [], [], ts, ds), Thresholds.run_threshold_from_effort(5000.0, 1250.0)) {
+		(Ok(s), Ok(told)) => (s - 3.7675).abs() < 0.0001 and (s - told).abs() < 0.000001
+		_ => False
+	}
+}
+# the same run's fastest 3 km, 750 s, sets the 3k test's threshold, the one
+# a told 3 km in 12:30 gives
+expect {
+	ts = Iter.fold((0.I64..<1400).iter(), [], |acc, t| List.append(acc, t.to_f64()))
+	ds = List.map(ts, |t| t * 4.0)
+	match (Thresholds.test_threshold("3k", Thresholds.no_swim, [], [], ts, ds), Thresholds.run_threshold_from_effort(3000.0, 750.0)) {
+		(Ok(s), Ok(told)) => (s - told).abs() < 0.000001 and (s - 4.0 * (3600.0.F64 / 750.0).pow(1.0 / 1.06 - 1.0)).abs() < 0.000001
+		_ => False
 	}
 }
 expect Thresholds.test_threshold("5k", Thresholds.no_swim, [], [], [0.0, 10.0], [0.0, 40.0]) == Err(NeedsDistance)
@@ -1479,3 +1662,245 @@ expect {
 	none = Thresholds.contrast_window([{ best: 1.7, run_walk: Bool.True }])
 	c.fastest == 2.8 and c.quartile == 2.1 and none.fastest == 0.0 and none.quartile == 0.0 and !(Thresholds.pace_contrast_holds(2.8, 0.0))
 }
+
+# ── a told effort (ADR 0032) ────────────────────────────────────────
+
+# Riegel's hour carried from three efforts, as fractions of their own
+# speed: 0.917 from 2 km in 13:00, 0.952 from 5 km in 25:00 and 0.971 from
+# 10 km in 36:00
+expect {
+	share = |d, t| Thresholds.run_hour_speed(d, t) / (d / t)
+	(share(2000.0, 780.0) - 0.91707).abs() < 0.00001
+		and (share(5000.0, 1500.0) - 0.95165).abs() < 0.00001
+		and (share(10000.0, 2160.0) - 0.97150).abs() < 0.00001
+}
+
+# a beginner's 2 km in 13:00 sets 2.351 m/s, 7:05 a km; an intermediate's
+# 5 km in 25:00 3.172 m/s, 5:15 a km; a trained runner's 10 km in 36:00
+# 4.498 m/s, 3:42 a km; and a 5 km in 20:00 3.915 m/s, 4:15 a km
+expect Thresholds.near(Thresholds.run_threshold_from_effort(2000.0, 780.0), 2.35147, 0.00001)
+expect Thresholds.near(Thresholds.run_threshold_from_effort(5000.0, 1500.0), 3.17218, 0.00001)
+expect Thresholds.near(Thresholds.run_threshold_from_effort(10000.0, 2160.0), 4.49768, 0.00001)
+expect Thresholds.near(Thresholds.run_threshold_from_effort(5000.0, 1200.0), 3.91545, 0.00001)
+expect {
+	pace = |r|
+		match r {
+			Ok(v) => (1000.0 / v).round_to_i64_try().ok_or(0)
+			Err(_) => 0
+		}
+	pace(Thresholds.run_threshold_from_effort(2000.0, 780.0)) == 425
+		and pace(Thresholds.run_threshold_from_effort(5000.0, 1500.0)) == 315
+		and pace(Thresholds.run_threshold_from_effort(10000.0, 2160.0)) == 222
+		and pace(Thresholds.run_threshold_from_effort(5000.0, 1200.0)) == 255
+}
+
+# A time remembered 5% short raises the threshold 5.0% at every level, and
+# 10% short 10.5%: an hour at the true threshold then scores 91 and 82
+# rather than 100, and an easy hour at 0.75 of it 51 and 46 rather than 56.
+expect {
+	run = |d, t|
+		match (Thresholds.run_threshold_from_effort(d, t), Thresholds.run_threshold_from_effort(d, t * 0.95), Thresholds.run_threshold_from_effort(d, t * 0.90)) {
+			(Ok(v), Ok(v5), Ok(v10)) => {
+				score = |speed, told| Scoring.pace_tss({ ngp_speed: speed, threshold_speed: told, dur_s: 3600.0, exponent: Sports.pace_tss_exponent("Run") })
+				(v5 / v - 1.04958).abs() < 0.00001
+					and (v10 / v - 1.10450).abs() < 0.00001
+					and (score(v, v5) - 90.776).abs() < 0.001
+					and (score(0.75 * v, v5) - 51.061).abs() < 0.001
+					and (score(v, v10) - 81.972).abs() < 0.001
+					and (score(0.75 * v, v10) - 46.109).abs() < 0.001
+			}
+			_ => Bool.False
+		}
+	run(2000.0, 780.0) and run(5000.0, 1500.0) and run(10000.0, 2160.0)
+}
+
+# Riegel's figures of 1.05 and 1.08 instead of 1.06 move the hour read from
+# a 25-minute effort by +0.8% and -1.5%, and from a 13-minute one by +1.4%
+# and -2.6%: the spread grows with the effort's distance from an hour
+expect {
+	at = |k, t| (3600.0.F64 / t).pow(1.0 / k - 1.0)
+	spread = |k, t| at(k, t) / at(Thresholds.run_riegel_k, t) - 1.0
+	(spread(1.05, 1500.0) - 0.00790).abs() < 0.00001
+		and (spread(1.08, 1500.0) + 0.01518).abs() < 0.00001
+		and (spread(1.05, 780.0) - 0.01384).abs() < 0.00001
+		and (spread(1.08, 780.0) + 0.02637).abs() < 0.00001
+}
+
+# where the fixed factor of a marked 5k stood: 0.94 is Riegel's hour from a
+# 20-minute 5 km within 0.05%, while from 30 minutes Riegel's is 0.9615,
+# 2.3% above it
+expect {
+	share = |t| Thresholds.run_hour_speed(5000.0, t) / (5000.0 / t)
+	(share(1200.0) / 0.94 - 1.0).abs() < 0.0005 and (share(1800.0) / 0.94 - 1.02290).abs() < 0.00001
+}
+
+# the edges of a told run: 1,500 m and the half marathon's 21,097.5 m are
+# in, a centimetre either side out; a marathon is too long and 800 m in 4:10
+# too short; 3.5 minutes is in, a tenth of a second less is short
+expect Thresholds.run_threshold_from_effort(1500.0, 300.0).is_ok() and Thresholds.run_threshold_from_effort(1499.99, 300.0) == Err(TooShort)
+expect Thresholds.run_threshold_from_effort(21097.5, 6000.0).is_ok() and Thresholds.run_threshold_from_effort(21097.51, 6000.0) == Err(TooLong)
+expect Thresholds.run_threshold_from_effort(42195.0, 12600.0) == Err(TooLong) and Thresholds.run_threshold_from_effort(800.0, 250.0) == Err(TooShort)
+expect Thresholds.run_threshold_from_effort(1500.0, 210.0).is_ok() and Thresholds.run_threshold_from_effort(1500.0, 209.9) == Err(TooShort)
+expect Thresholds.run_threshold_from_effort(5000.0, 0.0) == Err(TooShort)
+
+# the records: 5 km in 11:00 is past the 5,000 m record (12:35.36), the
+# record itself is not, a hundredth faster is; a 4,999 m faster than the
+# 3,000 m record's speed is past it too; a 1,500 m at the record's own
+# 3:26.00 is no run past it, and lasts under 3.5 minutes
+expect Thresholds.run_threshold_from_effort(5000.0, 660.0) == Err(PastRecord)
+expect Thresholds.run_threshold_from_effort(5000.0, 755.36).is_ok() and Thresholds.run_threshold_from_effort(5000.0, 755.35) == Err(PastRecord)
+expect Thresholds.run_threshold_from_effort(4999.0, 720.0) == Err(PastRecord)
+expect Thresholds.run_threshold_from_effort(1500.0, 206.0) == Err(TooShort) and Thresholds.run_threshold_from_effort(1500.0, 205.9) == Err(PastRecord)
+# the records' speeds fall with distance, so each bounds every longer run
+expect {
+	speeds = List.map(Thresholds.run_records, |r| r.metres / r.seconds)
+	(List.fold(speeds, { ok: Bool.True, prev: 100.0 }, |acc, v| { ok: acc.ok and v < acc.prev, prev: v })).ok
+		and Thresholds.run_record_speed(1499.0) == 0.0
+		and (Thresholds.run_record_speed(7000.0) - 5000.0 / 755.36).abs() < 0.000001
+}
+
+# a beginner's 20 minutes at 130 W sets 123.5 W, an intermediate's at 230 W
+# 218.5 W, a trained rider's at 320 W 304 W, by the relation a marked ftp20
+# reads; an hour's 210 W is an FTP of 210 W
+expect Thresholds.near(Thresholds.ftp_from_effort(1200, 130.0), 123.5, 0.0001)
+expect Thresholds.near(Thresholds.ftp_from_effort(1200, 230.0), 218.5, 0.0001)
+expect Thresholds.near(Thresholds.ftp_from_effort(1200, 320.0), 304.0, 0.0001)
+expect Thresholds.near(Thresholds.ftp_from_effort(3600, 210.0), 210.0, 0.0001)
+expect {
+	w = Iter.fold((0.I64..<1500).iter(), [], |acc, t| List.append(acc, { t, v: 250.0 }))
+	match (Thresholds.test_threshold("ftp20", Thresholds.no_swim, w, [], [], []), Thresholds.ftp_from_effort(1200, 250.0)) {
+		(Ok(marked), Ok(told)) => marked == told
+		_ => Bool.False
+	}
+}
+
+# Power remembered 5% high raises the FTP 5%, 10% high 10%: an hour at the
+# true FTP scores 91 and 83, an easy hour at 0.65 of it 38 and 35 rather
+# than 42. The intermediate's FTPs are then 229.4 W and 240.4 W.
+expect {
+	ride = |w|
+		match (Thresholds.ftp_from_effort(1200, w), Thresholds.ftp_from_effort(1200, w * 1.05), Thresholds.ftp_from_effort(1200, w * 1.10)) {
+			(Ok(f), Ok(f5), Ok(f10)) => {
+				score = |np, ftp| Scoring.tss_from_power({ np, ftp, dur_s: 3600.0 })
+				(score(f, f5) - 90.703).abs() < 0.001
+					and (score(0.65 * f, f5) - 38.322).abs() < 0.001
+					and (score(f, f10) - 82.645).abs() < 0.001
+					and (score(0.65 * f, f10) - 34.917).abs() < 0.001
+			}
+			_ => Bool.False
+		}
+	ride(130.0) and ride(230.0) and ride(320.0)
+		and Thresholds.near(Thresholds.ftp_from_effort(1200, 230.0 * 1.05), 229.425, 0.0001)
+		and Thresholds.near(Thresholds.ftp_from_effort(1200, 230.0 * 1.10), 240.35, 0.0001)
+}
+
+# the edges: a second either side of 20 minutes and of the hour, and a
+# 5-minute 280 W, set none; no watts set none
+expect Thresholds.ftp_from_effort(1199, 230.0) == Err(UnpublishedDuration) and Thresholds.ftp_from_effort(1201, 230.0) == Err(UnpublishedDuration)
+expect Thresholds.ftp_from_effort(3599, 210.0) == Err(UnpublishedDuration) and Thresholds.ftp_from_effort(3601, 210.0) == Err(UnpublishedDuration)
+expect Thresholds.ftp_from_effort(300, 280.0) == Err(UnpublishedDuration)
+expect Thresholds.ftp_from_effort(1200, 0.0) == Err(NoEffort) and Thresholds.ftp_from_effort(3600, -5.0) == Err(NoEffort)
+
+# Concept2's own example, a 2:05 split, is 179.2 W; held for 20:50 over
+# 5,000 m it sets an FTP of 170.24 W, and 186.41 W on an erg whose scale
+# reads 1.095
+expect Thresholds.near(Thresholds.erg_ftp_from_effort(5000.0, 1250.0, 1.0), 170.24, 0.0001)
+expect Thresholds.near(Thresholds.erg_ftp_from_effort(5000.0, 1250.0, 1.095), 170.24 * 1.095, 0.0001)
+
+# a beginner's 4,000 m in 20:00, a 2:30.0 split, sets 98.5 W; an
+# intermediate's 6,000 m in 24:00, 2:00.0, 192.4 W; a trained rower's
+# 6,000 m in 20:30, 1:42.5, 308.8 W
+expect Thresholds.near(Thresholds.erg_ftp_from_effort(4000.0, 1200.0, 1.0), 98.5185, 0.0001)
+expect Thresholds.near(Thresholds.erg_ftp_from_effort(6000.0, 1440.0, 1.0), 192.4190, 0.0001)
+expect Thresholds.near(Thresholds.erg_ftp_from_effort(6000.0, 1230.0, 1.0), 308.7593, 0.0001)
+
+# The cube: the intermediate's 24:00 remembered 5% short raises the FTP
+# 16.6%, 10% short 37.2%, so an hour at the true FTP scores 74 and 53. The
+# beginner's 20:00 and the trained rower's 20:30 remembered short fall under
+# 20 minutes and are refused. Monitor watts remembered 5% or 10% high score
+# the hour 91 and 83, as on a bike.
+expect {
+	match (Thresholds.erg_ftp_from_effort(6000.0, 1440.0, 1.0), Thresholds.erg_ftp_from_effort(6000.0, 1368.0, 1.0), Thresholds.erg_ftp_from_effort(6000.0, 1296.0, 1.0)) {
+		(Ok(f), Ok(f5), Ok(f10)) => {
+			score = |np, ftp| Scoring.tss_from_power({ np, ftp, dur_s: 3600.0 })
+			(f5 / f - 1.16635).abs() < 0.00001
+				and (f10 / f - 1.37174).abs() < 0.00001
+				and (score(f, f5) - 73.509).abs() < 0.001
+				and (score(f, f10) - 53.144).abs() < 0.001
+		}
+		_ => Bool.False
+	}
+}
+expect Thresholds.erg_ftp_from_effort(4000.0, 1140.0, 1.0) == Err(TooShort) and Thresholds.erg_ftp_from_effort(6000.0, 1168.5, 1.0) == Err(TooShort)
+expect {
+	match (Thresholds.erg_ftp_from_watts(1300.0, 200.0), Thresholds.erg_ftp_from_watts(1300.0, 210.0), Thresholds.erg_ftp_from_watts(1300.0, 220.0)) {
+		(Ok(f), Ok(f5), Ok(f10)) =>
+			(f - 190.0).abs() < 0.0001
+				and (Scoring.tss_from_power({ np: f, ftp: f5, dur_s: 3600.0 }) - 90.703).abs() < 0.001
+				and (Scoring.tss_from_power({ np: f, ftp: f10, dur_s: 3600.0 }) - 82.645).abs() < 0.001
+		_ => Bool.False
+	}
+}
+
+# the edges: 20 minutes is in and a tenth of a second less is short, as is
+# a 2,000 m in 8:10; an average at erg_record_speed is in and past it out;
+# no distance and no watts set none
+expect Thresholds.erg_ftp_from_effort(4000.0, 1200.0, 1.0).is_ok() and Thresholds.erg_ftp_from_effort(4000.0, 1199.9, 1.0) == Err(TooShort)
+expect Thresholds.erg_ftp_from_effort(2000.0, 490.0, 1.0) == Err(TooShort)
+expect Thresholds.erg_ftp_from_effort(10800.0, 1200.0, 1.0).is_ok() and Thresholds.erg_ftp_from_effort(10801.0, 1200.0, 1.0) == Err(PastRecord)
+expect Thresholds.erg_ftp_from_effort(0.0, 1300.0, 1.0) == Err(TooShort)
+expect Thresholds.erg_ftp_from_watts(1199.0, 180.0) == Err(TooShort) and Thresholds.erg_ftp_from_watts(1200.0, 0.0) == Err(NoEffort) and Thresholds.erg_ftp_from_watts(1200.0, 180.0).is_ok()
+
+# a beginner's 400 m in 10:00 and 200 m in 4:40 set 0.625 m/s, 2:40 a
+# 100 m; an intermediate's 7:00 and 3:20 0.909 m/s, 1:50; a trained
+# swimmer's 5:00 and 2:24 1.282 m/s, 1:18; each the CSS a marked css test
+# of the same two times stores
+expect {
+	same = |t4, t2|
+		match (Thresholds.css_from_times(Metres, t4, t2), Thresholds.css_pair(t4, t2)) {
+			(Ok(told), Ok(marked)) => told == marked
+			_ => Bool.False
+		}
+	Thresholds.near(Thresholds.css_from_times(Metres, 600.0, 280.0), 0.625, 0.000001)
+		and Thresholds.near(Thresholds.css_from_times(Metres, 420.0, 200.0), 200.0 / 220.0, 0.000001)
+		and Thresholds.near(Thresholds.css_from_times(Metres, 300.0, 144.0), 200.0 / 156.0, 0.000001)
+		and same(600.0, 280.0) and same(420.0, 200.0) and same(300.0, 144.0)
+}
+
+# Both times remembered 5% or 10% short raise CSS by 1/0.95 and 1/0.90,
+# and an hour at the true CSS scores 86 and 73. One time remembered 5%
+# short moves CSS twice as far, either way: the 200 alone scores the hour
+# 114. The 400 alone scores it 74 for the beginner; for the intermediate
+# and the trained swimmer a 400 m 5% short is faster per length than
+# their 200 m, and the pair is refused.
+expect {
+	swim = |t4, t2, only200|
+		match (Thresholds.css_from_times(Metres, t4, t2), Thresholds.css_from_times(Metres, t4 * 0.95, t2 * 0.95), Thresholds.css_from_times(Metres, t4 * 0.90, t2 * 0.90), Thresholds.css_from_times(Metres, t4, t2 * 0.95)) {
+			(Ok(c), Ok(c5), Ok(c10), Ok(c200)) => {
+				score = |told| Scoring.pace_tss({ ngp_speed: c, threshold_speed: told, dur_s: 3600.0, exponent: Sports.pace_tss_exponent("Swim") })
+				(score(c5) - 85.737).abs() < 0.001
+					and (score(c10) - 72.9).abs() < 0.001
+					and (score(c200) - only200).abs() < 0.001
+			}
+			_ => Bool.False
+		}
+	beginner400 =
+		match Thresholds.css_from_times(Metres, 570.0, 280.0) {
+			Ok(c400) => (Scoring.pace_tss({ ngp_speed: 0.625, threshold_speed: c400, dur_s: 3600.0, exponent: Sports.pace_tss_exponent("Swim") }) - 74.429).abs() < 0.001
+			Err(_) => Bool.False
+		}
+	swim(600.0, 280.0, 113.708) and swim(420.0, 200.0, 114.266) and swim(300.0, 144.0, 114.495)
+		and beginner400
+		and Thresholds.css_from_times(Metres, 399.0, 200.0) == Err(NotHard)
+		and Thresholds.css_from_times(Metres, 285.0, 144.0) == Err(NotHard)
+}
+
+# a yards pool's 400 yd in 6:24 and 200 yd in 3:00 set 182.88 / 204 m/s
+expect Thresholds.near(Thresholds.css_from_times(Yards, 384.0, 180.0), 182.88 / 204.0, 0.000001)
+
+# the edges: one time alone sets none; a 200 faster per length than the
+# 400 by exactly the gap is in, by less is not; a CSS just under the 400 m
+# record's speed is in, one past it out
+expect Thresholds.css_from_times(Metres, 480.0, 0.0) == Err(OneTime) and Thresholds.css_from_times(Metres, 0.0, 230.0) == Err(OneTime)
+expect Thresholds.css_from_times(Metres, 401.0, 200.0).is_ok() and Thresholds.css_from_times(Metres, 400.9, 200.0) == Err(NotHard)
+expect Thresholds.css_from_times(Metres, 210.0, 100.0).is_ok() and Thresholds.css_from_times(Metres, 209.9, 100.0) == Err(PastRecord)

@@ -382,6 +382,7 @@ Decisions (docs/adr/):
 | 0029 | where fitness and fatigue start when a history opens mid-training              |
 | 0030 | form is read after the day's training, and where its bands come from           |
 | 0031 | a fast build is fitness gained over four weeks past a published band           |
+| 0032 | a told effort sets a threshold until a measured one replaces it                |
 
 References:
 

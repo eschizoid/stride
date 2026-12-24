@@ -52,14 +52,14 @@ or a gap in the data; check `doctor` before you call it detraining.
 **Tests.** A deliberate all-out session, marked as a test, sets the threshold for 90 days whenever it is higher than the
 derivation: `stride test <activity_id> <kind> [--apply-zones] --json`.
 
-| Kind        | Protocol                                                    | Sets                                          |
-| ----------- | ----------------------------------------------------------- | --------------------------------------------- |
-| `ftp20`     | 20 minutes all-out                                          | power, best 20 minutes × 0.95                 |
-| `ramp`      | ramp test                                                   | power, 75% of the best minute                 |
-| `cp3-12`    | all-out 3 and 12 minutes                                    | power, two-point critical power               |
-| `5k` / `3k` | run time trial                                              | threshold pace, 94% / 90% of trial speed      |
-| `css`       | swim 400 m and a separate 200 m all-out, each between rests | threshold pace (critical swim speed)          |
-| `tt30`      | 30-minute time trial, any sport                             | threshold heart rate from its best 20 minutes |
+| Kind        | Protocol                                                    | Sets                                                              |
+| ----------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
+| `ftp20`     | 20 minutes all-out                                          | power, best 20 minutes × 0.95                                     |
+| `ramp`      | ramp test                                                   | power, 75% of the best minute                                     |
+| `cp3-12`    | all-out 3 and 12 minutes                                    | power, two-point critical power                                   |
+| `5k` / `3k` | run time trial                                              | threshold pace, the trial carried to an hour by Riegel's equation |
+| `css`       | swim 400 m and a separate 200 m all-out, each between rests | threshold pace (critical swim speed)                              |
+| `tt30`      | 30-minute time trial, any sport                             | threshold heart rate from its best 20 minutes                     |
 
 A test is never judged by heart rate: marking it is the athlete's statement that they went all out, so mark only a real
 test. The newest test of a population replaces an older one. `--apply-zones` (tt30 only) writes all four heart-rate zone
