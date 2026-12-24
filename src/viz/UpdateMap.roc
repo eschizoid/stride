@@ -10,6 +10,7 @@ import Db
 import Frame
 import Gate
 import Map
+import MapPicker
 import MapPlaces
 import Notch
 import Motion
@@ -257,10 +258,18 @@ UpdateMap :: [].{
 		# for each one it picks, and reads the TileJSON first when a tile needs
 		# the network and no template is known
 		tiles_on = Map.is_map(view2) and !(map_unread(model.map.load)) and Map.has_data(model)
-		planning = tiles_on and at_rest and plan_now({ due: model.map.plan_due, was_map: Map.is_map(model.view), resized: map_resized, cam: map_shown, planned: model.map.planned, tick })
+		# the map beside the open list of places wants the tiles of its view at
+		# rest, after the view's own and before the naming, and has them planned
+		# as soon as one is missing (MapPicker.wanted)
+		picker_want = match Map.picker_panel({ ..model, win }) {
+			Ok(p) => MapPicker.wanted({ ..model, win }, p, tick)
+			Err(_) => []
+		}
+		picker_due = List.any(picker_want, |k| !(List.any(model.map.tiles, |s| s.key == k)))
+		planning = tiles_on and at_rest and (picker_due or plan_now({ due: model.map.plan_due, was_map: Map.is_map(model.view), resized: map_resized, cam: map_shown, planned: model.map.planned, tick }))
 		tile_plan =
 			if planning {
-				view_want = List.map(Tiles.wanted(Map.cells({ ..model, win }, map_shown)), |c| c.key)
+				view_want = List.concat(List.map(Tiles.wanted(Map.cells({ ..model, win }, map_shown)), |c| c.key), List.drop_if(picker_want, |k| List.contains(List.map(Map.cells({ ..model, win }, map_shown), |c| c.key), k)))
 				want = List.concat(view_want, List.take_first(List.drop_if(model.map.naming.keys, |k| List.contains(view_want, k)), naming_batch))
 				Tiles.plan(model.map.tiles, want, model.map.source, tick, tile_retry_ticks)
 			} else {

@@ -64,11 +64,13 @@ import "Labels.roc" as labels_src : Str
 import "Map.roc" as map_src : Str
 import "Marks.roc" as marks_src : Str
 import "MapList.roc" as map_list_src : Str
+import "MapPicker.roc" as map_picker_src : Str
 import "MapNames.roc" as map_names_src : Str
 import "MapPlaces.roc" as map_places_src : Str
 import "Motion.roc" as motion_src : Str
 import "../map/Mvt.roc" as mvt_src : Str
 import "Notch.roc" as notch_src : Str
+import "PlaceMap.roc" as place_map_src : Str
 import "Pane.roc" as pane_src : Str
 import "../map/Pbf.roc" as pbf_src : Str
 import "Plan.roc" as plan_src : Str
@@ -186,11 +188,13 @@ Gate :: [].{
 		{ name: "Map", src: map_src },
 		{ name: "Marks", src: marks_src },
 		{ name: "MapList", src: map_list_src },
+		{ name: "MapPicker", src: map_picker_src },
 		{ name: "MapNames", src: map_names_src },
 		{ name: "MapPlaces", src: map_places_src },
 		{ name: "Motion", src: motion_src },
 		{ name: "Mvt", src: mvt_src },
 		{ name: "Notch", src: notch_src },
+		{ name: "PlaceMap", src: place_map_src },
 		{ name: "Pane", src: pane_src },
 		{ name: "Pbf", src: pbf_src },
 		{ name: "Plan", src: plan_src },

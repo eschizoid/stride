@@ -626,6 +626,39 @@ is not written to the bus. The footer says the list is naming places from the st
 their sports, how many a filter keeps (`3 of 20`), or the list's order. A filter that keeps nothing says so, with the
 slash's alternative: `N` steps through every place.
 
+On a Full view (from `Theme.full_w`), a map of the athlete's own places stands beside the list, and the two share one
+selection (`MapPicker`, `PlaceMap`). One card holds both. It runs from under the chip row to 12 points above the map
+card's bottom, and a faint rule divides it. The list keeps its own left edge and its 344 points, and its rows fill the
+card's height. The map takes the wider side of the map card: the left when the list's centre lies right of the middle of
+the span from the map card's left edge plus 12 to the content's right edge, else the right. The map draws the street
+map's water alone, filled over the card's ground, from the same tasks, cache and budget as the map card. It reads one
+zoom coarser than `Tiles.zoom_for` gives its scale, since a map of water reads as well from those tiles at a fraction of
+their weight, and it asks for no tile while it moves or while the wheel over it has yet to rest. A tile not yet drawn
+shows its nearest drawn ancestor. With no tile at all, as offline, the dots stand on the plain ground and the map writes
+nothing. The map opens fitted to every place, padded by 28 points and the largest dot's radius, and never closer than
+450 km of ground across at the places' mean latitude, so one city opens among its neighbours and one country opens as
+that country. Each place is a dot whose radius is 3 plus 1.5 times the square root of its sessions, in the volume ramp's
+third step. Dots that would overlap merge into a group, largest first, until none do; a group sums its sessions, stands
+at their weighted mean, shows its count of places, and is redone for every camera. The open place's dot or group wears
+an ink ring and the highlighted one a fainter ring, with an ink centre on a lone place. The highlighted and open places
+are always labelled; at most three more labels follow, the largest dots or groups whose label keeps clear of every dot,
+count and label, each cut between whole letters to the room it has. A group's label names its largest member and counts
+the rest, `Lisbon +2`. The places a typed filter leaves out shrink to faint small dots, and the map moves to fit the
+ones it keeps; clearing the field returns the map to the athlete's own view. The arrows light the highlighted place's
+dot, and an arrow that carries the highlight off the map steps the map back out to every place listed. Pointing at a dot
+highlights its row, and pointing at a group highlights its first member in the list's order. A click on a group zooms
+into it, and Escape or a click on the sea steps back out one view at a time before either closes the list. A click on a
+lone dot opens its place as Enter does on its row: the map carries the point to its centre while it zooms to about 80 km
+across, the card fades over the last 45% of the 340 ms move, and the map card then opens on the place as it always does.
+The other moves take 260 ms, and 300 ms into a group; each eases by smoothstep, its centre in a straight line and its
+scale geometric. The window reads no reduced-motion setting from the system, so the moves are kept that short, and
+`STRIDE_VIZ_STILL` lands each at once. The wheel over the map zooms it at the pointer as the map card's wheel does
+(`Notch.zoom`), between 450 km across and the whole world, and over the list it scrolls the rows. The pointer shows the
+pointing hand over a dot or a group, since roc-ray has no zoom cursor. The footer reads the list's keys with the click
+into a group and Escape's step out. The map card behind keeps its camera throughout, and while the list is shut the map
+of the places costs nothing per frame. Narrower than Full, beside the coach panel at its default split included, the
+list is the list alone.
+
 `/` is read as the character the athlete's keyboard layout typed, not as a key: roc-ray names a key by where it sits on
 a US keyboard (`KeySlash` is the key right of the full stop there, which types `-` on a German layout), while the text
 it delivers is the layout's own character, so Shift and 7 on a German or Spanish keyboard opens the list as the US slash
