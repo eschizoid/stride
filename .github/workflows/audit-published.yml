@@ -1,0 +1,181 @@
+name: audit-published
+on:
+  push:
+    branches: ['audit/**']
+permissions:
+  contents: read
+env:
+  TAG: v0.34.0
+  VERSION: stride 0.34.0
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  homes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-roc
+      - name: Fill two fake athletes with the published command
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" -p stride-cli-linux-x86_64 -O stride
+          chmod +x stride
+          roc build tests/e2e.roc --output=e2e --opt=dev --no-cache
+          sh tools/fake-athletes.sh ./stride ./e2e homes beginner rich
+          tar -czf homes.tgz homes/beginner/.stride homes/rich/.stride
+      - uses: actions/upload-artifact@v7
+        with: { name: homes, path: homes.tgz, retention-days: 3 }
+
+  first-day:
+    needs: homes
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Windows'
+        uses: ./.github/actions/unzip-shim
+      - uses: ./.github/actions/setup-roc
+      - name: Install with the one line the README gives
+        if: runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/eschizoid/stride/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install with the one line the README gives (Windows PowerShell)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          irm https://raw.githubusercontent.com/eschizoid/stride/main/install.ps1 | iex
+          "$env:LOCALAPPDATA\Programs\stride\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: It is the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          got="$(stride --version | tr -d '\r')"; echo "$got"
+          [ "$got" = "$VERSION" ]
+      - name: Build the harness that plays Strava
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe=e2e; [ "$RUNNER_OS" != Windows ] || exe=e2e.exe
+          roc build tests/e2e.roc --output=$exe --opt=dev --no-cache
+      - name: A first day, from nothing to the first sync
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          exe=./e2e; [ "$RUNNER_OS" != Windows ] || exe=./e2e.exe
+          bash audit/walk.sh first "$(command -v stride)" "$exe"
+      - uses: actions/download-artifact@v8
+        if: ${{ !cancelled() }}
+        with: { name: homes }
+      - name: The main commands on a trained athlete's history
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          tar -xzf homes.tgz
+          bash audit/walk.sh commands "$(command -v stride)" "$PWD/homes/rich"
+
+  installers:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: The published release over 0.33.0
+        if: runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          bash tools/install-check.sh latest | tee latest.txt
+          grep -qF "$TAG" latest.txt
+          bash tools/install-check.sh release v0.33.0
+      - name: The published release over 0.33.0 (Windows PowerShell)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tools/install-check.ps1 release v0.33.0 powershell
+      - name: The published release over 0.33.0 (PowerShell 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/install-check.ps1 release v0.33.0 pwsh
+
+  suites:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-roc
+      - name: Both end-to-end suites against the published command
+        run: |
+          set -euo pipefail
+          brew install just
+          gh release download "$TAG" -p stride-cli-macos-arm64 -O stride
+          chmod +x stride
+          before="$(shasum -a 256 stride)"
+          ROC=roc just --no-deps e2e
+          ROC=roc just --no-deps e2e-sync
+          [ "$before" = "$(shasum -a 256 stride)" ]
+
+  window-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: raylib's libraries, and a virtual display
+        run: |
+          set -euo pipefail
+          sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
+          sudo apt-get update -qq || sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1 libx11-6 libxrandr2 libxinerama1 libxi6 libxcursor1 libasound2t64 xvfb xauth libgl1-mesa-dri sqlite3
+      - name: The published window starts, seeds a home and answers its bus
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" -p stride-app-linux-x86_64.tar.gz
+          mkdir -p stage; tar -xzf stride-app-linux-x86_64.tar.gz -C stage
+          bash tools/package-viz.sh linux prove
+          sh tools/viz-bus.sh stage/stride-app/bin/stride stage/stride-app/stride-viz
+          xvfb-run -a -s '-screen 0 1920x1080x24' bash tools/package-viz.sh linux start
+
+  window-windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Unpack the published app
+        shell: pwsh
+        run: |
+          gh release download $env:TAG -p stride-app-windows-x86_64.zip
+          Expand-Archive stride-app-windows-x86_64.zip -DestinationPath stage
+          Get-ChildItem stage/stride-app | Select-Object Name
+      - name: Real keys, and the tab the coach reads (issue 795)
+        shell: pwsh
+        run: ./tools/viz-keys-windows.ps1 stage/stride-app
+      - name: The coach panel starts an agent
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/viz-term-windows.ps1 stage/stride-app/stride-viz.exe stage/stride-app/bin/stride.exe stage/stride-app/bin/stride-term.exe
+      - name: Its launcher seeds a fresh home
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash tools/package-viz.sh windows prove
+
+  window-macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: The published app verifies and seeds a home
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" -p stride-app-macos-arm64.zip -p stride-cli-macos-arm64
+          mkdir -p stage; ditto -x -k stride-app-macos-arm64.zip stage
+          chmod +x stride-cli-macos-arm64
+          bash tools/package-viz.sh macos verify stage/Stride.app stride-cli-macos-arm64
+          bash tools/package-viz.sh macos prove stage/Stride.app
