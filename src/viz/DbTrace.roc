@@ -199,8 +199,9 @@ DbTrace :: [].{
 	trace_step = |count| if (count <= trace_points) 1 else count // trace_points
 	# The pace channel's samples: (time, distance) pairs read together,
 	# differenced to per-second SPEED by the same core.Series discipline the
-	# engine scores with (gaps over max_fill_gap are pauses and emit
-	# nothing), then drawn as pace_line says. One json_each per query,
+	# engine scores with (a step too long for the recording's own rate,
+	# core Series.recorded_gap, is a pause and emits nothing), then drawn
+	# as pace_line says. One json_each per query,
 	# zipped in Roc - the single-table shape load_trace! runs, so the pace
 	# channel puts no query shape of its own through the platform.
 	# Positional zip is correct because both arrays come from the same
@@ -240,8 +241,33 @@ DbTrace :: [].{
 			pace_line(Laps.speed_1s(load_laps!(db, aid)), 1, 800)
 		} else {
 			pairs = load_dist_pairs!(db, aid)
-			pace_line(Series.speed_1s(pairs), pace_window(pairs), 800)
+			stream_line(pairs, 800)
 		}
+	}
+
+	# the pace line of a session drawn from its distance stream
+	stream_line : List({ t : I64, v : F64 }), U64 -> List(F32)
+	stream_line = |pairs, cap| pace_line(Series.speed_1s_within(pairs, Series.recorded_gap(pairs)), pace_window(pairs), cap)
+
+	# A phone that records a point every one to twenty seconds draws a run
+	# at one pace as one line at that pace, its heart rate beside it whole
+	# too; a two-minute pause in it is a gap in both; and a watch that
+	# records every second still breaks at a fifteen-second stop.
+	expect {
+		uneven = [17, 12, 8, 4, 12, 20, 15, 11, 18, 1, 9, 18, 13, 8, 4, 12, 8, 16, 1, 20]
+		times = |from, n| List.fold(List.join(List.repeat(uneven, n)), [from], |acc, dt| List.append(acc, (List.last(acc) ?? 0) + dt))
+		at_pace = |ts, held| List.map(ts, |t| { t, v: 2.5 * (t - held(t)).to_f64() })
+		whole = |line| !(List.is_empty(line)) and List.all(line, |v| v > 0.0)
+		phone = times(0, 6)
+		end = List.last(phone) ?? 0
+		again = times(end + 120, 6)
+		paused = List.concat(at_pace(phone, |_| 0), at_pace(again, |_| 120))
+		beats = |ts| List.map(ts, |t| { t, v: 140.0 })
+		watch = List.concat(at_pace(seconds(0, 100), |_| 0), at_pace(seconds(115, 215), |_| 15))
+		run = stream_line(at_pace(phone, |_| 0), 5000)
+		whole(run) and List.all(run, |v| (v - 2.5).abs() < 0.01) and whole(hr_line(beats(phone), 5000))
+			and List.count_if(stream_line(paused, 5000), |v| v == 0.0) == 120 and List.count_if(hr_line(beats(List.concat(phone, again)), 5000), |v| v == 0.0) >= 119
+			and List.count_if(stream_line(watch, 5000), |v| v == 0.0) >= 14
 	}
 
 	# a swim's laps as the engine's lap_rows view reads them, in Strava's
@@ -331,11 +357,11 @@ DbTrace :: [].{
 		}
 
 	# heart rate as a pace trace's time base draws it: one entry per second
-	# from the first, a beat held across a gap the 1 Hz discipline fills
-	# and a pause left out, then cut into at most `cap` runs as pace_line
+	# from the first, a beat held across a step the recording's own rate
+	# explains (core Series.recorded_gap) and a pause left out, then cut into at most `cap` runs as pace_line
 	# cuts the pace, each the mean of its beats
 	hr_line : List({ t : I64, v : F64 }), U64 -> List(F32)
-	hr_line = |pairs, cap| bucket_moving(pace_seconds(Series.resample_1s_pairs(pairs, Hold)), cap)
+	hr_line = |pairs, cap| bucket_moving(pace_seconds(Series.resample_1s_pairs_within(pairs, Hold, Series.recorded_gap(pairs))), cap)
 
 	# beats every two seconds hold through the second between them, so a
 	# five-minute stream keeps its level at every point of a line cut to
@@ -366,7 +392,8 @@ DbTrace :: [].{
 	# distance moves, counted over its moving stretches
 	pace_window : List({ t : I64, v : F64 }) -> I64
 	pace_window = |pairs| {
-		steps = List.keep_if(List.map2(pairs, List.drop_first(pairs, 1), |a, b| { dt: b.t - a.t, dd: b.v - a.v }), |st| st.dt >= 1 and st.dt <= Series.max_fill_gap)
+		joined = Series.recorded_gap(pairs)
+		steps = List.keep_if(List.map2(pairs, List.drop_first(pairs, 1), |a, b| { dt: b.t - a.t, dd: b.v - a.v }), |st| st.dt >= 1 and st.dt <= joined)
 		span = List.fold(steps, 0, |acc, st| acc + st.dt)
 		moves = U64.to_i64_wrap(List.count_if(steps, |st| st.dd > 0.0))
 		if (moves == 0) pace_window_least

@@ -20,6 +20,32 @@ Series :: [].{
 	max_sample_gap_s : I64
 	max_sample_gap_s = 30
 
+	# The longest step between two samples that a line drawn from a recording
+	# runs through. A watch that writes every second bridges up to
+	# max_fill_gap, and a longer step is a pause. A phone or a watch that
+	# saves power writes every ten or twenty seconds while the athlete keeps
+	# moving, so a step is a pause there only when it is long beside the
+	# recording's own: more than recorded_steps times its median step. That
+	# count is a labelled best approximation (ADR 0026): a recording whose
+	# steps vary evenly between nothing and twice their median holds none
+	# longer. Never past max_sample_gap_s, the longest step that counts as
+	# training time anywhere. It decides what a line joins, and no stored
+	# number reads it.
+	recorded_gap : List({ t : I64, v : F64 }) -> I64
+	recorded_gap = |samples| {
+		steps = List.keep_if(List.map2(samples, List.drop_first(samples, 1), |a, b| b.t - a.t), |dt| dt >= 1 and dt <= max_sample_gap_s)
+		I64.min(max_sample_gap_s, I64.max(max_fill_gap, recorded_steps * median_step(steps, 1)))
+	}
+
+	recorded_steps : I64
+	recorded_steps = 3
+
+	# the smallest number of seconds at least half the steps lie within,
+	# counted up from `s`
+	median_step : List(I64), I64 -> I64
+	median_step = |steps, s|
+		if (s >= max_sample_gap_s or 2 * List.count_if(steps, |dt| dt <= s) >= List.len(steps)) s else median_step(steps, s + 1)
+
 	# A negative watt is impossible; a 1-second sample above 2500 W exceeds the
 	# highest human peak power ever recorded (elite track sprinters top out ~2500 W),
 	# so it's a misreporting trainer / sensor glitch, not effort. Dropping the sample
@@ -146,13 +172,17 @@ Series :: [].{
 	# jitter walking the odometer backwards) clamps to zero rather than
 	# asserting the athlete ran in reverse.
 	speed_1s : List({ t : I64, v : F64 }) -> List({ t : I64, v : F64 })
-	speed_1s = |dist_pairs| {
-		d1 = resample_1s_linear(dist_pairs)
+	speed_1s = |dist_pairs| speed_1s_within(dist_pairs, max_fill_gap)
+
+	# the same speed with the longest step it bridges named by the caller
+	speed_1s_within : List({ t : I64, v : F64 }), I64 -> List({ t : I64, v : F64 })
+	speed_1s_within = |dist_pairs, bound| {
+		d1 = resample_1s_pairs_within(dist_pairs, Interpolate, bound)
 		List.keep_oks(
 			List.map2(d1, List.drop_first(d1, 1), |a, b| { a, b }),
 			|x| {
 				dt = x.b.t - x.a.t
-				if dt >= 1 and dt <= max_fill_gap {
+				if dt >= 1 and dt <= bound {
 					raw = (x.b.v - x.a.v) / (dt).to_f64()
 					Ok({ t: x.b.t, v: if (raw < 0.0) (0.0) else raw })
 				} else {
@@ -243,6 +273,18 @@ Series :: [].{
 		}
 	}
 
+	# a recording of a sample a second, or every three seconds, joins up to
+	# max_fill_gap; one every five seconds up to fifteen; one every ten or
+	# more up to max_sample_gap_s; and one sample alone, or none, reads as a
+	# sample a second does
+	expect {
+		every = |s| List.map_with_index(List.repeat({}, 40), |_, i| { t: U64.to_i64_wrap(i) * s, v: 0.0 })
+		recorded_gap(every(1)) == 10 and recorded_gap(every(3)) == 10 and recorded_gap(every(5)) == 15 and recorded_gap(every(10)) == 30 and recorded_gap(every(20)) == 30
+			and recorded_gap(List.take_first(every(1), 1)) == 10 and recorded_gap([]) == 10
+	}
+	# pauses do not stretch a recording's own step: a sample a second with a
+	# stop after every one still joins up to max_fill_gap
+	expect recorded_gap(List.join(List.map_with_index(List.repeat({}, 20), |_, i| [{ t: U64.to_i64_wrap(i) * 90, v: 0.0 }, { t: U64.to_i64_wrap(i) * 90 + 1, v: 0.0 }]))) == 10
 	expect resample_1s([{ t: 0.I64, v: 100.0 }, { t: 3.I64, v: 130.0 }]) == [100.0, 100.0, 100.0, 130.0]
 	expect resample_1s_linear([{ t: 0.I64, v: 0.0 }, { t: 4.I64, v: 8.0 }]) == [{ t: 0.I64, v: 0.0 }, { t: 1.I64, v: 2.0 }, { t: 2.I64, v: 4.0 }, { t: 3.I64, v: 6.0 }, { t: 4.I64, v: 8.0 }]
 	# a pause is not filled: the gap stays a gap in the pairs
