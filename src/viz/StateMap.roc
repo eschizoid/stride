@@ -5,6 +5,7 @@ import rr.Shader
 import Db
 import MapPlaces
 import Motion
+import Notch
 
 StateMap :: [].{
 	# The map view's state, one field of the window's model (Ui.Model's
@@ -48,10 +49,8 @@ StateMap :: [].{
 		names : List(MapPlaces.Named),
 		# the left button held on a press that began on the map (Map.press_step)
 		drag : Press,
-		# the wheel's swipe on the map: the tick it last moved there, 0 before
-		# it ever has, and the notches it has zoomed since it began, positive
-		# in (UpdateMap.swipe_step)
-		swipe : { at : U64, notches : F32 },
+		# the wheel's swipe on the map (Notch.zoom)
+		swipe : Notch.Swipe,
 		# the card a click on a route opened (Map.act)
 		card : Card,
 		# the map's offscreen picture, sized to the framebuffer's pixels and
@@ -115,7 +114,7 @@ StateMap :: [].{
 		place: 0,
 		names: [],
 		drag: Idle,
-		swipe: { at: 0, notches: 0.0 },
+		swipe: Notch.no_swipe,
 		card: Closed,
 		rt: NoTarget,
 		paint: Bool.False,

@@ -1,6 +1,7 @@
 import rr.Devices
 import Board
 import Curve
+import Gate
 import Scroll
 import Segmented
 import Table
@@ -121,8 +122,8 @@ UpdateBoard :: [].{
 	# The form board's range and the day cursor it shares with the table: a
 	# range chip, a directive's range or a key, and the arrows', wheel's and
 	# keys' walk of the cursor.
-	range_step : { model : Ui.Model, d : Devices.Snapshot, view : U8, win : { w : F32, h : F32 }, m0 : { x : F32, y : F32 }, directive : Ui.Asked } -> { clicked_chip : U64, range : U64, walked : Board.Cursor, cursor : I64 }
-	range_step = |{ model, d, view, win, m0, directive }| {
+	range_step : { model : Ui.Model, d : Devices.Snapshot, view : U8, win : { w : F32, h : F32 }, m0 : { x : F32, y : F32 }, directive : Ui.Asked, wheel_by : I64 } -> { clicked_chip : U64, range : U64, walked : Board.Cursor, cursor : I64 }
+	range_step = |{ model, d, view, win, m0, directive, wheel_by }| {
 		# the range control is a button row: a left click on a segment selects
 		# it, hit-tested against the frame-true view render will draw, through
 		# the control each view draws (Board.range_control on the board,
@@ -163,23 +164,57 @@ UpdateBoard :: [].{
 		# crosshair, table scroll); the other views leave it parked. It counts
 		# days back from the series' latest day, the last ANALYZED day and not
 		# necessarily today (0 = that column, -1 = off); LEFT walks older,
-		# RIGHT newer, and the board clamps to its window. On the table a wheel
-		# notch or an up/down arrow walks it too, a row at a time as the lifts
-		# list scrolls (Scroll.notch): up older, down newer. On the board RIGHT
-		# walks on from the latest measured day into the projected days it
-		# draws (Board.step); the table holds measured days only, so there
-		# RIGHT from the latest turns the cursor off
+		# RIGHT newer, and the board clamps to its window. On the table the
+		# wheel walks it too, a row for each of the frame's wheel rows
+		# (UpdateLists.wheel_rows), or a row for an up/down arrow: up older,
+		# down newer. On the board RIGHT walks on from the latest measured day
+		# into the projected days it draws (Board.step); the table holds
+		# measured days only, so there RIGHT from the latest turns the cursor
+		# off
 		walked =
 			if (view != 0 and view != 3) { back: model.cursor, ahead: model.cursor_ahead }
 			else {
 				here = { back: model.cursor, ahead: if (view == 0) model.cursor_ahead else 0 }
 				projected = if (view == 0) List.len(Board.shown_proj(model)) else 0
-				rows = if (view == 3) (Scroll.table_rows(Scroll.notch((d.mouse.wheel_delta()).y), d.is_key_pressed(KeyUp), d.is_key_pressed(KeyDown))) else 0
-				if (d.is_key_pressed(KeyLeft) or rows < 0) Board.step(here, Older, projected)
-				else if (d.is_key_pressed(KeyRight) or rows > 0) Board.step(here, Newer, projected)
+				rows = if (view == 3) (Scroll.table_rows(wheel_by, d.is_key_pressed(KeyUp), d.is_key_pressed(KeyDown))) else 0
+				older = if (d.is_key_pressed(KeyLeft)) 1 else if (rows < 0) 0 - rows else 0
+				newer = if (older > 0) 0 else if (d.is_key_pressed(KeyRight)) 1 else if (rows > 0) rows else 0
+				walk = |dir, n| List.fold(List.repeat(0, (I64.to_u64_try(n)) ?? 0), here, |c, _| Board.step(c, dir, projected))
+				if (older > 0) walk(Older, older)
+				else if (newer > 0) walk(Newer, newer)
 				else { back: model.cursor, ahead: model.cursor_ahead }
 			}
 		cursor = walked.back
 		{ clicked_chip, range, walked, cursor }
 	}
+}
+
+# the day cursor on the table after a run of wheel deltas, each frame's
+# rows read as every list reads them (UpdateLists.wheel_rows)
+table_walk : Ui.Model, List(F32) -> I64
+table_walk = |model, ys| {
+	none = { has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1 }
+	at = { x: 300.0, y: 300.0 }
+	end = List.fold(
+		ys,
+		model,
+		|m, y| {
+			d = Devices.none.with_mouse_wheel({ x: 0.0, y })
+			r = UpdateLists.wheel_rows({ model: m, d, win: m.win, m0: at })
+			s = UpdateBoard.range_step({ model: m, d, view: 3, win: m.win, m0: at, directive: none, wheel_by: r.rows })
+			{ ..m, list_wheel: r.list_wheel2, cursor: s.cursor, cursor_ahead: s.walked.ahead }
+		},
+	)
+	end.cursor
+}
+
+# On the table a slow two-finger swipe toward the user on a macOS trackpad,
+# five hundredths of a notch a frame for forty frames, walks the day cursor
+# two days newer, a row each twenty frames; one mouse notch walks it a day
+# as it always has, and three notches in one frame three days
+expect {
+	t = (List.first(Gate.table_models)) ?? { name: "", model: Gate.empty_model(Gate.default_size) }
+	m = { ..t.model, cursor: 10, cursor_ahead: 0 }
+	table_walk(m, List.repeat(-0.05, 40)) == 8 and table_walk(m, List.repeat(0.05, 40)) == 12
+		and table_walk(m, [-1.0]) == 9 and table_walk(m, [1.0]) == 11 and table_walk(m, [-3.0]) == 7
 }

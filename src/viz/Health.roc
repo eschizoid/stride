@@ -485,6 +485,19 @@ Health :: [].{
 	scroll_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
 	scroll_at = |l| { x: l.panel.x + l.panel.w - 10.0, top: l.room.top, bottom: l.room.bottom, hint_x: l.room.x }
 
+	# which list a wheel at (x, y) scrolls: 1 over the easy list, 0 for the
+	# thresholds list anywhere else
+	list_under : Ui.Model, F32, F32 -> U64
+	list_under = |model, x, y|
+		match model.health.read {
+			Read(d) => {
+				ls = lists(model, Scene.measure_of(model), d)
+				if (List.len(ls) > 1 and ((List.get(ls, 1)).map_ok(|l| Marks.inside(x, y, l.panel)) ?? Bool.False)) 1 else 0
+			}
+
+			_ => 0
+		}
+
 	# The offsets after a frame's wheel notches or key steps: the list under
 	# the pointer moves, the thresholds list for a key, each clamped to its
 	# end; a list a resize or reload shortened pulls its offset back in.

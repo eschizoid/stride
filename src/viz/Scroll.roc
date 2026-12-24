@@ -82,21 +82,16 @@ Scroll :: [].{
 	# The lifts list's rows are near one height, so a row a notch reads as a
 	# steady glide; a list of tall wrapped rows stepped a row a notch jumps.
 	# Such a list keeps its offset in pixels instead and takes the lifts
-	# list's feel: a wheel notch (`notch`, as the lifts list reads one) moves
-	# it `Theme.scroll_step` pixels, a lift row's height, and an up or down
-	# key to the next or the previous row's top. The offset stays in [0,
-	# px_last]: how far the content outruns its room. The list draws every
-	# row its room shows, the rows its edges cut clipped there (clipped!).
+	# list's feel: each of a frame's wheel rows (Notch.rows, as every list
+	# reads them) moves it `Theme.scroll_step` pixels, a lift row's height,
+	# and an up or down key to the next or the previous row's top. The
+	# offset stays in [0, px_last]: how far the content outruns its room.
+	# The list draws every row its room shows, the rows its edges cut
+	# clipped there (clipped!).
 
-	# a wheel's vertical delta as rows, the way every list reads it: down a
-	# row for a notch toward the user, up a row for one away, none for less
-	# than a tenth of a notch
-	notch : F32 -> I64
-	notch = |wheel_y| if (wheel_y < -0.1) 1 else if (wheel_y > 0.1) (-1) else 0
-
-	# a row-walking list's step this frame (the data table's days): a wheel
-	# notch first, then the up and down arrows; negative walks up, toward the
-	# list's top
+	# a row-walking list's step this frame (the data table's days): the
+	# frame's wheel rows first, then the up and down arrows; negative walks
+	# up, toward the list's top
 	table_rows : I64, Bool, Bool -> I64
 	table_rows = |notches, up, down| if (notches != 0) notches else if (up) (-1) else if (down) 1 else 0
 
@@ -255,9 +250,9 @@ eq = |a, b| (a - b).abs() < 0.01
 rows20 : List(F32)
 rows20 = List.repeat(26.0, 20)
 
-# a wheel reads as one row a notch, the way the lifts list has always read
-# it: down for a delta toward the user, up for one away, none under a tenth
-expect Scroll.notch(-1.0) == 1 and Scroll.notch(-0.3) == 1 and Scroll.notch(2.0) == -1 and Scroll.notch(0.05) == 0 and Scroll.notch(-0.05) == 0
+# the data table walks every row a frame's wheel brings, the wheel ahead of
+# the arrows, and several notches in one frame walk as many rows
+expect Scroll.table_rows(3, Bool.True, Bool.False) == 3 and Scroll.table_rows(-4, Bool.False, Bool.True) == -4
 
 # a notch moves a pixel list one lift row's height, and never past either
 # end: 20 rows of 26 in a room of 182 run 338 past it

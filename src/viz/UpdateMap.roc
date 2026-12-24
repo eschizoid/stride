@@ -11,6 +11,7 @@ import Frame
 import Gate
 import Map
 import MapPlaces
+import Notch
 import Motion
 import Pane
 import Scene
@@ -224,11 +225,11 @@ UpdateMap :: [].{
 	# swipe settled), whether the map is read again, and the tiles the
 	# camera wants (Tiles.plan). The read and the fetches are spawned by the
 	# caller.
-	tiles_step : { model : Ui.Model, win : { w : F32, h : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, tick : U64, map_drag2 : StateMap.Press, map_shown : Geo.Cam, map_swipe2 : { at : U64, notches : F32 } } -> { map_zoomed : Bool, map_resized : Bool, map_idle : Bool, map_spawn : Bool, map_gen2 : U64, planning : Bool, tile_plan : Tiles.Plan, template : Str }
+	tiles_step : { model : Ui.Model, win : { w : F32, h : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, tick : U64, map_drag2 : StateMap.Press, map_shown : Geo.Cam, map_swipe2 : Notch.Swipe } -> { map_zoomed : Bool, map_resized : Bool, map_idle : Bool, map_spawn : Bool, map_gen2 : U64, planning : Bool, tile_plan : Tiles.Plan, template : Str }
 	tiles_step = |{ model, win, layout, view2, tick, map_drag2, map_shown, map_swipe2 }| {
 		map_zoomed = notch_off(model.map.painted, map_shown)
 		map_resized = layout.scale != model.ui_scale or win.w != model.win.w or win.h != model.win.h
-		at_rest = settled(map_swipe2, tick)
+		at_rest = Notch.settled(map_swipe2, tick)
 		map_idle = at_rest and (
 			match map_drag2 {
 				Idle => Bool.True
@@ -266,72 +267,28 @@ UpdateMap :: [].{
 	}
 
 	# ── the zoom ───────────────────────────────────────────────────────────
-	# A notch is one unit of the wheel's delta: the step a mouse wheel's
-	# click reports, and the unit a trackpad reports fractions of. GLFW,
-	# which roc-ray's window sits on, reports a mouse wheel's click as one
-	# notch on every system; a trackpad on macOS as a tenth of the points
-	# the system scrolled by; a touchpad on Windows in 120ths of a notch,
-	# and its pinch as the wheel with Control held; and a touchpad on X11 as
-	# whole clicks. The window reads the sum of every report since the
-	# frame before.
+	# The wheel zooms the map as the window reads every zoom (Notch.zoom): a
+	# notch by `notch_zoom`, a frame by `notch_zoom` raised to its notches,
+	# no frame more than a notch and no swipe more than Notch.swipe_notches.
 	#
-	# A notch zooms the map by `notch_zoom`, and a frame by `notch_zoom`
-	# raised to its notches, so a movement zooms by the same factor however
-	# the frames cut it, a movement of a few hundredths of a notch zooms by
-	# its share, and the same movement back returns to the same picture. No
-	# frame zooms more than `frame_notches`, one mouse-wheel click's step,
-	# and no swipe more than `swipe_notches`. A swipe is the wheel moving
-	# one way with no rest as long as `settle_ticks`, so it holds the
-	# momentum a trackpad on macOS reports after the fingers lift, and a
-	# flick stops short of the map's limit however long its momentum runs;
-	# a turn the other way starts a new swipe at once.
-	#
-	# Until the wheel has rested for `settle_ticks`, the picture is laid back
-	# scaled to the zoom the map shows (Map.picture_box) and repainted only
-	# once it is a notch from it, and no tiles are planned, so a swipe
+	# Until the wheel has rested for Notch.settle_ticks, the picture is laid
+	# back scaled to the zoom the map shows (Map.picture_box) and repainted
+	# only once it is a notch from it, and no tiles are planned, so a swipe
 	# repaints no more often than a wheel clicking a notch a frame and asks
 	# for the tiles of the zoom it rests at.
 	notch_zoom : F32
 	notch_zoom = 1.25
 
-	frame_notches : F32
-	frame_notches = 1.0
-
-	swipe_notches : F32
-	swipe_notches = 10.0
-
-	settle_ticks : U64
-	settle_ticks = Frame.ticks_per_second // 10
-
-	# the factor `n` notches zoom by, above 1 closer
+	# the factor `n` notches zoom the map by, above 1 closer
 	notch_factor : F32 -> F32
-	notch_factor = |n| if (n == 0.0) 1.0 else F32.pow(notch_zoom, n)
-
-	# whether the wheel has rested on the map for settle_ticks, or never
-	# moved there
-	settled : { at : U64, notches : F32 }, U64 -> Bool
-	settled = |s, tick| s.at == 0 or tick >= s.at + settle_ticks
-
-	# The notches a frame's wheel delta `y`, positive away from the user,
-	# which zooms in, takes on the frame at `tick`, and the swipe after it.
-	swipe_step : { at : U64, notches : F32 }, F32, U64 -> { notches : F32, swipe : { at : U64, notches : F32 } }
-	swipe_step = |s, y, tick|
-		if y == 0.0 {
-			{ notches: 0.0, swipe: s }
-		} else {
-			going = !(settled(s, tick)) and ((y > 0.0 and s.notches >= 0.0) or (y < 0.0 and s.notches <= 0.0))
-			base = if (going) s.notches else 0.0
-			want = F32.max(0.0 - frame_notches, F32.min(frame_notches, y))
-			took = if (want > 0.0) F32.min(want, F32.max(0.0, swipe_notches - base)) else F32.max(want, F32.min(0.0, 0.0 - swipe_notches - base))
-			{ notches: took, swipe: { at: U64.max(tick, 1), notches: base + took } }
-		}
+	notch_factor = |n| Notch.factor(notch_zoom, n)
 
 	# The camera after a frame's wheel delta `y` zooms it at the pointer
 	# `at` inside the map's rectangle `r`, the swipe after it, and whether
 	# the frame zoomed.
-	wheel_step : { cam : Geo.Cam, r : Geo.Rect, swipe : { at : U64, notches : F32 }, y : F32, at : { x : F32, y : F32 }, tick : U64 } -> { cam : Geo.Cam, swipe : { at : U64, notches : F32 }, zoomed : Bool }
+	wheel_step : { cam : Geo.Cam, r : Geo.Rect, swipe : Notch.Swipe, y : F32, at : { x : F32, y : F32 }, tick : U64 } -> { cam : Geo.Cam, swipe : Notch.Swipe, zoomed : Bool }
 	wheel_step = |w| {
-		step = swipe_step(w.swipe, w.y, w.tick)
+		step = Notch.zoom(w.swipe, w.y, w.tick)
 		cam = if (step.notches == 0.0) w.cam else Geo.zoom_at(w.cam, w.r, notch_factor(step.notches), w.at.x, w.at.y)
 		{ cam, swipe: step.swipe, zoomed: step.notches != 0.0 }
 	}
@@ -346,7 +303,7 @@ UpdateMap :: [].{
 	# at the map's centre, a place picked opens on that place, 0 returns to
 	# the first place, and a move of the coach panel fits the open place
 	# again.
-	camera_step : { model : Ui.Model, d : Devices.Snapshot, ctrl : Bool, win : { w : F32, h : F32 }, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, tick : U64, wheel : { x : F32, y : F32 }, map_step : { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }, pane2 : Pane.State, pick : Pick } -> { map_drag2 : StateMap.Press, map_cam2 : Geo.Cam, map_moved2 : Bool, map_place2 : U64, map_shown : Geo.Cam, map_swipe2 : { at : U64, notches : F32 } }
+	camera_step : { model : Ui.Model, d : Devices.Snapshot, ctrl : Bool, win : { w : F32, h : F32 }, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, tick : U64, wheel : { x : F32, y : F32 }, map_step : { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }, pane2 : Pane.State, pick : Pick } -> { map_drag2 : StateMap.Press, map_cam2 : Geo.Cam, map_moved2 : Bool, map_place2 : U64, map_shown : Geo.Cam, map_swipe2 : Notch.Swipe }
 	camera_step = |{ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick }| {
 		# the map camera: the wheel zooms at the cursor, whether Control is
 		# held or not, `+` (or `=`, the key it shares) and `-` zoom a notch at
@@ -601,9 +558,9 @@ expect {
 	pairs = List.map_with_index(List.drop_first(cams, 1), |c, i| { was: (List.get(cams, i)) ?? c, now: c })
 	last = (List.last(run)) ?? m
 	end = last.map.cam
-	rested = zoom_frame(last, { y: 1.0, tick: 100 + List.len(run) + UpdateMap.settle_ticks, at, ctrl: Bool.False, keys: [] })
+	rested = zoom_frame(last, { y: 1.0, tick: 100 + List.len(run) + Notch.settle_ticks, at, ctrl: Bool.False, keys: [] })
 	List.all(pairs, |p| p.was.mpp <= p.now.mpp * 1.25 * 1.0001)
-		and (end.mpp * F32.pow(1.25, UpdateMap.swipe_notches) - 1000.0).abs() < 1000.0 * 0.001
+		and (end.mpp * F32.pow(1.25, Notch.swipe_notches) - 1000.0).abs() < 1000.0 * 0.001
 		and end.mpp > Geo.min_mpp * 100.0
 		and (rested.map.cam.mpp * 1.25 - end.mpp).abs() < end.mpp * 0.0001
 }
@@ -674,9 +631,12 @@ expect {
 	swiping = { at: 100, notches: 0.6 }
 	mid = step(part, swiping, 101)
 	whole = step(notch, swiping, 101)
-	rest = step(part, swiping, 100 + UpdateMap.settle_ticks)
+	rest = step(part, swiping, 100 + Notch.settle_ticks)
 	!(mid.map_zoomed) and !(mid.map_idle) and !(mid.planning)
 		and whole.map_zoomed and !(whole.planning)
 		and !(rest.map_zoomed) and rest.map_idle and rest.planning
-		and UpdateMap.settled({ at: 0, notches: 0.0 }, 3)
+		and Notch.settled({ at: 0, notches: 0.0 }, 3)
 }
+
+# a swipe settles after a tenth of a second of the window's ticks
+expect Notch.settle_ticks == Frame.ticks_per_second // 10

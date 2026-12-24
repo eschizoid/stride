@@ -3,6 +3,7 @@ import core.Series
 import rr.Devices
 import Db
 import Gate
+import Notch
 import Scene
 import Theme
 import Trace
@@ -251,13 +252,28 @@ UpdateTrace :: [].{
 			}
 		}
 
+	# the trace's zoom a wheel notch multiplies, or divides
+	zoom_step : F32
+	zoom_step = 1.15
+
+	# The zoom after a frame's wheel delta `y` on the frame at `tick`, and
+	# the swipe after it, as the window reads every zoom (Notch.zoom): a
+	# notch zooms by zoom_step, in or out to the bit as it always has, and a
+	# frame by zoom_step raised to its notches, kept within 1 and 20.
+	zoom_by : F32, Notch.Swipe, F32, U64 -> { zoom : F32, swipe : Notch.Swipe }
+	zoom_by = |zoom, swipe, y, tick| {
+		z = Notch.zoom(swipe, y, tick)
+		moved = if (z.notches < 0.0) zoom / Notch.factor(zoom_step, 0.0 - z.notches) else zoom * Notch.factor(zoom_step, z.notches)
+		{ zoom: F32.min(20.0, F32.max(1.0, moved)), swipe: z.swipe }
+	}
+
 	# The trace view's frame once its keys have picked: the session a
 	# directive or the map names, whether it is a switch and a fetch, the
 	# camera, the ghost beside it, the sport filter and the layers, and the
 	# samples a cache hit lands. The fetches it asks for are spawned by the
 	# caller.
-	switch_step : { model : Ui.Model, d : Devices.Snapshot, view : U8, ctrl : Bool, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, win : { w : F32, h : F32 }, directive : Ui.Asked, map_open : I64, want_sel : U64, want_ghost : I64, want_sport : Str } -> { want_sel2 : U64, moving : Bool, trace_fetch : Bool, trace_gen2 : U64, wheel : { x : F32, y : F32 }, trace_zoom2 : F32, trace_pan2 : F32, want_ghost2 : I64, want_sport2 : Str, layers2 : Bus.Layers, ghost_gen2 : U64, ghost_fetch : Bool, ghost_loading2 : Bool, ghost2 : List(F32), ghost_day2 : Str, ghost_dur2 : F32, trace2 : List(F32), segs2m : List(Db.Seg), trace_splits2 : List(Series.Split), trace_laps2 : Db.LapPanel, trace_sets2 : Db.StrengthLog, trace_hr2 : List(F32), trace_wbal2 : { line : List(F32), w_prime_kj : F32, low_kj : F32, past : Bool, why : Str }, trace_dur2 : F32, trace_day2 : Str, trace_unit2 : Str }
-	switch_step = |{ model, d, view, ctrl, m, layout, win, directive, map_open, want_sel, want_ghost, want_sport }| {
+	switch_step : { model : Ui.Model, d : Devices.Snapshot, tick : U64, view : U8, ctrl : Bool, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, win : { w : F32, h : F32 }, directive : Ui.Asked, map_open : I64, want_sel : U64, want_ghost : I64, want_sport : Str } -> { want_sel2 : U64, moving : Bool, trace_fetch : Bool, trace_gen2 : U64, wheel : { x : F32, y : F32 }, trace_zoom2 : F32, trace_swipe2 : Notch.Swipe, trace_pan2 : F32, want_ghost2 : I64, want_sport2 : Str, layers2 : Bus.Layers, ghost_gen2 : U64, ghost_fetch : Bool, ghost_loading2 : Bool, ghost2 : List(F32), ghost_day2 : Str, ghost_dur2 : F32, trace2 : List(F32), segs2m : List(Db.Seg), trace_splits2 : List(Series.Split), trace_laps2 : Db.LapPanel, trace_sets2 : Db.StrengthLog, trace_hr2 : List(F32), trace_wbal2 : { line : List(F32), w_prime_kj : F32, low_kj : F32, past : Bool, why : Str }, trace_dur2 : F32, trace_day2 : Str, trace_unit2 : Str }
+	switch_step = |{ model, d, tick, view, ctrl, m, layout, win, directive, map_open, want_sel, want_ghost, want_sport }| {
 		# The map's card opens the session whose route was clicked. A
 		# directive's session wins over it: an id names one session exactly
 		# and wins over a day, and a day names whichever session of that day
@@ -287,16 +303,17 @@ UpdateTrace :: [].{
 		# every switch opens a new generation, fetch or not: a hit also retires
 		# whatever fetch the previous selection still had in flight
 		trace_gen2 = if (moving) (model.trace.gen + 1) else model.trace.gen
-		# the trace camera: wheel zooms anchored at the cursor's moment, a held
-		# left drag pans, 0 resets - and a session switch resets (the window
-		# belonged to the old ride)
+		# the trace camera: the wheel zooms anchored at the cursor's moment
+		# by the size of its movement (zoom_by), a held left drag pans, 0
+		# resets - and a session switch resets (the window belonged to the
+		# old ride)
 		wheel = d.mouse.wheel_delta()
+		wheeled = if (view == 2) zoom_by(model.trace.zoom, model.trace.swipe, wheel.y, tick) else { zoom: model.trace.zoom, swipe: model.trace.swipe }
+		trace_swipe2 = wheeled.swipe
 		zoom_raw =
 			if (view != 2) model.trace.zoom
 			else if (d.is_key_pressed(Key0) and !ctrl) 1.0
-			else if (wheel.y > 0.1) (model.trace.zoom * 1.15)
-			else if (wheel.y < -0.1) (model.trace.zoom / 1.15)
-			else model.trace.zoom
+			else wheeled.zoom
 		trace_zoom2 = if (moving) (1.0) else F32.min(20.0, F32.max(1.0, zoom_raw))
 		pan_raw =
 			if (view != 2) model.trace.pan
@@ -440,7 +457,7 @@ UpdateTrace :: [].{
 					Err(_) => model.trace.unit
 				}
 			} else model.trace.unit
-		{ want_sel2, moving, trace_fetch, trace_gen2, wheel, trace_zoom2, trace_pan2, want_ghost2, want_sport2, layers2, ghost_gen2, ghost_fetch, ghost_loading2, ghost2, ghost_day2, ghost_dur2, trace2, segs2m, trace_splits2, trace_laps2, trace_sets2, trace_hr2, trace_wbal2, trace_dur2, trace_day2, trace_unit2 }
+		{ want_sel2, moving, trace_fetch, trace_gen2, wheel, trace_zoom2, trace_swipe2, trace_pan2, want_ghost2, want_sport2, layers2, ghost_gen2, ghost_fetch, ghost_loading2, ghost2, ghost_day2, ghost_dur2, trace2, segs2m, trace_splits2, trace_laps2, trace_sets2, trace_hr2, trace_wbal2, trace_dur2, trace_day2, trace_unit2 }
 	}
 
 	# The trace view's keys: the picker's walk and sport filter, and the
@@ -684,4 +701,46 @@ expect {
 	a = { id: 10, day: "2026-09-01", name: "a", sport: "Ride", chan: "watts" }
 	UpdateTrace.sel_following_id([], 0, [a]) == { sel: 0, found: Bool.False }
 		and UpdateTrace.sel_following_id([a], 0, []) == { sel: 0, found: Bool.False }
+}
+
+# the zooms a run of frames' wheel deltas passes through, one frame a tick
+# from tick 100, from the zoom `z0`
+zoom_run : F32, List(F32) -> List(F32)
+zoom_run = |z0, ys|
+	(
+		List.fold(
+			ys,
+			{ z: z0, s: Notch.no_swipe, out: [z0], t: 100 },
+			|acc, y| {
+				n = UpdateTrace.zoom_by(acc.z, acc.s, y, acc.t)
+				{ z: n.zoom, s: n.swipe, out: List.append(acc.out, n.zoom), t: acc.t + 1 }
+			},
+		)
+	).out
+
+# A slow two-finger swipe on a macOS trackpad, five hundredths of a notch a
+# frame, zooms the trace a little closer every frame, the twenty together
+# exactly one notch, and the same swipe back returns to the zoom it began at
+expect {
+	zs = zoom_run(2.0, List.repeat(0.05, 20))
+	back = zoom_run((List.last(zs)) ?? 2.0, List.repeat(-0.05, 20))
+	pairs = List.map_with_index(List.drop_first(zs, 1), |z, i| { was: (List.get(zs, i)) ?? z, now: z })
+	List.all(pairs, |p| p.now > p.was and p.now < p.was * 1.01)
+		and (((List.last(zs)) ?? 0.0) - 2.0 * 1.15).abs() < 0.002
+		and (((List.last(back)) ?? 0.0) - 2.0).abs() < 0.002
+}
+
+# One notch of a mouse wheel zooms the trace by its step, in and out, to the
+# bit, and the zoom stays within 1 and 20
+expect (UpdateTrace.zoom_by(2.0, Notch.no_swipe, 1.0, 100)).zoom == 2.0 * 1.15 and (UpdateTrace.zoom_by(2.0, Notch.no_swipe, -1.0, 100)).zoom == 2.0 / 1.15 and (UpdateTrace.zoom_by(19.9, Notch.no_swipe, 1.0, 100)).zoom == 20.0 and (UpdateTrace.zoom_by(1.05, Notch.no_swipe, -1.0, 100)).zoom == 1.0
+
+# A flick on a macOS trackpad, four frames of the fingers and two seconds of
+# the momentum after: no frame zooms more than a notch, and the flick stops
+# at Notch.swipe_notches, short of the closest zoom
+expect {
+	tail = List.map_with_index(List.repeat(0.0, 120), |_, i| 6.0 * F32.pow(0.967, U64.to_f32(i)))
+	zs = zoom_run(1.0, List.concat([3.0, 8.0, 12.0, 9.0], tail))
+	pairs = List.map_with_index(List.drop_first(zs, 1), |z, i| { was: (List.get(zs, i)) ?? z, now: z })
+	end = (List.last(zs)) ?? 0.0
+	List.all(pairs, |p| p.now <= p.was * 1.15 * 1.0001) and (end - F32.pow(1.15, Notch.swipe_notches)).abs() < 0.01 and end < 20.0
 }
