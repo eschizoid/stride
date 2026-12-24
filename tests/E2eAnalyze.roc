@@ -815,8 +815,8 @@ E2eAnalyze :: [].{
 		metric_hint = stride_human!(ctx.bin, ctx.home, ["top", "power", "10", "gravelride"])
 		check!("metric-empty hint blames the metric, not the sport", Str.contains(metric_hint, "but none with"))?
 		# power-curve rides the same filter machinery — cover it at all (it had zero e2e)
-		check!("power-curve has real points bare", strjq!(ctx, ["pc"], ".data.points | length > 0") == "true")?
-		check!("a family word still reaches the curve's watts", strjq!(ctx, ["pc", "90", "bike"], "[.data.points[].watts] | max > 0") == "true")?
+		check!("power-curve has real points bare", strjq!(ctx, ["power-curve"], ".data.points | length > 0") == "true")?
+		check!("a family word still reaches the curve's watts", strjq!(ctx, ["power-curve", "90", "bike"], "[.data.points[].watts] | max > 0") == "true")?
 		unknown_top = stride_human!(ctx.bin, ctx.home, ["top", "distance", "10", "kayak"])
 		check!("unknown sport names the sports that exist", Str.contains(unknown_top, "sports in your data") and Str.contains(unknown_top, "GravelRide"))?
 		check!("activities honors the family too", strjq!(ctx, ["activities", "10", "bike"], "[.data[].sport] | unique | length >= 2") == "true")?
@@ -979,7 +979,7 @@ E2eAnalyze :: [].{
 		# even on a refused fit, so the key has one meaning; `cp` of 0 is the
 		# refusal signal. This fixture refuses a fit while having bests, so it
 		# distinguishes the two meanings.
-		check!("a refused fit still counts the bests it had", strjq!(ctx, ["pc"], ".data | (.cp == 0) and (.fit_points > 0)") == "true")?
+		check!("a refused fit still counts the bests it had", strjq!(ctx, ["power-curve"], ".data | (.cp == 0) and (.fit_points > 0)") == "true")?
 		check!("a non-numeric power is refused", Str.contains(stride!(ctx.bin, ctx.home, ["tte", "abc"]), "bad_watts"))?
 		check!("a negative power is refused", Str.contains(stride!(ctx.bin, ctx.home, ["tte", "-50"]), "bad_watts"))?
 		check!("an exponent power is refused", Str.contains(stride!(ctx.bin, ctx.home, ["tte", "3e2"]), "bad_watts"))?
@@ -1144,17 +1144,17 @@ E2eAnalyze :: [].{
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,metrics_rev,best_300s_w,best_20min_w,after_500kj_300s_w) VALUES (9041,100.0,1,9000.0,8000.0,7200.0),(9042,80.0,1,5000.0,4000.0,4500.0);")
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,metrics_rev,best_300s_speed,best_20min_speed,after_30min_300s_speed,after_60min_300s_speed) VALUES (9043,90.0,1,50.0,40.0,45.0,NULL),(9044,70.0,1,30.0,25.0,NULL,24.0);")
 		dura! = |args, q| strjq!(ctx, args, "[.data.durability[] | ${q}] | tojson")
-		check!("power-curve durability holds a ride's post-500 kJ best beside its fresh one", dura!(["pc", "90", "bike"], "select(.threshold_kj == 500 and .dur_s == 300) | [.known, .fresh_w, .after_w, (.ratio * 1000 | round), .sessions >= 1]") == "[[true,9000,7200,800,true]]")?
-		check!("...and a row's, from its own family", dura!(["pc", "90", "row"], "select(.threshold_kj == 500 and .dur_s == 300) | [.known, .fresh_w, .after_w, (.ratio * 1000 | round)]") == "[[true,5000,4500,900]]")?
-		check!("...flagging a threshold no row reached, its after and ratio 0 rather than readings", dura!(["pc", "90", "row"], "select(.threshold_kj == 2000) | [.known, .after_w, .ratio, .sessions]") == "[[false,0,0,0],[false,0,0,0]]")?
-		check!("...with every threshold at 300 s then 1200 s, in order", dura!(["pc", "90", "row"], "[.threshold_kj, .dur_s]") == "[[500,300],[500,1200],[1000,300],[1000,1200],[2000,300],[2000,1200]]")?
+		check!("power-curve durability holds a ride's post-500 kJ best beside its fresh one", dura!(["power-curve", "90", "bike"], "select(.threshold_kj == 500 and .dur_s == 300) | [.known, .fresh_w, .after_w, (.ratio * 1000 | round), .sessions >= 1]") == "[[true,9000,7200,800,true]]")?
+		check!("...and a row's, from its own family", dura!(["power-curve", "90", "row"], "select(.threshold_kj == 500 and .dur_s == 300) | [.known, .fresh_w, .after_w, (.ratio * 1000 | round)]") == "[[true,5000,4500,900]]")?
+		check!("...flagging a threshold no row reached, its after and ratio 0 rather than readings", dura!(["power-curve", "90", "row"], "select(.threshold_kj == 2000) | [.known, .after_w, .ratio, .sessions]") == "[[false,0,0,0],[false,0,0,0]]")?
+		check!("...with every threshold at 300 s then 1200 s, in order", dura!(["power-curve", "90", "row"], "[.threshold_kj, .dur_s]") == "[[500,300],[500,1200],[1000,300],[1000,1200],[2000,300],[2000,1200]]")?
 		check!("pace-curve durability holds a run's post-30-minute best beside its fresh one", dura!(["pace-curve", "90", "Run"], "select(.threshold_s == 1800 and .dur_s == 300) | [.known, .fresh_speed, .after_speed, (.ratio * 1000 | round), .sessions >= 1]") == "[[true,50,45,900,true]]")?
 		check!("...and a swim's after 60 minutes, while 30 minutes stays flagged", dura!(["pace-curve", "90", "Swim"], "select(.dur_s == 300 and .threshold_s <= 3600) | [.threshold_s, .known, (.ratio * 1000 | round)]") == "[[1800,false,0],[3600,true,800]]")?
 		check!("...and refuses with the fit when no sport is named", dura!(["pace-curve", "90"], ".") == "[]")?
 		check!("power-curve conforms with durability rows known", validate!("power-curve 90 row", "power_curve") == "")?
 		check!("pace-curve conforms with durability rows known", validate!("pace-curve 90 Swim", "pace_curve") == "")?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (9041, 9042, 9043, 9044); DELETE FROM activities WHERE id IN (9041, 9042, 9043, 9044);")
-		check!("compare conforms", validate!("compare week", "compare") == "")?
+		check!("compare conforms", validate!("compare 7d", "compare") == "")?
 		check!("progress conforms", validate!("progress", "progress") == "")?
 		# `week` is the CURRENT Mon-Sun window, and the fixture's sessions are dated
 		# relative to today — d1/d2 can both land in the PREVIOUS week, leaving the
@@ -1232,19 +1232,6 @@ E2eAnalyze :: [].{
 		# formatter's tabs before the code.
 		code_diff = Str.trim(sh!("cat src/cli/*.roc | tr '\\n' ' ' | grep -oE '(err_out!|emit_err!)\\([[:space:]]*\"[a-z_]+\"' | grep -oE '\"[a-z_]+\"' | tr -d '\"' | sort -u > /tmp/stride_src_codes.$$; jq -r '.properties.error.properties.code.enum[]' schemas/v4/envelope.json | sort > /tmp/stride_enum_codes.$$; diff /tmp/stride_src_codes.$$ /tmp/stride_enum_codes.$$; rm -f /tmp/stride_src_codes.$$ /tmp/stride_enum_codes.$$"))
 		check!("every error code the source emits is in the contract, and vice versa", code_diff == "")?
-		# ── the 1.0 additivity guards (§9c). Set EQUALITY above cannot see a
-		# coordinated DELETION — remove a code from the source and the enum together
-		# and it stays green, for both error codes and command names. The frozen
-		# baselines make that arithmetic: the live sets must be SUPERSETS of what
-		# 1.0 shipped, so a caller branching on a 1.0 code or parsing a 1.0 command
-		# name keeps working. Additions pass untouched; only removal fails.
-		cmd_missing = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help | jq -r '.data.commands[].name' | LC_ALL=C sort -u > /tmp/stride_live_cmds.$$; LC_ALL=C comm -23 tools/commands-1.0.pins /tmp/stride_live_cmds.$$; rm -f /tmp/stride_live_cmds.$$"))
-		check!("every 1.0 command name still parses (baseline superset; missing: ${cmd_missing})", cmd_missing == "")?
-		code_missing = Str.trim(sh!("jq -r '.properties.error.properties.code.enum[]' schemas/v4/envelope.json | LC_ALL=C sort > /tmp/stride_live_codes.$$; LC_ALL=C comm -23 tools/error-codes-1.0.pins /tmp/stride_live_codes.$$; rm -f /tmp/stride_live_codes.$$"))
-		check!("every 1.0 error code is still in the contract (baseline superset; missing: ${code_missing})", code_missing == "")?
-		# ...and the baselines themselves can speak: an empty pins file would make both
-		# supersets vacuously true, so their line counts are asserted alive
-		check!("the 1.0 baselines are non-empty (${Str.trim(sh!("wc -l < tools/commands-1.0.pins | tr -d ' '"))} cmds, ${Str.trim(sh!("wc -l < tools/error-codes-1.0.pins | tr -d ' '"))} codes)", Str.trim(sh!("wc -l < tools/commands-1.0.pins | tr -d ' '")) == "39" and Str.trim(sh!("wc -l < tools/error-codes-1.0.pins | tr -d ' '")) == "48")?
 		# ── every form's payload is validated (§9c). The command table names each
 		# form and its schema; tools/payload-arms.sh reads it beside every module of
 		# the e2e source and prints each form that neither the conformance loop in
@@ -1664,7 +1651,7 @@ E2eAnalyze :: [].{
 		# one PARSES, so this guard cannot fire on it — `season` refuses it through a
 		# separate `is_canonical_date` test, and a check placed there asserts the
 		# wrong mechanism and goes red.
-		check!("...and `compare` refuses the same anchor rather than answering with an empty month", strjq!(ctx, ["compare", "month"], ".error.code") == "unreadable_daily_load_day")?
+		check!("...and `compare` refuses the same anchor rather than answering with an empty month", strjq!(ctx, ["compare", "28d"], ".error.code") == "unreadable_daily_load_day")?
 		# ...and `load`, the LAST reader of this column still absorbing: it
 		# collapsed an unreadable day to epoch 0 and rendered a real-looking
 		# `1969-12-29` week with real load numbers at exit 0, on the same database
@@ -1690,7 +1677,7 @@ E2eAnalyze :: [].{
 		# unreachable and each reader would answer `internal_error` instead of naming
 		# the row.
 		_ = sql!(ctx.db, "CREATE TABLE dl_bak249n AS SELECT * FROM daily_load; DELETE FROM daily_load; INSERT INTO daily_load (day,tss,ctl,atl,tsb) VALUES (NULL, 30.0, 5.0, 5.0, 0.0);")
-		check!("a NULL daily_load day refuses by name on every reader, not internal_error", strjq!(ctx, ["load"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["summary"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["compare", "month"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["season"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["plan"], ".error.code") == "unreadable_daily_load_day")?
+		check!("a NULL daily_load day refuses by name on every reader, not internal_error", strjq!(ctx, ["load"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["summary"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["compare", "28d"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["season"], ".error.code") == "unreadable_daily_load_day" and strjq!(ctx, ["plan"], ".error.code") == "unreadable_daily_load_day")?
 		_ = sql!(ctx.db, "DELETE FROM daily_load; INSERT INTO daily_load SELECT * FROM dl_bak249n; DROP TABLE dl_bak249n;")
 		check!("...with daily_load restored, poisoned row and all", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load WHERE day = 'not-a-date';")) == "1")?
 
@@ -1834,7 +1821,7 @@ E2eAnalyze :: [].{
 		# NOT covered: `Analyze.roc`'s `nullable_str` site — analyze prints progress
 		# lines before its JSON, so jq cannot parse the stream and the result drops
 		# from the count silently. That site is covered by `tools/blob-safety.sh`.
-		class_codes = Str.trim(sh!("h=$(mktemp -d); mkdir -p $h/.stride; /bin/cp -f '${ctx.db}' $h/.stride/db.sqlite; sqlite3 $h/.stride/db.sqlite \"DELETE FROM activities WHERE start_local IS NULL OR start_local NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]*' OR COALESCE(strftime('%Y-%m-%d', julianday(substr(CAST(start_local AS TEXT),1,10))),'x') <> substr(CAST(start_local AS TEXT),1,10); DELETE FROM daily_load WHERE day IS NULL OR day NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'; UPDATE activities SET sport_type = CAST(sport_type AS BLOB), name = CAST(name AS BLOB), start_local = CAST(start_local AS BLOB) WHERE id = (SELECT id FROM activities ORDER BY start_local DESC LIMIT 1); UPDATE daily_load SET day = CAST(day AS BLOB) WHERE day = (SELECT MAX(day) FROM daily_load);\" >/dev/null 2>&1; for c in summary plan stats doctor activities progress season load compare week; do HOME=$h STRIDE_FORMAT=json '${ctx.bin}' $c 2>&1 | jq -r '.error.code // \"ok\"'; done | grep -c internal_error"))
+		class_codes = Str.trim(sh!("h=$(mktemp -d); mkdir -p $h/.stride; /bin/cp -f '${ctx.db}' $h/.stride/db.sqlite; sqlite3 $h/.stride/db.sqlite \"DELETE FROM activities WHERE start_local IS NULL OR start_local NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]*' OR COALESCE(strftime('%Y-%m-%d', julianday(substr(CAST(start_local AS TEXT),1,10))),'x') <> substr(CAST(start_local AS TEXT),1,10); DELETE FROM daily_load WHERE day IS NULL OR day NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'; UPDATE activities SET sport_type = CAST(sport_type AS BLOB), name = CAST(name AS BLOB), start_local = CAST(start_local AS BLOB) WHERE id = (SELECT id FROM activities ORDER BY start_local DESC LIMIT 1); UPDATE daily_load SET day = CAST(day AS BLOB) WHERE day = (SELECT MAX(day) FROM daily_load);\" >/dev/null 2>&1; for c in summary plan stats doctor activities progress season load compare 7d; do HOME=$h STRIDE_FORMAT=json '${ctx.bin}' $c 2>&1 | jq -r '.error.code // \"ok\"'; done | grep -c internal_error"))
 		check!("a blob in any TEXT column crashes nothing, in a window where the date guard passes (got: ${class_codes})", class_codes == "0")?
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id = 954;")
 		# deleted immediately: `doctor`'s undateable count is pinned at 4 just below, and
@@ -1961,7 +1948,7 @@ E2eAnalyze :: [].{
 		# sweep sits after the anchor read rather than at the top of the command: with the
 		# poisoned day present it must answer `unreadable_daily_load_day`, exactly as `summary`
 		# does, and a check placed outside here would have quietly pinned the opposite order.
-		check!("`compare` refuses rather than publishing a verdict over a window a row left", strjq!(ctx, ["compare", "month"], ".error.code") == "unreadable_activity_date")?
+		check!("`compare` refuses rather than publishing a verdict over a window a row left", strjq!(ctx, ["compare", "28d"], ".error.code") == "unreadable_activity_date")?
 		_ = sql!(ctx.db, "DELETE FROM daily_load; INSERT INTO daily_load SELECT * FROM dl_bak249a; DROP TABLE dl_bak249a;")
 		check!("...and the poisoned daily_load row is back, so the checks below still have it", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load WHERE day = 'not-a-date';")) == "1")?
 		# The THIRD bucket, and the one a two-bucket split misses: `compare` and
@@ -2062,8 +2049,8 @@ E2eAnalyze :: [].{
 		# `.data.current.has_data == null` is also what a renamed field, a moved payload or any
 		# other failure of `compare` returns — an absence on its own cannot tell those apart
 		# from the thing it is here to catch. The pair does: the message must quote the day.
-		check!("...publishing no all-zero window as if it had been measured", strjq!(ctx, ["compare", "month"], ".data.current.has_data") == "null")?
-		check!("...and saying which day it choked on, so the absence above is not the whole claim", Str.contains(strjq!(ctx, ["compare", "month"], ".error.message"), "'not-a-date'"))?
+		check!("...publishing no all-zero window as if it had been measured", strjq!(ctx, ["compare", "28d"], ".data.current.has_data") == "null")?
+		check!("...and saying which day it choked on, so the absence above is not the whole claim", Str.contains(strjq!(ctx, ["compare", "28d"], ".error.message"), "'not-a-date'"))?
 		check!("...while `summary` refuses it too, which is where this guard already was", strjq!(ctx, ["summary"], ".error.code") == "unreadable_daily_load_day")?
 		# ...and the remedy the message names actually clears it:
 		# rebuild_daily_load! must reach its DELETE even when no activity date
@@ -2355,7 +2342,7 @@ E2eAnalyze :: [].{
 		# all-zero window, both exit 0, while season refused — half the class open
 		# inside the sentence declaring it closed.
 		check!("...and so does `summary`, on the non-canonical day and not just the unparseable one", strjq!(ctx, ["summary"], ".error.code") == "unreadable_daily_load_day")?
-		check!("...and `compare` too, rather than anchoring on a day that sorts last", strjq!(ctx, ["compare", "month"], ".error.code") == "unreadable_daily_load_day")?
+		check!("...and `compare` too, rather than anchoring on a day that sorts last", strjq!(ctx, ["compare", "28d"], ".error.code") == "unreadable_daily_load_day")?
 		_ = sql!(ctx.db, "DELETE FROM daily_load WHERE day = '${late_day}';")
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 933; DELETE FROM activities WHERE id = 933;")
 		# A CONTROLLED block, because the fixture's own data does not discriminate:

@@ -291,7 +291,7 @@ E2eImport :: [].{
 		# a moderate ride beside it: every share reader must read the ride alone
 		# while the lift has sets, and the lift's easy time once it has none
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO activity_metrics (activity_id, tss, z1_s, z2_s, z3_s, z4_s, z5_s) VALUES (9733, 20, 0, 0, 1000, 0, 0);")
-		shares! = |_| [strjq!(ctx, ["summary"], ".data.last_7d.easy_pct"), strjq!(ctx, ["compare", "week"], ".data.current.easy_pct"), strjq!(ctx, ["season"], ".data.blocks | max_by(.end_date) | .easy_pct")]
+		shares! = |_| [strjq!(ctx, ["summary"], ".data.last_7d.easy_pct"), strjq!(ctx, ["compare", "7d"], ".data.current.easy_pct"), strjq!(ctx, ["season"], ".data.blocks | max_by(.end_date) | .easy_pct")]
 		check!("summary's polarization_known is a boolean, true with a ride in the window", strjq!(ctx, ["summary"], ".data.last_7d.polarization_known | tostring") == "true")?
 		with_sets = shares!({})
 		_ = sql!(ctx.db, "DELETE FROM strength_sets WHERE activity_id = 9730;")
@@ -404,13 +404,13 @@ E2eImport :: [].{
 	# ── compare: this window vs the prior one ───────────────────────────
 	b_compare! : Ctx => Try({}, _)
 	b_compare! = |ctx| {
-		cmp_raw = stride!(ctx.bin, ctx.home, ["compare", "week"])
+		cmp_raw = stride!(ctx.bin, ctx.home, ["compare", "7d"])
 		check!("compare period week", Str.contains(cmp_raw, "\"period\":\"week\""))?
-		check!("compare window 7d", Str.contains(cmp_raw, "\"window_label\":\"7d\""))?
-		check!("compare current has >=1 session", sfloat(strjq!(ctx, ["compare", "week"], ".data.current.sessions")) >= 1.0)?
-		check!("compare exposes a prior window", is_nonempty(strjq!(ctx, ["compare", "week"], ".data.prior.sessions")))?
-		check!("compare current carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.current | [has(\"load\"),has(\"sessions\"),has(\"hard_s\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
-		check!("compare prior carries all metric fields", strjq!(ctx, ["compare", "week"], ".data.prior | [has(\"load\"),has(\"sessions\"),has(\"hard_s\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
+		check!("compare window 7d", Str.contains(cmp_raw, "\"period\":\"7d\""))?
+		check!("compare current has >=1 session", sfloat(strjq!(ctx, ["compare", "7d"], ".data.current.sessions")) >= 1.0)?
+		check!("compare exposes a prior window", is_nonempty(strjq!(ctx, ["compare", "7d"], ".data.prior.sessions")))?
+		check!("compare current carries all metric fields", strjq!(ctx, ["compare", "7d"], ".data.current | [has(\"load\"),has(\"sessions\"),has(\"hard_s\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
+		check!("compare prior carries all metric fields", strjq!(ctx, ["compare", "7d"], ".data.prior | [has(\"load\"),has(\"sessions\"),has(\"hard_s\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
 		check!("compare rejects unknown period", Str.contains(stride!(ctx.bin, ctx.home, ["compare", "year"]), "bad_period"))?
 		# polarization_known derives from the window's intensity seconds (the
 		# activity_intensity view's split, from zone seconds or the power/pace
@@ -426,13 +426,13 @@ E2eImport :: [].{
 		# zone checks cascade: read the FIRST failure, not the pile behind it.
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation) VALUES (9602,'zone probe ride','Ride','${ctx.today}T04:00:00Z',3600,30000,0);")
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,z2_s,metrics_rev) VALUES (9602,40.0,190.0,1200,1);")
-		check!("polarization_known lights when the window holds zone seconds", strjq!(ctx, ["compare", "week"], ".data.current.polarization_known") == "true")?
+		check!("polarization_known lights when the window holds zone seconds", strjq!(ctx, ["compare", "7d"], ".data.current.polarization_known") == "true")?
 		_ = sql!(ctx.db, "CREATE TABLE zsave AS SELECT activity_id, z1_s, z2_s, z3_s, z4_s, z5_s, pi_easy_s, pi_moderate_s, pi_hard_s FROM activity_metrics;")
 		_ = sql!(ctx.db, "UPDATE activity_metrics SET z1_s=0, z2_s=0, z3_s=0, z4_s=0, z5_s=0, pi_easy_s=0, pi_moderate_s=0, pi_hard_s=0;")
-		check!("compare discriminates a zoneless window (both sides false)", strjq!(ctx, ["compare", "week"], "[.data.current.polarization_known, .data.prior.polarization_known] | all(. == false)") == "true")?
+		check!("compare discriminates a zoneless window (both sides false)", strjq!(ctx, ["compare", "7d"], "[.data.current.polarization_known, .data.prior.polarization_known] | all(. == false)") == "true")?
 		_ = sql!(ctx.db, "UPDATE activity_metrics SET z1_s=(SELECT z1_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z2_s=(SELECT z2_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z3_s=(SELECT z3_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z4_s=(SELECT z4_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), z5_s=(SELECT z5_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), pi_easy_s=(SELECT pi_easy_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), pi_moderate_s=(SELECT pi_moderate_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id), pi_hard_s=(SELECT pi_hard_s FROM zsave WHERE zsave.activity_id=activity_metrics.activity_id);")
 		_ = sql!(ctx.db, "DROP TABLE zsave;")
-		check!("polarization_known lights back up once the zone seconds return", strjq!(ctx, ["compare", "week"], ".data.current.polarization_known") == "true")?
+		check!("polarization_known lights back up once the zone seconds return", strjq!(ctx, ["compare", "7d"], ".data.current.polarization_known") == "true")?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 9602; DELETE FROM activities WHERE id = 9602;")
 		Ok({})
 	}

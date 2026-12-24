@@ -1,13 +1,12 @@
 {
   "title": "compare",
-  "description": "Payload of `stride compare week`.",
+  "description": "Payload of `stride compare [7d|28d]`.",
   "type": "object",
   "required": [
     "current",
     "fitness_start",
     "period",
-    "prior",
-    "window_label"
+    "prior"
   ],
   "additionalKeys": false,
   "properties": {
@@ -104,7 +103,12 @@
       }
     },
     "period": {
-      "type": "string"
+      "type": "string",
+      "enum": [
+        "7d",
+        "28d"
+      ],
+      "description": "The window compared: the last 7 or 28 days, each against as many days before it."
     },
     "prior": {
       "type": "object",
@@ -158,9 +162,6 @@
           "description": "The part of load the imputed sessions carry, an estimate rather than a reading."
         }
       }
-    },
-    "window_label": {
-      "type": "string"
     }
   }
 }

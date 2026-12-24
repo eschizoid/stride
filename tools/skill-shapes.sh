@@ -118,7 +118,7 @@ doc_for() {
   done < "$tmp/longer"
   # Strip the invocation, a section's heading or a table row's first cell, before
   # searching: its argument PLACEHOLDERS would let a CLI arg satisfy a same-named payload
-  # field. In a row, `[^|]*` after the closing backtick, not ` *`: an alias parenthetical
+  # field. In a row, `[^|]*` after the closing backtick, not ` *`: a parenthetical
   # sits before the pipe, and an anchor at the backtick matches nothing there. Known
   # limits: prose invocations bypass both anchors, so a placeholder such as `<key>` in
   # one still names config's required `key`, and a reworded heading or cell can stop
@@ -128,7 +128,7 @@ doc_for() {
 }
 
 # Every command reaching schema $1, unioned — picking one name alphabetically picks
-# the ALIAS (`pz`), which the skill never writes, blanking fully-documented schemas.
+# a form the skill never writes (`-h` for commands.json), blanking fully-documented schemas.
 doc_for_schema() {
   awk -F'\t' -v s="$1" '$2 == s {print $1}' "$tmp/join" | while IFS= read -r c; do
     [ -n "$c" ] && doc_for "$c"
@@ -219,7 +219,7 @@ while IFS="$(printf '\t')" read -r schema props req flag path; do
   [ "$flag" = "doc" ] || continue
   pinned=$((pinned + 1))
   # Label with the command that DOCUMENTS the schema, not the alphabetically first
-  # name — head -1 labels alias-reached schemas `pc`/`pz`, names the skill never writes.
+  # name — head -1 can label a schema by a form the skill never writes, such as `-h`.
   cmd=""
   for c in $(awk -F'\t' -v s="$schema" '$2 == s {print $1}' "$tmp/join"); do
     if [ -z "$cmd" ]; then cmd="$c"; fi

@@ -349,7 +349,7 @@ E2eSurfaces :: [].{
 		check!("...and the whole plan log", human!(["week", "all"]) == first_run)?
 		check!("...the summary", human!(["summary"]) == first_run)?
 		check!("...the planning bundle", human!(["plan"]) == first_run)?
-		check!("...a period comparison", human!(["compare", "week"]) == first_run)?
+		check!("...a period comparison", human!(["compare", "7d"]) == first_run)?
 		check!("...the season", human!(["season"]) == first_run)?
 		check!("...the strength log", human!(["strength"]) == first_run)?
 		check!("...the progress table", human!(["progress"]) == first_run)?
@@ -367,7 +367,7 @@ E2eSurfaces :: [].{
 		check!("...as does an event projection over no history", Str.contains(human!(["events"]), "with activities on record `stride analyze` builds it, and with none `stride setup` syncs your history"))?
 		_ = sql!("${probe}/.stride/db.sqlite", "DELETE FROM events;")
 		check!("a zero-day load window is an empty table, not a claim about the history", Str.starts_with(human!(["load", "0"]), "╭"))?
-		check!("the error envelopes of the empty reports keep their codes and carry the first-run sentence", json_err!("compare week") == "no_data: ${first_run}" and json_err!("season") == "no_activities: ${first_run}" and json_err!("progress") == "no_scorable_workouts: ${first_run}" and json_err!("zones") == "no_power_data: ${first_run}" and json_err!("reps") == "no_detected_intervals: ${first_run}")?
+		check!("the error envelopes of the empty reports keep their codes and carry the first-run sentence", json_err!("compare 7d") == "no_data: ${first_run}" and json_err!("season") == "no_activities: ${first_run}" and json_err!("progress") == "no_scorable_workouts: ${first_run}" and json_err!("zones") == "no_power_data: ${first_run}" and json_err!("reps") == "no_detected_intervals: ${first_run}")?
 		# a plan with no activity on record: the empty this-week section names
 		# setup as what brings activities in
 		_ = sql!("${probe}/.stride/db.sqlite", "INSERT INTO planned_sessions (id,created_at,target_date,session_type,detail,rationale,status,skipped_reason,target_literal) VALUES (9912,'2099-01-01','2099-01-01','endurance','probe ride','r','open','',NULL);")
@@ -383,10 +383,10 @@ E2eSurfaces :: [].{
 		check!("a top board no session carries names the session that fills it", human!(["top", "power"]) == "no session carries power (np) data yet — a ride recorded with a power meter fills it, once `stride analyze` scores it")?
 		check!("a summary over activities analyze has not scored names analyze", human!(["summary"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
 		check!("...and so does the planning bundle", human!(["plan"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
-		check!("...and so does a period comparison", human!(["compare", "week"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
+		check!("...and so does a period comparison", human!(["compare", "7d"]) == "nothing analyzed yet — run `stride analyze` to score your activities")?
 		check!("...and the season names analyze", human!(["season"]) == "no scored training days yet — run `stride analyze` to score your activities")?
 		check!("...and the progress table", human!(["progress"]) == "nothing to compare yet — run `stride analyze` to score your activities (and `stride rate` your strength sessions)")?
-		check!("...and their error envelopes name analyze too, codes unchanged", json_err!("compare week") == "no_data: nothing analyzed yet — run `stride analyze` to score your activities" and json_err!("season") == "no_activities: no scored training days yet — run `stride analyze` to score your activities")?
+		check!("...and their error envelopes name analyze too, codes unchanged", json_err!("compare 7d") == "no_data: nothing analyzed yet — run `stride analyze` to score your activities" and json_err!("season") == "no_activities: no scored training days yet — run `stride analyze` to score your activities")?
 		check!("a strength log with rides on record says where strength sessions come from", human!(["strength"]) == "no strength sessions yet — they arrive with `stride sync` like every other activity")?
 		week = human!(["week"])
 		all = human!(["week", "all"])

@@ -127,7 +127,7 @@ help_text =
 	\\                                (power→watts per heartbeat, distance→speed per
 	\\                                heartbeat, rated→RPE);
 	\\                                latest by default, oldest-first — desc reverses
-	\\    compare [week|month]        this period vs the one before it (default week)
+	\\    compare [7d|28d]            the last 7 or 28 days vs the ones before (default 7d)
 	\\    review [week|YYYY-MM-DD]    one Mon-Sun week: sessions and how they went, load, intensity, sports
 	\\    season                      training blocks, monthly load, polarization, FTP
 	\\    strength                    per-exercise top-set progression + monthly
@@ -140,11 +140,11 @@ help_text =
 	\\    activity <id>               one session in depth: zones, bests, hard minutes
 	\\    load [days]                 fitness/fatigue/form series (default 90)
 	\\    power-curve [days] [sport] [setting]
-	\\                                power-duration curve + Critical Power (alias: pc);
+	\\                                power-duration curve + Critical Power;
 	\\                                a setting (indoor, outdoor) narrows the curve
 	\\    pace-curve [days] [sport] [setting]
 	\\                                speed-duration curve + Critical Speed; name a
-	\\                                sport (alias: cs), and a setting (treadmill,
+	\\                                sport, and a setting (treadmill,
 	\\                                open water) for the other one
 	\\
 	\\WHAT SHOULD I DO?
@@ -188,7 +188,7 @@ help_text =
 	\\
 	\\REFERENCE
 	\\    zones                       the heart-rate zones in force, and power-zone watt
-	\\                                ranges (7) from your FTP (alias: pz)
+	\\                                ranges (7) from your FTP
 	\\    viz                         what the window can be asked to show: its views, the
 	\\                                request fields and how long a request lasts (launch
 	\\                                the app once first)
@@ -266,14 +266,13 @@ main! = |raw_args| {
 						# agent interface; this is that claim made true.
 						# `--` and `-h` are listed because the binary accepts them: `--` ends flag
 						# parsing and is the ONLY way to pass an argument beginning with `--json`.
-						# The flags are bare strings where `commands` are records — known, not endorsed:
-						# the payload cannot say `--all` is sync-only or that `--` is a terminator, and
-						# deriving records is not available while flags are handled in three places.
+						# The flags are the global ones, as bare strings; a flag only one form
+						# reads (`--all`, `--refresh`, `--wait`) is in that form's `args`.
 						# `help`/`--help`/`-h` are filtered because they answer WITH this list (a loop);
 						# `--version` because it belongs in `flags`.
 						Output.emit_ok!({
 							commands: List.keep_if(Command.specs, |s| !(Str.starts_with(s.name, "-")) and s.name != "help"),
-							flags: ["--json", "--human", "--help", "-h", "--version", "--all", "--"],
+							flags: ["--json", "--human", "--help", "-h", "--version", "--"],
 							# once, not repeated on every form. A caller's effective set for
 							# a form is this list PLUS that form's `error_codes` — the split
 							# is the information: a database that will not open is not worth

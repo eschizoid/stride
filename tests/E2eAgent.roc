@@ -8,11 +8,11 @@ E2eAgent :: [].{
 	## The `schema` field's VALUE, checked by running each form. Its own scenario, and
 	## registered LATE, because it has to run where the fixture has data: sitting inside
 	## b_init_config! it validated only the seven commands that succeed on an empty database,
-	## and neither `pz` nor `stats` was among them — so pointing either at the wrong existing
+	## and neither `zones` nor `stats` was among them — so pointing either at the wrong existing
 	## schema passed.
 	b_command_schemas! : Ctx => Try({}, _)
 	b_command_schemas! = |ctx| {
-		# Not merely that the file exists — both prior checks pass with `pz` pointed at
+		# Not merely that the file exists — both prior checks pass with `zones` pointed at
 		# activities.json. Of the six fields, `schema` was the purely asserted one, and
 		# a wrong-but-existing filename looks exactly like a right one.
 		# Driven from the TABLE, so the value is verified by the same act that

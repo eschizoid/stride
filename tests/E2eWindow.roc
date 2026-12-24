@@ -1047,7 +1047,7 @@ E2eWindow :: [].{
 			n = Str.trim(sh!("[ -f '${shim}/reads' ] && wc -l < '${shim}/reads' || echo 0"))
 			"${args}=${n}"
 		}
-		commands = ["doctor", "summary", "plan", "week", "stats", "season", "events", "zones", "pz", "'review' 'week'", "'power-curve' '30' 'Ride'", "'pace-curve' '30' 'Run'", "'project' '${ctx.d1}'", "analyze"]
+		commands = ["doctor", "summary", "plan", "week", "stats", "season", "events", "zones", "'review' 'week'", "'power-curve' '30' 'Ride'", "'pace-curve' '30' 'Run'", "'project' '${ctx.d1}'", "analyze"]
 		got = Str.join_with(List.map_try!(commands, |c| Ok(reads!(c)))?, " ")
 		want = Str.join_with(List.map(commands, |c| "${c}=1"), " ")
 		_ = sh!("rm -rf '${shim}'")

@@ -233,11 +233,10 @@ Report :: [].{
 	compare! : Str => Try({}, _)
 	compare! = |period| {
 		path = Db.open_db!({})?
-		if period != "week" and period != "month" {
-			Output.err_out!("bad_period", "compare week | compare month (got '${period}')")
+		if period != "7d" and period != "28d" {
+			Output.err_out!("bad_period", "compare 7d | compare 28d (got '${period}')")
 		} else {
-			days = if (period == "month") 28 else 7
-			label = if (period == "month") "28d" else "7d"
+			days = if (period == "28d") 28 else 7
 			match Sql.query!({ path: Path.utf8(path), query: "SELECT COALESCE(CAST(day AS TEXT), '') AS day FROM daily_load ORDER BY day DESC LIMIT 1", bindings: [], row: Sql.str("day") }) {
 				Err(NoRowsReturned) => Output.err_out!("no_data", no_series_msg!(path)?)
 				Err(e) => Err(e)
@@ -292,8 +291,8 @@ Report :: [].{
 					note = RenderFitness.seeded_note_on(start, anchor - days)
 					estimated_sports = imputed_sports!(path, pri_from, cur_to)?
 					Output.out!(
-						{ period, window_label: label, current: block(cur, cur_ctl), prior: block(pri, pri_ctl), fitness_start: start },
-						|p| RenderFitness.with_note(RenderActivity.compare_screen({ imputed_sports: estimated_sports, period: p.period, window_label: p.window_label, current: p.current, prior: p.prior }), note),
+						{ period, current: block(cur, cur_ctl), prior: block(pri, pri_ctl), fitness_start: start },
+						|p| RenderFitness.with_note(RenderActivity.compare_screen({ imputed_sports: estimated_sports, period: p.period, window_label: p.period, current: p.current, prior: p.prior }), note),
 					)
 				}
 			}

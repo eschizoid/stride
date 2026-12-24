@@ -1,4 +1,4 @@
-# Offline checks of init, config, auth, the first run, pz and credential safety.
+# Offline checks of init, config, auth, the first run, zones and credential safety.
 
 import E2eKit exposing [Ctx, check!, check_near!, exit_status!, need, sfloat, sh!, sql!, stride!, stride_env!, stride_human!, stride_status!, strjq!]
 
@@ -209,9 +209,7 @@ E2eSetup :: [].{
 		# a command can reach the parser and the JSON help while the human help
 		# omits it. Matched on the command as a WHOLE WORD, not the whole usage
 		# line: the help spells its arguments differently, and a SUBSTRING match is
-		# vacuous for the three aliases that have no line of their own — `cs` would
-		# be satisfied by "metrics", `pc` by "upcoming". They appear only in an
-		# "(alias: pc)" parenthetical, which -w finds.
+		# vacuous for a short name that another word contains.
 		help_dir = "${ctx.home}/.helpnames"
 		spec_names = "HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help 2>/dev/null | jq -r '.data.commands[].name' | LC_ALL=C sort -u"
 		human_help = "HOME='${ctx.home}' '${ctx.bin}' --help 2>/dev/null"
@@ -590,11 +588,11 @@ E2eSetup :: [].{
 
 	b_pz! : Ctx => Try({}, _)
 	b_pz! = |ctx| {
-		check!("pz has 7 power zones", strjq!(ctx, ["pz"], ".data.zones | length") == "7")?
-		check_near!("pz z4 lo ~173 (FTP 190)", sfloat(strjq!(ctx, ["pz"], ".data.zones[3].lo_w")), 172.9, 1.0)?
-		check_near!("pz z4 hi ~200 (FTP 190)", sfloat(strjq!(ctx, ["pz"], ".data.zones[3].hi_w")), 199.5, 1.0)?
-		check!("pz z1 opens at 0", strjq!(ctx, ["pz"], ".data.zones[0].lo_w") == "0")?
-		check!("pz z7 open above (hi 0)", strjq!(ctx, ["pz"], ".data.zones[6].hi_w") == "0")?
+		check!("zones has 7 power zones", strjq!(ctx, ["zones"], ".data.zones | length") == "7")?
+		check_near!("zones z4 lo ~173 (FTP 190)", sfloat(strjq!(ctx, ["zones"], ".data.zones[3].lo_w")), 172.9, 1.0)?
+		check_near!("zones z4 hi ~200 (FTP 190)", sfloat(strjq!(ctx, ["zones"], ".data.zones[3].hi_w")), 199.5, 1.0)?
+		check!("zones z1 opens at 0", strjq!(ctx, ["zones"], ".data.zones[0].lo_w") == "0")?
+		check!("zones z7 open above (hi 0)", strjq!(ctx, ["zones"], ".data.zones[6].hi_w") == "0")?
 		Ok({})
 	}
 

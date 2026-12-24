@@ -156,7 +156,7 @@ E2eReports :: [].{
 		_ = sql!(ctx.db, "CREATE TABLE dl_bak_wmd AS SELECT * FROM daily_load; DELETE FROM daily_load; INSERT INTO daily_load (day,tss,ctl,atl,tsb) VALUES (date('${ctx.today}', '-7 day'), 50.0, 55.14, 50.0, 5.14), (date('${ctx.today}', '-1 day'), 209.84, 55.38, 66.88, -11.4968), (date('${ctx.today}'), 0.0, 54.0796, 57.9763, -4.96);")
 		wmd_load = stride_human!(ctx.bin, ctx.home, ["load", "2"])
 		wmd_sum = stride_human!(ctx.bin, ctx.home, ["summary"])
-		wmd_cmp = stride_human!(ctx.bin, ctx.home, ["compare", "week"])
+		wmd_cmp = stride_human!(ctx.bin, ctx.home, ["compare", "7d"])
 		_ = sql!(ctx.db, "DELETE FROM daily_load; INSERT INTO daily_load SELECT * FROM dl_bak_wmd; DROP TABLE dl_bak_wmd;")
 		check!("daily_load is restored after the shared-reading probe", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load;")) == dl_rows_wmd)?
 		check!(
@@ -873,7 +873,7 @@ E2eReports :: [].{
 		_ = gate_session!(cmp.db, 9822, "Ride", ago!("18"), 200, 0, 165)
 		_ = gate_session!(cmp.db, 9823, "Ride", ago!("3"), 200, 0, 0)
 		_ = stride!(ctx.bin, cmp.home, ["analyze"])
-		week = strjq!({ ..ctx, home: cmp.home, db: cmp.db }, ["compare", "week"], ".data.current | [.sessions, .polarization_known, (if .hard_s <= 0 then 0 else ((.hard_s + 30) / 60 | floor) end), .easy_pct] | map(tostring) | join(\"/\")")
+		week = strjq!({ ..ctx, home: cmp.home, db: cmp.db }, ["compare", "7d"], ".data.current | [.sessions, .polarization_known, (if .hard_s <= 0 then 0 else ((.hard_s + 30) / 60 | floor) end), .easy_pct] | map(tostring) | join(\"/\")")
 		check!("compare counts a strapless ride's power split in its week (${week})", week == "1/true/25/0" or week == "1/true/24/0")?
 		_ = sh!("rm -rf '${cmp.home}'")
 		Ok({})
@@ -1127,8 +1127,8 @@ E2eReports :: [].{
 		_ = stride!(ctx.bin, e.home, ["analyze"])
 		models = strjq!(ectx, ["activities"], "[.data[] | .load_model] | join(\",\")")
 		check!("the lift and the walk are unscored and the ride is scored (${models})", models == "none,none,hr_zones")?
-		cmp = human!(["compare", "week"])
-		check!("compare counts the two unscored sessions and draws no load trend from their 0", strjq!(ectx, ["compare", "week"], ".data | [.current.unscored_sessions, .prior.unscored_sessions] | map(tostring) | join(\",\")") == "2,0" and Str.contains(cmp, "→ load not compared: 2 sessions the last 7d unscored") and !(Str.contains(cmp, "backed off")) and conforms!("compare", "compare week"))?
+		cmp = human!(["compare", "7d"])
+		check!("compare counts the two unscored sessions and draws no load trend from their 0", strjq!(ectx, ["compare", "7d"], ".data | [.current.unscored_sessions, .prior.unscored_sessions] | map(tostring) | join(\",\")") == "2,0" and Str.contains(cmp, "→ load not compared: 2 sessions the last 7d unscored") and !(Str.contains(cmp, "backed off")) and conforms!("compare", "compare 7d"))?
 		summ = human!(["summary"])
 		lift = strjq!(ectx, ["summary"], ".data.sports_28d[] | select(.sport == \"WeightTraining\") | [.unscored_sessions, .unscored_reason] | map(tostring) | join(\",\")")
 		check!("summary counts the lift unscored with its reason and the command that scores it, with no distance cell (${lift})", lift == "1,too_few_measured" and strjq!(ectx, ["summary"], ".data.last_7d.unscored_sessions | tostring") == "2" and Str.contains(summ, "    strength: 1 sessions · 0.4h · unscored\n      unscored: no power, heart rate or rating, and fewer than 5 measured strength sessions in the 90 days before it to fill its load from; a rating on Strava's save screen or `stride rate <id> <1-10>` scores it from your rating") and Str.contains(summ, "fitness by sport: cycling 0.") and Str.contains(summ, " unscored in the 28 days (sport mix below)") and conforms!("summary", "summary"))?
