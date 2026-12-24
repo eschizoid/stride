@@ -223,8 +223,8 @@ all three OSes, so a module that must hold on Windows joins that list too.
 5. Document it in docs/commands.md and, if the coach should use it, the skill: the command's section in
    `skills/stride/references/payloads.md` and the reference that covers its subject, keeping `SKILL.md` to what every
    session needs; then `sh tools/skill-shapes.sh` (`--refresh` when the pin should move).
-6. Removing a command or error code fails `tools/commands-1.0.pins` or `tools/error-codes-1.0.pins` in e2e. That is a
-   breaking change.
+6. A command, an argument or an error code may be renamed or removed in any release, as long as the skill moves in the
+   same change; removing or retyping a payload field bumps `json_schema_version` (ADR 0000 §9c).
 
 ### A schema change
 

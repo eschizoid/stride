@@ -289,8 +289,8 @@ you use most:
 | `stride rate latest 7` | rates your last session's effort, for strength and classes       |
 | `stride weather`       | the forecast for the town you set                                |
 
-With `--json`, every query command answers `{"schema_version":3,"data":{…}}` on success, and on failure
-`{"schema_version":3,"error":{"code":"…","message":"…"}}` with exit status 1. `stride --json` lists every command with
+With `--json`, every query command answers `{"schema_version":4,"data":{…}}` on success, and on failure
+`{"schema_version":4,"error":{"code":"…","message":"…"}}` with exit status 1. `stride --json` lists every command with
 its arguments and error codes, and `schemas/v4/` describes every payload.
 
 ## Build from source

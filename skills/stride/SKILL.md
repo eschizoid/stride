@@ -25,8 +25,8 @@ Stride.
 `--human` forces tables. Each tool call usually starts a fresh shell, so pass the flag every time rather than relying on
 `STRIDE_FORMAT`. `--` ends flag parsing, so `stride skip 5 --json -- --json` stores the literal reason `--json`.
 
-- Success is `{"schema_version":3,"data":{…}}` and exits 0. Failure is
-  `{"schema_version":3,"error":{"code":"…","message":"…"}}` and exits 1. Every field this skill names lives under
+- Success is `{"schema_version":4,"data":{…}}` and exits 0. Failure is
+  `{"schema_version":4,"error":{"code":"…","message":"…"}}` and exits 1. Every field this skill names lives under
   `.data`. Branch on `error.code`, never on the message.
 - `stride --json` answers with the command table `{commands, flags, universal_error_codes}`, one entry per callable form
   (`week` and `week add` are separate), each `{name, args, mutates, network, interactive, schema, error_codes}` with
@@ -40,11 +40,11 @@ Stride.
   - A field that cannot really be zero (`np_w`, `avg_hr`, `intensity`, a target's magnitude) reads 0 when absent, and a
     companion flag says which: `power_known`, `hr_known`, `intensity_known`. `ftp_used` has none: 0 is no threshold.
   - A field that can really be zero carries its own `_known` flag, and the flag is the truth: `decoupling_known`,
-    `form_delta_known`, `hr_drift_known`, `rec_drop_known`, `form_tsb_known` on `analyze`. `summary` ships `form_tsb`
-    bare because it can always compute it.
-  - An ambiguous zero gets a discriminator. `tss: 0` is read through `load_model` (`""` or `"none"` means unscored;
+    `form_delta_known`, `hr_drift_known`, `rec_drop_known`, `tsb_known` on `analyze`. `summary` ships `tsb` bare because
+    it can always compute it.
+  - An ambiguous zero gets a discriminator. `load: 0` is read through `load_model` (`""` or `"none"` means unscored;
     anything else is a scored, very easy session). A sum of load counts unscored sessions apart (`unscored_sessions` on
-    `summary`, `compare`, `load` and `review`), so a window's `tss` covers the scored ones only. Zone seconds
+    `summary`, `compare`, `load` and `review`), so a window's `load` covers the scored ones only. Zone seconds
     `z1_s..z5_s` are measurements only with `zones_known: true`; all zeros with `false` mean no heart-rate stream.
     `distance_m: 0` is always literal.
 - Report only what a payload returned. Never invent an error code, a reason or a row.
@@ -77,15 +77,15 @@ into the bands Friel and Simmons publish for TrainingPeaks, at the tenth it prin
 below +15, `very_fresh` +15 to +25 and `fitness_falling` above +25. Each band's printed words name a state; what the
 athlete does about it is your judgment. "Today" is the local day from config `timezone`; `timezone_known: false` means
 it may be the UTC day. `summary`, `analyze`, `doctor`, `compare`, `review`, `events` and `project` carry
-`fitness_start`, where fitness and fatigue started, and each `load` row its code: `seeded` means the history's first
-four weeks carried steady load and both start from the load held across them (`seed`), whether the athlete trained
-before the history or began with it at that load; `zero_rising` means the opening ramped up from nothing, or held load
-in one fortnight only, and both start at zero; `zero_pending` means the opening is under four weeks and starts at zero
-until it can be read, so early form can read low (`ctl_warming_up`). Say which when you read fitness, fatigue or form
-within 90 days of `first_date`, where the start still moves them. Weeks run Monday to Sunday. `units` sets only what the
-human screens show: `stride config set units imperial --json` (or `metric`) pins it, and without it Stride follows the
-units of the athlete's logged weights, else metric (`doctor`'s `units` and `units_source` say which). Every JSON payload
-is SI whatever it says, so convert when you speak.
+`fitness_start`, where fitness and fatigue started, and each `load` row its `fitness_start_code`: `seeded` means the
+history's first four weeks carried steady load and both start from the load held across them (`seed`), whether the
+athlete trained before the history or began with it at that load; `zero_rising` means the opening ramped up from
+nothing, or held load in one fortnight only, and both start at zero; `zero_pending` means the opening is under four
+weeks and starts at zero until it can be read, so early form can read low (`ctl_warming_up`). Say which when you read
+fitness, fatigue or form within 90 days of `first_date`, where the start still moves them. Weeks run Monday to Sunday.
+`units` sets only what the human screens show: `stride config set units imperial --json` (or `metric`) pins it, and
+without it Stride follows the units of the athlete's logged weights, else metric (`doctor`'s `units` and `units_source`
+say which). Every JSON payload is SI whatever it says, so convert when you speak.
 
 ## Daily check-in
 
@@ -107,8 +107,8 @@ is SI whatever it says, so convert when you speak.
    on Strava's save screen (`load_model: strava_rpe`). `doctor`'s `strength_unrated` counts sessions still waiting.
 4. **Bring in strength sets** for each id in `data_freshness.strength_without_sets_ids`
    ([strength](references/strength.md)).
-5. **Read the state:** the bundle's `summary` gives `form_state`, `form_tsb`, `ramp_7d`, `hard_days` and `last_7d`.
-   Answer the athlete, then revise the next days if needed ([planning](references/planning.md)).
+5. **Read the state:** the bundle's `summary` gives `form_state`, `tsb`, `ramp_7d`, `hard_days` and `last_7d`. Answer
+   the athlete, then revise the next days if needed ([planning](references/planning.md)).
 
 A quick question ("how am I doing?") needs only `stride summary --json`. A whole week in one call is
 `stride review [week|YYYY-MM-DD] --json`.

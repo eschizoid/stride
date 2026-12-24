@@ -2,7 +2,7 @@
 
 `stride activity <id> --json` is one session in depth. Find ids with `stride activities [N] [sport] --json`.
 
-- **How it was scored:** `load_model` names the rung of the load ladder (SKILL.md, Load and time). `tss` is the load on
+- **How it was scored:** `load_model` names the rung of the load ladder (SKILL.md, Load and time). `load` is the load on
   that rung, not always power-based TSS.
 - **How hard it was:** `hard_s` and the easy, moderate and hard split come from heart-rate zones when the session has a
   usable heart-rate stream, and from power or pace against a threshold only without one (ADR 0025), so a ride hard by
@@ -11,8 +11,8 @@
   `power_intensity` give the power split on its own (0 without power or a threshold), `power_bests` the best 1, 3, 5 and
   20 minutes, and `pace_bests` the 5-, 10- and 20-minute pace bests, each with the moving seconds it covers. With
   `between_samples` true they were read between a sparse recording's samples (a watch in Smart recording mode): each
-  speed is measured, over a span a little past its window; `reason` `too_sparse` means samples too far apart for any
-  best.
+  speed is measured, over a span a little past its window; `reason_code` `too_sparse` means samples too far apart for
+  any best.
 - **Two heart rates:** `avg_hr` is what the device reported, and `avg_hr_scored` what the engine scores with: the
   stream's in-band mean when a usable stream exists. Quote `avg_hr`, reason from `avg_hr_scored`. Samples outside 35 to
   220 bpm are dropped. A dead strap on a strength session leaves near-zero load, which means no data, not no effort.
@@ -26,11 +26,11 @@
   `err_pct`, `working_s` of `working_s + resting_s`, `longest_s` (the longest continuous working stretch), and the
   working stretches' `speed_mps`, `watts` and `hr`, each with its `_known` flag, and `per_beat` (`per_beat_lens`
   `power`: watts a beat, `speed`: metres a beat). `basis` names the one signal it was read by; `read: false` with
-  `reason` (`no_signal`, `too_sparse`) means it could not be read, and `share_known: false` (`uncertain_speed`: one pace
-  between walking and jogging with no cadence; `too_coarse`: samples too far apart, `spacing_s`) means the share is not
-  told: never quote a share then. A ride coasting on the move counts as working. A walk or a hike (`basis` `moving`) is
-  work while moving and rest while stopped; an open-water swim (`gps`) is work while it gains distance, and a fix lost
-  under water is not a rest, only a stop is. For a beginner this is the progress to name: a larger share running, a
+  `reason_code` (`no_signal`, `too_sparse`) means it could not be read, and `share_known: false` (`uncertain_speed`: one
+  pace between walking and jogging with no cadence; `too_coarse`: samples too far apart, `spacing_s`) means the share is
+  not told: never quote a share then. A ride coasting on the move counts as working. A walk or a hike (`basis` `moving`)
+  is work while moving and rest while stopped; an open-water swim (`gps`) is work while it gains distance, and a fix
+  lost under water is not a rest, only a stop is. For a beginner this is the progress to name: a larger share running, a
   longer continuous run, more speed or watts a beat in the working stretches. A run/walk's running stretches are its
   `segments`.
 - **W′ balance:** how deep the session went into the capacity above critical power (`min_j`, normalise by

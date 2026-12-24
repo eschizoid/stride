@@ -34,15 +34,14 @@ four flags for four fields is how someone adds a phantom `ftp_used_known`. The f
 losslessly, and magnitudes are unreliable, because np can be present while intensity is NULL when there is a power
 stream but no FTP yet.
 
-Ambiguous zeros get a discriminator rather than a flag reading. `tss: 0` is read through `load_model`, where `""` and
-`"none"` mean unscored. An all-zero zone vector is read through `zones_known`, which is `hr_samples_total > 0`, because
-a summary `avg_hr` can exist with no HR stream.
+Ambiguous zeros get a discriminator rather than a flag reading. `load: 0` (stored as `activity_metrics.tss`) is read
+through `load_model`, where `""` and `"none"` mean unscored. An all-zero zone vector is read through `zones_known`,
+which is `hr_samples_total > 0`, because a summary `avg_hr` can exist with no HR stream.
 
 Both-possible fields carry a `_known` flag, and the flag stands in for the null. A both-possible field is one where a
-real 0 and absence both occur, and the fields are `decoupling_pct`, `form_delta_7d`, `hr_drift`, `rec_drop`, and
-`form_tsb` in `analyze`. The rule applies per payload rather than per field name. `summary` ships `form_tsb` with no
-flag because it is always computable there, so read the schema for the command rather than assuming that a name carries
-a flag.
+real 0 and absence both occur, and the fields are `decoupling_pct`, `form_delta_7d`, `hr_drift`, `rec_drop`, and `tsb`
+in `analyze`. The rule applies per payload rather than per field name. `summary` ships `tsb` with no flag because it is
+always computable there, so read the schema for the command rather than assuming that a name carries a flag.
 
 `schema_version` stays 2, because every change is a field addition, and the envelope version tracks wrapper-shape
 changes rather than payload growth.
