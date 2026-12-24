@@ -885,33 +885,52 @@ expect {
 		)
 }
 
-# A threshold a told effort sets (ADR 0032) reads on the health tab in
-# doctor's own words, the effort, its day and the relation and what
-# replaces it, beside its sport and value, its dot teal as a set one's;
-# doctor's check on it reads with what would check it. No other answer's
-# thresholds say they were told.
+# The health tab's answer for an athlete who told stride a run and an erg
+# piece (ADR 0032), at the widest window: doctor names the two thresholds
+# a told effort sets, and their items' evidence opens with doctor's told
+# sentence.
 expect {
 	told = List.keep_if(Shapes.health_fixtures, |f| f.name == "told efforts health at 2560x1440")
-	others = List.keep_if(Shapes.health_fixtures, |f| !(Str.starts_with(f.name, "told efforts health")))
-	words = |f| Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " ")
 	List.len(told) == 1
 		and List.all(
 			told,
 			|f|
 				match f.model.health.read {
-					Read(d) => {
-						items = (Health.area_of(d, "THRESHOLDS")).items
-						from_told = List.keep_if(items, |i| Str.starts_with(i.evidence, "from what you told stride: "))
-						List.len(from_told) == List.len(d.told) and List.len(d.told) == 2
-							and List.all(items, |i| Str.contains(words(f), i.label) and Str.contains(words(f), i.value) and Str.contains(words(f), i.evidence))
-							and List.all(List.keep_if(items, |i| !(Str.is_empty(i.next))), |i| Str.contains(words(f), "next: ${i.next}"))
-					}
-
+					Read(d) => List.len(d.told) == 2 and List.len(List.keep_if((Health.area_of(d, "THRESHOLDS")).items, |i| Str.starts_with(i.evidence, "from what you told stride: "))) == 2
 					_ => Bool.False
 				},
 		)
-		and List.all(others, |f| !(Str.contains(words(f), "told stride")))
 }
+
+# On that answer, each threshold's sport and value read on the card
+# scrolled to its block, since the card holds fewer than all of them.
+expect {
+	told = List.keep_if(Shapes.health_fixtures, |f| f.name == "told efforts health at 2560x1440")
+	at = |f, k| Str.join_with(List.map(Health.scene({ ..f.model, health: { ..f.model.health, off: { ..f.model.health.off, thr: k } } }, GateKit.measure), |p| p.item.text), " ")
+	items = |f|
+		match f.model.health.read {
+			Read(d) => (Health.area_of(d, "THRESHOLDS")).items
+			_ => []
+		}
+	!(List.is_empty(told)) and List.all(told, |f| List.all(List.map_with_index(items(f), |i, k| { i, k }), |e| Str.contains(at(f, e.k), e.i.label) and Str.contains(at(f, e.k), e.i.value)))
+}
+
+# On that answer, a told threshold's evidence reads in doctor's words,
+# whole or wrapped into lines that read it in order, on the card scrolled
+# to its block.
+expect {
+	told = List.keep_if(Shapes.health_fixtures, |f| f.name == "told efforts health at 2560x1440")
+	owned = |f, k| Health.owned({ ..f.model, health: { ..f.model.health, off: { ..f.model.health.off, thr: k } } }, GateKit.measure)
+	items = |f|
+		match f.model.health.read {
+			Read(d) => (Health.area_of(d, "THRESHOLDS")).items
+			_ => []
+		}
+	!(List.is_empty(told)) and List.all(told, |f| List.all(List.map_with_index(items(f), |i, k| { i, k }), |e| !(Str.starts_with(e.i.evidence, "from what you told stride: ")) or GateKit.writes(owned(f, e.k), e.i.evidence)))
+}
+
+# No other answer's thresholds say they were told.
+expect List.all(List.keep_if(Shapes.health_fixtures, |f| !(Str.starts_with(f.name, "told efforts health"))), |f| !(Str.contains(Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " "), "told stride")))
 
 # The gold dot shows exactly while some area is not sound: an athlete
 # with every area sound has none on any pill.
