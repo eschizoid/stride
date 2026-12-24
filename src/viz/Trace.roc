@@ -5,6 +5,7 @@ import core.Laps
 import core.Series
 import core.Sports
 import core.Units
+import core.WorkShare
 import BestsNote
 import Chart
 import Chrome
@@ -175,6 +176,137 @@ Trace :: [].{
 	# the line for the session on screen, empty unless it is a lifting one
 	lift_line : Ui.Model -> Str
 	lift_line = |model| if (lifting_shown(model)) exercises_text(model.trace.sets) else ""
+
+	# ── how much of the session was work ─────────────────────────────────
+	# The session's work share as `stride activity` states it (core
+	# WorkShare), on rows of its own in the trace's card under the key and
+	# the picker row, the comparison row and the plot after them. A told
+	# share reads its share of the session, give or take its error, what
+	# the work was called and its working time of the time read, in the
+	# bright ink, then its longest continuous stretch and the working
+	# stretches' pace, or a ride's watts, in the muted ink, each phrase
+	# after the one before it, a row further down where the row has no
+	# room for it. A session whose share is not told, or that was not read,
+	# says why as every note on a missing number does (BestsNote): a status
+	# behind the gold dot, the engine's reason as its bullet. A session the
+	# reader does not read, lifting among them, or one with no reading
+	# stored, has no rows.
+	work_shown : Ui.Model -> Try({ sport : Str, view : WorkShare.View }, [NoReading])
+	work_shown = |model|
+		match List.get(model.trace.ids, model.trace.sel) {
+			Ok(te) => Db.work_of(model.works, te.id).map_ok(|w| { sport: w.sport, view: WorkShare.view(w.stored) })
+			Err(_) => Err(NoReading)
+		}
+
+	# the told share's phrases, the share first
+	work_parts : [Metric, Imperial], Str, WorkShare.View -> List(Str)
+	work_parts = |units, sport, w|
+		if (w.share_known) List.keep_if([WorkShare.share_text(sport, w), WorkShare.longest_text(w), WorkShare.pace_text(units, sport, w), WorkShare.watts_text(w)], |p| !(Str.is_empty(p))) else []
+
+	work_size : F32
+	work_size = 13.0
+
+	work_pitch : F32
+	work_pitch = 18.0
+
+	# One phrase as the rows lay it: its text, " · " before it where it
+	# follows another on its row, its x from the rows' left edge, its row,
+	# and whether it is the share.
+	WorkPiece : { text : Str, dx : F32, row : U64, lead : Bool }
+
+	# The phrases laid out in rows `room` wide, each after the one before it
+	# on its row, or at the start of the next row where it does not fit; a
+	# phrase wider than a whole row takes rows of its own, wrapped at its
+	# words.
+	work_flow : List(Str), F32, (Str -> F32) -> List(WorkPiece)
+	work_flow = |parts, room, width| {
+		gap = width(" ")
+		(
+			List.fold_with_index(
+				parts,
+				{ row: 0.U64, x: 0.0, out: [] },
+				|st, part, i| {
+					lead = i == 0
+					after = "· ${part}"
+					if st.x > 0.0 and st.x + gap + width(after) <= room {
+						{ row: st.row, x: st.x + gap + width(after), out: List.append(st.out, { text: after, dx: st.x + gap, row: st.row, lead }) }
+					} else {
+						start = if (st.x > 0.0) st.row + 1 else st.row
+						lines = if (width(part) <= room) [part] else Wrap.to_width(part, room, width)
+						n = List.len(lines)
+						placed = List.map_with_index(lines, |l, k| { text: l, dx: 0.0, row: start + k, lead })
+						{ row: start + (if (n > 0) n - 1 else 0), x: (List.last(lines)).map_ok(width) ?? 0.0, out: List.concat(st.out, placed) }
+					}
+				},
+			)
+		).out
+	}
+
+	# the told share's phrases laid out in the trace's card
+	work_pieces : Ui.Model, Scene.Measure -> List(WorkPiece)
+	work_pieces = |model, measure|
+		match work_shown(model) {
+			Ok(w) => work_flow(work_parts(model.units, w.sport, w.view), (Marks.room(chart_box(model, measure))).w, |s| measure(s, work_size, Data))
+			Err(_) => []
+		}
+
+	# A share not told or a session not read as a note: its status the
+	# engine's words before their first ": " after the line's name, as
+	# "Work: not read", and its bullet the words after them.
+	work_note : Ui.Model -> Try(BestsNote.Note, [NoNote])
+	work_note = |model|
+		match work_shown(model) {
+			Ok(w) if !(w.view.share_known) => {
+				why = WorkShare.reason_text(w.sport, w.view)
+				match Str.split_first(why, ": ") {
+					Ok(s) => Ok({ status: BestsNote.raised("work: ${s.before}"), tone: Attention, bullets: [BestsNote.sentence(s.after)], data: "" })
+					Err(_) => Err(NoNote)
+				}
+			}
+			_ => Err(NoNote)
+		}
+
+	work_note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
+	work_note_rows = |model, measure|
+		match work_note(model) {
+			Ok(n) => BestsNote.rows(measure, n, (Marks.room(chart_box(model, measure))).w, AtMost(note_most))
+			Err(_) => []
+		}
+
+	# where the rows start: the row under the key and the picker row
+	work_top : F32
+	work_top = row2_y
+
+	# the note's rows at the y each is drawn at
+	work_note_placed : Ui.Model, Scene.Measure -> List(BestsNote.Placed)
+	work_note_placed = |model, measure| (List.fold(work_note_rows(model, measure), { y: work_top, out: [] }, |acc, r| { y: acc.y + r.h, out: List.append(acc.out, { row: r, y: acc.y }) })).out
+
+	# the room the rows take, the comparison row and the plot pushed down
+	# by it: a told share's rows, or the note's, and a gap under them
+	work_room : Ui.Model, Scene.Measure -> F32
+	work_room = |model, measure| {
+		laid = work_pieces(model, measure)
+		told = (List.last(laid)).map_ok(|p| U64.to_f32(p.row + 1) * work_pitch) ?? 0.0
+		note = List.fold(work_note_rows(model, measure), 0.0, |acc, r| acc + r.h)
+		h = told + note
+		if (h > 0.0) h + work_gap else 0.0
+	}
+
+	work_gap : F32
+	work_gap = 6.0
+
+	# the comparison row, under the work share's rows
+	row2_at : Ui.Model, Scene.Measure -> F32
+	row2_at = |model, measure| row2_y + work_room(model, measure)
+
+	# the told share's texts, the share in the bright ink and the rest in
+	# the muted, and a note's
+	work_texts : Ui.Model, Scene.Measure, Labels.Rect -> List(Labels.Label(Scene.Item))
+	work_texts = |model, measure, chart|
+		List.concat(
+			List.map(work_pieces(model, measure), |p| Scene.fixed(measure, Scene.data(p.text, work_size, if (p.lead) Theme.ink else Theme.ink_muted), { x: key_x0 + p.dx, y: work_top + U64.to_f32(p.row) * work_pitch, align: Left }, chart)),
+			BestsNote.texts(measure, work_note_placed(model, measure), key_x0, chart),
+		)
 
 	# the splits a pace session's panel prints, at most 14
 	shown_splits : Ui.Model -> List(Series.Split)
@@ -388,7 +520,7 @@ Trace :: [].{
 	# where the comparison row leaves room under the key
 	note_placed : Ui.Model, Scene.Measure -> List(BestsNote.Placed)
 	note_placed = |model, measure| {
-		start = plot_top - 8.0 - BestsNote.bullet_gap
+		start = plot_top + work_room(model, measure) - 8.0 - BestsNote.bullet_gap
 		(List.fold(note_rows(model, measure), { y: start, out: [] }, |acc, r| { y: acc.y + r.h, out: List.append(acc.out, { row: r, y: acc.y }) })).out
 	}
 
@@ -533,7 +665,7 @@ Trace :: [].{
 	geom = |model, measure| {
 		pace = if (pace_axis(model.trace.unit)) pace_dist(model.trace.unit, model.units) else 0.0
 		s = value_scale(model.trace.samples, model.trace.ghost, pace)
-		top = plot_top + note_room(model, measure) + names_room(model)
+		top = plot_top + work_room(model, measure) + note_room(model, measure) + names_room(model)
 		ph = model.win.h - Theme.card_floor - Theme.card_pad - Theme.tick_gap - Theme.tick_size - top
 		top_w = List.fold(ticks_in(model.trace.unit, s, pace, { x: 0.0, y: top, w: 0.0, h: ph }), 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data)))
 		left = F32.max(Theme.pad_l + Theme.card_pad, tick_floor + top_w + Theme.tick_gap)
@@ -1137,7 +1269,7 @@ Trace :: [].{
 					if model.trace.ghost_day != "" {
 						gname = List.fold(model.trace.ids, "", |acc, ge| if (ge.day == model.trace.ghost_day) ge.name else acc)
 						what = if (right_line(model).is_ok()) ", ${primary_word(model.trace.unit)} only" else ""
-						[row("compare (grey${what}): ${gname}  ${model.trace.ghost_day}   C clears", 12.0, Theme.ink_muted, row2_y, cin_right - plot_left)]
+						[row("compare (grey${what}): ${gname}  ${model.trace.ghost_day}   C clears", 12.0, Theme.ink_muted, row2_at(model, measure), cin_right - plot_left)]
 					} else {
 						[]
 					}
@@ -1223,7 +1355,7 @@ Trace :: [].{
 				g = geom(model, measure)
 				zoom =
 					if model.trace.zoom > 1.01 {
-						[Scene.kept(measure, Scene.data(zoom_text(model.trace.zoom), 11.0, ink_muted), [{ x: cin_right, y: row2_y, align: Right }, { x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }], 2, chart)]
+						[Scene.kept(measure, Scene.data(zoom_text(model.trace.zoom), 11.0, ink_muted), [{ x: cin_right, y: row2_at(model, measure), align: Right }, { x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }], 2, chart)]
 					} else {
 						[]
 					}
@@ -1253,7 +1385,7 @@ Trace :: [].{
 					Scene.free(measure, Scene.prose(keys_text, 13.0, ink_faint), [{ x: 36.0 + measure("${hint_for(offered(model))}      ", 13.0, Prose), y: win_h - 30.0, align: Left }], 1, panel),
 				]
 			}
-		List.join([head, picker, lift, splits, plot, hint])
+		List.join([head, picker, lift, work_texts(model, measure, chart), splits, plot, hint])
 	}
 
 	# what the ticks, the zoom note and the shared keys keep off: the chrome
@@ -1285,7 +1417,7 @@ Trace :: [].{
 	# over them with its axis's ticks while that layer is on, each line
 	# clipped to the plot; then the key's samples
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
-	shapes = |model, measure| List.join([Marks.boxes(boxes(model, measure)), Chart.shapes(series(model, measure)), BestsNote.shapes(note_placed(model, measure), key_x0)])
+	shapes = |model, measure| List.join([Marks.boxes(boxes(model, measure)), Chart.shapes(series(model, measure)), BestsNote.shapes(note_placed(model, measure), key_x0), BestsNote.shapes(work_note_placed(model, measure), key_x0)])
 
 	series : Ui.Model, Scene.Measure -> List(Chart.Series)
 	series = |model, measure|

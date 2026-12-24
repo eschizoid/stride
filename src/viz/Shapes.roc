@@ -26,6 +26,7 @@ import "fixtures/doctor-told.json" as doctor_told : Str
 import Board
 import Chrome
 import Career
+import CareerWork
 import Curve
 import Db
 import GateBoard
@@ -151,6 +152,66 @@ Shapes :: [].{
 		else if (s.name == "flat") 450
 		else 250 + U64.to_i64_wrap((i * 53 + k * 31) % 250)
 
+	# ── the work share ──────────────────────────────────────────────────────
+	# Each shape's sessions as the engine read them for their work share,
+	# on the shape's own months: the beginner's run/walks, from 30% running
+	# and a longest run of a minute in her first month to 75% and half an
+	# hour in her last, her indoor rides and her erg rows; the walker's
+	# walks and hikes; the easy swimmer's pool swims with long rests at the
+	# wall and, in her last month, three lake swims too sparse to read; the
+	# swimmer's pool sets and open-water swims, one sport and place as
+	# doctor reads them; the phone-only runner's steady runs, some at one
+	# pace speed cannot place. Every other shape stores none.
+	career_works : Shape -> List(Db.Work)
+	career_works = |s| {
+		ms = months_back(s.months)
+		den = I64.max(U64.to_i64_wrap(List.len(ms)) - 1, 1)
+		days = ["04", "11", "18", "25"]
+		every = |f| List.join(List.map_with_index(ms, |m, i| List.join(List.map_with_index(days, |d, k| f("${m}-${d}", U64.to_i64_wrap(i), U64.to_i64_wrap(k))))))
+		on = |w, day| [{ ..w, day }]
+		told = GateTrace.told_work
+		if s.name == "beginner" {
+			every(
+				|day, i, k|
+					List.join([
+						on(told("Run", "", { work: 540 + 810 * i // den + 30 * k, read: 1800, longest: 60 + 1740 * i // den + 20 * k, err: 60, longest_err: 10, speed: 2.3, watts: 0.0 }), day),
+						if (k < 2) on(told("VirtualRide", "indoor", { work: 1700, read: 1800, longest: 1500, err: 0, longest_err: 0, speed: 0.0, watts: 95.0 }), day) else [],
+						if (k == 0) on(told("Rowing", "", { work: 1500, read: 1800, longest: 600, err: 12, longest_err: 4, speed: 3.6, watts: 0.0 }), day) else [],
+					]),
+			)
+		} else if s.name == "walker" {
+			every(|day, _i, k| if (k == 3) on(told("Hike", "", { work: 5100, read: 5400, longest: 2400, err: 0, longest_err: 0, speed: 1.1, watts: 0.0 }), day) else on(told("Walk", "", { work: 2600, read: 2900, longest: 1200 + 60 * k, err: 0, longest_err: 0, speed: 1.3, watts: 0.0 }), day))
+		} else if s.name == "easy swimmer" {
+			last = I64.max(U64.to_i64_wrap(List.len(ms)) - 1, 0)
+			every(|day, i, k| List.concat(on(told("Swim", "", { work: 1500, read: 2400, longest: 240, err: 20, longest_err: 5, speed: 0.75, watts: 0.0 }), day), if (i == last and k < 3) on(GateTrace.reason_work("Swim", "", "too_sparse", 150), day) else []))
+		} else if s.name == "swimmer" {
+			every(|day, _i, k| if (k == 3) on(told("Swim", "", { work: 1750, read: 1800, longest: 1200, err: 40, longest_err: 150, speed: 0.8, watts: 0.0 }), day) else on(told("Swim", "", { work: 2100, read: 2700, longest: 300, err: 15, longest_err: 2, speed: 0.95, watts: 0.0 }), day))
+		} else if s.name == "phone-only runner" {
+			every(|day, i, k| if (k == 2 and i % 3 == 0) on(GateTrace.reason_work("Run", "speed", "uncertain_speed", 2), day) else on(told("Run", "", { work: 2500, read: 2700, longest: 1800, err: 4, longest_err: 2, speed: 2.9, watts: 0.0 }), day))
+		} else {
+			[]
+		}
+	}
+
+	# the reading stored for a shape's trace of one of its sports, as the
+	# gate's cases read one (GateTrace.work_cases), none for a sport the
+	# reader does not read or a shape with no reading
+	trace_work : Shape, Str -> List(Db.Work)
+	trace_work = |s, sport| {
+		case =
+			if (s.name == "beginner" and sport == "Run") "a run/walk"
+			else if (s.name == "beginner" and sport == "Ride") "an indoor ride"
+			else if (s.name == "beginner" and sport == "Rowing") "an erg row"
+			else if (s.name == "walker" and sport == "Walk") "a walk"
+			else if (s.name == "walker" and sport == "Hike") "a hike"
+			else if (s.name == "easy swimmer") "a lake swim too sparse"
+			else if (s.name == "swimmer") "an open-water swim"
+			else if (s.name == "phone-only runner") "a jog at one pace"
+			else if (s.name == "new" and sport == "Run") "a run with no signal"
+			else ""
+		List.keep_oks(GateTrace.work_cases, |c| if (c.name == case) Ok(c.work) else Err(Other))
+	}
+
 	career_model : Shape, { w : F32, h : F32 } -> Ui.Model
 	career_model = |s, sz| {
 		ms = months_back(s.months)
@@ -159,14 +220,17 @@ Shapes :: [].{
 		row = |fam, v, i| { month: (List.get(ms, i)) ?? "", load: if (List.contains(s.rest, i)) 0 else 600 + U64.to_i64_wrap((i * 37) % 400), spine_v: v, fit: fit_at(s, fam_k(fam), i), partial: i + 1 == n }
 		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, |v, i| row(sp.fam, v, i)) })
 		base = GateKit.athlete_model(athlete_of(s), sz)
-		pages = GateCareer.career_pages(spines, base.career_sports)
+		works = career_works(s)
+		pages = GateCareer.career_pages_with(spines, base.career_sports, works)
 		{
 			..base,
 			view: 8,
+			works,
 			career: {
 				..base.career,
-				# a page without a trend stands on the shape's own months
-				spines: List.map(pages, |p| if (p.kind == Career.no_trend) { ..p, rows: List.map_with_index(ms, |_m, i| row(p.fam, 0, i)) } else p),
+				# a page without a trend, and a work page, stand on the shape's
+				# own months
+				spines: List.map(pages, |p| if (p.kind == Career.no_trend or CareerWork.is_work(p.kind)) { ..p, rows: List.map_with_index(ms, |_m, i| row(p.fam, 0, i)) } else p),
 				fam_months: List.join(List.map(s.sports, |sp| List.map_with_index(ms, |m, i| if (List.contains(s.rest, i)) { fam: sp.sport, month: m, load: 0, sessions: 0, secs: 0 } else { fam: sp.sport, month: m, load: 300, sessions: 4, secs: 4 * 3600 + U64.to_i64_wrap((i * 1300) % 7200) }))),
 			},
 		}
@@ -417,7 +481,10 @@ Shapes :: [].{
 	# beside power or pace (GateTrace.trace_model), so the toggles, the key and
 	# the heart-rate axis are judged over every shape. A heart-rate session,
 	# lifting among them, offers no heart-rate layer and draws none, and a
-	# lifting session's sets stand in a column beside its trace.
+	# lifting session's sets stand in a column beside its trace. Each
+	# session carries the work share its shape stores for it (trace_work),
+	# told or with the engine's reason it is not, and none for a sport the
+	# reader does not read.
 	trace_fixtures : List(Fixture)
 	trace_fixtures =
 		List.join(
@@ -425,7 +492,19 @@ Shapes :: [].{
 				shapes,
 				|s| {
 					a = athlete_of(s)
-					List.join(List.map(GateKit.sizes, |sz| List.map_with_index(a.sports, |sp, sel| { name: "${s.name} trace ${sp.sport} at ${GateKit.size_name(sz)}", model: GateTrace.trace_model(GateKit.athlete_model(a, sz), a, sel, 1), empty: "" })))
+					List.join(
+						List.map(
+							GateKit.sizes,
+							|sz| List.map_with_index(
+								a.sports,
+								|sp, sel| {
+									m = GateTrace.trace_model(GateKit.athlete_model(a, sz), a, sel, 1)
+									id = (List.get(m.trace.ids, sel)).map_ok(|e| e.id) ?? 0
+									{ name: "${s.name} trace ${sp.sport} at ${GateKit.size_name(sz)}", model: { ..m, works: List.map(trace_work(s, sp.sport), |w| { ..w, id }) }, empty: "" }
+								},
+							),
+						),
+					)
 				},
 			),
 		)
@@ -986,9 +1065,9 @@ expect {
 
 # The work share doctor reports reaches the health tab: the easy swimmer's
 # leads her easy training list with its share and doctor's own sentence
-# on how it grew; the walker's, which doctor could not read, closes it with
-# doctor's reason and the sessions that would measure it, never a share of
-# 0%.
+# on how it grew; the walker's, whose walks doctor reads as trained
+# without rests, closes it with doctor's reason and the sessions that
+# would measure it, never a share of 0%.
 expect {
 	at = |name| List.keep_if(Shapes.health_fixtures, |f| f.name == "${name} health at 2560x1440")
 	words = |f| Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " ")
@@ -1006,7 +1085,7 @@ expect {
 	walk = at("walker")
 	List.len(swim) == 1 and List.len(walk) == 1
 		and List.all(swim, |f| (first_mark(f)).label == "WORK SHARE - swimming" and (first_mark(f)).value == "71% of each session working" and (first_mark(f)).sub == "swimming 71% of each swimming session, from 67% in September; longest continuous 4:38, from 4:42" and Str.contains(words(f), "WORK SHARE - swimming"))
-		and List.all(walk, |f| (last_mark(f)).label == "WORK SHARE" and (last_mark(f)).value == "not measured yet" and (last_mark(f)).sub == "no session in 90 days was read as working and resting with its share told" and (last_mark(f)).next == "a run, row, swim or ride recorded with its cadence, distance, laps or power measures it; walks and gym sessions carry no work share" and !(Str.contains(words(f), "0% of each session")))
+		and List.all(walk, |f| (last_mark(f)).label == "WORK SHARE" and (last_mark(f)).value == "not measured yet" and (last_mark(f)).sub == "walking sessions are 90% work or more, trained without rests" and (last_mark(f)).next == "walking sessions with rests between their efforts measure it" and !(Str.contains(words(f), "0% of each session")))
 }
 
 # The power tab opens on what the athlete trains and says why it is empty:

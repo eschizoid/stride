@@ -64,6 +64,9 @@ Db :: [].{
 	Seed : DbKit.Seed
 	load_filled! = DbKit.load_filled!
 	load_seed! = DbKit.load_seed!
+	Work : DbKit.Work
+	load_works! = DbKit.load_works!
+	work_of = DbKit.work_of
 	units! = DbKit.units!
 	note_for = DbKit.note_for
 	held = DbKit.held

@@ -2,11 +2,13 @@ import core.Bus
 import core.Laps
 import core.Series
 import core.Sports
+import core.WorkShare
 import BestsNote
 import Chart
 import Db
 import GateKit
 import Labels
+import Marks
 import StateTrace
 import Theme
 import Trace
@@ -274,7 +276,7 @@ GateTrace :: [].{
 				},
 			),
 		)
-		List.join([sessions, blank, long, wbal, pools])
+		List.join([sessions, blank, long, wbal, pools, work_models])
 	}
 
 	# a swimmer whose two pool swims are drawn from their laps
@@ -304,6 +306,61 @@ GateTrace :: [].{
 
 	long_wbal_reason : Str
 	long_wbal_reason = "fewer than two of the 5-, 10- and 20-minute bests of the last 90 days were all-out by the heart rate over their own window (a 20-minute best with 5 minutes or more above zone 3, a 5- or 10-minute best with half of it in zone 5) or come from a session marked as a test, and a best without a heart rate counts only when marked, so they may be easy efforts or stretches of longer ones rather than limits; a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate or, without one, once marked as a test (`stride mark <id> cp3-12`)"
+
+	# ── the work share ─────────────────────────────────────────────────────
+	# A session's work share as the engine stores one, told: `work` of
+	# `read` seconds working, its longest stretch, each give or take its
+	# error, and the working stretches' speed or watts, 0 where unknown.
+	told_work : Str, Str, { work : I64, read : I64, longest : I64, err : I64, longest_err : I64, speed : F64, watts : F64 } -> Db.Work
+	told_work = |sport, place, t| { id: 0, day: "2026-11-10", sport, place, stored: { basis: "cadence", reason: "", share_known: Bool.True, working_s: t.work, resting_s: t.read - t.work, longest_s: t.longest, err_s: t.err, longest_err_s: t.longest_err, spacing_s: 12, speed: t.speed, speed_known: t.speed > 0.0, watts: t.watts, watts_known: t.watts > 0.0, hr: 0.0, hr_known: Bool.False } }
+
+	# one read and its share not told, or not read at all, for `reason`
+	reason_work : Str, Str, Str, I64 -> Db.Work
+	reason_work = |sport, basis, reason, spacing| { id: 0, day: "2026-11-10", sport, place: "", stored: { basis, reason, share_known: Bool.False, working_s: 0, resting_s: 0, longest_s: 0, err_s: 0, longest_err_s: 0, spacing_s: spacing, speed: if (reason == "uncertain_speed") 1.9 else 0.0, speed_known: reason == "uncertain_speed", watts: 0.0, watts_known: Bool.False, hr: 0.0, hr_known: Bool.False } }
+
+	# a run with no stream of its signal
+	no_reading : Db.Work
+	no_reading = reason_work("Run", "", "no_signal", 0)
+
+	# The sessions the gate reads a work share on: a beginner's run/walk,
+	# eight minutes running of thirty in Smart recording, a walk and a hike
+	# on a phone, an open-water swim on a wrist's GPS, an indoor ride's
+	# watts, an erg row, a beginner's jog at one pace speed cannot place, a
+	# run whose samples lie too far apart for its stretches, a run with no
+	# cadence or distance stream, and a lake swim too sparse to read.
+	work_cases : List({ name : Str, sport : Str, work : Db.Work })
+	work_cases = [
+		{ name: "a run/walk", sport: "Run", work: told_work("Run", "", { work: 480, read: 1800, longest: 60, err: 160, longest_err: 38, speed: 2.3, watts: 0.0 }) },
+		{ name: "a walk", sport: "Walk", work: told_work("Walk", "", { work: 2700, read: 2900, longest: 1500, err: 0, longest_err: 0, speed: 1.3, watts: 0.0 }) },
+		{ name: "a hike", sport: "Walk", work: told_work("Hike", "", { work: 5205, read: 5400, longest: 2410, err: 0, longest_err: 0, speed: 1.1, watts: 0.0 }) },
+		{ name: "an open-water swim", sport: "Swim", work: told_work("Swim", "", { work: 1750, read: 1800, longest: 1200, err: 40, longest_err: 150, speed: 0.8, watts: 0.0 }) },
+		{ name: "an indoor ride", sport: "Ride", work: told_work("VirtualRide", "indoor", { work: 1700, read: 1800, longest: 1700, err: 0, longest_err: 0, speed: 0.0, watts: 95.0 }) },
+		{ name: "an erg row", sport: "Rowing", work: told_work("Rowing", "", { work: 1500, read: 1800, longest: 900, err: 12, longest_err: 4, speed: 3.6, watts: 0.0 }) },
+		{ name: "a jog at one pace", sport: "Run", work: reason_work("Run", "speed", "uncertain_speed", 12) },
+		{ name: "a run in coarse samples", sport: "Run", work: reason_work("Run", "speed", "too_coarse", 20) },
+		{ name: "a run with no signal", sport: "Run", work: reason_work("Run", "", "no_signal", 0) },
+		{ name: "a lake swim too sparse", sport: "Swim", work: reason_work("Swim", "", "too_sparse", 150) },
+	]
+
+	# the case's session alone in the picker, at home or zoomed with a
+	# ghost and heart rate on, its reading the one stored for it
+	work_model : { w : F32, h : F32 }, { name : Str, sport : Str, work : Db.Work }, U64 -> Ui.Model
+	work_model = |sz, c, moved| {
+		a = { name: "work share", units: Metric, sports: [{ sport: c.sport, sessions: 40 }, { sport: c.sport, sessions: 40 }] }
+		m = trace_model(GateKit.athlete_model(a, sz), a, 0, moved)
+		id = (List.first(m.trace.ids)).map_ok(|e| e.id) ?? 0
+		{ ..m, works: [{ ..c.work, id }] }
+	}
+
+	work_models : List({ name : Str, model : Ui.Model })
+	work_models = List.join(List.map(GateKit.sizes, |sz| List.join(List.map(work_cases, |c| List.map([0.U64, 1], |moved| { name: "trace of ${c.name}${if (moved == 1) " zoomed with a ghost" else ""} at ${GateKit.size_name(sz)}", model: work_model(sz, c, moved) })))))
+
+	# a lifting session beside its stored sets, with no reading
+	lift_model : { w : F32, h : F32 } -> Ui.Model
+	lift_model = |sz| {
+		a = { name: "lifter", units: Metric, sports: [{ sport: "WeightTraining", sessions: 40 }, { sport: "Run", sessions: 40 }] }
+		trace_model(GateKit.athlete_model(a, sz), a, 0, 0)
+	}
 
 	long_session_name : Str
 	long_session_name = "120 min Two for One Power Zone Endurance with Christian and Matt on the Lakefront, then the Long Way Home Along the River Path Past the Harbour and Back Up the Hill to the Car Park"
@@ -834,4 +891,85 @@ expect {
 		and (last(pool_home)).item.text == "pace per 100 m" and (last(long)).item.text == "pace per 100 m"
 		and List.any(col(long), |p| p.item.text == "+2 more sets")
 		and !(List.any(col(pool_home), |p| Str.contains(p.item.text, "more")))
+}
+
+# ── the work share ──────────────────────────────────────────────────────
+# A told share reads as `stride activity` begins its work line: the share,
+# give or take its error, what the work was called and its working time of
+# the time read, its longest continuous stretch, and the working stretches'
+# pace or a ride's watts, the same phrases (core WorkShare). At every size,
+# at home and zoomed with a ghost, the share is in the bright ink and the
+# rest in the muted, every phrase is drawn whole or wrapped at its words,
+# and every row stands inside the trace's card, under the key's row and
+# above the comparison row and the plot.
+expect List.all(
+	List.keep_if(GateTrace.work_models, |f| Trace.work_shown(f.model).map_ok(|w| w.view.share_known) ?? Bool.False),
+	|f| {
+		m = f.model
+		w = (Trace.work_shown(m)) ?? { sport: "", view: WorkShare.view(GateTrace.no_reading.stored) }
+		parts = Trace.work_parts(m.units, w.sport, w.view)
+		pieces = Trace.work_pieces(m, GateKit.measure)
+		words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·")
+		card = Marks.room(Trace.chart_box(m, GateKit.measure))
+		g = Trace.geom(m, GateKit.measure)
+		texts = List.keep_if(Trace.scene(m, GateKit.measure), |p| List.any(pieces, |pc| pc.text == p.item.text))
+		said = Str.join_with(WorkShare.parts(m.units, w.sport, w.view), " · ")
+		List.len(parts) >= 2
+			and Str.starts_with(said, Str.join_with(parts, " · "))
+			and words(Str.join_with(List.map(pieces, |p| p.text), " ")) == words(Str.join_with(parts, " "))
+			and List.len(texts) == List.len(pieces)
+			and List.all(texts, |p| p.box.x >= card.x - 0.5 and p.box.x + p.box.w <= card.x + card.w + 0.5 and p.box.y >= Trace.work_top - 0.5 and p.box.y + p.box.h <= Trace.row2_at(m, GateKit.measure) and p.box.y + p.box.h <= g.top)
+			and List.all(pieces, |p| p.lead == Str.contains(WorkShare.share_text(w.sport, w.view), Str.drop_prefix(p.text, "· ")))
+			and List.all(texts, |p| p.item.color == (if (List.any(pieces, |pc| pc.lead and pc.text == p.item.text)) Theme.ink else Theme.ink_muted))
+	},
+)
+
+# The beginner's run/walk reads its share running and its longest run in
+# the engine's words, at the default size, on one row.
+expect {
+	c = (List.first(GateTrace.work_cases)) ?? { name: "", sport: "Run", work: GateTrace.no_reading }
+	m = GateTrace.work_model(GateKit.default_size, c, 0)
+	pace = WorkShare.pace_text(Metric, "Run", WorkShare.view(c.work.stored))
+	List.map(Trace.work_pieces(m, GateKit.measure), |p| p.text) == ["27% ± 9 running (8:00 of 30:00)", "· longest continuous 1:00 ± 0:38", "· ${pace}"]
+		and Str.starts_with(pace, "pace 7:15")
+		and List.all(Trace.work_pieces(m, GateKit.measure), |p| p.row == 0)
+}
+
+# A session whose share is not told, or that was not read, says why as a
+# note: its status behind the gold dot and the engine's reason as its
+# bullet, at every size, and writes no percent: never a measured-looking
+# 0% or 100%. A lifting session, which the reader does not read, has no
+# rows, and its exercises line stands as before.
+expect {
+	untold = List.keep_if(GateTrace.work_models, |f| !(Trace.work_shown(f.model).map_ok(|w| w.view.share_known) ?? Bool.True))
+	notes = List.all(
+		untold,
+		|f| {
+			m = f.model
+			texts = List.map(Trace.scene(m, GateKit.measure), |p| p.item.text)
+			placed = Trace.work_note_placed(m, GateKit.measure)
+			g = Trace.geom(m, GateKit.measure)
+			match Trace.work_note(m) {
+				Ok(n) =>
+					(n.status == "Work: share not told" or n.status == "Work: not read")
+						and n.tone == Attention
+						and List.any(texts, |t| Str.starts_with(t, "Work:"))
+						and List.is_empty(Trace.work_pieces(m, GateKit.measure))
+						and !(List.any(texts, |t| Str.contains(t, "%")))
+						and List.all(placed, |p| p.y + p.row.h <= g.top)
+
+				Err(_) => Bool.False
+			}
+		},
+	)
+	lift = List.all(
+		GateKit.sizes,
+		|sz| {
+			m = GateTrace.lift_model(sz)
+			Trace.work_room(m, GateKit.measure) == 0.0 and Trace.work_note(m) == Err(NoNote) and !(Str.is_empty(Trace.lift_line(m)))
+		},
+	)
+	sparse = GateTrace.work_model(GateKit.default_size, { name: "", sport: "Swim", work: GateTrace.reason_work("Swim", "", "too_sparse", 150) }, 0)
+	List.len(untold) >= 8 * List.len(GateKit.sizes) and notes and lift
+		and (Trace.work_note(sparse)).map_ok(|n| n.bullets) == Ok(["Most samples lie further apart than the longest gap stride bridges."])
 }

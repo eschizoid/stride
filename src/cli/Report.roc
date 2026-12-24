@@ -20,6 +20,7 @@ import core.Sports
 import core.Fmt
 import core.Fit
 import core.ZoneSource
+import core.WorkShare
 import Render
 import RenderActivity
 import RenderFitness
@@ -645,7 +646,7 @@ Report :: [].{
 				\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known,
 				\\       CAST(COALESCE(m.work_speed, 0) AS REAL) AS work_speed, CAST(COALESCE(m.work_hr, 0) AS REAL) AS work_hr,
 				\\       CASE WHEN m.work_speed IS NULL OR m.work_hr IS NULL THEN 0 ELSE 1 END AS work_known,
-				\\       CAST(CASE WHEN ${Sports.on_water_sql("a")} THEN 'water' WHEN ${Sports.speed_counts_sql("a")} THEN '' ELSE 'indoor' END AS TEXT) AS place
+				\\       CAST(${Sports.place_sql("a")} AS TEXT) AS place
 				\\FROM activities a
 				\\JOIN activity_metrics m ON m.activity_id = a.id
 				\\JOIN activity_intensity ai ON ai.activity_id = a.id
@@ -725,13 +726,13 @@ Report :: [].{
 		worked = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
-				\\       CAST(CASE WHEN ${Sports.on_water_sql("a")} THEN 'water' WHEN ${Sports.speed_counts_sql("a")} THEN '' ELSE 'indoor' END AS TEXT) AS place,
+				\\       CAST(${Sports.place_sql("a")} AS TEXT) AS place,
 				\\       COALESCE(m.work_s, 0) AS work_s, COALESCE(m.work_s, 0) + COALESCE(m.rest_s, 0) AS read_s, COALESCE(m.work_longest_s, 0) AS longest_s,
 				\\       CASE WHEN COALESCE(m.ftp_used, 0) > 0 OR COALESCE(m.threshold_pace_used, 0) > 0 THEN 1 ELSE 0 END AS scored
 				\\FROM activities a
 				\\JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE a.start_local >= :cutoff AND m.work_s IS NOT NULL
-				\\  AND a.sport_family IN ('Ride', 'Run', 'Rowing', 'Swim', 'Walk')
+				\\  AND a.sport_family IN (${WorkShare.read_families_sql})
 				\\ORDER BY a.start_local, a.id
 			,
 			bindings: [{ name: ":cutoff", value: String(cutoff) }],

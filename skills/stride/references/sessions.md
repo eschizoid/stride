@@ -32,7 +32,9 @@
   is work while moving and rest while stopped; an open-water swim (`gps`) is work while it gains distance, and a fix
   lost under water is not a rest, only a stop is. For a beginner this is the progress to name: a larger share running, a
   longer continuous run, more speed or watts a beat in the working stretches. A run/walk's running stretches are its
-  `segments`.
+  `segments`. The window shows the same line in the same words on the session's trace, and its career view gives each
+  sport and place with told shares a page (its `work share` segment) of each session's share and longest continuous
+  stretch over time, so put the trace on the session you discuss (window.md).
 - **W′ balance:** how deep the session went into the capacity above critical power (`min_j`, normalise by
   `w_prime_used`) and what came back by its end (`end_j`), by Skiba's model against the CP fit of the 90 days before it.
   Quote it only when `known: true`; otherwise relay `reason` and quote no number. `model_exceeded: true` means the

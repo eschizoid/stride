@@ -1,8 +1,10 @@
 import core.Sports
 import Career
+import CareerWork
 import Chrome
 import Db
 import GateKit
+import GateTrace
 import Labels
 import Marks
 import Scene
@@ -75,15 +77,74 @@ GateCareer :: [].{
 
 	# the pages the window's loader makes of a set of trends: each trend as
 	# given, then a page for every family with sessions and no trend
-	# (Career.cycle_fams), on the fixture months with no threshold in any
+	# (Career.cycle_fams), on the fixture months with no threshold in any;
+	# with sessions' work shares, a page for each sport and place with a
+	# told share between them
 	career_pages : List(Db.CareerSpine), List(Db.CareerSport) -> List(Db.CareerSpine)
-	career_pages = |spines, sports|
+	career_pages = |spines, sports| career_pages_with(spines, sports, [])
+
+	career_pages_with : List(Db.CareerSpine), List(Db.CareerSport), List(Db.Work) -> List(Db.CareerSpine)
+	career_pages_with = |spines, sports, works|
 		List.map(
-			Career.cycle_fams(List.map(spines, |s| { fam: s.fam, kind: s.kind, months: 0 }), sports),
+			Career.cycle_fams(List.map(spines, |s| { fam: s.fam, kind: s.kind, months: 0 }), sports, works),
 			|f| match List.find_first(spines, |s| s.fam == f.fam and s.kind == f.kind) {
 				Ok(s) => s
 				Err(_) => { fam: f.fam, kind: f.kind, rows: List.map(spine_rows(f.fam, "power", 0), |r| { ..r, spine_v: 0 }) }
 			},
+		)
+
+	# ── a sport and place's work share ──────────────────────────────────────
+	# An athlete who began as a beginner, four sessions a week over the
+	# fixture months: her run/walks, from 30% of each running and a longest
+	# run of a minute in the first month to 75% and half an hour in the
+	# last; her indoor rides, pedalling nearly throughout; her walks and
+	# hikes; her pool swims with long rests at the wall and, in the last
+	# month, three lake swims too sparse to read; and lifting, which the
+	# reader does not read.
+	work_athlete : GateKit.Athlete
+	work_athlete = { name: "beginner who runs and walks", units: Metric, sports: [{ sport: "Run", sessions: 140 }, { sport: "Ride", sessions: 70 }, { sport: "Walk", sessions: 60 }, { sport: "Swim", sessions: 40 }, { sport: "WeightTraining", sessions: 30 }] }
+
+	work_sessions : List(Db.Work)
+	work_sessions = {
+		n = U64.to_i64_wrap(List.len(GateKit.months))
+		told = GateTrace.told_work
+		on = |w, day| [{ ..w, day }]
+		List.join(
+			List.map_with_index(
+				GateKit.months,
+				|m, iu| {
+					i = U64.to_i64_wrap(iu)
+					List.join([
+						on(told("Run", "", { work: 540 + 810 * i // (n - 1), read: 1800, longest: 60 + 1740 * i // (n - 1), err: 60, longest_err: 10, speed: 2.3, watts: 0.0 }), "${m}-03"),
+						on(told("Run", "", { work: 560 + 810 * i // (n - 1), read: 1800, longest: 80 + 1740 * i // (n - 1), err: 60, longest_err: 10, speed: 2.3, watts: 0.0 }), "${m}-17"),
+						on(told("VirtualRide", "indoor", { work: 1700, read: 1800, longest: 1500, err: 0, longest_err: 0, speed: 0.0, watts: 95.0 }), "${m}-10"),
+						on(told("Walk", "", { work: 2600, read: 2900, longest: 1200, err: 0, longest_err: 0, speed: 1.3, watts: 0.0 }), "${m}-12"),
+						on(told("Hike", "", { work: 5100, read: 5400, longest: 2400, err: 0, longest_err: 0, speed: 1.1, watts: 0.0 }), "${m}-26"),
+						on(told("Swim", "", { work: 1500, read: 2400, longest: 240, err: 20, longest_err: 5, speed: 0.75, watts: 0.0 }), "${m}-21"),
+						if (i == n - 1) List.join(List.map(["06", "13", "20"], |d| on(GateTrace.reason_work("Swim", "", "too_sparse", 150), "${m}-${d}"))) else [],
+					])
+				},
+			),
+		)
+	}
+
+	# her career with no threshold, every page at every size, and with the
+	# trends the fixture athlete carries, which lead
+	work_models : List({ name : Str, model : Ui.Model })
+	work_models =
+		List.join(
+			List.map(
+				GateKit.sizes,
+				|sz| {
+					m = career_model(GateKit.athlete_model(work_athlete, sz), work_athlete)
+					bare = { ..m, works: work_sessions, career: { ..m.career, spines: career_pages_with([], m.career_sports, work_sessions), tests: [] } }
+					trends = { ..m, works: work_sessions, career: { ..m.career, spines: career_pages_with(List.keep_if(m.career.spines, |s| s.kind != Career.no_trend), m.career_sports, work_sessions) } }
+					List.concat(
+						List.map_with_index(bare.career.spines, |s, i| { name: "${work_athlete.name} career ${s.fam} ${s.kind} at ${GateKit.size_name(sz)}", model: { ..bare, career: { ..bare.career, spine_idx: i } } }),
+						List.map_with_index(trends.career.spines, |s, i| { name: "${work_athlete.name} career with trends ${s.fam} ${s.kind} at ${GateKit.size_name(sz)}", model: { ..trends, career: { ..trends.career, spine_idx: i } } }),
+					)
+				},
+			),
 		)
 
 	# the athlete the window met with runs and no running threshold: short
@@ -729,4 +790,69 @@ expect {
 	}
 	!(List.is_empty(pages)) and List.all(pages, |e| ok(firstbest(e.model)))
 		and GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), List.map(pages, |e| { ..e, model: firstbest(e.model) })) == []
+}
+
+# ── a sport and place's work share ──────────────────────────────────────
+# the gate over every page of the beginner's career, its work pages among
+# them, at every size, in the brand faces and in the built-in face
+expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.work_models) == []
+expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.builtin_measure), Career.marks(m, GateKit.builtin_measure)), List.map(GateCareer.work_models, |e| { ..e, model: { ..e.model, font: GateKit.builtin_font } })) == []
+
+# The pages: the trends first, then a page for each sport and place with
+# a told share, the most told first, a hike apart from the walks and the
+# indoor rides by their place, then the families with no trend; the swims
+# whose lake swims went unread keep their page, and lifting has none.
+expect {
+	kinds = |name, trended| List.map(List.keep_if(GateCareer.work_models, |e| Str.starts_with(e.name, name) and Str.contains(e.name, "with trends") == trended and Str.ends_with(e.name, "at ${GateKit.size_name(GateKit.default_size)}")), |e| (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind)
+	bare = kinds("beginner who runs and walks career ", Bool.False)
+	works = List.keep_if(bare, CareerWork.is_work)
+	trends = kinds("beginner who runs and walks career with trends ", Bool.True)
+	works == ["work/Run/", "work/VirtualRide/indoor", "work/Walk/", "work/Hike/", "work/Swim/"]
+		and List.take_first(bare, 5) == works
+		and !(List.any(bare, |k| Str.contains(k, "WeightTraining")))
+		and (List.first(trends)) != Ok("work/Run/") and List.contains(trends, "work/Run/")
+		and ((List.find_first_index(trends, |k| k == "work/Run/")) ?? 0) < ((List.find_first_index(trends, |k| k == Career.no_trend)) ?? 1000)
+}
+
+# On the run/walk page at every size: one dot on each panel for every told
+# run, inside its panel, the share rising from the first month to the last
+# and the longest run with it; the panels' titles name the share and the
+# longest stretch; the share's marks read 0, 50 and 100 % and the longest
+# stretch's are times; and no fitness line, peak or threshold note is
+# drawn there. The family's segments read "work share" and "fitness".
+expect {
+	runs = List.keep_if(GateCareer.work_models, |e| (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind == "work/Run/" and !(Str.contains(e.name, "with trends")))
+	told = List.len(List.keep_if(GateCareer.work_sessions, |w| w.sport == "Run"))
+	ok = |e| {
+		m = e.model
+		g = Career.geom(m)
+		ds = Career.work_dots(m, g)
+		texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
+		first = (List.first(ds)) ?? { share: { x: 0.0, y: 0.0 }, longest: { x: 0.0, y: 0.0 } }
+		last = (List.last(ds)) ?? first
+		List.len(ds) == told
+			and List.all(ds, |d| d.share.y >= g.line_top and d.share.y <= g.line_bot and d.longest.y >= g.th_top and d.longest.y <= g.th_bot and d.share.x >= g.plot_l and d.share.x <= g.plot_r)
+			and last.share.y < first.share.y and last.longest.y < first.longest.y
+			and List.any(texts, |t| t == "share of each session running" or t == "share running")
+			and List.contains(texts, "longest continuous running")
+			and List.contains(texts, "0 %") and List.contains(texts, "100 %") and List.contains(texts, "20:00")
+			and !(List.any(texts, |t| Str.starts_with(t, "now ") or Str.starts_with(t, "not set") or Str.starts_with(t, "threshold")))
+			and List.map((Career.kind_chips(m)).control.segs, |s| s.label) == ["work share", "fitness"]
+	}
+	List.len(runs) == List.len(GateKit.sizes) and List.all(runs, ok)
+}
+
+# The swims' page counts the lake swims with no share and says why in the
+# engine's words, wherever its title rows leave room, and draws no dot
+# for them; no work page writes a measured-looking 0% or 100%.
+expect {
+	swims = List.keep_if(GateCareer.work_models, |e| (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind == "work/Swim/")
+	note = CareerWork.no_share_note(List.keep_if(GateCareer.work_sessions, |w| w.sport == "Swim"))
+	pools = List.len(List.keep_if(GateCareer.work_sessions, |w| w.sport == "Swim" and CareerWork.told(w)))
+	said = |e| List.any(Career.scene(e.model, GateKit.measure), |p| Str.starts_with(p.item.text, "3 of "))
+	works = List.keep_if(GateCareer.work_models, |e| CareerWork.is_work((Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind))
+	Str.starts_with(note, "3 of ") and Str.ends_with(note, "sessions have no share - not read: most samples lie further apart than the longest gap stride bridges")
+		and List.all(swims, |e| List.len(Career.work_dots(e.model, Career.geom(e.model))) == pools)
+		and List.any(swims, said) and List.all(List.keep_if(swims, |e| Theme.full(e.model.win.w)), said)
+		and List.all(works, |e| !(List.any(Career.scene(e.model, GateKit.measure), |p| List.any(Str.split_on(p.item.text, " "), |w| w == "0%" or w == "100%"))))
 }

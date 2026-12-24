@@ -612,6 +612,12 @@ jobs:
             sh tools/fake-athletes.sh ./stage/stride-app/bin/stride ./e2e shapes-homes --old ./stride-0.29.0 "$1" ||
               { echo "the $1 athlete did not build"; return 1; }
             t1="$(date +%s)"
+            # doctor's answer on the home as built, before the window opens
+            # it, which the window's doctor fixtures (src/viz/fixtures/) are
+            # refreshed from
+            mkdir -p "shapes-captures/$1"
+            HOME="$PWD/shapes-homes/$1" ./stage/stride-app/bin/stride doctor --json > "shapes-captures/$1/doctor.json" ||
+              [ -s "shapes-captures/$1/doctor.json" ] || { echo "doctor gave no answer on the $1 athlete"; return 1; }
             if [ "$1" = beginner ]; then
               command cp -R shapes-homes/beginner pane-home || { echo "the beginner's home did not copy for the pane check"; return 1; }
             fi

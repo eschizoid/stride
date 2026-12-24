@@ -1,6 +1,8 @@
 import core.Fmt
 import core.Load
+import core.Sports
 import core.Units
+import core.WorkShare
 import rr.Sqlite
 import rr.Cmd
 import Glyphs
@@ -260,6 +262,64 @@ DbKit :: [].{
 					},
 				)
 		}
+
+	# How much of each session was work, as the engine stored it (core
+	# WorkShare), for every session of a family the reader reads that holds
+	# a reading or the reason it has none, oldest first: the session's id,
+	# day, sport and the place it was recorded in (core Sports.place_sql).
+	# The session trace shows the one on screen and the career view draws
+	# each sport and place's sessions. A database that predates the columns
+	# reads as none.
+	Work : { id : I64, day : Str, sport : Str, place : Str, stored : WorkShare.Stored }
+
+	works_q : Str
+	works_q =
+		\\SELECT a.id AS id, CAST(substr(CAST(a.start_local AS TEXT), 1, 10) AS TEXT) AS d, CAST(COALESCE(a.sport_type, '') AS TEXT) AS s,
+		\\       CAST(${Sports.place_sql("a")} AS TEXT) AS pl,
+		\\       COALESCE(CAST(m.work_basis AS TEXT), '') AS wb, COALESCE(CAST(m.work_reason AS TEXT), '') AS wr,
+		\\       COALESCE(m.work_s, 0) AS ws, COALESCE(m.rest_s, 0) AS rs, COALESCE(m.work_longest_s, 0) AS ls,
+		\\       CASE WHEN m.work_s IS NULL THEN 0 ELSE 1 END AS wt, COALESCE(m.work_err_s, 0) AS we, COALESCE(m.work_longest_err_s, 0) AS le, COALESCE(m.work_spacing_s, 0) AS sp,
+		\\       CAST(COALESCE(m.work_speed, 0) AS REAL) AS v, CASE WHEN m.work_speed IS NULL THEN 0 ELSE 1 END AS vk,
+		\\       CAST(COALESCE(m.work_watts, 0) AS REAL) AS w, CASE WHEN m.work_watts IS NULL THEN 0 ELSE 1 END AS wk,
+		\\       CAST(COALESCE(m.work_hr, 0) AS REAL) AS h, CASE WHEN m.work_hr IS NULL THEN 0 ELSE 1 END AS hk
+		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
+		\\WHERE a.sport_family IN (${WorkShare.read_families_sql}) AND (m.work_basis IS NOT NULL OR m.work_reason IS NOT NULL)
+		\\ORDER BY a.start_local, a.id
+
+	load_works! : Sqlite.Database => List(Work)
+	load_works! = |db|
+		match db.query!(works_q, []) {
+			Err(_) => []
+			Ok(rows) => List.keep_oks(rows, work_row)
+		}
+
+	work_row : Sqlite.Row -> Try(Work, Str)
+	work_row = |r| {
+		id = r.i64("id") ? |_| "bad id"
+		day = r.str("d") ? |_| "bad day"
+		sport = r.str("s") ? |_| "bad sport"
+		place = r.str("pl") ? |_| "bad place"
+		basis = r.str("wb") ? |_| "bad basis"
+		reason = r.str("wr") ? |_| "bad reason"
+		working_s = r.i64("ws") ? |_| "bad work"
+		resting_s = r.i64("rs") ? |_| "bad rest"
+		longest_s = r.i64("ls") ? |_| "bad longest"
+		told = r.i64("wt") ? |_| "bad told"
+		err_s = r.i64("we") ? |_| "bad error"
+		longest_err_s = r.i64("le") ? |_| "bad longest error"
+		spacing_s = r.i64("sp") ? |_| "bad spacing"
+		speed = r.f64("v") ? |_| "bad speed"
+		speed_k = r.i64("vk") ? |_| "bad speed flag"
+		watts = r.f64("w") ? |_| "bad watts"
+		watts_k = r.i64("wk") ? |_| "bad watts flag"
+		hr = r.f64("h") ? |_| "bad heart rate"
+		hr_k = r.i64("hk") ? |_| "bad heart rate flag"
+		Ok({ id, day, sport, place, stored: { basis, reason, share_known: told == 1, working_s, resting_s, longest_s, err_s, longest_err_s, spacing_s, speed, speed_known: speed_k == 1, watts, watts_known: watts_k == 1, hr, hr_known: hr_k == 1 } })
+	}
+
+	# the reading of one session, if it holds one
+	work_of : List(Work), I64 -> Try(Work, [NoReading])
+	work_of = |works, id| List.find_first(works, |w| w.id == id).map_err(|_| NoReading)
 
 	# Where the engine started fitness and fatigue when it seeded them (ADR
 	# 0029): the seed, the history's first day and the days from it to the

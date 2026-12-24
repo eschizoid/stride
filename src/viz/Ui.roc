@@ -148,6 +148,10 @@ Ui :: [].{
 		# the health tab (StateHealth)
 		health : StateHealth.State,
 		career_sports : List(Db.CareerSport),
+		# how much of each session was work (Db.load_works!), which the
+		# session trace shows for the session on screen and the career view
+		# draws for each sport and place
+		works : List(Db.Work),
 		# the sessions whose load the engine approximated, from the athlete's
 		# median for their sport or from heart rate scaled by their ratings
 		# (Db.load_filled!), which a view drawing load or fitness counts in a
