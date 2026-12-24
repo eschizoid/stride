@@ -390,13 +390,21 @@ test "an emoji sequence is one code point per cell, so the text after it sits wh
         &.{ .{ .cp = 0x23F1, .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
         &.{ .{ .cp = 0x2600, .flags = Flag.emoji }, .{ .cp = 0x26F0, .flags = Flag.emoji }, .{ .cp = 0x1F3CB, .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
     };
+    // every row that differs is printed whole, so one run shows them all
+    var differs = false;
     for (rows, 0..) |want, y| {
-        for (want, 0..) |w, x| {
+        const same = for (want, 0..) |w, x| {
             const c = protocol.Cell.at(g, x, y);
-            if (c.cp != w.cp or c.flags != w.flags) {
-                std.debug.print("row {d} col {d}: cp {x} flags {d}, not cp {x} flags {d}\n", .{ y, x, c.cp, c.flags, w.cp, w.flags });
-                return error.TestUnexpectedResult;
-            }
+            if (c.cp != w.cp or c.flags != w.flags) break false;
+        } else true;
+        if (same) continue;
+        differs = true;
+        std.debug.print("row {d} holds", .{y});
+        for (0..16) |x| {
+            const c = protocol.Cell.at(g, x, y);
+            std.debug.print(" {x}/{d}", .{ c.cp, c.flags });
         }
+        std.debug.print("\n", .{});
     }
+    if (differs) return error.TestUnexpectedResult;
 }
