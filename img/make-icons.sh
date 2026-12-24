@@ -95,7 +95,7 @@ share_windows=0.875
 # rendered at, and their file names
 weather_icons="sun cloud-sun cloud cloud-fog cloud-drizzle cloud-rain cloud-snow cloud-lightning"
 weather_px=44
-ui_icons="chart-spline calendar chart-column activity map-pin zap dumbbell mountain heart sliders-horizontal flame lock check whistle"
+ui_icons="chart-spline calendar chart-column activity map-pin zap dumbbell mountain heart sliders-horizontal flame lock check whistle chevron-down"
 ui_px=32
 lucide_sets="weather:$weather_px icons:$ui_px"
 # the icon names a folder holds

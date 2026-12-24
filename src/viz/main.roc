@@ -93,6 +93,7 @@ import Still
 import UpdateBoard
 import UpdateCoach
 import UpdateCurve
+import UpdateList
 import UpdateLists
 import UpdateMap
 import UpdateSettings
@@ -899,9 +900,11 @@ update! = |model0, program_input, io| {
 	coach_has_keys = model0.coach.on and Pane.coach_keys(model0.pane)
 	ctrl_down = Pane.chord_ctrl(d0)
 	ctrl0 = if (coach_has_keys) TermKeys.window_ctrl({ ..TermKeys.none, ctrl: ctrl_down, right_alt: d0.is_key_down(KeyRightAlt) }) else ctrl_down
-	# While a settings field is typed into, the views see the same: the
-	# field takes the text, ENTER, BACKSPACE and ESC (UpdateSettings.step)
-	typing0 = UpdateSettings.typing(model0)
+	# While a settings field is typed into, or the map's list of places is
+	# open, the views see the same: the field or the list takes the text and
+	# its own keys (UpdateSettings.step, UpdateList.list_step), and ESC never
+	# quits
+	typing0 = UpdateSettings.typing(model0) or Map.list_open(model0)
 	dk = if (coach_has_keys or typing0) Pane.gate(d0, ctrl0) else d0
 	# never behind the last cycle's tick: every age below is a U64 difference
 	# against a stamp taken from an earlier tick
@@ -1203,11 +1206,25 @@ update! = |model0, program_input, io| {
 			oid = map_act.open
 			Task.spawn!(program_input, || map_open_task!(acco, oid))
 		}
-		# the map's places: a directive's place or session, a click on a
-		# place's segment or N opens another place (UpdateMap.place_pick),
-		# which closes the card, and a session opens its card
-		map_pick = UpdateMap.place_pick({ model, press: d.mouse.is_button_pressed(Left), next_key: d.is_key_pressed(KeyN) and !ctrl, m0, asked_place: if (directive.has_d) directive.place else -1, asked_map: if (directive.has_d) directive.map_id else -1 })
-		map_card3 = UpdateMap.card_after(map_card2, map_pick, model)
+		# the rows the wheel moves the list under the pointer by, which every
+		# list reads (UpdateLists.wheel_rows)
+		{ rows: wheel_by, list_wheel2 } = UpdateLists.wheel_rows({ model, d, win, m0 })
+		# the map's list of places: the row's button or a typed slash opens
+		# it, it reads the raw keys while the views hold the keyboard, and it
+		# opens the place picked from it (UpdateList.list_step); opening it asks
+		# for the naming of every place still named by its sports
+		listing = UpdateList.list_step({ model: { ..model, win }, d, keys: if (coach_has_keys) dk else d0, m0, moved_pointer: m0.x != model.mouse_x or m0.y != model.mouse_y, measure: Scene.measure_of(model), wheel_by })
+		naming2 = if (listing.opened) UpdateList.naming_asked(model) else model.map.naming
+		# the map's places: a directive's place or session, the list, a click
+		# on a place's segment or N opens another place (UpdateMap.place_pick),
+		# which closes the card and the list, and a session opens its card;
+		# the list opening closes the card too
+		map_pick = UpdateMap.place_pick({ model, press: d.mouse.is_button_pressed(Left), next_key: d.is_key_pressed(KeyN) and !ctrl, m0, asked_place: if (directive.has_d) directive.place else -1, asked_map: if (directive.has_d) directive.map_id else -1, listed: listing.open_place })
+		list2 = match map_pick {
+			Keep => listing.list
+			_ => StateMap.list_closed
+		}
+		map_card3 = if (listing.opened) Closed else UpdateMap.card_after(map_card2, map_pick, model)
 		# nav clicks mirror the render geometry exactly (right-anchored pills)
 		nav_click =
 			if d.mouse.is_button_pressed(Left) {
@@ -1247,9 +1264,6 @@ update! = |model0, program_input, io| {
 				Err(_) => view_input
 			}
 		) else if (map_asked) 10 else view_input
-		# the rows the wheel moves the list under the pointer by, which every
-		# list reads (UpdateLists.wheel_rows)
-		{ rows: wheel_by, list_wheel2 } = UpdateLists.wheel_rows({ model, d, win, m0 })
 		{ clicked_chip, range, walked, cursor } = UpdateBoard.range_step({ model, d, view, win, m0, directive, wheel_by })
 		{ lifts_off2, last_off2, bests_off2, week_off2, health_off2, week_cursor2 } = UpdateLists.scroll_step({ model, d, win, m0, wheel_by })
 		m = m0
@@ -1688,7 +1702,7 @@ update! = |model0, program_input, io| {
 		used = !List.is_empty(d.events) or typing_used or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
 		last_active = if (used) tick else model.last_active
 		_ = Window.set_target_fps!(Capped(Frame.frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, map: { ..model.map, data: map2, speed: map_speed2, marks: map_marks2, tiles: tile_plan.slots, source: map_source2, planned: (if (planning) { cam: map_shown, tick } else model.map.planned), plan_due: model.map.plan_due and !planning, heat: map_heat2, play: map_play2, painted_view: (if (map_paint2) view2 else model.map.painted_view), load: (if (map_spawn) Loading else model.map.load), gen: map_gen2, cam: map_cam2, moved: map_moved2, place: map_place2, drag: map_drag2, swipe: map_swipe2, card: map_card3, rt: map_rt2, paint: map_paint2, painted: (if (map_paint2) map_shown else model.map.painted) }, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), tick, view_anim, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, list_wheel: list_wheel2, sync: sync2, now_secs: now, scale_at: scale_at2, pane: pane2, pane_save: pane_save2, publish: publish2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b, trace: { ..model.trace, zoom: trace_zoom2, swipe: trace_swipe2, pan: trace_pan2, sel: want_sel2, refetch: Bool.False, gen: trace_gen2, loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace.loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, samples: trace2, segs: segs2m, dur: trace_dur2, day: trace_day2, unit: trace_unit2, splits: trace_splits2, laps: trace_laps2, sets: trace_sets2, hr: trace_hr2, wbal: trace_wbal2, layers: layers2, sport: want_sport2 }, curve: { ..model.curve, bests_off: bests_off2, days: want_days, family: want_family }, coach: { ..model.coach, link: coach2, typing: typing2, telling: (if (panel_on) model.coach.telling else "") }, settings: { ..model.settings, ui: set_ui2 }, health: { ..model.health, off: health_off2, read: health2, due: Bool.False, gen: health_gen2 }, career: { ..model.career, spine_idx: spine_idx }, lifts: { ..model.lifts, off: lifts_off2, last_off: last_off2 }, weeks: { ..model.weeks, cursor: week_cursor3 }, plan: { ..model.plan, week_off: week_off2, detail_day: detail_day2, detail: (if (detail_day2 != model.plan.detail_day) [] else model.plan.detail) } })
+		Ok({ ..model, map: { ..model.map, data: map2, speed: map_speed2, marks: map_marks2, tiles: tile_plan.slots, source: map_source2, planned: (if (planning) { cam: map_shown, tick } else model.map.planned), plan_due: (model.map.plan_due and !planning) or listing.opened, list: list2, naming: naming2, heat: map_heat2, play: map_play2, painted_view: (if (map_paint2) view2 else model.map.painted_view), load: (if (map_spawn) Loading else model.map.load), gen: map_gen2, cam: map_cam2, moved: map_moved2, place: map_place2, drag: map_drag2, swipe: map_swipe2, card: map_card3, rt: map_rt2, paint: map_paint2, painted: (if (map_paint2) map_shown else model.map.painted) }, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), tick, view_anim, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, list_wheel: list_wheel2, sync: sync2, now_secs: now, scale_at: scale_at2, pane: pane2, pane_save: pane_save2, publish: publish2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b, trace: { ..model.trace, zoom: trace_zoom2, swipe: trace_swipe2, pan: trace_pan2, sel: want_sel2, refetch: Bool.False, gen: trace_gen2, loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace.loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, samples: trace2, segs: segs2m, dur: trace_dur2, day: trace_day2, unit: trace_unit2, splits: trace_splits2, laps: trace_laps2, sets: trace_sets2, hr: trace_hr2, wbal: trace_wbal2, layers: layers2, sport: want_sport2 }, curve: { ..model.curve, bests_off: bests_off2, days: want_days, family: want_family }, coach: { ..model.coach, link: coach2, typing: typing2, telling: (if (panel_on) model.coach.telling else "") }, settings: { ..model.settings, ui: set_ui2 }, health: { ..model.health, off: health_off2, read: health2, due: Bool.False, gen: health_gen2 }, career: { ..model.career, spine_idx: spine_idx }, lifts: { ..model.lifts, off: lifts_off2, last_off: last_off2 }, weeks: { ..model.weeks, cursor: week_cursor3 }, plan: { ..model.plan, week_off: week_off2, detail_day: detail_day2, detail: (if (detail_day2 != model.plan.detail_day) [] else model.plan.detail) } })
 	}
 }
 

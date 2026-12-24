@@ -11,10 +11,12 @@ import Chart
 import Chrome
 import Db
 import Labels
+import MapList
 import MapNames
 import MapPlaces
 import Marks
 import Motion
+import NavIcons
 import Pane
 import Scene
 import Segmented
@@ -82,7 +84,19 @@ Map :: [].{
 	draw_chips! = |model, frame| {
 		Marks.draw!(frame, Segmented.shapes(control(model.view), model.mouse_x, model.mouse_y))
 		match place_row(model) {
-			Ok(r) => Marks.draw!(frame, Segmented.shapes(r.control, model.mouse_x, model.mouse_y))
+			Ok(r) => {
+				Marks.draw!(frame, Segmented.shapes(r.control, model.mouse_x, model.mouse_y))
+				match r.more {
+					Ok(b) => {
+						Marks.draw!(frame, Segmented.shapes(b.control, model.mouse_x, model.mouse_y))
+						match List.find_first(model.icons, |i| i.name == NavIcons.chevron_file) {
+							Ok(i) => Marks.icon!(frame, i.tex, chevron_box(b, Scene.measure_of(model)), more_ink(b, Bool.True))
+							Err(_) => {}
+						}
+					}
+					Err(_) => {}
+				}
+			}
 			Err(_) => {}
 		}
 	}
@@ -92,8 +106,12 @@ Map :: [].{
 		modes_texts = Segmented.texts(control(model.view), measure, [])
 		match place_row(model) {
 			Ok(r) => {
-				note_t = if (r.note == "") [] else [Scene.fixed(measure, Scene.data(r.note, Segmented.label_size, Theme.ink_faint), { x: r.note_x, y: Theme.chip_top + 4.0, align: Left }, Labels.panel(model.win))]
-				List.join([modes_texts, Segmented.texts(r.control, measure, []), note_t])
+				more_t =
+					match r.more {
+						Ok(b) => [Scene.fixed(measure, Scene.data(b.label, Segmented.label_size, more_ink(b, Bool.False)), { x: more_label_x(b), y: Theme.chip_top + 4.0, align: Center }, b.control.box)]
+						Err(_) => []
+					}
+				List.join([modes_texts, Segmented.texts(r.control, measure, []), more_t])
 			}
 			Err(_) => modes_texts
 		}
@@ -102,7 +120,14 @@ Map :: [].{
 	chip_marks : Ui.Model -> List(Labels.Mark)
 	chip_marks = |model|
 		match place_row(model) {
-			Ok(r) => List.concat(Segmented.marks(control(10)), Segmented.marks(r.control))
+			Ok(r) => {
+				more_m =
+					match r.more {
+						Ok(b) => [{ key: "the ${b.label} button", box: b.control.box }]
+						Err(_) => []
+					}
+				List.join([Segmented.marks(control(10)), Segmented.marks(r.control), more_m])
+			}
 			Err(_) => Segmented.marks(control(10))
 		}
 
@@ -117,49 +142,102 @@ Map :: [].{
 	# x1, the open place chosen. Every place reads its whole label while the
 	# row holds them all; else every place its name alone; else the first
 	# places by name, the open one kept among them in the last slot shown,
-	# and a note counting the places left out ("+2 more"); and where not
-	# even one fits, the note alone ("3 places"). The note's width is
-	# reckoned as the chip row reckons a label's (Theme.chip_char_w).
-	PlaceRow : { control : Segmented.Control, shown : List(U64), note : Str, note_x : F32, end : F32 }
+	# and a button chip_px after them, "N more", counting the places left
+	# out, which opens the list of every place (MapList); and where not even
+	# one place fits beside that button, the button alone, naming the open
+	# place, cut with three dots to the room. The button is a chip for its
+	# label widened by Lucide's chevron-down and its gap (chevron_w), and
+	# it is filled while the list is open.
+	PlaceRow : { control : Segmented.Control, shown : List(U64), more : Try(More, [NoMore]), end : F32 }
 
-	note_w : Str -> F32
-	note_w = |s| U64.to_f32(Str.count_utf8_bytes(s)) * Theme.chip_char_w
+	# the row's button: its control, its label, and whether it stands alone,
+	# naming the open place
+	More : { control : Segmented.Control, label : Str, single : Bool }
 
-	row_of : List(Str), List(Str), U64, F32, F32 -> PlaceRow
-	row_of = |full, short, open, x0, x1| {
+	# Lucide's chevron-down at 12 points and the 4 points before it
+	chevron_w : F32
+	chevron_w = 16.0
+
+	chevron_side : F32
+	chevron_side = 12.0
+
+	# the button's label, centred in the room left of its chevron
+	more_label_x : More -> F32
+	more_label_x = |b|
+		match List.first(b.control.segs) {
+			Ok(s) => s.box.x + (s.box.w - chevron_w) / 2.0
+			Err(_) => b.control.box.x
+		}
+
+	# the chevron, its gap after the label's end, centred on the row
+	chevron_box : More, Scene.Measure -> Labels.Rect
+	chevron_box = |b, measure| {
+		x = more_label_x(b) + measure(b.label, Segmented.label_size, Data) / 2.0 + 4.0
+		{ x, y: Theme.chip_top + (Theme.chip_bottom - Theme.chip_top - chevron_side) / 2.0, w: chevron_side, h: chevron_side }
+	}
+
+	# The button's label wears the muted ink and its chevron the faint one;
+	# while the list is open both wear the ink, and the lone button's label
+	# always does, since it names the open place.
+	more_ink : More, Bool -> Color.Rgba
+	more_ink = |b, chevron|
+		match List.first(b.control.segs) {
+			Ok(s) if s.on => Theme.ink
+			_ => if (chevron) Theme.ink_faint else if (b.single) Theme.ink else Theme.ink_muted
+		}
+
+	row_of : List(Str), List(Str), U64, F32, F32, Bool -> PlaceRow
+	row_of = |full, short, open, x0, x1, listing| {
 		n = List.len(full)
 		room = x1 - x0
 		whole = |labels_in| {
 			c = Segmented.from(x0, labels_in, open)
-			{ control: c, shown: List.map_with_index(labels_in, |_, i| i), note: "", note_x: Segmented.end(c), end: Segmented.end(c) }
+			{ control: c, shown: List.map_with_index(labels_in, |_, i| i), more: Err(NoMore), end: Segmented.end(c) }
 		}
 		if Segmented.span(full) <= room {
 			whole(full)
 		} else if Segmented.span(short) <= room {
 			whole(short)
 		} else {
-			fit_first(short, open, x0, x1, if (n > 0) n - 1 else 0)
+			fit_first(short, open, x0, x1, if (n > 0) n - 1 else 0, listing)
 		}
 	}
 
-	# the first k places that fit beside the note, k counting down
-	fit_first : List(Str), U64, F32, F32, U64 -> PlaceRow
-	fit_first = |short, open, x0, x1, k| {
+	# the first k places that fit beside the button, k counting down
+	fit_first : List(Str), U64, F32, F32, U64, Bool -> PlaceRow
+	fit_first = |short, open, x0, x1, k, listing| {
 		n = List.len(short)
 		if k == 0 {
-			count = "${U64.to_str(n)} places"
-			{ control: Segmented.from(x0, [], 0), shown: [], note: count, note_x: x0, end: x0 + note_w(count) }
+			name = cut_bytes((List.get(short, open)) ?? "", x1 - x0)
+			b = Segmented.button(x0, name, chevron_w, listing)
+			{ control: Segmented.from(x0, [], 0), shown: [], more: Ok({ control: b, label: name, single: Bool.True }), end: Segmented.end(b) }
 		} else {
 			shown = if (open < k) List.map_with_index(List.repeat({}, k), |_, i| i) else List.append(List.map_with_index(List.repeat({}, k - 1), |_, i| i), open)
 			ls = List.keep_oks(shown, |i| List.get(short, i))
-			left = "+${U64.to_str(n - k)} more"
+			left = "${U64.to_str(n - k)} more"
 			c = Segmented.from(x0, ls, (List.find_first_index(shown, |i| i == open)) ?? k)
-			note_x = Segmented.end(c) + Theme.chip_px
-			if (note_x + note_w(left) <= x1) { control: c, shown, note: left, note_x, end: note_x + note_w(left) } else fit_first(short, open, x0, x1, k - 1)
+			bx = Segmented.end(c) + Theme.chip_px
+			if bx + Segmented.button_w(left, chevron_w) <= x1 {
+				b = Segmented.button(bx, left, chevron_w, listing)
+				{ control: c, shown, more: Ok({ control: b, label: left, single: Bool.False }), end: Segmented.end(b) }
+			} else {
+				fit_first(short, open, x0, x1, k - 1, listing)
+			}
 		}
 	}
 
-	# the place a click at (x, y) on the row picks
+	# A name cut with three dots to what a lone button `room` wide holds,
+	# reckoned as the chip row reckons a label (Theme.chip_char_w a byte).
+	cut_bytes : Str, F32 -> Str
+	cut_bytes = |s, room| if (Segmented.button_w(s, chevron_w) <= room) s else dotted(s, room)
+
+	dotted : Str, F32 -> Str
+	dotted = |s, room| {
+		shorter = Str.trim_end(Str.from_utf8_lossy(List.drop_last(Str.to_utf8(s), 1)))
+		if (shorter == "") "..." else if (Segmented.button_w("${shorter}...", chevron_w) <= room) "${shorter}..." else dotted(shorter, room)
+	}
+
+	# the place a click at (x, y) on the row's tabs picks
 	row_at : PlaceRow, F32, F32 -> Try(U64, [Miss])
 	row_at = |r, x, y|
 		match Segmented.hit(r.control, x, y) {
@@ -175,10 +253,49 @@ Map :: [].{
 		if places_shown(model) {
 			ps = model.map.data.places
 			open = if (model.map.place < List.len(ps)) model.map.place else 0
-			Ok(row_of(MapPlaces.labels(ps, model.map.names), List.map(ps, |p| MapPlaces.name_of(p, model.map.names)), open, title_x, Theme.right_edge(model.win.w)))
+			Ok(row_of(MapPlaces.labels(ps, model.map.names), MapPlaces.names_of(ps, model.map.names), open, title_x, Theme.right_edge(model.win.w), model.map.list.open))
 		} else {
 			Err(OnePlace)
 		}
+
+	# the row's button, while some place has no tab
+	more_of : Ui.Model -> Try(More, [NoMore])
+	more_of = |model|
+		match place_row(model) {
+			Ok(r) => r.more
+			Err(_) => Err(NoMore)
+		}
+
+	# whether a click at (x, y) lands on the row's button
+	on_more : Ui.Model, F32, F32 -> Bool
+	on_more = |model, x, y|
+		match more_of(model) {
+			Ok(b) => Marks.inside(x, y, b.control.box)
+			Err(_) => Bool.False
+		}
+
+	# whether the list of places is open on a map view
+	list_open : Ui.Model -> Bool
+	list_open = |model| is_map(model.view) and model.map.list.open
+
+	# the list as this frame draws it, hung from the button and held above
+	# the map card's bottom less 12
+	list_view : Ui.Model, Scene.Measure -> Try(MapList.View, [Closed])
+	list_view = |model, measure|
+		if list_open(model) {
+			r = rect(model.win)
+			bx = match more_of(model) {
+				Ok(b) => b.control.box.x
+				Err(_) => title_x
+			}
+			MapList.view(model, measure, MapList.left_of(bx, model.win.w), r.y + r.h - 12.0)
+		} else {
+			Err(Closed)
+		}
+
+	# the list's card, while it is open
+	list_box : Ui.Model, Scene.Measure -> Try(Labels.Rect, [Closed])
+	list_box = |model, measure| (list_view(model, measure)).map_ok(|v| v.lay.card)
 
 	# the place a click at (x, y) on the row picks, -1 for none
 	place_at : Ui.Model, F32, F32 -> I64
@@ -220,16 +337,28 @@ Map :: [].{
 		else if (v == 12) "playback - every session at once, an hour in ${U64.to_str((F32.round_to_u64_try(3600.0 / Motion.speedup)) ?? 0)} seconds"
 		else "routes - every GPS session on the street map"
 
-	# the footer's keys; N, the next place, only where there is one
+	# the footer's keys; N, the next place, only where there is one, and /
+	# beside it while the row's button shows
 	hint_text : U8 -> Str
 	hint_text = |v| hint_for(v, Bool.False)
 
 	hint_for : U8, Bool -> Str
-	hint_for = |v, many| {
+	hint_for = |v, many| hint_find(v, many, Bool.False)
+
+	hint_find : U8, Bool, Bool -> Str
+	hint_find = |v, many, find| {
 		next = if (many) "N next place   " else ""
-		if (v == 12) "P pause   click session   drag pan   scroll or +/- zoom   0 home   ${next}TAB power   U update   S screenshot   Ctrl +/- resize   ESC quit"
-		else "click session   drag pan   scroll or +/- zoom   0 home   ${next}TAB power   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
+		slash = if (find) "/ find place   " else ""
+		if (v == 12) "P pause   click session   drag pan   scroll or +/- zoom   0 home   ${next}${slash}TAB power   U update   S screenshot   Ctrl +/- resize   ESC quit"
+		else "click session   drag pan   scroll or +/- zoom   0 home   ${next}${slash}TAB power   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
 	}
+
+	# the footer while the list is open: its own keys alone
+	list_hint : Str
+	list_hint = "type to find   up/down choose   ENTER open   ESC close   wheel scroll"
+
+	hint_line : Ui.Model -> Str
+	hint_line = |model| if (list_open(model)) list_hint else hint_find(model.view, places_shown(model), more_of(model).is_ok())
 
 	# playback's clock as the route time every marker shows: hours and
 	# minutes into each session
@@ -657,8 +786,18 @@ Map :: [].{
 	corner_chip = |model, measure| {
 		r = rect(model.win)
 		it = fitted(model, measure, corner_text(model)?)
-		Ok({ x: r.x + 14.0 - chip_pad, y: r.y + 14.0 - chip_pad, w: Scene.width(measure, it) + 2.0 * chip_pad, h: it.size + 2.0 + 2.0 * chip_pad })
+		box = { x: r.x + 14.0 - chip_pad, y: r.y + 14.0 - chip_pad, w: Scene.width(measure, it) + 2.0 * chip_pad, h: it.size + 2.0 + 2.0 * chip_pad }
+		if (under_list(model, measure, box)) Err(NoCorner) else Ok(box)
 	}
+
+	# whether the open list of places covers part of a box, which then gives
+	# way to the list, as the corner's note and a key do
+	under_list : Ui.Model, Scene.Measure, Labels.Rect -> Bool
+	under_list = |model, measure, b|
+		match list_box(model, measure) {
+			Ok(l) => Labels.intersects(l, b)
+			Err(_) => Bool.False
+		}
 
 	# the heat key's swatches along its ramp
 	heat_key_n : U64
@@ -692,7 +831,8 @@ Map :: [].{
 		run = Marks.swatch_run(Marks.key_after(x + chip_pad + measure(key.lo, 11.0, Data)), y + chip_pad, 11.0, List.len(key.steps))
 		hi_x = Marks.label_x(Marks.run_box(run))
 		w = hi_x + measure(key.hi, 11.0, Data) + chip_pad - x
-		Ok({ box: { x, y, w, h: 14.0 + 2.0 * chip_pad }, lo_x: x + chip_pad, run, hi_x, y: y + chip_pad, key })
+		box = { x, y, w, h: 14.0 + 2.0 * chip_pad }
+		if (under_list(model, measure, box)) Err(NoKey) else Ok({ box, lo_x: x + chip_pad, run, hi_x, y: y + chip_pad, key })
 	}
 
 	# every overlay chip the view draws over the picture
@@ -748,14 +888,19 @@ Map :: [].{
 	}
 
 	# the boxes the names keep off: the chrome, every text the view writes,
-	# the overlay chips and the route card while one is up
+	# the overlay chips, the route card while one is up and the list of
+	# places while it is open
 	held : Ui.Model, Scene.Measure -> List(Labels.Rect)
 	held = |model, measure| {
 		on_card = match card(model, measure) {
 			Ok(cd) => [cd.box]
 			Err(_) => []
 		}
-		List.join([Chrome.boxes(model, measure), List.map(scene(model, measure), |p| p.box), overlay_chips(model, measure), on_card])
+		on_list = match list_box(model, measure) {
+			Ok(l) => [l]
+			Err(_) => []
+		}
+		List.join([Chrome.boxes(model, measure), List.map(scene(model, measure), |p| p.box), overlay_chips(model, measure), on_card, on_list])
 	}
 
 	# Every name the view shows, on screen, from each tile shown once (a
@@ -1261,19 +1406,25 @@ Map :: [].{
 		}
 	}
 
-	# the room a card takes from the picture's names: its box to the whole
-	# pixel, "" with none up. A card that changes state in the same box, as
-	# one whose name is its widest line does from opening to ready, leaves
-	# the names where they are.
+	# The room the route card and the list of places take from the
+	# picture's names: each one's box to the whole pixel, empty for one not
+	# up. A card that changes state in the same box, as one whose name is
+	# its widest line does from opening to ready, leaves the names where
+	# they are, and so does a list whose rows change under the same card.
 	card_key : Ui.Model, Scene.Measure -> Str
-	card_key = |model, measure|
-		match card(model, measure) {
+	card_key = |model, measure| {
+		px = |v| I64.to_str((F32.to_i64_try(F32.div_floor_by(v + 0.5, 1.0))) ?? 0)
+		key = |b| "${px(b.x)} ${px(b.y)} ${px(b.w)} ${px(b.h)}"
+		on_card = match card(model, measure) {
 			Err(_) => ""
-			Ok(cd) => {
-				px = |v| I64.to_str((F32.to_i64_try(F32.div_floor_by(v + 0.5, 1.0))) ?? 0)
-				"${px(cd.box.x)} ${px(cd.box.y)} ${px(cd.box.w)} ${px(cd.box.h)}"
-			}
+			Ok(cd) => key(cd.box)
 		}
+		on_list = match list_box(model, measure) {
+			Err(_) => ""
+			Ok(l) => key(l)
+		}
+		if (on_list == "") on_card else "${on_card}|${on_list}"
+	}
 
 	# whether Esc closes the card rather than the window
 	card_up : Ui.Model -> Bool
@@ -1323,9 +1474,10 @@ Map :: [].{
 		r = rect(model.win)
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		corner =
-			match note(model) {
-				Ok(it) => [fix(fitted(model, measure, it), r.x + 14.0, r.y + 14.0, Left, r)]
-				Err(_) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map.play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)] else []
+			match (corner_chip(model, measure), note(model)) {
+				(Err(_), _) => []
+				(Ok(_), Ok(it)) => [fix(fitted(model, measure, it), r.x + 14.0, r.y + 14.0, Left, r)]
+				(Ok(_), Err(_)) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map.play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)] else []
 			}
 		# the title gives way where its row cannot hold it between the chips
 		# and the content's right edge
@@ -1333,22 +1485,41 @@ Map :: [].{
 		title_fits = tx + measure(title_text(model.view), 15.0, Prose) <= Theme.right_edge(model.win.w)
 		List.join([
 			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), tx, 70.0, Left, panel)] else [],
-			[fix(Chrome.hint(model, measure, Scene.prose(hint_for(model.view, places_shown(model)), 13.0, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
+			[fix(Chrome.hint(model, measure, Scene.prose(hint_line(model), 13.0, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
 			corner,
 			match key_chip(model, measure) {
 				Ok(k) => [fix(Scene.data(k.key.lo, 11.0, Theme.ink_muted), k.lo_x, k.y, Left, r), fix(Scene.data(k.key.hi, 11.0, Theme.ink_muted), k.hi_x, k.y, Left, r)]
 				Err(_) => []
 			},
 			chip_texts(model, measure),
+			match list_view(model, measure) {
+				Ok(v) => MapList.texts(model, measure, v, list_region(model, v.lay.card))
+				Err(_) => []
+			},
 		])
 	}
 
-	# the shapes no text may cover but its own: the pills, the mode chips and
-	# the map
+	# The shapes no text may cover but its own: the pills, the mode chips,
+	# the map, and the list of places while it is open, whose own words lie
+	# in the part of its card over the map (list_region).
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
-	marks = |model, _measure| {
+	marks = |model, measure| {
 		r = rect(model.win)
-		List.join([Chrome.marks(model), chip_marks(model), [{ key: "the map", box: r }]])
+		on_list = match list_box(model, measure) {
+			Ok(l) => [{ key: "the list of places", box: l }]
+			Err(_) => []
+		}
+		List.join([Chrome.marks(model), chip_marks(model), [{ key: "the map", box: r }], on_list])
+	}
+
+	# the region the list's words are held to: its card where it lies over
+	# the map, which holds every line it writes
+	list_region : Ui.Model, Labels.Rect -> Labels.Rect
+	list_region = |model, l| {
+		r = rect(model.win)
+		x0 = F32.max(r.x, l.x)
+		y0 = F32.max(r.y, l.y)
+		{ x: x0, y: y0, w: F32.min(r.x + r.w, l.x + l.w) - x0, h: F32.min(r.y + r.h, l.y + l.h) - y0 }
 	}
 
 	# The cached picture when the window holds one, shifted and scaled by
@@ -1360,7 +1531,9 @@ Map :: [].{
 	# markers follow, placed this frame. The scissor keeps all of it inside
 	# the map's rectangle; it takes screen pixels, so the logical rectangle
 	# is moved down by the stacked title row's shift and scaled by the UI
-	# size. The card draws last, over the view's text.
+	# size. The list of places draws its card over the overlays and its
+	# words with the view's text; the route card draws last, over the
+	# view's text.
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		r = rect(model.win)
@@ -1401,6 +1574,10 @@ Map :: [].{
 			},
 		)
 		draw_overlays!(model, measure, frame)
+		match list_view(model, measure) {
+			Ok(v) => Marks.draw!(frame, MapList.shapes(model, measure, v))
+			Err(_) => {}
+		}
 		Scene.draw!(frame, model, scene(model, measure))
 		draw_card!(model, frame)
 		Ok({})
@@ -1711,23 +1888,28 @@ expect {
 }
 
 # The row holds every whole label while it can, then every name, then the
-# first names with the open place kept last and the rest counted, then the
-# count alone; a click picks the place under it, and the key steps on from
-# the last place back to the first.
+# first names with the open place kept last and a button counting the
+# rest, then a lone button naming the open place, cut to the room; the
+# button is filled while the list is open; a click picks the place under
+# a tab, and the key steps on from the last place back to the first.
 expect {
-	full = ["Homeville 312, Dec 21", "Tripton 4, Dec 14", "Oldtown 9, Jun 2024"]
-	short = ["Homeville", "Tripton", "Oldtown"]
-	wide = Map.row_of(full, short, 1, 200.0, 2000.0)
-	named = Map.row_of(full, short, 1, 200.0, 200.0 + Segmented.span(short) + 1.0)
-	first = Map.row_of(full, short, 2, 200.0, 200.0 + Segmented.span(["Homeville", "Oldtown"]) + 62.0)
-	none = Map.row_of(full, short, 0, 200.0, 230.0)
+	full = ["Homeville 312, Dec 21", "Tripton-on-Sea 4, Dec 14", "Oldtown 9, Jun 2024"]
+	short = ["Homeville", "Tripton-on-Sea", "Oldtown"]
+	wide = Map.row_of(full, short, 1, 200.0, 2000.0, Bool.False)
+	named = Map.row_of(full, short, 1, 200.0, 200.0 + Segmented.span(short) + 1.0, Bool.False)
+	room = Segmented.span(["Homeville", "Oldtown"]) + Theme.chip_px + Segmented.button_w("1 more", Map.chevron_w)
+	first = Map.row_of(full, short, 2, 200.0, 200.0 + room, Bool.False)
+	listing = Map.row_of(full, short, 2, 200.0, 200.0 + room, Bool.True)
+	none = Map.row_of(full, short, 0, 200.0, 200.0 + Segmented.button_w("Home...", Map.chevron_w) + 1.0, Bool.False)
 	labels_of = |r| List.map(r.control.segs, |s| s.label)
 	on_of = |r| List.map(r.control.segs, |s| s.on)
+	more_of = |r| r.more.map_ok(|b| { label: b.label, single: b.single, on: List.map(b.control.segs, |s| s.on) })
 	seg_x = |r, i| ((List.get(r.control.segs, i)) ?? { label: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, hit: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, on: Bool.False }).box.x + 2.0
-	labels_of(wide) == full and wide.note == "" and on_of(wide) == [Bool.False, Bool.True, Bool.False]
-		and labels_of(named) == short and named.note == ""
-		and labels_of(first) == ["Homeville", "Oldtown"] and first.shown == [0, 2] and first.note == "+1 more" and on_of(first) == [Bool.False, Bool.True] and first.end <= 200.0 + Segmented.span(["Homeville", "Oldtown"]) + 62.0
-		and List.is_empty(none.control.segs) and none.note == "3 places"
+	labels_of(wide) == full and wide.more == Err(NoMore) and on_of(wide) == [Bool.False, Bool.True, Bool.False]
+		and labels_of(named) == short and named.more == Err(NoMore)
+		and labels_of(first) == ["Homeville", "Oldtown"] and first.shown == [0, 2] and more_of(first) == Ok({ label: "1 more", single: Bool.False, on: [Bool.False] }) and on_of(first) == [Bool.False, Bool.True] and first.end <= 200.0 + room + 0.01
+		and more_of(listing) == Ok({ label: "1 more", single: Bool.False, on: [Bool.True] })
+		and List.is_empty(none.control.segs) and more_of(none) == Ok({ label: "Home...", single: Bool.True, on: [Bool.False] }) and none.end <= 200.0 + Segmented.button_w("Home...", Map.chevron_w) + 1.0
 		and Map.row_at(first, seg_x(first, 1), Theme.chip_top + 5.0) == Ok(2) and Map.row_at(first, seg_x(first, 0), Theme.chip_top + 5.0) == Ok(0) and Map.row_at(first, 100.0, Theme.chip_top + 5.0) == Err(Miss)
 		and MapPlaces.next(0, 3) == 1 and MapPlaces.next(2, 3) == 0 and MapPlaces.next(5, 3) == 0 and MapPlaces.next(0, 0) == 0
 }

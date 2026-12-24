@@ -27,6 +27,22 @@ StateMap :: [].{
 	# runs, and Loaded once its map has landed.
 	Load : [Unloaded, Loading, Loaded]
 
+	# The list of places behind the row's "N more" button: whether it is
+	# open, the letters typed into its field, the one place it highlights
+	# (by its index in the data's places, moved by the keys and the pointer
+	# alike), the first of the matches its rows show, and whether the
+	# highlight has moved since the list opened, before which Enter opens
+	# nothing. It is kept apart from the camera, which opening the list never
+	# moves.
+	PlaceList : { open : Bool, query : Str, hi : U64, top : U64, moved : Bool }
+
+	list_closed : PlaceList
+	list_closed = { open: Bool.False, query: "", hi: 0, top: 0, moved: Bool.False }
+
+	# The places asked to be named from the street map (by their cells), and
+	# the naming tiles whose answers have not landed yet (MapPlaces.naming_keys)
+	Naming : { asked : List(I64), keys : List(Tiles.Key) }
+
 	State : {
 		# every route
 		data : Db.MapData,
@@ -47,6 +63,9 @@ StateMap :: [].{
 		# map has given the places so far (MapPlaces)
 		place : U64,
 		names : List(MapPlaces.Named),
+		# the list of places and the street-map naming its opening asked for
+		list : PlaceList,
+		naming : Naming,
 		# the left button held on a press that began on the map (Map.press_step)
 		drag : Press,
 		# the wheel's swipe on the map (Notch.zoom)
@@ -113,6 +132,8 @@ StateMap :: [].{
 		moved: Bool.False,
 		place: 0,
 		names: [],
+		list: list_closed,
+		naming: { asked: [], keys: [] },
 		drag: Idle,
 		swipe: Notch.no_swipe,
 		card: Closed,
@@ -147,10 +168,11 @@ StateMap :: [].{
 	load_on_landing = |stale| if (stale) Unloaded else Loaded
 
 	# What a finished reload leaves of the map: the routes, the camera, the
-	# open place and the places' names, the card, the tiles, the GPU's
-	# pictures and playback are kept, the load is read again
-	# (load_on_reload), and the press, the paint and the picture's camera
-	# and mode are the fresh model's, so the next frame repaints.
+	# open place and the places' names, the list of places and the naming it
+	# asked for, the card, the tiles, the GPU's pictures and playback are
+	# kept, the load is read again (load_on_reload), and the press, the paint
+	# and the picture's camera and mode are the fresh model's, so the next
+	# frame repaints.
 	on_reload : State, State -> State
 	on_reload = |kept, fresh| {
 		r = load_on_reload(kept.load)
@@ -166,7 +188,7 @@ expect StateMap.load_on_reload(Loading) == { load: Loading, stale: Bool.True } a
 # the places' names and what it read, and repaints: the picture's camera
 # and mode come from the fresh state
 expect {
-	kept = { ..StateMap.initial, load: Loaded, moved: Bool.True, cam: { cx: 1.0, cy: 2.0, mpp: 3.0 }, place: 1, names: [{ cell: 4, kind: 1, rank: 0, text: "Tripton" }], paint: Bool.True, painted: { cx: 1.0, cy: 2.0, mpp: 3.0 }, painted_view: 11, drag: Held({ x: 1.0, y: 1.0, ox: 0.0, oy: 0.0, far: Bool.True }) }
+	kept = { ..StateMap.initial, load: Loaded, moved: Bool.True, cam: { cx: 1.0, cy: 2.0, mpp: 3.0 }, place: 1, names: [MapPlaces.named(4, 1, 0, "Tripton", Wide)], paint: Bool.True, painted: { cx: 1.0, cy: 2.0, mpp: 3.0 }, painted_view: 11, drag: Held({ x: 1.0, y: 1.0, ox: 0.0, oy: 0.0, far: Bool.True }) }
 	r = StateMap.on_reload(kept, StateMap.initial)
 	r.moved and r.cam == kept.cam and r.place == 1 and r.names == kept.names and r.load == Unloaded and !(r.stale) and !(r.paint) and r.painted == StateMap.unpainted and r.painted_view == 0 and r.drag == Idle
 }

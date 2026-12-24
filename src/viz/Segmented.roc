@@ -75,6 +75,32 @@ Segmented :: [].{
 	index_of : List(Str), Str -> U64
 	index_of = |xs, x| (List.find_first_index(xs, |y| y == x)) ?? List.len(xs)
 
+	# A button on the chip row, drawn as a control of one option: its label
+	# beside a mark `tail` points wide (an icon and its gap), the segment
+	# that much wider than a chip for the label alone, filled while `on`
+	# and lifted under the pointer as any option is.
+	button : F32, Str, F32, Bool -> Control
+	button = |x0, label, tail, on| {
+		w = Theme.chip_w_for(label) + tail
+		inset = Theme.seg_inset
+		box = { x: x0, y: top, w: w + 2.0 * inset, h: height }
+		{ box, segs: [{ label, on, box: { x: x0 + inset, y: top + inset, w, h: height - 2.0 * inset }, hit: box }] }
+	}
+
+	# the width of that button
+	button_w : Str, F32 -> F32
+	button_w = |label, tail| Theme.chip_w_for(label) + tail + 2.0 * Theme.seg_inset
+
+	# A row of a list drawn as an option is: filled as a chosen one (On),
+	# lifted as a pointed-at one (Hot), or bare (Plain).
+	lit : Labels.Rect, [Plain, Hot, On] -> List(Marks.Shape)
+	lit = |b, state|
+		match state {
+			On => Marks.round(b, Theme.toggle_r, Color.with_alpha(Theme.on_c, Theme.a_toggle_on))
+			Hot => Marks.round(b, Theme.toggle_r, Color.with_alpha(Theme.ink, Theme.a_toggle_hot))
+			Plain => []
+		}
+
 	# the control's right edge
 	end : Control -> F32
 	end = |c| c.box.x + c.box.w
@@ -268,4 +294,15 @@ expect {
 	m = |t, size, _f| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.6
 	List.len(Segmented.shapes(both, -10.0, -10.0)) == 4 and List.len(Segmented.shapes(neither, -10.0, -10.0)) == 3
 		and List.map(Segmented.texts(Segmented.toggles(0.0, ["blocks", "heart rate"], [Bool.False, Bool.True]), m, []), |t| t.item.color) == [Theme.ink_muted, Theme.ink]
+}
+# a button is one option as wide as a chip for its label and its tail, its
+# hit box the whole control, filled while on; a lit row is filled when on,
+# lifted when hot and bare when plain
+expect {
+	b = Segmented.button(100.0, "9 more", 16.0, Bool.True)
+	r = { x: 0.0, y: 0.0, w: 40.0, h: 26.0 }
+	near(Segmented.end(b), 100.0 + Segmented.button_w("9 more", 16.0)) and near(Segmented.button_w("9 more", 16.0), Theme.chip_w_for("9 more") + 16.0 + 2.0 * Theme.seg_inset)
+		and List.map(b.segs, |s| s.on) == [Bool.True] and List.map(b.segs, |s| s.hit) == [b.box]
+		and List.len(Segmented.lit(r, On)) == 1 and List.len(Segmented.lit(r, Hot)) == 1 and List.is_empty(Segmented.lit(r, Plain))
+		and Segmented.lit(r, On) != Segmented.lit(r, Hot)
 }
