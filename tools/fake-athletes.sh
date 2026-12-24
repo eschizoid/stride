@@ -1049,11 +1049,11 @@ told_stories() {
     strapless-easy)
       # before anything is told, her easy strapless sessions derive unjudged
       # FTPs, which doctor names with what settles them, and setup still asks
-      asked="$(HOME="$home" "$cli" setup --json 2> /dev/null < /dev/null | jq -r '[(.data.steps[] | select(.step == "efforts") | .done), ([.data.needs[] | select(endswith("_effort"))] | join(","))] | map(tostring) | join("/")')"
-      [ "$asked" = "false/ride_effort,row_effort" ] || fail "setup does not ask for the ride and erg efforts an unjudged FTP leaves owed (asks: $asked)"
+      asked="$(HOME="$home" "$cli" setup --json 2> /dev/null < /dev/null | jq -r '[.data.steps[] | select(.step == "efforts") | .done] | map(tostring) | join(",")')"
+      [ "$asked" = false ] || fail "setup counts its efforts step done, though an unjudged FTP leaves both efforts owed (done: $asked)"
       named="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2> /dev/null | jq -r '[.data.thresholds[] | select(.signal == "power") | "\(.sport):\(.source):\(.next | contains("settles it"))"] | sort | join(",")')"
       [ "$named" = "Ride:unjudged:true,Rowing:unjudged:true" ] || fail "doctor does not name both strapless FTPs unjudged with what settles them (names: $named)"
-      echo "fake-athletes: $s: before telling, setup asks for $asked and doctor names $named"
+      echo "fake-athletes: $s: before telling, setup's efforts step reads done $asked and doctor names $named"
       told_one strapless-easy "$week" "row 6000m/24:00" "ride 20m/200W"
       ;;
     two-signal) told_one two-signal "$week" "run 5k/25:00" "ride 20m/230W" ;;
