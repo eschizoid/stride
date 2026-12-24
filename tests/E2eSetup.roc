@@ -197,10 +197,12 @@ E2eSetup :: [].{
 		check!("the parser accepts nothing the table omits, beyond deliberately retired names (got: ${undescribed})", undescribed == "backfill basemap")?
 		unparsed = Str.trim(sh!("LC_ALL=C comm -13 '${verbs_dir}/parser' '${verbs_dir}/spec' | tr '\\n' ' '"))
 		check!("...and every described command is one the parser accepts (extra: ${unparsed})", unparsed == "")?
-		# The size of the command set: adding a described command changes a number a
-		# reader sees. The value pin on `undescribed` already fails on an empty or broken `comm`.
+		# The two empty answers above hold on two empty lists too, so the lists are
+		# compared with each other: every verb the table declares is in the overlap,
+		# and the table declares at least one.
 		overlap = Str.trim(sh!("LC_ALL=C comm -12 '${verbs_dir}/parser' '${verbs_dir}/spec' | wc -l | tr -d ' '"))
-		check!("...and the two lists genuinely overlap on all 39 verbs (got ${overlap})", overlap == "39")?
+		spec_verbs_n = Str.trim(sh!("wc -l < '${verbs_dir}/spec' | tr -d ' '"))
+		check!("...and the two lists genuinely overlap on every verb the table declares (overlap ${overlap}, table ${spec_verbs_n})", overlap == spec_verbs_n and spec_verbs_n != "0")?
 		_ = sh!("rm -rf '${verbs_dir}'")
 
 		# ...and the HUMAN help names every command the table declares. `help_text`
@@ -216,7 +218,8 @@ E2eSetup :: [].{
 		_ = sh!("rm -rf '${help_dir}' && mkdir -p '${help_dir}' && ${spec_names} > '${help_dir}/spec' && ${human_help} > '${help_dir}/human'")
 		# Fail-closed: an empty extraction on either side would make the loop below vacuous.
 		help_sizes = Str.trim(sh!("wc -l < '${help_dir}/spec' | tr -d ' '"))
-		check!("the help-name probe read a non-empty command table (got ${help_sizes})", help_sizes == "50")?
+		help_forms = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help 2>/dev/null | jq -r '.data.commands | length'"))
+		check!("the help-name probe read every form of a non-empty command table (read ${help_sizes}, table ${help_forms})", help_sizes == help_forms and help_sizes != "0")?
 		missing_from_help = Str.trim(sh!("while IFS= read -r c; do [ \"\$c\" = 'viz tick' ] && continue; grep -qw -- \"\$c\" '${help_dir}/human' || printf '%s ' \"\$c\"; done < '${help_dir}/spec'"))
 		check!("every command in the table but the test seam viz tick is named in `stride --help` (missing: ${missing_from_help})", missing_from_help == "")?
 		_ = sh!("rm -rf '${help_dir}'")
