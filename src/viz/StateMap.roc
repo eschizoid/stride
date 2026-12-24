@@ -31,25 +31,26 @@ StateMap :: [].{
 	# The list of places behind the button of the row: whether it is
 	# open, the letters typed into its field, the one place it highlights
 	# (by its index in the data's places, moved by the keys, the pointer and
-	# the map beside the list alike), the first of the matches its rows
-	# show, whether the highlight has moved since the list opened, before
-	# which Enter opens nothing, and the map of the places beside it on a
-	# Full view (Picker). It is kept apart from the camera, which opening the
-	# list never moves.
+	# the map with the list alike), the first of the matches its rows show,
+	# whether the highlight has moved since the list opened, before which
+	# Enter opens nothing, and the map of the places beside or above it
+	# wherever the panel holds one (Picker). It is kept apart from the
+	# camera, which opening the list never moves.
 	PlaceList : { open : Bool, query : Str, hi : U64, top : U64, moved : Bool, picker : Picker }
 
 	list_closed : PlaceList
 	list_closed = { open: Bool.False, query: "", hi: 0, top: 0, moved: Bool.False, picker: picker_closed }
 
-	# The map beside the list (MapPicker), with a camera of its own: whether
-	# its views have been fitted to the places yet, its views (PlaceMap.Views),
-	# the move under way from `from` since the tick `at`, `ms` long (0 for
-	# none), the place being opened from it with the tick its move began and
-	# the camera it began at, and the wheel's swipe over it (Notch.zoom).
-	Picker : { fitted : Bool, views : PlaceMap.Views, from : Geo.Cam, at : U64, ms : F32, leaving : [Staying, Leaving({ place : U64, at : U64, from : Geo.Cam })], swipe : Notch.Swipe }
+	# The map with the list (MapPicker), with a camera of its own: whether
+	# its views have been fitted to the places yet and the size of the map
+	# they were fitted to, its views (PlaceMap.Views), the move under way
+	# from `from` since the tick `at`, `ms` long (0 for none), the place
+	# being opened from it with the tick its move began and the camera it
+	# began at, and the wheel's swipe over it (Notch.zoom).
+	Picker : { fitted : Bool, fit_to : { w : F32, h : F32 }, views : PlaceMap.Views, from : Geo.Cam, at : U64, ms : F32, leaving : [Staying, Leaving({ place : U64, at : U64, from : Geo.Cam })], swipe : Notch.Swipe }
 
 	picker_closed : Picker
-	picker_closed = { fitted: Bool.False, views: PlaceMap.views_at(unpainted), from: unpainted, at: 0, ms: 0.0, leaving: Staying, swipe: Notch.no_swipe }
+	picker_closed = { fitted: Bool.False, fit_to: { w: 0.0, h: 0.0 }, views: PlaceMap.views_at(unpainted), from: unpainted, at: 0, ms: 0.0, leaving: Staying, swipe: Notch.no_swipe }
 
 	# The places asked to be named from the street map (by their cells), and
 	# the naming tiles whose answers have not landed yet (MapPlaces.naming_keys)

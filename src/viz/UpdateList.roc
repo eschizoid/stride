@@ -66,8 +66,10 @@ UpdateList :: [].{
 	page_rows : Ui.Model -> U64
 	page_rows = |model| {
 		r = Map.rect(model.win)
-		h = r.y + r.h - 12.0 - MapList.top_y
-		room = if (MapPicker.shows(model)) MapList.rows_fit(h, List.len(model.map.data.places)) else MapList.rows_room(h)
+		room = match Map.panel_at(model) {
+			Ok(p) => MapList.rows_fit(p.list.h, List.len(model.map.data.places))
+			Err(_) => MapList.rows_room(r.y + r.h - 12.0 - MapList.top_y)
+		}
 		if (room > 1) room - 1 else 1
 	}
 
@@ -133,24 +135,27 @@ UpdateList :: [].{
 		}
 	}
 
-	# The picker's views fitted to every place, once the panel shows on a
-	# Full view; kept once fitted.
+	# The picker's views fitted to the places once the panel holds a map,
+	# and kept while the map keeps its size. A map of another size, as when
+	# the window is resized or the coach panel opens or closes beside the
+	# open list, is fitted afresh: its own view to every place, the view on
+	# screen to the places a typed filter keeps, and no step into a group
+	# kept.
 	fitted : Ui.Model, StateMap.Picker -> StateMap.Picker
 	fitted = |model, pk|
-		if pk.fitted {
-			pk
-		} else {
-			match Map.picker_panel(model) {
-				Ok(p) => {
-					c = MapPicker.fit(model, MapList.matches(model.map.list.query, MapList.entries_of(model)), p.map)
-					{ ..pk, fitted: Bool.True, views: PlaceMap.views_at(c), from: c, ms: 0.0 }
-				}
-				Err(_) => pk
+		match Map.picker_panel(model) {
+			Ok(p) if !(MapPicker.fits(pk, p.map)) => {
+				es = MapList.entries_of(model)
+				all = MapPicker.fit(model, MapList.matches("", es), p.map)
+				kept = MapList.matches(model.map.list.query, es)
+				view = if (Str.trim(model.map.list.query) == "" or List.is_empty(kept)) all else MapPicker.fit(model, kept, p.map)
+				{ ..pk, fitted: Bool.True, fit_to: { w: p.map.w, h: p.map.h }, views: { view, own: all, back: [] }, from: view, ms: 0.0 }
 			}
+			_ => pk
 		}
 
 	# The open list's frame: the typing, the keys, the pointer and the
-	# wheel over the list, and on a Full view over the map beside it.
+	# wheel over the list, and over the map wherever the panel holds one.
 	open_step : { model : Ui.Model, d : Devices.Snapshot, keys : Devices.Snapshot, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, wheel_by : I64 } -> ListStep
 	open_step = |{ model, d, keys, m0, moved_pointer, measure, wheel_by }| {
 		st = { ..model.map.list, picker: fitted(model, model.map.list.picker) }
@@ -240,7 +245,7 @@ UpdateList :: [].{
 		}
 	}
 
-	# The open list's frame beside the map of the places. Typing moves the
+	# The open list's frame with the map of the places. Typing moves the
 	# map to the matches and clearing returns it to the athlete's own view;
 	# an arrow or page key that carries the highlight off the map steps the
 	# map back out to every place listed; the pointer moving onto a dot
@@ -321,12 +326,12 @@ UpdateList :: [].{
 		}
 	}
 
-	# whether the map beside the list is moving this frame, which keeps the
+	# whether the map with the list is moving this frame, which keeps the
 	# window at its full frame rate
 	moving : Ui.Model, U64 -> Bool
 	moving = |model, tick| Map.list_open(model) and MapPicker.moving(model.map.list.picker, tick)
 
-	# whether the pointer stands on a dot or a group of the map beside the
+	# whether the pointer stands on a dot or a group of the map with the
 	# list, which shows the pointing hand
 	over_dot : Ui.Model, Scene.Measure, { x : F32, y : F32 } -> Bool
 	over_dot = |model, measure, m|
@@ -478,16 +483,25 @@ expect {
 	moving.list.hi == 2 and resting.list.hi == 5
 }
 
-# the list opened by its button at the default window, a Full view, so the
-# map of the places stands beside it
-opened_twenty : {} -> Ui.Model
-opened_twenty = |_| {
-	shut = twenty(StateMap.list_closed)
+# the list of the twenty places opened by its button at a size: at the
+# default window, a Full view, the map of the places stands beside it, and
+# beside the open coach panel at the default split it stands above it
+opened_at : { w : F32, h : F32 } -> Ui.Model
+opened_at = |sz| {
+	shut = GatePlaces.on_twenty(GateKit.empty_model(sz), 0, StateMap.list_closed)
 	s = step(shut, Devices.none.with_mouse_button_pressed(Left), button_mid(shut))
 	{ ..shut, map: { ..shut.map, list: s.list } }
 }
 
-# this frame's look of the map beside the list, and the centre of a group
+opened_twenty : {} -> Ui.Model
+opened_twenty = |_| opened_at(GateKit.default_size)
+
+# the views' size beside the open coach panel at the default split, on the
+# default window at the default text size
+coach_size : { w : F32, h : F32 }
+coach_size = (List.first(GateKit.panel_sizes)) ?? GateKit.default_size
+
+# this frame's look of the map with the list, and the centre of a group
 # by its members' count, the largest first among those
 look_of : Ui.Model -> MapPicker.Look
 look_of = |m|
@@ -505,18 +519,31 @@ centre_of = |m, kind| {
 with_list : Ui.Model, StateMap.PlaceList -> Ui.Model
 with_list = |m, l| { ..m, map: { ..m.map, list: l } }
 
+# the map's rectangle of the open panel, and the fit of every place in it
+map_of : Ui.Model -> { x : F32, y : F32, w : F32, h : F32 }
+map_of = |m| (Map.picker_panel(m)).map_ok(|p| p.map) ?? { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }
+
+fit_all : Ui.Model -> { cx : F32, cy : F32, mpp : F32 }
+fit_all = |m| MapPicker.fit(m, MapList.matches("", MapList.entries_of(m)), map_of(m))
+
 # On a Full view the list opens beside the map of every place, fitted to
-# them all and still, and the map card behind keeps its camera; narrower,
-# the list opens as the list alone, its map never fitted.
+# them all and still, and the map card behind keeps its camera; beside the
+# open coach panel, and on a Half view with the height, it opens under the
+# map, fitted the same way; on a window too short for both, the list opens
+# alone, its map never fitted.
 expect {
 	m = opened_twenty({})
 	pk = m.map.list.picker
-	all = MapPicker.fit(m, MapList.matches("", MapList.entries_of(m)), (Map.picker_panel(m)).map_ok(|p| p.map) ?? { x: 0.0, y: 0.0, w: 1.0, h: 1.0 })
-	half = GatePlaces.on_twenty(GateKit.empty_model({ w: 800.0, h: 600.0 }), 0, StateMap.list_closed)
-	narrow = step(half, Devices.none.with_events([Text("/")]), nowhere)
-	pk.fitted and pk.views.view == all and pk.views.back == [] and pk.ms == 0.0 and m.map.cam == (twenty(StateMap.list_closed)).map.cam and !(m.map.moved)
-		and narrow.list.open and !(narrow.list.picker.fitted) and Map.picker_panel(with_list(half, narrow.list)) == Err(NoPanel)
-		and List.len((look_of(m)).groups) > 1
+	a = opened_at(coach_size)
+	half = opened_at({ w: 800.0, h: 600.0 })
+	short = GatePlaces.on_twenty(GateKit.empty_model({ w: 800.0, h: 480.0 }), 0, StateMap.list_closed)
+	alone = step(short, Devices.none.with_events([Text("/")]), nowhere)
+	side = |x| (Map.picker_panel(x)).map_ok(|p| p.side)
+	pk.fitted and pk.views.view == fit_all(m) and pk.views.back == [] and pk.ms == 0.0 and m.map.cam == (twenty(StateMap.list_closed)).map.cam and !(m.map.moved)
+		and List.len((look_of(m)).groups) > 1 and side(m) == Ok(Left)
+		and a.map.list.picker.fitted and a.map.list.picker.views.view == fit_all(a) and a.map.list.picker.fit_to == { w: (map_of(a)).w, h: (map_of(a)).h } and side(a) == Ok(Top) and List.len((look_of(a)).groups) > 1
+		and half.map.list.picker.fitted and side(half) == Ok(Top)
+		and alone.list.open and !(alone.list.picker.fitted) and Map.picker_panel(with_list(short, alone.list)) == Err(NoPanel) and Map.arrangement(short) == Alone
 }
 
 # Typing moves the map to the places that match, and clearing the field
@@ -585,4 +612,73 @@ expect {
 	downs = List.repeat(KeyPressed(KeyDown), 19)
 	walked = step(mi, Devices.none.with_events(downs), nowhere)
 	walked.list.hi == 19 and walked.list.picker.views.back == [] and walked.list.picker.views.view == m.map.list.picker.views.view and walked.list.picker.ms == PlaceMap.move_ms
+}
+
+# Above the list, beside the open coach panel, the map and the rows take
+# the pointer as they do side by side: a click on a group steps into it and
+# Escape steps back out before it closes the list; a click on the sea steps
+# out; the pointer moving onto a lone dot highlights its row; the wheel
+# over the map zooms it and leaves the rows, and over the rows scrolls
+# them and leaves the map; a click on a row opens its place, and a click
+# on a lone dot starts opening its place.
+expect {
+	m = opened_at(coach_size)
+	click = Devices.none.with_mouse_button_pressed(Left)
+	esc = Devices.none.with_events([KeyPressed(KeyEscape)])
+	into = step(m, click, centre_of(m, Grouped))
+	back = step(with_list(m, into.list), esc, nowhere)
+	sea = { x: (map_of(m)).x + 3.0, y: (map_of(m)).y + 3.0 }
+	by_sea = step(with_list(m, into.list), click, sea)
+	dot = centre_of(m, Lone)
+	lone = (List.first(List.keep_if((look_of(m)).groups, |g| List.len(g.members) == 1))).map_ok(|g| (List.first(g.members)) ?? 99) ?? 99
+	hover = UpdateList.list_step({ model: m, d: Devices.none, keys: Devices.none, m0: dot, moved_pointer: Bool.True, measure: GateKit.measure, wheel_by: 0 })
+	zoomed = UpdateList.list_step({ model: m, d: Devices.none.with_mouse_wheel({ x: 0.0, y: 1.0 }), keys: Devices.none, m0: dot, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1 })
+	rows = match Map.list_view(m, GateKit.measure) {
+		Ok(lv) => List.map(lv.rows, |r| { place: r.m.place, at: { x: r.box.x + 20.0, y: r.box.y + 10.0 } })
+		Err(_) => []
+	}
+	third = (List.get(rows, 2)) ?? { place: 99, at: nowhere }
+	scrolled = UpdateList.list_step({ model: m, d: Devices.none.with_mouse_wheel({ x: 0.0, y: 1.0 }), keys: Devices.none, m0: third.at, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1 })
+	started = step(m, click, dot)
+	List.len(rows) >= 4 and (map_of(m)).y + (map_of(m)).h < third.at.y
+		and into.list.open and List.len(into.list.picker.views.back) == 1 and back.list.open and back.list.picker.views.back == [] and back.list.picker.views.view == m.map.list.picker.views.view
+		and by_sea.list.open and by_sea.list.picker.views.back == [] and !((step(m, esc, nowhere)).list.open)
+		and hover.list.hi == lone and hover.list.moved
+		and zoomed.list.top == 0 and zoomed.list.picker.views.view.mpp < m.map.list.picker.views.view.mpp
+		and scrolled.list.top == 1 and scrolled.list.picker.views.view == m.map.list.picker.views.view
+		and (step(m, click, third.at)).open_place == U64.to_i64_wrap(third.place) and !((step(m, click, third.at)).list.open)
+		and started.list.open and started.open_place == -1 and MapPicker.moving(started.list.picker, 5)
+}
+
+# The page keys move the highlight by the rows the list shows under the
+# map, less one.
+expect {
+	m = opened_at(coach_size)
+	shown = match Map.list_view(m, GateKit.measure) {
+		Ok(lv) => List.len(lv.rows)
+		Err(_) => 0
+	}
+	shown >= 4 and UpdateList.page_rows(m) == shown - 1 and (step(m, Devices.none.with_events([KeyPressed(KeyPageDown)]), nowhere)).list.hi == shown - 1
+}
+
+# A panel that changes shape under the open list fits its map afresh: a
+# Full window stepped into a group and then laid beside the open coach
+# panel fits every place to the map above the list, its step into the
+# group dropped, and widened again fits them to the map beside it as it
+# first opened; with a filter typed, the view fits the places the filter
+# keeps while the athlete's own view fits every place.
+expect {
+	m = opened_twenty({})
+	into = step(m, Devices.none.with_mouse_button_pressed(Left), centre_of(m, Grouped))
+	narrowed = with_list({ ..m, win: coach_size }, into.list)
+	refit = step(narrowed, Devices.none, nowhere)
+	widened = step(with_list(m, refit.list), Devices.none, nowhere)
+	typed = step(m, Devices.none.with_events([Text("lis")]), nowhere)
+	typed_narrow = step(with_list({ ..m, win: coach_size }, typed.list), Devices.none, nowhere)
+	tn = with_list({ ..m, win: coach_size }, typed_narrow.list)
+	lisbon = MapPicker.fit(tn, MapList.matches("lis", MapList.entries_of(tn)), map_of(tn))
+	List.len(into.list.picker.views.back) == 1
+		and refit.list.open and refit.list.picker.views.back == [] and refit.list.picker.views.view == fit_all(narrowed) and refit.list.picker.views.own == fit_all(narrowed) and refit.list.picker.fit_to == { w: (map_of(narrowed)).w, h: (map_of(narrowed)).h }
+		and widened.list.picker.views.view == m.map.list.picker.views.view and widened.list.picker.fit_to == m.map.list.picker.fit_to
+		and typed_narrow.list.picker.views.view == lisbon and typed_narrow.list.picker.views.own == fit_all(tn) and typed_narrow.list.query == "lis"
 }

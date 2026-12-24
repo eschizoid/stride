@@ -258,7 +258,7 @@ UpdateMap :: [].{
 		# for each one it picks, and reads the TileJSON first when a tile needs
 		# the network and no template is known
 		tiles_on = Map.is_map(view2) and !(map_unread(model.map.load)) and Map.has_data(model)
-		# the map beside the open list of places wants the tiles of its view at
+		# the map with the open list of places wants the tiles of its view at
 		# rest, after the view's own and before the naming, and has them planned
 		# as soon as one is missing (MapPicker.wanted)
 		picker_want = match Map.picker_panel({ ..model, win }) {

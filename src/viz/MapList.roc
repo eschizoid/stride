@@ -200,8 +200,8 @@ MapList :: [].{
 
 	# The card's left edge: the button's, moved left as far as the card's
 	# right edge needs to stay at or inside the content's right edge, and
-	# the content's left edge on a Narrow view. Stage two of the list reads
-	# it to choose the side its map takes.
+	# the content's left edge on a Narrow view. The map beside the list
+	# reads it to choose its side (MapPicker.panel_of).
 	left_of : F32, F32 -> F32
 	left_of = |button_x, ww|
 		match Theme.width(ww) {
@@ -214,8 +214,8 @@ MapList :: [].{
 	frame_h = 2.0 * pad + field_h + pad + head_h + foot_gap + foot_h
 
 	# how many rows fit a card no taller than h, at least one and at most
-	# max_rows; beside the map (MapPicker) the rows fill the panel's height,
-	# at most `cap`
+	# max_rows; in the panel the list shares with the map (MapPicker) the
+	# rows fill the height handed to them, at most `cap`
 	rows_room : F32 -> U64
 	rows_room = |h| rows_fit(h, max_rows)
 
@@ -261,9 +261,9 @@ MapList :: [].{
 	# Everything one frame draws of the list: its layout, the places as it
 	# matches them, the matches the query keeps, and the rows its box shows,
 	# each with the match it shows and its box.
-	# Beside the map, the list takes its column of the panel, its rows
-	# filling the column's height, and draws no card of its own.
-	View : { lay : Layout, entries : List(Entry), found : List(Match), top : U64, rows : List({ m : Match, box : Labels.Rect }), empty : List(Str), beside : Bool }
+	# In the panel it shares with the map, the list takes the panel's list
+	# rectangle, its rows filling that height, and draws no card of its own.
+	View : { lay : Layout, entries : List(Entry), found : List(Match), top : U64, rows : List({ m : Match, box : Labels.Rect }), empty : List(Str), in_panel : Bool }
 
 	entries_of : Ui.Model -> List(Entry)
 	entries_of = |model| List.map2(MapPlaces.full_names(model.map.data.places, model.map.names), model.map.data.places, |n, p| { name: n, also: (List.find_first(model.map.names, |nm| nm.cell == p.cell)).map_ok(|nm| nm.also) ?? [], sports: p.sports })
@@ -289,32 +289,37 @@ MapList :: [].{
 				},
 		)
 
-	# The list as it stands this frame, its card left at `left` and its
-	# bottom at most `bottom`, or beside the map in a column of the panel
-	# that bottom bounds; Closed while the list is shut.
-	view : Ui.Model, Scene.Measure, F32, F32, Bool -> Try(View, [Closed])
-	view = |model, measure, left, bottom, beside| {
+	# The list as it stands this frame in the rectangle handed to it (its
+	# left, top, width and the most height it may take): its own card, or,
+	# in the panel it shares with the map, the panel's list rectangle, its
+	# rows filling that height; Closed while the list is shut.
+	view : Ui.Model, Scene.Measure, Labels.Rect, Bool -> Try(View, [Closed])
+	view = |model, measure, r, in_panel| {
 		st = model.map.list
 		if !(st.open) {
 			Err(Closed)
 		} else {
 			es = entries_of(model)
 			found = matches(st.query, es)
-			w = width_of(model.win.w)
+			w = r.w
+			# the lines where no place matches, as many as the height holds
+			# under the card's frame, the first always
+			room_lines = (r.h - frame_h - pad) / 18.0
 			empty =
 				if List.is_empty(found) {
 					e = empty_lines(model, st.query)
-					List.concat(wrap(measure, e.what, 12.0, w - 4.0 * pad), wrap(measure, e.why, 11.0, w - 4.0 * pad))
+					all = List.concat(wrap(measure, e.what, 12.0, w - 4.0 * pad), wrap(measure, e.why, 11.0, w - 4.0 * pad))
+					List.take_first(all, U64.max(1, if (room_lines < 1.0) 1 else (F32.floor_to_u64_try(room_lines)) ?? 1))
 				} else {
 					[]
 				}
-			cap = if (beside) List.len(es) else max_rows
-			lay = laid({ x: left, y: top_y, w, h: bottom - top_y }, List.len(found), pad + 18.0 * U64.to_f32(List.len(empty)), cap)
-			room = if (List.is_empty(found)) 0 else rows_fit(bottom - top_y, cap)
+			cap = if (in_panel) List.len(es) else max_rows
+			lay = laid(r, List.len(found), pad + 18.0 * U64.to_f32(List.len(empty)), cap)
+			room = if (List.is_empty(found)) 0 else rows_fit(r.h, cap)
 			top = U64.min(st.top, List.len(found) - U64.min(List.len(found), room))
 			shown = List.take_first(List.drop_first(found, top), room)
 			rows = List.map_with_index(shown, |m, i| { m, box: { x: lay.rows.x, y: lay.rows.y + U64.to_f32(i) * row_h, w: lay.rows.w, h: row_h } })
-			Ok({ lay, entries: es, found, top, rows, empty, beside })
+			Ok({ lay, entries: es, found, top, rows, empty, in_panel })
 		}
 	}
 
@@ -463,7 +468,7 @@ MapList :: [].{
 	shapes = |model, measure, v| {
 		lay = v.lay
 		st = model.map.list
-		card = if (v.beside) [] else Marks.edged(lay.card, 1.0, Color.with_alpha(Theme.ink_faint, Theme.a_seg_line), Color.with_alpha(Theme.card, Theme.a_card_over))
+		card = if (v.in_panel) [] else Marks.edged(lay.card, 1.0, Color.with_alpha(Theme.ink_faint, Theme.a_seg_line), Color.with_alpha(Theme.card, Theme.a_card_over))
 		field = Marks.edged(lay.field, 2.0, Theme.ink, Theme.panel)
 		caret_x = caret_left(lay.field) + measure(field_shown(measure, st.query, lay.field.w - 14.0), 12.0, Data)
 		caret = Marks.block({ x: caret_x, y: lay.field.y + 5.0, w: caret_w, h: field_h - 10.0 }, Theme.ink)

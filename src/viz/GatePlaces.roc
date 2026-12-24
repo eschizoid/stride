@@ -8,6 +8,7 @@ import Glyphs
 import Labels
 import Map
 import MapList
+import MapPicker
 import MapPlaces
 import PlaceMap
 import Scene
@@ -656,12 +657,16 @@ expect GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.builtin_measure),
 
 # With twenty places the row ends in its button inside the content's right
 # edge at every size: the open place has a tab, or the lone button names
-# it; the footer offers the slash. The open list hangs under the chip row,
+# it; the footer offers the slash. The open list stands under the chip row,
 # inside the content's width and above the map card's bottom less 12, its
-# rows inside it. Narrower than Full the list stands alone and its footer
-# names the keys it answers; on a Full view the list's column and the map
-# lie inside one panel card, no label covers a dot, and the footer adds
-# the click into a group and Escape's step out of it.
+# rows inside it. On a Full view the list's column and the map lie side by
+# side inside one panel card, the list hung under the chip row, and the
+# footer adds the click into a group and Escape's step out of it; at every
+# size beside the open coach panel the map stands above the list in one
+# panel card, the rule between them, and the footer opens with the click
+# that picks a place and Escape's step back; no label covers a dot. Where
+# the panel holds no map the list stands alone and its footer names the
+# keys it answers.
 expect List.all(
 	GatePlaces.twenty_models,
 	|e| {
@@ -680,17 +685,25 @@ expect List.all(
 			match Map.list_view(m, GateKit.measure) {
 				Ok(v) => {
 					c = v.lay.card
-					hung = c.y == Theme.chip_bottom + 8.0 and c.x >= Theme.edge_l - 0.01 and c.x + c.w <= right + 0.01 and c.y + c.h <= r.y + r.h - 12.0 + 0.01
-						and List.all(v.rows, |rw| Labels.inside(rw.box, c))
+					within = c.x >= Theme.edge_l - 0.01 and c.x + c.w <= right + 0.01 and c.y + c.h <= r.y + r.h - 12.0 + 0.01 and List.all(v.rows, |rw| Labels.inside(rw.box, c))
+					hung = within and c.y == Theme.chip_bottom + 8.0
 					match Map.picker_panel(m) {
 						Ok(p) => {
 							lk = Map.picker_look(m, GateKit.measure, p, v)
 							dots = List.map(lk.groups, |g| { x: g.x - g.r, y: g.y - g.r, w: 2.0 * g.r, h: 2.0 * g.r })
-							hung and Theme.width(m.win.w) == Full and Labels.inside(c, p.box) and Labels.inside(p.map, p.box) and p.box.y + p.box.h <= r.y + r.h - 12.0 + 0.01
+							shared = Labels.inside(c, p.box) and Labels.inside(p.map, p.box) and p.box.y + p.box.h <= r.y + r.h - 12.0 + 0.01
 								and List.all(lk.labels, |l| List.all(dots, |d| !(PlaceMap.meets(l.box, d))))
-								and Map.hint_line(m) == Map.picker_hint and Str.contains(Map.picker_hint, "click a group to zoom in") and Str.contains(Map.picker_hint, "ESC zoom out, then close")
+							side =
+								if p.side == Top {
+									within and GateKit.beside(m.win) and Map.arrangement(m) == Above and p.map.y + p.map.h <= p.rule.y and c.y >= p.rule.y + p.rule.h
+										and Map.hint_line(m) == Map.above_hint and Str.starts_with(Map.above_hint, "click a place to open   ESC back, then close   click a group to zoom in")
+								} else {
+									hung and Theme.width(m.win.w) == Full and Map.arrangement(m) == Beside
+										and Map.hint_line(m) == Map.picker_hint and Str.contains(Map.picker_hint, "click a group to zoom in") and Str.contains(Map.picker_hint, "ESC zoom out, then close")
+								}
+							shared and side
 						}
-						Err(_) => hung and Theme.width(m.win.w) != Full and Map.hint_line(m) == Map.list_hint
+						Err(_) => hung and Map.arrangement(m) == Alone and Map.hint_line(m) == Map.list_hint
 					}
 				}
 				Err(_) => !(m.map.list.open) and Str.contains(Map.hint_line(m), "/ find place")
@@ -751,9 +764,9 @@ expect {
 }
 
 # Two places are enough for the list: the home and the trip draw the
-# button and the footer offers the slash, at every size, and on a Full view
-# the open list stands beside the map of both; one place draws no row, no
-# button and no slash.
+# button and the footer offers the slash, at every size, and wherever the
+# panel holds a map the open list stands with the map of both; one place
+# draws no row, no button and no slash.
 expect List.all(
 	GateKit.sizes,
 	|sz| {
@@ -761,10 +774,60 @@ expect List.all(
 		one = { ..GateKit.empty_model(sz), view: 10, map: { ..(GateKit.empty_model(sz)).map, data: GateMap.map_fixture } }
 		listed = { ..trip, map: { ..trip.map, list: GatePlaces.open_list } }
 		List.len(trip.map.data.places) == 2 and Map.more_of(trip).is_ok() and Str.contains(Map.hint_line(trip), "/ find place")
-			and Map.picker_panel(listed).is_ok() == (Theme.width(sz.w) == Full) and Map.list_view(listed, GateKit.measure).is_ok()
+			and Map.picker_panel(listed).is_ok() == (Map.arrangement(listed) != Alone) and Map.list_view(listed, GateKit.measure).is_ok()
 			and Map.more_of(one).is_err() and Map.hint_line(one) == Map.hint_text(10) and !(Str.contains(Map.hint_line(one), "/ find place"))
 	},
 )
+
+# Where the map of the places stands at every size the gate lays out:
+# beside the list on every Full view and above it at every size beside the
+# open coach panel, the default split at the default text size among them.
+# With two places and with twenty, a map above the list is at least
+# map_least tall over the list's rows, four of the twenty and both of the
+# two, the list's card inside the panel under the rule; and at either
+# arrangement every dot of the opening fit lies inside the map, and every
+# label inside it and off the rule. Two places, neither named yet, with a
+# filter that keeps neither, keep the card inside the panel and say why
+# nothing matches and what to do instead.
+expect {
+	beside_default = (List.first(GateKit.panel_sizes)) ?? { w: 0.0, h: 0.0 }
+	List.all(
+		GateKit.sizes,
+		|sz| {
+			base = GateKit.empty_model(sz)
+			twenty = GatePlaces.on_twenty(base, 0, GatePlaces.open_list)
+			two = { ..base, view: 10, map: { ..base.map, data: GateMap.trip_fixture, names: GateMap.trip_names, list: GatePlaces.open_list, load: Loaded } }
+			none = { ..two, map: { ..two.map, names: [], list: { ..GatePlaces.open_list, query: "xyz", moved: Bool.True } } }
+			arr = Map.arrangement(twenty)
+			rule_ok = if (Theme.width(sz.w) == Full) arr == Beside else if (GateKit.beside(sz)) arr == Above else Bool.True
+			laid_ok = |m|
+				match (Map.picker_panel(m), Map.list_view(m, GateKit.measure)) {
+					(Ok(p), Ok(v)) => {
+						lk = Map.picker_look(m, GateKit.measure, p, v)
+						n = List.len(m.map.data.places)
+						dots_in = List.all(lk.groups, |g| Labels.inside({ x: g.x - g.r, y: g.y - g.r, w: 2.0 * g.r, h: 2.0 * g.r }, p.map))
+						labels_in = !(List.is_empty(lk.labels)) and List.all(lk.labels, |l| Labels.inside(l.box, p.map) and !(PlaceMap.meets(l.box, p.rule)))
+						above_ok =
+							if p.side == Top {
+								p.map.h >= MapPicker.map_least and List.len(v.rows) >= U64.min(MapPicker.min_rows, n)
+									and Labels.inside(v.lay.card, p.box) and v.lay.card.y >= p.rule.y + p.rule.h
+							} else {
+								Bool.True
+							}
+						dots_in and labels_in and above_ok and arr != Alone
+					}
+					_ => arr == Alone
+				}
+			nothing_ok =
+				match (Map.picker_panel(none), Map.list_view(none, GateKit.measure)) {
+					(Ok(p), Ok(v)) => Labels.inside(v.lay.card, p.box) and List.len(v.empty) >= 2 and List.is_empty(v.rows)
+					_ => arr == Alone
+				}
+			rule_ok and laid_ok(twenty) and laid_ok(two) and nothing_ok
+		},
+	)
+		and GateKit.beside(beside_default) and beside_default.w < Theme.full_w and Map.arrangement(GatePlaces.on_twenty(GateKit.empty_model(beside_default), 0, GatePlaces.open_list)) == Above
+}
 
 # An empty field's placeholder starts past its caret, so the caret never
 # stands on the placeholder's first letter, at every size.
