@@ -229,6 +229,18 @@
 # derives; its build fails unless those with heart rate score on it and
 # `doctor` and `activity` say the rest are unscored and name what sets one.
 #
+# Every shape prints how its sessions were read as working and resting
+# (WorkRest), by sport and signal, as soon as `stride analyze` has run. The
+# sessions the reader reads by a GPS distance alone are held to it: the
+# swimmer's open-water swims to swimming throughout, no lost fix a rest
+# (open_water_work_check), and the walker's walks and hikes to moving
+# against stopped, her stops at lights the rests (walk_work_check), each
+# with the `activity` line that shows it, and the walker's `doctor` to
+# reading her walks as trained without rests; the easy swimmer's lake
+# swims to being too sparse to read, `activity` saying so. The beginner's
+# rows, which her watch records with heart rate alone, store no signal as
+# the reason they are unread, and `activity` says so (beginner_check).
+#
 # Every shape is held to scoring every session but its runs, rows and
 # swims on power, heart rate, a rating or relative effort and never on
 # speed (speed_check), to filling each session with none of them from the
@@ -1181,7 +1193,10 @@ beginner_max_hr=180
 # running and 56 walking, steps per foot), positions round a 1,200 m loop
 # with up to 3 m of noise, the moving flag (true throughout) and a flat
 # grade. A row is listed as Rowing on a machine with a distance and
-# streams heart rate alone, at 132 bpm; a lift streams heart rate alone,
+# streams heart rate alone, at 132 bpm: the manual's topics name a run, a
+# ride and training indoors and no rowing profile or stroke rate, so a row
+# on the watch holds no stroke and no distance, an assumption a real row
+# recorded on such a watch confirms or corrects; a lift streams heart rate alone,
 # 100 bpm between sets and 118 in a 45-second set every three minutes.
 #
 # Rides. On a smart bike whose own app posts each ride with one sample a
@@ -1364,8 +1379,10 @@ EOF
 # samples, and a run without walks holds its 20 minutes within 0.05 m/s of
 # its running speed. And the runs of her last four weeks ran a larger
 # share of their time than those of her first four by more than 30
-# points, the progress Couch to 5K builds. Prints one line per
-# difference, nothing when all agree.
+# points, the progress Couch to 5K builds. Her rows, which her watch
+# records with heart rate alone, are read by nothing and store the
+# reason, no signal. Prints one line per difference, nothing when all
+# agree.
 beginner_check() {
   cat <<'EOF6'
 WITH z3 AS (SELECT CAST(value AS INTEGER) AS v FROM h.config WHERE key = 'hr_z3_max'),
@@ -1397,7 +1414,13 @@ UNION ALL
 SELECT 'runs of her last four weeks ran ' || printf('%.0f', late) || '% of their time, her first four ' || printf('%.0f', early) || '%'
 FROM (SELECT AVG(CASE WHEN b.w >= 17 THEN 100.0 * m.work_s / (m.work_s + m.rest_s) END) AS late, AVG(CASE WHEN b.w <= 3 THEN 100.0 * m.work_s / (m.work_s + m.rest_s) END) AS early
       FROM brun b JOIN h.activity_metrics m ON m.activity_id = b.id + (SELECT v FROM id_base))
-WHERE late IS NULL OR early IS NULL OR late - early <= 30;
+WHERE late IS NULL OR early IS NULL OR late - early <= 30
+UNION ALL
+SELECT 'row ' || (m.activity_id - (SELECT v FROM id_base)) || ': read by ' || COALESCE(m.work_basis, 'nothing') || ', reason ' || COALESCE(m.work_reason, 'none') || ', where a row with heart rate alone has no signal to read'
+FROM h.activity_metrics m JOIN h.activities a ON a.id = m.activity_id
+WHERE a.sport_type = 'Rowing' AND (m.work_basis IS NOT NULL OR m.work_reason IS NOT 'no_signal')
+UNION ALL
+SELECT 'no row stored' WHERE NOT EXISTS (SELECT 1 FROM h.activities WHERE sport_type = 'Rowing');
 EOF6
 }
 
@@ -1855,6 +1878,29 @@ WHERE id IN (SELECT id FROM sess WHERE hr = 1);
 EOF
 }
 
+# How the walker's walks and hikes are read as working and resting
+# (WorkRest), as SQL over the fixture with her database attached as `h`:
+# each by its speed, moving against stopped (`moving`), its seconds moving
+# within a minute under and 45 s over the seconds it was walked (a pause of
+# a few seconds the recording bridges reads as either), its seconds
+# stopped no more than its stops' seconds and 10 s a stop for the step
+# each holds up, and no fewer than its recorded stops of 25 s or more less
+# 10 s: the rule a stretch without distance gained is read by reads a stop
+# that long as a stop, whichever GPS step it falls in. Prints one line per
+# difference, nothing when all agree.
+walk_work_check() {
+  cat <<'EOF9'
+SELECT 'session ' || x.id || ' (' || x.sport || '): read by ' || COALESCE(m.work_basis, 'nothing (' || COALESCE(m.work_reason, '') || ')') || ', ' || COALESCE(m.work_s, 0) || ' s moving and ' || COALESCE(m.rest_s, 0) || ' s stopped, for ' || x.secs || ' s walked and ' || COALESCE(x.stopped, 0) || ' s of stops'
+FROM sess x LEFT JOIN h.activity_metrics m ON m.activity_id = x.id + (SELECT v FROM id_base)
+WHERE x.sport IN ('Walk', 'Hike')
+  AND (m.work_basis IS NOT 'moving' OR m.work_s IS NULL OR m.work_s < x.secs - 60 OR m.work_s > x.secs + 45
+       OR m.rest_s > COALESCE(x.stopped, 0) + 40
+       OR m.rest_s < (SELECT COALESCE(SUM(f.dur), 0) FROM stops_fx f WHERE f.id = x.id AND f.j % 2 = 0 AND f.dur >= 25) - 10)
+UNION ALL
+SELECT 'no walk or hike built' WHERE NOT EXISTS (SELECT 1 FROM sess WHERE sport IN ('Walk', 'Hike'));
+EOF9
+}
+
 # ── the heart-rate-only gym-goer ───────────────────────────────────────────
 # A gym-goer who trains by a chest strap paired to a watch and has no power
 # meter and no distance: for twenty-six weeks, the elliptical on Mondays (30
@@ -2104,6 +2150,23 @@ UNION ALL
 SELECT 'session ' || id || ': open-water samples ' || MIN(g) || ' to ' || MAX(g) || ' s apart, ' || SUM(held) || ' held'
 FROM gap WHERE g IS NOT NULL GROUP BY id HAVING MIN(g) < 1 OR MAX(g) > 3 OR SUM(held) = 0;
 EOF4
+}
+
+# How the swimmer's open-water swims are read as working and resting
+# (WorkRest), as SQL over the fixture with her database attached as `h`:
+# each by its GPS distance (`gps`), and, swum without a stop, swimming
+# throughout, its fixes lost under water no rest: its working seconds the
+# seconds it lasted within 3, no resting second, and its longest
+# continuous swim the whole of it. Prints one line per difference,
+# nothing when all agree.
+open_water_work_check() {
+  cat <<'EOF8'
+SELECT 'open-water swim ' || o.id || ': read by ' || COALESCE(m.work_basis, 'nothing (' || COALESCE(m.work_reason, '') || ')') || ', ' || COALESCE(m.work_s, 0) || ' s swimming and ' || COALESCE(m.rest_s, 0) || ' s resting of the ' || o.secs || ' s it swam without a stop, longest ' || COALESCE(m.work_longest_s, 0) || ' s'
+FROM ow_fx o LEFT JOIN h.activity_metrics m ON m.activity_id = o.id + (SELECT v FROM id_base)
+WHERE m.work_basis IS NOT 'gps' OR m.rest_s IS NOT 0 OR m.work_s IS NULL OR ABS(m.work_s - o.secs) > 3 OR m.work_longest_s IS NOT m.work_s
+UNION ALL
+SELECT 'no open-water swim built' WHERE NOT EXISTS (SELECT 1 FROM ow_fx);
+EOF8
 }
 
 # What the engine must store for the swimmer's swims once sync has read
@@ -2670,6 +2733,12 @@ for s in $shapes; do
     done < "$fx/strava/rates.txt"
   fi
   run analyze > "$fx/analyze.log" 2>&1 || fail "stride analyze failed"
+  # how each sport's sessions were read as working and resting (WorkRest):
+  # by which signal, or why not, how many, and their mean share of work
+  # where it is told, printed before any check so a build that fails one
+  # still shows it
+  worked="$(sqlite3 "$db" "SELECT COALESCE(group_concat(line, '; '), 'none') FROM (SELECT COALESCE(CAST(a.sport_type AS TEXT), '?') || ' ' || COALESCE(CAST(m.work_basis AS TEXT), 'unread ' || COALESCE(CAST(m.work_reason AS TEXT), '')) || ' ' || COUNT(*) || CASE WHEN COUNT(m.work_s) > 0 THEN ' at ' || printf('%.1f', AVG(100.0 * m.work_s / NULLIF(m.work_s + m.rest_s, 0))) || '%' ELSE '' END AS line FROM activities a JOIN activity_metrics m ON m.activity_id = a.id GROUP BY a.sport_type, m.work_basis, m.work_reason ORDER BY a.sport_type, m.work_basis, m.work_reason)" 2>/dev/null)" || worked="not stored by the release that analyzed it"
+  echo "fake-athletes: $s: work by sport: $worked"
   missed="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(detect_check)")" || fail "the detection check's SQL failed"
   [ -z "$missed" ] || fail "detected work differs from the shape's:
 $missed"
@@ -2912,6 +2981,11 @@ $unstored"
     unlike="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(beginner_check)")" || fail "the beginner check's SQL failed"
     [ -z "$unlike" ] || fail "the beginner differs from her shape:
 $unlike"
+    # `activity` says why a row of hers has no work share: the signal a row
+    # is read by was not recorded
+    row_id="$(sqlite3 "$db" "SELECT id FROM activities WHERE sport_type = 'Rowing' ORDER BY start_local LIMIT 1")"
+    row_work="$(run activity "$row_id" 2> "$fx/activity-row.log" | grep '^work ' || true)"
+    [ "$row_work" = "work   not read: no stroke-rate stream, nor a distance stream from an erg's monitor (a total distance alone places no stroke)" ] || fail "activity $row_id does not say her row was recorded without the signal a row is read by (work line: '$row_work')"
     # her fitness per sport, as `summary` reports it: her runs (two a week)
     # and her rides (one) each carry a fitness of their own, the riding one
     # smaller than the running one, and every family she trains is inside
@@ -3002,10 +3076,15 @@ $unlike"
   # in force: the beginner's run/walks above, and the easy swimmer's swims,
   # her repeats at the wall a larger share of each swim in the later half of
   # the window than the earlier as her sets grow. Every other shape trains
-  # without rests, or against a threshold, and its doctor shows none.
+  # without rests, or against a threshold, and its doctor shows none; the
+  # walker's walks are read and say so, trained without rests, her stops at
+  # lights too short a part of each walk to measure.
   run doctor --json > "$fx/doctor.json" 2> "$fx/doctor.log" || fail "stride doctor --json failed"
   case "$s" in
     beginner) ;;
+    walker)
+      share="$(jq -r '.data.markers.work_share | [.known, .reason_code, .sport] | map(tostring) | join(",")' "$fx/doctor.json")"
+      [ "$share" = "false,no_rests,Walk" ] || fail "doctor's work share does not read her walks and find them trained without rests (known, reason, sport: $share)" ;;
     indoor-runner)
       # her outdoor runs' work share, read apart from her treadmill runs'
       share="$(jq -r '.data.markers.work_share | [.known, .sport, .place] | map(tostring) | join(",")' "$fx/doctor.json")"
@@ -3125,6 +3204,40 @@ $uncss"
     lapped="$(jq -r --argjson s "$long_s" --arg t "$long_t" '.data | [([.points[] | select(.dur_s == 600 or .dur_s == 1200) | .span_s == $s] | length == 2 and all), (.bests_span_note | contains("Read from a swim'"'"'s laps, which record only their average: ") and contains("the 20-minute best over \($t)")), ([.points[] | select(.span_s == .dur_s) | "the \(.dur_s / 60)-minute best"] as $own | .bests_span_note as $n | all($own[]; . as $b | $n | contains($b) | not))] | map(tostring) | join(",")' "$fx/pace-swim.json"),$(grep -c "the 20-minute best over $long_t" "$fx/pace-swim.txt" || true)"
     [ "$lapped" = "true,true,true,1" ] || fail "her bests inside the $long_t lap do not say they cover it in pace-curve's points, sentence and screen ($lapped): $(jq -c '.data | {points, bests_span_note}' "$fx/pace-swim.json")"
   fi
+  # Each sport the work reader reads by its GPS distance alone: the
+  # swimmer's open-water swims, swimming throughout, and `activity` saying
+  # so; the easy swimmer's lake swims, whose samples 150 s apart are past
+  # any bridge, unread and `activity` saying why; the walker's walks and
+  # hikes, moving against stopped, and `activity` naming each one's
+  # walking or hiking.
+  case "$s" in
+    swimmer)
+      unworked="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(open_water_work_check)")" || fail "the open-water work check's SQL failed"
+      [ -z "$unworked" ] || fail "an open-water swim is not read as its swimming:
+$unworked"
+      ow_id="$(sqlite3 "$fx/fixture.sqlite" "SELECT MIN(id) + (SELECT v FROM id_base) FROM ow_fx")"
+      ow_work="$(run activity "$ow_id" 2> "$fx/activity-ow.log" | grep '^work ' || true)"
+      case "$ow_work" in "work   100% swimming ("*) ;; *) fail "activity $ow_id does not show its open-water swim as all swimming (work line: '$ow_work')" ;; esac
+      ;;
+    easy-swimmer)
+      base_id="$(sqlite3 "$fx/fixture.sqlite" "SELECT v FROM id_base")"
+      unread="$(sqlite3 "$db" "SELECT COUNT(*) FROM activity_metrics WHERE activity_id IN ($((base_id + 2000)), $((base_id + 2001)), $((base_id + 2002))) AND work_basis IS NULL AND work_reason = 'too_sparse'")"
+      [ "$unread" = 3 ] || fail "$unread of her three lake swims store no work share for being too sparse"
+      lake_work="$(run activity $((base_id + 2000)) 2> "$fx/activity-lake.log" | grep '^work ' || true)"
+      [ "$lake_work" = "work   not read: most samples lie further apart than the longest gap stride bridges" ] || fail "activity $((base_id + 2000)) does not say her lake swim is too sparse to read (work line: '$lake_work')"
+      ;;
+    walker)
+      unworked="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(walk_work_check)")" || fail "the walk work check's SQL failed"
+      [ -z "$unworked" ] || fail "a walk or a hike is not read as moving against stopped:
+$unworked"
+      for kind in Walk Hike; do
+        k_id="$(sqlite3 "$db" "SELECT id FROM activities WHERE sport_type = '$kind' ORDER BY start_local LIMIT 1")"
+        k_work="$(run activity "$k_id" 2> "$fx/activity-$kind.log" | grep '^work ' || true)"
+        verb="walking"; [ "$kind" = Hike ] && verb="hiking"
+        case "$k_work" in "work   "[0-9]*"% "*"$verb ("*" · longest continuous "*" · pace "*) ;; *) fail "activity $k_id does not show its share $verb, longest continuous stretch and pace (work line: '$k_work')" ;; esac
+      done
+      ;;
+  esac
   # the three who never train hard: each is held to easy_check, and each
   # must hold the sessions its paragraph says, so the check reads them
   case "$s" in

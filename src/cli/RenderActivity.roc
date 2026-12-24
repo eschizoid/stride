@@ -168,7 +168,7 @@ RenderActivity :: [].{
 		if w.share_known {
 			err = if (w.err_pct >= 0.5) " ± ${Render.fmt0(w.err_pct)}" else ""
 			longest_err = if (w.longest_err_s > 0) " ± ${Render.mmss(w.longest_err_s)}" else ""
-			"${Render.fmt0(w.working_pct)}%${err} ${verb} (${Render.mmss(w.working_s)} of ${Render.mmss(w.working_s + w.resting_s)}) · longest continuous ${Render.mmss(w.longest_s)}${longest_err}${pace}${watts}${beat}"
+			"${Render.fmt0(w.working_pct)}%${err} ${verb} (${Render.hms(w.working_s)} of ${Render.hms(w.working_s + w.resting_s)}) · longest continuous ${Render.hms(w.longest_s)}${longest_err}${pace}${watts}${beat}"
 		} else if w.reason == "uncertain_speed" {
 			"share not told: one pace between walking and jogging, which speed alone cannot place${pace}${beat}"
 		} else if w.reason == "too_coarse" {
@@ -176,7 +176,7 @@ RenderActivity :: [].{
 		} else if w.reason == "too_sparse" {
 			"not read: most samples lie further apart than the longest gap stride bridges"
 		} else if w.reason == "no_signal" {
-			signals = if (ride) "power or cadence stream" else if (fam == "Rowing") "stroke-rate stream, nor a distance stream from an erg's monitor (a total distance alone places no stroke)" else if (fam == "Swim") "laps marking a rest, nor a distance stream" else "cadence or distance stream"
+			signals = if (ride) "power or cadence stream" else if (fam == "Rowing") "stroke-rate stream, nor a distance stream from an erg's monitor (a total distance alone places no stroke)" else if (fam == "Swim") "laps marking a rest, nor a distance stream" else if (fam == "Walk") "distance stream" else "cadence or distance stream"
 			"not read: no ${signals}"
 		} else {
 			""
@@ -1349,6 +1349,8 @@ expect {
 		and RenderActivity.work_line(Metric, "Run", { ..w, reason: "too_coarse", share_known: Bool.False }) == "share not told: samples 20 s apart, too far apart for stretches this short"
 		and RenderActivity.work_line(Metric, "Run", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "no_signal" }) == "not read: no cadence or distance stream"
 		and RenderActivity.work_line(Metric, "WeightTraining", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "not_read" }) == ""
+		and RenderActivity.work_line(Metric, "Hike", { ..w, basis: "moving", working_pct: 96.4, working_s: 5205, resting_s: 195, err_pct: 0.0, longest_s: 2410, longest_err_s: 0, speed_mps: 1.1, per_beat_known: Bool.False }) == "96% hiking (1:26:45 of 1:30:00) · longest continuous 40:10 · pace 15:09/km"
+		and RenderActivity.work_line(Metric, "Walk", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "no_signal" }) == "not read: no distance stream"
 		and !(Metrics.has_coaching_language(RenderActivity.work_line(Metric, "Run", w)))
 }
 

@@ -679,9 +679,10 @@ Report :: [].{
 	# sessions (steady_sessions!), a ride's efficiency from its power alone,
 	# since a rider's speed follows the terrain; when neither has a reading,
 	# every sport's steady sessions say why (Health.steady_cause). The work
-	# share reads every session of those families whose share of work is
-	# told (WorkRest), with whether it was scored against a threshold, an FTP
-	# or a threshold pace, which Health.work_share judges the athlete by.
+	# share reads every session of those families, and of walking and
+	# hiking, whose share of work is told (WorkRest), with whether it was
+	# scored against a threshold, an FTP or a threshold pace, which
+	# Health.work_share judges the athlete by.
 	Markers : { efficiency : Health.Efficiency, durability : Health.Durability, zone_check : Health.ZoneCheck, work_share : Health.WorkShare }
 
 	markers! : Str, I64 => Try(Markers, _)
@@ -725,7 +726,7 @@ Report :: [].{
 				\\FROM activities a
 				\\JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE a.start_local >= :cutoff AND m.work_s IS NOT NULL
-				\\  AND a.sport_family IN ('Ride', 'Run', 'Rowing', 'Swim')
+				\\  AND a.sport_family IN ('Ride', 'Run', 'Rowing', 'Swim', 'Walk')
 				\\ORDER BY a.start_local, a.id
 			,
 			bindings: [{ name: ":cutoff", value: String(cutoff) }],

@@ -20,11 +20,27 @@ import Pace
 #
 #   run, trail run   cadence when recorded, else speed from the distance
 #   erg, row         stroke rate when recorded, else an erg's distance
-#   swim             laps that mark a rest (Laps.marks_rest), else distance
+#   swim             laps that mark a rest (Laps.marks_rest), else distance:
+#                    a pool swim's per-length stream, or an open-water
+#                    swim's GPS distance (Pace.recorded)
 #   ride             measured watts when recorded, else cadence
+#   walk, hike       speed from the distance, moving against stopped
 #
 # Every other sport, and a session without its sport's signal, has no
 # reading and carries the reason (`reason`).
+#
+# Open water, walks and hikes. An open-water swim's distance is a wrist
+# GPS's, holding while the fix is lost under water and jumping on at the
+# next, and a walk's or a hike's moves a GPS step at a time, the slower the
+# longer between steps. Both are read the way their stored pace numbers
+# read them (Pace.pace_still, `Covered`): a stretch without distance gained
+# whose closing gain, at the recording's median speed, leaves more than the
+# fill bound unaccounted for is a stop, and any other is motion. A stop is
+# rest. An open-water swim's second is work while it gains distance; a
+# walk's while it moves at stop_speed or more, the speed under which a
+# second on foot is standing. Every stop that rule finds stands as a rest:
+# it is longer than the fill bound, so the shortest resting stretch these
+# readings keep is one second past it.
 #
 # Sparse recordings. Garmin's Smart recording "records key points where you
 # change direction, pace, or heart rate" where Every Second "records points
@@ -71,12 +87,14 @@ import Pace
 # swim read from its laps takes them as the device marked them.
 WorkRest :: [].{
 	# One session's recording as the reader takes it: its sport, whether it
-	# was an erg row, its laps, the stream's time samples, and each signal as
-	# (elapsed second, value) pairs with null samples dropped. `watts` holds
-	# measured watts only, `hr` in-band heart rate only.
-	Recording : { sport : Str, erg : Bool, laps : List(Laps.Lap), time : List(F64), dist : List({ t : I64, v : F64 }), cadence : List({ t : I64, v : F64 }), watts : List({ t : I64, v : F64 }), hr : List({ t : I64, v : F64 }) }
+	# was an erg row, where its stored route stands (which tells an
+	# open-water swim from a pool swim, Pace.recorded), its laps, the
+	# stream's time samples, and each signal as (elapsed second, value)
+	# pairs with null samples dropped. `watts` holds measured watts only,
+	# `hr` in-band heart rate only.
+	Recording : { sport : Str, erg : Bool, route : [Positions, NoPositions, NotStored], laps : List(Laps.Lap), time : List(F64), dist : List({ t : I64, v : F64 }), cadence : List({ t : I64, v : F64 }), watts : List({ t : I64, v : F64 }), hr : List({ t : I64, v : F64 }) }
 
-	Basis : [RunCadence, RunSpeed, StrokeRate, Flywheel, SwimLaps, SwimStream, PedalWatts, PedalCadence]
+	Basis : [RunCadence, RunSpeed, StrokeRate, Flywheel, SwimLaps, SwimStream, SwimGps, PedalWatts, PedalCadence, Moving]
 
 	# One stretch: whether it was work, whether it follows the stretch before
 	# it without a pause, its seconds on the session's clock as (start, end],
@@ -200,8 +218,10 @@ WorkRest :: [].{
 			Flywheel => "distance"
 			SwimLaps => "laps"
 			SwimStream => "stream"
+			SwimGps => "gps"
 			PedalWatts => "power"
 			PedalCadence => "cadence"
+			Moving => "moving"
 		}
 
 	# the signal a session is read by, or why it has none
@@ -209,14 +229,20 @@ WorkRest :: [].{
 	basis_of = |r| {
 		sport = Sports.canonical(r.sport)
 		carries = |xs| List.any(xs, |p| p.v > 0.0)
+		open_water = match Pace.recorded(r.sport, r.route) {
+			Sampled(_) => Bool.True
+			Lengths => Bool.False
+		}
 		if sport == "Run" {
 			if (carries(r.cadence)) Ok(RunCadence) else if (carries(r.dist)) Ok(RunSpeed) else Err(NoSignal)
 		} else if sport == "Rowing" {
 			if (carries(r.cadence)) Ok(StrokeRate) else if (r.erg and carries(r.dist)) Ok(Flywheel) else Err(NoSignal)
 		} else if sport == "Swim" {
-			if (Laps.marks_rest(r.laps)) Ok(SwimLaps) else if (carries(r.dist)) Ok(SwimStream) else Err(NoSignal)
+			if (Laps.marks_rest(r.laps)) Ok(SwimLaps) else if (carries(r.dist)) Ok(if (open_water) SwimGps else SwimStream) else Err(NoSignal)
 		} else if List.contains(Sports.cycling_types, r.sport) {
 			if (carries(r.watts)) Ok(PedalWatts) else if (carries(r.cadence)) Ok(PedalCadence) else Err(NoSignal)
+		} else if sport == "Walk" {
+			if (carries(r.dist)) Ok(Moving) else Err(NoSignal)
 		} else {
 			Err(NotRead)
 		}
@@ -261,6 +287,17 @@ WorkRest :: [].{
 	run_seconds : List({ t : I64, v : F64 }), I64 -> List({ t : I64, v : F64 })
 	run_seconds = |dist, bound| {
 		collapsed = Pace.collapse_still(List.map(dist, |p| I64.to_f64(p.t)), List.map(dist, |p| p.v), List.map(dist, |_| 0.0), Within(Metrics.max_fill_gap))
+		speed_seconds(List.map2(collapsed.time, collapsed.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), bound)
+	}
+
+	# An open-water swim's or a walk's seconds by its distance, each stretch
+	# without distance gained read as its stored pace numbers read it
+	# (Pace.collapse_still, `Covered`): one its closing gain accounts for is
+	# motion, its gain spread over it, and any other a stop, its seconds
+	# without distance.
+	covered_seconds : List({ t : I64, v : F64 }), I64 -> List({ t : I64, v : F64 })
+	covered_seconds = |dist, bound| {
+		collapsed = Pace.collapse_still(List.map(dist, |p| I64.to_f64(p.t)), List.map(dist, |p| p.v), List.map(dist, |_| 0.0), Covered)
 		speed_seconds(List.map2(collapsed.time, collapsed.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), bound)
 	}
 
@@ -341,6 +378,10 @@ WorkRest :: [].{
 				List.map(held_seconds(r.watts, bound), |s| { t: s.t, working: s.v > 0.0 or rolling(s.t), walked: False })
 			Flywheel | SwimStream =>
 				List.map(speed_seconds(r.dist, bound), |s| { t: s.t, working: s.v > 0.0, walked: False })
+			SwimGps =>
+				List.map(covered_seconds(r.dist, bound), |s| { t: s.t, working: s.v > 0.0, walked: False })
+			Moving =>
+				List.map(covered_seconds(r.dist, bound), |s| { t: s.t, working: s.v >= stop_speed, walked: False })
 			SwimLaps =>
 				List.map(lap_seconds(r.laps), |s| { t: s.t, working: s.working, walked: False })
 		}
@@ -352,6 +393,7 @@ WorkRest :: [].{
 		match b {
 			SwimLaps => { work: 0, rest: 0 }
 			SwimStream => { work: 0, rest: Pace.swim_turn_s + 1 }
+			SwimGps | Moving => { work: min_stretch_s, rest: Metrics.max_fill_gap + 1 }
 			_ => { work: min_stretch_s, rest: min_stretch_s }
 		}
 
@@ -530,7 +572,7 @@ WorkRest :: [].{
 				if List.is_empty(secs) or (b != SwimLaps and spacing > bound) {
 					none("too_sparse")
 				} else {
-					speed_secs = if (b == SwimLaps) List.map(lap_seconds(r.laps), |s| { t: s.t, v: s.v }) else if (b == RunCadence or b == RunSpeed) run_seconds(r.dist, bound) else speed_seconds(r.dist, bound)
+					speed_secs = if (b == SwimLaps) List.map(lap_seconds(r.laps), |s| { t: s.t, v: s.v }) else if (b == RunCadence or b == RunSpeed) run_seconds(r.dist, bound) else if (b == SwimGps or b == Moving) covered_seconds(r.dist, bound) else speed_seconds(r.dist, bound)
 					pieces = stretches_of(secs, to_dict(speed_secs), to_dict(held_seconds(r.hr, bound)), to_dict(held_seconds(r.watts, bound)))
 					parts = settled(pieces, min_stretches(b), b == RunSpeed, cut)
 					base = { ..none(""), basis: basis_name(b), bound_s: bound, spacing_s: spacing }
@@ -761,11 +803,11 @@ WorkRest :: [].{
 		}
 
 	# what a session's work is called: pedalling on a ride, rowing, swimming,
-	# and running on foot
+	# walking or hiking, and running on foot
 	verb : Str -> Str
 	verb = |sport| {
 		fam = Sports.canonical(sport)
-		if (List.contains(Sports.cycling_types, sport)) "pedalling" else if (fam == "Rowing") "rowing" else if (fam == "Swim") "swimming" else "running"
+		if (List.contains(Sports.cycling_types, sport)) "pedalling" else if (fam == "Rowing") "rowing" else if (fam == "Swim") "swimming" else if (fam == "Walk") Sports.plain_name(sport) else "running"
 	}
 
 	# the share of the read seconds that were work, in percent
@@ -815,7 +857,7 @@ wr_record = |legs, every| {
 
 # a run's recording for the reader, with or without its cadence stream
 wr_run : { time : List(F64), dist : List({ t : I64, v : F64 }), cadence : List({ t : I64, v : F64 }) }, Bool -> WorkRest.Recording
-wr_run = |rec, with_cadence| { sport: "Run", erg: False, laps: [], time: rec.time, dist: rec.dist, cadence: if (with_cadence) rec.cadence else [], watts: [], hr: [] }
+wr_run = |rec, with_cadence| { sport: "Run", erg: False, route: NotStored, laps: [], time: rec.time, dist: rec.dist, cadence: if (with_cadence) rec.cadence else [], watts: [], hr: [] }
 
 # Couch to 5K's first run: a 5-minute walk, eight times 60 s running at
 # 2.3 m/s and 90 s walking at 1.45 m/s, and a 5-minute walk
@@ -914,11 +956,14 @@ expect {
 # Samples a minute apart are past every bound: too sparse to read.
 expect WorkRest.read(wr_run(wr_record([{ secs: 1800, mps: 2.6, cad: 82.0 }], 60), Bool.True)).reason == "too_sparse"
 
-# A session the reader has no signal or no sport for says which.
+# A session the reader has no signal or no sport for says which: a walk or
+# an erg row with heart rate alone has no signal, a lift no sport it reads.
 expect {
 	empty = wr_run({ time: [], dist: [], cadence: [] }, Bool.False)
 	hr_only = { ..empty, time: [0.0, 1.0, 2.0], hr: [{ t: 0, v: 120.0 }, { t: 1, v: 121.0 }, { t: 2, v: 122.0 }] }
 	WorkRest.read(empty).reason == "no_streams" and WorkRest.read(hr_only).reason == "no_signal" and WorkRest.read({ ..hr_only, sport: "WeightTraining" }).reason == "not_read"
+		and WorkRest.read({ ..hr_only, sport: "Walk" }).reason == "no_signal" and WorkRest.read({ ..hr_only, sport: "Hike" }).reason == "no_signal"
+		and WorkRest.read({ ..hr_only, sport: "Rowing", erg: Bool.True }).reason == "no_signal"
 }
 
 # A ride read by its watts: coasting five seconds a minute stays pedalling,
@@ -929,7 +974,7 @@ expect {
 	watts = List.map_with_index(secs, |_, i| { t: i.to_i64_wrap(), v: if (i >= 900 and i < 960) 0.0 else if (i % 60 < 5) 0.0 else 150.0 })
 	hr = List.map_with_index(secs, |_, i| { t: i.to_i64_wrap(), v: if (i >= 900 and i < 960) 100.0 else 130.0 })
 	time = List.map(watts, |p| I64.to_f64(p.t))
-	r = WorkRest.read({ sport: "VirtualRide", erg: False, laps: [], time, dist: [], cadence: [], watts, hr })
+	r = WorkRest.read({ sport: "VirtualRide", erg: False, route: NotStored, laps: [], time, dist: [], cadence: [], watts, hr })
 	r.basis == "power" and wr_near(r.resting_s, 60, 5) and wr_near(r.longest_s, 900, 6) and (r.hr - 130.0).abs() < 0.5 and r.watts_known and r.watts < 150.0 and r.watts > 130.0 and !(r.speed_known)
 }
 
@@ -937,7 +982,7 @@ expect {
 # paused between them, the paused minutes rest.
 expect {
 	rate = List.map_with_index(List.repeat({}, 1020), |_, i| { t: i.to_i64_wrap(), v: if ((i >= 300 and i < 360) or (i >= 660 and i < 720)) 0.0 else 24.0 })
-	r = WorkRest.read({ sport: "Rowing", erg: Bool.True, laps: [], time: List.map(rate, |p| I64.to_f64(p.t)), dist: [], cadence: rate, watts: [], hr: [] })
+	r = WorkRest.read({ sport: "Rowing", erg: Bool.True, route: NotStored, laps: [], time: List.map(rate, |p| I64.to_f64(p.t)), dist: [], cadence: rate, watts: [], hr: [] })
 	r.basis == "stroke_rate" and wr_near(r.working_s, 899, 2) and wr_near(r.resting_s, 120, 2) and wr_near(r.longest_s, 300, 1)
 }
 
@@ -946,7 +991,7 @@ expect {
 expect {
 	lap = |start, secs, m| { start_s: start, elapsed_s: secs, distance_m: m, start_index: 0, end_index: 0 }
 	laps = [lap(0, 100, 100.0), lap(100, 20, 0.0), lap(120, 100, 100.0), lap(220, 20, 0.0), lap(240, 100, 100.0), lap(340, 20, 0.0), lap(360, 100, 100.0)]
-	r = WorkRest.read({ sport: "Swim", erg: Bool.False, laps, time: [], dist: [], cadence: [], watts: [], hr: [] })
+	r = WorkRest.read({ sport: "Swim", erg: Bool.False, route: NotStored, laps, time: [], dist: [], cadence: [], watts: [], hr: [] })
 	r.basis == "laps" and r.working_s == 400 and r.resting_s == 60 and r.longest_s == 100 and (r.speed - 1.0).abs() < 0.001
 }
 
@@ -957,7 +1002,7 @@ expect {
 	at = [0, 30, 60, 90, 120, 140, 170, 200, 230, 260]
 	m = [0.0, 25.0, 50.0, 75.0, 100.0, 100.0, 125.0, 150.0, 175.0, 200.0]
 	dist = List.map2(at, m, |t, v| { t, v })
-	r = WorkRest.read({ sport: "Swim", erg: Bool.False, laps: [], time: List.map(at, |t| I64.to_f64(t)), dist, cadence: [], watts: [], hr: [] })
+	r = WorkRest.read({ sport: "Swim", erg: Bool.False, route: NoPositions, laps: [], time: List.map(at, |t| I64.to_f64(t)), dist, cadence: [], watts: [], hr: [] })
 	r.basis == "stream" and r.working_s == 240 and r.resting_s == 20 and r.longest_s == 120
 }
 
@@ -1002,7 +1047,7 @@ expect {
 	# a moving second's place on the clock: every stop before it adds its seconds
 	clock = |m, stops| m + List.fold(stops, 0, |acc, s| if (s.at <= m) acc + s.secs else acc)
 	found = |rec, stops| {
-		r = WorkRest.read({ sport: "Run", erg: Bool.False, laps: [], time: rec.time, dist: List.map2(rec.time, rec.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), cadence: [], watts: [], hr: [] })
+		r = WorkRest.read({ sport: "Run", erg: Bool.False, route: NotStored, laps: [], time: rec.time, dist: List.map2(rec.time, rec.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), cadence: [], watts: [], hr: [] })
 		works = List.keep_if(WorkRest.segments(r), |s| s.kind == Work)
 		# each minute's start, and where it resumes after a stop inside it
 		want = Iter.fold((0.I64..<10).iter(), [], |acc, k| List.append(acc, { at: clock(300 + 120 * k, stops), resumes: List.keep_oks(stops, |s| if (s.at > 300 + 120 * k and s.at < 360 + 120 * k) Ok(clock(s.at, stops)) else Err(Outside)) }))
@@ -1077,6 +1122,48 @@ expect {
 	coasting = |i| i >= 600 and i < 660
 	watts = List.map_with_index(secs, |_, i| { t: i.to_i64_wrap(), v: if (stopped(i) or coasting(i)) 0.0 else 180.0 })
 	dist = List.map_with_index(List.append(secs, {}), |_, i| { t: i.to_i64_wrap(), v: Iter.fold((0.U64..<i).iter(), 0.0.F64, |d, k| d + (if (stopped(k)) 0.0 else if (coasting(k)) 12.0 else 8.0)) })
-	r = WorkRest.read({ sport: "Ride", erg: Bool.False, laps: [], time: List.map(dist, |p| I64.to_f64(p.t)), dist, cadence: [], watts, hr: [] })
+	r = WorkRest.read({ sport: "Ride", erg: Bool.False, route: NotStored, laps: [], time: List.map(dist, |p| I64.to_f64(p.t)), dist, cadence: [], watts, hr: [] })
 	r.basis == "power" and wr_near(r.resting_s, 60, 3) and wr_near(r.longest_s, 1200, 3)
 }
+
+# A session on a GPS stream for the reader, from Pace's recordings: its
+# sport, where its route stands and the recording.
+wr_gps : Str, [Positions, NoPositions, NotStored], { time : List(F64), dist : List(F64) } -> WorkRest.Recording
+wr_gps = |sport, route, rec| { sport, erg: Bool.False, route, laps: [], time: rec.time, dist: List.map2(rec.time, rec.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), cadence: [], watts: [], hr: [] }
+
+# A walk on a phone's GPS (Pace.gps_run: samples 1 to 3 s apart, the
+# distance in 7 m steps, stops at lights) reads as moving against stopped,
+# at 1.4 and 0.8 m/s. Its 45 minutes moving are work, its recorded stops of
+# 15, 25 and 40 s rest, each give or take the seconds its closing step
+# leaves unaccounted for, and its paused stop of 30 s is neither, so its
+# longest continuous walk is the 1,000 moving seconds between that pause
+# and the 40 s stop, the 5 s pause the recording bridges inside them. A
+# hike at 0.7 m/s takes 10 s a step, so its 5 s pause and the step it holds
+# up average under stop_speed and are a rest as well, splitting those
+# 1,000 seconds at the pause.
+expect {
+	read = |sport, seed, cms| WorkRest.read(wr_gps(sport, Positions, Pace.gps_run(seed, [{ secs: 2700, cms }], Pace.gps_stops)))
+	ok = |r, cms, rest_lo, rest_hi, longest| r.basis == "moving" and r.share_known and r.resting_s >= rest_lo and r.resting_s <= rest_hi and wr_near(r.working_s, 2700, 25) and wr_near(r.longest_s, longest, 15) and !(r.run_walk) and r.speed_known and (r.speed - cms.to_f64() / 100.0).abs() < 0.05
+	walk = |seed, cms| ok(read("Walk", seed, cms), cms, 75, 100, 1000)
+	hike = |seed| ok(read("Hike", seed, 70), 70, 85, 115, 700)
+	walk(1, 140) and walk(2, 140) and walk(3, 80) and walk(4, 80) and hike(5) and hike(6)
+}
+
+# An open-water swim on a wrist's GPS (Pace.gps_swim: its fix lost for 2 to
+# 15 s in every 30, the distance holding and then jumping on by what was
+# swum) is swimming throughout when swum without a stop: no lost fix is a
+# rest. A minute treading water halfway is a rest of that minute. Read by
+# a pool swim's rule, where 6 s without distance gained is a rest at the
+# wall, the same steady swim would rest at its lost fixes.
+expect {
+	swim = |route, legs| WorkRest.read(wr_gps("Swim", route, Pace.gps_swim(3, legs)))
+	steady = swim(Positions, [{ secs: 1800, cms: 100 }])
+	stopped = swim(Positions, [{ secs: 900, cms: 100 }, { secs: 60, cms: 0 }, { secs: 900, cms: 100 }])
+	pool = swim(NoPositions, [{ secs: 1800, cms: 100 }])
+	steady.basis == "gps" and steady.share_known and steady.resting_s == 0 and wr_near(steady.working_s, 1800, 3) and steady.longest_s == steady.working_s and (steady.speed - 1.0).abs() < 0.03
+		and wr_near(stopped.resting_s, 60, 12) and wr_near(stopped.longest_s, 900, 15)
+		and pool.basis == "stream" and pool.resting_s > 120
+}
+
+# A walk's and a hike's work is called walking and hiking.
+expect WorkRest.verb("Walk") == "walking" and WorkRest.verb("Hike") == "hiking" and WorkRest.verb("Swim") == "swimming" and WorkRest.verb("TrailRun") == "running"
