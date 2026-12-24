@@ -28,7 +28,7 @@ StateMap :: [].{
 	# runs, and Loaded once its map has landed.
 	Load : [Unloaded, Loading, Loaded]
 
-	# The list of places behind the row's "N more" button: whether it is
+	# The list of places behind the button of the row: whether it is
 	# open, the letters typed into its field, the one place it highlights
 	# (by its index in the data's places, moved by the keys, the pointer and
 	# the map beside the list alike), the first of the matches its rows

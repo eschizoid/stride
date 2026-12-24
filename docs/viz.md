@@ -597,34 +597,35 @@ the newest route's year. Until a tile names it, a place is named by the two spor
 their starts stand against the mean of theirs, `Portland west` and `Portland east`, before a name is cut to 18 bytes
 with three dots, so the row, the list, the focus row and `stride viz` agree. A click on a place, or `N`, which steps to
 the next and from the last back to the first, opens the map on that place, framed as the first place is, and closes a
-card; `0` returns to the first. Heat and play follow the same camera. Where the row cannot hold every whole label, every
-place reads its name alone; where it cannot hold those, it shows the first places by name, the open one among them, and
-after them a button counting the rest, `9 more` beside Lucide's chevron, or where not even one place fits beside it, the
-button alone, naming the open place cut with three dots to the room. While every place fits, the row and the footer are
-exactly as they are without the button. The row stands on the chip row, above the map, so it covers no route. An athlete
-whose routes gather in one place sees no row and no `N` in the footer. The focus row names the open place (`place`) and
-every place (`places`, one to a line), as the row writes them, while a map mode shows two places or more, and a
-directive's `place` opens a place by its index there, whether or not the row gives it a tab, and its `map_id` opens the
-map on that session's route with its card up; either switches to the routes when the directive names no view.
+card; `0` returns to the first. Heat and play follow the same camera. After the places stands the button that opens the
+list of them, beside Lucide's chevron, and it reads `places` while every place has a tab. Where the row cannot hold
+every whole label beside the button, every place reads its name alone; where it cannot hold those, it shows the first
+places by name, the open one among them, and the button counts the rest, `9 more`; and where not even one place fits
+beside it, the button stands alone, naming the open place cut with three dots to the room. The row stands on the chip
+row, above the map, so it covers no route. An athlete whose routes gather in one place sees no row, no button, and
+neither `N` nor `/` in the footer. The focus row names the open place (`place`) and every place (`places`, one to a
+line), as the row writes them, while a map mode shows two places or more, and a directive's `place` opens a place by its
+index there, whether or not the row gives it a tab, and its `map_id` opens the map on that session's route with its card
+up; either switches to the routes when the directive names no view.
 
-The button, or `/` wherever it shows, opens the list of places (`MapList`, `UpdateList`): a card hung under the chip row
-from the button, moved left to stay inside the content's edge, 344 points wide on a Full or Half view and the content's
-width on a Narrow one, its bottom held 12 points above the map card's. It holds a typing field, a header, a row per
-place (its whole name, its sessions, its last day, and a faint `0` beside the first place), at most ten rows, scrolled a
-row at a time with a scrollbar at its edge, and a footer line. Typed letters filter it, case and accents aside: a name
-that starts with them ranks first, then a name with a word that does (words split at a space, `/` or `-`), then a name
-holding them anywhere, then a place only another name of its town matches (the English or international form the tile
-gives beside the local name it draws, so `mexico city` finds Ciudad de México and `munich` München), then a place only
-its sport families match, each rank in the row's order, the matched letters underlined in the ink when the row shows
-them. The open place's row is filled as a chosen segment is and the highlighted one lifted; the highlight opens on the
-open place, and the arrows, the page keys and the pointer move it. Enter opens the highlighted place once the highlight
-has moved, a click on a row opens its place, and either closes the list; Escape, the button or a click outside the list
-closes it, and a click on a tab opens that place and closes it. While it is open every printable key types into the
-field and no view key acts, the coach panel keeps its own keys, the wheel over it scrolls the rows rather than zooming
-the map, and Escape never quits the window. Opening it closes a route's card and never moves the camera; its open state
-is not written to the bus. The footer says the list is naming places from the street map, how many are still named by
-their sports, how many a filter keeps (`3 of 20`), or the list's order. A filter that keeps nothing says so, with the
-slash's alternative: `N` steps through every place.
+The button, or `/`, opens the list of places (`MapList`, `UpdateList`): a card hung under the chip row from the button,
+moved left to stay inside the content's edge, 344 points wide on a Full or Half view and the content's width on a Narrow
+one, its bottom held 12 points above the map card's. It holds a typing field, a header, a row per place (its whole name,
+its sessions, its last day, and a faint `0` beside the first place), at most ten rows, scrolled a row at a time with a
+scrollbar at its edge, and a footer line. Typed letters filter it, case and accents aside: a name that starts with them
+ranks first, then a name with a word that does (words split at a space, `/` or `-`), then a name holding them anywhere,
+then a place only another name of its town matches (the English or international form the tile gives beside the local
+name it draws, so `mexico city` finds Ciudad de México and `munich` München), then a place only its sport families
+match, each rank in the row's order, the matched letters underlined in the ink when the row shows them. The open place's
+row is filled as a chosen segment is and the highlighted one lifted; the highlight opens on the open place, and the
+arrows, the page keys and the pointer move it. Enter opens the highlighted place once the highlight has moved, a click
+on a row opens its place, and either closes the list; Escape, the button or a click outside the list closes it, and a
+click on a tab opens that place and closes it. While it is open every printable key types into the field and no view key
+acts, the coach panel keeps its own keys, the wheel over it scrolls the rows rather than zooming the map, and Escape
+never quits the window. Opening it closes a route's card and never moves the camera; its open state is not written to
+the bus. The footer says the list is naming places from the street map, how many are still named by their sports, how
+many a filter keeps (`3 of 20`), or the list's order. A filter that keeps nothing says so, with the slash's alternative:
+`N` steps through every place.
 
 On a Full view (from `Theme.full_w`), a map of the athlete's own places stands beside the list, and the two share one
 selection (`MapPicker`, `PlaceMap`). One card holds both. It runs from under the chip row to 12 points above the map
@@ -810,10 +811,10 @@ limits.
   a touchpad's pinch zooms as the wheel does
 - `N` or a place's segment (map tab, routes in two places or more): open the map on the next place, or on the place
   clicked, framed as the first place is; `0` returns to the first
-- `/` or the row's `N more` button (map tab, where some place has no tab): open the list of places; while it is open,
-  letters type into its field, `up` / `down` and `PageUp` / `PageDown` move its highlight, `ENTER` opens the highlighted
-  place, a click opens the place clicked, the wheel scrolls its rows, and `ESC`, the button or a click outside it closes
-  it; no other view key acts, and `Ctrl` chords still do
+- `/` or the row's `places` or `N more` button (map tab, routes in two places or more): open the list of places; while
+  it is open, letters type into its field, `up` / `down` and `PageUp` / `PageDown` move its highlight, `ENTER` opens the
+  highlighted place, a click opens the place clicked, the wheel scrolls its rows, and `ESC`, the button or a click
+  outside it closes it; no other view key acts, and `Ctrl` chords still do
 - click a route (map view, every mode): open its session's card and highlight the route; where routes overlap, the
   session that started last; a click on no route closes the card
 - `Enter` / click the card (map view): open the card's session on the trace view

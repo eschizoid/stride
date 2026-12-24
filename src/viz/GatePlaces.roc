@@ -670,11 +670,10 @@ expect List.all(
 		right = Theme.right_edge(m.win.w)
 		row_ok =
 			match Map.place_row(m) {
-				Ok(row) =>
-					match row.more {
-						Ok(b) => row.end <= right + 0.01 and (if (b.single) Str.starts_with(MapPlaces.cut((List.get(MapPlaces.full_names(m.map.data.places, m.map.names), m.map.place)) ?? ""), Str.replace_each(b.label, "...", "")) else List.contains(row.shown, m.map.place))
-						Err(_) => List.len(row.shown) == List.len(m.map.data.places) and !(Str.contains(Map.hint_line(m), "/ find place"))
-					}
+				Ok(row) => {
+					b = row.more
+					row.end <= right + 0.01 and (if (b.single) Str.starts_with(MapPlaces.cut((List.get(MapPlaces.full_names(m.map.data.places, m.map.names), m.map.place)) ?? ""), Str.replace_each(b.label, "...", "")) else List.contains(row.shown, m.map.place))
+				}
 				Err(_) => Bool.False
 			}
 		list_ok =
@@ -694,7 +693,7 @@ expect List.all(
 						Err(_) => hung and Theme.width(m.win.w) != Full and Map.hint_line(m) == Map.list_hint
 					}
 				}
-				Err(_) => !(m.map.list.open) and (Map.more_of(m).is_err() or Str.contains(Map.hint_line(m), "/ find place"))
+				Err(_) => !(m.map.list.open) and Str.contains(Map.hint_line(m), "/ find place")
 			}
 		row_ok and list_ok
 	},
@@ -751,17 +750,19 @@ expect {
 		and List.keep_if(MapPlaces.full_names(m.map.data.places, m.map.names), |n| Str.starts_with(n, "Portland")) == ["Portland west", "Portland east"]
 }
 
-# Where every place fits the row, nothing changes: the home and the trip
-# draw no button and the footer offers no slash, at every size whose row
-# holds their names; one place draws no row and no slash.
+# Two places are enough for the list: the home and the trip draw the
+# button and the footer offers the slash, at every size, and on a Full view
+# the open list stands beside the map of both; one place draws no row, no
+# button and no slash.
 expect List.all(
 	GateKit.sizes,
 	|sz| {
 		trip = { ..GateKit.empty_model(sz), view: 10, map: { ..(GateKit.empty_model(sz)).map, data: GateMap.trip_fixture } }
 		one = { ..GateKit.empty_model(sz), view: 10, map: { ..(GateKit.empty_model(sz)).map, data: GateMap.map_fixture } }
-		names = MapPlaces.names_of(trip.map.data.places, trip.map.names)
-		fits = Segmented.span(names) <= Theme.right_edge(sz.w) - Map.title_x
-		(!fits or (Map.more_of(trip).is_err() and Map.hint_line(trip) == Map.hint_for(10, Bool.True) and !(Str.contains(Map.hint_line(trip), "/ find place")))) and Map.more_of(one).is_err() and Map.hint_line(one) == Map.hint_text(10) and !(Str.contains(Map.hint_line(one), "/ find place"))
+		listed = { ..trip, map: { ..trip.map, list: GatePlaces.open_list } }
+		List.len(trip.map.data.places) == 2 and Map.more_of(trip).is_ok() and Str.contains(Map.hint_line(trip), "/ find place")
+			and Map.picker_panel(listed).is_ok() == (Theme.width(sz.w) == Full) and Map.list_view(listed, GateKit.measure).is_ok()
+			and Map.more_of(one).is_err() and Map.hint_line(one) == Map.hint_text(10) and !(Str.contains(Map.hint_line(one), "/ find place"))
 	},
 )
 

@@ -1,5 +1,6 @@
 import rr.Devices
 import GateKit
+import GateMap
 import GatePlaces
 import Map
 import MapList
@@ -391,17 +392,19 @@ nowhere = { x: 5.0, y: 5.0 }
 # Shut, the list opens on a click on the row's button or a typed slash,
 # its highlight on the open place and not yet moved, the slash read from
 # the text the layout typed; a click elsewhere, a slash on another view
-# and a slash where every place has a tab open nothing.
+# and a slash with one place alone open nothing, while two places, each
+# with its tab, are enough to open it.
 expect {
 	shut = twenty(StateMap.list_closed)
 	click = Devices.none.with_mouse_button_pressed(Left)
 	slash = Devices.none.with_events([KeyPressed(Key7), Text("/")])
 	by_click = step(shut, click, button_mid(shut))
 	by_slash = step({ ..shut, map: { ..shut.map, place: 4 } }, slash, nowhere)
-	wide = GatePlaces.on_twenty(GateKit.empty_model({ w: 2560.0, h: 1440.0 }), 0, StateMap.list_closed)
+	with_places = |data| { ..shut, map: { ..shut.map, data } }
+	two = with_places(GateMap.trip_fixture)
 	by_click.opened and by_click.list.open and by_click.list.hi == 0 and !(by_click.list.moved) and by_click.open_place == -1
 		and by_slash.opened and by_slash.list.hi == 4
-		and !((step(shut, click, nowhere)).list.open) and !((step({ ..shut, view: 2 }, slash, nowhere)).list.open) and !((step(wide, slash, nowhere)).list.open)
+		and !((step(shut, click, nowhere)).list.open) and !((step({ ..shut, view: 2 }, slash, nowhere)).list.open) and !((step(with_places(GateMap.map_fixture), slash, nowhere)).list.open) and (step(two, slash, nowhere)).opened and (step(two, click, button_mid(two))).opened
 		and !((step(shut, Devices.none.with_key_pressed(KeySlash), nowhere)).list.open)
 }
 
