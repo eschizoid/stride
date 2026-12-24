@@ -37,7 +37,7 @@ E2eWindow :: [].{
 		srcs = strjq!(fctx, ["project", six], "[.data.series[] | \"\\(.load_source):\\(.load * 100 | round / 100):\\(.load_known)\"] | join(\",\")")
 		check!("a prose plan's days carry loads from the athlete's history, each by its rule (got ${srcs})", srcs == "estimate:60:true,estimate:40:true,rest:0:true,estimate:56.25:true,habit:40:true,estimate:60:true")?
 		check!("...and the payload counts them by source", strjq!(fctx, ["project", six], ".data.load_sources | [.target, .estimate, .habit, .rest, .none] | map(tostring) | join(\",\")") == "0,4,1,1,0")?
-		check!("...while the target coverage fields keep their meaning", strjq!(fctx, ["project", six], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.reason) | join(\";\"))] | map(tostring) | join(\",\")") == "5,0,no_target;no_target;no_target;no_target;no_hr_zones")?
+		check!("...while the target coverage fields keep their meaning", strjq!(fctx, ["project", six], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.reason_code) | join(\";\"))] | map(tostring) | join(\",\")") == "5,0,no_target;no_target;no_target;no_target;no_hr_zones")?
 		check!("the project payload conforms to its schema with every source in it", validate_schema!(fctx, "project ${six}", "project") == "")?
 		# the same plan read the old way, every untargeted day at zero, is pure
 		# decay: a hypothetical naming one session past the horizon reproduces it
@@ -73,7 +73,7 @@ E2eWindow :: [].{
 		_ = stride!(fctx.bin, fctx.home, ["week", "add", d!(6), "endurance", "Steady hour", "base", "1x1:00:00@RPE5"])
 		tsrcs = strjq!(fctx, ["project", six], "[.data.series[] | \"\\(.load_source):\\(.load * 100 | round / 100)\"] | join(\",\")")
 		check!("a well-targeted plan's days are all from targets but the rest session (got ${tsrcs})", tsrcs == "target:50,target:50,rest:0,target:50,target:20,target:50")?
-		check!("...its target fields read as they always have", strjq!(fctx, ["project", six], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.date + \":\" + .reason) | join(\";\"))] | map(tostring) | join(\",\")") == "6,5,${d!(3)}:no_target")?
+		check!("...its target fields read as they always have", strjq!(fctx, ["project", six], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.date + \":\" + .reason_code) | join(\";\"))] | map(tostring) | join(\",\")") == "6,5,${d!(3)}:no_target")?
 		th = human!(["project", six])
 		check!("...and the screen says so, with no target it could not price", Str.contains(th, "\n  6 projected days: 5 from targets, 1 rest") and !(Str.contains(th, "not from its target")))?
 		# a hypothetical day holding a priced session rating beside a heart-rate

@@ -104,7 +104,7 @@ RenderPlan :: [].{
 	## taper projection: one horizon, its numbers, which plan produced them
 	## and where each projected day's load came from — no verdict, same rule
 	## as events_screen (ADR 0010/0012/0022)
-	project_screen : { target_date : Str, days_away : I64, projected_from : Str, baseline_known : Bool, ftp_known : Bool, plan_source : Str, ctl : F64, atl : F64, tsb : F64, sessions_considered : U64, sessions_projected : U64, unprojected : List({ date : Str, target_literal : Str, reason : Str }), hypothetical : List({ date : Str, target_kind : Str, target_literal : Str, reps : I64, dur_s : I64, watts : F64 }), load_sources : Load.Mix, forecast_check : Projection.ForecastCheck } -> Str
+	project_screen : { target_date : Str, days_away : I64, projected_from : Str, baseline_known : Bool, ftp_known : Bool, plan_source : Str, ctl : F64, atl : F64, tsb : F64, sessions_considered : U64, sessions_projected : U64, unprojected : List({ date : Str, target_literal : Str, reason_code : Str }), hypothetical : List({ date : Str, target_kind : Str, target_literal : Str, reps : I64, dur_s : I64, watts : F64 }), load_sources : Load.Mix, forecast_check : Projection.ForecastCheck } -> Str
 	project_screen = |p| {
 		# a PAST horizon states the current baseline, not a projection — same arm
 		# events_screen carries, same wording convention
@@ -121,7 +121,7 @@ RenderPlan :: [].{
 			if (List.is_empty(p.hypothetical)) ""
 			else Str.join_with(List.map(p.hypothetical, |h| "\n  hypothetical: ${h.date} ${h.target_literal}"), "")
 		unpriced =
-			Str.join_with(List.map(List.keep_if(p.unprojected, |u| u.reason != "no_target"), |u| "\n  not from its target: ${u.date} ${unprojected_reason(u.target_literal, u.reason)}"), "")
+			Str.join_with(List.map(List.keep_if(p.unprojected, |u| u.reason_code != "no_target"), |u| "\n  not from its target: ${u.date} ${unprojected_reason(u.target_literal, u.reason_code)}"), "")
 		note =
 			if (!(p.baseline_known)) "\nno computed history to project from — the numbers are decay over zero; with activities on record `stride analyze` builds it, and with none `stride setup` syncs your history"
 			else ""
@@ -197,12 +197,12 @@ RenderPlan :: [].{
 	# counted per reason in a fixed order: an event window can span months,
 	# so a count reads where a list of every session would not. A session
 	# with no target is counted in the mix line instead.
-	unprojected_tally : List({ date : Str, target_literal : Str, reason : Str }) -> Str
+	unprojected_tally : List({ date : Str, target_literal : Str, reason_code : Str }) -> Str
 	unprojected_tally = |ups| {
 		parts = List.keep_oks(
 			["no_ftp", "no_hr_zones", "no_threshold_pace"],
 			|r| {
-				n = List.count_if(ups, |u| u.reason == r)
+				n = List.count_if(ups, |u| u.reason_code == r)
 				if (n == 0) Err(None) else Ok("${n.to_str()} with ${unprojected_reason("", r)}")
 			},
 		)
@@ -216,7 +216,7 @@ RenderPlan :: [].{
 	## for (core Load.projected_on, the text the window's event card reads): the event
 	## day, and the plan's last day when the written plan stops short of the event.
 	## The mix line says where the projected days' loads came from (ADR 0022).
-	events_screen : { projected_from : Str, baseline_known : Bool, ftp_known : Bool, events : List({ id : I64, event_date : Str, name : Str, days_away : I64, ctl : F64, atl : F64, tsb : F64, planned_in_window : U64, sessions_projected : U64, unprojected : List({ date : Str, target_literal : Str, reason : Str }), plan_end : { known : Bool, date : Str, ctl : F64, atl : F64, tsb : F64 }, load_sources : Load.Mix }) } -> Str
+	events_screen : { projected_from : Str, baseline_known : Bool, ftp_known : Bool, events : List({ id : I64, event_date : Str, name : Str, days_away : I64, ctl : F64, atl : F64, tsb : F64, planned_in_window : U64, sessions_projected : U64, unprojected : List({ date : Str, target_literal : Str, reason_code : Str }), plan_end : { known : Bool, date : Str, ctl : F64, atl : F64, tsb : F64 }, load_sources : Load.Mix }) } -> Str
 	events_screen = |p|
 		if List.is_empty(p.events) {
 			"no event targets on file — `stride event add <YYYY-MM-DD> \"<name>\"` records one"
@@ -304,13 +304,13 @@ expect {
 		# the denylist, which is why the screen carries no verdict line AT ALL, and the
 		# sweep is backstop rather than proof
 		RenderPlan.events_screen({ projected_from: "2026-08-30", baseline_known: True, ftp_known: True, events: [] }),
-		RenderPlan.events_screen({ projected_from: "2026-08-30", baseline_known: True, ftp_known: True, events: [{ id: 1, event_date: "2026-10-15", name: "Fall Century", days_away: 46, ctl: 38.2, atl: 22.1, tsb: 16.1, planned_in_window: 4, sessions_projected: 2, unprojected: [{ date: "2026-09-02", target_literal: "", reason: "no_target" }, { date: "2026-09-03", target_literal: "1x1:00:00@4:10/km", reason: "no_threshold_pace" }], plan_end: no_end, load_sources: mix }] }),
+		RenderPlan.events_screen({ projected_from: "2026-08-30", baseline_known: True, ftp_known: True, events: [{ id: 1, event_date: "2026-10-15", name: "Fall Century", days_away: 46, ctl: 38.2, atl: 22.1, tsb: 16.1, planned_in_window: 4, sessions_projected: 2, unprojected: [{ date: "2026-09-02", target_literal: "", reason_code: "no_target" }, { date: "2026-09-03", target_literal: "1x1:00:00@4:10/km", reason_code: "no_threshold_pace" }], plan_end: no_end, load_sources: mix }] }),
 		RenderPlan.events_screen({ projected_from: "2026-08-30", baseline_known: False, ftp_known: False, events: [{ id: 1, event_date: "2026-10-15", name: "Fall Century", days_away: 46, ctl: 0.0, atl: 0.0, tsb: 0.0, planned_in_window: 0, sessions_projected: 0, unprojected: [], plan_end: no_end, load_sources: mix }] }),
-		RenderPlan.events_screen({ projected_from: "2026-08-30", baseline_known: True, ftp_known: False, events: [{ id: 1, event_date: "2026-10-15", name: "Fall Century", days_away: 46, ctl: 12.0, atl: 3.0, tsb: 9.0, planned_in_window: 2, sessions_projected: 0, unprojected: [{ date: "2026-09-02", target_literal: "3x12:00@230W", reason: "no_ftp" }, { date: "2026-09-04", target_literal: "3x12:00@230W", reason: "no_ftp" }], plan_end: no_end, load_sources: mix }] }),
+		RenderPlan.events_screen({ projected_from: "2026-08-30", baseline_known: True, ftp_known: False, events: [{ id: 1, event_date: "2026-10-15", name: "Fall Century", days_away: 46, ctl: 12.0, atl: 3.0, tsb: 9.0, planned_in_window: 2, sessions_projected: 0, unprojected: [{ date: "2026-09-02", target_literal: "3x12:00@230W", reason_code: "no_ftp" }, { date: "2026-09-04", target_literal: "3x12:00@230W", reason_code: "no_ftp" }], plan_end: no_end, load_sources: mix }] }),
 		RenderPlan.events_screen({ projected_from: "2026-08-30", baseline_known: True, ftp_known: True, events: [{ id: 2, event_date: "2026-08-01", name: "Past Race", days_away: -29, ctl: 40.0, atl: 50.0, tsb: -10.0, planned_in_window: 0, sessions_projected: 0, unprojected: [], plan_end: no_end, load_sources: mix }] }),
 		# project_screen joins on arrival: recorded, hypothetical, and both notes
 		RenderPlan.project_screen({ target_date: "2026-10-15", days_away: 46, projected_from: "2026-08-30", baseline_known: True, ftp_known: True, plan_source: "recorded", ctl: 30.0, atl: 20.0, tsb: 10.0, sessions_considered: 3, sessions_projected: 2, unprojected: [], hypothetical: [], load_sources: no_mix, forecast_check: check_some }),
-		RenderPlan.project_screen({ target_date: "2026-10-15", days_away: 46, projected_from: "2026-08-30", baseline_known: True, ftp_known: True, plan_source: "hypothetical", ctl: 30.0, atl: 20.0, tsb: 10.0, sessions_considered: 1, sessions_projected: 1, unprojected: [{ date: "2026-09-20", target_literal: "1x1:00:00@HR125-147", reason: "no_hr_zones" }, { date: "2026-09-21", target_literal: "", reason: "no_target" }], hypothetical: [{ date: "2026-09-15", target_kind: "power", target_literal: "3x12:00@230W", reps: 3, dur_s: 720, watts: 230.0 }], load_sources: mix, forecast_check: check_broken }),
+		RenderPlan.project_screen({ target_date: "2026-10-15", days_away: 46, projected_from: "2026-08-30", baseline_known: True, ftp_known: True, plan_source: "hypothetical", ctl: 30.0, atl: 20.0, tsb: 10.0, sessions_considered: 1, sessions_projected: 1, unprojected: [{ date: "2026-09-20", target_literal: "1x1:00:00@HR125-147", reason_code: "no_hr_zones" }, { date: "2026-09-21", target_literal: "", reason_code: "no_target" }], hypothetical: [{ date: "2026-09-15", target_kind: "power", target_literal: "3x12:00@230W", reps: 3, dur_s: 720, watts: 230.0 }], load_sources: mix, forecast_check: check_broken }),
 		RenderPlan.project_screen({ target_date: "2026-10-15", days_away: 46, projected_from: "2026-08-30", baseline_known: False, ftp_known: False, plan_source: "recorded", ctl: 0.0, atl: 0.0, tsb: 0.0, sessions_considered: 0, sessions_projected: 0, unprojected: [], hypothetical: [], load_sources: no_mix, forecast_check: check_none }),
 		RenderPlan.project_screen({ target_date: "2026-10-15", days_away: 46, projected_from: "2026-08-30", baseline_known: True, ftp_known: False, plan_source: "recorded", ctl: 12.0, atl: 3.0, tsb: 9.0, sessions_considered: 2, sessions_projected: 0, unprojected: [], hypothetical: [], load_sources: no_mix, forecast_check: check_none }),
 		RenderPlan.project_screen({ target_date: "2020-01-01", days_away: -2433, projected_from: "2026-08-30", baseline_known: True, ftp_known: True, plan_source: "recorded", ctl: 40.9, atl: 50.0, tsb: -9.1, sessions_considered: 0, sessions_projected: 0, unprojected: [], hypothetical: [], load_sources: no_mix, forecast_check: check_none }),
@@ -363,9 +363,9 @@ expect
 expect RenderPlan.events_screen({ projected_from: "2026-08-30", baseline_known: True, ftp_known: True, events: [] }) == "no event targets on file — `stride event add <YYYY-MM-DD> \"<name>\"` records one"
 # an event whose window holds unpriced sessions names why, counted per reason in a
 # fixed order; a window with none adds no line
-expect RenderPlan.unprojected_tally([{ date: "2026-09-04", target_literal: "3x12:00@230W", reason: "no_ftp" }, { date: "2026-09-02", target_literal: "", reason: "no_target" }, { date: "2026-09-05", target_literal: "3x12:00@230W", reason: "no_ftp" }]) == "\n      not from their targets: 2 with no FTP from the last 60 days"
+expect RenderPlan.unprojected_tally([{ date: "2026-09-04", target_literal: "3x12:00@230W", reason_code: "no_ftp" }, { date: "2026-09-02", target_literal: "", reason_code: "no_target" }, { date: "2026-09-05", target_literal: "3x12:00@230W", reason_code: "no_ftp" }]) == "\n      not from their targets: 2 with no FTP from the last 60 days"
 expect RenderPlan.unprojected_tally([]) == ""
-expect RenderPlan.unprojected_tally([{ date: "2026-09-02", target_literal: "", reason: "no_target" }]) == ""
+expect RenderPlan.unprojected_tally([{ date: "2026-09-02", target_literal: "", reason_code: "no_target" }]) == ""
 
 # an event the written plan stops short of names both dates its numbers are
 # for, each through Load.projected_on, the text the window's event card reads
@@ -407,5 +407,5 @@ expect RenderPlan.check_line(check_some) == "8 weeks to 11-08, 2 weeks out: fitn
 # estimated from the athlete's history, and the untargeted sessions are not
 # listed one by one; a target its inputs cannot price is named with why
 expect
-	RenderPlan.project_screen({ target_date: "2026-12-27", days_away: 31, projected_from: "2026-11-26", baseline_known: True, ftp_known: True, plan_source: "recorded", ctl: 37.1, atl: 39.0, tsb: -1.9, sessions_considered: 32, sessions_projected: 0, unprojected: [{ date: "2026-11-27", target_literal: "", reason: "no_target" }, { date: "2026-11-28", target_literal: "1x1:00:00@HR125-147", reason: "no_hr_zones" }], hypothetical: [], load_sources: { target: 0, estimate: 30, habit: 0, rest: 1, none: 0 }, forecast_check: check_none })
+	RenderPlan.project_screen({ target_date: "2026-12-27", days_away: 31, projected_from: "2026-11-26", baseline_known: True, ftp_known: True, plan_source: "recorded", ctl: 37.1, atl: 39.0, tsb: -1.9, sessions_considered: 32, sessions_projected: 0, unprojected: [{ date: "2026-11-27", target_literal: "", reason_code: "no_target" }, { date: "2026-11-28", target_literal: "1x1:00:00@HR125-147", reason_code: "no_hr_zones" }], hypothetical: [], load_sources: { target: 0, estimate: 30, habit: 0, rest: 1, none: 0 }, forecast_check: check_none })
 		== "projected to 2026-12-27 (in 31d) from 2026-11-26, over the recorded plan\n  2026-12-27: fitness 37.1, form -1.9 (fatigue 39.0), after that day's training\n  31 projected days: 30 estimated from your history, 1 rest\n  not from its target: 2026-11-28 1x1:00:00@HR125-147: no heart-rate zones set\n  too little history yet to check the forecast at 2 weeks out"

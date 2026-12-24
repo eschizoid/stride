@@ -3342,7 +3342,7 @@ $unlike"
     base_id="$(sqlite3 "$fx/fixture.sqlite" "SELECT v FROM id_base")"
     told=""
     for id in $(sqlite3 "$fx/fixture.sqlite" "SELECT id FROM lake_fx UNION ALL SELECT id FROM pool_fx ORDER BY id"); do
-      told="$told$(HOME="$(dirname "$(dirname "$scored")")" STRIDE_FORMAT=json "$cli" activity $((base_id + id)) 2>/dev/null | jq -r '.data.pace_bests.reason'),"
+      told="$told$(HOME="$(dirname "$(dirname "$scored")")" STRIDE_FORMAT=json "$cli" activity $((base_id + id)) 2>/dev/null | jq -r '.data.pace_bests.reason_code'),"
     done
     want="$(sqlite3 "$fx/fixture.sqlite" "SELECT group_concat(r, ',') || ',' FROM (SELECT CASE WHEN id IN (SELECT id FROM lake_fx) THEN 'too_sparse' ELSE '' END AS r FROM (SELECT id FROM lake_fx UNION ALL SELECT id FROM pool_fx) ORDER BY id)")"
     [ "$told" = "$want" ] || fail "activity's pace bests name too_sparse on other swims than her lake swims (by id: $told, want $want)"

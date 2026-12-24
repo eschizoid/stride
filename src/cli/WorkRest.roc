@@ -816,8 +816,8 @@ WorkRest :: [].{
 	}
 
 	# A stored reading as `activity` shows it. `read` is false when the
-	# session was not read, `reason` then naming why. `share_known` is false
-	# when it was read but its share is not told (`reason` "uncertain_speed"
+	# session was not read, `reason_code` then naming why. `share_known` is false
+	# when it was read but its share is not told (`reason_code` "uncertain_speed"
 	# or "too_coarse"), and its seconds are then 0. `working_pct` is the
 	# working seconds' share of the read seconds, give or take `err_pct`
 	# (`err_s`, the working seconds' error: each working stretch's edges
@@ -828,7 +828,7 @@ WorkRest :: [].{
 	# "power"), else metres a beat, their speed in metres a minute over their
 	# heart rate ("speed"); 0 with `per_beat_known` false when neither pair is
 	# known.
-	View : { read : Bool, basis : Str, reason : Str, share_known : Bool, working_s : I64, resting_s : I64, longest_s : I64, working_pct : F64, err_s : I64, err_pct : F64, longest_err_s : I64, spacing_s : I64, speed_mps : F64, speed_known : Bool, watts : F64, watts_known : Bool, hr : F64, hr_known : Bool, per_beat : F64, per_beat_known : Bool, per_beat_lens : Str }
+	View : { read : Bool, basis : Str, reason_code : Str, share_known : Bool, working_s : I64, resting_s : I64, longest_s : I64, working_pct : F64, err_s : I64, err_pct : F64, longest_err_s : I64, spacing_s : I64, speed_mps : F64, speed_known : Bool, watts : F64, watts_known : Bool, hr : F64, hr_known : Bool, per_beat : F64, per_beat_known : Bool, per_beat_lens : Str }
 
 	Stored : { basis : Str, reason : Str, share_known : Bool, working_s : I64, resting_s : I64, longest_s : I64, err_s : I64, longest_err_s : I64, spacing_s : I64, speed : F64, speed_known : Bool, watts : F64, watts_known : Bool, hr : F64, hr_known : Bool }
 
@@ -844,7 +844,7 @@ WorkRest :: [].{
 		{
 			read: was_read,
 			basis: s.basis,
-			reason: s.reason,
+			reason_code: s.reason,
 			share_known: told,
 			working_s: if (told) s.working_s else 0,
 			resting_s: if (told) s.resting_s else 0,

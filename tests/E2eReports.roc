@@ -900,7 +900,7 @@ E2eReports :: [].{
 		check!("doctor lists every threshold of an easy-only athlete as absent, each with its reason (${rows})", rows == "Ride:power:false:none_hard,Run:pace:false:none_hard")?
 		check!("...each with a sentence and what sets it", strjq!(ectx, ["doctor"], "[.data.thresholds[] | select((.known | not) and (.reason | length) > 0 and (.next | length) > 0)] | length") == "2")?
 		check!("...and the seconds above zone 3 measured as none, against the five minutes needed", strjq!(ectx, ["doctor"], "[.data.thresholds[] | [.max_z4_s, .max_z4_known, .needed_s, .bests, .judged, .hard] | map(tostring) | join(\"/\")] | join(\",\")") == "0/true/300/2/2/0,0/true/300/2/2/0")?
-		check!("...its THRESHOLDS area names none set, with the codes", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .verdict + \":\" + .summary + \":\" + ([.items[].reason_code] | join(\"+\"))") == "attention:0 of 2 set; none yet for cycling, running:none_hard+none_hard")?
+		check!("...its THRESHOLDS area names none set, with the codes", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .state + \":\" + .summary + \":\" + ([.items[].reason_code] | join(\"+\"))") == "check:0 of 2 set; none yet for cycling, running:none_hard+none_hard")?
 		check!("...and its verdict says no threshold is set", Str.contains(strjq!(ectx, ["doctor"], ".data.verdict"), "no threshold is set yet"))?
 		check!("...in a doctor payload with no threshold that conforms to its schema", conforms!("doctor", "doctor"))?
 		shown = stride_human!(ctx.bin, e.home, ["doctor"])

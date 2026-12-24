@@ -615,7 +615,7 @@ RenderFitness :: [].{
 				"${Render.fmt0(z.lo_w)}-${Render.fmt0(z.hi_w)}"
 		power_lines =
 			if p.ftp_known {
-				["power zones:", Render.render_table(["zone", "name", "watts (ftp ${Render.fmt0(p.ftp)})"], List.map(p.zones, |z| [z.z, z.name, range(z)]))]
+				["power zones:", Render.render_table(["zone", "name", "watts (ftp ${Render.fmt0(p.ftp_w)})"], List.map(p.zones, |z| [z.z, z.name, range(z)]))]
 			} else if p.power_reason_code == "no_sessions" {
 				["power zones: none — they come from a cycling FTP, and no cycling session falls in the last 60 days"]
 			} else {
@@ -841,7 +841,7 @@ RenderFitness :: [].{
 				# the share is named when the "dominant" family is close to a coin
 				# flip, because 52% and 95% published identically
 				share = if (b.ftp_known and b.ftp_family_pct < 65.I64) " ${I64.to_str(b.ftp_family_pct)}%" else ""
-				ftp = if (b.ftp_known) "${b.ftp_family}${share} ${ftp_path(b.ftp_start, b.ftp_end, b.ftp_lo, b.ftp_hi)}" else "-"
+				ftp = if (b.ftp_known) "${b.ftp_family}${share} ${ftp_path(b.ftp_start_w, b.ftp_end_w, b.ftp_lo_w, b.ftp_hi_w)}" else "-"
 				# the * marks the WEEK COUNT, not the end date -- glued to the date
 				# it read as "approximately 08-16", not "this block is still open"
 				# (issue-claims: quoting -- that phrase is rendered output, not an issue state)
@@ -875,7 +875,7 @@ RenderFitness :: [].{
 					if (m.partial) "${m.month}*" else m.month,
 					Render.fmt0(m.load),
 					I64.to_str(m.sessions),
-					if (m.ftp_known) "${m.ftp_family}${mshare} ${ftp_path(m.ftp_start, m.ftp_end, m.ftp_lo, m.ftp_hi)}" else "-",
+					if (m.ftp_known) "${m.ftp_family}${mshare} ${ftp_path(m.ftp_start_w, m.ftp_end_w, m.ftp_lo_w, m.ftp_hi_w)}" else "-",
 				]
 			},
 		)
@@ -1602,7 +1602,7 @@ expect {
 # she has no FTP and what sets one
 expect {
 	p = {
-		ftp: 0.0,
+		ftp_w: 0.0,
 		ftp_known: Bool.False,
 		zones: [],
 		power_reason_code: "no_sessions",

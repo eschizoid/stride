@@ -1649,11 +1649,11 @@ Report :: [].{
 		# every row carries where the series started (ADR 0029), so a row whose
 		# fitness and fatigue hold a seed says so; the screen labels it under the
 		# table while the window reaches the seeded weeks
-		payload : List({ day : Str, sessions : I64, unscored_sessions : I64, imputed_sessions : I64, imputed_load : F64, load : F64, ctl : F64, atl : F64, tsb : F64, fitness_start : Str, families : List({ family : Str, load : F64, ctl : F64, atl : F64 }), earlier_sports : Fitness.Earlier })
+		payload : List({ day : Str, sessions : I64, unscored_sessions : I64, imputed_sessions : I64, imputed_load : F64, load : F64, ctl : F64, atl : F64, tsb : F64, fitness_start_code : Str, families : List({ family : Str, load : F64, ctl : F64, atl : F64 }), earlier_sports : Fitness.Earlier })
 		payload = List.map2(
 			ordered,
 			Render.reverse_list(days_known),
-			|r, d| { day: r.day, sessions: (count_of(r.day)).n, unscored_sessions: (count_of(r.day)).u, imputed_sessions: (count_of(r.day)).i, imputed_load: (count_of(r.day)).it, load: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, fitness_start: start.start, families: (split_of(d)).families, earlier_sports: (split_of(d)).earlier },
+			|r, d| { day: r.day, sessions: (count_of(r.day)).n, unscored_sessions: (count_of(r.day)).u, imputed_sessions: (count_of(r.day)).i, imputed_load: (count_of(r.day)).it, load: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, fitness_start_code: start.start, families: (split_of(d)).families, earlier_sports: (split_of(d)).earlier },
 		)
 		note = RenderFitness.seeded_note_on(start, lo)
 		estimated_sports = imputed_sports!(path, Dates.days_to_date_str(lo), Dates.days_to_date_str(hi + 1))?

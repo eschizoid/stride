@@ -99,7 +99,7 @@ Import :: [].{
 	# a valid workout after an empty or unreadable one for the same activity
 	# still lands.
 	StrengthImported : { activity_id : I64, rows : I64, sets : I64, dropped : List(StravaLog.Dropped), zeroed : List(StravaLog.Zeroed) }
-	StrengthSkipped : { activity_id : Str, reason : Str, dropped : List(StravaLog.Dropped) }
+	StrengthSkipped : { activity_id : Str, reason_code : Str, dropped : List(StravaLog.Dropped) }
 	StrengthImportOutcome : { imported : List(StrengthImported), skipped : List(StrengthSkipped) }
 
 	import_strength_log! : Str => Try({}, _)
@@ -139,7 +139,7 @@ Import :: [].{
 			[] => Ok(acc)
 			[piece, .. as rest] => {
 				raw_id = StravaLog.activity_id_of(piece)
-				skip = |reason, dropped| { ..acc, skipped: List.append(acc.skipped, { activity_id: raw_id, reason, dropped }) }
+				skip = |reason_code, dropped| { ..acc, skipped: List.append(acc.skipped, { activity_id: raw_id, reason_code, dropped }) }
 				next =
 					match StravaLog.decode_workout(piece) {
 						Err(_) => skip("undecodable_workout", [])
@@ -159,7 +159,7 @@ Import :: [].{
 											bindings: [{ name: ":id", value: Integer(aid) }],
 											rows: Sql.str("fam"),
 										})?
-										skip_placed = |reason, dropped| { ..placed, skipped: List.append(placed.skipped, { activity_id: raw_id, reason, dropped }) }
+										skip_placed = |reason_code, dropped| { ..placed, skipped: List.append(placed.skipped, { activity_id: raw_id, reason_code, dropped }) }
 										match fams {
 											[] => skip_placed("unknown_activity", [])
 											[fam, ..] =>
@@ -200,7 +200,7 @@ Import :: [].{
 			ds,
 			|d| {
 				name = if (d.exercise == "") "no exercise name" else d.exercise
-				"  left out set ${d.set.to_str()} (${name}): ${d.reason}"
+				"  left out set ${d.set.to_str()} (${name}): ${d.reason_code}"
 			},
 		)
 		# consecutive zeroed sets of one exercise at one recorded weight read as
@@ -223,7 +223,7 @@ Import :: [].{
 				o.skipped,
 				|s| {
 					id = if (s.activity_id == "") "(no activity_id)" else s.activity_id
-					List.concat(["skipped ${id}: ${s.reason}"], dropped_lines(s.dropped))
+					List.concat(["skipped ${id}: ${s.reason_code}"], dropped_lines(s.dropped))
 				},
 			),
 		)

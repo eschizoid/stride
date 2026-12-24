@@ -158,7 +158,7 @@
         "span1200_s",
         "spacing_s",
         "between_samples",
-        "reason"
+        "reason_code"
       ],
       "properties": {
         "s300": {
@@ -193,7 +193,7 @@
           "description": "true when the bests are read between a sparse recording's samples",
           "type": "boolean"
         },
-        "reason": {
+        "reason_code": {
           "description": "`too_sparse` when the recording's median sample interval is longer than the 30 s a recording bridges, so it holds no best (never for a swim, whose stream steps by a length); \"\" otherwise",
           "type": "string",
           "enum": [
@@ -599,7 +599,7 @@
       "required": [
         "read",
         "basis",
-        "reason",
+        "reason_code",
         "working_s",
         "resting_s",
         "longest_s",
@@ -621,7 +621,7 @@
       ],
       "properties": {
         "read": {
-          "description": "true when the session was read; false, with every number 0 and every flag false, when it was not, `reason` saying why",
+          "description": "true when the session was read; false, with every number 0 and every flag false, when it was not, `reason_code` saying why",
           "type": "boolean"
         },
         "basis": {
@@ -640,7 +640,7 @@
             ""
           ]
         },
-        "reason": {
+        "reason_code": {
           "description": "why the session was not read: `not_read` (a sport the reader does not read), `no_streams` (no stream stored), `no_signal` (no stream of the signal its sport is read by), `too_sparse` (its median sample interval is longer than the longest gap it may bridge); or, with read true, why its share is not told: `uncertain_speed` (a run read by speed alone at one pace between 1.7 and 2.3 m/s, where walking and jogging overlap; its speed and heart rate are its seconds on the move), `too_coarse` (more than half the working stretches no longer than the error on their two edges); \"\" when the share is told",
           "type": "string",
           "enum": [

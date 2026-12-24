@@ -614,7 +614,7 @@
         "additionalKeys": false,
         "required": [
           "area",
-          "verdict",
+          "state",
           "summary",
           "items"
         ],
@@ -630,11 +630,11 @@
               "EASY WORK"
             ]
           },
-          "verdict": {
+          "state": {
             "type": "string",
             "enum": [
               "sound",
-              "attention",
+              "check",
               "problem"
             ]
           },

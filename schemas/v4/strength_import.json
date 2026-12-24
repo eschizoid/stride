@@ -39,7 +39,7 @@
               "required": [
                 "set",
                 "exercise",
-                "reason"
+                "reason_code"
               ],
               "properties": {
                 "set": {
@@ -50,7 +50,7 @@
                   "type": "string",
                   "description": "the set's exercise name, \"\" when it had none"
                 },
-                "reason": {
+                "reason_code": {
                   "type": "string",
                   "enum": [
                     "bad_duration",
@@ -102,14 +102,14 @@
         "additionalKeys": false,
         "required": [
           "activity_id",
-          "reason",
+          "reason_code",
           "dropped"
         ],
         "properties": {
           "activity_id": {
             "type": "string"
           },
-          "reason": {
+          "reason_code": {
             "type": "string",
             "enum": [
               "bad_activity_id",
@@ -131,7 +131,7 @@
               "required": [
                 "set",
                 "exercise",
-                "reason"
+                "reason_code"
               ],
               "properties": {
                 "set": {
@@ -140,7 +140,7 @@
                 "exercise": {
                   "type": "string"
                 },
-                "reason": {
+                "reason_code": {
                   "type": "string",
                   "enum": [
                     "bad_duration",

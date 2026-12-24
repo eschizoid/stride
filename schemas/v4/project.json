@@ -69,7 +69,7 @@
         "required": [
           "date",
           "target_literal",
-          "reason"
+          "reason_code"
         ],
         "properties": {
           "date": {
@@ -79,7 +79,7 @@
             "type": "string",
             "description": "The session's target in canonical form; empty when it has none."
           },
-          "reason": {
+          "reason_code": {
             "type": "string",
             "enum": [
               "no_target",

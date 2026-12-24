@@ -40,16 +40,16 @@ Health :: [].{
 	# doctor did not give, an area its answer lacks among them, is not
 	# reported, in the faint ink
 	verdict_word : Str -> Str
-	verdict_word = |v| if (v == "sound") "sound" else if (v == "attention") "worth checking" else if (v == "problem") "needs fixing" else not_reported
+	verdict_word = |v| if (v == "sound") "sound" else if (v == "check") "worth checking" else if (v == "problem") "needs fixing" else not_reported
 
 	verdict_c : Str -> Color.Rgba
-	verdict_c = |v| if (v == "sound") Theme.tsb_c else if (v == "attention") Theme.gold_c else if (v == "problem") Theme.alarm_c else Theme.ink_faint
+	verdict_c = |v| if (v == "sound") Theme.tsb_c else if (v == "check") Theme.gold_c else if (v == "problem") Theme.alarm_c else Theme.ink_faint
 
 	not_reported : Str
 	not_reported = "not reported"
 
 	area_of : Db.Doctor, Str -> Db.HealthArea
-	area_of = |d, name| (List.first(List.keep_if(d.areas, |a| a.area == name))) ?? { area: name, verdict: not_reported, summary: "doctor did not report this area", items: [] }
+	area_of = |d, name| (List.first(List.keep_if(d.areas, |a| a.area == name))) ?? { area: name, state: not_reported, summary: "doctor did not report this area", items: [] }
 
 	# ── geometry ───────────────────────────────────────────────────────────
 	gap : F32
@@ -138,11 +138,11 @@ Health :: [].{
 		lines = List.concat(
 			[
 				{ text: a.area, size: label_size, face: Data, color: Theme.ink_muted, x: pad + 14.0, y: pad },
-				{ text: verdict_word(a.verdict), size: title_size, face: Prose, color: Theme.ink, x: pad, y: pad + 18.0 },
+				{ text: verdict_word(a.state), size: title_size, face: Prose, color: Theme.ink, x: pad, y: pad + 18.0 },
 			],
 			List.map_with_index(body, |t, i| { text: t, size: label_size, face: Data, color: Theme.ink_muted, x: pad, y: pad + 42.0 + U64.to_f32(i) * 14.0 }),
 		)
-		{ lines, dots: [{ x: pad + 4.0, y: pad + 6.0, color: verdict_c(a.verdict) }], h: pad + 42.0 + U64.to_f32(List.len(body)) * 14.0 + pad }
+		{ lines, dots: [{ x: pad + 4.0, y: pad + 6.0, color: verdict_c(a.state) }], h: pad + 42.0 + U64.to_f32(List.len(body)) * 14.0 + pad }
 	}
 
 	# a narrow window's area tile, a row: the dot, the area's name and
@@ -157,11 +157,11 @@ Health :: [].{
 		lines = List.concat(
 			[
 				{ text: a.area, size: label_size, face: Data, color: Theme.ink_muted, x: 14.0, y: 0.0 },
-				{ text: verdict_word(a.verdict), size: label_size, face: Data, color: verdict_c(a.verdict), x: 14.0, y: 15.0 },
+				{ text: verdict_word(a.state), size: label_size, face: Data, color: verdict_c(a.state), x: 14.0, y: 15.0 },
 			],
 			List.map_with_index(body, |t, i| { text: t, size: label_size, face: Data, color: Theme.ink, x: row_label_w, y: U64.to_f32(i) * 14.0 }),
 		)
-		{ lines, dots: [{ x: 4.0, y: 6.0, color: verdict_c(a.verdict) }], h: F32.max(28.0, U64.to_f32(List.len(body)) * 14.0) }
+		{ lines, dots: [{ x: 4.0, y: 6.0, color: verdict_c(a.state) }], h: F32.max(28.0, U64.to_f32(List.len(body)) * 14.0) }
 	}
 
 	# the five tiles with their boxes, side by side; a narrow window has
@@ -318,7 +318,7 @@ Health :: [].{
 		zone = {
 			label: "ZONE CHECK",
 			value: if (z.known) "zone 4 starts at ${z.z4_start.to_str()} bpm" else "no heart-rate zones set",
-			color: if (zones.verdict == "sound") Theme.ink else verdict_c(zones.verdict),
+			color: if (zones.state == "sound") Theme.ink else verdict_c(zones.state),
 			sub: check.evidence,
 			next: check.next,
 		}
@@ -620,7 +620,7 @@ Health :: [].{
 expect {
 	d = { verdict: "", areas: [], markers: { efficiency: { known: Bool.False, name: "", lens: "", delta_pct: 0.0 }, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.False, z4_start: 0 }, work_share: Db.no_work_share }, told: [] }
 	a = Health.area_of(d, "SYNC")
-	a.verdict == "not reported" and Health.verdict_word(a.verdict) == "not reported" and Health.verdict_c(a.verdict) == Theme.ink_faint
+	a.state == "not reported" and Health.verdict_word(a.state) == "not reported" and Health.verdict_c(a.state) == Theme.ink_faint
 }
 
 # a durability marker doctor could not measure gives doctor's reason, the
@@ -633,5 +633,5 @@ expect {
 	item = { label: "durability", value: "", evidence: "no steady session held its output", next: "", reason_code: "" }
 	sub(base) == "doctor gave no reason"
 		and sub({ ..base, markers: { ..base.markers, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "no session held steady output" } } }) == "no session held steady output"
-		and sub({ ..base, areas: [{ area: "EASY WORK", verdict: "sound", summary: "", items: [item] }] }) == "no steady session held its output"
+		and sub({ ..base, areas: [{ area: "EASY WORK", state: "sound", summary: "", items: [item] }] }) == "no steady session held its output"
 }

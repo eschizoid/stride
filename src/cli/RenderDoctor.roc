@@ -9,18 +9,17 @@ import core.Sports
 RenderDoctor :: [].{
 
 	# ── doctor's areas ──────────────────────────────────────────────────
-	# One line per area (its name, its verdict, what it found), each item under
+	# One line per area (its name, its state, what it found), each item under
 	# it with its value and evidence and, when something sets or fixes it, an
 	# arrow to that; then the one sentence over every area.
 	doctor_head : Str, List(Health.Area), Str -> List(Str)
 	doctor_head = |date, areas, verdict| {
-		word = |v| if (v == "attention") "check" else v
 		cols = item_columns(List.join(List.map(areas, |a| a.items)))
 		area_lines = List.map(
 			areas,
 			|a|
 				List.concat(
-					[Str.trim_end("${Render.pad_right(a.area, 12)}${Render.pad_right(word(a.verdict), 9)}${a.summary}")],
+					[Str.trim_end("${Render.pad_right(a.area, 12)}${Render.pad_right(a.state, 9)}${a.summary}")],
 					List.join(List.map(a.items, |i| item_lines(cols, i))),
 				),
 		)
@@ -300,9 +299,9 @@ expect RenderDoctor.coverage_lines({ total: { sessions: 0, moving_time: 0, high:
 expect {
 	it = |label, value, evidence, next| { label, value, evidence, next, reason_code: "" }
 	areas = [
-		{ area: "DATA", verdict: "attention", summary: "833 activities, 1 thing to check", items: [it("lifting", "3 without sets", "recent strength sessions with no sets", "paste the share summary")] },
-		{ area: "SCORING", verdict: "attention", summary: "82 of 194 sessions scored (118.0 of 301.2 h), mostly on heart rate", items: [it("unscored", "112 sessions, 183.2 h", "walking, strength, hiking and sail with no signal", "a rating scores one"), it("unscored swims", "29 swims, 29.0 h", "pace with no threshold pace", ""), it("estimated", "5 sessions, 7.2 h", "cycling and workout at your median", "a rating"), it("ratings", "52 unrated", "26 scored on heart rate alone", "")] },
-		{ area: "ZONES", verdict: "sound", summary: "set by hand", items: [it("zone check", "194 bpm", "your highest recorded is 194 bpm", "")] },
+		{ area: "DATA", state: "check", summary: "833 activities, 1 thing to check", items: [it("lifting", "3 without sets", "recent strength sessions with no sets", "paste the share summary")] },
+		{ area: "SCORING", state: "check", summary: "82 of 194 sessions scored (118.0 of 301.2 h), mostly on heart rate", items: [it("unscored", "112 sessions, 183.2 h", "walking, strength, hiking and sail with no signal", "a rating scores one"), it("unscored swims", "29 swims, 29.0 h", "pace with no threshold pace", ""), it("estimated", "5 sessions, 7.2 h", "cycling and workout at your median", "a rating"), it("ratings", "52 unrated", "26 scored on heart rate alone", "")] },
+		{ area: "ZONES", state: "sound", summary: "set by hand", items: [it("zone check", "194 bpm", "your highest recorded is 194 bpm", "")] },
 	]
 	items = List.join(List.map(areas, |a| a.items))
 	lines = RenderDoctor.doctor_head("2026-12-19", areas, "usable")

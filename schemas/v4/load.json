@@ -14,7 +14,7 @@
       "earlier_sports",
       "sessions",
       "unscored_sessions",
-      "fitness_start",
+      "fitness_start_code",
       "imputed_sessions",
       "imputed_load"
     ],
@@ -94,7 +94,7 @@
         "type": "integer",
         "description": "The day's sessions that carry no load (no metrics row, or load_model none); load sums the others, so a day whose sessions are all unscored has load 0 and unscored_sessions above 0."
       },
-      "fitness_start": {
+      "fitness_start_code": {
         "type": "string",
         "enum": [
           "seeded",

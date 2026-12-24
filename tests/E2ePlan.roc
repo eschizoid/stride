@@ -865,12 +865,12 @@ E2ePlan :: [].{
 		check!("analyze scores the test ride against its own test", Str.trim(sql!(ctx.db, "SELECT CAST(ftp_used AS INTEGER) FROM activity_metrics WHERE activity_id = 9901;")) == "375")?
 		check!("summary's FTP is the test's, and says so", strjq!(ctx, ["summary"], ".data.ftp | [(.estimated_ftp_w | round), .source, .test_known, .test_kind, .test_date] | map(tostring) | join(\",\")") == "375,test,true,ramp,${ctx.d1}")?
 		check!("...while the derivation it beat stays visible beside it", sfloat(strjq!(ctx, ["summary"], ".data.ftp.derived_ftp_w")) < 375.0)?
-		check!("the power zones read the test's FTP", strjq!(ctx, ["zones"], ".data | [.ftp, .source, .test_kind] | map(tostring) | join(\",\")") == "375,test,ramp")?
+		check!("the power zones read the test's FTP", strjq!(ctx, ["zones"], ".data | [.ftp_w, .source, .test_kind] | map(tostring) | join(\",\")") == "375,test,ramp")?
 		check!("the ride power curve carries the test in force", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.test_known, (.test_value | round), .test_kind] | map(tostring) | join(\",\")") == "true,375,ramp")?
 		check!("...and a curve over no named sport carries none", strjq!(ctx, ["power-curve"], ".data.test_known") == "false")?
 		# the curve carries the family's FTP today and what set it, the very
 		# number and source `zones` reports, which the window prints
-		check!("the ride power curve's FTP and its source are the zones' own", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == strjq!(ctx, ["zones"], ".data | [.ftp, .source] | map(tostring) | join(\",\")"))?
+		check!("the ride power curve's FTP and its source are the zones' own", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == strjq!(ctx, ["zones"], ".data | [.ftp_w, .source] | map(tostring) | join(\",\")"))?
 		check!("the human summary names the test", Str.contains(stride_human!(ctx.bin, ctx.home, ["summary"]), "from your ramp test on ${ctx.d1}"))?
 		tr = run_to_file!(ctx, "test remove 9901")
 		check!("test remove unmarks the session", jq_file!(tr, "[.data.activity_id, .data.removed] | map(tostring) | join(\",\")") == "9901,true")?
@@ -935,7 +935,7 @@ E2ePlan :: [].{
 		_ = sql!(dctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (71,'hard ride','Ride','${ctx.d1}T07:00:00Z',3600,30000); INSERT INTO activity_metrics (activity_id,tss,ftp_used,ftp_source_used,best_20min_w,best_20min_z4_s,metrics_rev,load_model) VALUES (71,60.0,238.0,'self_reported',200.0,600,1,'power_stream');")
 		told_codes! = |c| strjq!(c, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .items[] | select(.label == \"told cycling effort\") | .reason_code] | join(\",\")")
 		check!("doctor says a told FTP a ride the heart rate calls hard sits well under is set too high", told_codes!(dctx) == "told_above_effort")?
-		check!("...and marks THRESHOLDS for attention", strjq!(dctx, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .verdict] | join(\",\")") == "attention")?
+		check!("...and marks THRESHOLDS for attention", strjq!(dctx, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .state] | join(\",\")") == "check")?
 		_ = sql!(dctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (72,'tested ride','Ride','${ctx.d1}T18:00:00Z',3600,30000); INSERT INTO activity_metrics (activity_id,tss,ftp_used,ftp_source_used,best_20min_w,best_20min_z4_s,metrics_rev,load_model) VALUES (72,70.0,214.0,'derived',225.0,600,1,'power_stream');")
 		check!("once a measured FTP replaces it, doctor names the replacement and the sessions the told one scored", told_codes!(dctx) == "told_retired" and Str.contains(strjq!(dctx, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .items[] | select(.reason_code == \"told_retired\") | .evidence] | join(\"\")"), "replaced on ${ctx.d1} by a measured one of 214 W, 9.9% lower; the 1 session before it"))?
 		_ = sh!("rm -rf '${dhome}'")
@@ -1099,7 +1099,7 @@ E2ePlan :: [].{
 		r2 = Str.trim(strjq!(ctx, ["week", "add", d3, "threshold", "tempo", "r", "1x1:00:00@2:55/km"], ".data.id"))
 		r3 = Str.trim(strjq!(ctx, ["week", "add", d4, "strength", "lift", "r", "1x45:00@RPE6"], ".data.id"))
 		r4 = Str.trim(strjq!(ctx, ["week", "add", five, "endurance", "untargeted", "r"], ".data.id"))
-		check!("the recorded plan prices every targeted kind and names the untargeted day", strjq!(ctx, ["project", ten], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.date + \":\" + .reason) | join(\";\"))] | map(tostring) | join(\",\")") == "4,3,${five}:no_target")?
+		check!("the recorded plan prices every targeted kind and names the untargeted day", strjq!(ctx, ["project", ten], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.date + \":\" + .reason_code) | join(\";\"))] | map(tostring) | join(\",\")") == "4,3,${five}:no_target")?
 		kid = Str.trim(strjq!(ctx, ["event", "add", ten, "Kinds Probe"], ".data.id"))
 		check!("...and events counts the same coverage", strjq!(ctx, ["events"], "[.data.events[] | select(.id == ${kid})][0] | [.planned_in_window, .sessions_projected] | map(tostring) | join(\",\")") == "4,3")?
 		check!("the project payload conforms to its schema with every kind priced", validate_schema!(ctx, "project ${ten}", "project") == "")?

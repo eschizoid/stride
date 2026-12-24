@@ -199,7 +199,7 @@ E2eSync :: [].{
 		# each session is read as working and resting stretches by its sport's
 		# signal: the power ride by its watts, all of it pedalling; the row has
 		# no stream stored, so it is not read and says so
-		work_of! = |id| Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' activity ${id} 2>/dev/null | jq -r '.data.work | [.read, .basis, .reason, .working_s, .resting_s, .longest_s, .watts_known, .per_beat_lens] | map(tostring) | join(\",\")'"))
+		work_of! = |id| Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' activity ${id} 2>/dev/null | jq -r '.data.work | [.read, .basis, .reason_code, .working_s, .resting_s, .longest_s, .watts_known, .per_beat_lens] | map(tostring) | join(\",\")'"))
 		work501 = work_of!("501")
 		check!("`activity` reads a power ride's work by its watts (${work501})", work501 == "true,power,,3599,0,3599,true,power")?
 		work502 = work_of!("502")

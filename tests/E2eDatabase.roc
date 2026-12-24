@@ -267,7 +267,7 @@ E2eDatabase :: [].{
 		# every other surface that shows the seeded numbers labels them: `load`'s
 		# rows and screen, `analyze`'s payload and screen, `doctor`'s payload and
 		# details
-		mid_load = strjq!(mid_ctx, ["load", "7"], "[.data[].fitness_start] | unique | join(\",\")")
+		mid_load = strjq!(mid_ctx, ["load", "7"], "[.data[].fitness_start_code] | unique | join(\",\")")
 		mid_load_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' load 50 2>&1"))
 		check!("...and load labels every seeded row and names the seed under its table (${mid_load})", mid_load == "seeded" and Str.contains(mid_load_text, "fitness and fatigue start at 50.0 on "))?
 		mid_an = strjq!(mid_ctx, ["analyze"], "[.data.fitness_start.start, (.data.fitness_start.seed * 10 | round)] | map(tostring) | join(\"/\")")

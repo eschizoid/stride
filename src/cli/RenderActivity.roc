@@ -133,7 +133,7 @@ RenderActivity :: [].{
 		as_pace = |v| "${Units.sport_pace(units, sport, v)}${(Units.pace_basis(units, sport)).label}"
 		rungs = List.keep_if([("5min", b.s300, b.span300_s, 300), ("10min", b.s600, b.span600_s, 600), ("20min", b.s1200, b.span1200_s, 1200)], |(_, v, _, _)| v > 0.0)
 		spans = Str.join_with(List.map(rungs, |(_, _, s, _)| Render.mmss(s)), ", ")
-		if b.reason == "too_sparse" {
+		if b.reason_code == "too_sparse" {
 			"no best: samples ${b.spacing_s.to_str()} s apart, past the ${Metrics.max_sample_gap_s.to_str()} s a best bridges"
 		} else if List.is_empty(rungs) {
 			""
@@ -169,13 +169,13 @@ RenderActivity :: [].{
 			err = if (w.err_pct >= 0.5) " ± ${Render.fmt0(w.err_pct)}" else ""
 			longest_err = if (w.longest_err_s > 0) " ± ${Render.mmss(w.longest_err_s)}" else ""
 			"${Render.fmt0(w.working_pct)}%${err} ${verb} (${Render.hms(w.working_s)} of ${Render.hms(w.working_s + w.resting_s)}) · longest continuous ${Render.hms(w.longest_s)}${longest_err}${pace}${watts}${beat}"
-		} else if w.reason == "uncertain_speed" {
+		} else if w.reason_code == "uncertain_speed" {
 			"share not told: one pace between walking and jogging, which speed alone cannot place${pace}${beat}"
-		} else if w.reason == "too_coarse" {
+		} else if w.reason_code == "too_coarse" {
 			"share not told: samples ${w.spacing_s.to_str()} s apart, too far apart for stretches this short"
-		} else if w.reason == "too_sparse" {
+		} else if w.reason_code == "too_sparse" {
 			"not read: most samples lie further apart than the longest gap stride bridges"
-		} else if w.reason == "no_signal" {
+		} else if w.reason_code == "no_signal" {
 			signals = if (ride) "power or cadence stream" else if (fam == "Rowing") "stroke-rate stream, nor a distance stream from an erg's monitor (a total distance alone places no stroke)" else if (fam == "Swim") "laps marking a rest, nor a distance stream" else if (fam == "Walk") "distance stream" else "cadence or distance stream"
 			"not read: no ${signals}"
 		} else {
@@ -1342,15 +1342,15 @@ expect List.map(["power_stream", "rtss", "erg_pace", "hr_zones", "session_rpe", 
 # working time of the read time, its longest run, its running pace and
 # metres a heartbeat; a share not told says why.
 expect {
-	w = { read: Bool.True, basis: "cadence", reason: "", share_known: Bool.True, working_s: 480, resting_s: 1320, longest_s: 60, working_pct: 26.7, err_s: 160, err_pct: 8.9, longest_err_s: 38, spacing_s: 20, speed_mps: 2.3, speed_known: Bool.True, watts: 0.0, watts_known: Bool.False, hr: 138.0, hr_known: Bool.True, per_beat: 1.0, per_beat_known: Bool.True, per_beat_lens: "speed" }
+	w = { read: Bool.True, basis: "cadence", reason_code: "", share_known: Bool.True, working_s: 480, resting_s: 1320, longest_s: 60, working_pct: 26.7, err_s: 160, err_pct: 8.9, longest_err_s: 38, spacing_s: 20, speed_mps: 2.3, speed_known: Bool.True, watts: 0.0, watts_known: Bool.False, hr: 138.0, hr_known: Bool.True, per_beat: 1.0, per_beat_known: Bool.True, per_beat_lens: "speed" }
 	RenderActivity.work_line(Metric, "Run", w) == "27% ± 9 running (8:00 of 30:00) · longest continuous 1:00 ± 0:38 · pace 7:15/km · 1.00 m a heartbeat"
 		and RenderActivity.work_line(Metric, "Ride", { ..w, basis: "power", err_pct: 0.2, longest_err_s: 0, speed_known: Bool.False, watts: 84.0, watts_known: Bool.True, per_beat: 0.68, per_beat_lens: "power" }) == "27% pedalling (8:00 of 30:00) · longest continuous 1:00 · 84 W · 0.68 W a heartbeat"
-		and RenderActivity.work_line(Metric, "Run", { ..w, basis: "speed", reason: "uncertain_speed", share_known: Bool.False }) == "share not told: one pace between walking and jogging, which speed alone cannot place · pace 7:15/km · 1.00 m a heartbeat"
-		and RenderActivity.work_line(Metric, "Run", { ..w, reason: "too_coarse", share_known: Bool.False }) == "share not told: samples 20 s apart, too far apart for stretches this short"
-		and RenderActivity.work_line(Metric, "Run", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "no_signal" }) == "not read: no cadence or distance stream"
-		and RenderActivity.work_line(Metric, "WeightTraining", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "not_read" }) == ""
+		and RenderActivity.work_line(Metric, "Run", { ..w, basis: "speed", reason_code: "uncertain_speed", share_known: Bool.False }) == "share not told: one pace between walking and jogging, which speed alone cannot place · pace 7:15/km · 1.00 m a heartbeat"
+		and RenderActivity.work_line(Metric, "Run", { ..w, reason_code: "too_coarse", share_known: Bool.False }) == "share not told: samples 20 s apart, too far apart for stretches this short"
+		and RenderActivity.work_line(Metric, "Run", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason_code: "no_signal" }) == "not read: no cadence or distance stream"
+		and RenderActivity.work_line(Metric, "WeightTraining", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason_code: "not_read" }) == ""
 		and RenderActivity.work_line(Metric, "Hike", { ..w, basis: "moving", working_pct: 96.4, working_s: 5205, resting_s: 195, err_pct: 0.0, longest_s: 2410, longest_err_s: 0, speed_mps: 1.1, per_beat_known: Bool.False }) == "96% hiking (1:26:45 of 1:30:00) · longest continuous 40:10 · pace 15:09/km"
-		and RenderActivity.work_line(Metric, "Walk", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason: "no_signal" }) == "not read: no distance stream"
+		and RenderActivity.work_line(Metric, "Walk", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason_code: "no_signal" }) == "not read: no distance stream"
 		and !(Metrics.has_coaching_language(RenderActivity.work_line(Metric, "Run", w)))
 }
 

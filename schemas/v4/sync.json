@@ -138,7 +138,7 @@
       "required": [
         "attempted",
         "ok",
-        "reason",
+        "reason_code",
         "days",
         "error"
       ],
@@ -151,7 +151,7 @@
           "type": "boolean",
           "description": "Whether the request succeeded and its forecast was stored; false when none was attempted."
         },
-        "reason": {
+        "reason_code": {
           "type": "string",
           "enum": [
             "fresh",

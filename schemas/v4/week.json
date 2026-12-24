@@ -8,7 +8,7 @@
       "activity_id",
       "completed_activity_id",
       "created_at",
-      "day",
+      "weekday",
       "detail",
       "done_date",
       "id",
@@ -34,8 +34,9 @@
       "created_at": {
         "type": "string"
       },
-      "day": {
-        "type": "string"
+      "weekday": {
+        "type": "string",
+        "description": "The weekday of target_date in three letters, Mon to Sun; empty when the date cannot be read."
       },
       "detail": {
         "type": "string"

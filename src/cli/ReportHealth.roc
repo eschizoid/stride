@@ -1664,7 +1664,7 @@ ReportHealth :: [].{
 		} else {
 			Output.out!(
 				{
-					ftp,
+					ftp_w: ftp,
 					ftp_known,
 					source,
 					test_kind: test.kind,

@@ -174,7 +174,7 @@ Plan :: [].{
 				id: p.id,
 				created_at: p.created_at,
 				target_date: p.target_date,
-				day: dow(p.target_date),
+				weekday: dow(p.target_date),
 				session_type: p.session_type,
 				detail: p.detail,
 				rationale: p.rationale,
@@ -271,7 +271,7 @@ Plan :: [].{
 		})?
 		# `day_key` answers 0 for a date it cannot parse, and 0 is a real day number, so
 		# without a guard an unreadable unplanned activity would sort to the epoch and
-		# list FIRST, above the week, carrying `day: ""`, at exit 0. The guard runs here
+		# list FIRST, above the week, carrying `weekday: ""`, at exit 0. The guard runs here
 		# because this is the one place the activity id is still in hand, and a refusal
 		# must name the row it refuses. Planned sessions need no guard: `week add`
 		# rejects a non-canonical target_date on the write path.
@@ -295,7 +295,7 @@ Plan :: [].{
 					id: 0.I64,
 					created_at: "",
 					target_date: u.adate,
-					day: dow(u.adate),
+					weekday: dow(u.adate),
 					session_type: Str.with_ascii_lowercased(u.sport),
 					detail: Str.trim_end("${u.aname} — ${Render.mins(u.mt)}${load_part}"),
 					rationale: "",
@@ -372,7 +372,7 @@ Plan :: [].{
 		# so it reads `-` like every other unavailable value.
 		plan_headers = ["day", "date", "type", "status", "detail", "id", "activity"]
 		plan_cells = |p| [
-			p.day,
+			p.weekday,
 			p.target_date,
 			p.session_type,
 			p.status_shown,

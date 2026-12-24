@@ -3,7 +3,7 @@
   "description": "Payload of `stride zones`: the heart-rate zones in force and the power zones from the cycling FTP. With no cycling FTP `ftp_known` is false, `ftp` is 0, `zones` is empty and `power_reason_code` and `power_reason` carry the reason code and sentence `doctor`'s threshold rows carry for the ride family, with what sets one. Only with no FTP and either no heart-rate zones or no activity on record does the command refuse: `no_power_data` when the rides in the derivation's 60 days carry no power from a meter (or there are none), `no_threshold` when they do and the derivation found none.",
   "type": "object",
   "required": [
-    "ftp",
+    "ftp_w",
     "source",
     "test_kind",
     "test_date",
@@ -15,7 +15,7 @@
   ],
   "additionalKeys": false,
   "properties": {
-    "ftp": {
+    "ftp_w": {
       "type": "number"
     },
     "source": {
