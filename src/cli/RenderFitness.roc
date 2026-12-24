@@ -742,7 +742,7 @@ RenderFitness :: [].{
 					# Load.last_days): a rolling week is not the calendar week the
 					# window's ramp card reads. The 7-day change is the difference of
 					# today's printed fitness and the printed fitness 7 days ago (core
-					# Load.change_tenths), so it reads as `compare week`'s fitness row
+					# Load.change_tenths), so it reads as `compare 7d`'s fitness row
 					# does. The 28-day figure is an average of four weekly changes,
 					# rounded to a tenth, the figure the weekly_ramp view's ramp_4wk
 					# gives the window for each week; past core Load.fast_build_limit
