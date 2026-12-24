@@ -88,14 +88,9 @@ Map :: [].{
 		match place_row(model) {
 			Ok(r) => {
 				Marks.draw!(frame, Segmented.shapes(r.control, model.mouse_x, model.mouse_y))
-				match r.more {
-					Ok(b) => {
-						Marks.draw!(frame, Segmented.shapes(b.control, model.mouse_x, model.mouse_y))
-						match List.find_first(model.icons, |i| i.name == NavIcons.chevron_file) {
-							Ok(i) => Marks.icon!(frame, i.tex, chevron_box(b, Scene.measure_of(model)), more_ink(b, Bool.True))
-							Err(_) => {}
-						}
-					}
+				Marks.draw!(frame, Segmented.shapes(r.more.control, model.mouse_x, model.mouse_y))
+				match List.find_first(model.icons, |i| i.name == NavIcons.chevron_file) {
+					Ok(i) => Marks.icon!(frame, i.tex, chevron_box(r.more, Scene.measure_of(model)), more_ink(r.more, Bool.True))
 					Err(_) => {}
 				}
 			}
@@ -108,11 +103,8 @@ Map :: [].{
 		modes_texts = Segmented.texts(control(model.view), measure, [])
 		match place_row(model) {
 			Ok(r) => {
-				more_t =
-					match r.more {
-						Ok(b) => [Scene.fixed(measure, Scene.data(b.label, Segmented.label_size, more_ink(b, Bool.False)), { x: more_label_x(b), y: Theme.chip_top + 4.0, align: Center }, b.control.box)]
-						Err(_) => []
-					}
+				b = r.more
+				more_t = [Scene.fixed(measure, Scene.data(b.label, Segmented.label_size, more_ink(b, Bool.False)), { x: more_label_x(b), y: Theme.chip_top + 4.0, align: Center }, b.control.box)]
 				List.join([modes_texts, Segmented.texts(r.control, measure, []), more_t])
 			}
 			Err(_) => modes_texts
@@ -122,14 +114,7 @@ Map :: [].{
 	chip_marks : Ui.Model -> List(Labels.Mark)
 	chip_marks = |model|
 		match place_row(model) {
-			Ok(r) => {
-				more_m =
-					match r.more {
-						Ok(b) => [{ key: "the ${b.label} button", box: b.control.box }]
-						Err(_) => []
-					}
-				List.join([Segmented.marks(control(10)), Segmented.marks(r.control), more_m])
-			}
+			Ok(r) => List.join([Segmented.marks(control(10)), Segmented.marks(r.control), [{ key: "the ${r.more.label} button", box: r.more.control.box }]])
 			Err(_) => Segmented.marks(control(10))
 		}
 
@@ -141,16 +126,21 @@ Map :: [].{
 	# the first. One place draws no row, and the map opens as it always has.
 	#
 	# The places as one choice row (Segmented) on the chip row, from x0 to
-	# x1, the open place chosen. Every place reads its whole label while the
-	# row holds them all; else every place its name alone; else the first
-	# places by name, the open one kept among them in the last slot shown,
-	# and a button chip_px after them, "N more", counting the places left
-	# out, which opens the list of every place (MapList); and where not even
-	# one place fits beside that button, the button alone, naming the open
-	# place, cut with three dots to the room. The button is a chip for its
-	# label widened by Lucide's chevron-down and its gap (chevron_w), and
-	# it is filled while the list is open.
-	PlaceRow : { control : Segmented.Control, shown : List(U64), more : Try(More, [NoMore]), end : F32 }
+	# x1, the open place chosen, and chip_px after them the button that
+	# opens the list of every place (MapList). Every place reads its whole
+	# label while the row holds them all beside the button; else every place
+	# its name alone; and the button then reads "places". Else the row
+	# shows the first places by name, the open one kept among them in the
+	# last slot shown, and the button counts the places left out, "N more";
+	# and where not even one place fits beside it, the button stands alone,
+	# naming the open place, cut with three dots to the room. The button is
+	# a chip for its label widened by Lucide's chevron-down and its gap
+	# (chevron_w), and it is filled while the list is open.
+	PlaceRow : { control : Segmented.Control, shown : List(U64), more : More, end : F32 }
+
+	# the button's label while every place has a tab
+	all_label : Str
+	all_label = "places"
 
 	# the row's button: its control, its label, and whether it stands alone,
 	# naming the open place
@@ -194,11 +184,13 @@ Map :: [].{
 		room = x1 - x0
 		whole = |labels_in| {
 			c = Segmented.from(x0, labels_in, open)
-			{ control: c, shown: List.map_with_index(labels_in, |_, i| i), more: Err(NoMore), end: Segmented.end(c) }
+			b = Segmented.button(Segmented.end(c) + Theme.chip_px, all_label, chevron_w, listing)
+			{ control: c, shown: List.map_with_index(labels_in, |_, i| i), more: { control: b, label: all_label, single: Bool.False }, end: Segmented.end(b) }
 		}
-		if Segmented.span(full) <= room {
+		beside = Theme.chip_px + Segmented.button_w(all_label, chevron_w)
+		if Segmented.span(full) + beside <= room {
 			whole(full)
-		} else if Segmented.span(short) <= room {
+		} else if Segmented.span(short) + beside <= room {
 			whole(short)
 		} else {
 			fit_first(short, open, x0, x1, if (n > 0) n - 1 else 0, listing)
@@ -212,7 +204,7 @@ Map :: [].{
 		if k == 0 {
 			name = cut_bytes((List.get(short, open)) ?? "", x1 - x0)
 			b = Segmented.button(x0, name, chevron_w, listing)
-			{ control: Segmented.from(x0, [], 0), shown: [], more: Ok({ control: b, label: name, single: Bool.True }), end: Segmented.end(b) }
+			{ control: Segmented.from(x0, [], 0), shown: [], more: { control: b, label: name, single: Bool.True }, end: Segmented.end(b) }
 		} else {
 			shown = if (open < k) List.map_with_index(List.repeat({}, k), |_, i| i) else List.append(List.map_with_index(List.repeat({}, k - 1), |_, i| i), open)
 			ls = List.keep_oks(shown, |i| List.get(short, i))
@@ -221,7 +213,7 @@ Map :: [].{
 			bx = Segmented.end(c) + Theme.chip_px
 			if bx + Segmented.button_w(left, chevron_w) <= x1 {
 				b = Segmented.button(bx, left, chevron_w, listing)
-				{ control: c, shown, more: Ok({ control: b, label: left, single: Bool.False }), end: Segmented.end(b) }
+				{ control: c, shown, more: { control: b, label: left, single: Bool.False }, end: Segmented.end(b) }
 			} else {
 				fit_first(short, open, x0, x1, k - 1, listing)
 			}
@@ -260,13 +252,9 @@ Map :: [].{
 			Err(OnePlace)
 		}
 
-	# the row's button, while some place has no tab
-	more_of : Ui.Model -> Try(More, [NoMore])
-	more_of = |model|
-		match place_row(model) {
-			Ok(r) => r.more
-			Err(_) => Err(NoMore)
-		}
+	# the row's button, while the routes gather in two places or more
+	more_of : Ui.Model -> Try(More, [OnePlace])
+	more_of = |model| (place_row(model)).map_ok(|r| r.more)
 
 	# whether a click at (x, y) lands on the row's button
 	on_more : Ui.Model, F32, F32 -> Bool
@@ -370,20 +358,16 @@ Map :: [].{
 		else if (v == 12) "playback - every session at once, an hour in ${U64.to_str((F32.round_to_u64_try(3600.0 / Motion.speedup)) ?? 0)} seconds"
 		else "routes - every GPS session on the street map"
 
-	# the footer's keys; N, the next place, only where there is one, and /
-	# beside it while the row's button shows
+	# the footer's keys; N, the next place, and /, the list of places, only
+	# where there is more than one
 	hint_text : U8 -> Str
 	hint_text = |v| hint_for(v, Bool.False)
 
 	hint_for : U8, Bool -> Str
-	hint_for = |v, many| hint_find(v, many, Bool.False)
-
-	hint_find : U8, Bool, Bool -> Str
-	hint_find = |v, many, find| {
-		next = if (many) "N next place   " else ""
-		slash = if (find) "/ find place   " else ""
-		if (v == 12) "P pause   click session   drag pan   scroll or +/- zoom   0 home   ${next}${slash}TAB power   U update   S screenshot   Ctrl +/- resize   ESC quit"
-		else "click session   drag pan   scroll or +/- zoom   0 home   ${next}${slash}TAB power   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
+	hint_for = |v, many| {
+		places = if (many) "N next place   / find place   " else ""
+		if (v == 12) "P pause   click session   drag pan   scroll or +/- zoom   0 home   ${places}TAB power   U update   S screenshot   Ctrl +/- resize   ESC quit"
+		else "click session   drag pan   scroll or +/- zoom   0 home   ${places}TAB power   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
 	}
 
 	# the footer while the list is open: its own keys alone, and beside the
@@ -395,7 +379,7 @@ Map :: [].{
 	picker_hint = "type to find   up/down choose   ENTER open   click a group to zoom in   ESC zoom out, then close"
 
 	hint_line : Ui.Model -> Str
-	hint_line = |model| if (list_open(model)) (if (picker_panel(model).is_ok()) picker_hint else list_hint) else hint_find(model.view, places_shown(model), more_of(model).is_ok())
+	hint_line = |model| if (list_open(model)) (if (picker_panel(model).is_ok()) picker_hint else list_hint) else hint_for(model.view, places_shown(model))
 
 	# playback's clock as the route time every marker shows: hours and
 	# minutes into each session
@@ -1968,29 +1952,31 @@ expect {
 		and !(Map.refits(o, o)) and !(Map.refits(Pane.closed, { ..Pane.closed, split: 0.4 }))
 }
 
-# The row holds every whole label while it can, then every name, then the
-# first names with the open place kept last and a button counting the
-# rest, then a lone button naming the open place, cut to the room; the
-# button is filled while the list is open; a click picks the place under
-# a tab, and the key steps on from the last place back to the first.
+# The row holds every whole label beside the places button while it can,
+# then every name beside it, then the first names with the open place kept
+# last and the button counting the rest, then a lone button naming the
+# open place, cut to the room; the button is filled while the list is
+# open; a click picks the place under a tab, and the key steps on from the
+# last place back to the first.
 expect {
 	full = ["Homeville 312, Dec 21", "Tripton-on-Sea 4, Dec 14", "Oldtown 9, Jun 2024"]
 	short = ["Homeville", "Tripton-on-Sea", "Oldtown"]
 	wide = Map.row_of(full, short, 1, 200.0, 2000.0, Bool.False)
-	named = Map.row_of(full, short, 1, 200.0, 200.0 + Segmented.span(short) + 1.0, Bool.False)
+	named = Map.row_of(full, short, 1, 200.0, 200.0 + Segmented.span(short) + Theme.chip_px + Segmented.button_w(Map.all_label, Map.chevron_w) + 1.0, Bool.False)
 	room = Segmented.span(["Homeville", "Oldtown"]) + Theme.chip_px + Segmented.button_w("1 more", Map.chevron_w)
 	first = Map.row_of(full, short, 2, 200.0, 200.0 + room, Bool.False)
 	listing = Map.row_of(full, short, 2, 200.0, 200.0 + room, Bool.True)
 	none = Map.row_of(full, short, 0, 200.0, 200.0 + Segmented.button_w("Home...", Map.chevron_w) + 1.0, Bool.False)
 	labels_of = |r| List.map(r.control.segs, |s| s.label)
 	on_of = |r| List.map(r.control.segs, |s| s.on)
-	more_of = |r| r.more.map_ok(|b| { label: b.label, single: b.single, on: List.map(b.control.segs, |s| s.on) })
+	more_of = |r| { label: r.more.label, single: r.more.single, on: List.map(r.more.control.segs, |s| s.on) }
+	all = { label: "places", single: Bool.False, on: [Bool.False] }
 	seg_x = |r, i| ((List.get(r.control.segs, i)) ?? { label: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, hit: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, on: Bool.False }).box.x + 2.0
-	labels_of(wide) == full and wide.more == Err(NoMore) and on_of(wide) == [Bool.False, Bool.True, Bool.False]
-		and labels_of(named) == short and named.more == Err(NoMore)
-		and labels_of(first) == ["Homeville", "Oldtown"] and first.shown == [0, 2] and more_of(first) == Ok({ label: "1 more", single: Bool.False, on: [Bool.False] }) and on_of(first) == [Bool.False, Bool.True] and first.end <= 200.0 + room + 0.01
-		and more_of(listing) == Ok({ label: "1 more", single: Bool.False, on: [Bool.True] })
-		and List.is_empty(none.control.segs) and more_of(none) == Ok({ label: "Home...", single: Bool.True, on: [Bool.False] }) and none.end <= 200.0 + Segmented.button_w("Home...", Map.chevron_w) + 1.0
+	labels_of(wide) == full and more_of(wide) == all and wide.end > Segmented.end(wide.control) and on_of(wide) == [Bool.False, Bool.True, Bool.False]
+		and labels_of(named) == short and more_of(named) == all
+		and labels_of(first) == ["Homeville", "Oldtown"] and first.shown == [0, 2] and more_of(first) == { label: "1 more", single: Bool.False, on: [Bool.False] } and on_of(first) == [Bool.False, Bool.True] and first.end <= 200.0 + room + 0.01
+		and more_of(listing) == { label: "1 more", single: Bool.False, on: [Bool.True] }
+		and List.is_empty(none.control.segs) and more_of(none) == { label: "Home...", single: Bool.True, on: [Bool.False] } and none.end <= 200.0 + Segmented.button_w("Home...", Map.chevron_w) + 1.0
 		and Map.row_at(first, seg_x(first, 1), Theme.chip_top + 5.0) == Ok(2) and Map.row_at(first, seg_x(first, 0), Theme.chip_top + 5.0) == Ok(0) and Map.row_at(first, 100.0, Theme.chip_top + 5.0) == Err(Miss)
 		and MapPlaces.next(0, 3) == 1 and MapPlaces.next(2, 3) == 0 and MapPlaces.next(5, 3) == 0 and MapPlaces.next(0, 0) == 0
 }

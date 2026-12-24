@@ -12,7 +12,7 @@ import Theme
 import Ui
 
 MapList :: [].{
-	# The list of places behind the map row's "N more" button (Map.place_row):
+	# The list of places behind the button of the map's row (Map.place_row):
 	# every place the routes gather in, home first and then the newest, in a
 	# card over the map that a few typed letters filter. This module holds
 	# the matching, the card's layout from the rectangle it is handed, and
