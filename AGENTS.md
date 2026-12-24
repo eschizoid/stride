@@ -97,6 +97,8 @@ network unless its entry says so.
   `CAST(... AS TEXT)`.
 - `tools/adapter-fixtures.sh` (`just adapter-fixtures`): strength adapters registered, ordered and sampled.
 - `tools/windows-zones.sh --check` (`just windows-zones`): the Windows zone table is what CLDR's files generate.
+- `tools/emoji-atlas.sh --check` (no recipe; CI, through `tools/package-viz.sh`): the coach panel's emoji atlas is the
+  size its table in `src/viz/EmojiSet.roc` says.
 - `img/make-icons.sh --check` (no recipe; macOS): every icon is its master's by its transform.
 - `tools/command-claims.sh` (`just command-claims`): every `stride <cmd>` a doc names is in the command table.
 - `tools/doc-links.sh` (`just doc-links`): every path and ADR the docs name exists.
@@ -152,6 +154,8 @@ Tools you run, each with the recipe that runs it:
 - `tools/make-viz-app.sh` (`just viz-app`): builds the macOS bundle.
 - `tools/package-viz.sh` (no recipe): builds the linux and windows packages (docs/packaging.md).
 - `tools/windows-zones.sh` (no recipe): regenerates `src/core/WindowsZones.roc` from `tools/cldr/`.
+- `tools/emoji-atlas.sh <archive>` (no recipe): rebuilds `img/emoji.png` and `src/viz/EmojiSet.roc` from the Twemoji
+  archive its header pins by release, commit and sha256.
 - `img/make-icons.sh` (no recipe): regenerates the icons and their hashes from the master.
 - `tools/roc-release.sh`, `tools/zig-release.sh` (no recipe): print the pinned Roc and Zig releases.
 - `tools/release-fixtures.sh <out> <tag>...` (no recipe; **needs the network**): writes a database made by each

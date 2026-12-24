@@ -37,10 +37,32 @@ Marks :: [].{
 		)
 
 	# An authored image, white on transparent, drawn into a box and tinted
-	# in the colour given: the one way a marked view draws a texture, so an
-	# icon's colour is a Theme colour like every other mark's.
+	# in the colour given, so an icon's colour is a Theme colour like every
+	# other mark's.
 	icon! : Draw.Frame, Texture.Texture, Rect, Color.Rgba => {}
 	icon! = |frame, tex, b, tint| frame.texture!({ texture: tex, placement: Into({ x: b.x, y: b.y, width: b.w, height: b.h }), tint })
+
+	# Pieces of one image in its own colours, each cut from the image's
+	# pixels at `from` and laid into its box, a faint one at the dim
+	# opacity, all in one call to the frame: the way a marked view draws a
+	# picture that carries its colours, as the coach panel draws emoji.
+	Cutout : { from : Rect, into : Rect, faint : Bool }
+
+	cutouts! : Draw.Frame, Texture.Texture, List(Cutout) => {}
+	cutouts! = |frame, tex, cuts|
+		frame.texture_instances!({
+			texture: tex,
+			instances: List.map(
+				cuts,
+				|p| {
+					source: { x: p.from.x, y: p.from.y, width: p.from.w, height: p.from.h },
+					dest: { x: p.into.x, y: p.into.y, width: p.into.w, height: p.into.h },
+					origin: { x: 0.0, y: 0.0 },
+					rotation: 0.0,
+					tint: if (p.faint) Color.with_alpha(Color.white, Theme.a_dim) else Color.white,
+				},
+			),
+		})
 
 	# ── the map's native paths ───────────────────────────────────────────
 	# Two things the map draws stay the frame's own, each behind one call

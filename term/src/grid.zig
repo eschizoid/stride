@@ -363,3 +363,30 @@ test "a Kitty graphics image leaves the text around it as it was" {
     var row: [12]u8 = undefined;
     try std.testing.expectEqualStrings("img:[]......", protocol.rowText(&row, g, 0));
 }
+
+test "an emoji sequence is one code point per cell, so the text after it sits where the cells say" {
+    var f = try Fixture.init(16, 5);
+    defer f.deinit();
+    // a hand and its skin tone, a family joined by U+200D, a flag, a heart
+    // and U+FE0F, a keycap, each followed by x
+    f.feed("\u{1F44D}\u{1F3FD}x\r\n\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}x\r\n\u{1F1FA}\u{1F1F8}x\r\n\u{2764}\u{FE0F}x\r\n1\u{FE0F}\u{20E3}x");
+    const g = try f.grid();
+    defer std.testing.allocator.free(g);
+    const Want = struct { cp: u32, flags: u8 };
+    const rows = [_][]const Want{
+        &.{ .{ .cp = 0x1F44D, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F3FD, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 'x', .flags = 0 } },
+        &.{ .{ .cp = 0x1F468, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F469, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F467, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 'x', .flags = 0 } },
+        &.{ .{ .cp = 0x1F1FA, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F1F8, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 'x', .flags = 0 } },
+        &.{ .{ .cp = 0x2764, .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
+        &.{ .{ .cp = '1', .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
+    };
+    for (rows, 0..) |want, y| {
+        for (want, 0..) |w, x| {
+            const c = protocol.Cell.at(g, x, y);
+            if (c.cp != w.cp or c.flags != w.flags) {
+                std.debug.print("row {d} col {d}: cp {x} flags {d}, not cp {x} flags {d}\n", .{ y, x, c.cp, c.flags, w.cp, w.flags });
+                return error.TestUnexpectedResult;
+            }
+        }
+    }
+}

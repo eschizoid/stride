@@ -266,14 +266,15 @@ Every icon the window draws is a [Lucide](https://lucide.dev) icon (ISC licence,
 `assets/fonts/ISC-Lucide.txt`): its SVG is rendered to a white PNG under `img/weather/` or `img/icons/` by
 `img/make-icons.sh --lucide`, and the caller tints it with a Theme colour as it draws (`Marks.icon!`). No icon is drawn
 from lines, boxes or circles. The tab bar's icons are listed with their Lucide names in
-[the window's notes](viz.md#icons).
+[the window's notes](viz.md#icons). The coach panel's emoji are not icons: they are the pictures a program's text holds,
+drawn in their own colours from Twemoji's atlas (`Marks.cutouts!`, docs/viz.md, the coach panel).
 
 **Enforced by:**
 
 - `img/make-icons.sh --check`, which holds every icon to the hash its render pinned and to its shape: its size, every
   visible pixel pure white;
 - the marks guard in `src/viz/Gate.roc`, under which a module draws a texture only through `Marks.icon!`, tinted by a
-  Theme colour;
+  Theme colour, or `Marks.cutouts!`, the one image drawn in its own colours;
 - NavIcons' and Chrome's expects, which give every tab an icon file of its own;
 - `tools/package-viz.sh`, which carries every icon in every package and checks each one's hash.
 

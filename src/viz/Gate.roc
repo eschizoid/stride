@@ -79,6 +79,8 @@ import "Scroll.roc" as scroll_src : Str
 import "Segmented.roc" as segmented_src : Str
 import "Settings.roc" as settings_src : Str
 import "Digest.roc" as digest_src : Str
+import "Emoji.roc" as emoji_src : Str
+import "EmojiSet.roc" as emoji_set_src : Str
 import "Shapes.roc" as shapes_src : Str
 import "Strength.roc" as strength_src : Str
 import "Sync.roc" as sync_src : Str
@@ -199,6 +201,8 @@ Gate :: [].{
 		{ name: "Segmented", src: segmented_src },
 		{ name: "Settings", src: settings_src },
 		{ name: "Digest", src: digest_src },
+		{ name: "Emoji", src: emoji_src },
+		{ name: "EmojiSet", src: emoji_set_src },
 		{ name: "Shapes", src: shapes_src },
 		{ name: "Strength", src: strength_src },
 		{ name: "Sync", src: sync_src },

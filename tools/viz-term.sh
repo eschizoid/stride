@@ -21,11 +21,12 @@
 #   views, the panel starts the helper with the size its grid holds, and
 #   the window's connection keeps it past the helper's idle exit;
 # - a shell on the terminal runs `ls --color`, `git log --color` and a
-#   printf of box drawing, block elements, the sixteen ANSI colours, a
-#   256-colour bar, a truecolour gradient, the attributes and characters
-#   the window's font lacks, typed over a connection of this suite's with the
-#   session file's token, and the screen the helper holds is the one the
-#   window asked for;
+#   printf of box drawing, block elements, a status line of emoji, the
+#   sixteen ANSI colours, a 256-colour bar, a truecolour gradient, the
+#   attributes and characters the window's font lacks, typed over a
+#   connection of this suite's with the session file's token, and the
+#   screen the helper holds is the one the window asked for, each emoji in
+#   two cells and the text after it in its column;
 # - the window itself types into the shell from scripted keys and text:
 #   text with é and 中, a line edited with Left, a letter and Backspace,
 #   Ctrl+C interrupting `sleep`, a held Backspace repeating, a two-line
@@ -146,6 +147,10 @@ mkdir -p "$home" "$launch/term/zig-out/bin" "$bin" "$demo"
 # the helper where a dev checkout's `just term` leaves it, under the
 # launch directory, which is where the window looks first
 command cp -f "$helper" "$launch/term/zig-out/bin/stride-term"
+# the emoji atlas where a dev checkout keeps it, under the launch
+# directory's img, so the panel draws its emoji as pictures
+mkdir -p "$launch/img"
+command cp -f "$repo_root/img/emoji.png" "$launch/img/emoji.png"
 
 # the window runs `stride` from its PATH; this one refuses `sync`, so no
 # run of this suite can reach Strava
@@ -461,6 +466,8 @@ printf '│ easy │  6.5  │  ╚══╩══╝  ╒═╕╓─╖  ┗�
 printf '└──────┴───────┘  ╞══╡╟─╢  ╘═╛╙─╜  ┝┥┠┨┿╂╋ ╪╫ ╬\n'
 b 'blocks and shades'
 printf '▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉█ ▀▔▐▕ ░▒▓ ▖▗▘▙▚▛▜▝▞▟\n'
+b 'emoji'
+printf '📁 a 🧠 b ⚡ c 🔢 d 📊 e 💰 f\n'
 ;;
 colours)
 b 'the sixteen ANSI colours, then on their backgrounds'
@@ -514,7 +521,10 @@ shown() {
   done
 }
 shown list 'ls --color' 'notes.txt' 'run.sh*' 'git log --color' 'merge the interval week'
-shown glyphs 'box drawing' 'blocks and shades'
+# each emoji two cells and every letter after it in its column; the grid's
+# text reads a code point by its lowest byte, which for 🔢 (U+1F522) is a
+# quote
+shown glyphs 'box drawing' 'blocks and shades' '.. a .. b .. c ". d .. e .. f'
 shown colours 'col15' 'not in the font'
 ok "the shell's output is on the screen the helper holds"
 capture "coach-terminal-colour"

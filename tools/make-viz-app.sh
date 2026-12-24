@@ -99,11 +99,11 @@ export PATH
 # step: log
 log="$HOME/.stride/seed.log"
 # step: seed-img
-# the splash's mark and every icon the window draws (the weather's in
-# img's weather folder, the rest in its icons folder) render from
-# ~/.stride/img; seed it from the copies shipped with the app, copying any
-# that are missing or differ in size, so a copy cut short is repaired on
-# the next launch
+# the splash's mark, the coach panel's emoji atlas and every icon the
+# window draws (the weather's in img's weather folder, the rest in its
+# icons folder) render from ~/.stride/img; seed it from the copies
+# shipped with the app, copying any that are missing or differ in size, so
+# a copy cut short is repaired on the next launch
 if [ -d "$assets/img" ]; then
   if mkdir -p "$HOME/.stride/img/weather" "$HOME/.stride/img/icons" 2>/dev/null; then
     for f in "$assets"/img/*.png "$assets"/img/weather/*.png "$assets"/img/icons/*.png; do
@@ -177,17 +177,18 @@ iconutil -c icns "$ICONSET" -o "$C/Resources/stride.icns"
 
 # the window draws in the faces compiled into it; the bundle carries
 # assets/fonts as it stands, those faces beside their licences, the weather
-# icons' and the CLDR zone table's
+# icons', the CLDR zone table's and the coach panel's emoji's
 mkdir -p "$C/Resources/fonts"
 cp assets/fonts/*.ttf assets/fonts/*.txt "$C/Resources/fonts/" 2>/dev/null || true
-# the splash's mark and every icon the window draws, carried for the
-# launcher to seed, and seeded on this machine for a repo-less launch, the
-# weather's in img's weather folder and the rest in its icons folder
+# the splash's mark, the coach panel's emoji atlas and every icon the
+# window draws, carried for the launcher to seed, and seeded on this
+# machine for a repo-less launch, the weather's in img's weather folder and
+# the rest in its icons folder
 mkdir -p "$C/Resources/img/weather" "$C/Resources/img/icons" "$HOME/.stride/img/weather" "$HOME/.stride/img/icons"
-cp img/splash-mark.png "$C/Resources/img/" 2>/dev/null || true
+cp img/splash-mark.png img/emoji.png "$C/Resources/img/" 2>/dev/null || true
 cp img/weather/*.png "$C/Resources/img/weather/" 2>/dev/null || true
 cp img/icons/*.png "$C/Resources/img/icons/" 2>/dev/null || true
-cp img/splash-mark.png "$HOME/.stride/img/" 2>/dev/null || true
+cp img/splash-mark.png img/emoji.png "$HOME/.stride/img/" 2>/dev/null || true
 cp img/weather/*.png "$HOME/.stride/img/weather/" 2>/dev/null || true
 cp img/icons/*.png "$HOME/.stride/img/icons/" 2>/dev/null || true
 

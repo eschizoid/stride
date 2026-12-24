@@ -1301,6 +1301,30 @@ line segments, light, heavy, double, dashed, rounded and diagonal, and a block e
 boxes and shades, so frames and bars meet across cells. Any other character is drawn as a hollow box, two cells wide for
 a wide character, so a glyph the font lacks always shows.
 
+An emoji is drawn in colour. A wide character, one the terminal gives two cells, that Twemoji has a picture of is drawn
+as that picture in those two cells (`src/viz/Emoji.roc`): 📁 🧠 ⚡ 🔢 📊 💰 in a status line are six pictures, ⚡ among
+them though the face carries it, and the text after each keeps its column, since the picture's cells are spaces in the
+row's text. The picture is the largest square of whole device pixels inside its two cells, centred, so it is as wide as
+the two cells at every text size and display scale, never stretched and never smeared across a pixel. The pictures are
+one atlas, `img/emoji.png`: every Twemoji picture of a single code point, private-use ones left out, each at 48 and at
+24 pixels square, a picture drawn from the smaller copy up to 24 device pixels and from the larger past that, so no copy
+is shrunk by half or more. `tools/emoji-atlas.sh` builds it and its table, `src/viz/EmojiSet.roc`, from the Twemoji
+release its header pins by commit and hash; the build and the window never download it. The window reads the atlas from
+`img/` as it reads every image, on a task the panel's first start spawns, so a window whose panel never opens never
+reads it and its frames never look for an emoji. Until it is read, and when it cannot be, every emoji draws as it would
+without it.
+
+A cell drawn as a picture keeps its background, its underline and its strike; the cursor's block lies under the picture
+and the hollow cursor over it; a faint cell's picture is drawn at the dim opacity, and a hidden cell, its ink its
+background, shows none. A character one cell wide in the terminal's reckoning stays in its cell as it was, text, a shape
+or the hollow box, though Twemoji has a picture of it: ✔ and a digit stay text. An emoji Twemoji lacks keeps the hollow
+box. The grid carries one code point per cell, the first of what the program printed there, so a sequence of several
+draws as the picture of that first code point in the cells the terminal gave it: libghostty-vt, with grapheme clustering
+(mode 2027) off as programs leave it, gives each emoji of a sequence its own cells and attaches the zero-width ones, so
+a family joined by U+200D is its people side by side, a hand and its skin tone are the hand and the tone's swatch, a
+character followed by U+FE0F stays the one cell it was, and a flag is its two regional indicators' letters. Nothing in a
+sequence moves the text after it, since every cell is drawn where the grid puts it.
+
 `sh tools/viz-term.sh <stride> <window> <stride-term> [capture dir]` (`just viz-term`) runs the real window against the
 real helper in a fake home: on a PATH of the system's folders, the panel unset with no agent there and off with a
 stand-in agent there refusing view 13 and starting nothing, and unset with the stand-in offering the panel and starting
@@ -1555,8 +1579,9 @@ characters: the coach panel draws those as shapes. The symbols Claude Code, Code
 Mono lacks (`Glyphs.coach_symbols`, with where each set was read) are drawn as the closest character the window draws
 (`Glyphs.stand_ins`): ⏺ as ●, ⎿ as └, ✻ ✳ ✽ as *, ✢ as +, ✔ as ✓, and the braille spinner frames as dots. Only the
 drawing changes: the terminal, its scrollback and copied text keep the program's own characters. Any other character, a
-CJK ideograph or an emoji, draws as a question mark in the views and as a hollow box in the coach panel, and the label
-gate fails a placed text that holds one.
+CJK ideograph or an emoji, draws as a question mark in the views and as a hollow box in the coach panel, where an emoji
+Twemoji has a picture of draws as that picture instead (the coach panel, above), and the label gate fails a placed text
+that holds one.
 
 ## Icons
 

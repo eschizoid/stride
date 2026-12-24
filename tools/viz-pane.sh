@@ -150,10 +150,10 @@ for tag in split-0.5 split-0 closed; do
   home="$work/$tag"
   cp -R "$src" "$home"
   # the images every package's launcher seeds into ~/.stride/img (its
-  # seed-img step): the splash's mark and every icon, so each capture draws
-  # the window's icons as an installed app does
+  # seed-img step): the splash's mark, the coach panel's emoji atlas and
+  # every icon, so each capture draws them as an installed app does
   mkdir -p "$home/.stride/img/weather" "$home/.stride/img/icons"
-  cp img/splash-mark.png "$home/.stride/img/"
+  cp img/splash-mark.png img/emoji.png "$home/.stride/img/"
   cp img/weather/*.png "$home/.stride/img/weather/"
   cp img/icons/*.png "$home/.stride/img/icons/"
   launch="$work/$tag-launch"

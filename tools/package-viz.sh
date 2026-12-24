@@ -17,8 +17,9 @@
 # Run from the repository root. A package holds the binary, the stride
 # command from the same build (the release's own CLI asset, byte for byte),
 # assets/fonts as it stands (the brand faces the window compiles in, with
-# their licences, Lucide's and the CLDR zone table's), the splash's mark,
-# every icon the window draws (Lucide's), the stride plugin of its own
+# their licences, Lucide's, the CLDR zone table's and Twemoji's), the
+# splash's mark, the coach panel's emoji atlas (Twemoji's graphics), every
+# icon the window draws (Lucide's), the stride plugin of its own
 # release under plugin/ (the three plugin manifests and every file of
 # skills/stride, the coach's instructions), a launcher, an install step
 # and an icon. Every package also holds stride-term, the coach panel's
@@ -41,10 +42,12 @@
 #
 # `package` stages under stage/stride-app (git-ignored: `prove` and `start`
 # run from it in later steps), archives it with stride-app/ at the archive's
-# root, and fails when an input is missing, when the command is not the one
-# given or does not report the version src/cli/main.roc carries, when the
-# helper is not the one given or not the target's own (check_helper says
-# how that is read), when the plugin is not this checkout's byte for byte
+# root, and fails when an input is missing, when the emoji atlas is not the
+# size its table says (tools/emoji-atlas.sh --check), when the command is
+# not the one given or does not report the version src/cli/main.roc
+# carries, when the helper is not the one given or not the target's own
+# (check_helper says how that is read), when the plugin is not this
+# checkout's byte for byte
 # or its manifests name another version (check_plugin_dir), when the icon
 # or desktop entry is malformed, when the windows launcher's start line or
 # shortcut.ps1's shortcut fields drift, or when the archive lacks any file
@@ -70,16 +73,19 @@ set -euo pipefail
 
 faces="Quicksand-Medium.ttf JetBrainsMono-Regular.ttf"
 # the licences every package carries in fonts/: each face's, the weather
-# icons' (Lucide's ISC notice), and the Unicode licence of the CLDR zone
-# table both binaries compile in (tools/cldr/LICENSE, which
-# tools/windows-zones.sh --check holds this copy to)
-licences="OFL-Quicksand.txt OFL-JetBrainsMono.txt ISC-Lucide.txt Unicode-CLDR.txt"
+# icons' (Lucide's ISC notice), the Unicode licence of the CLDR zone table
+# both binaries compile in (tools/cldr/LICENSE, which
+# tools/windows-zones.sh --check holds this copy to), and the attribution
+# and CC-BY 4.0 licence of the coach panel's emoji (Twemoji's graphics,
+# tools/emoji-atlas.sh)
+licences="OFL-Quicksand.txt OFL-JetBrainsMono.txt ISC-Lucide.txt Unicode-CLDR.txt CC-BY-Twemoji.txt"
 # the plan view's weather icons, under img/weather/ in the checkout, in a
 # package and in ~/.stride/img
 weather="sun cloud-sun cloud cloud-fog cloud-drizzle cloud-rain cloud-snow cloud-lightning"
 # every other icon the window draws, under img/icons/ the same way
 icons="chart-spline calendar chart-column activity map-pin zap dumbbell mountain heart sliders-horizontal flame lock check whistle chevron-down"
-images="splash-mark.png $(for n in $weather; do printf 'weather/%s.png ' "$n"; done)$(for n in $icons; do printf 'icons/%s.png ' "$n"; done)"
+# the splash's mark, the coach panel's emoji atlas and every icon
+images="splash-mark.png emoji.png $(for n in $weather; do printf 'weather/%s.png ' "$n"; done)$(for n in $icons; do printf 'icons/%s.png ' "$n"; done)"
 # the coach's instructions, the stride plugin of this release: its three
 # manifests and every file of the skill, under plugin/ in a package and in
 # ~/.stride/plugin, where the window hands them to the coach's agent
@@ -103,6 +109,8 @@ stage_common() {
   for f in $licences; do need "assets/fonts/$f" "a licence the packages carry"; done
   for f in $images; do need "img/$f" "an image the window loads"; done
   for f in $(plugin_files); do need "$f" "a file of the coach's instructions"; done
+  # the emoji atlas is the size its table in the window's source says
+  sh tools/emoji-atlas.sh --check || { echo "::error::package-viz: img/emoji.png does not match src/viz/EmojiSet.roc" >&2; exit 1; }
   rm -rf stage/stride-app
   mkdir -p stage/stride-app/fonts stage/stride-app/img/weather stage/stride-app/img/icons
   cp assets/fonts/* stage/stride-app/fonts/
@@ -470,11 +478,11 @@ export PATH
 # step: log
 log="$HOME/.stride/seed.log"
 # step: seed-img
-# the splash's mark and every icon the window draws (the weather's in
-# img's weather folder, the rest in its icons folder) render from
-# ~/.stride/img; seed it from the copies shipped with the app, copying any
-# that are missing or differ in size, so a copy cut short is repaired on
-# the next launch
+# the splash's mark, the coach panel's emoji atlas and every icon the
+# window draws (the weather's in img's weather folder, the rest in its
+# icons folder) render from ~/.stride/img; seed it from the copies
+# shipped with the app, copying any that are missing or differ in size, so
+# a copy cut short is repaired on the next launch
 if [ -d "$assets/img" ]; then
   if mkdir -p "$HOME/.stride/img/weather" "$HOME/.stride/img/icons" 2>/dev/null; then
     for f in "$assets"/img/*.png "$assets"/img/weather/*.png "$assets"/img/icons/*.png; do
@@ -614,11 +622,11 @@ set "PATH=%here%bin;%PATH%"
 rem step: log
 set "log=%USERPROFILE%\.stride\seed.log"
 rem step: seed-img
-rem the splash's mark and every icon the window draws (the weather's in
-rem img\weather, the rest in img\icons) render from
-rem %USERPROFILE%\.stride\img; seed it from the copies shipped beside this
-rem script, copying any that are missing or differ in size, so a copy cut
-rem short is repaired on the next launch
+rem the splash's mark, the coach panel's emoji atlas and every icon the
+rem window draws (the weather's in img\weather, the rest in img\icons)
+rem render from %USERPROFILE%\.stride\img; seed it from the copies shipped
+rem beside this script, copying any that are missing or differ in size, so
+rem a copy cut short is repaired on the next launch
 if not exist "%USERPROFILE%\.stride\img" mkdir "%USERPROFILE%\.stride\img" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img" - the splash will show its words alone>>"%log%" 2>nul
 for %%f in ("%here%img\*.png") do call :seed "%%~ff" img
 if not exist "%USERPROFILE%\.stride\img\weather" mkdir "%USERPROFILE%\.stride\img\weather" >nul 2>&1 || echo %date% %time%: could not create "%USERPROFILE%\.stride\img\weather" - the plan's weather will show its words alone>>"%log%" 2>nul
