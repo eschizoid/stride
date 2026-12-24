@@ -89,8 +89,8 @@ Map :: [].{
 			Ok(r) => {
 				Marks.draw!(frame, Segmented.shapes(r.control, model.mouse_x, model.mouse_y))
 				Marks.draw!(frame, Segmented.shapes(r.more.control, model.mouse_x, model.mouse_y))
-				match List.find_first(model.icons, |i| i.name == NavIcons.chevron_file) {
-					Ok(i) => Marks.icon!(frame, i.tex, chevron_box(r.more, Scene.measure_of(model)), more_ink(r.more, Bool.True))
+				match List.find_first(model.icons, |i| i.name == NavIcons.globe_file) {
+					Ok(i) => Marks.icon!(frame, i.tex, globe_box(r.more, Scene.measure_of(model)), more_ink(r.more, Bool.True))
 					Err(_) => {}
 				}
 			}
@@ -129,53 +129,54 @@ Map :: [].{
 	# x1, the open place chosen, and chip_px after them the button that
 	# opens the list of every place (MapList). Every place reads its whole
 	# label while the row holds them all beside the button; else every place
-	# its name alone; and the button then reads "places". Else the row
-	# shows the first places by name, the open one kept among them in the
-	# last slot shown, and the button counts the places left out, "N more";
-	# and where not even one place fits beside it, the button stands alone,
-	# naming the open place, cut with three dots to the room. The button is
-	# a chip for its label widened by Lucide's chevron-down and its gap
-	# (chevron_w), and it is filled while the list is open.
+	# its name alone; else the first places by name, the open one kept among
+	# them in the last slot shown. The button reads "world map", the map that
+	# stands with the list, however many places the row leaves out, so an
+	# athlete who has never opened it knows what it opens. Where not even one
+	# place fits beside it, the button stands alone, naming the open place,
+	# cut with three dots to the room. The button is a chip for its label
+	# widened by Lucide's globe before it and its gap (globe_w), and it is
+	# filled while the list is open.
 	PlaceRow : { control : Segmented.Control, shown : List(U64), more : More, end : F32 }
 
-	# the button's label while every place has a tab
-	all_label : Str
-	all_label = "places"
+	# the button's label beside the places
+	world_label : Str
+	world_label = "world map"
 
 	# the row's button: its control, its label, and whether it stands alone,
 	# naming the open place
 	More : { control : Segmented.Control, label : Str, single : Bool }
 
-	# Lucide's chevron-down at 12 points and the 4 points before it
-	chevron_w : F32
-	chevron_w = 16.0
+	# Lucide's globe at 13 points and the 5 points after it
+	globe_w : F32
+	globe_w = 18.0
 
-	chevron_side : F32
-	chevron_side = 12.0
+	globe_side : F32
+	globe_side = 13.0
 
-	# the button's label, centred in the room left of its chevron
+	# the button's label, centred in the room right of its globe
 	more_label_x : More -> F32
 	more_label_x = |b|
 		match List.first(b.control.segs) {
-			Ok(s) => s.box.x + (s.box.w - chevron_w) / 2.0
+			Ok(s) => s.box.x + (s.box.w + globe_w) / 2.0
 			Err(_) => b.control.box.x
 		}
 
-	# the chevron, its gap after the label's end, centred on the row
-	chevron_box : More, Scene.Measure -> Labels.Rect
-	chevron_box = |b, measure| {
-		x = more_label_x(b) + measure(b.label, Segmented.label_size, Data) / 2.0 + 4.0
-		{ x, y: Theme.chip_top + (Theme.chip_bottom - Theme.chip_top - chevron_side) / 2.0, w: chevron_side, h: chevron_side }
+	# the globe, its gap before the label's start, centred on the row
+	globe_box : More, Scene.Measure -> Labels.Rect
+	globe_box = |b, measure| {
+		x = more_label_x(b) - measure(b.label, Segmented.label_size, Data) / 2.0 - globe_w
+		{ x, y: Theme.chip_top + (Theme.chip_bottom - Theme.chip_top - globe_side) / 2.0, w: globe_side, h: globe_side }
 	}
 
-	# The button's label wears the muted ink and its chevron the faint one;
-	# while the list is open both wear the ink, and the lone button's label
-	# always does, since it names the open place.
+	# The button's label and its globe wear the muted ink; while the list is
+	# open both wear the ink, and the lone button's label always does, since
+	# it names the open place.
 	more_ink : More, Bool -> Color.Rgba
-	more_ink = |b, chevron|
+	more_ink = |b, globe|
 		match List.first(b.control.segs) {
 			Ok(s) if s.on => Theme.ink
-			_ => if (chevron) Theme.ink_faint else if (b.single) Theme.ink else Theme.ink_muted
+			_ => if (b.single and !globe) Theme.ink else Theme.ink_muted
 		}
 
 	row_of : List(Str), List(Str), U64, F32, F32, Bool -> PlaceRow
@@ -184,10 +185,10 @@ Map :: [].{
 		room = x1 - x0
 		whole = |labels_in| {
 			c = Segmented.from(x0, labels_in, open)
-			b = Segmented.button(Segmented.end(c) + Theme.chip_px, all_label, chevron_w, listing)
-			{ control: c, shown: List.map_with_index(labels_in, |_, i| i), more: { control: b, label: all_label, single: Bool.False }, end: Segmented.end(b) }
+			b = Segmented.button(Segmented.end(c) + Theme.chip_px, world_label, globe_w, listing)
+			{ control: c, shown: List.map_with_index(labels_in, |_, i| i), more: { control: b, label: world_label, single: Bool.False }, end: Segmented.end(b) }
 		}
-		beside = Theme.chip_px + Segmented.button_w(all_label, chevron_w)
+		beside = Theme.chip_px + Segmented.button_w(world_label, globe_w)
 		if Segmented.span(full) + beside <= room {
 			whole(full)
 		} else if Segmented.span(short) + beside <= room {
@@ -200,20 +201,18 @@ Map :: [].{
 	# the first k places that fit beside the button, k counting down
 	fit_first : List(Str), U64, F32, F32, U64, Bool -> PlaceRow
 	fit_first = |short, open, x0, x1, k, listing| {
-		n = List.len(short)
 		if k == 0 {
 			name = cut_bytes((List.get(short, open)) ?? "", x1 - x0)
-			b = Segmented.button(x0, name, chevron_w, listing)
+			b = Segmented.button(x0, name, globe_w, listing)
 			{ control: Segmented.from(x0, [], 0), shown: [], more: { control: b, label: name, single: Bool.True }, end: Segmented.end(b) }
 		} else {
 			shown = if (open < k) List.map_with_index(List.repeat({}, k), |_, i| i) else List.append(List.map_with_index(List.repeat({}, k - 1), |_, i| i), open)
 			ls = List.keep_oks(shown, |i| List.get(short, i))
-			left = "${U64.to_str(n - k)} more"
 			c = Segmented.from(x0, ls, (List.find_first_index(shown, |i| i == open)) ?? k)
 			bx = Segmented.end(c) + Theme.chip_px
-			if bx + Segmented.button_w(left, chevron_w) <= x1 {
-				b = Segmented.button(bx, left, chevron_w, listing)
-				{ control: c, shown, more: { control: b, label: left, single: Bool.False }, end: Segmented.end(b) }
+			if bx + Segmented.button_w(world_label, globe_w) <= x1 {
+				b = Segmented.button(bx, world_label, globe_w, listing)
+				{ control: c, shown, more: { control: b, label: world_label, single: Bool.False }, end: Segmented.end(b) }
 			} else {
 				fit_first(short, open, x0, x1, k - 1, listing)
 			}
@@ -223,12 +222,12 @@ Map :: [].{
 	# A name cut with three dots to what a lone button `room` wide holds,
 	# reckoned as the chip row reckons a label (Theme.chip_char_w a byte).
 	cut_bytes : Str, F32 -> Str
-	cut_bytes = |s, room| if (Segmented.button_w(s, chevron_w) <= room) s else dotted(s, room)
+	cut_bytes = |s, room| if (Segmented.button_w(s, globe_w) <= room) s else dotted(s, room)
 
 	dotted : Str, F32 -> Str
 	dotted = |s, room| {
 		shorter = Str.trim_end(Glyphs.shorter(s))
-		if (shorter == "") "..." else if (Segmented.button_w("${shorter}...", chevron_w) <= room) "${shorter}..." else dotted(shorter, room)
+		if (shorter == "") "..." else if (Segmented.button_w("${shorter}...", globe_w) <= room) "${shorter}..." else dotted(shorter, room)
 	}
 
 	# the place a click at (x, y) on the row's tabs picks
@@ -1976,31 +1975,30 @@ expect {
 		and !(Map.refits(o, o)) and !(Map.refits(Pane.closed, { ..Pane.closed, split: 0.4 }))
 }
 
-# The row holds every whole label beside the places button while it can,
+# The row holds every whole label beside the world map button while it can,
 # then every name beside it, then the first names with the open place kept
-# last and the button counting the rest, then a lone button naming the
-# open place, cut to the room; the button is filled while the list is
+# last, then a lone button naming the open place, cut to the room; the button is filled while the list is
 # open; a click picks the place under a tab, and the key steps on from the
 # last place back to the first.
 expect {
 	full = ["Homeville 312, Dec 21", "Tripton-on-Sea 4, Dec 14", "Oldtown 9, Jun 2024"]
 	short = ["Homeville", "Tripton-on-Sea", "Oldtown"]
 	wide = Map.row_of(full, short, 1, 200.0, 2000.0, Bool.False)
-	named = Map.row_of(full, short, 1, 200.0, 200.0 + Segmented.span(short) + Theme.chip_px + Segmented.button_w(Map.all_label, Map.chevron_w) + 1.0, Bool.False)
-	room = Segmented.span(["Homeville", "Oldtown"]) + Theme.chip_px + Segmented.button_w("1 more", Map.chevron_w)
+	named = Map.row_of(full, short, 1, 200.0, 200.0 + Segmented.span(short) + Theme.chip_px + Segmented.button_w(Map.world_label, Map.globe_w) + 1.0, Bool.False)
+	room = Segmented.span(["Homeville", "Oldtown"]) + Theme.chip_px + Segmented.button_w(Map.world_label, Map.globe_w)
 	first = Map.row_of(full, short, 2, 200.0, 200.0 + room, Bool.False)
 	listing = Map.row_of(full, short, 2, 200.0, 200.0 + room, Bool.True)
-	none = Map.row_of(full, short, 0, 200.0, 200.0 + Segmented.button_w("Home...", Map.chevron_w) + 1.0, Bool.False)
+	none = Map.row_of(full, short, 0, 200.0, 200.0 + Segmented.button_w("Home...", Map.globe_w) + 1.0, Bool.False)
 	labels_of = |r| List.map(r.control.segs, |s| s.label)
 	on_of = |r| List.map(r.control.segs, |s| s.on)
 	more_of = |r| { label: r.more.label, single: r.more.single, on: List.map(r.more.control.segs, |s| s.on) }
-	all = { label: "places", single: Bool.False, on: [Bool.False] }
+	all = { label: "world map", single: Bool.False, on: [Bool.False] }
 	seg_x = |r, i| ((List.get(r.control.segs, i)) ?? { label: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, hit: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, on: Bool.False }).box.x + 2.0
 	labels_of(wide) == full and more_of(wide) == all and wide.end > Segmented.end(wide.control) and on_of(wide) == [Bool.False, Bool.True, Bool.False]
 		and labels_of(named) == short and more_of(named) == all
-		and labels_of(first) == ["Homeville", "Oldtown"] and first.shown == [0, 2] and more_of(first) == { label: "1 more", single: Bool.False, on: [Bool.False] } and on_of(first) == [Bool.False, Bool.True] and first.end <= 200.0 + room + 0.01
-		and more_of(listing) == { label: "1 more", single: Bool.False, on: [Bool.True] }
-		and List.is_empty(none.control.segs) and more_of(none) == { label: "Home...", single: Bool.True, on: [Bool.False] } and none.end <= 200.0 + Segmented.button_w("Home...", Map.chevron_w) + 1.0
+		and labels_of(first) == ["Homeville", "Oldtown"] and first.shown == [0, 2] and more_of(first) == { label: "world map", single: Bool.False, on: [Bool.False] } and on_of(first) == [Bool.False, Bool.True] and first.end <= 200.0 + room + 0.01
+		and more_of(listing) == { label: "world map", single: Bool.False, on: [Bool.True] }
+		and List.is_empty(none.control.segs) and more_of(none) == { label: "Home...", single: Bool.True, on: [Bool.False] } and none.end <= 200.0 + Segmented.button_w("Home...", Map.globe_w) + 1.0
 		and Map.row_at(first, seg_x(first, 1), Theme.chip_top + 5.0) == Ok(2) and Map.row_at(first, seg_x(first, 0), Theme.chip_top + 5.0) == Ok(0) and Map.row_at(first, 100.0, Theme.chip_top + 5.0) == Err(Miss)
 		and MapPlaces.next(0, 3) == 1 and MapPlaces.next(2, 3) == 0 and MapPlaces.next(5, 3) == 0 and MapPlaces.next(0, 0) == 0
 }

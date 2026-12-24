@@ -26,7 +26,7 @@ NavIcons :: [].{
 
 	# the other icons: the coach chip's whistle, the career view's streak
 	# flame, the settings view's read-only lock and its Strava check, and the
-	# chevron on the map row's button to the list of places
+	# globe on the map row's button to the world map and the list of places
 	whistle_file : Str
 	whistle_file = "icons/whistle.png"
 
@@ -39,12 +39,12 @@ NavIcons :: [].{
 	check_file : Str
 	check_file = "icons/check.png"
 
-	chevron_file : Str
-	chevron_file = "icons/chevron-down.png"
+	globe_file : Str
+	globe_file = "icons/globe.png"
 
 	# every icon file the window loads at boot beside the weather's
 	files : List(Str)
-	files = List.concat(List.keep_if(List.map(tab_views, nav_file), |f| f != ""), [whistle_file, flame_file, lock_file, check_file, chevron_file])
+	files = List.concat(List.keep_if(List.map(tab_views, nav_file), |f| f != ""), [whistle_file, flame_file, lock_file, check_file, globe_file])
 
 	# the views a tab opens, each with an icon (Chrome holds its nav to them)
 	tab_views : List(U8)

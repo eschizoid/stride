@@ -666,9 +666,9 @@ expect List.all(
 				shown = List.len(row.shown)
 				above = row.control.box.y + row.control.box.h <= (Map.rect(m.win)).y
 				within = row.control.box.x >= Map.title_x and Segmented.end(row.control) <= right + 0.01 and row.end <= right + 0.01
-				counted = if (row.more.single) shown == 0 else if (shown == n) row.more.label == Map.all_label else row.more.label == "${U64.to_str(n - shown)} more"
+				named = if (row.more.single) shown == 0 else shown <= n and row.more.label == Map.world_label
 				open_shown = shown == 0 or List.contains(row.shown, m.map.place)
-				above and within and counted and open_shown and Str.contains(Map.hint_line(m), "N next place   / find place")
+				above and within and named and open_shown and Str.contains(Map.hint_line(m), "N next place   / find place")
 			}
 			Err(_) => Bool.False
 		}
