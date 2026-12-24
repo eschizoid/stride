@@ -36,7 +36,8 @@
     "markers",
     "easy_only",
     "zones_estimated",
-    "zones_estimate"
+    "zones_estimate",
+    "ask_effort"
   ],
   "properties": {
     "as_of": {
@@ -1653,6 +1654,35 @@
         "partial": {
           "type": "boolean",
           "description": "For some named sport only the zone 2 ceiling, the easy/moderate boundary, came from the formula, its other ceilings set otherwise: the estimated part is the top of zone 2."
+        }
+      }
+    },
+    "ask_effort": {
+      "type": "array",
+      "description": "The sessions of today to ask the athlete about: analyzed, with no load or one a rating would better (the median fill, or the heart rate of a strength session), not rated in stride or in Strava, and not declined with `stride rate <id> none`. A session leaves the list when its day ends, so an older one is never asked about.",
+      "items": {
+        "type": "object",
+        "additionalKeys": false,
+        "required": [
+          "id",
+          "name",
+          "sport",
+          "moving_time"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sport": {
+            "type": "string"
+          },
+          "moving_time": {
+            "type": "integer",
+            "description": "Seconds moving."
+          }
         }
       }
     }

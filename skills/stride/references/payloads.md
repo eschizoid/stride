@@ -52,6 +52,8 @@ Every payload below lives under `.data`. A field this skill does not name may st
 - `form_coverage_90d` (the same block over 90 days)
 - `verdict` (the last 7 days in one sentence of state)
 - `next_planned` `{known, date, session_type, detail}`
+- `ask_effort` rows `{id, name, sport, moving_time}`: today's sessions to ask the athlete to rate (the daily check-in's
+  step 3), empty when none is left to ask about
 - `thresholds` rows
   `{sport, name, signal, known, value, source, test_kind, test_date, told_effort, told_relation, told_date, reason_code, reason, next, sessions, signal_sessions, long_signal, awaiting, exported, bests, judged, hard, best, max_z4_s, max_z4_known, needed_s, window_days, expired_kind, expired_date, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, pair_400_s, pair_200_s, pair_same_session, too_sparse, best_span_s, quartile_best, contrast_best, other_setting_sessions}`
   (see Why a threshold is absent, in [diagnosis](diagnosis.md))
@@ -326,7 +328,8 @@ session again replaces its link, and `replaced_activity` names the old one.
 
 ### `stride rate`
 
-`{activity_id, rpe}`: the rating stored, which scores the session on session-RPE at the next `analyze`.
+`{activity_id, rpe, declined}`: the rating stored, which scores the session on session-RPE at the next `analyze`, or
+`declined` true for `none`, which scores nothing (`rpe` is then 0) and takes the session off `summary.ask_effort`.
 
 ### `stride mark`
 

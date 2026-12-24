@@ -389,6 +389,34 @@ Report :: [].{
 	canonical_activity_day : Str, I64 -> Try(I64, _)
 	canonical_activity_day = |d, id| (Dates.usable_date_days(d)).map_err(|_| BadActivityDate(d, id))
 
+	# Today's sessions to ask the athlete about: analyzed, scored on nothing
+	# or on less than a rating says (Scoring.rating_wanted_sql), and neither
+	# rated, in stride or in Strava, nor declined (`stride rate <id>
+	# none`). Only today's, since an effort is told truly on the day it was
+	# felt. A session whose streams have not arrived is left out, since they
+	# may score it.
+	ask_effort! : Str, I64 => Try(List({ id : I64, name : Str, sport : Str, moving_time : I64 }), _)
+	ask_effort! = |path, today|
+		Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT a.id AS id, COALESCE(CAST(a.name AS TEXT), '') AS name, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, a.moving_time AS mt
+				\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id
+				\\WHERE substr(a.start_local, 1, 10) = :today AND COALESCE(a.moving_time, 0) > 0 AND ${Scoring.rating_wanted_sql("m")}
+				\\  AND EXISTS (SELECT 1 FROM streams s WHERE s.activity_id = a.id)
+				\\  AND NOT EXISTS (SELECT 1 FROM session_ratings r WHERE r.activity_id = a.id)
+				\\  AND NOT EXISTS (SELECT 1 FROM rating_declined d WHERE d.activity_id = a.id)
+				\\ORDER BY a.start_local, a.id
+			,
+			bindings: [{ name: ":today", value: String(Dates.days_to_date_str(today)) }],
+			rows: |cols| |stmt| {
+				id = Sql.i64("id")(cols)(stmt)?
+				name = Sql.str("name")(cols)(stmt)?
+				sport = Sql.str("sport")(cols)(stmt)?
+				moving_time = Sql.i64("mt")(cols)(stmt)?
+				Ok({ id, name, sport, moving_time })
+			},
+		})
+
 	# The one body of "latest" activity resolution, shared by `rate latest` and
 	# `complete latest`. It returns the id AND the day, because a caller
 	# linking a session needs the date and a second query would be a second
@@ -1296,6 +1324,7 @@ Report :: [].{
 		today = Db.today_days!(mode)
 		thr_inputs = threshold_inputs!(path, today)?
 		marks = markers!(path, today)?
+		asks = ask_effort!(path, today)?
 		planned = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(CAST(target_date AS TEXT), '') AS d, COALESCE(CAST(session_type AS TEXT), '') AS t, COALESCE(CAST(detail AS TEXT), '') AS x
@@ -1473,6 +1502,7 @@ Report :: [].{
 			# thresholds and markers the screen leads with (Health)
 			verdict: week_verdict,
 			next_planned,
+			ask_effort: asks,
 			thresholds: threshold_rows(Metric, thr_inputs),
 			markers: marks,
 			# no hard session in 28 days and no threshold set (Health.easy_only):

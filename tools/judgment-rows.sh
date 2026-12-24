@@ -7,7 +7,7 @@
 # BEFORE and AFTER are SQLite files: typically a release's database as that
 # release left it, and the same database once the current stride has migrated
 # it. The judgment tier is `config`, `planned_sessions` (named `prescriptions`
-# before the rename migration), `ratings`, `events`, `threshold_tests` and
+# before the rename migration), `ratings`, `rating_declined`, `events`, `threshold_tests` and
 # `told_efforts`. For each of those BEFORE has, every column BEFORE's table has
 # must still exist in AFTER's, and every row of BEFORE must be a row of AFTER on
 # those columns, each value compared as SQLite's own literal (quote()). AFTER
@@ -30,7 +30,7 @@ trap 'rm -rf "$work"' EXIT
 
 table_in() { sqlite3 "$1" "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '$2'"; }
 
-for t in config planned_sessions ratings events threshold_tests told_efforts; do
+for t in config planned_sessions ratings rating_declined events threshold_tests told_efforts; do
   src=$t
   if [ "$t" = planned_sessions ] && [ "$(table_in "$before" planned_sessions)" = 0 ]; then src=prescriptions; fi
   [ "$(table_in "$before" "$src")" = 1 ] || continue

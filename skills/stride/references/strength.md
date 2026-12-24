@@ -10,10 +10,10 @@ per-set rows:
    such as `3 × 8 • 30 lbs/side` (`x` works for `×`, and `·` for `•`). Sync reads descriptions of recent strength
    sessions, so a paste lands on the next `stride sync`. No other format is read.
 
-**Without the connector** (Codex, or any agent that lacks it): load does not depend on sets. Ask for a rating after
-every session and run `stride rate`; the strength load is built from it. For tonnage and strength trends, ask the
-athlete to paste the share summary, or type the sets in that format, into the Strava description, then sync. Never
-invent sets.
+**Without the connector** (Codex, or any agent that lacks it): load does not depend on sets. Ask for a rating the day of
+each session, as `summary.ask_effort` lists them, and run `stride rate`; the strength load is built from it. For tonnage
+and strength trends, ask the athlete to paste the share summary, or type the sets in that format, into the Strava
+description, then sync. Never invent sets.
 
 Report what an import says: every `dropped` set (left out, with a reason) and every `zeroed` set (a bodyweight exercise
 logged with a weight, counted at 0 kg). A workout the connector returns with empty `exercise_sets` is `no_sets`: the

@@ -716,6 +716,7 @@ RenderFitness :: [].{
 		lead = List.join([
 			["  ${s.verdict}"],
 			if (Str.is_empty(planned)) [] else ["  ${planned}"],
+			List.map(s.ask_effort, ask_effort_line),
 			List.map(absent, threshold_absent_line),
 			marker_lead,
 			[""],
@@ -778,6 +779,10 @@ RenderFitness :: [].{
 			"\n",
 		)
 	}
+
+	# one session to ask the athlete about today (Report.ask_effort!)
+	ask_effort_line : { id : I64, name : Str, sport : Str, moving_time : I64 } -> Str
+	ask_effort_line = |a| "  how hard was today's ${Sports.plain_name(a.sport)} (${Render.mins(a.moving_time)})? 1 is easy, 10 is all you had: `stride rate ${I64.to_str(a.id)} <1-10>`, or `none` to leave it"
 
 	# the estimate follows the two-session rule and the evidence rule (ADR 0024)
 	# while the best is a raw measurement, so a lone session, or a window of
@@ -1179,6 +1184,7 @@ expect {
 		sports_28d: [{ sport: "Run", sessions: 4.I64, load: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason_code: "", imputed_sessions: 0.I64 }],
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		ask_effort: [],
 		thresholds: [],
 		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
 		easy_only: Bool.False,
@@ -1259,6 +1265,7 @@ expect {
 		sports_28d: [{ sport: "Run", sessions: 4.I64, load: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason_code: "", imputed_sessions: 0.I64 }],
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		ask_effort: [],
 		thresholds: [],
 		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
 		easy_only: Bool.False,
@@ -1296,6 +1303,7 @@ expect {
 		sports_28d: [{ sport: "Run", sessions: 4.I64, load: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason_code: "", imputed_sessions: 0.I64 }],
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		ask_effort: [],
 		thresholds: [],
 		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
 		easy_only: Bool.False,
@@ -1334,6 +1342,7 @@ expect {
 		sports_28d: [{ sport: "Run", sessions: 4.I64, load: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason_code: "", imputed_sessions: 0.I64 }],
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		ask_effort: [],
 		thresholds: [],
 		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
 		easy_only: Bool.False,
@@ -1376,6 +1385,7 @@ expect {
 		sports_28d: [{ sport: "Run", sessions: 4.I64, load: 100.0, moving_time: 7200.I64, distance_m: 30000.0, unscored_sessions: 0.I64, unscored_reason_code: "", imputed_sessions: 0.I64 }],
 		verdict: "",
 		next_planned: { known: Bool.False, date: "", session_type: "", detail: "" },
+		ask_effort: [],
 		thresholds: [],
 		markers: { efficiency: Health.efficiency([], 0), durability: Health.durability([]), zone_check: Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 }), work_share: Health.work_share([], 0) },
 		easy_only: Bool.False,

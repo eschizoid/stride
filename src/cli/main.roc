@@ -166,7 +166,7 @@ help_text =
 	\\    relabel <session_id> <type> <detail> [rationale]
 	\\                                fix a session's label, any status — links,
 	\\                                status and metrics stay untouched
-	\\    rate <activity_id|latest> <1-10>
+	\\    rate <activity_id|latest> <1-10|none>
 	\\                                session-RPE — scores strength honestly
 	\\    mark <activity_id> <ftp20|ramp|cp3-12|tt30|css|5k|3k> [--apply-zones]
 	\\                                mark a session as a threshold test; it sets

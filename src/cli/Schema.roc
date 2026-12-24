@@ -322,6 +322,15 @@ Schema :: [].{
 		\\  rated_at     TEXT
 		\\)
 
+	# the judgment tier: sessions the athlete would rather not rate
+	# (`stride rate <id> none`), so nothing asks about them again. Apart from
+	# `ratings`, where a row is an effort: a session here has none.
+	rating_declined =
+		\\CREATE TABLE IF NOT EXISTS rating_declined (
+		\\  activity_id  INTEGER PRIMARY KEY,
+		\\  declined_at  TEXT
+		\\)
+
 	# the judgment tier: sessions the athlete declared threshold tests. `value` is
 	# the threshold the test yields, in its signal's unit (power W, pace m/s, hr
 	# bpm), computed once when the test is marked so a later stream re-pull cannot

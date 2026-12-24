@@ -554,7 +554,7 @@ Command := [
 		errs({ ..writes("weather place", [req_ex("<name>", "Chicago"), opt("--pick"), opt_ex("<n>", "1")], "weather_place.json"), network: True }, ["bad_count", "bad_pick", "no_place_match", "weather_unreachable"]),
 		errs(writes("analyze", [], "analyze.json"), ["missing_config", "unreadable_activity_date", "unreadable_config"]),
 		errs(writes("import", [req_ex("<export.zip|dir>", "")], "import.json"), ["empty_csv", "no_activities_csv", "unzip_failed"]),
-		errs(writes("rate", [req("<activity_id|latest>"), req("<1-10>")], "rate.json"), ["activity_not_found", "bad_id", "bad_rpe", "no_activities", "unreadable_activity_date"]),
+		errs(writes("rate", [req("<activity_id|latest>"), req_ex("<1-10|none>", "7")], "rate.json"), ["activity_not_found", "bad_id", "bad_rpe", "no_activities", "unreadable_activity_date"]),
 		errs(writes("mark", [req_ex("<activity_id>", ""), req("<ftp20|ramp|cp3-12|tt30|css|5k|3k>"), opt("--apply-zones")], "mark.json"), ["activity_not_found", "bad_id", "bad_test_kind", "test_distance_not_covered", "test_implausible", "test_needs_distance", "test_needs_hr", "test_needs_power", "test_speed_not_counted", "test_wrong_sport", "zones_need_lthr"]),
 		errs(writes("unmark", [req_ex("<activity_id>", "")], "unmark.json"), ["bad_id", "test_not_found"]),
 		errs(writes("tell", [req("<run|ride|row|swim>"), req_ex("<effort|none>", "5k/25:00"), opt_ex("<--date=YYYY-MM-DD>", "--date=2026-01-01"), opt("--open-water")], "tell.json"), ["bad_date", "bad_effort", "bad_sport", "effort_implausible", "effort_out_of_range"]),

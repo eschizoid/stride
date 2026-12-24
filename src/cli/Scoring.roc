@@ -532,6 +532,11 @@ Scoring :: [].{
 	unscored_sql : Str -> Str
 	unscored_sql = |m| "COALESCE(${m}.load_model, '') IN ('', 'none')"
 
+	# the rungs a rating would score a session better than: nothing, the
+	# athlete's median, and a strength session's heart rate, which reads it low
+	rating_wanted_sql : Str -> Str
+	rating_wanted_sql = |m| "${m}.load_model IN ('none', '${imputed_load_model}', '${hr_strength_load_model}', '${calibrated_load_model}')"
+
 	# ── the fill: a session with no signal, at the athlete's own median ──
 	# One scored session as the fill reads it: `at` is its start in seconds
 	# (`dated` false when the start does not read as a time), so "before" and

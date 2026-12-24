@@ -105,9 +105,10 @@ say which). Every JSON payload is SI whatever it says, so convert when you speak
    the session holding it and how to release it), `session_done` (a completed session cannot be skipped; complete it
    again instead), `no_open_session` (`complete latest` found none that day), `session_not_found`, `activity_not_found`
    and `bad_id`.
-3. **Ask for ratings.** After every strength, HIIT, yoga or other session without a power or heart-rate signal, ask how
-   hard it felt from 1 to 10 and run `stride rate <activity_id|latest> <n> --json`, unless the athlete already rated it
-   on Strava's save screen (`load_model: strava_rpe`). `doctor`'s `strength_unrated` counts sessions still waiting.
+3. **Ask how today felt.** `summary.ask_effort` lists today's sessions that need the athlete's own rating. For each, ask
+   how hard it felt from 1 to 10 and run `stride rate <id> <n> --json`. If they decline or cannot say, run
+   `stride rate <id> none --json`, so nobody asks again. Ask about no other session: an effort is told truly on its own
+   day, so rate an older one only when the athlete offers it.
 4. **Bring in strength sets** for each id in `data_freshness.strength_without_sets_ids`
    ([strength](references/strength.md)).
 5. **Read the state:** the bundle's `summary` gives `form_state`, `tsb`, `ramp_7d`, `hard_days` and `last_7d`. Answer

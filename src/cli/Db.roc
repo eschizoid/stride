@@ -908,7 +908,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 84
+	schema_version = 85
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -973,6 +973,8 @@ Db :: [].{
 		Sql.execute!({ path: Path.utf8(path), query: Schema.threshold_tests, bindings: [] })?
 		# v84: one told effort per sport, the athlete's own words (ADR 0032)
 		Sql.execute!({ path: Path.utf8(path), query: Schema.told_efforts, bindings: [] })?
+		# v85: the sessions the athlete would rather not rate
+		Sql.execute!({ path: Path.utf8(path), query: Schema.rating_declined, bindings: [] })?
 		# v27: event targets
 		Sql.execute!({ path: Path.utf8(path), query: Schema.events, bindings: [] })?
 		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN weighted_avg_watts REAL")?

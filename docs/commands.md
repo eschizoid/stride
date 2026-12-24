@@ -138,7 +138,7 @@ rounded to two decimals, about 1.1 km. Nothing is fetched until the next `stride
 no match, a pick past the matches or a failed search stores nothing and exits 1. `stride setup` offers this step after
 the timezone, and Enter skips it.
 
-### `stride rate <activity_id|latest> <1-10>`
+### `stride rate <activity_id|latest> <1-10|none>`
 
 _How hard did it feel?_ Session-RPE (Borg): you are the sensor for strength, HIIT, and yoga. `load = hours × RPE × 10`,
 so an hour at RPE 10 = 100, TSS-comparable. For strength-class sports your rating outranks HR; for endurance, measured
@@ -146,6 +146,12 @@ power/HR always win. A rating given on Strava's save screen, which `sync` reads,
 (`load_model: strava_rpe`, where a rating given here reads `session_rpe`), and a rating given here always wins over it.
 With Strava's "use perceived exertion" choice on, the Strava rating outranks heart rate for that session; power and pace
 keep their place.
+
+An effort is told truly on its own day, so stride asks about today's sessions alone. `stride summary` names each one it
+cannot score, or scores on less than a rating says (your usual load for the sport, or a strength session's heart rate),
+and asks how hard it was; the coach reads the same list (`ask_effort`) and asks in conversation. `none` leaves the
+session unrated and is remembered, so nobody asks about it again; it scores nothing, keeps a rating the session has, and
+a rating given later still counts. A session leaves the list when the day ends.
 
 ### `stride mark <activity_id> <kind> [--apply-zones]`
 
