@@ -143,7 +143,7 @@ Load :: [].{
 	# face, so a window that cannot reach the athlete's data says why.
 	skeleton : Str -> _
 	skeleton = |err|
-		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], sd: { seed: 0.0, first: "", age: 0 }, ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [], settings: [] }, ep: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "", sn: Db.no_settings }
+		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], sd: { seed: 0.0, first: "", age: 0 }, ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [], settings: [] }, ep: [], ow: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "", sn: Db.no_settings }
 
 	# Everything the window knows, rebuilt from the local stride sources in one
 	# call: the database for every series, plus the engine's power-curve
@@ -214,7 +214,7 @@ Load :: [].{
 				cs = Db.load_career_sports!(db)
 				sfs = Career.cycle_fams(Db.load_spine_fams!(db), cs)
 				csp = Db.load_career_spines!(db, sfs, tm)
-				ctm = Db.load_test_months!(db)
+				ctm = List.concat(Db.load_test_months!(db), Db.load_told_months!(db))
 				cfm = Db.load_fam_months!(db)
 				fl = Db.load_filled!(db)
 				sd = Db.load_seed!(db)
@@ -226,12 +226,13 @@ Load :: [].{
 				cpv = Db.load_curve_prev!(db, curve_days, tm, cf)
 				sv = Db.load_strength_view!(db, tm)
 				ep = Db.load_estimated_power!(db)
+				ow = Db.load_told_owed!(db)
 				ls = Db.last_sync!(db)
 				ly = Db.load_layers!(db)
 				co = Db.load_coach!(db)
 				sn = Db.load_settings!(db)
 				pn = Db.load_pane!(db)
-				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, sd, ff, prs, tcache, un, cf, keys, ep, ub, sv, ls, ly, co, pn, pb, sn }
+				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, sd, ff, prs, tcache, un, cf, keys, ep, ow, ub, sv, ls, ly, co, pn, pb, sn }
 			}
 			Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 			Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -242,7 +243,7 @@ Load :: [].{
 		# unchosen while booting; then the fit, which runs the engine, so the
 		# skeleton skips it
 		cf = if (boot) curve_family else loaded.cf
-		ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
+		ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
 		# each career page's threshold as the engine reads it today, the reason
 		# it is absent and what sets one, from the page's curve command
 		cwhy = if (boot) [] else Db.load_career_why!(
@@ -355,6 +356,7 @@ Load :: [].{
 				shown: { fam: cf, days: curve_days },
 				keys: loaded.keys,
 				est_power: loaded.ep,
+				owed: loaded.ow,
 				unbested: loaded.ub,
 				hint: mk!(Curve.hint_text, 13)?,
 				empty: mk!("no rides in the selected window - the curve has nothing to draw", 16)?,

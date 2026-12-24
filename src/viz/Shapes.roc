@@ -22,6 +22,7 @@ import "fixtures/doctor-lifter.json" as doctor_lifter : Str
 import "fixtures/doctor-empty.json" as doctor_empty : Str
 import "fixtures/doctor-set.json" as doctor_set : Str
 import "fixtures/doctor-durability-absent.json" as doctor_durability_absent : Str
+import "fixtures/doctor-told.json" as doctor_told : Str
 import Board
 import Chrome
 import Career
@@ -463,6 +464,7 @@ Shapes :: [].{
 		{ name: "empty history", json: doctor_empty, empty: "no activities yet" },
 		{ name: "everything set", json: doctor_set, empty: "" },
 		{ name: "durability absent", json: doctor_durability_absent, empty: "" },
+		{ name: "told efforts", json: doctor_told, empty: "" },
 	]
 
 	health_fixtures : List(Fixture)
@@ -881,6 +883,34 @@ expect {
 					_ => Bool.False
 				},
 		)
+}
+
+# A threshold a told effort sets (ADR 0032) reads on the health tab in
+# doctor's own words, the effort, its day and the relation and what
+# replaces it, beside its sport and value, its dot teal as a set one's;
+# doctor's check on it reads with what would check it. No other answer's
+# thresholds say they were told.
+expect {
+	told = List.keep_if(Shapes.health_fixtures, |f| f.name == "told efforts health at 2560x1440")
+	others = List.keep_if(Shapes.health_fixtures, |f| !(Str.starts_with(f.name, "told efforts health")))
+	words = |f| Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " ")
+	List.len(told) == 1
+		and List.all(
+			told,
+			|f|
+				match f.model.health.read {
+					Read(d) => {
+						items = (Health.area_of(d, "THRESHOLDS")).items
+						from_told = List.keep_if(items, |i| Str.starts_with(i.evidence, "from what you told stride: "))
+						List.len(from_told) == List.len(d.told) and List.len(d.told) == 2
+							and List.all(items, |i| Str.contains(words(f), i.label) and Str.contains(words(f), i.value) and Str.contains(words(f), i.evidence))
+							and List.all(List.keep_if(items, |i| !(Str.is_empty(i.next))), |i| Str.contains(words(f), "next: ${i.next}"))
+					}
+
+					_ => Bool.False
+				},
+		)
+		and List.all(others, |f| !(Str.contains(words(f), "told stride")))
 }
 
 # The gold dot shows exactly while some area is not sound: an athlete

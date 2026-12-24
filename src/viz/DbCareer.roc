@@ -146,6 +146,61 @@ DbCareer :: [].{
 				)
 		}
 
+	# The words a mark on a family's spine names a told effort's months by
+	# (ADR 0032): the month it starts setting the threshold, and the month a
+	# measured threshold replaces it.
+	told_start : Str
+	told_start = "told"
+
+	told_end : Str
+	told_end = "replaces told"
+
+	# The months a told effort starts and stops setting a family's spine,
+	# per threshold signal, read off the sources the scored sessions store:
+	# the month of the first session scored against it (`told_start`), and
+	# the month of the first session after its last that a marked test or the
+	# derivation scores in the same population (`told_end`), absent while
+	# none has. The rows on the water stand apart from the erg's power, as
+	# on the spine; a pace is read at each session's own setting, so a
+	# treadmill run never replaces a road run's told pace. An engine older
+	# than the source columns answers with an error, read as none.
+	load_told_months! : Sqlite.Database => List({ fam : Str, month : Str, kind : Str, signal : Str })
+	load_told_months! = |db| {
+		fam = "CAST(COALESCE(a.sport_family, a.sport_type) AS TEXT)"
+		power = "SELECT ${fam} AS fam, 'power' AS sg, '' AS st, CAST(a.start_local AS TEXT) AS s, COALESCE(CAST(m.ftp_source_used AS TEXT), '') AS src FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.ftp_used, 0) > 0 AND NOT ${Sports.on_water_sql("a")}"
+		pace = "SELECT ${fam} AS fam, 'pace' AS sg, CAST(${Sports.session_setting_sql("a")} AS TEXT) AS st, CAST(a.start_local AS TEXT) AS s, COALESCE(CAST(m.pace_source_used AS TEXT), '') AS src FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.threshold_pace_used, 0) > 0"
+		q = "WITH r AS (${power} UNION ALL ${pace}), t AS (SELECT fam, sg, st, MIN(s) AS s0, MAX(s) AS s1 FROM r WHERE src = '${told_source}' GROUP BY fam, sg, st) SELECT t.fam AS f, t.sg AS sg, substr(t.s0, 1, 7) AS m0, COALESCE((SELECT substr(MIN(r.s), 1, 7) FROM r WHERE r.fam = t.fam AND r.sg = t.sg AND r.st = t.st AND r.s > t.s1 AND r.src IN ('test', 'derived')), '') AS m1 FROM t ORDER BY t.s0"
+		match db.query!(q, []) {
+			Err(_) => []
+			Ok(rows) =>
+				List.join(
+					List.keep_oks(
+						rows,
+						|r| {
+							f = r.str("f") ? |_| "bad"
+							sg = r.str("sg") ? |_| "bad"
+							m0 = r.str("m0") ? |_| "bad"
+							m1 = r.str("m1") ? |_| "bad"
+							Ok(told_marks(f, sg, m0, m1))
+						},
+					),
+				)
+		}
+	}
+
+	# a told effort's marks on its family's spine: its start, and the month
+	# a measured threshold replaces it when one has ("" while none has)
+	told_marks : Str, Str, Str, Str -> List({ fam : Str, month : Str, kind : Str, signal : Str })
+	told_marks = |fam, signal, start, end|
+		List.concat([{ fam, month: start, kind: told_start, signal }], if (Str.is_empty(end)) [] else [{ fam, month: end, kind: told_end, signal }])
+
+	# the source a scored session stores for a threshold a told effort set
+	told_source : Str
+	told_source = "self_reported"
+
+	expect told_marks("Ride", "power", "2026-09", "2026-11") == [{ fam: "Ride", month: "2026-09", kind: "told", signal: "power" }, { fam: "Ride", month: "2026-11", kind: "replaces told", signal: "power" }]
+	expect told_marks("Run", "pace", "2026-10", "") == [{ fam: "Run", month: "2026-10", kind: "told", signal: "pace" }]
+
 	# How many units of a spine value one integer step is, per kind: watts and
 	# kilograms are held in tenths, and pace, a speed in metres per second, in
 	# thousandths. A swimming threshold sits near 1 m/s, where a tenth of a

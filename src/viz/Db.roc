@@ -104,6 +104,7 @@ Db :: [].{
 	CurveKeys : DbCurve.CurveKeys
 	load_curve_keys! = DbCurve.load_curve_keys!
 	load_estimated_power! = DbCurve.load_estimated_power!
+	load_told_owed! = DbCurve.load_told_owed!
 	load_top_family! = DbCurve.load_top_family!
 	default_curve = DbCurve.default_curve
 	resolve_setting = DbCurve.resolve_setting
@@ -125,6 +126,9 @@ Db :: [].{
 	load_spine_fams! = DbCareer.load_spine_fams!
 	load_career_spines! = DbCareer.load_career_spines!
 	load_test_months! = DbCareer.load_test_months!
+	load_told_months! = DbCareer.load_told_months!
+	told_start = DbCareer.told_start
+	told_end = DbCareer.told_end
 	spine_scale = DbCareer.spine_scale
 	spine_value = DbCareer.spine_value
 	load_career_sports! = DbCareer.load_career_sports!
@@ -197,6 +201,7 @@ Db :: [].{
 	HealthItem : DbHealth.HealthItem
 	HealthArea : DbHealth.HealthArea
 	Doctor : DbHealth.Doctor
+	ToldRow : DbHealth.ToldRow
 	HealthRead : DbHealth.HealthRead
 	WorkShare : DbHealth.WorkShare
 	no_work_share = DbHealth.no_work_share

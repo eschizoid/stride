@@ -1541,12 +1541,22 @@ Career :: [].{
 		Chart.stated(List.concat(fit, best))
 	}
 
+	# What a mark on the threshold panel says: a marked test by its kind,
+	# "ftp20 test", and a told effort's start and its replacement by their
+	# own words (Db.told_start, Db.told_end, ADR 0032).
+	mark_words : Str -> Str
+	mark_words = |kind| if (told_mark(kind)) kind else "${kind} test"
+
+	# whether a mark is a told effort's rather than a marked test's
+	told_mark : Str -> Bool
+	told_mark = |kind| kind == Db.told_start or kind == Db.told_end
+
 	# A labelled point with every test marked at it named after its words,
 	# "best 247 W, ftp20 test": one point states one label, so a test in the
 	# best's month gives no label of its own.
 	tested : Ui.Model, Geom, Chart.Stated -> Chart.Stated
 	tested = |model, g, s| {
-		kinds = List.keep_oks(test_marks(model, g), |t| if (Chart.same_pt(s.at, { x: t.x, y: t.y })) Ok("${t.kind} test") else Err(Elsewhere))
+		kinds = List.keep_oks(test_marks(model, g), |t| if (Chart.same_pt(s.at, { x: t.x, y: t.y })) Ok(mark_words(t.kind)) else Err(Elsewhere))
 		if (List.is_empty(kinds)) s else { ..s, text: Str.join_with(List.prepend(kinds, s.text), ", ") }
 	}
 
@@ -1674,8 +1684,9 @@ Career :: [].{
 	year_rules : Geom -> List(F32)
 	year_rules = |g| List.map(List.drop_first(year_spans(g), 1), |y| y.x0)
 
-	# the marked tests on the threshold panel whose month the head has
-	# passed: the dot's centre and the test's kind
+	# the marked tests, and a told effort's start and replacement, on the
+	# threshold panel whose month the head has passed: the dot's centre and
+	# the mark's kind
 	test_marks : Ui.Model, Geom -> List({ x : F32, y : F32, kind : Str })
 	test_marks = |model, g|
 		if (!(g.ready)) [] else {
@@ -1953,7 +1964,11 @@ Career :: [].{
 				over = { x: t.x, y: t.y - 20.0, align: Center }
 				right = { x: t.x + 10.0, y: t.y - 6.5, align: Left }
 				left = { x: t.x - 10.0, y: t.y - 6.5, align: Right }
-				Scene.kept(measure, Scene.data("${t.kind} test", 11.0, Theme.highlight_c), [under, over, right, left], prio_note, chart)
+				# a test's name stays whatever it meets; a told effort's two
+				# marks can stand a month or none apart, so each name is left
+				# out where no spot is clear, its dot still drawn
+				place = if (told_mark(t.kind)) Scene.free else Scene.kept
+				place(measure, Scene.data(mark_words(t.kind), 11.0, Theme.highlight_c), [under, over, right, left], prio_note, chart)
 			},
 		)
 		years = List.keep_oks(
@@ -2021,7 +2036,7 @@ Career :: [].{
 				List.map(if (p_done(g)) List.drop_last(bd, 1) else bd, |d| dot("the new best threshold dot of month ${U64.to_str(d.i + 1)}", d.x, d.y, Marks.dot_r(Data))),
 				List.map(resume_dots(g), |p| dot("the resumed threshold dot at ${F32.to_str(p.x)}", p.x, p.y, Marks.dot_r(Data))),
 			)
-			tests = List.map(test_marks(model, g), |t| dot("the ${t.kind} test dot", t.x, t.y, Marks.dot_r(Data)))
+			tests = List.map(test_marks(model, g), |t| dot("the ${mark_words(t.kind)} dot", t.x, t.y, Marks.dot_r(Data)))
 			bars = List.map(hour_bars(g), |b| { key: "the hours bar for ${b.month}", box: b.box })
 			cy = comp_y(model)
 			segments = List.keep_oks(strip(model, g), |s| if (s.seg > 1.0) Ok({ key: "the ${sport_word(s.sport)} strip segment", box: { x: s.x0, y: cy, w: (s.seg - 1.5).max(1.0), h: 12.0 } }) else Err(Undrawn))

@@ -1,3 +1,5 @@
+import "fixtures/doctor-told.json" as doctor_told : Str
+import core.Sports
 import core.Bus
 import BestsNote
 import Chart
@@ -60,7 +62,7 @@ GateCurve :: [].{
 				prs,
 				pts: curve,
 				prev: prev,
-				info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 },
+				info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False },
 			},
 		}
 	}
@@ -125,6 +127,13 @@ GateCurve :: [].{
 		{ ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, why, next, easy_only: Bool.True, span_note: span, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True } } } }
 	}
 
+	# A curve whose threshold a told effort sets (ADR 0032): no test in force,
+	# the engine naming the threshold's source as told, and doctor's answer
+	# for an athlete who told stride a run and an erg piece, whose rows name
+	# where each told threshold comes from.
+	told : Ui.Model -> Ui.Model
+	told = |m| { ..m, health: { ..m.health, read: Db.parse_health(doctor_told) }, curve: { ..m.curve, info: { ..m.curve.info, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False, told: Bool.True } } }
+
 	# The rows' and the card's other strings, on every 90-day fixture. "new
 	# athlete": no threshold yet, nothing in the window before, and no best
 	# ever past 5 minutes, so the card says how to get a threshold (on foot,
@@ -151,13 +160,14 @@ GateCurve :: [].{
 					}
 					level = List.map(m.curve.pts, |p| if (p.dur_s == 300 and prev5 > 0.0) { ..p, watts: prev5 + 1.0 } else p)
 					[
-						{ name: "${c.name} new athlete", model: { ..m, curve: { ..m.curve, prs: List.map(m.curve.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), pts: keep5(m.curve.pts), prev: [], info: { ..m.curve.info, thr: 0.0, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } } },
+						{ name: "${c.name} new athlete", model: { ..m, curve: { ..m.curve, prs: List.map(m.curve.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), pts: keep5(m.curve.pts), prev: [], owed: List.keep_if([Curve.told_sport(m.curve.shown.fam)], |s| s != ""), info: { ..m.curve.info, thr: 0.0, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } } },
 						{ name: "${c.name} mixed rows", model: { ..m, curve: { ..m.curve, pts: List.keep_if(level, |p| p.dur_s != 600), prev: List.keep_if(m.curve.prev, |p| p.dur_s != 1200) } } },
 						{ name: "${c.name} too few for a fit", model: { ..m, curve: { ..m.curve, pts: List.keep_if(m.curve.pts, |p| p.dur_s < 1200), prev: List.keep_if(m.curve.prev, |p| p.dur_s < 1200), info: { ..m.curve.info, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } } },
 						{ name: "${c.name} test under the derivation", model: { ..m, curve: { ..m.curve, info: { ..m.curve.info, test: { ..m.curve.info.test, value: m.curve.info.thr * 0.9 }, from_test: Bool.False } } } },
 						{ name: "${c.name} threshold unread", model: { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr_known: Bool.False } } } },
 						{ name: "${c.name} engine reason", model: reasoned(m) },
 						{ name: "${c.name} engine reason scrolled", model: curved(reasoned(m), |t| { ..t, bests_off: 4 }) },
+						{ name: "${c.name} told threshold", model: told(m) },
 					]
 				},
 			),
@@ -347,4 +357,91 @@ expect {
 			},
 		)
 	!(List.is_empty(models)) and ok(GateKit.measure, Bool.True) and ok(GateKit.builtin_measure, Bool.False)
+}
+
+# A threshold a told effort sets (ADR 0032) is named "told" in the key and
+# the note's status, and drawn as the faded dash of a value not measured
+# (Chart's Carried) rather than the dashed level; on a run's pace and an
+# erg's power the note's bullets are doctor's words for the effort, split
+# where doctor joins them. A curve without one draws the dashed level and
+# names nothing told.
+expect {
+	told = List.keep_if(GateCurve.story_models, |f| Str.ends_with(f.name, " told threshold") and Curve.has_records(f.model))
+	others = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| !(Str.ends_with(f.name, " told threshold")) and Curve.has_records(f.model))
+	drawn = |f| {
+		s = Curve.story(f.model, GateKit.measure)
+		ser = Curve.series(s, Form)
+		{
+			s,
+			carried: List.any(
+				ser,
+				|x| match x {
+					Carried(_) => Bool.True
+					_ => Bool.False
+				},
+			),
+			level: List.any(
+				ser,
+				|x| match x {
+					Level(_) => Bool.True
+					_ => Bool.False
+				},
+			),
+		}
+	}
+	keyed = |s| List.any(s.legend, |e| Str.starts_with(e.label, "told "))
+	run = ["From what you told stride: 5 km in 25:00 on 2026-11-20, through Riegel's equation carried to an hour.", "The first hard session or test replaces it."]
+	words = |f| (drawn(f)).s.said.bullets
+	!(List.is_empty(told))
+		and List.all(
+			told,
+			|f| {
+				d = drawn(f)
+				thr = d.s.thr != Err(NoThreshold)
+				!thr or (d.carried and !(d.level) and keyed(d.s) and Str.starts_with(d.s.said.status, "Told "))
+			},
+		)
+		and List.any(told, |f| f.model.curve.shown.fam == "pace:Run" and words(f) == run)
+		and List.any(told, |f| f.model.curve.shown.fam == "Rowing" and List.len(words(f)) == 2 and Str.starts_with((List.first(words(f))) ?? "", "From what you told stride: 6 km in 24:00"))
+		and List.all(
+			others,
+			|f| {
+				d = drawn(f)
+				!(d.carried) and !(keyed(d.s)) and !(Str.starts_with(d.s.said.status, "Told "))
+			},
+		)
+}
+
+# A new athlete's curve with no threshold, in a sport setup would still ask
+# a told effort for (no measured threshold ever, none told or declined),
+# keeps its first bullet and says how to tell stride one recent effort in
+# setup's own words, by the word its sport takes; a curve no told effort can
+# set (a walk, the rows on the water) says nothing of it, and neither does a
+# curve without a threshold in a sport setup no longer asks about.
+expect {
+	fresh = List.keep_if(GateCurve.story_models, |f| Str.ends_with(f.name, " new athlete") and Curve.has_records(f.model))
+	said = |f| (Curve.story(f.model, GateKit.measure)).said.bullets
+	tells = |f| List.any(said(f), |b| Str.starts_with(b, "Tell stride one recent best effort"))
+	sport = |f| Curve.told_sport(f.model.curve.shown.fam)
+	asked = |f| { ..f, model: { ..f.model, curve: { ..f.model.curve, owed: [] } } }
+	reasons = List.keep_if(GateCurve.story_models, |f| Str.ends_with(f.name, " engine reason") and Curve.has_records(f.model))
+	!(List.is_empty(fresh))
+		and List.any(fresh, |f| sport(f) != "")
+		and List.all(fresh, |f| if (sport(f) == "") !(tells(f)) else List.len(said(f)) == 2 and List.last(said(f)) == Ok(BestsNote.sentence(Curve.tell_words(sport(f)))))
+		and List.all(fresh, |f| !(tells(asked(f))))
+		and !(List.is_empty(reasons)) and List.all(reasons, |f| !(tells(f)))
+}
+
+# the sports a told effort sets a threshold for, by the curve's key
+expect Curve.told_sport("Ride") == "ride" and Curve.told_sport("Ride@indoor") == "ride" and Curve.told_sport("Rowing") == "row" and Curve.told_sport("pace:Rowing") == "row" and Curve.told_sport("Rowing@water") == "" and Curve.told_sport("RowingOnWater") == ""
+expect Curve.told_sport("pace:Run") == "run" and Curve.told_sport("pace:Run@outdoor") == "run" and Curve.told_sport("pace:Run@treadmill") == "" and Curve.told_sport("pace:TrailRun") == "" and Curve.told_sport("pace:Swim") == "swim" and Curve.told_sport("pace:OpenWaterSwim") == "" and Curve.told_sport("pace:Walk") == ""
+
+# doctor's words for a told threshold reach only the curve of its sport,
+# and none arrive before doctor answers
+expect {
+	d = Db.parse_health(doctor_told)
+	Curve.told_words_of("pace:Run", d) == ["from what you told stride: 5 km in 25:00 on 2026-11-20, through Riegel's equation carried to an hour", "the first hard session or test replaces it"]
+		and Curve.told_words_of("Ride", d) == []
+		and Curve.told_words_of("pace:Walk", d) == []
+		and Curve.told_words_of("pace:Run", Unasked) == []
 }
