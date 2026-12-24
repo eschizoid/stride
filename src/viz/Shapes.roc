@@ -1065,9 +1065,9 @@ expect {
 
 # The work share doctor reports reaches the health tab: the easy swimmer's
 # leads her easy training list with its share and doctor's own sentence
-# on how it grew; the walker's, which doctor could not read, closes it with
-# doctor's reason and the sessions that would measure it, never a share of
-# 0%.
+# on how it grew; the walker's, whose walks doctor reads as trained
+# without rests, closes it with doctor's reason and the sessions that
+# would measure it, never a share of 0%.
 expect {
 	at = |name| List.keep_if(Shapes.health_fixtures, |f| f.name == "${name} health at 2560x1440")
 	words = |f| Str.join_with(List.map(Health.scene(f.model, GateKit.measure), |p| p.item.text), " ")
@@ -1085,7 +1085,7 @@ expect {
 	walk = at("walker")
 	List.len(swim) == 1 and List.len(walk) == 1
 		and List.all(swim, |f| (first_mark(f)).label == "WORK SHARE - swimming" and (first_mark(f)).value == "71% of each session working" and (first_mark(f)).sub == "swimming 71% of each swimming session, from 67% in September; longest continuous 4:38, from 4:42" and Str.contains(words(f), "WORK SHARE - swimming"))
-		and List.all(walk, |f| (last_mark(f)).label == "WORK SHARE" and (last_mark(f)).value == "not measured yet" and (last_mark(f)).sub == "no session in 90 days was read as working and resting with its share told" and (last_mark(f)).next == "a run, row, swim or ride recorded with its cadence, distance, laps or power measures it; walks and gym sessions carry no work share" and !(Str.contains(words(f), "0% of each session")))
+		and List.all(walk, |f| (last_mark(f)).label == "WORK SHARE" and (last_mark(f)).value == "not measured yet" and (last_mark(f)).sub == "walking sessions are 90% work or more, trained without rests" and (last_mark(f)).next == "walking sessions with rests between their efforts measure it" and !(Str.contains(words(f), "0% of each session")))
 }
 
 # The power tab opens on what the athlete trains and says why it is empty:
