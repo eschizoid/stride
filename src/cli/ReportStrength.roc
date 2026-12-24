@@ -230,7 +230,7 @@ ReportStrength :: [].{
 			},
 		})?
 		# ANNOTATED and closed: the renderer below infers an open record, and
-		# a new key would otherwise ship undeclared in schemas/v3 (ADR §9c)
+		# a new key would otherwise ship undeclared in schemas/v4 (ADR §9c)
 		payload : { exercises : List({ exercise : Str, measure : Str, points : List({ date : Str, top_kg : F64, kg_reps : F64, top_reps : I64, top_per_side : Bool, total_reps : I64, top_hold_s : I64, total_hold_s : I64, e1rm_kg : F64, e1rm_reps : I64, e1rm_known : Bool, e1rm_approx : Bool }) }), monthly : List({ month : Str, kg : F64, tonnage_known : Bool, covered : I64, total : I64 }), sessions : { total : I64, with_sets : I64, pasted_unparsed : I64 } }
 		payload = { exercises, monthly, sessions: counts }
 		# with no session of any kind on record the first run is what is missing

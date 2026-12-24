@@ -132,7 +132,7 @@ The engine's own shape constrains the rest:
    bumps `json_schema_version`. `project` stays as it is: its series is about load, and the window reads the weather
    from the database rather than through it. `sync` gains a `weather` object (`attempted`, `ok`, `reason`, `days`) and
    `doctor` gains one (`place_known`, `fetched_known`, `fetched_at`, `stale`, `matches_config`, `last_error`), each
-   declared in `schemas/v3`, with a new `schemas/v3/weather.json`. Adding fields does not bump `json_schema_version`.
+   declared in `schemas/v4`, with a new `schemas/v4/weather.json`. Adding fields does not bump `json_schema_version`.
 
 8. **One view, one core module.** The view `weather_forecast` in `src/cli/Schema.roc` joins `weather_days` to
    `weather_fetch` and to the place and timezone config rows, and states `matches_config`, so the CLI and the window
@@ -235,7 +235,7 @@ The engine's own shape constrains the rest:
 2. **The CLI, schema, JSON and skill, in one change.** Config keys and their refusals; the tables, the view and the
    `schema_version` bump in `Db.roc`; `core.Weather` and the unit rule with expects; a `src/cli` weather module whose
    request builder and response decoder are pure and pinned by expects on a sample response; the `weather` command and
-   `weather place`; the sync step; the `plan`, `sync` and `doctor` fields; `schemas/v3/weather.json` and the added keys;
+   `weather place`; the sync step; the `plan`, `sync` and `doctor` fields; `schemas/v4/weather.json` and the added keys;
    `docs/commands.md`; SKILL.md and `tools/skill-shapes.pins`. The e2e seam: the mock in `tests/E2eMock.roc` serves
    `/v1/forecast` and `/v1/search`, selected by `E2E_*` flags into a good answer with a `null` element, a 400 with a
    reason, an undecodable body and a geocoding miss, plus a loopback port nothing listens on for the unreachable case.

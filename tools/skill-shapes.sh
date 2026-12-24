@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Check the coaching skill's documented payload shapes against schemas/v3/*.json.
+# Check the coaching skill's documented payload shapes against schemas/v4/*.json.
 #
 # The skill is the coaching agent's instruction sheet: a core `SKILL.md` and the
 # reference files under `references/` that it links, all read here as one text, so a
@@ -38,7 +38,7 @@ cd "$(dirname "$0")/.."
 # fails on the missing file, so a moved references folder stops the gate.
 SK="skills/stride/SKILL.md skills/stride/references/*.md"
 
-SCHEMAS=schemas/v3
+SCHEMAS=schemas/v4
 PINS=tools/skill-shapes.pins
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 

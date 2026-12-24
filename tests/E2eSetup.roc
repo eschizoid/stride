@@ -9,7 +9,7 @@ E2eSetup :: [].{
 		check!("init reports initialized", Str.contains(stride!(ctx.bin, ctx.home, ["init"]), "initialized"))?
 		# bumped to 2 when doctor renamed ftp_configured -> ftp_derived_sports: a renamed field
 		# IS a shape change, and the envelope version is how a caller detects one
-		check!("summary envelope is versioned", strjq!(ctx, ["summary"], ".schema_version") == "3")?
+		check!("summary envelope is versioned", strjq!(ctx, ["summary"], ".schema_version") == "4")?
 		check!("missing-config error code", Str.contains(stride!(ctx.bin, ctx.home, ["summary"]), "missing_config"))?
 		# the MACHINE message must carry the same onboarding content the human help
 		# does: an agent-driven install sees only this string. It points to setup,
@@ -141,12 +141,12 @@ E2eSetup :: [].{
 
 		# Every schema a form names must EXIST. Read from the directory, so deleting a
 		# schema file without updating the table fails here rather than at some caller.
-		missing_schemas = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[].schema | select(. != \"\")' | sort -u | while read -r f; do [ -f schemas/v3/\"$f\" ] || echo \"$f\"; done"))
-		check!("every schema a form names exists in schemas/v3", missing_schemas == "")?
+		missing_schemas = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[].schema | select(. != \"\")' | sort -u | while read -r f; do [ -f schemas/v4/\"$f\" ] || echo \"$f\"; done"))
+		check!("every schema a form names exists in schemas/v4", missing_schemas == "")?
 		# ...and the reverse: a schema nobody claims is a payload no agent can find its
 		# way to. envelope.json is the wrapper every response shares, so it is claimed by
 		# all of them and named by none.
-		unclaimed = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[].schema' | sort -u > /tmp/e2e-claimed.$$; ls schemas/v3 | grep -v '^envelope.json$' | while read -r f; do grep -qx \"$f\" /tmp/e2e-claimed.$$ || echo \"$f\"; done; rm -f /tmp/e2e-claimed.$$"))
+		unclaimed = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[].schema' | sort -u > /tmp/e2e-claimed.$$; ls schemas/v4 | grep -v '^envelope.json$' | while read -r f; do grep -qx \"$f\" /tmp/e2e-claimed.$$ || echo \"$f\"; done; rm -f /tmp/e2e-claimed.$$"))
 		# Pinned as a VALUE, not waved through by an exclusion list: these two are reached
 		# by flag rather than by subcommand — `--version` is listed under `flags`, and
 		# commands.json is the schema of this very payload — so no command form names

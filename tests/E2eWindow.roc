@@ -826,7 +826,7 @@ E2eWindow :: [].{
 		_ = sql!(ctx.db, "ALTER TABLE viz_directives DROP COLUMN trace_id;")
 		_ = sql!(ctx.db, "ALTER TABLE viz_directives DROP COLUMN ghost_id;")
 		check!("a directive table without the id columns still lists its rows, ids -1", strjq!(ctx, ["viz"], "(.data.history | length | tostring) + \"/\" + ([.data.history[] | .trace_id] | unique | tostring) + \"/\" + (.data.history[0].id | tostring)") == "10/[-1]/17")?
-		check!("viz payload conforms to its schema", Str.is_empty(Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz | jq '.data' | jq -r --slurpfile schema schemas/v3/viz.json -f tools/validate.jq 2>&1"))))?
+		check!("viz payload conforms to its schema", Str.is_empty(Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz | jq '.data' | jq -r --slurpfile schema schemas/v4/viz.json -f tools/validate.jq 2>&1"))))?
 		# a HALF-written publish — tables present, scalars gone — must refuse the
 		# same way as no publish at all: protocol 0 is not a protocol
 		_ = sql!(ctx.db, "DELETE FROM viz_capabilities;")
@@ -962,7 +962,7 @@ E2eWindow :: [].{
 		check!("a winner another executor closed first is reported as raced, not applied", strjq!(ctx, ["viz", "tick"], ".data | .status + \"/\" + (.acked | tostring) + \"/\" + (.view | tostring)") == "raced/false/12")?
 		check!("...and the table carries the other executor's mark, untouched by this cycle", Str.trim(sql!(ctx.db, "SELECT status || '|' || applied_at FROM viz_directives WHERE view = 12;")) == "applied|by the other executor")?
 		_ = sql!(ctx.db, "DROP TRIGGER racer;")
-		check!("viz tick payload conforms to its schema", Str.is_empty(Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz tick | jq '.data' | jq -r --slurpfile schema schemas/v3/viz-tick.json -f tools/validate.jq"))))?
+		check!("viz tick payload conforms to its schema", Str.is_empty(Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz tick | jq '.data' | jq -r --slurpfile schema schemas/v4/viz_tick.json -f tools/validate.jq"))))?
 		_ = sql!(ctx.db, "DROP TABLE viz_directives; DROP TABLE viz_focus;")
 		Ok({})
 	}
@@ -989,7 +989,7 @@ E2eWindow :: [].{
 		row = Str.trim(sql!(ctx.db, "SELECT view || '|' || trace_id || '|' || range || '|' || cursor_day || '|' || ghost_day || '|' || family || '|' || layers || '|' || capture || '|' || pane || '|' || setting || '|' || place || '|' || map_id || '|' || (trace_day IS NULL) || (ghost_id IS NULL) || (short IS NULL) || '|' || status || '|' || consumed FROM viz_directives WHERE id = ${id};"))
 		check!("...and the row holds every value exactly, NULL in each field not given (${row})", row == "2|20355183143|60|2026-12-01|none|pace:Run@treadmill|blocks,heart_rate|png|coach|units=imperial|1|777|111|pending|0")?
 		check!("...its columns all there: the command migrated the bus before it wrote", Str.contains(sql!(ctx.db, "SELECT group_concat(name, ' ') FROM pragma_table_info('viz_directives');"), "setting"))?
-		check!("the viz show payload conforms to its schema", validate_schema!(ctx, "viz show view=1", "viz-show") == "")?
+		check!("the viz show payload conforms to its schema", validate_schema!(ctx, "viz show view=1", "viz_show") == "")?
 		# refusals: each is bad_directive, exit 1, and no row
 		before = rows!({})
 		refusals = [

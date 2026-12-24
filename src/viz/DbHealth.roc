@@ -169,7 +169,7 @@ DbHealth :: [].{
 	# threshold's reason and what sets it arrive with the command's
 	# backticks dropped, and the zone check's numbers with their flags
 	expect {
-		doc = "{\"schema_version\":\"3\",\"data\":{\"activities\":3,\"scored_by\":[{\"model\":\"hr\",\"n\":1}],\"areas\":[{\"area\":\"DATA\",\"items\":[],\"summary\":\"3 activities, each dated and scored\",\"verdict\":\"sound\"},{\"area\":\"THRESHOLDS\",\"items\":[{\"evidence\":\"one running session in 60 days holds a 20-minute best\",\"label\":\"running\",\"next\":\"a second session sets it; `stride test <id> 5k` marks one\",\"reason_code\":\"one_best\",\"value\":\"no pace\"}],\"summary\":\"0 of 1 set; none yet for running\",\"verdict\":\"attention\"}],\"markers\":{\"durability\":{\"date\":\"\",\"drift_pct\":0,\"held\":false,\"known\":false,\"moving_time\":0,\"name\":\"\",\"sport\":\"\"},\"efficiency\":{\"delta_pct\":6.4,\"early\":1.2,\"early_sessions\":3,\"known\":true,\"late\":1.3,\"late_sessions\":4,\"lens\":\"power\",\"name\":\"indoor cycling\",\"place\":\"indoor\",\"since\":\"2026-09-14\",\"sport\":\"VirtualRide\"},\"zone_check\":{\"age\":0,\"age_known\":false,\"basis\":\"setting\",\"finding\":\"fits\",\"implied_max\":189,\"known\":true,\"recorded_known\":true,\"recorded_max\":181,\"sessions_in_z4\":2,\"tanaka_max\":0,\"z4_start\":159}},\"verdict\":\"your data is sound; no threshold is set yet.\"}}"
+		doc = "{\"schema_version\":\"4\",\"data\":{\"activities\":3,\"scored_by\":[{\"model\":\"hr\",\"n\":1}],\"areas\":[{\"area\":\"DATA\",\"items\":[],\"summary\":\"3 activities, each dated and scored\",\"verdict\":\"sound\"},{\"area\":\"THRESHOLDS\",\"items\":[{\"evidence\":\"one running session in 60 days holds a 20-minute best\",\"label\":\"running\",\"next\":\"a second session sets it; `stride test <id> 5k` marks one\",\"reason_code\":\"one_best\",\"value\":\"no pace\"}],\"summary\":\"0 of 1 set; none yet for running\",\"verdict\":\"attention\"}],\"markers\":{\"durability\":{\"date\":\"\",\"drift_pct\":0,\"held\":false,\"known\":false,\"moving_time\":0,\"name\":\"\",\"sport\":\"\"},\"efficiency\":{\"delta_pct\":6.4,\"early\":1.2,\"early_sessions\":3,\"known\":true,\"late\":1.3,\"late_sessions\":4,\"lens\":\"power\",\"name\":\"indoor cycling\",\"place\":\"indoor\",\"since\":\"2026-09-14\",\"sport\":\"VirtualRide\"},\"zone_check\":{\"age\":0,\"age_known\":false,\"basis\":\"setting\",\"finding\":\"fits\",\"implied_max\":189,\"known\":true,\"recorded_known\":true,\"recorded_max\":181,\"sessions_in_z4\":2,\"tanaka_max\":0,\"z4_start\":159}},\"verdict\":\"your data is sound; no threshold is set yet.\"}}"
 		match parse_health(doc) {
 			Read(d) =>
 				List.map(d.areas, |a| a.area) == ["DATA", "THRESHOLDS"]
@@ -191,8 +191,8 @@ DbHealth :: [].{
 				_ => ""
 			}
 		said(parse_health("")) == "stride doctor answered nothing"
-			and said(parse_health("{\"schema_version\":\"3\",\"data\":{\"activities\":3}}")) == "this stride answers doctor without the areas the window reads - update stride"
-			and said(parse_health("{\"schema_version\":3,\"error\":{\"code\":\"database_error\",\"message\":\"database is locked\"}}")) == "database is locked"
+			and said(parse_health("{\"schema_version\":\"4\",\"data\":{\"activities\":3}}")) == "this stride answers doctor without the areas the window reads - update stride"
+			and said(parse_health("{\"schema_version\":4,\"error\":{\"code\":\"database_error\",\"message\":\"database is locked\"}}")) == "database is locked"
 			and run_why(CommandNotFound) == "stride is not installed where the window looks for it"
 			and run_why(Busy) == "the window is running as many programs as it allows"
 			and !(health_flagged(parse_health("")))
@@ -218,7 +218,7 @@ DbHealth :: [].{
 	# doctor's reason when it did not, and as not known with no reason from
 	# a doctor that predates it
 	expect {
-		of = |ws| "{\"schema_version\":\"3\",\"data\":{\"areas\":[],\"markers\":{\"durability\":{\"drift_pct\":0,\"held\":false,\"known\":false,\"reason\":\"\"},\"efficiency\":{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"},\"zone_check\":{\"known\":false,\"z4_start\":0}${ws}},\"verdict\":\"\"}}"
+		of = |ws| "{\"schema_version\":\"4\",\"data\":{\"areas\":[],\"markers\":{\"durability\":{\"drift_pct\":0,\"held\":false,\"known\":false,\"reason\":\"\"},\"efficiency\":{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"},\"zone_check\":{\"known\":false,\"z4_start\":0}${ws}},\"verdict\":\"\"}}"
 		known = ",\"work_share\":{\"early_longest_s\":282,\"early_pct\":67.2,\"early_sessions\":13,\"known\":true,\"late_longest_s\":278,\"late_pct\":71.1,\"late_sessions\":13,\"name\":\"swimming\",\"place\":\"\",\"reason\":\"\",\"reason_code\":\"\",\"since\":\"2026-09-16\",\"sport\":\"Swim\",\"verb\":\"swimming\"}"
 		absent = ",\"work_share\":{\"early_longest_s\":0,\"early_pct\":0,\"early_sessions\":0,\"known\":false,\"late_longest_s\":0,\"late_pct\":0,\"late_sessions\":0,\"name\":\"\",\"place\":\"\",\"next\":\"a run, row, swim or ride recorded with its cadence, distance, laps or power measures it\",\"reason\":\"no session in 90 days was read as working and resting with its share told\",\"reason_code\":\"no_sessions\",\"since\":\"\",\"sport\":\"\",\"verb\":\"\"}"
 		share = |h|

@@ -953,7 +953,7 @@ E2eAnalyze :: [].{
 
 		# ── the JSON contract as a tested artifact ────────────────────
 		#
-		# schemas/v3/*.json is the ONE source of truth for the machine interface;
+		# schemas/v4/*.json is the ONE source of truth for the machine interface;
 		# tools/validate.jq checks a payload and prints one line per violation.
 		# additionalKeys:false is the drift catcher — a payload that GAINS a field
 		# without a schema update fails here. An empty capture must not read as
@@ -1223,14 +1223,14 @@ E2eAnalyze :: [].{
 		# the error arm of the envelope, with its code vocabulary enumerated: an
 		# error code that is not in the schema fails here, which is the same drift
 		# bargain additionalKeys makes for payload keys
-		check!("an error envelope conforms, code included", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 99999999 2>&1 | jq -r --slurpfile schema schemas/v3/envelope.json -f tools/validate.jq 2>&1")) == "")?
+		check!("an error envelope conforms, code included", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 99999999 2>&1 | jq -r --slurpfile schema schemas/v4/envelope.json -f tools/validate.jq 2>&1")) == "")?
 		# The enum is hand-maintained beside every emit site, so it drifts both ways:
 		# a code the source no longer emits, or one it emits that the contract omits.
 		# Set equality in BOTH directions, because a count check passes when one code
 		# is swapped for another. The scan joins lines because err_out! calls wrap,
 		# and takes `[[:space:]]*` after the paren because a wrapped call puts the
 		# formatter's tabs before the code.
-		code_diff = Str.trim(sh!("cat src/cli/*.roc | tr '\\n' ' ' | grep -oE '(err_out!|emit_err!)\\([[:space:]]*\"[a-z_]+\"' | grep -oE '\"[a-z_]+\"' | tr -d '\"' | sort -u > /tmp/stride_src_codes.$$; jq -r '.properties.error.properties.code.enum[]' schemas/v3/envelope.json | sort > /tmp/stride_enum_codes.$$; diff /tmp/stride_src_codes.$$ /tmp/stride_enum_codes.$$; rm -f /tmp/stride_src_codes.$$ /tmp/stride_enum_codes.$$"))
+		code_diff = Str.trim(sh!("cat src/cli/*.roc | tr '\\n' ' ' | grep -oE '(err_out!|emit_err!)\\([[:space:]]*\"[a-z_]+\"' | grep -oE '\"[a-z_]+\"' | tr -d '\"' | sort -u > /tmp/stride_src_codes.$$; jq -r '.properties.error.properties.code.enum[]' schemas/v4/envelope.json | sort > /tmp/stride_enum_codes.$$; diff /tmp/stride_src_codes.$$ /tmp/stride_enum_codes.$$; rm -f /tmp/stride_src_codes.$$ /tmp/stride_enum_codes.$$"))
 		check!("every error code the source emits is in the contract, and vice versa", code_diff == "")?
 		# ── the 1.0 additivity guards (§9c). Set EQUALITY above cannot see a
 		# coordinated DELETION — remove a code from the source and the enum together
@@ -1240,7 +1240,7 @@ E2eAnalyze :: [].{
 		# name keeps working. Additions pass untouched; only removal fails.
 		cmd_missing = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help | jq -r '.data.commands[].name' | LC_ALL=C sort -u > /tmp/stride_live_cmds.$$; LC_ALL=C comm -23 tools/commands-1.0.pins /tmp/stride_live_cmds.$$; rm -f /tmp/stride_live_cmds.$$"))
 		check!("every 1.0 command name still parses (baseline superset; missing: ${cmd_missing})", cmd_missing == "")?
-		code_missing = Str.trim(sh!("jq -r '.properties.error.properties.code.enum[]' schemas/v3/envelope.json | LC_ALL=C sort > /tmp/stride_live_codes.$$; LC_ALL=C comm -23 tools/error-codes-1.0.pins /tmp/stride_live_codes.$$; rm -f /tmp/stride_live_codes.$$"))
+		code_missing = Str.trim(sh!("jq -r '.properties.error.properties.code.enum[]' schemas/v4/envelope.json | LC_ALL=C sort > /tmp/stride_live_codes.$$; LC_ALL=C comm -23 tools/error-codes-1.0.pins /tmp/stride_live_codes.$$; rm -f /tmp/stride_live_codes.$$"))
 		check!("every 1.0 error code is still in the contract (baseline superset; missing: ${code_missing})", code_missing == "")?
 		# ...and the baselines themselves can speak: an empty pins file would make both
 		# supersets vacuously true, so their line counts are asserted alive
@@ -1285,24 +1285,24 @@ E2eAnalyze :: [].{
 		# key makes the selector yield [], which joins to "", which is the pass
 		# condition — it held only through an undocumented coupling to the sibling
 		# direction.
-		ncontract = Str.trim(sh!("jq -r '.properties.error.properties.code.enum | length' schemas/v3/envelope.json 2>/dev/null"))
+		ncontract = Str.trim(sh!("jq -r '.properties.error.properties.code.enum | length' schemas/v4/envelope.json 2>/dev/null"))
 		check!("the contract error-code set is non-empty (got ${ncontract})", ncontract != "" and ncontract != "0")?
 		# DECLARED -> CONTRACT. A typo, or a code deleted from the envelope but left declared.
-		notin = Str.trim(sh!("jq -r --slurpfile d '${decl_f}' '.properties.error.properties.code.enum as $c | $d[0] | map(select(. as $x | ($c | index($x)) == null)) | join(\" \")' schemas/v3/envelope.json 2>&1"))
+		notin = Str.trim(sh!("jq -r --slurpfile d '${decl_f}' '.properties.error.properties.code.enum as $c | $d[0] | map(select(. as $x | ($c | index($x)) == null)) | join(\" \")' schemas/v4/envelope.json 2>&1"))
 		check!("every declared error code exists in the envelope contract (stray: ${notin})", notin == "")?
 		# CONTRACT -> DECLARED, which is the direction that matters. A code added to the
 		# envelope and attributed to nothing is how a hand-maintained list rots; it fails here
 		# instead of sitting undiscovered. `unknown_command` is the one exemption and it is a
 		# real one — it is what you get when there IS no form, so naming a form would be false.
-		unattr = Str.trim(sh!("jq -r --slurpfile d '${decl_f}' '.properties.error.properties.code.enum | unique | map(select(. as $x | ($d[0] | index($x)) == null)) | map(select(. != \"unknown_command\")) | join(\" \")' schemas/v3/envelope.json 2>&1"))
+		unattr = Str.trim(sh!("jq -r --slurpfile d '${decl_f}' '.properties.error.properties.code.enum | unique | map(select(. as $x | ($d[0] | index($x)) == null)) | map(select(. != \"unknown_command\")) | join(\" \")' schemas/v4/envelope.json 2>&1"))
 		check!("every contract error code is attributed to a form or to universal (unattributed: ${unattr})", unattr == "")?
 		_ = sh!("rm -f '${decl_f}'")
-		check!("...and an unknown code would be caught", Str.contains(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 99999999 2>&1 | jq '.error.code = \"not_a_real_code\"' 2>&1 | jq -r --slurpfile schema schemas/v3/envelope.json -f tools/validate.jq 2>&1"), "not in enum"))?
-		check!("the envelope itself conforms", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>&1 | jq -r --slurpfile schema schemas/v3/envelope.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...and an unknown code would be caught", Str.contains(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 99999999 2>&1 | jq '.error.code = \"not_a_real_code\"' 2>&1 | jq -r --slurpfile schema schemas/v4/envelope.json -f tools/validate.jq 2>&1"), "not in enum"))?
+		check!("the envelope itself conforms", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>&1 | jq -r --slurpfile schema schemas/v4/envelope.json -f tools/validate.jq 2>&1")) == "")?
 		# the summary EMBEDDED in the plan bundle is the same shape as the standalone
 		# one — asserted, not assumed (plan.json types it loosely because the
 		# validator has no $ref)
-		check!("plan's embedded summary conforms to the summary schema", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' plan 2>&1 | jq '.data.summary' 2>&1 | jq -r --slurpfile schema schemas/v3/summary.json -f tools/validate.jq 2>&1")) == "")?
+		check!("plan's embedded summary conforms to the summary schema", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' plan 2>&1 | jq '.data.summary' 2>&1 | jq -r --slurpfile schema schemas/v4/summary.json -f tools/validate.jq 2>&1")) == "")?
 		# ...and the plan ARRAYS need rows, or their item schemas (5 and 9 required
 		# keys, plus the status enum) pass on empty arrays exactly like segments did
 		sch_done = Str.trim(strjq!(ctx, ["week", "add", "${ctx.d1}", "endurance", "schema probe done", "r"], ".data.id"))
@@ -2417,7 +2417,7 @@ E2eAnalyze :: [].{
 		# ...and the validator is not a rubber stamp: each mutation MUST be caught,
 		# or "conforms" above would mean nothing (a validator that passes everything
 		# passes everything).
-		mutate! = |filter| Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary | jq '.data | ${filter}' | jq -r --slurpfile schema schemas/v3/summary.json -f tools/validate.jq 2>&1"))
+		mutate! = |filter| Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary | jq '.data | ${filter}' | jq -r --slurpfile schema schemas/v4/summary.json -f tools/validate.jq 2>&1"))
 		check!("validator catches a MISSING required key", Str.contains(mutate!("del(.as_of)"), "missing required key"))?
 		check!("validator catches a WRONG type", Str.contains(mutate!(".form_tsb = \"x\""), "expected number"))?
 		check!("validator catches an UNDECLARED key (payload drift)", Str.contains(mutate!(".surprise = 1"), "absent from the schema"))?
@@ -2427,7 +2427,7 @@ E2eAnalyze :: [].{
 		# denylist of keywords. The case that matters: `additionalProperties: false`
 		# is what a JSON-Schema-literate contributor writes instead of the house
 		# `additionalKeys: false`; it looks right and would turn drift detection off.
-		check!("schemas stay inside the validator's subset", Str.trim(sh!("for f in schemas/v3/*.json; do jq -r -f tools/schema-lint.jq \"$f\" 2>&1; done")) == "")?
+		check!("schemas stay inside the validator's subset", Str.trim(sh!("for f in schemas/v4/*.json; do jq -r -f tools/schema-lint.jq \"$f\" 2>&1; done")) == "")?
 		check!("...and the linter catches the dangerous look-alike", Str.contains(sh!("echo '{\"type\":\"object\",\"additionalProperties\":false}' | jq -r -f tools/schema-lint.jq 2>&1"), "additionalProperties"))?
 
 		# keep later fixture-sensitive checks honest: remove the interval ride again

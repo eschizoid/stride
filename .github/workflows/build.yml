@@ -177,7 +177,7 @@ jobs:
         run: ROC=roc just e2e
 
   # The mock-backed suite, CI's only check of sync's payload, stream drain
-  # included, against schemas/v3/sync.json. It needs no network or
+  # included, against schemas/v4/sync.json. It needs no network or
   # credential: its mocks listen on loopback, STRIDE_API_BASE points stride
   # at them (Config.api_base_allowed permits http to loopback), and the token
   # is a fake row in a sandboxed HOME. The recipe builds stride first, through

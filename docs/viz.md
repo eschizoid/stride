@@ -1715,7 +1715,7 @@ show or write (every credential among them), an unknown field and a field given 
 published its views to answers `no_viz_capabilities`. What only the window's model can judge (a day not in the series, a
 session not in the picker, a pane while the panel is not offered) is still the window's verdict, in the row's `error`.
 `--wait` reads the row until the window closes it, for ten seconds at most, and answers at once when no window's focus
-row is live, since the row then waits for a window on its own. Its payload is `schemas/v3/viz-show.json`. The SQL below
+row is live, since the row then waits for a window on its own. Its payload is `schemas/v4/viz_show.json`. The SQL below
 is the table it writes and the meaning of each column:
 
 ```sql

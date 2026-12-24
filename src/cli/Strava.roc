@@ -265,7 +265,7 @@ Strava :: [].{
 		}
 	# What one sync run did, the `sync` payload. ANNOTATED and closed: the human
 	# screen is a pure function over this record, and without the annotation a new
-	# key would compile clean and ship undeclared in schemas/v3/sync.json (ADR 0000
+	# key would compile clean and ship undeclared in schemas/v4/sync.json (ADR 0000
 	# s9c). `synced` is rows re-listed; `resumable` is whether anything is still
 	# owed, re-measured from the database; `resume_at` is when a caller can
 	# continue (ISO-8601 UTC, "" when nothing is owed or nothing waits on a time);

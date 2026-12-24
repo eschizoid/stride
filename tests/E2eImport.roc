@@ -179,7 +179,7 @@ E2eImport :: [].{
 		# recorded, so the rule can change without a re-import
 		check!("...keeping the Push Up's recorded weight that the set rows count as 0 kg", Str.trim(sh!("sqlite3 '${ctx.db}' \"SELECT payload FROM strength_logs WHERE activity_id = 20590139628;\" | jq -r '[.exercise_sets[] | select(.exercise_name == \"Push Up\") | .weight.value] | unique | join(\",\")'")) == "79.4 kg")?
 		check!("...stamped with a UTC import time, and nothing stored for the skipped workout", Str.trim(sql!(ctx.db, "SELECT COUNT(*) || ':' || SUM(imported_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z') FROM strength_logs WHERE activity_id IN (20590139628, 20575593919);")) == "1:1")?
-		check!("strength import conforms to its schema", validate_schema!(ctx, "strength import ${fx}", "strength-import") == "")?
+		check!("strength import conforms to its schema", validate_schema!(ctx, "strength import ${fx}", "strength_import") == "")?
 		check!("...and the human line names each workout's outcome", Str.trim(stride_human!(ctx.bin, ctx.home, ["strength", "import", fx])) == "imported 20590139628: 3 rows, 9 sets\n  counted at 0 kg as bodyweight: Push Up, 3 sets (recorded 79.4 kg)\nskipped 20575593919: no_sets")?
 		# a lone workout object on stdin, same activity, different sets: the log
 		# and the rows are replaced, not appended to

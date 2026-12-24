@@ -289,7 +289,7 @@ which is exactly why they need stating rather than inferring.
 | Envelope (`json_schema_version`)           | bumps when the WRAPPER changes, or a payload field is removed or retyped                                              |
 | CLI commands and arguments                 | additive; a name that parses in 1.x keeps parsing to the same variant                                                 |
 | Judgment-tier data                         | survives every upgrade, unconditionally, because it cannot be re-derived                                              |
-| `schemas/v3/*.json`                        | see below, because these schemas are not a third-party contract                                                       |
+| `schemas/v4/*.json`                        | see below, because these schemas are not a third-party contract                                                       |
 
 Adding a payload key is non-breaking to readers and breaking to validators. Both halves of that were already written
 down and they appear to contradict each other. The envelope rule says adding a field does not bump the version, because

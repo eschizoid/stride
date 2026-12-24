@@ -73,7 +73,7 @@ md-fmt:
 md-check:
     sh tools/markdown.sh check
 
-# the skill's payload literals against schemas/v3. Deliberately NOT dependent on `build`:
+# the skill's payload literals against schemas/v4. Deliberately NOT dependent on `build`:
 # it reads source and schemas only, never runs the binary, so it cannot touch a database.
 skill-shapes:
     sh tools/skill-shapes.sh
@@ -97,7 +97,7 @@ adapter-fixtures:
     sh tools/adapter-fixtures.sh
 
 # validate this machine's real payloads against the published contract
-# (schemas/v3/*.json). e2e runs the same validator against fixtures; this is the
+# (schemas/v4/*.json). e2e runs the same validator against fixtures; this is the
 # "does MY data conform" pass, for after a schema or payload change. Depends on
 # build so it can never report "conforms" because ./stride was missing, and it
 # EXITS NON-ZERO on a violation — a checker that always succeeds is decoration.
@@ -109,7 +109,7 @@ schema-check: build
     rc=0
     # `commands` needs no database, so it is the one payload check that can
     # never be skipped — a real contract test even on a fresh install
-    errs=$(STRIDE_FORMAT=json ./stride --help 2>&1 | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v3/commands.json -f tools/validate.jq 2>&1 || true)
+    errs=$(STRIDE_FORMAT=json ./stride --help 2>&1 | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v4/commands.json -f tools/validate.jq 2>&1 || true)
     if [ -n "$errs" ]; then echo "commands:"; echo "$errs"; rc=1; else echo "commands: conforms"; fi
     # DERIVED from the command table, never written out — a hand-written copy drifted.
     # `activity` is excluded and handled below (its argument comes from the data).
@@ -265,7 +265,7 @@ schema-check: build
                 echo "$inv: FAILED ($code) — schema-check has not classified this code; it does not know whether this is the data or the invocation"
                 rc=1; rejected=$((rejected + 1)); continue ;;
         esac
-        errs=$(printf '%s' "$out" | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v3/$schema -f tools/validate.jq 2>&1 || true)
+        errs=$(printf '%s' "$out" | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v4/$schema -f tools/validate.jq 2>&1 || true)
         checked=$((checked + 1))
         if [ -n "$errs" ]; then echo "$inv:"; echo "$errs"; rc=1; else echo "$inv: conforms"; fi
     done < "$forms"
@@ -316,7 +316,7 @@ schema-check: build
             if [ -z "$code" ]; then
                 # ONE payload by design — the walk stops at the first row that yields one;
                 # widening to structural variation means deciding "enough shapes".
-                errs=$(printf '%s' "$raw" | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v3/activity.json -f tools/validate.jq 2>&1 || true)
+                errs=$(printf '%s' "$raw" | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v4/activity.json -f tools/validate.jq 2>&1 || true)
                 if [ -n "$errs" ]; then echo "activity $id:"; echo "$errs"; rc=1; else echo "activity $id: conforms"; fi
                 validated=1; break
             fi
@@ -336,9 +336,9 @@ schema-check: build
         fi
     fi
     # the envelope schema covers BOTH arms, so this one is never skipped
-    errs=$(STRIDE_FORMAT=json ./stride summary 2>&1 | jq -r --slurpfile schema schemas/v3/envelope.json -f tools/validate.jq 2>&1 || true)
+    errs=$(STRIDE_FORMAT=json ./stride summary 2>&1 | jq -r --slurpfile schema schemas/v4/envelope.json -f tools/validate.jq 2>&1 || true)
     if [ -n "$errs" ]; then echo "envelope:"; echo "$errs"; rc=1; else echo "envelope: conforms"; fi
-    for f in schemas/v3/*.json; do
+    for f in schemas/v4/*.json; do
         lint=$(jq -r -f tools/schema-lint.jq "$f" 2>&1 || true)
         if [ -n "$lint" ]; then echo "$lint"; rc=1; fi
     done

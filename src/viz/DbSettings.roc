@@ -118,9 +118,9 @@ DbSettings :: [].{
 
 # a set answers the stored value, an unset the removal, a refusal the
 # engine's own message, and nothing at all says so
-expect DbSettings.parse_written("{\"schema_version\":3,\"data\":{\"key\":\"weather_lat\",\"value\":\"41.88\"}}") == Stored("41.88")
-expect DbSettings.parse_written("{\"schema_version\":3,\"data\":{\"key\":\"units\",\"removed\":true}}") == Removed
-expect DbSettings.parse_written("{\"error\":{\"code\":\"bad_value\",\"message\":\"age takes whole years from 1 to 120 — got '210'\"},\"schema_version\":3}") == Refused("age takes whole years from 1 to 120 — got '210'")
+expect DbSettings.parse_written("{\"schema_version\":4,\"data\":{\"key\":\"weather_lat\",\"value\":\"41.88\"}}") == Stored("41.88")
+expect DbSettings.parse_written("{\"schema_version\":4,\"data\":{\"key\":\"units\",\"removed\":true}}") == Removed
+expect DbSettings.parse_written("{\"error\":{\"code\":\"bad_value\",\"message\":\"age takes whole years from 1 to 120 — got '210'\"},\"schema_version\":4}") == Refused("age takes whole years from 1 to 120 — got '210'")
 expect DbSettings.parse_written("") == Refused("stride answered nothing")
 
 # a set ends the flags before its value, and an empty value is an unset

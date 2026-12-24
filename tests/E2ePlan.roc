@@ -300,7 +300,7 @@ E2ePlan :: [].{
 		# ...and a steal payload is the one the schema has to admit. The four
 		# conformance lines in the action block all land on non-steal arms, so this
 		# is the only check of `released_substitute_of` against complete.json.
-		check!("...and a steal payload conforms to complete.json", Str.trim(sh!("printf '%s' '${steal_json}' | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v3/complete.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...and a steal payload conforms to complete.json", Str.trim(sh!("printf '%s' '${steal_json}' | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v4/complete.json -f tools/validate.jq 2>&1")) == "")?
 		# ...and the human sentence carries BOTH clauses. The arm builds one string from two
 		# independent notes, so a clause dropped there is invisible to any JSON assertion.
 		# ...re-staged rather than re-read, because the steal CONSUMED the tombstone link: a
@@ -361,7 +361,7 @@ E2ePlan :: [].{
 		# `replaced_activity` does would report 0 on this payload, and that mutant was green.
 		check!("...while replacing no completion, because a skipped row holds none", Str.trim(sh!("printf '%s' '${b_json}' | jq -r '.data.replaced_activity | tojson'")) == "0")?
 		check!("...and the substitute link really is gone from the row", Str.trim(sql!(ctx.db, "SELECT COALESCE(substitute_activity_id,0) FROM planned_sessions WHERE id = ${b1.vic};")) == "0")?
-		check!("...and this payload conforms too", Str.trim(sh!("printf '%s' '${b_json}' | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v3/complete.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...and this payload conforms too", Str.trim(sh!("printf '%s' '${b_json}' | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v4/complete.json -f tools/validate.jq 2>&1")) == "")?
 		b2 = bstage!("2099-10-03", "2099-10-04", "308", "309")?
 		b_human = stride_human!(ctx.bin, ctx.home, ["complete", b2.vic, "309"])
 		check!("...and the human line names both, on a fresh instance of the same state", Str.contains(b_human, "dropping substitute activity 308") and Str.contains(b_human, "released its old substitute link on session #${b2.hold}"))?

@@ -1,6 +1,6 @@
 {
   "title": "plan",
-  "description": "The planning bundle. `summary` is intentionally typed loosely here — it is the summary payload and is validated against schemas/v3/summary.json in the same run; this validator has no $ref, so cross-file composition happens at the call site rather than being faked with a duplicated copy that would drift.",
+  "description": "The planning bundle. `summary` is intentionally typed loosely here — it is the summary payload and is validated against schemas/v4/summary.json in the same run; this validator has no $ref, so cross-file composition happens at the call site rather than being faked with a duplicated copy that would drift.",
   "type": "object",
   "additionalKeys": false,
   "required": [
@@ -372,7 +372,7 @@
     },
     "weather": {
       "type": "object",
-      "description": "The stored weather forecast beside the plan (ADR 0023), the block `stride weather` answers with, read from the database only so `plan` stays offline: `stride weather` and `stride sync` fetch it. All values SI; see schemas/v3/weather.json.",
+      "description": "The stored weather forecast beside the plan (ADR 0023), the block `stride weather` answers with, read from the database only so `plan` stays offline: `stride weather` and `stride sync` fetch it. All values SI; see schemas/v4/weather.json.",
       "additionalKeys": false,
       "required": [
         "place_known",

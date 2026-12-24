@@ -140,7 +140,7 @@ E2eStops :: [].{
 			# "list_rate_limited", a value of sync.json's `stopped` enum, and emitting
 			# it at all needs a list-429 mock that only these two halves have. Without
 			# this check, deleting the value from the enum passes the suite.
-			check!("the list-refused payload conforms to the schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v3/sync.json -f tools/validate.jq 2>&1")) == "")?
+			check!("the list-refused payload conforms to the schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
 			# PARTIAL progress, against a second mock serving a full page then refusing.
 			# Everything above runs on a page-one refusal, where nothing was upserted, so
 			# `synced` is 0 whether the accumulator is carried out or thrown away.
@@ -170,7 +170,7 @@ E2eStops :: [].{
 			# nothing was updated on a first run, and `updated_activities` survived being
 			# replaced by `synced` because no check read it
 			check!("...and nothing updated, because every row was new", pq!(".data.updated_activities") == "0")?
-			check!("the partial-list payload conforms to the schema too", Str.trim(sh!("jq '.data' '${part_home}/out.json' 2>&1 | jq -r --slurpfile schema schemas/v3/sync.json -f tools/validate.jq 2>&1")) == "")?
+			check!("the partial-list payload conforms to the schema too", Str.trim(sh!("jq '.data' '${part_home}/out.json' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
 			# Run it AGAIN against the same mock. `synced` is what was re-listed and
 			# `new_activities` is what was inserted, and on the first run both are 200 — so
 			# either one hardcoded to the other passes. The second run separates them: the same
@@ -235,12 +235,12 @@ E2eStops :: [].{
 			check!("...a human run on a spent day waits once for the daily allowance", Str.contains(human_cap, "daily allowance     ") and Str.contains(human_cap, "was still spent after its reset"))?
 			check!("...and a run with nothing it can do spends NOTHING finding that out", str_to_i64(Str.trim(sql!(db, "SELECT COALESCE((SELECT value FROM config WHERE key='strava_reads_today'),'0');"))) == cap_before)?
 			# ...and that payload CONFORMS. Every other stop-reason arm validates its payload
-			# and this one did not — the one arm that added a value to a schemas/v3 enum. The
+			# and this one did not — the one arm that added a value to a schemas/v4 enum. The
 			# closed record annotation pins the shape at compile time (ADR 0000 section 9c), so
 			# what this adds is that the `stopped` VALUE lands in the enum, which is precisely
 			# what this change touched.
 			_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' ${envs} '${bin}' sync >'${bo}' 2>/dev/null")
-			check!("...and the daily-cap payload conforms to the sync schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v3/sync.json -f tools/validate.jq 2>&1")) == "")?
+			check!("...and the daily-cap payload conforms to the sync schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
 			check!("...naming the next midnight UTC as the time to continue", bfq!(".data.resume_at") == midnight_iso!({}))?
 			check!("...and the human line names the local time the allowance returns", Str.contains(human_cap, "it returns at ${midnight_local!({})}, midnight UTC"))?
 			# the run that started on a spent day asked Strava for nothing, and says so
@@ -344,7 +344,7 @@ E2eStops :: [].{
 			check!("...counting what it stored before the 429", bfq!(".data.streams_fetched") == "1")?
 			check!("...leaving the 429'd id pending", bfq!(".data.pending_streams") == "1")?
 			check!("...and resumable, because waiting will help", bfq!(".data.resumable") == "true")?
-			check!("the rate-limited payload conforms to the schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v3/sync.json -f tools/validate.jq 2>&1")) == "")?
+			check!("the rate-limited payload conforms to the schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
 			# fresh queue: the JSON run above already stored one, so without this the
 			# human run drains what is left and renders an EMPTY tail instead. A human run
 			# waits for the next window, shortened here to two seconds, and a fresh window
@@ -398,7 +398,7 @@ E2eStops :: [].{
 			check!("...still reporting the budget stop, honestly", bfq!(".data.stopped") == "budget_reached")?
 			check!("...yet NOT resumable, because nothing is left", bfq!(".data.resumable") == "false")?
 			check!("...having stored the id the first run could not reach", bfq!(".data.streams_fetched") == "1")?
-			check!("the budget-stopped payload conforms to the schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v3/sync.json -f tools/validate.jq 2>&1")) == "")?
+			check!("the budget-stopped payload conforms to the schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
 			# fresh queue, same reason as the rate-limited branch above. A human run with
 			# the window full WAITS for the next one, shortened here to five seconds, and
 			# finishes the queue in the same command. Started just past a mark of that
@@ -523,7 +523,7 @@ E2eStops :: [].{
 		check!("...and the day's stored count rises to what the list's header reported", Str.trim(sql!("${hd}/.stride/db.sqlite", "SELECT value FROM config WHERE key='strava_reads_today';")) == "505")?
 		check!("...a --json run that never waits (${I64.to_str(hd_elapsed)} s)", hd_elapsed < 5)?
 		check!("...naming the next window's opening instead", hq!(".data.resume_at | test(\"T[0-9]{2}:(00|15|30|45):10Z$\")") == "true" and hq!(".data.resumable") == "true")?
-		check!("...in a payload that conforms to its schema", Str.trim(sh!("jq '.data' '${hd}/out' | jq -r --slurpfile schema schemas/v3/sync.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...in a payload that conforms to its schema", Str.trim(sh!("jq '.data' '${hd}/out' | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
 		_ = sh!("rm -rf '${hd}'")
 
 		# ── with no headers, the engine's own count paces alone: the list and three

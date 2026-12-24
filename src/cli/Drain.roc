@@ -429,7 +429,7 @@ Drain :: [].{
 	# The tag <-> wire-string vocabulary, in one place. `sync_stopped_label` is the
 	# PRODUCTION entry point and delegates the four drain reasons to `stopped_label`,
 	# so a rename cannot land on one spelling only. These six strings are the enum in
-	# schemas/v3/sync.json; changing one without the other is a contract break.
+	# schemas/v4/sync.json; changing one without the other is a contract break.
 	stopped_label : StopReason -> Str
 	stopped_label = |r|
 		match r {
@@ -624,7 +624,7 @@ expect Drain.resume_epoch(FromDrain(Complete), True, { window: 1795601710, day: 
 
 expect Drain.score_first(412, 94) and !(Drain.score_first(3, 94)) and !(Drain.score_first(94, 94))
 
-# the wire strings, pinned by equality. These must equal the enum in schemas/v3/sync.json.
+# the wire strings, pinned by equality. These must equal the enum in schemas/v4/sync.json.
 expect Drain.stopped_label(Complete) == "complete"
 expect Drain.stopped_label(BudgetReached) == "budget_reached"
 expect Drain.stopped_label(RateLimited) == "rate_limited"

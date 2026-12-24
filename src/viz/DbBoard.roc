@@ -309,17 +309,17 @@ DbBoard :: [].{
 # the engine's payload, as `stride project` prints it; a baseline it could
 # not measure, or output that is not the payload, projects nothing
 expect {
-	p = DbBoard.parse_projection("{\"schema_version\":3,\"data\":{\"atl\":40.5,\"baseline_known\":true,\"ctl\":47.92,\"days_away\":4,\"ftp_known\":true,\"hypothetical\":[],\"plan_source\":\"recorded\",\"projected_from\":\"2026-11-04\",\"sessions_considered\":4,\"sessions_projected\":1,\"target_date\":\"2026-11-08\",\"tsb\":7.42}}")
+	p = DbBoard.parse_projection("{\"schema_version\":4,\"data\":{\"atl\":40.5,\"baseline_known\":true,\"ctl\":47.92,\"days_away\":4,\"ftp_known\":true,\"hypothetical\":[],\"plan_source\":\"recorded\",\"projected_from\":\"2026-11-04\",\"sessions_considered\":4,\"sessions_projected\":1,\"target_date\":\"2026-11-08\",\"tsb\":7.42}}")
 	p.ok and (p.ctl - 47.92).abs() < 0.001 and (p.tsb - 7.42).abs() < 0.001 and p.considered == 4 and p.projected == 1
 }
-expect !(DbBoard.parse_projection("{\"schema_version\":3,\"data\":{\"atl\":0,\"baseline_known\":false,\"ctl\":0,\"sessions_considered\":0,\"sessions_projected\":0,\"tsb\":0}}").ok)
+expect !(DbBoard.parse_projection("{\"schema_version\":4,\"data\":{\"atl\":0,\"baseline_known\":false,\"ctl\":0,\"sessions_considered\":0,\"sessions_projected\":0,\"tsb\":0}}").ok)
 expect !(DbBoard.parse_projection("").ok)
 
 # the series is read row by row, each row's own fields and flag, and the
 # top-level numbers stay the payload's own although every row carries the
 # same keys and the series sorts before `tsb`
 expect {
-	p = DbBoard.parse_projection("{\"schema_version\":3,\"data\":{\"atl\":53.2,\"baseline_known\":true,\"ctl\":54.2,\"days_away\":3,\"ftp_known\":true,\"hypothetical\":[],\"plan_source\":\"recorded\",\"projected_from\":\"2026-11-25\",\"series\":[{\"atl\":55.35,\"ctl\":53.21,\"date\":\"2026-11-26\",\"load\":6.67,\"load_known\":true,\"load_source\":\"target\",\"tsb\":-2.14},{\"atl\":49.1,\"ctl\":52.0,\"date\":\"2026-11-27\",\"load\":0,\"load_known\":false,\"load_source\":\"none\",\"tsb\":2.9},{\"atl\":53.2,\"ctl\":54.2,\"date\":\"2026-11-28\",\"load\":81.5,\"load_known\":true,\"load_source\":\"estimate\",\"tsb\":1.0}],\"sessions_considered\":3,\"sessions_projected\":2,\"target_date\":\"2026-11-28\",\"tsb\":1.0,\"unprojected\":[{\"date\":\"2026-11-27\",\"reason\":\"no_target\",\"target_literal\":\"\"}]}}")
+	p = DbBoard.parse_projection("{\"schema_version\":4,\"data\":{\"atl\":53.2,\"baseline_known\":true,\"ctl\":54.2,\"days_away\":3,\"ftp_known\":true,\"hypothetical\":[],\"plan_source\":\"recorded\",\"projected_from\":\"2026-11-25\",\"series\":[{\"atl\":55.35,\"ctl\":53.21,\"date\":\"2026-11-26\",\"load\":6.67,\"load_known\":true,\"load_source\":\"target\",\"tsb\":-2.14},{\"atl\":49.1,\"ctl\":52.0,\"date\":\"2026-11-27\",\"load\":0,\"load_known\":false,\"load_source\":\"none\",\"tsb\":2.9},{\"atl\":53.2,\"ctl\":54.2,\"date\":\"2026-11-28\",\"load\":81.5,\"load_known\":true,\"load_source\":\"estimate\",\"tsb\":1.0}],\"sessions_considered\":3,\"sessions_projected\":2,\"target_date\":\"2026-11-28\",\"tsb\":1.0,\"unprojected\":[{\"date\":\"2026-11-27\",\"reason\":\"no_target\",\"target_literal\":\"\"}]}}")
 	near = |a, b| (a - b).abs() < 0.001
 	p.ok
 		and near(p.ctl, 54.2)
@@ -348,7 +348,7 @@ expect !(DbBoard.parse_projection("{\"data\":{\"atl\":40.5,\"baseline_known\":tr
 # check, and the projection still reads
 expect {
 	row = |d, known, mae| "{\"days_out\":${d},\"fatigue_bias\":0.1,\"fatigue_mae\":3.2,\"fatigue_max\":9.5,\"fatigue_unchanged_mae\":3.0,\"fitness_bias\":-0.7,\"fitness_mae\":${mae},\"fitness_max\":6.15,\"fitness_unchanged_mae\":2.08,\"form_bias\":0.3,\"form_mae\":8.1,\"form_max\":16.5,\"form_unchanged_mae\":7.0,\"known\":${known},\"last_base\":\"2026-11-08\",\"load_sources\":{\"estimate\":2,\"habit\":109,\"none\":0,\"rest\":0,\"target\":1},\"weeks_checked\":8}"
-	doc = |check| "{\"schema_version\":3,\"data\":{\"atl\":40.5,\"baseline_known\":true,\"ctl\":47.92,\"days_away\":3,${check}\"ftp_known\":true,\"series\":[],\"sessions_considered\":0,\"sessions_projected\":0,\"tsb\":7.42}}"
+	doc = |check| "{\"schema_version\":4,\"data\":{\"atl\":40.5,\"baseline_known\":true,\"ctl\":47.92,\"days_away\":3,${check}\"ftp_known\":true,\"series\":[],\"sessions_considered\":0,\"sessions_projected\":0,\"tsb\":7.42}}"
 	check = |rows, tail| "\"forecast_check\":{\"horizons\":[${rows}],\"problem\":\"\",${tail}},"
 	full = doc(check("${row("7", "true", "4.1")},${row("14", "true", "2.14")},${row("28", "false", "0")}", "\"ran\":true,\"weeks\":8"))
 	short = doc(check("${row("7", "false", "0")},${row("14", "false", "0")},${row("28", "false", "0")}", "\"ran\":true,\"weeks\":8"))

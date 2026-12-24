@@ -422,7 +422,7 @@ Command := [
 	##   name (form)  — both directions: every multi-word name must be one the parser
 	##                  reaches, and every two-literal arm the parser has must be
 	##                  accounted for, with the leftovers pinned as a value.
-	##   schema       — must exist, every file in schemas/v3 must be claimed or pinned, AND
+	##   schema       — must exist, every file in schemas/v4 must be claimed or pinned, AND
 	##                  each form is run and its payload validated against the file it
 	##                  names. A wrong-but-existing filename looks exactly like a right one.
 	##   mutates      — run against a fixture copy; the database contents must not move.
@@ -458,7 +458,7 @@ Command := [
 		## one form an unattended agent must not call.
 		interactive : Bool,
 
-		## the file under schemas/v3 its success payload validates against, "" when the
+		## the file under schemas/v4 its success payload validates against, "" when the
 		## command has no machine payload of its own.
 		schema : Str,
 
@@ -603,14 +603,14 @@ Command := [
 		## the window's directive lifecycle run once, headless, through the same
 		## core.Bus statements the window polls with; it consumes and marks rows,
 		## so it writes
-		writes("viz tick", [opt("--no-ack")], "viz-tick.json"),
+		writes("viz tick", [opt("--no-ack")], "viz_tick.json"),
 
 		## one directive row, every value checked before the write: a field
 		## outside its vocabulary is bad_directive, a view the window did not
 		## publish too, and a database no window has published to is
 		## no_viz_capabilities. Each field is optional and may come in any
 		## order; the examples name each field once.
-		errs(writes("viz show", List.append(List.map(show_examples, |e| opt_ex("<${e.field}=value>", "${e.field}=${e.example}")), opt("--wait")), "viz-show.json"), ["bad_directive", "no_viz_capabilities"]),
+		errs(writes("viz show", List.append(List.map(show_examples, |e| opt_ex("<${e.field}=value>", "${e.field}=${e.example}")), opt("--wait")), "viz_show.json"), ["bad_directive", "no_viz_capabilities"]),
 		errs(reads("zones", [], "zones.json"), ["no_power_data", "no_threshold"]),
 
 		## per-exercise progression + monthly tonnage with coverage (#522);
@@ -623,7 +623,7 @@ Command := [
 		## `skipped` entry in the payload, not an error. The example is empty: a
 		## file path is not statically knowable, and `-` reads stdin, which an
 		## unattended caller filling arguments from this table cannot supply.
-		errs(writes("strength import", [req_ex("<file|->", "")], "strength-import.json"), ["bad_json", "unreadable_file"]),
+		errs(writes("strength import", [req_ex("<file|->", "")], "strength_import.json"), ["bad_json", "unreadable_file"]),
 		errs(reads("pz", [], "zones.json"), ["no_power_data", "no_threshold"]),
 		errs(reads("compare", [opt("<week|month>")], "compare.json"), ["bad_period", "no_data", "unreadable_activity_date", "unreadable_daily_load_day"]),
 		errs(reads("review", [opt_ex("<week|YYYY-MM-DD>", "week")], "review.json"), ["unreadable_activity_date", "unreadable_config"]),

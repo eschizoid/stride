@@ -31,7 +31,7 @@ Stride.
 - `stride --json` answers with the command table `{commands, flags, universal_error_codes}`, one entry per callable form
   (`week` and `week add` are separate), each `{name, args, mutates, network, interactive, schema, error_codes}` with
   args `{name, required, example}`. CI checks the table against the binary, so
-  **when the table and this skill disagree, the table is right.** `schemas/v3/<schema>` in the repository holds each
+  **when the table and this skill disagree, the table is right.** `schemas/v4/<schema>` in the repository holds each
   payload's formal shape.
 - Only `sync`, `setup`, `auth`, `weather` and `weather place` use the network. `auth` and `setup` are
   `interactive: true`: run bare at a terminal they prompt, and with no terminal they fail with `stdin_closed`. Drive

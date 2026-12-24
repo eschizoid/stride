@@ -22,7 +22,7 @@ E2eAgent :: [].{
 		# networked forms only because auth and sync both write today — and the first
 		# version swept in `init` and `sync`, one writing to the fixture, one reaching
 		# for the network from the offline driver.
-		schema_mismatch = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.schema != \"\") | select(.mutates == false) | select(.network == false) | select([.args[] | select(.required) | select(.example == \"\")] | length == 0) | \"\\([.name] + [.args[] | select(.required) | .example] | join(\" \"))\\t\\(.schema)\"' | while IFS=$'\\t' read -r n sc; do out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' $n 2>/dev/null); echo \"$out\" | jq -e '.data' >/dev/null 2>&1 || continue; bad=$(echo \"$out\" | jq '.data' | jq -r --slurpfile schema schemas/v3/$sc -f tools/validate.jq 2>&1 | head -1); [ -z \"$bad\" ] || echo \"$n->$sc\"; done | tr '\\n' ' '"))
+		schema_mismatch = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.schema != \"\") | select(.mutates == false) | select(.network == false) | select([.args[] | select(.required) | select(.example == \"\")] | length == 0) | \"\\([.name] + [.args[] | select(.required) | .example] | join(\" \"))\\t\\(.schema)\"' | while IFS=$'\\t' read -r n sc; do out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' $n 2>/dev/null); echo \"$out\" | jq -e '.data' >/dev/null 2>&1 || continue; bad=$(echo \"$out\" | jq '.data' | jq -r --slurpfile schema schemas/v4/$sc -f tools/validate.jq 2>&1 | head -1); [ -z \"$bad\" ] || echo \"$n->$sc\"; done | tr '\\n' ' '"))
 		check!("every form's payload conforms to the schema the TABLE names for it (bad: ${schema_mismatch})", schema_mismatch == "")?
 		# ...and that loop validated a real number of forms rather than skipping them
 		# all: `validated != "0"` cannot see 15 selected vs 13 validated, and the
@@ -149,7 +149,7 @@ E2eAgent :: [].{
 		# ORDERING: required arguments must form a PREFIX. Both probes verify the
 		# required COUNT, neither its position, so swapping a required and an optional
 		# preserves both counts and passes. Not only a contract lie:
-		# schemas/v3/commands.json states "required ones first" and THREE probes build
+		# schemas/v4/commands.json states "required ones first" and THREE probes build
 		# command lines with `select(.required)`, which silently drops an optional
 		# sitting between required ones — asserting it makes those three sound rather
 		# than lucky.

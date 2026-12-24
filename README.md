@@ -291,7 +291,7 @@ you use most:
 
 With `--json`, every query command answers `{"schema_version":3,"data":{…}}` on success, and on failure
 `{"schema_version":3,"error":{"code":"…","message":"…"}}` with exit status 1. `stride --json` lists every command with
-its arguments and error codes, and `schemas/v3/` describes every payload.
+its arguments and error codes, and `schemas/v4/` describes every payload.
 
 ## Build from source
 

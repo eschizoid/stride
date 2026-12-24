@@ -241,7 +241,7 @@
     },
     "forecast_check": {
       "type": "object",
-      "description": "How close the projection's forecast of the recorded plan has been, the check `project` reports in its own forecast_check (see schemas/v3/project.json for how it is built). A check that cannot be read reports every distance known: false with weeks_checked 0.",
+      "description": "How close the projection's forecast of the recorded plan has been, the check `project` reports in its own forecast_check (see schemas/v4/project.json for how it is built). A check that cannot be read reports every distance known: false with weeks_checked 0.",
       "additionalKeys": false,
       "required": [
         "weeks",
