@@ -259,3 +259,17 @@ moment after the window. A GUI app inherits a short PATH, so the search finds wh
 names each system's), and an agent installed elsewhere leaves the panel unoffered until the athlete sets
 `coach_panel on`. The capabilities are published once the window knows what it offers, so `stride viz` never reports the
 panel off while the search is still out.
+
+## Update, 2026-12-24
+
+Claude Code asked the athlete to trust the folder `~/.stride` at every start of the panel (#1156). The window passed
+`--add-dir <home>/.stride` so the coach's `stride` could write the database under Claude Code's sandbox, and an
+interactive `--add-dir` for a folder its workspace trust does not cover asks first, with an answer that holds for that
+session only. Claude Code's lines now carry no `--add-dir`. The settings file the window already writes and names by
+`--settings` gives what the coach needs instead, and no more: the sandbox's write access to that folder
+(`sandbox.filesystem.allowWrite`, on macOS and linux, where the sandbox runs), and `Read` rules for the plugin the coach
+is handed and the window's captures folder, written as Claude Code matches an absolute path, after `//` and on Windows
+in its POSIX form. That is less access than `--add-dir` gave, which also made the folder a working directory the agent
+could edit in. The window never answers or suppresses the question for the athlete and never writes Claude Code's own
+record of trusted folders; the one question about the coach folder itself, asked at its first start, stays. Codex and
+Antigravity keep `--add-dir`: neither's documentation describes a question it asks at each start for it.

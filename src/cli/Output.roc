@@ -263,7 +263,7 @@ Output :: [].{
 	# such a process, and allowing writes to the one folder is enough.
 	unwritable_folder_msg : Str -> Str
 	unwritable_folder_msg = |dir|
-		"this program may not write ${dir}, where SQLite keeps the files it needs beside the database. The program running stride may not be allowed to write the stride folder, for example an AI agent's sandbox: allow it to write ${dir} (`--add-dir` in Claude Code, Codex and Antigravity, and for a resumed Codex session `sandbox_workspace_write.writable_roots`), rather than giving it full access"
+		"this program may not write ${dir}, where SQLite keeps the files it needs beside the database. The program running stride may not be allowed to write the stride folder, for example an AI agent's sandbox: allow it to write ${dir} (`sandbox.filesystem.allowWrite` in Claude Code's settings, `--add-dir` in Codex and Antigravity, and for a resumed Codex session `sandbox_workspace_write.writable_roots`), rather than giving it full access"
 
 	# A database at `path` that SQLite could not open, with whether this
 	# process may write its folder `dir`: when it may not, that is why;
@@ -521,7 +521,7 @@ expect {
 	sandboxed = Output.unreadable_database_msg("/h/.stride/db.sqlite", "/h/.stride", Bool.False)
 	plain = Output.unreadable_database_msg("/h/.stride/db.sqlite", "/h/.stride", Bool.True)
 	Str.starts_with(sandboxed, "/h/.stride/db.sqlite exists but could not be opened: this program may not write /h/.stride,")
-		and Str.contains(sandboxed, "for example an AI agent's sandbox: allow it to write /h/.stride (`--add-dir` in Claude Code, Codex and Antigravity, and for a resumed Codex session `sandbox_workspace_write.writable_roots`), rather than giving it full access")
+		and Str.contains(sandboxed, "for example an AI agent's sandbox: allow it to write /h/.stride (`sandbox.filesystem.allowWrite` in Claude Code's settings, `--add-dir` in Codex and Antigravity, and for a resumed Codex session `sandbox_workspace_write.writable_roots`), rather than giving it full access")
 		and !(Str.contains(plain, "sandbox")) and Str.contains(plain, "check its permissions and the ownership of its directory")
 		and List.all([sandboxed, plain], |m| Str.ends_with(m, "(`init` will not fix this)"))
 }

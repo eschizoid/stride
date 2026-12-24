@@ -1057,10 +1057,10 @@ setting names is not on the PATH, `codex · exited with code 1` or `codex · end
 Until input lands after a refusal the words say why it was lost instead (`typing was lost`), and the dot keeps the
 state.
 
-Every agent's command line, fresh and resumed, ends by letting the commands the coach runs write `~/.stride`, the folder
-that holds the database and the coach folder, so they may write the database without the athlete widening the agent's
-sandbox. SQLite keeps a WAL database's `-wal` and `-shm` files beside it and creates or writes them to open and to
-change it, so a sandbox that lets the agent write only the coach folder leaves `stride` unable to open the database
+Every agent's start, fresh and resumed, lets the commands the coach runs write `~/.stride`, the folder that holds the
+database and the coach folder, so they may write the database without the athlete widening the agent's sandbox. SQLite
+keeps a WAL database's `-wal` and `-shm` files beside it and creates or writes them to open and to change it, so a
+sandbox that lets the agent write only the coach folder leaves `stride` unable to open the database
 (`unreadable_database`) or, once those files exist, unable to change it (`database_error`, `ReadOnly`), while the
 window, outside the sandbox, reads it as usual. Each agent documents the one-folder grant:
 
@@ -1074,11 +1074,17 @@ window, outside the sandbox, reads it as usual. Each agent documents the one-fol
   backslashes. The grant applies under `workspace-write`, the sandbox the athlete's own setting chooses; the panel does
   not choose one. That sandbox keeps the network off unless config turns it on; the coach folder's rules, below, run
   stride outside it, so `stride sync` reaches Strava once the athlete trusts that folder.
-- Claude Code's [CLI reference](https://code.claude.com/docs/en/cli-reference) describes `--add-dir` as adding
-  "additional working directories for Claude to read and edit files", and its
-  [sandbox reference](https://code.claude.com/docs/en/sandbox-reference) counts a folder given by `--add-dir` among
-  those its Bash sandbox, off until the athlete turns it on, lets commands write. Both lines take it; it takes every
-  argument after it up to the next flag as another folder, so it comes last.
+- Claude Code takes the grant from the settings file the panel names by `--settings`, not from `--add-dir`: an
+  interactive `--add-dir` for a folder its workspace trust does not cover asks the athlete to trust it first, at every
+  start, since the answer holds for that session only. Its
+  [settings reference](https://code.claude.com/docs/en/settings-reference) names `sandbox.filesystem.allowWrite`, the
+  paths beyond the working directory its Bash sandbox, off until the athlete turns it on, lets commands write, with a
+  leading `/` for an absolute path; the file gives it `~/.stride` and nothing else. Its
+  [permissions page](https://code.claude.com/docs/en/permissions) writes an absolute path in a `Read` rule after `//`,
+  and a Windows path in the POSIX form it matches (`C:\Users\a` as `/c/Users/a`), so the file allows `Read` of the
+  plugin's folder and the window's captures folder. Claude Code's sandbox runs on macOS and linux; on Windows the file
+  carries no sandbox setting. The panel never answers or suppresses a trust question and never writes Claude Code's own
+  record of trusted folders, so the one question about the coach folder itself, asked at its first start, stays.
 - Antigravity's [CLI reference](https://antigravity.google/docs/cli/reference) describes `--add-dir` as adding "a
   directory to the workspace", and its [terminal sandbox](https://antigravity.google/docs/sandbox) mounts the
   workspace's folders read-write. Both lines take it.
@@ -1129,7 +1135,7 @@ without reading the skill or running a command again. The last conversation is e
 folder the agent starts in, so it is the coach's and never a project's. None of the three needs a prompt to resume, and
 each opens the conversation interactively:
 
-- Claude Code: `claude --continue`, with the plugin, the permission file and the folder grant. Its
+- Claude Code: `claude --continue`, with the plugin and the settings file that holds its grants. Its
   [CLI reference](https://code.claude.com/docs/en/cli-reference) lists `claude -c` as continuing the "most recent
   conversation in current directory", beside `claude -c -p "query"` for a scripted turn, and its
   [sessions page](https://code.claude.com/docs/en/sessions) says `--continue` "reopens the most recent session in the

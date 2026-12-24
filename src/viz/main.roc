@@ -1352,7 +1352,7 @@ update! = |model0, program_input, io| {
 						Err(NoStrideDir) => { agent: Err("the window has no stride directory"), resume: Ok("") }
 						Err(Unreachable) => { agent: Err("cannot open ${accc.dir}/db.sqlite"), resume: Ok("") }
 					}
-					st = Agent.start!(io, accc.dir, cwdc, settings, coach_size)
+					st = Agent.start!(io, accc.dir, cwdc, (if (cwdc == "") "" else "${cwdc}/${Captures.capture_dir}"), settings, coach_size)
 					# the line that says which agent runs, said the first time an
 					# agent starts in the panel and recorded so it is said once;
 					# a record that cannot be read or written says it again

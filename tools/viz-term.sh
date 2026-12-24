@@ -54,7 +54,8 @@
 #   shell, which says how to install one; a stand-in `claude` starts in
 #   ~/.stride/coach with the checkout's plugin, the permission file the
 #   window wrote in the coach folder's `.claude` (named by `--settings`,
-#   allowing stride and asking before a credential write) and the first
+#   allowing stride, asking before a credential write, reading the plugin
+#   and giving the sandbox the stride folder), no `--add-dir`, and the first
 #   prompt, begins a new conversation and leaves the panel's marker, runs
 #   stride's doctor and summary, greets and hears a typed line; started
 #   again it resumes with `--continue`, the plugin and the same permission
@@ -713,6 +714,8 @@ echo "stand-in $me started"
 prev=""; settings=""
 for a do [ "$prev" = --settings ] && settings="$a"; prev="$a"; done
 if [ -n "$settings" ] && [ "$(cd "$(dirname "$settings")" 2>/dev/null && pwd -P)" = "$(cd "$HOME/.stride/coach/.claude" 2>/dev/null && pwd -P)" ] && grep -qF '"Bash(stride *)"' "$settings" && grep -qF '"Bash(stride auth *)"' "$settings" && grep -qF '"Bash(stride --json config set strava_client_secret *)"' "$settings"; then echo "grant: the permission file"; fi
+if [ -n "$settings" ] && grep -qF "\"$HOME/.stride\"" "$settings" && grep -qF "\"allowWrite\"" "$settings" && grep -qF "\"Read(/$STAND_IN_LAUNCH/**)\"" "$settings"; then echo "grant: sandbox and reads"; fi
+case " $* " in *" --add-dir "*) echo "add-dir: given" ;; *) echo "add-dir: none" ;; esac
 rules="$HOME/.stride/coach/.codex/rules/stride.rules"
 if [ "$me" = codex ] && [ -f "$rules" ] && grep -qF 'pattern = ["stride"],' "$rules" && grep -qF 'decision = "allow",' "$rules" && grep -qF 'pattern = ["stride", ["auth", "setup"]],' "$rules" && grep -qF 'decision = "prompt",' "$rules"; then echo "grant: the coach rules"; fi
 [ "$(pwd -P)" = "$(cd "$HOME/.stride/coach" && pwd -P)" ] && echo "cwd: the coach directory"
@@ -866,13 +869,13 @@ await_gone "no agent installed"
 ln -s "$work/stand-in" "$agents/claude"
 open_panel "claude installed"
 await_screen "coach-greeting from claude: doctor answered data, summary answered"
-for want in 'stand-in claude started' 'cwd: the coach directory' 'prompt: doctor and summary' "prompt: the skill's file" "plugin: the checkout's root" 'grant: the permission file'; do
+for want in 'stand-in claude started' 'cwd: the coach directory' 'prompt: doctor and summary' "prompt: the skill's file" "plugin: the checkout's root" 'grant: the permission file' 'grant: sandbox and reads' 'add-dir: none'; do
   grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "the stand-in for claude did not report '$want'"; }
 done
 type_text "how is my week
 " || fail "the helper refused input for the coach"
 await_screen "heard: how is my week"
-ok "Claude Code starts in the coach directory with the plugin and the first prompt, greets from doctor and summary, and hears the athlete"
+ok "Claude Code starts in the coach directory with the plugin and the first prompt and no --add-dir, its settings giving the sandbox the stride folder and reading the plugin, greets from doctor and summary, and hears the athlete"
 capture "coach-agent-claude"
 grep -qxF 'conversation: new' "$work/screen.txt" && ! grep -qxF 'prompt: none' "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "Claude Code's first start in the coach directory did not begin a new conversation with the first prompt"; }
 [ -e "$home/.stride/coach/.started-claude" ] || fail "Claude Code's first start left no marker in the coach directory"
