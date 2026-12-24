@@ -3,6 +3,7 @@ import Pace
 import Scoring
 import core.Fit
 import core.Laps
+import core.Series
 import core.Sports
 Curves :: [].{
 	# ── curves and bests ────────────────────────────────────────────────
@@ -197,66 +198,31 @@ Curves :: [].{
 	}
 
 	# ── a sparse recording ──────────────────────────────────────────────
-	# Garmin's Smart recording "records key points where you change
-	# direction, pace, or heart rate" where Every Second "records points
-	# every second" (Forerunner 230 owner's manual, System Settings, Data
-	# Recording Settings), so a Smart recording's samples fall several
-	# seconds apart on a steady stretch, and the interval between two of
-	# them is a stretch in which nothing changed. A recording's spacing is
-	# the median interval between its samples, and the longest gap it
-	# bridges is twice that, at least max_fill_gap (the 1 Hz fill bound) and
-	# at most max_sample_gap_s (the longest gap stride credits as training
-	# time anywhere). Twice the median is a labelled best approximation
-	# (ADR 0026): no device documentation states how far apart a Smart
-	# recording's samples may fall. A recording whose bound is past the 1 Hz
-	# fill bound is sparse; one whose median interval is past
-	# max_sample_gap_s is too sparse to read, since every interval is
-	# longer than any gap it may bridge.
-
-	# The median interval between a recording's samples, in whole seconds,
-	# counted from a tally of the intervals so a long 1 Hz stream is never
-	# sorted. 0 with fewer than two samples.
-	median_spacing : List(F64) -> I64
-	median_spacing = |time| {
-		gaps = List.keep_if(List.map2(List.drop_last(time, 1), List.drop_first(time, 1), |a, b| (b - a).round_to_i64_try().ok_or(0)), |g| g > 0)
-		n = List.len(gaps)
-		if n == 0 {
-			0
-		} else {
-			tally = List.fold(gaps, Dict.empty(), |d, g| Dict.insert(d, g, Dict.get(d, g).ok_or(0.U64) + 1))
-			# walk the seconds upward until half the intervals are counted
-			top = List.fold(gaps, 0.I64, |m, g| I64.max(m, g))
-			(
-				Iter.fold(
-					(1.I64..=top).iter(),
-					{ seen: 0.U64, at: 0.I64 },
-					|acc, s|
-						if acc.at > 0 {
-							acc
-						} else {
-							seen = acc.seen + Dict.get(tally, s).ok_or(0)
-							if (seen * 2 > n) { seen, at: s } else { seen, at: 0 }
-						},
-				)
-			).at
-		}
-	}
-
-	# the longest gap between two samples a recording bridges, from its
-	# samples or from its median spacing
-	recording_bound : List(F64) -> I64
-	recording_bound = |time| spacing_bound(median_spacing(time))
-
-	spacing_bound : I64 -> I64
-	spacing_bound = |spacing| I64.min(Metrics.max_sample_gap_s, I64.max(Metrics.max_fill_gap, 2 * spacing))
+	# A recording bridges a step between two samples up to its own bound,
+	# twice its median interval within the 1 Hz fill bound and the longest
+	# gap stride credits as training time (core Series.recording_bound). One
+	# whose bound is past the 1 Hz fill bound is sparse; one whose median
+	# interval is past max_sample_gap_s is too sparse to read, since every
+	# interval is longer than any gap it may bridge.
 
 	# whether a recording bridges more than the 1 Hz fill bound
 	sparse_recording : List(F64) -> Bool
-	sparse_recording = |time| spacing_bound(median_spacing(time)) > Metrics.max_fill_gap
+	sparse_recording = |time| Series.recording_bound(time) > Metrics.max_fill_gap
 
 	# whether a recording's median interval is longer than any gap it may bridge
 	too_sparse : List(F64) -> Bool
-	too_sparse = |time| median_spacing(time) > Metrics.max_sample_gap_s
+	too_sparse = |time| Series.median_spacing(time) > Metrics.max_sample_gap_s
+
+	# Whether interval detection can place a session's blocks. A pool swim's
+	# stream steps by a length and is read by its own bound; any other
+	# recording that is too sparse holds only the few steps short enough to
+	# bridge, which side by side would read as a session they are not.
+	places_blocks : Pace.Recorded, List(F64) -> Bool
+	places_blocks = |rec, time|
+		match rec {
+			Lengths => Bool.True
+			Sampled(_) => !(too_sparse(time))
+		}
 
 	# A session's stored pace bests as `activity` shows them: each best's
 	# speed in m/s and the moving seconds it covers, both 0 beside no best
@@ -273,7 +239,7 @@ Curves :: [].{
 	pace_bests_view : Bool, { s300 : F64, s600 : F64, s1200 : F64, span300_s : I64, span600_s : I64, span1200_s : I64, spacing_s : I64 } -> PaceBests
 	pace_bests_view = |lengths, b| {
 		between_samples : Bool
-		between_samples = !lengths and spacing_bound(b.spacing_s) > Metrics.max_fill_gap
+		between_samples = !lengths and Series.spacing_bound(b.spacing_s) > Metrics.max_fill_gap
 		{
 			s300: b.s300,
 			s600: b.s600,
@@ -449,7 +415,7 @@ Curves :: [].{
 	held_bound = |rec, time|
 		match rec {
 			Lengths => Metrics.max_fill_gap
-			Sampled(_) => recording_bound(time)
+			Sampled(_) => Series.recording_bound(time)
 		}
 
 	# the standard power-duration ladder (seconds): 5s sprint .. 60min endurance
@@ -958,7 +924,7 @@ absent = |r|
 expect {
 	s = pool_lengths(90, 28.0, 25.0, 0, 0)
 	flat = List.repeat(0.0, List.len(s.time))
-	swim = Pace.graded_speed_1s_within(s.time, s.dist, flat, Pace.pace_fill_gap(Lengths))
+	swim = Pace.graded_speed_1s_within(s.time, s.dist, flat, Pace.pace_fill_gap(Lengths, s.time))
 	steady = List.len(swim) == 2520 and List.all(swim, |p| (p.v - 25.0 / 28.0).abs() < 0.001)
 	steady and near_or_false(swim_best(s, 1200, Bool.True), 25.0 / 28.0) and List.is_empty(Pace.graded_speed_1s(s.time, s.dist, flat))
 }
@@ -992,7 +958,7 @@ expect {
 gps_bests = |run| {
 	flat = List.repeat(0.0, List.len(run.time))
 	pairs = Pace.pace_speed_1s(run.time, run.dist, flat, Sampled("Run"))
-	recorded = Pace.graded_speed_1s_within(run.time, run.dist, flat, Pace.pace_fill_gap(Sampled("Run")))
+	recorded = Pace.graded_speed_1s_within(run.time, run.dist, flat, Pace.pace_fill_gap(Sampled("Run"), run.time))
 	brk = Pace.pace_break_s(Sampled("Run"))
 	{
 		b5: Curves.best_rolling_mean_moving_within(pairs, 300, brk),
@@ -1193,17 +1159,21 @@ spaced_run = |gap, legs| {
 }
 
 run_rules : { time : List(F64), dist : List(F64), alt : List(F64) } -> Curves.SampleRules
-run_rules = |r| { bound: Curves.recording_bound(r.time), break_s: Pace.pace_break_s(Sampled("Run")), still: Pace.pace_still(Sampled("Run")) }
+run_rules = |r| { bound: Series.recording_bound(r.time), break_s: Pace.pace_break_s(Sampled("Run")), still: Pace.pace_still(Sampled("Run")) }
 
 # A steady 30-minute run sampled every 15 s, as a Garmin in Smart recording
-# mode samples one: the 1 Hz series bridges no interval of it and holds no
-# 20-minute best, while between samples its 20 minutes are read at the
-# speed it was run, over exactly 20 minutes
+# mode samples one: the 1 Hz series bridges every interval of it at the
+# speed it was run, and between samples its 20 minutes are read at that
+# speed, over exactly 20 minutes
 expect {
 	r = spaced_run(15, [{ secs: 1800, v: 2.5 }])
 	one_hz = Curves.best_window_moving_within(Pace.pace_speed_1s(r.time, r.dist, r.alt, Sampled("Run")), 1200, Pace.pace_break_s(Sampled("Run")))
 	src = { speed: Pace.pace_speed_1s(r.time, r.dist, r.alt, Sampled("Run")), triple: r, sparse: Curves.reads_between_samples(Sampled("Run"), r.time), rules: run_rules(r), laps: [] }
-	one_hz.is_err()
+	one_hz_near = match one_hz {
+		Ok(b) => (b.mean - 2.5).abs() < 0.000001
+		Err(_) => Bool.False
+	}
+	one_hz_near
 		and Curves.sparse_recording(r.time)
 		and (
 			match Curves.session_pace_best(src, 1200) {
@@ -1305,10 +1275,12 @@ expect {
 }
 
 # Samples a minute apart are too sparse for any best: every interval is
-# past the longest gap a recording bridges
+# past the longest gap a recording bridges, and too sparse to place a block
+# in, where a pool swim's stream steps by its lengths
 expect {
 	r = spaced_run(60, [{ secs: 3600, v: 2.5 }])
 	Curves.too_sparse(r.time) and Curves.sample_best(r, 300, run_rules(r)).is_err()
+		and !(Curves.places_blocks(Sampled("Run"), r.time)) and Curves.places_blocks(Lengths, r.time)
 }
 
 # A swim keeps the 1 Hz fill bound for its held signals whatever its

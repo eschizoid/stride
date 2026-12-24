@@ -1662,7 +1662,7 @@ expect {
 	time = Iter.fold((0.I64..=120).iter(), [], |acc, k| List.append(acc, k * 15))
 	watts = List.map(time, |t| { t, v: 150.0 })
 	hr = List.map(time, |t| { t, v: 165.0 })
-	bound = Curves.recording_bound(List.map(time, |t| t.to_f64()))
+	bound = Series.recording_bound(List.map(time, |t| t.to_f64()))
 	held = |pairs, b| Series.resample_1s_pairs_within(pairs, Hold, b)
 	window = { first_t: 301, last_t: 1500 }
 	Curves.best_rolling_mean_1s(held(watts, bound), 1200).is_ok()

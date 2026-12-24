@@ -20,31 +20,53 @@ Series :: [].{
 	max_sample_gap_s : I64
 	max_sample_gap_s = 30
 
-	# The longest step between two samples that a line drawn from a recording
-	# runs through. A watch that writes every second bridges up to
-	# max_fill_gap, and a longer step is a pause. A phone or a watch that
-	# saves power writes every ten or twenty seconds while the athlete keeps
-	# moving, so a step is a pause there only when it is long beside the
-	# recording's own: more than recorded_steps times its median step. That
-	# count is a labelled best approximation (ADR 0026): a recording whose
-	# steps vary evenly between nothing and twice their median holds none
-	# longer. Never past max_sample_gap_s, the longest step that counts as
-	# training time anywhere. It decides what a line joins, and no stored
-	# number reads it.
-	recorded_gap : List({ t : I64, v : F64 }) -> I64
-	recorded_gap = |samples| {
-		steps = List.keep_if(List.map2(samples, List.drop_first(samples, 1), |a, b| b.t - a.t), |dt| dt >= 1 and dt <= max_sample_gap_s)
-		I64.min(max_sample_gap_s, I64.max(max_fill_gap, recorded_steps * median_step(steps, 1)))
+	# The longest step between two samples a recording bridges, from the
+	# recording's own rate. Garmin's Smart recording "records key points where
+	# you change direction, pace, or heart rate" where Every Second "records
+	# points every second" (Forerunner 230 owner's manual, System Settings,
+	# Data Recording Settings), and a phone saving power writes every ten or
+	# twenty seconds, so such a recording's samples fall several seconds apart
+	# on a steady stretch, and the interval between two of them is a stretch
+	# in which nothing changed. The bound is twice the median interval, at
+	# least max_fill_gap and at most max_sample_gap_s; a longer step is a
+	# pause. Twice the median is a labelled best approximation (ADR 0026): no
+	# device documentation states how far apart a Smart recording's samples
+	# may fall. The engine's held signals, its pace series, its bests and its
+	# work share read this bound, and so does the line the window draws.
+	recording_bound : List(F64) -> I64
+	recording_bound = |time| spacing_bound(median_spacing(time))
+
+	spacing_bound : I64 -> I64
+	spacing_bound = |spacing| I64.min(max_sample_gap_s, I64.max(max_fill_gap, 2 * spacing))
+
+	# The median interval between a recording's samples, in whole seconds,
+	# counted from a tally of the intervals so a long 1 Hz stream is never
+	# sorted. 0 with fewer than two samples.
+	median_spacing : List(F64) -> I64
+	median_spacing = |time| {
+		gaps = List.keep_if(List.map2(List.drop_last(time, 1), List.drop_first(time, 1), |a, b| (b - a).round_to_i64_try().ok_or(0)), |g| g > 0)
+		n = List.len(gaps)
+		if n == 0 {
+			0
+		} else {
+			tally = List.fold(gaps, Dict.empty(), |d, g| Dict.insert(d, g, Dict.get(d, g).ok_or(0.U64) + 1))
+			# walk the seconds upward until half the intervals are counted
+			top = List.fold(gaps, 0.I64, |m, g| I64.max(m, g))
+			(
+				Iter.fold(
+					(1.I64..=top).iter(),
+					{ seen: 0.U64, at: 0.I64 },
+					|acc, s|
+						if acc.at > 0 {
+							acc
+						} else {
+							seen = acc.seen + Dict.get(tally, s).ok_or(0)
+							if (seen * 2 > n) { seen, at: s } else { seen, at: 0 }
+						},
+				)
+			).at
+		}
 	}
-
-	recorded_steps : I64
-	recorded_steps = 3
-
-	# the smallest number of seconds at least half the steps lie within,
-	# counted up from `s`
-	median_step : List(I64), I64 -> I64
-	median_step = |steps, s|
-		if (s >= max_sample_gap_s or 2 * List.count_if(steps, |dt| dt <= s) >= List.len(steps)) s else median_step(steps, s + 1)
 
 	# A negative watt is impossible; a 1-second sample above 2500 W exceeds the
 	# highest human peak power ever recorded (elite track sprinters top out ~2500 W),
@@ -273,18 +295,18 @@ Series :: [].{
 		}
 	}
 
-	# a recording of a sample a second, or every three seconds, joins up to
-	# max_fill_gap; one every five seconds up to fifteen; one every ten or
-	# more up to max_sample_gap_s; and one sample alone, or none, reads as a
-	# sample a second does
+	# a recording of a sample a second, or every three seconds, bridges up to
+	# max_fill_gap; one every eight seconds up to sixteen; one every fifteen
+	# or more up to max_sample_gap_s; and one sample alone, or none, reads as
+	# a sample a second does
 	expect {
-		every = |s| List.map_with_index(List.repeat({}, 40), |_, i| { t: U64.to_i64_wrap(i) * s, v: 0.0 })
-		recorded_gap(every(1)) == 10 and recorded_gap(every(3)) == 10 and recorded_gap(every(5)) == 15 and recorded_gap(every(10)) == 30 and recorded_gap(every(20)) == 30
-			and recorded_gap(List.take_first(every(1), 1)) == 10 and recorded_gap([]) == 10
+		every = |s| List.map_with_index(List.repeat({}, 40), |_, i| (U64.to_i64_wrap(i) * s).to_f64())
+		recording_bound(every(1)) == 10 and recording_bound(every(3)) == 10 and recording_bound(every(8)) == 16 and recording_bound(every(15)) == 30 and recording_bound(every(20)) == 30
+			and recording_bound(List.take_first(every(1), 1)) == 10 and recording_bound([]) == 10
 	}
 	# pauses do not stretch a recording's own step: a sample a second with a
-	# stop after every one still joins up to max_fill_gap
-	expect recorded_gap(List.join(List.map_with_index(List.repeat({}, 20), |_, i| [{ t: U64.to_i64_wrap(i) * 90, v: 0.0 }, { t: U64.to_i64_wrap(i) * 90 + 1, v: 0.0 }]))) == 10
+	# stop after every one still bridges up to max_fill_gap
+	expect recording_bound(List.join(List.map_with_index(List.repeat({}, 20), |_, i| [(U64.to_i64_wrap(i) * 90).to_f64(), (U64.to_i64_wrap(i) * 90 + 1).to_f64()]))) == 10
 	expect resample_1s([{ t: 0.I64, v: 100.0 }, { t: 3.I64, v: 130.0 }]) == [100.0, 100.0, 100.0, 130.0]
 	expect resample_1s_linear([{ t: 0.I64, v: 0.0 }, { t: 4.I64, v: 8.0 }]) == [{ t: 0.I64, v: 0.0 }, { t: 1.I64, v: 2.0 }, { t: 2.I64, v: 4.0 }, { t: 3.I64, v: 6.0 }, { t: 4.I64, v: 8.0 }]
 	# a pause is not filled: the gap stays a gap in the pairs
