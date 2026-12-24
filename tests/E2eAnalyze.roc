@@ -1162,13 +1162,13 @@ E2eAnalyze :: [].{
 		# payload empty and the item schema (15 required keys, one of them the status enum)
 		# evaluated against nothing. Seed a session dated TODAY and assert the array
 		# is non-empty before trusting the validation.
-		wk_sess = Str.trim(strjq!(ctx, ["week", "add", "${ctx.today}", "endurance", "week schema probe", "r"], ".data.id"))
+		wk_sess = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.today}", "endurance", "week schema probe", "r"], ".data.id"))
 		check!("the week payload has rows to validate", strjq!(ctx, ["week"], ".data | length > 0") == "true")?
 		check!("week conforms (with rows)", validate!("week", "week") == "")?
 		check!("week all conforms (with rows)", validate!("week all", "week") == "")?
 		_ = sql!(ctx.db, "DELETE FROM planned_sessions WHERE id = ${wk_sess};")
 		check!("version conforms", validate!("--version", "version") == "")?
-		# the action payloads the coach consumes — week add's id is parsed back out,
+		# the action payloads the coach consumes — plan add's id is parsed back out,
 		# complete/skip results are branched on, analyze's converged flag drives a
 		# re-run. analyze NARRATES to stderr, which is exactly why validate! keeps
 		# stderr out of the pipe.
@@ -1187,8 +1187,8 @@ E2eAnalyze :: [].{
 		# — the branch a `removed: true` probe would leave unvalidated — is the one
 		# under the schema.
 		check!("config unset conforms", validate!("config unset nosuchkey_probe", "config_unset") == "")?
-		act_sess = Str.trim(strjq!(ctx, ["week", "add", "2099-11-11", "endurance", "schema action probe", "r"], ".data.id"))
-		check!("week add conforms", validate!("week add 2099-11-12 endurance d r", "week_add") == "")?
+		act_sess = Str.trim(strjq!(ctx, ["plan", "add", "2099-11-11", "endurance", "schema action probe", "r"], ".data.id"))
+		check!("plan add conforms", validate!("plan add 2099-11-12 endurance d r", "plan_add") == "")?
 		check!("skip conforms", validate!("skip ${act_sess} \"probe reason\"", "skip") == "")?
 		# `complete`, both forms. `just schema-check` and the conformance loop select
 		# `mutates == false`, so a form that writes is validated only by an explicit arm,
@@ -1197,12 +1197,12 @@ E2eAnalyze :: [].{
 		# two-argument form) can leave a sibling arm out of its own contract, and a
 		# misnamed field on one arm (`skip`'s substitute form) passes while only the
 		# bare arm is exercised.
-		rest_sess = Str.trim(strjq!(ctx, ["week", "add", "2099-11-13", "rest", "schema rest probe", "r"], ".data.id"))
+		rest_sess = Str.trim(strjq!(ctx, ["plan", "add", "2099-11-13", "rest", "schema rest probe", "r"], ".data.id"))
 		check!("complete (rest form) conforms", validate!("complete ${rest_sess}", "complete") == "")?
-		done_sess = Str.trim(strjq!(ctx, ["week", "add", "2099-11-14", "endurance", "schema complete probe", "r"], ".data.id"))
+		done_sess = Str.trim(strjq!(ctx, ["plan", "add", "2099-11-14", "endurance", "schema complete probe", "r"], ".data.id"))
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9240,'schema complete probe','Ride','2099-11-14T09:00:00Z',3600,21000),(9241,'schema substitute probe','Ride','2099-11-15T09:00:00Z',3600,21000);")
 		check!("complete (activity form) conforms", validate!("complete ${done_sess} 9240", "complete") == "")?
-		sub_sess = Str.trim(strjq!(ctx, ["week", "add", "2099-11-15", "endurance", "schema substitute probe", "r"], ".data.id"))
+		sub_sess = Str.trim(strjq!(ctx, ["plan", "add", "2099-11-15", "endurance", "schema substitute probe", "r"], ".data.id"))
 		check!("skip (substitute form) conforms", validate!("skip ${sub_sess} \"did something else\" 9241", "skip") == "")?
 		# ...and the two arms the four lines above do not reach: `skip`'s substitute
 		# arm and its release arm. These are the only checks of `kept_substitute`
@@ -1293,9 +1293,9 @@ E2eAnalyze :: [].{
 		check!("plan's embedded summary conforms to the summary schema", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' plan 2>&1 | jq '.data.summary' 2>&1 | jq -r --slurpfile schema schemas/v4/summary.json -f tools/validate.jq 2>&1")) == "")?
 		# ...and the plan ARRAYS need rows, or their item schemas (5 and 9 required
 		# keys, plus the status enum) pass on empty arrays exactly like segments did
-		sch_done = Str.trim(strjq!(ctx, ["week", "add", "${ctx.d1}", "endurance", "schema probe done", "r"], ".data.id"))
+		sch_done = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.d1}", "endurance", "schema probe done", "r"], ".data.id"))
 		_ = stride!(ctx.bin, ctx.home, ["complete", sch_done, "101"])
-		sch_open = Str.trim(strjq!(ctx, ["week", "add", "${ctx.d2}", "threshold", "schema probe open", "r"], ".data.id"))
+		sch_open = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.d2}", "threshold", "schema probe open", "r"], ".data.id"))
 		check!("plan arrays are populated for this check", strjq!(ctx, ["plan"], "(.data.open_sessions | length > 0) and (.data.plan_history_28d | length > 0)") == "true")?
 		check!("plan with populated arrays conforms", validate!("plan", "plan") == "")?
 
@@ -1514,7 +1514,7 @@ E2eAnalyze :: [].{
 		# ...and again with a cell that has NO break opportunity, which is what
 		# gives the sweep above teeth: on the fixture every table sits inside the
 		# budget, so it passes even on a binary whose squeeze does not work.
-		# The lever is a user-supplied token — `week add`'s detail is free text, so
+		# The lever is a user-supplied token — `plan add`'s detail is free text, so
 		# a hyphenated no-space phrase is one unbreakable word in the widest column.
 		# Inflating daily_load does NOT work: season's block cell is a fixed-width
 		# date span, so load widens only the numeric columns. A FAR-FUTURE date
@@ -1523,10 +1523,10 @@ E2eAnalyze :: [].{
 		# window, so a date three days back can land in the previous week and never
 		# appear. The row is deleted again — planned_sessions ids are positional in
 		# this suite.
-		_ = stride!(ctx.bin, ctx.home, ["week", "add", "2099-06-15", "endurance", "Z2-endurance-90min-outdoor-conversational-no-chasing-wheels-keep-it-truly-easy", "unbreakable-detail-probe"])
+		_ = stride!(ctx.bin, ctx.home, ["plan", "add", "2099-06-15", "endurance", "Z2-endurance-90min-outdoor-conversational-no-chasing-wheels-keep-it-truly-easy", "unbreakable-detail-probe"])
 		wide_tok = Str.trim(sh!("HOME='${ctx.home}' '${ctx.bin}' week all 2>/dev/null | grep -E '[│╭├╰]' | while IFS= read -r l; do printf '%s' \"$l\" | LC_ALL=en_US.UTF-8 wc -m; done | tr -d ' ' | awk '$1 > 100' | sort -rn | head -1"))
 		# The probe must have been INSERTED, asserted before the width is judged.
-		# `wide_tok == ""` is satisfied by absence, so if `week add` ever stops
+		# `wide_tok == ""` is satisfied by absence, so if `plan add` ever stops
 		# inserting -- a bad date, a changed arity -- the width check would pass
 		# against a binary that fails it. Asserted against the ROW, not the rendered
 		# text: at min_col the token is broken into twelve-column pieces, so no word
@@ -1912,7 +1912,7 @@ E2eAnalyze :: [].{
 		# year bound (` OR substr(col,1,4) < '1000'`) to the Roc one, and is the
 		# only check on it: every other sub-1000 fixture here is MALFORMED and so is
 		# caught by the round-trip half instead. If the two bodies of the rule
-		# drift, `week add 999-01-01` answers `bad_date` while every stored-date
+		# drift, `plan add 999-01-01` answers `bad_date` while every stored-date
 		# guard accepts it, in one binary.
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (950,'readable pre-1000','Ride','0999-06-15T10:00:00Z',3600);")
 		check!("...and a well-formed year below 1000 is undateable, holding the SQL year bound to the Roc one", strjq!(ctx, ["activities"], "[.data[] | select(.id == 950) | .date_known] | join(\",\")") == "false")?
@@ -2234,9 +2234,9 @@ E2eAnalyze :: [].{
 		# dropped the bound let `summary` anchor on year 999 and report it as as_of at exit 0.
 		_ = sql!(an_db, "INSERT OR REPLACE INTO daily_load (day,tss,ctl,atl,tsb) VALUES ('999-01-01', 30.0, 5.0, 5.0, 0.0);")
 		check!("a year-999 day is refused, not accepted as canonical because it round-trips", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null"), "unreadable_daily_load_day"))?
-		# ...and the OTHER definition of the rule agrees: `week add` and the stored-date
+		# ...and the OTHER definition of the rule agrees: `plan add` and the stored-date
 		# guards must hold the same bound, in one binary.
-		check!("...and `week add` refuses the same year, so one rule means one answer", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' week add 999-01-01 endurance x y 2>/dev/null"), "bad_date"))?
+		check!("...and `plan add` refuses the same year, so one rule means one answer", Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' plan add 999-01-01 endurance x y 2>/dev/null"), "bad_date"))?
 		_ = sql!(an_db, "DELETE FROM daily_load WHERE day = '999-01-01';")
 		_ = sql!(an_db, "DELETE FROM ratings; DELETE FROM activities WHERE id IN (700,701);")
 		_ = sql!(an_db, "DELETE FROM activity_metrics WHERE activity_id = 804; DELETE FROM activities WHERE id = 804;")
@@ -2544,13 +2544,13 @@ E2eAnalyze :: [].{
 		five = fill!({})
 		check!("a fifth measured swim fills it at the median per hour times its 40 minutes (${five})", five == "imputed/20.00")?
 		human = stride_human!(ctx.bin, ctx.home, ["activity", "6946"])
-		check!("...and activity calls its load an estimate and names the rating and the css test that score it instead", Str.contains(human, "estimated: ") and Str.contains(human, "`stride rate 6946 <1-10>`") and Str.contains(human, "`stride test 6946 css`"))?
+		check!("...and activity calls its load an estimate and names the rating and the css test that score it instead", Str.contains(human, "estimated: ") and Str.contains(human, "`stride rate 6946 <1-10>`") and Str.contains(human, "`stride mark 6946 css`"))?
 		named = strjq!(ctx, ["doctor"], "[.data.areas[] | select(.area == \"SCORING\") | .items[] | select(.reason_code == \"imputed\") | .next] | join(\"\")")
-		check!("...and doctor's SCORING names the estimated sessions and the css test for a swim", Str.contains(named, "`stride test <id> css`"))?
+		check!("...and doctor's SCORING names the estimated sessions and the css test for a swim", Str.contains(named, "`stride mark <id> css`"))?
 		# the week holds the filled swim alone, so its whole load is estimated
 		week = strjq!(ctx, ["review", "2017-04-05"], "\"\\(.data.load.imputed_sessions)/\\(.data.load.imputed_load | round)/\\(.data.sports[0].imputed_sessions)\"")
 		review = stride_human!(ctx.bin, ctx.home, ["review", "2017-04-05"])
-		check!("...and review counts it in the week's load and its sport, says the week's load is all estimate and names the css test (${week})", week == "1/20/1" and Str.contains(review, "actual 20, 20 of it estimated") and Str.contains(review, "20 of the week's 20 load (100%) on 1 session") and Str.contains(review, "unlinked, 20 load, estimated") and Str.contains(review, "`stride test <id> css`"))?
+		check!("...and review counts it in the week's load and its sport, says the week's load is all estimate and names the css test (${week})", week == "1/20/1" and Str.contains(review, "actual 20, 20 of it estimated") and Str.contains(review, "20 of the week's 20 load (100%) on 1 session") and Str.contains(review, "unlinked, 20 load, estimated") and Str.contains(review, "`stride mark <id> css`"))?
 		day = strjq!(ctx, ["load", "5000"], "[.data[] | select(.day == \"2017-04-05\") | \"\\(.imputed_sessions)/\\(.imputed_load | round)\"] | join(\"\")")
 		check!("...and load counts it on its day (${day})", day == "1/20")?
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id BETWEEN 6941 AND 6946; DELETE FROM activity_metrics WHERE activity_id BETWEEN 6941 AND 6946;")

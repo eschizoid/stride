@@ -273,7 +273,7 @@ Plan :: [].{
 		# without a guard an unreadable unplanned activity would sort to the epoch and
 		# list FIRST, above the week, carrying `weekday: ""`, at exit 0. The guard runs here
 		# because this is the one place the activity id is still in hand, and a refusal
-		# must name the row it refuses. Planned sessions need no guard: `week add`
+		# must name the row it refuses. Planned sessions need no guard: `plan add`
 		# rejects a non-canonical target_date on the write path.
 		#
 		# WHOLE TABLE, not the `unplanned` rows: the window clause is NULL-false on both
@@ -403,7 +403,7 @@ Plan :: [].{
 		# record at all. With no activity and no plan the whole view is the
 		# first-run sentence.
 		first_run = !(Report.has_activities!(path)?)
-		fills_week = "`stride week add` plans a session, and ${if (first_run) "`stride setup` syncs the activities that list here" else "an activity recorded this week lists here"}"
+		fills_week = "`stride plan add` plans a session, and ${if (first_run) "`stride setup` syncs the activities that list here" else "an activity recorded this week lists here"}"
 		week_none = "nothing planned or recorded this week (${Dates.days_to_date_str(mon)} to ${Dates.days_to_date_str(mon + 6)}) — ${fills_week}"
 		Output.out!(
 			with_actuals,
@@ -423,7 +423,7 @@ Plan :: [].{
 						# every section below tests the same boundaries, so filtering on the
 						# date string re-parsed it four times per row. Keyed here rather than
 						# folded into `enriched` so the JSON payload keeps its shape.
-						# `dated` matters as much as the number. `week add` REJECTS a
+						# `dated` matters as much as the number. `plan add` REJECTS a
 						# non-canonical target_date on the write path, so an unparseable one
 						# can only arrive by hand-editing the db. Collapsing
 						# it to day 0 would file a typo under "older sessions" and quietly
@@ -476,7 +476,7 @@ Plan :: [].{
 							Report.no_activities_text
 						} else {
 							sections = [
-								section("upcoming", upcoming, "nothing planned past this week — `stride week add` plans a session"),
+								section("upcoming", upcoming, "nothing planned past this week — `stride plan add` plans a session"),
 								section("this week", current, "nothing planned or recorded — ${fills_week}"),
 								section("last week", history, "nothing planned or recorded"),
 							]
@@ -494,7 +494,7 @@ Plan :: [].{
 		# training week, matching no completion or adherence query, and would surface only
 		# as a number in `week all`'s undated count.
 		if !(Dates.is_canonical_date(target_date)) {
-			Output.err_out!("bad_date", "week add needs a calendar date written YYYY-MM-DD — got '${target_date}'")
+			Output.err_out!("bad_date", "plan add needs a calendar date written YYYY-MM-DD — got '${target_date}'")
 		} else {
 			# the target literal is refused at the door too (ADR 0014 §1): a target that
 			# half-parses is one the athlete and the arithmetic disagree about
@@ -902,7 +902,7 @@ Plan :: [].{
 			Err(other) => Err(other)
 			Ok(latest) => {
 				# MAX(id) is the tie-break for a hand-edited database holding more
-				# than one open session on the day - the same one `week add` uses.
+				# than one open session on the day - the same one `plan add` uses.
 				# plan_add_checked! is the only INSERT path and it refuses the second.
 				open_id = Sql.query!({
 					path: Path.utf8(path),
@@ -1325,7 +1325,7 @@ Plan :: [].{
 
 		}
 	}
-	# label-only edit of an existing session, ANY status. `week add` revises an
+	# label-only edit of an existing session, ANY status. `plan add` revises an
 	# OPEN date in place, but a done session's label was frozen: the real day-swap case
 	# left a threshold ride labeled "endurance / long easy ride", and the only fixes were
 	# a duplicate row plus a skip tombstone, or hand-run SQL against the judgment tier.
@@ -2098,7 +2098,7 @@ Plan :: [].{
 						# This is the payload's only full timestamp and its only UTC value; every
 						# other date here is a bare local YYYY-MM-DD. as_of is written by the
 						# day-walk from the clock, and target_date is typed by the user through
-						# `week add`, so not every date comes from start_local.
+						# `plan add`, so not every date comes from start_local.
 						last_sync = Db.last_sync_iso!(path)?
 						# the forecast beside the plan (ADR 0023): read from the database only,
 						# so `plan` stays offline
@@ -2162,7 +2162,7 @@ Plan :: [].{
 							Stdout.line!("OPEN PLAN")?
 							Stdout.line!(
 								if List.is_empty(open_p) {
-									"no open session — `stride week add` plans one"
+									"no open session — `stride plan add` plans one"
 								} else {
 									Render.render_table(
 										["id", "date", "type", "detail"],

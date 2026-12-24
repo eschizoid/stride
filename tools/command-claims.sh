@@ -385,20 +385,20 @@ config unset=1
 event add=1,2
 event remove=1
 import=1
+mark=1,2
+plan add=1,2,3,4
 project=1
 rate=1,2
 relabel=1,2,3
 skip=1,2
 strength import=1
-test remove-report=1
-test remove=1
-test report=1,2
-test=1,2
+tell=1,2
 top=1
 tte pace=1,2
 tte=1
-weather place=1
-week add=1,2,3,4'
+unmark=1
+untell=1
+weather place=1'
 # The three signature diffs accumulate into `sigfail` and exit once — exit-on-first
 # costs a rebuild cycle per finding. The emptiness branches still exit immediately:
 # with no args at all, the diffs downstream are noise.
@@ -445,7 +445,9 @@ event add=1,2
 event remove=1
 import=1
 load=1
+mark=1,2
 pace-curve=1,2,3
+plan add=1,2,3,4,5
 power-curve=1,2,3
 progress=1,2
 project=1,2
@@ -456,16 +458,14 @@ review=1
 setup=1
 skip=1,2,3
 strength import=1
-test remove-report=1
-test remove=1
-test report=1,2,3
-test=1,2
+tell=1,2,3
 top=1,2,3
 tte pace=1,2
 tte=1,2
+unmark=1
+untell=1
 viz show=1,2,3,4,5,6,7,8,9,10,11,12,13,14
-weather place=1,3
-week add=1,2,3,4,5'
+weather place=1,3'
 phsig=$(awk -F'\t' '{ n = split($2, a, " "); s = ""; for (i = 1; i <= n; i++) { t = a[i]; sub(/^!/, "", t); if (t ~ /</) s = (s == "" ? i : s "," i) } if (s != "") printf "%s=%s\n", $1, s }' "$ARGS" | LC_ALL=C sort)
 if [ "$phsig" != "$EXPECTED_PLACEHOLDER_SIG" ]; then
   echo "command-claims: placeholder signature changed." >&2
@@ -482,9 +482,9 @@ fi
 # signatures byte-identical while changing what the rule accepts. TEXT for literals,
 # never for placeholder names — the asymmetry is the rule's own. Last of the four so
 # the wider failures speak first.
-EXPECTED_LITERALS='sync=--all
-test report=--open-water
-test=--apply-zones
+EXPECTED_LITERALS='mark=--apply-zones
+sync=--all
+tell=--open-water
 viz show=--wait
 viz tick=--no-ack
 weather place=--pick

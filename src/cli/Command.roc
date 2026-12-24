@@ -64,14 +64,14 @@ Command := [
 
 	## a session the athlete declares a threshold test, and the kind of test it was;
 	## the flag applies a tt30 test's heart rate to the family's zones
-	Test(Str, Str, Bool),
-	TestRemove(Str),
+	Mark(Str, Str, Bool),
+	Unmark(Str),
 
 	## a told effort (ADR 0032): the sport, the athlete's words or `none`, the
 	## day it was made (empty for today) and whether a swim's times were swum
 	## in open water
-	TestReport(Str, Str, Str, Bool),
-	TestRemoveReport(Str),
+	Tell(Str, Str, Str, Bool),
+	Untell(Str),
 	Progress(Str, [Asc, Desc]),
 
 	## time to exhaustion at a power the CALLER names (#187), against the CP
@@ -92,8 +92,8 @@ Command := [
 	Season,
 	WeekView,
 	WeekViewAll,
-	WeekAdd(Str, Str, Str, Str),
-	WeekAddT(Str, Str, Str, Str, Str),
+	PlanAdd(Str, Str, Str, Str),
+	PlanAddT(Str, Str, Str, Str, Str),
 	Complete(Str, Str),
 	CompleteRest(Str),
 
@@ -213,26 +213,26 @@ Command := [
 			["import", src] => Ok(Import(src))
 			["rate", target, rpe_str] => Ok(Rate(target, rpe_str))
 			# the open-water flag reads before the sport as after the effort
-			["test", "report", "--open-water", sport, effort, .. as flags] =>
-				match report_flags(flags) {
-					Ok(f) => Ok(TestReport(sport, effort, f.date, Bool.True))
-					Err(_) => Err(Usage(report_usage))
+			["tell", "--open-water", sport, effort, .. as flags] =>
+				match tell_flags(flags) {
+					Ok(f) => Ok(Tell(sport, effort, f.date, Bool.True))
+					Err(_) => Err(Usage(tell_usage))
 				}
-			["test", "report", sport, effort, .. as flags] =>
-				match report_flags(flags) {
-					Ok(f) => Ok(TestReport(sport, effort, f.date, f.open_water))
-					Err(_) => Err(Usage(report_usage))
+			["tell", sport, effort, .. as flags] =>
+				match tell_flags(flags) {
+					Ok(f) => Ok(Tell(sport, effort, f.date, f.open_water))
+					Err(_) => Err(Usage(tell_usage))
 				}
-			["test", "report", ..] => Err(Usage(report_usage))
-			["test", "remove-report", sport] => Ok(TestRemoveReport(sport))
-			["test", "remove-report", ..] => Err(Usage("test remove-report <run|ride|row|swim> — forget a told effort"))
-			["test", "remove", id] => Ok(TestRemove(id))
-			["test", "remove", ..] => Err(Usage("test remove <activity_id> — unmark a threshold test"))
-			["test", id, kind] => Ok(Test(id, kind, Bool.False))
+			["tell", ..] => Err(Usage(tell_usage))
+			["untell", sport] => Ok(Untell(sport))
+			["untell", ..] => Err(Usage("untell <run|ride|row|swim> — forget the effort you told for a sport"))
+			["unmark", id] => Ok(Unmark(id))
+			["unmark", ..] => Err(Usage("unmark <activity_id> — a marked session is no longer a threshold test"))
+			["mark", id, kind] => Ok(Mark(id, kind, Bool.False))
 			# the flag reads the same before the id as after the kind
-			["test", "--apply-zones", id, kind] => Ok(Test(id, kind, Bool.True))
-			["test", id, kind, "--apply-zones"] => Ok(Test(id, kind, Bool.True))
-			["test", ..] => Err(Usage("test <activity_id> <ftp20|ramp|cp3-12|tt30|css|5k|3k> [--apply-zones] — mark a session as a threshold test"))
+			["mark", "--apply-zones", id, kind] => Ok(Mark(id, kind, Bool.True))
+			["mark", id, kind, "--apply-zones"] => Ok(Mark(id, kind, Bool.True))
+			["mark", ..] => Err(Usage("mark <activity_id> <ftp20|ramp|cp3-12|tt30|css|5k|3k> [--apply-zones] — mark a session as a threshold test"))
 			["doctor"] => Ok(Doctor)
 			["tte", "pace", pace, sport] if !(Str.is_empty(Str.trim(sport))) => Ok(TtePace(pace, sport))
 			["tte", "pace", ..] => Err(Usage("tte pace <pace> <sport> — time to exhaustion at a pace you name, e.g. `tte pace 4:10/km Run`"))
@@ -289,8 +289,8 @@ Command := [
 			# optional fifth argument: a structured target `<reps>x<rep>@<signal>` on
 			# power, heart rate, an HR zone, a session rating (RPE) or pace (ADR 0014,
 			# ADR 0019), validated in Plan (bad_target) and stored beside the prose
-			["week", "add", date, session_type, detail, rationale, target] => Ok(WeekAddT(date, session_type, detail, rationale, target))
-			["week", "add", date, session_type, detail, rationale] => Ok(WeekAdd(date, session_type, detail, rationale))
+			["plan", "add", date, session_type, detail, rationale, target] => Ok(PlanAddT(date, session_type, detail, rationale, target))
+			["plan", "add", date, session_type, detail, rationale] => Ok(PlanAdd(date, session_type, detail, rationale))
 
 			## the literal resolves BOTH ids - the latest activity and the open session
 			## on its day. BOTH literal arms sit above the id arms: patterns match in
@@ -302,7 +302,7 @@ Command := [
 			["complete", session_id] => Ok(CompleteRest(session_id))
 			["skip", session_id, reason, activity_id] => Ok(SkipWith(session_id, reason, activity_id))
 			["skip", session_id, reason] => Ok(Skip(session_id, reason))
-			# label-only edit of an existing session, ANY status: `week add` revises open
+			# label-only edit of an existing session, ANY status: `plan add` revises open
 			# sessions in place, and this is how a DONE session's label changes
 			["relabel", session_id, session_type, detail, rationale] => Ok(RelabelWith(session_id, session_type, detail, rationale))
 			["relabel", session_id, session_type, detail] => Ok(Relabel(session_id, session_type, detail))
@@ -328,13 +328,11 @@ Command := [
 			["config", "unset", key] => Ok(ConfigUnset(key))
 			["config", "set", key, val] => Ok(ConfigSet(key, val))
 			["--version"] => Ok(Version)
-			["week", ..] => Err(Usage("week add <YYYY-MM-DD> <type> \"<detail>\" \"<rationale>\" — or bare `week` for this week's sessions, `week all` for the whole log"))
-			# `plan all` and `plan add` are spellings of `week` commands, so they get here.
-			# Point each one at its actual replacement rather than a generic arity moan —
-			# `plan all` meant the session log, which is now `week all`, not `week add`.
-			["plan", "all", ..] => Err(Usage("week all — `plan` is now the planning bundle; the session log moved to `week`"))
-			["plan", "add", ..] => Err(Usage("week add <YYYY-MM-DD> <type> \"<detail>\" \"<rationale>\" — `plan add` moved to `week add`"))
-			["plan", ..] => Err(Usage("plan takes no arguments — it bundles summary + open sessions + recent activities"))
+			["week", ..] => Err(Usage("week [all] — bare `week` for this week's sessions, `week all` for the whole log"))
+			# `plan all` reads as the whole session log, which is `week all`
+			["plan", "all", ..] => Err(Usage("week all — `plan` is the planning bundle; the session log is `week`"))
+			["plan", "add", ..] => Err(Usage("plan add <YYYY-MM-DD> <type> \"<detail>\" \"<rationale>\" [target] — plan a session, or revise the open one on that date"))
+			["plan", ..] => Err(Usage("plan  |  plan add <YYYY-MM-DD> <type> \"<detail>\" \"<rationale>\" [target] — bare `plan` bundles summary + open sessions + recent activities"))
 			["complete", ..] => Err(Usage("complete <session_id> [activity_id]"))
 			["skip", ..] => Err(Usage("skip <session_id> \"<reason>\" [activity_id|none]"))
 			["relabel", ..] => Err(Usage("relabel <session_id> <type> \"<detail>\" [\"<rationale>\"]"))
@@ -364,7 +362,7 @@ Command := [
 	## exist. Kept beside `parse` because it is the same fact; every name here has an
 	## expect below that fails if it stops parsing to its own form.
 	##
-	## The VERBS from `specs`, deduped — `week` and `week add` are two callable forms but
+	## The VERBS from `specs`, deduped — `plan` and `plan add` are two callable forms but
 	## one token to the unknown-vs-wrong-arguments branch above. Derived rather than kept
 	## as a second list, so the two cannot disagree about which names exist.
 	command_names : List(Str)
@@ -402,8 +400,8 @@ Command := [
 	## ADR 0000 §10 declines an MCP server on the grounds that the CLI plus versioned
 	## JSON already IS the agent interface. This is that claim taken seriously.
 	##
-	## ONE ENTRY PER CALLABLE FORM, not per verb: `week` reads and `week add` writes, so
-	## a single `week` entry could not answer `mutates` honestly for either.
+	## ONE ENTRY PER CALLABLE FORM, not per verb: `plan` reads and `plan add` writes, so
+	## a single `plan` entry could not answer `mutates` honestly for either.
 	##
 	## The table is HAND-WRITTEN and cross-checked, not generated. What is enforced, and
 	## what is not, stated plainly because a reader who assumes the whole record is
@@ -557,11 +555,11 @@ Command := [
 		errs(writes("analyze", [], "analyze.json"), ["missing_config", "unreadable_activity_date", "unreadable_config"]),
 		errs(writes("import", [req_ex("<export.zip|dir>", "")], "import.json"), ["empty_csv", "no_activities_csv", "unzip_failed"]),
 		errs(writes("rate", [req("<activity_id|latest>"), req("<1-10>")], "rate.json"), ["activity_not_found", "bad_id", "bad_rpe", "no_activities", "unreadable_activity_date"]),
-		errs(writes("test", [req_ex("<activity_id>", ""), req("<ftp20|ramp|cp3-12|tt30|css|5k|3k>"), opt("--apply-zones")], "test.json"), ["activity_not_found", "bad_id", "bad_test_kind", "test_distance_not_covered", "test_implausible", "test_needs_distance", "test_needs_hr", "test_needs_power", "test_speed_not_counted", "test_wrong_sport", "zones_need_lthr"]),
-		errs(writes("test remove", [req_ex("<activity_id>", "")], "test_remove.json"), ["bad_id", "test_not_found"]),
-		errs(writes("test report", [req("<run|ride|row|swim>"), req_ex("<effort|none>", "5k/25:00"), opt_ex("<--date=YYYY-MM-DD>", "--date=2026-01-01"), opt("--open-water")], "test_report.json"), ["bad_date", "bad_effort", "bad_sport", "effort_implausible", "effort_out_of_range"]),
-		errs(writes("test remove-report", [req("<run|ride|row|swim>")], "test_remove_report.json"), ["bad_sport", "report_not_found"]),
-		errs(writes("week add", [req_ex("<YYYY-MM-DD>", "2099-01-01"), req_ex("<type>", "endurance"), req_ex("<detail>", "example"), req_ex("<rationale>", "example"), opt_ex("<target>", "3x12:00@230W")], "week_add.json"), ["bad_date", "bad_target", "missing_config"]),
+		errs(writes("mark", [req_ex("<activity_id>", ""), req("<ftp20|ramp|cp3-12|tt30|css|5k|3k>"), opt("--apply-zones")], "mark.json"), ["activity_not_found", "bad_id", "bad_test_kind", "test_distance_not_covered", "test_implausible", "test_needs_distance", "test_needs_hr", "test_needs_power", "test_speed_not_counted", "test_wrong_sport", "zones_need_lthr"]),
+		errs(writes("unmark", [req_ex("<activity_id>", "")], "unmark.json"), ["bad_id", "test_not_found"]),
+		errs(writes("tell", [req("<run|ride|row|swim>"), req_ex("<effort|none>", "5k/25:00"), opt_ex("<--date=YYYY-MM-DD>", "--date=2026-01-01"), opt("--open-water")], "tell.json"), ["bad_date", "bad_effort", "bad_sport", "effort_implausible", "effort_out_of_range"]),
+		errs(writes("untell", [req("<run|ride|row|swim>")], "untell.json"), ["bad_sport", "told_effort_not_found"]),
+		errs(writes("plan add", [req_ex("<YYYY-MM-DD>", "2099-01-01"), req_ex("<type>", "endurance"), req_ex("<detail>", "example"), req_ex("<rationale>", "example"), opt_ex("<target>", "3x12:00@230W")], "plan_add.json"), ["bad_date", "bad_target", "missing_config"]),
 		errs(writes("complete", [req("<session_id>"), opt("<activity_id>")], "complete.json"), ["activity_already_linked", "activity_not_found", "activity_required", "bad_id", "session_not_found"]),
 
 		## the resolving form: no arguments of its own, its own refusal when the
@@ -826,17 +824,17 @@ Command := [
 			Err(_) => Err(BadCount(s))
 		}
 
-	report_usage : Str
-	report_usage = "test report <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] — keep a recent best effort, e.g. run 5k/25:00, ride 20m/210W, row 5000m/21:40 or 20m/180W, swim 400m/8:10,200m/3:50"
+	tell_usage : Str
+	tell_usage = "tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] — tell stride a recent best effort, e.g. run 5k/25:00, ride 20m/210W, row 5000m/21:40 or 20m/180W, swim 400m/8:10,200m/3:50"
 
 	# a told effort's flags: the day it was made, and whether a swim's times
 	# were swum in open water; any other word is refused
-	report_flags : List(Str) -> Try({ date : Str, open_water : Bool }, [BadFlag])
-	report_flags = |flags|
+	tell_flags : List(Str) -> Try({ date : Str, open_water : Bool }, [BadFlag])
+	tell_flags = |flags|
 		match flags {
 			[] => Ok({ date: "", open_water: Bool.False })
 			[f, .. as rest] => {
-				tail = report_flags(rest)?
+				tail = tell_flags(rest)?
 				if f == "--open-water" {
 					Ok({ ..tail, open_water: Bool.True })
 				} else if Str.starts_with(f, "--date=") {
@@ -849,30 +847,30 @@ Command := [
 }
 
 # a told effort parses with its flags in either order, and a stray word is a
-# usage error; removing one takes the sport alone
+# usage error; untelling one takes the sport alone
 expect
-	match Command.parse(["test", "report", "run", "5k/25:00"]) {
-		Ok(TestReport("run", "5k/25:00", "", flag)) => !(flag)
+	match Command.parse(["tell", "run", "5k/25:00"]) {
+		Ok(Tell("run", "5k/25:00", "", flag)) => !(flag)
 		_ => False
 	}
 expect
-	match Command.parse(["test", "report", "swim", "400m/8:10,200m/3:50", "--open-water", "--date=2026-12-01"]) {
-		Ok(TestReport("swim", "400m/8:10,200m/3:50", "2026-12-01", flag)) => flag
+	match Command.parse(["tell", "swim", "400m/8:10,200m/3:50", "--open-water", "--date=2026-12-01"]) {
+		Ok(Tell("swim", "400m/8:10,200m/3:50", "2026-12-01", flag)) => flag
 		_ => False
 	}
 expect
-	match Command.parse(["test", "report", "run", "5k/25:00", "--bogus"]) {
+	match Command.parse(["tell", "run", "5k/25:00", "--bogus"]) {
 		Err(Usage(_)) => True
 		_ => False
 	}
 expect
-	match Command.parse(["test", "report", "run"]) {
+	match Command.parse(["tell", "run"]) {
 		Err(Usage(_)) => True
 		_ => False
 	}
 expect
-	match Command.parse(["test", "remove-report", "ride"]) {
-		Ok(TestRemoveReport("ride")) => True
+	match Command.parse(["untell", "ride"]) {
+		Ok(Untell("ride")) => True
 		_ => False
 	}
 
@@ -1054,8 +1052,8 @@ expect
 		_ => False
 	}
 expect
-	match Command.parse(["week", "add", "2026-01-01", "vo2max", "d", "r"]) {
-		Ok(WeekAdd("2026-01-01", "vo2max", "d", "r")) => True
+	match Command.parse(["plan", "add", "2026-01-01", "vo2max", "d", "r"]) {
+		Ok(PlanAdd("2026-01-01", "vo2max", "d", "r")) => True
 		_ => False
 	}
 expect
@@ -1095,23 +1093,23 @@ expect
 		_ => False
 	}
 expect
-	match Command.parse(["week", "add"]) {
-		Err(Usage("week add <YYYY-MM-DD> <type> \"<detail>\" \"<rationale>\" — or bare `week` for this week's sessions, `week all` for the whole log")) => True
+	match Command.parse(["week", "next"]) {
+		Err(Usage("week [all] — bare `week` for this week's sessions, `week all` for the whole log")) => True
 		_ => False
 	}
-# `plan all` and `plan add` land on their `week` equivalents, not on generic help:
-# `plan all` is the session log, so it points at `week all`, not at `week add`
+# `plan all` is the session log, so it points at `week all`, not at `plan add`
 expect
 	match Command.parse(["plan", "all"]) {
 		Err(Usage(u)) => Str.contains(u, "week all")
 		_ => False
 	}
+# `plan add` short of its four words answers with its own usage
 expect
-	match Command.parse(["plan", "add", "2026-01-01", "vo2max", "d", "r"]) {
-		Err(Usage(u)) => Str.contains(u, "week add")
+	match Command.parse(["plan", "add", "2026-01-01", "vo2max", "d"]) {
+		Err(Usage(u)) => Str.starts_with(u, "plan add <YYYY-MM-DD>")
 		_ => False
 	}
-# bare `plan` is the bundle and takes no arguments
+# bare `plan` reads the plan
 expect
 	match Command.parse(["plan"]) {
 		Ok(Plan) => True
@@ -1258,28 +1256,28 @@ expect match Command.parse(["rate", "1", "5"]) {
 	Ok(Rate("1", "5")) => True
 	_ => False
 }
-expect match Command.parse(["test", "12", "ftp20"]) {
-	Ok(Test("12", "ftp20", flag)) => !(flag)
+expect match Command.parse(["mark", "12", "ftp20"]) {
+	Ok(Mark("12", "ftp20", flag)) => !(flag)
 	_ => False
 }
-expect match Command.parse(["test", "12", "tt30", "--apply-zones"]) {
-	Ok(Test("12", "tt30", flag)) => flag
+expect match Command.parse(["mark", "12", "tt30", "--apply-zones"]) {
+	Ok(Mark("12", "tt30", flag)) => flag
 	_ => False
 }
-# `remove` is a verb in the id position, never an activity named "remove"
-expect match Command.parse(["test", "--apply-zones", "12", "tt30"]) {
-	Ok(Test("12", "tt30", flag)) => flag
+# the flag reads the same before the id
+expect match Command.parse(["mark", "--apply-zones", "12", "tt30"]) {
+	Ok(Mark("12", "tt30", flag)) => flag
 	_ => False
 }
-expect match Command.parse(["test", "remove", "12"]) {
-	Ok(TestRemove("12")) => True
+expect match Command.parse(["unmark", "12"]) {
+	Ok(Unmark("12")) => True
 	_ => False
 }
-expect match Command.parse(["test", "12"]) {
+expect match Command.parse(["mark", "12"]) {
 	Err(Usage(_)) => True
 	_ => False
 }
-expect match Command.parse(["test", "12", "ftp20", "--bogus"]) {
+expect match Command.parse(["mark", "12", "ftp20", "--bogus"]) {
 	Err(Usage(_)) => True
 	_ => False
 }
@@ -1450,8 +1448,8 @@ expect match Command.parse(["strength", "import", "a.json", "b.json"]) {
 	Err(Usage(_)) => True
 	_ => False
 }
-expect match Command.parse(["week", "add", "2026-01-01", "threshold", "3x12", "build", "3x12:00@230W"]) {
-	Ok(WeekAddT("2026-01-01", "threshold", "3x12", "build", "3x12:00@230W")) => True
+expect match Command.parse(["plan", "add", "2026-01-01", "threshold", "3x12", "build", "3x12:00@230W"]) {
+	Ok(PlanAddT("2026-01-01", "threshold", "3x12", "build", "3x12:00@230W")) => True
 	_ => False
 }
 expect match Command.parse(["event", "add", "2026-10-15", "Fall Century"]) {
@@ -1701,7 +1699,7 @@ expect match Command.parse(["weather", "place", "Chicago", "--all"]) {
 	_ => False
 }
 expect
-	match Command.parse(["test", "report", "--open-water", "swim", "400m/8:10,200m/3:50"]) {
-		Ok(TestReport("swim", _, "", flag)) => flag
+	match Command.parse(["tell", "--open-water", "swim", "400m/8:10,200m/3:50"]) {
+		Ok(Tell("swim", _, "", flag)) => flag
 		_ => False
 	}

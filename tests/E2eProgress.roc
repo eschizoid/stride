@@ -43,7 +43,7 @@ E2eProgress :: [].{
 		# a pace test reads the session's speed and sets the threshold of the
 		# population it stores its bests for: one on a treadmill run is marked,
 		# and sets the treadmill runs' threshold alone
-		marked = Str.trim(sh!("HOME='${run.home}' STRIDE_FORMAT=json '${ctx.bin}' test 9703 5k 2>/dev/null | jq -r '.error.code // \"marked\"'"))
+		marked = Str.trim(sh!("HOME='${run.home}' STRIDE_FORMAT=json '${ctx.bin}' mark 9703 5k 2>/dev/null | jq -r '.error.code // \"marked\"'"))
 		check!("a pace test on a treadmill run is marked (${marked})", marked == "marked" and Str.trim(sql!(run.db, "SELECT COUNT(*) FROM threshold_tests WHERE activity_id = 9703 AND signal = 'pace';")) == "1")?
 		_ = sql!(run.db, "UPDATE threshold_tests SET value = 5.0 WHERE activity_id = 9703;")
 		_ = stride!(ctx.bin, run.home, ["analyze"])
@@ -257,10 +257,10 @@ E2eProgress :: [].{
 		models = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model, ',') FROM (SELECT load_model FROM activity_metrics WHERE activity_id BETWEEN 8201 AND 8205 ORDER BY activity_id);"))
 		check!("...and a swim with no threshold, heart rate, rating or relative effort is unscored (${models})", models == "none,none,none,none,none")?
 		why_unscored = strjq!(ctx, ["activity", "8201"], ".data.unscored_reason_code")
-		check!("...and activity says it is for want of a threshold pace and of measured swims to fill from (${why_unscored})", why_unscored == "too_few_measured" and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "8201"]), "no threshold pace") and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "8201"]), "`stride test 8201 css`"))?
+		check!("...and activity says it is for want of a threshold pace and of measured swims to fill from (${why_unscored})", why_unscored == "too_few_measured" and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "8201"]), "no threshold pace") and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "8201"]), "`stride mark 8201 css`"))?
 		css_item = strjq!(ctx, ["doctor"], "[.data.areas[] | select(.area == \"SCORING\") | .items[] | select(.reason_code == \"too_few_measured\") | .next] | join(\"\")")
 		css_n = strjq!(ctx, ["doctor"], ".data.swims_without_css | tostring")
-		check!("...and doctor counts the unscored swims and names the css test beside the rating (${css_n})", Str.contains(css_item, "`stride test <id> css`") and css_n != "0")?
+		check!("...and doctor counts the unscored swims and names the css test beside the rating (${css_n})", Str.contains(css_item, "`stride mark <id> css`") and css_n != "0")?
 		check!("a wall rest breaks the 20 minutes, leaving the 5-minute best between rests", cm_s!("8203", "best_20min_speed") == "0" and cm_s!("8203", "best_300s_speed") == "89")?
 		check!("...while a turn's few seconds without distance do not", cm_s!("8204", "best_20min_speed") == "89")?
 		# 25 m in 20 s is 1.25 m/s; stitched across its rests it would set the threshold
@@ -271,17 +271,17 @@ E2eProgress :: [].{
 		# metre than its 400 m, which no pair of all-out swims is, and it is
 		# refused; marked on a 400 m at 28 s a length and, after a rest, a 200 m
 		# at 26 s a length, it sets 200 / (448 - 208)
-		even = strjq!(ctx, ["test", "8203", "css"], ".error.code")
+		even = strjq!(ctx, ["mark", "8203", "css"], ".error.code")
 		check!("a css test whose 200 m is no faster per metre than its 400 m is refused (${even})", even == "test_implausible")?
 		test_pts = List.concat(List.concat(List.map(int_seq(17), |k| "${U64.to_str(28 * k)}:${U64.to_str(25 * k)}"), ["493:400"]), List.map(int_seq(8), |j| "${U64.to_str(493 + 26 * (j + 1))}:${U64.to_str(400 + 25 * (j + 1))}"))
 		test_field = |k| Str.join_with(List.map(test_pts, |p| List.get(Str.split_on(p, ":"), k).ok_or("0")), ",")
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8210,'CSS Test','Swim','2019-06-03T07:00:00Z',656,600); INSERT INTO streams (activity_id, raw_json) VALUES (8210, '{\"time\":{\"data\":[${test_field(0)}]},\"distance\":{\"data\":[${test_field(1)}]}}');")
-		css = strjq!(ctx, ["test", "8210", "css"], "[.data.signal, .data.unit, (.data.value * 100 | round)] | map(tostring) | join(\",\")")
+		css = strjq!(ctx, ["mark", "8210", "css"], "[.data.signal, .data.unit, (.data.value * 100 | round)] | map(tostring) | join(\",\")")
 		check!("a 400 m and 200 m swim test marks from a length-by-length stream (${css})", css == "pace,m/s,83")?
 		_ = sql!(ctx.db, "DELETE FROM threshold_tests WHERE activity_id = 8210; DELETE FROM streams WHERE activity_id = 8210; DELETE FROM activities WHERE id = 8210;")
 		# a continuous swim holds no separate 200 m, and the test says its stream
 		# covers no such distance rather than that it has no stream
-		no_200 = strjq!(ctx, ["test", "8201", "css"], ".error.code")
+		no_200 = strjq!(ctx, ["mark", "8201", "css"], ".error.code")
 		check!("...while a css test on one continuous swim says the stream covers no separate 200 m (${no_200})", no_200 == "test_distance_not_covered")?
 		_ = sql!(ctx.db, "DELETE FROM threshold_tests WHERE activity_id = 8203;")
 		# Two swims of sets this week, read from their laps: 2 x 400 m in 360 s
@@ -340,7 +340,7 @@ E2eProgress :: [].{
 		check!("open-water swims leave the pool's CSS and its threshold today alone, and derive their own (${cm_s!("8207", "threshold_pace_used")}, ${pool_today}, ${lake_today})", cm_s!("8207", "threshold_pace_used") == "109" and pool_today == "109" and lake_today == "125")?
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (8208, 8209); DELETE FROM activity_metrics WHERE activity_id IN (8208, 8209); DELETE FROM laps WHERE activity_id IN (8208, 8209); DELETE FROM streams WHERE activity_id IN (8208, 8209); DELETE FROM activity_segments WHERE activity_id IN (8208, 8209);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
-		lap_css = strjq!(ctx, ["test", "8206", "css"], ".data.value * 100 | round | tostring")
+		lap_css = strjq!(ctx, ["mark", "8206", "css"], ".data.value * 100 | round | tostring")
 		check!("a css test on a swim read from its laps times the same 400 m and 200 m (${lap_css})", lap_css == "109")?
 		_ = sql!(ctx.db, "DELETE FROM threshold_tests WHERE activity_id = 8206;")
 		# a swim without heart rate shows no hard effort by ADR 0024's rule, so

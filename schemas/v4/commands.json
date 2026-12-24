@@ -11,7 +11,7 @@
   "properties": {
     "commands": {
       "type": "array",
-      "description": "One entry per CALLABLE FORM, not per verb. `week` and `week add` are separate entries because they differ in the facts below — one reads and one writes — so a single `week` entry could not answer honestly for either. Subcommands only: `help`, `--help` and `-h` are omitted because they answer WITH this list, and `--version` because it is a flag, listed under `flags`.",
+      "description": "One entry per CALLABLE FORM, not per verb. `plan` and `plan add` are separate entries because they differ in the facts below — one reads and one writes — so a single `plan` entry could not answer honestly for either. Subcommands only: `help`, `--help` and `-h` are omitted because they answer WITH this list, and `--version` because it is a flag, listed under `flags`.",
       "items": {
         "type": "object",
         "required": [
@@ -27,7 +27,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "The full callable form, space-separated, exactly as it is typed after `stride` — e.g. \"week add\", \"config set\"."
+            "description": "The full callable form, space-separated, exactly as it is typed after `stride` — e.g. \"plan add\", \"config set\"."
           },
           "args": {
             "type": "array",

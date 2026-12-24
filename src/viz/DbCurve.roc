@@ -169,7 +169,7 @@ DbCurve :: [].{
 		}
 
 	# The sports a told effort could still set a threshold for, by the word
-	# `stride test report` takes: setup's own rule (core
+	# `stride tell` takes: setup's own rule (core
 	# Sports.unmeasured_told_sports_sql), those the activity list holds that
 	# no measured threshold ever scored, less those the athlete told stride
 	# or declined (the told_efforts rows). An engine older than told efforts

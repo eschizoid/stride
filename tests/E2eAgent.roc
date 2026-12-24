@@ -36,7 +36,7 @@ E2eAgent :: [].{
 		check!("...and the only forms with no payload to validate are the four that legitimately have none (got: ${schema_skipped})", schema_skipped == "viz tte 300 tte pace 4:10/km Run reps")?
 
 		# ── args arity, both bounds — the only dimension of the six with no
-		# derivation check. Both probes run against a THROWAWAY COPY (`week add`
+		# derivation check. Both probes run against a THROWAWAY COPY (`plan add`
 		# writes). Networked forms are excluded — filling `sync`'s arguments would
 		# reach Strava from the OFFLINE driver; their arity is unchecked here. UPPER
 		# bound: filling every declared argument must not be a usage error —
@@ -80,13 +80,13 @@ E2eAgent :: [].{
 		# Named exceptions, because for these the parser validates the VALUE at parse
 		# time, so `usage` there is a value verdict rather than an arity one — which is the
 		# limit of the observation this whole block rests on. `viz tick` declares the literal
-		# `--no-ack` and refuses anything else; `test` declares the literal `--apply-zones`
-		# the same way, and `test report` the literal `--open-water` and a `--date=` value;
+		# `--no-ack` and refuses anything else; `mark` declares the literal `--apply-zones`
+		# the same way, and `tell` the literal `--open-water` and a `--date=` value;
 		# `week` declares the literal `all`; `reps` and `review` refuse a non-date;
 		# `progress` has dedicated `asc`/`desc` arms and refuses a second token that is
 		# neither. Pinned by name so another is a line in the diff rather than a silent
 		# member.
-		check!("...and exactly what the table declares is never one, bar the seven that parse-check their value (got: ${shortfall})", shortfall == "test x x x|test report x x x x|viz tick x|review x|progress x x|reps x|week x|")?
+		check!("...and exactly what the table declares is never one, bar the seven that parse-check their value (got: ${shortfall})", shortfall == "mark x x x|tell x x x x|viz tick x|review x|progress x x|reps x|week x|")?
 		# ...and one REQUIRED argument short is always a usage error, which the total-
 		# driven bounds cannot see: flipping an optional to required leaves both
 		# unmoved — and declaring `complete <activity_id>` required erases
@@ -270,7 +270,7 @@ E2eAgent :: [].{
 		# fails on its own. `index(...) == null` is the one that degenerates, and it
 		# degenerates silently.
 		#
-		# Its OWN day, five back. `week add` revises rather than inserts when the
+		# Its OWN day, five back. `plan add` revises rather than inserts when the
 		# date already has an OPEN session — `plan_add_checked!` looks up `WHERE
 		# target_date = :date AND status = 'open'` and takes the existing id — so
 		# the bystander cannot share d1 with the session under test, and cannot
@@ -283,7 +283,7 @@ E2eAgent :: [].{
 		# for the reason the probe activity above is seeded rather than borrowed:
 		# that dependency is invisible until it breaks.
 		d5 = Str.trim(sh!("TZ=${ctx.tz} date -v-5d +%F 2>/dev/null || TZ=${ctx.tz} date -d '5 days ago' +%F"))
-		sid_other = Str.trim(strjq!(ctx, ["week", "add", "${d5}", "endurance", "agent loop bystander", "not the session under test"], ".data.id"))
+		sid_other = Str.trim(strjq!(ctx, ["plan", "add", "${d5}", "endurance", "agent loop bystander", "not the session under test"], ".data.id"))
 		check!("the bystander session exists, so the removal check below has something to survive it", sid_other != "" and sid_other != "null")?
 		# ── leg 0: observe ──────────────────────────────────────────────────
 		# Baselines read AFTER the seed, so the deltas below are the loop's own and not the
@@ -303,7 +303,7 @@ E2eAgent :: [].{
 		# Dated d1: inside the 28-day adherence window, and a DIFFERENT day from the probe
 		# activity above, which is what lets `activity_date` prove it comes from the activity
 		# rather than from the session's own target.
-		sid = Str.trim(strjq!(ctx, ["week", "add", "${ctx.d1}", "endurance", "agent loop probe", "closing the loop"], ".data.id"))
+		sid = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.d1}", "endurance", "agent loop probe", "closing the loop"], ".data.id"))
 		check!("the loop's session was created", sid != "" and sid != "null")?
 		check!("...and appears in open_sessions", pj!("[.data.open_sessions[].id] | index(${sid}) != null") == "true")?
 		check!("...and in plan_history_28d, as open", pj!("[.data.plan_history_28d[] | select(.id == ${sid}) | .status]") == "[\n  \"open\"\n]")?
@@ -339,7 +339,7 @@ E2eAgent :: [].{
 		# only open one without the bystander seeded above.
 		check!("...and leaves the OTHER open session alone, so an emptied list is not mistaken for a removal", pj!("[.data.open_sessions[].id] | index(${sid_other}) != null") == "true")?
 		# ...and the two really are distinct rows. Without this the check above degrades to
-		# "the session is still there" the moment anything makes `week add` return an existing
+		# "the session is still there" the moment anything makes `plan add` return an existing
 		# id, which is exactly what it did on the first attempt.
 		check!("...which is a DIFFERENT session from the one just completed", sid_other != sid)?
 		# `done`, not `completed` — the status enum is open|done|skipped. Pinned against the
@@ -371,7 +371,7 @@ E2eAgent :: [].{
 		# payload publishes COALESCE(...,0), so a payload check erases exactly the
 		# distinction under test.
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9231,'first-completion probe','Ride','${ctx.d2}T06:30:00Z',1800,9000);")
-		fresh_sid = Str.trim(strjq!(ctx, ["week", "add", "${ctx.d2}", "endurance", "first-completion probe", "r"], ".data.id"))
+		fresh_sid = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.d2}", "endurance", "first-completion probe", "r"], ".data.id"))
 		fresh_out = stride!(ctx.bin, ctx.home, ["complete", fresh_sid, "9231"])
 		check!("...and the probe session really completed (got ${Str.trim(fresh_out)})", Str.contains(fresh_out, "\"activity_id\":9231"))?
 		check!("...while a session completed once has NULL superseded, not 0", Str.trim(sql!(ctx.db, "SELECT typeof(superseded_activity_id) FROM planned_sessions WHERE id = ${fresh_sid};")) == "null")?
@@ -424,7 +424,7 @@ E2eAgent :: [].{
 		# activity did, and it stops being unplanned just the same.
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO activities (id,name,sport_type,start_local,moving_time,distance,weighted_avg_watts,avg_watts,avg_hr) VALUES (9221,'agent loop substitute','Ride','${ctx.d2}T08:00:00Z',3600,20000,180,180,140);")
 		sub_unplanned = str_to_i64(pj!(".data.adherence_28d.unplanned_activities"))
-		sid2 = Str.trim(strjq!(ctx, ["week", "add", "${ctx.d1}", "endurance", "agent loop substitute probe", "closing the other half"], ".data.id"))
+		sid2 = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.d1}", "endurance", "agent loop substitute probe", "closing the other half"], ".data.id"))
 		# Asserted, for the same reason the completion above is: `skip` has five refusal paths,
 		# and every one of them leaves `unplanned` unchanged — so the next check would fail
 		# pointing at the assertion rather than at the cause, which is what the comment twenty
@@ -481,7 +481,7 @@ E2eAgent :: [].{
 		open_r = str_to_i64(pj!(".data.adherence_28d.still_open"))
 		rested_r = str_to_i64(pj!(".data.adherence_28d.rested"))
 		planned_r = str_to_i64(pj!(".data.adherence_28d.planned"))
-		rid = Str.trim(strjq!(ctx, ["week", "add", "${d_empty}", "rest", "off", "recovery"], ".data.id"))
+		rid = Str.trim(strjq!(ctx, ["plan", "add", "${d_empty}", "rest", "off", "recovery"], ".data.id"))
 		check!("an aged zero-load rest row counts as rested", str_to_i64(pj!(".data.adherence_28d.rested")) == rested_r + 1)?
 		check!("...never entering still_open", str_to_i64(pj!(".data.adherence_28d.still_open")) == open_r)?
 		check!("...while planned still counts it", str_to_i64(pj!(".data.adherence_28d.planned")) == planned_r + 1)?
@@ -494,10 +494,10 @@ E2eAgent :: [].{
 		check!("...on the human table too", Str.contains(stride_human!(ctx.bin, ctx.home, ["week", "all"]), "rested"))?
 		# the two rows that must NOT reframe: a rest day the athlete trained through,
 		# and a rest day still in progress
-		rid2 = Str.trim(strjq!(ctx, ["week", "add", "${ctx.d2}", "rest", "off", "recovery"], ".data.id"))
+		rid2 = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.d2}", "rest", "off", "recovery"], ".data.id"))
 		check!("a rest day WITH load on it stays open — training through rest is a deviation", str_to_i64(pj!(".data.adherence_28d.rested")) == rested_r + 1 and str_to_i64(pj!(".data.adherence_28d.still_open")) == open_r + 1)?
 		check!("...and week does not reframe it", strjq!(ctx, ["week", "all"], "[.data[] | select(.id == ${rid2}) | .status_shown] | join(\",\")") == "open")?
-		rid3 = Str.trim(strjq!(ctx, ["week", "add", "${ctx.today}", "rest", "off", "recovery"], ".data.id"))
+		rid3 = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.today}", "rest", "off", "recovery"], ".data.id"))
 		check!("a rest day dated today is not aged, so it stays open", str_to_i64(pj!(".data.adherence_28d.rested")) == rested_r + 1 and str_to_i64(pj!(".data.adherence_28d.still_open")) == open_r + 2)?
 		check!("...and week does not reframe it either", strjq!(ctx, ["week", "all"], "[.data[] | select(.id == ${rid3}) | .status_shown] | join(\",\")") == "open")?
 		# an UNKNOWN day is not a rested day: a date daily_load has not covered has no
@@ -543,8 +543,8 @@ E2eAgent :: [].{
 			# awk hardcoding which verbs are two words. The awk version degraded silently:
 			# when the extracted name matched nothing, jq yielded [] and `codes` fell back
 			# to the six universal codes, so the check became "is `want` universal?".
-			# `week` made that live: a one-word form that appears in the two-word list
-			# because `week add` exists, so every bare `week` probe resolved to nothing.
+			# `plan` makes that live: a one-word form that appears in the two-word list
+			# because `plan add` exists, so every bare `plan` probe would resolve to nothing.
 			form = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help | jq -r --arg a '${args}' '[.data.commands[].name | . as $n | select(($a + \" \") | startswith($n + \" \"))] | (sort_by(length) | last) // \"\"'"))
 			check!("...the probed form `${form}` for ${label} is one the command table declares", form != "")?
 			codes = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help | jq -r --arg f '${form}' '((.data.universal_error_codes // []) + ([.data.commands[] | select(.name == $f) | .error_codes // []] | flatten)) | unique | join(\" \")'"))

@@ -5,7 +5,7 @@ Contents: writing a day, Targets, The sport's own fitness, Weather, Events and p
 Read `stride plan --json` before proposing anything. Its `plan_history_28d` and `adherence_28d` say what was planned and
 what happened, so a plan is never a fresh guess, and its `weather` covers the days you are about to plan.
 
-Write each day with `stride week add <YYYY-MM-DD> <type> "<detail>" "<rationale>" ["<target>"] --json`.
+Write each day with `stride plan add <YYYY-MM-DD> <type> "<detail>" "<rationale>" ["<target>"] --json`.
 
 - `type` is the intent, not the sport: `vo2max`, `threshold`, `endurance`, `recovery`, `strength` or `rest`. Put the
   sport and the workout in `detail`, written for the athlete, and your reason in `rationale`.
@@ -54,7 +54,7 @@ another's.
 
 **Weather.** Read the flags before the numbers: `stale: true` means the forecast was fetched more than a day ago, and
 `matches_config: false` that it was fetched for another place or timezone, so say how old it is or refresh it with
-`stride weather --json`. Before each `week add` on a date the forecast covers, read that day in `weather.days[]`. Move
+`stride weather --json`. Before each `plan add` on a date the forecast covers, read that day in `weather.days[]`. Move
 an outdoor long session off a thunderstorm, strong gusts or heavy rain, or take it indoors; put intervals in heavy rain
 indoors; in heat (a high `feels_max_c`) make the session shorter, easier and earlier, with a reminder to drink. Name the
 day's numbers in `rationale` ("Sat 90% rain, 31 km/h gusts: moved to Sun"). `forecast_known: false` is unknown weather,
@@ -93,6 +93,6 @@ most recent `load_model` values are `hr_zones` or `hr_avg`.
 - **Suggest a test when they are ready:** consistent for several weeks, long easy sessions with low drift, and willing
   to go all out once. Write it as a session with a rating target, which is priced without a threshold, and say in
   `detail` that it is a test:
-  `stride week add <date> threshold "Run: 15 min easy warm-up, then 5 km all out, then easy cool-down" "First test, to set a threshold pace" "1x25:00@RPE9" --json`.
-  After the athlete does it, complete the session, then mark the activity (`stride test <activity_id> 5k --json`,
+  `stride plan add <date> threshold "Run: 15 min easy warm-up, then 5 km all out, then easy cool-down" "First test, to set a threshold pace" "1x25:00@RPE9" --json`.
+  After the athlete does it, complete the session, then mark the activity (`stride mark <activity_id> 5k --json`,
   [thresholds](thresholds.md)). Pace targets for runs are priced from then on, for the 90 days the test is in force.

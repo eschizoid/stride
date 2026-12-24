@@ -1,6 +1,6 @@
 {
-  "title": "test_report",
-  "description": "Result of `stride test report <sport> <effort|none> [--date=YYYY-MM-DD] [--open-water]`: one recent best effort the athlete told stride, in their words, and the threshold it sets until a marked test or an evidenced derivation in its population replaces it (ADR 0032). With `none`, the sport is kept as declined and sets nothing.",
+  "title": "tell",
+  "description": "Result of `stride tell <sport> <effort|none> [--date=YYYY-MM-DD] [--open-water]`: one recent best effort the athlete told stride, in their words, and the threshold it sets until a marked test or an evidenced derivation in its population replaces it (ADR 0032). With `none`, the sport is kept as declined and sets nothing.",
   "type": "object",
   "additionalKeys": false,
   "required": [

@@ -99,14 +99,14 @@ sort "$tmp/sig" > "$tmp/sig.sorted"
 
 # Every skill line documenting a command — rows AND prose (setup's literals live
 # in a paragraph). A line is attributed to the LONGEST command it names, derived from
-# the join: `stride week add ...` documents `week add`, not `week`. A word boundary
-# cannot do this: `([^a-z0-9-]|$)` contains a SPACE, so under it `week` claims
-# `week add`'s row and is satisfied by its neighbour's text.
+# the join: `stride plan add ...` documents `plan add`, not `plan`. A word boundary
+# cannot do this: `([^a-z0-9-]|$)` contains a SPACE, so under it `plan` claims
+# `plan add`'s row and is satisfied by its neighbour's text.
 doc_for() {
   cmd=$1
   grep -F "stride $cmd" "$LOGICAL" 2>/dev/null > "$tmp/cand" || true
-  # A line naming a LONGER command documents THAT command, not this one. `week add`'s row
-  # is not `week`'s. Derived from the join rather than guessed with a character class —
+  # A line naming a LONGER command documents THAT command, not this one. `plan add`'s row
+  # is not `plan`'s. Derived from the join rather than guessed with a character class —
   # see the boundary note above.
   cut -f1 "$tmp/join" | grep "^$cmd " > "$tmp/longer" || true
   while IFS= read -r l; do

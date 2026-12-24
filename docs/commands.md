@@ -21,15 +21,15 @@ second-highest of the sessions' maxima, so a strap spike in one session is set a
 bounds come from it as below. The athlete accepts them, or types a threshold or max HR; with no heart-rate data setup
 asks for one number. The bounds are 85, 89, 94 and 99 % of threshold HR; a max HR is first turned into an estimated
 threshold of 90 % of max, so both inputs give one zone system. Next it asks, for each of running, cycling, rowing on an
-erg and swimming the activity list holds, for one recent best effort, in the words `stride test report` takes; Enter
-skips a sport and keeps it declined, so a rerun does not ask again, and an answer its relation refuses says why and asks
-again. Then it runs the first sync to its end, waiting for Strava's read windows as `stride sync` does, and shows
-`doctor`. With `--json` it never prompts or waits: each call reports the next step, whether it needs the athlete at a
-browser, and the values it takes, and `stride setup <key>=<value>` supplies one (`client_id`, `client_secret`, `code`,
-`timezone`, `threshold_hr`, `max_hr`, or at the efforts step `run_effort`, `ride_effort`, `row_effort` and
-`swim_effort`, each taking the effort or `none`). A call with no value runs a step that needs none: the activity list,
-or one read window of the first sync, answered with the fetches still `owed` and `resume_at`, the time the next call can
-continue. At the zones step `max_hr_proposed` and `zone_bounds_proposed` carry the proposal, accepted with
+erg and swimming the activity list holds, for one recent best effort, in the words `stride tell` takes; Enter skips a
+sport and keeps it declined, so a rerun does not ask again, and an answer its relation refuses says why and asks again.
+Then it runs the first sync to its end, waiting for Strava's read windows as `stride sync` does, and shows `doctor`.
+With `--json` it never prompts or waits: each call reports the next step, whether it needs the athlete at a browser, and
+the values it takes, and `stride setup <key>=<value>` supplies one (`client_id`, `client_secret`, `code`, `timezone`,
+`threshold_hr`, `max_hr`, or at the efforts step `run_effort`, `ride_effort`, `row_effort` and `swim_effort`, each
+taking the effort or `none`). A call with no value runs a step that needs none: the activity list, or one read window of
+the first sync, answered with the fetches still `owed` and `resume_at`, the time the next call can continue. At the
+zones step `max_hr_proposed` and `zone_bounds_proposed` carry the proposal, accepted with
 `stride setup max_hr=<max_hr_proposed>`.
 
 ### `stride init`
@@ -147,7 +147,7 @@ power/HR always win. A rating given on Strava's save screen, which `sync` reads,
 With Strava's "use perceived exertion" choice on, the Strava rating outranks heart rate for that session; power and pace
 keep their place.
 
-### `stride test <activity_id> <kind> [--apply-zones]`
+### `stride mark <activity_id> <kind> [--apply-zones]`
 
 _That was a test._ Marks a session the athlete did all-out on purpose, and stores the threshold it yields (ADR 0020).
 `ftp20` (20 minutes all-out, × 0.95), `ramp` (75% of the best minute) and `cp3-12` (two-point critical power from
@@ -165,11 +165,11 @@ One test per session: marking it again with another kind replaces it. Run `strid
 exactly the sessions the test moves. `summary`, `zones`, `power-curve` and `pace-curve` say when a test, not the
 derivation, sets the threshold.
 
-### `stride test remove <activity_id>`
+### `stride unmark <activity_id>`
 
 Unmarks a threshold test. The next `stride analyze` scores the sessions it covered against the derivation again.
 
-### `stride test report <sport> <effort|none> [--date=YYYY-MM-DD] [--open-water]`
+### `stride tell <sport> <effort|none> [--date=YYYY-MM-DD] [--open-water]`
 
 _My best recent effort was this._ Keeps one recent best effort per sport in the athlete's own words, and the threshold
 it sets through a published relation (ADR 0032): a run's distance and time from 1.5 km to a half marathon
@@ -190,7 +190,7 @@ relation's range (a run under 1.5 km or 3.5 minutes or past a half marathon, a r
 under 20 minutes, a single swim time, other swim distances) with `effort_out_of_range`; and a time past the world
 record, or a 200 no faster per length than the 400, with `effort_implausible`. Run `stride analyze` afterwards.
 
-### `stride test remove-report <sport>`
+### `stride untell <sport>`
 
 Forgets the told effort, or the declination, kept for a sport. The next `stride analyze` scores its sessions as before
 it was told.
@@ -365,7 +365,7 @@ days before it hold fewer than 5 measured sessions of its sport to fill its load
 the session itself; and whether unrated lifts are scaled by your ratings or scored on heart rate alone), SYNC,
 THRESHOLDS (one row per sport, then one per sport trained in the 60 days that no threshold scores, such as walking or a
 class, valued `none to set` with how its sessions were scored, and for a threshold that is not set, why not, from the
-same counts the derivation reads, and the effort or the `stride test` that sets one; swimming's row is critical swim
+same counts the derivation reads, and the effort or the `stride mark` that sets one; swimming's row is critical swim
 speed, counted from its hard 400 m and 200 m efforts and read from one swim's own pair when one passes, else from the
 fastest of each, a 400 m too slow beside its 200 m for two all-out swims refused (`not_all_out`); a family whose pace
 splits by setting has a pace row per pace population, the same populations analyze scores each session against: its
@@ -610,7 +610,7 @@ does not count cannot place the curve but still refutes one it sits above. Easy 
 line fits them: `fit_known` is false, `fit_status` says why (`too_few_bests`, `no_hard_effort`, `inconsistent`,
 `implausible` or `contradicted`, which names the best above the curve), and `fit_reason` says it in a sentence with what
 would set one, a 3-minute and a 12-minute all-out effort in one session, counted by its heart rate or, without one, once
-marked with `stride test <id> cp3-12`. `fit_qualified_points` counts the durations that count. When the zones that judge
+marked with `stride mark <id> cp3-12`. `fit_qualified_points` counts the durations that count. When the zones that judge
 the sport are estimated (from an age formula or one heart rate given at setup), the reason for `no_hard_effort` says so,
 since a measured threshold heart rate may move the lines. The JSON also carries **durability**: for 300 s and 1200 s,
 the best any session held after it had already done 500, 1000 or 2000 kJ of work, beside the window's fresh best and
@@ -758,7 +758,7 @@ message of any error it returns, and with activities that `stride analyze` has n
 `compare`, `season`, `progress` and `load` name `stride analyze`. In the JSON an empty list stays empty, and an error
 envelope keeps its code and carries the same sentence as its message.
 
-### `stride week add <date> <type> <detail> <rationale> [target]`
+### `stride plan add <date> <type> <detail> <rationale> [target]`
 
 Records a planned session. `type` is the intensity intent (vo2max, threshold, endurance, recovery, strength, rest); the
 sport goes in `detail`. The optional target is a strict `<reps>x<rep>@<signal>` literal on any signal (ADR 0014, ADR

@@ -94,7 +94,7 @@ evidence of a higher limit, never of a lower one. How well a line fits never qua
 Unlike ADR 0024's derivation (its §5), a window with no heart rate in it gets no exemption. A derived FTP from unjudged
 bests is still the athlete's best 20 minutes; a CP fit through unjudged bests is a line whose W′ a flat curve drives to
 almost nothing, so it is wrong in kind rather than in degree. Without a heart rate only a marked test qualifies a rung
-(`stride test <id> cp3-12`, or `5k` and `css` for a run's and a swim's speed).
+(`stride mark <id> cp3-12`, or `5k` and `css` for a run's and a swim's speed).
 
 The judgement is the session's, over its best 20 minutes, so a hard threshold ride's own 5- and 10-minute bests qualify
 with it even though they are stretches of its longer effort. Those bests sit on a near-flat line, or leave a longer best

@@ -668,7 +668,7 @@ Settings :: [].{
 			Read(d) => ((List.first(List.keep_if(d.areas, |a| a.area == "ZONES"))).map_ok(|a| "${a.summary}. ")) ?? ""
 			_ => ""
 		}
-		"${from}A 30-minute time trial sets your own: stride test <id> tt30 --apply-zones"
+		"${from}A 30-minute time trial sets your own: stride mark <id> tt30 --apply-zones"
 	}
 
 	# the Strava connection: connected or not, and never a stored value

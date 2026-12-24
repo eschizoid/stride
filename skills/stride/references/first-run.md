@@ -45,9 +45,9 @@ step whose `needs` is empty. A rerun resumes at the first step not done (`steps`
    (`effort_out_of_range`, `effort_implausible`, `bad_effort`) carries a plain `error.message` saying why and what sets
    one; relay it and take a new answer or `none`. Ask whether a ride's watts came from a power meter: Strava's estimated
    power is not one. For a rower, a piece the monitor or Concept2's logbook kept beats a remembered time, whose error
-   the watts formula triples. Swim times from open water go in with
-   `stride test report swim <times> --open-water --json` instead, which `stride test report` takes any time later too
-   ([thresholds](thresholds.md)). For an athlete no question fits, say what scores their sessions meanwhile:
+   the watts formula triples. Swim times from open water go in with `stride tell swim <times> --open-water --json`
+   instead, which `stride tell` takes any time later too ([thresholds](thresholds.md)). For an athlete no question fits,
+   say what scores their sessions meanwhile:
    - a runner who walks within 1.5 km: "No problem. Until you can run a mile or so without walking, stride scores your
      runs from your heart rate, or from how hard you tell it they felt. When you get there, tell me the time and we'll
      set it."

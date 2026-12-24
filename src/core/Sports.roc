@@ -474,19 +474,19 @@ Sports :: [].{
 
 	# What sets a run's threshold pace, the effort or the marked test
 	run_threshold_how : Str
-	run_threshold_how = "a hard 20 minutes or `stride test <id> 5k` sets the threshold"
+	run_threshold_how = "a hard 20 minutes or `stride mark <id> 5k` sets the threshold"
 
 	# What sets a threshold from the athlete's own words (ADR 0032), as
 	# setup's step for it says it: one recent best effort told to stride, by
-	# the word `stride test report` takes for the sport (run, ride, row or
+	# the word `stride tell` takes for the sport (run, ride, row or
 	# swim), or `<sport>` for any of them.
 	tell_effort_how : Str -> Str
-	tell_effort_how = |sport| "Tell stride one recent best effort for each sport you train, so your history is scored from today: run `stride setup` in a terminal, or `stride test report ${sport} <effort>`"
+	tell_effort_how = |sport| "Tell stride one recent best effort for each sport you train, so your history is scored from today: run `stride setup` in a terminal, or `stride tell ${sport} <effort>`"
 
-	expect tell_effort_how("<sport>") == "Tell stride one recent best effort for each sport you train, so your history is scored from today: run `stride setup` in a terminal, or `stride test report <sport> <effort>`" and Str.contains(tell_effort_how("ride"), "`stride test report ride <effort>`")
+	expect tell_effort_how("<sport>") == "Tell stride one recent best effort for each sport you train, so your history is scored from today: run `stride setup` in a terminal, or `stride tell <sport> <effort>`" and Str.contains(tell_effort_how("ride"), "`stride tell ride <effort>`")
 
 	# The sports a told effort could set a threshold for, by the word
-	# `stride test report` takes (run, ride, row on an erg, swim), that the
+	# `stride tell` takes (run, ride, row on an erg, swim), that the
 	# activity list holds and that no session of was ever scored against a
 	# threshold a marked test or a hard effort set (ADR 0032: a told effort
 	# never outranks one), one row each as `s`. Setup asks for an effort in
@@ -503,7 +503,7 @@ Sports :: [].{
 	pace_threshold_how : List(Str) -> Str
 	pace_threshold_how = |sports| {
 		any_of = |fam| List.any(sports, |s| canonical(s) == canonical(fam))
-		swims = if (any_of("Swim")) ["for a swim, ${css_how}: `stride test <id> css`"] else []
+		swims = if (any_of("Swim")) ["for a swim, ${css_how}: `stride mark <id> css`"] else []
 		runs = if (any_of("Run")) ["for a run, ${run_threshold_how}"] else []
 		Str.join_with(List.concat(swims, runs), "; ")
 	}

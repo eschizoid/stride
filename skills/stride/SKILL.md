@@ -32,7 +32,7 @@ Stride.
   conversation read them. Read the file it names again, and the files it links, before you answer; once is enough,
   though the line repeats for ten minutes.
 - `stride --json` answers with the command table `{commands, flags, universal_error_codes}`, one entry per callable form
-  (`week` and `week add` are separate), each `{name, args, mutates, network, interactive, schema, error_codes}` with
+  (`plan` and `plan add` are separate), each `{name, args, mutates, network, interactive, schema, error_codes}` with
   args `{name, required, example}`. CI checks the table against the binary, so
   **when the table and this skill disagree, the table is right.** `schemas/v4/<schema>` in the repository holds each
   payload's formal shape.
@@ -161,7 +161,7 @@ it. When a task enters a file's area, read that file whole before you act; leave
 - [sessions](references/sessions.md): read it when you read one session in depth, judge whether a workout was hit, or
   compare repeated sessions or reps.
 - [thresholds](references/thresholds.md): read it when a question turns on FTP, threshold pace, critical swim speed or
-  how a threshold is derived, you suggest, mark or remove a test, or an athlete tells, or doctor checks, a recent best
+  how a threshold is derived, you suggest, mark or unmark a test, or an athlete tells, or doctor checks, a recent best
   effort.
 - [strength](references/strength.md): read it when `data_freshness.strength_without_sets_ids` is not empty, the athlete
   asks about lifting progress, or a strength import reports sets.

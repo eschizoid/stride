@@ -28,11 +28,11 @@ E2eWindow :: [].{
 		human! = |args| stride_human!(fctx.bin, fctx.home, args)
 		_ = sql!(fctx.db, "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 27) INSERT INTO daily_load (day, tss, ctl, atl, tsb) SELECT date('${today}', '-' || i || ' day'), CASE WHEN i % 2 = 0 THEN 30.0 ELSE 50.0 END, 40.0, 45.0, -5.0 FROM n;")
 		_ = sql!(fctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9951,'run a','Run','${day!("-10")}T07:00:00Z',3600,10000),(9952,'run b','Run','${day!("-9")}T07:00:00Z',3600,10000),(9953,'run c','Run','${day!("-8")}T07:00:00Z',3600,10000),(9954,'ride a','Ride','${day!("-7")}T07:00:00Z',1800,15000),(9955,'ride b','Ride','${day!("-6")}T07:00:00Z',1800,15000),(9956,'ride c','Ride','${day!("-5")}T07:00:00Z',1800,15000); INSERT INTO activity_metrics (activity_id,tss,load_model,metrics_rev) VALUES (9951,50.0,'hr_avg',1),(9952,60.0,'hr_avg',1),(9953,70.0,'hr_avg',1),(9954,40.0,'hr_avg',1),(9955,40.0,'hr_avg',1),(9956,40.0,'hr_avg',1); INSERT INTO planned_sessions (created_at,target_date,session_type,detail,rationale,status,completed_activity_id) VALUES ('2099-01-01','${day!("-10")}','endurance','easy run','base','done',9951),('2099-01-01','${day!("-9")}','endurance','easy run','base','done',9952),('2099-01-01','${day!("-8")}','endurance','easy run','base','done',9953);")
-		_ = stride!(fctx.bin, fctx.home, ["week", "add", d!(1), "endurance", "Easy 60 min, conversational", "base"])
-		_ = stride!(fctx.bin, fctx.home, ["week", "add", d!(2), "recovery", "Easy spin on the bike", "base"])
-		_ = stride!(fctx.bin, fctx.home, ["week", "add", d!(3), "rest", "Off", "recover"])
-		_ = stride!(fctx.bin, fctx.home, ["week", "add", d!(4), "threshold", "Tempo 3x10", "build"])
-		_ = stride!(fctx.bin, fctx.home, ["week", "add", d!(6), "endurance", "Steady hour", "base", "1x1:00:00@HR125-147"])
+		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(1), "endurance", "Easy 60 min, conversational", "base"])
+		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(2), "recovery", "Easy spin on the bike", "base"])
+		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(3), "rest", "Off", "recover"])
+		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(4), "threshold", "Tempo 3x10", "build"])
+		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(6), "endurance", "Steady hour", "base", "1x1:00:00@HR125-147"])
 		six = d!(6)
 		srcs = strjq!(fctx, ["project", six], "[.data.series[] | \"\\(.load_source):\\(.load * 100 | round / 100):\\(.load_known)\"] | join(\",\")")
 		check!("a prose plan's days carry loads from the athlete's history, each by its rule (got ${srcs})", srcs == "estimate:60:true,estimate:40:true,rest:0:true,estimate:56.25:true,habit:40:true,estimate:60:true")?
@@ -66,11 +66,11 @@ E2eWindow :: [].{
 		check!("the doctor payload conforms to its schema with the forecast check in it", validate_schema!(fctx, "doctor", "doctor") == "")?
 		# a well-targeted plan: every session priced by its target, the rest
 		# session still at rest and no day estimated
-		_ = stride!(fctx.bin, fctx.home, ["week", "add", d!(1), "endurance", "Easy 60 min, conversational", "base", "1x1:00:00@RPE5"])
-		_ = stride!(fctx.bin, fctx.home, ["week", "add", d!(2), "recovery", "Easy spin on the bike", "base", "1x1:00:00@RPE5"])
-		_ = stride!(fctx.bin, fctx.home, ["week", "add", d!(4), "threshold", "Tempo 3x10", "build", "1x1:00:00@RPE5"])
-		_ = stride!(fctx.bin, fctx.home, ["week", "add", d!(5), "recovery", "Walk", "base", "1x30:00@RPE4"])
-		_ = stride!(fctx.bin, fctx.home, ["week", "add", d!(6), "endurance", "Steady hour", "base", "1x1:00:00@RPE5"])
+		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(1), "endurance", "Easy 60 min, conversational", "base", "1x1:00:00@RPE5"])
+		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(2), "recovery", "Easy spin on the bike", "base", "1x1:00:00@RPE5"])
+		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(4), "threshold", "Tempo 3x10", "build", "1x1:00:00@RPE5"])
+		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(5), "recovery", "Walk", "base", "1x30:00@RPE4"])
+		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(6), "endurance", "Steady hour", "base", "1x1:00:00@RPE5"])
 		tsrcs = strjq!(fctx, ["project", six], "[.data.series[] | \"\\(.load_source):\\(.load * 100 | round / 100)\"] | join(\",\")")
 		check!("a well-targeted plan's days are all from targets but the rest session (got ${tsrcs})", tsrcs == "target:50,target:50,rest:0,target:50,target:20,target:50")?
 		check!("...its target fields read as they always have", strjq!(fctx, ["project", six], "[.data.sessions_considered, .data.sessions_projected, (.data.unprojected | map(.date + \":\" + .reason_code) | join(\";\"))] | map(tostring) | join(\",\")") == "6,5,${d!(3)}:no_target")?
@@ -88,8 +88,8 @@ E2eWindow :: [].{
 		nctx = { ..ctx, home: nh, db: "${nh}/.stride/db.sqlite" }
 		_ = stride!(nctx.bin, nctx.home, ["init"])
 		_ = sql!(nctx.db, "INSERT OR REPLACE INTO config (key,value) VALUES ('timezone','${ctx.tz}');")
-		_ = stride!(nctx.bin, nctx.home, ["week", "add", d!(1), "endurance", "Easy run", "base"])
-		_ = stride!(nctx.bin, nctx.home, ["week", "add", d!(2), "endurance", "Easy run", "base"])
+		_ = stride!(nctx.bin, nctx.home, ["plan", "add", d!(1), "endurance", "Easy run", "base"])
+		_ = stride!(nctx.bin, nctx.home, ["plan", "add", d!(2), "endurance", "Easy run", "base"])
 		check!("with no history, an untargeted day and an empty one carry nothing and are flagged", strjq!(nctx, ["project", d!(3)], "[.data.series[] | \"\\(.load_source):\\(.load):\\(.load_known)\"] | join(\",\")") == "none:0:false,none:0:false,none:0:false")?
 		check!("...and the screen names it", Str.contains(stride_human!(nctx.bin, nctx.home, ["project", d!(3)]), "\n  3 projected days: 3 with nothing to estimate from"))?
 		_ = sh!("rm -rf '${nh}'")
@@ -512,7 +512,7 @@ E2eWindow :: [].{
 		# after, since later fixtures count sessions by position
 		mon_of_today = "date('${ctx.today}', '-' || ((CAST(strftime('%w','${ctx.today}') AS INTEGER) + 6) % 7) || ' days')"
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO activities (id, name, sport_type, start_local, moving_time, distance, elevation) VALUES (9502, 'cross-surface done ride', 'Ride', '${ctx.today}T07:00:00Z', 3600, 25000, 0);")
-		cs_done = Str.trim(strjq!(ctx, ["week", "add", "${ctx.today}", "endurance", "cross-surface done", "counted by both surfaces"], ".data.id"))
+		cs_done = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.today}", "endurance", "cross-surface done", "counted by both surfaces"], ".data.id"))
 		_ = strjq!(ctx, ["complete", cs_done, "9502"], ".data.id")
 		# the two anchors coincide whenever the last analyzed day is in today's
 		# week - six days of seven, since the fixture analyzed yesterday - so the

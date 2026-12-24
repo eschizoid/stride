@@ -1,17 +1,17 @@
 {
-  "title": "test_remove",
-  "description": "Result of `stride test remove <activity_id>`: the session is no longer a threshold test.",
+  "title": "unmark",
+  "description": "Result of `stride unmark <activity_id>`: the session is unmarked and no longer a threshold test.",
   "type": "object",
   "additionalKeys": false,
   "required": [
     "activity_id",
-    "removed"
+    "unmarked"
   ],
   "properties": {
     "activity_id": {
       "type": "integer"
     },
-    "removed": {
+    "unmarked": {
       "type": "boolean"
     }
   }

@@ -831,7 +831,7 @@ ReportHealth :: [].{
 				# them meanwhile and what sets one
 				no_css_line =
 					if (p.swims_without_css > 0)
-						["  swims unscored for want of a threshold pace (critical swim speed), of heart rate and of ${Scoring.fill_min_sessions.to_str()} measured swims before each to fill from: ${(p.swims_without_css).to_str()} — ${Health.rating_how} scores one from your rating; ${Sports.css_how} (`stride test <id> css` marks one), then `stride analyze`"]
+						["  swims unscored for want of a threshold pace (critical swim speed), of heart rate and of ${Scoring.fill_min_sessions.to_str()} measured swims before each to fill from: ${(p.swims_without_css).to_str()} — ${Health.rating_how} scores one from your rating; ${Sports.css_how} (`stride mark <id> css` marks one), then `stride analyze`"]
 					else
 						[]
 				# runs unscored for want of a threshold pace, named with what scores
@@ -862,7 +862,7 @@ ReportHealth :: [].{
 								},
 							),
 							if split_refusal {
-								["  → `stride config set <key> <bpm>` sets one, or `stride test <id> tt30 --apply-zones` on a 30-minute all-out session sets all four for that sport's family; then `stride analyze`"]
+								["  → `stride config set <key> <bpm>` sets one, or `stride mark <id> tt30 --apply-zones` on a 30-minute all-out session sets all four for that sport's family; then `stride analyze`"]
 							} else {
 								["  no family on the set has a threshold today beside one it refused, so nothing here shows the set fits one sport better than another; THRESHOLDS above names why each threshold is absent"]
 							},

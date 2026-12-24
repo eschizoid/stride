@@ -51,7 +51,7 @@ Where to read today's threshold: rides in `summary.ftp` (`estimated_ftp_w`, with
 or a gap in the data; check `doctor` before you call it detraining.
 
 **Tests.** A deliberate all-out session, marked as a test, sets the threshold for 90 days whenever it is higher than the
-derivation: `stride test <activity_id> <kind> [--apply-zones] --json`.
+derivation: `stride mark <activity_id> <kind> [--apply-zones] --json`.
 
 | Kind        | Protocol                                                    | Sets                                                              |
 | ----------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
@@ -65,13 +65,13 @@ derivation: `stride test <activity_id> <kind> [--apply-zones] --json`.
 A test is never judged by heart rate: marking it is the athlete's statement that they went all out, so mark only a real
 test. The newest test of a population replaces an older one. `--apply-zones` (tt30 only) writes all four heart-rate zone
 keys for every sport type in the test's family from that threshold. Run `stride analyze --json` afterwards; it rescores
-the sessions the test moves. `stride test remove <activity_id> --json` unmarks one. Refusals: `test_wrong_sport`,
+the sessions the test moves. `stride unmark <activity_id> --json` unmarks one. Refusals: `test_wrong_sport`,
 `test_speed_not_counted` (a row on the water or an indoor ride, whose speed sets no pace), `test_needs_power`,
 `test_needs_hr`, `test_needs_distance`, `test_distance_not_covered` (a stream with no 400 m and separate 200 m between
 rests, as in a yards pool), `test_implausible`, `zones_need_lthr`, `bad_test_kind`.
 
 **A rower's test is `ftp20`.** Suggest an all-out 20 minutes on the erg, or a 6,000 m row that lasts at least 20
-minutes, then `stride test <id> ftp20 --json`. It reads the row's power stream, so the erg's monitor must record power.
+minutes, then `stride mark <id> ftp20 --json`. It reads the row's power stream, so the erg's monitor must record power.
 A row under 20 minutes is refused with `test_needs_power`, and a test rowed on the water sets only the rows on the
 water. Tell the rower that the 0.95 factor comes from cycling and that no rowing study was found behind it. If a rower
 offers a 2,000 m result, say it does not set a threshold by itself: published studies put rowing threshold power
@@ -81,16 +81,16 @@ power curve.
 **Told efforts.** An athlete with no test and no derived threshold in a sport can tell stride one recent best effort,
 which sets that sport's threshold until the first real hard effort or test replaces it (ADR 0032). Ask for it in the
 words [first-run](first-run.md) gives, never press, never invent one, and keep it with
-`stride test report <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] --json` (or setup's
-`<sport>_effort=` keys on a first run). The relations: a run of 1.5 km to a half marathon, at least 3.5 minutes, carried
-to an hour by Riegel's equation, the one a `5k` or `3k` test reads; a ride's 20-minute average × 0.95 or an hour's
-average as it is; an erg piece of 20 minutes or more through Concept2's watts × 0.95, cycling's factor, for which no
-rowing study was found, or the monitor's average watts × 0.95; a swim's all-out 400 and 200 through critical swim speed,
-by the rules a `css` test passes. `--date` is the day the effort was made; `--open-water` puts a swim's times on the
-open-water swims. `none` keeps a sport declined, and setup asks no more. `stride test remove-report <sport> --json`
-forgets one. Refusals: `bad_effort` (words in no sport's form), `effort_out_of_range` (outside the relation's range,
-with the reason in `error.message`), `effort_implausible` (past a world record, or a 200 no faster per length than the
-400), `bad_sport`, `bad_date`, `report_not_found`.
+`stride tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] --json` (or setup's `<sport>_effort=`
+keys on a first run). The relations: a run of 1.5 km to a half marathon, at least 3.5 minutes, carried to an hour by
+Riegel's equation, the one a `5k` or `3k` test reads; a ride's 20-minute average × 0.95 or an hour's average as it is;
+an erg piece of 20 minutes or more through Concept2's watts × 0.95, cycling's factor, for which no rowing study was
+found, or the monitor's average watts × 0.95; a swim's all-out 400 and 200 through critical swim speed, by the rules a
+`css` test passes. `--date` is the day the effort was made; `--open-water` puts a swim's times on the open-water swims.
+`none` keeps a sport declined, and setup asks no more. `stride untell <sport> --json` forgets one. Refusals:
+`bad_effort` (words in no sport's form), `effort_out_of_range` (outside the relation's range, with the reason in
+`error.message`), `effort_implausible` (past a world record, or a 200 no faster per length than the 400), `bad_sport`,
+`bad_date`, `told_effort_not_found`.
 
 What a told effort scores, and when it stops:
 

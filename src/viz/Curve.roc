@@ -480,7 +480,7 @@ Curve :: [].{
 	tell_words : Str -> Str
 	tell_words = |sport| Str.replace_each(Sports.tell_effort_how(sport), "`", "")
 
-	# The word `stride test report` takes for the sport whose threshold a
+	# The word `stride tell` takes for the sport whose threshold a
 	# curve draws, "" where no told effort sets one (ADR 0032): a ride's
 	# power, an erg's power or pace, a road run's pace and a pool swim's
 	# pace, never a treadmill run, a trail run, open water or the rows on
@@ -2068,9 +2068,9 @@ expect {
 # sentence raised and stopped, under a status in the attention colour; a
 # command keeps its backticks for the data face and no stop after it.
 expect {
-	out = "{\"data\":{\"cp\":96.0,\"w_prime\":200.0,\"fit_r2\":0.99,\"fit_points\":3,\"test_value\":0,\"ftp_w\":0,\"ftp_source\":\"derived\",\"ftp_reason\":\"best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them\",\"ftp_next\":\"one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`\"}}"
+	out = "{\"data\":{\"cp\":96.0,\"w_prime\":200.0,\"fit_r2\":0.99,\"fit_points\":3,\"test_value\":0,\"ftp_w\":0,\"ftp_source\":\"derived\",\"ftp_reason\":\"best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them\",\"ftp_next\":\"one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> ftp20`\"}}"
 	note = Curve.note_of("Ride", Metric, 90, Db.parse_fit(out, Bool.False), [])
-	note == { status: "No FTP yet", tone: Attention, bullets: ["Best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them.", "One 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"], data: "" }
+	note == { status: "No FTP yet", tone: Attention, bullets: ["Best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them.", "One 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> ftp20`"], data: "" }
 		and BestsNote.tone_c(note.tone) == Theme.gold_c
 }
 
@@ -2369,9 +2369,9 @@ expect Curve.v_text("pace:Rowing", Imperial, 3712) == "2:15 /500m" and Curve.v_t
 # a curve the engine answered with no threshold and a reason says that
 # reason and what sets one, read from the engine's own fields
 expect {
-	out = "{\"data\":{\"cp\":96.0,\"w_prime\":200.0,\"fit_r2\":0.99,\"fit_points\":3,\"test_value\":0,\"ftp_w\":0,\"ftp_source\":\"derived\",\"ftp_reason\":\"best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them\",\"ftp_next\":\"one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`\"}}"
+	out = "{\"data\":{\"cp\":96.0,\"w_prime\":200.0,\"fit_r2\":0.99,\"fit_points\":3,\"test_value\":0,\"ftp_w\":0,\"ftp_source\":\"derived\",\"ftp_reason\":\"best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them\",\"ftp_next\":\"one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> ftp20`\"}}"
 	info = Db.parse_fit(out, Bool.False)
-	(Curve.top_line("Ride", Metric, 90, info, [300, 600, 1200])).text == "No FTP yet - best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them; one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride test <id> ftp20`"
+	(Curve.top_line("Ride", Metric, 90, info, [300, 600, 1200])).text == "No FTP yet - best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them; one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> ftp20`"
 		and (Db.parse_fit("{\"data\":{\"ftp_w\":0}}", Bool.False)).why == ""
 }
 # the logarithm the duration axis places rungs by, against its known values

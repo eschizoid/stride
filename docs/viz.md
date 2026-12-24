@@ -1172,7 +1172,7 @@ replace an older one's. Three kinds of Stride command always ask, held once in `
 `stride setup`, which store the Strava credentials, and `stride config set` or `stride config unset` of one of them
 (`ConfigKeys.credential_keys`, which the engine's own credential classes are held to). Each is asked behind a leading
 `--json` or `--human` too, since Stride reads those before its command. Everything else Stride does, reads and the
-coach's writes alike (`stride week add`, `stride complete`, `stride skip`, `stride rate`, `stride sync`, a person's
+coach's writes alike (`stride plan add`, `stride complete`, `stride skip`, `stride rate`, `stride sync`, a person's
 `stride config set`), runs without a prompt. Steering the views is `stride viz show`, so it runs without one too; it
 writes one row of the bus with every value checked first, and refuses a setting the settings view does not write, every
 credential among them. A raw `INSERT` through `sqlite3` is not a Stride command, so it still asks. The rules match the
@@ -2280,7 +2280,7 @@ needs attention (none yet, a test due, an answer that could not be read), grey f
 (`No threshold pace for walking`). Then at most two bullets in the muted ink: why, then what would set it, each the
 engine's sentence or the view's own split where the lines below join them, the first letter raised:
 `Best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them.`, then the engine's
-`ftp_next`, ending in its marked test's command (`stride test <id> ftp20`). A command the engine marks with backticks,
+`ftp_next`, ending in its marked test's command (`stride mark <id> ftp20`). A command the engine marks with backticks,
 and a value (a time such as `6:40`, a number with its unit such as `96 W`), are drawn in the data face. A bullet left
 free takes the critical power or pace the window's 5 to 20-minute bests give with a usable fit
 (`Critical power 252 W, from your 5, 10 and 20-minute bests.`), or what would set one. Last, in the faint ink, the data
@@ -2321,10 +2321,10 @@ the note is split from, its status the words before the dash and its bullets the
   (`ftp_reason` and `ftp_next`, or `threshold_reason` and `threshold_next`), for example
   `best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them`; an engine that gives
   no reason leaves `No FTP yet - ride 20 minutes hard twice within 60 days to set one`, and on foot it adds the other
-  way in, `or run 5 km as fast as you can and mark it as a test` (`stride test <activity_id> 5k`); a swim's names what
+  way in, `or run 5 km as fast as you can and mark it as a test` (`stride mark <activity_id> 5k`); a swim's names what
   sets its critical swim speed,
   `No threshold pace yet - a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one`
-  (`stride test <activity_id> css`), the text every surface that reports a swim's missing threshold uses
+  (`stride mark <activity_id> css`), the text every surface that reports a swim's missing threshold uses
   (`Sports.css_how`); a swimming page with no threshold says its unrated swims without heart rate go unscored, with the
   same text;
 - an answer that could not be read (the command failed, or a `stride` that predates `ftp_w` answered without it):

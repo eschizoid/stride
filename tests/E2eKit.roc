@@ -18,7 +18,7 @@ E2eKit :: [].{
 
 	# One run of a form whose payload is checked on its fields AND validated:
 	# a form that writes answers differently the second time (`complete latest`
-	# finds nothing left open, `test remove` finds no test), so both judgments
+	# finds nothing left open, `unmark` finds no test), so both judgments
 	# read the one output this keeps in a file. The caller removes the file.
 	run_to_file! : Ctx, Str => Str
 	run_to_file! = |ctx, cmd| {

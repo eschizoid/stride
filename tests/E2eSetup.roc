@@ -133,11 +133,11 @@ E2eSetup :: [].{
 		cmdq! = |q| Str.trim(strjq!(ctx, [], q))
 		check!("every form carries an argument shape", cmdq!("[.data.commands[] | select(.args == null)] | length") == "0")?
 		check!("...and a schema or an explicit blank", cmdq!("[.data.commands[] | select(.schema == null)] | length") == "0")?
-		# `week add` writes and `week` reads, which is the whole reason entries are per
+		# `plan add` writes and `plan` reads, which is the whole reason entries are per
 		# callable FORM rather than per verb. If these ever collapse into one entry, the
 		# payload starts answering `mutates` wrongly for one of them.
-		check!("a verb with two forms is two entries", cmdq!("[.data.commands[].name] | (index(\"week\") != null) and (index(\"week add\") != null)") == "true")?
-		check!("...that disagree about mutation, which is why they are separate", cmdq!("[.data.commands[] | select(.name == \"week\") | .mutates] == [false] and [.data.commands[] | select(.name == \"week add\") | .mutates] == [true]") == "true")?
+		check!("a verb with two forms is two entries", cmdq!("[.data.commands[].name] | (index(\"plan\") != null) and (index(\"plan add\") != null)") == "true")?
+		check!("...that disagree about mutation, which is why they are separate", cmdq!("[.data.commands[] | select(.name == \"plan\") | .mutates] == [false] and [.data.commands[] | select(.name == \"plan add\") | .mutates] == [true]") == "true")?
 
 		# Every schema a form names must EXIST. Read from the directory, so deleting a
 		# schema file without updating the table fails here rather than at some caller.
@@ -197,10 +197,12 @@ E2eSetup :: [].{
 		check!("the parser accepts nothing the table omits, beyond deliberately retired names (got: ${undescribed})", undescribed == "backfill basemap")?
 		unparsed = Str.trim(sh!("LC_ALL=C comm -13 '${verbs_dir}/parser' '${verbs_dir}/spec' | tr '\\n' ' '"))
 		check!("...and every described command is one the parser accepts (extra: ${unparsed})", unparsed == "")?
-		# The size of the command set: adding a described command changes a number a
-		# reader sees. The value pin on `undescribed` already fails on an empty or broken `comm`.
+		# The two empty answers above hold on two empty lists too, so the lists are
+		# compared with each other: every verb the table declares is in the overlap,
+		# and the table declares at least one.
 		overlap = Str.trim(sh!("LC_ALL=C comm -12 '${verbs_dir}/parser' '${verbs_dir}/spec' | wc -l | tr -d ' '"))
-		check!("...and the two lists genuinely overlap on all 36 verbs (got ${overlap})", overlap == "36")?
+		spec_verbs_n = Str.trim(sh!("wc -l < '${verbs_dir}/spec' | tr -d ' '"))
+		check!("...and the two lists genuinely overlap on every verb the table declares (overlap ${overlap}, table ${spec_verbs_n})", overlap == spec_verbs_n and spec_verbs_n != "0")?
 		_ = sh!("rm -rf '${verbs_dir}'")
 
 		# ...and the HUMAN help names every command the table declares. `help_text`
@@ -216,7 +218,8 @@ E2eSetup :: [].{
 		_ = sh!("rm -rf '${help_dir}' && mkdir -p '${help_dir}' && ${spec_names} > '${help_dir}/spec' && ${human_help} > '${help_dir}/human'")
 		# Fail-closed: an empty extraction on either side would make the loop below vacuous.
 		help_sizes = Str.trim(sh!("wc -l < '${help_dir}/spec' | tr -d ' '"))
-		check!("the help-name probe read a non-empty command table (got ${help_sizes})", help_sizes == "50")?
+		help_forms = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help 2>/dev/null | jq -r '.data.commands | length'"))
+		check!("the help-name probe read every form of a non-empty command table (read ${help_sizes}, table ${help_forms})", help_sizes == help_forms and help_sizes != "0")?
 		missing_from_help = Str.trim(sh!("while IFS= read -r c; do [ \"\$c\" = 'viz tick' ] && continue; grep -qw -- \"\$c\" '${help_dir}/human' || printf '%s ' \"\$c\"; done < '${help_dir}/spec'"))
 		check!("every command in the table but the test seam viz tick is named in `stride --help` (missing: ${missing_from_help})", missing_from_help == "")?
 		_ = sh!("rm -rf '${help_dir}'")
@@ -243,13 +246,13 @@ E2eSetup :: [].{
 
 		# parser->table at the FORM level: every two-literal arm the parser has must be
 		# accounted for — as a multi-word form name, or as a literal argument of its
-		# verb (the table models `week all` as `week`'s optional literal and `week add`
+		# verb (the table models `week all` as `week`'s optional literal and `plan add`
 		# as its own form, so no rule guesses). The leftover is pinned as a VALUE: a new
 		# entry there means a real sub-form was added without a table entry.
 		pair_dir = "${ctx.home}/.pairs"
 		# The arm's FULL leading literal run, not its first two: a capture fixed at two
 		# literals sets the depth rather than removing it, so an arm like
-		# `["week", "add", "bulk", p]` would contribute only `week add` — already
+		# `["plan", "add", "bulk", p]` would contribute only `plan add` — already
 		# accounted for — and hide a real three-token form. Anchored at the line's
 		# opening `[` for the same reason the verb extraction above is.
 		parser_pairs = "sed 's/#.*//' src/cli/Command.roc | grep -oE '^[[:space:]]*\\[[[:space:]]*\"[A-Za-z0-9_-]+\"([[:space:]]*,[[:space:]]*\"[A-Za-z0-9_-]+\")+' | sed 's/^[[:space:]]*\\[[[:space:]]*//; s/\"//g; s/[[:space:]]*,[[:space:]]*/ /g' | grep ' ' | LC_ALL=C sort -u"
@@ -261,10 +264,9 @@ E2eSetup :: [].{
 		table_pairs = "HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '(.data.commands[] | select(.name|test(\" \")) | .name), (.data.commands[] | . as $c | .args[]? | .name | (if test(\"^<\") then (if test(\"[|]\") then (ltrimstr(\"<\")|rtrimstr(\">\")|split(\"|\")[]) else empty end) else . end) | select(test(\"^[A-Za-z0-9_-]+$\")) | \"\\($c.name) \\(.)\")' | LC_ALL=C sort -u"
 		_ = sh!("rm -rf '${pair_dir}' && mkdir -p '${pair_dir}' && ${parser_pairs} > '${pair_dir}/parser' && ${table_pairs} > '${pair_dir}/table'")
 		unaccounted = Str.trim(sh!("LC_ALL=C comm -23 '${pair_dir}/parser' '${pair_dir}/table' | tr '\\n' '|'"))
-		# Two leftovers now, not four: the plan/week redirect arms. Those genuinely are not
-		# commands — they answer a retired name with a pointer. The sort hints left the list
-		# when the enum expansion started accounting for them.
-		check!("every sub-form the parser has is accounted for, bar the two redirect arms (got: ${unaccounted})", unaccounted == "plan add|plan all|")?
+		# One leftover: the `plan all` arm, which is not a command — it answers with a
+		# pointer to `week all`. The enum expansion accounts for the sort hints.
+		check!("every sub-form the parser has is accounted for, bar the `plan all` pointer (got: ${unaccounted})", unaccounted == "plan all|")?
 		# Non-zero, not a literal count: a literal moves whenever the accounting does, and its
 		# failure cannot say which direction to look. What this guards is that the accounted side produced
 		# SOMETHING, so the comm above is not comparing against an empty file.
@@ -350,12 +352,12 @@ E2eSetup :: [].{
 		check!("...and stdin is read from exactly one place in each of three modules", Str.trim(sh!("for f in src/cli/Strava.roc src/cli/Import.roc src/cli/Setup.roc; do sed 's/#.*//' $f | grep -c 'Stdin\\.'; done | tr '\\n' ' '")) == "1 1 1")?
 		check!("...which are the only modules that read it", Str.trim(sh!("for f in src/cli/*.roc; do sed 's/#.*//' $f | grep -q 'Stdin\\.' && printf '%s ' $f; done")) == "src/cli/Import.roc src/cli/Setup.roc src/cli/Strava.roc")?
 		# The mutation-proof for the sweep itself: a form that DOES write, run the same way,
-		# must be caught. `week add` is declared mutates:true so it is not in the sweep, and
+		# must be caught. `plan add` is declared mutates:true so it is not in the sweep, and
 		# it is chosen over `rate` because it writes unconditionally — `rate` depends on the
 		# fixture holding the activity id it is given, which makes a silent no-op possible
 		# and would leave this proof asserting nothing.
 		rate_before = Str.trim(sh!("sqlite3 '${ro_probe}/.stride/db.sqlite' .dump | shasum | cut -d' ' -f1"))
-		_ = sh!("HOME='${ro_probe}' STRIDE_FORMAT=json '${ctx.bin}' week add '${ctx.d2}' endurance 'ro probe' 'ro probe' >/dev/null 2>&1")
+		_ = sh!("HOME='${ro_probe}' STRIDE_FORMAT=json '${ctx.bin}' plan add '${ctx.d2}' endurance 'ro probe' 'ro probe' >/dev/null 2>&1")
 		rate_after = Str.trim(sh!("sqlite3 '${ro_probe}/.stride/db.sqlite' .dump | shasum | cut -d' ' -f1"))
 		check!("...and the sweep's method detects a write, so passing it means something", rate_before != rate_after)?
 		_ = sh!("rm -rf '${ro_probe}'")
@@ -702,7 +704,7 @@ E2eSetup :: [].{
 		# requested format must survive the escape. Asserting only that the output is
 		# neither JSON nor the config value passes against help text, and would pass
 		# with `--` unimplemented.
-		term_sess = Str.trim(strjq!(ctx, ["week", "add", "2099-06-06", "endurance", "terminator probe", "r"], ".data.id"))
+		term_sess = Str.trim(strjq!(ctx, ["plan", "add", "2099-06-06", "endurance", "terminator probe", "r"], ".data.id"))
 		term_out = stride_env!(ctx.bin, ctx.home, ["--json", "skip", term_sess, "--", "--json"], [("STRIDE_FORMAT", "human")])
 		check!("`--` protects a literal flag argument", Str.trim(sql!(ctx.db, "SELECT COALESCE(skipped_reason,'') FROM planned_sessions WHERE id = ${term_sess};")) == "--json")?
 		check!("...and the requested format still wins", Str.contains(term_out, "schema_version"))?

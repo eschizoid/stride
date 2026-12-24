@@ -316,7 +316,7 @@ Dates :: [].{
 
 	is_canonical_date : Str -> Bool
 	# DEFINED OVER usable_date_days, not beside it: two independent bodies of one rule
-	# drift, and a copy that lost the year bound would have `week add 999-01-01`
+	# drift, and a copy that lost the year bound would have `plan add 999-01-01`
 	# answer `bad_date` while every stored-date guard accepts it, in the same binary.
 	is_canonical_date = |s| is_usable_date(s)
 
