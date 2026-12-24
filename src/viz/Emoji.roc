@@ -47,6 +47,14 @@ Emoji :: [].{
 	holds : U32 -> Bool
 	holds = |cp| cp >= (List.first(EmojiSet.code_points) ?? 0x110000) and index(cp).is_ok()
 
+	# Whether a code point is an emoji or a part of one: one the atlas holds a
+	# picture of, any in the pictograph blocks, whose newest have none yet,
+	# and the parts that join or colour others (the zero-width joiner,
+	# U+FE0F, the keycap, and the tags that spell a region's flag). The
+	# blocks hold the skin tones and the letters flags are spelled with.
+	emblem : U32 -> Bool
+	emblem = |cp| (cp >= 0x1F000 and cp <= 0x1FAFF) or cp == 0x200D or cp == 0xFE0F or cp == 0x20E3 or (cp >= 0xE0020 and cp <= 0xE007F) or holds(cp)
+
 	# Whether a cell's character is drawn as its picture: the atlas holds
 	# one, and the character is wide, was followed by U+FE0F (`selected`),
 	# or is one the data face does not draw (`carried` false).

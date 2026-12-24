@@ -5,6 +5,7 @@ import core.Units
 import core.WorkShare
 import rr.Sqlite
 import rr.Cmd
+import Emoji
 import Glyphs
 import Platform
 
@@ -17,18 +18,56 @@ DbKit :: [].{
 	# Human-authored text (plan details, session names, rationales) as the
 	# window draws it: every character the window carries a glyph for
 	# (Glyphs.drawable: ASCII, accented letters, dashes, arrows, ticks,
-	# ellipses) as itself, and any other character as the question mark the
-	# face would draw for it, so what the measure and the gate read is what
-	# is drawn.
+	# ellipses) as itself; an emoji it carries none for left out, with the
+	# space that set it apart, since the words beside it say the same and a
+	# question mark would say something else; and any other character as the
+	# question mark the face would draw for it. So what the measure and the
+	# gate read is what is drawn.
 	drawn : Str -> Str
 	drawn = |s|
 		if List.all(Str.to_utf8(s), |c| c < 0x80) {
 			s
 		} else {
-			Str.from_utf8_lossy(List.join_map(Glyphs.points(s), |p| if (p.cp < 0x80 or Glyphs.drawable(p.cp)) p.bytes else ['?']))
+			# an emoji the coach panel would draw as its nearest mark, ❤ as a
+			# dot, says nothing in a name; ✔ draws as the tick it is
+			as_dot = |cp| cp != 0x2714 and Glyphs.stand_in(cp) != cp and Emoji.holds(cp)
+			kept = List.fold(
+				Glyphs.points(s),
+				{ out: [], after_emoji: Bool.False },
+				|acc, p|
+					if p.cp == 0x20 and acc.after_emoji and (List.last(acc.out) ?? ' ') == ' ' {
+						acc
+					} else if p.cp < 0x80 or (Glyphs.drawable(p.cp) and !(as_dot(p.cp))) {
+						{ out: List.concat(acc.out, p.bytes), after_emoji: acc.after_emoji and p.cp == 0x20 }
+					} else if Emoji.emblem(p.cp) {
+						{ out: acc.out, after_emoji: Bool.True }
+					} else {
+						{ out: List.append(acc.out, '?'), after_emoji: Bool.False }
+					},
+			)
+			text = Str.from_utf8_lossy(kept.out)
+			if (kept.after_emoji) Str.trim_end(text) else text
 		}
 
-	expect drawn("Café — 1–10 → ✓") == "Café — 1–10 → ✓" and drawn("ride 🚴 中") == "ride ? ?" and drawn("plain") == "plain"
+	# A name as the window draws it: what it names, a session's sport in
+	# plain words or `event` or `lift`, for a name made of emoji alone, so
+	# the thing is still named. An empty name stays empty, which each view
+	# words itself.
+	named : Str, Str -> Str
+	named = |name, what| {
+		text = drawn(name)
+		if (text == "" and name != "") Sports.plain_name(what) else text
+	}
+
+	expect drawn("Café — 1–10 → ✓") == "Café — 1–10 → ✓" and drawn("ride 中") == "ride ?" and drawn("plain") == "plain"
+	# an emoji at the end, the start, the middle or against a word; one with
+	# a skin tone, a family joined into one, a flag and a keycap
+	expect drawn("Morning run 🏃") == "Morning run" and drawn("🏃 Morning run") == "Morning run" and drawn("Morning 🏃 run") == "Morning run" and drawn("Morning run🏃🚴 easy") == "Morning run easy"
+	expect drawn("Run 🏃🏽‍♀️ with 👨‍👩‍👧 in 🇲🇽") == "Run with in" and drawn("5️⃣k") == "5k" and drawn("Ride 中 🚴") == "Ride ?"
+	expect drawn("Ride ❤️") == "Ride" and drawn("✨ Easy ✨") == "Easy" and drawn("Done ✔️ early") == "Done ✔ early" and drawn("Done ✓ ⚡ ride") == "Done ✓ ⚡ ride"
+	# spaces the athlete typed away from an emoji are theirs
+	expect drawn("Café  ride") == "Café  ride" and drawn("Café ride ") == "Café ride "
+	expect named("🏃🏃", "Run") == Sports.plain_name("Run") and named("🏋️", "WeightTraining") == Sports.plain_name("WeightTraining") and named("Tempo 🔥", "Run") == "Tempo" and named("", "Run") == "" and named("🏁", "event") == "event"
 
 	# Text the window states in ASCII, the sync chip's clause and SQLite's
 	# own words: the dashes and arrows mapped to the ASCII a reader expects

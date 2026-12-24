@@ -233,7 +233,9 @@ E2eAthleteRecordings :: [].{
 	#
 	# Names. Every session of a kind carries one name, as an athlete's do who
 	# never renames them: the watch's runs "Philadelphia Running", rows "Indoor
-	# Rowing" and lifts "Strength", and the bike's rides "Morning Ride". The
+	# Rowing" and lifts "Strength", and the bike's rides "Morning Ride". Her
+	# last two runs she named herself, one with an emoji after its words and
+	# one in emoji alone, since athletes do both on Strava. The
 	# names are assumptions in the shape Garmin Connect and Strava give
 	# untitled activities, which a real export confirms or corrects.
 	couch_to_5k : Str
@@ -353,6 +355,8 @@ E2eAthleteRecordings :: [].{
 		\\                                         '$.weighted_average_watts', (SELECT ROUND(AVG(watts) * 1.02, 1) FROM bride r WHERE r.id = list_patch_fx.id))
 		\\WHERE id IN (SELECT id FROM sess WHERE sport = 'Ride');
 		\\UPDATE list_patch_fx SET patch = json_set(patch, '$.name', (SELECT CASE sport WHEN 'Run' THEN 'Philadelphia Running' WHEN 'Ride' THEN 'Morning Ride' WHEN 'Rowing' THEN 'Indoor Rowing' ELSE 'Strength' END FROM sess WHERE sess.id = list_patch_fx.id));
+		\\UPDATE list_patch_fx SET patch = json_set(patch, '$.name', 'Philadelphia Running 🏃🏽‍♀️') WHERE id = (SELECT id FROM brun ORDER BY id DESC LIMIT 1);
+		\\UPDATE list_patch_fx SET patch = json_set(patch, '$.name', '🏃💨') WHERE id = (SELECT id FROM brun ORDER BY id DESC LIMIT 1 OFFSET 1);
 		\\INSERT OR REPLACE INTO rates_fx (id, rpe)
 		\\SELECT id, CASE WHEN (id - 4000) % 2 = 1 THEN 5 ELSE 4 END FROM sess WHERE sport = 'WeightTraining' AND (id - 4000) % 4 <> 2
 		\\UNION ALL

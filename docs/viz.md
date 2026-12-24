@@ -1673,9 +1673,10 @@ terminal, its scrollback and copied text keep the program's own characters. Any 
 emoji, draws as a question mark in the views and as a hollow box in the coach panel, where an emoji Twemoji has a
 picture of draws as that picture instead (the coach panel, above), and the label gate fails a placed text that holds
 one. Text an athlete or Strava wrote, a session's or a lift's name or a plan's detail, keeps every character the faces
-draw and shows any other as that question mark before it is measured (`DbKit.drawn`), so what the gate reads is what is
-drawn; the street map's names never hold one, since a name the faces cannot draw falls to another of its forms (the map
-view's section).
+draw, leaves an emoji out with the space that set it apart, so "Morning run 🏃" reads "Morning run", and shows any other
+as that question mark, all before it is measured (`DbKit.drawn`), so what the gate reads is what is drawn. A session
+whose name is emoji alone is named by its sport (`DbKit.named`); the street map's names never hold one, since a name the
+faces cannot draw falls to another of its forms (the map view's section).
 
 ## Icons
 

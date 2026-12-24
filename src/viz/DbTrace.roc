@@ -131,7 +131,7 @@ DbTrace :: [].{
 		sp = r.str("sport") ? |_| "bad sport"
 		ch = r.str("chan") ? |_| "bad chan"
 		# names pass through drawn, THEN the cap, which cuts what is drawn
-		Ok({ id: i, day: d, name: DbKit.cap_name(DbKit.drawn(nm)), sport: sp, chan: ch })
+		Ok({ id: i, day: d, name: DbKit.cap_name(DbKit.named(nm, sp)), sport: sp, chan: ch })
 	}
 
 	# the picker row of one session, for a session the map opens that the

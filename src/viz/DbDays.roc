@@ -124,7 +124,7 @@ DbDays :: [].{
 		lk = r.i64("lk") ? |_| BadRow
 		td = r.i64("td") ? |_| BadRow
 		ps = r.i64("pst") ? |_| BadRow
-		Ok({ day, wi, typ: sport, detail: unlinked_detail(DbKit.drawn(name), secs, load), rationale: "", status: "unlinked", reason: "", today: td == 1, past: ps == 1, done_day: "", act_name: DbKit.drawn(name), act_secs: secs, act_load: load, act_load_known: lk == 1, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 })
+		Ok({ day, wi, typ: sport, detail: unlinked_detail(DbKit.named(name, sport), secs, load), rationale: "", status: "unlinked", reason: "", today: td == 1, past: ps == 1, done_day: "", act_name: DbKit.named(name, sport), act_secs: secs, act_load: load, act_load_known: lk == 1, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 })
 	}
 
 	# an unlinked activity's line, with what the engine's `week` row
@@ -406,7 +406,7 @@ DbDays :: [].{
 		p2 = if (hr > 0) "${I64.to_str(hr)} bpm avg${Fmt.recorded_note(hr, hr_rec, hr_known == 1)}" else ""
 		p3 = if (rpe != "0.0" and rpe != "0") "rpe ${rpe}" else "unrated"
 		extra = Str.join_with(List.keep_if([p1, p2, p3], |s| s != ""), "   ")
-		Ok({ title: DbKit.drawn("${nm} [${sp}]"), stats, extra, zones: [z1, z2, z3, z4, z5] })
+		Ok({ title: "${DbKit.named(nm, sp)} [${DbKit.drawn(sp)}]", stats, extra, zones: [z1, z2, z3, z4, z5] })
 	}
 
 	# one day's sessions as the detail panel reads them: the average heart rate
