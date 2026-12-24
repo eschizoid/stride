@@ -10,6 +10,7 @@ import map.Tiles
 import Chart
 import Chrome
 import Db
+import Glyphs
 import Labels
 import MapList
 import MapNames
@@ -233,7 +234,7 @@ Map :: [].{
 
 	dotted : Str, F32 -> Str
 	dotted = |s, room| {
-		shorter = Str.trim_end(Str.from_utf8_lossy(List.drop_last(Str.to_utf8(s), 1)))
+		shorter = Str.trim_end(Glyphs.shorter(s))
 		if (shorter == "") "..." else if (Segmented.button_w("${shorter}...", chevron_w) <= room) "${shorter}..." else dotted(shorter, room)
 	}
 
@@ -775,7 +776,7 @@ Map :: [].{
 
 	cut_to : Scene.Measure, Scene.Item, Str, F32 -> Str
 	cut_to = |measure, it, s, room| {
-		shorter = Str.trim_end(Str.from_utf8_lossy(List.drop_last(Str.to_utf8(s), 1)))
+		shorter = Str.trim_end(Glyphs.shorter(s))
 		if (shorter == "") "..."
 		else if (measure("${shorter}...", it.size, it.face) <= room) "${shorter}..."
 		else cut_to(measure, it, shorter, room)
@@ -1459,7 +1460,7 @@ Map :: [].{
 
 	# a failed read's message, cut to what the map's narrowest width holds
 	clip : Str -> Str
-	clip = |s| if (Str.count_utf8_bytes(s) > 96) Str.concat(Str.from_utf8_lossy(List.take_first(Str.to_utf8(s), 93)), "...") else s
+	clip = |s| if (Str.count_utf8_bytes(s) > 96) Str.concat(Glyphs.head(s, 93), "...") else s
 	# ── every string the view writes, placed ───────────────────────────────
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
 	scene = |model, measure| Labels.place(texts(model, measure), { boxes: Chrome.boxes(model, measure), segs: [] })
