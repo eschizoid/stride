@@ -366,7 +366,7 @@ E2eImport :: [].{
 		# a rated session's score is session-RPE load, not TSS, and its line says so
 		act301 = stride_human!(ctx.bin, ctx.home, ["activity", "301"])
 		check!("a rated session's load line says load, never TSS", Str.contains(act301, "load   53 load") and !(Str.contains(act301, "TSS")))?
-		_ = stride!(ctx.bin, ctx.home, ["rate", "301", "5"])
+		check!("rate's payload conforms to its schema", validate_schema!(ctx, "rate 301 5", "rate") == "")?
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("re-rate to 5 rescores to 37.5", Str.trim(sql!(ctx.db, "SELECT ROUND(tss, 1) FROM activity_metrics WHERE activity_id=301;")) == "37.5")?
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO activities (id,name,sport_type,start_local,moving_time) VALUES (301,'Heavy Lift','WeightTraining','2025-05-05T18:00:00Z',2700);")

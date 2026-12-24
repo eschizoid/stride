@@ -130,6 +130,8 @@ network unless its entry says so.
   build.
 - `tools/validate.jq`, `tools/schema-lint.jq` (read by e2e and `just schema-check`): payloads against `schemas/v3/`;
   schemas within what the validator reads.
+- `tools/payload-arms.sh` (read by e2e): every form in the command table has its payload validated, by the conformance
+  loop or by an arm in `tests/` that names the form and its schema.
 
 Tools you run, each with the recipe that runs it:
 

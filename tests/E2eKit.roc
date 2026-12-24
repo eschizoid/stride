@@ -16,6 +16,25 @@ E2eKit :: [].{
 	validate_schema! : Ctx, Str, Str => Str
 	validate_schema! = |ctx, cmd, schema| Str.trim(sh!("out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' ${cmd} 2>/dev/null); if [ -z \"$out\" ]; then echo \"no output from '${cmd}' — nothing was validated\"; else printf '%s' \"$out\" | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1; fi"))
 
+	# One run of a form whose payload is checked on its fields AND validated:
+	# a form that writes answers differently the second time (`complete latest`
+	# finds nothing left open, `test remove` finds no test), so both judgments
+	# read the one output this keeps in a file. The caller removes the file.
+	run_to_file! : Ctx, Str => Str
+	run_to_file! = |ctx, cmd| {
+		f = Str.trim(sh!("mktemp"))
+		_ = sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' ${cmd} > '${f}' 2>/dev/null")
+		f
+	}
+
+	# validate_schema!'s judgment over a payload run_to_file! kept
+	validate_file! : Str, Str => Str
+	validate_file! = |file, schema| Str.trim(sh!("if [ ! -s '${file}' ]; then echo \"no output in '${file}' — nothing was validated\"; else jq '.data' '${file}' 2>&1 | jq -r --slurpfile schema schemas/v3/${schema}.json -f tools/validate.jq 2>&1; fi"))
+
+	# one jq filter over a payload run_to_file! kept
+	jq_file! : Str, Str => Str
+	jq_file! = |file, filter| Str.trim(sh!("jq -r '${filter}' '${file}' 2>&1"))
+
 	# ── helpers ──────────────────────────────────────────────────────────
 
 	# The port a mock binds, which MOCK_PORT names. Unset, it is 0, and the system

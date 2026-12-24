@@ -1189,13 +1189,13 @@ E2eAnalyze :: [].{
 		act_sess = Str.trim(strjq!(ctx, ["week", "add", "2099-11-11", "endurance", "schema action probe", "r"], ".data.id"))
 		check!("week add conforms", validate!("week add 2099-11-12 endurance d r", "week_add") == "")?
 		check!("skip conforms", validate!("skip ${act_sess} \"probe reason\"", "skip") == "")?
-		# `complete` — BOTH forms (ADR 0000 s9c counts it among the validated nine):
-		# `just schema-check` and the conformance loop select `mutates == false`, so
-		# init/rate/relabel/event add/event remove are validated by neither (the pinned
-		# list in the contract-guards block). Each FORM is validated separately: a field
-		# made REQUIRED on one arm (`replaced_activity` on the two-argument form) can
-		# leave a sibling arm out of its own contract, and a misnamed field on one arm
-		# (`skip`'s substitute form) passes while only the bare arm is exercised.
+		# `complete`, both forms. `just schema-check` and the conformance loop select
+		# `mutates == false`, so a form that writes is validated only by an explicit arm,
+		# and tools/payload-arms.sh fails when one has none. Each FORM is validated
+		# separately: a field made REQUIRED on one arm (`replaced_activity` on the
+		# two-argument form) can leave a sibling arm out of its own contract, and a
+		# misnamed field on one arm (`skip`'s substitute form) passes while only the
+		# bare arm is exercised.
 		rest_sess = Str.trim(strjq!(ctx, ["week", "add", "2099-11-13", "rest", "schema rest probe", "r"], ".data.id"))
 		check!("complete (rest form) conforms", validate!("complete ${rest_sess}", "complete") == "")?
 		done_sess = Str.trim(strjq!(ctx, ["week", "add", "2099-11-14", "endurance", "schema complete probe", "r"], ".data.id"))
@@ -1245,20 +1245,25 @@ E2eAnalyze :: [].{
 		# ...and the baselines themselves can speak: an empty pins file would make both
 		# supersets vacuously true, so their line counts are asserted alive
 		check!("the 1.0 baselines are non-empty (${Str.trim(sh!("wc -l < tools/commands-1.0.pins | tr -d ' '"))} cmds, ${Str.trim(sh!("wc -l < tools/error-codes-1.0.pins | tr -d ' '"))} codes)", Str.trim(sh!("wc -l < tools/commands-1.0.pins | tr -d ' '")) == "39" and Str.trim(sh!("wc -l < tools/error-codes-1.0.pins | tr -d ' '")) == "48")?
-		# ── §9c's coverage list, pinned to the e2e source itself. The ADR names the
-		# forms validated by NO pass, and a hand-counted list drifts, so the list is
-		# held against this file's own validate arms: each never-validated form must
-		# have ZERO validate_schema! mentions here, and adding one (good!) fails
-		# this check until the ADR's list and this pin move together.
-		#
-		# Matched by SCHEMA NAME, in the argument spelling every arm style shares:
-		# both helpers end `…, "<schema>")`, and inline-jq arms (auth, sync) slurp
-		# `<schema>.json`. A narrower pattern such as `validate_schema!(ctx, "` is
-		# blind to the other arm styles, a house-style `validate!` arm among them.
-		# Control: skip matches 4+1, auth matches by json — the probe demonstrably
-		# speaks on validated forms.
-		unvalidated = Str.trim(sh!("for f in init rate relabel event_add event_remove; do n=$(grep -cE \"\\\"$f\\\"\\)|$f\\.json\" tests/e2e.roc); [ \"$n\" = \"0\" ] || printf '%s has %s arms; ' \"$f\" \"$n\"; done"))
-		check!("s9c's never-validated list matches this file's own arms (${unvalidated})", unvalidated == "")?
+		# ── every form's payload is validated (§9c). The command table names each
+		# form and its schema; tools/payload-arms.sh reads it beside every module of
+		# the e2e source and prints each form that neither the conformance loop in
+		# E2eAgent.roc nor an explicit arm validates. The loop skips are the four
+		# forms that loop names as having no payload on its fixture.
+		arms_help = Str.trim(sh!("mktemp"))
+		_ = sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' --help > '${arms_help}' 2>/dev/null")
+		loop_skips = "viz,tte,tte pace,reps"
+		unarmed = Str.trim(sh!("sh tools/payload-arms.sh '${arms_help}' '${loop_skips}' 2>&1 | tr '\\n' ',' | sed 's/,$//'"))
+		check!("every form in the command table has its payload validated (unvalidated: ${unarmed})", unarmed == "")?
+		# ...and the scan can speak: both kinds of coverage count above zero, an arm
+		# for a form that shares its schema with another is found as that form's, and
+		# a form the table gains with no arm is named.
+		arm_counts = Str.trim(sh!("sh tools/payload-arms.sh --counts '${arms_help}' '${loop_skips}' 2>&1"))
+		check!("the scan counts forms, loop-validated forms and armed forms, none zero (${arm_counts})", Str.trim(sh!("printf '%s' '${arm_counts}' | awk '{ ok = (NF == 3); for (i = 1; i <= NF; i++) { split($i, a, \"=\"); if (a[2] + 0 == 0) ok = 0 } print ok }'")) == "1")?
+		check!("...it finds the complete latest arm as that form's, not complete's", Str.contains(sh!("sh tools/payload-arms.sh --arms '${arms_help}' '${loop_skips}'"), "complete latest\n"))?
+		ghost = Str.trim(sh!("f=$(mktemp); jq '.data.commands += [{\"name\": \"ghost form\", \"schema\": \"ghost.json\", \"mutates\": true, \"network\": false, \"interactive\": false, \"args\": [], \"error_codes\": []}]' '${arms_help}' > \"$f\"; sh tools/payload-arms.sh \"$f\" '${loop_skips}'; rm -f \"$f\""))
+		check!("...and it names a form the table gains with no arm (${ghost})", ghost == "ghost form")?
+		_ = sh!("rm -f '${arms_help}'")
 		# ── the two directions of the error-code declaration ─────────────────
 		# Done in jq, NOT with `comm` and process substitution. `sh!` runs under /bin/sh, which
 		# on macOS is bash 3.2 in POSIX mode, where `<(...)` is a SYNTAX ERROR — both

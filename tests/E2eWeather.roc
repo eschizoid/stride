@@ -60,7 +60,7 @@ E2eWeather :: [].{
 		check!("the first match is stored, rounded to two decimals", wx!(base, "weather place Chicago") == "0" and Str.trim(sql!(db, "SELECT group_concat(value, '|') FROM (SELECT value FROM config WHERE key IN ('weather_lat','weather_lon','weather_place') ORDER BY key);")) == "41.85|-87.65|Chicago, Illinois, United States")?
 		check!("...the payload listing every match and the one picked", wq!("[(.data.matches | length), .data.picked, .data.place, .data.lat, .data.lon, (.data | has(\"attribution\"))] | @tsv") == "2\t1\tChicago, Illinois, United States\t41.85\t-87.65\tfalse")?
 		check!("...asking the search API for at most five places", Str.contains(last_request!({}), "/v1/search?name=Chicago&count=5"))?
-		check!("the place payload conforms to its schema", conforms!("weather_place"))?
+		check!("the weather place payload conforms to its schema", conforms!("weather_place"))?
 		check!("--pick before the name stores that match", wx!(base, "weather place --pick 2 Chicago") == "0" and Str.trim(sql!(db, "SELECT value FROM config WHERE key = 'weather_place';")) == "Chicago Heights, Illinois, United States")?
 		place_human = human!(base, "weather place Chicago")
 		check!("the human answer marks the stored match and prints no credit line", !(Str.contains(place_human, "GeoNames")) and Str.contains(place_human, "1. Chicago, Illinois, United States  41.85, -87.65  (stored)"))?

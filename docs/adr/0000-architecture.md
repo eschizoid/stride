@@ -299,27 +299,24 @@ The 1.x resolution is that the schemas are stride's own contract with itself rat
 third parties. `additionalKeys: false` exists so that a payload which grew without a schema update is caught rather than
 shipped. In CI that enforcement is `just e2e`, which runs `tools/validate.jq` against seeded fixtures.
 `just schema-check` runs the same validator against your own database and answers whether your own data conforms, and it
-is local rather than part of CI. Coverage is not total, and it now has three tiers rather than two.
+is local rather than part of CI. Coverage has three tiers.
 
-Five payloads (`init`, `rate`, `relabel`, `event add`, `event remove`) are validated by neither pass, so a key added to
-one of those is currently caught by nothing. The list is pinned, because e2e asserts that each named form has zero
-validate arms in the suite's own source, so giving one an arm, which you should do, fails a check until the sentence
-here and the pin move together. As hand-counted prose the list rotted twice. It said four and named `import` among them
-until #259 re-derived it, and `import` has had an arm at the import scenario in `tests/e2e.roc` for some time, while the
-stale number survived because it was read rather than counted.
+Every form in the command table has its success payload validated, and nothing lists the forms by hand. The forms that
+neither write nor reach the network, and whose required arguments the table can fill, are validated by the table-driven
+conformance loop in e2e, which selects them from the command table as `just schema-check` does. Every other form needs
+an explicit arm in `tests/`: a validation that names the form and its schema. `tools/payload-arms.sh` reads the command
+table beside the e2e source and fails e2e for a form covered neither way, so a new form fails until it has an arm and a
+form whose arm is removed fails by name.
 
-What the remaining five share is not that they mutate, since `analyze`, `config set`, `week add`, `skip` and `import`
-all mutate and are all validated. They share instead that `just schema-check` derives its form list from the command
-table filtered on `mutates == false and network == false and interactive == false`, so any command outside that filter
-gets no automatic coverage and needs an explicit `e2e` arm, which those five lack. `auth` has one in `e2e-sync`: it
-validates auth's payload against its schema and asserts that the tokens it reports storing are in the database, which is
-narrower than `sync`'s coverage in the same recipe. `sync`'s payload is validated by several arms across three drivers,
-and, as the next paragraph explains, `sync` carries closed record annotations that make a key change a build error,
-while `auth`'s payload literal is unannotated with a `|_|` renderer and has no such guard. `tte` and `tte pace` are
-validated by e2e arms that seed a fit, since the table-driven sweep meets only their refusals on the fixture. `sync` is
-covered by a third pass, `just e2e-sync`, which drives it against loopback mocks and runs in CI. It needs no token and
-no live API: the mocks bind loopback and the token is a fake row in a sandboxed HOME. It is the stream drain's only
-check of payload against schema.
+What the arm-validated forms share is that the loop cannot run them: they write, reach the network, or take an argument
+only the data can supply. `auth` has its arm in `e2e-sync`: it validates auth's payload against its schema and asserts
+that the tokens it reports storing are in the database, which is narrower than `sync`'s coverage in the same recipe.
+`sync`'s payload is validated by several arms across three drivers, and, as the next paragraph explains, `sync` carries
+closed record annotations that make a key change a build error, while `auth`'s payload literal is unannotated with a
+`|_|` renderer and has no such guard. `tte` and `tte pace` are validated by e2e arms that seed a fit, since the
+table-driven sweep meets only their refusals on the fixture. `sync` is covered by a third pass, `just e2e-sync`, which
+drives it against loopback mocks and runs in CI. It needs no token and no live API: the mocks bind loopback and the
+token is a fake row in a sandboxed HOME. It is the stream drain's only check of payload against schema.
 
 The next point is stated plainly because the near-miss is tempting. The compiler does not substitute for the validator.
 Where a payload carries a closed record annotation, as `sync`'s does at the `payload :` binding in `Strava.roc`, an
