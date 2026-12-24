@@ -16,14 +16,15 @@ GateBoard :: [].{
 	# of GateKit.
 
 	# each family a fixture athlete trains, fittest first as the engine lists
-	# them, with a fitness of three digits so every reading is as wide as one
-	# gets: the first trained on the as-of day and each later one 20 days
-	# before the one ahead of it, so a 30-day board names fewer families than
-	# a 90-day one, and a family past the 90 days is named by none
+	# them, with a fitness and a fatigue of three digits so every reading is
+	# as wide as one gets: the first trained on the as-of day and each later
+	# one 20 days before the one ahead of it, so a 30-day board names fewer
+	# families than a 90-day one, and a family past the 90 days is named by
+	# none
 	fam_fit_of : GateKit.Athlete -> List(Db.FamFit)
 	fam_fit_of = |a| {
 		n = List.len(GateKit.series_days)
-		List.map_with_index(a.sports, |s, i| { fam: s.sport, fit: 148.24 - 6.5 * U64.to_f64(i), last: if (20 * i < n) (List.get(GateKit.series_days, n - 1 - 20 * i)) ?? "" else "2026-05-01" })
+		List.map_with_index(a.sports, |s, i| { fam: s.sport, fit: 148.24 - 6.5 * U64.to_f64(i), fat: 120.37 - 5.5 * U64.to_f64(i), last: if (20 * i < n) (List.get(GateKit.series_days, n - 1 - 20 * i)) ?? "" else "2026-05-01" })
 	}
 
 	# a prepared copy the gate stands in for: the string and size it was
@@ -627,14 +628,14 @@ expect {
 			List.keep_if(models, |f| Board.plotted(f.model)),
 			|f| {
 				g = Board.geom(f.model)
-				keys = List.join([List.map(List.keep_if(f.model.board.proj_keys, |k| k.r == f.model.range), |k| k.t.s), List.map(f.model.board.proj_check, |t| t.s), [Board.fam_line(f.model, measure)]])
+				keys = List.keep_if(List.join([List.map(List.keep_if(f.model.board.proj_keys, |k| k.r == f.model.range), |k| k.t.s), List.map(f.model.board.proj_check, |t| t.s), [Board.fam_line(f.model, measure)]]), |k| k != "")
 				placed = List.keep_if(Board.scene(f.model, measure), |p| List.contains(keys, p.item.text))
 				pts = List.join(List.map_with_index(g.data, |pt, i| List.map([0.U8, 1, 2], |s| { x: Board.x_at(g, i), y: Board.y_at(g, Board.value_of(pt, s)) })))
 				List.all(placed, |p| p.box.y + p.box.h <= g.top + 0.5 and !(List.any(pts, |q| q.x >= p.box.x and q.x <= p.box.x + p.box.w and q.y >= p.box.y and q.y <= p.box.y + p.box.h)))
 			},
 		)
 	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure)
-		and List.any(GateBoard.board_models, |f| Board.key_rows(f.model) >= 2 and !(List.is_empty(f.model.board.proj_check)) and !(List.is_empty(Board.range_fams(f.model))))
+		and List.any(GateBoard.board_models, |f| Board.key_rows(f.model) >= 2 and !(List.is_empty(f.model.board.proj_check)) and Load.split_shown(Board.range_parts(f.model)))
 }
 
 # on every board fixture, the date labels under the plot stand the same
@@ -697,14 +698,17 @@ expect {
 		and List.any(plotted, |f| List.len(Board.end_values(Board.geom(f.model))) == 3)
 }
 
-# The families' fitness on the form board. Three families last trained on
-# the as-of day, 20 and 40 days before it: a 30-day board names the two its
-# range holds, fittest first, each beside its sport's plain name, and a
-# 60-day board all three; the line sits on the legend's row over the plot,
-# inside the chart card's room; a board with no family, or no plot, names
-# none; and on every board fixture at every size the line fits the room
-# past the legend or is cut after a whole family, never between a sport
-# and its number.
+# The families' fitness and fatigue on the form board. Three families last
+# trained on the as-of day, 20 and 40 days before it: a 30-day board names
+# the two its range holds, fittest first, each beside its sport's plain name
+# and its two readings, and the third as the earlier sports, and a 60-day
+# board all three with nothing left over; on both the parts sum to every
+# family's fitness and fatigue, the values the tiles read; the line sits on
+# the legend's row over the plot, inside the chart card's room, and names no
+# form; a board with no family, one family alone, or no plot, writes no
+# split, and one family beside earlier sports does; and on every board
+# fixture at every size the line fits the room past the legend or is cut
+# after a whole part, never between a sport and its numbers.
 expect {
 	a = { name: "three sports", units: Metric, sports: [{ sport: "Ride", sessions: 90 }, { sport: "Run", sessions: 40 }, { sport: "Rowing", sessions: 20 }] }
 	List.all(
@@ -712,27 +716,44 @@ expect {
 		|sz| {
 			at = |r| GateBoard.board_model_in(GateKit.prose_font, GateKit.athlete_model(a, sz), a, 0, r, 0)
 			line = |m| Board.fam_line(m, GateKit.measure)
-			owned = |m| List.keep_if(Board.owned(m, GateKit.measure), |o| Str.contains(o.key, "fitness by sport"))
+			owned = |m| List.keep_if(Board.owned(m, GateKit.measure), |o| Str.contains(o.key, "by sport"))
+			sums = |m| {
+				parts = Board.range_parts(m)
+				(List.fold(parts, 0.0, |t, p| t + p.ctl) - List.fold(m.board.fam_fit, 0.0, |t, f| t + f.fit)).abs() < 0.000001
+					and (List.fold(parts, 0.0, |t, p| t + p.atl) - List.fold(m.board.fam_fit, 0.0, |t, f| t + f.fat)).abs() < 0.000001
+			}
+			ride = |m| List.keep_if(m.board.fam_fit, |f| f.fam == "Ride")
+			alone = GateKit.with_board(at(30), |t| { ..t, fam_fit: ride(at(30)) })
+			beside = GateKit.with_board(at(30), |t| { ..t, fam_fit: List.keep_if(t.fam_fit, |f| f.fam == "Ride" or f.fam == "Rowing") })
 			List.map(Board.range_fams(at(30)), |f| f.fam) == ["Ride", "Run"]
 				and List.map(Board.range_fams(at(60)), |f| f.fam) == ["Ride", "Run", "Rowing"]
-				and (line(at(60)) == "fitness by sport: cycling 148.2, running 141.7, rowing 135.2" or (Board.narrow(sz.w) and Str.ends_with(line(at(60)), ", ...")))
+				and List.map(Board.range_parts(at(30)), |p| p.name) == ["cycling", "running", "earlier sports"]
+				and sums(at(30))
+				and sums(at(60))
+				and (line(at(60)) == "fitness / fatigue by sport: cycling 148.2 / 120.4, running 141.7 / 114.9, rowing 135.2 / 109.4" or Str.ends_with(line(at(60)), ", ..."))
+				and (line(at(30)) == "fitness / fatigue by sport: cycling 148.2 / 120.4, running 141.7 / 114.9, earlier sports 135.2 / 109.4" or Str.ends_with(line(at(30)), ", ..."))
+				and !(Str.contains(line(at(30)), "form"))
 				and (List.len(owned(at(30))) == 1 or Board.narrow(sz.w))
 				and List.all(owned(at(30)), |o| o.box.y + o.box.h <= (Board.geom(at(30))).top + 0.5)
 				and List.all([30, 60], |r| List.all(owned(at(r)), |o| Labels.inside(o.box, Marks.room(Board.chart_card(at(r))))))
 				and List.is_empty(Board.range_fams(GateKit.with_board(at(30), |t| { ..t, fam_fit: [] })))
 				and List.is_empty(owned(GateKit.with_board(at(30), |t| { ..t, fam_fit: [] })))
+				and line(alone) == ""
+				and List.is_empty(owned(alone))
+				and List.map(Board.range_parts(beside), |p| p.name) == ["cycling", "earlier sports"]
 				and List.is_empty(Board.range_fams({ ..at(30), data: [], days: [] }))
+				and line({ ..at(30), data: [], days: [] }) == ""
 		},
 	)
 		and List.all(
 			GateBoard.board_models,
 			|f| {
 				l = Board.fam_line(f.model, GateKit.measure)
-				fams = Board.range_fams(f.model)
+				parts = Board.range_parts(f.model)
 				room = Board.fam_room(f.model, GateKit.measure)
-				dropped = GateKit.measure(Board.fam_text(fams, 1), Board.fam_size, Prose) > room
-				drawn = List.keep_if(Board.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "fitness by sport"))
-				List.is_empty(fams) or (dropped and List.is_empty(drawn)) or (GateKit.measure(l, Board.fam_size, Prose) <= room and !(Str.ends_with(l, ", ..."))) or (Str.ends_with(l, ", ...") and List.len(Str.split_on(l, ", ")) <= List.len(fams))
+				dropped = !(Load.split_shown(parts)) or GateKit.measure(Board.fam_text(parts, 1), Board.fam_size, Prose) > room
+				drawn = List.keep_if(Board.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "by sport"))
+				(dropped and List.is_empty(drawn)) or (GateKit.measure(l, Board.fam_size, Prose) <= room and !(Str.ends_with(l, ", ..."))) or (Str.ends_with(l, ", ...") and List.len(Str.split_on(l, ", ")) <= List.len(parts))
 			},
 		)
 }

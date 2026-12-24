@@ -221,17 +221,17 @@ Each answers a different question.
 _Where do I stand today?_ It leads with the last 7 days in one sentence (sessions, hours, the easy share, fitness and
 its change, form), the next planned session, and a line for each threshold that is not set saying why and what sets one;
 while no threshold is set, it adds what easy training shows (efficiency, durability and the zone check, as `doctor`
-names them). Then form after today's training (with verdict) and fitness per sport family, the fitness ramp over 7 days
-and averaged a week over 28 days (`ramp_7d`, `ramp_28d_avg`; the second reads as a fast build past 7 a week, ADR 0031),
-7-day and 28-day zone mix + polarization, your derived FTP and the 20-min best behind it, date of your last hard
-session, per-sport breakdown. Polarization (the easy/moderate/hard shares here, in `compare`, `season` and the window's
-zones caps) leaves out weight training, yoga and pilates, and a workout that has recorded sets, because wrist HR during
-lifting reads as easy time; a workout with no sets, such as a class worked by heart rate, counts. Each session is split
-by its heart-rate zones (easy Z1-Z2, moderate Z3, hard Z4-Z5, per sport where set) when it has a usable heart-rate
-stream, and by its power or pace otherwise (ADR 0025). A run split by pace reads its pace held over 30 samples and
-counts a hard second only inside a stretch at least that long: on a GPS recording sampled every 1 to 3 s, a 30 s mean
-moves about 7% with each 7 m distance step, so an effort shorter than the hold, such as a 25 s hill repeat, is not
-resolved by pace and reads moderate; heart rate, where the run has it, still judges it. A window of lifting alone
+names them). Then form after today's training (with verdict) and fitness and fatigue per sport family, the fitness ramp
+over 7 days and averaged a week over 28 days (`ramp_7d`, `ramp_28d_avg`; the second reads as a fast build past 7 a week,
+ADR 0031), 7-day and 28-day zone mix + polarization, your derived FTP and the 20-min best behind it, date of your last
+hard session, per-sport breakdown. Polarization (the easy/moderate/hard shares here, in `compare`, `season` and the
+window's zones caps) leaves out weight training, yoga and pilates, and a workout that has recorded sets, because wrist
+HR during lifting reads as easy time; a workout with no sets, such as a class worked by heart rate, counts. Each session
+is split by its heart-rate zones (easy Z1-Z2, moderate Z3, hard Z4-Z5, per sport where set) when it has a usable
+heart-rate stream, and by its power or pace otherwise (ADR 0025). A run split by pace reads its pace held over 30
+samples and counts a hard second only inside a stretch at least that long: on a GPS recording sampled every 1 to 3 s, a
+30 s mean moves about 7% with each 7 m distance step, so an effort shorter than the hold, such as a 25 s hill repeat, is
+not resolved by pace and reads moderate; heart rate, where the run has it, still judges it. A window of lifting alone
 reports no shares (`polarization_known: false`) rather than 0%. The zone mix and the hard-session date still include
 every session; `compare`'s hard minutes sit beside its easy share and cover the same sessions. With endurance time but
 no hard session in 28 days and no threshold set (`easy_only`), the 28-day block writes what easy training shows where a
@@ -249,13 +249,18 @@ training block" (`form_state` `high_modeled_fatigue`), -30 to -10 "fatigue typic
 (`fitness_falling`). `form_band_days` counts the days form has held its band. The window's form chip names the same band
 in shorter words.
 
-Fitness per sport family (`family_fitness`, rows `{family, ctl, last_date}`, fittest first) is the same 42-day load
-average as the overall fitness, walked over one family's own load alone, the families `load` reports for the same day.
-It lists every family with load in the last 90 days, beside the last day that family carried load, so a large riding
-fitness cannot hide a small running one. Fitness built in one sport carries over to another only in part, and no
-published conversion between sports' loads exists (ADR 0026), so the families are shown side by side and never weighted
-into one another. Fatigue and form stay whole-body: the overall `fitness_ctl`, `fatigue_atl` and `form_tsb` are the
-combined series', unchanged, and the families carry no fatigue or form of their own.
+Fitness and fatigue per sport family (`family_fitness`, rows `{family, ctl, atl, last_date}`, fittest first) are the
+same 42-day and 7-day load averages as the overall fitness and fatigue, walked over one family's own load alone, the
+families `load` reports for the same day. It lists every family with load in the last 90 days, beside the last day that
+family carried load, so a large riding fitness cannot hide a small running one. The families with no load in those 90
+days are summed in `earlier_sports` (`{known, ctl, atl}`, `known` false with zeros when no family is left out), so the
+families and `earlier_sports` sum to `fitness_ctl` and `fatigue_atl`. Fitness built in one sport carries over to another
+only in part, and no published conversion between sports' loads exists (ADR 0026), so the families are shown side by
+side and never weighted into one another. The screen writes `fitness by sport` and `fatigue by sport` under the overall
+line, the earlier sports last while either of their readings is above 0.0, and writes neither when the split has one
+part, as for an athlete of one sport. Form stays overall only: a family's fitness less its fatigue is only its share of
+`form_tsb` and does not say how ready the athlete is for that sport, so no family and no screen carries a form of its
+own (ADR 0030). The overall `fitness_ctl`, `fatigue_atl` and `form_tsb` are the combined series', unchanged.
 
 Fitness and fatigue need a value for the day before the history, and `fitness_start`
 (`{start, first_date, opening_date, seed, early_load, late_load}`) names the one used (ADR 0029). The opening is the
@@ -450,12 +455,17 @@ own median for the sport (no power, heart rate, rating or relative effort of the
 carry (`imputed_sessions` and `imputed_tss` on each JSON day), and a line under the table says how much of the load
 shown is estimated and, once that share is large enough to matter, what scores one from the session itself:
 `stride rate <id> <1-10>`, or a threshold pace for a swim or a run. The rollup is a _rendering_ — `--json` is always the
-daily series. Each JSON row also carries `families`, fitness per sport family: the same fitness/fatigue recurrence run
-over one family's own load and its whole history, so the families' fitness sums to the combined figure. A family is
-listed only when it has load inside the window, and only from its first loaded day, so a missing family is absent rather
-than a zero series that reads as detraining. Form stays the combined series' alone. Every row carries `fitness_start`,
-the start code of the series it belongs to, so a row whose fitness and fatigue hold a seed says so; while the window
-reaches into the first 90 days of a seeded history, a line under the table names the seed.
+daily series. Each JSON row also carries `families`, fitness and fatigue per sport family: the same recurrence run over
+one family's own load and its whole history, so a day's family values are the same whatever window was asked for. A
+family is listed only when it has load inside the window, and only from its first loaded day, so a missing family is
+absent rather than a zero series that reads as detraining. The families with no load inside the window are summed in
+each row's `earlier_sports` (`{known, ctl, atl}`, as `summary` gives it), so on every day the families and
+`earlier_sports` sum to the day's `ctl` and `atl`, whatever the window's length. Above the verdict, the screen writes
+today's `fitness by sport` and `fatigue by sport`, fittest first with the earlier sports last, as `summary` does, and
+neither for a split of one part. Form stays the combined series' alone: no family and no line carries one (ADR 0030).
+Every row carries `fitness_start`, the start code of the series it belongs to, so a row whose fitness and fatigue hold a
+seed says so; while the window reaches into the first 90 days of a seeded history, a line under the table names the
+seed.
 
 ### `stride compare [week|month]`
 

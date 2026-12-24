@@ -335,14 +335,15 @@ E2eWindow :: [].{
 				}
 			),
 		)?
-		# each family's fitness is the engine's CTL over that family alone: the
-		# step is linear, so on every month's closing day the families' values sum
-		# to daily_load's ctl, which the engine walked in Roc; the window's query,
-		# read from its source, reads the view, and more than one family is summed
+		# each family's fitness and fatigue are the engine's CTL and ATL over that
+		# family alone: the steps are linear, so on every month's closing day the
+		# families' values sum to daily_load's ctl and atl, which the engine walked
+		# in Roc; the window's query, read from its source, reads the view, and
+		# more than one family is summed
 		fit_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"SELECT CAST\\(fam AS TEXT\\) AS f[^\"]*monthly_family_fitness[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//'"))
-		fit_sum = Str.trim(sql!(ctx.db, "SELECT COUNT(*) || '/' || SUM(CASE WHEN ABS(s - c) < 0.000001 THEN 1 ELSE 0 END) || '/' || (SELECT COUNT(DISTINCT fam) FROM monthly_family_fitness) || '/' || (SELECT COUNT(*) FROM (${fit_q})) FROM (SELECT f.month AS month, SUM(f.fitness) AS s, (SELECT d.ctl FROM daily_load d WHERE substr(d.day, 1, 7) = f.month ORDER BY d.day DESC LIMIT 1) AS c FROM monthly_family_fitness f GROUP BY f.month);"))
+		fit_sum = Str.trim(sql!(ctx.db, "SELECT COUNT(*) || '/' || SUM(CASE WHEN ABS(s - c) < 0.000001 AND ABS(sa - ca) < 0.000001 THEN 1 ELSE 0 END) || '/' || (SELECT COUNT(DISTINCT fam) FROM monthly_family_fitness) || '/' || (SELECT COUNT(*) FROM (${fit_q})) FROM (SELECT f.month AS month, SUM(f.fitness) AS s, SUM(f.fatigue) AS sa, (SELECT d.ctl FROM daily_load d WHERE substr(d.day, 1, 7) = f.month ORDER BY d.day DESC LIMIT 1) AS c, (SELECT d.atl FROM daily_load d WHERE substr(d.day, 1, 7) = f.month ORDER BY d.day DESC LIMIT 1) AS ca FROM monthly_family_fitness f GROUP BY f.month);"))
 		check!(
-			"monthly_family_fitness sums over the families to daily_load's ctl at every month's close, and the window reads it (${fit_sum})",
+			"monthly_family_fitness sums over the families to daily_load's ctl and atl at every month's close, and the window reads it (${fit_sum})",
 			!Str.is_empty(fit_q) and (
 				match Str.split_on(fit_sum, "/") {
 					[n, ok, fams, w] => n != "0" and n == ok and fams != "0" and fams != "1" and w != "0"
@@ -382,29 +383,34 @@ E2eWindow :: [].{
 				}
 			),
 		)?
-		# Each family's fitness today, three ways: `summary` lists every family
-		# with load in its 90 days, fittest first, beside its last loaded day;
-		# the window's query, read from its source and held to the same 90 days
-		# as its widest range, reads the view; and `load`'s last row walks the
-		# same families in Roc. A family whose only load is 200 days old, inserted
-		# here and deleted after, has fitness in the view and is named by none of
-		# the three, so the 90-day rule is what keeps it out.
+		# Each family's fitness and fatigue today, three ways: `summary` lists
+		# every family with load in its 90 days, fittest first, beside its last
+		# loaded day; the window's query, read from its source and held to the
+		# same 90 days as its widest range, reads the view; and `load`'s last row
+		# walks the same families in Roc. A family whose only load is 200 days
+		# old, inserted here and deleted after, has fitness in the view and is
+		# named by none of the three, so the 90-day rule is what keeps it out,
+		# and summary's earlier sports carry it with every other family the
+		# window holds past those 90 days, to a thousandth of the view's values.
 		_ = sql!(ctx.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time) VALUES (990002, 'old kayak', 'Kayaking', date((SELECT today FROM series_clock), '-200 days') || 'T07:00:00Z', 3600); INSERT INTO activity_metrics (activity_id, tss) VALUES (990002, 60.0);")
 		ff_q = Str.trim(sh!("cat src/viz/Db*.roc | grep -oE 'db\\.query!\\(\"SELECT CAST\\(f\\.fam AS TEXT\\) AS f[^\"]*\"' | sed 's/^db\\.query!(\"//; s/\"$//'"))
-		ff_window = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(f || '=' || CAST(ROUND(v * 1000) AS INTEGER) || ':' || d, ','), '') FROM (${ff_q}) WHERE d >= date((SELECT today FROM series_clock), '-89 days');"))
+		ff_window = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(f || '=' || CAST(ROUND(v * 1000) AS INTEGER) || '/' || CAST(ROUND(a * 1000) AS INTEGER) || ':' || d, ','), '') FROM (${ff_q}) WHERE d >= date((SELECT today FROM series_clock), '-89 days');"))
 		ff_all = Str.trim(sql!(ctx.db, "SELECT COALESCE(group_concat(f, ','), '') FROM (${ff_q});"))
-		ff_cli = strjq!(ctx, ["summary"], "[.data.family_fitness[] | .family + \"=\" + ((.ctl * 1000 | round) | tostring) + \":\" + .last_date] | join(\",\")")
-		ff_load = strjq!(ctx, ["load", "90"], ".data[-1].families | sort_by(-.ctl) | map(.family + \"=\" + ((.ctl * 1000 | round) | tostring)) | join(\",\")")
+		ff_rest = Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(COALESCE(SUM(v), 0) * 1000) AS INTEGER) || '/' || CAST(ROUND(COALESCE(SUM(a), 0) * 1000) AS INTEGER) FROM (${ff_q}) WHERE d < date((SELECT today FROM series_clock), '-89 days');"))
+		ff_cli = strjq!(ctx, ["summary"], "[.data.family_fitness[] | .family + \"=\" + ((.ctl * 1000 | round) | tostring) + \"/\" + ((.atl * 1000 | round) | tostring) + \":\" + .last_date] | join(\",\")")
+		ff_load = strjq!(ctx, ["load", "90"], ".data[-1].families | sort_by(-.ctl) | map(.family + \"=\" + ((.ctl * 1000 | round) | tostring) + \"/\" + ((.atl * 1000 | round) | tostring)) | join(\",\")")
 		ff_overall = strjq!(ctx, ["summary"], "(.data.fitness_ctl * 1000 | round | tostring) + \"/\" + ([.data.family_fitness[].ctl] | add * 1000 | round | tostring)")
+		ff_earlier = strjq!(ctx, ["summary"], ".data.earlier_sports | ((.ctl * 1000 | round | tostring) + \"/\" + (.atl * 1000 | round | tostring) + \"/\" + (.known | tostring))")
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 990002; DELETE FROM activities WHERE id = 990002;")
 		check!(
-			"summary's family fitness is the window's, read from its source, and load's last row, every family with load in 90 days and only those, fittest first; a family last loaded 200 days ago is in the view and in none of them; the families sum to no more than the overall fitness, to a thousandth (${ff_cli} | ${ff_load} | ${ff_overall})",
+			"summary's family fitness and fatigue are the window's, read from its source, and load's last row, every family with load in 90 days and only those, fittest first; a family last loaded 200 days ago is in the view and in none of them, and the earlier sports carry every family the window holds past 90 days; the families sum to no more than the overall fitness, to a thousandth (${ff_cli} | ${ff_load} | ${ff_overall} | ${ff_earlier} against ${ff_rest})",
 			!Str.is_empty(ff_q)
 				and List.len(Str.split_on(ff_cli, ",")) >= 2
 				and ff_cli == ff_window
 				and Str.join_with(List.map(Str.split_on(ff_cli, ","), |r| (List.first(Str.split_on(r, ":"))) ?? ""), ",") == ff_load
 				and Str.contains(ff_all, "Kayaking")
 				and !(Str.contains(ff_cli, "Kayaking"))
+				and ff_earlier == "${ff_rest}/true"
 				and (
 					match Str.split_on(ff_overall, "/") {
 						[all, fams] => str_to_i64(fams) > 0 and str_to_i64(fams) <= str_to_i64(all) + 1

@@ -1,6 +1,6 @@
 {
   "title": "load",
-  "description": "Payload of `stride load`: the daily series, chronological. `tss`/`ctl`/`atl`/`tsb` are the combined series every sport feeds, and the only source of form. `families` splits fitness by sport family (activities.sport_family: Ride, Run, Rowing, Swim, WeightTraining, ... or the sport_type itself for a sport in no family): the same CTL/ATL recurrence over that family's own scored load, walked over its whole history, so on any day the families' `ctl` sum to the combined `ctl` and their `atl` to the combined `atl`, apart from families left out as below. A family is listed only when it has scored load somewhere in the returned window, and only from its first loaded day on, so a family is ABSENT rather than a zero series that reads as detraining; a family last trained before the window is absent from every row. Families are descriptive and carry no `tsb`.",
+  "description": "Payload of `stride load`: the daily series, chronological. `tss`/`ctl`/`atl`/`tsb` are the combined series every sport feeds, and the only source of form. `families` splits fitness and fatigue by sport family (activities.sport_family: Ride, Run, Rowing, Swim, WeightTraining, ... or the sport_type itself for a sport in no family): the same CTL/ATL recurrence over that family's own scored load, walked over its whole history, so a day's values are the same whatever window was asked for. A family is listed only when it has scored load somewhere in the returned window, and only from its first loaded day on, so a family is ABSENT rather than a zero series that reads as detraining. The families last trained before the window are summed in each day's `earlier_sports`, so on every day the families' `ctl` and `earlier_sports.ctl` sum to the combined `ctl`, and their `atl` and `earlier_sports.atl` to the combined `atl`. Neither carries a `tsb`: a family's fitness less its fatigue is only its share of the combined form, not a readiness for the sport (ADR 0030).",
   "type": "array",
   "items": {
     "type": "object",
@@ -11,6 +11,7 @@
       "tsb",
       "tss",
       "families",
+      "earlier_sports",
       "sessions",
       "unscored_sessions",
       "fitness_start",
@@ -60,6 +61,28 @@
             "atl": {
               "type": "number"
             }
+          }
+        }
+      },
+      "earlier_sports": {
+        "type": "object",
+        "description": "Every family with no scored load in the returned window, summed on the day: its fitness and fatigue, so the day's families and earlier_sports sum to the day's ctl and atl.",
+        "additionalKeys": false,
+        "required": [
+          "known",
+          "ctl",
+          "atl"
+        ],
+        "properties": {
+          "known": {
+            "type": "boolean",
+            "description": "false, with ctl and atl 0, when no family left out of the window had started by the day."
+          },
+          "ctl": {
+            "type": "number"
+          },
+          "atl": {
+            "type": "number"
           }
         }
       },

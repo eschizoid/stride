@@ -3017,6 +3017,57 @@ $unlike"
       shown="$(jq -r '.data.markers.work_share.known // false' "$fx/doctor.json")"
       [ "$shown" = false ] || fail "doctor shows a work share for an athlete who trains without rests or against a threshold: $(jq -c '.data.markers.work_share' "$fx/doctor.json")" ;;
   esac
+  # Fitness and fatigue by sport add up to the totals on every shape. Each
+  # family is the combined recurrence walked over its own load, and a
+  # surface lists only the families with load in its span, so what it leaves
+  # out is carried by the remainder, `earlier_sports`. `summary`, and every
+  # day `load` returns at window lengths from one day to the whole history,
+  # give families and remainder summing to the combined fitness and fatigue
+  # within 1e-6 before rounding, a remainder not known holding zero. No
+  # family and no remainder carries a form of its own, and no screen writes
+  # one: form is read only from the totals (ADR 0030). The screens split by
+  # sport where two families are listed, and say nothing of a split where
+  # the athlete's history holds one family. Read over the database this
+  # build scored (`scored`), so the shape an older release built is held to
+  # it on the copy this build rescored.
+  split_run() { HOME="$(dirname "$(dirname "$scored")")" STRIDE_API_BASE="$base" "$cli" "$@" 2> "$fx/split.log"; }
+  split_jq='def gap(a; b): (a - b) as $d | (if $d < 0 then -$d else $d end) >= 0.000001;
+    def rest: (.earlier_sports // {known: false, ctl: 0, atl: 0});
+    def form_keys: [.[] | keys[] | select(test("tsb|form"))] | length;'
+  split_run summary --json > "$fx/split-summary.json" || fail "this build's stride summary --json failed"
+  summed="$(jq -r "$split_jq"' .data | rest as $e | [
+      gap(([.family_fitness[].ctl] | add // 0) + $e.ctl; .fitness_ctl),
+      gap(([.family_fitness[] | .atl // 0] | add // 0) + $e.atl; .fatigue_atl),
+      (($e.known | not) and ($e.ctl != 0 or $e.atl != 0)),
+      (([.family_fitness[]] + [rest]) | form_keys > 0)
+    ] | map(tostring) | join(",")' "$fx/split-summary.json")"
+  [ "$summed" = "false,false,false,false" ] || fail "summary's fitness and fatigue by sport and the earlier sports do not sum to the totals within 1e-6, or carry a form (fitness off, fatigue off, an unknown remainder holding load, a form key: $summed): $(jq -c '.data | {fitness_ctl, fatigue_atl, family_fitness, earlier_sports}' "$fx/split-summary.json")"
+  fams="$(jq -r '.data.family_fitness | length' "$fx/split-summary.json")"
+  ever="$(sqlite3 "$scored" "SELECT COUNT(DISTINCT COALESCE(a.sport_family, a.sport_type, '')) FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE m.tss > 0")"
+  split_run summary > "$fx/split-summary.txt" || fail "this build's stride summary failed"
+  formed="$(grep 'by sport' "$fx/split-summary.txt" | grep -ci 'form' || true)"
+  [ "$formed" = 0 ] || fail "summary's screen writes a form by sport: $(grep 'by sport' "$fx/split-summary.txt")"
+  if [ "$fams" -ge 2 ]; then
+    [ "$(grep -c '^  fitness by sport: ' "$fx/split-summary.txt" || true)/$(grep -c '^  fatigue by sport: ' "$fx/split-summary.txt" || true)" = 1/1 ] || fail "summary lists $fams families and its screen does not write fitness and fatigue by sport: $(grep 'by sport' "$fx/split-summary.txt")"
+  elif [ "$ever" -le 1 ]; then
+    [ "$(grep -c '^  fatigue by sport: ' "$fx/split-summary.txt" || true)" = 0 ] || fail "an athlete of one sport sees a split of fatigue by sport: $(grep 'by sport' "$fx/split-summary.txt")"
+  fi
+  for days in 1 2 7 14 15 28 90 365 36500; do
+    split_run load "$days" --json > "$fx/split-load.json" || fail "this build's stride load $days --json failed"
+    off="$(jq -r "$split_jq"' [.data[] | . as $r | rest as $e
+        | select(gap(([$r.families[].ctl] | add // 0) + $e.ctl; $r.ctl) or gap(([$r.families[].atl] | add // 0) + $e.atl; $r.atl)
+            or (($e.known | not) and ($e.ctl != 0 or $e.atl != 0)) or (($r.families + [rest]) | form_keys > 0))
+        | .day] | "\(length) \(first // "")"' "$fx/split-load.json")"
+    [ "${off%% *}" = 0 ] || fail "load $days: on ${off%% *} days, the first ${off#* }, the families and the earlier sports do not sum to the day's fitness and fatigue within 1e-6, or carry a form: $(jq -c --arg d "${off#* }" '.data[] | select(.day == $d) | {ctl, atl, families, earlier_sports}' "$fx/split-load.json")"
+  done
+  for days in 7 90; do
+    split_run load "$days" > "$fx/split-load.txt" || fail "this build's stride load $days failed"
+    formed="$(grep 'by sport' "$fx/split-load.txt" | grep -ci 'form' || true)"
+    [ "$formed" = 0 ] || fail "load $days's screen writes a form by sport: $(grep 'by sport' "$fx/split-load.txt")"
+    if [ "$ever" -le 1 ]; then
+      [ "$(grep -c 'by sport: ' "$fx/split-load.txt" || true)" = 0 ] || fail "load $days shows an athlete of one sport a split by sport: $(grep 'by sport' "$fx/split-load.txt")"
+    fi
+  done
   # Only the easy swimmer records a session too sparse for a best, her
   # three lake swims: the beginner's Smart recording samples under 30 s
   # apart, and a pool swim's stream, which steps by a length, is never

@@ -14,7 +14,9 @@ Every payload below lives under `.data`. A field this skill does not name may st
 - `as_of`
 - `timezone_known`
 - `fitness_ctl`, `fatigue_atl`, `form_tsb` (after today's training)
-- `family_fitness` rows `{family, ctl, last_date}`, fittest first, every family with load in 90 days
+- `family_fitness` rows `{family, ctl, atl, last_date}`, fittest first, every family with load in 90 days, and
+  `earlier_sports` `{known, ctl, atl}`, the families with none summed; together they sum to `fitness_ctl` and
+  `fatigue_atl`, and no family carries a form
 - `ctl_warming_up`
 - `fitness_start` `{start, first_date, opening_date, seed, early_load, late_load}` (`start` is `seeded`, `zero_rising`,
   `zero_pending` or `zero_unjudged`, the last for a series built before the start was judged, which the next
@@ -115,11 +117,12 @@ unscored session the two `tss` totals are not comparable: say so rather than rea
 ### `stride load [days]`
 
 Daily rows
-`{day, sessions, unscored_sessions, imputed_sessions, imputed_tss, tss, ctl, atl, tsb, fitness_start, families}`
+`{day, sessions, unscored_sessions, imputed_sessions, imputed_tss, tss, ctl, atl, tsb, fitness_start, families, earlier_sports}`
 (`imputed_tss` the part of `tss` scored at the athlete's median for the sport, an estimate) (`fitness_start` the series'
 start code, as in `summary`) (a day with `unscored_sessions` above 0 held sessions with no load, not rest), families
-`[{family, tss, ctl, atl}]`: fitness per sport family; form comes only from the combined `tsb`, each day's after that
-day's training.
+`[{family, tss, ctl, atl}]`: fitness and fatigue per sport family with load in the window, and `earlier_sports`
+`{known, ctl, atl}` the families without, summed, so the two sum to the day's `ctl` and `atl` at any window length; form
+comes only from the combined `tsb`, each day's after that day's training.
 
 ### `stride activities [N] [sport]`
 

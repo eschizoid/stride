@@ -130,9 +130,11 @@ RenderFitness :: [].{
 	# `imputed` those the fill estimated and `imputed_tss` the load they
 	# carry, which each cell and the line under the table state, with what
 	# scores one among `imputed_sports` once their share matters
-	# (RenderActivity.estimated_lines)
-	load_screen : List({ day : Str, sessions : I64, unscored : I64, imputed : I64, imputed_tss : F64, tss : F64, ctl : F64, atl : F64, tsb : F64 }), List(Str) -> Str
-	load_screen = |ordered, imputed_sports| {
+	# (RenderActivity.estimated_lines). `split` is the last day's fitness and
+	# fatigue by sport (split_of), written above the verdict on that day when
+	# it has two parts or more; form has no split.
+	load_screen : List({ day : Str, sessions : I64, unscored : I64, imputed : I64, imputed_tss : F64, tss : F64, ctl : F64, atl : F64, tsb : F64 }), List(Str), List({ name : Str, ctl : F64, atl : F64 }) -> Str
+	load_screen = |ordered, imputed_sports, split| {
 		shown = List.fold(ordered, 0.0, |acc, d| acc + d.tss)
 		estimated = Str.join_with(
 			RenderActivity.estimated_lines(
@@ -149,6 +151,7 @@ RenderFitness :: [].{
 			"\n",
 		)
 		under = |table| if (Str.is_empty(estimated)) table else "${table}\n\n${estimated}"
+		by_sport = if (Load.split_shown(split)) "fitness by sport: ${Load.fitness_split(split)}\nfatigue by sport: ${Load.fatigue_split(split)}\n\n" else ""
 		verdict =
 			match List.last(ordered) {
 				Ok(today) => {
@@ -211,7 +214,7 @@ RenderFitness :: [].{
 				\\one row per Mon-Sun week — is fitness (ctl) climbing? is weekly load steady or ramping?
 				\\form at end is after the week's last day of training
 				\\(use `stride load 14` or fewer days for the daily view)
-			"${under(table)}\n\n${verdict}\n\n${legend}"
+			"${under(table)}\n\n${by_sport}${verdict}\n\n${legend}"
 		} else {
 			table = Render.render_table(
 				["day", "load", "fitness (ctl)", "fatigue (atl)", "form (tsb)"],
@@ -232,7 +235,7 @@ RenderFitness :: [].{
 				\\fatigue (atl):  short-term tiredness, 7d avg — spikes after big days, fades with rest
 				\\form (tsb):     fitness - fatigue after the day's training — negative = fatigued,
 				\\                positive = fresh; a hard session drops it the same day
-			"${under(table)}\n\n${verdict}\n\n${legend}"
+			"${under(table)}\n\n${by_sport}${verdict}\n\n${legend}"
 		}
 	}
 
@@ -550,17 +553,29 @@ RenderFitness :: [].{
 		List.join([[head], unscored, estimated])
 	}
 
-	# Fitness by sport, and beside it the sports trained in the 28 days that
-	# built none because none of their sessions was scored, so a sport left
-	# out reads as unscored rather than untrained.
-	fitness_by_sport_lines = |family_fitness, sports_28d| {
+	# Fitness and fatigue by sport, the families listed and the earlier
+	# sports summing to the overall values (core Load.split_parts), written
+	# when the split has two parts or more; and beside fitness the sports
+	# trained in the 28 days that built none because none of their sessions
+	# was scored, so a sport left out reads as unscored rather than
+	# untrained. Form has no split.
+	by_sport_lines = |family_fitness, earlier, sports_28d| {
+		parts = Load.split_parts(List.map(family_fitness, |f| { family: f.family, ctl: f.ctl, atl: f.atl }), earlier)
 		built = List.map(family_fitness, |f| Sports.plain_name(f.family))
 		bare = List.keep_if(Render.by_plain_name(sports_28d, |sp| sp.sport, |a, b| { ..a, sessions: a.sessions + b.sessions, unscored_sessions: a.unscored_sessions + b.unscored_sessions }), |e| e.row.unscored_sessions == e.row.sessions and !(List.contains(built, e.name)))
-		bare_text = Str.join_with(List.map(bare, |e| e.name), ", ")
-		if (List.is_empty(family_fitness) and List.is_empty(bare)) []
-		else if (List.is_empty(bare)) ["  fitness by sport: ${Load.family_line(List.map(family_fitness, |f| { family: f.family, ctl: f.ctl }))}"]
-		else if (List.is_empty(family_fitness)) ["  fitness by sport: none built yet; ${bare_text} unscored in the 28 days (sport mix below)"]
-		else ["  fitness by sport: ${Load.family_line(List.map(family_fitness, |f| { family: f.family, ctl: f.ctl }))}; ${bare_text} unscored in the 28 days (sport mix below)"]
+		unscored = if (List.is_empty(bare)) "" else "; ${Str.join_with(List.map(bare, |e| e.name), ", ")} unscored in the 28 days (sport mix below)"
+		if (Load.split_shown(parts)) ["  fitness by sport: ${Load.fitness_split(parts)}${unscored}", "  fatigue by sport: ${Load.fatigue_split(parts)}"]
+		else if (List.is_empty(bare)) []
+		else if (List.is_empty(parts)) ["  fitness by sport: none built yet${unscored}"]
+		else ["  fitness by sport: ${Load.fitness_split(parts)}${unscored}"]
+	}
+
+	# The split `load` writes under its table: the families of the last day
+	# shown, fittest first, and its remainder (core Load.split_parts).
+	split_of : List(Fitness.FamilyDay), Fitness.Earlier -> List({ name : Str, ctl : F64, atl : F64 })
+	split_of = |families, earlier| {
+		fittest = List.sort_with(families, |a, b| if (a.ctl > b.ctl) Before else if (a.ctl < b.ctl) After else Same)
+		Load.split_parts(List.map(fittest, |f| { family: f.family, ctl: f.ctl, atl: f.atl }), earlier)
 	}
 
 	# ── zones command screen ────────────────────────────────────────────
@@ -714,10 +729,9 @@ RenderFitness :: [].{
 				],
 				lead,
 				["  fitness (CTL): ${Load.reading(s.fitness_ctl)}   fatigue (ATL): ${Load.reading(s.fatigue_atl)}   form (TSB): ${Load.reading(s.form_tsb)}"],
-				# each sport's own fitness under the overall figure, every number
-				# beside its sport (core Load.family_line); fatigue and form stay
-				# whole-body, so they have no split
-				fitness_by_sport_lines(s.family_fitness, s.sports_28d),
+				# each sport's own fitness and fatigue under the overall figures,
+				# every number beside its sport; form has no split
+				by_sport_lines(s.family_fitness, s.earlier_sports, s.sports_28d),
 				[
 					# the tag is reconstructed from the pair the payload carries, the same way the
 					# trend clause is: JSON needs a number, the renderer needs to know whether
@@ -980,7 +994,7 @@ expect {
 # short window: daily table, rest rows, verdict; long window: weekly rollup
 expect {
 	d = |day, tss| { day, sessions: 0, unscored: 0, imputed: 0, imputed_tss: 0.0, tss, ctl: 10.0, atl: 5.0, tsb: 12.0 }
-	s = RenderFitness.load_screen([d("2025-01-01", 50.0), d("2025-01-02", 0.0)], [])
+	s = RenderFitness.load_screen([d("2025-01-01", 50.0), d("2025-01-02", 0.0)], [], [])
 	# Both rows sit at tsb 12.0 (Fresh) on consecutive days, and the 2-row series is fully
 	# consumed by the streak — so this is the AtLeast path, and it must render the floor
 	# marker rather than a bare 2. Without asserting the clause at all, `band = ""` in
@@ -994,14 +1008,14 @@ expect {
 # and the day with none beside it still reads rest
 expect {
 	d = |day, n| { day, sessions: n, unscored: n, imputed: 0, imputed_tss: 0.0, tss: 0.0, ctl: 10.0, atl: 5.0, tsb: 5.0 }
-	s = RenderFitness.load_screen([d("2025-01-01", 1), d("2025-01-02", 0)], [])
+	s = RenderFitness.load_screen([d("2025-01-01", 1), d("2025-01-02", 0)], [], [])
 	Str.contains(s, "2025-01-01 │ unscored") and Str.contains(s, "2025-01-02 │ rest")
 }
 
 expect {
 	d = |day, tss| { day, sessions: 0, unscored: 0, imputed: 0, imputed_tss: 0.0, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
 	many = Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, d(Dates.days_to_date_str(20000 + i), 30.0)))
-	Str.contains(RenderFitness.load_screen(many, []), "week of")
+	Str.contains(RenderFitness.load_screen(many, [], []), "week of")
 }
 
 # power-curve: durations labelled, watts tabled, CP line present when cp fit; empty is graceful
@@ -1132,6 +1146,7 @@ expect {
 		as_of: "2025-01-01",
 		fitness_ctl: 20.0,
 		family_fitness: [],
+		earlier_sports: { known: Bool.False, ctl: 0.0, atl: 0.0 },
 		fatigue_atl: 10.0,
 		form_tsb: 10.0,
 		form_delta_7d: 5.0,
@@ -1211,6 +1226,7 @@ expect {
 		as_of: "2025-01-01",
 		fitness_ctl: 20.0,
 		family_fitness: [],
+		earlier_sports: { known: Bool.False, ctl: 0.0, atl: 0.0 },
 		fatigue_atl: 10.0,
 		form_tsb: 10.0,
 		form_delta_7d: 0.0,
@@ -1247,6 +1263,7 @@ expect {
 		as_of: "2025-01-01",
 		fitness_ctl: 20.0,
 		family_fitness: [],
+		earlier_sports: { known: Bool.False, ctl: 0.0, atl: 0.0 },
 		fatigue_atl: 10.0,
 		form_tsb: 10.0,
 		form_delta_7d: 0.0,
@@ -1284,6 +1301,7 @@ expect {
 		as_of: "2025-01-01",
 		fitness_ctl: 20.0,
 		family_fitness: [],
+		earlier_sports: { known: Bool.False, ctl: 0.0, atl: 0.0 },
 		fatigue_atl: 10.0,
 		form_tsb: 10.0,
 		form_delta_7d: 0.0,
@@ -1316,13 +1334,16 @@ expect {
 		and !(Str.contains(out, "fitness by sport"))
 }
 
-# each family's fitness is written beside its sport, under the overall line
-# it does not change
+# each family's fitness and fatigue are written beside its sport, under the
+# overall line they do not change, and no line splits form; a remainder that
+# reads closes both lines, and one family alone, with nothing left over,
+# writes no split
 expect {
 	s = {
 		as_of: "2025-01-01",
 		fitness_ctl: 20.0,
-		family_fitness: [{ family: "Ride", ctl: 14.04, last_date: "2025-01-01" }, { family: "Run", ctl: 5.96, last_date: "2024-12-30" }],
+		family_fitness: [{ family: "Ride", ctl: 14.04, atl: 7.26, last_date: "2025-01-01" }, { family: "Run", ctl: 5.96, atl: 2.74, last_date: "2024-12-30" }],
+		earlier_sports: { known: Bool.False, ctl: 0.0, atl: 0.0 },
 		fatigue_atl: 10.0,
 		form_tsb: 10.0,
 		form_delta_7d: 0.0,
@@ -1349,9 +1370,36 @@ expect {
 		zones_estimated: Bool.False,
 		zones_estimate: ZoneSource.none,
 	}
-	lines = Str.split_on(RenderFitness.summary_screen(Metric, s), "\n")
+	lines_of = |r| Str.split_on(RenderFitness.summary_screen(Metric, r), "\n")
+	lines = lines_of(s)
 	overall = List.find_first_index(lines, |l| Str.starts_with(l, "  fitness (CTL): 20.0")) ?? 999
+	rest = lines_of({ ..s, earlier_sports: { known: Bool.True, ctl: 3.04, atl: 0.0 } })
+	solo = lines_of({ ..s, family_fitness: [{ family: "Ride", ctl: 20.0, atl: 10.0, last_date: "2025-01-01" }] })
+	faded = lines_of({ ..s, family_fitness: [{ family: "Ride", ctl: 20.0, atl: 10.0, last_date: "2025-01-01" }], earlier_sports: { known: Bool.True, ctl: 0.04, atl: 0.0 } })
+	split_lines = |ls| List.keep_if(ls, |l| Str.contains(l, "by sport"))
 	List.get(lines, overall + 1) == Ok("  fitness by sport: cycling 14.0, running 6.0")
+		and List.get(lines, overall + 2) == Ok("  fatigue by sport: cycling 7.3, running 2.7")
+		and List.get(rest, overall + 1) == Ok("  fitness by sport: cycling 14.0, running 6.0, earlier sports 3.0")
+		and List.get(rest, overall + 2) == Ok("  fatigue by sport: cycling 7.3, running 2.7, earlier sports 0.0")
+		and List.is_empty(split_lines(solo))
+		and List.is_empty(split_lines(faded))
+		and !(List.any(split_lines(lines), |l| Str.contains(l, "form")))
+}
+
+# load writes the last day's fitness and fatigue by sport above its verdict,
+# fittest first with the remainder last, in the daily and the weekly table,
+# and nothing for one family alone; no line splits form
+expect {
+	d = |day| { day, sessions: 1, unscored: 0, imputed: 0, imputed_tss: 0.0, tss: 40.0, ctl: 30.0, atl: 20.0, tsb: 10.0 }
+	split = RenderFitness.split_of([{ family: "Run", tss: 0.0, ctl: 8.0, atl: 4.0 }, { family: "Ride", tss: 40.0, ctl: 20.0, atl: 15.96 }], { known: Bool.True, ctl: 2.0, atl: 0.04 })
+	short = RenderFitness.load_screen([d("2025-01-01"), d("2025-01-02")], [], split)
+	long = RenderFitness.load_screen(Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, d(Dates.days_to_date_str(20000 + i)))), [], split)
+	solo = RenderFitness.load_screen([d("2025-01-01"), d("2025-01-02")], [], RenderFitness.split_of([{ family: "Ride", tss: 40.0, ctl: 30.0, atl: 20.0 }], { known: Bool.False, ctl: 0.0, atl: 0.0 }))
+	lines = "fitness by sport: cycling 20.0, running 8.0, earlier sports 2.0\nfatigue by sport: cycling 16.0, running 4.0, earlier sports 0.0\n\n→ today:"
+	Str.contains(short, lines)
+		and Str.contains(long, lines)
+		and !(Str.contains(solo, "by sport"))
+		and !(Str.contains(short, "form by sport"))
 }
 
 # ftp_path splices the peak or trough in when the threshold left its own
@@ -1519,8 +1567,8 @@ expect {
 	d = |day, n, u, tss| { day: Dates.days_to_date_str(day), sessions: n, unscored: u, imputed: 0, imputed_tss: 0.0, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
 	mon = Dates.days_from_civil(2026, 9, 28)
 	days = Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, if (i == 1 or i == 3) d(mon + i, 1, 1, 0.0) else if (i == 8) d(mon + i, 1, 0, 12.0) else if (i == 10) d(mon + i, 1, 1, 0.0) else d(mon + i, 0, 0, 0.0)))
-	s = RenderFitness.load_screen(days, [])
-	short = RenderFitness.load_screen([d(mon, 2, 1, 40.0)], [])
+	s = RenderFitness.load_screen(days, [], [])
+	short = RenderFitness.load_screen([d(mon, 2, 1, 40.0)], [], [])
 	Str.contains(s, "2026-09-28 │ 2        │ unscored (2)")
 		and Str.contains(s, "2026-10-05 │ 2        │ 12 + 1 unscored")
 		and Str.contains(s, "2026-10-12 │ 0        │ 0 ")
@@ -1535,8 +1583,8 @@ expect {
 	d = |day, i, it, tss| { day: Dates.days_to_date_str(day), sessions: i, unscored: 0, imputed: i, imputed_tss: it, tss, ctl: 10.0, atl: 5.0, tsb: 5.0 }
 	mon = Dates.days_from_civil(2026, 9, 28)
 	days = Iter.fold((0.I64..<21).iter(), [], |acc, i| List.append(acc, if (i == 2) d(mon + i, 2, 30.0, 30.0) else if (i == 9) d(mon + i, 1, 10.0, 60.0) else d(mon + i, 0, 0.0, 0.0)))
-	s = RenderFitness.load_screen(days, ["Swim"])
-	short = RenderFitness.load_screen([d(mon, 1, 10.0, 200.0)], ["Walk"])
+	s = RenderFitness.load_screen(days, ["Swim"], [])
+	short = RenderFitness.load_screen([d(mon, 1, 10.0, 200.0)], ["Walk"], [])
 	Str.contains(s, "2026-09-28 │ 2        │ 30, 30 of it estimated")
 		and Str.contains(s, "2026-10-05 │ 1        │ 60, 10 of it estimated")
 		and Str.contains(s, "\n\nestimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 40 of the 90 load shown (44%) on 3 sessions\na rating on Strava's save screen or `stride rate <id> <1-10>` scores one from your rating; for a swim, ")

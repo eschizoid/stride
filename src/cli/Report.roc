@@ -1094,16 +1094,20 @@ Report :: [].{
 		cov7 = cov_block!(cutoff7)?
 		cov28 = cov_block!(cutoff28)?
 		cov90 = cov_block!(cutoff90)?
-		# fitness per sport family on the anchor day, each family's CTL walked
-		# over its own load alone (the families `load` reports), for every
-		# family with load in the same 90 days the form coverage spans. The
-		# overall fitness, fatigue and form above stay the combined series'.
-		# Both start where the combined series started (load_start!).
+		# fitness and fatigue per sport family on the anchor day, each family
+		# walked over its own load alone (the families `load` reports), for
+		# every family with load in the same 90 days the form coverage spans,
+		# and the families trained only before them as one remainder, so the
+		# parts sum to the overall fitness and fatigue. Form stays the
+		# combined series' alone. Every walk starts where the combined series
+		# started (load_start!).
 		start = Analyze.load_start!(path)?
+		standing = Fitness.family_standing(opening_of(start), family_loads(family_load_rows!(path)?), anchor - 89, anchor)
 		family_fitness = List.map(
-			Fitness.family_standing(opening_of(start), family_loads(family_load_rows!(path)?), anchor - 89, anchor),
-			|f| { family: f.family, ctl: f.ctl, last_date: Dates.days_to_date_str(f.last_day) },
+			standing.families,
+			|f| { family: f.family, ctl: f.ctl, atl: f.atl, last_date: Dates.days_to_date_str(f.last_day) },
 		)
+		earlier_sports = standing.earlier
 
 		pending = Sql.query!({
 			path: Path.utf8(path),
@@ -1313,6 +1317,7 @@ Report :: [].{
 			timezone_known,
 			fitness_ctl: latest.ctl,
 			family_fitness,
+			earlier_sports,
 			ramp_7d: ramps.ramp_7d,
 			ramp_28d_avg: ramps.ramp_28d_avg,
 			fatigue_atl: latest.atl,
@@ -1584,17 +1589,23 @@ Report :: [].{
 		# reader refuses through the same helper.
 		days_known = List.map_try(rows, |r| canonical_day(r.day))?
 		ordered = Render.reverse_list(rows)
-		# Per-family fitness beside the combined series (family_load_rows!).
-		# It walks each family's whole history, so a day's family CTL is the
-		# same whatever window was asked for. The combined row stays the
-		# source of form; the families are descriptive and carry no tsb.
+		# Per-family fitness and fatigue beside the combined series
+		# (family_load_rows!). It walks each family's whole history, so a
+		# day's family values are the same whatever window was asked for. A
+		# family is listed while it has load in the window, and the families
+		# trained only before it are each day's remainder, so the families and
+		# the remainder sum to the day's fitness and fatigue. The combined row
+		# stays the only source of form; no family carries one.
 		fam_loads = family_load_rows!(path)?
 		loads = family_loads(fam_loads)
 		# rows arrive newest first
 		hi = List.first(days_known).ok_or(0)
 		lo = List.last(days_known).ok_or(0)
 		start = Analyze.load_start!(path)?
-		by_day = List.fold(Fitness.family_fitness(opening_of(start), loads, lo, hi), Dict.empty(), |acc, d| Dict.insert(acc, d.day, d.families))
+		by_day = List.fold(Fitness.family_fitness(opening_of(start), loads, lo, hi), Dict.empty(), |acc, d| Dict.insert(acc, d.day, { families: d.families, earlier: d.earlier }))
+		none : Fitness.Earlier
+		none = { known: Bool.False, ctl: 0.0, atl: 0.0 }
+		split_of = |d| Dict.get(by_day, d).ok_or({ families: [], earlier: none })
 		# each day's sessions and those of them that carry no load, analyzed or
 		# not, so the table counts a day's sessions rather than its load and
 		# reads an unscored one as unscored, never as rest or a 0; and those the
@@ -1623,11 +1634,11 @@ Report :: [].{
 		# every row carries where the series started (ADR 0029), so a row whose
 		# fitness and fatigue hold a seed says so; the screen labels it under the
 		# table while the window reaches the seeded weeks
-		payload : List({ day : Str, sessions : I64, unscored_sessions : I64, imputed_sessions : I64, imputed_tss : F64, tss : F64, ctl : F64, atl : F64, tsb : F64, fitness_start : Str, families : List({ family : Str, tss : F64, ctl : F64, atl : F64 }) })
+		payload : List({ day : Str, sessions : I64, unscored_sessions : I64, imputed_sessions : I64, imputed_tss : F64, tss : F64, ctl : F64, atl : F64, tsb : F64, fitness_start : Str, families : List({ family : Str, tss : F64, ctl : F64, atl : F64 }), earlier_sports : Fitness.Earlier })
 		payload = List.map2(
 			ordered,
 			Render.reverse_list(days_known),
-			|r, d| { day: r.day, sessions: (count_of(r.day)).n, unscored_sessions: (count_of(r.day)).u, imputed_sessions: (count_of(r.day)).i, imputed_tss: (count_of(r.day)).it, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, fitness_start: start.start, families: Dict.get(by_day, d).ok_or([]) },
+			|r, d| { day: r.day, sessions: (count_of(r.day)).n, unscored_sessions: (count_of(r.day)).u, imputed_sessions: (count_of(r.day)).i, imputed_tss: (count_of(r.day)).it, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb, fitness_start: start.start, families: (split_of(d)).families, earlier_sports: (split_of(d)).earlier },
 		)
 		note = RenderFitness.seeded_note_on(start, lo)
 		estimated_sports = imputed_sports!(path, Dates.days_to_date_str(lo), Dates.days_to_date_str(hi + 1))?
@@ -1637,7 +1648,9 @@ Report :: [].{
 		# by request, so it says nothing about what the history holds.
 		no_history = List.is_empty(payload) and days > 0
 		empty = if (no_history) empty_line!(path, "no load history yet — run `stride analyze` to score your activities")? else "-"
-		Output.out!(payload, |p| if (no_history) empty else RenderFitness.with_note(RenderFitness.load_screen(List.map(p, |r| { day: r.day, sessions: r.sessions, unscored: r.unscored_sessions, imputed: r.imputed_sessions, imputed_tss: r.imputed_tss, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb }), estimated_sports), note))
+		# the screen splits the last day shown, the series' today, by sport
+		today = split_of(hi)
+		Output.out!(payload, |p| if (no_history) empty else RenderFitness.with_note(RenderFitness.load_screen(List.map(p, |r| { day: r.day, sessions: r.sessions, unscored: r.unscored_sessions, imputed: r.imputed_sessions, imputed_tss: r.imputed_tss, tss: r.tss, ctl: r.ctl, atl: r.atl, tsb: r.tsb }), estimated_sports, RenderFitness.split_of(today.families, today.earlier)), note))
 	}
 
 	# Whether a session's best at one rung of a critical power or speed fit
