@@ -260,7 +260,7 @@ E2eDatabase :: [].{
 		_ = stride!(ctx.bin, mid_ctx.home, ["config", "set", "hr_z4_max", "168"])
 		_ = sql!(mid_db, "WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i < 41) INSERT INTO activities (id, name, sport_type, start_local, moving_time) SELECT 9950 + i, 'lift', 'WeightTraining', date('now', '-' || (41 - i) || ' days') || 'T07:00:00Z', 3600 FROM k; INSERT INTO ratings (activity_id, rpe, rated_at) SELECT id, 5, '2026-01-01' FROM activities;")
 		_ = stride!(ctx.bin, mid_ctx.home, ["analyze"])
-		mid = strjq!(mid_ctx, ["summary"], "[.data.fitness_start.start, (.data.fitness_start.seed * 10 | round), .data.form_state, (.data.fitness_ctl * 10 | round), (.data.ramp_7d * 10 | round), .data.ctl_warming_up, ([.data.family_fitness[].ctl] | add * 10 | round)] | map(tostring) | join(\"/\")")
+		mid = strjq!(mid_ctx, ["summary"], "[.data.fitness_start.start, (.data.fitness_start.seed * 10 | round), .data.form_state, (.data.ctl * 10 | round), (.data.ramp_7d * 10 | round), .data.ctl_warming_up, ([.data.family_fitness[].ctl] | add * 10 | round)] | map(tostring) | join(\"/\")")
 		check!("a history that opens at a steady 50 a day starts seeded at 50 and reads balanced and level, the family summing to it (${mid})", mid == "seeded/500/balanced/500/0/false/500")?
 		mid_text = Str.trim(sh!("HOME='${mid_ctx.home}' '${ctx.bin}' summary 2>&1"))
 		check!("...and the summary says where fitness started", Str.contains(mid_text, "fitness and fatigue start at 50.0 on "))?

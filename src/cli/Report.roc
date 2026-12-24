@@ -1327,13 +1327,13 @@ Report :: [].{
 			as_of: latest.day,
 			# false while no recognised `timezone` is set, so "today" may be the UTC day
 			timezone_known,
-			fitness_ctl: latest.ctl,
+			ctl: latest.ctl,
 			family_fitness,
 			earlier_sports,
 			ramp_7d: ramps.ramp_7d,
 			ramp_28d_avg: ramps.ramp_28d_avg,
-			fatigue_atl: latest.atl,
-			form_tsb: latest.tsb,
+			atl: latest.atl,
+			tsb: latest.tsb,
 			# stable machine identifier for the form band; clients switch on
 			# this instead of re-deriving band boundaries from raw TSB
 			form_state: Fitness.form_state(latest.tsb),

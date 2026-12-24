@@ -728,7 +728,7 @@ RenderFitness :: [].{
 					"",
 				],
 				lead,
-				["  fitness (CTL): ${Load.reading(s.fitness_ctl)}   fatigue (ATL): ${Load.reading(s.fatigue_atl)}   form (TSB): ${Load.reading(s.form_tsb)}"],
+				["  fitness (CTL): ${Load.reading(s.ctl)}   fatigue (ATL): ${Load.reading(s.atl)}   form (TSB): ${Load.reading(s.tsb)}"],
 				# each sport's own fitness and fatigue under the overall figures,
 				# every number beside its sport; form has no split
 				by_sport_lines(s.family_fitness, s.earlier_sports, s.sports_28d),
@@ -736,7 +736,7 @@ RenderFitness :: [].{
 					# the tag is reconstructed from the pair the payload carries, the same way the
 					# trend clause is: JSON needs a number, the renderer needs to know whether
 					# that number is exact or a floor
-					"  → ${Load.form_now(s.form_tsb)}${Render.form_trend_phrase(s.form_tsb, if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Fitness.form_label(s.form_tsb)}${Render.band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
+					"  → ${Load.form_now(s.tsb)}${Render.form_trend_phrase(s.tsb, if (s.form_delta_known) Known(s.form_delta_7d) else Unknown)} — ${Fitness.form_label(s.tsb)}${Render.band_days_phrase(if (s.form_band_days <= 0) Unknown else if (s.form_band_days_capped) AtLeast(s.form_band_days) else Known(s.form_band_days))}",
 					# Signed, because a taper reads negative and clamping that to 0
 					# would hide a deliberate unload. Each number names its span (core
 					# Load.last_days): a rolling week is not the calendar week the
@@ -747,7 +747,7 @@ RenderFitness :: [].{
 					# rounded to a tenth, the figure the weekly_ramp view's ramp_4wk
 					# gives the window for each week; past core Load.fast_build_limit
 					# both surfaces call it a fast build (ADR 0031).
-					"  fitness ramp: ${Fmt.tenths_signed(Load.change_tenths(s.fitness_ctl, s.ramp_7d))} ${Load.last_days(7)} · ${Fmt.tenths_signed((s.ramp_28d_avg * 10.0).round_to_i64_try().ok_or(0))} a week averaged ${Load.last_days(28)}${if (Load.fast_build(s.ramp_28d_avg)) ", ${Load.fast_build_words}" else ""}",
+					"  fitness ramp: ${Fmt.tenths_signed(Load.change_tenths(s.ctl, s.ramp_7d))} ${Load.last_days(7)} · ${Fmt.tenths_signed((s.ramp_28d_avg * 10.0).round_to_i64_try().ok_or(0))} a week averaged ${Load.last_days(28)}${if (Load.fast_build(s.ramp_28d_avg)) ", ${Load.fast_build_words}" else ""}",
 					# Where fitness started moves the numbers above while the history is short,
 					# and a zero start that may be wrong reads LOW against absolute bands. Say so
 					# here, not only in the JSON: a human reading a confident-looking number has
@@ -1149,11 +1149,11 @@ expect {
 expect {
 	s = {
 		as_of: "2025-01-01",
-		fitness_ctl: 20.0,
+		ctl: 20.0,
 		family_fitness: [],
 		earlier_sports: { known: Bool.False, ctl: 0.0, atl: 0.0 },
-		fatigue_atl: 10.0,
-		form_tsb: 10.0,
+		atl: 10.0,
+		tsb: 10.0,
 		form_delta_7d: 5.0,
 		form_delta_known: True,
 		form_band_days: 16,
@@ -1229,11 +1229,11 @@ expect {
 expect {
 	s = {
 		as_of: "2025-01-01",
-		fitness_ctl: 20.0,
+		ctl: 20.0,
 		family_fitness: [],
 		earlier_sports: { known: Bool.False, ctl: 0.0, atl: 0.0 },
-		fatigue_atl: 10.0,
-		form_tsb: 10.0,
+		atl: 10.0,
+		tsb: 10.0,
 		form_delta_7d: 0.0,
 		form_delta_known: False,
 		form_band_days: 0,
@@ -1266,11 +1266,11 @@ expect {
 expect {
 	s = {
 		as_of: "2025-01-01",
-		fitness_ctl: 20.0,
+		ctl: 20.0,
 		family_fitness: [],
 		earlier_sports: { known: Bool.False, ctl: 0.0, atl: 0.0 },
-		fatigue_atl: 10.0,
-		form_tsb: 10.0,
+		atl: 10.0,
+		tsb: 10.0,
 		form_delta_7d: 0.0,
 		form_delta_known: False,
 		form_band_days: 0,
@@ -1304,11 +1304,11 @@ expect {
 expect {
 	s = {
 		as_of: "2025-01-01",
-		fitness_ctl: 20.0,
+		ctl: 20.0,
 		family_fitness: [],
 		earlier_sports: { known: Bool.False, ctl: 0.0, atl: 0.0 },
-		fatigue_atl: 10.0,
-		form_tsb: 10.0,
+		atl: 10.0,
+		tsb: 10.0,
 		form_delta_7d: 0.0,
 		form_delta_known: False,
 		form_band_days: 0,
@@ -1346,11 +1346,11 @@ expect {
 expect {
 	s = {
 		as_of: "2025-01-01",
-		fitness_ctl: 20.0,
+		ctl: 20.0,
 		family_fitness: [{ family: "Ride", ctl: 14.04, atl: 7.26, last_date: "2025-01-01" }, { family: "Run", ctl: 5.96, atl: 2.74, last_date: "2024-12-30" }],
 		earlier_sports: { known: Bool.False, ctl: 0.0, atl: 0.0 },
-		fatigue_atl: 10.0,
-		form_tsb: 10.0,
+		atl: 10.0,
+		tsb: 10.0,
 		form_delta_7d: 0.0,
 		form_delta_known: False,
 		form_band_days: 0,

@@ -4,11 +4,11 @@
   "additionalKeys": false,
   "required": [
     "as_of",
-    "fitness_ctl",
+    "ctl",
     "family_fitness",
     "earlier_sports",
-    "fatigue_atl",
-    "form_tsb",
+    "atl",
+    "tsb",
     "form_state",
     "form_delta_7d",
     "form_delta_known",
@@ -42,12 +42,12 @@
     "as_of": {
       "type": "string"
     },
-    "fitness_ctl": {
+    "ctl": {
       "type": "number"
     },
     "family_fitness": {
       "type": "array",
-      "description": "Fitness and fatigue per sport family on as_of, fittest first: the combined recurrence walked over one family's own load alone, for every family with load in the last 90 days. With earlier_sports they sum to fitness_ctl and fatigue_atl. No family carries a form: a family's fitness less its fatigue is only its share of form_tsb, not a readiness for the sport (ADR 0030).",
+      "description": "Fitness and fatigue per sport family on as_of, fittest first: the combined recurrence walked over one family's own load alone, for every family with load in the last 90 days. With earlier_sports they sum to ctl and atl. No family carries a form: a family's fitness less its fatigue is only its share of tsb, not a readiness for the sport (ADR 0030).",
       "items": {
         "type": "object",
         "required": [
@@ -66,7 +66,7 @@
           },
           "atl": {
             "type": "number",
-            "description": "The family's fatigue: the 7-day average of its own load, walked as fatigue_atl is."
+            "description": "The family's fatigue: the 7-day average of its own load, walked as atl is."
           },
           "last_date": {
             "type": "string"
@@ -76,7 +76,7 @@
     },
     "earlier_sports": {
       "type": "object",
-      "description": "Every family with no load in the last 90 days, summed: its fitness and fatigue on as_of, so family_fitness and earlier_sports sum to fitness_ctl and fatigue_atl. Carries no form.",
+      "description": "Every family with no load in the last 90 days, summed: its fitness and fatigue on as_of, so family_fitness and earlier_sports sum to ctl and atl. Carries no form.",
       "additionalKeys": false,
       "required": [
         "known",
@@ -96,16 +96,16 @@
         }
       }
     },
-    "fatigue_atl": {
+    "atl": {
       "type": "number"
     },
-    "form_tsb": {
+    "tsb": {
       "type": "number",
       "description": "Today's fitness minus today's fatigue, after today's training: it already carries today's sessions (ADR 0030)."
     },
     "form_state": {
       "type": "string",
-      "description": "The band form_tsb falls in at the tenth it prints, on the published TrainingPeaks cut points (ADR 0030): high_modeled_fatigue below -30, modeled_fatigue_building -30 to -10, balanced -10 to +10, fresh above +10 and below +15, very_fresh +15 to +25, fitness_falling above +25.",
+      "description": "The band tsb falls in at the tenth it prints, on the published TrainingPeaks cut points (ADR 0030): high_modeled_fatigue below -30, modeled_fatigue_building -30 to -10, balanced -10 to +10, fresh above +10 and below +15, very_fresh +15 to +25, fitness_falling above +25.",
       "enum": [
         "high_modeled_fatigue",
         "modeled_fatigue_building",

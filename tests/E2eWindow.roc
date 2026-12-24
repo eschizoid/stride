@@ -399,7 +399,7 @@ E2eWindow :: [].{
 		ff_rest = Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(COALESCE(SUM(v), 0) * 1000) AS INTEGER) || '/' || CAST(ROUND(COALESCE(SUM(a), 0) * 1000) AS INTEGER) FROM (${ff_q}) WHERE d < date((SELECT today FROM series_clock), '-89 days');"))
 		ff_cli = strjq!(ctx, ["summary"], "[.data.family_fitness[] | .family + \"=\" + ((.ctl * 1000 | round) | tostring) + \"/\" + ((.atl * 1000 | round) | tostring) + \":\" + .last_date] | join(\",\")")
 		ff_load = strjq!(ctx, ["load", "90"], ".data[-1].families | sort_by(-.ctl) | map(.family + \"=\" + ((.ctl * 1000 | round) | tostring) + \"/\" + ((.atl * 1000 | round) | tostring)) | join(\",\")")
-		ff_overall = strjq!(ctx, ["summary"], "(.data.fitness_ctl * 1000 | round | tostring) + \"/\" + ([.data.family_fitness[].ctl] | add * 1000 | round | tostring)")
+		ff_overall = strjq!(ctx, ["summary"], "(.data.ctl * 1000 | round | tostring) + \"/\" + ([.data.family_fitness[].ctl] | add * 1000 | round | tostring)")
 		ff_earlier = strjq!(ctx, ["summary"], ".data.earlier_sports | ((.ctl * 1000 | round | tostring) + \"/\" + (.atl * 1000 | round | tostring) + \"/\" + (.known | tostring))")
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 990002; DELETE FROM activities WHERE id = 990002;")
 		check!(

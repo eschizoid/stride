@@ -69,7 +69,7 @@ E2eAnalyze :: [].{
 		# catch THAT spelling, but it would still pass on a lowercase string, and on
 		# null/absent. The type check catches every one.
 		check!("analyze form_delta_known is a boolean, not a string", strjq!(ctx, ["analyze"], ".data.form_delta_known | type") == "boolean")?
-		check!("analyze form_tsb_known is a boolean too", strjq!(ctx, ["analyze"], ".data.form_tsb_known | type") == "boolean")?
+		check!("analyze tsb_known is a boolean too", strjq!(ctx, ["analyze"], ".data.tsb_known | type") == "boolean")?
 		check!("summary as_of is today", strjq!(ctx, ["summary"], ".data.as_of") == ctx.today)?
 		# the stable machine id for the form band — one of the five enum values,
 		# never prose, never coaching vocabulary
@@ -1988,10 +1988,10 @@ E2eAnalyze :: [].{
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 940; DELETE FROM activities WHERE id = 940;")
 		# `converged: true` ALONE is not the recovery — an empty database answers
 		# exactly that at exit 0, and so does an analyze that changed nothing.
-		# Paired with two positive markers: `form_tsb_known` is true here and false
+		# Paired with two positive markers: `tsb_known` is true here and false
 		# on a database analyze did nothing to, and the rebuild really ran, which
 		# the poisoned daily_load row being gone proves.
-		check!("...and analyze recovers once the row is gone", strjq!(ctx, ["analyze"], ".data.converged") == "true" and strjq!(ctx, ["analyze"], ".data.form_tsb_known") == "true")?
+		check!("...and analyze recovers once the row is gone", strjq!(ctx, ["analyze"], ".data.converged") == "true" and strjq!(ctx, ["analyze"], ".data.tsb_known") == "true")?
 		check!("...having actually rebuilt the table, not just exited 0 over it", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load WHERE day = 'not-a-date';")) == "0" and str_to_i64(Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load;"))) > 0)?
 		_ = sql!(ctx.db, "DELETE FROM daily_load; INSERT INTO daily_load SELECT * FROM dl_bak249; DROP TABLE dl_bak249;")
 		check!("...with daily_load restored, so the probe leaves no state behind", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM daily_load;")) == dl_249)?
@@ -2419,7 +2419,7 @@ E2eAnalyze :: [].{
 		# passes everything).
 		mutate! = |filter| Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary | jq '.data | ${filter}' | jq -r --slurpfile schema schemas/v4/summary.json -f tools/validate.jq 2>&1"))
 		check!("validator catches a MISSING required key", Str.contains(mutate!("del(.as_of)"), "missing required key"))?
-		check!("validator catches a WRONG type", Str.contains(mutate!(".form_tsb = \"x\""), "expected number"))?
+		check!("validator catches a WRONG type", Str.contains(mutate!(".tsb = \"x\""), "expected number"))?
 		check!("validator catches an UNDECLARED key (payload drift)", Str.contains(mutate!(".surprise = 1"), "absent from the schema"))?
 		check!("validator catches a bad ENUM value", Str.contains(mutate!(".form_state = \"vibing\""), "not in enum"))?
 		# the validator reads a documented SUBSET, and anything outside it is
@@ -2462,8 +2462,8 @@ E2eAnalyze :: [].{
 		check!("measured_pct ~73 (68..78)", mp >= 68.0 and mp <= 78.0)?
 		# FTP is derived now (the config-FTP `stale` flag was removed )
 		check_near!("derived FTP ~190 (best-20min 200 x 0.95)", sfloat(strjq!(ctx, ["summary"], ".data.ftp.estimated_ftp_w")), 190.0, 1.0)?
-		check!("fitness_ctl > 0", sfloat(strjq!(ctx, ["summary"], ".data.fitness_ctl")) > 0.0)?
-		check!("fatigue_atl > 0", sfloat(strjq!(ctx, ["summary"], ".data.fatigue_atl")) > 0.0)?
+		check!("ctl > 0", sfloat(strjq!(ctx, ["summary"], ".data.ctl")) > 0.0)?
+		check!("atl > 0", sfloat(strjq!(ctx, ["summary"], ".data.atl")) > 0.0)?
 		Ok({})
 	}
 

@@ -381,7 +381,7 @@ E2eSetup :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["config", "set", "hr_z4_max", "183"])
 		# the "" arm: no activities yet, so TSB is unknown and analyze must say so
 		# honestly — form_state "" (absent), never a fabricated band id
-		check!("analyze form_state is honestly empty pre-data", strjq!(ctx, ["analyze"], ".data.form_state == \"\" and .data.form_tsb_known == false") == "true")?
+		check!("analyze form_state is honestly empty pre-data", strjq!(ctx, ["analyze"], ".data.form_state == \"\" and .data.tsb_known == false") == "true")?
 		Ok({})
 	}
 
