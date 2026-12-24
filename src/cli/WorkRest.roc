@@ -598,7 +598,7 @@ WorkRest :: [].{
 									longest_s: summed.longest_s,
 									err_s: List.fold(work, 0, |acc, e| acc + e.err),
 									longest_err_s: longest.err,
-									run_walk: (b == RunCadence or b == RunSpeed) and walks_between(parts, b == RunSpeed, cut),
+									run_walk: (b == RunCadence or b == RunSpeed) and run_walk_of(parts, b == RunSpeed, cut),
 									stretches: parts,
 								},
 								summed,
@@ -692,28 +692,56 @@ WorkRest :: [].{
 	walk_break_s : I64
 	walk_break_s = 30
 
-	# Whether a walk break lies between two working stretches: a resting
-	# stretch at least walk_break_s long and mostly walked, and read by
-	# speed, at a mean speed clearly a walk's: stop_speed or more, and under
-	# the running boundary by more than one GPS step over its length. A
-	# run/walk, as against a run with stops.
-	walks_between : List(Stretch), Bool, F64 -> Bool
-	walks_between = |parts, by_speed, line|
-		(
-			List.fold(
-				parts,
-				{ seen_work: False, walk_after: False, found: False },
-				|acc, s| {
-					m = mean_speed(s)
-					walk_speed = !by_speed or (m >= stop_speed and m < line - gps_step_m / I64.to_f64(s.secs))
-					if s.working {
-						{ seen_work: True, walk_after: False, found: acc.found or acc.walk_after }
-					} else {
-						{ ..acc, walk_after: acc.walk_after or (acc.seen_work and s.secs >= walk_break_s and s.walked_s * 2 > s.secs and walk_speed) }
+	# The share of a run's running span that a single walk break must hold
+	# to make it a run/walk: a twentieth, so a minute's walk inside a run of
+	# 20 minutes, the window the threshold rule reads its bests over, leaves
+	# it a run. Structured run/walk sessions walk more, or more often. Every
+	# run/walk session of the NHS Couch to 5K plan walks at least twice
+	# between its running stretches but two, which walk once: 5 of 21
+	# minutes (run 8, walk 5, run 8) and 3 of 23 (run 10, walk 3, run 10),
+	# 24% and 13% of their span. Galloway's run-walk-run ratios, from run
+	# 4 min and walk 30 s at 8 minutes a mile to run 10 s and walk 30 s at
+	# 16, walk at least a tenth of every cycle and repeat it through the
+	# session. A labelled best approximation (ADR 0026).
+	walk_share_min : F64
+	walk_share_min = 0.05
+
+	# Whether a run is a run/walk, as against a run with a walk break or with
+	# stops. A walk break is a resting stretch at least walk_break_s long and
+	# mostly walked, and read by speed, at a mean speed clearly a walk's:
+	# stop_speed or more, and under the running boundary by more than one
+	# GPS step over its length. A run is a run/walk when walk breaks lie in
+	# two or more of the gaps between its working stretches, or in one gap
+	# holding at least walk_share_min of the seconds from its first working
+	# stretch to the end of its last.
+	run_walk_of : List(Stretch), Bool, F64 -> Bool
+	run_walk_of = |parts, by_speed, line| {
+		walk = |s| {
+			m = mean_speed(s)
+			walk_speed = !by_speed or (m >= stop_speed and m < line - gps_step_m / I64.to_f64(s.secs))
+			!(s.working) and s.secs >= walk_break_s and s.walked_s * 2 > s.secs and walk_speed
+		}
+		gaps = List.fold(
+			parts,
+			{ seen_work: False, span_s: 0.I64, gap_s: 0.I64, gap_walked_s: 0.I64, breaks: 0.I64, walked_s: 0.I64 },
+			|acc, s|
+				if s.working {
+					found = acc.seen_work and acc.gap_walked_s > 0
+					{
+						seen_work: True,
+						span_s: acc.span_s + (if (acc.seen_work) acc.gap_s else 0) + s.secs,
+						gap_s: 0,
+						gap_walked_s: 0,
+						breaks: if (found) acc.breaks + 1 else acc.breaks,
+						walked_s: if (found) acc.walked_s + acc.gap_walked_s else acc.walked_s,
 					}
+				} else {
+					{ ..acc, gap_s: acc.gap_s + s.secs, gap_walked_s: if (walk(s)) acc.gap_walked_s + s.secs else acc.gap_walked_s }
 				},
-			)
-		).found
+		)
+		gaps.breaks >= 2 or (gaps.breaks == 1 and gaps.span_s > 0 and I64.to_f64(gaps.walked_s) >= walk_share_min * I64.to_f64(gaps.span_s))
+	}
+
 	# A run/walk's stretches as its segments: each working stretch a work
 	# segment at its speed, the walks between them recoveries, the first and
 	# last resting stretch the warm-up and cool-down. Stretches of one kind
@@ -1021,14 +1049,37 @@ expect {
 		and !(WorkRest.view({ ..stored, hr_known: Bool.False }).per_beat_known)
 }
 
-# A walk of 20 s between two runs is too short for a walk break; one of
-# 40 s makes the run a run/walk.
+# A walk of 20 s between two runs is too short for a walk break, twice
+# over; two walks of 40 s are two walk breaks and make the run a run/walk.
 expect {
 	run = { secs: 600, mps: 2.6, cad: 82.0 }
 	walk = |secs| { secs, mps: 1.45, cad: 56.0 }
-	brief = WorkRest.read(wr_run(wr_record([run, walk(20), run], 1), Bool.True))
-	broken = WorkRest.read(wr_run(wr_record([run, walk(40), run], 1), Bool.True))
-	!(brief.run_walk) and wr_near(brief.resting_s, 20, 2) and broken.run_walk
+	brief = WorkRest.read(wr_run(wr_record([run, walk(20), run, walk(20), run], 1), Bool.True))
+	broken = WorkRest.read(wr_run(wr_record([run, walk(40), run, walk(40), run], 1), Bool.True))
+	!(brief.run_walk) and wr_near(brief.resting_s, 40, 3) and broken.run_walk
+}
+
+# A continuous run with one walk break is a run: forty minutes at 3.2 m/s
+# with a minute's walk at 1.45 m/s after the first twenty, read by its
+# cadence and by its speed, every second and in Smart mode, and on a
+# phone's GPS (Pace.gps_record with the road's turns, jumps and stops) on
+# twelve sample draws. A single walk break holding more of the running
+# span still makes a run/walk: Couch to 5K's run 10, walk 3, run 10, and
+# the beginner fake athlete's run 10, walk 1.5, run 10, each between a
+# 5-minute walking warm-up and cool-down; and so does its first run, a
+# minute's running between walks of 90 s.
+expect {
+	tempo = [{ secs: 1200, mps: 3.2, cad: 86.0 }, { secs: 60, mps: 1.45, cad: 56.0 }, { secs: 1200, mps: 3.2, cad: 86.0 }]
+	once = |walk_s| [{ secs: 300, mps: 1.45, cad: 56.0 }, { secs: 600, mps: 2.4, cad: 80.0 }, { secs: walk_s, mps: 1.45, cad: 56.0 }, { secs: 600, mps: 2.4, cad: 80.0 }, { secs: 300, mps: 1.45, cad: 56.0 }]
+	read = |legs, every, cad| WorkRest.read(wr_run(wr_record(legs, every), cad))
+	all_ways = |legs, want| List.all([read(legs, 1, Bool.True), read(legs, 1, Bool.False), read(legs, 12, Bool.True), read(legs, 12, Bool.False)], |r| r.share_known and r.run_walk == want)
+	moving = Pace.gps_seconds([{ secs: 1200, cms: 320 }, { secs: 60, cms: 145 }, { secs: 1200, cms: 320 }])
+	phone = |seed| WorkRest.read(wr_gps("Run", NotStored, Pace.gps_record(seed, Pace.gps_rough(moving), Pace.gps_stops)))
+	all_ways(tempo, Bool.False)
+		and Iter.fold((1.I64..=12).iter(), Bool.True, |ok, seed| ok and !(phone(seed).run_walk))
+		and all_ways(once(180), Bool.True)
+		and all_ways(once(90), Bool.True)
+		and all_ways(wr_c25k_first, Bool.True)
 }
 
 # A beginner's run/walk between a 5-minute walking warm-up and cool-down,

@@ -584,8 +584,10 @@ longer gap is a pause. A stretch shorter than 15 s joins a neighbour, except an 
 which stands from 11 s. The share is not told (`work.share_known` false) for a run read by speed alone at one pace
 between 1.7 and 2.3 m/s, where walking and jogging overlap, or when more than half the working stretches are no longer
 than the error on their edges, which a sparse recording's sample spacing sets; a session whose signal was not recorded,
-or whose samples mostly lie further apart than any bridge, says so (`work.read` false, `work.reason`). A run that walks
-between its running stretches reports those stretches as its segments.
+or whose samples mostly lie further apart than any bridge, says so (`work.read` false, `work.reason`). A run/walk, a run
+that walks in two or more of the gaps between its running stretches or for a twentieth of its running span in one,
+reports those stretches as its segments, and is left out of the strapless threshold comparison; a run with one short
+walk break is a run.
 
 ### `stride power-curve [days] [sport] [setting]` (alias `stride pc`)
 

@@ -1198,9 +1198,8 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_20min_span_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_spacing_s INTEGER")?
 		# v75: whether analyze's working and resting reader read the session as
-		# a run/walk (WorkRest's run_walk: a walk break between two running
-		# stretches), 1 or 0, NULL where the reader did not read it; computed
-		# tier, filled when analyze rescores
+		# a run/walk (WorkRest.run_walk_of), 1 or 0, NULL where the reader did
+		# not read it; computed tier, filled when analyze rescores
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN work_run_walk INTEGER")?
 		# v76: the Strava rating and its preference the metrics row was scored
 		# from (Analyze.e_spe), so a rating arriving later rescores the row

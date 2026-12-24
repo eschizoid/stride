@@ -151,8 +151,10 @@ A run that walks between its running stretches is not detected: its running stre
 segment at its speed over its recorded seconds, the walks between them recoveries, and the first and last resting
 stretch the warm-up and cool-down. The stretches come from the session's working and resting reading (ADR 0003's update
 of the same day): by cadence, 70 strides a minute and over is running, and without cadence by speed, 2 m/s and over. A
-run qualifies when a walk break, a resting stretch of 30 s or more that was mostly walked rather than stood, lies
-between two working stretches, so a steady run with stops at lights is still detected. The detector never found a
-run/walk's intervals: a minute's running is shorter than the pace hold, and depending on the GPS noise it read a 10 x 1
-min run/walk between a walking warm-up and cool-down as no work, one block at the average of the running and the walking
-speed, or two. `metrics_rev` 54 rescores history under it.
+run qualifies when it is a run/walk: walk breaks, resting stretches of 30 s or more that were mostly walked rather than
+stood, lie in two or more of the gaps between its working stretches, or in one gap holding at least a twentieth of the
+seconds from its first working stretch to the end of its last (ADR 0024's update of 2026-12-13). A steady run with stops
+at lights, and a run with one short walk break, are still detected. The detector never found a run/walk's intervals: a
+minute's running is shorter than the pace hold, and depending on the GPS noise it read a 10 x 1 min run/walk between a
+walking warm-up and cool-down as no work, one block at the average of the running and the walking speed, or two.
+`metrics_rev` 54 rescores history under it.

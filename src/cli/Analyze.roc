@@ -1473,10 +1473,11 @@ Analyze :: [].{
 		work_real = |known, v| if (known) Real(v) else Null
 		# ADR 0008: detected interval structure — same lifecycle as the metrics row
 		# (invalidate paths DELETE it; it recomputes here whenever the row recomputes).
-		# A run that walks between its running stretches (WorkRest's run_walk)
-		# reports those stretches as its segments: the running minutes of a
-		# run/walk are shorter than the pace detector's hold, which reads them
-		# with the walks between as one block at their average speed. Otherwise
+		# A run the working and resting reader reads as a run/walk
+		# (WorkRest.run_walk_of) reports its running stretches as its segments:
+		# the running minutes of a run/walk are shorter than the pace detector's
+		# hold, which reads them with the walks between as one block at their
+		# average speed. A run with a single short walk break is detected. Otherwise
 		# power detects when real watts exist; pace only for pace-routed sports
 		# (runs/swims) — a meter-less RIDE must not get run-tuned pace detection of its
 		# terrain speed. Segments are detected before the transaction opens, so its
@@ -2262,5 +2263,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 66
+	metrics_rev = 67
 }

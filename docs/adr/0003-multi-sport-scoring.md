@@ -648,9 +648,11 @@ swim keeps its lengths whatever their length, and its laps as marked. A run read
 smoothed over 11 s, with a watch's 7 m GPS steps bridged as the stored pace numbers bridge them; each stretch is then
 judged on its own mean speed, and one within a GPS step's error of the boundary (7 m over its length) joins the
 neighbour whose speed it is nearer. A walk break read by speed must also average a walker's speed, 0.5 m/s or more and
-under 2 m/s by more than that error. A run is a run/walk when a walk break, a resting stretch of 30 s or more mostly
-walked, lies between two working stretches: half Couch to 5K's shortest walk, and longer than a short stop the GPS
-bridging leaves at a walker's speed. Both lengths are labelled best approximations.
+under 2 m/s by more than that error. A walk break is a resting stretch of 30 s or more mostly walked: half Couch to 5K's
+shortest walk, and longer than a short stop the GPS bridging leaves at a walker's speed. A run is a run/walk when walk
+breaks lie in two or more of the gaps between its working stretches, or in one gap holding at least a twentieth of the
+seconds from its first working stretch to the end of its last, so a run with one short walk break is a run (ADR 0024's
+update of 2026-12-13 gives the sources). The lengths and the twentieth are labelled best approximations.
 
 Sparse recordings are read through. Garmin's Smart recording "records key points where you change direction, pace, or
 heart rate" (Forerunner 230 owner's manual), so the interval between two of its samples is a stretch in which nothing
