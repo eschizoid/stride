@@ -476,6 +476,27 @@ Sports :: [].{
 	run_threshold_how : Str
 	run_threshold_how = "a hard 20 minutes or `stride test <id> 5k` sets the threshold"
 
+	# What sets a threshold from the athlete's own words (ADR 0032), as
+	# setup's step for it says it: one recent best effort told to stride, by
+	# the word `stride test report` takes for the sport (run, ride, row or
+	# swim), or `<sport>` for any of them.
+	tell_effort_how : Str -> Str
+	tell_effort_how = |sport| "Tell stride one recent best effort for each sport you train, so your history is scored from today: run `stride setup` in a terminal, or `stride test report ${sport} <effort>`"
+
+	expect tell_effort_how("<sport>") == "Tell stride one recent best effort for each sport you train, so your history is scored from today: run `stride setup` in a terminal, or `stride test report <sport> <effort>`" and Str.contains(tell_effort_how("ride"), "`stride test report ride <effort>`")
+
+	# The sports a told effort could set a threshold for, by the word
+	# `stride test report` takes (run, ride, row on an erg, swim), that the
+	# activity list holds and that no session of was ever scored against a
+	# threshold a marked test or a hard effort set (ADR 0032: a told effort
+	# never outranks one), one row each as `s`. Setup asks for an effort in
+	# these alone, less the ones told or declined, and the window offers to
+	# tell one in them alone.
+	unmeasured_told_sports_sql : Str
+	unmeasured_told_sports_sql = "SELECT s FROM (SELECT CAST(CASE a.sport_family WHEN 'Run' THEN 'run' WHEN 'Ride' THEN 'ride' WHEN 'Swim' THEN 'swim' WHEN 'Rowing' THEN (CASE WHEN ${on_water_sql("a")} THEN '' ELSE 'row' END) ELSE '' END AS TEXT) AS s, MAX(COALESCE(m.ftp_source_used IN ('test', 'derived'), 0) OR COALESCE(m.pace_source_used IN ('test', 'derived'), 0)) AS measured FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id GROUP BY 1) WHERE measured = 0"
+
+	expect Str.starts_with(unmeasured_told_sports_sql, "SELECT s FROM (SELECT CAST(CASE a.sport_family WHEN 'Run' THEN 'run'") and Str.contains(unmeasured_told_sports_sql, "(a.sport_type = 'Rowing' AND a.trainer IS 0)") and Str.ends_with(unmeasured_told_sports_sql, "WHERE measured = 0")
+
 	# What would score the pace of the swims and runs among `sports` (sport
 	# types): the threshold pace each family's pace is scored against, from
 	# a hard effort or a marked test; "" when none of them is a swim or a run

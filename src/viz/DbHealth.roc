@@ -36,7 +36,17 @@ DbHealth :: [].{
 	no_work_share : WorkShare
 	no_work_share = { known: Bool.False, name: "", early_pct: 0.0, late_pct: 0.0, early_longest_s: 0, late_longest_s: 0, reason: "", next: "" }
 
-	Doctor : { verdict : Str, areas : List(HealthArea), markers : HealthMarkers }
+	# `told` names each threshold row doctor reads from a told effort (its
+	# `thresholds` row's source `self_reported`, ADR 0032) by the row's name
+	# and signal; the row's THRESHOLDS item carries that name as its label.
+	# Empty from a doctor that predates told efforts.
+	Doctor : { verdict : Str, areas : List(HealthArea), markers : HealthMarkers, told : List(ToldRow) }
+
+	ToldRow : { name : Str, signal : Str }
+
+	# the source the engine names a threshold a told effort sets by
+	told_source : Str
+	told_source = "self_reported"
 
 	# the payload's fields every doctor that carries areas answers with
 	DoctorWire : {
@@ -102,6 +112,12 @@ DbHealth :: [].{
 		share_next = Json.parse(out)
 		refused : Try({ error : { message : Str } }, _)
 		refused = Json.parse(out)
+		rows : Try({ data : { thresholds : List({ name : Str, signal : Str, source : Str }) } }, _)
+		rows = Json.parse(out)
+		told = match rows {
+			Ok(r) => List.map(List.keep_if(r.data.thresholds, |t| t.source == told_source), |t| { name: plain(t.name), signal: t.signal })
+			Err(_) => []
+		}
 		match got {
 			Ok(d) => {
 				item = |i| { label: plain(i.label), value: plain(i.value), evidence: plain(i.evidence), next: plain(i.next), reason_code: i.reason_code }
@@ -123,7 +139,7 @@ DbHealth :: [].{
 					}
 					Err(_) => no_work_share
 				}
-				Read({ verdict: plain(d.data.verdict), areas: List.map(d.data.areas, area), markers: { efficiency: { ..m.efficiency, name: plain(m.efficiency.name) }, durability: { known: du.known, drift_pct: du.drift_pct, held: du.held, reason }, zone_check: m.zone_check, work_share: ws } })
+				Read({ verdict: plain(d.data.verdict), areas: List.map(d.data.areas, area), markers: { efficiency: { ..m.efficiency, name: plain(m.efficiency.name) }, durability: { known: du.known, drift_pct: du.drift_pct, held: du.held, reason }, zone_check: m.zone_check, work_share: ws }, told })
 			}
 
 			Err(_) =>
@@ -180,6 +196,22 @@ DbHealth :: [].{
 			and run_why(CommandNotFound) == "stride is not installed where the window looks for it"
 			and run_why(Busy) == "the window is running as many programs as it allows"
 			and !(health_flagged(parse_health("")))
+	}
+
+	# doctor's threshold rows a told effort sets are named by their name and
+	# signal; a row a test or the derivation sets is not, and a doctor that
+	# predates told efforts, or answers without the rows, names none
+	expect {
+		of = |rows| "{\"schema_version\":\"3\",\"data\":{\"areas\":[],\"markers\":{\"durability\":{\"drift_pct\":0,\"held\":false,\"known\":false},\"efficiency\":{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"},\"zone_check\":{\"known\":false,\"z4_start\":0}}${rows},\"verdict\":\"\"}}"
+		told = |h|
+			match h {
+				Read(d) => d.told
+				_ => [{ name: "unread", signal: "" }]
+			}
+		rows = ",\"thresholds\":[{\"name\":\"cycling\",\"signal\":\"power\",\"source\":\"self_reported\",\"told_effort\":\"20 minutes at 230 W\"},{\"name\":\"running\",\"signal\":\"pace\",\"source\":\"derived\",\"told_effort\":\"\"}]"
+		told(parse_health(of(rows))) == [{ name: "cycling", signal: "power" }]
+			and told(parse_health(of(""))) == []
+			and told(parse_health(of(",\"thresholds\":[{\"name\":\"running\",\"signal\":\"pace\",\"source\":\"test\"}]"))) == []
 	}
 
 	# the work share reads with its numbers when doctor measured it, with

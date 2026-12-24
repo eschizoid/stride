@@ -394,7 +394,7 @@ Config :: [].{
 				"Give one heart rate and the four zone bounds follow from it: `stride setup threshold_hr=<bpm>` (your average over an all-out 30 to 60 minute effort) or `stride setup max_hr=<bpm>`."
 			}
 		} else if next == "efforts" {
-			"Tell stride one recent best effort for each sport you train, so your history is scored from today: run `stride setup` in a terminal, or `stride test report <sport> <effort>`. Say none for a sport where you have no such effort."
+			"${Sports.tell_effort_how("<sport>")}. Say none for a sport where you have no such effort."
 		} else if next == "sync" {
 			"Run `stride setup` in a terminal: it runs the first sync to its end, waiting for Strava's read windows."
 		} else {

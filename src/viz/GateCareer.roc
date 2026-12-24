@@ -234,6 +234,18 @@ GateCareer :: [].{
 			}
 		}
 
+	# a told effort's two marks on every trend: it starts setting the
+	# threshold in 2025-06 and a measured one replaces it in 2025-09, both
+	# measured months on the fixture spines
+	told_tests : List(Db.CareerSpine) -> List({ fam : Str, month : Str, kind : Str, signal : Str })
+	told_tests = |spines|
+		List.join(
+			List.map(
+				List.keep_if(spines, |s| s.kind != Career.no_trend),
+				|s| [{ fam: s.fam, month: "2025-06", kind: Db.told_start, signal: s.kind }, { fam: s.fam, month: "2025-09", kind: Db.told_end, signal: s.kind }],
+			),
+		)
+
 	career_models : List({ name : Str, model : Ui.Model })
 	career_models = {
 		pages = |name, m| List.map_with_index(m.career.spines, |s, i| { name: "${name} ${s.fam} ${s.kind}", model: { ..m, career: { ..m.career, spine_idx: i } } })
@@ -293,6 +305,13 @@ GateCareer :: [].{
 							pages("${a.name} one threshold month career at ${GateKit.size_name(sz)}", { ..m, career: { ..m.career, spines: List.map(m.career.spines, |s| sparse_spine(s, OneMonth)) } }),
 						)
 					},
+					# a told effort on every trend (ADR 0032): the month it starts
+					# setting the threshold and the month a measured one replaces it
+					{
+						a = GateKit.first_athlete
+						m = career_model(GateKit.athlete_model(a, sz), a)
+						pages("${a.name} told career at ${GateKit.size_name(sz)}", { ..m, career: { ..m.career, tests: told_tests(m.career.spines) } })
+					},
 					# an empty database: no page at all
 					[{ name: "empty career at ${GateKit.size_name(sz)}", model: { ..GateKit.empty_model(sz), view: 8 } }],
 				]),
@@ -334,6 +353,22 @@ expect {
 	}
 	!(List.is_empty(first)) and List.all(first, named)
 		and List.all(GateCareer.career_models, |e| clear(e.model, GateKit.measure) and clear({ ..e.model, font: GateKit.builtin_font }, GateKit.builtin_measure))
+}
+
+# A told effort is marked on its spine at the month it starts and the month
+# a measured threshold replaces it, a dot each in the highlight named
+# "told" and "replaces told", on its own or on the best's label; a career
+# with no told effort names neither.
+expect {
+	told = List.keep_if(GateCareer.career_models, |e| Str.contains(e.name, " told career at "))
+	others = List.drop_if(GateCareer.career_models, |e| Str.contains(e.name, " told career at "))
+	keys = |e| List.map(Career.owned(e.model, GateKit.measure), |o| o.key)
+	names = |e, w| List.any(keys(e), |k| k == "'${w}'" or Str.ends_with(k, ", ${w}'") or Str.contains(k, ", ${w},"))
+	dots = |e| List.map(Career.marks(e.model, GateKit.measure), |mk| mk.key)
+	!(List.is_empty(told))
+		and List.any(told, |e| names(e, Db.told_start)) and List.any(told, |e| names(e, Db.told_end))
+		and List.any(told, |e| List.contains(dots(e), "the told dot")) and List.any(told, |e| List.contains(dots(e), "the replaces told dot"))
+		and List.all(others, |e| !(List.any(keys(e), |k| Str.contains(k, "told"))))
 }
 
 # no career page, flat and one-month pages among them, labels two quarter

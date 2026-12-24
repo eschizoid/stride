@@ -32,6 +32,9 @@ StateCurve :: [].{
 		keys : Db.CurveKeys,
 		# the power families whose only watts are Strava's estimate
 		est_power : List(Str),
+		# the sports a told effort could still set a threshold for, by the word
+		# `stride test report` takes (Db.load_told_owed!, setup's rule)
+		owed : List(Str),
 		# the sessions of the pace curve's sport that hold a recording and no
 		# best on its ladder (Db.load_unbested!), 0 for any other curve
 		unbested : I64,

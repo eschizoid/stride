@@ -168,6 +168,19 @@ DbCurve :: [].{
 			Ok(rows) => List.keep_oks(rows, |r| r.str("k"))
 		}
 
+	# The sports a told effort could still set a threshold for, by the word
+	# `stride test report` takes: setup's own rule (core
+	# Sports.unmeasured_told_sports_sql), those the activity list holds that
+	# no measured threshold ever scored, less those the athlete told stride
+	# or declined (the told_efforts rows). An engine older than told efforts
+	# answers with an error, read as none.
+	load_told_owed! : Sqlite.Database => List(Str)
+	load_told_owed! = |db|
+		match db.query!("SELECT CAST(s AS TEXT) AS s FROM (${Sports.unmeasured_told_sports_sql}) WHERE s <> '' AND s NOT IN (SELECT sport FROM told_efforts)", []) {
+			Err(_) => []
+			Ok(rows) => List.keep_oks(rows, |r| r.str("s"))
+		}
+
 	# the family the athlete trained most in the last 90 days, by moving
 	# time, among every activity; '' when there is none
 	load_top_family! : Sqlite.Database, Str => Str
@@ -310,7 +323,15 @@ DbCurve :: [].{
 	# `other_place` is the engine's count of runs across the treadmill split
 	# that hold a pace best in the window (`other_place_sessions`), 0 from a
 	# power curve and from a `stride` that predates the field.
-	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, next : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str, other_place : I64 }
+	# `told` is the engine naming the threshold as one a told effort sets
+	# (its source `self_reported`, ADR 0032), never true from a `stride` that
+	# predates told efforts; `told_words` are doctor's words for where that
+	# threshold comes from, split where they join (Curve.told_words_of),
+	# empty until doctor answers.
+	# `tell` is whether a told effort could still set the curve's threshold,
+	# setup's rule for asking for one (StateCurve's `owed`), filled where the
+	# view reads it, false from the engine's answer alone.
+	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, next : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str, other_place : I64, told : Bool, told_words : List(Str), tell : Bool }
 
 	parse_fit : Str, Bool -> FitRead
 	parse_fit = |out, pace| {
@@ -343,6 +364,9 @@ DbCurve :: [].{
 			# curve and from a `stride` that predates the field
 			span_note: DbKit.json_string(out, "bests_span_note"),
 			other_place: if (num("other_place_sessions") > 0.0) (F32.round_to_i64_try(num("other_place_sessions")) ?? 0) else 0,
+			told: DbKit.json_string(out, if (pace) "threshold_source" else "ftp_source") == "self_reported",
+			told_words: [],
+			tell: Bool.False,
 		}
 	}
 

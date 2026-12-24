@@ -84,8 +84,9 @@ Curve :: [].{
 	series : Story, Chart.Role -> List(Chart.Series)
 	series = |s, role| {
 		p = s.plot
+		told = (s.thr.map_ok(|t| t.told)) ?? Bool.False
 		thr = match s.thr {
-			Ok(t) => [Level({ y: t.y, x0: p.x, x1: p.x + p.w, role: thr_role })]
+			Ok(t) => [thr_level(t.y, p.x, p.x + p.w, told)]
 			Err(_) => []
 		}
 		keys = List.keep_oks(
@@ -94,7 +95,7 @@ Curve :: [].{
 				match e.kind {
 					Now => Ok(Key({ x: e.x, y: (key_box(e)).y, role, beside: Bool.False }))
 					Before => Ok(Key({ x: e.x, y: (key_box(e)).y, role: Compare, beside: Bool.False }))
-					Thr => Ok(Level({ y: e.y + legend_size / 2.0, x0: e.x, x1: (key_box(e)).x + (key_box(e)).w, role: thr_role }))
+					Thr => Ok(thr_level(e.y + legend_size / 2.0, e.x, (key_box(e)).x + (key_box(e)).w, told))
 					Note => Err(NoSample)
 				},
 		)
@@ -112,6 +113,13 @@ Curve :: [].{
 			keys,
 		])
 	}
+
+	# The threshold's level from x0 to x1 at y, on the chart and as its key's
+	# sample: the dashed level a measured threshold is drawn as, or, for one
+	# a told effort sets, the faded dash every view draws a value not
+	# measured as (Chart's Carried), so the told number reads as an estimate.
+	thr_level : F32, F32, F32, Bool -> Chart.Series
+	thr_level = |y, x0, x1, told| if (told) Carried({ pts: [{ x: x0, y }, { x: x1, y }], role: thr_role }) else Level({ y, x0, x1, role: thr_role })
 
 	# the threshold's dashed level, in the colour of form
 	thr_role : Chart.Role
@@ -450,8 +458,9 @@ Curve :: [].{
 	# ── the threshold and critical power ───────────────────────────────────
 	# The threshold the chart draws, in the curve's own units, and its name
 	# in the key: none when the engine's answer could not be read, names no
-	# threshold, or the sport's speed never scores.
-	threshold : Str, [Metric, Imperial], Db.CurveInfo -> Try({ v : I64, label : Str }, [NoThreshold])
+	# threshold, or the sport's speed never scores. One a told effort sets is
+	# named "told" (ADR 0032).
+	threshold : Str, [Metric, Imperial], Db.CurveInfo -> Try({ v : I64, label : Str, told : Bool }, [NoThreshold])
 	threshold = |curve, units, info| {
 		pace = is_pace(curve)
 		v = F32.round_to_i64_try(if (pace) (info.thr * 1000.0) else info.thr) ?? 0
@@ -460,9 +469,78 @@ Curve :: [].{
 				Pace(sp) => Sports.speed_scores(Sports.population_family(sp))
 				Power(_) => Bool.True
 			}
-		if (info.thr_known and info.fit.ok and scores and v > 0) Ok({ v, label: "${if (pace) "threshold" else "FTP"} ${v_text(curve, units, v)}" })
+		if (info.thr_known and info.fit.ok and scores and v > 0) Ok({ v, label: "${if (info.told) "told " else ""}${if (pace) "threshold" else "FTP"} ${v_text(curve, units, v)}", told: info.told })
 		else Err(NoThreshold)
 	}
+
+	# How to tell stride one recent effort for a sport, in setup's words
+	# (Sports.tell_effort_how), its commands unmarked as the health tab draws
+	# the engine's: a command is drawn whole, and the longest outruns the
+	# narrowest card, where prose wraps.
+	tell_words : Str -> Str
+	tell_words = |sport| Str.replace_each(Sports.tell_effort_how(sport), "`", "")
+
+	# The word `stride test report` takes for the sport whose threshold a
+	# curve draws, "" where no told effort sets one (ADR 0032): a ride's
+	# power, an erg's power or pace, a road run's pace and a pool swim's
+	# pace, never a treadmill run, a trail run, open water or the rows on
+	# the water.
+	told_sport : Str -> Str
+	told_sport = |curve| {
+		at = Bus.curve_setting(curve)
+		own = |sp| List.contains(Sports.own_pace_types, sp)
+		match Bus.curve_key(curve) {
+			Power(fam) =>
+				if (fam == Sports.on_water_population or at == "water") ""
+				else if (Sports.population_family(fam) == "Ride") "ride"
+				else if (Sports.population_family(fam) == "Rowing") "row"
+				else ""
+			Pace(sp) => {
+				head = Sports.family_head(sp)
+				if (head == "Rowing") "row"
+				else if (head == "Run" and !(own(sp)) and at != "treadmill") "run"
+				else if (head == "Swim" and !(own(sp)) and at != "open water") "swim"
+				else ""
+			}
+		}
+	}
+
+	# The name and signal of doctor's threshold row for a curve's told
+	# sport, named as doctor names its rows (Sports.setting_name at the
+	# sport's default setting): an erg's pace curve reads the erg's FTP, so
+	# its row is the power one.
+	told_row : Str -> Db.ToldRow
+	told_row = |curve| {
+		sport = told_sport(curve)
+		if (sport == "ride") { name: Sports.setting_name("Ride", ""), signal: "power" }
+		else if (sport == "row") { name: Sports.setting_name("Rowing", ""), signal: "power" }
+		else if (sport == "run") { name: Sports.setting_name("Run", ""), signal: "pace" }
+		else if (sport == "swim") { name: Sports.setting_name("Swim", ""), signal: "pace" }
+		else { name: "", signal: "" }
+	}
+
+	# Doctor's words for where a told threshold on the curve comes from: the
+	# evidence of its THRESHOLDS item, the effort, its day and the relation,
+	# then what replaces it, split where doctor joins them. The item is the
+	# row doctor names as told for the curve's sport, told apart from a
+	# second row of the same name by its value's word, FTP for power and
+	# pace for a pace. None until doctor answers, and none when doctor names
+	# no told row for the sport.
+	told_words_of : Str, Db.HealthRead -> List(Str)
+	told_words_of = |curve, health|
+		match health {
+			Read(d) => {
+				want = told_row(curve)
+				word = if (want.signal == "power") "FTP " else "pace "
+				told = want.name != "" and List.contains(d.told, want)
+				items = List.join(List.map(List.keep_if(d.areas, |a| a.area == "THRESHOLDS"), |a| a.items))
+				match List.first(List.keep_if(items, |i| i.label == want.name and Str.starts_with(i.value, word) and Str.is_empty(i.reason_code))) {
+					Ok(i) if told => List.keep_if(List.map(Str.split_on(i.evidence, "; "), Str.trim), |t| t != "")
+					_ => []
+				}
+			}
+			_ => []
+		}
 
 	# The note under the table (BestsNote): the top line's verdict on the
 	# threshold as a status (top_line, by the same rule), then why and what
@@ -476,7 +554,13 @@ Curve :: [].{
 	# critical pace, so its note asks for none. A best covering more moving
 	# time than its rung, read between a sparse recording's samples or
 	# inside a swim's longer lap, is named in the engine's own sentence as
-	# the data note (span_note).
+	# the data note (span_note). A threshold a told effort sets says so in
+	# its status, and doctor's words for the effort it comes from are its
+	# bullets (told_words_of). A curve with no threshold, in a sport a told
+	# effort could still set one for by setup's rule (`tell`: no measured
+	# threshold ever, nothing told or declined), keeps its first bullet and
+	# says how to tell stride one recent effort in setup's own words
+	# (Sports.tell_effort_how).
 	note_of : Str, [Metric, Imperial], I64, Db.CurveInfo, List(Best) -> BestsNote.Note
 	note_of = |curve, units, days, info, bs| {
 		fits = fit_bests(bs)
@@ -492,19 +576,23 @@ Curve :: [].{
 				Pace(sp) => if (Sports.speed_scores(Sports.population_family(sp))) "" else Sports.plain_name(sp)
 				Power(_) => ""
 			}
+		tell = if (info.tell and told_sport(curve) != "") [tell_words(told_sport(curve))] else []
+		then_tell = |bullets| if (List.is_empty(tell)) bullets else List.concat(List.take_first(bullets, 1), tell)
 		head =
 			if !(info.thr_known) or !(info.fit.ok) {
 				{ status: "Your ${thr_name} could not be read from stride", tone: Attention, bullets: ["press R to try again, or update stride"] }
 			} else if unscored_speed != "" {
 				{ status: "No threshold pace for ${unscored_speed}", tone: Unused, bullets: ["its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort"] }
 			} else if thr_v <= 0 and info.why != "" {
-				{ status: "No ${thr_name} yet", tone: Attention, bullets: List.keep_if([info.why, info.next], |t| t != "") }
+				{ status: "No ${thr_name} yet", tone: Attention, bullets: then_tell(List.keep_if([info.why, info.next], |t| t != "")) }
 			} else if thr_v <= 0 and swim {
-				{ status: "No ${thr_name} yet", tone: Attention, bullets: [Sports.css_how] }
+				{ status: "No ${thr_name} yet", tone: Attention, bullets: then_tell([Sports.css_how]) }
 			} else if thr_v <= 0 {
 				test_way = if (pace and verb == "run") ", or run 5 km as fast as you can and mark it as a test" else " to set one"
 				how_first = if (pace) "without stopping" else "hard"
-				{ status: "No ${thr_name} yet", tone: Attention, bullets: ["${verb} 20 minutes ${how_first} twice within 60 days${test_way}"] }
+				{ status: "No ${thr_name} yet", tone: Attention, bullets: then_tell(["${verb} 20 minutes ${how_first} twice within 60 days${test_way}"]) }
+			} else if info.told {
+				{ status: "told ${thr_name} ${shown}", tone: Set, bullets: info.told_words }
 			} else if due {
 				why =
 					if (info.fit.points < 2.0) "too few hard 5 to 20-minute efforts in the ${now_name(days)} to check your ${thr_name}"
@@ -646,7 +734,7 @@ Curve :: [].{
 		now : List(Chart.Pt),
 		before : List(Chart.Pt),
 		points : List(Point),
-		thr : Try({ y : F32, label : Str }, [NoThreshold]),
+		thr : Try({ y : F32, label : Str, told : Bool }, [NoThreshold]),
 		cols : Cols,
 		head_y : F32,
 		rows : List(TRow),
@@ -753,7 +841,7 @@ Curve :: [].{
 	# row at y: this window, the window before, the threshold. The note an
 	# empty window before leaves wraps to the card, whole, and stands on rows
 	# of its own.
-	key_of : Scene.Measure, Str, I64, List(Best), Try({ v : I64, label : Str }, [NoThreshold]), F32, F32, F32 -> List(Legend)
+	key_of : Scene.Measure, Str, I64, List(Best), Try({ v : I64, label : Str, told : Bool }, [NoThreshold]), F32, F32, F32 -> List(Legend)
 	key_of = |measure, curve, days, bs, thr, x0, x1, y| {
 		note_all = wrap_to(measure, "${prev_name(days)}: ${no_sessions(curve)}", legend_size, Prose, x1 - x0)
 		key_note = List.map(note_all, |l| { kind: Note, label: l })
@@ -807,6 +895,7 @@ Curve :: [].{
 		days = model.curve.shown.days
 		win = model.win
 		bs = model_bests(model)
+		info = { ..model.curve.info, told_words: told_words_of(curve, model.health.read), tell: List.contains(model.curve.owed, told_sport(curve)) }
 		left = Theme.edge_l
 		right = Theme.right_edge(win.w)
 		content = right - left
@@ -825,14 +914,14 @@ Curve :: [].{
 		chg_w = widest(List.append(List.map(rows0, |r| r.change.text), "change"))
 		need = 2.0 * inset + name_w + now_w + prev_w + chg_w + 3.0 * col_gap
 		side_w0 = F32.max(need, F32.min(side_most, content * side_share))
-		said = note_of(curve, units, days, model.curve.info, bs)
+		said = note_of(curve, units, days, info, bs)
 		# the note's and the curve line's words, measured once for every width
 		# the card is weighed at
 		note_ws = BestsNote.measured(measure, said)
-		advice = { ws: List.map(List.keep_if(Str.split_on(split_advice(curve, units, days, bs, model.curve.info), " "), |t| t != ""), |t| { text: t, face: Prose, w: measure(t, note_size, Prose) }), gap: BestsNote.space_w(measure, note_size) }
+		advice = { ws: List.map(List.keep_if(Str.split_on(split_advice(curve, units, days, bs, info), " "), |t| t != ""), |t| { text: t, face: Prose, w: measure(t, note_size, Prose) }), gap: BestsNote.space_w(measure, note_size) }
 		# the key across either chart card, whose rows the chart's least height
 		# holds over its plot (chart_need)
-		thr = threshold(curve, units, model.curve.info)
+		thr = threshold(curve, units, info)
 		pair_w = content - side_w0 - cards_gap
 		key0 = key_of(measure, curve, days, bs, thr, left + inset, left + pair_w - inset, top + 14.0)
 		# side by side wherever the chart keeps its least width beside the card
@@ -951,7 +1040,7 @@ Curve :: [].{
 			now,
 			before,
 			points,
-			thr: thr.map_ok(|t| { y: y_of(t.v), label: t.label }),
+			thr: thr.map_ok(|t| { y: y_of(t.v), label: t.label, told: t.told }),
 			cols,
 			head_y,
 			rows,
@@ -1057,7 +1146,7 @@ Curve :: [].{
 	# value the axis has no span and names nothing.
 	Axis : [Watts({ scale : Chart.Scale, step : F32 }), Pace({ scale : Chart.Scale, dist : F32, unit : Str }), NoAxis]
 
-	y_axis : Str, [Metric, Imperial], List(Best), Try({ v : I64, label : Str }, [NoThreshold]), F32 -> Axis
+	y_axis : Str, [Metric, Imperial], List(Best), Try({ v : I64, label : Str, told : Bool }, [NoThreshold]), F32 -> Axis
 	y_axis = |curve, units, bs, thr, h| {
 		vals = List.join([
 			List.map(bs, |b| b.now),
@@ -1391,6 +1480,8 @@ Curve :: [].{
 			test_way = if (pace and verb == "run") ", or run 5 km as fast as you can and mark it as a test" else " to set one"
 			how_first = if (pace) "without stopping" else "hard"
 			{ text: "No ${thr_name} yet - ${verb} 20 minutes ${how_first} twice within 60 days${test_way}", due: Bool.True }
+		} else if info.told {
+			{ text: Str.join_with(List.prepend(info.told_words, "Told ${thr_name} ${shown}"), " - "), due: Bool.False }
 		} else if due {
 			why =
 				if (info.fit.points < 2.0) "too few hard 5 to 20-minute efforts in the ${now_name(days)} to check your ${thr_name}"
@@ -1858,12 +1949,28 @@ expect {
 # value; none for a threshold of 0, an unread answer, or a walk
 expect {
 	fit = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
-	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
-	Curve.threshold("Ride", Metric, info) == Ok({ v: 235, label: "FTP 235 W" })
-		and Curve.threshold("pace:Run", Metric, { ..info, thr: 4.0 }) == Ok({ v: 4000, label: "threshold 4:10 ${Curve.col_unit("pace:Run", Metric)}" })
+	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }
+	Curve.threshold("Ride", Metric, info) == Ok({ v: 235, label: "FTP 235 W", told: Bool.False })
+		and Curve.threshold("pace:Run", Metric, { ..info, thr: 4.0 }) == Ok({ v: 4000, label: "threshold 4:10 ${Curve.col_unit("pace:Run", Metric)}", told: Bool.False })
 		and Curve.threshold("Ride", Metric, { ..info, thr: 0.0 }) == Err(NoThreshold)
 		and Curve.threshold("Ride", Metric, { ..info, thr_known: Bool.False }) == Err(NoThreshold)
 		and Curve.threshold("pace:Walk", Metric, { ..info, thr: 1.4 }) == Err(NoThreshold)
+}
+
+# a threshold a told effort sets is named "told" in the key, and the note
+# says so in its status with doctor's words for the effort as its bullets,
+# ahead of a test it would otherwise call due; the same threshold measured
+# reads as it always has
+expect {
+	fit = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
+	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.True, told_words: ["from what you told stride: 20 minutes at 247 W on 2026-11-20, through 0.95 of a 20-minute average power", "the first hard session or test replaces it"], tell: Bool.False }
+	weak = { ..fit, r2: 0.5 }
+	Curve.threshold("Ride", Metric, info) == Ok({ v: 235, label: "told FTP 235 W", told: Bool.True })
+		and Curve.note_of("Ride", Metric, 90, info, ride_bests) == { status: "Told FTP 235 W", tone: Set, bullets: ["From what you told stride: 20 minutes at 247 W on 2026-11-20, through 0.95 of a 20-minute average power.", "The first hard session or test replaces it."], data: "" }
+		and (Curve.note_of("Ride", Metric, 90, { ..info, fit: weak }, ride_bests)).status == "Told FTP 235 W"
+		and (Curve.note_of("Ride", Metric, 90, { ..info, told_words: [], tell: Bool.False }, ride_bests)).bullets == ["Critical power 252 W, from your 5, 10 and 20-minute bests."]
+		and Curve.threshold("Ride", Metric, { ..info, told: Bool.False }) == Ok({ v: 235, label: "FTP 235 W", told: Bool.False })
+		and (Curve.note_of("Ride", Metric, 90, { ..info, told: Bool.False, told_words: [], tell: Bool.False }, ride_bests)).status == "FTP 235 W, no test due"
 }
 
 # the note under the table: the threshold's verdict as its status, then
@@ -1872,7 +1979,7 @@ expect {
 expect {
 	good = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: good, test: none, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
+	info = { fit: good, test: none, thr: 235.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }
 	Curve.note_of("Ride", Metric, 90, info, ride_bests) == { status: "FTP 235 W, no test due", tone: Set, bullets: ["Critical power 252 W, from your 5, 10 and 20-minute bests."], data: "" }
 		and Curve.note_of("Ride", Metric, 90, { ..info, thr: 0.0, fit: { ..good, cp: 0.0, ok: Bool.True, r2: 0.0, w_prime: 0.0, points: 0.0 } }, []) == { status: "No FTP yet", tone: Attention, bullets: ["Ride 20 minutes hard twice within 60 days to set one."], data: "" }
 }
@@ -1881,9 +1988,9 @@ expect {
 # what would set one, beside what sets her FTP
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	easy = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.True, span_note: "", other_place: 0 }
+	easy = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.True, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }
 	(Curve.note_of("Ride", Metric, 90, easy, ride_bests)).bullets == ["Ride 20 minutes hard twice within 60 days to set one.", "No critical power yet: too few of your 5, 10 and 20-minute bests of the last 90 days were all-out efforts. A 3-minute and a 12-minute all-out effort in one ride would set it."]
-		and (Curve.note_of("Ride", Metric, 90, { ..easy, easy_only: Bool.False, span_note: "", other_place: 0 }, ride_bests)).bullets == ["Ride 20 minutes hard twice within 60 days to set one."]
+		and (Curve.note_of("Ride", Metric, 90, { ..easy, easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }, ride_bests)).bullets == ["Ride 20 minutes hard twice within 60 days to set one."]
 }
 
 # a pace curve whose bests were read between a sparse recording's samples
@@ -1893,7 +2000,7 @@ expect {
 	read = Db.parse_fit("{\"schema_version\":3,\"data\":{\"cs\":0,\"d_prime\":0,\"fit_r2\":0,\"fit_points\":3,\"test_value\":0,\"threshold_speed\":0,\"fit_status\":\"no_hard_effort\",\"bests_span_note\":\"${note}\"}}", Bool.True)
 	read.span_note == note
 		and (Curve.note_of("pace:Run", Metric, 90, read, [])).data == note
-		and (Curve.note_of("pace:Run", Metric, 90, { ..read, span_note: "", other_place: 0 }, [])).data == ""
+		and (Curve.note_of("pace:Run", Metric, 90, { ..read, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }, [])).data == ""
 }
 
 # a swimming curve whose bests lie inside longer laps says how long each
@@ -1926,7 +2033,7 @@ expect Curve.labelled_secs(List.map(ride_bests, |b| if (b.secs > 30) { ..b, now:
 # axis.
 expect {
 	plot = { x: 0.0, y: 100.0, w: 500.0, h: 300.0 }
-	w = Curve.y_axis("Ride", Metric, ride_bests, Ok({ v: 200, label: "" }), 300.0)
+	w = Curve.y_axis("Ride", Metric, ride_bests, Ok({ v: 200, label: "", told: Bool.False }), 300.0)
 	ts = Curve.ticks_of(w, plot)
 	p = Curve.y_axis("pace:Run", Metric, [{ secs: 300, now: 4000, prev: 3500 }], Err(NoThreshold), 300.0)
 	low = Curve.y_in(w, plot, 200)
@@ -1980,7 +2087,7 @@ expect Curve.fit_bests(List.map(ride_bests, |b| if (b.secs == 600) { ..b, now: 0
 expect {
 	weak = { cp: 252.9, w_prime: 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: weak, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
+	info = { fit: weak, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }
 	all3 = [300, 600, 1200]
 	due = Curve.top_line("Ride", Metric, 90, info, all3)
 	due == { text: "Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP (now 241 W)", due: Bool.True }
@@ -2037,15 +2144,15 @@ expect {
 	good = { cp: 250.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
 	all3 = [300, 600, 1200]
-	low = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 217.0, kind: "ftp20", date: "2026-11-14" }, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }, all3)
-	high = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 246.5, kind: "cp3-12", date: "2026-10-27" }, thr: 246.5, thr_known: Bool.True, from_test: Bool.True, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }, all3)
-	usable = Curve.top_line("Ride", Metric, 90, { fit: good, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }, all3)
+	low = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 217.0, kind: "ftp20", date: "2026-11-14" }, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }, all3)
+	high = Curve.top_line("Ride", Metric, 90, { fit: weak, test: { value: 246.5, kind: "cp3-12", date: "2026-10-27" }, thr: 246.5, thr_known: Bool.True, from_test: Bool.True, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }, all3)
+	usable = Curve.top_line("Ride", Metric, 90, { fit: good, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }, all3)
 	low == { text: "FTP 241 W - from your best 20 minutes of the last 60 days, higher than your test on 11-14", due: Bool.False }
 		and !(Str.contains(low.text, "set by your test"))
 		and high == { text: "FTP 247 W - set by your test on 10-27", due: Bool.False }
 		and usable == { text: "FTP 241 W - no test due", due: Bool.False }
 		and !(Str.contains(usable.text, "flat out"))
-		and (Curve.top_line("pace:Run", Metric, 90, { fit: weak, test: { value: 3.2, kind: "5k", date: "2026-11-02" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }, all3)).text == "threshold pace ${Curve.v_text("pace:Run", Metric, 3500)} - from your best 20 minutes of the last 60 days, faster than your test on 11-02"
+		and (Curve.top_line("pace:Run", Metric, 90, { fit: weak, test: { value: 3.2, kind: "5k", date: "2026-11-02" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }, all3)).text == "threshold pace ${Curve.v_text("pace:Run", Metric, 3500)} - from your best 20 minutes of the last 60 days, faster than your test on 11-02"
 }
 
 # a curve with no threshold says how to get one, in the sport's own verb,
@@ -2053,7 +2160,7 @@ expect {
 # 200 m its critical swim speed is read from
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }
 	Curve.top_line("Ride", Metric, 90, info, []) == { text: "No FTP yet - ride 20 minutes hard twice within 60 days to set one", due: Bool.True }
 		and (Curve.top_line("Rowing", Metric, 90, info, [])).text == "No FTP yet - row 20 minutes hard twice within 60 days to set one"
 		and (Curve.top_line("RowingOnWater", Metric, 90, info, [])).text == "No FTP yet - row 20 minutes hard twice within 60 days to set one"
@@ -2067,7 +2174,7 @@ expect {
 # engine answered, and asks for no test
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }
 	Curve.top_line("pace:Walk", Metric, 90, info, []) == { text: "No threshold pace for walking - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", due: Bool.False }
 		and (Curve.top_line("pace:Hike", Imperial, 90, { ..info, thr: 1.4 }, [])).text == "No threshold pace for hiking - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort"
 }
@@ -2075,7 +2182,7 @@ expect {
 # a pace curve's due line asks for the effort without stopping and reads
 # the threshold as a pace in the sport's unit
 expect {
-	info = { fit: { cp: 3.4, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0 }
+	info = { fit: { cp: 3.4, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }
 	(Curve.top_line("pace:Run", Metric, 60, info, [300, 600, 1200])).text == "Test due: your 5, 10 and 20-minute bests of the last 60 days were not flat out - run 20 minutes as hard as you can without stopping to update your threshold pace (now ${Curve.v_text("pace:Run", Metric, 3500)})" and Curve.pace_secs(3500, 1000.0) == 286
 }
 
@@ -2221,17 +2328,17 @@ expect {
 	keys = { power: ["Ride"], pace: ["pace:Run"], settings: [{ key: "pace:Run", settings: ["outdoor", "treadmill"], latest: "treadmill" }, { key: "Ride", settings: ["indoor"], latest: "indoor" }] }
 	r = Curve.row_beside(1400.0, keys, "pace:Run@treadmill", 30, 340.0)
 	ride = Curve.row_beside(1400.0, keys, "Ride", 30, 340.0)
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 2.5, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 8 }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 2.5, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 8, told: Bool.False, told_words: [], tell: Bool.False }
 	empty = [{ secs: 300, now: 0, prev: 2400 }, { secs: 1200, now: 0, prev: 2300 }]
 	r.toggle_keys == ["pace:Run@outdoor", "pace:Run@treadmill"]
 		and List.map(r.toggle.segs, |s| s.label) == ["outdoor", "treadmill"] and List.map(r.toggle.segs, |s| s.on) == [Bool.False, Bool.True]
 		and r.sport_keys == ["Ride", "pace:Run"] and List.map(r.sports.segs, |s| s.on) == [Bool.False, Bool.True]
 		and List.is_empty(ride.toggle_keys) and List.is_empty(ride.toggle.segs)
 		and Curve.title_text("pace:Run@treadmill") == "your best running pace on a treadmill" and Curve.title_text("Ride") == "your best cycling power"
-		and (Curve.threshold("pace:Run@treadmill", Metric, info)) == Ok({ v: 2500, label: "threshold 6:40 ${Curve.col_unit("pace:Run", Metric)}" })
+		and (Curve.threshold("pace:Run@treadmill", Metric, info)) == Ok({ v: 2500, label: "threshold 6:40 ${Curve.col_unit("pace:Run", Metric)}", told: Bool.False })
 		and Curve.split_advice("pace:Run@outdoor", Metric, 28, empty, info) == "Your 8 runs of the last 28 days were on a treadmill, so this curve outdoors has none - treadmill on the toggle draws them."
 		and Curve.split_advice("pace:Swim@pool", Metric, 28, empty, { ..info, other_place: 1 }) == "Your 1 swim of the last 28 days was in open water, so this curve in a pool has none - open water on the toggle draws them."
-		and Curve.split_advice("pace:Run@outdoor", Metric, 28, empty, { ..info, other_place: 0 }) == Curve.advice_text("pace:Run", Metric, empty, info.bests)
+		and Curve.split_advice("pace:Run@outdoor", Metric, 28, empty, { ..info, other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }) == Curve.advice_text("pace:Run", Metric, empty, info.bests)
 }
 # speed reads as pace in the sport's own unit, the foot sports in the
 # athlete's units; power reads in watts
@@ -2304,7 +2411,7 @@ expect (Db.parse_fit("{\"data\":{\"bests_reading\":\"hard_before_only\",\"ftp_w\
 # in a run; walks and hikes are named alike on their chips.
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
-	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "easy_untold", easy_only: Bool.True, span_note: "", other_place: 0 }
+	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "easy_untold", easy_only: Bool.True, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False }
 	bs = [{ secs: 300, now: 1557, prev: 1524 }, { secs: 600, now: 1549, prev: 1520 }, { secs: 1200, now: 1541, prev: 1515 }]
 	said = |n| { text: Str.join_with(List.concat([n.status], n.bullets), " ") }
 	walk = said(Curve.note_of("pace:Walk", Metric, 90, info, bs))

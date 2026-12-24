@@ -618,7 +618,7 @@ Health :: [].{
 
 # an area doctor's answer lacks is not reported, never sound
 expect {
-	d = { verdict: "", areas: [], markers: { efficiency: { known: Bool.False, name: "", lens: "", delta_pct: 0.0 }, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.False, z4_start: 0 }, work_share: Db.no_work_share } }
+	d = { verdict: "", areas: [], markers: { efficiency: { known: Bool.False, name: "", lens: "", delta_pct: 0.0 }, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.False, z4_start: 0 }, work_share: Db.no_work_share }, told: [] }
 	a = Health.area_of(d, "SYNC")
 	a.verdict == "not reported" and Health.verdict_word(a.verdict) == "not reported" and Health.verdict_c(a.verdict) == Theme.ink_faint
 }
@@ -628,7 +628,7 @@ expect {
 # gave none, never an empty line
 expect {
 	eff = { known: Bool.True, name: "running", lens: "speed", delta_pct: 2.0 }
-	base = { verdict: "", areas: [], markers: { efficiency: eff, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.True, z4_start: 150 }, work_share: Db.no_work_share } }
+	base = { verdict: "", areas: [], markers: { efficiency: eff, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.True, z4_start: 150 }, work_share: Db.no_work_share }, told: [] }
 	sub = |d| ((List.get(Health.markers(d), 1)) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }).sub
 	item = { label: "durability", value: "", evidence: "no steady session held its output", next: "", reason_code: "" }
 	sub(base) == "doctor gave no reason"

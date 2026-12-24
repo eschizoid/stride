@@ -140,12 +140,14 @@ Setup :: [].{
 	# neither a told effort nor a declination for, nor a session scored
 	# against a threshold it measured (a test or a hard effort, which a told
 	# effort never outranks, ADR 0032), in Told.sports order: road or any
-	# runs, rides, rows on an erg and swims. Only these are asked.
+	# runs, rides, rows on an erg and swims. Only these are asked. The rule
+	# is core's (Sports.unmeasured_told_sports_sql), so the window offers to
+	# tell an effort in exactly these sports.
 	efforts_owed! : Str => Try(List(Str), _)
 	efforts_owed! = |path| {
 		held = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT s FROM (SELECT CAST(CASE a.sport_family WHEN 'Run' THEN 'run' WHEN 'Ride' THEN 'ride' WHEN 'Swim' THEN 'swim' WHEN 'Rowing' THEN (CASE WHEN ${Sports.on_water_sql("a")} THEN '' ELSE 'row' END) ELSE '' END AS TEXT) AS s, MAX(COALESCE(m.ftp_source_used IN ('test', 'derived'), 0) OR COALESCE(m.pace_source_used IN ('test', 'derived'), 0)) AS measured FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id GROUP BY 1) WHERE measured = 0",
+			query: "SELECT CAST(s AS TEXT) AS s FROM (${Sports.unmeasured_told_sports_sql})",
 			bindings: [],
 			rows: Sql.str("s"),
 		})?
