@@ -204,7 +204,7 @@ DbMap :: [].{
 	route_session = |id, r| {
 		id,
 		start: r.i64("t") ?? 0,
-		name: DbKit.cap_name(DbKit.drawn(r.str("nm") ?? "")),
+		name: DbKit.cap_name(DbKit.named(r.str("nm") ?? "", r.str("sp") ?? "")),
 		day: r.str("dy") ?? "",
 		sport: r.str("sp") ?? "",
 		dist_m: r.f64("dm") ?? 0.0,
