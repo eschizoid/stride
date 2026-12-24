@@ -178,6 +178,43 @@ E2eAgent :: [].{
 		Ok({})
 	}
 
+	## The coach's notice: a command run with the coach panel's variables and
+	## a marker holding another mark carries the notice in its envelope, beside
+	## `data` or `error`, and on stderr, and again within its time; once its
+	## time is over the next command writes the mark to the marker and carries
+	## none. A marker that holds the mark, or a command run without the
+	## variables, changes nothing. The marker and its pending file live in a
+	## scratch folder, never the fixture's coach folder.
+	b_coach_notice! : Ctx => Try({}, _)
+	b_coach_notice! = |ctx| {
+		dir = Str.trim(sh!("mktemp -d"))
+		skill = "${dir}/skills/stride/SKILL.md"
+		marker = "${dir}/.started-claude"
+		_ = sh!("mkdir -p '${dir}/skills/stride' && : > '${skill}' && printf old > '${marker}'")
+		vars = "STRIDE_COACH_SKILL='${skill}' STRIDE_COACH_MARK=new STRIDE_COACH_MARKER='${marker}'"
+		notice = "Stride was updated, and its coaching instructions changed since this conversation last read them: read ${skill} again, and the files it links, before you answer."
+		run = |cmd| "HOME='${ctx.home}' ${vars} '${ctx.bin}' ${cmd}"
+		first = sh!("${run("doctor --json")} 2>/dev/null | jq -r '(.notice // \"none\") + \"|\" + (has(\"data\") | tostring)'")
+		check!("a coach's command after an update carries the notice naming the skill's file, beside data", Str.trim(first) == "${notice}|true")?
+		err = sh!("${run("config get not_a_key --json")} 2>/dev/null | jq -r '(.notice // \"none\") + \"|\" + .error.code'")
+		check!("...and beside an error, within its time", Str.trim(err) == "${notice}|unknown_key")?
+		said = sh!("${run("summary --json")} 2>&1 >/dev/null")
+		check!("...and on stderr, for an answer piped to a filter", Str.contains(said, "read ${skill} again"))?
+		pending = Str.trim(sh!("head -n 1 '${marker}.notice'"))
+		check!("...and the pending file names the mark it stands for", pending == "new")?
+		_ = sh!("printf 'new\\n0\\n' > '${marker}.notice'")
+		after = sh!("${run("doctor --json")} 2>/dev/null | jq -r '.notice // \"none\"'")
+		check!("once its time is over the next command carries none", Str.trim(after) == "none")?
+		check!("...and writes the mark to the marker and removes the pending file", Str.trim(sh!("cat '${marker}'; [ -e '${marker}.notice' ] && echo pending || true")) == "new")?
+		quiet = sh!("${run("doctor --json")} 2>&1 | jq -r '.notice // \"none\"' 2>/dev/null")
+		check!("a marker that holds the mark changes nothing", Str.trim(quiet) == "none")?
+		_ = sh!("printf old > '${marker}'")
+		bare = sh!("HOME='${ctx.home}' '${ctx.bin}' doctor --json 2>&1 | jq -r '.notice // \"none\"' 2>/dev/null")
+		check!("a command run without the variables carries none, whatever the marker holds", Str.trim(bare) == "none")?
+		_ = sh!("rm -rf '${dir}'")
+		Ok({})
+	}
+
 	## The closed agent loop: observe state, write intent, reconcile against real
 	## training, observe again — with the reconciliation reflected.
 	##

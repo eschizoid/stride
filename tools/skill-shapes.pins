@@ -63,7 +63,7 @@ doctor.json	moving_time,sessions	moving_time,sessions	doc	properties.coverage.pr
 doctor.json	moving_time,sessions	moving_time,sessions	doc	properties.coverage.properties.total.properties.medium
 doctor.json	moving_time,sessions	moving_time,sessions	doc	properties.coverage.properties.total.properties.unscored
 envelope.json	code,message	code,message	-	properties.error
-envelope.json	data,error,schema_version	schema_version	-	$
+envelope.json	data,error,notice,schema_version	schema_version	-	$
 event_add.json	days_away,event_date,id,name	days_away,event_date,id,name	doc	$
 event_remove.json	id,removed	id,removed	-	$
 events.json	atl,ctl,date,known,tsb	atl,ctl,date,known,tsb	doc	properties.events.items.properties.plan_end

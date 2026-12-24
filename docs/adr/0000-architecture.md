@@ -446,3 +446,18 @@ The compiler is now the Roc 0.1.0 release rather than a nightly, and the window'
 0.28 and basic-webserver 0.22 move unchanged. The pin is still one definition, now the `roc-release` default of
 `.github/actions/setup-roc`, a roc-lang/roc release tag. The compiler notes record the two source changes the release
 required.
+
+## Update, 2026-12-24
+
+The envelope gains one optional key, `notice`, beside `data` or `error` (#1149). It is there only when the command runs
+with the coach panel's variables (`STRIDE_COACH_SKILL`, `STRIDE_COACH_MARK` and `STRIDE_COACH_MARKER`, which the
+window's coach panel sets for the agent it starts) and the agent's conversation has not read the skill that mark names,
+as after an update changed the coaching instructions. It is a sentence naming the skill's file to read again. Adding a
+key leaves `schema_version` where it is, as §7's rule for added fields says. A command run without the variables, in any
+terminal and in every test that does not set them, prints the envelope as before, so the envelope stays deterministic
+there; with them, the answer depends on the marker file the variables name, which is the input the notice reads.
+
+The notice is how an update reaches the coach without speaking in the athlete's conversation: the window never sends a
+resumed agent a message, and the agent learns that its instructions changed from the first answer it reads from the
+engine, which is when they start to count, whatever agent it is and on every system. An error envelope carries it too,
+so a command an older skill names and the new binary lacks still tells the agent to read the new instructions.

@@ -28,6 +28,8 @@ Stride.
 - Success is `{"schema_version":4,"data":{…}}` and exits 0. Failure is
   `{"schema_version":4,"error":{"code":"…","message":"…"}}` and exits 1. Every field this skill names lives under
   `.data`. Branch on `error.code`, never on the message.
+- An answer may carry `notice` beside `data` or `error`: Stride was updated and these instructions changed since your
+  conversation read them. Read the file it names again, and the files it links, before you answer.
 - `stride --json` answers with the command table `{commands, flags, universal_error_codes}`, one entry per callable form
   (`week` and `week add` are separate), each `{name, args, mutates, network, interactive, schema, error_codes}` with
   args `{name, required, example}`. CI checks the table against the binary, so

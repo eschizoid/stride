@@ -60,9 +60,10 @@
 #   again it resumes with `--continue`, the plugin and the same permission
 #   file and no prompt, so it runs nothing, says nothing and hears the next
 #   typed line; over a marker an older window left empty, and again after
-#   a reference file of the skill changes, its resume carries the one
-#   update message naming the skill's file and nothing else, and the resume
-#   after carries none; its helper killed under the window, hiding and
+#   a reference file of the skill changes, its resume is sent nothing and
+#   the stride command it runs carries the notice naming the skill's file,
+#   reopened again too, until the notice's time is over, when the marker
+#   takes the mark and the next command carries none; its helper killed under the window, hiding and
 #   showing the panel starts a new one where it resumes the same way; a
 #   resume it refuses for want of a conversation starts a new one with the
 #   first prompt, which greets, and says why; launched outside a checkout,
@@ -74,11 +75,11 @@
 #   file, no plugin flag or permission file, and the rules the window wrote
 #   in the coach folder's `.codex/rules` allowing stride and prompting
 #   before a credential write, and started again resumes with `resume
-#   --last` under the same rules and no prompt, after an update with the
-#   one update message, and after that with none; a stand-in `agy`, chosen,
+#   --last` under the same rules and no prompt, after an update with no
+#   prompt and the notice, and after its time with none; a stand-in `agy`, chosen,
 #   starts with its first prompt by `-i`, no plugin flag and no grant, and
 #   started again resumes with `--continue` and no prompt, after an update
-#   with the one update message by `-i`, and after that with none; an agent
+#   with no prompt and no `-i` and the notice, and after its time with none; an agent
 #   that fails at its first start leaves its words and how to choose
 #   another on the screen, and removes the marker it wrote; and a
 #   coach_agent row the window cannot read starts nothing.
@@ -737,7 +738,7 @@ else
 fi
 prompt=""
 case "${1:-}" in -*|'') echo "prompt: none" ;; *) prompt="$1"; shift ;; esac
-case "$prompt" in *'Stride was updated since we last talked'*) echo "prompt: update" ;; esac
+case "$prompt" in *'Stride was updated'*) echo "prompt: update" ;; esac
 case "$prompt" in *'`stride doctor --json`'*'`stride summary --json`'*) echo "prompt: doctor and summary" ;; esac
 skill="$(printf '%s' "$prompt" | sed -n 's|.*instructions are in \(/.*/skills/stride/SKILL\.md\)[.,].*|\1|p')"
 if [ -n "$skill" ] && [ -f "$skill" ] && [ "$(cd "$(dirname "$skill")/../.." && pwd -P)" = "$STAND_IN_LAUNCH" ]; then echo "prompt: the skill's file"; fi
@@ -748,9 +749,16 @@ if [ -n "$seeded" ] && [ "${1:-}" = --plugin-dir ] && [ -f "$2/skills/stride/SKI
 [ -n "${STAND_IN_FAIL:-}" ] && { echo "stand-in $me cannot start"; exit "$STAND_IN_FAIL"; }
 # what a command answered: data, or its error's code
 answered() { out="$(stride "$@" --json 2>/dev/null || true)"; case "$out" in *'"data":'*) echo data ;; *) printf '%s' "$out" | sed -n 's/.*"code":"\([a-z_]*\)".*/\1/p' ;; esac; }
+# what a stride command run now says of the instructions: the notice
+# naming the skill's file the window hands the coach, or none
+noticed() {
+  out="$(stride doctor --json 2>/dev/null || true)"
+  said="$(printf '%s' "$out" | sed -n 's|.*"notice":"[^"]*read \(/[^ ]*/skills/stride/SKILL\.md\) again.*|\1|p')"
+  if [ -n "$said" ] && [ -f "$said" ]; then echo "notice: the skill's file"; else echo "notice: none"; fi
+}
 case "$prompt" in
-  '') echo "coach-waiting from $me" ;;
-  *'Stride was updated since we last talked'*) echo "coach-updated from $me" ;;
+  '') noticed; echo "coach-waiting from $me" ;;
+  *'Stride was updated'*) echo "coach-updated from $me" ;;
   *) echo "coach-greeting from $me: doctor answered $(answered doctor), summary answered $(answered summary)" ;;
 esac
 while IFS= read -r line; do echo "heard: $line"; done
@@ -791,24 +799,40 @@ open_panel() {
 }
 # A resumed start carries no prompt: the stand-in, named by the first
 # argument, reports none and the other reports the rest name, and it runs
-# neither doctor nor summary and greets no one.
+# neither doctor nor summary for a greeting, greets no one, is sent no
+# update message, and the stride command it runs carries no notice.
 assert_quiet() {
   label="$1"; shift
-  for want in "$@" 'prompt: none'; do
+  for want in "$@" 'prompt: none' 'notice: none'; do
     grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "$label did not report '$want'"; }
   done
-  ! grep -qxF 'prompt: doctor and summary' "$work/screen.txt" && ! grep -qF 'coach-greeting' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "$label was sent a prompt"; }
+  ! grep -qxF 'prompt: doctor and summary' "$work/screen.txt" && ! grep -qxF 'prompt: update' "$work/screen.txt" && ! grep -qF 'coach-greeting' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "$label was sent a prompt"; }
 }
-# A resume after an update carries exactly one message, the update prompt:
-# the stand-in, named by the first argument, reports it and the other
-# reports the rest name, and it runs neither doctor nor summary, greets no
-# one and was handed no first prompt.
-assert_told() {
+# A resume after an update is sent nothing either, and the stride command
+# the agent runs carries the notice naming the skill's file: the stand-in,
+# named by the first argument, reports no prompt and the notice, and the
+# other reports the rest name.
+assert_noticed() {
   label="$1"; shift
-  for want in "$@" 'prompt: update' "prompt: the skill's file"; do
+  for want in "$@" 'prompt: none' "notice: the skill's file"; do
     grep -qxF -- "$want" "$work/screen.txt" || { cat "$work/screen.txt" >&2; fail "$label did not report '$want'"; }
   done
-  ! grep -qxF 'prompt: doctor and summary' "$work/screen.txt" && ! grep -qxF 'prompt: none' "$work/screen.txt" && ! grep -qF 'coach-greeting' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "$label was not sent the one update message alone"; }
+  ! grep -qxF 'prompt: doctor and summary' "$work/screen.txt" && ! grep -qxF 'prompt: update' "$work/screen.txt" && ! grep -qF 'coach-greeting' "$work/joined.txt" || { cat "$work/screen.txt" >&2; fail "$label was sent a prompt"; }
+}
+# Moves the notice standing for the agent named by the first argument to
+# when its time is over, as an athlete who asks again the next day finds
+# it, and leaves its mark in $notice_mark.
+age_notice() {
+  p="$home/.stride/coach/.started-$1.notice"
+  [ -s "$p" ] || fail "no notice stands for $1 ($p)"
+  notice_mark="$(head -n 1 "$p")"
+  printf '%s\n0\n' "$notice_mark" > "$p"
+}
+# The marker of the agent named by the first argument holds the mark the
+# notice stood for, and no notice stands.
+assert_read() {
+  p="$home/.stride/coach/.started-$1"
+  [ "$(cat "$p")" = "$notice_mark" ] && [ ! -e "$p.notice" ] || fail "$1's marker does not hold the mark its notice stood for, or a notice still stands"
 }
 # Changes a reference file of the skill the window hands the coach, as a
 # release that rewrote the instructions would, so its mark moves.
@@ -869,33 +893,45 @@ capture "coach-agent-claude-resumed"
 stop_window
 await_gone "claude resumed"
 
-# A marker an older window left empty names no skill, so the next resume
-# carries the one update message; the one after carries none. Then the
-# instructions change, as after an update, and the same holds again.
+# A marker an older window left empty names no skill the conversation
+# read, so the next resume is sent nothing and the stride command the
+# agent runs carries the notice; reopened again within the notice's time,
+# it still does; once that time is over, the next command writes the mark
+# to the marker and carries none. Then the instructions change, as after an
+# update, and the same holds again.
 : > "$home/.stride/coach/.started-claude"
 open_panel "claude after an empty marker"
-await_screen "coach-updated from claude"
-assert_told "the stand-in for claude, resumed over an empty marker," 'conversation: resumed by continue' "plugin: the checkout's root" 'grant: the permission file'
+await_screen "coach-waiting from claude"
+assert_noticed "the stand-in for claude, resumed over an empty marker," 'conversation: resumed by continue' "plugin: the checkout's root" 'grant: the permission file'
 stop_window
 await_gone "claude after an empty marker"
-open_panel "claude told once"
+open_panel "claude reopened before the notice's time is over"
 await_screen "coach-waiting from claude"
-assert_quiet "the stand-in for claude, resumed after it was told," 'conversation: resumed by continue'
+assert_noticed "the stand-in for claude, reopened before the notice's time is over," 'conversation: resumed by continue'
 stop_window
-await_gone "claude told once"
+await_gone "claude reopened before the notice's time is over"
+age_notice claude
+open_panel "claude after the notice's time"
+await_screen "coach-waiting from claude"
+assert_quiet "the stand-in for claude, resumed after the notice's time," 'conversation: resumed by continue'
+assert_read claude
+stop_window
+await_gone "claude after the notice's time"
 update_skill claude
 open_panel "claude after an update"
-await_screen "coach-updated from claude"
-assert_told "the stand-in for claude, resumed after an update," 'conversation: resumed by continue' "plugin: the checkout's root" 'grant: the permission file'
-capture "coach-agent-claude-told"
+await_screen "coach-waiting from claude"
+assert_noticed "the stand-in for claude, resumed after an update," 'conversation: resumed by continue' "plugin: the checkout's root" 'grant: the permission file'
+capture "coach-agent-claude-noticed"
 stop_window
 await_gone "claude after an update"
-open_panel "claude after the update was told"
+age_notice claude
+open_panel "claude after the update's notice"
 await_screen "coach-waiting from claude"
-assert_quiet "the stand-in for claude, resumed again after an update," 'conversation: resumed by continue'
-ok "Claude Code resumed over an empty marker or after an update is sent the one update message, and the resume after is sent nothing"
+assert_quiet "the stand-in for claude, resumed after the update's notice," 'conversation: resumed by continue'
+assert_read claude
+ok "Claude Code resumed over an empty marker or after an update is sent nothing, its stride commands carry the notice until its time is over, and then none"
 stop_window
-await_gone "claude after the update was told"
+await_gone "claude after the update's notice"
 
 # A helper lost under a live window, killed here: hiding the panel and
 # showing it again (Ctrl+` twice, on cycles past the kill) starts a new
@@ -1006,20 +1042,22 @@ capture "coach-agent-codex-resumed"
 stop_window
 await_gone "codex resumed"
 
-# after an update Codex's next resume carries the one update message, and
-# the one after carries none
+# after an update Codex's next resume is sent nothing, its stride command
+# carries the notice, and once its time is over none
 update_skill codex
 open_panel "codex after an update"
-await_screen "coach-updated from codex"
-assert_told "the stand-in for codex, resumed after an update," 'conversation: resumed by last' 'grant: the coach rules'
+await_screen "coach-waiting from codex"
+assert_noticed "the stand-in for codex, resumed after an update," 'conversation: resumed by last' 'grant: the coach rules'
 stop_window
 await_gone "codex after an update"
-open_panel "codex after the update was told"
+age_notice codex
+open_panel "codex after the update's notice"
 await_screen "coach-waiting from codex"
-assert_quiet "the stand-in for codex, resumed again after an update," 'conversation: resumed by last'
-ok "Codex resumed after an update is sent the one update message, and the resume after is sent nothing"
+assert_quiet "the stand-in for codex, resumed after the update's notice," 'conversation: resumed by last'
+assert_read codex
+ok "Codex resumed after an update is sent nothing, its stride command carries the notice, and once its time is over none"
 stop_window
-await_gone "codex after the update was told"
+await_gone "codex after the update's notice"
 
 # Antigravity, chosen: it starts in the coach directory with its first
 # prompt given by -i, which names the skill's file, and no plugin flag;
@@ -1048,21 +1086,23 @@ capture "coach-agent-agy-resumed"
 stop_window
 await_gone "agy resumed"
 
-# after an update Antigravity's next resume carries the one update message
-# by -i, and the one after carries none
+# after an update Antigravity's next resume is sent nothing, not even by
+# -i, its stride command carries the notice, and once its time is over none
 update_skill agy
 open_panel "agy after an update"
-await_screen "coach-updated from agy"
-assert_told "the stand-in for agy, resumed after an update," 'conversation: resumed by continue' 'prompt: by -i'
+await_screen "coach-waiting from agy"
+assert_noticed "the stand-in for agy, resumed after an update," 'conversation: resumed by continue'
+grep -qxF 'prompt: by -i' "$work/screen.txt" && fail "Antigravity, resumed after an update, was given -i"
 stop_window
 await_gone "agy after an update"
-open_panel "agy after the update was told"
+age_notice agy
+open_panel "agy after the update's notice"
 await_screen "coach-waiting from agy"
-assert_quiet "the stand-in for agy, resumed again after an update," 'conversation: resumed by continue'
-grep -qxF 'prompt: by -i' "$work/screen.txt" && fail "Antigravity, resumed again after an update, was given -i"
-ok "Antigravity resumed after an update is sent the one update message by -i, and the resume after is sent nothing"
+assert_quiet "the stand-in for agy, resumed after the update's notice," 'conversation: resumed by continue'
+assert_read agy
+ok "Antigravity resumed after an update is sent nothing, its stride command carries the notice, and once its time is over none"
 stop_window
-await_gone "agy after the update was told"
+await_gone "agy after the update's notice"
 
 # an agent that fails at its first start: the terminal keeps what it
 # printed and says how to choose another, and the marker the start wrote
