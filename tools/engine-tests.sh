@@ -44,6 +44,7 @@ t src/core/Weather.roc
 t src/core/Platform.roc
 t src/core/ZoneSource.roc
 t src/core/WPrime.roc
+t src/core/WorkShare.roc
 # net next: the HTTP package both binaries import. Its pure modules run
 # bare; Client imports http, so its expects run with OpenMeteo, which
 # imports it, below

@@ -2,6 +2,7 @@ import core.Fmt
 import core.Units
 import core.Sports
 import core.Load
+import core.WorkShare
 import Metrics
 import WorkRest
 import Render
@@ -150,38 +151,15 @@ RenderActivity :: [].{
 	}
 
 	# The `activity` line for a session read as working and resting
-	# (WorkRest): the share of it that was work, give or take its error when
-	# that reaches a whole point, its working time of the read time, its
-	# longest continuous working stretch give or take its error, the working
-	# stretches' pace (a ride's watts instead) and their output a heartbeat.
-	# A session whose share is not told, whose signal was not recorded, or
-	# whose samples lie too far apart, says so; any other unread session has
-	# no line ("").
+	# (WorkRest): its phrases (core WorkShare.parts), the share of it that
+	# was work, give or take its error when that reaches a whole point, its
+	# working time of the read time, its longest continuous working stretch
+	# give or take its error, the working stretches' pace (a ride's watts
+	# instead) and their output a heartbeat. A session whose share is not
+	# told, whose signal was not recorded, or whose samples lie too far
+	# apart, says so; any other unread session has no line ("").
 	work_line : [Metric, Imperial], Str, WorkRest.View -> Str
-	work_line = |units, sport, w| {
-		fam = Sports.canonical(sport)
-		ride = List.contains(Sports.cycling_types, sport)
-		verb = WorkRest.verb(sport)
-		pace = if (w.speed_known and !ride) " · pace ${Units.sport_pace(units, sport, w.speed_mps)}${(Units.pace_basis(units, sport)).label}" else ""
-		watts = if (w.watts_known) " · ${Render.fmt0(w.watts)} W" else ""
-		beat = if (w.per_beat_known) " · ${Render.fmt2(w.per_beat)} ${if (w.per_beat_lens == "power") "W" else "m"} a heartbeat" else ""
-		if w.share_known {
-			err = if (w.err_pct >= 0.5) " ± ${Render.fmt0(w.err_pct)}" else ""
-			longest_err = if (w.longest_err_s > 0) " ± ${Render.mmss(w.longest_err_s)}" else ""
-			"${Render.fmt0(w.working_pct)}%${err} ${verb} (${Render.hms(w.working_s)} of ${Render.hms(w.working_s + w.resting_s)}) · longest continuous ${Render.hms(w.longest_s)}${longest_err}${pace}${watts}${beat}"
-		} else if w.reason_code == "uncertain_speed" {
-			"share not told: one pace between walking and jogging, which speed alone cannot place${pace}${beat}"
-		} else if w.reason_code == "too_coarse" {
-			"share not told: samples ${w.spacing_s.to_str()} s apart, too far apart for stretches this short"
-		} else if w.reason_code == "too_sparse" {
-			"not read: most samples lie further apart than the longest gap stride bridges"
-		} else if w.reason_code == "no_signal" {
-			signals = if (ride) "power or cadence stream" else if (fam == "Rowing") "stroke-rate stream, nor a distance stream from an erg's monitor (a total distance alone places no stroke)" else if (fam == "Swim") "laps marking a rest, nor a distance stream" else if (fam == "Walk") "distance stream" else "cadence or distance stream"
-			"not read: no ${signals}"
-		} else {
-			""
-		}
-	}
+	work_line = |units, sport, w| Str.join_with(WorkShare.parts(units, sport, w), " · ")
 
 	# per-rep detail lines under the summary — one work rep per line, HR only when
 	# measured (honest absence: a rep with no HR simply has no hr clause)

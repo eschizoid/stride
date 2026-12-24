@@ -211,6 +211,24 @@ Sports :: [].{
 	speed_counts_sql : Str -> Str
 	speed_counts_sql = |a| "(CASE WHEN ${a}.sport_type = 'Rowing' THEN ${a}.trainer IS NOT 0 WHEN ${a}.sport_type IN ('VirtualRun', 'VirtualRow') THEN 1 ELSE NOT (${a}.sport_type IN (${Str.join_with(List.map(virtual_types, |s| "'${s}'"), ", ")}) OR ${a}.trainer IS 1) END)"
 
+	# Where a session was recorded, as the trends that compare a sport's
+	# sessions with each other read it (doctor's efficiency and work share,
+	# the window's career view), over a table alias holding `sport_type` and
+	# `trainer`: "water" for a row on the water, "" where its speed is the
+	# session's own (speed_counts), "indoor" otherwise, a treadmill run or
+	# a ride on a trainer.
+	place_sql : Str -> Str
+	place_sql = |a| "CASE WHEN ${on_water_sql(a)} THEN 'water' WHEN ${speed_counts_sql(a)} THEN '' ELSE 'indoor' END"
+
+	# a sport and the place it was recorded in (place_sql) in words:
+	# "indoor cycling", "rowing on water", "running"
+	place_name : Str, Str -> Str
+	place_name = |sport, place|
+		if (place == "indoor") "indoor ${plain_name(sport)}" else if (place == "water") "${plain_name(sport)} on water" else plain_name(sport)
+
+	expect place_name("Ride", "indoor") == "indoor cycling" and place_name("Rowing", "water") == "rowing on water" and place_name("Run", "") == "running"
+	expect Str.starts_with(place_sql("a"), "CASE WHEN (a.sport_type = 'Rowing' AND a.trainer IS 0) THEN 'water' WHEN (CASE WHEN a.sport_type = 'Rowing'")
+
 	# The power population of the rows on the water, named apart from the
 	# rowing family's erg population: a population key, not a Strava sport
 	# type, read aloud as "rowing on water".

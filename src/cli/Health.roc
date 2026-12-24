@@ -679,9 +679,9 @@ Health :: [].{
 		}
 
 	# a sport as the efficiency trend names it, with where it was recorded
+	# (core Sports.place_name, which the window's career view names it by)
 	steady_name : Str, Str -> Str
-	steady_name = |sport, place|
-		if (place == "indoor") "indoor ${Sports.plain_name(sport)}" else if (place == "water") "${Sports.plain_name(sport)} on water" else Sports.plain_name(sport)
+	steady_name = Sports.place_name
 
 	# ── why neither marker can read ────────────────────────────────────
 	# The marker window's steady sessions by sport type, over every sport:

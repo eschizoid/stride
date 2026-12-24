@@ -1,6 +1,7 @@
 import core.Laps
 import core.Series
 import core.Sports
+import core.WorkShare
 import Curves
 import Intervals
 import Metrics
@@ -815,75 +816,18 @@ WorkRest :: [].{
 		)
 	}
 
-	# A stored reading as `activity` shows it. `read` is false when the
-	# session was not read, `reason_code` then naming why. `share_known` is false
-	# when it was read but its share is not told (`reason_code` "uncertain_speed"
-	# or "too_coarse"), and its seconds are then 0. `working_pct` is the
-	# working seconds' share of the read seconds, give or take `err_pct`
-	# (`err_s`, the working seconds' error: each working stretch's edges
-	# known to within their sample intervals), and `longest_s` give or take
-	# `longest_err_s`. `spacing_s` is the recording's median sample
-	# interval. `per_beat` is the working stretches' output per heartbeat:
-	# watts a beat when their watts and heart rate are known (`per_beat_lens`
-	# "power"), else metres a beat, their speed in metres a minute over their
-	# heart rate ("speed"); 0 with `per_beat_known` false when neither pair is
-	# known.
-	View : { read : Bool, basis : Str, reason_code : Str, share_known : Bool, working_s : I64, resting_s : I64, longest_s : I64, working_pct : F64, err_s : I64, err_pct : F64, longest_err_s : I64, spacing_s : I64, speed_mps : F64, speed_known : Bool, watts : F64, watts_known : Bool, hr : F64, hr_known : Bool, per_beat : F64, per_beat_known : Bool, per_beat_lens : Str }
+	# A stored reading and the reading as `activity` shows it, stated once
+	# for the engine and the window (core WorkShare).
+	View : WorkShare.View
 
-	Stored : { basis : Str, reason : Str, share_known : Bool, working_s : I64, resting_s : I64, longest_s : I64, err_s : I64, longest_err_s : I64, spacing_s : I64, speed : F64, speed_known : Bool, watts : F64, watts_known : Bool, hr : F64, hr_known : Bool }
+	Stored : WorkShare.Stored
 
 	view : Stored -> View
-	view = |s| {
-		was_read : Bool
-		was_read = !(Str.is_empty(s.basis))
-		told : Bool
-		told = was_read and s.share_known
-		total = s.working_s + s.resting_s
-		pct = |n| if (told and total > 0) 100.0 * I64.to_f64(n) / I64.to_f64(total) else 0.0
-		beat = per_beat(s)
-		{
-			read: was_read,
-			basis: s.basis,
-			reason_code: s.reason,
-			share_known: told,
-			working_s: if (told) s.working_s else 0,
-			resting_s: if (told) s.resting_s else 0,
-			longest_s: if (told) s.longest_s else 0,
-			working_pct: pct(s.working_s),
-			err_s: if (told) s.err_s else 0,
-			err_pct: pct(s.err_s),
-			longest_err_s: if (told) s.longest_err_s else 0,
-			spacing_s: s.spacing_s,
-			speed_mps: if (s.speed_known) s.speed else 0.0,
-			speed_known: s.speed_known,
-			watts: if (s.watts_known) s.watts else 0.0,
-			watts_known: s.watts_known,
-			hr: if (s.hr_known) s.hr else 0.0,
-			hr_known: s.hr_known,
-			per_beat: beat.value,
-			per_beat_known: beat.known,
-			per_beat_lens: beat.lens,
-		}
-	}
+	view = WorkShare.view
 
-	# the working stretches' output per heartbeat (see View)
-	per_beat : Stored -> { value : F64, known : Bool, lens : Str }
-	per_beat = |s|
-		if s.hr_known and s.hr > 0.0 and s.watts_known {
-			{ value: s.watts / s.hr, known: Bool.True, lens: "power" }
-		} else if s.hr_known and s.hr > 0.0 and s.speed_known {
-			{ value: s.speed * 60.0 / s.hr, known: Bool.True, lens: "speed" }
-		} else {
-			{ value: 0.0, known: Bool.False, lens: "" }
-		}
-
-	# what a session's work is called: pedalling on a ride, rowing, swimming,
-	# walking or hiking, and running on foot
+	# what a session's work is called (core WorkShare.verb)
 	verb : Str -> Str
-	verb = |sport| {
-		fam = Sports.canonical(sport)
-		if (List.contains(Sports.cycling_types, sport)) "pedalling" else if (fam == "Rowing") "rowing" else if (fam == "Swim") "swimming" else if (fam == "Walk") Sports.plain_name(sport) else "running"
-	}
+	verb = WorkShare.verb
 
 	# the share of the read seconds that were work, in percent
 	working_pct : Reading -> F64
