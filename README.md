@@ -26,12 +26,12 @@ write your plan for the weeks ahead. Your whole training history stays in one fi
 Stride works with whatever you record. Each session is scored on the best data it has, so you don't need a power meter,
 a chest strap or any particular watch.
 
-| What you record                                    | What Stride scores the session on          |
-| -------------------------------------------------- | ------------------------------------------ |
-| A power meter, on a bike or a rower                | power                                      |
-| A GPS watch or phone, on a run, ride, swim or hike | pace, adjusted for hills on runs and hikes |
-| A heart rate strap or watch                        | heart rate                                 |
-| Nothing, for lifting, yoga or a class              | how hard you rate it, from 1 to 10         |
+| What you record                                           | What Stride scores the session on  |
+| --------------------------------------------------------- | ---------------------------------- |
+| A power meter, on a bike or a rower                       | power                              |
+| A watch on a run or a swim, or a rowing machine's monitor | pace, adjusted for hills on runs   |
+| A heart rate strap or watch                               | heart rate                         |
+| Nothing, for lifting, yoga or a class                     | how hard you rate it, from 1 to 10 |
 
 ## What you see
 
@@ -81,11 +81,11 @@ Press `TAB` to move between views. Your agent can also switch the app's view and
 
 ### Coaching with an AI agent
 
-In Claude Code, run `/plugin marketplace add eschizoid/stride` and install `stride`. In Codex, use `codex plugin add`.
-In Google's Antigravity, run `agy plugin install https://github.com/eschizoid/stride`, then `agy plugin list` to see
-`stride` installed and enabled. Any other agent can read [`skills/stride/SKILL.md`](skills/stride/SKILL.md) as its
-instructions, and the reference files it links when a task needs them. Then talk to your agent about your training, and
-a coaching session goes like this:
+In Claude Code, run `/plugin marketplace add eschizoid/stride` and install `stride`. In Codex, run
+`codex plugin marketplace add eschizoid/stride`, then `codex plugin add stride@stride`. In Google's Antigravity, run
+`agy plugin install https://github.com/eschizoid/stride`, then `agy plugin list` to see `stride` installed and enabled.
+Any other agent can read [`skills/stride/SKILL.md`](skills/stride/SKILL.md) as its instructions, and the reference files
+it links when a task needs them. Then talk to your agent about your training, and a coaching session goes like this:
 
 1. `stride sync` brings your data up to date and analyzes it as it lands.
 2. `stride plan` gives the agent your form, zones, recent sessions, open sessions, how closely you followed the plan,
@@ -111,17 +111,23 @@ each one's installer, and [docs/viz.md](docs/viz.md#the-coach-panel-behind-its-f
 $ stride summary
 ── stride report (as of 2026-08-17) ──────────────────
 
+  last 7 days: 5 sessions over 4.6 h, 62% of it easy; fitness 36.2, +0.4 in 7 days; form -6.2 after today's training, balanced
+
   fitness (CTL): 36.2   fatigue (ATL): 42.4   form (TSB): -6.2
-  → form -6.2, up 6.1 from a week ago — balanced, 3 days in this band
+  fitness by sport: cycling 24.0, running 12.2
+  fatigue by sport: cycling 29.1, running 13.3
+  → form -6.2 after today's training, up 6.1 from a week ago — balanced, 3 days in this band
   fitness ramp: +0.4 in the last 7 days · +2.1 a week averaged in the last 28 days
 
   last 28 days:
     21 sessions · 19.1h · 324.9 km
     training load: 1232 (75% measured by power or pace — rest estimated from HR/RPE; see doctor)
+    confidence: 75% high · 25% medium · 0% low, of the load
     time in HR zones: Z1 211m  Z2 243m  Z3 70m  Z4 263m  Z5 0m
     polarization: 54% easy (Z1-2) / 15% moderate (Z3) / 31% hard (Z4-5)
 
   FTP (60d): ~239W — derived from your best 20-min power 252W
+             set outdoors · 20-min bests in the window: 2 indoor, 7 outdoor
 ```
 
 ## Install
@@ -142,9 +148,16 @@ stride setup
 
 The installer also offers to install the desktop app (macOS, Windows, and Linux on x86_64), and running it again updates
 both. Then `stride setup` connects your Strava account, offers to set your town for the weather forecast, and runs the
-first sync. Connecting to Strava's API needs an active Strava subscription, and without one you can load Strava's
-account export instead. [docs/install.md](docs/install.md) covers where the files go, installing from the release page,
-the first sync, and the Strava export.
+first sync. Connecting to Strava's API needs an active Strava subscription; without one, load Strava's account export
+with the commands in [docs/install.md](docs/install.md#without-a-strava-subscription), which also covers where the files
+go and installing from the release page.
+
+### After setup
+
+Open the Stride app, or run `stride summary` for where you stand and `stride doctor` for whether your data is sound. To
+be coached in the app, run `stride config set coach_panel on`: the panel runs your agent with the coaching skill of the
+app's own release, so it needs no plugin install. An agent in your own terminal needs the plugin, which
+[Coaching with an AI agent](#coaching-with-an-ai-agent) installs.
 
 ## Why you can trust the numbers
 
@@ -155,11 +168,12 @@ There is no AI model inside Stride and no model API key. The coaching instructio
 and never to do training math of its own, so every number you see came from Stride, and you can trace it back to the
 sessions behind it.
 
-Thresholds such as FTP and threshold pace are worked out from your own 20-minute bests, so you never type them in. A
-best counts only when your heart rate shows it was a hard effort, so a sport you only ever do easily gets no made up
-threshold, and its sessions are scored on heart rate instead. `stride doctor` and `stride summary` say why a threshold
-is missing and what would set one, and show what your easy training is building meanwhile. Each session records which
-method scored it, and `stride doctor` shows the mix.
+Thresholds such as FTP and threshold pace are worked out from your own 20-minute bests, so you never type them in; until
+one is measured, a recent best effort you tell setup, such as a 5 km time, stands in. A best counts only when your heart
+rate shows it was a hard effort, so a sport you only ever do easily gets no made up threshold, and its sessions are
+scored on heart rate instead. `stride doctor` and `stride summary` say why a threshold is missing and what would set
+one, and show what your easy training is building meanwhile. Each session records which method scored it, and
+`stride doctor` shows the mix.
 
 <details>
 <summary>How each sport is scored</summary>
@@ -180,10 +194,11 @@ Each sport below is followed by what its load is scored by.
   ratings of that sport once five rated sessions with heart rate exist, else plain heart rate.
 - **Walk, Hike and anything else**: heart rate.
 
-Every sport then falls back the same way: Strava's relative effort, then your own median load for that sport (marked as
-filled from your usual effort), and only then unscored. A sport falls to the next measure when its threshold is unknown,
-e.g., when no 20-minute best in the last 60 days was hard by heart rate. The scaled heart rate, the relative effort and
-the median fill are approximations, so they carry low confidence, and they never set a threshold or a best.
+Every sport then falls back the same way: your effort rating, then Strava's relative effort, then your own median load
+for that sport (marked as filled from your usual effort), and only then unscored. A sport falls to the next measure when
+its threshold is unknown, e.g., when no 20-minute best in the last 60 days was hard by heart rate. The scaled heart
+rate, the relative effort and the median fill are approximations, so they carry low confidence, and they never set a
+threshold or a best.
 
 </details>
 
@@ -280,8 +295,9 @@ its arguments and error codes, and `schemas/v3/` describes every payload.
 
 You need `just` and the pinned Roc release, whose tag is the `roc-release` default in
 `.github/actions/setup-roc/action.yml`, downloadable from
-[`roc-lang/roc`'s releases](https://github.com/roc-lang/roc/releases). `just install` builds the command and links it
-into `~/.local/bin`, and `just viz-app` builds the desktop app.
+[`roc-lang/roc`'s releases](https://github.com/roc-lang/roc/releases). `just install` builds the command and copies it
+into `~/.local/bin`. On macOS, `just viz-app` builds the desktop app, which also needs the Zig release that
+`term/build.zig.zon` pins.
 
 ```bash
 git clone https://github.com/eschizoid/stride.git && cd stride

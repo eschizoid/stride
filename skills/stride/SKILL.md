@@ -37,9 +37,8 @@ Stride.
   `interactive: true`: run bare at a terminal they prompt, and with no terminal they fail with `stdin_closed`. Drive
   setup with `stride setup --json`, which never prompts.
 - **Missing values are flagged, never silently zero (ADR 0009).** Three kinds:
-  - A field that cannot really be zero (`np_w`, `avg_hr`, `intensity`, `ftp_used`, a target's magnitude) reads 0 when
-    absent, and a companion flag says which: `power_known`, `hr_known`, `intensity_known`. NP can exist without an
-    intensity (a power stream, no threshold yet).
+  - A field that cannot really be zero (`np_w`, `avg_hr`, `intensity`, a target's magnitude) reads 0 when absent, and a
+    companion flag says which: `power_known`, `hr_known`, `intensity_known`. `ftp_used` has none: 0 is no threshold.
   - A field that can really be zero carries its own `_known` flag, and the flag is the truth: `decoupling_known`,
     `form_delta_known`, `hr_drift_known`, `rec_drop_known`, `form_tsb_known` on `analyze`. `summary` ships `form_tsb`
     bare because it can always compute it.

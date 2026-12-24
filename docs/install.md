@@ -113,12 +113,17 @@ takes these steps in order:
    `localhost` as the callback domain, and then asks for the app's client ID and secret.
 3. It opens Strava's authorize page and receives the code on a local port when you click Authorize. If that fails, you
    can paste the address the browser landed on.
-4. It detects your timezone and asks you to confirm it, so that "today" means your local day.
+4. It detects your timezone and asks you to confirm it, so that "today" means your local day. Then it asks whether the
+   screens should read in metric or imperial units, and for your town, for the weather forecast beside your plan; Enter
+   skips either, and `stride config set units` or `stride weather place <town>` sets it later.
 5. It lists your activities and proposes heart rate zones from them. It takes your maximum heart rate as the second
    highest of your sessions' maximums, so that one spike from a heart rate strap is set aside, and it names the value it
    set aside. You can accept the zones, or type a threshold or maximum heart rate of your own. When you have no heart
    rate data, it asks you for one of those numbers.
-6. It runs the first sync until everything is fetched and analyzed, and then shows `stride doctor`.
+6. For each of running, cycling, rowing on an erg and swimming that your activities hold, it asks for one recent best
+   effort, such as a 5 km run and its time, which sets that sport's threshold until a hard effort or a test measures
+   one. Enter skips a sport, and setup does not ask about it again.
+7. It runs the first sync until everything is fetched and analyzed, and then shows `stride doctor`.
 
 An agent can run setup for you as well. `stride setup --json` never prompts or waits. Each call answers with the next
 step and what it needs, takes one `key=value` per call, and runs the first sync one read window per call, naming when
@@ -137,17 +142,31 @@ first of Claude Code, Codex and Antigravity it finds on the PATH. Each one insta
   and `irm https://antigravity.google/cli/install.ps1 | iex` in PowerShell on Windows, which puts it under
   `%LOCALAPPDATA%\agy\bin`
 
-The agent signs in with its own login, as it does in a terminal, and the panel never reads its credentials.
+The agent signs in with its own login, as it does in a terminal, and the panel never reads its credentials. Each start
+after the first reopens the agent's last conversation and sends it nothing, so it waits for you to type; after an update
+changes the coaching instructions, it sends one short message asking the agent to read them again.
+`stride config set coach_resume off` starts a new conversation every time instead.
 [docs/viz.md](viz.md#the-coach-panel-behind-its-flag) describes the panel.
 
 ## Without a Strava subscription
 
 Holding Strava API credentials needs an active Strava subscription, as
 [Strava's announcement](https://communityhub.strava.com/insider-journal-9/an-update-to-our-developer-program-13428)
-explains. Without one, `stride import <export.zip>` loads the account export that Strava emails you, which you can
-request in Strava under Settings, My Account, Download or Delete Your Account. The export has only one summary per
-activity, so nothing that needs the second by second data, such as normalized power, power and pace curves, or interval
-detection, exists for those activities.
+explains. Without one, load the account export that Strava emails you, which you can request in Strava under Settings,
+My Account, Download or Delete Your Account. `stride setup` cannot help here, since its first step is the API app, so
+run these instead:
+
+```bash
+stride init                                  # creates the empty database
+stride import ~/Downloads/export_12345.zip   # the export's path
+stride config set timezone America/Chicago   # your timezone
+stride setup max_hr=185                      # your maximum heart rate, or threshold_hr=<bpm>
+stride analyze
+```
+
+`stride setup max_hr=185` keeps the zones and still lists the Strava steps as not done; leave them. The export has only
+one summary per activity, so nothing that needs the second by second data, such as normalized power, power and pace
+curves, or interval detection, exists for those activities.
 
 ## The first sync
 
@@ -174,7 +193,7 @@ and hands it to the coach in its panel, so the panel needs no install below; an 
 own terminal, and it updates on the agent's own schedule, not with the app:
 
 - Claude Code: `/plugin marketplace add eschizoid/stride`, then install `stride`.
-- Codex: `codex plugin add`.
+- Codex: `codex plugin marketplace add eschizoid/stride`, then `codex plugin add stride@stride`.
 - Google's Antigravity: `agy plugin install https://github.com/eschizoid/stride`, then `agy plugin list` to see `stride`
   installed and enabled. Antigravity reads the plugin's manifest from `.antigravity-plugin/plugin.json` and the skill
   from `skills/stride/SKILL.md` ([Build plugins](https://antigravity.google/docs/build-plugins/)).
