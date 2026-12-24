@@ -120,7 +120,10 @@ takes these steps in order:
    highest of your sessions' maximums, so that one spike from a heart rate strap is set aside, and it names the value it
    set aside. You can accept the zones, or type a threshold or maximum heart rate of your own. When you have no heart
    rate data, it asks you for one of those numbers.
-6. It runs the first sync until everything is fetched and analyzed, and then shows `stride doctor`.
+6. For each of running, cycling, rowing on an erg and swimming that your activities hold, it asks for one recent best
+   effort, such as a 5 km run and its time, which sets that sport's threshold until a hard effort or a test measures
+   one. Enter skips a sport, and setup does not ask about it again.
+7. It runs the first sync until everything is fetched and analyzed, and then shows `stride doctor`.
 
 An agent can run setup for you as well. `stride setup --json` never prompts or waits. Each call answers with the next
 step and what it needs, takes one `key=value` per call, and runs the first sync one read window per call, naming when
