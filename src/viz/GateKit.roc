@@ -416,6 +416,7 @@ GateKit :: [].{
 			mouse_in: Bool.False,
 			cursor: -1,
 			pointer_seen: Bool.False,
+			list_wheel: { key: 0, rest: 0.0 },
 			cursor_ahead: 0,
 		}
 	}

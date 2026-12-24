@@ -1,5 +1,6 @@
 import rr.Devices
 import rr.Keys
+import Notch
 import Pane
 import TermGrid
 
@@ -396,19 +397,16 @@ TermKeys :: [].{
 	# terminal's history, `notch_rows` rows a notch, and the program hears
 	# nothing.
 	#
-	# A notch is one unit of the wheel's delta: the step a mouse wheel's
-	# click reports, and the unit a trackpad reports fractions of. The
-	# window reads the wheel once a frame, as the sum of every scroll event
-	# since the frame before, so the whole of that sum counts and a fast
-	# turn brings several notches in one frame (`spin`). The fraction short
-	# of a whole notch waits for the next frame, so a slow trackpad drag
-	# moves a notch each time its fractions add up to one; a turn the other
-	# way drops what was waiting, and so does the pointer leaving the panel,
-	# so no notch lands from a movement the athlete has undone. Each report
-	# is one notch, as a terminal that does not amplify the wheel sends it;
-	# how far a report moves is the program's to decide (Claude Code moves
-	# a few lines a report, times its own scroll speed, and speeds up on a
-	# fast spin).
+	# The panel reads the wheel as whole notches (Notch.whole): a frame's
+	# sum counts whole, so a fast turn brings several notches in one frame,
+	# and the fraction short of a notch waits for the next frame, so a slow
+	# trackpad drag moves a notch each time its fractions add up to one. A
+	# turn the other way drops what was waiting, and so does the pointer
+	# leaving the panel, so no notch lands from a movement the athlete has
+	# undone. Each report is one notch, as a terminal that does not amplify
+	# the wheel sends it; how far a report moves is the program's to decide
+	# (Claude Code moves a few lines a report, times its own scroll speed,
+	# and speeds up on a fast spin).
 	Wheel : [History(I64), Send(List(U8))]
 
 	# the rows a wheel notch moves, as most terminals move them
@@ -432,27 +430,10 @@ TermKeys :: [].{
 		}
 	}
 
-	# The whole notches a frame's wheel brings, positive toward the user
-	# (down), and the fraction it leaves for the next frame: `rest` is what
-	# the frame before left, `wheel_y` this frame's delta as the window
-	# reads it (positive away from the user), and `cap` the most notches one
-	# frame takes. A sum within a thousandth of a whole notch is that notch,
-	# so fractions that add up to one in floating point make one. A turn
-	# past the cap moves the cap and leaves nothing waiting, so the panel
-	# stops when the hand does.
+	# the whole notches a frame's wheel brings over the panel and the
+	# fraction left waiting, at most `cap` a frame (Notch.whole)
 	spin : F32, F32, U64 -> { notches : I64, rest : F32 }
-	spin = |rest, wheel_y, cap| {
-		d = 0.0 - wheel_y
-		kept = if ((rest > 0.0 and d < 0.0) or (rest < 0.0 and d > 0.0)) 0.0 else rest
-		total = kept + d
-		near = (F32.round_to_i64_try(total)) ?? 0
-		whole = if ((total - I64.to_f32(near)).abs() < 0.001) near else (F32.to_i64_try(total)) ?? 0
-		lim = U64.to_i64_wrap(cap)
-		left = total - I64.to_f32(whole)
-		if (whole > lim) { notches: lim, rest: 0.0 }
-		else if (whole < 0 - lim) { notches: 0 - lim, rest: 0.0 }
-		else { notches: whole, rest: if (left.abs() < 0.001) 0.0 else left }
-	}
+	spin = |rest, wheel_y, cap| Notch.whole(rest, wheel_y, cap)
 
 	# The most notches one frame takes over a screen of `rows`: the notches
 	# whose `notch_rows` fill the screen, and at least one. No frame moves

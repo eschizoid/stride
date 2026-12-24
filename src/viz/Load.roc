@@ -505,6 +505,7 @@ Load :: [].{
 			ui_scale: initial_layout.scale,
 			mouse_in: Bool.False,
 			pointer_seen: Bool.False,
+			list_wheel: { key: 0, rest: 0.0 },
 			cursor: -1,
 			cursor_ahead: 0,
 		})

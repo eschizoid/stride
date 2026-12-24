@@ -564,24 +564,23 @@ not fit, on the first route start in that cell at the widest zoom. A route that 
 across the seam rather than drawn back across the whole map. A drag that begins on the map pans it, and the wheel zooms
 at the cursor by the size of its movement (`UpdateMap.wheel_step`): a mouse wheel's click zooms by 1.25 as it always
 has, and a trackpad's two-finger swipe by its share of a click on every frame, so a slow swipe glides in and the same
-swipe back returns to the same picture. No frame zooms more than a click and no swipe more than
-`UpdateMap.swipe_notches` clicks, the momentum a macOS trackpad reports after the fingers lift included, so a flick
-stops short of the map's limits; the wheel turned the other way, or turned again after resting `UpdateMap.settle_ticks`,
-starts a new swipe. roc-ray 0.15.0-rc.1 reports no pinch, so on macOS the two-finger swipe is the gesture; Windows
-reports a touchpad's pinch as the wheel with Control held, which zooms the map too. `+` (the `=` key) and `-` zoom a
-click at the map's centre, and with Control held stay the text size. `0` returns to the opening view; the coach panel
-opening or closing, or its divider moving, returns to it too, since the views' share has changed under the map. The
-window keeps the map as an offscreen picture, repainted only when the camera, the window or the data changes; mid-drag
-the picture slides with the cursor and the release repaints it, and mid-swipe it is laid back scaled to the zoom,
-repainted each time the zoom is a click from it and once the wheel has rested, which is when the tiles of the zoom it
-rests at are asked for. The picture is held in the framebuffer's own pixels, so on a HiDPI display its lines and names
-are as sharp as the text drawn straight to the screen. The picture and heat's counting texture each hold the whole
-window, so they are painted and laid back at the whole window's size whatever share the views hold; `just viz-pane`
-(`tools/viz-pane.sh`) captures every view beside the open panel at the default split and the narrowest, and with it
-closed, and fails when the routes leave the middle of the map, anything a view draws crosses the divider, or the text is
-not the size it is with the panel closed. CI runs it on the beginner fake athlete in her `viz-shapes` job, under Xvfb.
-Each line keeps a dense point list for close zooms and a sparse one for wide zooms, since a full backfill holds millions
-of points and every repaint walks the list it draws.
+swipe back returns to the same picture. No frame zooms more than a click and no swipe more than `Notch.swipe_notches`
+clicks, the momentum a macOS trackpad reports after the fingers lift included, so a flick stops short of the map's
+limits; the wheel turned the other way, or turned again after resting `Notch.settle_ticks`, starts a new swipe. roc-ray
+0.15.0-rc.1 reports no pinch, so on macOS the two-finger swipe is the gesture; Windows reports a touchpad's pinch as the
+wheel with Control held, which zooms the map too. `+` (the `=` key) and `-` zoom a click at the map's centre, and with
+Control held stay the text size. `0` returns to the opening view; the coach panel opening or closing, or its divider
+moving, returns to it too, since the views' share has changed under the map. The window keeps the map as an offscreen
+picture, repainted only when the camera, the window or the data changes; mid-drag the picture slides with the cursor and
+the release repaints it, and mid-swipe it is laid back scaled to the zoom, repainted each time the zoom is a click from
+it and once the wheel has rested, which is when the tiles of the zoom it rests at are asked for. The picture is held in
+the framebuffer's own pixels, so on a HiDPI display its lines and names are as sharp as the text drawn straight to the
+screen. The picture and heat's counting texture each hold the whole window, so they are painted and laid back at the
+whole window's size whatever share the views hold; `just viz-pane` (`tools/viz-pane.sh`) captures every view beside the
+open panel at the default split and the narrowest, and with it closed, and fails when the routes leave the middle of the
+map, anything a view draws crosses the divider, or the text is not the size it is with the panel closed. CI runs it on
+the beginner fake athlete in her `viz-shapes` job, under Xvfb. Each line keeps a dense point list for close zooms and a
+sparse one for wide zooms, since a full backfill holds millions of points and every repaint walks the list it draws.
 
 When the routes gather in more than one place, as a trip abroad makes them, the chip row right of the modes names every
 place in a choice row of its own (`MapPlaces`, `Map.place_row`). The places are `Geo.focus`'s clusters, the rule applied
@@ -658,6 +657,17 @@ opens.
 
 Each key or gesture below is followed by its effect.
 
+The wheel, or two fingers on a trackpad, is read one way everywhere in the window (`Notch`). A notch is the step a mouse
+wheel's click reports; a trackpad reports fractions of one, a tenth of a point of the scroll macOS asks for, so ten
+points of a macOS trackpad's movement count as one click. Nothing GLFW reports tells a mouse from a trackpad, so a click
+and those ten points do the same thing. A list moves a whole row a notch: the fraction short of a row waits on the list
+it was scrolled over, so a slow swipe moves a row each time its fractions add up to one, and a wheel over another list,
+another view or a click drops it. A frame moves a list `Notch.frame_rows` rows at most, and a flick follows the momentum
+macOS reports after the fingers lift by distance, slowing and stopping as it does. The map and the session trace zoom by
+their step raised to the frame's notches, so a slow swipe glides and the same swipe back returns to the same view; no
+frame zooms more than a click and no swipe more than `Notch.swipe_notches` clicks, so a flick stops short of a zoom's
+limits.
+
 - `Ctrl` + `+` / `-`: increase / decrease UI size in 25% steps, from 100% to 200%; the scale fits the window so
   navigation remains visible; on the map, `+` and `-` without Control zoom the map
 - `Ctrl` + `0`: reset UI size to the 150% default; reloads preserve the chosen size until the app closes
@@ -704,8 +714,8 @@ Each key or gesture below is followed by its effect.
   trace, or heart rate or W′ balance on the right-hand axis, on and off; heart rate and W′ balance share that axis, so
   turning one on turns the other off; each segment, and its key in the footer, shows only while the session can show
   that layer, and the choice is kept for every session and the next launch
-- wheel / drag / `0` (trace view): zoom anchored at the cursor's moment, pan while held, reset - the window is [pan,
-  pan+1/zoom] of the session
+- wheel or two-finger swipe / drag / `0` (trace view): zoom anchored at the cursor's moment by the movement's size, pan
+  while held, reset - the window is [pan, pan+1/zoom] of the session
 - wheel or two-finger swipe / `+` / `-` / drag / `0` (map view): zoom at the cursor by the movement's size, zoom a click
   in or out at the map's centre, pan while a drag that began on the map is held, return to the opening view; on Windows
   a touchpad's pinch zooms as the wheel does

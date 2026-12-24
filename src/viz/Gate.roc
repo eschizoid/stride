@@ -66,6 +66,7 @@ import "MapNames.roc" as map_names_src : Str
 import "MapPlaces.roc" as map_places_src : Str
 import "Motion.roc" as motion_src : Str
 import "../map/Mvt.roc" as mvt_src : Str
+import "Notch.roc" as notch_src : Str
 import "Pane.roc" as pane_src : Str
 import "../map/Pbf.roc" as pbf_src : Str
 import "Plan.roc" as plan_src : Str
@@ -183,6 +184,7 @@ Gate :: [].{
 		{ name: "MapPlaces", src: map_places_src },
 		{ name: "Motion", src: motion_src },
 		{ name: "Mvt", src: mvt_src },
+		{ name: "Notch", src: notch_src },
 		{ name: "Pane", src: pane_src },
 		{ name: "Pbf", src: pbf_src },
 		{ name: "Plan", src: plan_src },
@@ -239,12 +241,21 @@ Gate :: [].{
 	# it, Marks itself aside
 	marked : List({ name : Str, src : Str })
 	marked = List.keep_if(sources, |f| f.name != "Marks" and Str.contains(f.src, "\nimport Marks\n"))
-
-	# the expects of the modules main.roc wires (Frame, Still, UpdateMap and
-	# UpdateTrace) read these fixtures through Gate; each is defined in the
+	# the expects of the modules main.roc wires (Frame, Still and the Update
+	# modules) read these fixtures through Gate; each is defined in the gate
+	# module of its view, or in GateKit
 	# gate module of its view, or in GateKit
 	board_models : List({ name : Str, model : Ui.Model })
 	board_models = GateBoard.board_models
+
+	lifts_models : List({ name : Str, model : Ui.Model })
+	lifts_models = GateLifts.lifts_models
+
+	plan_models : List({ name : Str, model : Ui.Model })
+	plan_models = GateDays.plan_models
+
+	table_models : List({ name : Str, model : Ui.Model })
+	table_models = GateDays.table_models
 
 	map_fixture : Db.MapData
 	map_fixture = GateMap.map_fixture
@@ -287,7 +298,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 87
+expect List.len(Gate.sources) == 88
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the

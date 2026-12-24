@@ -2,6 +2,7 @@ import core.Bus
 import core.Series
 import Db
 import DbTrace
+import Notch
 
 StateTrace :: [].{
 	# The trace view's state, one field of the window's model (Ui.Model's
@@ -82,6 +83,8 @@ StateTrace :: [].{
 		# the trace camera: zoom >= 1 windows [pan, pan + 1/zoom] of the session
 		zoom : F32,
 		pan : F32,
+		# the wheel's swipe on the trace (Notch.zoom)
+		swipe : Notch.Swipe,
 		# the sessions whose samples are in memory, by picker index: the load
 		# caches the newest and a picker re-read empties it; a switch or ghost
 		# to a cached index answers without a fetch
@@ -117,6 +120,7 @@ StateTrace :: [].{
 		ghost_day: "",
 		zoom: 1.0,
 		pan: 0.0,
+		swipe: Notch.no_swipe,
 		cache: [],
 	}
 

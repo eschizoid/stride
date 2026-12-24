@@ -1,7 +1,6 @@
 import rr.Devices
 import core.ConfigKeys
 import Scene
-import Scroll
 import Settings
 import StateSettings
 import Ui
@@ -149,8 +148,8 @@ UpdateSettings :: [].{
 	# notch scrolls the list under the pointer, and a selection the keys or
 	# a directive moved is brought into view. Leaving the view puts a field
 	# down.
-	step : { model : Ui.Model, d : Devices.Snapshot, d0 : Devices.Snapshot, view : U8, m : { x : F32, y : F32 }, setting : Str } -> { ui : StateSettings.SetUi, ask : Try(Ask, [NoWrite]) }
-	step = |{ model, d, d0, view, m, setting }| {
+	step : { model : Ui.Model, d : Devices.Snapshot, d0 : Devices.Snapshot, view : U8, m : { x : F32, y : F32 }, setting : Str, wheel_by : I64 } -> { ui : StateSettings.SetUi, ask : Try(Ask, [NoWrite]) }
+	step = |{ model, d, d0, view, m, setting, wheel_by }| {
 		ui0 = model.settings.ui
 		measure = Scene.measure_of(model)
 		dir = match asked(setting) {
@@ -248,7 +247,7 @@ UpdateSettings :: [].{
 				Ok(a) => { ..r.ui, outcomes: saving(r.ui.outcomes, a.key, a.value) }
 				Err(_) => r.ui
 			}
-			wheel = Scroll.notch((d.mouse.wheel_delta()).y)
+			wheel = wheel_by
 			offs = Settings.scrolled({ ..model, settings: { ..model.settings, ui: ui2 } }, measure, m.x, m.y, wheel, dir.moved or r.moved)
 			{ ui: { ..ui2, off: offs.off, off2: offs.off2 }, ask }
 		}

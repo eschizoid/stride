@@ -4,6 +4,7 @@ import rr.Shader
 import rr.Text
 import rr.Texture
 import Db
+import Notch
 import StateBoard
 import StateCareer
 import StateCoach
@@ -184,6 +185,9 @@ Ui :: [].{
 		# whether the pointer has moved, pressed or scrolled since launch:
 		# until it has, the window reads it as off the window (pointer_at)
 		pointer_seen : Bool,
+		# the fraction of a wheel notch waiting on the list it was scrolled
+		# over (Notch.rows)
+		list_wheel : Notch.Rest,
 		mouse_in : Bool,
 		# the day cursor the form board and the data table share: `cursor`
 		# counts days back from the latest measured day (-1 off), and

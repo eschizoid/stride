@@ -917,6 +917,14 @@ Settings :: [].{
 				),
 		)
 
+	# which list a wheel at (x, y) scrolls: the index of the list under it,
+	# or the number of lists when it is over none
+	list_under : Ui.Model, Scene.Measure, F32, F32 -> U64
+	list_under = |model, measure, x, y| {
+		ls = lists(model, measure)
+		(List.find_first_index(ls, |l| Marks.inside(x, y, l.panel))) ?? List.len(ls)
+	}
+
 	# the offsets after a frame's wheel notches over a list, and with the
 	# selected key brought into view after the keys moved it
 	scrolled : Ui.Model, Scene.Measure, F32, F32, I64, Bool -> { off : U64, off2 : U64 }
