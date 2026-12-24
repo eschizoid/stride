@@ -1067,10 +1067,10 @@ setting names is not on the PATH, `codex · exited with code 1` or `codex · end
 Until input lands after a refusal the words say why it was lost instead (`typing was lost`), and the dot keeps the
 state.
 
-Every agent's command line, fresh and resumed, ends by letting the commands the coach runs write `~/.stride`, the folder
-that holds the database and the coach folder, so they may write the database without the athlete widening the agent's
-sandbox. SQLite keeps a WAL database's `-wal` and `-shm` files beside it and creates or writes them to open and to
-change it, so a sandbox that lets the agent write only the coach folder leaves `stride` unable to open the database
+Every agent's start, fresh and resumed, lets the commands the coach runs write `~/.stride`, the folder that holds the
+database and the coach folder, so they may write the database without the athlete widening the agent's sandbox. SQLite
+keeps a WAL database's `-wal` and `-shm` files beside it and creates or writes them to open and to change it, so a
+sandbox that lets the agent write only the coach folder leaves `stride` unable to open the database
 (`unreadable_database`) or, once those files exist, unable to change it (`database_error`, `ReadOnly`), while the
 window, outside the sandbox, reads it as usual. Each agent documents the one-folder grant:
 
@@ -1084,11 +1084,17 @@ window, outside the sandbox, reads it as usual. Each agent documents the one-fol
   backslashes. The grant applies under `workspace-write`, the sandbox the athlete's own setting chooses; the panel does
   not choose one. That sandbox keeps the network off unless config turns it on; the coach folder's rules, below, run
   stride outside it, so `stride sync` reaches Strava once the athlete trusts that folder.
-- Claude Code's [CLI reference](https://code.claude.com/docs/en/cli-reference) describes `--add-dir` as adding
-  "additional working directories for Claude to read and edit files", and its
-  [sandbox reference](https://code.claude.com/docs/en/sandbox-reference) counts a folder given by `--add-dir` among
-  those its Bash sandbox, off until the athlete turns it on, lets commands write. Both lines take it; it takes every
-  argument after it up to the next flag as another folder, so it comes last.
+- Claude Code takes the grant from the settings file the panel names by `--settings`, not from `--add-dir`: an
+  interactive `--add-dir` for a folder its workspace trust does not cover asks the athlete to trust it first, at every
+  start, since the answer holds for that session only. Its
+  [settings reference](https://code.claude.com/docs/en/settings-reference) names `sandbox.filesystem.allowWrite`, the
+  paths beyond the working directory its Bash sandbox, off until the athlete turns it on, lets commands write, with a
+  leading `/` for an absolute path; the file gives it `~/.stride` and nothing else. Its
+  [permissions page](https://code.claude.com/docs/en/permissions) writes an absolute path in a `Read` rule after `//`,
+  and a Windows path in the POSIX form it matches (`C:\Users\a` as `/c/Users/a`), so the file allows `Read` of the
+  plugin's folder and the window's captures folder. Claude Code's sandbox runs on macOS and linux; on Windows the file
+  carries no sandbox setting. The panel never answers or suppresses a trust question and never writes Claude Code's own
+  record of trusted folders, so the one question about the coach folder itself, asked at its first start, stays.
 - Antigravity's [CLI reference](https://antigravity.google/docs/cli/reference) describes `--add-dir` as adding "a
   directory to the workspace", and its [terminal sandbox](https://antigravity.google/docs/sandbox) mounts the
   workspace's folders read-write. Both lines take it.
@@ -1139,7 +1145,7 @@ without reading the skill or running a command again. The last conversation is e
 folder the agent starts in, so it is the coach's and never a project's. None of the three needs a prompt to resume, and
 each opens the conversation interactively:
 
-- Claude Code: `claude --continue`, with the plugin, the permission file and the folder grant. Its
+- Claude Code: `claude --continue`, with the plugin and the settings file that holds its grants. Its
   [CLI reference](https://code.claude.com/docs/en/cli-reference) lists `claude -c` as continuing the "most recent
   conversation in current directory", beside `claude -c -p "query"` for a scripted turn, and its
   [sessions page](https://code.claude.com/docs/en/sessions) says `--continue` "reopens the most recent session in the
@@ -1166,18 +1172,29 @@ the marker it wrote and the next start begins a new conversation with the greeti
 A resumed conversation keeps the instructions it began with. Each agent reads the skill's file when it first uses it and
 keeps that text in the conversation, and none reads it again because the conversation was reopened. So the marker holds
 the mark of the skill the conversation last read (`Agent.skill_mark`: SHA-256 over `SKILL.md` and each reference file it
-links), and the window computes the mark of the skill it hands the coach now. While the two agree, a resume sends
-nothing. When they differ, as after an update that changed the instructions, or over an empty marker an older window
-left, the reopened conversation is sent one short message (`Agent.update_prompt`): Stride was updated, use the coaching
-skill again from the file it names, run no command, and answer in one short line. It goes where each agent takes a
-prompt on a resume: `claude --continue "<message>"`, `codex resume --last "<message>"`, `agy --continue -i "<message>"`.
-Claude Code's [skills page](https://code.claude.com/docs/en/skills) says that a skill invoked again whose rendered
-content differs from the copy already in the conversation is appended in full, so asking for the skill again is the
-reload and no new conversation is needed; Codex and Antigravity read the file the message names. The marker takes the
-new mark as that start begins, and a start that ends with a code other than 0 within 15 seconds gets back the mark it
-held, so a failed start does not count as told and the next one tells again. Because the mark is the skill files' own,
-two builds that carry the same instructions share it whatever version they report, and an update that leaves the skill
-alone sends nothing. A window that hands no skill knows no mark and never tells.
+links), and the window computes the mark of the skill it hands the coach now. A resume never sends the conversation
+anything, whether the two agree or not: reopening the panel after an update looks like reopening it on any other day.
+The note travels in the engine's own answers instead. The window starts every agent, on every system, with three
+variables: `STRIDE_COACH_SKILL`, the skill's file; `STRIDE_COACH_MARK`, its mark; and `STRIDE_COACH_MARKER`, the
+marker's path (`core.Bus.coach_skill_var` and its neighbours). The commands an agent runs inherit them: Claude Code and
+Antigravity run commands in the environment they were started with, and Codex's default `shell_environment_policy`
+passes on every variable but those whose names hold `KEY`, `SECRET` or `TOKEN`. While the marker holds another mark,
+every answer the engine gives the agent carries a `notice` beside `data` or `error` in its envelope, and the same
+sentence on stderr, so an answer piped to a filter still shows it: the update changed the coaching instructions since
+this conversation last read them; read the file it names again, and the files it links, before answering
+(`Output.coach_notice!`). The agent therefore learns of the change in the first answer it reads from the engine, which
+is when the instructions start to count, and an athlete who reopens the panel several times without asking anything
+leaves the notice waiting. The first command that carries it records when, in a file beside the marker
+(`.started-<agent>.notice`); every command for ten minutes after carries it again, so a turn that drops one answer sees
+the next, and the first command after that writes the mark to the marker and carries none. The engine cannot see whether
+the agent read the file, so an agent that ignored the notice for those ten minutes is not told again for that update: it
+goes on coaching from the instructions its conversation already holds, as it would have without the notice, until it
+reads the skill again of its own accord, its conversation is compacted, or a new conversation starts. The next update
+that changes the instructions still reaches it, since its mark differs from the one the marker then holds and starts a
+new notice. A fresh conversation's marker takes the mark it starts with, so it is never told. Because the mark is the
+skill files' own, two builds that carry the same instructions share it whatever version they report, and an update that
+leaves the skill alone tells nothing. A window that hands no skill knows no mark and never tells, and a command run
+anywhere without the variables answers as it always has.
 
 A new conversation the athlete starts inside an agent, with the agent's own command for one, is its last conversation
 from then on, and so is one they start by hand in `~/.stride/coach` itself, since each agent finds the folder's most

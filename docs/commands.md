@@ -67,8 +67,9 @@ your power history.
 The coach panel's settings are `coach_panel` (`on` or `off`; unset, on when the window finds Claude Code, Codex or
 Antigravity, off when it finds none), `coach_agent` (`claude`, `codex`, `agy` or `shell`; unset, whichever agent the
 window finds) and `coach_resume` (`on`, the default: every start after the first reopens the coach's last conversation
-as it was left and sends it nothing, so the coach waits for you, except one short message to read the instructions again
-after an update changed them; `off`: every start begins a new conversation with a greeting). docs/viz.md describes each.
+as it was left and sends it nothing, so the coach waits for you, an update included, whose changed instructions the
+agent learns of from the `notice` in stride's next answer; `off`: every start begins a new conversation with a
+greeting). docs/viz.md describes each.
 
 ### `stride config unset <key>`
 

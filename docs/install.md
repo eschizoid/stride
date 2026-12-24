@@ -145,8 +145,8 @@ Claude Code, Codex and Antigravity it finds on the PATH. Each one installs with 
   `%LOCALAPPDATA%\agy\bin`
 
 The agent signs in with its own login, as it does in a terminal, and the panel never reads its credentials. Each start
-after the first reopens the agent's last conversation and sends it nothing, so it waits for you to type; after an update
-changes the coaching instructions, it sends one short message asking the agent to read them again.
+after the first reopens the agent's last conversation and sends it nothing, so it waits for you to type, after an update
+too: the agent learns that the coaching instructions changed from stride's next answer, and reads them again then.
 `stride config set coach_resume off` starts a new conversation every time instead. [docs/viz.md](viz.md#the-coach-panel)
 describes the panel.
 

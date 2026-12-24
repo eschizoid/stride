@@ -441,6 +441,27 @@ Bus :: [].{
 	agent_values : List(Str)
 	agent_values = ["claude", "codex", "agy", "shell"]
 
+	# ── what the coach's commands are told after an update ────────────────
+	# The window starts the coach's agent with the skill file it hands the
+	# coach, that skill's mark and the marker file in the coach's folder,
+	# which holds the mark of the skill the agent's conversation last read,
+	# in these variables; every stride command the agent runs inherits them,
+	# and the engine reads them to say once per update that the instructions
+	# changed (cli Output.coach_notice!). Beside the marker, the file named
+	# by notice_suffix holds the mark a notice stands for and when it first
+	# stood; a fresh conversation removes it.
+	coach_skill_var : Str
+	coach_skill_var = "STRIDE_COACH_SKILL"
+
+	coach_mark_var : Str
+	coach_mark_var = "STRIDE_COACH_MARK"
+
+	coach_marker_var : Str
+	coach_marker_var = "STRIDE_COACH_MARKER"
+
+	notice_suffix : Str
+	notice_suffix = ".notice"
+
 	# ── whether the coach picks up its last conversation ──────────────────
 	# `stride config set coach_resume off` starts each coach with a new
 	# conversation. Only "off" does: absent, "on" or unreadable, the panel

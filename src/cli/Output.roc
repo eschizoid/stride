@@ -2,6 +2,9 @@ import pf.Stdout
 import pf.Stderr
 import pf.Env
 import pf.OsStr
+import pf.Path
+import pf.Utc
+import core.Bus
 import RenderSync
 import Config
 
@@ -114,7 +117,12 @@ Output :: [].{
 	json_schema_version = 4
 
 	out! = |payload, render|
-		if (json_mode!({})) emit_ok!(payload) else Stdout.line!(render(payload))
+		if json_mode!({}) {
+			emit_ok!(payload)
+		} else {
+			notice_line!(coach_notice!({}))
+			Stdout.line!(render(payload))
+		}
 
 	# every JSON success is wrapped `{ schema_version, data }`; `data` is the command
 	# payload. Errors go through emit_err! and are `{ schema_version, error }` instead —
@@ -128,12 +136,21 @@ Output :: [].{
 		# {schema_version, data} envelope is then assembled by interpolation. Our floats
 		# are always finite, so Err never fires.
 		d = Json.to_str_try(val) ? JsonEncodeFailed
-		Stdout.line!("{\"schema_version\":${(json_schema_version).to_str()},\"data\":${d}}")
+		n = coach_notice!({})
+		notice_line!(n)
+		Stdout.line!("{\"schema_version\":${(json_schema_version).to_str()},\"data\":${d}${notice_field(n)}}")
 	}
 
 	emit_err! : Str, Str => Try({}, _)
-	emit_err! = |code, msg|
-		Stdout.line!(Json.to_str({ schema_version: json_schema_version, error: { code, message: msg } }))
+	emit_err! = |code, msg| {
+		n = coach_notice!({})
+		notice_line!(n)
+		Stdout.line!("{\"schema_version\":${(json_schema_version).to_str()},\"error\":${Json.to_str({ code, message: msg })}${notice_field(n)}}")
+	}
+
+	# the envelope's notice, after a comma, or nothing
+	notice_field : Str -> Str
+	notice_field = |n| if (n == "") "" else ",\"notice\":${Json.to_str(n)}"
 	# Output mode: humans get tables, machines ask for JSON — by `--json` on the
 	# command (which re-execs with STRIDE_FORMAT set for the child, see main.roc)
 	# or by STRIDE_FORMAT=json for a whole session.
@@ -226,10 +243,14 @@ Output :: [].{
 	# failure, the status carries the fact that there WAS one.
 	err_out! : Str, Str => Try({}, _)
 	err_out! = |code, msg| {
-		(if (json_mode!({}))
-			emit_err!(code, msg)
-		else
-			Stdout.line!(msg))?
+		(
+			if (json_mode!({}))
+				emit_err!(code, msg)
+			else {
+				notice_line!(coach_notice!({}))
+				Stdout.line!(msg)
+			}
+		)?
 		Err(Exit(error_status))
 	}
 
@@ -242,7 +263,7 @@ Output :: [].{
 	# such a process, and allowing writes to the one folder is enough.
 	unwritable_folder_msg : Str -> Str
 	unwritable_folder_msg = |dir|
-		"this program may not write ${dir}, where SQLite keeps the files it needs beside the database. The program running stride may not be allowed to write the stride folder, for example an AI agent's sandbox: allow it to write ${dir} (`--add-dir` in Claude Code, Codex and Antigravity, and for a resumed Codex session `sandbox_workspace_write.writable_roots`), rather than giving it full access"
+		"this program may not write ${dir}, where SQLite keeps the files it needs beside the database. The program running stride may not be allowed to write the stride folder, for example an AI agent's sandbox: allow it to write ${dir} (`sandbox.filesystem.allowWrite` in Claude Code's settings, `--add-dir` in Codex and Antigravity, and for a resumed Codex session `sandbox_workspace_write.writable_roots`), rather than giving it full access"
 
 	# A database at `path` that SQLite could not open, with whether this
 	# process may write its folder `dir`: when it may not, that is why;
@@ -402,6 +423,94 @@ Output :: [].{
 			Stdout.line!(if (by_setup) zone_config_help else zone_config_help_export))?
 		Err(Exit(error_status))
 	}
+
+	# ── the coach's notice ───────────────────────────────────────────────
+	# The window's coach panel starts its agent with three variables: the
+	# skill file it hands the coach (Bus.coach_skill_var), that skill's mark
+	# (Bus.coach_mark_var) and the marker file in the coach's folder that holds
+	# the mark of the skill the agent's conversation last read
+	# (Bus.coach_marker_var). A fresh conversation's marker holds the mark it
+	# started with. While the marker holds another mark, as after an update
+	# changed the coaching instructions, every stride command the agent runs
+	# carries a notice naming the skill file to read again: in the envelope
+	# as `notice`, beside `data` or `error`, and as a line on stderr, so an
+	# answer piped to a filter still shows it. The notice stands for
+	# notice_window_s after the first command that carries it, so a turn
+	# that drops one answer sees it in the next; the first command after
+	# that writes the mark to the marker and says nothing. The window never
+	# sends the agent a message, and an athlete who reopens the panel
+	# without asking anything leaves the notice waiting. Without the
+	# variables, as in any terminal, nothing changes.
+	notice_window_s : I64
+	notice_window_s = 600
+
+	# the notice, naming the skill file
+	notice_text : Str -> Str
+	notice_text = |skill| "Stride was updated, and its coaching instructions changed since this conversation last read them: read ${skill} again, and the files it links, before you answer. Once is enough, even if this line shows again."
+
+	# The file beside the marker that holds the mark a notice is standing
+	# for and, on the next line, when the first command carried it.
+	pending_path : Str -> Str
+	pending_path = |marker| "${marker}${Bus.notice_suffix}"
+
+	# What a command does about the notice, from the mark the window hands
+	# the coach, the mark the marker holds, the pending file's text and the
+	# time: say it and record when it first stood, say it again, or say
+	# nothing and write the mark to the marker once its time is over.
+	Notice : [Quiet, First, Again, Done]
+
+	notice_of : { mark : Str, read : Str, pending : Str, now : I64 } -> Notice
+	notice_of = |{ mark, read, pending, now }|
+		if mark == "" or read == mark {
+			Quiet
+		} else {
+			lines = Str.split_on(pending, "\n")
+			same = (List.first(lines) ?? "") == mark
+			since = match List.get(lines, 1) {
+				Ok(s) => (I64.from_str(Str.trim(s))) ?? now
+				Err(_) => now
+			}
+			if (!same) First else if (now - since < notice_window_s) Again else Done
+		}
+
+	# The notice this command carries, "" for none, after keeping the files
+	# by notice_of's rule. A file that cannot be read reads as empty, and
+	# one that cannot be written leaves the notice standing.
+	coach_notice! : {} => Str
+	coach_notice! = |{}| {
+		var_of! = |name| (Env.var_str!(OsStr.from_str(name))) ?? ""
+		skill = var_of!(Bus.coach_skill_var)
+		mark = var_of!(Bus.coach_mark_var)
+		marker = var_of!(Bus.coach_marker_var)
+		if skill == "" or mark == "" or marker == "" {
+			""
+		} else {
+			read = (Path.read_utf8!(Path.utf8(marker))) ?? ""
+			pending = (Path.read_utf8!(Path.utf8(pending_path(marker)))) ?? ""
+			now = (Utc.to_millis_since_epoch(Utc.now!()) // 1000).to_i64_wrap()
+			match notice_of({ mark, read: Str.trim(read), pending, now }) {
+				Quiet => ""
+				First => {
+					_ = Path.write_bytes!(Path.utf8(pending_path(marker)), Str.to_utf8("${mark}\n${I64.to_str(now)}\n"))
+					notice_text(skill)
+				}
+				Again => notice_text(skill)
+				Done => {
+					_ = Path.write_bytes!(Path.utf8(marker), Str.to_utf8(mark))
+					_ = Path.delete!(Path.utf8(pending_path(marker)))
+					""
+				}
+			}
+		}
+	}
+
+	# the notice on stderr, where nothing parses
+	notice_line! : Str => {}
+	notice_line! = |n| {
+		if n != "" {
+			_ = Stderr.line!(n)
+		}
+	}
 }
 
 # A database this process may not write the folder of names that folder, the
@@ -412,7 +521,7 @@ expect {
 	sandboxed = Output.unreadable_database_msg("/h/.stride/db.sqlite", "/h/.stride", Bool.False)
 	plain = Output.unreadable_database_msg("/h/.stride/db.sqlite", "/h/.stride", Bool.True)
 	Str.starts_with(sandboxed, "/h/.stride/db.sqlite exists but could not be opened: this program may not write /h/.stride,")
-		and Str.contains(sandboxed, "for example an AI agent's sandbox: allow it to write /h/.stride (`--add-dir` in Claude Code, Codex and Antigravity, and for a resumed Codex session `sandbox_workspace_write.writable_roots`), rather than giving it full access")
+		and Str.contains(sandboxed, "for example an AI agent's sandbox: allow it to write /h/.stride (`sandbox.filesystem.allowWrite` in Claude Code's settings, `--add-dir` in Codex and Antigravity, and for a resumed Codex session `sandbox_workspace_write.writable_roots`), rather than giving it full access")
 		and !(Str.contains(plain, "sandbox")) and Str.contains(plain, "check its permissions and the ownership of its directory")
 		and List.all([sandboxed, plain], |m| Str.ends_with(m, "(`init` will not fix this)"))
 }
@@ -436,3 +545,22 @@ expect {
 		and Str.contains((List.first(Str.split_on(screen, "threshold_hr=")) ?? ""), "max_hr=")
 		and Str.contains((List.first(Str.split_on(line, "threshold_hr=")) ?? ""), "max_hr=")
 }
+
+# A conversation that read the skill it is handed, or a window that hands
+# none, hears nothing; another mark stands as a notice from the first
+# command, again until its time is over, then is written to the marker;
+# a pending file for an older mark starts the notice afresh
+expect Output.notice_of({ mark: "b", read: "b", pending: "", now: 100 }) == Quiet
+	and Output.notice_of({ mark: "", read: "a", pending: "", now: 100 }) == Quiet
+	and Output.notice_of({ mark: "b", read: "a", pending: "", now: 100 }) == First
+	and Output.notice_of({ mark: "b", read: "", pending: "", now: 100 }) == First
+	and Output.notice_of({ mark: "b", read: "a", pending: "b\n100\n", now: 100 + Output.notice_window_s - 1 }) == Again
+	and Output.notice_of({ mark: "b", read: "a", pending: "b\n100\n", now: 100 + Output.notice_window_s }) == Done
+	and Output.notice_of({ mark: "c", read: "a", pending: "b\n100\n", now: 100 + Output.notice_window_s }) == First
+	and Output.notice_of({ mark: "b", read: "a", pending: "b\nnot a time\n", now: 900 }) == Again
+
+# the notice names the skill file, and the envelope carries it as one more
+# key only when there is one
+expect Str.contains(Output.notice_text("/h/.stride/plugin/skills/stride/SKILL.md"), "read /h/.stride/plugin/skills/stride/SKILL.md again")
+	and Output.notice_field("") == ""
+	and Output.notice_field("read \"x\" again") == ",\"notice\":\"read \\\"x\\\" again\""

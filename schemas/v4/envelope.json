@@ -14,6 +14,10 @@
       "description": "The envelope version. Pinned by enum so a binary stamping the wrong version fails conformance, not just the one e2e equality check."
     },
     "data": {},
+    "notice": {
+      "type": "string",
+      "description": "Present only when the command ran with the coach panel's variables (STRIDE_COACH_SKILL, STRIDE_COACH_MARK, STRIDE_COACH_MARKER) and the agent's conversation has not read the skill that mark names: a sentence naming the skill file to read again. Absent in any terminal without the variables."
+    },
     "error": {
       "type": "object",
       "required": [

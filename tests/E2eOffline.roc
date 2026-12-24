@@ -3,7 +3,7 @@
 # database, so their order is part of what they check.
 
 import pf.Stdout
-import E2eAgent exposing [b_agent_loop!, b_command_schemas!]
+import E2eAgent exposing [b_agent_loop!, b_coach_notice!, b_command_schemas!]
 import E2eAnalyze exposing [b_invalidation!, b_narration!, b_pace_fill!, b_seed_analyze!]
 import E2eDatabase exposing [b_concurrency!, b_migration!, b_release_migrations!]
 import E2eImport exposing [b_compare!, b_import!, b_rpe!, b_strength_import!, b_tte_families!]
@@ -119,6 +119,7 @@ E2eOffline :: [].{
 		b_forecast_check!(ctx)?
 		b_human!(ctx)?
 		b_command_schemas!(ctx)?
+		b_coach_notice!(ctx)?
 		# LAST of the substantive scenarios: the loop needs a rich, analyzed fixture — real
 		# activities to complete against and a populated adherence window — so it runs after
 		# everything that builds one, and before the two that rebuild the database.
