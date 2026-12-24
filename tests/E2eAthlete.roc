@@ -21,8 +21,8 @@
 import pf.Stdout
 import pf.Stderr
 import E2eKit exposing [env_or!, sh!]
-import E2eAthleteSql
-import E2eAthleteRecordings
+import E2eAthleteSql exposing [export_strava, gps_runs, gps_streams, hr_gaps, log, logs, modes, one, pastes, prelude, rate, rate_by_kind, series, stream_kinds, streams, two_classes, wprime_table]
+import E2eAthleteRecordings exposing [around_break, couch_to_5k, easy_pool, gym_hr, lake_swims, odd_hr, pool_swimmer, ramp, relative_effort, steady_swims, treadmill_weeks, walker_positions, walker_sessions, weekly]
 
 E2eAthlete :: [].{
 	run_athlete! : {} => Try({}, [AthleteFailed])
@@ -39,7 +39,7 @@ E2eAthlete :: [].{
 				Err(AthleteFailed)
 			} else {
 				lines = List.drop_if(Str.split_on(flat, "\n"), |l| Str.is_empty(l) or l == done_mark)
-				match program(lines, dir) {
+				match athlete_program(lines, dir) {
 					Ok(sql) => {
 						_ = Stdout.write!(sql)
 						Ok({})
@@ -67,8 +67,8 @@ E2eAthlete :: [].{
 		\\    else $k + "=" + ($v | flat) end] | join([9] | implode)
 
 	# the whole program: the tables, every step in order, and the export
-	program : List(Str), Str -> Try(Str, Str)
-	program = |lines, dir| {
+	athlete_program : List(Str), Str -> Try(Str, Str)
+	athlete_program = |lines, dir| {
 		steps = List.map(lines, parse_line)
 		rendered = List.map_try(
 			List.map_with_index(steps, |s, i| (s, i)),
@@ -77,7 +77,7 @@ E2eAthlete :: [].{
 		if List.is_empty(rendered) {
 			Err("the spec lists no step")
 		} else {
-			Ok(Str.join_with(List.concat([E2eAthleteSql.prelude, E2eAthleteSql.wprime_table], List.append(rendered, E2eAthleteSql.export_strava(dir))), "\n").concat("\n"))
+			Ok(Str.join_with(List.concat([prelude, wprime_table], List.append(rendered, export_strava(dir))), "\n").concat("\n"))
 		}
 	}
 
@@ -148,9 +148,9 @@ E2eAthlete :: [].{
 		match what {
 			"series" => {
 				mode = get(step, "mode")?
-				if List.contains(E2eAthleteSql.modes, mode) {
+				if List.contains(modes, mode) {
 					Ok(
-						E2eAthleteSql.series({
+						series({
 							id0: get(step, "id0")?,
 							sport: get(step, "sport")?,
 							n: get(step, "n")?,
@@ -170,7 +170,7 @@ E2eAthlete :: [].{
 
 			"one" =>
 				Ok(
-					E2eAthleteSql.one({
+					one({
 						id: get(step, "id")?,
 						sport: get(step, "sport")?,
 						day: day_sql(step)?,
@@ -187,7 +187,7 @@ E2eAthlete :: [].{
 			"weekly" => {
 				mode = get(step, "mode")?
 				Ok(
-					E2eAthleteRecordings.weekly({
+					weekly({
 						id0: get(step, "id0")?,
 						sport: get(step, "sport")?,
 						weeks: get(step, "weeks")?,
@@ -226,20 +226,20 @@ E2eAthlete :: [].{
 
 			"streams" => {
 				kinds = list(step, "kinds")
-				match List.find_first(kinds, |k| !(List.contains(E2eAthleteSql.stream_kinds, k))) {
+				match List.find_first(kinds, |k| !(List.contains(stream_kinds, k))) {
 					Ok(bad) => Err("no stream kind ${bad}")
-					Err(_) => Ok(E2eAthleteSql.streams(get(step, "where")?, kinds))
+					Err(_) => Ok(streams(get(step, "where")?, kinds))
 				}
 			}
 
-			"gps_streams" => Ok(E2eAthleteSql.gps_streams(get(step, "where")?))
-			"gps_runs" => Ok(E2eAthleteSql.gps_runs(get(step, "where")?))
-			"hr_gaps" => Ok(E2eAthleteSql.hr_gaps(get(step, "late")?, get(step, "drops")?))
-			"two_classes" => Ok(E2eAthleteSql.two_classes(get(step, "where")?))
-			"log" => Ok(E2eAthleteSql.log(get(step, "id")?, list(step, "sets")))
-			"logs" => Ok(E2eAthleteSql.logs(int(step, "id0")?, int(step, "n")?, int(step, "rise")?))
-			"pastes" => Ok(E2eAthleteSql.pastes(get(step, "id0")?, get(step, "n")?))
-			"rate" => Ok(E2eAthleteSql.rate(get(step, "where")?, opt(step, "rpe", E2eAthleteSql.rate_by_kind)))
+			"gps_streams" => Ok(gps_streams(get(step, "where")?))
+			"gps_runs" => Ok(gps_runs(get(step, "where")?))
+			"hr_gaps" => Ok(hr_gaps(get(step, "late")?, get(step, "drops")?))
+			"two_classes" => Ok(two_classes(get(step, "where")?))
+			"log" => Ok(log(get(step, "id")?, list(step, "sets")))
+			"logs" => Ok(logs(int(step, "id0")?, int(step, "n")?, int(step, "rise")?))
+			"pastes" => Ok(pastes(get(step, "id0")?, get(step, "n")?))
+			"rate" => Ok(rate(get(step, "where")?, opt(step, "rpe", rate_by_kind)))
 
 			"strava_rate" => {
 				table = opt(step, "table", "sess")
@@ -253,14 +253,14 @@ E2eAthlete :: [].{
 				}
 			}
 
-			"relative_effort" => Ok(E2eAthleteRecordings.relative_effort)
+			"relative_effort" => Ok(relative_effort)
 
 			"ramp" => {
 				build = list(step, "build")
 				match build {
 					[b7, b6, b5, b4] =>
 						Ok(
-							E2eAthleteRecordings.ramp({
+							ramp({
 								weekdays: Str.join_with(list(step, "weekdays"), ", "),
 								secs: get(step, "secs")?,
 								p: get(step, "p")?,
@@ -278,7 +278,7 @@ E2eAthlete :: [].{
 
 			"around_break" =>
 				Ok(
-					E2eAthleteRecordings.around_break({
+					around_break({
 						id0: get(step, "id0")?,
 						after: opt(step, "after", "0") == "1",
 						n: opt(step, "n", "0"),
@@ -289,16 +289,16 @@ E2eAthlete :: [].{
 					}),
 				)
 
-			"odd_hr" => Ok(E2eAthleteRecordings.odd_hr)
-			"steady_swims" => Ok(E2eAthleteRecordings.steady_swims)
-			"couch_to_5k" => Ok(E2eAthleteRecordings.couch_to_5k)
-			"treadmill_weeks" => Ok(E2eAthleteRecordings.treadmill_weeks(get(step, "from_week")?))
-			"pool_swimmer" => Ok(E2eAthleteRecordings.pool_swimmer)
-			"easy_pool" => Ok(E2eAthleteRecordings.easy_pool)
-			"lake_swims" => Ok(E2eAthleteRecordings.lake_swims)
-			"walker_sessions" => Ok(E2eAthleteRecordings.walker_sessions)
-			"walker_positions" => Ok(E2eAthleteRecordings.walker_positions)
-			"gym_hr" => Ok(E2eAthleteRecordings.gym_hr)
+			"odd_hr" => Ok(odd_hr)
+			"steady_swims" => Ok(steady_swims)
+			"couch_to_5k" => Ok(couch_to_5k)
+			"treadmill_weeks" => Ok(treadmill_weeks(get(step, "from_week")?))
+			"pool_swimmer" => Ok(pool_swimmer)
+			"easy_pool" => Ok(easy_pool)
+			"lake_swims" => Ok(lake_swims)
+			"walker_sessions" => Ok(walker_sessions)
+			"walker_positions" => Ok(walker_positions)
+			"gym_hr" => Ok(gym_hr)
 			_ => Err("no step ${what}")
 		}
 	}

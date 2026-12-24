@@ -5,7 +5,7 @@
 # `laps_fx`, `list_patch_fx` and the rates), with the source of each
 # assumption beside it. Every function is pure and returns SQL text.
 
-import E2eAthleteSql
+import E2eAthleteSql exposing [hard_of, kind_of, secs_of]
 
 E2eAthleteRecordings :: [].{
 	# Two signals on one session. A rider and runner, twenty-six weeks, a ride
@@ -45,8 +45,8 @@ E2eAthleteRecordings :: [].{
 	# build.
 	ramp : { weekdays : Str, secs : Str, p : Str, spike : Str, b7 : Str, b6 : Str, b5 : Str, b4 : Str } -> Str
 	ramp = |r| {
-		kind = E2eAthleteSql.kind_of("mixed", "1000 + d")
-		hard = E2eAthleteSql.hard_of("mixed", "1000 + d")
+		kind = kind_of("mixed", "1000 + d")
+		hard = hard_of("mixed", "1000 + d")
 		days = "dow IN (${r.weekdays})"
 		\\CREATE TABLE ramp_days AS
 		\\WITH RECURSIVE k(d) AS (SELECT 0 UNION ALL SELECT d + 1 FROM k WHERE d < 48 * 7 + 6)
@@ -110,8 +110,8 @@ E2eAthleteRecordings :: [].{
 	# moves its heart rate by `hro`.
 	weekly : { id0 : Str, sport : Str, weeks : Str, weekdays : Str, secs : Str, hr : Str, mode : Str, hro : Str } -> Str
 	weekly = |w| {
-		kind = E2eAthleteSql.kind_of(w.mode, "id")
-		hard = E2eAthleteSql.hard_of(w.mode, "id")
+		kind = kind_of(w.mode, "id")
+		hard = hard_of(w.mode, "id")
 		"WITH RECURSIVE k(d) AS (SELECT 0 UNION ALL SELECT d + 1 FROM k WHERE d < ${w.weeks} * 7 - 1),\nx AS (SELECT d, date('now', '-' || d || ' days') AS day FROM k WHERE CAST(strftime('%w', 'now', '-' || d || ' days') AS INTEGER) IN (${w.weekdays})),\ny AS (SELECT ${w.id0} + row_number() OVER (ORDER BY d) - 1 AS id, day FROM x)\nINSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s, hro)\nSELECT id, '${w.sport}', day, ${w.secs}, NULL, ${w.hr}, NULL, NULL, ${kind}, ${hard}, ${w.hro} FROM y;"
 	}
 
@@ -130,9 +130,9 @@ E2eAthleteRecordings :: [].{
 		gap_start = "date('now', 'start of month', '-${b.from_months} months')"
 		kexpr = if (b.after) "date(${gap_end}, '+' || ((i + 1) * ${b.step}) || ' days') <= date('now')" else "i < ${b.n}"
 		dayexpr = if (b.after) "date(${gap_end}, '+' || (i * ${b.step}) || ' days')" else "date(${gap_start}, '-' || ((i + 1) * ${b.step}) || ' days')"
-		kind = E2eAthleteSql.kind_of("mixed", "i / 2")
-		hard = E2eAthleteSql.hard_of("mixed", "i / 2")
-		secs = E2eAthleteSql.secs_of
+		kind = kind_of("mixed", "i / 2")
+		hard = hard_of("mixed", "i / 2")
+		secs = secs_of
 		"WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE ${kexpr}),\nx AS (SELECT i, ${b.id0} + i AS id FROM k)\nINSERT INTO sess (id, sport, day, secs, cruise, hr, p, v, kind, hard_s)\nSELECT id, CASE WHEN i % 2 = 0 THEN 'Ride' ELSE 'Run' END, ${dayexpr}, ${secs}, CASE WHEN i % 2 = 0 THEN 8.0 END, 0,\n       CASE WHEN i % 2 = 0 THEN ${b.p} END, CASE WHEN i % 2 = 1 THEN 3.4 END, ${kind}, ${hard} FROM x;"
 	}
 
