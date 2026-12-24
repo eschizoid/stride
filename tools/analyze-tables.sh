@@ -23,8 +23,12 @@
 #
 # The computed tables are the ones `stride analyze` rebuilds: activity_metrics,
 # activity_segments, daily_load and strength_sets. activity_metrics'
-# computed_at is the clock time of the run, so the dump leaves it out. What
-# this cannot see: a computed table missing from that list keeps the rows the
+# computed_at is the clock time of the run, so the dump leaves it out. daily_load
+# runs to the day of the analyze, so when midnight falls between the two runs one
+# holds a day more; `diff` compares it up to the last day both hold, and fails when
+# their last days are more than one apart or either holds none.
+#
+# What this cannot see: a computed table missing from that list keeps the rows the
 # Linux build wrote in both copies, so a new computed table joins the list in
 # `reset`; and a number the engine computes at read time without storing it
 # (a command's payload) is outside every table.
@@ -36,12 +40,15 @@ usage="usage: analyze-tables.sh reset <home> <out home> | dump <db> | diff <db a
 
 dump() {
   db="$1"
+  through="${2:-9999-12-31}"
   for t in $("$sq" "$db" "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name" | tr -d '\r'); do
     cols=$("$sq" "$db" "SELECT group_concat('\"' || name || '\"', ', ') FROM (SELECT name FROM pragma_table_info('$t') WHERE name != 'computed_at' ORDER BY cid)" | tr -d '\r')
     n=$("$sq" "$db" "SELECT COUNT(*) FROM pragma_table_info('$t') WHERE name != 'computed_at'" | tr -d '\r')
     order=$(seq 1 "$n" | paste -sd, -)
     echo "== $t"
-    "$sq" -cmd ".mode quote" "$db" "SELECT $cols FROM \"$t\" ORDER BY $order" | tr -d '\r'
+    where=""
+    [ "$t" = daily_load ] && where="WHERE day <= '$through'"
+    "$sq" -cmd ".mode quote" "$db" "SELECT $cols FROM \"$t\" $where ORDER BY $order" | tr -d '\r'
   done
 }
 
@@ -68,8 +75,14 @@ case "${1:-}" in
     [ "$scored" -gt 0 ] || { echo "analyze-tables: $2 holds no scored session, so there is nothing to compare" >&2; exit 1; }
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' EXIT
-    dump "$2" > "$tmp/a"
-    dump "$3" > "$tmp/b"
+    last_a=$("$sq" "$2" "SELECT MAX(day) FROM daily_load" | tr -d '\r')
+    last_b=$("$sq" "$3" "SELECT MAX(day) FROM daily_load" | tr -d '\r')
+    gap=$("$sq" ":memory:" "SELECT COALESCE(ABS(julianday('$last_a') - julianday('$last_b')) <= 1, 0)" | tr -d '\r')
+    [ "$gap" = 1 ] || { echo "analyze-tables: daily_load ends on '$last_a' in $2 and '$last_b' in $3, more than a midnight apart" >&2; exit 1; }
+    through="$last_a"
+    if [ "$last_b" '<' "$last_a" ]; then through="$last_b"; fi
+    dump "$2" "$through" > "$tmp/a"
+    dump "$3" "$through" > "$tmp/b"
     if cmp -s "$tmp/a" "$tmp/b"; then
       echo "analyze-tables: the same $(wc -l < "$tmp/a" | tr -d ' ') lines, $scored sessions scored, in $2 and $3"
     else
