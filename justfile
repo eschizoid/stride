@@ -652,6 +652,18 @@ platform-check:
 module-size:
     sh tools/module-size.sh
 
+# every major sport has a trained athlete and one who never trains hard, and
+# every edge case its athlete, read from tests/athletes (ADR 0028)
+athlete-grid:
+    sh tools/athlete-grid.sh
+
+# fake athletes drawn from fresh seeds (or the seeds given), each built and held
+# to the engine's invariants (tools/random-athletes.sh); builds ./stride and
+# ./e2e first. A failing athlete prints its seed, which rebuilds it.
+random-athletes *seeds: build
+    {{roc}} build tests/e2e.roc --output=e2e --opt=dev --no-cache
+    work="$(mktemp -d)"; sh tools/random-athletes.sh ./stride ./e2e "$work" {{ if seeds == "" { "--fresh 4" } else { seeds } }}
+
 # no workflow chooses its own compiler, and the justfile's viz_pin names the one pin
 pin-check:
     sh tools/pin-check.sh

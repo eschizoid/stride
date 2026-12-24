@@ -563,12 +563,13 @@ Pace :: [].{
 	gps_run = |seed, legs, stops| Pace.gps_record(seed, Pace.gps_seconds(legs), stops)
 
 	# An open-water swim as a wrist's GPS records it, as the swimmer fake
-	# athlete's are built (shape_swimmer in tools/fake-athletes.sh cites
-	# each part): each second's speed from `legs` (centimetres a second, for
-	# so many seconds), a sample every 1 to 3 seconds drawn from `seed`, the
-	# distance to the tenth of a metre, and in every 30 seconds a fix lost
-	# for 2 to 15 seconds from one of its first ten, through which the
-	# distance holds and after which it jumps on by what was swum.
+	# athlete's are built (the pool_swimmer recording in
+	# tests/E2eAthleteRecordings.roc cites each part): each second's speed
+	# from `legs` (centimetres a second, for so many seconds), a sample every
+	# 1 to 3 seconds drawn from `seed`, the distance to the tenth of a metre,
+	# and in every 30 seconds a fix lost for 2 to 15 seconds from one of its
+	# first ten, through which the distance holds and after which it jumps on
+	# by what was swum.
 	gps_swim : I64, List({ secs : I64, cms : I64 }) -> { time : List(F64), dist : List(F64) }
 	gps_swim = |seed, legs| {
 		moving = gps_seconds(legs)

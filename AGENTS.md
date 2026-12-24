@@ -111,6 +111,12 @@ network unless its entry says so.
   names or branches on an operating system.
 - `tools/module-size.sh` (`just module-size`): no module under `src/` or `tests/` is longer than the line budget the
   script sets.
+- `tools/athlete-grid.sh` (`just athlete-grid`): every major sport has a fake athlete who trains it and one who never
+  trains hard, and every edge case its athlete, read from `tests/athletes/` (ADR 0028).
+- `tools/random-athletes.sh` (`just random-athletes`, CI's `random-athletes` job on a fixed set of seeds): fake athletes
+  drawn from seeds by the e2e harness hold every check the athletes of `tests/athletes/` meet and the engine's
+  invariants (a stated reason for every missing number, absence never zeroed, every payload valid, an athlete who never
+  trains hard read as one); a failure prints its seed, which rebuilds it.
 - `tools/roc-viz.sh` (`just viz-check`, `just viz-test`): the window type-checks, and every expect the source declares
   is one the runner reports passing.
 - `tools/viz-bus.sh` (`just viz-bus`): the real window, headless, honours its bus.
@@ -137,8 +143,9 @@ network unless its entry says so.
 
 Tools you run, each with the recipe that runs it:
 
-- `tools/fake-athletes.sh` (`just viz-shapes`): builds one sandboxed home per athlete data shape; CI's `viz-shapes`
-  matrix runs it with `tools/viz-shapes.sh`, a group of athletes per job.
+- `tools/fake-athletes.sh` (`just viz-shapes`): builds one sandboxed home per fake athlete, each a spec in
+  `tests/athletes/` that the e2e harness's athlete role turns into the mock's files; CI's `viz-shapes` matrix runs it
+  with `tools/viz-shapes.sh`, a group of athletes per job.
 - `tools/viz-shapes.sh` (`just viz-shapes`; **needs the network**: fetches an older release): captures every view of
   every fake athlete through the bus.
 - `tools/viz-term.sh` (`just viz-term`): drives the coach panel against the real stride-term.
@@ -197,10 +204,12 @@ Each folder below says what lives there, then what a new module in it needs.
 - `term/`: stride-term, the coach panel's Zig helper (ADR 0027); `term/src/protocol.zig` is the one source of every
   value both sides share. A new module needs nothing in Roc; it is reached over loopback TCP, never imported.
 - `tests/`: the e2e harness, one binary in several roles: `e2e.roc` is its entry, whose header lists the roles and
-  seams; each role is a module beside it (`E2eOffline`, `E2eSync`, `E2eStops`, `E2eWeather`, `E2eMock`), the offline
-  suite's checks are one `E2e<Group>` module per command group, and `E2eKit` holds what they share. A check goes in its
-  group's module; a new group is a call in `run_scenarios!` (`E2eOffline`); modules call each other through
-  `import ... exposing [...]`, never qualified, and define each name once across `tests/` (`tools/e2e-checks.sh`).
+  seams; each role is a module beside it (`E2eOffline`, `E2eSync`, `E2eStops`, `E2eWeather`, `E2eMock`, `E2eAthlete`),
+  the offline suite's checks are one `E2e<Group>` module per command group, and `E2eKit` holds what they share. A check
+  goes in its group's module; a new group is a call in `run_scenarios!` (`E2eOffline`); modules call each other through
+  `import ... exposing [...]`, never qualified, and define each name once across `tests/` (`tools/e2e-checks.sh`). The
+  fake athletes are specs in `tests/athletes/` (`schemas/athlete.json`); a new step or recording goes in `E2eAthleteSql`
+  or `E2eAthleteRecordings`, with the source of each assumption it makes.
 
 `tools/layer-check.sh` fails on a `.roc` file anywhere else. The engine's layers and why: ADR 0001, ADR 0016. Write
 logic as a pure function with expects first, then a thin effectful skin. Report modules depend inward on `Report.roc`,

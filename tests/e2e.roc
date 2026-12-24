@@ -18,6 +18,9 @@ app [Context, program] {
 #                       mocked Open-Meteo instances, one per answer shape
 #   • "pace"            drive the waiting first sync against mocks sending Strava's
 #                       read-limit headers
+#   • "athlete"         print the SQL program that writes a fake athlete's fixtures from its
+#                       spec (E2E_SPEC), the mock's files going to E2E_FIXTURE_DIR
+#   • "random-athlete"  print a fake athlete's spec drawn from a seed (E2E_SEED)
 #   • "mock"            serve the Strava endpoints the drivers hit, and Open-Meteo's
 #                       two, and listen
 # One binary — `just e2e` runs the offline suite; `just e2e-sync` starts the mock
@@ -85,6 +88,8 @@ app [Context, program] {
 import pf.Stdout
 import pf.Server
 import pf.Sleep
+import E2eAthlete exposing [run_athlete!]
+import E2eRandom exposing [run_random_athlete!]
 import E2eKit exposing [env_or!, mock_port!]
 import E2eMock exposing [mock_response!, with_rate_headers!]
 import E2eOffline exposing [run_all!]
@@ -153,6 +158,18 @@ init! = ||
 		# against the mocked Open-Meteo instances
 		"weather" =>
 			match run_weather!() {
+				Ok(_) => Err(Exit(0))
+				Err(_) => Err(Exit(1))
+			}
+		# print a fake athlete's spec drawn from a seed
+		"random-athlete" =>
+			match run_random_athlete!({}) {
+				Ok(_) => Err(Exit(0))
+				Err(_) => Err(Exit(1))
+			}
+		# print the SQL program that writes a fake athlete's fixtures
+		"athlete" =>
+			match run_athlete!({}) {
 				Ok(_) => Err(Exit(0))
 				Err(_) => Err(Exit(1))
 			}

@@ -33,8 +33,10 @@
 # reports, a driver run six times owes its closing check six, and a check
 # discarded with `_ =` that failed in one run comes up one short. `offline` is
 # what `run_all!` reaches through the calls in the source; `sync` what the other
-# `run_*!` drivers `init!` dispatches to reach. A check in a definition no entry
-# point of `program` reaches belongs to no driver and fails both sets.
+# `run_*!` drivers `init!` dispatches to reach. A `run_*!` that reaches no check
+# is a role that drives none (the athlete roles print a program), so it owes no
+# banner and is no driver of either set. A check in a definition no entry point
+# of `program` reaches belongs to no driver and fails both sets.
 #
 # The RAN side is what the harness reports: the `  ok   <name>` line `check!`
 # prints for each check that passed, read from the LOGs given. `check!` prints a
@@ -271,6 +273,22 @@ function reach(root,    queue, head, tail, d, n, toks, k) {
   }
 }
 
+# Whether a definition reaches a check, through every definition it names:
+# a `run_*!` that reaches none drives no check, and is a role, not a driver.
+function reaches_check(root,    queue, head, tail, d, n, toks, k, been) {
+  head = 1; tail = 0
+  if (!(root in defined)) return 0
+  been[root] = 1; queue[++tail] = root
+  while (head <= tail) {
+    d = queue[head++]
+    if (d in has_site) return 1
+    n = split(mentions[d], toks, " ")
+    for (k = 1; k <= n; k++)
+      if ((toks[k] in defined) && !(toks[k] in been)) { been[toks[k]] = 1; queue[++tail] = toks[k] }
+  }
+  return 0
+}
+
 # How many times definition d runs: a driver by its banners, anything else by
 # the unconditional calls made to it.
 function runs(d,    total, c) {
@@ -295,11 +313,13 @@ END {
   for (d in mark) live[d] = 1
   for (d in mark) delete mark[d]
   for (k in seen) delete seen[k]
+  for (i = 1; i <= nsites; i++) has_site[site_def[i]] = 1
   n = split(mentions["init!"], toks, " ")
   ndrivers = 0
   for (k = 1; k <= n; k++) {
     dr = toks[k]
     if (dr !~ /^run_[a-z_]*!$/ || !(dr in defined) || (dr in isdriver)) continue
+    if (!reaches_check(dr)) continue
     if (set_name != "count" && (set_name == "offline") != (dr == "run_all!")) continue
     isdriver[dr] = 1; ndrivers++; reach(dr)
     if (set_name == "count") { drv_runs[dr] = 1; continue }

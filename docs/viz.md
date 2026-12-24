@@ -2083,28 +2083,30 @@ runner's report, which its header explains.
   empty database.
 
 **Fake athletes.** Every view runs against fake athletes, one per data shape, laid out as a grid of sport by level with
-edge cases beside it (ADR 0028). `tools/fake-athletes.sh` builds each as a sandboxed home through the path an athlete's
-data takes: the e2e mock (`E2E_MODE=mock` with `E2E_FIXTURE_DIR`) serves the shape as Strava's activity list, streams,
-routes and laps on a loopback port, and `stride auth`, `sync`, `strength import`, `rate` and `analyze` store and score
-it; the mock's token is deleted afterwards. The nopower shape is built by an older stride release, so the window opens
-it on an older schema and must migrate before it reads. The shapes are listed under "The shapes gate" above, and
-`tools/fake-athletes.sh` defines each. Every trained shape but the flat one trains as most athletes do: sessions of 30
-to 120 minutes, most of them easy, a hard one or two a week with 5 to 20 minutes at threshold, some moderate; the flat
-one makes every session hard. Four never train hard. The beginner: five months of three or four easy sessions a week,
-her heart rate never above the zone 3 ceiling her zones set from Tanaka's age formula through `stride setup max_hr=`,
-runs and run/walks from Couch to 5K recorded by a Garmin in Smart mode (samples mostly 8 to 20 s apart), indoor rides on
-a smart bike with power, a few rows and rated and unrated lifts; her build fails unless her stored sessions hold no
-second in zone 4 or 5 and her stored runs keep that spacing. The easy swimmer: easy pool repeats with long rests at the
-wall, a strap on some swims, no test, and three lake swims recorded a sample every 150 s, which doctor names too sparse
-for a best. The walker: walks and hikes on a phone's GPS, a strap on some, her zones from an age formula. The heart-rate
-gym-goer: the elliptical, the stair machine, classes, lifting and yoga with a strap and no power or distance. Each of
-those three fails its build if a stored heart-rate sample passes its zone 3 ceiling, a session holds a second in zone 4
-or 5, or a session is scored against a derived threshold. The phone-only runner's runs are recorded as a phone's GPS
-records them (samples 1 to 3 s apart, distance in 7 m steps, stops recorded and paused), some holding five repeats, and
-its build fails unless `analyze` finds each threshold block and each repeat where it is and nothing in a steady run. The
-swimmer swims in 25 m and 25 yd pools in sets with rests at the wall, one sample per length and a lap per interval and
-per rest, and in open water on a wrist's sparse, jumpy GPS; `shape_swimmer` in the script cites the source of each
-shape.
+edge cases beside it (ADR 0028). Each is a spec under `tests/athletes/`, checked against `schemas/athlete.json`, which
+names the cells of the grid and the edge cases it fills (`tools/athlete-grid.sh` fails when one is left empty) and lists
+the steps that build it; the e2e harness's athlete role (`E2E_MODE=athlete`) turns the steps into the files the mock
+serves. `tools/fake-athletes.sh` builds each as a sandboxed home through the path an athlete's data takes: the e2e mock
+(`E2E_MODE=mock` with `E2E_FIXTURE_DIR`) serves the shape as Strava's activity list, streams, routes and laps on a
+loopback port, and `stride auth`, `sync`, `strength import`, `rate` and `analyze` store and score it; the mock's token
+is deleted afterwards. The nopower shape is built by an older stride release, so the window opens it on an older schema
+and must migrate before it reads. The shapes are listed under "The shapes gate" above. Every trained shape but the flat
+one trains as most athletes do: sessions of 30 to 120 minutes, most of them easy, a hard one or two a week with 5 to 20
+minutes at threshold, some moderate; the flat one makes every session hard. Four never train hard. The beginner: five
+months of three or four easy sessions a week, her heart rate never above the zone 3 ceiling her zones set from Tanaka's
+age formula through `stride setup max_hr=`, runs and run/walks from Couch to 5K recorded by a Garmin in Smart mode
+(samples mostly 8 to 20 s apart), indoor rides on a smart bike with power, a few rows and rated and unrated lifts; her
+build fails unless her stored sessions hold no second in zone 4 or 5 and her stored runs keep that spacing. The easy
+swimmer: easy pool repeats with long rests at the wall, a strap on some swims, no test, and three lake swims recorded a
+sample every 150 s, which doctor names too sparse for a best. The walker: walks and hikes on a phone's GPS, a strap on
+some, her zones from an age formula. The heart-rate gym-goer: the elliptical, the stair machine, classes, lifting and
+yoga with a strap and no power or distance. Each of those three fails its build if a stored heart-rate sample passes its
+zone 3 ceiling, a session holds a second in zone 4 or 5, or a session is scored against a derived threshold. The
+phone-only runner's runs are recorded as a phone's GPS records them (samples 1 to 3 s apart, distance in 7 m steps,
+stops recorded and paused), some holding five repeats, and its build fails unless `analyze` finds each threshold block
+and each repeat where it is and nothing in a steady run. The swimmer swims in 25 m and 25 yd pools in sets with rests at
+the wall, one sample per length and a lap per interval and per rest, and in open water on a wrist's sparse, jumpy GPS;
+the pool_swimmer recording in `tests/E2eAthleteRecordings.roc` cites the source of each shape.
 
 `tools/viz-shapes.sh` starts the real window on each home and captures views through the bus, every career page by
 pressing F, and the session trace on each family's newest session with a detected work interval; a directive that does

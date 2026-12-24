@@ -1,0 +1,36 @@
+{
+  "name": "rich",
+  "about": [
+    "Four years of every sport: rides with power and heart rate, timed runs, rows, swims, rated lifts, yoga, walks, and gravel rides on Strava's estimated power, few enough sessions that the whole history syncs inside one quarter-hour's reads.",
+    "The recording habits: every other indoor ride (each of them easy or moderate) runs on into a second class, and the outdoor runs, those flagged outdoors and those listed without the flag, are recorded by GPS, with a strap that starts late on some and drops out on others."
+  ],
+  "grid": [{ "sport": "cycling", "level": "trained" }, { "sport": "walking-hiking", "level": "trained" }],
+  "edges": [{ "case": "every-sport", "catches": "every sport at once: families sharing zones, fitness and the window's layouts" }],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "series", "id0": 10000, "sport": "Ride", "n": 130, "from": 1, "step": 11, "cruise": 8.2, "hr": true, "p": "260 - ((i / 12) % 5) * 9", "mode": "sparse-varied" },
+    { "do": "set", "set": { "trn": 1, "v": 9.4 }, "where": "sport = 'Ride' AND id % 3 = 0", "note": "every third ride indoors on a connected bike, listed as Ride with trainer true, the way an indoor bike's classes post, with the bike's virtual distance at 34 km/h, faster than any road ride; the road rides carry a GPS distance at 25 km/h" },
+    { "do": "set", "set": { "v": 7.0 }, "where": "sport = 'Ride' AND trn IS NULL" },
+    { "do": "streams", "where": "sport = 'Ride'", "kinds": ["watts", "hrlag", "dist", "moving", "cadence"], "note": "the rides' heart rate trails each effort, so a 5- or 10-minute all-out block reaches its level a minute in, as a real one does, and is a real test of the rule that admits it to the curve's fit" },
+    { "do": "series", "id0": 20000, "sport": "Run", "n": 90, "from": 2, "step": 16, "hr": true, "v": "4.0 - ((i / 10) % 4) * 0.08", "mode": "sparse" },
+    { "do": "set", "set": { "trn": 1, "v": "v * 1.12" }, "where": "sport = 'Run' AND id % 5 = 0", "note": "every fifth run on a treadmill, its belt 12% faster than the road at the same effort (phone-runner's treadmill runs say why), and every fifth run besides listed without the indoor flag, which stride reads as unknown" },
+    { "do": "set", "set": { "trn": -1 }, "where": "sport = 'Run' AND id % 5 = 1" },
+    { "do": "streams", "where": "sport = 'Run'", "kinds": ["dist", "hr", "moving", "grade", "cadence"] },
+    { "do": "series", "id0": 30000, "sport": "Rowing", "n": 60, "from": 4, "step": 24, "cruise": 3.5, "p": "200 + ((i / 8) % 3) * 6", "mode": "sparse" },
+    { "do": "streams", "where": "sport = 'Rowing'", "kinds": ["watts", "moving", "cadence"] },
+    { "do": "series", "id0": 40000, "sport": "Swim", "n": 52, "from": 6, "step": 28, "v": "1.30 + ((i / 6) % 4) * 0.03", "mode": "sparse" },
+    { "do": "streams", "where": "sport = 'Swim'", "kinds": ["dist", "moving"] },
+    { "do": "steady_swims" },
+    { "do": "series", "id0": 50000, "sport": "WeightTraining", "n": 60, "from": 3, "step": 24, "hr": true, "mode": "mixed" },
+    { "do": "logs", "id0": 50000, "n": 40, "rise": 1 },
+    { "do": "rate", "where": "sport = 'WeightTraining'" },
+    { "do": "series", "id0": 60000, "sport": "Yoga", "n": 15, "from": 5, "step": 90, "hr": true, "mode": "mixed" },
+    { "do": "series", "id0": 70000, "sport": "Walk", "n": 20, "from": 2, "step": 70, "cruise": 1.4, "hr": true, "mode": "mixed" },
+    { "do": "series", "id0": 80000, "sport": "GravelRide", "n": 12, "from": 9, "step": 60, "cruise": 6.5, "hr": true, "mode": "mixed", "note": "gravel rides with no power meter, whose watts are Strava's estimate" },
+    { "do": "set", "set": { "est_w": 140.0 }, "where": "id BETWEEN 80000 AND 80099" },
+    { "do": "streams", "where": "id BETWEEN 80000 AND 80099", "kinds": ["hr", "moving"] },
+    { "do": "two_classes", "where": "sport = 'Ride' AND trn = 1 AND id % 2 = 1" },
+    { "do": "hr_gaps", "late": "sport = 'Run' AND COALESCE(trn, 0) <> 1 AND id % 7 = 3", "drops": "sport = 'Run' AND COALESCE(trn, 0) <> 1 AND id % 7 = 5" },
+    { "do": "gps_runs", "where": "sport = 'Run' AND COALESCE(trn, 0) <> 1" }
+  ]
+}

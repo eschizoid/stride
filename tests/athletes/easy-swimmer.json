@@ -1,0 +1,10 @@
+{
+  "name": "easy-swimmer",
+  "about": ["Twenty-two weeks of easy pool swims, repeats of 100 m and 200 m with long rests at the wall, a sample per length and a lap per interval and per rest, no test and no rating, a chest strap on every third swim, and three lake swims on a watch recording a sample every 150 s."],
+  "grid": [{ "sport": "swimming", "level": "never-hard" }],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "easy_pool" },
+    { "do": "lake_swims" }
+  ]
+}
