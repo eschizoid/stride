@@ -652,6 +652,11 @@ platform-check:
 module-size:
     sh tools/module-size.sh
 
+# every major sport has a trained athlete and one who never trains hard, and
+# every edge case its athlete, read from tests/athletes (ADR 0028)
+athlete-grid:
+    sh tools/athlete-grid.sh
+
 # no workflow chooses its own compiler, and the justfile's viz_pin names the one pin
 pin-check:
     sh tools/pin-check.sh

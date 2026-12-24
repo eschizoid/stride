@@ -3,6 +3,7 @@
   "about": [
     "Runs paced by the phone's GPS: distance, no heart rate, sampled unevenly in coarse steps, with stops, some runs holding a threshold block and some five repeats, and a spell of easy runs alone longer than a threshold window; treadmill runs with no heart rate, a trail run and a virtual run every three weeks; and walks, hikes and ski days the phone records too, with distance, some with a chest strap's heart rate and the rest with none."
   ],
+  "grid": [{ "sport": "running", "level": "trained" }],
   "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
   "steps": [
     { "do": "series", "id0": 1000, "sport": "Run", "n": 180, "from": 1, "step": 3, "v": "3.6 - i * 0.002", "mode": "mixed", "note": "a run every three days for eighteen months, getting faster, each recorded by a phone's GPS" },

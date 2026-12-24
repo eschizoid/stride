@@ -604,19 +604,20 @@ E2eSync :: [].{
 
 	# ── a pool swim's laps (#887) ───────────────────────────────────────
 	# Against a mock serving tests/fixtures/pool-swim (E2E_FIXTURE_DIR): six
-	# swims in the shape the swimmer fake athlete builds (tools/fake-athletes.sh,
-	# shape_swimmer): one sample per length, no sample inside a rest, the sample
-	# a second after a rest reading half a length on, and the distance held 12 s
-	# after the last length. 601 is 6 x 400 m in a 25 m pool on 20 s rests,
-	# 602 is 4 x 100 yd in a 25 yd pool on 15 s rests, each with one lap per
-	# interval and one per rest; 603 carries 601's stream and no laps, so Strava
-	# answers its laps read with a 404. 601's stream bridges every rest, since
-	# each rest's interval gains half a length, so read as recorded its stretches
-	# run the whole session; its laps end one at every rest. 604, 605 and 606
-	# carry 602's stream: 604's laps answer is a JSON error body, not laps, on
-	# every read; 605's second interval starts two seconds before the rest
-	# before it ends, and 606's one second, the most whole-second rounding of a
-	# lap's start and its elapsed time can make.
+	# swims in the shape the swimmer fake athlete is built in (the pool_swimmer
+	# recording in tests/E2eAthleteRecordings.roc): one sample per length, no
+	# sample inside a rest, the sample a second after a rest reading half a
+	# length on, and the distance held 12 s after the last length. 601 is 6 x
+	# 400 m in a 25 m pool on 20 s rests, 602 is 4 x 100 yd in a 25 yd pool on
+	# 15 s rests, each with one lap per interval and one per rest; 603 carries
+	# 601's stream and no laps, so Strava answers its laps read with a 404.
+	# 601's stream bridges every rest, since each rest's interval gains half a
+	# length, so read as recorded its stretches run the whole session; its laps
+	# end one at every rest. 604, 605 and 606 carry 602's stream: 604's laps
+	# answer is a JSON error body, not laps, on every read; 605's second
+	# interval starts two seconds before the rest before it ends, and 606's one
+	# second, the most whole-second rounding of a lap's start and its elapsed
+	# time can make.
 	run_laps! : () => Try({}, _)
 	run_laps! = || {
 		reset_sqlite_errors!({})

@@ -4,6 +4,7 @@
     "A year of rides with power and heart rate at a fitness under 30: twelve weeks off, a return, a spike week and a four-week build.",
     "Four rides a week (Tuesday, Thursday, Saturday and Sunday) of 45 minutes, against a threshold of 180 W; second rides of 45 minutes in the spike and of 60 to 75 in the build."
   ],
+  "edges": [{ "case": "ramp-low-fitness", "catches": "a single spike week, a four-week build and a return after a break at a low fitness: a ramp read as a week's change in fitness at that size" }],
   "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
   "steps": [
     { "do": "ramp", "weekdays": [2, 4, 6, 0], "secs": 2700, "p": 180, "spike": 2700, "build": [3600, 3900, 4200, 4500] },

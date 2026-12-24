@@ -4,6 +4,7 @@
     "Twenty-six weeks of lifting four days a week, logged, with a strap, half of it rated, and a run a week.",
     "Lifting as the bulk of the load: an hour's lifting on Monday, Tuesday, Thursday and Friday, logged in Strava with a chest strap, the heart rate 25 beats under the other sports' as strength-only's is (that athlete says why), every lift's sets logged with the weights rising, and every other lift rated, so each unrated one has rated ones near it to be calibrated by; beside them a run a week, with distance and heart rate, trained as a sport trained weekly is (the sparse mode)."
   ],
+  "edges": [{ "case": "lifting-load", "catches": "lifting as the bulk of the load, beside a run a week" }],
   "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
   "steps": [
     { "do": "weekly", "id0": 1000, "sport": "WeightTraining", "weeks": 26, "weekdays": [1, 2, 4, 5], "secs": 3600, "hr": true, "mode": "mixed", "hro": -25 },

@@ -4,6 +4,7 @@
     "Twenty-six weeks of weekly rides with power beside strapless walks, hikes and sails, soccer, yoga, ski days and lifts with no signal at all.",
     "The sports no load rung was checked on, beside a weekly ride with power and heart rate: walks every three days and hikes of three to four and a half hours every other week, both on a phone's GPS with no strap; a sail of three hours every other week, its distance a phone's GPS's too; a soccer match every week and a yoga class every week, each with a chest strap and no distance; a lifting session every week with neither a strap nor a rating nor a log; and four consecutive ski days of five hours, with a strap, five weeks back. Strava's API reference lists Walk, Hike, Sail, Soccer, Yoga, WeightTraining and AlpineSki among its sport types."
   ],
+  "edges": [{ "case": "odd-sports", "catches": "the sports no rung was checked on: strapless walks and hikes, a ski day with the lifts in its distance, a sail, a soccer match, yoga at 80 to 100 bpm and unrated lifts without heart rate, so hours of sessions carry no load" }],
   "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
   "steps": [
     { "do": "series", "id0": 1000, "sport": "Ride", "n": 26, "from": 3, "step": 7, "cruise": 8.0, "hr": true, "p": "240", "mode": "sparse" },

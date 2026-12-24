@@ -7,6 +7,32 @@
   "properties": {
     "name": { "type": "string", "description": "the athlete's name, its file's name less .json" },
     "about": { "type": "array", "items": { "type": "string" }, "description": "what the athlete holds and the fault it catches, one paragraph each" },
+    "grid": {
+      "type": "array",
+      "description": "the cells of ADR 0028's grid the athlete fills: a sport, trained as most athletes do (hard sessions among the easy ones) or never trained hard; tools/athlete-grid.sh demands an athlete for every sport at every level",
+      "items": {
+        "type": "object",
+        "additionalKeys": false,
+        "required": ["sport", "level"],
+        "properties": {
+          "sport": { "type": "string", "enum": ["cycling", "running", "rowing", "swimming", "strength", "walking-hiking"] },
+          "level": { "type": "string", "enum": ["trained", "never-hard"] }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "description": "the edge cases beside the grid the athlete catches, each with the fault it catches; tools/athlete-grid.sh demands an athlete for every case",
+      "items": {
+        "type": "object",
+        "additionalKeys": false,
+        "required": ["case", "catches"],
+        "properties": {
+          "case": { "type": "string", "enum": ["new-history", "gaps", "older-schema", "every-session-hard", "every-sport", "mid-training", "two-signal", "ramp-low-fitness", "ramp-high-fitness", "odd-sports", "lifting-load"] },
+          "catches": { "type": "string" }
+        }
+      }
+    },
     "release": { "type": "string", "enum": ["0.29.0"], "description": "a stride release that builds the whole athlete instead of the build's own, passed as --old" },
     "zones": {
       "type": "object",

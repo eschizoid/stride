@@ -359,7 +359,7 @@ E2eAthleteRecordings :: [].{
 		\\SELECT id, 4 FROM sess WHERE id IN (3000, 3012);
 
 	# The beginner, her runs of the last four weeks moved onto a treadmill for
-	# the winter: everything shape_beginner builds, the same Couch to 5K at the
+	# the winter: everything couch_to_5k builds, the same Couch to 5K at the
 	# same speeds and heart rate on the same Garmin in Smart recording, and her
 	# rides, rows and lifts as they are. Garmin records a run with GPS off as
 	# "Treadmill Running", its speed and distance from the watch's

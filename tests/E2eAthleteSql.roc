@@ -76,15 +76,31 @@ E2eAthleteSql :: [].{
 	wprime_table = "CREATE TABLE wprime_fx (s INTEGER NOT NULL); INSERT INTO wprime_fx (s) VALUES (${wprime_s});"
 
 	# The kind of a session and its hard seconds, by a key (its id unless
-	# given): `mixed` is the pattern every athlete but flat trains to; `sparse`
-	# is a sport trained every week or two, whose every other session is a
-	# twenty-minute effort, so each 60-day window still finds a threshold;
-	# `sparse-varied` is `sparse` for a sport trained often enough that every
-	# other hard session may be a 5- or 10-minute block instead, alternately,
-	# while a twenty-minute one still falls inside every 60 days (rich's rides,
-	# one every 11 days, hold one every 44), so its curve has a best of each
-	# length to fit; `hard` makes every session a twenty-minute effort, and
-	# `easy` every session easy throughout.
+	# given). Every trained athlete but flat trains the way most athletes do,
+	# the `mixed` mode: a session is one of three kinds, picked from its key,
+	# a quarter hard, with a 5- to 20-minute block after a 10-minute warm-up
+	# (every other hard session holds the full 20, so a 60-day window always
+	# finds a threshold), an eighth moderate, with half the session in zone 3,
+	# and the rest easy throughout. `sparse` is a sport trained every week or
+	# two, whose every other session is a twenty-minute effort, so each 60-day
+	# window still finds a threshold; `sparse-varied` is `sparse` for a sport
+	# trained often enough that every other hard session may be a 5- or
+	# 10-minute block instead, alternately, while a twenty-minute one still
+	# falls inside every 60 days (rich's rides, one every 11 days, hold one
+	# every 44), so its curve has a best of each length to fit; `hard` makes
+	# every session a twenty-minute effort, and `easy` every session easy
+	# throughout.
+	#
+	# Easy is heart rate 128 (zone 2), 60% of threshold power and 68% of
+	# threshold speed; moderate 152 (zone 3), 80% and 85%; hard 174 (zone 5),
+	# 100% of threshold speed and, in power, what a maximal effort of the
+	# block's length holds (wprime_s), which is threshold power over 20
+	# minutes and more over a shorter block, against the zones every athlete
+	# but the beginner and the walker sets (sess_x in the prelude). An erg row
+	# (`c2`) rows each of those powers at the speed Concept2's formula gives
+	# it, 84.3% and 92.8% of threshold speed easy and moderate. A session's
+	# `hro` moves its every heart rate by that many beats, for a sport whose
+	# heart rate sits at another height for the same effort.
 	kind_of : Str, Str -> Str
 	kind_of = |mode, k|
 		match mode {

@@ -4,6 +4,7 @@
     "Every session hard: rides at the same power every week, each holding it for twenty minutes, and lifts at the same weight every session, a year of them.",
     "Every ride is hard on purpose, at one power: the flat threshold, and the weeks tab's split with no easy time in it."
   ],
+  "edges": [{ "case": "every-session-hard", "catches": "every session hard: nothing easy to split from, and a curve that never moves" }],
   "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
   "steps": [
     { "do": "series", "id0": 1000, "sport": "Ride", "n": 52, "from": 1, "step": 7, "cruise": 8.0, "p": "250", "mode": "hard" },

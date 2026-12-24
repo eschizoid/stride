@@ -4,6 +4,8 @@
     "Four years of every sport: rides with power and heart rate, timed runs, rows, swims, rated lifts, yoga, walks, and gravel rides on Strava's estimated power, few enough sessions that the whole history syncs inside one quarter-hour's reads.",
     "The recording habits: every other indoor ride (each of them easy or moderate) runs on into a second class, and the outdoor runs, those flagged outdoors and those listed without the flag, are recorded by GPS, with a strap that starts late on some and drops out on others."
   ],
+  "grid": [{ "sport": "cycling", "level": "trained" }, { "sport": "walking-hiking", "level": "trained" }],
+  "edges": [{ "case": "every-sport", "catches": "every sport at once: families sharing zones, fitness and the window's layouts" }],
   "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
   "steps": [
     { "do": "series", "id0": 10000, "sport": "Ride", "n": 130, "from": 1, "step": 11, "cruise": 8.2, "hr": true, "p": "260 - ((i / 12) % 5) * 9", "mode": "sparse-varied" },

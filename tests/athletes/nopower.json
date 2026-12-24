@@ -4,6 +4,7 @@
     "Outdoor rides with distance and heart-rate streams and no power meter, three indoor power rides in one month, two rows on an erg and three timed runs in that month too, untimed runs, and strength unrated with each lift logged on one day.",
     "Built entirely by the stride 0.29.0 release, so its database is on that release's schema, and the window opened on it migrates it before it reads. The one month the indoor rides, the erg rows and the timed runs fall in is ten months back, and no session of those families falls in the 75 days after, so no later session carries its threshold."
   ],
+  "edges": [{ "case": "older-schema", "catches": "an older schema's migration, the window opening a database an older release wrote" }],
   "release": "0.29.0",
   "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
   "steps": [

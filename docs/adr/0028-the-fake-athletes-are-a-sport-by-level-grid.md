@@ -66,3 +66,24 @@ check, they do not replace it.
 - An athlete who never trains hard shows, on every surface, what the engine says when no hard effort exists; a missing
   reason there is a defect in the surface, filed against it.
 - The grid grows with the sports the engine scores, and shrinks only by moving what a shape held.
+
+## Update, 2026-12-24
+
+The athletes are declared as data and built by one generator, and the grid is a gate.
+
+- **An athlete is a spec.** Each is a JSON file under `tests/athletes/`, checked against `schemas/athlete.json`: what it
+  holds, the cells of the grid it fills and the edge cases it catches, its zones, the release that builds it where that
+  is not the build's own, and an ordered list of steps. A step is a statement of `tests/E2eAthleteSql.roc` (a series of
+  sessions, their streams, a recording habit, logs, ratings) or a recording of `tests/E2eAthleteRecordings.roc`, a
+  programme or a device's way of recording that no generic step states. Each statement and recording carries the source
+  of each assumption it makes, as §1 requires, and a step may add its own as a note. Adding an athlete is writing a
+  file; a new habit or programme is written once in the generator and named by the specs that carry it.
+- **One generator builds every spec.** The e2e harness's athlete role (`tests/E2eAthlete.roc`) turns a spec into the SQL
+  that writes the mock's fixtures, and `tools/fake-athletes.sh` builds the athlete through sync, strength import, rate
+  and analyze as before, so every check still reads what the engine stored.
+- **The grid is a gate, not a table.** The sports, the two levels and the edge cases are the enums of `grid` and `edges`
+  in `schemas/athlete.json`, and `tools/athlete-grid.sh` fails when a sport lacks an athlete at either level, an edge
+  case lacks its athlete or the fault it catches, or an athlete fills no cell and catches no edge case. §2's table and
+  §3's list now live there, and a sport added to the enum demands both columns, as §5 requires. Beside the edge cases of
+  §3 the enum holds the load model's histories (two signals on one session, a ramp at a low and a high fitness, the
+  sports no rung was checked on, lifting as the bulk of the load) and a history that opens mid-training.

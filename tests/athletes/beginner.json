@@ -3,6 +3,7 @@
   "about": [
     "Five months of easy sessions only, her zones from an age formula: Couch to 5K runs and run/walks from a Garmin in Smart recording mode, indoor rides on a smart bike with power, a few erg rows, and lifts rated and unrated."
   ],
+  "grid": [{ "sport": "cycling", "level": "never-hard" }, { "sport": "running", "level": "never-hard" }, { "sport": "rowing", "level": "never-hard" }],
   "zones": { "max_hr": 180, "age": 40 },
   "steps": [
     { "do": "couch_to_5k", "note": "each lift logs four exercises, the dumbbells heavier as the weeks go" },

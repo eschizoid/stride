@@ -729,81 +729,6 @@ jobs:
           path: shapes-captures/${{ matrix.group.athletes[4] }}
           if-no-files-found: error
 
-  # Each fake athlete built twice at once, from its shape_<name> function in
-  # tools/fake-athletes.sh (FAKE_FROM_SHELL=1) and from its spec in
-  # tests/athletes/, and the two databases compared table by table, every
-  # column but the times of writing (tools/athlete-port-check.sh). The
-  # groups are viz-shapes' groups.
-  athlete-port:
-    name: athlete-port (${{ matrix.group.name }})
-    needs: viz-build-linux
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        group: ${{ fromJSON(needs.viz-build-linux.outputs.groups) }}
-    env:
-      ATHLETES: ${{ matrix.group.name }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: sqlite3
-        run: |
-          set -euo pipefail
-          # apt-get update fails if any configured source serves bad metadata, and
-          # the runner image ships third-party sources that sometimes do. Ubuntu's
-          # own sources live in ubuntu.sources, so every other file is deleted.
-          sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
-          sudo apt-get update -qq || sudo apt-get update -qq
-          sudo apt-get install -y -qq sqlite3
-
-      - name: Download the binaries
-        uses: actions/download-artifact@v8
-        with:
-          name: viz-linux-binaries
-
-      - name: Build each athlete from its function and from its spec, and compare the two
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          tar -xzf viz-linux-binaries.tar.gz
-          gh release download v0.29.0 -p stride-cli-linux-x86_64 -O stride-0.29.0 || exit 1
-          chmod +x stride-0.29.0
-          mkdir -p port-logs
-          athlete() {
-            FAKE_FROM_SHELL=1 sh tools/fake-athletes.sh ./stride-cli-linux-x86_64 ./e2e homes-shell --old ./stride-0.29.0 "$1" > "port-logs/$1.shell.log" 2>&1 &
-            local shell_pid=$!
-            sh tools/fake-athletes.sh ./stride-cli-linux-x86_64 ./e2e homes-spec --old ./stride-0.29.0 "$1" > "port-logs/$1.spec.log" 2>&1
-            local spec_status=$?
-            wait "$shell_pid"
-            local shell_status=$?
-            [ "$shell_status" = 0 ] || { echo "the $1 athlete did not build from its function"; return 1; }
-            [ "$spec_status" = 0 ] || { echo "the $1 athlete did not build from its spec"; return 1; }
-            bash tools/athlete-port-check.sh "homes-shell/$1" "homes-spec/$1" || { echo "the $1 athlete's two builds store different data"; return 1; }
-            echo "the $1 athlete stores the same data from its spec as from its function"
-          }
-          for a in $ATHLETES; do
-            ( athlete "$a" > "port-logs/$a.log" 2>&1; echo "$?" > "port-logs/$a.status" ) &
-          done
-          wait
-          failed=""
-          for a in $ATHLETES; do
-            echo "::group::fake athlete $a"
-            cat "port-logs/$a.log"
-            echo "--- from its function"; tail -n 5 "port-logs/$a.shell.log"
-            echo "--- from its spec"; tail -n 5 "port-logs/$a.spec.log"
-            echo "::endgroup::"
-            if [ "$(cat "port-logs/$a.status")" = 0 ]; then
-              tail -n 1 "port-logs/$a.log"
-            else
-              echo "::error title=fake athlete $a::$(tail -n 1 "port-logs/$a.log")"
-              failed="$failed $a"
-            fi
-          done
-          [ -z "$failed" ]
-
   # The window cannot be looked at on a runner, so CI links it, which proves the
   # roc-ray x64win host still works, then packages it with the release's own
   # script and runs the launcher against a fake home. The grep checks that the
@@ -1206,9 +1131,9 @@ jobs:
           STRIDE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before || '' }}
         run: sh tools/test-baseline.sh
 
-  # ADR 0016's gate, the platform gate and the module-size gate are plain
-  # shell over source text and need no toolchain, so one small job runs them,
-  # on linux only.
+  # ADR 0016's gate, the platform gate, the module-size gate and the fake
+  # athletes' grid are plain shell and jq over source text and need no
+  # toolchain, so one small job runs them, on linux only.
   layer-check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1227,6 +1152,11 @@ jobs:
       # back to holding several reasons to change.
       - name: Module size (a line budget per module)
         run: sh tools/module-size.sh
+
+      # Every major sport has a trained athlete and one who never trains hard,
+      # and every edge case its athlete, read from the specs (ADR 0028).
+      - name: Fake athletes' grid (a cell for every sport at every level)
+        run: sh tools/athlete-grid.sh
 
   # stride-term (term/), the coach panel's terminal helper, is a Zig program
   # built from the Zig release and ghostty commit term/build.zig.zon pins,

@@ -3,6 +3,7 @@
   "about": [
     "The beginner with her runs of the last four weeks on a treadmill, listed with the indoor flag, on the same Garmin in Smart recording, with no positions."
   ],
+  "grid": [{ "sport": "running", "level": "never-hard" }],
   "zones": { "max_hr": 180, "age": 40 },
   "steps": [
     { "do": "couch_to_5k", "note": "each lift logs four exercises, the dumbbells heavier as the weeks go" },

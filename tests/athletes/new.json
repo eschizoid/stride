@@ -1,6 +1,7 @@
 {
   "name": "new",
   "about": ["Two weeks, three sessions: a run, a ride and a logged lift."],
+  "edges": [{ "case": "new-history", "catches": "a history too short for a window, a trend or a fit" }],
   "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
   "steps": [
     { "do": "one", "id": 1, "sport": "Run", "day": { "ago": 12 }, "secs": 2400, "v": 3.2, "kind": "easy" },

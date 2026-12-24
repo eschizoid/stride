@@ -1,6 +1,7 @@
 {
   "name": "easy-hr",
   "about": ["Twenty-six weeks in a gym with a chest strap and no power or distance: the elliptical, the stair machine, classes, lifting and yoga, all easy, nothing rated or logged."],
+  "grid": [{ "sport": "strength", "level": "never-hard" }],
   "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
   "steps": [
     { "do": "gym_hr" }
