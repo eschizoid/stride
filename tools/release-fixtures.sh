@@ -116,6 +116,7 @@ for tag in "$@"; do
   put "$plan" id=4 "created_at='2026-06-01T00:00:00Z'" "target_date='2026-06-04'" "session_type='threshold'" "detail='Ride 2x20 min'" "rationale='build'" "status='skipped'" "skipped_reason='travel'"
   put "$plan" id=5 "created_at='2026-06-01T00:00:00Z'" "target_date='2026-06-03'" "session_type='vo2max'" "detail='Ride 5x4 min'" "rationale='top end'" "status='skipped'" "skipped_reason='ran instead'" substitute_activity_id=1002
   if has ratings; then put ratings activity_id=1003 rpe=7 "rated_at='2026-06-05T20:00:00Z'"; fi
+  if has rating_declined; then put rating_declined activity_id=1002 "declined_at='2026-06-03T20:00:00Z'"; fi
   if has events; then put events id=1 "created_at='2026-06-01T00:00:00Z'" "event_date='2026-09-20'" "name='Autumn century'"; fi
   if has threshold_tests; then put threshold_tests activity_id=1001 "kind='ftp20'" "signal='power'" value=250 "marked_at='2026-06-01T09:00:00Z'"; fi
   if has told_efforts; then put told_efforts "sport='run'" "relation='riegel_hour'" "setting=''" metres=5000 seconds=1500 "effort_date='2026-05-30'" "told_on='2026-06-01'"; fi

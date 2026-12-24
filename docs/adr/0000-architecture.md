@@ -81,8 +81,8 @@ its recovery.
   view next needs it. Deleting `stream_retries` costs at most the retry cap in reads per id.
 - **Computed**: `activity_metrics`, `activity_segments`, `daily_load`, `load_start`, `strength_sets`. Recovery: rebuilt
   by `analyze` (segments per ADR 0008 §4, the start of `daily_load` per ADR 0029, sets per ADR 0018).
-- **Judgment**: `planned_sessions`, `config` (tokens included), `ratings`, `events`, `threshold_tests`. Recovery: they
-  exist *only* here. Human input, which nothing can re-derive.
+- **Judgment**: `planned_sessions`, `config` (tokens included), `ratings`, `rating_declined`, `events`,
+  `threshold_tests`, `told_efforts`. Recovery: they exist *only* here. Human input, which nothing can re-derive.
 - **Coordination**: `sync_lock`, and the window's bus: `viz_directives`, `viz_focus`, `viz_focus_error`,
   `viz_capabilities`, `viz_views`, `viz_fields`. Recovery: disposable. Nothing in them is human input, and nothing in
   them outlives its own freshness window.
@@ -185,8 +185,9 @@ backward-compatible migration path for every prior version. It is acceptable to 
 and recreate the mirror and computed tables, which rebuild from `sync` and `analyze`, or to reset a db outright when
 that is simpler than a migration. The one inviolable rule is the tier boundary from §3, which is that a schema change
 must never silently destroy judgment-tier data, meaning `planned_sessions`, `config` (tokens included), `ratings`,
-`events` and `threshold_tests`. Judgment-tier data exists only here and cannot be re-derived, so it must be migrated, or
-else explicitly and knowingly reset. Do not spend effort making migrations survive versions no real db is on.
+`rating_declined`, `events`, `threshold_tests` and `told_efforts`. Judgment-tier data exists only here and cannot be
+re-derived, so it must be migrated, or else explicitly and knowingly reset. Do not spend effort making migrations
+survive versions no real db is on.
 
 The permission is scoped to pre-1.0 and expires with it. §9c states what each versioned surface promises from 1.0
 onward, and the tier rule above is the one part that was never a pre-1.0 concession in the first place.

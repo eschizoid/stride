@@ -1,18 +1,24 @@
 {
   "title": "rate",
-  "description": "Result of `stride rate <activity|latest> <1-10>`.",
+  "description": "Result of `stride rate <activity|latest> <1-10|none>`.",
   "type": "object",
   "additionalKeys": false,
   "required": [
     "activity_id",
-    "rpe"
+    "rpe",
+    "declined"
   ],
   "properties": {
     "activity_id": {
       "type": "integer"
     },
     "rpe": {
-      "type": "number"
+      "type": "number",
+      "description": "The effort stored, 1 to 10; 0 when `declined`."
+    },
+    "declined": {
+      "type": "boolean",
+      "description": "True when the athlete would rather not rate the session (`none`): nothing is scored, a rating it already has stays, and the `ask_effort` list of `summary` leaves it out from then on."
     }
   }
 }

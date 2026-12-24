@@ -1090,3 +1090,18 @@ within 1 s of it and reads its speed. Their drift, which wandered between -5.2% 
 scored on heart rate, are the same. Her build fails unless each such run's block lies where it was run
 (`beginner_check`), and the expect headed `A beginner's run on such a recording` in `src/cli/Intervals.roc` holds the
 rule. `metrics_rev` 70 rescores history.
+
+## Update, 2026-12-24: an unscored session is asked about on its own day (#1120)
+
+A session with nothing the ladder reads waits on the athlete's own rating, and a rating is a reading only while the
+effort is remembered, so the question comes on the day and never after it. `summary` lists the sessions to ask about
+(`ask_effort`, `Report.ask_effort!`): those of the athlete's today that analyze scored on nothing, on the athlete's
+median (`imputed`), on relative effort or on a strength session's heart rate (`hr_strength`, `calibrated_hr`), each of
+which a rating would replace, and which carry no rating, from `stride rate` or from Strava. A session waits until its
+streams and its Strava detail have been read: the first may score it, and the second holds a rating given on Strava's
+save screen, which an answer here would override. The screen asks in one line a session, and the coach asks in
+conversation.
+
+An athlete may decline, `stride rate <id> none`, and is not asked again. The answer is human input, so it is stored in
+the judgment tier, in `rating_declined` rather than as a row of `ratings`, whose every reader takes a row to be an
+effort. Declining scores nothing and changes no number, and a rating given later still counts.

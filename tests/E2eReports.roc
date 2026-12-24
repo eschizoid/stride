@@ -2,7 +2,7 @@
 # detail, the stream retry, the junk filter, the threshold in force, zones, the
 # easy-hard split and the reasons a number is missing.
 
-import E2eKit exposing [Ctx, check!, check_near!, int_seq, need, seed_pace_stream!, seed_power_stream!, seed_ride!, seed_stalled_pace_stream!, seed_steady_pace_stream!, sfloat, sh!, spike_json!, sql!, str_to_i64, stride!, stride_human!, stride_status!, strjq!]
+import E2eKit exposing [Ctx, check!, check_near!, int_seq, need, seed_pace_stream!, seed_power_stream!, seed_ride!, seed_stalled_pace_stream!, seed_steady_pace_stream!, sfloat, sh!, spike_json!, sql!, str_to_i64, stride!, stride_human!, stride_status!, strjq!, validate_schema!]
 
 E2eReports :: [].{
 	# ── stream_errors counts only STORED bodies that will not decode, and each one is
@@ -1153,6 +1153,62 @@ E2eReports :: [].{
 		check!("doctor's markers say the steady ride carries heart rate and no power to set it against (${marks})", marks == "no_output,no_output" and Str.contains(doc, "1 steady cycling session in 90 days carries heart rate and no power or speed to set it against"))?
 		zones = human!(["zones"])
 		check!("zones shows the heart-rate zones in force beside the missing FTP's reason", strjq!(ectx, ["zones"], ".data | [.ftp_known, .hr_zones.z2_max] | map(tostring) | join(\",\")") == "false,145" and Str.contains(zones, "│ Z2   │ 121-145 │") and Str.contains(zones, "power zones: none — ") and conforms!("zones", "zones"))?
+		Ok({})
+	}
+
+	# ── how today felt (Report.ask_effort!): summary asks about today's lift
+	# with nothing to score it, today's lift scored on heart rate alone and
+	# today's walk, and about no session a rating would not change, none from
+	# another day, none whose streams or whose Strava detail is still to come
+	# and none rated in Strava. An answer or a `none` takes a session off for
+	# good.
+	b_ask_effort! : Ctx => Try({}, _)
+	b_ask_effort! = |ctx| {
+		e = gate_home!(ctx.bin)?
+		ectx = { ..ctx, home: e.home, db: e.db }
+		day! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
+		asked! = || strjq!(ectx, ["summary"], "[.data.ask_effort[] | .id | tostring] | join(\",\")")
+		one! = |q| Str.trim(sql!(e.db, q))
+		_ = gate_session!(e.db, 9861, "Ride", day!(0), 0, 0, 130)
+		_ = gate_session!(e.db, 9862, "WeightTraining", day!(0), 0, 0, 0)
+		_ = gate_session!(e.db, 9863, "WeightTraining", day!(0), 0, 0, 125)
+		_ = gate_session!(e.db, 9864, "Walk", day!(0), 0, 1, 0)
+		_ = gate_session!(e.db, 9865, "WeightTraining", day!(1), 0, 0, 0)
+		_ = gate_session!(e.db, 9866, "WeightTraining", day!(0), 0, 0, 0)
+		_ = gate_session!(e.db, 9867, "Yoga", day!(0), 0, 0, 0)
+		_ = gate_session!(e.db, 9868, "Walk", day!(0), 0, 1, 0)
+		_ = sql!(e.db, "DELETE FROM streams WHERE activity_id = 9866; INSERT INTO activity_details (activity_id, fetched_at) SELECT id, 0 FROM activities WHERE id BETWEEN 9861 AND 9867;")
+		_ = stride!(ctx.bin, e.home, ["analyze"])
+		# the rating reaches the detail after the session was scored without it
+		_ = sql!(e.db, "UPDATE activity_details SET perceived_exertion = 4 WHERE activity_id = 9867;")
+		first = asked!()
+		check!("summary asks about today's lifts and walk that a rating would score, and about none scored, older, rated in Strava or still to be read (${first})", first == "9862,9863,9864" and one!("SELECT load_model FROM activity_metrics WHERE activity_id = 9867;") == "none")?
+		check!("...in the athlete's words, naming the answer and the way out", Str.contains(stride_human!(ctx.bin, e.home, ["summary"]), "  how hard was today's strength (25m)? 1 is easy, 10 is all you had: `stride rate 9862 <1-10>`, or `none` to leave it"))?
+		check!("summary with sessions to ask about conforms to its schema", validate_schema!(ectx, "summary", "summary") == "")?
+		# every rung a rating replaces is asked about and no other is, read off
+		# one lift given each rung in turn
+		rungs = ["none", "imputed", "relative_effort", "hr_strength", "calibrated_hr", "hr_zones", "power_stream", "rtss", "rtss_cross_setting", "erg_pace", "erg_unverified", "session_rpe", "strava_rpe"]
+		var $wanted = []
+		for m in rungs {
+			_ = sql!(e.db, "UPDATE activity_metrics SET load_model = '${m}' WHERE activity_id = 9862;")
+			$wanted = List.append($wanted, if (Str.contains(asked!(), "9862")) m else "")
+		}
+		_ = sql!(e.db, "UPDATE activity_metrics SET load_model = 'none' WHERE activity_id = 9862;")
+		asked_rungs = Str.join_with(List.keep_if($wanted, |m| m != ""), ",")
+		check!("only the rungs a rating replaces are asked about (${asked_rungs})", asked_rungs == "none,imputed,relative_effort,hr_strength,calibrated_hr")?
+		check!("a declined rating conforms to rate's schema and says so", validate_schema!(ectx, "rate 9862 none", "rate") == "" and strjq!(ectx, ["rate", "9862", "none"], ".data | [.rpe, .declined] | map(tostring) | join(\",\")") == "0,true")?
+		_ = stride!(ctx.bin, e.home, ["rate", "9863", "7"])
+		_ = stride!(ctx.bin, e.home, ["analyze"])
+		check!("neither the declined lift nor the rated one is asked about again", asked!() == "9864")?
+		check!("declining scores nothing and stores no rating", one!("SELECT (SELECT load_model FROM activity_metrics WHERE activity_id = 9862) || '|' || (SELECT COUNT(*) FROM ratings WHERE activity_id = 9862);") == "none|0")?
+		_ = stride!(ctx.bin, e.home, ["rate", "9863", "none"])
+		_ = stride!(ctx.bin, e.home, ["analyze"])
+		check!("declining a rated lift keeps its rating and its load", one!("SELECT (SELECT rpe FROM ratings WHERE activity_id = 9863) || '|' || (SELECT load_model FROM activity_metrics WHERE activity_id = 9863);") == "7.0|session_rpe")?
+		_ = stride!(ctx.bin, e.home, ["rate", "9862", "6"])
+		_ = stride!(ctx.bin, e.home, ["analyze"])
+		check!("a rating given after declining still scores the lift", one!("SELECT load_model FROM activity_metrics WHERE activity_id = 9862;") == "session_rpe" and strjq!(ectx, ["rate", "9862", "6"], ".data.declined | tostring") == "false")?
+		check!("`none` for no activity is refused by name", Str.contains(stride!(ctx.bin, e.home, ["rate", "1", "none"]), "activity_not_found"))?
+		_ = sh!("rm -rf '${e.home}'")
 		Ok({})
 	}
 

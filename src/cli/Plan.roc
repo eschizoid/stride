@@ -23,59 +23,91 @@ Plan :: [].{
 	# session-RPE rating: the athlete is the sensor for sports without power meters.
 	# Ratings live in their OWN table (the judgment tier) — never on the activities
 	# mirror, which sync/import replace wholesale. Rating an activity invalidates its
-	# metrics so the next analyze rescores it through the sport-aware ladder.
+	# metrics so the next analyze rescores it through the sport-aware ladder. `none`
+	# records that the athlete would rather not rate the session, so summary's
+	# `ask_effort` leaves it out from then on; it scores nothing, keeps a rating the
+	# session already has, and a rating given later still counts.
 	rate! : Str, Str => Try({}, _)
 	rate! = |target, rpe_str| {
 		path = Db.open_db!({})?
-		rpe_result =
-			match Dates.arg_f64(rpe_str) {
-				Ok(r) if r >= 1.0 and r <= 10.0 => Ok(r)
-				_ => Err(BadRpe)
-			}
-		match rpe_result {
-			Err(_) => Output.err_out!("bad_rpe", "rate needs an effort from 1 (easy) to 10 (max) — got '${rpe_str}'")
-			Ok(rpe) => {
-				id_result =
-					if target == "latest" {
-						# the one body lives in Report.latest_activity! - rate wants
-						# only the id, complete wants the day beside it. Matched as a
-						# VALUE, never `?`: the arms below are this function's whole
-						# error vocabulary, and `?` is a function-level early return
-						# that lands on run_command!'s catch-all instead.
-						match Report.latest_activity!(path) {
-							Ok(r) => Ok(r.id)
-							Err(e) => Err(e)
-						}
-					} else {
-						Dates.arg_i64(target).map_err(|_| BadId)
-					}
-				match id_result {
-					Err(BadId) => Output.err_out!("bad_id", "rate needs an activity id or 'latest': rate <activity_id|latest> <1-10>")
-					Err(NoActivities) => Output.err_out!("no_activities", "nothing to rate yet — `stride sync` or `stride import` first")
-					Err(other) => Err(other)
-					Ok(activity_id) =>
-						if !(Report.row_exists!(path, "activities", activity_id)?) {
-							Output.err_out!("activity_not_found", "no activity ${I64.to_str(activity_id)} in the db — `stride sync` first?")
-						} else {
-							Sql.execute!({
-								path: Path.utf8(path),
-								query: "INSERT OR REPLACE INTO ratings (activity_id, rpe, rated_at) VALUES (:id, :rpe, :at)",
-								bindings: [
-									{ name: ":id", value: Integer(activity_id) },
-									{ name: ":rpe", value: Real(rpe) },
-									{ name: ":at", value: String(Dates.epoch_to_iso(Db.now_secs!({}))) },
-								],
-							})?
-							# a rating is a metric input: invalidating it makes analyze
-							# rescore the activity, and analyze then refreshes the stored
-							# target results that read the rating
-							Strava.invalidate_metrics!(path, activity_id)?
-							Output.out!({ activity_id, rpe }, |p| "activity ${I64.to_str(p.activity_id)} rated ${Render.fmt0(p.rpe)}/10 — run `stride analyze` to rescore")
-						}
+		answer =
+			if rpe_str == "none" {
+				Declined
+			} else {
+				match Dates.arg_f64(rpe_str) {
+					Ok(r) if r >= 1.0 and r <= 10.0 => Rated(r)
+					_ => BadRpe
 				}
+			}
+		if answer == BadRpe {
+			Output.err_out!("bad_rpe", "rate needs an effort from 1 (easy) to 10 (max), or `none` to leave it unrated — got '${rpe_str}'")
+		} else {
+			id_result =
+				if target == "latest" {
+					# the one body lives in Report.latest_activity! - rate wants
+					# only the id, complete wants the day beside it. Matched as a
+					# VALUE, never `?`: the arms below are this function's whole
+					# error vocabulary, and `?` is a function-level early return
+					# that lands on run_command!'s catch-all instead.
+					match Report.latest_activity!(path) {
+						Ok(r) => Ok(r.id)
+						Err(e) => Err(e)
+					}
+				} else {
+					Dates.arg_i64(target).map_err(|_| BadId)
+				}
+			match id_result {
+				Err(BadId) => Output.err_out!("bad_id", "rate needs an activity id or 'latest': rate <activity_id|latest> <1-10|none>")
+				Err(NoActivities) => Output.err_out!("no_activities", "nothing to rate yet — `stride sync` or `stride import` first")
+				Err(other) => Err(other)
+				Ok(activity_id) =>
+					if !(Report.row_exists!(path, "activities", activity_id)?) {
+						Output.err_out!("activity_not_found", "no activity ${I64.to_str(activity_id)} in the db — `stride sync` first?")
+					} else {
+						at = Dates.epoch_to_iso(Db.now_secs!({}))
+						match answer {
+							Rated(rpe) => {
+								Sql.execute!({
+									path: Path.utf8(path),
+									query: "INSERT OR REPLACE INTO ratings (activity_id, rpe, rated_at) VALUES (:id, :rpe, :at)",
+									bindings: [
+										{ name: ":id", value: Integer(activity_id) },
+										{ name: ":rpe", value: Real(rpe) },
+										{ name: ":at", value: String(at) },
+									],
+								})?
+								# a rating is a metric input: invalidating it makes analyze
+								# rescore the activity, and analyze then refreshes the stored
+								# target results that read the rating
+								Strava.invalidate_metrics!(path, activity_id)?
+								rate_out!(activity_id, rpe, Bool.False)
+							}
+							_ => {
+								Sql.execute!({
+									path: Path.utf8(path),
+									query: "INSERT OR REPLACE INTO rating_declined (activity_id, declined_at) VALUES (:id, :at)",
+									bindings: [{ name: ":id", value: Integer(activity_id) }, { name: ":at", value: String(at) }],
+								})?
+								rate_out!(activity_id, 0.0, Bool.True)
+							}
+						}
+					}
 			}
 		}
 	}
+
+	rate_out! : I64, F64, Bool => Try({}, _)
+	rate_out! = |activity_id, rpe, declined| {
+		declined_b : Bool
+		declined_b = declined
+		Output.out!(
+			{ activity_id, rpe, declined: declined_b },
+			|p|
+				if (p.declined) "activity ${I64.to_str(p.activity_id)} left unrated — stride won't ask about it again; `stride rate ${I64.to_str(p.activity_id)} <1-10>` still rates it"
+				else "activity ${I64.to_str(p.activity_id)} rated ${Render.fmt0(p.rpe)}/10 — run `stride analyze` to rescore",
+		)
+	}
+
 	# An activity `a` no planned session claims, as completion or as a live
 	# substitute: the unclaimed_activities view, which the window's week tab
 	# reads too. Its supersession predicate is mirrored in live_claimant! and
