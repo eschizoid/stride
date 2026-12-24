@@ -180,6 +180,9 @@ Db :: [].{
 	load_trace_ids! = DbTrace.load_trace_ids!
 	load_trace_one! = DbTrace.load_trace_one!
 	load_trace! = DbTrace.load_trace!
+	Cad : DbTrace.Cad
+	no_cad = DbTrace.no_cad
+	load_cad! = DbTrace.load_cad!
 	LapPanel : DbTrace.LapPanel
 	no_laps = DbTrace.no_laps
 	load_lap_panel! = DbTrace.load_lap_panel!

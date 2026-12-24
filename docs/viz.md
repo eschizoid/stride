@@ -2547,6 +2547,15 @@ the gold dot, `Work: share not told` or `Work: not read`, and the engine's reaso
 percent. A session of a sport the reader does not read, lifting among them, and one with no reading stored have no rows,
 the lifting session's exercises line standing as before.
 
+**Cadence.** A ride's cadence, a row's stroke rate and a run's steps stand on rows of their own under the work share's
+rows or note, in the words and units of `stride activity`'s cadence line (core `Cadence`), each phrase after the one
+before it as the work share's are: the session's rate while moving in the bright ink, then a row's work a stroke and
+each work block's rate in the blocks' order in the muted ink:
+`stroke rate 24 strokes/min while rowing · 480 J a stroke · work blocks 28 · 29 · 30 strokes/min`. The window reads them
+from the session's stored stream by the rule the engine prints, so the numbers are the engine's. A session whose
+recording carries no cadence, or reads 0 throughout, and a sport with none, has no rows: a ride without a cadence sensor
+is common and says nothing of the session, so its absence is not a note; `stride activity` says which absence it is.
+
 The ghost overlay compares the live session against another of the same KIND — same sport, same unit — because an honest
 axis is not yet a meaningful comparison: a workout and a ride both plot bpm and still answer no question side by side.
 The pair is re-judged whenever the live session changes, so a ghost cannot outlive a switch to a session of another

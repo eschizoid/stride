@@ -1,3 +1,4 @@
+import core.Cadence
 import core.Laps
 import core.Series
 import core.Sports
@@ -562,6 +563,41 @@ DbTrace :: [].{
 			}
 		}
 
+	# ── cadence ─────────────────────────────────────────────────────────
+	# What the trace says of a session's cadence (core Cadence): what it
+	# counts, the session's rate while moving, a row's work a stroke and each
+	# work block's rate in the blocks' order, read from the stored stream as
+	# `stride activity` reads it. A row's work a stroke reads a power
+	# meter's watts only, as the engine's does: Strava's estimate is a
+	# model's output, not a measurement.
+	Cad : { count : Cadence.Count, session : Cadence.Rate, stroke_j : F64, stroke_known : Bool, blocks : List(Cadence.Rate) }
+
+	no_cad : Cad
+	no_cad = { count: NotRead, session: Cadence.absent("not_read"), stroke_j: 0.0, stroke_known: Bool.False, blocks: [] }
+
+	load_cad! : Sqlite.Database, I64, Str, List(Seg) => Cad
+	load_cad! = |db, aid, sport, segs|
+		if Cadence.count_of(sport) == NotRead {
+			no_cad
+		} else {
+			times = load_stream_arr!(db, aid, "$.time.data")
+			at = |k| ((List.get(times, I64.to_u64_wrap(k))) ?? 0.0).round_to_i64_try() ?? 0
+			keyed! = |path| List.map(load_keyed!(db, aid, path), |p| { t: at(p.k), v: p.v })
+			measured = match db.query!("SELECT COALESCE(device_watts, 1) AS dw FROM activities WHERE id = :aid", [{ name: ":aid", value: Integer(aid) }]) {
+				Ok(rows) => (List.first(rows)).map_ok(|r| (r.i64("dw") ?? 1) != 0) ?? Bool.True
+				Err(_) => Bool.False
+			}
+			watts = if (Cadence.count_of(sport) == Strokes and measured) keyed!(watts_chan) else []
+			cad_of(Cadence.with_watts(Cadence.read(sport, keyed!("$.cadence.data")), watts), segs)
+		}
+
+	# a read stream as the trace keeps it, each work block's rate in order
+	cad_of : Cadence.Read, List(Seg) -> Cad
+	cad_of = |r, segs| {
+		stroke = Cadence.per_stroke_j(r, Whole)
+		{ count: r.count, session: r.session, stroke_j: stroke ?? 0.0, stroke_known: stroke.is_ok(), blocks: List.map(List.keep_if(segs, |s| s.kind == "work"), |s| Cadence.block(r, s.start_s, s.dur_s)) }
+	}
+
 	# ── W' balance ──────────────────────────────────────────────────────
 	# What the trace's W' balance layer draws: the balance in kJ at each
 	# sample the power trace keeps (load_trace!), with the W' it is read
@@ -696,4 +732,15 @@ expect {
 	watts = List.keep_if(List.map(DbTrace.seconds(0, 10), |i| { k: i, v: 350.0 }), |p| p.k != 4)
 	line = DbTrace.wbal_line(times, watts, 3, { cp: 250.0, w_prime: 20000.0 })
 	List.len(line) == 4 and List.all(List.map2(line, [20.0, 19.7, 19.4, 19.1], |a, b| (a - b).abs() < 0.001), |ok| ok)
+}
+
+# The trace keeps one rate for each work block, in the blocks' order and
+# none for a warm-up or a recovery, and a row's work a stroke from its
+# watts.
+expect {
+	secs = |from, n, v| Iter.fold((0.I64..<n).iter(), [], |acc, i| List.append(acc, { t: from + i, v }))
+	strokes = List.join([secs(0, 300, 20.0), secs(300, 240, 28.0), secs(540, 120, 0.0), secs(660, 61, 22.0)])
+	row = Cadence.with_watts(Cadence.read("Rowing", strokes), secs(0, 721, 200.0))
+	c = DbTrace.cad_of(row, [{ kind: "warmup", start_s: 0, dur_s: 300 }, { kind: "work", start_s: 300, dur_s: 240 }, { kind: "recovery", start_s: 540, dur_s: 120 }, { kind: "work", start_s: 660, dur_s: 60 }])
+	List.map(c.blocks, |b| b.per_min) == [28.0, 22.0] and c.count == Strokes and c.stroke_known and c.session.known
 }
