@@ -263,7 +263,7 @@ DbTrace :: [].{
 		again = times(end + 120, 6)
 		paused = List.concat(at_pace(phone, |_| 0), at_pace(again, |_| 120))
 		beats = |ts| List.map(ts, |t| { t, v: 140.0 })
-		watch = List.concat(at_pace(seconds(0, 100), |_| 0), at_pace(seconds(115, 100), |_| 15))
+		watch = List.concat(at_pace(seconds(0, 100), |_| 0), at_pace(seconds(115, 215), |_| 15))
 		run = stream_line(at_pace(phone, |_| 0), 5000)
 		whole(run) and List.all(run, |v| (v - 2.5).abs() < 0.01) and whole(hr_line(beats(phone), 5000))
 			and List.count_if(stream_line(paused, 5000), |v| v == 0.0) == 120 and List.count_if(hr_line(beats(List.concat(phone, again)), 5000), |v| v == 0.0) >= 119
