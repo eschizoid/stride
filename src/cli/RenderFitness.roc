@@ -794,6 +794,11 @@ RenderFitness :: [].{
 				"  FTP: ~${Render.fmt0(ftp.estimated_ftp_w)}W — from your ${ftp.test_kind} test on ${ftp.test_date}, at or above the 60-day estimate of ${Render.fmt0(ftp.derived_ftp_w)}W",
 				"             ${ftp_setting_line(ftp.setting)}",
 			]
+		} else if ftp.source == "self_reported" {
+			[
+				"",
+				"  FTP: ~${Render.fmt0(ftp.estimated_ftp_w)}W — from what you told stride: ${ftp.told_effort} on ${ftp.told_date}; your first hard ride with power or a test replaces it",
+			]
 		} else if ftp.estimated_ftp_w > 0 {
 			[
 				"",
@@ -1160,7 +1165,7 @@ expect {
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
 		last_28d: { polarization_known: Bool.True, tss: 100.0, z1_s: 600.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 100.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 4.I64, intensity_streams: 4.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { ..cov0, high_pct: 100.I64, medium_pct: 0.I64, low_pct: 0.I64, known: True } },
 		last_7d: { polarization_known: Bool.True, tss: 50.0, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 2.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
-		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
+		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", told_effort: "", told_date: "", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
 		hard_days: { d14: 1.I64, d28: 2.I64, spacing_median_days_28d: 3.I64, spacing_known: True, days_since_last: 0.I64, days_since_known: True },
 		pending_sessions: 2.I64,
@@ -1240,7 +1245,7 @@ expect {
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
 		last_28d: { polarization_known: Bool.True, tss: 100.0, z1_s: 600.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 100.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 4.I64, intensity_streams: 4.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { ..cov0, high_pct: 100.I64, medium_pct: 0.I64, low_pct: 0.I64, known: True } },
 		last_7d: { polarization_known: Bool.True, tss: 50.0, easy_pct: 100.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 2.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
-		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
+		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", told_effort: "", told_date: "", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
 		hard_days: { d14: 1.I64, d28: 2.I64, spacing_median_days_28d: 3.I64, spacing_known: True, days_since_last: 0.I64, days_since_known: True },
 		pending_sessions: 2.I64,
@@ -1277,7 +1282,7 @@ expect {
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
 		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { ..cov0, high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
 		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
-		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
+		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", told_effort: "", told_date: "", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
 		hard_days: { d14: 0.I64, d28: 0.I64, spacing_median_days_28d: 0.I64, spacing_known: False, days_since_last: 0.I64, days_since_known: False },
 		pending_sessions: 0.I64,
@@ -1315,7 +1320,7 @@ expect {
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
 		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { ..cov0, high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
 		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 2.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
-		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
+		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", told_effort: "", told_date: "", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
 		hard_days: { d14: 0.I64, d28: 0.I64, spacing_median_days_28d: 0.I64, spacing_known: False, days_since_last: 0.I64, days_since_known: False },
 		pending_sessions: 0.I64,
@@ -1357,7 +1362,7 @@ expect {
 		fitness_start: { start: "seeded", first_date: "2023-01-01", opening_date: "2023-01-01", seed: 30.0, early_load: 400.0, late_load: 440.0 },
 		last_28d: { polarization_known: Bool.False, tss: 100.0, z1_s: 0.I64, z2_s: 0.I64, z3_s: 0.I64, z4_s: 0.I64, z5_s: 0.I64, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, measured_pct: 0.I64, sessions: 4.I64, moving_time: 7200.I64, distance_m: 30000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0, load_coverage: { ..cov0, high_pct: 0.I64, medium_pct: 0.I64, low_pct: 0.I64, known: False } },
 		last_7d: { polarization_known: Bool.False, tss: 50.0, easy_pct: 0.I64, moderate_pct: 0.I64, hard_pct: 0.I64, sessions: 2.I64, moving_time: 3600.I64, distance_m: 15000.0, hr_streams: 0.I64, intensity_streams: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_tss: 0.0 },
-		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
+		ftp: { best_20min_w_60d: 0.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", told_effort: "", told_date: "", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } },
 		last_hard_session_date: "",
 		hard_days: { d14: 0.I64, d28: 0.I64, spacing_median_days_28d: 0.I64, spacing_known: False, days_since_last: 0.I64, days_since_known: False },
 		pending_sessions: 0.I64,
@@ -1537,7 +1542,7 @@ expect {
 # sessions, and a hard one among them by heart rate (ADR 0024), so an athlete
 # with several easy rides is not told they have only one
 expect {
-	lines = RenderFitness.ftp_calibration_lines({ best_20min_w_60d: 200.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } })
+	lines = RenderFitness.ftp_calibration_lines({ best_20min_w_60d: 200.0, estimated_ftp_w: 0.0, derived_ftp_w: 0.0, source: "derived", told_effort: "", told_date: "", test_kind: "none", test_date: "none", setting: { set_by: "none", indoor: 0, outdoor: 0, unknown: 0 } })
 	text = Str.join_with(lines, "\n")
 	Str.contains(text, "best 20-min power 200W") and Str.contains(text, "an FTP needs two sessions") and Str.contains(text, "hard by HR") and !(Str.contains(text, "one session carries"))
 }

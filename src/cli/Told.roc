@@ -1,4 +1,5 @@
 import Dates
+import Intensity
 import Scoring
 import Render
 import Thresholds
@@ -234,6 +235,95 @@ Told :: [].{
 		} else {
 			{ value: 0.0, source: "" }
 		}
+
+	# ── the checks doctor makes (ADR 0032 §5) ───────────────────────────
+	# Each reads numbers analyze already stores, states a measurement beside
+	# the told threshold and feeds no threshold.
+
+	# The speed Riegel's equation gives for `at_s` seconds from a run of
+	# `metres` in `seconds`: the distance t = a x d^k covers in that time,
+	# over that time.
+	riegel_speed_at : F64, F64, F64 -> F64
+	riegel_speed_at = |metres, seconds, at_s| metres * (at_s / seconds).pow(1.0 / Thresholds.run_riegel_k) / at_s
+
+	# a session a told threshold scored: its day, its best 20 minutes (watts
+	# or m/s), its fastest hard 400 m in seconds (0 with none) and the
+	# seconds of its best 20 minutes heart rate held above zone 3, -1 where
+	# no heart rate judged it
+	Session : { day : Str, best20 : F64, best400_s : F64, z4_s : I64 }
+
+	# what doctor's checks read for one told effort: its words, its value,
+	# the sessions it scored, and the first session of its population scored
+	# against a test or a derivation on or after its effort date (`day` empty
+	# when none is), with that session's threshold
+	CheckInput : { words : Words, value : F64, sessions : List(Session), retired : { day : Str, value : F64 } }
+
+	CheckItem : { label : Str, value : Str, evidence : Str, next : Str, reason_code : Str, attention : Bool }
+
+	# how many days after its retirement doctor still names a told effort
+	retired_shown_days : I64
+	retired_shown_days = 28
+
+	# the plain words of a session's best 20 minutes, in its sport's unit
+	best_words : Str, F64 -> Str
+	best_words = |sport, v| if (signal(sport) == "power") "${Render.fmt0(v)} W" else threshold_words(sport, v)
+
+	# The three checks, for epoch day `today`: harder than the told effort
+	# allows, easier than the heart rate says (or that no heart rate could
+	# judge), and, for retired_shown_days after it, the retirement itself.
+	checks : CheckInput, I64 -> List(CheckItem)
+	checks = |c, today| {
+		w = c.words
+		label = "told ${sport_name(w.sport)} effort"
+		told = describe(w)
+		item = |shown, evidence, next, code, attention| { label, value: shown, evidence, next, reason_code: code, attention }
+		if !(Str.is_empty(c.retired.day)) {
+			days_since = today - (Dates.date_str_to_days(c.retired.day) ?? 0)
+			if days_since >= 0 and days_since <= retired_shown_days {
+				pct = if (c.value > 0.0) (c.retired.value / c.value - 1.0) * 100.0 else 0.0
+				way = if (signal(w.sport) == "power") (if (pct >= 0.0) "higher" else "lower") else if (pct >= 0.0) "faster" else "slower"
+				n = List.len(c.sessions)
+				[item("replaced on ${c.retired.day}", "your told threshold (${threshold_words(w.sport, c.value)}, from ${told}) was replaced on ${c.retired.day} by a measured one of ${threshold_words(w.sport, c.retired.value)}, ${Render.fmt1(pct.abs())}% ${way}; the ${n.to_str()} ${if (n == 1) "session before it was" else "sessions before it were"} scored against the told one", "`stride test remove-report ${w.sport}` rescores them as they were before it was told", "told_retired", Bool.False)]
+			} else {
+				[]
+			}
+		} else {
+			hard_line = |s| if (w.sport == "swim") s.best400_s > 0.0 and w.metres / s.best400_s > w.metres / w.seconds else if (w.sport == "run") s.best20 > riegel_speed_at(w.metres, w.seconds, 1200.0) else s.best20 > c.value / Thresholds.ftp_from_best_20min(1.0)
+			allows = if (w.sport == "run") riegel_speed_at(w.metres, w.seconds, 1200.0) else c.value / Thresholds.ftp_from_best_20min(1.0)
+			harder = List.keep_if(c.sessions, hard_line)
+			judged = List.keep_if(c.sessions, |s| s.z4_s >= 0)
+			hard_by_hr = List.keep_if(judged, |s| s.z4_s >= Thresholds.effort_hard_s.to_i64_wrap())
+			easy_line = if (w.sport == "run") Intensity.run_easy_below * c.value else Intensity.power_hard_from * c.value
+			under = |s| if (w.sport == "swim") s.best400_s > 0.0 and 400.0 / s.best400_s < c.value else s.best20 > 0.0 and s.best20 < easy_line
+			easier = List.keep_if(hard_by_hr, under)
+			first = |xs| (List.first(xs)).ok_or({ day: "", best20: 0.0, best400_s: 0.0, z4_s: -1 })
+			harder_item =
+				match harder {
+					[] => []
+					_ =>
+						if w.sport == "swim" {
+							s = first(harder)
+							[item("harder than it allows", "a hard 400 m on ${s.day} in ${clock(s.best400_s)} is faster than your told 400 in ${clock(w.seconds)}, in ${List.len(harder).to_str()} ${if (List.len(harder) == 1) "swim" else "swims"}", "`stride test report swim <effort>` with your new times, or a css test, sets a truer one", "told_exceeded", Bool.True)]
+						} else {
+							s = first(harder)
+							[item("harder than it allows", "your best 20 minutes on ${s.day} (${best_words(w.sport, s.best20)}) is above the ${best_words(w.sport, allows)} your told ${told} allows for 20 minutes, in ${List.len(harder).to_str()} ${if (List.len(harder) == 1) "session" else "sessions"}", "`stride test report ${w.sport} <effort>` with the harder effort, or a test, sets a truer one", "told_exceeded", Bool.True)]
+						}
+				}
+			easier_item =
+				if List.is_empty(c.sessions) {
+					[]
+				} else if List.is_empty(judged) {
+					[item("unchecked", "no session it scored has heart rate to judge whether it was hard, so whether the told threshold is set too high cannot be read", "a chest strap or a watch's heart rate lets doctor check it", "told_unjudged", Bool.False)]
+				} else if List.is_empty(easier) {
+					[]
+				} else if w.sport == "swim" {
+					[item("easier than your heart rate says", "${List.len(easier).to_str()} ${if (List.len(easier) == 1) "swim" else "swims"} your heart rate calls hard swam their 400 m slower than the told critical swim speed, which an all-out 400 never is; a told threshold set too fast scores them low", "a css test sets a measured one, or tell your times again", "told_above_effort", Bool.True)]
+				} else {
+					[item("easier than your heart rate says", "${List.len(easier).to_str()} ${if (List.len(easier) == 1) "session" else "sessions"} your heart rate calls hard sat below ${best_words(w.sport, easy_line)}, ${Render.fmt0(easy_line / c.value * 100.0)}% of the told threshold; a told threshold set too high scores them low", "a test sets a measured one, or tell a recent effort again", "told_above_effort", Bool.True)]
+				}
+			List.concat(harder_item, easier_item)
+		}
+	}
 
 	# ── the athlete's words ──────────────────────────────────────────────
 	# What each sport's question takes, in the form the command and setup
@@ -656,4 +746,61 @@ expect {
 		and code("swim", "400m/6:40,200m/3:20") == "effort_implausible"
 		and code("run", "2k/13:00") == "set"
 		and Str.contains((Told.refusal(w("row", "2000m/8:10"), TooShort)).message, "A piece of 2 km in 8:10 lasts less than the 20 minutes")
+}
+
+# doctor's checks on a told ride of 20 minutes at 230 W (an FTP of 218.5 W):
+# a best 20 minutes above the 230 W it allows is harder than it allows; one
+# the heart rate calls hard below 91% of it is easier than the heart rate
+# says; with no heart rate on any session, it is unchecked and says so
+expect {
+	w = (Told.parse("ride", "20m/230W", "")) ?? Told.no_words
+	s = |day, best, z4| { day, best20: best, best400_s: 0.0, z4_s: z4 }
+	none = { day: "", value: 0.0 }
+	codes = |sessions| List.map(Told.checks({ words: w, value: 218.5, sessions, retired: none }, 0), |i| i.reason_code)
+	codes([s("2026-12-10", 240.0, 0)]) == ["told_exceeded"]
+		and codes([s("2026-12-10", 190.0, 400)]) == ["told_above_effort"]
+		and codes([s("2026-12-10", 200.0, 400)]) == []
+		and codes([s("2026-12-10", 190.0, 100)]) == []
+		and codes([s("2026-12-10", 190.0, -1)]) == ["told_unjudged"]
+		and codes([]) == []
+		and codes([s("2026-12-10", 240.0, -1)]) == ["told_exceeded", "told_unjudged"]
+}
+
+# a told 5 km in 25:00 allows 20 minutes at Riegel's speed for them, 3.38 m/s;
+# a best 20 minutes faster is harder than it allows, and one the heart rate
+# calls hard under 88% of the threshold speed is easier than it says
+expect {
+	w = (Told.parse("run", "5k/25:00", "")) ?? Told.no_words
+	v = (Told.value(w, 1.0)) ?? 0.0
+	s = |best, z4| { day: "2026-12-10", best20: best, best400_s: 0.0, z4_s: z4 }
+	codes = |sessions| List.map(Told.checks({ words: w, value: v, sessions, retired: { day: "", value: 0.0 } }, 0), |i| i.reason_code)
+	(Told.riegel_speed_at(5000.0, 1500.0, 1200.0) - 3.3757).abs() < 0.0005
+		and codes([s(3.40, 0)]) == ["told_exceeded"]
+		and codes([s(0.85 * v, 400)]) == ["told_above_effort"]
+		and codes([s(0.95 * v, 400)]) == []
+}
+
+# a told 400 in 7:00 and 200 in 3:20: a hard 400 m faster than 7:00 is harder
+# than it allows, and a hard swim whose 400 m is slower than the told critical
+# swim speed is easier than the heart rate says
+expect {
+	w = (Told.parse("swim", "400m/7:00,200m/3:20", "")) ?? Told.no_words
+	s = |t400, z4| { day: "2026-12-10", best20: 0.0, best400_s: t400, z4_s: z4 }
+	codes = |sessions| List.map(Told.checks({ words: w, value: 200.0 / 220.0, sessions, retired: { day: "", value: 0.0 } }, 0), |i| i.reason_code)
+	codes([s(400.0, 0)]) == ["told_exceeded"] and codes([s(460.0, 400)]) == ["told_above_effort"] and codes([s(430.0, 400)]) == []
+}
+
+# for 28 days after it is replaced, a told effort is named with the one that
+# replaced it, the difference and how many sessions it scored; then no more,
+# and the in-force checks stop with its retirement
+expect {
+	w = (Told.parse("ride", "20m/230W", "")) ?? Told.no_words
+	day = Dates.date_str_to_days("2026-12-01") ?? 0
+	s = { day: "2026-11-20", best20: 240.0, best400_s: 0.0, z4_s: 0 }
+	at = |today| Told.checks({ words: w, value: 218.5, sessions: [s, s], retired: { day: "2026-12-01", value: 207.6 } }, today)
+	match at(day + 10) {
+		[i] => i.reason_code == "told_retired" and Str.contains(i.evidence, "replaced on 2026-12-01 by a measured one of 208 W, 5.0% lower; the 2 sessions before it")
+		_ => Bool.False
+	}
+		and at(day + 29) == []
 }

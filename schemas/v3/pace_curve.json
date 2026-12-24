@@ -107,9 +107,10 @@
       "type": "string",
       "enum": [
         "test",
-        "derived"
+        "derived",
+        "self_reported"
       ],
-      "description": "Which number `threshold_speed` is: `test` when the test in force is at least the derivation, `derived` otherwise (also when no test is in force)."
+      "description": "Which number `threshold_speed` is: `test` when the test in force is at least the derivation, `derived` otherwise (also when no test is in force). self_reported when a told effort sets it where neither a test nor the derivation does (ADR 0032)."
     },
     "durability": {
       "type": "array",

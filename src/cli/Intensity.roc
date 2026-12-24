@@ -107,13 +107,18 @@ Intensity :: [].{
 		{ i: updated, prev_t: s.t, started: acc.started }
 	}
 
+	# The share of FTP from which the power split reads work as hard; below it
+	# and down to 0.76 it reads moderate.
+	power_hard_from : F64
+	power_hard_from = 0.91
+
 	time_in_power_intensity : List({ t : I64, v : F64 }), F64 -> PowerIntensity
 	time_in_power_intensity = |samples, ftp|
 		if ftp <= 0.0 {
 			{ easy_s: 0, moderate_s: 0, hard_s: 0 }
 		} else {
 			mod_lo = ftp * 0.76
-			hard_lo = ftp * 0.91
+			hard_lo = ftp * power_hard_from
 			time_in_bands(
 				samples,
 				|w|

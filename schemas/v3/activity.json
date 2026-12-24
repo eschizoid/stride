@@ -48,7 +48,8 @@
     "z5_s",
     "zones_known",
     "unscored_reason",
-    "work"
+    "work",
+    "threshold_source"
   ],
   "properties": {
     "id": {
@@ -730,6 +731,16 @@
           "type": "integer"
         }
       }
+    },
+    "threshold_source": {
+      "type": "string",
+      "enum": [
+        "",
+        "test",
+        "derived",
+        "self_reported"
+      ],
+      "description": "Where the threshold the load was scored against came from: a marked test, the 60-day derivation, or a told effort (self_reported, ADR 0032, which reads medium confidence); empty when the load read no threshold."
     }
   }
 }

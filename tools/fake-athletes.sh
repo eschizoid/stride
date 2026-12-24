@@ -2708,18 +2708,26 @@ told_report() {
 
 # fitness on the last day of the series, for a home's database
 told_fitness() { sqlite3 "$1" "SELECT COALESCE((SELECT printf('%.1f', ctl) FROM daily_load ORDER BY day DESC LIMIT 1), 'none')"; }
-
-# Each athlete's told efforts, the words its sport's question asks for
-# (ADR 0032's worked numbers where its level is named there), seven days
-# before the build; gaps's on the first day back from its break. Each is
-# told on a copy, analyzed and checked.
+# Each athlete's told efforts, the words its sport's question asks for, at
+# the fitness its shape was built with: the threshold its sessions are
+# built against where it has one, else one its easy sessions sit well
+# under (the beginner's jogs and smart-bike rides, the easy swimmer's
+# repeats), else ADR 0032's worked numbers for its level. Each is told
+# seven days before the build, gaps's on the first day back from its break,
+# on a copy, analyzed and checked.
 told_stories() {
   week="$(sqlite3 "$db" "SELECT date('now', '-7 days')")"
   case "$s" in
     new) told_one new "$week" "run 5k/25:00" "ride 20m/230W" ;;
-    beginner) told_one beginner "$week" "run 2k/13:00" "ride 20m/130W" "row 4000m/20:00" ;;
+    beginner)
+      told_one beginner "$week" "run 5k/30:00" "ride 20m/170W" "row 4000m/20:00"
+      # a told ride well under what her smart bike records: doctor says her
+      # rides are harder than it allows, and nothing else: her heart rate calls
+      # none of them hard
+      told_one beginner-low "$week" "ride 20m/80W"
+      ;;
     walker) told_one walker "$week" "run 5k/25:00" ;;
-    easy-swimmer) told_one easy-swimmer "$week" "swim 400m/10:00,200m/4:40" ;;
+    easy-swimmer) told_one easy-swimmer "$week" "swim 400m/7:00,200m/3:20" ;;
     two-signal) told_one two-signal "$week" "run 5k/25:00" "ride 20m/230W" ;;
     rich) told_one rich "$week" "run 10k/36:00" "ride 20m/320W" "row 6000m/20:30" "swim 400m/5:00,200m/2:24" ;;
     gaps)
@@ -2756,6 +2764,12 @@ $off"
     walker) [ "$n_told" = 0 ] || fail "the walker's told run scored $n_told sessions of a sport she does not train" ;;
   esac
   echo "fake-athletes: $s: told ($name): fitness on the last day $(told_fitness "$db") before, $(told_fitness "$th/.stride/db.sqlite") after"
+  if [ "$name" = beginner-low ]; then
+    HOME="$th" "$cli" doctor --json > "$fx/told-doctor.json" 2>> "$fx/told-$name.log" || fail "stride doctor after telling ($name) failed"
+    found="$(jq -r '[.data.areas[] | select(.area == "THRESHOLDS") | .items[] | select(.label == "told cycling effort") | .reason_code] | join(",")' "$fx/told-doctor.json")"
+    [ "$found" = told_exceeded ] || fail "doctor does not say alone that her rides beat the told ride, her easy heart rate calling none of them hard (found: $found)"
+    echo "fake-athletes: $s: told ($name): doctor: $(jq -r '[.data.areas[] | select(.area == "THRESHOLDS") | .items[] | select(.label == "told cycling effort") | "\(.value): \(.evidence)"] | join(" | ")' "$fx/told-doctor.json")"
+  fi
   if [ "$name" = new ]; then
     words_before="$(sqlite3 "$th/.stride/db.sqlite" "SELECT * FROM told_efforts ORDER BY sport")"
     for step in analyze sync migration; do

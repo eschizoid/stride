@@ -320,6 +320,20 @@ Db :: [].{
 	}
 	derive_sport_ftp! : Str, I64, Str => Try(F64, _)
 	derive_sport_ftp! = |path, today, sport| {
+		measured = measured_ftp_today!(path, today, sport)?
+		# a told effort fills a population neither sets (ADR 0032), as it
+		# does each session analyze scores
+		if measured > 0.0 {
+			Ok(measured)
+		} else {
+			Ok((told_today!(path, today, "power", Sports.power_population(sport))?).value)
+		}
+	}
+
+	# the FTP a marked test or an evidenced derivation sets today, 0 with
+	# neither
+	measured_ftp_today! : Str, I64, Str => Try(F64, _)
+	measured_ftp_today! = |path, today, sport| {
 		# RECENT form: best 20-min power over the last 60 days, not all-time. An old peak
 		# shouldn't keep judging today's rides as easy — FTP tracks current fitness.
 		# An FTP needs two sessions of the family with a best in the window, and
@@ -338,14 +352,7 @@ Db :: [].{
 			row: Sql.f64("b"),
 		})?
 		test = test_in_force_today!(path, today, "power", sport, "")?
-		measured = Thresholds.threshold_with_test(Thresholds.ftp_from_best_20min(best), test.value)
-		# a told effort fills a population neither sets (ADR 0032), as it
-		# does each session analyze scores
-		if measured > 0.0 {
-			Ok(measured)
-		} else {
-			Ok((told_today!(path, today, "power", Sports.power_population(sport))?).value)
-		}
+		Ok(Thresholds.threshold_with_test(Thresholds.ftp_from_best_20min(best), test.value))
 	}
 	# The stored columns a threshold's population is selected by: on power the
 	# power population a word names (Sports.population_columns), every setting
@@ -520,6 +527,19 @@ Db :: [].{
 
 	derive_speed_threshold! : Str, I64, Str, Str => Try(F64, _)
 	derive_speed_threshold! = |path, today, family, setting| {
+		measured = measured_speed_today!(path, today, family, setting)?
+		# a told effort fills a population neither sets (ADR 0032)
+		if measured > 0.0 {
+			Ok(measured)
+		} else {
+			Ok((told_today!(path, today, "pace", (test_population("pace", family, setting)).pop)?).value)
+		}
+	}
+
+	# the threshold speed a marked test or an evidenced derivation sets
+	# today, 0 with neither
+	measured_speed_today! : Str, I64, Str, Str => Try(F64, _)
+	measured_speed_today! = |path, today, family, setting| {
 		cutoff = Dates.days_to_date_str(today - Health.window_days)
 		pop = test_population("pace", family, setting)
 		binds = [{ name: ":fam", value: String(pop.family) }, { name: ":cutoff", value: String(cutoff) }, { name: ":pop", value: String(pop.pop) }]
@@ -552,12 +572,22 @@ Db :: [].{
 				})?
 			}
 		test = test_in_force_today!(path, today, "pace", family, setting)?
-		measured = Thresholds.threshold_with_test(derived, test.value)
-		# a told effort fills a population neither sets (ADR 0032)
-		if measured > 0.0 {
-			Ok(measured)
+		Ok(Thresholds.threshold_with_test(derived, test.value))
+	}
+
+	# The told effort that sets a population's threshold today, and the
+	# threshold: one in force (told_today!) where neither a marked test nor
+	# an evidenced derivation sets it. `value` is 0 when none does. The
+	# surfaces read it to name a threshold's source `self_reported`.
+	told_filling! : Str, I64, Str, Str, Str => Try({ value : F64, words : Told.Words }, _)
+	told_filling! = |path, today, signal, sport, setting| {
+		none = { value: 0.0, words: Told.no_words }
+		if signal == "power" {
+			if (measured_ftp_today!(path, today, sport)? > 0.0) Ok(none) else told_today!(path, today, "power", Sports.power_population(sport))
+		} else if signal == "pace" and Sports.speed_scores(Sports.family_head(sport)) and !(Sports.erg_paced(Sports.family_head(sport))) {
+			if (measured_speed_today!(path, today, sport, setting)? > 0.0) Ok(none) else told_today!(path, today, "pace", (test_population("pace", sport, setting)).pop)
 		} else {
-			Ok((told_today!(path, today, "pace", pop.pop)?).value)
+			Ok(none)
 		}
 	}
 
@@ -792,6 +822,53 @@ Db :: [].{
 				}
 			}
 		}
+	}
+
+	# What doctor's told-effort checks read (Told.checks), one per told effort
+	# that sets a threshold: the sessions of its population scored against it,
+	# each with its best 20 minutes on the told signal, its fastest hard
+	# 400 m and the seconds of that best heart rate held above zone 3 (-1
+	# where none judged it), and the first session of its population on or
+	# after its effort date scored against a test or a derivation.
+	told_check_inputs! : Str => Try(List(Told.CheckInput), _)
+	told_check_inputs! = |path| {
+		rows = told_rows!(path)?
+		told = told_in_force!(path)?
+		List.map_try!(
+			told,
+			|t| {
+				pop_of = |x| if (t.signal == "power") Sports.power_population_sql(x) else Sports.pace_population_sql(x)
+				best = if (t.signal == "power") "m.best_20min_w" else "m.best_20min_speed"
+				thr = if (t.signal == "power") "m.ftp_used" else "m.threshold_pace_used"
+				src = "m.${Told.source_column(t.signal)}"
+				in_pop = "a.sport_family = :fam AND ${pop_of("a")} = :pop"
+				binds = [{ name: ":fam", value: String(Told.population_family(t.population)) }, { name: ":pop", value: String(t.population) }]
+				sessions = Sql.query_many!({
+					path: Path.utf8(path),
+					query: "SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS d, CAST(COALESCE(${best}, 0) AS REAL) AS b, CAST(COALESCE(m.best_400m_s, 0) AS REAL) AS b400, COALESCE(m.best_20min_z4_s, -1) AS z4 FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE ${in_pop} AND ${src} = :told ORDER BY a.start_local, a.id",
+					bindings: List.append(binds, { name: ":told", value: String(Told.self_reported) }),
+					rows: |cols| |stmt| {
+						day = Sql.str("d")(cols)(stmt)?
+						best20 = Sql.f64("b")(cols)(stmt)?
+						best400_s = Sql.f64("b400")(cols)(stmt)?
+						z4_s = Sql.i64("z4")(cols)(stmt)?
+						Ok({ day, best20, best400_s, z4_s })
+					},
+				})?
+				retired = Sql.query_many!({
+					path: Path.utf8(path),
+					query: "SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS d, CAST(COALESCE(${thr}, 0) AS REAL) AS v FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE ${in_pop} AND a.start_local >= :eff AND COALESCE(${src}, '') IN ('test', 'derived') ORDER BY a.start_local, a.id LIMIT 1",
+					bindings: List.append(binds, { name: ":eff", value: String(t.effort_date) }),
+					rows: |cols| |stmt| {
+						day = Sql.str("d")(cols)(stmt)?
+						value = Sql.f64("v")(cols)(stmt)?
+						Ok({ day, value })
+					},
+				})?
+				words = (List.first(List.keep_if(rows, |w| w.sport == t.sport))).ok_or(Told.no_words)
+				Ok({ words, value: t.value, sessions, retired: (List.first(retired)).ok_or({ day: "", value: 0.0 }) })
+			},
+		)
 	}
 
 	# ── migrations ───────────────────────────────────────────────────────

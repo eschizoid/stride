@@ -419,6 +419,15 @@ Scoring :: [].{
 		((List.contains(power_load_models, model) or model == erg_load_model) and ftp_source == self_reported_source)
 			or (model == "rtss" and pace_source == self_reported_source)
 
+	# The source of the threshold a row's load was scored against: its FTP's
+	# for a power rung or an erg's pace, its threshold speed's for the pace
+	# rung, and "" for every rung that reads no threshold.
+	threshold_source_of : Str, Str, Str -> Str
+	threshold_source_of = |model, ftp_source, pace_source|
+		if (List.contains(power_load_models, model) or model == erg_load_model) ftp_source
+		else if (model == "rtss") pace_source
+		else ""
+
 	# A row's confidence with the source of its threshold: a load a told
 	# threshold scored is Medium where its rung alone would read High, since
 	# the number it is measured against is the athlete's memory (ADR 0032).
