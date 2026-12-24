@@ -538,7 +538,10 @@ ReportSessions :: [].{
 					# an unscored session's reason and what scores it, on its own line
 					(if (Scoring.unscored(a.load_model) and a.unscored_reason_code != Thresholds.unscored_no_css and a.unscored_reason_code != Thresholds.unscored_no_threshold_pace) Stdout.line!("       ${RenderActivity.unscored_why(a.unscored_reason_code, a.sport)}; ${RenderActivity.unscored_fix_for(a.unscored_reason_code, a.sport, a.id.to_str())}") else Ok({}))?
 					# a load scored against a told threshold says so (ADR 0032)
-					(if (a.threshold_source == Scoring.self_reported_source) Stdout.line!("       scored against a threshold from what you told stride; your first hard session or a test replaces it") else Ok({}))?
+					(if (a.threshold_source == Scoring.self_reported_source) Stdout.line!("       scored against a threshold from what you told stride; a hard session heart rate judges, a marked test or a best above it replaces it") else Ok({}))?
+					# a load scored against a derivation heart rate judged none of the bests
+					# behind says so (Thresholds.unjudged_sql)
+					(if (a.threshold_source == Scoring.unjudged_source) Stdout.line!("       scored against a threshold from bests heart rate judged none of, so it may stand on easy sessions; `stride doctor` says what settles it") else Ok({}))?
 					# a load the fill estimated says so, and what scores the session instead
 					(if (a.load_model == Scoring.imputed_load_model) Stdout.line!("       ${RenderActivity.imputed_note(a.sport, a.id.to_str())}") else Ok({}))?
 					# a lift heart rate alone scored says the signal reads it low

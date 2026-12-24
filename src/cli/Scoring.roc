@@ -411,6 +411,13 @@ Scoring :: [].{
 	self_reported_source : Str
 	self_reported_source = "self_reported"
 
+	# The `source` a derived threshold carries when heart rate judged none of
+	# the bests it stands on and no marked test sets it
+	# (Thresholds.unjudged_sql), stored where `derived` is. It scores as a
+	# derived threshold does; a told effort outranks it (Told.resolve).
+	unjudged_source : Str
+	unjudged_source = "unjudged"
+
 	# Whether a row's load was scored against a told threshold: a power rung
 	# or an erg's pace (whose threshold is its FTP) against a told FTP, or the
 	# pace rung against a told threshold speed.

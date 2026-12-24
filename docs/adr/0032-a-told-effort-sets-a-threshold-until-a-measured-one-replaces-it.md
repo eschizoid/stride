@@ -341,3 +341,50 @@ refused as faster per length than their 200.
   `doctor`'s checks matter for.
 - A told threshold is the athlete's statement. Nothing in the engine checks it except the records and the swim pair's
   rules, until a session in its span measures more.
+
+## Update, 2026-12-24: a told effort outranks an unjudged threshold (#1169)
+
+ADR 0024 lets a window with no heart rate in it derive as it always did, so an athlete who never wears a strap still
+scores by power. Such a window holds evidence only because heart rate judged none of its bests, and nothing in it says
+its fastest best was hard: an athlete with power and no strap who only trains easy, on a smart bike or a rowing machine,
+derives an FTP from easy sessions, which then score as hard. Section 2 counted that derivation as evidenced, so it
+replaced the athlete's told effort and setup stopped asking for one.
+
+**What is unjudged.** A derived threshold is unjudged when heart rate judged none of the bests on its signal in the
+window it derives over and no marked test sets it (`Thresholds.unjudged_sql`, the one definition). Power reaches it
+whenever no best in the window carries heart rate over half its window: rides indoors and out, rows on an erg, measured
+or read from their pace as Concept2 watts, and rows on the water. Pace reaches it through the contrast of ADR 0024's
+update for strapless windows: a window heart rate judged none of derives only when its continuous runs hold the
+contrast, and a threshold derived so is unjudged, since the contrast cannot tell a tempo run from a threshold effort.
+Swims never reach it: critical swim speed counts only the efforts of swims heart rate judged hard. The derivation's sign
+carries it (`Thresholds.signed_factor_sql`), and every scored row stores the source `unjudged` where `derived` was.
+
+**The rule** (`Told.resolve`, which analyze applies to each session at its date and every surface reads through
+`Db.threshold_today!`):
+
+1. A marked test in force and a derivation heart rate judged win over a told effort, faster or slower, as before.
+2. A told effort in force outranks an unjudged derivation whose threshold is no higher than the told one, compared in
+   whole watts or thousandths of a m/s, the units a scored row stores; a tie keeps the told one.
+3. An unjudged derivation above the told threshold wins, as does one beside a test in force or with nothing told.
+4. A told effort is retired by the first session of its population on or after its effort date that proves more
+   (`Told.retires_sql`): one scored against a marked test or a derivation heart rate judged, faster or slower, or
+   against an unjudged derivation above the told threshold. An easy-only athlete's low FTP therefore never replaces a
+   truthful told one, and one who told too low is corrected by her own sessions. The retirement reads each row's stored
+   source and, for an unjudged row, its value against the told threshold, never a source a told effort set, so the order
+   in which an effort is told, a test marked and sessions synced does not change which row retires it.
+
+**An athlete who told nothing** keeps every number she had: the unjudged derivation scores her sessions at the value it
+had, and only its label changes. Every surface that shows a threshold names the source `unjudged` (`doctor`'s and
+`summary`'s threshold rows, `summary.ftp.source`, `zones.source`, `power-curve`'s `ftp_source`, `pace-curve`'s
+`threshold_source`, `activity`'s `threshold_source`, the window's curves), and each threshold row's `next` says in plain
+words what settles it (`Health.settle`): heart rate on one hard session, a marked test of the population's kind, or a
+recent best effort told to stride, where a told effort sets the population's threshold. A row on the water names no
+telling, since no told effort sets the water's threshold. `doctor`'s THRESHOLDS summary names the populations an
+unjudged threshold sets.
+
+**Setup keeps asking.** `setup`'s owed efforts and the window's pointer to tell one read one definition
+(`Sports.unmeasured_told_sports_sql`): a sport is measured when a session of it was scored against the source `test` or
+`derived`, so a sport only an unjudged derivation scored is still asked.
+
+Section 2's table and the amendment of ADR 0024's points 4 and 7 read with "a derived threshold with evidence" meaning
+one heart rate judged. `metrics_rev` 68 rescores every row once; no column is added.

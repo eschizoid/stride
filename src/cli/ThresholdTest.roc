@@ -349,7 +349,7 @@ ThresholdTest :: [].{
 				query: "DELETE FROM told_efforts WHERE sport = :sport",
 				bindings: [{ name: ":sport", value: String(sport) }],
 			})?
-			Output.out!({ sport, untold: Bool.True }, |p| "the ${Told.sport_name(p.sport)} effort you told stride is untold and sets nothing — run `stride analyze` to rescore")
+			Output.out!({ sport, untold: Bool.True }, |p| "stride forgot the ${Told.sport_name(p.sport)} effort you told it: it sets nothing now — run `stride analyze` to rescore")
 		}
 	}
 }

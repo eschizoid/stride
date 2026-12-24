@@ -28,7 +28,7 @@
         "additionalKeys": false,
         "required": ["case", "catches"],
         "properties": {
-          "case": { "type": "string", "enum": ["new-history", "gaps", "older-schema", "every-session-hard", "every-sport", "mid-training", "two-signal", "ramp-low-fitness", "ramp-high-fitness", "odd-sports", "lifting-load"] },
+          "case": { "type": "string", "enum": ["new-history", "gaps", "older-schema", "every-session-hard", "every-sport", "mid-training", "two-signal", "ramp-low-fitness", "ramp-high-fitness", "odd-sports", "lifting-load", "strapless-easy-power"] },
           "catches": { "type": "string" }
         }
       }

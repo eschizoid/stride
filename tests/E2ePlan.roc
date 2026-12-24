@@ -939,6 +939,41 @@ E2ePlan :: [].{
 		_ = sql!(dctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (72,'tested ride','Ride','${ctx.d1}T18:00:00Z',3600,30000); INSERT INTO activity_metrics (activity_id,tss,ftp_used,ftp_source_used,best_20min_w,best_20min_z4_s,metrics_rev,load_model) VALUES (72,70.0,214.0,'derived',225.0,600,1,'power_stream');")
 		check!("once a measured FTP replaces it, doctor names the replacement and the sessions the told one scored", told_codes!(dctx) == "told_retired" and Str.contains(strjq!(dctx, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .items[] | select(.reason_code == \"told_retired\") | .evidence] | join(\"\")"), "replaced on ${ctx.d1} by a measured one of 214 W, 9.9% lower; the 1 session before it"))?
 		_ = sh!("rm -rf '${dhome}'")
+		# A strapless athlete who trains easy, on a home of her own (ADR 0032's
+		# update for unjudged thresholds): indoor rides at 120 W, two 62 and 61
+		# days ago, so each ride on d1 reads a trailing window of its own, and two
+		# on d1, and two erg rows at 108 W on d1, none with heart rate, derive an unjudged FTP of
+		# 114 W and 103 W, labelled and still asking for a told effort. Told 20
+		# minutes at 200 W (an FTP of 190 W) and 6 km in 24:00 (192 W), the told
+		# ones outrank them; a ride on d2 at 230 W derives 219 W, above the told
+		# FTP, and replaces it from d2 on while d1's rides keep the told one.
+		uhome = Str.trim(sh!("mktemp -d"))
+		uctx = { ..ctx, home: uhome, db: "${uhome}/.stride/db.sqlite" }
+		_ = stride!(ctx.bin, uhome, ["init"])
+		_ = stride!(ctx.bin, uhome, ["config", "set", "timezone", ctx.tz])
+		_ = stride!(ctx.bin, uhome, ["setup", "max_hr=185"])
+		ago_d! = |n| Str.trim(sh!("TZ=${ctx.tz} date -v-${n}d +%F 2>/dev/null || TZ=${ctx.tz} date -d '${n} days ago' +%F"))
+		power_json = |n, w| "{\"time\":{\"data\":[${Str.join_with(secs(n), ",")}]},\"watts\":{\"data\":[${Str.join_with(same(n, w), ",")}]}}"
+		_ = sql!(uctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,trainer,device_watts) VALUES (9909,'easy spin','VirtualRide','${ago_d!("62")}T06:00:00Z',1500,15000,1,1),(9910,'easy spin','VirtualRide','${ago_d!("61")}T06:00:00Z',1500,15000,1,1),(9911,'easy spin','VirtualRide','${ctx.d1}T06:00:00Z',1500,15000,1,1),(9912,'easy spin','VirtualRide','${ctx.d1}T18:00:00Z',1500,15000,1,1),(9914,'easy row','Rowing','${ctx.d1}T07:00:00Z',1500,5000,1,1),(9915,'easy row','Rowing','${ctx.d1}T19:00:00Z',1500,5000,1,1);")
+		_ = sql!(uctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (9909, '${power_json(1500, "120")}'), (9910, '${power_json(1500, "120")}'), (9911, '${power_json(1500, "120")}'), (9912, '${power_json(1500, "120")}'), (9914, '${power_json(1500, "108")}'), (9915, '${power_json(1500, "108")}');")
+		_ = stride!(ctx.bin, uhome, ["analyze"])
+		scored! = |ids| Str.trim(sql!(uctx.db, "SELECT group_concat(v, ';') FROM (SELECT CAST(ROUND(ftp_used) AS INTEGER) || ',' || COALESCE(ftp_source_used, '') AS v FROM activity_metrics WHERE activity_id IN (${ids}) ORDER BY activity_id);"))
+		check!("easy strapless rides and erg rows score against the FTP their bests derive, labelled unjudged (${scored!("9911,9912,9914,9915")})", scored!("9911,9912,9914,9915") == "114,unjudged;114,unjudged;103,unjudged;103,unjudged")?
+		check!("doctor names the cycling FTP unjudged and says what settles it", strjq!(uctx, ["doctor"], "[.data.thresholds[] | select(.signal == \"power\" and .sport == \"Ride\") | (.source, (.next | contains(\"settles it\") | tostring))] | join(\",\")") == "unjudged,true")?
+		check!("...as summary, zones and the rowing power curve do", strjq!(uctx, ["summary"], ".data.ftp.source") == "unjudged" and strjq!(uctx, ["zones"], ".data.source") == "unjudged" and strjq!(uctx, ["power-curve", "90", "Rowing"], ".data.ftp_source") == "unjudged" and strjq!(uctx, ["activity", "9914"], ".data.threshold_source") == "unjudged")?
+		check!("doctor's payload, with an unjudged FTP, conforms to its schema", validate_schema!(uctx, "doctor", "doctor") == "")?
+		check!("setup still asks for an effort", strjq!(uctx, ["setup"], "[.data.steps[] | select(.step == \"efforts\") | .done] | map(tostring) | join(\",\")") == "false")?
+		_ = stride!(ctx.bin, uhome, ["tell", "ride", "20m/200W", "--date=${ctx.d1}"])
+		_ = stride!(ctx.bin, uhome, ["tell", "row", "6000m/24:00", "--date=${ctx.d1}"])
+		_ = stride!(ctx.bin, uhome, ["analyze"])
+		check!("told efforts outrank the unjudged FTPs they stand above (${scored!("9911,9912,9914,9915")})", scored!("9911,9912,9914,9915") == "190,self_reported;190,self_reported;192,self_reported;192,self_reported")?
+		check!("...on every surface that shows the FTP", strjq!(uctx, ["summary"], ".data.ftp.source") == "self_reported" and strjq!(uctx, ["power-curve", "90", "Rowing"], ".data.ftp_source") == "self_reported" and strjq!(uctx, ["doctor"], "[.data.thresholds[] | select(.signal == \"power\" and .sport == \"Ride\") | .source] | join(\",\")") == "self_reported")?
+		_ = sql!(uctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,trainer,device_watts) VALUES (9913,'hard spin','VirtualRide','${ctx.d2}T06:00:00Z',1500,15000,1,1);")
+		_ = sql!(uctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (9913, '${power_json(1500, "230")}');")
+		_ = stride!(ctx.bin, uhome, ["analyze"])
+		check!("an unjudged FTP above the told one replaces it from its day on, and the days before keep the told one (${scored!("9911,9912,9913")})", scored!("9911,9912,9913") == "190,self_reported;190,self_reported;219,unjudged")?
+		check!("untell says stride forgot the effort, which sets nothing now", Str.contains(stride_human!(ctx.bin, uhome, ["untell", "row"]), "stride forgot the rowing effort you told it: it sets nothing now"))?
+		_ = sh!("rm -rf '${uhome}'")
 		# tt30 is the best 20-minute heart rate; --apply-zones writes Friel's ceilings
 		# (85/89/94/99% of 160) to every sport type of the ride family
 		lthr = strjq!(ctx, ["mark", "9901", "tt30", "--apply-zones"], "[.data.signal, (.data.value | round), .data.zones_applied, .data.zones.z1_max, .data.zones.z2_max, .data.zones.z3_max, .data.zones.z4_max, (.data.zone_sports | join(\"/\"))] | map(tostring) | join(\",\")")

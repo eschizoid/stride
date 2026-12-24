@@ -9,12 +9,12 @@
 # 1 Hz distance or a phone's GPS, erg rows with power, pool swims with a
 # distance, lifts with a strap, logs and ratings, strapless walks on a phone
 # and yoga with a strap. One athlete in three never trains hard: every
-# session easy, every sport but the walks with a heart rate, the first a
-# sport whose stream carries it, and each sport's grid cell declared
-# never-hard, which holds the build to reading none as hard. Her heart rate
-# is what lets the engine read her bests as easy: a power window with no
-# heart rate in it is unjudged, and a threshold derives from its bests
-# whatever their effort (the paragraph on evidence in src/cli/Thresholds.roc).
+# session easy, the first a sport whose stream can carry a heart rate, and
+# each sport's grid cell declared never-hard, which holds the build to
+# reading none as hard. Whether each of her sports carries a heart rate is
+# drawn as anyone's is: without one, her bests derive an unjudged threshold
+# (the paragraph on an unjudged threshold in src/cli/Thresholds.roc), which
+# the build holds every surface to naming so.
 #
 # The draws come from SplitMix64 (Steele, Lea and Flood 2014, "Fast
 # splittable pseudorandom number generators", doi.org/10.1145/2714064.2660195,
@@ -109,14 +109,12 @@ E2eRandom :: [].{
 		}
 
 	# A sport's steps: its series, its streams and what it carries beside
-	# A sport's steps: its series, its streams and what it carries beside
-	# them. Every sport of an athlete who never trains hard carries a heart
-	# rate whatever its draws, as the header says.
+	# them, a heart rate among them in two draws of three.
 	sport_steps = |state, sport, id0, weeks, easy| {
 		step = draw_in(state, 2, 7)
 		from = draw_in(step.state, 1, 6)
 		hr_draw = draw_in(from.state, 0, 2)
-		hr = easy or hr_draw.n > 0
+		hr = hr_draw.n > 0
 		v_draw = draw_in(hr_draw.state, 0, 100)
 		n = (weeks * 7) // step.n
 		mode = if (easy) "easy" else if (step.n >= 7) "sparse" else "mixed"

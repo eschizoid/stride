@@ -181,14 +181,19 @@ speed). `--date` is the day the effort was made, today when left out; `--open-wa
 open water, so they set the open-water swims' threshold and not the pool's. `none` keeps that the athlete has no such
 effort, so `stride setup` does not ask again. Telling a sport again replaces what was kept for it.
 
-The told threshold scores only the sessions of its population that no marked test and no evidenced derivation sets, from
-60 days before its date to 90 days after, until the first session of its population on or after its date is scored
-against a test or a derivation; from that day it scores nothing more, whether the measured threshold is faster or
-slower, and it does not come back. A load it scored reads medium confidence, and every surface that shows the threshold
-names its source `self_reported`. Words in no sport's form are refused with `bad_effort`; an effort outside its
-relation's range (a run under 1.5 km or 3.5 minutes or past a half marathon, a ride of any other duration, an erg piece
-under 20 minutes, a single swim time, other swim distances) with `effort_out_of_range`; and a time past the world
-record, or a 200 no faster per length than the 400, with `effort_implausible`. Run `stride analyze` afterwards.
+The told threshold scores the sessions of its population that no marked test and no derivation heart rate judged sets,
+from 60 days before its date to 90 days after. It outranks an unjudged derivation, one whose window holds bests heart
+rate judged none of (an athlete with no strap who trains easy derives a threshold from easy sessions), unless that
+derivation stands above it. It stands until the first session of its population on or after its date proves more: one
+scored against a marked test or a derivation heart rate judged, faster or slower, or against an unjudged derivation
+above the told threshold. From that day it scores nothing more, and it does not come back. A load it scored reads medium
+confidence, and every surface that shows the threshold names its source `self_reported`. An athlete who told nothing
+keeps an unjudged derivation, which every surface names `unjudged`, with what settles it beside it (heart rate on one
+hard session, a marked test, or a best effort told to stride), and setup still asks for an effort in that sport. Words
+in no sport's form are refused with `bad_effort`; an effort outside its relation's range (a run under 1.5 km or 3.5
+minutes or past a half marathon, a ride of any other duration, an erg piece under 20 minutes, a single swim time, other
+swim distances) with `effort_out_of_range`; and a time past the world record, or a 200 no faster per length than the
+400, with `effort_implausible`. Run `stride analyze` afterwards.
 
 ### `stride untell <sport>`
 
@@ -617,7 +622,8 @@ the best any session held after it had already done 500, 1000 or 2000 kJ of work
 their ratio, with `known: false` where no session in the window reached the threshold. Work is counted from the measured
 power stream, so a pause adds none and a ride on estimated watts never reaches a threshold. With a sport named, the JSON
 also carries `ftp_w`, that sport family's FTP today in whole watts (the 60-day derivation raised to a marked test in
-force, the number `stride zones` reports for rides), and `ftp_source`, `test` when the test in force set it and
+force, the number `stride zones` reports for rides), and `ftp_source`, `test` when the test in force set it,
+`self_reported` when a told effort did, `unjudged` when the derivation did and heart rate judged none of its bests, and
 `derived` otherwise; with no sport named they are 0 and `derived`. The JSON and the screen also carry `efficiency`:
 power per heartbeat on steady sessions (not hard, 20 minutes or more) of the population, the median over the window
 against the median over the window before it, the comparison the window's power tab reads when no session behind either
@@ -645,25 +651,25 @@ window, and its D′ must restate a W′ in the power band through Concept2's fo
 the reason names the sport's own test (`5k` for a run, `css` for a swim). Its JSON carries the same **durability**
 readout as the power curve's, with time in motion for the work: the best 300 s and 1200 s speed held after 30, 60 and 90
 moving minutes, beside the fresh best. It also carries `threshold_speed`, the sport family's threshold speed today in
-m/s (the 60-day derivation raised to a marked pace test in force), and `threshold_source`, `test` or `derived` by the
-same rule; with no sport named they are 0 and `derived`, and every sport but running, rowing and swimming (a ride, a
-walk, a hike) has no threshold speed, since only those three score on speed. It carries the same `efficiency`, power or
-speed per heartbeat on the named sport's steady sessions, this window against the one before, and the same
-`bests_effort` and `bests_reading`. A third argument names the setting the curve reads: `outdoor` or `treadmill` for a
-run (a Run Strava flags `trainer` is a treadmill run, and a VirtualRun is one by its name), `pool` or `"open water"` for
-a swim (a swim whose route holds positions is in open water), `erg` or `water` for a row; with none, the sport type's
-default (outdoors, a pool, an erg, a VirtualRun's treadmill). Every block of the payload (the points, the fit, the
-threshold and its reason, the efficiency, the durability and `bests_effort`) reads that (sport, setting) alone, and
-`setting` says which. Running's and swimming's threshold paces are their setting's own; a session whose setting has none
-is scored against the other setting's, labelled `rtss_cross_setting` at low confidence, so no session the other setting
-could score is left unscored. `other_setting_sessions` counts the sessions of the sport type at its other setting
-holding a pace best in the window, and with no best of its own `split_note` says so and names the curve that draws them;
-a setting the sport lacks is refused with `bad_setting`. Each point carries `span_s`, the moving seconds its best
-covers: the rung's seconds on a recording sampled every second or few, up to one sample interval more for a best read
-between a sparse recording's samples (see `stride activity`). The fit reads each best at its rung's seconds, and
-`bests_span_note` names every best that covers more in one sentence, which the screen and the window's curve show under
-the table. A sport with no speed curve says why: it records no distance, or no session of it in the window recorded a
-distance stream, with its power curve where it records power.
+m/s (the 60-day derivation raised to a marked pace test in force), and `threshold_source`, `test`, `self_reported`,
+`unjudged` or `derived` by the same rule; with no sport named they are 0 and `derived`, and every sport but running,
+rowing and swimming (a ride, a walk, a hike) has no threshold speed, since only those three score on speed. It carries
+the same `efficiency`, power or speed per heartbeat on the named sport's steady sessions, this window against the one
+before, and the same `bests_effort` and `bests_reading`. A third argument names the setting the curve reads: `outdoor`
+or `treadmill` for a run (a Run Strava flags `trainer` is a treadmill run, and a VirtualRun is one by its name), `pool`
+or `"open water"` for a swim (a swim whose route holds positions is in open water), `erg` or `water` for a row; with
+none, the sport type's default (outdoors, a pool, an erg, a VirtualRun's treadmill). Every block of the payload (the
+points, the fit, the threshold and its reason, the efficiency, the durability and `bests_effort`) reads that (sport,
+setting) alone, and `setting` says which. Running's and swimming's threshold paces are their setting's own; a session
+whose setting has none is scored against the other setting's, labelled `rtss_cross_setting` at low confidence, so no
+session the other setting could score is left unscored. `other_setting_sessions` counts the sessions of the sport type
+at its other setting holding a pace best in the window, and with no best of its own `split_note` says so and names the
+curve that draws them; a setting the sport lacks is refused with `bad_setting`. Each point carries `span_s`, the moving
+seconds its best covers: the rung's seconds on a recording sampled every second or few, up to one sample interval more
+for a best read between a sparse recording's samples (see `stride activity`). The fit reads each best at its rung's
+seconds, and `bests_span_note` names every best that covers more in one sentence, which the screen and the window's
+curve show under the table. A sport with no speed curve says why: it records no distance, or no session of it in the
+window recorded a distance stream, with its power curve where it records power.
 
 ### `stride season`
 

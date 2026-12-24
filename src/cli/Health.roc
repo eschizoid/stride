@@ -492,7 +492,7 @@ Health :: [].{
 		fam = Sports.population_family(r.sport)
 		expired = if (Str.is_empty(r.expired_date)) "" else "your ${r.expired_kind} test on ${r.expired_date} is past its ${Thresholds.test_in_force_days.to_str()} days"
 		if r.known {
-			{ ..r, reason_code: "", reason: "", next: "" }
+			{ ..r, reason_code: "", reason: "", next: if (r.source == Scoring.unjudged_source) settle({ signal: r.signal, sport: r.sport, setting: r.setting }) else "" }
 		} else {
 			why = cause(r.signal, fam, w)
 			then = if (why == ExportOnly) export_next(told_how(r.signal, r.sport, r.setting)) else next({ signal: r.signal, family: fam, name: r.name, setting: r.setting }, w)
@@ -508,19 +508,54 @@ Health :: [].{
 	}
 
 	# A row whose threshold a told effort sets (ADR 0032): neither a marked
-	# test nor an evidenced derivation sets it today, so its source is
-	# `self_reported`, with the athlete's words beside it. `effort` is the
-	# effort in plain words, empty when no told effort fills the row.
-	with_told : Row, { effort : Str, relation : Str, date : Str } -> Row
-	with_told = |r, t|
-		if (r.known and r.source == "derived" and !(Str.is_empty(t.effort))) { ..r, source: Scoring.self_reported_source, told_effort: t.effort, told_relation: t.relation, told_date: t.date } else r
+	# test nor a derivation heart rate judged sets it today, and no unjudged
+	# derivation stands above it, so its source is `self_reported`, with the
+	# athlete's words beside it. `effort` is the effort in plain words, empty
+	# when no told effort fills the row. A row the derivation sets where
+	# heart rate judged none of its bests (`unjudged`, Db.told_filling!)
+	# carries the source `unjudged` and, as its `next`, what settles it.
+	with_told : Row, { effort : Str, relation : Str, date : Str }, Bool -> Row
+	with_told = |r, t, unjudged|
+		if r.known and r.source == "derived" and !(Str.is_empty(t.effort)) {
+			{ ..r, source: Scoring.self_reported_source, told_effort: t.effort, told_relation: t.relation, told_date: t.date }
+		} else if r.known and r.source == "derived" and unjudged and !(is_css(r.signal, Sports.population_family(r.sport))) {
+			{ ..r, source: Scoring.unjudged_source, next: settle({ signal: r.signal, sport: r.sport, setting: r.setting }) }
+		} else {
+			r
+		}
+
+	# What settles a threshold heart rate judged none of the bests behind
+	# (Thresholds.unjudged_sql), on a population: heart rate recorded
+	# through one hard session, a marked test of the population's kind, or a
+	# recent best effort told to stride where a told effort sets the
+	# population's threshold (told_how). Each replaces it, or a told effort
+	# outranks it, so the sentence names what the engine reads, not what to
+	# train.
+	settle : { signal : Str, sport : Str, setting : Str } -> Str
+	settle = |r| {
+		kind = test_kind_for(r.signal, Sports.population_family(r.sport))
+		how = told_how(r.signal, r.sport, r.setting)
+		ways = List.join([
+			["a heart-rate strap on one hard session"],
+			if (Str.is_empty(kind)) [] else ["a marked ${kind} test"],
+			if (Str.is_empty(how)) [] else ["a recent best effort told to stride (${how})"],
+		])
+		listed =
+			match ways {
+				[one] => one
+				_ => "${Str.join_with(List.drop_last(ways, 1), ", ")} or ${List.last(ways) ?? ""}"
+			}
+		"heart rate judged none of the bests behind it, so it may stand on easy sessions; ${listed} settles it"
+	}
 
 	set_line : [Metric, Imperial], Row -> Str
 	set_line = |units, r|
 		if r.source == "test" {
 			"from your ${r.test_kind} test on ${r.test_date}"
 		} else if r.source == Scoring.self_reported_source {
-			"from what you told stride: ${r.told_effort} on ${r.told_date}, through ${r.told_relation}; the first hard session or test replaces it"
+			"from what you told stride: ${r.told_effort} on ${r.told_date}, through ${r.told_relation}; a hard session heart rate judges, a marked test or a best above it replaces it"
+		} else if r.source == Scoring.unjudged_source {
+			"from your best 20 minutes in ${window_days.to_str()} days, ${value_text(units, r.signal, Sports.population_family(r.sport), r.best)}, none of them judged by heart rate"
 		} else if is_css(r.signal, Sports.population_family(r.sport)) {
 			t400 = Fmt.mmss(r.pair_400_s.round_to_i64_try().ok_or(0))
 			t200 = Fmt.mmss(r.pair_200_s.round_to_i64_try().ok_or(0))
@@ -1466,7 +1501,7 @@ Health :: [].{
 				|r| {
 					label = r.name
 					value = value_line(units, r)
-					if (r.known) { label, value, evidence: set_line(units, r), next: "", reason_code: "" } else { label, value, evidence: r.reason, next: r.next, reason_code: r.reason_code }
+					if (r.known) { label, value, evidence: set_line(units, r), next: r.next, reason_code: "" } else { label, value, evidence: r.reason, next: r.next, reason_code: r.reason_code }
 				},
 			),
 			List.map(others, |o| item(o.name, no_threshold_value, o.how, "")),
@@ -1475,12 +1510,14 @@ Health :: [].{
 		names = Str.join_with(dedup(List.map(absent, |r| r.name)), ", ")
 		other_names = Str.join_with(List.map(others, |o| o.name), ", ")
 		flagged = List.keep_if(told, |t| t.attention)
+		unjudged = Str.join_with(dedup(List.map(List.keep_if(rows, |r| r.source == Scoring.unjudged_source), |r| r.name)), ", ")
 		base =
 			if (n == 0 and List.is_empty(others)) "no sport in the last ${window_days.to_str()} days is scored by one"
 			else if (n == 0) "none to set: ${other_names} ${if (List.len(others) == 1) "scores" else "score"} without a threshold"
 			else if (List.is_empty(absent)) "${k.to_str()} of ${n.to_str()} set"
 			else "${k.to_str()} of ${n.to_str()} set; none yet for ${names}"
-		summary = if (List.is_empty(flagged)) base else "${base}; a told effort reads wrong"
+		judged = if (Str.is_empty(unjudged)) base else "${base}; unjudged by heart rate: ${unjudged}"
+		summary = if (List.is_empty(flagged)) judged else "${judged}; a told effort reads wrong"
 		{ area: "THRESHOLDS", state: if (List.is_empty(absent) and List.is_empty(flagged)) "sound" else "check", summary, items }
 	}
 
@@ -1891,6 +1928,28 @@ expect {
 expect {
 	r = Health.row(Metric, { sport: "Ride", setting: "", signal: "power", value: 250.0, test: { value: 250.0, kind: "ftp20", date: "2026-12-01" }, expired: { kind: "", date: "" } }, w0)
 	r.source == "test" and r.test_kind == "ftp20" and Health.set_line(Metric, r) == "from your ftp20 test on 2026-12-01" and Health.value_line(Metric, r) == "FTP 250 W"
+}
+
+# an FTP heart rate judged none of the bests behind is labelled unjudged on
+# its row, says what settles it, and names itself in THRESHOLDS' summary; a
+# told effort that outranks it names the told one instead, and a population
+# no told effort sets names no telling
+expect {
+	t0 = { value: 0.0, kind: "", date: "" }
+	no_told = { effort: "", relation: "", date: "" }
+	erg = Health.with_told(Health.row(Metric, { sport: "Rowing", setting: "", signal: "power", value: 103.0, test: t0, expired: { kind: "", date: "" } }, { ..w0, judged: 0, best: 108.0 }), no_told, Bool.True)
+	told = Health.with_told(Health.row(Metric, { sport: "Rowing", setting: "", signal: "power", value: 192.0, test: t0, expired: { kind: "", date: "" } }, { ..w0, judged: 0, best: 108.0 }), { effort: "6 km in 24:00", relation: "Concept2", date: "2026-12-20" }, Bool.False)
+	water = Health.with_told(Health.row(Metric, { sport: "RowingOnWater", setting: "", signal: "power", value: 150.0, test: t0, expired: { kind: "", date: "" } }, { ..w0, judged: 0 }), no_told, Bool.True)
+	area = Health.thresholds_area(Metric, [erg], [], [])
+	erg.source == "unjudged"
+		and Health.set_line(Metric, erg) == "from your best 20 minutes in 60 days, 108 W, none of them judged by heart rate"
+		and erg.next == "heart rate judged none of the bests behind it, so it may stand on easy sessions; a heart-rate strap on one hard session, a marked ftp20 test or a recent best effort told to stride (${Health.told_how("power", "Rowing", "")}) settles it"
+		and told.source == "self_reported"
+		and water.source == "unjudged" and !(Str.contains(water.next, "told to stride"))
+		and area.summary == "1 of 1 set; unjudged by heart rate: rowing"
+		and List.map(area.items, |i| i.next) == [erg.next]
+		and (Health.in_units(Imperial, erg)).next == erg.next
+		and !(Metrics.has_coaching_language(erg.next))
 }
 
 # ── efficiency: the earlier half of the window against the later ───────

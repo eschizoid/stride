@@ -534,7 +534,7 @@ Report :: [].{
 	# (Db.sport_ftp! for power, Db.derive_family_threshold_speed! for pace),
 	# the test in force, the newest test once it is past its days, and the
 	# derivation's window counted (Db.threshold_window!).
-	ThresholdInput : { sport : Str, setting : Str, signal : Str, value : F64, test : { value : F64, kind : Str, date : Str }, expired : { kind : Str, date : Str }, window : Health.Window, told : { effort : Str, relation : Str, date : Str } }
+	ThresholdInput : { sport : Str, setting : Str, signal : Str, value : F64, test : { value : F64, kind : Str, date : Str }, expired : { kind : Str, date : Str }, window : Health.Window, told : { effort : Str, relation : Str, date : Str }, unjudged : Bool }
 
 	# The thresholds stride scores by, one per population and signal, for every
 	# sport trained in the derivation's window: the power of the ride family,
@@ -611,17 +611,17 @@ Report :: [].{
 		window = if (Db.strava_connected!(path)?) owed else { ..owed, awaiting: 0, exported: owed.awaiting }
 		filling = Db.told_filling!(path, today, signal, sport, setting)?
 		told = if (filling.value > 0.0) { effort: Told.describe(filling.words), relation: Told.relation_words(filling.words.relation), date: filling.words.effort_date } else { effort: "", relation: "", date: "" }
-		Ok({ sport, setting, signal, value, test: { value: t.value, kind: t.kind, date: t.date }, expired, window, told })
+		Ok({ sport, setting, signal, value, test: { value: t.value, kind: t.kind, date: t.date }, expired, window, told, unjudged: filling.unjudged })
 	}
 
 	threshold_rows : [Metric, Imperial], List(ThresholdInput) -> List(Health.Row)
-	threshold_rows = |units, inputs| List.map(inputs, |i| Health.with_told(Health.row(units, { sport: i.sport, setting: i.setting, signal: i.signal, value: i.value, test: i.test, expired: i.expired }, i.window), i.told))
+	threshold_rows = |units, inputs| List.map(inputs, |i| Health.with_told(Health.row(units, { sport: i.sport, setting: i.setting, signal: i.signal, value: i.value, test: i.test, expired: i.expired }, i.window), i.told, i.unjudged))
 
 	# one threshold's row today, for a surface that names a single sport
 	threshold_row! : Str, I64, [Metric, Imperial], Str, Str, Str => Try(Health.Row, _)
 	threshold_row! = |path, today, units, sport, setting, signal| {
 		i = threshold_input!(path, today, sport, setting, signal)?
-		Ok(Health.with_told(Health.row(units, { sport: i.sport, setting: i.setting, signal: i.signal, value: i.value, test: i.test, expired: i.expired }, i.window), i.told))
+		Ok(Health.with_told(Health.row(units, { sport: i.sport, setting: i.setting, signal: i.signal, value: i.value, test: i.test, expired: i.expired }, i.window), i.told, i.unjudged))
 	}
 
 	# The steady sessions every efficiency and durability reading takes:
@@ -1045,11 +1045,12 @@ Report :: [].{
 		derived_ftp = Thresholds.ftp_from_best_20min(ftp_best_row)
 		ride_test_known : Bool
 		ride_test_known = ride_test.value > 0.0
-		# a told ride effort fills the estimate where neither a test nor the
-		# derivation sets it (ADR 0032)
+		# a told ride effort sets the estimate where neither a test nor a
+		# derivation heart rate judged sets it and no unjudged derivation
+		# stands above it (ADR 0032, Db.told_filling!)
 		ride_told = Db.told_filling!(path, Db.today_days!(mode), "power", Sports.canonical("Ride"), "")?
 		ride_measured = Thresholds.threshold_with_test(derived_ftp, ride_test.value)
-		ride_from_told = ride_measured <= 0.0 and ride_told.value > 0.0
+		ride_from_told = ride_told.value > 0.0
 		# where the sessions behind the estimate were recorded, indoors or out, over
 		# the estimate's own window (Db.ftp_setting!)
 		ride_setting = Db.ftp_setting!(path, Sports.canonical("Ride"), cutoff_ftp, Thresholds.threshold_with_test(derived_ftp, ride_test.value), if (Thresholds.test_sets_threshold(ride_test.value, derived_ftp)) ride_test.activity_id else 0)?
@@ -1449,9 +1450,10 @@ Report :: [].{
 				estimated_ftp_w: if (ride_from_told) ride_told.value else ride_measured,
 				derived_ftp_w: derived_ftp,
 				# which number the estimate is: a marked test in force that beats the
-				# derivation, the derivation, or a told effort where neither sets it;
-				# test_known says whether a test is in force
-				source: if (Thresholds.test_sets_threshold(ride_test.value, derived_ftp)) "test" else if (ride_from_told) Told.self_reported else "derived",
+				# derivation, a told effort, or the derivation, unjudged where
+				# heart rate judged none of its bests; test_known says whether a
+				# test is in force
+				source: Told.source_beside(Thresholds.test_sets_threshold(ride_test.value, derived_ftp), ride_told.value, ride_told.unjudged),
 				told_effort: if (ride_from_told) Told.describe(ride_told.words) else "",
 				told_date: if (ride_from_told) ride_told.words.effort_date else "",
 				test_known: ride_test_known,

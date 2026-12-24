@@ -1,0 +1,14 @@
+{
+  "name": "strapless-easy",
+  "about": [
+    "Twelve weeks on a smart bike and a rowing machine with no heart-rate strap, every session easy: virtual rides at 60% of a 200 W threshold and erg rows at 60% of a 180 W one, each recorded with its watts alone.",
+    "No heart rate judges a best, so each window derives an unjudged FTP from easy sessions, 114 W on the bike and 103 W on the erg; she then tells 20 minutes at 200 W and 6 km in 24:00, which outrank them."
+  ],
+  "edges": [{ "case": "strapless-easy-power", "catches": "an FTP that easy sessions without heart rate derive outranking the effort the athlete told, setup no longer asking for one, or a surface naming such an FTP derived rather than unjudged" }],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "series", "id0": 1000, "sport": "VirtualRide", "n": 28, "from": 1, "step": 3, "cruise": 8.0, "p": "200", "mode": "easy" },
+    { "do": "series", "id0": 2000, "sport": "Rowing", "n": 28, "from": 2, "step": 3, "cruise": 3.5, "p": "180", "mode": "easy" },
+    { "do": "streams", "where": "id BETWEEN 1000 AND 2999", "kinds": ["watts", "moving", "cadence"] }
+  ]
+}

@@ -109,9 +109,10 @@
       "enum": [
         "test",
         "derived",
+        "unjudged",
         "self_reported"
       ],
-      "description": "Which number `threshold_speed` is: `test` when the test in force is at least the derivation, `derived` otherwise (also when no test is in force). self_reported when a told effort sets it where neither a test nor the derivation does (ADR 0032)."
+      "description": "Which number `threshold_speed` is: `test` when the test in force is at least the derivation, `derived` otherwise (also when no test is in force). self_reported when a told effort sets it where neither a test nor a derivation heart rate judged does and no unjudged derivation stands above it (ADR 0032). unjudged when the 60-day derivation sets it and heart rate judged none of the bests in its window, so it may stand on easy sessions."
     },
     "durability": {
       "type": "array",

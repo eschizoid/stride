@@ -331,7 +331,11 @@ DbCurve :: [].{
 	# `tell` is whether a told effort could still set the curve's threshold,
 	# setup's rule for asking for one (StateCurve's `owed`), filled where the
 	# view reads it, false from the engine's answer alone.
-	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, next : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str, other_place : I64, told : Bool, told_words : List(Str), tell : Bool }
+	# `unjudged` is the engine naming the threshold as one derived from bests
+	# heart rate judged none of (its source `unjudged`), never true from a
+	# `stride` that predates the source; `told_words` then carry doctor's
+	# words for it and what settles it (Curve.unjudged_words_of).
+	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, next : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str, other_place : I64, told : Bool, told_words : List(Str), tell : Bool, unjudged : Bool }
 
 	parse_fit : Str, Bool -> FitRead
 	parse_fit = |out, pace| {
@@ -367,6 +371,7 @@ DbCurve :: [].{
 			told: DbKit.json_string(out, if (pace) "threshold_source" else "ftp_source") == "self_reported",
 			told_words: [],
 			tell: Bool.False,
+			unjudged: DbKit.json_string(out, if (pace) "threshold_source" else "ftp_source") == "unjudged",
 		}
 	}
 
