@@ -105,6 +105,13 @@ Bus :: [].{
 		# or 0, as a percent; the window may draw smaller when it is too
 		# small to fit that size
 		"ALTER TABLE viz_focus ADD COLUMN text_size INTEGER",
+		# the map's places: a directive opens the map on a place, by its index
+		# in the focus row's places, or on one session's route; the focus row
+		# names the open place and every place, each as the map's row writes it
+		"ALTER TABLE viz_directives ADD COLUMN place INTEGER",
+		"ALTER TABLE viz_directives ADD COLUMN map_id INTEGER",
+		"ALTER TABLE viz_focus ADD COLUMN place TEXT",
+		"ALTER TABLE viz_focus ADD COLUMN places TEXT",
 		# the window's last failed focus write, in a table of its own: the
 		# write that failed may be the focus row's, so the record of it
 		# cannot live in that row
@@ -119,16 +126,16 @@ Bus :: [].{
 	# to its last statement reaches sentinel_present; any older column set
 	# re-enters the DDL. A table that does not exist contributes nothing.
 	sentinel_sql : Str
-	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short', 'layers', 'pane', 'setting')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new', 'layers', 'pane', 'week', 'setting', 'text_size')) AS c"
+	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short', 'layers', 'pane', 'setting', 'place', 'map_id')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new', 'layers', 'pane', 'week', 'setting', 'text_size', 'place', 'places')) AS c"
 
 	# 4 objects (viz_directives, viz_focus, viz_directives_pending,
 	# viz_focus_error) + ghost_day, ghost_id, capture, result, family,
-	# short, layers, pane and setting on viz_directives (9) + ghost_day,
-	# ghost_id, detail_day, sport, family, curve_family, curve_short,
-	# map_id, weather, sync_state, sync_new, layers, pane, week, setting
-	# and text_size on viz_focus (16)
+	# short, layers, pane, setting, place and map_id on viz_directives (11)
+	# + ghost_day, ghost_id, detail_day, sport, family, curve_family,
+	# curve_short, map_id, weather, sync_state, sync_new, layers, pane,
+	# week, setting, text_size, place and places on viz_focus (18)
 	sentinel_present : I64
-	sentinel_present = 29
+	sentinel_present = 33
 
 	# a read gates the writes: a zero-row UPDATE still takes the write lock
 	has_pending_sql : Str
@@ -143,7 +150,7 @@ Bus :: [].{
 
 	# the newest fresh unconsumed row; -1 and '' stand for NULL (field not set)
 	winner_sql : Str
-	winner_sql = "SELECT id, COALESCE(view, -1) AS v, COALESCE(range, -1) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd, CAST(COALESCE(trace_day, '') AS TEXT) AS td, CAST(COALESCE(ghost_day, '') AS TEXT) AS gd, COALESCE(trace_id, -1) AS ti, COALESCE(ghost_id, -1) AS gi, CAST(COALESCE(family, '') AS TEXT) AS fm, COALESCE(short, -1) AS sh, CAST(COALESCE(capture, '') AS TEXT) AS cp, CAST(COALESCE(layers, '') AS TEXT) AS ly, CAST(COALESCE(pane, '') AS TEXT) AS pn, CAST(COALESCE(setting, '') AS TEXT) AS sg FROM viz_directives WHERE consumed = 0 AND created_at >= datetime('now', '-${stale_secs.to_str()} seconds') ORDER BY id DESC LIMIT 1"
+	winner_sql = "SELECT id, COALESCE(view, -1) AS v, COALESCE(range, -1) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd, CAST(COALESCE(trace_day, '') AS TEXT) AS td, CAST(COALESCE(ghost_day, '') AS TEXT) AS gd, COALESCE(trace_id, -1) AS ti, COALESCE(ghost_id, -1) AS gi, CAST(COALESCE(family, '') AS TEXT) AS fm, COALESCE(short, -1) AS sh, CAST(COALESCE(capture, '') AS TEXT) AS cp, CAST(COALESCE(layers, '') AS TEXT) AS ly, CAST(COALESCE(pane, '') AS TEXT) AS pn, CAST(COALESCE(setting, '') AS TEXT) AS sg, COALESCE(place, -1) AS pl, COALESCE(map_id, -1) AS mp FROM viz_directives WHERE consumed = 0 AND created_at >= datetime('now', '-${stale_secs.to_str()} seconds') ORDER BY id DESC LIMIT 1"
 
 	# older unconsumed rows close as superseded; the winner stays PENDING
 	# until the frame that applies it reports back through mark_sql, so a
@@ -276,7 +283,7 @@ Bus :: [].{
 	short_refusal = |v| if (v == -1) "" else "short ${v.to_str()} refused: the power view shows no duration under 5 minutes"
 
 	focus_upsert_sql : Str
-	focus_upsert_sql = "INSERT INTO viz_focus (id, updated_at, view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync_state, sync_new, layers, pane, week, setting, text_size) VALUES (1, datetime('now'), :v, :rg, NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:dd, ''), NULLIF(:sp, ''), NULLIF(:fm, ''), NULLIF(:cf, ''), NULLIF(:cs, -1), NULLIF(:mi, -1), NULLIF(:wx, ''), NULLIF(:ss, ''), :sn, NULLIF(:ly, ''), NULLIF(:pn, ''), NULLIF(:wk, ''), NULLIF(:sg, ''), :ts) ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, view = excluded.view, range = excluded.range, cursor_day = excluded.cursor_day, trace_day = excluded.trace_day, ghost_day = excluded.ghost_day, trace_id = excluded.trace_id, ghost_id = excluded.ghost_id, detail_day = excluded.detail_day, sport = excluded.sport, family = excluded.family, curve_family = excluded.curve_family, curve_short = excluded.curve_short, map_id = excluded.map_id, weather = excluded.weather, sync_state = excluded.sync_state, sync_new = excluded.sync_new, layers = excluded.layers, pane = excluded.pane, week = excluded.week, setting = excluded.setting, text_size = excluded.text_size"
+	focus_upsert_sql = "INSERT INTO viz_focus (id, updated_at, view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync_state, sync_new, layers, pane, week, setting, text_size, place, places) VALUES (1, datetime('now'), :v, :rg, NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:dd, ''), NULLIF(:sp, ''), NULLIF(:fm, ''), NULLIF(:cf, ''), NULLIF(:cs, -1), NULLIF(:mi, -1), NULLIF(:wx, ''), NULLIF(:ss, ''), :sn, NULLIF(:ly, ''), NULLIF(:pn, ''), NULLIF(:wk, ''), NULLIF(:sg, ''), :ts, NULLIF(:pc, ''), NULLIF(:pa, '')) ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, view = excluded.view, range = excluded.range, cursor_day = excluded.cursor_day, trace_day = excluded.trace_day, ghost_day = excluded.ghost_day, trace_id = excluded.trace_id, ghost_id = excluded.ghost_id, detail_day = excluded.detail_day, sport = excluded.sport, family = excluded.family, curve_family = excluded.curve_family, curve_short = excluded.curve_short, map_id = excluded.map_id, weather = excluded.weather, sync_state = excluded.sync_state, sync_new = excluded.sync_new, layers = excluded.layers, pane = excluded.pane, week = excluded.week, setting = excluded.setting, text_size = excluded.text_size, place = excluded.place, places = excluded.places"
 
 	# ── the trace's layers ───────────────────────────────────────────────
 	# The trace draws its primary signal always and three layers the
@@ -468,7 +475,7 @@ expect {
 
 # the sentinel reads the catalog's column structure for both tables, not
 # the text of a CREATE statement, and its target is the four objects plus
-# the columns it names on each table: nine on viz_directives, fifteen on
+# the columns it names on each table: eleven on viz_directives, eighteen on
 # viz_focus, each one a column some migration appended, named in the list
 # of the table it belongs to
 expect {
@@ -483,11 +490,11 @@ expect {
 	}
 	Str.contains(directives_part, "pragma_table_info('viz_directives')")
 		and List.len(parts) == 2
-		and Bus.sentinel_present == 4 + 9 + 16
-		and List.all(["'ghost_day'", "'ghost_id'", "'capture'", "'result'", "'family'", "'short'", "'layers'", "'pane'", "'setting'"], |c| Str.contains(directives_part, c))
-		and List.all(["'ghost_day'", "'ghost_id'", "'detail_day'", "'sport'", "'family'", "'curve_family'", "'curve_short'", "'map_id'", "'weather'", "'sync_state'", "'sync_new'", "'layers'", "'pane'", "'week'", "'setting'", "'text_size'"], |c| Str.contains(focus_part, c))
-		and Str.contains(Bus.winner_sql, "AS sg FROM") and Str.contains(Bus.focus_upsert_sql, "setting = excluded.setting")
-		and Str.contains(Bus.focus_upsert_sql, "text_size = excluded.text_size") and !Str.contains(directives_part, "'text_size'")
+		and Bus.sentinel_present == 4 + 11 + 18
+		and List.all(["'ghost_day'", "'ghost_id'", "'capture'", "'result'", "'family'", "'short'", "'layers'", "'pane'", "'setting'", "'place'", "'map_id'"], |c| Str.contains(directives_part, c))
+		and List.all(["'ghost_day'", "'ghost_id'", "'detail_day'", "'sport'", "'family'", "'curve_family'", "'curve_short'", "'map_id'", "'weather'", "'sync_state'", "'sync_new'", "'layers'", "'pane'", "'week'", "'setting'", "'text_size'", "'place'", "'places'"], |c| Str.contains(focus_part, c))
+		and Str.contains(Bus.winner_sql, "AS sg, COALESCE(place, -1) AS pl, COALESCE(map_id, -1) AS mp FROM") and Str.contains(Bus.focus_upsert_sql, "setting = excluded.setting")
+		and Str.contains(Bus.focus_upsert_sql, "text_size = excluded.text_size, place = excluded.place, places = excluded.places") and !Str.contains(directives_part, "'text_size'")
 		and !Str.contains(focus_part, "'capture'") and !Str.contains(directives_part, "'sport'")
 }
 

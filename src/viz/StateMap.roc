@@ -3,6 +3,7 @@ import map.Tiles
 import rr.Draw
 import rr.Shader
 import Db
+import MapPlaces
 import Motion
 
 StateMap :: [].{
@@ -37,9 +38,14 @@ StateMap :: [].{
 		# when that read lands
 		stale : Bool,
 		# the camera the athlete moved the map to; until `moved` says they
-		# have, the view opens where Geo.opening puts it
+		# have, the view opens where Geo.opening puts it on the open place
 		cam : Geo.Cam,
 		moved : Bool,
+		# the place the map is open on, by its index in the data's places,
+		# 0 for the first, which the map opens on; and the names the street
+		# map has given the places so far (MapPlaces)
+		place : U64,
+		names : List(MapPlaces.Named),
 		# the left button held on a press that began on the map (Map.press_step)
 		drag : Press,
 		# the card a click on a route opened (Map.act)
@@ -102,6 +108,8 @@ StateMap :: [].{
 		stale: Bool.False,
 		cam: unpainted,
 		moved: Bool.False,
+		place: 0,
+		names: [],
 		drag: Idle,
 		card: Closed,
 		rt: NoTarget,
@@ -135,9 +143,10 @@ StateMap :: [].{
 	load_on_landing = |stale| if (stale) Unloaded else Loaded
 
 	# What a finished reload leaves of the map: the routes, the camera, the
-	# card, the tiles, the GPU's pictures and playback are kept, the load is
-	# read again (load_on_reload), and the press, the paint and the picture's
-	# camera and mode are the fresh model's, so the next frame repaints.
+	# open place and the places' names, the card, the tiles, the GPU's
+	# pictures and playback are kept, the load is read again
+	# (load_on_reload), and the press, the paint and the picture's camera
+	# and mode are the fresh model's, so the next frame repaints.
 	on_reload : State, State -> State
 	on_reload = |kept, fresh| {
 		r = load_on_reload(kept.load)
@@ -149,10 +158,11 @@ StateMap :: [].{
 # starts exactly one more, and a map at rest is read again at once
 expect StateMap.load_on_reload(Loading) == { load: Loading, stale: Bool.True } and StateMap.load_on_reload(Loaded) == { load: Unloaded, stale: Bool.False } and StateMap.load_on_reload(Unloaded) == { load: Unloaded, stale: Bool.False } and StateMap.load_on_landing(Bool.True) == Unloaded and StateMap.load_on_landing(Bool.False) == Loaded
 
-# a reload keeps where the athlete moved the map and what it read, and
-# repaints: the picture's camera and mode come from the fresh state
+# a reload keeps where the athlete moved the map, the place it is open on,
+# the places' names and what it read, and repaints: the picture's camera
+# and mode come from the fresh state
 expect {
-	kept = { ..StateMap.initial, load: Loaded, moved: Bool.True, cam: { cx: 1.0, cy: 2.0, mpp: 3.0 }, paint: Bool.True, painted: { cx: 1.0, cy: 2.0, mpp: 3.0 }, painted_view: 11, drag: Held({ x: 1.0, y: 1.0, ox: 0.0, oy: 0.0, far: Bool.True }) }
+	kept = { ..StateMap.initial, load: Loaded, moved: Bool.True, cam: { cx: 1.0, cy: 2.0, mpp: 3.0 }, place: 1, names: [{ cell: 4, kind: 1, rank: 0, text: "Tripton" }], paint: Bool.True, painted: { cx: 1.0, cy: 2.0, mpp: 3.0 }, painted_view: 11, drag: Held({ x: 1.0, y: 1.0, ox: 0.0, oy: 0.0, far: Bool.True }) }
 	r = StateMap.on_reload(kept, StateMap.initial)
-	r.moved and r.cam == kept.cam and r.load == Unloaded and !(r.stale) and !(r.paint) and r.painted == StateMap.unpainted and r.painted_view == 0 and r.drag == Idle
+	r.moved and r.cam == kept.cam and r.place == 1 and r.names == kept.names and r.load == Unloaded and !(r.stale) and !(r.paint) and r.painted == StateMap.unpainted and r.painted_view == 0 and r.drag == Idle
 }

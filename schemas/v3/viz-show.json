@@ -22,7 +22,9 @@
     "layers",
     "capture",
     "pane",
-    "setting"
+    "setting",
+    "place",
+    "map_id"
   ],
   "additionalKeys": false,
   "properties": {
@@ -92,6 +94,14 @@
     },
     "setting": {
       "type": "string"
+    },
+    "place": {
+      "type": "integer",
+      "description": "the map's place the request asked for, by its index in the focus row's places; -1 when it asked for none"
+    },
+    "map_id": {
+      "type": "integer",
+      "description": "the session whose route the request asked the map to open on; -1 when it asked for none"
     }
   }
 }

@@ -32,6 +32,10 @@ Antigravity asks for every command. Never ask the athlete to skip approvals or g
    - `family`: the power view's curve, a family head (`family=Ride`, `family=Rowing`) or `family=pace:<sport_type>`.
      `layers`: `blocks`, and `heart_rate` or `w_prime_balance` (never both: they share the right axis), joined by a
      comma (`layers=blocks,heart_rate`), or `none`.
+   - `place` and `map_id`: the map. When the routes gather in more than one place, as a trip makes them, `focus.places`
+     names each as the map's row does (`Lakeside 4, Dec 14`), the first the place the map opens on, and `focus.place`
+     the one open. `place=1` opens the map on the second; `map_id=<activity id>` opens it on that session's route with
+     its card up. Either switches to the map when the request names no view.
    - `capture=png` writes the landed view to `captures/<view>.png` under the window's launch directory.
    - `pane`: `pane=coach` opens the coach panel with the keyboard on the coach, `pane=views` gives the keyboard to the
      views. It is refused while the panel's flag is off. When you run inside the panel, never send `pane=views` while

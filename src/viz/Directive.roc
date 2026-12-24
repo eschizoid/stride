@@ -33,7 +33,7 @@ Directive :: [].{
 	# inline block: on the pinned compiler, a large conditional binding captured
 	# by a task closure compiles to its empty default, and a call compiles
 	# correctly.
-	refusals_for : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str }, Str, U64, U64, List(UpdateTrace.TraceId), Bool, Bool -> Str
+	refusals_for : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64 }, Str, U64, U64, List(UpdateTrace.TraceId), Bool, Bool -> Str
 	refusals_for = |dv, cwhy, wsel, cur_sel, ids, rec_active, cap_pending| {
 		segs = List.keep_if(
 			[
@@ -196,6 +196,8 @@ Directive :: [].{
 		{ name: "layers", kind: "text", accepts: "the trace's layers, set exactly: 'blocks', and 'heart_rate' or 'w_prime_balance' (they share the right axis, so never both), joined by a comma ('blocks,heart_rate'), or 'none'; kept for the next launch, and a layer the shown session has no data for draws on the next session that has it; omitted leaves them unchanged; anything else is refused by name" },
 		{ name: "pane", kind: "text", accepts: "the side of the window with the keyboard while the coach panel's flag is on: 'coach' opens the panel with the keyboard on the coach, 'views' gives it back to the views; it is never kept for the next launch, which starts on the views; omitted leaves it unchanged; refused while the flag is off, and anything else is refused by name" },
 		{ name: "setting", kind: "text", accepts: "the settings view's row, by its config key (units, timezone, age, hr_z2_max, coach_agent, ...; strava for the Strava connection): 'key' selects it, 'key=value' writes the value through stride config set exactly as the athlete's own edit does, and 'key=' removes it through stride config unset; the engine judges the value, and the focus row's setting says what became of it; a key the view does not show is refused by name, and so is a value for strava, which is read only; omitted leaves it unchanged" },
+		{ name: "place", kind: "integer", accepts: "a place the map's routes gather in, by its index in the focus row's places (0, the first, is where the map opens): opens the map on that place, framed as the first is, and switches to the map's routes when no view is named and no map mode shows; refused by name past the last place and while the map is still being read; omitted leaves it unchanged" },
+		{ name: "map_id", kind: "integer", accepts: "an activity id whose route the map holds: opens the map on that route with its card up and its place open, as a click on the route does, and switches to the map's routes when no view is named and no map mode shows; refused by name for a session with no route and while the map is still being read; takes precedence over place" },
 	]
 }
 
@@ -218,7 +220,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
 	]
-	dv = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "d1", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }
+	dv = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "d1", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1 }
 	# naming the shown session as its own ghost is refused BY NAME - the kind
 	# test cannot catch it (a session trivially matches itself) and the
 	# dismissal downstream is silent
@@ -227,7 +229,7 @@ expect {
 		# these two differ by sport
 		and Directive.refusals_for(dv, "", 1, 1, m, Bool.False, Bool.False) == "ghost_day d1 is Ride, the session is Rowing"
 		# a clean directive refuses nothing
-		and Directive.refusals_for({ has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }, "", 0, 0, m, Bool.False, Bool.False) == ""
+		and Directive.refusals_for({ has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1 }, "", 0, 0, m, Bool.False, Bool.False) == ""
 }
 
 # a session named by id is judged by identity: absent, the one on screen, or
@@ -237,7 +239,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1 }
 	# an id no picker entry carries; the selection did not move, so it is
 	# judged against the shown session and refused by name
 	Directive.refusals_for({ ..blank, trace_id: 9 }, "", 0, 0, m, Bool.False, Bool.False) == "trace_id 9 not in the picker"
@@ -264,7 +266,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1 }
 	Directive.refusals_for({ ..blank, trace_day: "d9", trace_id: 9 }, "", 0, 0, m, Bool.False, Bool.False) == "trace_id 9 not in the picker"
 		and Directive.refusals_for({ ..blank, trace_day: "d9" }, "", 0, 0, m, Bool.False, Bool.False) == "trace_day d9 not in the picker"
 		and Directive.refusals_for({ ..blank, trace_day: "d9", trace_id: 1 }, "", 0, 0, m, Bool.False, Bool.False) == ""
@@ -284,7 +286,7 @@ expect {
 	m = [
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1 }
 	Directive.refusals_for({ ..blank, capture: "gif" }, "", 0, 0, m, Bool.False, Bool.False) == "capture gif not png/webm_start/webm_stop"
 		and Directive.refusals_for({ ..blank, capture: "png" }, "", 0, 0, m, Bool.False, Bool.False) == ""
 		and Directive.refusals_for({ ..blank, capture: "png" }, "", 0, 0, m, Bool.True, Bool.False) == ""
@@ -307,7 +309,7 @@ expect List.last(Directive.caps_views) == Ok({ id: Directive.last_view, name: "s
 # directive may name, and neither the coach panel's number, with its flag
 # off, nor the number past the last is
 expect {
-	dv = { has_d: Bool.True, id: 0, view: 10, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "" }
+	dv = { has_d: Bool.True, id: 0, view: 10, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1 }
 	List.all([10, 11, 12, 14, 15], |v| Directive.refusals_for({ ..dv, view: v }, "", 0, 0, [], Bool.False, Bool.False) == "") and Directive.refusals_for({ ..dv, view: 13 }, "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown" and Directive.refusals_for({ ..dv, view: 16 }, "", 0, 0, [], Bool.False, Bool.False) == "view 16 unknown"
 }
 

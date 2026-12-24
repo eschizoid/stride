@@ -84,7 +84,9 @@
         "layers",
         "pane",
         "week",
-        "setting"
+        "setting",
+        "place",
+        "places"
       ],
       "additionalKeys": false,
       "properties": {
@@ -214,6 +216,17 @@
         "setting": {
           "type": "string",
           "description": "the settings view's selected setting while that view shows, as key=value with the value the window holds (empty after the = when the key is not set), then what became of its last write from the window: saving <value>, saved, was <value>, or refused <value>: <the engine's message>. The Strava connection reads strava=connected or strava=not connected, never a stored credential. Empty while another view shows or the window has not reported it"
+        },
+        "place": {
+          "type": "string",
+          "description": "the place the map is open on, as the map's row of places writes it: its name (the largest town the stored street-map tiles hold near it, or its sports until a tile names it), how many routes start there and the day the newest did, as in 'Lakeside 4, Dec 14'; empty while no map mode shows, while the routes gather in one place, or when the window has not reported it"
+        },
+        "places": {
+          "type": "array",
+          "description": "every place the map's routes gather in, in the row's order, each written as place is: the first is where the map opens, the rest the newest first; a directive's place names one by its index here. Empty when place is",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

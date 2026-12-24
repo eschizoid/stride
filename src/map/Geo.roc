@@ -205,23 +205,50 @@ Geo :: [].{
 	# a second, so the cost grows with the number of lines, not its square.
 	focus : List({ start : Pt, box : Bounds }) -> Focus
 	focus = |items| {
-		cells = List.map(items, |it| cell_of(it.start))
-		counts = List.fold(cells, Dict.empty(), |d, c| Dict.insert(d, cell_key(c), (Dict.get(d, cell_key(c)) ?? 0) + 1))
+		g = gather(List.map_with_index(items, |it, i| { it, c: cell_of(it.start), i }))
+		{ box: g.place.box, anchor: g.place.anchor }
+	}
+
+	# Every place the routes gather in, by focus's rule applied again and
+	# again: the first is focus's own cluster, then the same rule picks a
+	# cluster from the routes no cluster holds yet, until every route is in
+	# one. Each place keeps the indices of the routes it holds, in the order
+	# given. The cost grows with the routes times the places.
+	Place : { box : Bounds, anchor : Pt, members : List(U64) }
+
+	places : List({ start : Pt, box : Bounds }) -> List(Place)
+	places = |items| {
+		var $left = List.map_with_index(items, |it, i| { it, c: cell_of(it.start), i })
+		var $out = []
+		while !(List.is_empty($left)) {
+			g = gather($left)
+			$out = List.append($out, g.place)
+			$left = g.rest
+		}
+		$out
+	}
+
+	Start : { it : { start : Pt, box : Bounds }, c : { cx : I64, cy : I64 }, i : U64 }
+
+	# one cluster of the starts given: the cell holding the most of them, a
+	# tie going to the cell met first, the routes starting in it or in the
+	# eight around it, and the starts left over
+	gather : List(Start) -> { place : Place, rest : List(Start) }
+	gather = |xs| {
+		counts = List.fold(xs, Dict.empty(), |d, x| Dict.insert(d, cell_key(x.c), (Dict.get(d, cell_key(x.c)) ?? 0) + 1))
 		best = List.fold(
-			List.map_with_index(cells, |c, i| { c, i }),
-			{ c: { cx: 0, cy: 0 }, i: 0, n: 0 },
+			xs,
+			{ c: { cx: 0, cy: 0 }, start: { x: 0.0, y: 0.0 }, n: 0 },
 			|acc, x| {
 				n = Dict.get(counts, cell_key(x.c)) ?? 0
-				if (n > acc.n) { c: x.c, i: x.i, n } else acc
+				if (n > acc.n) { c: x.c, start: x.it.start, n } else acc
 			},
 		)
-		near = List.keep_if(
-			List.map2(items, cells, |it, c| { it, c }),
-			|x| (x.c.cx - best.c.cx).abs() <= 1 and (x.c.cy - best.c.cy).abs() <= 1,
-		)
+		in_best = |x| (x.c.cx - best.c.cx).abs() <= 1 and (x.c.cy - best.c.cy).abs() <= 1
+		near = List.keep_if(xs, in_best)
 		{
-			box: List.fold(near, no_box, |b, x| union(b, x.it.box)),
-			anchor: (List.get(items, best.i)).map_ok(|it| it.start).ok_or({ x: 0.0, y: 0.0 }),
+			place: { box: List.fold(near, no_box, |b, x| union(b, x.it.box)), anchor: best.start, members: List.map(near, |x| x.i) },
+			rest: List.drop_if(xs, in_best),
 		}
 	}
 
@@ -411,6 +438,46 @@ Geo :: [].{
 		edge = focus([{ start: { x: 99000.0, y: 10.0 }, box: { x0: 99000.0, y0: 0.0, x1: 99500.0, y1: 20.0 } }, { start: { x: 101000.0, y: 10.0 }, box: { x0: 100500.0, y0: 0.0, x1: 101000.0, y1: 20.0 } }])
 		tie = focus([{ start: { x: 0.0, y: 0.0 }, box: { x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 } }, { start: { x: 5000000.0, y: 0.0 }, box: { x0: 5000000.0, y0: 0.0, x1: 5000001.0, y1: 1.0 } }])
 		near32(edge.box.x0, 99000.0, 0.5) and near32(edge.box.x1, 101000.0, 0.5) and near32(tie.anchor.x, 0.0, 0.5) and near32(tie.box.x1, 1.0, 0.01)
+	}
+
+	# A home of three routes and a trip of two, 4,000 km east, are two places:
+	# the first is focus's cluster to the last bit, holding the home routes,
+	# and the second holds the trip's, anchored on its first start. Routes
+	# that gather in one place make one place, and no route makes none.
+	expect {
+		at = |x, y| { start: { x, y }, box: { x0: x, y0: y, x1: x + 3000.0, y1: y + 2000.0 } }
+		home = [at(0.0, 0.0), at(5000.0, 1000.0), at(-4000.0, 2000.0)]
+		trip = [at(4000000.0, -300000.0), at(4004000.0, -301000.0)]
+		mixed = [List.get(trip, 0) ?? at(0.0, 0.0), List.get(home, 0) ?? at(0.0, 0.0), List.get(home, 1) ?? at(0.0, 0.0), List.get(trip, 1) ?? at(0.0, 0.0), List.get(home, 2) ?? at(0.0, 0.0)]
+		ps = places(mixed)
+		f = focus(mixed)
+		match ps {
+			[h, t] =>
+				h.box == f.box and h.anchor == f.anchor and h.members == [1, 2, 4] and t.members == [0, 3]
+					and near32(t.anchor.x, 4000000.0, 0.5) and near32(t.box.x1, 4007000.0, 0.5)
+					and List.len(places(home)) == 1 and places([]) == []
+			_ => Bool.False
+		}
+	}
+
+	# however the starts fall, the first place is focus's cluster: on the
+	# densest-cell, edge, tie and Madrid layouts above
+	expect {
+		pt = |x, y| { start: { x, y }, box: { x0: x, y0: y, x1: x + 10.0, y1: y + 10.0 } }
+		layouts = [
+			[pt(50000.0, 550000.0), pt(350000.0, 250000.0), pt(360000.0, 260000.0)],
+			[pt(99000.0, 10.0), pt(101000.0, 10.0)],
+			[pt(0.0, 0.0), pt(5000000.0, 0.0)],
+			List.append(List.map_with_index(List.repeat(0, 30), |_, i| pt(U64.to_f32(i) * 1000.0, U64.to_f32(i) * 500.0)), pt(9389000.0, -250000.0)),
+		]
+		List.all(
+			layouts,
+			|items|
+				match List.first(places(items)) {
+					Ok(p) => p.box == (focus(items)).box and p.anchor == (focus(items)).anchor and List.sum(List.map(places(items), |q| List.len(q.members))) == List.len(items)
+					Err(_) => Bool.False
+				},
+		)
 	}
 
 	# a cluster too tall to fit, a route run toward a pole, opens at the

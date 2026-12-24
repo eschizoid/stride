@@ -1,4 +1,5 @@
 import core.Route
+import core.Sports
 import rr.Sqlite
 import map.Geo
 import DbKit
@@ -39,12 +40,67 @@ DbMap :: [].{
 	# every route, all relative to one origin, and that origin in projected
 	# metres, which places the street map's tiles; the routes' extent, which
 	# the map opens on; where the routes gather, for when that extent is too
-	# wide to show (Geo.opening); why a read failed, empty when none did;
-	# and, for a map with no route to draw, why it has none (RouteGap)
-	MapData : { routes : List(MapLine), origin : { x : F64, y : F64 }, fit : Geo.Bounds, focus : Geo.Focus, err : Str, gap : RouteGap }
+	# wide to show (Geo.opening); every place they gather in (Place); why a
+	# read failed, empty when none did; and, for a map with no route to draw,
+	# why it has none (RouteGap)
+	MapData : { routes : List(MapLine), origin : { x : F64, y : F64 }, fit : Geo.Bounds, focus : Geo.Focus, places : List(Place), err : Str, gap : RouteGap }
 
 	no_map : MapData
-	no_map = { routes: [], origin: { x: 0.0, y: 0.0 }, fit: Geo.no_box, focus: { box: Geo.no_box, anchor: { x: 0.0, y: 0.0 } }, err: "", gap: Owed }
+	no_map = { routes: [], origin: { x: 0.0, y: 0.0 }, fit: Geo.no_box, focus: { box: Geo.no_box, anchor: { x: 0.0, y: 0.0 } }, places: [], err: "", gap: Owed }
+
+	# A place the routes gather in (Geo.places): its extent, and the start it
+	# is centred on when that extent is too wide to fit; the cell that start
+	# lies in, which keeps the name the street map gave the place across
+	# reloads (MapPlaces); the sessions whose routes it holds, and how many;
+	# the newest one's start, in seconds since 1970, and its day; and the
+	# sport families it holds, the family with the most routes first.
+	Place : { box : Geo.Bounds, anchor : Geo.Pt, cell : I64, ids : List(I64), count : U64, last : I64, last_day : Str, sports : List(Str) }
+
+	# The map's data from its routes, measured once: the extent, the places,
+	# and the first place as the cluster the map opens on (Geo.focus). The
+	# first place stays first, since the map opens there; the others follow
+	# the newest first, so a place trained in last stands next to it.
+	map_of : List(MapLine), { x : F64, y : F64 }, Str, RouteGap -> MapData
+	map_of = |routes, origin, err, gap| {
+		groups = Geo.places(List.map(routes, |l| { start: (List.first(l.pts)) ?? { x: 0.0, y: 0.0 }, box: l.box }))
+		ps = List.map(groups, |g| place_of(routes, g))
+		rest = List.map(List.sort_with(List.map_with_index(List.drop_first(ps, 1), |p, i| { p, i }), |a, b| if (a.p.last > b.p.last) Before else if (a.p.last < b.p.last) After else if (a.i < b.i) Before else if (a.i > b.i) After else Same), |e| e.p)
+		{
+			routes,
+			origin,
+			fit: List.fold(routes, Geo.no_box, |b, l| Geo.union(b, l.box)),
+			focus: (List.first(groups)).map_ok(|g| { box: g.box, anchor: g.anchor }) ?? no_map.focus,
+			places: List.concat(List.take_first(ps, 1), rest),
+			err,
+			gap,
+		}
+	}
+
+	place_of : List(MapLine), Geo.Place -> Place
+	place_of = |routes, g| {
+		held = List.keep_oks(g.members, |i| List.get(routes, i))
+		newest = List.fold(held, no_session, |b, l| if (l.session.start > b.start or b.id < 0) l.session else b)
+		fams = List.fold(
+			held,
+			[],
+			|acc, l| {
+				f = Sports.canonical(l.session.sport)
+				if (f == "") acc
+				else if (List.any(acc, |e| e.f == f)) List.map(acc, |e| if (e.f == f) { ..e, n: e.n + 1 } else e)
+				else List.append(acc, { f, n: 1, i: List.len(acc) })
+			},
+		)
+		{
+			box: g.box,
+			anchor: g.anchor,
+			cell: Geo.cell_key(Geo.cell_of(g.anchor)),
+			ids: List.map(held, |l| l.session.id),
+			count: List.len(held),
+			last: newest.start,
+			last_day: newest.day,
+			sports: List.map(List.sort_with(fams, |a, b| if (a.n > b.n) Before else if (a.n < b.n) After else if (a.i < b.i) Before else if (a.i > b.i) After else Same), |e| e.f),
+		}
+	}
 
 	# Why a map holds no route, from the engine's route_state view: no
 	# activity synced at all; a candidate whose route sync has not asked for
@@ -209,15 +265,7 @@ DbMap :: [].{
 			Err(e) => e
 			Ok(_) => ""
 		}
-		gap = load_route_gap!(db)
-		{
-			routes,
-			origin,
-			fit: List.fold(routes, Geo.no_box, |b, l| Geo.union(b, l.box)),
-			focus: Geo.focus(List.keep_oks(routes, |l| (List.first(l.pts)).map_ok(|p| { start: p, box: l.box }))),
-			err,
-			gap,
-		}
+		map_of(routes, origin, err, load_route_gap!(db))
 	}
 }
 
@@ -257,4 +305,31 @@ expect {
 		}
 		_ => Bool.False
 	}
+}
+
+# A home of three rides and a run, and a trip of two runs 4,000 km east, a
+# day apart, and an older trip of one walk: the home stays first, holding
+# its four routes, the cluster the map opens on; the trips follow the newest
+# first, each with its count, its newest day and its families, the family
+# with the most routes first.
+expect {
+	line = |id, start, day, sport, x, y| {
+		pts = [{ x, y }, { x: x + 2000.0, y: y + 1000.0 }]
+		{ kind: DbMap.route_kind, pts, ts: [], far: pts, fts: [], bands: [], fbands: [], box: Geo.box_of(pts), session: { ..DbMap.no_session, id, start, day, sport } }
+	}
+	routes = [
+		line(1, 100, "2026-01-01", "Ride", 0.0, 0.0),
+		line(2, 900, "2026-11-03", "Run", 4000000.0, -300000.0),
+		line(3, 200, "2026-02-01", "GravelRide", 3000.0, 2000.0),
+		line(4, 50, "2025-06-01", "Walk", -2000000.0, 900000.0),
+		line(5, 300, "2026-03-01", "TrailRun", -1000.0, 500.0),
+		line(6, 990, "2026-11-04", "Run", 4003000.0, -299000.0),
+		line(7, 400, "2026-04-01", "VirtualRide", 500.0, 500.0),
+	]
+	m = DbMap.map_of(routes, Geo.merc(10.0, 20.0), "", Owed)
+	summary = List.map(m.places, |p| { ids: p.ids, count: p.count, last_day: p.last_day, sports: p.sports })
+	summary == [{ ids: [1, 3, 5, 7], count: 4, last_day: "2026-04-01", sports: ["Ride", "Run"] }, { ids: [2, 6], count: 2, last_day: "2026-11-04", sports: ["Run"] }, { ids: [4], count: 1, last_day: "2025-06-01", sports: ["Walk"] }]
+		and (List.first(m.places)).map_ok(|p| { box: p.box, anchor: p.anchor }) == Ok(m.focus)
+		and m.focus == Geo.focus(List.map(routes, |l| { start: (List.first(l.pts)) ?? { x: 0.0, y: 0.0 }, box: l.box }))
+		and (DbMap.map_of([], Geo.merc(10.0, 20.0), "", Owed)).places == []
 }
