@@ -200,7 +200,7 @@ E2eSetup :: [].{
 		# The size of the command set: adding a described command changes a number a
 		# reader sees. The value pin on `undescribed` already fails on an empty or broken `comm`.
 		overlap = Str.trim(sh!("LC_ALL=C comm -12 '${verbs_dir}/parser' '${verbs_dir}/spec' | wc -l | tr -d ' '"))
-		check!("...and the two lists genuinely overlap on all 36 verbs (got ${overlap})", overlap == "36")?
+		check!("...and the two lists genuinely overlap on all 39 verbs (got ${overlap})", overlap == "39")?
 		_ = sh!("rm -rf '${verbs_dir}'")
 
 		# ...and the HUMAN help names every command the table declares. `help_text`
