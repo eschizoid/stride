@@ -36,13 +36,12 @@ Antigravity asks for every command. Never ask the athlete to skip approvals or g
    - `place` and `map_id`: the map. When the routes gather in more than one place, as a trip makes them, `focus.places`
      names each as the map's row does (`Lakeside 4, Dec 14`), the first the place the map opens on, and `focus.place`
      the one open. `place=1` opens the map on the second, and any index opens its place whether or not the row gives it
-     a tab. The row's last button, `places`, or `N more` where only the first few have tabs, opens a list the athlete
-     filters by typing, or `/` does, with a map of the places beside it on a wide window and above it on a narrower one,
-     beside your panel included; only a window too short for both shows the list alone. The row, `focus.places` and the
-     list name a place by its town's local name (`Lisboa`, `München`, `Ciudad de México`), and the list also answers the
-     town's English name (`lisbon`, `munich`, `mexico city`); a request still names a place by its index in
-     `focus.places`. `map_id=<activity id>` opens it on that session's route with its card up. Either switches to the
-     map when the request names no view.
+     a tab. The row's last button, `world map`, or `/`, opens a map of every place with a list the athlete filters by
+     typing: the map beside it on a wide window and above it on a narrower one, beside your panel included; only a
+     window too short for both shows the list alone. The row, `focus.places` and the list name a place by its town's
+     local name (`Lisboa`, `München`, `Ciudad de México`), and the list also answers the town's English name (`lisbon`,
+     `munich`, `mexico city`); a request still names a place by its index in `focus.places`. `map_id=<activity id>`
+     opens it on that session's route with its card up. Either switches to the map when the request names no view.
    - `capture=png` writes the landed view to `captures/<view>.png` under the window's launch directory.
    - `pane`: `pane=coach` opens the coach panel with the keyboard on the coach, `pane=views` gives the keyboard to the
      views. It is refused while the panel's flag is off. When you run inside the panel, never send `pane=views` while

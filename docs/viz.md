@@ -620,15 +620,15 @@ their starts stand against the mean of theirs, `Portland west` and `Portland eas
 with three dots, so the row, the list, the focus row and `stride viz` agree. A click on a place, or `N`, which steps to
 the next and from the last back to the first, opens the map on that place, framed as the first place is, and closes a
 card; `0` returns to the first. Heat and play follow the same camera. After the places stands the button that opens the
-list of them, beside Lucide's chevron, and it reads `places` while every place has a tab. Where the row cannot hold
-every whole label beside the button, every place reads its name alone; where it cannot hold those, it shows the first
-places by name, the open one among them, and the button counts the rest, `9 more`; and where not even one place fits
-beside it, the button stands alone, naming the open place cut with three dots to the room. The row stands on the chip
-row, above the map, so it covers no route. An athlete whose routes gather in one place sees no row, no button, and
-neither `N` nor `/` in the footer. The focus row names the open place (`place`) and every place (`places`, one to a
-line), as the row writes them, while a map mode shows two places or more, and a directive's `place` opens a place by its
-index there, whether or not the row gives it a tab, and its `map_id` opens the map on that session's route with its card
-up; either switches to the routes when the directive names no view.
+world map of them and their list, Lucide's globe and the words `world map`, the same however many places the row leaves
+out. Where the row cannot hold every whole label beside the button, every place reads its name alone; where it cannot
+hold those, it shows the first places by name, the open one among them; and where not even one place fits beside it, the
+button stands alone, naming the open place cut with three dots to the room. The row stands on the chip row, above the
+map, so it covers no route. An athlete whose routes gather in one place sees no row, no button, and neither `N` nor `/`
+in the footer. The focus row names the open place (`place`) and every place (`places`, one to a line), as the row writes
+them, while a map mode shows two places or more, and a directive's `place` opens a place by its index there, whether or
+not the row gives it a tab, and its `map_id` opens the map on that session's route with its card up; either switches to
+the routes when the directive names no view.
 
 The button, or `/`, opens the list of places (`MapList`, `UpdateList`): a card hung under the chip row from the button,
 moved left to stay inside the content's edge, 344 points wide on a Full or Half view and the content's width on a Narrow
@@ -845,10 +845,10 @@ limits.
   a touchpad's pinch zooms as the wheel does
 - `N` or a place's segment (map tab, routes in two places or more): open the map on the next place, or on the place
   clicked, framed as the first place is; `0` returns to the first
-- `/` or the row's `places` or `N more` button (map tab, routes in two places or more): open the list of places; while
-  it is open, letters type into its field, `up` / `down` and `PageUp` / `PageDown` move its highlight, `ENTER` opens the
-  highlighted place, a click opens the place clicked, the wheel scrolls its rows, and `ESC`, the button or a click
-  outside it closes it; no other view key acts, and `Ctrl` chords still do
+- `/` or the row's `world map` button (map tab, routes in two places or more): open the world map and the list of
+  places; while it is open, letters type into its field, `up` / `down` and `PageUp` / `PageDown` move its highlight,
+  `ENTER` opens the highlighted place, a click opens the place clicked, the wheel scrolls its rows, and `ESC`, the
+  button or a click outside it closes it; no other view key acts, and `Ctrl` chords still do
 - click a route (map view, every mode): open its session's card and highlight the route; where routes overlap, the
   session that started last; a click on no route closes the card
 - `Enter` / click the card (map view): open the card's session on the trace view
@@ -1702,7 +1702,7 @@ under `img/icons/`, rendered at 32 px for a square of at most 16 points:
 | the career view's streak chip      | a flame, in the streak's ice | `flame`              |
 | the settings view's read-only card | a lock                       | `lock`               |
 | the settings view's Strava card    | a check, in the form colour  | `check`              |
-| the map row's list button          | a chevron, in the faint ink  | `chevron-down`       |
+| the map row's world map button     | a globe, in the muted ink    | `globe`              |
 
 A tab's icon is 13 points square in the pill's ink, white on the lit pill and muted on the rest (`NavIcons`); a Narrow
 view's tab bar shows the icons alone. The coach chip's whistle is as tall as its word, in the word's ink, and the chip
