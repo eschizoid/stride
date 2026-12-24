@@ -136,14 +136,16 @@ Setup :: [].{
 		Ok({ db: True, client: client_id and client_secret, token, timezone, listed, zones: z1 and z2 and z3 and z4, efforts, synced: listed and owed == 0 })
 	}
 
-	# The sports among Told.sports the activity list holds that have neither a
-	# told effort nor a declination kept, in Told.sports order: road or any
+	# The sports among Told.sports the activity list holds that stride has
+	# neither a told effort nor a declination for, nor a session scored
+	# against a threshold it measured (a test or a hard effort, which a told
+	# effort never outranks, ADR 0032), in Told.sports order: road or any
 	# runs, rides, rows on an erg and swims. Only these are asked.
 	efforts_owed! : Str => Try(List(Str), _)
 	efforts_owed! = |path| {
 		held = Sql.query_many!({
 			path: Path.utf8(path),
-			query: "SELECT DISTINCT CAST(CASE a.sport_family WHEN 'Run' THEN 'run' WHEN 'Ride' THEN 'ride' WHEN 'Swim' THEN 'swim' WHEN 'Rowing' THEN (CASE WHEN ${Sports.on_water_sql("a")} THEN '' ELSE 'row' END) ELSE '' END AS TEXT) AS s FROM activities a",
+			query: "SELECT s FROM (SELECT CAST(CASE a.sport_family WHEN 'Run' THEN 'run' WHEN 'Ride' THEN 'ride' WHEN 'Swim' THEN 'swim' WHEN 'Rowing' THEN (CASE WHEN ${Sports.on_water_sql("a")} THEN '' ELSE 'row' END) ELSE '' END AS TEXT) AS s, MAX(COALESCE(m.ftp_source_used IN ('test', 'derived'), 0) OR COALESCE(m.pace_source_used IN ('test', 'derived'), 0)) AS measured FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id GROUP BY 1) WHERE measured = 0",
 			bindings: [],
 			rows: Sql.str("s"),
 		})?

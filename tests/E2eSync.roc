@@ -121,6 +121,11 @@ E2eSync :: [].{
 		# declined sport, after which the walk reaches the first sync
 		check!("the efforts step tells the agent never to invent an effort", Str.contains(su!("", ".data.instruction"), "Never invent one"))?
 		check!("the setup payload at the efforts step conforms to its schema", Str.trim(sh!("HOME='${shome}' STRIDE_FORMAT=json '${bin}' setup 2>/dev/null | jq '.data' | jq -r --slurpfile schema schemas/v3/setup.json -f tools/validate.jq 2>&1")) == "")?
+		# a ride scored against a threshold stride measured: the athlete is not
+		# asked for a number the training already gave
+		_ = sql!(sdb, "INSERT INTO activity_metrics (activity_id, ftp_source_used) SELECT MIN(id), 'derived' FROM activities WHERE sport_family = 'Ride';")
+		check!("a sport stride measured a threshold for is not asked about", su!("max_hr=175", "[.data.next_step, (.data.needs | join(\",\"))] | @tsv") == "efforts\trow_effort")?
+		_ = sql!(sdb, "DELETE FROM activity_metrics WHERE ftp_source_used = 'derived';")
 		check!("a told ride is kept and the step asks for the erg row alone", su!("ride_effort=20m/230W", "[.data.next_step, (.data.needs | join(\",\"))] | @tsv") == "efforts\trow_effort" and Str.trim(sql!(sdb, "SELECT relation || ',' || CAST(watts AS INTEGER) FROM told_efforts WHERE sport = 'ride';")) == "ftp20,230")?
 		check!("a 2,000 m erg piece is refused by name and kept nowhere", Str.contains(Str.trim(sh!("HOME='${shome}' STRIDE_FORMAT=json '${bin}' setup row_effort=2000m/8:10 2>/dev/null")), "\"code\":\"effort_out_of_range\"") and Str.trim(sql!(sdb, "SELECT COUNT(*) FROM told_efforts WHERE sport = 'row';")) == "0")?
 		check!("`none` keeps the erg row declined and the walk reaches sync", su!("row_effort=none", ".data.next_step") == "sync" and Str.trim(sql!(sdb, "SELECT relation FROM told_efforts WHERE sport = 'row';")) == "declined")?
