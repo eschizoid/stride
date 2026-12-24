@@ -1465,11 +1465,16 @@ E2eAnalyze :: [].{
 		check!("...and with the key gone it is empty again", pf!("last_sync") == "")?
 		# ── the human line ───────────────────────────────────────────
 		# RenderPlan.freshness_note is called ONLY from the human path, so the pure expects prove
-		# the formatting and nothing proves the wiring. Deleting the print block outright
-		# passed the whole suite. The block already sits on non-zero state, so this costs one
-		# line and pins the separator, the arm order and the call itself end to end.
+		# the formatting and nothing proves the wiring. The block already sits on non-zero
+		# state, so this costs one line and pins the separator, the arm order and the call
+		# itself end to end. The streams arm names a sync only with a Strava account
+		# connected, so a refresh token stands for one here, and without it the line
+		# keeps the metrics arm alone.
 		_ = sql!(ctx.db, "UPDATE activity_metrics SET metrics_rev = 0;")
+		_ = sql!(ctx.db, "INSERT OR REPLACE INTO config (key, value) VALUES ('strava_refresh_token', 'e2e-refresh');")
 		check!("the human line carries both arms, in order, with the separator", Str.contains(sh!("HOME='${ctx.home}' '${ctx.bin}' plan 2>/dev/null"), "DATA: 4 awaiting metrics (stride analyze) · 1 awaiting streams (stride sync)"))?
+		_ = sql!(ctx.db, "DELETE FROM config WHERE key = 'strava_refresh_token';")
+		check!("...and with no account connected, the metrics arm alone, naming no sync", Str.contains(sh!("HOME='${ctx.home}' '${ctx.bin}' plan 2>/dev/null"), "DATA: 4 awaiting metrics (stride analyze)\n"))?
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		# ...and it goes SILENT once there is nothing to say — the arm that runs on almost
 		# every real invocation, and the one no "contains" check can see. Reaching it means
