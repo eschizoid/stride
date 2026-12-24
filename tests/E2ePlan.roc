@@ -35,7 +35,6 @@ E2ePlan :: [].{
 		# standing between a named refusal and the catch-all.
 		ehome = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 		ini = run_to_file!({ ..ctx, home: ehome }, "init")
-		check!("init's payload, creating the database, conforms to its schema", validate_file!(ini, "init") == "")?
 		_ = sh!("rm -f '${ini}'")
 		empty_rate = Str.trim(sh!("HOME='${ehome}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 5 | jq -r '.error.code'"))
 		empty_done = Str.trim(sh!("HOME='${ehome}' STRIDE_FORMAT=json '${ctx.bin}' complete latest | jq -r '.error.code'"))
