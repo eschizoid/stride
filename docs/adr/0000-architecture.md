@@ -326,15 +326,25 @@ added, removed or retyped key fails `roc check`. The annotation guards the paylo
 declared shape, and nothing more. A command whose renderer is an unannotated inline closure has no such guard at all,
 because the compiler infers an open record and a new key compiles clean. Even where the annotation exists, widening it
 leaves the build green with the schema untouched, since payload↔schema is a different invariant, and the compiler error
-never mentions the schema, so it does not even prompt the right fix. Where a payload has no validating pass, it is
-unguarded against its schema, full stop. A downstream consumer should read the keys it needs and validate its own
-required subset. It should not use stride's schema as a closed-world check, and stride does not promise that it can.
+never mentions the schema, so it does not even prompt the right fix. A downstream consumer should read the keys it needs
+and validate its own required subset. It should not use stride's schema as a closed-world check, and stride does not
+promise that it can.
 
 Adding a key is therefore additive and does not bump `json_schema_version`, while removing or retyping one does. A
 change that would break a reader of known keys becomes a new `vN/` directory rather than an edit to the current one, and
 v3, which carried the substitute_activity_id break, is the worked example. The old directory lives in git history rather
 than at head, because pre-1.0 there was no published consumer for a parallel copy to serve, and the 1.x promise is the
 new directory plus the bump rather than an archive at head.
+
+An enum is one of two kinds, and the kind decides whether it may grow within one envelope version. A code is open: a
+reason the engine gives or a reading it names, such as `load_model`, every field whose name ends in `_code`
+(`reason_code`, `unscored_reason_code`, `fitness_start_code` and the rest) and `form_state`, may gain a value in any 1.x
+release without a bump, and a reader treats a value it does not know as that reading being unknown, never as a failure.
+A kind or a status is closed: an enum that says what a thing is or where it stands, such as a planned session's
+`status`, a target's `target_kind` or a threshold's `signal`, gains or loses a value only with a new `vN/`, because a
+reader branches on each of its values. A reason given as a code sits in a field whose name ends in `_code`, and a reason
+given as a sentence never does (`zones`' `power_reason` beside `power_reason_code`), so a reader can tell the two apart
+by the name alone.
 
 What 1.x promises is the athlete's data and one release. The data survives every update, by the SQLite row above and the
 judgment-tier row beside it. The commands, their arguments, their error codes and the coaching skill that runs them ship

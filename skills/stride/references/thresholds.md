@@ -38,7 +38,7 @@ its fastest 20 minutes stand about 1.2 times above a quarter of its runs, so a s
 swim or a run without a threshold pace and without heart rate, a rating or relative effort is never scored against an
 invented threshold: it fills from the athlete's own median load per hour for its sport (`load_model: imputed`), an
 estimate, once 5 measured sessions of its sport started in the 90 days before it, and with fewer it is unscored
-(`activity`'s `unscored_reason: too_few_measured`, counted by `doctor`'s `swims_without_css` and
+(`activity`'s `unscored_reason_code: too_few_measured`, counted by `doctor`'s `swims_without_css` and
 `runs_without_threshold`). Either way ask the athlete to rate it, `stride rate <id> <1-10>`, which scores it on
 session-RPE, or to set the threshold pace with a hard effort or a test. `summary`, `review`, `load` and `compare` state
 the part of each total these sessions carry (`imputed_sessions` beside `imputed_load`); a total that is mostly estimate
@@ -116,7 +116,7 @@ split by setting: running and swimming have a row per pace population in `doctor
 `treadmill running` holds treadmill and virtual runs, `trail running` and `open water swimming` their own), the same
 populations every session is scored against. A session whose population has no threshold scores from its heart rate, and
 only one without heart rate is scored against the other setting's threshold, `rtss_cross_setting`, a low-confidence
-approximation. A row with `reason_code` `other_place`, or a curve with a `split_note`, means the window's sessions were
-all at the other setting: say so and read that curve, rather than telling the athlete they stopped training. An indoor
-ride and a row on the water store no speed best. Power has one FTP per sport indoors and out; `ftp_setting` says where
-the sessions behind it were recorded, which is worth naming, since riders usually hold more power outdoors.
+approximation. A row with `reason_code` `other_setting`, or a curve with a `split_note`, means the window's sessions
+were all at the other setting: say so and read that curve, rather than telling the athlete they stopped training. An
+indoor ride and a row on the water store no speed best. Power has one FTP per sport indoors and out; `ftp_setting` says
+where the sessions behind it were recorded, which is worth naming, since riders usually hold more power outdoors.

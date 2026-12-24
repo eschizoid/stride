@@ -28,7 +28,7 @@ Each of those forms has a literal athletes already write: `HR125-147`, `Z2`, `4:
    the power target its columns describe.
 
 3. **Each kind is compared on its own signal.** `complete` keeps ADR 0014's power fields and adds a signal-neutral
-   block, `exec_known` with `exec_reason`, plus each kind's measurements:
+   block, `exec_known` with `exec_reason_code`, plus each kind's measurements:
    - **hr:** seconds under, inside and over the band, and the mean of the stream's valid (35-220 bpm) samples, from the
      stored HR stream.
    - **zone:** seconds below, inside and above the zone, from the zone split analyze stored under the zones in force for

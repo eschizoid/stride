@@ -29,7 +29,7 @@
     "fit_status",
     "fit_reason",
     "fit_qualified_points",
-    "other_place_sessions",
+    "other_setting_sessions",
     "split_note",
     "setting"
   ],
@@ -160,7 +160,7 @@
       "enum": [
         "",
         "no_sessions",
-        "other_place",
+        "other_setting",
         "export_only",
         "awaiting_streams",
         "no_power",
@@ -179,7 +179,7 @@
         "not_all_out",
         "past_record"
       ],
-      "description": "Why the named sport has no threshold pace today, as `doctor`'s threshold rows say it; empty when threshold_speed is above 0, when no sport is named, and for a sport whose speed does not score. other_place: no session of the setting in 60 days while the other setting holds some. For swimming's pace, critical swim speed (Health.css_absence): no_hr_to_judge: no swim carries heart rate. no_hard_400: no swim holds a 400 m effort between rests that ended above the Z3 ceiling. one_best: one swim holds one. no_200: two or more hold a hard 400 m and none a separate hard 200 m. one_pace: the fastest 200 m is not faster per metre than the fastest 400 m. not_all_out: no swim's own pair passes, and the fastest 400 m's speed is under 0.90 of the fastest 200 m's, too slow beside it for two all-out swims. past_record: the pair gives a speed past the 400 m world record's."
+      "description": "Why the named sport has no threshold pace today, as `doctor`'s threshold rows say it; empty when threshold_speed is above 0, when no sport is named, and for a sport whose speed does not score. other_setting: no session of the setting in 60 days while the other setting holds some. For swimming's pace, critical swim speed (Health.css_absence): no_hr_to_judge: no swim carries heart rate. no_hard_400: no swim holds a 400 m effort between rests that ended above the Z3 ceiling. one_best: one swim holds one. no_200: two or more hold a hard 400 m and none a separate hard 200 m. one_pace: the fastest 200 m is not faster per metre than the fastest 400 m. not_all_out: no swim's own pair passes, and the fastest 400 m's speed is under 0.90 of the fastest 200 m's, too slow beside it for two all-out swims. past_record: the pair gives a speed past the 400 m world record's."
     },
     "threshold_reason": {
       "type": "string",
@@ -191,7 +191,7 @@
     },
     "efficiency": {
       "type": "object",
-      "description": "Power or speed per heartbeat on steady sessions of the curve's sport, those not hard and of 20 minutes or more, of the sport type and place with the most of them: the median over the `window_days` before today against the median over the `window_days` before those, so it reads the same two windows the window's power tab compares. Each session's value is the one `progress` shows. `since` is the first session's date in the earlier window. Not known for a pooled curve that names no sport.",
+      "description": "Power or speed per heartbeat on steady sessions of the curve's sport, those not hard and of 20 minutes or more, of the sport type and setting with the most of them: the median over the `window_days` before today against the median over the `window_days` before those, so it reads the same two windows the window's power tab compares. Each session's value is the one `progress` shows. `since` is the first session's date in the earlier window. Not known for a pooled curve that names no sport.",
       "additionalKeys": false,
       "required": [
         "known",
@@ -204,7 +204,7 @@
         "early_sessions",
         "late_sessions",
         "since",
-        "place",
+        "setting",
         "reason_code",
         "reason"
       ],
@@ -248,14 +248,14 @@
           "type": "string",
           "description": "The first session's date in the earlier half."
         },
-        "place": {
+        "setting": {
           "type": "string",
           "enum": [
             "",
             "indoor",
-            "on water"
+            "water"
           ],
-          "description": "Where the sessions read were recorded: indoor where their speed does not count (a trainer, a treadmill, a virtual sport), on water for rows on the water, empty otherwise. Indoor and outdoor sessions of one sport are never pooled."
+          "description": "Where the sessions read were recorded: indoor where their speed does not count (a trainer, a treadmill, a virtual sport), water for rows on the water, empty otherwise. Indoor and outdoor sessions of one sport are never pooled."
         },
         "reason_code": {
           "type": "string",
@@ -263,7 +263,7 @@
             "",
             "too_few"
           ],
-          "description": "Why the trend is not known, empty when it is: `too_few` when no sport and place holds two steady sessions with heart rate and a reading of its power or speed in each window."
+          "description": "Why the trend is not known, empty when it is: `too_few` when no sport and setting holds two steady sessions with heart rate and a reading of its power or speed in each window."
         },
         "reason": {
           "type": "string",
@@ -367,13 +367,13 @@
       "type": "integer",
       "description": "How many of the rungs `fit_points` counts qualify; the fit is made from these alone."
     },
-    "other_place_sessions": {
+    "other_setting_sessions": {
       "type": "integer",
       "description": "Sessions of the sport type in the window at its other setting holding a speed best; 0 for a sport type with one setting."
     },
     "split_note": {
       "type": "string",
-      "description": "With no best of its own in the window and `other_place_sessions` above 0, the sentence saying the sessions were at the other setting and naming the curve that draws them; empty otherwise."
+      "description": "With no best of its own in the window and `other_setting_sessions` above 0, the sentence saying the sessions were at the other setting and naming the curve that draws them; empty otherwise."
     },
     "setting": {
       "type": "string",

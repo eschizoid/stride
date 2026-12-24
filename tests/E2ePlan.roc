@@ -516,7 +516,7 @@ E2ePlan :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["skip", ph1, "weather"])
 		_ = stride!(ctx.bin, ctx.home, ["skip", ph2, "did the row instead", "102"])
 		check!("history row carries the skip reason", strjq!(ctx, ["plan"], ".data.plan_history_28d[] | select(.id == ${ph1}) | .status == \"skipped\" and .skipped_reason == \"weather\"") == "true")?
-		check!("history row carries the substitute link AND its date", strjq!(ctx, ["plan"], ".data.plan_history_28d[] | select(.id == ${ph2}) | (.substitute_activity_id == 102) and (.completed_on | length == 10)") == "true")?
+		check!("history row carries the substitute link AND its date", strjq!(ctx, ["plan"], ".data.plan_history_28d[] | select(.id == ${ph2}) | (.substitute_activity_id == 102) and (.activity_date | length == 10)") == "true")?
 		# the adherence identity: every in-window session is exactly one of
 		# completed / skipped / rested / still_open — leftover-proof, no magic totals
 		check!("adherence counts partition the planned set", strjq!(ctx, ["plan"], ".data.adherence_28d | .planned == (.completed + .skipped + .rested + .still_open)") == "true")?
@@ -781,7 +781,7 @@ E2ePlan :: [].{
 		check!("...and the human line states the band's seconds", Str.contains(stride_human!(ctx.bin, ctx.home, ["complete", hid, "9801"]), "(target 1x1:00:00@HR125-147; HR in band 0:20, over 0:20, under 0:00, mean 138 bpm)"))?
 		check!("...and stores that result on the session for the window's plan view", Str.trim(sql!(ctx.db, "SELECT CAST(target_result AS TEXT) FROM planned_sessions WHERE id = ${hid};")) == "HR in band 0:20, over 0:20, under 0:00, mean 138 bpm")?
 		hid2 = Str.trim(strjq!(ctx, ["week", "add", "2099-09-10", "endurance", "hr, no strap", "r", "1x60:00@HR125-147"], ".data.id"))
-		check!("an HR target on an activity with no HR stream names the gap", strjq!(ctx, ["complete", hid2, "9802"], "[.data.exec_known, .data.exec_reason, .data.hr_in_s] | map(tostring) | join(\",\")") == "false,no_hr_stream,0")?
+		check!("an HR target on an activity with no HR stream names the gap", strjq!(ctx, ["complete", hid2, "9802"], "[.data.exec_known, .data.exec_reason_code, .data.hr_in_s] | map(tostring) | join(\",\")") == "false,no_hr_stream,0")?
 		# the zone split comes from activity_metrics, as analyze stored it
 		zid = Str.trim(strjq!(ctx, ["week", "add", "2099-09-11", "endurance", "z2", "r", "1x90:00@Z2"], ".data.id"))
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9803,'zone probe','Ride','2099-09-11T10:00:00Z',3600,30000); INSERT INTO activity_metrics (activity_id,z1_s,z2_s,z3_s,z4_s,z5_s,hr_samples_total,metrics_rev) VALUES (9803,100,200,300,50,10,660,1);")
@@ -811,7 +811,7 @@ E2ePlan :: [].{
 		check!("...and scores per 100 m against the pool session", strjq!(ctx, ["complete", sid, "9806"], "[.data.exec_known, (.data.pace_actual_s | round)] | map(tostring) | join(\",\")") == "true,100")?
 		# a pace unit read over another sport family compares nothing, and says why
 		sid2 = Str.trim(strjq!(ctx, ["week", "add", "2099-09-15", "threshold", "row split on a run", "r", "6x500m@1:55/500m"], ".data.id"))
-		check!("a rowing split completed by a run names the unit mismatch", strjq!(ctx, ["complete", sid2, "9807"], "[.data.exec_known, .data.exec_reason] | map(tostring) | join(\",\")") == "false,pace_unit_mismatch")?
+		check!("a rowing split completed by a run names the unit mismatch", strjq!(ctx, ["complete", sid2, "9807"], "[.data.exec_known, .data.exec_reason_code] | map(tostring) | join(\",\")") == "false,pace_unit_mismatch")?
 		# an RPE target is judged on the session's own rating: absent until `stride
 		# rate` stores one, then reported beside the target. Strength has no stream, so
 		# this is the one target a lifting day can carry.
@@ -819,7 +819,7 @@ E2ePlan :: [].{
 		check!("an RPE target echoes its kind, literal and rating", strjq!(ctx, ["plan"], "[.data.open_sessions[] | select(.id == ${rid})][0] | [.target_kind, .target_literal, .target_rpe, .target_watts] | map(tostring) | join(\",\")") == "rpe,1x45:00@RPE6,6,0")?
 		check!("...and a rating outside 1-10 is refused", strjq!(ctx, ["week", "add", "2099-09-17", "strength", "bad", "r", "1x45:00@RPE11"], ".error.code") == "bad_target")?
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time) VALUES (9808,'lift','WeightTraining','2099-09-16T10:00:00Z',2700);")
-		check!("completing an RPE target before a rating names the gap", strjq!(ctx, ["complete", rid, "9808"], "[.data.exec_known, .data.exec_reason, .data.rpe_known, .data.rpe_actual] | map(tostring) | join(\",\")") == "false,no_rating,false,0")?
+		check!("completing an RPE target before a rating names the gap", strjq!(ctx, ["complete", rid, "9808"], "[.data.exec_known, .data.exec_reason_code, .data.rpe_known, .data.rpe_actual] | map(tostring) | join(\",\")") == "false,no_rating,false,0")?
 		_ = stride!(ctx.bin, ctx.home, ["rate", "9808", "7"])
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("the analyze after a rating refreshes the session's stored result", Str.trim(sql!(ctx.db, "SELECT CAST(target_result AS TEXT) FROM planned_sessions WHERE id = ${rid};")) == "rated 7.0")?

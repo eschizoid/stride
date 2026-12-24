@@ -143,12 +143,12 @@ and the threshold is then absent rather than wrong. The window then also needs t
 the 200 m faster per metre than the 400 m by at least a second over the 400 m, and derives nothing faster than the 400 m
 freestyle world record's speed (ADR 0020's update). A window without such a pair yields 0, the value every reader
 already discriminates on: its swims fall to heart rate, session-RPE or relative effort, else are unscored (`none`), and
-an unscored one reports `unscored_reason: no_css`. A swim has a pace rung, so the median fill of ADR 0003 does not apply
-to it. The threshold row `doctor` and `summary` show for swimming says why critical swim speed is absent from the same
-window (`Health.css_absence`, by the next update's rule of one source): no swim, none with a distance stream, none with
-heart rate, none holding a hard 400 m effort, only one, no separate hard 200 m, a 200 m no faster per metre than the 400
-m, or a pair past the world record. Every other sport's evidence, the 0.95 factor, the 60-day window and the two-session
-rule are unchanged, and a marked test is still not judged.
+an unscored one reports `unscored_reason_code: no_css`. A swim has a pace rung, so the median fill of ADR 0003 does not
+apply to it. The threshold row `doctor` and `summary` show for swimming says why critical swim speed is absent from the
+same window (`Health.css_absence`, by the next update's rule of one source): no swim, none with a distance stream, none
+with heart rate, none holding a hard 400 m effort, only one, no separate hard 200 m, a 200 m no faster per metre than
+the 400 m, or a pair past the world record. Every other sport's evidence, the 0.95 factor, the 60-day window and the
+two-session rule are unchanged, and a marked test is still not judged.
 
 ## Update, 2026-12-11: an absent threshold says why (#924)
 
@@ -273,11 +273,11 @@ point 5's rule: heart rate judges it. Power windows and swims are unchanged.
 
 A run without a threshold is not scored on its pace against an invented one. It falls down ADR 0003's ladder to heart
 rate, then session-RPE, then relative effort, so the athlete's rating of it (`stride rate <id> <1-10>`) scores it, and
-with none of them it is unscored and says why: `activity`'s `unscored_reason` is `no_threshold_pace`, `doctor` counts
-such runs (`runs_without_threshold`) apart from the sessions with nothing to score, and says what scores them. `doctor`
-and every threshold row name the cause `no_hard_pace` with the window's `quartile_best` beside its fastest best, and
-what sets the threshold: 20 minutes run well above the easy runs, a strap, or a marked `5k` test (ADR 0020), which is
-not judged.
+with none of them it is unscored and says why: `activity`'s `unscored_reason_code` is `no_threshold_pace`, `doctor`
+counts such runs (`runs_without_threshold`) apart from the sessions with nothing to score, and says what scores them.
+`doctor` and every threshold row name the cause `no_hard_pace` with the window's `quartile_best` beside its fastest
+best, and what sets the threshold: 20 minutes run well above the easy runs, a strap, or a marked `5k` test (ADR 0020),
+which is not judged.
 
 The quarter and the line are a labelled best approximation (ADR 0026), read from the athlete's own window rather than a
 population figure, with two limits. A window holding fewer easy runs than a quarter of its sessions derives no
@@ -316,9 +316,9 @@ and the two-session rule are unchanged, and power populations are not split by s
 A run or a swim without a threshold pace is still never scored on its pace against an invented one. When it also carries
 no heart rate, rating or relative effort, it is no longer left unscored: ADR 0003's median fill scores it from the
 athlete's own measured sessions of its sport type in the 90 days before it, labelled `imputed` at low confidence, and
-only with fewer than five such sessions is it unscored, with `unscored_reason` `too_few_measured`. ADR 0003's update of
-the same date records why. Every threshold row and `doctor` still say what sets the threshold, and the athlete's rating
-still replaces the estimate.
+only with fewer than five such sessions is it unscored, with `unscored_reason_code` `too_few_measured`. ADR 0003's
+update of the same date records why. Every threshold row and `doctor` still say what sets the threshold, and the
+athlete's rating still replaces the estimate.
 
 ## Update, 2026-12-23: a self-reported threshold fills a population with no evidence (#1119)
 

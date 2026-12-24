@@ -85,7 +85,7 @@ ReportSessions :: [].{
 				\\       CAST(COALESCE(m.work_speed, 0) AS REAL) AS work_speed, CASE WHEN m.work_speed IS NULL THEN 0 ELSE 1 END AS work_speed_known,
 				\\       CAST(COALESCE(m.work_watts, 0) AS REAL) AS work_watts, CASE WHEN m.work_watts IS NULL THEN 0 ELSE 1 END AS work_watts_known,
 				\\       CAST(COALESCE(m.work_hr, 0) AS REAL) AS work_hr, CASE WHEN m.work_hr IS NULL THEN 0 ELSE 1 END AS work_hr_known,
-				\\       COALESCE(CAST(${Thresholds.unscored_reason_sql("a", "m")} AS TEXT), '') AS unscored_reason,
+				\\       COALESCE(CAST(${Thresholds.unscored_reason_sql("a", "m")} AS TEXT), '') AS unscored_reason_code,
 				\\       COALESCE(CAST(ai.split_by AS TEXT), 'none') AS split_by, COALESCE(ai.hard_s, 0) AS split_hard_s
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id LEFT JOIN activity_hr ah ON ah.activity_id = a.id
 				\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
@@ -158,11 +158,11 @@ ReportSessions :: [].{
 					hr: Sql.f64("work_hr")(cols)(stmt)?,
 					hr_known: Sql.i64("work_hr_known")(cols)(stmt)? != 0,
 				})
-				unscored_reason = Sql.str("unscored_reason")(cols)(stmt)?
+				unscored_reason_code = Sql.str("unscored_reason_code")(cols)(stmt)?
 				split_by = Sql.str("split_by")(cols)(stmt)?
 				split_hard_s = Sql.i64("split_hard_s")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
-				Ok({ id, date, sport, family, name, moving_time, distance_m, load, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, threshold_source: Scoring.threshold_source_of(load_model, ftp_src, pace_src), pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, pace_bests, work, unscored_reason, split_by, split_hard_s })
+				Ok({ id, date, sport, family, name, moving_time, distance_m, load, np_w, intensity, ftp_used, dw: dw != 0, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, decoupling_pct, decoupling_known: decoupling_known != 0, decoupling_signal, power_known: power_known != 0, intensity_known: intensity_known != 0, hr_known: hr_known != 0, zones_known: zones_known != 0, load_model, threshold_source: Scoring.threshold_source_of(load_model, ftp_src, pace_src), pool_length_m, pool_length_known: pool_length_known != 0, erg_scale, erg_scale_known: erg_scale_known != 0, rests_from, pace_bests, work, unscored_reason_code, split_by, split_hard_s })
 			},
 		})?
 		match List.first(rows) {
@@ -408,7 +408,7 @@ ReportSessions :: [].{
 						# self_reported (a told effort, ADR 0032), or "" when no threshold did
 						threshold_source: a.threshold_source,
 						# why the load is absent (Thresholds.unscored_reason_sql): "" when scored
-						unscored_reason: a.unscored_reason,
+						unscored_reason_code: a.unscored_reason_code,
 						np_w: a.np_w,
 						# 0-vs-missing (#156): flags decode the STORED NULLs — deriving
 						# them from coalesced magnitudes re-loses exactly the information
@@ -525,7 +525,7 @@ ReportSessions :: [].{
 					rests_str = if (a.rests_from == "stream") " · rests read from the stream" else ""
 					Stdout.line!("${a.date} · ${a.sport} · ${Render.mins(a.moving_time)}${dist_str}${pool_str}${rests_str}")?
 					Stdout.line!("")?
-					load_str = if (a.unscored_reason == Thresholds.unscored_no_css) "unscored: no threshold pace yet — ${Sports.css_how}" else if (a.unscored_reason == Thresholds.unscored_no_threshold_pace) "unscored: no threshold pace yet and no heart rate — a rating on Strava's save screen or `stride rate ${a.id.to_str()} <1-10>` scores it" else RenderActivity.session_load_text(a.load, a.load_model)
+					load_str = if (a.unscored_reason_code == Thresholds.unscored_no_css) "unscored: no threshold pace yet — ${Sports.css_how}" else if (a.unscored_reason_code == Thresholds.unscored_no_threshold_pace) "unscored: no threshold pace yet and no heart rate — a rating on Strava's save screen or `stride rate ${a.id.to_str()} <1-10>` scores it" else RenderActivity.session_load_text(a.load, a.load_model)
 					# the intensity parenthetical only when it was MEASURED: a refused or
 					# underivable ratio reads back as intensity 0 with the flag false, and
 					# "(if 0.00)" beside a real NP and a plausible ftp is an impossible
@@ -536,7 +536,7 @@ ReportSessions :: [].{
 					scale_str = if (a.erg_scale_known and a.load_model == Scoring.erg_load_model) " · pace read as watts × ${Render.fmt2(a.erg_scale)}, your erg's own scale" else ""
 					Stdout.line!("load   ${load_str}${np_str}${scale_str}")?
 					# an unscored session's reason and what scores it, on its own line
-					(if (Scoring.unscored(a.load_model) and a.unscored_reason != Thresholds.unscored_no_css and a.unscored_reason != Thresholds.unscored_no_threshold_pace) Stdout.line!("       ${RenderActivity.unscored_why(a.unscored_reason, a.sport)}; ${RenderActivity.unscored_fix_for(a.unscored_reason, a.sport, a.id.to_str())}") else Ok({}))?
+					(if (Scoring.unscored(a.load_model) and a.unscored_reason_code != Thresholds.unscored_no_css and a.unscored_reason_code != Thresholds.unscored_no_threshold_pace) Stdout.line!("       ${RenderActivity.unscored_why(a.unscored_reason_code, a.sport)}; ${RenderActivity.unscored_fix_for(a.unscored_reason_code, a.sport, a.id.to_str())}") else Ok({}))?
 					# a load scored against a told threshold says so (ADR 0032)
 					(if (a.threshold_source == Scoring.self_reported_source) Stdout.line!("       scored against a threshold from what you told stride; your first hard session or a test replaces it") else Ok({}))?
 					# a load the fill estimated says so, and what scores the session instead

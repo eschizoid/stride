@@ -112,7 +112,7 @@ The engine's own shape constrains the rest:
    rules, so both binaries convert alike.
 
 7. **JSON: one `weather` block, on `plan` and on `weather`.** `plan` gains a top-level `weather` object; the `weather`
-   command's payload is the same object plus what the run did (`fetched`, and `fetch_reason`: `fresh`, `stale`,
+   command's payload is the same object plus what the run did (`fetched`, and `fetch_reason_code`: `fresh`, `stale`,
    `refresh`, `no_place`, `failed`). The block:
    - `place_known` (`Bool`), `place`, `lat`, `lon`; `timezone` and `timezone_source`;
    - `fetched_known` (`Bool`), `fetched_at`, `stale` (`Bool`, older than 24 hours), `matches_config` (`Bool`, false when
@@ -121,12 +121,12 @@ The engine's own shape constrains the rest:
      the 16 days a request asks for, then one row for each open session's date after that. A date after that span with
      no session on it has no row, since it has neither a forecast nor a session to read one for, so the block grows with
      the sessions planned rather than with how far ahead the last one is. Each row has `date`, `forecast_known` and,
-     when that is false, `absent_reason`: `no_place`, `not_fetched`, `not_stored`, `before_forecast` or `beyond_horizon`
-     (`core.Weather.absence`), one rule for a session months out and for any other day. The values are `temp_max_c`,
-     `temp_min_c`, `feels_max_c`, `feels_min_c`, `precip_mm`, `rain_chance_pct`, `wind_max_ms`, `gust_max_ms`,
-     `weather_code` and `conditions` (the code in plain words). Every one of them can be a real zero, so each group
-     carries its flag, read from the stored NULL: `temp_known`, `feels_known`, `precip_known`, `rain_chance_known`,
-     `wind_known`, `code_known`.
+     when that is false, `absent_reason_code`: `no_place`, `not_fetched`, `not_stored`, `before_forecast` or
+     `beyond_horizon` (`core.Weather.absence`), one rule for a session months out and for any other day. The values are
+     `temp_max_c`, `temp_min_c`, `feels_max_c`, `feels_min_c`, `precip_mm`, `rain_chance_pct`, `wind_max_ms`,
+     `gust_max_ms`, `weather_code` and `conditions` (the code in plain words). Every one of them can be a real zero, so
+     each group carries its flag, read from the stored NULL: `temp_known`, `feels_known`, `precip_known`,
+     `rain_chance_known`, `wind_known`, `code_known`.
 
    `week` stays as it is: its payload is a bare array, and wrapping it to carry a block would be a wrapper change, which
    bumps `json_schema_version`. `project` stays as it is: its series is about load, and the window reads the weather
@@ -159,10 +159,10 @@ The engine's own shape constrains the rest:
    - A day the forecast does not cover says why in words: `no weather place set`, `no forecast fetched yet`,
      `could not fetch the forecast`, `before the forecast starts`, `beyond the forecast`,
      `no forecast stored for this day`, `forecast is for another place`. Which reason applies is `core.Weather.absence`,
-     the rule the CLI's `absent_reason` reads too. A forecast the window cannot read at all, as on a database no engine
-     has migrated, says it could not read the forecast and names `stride sync`, rather than drawing nothing. A forecast
-     more than a day old shows its numbers and, on today's card, the time it was fetched. The focus row's `weather`
-     names what today's block says while the plan view shows it.
+     the rule the CLI's `absent_reason_code` reads too. A forecast the window cannot read at all, as on a database no
+     engine has migrated, says it could not read the forecast and names `stride sync`, rather than drawing nothing. A
+     forecast more than a day old shows its numbers and, on today's card, the time it was fetched. The focus row's
+     `weather` names what today's block says while the plan view shows it.
    - The window's font atlases carry printable ASCII alone, so the degree sign and the middle dot are drawn as marks in
      a space the text leaves for them; nothing else outside ASCII is used, no emoji and no arrows, and every new string
      goes through the label placer and its gate, which fails a placed text holding a character the atlases lack.

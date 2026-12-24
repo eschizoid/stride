@@ -42,7 +42,8 @@
         "type": "string"
       },
       "done_date": {
-        "type": "string"
+        "type": "string",
+        "description": "The local date of the activity that completed this session (`completed_activity_id`); empty when none completed it, a skipped session with a substitute included, and on unplanned rows. `plan`'s `activity_date` dates the substitute too."
       },
       "id": {
         "type": "integer"
@@ -73,7 +74,7 @@
       },
       "superseded_activity_id": {
         "type": "integer",
-        "description": "The completion this session had BEFORE the current one replaced it, or 0 if none was ever replaced. `stride complete` on an already-done session overwrites `completed_activity_id` in place; the payload reports `replaced_activity` and the human line prints the command that restores it, but before this column that record lived in one line of stdout, once — so an athlete who noticed a week later had shell scrollback and nothing else. LAST value only: a second overwrite replaces it, and the cross-session case (a completion that also released another session's substitute link) is not covered here. 0 rather than absent, per the same rule as `completed_activity_id` — no activity has id 0, so the sentinel is unambiguous."
+        "description": "The completion this session had before the current one replaced it, or 0 if none was ever replaced. `stride complete` on an already-done session overwrites `completed_activity_id` in place; the payload reports `replaced_activity`, the human line prints the command that restores it, and this field keeps the record. Last value only: a second overwrite replaces it, and the cross-session case (a completion that also released another session's substitute link) is not covered here. 0 rather than absent, as `completed_activity_id` is, since no activity has id 0."
       },
       "target_date": {
         "type": "string"

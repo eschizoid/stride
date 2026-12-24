@@ -63,31 +63,40 @@
             "type": "integer"
           },
           "load": {
-            "type": "number"
+            "type": "number",
+            "description": "The session's training load (ADR 0003), on the rung `load_model` names."
           },
           "load_model": {
-            "type": "string"
+            "type": "string",
+            "description": "The rung of the load ladder the session was scored on (ADR 0003): a code, from which confidence is read; a reader treats a rung it does not know as an unknown one."
           },
           "intensity": {
-            "type": "number"
+            "type": "number",
+            "description": "The session's intensity factor, its intensity over the threshold it was scored against; read only when `intensity_known`."
           },
           "intensity_known": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether `intensity` was computed; false leaves it 0."
           },
           "z1_s": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Seconds in heart-rate zone 1."
           },
           "z2_s": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Seconds in heart-rate zone 2."
           },
           "z3_s": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Seconds in heart-rate zone 3."
           },
           "z4_s": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Seconds in heart-rate zone 4."
           },
           "z5_s": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Seconds in heart-rate zone 5."
           },
           "zones_known": {
             "type": "boolean"
@@ -99,16 +108,19 @@
             "type": "number"
           },
           "np_w": {
-            "type": "number"
+            "type": "number",
+            "description": "Normalized power, in watts; read only when `power_known`."
           },
           "power_known": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the session carries a normalized power; false leaves `np_w` 0."
           },
           "relative_effort": {
             "type": "number"
           },
           "avg_hr": {
-            "type": "number"
+            "type": "number",
+            "description": "The average heart rate Strava stored, as recorded; read only when `hr_known`."
           },
           "hr_known": {
             "type": "boolean"
@@ -236,7 +248,7 @@
         "type": "object",
         "required": [
           "completed_activity_id",
-          "completed_on",
+          "activity_date",
           "detail",
           "id",
           "session_type",
@@ -251,8 +263,9 @@
           "completed_activity_id": {
             "type": "integer"
           },
-          "completed_on": {
-            "type": "string"
+          "activity_date": {
+            "type": "string",
+            "description": "The local date of the activity linked to this session: the completing activity when `completed_activity_id` is set, else the substitute a skip named (`substitute_activity_id`); empty when neither is set. A skipped session with a substitute carries this date and no `done_date` in `week`."
           },
           "detail": {
             "type": "string"
@@ -279,7 +292,7 @@
           },
           "superseded_activity_id": {
             "type": "integer",
-            "description": "The completion this session had BEFORE the current one replaced it, or 0 if none was ever replaced. `stride complete` on an already-done session overwrites `completed_activity_id` in place; the payload reports `replaced_activity` and the human line prints the command that restores it, but before this column that record lived in one line of stdout, once — so an athlete who noticed a week later had shell scrollback and nothing else. LAST value only: a second overwrite replaces it, and the cross-session case (a completion that also released another session's substitute link) is not covered here. 0 rather than absent, per the same rule as `completed_activity_id` — no activity has id 0, so the sentinel is unambiguous."
+            "description": "The completion this session had before the current one replaced it, or 0 if none was ever replaced. `stride complete` on an already-done session overwrites `completed_activity_id` in place; the payload reports `replaced_activity`, the human line prints the command that restores it, and this field keeps the record. Last value only: a second overwrite replaces it, and the cross-session case (a completion that also released another session's substitute link) is not covered here. 0 rather than absent, as `completed_activity_id` is, since no activity has id 0."
           },
           "target_date": {
             "type": "string"
@@ -391,7 +404,7 @@
       "properties": {
         "place_known": {
           "type": "boolean",
-          "description": "Whether a weather place is configured (weather_lat and weather_lon). When false nothing is fetched and every day's absent_reason is no_place."
+          "description": "Whether a weather place is configured (weather_lat and weather_lon). When false nothing is fetched and every day's absent_reason_code is no_place."
         },
         "place": {
           "type": "string",
@@ -440,14 +453,14 @@
         },
         "days": {
           "type": "array",
-          "description": "One row per local date from today through the later of the stored forecast's last day and the last open session inside the 16 days a forecast request asks for (today the first), then one row for each open session's date after that span, in date order. A date after the span with no open session has no row, so the array grows with the sessions planned, not with how far ahead the last one is; a session past the stored forecast carries forecast_known false and its absent_reason like any other day.",
+          "description": "One row per local date from today through the later of the stored forecast's last day and the last open session inside the 16 days a forecast request asks for (today the first), then one row for each open session's date after that span, in date order. A date after the span with no open session has no row, so the array grows with the sessions planned, not with how far ahead the last one is; a session past the stored forecast carries forecast_known false and its absent_reason_code like any other day.",
           "items": {
             "type": "object",
             "additionalKeys": false,
             "required": [
               "date",
               "forecast_known",
-              "absent_reason",
+              "absent_reason_code",
               "temp_known",
               "temp_max_c",
               "temp_min_c",
@@ -472,9 +485,9 @@
               },
               "forecast_known": {
                 "type": "boolean",
-                "description": "Whether a stored forecast covers this day. When false every value below is 0 with its flag false, and absent_reason says why."
+                "description": "Whether a stored forecast covers this day. When false every value below is 0 with its flag false, and absent_reason_code says why."
               },
-              "absent_reason": {
+              "absent_reason_code": {
                 "type": "string",
                 "enum": [
                   "",

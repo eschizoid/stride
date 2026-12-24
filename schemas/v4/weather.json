@@ -1,11 +1,11 @@
 {
   "title": "weather",
-  "description": "The daily forecast for the configured place from Open-Meteo, and what this run did to get it. `stride weather` fetches when the stored forecast is older than three hours or was fetched for another place or timezone (`--refresh` fetches regardless), then answers with what is stored. A failed fetch is an answer, not an error: fetched false, fetch_reason failed, last_error why, the stored forecast kept. All values are SI (degrees Celsius, millimetres, metres per second, percent); human screens convert units, and the place is rounded to two decimals.",
+  "description": "The daily forecast for the configured place from Open-Meteo, and what this run did to get it. `stride weather` fetches when the stored forecast is older than three hours or was fetched for another place or timezone (`--refresh` fetches regardless), then answers with what is stored. A failed fetch is an answer, not an error: fetched false, fetch_reason_code failed, last_error why, the stored forecast kept. All values are SI (degrees Celsius, millimetres, metres per second, percent); human screens convert units, and the place is rounded to two decimals.",
   "type": "object",
   "additionalKeys": false,
   "required": [
     "fetched",
-    "fetch_reason",
+    "fetch_reason_code",
     "place_known",
     "place",
     "lat",
@@ -24,7 +24,7 @@
       "type": "boolean",
       "description": "Whether this run stored a new forecast."
     },
-    "fetch_reason": {
+    "fetch_reason_code": {
       "type": "string",
       "enum": [
         "fresh",
@@ -37,7 +37,7 @@
     },
     "place_known": {
       "type": "boolean",
-      "description": "Whether a weather place is configured (weather_lat and weather_lon). When false nothing is fetched and every day's absent_reason is no_place."
+      "description": "Whether a weather place is configured (weather_lat and weather_lon). When false nothing is fetched and every day's absent_reason_code is no_place."
     },
     "place": {
       "type": "string",
@@ -86,14 +86,14 @@
     },
     "days": {
       "type": "array",
-      "description": "One row per local date from today through the later of the stored forecast's last day and the last open session inside the 16 days a forecast request asks for (today the first), then one row for each open session's date after that span, in date order. A date after the span with no open session has no row, so the array grows with the sessions planned, not with how far ahead the last one is; a session past the stored forecast carries forecast_known false and its absent_reason like any other day.",
+      "description": "One row per local date from today through the later of the stored forecast's last day and the last open session inside the 16 days a forecast request asks for (today the first), then one row for each open session's date after that span, in date order. A date after the span with no open session has no row, so the array grows with the sessions planned, not with how far ahead the last one is; a session past the stored forecast carries forecast_known false and its absent_reason_code like any other day.",
       "items": {
         "type": "object",
         "additionalKeys": false,
         "required": [
           "date",
           "forecast_known",
-          "absent_reason",
+          "absent_reason_code",
           "temp_known",
           "temp_max_c",
           "temp_min_c",
@@ -118,9 +118,9 @@
           },
           "forecast_known": {
             "type": "boolean",
-            "description": "Whether a stored forecast covers this day. When false every value below is 0 with its flag false, and absent_reason says why."
+            "description": "Whether a stored forecast covers this day. When false every value below is 0 with its flag false, and absent_reason_code says why."
           },
-          "absent_reason": {
+          "absent_reason_code": {
             "type": "string",
             "enum": [
               "",

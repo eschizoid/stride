@@ -391,7 +391,7 @@ power population.
 Rides. Indoor and outdoor power still share the ride family's FTP: on the same perceived effort riders held 208 W
 outdoors and 163 W in the laboratory (Mieras et al. 2014, doi.org/10.1519/JSC.0000000000000384), and an indoor bike's
 estimate drifts against pedals near threshold, but no history at hand holds outdoor measured power to set a split
-against. Instead `doctor`, `summary` (`ftp.setting`) and `power-curve` (`ftp_setting`) state where the FTP came from
+against. Instead `doctor`, `summary` (`ftp.ftp_setting`) and `power-curve` (`ftp_setting`) state where the FTP came from
 (`Db.ftp_setting!`): `set_by` is the setting of the session the FTP is read from, the marked test's when a test sets it
 (`Thresholds.test_sets_threshold`, the one rule every surface reads: a test in force at least the derivation in whole
 watts), else the session holding the window's highest best 20 minutes, and `none` with no FTP; `indoor`, `outdoor` and
@@ -831,7 +831,7 @@ force) compares a session's population with the scored one's (`Analyze.pace_peer
 population's threshold alone, and `doctor` and `summary` give a family a pace row per population the window holds
 (`Report.pace_rows`: `running`, `treadmill running`, `trail running`, `open water swimming`), so the row doctor prints
 is the threshold its sessions are scored against, and a row whose own sessions are absent while the other setting holds
-some says so (`other_place`). Power is the same measure indoors and out, so a ride's FTP and an erg's stay one per
+some says so (`other_setting`). Power is the same measure indoors and out, so a ride's FTP and an erg's stay one per
 sport, as the update above decided; only the rows on the water keep their own, since an oarlock reads another scale. The
 run family's month-close pace in `monthly_threshold` carries its setting, one spine per setting.
 
@@ -902,10 +902,10 @@ threshold pace and nothing else to score it is unscored. An unscored session cou
 understates the training the athlete did; the athlete's own median for the sport is the best approximation the data
 supports (ADR 0026), and it is labelled as one.
 
-A session the fill could not score says so with `unscored_reason` `too_few_measured` whatever its sport, a swim or a run
-included (`Thresholds.unscored_reason_sql` tries it before `no_css` and `no_threshold_pace`, which remain for an undated
-swim or run or one with no moving time). `doctor`'s `swims_without_css` and `runs_without_threshold` count the swims and
-runs left unscored for want of a threshold pace, heart rate and five measured sessions to fill from.
+A session the fill could not score says so with `unscored_reason_code` `too_few_measured` whatever its sport, a swim or
+a run included (`Thresholds.unscored_reason_sql` tries it before `no_css` and `no_threshold_pace`, which remain for an
+undated swim or run or one with no moving time). `doctor`'s `swims_without_css` and `runs_without_threshold` count the
+swims and runs left unscored for want of a threshold pace, heart rate and five measured sessions to fill from.
 
 An estimate says it is one wherever it shows. `activity` prints a line under an imputed session's load naming it the
 athlete's median for the sport and what scores the session itself: a rating on Strava's save screen or

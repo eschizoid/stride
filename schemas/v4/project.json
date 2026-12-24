@@ -139,7 +139,7 @@
     },
     "series": {
       "type": "array",
-      "description": "The projection day by day: one row per day from the day after projected_from through target_date, from the same walk that gives ctl, atl and tsb, so the row on target_date carries those values (ADR 0022: the series runs to target_date even past the plan's last day, where it once stopped on that day). Empty when target_date is not after projected_from. load is the day's load and load_source where it came from. load_known is false when a session on the day has nothing to estimate from (ADR 0022: an unpriced session that carries an estimate no longer makes it false); load then counts only the sessions that carried a load, and load_source names the least certain of their sources, or none, with load 0, when no session on the day carried one. A recorded plan holds one session a day, so a mixed day occurs only in a hypothetical plan that names a date twice.",
+      "description": "The projection day by day: one row per day from the day after projected_from through target_date, from the same walk that gives ctl, atl and tsb, so the row on target_date carries those values (ADR 0022: the series runs to target_date even past the plan's last day). Empty when target_date is not after projected_from. load is the day's load and load_source where it came from. load_known is false when a session on the day has nothing to estimate from (ADR 0022: an unpriced session that carries an estimate keeps it true); load then counts only the sessions that carried a load, and load_source names the least certain of their sources, or none, with load 0, when no session on the day carried one. A recorded plan holds one session a day, so a mixed day occurs only in a hypothetical plan that names a date twice.",
       "items": {
         "type": "object",
         "additionalKeys": false,
@@ -366,22 +366,28 @@
             "zero_rising",
             "zero_pending",
             "zero_unjudged"
-          ]
+          ],
+          "description": "How the start was set, a code: `seeded` from the opening's steady load (`seed`); `zero_rising` from zero, the opening ramping up from nothing or holding load in one fortnight only; `zero_pending` from zero, the history under four weeks long; `zero_unjudged` from zero, a series built before the start was judged, which the next `stride analyze` judges."
         },
         "first_date": {
-          "type": "string"
+          "type": "string",
+          "description": "The history's first day, where the walk starts."
         },
         "opening_date": {
-          "type": "string"
+          "type": "string",
+          "description": "The first day carrying load, where the four-week opening the start is judged on begins."
         },
         "seed": {
-          "type": "number"
+          "type": "number",
+          "description": "The starting fitness and fatigue when `start` is `seeded`, the mean daily load of the opening's lighter fortnight; 0 otherwise."
         },
         "early_load": {
-          "type": "number"
+          "type": "number",
+          "description": "The opening's first fortnight of load, as the judgment read it."
         },
         "late_load": {
-          "type": "number"
+          "type": "number",
+          "description": "The opening's second fortnight of load, as the judgment read it."
         }
       }
     }

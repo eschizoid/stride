@@ -1,6 +1,6 @@
 {
   "title": "commands",
-  "description": "Answer to a bare `stride --json` (or `--help`/`-h`/`help` under --json): what this binary accepts, and enough about each form to CALL it rather than merely name it (#219). Sourced from the parser's own table, so the answer cannot drift from what actually parses. ADR 0000 §10 declines an MCP server on the grounds that the CLI plus versioned JSON already is the agent interface; this payload is what makes that true. Flags are listed separately — these are subcommands.",
+  "description": "Answer to a bare `stride --json` (or `--help`/`-h`/`help` under --json): what this binary accepts, and enough about each form to call it rather than merely name it. Sourced from the parser's own table, so the answer cannot drift from what parses. Flags are listed separately; these are subcommands.",
   "type": "object",
   "required": [
     "commands",
@@ -50,7 +50,7 @@
                 },
                 "example": {
                   "type": "string",
-                  "description": "A value that SATISFIES this argument, so a caller does not have to invent one — the value lives beside the argument rather than in each checker (#257). Derived from the name where the name says it: a literal is itself, and an alternation yields its first alternative UNLESS that alternative is itself a metavariable, in which case the example is empty (`<activity_id|latest>` yields \"\", not \"activity_id\"). EMPTY means not statically knowable — the value has to come from the data — and a consumer must read it that way rather than as an empty argument."
+                  "description": "A value that satisfies this argument, so a caller does not have to invent one. Derived from the name where the name says it: a literal is itself, and an alternation yields its first alternative unless that alternative is itself a metavariable, in which case the example is empty (`<activity_id|latest>` yields \"\", not \"activity_id\"). Empty means not statically knowable: the value has to come from the data, and a consumer reads it that way rather than as an empty argument."
                 }
               }
             }
@@ -61,7 +61,7 @@
           },
           "network": {
             "type": "boolean",
-            "description": "Talks to Strava. Since #232 that is exactly `auth` and `sync`. Checked against the source rather than declared, though not by a call-graph analysis: the e2e pins this set as a value, pins `Http.send!` to two functions, and pins those to one module. A command that newly reached them would keep all three green."
+            "description": "Talks to Strava: exactly `auth` and `sync`. Checked against the source rather than declared, though not by a call-graph analysis: the e2e pins this set as a value, pins `Http.send!` to two functions, and pins those to one module, so a command that newly reached them would keep all three green."
           },
           "interactive": {
             "type": "boolean",

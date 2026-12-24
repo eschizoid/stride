@@ -346,7 +346,7 @@ OpenMeteo :: [].{
 	BlockDay : {
 		date : Str,
 		forecast_known : Bool,
-		absent_reason : Str,
+		absent_reason_code : Str,
 		temp_known : Bool,
 		temp_max_c : F64,
 		temp_min_c : F64,
@@ -400,10 +400,10 @@ OpenMeteo :: [].{
 	}
 
 	block_day : Str, Bool, Str, Weather.Day -> BlockDay
-	block_day = |date, forecast_known, absent_reason, d| {
+	block_day = |date, forecast_known, absent_reason_code, d| {
 		date,
 		forecast_known,
-		absent_reason,
+		absent_reason_code,
 		temp_known: d.temp_known,
 		temp_max_c: d.temp_max_c,
 		temp_min_c: d.temp_min_c,
@@ -652,7 +652,7 @@ OpenMeteo :: [].{
 	}
 
 	# What one run did: whether it asked, whether the answer was stored, why
-	# it asked or did not (`fetch_reason`), the days stored and, on a failure,
+	# it asked or did not (`fetch_reason_code`), the days stored and, on a failure,
 	# why.
 	Outcome : { attempted : Bool, ok : Bool, reason_code : Str, days : I64, error : Str }
 
@@ -808,7 +808,7 @@ OpenMeteo :: [].{
 
 	Payload : {
 		fetched : Bool,
-		fetch_reason : Str,
+		fetch_reason_code : Str,
 		place_known : Bool,
 		place : Str,
 		lat : F64,
@@ -825,7 +825,7 @@ OpenMeteo :: [].{
 
 	# Fetch on the rule (or regardless, with `--refresh`), then answer with
 	# what is stored. A failed fetch is an answer, not an error: `fetched`
-	# false, `fetch_reason` failed, `last_error` why, exit 0.
+	# false, `fetch_reason_code` failed, `last_error` why, exit 0.
 	weather! : Bool => Try({}, _)
 	weather! = |forced| {
 		path = Db.open_db!({})?
@@ -836,7 +836,7 @@ OpenMeteo :: [].{
 		payload : Payload
 		payload = {
 			fetched: o.ok,
-			fetch_reason: o.reason_code,
+			fetch_reason_code: o.reason_code,
 			place_known: b.place_known,
 			place: b.place,
 			lat: b.lat,
@@ -1100,7 +1100,7 @@ expect {
 	st = { ..OpenMeteo.no_status, fetched_known: Bool.True, fetched_at: 1000, matches_config: Bool.True, timezone: "America/Chicago", tz_source: "config", days_stored: 1, days_fetched: 1, first_day: today + 1, last_day: today + 1 }
 	stored = [{ date: "2026-12-03", day: { ..OpenMeteo.empty_day, code_known: Bool.True, weather_code: 95, temp_known: Bool.True, temp_max_c: 34.0, temp_min_c: 22.0 } }]
 	b = OpenMeteo.block(pl, st, stored, today, [today + 3], 1000 + 86400)
-	reasons = List.map(b.days, |d| "${d.date}:${if (d.forecast_known) "known" else d.absent_reason}")
+	reasons = List.map(b.days, |d| "${d.date}:${if (d.forecast_known) "known" else d.absent_reason_code}")
 	reasons == ["2026-12-02:before_forecast", "2026-12-03:known", "2026-12-04:beyond_horizon", "2026-12-05:beyond_horizon"]
 		and !(b.stale)
 		and (
@@ -1126,8 +1126,8 @@ expect {
 	set = OpenMeteo.place_of("41.88", "-87.63", "")
 	a = OpenMeteo.block(none, OpenMeteo.no_status, [], 100, [102], 0)
 	b = OpenMeteo.block(set, OpenMeteo.no_status, [], 100, [], 0)
-	List.map(a.days, |d| d.absent_reason) == ["no_place", "no_place", "no_place"]
-		and List.map(b.days, |d| d.absent_reason) == ["not_fetched"]
+	List.map(a.days, |d| d.absent_reason_code) == ["no_place", "no_place", "no_place"]
+		and List.map(b.days, |d| d.absent_reason_code) == ["not_fetched"]
 		and !(a.place_known) and a.fetched_at == "" and !(a.stale) and !(a.fetched_known)
 }
 
@@ -1138,8 +1138,8 @@ expect {
 	gone = { ..OpenMeteo.no_status, fetched_known: Bool.True, fetched_at: 1000, days_fetched: 16 }
 	gap = { ..gone, days_stored: 2, first_day: 101, last_day: 103 }
 	stored = [{ date: Dates.days_to_date_str(101), day: OpenMeteo.empty_day }, { date: Dates.days_to_date_str(103), day: OpenMeteo.empty_day }]
-	List.map(OpenMeteo.block(pl, gone, [], 100, [101], 0).days, |d| d.absent_reason) == ["not_stored", "not_stored"]
-		and List.map(OpenMeteo.block(pl, gap, stored, 100, [104], 0).days, |d| d.absent_reason) == ["before_forecast", "", "not_stored", "", "beyond_horizon"]
+	List.map(OpenMeteo.block(pl, gone, [], 100, [101], 0).days, |d| d.absent_reason_code) == ["not_stored", "not_stored"]
+		and List.map(OpenMeteo.block(pl, gap, stored, 100, [104], 0).days, |d| d.absent_reason_code) == ["before_forecast", "", "not_stored", "", "beyond_horizon"]
 }
 
 # past the span a request's days reach, the only rows are the open sessions'
@@ -1154,7 +1154,7 @@ expect {
 	List.len(b.days) == 19
 		and List.all(List.take_first(b.days, 16), |d| d.forecast_known)
 		and List.map(far, |d| d.date) == [Dates.days_to_date_str(120), Dates.days_to_date_str(5000), Dates.days_to_date_str(40000)]
-		and List.all(far, |d| !(d.forecast_known) and d.absent_reason == "beyond_horizon")
+		and List.all(far, |d| !(d.forecast_known) and d.absent_reason_code == "beyond_horizon")
 }
 
 # with nothing stored, the span runs to the last session inside the request's
@@ -1163,7 +1163,7 @@ expect {
 	pl = OpenMeteo.place_of("41.88", "-87.63", "")
 	b = OpenMeteo.block(pl, OpenMeteo.no_status, [], 100, [115, 116, 9000], 0)
 	List.map(b.days, |d| d.date) == List.concat(List.map_with_index(List.repeat(0, 16), |_, i| Dates.days_to_date_str(100 + i.to_i64_wrap())), [Dates.days_to_date_str(116), Dates.days_to_date_str(9000)])
-		and List.all(b.days, |d| d.absent_reason == "not_fetched")
+		and List.all(b.days, |d| d.absent_reason_code == "not_fetched")
 }
 
 # a session on the first day past the request's days does not stretch the

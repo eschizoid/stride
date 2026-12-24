@@ -947,7 +947,9 @@ E2eAnalyze :: [].{
 		# the help names each command in a new athlete's words: fitness, fatigue
 		# and form rather than their acronyms, and no internal term at all
 		check!("help text names fitness, fatigue and form in plain words", Str.contains(help_text_out, "projected fitness, fatigue and form on each event") and Str.contains(help_text_out, "fitness, fatigue and form on a date"))?
-		check!("...and says what sync re-reads and what viz tick does", Str.contains(help_text_out, "re-check the\n") and Str.contains(help_text_out, "expire stale ones, set aside all but the newest"))?
+		# `viz tick` is a test seam outside the contract (ADR 0000 §9c): the
+		# command table keeps it for the tests, the human help leaves it out
+		check!("...and says what sync re-reads, and leaves the test seam viz tick out", Str.contains(help_text_out, "re-check the\n") and !(Str.contains(help_text_out, "viz tick")))?
 		check!("...and uses no internal term, by the one list the window and the source guards share (${Str.join_with(Words.bare(help_text_out), ", ")})", List.is_empty(Words.bare(help_text_out)))?
 		check!("skill teaches no environment detection", !(Str.contains(skill_text, "CLAUDECODE")) and !(Str.contains(skill_text, "detected automatically")))?
 
@@ -1130,9 +1132,8 @@ E2eAnalyze :: [].{
 		# passed the whole suite that way. 9004 exists only for these two lines.
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,avg_hr) VALUES (9004,'Schema Probe','Run','${ctx.today}T06:00:00Z',1800,8000,10,150);")
 		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,tss,ftp_used,pi_easy_s,metrics_rev,best_300s_speed,best_600s_speed,best_20min_speed) VALUES (9004,40.0,190.0,1800,1,4.6667,4.1667,4.0);")
-		# the no-sport refusal, which returns a
-		# different-shaped payload (empty points, cs 0) and would otherwise be a never-validated
-		# form — the §9c guard below is a hardcoded list and cannot see a new one.
+		# the no-sport refusal returns a different-shaped payload (empty points,
+		# cs 0), so it is validated beside the fitted one
 		check!("pace-curve conforms — with rows, so points.items is exercised", validate!("pace-curve 90 Run", "pace_curve") == "")?
 		check!("...and its no-sport refusal conforms too", validate!("pace-curve 90", "pace_curve") == "")?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 9004; DELETE FROM activities WHERE id = 9004;")
@@ -2536,7 +2537,7 @@ E2eAnalyze :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		fill! = |{}| Str.trim(sql!(ctx.db, "SELECT load_model || '/' || printf('%.2f', COALESCE(tss, 0)) FROM activity_metrics WHERE activity_id = 6946;"))
 		four = fill!({})
-		why4 = strjq!(ctx, ["activity", "6946"], ".data.unscored_reason")
+		why4 = strjq!(ctx, ["activity", "6946"], ".data.unscored_reason_code")
 		check!("four measured swims leave a strapless swim with no threshold pace unscored, for want of measured swims to fill from (${four}, ${why4})", four == "none/0.00" and why4 == "too_few_measured")?
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,relative_effort) VALUES (6945,'Swim Fifty','Swim','2017-03-29T07:00:00Z',3600,3000,50);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])

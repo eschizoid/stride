@@ -48,7 +48,7 @@
           "status",
           "substitute_activity_id",
           "target_date",
-          "unprojected_reason"
+          "unprojected_reason_code"
         ],
         "properties": {
           "id": {
@@ -89,7 +89,7 @@
           "planned_load_known": {
             "type": "boolean"
           },
-          "unprojected_reason": {
+          "unprojected_reason_code": {
             "type": "string",
             "enum": [
               "",
@@ -109,7 +109,7 @@
               "detected_mean_watts",
               "detected_reps",
               "exec_known",
-              "exec_reason",
+              "exec_reason_code",
               "hr_in_s",
               "hr_mean",
               "hr_over_s",
@@ -228,7 +228,7 @@
                 "type": "boolean",
                 "description": "True when the linked activity carries the target's own signal to compare: detected power work for power, an HR stream for hr, a zone split for zone, pace reps or a distance for pace. The kind's execution fields are meaningful only when this is true; otherwise they ride at 0 or empty (ADR 0009)."
               },
-              "exec_reason": {
+              "exec_reason_code": {
                 "type": "string",
                 "enum": [
                   "",
@@ -328,7 +328,7 @@
           "moving_time",
           "name",
           "sport",
-          "unscored_reason"
+          "unscored_reason_code"
         ],
         "properties": {
           "activity_id": {
@@ -353,11 +353,12 @@
             "description": "Read through load_model: 0 under an empty or none model is unscored, not a measured zero."
           },
           "load_model": {
-            "type": "string"
-          },
-          "unscored_reason": {
             "type": "string",
-            "description": "Why the session carries no load, as activity's unscored_reason gives it (not_analyzed, no_css, no_threshold_pace, too_few_measured, no_signal), or empty when it was scored."
+            "description": "The rung of the load ladder the session was scored on (ADR 0003): a code, from which confidence is read; a reader treats a rung it does not know as an unknown one."
+          },
+          "unscored_reason_code": {
+            "type": "string",
+            "description": "Why the session carries no load, as activity's unscored_reason_code gives it (not_analyzed, no_css, no_threshold_pace, too_few_measured, no_signal), or empty when it was scored."
           }
         }
       }
@@ -655,22 +656,28 @@
             "zero_rising",
             "zero_pending",
             "zero_unjudged"
-          ]
+          ],
+          "description": "How the start was set, a code: `seeded` from the opening's steady load (`seed`); `zero_rising` from zero, the opening ramping up from nothing or holding load in one fortnight only; `zero_pending` from zero, the history under four weeks long; `zero_unjudged` from zero, a series built before the start was judged, which the next `stride analyze` judges."
         },
         "first_date": {
-          "type": "string"
+          "type": "string",
+          "description": "The history's first day, where the walk starts."
         },
         "opening_date": {
-          "type": "string"
+          "type": "string",
+          "description": "The first day carrying load, where the four-week opening the start is judged on begins."
         },
         "seed": {
-          "type": "number"
+          "type": "number",
+          "description": "The starting fitness and fatigue when `start` is `seeded`, the mean daily load of the opening's lighter fortnight; 0 otherwise."
         },
         "early_load": {
-          "type": "number"
+          "type": "number",
+          "description": "The opening's first fortnight of load, as the judgment read it."
         },
         "late_load": {
-          "type": "number"
+          "type": "number",
+          "description": "The opening's second fortnight of load, as the judgment read it."
         }
       }
     }

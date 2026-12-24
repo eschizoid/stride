@@ -738,11 +738,11 @@ ReportHealth :: [].{
 			time_ok: time_ok,
 			timezone_known: Db.timezone_known(mode),
 			# always resolved, so no `_known` flag: `units_source` "default" is what
-			# says neither a config nor the weights decided it, and `units_default_reason`
+			# says neither a config nor the weights decided it, and `units_default_reason_code`
 			# says why (ADR 0009's discriminators, "" when something decided)
 			units: Units.name(units_in.units),
 			units_source: Units.source_name(units_in.source),
-			units_default_reason: Units.default_reason(units_in.source),
+			units_default_reason_code: Units.default_reason(units_in.source),
 			# a stored `units` value that reads as neither system, read as unset; ""
 			# when the row is absent or understood
 			units_unread_config: units_in.unread,
@@ -947,7 +947,7 @@ ReportHealth :: [].{
 						global_zone_lines,
 						[
 							"  time: ${p.time}",
-							"  units: ${RenderDoctor.units_doctor_line(p.units, p.units_source, p.units_default_reason, p.units_unread_config)}",
+							"  units: ${RenderDoctor.units_doctor_line(p.units, p.units_source, p.units_default_reason_code, p.units_unread_config)}",
 							"  forecast check: ${RenderPlan.check_line(p.forecast_check)}",
 							"  weather: ${RenderWeather.weather_doctor_line(p.weather, wx_local)}",
 							"  database: ${p.database_path} (home from ${p.home_variable})",
@@ -2298,7 +2298,7 @@ ReportHealth :: [].{
 		cs_known : Bool
 		cs_known = csfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport, setting, other_place_sessions: other_place, split_note, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading, bests_span_note: span_note },
+			{ window_days: days, sport, setting, other_setting_sessions: other_place, split_note, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading, bests_span_note: span_note },
 			|p| {
 				screen = if (first_run) Report.no_activities_text else RenderFitness.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, setting: p.setting, points: List.map(p.points, |q| { dur_s: q.dur_s, speed: q.speed }), cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, available_sports: p.available_sports, split_note: p.split_note })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)

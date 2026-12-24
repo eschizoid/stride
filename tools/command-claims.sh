@@ -203,8 +203,11 @@ awk '/^    [a-z]/ {
 }' "$HUMANHELP" > "$HEADS" \
   || { echo "command-claims: the usage-head extraction failed — the human help cannot be checked, refusing to pass" >&2; exit 6; }
 [ -s "$HEADS" ] || { echo "command-claims: no usage rows found on the help screen — the head extractor and the screen's layout disagree, refusing to pass" >&2; exit 6; }
+# `viz tick` is a test seam outside the contract (ADR 0000 §9c): the command table
+# keeps it for the tests, and the human help leaves it out.
 helpmiss=0
 while IFS= read -r _c; do
+  [ "$_c" = "viz tick" ] && continue
   grep -qxF -e "$_c" "$HEADS" \
     || { echo "command-claims: the human help screen has no usage row headed \`$_c\` while the command table declares it — the help_text literal drifted from Command.specs" >&2; helpmiss=1; }
 done < "$REAL"

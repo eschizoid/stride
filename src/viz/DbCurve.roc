@@ -321,7 +321,7 @@ DbCurve :: [].{
 	# `fit_status` `no_hard_effort`); a `stride` that predates the field
 	# never says so.
 	# `other_place` is the engine's count of runs across the treadmill split
-	# that hold a pace best in the window (`other_place_sessions`), 0 from a
+	# that hold a pace best in the window (`other_setting_sessions`), 0 from a
 	# power curve and from a `stride` that predates the field.
 	# `told` is the engine naming the threshold as one a told effort sets
 	# (its source `self_reported`, ADR 0032), never true from a `stride` that
@@ -363,7 +363,7 @@ DbCurve :: [].{
 			# inside a swim's longer lap (`bests_span_note`); "" from a power
 			# curve and from a `stride` that predates the field
 			span_note: DbKit.json_string(out, "bests_span_note"),
-			other_place: if (num("other_place_sessions") > 0.0) (F32.round_to_i64_try(num("other_place_sessions")) ?? 0) else 0,
+			other_place: if (num("other_setting_sessions") > 0.0) (F32.round_to_i64_try(num("other_setting_sessions")) ?? 0) else 0,
 			told: DbKit.json_string(out, if (pace) "threshold_source" else "ftp_source") == "self_reported",
 			told_words: [],
 			tell: Bool.False,

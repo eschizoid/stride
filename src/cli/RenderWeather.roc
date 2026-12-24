@@ -55,7 +55,7 @@ RenderWeather :: [].{
 	# when it was fetched, whether that is more than a day ago, whether it is
 	# for the place and timezone the config names now, and why this run's
 	# fetch failed when it did.
-	weather_status = |b, fetch_reason, fetched_local|
+	weather_status = |b, fetch_reason_code, fetched_local|
 		if !(b.place_known) {
 			no_place_line
 		} else {
@@ -67,7 +67,7 @@ RenderWeather :: [].{
 				}
 			# a failed fetch is named wherever the forecast is shown: this run's,
 			# or the last one, which the stored row keeps until a fetch succeeds
-			if fetch_reason == "failed" {
+			if fetch_reason_code == "failed" {
 				"no new forecast: ${b.last_error}\n${stored}"
 			} else if b.last_error != "" {
 				"${stored}; the last fetch failed: ${b.last_error}"
@@ -81,11 +81,11 @@ RenderWeather :: [].{
 	weather_screen = |units, p, fetched_local| {
 		coords = "${coord(p.lat)}, ${coord(p.lon)}"
 		head = if (!(p.place_known)) "WEATHER" else if (p.place == coords) "WEATHER  ${coords}" else "WEATHER  ${p.place} (${coords})"
-		status = weather_status(p, p.fetch_reason, fetched_local)
+		status = weather_status(p, p.fetch_reason_code, fetched_local)
 		any_known = List.any(p.days, |d| d.forecast_known)
 		if !any_known {
 			why = match List.first(p.days) {
-				Ok(d) if p.place_known and p.fetched_known => "\n${weather_absent(d.absent_reason)}"
+				Ok(d) if p.place_known and p.fetched_known => "\n${weather_absent(d.absent_reason_code)}"
 				_ => ""
 			}
 			"${head}\n${status}${why}"
@@ -123,8 +123,8 @@ RenderWeather :: [].{
 				[],
 				|acc, d|
 					match acc {
-						[last, .. as rest] if last.reason == d.absent_reason and Dates.date_str_to_days(d.date) == Dates.date_str_to_days(last.to).map_ok(|n| n + 1) => List.prepend(rest, { ..last, to: d.date })
-						_ => List.prepend(acc, { from: d.date, to: d.date, reason: d.absent_reason })
+						[last, .. as rest] if last.reason == d.absent_reason_code and Dates.date_str_to_days(d.date) == Dates.date_str_to_days(last.to).map_ok(|n| n + 1) => List.prepend(rest, { ..last, to: d.date })
+						_ => List.prepend(acc, { from: d.date, to: d.date, reason: d.absent_reason_code })
 					},
 			),
 		)
@@ -197,7 +197,7 @@ RenderWeather :: [].{
 
 # days without a forecast print as runs of one reason, below the table
 expect {
-	d = |date, known, reason| { date, forecast_known: known, absent_reason: reason }
+	d = |date, known, reason| { date, forecast_known: known, absent_reason_code: reason }
 	gaps = RenderWeather.weather_gaps([d("2026-12-02", Bool.False, "before_forecast"), d("2026-12-03", Bool.False, "before_forecast"), d("2026-12-04", Bool.True, ""), d("2026-12-05", Bool.False, "not_stored"), d("2026-12-20", Bool.False, "beyond_horizon"), d("2026-12-21", Bool.False, "beyond_horizon")])
 	gaps == [{ from: "2026-12-02", to: "2026-12-03", reason: "before_forecast" }, { from: "2026-12-05", to: "2026-12-05", reason: "not_stored" }, { from: "2026-12-20", to: "2026-12-21", reason: "beyond_horizon" }]
 }

@@ -217,8 +217,8 @@ E2eSetup :: [].{
 		# Fail-closed: an empty extraction on either side would make the loop below vacuous.
 		help_sizes = Str.trim(sh!("wc -l < '${help_dir}/spec' | tr -d ' '"))
 		check!("the help-name probe read a non-empty command table (got ${help_sizes})", help_sizes == "50")?
-		missing_from_help = Str.trim(sh!("while IFS= read -r c; do grep -qw -- \"\$c\" '${help_dir}/human' || printf '%s ' \"\$c\"; done < '${help_dir}/spec'"))
-		check!("every command in the table is named in `stride --help` (missing: ${missing_from_help})", missing_from_help == "")?
+		missing_from_help = Str.trim(sh!("while IFS= read -r c; do [ \"\$c\" = 'viz tick' ] && continue; grep -qw -- \"\$c\" '${help_dir}/human' || printf '%s ' \"\$c\"; done < '${help_dir}/spec'"))
+		check!("every command in the table but the test seam viz tick is named in `stride --help` (missing: ${missing_from_help})", missing_from_help == "")?
 		_ = sh!("rm -rf '${help_dir}'")
 
 		# The sub-form direction. `unknown_command` was the wrong discriminator (only an

@@ -705,7 +705,7 @@ Db :: [].{
 		# family at its other setting), so a window empty at its own names the
 		# other; 0 for a population with no counterpart
 		cross = Sports.cross_population(pop.pop)
-		other_place =
+		other_setting_sessions =
 			if signal == "pace" and !(Str.is_empty(cross)) {
 				Sql.query!({
 					path: Path.utf8(path),
@@ -753,7 +753,7 @@ Db :: [].{
 				best_400_s = Sql.f64("b400")(cols)(stmt)?
 				best_200_s = Sql.f64("b200")(cols)(stmt)?
 				too_sparse = Sql.i64("sparse_n")(cols)(stmt)?
-				Ok({ sessions, signal_sessions, long_signal, awaiting, exported: 0, bests, judged, hard, max_z4_s, best: best_v, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, pair_400_s: pair.t400, pair_200_s: pair.t200, pair_same_session: pair.same_session, too_sparse, best_span_s, quartile_best: contrast.quartile, contrast_best: contrast.fastest, other_place })
+				Ok({ sessions, signal_sessions, long_signal, awaiting, exported: 0, bests, judged, hard, max_z4_s, best: best_v, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, pair_400_s: pair.t400, pair_200_s: pair.t200, pair_same_session: pair.same_session, too_sparse, best_span_s, quartile_best: contrast.quartile, contrast_best: contrast.fastest, other_setting_sessions })
 			},
 		})
 	}

@@ -58,11 +58,11 @@ Health :: [].{
 	# `pair_200_s` the pair the derivation reads (Thresholds.css_window_pair),
 	# `pair_same_session` saying whether that is one swim's own pair (0 and
 	# False with too few efforts). Every other population counts them 0.
-	# `other_place` counts the family's sessions at the other setting of a
+	# `other_setting_sessions` counts the family's sessions at the other setting of a
 	# pace threshold read at one (Sports.other_setting): the treadmill runs for
 	# the outdoor runs' window, the pool swims for open water's, and 0 for
 	# every population whose pace does not split by setting.
-	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, exported : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64, pair_400_s : F64, pair_200_s : F64, pair_same_session : Bool, too_sparse : I64, best_span_s : I64, quartile_best : F64, contrast_best : F64, other_place : I64 }
+	Window : { sessions : I64, signal_sessions : I64, long_signal : I64, awaiting : I64, exported : I64, bests : I64, judged : I64, hard : I64, max_z4_s : I64, best : F64, with_hr : I64, efforts_400 : I64, efforts_200 : I64, best_400_s : F64, best_200_s : F64, pair_400_s : F64, pair_200_s : F64, pair_same_session : Bool, too_sparse : I64, best_span_s : I64, quartile_best : F64, contrast_best : F64, other_setting_sessions : I64 }
 
 	# Whether a session, over an activities alias `a` and its metrics alias
 	# `m`, carries power from a meter: a power best analyze stored, which it
@@ -81,7 +81,7 @@ Health :: [].{
 
 	absence : Str, Window -> Absence
 	absence = |signal, w|
-		if w.sessions == 0 and w.other_place > 0 {
+		if w.sessions == 0 and w.other_setting_sessions > 0 {
 			OtherPlace
 		} else if w.sessions == 0 {
 			NoSessions
@@ -162,7 +162,7 @@ Health :: [].{
 	code_name = |a|
 		match a {
 			NoSessions => "no_sessions"
-			OtherPlace => "other_place"
+			OtherPlace => "other_setting"
 			ExportOnly => "export_only"
 			AwaitingStreams => "awaiting_streams"
 			NoPower => "no_power"
@@ -230,7 +230,7 @@ Health :: [].{
 				css_sentence({ name: r.name }, w)
 			} else {
 				match absence(r.signal, w) {
-					OtherPlace => "${w.other_place.to_str()} ${Sports.plain_name(r.sport)} ${plural(w.other_place, "session", "sessions")} in ${window_days.to_str()} days, all of them ${Sports.setting_where(Sports.other_setting(r.sport, r.setting))}, whose pace has a threshold of its own, and none ${Sports.setting_where(r.setting)}"
+					OtherPlace => "${w.other_setting_sessions.to_str()} ${Sports.plain_name(r.sport)} ${plural(w.other_setting_sessions, "session", "sessions")} in ${window_days.to_str()} days, all of them ${Sports.setting_where(Sports.other_setting(r.sport, r.setting))}, whose pace has a threshold of its own, and none ${Sports.setting_where(r.setting)}"
 					NoSessions => "no ${r.name} session in the last ${window_days.to_str()} days"
 					ExportOnly => exported_sentence(r.name, w.exported, "20-minute best")
 					AwaitingStreams => "${w.awaiting.to_str()} ${r.name} ${plural(w.awaiting, "session", "sessions")} in ${window_days.to_str()} days still ${plural(w.awaiting, "waits", "wait")} for ${plural(w.awaiting, "its stream", "their streams")} from Strava, so ${if (w.awaiting == 1) "its" else "their"} 20-minute ${plural(w.awaiting, "best is", "bests are")} not read yet"
@@ -420,7 +420,7 @@ Health :: [].{
 		best_span_s : I64,
 		quartile_best : F64,
 		contrast_best : F64,
-		other_place : I64,
+		other_setting_sessions : I64,
 	}
 
 	# `test` is the test in force today (value 0 when none), `expired` the
@@ -475,14 +475,14 @@ Health :: [].{
 			best_span_s: w.best_span_s,
 			quartile_best: w.quartile_best,
 			contrast_best: w.contrast_best,
-			other_place: w.other_place,
+			other_setting_sessions: w.other_setting_sessions,
 		}
 		in_units(units, said)
 	}
 
 	# the window a row was judged from
 	window_of : Row -> Window
-	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, exported: r.exported, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s, pair_400_s: r.pair_400_s, pair_200_s: r.pair_200_s, pair_same_session: r.pair_same_session, too_sparse: r.too_sparse, best_span_s: r.best_span_s, quartile_best: r.quartile_best, contrast_best: r.contrast_best, other_place: r.other_place }
+	window_of = |r| { sessions: r.sessions, signal_sessions: r.signal_sessions, long_signal: r.long_signal, awaiting: r.awaiting, exported: r.exported, bests: r.bests, judged: r.judged, hard: r.hard, max_z4_s: r.max_z4_s, best: r.best, with_hr: r.with_hr, efforts_400: r.efforts_400, efforts_200: r.efforts_200, best_400_s: r.best_400_s, best_200_s: r.best_200_s, pair_400_s: r.pair_400_s, pair_200_s: r.pair_200_s, pair_same_session: r.pair_same_session, too_sparse: r.too_sparse, best_span_s: r.best_span_s, quartile_best: r.quartile_best, contrast_best: r.contrast_best, other_setting_sessions: r.other_setting_sessions }
 
 	# A row's reason and what sets it, worded in `units` (a pace reads per
 	# kilometre or per mile); the code and every count stay as they are.
@@ -538,7 +538,7 @@ Health :: [].{
 	# the progress row `progress` scores (Progress.lens_score), so a session's
 	# efficiency is the number `progress` shows for it, where it was
 	# recorded: "indoor" where its speed does not count (Sports.speed_counts_sql:
-	# a trainer, a treadmill, a virtual sport), "on water" for a row on the
+	# a trainer, a treadmill, a virtual sport), "water" for a row on the
 	# water (Sports.on_water_sql), "" otherwise, and its working stretches'
 	# speed a heartbeat (WorkRest), which a run's efficiency reads.
 	Steady : { day : I64, row : Progress.ProgressRow, place : Str, work : WorkBeat }
@@ -564,7 +564,7 @@ Health :: [].{
 	# and `reason` say why (ADR 0009): `too_few` from the sessions read here,
 	# or, once the window's steady sessions are counted (steady_cause), the
 	# cause they show.
-	Efficiency : { known : Bool, sport : Str, place : Str, name : Str, lens : Str, early : F64, late : F64, delta_pct : F64, early_sessions : I64, late_sessions : I64, since : Str, reason_code : Str, reason : Str }
+	Efficiency : { known : Bool, sport : Str, setting : Str, name : Str, lens : Str, early : F64, late : F64, delta_pct : F64, early_sessions : I64, late_sessions : I64, since : Str, reason_code : Str, reason : Str }
 
 	efficiency : List(Steady), I64 -> Efficiency
 	efficiency = |sessions, today| efficiency_across(sessions, today - marker_days // 2)
@@ -574,7 +574,7 @@ Health :: [].{
 	# own (the power tab's) reads them with this one rule.
 	efficiency_across : List(Steady), I64 -> Efficiency
 	efficiency_across = |sessions, mid| {
-		none = { known: Bool.False, sport: "", place: "", name: "", lens: "", early: 0.0, late: 0.0, delta_pct: 0.0, early_sessions: 0, late_sessions: 0, since: "", reason_code: "too_few", reason: "no steady session carries both heart rate and a reading of its power or speed" }
+		none = { known: Bool.False, sport: "", setting: "", name: "", lens: "", early: 0.0, late: 0.0, delta_pct: 0.0, early_sessions: 0, late_sessions: 0, since: "", reason_code: "too_few", reason: "no steady session carries both heart rate and a reading of its power or speed" }
 		keys = List.fold(sessions, [], |acc, s| if (List.contains(acc, { sport: s.row.sport, place: s.place })) acc else List.append(acc, { sport: s.row.sport, place: s.place }))
 		scored = List.map(
 			keys,
@@ -617,7 +617,7 @@ Health :: [].{
 				{
 					known,
 					sport: b.sport,
-					place: b.place,
+					setting: b.place,
 					name,
 					lens: b.lens,
 					early: e,
@@ -646,7 +646,7 @@ Health :: [].{
 	# a sport as the efficiency trend names it, with where it was recorded
 	steady_name : Str, Str -> Str
 	steady_name = |sport, place|
-		if (place == "indoor") "indoor ${Sports.plain_name(sport)}" else if (place == "on water") "${Sports.plain_name(sport)} on water" else Sports.plain_name(sport)
+		if (place == "indoor") "indoor ${Sports.plain_name(sport)}" else if (place == "water") "${Sports.plain_name(sport)} on water" else Sports.plain_name(sport)
 
 	# ── why neither marker can read ────────────────────────────────────
 	# The marker window's steady sessions by sport type, over every sport:
@@ -788,7 +788,7 @@ Health :: [].{
 	# `threshold`, the earlier half holding a session scored against a
 	# threshold, with the date of the first; and `next` names the sessions
 	# that would measure it (work_share_next).
-	WorkShare : { known : Bool, sport : Str, place : Str, name : Str, verb : Str, early_pct : F64, late_pct : F64, early_longest_s : I64, late_longest_s : I64, early_sessions : I64, late_sessions : I64, since : Str, reason_code : Str, reason : Str, next : Str }
+	WorkShare : { known : Bool, sport : Str, setting : Str, name : Str, verb : Str, early_pct : F64, late_pct : F64, early_longest_s : I64, late_longest_s : I64, early_sessions : I64, late_sessions : I64, since : Str, reason_code : Str, reason : Str, next : Str }
 
 	# What measures a work share doctor could not: a session of a sport
 	# WorkRest reads, for an athlete with none; two of the sport's sessions
@@ -810,7 +810,7 @@ Health :: [].{
 
 	work_share : List(WorkSession), I64 -> WorkShare
 	work_share = |sessions, today| {
-		none = { known: Bool.False, sport: "", place: "", name: "", verb: "", early_pct: 0.0, late_pct: 0.0, early_longest_s: 0, late_longest_s: 0, early_sessions: 0, late_sessions: 0, since: "", reason_code: "no_sessions", reason: "no session in ${marker_days.to_str()} days was read as working and resting with its share told", next: work_share_next("no_sessions", "") }
+		none = { known: Bool.False, sport: "", setting: "", name: "", verb: "", early_pct: 0.0, late_pct: 0.0, early_longest_s: 0, late_longest_s: 0, early_sessions: 0, late_sessions: 0, since: "", reason_code: "no_sessions", reason: "no session in ${marker_days.to_str()} days was read as working and resting with its share told", next: work_share_next("no_sessions", "") }
 		read = List.keep_if(sessions, |s| s.read_s > 0)
 		keys = List.fold(read, [], |acc, s| if (List.contains(acc, { sport: s.sport, place: s.place })) acc else List.append(acc, { sport: s.sport, place: s.place }))
 		mid = today - marker_days // 2
@@ -839,7 +839,7 @@ Health :: [].{
 				{
 					known: Str.is_empty(why.code),
 					sport: k.sport,
-					place: k.place,
+					setting: k.place,
 					name,
 					verb: WorkRest.verb(k.sport),
 					early_pct: e,
@@ -1675,7 +1675,7 @@ expect {
 
 # ── the reasons, one per count shape ───────────────────────────────────
 w0 : Health.Window
-w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, exported: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0, pair_400_s: 0.0, pair_200_s: 0.0, pair_same_session: Bool.False, too_sparse: 0, best_span_s: 1200, quartile_best: 0.0, contrast_best: 0.0, other_place: 0 }
+w0 = { sessions: 6, signal_sessions: 6, long_signal: 6, awaiting: 0, exported: 0, bests: 6, judged: 6, hard: 0, max_z4_s: 10, best: 97.0, with_hr: 0, efforts_400: 0, efforts_200: 0, best_400_s: 0.0, best_200_s: 0.0, pair_400_s: 0.0, pair_200_s: 0.0, pair_same_session: Bool.False, too_sparse: 0, best_span_s: 1200, quartile_best: 0.0, contrast_best: 0.0, other_setting_sessions: 0 }
 
 expect Health.absence("power", { ..w0, sessions: 0 }) == NoSessions
 expect Health.absence("power", { ..w0, signal_sessions: 0, bests: 0 }) == NoPower
@@ -1710,7 +1710,7 @@ expect {
 # alike; a window empty at both is still empty. A treadmill window with
 # runs and no distance names what records one on a treadmill.
 expect {
-	w = { ..w0, sessions: 0, other_place: 4 }
+	w = { ..w0, sessions: 0, other_setting_sessions: 4 }
 	out = { signal: "pace", sport: "Run", name: "running", expired: "", setting: "outdoor" }
 	tread = { ..out, name: "treadmill running", setting: "treadmill" }
 	Health.absence("pace", w) == OtherPlace
@@ -1725,11 +1725,11 @@ expect {
 # a row is named for its setting: the default reads as the sport, the
 # other with its setting first
 expect {
-	r = |sport, setting| (Health.row(Metric, { sport, setting, signal: "pace", value: 0.0, test: { value: 0.0, kind: "", date: "" }, expired: { kind: "", date: "" } }, { ..w0, sessions: 0, other_place: 3 })).name
+	r = |sport, setting| (Health.row(Metric, { sport, setting, signal: "pace", value: 0.0, test: { value: 0.0, kind: "", date: "" }, expired: { kind: "", date: "" } }, { ..w0, sessions: 0, other_setting_sessions: 3 })).name
 	r("Run", "treadmill") == "treadmill running" and r("Run", "outdoor") == "running" and r("Swim", "open water") == "open water swimming" and r("Ride", "") == "cycling" and r("RowingOnWater", "") == "rowing on water"
 }
 
-expect Health.reason_codes == ["no_sessions", "other_place", "export_only", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "too_sparse", "one_best", "none_hard", "no_hr_to_judge", "no_hard_pace", "not_derived", "no_hard_400", "no_200", "one_pace", "not_all_out", "past_record"]
+expect Health.reason_codes == ["no_sessions", "other_setting", "export_only", "awaiting_streams", "no_power", "no_pace", "no_best", "pace_unreadable", "too_sparse", "one_best", "none_hard", "no_hr_to_judge", "no_hard_pace", "not_derived", "no_hard_400", "no_200", "one_pace", "not_all_out", "past_record"]
 
 # Sessions an export loaded, with no Strava account to fetch their streams,
 # are said to lack them for good: no row waits on Strava or points at
@@ -1913,7 +1913,7 @@ expect {
 }
 
 expect {
-	e = { known: Bool.True, sport: "Ride", place: "", name: "cycling", lens: "power", early: 1.0, late: 1.06, delta_pct: 6.2, early_sessions: 3, late_sessions: 3, since: "2026-09-14", reason_code: "", reason: "" }
+	e = { known: Bool.True, sport: "Ride", setting: "", name: "cycling", lens: "power", early: 1.0, late: 1.06, delta_pct: 6.2, early_sessions: 3, late_sessions: 3, since: "2026-09-14", reason_code: "", reason: "" }
 	Health.efficiency_line(e) == "+6% power per heartbeat on steady cycling since September"
 		and Health.trend_word({ ..e, delta_pct: -2.5 }) == "falling"
 		and !(Metrics.has_coaching_language(Health.efficiency_line(e)))
@@ -2220,7 +2220,7 @@ expect {
 		Health.row(Metric, { sport: "Run", setting: "", signal: "pace", value: 0.0, test: t0, expired: no }, { ..w0, bests: 0, judged: 0 }),
 	]
 	a = Health.thresholds_area(Metric, rows, [], [])
-	e = { known: Bool.True, sport: "VirtualRide", place: "", name: "cycling", lens: "power", early: 1.0, late: 1.06, delta_pct: 6.0, early_sessions: 3, late_sessions: 3, since: "2026-09-14", reason_code: "", reason: "" }
+	e = { known: Bool.True, sport: "VirtualRide", setting: "", name: "cycling", lens: "power", early: 1.0, late: 1.06, delta_pct: 6.0, early_sessions: 3, late_sessions: 3, since: "2026-09-14", reason_code: "", reason: "" }
 	areas = [Health.data_area(counts0), Health.scoring_area(counts0), Health.sync_area(counts0), a]
 	a.summary == "1 of 3 set; none yet for cycling, running"
 		and a.state == "check"
@@ -2277,8 +2277,8 @@ expect {
 	today = 20000
 	at = |day, np, place| { ..steady(day, "Ride", np), place }
 	e = Health.efficiency([at(today - 80, 150.0, ""), at(today - 75, 150.0, ""), at(today - 70, 150.0, ""), at(today - 20, 120.0, "indoor"), at(today - 10, 120.0, "indoor"), at(today - 60, 150.0, "")], today)
-	!e.known and e.place == "" and e.early_sessions == 4
-		and Health.steady_name("Ride", "indoor") == "indoor cycling" and Health.steady_name("Rowing", "on water") == "rowing on water"
+	!e.known and e.setting == "" and e.early_sessions == 4
+		and Health.steady_name("Ride", "indoor") == "indoor cycling" and Health.steady_name("Rowing", "water") == "rowing on water"
 }
 
 # sessions a sync still owes their streams are named as waiting, ahead of

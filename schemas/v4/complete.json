@@ -20,11 +20,11 @@
     },
     "replaced_activity": {
       "type": "integer",
-      "description": "The activity whose completion of this session was REPLACED by this call, or 0 if none was. `complete` on a session that is already `done` overwrites the link — it is the documented repair for a mis-linked completion, and `skip`'s own refusal message names it as such — but until #258 the payload was indistinguishable from a first-time completion, so a typo'd session id rewrote real history and reported plain success. Always present rather than optional: a consumer deciding whether history was rewritten must not have to tell an absent key from a zero. 0 is a safe sentinel for the same reason `ftp_used > 0` is the house discriminator (AGENTS.md) — this names an activity id, and no activity has id 0."
+      "description": "The activity whose completion of this session this call replaced, or 0 if none was. `complete` on a session already `done` overwrites the link, the repair for a mis-linked completion that `skip`'s refusal names, and this field is what tells that overwrite from a first completion. Always present rather than optional, so a consumer deciding whether history was rewritten never tells an absent key from a zero; 0 is a safe sentinel because no activity has id 0."
     },
     "dropped_substitute": {
       "type": "integer",
-      "description": "The activity that was standing in for this session as a substitute and no longer is, or 0 if none was. `complete` NULLs `substitute_activity_id` on every form, so completing a session that had been `skipped` with a substitute destroys the only record that the athlete did that activity in its place. Reports 0 rather than being omitted, unlike `skip`'s `released_substitute` — which is why it does NOT reuse that name: the two would share a key and disagree about what absence means, so a consumer using `has()` (correct on `skip`) would read a release on every completion. Silent when the substitute IS the completing activity: that is a promotion, not a loss, and the caller still holds the link."
+      "description": "The activity that was standing in for this session as a substitute and no longer is, or 0 if none was. `complete` clears `substitute_activity_id` on every form, so completing a session that had been `skipped` with a substitute drops the only record that the athlete did that activity in its place. Reported as 0 rather than omitted, unlike `skip`'s `released_substitute`, whose absence means no release, which is why the two names differ. Silent when the substitute is the completing activity: that is a promotion, not a loss."
     },
     "released_substitute_of": {
       "type": "integer",
@@ -117,7 +117,7 @@
       "type": "boolean",
       "description": "True when the linked activity carries the target's own signal to compare: detected power work for power, an HR stream for hr, a zone split for zone, pace reps or a distance for pace. The kind's execution fields are meaningful only when this is true; otherwise they ride at 0 or empty (ADR 0009)."
     },
-    "exec_reason": {
+    "exec_reason_code": {
       "type": "string",
       "enum": [
         "",
