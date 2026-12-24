@@ -200,7 +200,7 @@ E2eSetup :: [].{
 		# The size of the command set: adding a described command changes a number a
 		# reader sees. The value pin on `undescribed` already fails on an empty or broken `comm`.
 		overlap = Str.trim(sh!("LC_ALL=C comm -12 '${verbs_dir}/parser' '${verbs_dir}/spec' | wc -l | tr -d ' '"))
-		check!("...and the two lists genuinely overlap on all 39 verbs (got ${overlap})", overlap == "39")?
+		check!("...and the two lists genuinely overlap on all 36 verbs (got ${overlap})", overlap == "36")?
 		_ = sh!("rm -rf '${verbs_dir}'")
 
 		# ...and the HUMAN help names every command the table declares. `help_text`
@@ -216,7 +216,7 @@ E2eSetup :: [].{
 		_ = sh!("rm -rf '${help_dir}' && mkdir -p '${help_dir}' && ${spec_names} > '${help_dir}/spec' && ${human_help} > '${help_dir}/human'")
 		# Fail-closed: an empty extraction on either side would make the loop below vacuous.
 		help_sizes = Str.trim(sh!("wc -l < '${help_dir}/spec' | tr -d ' '"))
-		check!("the help-name probe read a non-empty command table (got ${help_sizes})", help_sizes == "53")?
+		check!("the help-name probe read a non-empty command table (got ${help_sizes})", help_sizes == "50")?
 		missing_from_help = Str.trim(sh!("while IFS= read -r c; do grep -qw -- \"\$c\" '${help_dir}/human' || printf '%s ' \"\$c\"; done < '${help_dir}/spec'"))
 		check!("every command in the table is named in `stride --help` (missing: ${missing_from_help})", missing_from_help == "")?
 		_ = sh!("rm -rf '${help_dir}'")

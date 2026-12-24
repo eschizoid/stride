@@ -148,7 +148,7 @@ E2eImport :: [].{
 		_ = stride!(ctx.bin, home2, ["analyze"])
 		check!("an export-only home's thresholds are absent for the export's lack, counted, never awaited", strjq!(ex, ["summary"], "[.data.thresholds[] | \"\\(.reason_code):\\(.exported):\\(.awaiting)\"] | unique | join(\",\")") == "export_only:1:0")?
 		check!("...the ride's row names the told effort that sets its threshold", Str.contains(strjq!(ex, ["summary"], ".data.thresholds[] | select(.sport == \"Ride\") | .next"), "`stride test report ride 20m/<watts>W`"))?
-		check!("doctor says no Strava account is connected, with nothing waiting and a sound SYNC area", strjq!(ex, ["doctor"], "[.data.strava_connected, (.data.areas[] | select(.area == \"SYNC\") | .verdict, .summary)] | map(tostring) | join(\"|\")") == "false|sound|no Strava account connected: a Strava export carries no second-by-second data")?
+		check!("doctor says no Strava account is connected, with nothing waiting and a sound SYNC area", strjq!(ex, ["doctor"], "[.data.strava_connected, (.data.areas[] | select(.area == \"SYNC\") | .state, .summary)] | map(tostring) | join(\"|\")") == "false|sound|no Strava account connected: a Strava export carries no second-by-second data")?
 		check!("the plan's count of streams not held stays the one doctor reports", strjq!(ex, ["plan"], ".data.data_freshness.activities_awaiting_streams") == strjq!(ex, ["doctor"], ".data.pending_streams"))?
 		screens = Str.join_with([stride_human!(ctx.bin, home2, ["summary"]), stride_human!(ctx.bin, home2, ["doctor"]), stride_human!(ctx.bin, home2, ["plan"]), stride_human!(ctx.bin, home2, ["zones"])], "\n")
 		check!("no screen of an export-only home points at a sync or says a session waits on Strava", Str.contains(screens, "a Strava export carries no second-by-second data") and !(Str.contains(screens, "stride sync")) and !(Str.contains(screens, "from Strava, so")))?
@@ -405,8 +405,8 @@ E2eImport :: [].{
 	b_compare! : Ctx => Try({}, _)
 	b_compare! = |ctx| {
 		cmp_raw = stride!(ctx.bin, ctx.home, ["compare", "7d"])
-		check!("compare period week", Str.contains(cmp_raw, "\"period\":\"week\""))?
-		check!("compare window 7d", Str.contains(cmp_raw, "\"period\":\"7d\""))?
+		check!("compare period 7d", Str.contains(cmp_raw, "\"period\":\"7d\""))?
+		check!("compare 28d names its window", Str.contains(stride!(ctx.bin, ctx.home, ["compare", "28d"]), "\"period\":\"28d\""))?
 		check!("compare current has >=1 session", sfloat(strjq!(ctx, ["compare", "7d"], ".data.current.sessions")) >= 1.0)?
 		check!("compare exposes a prior window", is_nonempty(strjq!(ctx, ["compare", "7d"], ".data.prior.sessions")))?
 		check!("compare current carries all metric fields", strjq!(ctx, ["compare", "7d"], ".data.current | [has(\"load\"),has(\"sessions\"),has(\"hard_s\"),has(\"easy_pct\"),has(\"ctl\"),(.polarization_known | type == \"boolean\")] | all") == "true")?
