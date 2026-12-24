@@ -61,7 +61,7 @@ GateMap :: [].{
 	# the names the street map gives the made-up places: a town at home and a
 	# city on the trip
 	trip_names : List(MapPlaces.Named)
-	trip_names = List.map2(trip_fixture.places, [{ kind: 1, rank: 2, text: "Homeville" }, { kind: 0, rank: 1, text: "Tripton" }], |p, n| { cell: p.cell, kind: n.kind, rank: n.rank, text: n.text })
+	trip_names = List.map2(trip_fixture.places, [{ kind: 1, rank: 2, text: "Homeville" }, { kind: 0, rank: 1, text: "Tripton" }], |p, n| MapPlaces.named(p.cell, n.kind, n.rank, n.text, Near(0.1)))
 
 	# the model on the made-up home and trip, its places named or not, open
 	# on the place given

@@ -587,19 +587,31 @@ place in a choice row of its own (`MapPlaces`, `Map.place_row`). The places are 
 again to the routes no cluster holds yet (`Geo.places`), so the first place is the cluster the map opens on and the map
 opens exactly where it did before. The first place stands first; the others follow the newest first. Each reads its
 name, the routes that start there and the day the newest started, `Lakeside 4, Dec 14`, the year added for a day before
-the newest route's year. A place is named by the largest town the street-map tiles the window holds carry near its
-routes (`MapPlaces.near_m`), a city before a town and a town before a village; the names are found when a tile lands or
-the routes are read, never per frame, and never by fetching a tile; a name, once found, is only replaced by a larger
-one, and is kept while the routes keep their origin. Until a tile names it, a place is named by the two sport families
-it holds the most routes of (`Ride/Run`), never by its coordinates. A click on a place, or `N`, which steps to the next
-and from the last back to the first, opens the map on that place, framed as the first place is, and closes a card; `0`
-returns to the first. Heat and play follow the same camera. Where the row cannot hold every whole label, every place
-reads its name alone; where it cannot hold those, it shows the first places by name, the open one among them, and counts
-the rest (`+2 more`), or where not even one fits, `3 places`. The row stands on the chip row, above the map, so it
-covers no route. An athlete whose routes gather in one place sees no row and no `N` in the footer. The focus row names
-the open place (`place`) and every place (`places`, one to a line), as the row writes them, while a map mode shows two
-places or more, and a directive's `place` opens a place by its index there, and its `map_id` opens the map on that
-session's route with its card up; either switches to the routes when the directive names no view.
+the newest route's year. Until a tile names it, a place is named by the two sport families it holds the most routes of
+(`Ride/Run`), never by its coordinates. A click on a place, or `N`, which steps to the next and from the last back to
+the first, opens the map on that place, framed as the first place is, and closes a card; `0` returns to the first. Heat
+and play follow the same camera. Where the row cannot hold every whole label, every place reads its name alone; where it
+cannot hold those, it shows the first places by name, the open one among them, and counts the rest (`+2 more`), or where
+not even one fits, `3 places`. The row stands on the chip row, above the map, so it covers no route. An athlete whose
+routes gather in one place sees no row and no `N` in the footer. The focus row names the open place (`place`) and every
+place (`places`, one to a line), as the row writes them, while a map mode shows two places or more, and a directive's
+`place` opens a place by its index there, and its `map_id` opens the map on that session's route with its card up;
+either switches to the routes when the directive names no view.
+
+A place is named after the town its routes start in, from the city, town and village points of the street-map tiles the
+window holds (`MapPlaces.near_m` and the rule beside it). Each town reaches a distance from its point: a city 12 km and
+3 km more for each rank it stands above OpenMapTiles' eighth, so the largest cities reach across their suburbs; a town 6
+km; a village 3 km, all in projected metres, which run longer than the ground by the secant of the latitude. Of the
+cities and towns that reach the place's first start, the one the start lies deepest in, by its distance over the reach,
+names the place, so a ride from Boulder reads Boulder though Denver is larger and near. A village names it only when no
+city or town reaches the start, so a run in a big city's park takes the city's name, not that of a district the map
+carries as a village; suburbs and neighbourhoods never name a place. Where no town reaches the start, as on a trip into
+the hills, the largest town within 25 km of the place's routes names it, a city before a town and a town before a
+village. The names are found when a tile lands or the routes are read, never per frame, and never by fetching a tile. A
+name, once shown, changes at most once, and only to a better one, as when a coarse tile names a place after the largest
+town near it and a closer tile then carries the town the routes start in; it is kept while the routes keep their origin.
+`src/viz/GatePlaces.roc` holds the rule to towns decoded from real tiles, around Boulder, Annecy, Chamonix, Riva del
+Garda, Chicago and Mexico City.
 
 A click on a route opens a card for its session over the map, beside where the click landed: the session's name, its
 sport type and day, its distance and moving time in the athlete's units, and its effort as the sport reads it: the pace

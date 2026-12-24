@@ -166,7 +166,7 @@ expect StateMap.load_on_reload(Loading) == { load: Loading, stale: Bool.True } a
 # the places' names and what it read, and repaints: the picture's camera
 # and mode come from the fresh state
 expect {
-	kept = { ..StateMap.initial, load: Loaded, moved: Bool.True, cam: { cx: 1.0, cy: 2.0, mpp: 3.0 }, place: 1, names: [{ cell: 4, kind: 1, rank: 0, text: "Tripton" }], paint: Bool.True, painted: { cx: 1.0, cy: 2.0, mpp: 3.0 }, painted_view: 11, drag: Held({ x: 1.0, y: 1.0, ox: 0.0, oy: 0.0, far: Bool.True }) }
+	kept = { ..StateMap.initial, load: Loaded, moved: Bool.True, cam: { cx: 1.0, cy: 2.0, mpp: 3.0 }, place: 1, names: [MapPlaces.named(4, 1, 0, "Tripton", Wide)], paint: Bool.True, painted: { cx: 1.0, cy: 2.0, mpp: 3.0 }, painted_view: 11, drag: Held({ x: 1.0, y: 1.0, ox: 0.0, oy: 0.0, far: Bool.True }) }
 	r = StateMap.on_reload(kept, StateMap.initial)
 	r.moved and r.cam == kept.cam and r.place == 1 and r.names == kept.names and r.load == Unloaded and !(r.stale) and !(r.paint) and r.painted == StateMap.unpainted and r.painted_view == 0 and r.drag == Idle
 }

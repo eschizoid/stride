@@ -14,6 +14,7 @@ import GateEmpty
 import GateKit
 import GateLifts
 import GateMap
+import GatePlaces
 import GateTrace
 import GateWeeks
 import Heat
