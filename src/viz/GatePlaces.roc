@@ -9,6 +9,7 @@ import Labels
 import Map
 import MapList
 import MapPlaces
+import PlaceMap
 import Scene
 import Segmented
 import StateMap
@@ -657,7 +658,10 @@ expect GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.builtin_measure),
 # edge at every size: the open place has a tab, or the lone button names
 # it; the footer offers the slash. The open list hangs under the chip row,
 # inside the content's width and above the map card's bottom less 12, its
-# rows inside it, and its footer names the keys it answers.
+# rows inside it. Narrower than Full the list stands alone and its footer
+# names the keys it answers; on a Full view the list's column and the map
+# lie inside one panel card, no label covers a dot, and the footer adds
+# the click into a group and Escape's step out of it.
 expect List.all(
 	GatePlaces.twenty_models,
 	|e| {
@@ -677,8 +681,18 @@ expect List.all(
 			match Map.list_view(m, GateKit.measure) {
 				Ok(v) => {
 					c = v.lay.card
-					c.y == Theme.chip_bottom + 8.0 and c.x >= Theme.edge_l - 0.01 and c.x + c.w <= right + 0.01 and c.y + c.h <= r.y + r.h - 12.0 + 0.01
-						and List.all(v.rows, |rw| Labels.inside(rw.box, c)) and Map.hint_line(m) == Map.list_hint
+					hung = c.y == Theme.chip_bottom + 8.0 and c.x >= Theme.edge_l - 0.01 and c.x + c.w <= right + 0.01 and c.y + c.h <= r.y + r.h - 12.0 + 0.01
+						and List.all(v.rows, |rw| Labels.inside(rw.box, c))
+					match Map.picker_panel(m) {
+						Ok(p) => {
+							lk = Map.picker_look(m, GateKit.measure, p, v)
+							dots = List.map(lk.groups, |g| { x: g.x - g.r, y: g.y - g.r, w: 2.0 * g.r, h: 2.0 * g.r })
+							hung and Theme.width(m.win.w) == Full and Labels.inside(c, p.box) and Labels.inside(p.map, p.box) and p.box.y + p.box.h <= r.y + r.h - 12.0 + 0.01
+								and List.all(lk.labels, |l| List.all(dots, |d| !(PlaceMap.meets(l.box, d))))
+								and Map.hint_line(m) == Map.picker_hint and Str.contains(Map.picker_hint, "click a group to zoom in") and Str.contains(Map.picker_hint, "ESC zoom out, then close")
+						}
+						Err(_) => hung and Theme.width(m.win.w) != Full and Map.hint_line(m) == Map.list_hint
+					}
 				}
 				Err(_) => !(m.map.list.open) and (Map.more_of(m).is_err() or Str.contains(Map.hint_line(m), "/ find place"))
 			}

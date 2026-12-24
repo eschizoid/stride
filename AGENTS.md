@@ -193,7 +193,7 @@ Each folder below says what lives there, then what a new module in it needs.
   `Platform`, …). A new module needs a line in `tools/engine-tests.sh`; no layer row.
 - `src/net/`: the HTTP package both apps import: seam check, send path, status, header and body helpers. A new module
   needs a line in `tools/engine-tests.sh`; its header may declare only `http` and `core`.
-- `src/map/`: the street map's package, which only the window imports: vector tiles (`Pbf`, `Mvt`, `Earcut`), Web
+- `src/map/`: the street map's package, which only the window imports: vector tiles (`Pbf`, `Mvt`, `Bands`), Web
   Mercator geometry (`Geo`) and the tile pyramid (`Tiles`), all pure. A new module needs an entry in `Gate.sources`; its
   header declares only the window's platform, the roc-ray release `src/viz/main.roc` names, and only the map view,
   `main`, `Ui`, `Db` and `Gate` import it (`tools/layer-check.sh`); its expects run in `just viz-test`.

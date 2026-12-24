@@ -55,7 +55,7 @@ import "DbTiles.roc" as db_tiles_src : Str
 import "DbTrace.roc" as db_trace_src : Str
 import "DbWeeks.roc" as db_weeks_src : Str
 import "DisplayScale.roc" as display_scale_src : Str
-import "../map/Earcut.roc" as earcut_src : Str
+import "../map/Bands.roc" as bands_src : Str
 import "../map/Geo.roc" as geo_src : Str
 import "Heat.roc" as heat_src : Str
 import "Health.roc" as health_src : Str
@@ -64,11 +64,13 @@ import "Labels.roc" as labels_src : Str
 import "Map.roc" as map_src : Str
 import "Marks.roc" as marks_src : Str
 import "MapList.roc" as map_list_src : Str
+import "MapPicker.roc" as map_picker_src : Str
 import "MapNames.roc" as map_names_src : Str
 import "MapPlaces.roc" as map_places_src : Str
 import "Motion.roc" as motion_src : Str
 import "../map/Mvt.roc" as mvt_src : Str
 import "Notch.roc" as notch_src : Str
+import "PlaceMap.roc" as place_map_src : Str
 import "Pane.roc" as pane_src : Str
 import "../map/Pbf.roc" as pbf_src : Str
 import "Plan.roc" as plan_src : Str
@@ -176,7 +178,7 @@ Gate :: [].{
 		{ name: "DbTrace", src: db_trace_src },
 		{ name: "DbWeeks", src: db_weeks_src },
 		{ name: "DisplayScale", src: display_scale_src },
-		{ name: "Earcut", src: earcut_src },
+		{ name: "Bands", src: bands_src },
 		{ name: "Geo", src: geo_src },
 		{ name: "Glyphs", src: glyphs_src },
 		{ name: "Heat", src: heat_src },
@@ -186,11 +188,13 @@ Gate :: [].{
 		{ name: "Map", src: map_src },
 		{ name: "Marks", src: marks_src },
 		{ name: "MapList", src: map_list_src },
+		{ name: "MapPicker", src: map_picker_src },
 		{ name: "MapNames", src: map_names_src },
 		{ name: "MapPlaces", src: map_places_src },
 		{ name: "Motion", src: motion_src },
 		{ name: "Mvt", src: mvt_src },
 		{ name: "Notch", src: notch_src },
+		{ name: "PlaceMap", src: place_map_src },
 		{ name: "Pane", src: pane_src },
 		{ name: "Pbf", src: pbf_src },
 		{ name: "Plan", src: plan_src },
@@ -307,7 +311,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 92
+expect List.len(Gate.sources) == 94
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the

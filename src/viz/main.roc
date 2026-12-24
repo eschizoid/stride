@@ -1218,7 +1218,7 @@ update! = |model0, program_input, io| {
 		# it, it reads the raw keys while the views hold the keyboard, and it
 		# opens the place picked from it (UpdateList.list_step); opening it asks
 		# for the naming of every place still named by its sports
-		listing = UpdateList.list_step({ model: { ..model, win }, d, keys: if (coach_has_keys) dk else d0, m0, moved_pointer: m0.x != model.mouse_x or m0.y != model.mouse_y, measure: Scene.measure_of(model), wheel_by })
+		listing = UpdateList.list_step({ model: { ..model, win, tick }, d, keys: if (coach_has_keys) dk else d0, m0, moved_pointer: m0.x != model.mouse_x or m0.y != model.mouse_y, measure: Scene.measure_of(model), wheel_by })
 		naming2 = if (listing.opened) UpdateList.naming_asked(model) else model.map.naming
 		# the map's places: a directive's place or session, the list, a click
 		# on a place's segment or N opens another place (UpdateMap.place_pick),
@@ -1472,7 +1472,7 @@ update! = |model0, program_input, io| {
 				Ok(_) => Bool.True
 				Err(_) => Bool.False
 			}
-		_ = Mouse.set_cursor!(if (on_div or dragging) ResizeEastWest else if (over_chip or over_row or over_nav) PointingHand else Default)
+		_ = Mouse.set_cursor!(if (on_div or dragging) ResizeEastWest else if (over_chip or over_row or over_nav or UpdateList.over_dot({ ..model, win, tick, map: { ..model.map, list: list2 } }, Scene.measure_of(model), m)) PointingHand else Default)
 		{ spine_idx } = UpdateLists.career_step({ model, d, view, m })
 		# a view switch stamps this tick, and render fades the new view in
 		# from it; a click on the career view settles its sweep at once, since
@@ -1704,7 +1704,7 @@ update! = |model0, program_input, io| {
 		# full rate while anything on screen still moves: the splash, a
 		# loading note, a view's arrival, a capture, a recording, playback
 		# running, or a street-map tile on its way
-		busy = (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace.loading or ghost_loading2 or rec_active or Captures.capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < Frame.view_anim_ticks)
+		busy = UpdateList.moving({ ..model, map: { ..model.map, list: list2 } }, tick) or (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace.loading or ghost_loading2 or rec_active or Captures.capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < Frame.view_anim_ticks)
 		# the athlete at work: any key, click, wheel notch or pointer move,
 		# a resize, a directive from the coach, or a new screen on the coach
 		# terminal

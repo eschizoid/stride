@@ -1077,6 +1077,40 @@ Marks :: [].{
 		if (r <= 0.0) [] else [Tris({ points: fan(ring), color })]
 	}
 
+	# a circle's outline `w` wide, centred on the radius `r`: the band
+	# between two discs' polygons, as triangles
+	circle_band : Pt, F32, F32, Color.Rgba -> List(Shape)
+	circle_band = |c, r, w, color| {
+		n = disc_sides(r + w / 2.0)
+		at = |rad, i| {
+			a = 2.0 * pi * U64.to_f32(i % n) / U64.to_f32(n)
+			{ x: c.x + rad * F32.cos(a), y: c.y + rad * F32.sin(a) }
+		}
+		outer = r + w / 2.0
+		inner = F32.max(0.0, r - w / 2.0)
+		pts = List.join(List.map(upto(n), |i| List.concat(tri(at(outer, i), at(outer, i + 1), at(inner, i + 1)), tri(at(outer, i), at(inner, i + 1), at(inner, i)))))
+		if (r <= 0.0 or w <= 0.0) [] else [Tris({ points: pts, color })]
+	}
+
+	# a colour, and shapes, at a share `a` of their opacity, as a panel
+	# fades away
+	faded : Color.Rgba, F32 -> Color.Rgba
+	faded = |col, a| if (a >= 1.0) col else Color.with_alpha(col, opacity(U8.to_f32(col.a) * a))
+
+	fade : List(Shape), F32 -> List(Shape)
+	fade = |shapes, a|
+		if a >= 1.0 {
+			shapes
+		} else {
+			List.map(
+				shapes,
+				|s|
+					match s {
+						Tris(t) => Tris({ ..t, color: faded(t.color, a) })
+					},
+			)
+		}
+
 	# the sides of a disc's polygon: four a pixel of radius, from 12 to 48
 	disc_sides : F32 -> U64
 	disc_sides = |r| U64.max(12, U64.min(48, (F32.round_to_u64_try(r * 4.0)) ?? 12))
@@ -1988,4 +2022,21 @@ expect {
 			},
 		)
 		and List.map(thin, Marks.bounds) == [{ x: 10.0, y: 30.0, w: 1.5, h: Theme.hair_w }]
+}
+
+# A circle band is the band between two circles, every triangle wound the way the
+# window fills: its area is its circumference times its width, to the
+# polygon's error, and it reaches half its width past its radius.
+expect {
+	shapes = Marks.circle_band({ x: 50.0, y: 50.0 }, 10.0, 2.0, Theme.ink)
+	area = List.fold(shapes, 0.0, |s, x| s + Marks.area_of(x))
+	want = 2.0 * 3.14159 * 10.0 * 2.0
+	banded = match shapes {
+		[one] => {
+			b = Marks.bounds(one)
+			(area - want).abs() < 0.02 * want and (b.x - 39.0).abs() < 0.01 and (b.w - 22.0).abs() < 0.01 and Marks.wound(one)
+		}
+		_ => Bool.False
+	}
+	banded and Marks.circle_band({ x: 0.0, y: 0.0 }, 10.0, 0.0, Theme.ink) == []
 }

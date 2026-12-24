@@ -1,4 +1,4 @@
-import Earcut
+import Bands
 import Geo
 import Pbf
 
@@ -151,7 +151,7 @@ Mvt :: [].{
 	# The geometry's parts in tile units: a MoveTo starts a part and each
 	# LineTo point extends it. For a line a part is one run; for a polygon
 	# it is one ring, which ClosePath ends without repeating its first point.
-	parts : List(U64) -> List(List(Earcut.P))
+	parts : List(U64) -> List(List(Bands.P))
 	parts = |cmds| {
 		n = List.len(cmds)
 		var $i = 0
@@ -187,13 +187,13 @@ Mvt :: [].{
 	# A polygon's rings grouped: a ring of positive area (clockwise with y
 	# down) starts a polygon, and each negative ring after it is one of its
 	# holes. A ring of no area adds nothing.
-	polygons : List(List(Earcut.P)) -> List({ outline : List(Earcut.P), holes : List(List(Earcut.P)) })
+	polygons : List(List(Bands.P)) -> List({ outline : List(Bands.P), holes : List(List(Bands.P)) })
 	polygons = |rings| {
 		folded = List.fold(
 			rings,
 			{ done: [], cur: Err(NoOutline) },
 			|acc, r| {
-				a = Earcut.area2(r)
+				a = Bands.area2(r)
 				if a > 0 {
 					{
 						done: match acc.cur {
@@ -451,7 +451,7 @@ Mvt :: [].{
 	drawn_layers : List(Str)
 	drawn_layers = ["water", "waterway", "park", "landcover", "landuse", "transportation", "place", "transportation_name"]
 
-	to_pt : Earcut.P, F32 -> Geo.Pt
+	to_pt : Bands.P, F32 -> Geo.Pt
 	to_pt = |p, s| { x: I64.to_f32(p.x) * s, y: I64.to_f32(p.y) * s }
 
 	# The tile as the window draws it. A layer the window does not draw is
@@ -500,7 +500,7 @@ Mvt :: [].{
 					match fill_of(l.name, tag(l, ft, "class"), tag(l, ft, "subclass")) {
 						Ok(k) => {
 							for p in polygons(parts(ft.geometry)) {
-								pts = List.map(Earcut.triangulate(p.outline, p.holes), |q| to_pt(q, s))
+								pts = List.map(Bands.fill(List.prepend(p.holes, p.outline)), |q| { x: q.x * s, y: q.y * s })
 								if k == water_fill {
 									$water = List.concat($water, pts)
 								} else {

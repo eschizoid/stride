@@ -3,12 +3,16 @@ import GateKit
 import GatePlaces
 import Map
 import MapList
+import MapPicker
 import MapPlaces
 import Marks
+import Notch
+import PlaceMap
 import Scene
 import Scroll
 import StateMap
 import Ui
+import UpdateMap
 import UpdateSettings
 
 UpdateList :: [].{
@@ -61,7 +65,8 @@ UpdateList :: [].{
 	page_rows : Ui.Model -> U64
 	page_rows = |model| {
 		r = Map.rect(model.win)
-		room = MapList.rows_room(r.y + r.h - 12.0 - MapList.top_y)
+		h = r.y + r.h - 12.0 - MapList.top_y
+		room = if (MapPicker.shows(model)) MapList.rows_fit(h, List.len(model.map.data.places)) else MapList.rows_room(h)
 		if (room > 1) room - 1 else 1
 	}
 
@@ -95,9 +100,10 @@ UpdateList :: [].{
 	# What the list does this frame: its state after, the place it opens
 	# (-1 for none), and whether it opened this frame. `keys` is the input
 	# the list reads its typing from, the raw input while the views have the
-	# keyboard and nothing while the coach has it; `d` carries the pointer,
-	# and `wheel_by` the rows the frame's wheel moves the list under it by
-	# (UpdateLists.wheel_rows).
+	# keyboard and nothing while the coach has it; `d` carries the pointer
+	# and the wheel, `wheel_by` the rows the frame's wheel moves the list
+	# under it by (UpdateLists.wheel_rows), and the model's tick is this
+	# frame's.
 	ListStep : { list : StateMap.PlaceList, open_place : I64, opened : Bool }
 
 	list_step : { model : Ui.Model, d : Devices.Snapshot, keys : Devices.Snapshot, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, wheel_by : I64 } -> ListStep
@@ -113,83 +119,228 @@ UpdateList :: [].{
 				es = MapList.entries_of(model)
 				found = MapList.matches("", es)
 				hi = model.map.place
-				{ list: { open: Bool.True, query: "", hi, top: kept_top(found, hi, 0, page_rows(model) + 1), moved: Bool.False }, open_place: -1, opened: Bool.True }
+				opened = { ..StateMap.list_closed, open: Bool.True, hi, top: kept_top(found, hi, 0, page_rows(model) + 1) }
+				{ list: { ..opened, picker: fitted({ ..model, map: { ..model.map, list: opened } }, opened.picker) }, open_place: -1, opened: Bool.True }
 			} else {
 				closed
 			}
 		} else {
-			es = MapList.entries_of(model)
-			room = page_rows(model) + 1
-			typed = List.fold(
-				list_events(keys),
-				{ st, done: Open },
-				|acc, e| {
-					s = acc.st
-					if acc.done != Open {
-						acc
-					} else {
-						match e {
-							Text(t) => {
-								q = Str.concat(s.query, MapList.ascii_of(t))
-								f = MapList.matches(q, es)
-								{ ..acc, st: { ..s, query: q, hi: (List.first(f)).map_ok(|m| m.place) ?? s.hi, top: 0, moved: Bool.True } }
-							}
-							KeyPressed(KeyBackspace) => {
-								q = UpdateSettings.backspaced(s.query)
-								f = MapList.matches(q, es)
-								{ ..acc, st: { ..s, query: q, hi: if (q == "") model.map.place else (List.first(f)).map_ok(|m| m.place) ?? s.hi, top: 0, moved: q != "" } }
-							}
-							KeyPressed(KeyDown) => { ..acc, st: { ..s, hi: moved_hi(MapList.matches(s.query, es), s.hi, 1), moved: Bool.True } }
-							KeyPressed(KeyUp) => { ..acc, st: { ..s, hi: moved_hi(MapList.matches(s.query, es), s.hi, -1), moved: Bool.True } }
-							KeyPressed(KeyPageDown) => { ..acc, st: { ..s, hi: moved_hi(MapList.matches(s.query, es), s.hi, U64.to_i64_wrap(page_rows(model))), moved: Bool.True } }
-							KeyPressed(KeyPageUp) => { ..acc, st: { ..s, hi: moved_hi(MapList.matches(s.query, es), s.hi, 0 - U64.to_i64_wrap(page_rows(model))), moved: Bool.True } }
-							KeyPressed(KeyEnter) => { ..acc, done: Commit }
-							KeyPressed(KeyKpEnter) => { ..acc, done: Commit }
-							KeyPressed(KeyEscape) => { ..acc, done: Close }
-							_ => acc
-						}
-					}
-				},
-			)
-			s1 = typed.st
-			found = MapList.matches(s1.query, es)
-			# a key that moved the highlight brings it into the rows shown
-			s2 = { ..s1, top: kept_top(found, s1.hi, s1.top, room) }
-			v = Map.list_view({ ..model, map: { ..model.map, list: s2 } }, measure)
-			on_card = match v {
-				Ok(lv) => Marks.inside(m0.x, m0.y, lv.lay.card)
-				Err(_) => Bool.False
-			}
-			under = match v {
-				Ok(lv) => MapList.row_at(lv, m0.x, m0.y)
-				Err(_) => Err(Miss)
-			}
-			# the wheel over the card scrolls its rows by the frame's wheel rows
-			# (UpdateLists.wheel_rows)
-			wheel = if (on_card) wheel_by else 0
-			last = List.len(found) - U64.min(List.len(found), room)
-			s3 = { ..s2, top: Scroll.step(s2.top, wheel, last) }
-			# the pointer moving over a row highlights it
-			s4 = match under {
-				Ok(p) if moved_pointer => { ..s3, hi: p, moved: Bool.True }
-				_ => s3
-			}
-			valid = List.any(found, |m| m.place == s4.hi)
-			match typed.done {
-				Commit => if (s4.moved and valid) { list: StateMap.list_closed, open_place: U64.to_i64_wrap(s4.hi), opened: Bool.False } else { list: s4, open_place: -1, opened: Bool.False }
-				Close => closed
-				Open =>
-					if click {
-						match under {
-							Ok(p) => { list: StateMap.list_closed, open_place: U64.to_i64_wrap(p), opened: Bool.False }
-							Err(_) => if (on_card) { list: s4, open_place: -1, opened: Bool.False } else closed
-						}
-					} else {
-						{ list: s4, open_place: -1, opened: Bool.False }
-					}
+			match st.picker.leaving {
+				Leaving(l) => if (model.still or MapPicker.ms_since(model.tick, l.at) >= PlaceMap.leave_ms) { list: StateMap.list_closed, open_place: U64.to_i64_wrap(l.place), opened: Bool.False } else { list: st, open_place: -1, opened: Bool.False }
+				Staying => open_step({ model, d, keys, m0, moved_pointer, measure, wheel_by })
 			}
 		}
 	}
+
+	# The picker's views fitted to every place, once the panel shows on a
+	# Full view; kept once fitted.
+	fitted : Ui.Model, StateMap.Picker -> StateMap.Picker
+	fitted = |model, pk|
+		if pk.fitted {
+			pk
+		} else {
+			match Map.picker_panel(model) {
+				Ok(p) => {
+					c = MapPicker.fit(model, MapList.matches(model.map.list.query, MapList.entries_of(model)), p.map)
+					{ ..pk, fitted: Bool.True, views: PlaceMap.views_at(c), from: c, ms: 0.0 }
+				}
+				Err(_) => pk
+			}
+		}
+
+	# The open list's frame: the typing, the keys, the pointer and the
+	# wheel over the list, and on a Full view over the map beside it.
+	open_step : { model : Ui.Model, d : Devices.Snapshot, keys : Devices.Snapshot, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, wheel_by : I64 } -> ListStep
+	open_step = |{ model, d, keys, m0, moved_pointer, measure, wheel_by }| {
+		st = { ..model.map.list, picker: fitted(model, model.map.list.picker) }
+		tick = model.tick
+		closed = { list: StateMap.list_closed, open_place: -1, opened: Bool.False }
+		click = d.mouse.is_button_pressed(Left)
+		es = MapList.entries_of(model)
+		room = page_rows(model) + 1
+		typed = List.fold(
+			list_events(keys),
+			{ st, done: Open, keyed: Bool.False },
+			|acc, e| {
+				s = acc.st
+				if acc.done != Open {
+					acc
+				} else {
+					match e {
+						Text(t) => {
+							q = Str.concat(s.query, MapList.ascii_of(t))
+							f = MapList.matches(q, es)
+							{ ..acc, st: { ..s, query: q, hi: (List.first(f)).map_ok(|m| m.place) ?? s.hi, top: 0, moved: Bool.True } }
+						}
+						KeyPressed(KeyBackspace) => {
+							q = UpdateSettings.backspaced(s.query)
+							f = MapList.matches(q, es)
+							{ ..acc, st: { ..s, query: q, hi: if (q == "") model.map.place else (List.first(f)).map_ok(|m| m.place) ?? s.hi, top: 0, moved: q != "" } }
+						}
+						KeyPressed(KeyDown) => { ..acc, keyed: Bool.True, st: { ..s, hi: moved_hi(MapList.matches(s.query, es), s.hi, 1), moved: Bool.True } }
+						KeyPressed(KeyUp) => { ..acc, keyed: Bool.True, st: { ..s, hi: moved_hi(MapList.matches(s.query, es), s.hi, -1), moved: Bool.True } }
+						KeyPressed(KeyPageDown) => { ..acc, keyed: Bool.True, st: { ..s, hi: moved_hi(MapList.matches(s.query, es), s.hi, U64.to_i64_wrap(page_rows(model))), moved: Bool.True } }
+						KeyPressed(KeyPageUp) => { ..acc, keyed: Bool.True, st: { ..s, hi: moved_hi(MapList.matches(s.query, es), s.hi, 0 - U64.to_i64_wrap(page_rows(model))), moved: Bool.True } }
+						KeyPressed(KeyEnter) => { ..acc, done: Commit }
+						KeyPressed(KeyKpEnter) => { ..acc, done: Commit }
+						KeyPressed(KeyEscape) => { ..acc, done: Close }
+						_ => acc
+					}
+				}
+			},
+		)
+		s1 = typed.st
+		found = MapList.matches(s1.query, es)
+		# a key that moved the highlight brings it into the rows shown
+		s2 = { ..s1, top: kept_top(found, s1.hi, s1.top, room) }
+		m2 = { ..model, map: { ..model.map, list: s2 } }
+		v = Map.list_view(m2, measure)
+		pane = Map.picker_panel(m2)
+		on_card = match (pane, v) {
+			(Ok(p), _) => Marks.inside(m0.x, m0.y, p.box)
+			(_, Ok(lv)) => Marks.inside(m0.x, m0.y, lv.lay.card)
+			_ => Bool.False
+		}
+		on_map = match pane {
+			Ok(p) => Marks.inside(m0.x, m0.y, p.map)
+			Err(_) => Bool.False
+		}
+		under = match v {
+			Ok(lv) => MapList.row_at(lv, m0.x, m0.y)
+			Err(_) => Err(Miss)
+		}
+		# the wheel over the list scrolls its rows by the frame's wheel rows
+		# (UpdateLists.wheel_rows); over the map it zooms the map
+		wheel = if (on_card and !on_map) wheel_by else 0
+		last = List.len(found) - U64.min(List.len(found), room)
+		s3 = { ..s2, top: Scroll.step(s2.top, wheel, last) }
+		# the pointer moving over a row highlights it
+		s4 = match under {
+			Ok(p) if moved_pointer => { ..s3, hi: p, moved: Bool.True }
+			_ => s3
+		}
+		valid = List.any(found, |m| m.place == s4.hi)
+		match (pane, v) {
+			(Ok(p), Ok(lv)) => picker_step({ model: m2, d, m0, moved_pointer, measure, st0: st, s: s4, found, p, lv, typed: typed.done, keyed: typed.keyed, under, on_card, on_map, valid, room, tick })
+			_ =>
+				match typed.done {
+					Commit => if (s4.moved and valid) { list: StateMap.list_closed, open_place: U64.to_i64_wrap(s4.hi), opened: Bool.False } else { list: s4, open_place: -1, opened: Bool.False }
+					Close => closed
+					Open =>
+						if click {
+							match under {
+								Ok(p) => { list: StateMap.list_closed, open_place: U64.to_i64_wrap(p), opened: Bool.False }
+								Err(_) => if (on_card) { list: s4, open_place: -1, opened: Bool.False } else closed
+							}
+						} else {
+							{ list: s4, open_place: -1, opened: Bool.False }
+						}
+				}
+		}
+	}
+
+	# The open list's frame beside the map of the places. Typing moves the
+	# map to the matches and clearing returns it to the athlete's own view;
+	# an arrow or page key that carries the highlight off the map steps the
+	# map back out to every place listed; the pointer moving onto a dot
+	# highlights its place, and onto a group the group's first member in
+	# the list's order; the wheel over the map zooms it at the pointer
+	# (Notch.zoom); a click on a lone dot opens its place with the open
+	# zoom, a click on a group steps into it, and Escape or a click on the
+	# sea steps out of a group before it closes the list.
+	picker_step : { model : Ui.Model, d : Devices.Snapshot, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, st0 : StateMap.PlaceList, s : StateMap.PlaceList, found : List(MapList.Match), p : MapPicker.Panel, lv : MapList.View, typed : [Open, Commit, Close], keyed : Bool, under : Try(U64, [Miss]), on_card : Bool, on_map : Bool, valid : Bool, room : U64, tick : U64 } -> ListStep
+	picker_step = |a| {
+		model = a.model
+		r = a.p.map
+		oy = MapPicker.oy(model)
+		pk0 = a.st0.picker
+		listed = MapPicker.spots(model, a.found)
+		go = |pk, views, ms| if (views == pk.views) pk else MapPicker.moved_to(model, pk, r, a.tick, views, ms)
+		# typing follows the matches; an arrow carries the map back out when
+		# the highlight leaves it
+		pk1 = if (a.s.query != a.st0.query) go(pk0, PlaceMap.filtered(pk0.views, a.s.query, listed, oy, r), PlaceMap.move_ms) else pk0
+		pk2 =
+			if a.keyed and a.s.hi != a.st0.hi {
+				match List.get(model.map.data.places, a.s.hi) {
+					Ok(pl) => go(pk1, PlaceMap.followed(pk1.views, MapPicker.placed(model, pl.anchor), listed, Str.trim(a.s.query) != "", oy, r), PlaceMap.move_ms)
+					Err(_) => pk1
+				}
+			} else {
+				pk1
+			}
+		now = MapPicker.cam_at(model, pk2, r, a.tick)
+		lk = MapPicker.look({ ..model, map: { ..model.map, list: { ..a.s, picker: pk2 } } }, a.measure, a.p, now, a.found)
+		at = MapPicker.hit_at(lk, a.m0.x, a.m0.y)
+		# the pointer moving onto a dot or a group highlights its place
+		s1 =
+			if a.on_map and a.moved_pointer {
+				match at {
+					Lone(pl) => { ..a.s, hi: pl, moved: Bool.True, top: kept_top(a.found, pl, a.s.top, a.room) }
+					Group(ms) => if (List.contains(ms, a.s.hi)) a.s else { ..a.s, hi: (List.first(ms)) ?? a.s.hi, moved: Bool.True, top: kept_top(a.found, (List.first(ms)) ?? a.s.hi, a.s.top, a.room) }
+					Sea => a.s
+				}
+			} else {
+				a.s
+			}
+		# the wheel over the map zooms it at the pointer, as the map card's does
+		zoom = Notch.zoom(pk2.swipe, if (a.on_map) (a.d.mouse.wheel_delta()).y else 0.0, a.tick)
+		pk3 =
+			if zoom.notches == 0.0 {
+				{ ..pk2, swipe: zoom.swipe }
+			} else {
+				c = PlaceMap.zoom_at(now, oy, r, Notch.factor(UpdateMap.notch_zoom, zoom.notches), a.m0.x, a.m0.y)
+				views = { ..pk2.views, view: c, own: if (Str.trim(a.s.query) == "") c else pk2.views.own }
+				{ ..pk2, views, from: c, ms: 0.0, swipe: zoom.swipe }
+			}
+		keep = |pk| { list: { ..s1, picker: pk }, open_place: -1, opened: Bool.False }
+		closed = { list: StateMap.list_closed, open_place: -1, opened: Bool.False }
+		step_out = |pk|
+			match PlaceMap.out(pk.views) {
+				Ok(views) => keep(go(pk, views, PlaceMap.move_ms))
+				Err(_) => closed
+			}
+		match a.typed {
+			Commit => if (s1.moved and a.valid) { list: StateMap.list_closed, open_place: U64.to_i64_wrap(s1.hi), opened: Bool.False } else keep(pk3)
+			Close => step_out(pk3)
+			Open =>
+				if !(a.d.mouse.is_button_pressed(Left)) {
+					keep(pk3)
+				} else if a.on_map {
+					match at {
+						Lone(pl) => if (model.still) { list: StateMap.list_closed, open_place: U64.to_i64_wrap(pl), opened: Bool.False } else { list: { ..s1, hi: pl, picker: { ..pk3, leaving: Leaving({ place: pl, at: a.tick, from: now }) } }, open_place: -1, opened: Bool.False }
+						Group(ms) => keep(go(pk3, PlaceMap.into(pk3.views, PlaceMap.fit(List.keep_if(listed, |x| List.contains(ms, x.place)), oy, r)), PlaceMap.group_ms))
+						Sea => step_out(pk3)
+					}
+				} else {
+					match a.under {
+						Ok(pl) => { list: StateMap.list_closed, open_place: U64.to_i64_wrap(pl), opened: Bool.False }
+						Err(_) => if (a.on_card) keep(pk3) else closed
+					}
+				}
+		}
+	}
+
+	# whether the map beside the list is moving this frame, which keeps the
+	# window at its full frame rate
+	moving : Ui.Model, U64 -> Bool
+	moving = |model, tick| Map.list_open(model) and MapPicker.moving(model.map.list.picker, tick)
+
+	# whether the pointer stands on a dot or a group of the map beside the
+	# list, which shows the pointing hand
+	over_dot : Ui.Model, Scene.Measure, { x : F32, y : F32 } -> Bool
+	over_dot = |model, measure, m|
+		match (Map.picker_panel(model), Map.list_view(model, measure)) {
+			(Ok(p), Ok(lv)) =>
+				if Marks.inside(m.x, m.y, p.map) {
+					match MapPicker.hit_at(Map.picker_look(model, measure, p, lv), m.x, m.y) {
+						Sea => Bool.False
+						_ => Bool.True
+					}
+				} else {
+					Bool.False
+				}
+			_ => Bool.False
+		}
 
 	# The naming the list asks for as it opens: every place still named by
 	# its sports and not asked for before has its naming tiles
@@ -322,4 +473,113 @@ expect {
 	moving = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: third, moved_pointer: Bool.True, measure: GateKit.measure, wheel_by: 0 })
 	resting = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: third, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 0 })
 	moving.list.hi == 2 and resting.list.hi == 5
+}
+
+# the list opened by its button at the default window, a Full view, so the
+# map of the places stands beside it
+opened_twenty : {} -> Ui.Model
+opened_twenty = |_| {
+	shut = twenty(StateMap.list_closed)
+	s = step(shut, Devices.none.with_mouse_button_pressed(Left), button_mid(shut))
+	{ ..shut, map: { ..shut.map, list: s.list } }
+}
+
+# this frame's look of the map beside the list, and the centre of a group
+# by its members' count, the largest first among those
+look_of : Ui.Model -> MapPicker.Look
+look_of = |m|
+	match (Map.picker_panel(m), Map.list_view(m, GateKit.measure)) {
+		(Ok(p), Ok(lv)) => Map.picker_look(m, GateKit.measure, p, lv)
+		_ => { groups: [], labels: [], counts: [], dim: [], hi: Err(None), open: Err(None) }
+	}
+
+centre_of : Ui.Model, [Lone, Grouped] -> { x : F32, y : F32 }
+centre_of = |m, kind| {
+	gs = List.keep_if((look_of(m)).groups, |g| if (kind == Lone) List.len(g.members) == 1 else List.len(g.members) > 1)
+	(List.first(gs)).map_ok(|g| { x: g.x, y: g.y }) ?? { x: -1.0, y: -1.0 }
+}
+
+with_list : Ui.Model, StateMap.PlaceList -> Ui.Model
+with_list = |m, l| { ..m, map: { ..m.map, list: l } }
+
+# On a Full view the list opens beside the map of every place, fitted to
+# them all and still, and the map card behind keeps its camera; narrower,
+# the list opens as the list alone, its map never fitted.
+expect {
+	m = opened_twenty({})
+	pk = m.map.list.picker
+	all = MapPicker.fit(m, MapList.matches("", MapList.entries_of(m)), (Map.picker_panel(m)).map_ok(|p| p.map) ?? { x: 0.0, y: 0.0, w: 1.0, h: 1.0 })
+	half = GatePlaces.on_twenty(GateKit.empty_model({ w: 800.0, h: 600.0 }), 0, StateMap.list_closed)
+	narrow = step(half, Devices.none.with_events([Text("/")]), nowhere)
+	pk.fitted and pk.views.view == all and pk.views.back == [] and pk.ms == 0.0 and m.map.cam == (twenty(StateMap.list_closed)).map.cam and !(m.map.moved)
+		and narrow.list.open and !(narrow.list.picker.fitted) and Map.picker_panel(with_list(half, narrow.list)) == Err(NoPanel)
+		and List.len((look_of(m)).groups) > 1
+}
+
+# Typing moves the map to the places that match, and clearing the field
+# returns it to the athlete's own view.
+expect {
+	m = opened_twenty({})
+	typed = step(m, Devices.none.with_events([Text("lis")]), nowhere)
+	cleared = step(with_list(m, typed.list), Devices.none.with_events([KeyPressed(KeyBackspace), KeyPressed(KeyBackspace), KeyPressed(KeyBackspace)]), nowhere)
+	lisbon = MapPicker.fit(m, MapList.matches("lis", MapList.entries_of(m)), (Map.picker_panel(m)).map_ok(|p| p.map) ?? { x: 0.0, y: 0.0, w: 1.0, h: 1.0 })
+	typed.list.picker.views.view == lisbon and typed.list.picker.ms == PlaceMap.move_ms and typed.list.picker.views.own == m.map.list.picker.views.own
+		and cleared.list.picker.views.view == m.map.list.picker.views.own
+}
+
+# A click on a group steps into it; Escape, or a click on the sea, steps
+# back out one view at a time before either closes the list.
+expect {
+	m = opened_twenty({})
+	click = Devices.none.with_mouse_button_pressed(Left)
+	esc = Devices.none.with_events([KeyPressed(KeyEscape)])
+	into = step(m, click, centre_of(m, Grouped))
+	mi = with_list(m, into.list)
+	back = step(mi, esc, nowhere)
+	sea = (Map.picker_panel(m)).map_ok(|p| { x: p.map.x + 3.0, y: p.map.y + 3.0 }) ?? nowhere
+	by_sea = step(mi, click, sea)
+	into.list.open and List.len(into.list.picker.views.back) == 1 and into.list.picker.views.view != m.map.list.picker.views.view and into.list.picker.ms == PlaceMap.group_ms
+		and back.list.open and back.list.picker.views.back == [] and back.list.picker.views.view == m.map.list.picker.views.view
+		and by_sea.list.open and by_sea.list.picker.views.back == []
+		and !((step(m, esc, nowhere)).list.open) and !((step(m, click, sea)).list.open)
+}
+
+# A click on a lone dot opens its place with the open zoom: the list stays
+# while the map moves, the place opens once the move has run, and a still
+# window opens it at once.
+expect {
+	m = opened_twenty({})
+	click = Devices.none.with_mouse_button_pressed(Left)
+	dot = centre_of(m, Lone)
+	start = step(m, click, dot)
+	place = match start.list.picker.leaving {
+		Leaving(l) => U64.to_i64_wrap(l.place)
+		Staying => -1
+	}
+	later = |ticks| step({ ..with_list(m, start.list), tick: ticks }, Devices.none, nowhere)
+	still = step({ ..m, still: Bool.True }, click, dot)
+	start.list.open and start.open_place == -1 and place >= 0 and (later(10)).open_place == -1 and (later(10)).list.open and (later(21)).open_place == place and !((later(21)).list.open)
+		and still.open_place == place and MapPicker.moving(start.list.picker, 5)
+}
+
+# The pointer moving onto a lone dot highlights its place's row; the wheel
+# over the map zooms it at the pointer and leaves the rows where they are.
+expect {
+	m = opened_twenty({})
+	dot = centre_of(m, Lone)
+	hover = UpdateList.list_step({ model: m, d: Devices.none, keys: Devices.none, m0: dot, moved_pointer: Bool.True, measure: GateKit.measure, wheel_by: 0 })
+	lone = (List.first(List.keep_if((look_of(m)).groups, |g| List.len(g.members) == 1))).map_ok(|g| (List.first(g.members)) ?? 99) ?? 99
+	wheel = UpdateList.list_step({ model: m, d: Devices.none.with_mouse_wheel({ x: 0.0, y: 1.0 }), keys: Devices.none, m0: dot, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1 })
+	hover.list.hi == lone and hover.list.moved and wheel.list.top == 0 and wheel.list.picker.views.view.mpp < m.map.list.picker.views.view.mpp
+}
+
+# An arrow that carries the highlight to a place the map does not show
+# steps the map back out to every place and clears its history.
+expect {
+	m = opened_twenty({})
+	into = step(m, Devices.none.with_mouse_button_pressed(Left), centre_of(m, Grouped))
+	mi = with_list(m, into.list)
+	downs = List.repeat(KeyPressed(KeyDown), 19)
+	walked = step(mi, Devices.none.with_events(downs), nowhere)
+	walked.list.hi == 19 and walked.list.picker.views.back == [] and walked.list.picker.views.view == m.map.list.picker.views.view and walked.list.picker.ms == PlaceMap.move_ms
 }

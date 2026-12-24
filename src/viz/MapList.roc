@@ -4,6 +4,7 @@ import Glyphs
 import Labels
 import MapPlaces
 import Marks
+import PlaceMap
 import Scene
 import Scroll
 import Segmented
@@ -212,12 +213,17 @@ MapList :: [].{
 	frame_h : F32
 	frame_h = 2.0 * pad + field_h + pad + head_h + foot_gap + foot_h
 
-	# how many rows fit a card no taller than h, at least one
+	# how many rows fit a card no taller than h, at least one and at most
+	# max_rows; beside the map (MapPicker) the rows fill the panel's height,
+	# at most `cap`
 	rows_room : F32 -> U64
-	rows_room = |h| {
+	rows_room = |h| rows_fit(h, max_rows)
+
+	rows_fit : F32, U64 -> U64
+	rows_fit = |h, cap| {
 		room = (h - frame_h) / row_h
 		fit = if (room < 1.0) 1 else (F32.floor_to_u64_try(room)) ?? 1
-		U64.min(fit, max_rows)
+		U64.min(fit, cap)
 	}
 
 	# The card laid out in the rectangle handed to it (its left, top, width
@@ -226,8 +232,11 @@ MapList :: [].{
 	Layout : { card : Labels.Rect, field : Labels.Rect, head_y : F32, rows : Labels.Rect, foot_y : F32 }
 
 	layout : Labels.Rect, U64, F32 -> Layout
-	layout = |r, rows, empty_h| {
-		body = if (rows == 0) empty_h else U64.to_f32(U64.min(rows, rows_room(r.h))) * row_h
+	layout = |r, rows, empty_h| laid(r, rows, empty_h, max_rows)
+
+	laid : Labels.Rect, U64, F32, U64 -> Layout
+	laid = |r, rows, empty_h, cap| {
+		body = if (rows == 0) empty_h else U64.to_f32(U64.min(rows, rows_fit(r.h, cap))) * row_h
 		field = { x: r.x + pad, y: r.y + pad, w: r.w - 2.0 * pad, h: field_h }
 		head_y = field.y + field_h + pad
 		rows_box = { x: r.x + pad, y: head_y + head_h, w: r.w - 2.0 * pad, h: body }
@@ -252,7 +261,9 @@ MapList :: [].{
 	# Everything one frame draws of the list: its layout, the places as it
 	# matches them, the matches the query keeps, and the rows its box shows,
 	# each with the match it shows and its box.
-	View : { lay : Layout, entries : List(Entry), found : List(Match), top : U64, rows : List({ m : Match, box : Labels.Rect }), empty : List(Str) }
+	# Beside the map, the list takes its column of the panel, its rows
+	# filling the column's height, and draws no card of its own.
+	View : { lay : Layout, entries : List(Entry), found : List(Match), top : U64, rows : List({ m : Match, box : Labels.Rect }), empty : List(Str), beside : Bool }
 
 	entries_of : Ui.Model -> List(Entry)
 	entries_of = |model| List.map2(MapPlaces.full_names(model.map.data.places, model.map.names), model.map.data.places, |n, p| { name: n, also: (List.find_first(model.map.names, |nm| nm.cell == p.cell)).map_ok(|nm| nm.also) ?? [], sports: p.sports })
@@ -279,9 +290,10 @@ MapList :: [].{
 		)
 
 	# The list as it stands this frame, its card left at `left` and its
-	# bottom at most `bottom`; Closed while the list is shut.
-	view : Ui.Model, Scene.Measure, F32, F32 -> Try(View, [Closed])
-	view = |model, measure, left, bottom| {
+	# bottom at most `bottom`, or beside the map in a column of the panel
+	# that bottom bounds; Closed while the list is shut.
+	view : Ui.Model, Scene.Measure, F32, F32, Bool -> Try(View, [Closed])
+	view = |model, measure, left, bottom, beside| {
 		st = model.map.list
 		if !(st.open) {
 			Err(Closed)
@@ -296,12 +308,13 @@ MapList :: [].{
 				} else {
 					[]
 				}
-			lay = layout({ x: left, y: top_y, w, h: bottom - top_y }, List.len(found), pad + 18.0 * U64.to_f32(List.len(empty)))
-			room = if (List.is_empty(found)) 0 else rows_room(bottom - top_y)
+			cap = if (beside) List.len(es) else max_rows
+			lay = laid({ x: left, y: top_y, w, h: bottom - top_y }, List.len(found), pad + 18.0 * U64.to_f32(List.len(empty)), cap)
+			room = if (List.is_empty(found)) 0 else rows_fit(bottom - top_y, cap)
 			top = U64.min(st.top, List.len(found) - U64.min(List.len(found), room))
 			shown = List.take_first(List.drop_first(found, top), room)
 			rows = List.map_with_index(shown, |m, i| { m, box: { x: lay.rows.x, y: lay.rows.y + U64.to_f32(i) * row_h, w: lay.rows.w, h: row_h } })
-			Ok({ lay, entries: es, found, top, rows, empty })
+			Ok({ lay, entries: es, found, top, rows, empty, beside })
 		}
 	}
 
@@ -364,15 +377,10 @@ MapList :: [].{
 	placeholder_x : Labels.Rect -> F32
 	placeholder_x = |field| caret_left(field) + caret_w + 3.0
 
-	# a string cut with three dots to a width in the data face
+	# a string cut with three dots to a width in the data face, between
+	# whole letters (PlaceMap.cut)
 	cut_to : Scene.Measure, Str, F32, F32 -> Str
-	cut_to = |measure, s, size, w|
-		if measure(s, size, Data) <= w {
-			s
-		} else {
-			shorter = Str.trim_end(Glyphs.shorter(s))
-			if (shorter == "") "..." else if (measure("${shorter}...", size, Data) <= w) "${shorter}..." else cut_to(measure, shorter, size, w)
-		}
+	cut_to = |measure, s, size, w| PlaceMap.cut(s, w, |t| measure(t, size, Data))
 
 	# the bytes of a string from `at`, `len` long
 	part : Str, U64, U64 -> Str
@@ -455,7 +463,7 @@ MapList :: [].{
 	shapes = |model, measure, v| {
 		lay = v.lay
 		st = model.map.list
-		card = Marks.edged(lay.card, 1.0, Color.with_alpha(Theme.ink_faint, Theme.a_seg_line), Color.with_alpha(Theme.card, Theme.a_card_over))
+		card = if (v.beside) [] else Marks.edged(lay.card, 1.0, Color.with_alpha(Theme.ink_faint, Theme.a_seg_line), Color.with_alpha(Theme.card, Theme.a_card_over))
 		field = Marks.edged(lay.field, 2.0, Theme.ink, Theme.panel)
 		caret_x = caret_left(lay.field) + measure(field_shown(measure, st.query, lay.field.w - 14.0), 12.0, Data)
 		caret = Marks.block({ x: caret_x, y: lay.field.y + 5.0, w: caret_w, h: field_h - 10.0 }, Theme.ink)

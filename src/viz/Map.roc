@@ -14,6 +14,7 @@ import Glyphs
 import Labels
 import MapList
 import MapNames
+import MapPicker
 import MapPlaces
 import Marks
 import Motion
@@ -280,23 +281,54 @@ Map :: [].{
 	list_open = |model| is_map(model.view) and model.map.list.open
 
 	# the list as this frame draws it, hung from the button and held above
-	# the map card's bottom less 12
+	# the map card's bottom less 12, or on a Full view in its column of the
+	# panel beside the map of the places (MapPicker)
 	list_view : Ui.Model, Scene.Measure -> Try(MapList.View, [Closed])
 	list_view = |model, measure|
 		if list_open(model) {
 			r = rect(model.win)
-			bx = match more_of(model) {
-				Ok(b) => b.control.box.x
-				Err(_) => title_x
+			match picker_panel(model) {
+				Ok(p) => MapList.view(model, measure, p.list_x, r.y + r.h - 12.0, Bool.True)
+				Err(_) => MapList.view(model, measure, list_left(model), r.y + r.h - 12.0, Bool.False)
 			}
-			MapList.view(model, measure, MapList.left_of(bx, model.win.w), r.y + r.h - 12.0)
 		} else {
 			Err(Closed)
 		}
 
-	# the list's card, while it is open
+	# the list's left edge: the button's, moved left to fit (MapList.left_of)
+	list_left : Ui.Model -> F32
+	list_left = |model| {
+		bx = match more_of(model) {
+			Ok(b) => b.control.box.x
+			Err(_) => title_x
+		}
+		MapList.left_of(bx, model.win.w)
+	}
+
+	# the panel that holds the list and the map of the places, while the
+	# list is open on a Full view
+	picker_panel : Ui.Model -> Try(MapPicker.Panel, [NoPanel])
+	picker_panel = |model| if (list_open(model) and MapPicker.shows(model)) Ok(MapPicker.panel_of(rect(model.win), model.win.w, list_left(model))) else Err(NoPanel)
+
+	# the camera the map of the places shows this frame: its own once its
+	# views are fitted, else the fit of every place the list keeps
+	picker_cam : Ui.Model, MapPicker.Panel, List(MapList.Match) -> Geo.Cam
+	picker_cam = |model, p, found| {
+		pk = model.map.list.picker
+		if (pk.fitted) MapPicker.cam_at(model, pk, p.map, model.tick) else MapPicker.fit(model, found, p.map)
+	}
+
+	# what the map of the places draws this frame
+	picker_look : Ui.Model, Scene.Measure, MapPicker.Panel, MapList.View -> MapPicker.Look
+	picker_look = |model, measure, p, v| MapPicker.look(model, measure, p, picker_cam(model, p, v.found), v.found)
+
+	# the list's card while it is open, or the panel it shares with the map
 	list_box : Ui.Model, Scene.Measure -> Try(Labels.Rect, [Closed])
-	list_box = |model, measure| (list_view(model, measure)).map_ok(|v| v.lay.card)
+	list_box = |model, measure|
+		match picker_panel(model) {
+			Ok(p) => if (list_open(model)) Ok(p.box) else Err(Closed)
+			Err(_) => (list_view(model, measure)).map_ok(|v| v.lay.card)
+		}
 
 	# the place a click at (x, y) on the row picks, -1 for none
 	place_at : Ui.Model, F32, F32 -> I64
@@ -354,12 +386,16 @@ Map :: [].{
 		else "click session   drag pan   scroll or +/- zoom   0 home   ${next}${slash}TAB power   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
 	}
 
-	# the footer while the list is open: its own keys alone
+	# the footer while the list is open: its own keys alone, and beside the
+	# map the click into a group and the step out of it
 	list_hint : Str
 	list_hint = "type to find   up/down choose   ENTER open   ESC close   wheel scroll"
 
+	picker_hint : Str
+	picker_hint = "type to find   up/down choose   ENTER open   click a group to zoom in   ESC zoom out, then close"
+
 	hint_line : Ui.Model -> Str
-	hint_line = |model| if (list_open(model)) list_hint else hint_find(model.view, places_shown(model), more_of(model).is_ok())
+	hint_line = |model| if (list_open(model)) (if (picker_panel(model).is_ok()) picker_hint else list_hint) else hint_find(model.view, places_shown(model), more_of(model).is_ok())
 
 	# playback's clock as the route time every marker shows: hours and
 	# minutes into each session
@@ -474,10 +510,17 @@ Map :: [].{
 	tiles_shown : Ui.Model, Geo.Cam -> Bool
 	tiles_shown = |model, c| List.any(cells(model, c), |cell| Tiles.shown(model.map.tiles, cell).is_ok())
 
-	# whether the view's tiles have all had their answer (Tiles.settled); a
-	# map with nothing to show fetches none and is settled at once
+	# whether the view's tiles, and those of the map beside the open list of
+	# places, have all had their answer (Tiles.settled); a map with nothing
+	# to show fetches none and is settled at once
 	tiles_settled : Ui.Model -> Bool
-	tiles_settled = |model| !(has_data(model)) or Tiles.settled(model.map.tiles, cells(model, cam(model)), model.map.source)
+	tiles_settled = |model| {
+		beside = match picker_panel(model) {
+			Ok(p) => Tiles.settled(model.map.tiles, MapPicker.cells(picker_cam(model, p, MapList.matches(model.map.list.query, MapList.entries_of(model))), p.map, model.map.data.origin), model.map.source)
+			Err(_) => Bool.True
+		}
+		!(has_data(model)) or (Tiles.settled(model.map.tiles, cells(model, cam(model)), model.map.source) and beside)
+	}
 
 	# whether a tile of the view is still on its way: a task is reading it,
 	# or it waits on a source not yet read
@@ -1494,7 +1537,15 @@ Map :: [].{
 			},
 			chip_texts(model, measure),
 			match list_view(model, measure) {
-				Ok(v) => MapList.texts(model, measure, v, list_region(model, v.lay.card))
+				Ok(v) => {
+					a = MapPicker.alpha(model)
+					listed = MapPicker.fade_texts(MapList.texts(model, measure, v, list_region(model, v.lay.card)), a)
+					mapped = match picker_panel(model) {
+						Ok(p) => MapPicker.texts(measure, picker_look(model, measure, p, v), list_region(model, p.map), a)
+						Err(_) => []
+					}
+					List.concat(listed, mapped)
+				}
 				Err(_) => []
 			},
 		])
@@ -1535,6 +1586,29 @@ Map :: [].{
 	# size. The list of places draws its card over the overlays and its
 	# words with the view's text; the route card draws last, over the
 	# view's text.
+	# The panel of the list and the map of the places: its card and the
+	# map's ground, then inside the map's own scissor the street map's water,
+	# the dots, the rings and the labels' plates, then the rule between the
+	# list and the map; the list's shapes and every text follow.
+	draw_picker! : Ui.Model, Draw.Frame, Scene.Measure, MapPicker.Panel, MapList.View => {}
+	draw_picker! = |model, frame, measure, p, v| {
+		a = MapPicker.alpha(model)
+		c = picker_cam(model, p, v.found)
+		lk = MapPicker.look(model, measure, p, c, v.found)
+		Marks.draw!(frame, MapPicker.under(p, a))
+		sc = model.ui_scale
+		px = { x: p.map.x * sc, y: (p.map.y + model.shift) * sc, width: p.map.w * sc, height: p.map.h * sc }
+		_ = frame.with_scissor!(
+			px,
+			|f| {
+				MapPicker.draw_water!(model, f, p, c, a)
+				Marks.draw!(f, MapPicker.over(lk, a))
+				Ok({})
+			},
+		)
+		Marks.draw!(frame, MapPicker.rule(p, a))
+	}
+
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		r = rect(model.win)
@@ -1576,7 +1650,13 @@ Map :: [].{
 		)
 		draw_overlays!(model, measure, frame)
 		match list_view(model, measure) {
-			Ok(v) => Marks.draw!(frame, MapList.shapes(model, measure, v))
+			Ok(v) => {
+				match picker_panel(model) {
+					Ok(p) => draw_picker!(model, frame, measure, p, v)
+					Err(_) => {}
+				}
+				Marks.draw!(frame, MapPicker.fade_shapes(MapList.shapes(model, measure, v), MapPicker.alpha(model)))
+			}
 			Err(_) => {}
 		}
 		Scene.draw!(frame, model, scene(model, measure))
