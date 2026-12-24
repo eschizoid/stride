@@ -642,7 +642,7 @@ Schema :: [].{
 	power_ladder_rungs =
 		\\CREATE VIEW power_ladder_rungs AS
 		\\SELECT '5s' AS rung, 5 AS secs UNION ALL SELECT '15s', 15 UNION ALL SELECT '30s', 30 UNION ALL SELECT '1min', 60
-		\\UNION ALL SELECT '5min', 300 UNION ALL SELECT '10min', 600 UNION ALL SELECT '20min', 1200 UNION ALL SELECT '60min', 3600
+		\\UNION ALL SELECT '5min', 300 UNION ALL SELECT '10min', 600 UNION ALL SELECT '15min', 900 UNION ALL SELECT '20min', 1200 UNION ALL SELECT '60min', 3600
 
 	activity_power_ladder_drop =
 		\\DROP VIEW IF EXISTS activity_power_ladder
@@ -665,6 +665,9 @@ Schema :: [].{
 		\\UNION ALL
 		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '10min' AS rung, 600 AS secs, m.best_600s_w AS watts
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_600s_w, 0) > 0
+		\\UNION ALL
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '15min' AS rung, 900 AS secs, m.best_900s_w AS watts
+		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_900s_w, 0) > 0
 		\\UNION ALL
 		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '20min' AS rung, 1200 AS secs, m.best_20min_w AS watts
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_20min_w, 0) > 0

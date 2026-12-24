@@ -420,7 +420,7 @@ Curves :: [].{
 
 	# the standard power-duration ladder (seconds): 5s sprint .. 60min endurance
 	power_curve_durations : List(U64)
-	power_curve_durations = [5, 15, 30, 60, 300, 600, 1200, 3600]
+	power_curve_durations = [5, 15, 30, 60, 300, 600, 900, 1200, 3600]
 
 	# best rolling-mean power at each ladder duration, from a 1 Hz watts stream. A duration
 	# longer than the ride yields 0 (best_rolling_mean_1s -> TooShort). Feeds the stored

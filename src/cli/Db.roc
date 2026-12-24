@@ -908,7 +908,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 85
+	schema_version = 86
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -1233,6 +1233,10 @@ Db :: [].{
 		# more than it (Told.retires_sql). Computed tier, filled when analyze
 		# rescores
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN ftp_source_used TEXT")?
+		# v86: the 15-minute power best, a rung of the power curve the critical
+		# power fit does not read (ADR 0004's update of 2026-12-24). Computed
+		# tier, filled when analyze rescores
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_900s_w REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN pace_source_used TEXT")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its

@@ -1913,6 +1913,7 @@ ReportHealth :: [].{
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '1min' THEN a.watts END), 0) AS REAL) AS d60,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '5min' THEN a.watts END), 0) AS REAL) AS d300,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '10min' THEN a.watts END), 0) AS REAL) AS d600,
+				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '15min' THEN a.watts END), 0) AS REAL) AS d900,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '20min' THEN a.watts END), 0) AS REAL) AS d1200,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '60min' THEN a.watts END), 0) AS REAL) AS d3600
 				\\FROM activity_power_ladder a
@@ -1926,9 +1927,10 @@ ReportHealth :: [].{
 				d60 = Sql.f64("d60")(cols)(stmt)?
 				d300 = Sql.f64("d300")(cols)(stmt)?
 				d600 = Sql.f64("d600")(cols)(stmt)?
+				d900 = Sql.f64("d900")(cols)(stmt)?
 				d1200 = Sql.f64("d1200")(cols)(stmt)?
 				d3600 = Sql.f64("d3600")(cols)(stmt)?
-				Ok({ d5, d15, d30, d60, d300, d600, d1200, d3600 })
+				Ok({ d5, d15, d30, d60, d300, d600, d900, d1200, d3600 })
 			},
 		})?
 		raw : List({ dur_s : U64, watts : F64 })
@@ -1939,6 +1941,7 @@ ReportHealth :: [].{
 			{ dur_s: 60, watts: r.d60 },
 			{ dur_s: 300, watts: r.d300 },
 			{ dur_s: 600, watts: r.d600 },
+			{ dur_s: 900, watts: r.d900 },
 			{ dur_s: 1200, watts: r.d1200 },
 			{ dur_s: 3600, watts: r.d3600 },
 		]
@@ -2052,8 +2055,13 @@ ReportHealth :: [].{
 	# (Report.fit_evidence_for), through Curves.gated_fit and core Fit. The fit
 	# reads those rungs alone: the 2-parameter hyperbolic model holds ~2-20 min,
 	# sprints are anaerobic and skew it, and the 60-minute point drags CP down and
-	# W' up. `power-curve` publishes it, and an erg's speed fit stands with it
-	# (pace_curve!), since an erg has one threshold (ADR 0003).
+	# W' up. The 15-minute best stays on the curve and out of the fit: an
+	# athlete who rides 20 minutes all-out and nothing of 12 to 18 holds, as her
+	# best 15 minutes, a stretch of that effort under her limit for 15, and the
+	# heart-rate rule cannot tell such a stretch from an effort of its own (ADR
+	# 0004's update of 2026-12-24). `power-curve` publishes it, and an erg's
+	# speed fit stands with it (pace_curve!), since an erg has one threshold
+	# (ADR 0003).
 	power_fit! = |path, cutoff, pf| {
 		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs.to_str()}", secs, Power)} THEN 1 ELSE 0 END"
 		r = Sql.query!({

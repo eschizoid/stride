@@ -31,6 +31,17 @@ E2eImport :: [].{
 		check!("...with the 5-minute 2100 W best as the longest held at or above it, which the prediction outlasts", strjq!(ctx, ["tte", "2075"], "[.data.demonstrated_s, .data.demonstrated_w, .data.demonstrated_known, .data.contradicts_model] | map(tostring) | join(\",\")") == "300,2100,true,false")?
 		check!("naming the ride family answers exactly what the default does", strjq!(ctx, ["tte", "2075", "bike"], ".data") == strjq!(ctx, ["tte", "2075"], ".data") and strjq!(ctx, ["tte", "2075", "Ride"], ".data") == strjq!(ctx, ["tte", "2075"], ".data"))?
 		check!("tte with no sport conforms to its schema", validate_schema!(ctx, "tte 2075", "tte") == "")?
+		# a 15-minute best stands on the power curve and outside the fit: one
+		# under the curve, as a stretch of a 20-minute effort is, moves neither
+		# CP nor W'
+		pc_fit = "[(.data.cp | round), (.data.w_prime | round), .data.fit_points, .data.fit_qualified_points] | map(tostring) | join(\",\")"
+		without = strjq!(ctx, ["power-curve", "90", "Ride"], pc_fit)
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET best_900s_w = 2000.0 WHERE activity_id = 9741;")
+		fifteen = strjq!(ctx, ["power-curve", "90", "Ride"], "[.data.points[] | select(.dur_s == 900) | .watts | round] | map(tostring) | join(\",\")")
+		with_fifteen = strjq!(ctx, ["power-curve", "90", "Ride"], pc_fit)
+		fifteen_tte = strjq!(ctx, ["tte", "2075"], fit_of)
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET best_900s_w = NULL WHERE activity_id = 9741;")
+		check!("a 15-minute best is a point of the power curve and no rung of its fit (${fifteen}; ${without} then ${with_fifteen}; ${fifteen_tte})", fifteen == "2000" and with_fifteen == without and fifteen_tte == "Ride,2000,30000,3")?
 		# the power form on the rowing family, from its own bests only
 		check!("a rowing word fits the rowing family alone", strjq!(ctx, ["tte", "230", "rowing"], fit_of) == "Rowing,205,10286,3")?
 		check!("...and the family's head and a member spelling name the same fit", strjq!(ctx, ["tte", "230", "Rowing"], ".data") == strjq!(ctx, ["tte", "230", "rowing"], ".data") and strjq!(ctx, ["tte", "230", "virtualrow"], ".data") == strjq!(ctx, ["tte", "230", "row"], ".data") and strjq!(ctx, ["tte", "230", "row"], ".data") == strjq!(ctx, ["tte", "230", "rowing"], ".data"))?
