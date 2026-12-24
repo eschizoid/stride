@@ -387,18 +387,47 @@ Bus :: [].{
 	layers_stored = |s| (layers_of(s)) ?? default_layers
 
 	# ── the coach panel's flag ────────────────────────────────────────────
-	# The coach panel is built behind a setting the athlete turns on with
-	# `stride config set coach_panel on`. Only "on" turns it on: absent,
-	# "off" or unreadable, the window draws as it would without the panel
-	# and starts no terminal.
+	# Whether the window offers the coach panel: its button on the title
+	# row, its key and a directive naming it. `stride config set
+	# coach_panel on` offers it whatever is installed, and `off` never
+	# does. Unset, which nothing stores, offers it when the window finds a
+	# coaching agent on its PATH (Claude Code, Codex or Antigravity) and
+	# not otherwise. A value the window cannot read, or one it does not
+	# know, offers nothing, so an athlete's `off` is never read as unset.
+	# Offered is not opened: the panel stays closed, and no agent starts,
+	# until the athlete opens it.
 	coach_key : Str
 	coach_key = "coach_panel"
 
 	coach_values : List(Str)
 	coach_values = ["on", "off"]
 
-	coach_on : Str -> Bool
-	coach_on = |s| s == "on"
+	CoachSetting : [On, Off, Unset]
+
+	# the setting as read: Ok("") when config holds none, Err when the read
+	# failed
+	coach_setting : Try(Str, Str) -> CoachSetting
+	coach_setting = |read|
+		match read {
+			Ok("on") => On
+			Ok("") => Unset
+			_ => Off
+		}
+
+	# whether the panel is offered, given the setting and whether the window
+	# found an agent (false until its search has answered)
+	coach_offered : CoachSetting, Bool -> Bool
+	coach_offered = |setting, found|
+		match setting {
+			On => Bool.True
+			Off => Bool.False
+			Unset => found
+		}
+
+	# what unset means, in the words every surface that names the default
+	# uses: `stride config`, the settings view and the docs
+	coach_default_text : Str
+	coach_default_text = "on when the window finds Claude Code, Codex or Antigravity, off when it finds none"
 
 	# ── the coach panel's agent ───────────────────────────────────────────
 	# The program the coach panel runs, as `stride config set coach_agent`
@@ -555,8 +584,15 @@ expect Bus.with_right({ blocks: Bool.True, hr: Bool.True, wbal: Bool.False }, Wb
 expect Bus.layers_refusal("") == "" and Bus.layers_refusal("none") == "" and Bus.layers_refusal("blocks,heart_rate") == "" and Bus.layers_refusal("blocks,w_prime_balance") == "" and Bus.layers_refusal("hr") == "layers hr not a comma list of blocks/heart_rate/w_prime_balance with at most one of heart_rate and w_prime_balance, or none"
 # a stored value nothing reads leaves the defaults: blocks on, nothing on the right axis
 expect Bus.layers_stored("") == { blocks: Bool.True, hr: Bool.False, wbal: Bool.False } and Bus.layers_stored("heart_rate") == { blocks: Bool.False, hr: Bool.True, wbal: Bool.False } and Bus.layers_stored("HR") == Bus.default_layers and Bus.layers_stored("heart_rate,w_prime_balance") == Bus.default_layers
-# the coach panel is on only when config says "on"
-expect Bus.coach_on("on") and !(Bus.coach_on("")) and !(Bus.coach_on("off")) and !(Bus.coach_on("ON")) and List.all(Bus.coach_values, |v| Bus.coach_on(v) == (v == "on"))
+# The coach panel is offered when config says on, never when it says off,
+# and with nothing stored only when the window found an agent. A value the
+# window does not know, or a read that failed, offers nothing.
+expect Bus.coach_setting(Ok("on")) == On and Bus.coach_setting(Ok("off")) == Off and Bus.coach_setting(Ok("")) == Unset
+	and Bus.coach_setting(Ok("ON")) == Off and Bus.coach_setting(Ok("yes")) == Off and Bus.coach_setting(Err("database is locked")) == Off
+	and Bus.coach_offered(On, Bool.False) and Bus.coach_offered(On, Bool.True)
+	and !(Bus.coach_offered(Off, Bool.True)) and !(Bus.coach_offered(Off, Bool.False))
+	and Bus.coach_offered(Unset, Bool.True) and !(Bus.coach_offered(Unset, Bool.False))
+	and List.all(Bus.coach_values, |v| Bus.coach_setting(Ok(v)) != Unset)
 
 # the coach resumes unless config says "off", a setting it cannot read
 # included

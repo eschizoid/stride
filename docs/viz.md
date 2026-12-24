@@ -717,9 +717,9 @@ Each key or gesture below is followed by its effect.
 - mouse hover: crosshair + per-day dots + a day card beside the crosshair (form board); a pointer that has not moved,
   pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre
 - `ESC`: quit; on the map with a card up, close the card
-- `Ctrl` + `` ` `` or the `coach` chip (title row): with the coach panel's flag on, open the coach panel beside the
-  views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's section);
-  with it off, nothing, and no chip is drawn
+- `Ctrl` + `` ` `` or the `coach` chip (title row): while the window offers the coach panel, open the coach panel beside
+  the views with the keyboard on the coach, and close it with the keyboard back on the views (the coach panel's
+  section); not offered, nothing, and no chip is drawn
 - `Ctrl` + `Tab`: with the coach panel open, move the keyboard between the views and the coach; a click on either panel
   does the same. While the coach has it, the views see no key but `Ctrl` + `` ` ``, `Ctrl` + `Tab` and `Ctrl` + `+` /
   `-` / `0`, so ESC quits only from the views, and every other key types into the shell (the coach panel's section)
@@ -774,8 +774,9 @@ the value `stride plan` reports as `data_freshness.last_sync`) is more than an h
 synced runs nothing on its own. One run at a time: `U` while one runs does nothing.
 
 The chip sits on the title row right of the wordmark, in a slot that ends a gap short of the first nav pill, or of the
-coach chip while the coach panel's flag is on (the coach panel's section); its words are cut with three dots to that
-slot, so no state reaches the pills at any width. It is status only, not a button. Each state is a dot and plain words:
+coach chip while the window offers the coach panel (the coach panel's section); its words are cut with three dots to
+that slot, so no state reaches the pills at any width. It is status only, not a button. Each state is a dot and plain
+words:
 
 | state                                                                                                                        | chip                                                                                                             |
 | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -801,22 +802,44 @@ is read from the engine's config, so it answers with the window closed. Every vi
 and `Ctrl +/- resize`, and for three seconds after a `Ctrl +/-` or `Ctrl 0` press the scale the window now draws at
 (`125%`) stands beside the chip, inside its slot.
 
-## The coach panel (behind its flag)
+## The coach panel
 
 The coach panel (#821) puts the athlete's own Claude Code, Codex or Antigravity beside the views, on a terminal that
-`stride-term` holds (`term/`, ADR 0027). It is built behind one setting, off by default:
+`stride-term` holds (`term/`, ADR 0027). One setting decides whether the window offers it:
 
 ```sh
-stride config set coach_panel on     # off, or `stride config unset coach_panel`, turns it off
+stride config set coach_panel on     # offered whatever is installed
+stride config set coach_panel off    # never offered
+stride config unset coach_panel      # the default: offered when the window finds an agent
 ```
 
-The window reads the setting at launch and on `R`, and publishes it in its capabilities as `coach_panel` (`on` or
-`off`), which `stride viz` serves. With it off, the window is exactly the window without the panel: ``Ctrl+` `` does
-nothing, the title row has no coach chip, no hint names it, a directive naming view 13 is refused as `view 13 unknown`,
-and no helper starts. The grants for the helper and its port are declared either way, since declaring a facility does
-not use it.
+With nothing set, which is never stored, the window offers the panel when it finds Claude Code, Codex or Antigravity on
+its PATH and not otherwise (`core.Bus.coach_offered`, the one rule the window, its settings view, `stride config` and
+the capabilities read). Offered is not opened: the chip and the key are there, the panel stays closed, and no helper or
+agent starts until the athlete opens it; the agent then runs on the athlete's own account. The window looks for an agent
+once at launch and again on `R`, as a task, so its first frame never waits and the chip can appear a moment after it.
+The search is the one a start makes (below), so an agent it finds is one a start runs. A window opened from the desktop
+inherits a short PATH, and each launcher widens it before the window starts: the macOS bundle puts its own folder, then
+`~/.local/bin`, `/usr/local/bin` and `/opt/homebrew/bin` before launchd's `/usr/bin:/bin:/usr/sbin:/sbin`; the linux
+launcher puts its `bin`, `~/.local/bin` and `/usr/local/bin` before the desktop session's PATH; the windows launcher
+puts its `bin` before the PATH Windows gives every program, which holds `%APPDATA%\npm` where Node's installer put it.
+Claude Code's own installer, Antigravity's, Homebrew and npm on a system or Homebrew Node land in those folders; an
+agent installed by a Node version manager (nvm, fnm, Volta, asdf) or under a custom npm prefix is on the terminal's PATH
+and not the launcher's, so the window does not find it and offers the panel only with `coach_panel on`. A setting the
+window cannot read, or one it does not know, offers nothing.
 
-With it on, ``Ctrl+` `` opens the panel beside the views and closes it, and so does a click on the `coach` chip on the
+The window reads the setting at launch and on `R`, and publishes in its capabilities whether it offers the panel as
+`coach_panel` (`on` or `off`), which `stride viz` serves; it publishes once it knows, after the search has answered when
+the setting is unset. Not offered, the window is exactly the window without the panel: ``Ctrl+` `` does nothing, the
+title row has no coach chip, no hint names it, a directive naming view 13 is refused as `view 13 unknown`, and no helper
+starts. The grants for the helper and its port are declared either way, since declaring a facility does not use it. The
+settings view shows the setting as a switch, `on` or `off`, with `, default` after the word while nothing is stored.
+
+The first time an agent starts in the panel, a line above its hint says which agent runs and that it runs on the
+athlete's account (`Claude Code runs here on your own account.`), until the panel closes; the window records in its own
+table (`viz_state`, key `coach_told`) that it said it, so it says it once.
+
+Offered, ``Ctrl+` `` opens the panel beside the views and closes it, and so does a click on the `coach` chip on the
 title row: it wears Lucide's whistle beside its word (Icons), sits between the update chip and the first nav pill, or at
 the content's right edge when the pills take a row of their own, and is filled as the active nav pill is while the panel
 is open. A Control chord reads Control as it was when its key went down, from the order of the frame's key events, not
@@ -837,13 +860,13 @@ and the nav on one row, the pills take a row of their own under the wordmark and
 One side has the keyboard, and every launch starts with it on the views. Opening the panel gives it to the coach and
 closing it gives it back to the views; ``Ctrl+Tab`` moves it between the two, and a click on either panel gives it to
 that panel. A directive's `pane` field does the same from the bus: `coach` opens the panel with the keyboard on the
-coach, `views` gives it back (`stride viz show view=6 pane=coach capture=png`); it is refused while the flag is off, and
-any other value is refused by name. A ring in the lit ink round the panel shows which side has it, the coach's name is
-in the bright ink while it has the keyboard, and the terminal's cursor is a solid block then and a hollow box otherwise.
-While the coach has the keyboard the views see no key but the window's own: ``Ctrl+` ``, ``Ctrl+Tab`` and
-``Ctrl +/- 0``, so TAB, F, R and ESC go to the terminal and ESC quits only from the views. From the coach the window's
-ways back, ``Ctrl+Tab``, ``Ctrl+` ``, the coach chip and a click on the views, always work. The mouse works on both
-sides whichever has the keyboard. The views' hint line names the panel's keys after the view's own
+coach, `views` gives it back (`stride viz show view=6 pane=coach capture=png`); it is refused while the panel is not
+offered, and any other value is refused by name. A ring in the lit ink round the panel shows which side has it, the
+coach's name is in the bright ink while it has the keyboard, and the terminal's cursor is a solid block then and a
+hollow box otherwise. While the coach has the keyboard the views see no key but the window's own: ``Ctrl+` ``,
+``Ctrl+Tab`` and ``Ctrl +/- 0``, so TAB, F, R and ESC go to the terminal and ESC quits only from the views. From the
+coach the window's ways back, ``Ctrl+Tab``, ``Ctrl+` ``, the coach chip and a click on the views, always work. The mouse
+works on both sides whichever has the keyboard. The views' hint line names the panel's keys after the view's own
 (`Ctrl+Tab coach   Ctrl+` hide coach`, or `Ctrl+` or click coach` while the panel is closed), and while the coach has
 the keyboard it names only those ways back and the key that hides the panel; a line wider than the room drops the
 window's keys from its end first, and never the panel's. The coach's own hint line names, while it has the keyboard,
@@ -1022,8 +1045,8 @@ plugin the athlete installed (`/plugin marketplace add eschizoid/stride` in Clau
 `codex plugin marketplace add eschizoid/stride` and `codex plugin add stride@stride` in Codex). Each agent signs in with
 its own login in the athlete's home, as in a terminal; the window never reads those credentials. When an agent ends with
 a code other than 0, the terminal keeps what it printed and adds how to choose another coach. The agent is the helper's
-child on its terminal and never the window's, so the window declares no program for it; while the flag is off it neither
-asks the PATH nor starts anything.
+child on its terminal and never the window's, so the window declares no program for it; while the panel is not offered
+nothing starts, and the window asks its PATH only whether an agent is there.
 
 The pill right of the panel's `coach` names what runs (`claude code`, `codex`, `antigravity` or `shell`), and its dot
 says how it is doing in the colours doctor's verdicts wear on the health view (`Health.verdict_c`): teal, doctor's
@@ -1189,40 +1212,41 @@ boxes and shades, so frames and bars meet across cells. Any other character is d
 a wide character, so a glyph the font lacks always shows.
 
 `sh tools/viz-term.sh <stride> <window> <stride-term> [capture dir]` (`just viz-term`) runs the real window against the
-real helper in a fake home: the flag off refusing view 13 and starting nothing, a program holding one port hearing the
-challenge and never the token while the window's own helper starts on another, a held port `STRIDE_TERM_PORT` pins the
-helper to starting none, the panel opened by a directive starting the helper at its grid's size and keeping it past its
-idle time while the window runs, a shell on it (`coach_agent shell`) running `ls --color`, `git log --color` and a
-printf of box drawing, blocks, the ANSI colours, a 256-colour bar and a truecolour gradient, the window typing into the
-shell from scripted keys and text (non-ASCII text, a line edited with Left and Backspace, Ctrl+C interrupting `sleep`, a
-held Backspace repeating, a two-line paste run as typed lines and framed for a script that set bracketed paste), a
-window reopened at a wider split resizing the running terminal as `stty size` reports, and the helper gone with its
-session file once the window is. It then runs the coach's agent with the window's PATH narrowed to the system's
-directories and its own, where it stops if a real `claude`, `codex` or `agy` sits, and stand-in agents in place of the
-real ones, so no AI program runs and nothing reaches the network: Codex named and missing starting nothing, no agent
-found running the shell with its install note, a stand-in `claude` started in `~/.stride/coach` with the plugin and the
-first prompt, running `stride doctor --json` and `stride summary --json`, greeting and echoing a typed line, then
-started again resuming with `--continue` and no prompt, running nothing and echoing the next typed line, over an empty
-marker and again after a reference file of the skill changes resuming with the one update message alone and the time
-after with none, the same quiet resume after its helper is killed and the panel hidden and shown, a resume it refuses
-for want of a conversation followed by a new one with the first prompt and the reason, a window launched outside a
-checkout handing it the plugin seeded in `~/.stride/plugin` and naming that copy's skill, and `coach_resume off`
-starting a new one, a stand-in `codex` chosen and opened at once after that window quits, starting a new helper once the
-one running Claude Code has exited rather than reusing it, with the first prompt and no plugin flag, then started again
-resuming with `resume --last` and no prompt, after an update with the one message and then with none, a stand-in `agy`
-chosen, starting with its first prompt by `-i` and no plugin flag and started again resuming with `--continue` and no
-prompt, after an update with the one message by `-i` and then with none, an agent that fails at its first start leaving
-its words, how to choose another and no marker, and a `coach_agent` row the window cannot read starting nothing. With a
-capture directory the window runs on the display and writes a PNG of each state; without one it runs headless. Paste
-reads a file the window's `--paste-file` argument names, so no run touches the system's clipboard, and a program on the
-port answering as a protocol-1 helper proves the window asks it the challenge and sends it no token. `just viz-bus`
-opens the window with the panel kept open, reads `coach_panel` back through `stride viz`, checks the helper was asked
-for the panel's size, captures a view beside the panel, and, with the keyboard on the coach, writes directives at
-different points of the window's poll and fails unless each closes `applied` within three quarters of a second of its
-write, that a directive's day on the weeks view leaves its Monday in the focus row's `week`, and that the keyboard is
-still the coach's. Headless, the window's frames are unpaced and the wait is the poll's period and the database's busy
-waits, which three quarters of a second separates from a once-a-second poll; on a display the idle frames add to it, and
-the expect under `bus_period_ms` holds that sum inside a second.
+real helper in a fake home: on a PATH of the system's folders, the panel unset with no agent there and off with a
+stand-in agent there refusing view 13 and starting nothing, and unset with the stand-in offering the panel and starting
+nothing; a program holding one port hearing the challenge and never the token while the window's own helper starts on
+another, a held port `STRIDE_TERM_PORT` pins the helper to starting none, the panel opened by a directive starting the
+helper at its grid's size and keeping it past its idle time while the window runs, a shell on it (`coach_agent shell`)
+running `ls --color`, `git log --color` and a printf of box drawing, blocks, the ANSI colours, a 256-colour bar and a
+truecolour gradient, the window typing into the shell from scripted keys and text (non-ASCII text, a line edited with
+Left and Backspace, Ctrl+C interrupting `sleep`, a held Backspace repeating, a two-line paste run as typed lines and
+framed for a script that set bracketed paste), a window reopened at a wider split resizing the running terminal as
+`stty size` reports, and the helper gone with its session file once the window is. It then runs the coach's agent with
+the window's PATH narrowed to the system's directories and its own, where it stops if a real `claude`, `codex` or `agy`
+sits, and stand-in agents in place of the real ones, so no AI program runs and nothing reaches the network: Codex named
+and missing starting nothing, no agent found running the shell with its install note, a stand-in `claude` started in
+`~/.stride/coach` with the plugin and the first prompt, running `stride doctor --json` and `stride summary --json`,
+greeting and echoing a typed line, then started again resuming with `--continue` and no prompt, running nothing and
+echoing the next typed line, over an empty marker and again after a reference file of the skill changes resuming with
+the one update message alone and the time after with none, the same quiet resume after its helper is killed and the
+panel hidden and shown, a resume it refuses for want of a conversation followed by a new one with the first prompt and
+the reason, a window launched outside a checkout handing it the plugin seeded in `~/.stride/plugin` and naming that
+copy's skill, and `coach_resume off` starting a new one, a stand-in `codex` chosen and opened at once after that window
+quits, starting a new helper once the one running Claude Code has exited rather than reusing it, with the first prompt
+and no plugin flag, then started again resuming with `resume --last` and no prompt, after an update with the one message
+and then with none, a stand-in `agy` chosen, starting with its first prompt by `-i` and no plugin flag and started again
+resuming with `--continue` and no prompt, after an update with the one message by `-i` and then with none, an agent that
+fails at its first start leaving its words, how to choose another and no marker, and a `coach_agent` row the window
+cannot read starting nothing. With a capture directory the window runs on the display and writes a PNG of each state;
+without one it runs headless. Paste reads a file the window's `--paste-file` argument names, so no run touches the
+system's clipboard, and a program on the port answering as a protocol-1 helper proves the window asks it the challenge
+and sends it no token. `just viz-bus` opens the window with the panel kept open, reads `coach_panel` back through
+`stride viz`, checks the helper was asked for the panel's size, captures a view beside the panel, and, with the keyboard
+on the coach, writes directives at different points of the window's poll and fails unless each closes `applied` within
+three quarters of a second of its write, that a directive's day on the weeks view leaves its Monday in the focus row's
+`week`, and that the keyboard is still the coach's. Headless, the window's frames are unpaced and the wait is the poll's
+period and the database's busy waits, which three quarters of a second separates from a once-a-second poll; on a display
+the idle frames add to it, and the expect under `bus_period_ms` holds that sum inside a second.
 
 ## Running it
 
@@ -1689,7 +1713,7 @@ form alone: a view the window did not publish, a range other than 30, 60 or 90, 
 not a whole number, a family, layers, capture or pane outside core.Bus's words, a setting the settings view does not
 show or write (every credential among them), an unknown field and a field given twice. A database no window has
 published its views to answers `no_viz_capabilities`. What only the window's model can judge (a day not in the series, a
-session not in the picker, a pane while the panel's flag is off) is still the window's verdict, in the row's `error`.
+session not in the picker, a pane while the panel is not offered) is still the window's verdict, in the row's `error`.
 `--wait` reads the row until the window closes it, for ten seconds at most, and answers at once when no window's focus
 row is live, since the row then waits for a window on its own. Its payload is `schemas/v3/viz-show.json`. The SQL below
 is the table it writes and the meaning of each column:
@@ -2067,18 +2091,18 @@ and its id in that capture step's view list; a new athlete joins a group in `viz
   for the coach terminal's token, `uname` for whether the window runs on macOS, which decides the coach's paste chord,
   and `command -v` for whether the PATH holds `stride-term` and which of Claude Code, Codex and Antigravity it holds;
   `stride-term`, the coach terminal's helper, by name and as the build `just term` leaves in a dev checkout, which runs
-  only when the PATH holds none, run only while the coach panel's flag is on (see the coach terminal's section), whose
-  child on its terminal is the coach's agent, so no declaration names that agent; and `powershell`, which asks Windows
-  for that offset where there is no tz database to ask, after the zone's IANA name is mapped to its Windows id through
-  CLDR's table (`core.Platform`). roc-ray names no operating system to grant by, so all of them are declared everywhere;
-  the window runs `powershell` only when the `sh` script yields no offset for a name that table maps. The origin is
-  OpenFreeMap's, for the map tab's street-map tiles; the addresses are TCP connections to 127.0.0.1, ports 47821 to
-  47836, on the first free one of which the helper serves the coach terminal. The clipboard is read on the coach's paste
-  chord and never written. The variable is `STRIDE_VIZ_STILL`, read once at start, which the capture tools set to 1 to
-  run the window still (see "Still captures"). Captures need no declaration: the platform writes them beneath
-  `captures/`, relative to the working directory, and a capture's status row names the file by that directory's absolute
-  path. Nothing else: no other variable, no other origin, no other program, no clipboard write. Launched with no
-  argument, the window opens and says it has no database.
+  only when the PATH holds none, run only while the window offers the coach panel (see the coach terminal's section),
+  whose child on its terminal is the coach's agent, so no declaration names that agent; and `powershell`, which asks
+  Windows for that offset where there is no tz database to ask, after the zone's IANA name is mapped to its Windows id
+  through CLDR's table (`core.Platform`). roc-ray names no operating system to grant by, so all of them are declared
+  everywhere; the window runs `powershell` only when the `sh` script yields no offset for a name that table maps. The
+  origin is OpenFreeMap's, for the map tab's street-map tiles; the addresses are TCP connections to 127.0.0.1, ports
+  47821 to 47836, on the first free one of which the helper serves the coach terminal. The clipboard is read on the
+  coach's paste chord and never written. The variable is `STRIDE_VIZ_STILL`, read once at start, which the capture tools
+  set to 1 to run the window still (see "Still captures"). Captures need no declaration: the platform writes them
+  beneath `captures/`, relative to the working directory, and a capture's status row names the file by that directory's
+  absolute path. Nothing else: no other variable, no other origin, no other program, no clipboard write. Launched with
+  no argument, the window opens and says it has no database.
 - `has` is a reserved word; uppercase identifiers are types.
 
 ## The power view (TAB)

@@ -64,11 +64,11 @@ Workout sessions are lifting: on, a Workout with no recorded sets leaves the eas
 sessions included, and its load and label stay as they are. FTP is **not** configured — each sport derives its own from
 your power history.
 
-The coach panel's settings are `coach_panel` (`on` or `off`, off unless on), `coach_agent` (`claude`, `codex`, `agy` or
-`shell`; unset, whichever agent the window finds) and `coach_resume` (`on`, the default: every start after the first
-reopens the coach's last conversation as it was left and sends it nothing, so the coach waits for you, except one short
-message to read the instructions again after an update changed them; `off`: every start begins a new conversation with a
-greeting). docs/viz.md describes each.
+The coach panel's settings are `coach_panel` (`on` or `off`; unset, on when the window finds Claude Code, Codex or
+Antigravity, off when it finds none), `coach_agent` (`claude`, `codex`, `agy` or `shell`; unset, whichever agent the
+window finds) and `coach_resume` (`on`, the default: every start after the first reopens the coach's last conversation
+as it was left and sends it nothing, so the coach waits for you, except one short message to read the instructions again
+after an update changed them; `off`: every start begins a new conversation with a greeting). docs/viz.md describes each.
 
 ### `stride config unset <key>`
 

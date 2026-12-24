@@ -17,6 +17,7 @@ import Plan
 import Ramp
 import Scene
 import Strength
+import StateCoach
 import Sync
 import Table
 import Theme
@@ -317,4 +318,26 @@ expect {
 		and List.all(List.concat(GateKit.sizes, sweep), |sz| List.all(states, |st| ok(model(sz, st.coach, st.open))))
 		and Chrome.health_dot(no_tab) == Err(Clear)
 		and Chrome.health_dot(calm) == Err(Clear)
+}
+
+# ── the coach panel offered by default ──────────────────────────────────
+# With nothing set, the title row wears the coach chip once the window's
+# search finds an agent, and the panel is closed and its terminal idle, so
+# nothing has started; before the search answers, when it finds none, and
+# with the flag off whatever it finds, the title row, its words and the
+# hint are the window's without the panel; with the flag on the chip is
+# there before any search.
+expect {
+	sz = { w: 1470.0, h: 956.0 }
+	base = { ..GateKit.empty_model(sz), pane: Pane.closed }
+	coached = |c| { ..base, coach: c }
+	unset = StateCoach.initial(Unset)
+	found = coached(StateCoach.searched(unset, Bool.True))
+	without = [coached(unset), coached(StateCoach.searched(unset, Bool.False)), coached(StateCoach.searched(StateCoach.initial(Off), Bool.True))]
+	bare = coached({ ..unset, on: Bool.False })
+	hint = |m| Chrome.hint_text(m.coach.on, m.pane, GateKit.measure, "TAB views", 13.0, Prose, 900.0)
+	words = |m| List.map(Scene.owned(Chrome.placed(m, GateKit.measure)), |o| o.key)
+	Chrome.coach_mark(found) != [] and found.coach.link == Idle and !(found.pane.open) and Str.contains(hint(found), "coach")
+		and List.all(without, |m| Chrome.coach_mark(m) == [] and Chrome.marks(m) == Chrome.marks(bare) and words(m) == words(bare) and hint(m) == hint(bare) and !(Str.contains(hint(m), "coach")))
+		and Chrome.coach_mark(coached(StateCoach.initial(On))) != []
 }

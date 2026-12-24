@@ -1,9 +1,10 @@
 # The window and the coach panel
 
-The desktop window reads the same database. You may be running inside it: with config `coach_panel` on, the window's
-coach panel runs the athlete's own Claude Code, Codex or Antigravity in a terminal beside the views (ADR 0027). Nothing
-in your environment says so; the athlete's words, `coach_panel: on` and a `live` focus row in `stride viz --json` are
-the signs. In the panel the athlete sees the views while talking to you, so steering them is often the clearest answer.
+The desktop window reads the same database. You may be running inside it: when the window offers its coach panel
+(`coach_panel: on` in `stride viz --json`: config `coach_panel` on, or unset and an agent installed), the panel runs the
+athlete's own Claude Code, Codex or Antigravity in a terminal beside the views (ADR 0027). Nothing in your environment
+says so; the athlete's words, `coach_panel: on` and a `live` focus row in `stride viz --json` are the signs. In the
+panel the athlete sees the views while talking to you, so steering them is often the clearest answer.
 
 **Your sandbox.** The panel starts and resumes you with write access to the stride folder, `~/.stride`, which holds the
 database. If `stride` answers `unreadable_database`, or `database_error` with `ReadOnly`, and the message says this

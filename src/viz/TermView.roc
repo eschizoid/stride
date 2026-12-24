@@ -21,11 +21,13 @@ TermView :: [].{
 	# The terminal's grid in the window's data face, in the window's
 	# palette, inside a panel of the views' own chrome beside them: a header
 	# naming the coach with its terminal's state in a chip, the grid, and a
-	# hint line. Each cell's background where it has one, its character in
-	# its ink, box-drawing and block characters as shapes, and the cursor as
-	# a block, solid while the coach has the keyboard and hollow while the
-	# views have it. It is drawn only while the coach panel's flag is on and
-	# the panel is open.
+	# hint line, with a line above it saying which agent runs and on whose
+	# account the first time an agent starts in the panel. Each cell's
+	# background where it has one, its character in its ink, box-drawing
+	# and block characters as shapes, and the cursor as a block, solid
+	# while the coach has the keyboard and hollow while the views have it.
+	# It is drawn only while the window offers the panel and the panel is
+	# open.
 	#
 	# The number a directive names to open the panel, a number no view the
 	# window publishes takes.
@@ -43,6 +45,16 @@ TermView :: [].{
 	bottom : F32
 	bottom = 36
 
+	# the room the line that says which agent runs takes above the hint
+	# while it shows (StateCoach.telling)
+	told_h : F32
+	told_h = 20
+
+	# the room under the grid: the hint's, and the told line's while it
+	# shows
+	foot_h : Str -> F32
+	foot_h = |telling| if (telling == "") bottom else bottom + told_h
+
 	# a cell: the pitch from one character of the data face to the next at
 	# the terminal's size, which a run of text advances by, spacing included,
 	# and the terminal's line height
@@ -50,16 +62,16 @@ TermView :: [].{
 	cell = |measure| { w: (measure("00000000000", Theme.term_size, Data) - measure("0", Theme.term_size, Data)) / 10.0, h: Theme.term_line }
 
 	# the box the grid fills: the panel less its padding, under the header
-	# and above the hint
-	area : Labels.Rect -> Labels.Rect
-	area = |p| { x: p.x + Pane.coach_pad, y: p.y + top, w: F32.max(0.0, p.w - 2.0 * Pane.coach_pad), h: F32.max(0.0, p.h - top - bottom) }
+	# and above the hint and the told line while it shows
+	area : Labels.Rect, Str -> Labels.Rect
+	area = |p, telling| { x: p.x + Pane.coach_pad, y: p.y + top, w: F32.max(0.0, p.w - 2.0 * Pane.coach_pad), h: F32.max(0.0, p.h - top - foot_h(telling)) }
 
 	# the most whole cells the area holds, at least one each way and at
 	# most the helper's thousand
-	size_for : Labels.Rect, Scene.Measure -> Term.Size
-	size_for = |p, measure| {
+	size_for : Labels.Rect, Str, Scene.Measure -> Term.Size
+	size_for = |p, telling, measure| {
 		c = cell(measure)
-		a = area(p)
+		a = area(p, telling)
 		fit = |room, side| U64.min(1000, U64.max(1, (F32.floor_to_u64_try(room / side)) ?? 1))
 		{ cols: fit(a.w, c.w), rows: fit(a.h, c.h) }
 	}
@@ -210,6 +222,14 @@ TermView :: [].{
 		{ box: { x, y, w: lead + measure(words, chip_size, Prose) + Theme.chip_px, h }, words_x: x + lead, words, mid: Chrome.mid_dot(measure, x + lead, y + h / 2.0, said.head, said.tail, words) }
 	}
 
+	# The told line (StateCoach.telling) above the hint, in the panel's ink:
+	# its size, the hint's, or the chip's where the hint's would not fit the
+	# room, and cut with three dots only where neither does.
+	told_line : Scene.Measure, Str, F32 -> { text : Str, size : F32 }
+	told_line = |measure, s, room|
+		if (measure(s, 13.0, Prose) <= room) { text: s, size: 13.0 }
+		else { text: Chrome.fit_words(measure, s, room), size: Chrome.sync_size }
+
 	# the model's chip
 	model_chip : Ui.Model, Labels.Rect, Scene.Measure -> { box : Labels.Rect, words_x : F32, words : Str, mid : Try(Labels.Pt, [NoMid]) }
 	model_chip = |model, p, measure| chip_of(p, measure, pill_words(model.coach.typing.err, model.coach.who, model.coach.began, model.coach.link))
@@ -218,7 +238,7 @@ TermView :: [].{
 	labels = |model, p, focused, measure| {
 		head = { x: p.x, y: p.y, w: p.w, h: head_h }
 		foot = { x: p.x, y: p.y + p.h - bottom, w: p.w, h: bottom }
-		a = area(p)
+		a = area(p, model.coach.telling)
 		c = cell(measure)
 		cw = model_chip(model, p, measure)
 		chip = cw.box
@@ -230,10 +250,13 @@ TermView :: [].{
 			gone_lines(model.coach.link, a.w, measure),
 			|l, i| Scene.fixed(measure, Scene.data(l, Theme.term_size, Theme.ink), { x: a.x, y: a.y + U64.to_f32(i) * c.h, align: Left }, a),
 		)
+		told_box = { x: p.x, y: p.y + p.h - bottom - told_h, w: p.w, h: told_h }
+		told = told_line(measure, model.coach.telling, told_box.w - 2.0 * Pane.coach_pad)
 		List.join([
 			[Scene.fixed(measure, Scene.prose(title_text, name_size, if (focused) Theme.ink else Theme.ink_muted), { x: p.x + name_x, y: p.y + 24.0 - name_size / 2.0, align: Left }, head)],
 			if (words == "") [] else [Scene.fixed(measure, Scene.prose(words, chip_size, Theme.ink_muted), { x: words_x, y: chip.y + Theme.chip_py, align: Left }, chip)],
 			[Scene.fixed(measure, Scene.prose(hint, 13.0, Theme.ink_faint), { x: p.x + Pane.coach_pad, y: p.y + p.h - 26.0, align: Left }, foot)],
+			if (model.coach.telling == "") [] else [Scene.fixed(measure, Scene.prose(told.text, told.size, Theme.ink), { x: p.x + Pane.coach_pad, y: told_box.y + (told_h - told.size) / 2.0, align: Left }, told_box)],
 			gone,
 		])
 	}
@@ -429,7 +452,7 @@ TermView :: [].{
 	draw! : Ui.Model, Labels.Rect, Bool, Draw.Frame => {}
 	draw! = |model, p, focused, frame| {
 		measure = Scene.measure_of(model)
-		a = area(p)
+		a = area(p, model.coach.telling)
 		c = cell(measure)
 		Marks.draw!(frame, head_shapes(model, p, focused, measure))
 		match model.coach.link {
@@ -450,11 +473,13 @@ TermView :: [].{
 }
 
 # the grid fills the area with whole cells: in the smallest window's panel,
-# 336 by 568, a cell of 7.2 by 17 gives 42 columns and 28 rows, and a panel
-# too small for one cell still asks for one
+# 336 by 568, a cell of 7.2 by 17 gives 42 columns and 28 rows, 26 while
+# the told line shows, and a panel too small for one cell still asks for
+# one
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.6
-	TermView.size_for({ x: 628.0, y: 16.0, w: 336.0, h: 568.0 }, m) == { cols: 42, rows: 28 } and TermView.size_for({ x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, m) == { cols: 1, rows: 1 }
+	TermView.size_for({ x: 628.0, y: 16.0, w: 336.0, h: 568.0 }, "", m) == { cols: 42, rows: 28 } and TermView.size_for({ x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, "", m) == { cols: 1, rows: 1 }
+		and TermView.size_for({ x: 628.0, y: 16.0, w: 336.0, h: 568.0 }, "Claude Code runs here on your own account.", m) == { cols: 42, rows: 26 }
 }
 
 # the hollow cursor is four edges of the cursor's cell, and none where the

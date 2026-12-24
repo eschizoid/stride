@@ -602,10 +602,11 @@ pane_task! = |acc, s|
 		Err(_) => PaneStored(Err("the database could not be opened"))
 	}
 
-# a publish the load could not land, tried again off the frame loop; the
-# answer names the tick the try started at (Sync.answered)
-publish_task! : Load.Access, U64 => Msg
-publish_task! = |acc, started| Published({ started, why: Load.publish!(acc) })
+# the capabilities, published off the frame loop with whether the window
+# offers the coach panel; the answer names the tick the try started at
+# (Sync.answered) and the value it published
+publish_task! : Load.Access, U64, Bool => Msg
+publish_task! = |acc, started, coach| Published({ started, why: Load.publish!(acc, coach), coach })
 
 # One day's story, fetched when a table row is clicked. Units come from the
 # model, not a fresh config read: the window's setting is what launch (or R)
@@ -827,9 +828,9 @@ Msg : [
 	LayersStored,
 	# the panel's save, kept or why it was not
 	PaneStored(Try({}, Str)),
-	# the capabilities' publish: the tick its try started at, and "" once landed
-	# or why it did not
-	Published({ started : U64, why : Str }),
+	# the capabilities' publish: the tick its try started at, "" once landed
+	# or why it did not, and whether it said the window offers the coach panel
+	Published({ started : U64, why : Str, coach : Bool }),
 	Reloaded(Ui.Model),
 	HealthLoaded({ gen : U64, health : Db.HealthRead }),
 	ReloadFailed,
@@ -858,9 +859,13 @@ Msg : [
 	# a sync's answer and the last sync on record after it, -1 when the
 	# database could not be read
 	SyncDone({ outcome : Sync.Outcome, last : I64 }),
-	# the coach terminal's start, a session or why there is none, the next
-	# frame its helper sent, and whether a write to it went out (Term)
-	TermStarted({ started : Try(Term.Session, Str), who : Str, began : Agent.Began }),
+	# the search of the PATH for a coaching agent, whether it found one
+	# (Agent.found!)
+	AgentsSearched(Bool),
+	# the coach terminal's start, a session or why there is none, the line
+	# that says which agent runs when the panel has not said it before, the
+	# next frame its helper sent, and whether a write to it went out (Term)
+	TermStarted({ started : Try(Term.Session, Str), who : Str, began : Agent.Began, told : Str }),
 	TermRead(Term.Answer),
 	# a settings write's answer: the key, the value tried, the value held
 	# before it, and what the engine said
@@ -956,7 +961,8 @@ update! = |model0, program_input, io| {
 				DirectiveNone => acc
 				LayersStored => acc
 				PaneStored(r) => { ..acc, pane_save: { ..acc.pane_save, busy: Bool.False, err: save_why(r) } }
-				Published(pb) => { ..acc, publish: Sync.answered(acc.publish, pb.started, pb.why, acc.tick, Frame.ticks_per_second) }
+				Published(pb) => { ..acc, publish: Sync.answered(acc.publish, pb.started, pb.why, acc.tick, Frame.ticks_per_second), coach: (if (pb.why == "") { ..acc.coach, published: Published(pb.coach) } else acc.coach) }
+				AgentsSearched(found) => { ..acc, coach: StateCoach.searched(acc.coach, found) }
 				Polled(note) => { ..acc, bus_note: note }
 				# a write that landed clears the header chip's failure
 				FocusWritten => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Landed, acc.now_secs) }
@@ -1010,7 +1016,7 @@ update! = |model0, program_input, io| {
 				# and the frame's own fields; while the power view keeps the curve
 				# it asked for (StateCurve.keeps_asked), the reloading flag stays
 				# the one its chip raised, since that request may still be in flight
-				Reloaded(fresh) => { ..fresh, curve: StateCurve.on_reload(acc.curve, fresh.curve), reloading: (if (StateCurve.keeps_asked(acc.curve, fresh.curve)) acc.reloading else fresh.reloading), map: StateMap.on_reload(acc.map, fresh.map), range: acc.range, view: acc.view, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: { ..Sync.answered(acc.publish, acc.tick, fresh.publish.err, acc.tick, Frame.ticks_per_second), busy: acc.publish.busy }, full: acc.full, shift: acc.shift, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, key_note: acc.key_note, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, icons: acc.icons, font: acc.font, prose: acc.prose, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, trace: StateTrace.on_reload(acc.trace, fresh.trace, acc.booting), coach: StateCoach.on_reload(acc.coach, fresh.coach), settings: StateSettings.on_reload(acc.settings, fresh.settings), health: StateHealth.on_reload(acc.health, fresh.health, acc.booting), career: StateCareer.on_reload(acc.career, fresh.career), plan: StatePlan.on_reload(acc.plan, fresh.plan) }
+				Reloaded(fresh) => { ..fresh, curve: StateCurve.on_reload(acc.curve, fresh.curve), reloading: (if (StateCurve.keeps_asked(acc.curve, fresh.curve)) acc.reloading else fresh.reloading), map: StateMap.on_reload(acc.map, fresh.map), range: acc.range, view: acc.view, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: acc.publish, full: acc.full, shift: acc.shift, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, key_note: acc.key_note, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, icons: acc.icons, font: acc.font, prose: acc.prose, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, trace: StateTrace.on_reload(acc.trace, fresh.trace, acc.booting), coach: StateCoach.on_reload(acc.coach, fresh.coach), settings: StateSettings.on_reload(acc.settings, fresh.settings), health: StateHealth.on_reload(acc.health, fresh.health, acc.booting), career: StateCareer.on_reload(acc.career, fresh.career), plan: StatePlan.on_reload(acc.plan, fresh.plan) }
 				# only the reply for the current trace generation lands: two switches
 				# faster than the first fetch resolves would otherwise let the first,
 				# stale answer overwrite the second. A dropped stale reply leaves the
@@ -1043,7 +1049,7 @@ update! = |model0, program_input, io| {
 				SourceRead(Ok(t)) => { ..acc, map: { ..acc.map, source: Known(t), plan_due: Bool.True } }
 				SourceRead(Err(_)) => { ..acc, map: { ..acc.map, source: Unreachable(tick), plan_due: Bool.True } }
 				# the coach terminal's start and its frames (Term.started, Term.landed)
-				TermStarted(st) => { ..acc, coach: { ..acc.coach, link: Term.started(st.started), who: st.who, began: st.began } }
+				TermStarted(st) => { ..acc, coach: { ..acc.coach, link: Term.started(st.started), who: st.who, began: st.began, telling: st.told } }
 				TermRead(ans) => { ..acc, coach: { ..acc.coach, link: Term.landed(acc.coach.link, ans) } }
 				# the next write may go; a write that failed loses the helper, and
 				# the input queued behind it is dropped (UpdateCoach.typed_link)
@@ -1167,12 +1173,15 @@ update! = |model0, program_input, io| {
 			accp = { io, dir: model.stride_dir }
 			Task.spawn!(program_input, || pane_task!(accp, pane2))
 		}
-		# capabilities the load could not publish are tried again when
-		# Sync.retries says, one publish at a time, until one lands
-		publish_now = model.stride_dir != "" and !(model.booting) and Sync.retries(model.publish, tick)
+		# the capabilities go out after every load and whenever what the window
+		# offers changes, once it knows (StateCoach.publish_due); one that did
+		# not land is tried again when Sync.retries says, one publish at a
+		# time, until one lands
+		publish_now = model.stride_dir != "" and !(model.booting) and StateCoach.known(model.coach) and Sync.retries(model.publish, StateCoach.publish_due(model.coach), tick)
 		_ = if publish_now {
 			accb = { io, dir: model.stride_dir }
-			Task.spawn!(program_input, || publish_task!(accb, tick))
+			coachb = model.coach.on
+			Task.spawn!(program_input, || publish_task!(accb, tick, coachb))
 		}
 		publish2 = if (publish_now) { ..model.publish, busy: Bool.True } else model.publish
 		map_landed = List.fold(
@@ -1343,7 +1352,25 @@ update! = |model0, program_input, io| {
 						Err(NoStrideDir) => { agent: Err("the window has no stride directory"), resume: Ok("") }
 						Err(Unreachable) => { agent: Err("cannot open ${accc.dir}/db.sqlite"), resume: Ok("") }
 					}
-					TermStarted(Agent.start!(io, accc.dir, cwdc, settings, coach_size))
+					st = Agent.start!(io, accc.dir, cwdc, settings, coach_size)
+					# the line that says which agent runs, said the first time an
+					# agent starts in the panel and recorded so it is said once;
+					# a record that cannot be read or written says it again
+					told = if st.told == "" {
+						""
+					} else {
+						match Load.open_db!(accc) {
+							Ok(db) =>
+								if Db.told!(db) {
+									""
+								} else {
+									_ = Db.store_told!(db)
+									st.told
+								}
+							Err(_) => st.told
+						}
+					}
+					TermStarted({ ..st, told })
 				},
 			)
 		}
@@ -1371,6 +1398,14 @@ update! = |model0, program_input, io| {
 		# does a setting the engine stored
 		sync_reload = sync_changed(program_input.messages) or setting_changed(program_input.messages)
 		reload_spawned = want_days != model.curve.days or want_family != model.curve.family or d.is_key_pressed(KeyR) or sync_reload
+		# The search of the window's PATH for a coaching agent, which offers the
+		# panel while its flag is unset (core Bus.coach_offered): a task on the
+		# first cycle, beside the first load, and again on R and after a
+		# setting the window wrote, so an agent installed meanwhile is found;
+		# never a frame's work, and a frame never waits on it.
+		_ = if (model.booting and program_input.time.cycle_count == 0) or d.is_key_pressed(KeyR) or setting_changed(program_input.messages) {
+			Task.spawn!(program_input, || AgentsSearched(Agent.any(Agent.found!(io, (Platform.system!(io)).system))))
+		}
 		# R is the full reload: every table, for an athlete who just synced,
 		# and a sync that changed them runs it too. A chip is a curve change,
 		# and takes load_curve_window!'s path.
@@ -1648,7 +1683,7 @@ update! = |model0, program_input, io| {
 		used = !List.is_empty(d.events) or typing_used or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
 		last_active = if (used) tick else model.last_active
 		_ = Window.set_target_fps!(Capped(Frame.frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, map: { ..model.map, data: map2, speed: map_speed2, marks: map_marks2, tiles: tile_plan.slots, source: map_source2, planned: (if (planning) { cam: map_shown, tick } else model.map.planned), plan_due: model.map.plan_due and !planning, heat: map_heat2, play: map_play2, painted_view: (if (map_paint2) view2 else model.map.painted_view), load: (if (map_spawn) Loading else model.map.load), gen: map_gen2, cam: map_cam2, moved: map_moved2, place: map_place2, drag: map_drag2, card: map_card3, rt: map_rt2, paint: map_paint2, painted: (if (map_paint2) map_shown else model.map.painted) }, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), tick, view_anim, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, pane: pane2, pane_save: pane_save2, publish: publish2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b, trace: { ..model.trace, zoom: trace_zoom2, pan: trace_pan2, sel: want_sel2, refetch: Bool.False, gen: trace_gen2, loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace.loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, samples: trace2, segs: segs2m, dur: trace_dur2, day: trace_day2, unit: trace_unit2, splits: trace_splits2, laps: trace_laps2, sets: trace_sets2, hr: trace_hr2, wbal: trace_wbal2, layers: layers2, sport: want_sport2 }, curve: { ..model.curve, bests_off: bests_off2, days: want_days, family: want_family }, coach: { ..model.coach, link: coach2, typing: typing2 }, settings: { ..model.settings, ui: set_ui2 }, health: { ..model.health, off: health_off2, read: health2, due: Bool.False, gen: health_gen2 }, career: { ..model.career, spine_idx: spine_idx }, lifts: { ..model.lifts, off: lifts_off2, last_off: last_off2 }, weeks: { ..model.weeks, cursor: week_cursor3 }, plan: { ..model.plan, week_off: week_off2, detail_day: detail_day2, detail: (if (detail_day2 != model.plan.detail_day) [] else model.plan.detail) } })
+		Ok({ ..model, map: { ..model.map, data: map2, speed: map_speed2, marks: map_marks2, tiles: tile_plan.slots, source: map_source2, planned: (if (planning) { cam: map_shown, tick } else model.map.planned), plan_due: model.map.plan_due and !planning, heat: map_heat2, play: map_play2, painted_view: (if (map_paint2) view2 else model.map.painted_view), load: (if (map_spawn) Loading else model.map.load), gen: map_gen2, cam: map_cam2, moved: map_moved2, place: map_place2, drag: map_drag2, card: map_card3, rt: map_rt2, paint: map_paint2, painted: (if (map_paint2) map_shown else model.map.painted) }, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), tick, view_anim, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, sync: sync2, now_secs: now, scale_at: scale_at2, pane: pane2, pane_save: pane_save2, publish: publish2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b, trace: { ..model.trace, zoom: trace_zoom2, pan: trace_pan2, sel: want_sel2, refetch: Bool.False, gen: trace_gen2, loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace.loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, samples: trace2, segs: segs2m, dur: trace_dur2, day: trace_day2, unit: trace_unit2, splits: trace_splits2, laps: trace_laps2, sets: trace_sets2, hr: trace_hr2, wbal: trace_wbal2, layers: layers2, sport: want_sport2 }, curve: { ..model.curve, bests_off: bests_off2, days: want_days, family: want_family }, coach: { ..model.coach, link: coach2, typing: typing2, telling: (if (panel_on) model.coach.telling else "") }, settings: { ..model.settings, ui: set_ui2 }, health: { ..model.health, off: health_off2, read: health2, due: Bool.False, gen: health_gen2 }, career: { ..model.career, spine_idx: spine_idx }, lifts: { ..model.lifts, off: lifts_off2, last_off: last_off2 }, weeks: { ..model.weeks, cursor: week_cursor3 }, plan: { ..model.plan, week_off: week_off2, detail_day: detail_day2, detail: (if (detail_day2 != model.plan.detail_day) [] else model.plan.detail) } })
 	}
 }
 

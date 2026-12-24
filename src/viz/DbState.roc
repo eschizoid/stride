@@ -13,10 +13,11 @@ DbState :: [].{
 	load_layers! : Sqlite.Database => Bus.Layers
 	load_layers! = |db| Bus.layers_stored(DbKit.config_value!(db, Bus.layers_key))
 
-	# the coach panel's flag as config keeps it (core Bus.coach_key): off
-	# when none is stored or it says anything but on
-	load_coach! : Sqlite.Database => Bool
-	load_coach! = |db| Bus.coach_on(DbKit.config_value!(db, Bus.coach_key))
+	# the coach panel's flag as config keeps it (core Bus.coach_setting):
+	# unset when no row holds it, on when it says on, and off when it says
+	# anything else or the read failed
+	load_coach! : Sqlite.Database => Bus.CoachSetting
+	load_coach! = |db| Bus.coach_setting(DbKit.config_read!(db, Bus.coach_key))
 
 	# ── the window's own state ──────────────────────────────────────────────
 	# viz_state holds the window's layout as the athlete left it between
@@ -44,6 +45,26 @@ DbState :: [].{
 
 	load_pane! : Sqlite.Database => Pane.State
 	load_pane! = |db| Pane.stored(state_value!(db, Pane.open_key), state_value!(db, Pane.split_key))
+
+	# Whether the panel has said which agent it runs and on whose account
+	# (Agent.told_text), which it says once: the key's row in viz_state,
+	# written when an agent first starts in the panel. A table that is
+	# deleted or cannot be read says it again, which costs one line.
+	told_key : Str
+	told_key = "coach_told"
+
+	told! : Sqlite.Database => Bool
+	told! = |db| state_value!(db, told_key) == "1"
+
+	# records that the line was said; whether the write landed
+	store_told! : Sqlite.Database => Bool
+	store_told! = |db| {
+		_ = db.execute!(state_ddl, [])
+		match db.execute!("INSERT OR REPLACE INTO viz_state (key, value) VALUES (:k, '1')", [{ name: ":k", value: String(told_key) }]) {
+			Ok(_) => Bool.True
+			Err(_) => Bool.False
+		}
+	}
 
 	# Keeps the panel's open state and split for the next launch in one
 	# transaction, so two saves never interleave and a save that fails

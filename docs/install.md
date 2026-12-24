@@ -131,9 +131,11 @@ the next call can continue.
 
 ## An agent for the coach panel
 
-The app window's coach panel (`stride config set coach_panel on`) runs an AI agent you install yourself, beside the
-views. `stride config set coach_agent` names which one: `claude`, `codex`, `agy` or `shell`; unset, the panel runs the
-first of Claude Code, Codex and Antigravity it finds on the PATH. Each one installs with its own command:
+The app window's coach panel runs an AI agent you install yourself, beside the views. Once one is installed where the
+window can find it, the panel's button is there; the agent starts only when you open the panel, and runs on your own
+account. `stride config set coach_panel on` shows the button whatever is installed, and `off` hides it for good.
+`stride config set coach_agent` names which one: `claude`, `codex`, `agy` or `shell`; unset, the panel runs the first of
+Claude Code, Codex and Antigravity it finds on the PATH. Each one installs with its own command:
 
 - Claude Code: `npm install -g @anthropic-ai/claude-code`
 - Codex: `npm install -g @openai/codex`
@@ -145,8 +147,8 @@ first of Claude Code, Codex and Antigravity it finds on the PATH. Each one insta
 The agent signs in with its own login, as it does in a terminal, and the panel never reads its credentials. Each start
 after the first reopens the agent's last conversation and sends it nothing, so it waits for you to type; after an update
 changes the coaching instructions, it sends one short message asking the agent to read them again.
-`stride config set coach_resume off` starts a new conversation every time instead.
-[docs/viz.md](viz.md#the-coach-panel-behind-its-flag) describes the panel.
+`stride config set coach_resume off` starts a new conversation every time instead. [docs/viz.md](viz.md#the-coach-panel)
+describes the panel.
 
 ## Without a Strava subscription
 

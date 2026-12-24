@@ -293,10 +293,10 @@ Sync :: [].{
 		else if (why == "") { busy: Bool.False, err: "", landed: started, fails: 0, due: now }
 		else { busy: Bool.False, err: why, landed: p.landed, fails: p.fails + 1, due: now + retry_secs(why, p.fails + 1) * tps }
 
-	# whether this tick starts a try: a failure on record, none in flight,
-	# and its wait over
-	retries : Publish, U64 -> Bool
-	retries = |p, tick| p.err != "" and !(p.busy) and tick >= p.due
+	# whether this tick starts a try: a failure on record or a publish owed
+	# (StateCoach.publish_due), none in flight, and the last wait over
+	retries : Publish, Bool, U64 -> Bool
+	retries = |p, owed, tick| (p.err != "" or owed) and !(p.busy) and tick >= p.due
 
 	# The header chip. A run in flight keeps it: the athlete asked for that
 	# run, and a sync is itself a writer that can hold the database the
@@ -514,7 +514,8 @@ expect Sync.is_lock("database is locked") and Sync.is_lock("database table is lo
 expect Sync.retry_secs("database is locked", 9) == 1 and Sync.retry_secs("database or disk is full", 1) == 2 and Sync.retry_secs("database or disk is full", 3) == 8 and Sync.retry_secs("database or disk is full", 6) == 60 and Sync.retry_secs("database or disk is full", 40) == 60
 
 # a failure waits its retry, a landed publish clears it, and an answer from
-# a try that started before the newest landed one changes nothing but busy
+# a try that started before the newest landed one changes nothing but busy;
+# a publish owed starts once nothing is in flight and the last wait is over
 expect {
 	p0 = { busy: Bool.True, err: "", landed: 0, fails: 0, due: 0 }
 	locked = Sync.answered(p0, 100, "database is locked", 110, 60)
@@ -523,10 +524,11 @@ expect {
 	stale = Sync.answered({ ..landed, busy: Bool.True }, 290, "database is locked", 320, 60)
 	locked == { busy: Bool.False, err: "database is locked", landed: 0, fails: 1, due: 170 }
 		and full.fails == 2 and full.due == 180 + 4 * 60
-		and !(Sync.retries(full, 180 + 4 * 60 - 1)) and Sync.retries(full, 180 + 4 * 60)
+		and !(Sync.retries(full, Bool.False, 180 + 4 * 60 - 1)) and Sync.retries(full, Bool.False, 180 + 4 * 60)
 		and landed == { busy: Bool.False, err: "", landed: 300, fails: 0, due: 310 }
-		and stale == landed and !(Sync.retries(stale, 9999))
-		and !(Sync.retries({ ..locked, busy: Bool.True }, 9999))
+		and stale == landed and !(Sync.retries(stale, Bool.False, 9999))
+		and !(Sync.retries({ ..locked, busy: Bool.True }, Bool.True, 9999))
+		and Sync.retries(landed, Bool.True, 310) and !(Sync.retries(landed, Bool.True, 309)) and !(Sync.retries(landed, Bool.False, 9999))
 }
 
 # a failure other than a lock says what it was in the chip

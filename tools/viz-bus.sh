@@ -182,6 +182,9 @@ EOF
 chmod +x "$bin/stride"
 
 HOME="$home" PATH="$bin:$PATH" stride init >/dev/null
+# the coach panel off until the run that turns it on: unset, the window
+# offers it when its PATH holds a coaching agent, which the caller's may
+HOME="$home" PATH="$bin:$PATH" stride config set coach_panel off >/dev/null
 db="$home/.stride/db.sqlite"
 q() { sqlite3 -cmd '.timeout 5000' "$db" "$1"; }
 

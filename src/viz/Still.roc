@@ -66,9 +66,10 @@ Still :: [].{
 	still_now = |m, wall| if (m.still and m.last_sync >= 0) m.last_sync else wall
 
 	# whether a still window's capture may fire: doctor has answered the health
-	# tab, whose dot the header draws on every view; the coach terminal is not
-	# mid-start; and the map's playback has built the routes its markers ride.
-	# A live window's capture waits on none of them.
+	# tab, whose dot the header draws on every view; the window knows whether
+	# it offers the coach panel, whose chip the title row draws; the coach
+	# terminal is not mid-start; and the map's playback has built the routes
+	# its markers ride. A live window's capture waits on none of them.
 	still_settled : Ui.Model -> Bool
 	still_settled = |m| {
 		doctor = m.stride_dir == "" or (
@@ -77,10 +78,12 @@ Still :: [].{
 				_ => Bool.True
 			}
 		)
-		coach = match m.coach.link {
-			Starting => Bool.False
-			_ => Bool.True
+		offer_known = m.coach.setting != Unset or m.coach.looked
+		starting = match m.coach.link {
+			Starting => Bool.True
+			_ => Bool.False
 		}
+		coach = offer_known and !starting
 		!(m.still) or (doctor and coach and (m.view != 12 or UpdateMap.speed_ready(m.map.speed, m.tick)))
 	}
 }
@@ -107,5 +110,5 @@ expect {
 	Still.still_settled(m) and !(Still.still_settled(s)) and Still.still_settled({ ..s, health: { ..s.health, read: Unread("slow") } })
 		and !(Still.still_settled({ ..s, coach: { ..s.coach, link: Starting }, health: { ..s.health, read: Unread("slow") } }))
 		and !(Still.still_settled({ ..s, view: 12, map: { ..s.map, speed: Unbuilt }, tick: 9, health: { ..s.health, read: Unread("slow") } }))
-		and Still.still_settled({ ..s, view: 12, map: { ..s.map, speed: Built({ tick: 3, longest: 60.0 }) }, tick: 9, health: { ..s.health, read: Unread("slow") } })
+		and Still.still_settled({ ..s, view: 12, map: { ..s.map, speed: Built({ tick: 3, longest: 60.0 }) }, tick: 9, health: { ..s.health, read: Unread("slow") } }) and !(Still.still_settled({ ..s, coach: { ..s.coach, setting: Unset, looked: Bool.False }, health: { ..s.health, read: Unread("slow") } })) and Still.still_settled({ ..s, coach: { ..s.coach, setting: Unset, looked: Bool.True }, health: { ..s.health, read: Unread("slow") } })
 }

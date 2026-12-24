@@ -146,6 +146,23 @@ Agent :: [].{
 	found! : App.Io, Platform.System => Found
 	found! = |io, system| found_of(Platform.agent_search!(io, system))
 
+	# whether the PATH holds any of the three agents, which offers the panel
+	# when its flag is unset (core Bus.coach_offered)
+	any : Found -> Bool
+	any = |f| f.claude or f.codex or f.agy
+
+	# The line the panel says the first time an agent starts in it: which
+	# agent runs, and that it runs on the athlete's own account, as it would
+	# in their terminal. The shell, and a start that runs no agent, say
+	# nothing.
+	told_text : Choice -> Str
+	told_text = |c|
+		match c {
+			Run(Shell) => ""
+			Run(k) => "${label(k)} runs here on your own account."
+			_ => ""
+		}
+
 	# The first thing the coach is asked, with where the stride skill's
 	# instructions are when the window knows.
 	first_prompt : Str -> Str
@@ -550,8 +567,10 @@ Agent :: [].{
 	# Starts the coach's terminal: reads which agent to run and whether it
 	# resumes, finds it, writes its grant (granted!) and starts stride-term
 	# with it (Term.start!), or says why nothing starts. The name is what
-	# the chip calls what runs, and `began` how the start began.
-	start! : App.Io, Str, Str, { agent : Try(Str, Str), resume : Try(Str, Str) }, Term.Size => { started : Try(Term.Session, Str), who : Str, began : Began }
+	# the chip calls what runs, `began` how the start began, and `told` the
+	# line that says which agent runs (told_text) once the terminal has
+	# started, "" when nothing started.
+	start! : App.Io, Str, Str, { agent : Try(Str, Str), resume : Try(Str, Str) }, Term.Size => { started : Try(Term.Session, Str), who : Str, began : Began, told : Str }
 	start! = |io, dir, cwd, settings, size| {
 		known = Platform.system!(io)
 		system = known.system
@@ -560,10 +579,13 @@ Agent :: [].{
 		match program(c, dir, plugin.root, plugin.mark, Bus.resume_on(settings.resume), system) {
 			Ok(line) =>
 				match granted!(io, dir, c, system) {
-					Ok({}) => { started: Platform.noted(Term.start!(io, system, dir, size, line), known.note), who: name(c), began: began(c) }
-					Err(why) => { started: Err(why), who: name(c), began: began(c) }
+					Ok({}) => {
+						started = Platform.noted(Term.start!(io, system, dir, size, line), known.note)
+						{ started, who: name(c), began: began(c), told: if (started.is_ok()) told_text(c) else "" }
+					}
+					Err(why) => { started: Err(why), who: name(c), began: began(c), told: "" }
 				}
-			Err(why) => { started: Err(why), who: name(c), began: began(c) }
+			Err(why) => { started: Err(why), who: name(c), began: began(c), told: "" }
 		}
 	}
 
@@ -809,3 +831,15 @@ expect List.all(
 )
 	and List.contains(Agent.start_of(Claude, "/h/.stride", "", "", Bool.True).fresh, "${Agent.workdir("/h/.stride")}/.claude/stride-permissions.json")
 	and Str.contains(Agent.grant_text("/h/.stride", "coach/.codex/rules/stride.rules"), "/h/.stride/coach/.codex/rules/stride.rules")
+
+# any agent the search found offers an unset panel, and none does not; the
+# first-open line names the agent that runs and the athlete's own account
+# in one short sentence, and the shell or a start that runs nothing says
+# nothing
+expect {
+	none = { claude: Bool.False, codex: Bool.False, agy: Bool.False }
+	!(Agent.any(none)) and Agent.any({ ..none, claude: Bool.True }) and Agent.any({ ..none, codex: Bool.True }) and Agent.any({ ..none, agy: Bool.True })
+		and Agent.any(Agent.found_of("agy\n")) and !(Agent.any(Agent.found_of("")))
+		and Agent.told_text(Run(Claude)) == "Claude Code runs here on your own account." and Agent.told_text(Run(Codex)) == "Codex runs here on your own account." and Agent.told_text(Run(Agy)) == "Antigravity runs here on your own account."
+		and Agent.told_text(Run(Shell)) == "" and Agent.told_text(Bare) == "" and Agent.told_text(Missing(Claude)) == "" and Agent.told_text(Unread("x")) == ""
+}

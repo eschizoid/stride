@@ -243,6 +243,8 @@ Db :: [].{
 	load_layers! = DbState.load_layers!
 	load_coach! = DbState.load_coach!
 	load_pane! = DbState.load_pane!
+	told! = DbState.told!
+	store_told! = DbState.store_told!
 	store_pane! = DbState.store_pane!
 	record_pane_error! = DbState.record_pane_error!
 	store_layers! = DbState.store_layers!
