@@ -606,6 +606,20 @@ any bridge, says so (`work.read` false, `work.reason_code`). A run/walk, a run t
 between its running stretches or for a twentieth of its running span in one, reports those stretches as its segments,
 and is left out of the strapless threshold comparison; a run with one short walk break is a run.
 
+Its `cadence` line, for a ride, a row or a run, gives the session's rate while moving from its cadence stream (core
+Cadence): a ride's crank revolutions a minute (`cadence 88 rpm while pedalling`), a row's strokes a minute
+(`stroke rate 24 strokes/min while rowing`) and a run's steps a minute (`cadence 172 steps/min while moving`; Strava's
+API sends a run's strides, one foot, and they are doubled to steps). The mean is over the seconds that read above zero,
+so coasting, stops and the rests between pieces are left out, and each sample holds until the next within the bridge the
+pace bests use. Each work rep under the `shape` line carries its own rate beside its power or pace
+(`rep 1  4:00 @ 230W · 92 rpm`). A row whose watts are a power meter's also shows its work a stroke, the work of its
+seconds over the strokes in them (`480 J a stroke`), for the session and each rep. A recording without a cadence stream,
+or whose readings are all 0, says so instead (`cadence not recorded: no cadence stream`) and its reps carry no rate; the
+JSON's `cadence` has `known` false with `reason_code` (`no_stream`, `no_reading`, or `not_read` for a sport with no
+cadence) and `per_min` 0, `unit_code` names what it counts, and each segment carries `cadence` and `work_per_stroke_j`
+with their flags. They are read from the stored stream each time, so they need no `analyze`. The window shows the same
+rates on the session trace (docs/viz.md).
+
 ### `stride power-curve [days] [sport] [setting]`
 
 _What's my power at every duration?_ The power-duration curve — best watts held for 5 s through 60 min across a window

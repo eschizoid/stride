@@ -3,6 +3,7 @@ import core.Units
 import core.Sports
 import core.Load
 import core.WorkShare
+import core.Cadence
 import Metrics
 import WorkRest
 import Render
@@ -161,18 +162,47 @@ RenderActivity :: [].{
 	work_line : [Metric, Imperial], Str, WorkRest.View -> Str
 	work_line = |units, sport, w| Str.join_with(WorkShare.parts(units, sport, w), " · ")
 
-	# per-rep detail lines under the summary — one work rep per line, HR only when
-	# measured (honest absence: a rep with no HR simply has no hr clause)
-	segments_block : [Metric, Imperial], List(SegRow) -> Str
-	segments_block = |units, segs| {
+	# The `activity` line for a session's cadence (core Cadence): its rate
+	# while moving and a row's work a stroke, or why it has none; "" for a
+	# sport with no cadence.
+	cadence_line : Cadence.Read, Try(F64, [NoStroke]) -> Str
+	cadence_line = |cad, stroke| {
+		said = Cadence.session_text(cad)
+		match stroke {
+			Ok(j) if cad.session.known => "${said} · ${Cadence.stroke_text(j)}"
+			_ => said
+		}
+	}
+
+	# A rep's cadence and a row's work a stroke, each only when it has one.
+	rep_cadence : Cadence.Read, SegRow -> List(Str)
+	rep_cadence = |cad, s| {
+		rate = Cadence.block(cad, s.start_s, s.dur_s)
+		stroke = Cadence.per_stroke_j(cad, Within(s.start_s, s.start_s + s.dur_s))
+		if rate.known {
+			match stroke {
+				Ok(j) => [Cadence.rate_text(cad.count, rate.per_min), Cadence.stroke_text(j)]
+				Err(_) => [Cadence.rate_text(cad.count, rate.per_min)]
+			}
+		} else {
+			[]
+		}
+	}
+
+	# per-rep detail lines under the summary — one work rep per line, its
+	# cadence and HR only when measured (honest absence: a rep with no HR
+	# simply has no hr clause)
+	segments_block : [Metric, Imperial], List(SegRow), (SegRow -> List(Str)) -> Str
+	segments_block = |units, segs, cadence_of| {
 		works = List.keep_if(segs, |s| s.kind == "work")
 		lines = List.map_with_index(
 			works,
 			|w, i| {
 				base = "rep ${I64.to_str(((i)).to_i64_wrap() + 1)}  ${Render.mmss(w.dur_s)} @ ${seg_value(units, w.avg_signal, w.signal)}${seg_unit(units, w.signal)}"
+				cad_part = Str.join_with(List.map(cadence_of(w), |p| " · ${p}"), "")
 				hr_part = if (w.avg_hr > 0.0) " · hr ${Render.fmt0(w.avg_hr)} avg / ${Render.fmt0(w.peak_hr)} peak" else ""
 				drop_part = if (w.rec_drop_known) " · 60s drop ${Render.signed(w.rec_drop)}" else ""
-				Str.join_with([base, hr_part, drop_part], "")
+				Str.join_with([base, cad_part, hr_part, drop_part], "")
 			},
 		)
 		Str.join_with(lines, "\n")
@@ -1142,8 +1172,8 @@ expect {
 # rep lines carry HR only when measured; drift needs two measured reps
 expect {
 	seg = |hr, drop_known| { ordinal: 0.I64, kind: "work", start_s: 0.I64, dur_s: 180.I64, avg_signal: 250.0, signal: "power", peak_hr: hr + 8.0, avg_hr: hr, rec_drop: 20.0, rec_drop_known: drop_known }
-	with_hr = RenderActivity.segments_block(Metric, [seg(150.0, True)])
-	no_hr = RenderActivity.segments_block(Metric, [seg(0.0, False)])
+	with_hr = RenderActivity.segments_block(Metric, [seg(150.0, True)], |_| [])
+	no_hr = RenderActivity.segments_block(Metric, [seg(0.0, False)], |_| [])
 	drift = RenderActivity.seg_hr_drift([seg(150.0, True), seg(158.0, True)])
 	Str.contains(with_hr, "hr 150 avg / 158 peak") and Str.contains(with_hr, "60s drop +20")
 		and !(Str.contains(no_hr, "hr"))
@@ -1374,3 +1404,19 @@ expect RenderActivity.scored_without_threshold([{ fam: "Walk", lm: "imputed", n:
 		{ name: "walking", how: "scored from your median for the sport, time in heart-rate zones, which need no threshold; 4 unscored: no power, heart rate or rating, and fewer than 5 measured walking sessions in the 90 days before it to fill its load from" },
 		{ name: "yoga", how: "scored from time in heart-rate zones, which needs no threshold; 1 unscored: no heart rate and no rating" },
 	]
+
+# A rep's line carries its cadence beside its power, and a row's its work a
+# stroke; a ride without a cadence stream says so on its own line and its
+# reps carry no rate, never a 0.
+expect {
+	secs = |from, n, v| Iter.fold((0.I64..<n).iter(), [], |acc, i| List.append(acc, { t: from + i, v }))
+	rep = { ordinal: 1.I64, kind: "work", start_s: 300.I64, dur_s: 240.I64, avg_signal: 230.0, signal: "power", peak_hr: 0.0, avg_hr: 0.0, rec_drop: 0.0, rec_drop_known: Bool.False }
+	ride = Cadence.read("Ride", List.concat(secs(0, 300, 85.0), secs(300, 300, 92.0)))
+	row = Cadence.with_watts(Cadence.read("Rowing", List.concat(secs(0, 300, 22.0), secs(300, 300, 28.0))), secs(0, 600, 230.0))
+	bare = Cadence.read("Ride", [])
+	RenderActivity.segments_block(Metric, [rep], |s| RenderActivity.rep_cadence(ride, s)) == "rep 1  4:00 @ 230W · 92 rpm"
+		and RenderActivity.segments_block(Metric, [rep], |s| RenderActivity.rep_cadence(row, s)) == "rep 1  4:00 @ 230W · 28 strokes/min · 493 J a stroke"
+		and RenderActivity.segments_block(Metric, [rep], |s| RenderActivity.rep_cadence(bare, s)) == "rep 1  4:00 @ 230W"
+		and RenderActivity.cadence_line(bare, Cadence.per_stroke_j(bare, Whole)) == "cadence not recorded: no cadence stream"
+		and Str.starts_with(RenderActivity.cadence_line(row, Cadence.per_stroke_j(row, Whole)), "stroke rate 25 strokes/min while rowing · ")
+}

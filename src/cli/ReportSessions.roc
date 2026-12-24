@@ -22,6 +22,7 @@ import Scoring
 import Thresholds
 import Render
 import WorkRest
+import core.Cadence
 import core.Fmt
 import core.Laps
 import core.Sports
@@ -268,9 +269,9 @@ ReportSessions :: [].{
 									Metric => splits_payload
 									Imperial => Metrics.splits(dist_pairs, alt_pairs, hr_pairs, 1609.344)
 								}
-							{ max_hr: List.fold(hr_pairs, 0.0.F64, |acc, p| (acc).max(p.v)), best_60: best(60), best_180: best(180), best_300: best(300), best_1200: best(1200), easy_s: pi.easy_s, moderate_s: pi.moderate_s, hard_s: pi.hard_s, failed: decoded.failed, has_watts: !(List.is_empty(watts_pairs)), has_dist: !(List.is_empty(Streams.stream_pairs(streams.time, streams.distance))), splits_payload, splits_display }
+							{ max_hr: List.fold(hr_pairs, 0.0.F64, |acc, p| (acc).max(p.v)), best_60: best(60), best_180: best(180), best_300: best(300), best_1200: best(1200), easy_s: pi.easy_s, moderate_s: pi.moderate_s, hard_s: pi.hard_s, failed: decoded.failed, has_watts: !(List.is_empty(watts_pairs)), has_dist: !(List.is_empty(Streams.stream_pairs(streams.time, streams.distance))), splits_payload, splits_display, cad: Cadence.with_watts(Cadence.read(a.sport, Streams.stream_pairs(streams.time, streams.cadence)), watts_pairs) }
 						}
-						Null => { max_hr: 0.0, best_60: 0.0, best_180: 0.0, best_300: 0.0, best_1200: 0.0, easy_s: 0, moderate_s: 0, hard_s: 0, failed: False, has_watts: False, has_dist: False, splits_payload: [], splits_display: [] }
+						Null => { max_hr: 0.0, best_60: 0.0, best_180: 0.0, best_300: 0.0, best_1200: 0.0, easy_s: 0, moderate_s: 0, hard_s: 0, failed: False, has_watts: False, has_dist: False, splits_payload: [], splits_display: [], cad: Cadence.read(a.sport, []) }
 					}
 				# W' balance: what the ride did to the capacity above critical
 				# power, against the fit as it stood before the ride's own date,
@@ -301,6 +302,23 @@ ReportSessions :: [].{
 				wbal_exceeded = wbal.exceeded
 				pintensity = { easy_s: detail.easy_s, moderate_s: detail.moderate_s, hard_s: detail.hard_s }
 				has_power_intensity = (pintensity.easy_s + pintensity.moderate_s + pintensity.hard_s) > 0
+				# cadence, stroke rate or steps (core Cadence): the session's rate
+				# while moving and each block's, and a row's work a stroke from a
+				# meter's watts, read from the stored stream
+				cad = detail.cad
+				cad_stroke = Cadence.per_stroke_j(cad, Whole)
+				cad_stroke_known : Bool
+				cad_stroke_known = cad_stroke.is_ok()
+				seg_payload = List.map(
+					seg_rows,
+					|s| {
+						rate = Cadence.block(cad, s.start_s, s.dur_s)
+						stroke = Cadence.per_stroke_j(cad, Within(s.start_s, s.start_s + s.dur_s))
+						stroke_known : Bool
+						stroke_known = stroke.is_ok()
+						{ ordinal: s.ordinal, kind: s.kind, start_s: s.start_s, dur_s: s.dur_s, avg_signal: s.avg_signal, signal: s.signal, peak_hr: s.peak_hr, avg_hr: s.avg_hr, rec_drop: s.rec_drop, rec_drop_known: s.rec_drop_known, cadence: rate.per_min, cadence_known: rate.known, work_per_stroke_j: stroke ?? 0.0, work_per_stroke_known: stroke_known }
+					},
+				)
 
 				# ── personal baselines (#160): THIS ride vs the athlete's own prior
 				# comparables. Comparability is Progress.duration_band + sport_family
@@ -479,9 +497,21 @@ ReportSessions :: [].{
 						# working stretches' speed, watts, heart rate and output a beat,
 						# each with its flag; `read` false with the reason when it was not
 						work: a.work,
+						# a ride's cadence, a row's stroke rate or a run's steps a minute
+						# while moving (core Cadence), with the unit it counts in and a
+						# row's work a stroke; `known` false with the reason when absent
+						cadence: {
+							known: cad.session.known,
+							per_min: cad.session.per_min,
+							unit_code: Cadence.unit_code(cad.count),
+							reason_code: cad.session.reason_code,
+							work_per_stroke_j: cad_stroke ?? 0.0,
+							work_per_stroke_known: cad_stroke_known,
+						},
 						# detected structure (ADR 0008), ADDITIVE. Empty list + "" = none
 						# detected or no stream signal — reporting only, never a judgment.
-						segments: seg_rows,
+						# Each segment carries its own cadence and work a stroke, each with its flag.
+						segments: seg_payload,
 						# the tank: how low it went and where it ended, plus the
 						# fit it was measured against (a CP from a thin window is
 						# a different claim from one fitted on a rich one)
@@ -574,6 +604,8 @@ ReportSessions :: [].{
 						Stdout.line!("hr     max ${Render.fmt0(detail.max_hr)} · avg ${Render.fmt0(a.avg_hr_scored)}${recorded_note}")
 					else
 						Ok({}))?
+					cad_text = RenderActivity.cadence_line(cad, cad_stroke)
+					(if (Str.is_empty(cad_text)) Ok({}) else Stdout.line!(cad_text))?
 					work_text = RenderActivity.work_line(units, a.sport, a.work)
 					(if (Str.is_empty(work_text)) Ok({}) else Stdout.line!("work   ${work_text}"))?
 					# detected structure — absent line when nothing detected (honest absence)
@@ -585,7 +617,7 @@ ReportSessions :: [].{
 								Ok(d) => "\nhr drift ${Render.signed(d)} bpm across reps — rising = fatigue accumulating"
 								Err(_) => ""
 							}
-							Stdout.line!("shape  ${interval_summary_display}\n${RenderActivity.segments_block(units, seg_rows)}${drift_line}")
+							Stdout.line!("shape  ${interval_summary_display}\n${RenderActivity.segments_block(units, seg_rows, |s| RenderActivity.rep_cadence(cad, s))}${drift_line}")
 						}
 					)?
 					# splits — absent section when no distance stream (honest absence);

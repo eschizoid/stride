@@ -137,7 +137,10 @@ come first; name such a row to the athlete rather than reasoning from its date. 
 
 ### `stride activity <id>`
 
-- `{id, name, date, sport, moving_time, distance_m, load, load_model, threshold_source, unscored_reason_code, ftp_used, np_w, intensity, power_known, intensity_known, avg_hr, max_hr, hr_known, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known, hard_s, hard_by_power_s, power_intensity, power_bests, pace_bests, decoupling_pct, decoupling_known, decoupling_signal, interval_summary, segments, hr_drift, hr_drift_known, detection_attempted, pool_length_m, pool_length_known, rests_from, work, streams_unreadable, baselines, w_prime_balance, splits, erg_scale, erg_scale_known}`
+- `{id, name, date, sport, moving_time, distance_m, load, load_model, threshold_source, unscored_reason_code, ftp_used, np_w, intensity, power_known, intensity_known, avg_hr, max_hr, hr_known, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known, hard_s, hard_by_power_s, power_intensity, power_bests, pace_bests, decoupling_pct, decoupling_known, decoupling_signal, interval_summary, segments, hr_drift, hr_drift_known, detection_attempted, pool_length_m, pool_length_known, rests_from, work, streams_unreadable, baselines, w_prime_balance, splits, erg_scale, erg_scale_known, cadence}`
+- `cadence` `{known, per_min, unit_code, reason_code, work_per_stroke_j, work_per_stroke_known}`
+- each segment
+  `{ordinal, kind, start_s, dur_s, avg_signal, signal, peak_hr, avg_hr, rec_drop, rec_drop_known, cadence, cadence_known, work_per_stroke_j, work_per_stroke_known}`
 - `work`
   `{read, basis, reason_code, share_known, working_s, resting_s, longest_s, working_pct, err_s, err_pct, longest_err_s, spacing_s, speed_mps, speed_known, watts, watts_known, hr, hr_known, per_beat, per_beat_known, per_beat_lens}`
 - `power_intensity` `{easy_s, moderate_s, hard_s}`
