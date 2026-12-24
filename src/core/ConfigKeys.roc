@@ -23,9 +23,11 @@ ConfigKeys :: [].{
 			or Str.ends_with(k, "_secret")
 
 	# How a settable key's value is written: one of a closed set of values,
-	# on or off (with the value an absent key reads as), free words, a whole
-	# number, or a number that may carry a decimal point.
-	Kind : [Choice(List(Str)), OnOff(Str), Words, Whole, Decimal]
+	# on or off (with the value an absent key reads as), on or off with an
+	# absent key read as whether the window found a coaching agent
+	# (Bus.coach_offered), free words, a whole number, or a number that may
+	# carry a decimal point.
+	Kind : [Choice(List(Str)), OnOff(Str), OnOffFound, Words, Whole, Decimal]
 
 	Setting : { key : Str, kind : Kind }
 
@@ -51,7 +53,7 @@ ConfigKeys :: [].{
 			{ key: "weather_place", kind: Words },
 			{ key: "weather_lat", kind: Decimal },
 			{ key: "weather_lon", kind: Decimal },
-			{ key: Bus.coach_key, kind: OnOff("off") },
+			{ key: Bus.coach_key, kind: OnOffFound },
 			{ key: Bus.agent_key, kind: Choice(Bus.agent_values) },
 			{ key: Bus.resume_key, kind: OnOff("on") },
 		],

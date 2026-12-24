@@ -164,8 +164,8 @@ it. When a task enters a file's area, read that file whole before you act; leave
   asks about lifting progress, or a strength import reports sets.
 - [diagnosis](references/diagnosis.md): read it when a number is missing, zero or looks wrong, a threshold is absent,
   you read `doctor`, or the athlete trains only easily.
-- [window](references/window.md): read it when config `coach_panel` is on, the athlete mentions the window, or you may
-  be running inside its coach panel.
+- [window](references/window.md): read it when `stride viz --json` reports `coach_panel: on`, the athlete mentions the
+  window, or you may be running inside its coach panel.
 - [errors](references/errors.md): read it when a command answers with an `error.code` this file does not explain, or a
   `sync` stops or answers `resumable: true`.
 - [payloads](references/payloads.md): read it when you read a field this file does not explain: one section per command,

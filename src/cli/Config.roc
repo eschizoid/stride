@@ -109,7 +109,7 @@ Config :: [].{
 	# Pinned against `known_key` below: every literal that predicate accepts has an expect
 	# asserting it appears here, so the two cannot drift.
 	known_key_summary : Str
-	known_key_summary = "Settable: timezone, units (metric|imperial), strength_log_weight (per_hand|total), workout_is_lifting (on|off: whether your Workout sessions are lifting, which leaves them out of the easy, moderate and hard split; off unless on), utc_offset_minutes, age (whole years, read by the zone check beside Tanaka's formula), weather_lat (-90..90), weather_lon (-180..180), weather_place (the name the forecast is shown by), hr_z1_max..hr_z4_max (optionally per sport, e.g. hr_z2_max_ride), coach_panel (on|off: the window's coach panel, off unless on), coach_agent (claude|codex|agy|shell: what the coach panel runs, Claude Code, Codex, Antigravity or the shell, else whichever agent is installed), coach_resume (on|off: whether the coach panel reopens the coach's last conversation as it was left, sending it nothing unless the coach's instructions changed, on unless off). Written by stride and rarely set by hand: last_sync_epoch, strava_client_id, strava_expires_at, strava_reads_today, strava_reads_day, strava_reads_window(_mark), strava_reads_quarter(_mark), strava_reads_daywin(_mark), strava_limit_window, strava_limit_day, strava_limit_app, strava_access_token, strava_refresh_token, strava_client_secret, trace_layers (the trace layers the window shows: blocks, and heart_rate or w_prime_balance, joined by a comma, or none). FTP is derived, never set."
+	known_key_summary = "Settable: timezone, units (metric|imperial), strength_log_weight (per_hand|total), workout_is_lifting (on|off: whether your Workout sessions are lifting, which leaves them out of the easy, moderate and hard split; off unless on), utc_offset_minutes, age (whole years, read by the zone check beside Tanaka's formula), weather_lat (-90..90), weather_lon (-180..180), weather_place (the name the forecast is shown by), hr_z1_max..hr_z4_max (optionally per sport, e.g. hr_z2_max_ride), coach_panel (on|off: the window's coach panel; unset, ${Bus.coach_default_text}), coach_agent (claude|codex|agy|shell: what the coach panel runs, Claude Code, Codex, Antigravity or the shell, else whichever agent is installed), coach_resume (on|off: whether the coach panel reopens the coach's last conversation as it was left, sending it nothing unless the coach's instructions changed, on unless off). Written by stride and rarely set by hand: last_sync_epoch, strava_client_id, strava_expires_at, strava_reads_today, strava_reads_day, strava_reads_window(_mark), strava_reads_quarter(_mark), strava_reads_daywin(_mark), strava_limit_window, strava_limit_day, strava_limit_app, strava_access_token, strava_refresh_token, strava_client_secret, trace_layers (the trace layers the window shows: blocks, and heart_rate or w_prime_balance, joined by a comma, or none). FTP is derived, never set."
 
 	# What sets unset heart-rate zones on a home an export alone filled (its
 	# activities stored by `stride import`, no Strava account connected),
@@ -155,10 +155,20 @@ Config :: [].{
 	is_layers_value = |v| Bus.layers_of(v).is_ok()
 
 	# `coach_panel` is the fourth: the window's coach panel, on or off
-	# (core Bus.coach_values). Gated at the write like `units`, since any
-	# value but on reads as off.
+	# (core Bus.coach_values), and unset when neither is stored (core
+	# Bus.coach_offered). Gated at the write like `units`, since the window
+	# reads any other value as off.
 	is_coach_value : Str -> Bool
 	is_coach_value = |v| List.contains(Bus.coach_values, v)
+
+	# What `config get` answers for a key no row holds: `(not set)`, and for
+	# the coach panel's flag what unset means, in the rule's own words.
+	not_set_text : Str -> Str
+	not_set_text = |k| if (k == Bus.coach_key) "(not set: the window's coach panel is ${Bus.coach_default_text})" else "(not set)"
+
+	# what removing the coach panel's flag leaves
+	coach_unset_text : Str
+	coach_unset_text = "${Bus.coach_key} removed — from its next launch the window's coach panel is ${Bus.coach_default_text}"
 
 	# `coach_agent` is the fifth: what the coach panel runs (core
 	# Bus.agent_values). Gated at the write like `units`, since the window
@@ -916,8 +926,10 @@ expect Str.starts_with(Seam.refused_base, "http://127.0.0.1:") and Config.api_ba
 # own bookkeeping, not a person's setting, and take only Bus's spelling
 expect Config.known_key(Bus.layers_key) and !(Config.user_settable(Bus.layers_key)) and Str.contains(Config.known_key_summary, Bus.layers_key)
 expect Config.is_layers_value("blocks,heart_rate") and Config.is_layers_value("blocks,w_prime_balance") and !(Config.is_layers_value("heart_rate,w_prime_balance")) and Config.is_layers_value("none") and !(Config.is_layers_value("hr")) and Config.numeric_key(Bus.layers_key) == Free
-# the coach panel's flag is a person's setting, on or off and nothing else
-expect Config.known_key(Bus.coach_key) and Config.user_settable(Bus.coach_key) and Str.contains(Config.known_key_summary, Bus.coach_key)
+# the coach panel's flag is a person's setting, on or off and nothing else,
+# and the listing says what unset means in the rule's own words
+expect Config.known_key(Bus.coach_key) and Config.user_settable(Bus.coach_key) and Str.contains(Config.known_key_summary, Bus.coach_key) and Str.contains(Config.known_key_summary, "coach_panel (on|off: the window's coach panel; unset, ${Bus.coach_default_text})")
+expect Config.not_set_text("timezone") == "(not set)" and Str.contains(Config.not_set_text(Bus.coach_key), Bus.coach_default_text) and Str.contains(Config.coach_unset_text, Bus.coach_default_text)
 expect Config.is_coach_value("on") and Config.is_coach_value("off") and !(Config.is_coach_value("yes")) and !(Config.is_coach_value("ON")) and Config.numeric_key(Bus.coach_key) == Free
 
 # the athlete's age is a whole number they set, read by the zone check
@@ -944,6 +956,7 @@ expect {
 	values = |k| match ConfigKeys.kind_of(k) {
 		Ok(Choice(vs)) => vs
 		Ok(OnOff(_)) => ["on", "off"]
+		Ok(OnOffFound) => ["on", "off"]
 		_ => []
 	}
 	List.all(values("units"), Config.is_unit_value)

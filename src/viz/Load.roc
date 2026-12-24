@@ -143,7 +143,7 @@ Load :: [].{
 	# face, so a window that cannot reach the athlete's data says why.
 	skeleton : Str -> _
 	skeleton = |err|
-		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], sd: { seed: 0.0, first: "", age: 0 }, ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [], settings: [] }, ep: [], ow: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Bool.False, pn: Pane.closed, pb: "", sn: Db.no_settings }
+		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], sd: { seed: 0.0, first: "", age: 0 }, ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [], settings: [] }, ep: [], ow: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Off, pn: Pane.closed, sn: Db.no_settings }
 
 	# Everything the window knows, rebuilt from the local stride sources in one
 	# call: the database for every series, plus the engine's power-curve
@@ -157,15 +157,15 @@ Load :: [].{
 			skeleton("")
 		} else match open_db!(acc) {
 			Ok(db) if Db.unwritten((Db.table_names!(db)) ?? ["daily_load"]) => {
-				# before the first setup: the empty state, which names it, and the
-				# bus, so steering and captures work from the first launch
-				{ ..skeleton(""), pb: publish!(acc) }
+				# before the first setup: the empty state, which names it; the
+				# frame publishes the bus's capabilities after this load as after
+				# any other, so steering and captures work from the first launch
+				skeleton("")
 			}
 			Ok(db) => {
 				# the engine migrates a database an older engine wrote before the
 				# loaders read the views the migration creates
 				Db.migrate_first!(acc.io.commands(), db)
-				pb = publish!(acc)
 				s = Db.load_series!(db)
 				e = Db.load_event!(db)
 				tm = Db.today_mod!(acc.io.commands(), db)
@@ -232,7 +232,7 @@ Load :: [].{
 				co = Db.load_coach!(db)
 				sn = Db.load_settings!(db)
 				pn = Db.load_pane!(db)
-				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, sd, ff, prs, tcache, un, cf, keys, ep, ow, ub, sv, ls, ly, co, pn, pb, sn }
+				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, sd, ff, prs, tcache, un, cf, keys, ep, ow, ub, sv, ls, ly, co, pn, sn }
 			}
 			Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 			Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -475,7 +475,7 @@ Load :: [].{
 			coach: StateCoach.initial(loaded.co),
 			pane: loaded.pn,
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
-			publish: { busy: Bool.False, err: loaded.pb, landed: 0, fails: 0, due: 0 },
+			publish: { busy: Bool.False, err: "", landed: 0, fails: 0, due: 0 },
 			full: { w: initial_layout.w, h: initial_layout.h },
 			shift: 0.0,
 			settings: StateSettings.initial(loaded.sn),
@@ -570,16 +570,18 @@ Load :: [].{
 			}
 		}
 
-	# The window's capabilities, published from this binary's tables with the
-	# coach panel's flag as config holds it now, on a connection of its own
-	# (Db.atomically! may close it): "" once they land, else why they did not,
-	# which the header chip says until a later publish lands.
-	publish! : Access => Str
-	publish! = |acc|
+	# The window's capabilities, published from this binary's tables with
+	# whether the window offers the coach panel (StateCoach.on), on a
+	# connection of its own (Db.atomically! may close it): "" once they
+	# land, else why they did not, which the header chip says until a later
+	# publish lands. The frame publishes after every load and whenever what
+	# it offers changes (StateCoach.publish_due), one publish at a time.
+	publish! : Access, Bool => Str
+	publish! = |acc, coach|
 		match open_db!(acc) {
 			Err(_) => "the database could not be opened"
 			Ok(db) =>
-				match Db.publish_caps!(db, Directive.caps_views, Directive.caps_fields, Db.load_coach!(db)) {
+				match Db.publish_caps!(db, Directive.caps_views, Directive.caps_fields, coach) {
 					Ok(_) => ""
 					Err(WriteFailed(why)) => why
 				}

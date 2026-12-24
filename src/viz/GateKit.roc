@@ -407,7 +407,7 @@ GateKit :: [].{
 			glow: Unbuilt,
 			glow_on: Bool.False,
 			map: { ..StateMap.initial, load: Loaded },
-			coach: StateCoach.initial(beside(sz)),
+			coach: StateCoach.initial(if (beside(sz)) On else Off),
 			pane: { ..Pane.closed, open: beside(sz) },
 			pane_save: { busy: Bool.False, again: Bool.False, err: "" },
 			publish: { busy: Bool.False, err: "", landed: 0, fails: 0, due: 0 },

@@ -244,7 +244,7 @@ UpdateCoach :: [].{
 		# to the size the panel's grid holds once that size has settled
 		# (Term.settled), so resizing the window or dragging the divider
 		# resizes the terminal when it stops.
-		coach_size = TermView.size_for(lay.coach, Scene.measure_of(model))
+		coach_size = TermView.size_for(lay.coach, model.coach.telling, Scene.measure_of(model))
 		coach_starts = panel_on and model.stride_dir != "" and (
 			match model.coach.link {
 				Idle => Bool.True
@@ -280,7 +280,7 @@ UpdateCoach :: [].{
 		# coach reaches the program in the same frame. A key, a paste, the
 		# wheel or a click sent to the program returns the panel to the live
 		# screen; new output leaves it on the rows it shows.
-		coach_area = TermView.area(lay.coach)
+		coach_area = TermView.area(lay.coach, model.coach.telling)
 		coach_cell = TermView.cell(Scene.measure_of(model))
 		over_coach = panel_on and !dragging and Pane.on_coach(lay, raw)
 		pointed = pointer_step({ d: d0, over: over_coach, raw, area: coach_area, cell: coach_cell, grid: coach_grid, live: Term.on_live_screen(model.coach.link), pointer: model.coach.typing.pointer })
@@ -407,7 +407,7 @@ expect {
 # its fraction waits for the next frame, and leaving the panel drops it.
 expect {
 	lay = Pane.layout(150, Pane.default_split, { w: 2400.0, h: 1500.0 })
-	area = TermView.area(lay.coach)
+	area = TermView.area(lay.coach, "")
 	cell = { w: 9.0, h: 18.0 }
 	grid = { ..TermGrid.empty, cols: 60, rows: 30, modes: { ..TermGrid.modes_of(0), mouse: Bool.True, sgr: Bool.True } }
 	at_px = |col, row| {

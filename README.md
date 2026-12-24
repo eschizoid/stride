@@ -100,10 +100,11 @@ it links when a task needs them. Then talk to your agent about your training, an
 
 Everything also works without an agent, because the tables show the same numbers.
 
-The app window can hold the coach too, in a panel beside the views, behind `stride config set coach_panel on`. The panel
+The app window can hold the coach too, in a panel beside the views: its button is there when the window finds a coaching
+agent, and nothing starts until you open it (`stride config set coach_panel on` or `off` decides it yourself). The panel
 runs Claude Code, Codex or Google's Antigravity CLI (`agy`), whichever `stride config set coach_agent claude`, `codex`
 or `agy` names, or the first of them it finds; [docs/install.md](docs/install.md#an-agent-for-the-coach-panel) gives
-each one's installer, and [docs/viz.md](docs/viz.md#the-coach-panel-behind-its-flag) the panel.
+each one's installer, and [docs/viz.md](docs/viz.md#the-coach-panel) the panel.
 
 ### In a terminal
 
@@ -155,9 +156,10 @@ go and installing from the release page.
 ### After setup
 
 Open the Stride app, or run `stride summary` for where you stand and `stride doctor` for whether your data is sound. To
-be coached in the app, run `stride config set coach_panel on`: the panel runs your agent with the coaching skill of the
-app's own release, so it needs no plugin install. An agent in your own terminal needs the plugin, which
-[Coaching with an AI agent](#coaching-with-an-ai-agent) installs.
+be coached in the app, open the coach panel with its `coach` button, there once Claude Code, Codex or Antigravity is
+installed (`stride config set coach_panel on` shows it whatever is installed): the panel runs your agent with the
+coaching skill of the app's own release, so it needs no plugin install. An agent in your own terminal needs the plugin,
+which [Coaching with an AI agent](#coaching-with-an-ai-agent) installs.
 
 ## Why you can trust the numbers
 

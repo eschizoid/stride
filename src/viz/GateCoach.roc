@@ -61,3 +61,32 @@ expect {
 				),
 		)
 }
+
+# The line that says which agent runs, for each agent, in every panel
+# window, with the keyboard on either side, passes the placement check and
+# the wording rule in both measures, is written whole in the panel's
+# smallest window, and takes its room from the grid rather than from the
+# hint.
+expect {
+	live = Term.drawn({ ..TermGrid.empty, cols: 125, rows: 29, child: Running }, Bool.False)
+	lines = List.map(Agent.agents, |k| Agent.told_text(Run(k)))
+	List.all(
+		GateKit.panel_windows,
+		|pw|
+			List.all(
+				lines,
+				|line|
+					List.all(
+						[Bool.True, Bool.False],
+						|focused| {
+							m0 = GateKit.empty_model(pw.views)
+							m = { ..m0, pane: { ..Pane.closed, open: Bool.True, focus: (if (focused) Coach else Views) }, coach: { ..m0.coach, link: live, who: "claude code", telling: line } }
+							owned = TermView.owned(m, pw.coach, focused, GateKit.measure)
+							GateKit.check_words(owned) == [] and GateKit.check_words(TermView.owned(m, pw.coach, focused, GateKit.builtin_measure)) == []
+								and List.any(owned, |o| o.key == "'${line}'")
+								and (TermView.area(pw.coach, line)).h < (TermView.area(pw.coach, "")).h
+						},
+					),
+			),
+	)
+}

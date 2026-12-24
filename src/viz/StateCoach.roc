@@ -1,3 +1,4 @@
+import core.Bus
 import Agent
 import Term
 import TermKeys
@@ -10,9 +11,24 @@ StateCoach :: [].{
 
 	State : {
 		# the panel's flag, config coach_panel as the last load read it (core
-		# Bus.coach_key): off, the window draws as it would without the panel
-		# and never starts its terminal
+		# Bus.coach_setting)
+		setting : Bus.CoachSetting,
+		# whether the window's search of its PATH for a coaching agent has
+		# answered (Agent.found!), and whether it found one; a search runs as
+		# a task at launch and on R, never on a frame
+		looked : Bool,
+		found : Bool,
+		# whether the panel is offered, core Bus.coach_offered of the setting
+		# and what the search found (offered): off, the window draws as it
+		# would without the panel and never starts its terminal
 		on : Bool,
+		# the value of `on` the window's capabilities last published,
+		# Unpublished until a publish lands and again after every load
+		published : [Unpublished, Published(Bool)],
+		# the line that says which agent the panel runs and on whose account,
+		# shown the first time an agent starts in it and until the panel
+		# closes (Agent.told_text); "" otherwise
+		telling : Str,
 		# the coach's terminal (Term.Link), started the first time its view
 		# shows with the flag on
 		link : Term.Link,
@@ -51,14 +67,45 @@ StateCoach :: [].{
 	no_typing : Typing
 	no_typing = { held: Nothing, out: TermKeys.idle_out, want: { size: { cols: 0, rows: 0 }, at: 0 }, paste_from: Clipboard, err: "", pointer: TermKeys.no_pointer, script: [] }
 
-	# the panel as a load opens it, with the flag the load read: no
-	# terminal, no start answered and nothing typed
-	initial : Bool -> State
-	initial = |on| { on, link: Idle, who: "", began: Ran, typing: no_typing }
+	# the panel as a load opens it, with the flag the load read: no search
+	# answered, nothing published, no terminal, no start answered and
+	# nothing typed
+	initial : Bus.CoachSetting -> State
+	initial = |setting| { setting, looked: Bool.False, found: Bool.False, on: Bus.coach_offered(setting, Bool.False), published: Unpublished, telling: "", link: Idle, who: "", began: Ran, typing: no_typing }
+
+	# the panel once the search for an agent has answered
+	searched : State, Bool -> State
+	searched = |s, found| { ..s, looked: Bool.True, found, on: Bus.coach_offered(s.setting, found) }
+
+	# whether the window knows if it offers the panel: the setting decides
+	# alone, or the search has answered
+	known : State -> Bool
+	known = |s| s.setting != Unset or s.looked
+
+	# whether the capabilities owe a publish: the window knows what it
+	# offers and has not published that
+	publish_due : State -> Bool
+	publish_due = |s| known(s) and s.published != Published(s.on)
 
 	# What a finished reload leaves of the panel: the terminal, its start's
-	# answers and the keyboard are kept, so a reload never restarts the
-	# coach, and the flag is the one the load read.
+	# answers, the keyboard and what the search found are kept, so a reload
+	# never restarts the coach, and the flag is the one the load read, which
+	# the capabilities publish again.
 	on_reload : State, State -> State
-	on_reload = |kept, fresh| { ..kept, on: fresh.on }
+	on_reload = |kept, fresh| { ..kept, setting: fresh.setting, on: Bus.coach_offered(fresh.setting, kept.found), published: Unpublished }
+}
+
+# With nothing set, the panel is offered once the search finds an agent and
+# not before, and is absent when it finds none; on offers it before any
+# search and off never; a reload keeps what the search found and takes the
+# flag the load read. Being offered starts nothing: the terminal is idle.
+expect {
+	unset = StateCoach.initial(Unset)
+	!(unset.on) and !(StateCoach.known(unset)) and !(StateCoach.publish_due(unset))
+		and (StateCoach.searched(unset, Bool.True)).on and (StateCoach.searched(unset, Bool.True)).link == Idle
+		and !((StateCoach.searched(unset, Bool.False)).on) and StateCoach.known(StateCoach.searched(unset, Bool.False))
+		and (StateCoach.initial(On)).on and StateCoach.known(StateCoach.initial(On)) and !((StateCoach.searched(StateCoach.initial(Off), Bool.True)).on)
+		and (StateCoach.on_reload(StateCoach.searched(unset, Bool.True), StateCoach.initial(Off))).on == Bool.False
+		and (StateCoach.on_reload(StateCoach.searched(StateCoach.initial(Off), Bool.True), StateCoach.initial(Unset))).on
+		and StateCoach.publish_due(StateCoach.searched(unset, Bool.True)) and !(StateCoach.publish_due({ ..StateCoach.searched(unset, Bool.True), published: Published(Bool.True) }))
 }

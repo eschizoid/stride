@@ -237,3 +237,25 @@ is from the frame the key is typed on to the frame that first draws a new screen
 
 A poll that goes out on the keystroke's frame reaches the helper before the program has echoed, so polling draws the
 echo two frames on; the helper pushes the echo as the program writes it, and the connection draws it on the next frame.
+
+## Update, 2026-12-23
+
+The coach panel was built behind `coach_panel`, off unless an athlete set it on, so most athletes never learned the
+window holds a coach (#1147). With nothing set, the window now offers the panel to an athlete who has a coaching agent
+where the window can find it, Claude Code, Codex or Antigravity on its PATH, and not to one who has none. `on` still
+offers it whatever is installed, `off` still hides it for good, and a value an athlete set before keeps doing what it
+did. Unset is never stored: the rule is `core.Bus.coach_offered`, and the window, its settings view, `stride config` and
+the capabilities `stride viz` serves all read it there.
+
+Offered is not opened. Offering the panel draws its button and answers its key and a directive naming it, and nothing
+more: the panel stays closed, no helper and no agent start, and nothing is sent to an agent until the athlete opens the
+panel. The agent then runs on the athlete's own account, as it does in their terminal, and so spends their plan; the
+first time an agent starts in the panel, a line above its hint says which agent runs and that it runs on their account,
+once, recorded in the window's own table.
+
+The window learns whether an agent is there from one search of its PATH, the same search a start makes, run as a task on
+its first cycle and again on R, never on a frame, so the first frame does not wait for it and the button can appear a
+moment after the window. A GUI app inherits a short PATH, so the search finds what the launchers put on it (docs/viz.md
+names each system's), and an agent installed elsewhere leaves the panel unoffered until the athlete sets
+`coach_panel on`. The capabilities are published once the window knows what it offers, so `stride viz` never reports the
+panel off while the search is still out.

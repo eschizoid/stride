@@ -1,5 +1,6 @@
 import rr.Color
 import rr.Draw
+import core.Bus
 import core.ConfigKeys
 import Chrome
 import Db
@@ -79,7 +80,7 @@ Settings :: [].{
 		else if (k == "strength_log_weight") "How you enter a pair of dumbbells in Strava's strength log: each hand, or both together."
 		else if (k == "workout_is_lifting") "On, your Workouts leave the easy and hard split even without sets, as lifting does. Off unless on."
 		else if (k == "weather_place") "The name the forecast is shown by. stride weather place <name> in a terminal looks a town up."
-		else if (k == "coach_panel") "A terminal beside your training where the coach reads stride's numbers. Off unless on."
+		else if (k == "coach_panel") "A terminal beside your training where your own coaching agent reads stride's numbers. Unset, it is ${Bus.coach_default_text}."
 		else if (k == "coach_agent") "What the panel runs. Auto picks whichever agent is installed."
 		else if (k == "coach_resume") "Opening the panel returns to your last conversation as you left it. On unless off."
 		else ""
@@ -161,15 +162,21 @@ Settings :: [].{
 				}
 		}
 
-	# a switch's state: on when its value reads on, its default when unset
+	# A switch's state: on when its value reads on, and its default when
+	# unset, which for the coach panel is the window's own rule (core
+	# Bus.coach_offered): on once its search found an agent.
 	switch_on : Ui.Model, Str -> Bool
 	switch_on = |model, k| {
 		v = shown(model, k)
-		dflt = match ConfigKeys.kind_of(k) {
-			Ok(OnOff(d)) => d
-			_ => "off"
+		if v != "" {
+			v == "on"
+		} else {
+			match ConfigKeys.kind_of(k) {
+				Ok(OnOff(d)) => d == "on"
+				Ok(OnOffFound) => Bus.coach_offered(Unset, model.coach.found)
+				_ => Bool.False
+			}
 		}
-		(if (v == "") dflt else v) == "on"
 	}
 
 	# whether a key changed within the last minute, which the ice marks
@@ -418,9 +425,18 @@ Settings :: [].{
 	switch = |model, k, x, y| {
 		on = switch_on(model, k)
 		box = { x, y: y + (field_h - switch_h) / 2.0, w: switch_w, h: switch_h }
-		word = if (on) "on" else "off"
+		word = switch_word(on, shown(model, k) == "")
 		hit = { x, y, w: switch_w + 30.0, h: field_h }
 		{ lines: [line(word, value_size, Data, Theme.ink, x + switch_w + 8.0, y + 5.0)], pieces: [Switch({ key: k, box, on, tone: tone_of(model, k) })], hits: [{ box: hit, act: Flip(k) }] }
+	}
+
+	# A switch's word: on or off, and that the value is the default while
+	# nothing is stored, since unset is a state of its own that a flip
+	# leaves and `stride config unset` returns to.
+	switch_word : Bool, Bool -> Str
+	switch_word = |on, unset| {
+		w = if (on) "on" else "off"
+		if (unset) "${w}, default" else w
 	}
 
 	# how wide a key's control stands
@@ -428,7 +444,8 @@ Settings :: [].{
 	control_w = |measure, k, room|
 		match ConfigKeys.kind_of(k) {
 			Ok(Choice(_)) => Segmented.span(labels_for(k, room))
-			Ok(OnOff(_)) => switch_w + 30.0
+			Ok(OnOff(_)) => switch_w + 8.0 + measure(switch_word(Bool.False, Bool.True), value_size, Data)
+			Ok(OnOffFound) => switch_w + 8.0 + measure(switch_word(Bool.False, Bool.True), value_size, Data)
 			Ok(Words) => 160.0
 			Ok(Whole) => number_w + 6.0 + measure(unit_of(k), note_size, Data)
 			Ok(Decimal) => number_w + 6.0 + measure(unit_of(k), note_size, Data)
@@ -456,6 +473,7 @@ Settings :: [].{
 			}
 
 			Ok(OnOff(_)) => switch(model, k, x, y)
+			Ok(OnOffFound) => switch(model, k, x, y)
 			Ok(Words) => field(model, measure, k, x, y, 160.0)
 			Ok(Whole) => number(model, measure, k, x, y)
 			Ok(Decimal) => number(model, measure, k, x, y)

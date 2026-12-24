@@ -220,6 +220,7 @@ UpdateSettings :: [].{
 									} else {
 										match ConfigKeys.kind_of(sel) {
 											Ok(OnOff(_)) => { ui: ui1, ask: ask_of(model, sel, flipped(model, sel)), moved: Bool.False }
+											Ok(OnOffFound) => { ui: ui1, ask: ask_of(model, sel, flipped(model, sel)), moved: Bool.False }
 											_ => { ui: ui1, ask: Err(NoWrite), moved: Bool.False }
 										}
 									}

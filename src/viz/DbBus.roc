@@ -129,13 +129,14 @@ DbBus :: [].{
 
 	# the window's half of capability discovery: what an agent may put
 	# on the bus is a fact about THIS binary, so this binary states it. The
-	# three tables are rewritten wholesale on every model load - they always
-	# describe the build that last ran - and the CLI serves them read-only,
-	# treating their absence as "the window never ran against this database".
-	# coach_panel says whether the coach panel's flag read on at that load:
-	# on, the window lays the coach beside the views on Ctrl+` and on a
-	# directive naming the panel's number. The rewrite is one transaction, so
-	# a reader sees the last build's tables or this one's, never a mix.
+	# three tables are rewritten wholesale after every model load - they
+	# always describe the build that last ran - and the CLI serves them
+	# read-only, treating their absence as "the window never ran against
+	# this database". coach_panel says whether the window offers the coach
+	# panel (core Bus.coach_offered): on, the window lays the coach beside
+	# the views on Ctrl+` and on a directive naming the panel's number. The
+	# rewrite is one transaction, so a reader sees the last build's tables
+	# or this one's, never a mix.
 	publish_caps! : Sqlite.Database, List({ id : I64, name : Str }), List({ name : Str, kind : Str, accepts : Str }), Bool => Try({}, [WriteFailed(Str)])
 	publish_caps! = |db, views, fields, coach| {
 		staged!(db, "DROP TABLE IF EXISTS temp.viz_caps_stage; DROP TABLE IF EXISTS temp.viz_views_stage; DROP TABLE IF EXISTS temp.viz_fields_stage; CREATE TEMP TABLE viz_caps_stage (key TEXT, value TEXT); CREATE TEMP TABLE viz_views_stage (id INTEGER, name TEXT); CREATE TEMP TABLE viz_fields_stage (field TEXT, kind TEXT, accepts TEXT);")?

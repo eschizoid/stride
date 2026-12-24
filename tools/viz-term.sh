@@ -3,8 +3,13 @@
 # TermKeys, Pane) against the real stride-term, in a fake home, and reads
 # back what the window did:
 #
-# - with the coach panel's flag off, a directive naming the panel's number
-#   is refused as an unknown view and no helper starts;
+# - on a PATH of the system's directories: with the coach panel's flag
+#   unset and no agent there, the window does not offer the panel, so a
+#   directive naming the panel's number is refused as an unknown view and
+#   no helper starts; with a stand-in agent there, its capabilities say it
+#   offers the panel, which stays closed, and no helper or agent starts and
+#   nothing is stored; with the flag off, the stand-in there or not, the
+#   directive is refused and nothing starts;
 # - a program holding one of the window's ports, named by a session file
 #   the window finds, is asked the challenge without the token and never
 #   sent it, and the window's own helper starts on another of its ports;
@@ -249,14 +254,69 @@ type_text() {
   "$client" type "$session" "$1"
 }
 
-# ── the flag off: the view is unknown and nothing starts ────────────────────
+# ── the panel offered by default, and the flag off ──────────────────────────
+# With coach_panel unset the window offers the panel to an athlete with a
+# coaching agent on its PATH and to no one else, and offering it starts
+# nothing. These runs give the window a PATH of the system's directories
+# and this suite's, so no real agent is found; a stand-in `claude` on it
+# records any start in a file, and is never opened here.
+early="$work/early"; mkdir -p "$early"
+cat > "$early/claude" <<EOF2
+#!/bin/sh
+: > "$work/early-claude-ran"
+EOF2
+chmod +x "$early/claude"
+syspath="$bin:/usr/bin:/bin:/usr/sbin:/sbin"
+for real in claude codex agy; do
+  if PATH="$syspath" command -v "$real" >/dev/null 2>&1; then
+    echo "viz-term: a $real sits in the system's directories, so the window would find it; these runs stop here" >&2
+    exit 2
+  fi
+done
+# what the window's capabilities say it offers, once they say it
+await_offer() {
+  await "the capabilities to say the panel is $1 ($2)" "SELECT value FROM viz_capabilities WHERE key = 'coach_panel' AND value = '$1'"
+}
+# a directive for view 13 is refused as unknown, and no helper and no
+# agent starts
+refuses_panel() {
+  direct "view" "13"
+  [ "$answer" = "applied_partial|view 13 unknown|" ] || [ "$answer" = "refused|view 13 unknown|" ] || fail "$1: a directive for view 13 closed '$answer'"
+  sleep 2
+  [ ! -e "$session" ] && ! helper_running || fail "$1: a helper started"
+  [ ! -e "$work/early-claude-ran" ] || fail "$1: the stand-in agent started"
+}
+
+# unset, and no agent on the PATH: the window is the window without the
+# panel
+winpath="$syspath"
 start_window
-direct "view" "13"
-[ "$answer" = "applied_partial|view 13 unknown|" ] || [ "$answer" = "refused|view 13 unknown|" ] || fail "with the flag off a directive for view 13 closed '$answer'"
-sleep 2
-[ ! -e "$session" ] && ! helper_running || fail "with the flag off a helper started"
-ok "the flag off: view 13 is refused as unknown and no helper starts"
+await_offer off "unset, no agent"
+refuses_panel "unset with no agent"
+ok "unset with no agent on the PATH: the panel is not offered, view 13 is refused as unknown and nothing starts"
 stop_window
+
+# unset, and an agent on the PATH: the panel is offered, and stays closed
+# with no helper and no agent started
+winpath="$early:$syspath"
+start_window
+await_offer on "unset, an agent"
+sleep 3
+[ ! -e "$session" ] && ! helper_running || fail "unset with an agent: a helper started before the panel was opened"
+[ ! -e "$work/early-claude-ran" ] || fail "unset with an agent: the agent started before the panel was opened"
+[ -z "$(q "SELECT value FROM viz_state WHERE key = 'coach_open'" 2>/dev/null || true)" ] || fail "unset with an agent: the window saved the panel open"
+[ -z "$(st config get coach_panel --json 2>/dev/null | sed -n 's/.*"data".*/stored/p')" ] || fail "unset with an agent: the window stored coach_panel"
+ok "unset with an agent on the PATH: the panel is offered, nothing is stored, and no helper or agent starts until it is opened"
+stop_window
+
+# off, with the agent on the PATH: not offered, whatever the PATH holds
+st config set coach_panel off >/dev/null
+start_window
+await_offer off "off, an agent"
+refuses_panel "the flag off"
+ok "the flag off: view 13 is refused as unknown and no helper starts, an agent on the PATH or not"
+stop_window
+winpath="$bin:$PATH"
 
 st config set coach_panel on >/dev/null
 # the shell, whatever agents the caller's PATH holds

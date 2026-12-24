@@ -577,7 +577,7 @@ config_show! = |key|
 					else
 						Output.out!({ key, value: "<redacted>", redacted: Config.is_secret(key) }, |_| "${key} = <redacted> (secret — stored in the db, not shown)")
 
-				NotFound => Output.err_out!("not_set", "(not set)")
+				NotFound => Output.err_out!("not_set", Config.not_set_text(key))
 			}
 		else
 			match Db.config_opt!(path, key)? {
@@ -588,11 +588,11 @@ config_show! = |key|
 				# disagree with bare `config`, which lists only keys holding a value.
 				Found(v) =>
 					if (v == "")
-						Output.err_out!("not_set", "(not set)")
+						Output.err_out!("not_set", Config.not_set_text(key))
 					else
 						Output.out!({ key, value: v }, |p| p.value)
 
-				NotFound => Output.err_out!("not_set", "(not set)")
+				NotFound => Output.err_out!("not_set", Config.not_set_text(key))
 			}
 	}
 
@@ -707,7 +707,7 @@ config_unset! = |key| {
 			} else if p.key == "trace_layers" {
 				"${p.key} removed — the window's trace shows the blocks, with nothing on its right axis, from its next launch"
 			} else if p.key == "coach_panel" {
-				"${p.key} removed — the window's coach panel is off from its next launch"
+				Config.coach_unset_text
 			} else if p.key == "coach_agent" {
 				"${p.key} removed — the coach panel runs whichever of Claude Code, Codex and Antigravity it finds, or the shell, from its next start"
 			} else if p.key == "coach_resume" {
