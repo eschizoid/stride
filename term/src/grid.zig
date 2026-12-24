@@ -3,6 +3,7 @@
 const std = @import("std");
 const vt = @import("ghostty-vt");
 const protocol = @import("protocol.zig");
+const input = @import("feed.zig");
 
 pub const ChildState = struct {
     state: protocol.Child = .running,
@@ -110,6 +111,7 @@ pub fn encode(
         const cells = row_cells[y].slice();
         const raws = cells.items(.raw);
         const styles = cells.items(.style);
+        const graphemes = cells.items(.grapheme);
         for (0..cols) |x| {
             const raw = raws[x];
             const style: vt.Style = if (raw.style_id == 0) .{} else styles[x];
@@ -136,6 +138,9 @@ pub fn encode(
             if (style.flags.strikethrough) flags |= Flag.strikethrough;
             if (raw.wide == .wide) flags |= Flag.wide;
             if (raw.wide == .spacer_tail or raw.wide == .spacer_head) flags |= Flag.spacer;
+            // the code points after the cell's first, which libghostty-vt keeps
+            // only for a cell that has them
+            if (raw.content_tag == .codepoint_grapheme and std.mem.indexOfScalar(u21, graphemes[x], 0xFE0F) != null) flags |= Flag.emoji;
 
             std.mem.writeInt(u32, out[at..][0..4], cp, .little);
             fg.put(out[at + 4 .. at + 8]);
@@ -161,7 +166,7 @@ const Fixture = struct {
     }
 
     fn feed(self: *Fixture, bytes: []const u8) void {
-        var stream = self.terminal.vtStream();
+        var stream = input.stream(&self.terminal);
         defer stream.deinit();
         stream.nextSlice(bytes);
     }
@@ -362,4 +367,53 @@ test "a Kitty graphics image leaves the text around it as it was" {
     defer std.testing.allocator.free(g);
     var row: [12]u8 = undefined;
     try std.testing.expectEqualStrings("img:[]......", protocol.rowText(&row, g, 0));
+}
+
+test "an emoji sequence is one code point per cell, so the text after it sits where the cells say, and U+FE0F after an emoji is flagged" {
+    var f = try Fixture.init(16, 10);
+    defer f.deinit();
+    // a hand and its skin tone, a family joined by U+200D, a flag, a heart
+    // and U+FE0F, a keycap, a stopwatch with U+FE0F and one without, each
+    // followed by x; a sun, a mountain and a weight lifter, each with
+    // U+FE0F and one cell each, libghostty-vt keeping the selector after
+    // the first two only; and two emoji and two CJK characters side by
+    // side, each in its own two cells
+    f.feed("\u{1F44D}\u{1F3FD}x\r\n\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}x\r\n\u{1F1FA}\u{1F1F8}x\r\n\u{2764}\u{FE0F}x\r\n1\u{FE0F}\u{20E3}x\r\n\u{23F1}\u{FE0F}x\r\n\u{23F1}x\r\n\u{2600}\u{FE0F}\u{26F0}\u{FE0F}\u{1F3CB}\u{FE0F}x\r\n\u{1F525}\u{1F525}x\r\n\u{4E2D}\u{6587}x");
+    const g = try f.grid();
+    defer std.testing.allocator.free(g);
+    const Want = struct { cp: u32, flags: u8 };
+    const pair = struct {
+        fn of(comptime a: u32, comptime b: u32) []const Want {
+            return &.{ .{ .cp = a, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = b, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 'x', .flags = 0 } };
+        }
+    };
+    const rows = [_][]const Want{
+        pair.of(0x1F44D, 0x1F3FD),
+        &.{ .{ .cp = 0x1F468, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F469, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F467, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 'x', .flags = 0 } },
+        pair.of(0x1F1FA, 0x1F1F8),
+        &.{ .{ .cp = 0x2764, .flags = Flag.emoji }, .{ .cp = 'x', .flags = 0 } },
+        &.{ .{ .cp = '1', .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
+        &.{ .{ .cp = 0x23F1, .flags = Flag.emoji }, .{ .cp = 'x', .flags = 0 } },
+        &.{ .{ .cp = 0x23F1, .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
+        &.{ .{ .cp = 0x2600, .flags = Flag.emoji }, .{ .cp = 0x26F0, .flags = Flag.emoji }, .{ .cp = 0x1F3CB, .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
+        pair.of(0x1F525, 0x1F525),
+        pair.of(0x4E2D, 0x6587),
+    };
+    // every row that differs is printed whole, so one run shows them all
+    var differs = false;
+    for (rows, 0..) |want, y| {
+        const same = for (want, 0..) |w, x| {
+            const c = protocol.Cell.at(g, x, y);
+            if (c.cp != w.cp or c.flags != w.flags) break false;
+        } else true;
+        if (same) continue;
+        differs = true;
+        std.debug.print("row {d} holds", .{y});
+        for (0..16) |x| {
+            const c = protocol.Cell.at(g, x, y);
+            std.debug.print(" {x}/{d}", .{ c.cp, c.flags });
+        }
+        std.debug.print("\n", .{});
+    }
+    if (differs) return error.TestUnexpectedResult;
 }

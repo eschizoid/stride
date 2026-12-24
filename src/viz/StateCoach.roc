@@ -1,4 +1,5 @@
 import core.Bus
+import rr.Texture
 import Agent
 import Term
 import TermKeys
@@ -40,6 +41,9 @@ StateCoach :: [].{
 		began : Agent.Began,
 		# the keyboard on its way to the terminal (Typing)
 		typing : Typing,
+		# the emoji atlas (img/emoji.png, Emoji), read the first time the
+		# terminal starts, so a window whose panel never opens never reads it
+		emoji : Atlas,
 	}
 
 	# The coach's keyboard and mouse on their way to the terminal
@@ -62,16 +66,29 @@ StateCoach :: [].{
 	# turns the wheel by `wheel`.
 	PointerAt : { cycle : U64, col : U64, row : U64, held : Bool, wheel : F32 }
 
+	# The emoji atlas: not asked for, on its way, the picture the panel
+	# draws emoji from, or none to be had (the file missing or not an
+	# image), after which every emoji keeps the hollow box.
+	Atlas : [Unasked, Reading, Read(Texture.Texture), Unreadable]
+
+	# whether the atlas is yet to be asked for
+	atlas_unasked : Atlas -> Bool
+	atlas_unasked = |a|
+		match a {
+			Unasked => Bool.True
+			_ => Bool.False
+		}
+
 	# nothing held, nothing on its way, no size asked for yet, paste from the
 	# clipboard, nothing lost, no press held, no notch waiting and no script
 	no_typing : Typing
 	no_typing = { held: Nothing, out: TermKeys.idle_out, want: { size: { cols: 0, rows: 0 }, at: 0 }, paste_from: Clipboard, err: "", pointer: TermKeys.no_pointer, script: [] }
 
 	# the panel as a load opens it, with the flag the load read: no search
-	# answered, nothing published, no terminal, no start answered and
-	# nothing typed
+	# answered, nothing published, no terminal, no start answered, nothing
+	# typed and no emoji atlas asked for
 	initial : Bus.CoachSetting -> State
-	initial = |setting| { setting, looked: Bool.False, found: Bool.False, on: Bus.coach_offered(setting, Bool.False), published: Unpublished, telling: "", link: Idle, who: "", began: Ran, typing: no_typing }
+	initial = |setting| { setting, looked: Bool.False, found: Bool.False, on: Bus.coach_offered(setting, Bool.False), published: Unpublished, telling: "", link: Idle, who: "", began: Ran, typing: no_typing, emoji: Unasked }
 
 	# the panel once the search for an agent has answered
 	searched : State, Bool -> State
@@ -88,9 +105,10 @@ StateCoach :: [].{
 	publish_due = |s| known(s) and s.published != Published(s.on)
 
 	# What a finished reload leaves of the panel: the terminal, its start's
-	# answers, the keyboard and what the search found are kept, so a reload
-	# never restarts the coach, and the flag is the one the load read, which
-	# the capabilities publish again.
+	# answers, the keyboard, what the search found and the emoji atlas are
+	# kept, so a reload never restarts the coach or reads the atlas again,
+	# and the flag is the one the load read, which the capabilities publish
+	# again.
 	on_reload : State, State -> State
 	on_reload = |kept, fresh| { ..kept, setting: fresh.setting, on: Bus.coach_offered(fresh.setting, kept.found), published: Unpublished }
 }

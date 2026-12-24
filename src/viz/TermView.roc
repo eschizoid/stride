@@ -1,7 +1,9 @@
 import rr.Color
 import rr.Draw
+import rr.Window
 import Agent
 import Chrome
+import Emoji
 import Glyphs
 import Health
 import Labels
@@ -24,10 +26,10 @@ TermView :: [].{
 	# hint line, with a line above it saying which agent runs and on whose
 	# account the first time an agent starts in the panel. Each cell's
 	# background where it has one, its character in its ink, box-drawing
-	# and block characters as shapes, and the cursor as a block, solid
-	# while the coach has the keyboard and hollow while the views have it.
-	# It is drawn only while the window offers the panel and the panel is
-	# open.
+	# and block characters as shapes, an emoji as its colour picture
+	# (Emoji), and the cursor as a block, solid while the coach has the
+	# keyboard and hollow while the views have it. It is drawn only while
+	# the window offers the panel and the panel is open.
 	#
 	# The number a directive names to open the panel, a number no view the
 	# window publishes takes.
@@ -299,13 +301,15 @@ TermView :: [].{
 	# each cell's glyph pieces, underline and strike line, in its ink. A
 	# wide character's pieces span its two cells, and the spacer cell after
 	# it draws nothing of its own. A character the data face covers
-	# (`covers`) is text, so it has no pieces here. A row with no background
-	# of its own draws no box, and a cell holding a blank or a printable
-	# ASCII character, which has no pieces, with no underline or strike
-	# draws nothing; both are told by a test on the cell alone, so the
-	# empty part of a screen costs that test and no more.
-	shapes : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 }, (U32 -> Bool) -> List(Marks.Shape)
-	shapes = |g, a, c, covers| {
+	# (`covers`) is text and a cell drawn as a picture (`pictured`) is an
+	# emoji, so neither has pieces here, though both keep their underline
+	# and strike. A row with no background of its own draws no box, and a
+	# cell holding a blank or a printable ASCII character, which has no
+	# pieces, with no underline or strike draws nothing; both are told by a
+	# test on the cell alone, so the empty part of a screen costs that test
+	# and no more.
+	shapes : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 }, (U32 -> Bool), (TermGrid.Cell -> Bool) -> List(Marks.Shape)
+	shapes = |g, a, c, covers, pictured| {
 		rows = List.map_with_index(List.repeat(0.U8, g.rows), |_, y| y)
 		filled = |cl|
 			match cl.bg {
@@ -351,7 +355,7 @@ TermView :: [].{
 						on_cursor = g.cursor_shown and g.cursor_x == x and g.cursor_y == y
 						ink = if (on_cursor) Theme.term_ground else TermGrid.ink(cl)
 						box = cell_box(a, c, x, y, if (TermGrid.flagged(cl, TermGrid.wide)) 2 else 1)
-						drawn = if (TermGrid.flagged(cl, TermGrid.spacer) or covers(cp)) [] else List.join_map(TermGrid.pieces(TermGrid.glyph(cp), box), |p| piece(p, ink))
+						drawn = if (TermGrid.flagged(cl, TermGrid.spacer) or covers(cp) or pictured(cl)) [] else List.join_map(TermGrid.pieces(TermGrid.glyph(cp), box), |p| piece(p, ink))
 						under = if (TermGrid.flagged(cl, TermGrid.underline)) Marks.block({ x: box.x, y: box.y + box.h - Theme.term_light_w * 2.0, w: box.w, h: Theme.term_light_w }, ink) else []
 						struck = if (TermGrid.flagged(cl, TermGrid.strike)) Marks.block({ x: box.x, y: box.y + box.h / 2.0, w: box.w, h: Theme.term_light_w }, ink) else []
 						List.join([drawn, under, struck])
@@ -374,15 +378,17 @@ TermView :: [].{
 
 	# Each row's text, placed at its run's first column, a cell's line
 	# centred on the font's size. A bold run is drawn twice, the second a
-	# hair to the right, since the window's face has one weight.
-	text : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 }, (U32 -> Bool) -> List(Labels.Placed(Scene.Item))
-	text = |g, a, c, covers| {
+	# hair to the right, since the window's face has one weight. A cell
+	# drawn as a picture is a space in its run (TermGrid.runs), so the text
+	# after it keeps its column.
+	text : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 }, (U32 -> Bool), (TermGrid.Cell -> Bool) -> List(Labels.Placed(Scene.Item))
+	text = |g, a, c, covers, pictured| {
 		rows = List.map_with_index(List.repeat(0.U8, g.rows), |_, y| y)
 		List.join_map(
 			rows,
 			|y|
 				List.join_map(
-					TermGrid.runs(g, y, covers),
+					TermGrid.runs(g, y, covers, pictured),
 					|r| {
 						b = cell_box(a, c, r.col, y, U64.max(1, Glyphs.count(r.text)))
 						at = |dx| { box: { x: b.x + dx, y: b.y + (c.h - Theme.term_size) / 2.0, w: b.w, h: Theme.term_size }, region: a, item: Scene.data(r.text, Theme.term_size, r.ink) }
@@ -391,6 +397,43 @@ TermView :: [].{
 				),
 		)
 	}
+
+	# Whether a cell is drawn as a colour picture (Emoji.pictured): a
+	# character the atlas holds, wide, followed by U+FE0F or one the data
+	# face does not draw (`covers`), and shown, since a cell whose ink is
+	# its background is hidden text. A spacer is never a picture: its wide
+	# character's picture covers it.
+	pictured_cell : (U32 -> Bool) -> (TermGrid.Cell -> Bool)
+	pictured_cell = |covers| |cl|
+		cl.fg != cl.bg
+			and !(TermGrid.flagged(cl, TermGrid.spacer))
+			and Emoji.pictured({ cp: cl.cp, wide: TermGrid.flagged(cl, TermGrid.wide), selected: TermGrid.flagged(cl, TermGrid.emoji), carried: covers(cl.cp) })
+
+	# The colour picture of each cell drawn as one (`pictured`), back to
+	# front with the text: the square of its cells (Emoji.square), two for
+	# a wide character and one for a narrow one, at `k` device pixels to a
+	# logical unit, cut from the atlas's copy for that size (Emoji.tile), at
+	# the dim opacity when the cell is faint. The cursor's block and the
+	# cell's background lie under it, the hollow cursor over it.
+	pictures : TermGrid.Grid, Labels.Rect, { w : F32, h : F32 }, F32, (TermGrid.Cell -> Bool) -> List(Marks.Cutout)
+	pictures = |g, a, c, k, pictured|
+		List.join(
+			List.map_with_index(
+				g.cells,
+				|cl, i|
+					if pictured(cl) {
+						match Emoji.index(cl.cp) {
+							Ok(n) => {
+								into = Emoji.square(cell_box(a, c, i % U64.max(1, g.cols), i // U64.max(1, g.cols), if (TermGrid.flagged(cl, TermGrid.wide)) 2 else 1), k)
+								[{ from: Emoji.tile(n, into.w * k), into, faint: TermGrid.flagged(cl, TermGrid.faint) }]
+							}
+							Err(_) => []
+						}
+					} else {
+						[]
+					},
+			),
+		)
 
 	# the cursor's outline while the views have the keyboard: a hollow box
 	# the cell's glyph shows through in its own ink
@@ -463,8 +506,21 @@ TermView :: [].{
 				# cell it cannot tell from its code point alone
 				face = (Scene.faces(model)).data
 				covers = |cp| cp >= 0x80 and Glyphs.covers(face, cp)
-				Marks.draw!(frame, List.join([shapes(g, a, c, covers), if (focused) [] else hollow(l.grid, a, c), scrollbar(l.grid, a, c)]))
-				Scene.draw!(frame, model, text(g, a, c, covers))
+				# emoji are pictures once the atlas is read; until then, and
+				# without it, each draws as it would without the atlas
+				read = match model.coach.emoji {
+					Read(_) => Bool.True
+					_ => Bool.False
+				}
+				shows = pictured_cell(covers)
+				pictured = |cl| read and shows(cl)
+				Marks.draw!(frame, shapes(g, a, c, covers, pictured))
+				match model.coach.emoji {
+					Read(tex) => Marks.cutouts!(frame, tex, pictures(g, a, c, model.ui_scale * (Window.read_scale!()).x, pictured))
+					_ => {}
+				}
+				Marks.draw!(frame, List.join([if (focused) [] else hollow(l.grid, a, c), scrollbar(l.grid, a, c)]))
+				Scene.draw!(frame, model, text(g, a, c, covers, pictured))
 			}
 			_ => {}
 		}
@@ -505,7 +561,7 @@ expect {
 expect {
 	cl = |bg| { cp: ' ', fg: DefaultFg, bg, flags: 0 }
 	g = { ..TermGrid.empty, cols: 4, rows: 1, cells: [cl(Palette(1)), cl(Palette(1)), cl(DefaultBg), cl(Palette(2))] }
-	s = TermView.shapes(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, |_| Bool.False)
+	s = TermView.shapes(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, |_| Bool.False, |_| Bool.False)
 	List.map(s, Marks.bounds) == [{ x: 0.0, y: 0.0, w: 20.0, h: 20.0 }, { x: 30.0, y: 0.0, w: 10.0, h: 20.0 }]
 }
 
@@ -514,7 +570,7 @@ expect {
 expect {
 	cl = |cp, flags| { cp, fg: DefaultFg, bg: DefaultBg, flags }
 	g = { ..TermGrid.empty, cols: 3, rows: 1, cells: [cl(0x4E2D, TermGrid.wide), cl(0x4E2D, TermGrid.spacer), cl('a', 0)] }
-	s = TermView.shapes(g, { x: 0.0, y: 0.0, w: 30.0, h: 20.0 }, { w: 10.0, h: 20.0 }, |_| Bool.False)
+	s = TermView.shapes(g, { x: 0.0, y: 0.0, w: 30.0, h: 20.0 }, { w: 10.0, h: 20.0 }, |_| Bool.False, |_| Bool.False)
 	List.len(s) == 4 and List.all(s, |sh| (Marks.bounds(sh)).x + (Marks.bounds(sh)).w <= 20.0 - Theme.term_inset + 0.001) and List.any(s, |sh| (Marks.bounds(sh)).w > 10.0)
 }
 
@@ -523,8 +579,68 @@ expect {
 expect {
 	cl = |cp, flags| { cp, fg: DefaultFg, bg: DefaultBg, flags }
 	g = { ..TermGrid.empty, cols: 4, rows: 1, cells: [cl('a', 0), cl(' ', 0), cl('b', TermGrid.bold), cl('c', TermGrid.bold)] }
-	t = TermView.text(g, { x: 5.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, |_| Bool.False)
+	t = TermView.text(g, { x: 5.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, |_| Bool.False, |_| Bool.False)
 	List.map(t, |p| p.box.x) == [5.0, 25.0, 25.0 + Theme.term_bold_dx] and List.map(t, |p| p.item.text) == ["a", "bc", "bc"]
+}
+
+# The status line Claude Code can draw, 📁 🧠 ⚡ 🔢 📊 💰 each followed by
+# a letter, as the helper sends it: each emoji a wide cell and its spacer.
+# With the atlas read, each emoji is one picture, the square of its own two
+# cells, and draws no box; ⚡, which the data face carries, is a picture
+# and not text. Every letter is text in the column it has without the
+# atlas, where five of the emoji are hollow boxes and ⚡ is text.
+expect {
+	emoji = [0x1F4C1, 0x1F9E0, 0x26A1, 0x1F522, 0x1F4CA, 0x1F4B0]
+	letters = ['a', 'b', 'c', 'd', 'e', 'f']
+	cl = |cp, flags| { cp, fg: DefaultFg, bg: DefaultBg, flags }
+	cells = List.join(List.map_with_index(emoji, |cp, i| [cl(cp, TermGrid.wide), cl(0, TermGrid.spacer), cl(U8.to_u32((List.get(letters, i)) ?? 'z'), 0)]))
+	g = { ..TermGrid.empty, cols: 18, rows: 1, cells }
+	a = { x: 0.0, y: 0.0, w: 180.0, h: 20.0 }
+	c = { w: 10.0, h: 20.0 }
+	covers = |cp| cp == 0x26A1
+	emo_on = TermView.pictured_cell(covers)
+	emo_off = |_| Bool.False
+	pics = TermView.pictures(g, a, c, 2.0, emo_on)
+	List.map(pics, |p| p.into) == List.map_with_index(emoji, |_, i| { x: 30.0 * U64.to_f32(i), y: 0.0, w: 20.0, h: 20.0 })
+		and List.all(pics, |p| p.from.w == 48.0 and !(p.faint))
+		and TermView.shapes(g, a, c, covers, emo_on) == []
+		and List.len(TermView.shapes(g, a, c, covers, emo_off)) == 5 * 4
+		and List.map(TermView.text(g, a, c, covers, emo_on), |p| { x: p.box.x, t: p.item.text }) == [{ x: 0.0, t: "  a  b  c  d  e  f" }]
+		and List.map(TermView.text(g, a, c, covers, emo_off), |p| { x: p.box.x, t: p.item.text }) == [{ x: 0.0, t: "  a  b⚡ c  d  e  f" }]
+}
+
+# A coach's line of one-cell emoji, ❤️ x ☀ y ✔ z ❤ w, as the helper sends
+# it: each emoji one cell, ❤️ flagged for its U+FE0F. ❤️ and the bare ☀,
+# which the data face does not draw, are pictures as wide as their one
+# cell and centred on the line, from the tiny copy; the bare ✔ and ❤, which
+# the face draws through their stand-ins, stay text; and every letter
+# keeps the column it has without the atlas, where ☀ is a hollow box and
+# ❤️ is text. A hidden cell, its ink its background, shows no picture; a
+# faint emoji's picture is faint; and a sequence the helper sent as two
+# wide cells, a hand and the skin tone after it, is two pictures, each in
+# its own two cells.
+expect {
+	cl = |cp, flags| { cp, fg: DefaultFg, bg: DefaultBg, flags }
+	a = { x: 0.0, y: 0.0, w: 100.0, h: 20.0 }
+	c = { w: 10.0, h: 20.0 }
+	covers = |cp| cp == 0x2714 or cp == 0x2764
+	line = { ..TermGrid.empty, cols: 8, rows: 1, cells: [cl(0x2764, TermGrid.emoji), cl('x', 0), cl(0x2600, 0), cl('y', 0), cl(0x2714, 0), cl('z', 0), cl(0x2764, 0), cl('w', 0)] }
+	on = TermView.pictured_cell(covers)
+	off = |_| Bool.False
+	hidden = { ..TermGrid.empty, cols: 2, rows: 1, cells: [{ ..cl(0x1F4C1, TermGrid.wide), fg: Palette(1), bg: Palette(1) }, cl(0, TermGrid.spacer)] }
+	faint = { ..TermGrid.empty, cols: 2, rows: 1, cells: [cl(0x1F4C1, TermGrid.wide.bitwise_or(TermGrid.faint)), cl(0, TermGrid.spacer)] }
+	toned = { ..TermGrid.empty, cols: 4, rows: 1, cells: [cl(0x1F44D, TermGrid.wide), cl(0, TermGrid.spacer), cl(0x1F3FD, TermGrid.wide), cl(0, TermGrid.spacer)] }
+	pics = |g| TermView.pictures(g, a, c, 1.0, on)
+	text = |pred| List.map(TermView.text(line, a, c, covers, pred), |p| { x: p.box.x, t: p.item.text })
+	List.map(pics(line), |p| p.into) == [{ x: 0.0, y: 5.0, w: 10.0, h: 10.0 }, { x: 20.0, y: 5.0, w: 10.0, h: 10.0 }]
+		and List.all(pics(line), |p| p.from.w == 12.0)
+		and TermView.shapes(line, a, c, covers, on) == []
+		and List.len(TermView.shapes(line, a, c, covers, off)) == 4
+		and text(on) == [{ x: 0.0, t: " x y✔z❤w" }]
+		and text(off) == [{ x: 0.0, t: "❤x y✔z❤w" }]
+		and pics(hidden) == []
+		and List.map(pics(faint), |p| p.faint) == [Bool.True]
+		and List.map(pics(toned), |p| p.into.x) == [0.0, 20.0]
 }
 
 # The pill's dot wears doctor's sound colour while the agent runs and
@@ -636,8 +752,8 @@ expect {
 	cl = |cp| { cp, fg: DefaultFg, bg: DefaultBg, flags: 0 }
 	g = { ..TermGrid.empty, cols: 4, rows: 1, cells: [cl('1'), cl(0x2013), cl('9'), cl(0x2192)] }
 	covers = |cp| cp == 0x2013 or cp == 0x2192
-	t = TermView.text(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, covers)
-	TermView.shapes(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, covers) == []
+	t = TermView.text(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, covers, |_| Bool.False)
+	TermView.shapes(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, covers, |_| Bool.False) == []
 		and List.map(t, |p| p.item.text) == ["1–9→"] and List.map(t, |p| p.box.w) == [40.0]
-		and List.len(TermView.shapes(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, |_| Bool.False)) == 8
+		and List.len(TermView.shapes(g, { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, { w: 10.0, h: 20.0 }, |_| Bool.False, |_| Bool.False)) == 8
 }

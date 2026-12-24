@@ -21,9 +21,11 @@ TermGrid :: [].{
 	#
 	# A box-drawing character is drawn as line segments and a block element
 	# as filled boxes, so a program's frames and bars meet across cells as
-	# they would in a terminal. Printable ASCII, and every other character
-	# the data face carries (Glyphs), is text in the font; any other
-	# character is drawn as a box, so a glyph the font lacks always shows.
+	# they would in a terminal. A wide character the emoji atlas holds
+	# (Emoji) is a colour picture in its two cells. Printable ASCII, and
+	# every other character the data face carries (Glyphs), is text in the
+	# font; any other character is drawn as a box, so a glyph the font
+	# lacks always shows.
 	Colour : [DefaultFg, DefaultBg, Palette(U8), Rgb({ r : U8, g : U8, b : U8 })]
 
 	Cell : { cp : U32, fg : Colour, bg : Colour, flags : U8 }
@@ -83,6 +85,10 @@ TermGrid :: [].{
 	faint = 32
 	strike : U8
 	strike = 64
+	# the program followed the cell's character with U+FE0F, asking for its
+	# emoji presentation (Emoji)
+	emoji : U8
+	emoji = 128
 
 	flagged : Cell, U8 -> Bool
 	flagged = |c, bit| c.flags.bitwise_and(bit) != 0
@@ -592,12 +598,14 @@ TermGrid :: [].{
 	# The text the window draws on a row, as runs of one ink and weight: the
 	# printable ASCII and every character the data face carries (`covers`,
 	# Glyphs.covers) in place, every other cell a space, so each character
-	# stays in its column. A run of spaces alone is no run. The character
-	# under a drawn cursor is drawn in the panel colour, on the cursor.
+	# stays in its column. A cell drawn as a picture (`pictured`, a colour
+	# emoji) is a space too, whatever the face carries. A run of spaces
+	# alone is no run. The character under a drawn cursor is drawn in the
+	# panel colour, on the cursor.
 	Run : { col : U64, text : Str, ink : Color.Rgba, bold : Bool }
 
-	runs : Grid, U64, (U32 -> Bool) -> List(Run)
-	runs = |g, y, covers| {
+	runs : Grid, U64, (U32 -> Bool), (Cell -> Bool) -> List(Run)
+	runs = |g, y, covers, pictured| {
 		row = List.take_first(List.drop_first(g.cells, y * g.cols), g.cols)
 		on_cursor = |x| g.cursor_shown and g.cursor_y == y and g.cursor_x == x
 		folded = List.fold(
@@ -606,10 +614,14 @@ TermGrid :: [].{
 			|st, e| {
 				c = e.c
 				x = e.x
-				ch = match glyph(c.cp) {
-					Ascii(b) => [b]
-					Missing if covers(c.cp) => Glyphs.utf8(c.cp)
-					_ => [' ']
+				ch = if pictured(c) {
+					[' ']
+				} else {
+					match glyph(c.cp) {
+						Ascii(b) => [b]
+						Missing if covers(c.cp) => Glyphs.utf8(c.cp)
+						_ => [' ']
+					}
 				}
 				ink9 = if (on_cursor(x)) Theme.term_ground else ink(c)
 				b9 = flagged(c, bold)
@@ -750,15 +762,15 @@ expect {
 	plain = |cp| { cp, fg: DefaultFg, bg: DefaultBg, flags: 0 }
 	red = |cp| { cp, fg: Palette(1), bg: DefaultBg, flags: 0 }
 	g = { ..TermGrid.empty, cols: 8, rows: 1, cells: [plain('a'), plain(0x4E2D), plain('b'), red('c'), red('d'), { ..plain('e'), flags: TermGrid.bold }, plain(' '), plain(0)] }
-	TermGrid.runs(g, 0, |_| Bool.False) == [{ col: 0, text: "a b", ink: Theme.term_text, bold: Bool.False }, { col: 3, text: "cd", ink: Theme.alarm_c, bold: Bool.False }, { col: 5, text: "e", ink: Theme.term_bold, bold: Bool.True }]
-		and TermGrid.runs({ ..g, cursor_shown: Bool.True, cursor_x: 4 }, 0, |_| Bool.False) == [{ col: 0, text: "a b", ink: Theme.term_text, bold: Bool.False }, { col: 3, text: "c", ink: Theme.alarm_c, bold: Bool.False }, { col: 4, text: "d", ink: Theme.term_ground, bold: Bool.False }, { col: 5, text: "e", ink: Theme.term_bold, bold: Bool.True }]
+	TermGrid.runs(g, 0, |_| Bool.False, |_| Bool.False) == [{ col: 0, text: "a b", ink: Theme.term_text, bold: Bool.False }, { col: 3, text: "cd", ink: Theme.alarm_c, bold: Bool.False }, { col: 5, text: "e", ink: Theme.term_bold, bold: Bool.True }]
+		and TermGrid.runs({ ..g, cursor_shown: Bool.True, cursor_x: 4 }, 0, |_| Bool.False, |_| Bool.False) == [{ col: 0, text: "a b", ink: Theme.term_text, bold: Bool.False }, { col: 3, text: "c", ink: Theme.alarm_c, bold: Bool.False }, { col: 4, text: "d", ink: Theme.term_ground, bold: Bool.False }, { col: 5, text: "e", ink: Theme.term_bold, bold: Bool.True }]
 }
 
 # with no character past ASCII covered, every run's text is printable
 # ASCII, whatever the row holds
 expect {
 	cells = List.map([0x41, 0x2500, 0x4E2D, 0x1B, 0x7F, 0xE9, 0x7E, 0x2588], |cp| { cp, fg: DefaultFg, bg: DefaultBg, flags: 0 })
-	rs = TermGrid.runs({ ..TermGrid.empty, cols: 8, rows: 1, cells }, 0, |_| Bool.False)
+	rs = TermGrid.runs({ ..TermGrid.empty, cols: 8, rows: 1, cells }, 0, |_| Bool.False, |_| Bool.False)
 	List.all(rs, |r| List.all(Str.to_utf8(r.text), |b| b >= 0x20 and b < 0x7F)) and List.map(rs, |r| r.text) == ["A     ~"]
 }
 
@@ -793,7 +805,7 @@ expect {
 expect {
 	cells = List.map([0xE9, 0x2713, 0x4E2D, 'a', 0x2014], |cp| { cp, fg: DefaultFg, bg: DefaultBg, flags: 0 })
 	covers = |cp| cp == 0xE9 or cp == 0x2713 or cp == 0x2014
-	List.map(TermGrid.runs({ ..TermGrid.empty, cols: 5, rows: 1, cells }, 0, covers), |r| r.text) == ["é✓ a—"]
+	List.map(TermGrid.runs({ ..TermGrid.empty, cols: 5, rows: 1, cells }, 0, covers, |_| Bool.False), |r| r.text) == ["é✓ a—"]
 }
 
 # a character the face lacks is drawn as its stand-in: ⎿ as the corner └,

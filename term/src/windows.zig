@@ -29,6 +29,16 @@ pub const PipeRead = w.HANDLE;
 /// reserve it, so this one is smaller than theirs.
 pub const connection_stack = 4 * 1024 * 1024;
 
+/// Whether the terminal is handed a run of printable characters in pieces
+/// with no two wide characters side by side (feed.zig). libghostty-vt at
+/// the pinned commit, built for x86_64-windows-gnu, loses the second of
+/// two wide characters it prints from one run: the cursor moves past both
+/// while the second's two cells stay empty. The windows-2025 runner
+/// reproduces it in grid.zig's test of emoji sequences, which reads 👍🏽
+/// and 🇺🇸 back as one emoji and two empty cells there, and the same text
+/// printed one codepoint at a time is right.
+pub const split_wide_runs = true;
+
 pub const Mutex = struct {
     l: w.SRWLOCK = null,
 

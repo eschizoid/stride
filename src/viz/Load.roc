@@ -108,6 +108,19 @@ Load :: [].{
 		}
 	}
 
+	# The coach panel's emoji atlas (Emoji), read from img/ as every image
+	# is, on a task the panel's first start spawns. It is sampled smoothly,
+	# since its pictures are drawn at the sizes the screen asks for.
+	emoji_atlas! : Access => Try(Texture.Texture, [NoImage])
+	emoji_atlas! = |acc|
+		match img_texture!(acc, "emoji.png") {
+			Ok(t) => {
+				Assets.set_texture_filter!(t, Bilinear)
+				Ok(t)
+			}
+			Err(e) => Err(e)
+		}
+
 	# the mark is splash-only, so nothing loads it outside boot
 	load_logo! : Access, Bool => [NoLogo, Logo(Texture.Texture)]
 	load_logo! = |acc, boot|

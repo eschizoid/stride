@@ -251,6 +251,13 @@ pub const Child = enum(u8) { running = 0, exited = 1, signaled = 2 };
 
 pub const Colour = enum(u8) { default_fg = 0, default_bg = 1, palette = 2, rgb = 3 };
 
+/// A cell's attributes, and what its character is: `wide` and `spacer`
+/// mark the two cells a wide character takes, and `emoji` a character the
+/// program followed with U+FE0F, the variation selector that asks for its
+/// emoji presentation. A cell carries one code point, the first of what
+/// was printed there, so `emoji` is how a window learns of the selector. A
+/// window ignores a bit it does not know, so a bit added here changes no
+/// frame's shape.
 pub const Flag = struct {
     pub const bold: u8 = 1;
     pub const italic: u8 = 2;
@@ -259,6 +266,7 @@ pub const Flag = struct {
     pub const spacer: u8 = 16;
     pub const faint: u8 = 32;
     pub const strikethrough: u8 = 64;
+    pub const emoji: u8 = 128;
 };
 
 /// One cell of an encoded grid, read back.
