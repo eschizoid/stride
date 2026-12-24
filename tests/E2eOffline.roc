@@ -7,7 +7,7 @@ import E2eAgent exposing [b_agent_loop!, b_command_schemas!]
 import E2eAnalyze exposing [b_invalidation!, b_narration!, b_pace_fill!, b_seed_analyze!]
 import E2eDatabase exposing [b_concurrency!, b_migration!, b_release_migrations!]
 import E2eImport exposing [b_compare!, b_import!, b_rpe!, b_strength_import!, b_tte_families!]
-import E2eKit exposing [Ctx, check!, env_or!, fixture_tz, need, report_sandbox!, reset_sqlite_errors!, sh!, sqlite_errors!, stride!]
+import E2eKit exposing [Ctx, check!, clear_of_midnight!, env_or!, fixture_tz, need, report_sandbox!, reset_sqlite_errors!, sh!, sqlite_errors!, stride!]
 import E2ePlan exposing [b_complete_latest!, b_events!, b_plan!, b_relabel!, b_targets!, b_threshold_tests!, b_week_plan!]
 import E2eProgress exposing [b_indoor!, b_pool_swim!, b_progress_a!, b_progress_b!, b_progress_structure!]
 import E2eReports exposing [b_activities!, b_activity_detail!, b_easy_verdicts!, b_global_zones!, b_hr_split!, b_junk_filter!, b_lift_ratings!, b_load_stats!, b_period_ftp!, b_period_pace!, b_steady_drift!, b_stream_retry!, b_threshold_gate!, b_threshold_reasons!, b_top!, b_unscored_states!]
@@ -20,6 +20,7 @@ E2eOffline :: [].{
 	run_all! = || {
 		# every fetch this suite could make goes to loopback, so none reaches Open-Meteo
 		check!("the suite points STRIDE_WEATHER_BASE at loopback", Str.starts_with(env_or!("STRIDE_WEATHER_BASE", ""), "http://127.0.0.1:"))?
+		clear_of_midnight!(900)
 		reset_sqlite_errors!({})
 		bin = env_or!("STRIDE_BIN", "./stride")
 		home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
