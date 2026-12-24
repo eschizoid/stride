@@ -234,6 +234,26 @@ Platform :: [].{
 	stride_names : System -> List(Str)
 	stride_names = |system| if (system == Windows) ["stride", "stride.exe"] else ["stride"]
 
+	# A folder as Claude Code's settings match it: the path as it is on
+	# macOS and linux, and on Windows the POSIX form Claude Code turns a
+	# path into before it matches (`C:\Users\a` is `/c/Users/a`).
+	claude_path : System, Str -> Str
+	claude_path = |system, p|
+		if system == Windows {
+			slashed = Str.replace_each(p, "\\", "/")
+			match Str.to_utf8(slashed) {
+				[d, ':', .. as rest] if (d >= 'A' and d <= 'Z') or (d >= 'a' and d <= 'z') => Str.concat("/", Str.from_utf8_lossy(List.concat([if (d <= 'Z') d + 32 else d], rest)))
+				_ => slashed
+			}
+		} else {
+			p
+		}
+
+	# Whether Claude Code's sandbox runs on the system: on macOS and linux;
+	# native Windows has none, so a sandbox setting means nothing there.
+	claude_sandboxed : System -> Bool
+	claude_sandboxed = |system| system != Windows
+
 	# The tools Claude Code runs a command line through, as its permission
 	# rules name them: Bash on every system, and on Windows its PowerShell
 	# tool too, which it turns on by default there and runs commands through
@@ -520,3 +540,9 @@ expect {
 		and Platform.agy_install(Mac) == "curl -fsSL https://antigravity.google/cli/install.sh | bash" and Platform.agy_install(Posix) == Platform.agy_install(Mac)
 		and Str.contains(Platform.run_script, "`stride config set coach_agent claude`, `codex`, `agy` or `shell`")
 }
+
+# Claude Code matches a Windows path in its POSIX form, the drive in lower
+# case, and every other system's path as it is; its sandbox runs on macOS
+# and linux only
+expect Platform.claude_path(Windows, "C:\\Users\\A B\\.stride") == "/c/Users/A B/.stride" and Platform.claude_path(Windows, "d:/x") == "/d/x" and Platform.claude_path(Mac, "/Users/a/.stride") == "/Users/a/.stride" and Platform.claude_path(Posix, "/home/a") == "/home/a"
+	and Platform.claude_sandboxed(Mac) and Platform.claude_sandboxed(Posix) and !(Platform.claude_sandboxed(Windows))

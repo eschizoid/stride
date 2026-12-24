@@ -204,24 +204,26 @@ Agent :: [].{
 	# bare prompt is not among its documented arguments. The marker is named
 	# for the command, so a change of agent starts the new one fresh.
 	#
-	# Every line, fresh and resumed, ends by letting the agent's commands
-	# write the athlete's directory `dir`, the stride folder that holds the
-	# database and the coach's directory. Codex's sandbox lets the commands
-	# it runs write only the working directory unless more are added, Claude
-	# Code's and Antigravity's do the same when the athlete turns theirs on,
-	# and SQLite writes a WAL database's -wal and -shm files beside it, so
-	# without the grant the coach's `stride` cannot open the database, nor
-	# change it. The grant is the one folder, never a wider sandbox setting.
-	# Claude Code and Antigravity take `--add-dir` on both lines, last
-	# because Claude Code reads every argument after it up to the next flag
-	# as another folder. Codex takes `--add-dir` on a fresh line, but a
-	# resumed session restores the writable folders it saved and replaces
-	# them only from `sandbox_workspace_write.writable_roots`, so its resume
-	# line sets that through `-c` (codex_roots).
+	# Every line lets the agent's commands write the athlete's directory
+	# `dir`, the stride folder that holds the database and the coach's
+	# directory. Codex's sandbox lets the commands it runs write only the
+	# working directory unless more are added, Claude Code's and
+	# Antigravity's do the same when the athlete turns theirs on, and SQLite
+	# writes a WAL database's -wal and -shm files beside it, so without the
+	# grant the coach's `stride` cannot open the database, nor change it.
+	# The grant is the one folder, never a wider sandbox setting. Claude
+	# Code takes it from the settings file `--settings` names (grant,
+	# claude_settings), as its sandbox's write access to the folder, and not
+	# from `--add-dir`, which asks the athlete to trust the folder at every
+	# start and remembers the answer for that session only. Antigravity
+	# takes `--add-dir` on both lines. Codex takes `--add-dir` on a fresh
+	# line, but a resumed session restores the writable folders it saved
+	# and replaces them only from `sandbox_workspace_write.writable_roots`,
+	# so its resume line sets that through `-c` (codex_roots).
 	#
-	# Claude Code's lines also name, by `--settings`, the file of permission
-	# rules the window writes before it starts (grant), which lets it run
-	# stride's own commands without asking.
+	# Claude Code's lines name, by `--settings`, the file of permission
+	# rules and sandbox settings the window writes before it starts (grant),
+	# which lets it run stride's own commands without asking.
 	start_of : Kind, Str, Str, Str, Bool -> Platform.Start
 	start_of = |k, dir, root, mark, resume| {
 		skill = if (root == "") "" else "${root}/${skill_file}"
@@ -232,7 +234,7 @@ Agent :: [].{
 		told = update_prompt(skill)
 		match k {
 			Claude => {
-				granted = List.concat(["--settings", "${dir}/${claude_settings_file}"], data)
+				granted = ["--settings", "${dir}/${claude_settings_file}"]
 				{ fresh: List.concat(List.concat([first_prompt(skill)], plugin), granted), last: resumed(List.concat(List.concat(["--continue"], plugin), granted)), told: resumed(List.concat(List.concat(["--continue", told], plugin), granted)), retry: Bool.True, marker, mark }
 			}
 			Codex => { fresh: List.concat([first_prompt(skill)], data), last: resumed(["resume", "--last", "-c", codex_roots(dir)]), told: resumed(["resume", "--last", told, "-c", codex_roots(dir)]), retry: Bool.False, marker, mark }
@@ -308,13 +310,21 @@ Agent :: [].{
 	}
 
 	# The settings file Claude Code's `--settings` names: its permission
-	# lists and nothing else. No rule holds a quote or a backslash, so each
-	# is a JSON string as written.
-	claude_settings : Platform.System -> Str
-	claude_settings = |system| {
+	# lists, a read rule for each folder in `reads` (the stride plugin the
+	# coach is handed and the window's captures), and on a system where
+	# its sandbox runs, the sandbox's write access to the stride folder
+	# `dir`. A path is written as Claude Code matches it
+	# (Platform.claude_path): a read rule's absolute folder after `//`, the
+	# sandbox's after `/`. A path is JSON-escaped; no Bash rule holds a
+	# quote or a backslash, so each is a JSON string as written.
+	claude_settings : Platform.System, Str, List(Str) -> Str
+	claude_settings = |system, dir, reads| {
 		r = claude_rules(system)
+		esc = |s| Str.replace_each(Str.replace_each(s, "\\", "\\\\"), "\"", "\\\"")
+		read_rules = List.map(reads, |p| "Read(/${esc(Platform.claude_path(system, p))}/**)")
 		listed = |rules| Str.join_with(List.map(rules, |x| "      \"${x}\""), ",\n")
-		"{\n  \"permissions\": {\n    \"allow\": [\n${listed(r.allow)}\n    ],\n    \"ask\": [\n${listed(r.ask)}\n    ]\n  }\n}\n"
+		sandbox = if (Platform.claude_sandboxed(system)) ",\n  \"sandbox\": {\n    \"filesystem\": {\n      \"allowWrite\": [\n        \"${esc(Platform.claude_path(system, dir))}\"\n      ]\n    }\n  }" else ""
+		"{\n  \"permissions\": {\n    \"allow\": [\n${listed(List.concat(r.allow, read_rules))}\n    ],\n    \"ask\": [\n${listed(r.ask)}\n    ]\n  }${sandbox}\n}\n"
 	}
 
 	# Codex's rules file: an allow for every name stride is called by, and a
@@ -352,10 +362,12 @@ Agent :: [].{
 	# agent starts, and what it holds; Antigravity and the shell take none
 	Grant : [Write({ path : Str, contents : Str }), NoGrant]
 
-	grant : Kind, Platform.System -> Grant
-	grant = |k, system|
+	# what the grant reads beyond the stride folder `dir`: the folders in
+	# `reads` (claude_settings)
+	grant : Kind, Platform.System, Str, List(Str) -> Grant
+	grant = |k, system, dir, reads|
 		match k {
-			Claude => Write({ path: claude_settings_file, contents: claude_settings(system) })
+			Claude => Write({ path: claude_settings_file, contents: claude_settings(system, dir, reads) })
 			Codex => Write({ path: codex_rules_file, contents: codex_rules(system) })
 			Agy => NoGrant
 			Shell => NoGrant
@@ -366,11 +378,11 @@ Agent :: [].{
 	grant_text = |dir, path| "The window could not write ${dir}/${path}, the file that lets the coach run stride's own commands without asking, so nothing was started. Check that the window may write ${dir}, then close and reopen the panel."
 
 	# writes the grant of what runs, or says why it could not
-	granted! : App.Io, Str, Choice, Platform.System => Try({}, Str)
-	granted! = |io, dir, c, system|
+	granted! : App.Io, Str, List(Str), Choice, Platform.System => Try({}, Str)
+	granted! = |io, dir, reads, c, system|
 		match c {
 			Run(k) =>
-				match grant(k, system) {
+				match grant(k, system, dir, reads) {
 					Write(g) =>
 						match (io.files().open_dir!(dir), Files.RelativePath.from_str(g.path)) {
 							(Ok(d), Ok(p)) =>
@@ -564,21 +576,27 @@ Agent :: [].{
 			Unread(_) => NotRun
 		}
 
+	# the folders beyond the stride folder the coach reads without asking:
+	# the stride plugin it is handed and the window's captures, each when
+	# there is one
+	reads_of : Str, Str -> List(Str)
+	reads_of = |root, captures| List.keep_if([root, captures], |p| p != "")
+
 	# Starts the coach's terminal: reads which agent to run and whether it
 	# resumes, finds it, writes its grant (granted!) and starts stride-term
 	# with it (Term.start!), or says why nothing starts. The name is what
 	# the chip calls what runs, `began` how the start began, and `told` the
 	# line that says which agent runs (told_text) once the terminal has
 	# started, "" when nothing started.
-	start! : App.Io, Str, Str, { agent : Try(Str, Str), resume : Try(Str, Str) }, Term.Size => { started : Try(Term.Session, Str), who : Str, began : Began, told : Str }
-	start! = |io, dir, cwd, settings, size| {
+	start! : App.Io, Str, Str, Str, { agent : Try(Str, Str), resume : Try(Str, Str) }, Term.Size => { started : Try(Term.Session, Str), who : Str, began : Began, told : Str }
+	start! = |io, dir, cwd, captures, settings, size| {
 		known = Platform.system!(io)
 		system = known.system
 		c = choose(settings.agent, found!(io, system))
 		plugin = plugin_root!(io, dir, cwd)
 		match program(c, dir, plugin.root, plugin.mark, Bus.resume_on(settings.resume), system) {
 			Ok(line) =>
-				match granted!(io, dir, c, system) {
+				match granted!(io, dir, reads_of(plugin.root, captures), c, system) {
 					Ok({}) => {
 						started = Platform.noted(Term.start!(io, system, dir, size, line), known.note)
 						{ started, who: name(c), began: began(c), told: if (started.is_ok()) told_text(c) else "" }
@@ -633,14 +651,15 @@ expect {
 # prompt where that agent takes a prompt; Claude Code's lines name its
 # permission file by `--settings`; every line of each, fresh, resumed and
 # told, ends by letting it write the athlete's directory, which holds the
-# coach's: `--add-dir` for each, except Codex's resume, which sets its
-# writable folders through `-c`; each runs through the system's line that
+# coach's: `--add-dir` for Codex and Antigravity, except Codex's resume,
+# which sets its writable folders through `-c`, and Claude Code's settings
+# file for Claude Code, whose lines carry no `--add-dir`; each runs through the system's line that
 # says how to choose another when it fails (Platform.agent_line), and with
 # resuming off none has a last or told line
 expect {
 	skill = "/src/stride/skills/stride/SKILL.md"
 	settings = "/h/.stride/coach/.claude/stride-permissions.json"
-	claude = { fresh: [Agent.first_prompt(skill), "--plugin-dir", "/src/stride", "--settings", settings, "--add-dir", "/h/.stride"], last: ["--continue", "--plugin-dir", "/src/stride", "--settings", settings, "--add-dir", "/h/.stride"], told: ["--continue", Agent.update_prompt(skill), "--plugin-dir", "/src/stride", "--settings", settings, "--add-dir", "/h/.stride"], retry: Bool.True, marker: ".started-claude", mark: "" }
+	claude = { fresh: [Agent.first_prompt(skill), "--plugin-dir", "/src/stride", "--settings", settings], last: ["--continue", "--plugin-dir", "/src/stride", "--settings", settings], told: ["--continue", Agent.update_prompt(skill), "--plugin-dir", "/src/stride", "--settings", settings], retry: Bool.True, marker: ".started-claude", mark: "" }
 	codex = { fresh: [Agent.first_prompt(skill), "--add-dir", "/h/.stride"], last: ["resume", "--last", "-c", "sandbox_workspace_write.writable_roots=['/h/.stride']"], told: ["resume", "--last", Agent.update_prompt(skill), "-c", "sandbox_workspace_write.writable_roots=['/h/.stride']"], retry: Bool.False, marker: ".started-codex", mark: "" }
 	agy = { fresh: ["-i", Agent.first_prompt(skill), "--add-dir", "/h/.stride"], last: ["--continue", "--add-dir", "/h/.stride"], told: ["--continue", "-i", Agent.update_prompt(skill), "--add-dir", "/h/.stride"], retry: Bool.False, marker: ".started-agy", mark: "" }
 	List.all(
@@ -648,15 +667,16 @@ expect {
 		|s| Agent.program(Run(Claude), "/h/.stride", "/src/stride", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", claude))
 			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", codex))
 			and Agent.program(Run(Agy), "/h/.stride", "/src/stride", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "antigravity", "agy", agy))
-			and Agent.program(Run(Claude), "/h/.stride", "", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { fresh: [Agent.first_prompt(""), "--settings", settings, "--add-dir", "/h/.stride"], last: ["--continue", "--settings", settings, "--add-dir", "/h/.stride"], told: ["--continue", Agent.update_prompt(""), "--settings", settings, "--add-dir", "/h/.stride"], retry: Bool.True, marker: ".started-claude", mark: "" }))
+			and Agent.program(Run(Claude), "/h/.stride", "", "", Bool.True, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { fresh: [Agent.first_prompt(""), "--settings", settings], last: ["--continue", "--settings", settings], told: ["--continue", Agent.update_prompt(""), "--settings", settings], retry: Bool.True, marker: ".started-claude", mark: "" }))
 			and Agent.program(Run(Codex), "/h/.stride", "/src/stride", "", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "codex", "codex", { ..codex, last: [], told: [] }))
 			and Agent.program(Run(Agy), "/h/.stride", "/src/stride", "", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "antigravity", "agy", { ..agy, last: [], told: [] }))
 			and Agent.program(Run(Claude), "/h/.stride", "/src/stride", "", Bool.False, s) == Ok(Platform.agent_line(s, "/h/.stride/coach", "claude code", "claude", { ..claude, last: [], told: [] })),
 	)
 }
 
-# the stride folder reaches every agent's fresh, resumed and told lines as
-# one argument, a space in it included: after `--add-dir`, or in Codex's
+# the stride folder reaches Codex's and Antigravity's fresh, resumed and
+# told lines as one argument, a space in it included: after `--add-dir`,
+# or in Codex's
 # resume as the one entry of its writable folders, a TOML literal string
 # that keeps Windows' backslashes and, in the multi-line form, a single
 # quote; on Windows each is one PowerShell literal
@@ -664,12 +684,13 @@ expect {
 	dir = "C:\\Users\\A B\\.stride"
 	grant = ["--add-dir", dir]
 	List.all(
-		[Claude, Agy],
+		[Agy],
 		|k| {
 			st = Agent.start_of(k, dir, "", "", Bool.True)
 			List.take_last(st.fresh, 2) == grant and List.take_last(st.last, 2) == grant and List.take_last(st.told, 2) == grant
 		},
 	)
+		and !(List.any(List.join([(Agent.start_of(Claude, dir, "", "", Bool.True)).fresh, (Agent.start_of(Claude, dir, "", "", Bool.True)).last, (Agent.start_of(Claude, dir, "", "", Bool.True)).told]), |a| a == "--add-dir"))
 		and List.take_last(Agent.start_of(Codex, dir, "", "", Bool.True).fresh, 2) == grant
 		and List.take_last(Agent.start_of(Codex, dir, "", "", Bool.True).last, 2) == ["-c", "sandbox_workspace_write.writable_roots=['C:\\Users\\A B\\.stride']"]
 		and Agent.codex_roots("C:\\Users\\O'Neil\\.stride") == "sandbox_workspace_write.writable_roots=['''C:\\Users\\O'Neil\\.stride''']"
@@ -679,8 +700,8 @@ expect {
 
 # a package's plugin, seeded under the athlete's directory, is handed to
 # Claude Code by `--plugin-dir` and named in every agent's first prompt,
-# and both lie inside the one folder every line grants, so reading the
-# skill and its references asks nothing
+# and both lie inside the stride folder; Claude Code's line ends with the
+# settings file that grants it
 expect {
 	dir = "/h/.stride"
 	root = "${dir}/${Agent.seeded_plugin}"
@@ -688,7 +709,7 @@ expect {
 	claude = Agent.start_of(Claude, dir, root, "", Bool.True)
 	List.all([Claude, Codex, Agy], |k| List.any(Agent.start_of(k, dir, root, "", Bool.True).fresh, |a| Str.contains(a, "instructions are in ${skill}.")))
 		and List.contains(claude.fresh, root) and List.contains(claude.last, root)
-		and Str.starts_with(root, "${dir}/") and List.take_last(claude.fresh, 2) == ["--add-dir", dir]
+		and Str.starts_with(root, "${dir}/") and List.take_last(claude.fresh, 2) == ["--settings", "${dir}/coach/.claude/stride-permissions.json"]
 		and Agent.seeded_plugin == "plugin"
 }
 
@@ -789,18 +810,30 @@ expect {
 }
 
 # Where stride has one name and Claude Code one shell, the settings file is
-# its Bash allow and the asks in order, and nothing else
+# its Bash allow, a read rule for each folder it is handed, the asks in
+# order and its sandbox's write access to the stride folder, and nothing
+# else; on Windows, which has no sandbox, a folder is matched in its POSIX
+# form and no sandbox setting is written
 expect {
 	plain = List.keep_if(Platform.systems, |s| Platform.stride_names(s) == ["stride"] and Platform.claude_shells(s) == ["Bash"])
 	!(List.is_empty(plain))
 		and List.all(
 			plain,
 			|s| {
-				f = Agent.claude_settings(s)
-				Str.starts_with(f, "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(stride *)\"\n    ],\n    \"ask\": [\n      \"Bash(stride auth *)\",\n      \"Bash(stride setup *)\",\n      \"Bash(stride config set strava_client_id *)\",\n")
-					and Str.ends_with(f, ",\n      \"Bash(stride --human config unset strava_expires_at *)\"\n    ]\n  }\n}\n")
+				f = Agent.claude_settings(s, "/h/.stride", ["/src/stride", "/w/captures"])
+				Str.starts_with(f, "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(stride *)\",\n      \"Read(//src/stride/**)\",\n      \"Read(//w/captures/**)\"\n    ],\n    \"ask\": [\n      \"Bash(stride auth *)\",\n      \"Bash(stride setup *)\",\n      \"Bash(stride config set strava_client_id *)\",\n")
+					and Str.ends_with(f, ",\n      \"Bash(stride --human config unset strava_expires_at *)\"\n    ]\n  },\n  \"sandbox\": {\n    \"filesystem\": {\n      \"allowWrite\": [\n        \"/h/.stride\"\n      ]\n    }\n  }\n}\n")
 			},
 		)
+		and !(List.is_empty(List.drop_if(Platform.systems, Platform.claude_sandboxed)))
+		and List.all(
+			List.drop_if(Platform.systems, Platform.claude_sandboxed),
+			|s| {
+				w = Agent.claude_settings(s, "C:\\Users\\A B\\.stride", ["C:\\Users\\A B\\.stride\\plugin"])
+				Str.contains(w, "\"Read(//c/Users/A B/.stride/plugin/**)\"") and !(Str.contains(w, "sandbox")) and !(Str.contains(w, "\\")) and Str.ends_with(w, "\n    ]\n  }\n}\n")
+			},
+		)
+		and List.all(plain, |s| Str.contains(Agent.claude_settings(s, "/h/a\"b", []), "\"/h/a\\\"b\""))
 }
 
 # Codex allows stride by every name the system calls it by, and prompts
@@ -825,9 +858,9 @@ expect {
 # Claude Code's `--settings` names; Antigravity and the shell take none
 expect List.all(
 	Platform.systems,
-	|s| Agent.grant(Claude, s) == Write({ path: "coach/.claude/stride-permissions.json", contents: Agent.claude_settings(s) })
-		and Agent.grant(Codex, s) == Write({ path: "coach/.codex/rules/stride.rules", contents: Agent.codex_rules(s) })
-		and Agent.grant(Agy, s) == NoGrant and Agent.grant(Shell, s) == NoGrant,
+	|s| Agent.grant(Claude, s, "/h/.stride", ["/w/captures"]) == Write({ path: "coach/.claude/stride-permissions.json", contents: Agent.claude_settings(s, "/h/.stride", ["/w/captures"]) })
+		and Agent.grant(Codex, s, "/h/.stride", []) == Write({ path: "coach/.codex/rules/stride.rules", contents: Agent.codex_rules(s) })
+		and Agent.grant(Agy, s, "/h/.stride", []) == NoGrant and Agent.grant(Shell, s, "/h/.stride", []) == NoGrant,
 )
 	and List.contains(Agent.start_of(Claude, "/h/.stride", "", "", Bool.True).fresh, "${Agent.workdir("/h/.stride")}/.claude/stride-permissions.json")
 	and Str.contains(Agent.grant_text("/h/.stride", "coach/.codex/rules/stride.rules"), "/h/.stride/coach/.codex/rules/stride.rules")
@@ -843,3 +876,7 @@ expect {
 		and Agent.told_text(Run(Claude)) == "Claude Code runs here on your own account." and Agent.told_text(Run(Codex)) == "Codex runs here on your own account." and Agent.told_text(Run(Agy)) == "Antigravity runs here on your own account."
 		and Agent.told_text(Run(Shell)) == "" and Agent.told_text(Bare) == "" and Agent.told_text(Missing(Claude)) == "" and Agent.told_text(Unread("x")) == ""
 }
+
+# the coach reads without asking the plugin it is handed and the window's
+# captures, each when there is one
+expect Agent.reads_of("/src/stride", "/w/captures") == ["/src/stride", "/w/captures"] and Agent.reads_of("", "/w/captures") == ["/w/captures"] and Agent.reads_of("", "") == []
