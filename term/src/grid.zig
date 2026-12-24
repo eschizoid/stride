@@ -405,6 +405,28 @@ test "an emoji sequence is one code point per cell, so the text after it sits wh
             std.debug.print(" {x}/{d}", .{ c.cp, c.flags });
         }
         std.debug.print("\n", .{});
+        std.debug.print("row {d} in the terminal's own cells", .{y});
+        for (0..16) |x| {
+            const at = f.terminal.screens.active.pages.getCell(.{ .active = .{ .x = @intCast(x), .y = @intCast(y) } }) orelse continue;
+            const raw = at.cell.*;
+            std.debug.print(" {s}:{x}:{s}", .{ @tagName(raw.content_tag), raw.content.codepoint.data, @tagName(raw.wide) });
+        }
+        std.debug.print(" (row grapheme {})\n", .{f.terminal.screens.active.pages.getCell(.{ .active = .{ .x = 0, .y = @intCast(y) } }).?.row.grapheme});
     }
-    if (differs) return error.TestUnexpectedResult;
+    if (differs) {
+        // the hand and its tone printed one code point at a time, past the
+        // stream's batching
+        var one = try Fixture.init(16, 1);
+        defer one.deinit();
+        try one.terminal.print(0x1F44D);
+        try one.terminal.print(0x1F3FD);
+        try one.terminal.print('x');
+        std.debug.print("printed one by one, cursor at {d}:", .{one.terminal.screens.active.cursor.x});
+        for (0..6) |x| {
+            const at = one.terminal.screens.active.pages.getCell(.{ .active = .{ .x = @intCast(x), .y = 0 } }) orelse continue;
+            std.debug.print(" {s}:{x}:{s}", .{ @tagName(at.cell.content_tag), at.cell.content.codepoint.data, @tagName(at.cell.wide) });
+        }
+        std.debug.print("\n", .{});
+        return error.TestUnexpectedResult;
+    }
 }
