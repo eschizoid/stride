@@ -167,8 +167,8 @@ for f in src/viz/*.roc; do
   m=$(basename "$f" .roc)
   grep -qE '^import map\.' "$f" || continue
   case "$m" in
-    Map|MapNames|Motion|UpdateMap|StateMap|DbMap|DbTiles|main|Ui|Gate|Gate[A-Z]*) ;;
-    *) echo "layer-check: viz/$m imports the map package — only the map view (Map, MapNames, Motion, UpdateMap, StateMap), its queries and tile cache (DbMap, DbTiles), and main, Ui and the gate (Gate, Gate<View>) may" >&2; fail=1 ;;
+    Map|MapNames|MapPlaces|Motion|UpdateMap|StateMap|DbMap|DbTiles|main|Ui|Gate|Gate[A-Z]*) ;;
+    *) echo "layer-check: viz/$m imports the map package — only the map view (Map, MapNames, MapPlaces, Motion, UpdateMap, StateMap), its queries and tile cache (DbMap, DbTiles), and main, Ui and the gate (Gate, Gate<View>) may" >&2; fail=1 ;;
   esac
 done
 

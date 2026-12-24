@@ -9,7 +9,9 @@ import GateKit
 import Labels
 import Map
 import MapNames
+import MapPlaces
 import Marks
+import Segmented
 import Scene
 import StateMap
 import Theme
@@ -30,14 +32,7 @@ GateMap :: [].{
 	map_fixture : Db.MapData
 	map_fixture = {
 		route = [{ x: 0.0, y: 0.0 }, { x: 1200.0, y: 400.0 }, { x: 2600.0, y: -300.0 }]
-		{
-			routes: [{ kind: Db.route_kind, pts: route, ts: [0.0, 300.0, 600.0], far: route, fts: [0.0, 300.0, 600.0], bands: [2, 3], fbands: [], box: Geo.box_of(route), session: route_session }],
-			origin: Geo.merc(41.88, -87.63),
-			fit: Geo.box_of(route),
-			focus: Geo.focus([{ start: { x: 0.0, y: 0.0 }, box: Geo.box_of(route) }]),
-			err: "",
-			gap: Owed,
-		}
+		Db.map_of([{ kind: Db.route_kind, pts: route, ts: [0.0, 300.0, 600.0], far: route, fts: [0.0, 300.0, 600.0], bands: [2, 3], fbands: [], box: Geo.box_of(route), session: route_session }], Geo.merc(41.88, -87.63), "", Owed)
 	}
 
 	# the same home route with one more standing in for Madrid, 9,389 km east
@@ -47,14 +42,44 @@ GateMap :: [].{
 		home = [{ x: 0.0, y: 0.0 }, { x: 1200.0, y: 400.0 }, { x: 2600.0, y: -300.0 }]
 		away = [{ x: 9389000.0, y: -250000.0 }, { x: 9390000.0, y: -249500.0 }]
 		lines = [{ kind: Db.route_kind, pts: home, ts: [0.0, 300.0, 600.0], far: home, fts: [0.0, 300.0, 600.0], bands: [2, 2], fbands: [2, 2], box: Geo.box_of(home), session: route_session }, { kind: Db.route_kind, pts: away, ts: [0.0, 400.0], far: away, fts: [0.0, 400.0], bands: [2], fbands: [2], box: Geo.box_of(away), session: { ..route_session, id: 2, start: route_session.start - 86400 } }]
-		{
-			routes: lines,
-			origin: Geo.merc(41.88, -87.63),
-			fit: List.fold(lines, Geo.no_box, |b, l| Geo.union(b, l.box)),
-			focus: Geo.focus(List.keep_oks(lines, |l| (List.first(l.pts)).map_ok(|p| { start: p, box: l.box }))),
-			err: "",
-			gap: Owed,
-		}
+		Db.map_of(lines, Geo.merc(41.88, -87.63), "", Owed)
+	}
+
+	# A made-up home of three rides and a trip of two runs 4,000 km east of
+	# it and 300 km south, the trip the newer: two places, too far apart to
+	# fit in one view, the home first, since the map opens there.
+	trip_fixture : Db.MapData
+	trip_fixture = {
+		line = |id, start, day, sport, pts| { kind: Db.route_kind, pts, ts: [], far: pts, fts: [], bands: [], fbands: [], box: Geo.box_of(pts), session: { ..route_session, id, start, day, sport, watts: 0 } }
+		home = |dx| [{ x: dx, y: 0.0 }, { x: dx + 1500.0, y: 600.0 }, { x: dx + 3000.0, y: -200.0 }]
+		trip = |dy| [{ x: 4000000.0, y: -300000.0 + dy }, { x: 4001200.0, y: -299500.0 + dy }, { x: 4002000.0, y: -300400.0 + dy }]
+		Db.map_of([line(11, 1792300000, "2026-10-18", "Ride", home(0.0)), line(12, 1792390000, "2026-10-19", "Ride", home(800.0)), line(21, 1797700000, "2026-12-13", "Run", trip(0.0)), line(13, 1792480000, "2026-10-20", "GravelRide", home(-900.0)), line(22, 1797790000, "2026-12-14", "Run", trip(700.0))], Geo.merc(10.0, 20.0), "", Owed)
+	}
+
+	# the names the street map gives the made-up places: a town at home and a
+	# city on the trip
+	trip_names : List(MapPlaces.Named)
+	trip_names = List.map2(trip_fixture.places, [{ kind: 1, rank: 2, text: "Homeville" }, { kind: 0, rank: 1, text: "Tripton" }], |p, n| { cell: p.cell, kind: n.kind, rank: n.rank, text: n.text })
+
+	# the model on the made-up home and trip, its places named or not, open
+	# on the place given
+	on_trip : Ui.Model, Bool, U64 -> Ui.Model
+	on_trip = |m, named, place| { ..m, map: { ..m.map, data: trip_fixture, names: if (named) trip_names else [], place } }
+
+	# every point of the made-up home's routes, and of the trip's
+	trip_home_pts : List(Geo.Pt)
+	trip_home_pts = List.join(List.map(List.keep_if(trip_fixture.routes, |l| l.session.id < 20), |l| l.pts))
+
+	trip_away_pts : List(Geo.Pt)
+	trip_away_pts = List.join(List.map(List.keep_if(trip_fixture.routes, |l| l.session.id > 20), |l| l.pts))
+
+	# whether a point in map metres lands inside the map as the model's
+	# camera shows it
+	on_map : Ui.Model, Geo.Pt -> Bool
+	on_map = |m, p| {
+		r = Map.rect(m.win)
+		s = Geo.to_screen(Map.cam(m), r, p)
+		s.x >= r.x and s.x <= r.x + r.w and s.y >= r.y and s.y <= r.y + r.h
 	}
 
 	# A tile of names, in tile units: a place of every kind, among them a
@@ -145,6 +170,10 @@ GateMap :: [].{
 								{ name: "${a.name} map with a cache it cannot write at ${GateKit.size_name(sz)}", model: { ..base, view: 12, map: { ..base.map, cache_err: Str.repeat("could not keep a street-map tile: ", 6) } } },
 								{ name: "${a.name} map without routes at ${GateKit.size_name(sz)}", model: with_data(base, Db.no_map) },
 								{ name: "${a.name} map with a route an ocean away at ${GateKit.size_name(sz)}", model: with_data(base, madrid_fixture) },
+								{ name: "${a.name} map with a home and a trip at ${GateKit.size_name(sz)}", model: on_trip(base, Bool.False, 0) },
+								{ name: "${a.name} map with a home and a trip named at ${GateKit.size_name(sz)}", model: on_trip(base, Bool.True, 0) },
+								{ name: "${a.name} map open on the trip at ${GateKit.size_name(sz)}", model: on_trip(base, Bool.True, 1) },
+								{ name: "${a.name} map heat open on the trip at ${GateKit.size_name(sz)}", model: on_trip({ ..base, view: 11 }, Bool.True, 1) },
 								{ name: "${a.name} map heat at ${GateKit.size_name(sz)}", model: { ..base, view: 11 } },
 								{ name: "${a.name} map playback at ${GateKit.size_name(sz)}", model: { ..base, view: 12, map: { ..base.map, play: { secs: 125.0, paused: Bool.False } } } },
 								{ name: "${a.name} map playback with no routes at ${GateKit.size_name(sz)}", model: with_data({ ..base, view: 12 }, Db.no_map) },
@@ -548,4 +577,105 @@ expect {
 		and Map.card_up(up) and Map.card_up({ ..up, view: 12 }) and !(Map.card_up({ ..up, view: 2 })) and !(Map.card_up(base))
 		and Map.map_focus(up) == 1 and Map.map_focus({ ..up, view: 2 }) == -1 and Map.map_focus(base) == -1
 		and Map.waiting_on(held(Opening).map.card) == 1 and Map.waiting_on(up.map.card) == -1
+}
+
+# An athlete with one place sees the map as it always was: no row of
+# places, the title where it stood, no N in the footer, the chip row's
+# marks the modes' alone, nothing named in the focus row, and the opening
+# camera whatever place the state holds; at every size.
+expect List.all(
+	GateKit.sizes,
+	|sz| {
+		m = GateMap.with_data({ ..GateKit.empty_model(sz), view: 10 }, GateMap.map_fixture)
+		r = Map.rect(m.win)
+		one = List.len(m.map.data.places) == 1
+		no_row = match Map.place_row(m) {
+			Ok(_) => Bool.False
+			Err(_) => Bool.True
+		}
+		one and no_row and Map.title_at(m) == Map.title_x and Map.chip_marks(m) == Segmented.marks(Map.control(10))
+			and List.all([10, 11, 12], |v| Map.hint_for(v, Map.places_shown({ ..m, view: v })) == Map.hint_text(v) and !(Str.contains(Map.hint_text(v), "N next place")))
+			and Map.focus_place(m) == "" and Map.focus_places(m) == ""
+			and Map.cam(m) == Geo.opening(m.map.data.fit, m.map.data.focus, r) and Map.cam({ ..m, map: { ..m.map, place: 1 } }) == Map.cam(m)
+	},
+)
+
+# With a home and a trip the map opens on the home exactly as the cluster
+# of the densest cell puts it (Geo.opening), at every size.
+expect List.all(
+	GateKit.sizes,
+	|sz| {
+		home = GateMap.on_trip({ ..GateKit.empty_model(sz), view: 10 }, Bool.False, 0)
+		starts = List.map(GateMap.trip_fixture.routes, |l| { start: (List.first(l.pts)) ?? { x: 0.0, y: 0.0 }, box: l.box })
+		Map.cam(home) == Geo.opening(GateMap.trip_fixture.fit, Geo.focus(starts), Map.rect(home.win))
+	},
+)
+
+# Opened on the home, every home point is inside the map, and the trip's
+# points are inside it exactly where the map is wide enough to fit every
+# route at its widest zoom, as on a wide display; at every size.
+expect List.all(
+	GateKit.sizes,
+	|sz| {
+		home = GateMap.on_trip({ ..GateKit.empty_model(sz), view: 10 }, Bool.False, 0)
+		r = Map.rect(home.win)
+		List.all(GateMap.trip_home_pts, |p| GateMap.on_map(home, p)) and List.any(GateMap.trip_away_pts, |p| GateMap.on_map(home, p)) == Geo.fits(GateMap.trip_fixture.fit, r)
+	},
+)
+
+# Opened on the trip, every trip point is inside the map and no home point
+# is, at every size, the coach panel's share included.
+expect List.all(
+	GateKit.sizes,
+	|sz| {
+		away = GateMap.on_trip({ ..GateKit.empty_model(sz), view: 10 }, Bool.True, 1)
+		List.all(GateMap.trip_away_pts, |p| GateMap.on_map(away, p)) and !(List.any(GateMap.trip_home_pts, |p| GateMap.on_map(away, p)))
+	},
+)
+
+# The row names both places by their sports until a tile names them, each
+# with its routes and its newest day, the home first.
+expect {
+	m = GateMap.on_trip({ ..GateKit.empty_model(GateKit.default_size), view: 10 }, Bool.False, 0)
+	MapPlaces.labels(m.map.data.places, m.map.names) == ["Ride 3, Oct 20", "Run 2, Dec 14"]
+}
+
+# Once the street map names them, the row names both places by their towns.
+expect {
+	m = GateMap.on_trip({ ..GateKit.empty_model(GateKit.default_size), view: 10 }, Bool.True, 1)
+	MapPlaces.labels(m.map.data.places, m.map.names) == ["Homeville 3, Oct 20", "Tripton 2, Dec 14"]
+}
+
+# The row of places sits on the chip row, above the map, between the modes
+# and the content's right edge, so it covers no route; the open place is
+# among the places it shows; and it counts every place it leaves out, at
+# every size, beside the coach panel and at the narrowest share; the footer
+# names N while there is a place to go to.
+expect List.all(
+	List.keep_if(GateMap.map_models, |e| Str.contains(e.name, "a home and a trip") or Str.contains(e.name, "open on the trip")),
+	|e| {
+		m = e.model
+		n = List.len(m.map.data.places)
+		match Map.place_row(m) {
+			Ok(row) => {
+				right = Theme.right_edge(m.win.w)
+				shown = List.len(row.shown)
+				above = row.control.box.y + row.control.box.h <= (Map.rect(m.win)).y
+				within = row.control.box.x >= Map.title_x and Segmented.end(row.control) <= right + 0.01 and row.end <= right + 0.01
+				counted = if (row.note == "") shown == n else if (shown == 0) row.note == "${U64.to_str(n)} places" else row.note == "+${U64.to_str(n - shown)} more"
+				open_shown = shown == 0 or List.contains(row.shown, m.map.place)
+				above and within and counted and open_shown and Str.contains(Map.hint_for(m.view, Map.places_shown(m)), "N next place")
+			}
+			Err(_) => Bool.False
+		}
+	},
+)
+
+# the focus row names the open place and every place as the row writes
+# them, while a map mode shows them, and nothing on another view
+expect {
+	m = GateMap.on_trip({ ..GateKit.empty_model(GateKit.default_size), view: 12 }, Bool.True, 1)
+	Map.focus_place(m) == "Tripton 2, Dec 14" and Map.focus_places(m) == "Homeville 3, Oct 20\nTripton 2, Dec 14"
+		and Map.focus_place({ ..m, map: { ..m.map, place: 0 } }) == "Homeville 3, Oct 20"
+		and Map.focus_place({ ..m, view: 2 }) == "" and Map.focus_places({ ..m, view: 2 }) == ""
 }

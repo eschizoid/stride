@@ -9,6 +9,7 @@ import Db
 import Frame
 import Gate
 import Map
+import MapPlaces
 import Motion
 import Pane
 import Scene
@@ -76,10 +77,92 @@ UpdateMap :: [].{
 			Failed(e) => { ..m0, map: { ..m0.map, cache_err: e } }
 		}
 		match ans {
-			Read(_) => { ..m, map: { ..m.map, tiles: Tiles.land(m.map.tiles, ans, tick), painted: StateMap.unpainted, plan_due: Bool.True } }
+			Read(r) => { ..m, map: { ..m.map, tiles: Tiles.land(m.map.tiles, ans, tick), painted: StateMap.unpainted, plan_due: Bool.True, names: MapPlaces.merge(m.map.names, MapPlaces.found(m.map.data.places, m.map.data.origin, r.key, r.tile)) } }
 			Absent(_) => { ..m, map: { ..m.map, tiles: Tiles.land(m.map.tiles, ans, tick), plan_due: Bool.True } }
 		}
 	}
+
+	# The newest load's map lands and is repainted, its playback bands and
+	# markers built again, and a map marked stale while it was read is read
+	# once more (StateMap.load_on_landing). The places are named again from
+	# every tile the window holds; the names found before are kept while the
+	# routes keep their origin, the point every cell is counted from.
+	landed : StateMap.State, Db.MapData -> StateMap.State
+	landed = |s, data| {
+		kept = if (data.origin == s.data.origin) s.names else []
+		{ ..s, data, speed: Unbuilt, marks: Stale, load: StateMap.load_on_landing(s.stale), stale: Bool.False, painted: StateMap.unpainted, plan_due: Bool.True, names: MapPlaces.from_slots(data.places, data.origin, s.tiles, kept) }
+	}
+
+	# ── the places ─────────────────────────────────────────────────────────
+	# What opens another place this frame: nothing; a place by its index,
+	# from a directive's place, a click on its segment or N, which steps to
+	# the next; or the session a directive's map_id names, whose route the
+	# map then frames, its place open and its card up. A directive's choice
+	# goes first, then the click, then the key, each judged against the view
+	# the athlete was looking at: `press` is a left press this frame and
+	# `next_key` N with no Control held.
+	Pick : [Keep, Go(U64), Session(I64)]
+
+	place_pick : { model : Ui.Model, press : Bool, next_key : Bool, m0 : { x : F32, y : F32 }, asked_place : I64, asked_map : I64 } -> Pick
+	place_pick = |{ model, press, next_key, m0, asked_place, asked_map }| {
+		on = Map.is_map(model.view)
+		n = List.len(model.map.data.places)
+		clicked = if (on and press) Map.place_at(model, m0.x, m0.y) else -1
+		if asked_map >= 0 and List.any(model.map.data.routes, |l| l.session.id == asked_map) {
+			Session(asked_map)
+		} else if asked_place >= 0 and asked_place < U64.to_i64_wrap(U64.max(n, 1)) {
+			Go(I64.to_u64_wrap(asked_place))
+		} else if clicked >= 0 {
+			Go(I64.to_u64_wrap(clicked))
+		} else if on and next_key and Map.places_shown(model) {
+			Go(MapPlaces.next(model.map.place, n))
+		} else {
+			Keep
+		}
+	}
+
+	# why the window refuses a directive's place or map_id, "" for neither:
+	# a map not read yet, a place past the last, a session with no route
+	place_refusal : Ui.Model, I64, I64 -> Str
+	place_refusal = |model, asked_place, asked_map| {
+		n = List.len(model.map.data.places)
+		unread = map_unread(model.map.load)
+		place_why =
+			if asked_place < 0 {
+				""
+			} else if unread {
+				"place ${I64.to_str(asked_place)}: the map is still being read"
+			} else if asked_place >= U64.to_i64_wrap(U64.max(n, 1)) {
+				"place ${I64.to_str(asked_place)} not among the ${U64.to_str(n)} places the map holds"
+			} else {
+				""
+			}
+		map_why =
+			if asked_map < 0 {
+				""
+			} else if unread {
+				"map_id ${I64.to_str(asked_map)}: the map is still being read"
+			} else if !(List.any(model.map.data.routes, |l| l.session.id == asked_map)) {
+				"map_id ${I64.to_str(asked_map)} has no route on the map"
+			} else {
+				""
+			}
+		Str.join_with(List.keep_if([place_why, map_why], |s| s != ""), "; ")
+	}
+
+	# the card once a place is picked: another place closes it, a session
+	# opens it on that session's route, at the route's middle point
+	card_after : StateMap.Card, Pick, Ui.Model -> StateMap.Card
+	card_after = |card, pick, model|
+		match pick {
+			Keep => card
+			Go(i) => if (i == model.map.place) card else Closed
+			Session(id) =>
+				match List.find_first(model.map.data.routes, |l| l.session.id == id) {
+					Ok(l) => Open({ id, at: (List.get(l.pts, List.len(l.pts) // 2)) ?? { x: (l.box.x0 + l.box.x1) / 2.0, y: (l.box.y0 + l.box.y1) / 2.0 }, state: Ready })
+					Err(_) => card
+				}
+		}
 
 	# how long a failed tile, or a TileJSON that could not be read, waits
 	# before it is asked for again
@@ -177,14 +260,17 @@ UpdateMap :: [].{
 	}
 
 	# The map views' camera for this frame: a drag carries it, the wheel
-	# zooms at the cursor, and 0 or a move of the coach panel fits the routes
+	# zooms at the cursor, a place picked opens on that place, 0 returns to
+	# the first place, and a move of the coach panel fits the open place
 	# again.
-	camera_step : { model : Ui.Model, d : Devices.Snapshot, ctrl : Bool, win : { w : F32, h : F32 }, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, wheel : { x : F32, y : F32 }, map_step : { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }, pane2 : Pane.State } -> { map_drag2 : StateMap.Press, map_cam2 : Geo.Cam, map_moved2 : Bool, map_shown : Geo.Cam }
-	camera_step = |{ model, d, ctrl, win, m, layout, view2, wheel, map_step, pane2 }| {
+	camera_step : { model : Ui.Model, d : Devices.Snapshot, ctrl : Bool, win : { w : F32, h : F32 }, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, wheel : { x : F32, y : F32 }, map_step : { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }, pane2 : Pane.State, pick : Pick } -> { map_drag2 : StateMap.Press, map_cam2 : Geo.Cam, map_moved2 : Bool, map_place2 : U64, map_shown : Geo.Cam }
+	camera_step = |{ model, d, ctrl, win, m, layout, view2, wheel, map_step, pane2, pick }| {
 		# the map camera: the wheel zooms at the cursor, a left press that
 		# began on the map carries the map with it while held (Map.press_step),
-		# and 0 returns to the opening view. A UI resize moves every logical
-		# point, so a drag spanning one is not carried.
+		# a place picked opens the map on it, and 0 returns to the first
+		# place's opening view. A session picked frames its own route. A UI
+		# resize moves every logical point, so a drag spanning one is not
+		# carried.
 		map_r = Map.rect(win)
 		map_cam0 = Map.cam({ ..model, win })
 		on_map = m.x >= map_r.x and m.x <= map_r.x + map_r.w and m.y >= map_r.y and m.y <= map_r.y + map_r.h
@@ -203,13 +289,40 @@ UpdateMap :: [].{
 			Ok(dd) => Geo.pan(map_cam0, dd.dx, dd.dy)
 			Err(_) => map_cam0
 		}
-		map_cam2 = if (map_zoom != 1.0) Geo.zoom_at(map_cam1, map_r, map_zoom, m.x, m.y) else map_cam1
-		# the map fits its routes to the views' share again whenever the coach
-		# panel opens, closes or moves its split, as 0 fits them on request
-		map_refit = map_fit or Map.refits(model.pane, pane2)
-		map_moved2 = if (map_refit) Bool.False else model.map.moved or map_did_drag or map_zoom != 1.0
-		map_shown = Map.cam({ ..model, win, map: { ..model.map, moved: map_moved2, cam: map_cam2 } })
-		{ map_drag2, map_cam2, map_moved2, map_shown }
+		map_cam_z = if (map_zoom != 1.0) Geo.zoom_at(map_cam1, map_r, map_zoom, m.x, m.y) else map_cam1
+		# the route of a session picked, framed as a place is
+		framed = match pick {
+			Session(id) =>
+				match List.find_first(model.map.data.routes, |l| l.session.id == id) {
+					Ok(l) => Ok({ cam: Geo.opening(l.box, { box: l.box, anchor: (List.first(l.pts)) ?? { x: 0.0, y: 0.0 } }, map_r), place: (List.find_first_index(model.map.data.places, |p| List.contains(p.ids, id))) ?? model.map.place })
+					Err(_) => Err(NotFramed)
+				}
+			_ => Err(NotFramed)
+		}
+		map_place2 = match (pick, framed) {
+			(_, Ok(f)) => f.place
+			(Go(i), _) => i
+			_ => if (map_fit) 0 else model.map.place
+		}
+		# the map fits the open place to the views' share again whenever the
+		# coach panel opens, closes or moves its split or a place is picked,
+		# as 0 fits the first place on request
+		picked = match pick {
+			Go(_) => Bool.True
+			_ => Bool.False
+		}
+		map_refit = map_fit or picked or Map.refits(model.pane, pane2)
+		map_cam2 = match framed {
+			Ok(f) => f.cam
+			Err(_) => map_cam_z
+		}
+		on_route = match framed {
+			Ok(_) => Bool.True
+			Err(_) => Bool.False
+		}
+		map_moved2 = if (on_route) Bool.True else if (map_refit) Bool.False else model.map.moved or map_did_drag or map_zoom != 1.0
+		map_shown = Map.cam({ ..model, win, map: { ..model.map, moved: map_moved2, cam: map_cam2, place: map_place2 } })
+		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown }
 	}
 }
 
@@ -259,3 +372,76 @@ expect {
 # a capture in any map mode waits for the map to land, and one on another
 # view does not wait on it
 expect List.all([10, 11, 12], |v| !(Captures.view_settled({ view: v, view_anim: 0, tick: 5, trace_loading: Bool.False, ghost_loading: Bool.False, reloading: Bool.False, map_loading: UpdateMap.map_unread(Loading) }))) and Captures.view_settled({ view: 10, view_anim: 0, tick: 5, trace_loading: Bool.False, ghost_loading: Bool.False, reloading: Bool.False, map_loading: UpdateMap.map_unread(Loaded) }) and Captures.view_settled({ view: 0, view_anim: 0, tick: 5, trace_loading: Bool.False, ghost_loading: Bool.False, reloading: Bool.False, map_loading: UpdateMap.map_unread(Loading) })
+
+# With a home and a trip, N goes to the trip in one press, and from the
+# trip back home; a click on the trip's segment goes to it; a directive's
+# place goes to it and one past the last place goes nowhere; a session
+# named by a directive is picked by its route; and with one place N, a
+# click on the chip row and a place past the first do nothing.
+expect {
+	base = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), view: 10 }
+	m = { ..base, map: { ..base.map, data: Gate.trip_fixture, load: Loaded } }
+	one = { ..base, map: { ..base.map, data: Gate.map_fixture, load: Loaded } }
+	pick = |model, press, next, at, place, sess| UpdateMap.place_pick({ model, press, next_key: next, m0: at, asked_place: place, asked_map: sess })
+	nowhere = { x: 0.0, y: 0.0 }
+	trip_seg = match Map.place_row(m) {
+		Ok(r) =>
+			match List.get(r.control.segs, 1) {
+				Ok(s) => { x: s.box.x + s.box.w / 2.0, y: s.box.y + s.box.h / 2.0 }
+				Err(_) => nowhere
+			}
+		Err(_) => nowhere
+	}
+	pick(m, Bool.False, Bool.True, nowhere, -1, -1) == Go(1)
+		and pick({ ..m, map: { ..m.map, place: 1 } }, Bool.False, Bool.True, nowhere, -1, -1) == Go(0)
+		and pick(m, Bool.True, Bool.False, trip_seg, -1, -1) == Go(1)
+		and pick(m, Bool.False, Bool.False, nowhere, 1, -1) == Go(1) and pick(m, Bool.False, Bool.False, nowhere, 2, -1) == Keep
+		and pick(m, Bool.False, Bool.False, nowhere, -1, 22) == Session(22) and pick(m, Bool.False, Bool.False, nowhere, -1, 99) == Keep
+		and pick({ ..m, view: 2 }, Bool.False, Bool.True, nowhere, -1, -1) == Keep
+		and pick(one, Bool.False, Bool.True, nowhere, -1, -1) == Keep and pick(one, Bool.True, Bool.False, trip_seg, -1, -1) == Keep and pick(one, Bool.False, Bool.False, nowhere, 1, -1) == Keep
+}
+
+# a directive's place or session is refused by name while the map is read,
+# past the last place, and for a session with no route; another place
+# closes the card, the open one keeps it, and a session opens its own card
+# on its route
+expect {
+	base = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), view: 10 }
+	m = { ..base, map: { ..base.map, data: Gate.trip_fixture, load: Loaded } }
+	card = Open({ id: 11, at: { x: 0.0, y: 0.0 }, state: Ready })
+	UpdateMap.place_refusal(m, 1, 22) == "" and UpdateMap.place_refusal(m, -1, -1) == ""
+		and UpdateMap.place_refusal(m, 2, -1) == "place 2 not among the 2 places the map holds"
+		and UpdateMap.place_refusal(m, -1, 99) == "map_id 99 has no route on the map"
+		and UpdateMap.place_refusal({ ..m, map: { ..m.map, load: Loading } }, 1, 22) == "place 1: the map is still being read; map_id 22: the map is still being read"
+		and UpdateMap.card_after(card, Go(1), m) == Closed and UpdateMap.card_after(card, Go(0), m) == card and UpdateMap.card_after(card, Keep, m) == card
+		and Map.waiting_on(UpdateMap.card_after(Closed, Session(22), m)) == -1
+		and (
+			match UpdateMap.card_after(Closed, Session(22), m) {
+				Open(o) => o.id == 22 and o.state == Ready and (o.at.x - 4001200.0).abs() < 1.0
+				Closed => Bool.False
+			}
+		)
+}
+
+# A tile that lands names the place its towns lie in, once, from the tile
+# alone: a city on the trip names the trip, the home keeps the name its
+# sports give it. A map that lands again keeps the names while its origin
+# holds, and a map with another origin starts unnamed.
+expect {
+	base = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), view: 10 }
+	m = { ..base, map: { ..base.map, data: Gate.trip_fixture, load: Loaded } }
+	o = Gate.trip_fixture.origin
+	at = { x: o.x + 4001000.0, y: o.y - 300000.0 }
+	z = 10
+	cell = Tiles.cell_at(at, z)
+	key = Tiles.key_of(z, cell.col, cell.row)
+	corner = Tiles.nw(z, cell.col, cell.row)
+	ux = F64.to_f32_wrap((at.x - corner.x) / Tiles.size(z) * 4096.0)
+	uy = F64.to_f32_wrap((corner.y - at.y) / Tiles.size(z) * 4096.0)
+	tile = { fills: [], lines: [], names: [{ kind: 0, rank: 1, text: "Tripton", pts: [{ x: ux, y: uy }] }] }
+	got = UpdateMap.tile_landed(m, Read({ key, tile, fresh: Bool.True, tried: Bool.True }), Untouched, 7)
+	words = MapPlaces.labels(got.map.data.places, got.map.names)
+	again = UpdateMap.landed(got.map, Gate.trip_fixture)
+	moved = UpdateMap.landed({ ..got.map, tiles: [] }, { ..Gate.trip_fixture, origin: { x: o.x + 1.0, y: o.y } })
+	words == ["Ride 3, Oct 20", "Tripton 2, Dec 14"] and again.names == got.map.names and moved.names == [] and again.load == Loaded
+}

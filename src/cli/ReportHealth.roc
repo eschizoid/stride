@@ -1194,6 +1194,26 @@ ReportHealth :: [].{
 				Ok(rows) => List.first(rows) ?? ""
 				Err(_) => ""
 			}
+			# the place the map is open on and every place its routes gather
+			# in, each as the map's row writes it; empty while no map mode
+			# shows two places or the window has not reported them (its own
+			# read for the same reason). The places travel one to a line.
+			pl_rows = Sql.query_many!({
+				path: Path.utf8(path),
+				query: "SELECT CAST(COALESCE(place, '') AS TEXT) AS fpl, CAST(COALESCE(places, '') AS TEXT) AS fps FROM viz_focus WHERE id = 1",
+				bindings: [],
+				rows: |cols| |stmt| {
+					fpl = Sql.str("fpl")(cols)(stmt)?
+					fps = Sql.str("fps")(cols)(stmt)?
+					Ok({ fpl, fps })
+				},
+			})
+			pl = match pl_rows {
+				Ok(rows) => List.first(rows) ?? { fpl: "", fps: "" }
+				Err(_) => { fpl: "", fps: "" }
+			}
+			place = pl.fpl
+			places = if (pl.fps == "") [] else Str.split_on(pl.fps, "\n")
 			# the window's own sync (its own read for the same reason): what the
 			# window says its run is doing, one of core.Bus.sync_states, and the
 			# new activities its last finished run brought, served only from a
@@ -1242,12 +1262,12 @@ ReportHealth :: [].{
 				}
 				Err(_) => no_write_error
 			}
-			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", layers: "", pane: "", week: "", setting: "", sync: sync_of(Bool.False, "", 0), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", layers: "", pane: "", week: "", setting: "", place: "", places: [], sync: sync_of(Bool.False, "", 0), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 			focus = match focus_rows {
 				Err(_) => absent
 				Ok(rows) => match List.first(rows) {
 					Err(_) => absent
-					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: RenderDoctor.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, layers, pane, week, setting, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: RenderDoctor.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, layers, pane, week, setting, place, places, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 				}
 			}
 			# the last ten directives, newest first, each with its status and
@@ -1526,7 +1546,7 @@ ReportHealth :: [].{
 			migrate_bus!(path)
 			ids = Sql.query_many!({
 				path: Path.utf8(path),
-				query: "INSERT INTO viz_directives (view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting) VALUES (NULLIF(:v, -1), NULLIF(:rg, -1), NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:fm, ''), NULLIF(:ly, ''), NULLIF(:cp, ''), NULLIF(:pn, ''), NULLIF(:sg, '')) RETURNING id",
+				query: "INSERT INTO viz_directives (view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id) VALUES (NULLIF(:v, -1), NULLIF(:rg, -1), NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:fm, ''), NULLIF(:ly, ''), NULLIF(:cp, ''), NULLIF(:pn, ''), NULLIF(:sg, ''), NULLIF(:pl, -1), NULLIF(:mp, -1)) RETURNING id",
 				bindings: [
 					{ name: ":v", value: Integer(d.view) },
 					{ name: ":rg", value: Integer(d.range) },
@@ -1540,6 +1560,8 @@ ReportHealth :: [].{
 					{ name: ":cp", value: String(d.capture) },
 					{ name: ":pn", value: String(d.pane) },
 					{ name: ":sg", value: String(d.setting) },
+					{ name: ":pl", value: Integer(d.place) },
+					{ name: ":mp", value: Integer(d.map_id) },
 				],
 				rows: Sql.i64("id"),
 			})?
@@ -1547,7 +1569,7 @@ ReportHealth :: [].{
 			live = window_live!(path)
 			waited = d.wait and live
 			closed = if (waited) await_close!(path, id, show_wait_polls)? else { st: "pending", er: "", rs: "" }
-			out = { id, status: closed.st, error: closed.er, result: closed.rs, waited, wait_seconds: show_wait_secs, window_live: live, view: d.view, view_name: RenderDoctor.viz_view_name(views, d.view), range: d.range, cursor_day: d.cursor_day, trace_day: d.trace_day, ghost_day: d.ghost_day, trace_id: d.trace_id, ghost_id: d.ghost_id, family: d.family, layers: d.layers, capture: d.capture, pane: d.pane, setting: d.setting }
+			out = { id, status: closed.st, error: closed.er, result: closed.rs, waited, wait_seconds: show_wait_secs, window_live: live, view: d.view, view_name: RenderDoctor.viz_view_name(views, d.view), range: d.range, cursor_day: d.cursor_day, trace_day: d.trace_day, ghost_day: d.ghost_day, trace_id: d.trace_id, ghost_id: d.ghost_id, family: d.family, layers: d.layers, capture: d.capture, pane: d.pane, setting: d.setting, place: d.place, map_id: d.map_id }
 			if (Output.json_mode!({}))
 				Output.emit_ok!(out)
 			else

@@ -63,6 +63,7 @@ import "Labels.roc" as labels_src : Str
 import "Map.roc" as map_src : Str
 import "Marks.roc" as marks_src : Str
 import "MapNames.roc" as map_names_src : Str
+import "MapPlaces.roc" as map_places_src : Str
 import "Motion.roc" as motion_src : Str
 import "../map/Mvt.roc" as mvt_src : Str
 import "Pane.roc" as pane_src : Str
@@ -179,6 +180,7 @@ Gate :: [].{
 		{ name: "Map", src: map_src },
 		{ name: "Marks", src: marks_src },
 		{ name: "MapNames", src: map_names_src },
+		{ name: "MapPlaces", src: map_places_src },
 		{ name: "Motion", src: motion_src },
 		{ name: "Mvt", src: mvt_src },
 		{ name: "Pane", src: pane_src },
@@ -247,6 +249,9 @@ Gate :: [].{
 	map_fixture : Db.MapData
 	map_fixture = GateMap.map_fixture
 
+	trip_fixture : Db.MapData
+	trip_fixture = GateMap.trip_fixture
+
 	empty_model : { w : F32, h : F32 } -> Ui.Model
 	empty_model = GateKit.empty_model
 
@@ -282,7 +287,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 86
+expect List.len(Gate.sources) == 87
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the

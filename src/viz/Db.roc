@@ -209,6 +209,8 @@ Db :: [].{
 	no_session = DbMap.no_session
 	MapData : DbMap.MapData
 	no_map = DbMap.no_map
+	Place : DbMap.Place
+	map_of = DbMap.map_of
 	RouteGap : DbMap.RouteGap
 	route_kind = DbMap.route_kind
 	map_line = DbMap.map_line

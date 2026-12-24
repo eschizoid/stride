@@ -686,6 +686,12 @@ E2eWindow :: [].{
 		check!("a focus table without map_id reads it -1", strjq!(ctx, ["viz"], ".data.focus.map_id | tostring") == "-1")?
 		_ = sql!(ctx.db, "ALTER TABLE viz_focus ADD COLUMN map_id INTEGER; UPDATE viz_focus SET map_id = 777;")
 		check!("...and once the window writes it the card's session is served", strjq!(ctx, ["viz"], ".data.focus.map_id | tostring") == "777")?
+		# the map's open place and every place, read empty from a table without
+		# their columns and served once the window writes them, the places one
+		# to a line in the row and a list in the payload
+		check!("a focus table without the place columns reads no place and no places", strjq!(ctx, ["viz"], ".data.focus | (.place | tojson) + \"/\" + (.places | tojson)") == "\"\"/[]")?
+		_ = sql!(ctx.db, "ALTER TABLE viz_focus ADD COLUMN place TEXT; ALTER TABLE viz_focus ADD COLUMN places TEXT; UPDATE viz_focus SET place = 'Tripton 2, Dec 14', places = 'Homeville 3, Oct 20' || char(10) || 'Tripton 2, Dec 14';")
+		check!("...and once the window writes them the open place and every place are served", strjq!(ctx, ["viz"], ".data.focus | .place + \"/\" + (.places | join(\"|\"))") == "Tripton 2, Dec 14/Homeville 3, Oct 20|Tripton 2, Dec 14")?
 		# the window's own sync: a table without its columns reads none, and
 		# what the window writes is served beside the engine's own last sync,
 		# which is read from config whether or not a window reported anything
@@ -977,11 +983,11 @@ E2eWindow :: [].{
 		check!("...exits 1 and writes nothing, not even the bus tables", exit_of!("viz show view=0") == "1" and Str.trim(sql!(ctx.db, "SELECT count(*) FROM sqlite_master WHERE name = 'viz_directives';")) == "0")?
 		_ = sql!(ctx.db, "CREATE TABLE viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE viz_views (id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE viz_fields (field TEXT PRIMARY KEY, kind TEXT NOT NULL, accepts TEXT NOT NULL); INSERT INTO viz_capabilities (key, value) VALUES ('protocol','1'),('staleness_seconds','600'),('focus_staleness_seconds','90'),('published_at',datetime('now')); INSERT INTO viz_views (id, name) VALUES (0,'form-board'),(1,'power'),(2,'session-trace'),(15,'settings');")
 		# every field the command takes, written as one row and read back column by column
-		shown = stride!(ctx.bin, ctx.home, ["viz", "show", "view=2", "trace_id=20355183143", "range=60", "cursor_day=2026-12-01", "ghost_day=none", "family=pace:Run@treadmill", "layers=blocks,heart_rate", "capture=png", "pane=coach", "setting=units=imperial"])
+		shown = stride!(ctx.bin, ctx.home, ["viz", "show", "view=2", "trace_id=20355183143", "range=60", "cursor_day=2026-12-01", "ghost_day=none", "family=pace:Run@treadmill", "layers=blocks,heart_rate", "capture=png", "pane=coach", "setting=units=imperial", "place=1", "map_id=777"])
 		id = Str.trim(sh!("printf '%s' '${shown}' | jq -r '.data.id'"))
 		check!("viz show answers the row's id, pending, with no window live and no wait (${shown})", Str.trim(sh!("printf '%s' '${shown}' | jq -r '.data | [.status, .waited, .window_live, .view_name, .trace_id] | map(tostring) | join(\"/\")'")) == "pending/false/false/session-trace/20355183143")?
-		row = Str.trim(sql!(ctx.db, "SELECT view || '|' || trace_id || '|' || range || '|' || cursor_day || '|' || ghost_day || '|' || family || '|' || layers || '|' || capture || '|' || pane || '|' || setting || '|' || (trace_day IS NULL) || (ghost_id IS NULL) || (short IS NULL) || '|' || status || '|' || consumed FROM viz_directives WHERE id = ${id};"))
-		check!("...and the row holds every value exactly, NULL in each field not given (${row})", row == "2|20355183143|60|2026-12-01|none|pace:Run@treadmill|blocks,heart_rate|png|coach|units=imperial|111|pending|0")?
+		row = Str.trim(sql!(ctx.db, "SELECT view || '|' || trace_id || '|' || range || '|' || cursor_day || '|' || ghost_day || '|' || family || '|' || layers || '|' || capture || '|' || pane || '|' || setting || '|' || place || '|' || map_id || '|' || (trace_day IS NULL) || (ghost_id IS NULL) || (short IS NULL) || '|' || status || '|' || consumed FROM viz_directives WHERE id = ${id};"))
+		check!("...and the row holds every value exactly, NULL in each field not given (${row})", row == "2|20355183143|60|2026-12-01|none|pace:Run@treadmill|blocks,heart_rate|png|coach|units=imperial|1|777|111|pending|0")?
 		check!("...its columns all there: the command migrated the bus before it wrote", Str.contains(sql!(ctx.db, "SELECT group_concat(name, ' ') FROM pragma_table_info('viz_directives');"), "setting"))?
 		check!("the viz show payload conforms to its schema", validate_schema!(ctx, "viz show view=1", "viz-show") == "")?
 		# refusals: each is bad_directive, exit 1, and no row
@@ -995,7 +1001,8 @@ E2eWindow :: [].{
 			("capture=gif", "capture gif not png/webm_start/webm_stop; nothing was written"),
 			("pane=Coach", "pane Coach not coach or views; nothing was written"),
 			("setting=strava_refresh_token=x", "setting strava_refresh_token is not one the settings view writes; nothing was written"),
-			("short=1", "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting; nothing was written"),
+			("place=x", "place x is not a place index; nothing was written"),
+			("short=1", "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id; nothing was written"),
 		]
 		wrong = List.join(List.map_try!(refusals, |(word, want)| Ok(if (strjq!(ctx, ["viz", "show", word], ".error.code + \"|\" + .error.message") == "bad_directive|${want}") [] else [word]))?)
 		check!("viz show refuses each value the window would refuse, by name (wrong: ${Str.join_with(wrong, " ")})", List.is_empty(wrong))?

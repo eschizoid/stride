@@ -575,6 +575,25 @@ not the size it is with the panel closed. CI runs it on the beginner fake athlet
 Each line keeps a dense point list for close zooms and a sparse one for wide zooms, since a full backfill holds millions
 of points and every repaint walks the list it draws.
 
+When the routes gather in more than one place, as a trip abroad makes them, the chip row right of the modes names every
+place in a choice row of its own (`MapPlaces`, `Map.place_row`). The places are `Geo.focus`'s clusters, the rule applied
+again to the routes no cluster holds yet (`Geo.places`), so the first place is the cluster the map opens on and the map
+opens exactly where it did before. The first place stands first; the others follow the newest first. Each reads its
+name, the routes that start there and the day the newest started, `Lakeside 4, Dec 14`, the year added for a day before
+the newest route's year. A place is named by the largest town the street-map tiles the window holds carry near its
+routes (`MapPlaces.near_m`), a city before a town and a town before a village; the names are found when a tile lands or
+the routes are read, never per frame, and never by fetching a tile; a name, once found, is only replaced by a larger
+one, and is kept while the routes keep their origin. Until a tile names it, a place is named by the two sport families
+it holds the most routes of (`Ride/Run`), never by its coordinates. A click on a place, or `N`, which steps to the next
+and from the last back to the first, opens the map on that place, framed as the first place is, and closes a card; `0`
+returns to the first. Heat and play follow the same camera. Where the row cannot hold every whole label, every place
+reads its name alone; where it cannot hold those, it shows the first places by name, the open one among them, and counts
+the rest (`+2 more`), or where not even one fits, `3 places`. The row stands on the chip row, above the map, so it
+covers no route. An athlete whose routes gather in one place sees no row and no `N` in the footer. The focus row names
+the open place (`place`) and every place (`places`, one to a line), as the row writes them, while a map mode shows two
+places or more, and a directive's `place` opens a place by its index there, and its `map_id` opens the map on that
+session's route with its card up; either switches to the routes when the directive names no view.
+
 A click on a route opens a card for its session over the map, beside where the click landed: the session's name, its
 sport type and day, its distance and moving time in the athlete's units, and its effort as the sport reads it: the pace
 a run, walk, swim or erg session is paced in; the average power of any session a meter measured, read as analyze reads
@@ -681,6 +700,8 @@ Each key or gesture below is followed by its effect.
   pan+1/zoom] of the session
 - wheel / drag / `0` (map view): zoom at the cursor, pan while a drag that began on the map is held, return to the
   opening view
+- `N` or a place's segment (map tab, routes in two places or more): open the map on the next place, or on the place
+  clicked, framed as the first place is; `0` returns to the first
 - click a route (map view, every mode): open its session's card and highlight the route; where routes overlap, the
   session that started last; a click on no route closes the card
 - `Enter` / click the card (map view): open the card's session on the trace view
@@ -1740,6 +1761,13 @@ INSERT INTO viz_directives (view, layers) VALUES (2, 'blocks,heart_rate');
 -- of it; a key the view does not show, and a value for strava, which is
 -- read only, are refused by name.
 INSERT INTO viz_directives (view, setting) VALUES (15, 'units=imperial');
+-- place: the map's place by its index in the focus row's places (0 is the
+-- place the map opens on); map_id: a session whose route the map holds,
+-- opened with its card up. Either switches to the map's routes when no
+-- view is named and no map mode shows; a place past the last, a session
+-- with no route, and either while the map is still being read are refused
+-- by name.
+INSERT INTO viz_directives (place) VALUES (1);
 -- short: the power view shows no duration under 5 minutes, so any value is
 -- refused by name ("short 1 refused: the power view shows no duration under 5 minutes");
 -- the column stays so the request table keeps its shape, and `stride viz
@@ -1792,7 +1820,7 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   detail_day TEXT, sport TEXT, family TEXT,
   curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT,
   sync_state TEXT, sync_new INTEGER, layers TEXT, pane TEXT, week TEXT,
-  setting TEXT, text_size INTEGER);
+  setting TEXT, text_size INTEGER, place TEXT, places TEXT);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
@@ -1817,10 +1845,12 @@ CREATE TABLE IF NOT EXISTS viz_focus (
 -- is selected; never a stored credential), and on every view the text
 -- size Control with minus, equals or 0 asked for, as a percent from 100
 -- to 200 (text_size; a window too small for that size draws at the
--- largest size it fits)
+-- largest size it fits), and while a map mode shows two places or more
+-- the open place and every place, one to a line, as the map's row writes
+-- them (place, places)
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
-       sync_state, sync_new, layers, pane, week, setting, text_size,
+       sync_state, sync_new, layers, pane, week, setting, text_size, place, places,
        updated_at
 FROM viz_focus;
 

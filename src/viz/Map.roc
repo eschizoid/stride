@@ -12,6 +12,7 @@ import Chrome
 import Db
 import Labels
 import MapNames
+import MapPlaces
 import Marks
 import Motion
 import Pane
@@ -63,18 +64,154 @@ Map :: [].{
 			Err(_) => -1
 		}
 
-	# each mode's title starts right of the control, on the same row
+	# the row right of the control, on the same row: the places' choice row
+	# when the routes gather in two places or more, and the mode's title
 	title_x : F32
 	title_x = Segmented.end(control(10)) + Theme.group_gap
 
+	# where the title starts: after the places' row, or at title_x
+	title_at : Ui.Model -> F32
+	title_at = |model|
+		match place_row(model) {
+			Ok(r) => r.end + Theme.group_gap
+			Err(_) => title_x
+		}
+
 	draw_chips! : Ui.Model, Draw.Frame => {}
-	draw_chips! = |model, frame| Marks.draw!(frame, Segmented.shapes(control(model.view), model.mouse_x, model.mouse_y))
+	draw_chips! = |model, frame| {
+		Marks.draw!(frame, Segmented.shapes(control(model.view), model.mouse_x, model.mouse_y))
+		match place_row(model) {
+			Ok(r) => Marks.draw!(frame, Segmented.shapes(r.control, model.mouse_x, model.mouse_y))
+			Err(_) => {}
+		}
+	}
 
 	chip_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	chip_texts = |model, measure| Segmented.texts(control(model.view), measure, [])
+	chip_texts = |model, measure| {
+		modes_texts = Segmented.texts(control(model.view), measure, [])
+		match place_row(model) {
+			Ok(r) => {
+				note_t = if (r.note == "") [] else [Scene.fixed(measure, Scene.data(r.note, Segmented.label_size, Theme.ink_faint), { x: r.note_x, y: Theme.chip_top + 4.0, align: Left }, Labels.panel(model.win))]
+				List.join([modes_texts, Segmented.texts(r.control, measure, []), note_t])
+			}
+			Err(_) => modes_texts
+		}
+	}
 
-	chip_marks : List(Labels.Mark)
-	chip_marks = Segmented.marks(control(10))
+	chip_marks : Ui.Model -> List(Labels.Mark)
+	chip_marks = |model|
+		match place_row(model) {
+			Ok(r) => List.concat(Segmented.marks(control(10)), Segmented.marks(r.control))
+			Err(_) => Segmented.marks(control(10))
+		}
+
+	# ── the places ─────────────────────────────────────────────────────────
+	# When the routes gather in two places or more (Db.Place), the chip row
+	# names each in a choice row of its own (place_row), the open one
+	# chosen; a click on a place or N, which steps to the next, opens the
+	# map on it, framed as the first place is (Geo.opening), and 0 returns to
+	# the first. One place draws no row, and the map opens as it always has.
+	#
+	# The places as one choice row (Segmented) on the chip row, from x0 to
+	# x1, the open place chosen. Every place reads its whole label while the
+	# row holds them all; else every place its name alone; else the first
+	# places by name, the open one kept among them in the last slot shown,
+	# and a note counting the places left out ("+2 more"); and where not
+	# even one fits, the note alone ("3 places"). The note's width is
+	# reckoned as the chip row reckons a label's (Theme.chip_char_w).
+	PlaceRow : { control : Segmented.Control, shown : List(U64), note : Str, note_x : F32, end : F32 }
+
+	note_w : Str -> F32
+	note_w = |s| U64.to_f32(Str.count_utf8_bytes(s)) * Theme.chip_char_w
+
+	row_of : List(Str), List(Str), U64, F32, F32 -> PlaceRow
+	row_of = |full, short, open, x0, x1| {
+		n = List.len(full)
+		room = x1 - x0
+		whole = |labels_in| {
+			c = Segmented.from(x0, labels_in, open)
+			{ control: c, shown: List.map_with_index(labels_in, |_, i| i), note: "", note_x: Segmented.end(c), end: Segmented.end(c) }
+		}
+		if Segmented.span(full) <= room {
+			whole(full)
+		} else if Segmented.span(short) <= room {
+			whole(short)
+		} else {
+			fit_first(short, open, x0, x1, if (n > 0) n - 1 else 0)
+		}
+	}
+
+	# the first k places that fit beside the note, k counting down
+	fit_first : List(Str), U64, F32, F32, U64 -> PlaceRow
+	fit_first = |short, open, x0, x1, k| {
+		n = List.len(short)
+		if k == 0 {
+			count = "${U64.to_str(n)} places"
+			{ control: Segmented.from(x0, [], 0), shown: [], note: count, note_x: x0, end: x0 + note_w(count) }
+		} else {
+			shown = if (open < k) List.map_with_index(List.repeat({}, k), |_, i| i) else List.append(List.map_with_index(List.repeat({}, k - 1), |_, i| i), open)
+			ls = List.keep_oks(shown, |i| List.get(short, i))
+			left = "+${U64.to_str(n - k)} more"
+			c = Segmented.from(x0, ls, (List.find_first_index(shown, |i| i == open)) ?? k)
+			note_x = Segmented.end(c) + Theme.chip_px
+			if (note_x + note_w(left) <= x1) { control: c, shown, note: left, note_x, end: note_x + note_w(left) } else fit_first(short, open, x0, x1, k - 1)
+		}
+	}
+
+	# the place a click at (x, y) on the row picks
+	row_at : PlaceRow, F32, F32 -> Try(U64, [Miss])
+	row_at = |r, x, y|
+		match Segmented.hit(r.control, x, y) {
+			Ok(i) => (List.get(r.shown, i)).map_err(|_| Miss)
+			Err(_) => Err(Miss)
+		}
+
+	places_shown : Ui.Model -> Bool
+	places_shown = |model| List.len(model.map.data.places) >= 2
+
+	place_row : Ui.Model -> Try(PlaceRow, [OnePlace])
+	place_row = |model|
+		if places_shown(model) {
+			ps = model.map.data.places
+			open = if (model.map.place < List.len(ps)) model.map.place else 0
+			Ok(row_of(MapPlaces.labels(ps, model.map.names), List.map(ps, |p| MapPlaces.name_of(p, model.map.names)), open, title_x, Theme.right_edge(model.win.w)))
+		} else {
+			Err(OnePlace)
+		}
+
+	# the place a click at (x, y) on the row picks, -1 for none
+	place_at : Ui.Model, F32, F32 -> I64
+	place_at = |model, x, y|
+		match place_row(model) {
+			Ok(r) =>
+				match row_at(r, x, y) {
+					Ok(i) => U64.to_i64_wrap(i)
+					Err(_) => -1
+				}
+			Err(_) => -1
+		}
+
+	# the place the map is open on, past the first
+	away : Ui.Model -> Try(Db.Place, [Home])
+	away = |model|
+		if model.map.place == 0 or !(places_shown(model)) {
+			Err(Home)
+		} else {
+			(List.get(model.map.data.places, model.map.place)).map_err(|_| Home)
+		}
+
+	# the place the focus row names, and every place, each as the row writes
+	# it in full; none while one place holds every route or no map mode shows
+	focus_place : Ui.Model -> Str
+	focus_place = |model|
+		if is_map(model.view) and places_shown(model) {
+			(List.get(MapPlaces.labels(model.map.data.places, model.map.names), if (away(model).is_ok()) model.map.place else 0)) ?? ""
+		} else {
+			""
+		}
+
+	focus_places : Ui.Model -> Str
+	focus_places = |model| if (is_map(model.view) and places_shown(model)) Str.join_with(MapPlaces.labels(model.map.data.places, model.map.names), "\n") else ""
 
 	title_text : U8 -> Str
 	title_text = |v|
@@ -82,10 +219,16 @@ Map :: [].{
 		else if (v == 12) "playback - every session at once, an hour in ${U64.to_str((F32.round_to_u64_try(3600.0 / Motion.speedup)) ?? 0)} seconds"
 		else "routes - every GPS session on the street map"
 
+	# the footer's keys; N, the next place, only where there is one
 	hint_text : U8 -> Str
-	hint_text = |v|
-		if (v == 12) "P pause   click session   drag pan   wheel zoom   0 home   TAB power   U update   S screenshot   Ctrl +/- resize   ESC quit"
-		else "click session   drag pan   wheel zoom   0 home   TAB power   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
+	hint_text = |v| hint_for(v, Bool.False)
+
+	hint_for : U8, Bool -> Str
+	hint_for = |v, many| {
+		next = if (many) "N next place   " else ""
+		if (v == 12) "P pause   click session   drag pan   wheel zoom   0 home   ${next}TAB power   U update   S screenshot   Ctrl +/- resize   ESC quit"
+		else "click session   drag pan   wheel zoom   0 home   ${next}TAB power   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
+	}
 
 	# playback's clock as the route time every marker shows: hours and
 	# minutes into each session
@@ -132,9 +275,18 @@ Map :: [].{
 
 	# the camera the view shows: the athlete's own once they have moved it,
 	# else the opening Geo.opening picks, which follows the window as it
-	# resizes
+	# resizes: on every route and their cluster for the first place, and on
+	# the open place's routes alone for any other
 	cam : Ui.Model -> Geo.Cam
-	cam = |model| if (model.map.moved) model.map.cam else Geo.opening(model.map.data.fit, model.map.data.focus, rect(model.win))
+	cam = |model|
+		if model.map.moved {
+			model.map.cam
+		} else {
+			match away(model) {
+				Ok(p) => Geo.opening(p.box, { box: p.box, anchor: p.anchor }, rect(model.win))
+				Err(_) => Geo.opening(model.map.data.fit, model.map.data.focus, rect(model.win))
+			}
+		}
 
 	# how each kind draws, by Mvt.line_kinds' codes: its colour and opacity
 	# (the street map's tokens in Theme), its width in logical pixels, and
@@ -1168,10 +1320,11 @@ Map :: [].{
 			}
 		# the title gives way where its row cannot hold it between the chips
 		# and the content's right edge
-		title_fits = title_x + measure(title_text(model.view), 15.0, Prose) <= Theme.right_edge(model.win.w)
+		tx = title_at(model)
+		title_fits = tx + measure(title_text(model.view), 15.0, Prose) <= Theme.right_edge(model.win.w)
 		List.join([
-			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), title_x, 70.0, Left, panel)] else [],
-			[fix(Chrome.hint(model, measure, Scene.prose(hint_text(model.view), 13.0, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
+			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), tx, 70.0, Left, panel)] else [],
+			[fix(Chrome.hint(model, measure, Scene.prose(hint_for(model.view, places_shown(model)), 13.0, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
 			corner,
 			match key_chip(model, measure) {
 				Ok(k) => [fix(Scene.data(k.key.lo, 11.0, Theme.ink_muted), k.lo_x, k.y, Left, r), fix(Scene.data(k.key.hi, 11.0, Theme.ink_muted), k.hi_x, k.y, Left, r)]
@@ -1186,7 +1339,7 @@ Map :: [].{
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, _measure| {
 		r = rect(model.win)
-		List.join([Chrome.marks(model), chip_marks, [{ key: "the map", box: r }]])
+		List.join([Chrome.marks(model), chip_marks(model), [{ key: "the map", box: r }]])
 	}
 
 	# The cached picture when the window holds one, shifted by however far
@@ -1525,4 +1678,26 @@ expect {
 	o = { ..Pane.closed, open: Bool.True }
 	Map.refits(Pane.closed, o) and Map.refits(o, Pane.closed) and Map.refits(o, { ..o, split: 0.4 })
 		and !(Map.refits(o, o)) and !(Map.refits(Pane.closed, { ..Pane.closed, split: 0.4 }))
+}
+
+# The row holds every whole label while it can, then every name, then the
+# first names with the open place kept last and the rest counted, then the
+# count alone; a click picks the place under it, and the key steps on from
+# the last place back to the first.
+expect {
+	full = ["Homeville 312, Dec 21", "Tripton 4, Dec 14", "Oldtown 9, Jun 2024"]
+	short = ["Homeville", "Tripton", "Oldtown"]
+	wide = Map.row_of(full, short, 1, 200.0, 2000.0)
+	named = Map.row_of(full, short, 1, 200.0, 200.0 + Segmented.span(short) + 1.0)
+	first = Map.row_of(full, short, 2, 200.0, 200.0 + Segmented.span(["Homeville", "Oldtown"]) + 62.0)
+	none = Map.row_of(full, short, 0, 200.0, 230.0)
+	labels_of = |r| List.map(r.control.segs, |s| s.label)
+	on_of = |r| List.map(r.control.segs, |s| s.on)
+	seg_x = |r, i| ((List.get(r.control.segs, i)) ?? { label: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, hit: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, on: Bool.False }).box.x + 2.0
+	labels_of(wide) == full and wide.note == "" and on_of(wide) == [Bool.False, Bool.True, Bool.False]
+		and labels_of(named) == short and named.note == ""
+		and labels_of(first) == ["Homeville", "Oldtown"] and first.shown == [0, 2] and first.note == "+1 more" and on_of(first) == [Bool.False, Bool.True] and first.end <= 200.0 + Segmented.span(["Homeville", "Oldtown"]) + 62.0
+		and List.is_empty(none.control.segs) and none.note == "3 places"
+		and Map.row_at(first, seg_x(first, 1), Theme.chip_top + 5.0) == Ok(2) and Map.row_at(first, seg_x(first, 0), Theme.chip_top + 5.0) == Ok(0) and Map.row_at(first, 100.0, Theme.chip_top + 5.0) == Err(Miss)
+		and MapPlaces.next(0, 3) == 1 and MapPlaces.next(2, 3) == 0 and MapPlaces.next(5, 3) == 0 and MapPlaces.next(0, 0) == 0
 }
