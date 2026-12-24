@@ -514,7 +514,7 @@ detail stops and a closer view draws zoom 14 larger; a view that would need more
 its tiles larger too. It also asks for the one tile three zooms coarser over each, so a pan into new ground shows coarse
 detail at once. A tile not yet drawn shows its nearest drawn coarser tile, scaled up and cut to its square, so the view
 never shows an empty patch where a coarser tile is held; each tile that lands repaints the picture, and the view
-sharpens until every tile on screen is its own. At most four tiles are read at once. Decoding (`Pbf`, `Mvt`, `Earcut`)
+sharpens until every tile on screen is its own. At most four tiles are read at once. Decoding (`Pbf`, `Mvt`, `Bands`)
 and the tile maths and cache policy (`Tiles`) are pure modules with expects. A task waits for the cache and the network
 off the frame loop, but tasks run on the frame thread, so decoding a tile holds the frames while it runs, longest for
 the widest zooms. Every fetched tile is kept raw in the `map_tiles` table, keyed by zoom, column and row alone, with the
@@ -2152,14 +2152,14 @@ live in SQL views (every `CREATE VIEW` in `src/cli/Schema.roc`, ADR 0017): chang
 query.
 
 **The window's own package.** `src/map` holds the street map's pure stack: the protocol buffer reader (`Pbf`), the
-vector tile decoder (`Mvt`), the polygon triangulator (`Earcut`), Web Mercator geometry (`Geo`) and the tile pyramid
-(`Tiles`). Its header declares roc-ray, because a map point is roc-ray's `Math.Vec2`, the type every window module draws
-with, so only the window can import it, and `tools/layer-check.sh` holds it to the same roc-ray release
-`src/viz/main.roc` names. The map view (`Map`, `MapNames`, `Motion`, its frame's input and update, `UpdateMap`, and its
-state, `StateMap`) stays in `src/viz`: it draws through the window's `Labels`, `Scene` and `Theme`, and a package cannot
-import an app's modules. The layer check allows the package to be imported by the map view, by its queries and tile
-cache (`DbMap`, `DbTiles`), and by `main`, `Ui` and the label gate's modules (`Gate` and its `Gate<View>` modules),
-which hold every view's wiring, model and expects.
+vector tile decoder (`Mvt`), the polygon fill (`Bands`), Web Mercator geometry (`Geo`) and the tile pyramid (`Tiles`).
+Its header declares roc-ray, because a map point is roc-ray's `Math.Vec2`, the type every window module draws with, so
+only the window can import it, and `tools/layer-check.sh` holds it to the same roc-ray release `src/viz/main.roc` names.
+The map view (`Map`, `MapNames`, `Motion`, its frame's input and update, `UpdateMap`, and its state, `StateMap`) stays
+in `src/viz`: it draws through the window's `Labels`, `Scene` and `Theme`, and a package cannot import an app's modules.
+The layer check allows the package to be imported by the map view, by its queries and tile cache (`DbMap`, `DbTiles`),
+and by `main`, `Ui` and the label gate's modules (`Gate` and its `Gate<View>` modules), which hold every view's wiring,
+model and expects.
 
 **The coach terminal's boundary.** The coach panel's modules (`Term`, `TermGrid`, `TermKeys`, `TermView`, `Agent`, and
 the frame's input and update for the panel, `UpdateCoach`) are the window's side of the protocol whose one source is

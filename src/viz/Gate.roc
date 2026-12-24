@@ -55,7 +55,7 @@ import "DbTiles.roc" as db_tiles_src : Str
 import "DbTrace.roc" as db_trace_src : Str
 import "DbWeeks.roc" as db_weeks_src : Str
 import "DisplayScale.roc" as display_scale_src : Str
-import "../map/Earcut.roc" as earcut_src : Str
+import "../map/Bands.roc" as bands_src : Str
 import "../map/Geo.roc" as geo_src : Str
 import "Heat.roc" as heat_src : Str
 import "Health.roc" as health_src : Str
@@ -178,7 +178,7 @@ Gate :: [].{
 		{ name: "DbTrace", src: db_trace_src },
 		{ name: "DbWeeks", src: db_weeks_src },
 		{ name: "DisplayScale", src: display_scale_src },
-		{ name: "Earcut", src: earcut_src },
+		{ name: "Bands", src: bands_src },
 		{ name: "Geo", src: geo_src },
 		{ name: "Glyphs", src: glyphs_src },
 		{ name: "Heat", src: heat_src },
