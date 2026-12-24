@@ -868,7 +868,7 @@ random_invariants() {
   for c in doctor summary; do
     HOME="$home" STRIDE_FORMAT=json "$cli" $c 2>/dev/null | jq -r --arg c "$c" '[paths(objects) as $p | getpath($p) as $o
       | (select($o.known? == false and ($o | has("reason_code")) and (($o.reason_code // "") == "")) | "\($c): \($p | map(tostring) | join(".")) is unknown with no reason code"),
-        (select(($o.unscored_sessions? // 0) > 0 and (($o.unscored_reason // "") == "")) | "\($c): \($p | map(tostring) | join(".")) holds unscored sessions with no reason")][]'
+        (select(($o | has("unscored_reason_code")) and ($o.unscored_sessions? // 0) > 0 and ($o.unscored_reason_code == "")) | "\($c): \($p | map(tostring) | join(".")) holds unscored sessions with no reason")][]'
   done
   for fam in $(sqlite3 "$db" "SELECT DISTINCT sport_family FROM activities WHERE avg_watts IS NOT NULL AND sport_family IN ('Ride', 'Rowing')"); do
     HOME="$home" STRIDE_FORMAT=json "$cli" power-curve 90 "$fam" 2>/dev/null | jq -r --arg f "$fam" 'select(.data.fit_known == false and ((.data.fit_status // "") == "")) | "power-curve \($f): no fit and no status"'

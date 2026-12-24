@@ -9,8 +9,12 @@
 # 1 Hz distance or a phone's GPS, erg rows with power, pool swims with a
 # distance, lifts with a strap, logs and ratings, strapless walks on a phone
 # and yoga with a strap. One athlete in three never trains hard: every
-# session easy, a heart rate on at least one sport, and each sport's grid
-# cell declared never-hard, which holds the build to reading none as hard.
+# session easy, every sport but the walks with a heart rate, the first a
+# sport whose stream carries it, and each sport's grid cell declared
+# never-hard, which holds the build to reading none as hard. Her heart rate
+# is what lets the engine read her bests as easy: a power window with no
+# heart rate in it is unjudged, and a threshold derives from its bests
+# whatever their effort (the paragraph on evidence in src/cli/Thresholds.roc).
 #
 # The draws come from SplitMix64 (Steele, Lea and Flood 2014, "Fast
 # splittable pseudorandom number generators", doi.org/10.1145/2714064.2660195,
@@ -78,7 +82,7 @@ E2eRandom :: [].{
 			{ state: picked.state, steps: [], k: 0 },
 			|acc, i| {
 				sport = List.get(random_sports, i).ok_or({ sport: "Ride", grid: "cycling" })
-				made = sport_steps(acc.state, sport.sport, 1000 * (acc.k + 1), weeks.n, easy, acc.k == 0)
+				made = sport_steps(acc.state, sport.sport, 1000 * (acc.k + 1), weeks.n, easy)
 				{ state: made.state, steps: List.concat(acc.steps, made.steps), k: acc.k + 1 }
 			},
 		)
@@ -105,15 +109,14 @@ E2eRandom :: [].{
 		}
 
 	# A sport's steps: its series, its streams and what it carries beside
-	# them. The first sport of an athlete who never trains hard carries a
-	# heart rate whatever its draws, so the check that reads her heart rate
-	# has one to read.
-	sport_steps : U64, Str, U64, U64, Bool, Bool -> { steps : List(Str), state : U64 }
-	sport_steps = |state, sport, id0, weeks, easy, first| {
+	# A sport's steps: its series, its streams and what it carries beside
+	# them. Every sport of an athlete who never trains hard carries a heart
+	# rate whatever its draws, as the header says.
+	sport_steps = |state, sport, id0, weeks, easy| {
 		step = draw_in(state, 2, 7)
 		from = draw_in(step.state, 1, 6)
 		hr_draw = draw_in(from.state, 0, 2)
-		hr = (easy and first) or hr_draw.n > 0
+		hr = easy or hr_draw.n > 0
 		v_draw = draw_in(hr_draw.state, 0, 100)
 		n = (weeks * 7) // step.n
 		mode = if (easy) "easy" else if (step.n >= 7) "sparse" else "mixed"
