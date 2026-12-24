@@ -499,7 +499,7 @@ jobs:
           [ "$code" = unreadable_database ] ||
             { echo "::error::a folder this process may not write gave $code, not unreadable_database"; exit 1; }
           case "$msg" in
-            "$dir/db.sqlite exists but could not be opened: this program may not write $dir,"*"allow it to write $dir (\`--add-dir\` in Claude Code, Codex and Antigravity"*"), rather than giving it full access"*) ;;
+            "$dir/db.sqlite exists but could not be opened: this program may not write $dir,"*"allow it to write $dir (\`sandbox.filesystem.allowWrite\` in Claude Code's settings, \`--add-dir\` in Codex and Antigravity"*"), rather than giving it full access"*) ;;
             *) echo "::error::the message does not name the folder and the one-folder grant"; exit 1 ;;
           esac
           after="$(HOME="$home" STRIDE_FORMAT=json ./stride-cli-linux-x86_64 summary || true)"
