@@ -102,7 +102,7 @@ ReportReview :: [].{
 				m = Plan.target_match!(path, s.id, s.completed_activity_id)?
 				# a session with no linked activity has no execution to measure, whatever
 				# its target; `not_done` says so instead of a stream-absence reason
-				execution = if (s.completed_activity_id == 0) { ..m, exec_known: Bool.False, exec_reason: "not_done" } else m
+				execution = if (s.completed_activity_id == 0) { ..m, exec_known: Bool.False, exec_reason_code: "not_done" } else m
 				priced = Projection.projected_load(s.target, inp)
 				planned_load_known : Bool
 				planned_load_known = match priced {
@@ -123,7 +123,7 @@ ReportReview :: [].{
 						Unprojected(_) => 0.0
 					},
 					planned_load_known,
-					unprojected_reason: match priced {
+					unprojected_reason_code: match priced {
 						Load(_) => ""
 						Unprojected(r) => r
 					},
@@ -172,7 +172,7 @@ ReportReview :: [].{
 		})?
 		unplanned = List.map(
 			List.keep_if(acts, |a| a.unclaimed == 1),
-			|a| { activity_id: a.aid, date: a.adate, sport: a.sport, name: a.aname, moving_time: a.mt, load: a.tss, load_model: a.lm, unscored_reason: a.why },
+			|a| { activity_id: a.aid, date: a.adate, sport: a.sport, name: a.aname, moving_time: a.mt, load: a.tss, load_model: a.lm, unscored_reason_code: a.why },
 		)
 		day_rows = Sql.query_many!({
 			path: Path.utf8(path),
@@ -330,7 +330,7 @@ ReportReview :: [].{
 		unplanned_lines = List.map(
 			p.unplanned,
 			|u|
-				if (Scoring.unscored(u.load_model)) "  ${u.date} ${Sports.plain_name(u.sport)} — unlinked, unscored: ${RenderActivity.unscored_why(u.unscored_reason, u.sport)}; ${RenderActivity.unscored_fix(u.unscored_reason, u.activity_id.to_str())}"
+				if (Scoring.unscored(u.load_model)) "  ${u.date} ${Sports.plain_name(u.sport)} — unlinked, unscored: ${RenderActivity.unscored_why(u.unscored_reason_code, u.sport)}; ${RenderActivity.unscored_fix(u.unscored_reason_code, u.activity_id.to_str())}"
 				else if (u.load_model == Scoring.imputed_load_model) "  ${u.date} ${Sports.plain_name(u.sport)} — unlinked, ${Render.fmt0(u.load)} load, estimated"
 				else "  ${u.date} ${Sports.plain_name(u.sport)} — unlinked, ${Render.fmt0(u.load)} load",
 		)

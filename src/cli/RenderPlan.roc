@@ -27,13 +27,13 @@ RenderPlan :: [].{
 	## complete's target-vs-execution clause — numbers on both sides, no verdict:
 	## "did they hit it" is the coach's sentence (ADR 0012, ADR 0014 §4). Each kind
 	## states its own signal; an execution with no comparable signal names why.
-	target_match_note : { target_kind : Str, target_literal : Str, target_pace_unit : Str, target_rpe : I64, detected_known : Bool, detected_reps : I64, detected_mean_dur_s : I64, detected_mean_watts : F64, exec_known : Bool, exec_reason : Str, hr_under_s : I64, hr_in_s : I64, hr_over_s : I64, hr_mean : F64, zone_below_s : I64, zone_in_s : I64, zone_above_s : I64, pace_basis : Str, pace_actual_s : F64, pace_reps : I64, rpe_actual : F64 } -> Str
+	target_match_note : { target_kind : Str, target_literal : Str, target_pace_unit : Str, target_rpe : I64, detected_known : Bool, detected_reps : I64, detected_mean_dur_s : I64, detected_mean_watts : F64, exec_known : Bool, exec_reason_code : Str, hr_under_s : I64, hr_in_s : I64, hr_over_s : I64, hr_mean : F64, zone_below_s : I64, zone_in_s : I64, zone_above_s : I64, pace_basis : Str, pace_actual_s : F64, pace_reps : I64, rpe_actual : F64 } -> Str
 	target_match_note = |tm| if (tm.target_kind == "") "" else " (target ${tm.target_literal}; ${target_result_text(tm)})"
 
 	## The execution half of that clause alone, "" for a session with no target. It
 	## is the text `complete` and `rate` store on the planned session, so the
 	## window's plan view states the same result the CLI printed.
-	target_result_text : { target_kind : Str, target_literal : Str, target_pace_unit : Str, target_rpe : I64, detected_known : Bool, detected_reps : I64, detected_mean_dur_s : I64, detected_mean_watts : F64, exec_known : Bool, exec_reason : Str, hr_under_s : I64, hr_in_s : I64, hr_over_s : I64, hr_mean : F64, zone_below_s : I64, zone_in_s : I64, zone_above_s : I64, pace_basis : Str, pace_actual_s : F64, pace_reps : I64, rpe_actual : F64 } -> Str
+	target_result_text : { target_kind : Str, target_literal : Str, target_pace_unit : Str, target_rpe : I64, detected_known : Bool, detected_reps : I64, detected_mean_dur_s : I64, detected_mean_watts : F64, exec_known : Bool, exec_reason_code : Str, hr_under_s : I64, hr_in_s : I64, hr_over_s : I64, hr_mean : F64, zone_below_s : I64, zone_in_s : I64, zone_above_s : I64, pace_basis : Str, pace_actual_s : F64, pace_reps : I64, rpe_actual : F64 } -> Str
 	target_result_text = |tm| {
 		d = Targets.rep_dur_str
 		pace = |s| "${Targets.rep_dur_str(s.round_to_i64_try().ok_or(0))}${tm.target_pace_unit}"
@@ -42,12 +42,12 @@ RenderPlan :: [].{
 				if (tm.detected_known) "detected ${(tm.detected_reps).to_str()}×~${Render.mmss(tm.detected_mean_dur_s)} @ ${(tm.detected_mean_watts.to_i64_wrap()).to_str()}W" else "no detected power intervals to compare"
 			} else if !(tm.exec_known) {
 				reason =
-					if (tm.exec_reason == "no_hr_stream") "no heart-rate stream"
-					else if (tm.exec_reason == "no_hr_zones") "no heart-rate zone split"
-					else if (tm.exec_reason == "pace_unit_mismatch") "this sport is not paced ${tm.target_pace_unit}"
-					else if (tm.exec_reason == "no_distance") "no distance recorded"
-					else if (tm.exec_reason == "no_rating") "no rating recorded (stride rate)"
-					else tm.exec_reason
+					if (tm.exec_reason_code == "no_hr_stream") "no heart-rate stream"
+					else if (tm.exec_reason_code == "no_hr_zones") "no heart-rate zone split"
+					else if (tm.exec_reason_code == "pace_unit_mismatch") "this sport is not paced ${tm.target_pace_unit}"
+					else if (tm.exec_reason_code == "no_distance") "no distance recorded"
+					else if (tm.exec_reason_code == "no_rating") "no rating recorded (stride rate)"
+					else tm.exec_reason_code
 				"nothing to compare: ${reason}"
 			} else if tm.target_kind == "hr" {
 				"HR in band ${d(tm.hr_in_s)}, over ${d(tm.hr_over_s)}, under ${d(tm.hr_under_s)}, mean ${(tm.hr_mean.round_to_i64_try().ok_or(0)).to_str()} bpm"
@@ -254,7 +254,7 @@ expect {
 	no_mix = { target: 0, estimate: 0, habit: 0, rest: 0, none: 0 }
 	# the complete clause's input with nothing known: each target row below overrides
 	# only what its kind carries
-	tm_base = { target_kind: "", target_literal: "", target_pace_unit: "", target_rpe: 0, detected_known: Bool.False, detected_reps: 0, detected_mean_dur_s: 0, detected_mean_watts: 0.0, exec_known: Bool.False, exec_reason: "", hr_under_s: 0, hr_in_s: 0, hr_over_s: 0, hr_mean: 0.0, zone_below_s: 0, zone_in_s: 0, zone_above_s: 0, pace_basis: "", pace_actual_s: 0.0, pace_reps: 0, rpe_actual: 0.0 }
+	tm_base = { target_kind: "", target_literal: "", target_pace_unit: "", target_rpe: 0, detected_known: Bool.False, detected_reps: 0, detected_mean_dur_s: 0, detected_mean_watts: 0.0, exec_known: Bool.False, exec_reason_code: "", hr_under_s: 0, hr_in_s: 0, hr_over_s: 0, hr_mean: 0.0, zone_below_s: 0, zone_in_s: 0, zone_above_s: 0, pace_basis: "", pace_actual_s: 0.0, pace_reps: 0, rpe_actual: 0.0 }
 	notes = [
 		RenderSync.drain_note(Complete, { streams: 0, owed: 0, resume: "", again: False }),
 		RenderSync.drain_note(Complete, { streams: 5, owed: 5, resume: "", again: False }),
@@ -287,17 +287,17 @@ expect {
 		RenderPlan.target_note(T({ ..Targets.no_target, kind: "hr", reps: 1, dur_s: 3600, hr_lo: 125, hr_hi: 147 })),
 		RenderPlan.target_note(NoT),
 		RenderPlan.target_match_note({ ..tm_base, target_kind: "power", target_literal: "3x12:00@230W", detected_known: True, detected_reps: 3, detected_mean_dur_s: 720, detected_mean_watts: 233.0, exec_known: True }),
-		RenderPlan.target_match_note({ ..tm_base, target_kind: "power", target_literal: "3x12:00@230W", exec_reason: "no_power_intervals" }),
+		RenderPlan.target_match_note({ ..tm_base, target_kind: "power", target_literal: "3x12:00@230W", exec_reason_code: "no_power_intervals" }),
 		RenderPlan.target_match_note({ ..tm_base, target_kind: "hr", target_literal: "1x1:00:00@HR125-147", exec_known: True, hr_in_s: 3130, hr_over_s: 185, hr_under_s: 285, hr_mean: 138.2 }),
-		RenderPlan.target_match_note({ ..tm_base, target_kind: "hr", target_literal: "1x1:00:00@HR125-147", exec_reason: "no_hr_stream" }),
+		RenderPlan.target_match_note({ ..tm_base, target_kind: "hr", target_literal: "1x1:00:00@HR125-147", exec_reason_code: "no_hr_stream" }),
 		RenderPlan.target_match_note({ ..tm_base, target_kind: "zone", target_literal: "1x1:30:00@Z2", exec_known: True, zone_in_s: 4200, zone_above_s: 300, zone_below_s: 900 }),
-		RenderPlan.target_match_note({ ..tm_base, target_kind: "zone", target_literal: "1x1:30:00@Z2", exec_reason: "no_hr_zones" }),
+		RenderPlan.target_match_note({ ..tm_base, target_kind: "zone", target_literal: "1x1:30:00@Z2", exec_reason_code: "no_hr_zones" }),
 		RenderPlan.target_match_note({ ..tm_base, target_kind: "pace", target_literal: "5x4:00@4:10/km", target_pace_unit: "/km", exec_known: True, pace_basis: "detected", pace_actual_s: 245.0, pace_reps: 5 }),
 		RenderPlan.target_match_note({ ..tm_base, target_kind: "pace", target_literal: "10x100m@1:40/100m", target_pace_unit: "/100m", exec_known: True, pace_basis: "whole", pace_actual_s: 104.0 }),
-		RenderPlan.target_match_note({ ..tm_base, target_kind: "pace", target_literal: "6x500m@1:55/500m", target_pace_unit: "/500m", exec_reason: "pace_unit_mismatch" }),
-		RenderPlan.target_match_note({ ..tm_base, target_kind: "pace", target_literal: "5x4:00@4:10/km", target_pace_unit: "/km", exec_reason: "no_distance" }),
+		RenderPlan.target_match_note({ ..tm_base, target_kind: "pace", target_literal: "6x500m@1:55/500m", target_pace_unit: "/500m", exec_reason_code: "pace_unit_mismatch" }),
+		RenderPlan.target_match_note({ ..tm_base, target_kind: "pace", target_literal: "5x4:00@4:10/km", target_pace_unit: "/km", exec_reason_code: "no_distance" }),
 		RenderPlan.target_match_note({ ..tm_base, target_kind: "rpe", target_literal: "1x45:00@RPE6", target_rpe: 6, exec_known: True, rpe_actual: 7.0 }),
-		RenderPlan.target_match_note({ ..tm_base, target_kind: "rpe", target_literal: "1x45:00@RPE6", target_rpe: 6, exec_reason: "no_rating" }),
+		RenderPlan.target_match_note({ ..tm_base, target_kind: "rpe", target_literal: "1x45:00@RPE6", target_rpe: 6, exec_reason_code: "no_rating" }),
 		RenderPlan.target_match_note(tm_base),
 		# events_screen joins on arrival: the empty state, a populated row, and
 		# both degraded-baseline notes — ADR 0010 warns "you are on track" would slip

@@ -192,9 +192,6 @@ help_text =
 	\\    viz                         what the window can be asked to show: its views, the
 	\\                                request fields and how long a request lasts (launch
 	\\                                the app once first)
-	\\    viz tick [--no-ack]         handle the coach's requests once, as the window does:
-	\\                                expire stale ones, set aside all but the newest and
-	\\                                mark it applied; --no-ack leaves it pending
 	\\    viz show <field=value>... [--wait]
 	\\                                ask the window to show something: view=, range=,
 	\\                                cursor_day=, trace_day=, ghost_day=, trace_id=,

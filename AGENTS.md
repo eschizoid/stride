@@ -217,8 +217,9 @@ all three OSes, so a module that must hold on Windows joins that list too.
 2. Emit through `out!` (payload plus a pure `<cmd>_screen` in the command's `Render*` module), so JSON goes through the
    envelope in `Output.roc`. A new failure shape is a new arm in `run_command!`, not a call-site habit. Errors are an
    envelope on stdout AND exit 1.
-3. Declare every field in `schemas/v4/<command>.json` (`additionalKeys: false`). Adding a field does not bump
-   `json_schema_version`; removing or retyping one does (ADR 0000 §7, §9c).
+3. Declare every field in `schemas/v4/<command>.json` (`additionalKeys: false`); a reason given as a code ends in
+   `_code`, one given as a sentence does not. Adding a field or a value to a code enum leaves `json_schema_version`;
+   removing or retyping a field, or changing a kind or status enum, bumps it (ADR 0000 §7, §9c).
 4. An absent value is flagged or discriminated, never zeroed (ADR 0009); a boolean field is annotated `: Bool`.
 5. Document it in docs/commands.md and, if the coach should use it, the skill: the command's section in
    `skills/stride/references/payloads.md` and the reference that covers its subject, keeping `SKILL.md` to what every

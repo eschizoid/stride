@@ -316,14 +316,14 @@ still sum to the overall fitness.
 
 A session with no load (no heart rate, rating, or threshold for its power or pace to score it from, and too few measured
 sessions of its sport before it to fill its load from) is unscored, never a 0: each window and each sport in the 28-day
-mix counts its unscored sessions apart (`unscored_sessions`, and per sport `unscored_reason`, the code `activity` gives
-one session), the load beside them sums the scored ones only, a sport none of whose sessions was scored is named beside
-fitness by sport as unscored, and the mix says why and that `stride rate <id> <1-10>` scores one from your rating. A
-session the fill scored at your median load per hour for its sport (`imputed`, a swim or a run with no threshold pace
-included) is an estimate: each window counts such sessions and the load they carry (`imputed_sessions`, `imputed_load`),
-each sport its own (`imputed_sessions`), the 28-day load line says how much of it is estimated, and the mix names the
-rating, and for a swim or a run the threshold pace, that scores one from the session itself. A sport that records no
-distance shows none, and a window with no heart-rate stream says what records one.
+mix counts its unscored sessions apart (`unscored_sessions`, and per sport `unscored_reason_code`, the code `activity`
+gives one session), the load beside them sums the scored ones only, a sport none of whose sessions was scored is named
+beside fitness by sport as unscored, and the mix says why and that `stride rate <id> <1-10>` scores one from your
+rating. A session the fill scored at your median load per hour for its sport (`imputed`, a swim or a run with no
+threshold pace included) is an estimate: each window counts such sessions and the load they carry (`imputed_sessions`,
+`imputed_load`), each sport its own (`imputed_sessions`), the 28-day load line says how much of it is estimated, and the
+mix names the rating, and for a swim or a run the threshold pace, that scores one from the session itself. A sport that
+records no distance shows none, and a window with no heart-rate stream says what records one.
 
 Each window's `load_coverage` (and `form_coverage_90d`, the 90 days fitness and fatigue are mostly made of) says what
 its load was scored from. `high_pct`, `medium_pct` and `low_pct` share out the load and sum to 100, `known` false when
@@ -357,7 +357,7 @@ _What were my best sessions?_ Ranks activities (default top 10) by a metric — 
 
 _Can I trust my data?_ It opens with six areas, each with a state (sound, check or problem), what it found and an arrow
 to what fixes or sets it: DATA, SCORING (how many sessions and hours of the history are scored, unless every session is;
-one item per reason sessions are unscored, valued in sessions and hours, its `reason_code` the `unscored_reason`
+one item per reason sessions are unscored, valued in sessions and hours, its `reason_code` the `unscored_reason_code`
 `activity` gives, `too_few_measured` among them for a session, a swim or a run with no threshold pace included, whose 90
 days before it hold fewer than 5 measured sessions of its sport to fill its load from; an `estimated` item,
 `reason_code` `imputed`, counting the sessions the fill scored at your median for their sport, with what scores one from
@@ -371,52 +371,53 @@ splits by setting has a pace row per pace population, the same populations analy
 default setting's always (road runs alone for `running`, pool swims for `swimming`), and each other the window holds
 (`treadmill running`, treadmill and virtual runs together; `trail running`; `open water swimming`), each with its
 `setting`, since a belt's or open water's pace never sets or reads the other setting's threshold, and a row whose own
-sessions are all at the other setting says so with `reason_code` `other_place`, counting them as `other_place`; a sport
-whose sessions of 20 minutes or more are recorded with samples a median of more than 30 s apart, too sparse for a best,
-says so with `reason_code` `too_sparse`, swimming among them when its open-water swims are too sparse to time an effort
-over, while a pool swim, whose stream steps by a length, is never counted; a running window no heart rate judged, whose
-fastest 20 minutes stand less than 1.2 times above a quarter of its runs that are not run/walks (`quartile_best`, read
-against `contrast_best`) as easy runs alone do, says so with `no_hard_pace`, and its runs left with neither a threshold
-nor heart rate, a rating or relative effort, and with fewer than 5 measured runs in the 90 days before each to fill
-from, are counted as `runs_without_threshold` (`activity`'s `unscored_reason: too_few_measured`), which
-`stride rate <id> <1-10>` scores on session-RPE; each row's `best_span_s` is the moving seconds its highest best covers,
-more than 1200 for a pace best read between a sparse recording's samples), ZONES (the highest heart rate you have
-recorded against the maximum your zones imply, and where the zones came from: a test, a setting, one heart rate at
-setup, or Tanaka's age formula, 208 - 0.7 x age, from config `age`) and EASY WORK (for an athlete who began the 90 days
-with no threshold, the share of each session spent working, the earlier half against the later, or why it is not known
-and, in `markers.work_share.next`, the sessions that would measure it; power or speed per heartbeat on steady sessions
-over 90 days, and heart-rate drift on the longest steady session whose second half held its first half's output within
-5%, both read after the session's first 10 minutes, its warm-up, since drift read across a change of output or a rising
-heart rate measures that change; with none, the reason each is absent as a `reason_code`, which when no ride, run, row
-or swim carries heart rate and power or speed names what the steady sessions do carry: `sport_not_read` for walks and
-hikes, which neither marker reads because a walk's cost a metre follows its pace and grade more than fitness,
-`no_output` for sessions with heart rate and no power or speed, `no_hr` or `no_sessions`), then one verdict sentence;
-`--json` carries them as `areas`, each with its `state`, and `verdict`, with the rows and markers behind them as
-`thresholds` and `markers`, which `summary` carries too. The details below them are: Coverage
-(HR/power/streams/ratings), how many activities carry each Strava field sync stores for scoring fixes still to come (the
-indoor flag, the power-meter flag and the workout type from the activity list, which `--all` fills for history; the
-moving flag, grade and cadence in streams fetched from now on), how each activity was scored and the
-**measured-vs-estimated confidence split** (high is power, or pace on a run, a row or a swim; pace on any other sport is
-low), coverage: of every session and hour, unscored ones included, how many are scored, and the hours in each tier, in
-all and for each sport family, the most hours first (the JSON's `coverage`, `total` and `families`, each with `sessions`
-and `moving_time` in seconds and `high`, `medium`, `low`, `estimated` and `unscored` as `{sessions, moving_time}`,
-`estimated` a part of `low`; a session not yet analyzed counts as unscored here), each sport family's heart-rate,
-relative-effort and rating load as a share of its power or pace load on the sessions scored on power or pace that carry
-the other signal too, each with its session count and read only from 10 such sessions or more, or a sentence saying too
-few sessions carry two signals (the JSON's `rung_ratios`: a ratio is the summed load on the other signal over the summed
-power or pace load of the same sessions, over the whole history; a session filled from the athlete's median, `imputed`,
-carries no signal and is never counted), config gaps (HR zones), streams and GPS routes still pending, strength sessions
-of the last 30 days with no sets yet (by id, so they can be imported), the active time anchor, and how close the
-projection's forecast has been (the check `stride project` reports). A weather line names the place, how many forecast
-days are stored and when they were fetched, or what is missing and the command that sets it. For an athlete with a ride
-on record, a ride FTP line and a ride critical power line give the FTP in force and CP and W′ as `tte` fits them today,
-or why there are none and what would set them (the JSON's `ride_cp`, with `fit_status` and `fit_reason` as `power-curve`
-publishes them, and `sessions`, the rides on record); an athlete who never rides gets neither line. A units line names
-the unit system every human screen reads in and what decided it, which the JSON carries as `units` and `units_source`
-(`config`, `inferred_from_weights` or `default`), with `units_default_reason` saying why a default holds (no weights, or
-weights too few or too mixed to tell) and `units_unread_config` naming a stored value that reads as neither system.
-Every gap says what, why, and the fix. The payload carries `fitness_start` as `summary` gives it, and the details print
-where fitness and fatigue started, whatever the history's length: seeded and from what, or zero and why.
+sessions are all at the other setting says so with `reason_code` `other_setting`, counting them as
+`other_setting_sessions`; a sport whose sessions of 20 minutes or more are recorded with samples a median of more than
+30 s apart, too sparse for a best, says so with `reason_code` `too_sparse`, swimming among them when its open-water
+swims are too sparse to time an effort over, while a pool swim, whose stream steps by a length, is never counted; a
+running window no heart rate judged, whose fastest 20 minutes stand less than 1.2 times above a quarter of its runs that
+are not run/walks (`quartile_best`, read against `contrast_best`) as easy runs alone do, says so with `no_hard_pace`,
+and its runs left with neither a threshold nor heart rate, a rating or relative effort, and with fewer than 5 measured
+runs in the 90 days before each to fill from, are counted as `runs_without_threshold` (`activity`'s
+`unscored_reason_code: too_few_measured`), which `stride rate <id> <1-10>` scores on session-RPE; each row's
+`best_span_s` is the moving seconds its highest best covers, more than 1200 for a pace best read between a sparse
+recording's samples), ZONES (the highest heart rate you have recorded against the maximum your zones imply, and where
+the zones came from: a test, a setting, one heart rate at setup, or Tanaka's age formula, 208 - 0.7 x age, from config
+`age`) and EASY WORK (for an athlete who began the 90 days with no threshold, the share of each session spent working,
+the earlier half against the later, or why it is not known and, in `markers.work_share.next`, the sessions that would
+measure it; power or speed per heartbeat on steady sessions over 90 days, and heart-rate drift on the longest steady
+session whose second half held its first half's output within 5%, both read after the session's first 10 minutes, its
+warm-up, since drift read across a change of output or a rising heart rate measures that change; with none, the reason
+each is absent as a `reason_code`, which when no ride, run, row or swim carries heart rate and power or speed names what
+the steady sessions do carry: `sport_not_read` for walks and hikes, which neither marker reads because a walk's cost a
+metre follows its pace and grade more than fitness, `no_output` for sessions with heart rate and no power or speed,
+`no_hr` or `no_sessions`), then one verdict sentence; `--json` carries them as `areas`, each with its `state`, and
+`verdict`, with the rows and markers behind them as `thresholds` and `markers`, which `summary` carries too. The details
+below them are: Coverage (HR/power/streams/ratings), how many activities carry each Strava field sync stores for scoring
+fixes still to come (the indoor flag, the power-meter flag and the workout type from the activity list, which `--all`
+fills for history; the moving flag, grade and cadence in streams fetched from now on), how each activity was scored and
+the **measured-vs-estimated confidence split** (high is power, or pace on a run, a row or a swim; pace on any other
+sport is low), coverage: of every session and hour, unscored ones included, how many are scored, and the hours in each
+tier, in all and for each sport family, the most hours first (the JSON's `coverage`, `total` and `families`, each with
+`sessions` and `moving_time` in seconds and `high`, `medium`, `low`, `estimated` and `unscored` as
+`{sessions, moving_time}`, `estimated` a part of `low`; a session not yet analyzed counts as unscored here), each sport
+family's heart-rate, relative-effort and rating load as a share of its power or pace load on the sessions scored on
+power or pace that carry the other signal too, each with its session count and read only from 10 such sessions or more,
+or a sentence saying too few sessions carry two signals (the JSON's `rung_ratios`: a ratio is the summed load on the
+other signal over the summed power or pace load of the same sessions, over the whole history; a session filled from the
+athlete's median, `imputed`, carries no signal and is never counted), config gaps (HR zones), streams and GPS routes
+still pending, strength sessions of the last 30 days with no sets yet (by id, so they can be imported), the active time
+anchor, and how close the projection's forecast has been (the check `stride project` reports). A weather line names the
+place, how many forecast days are stored and when they were fetched, or what is missing and the command that sets it.
+For an athlete with a ride on record, a ride FTP line and a ride critical power line give the FTP in force and CP and W′
+as `tte` fits them today, or why there are none and what would set them (the JSON's `ride_cp`, with `fit_status` and
+`fit_reason` as `power-curve` publishes them, and `sessions`, the rides on record); an athlete who never rides gets
+neither line. A units line names the unit system every human screen reads in and what decided it, which the JSON carries
+as `units` and `units_source` (`config`, `inferred_from_weights` or `default`), with `units_default_reason_code` saying
+why a default holds (no weights, or weights too few or too mixed to tell) and `units_unread_config` naming a stored
+value that reads as neither system. Every gap says what, why, and the fix. The payload carries `fitness_start` as
+`summary` gives it, and the details print where fitness and fatigue started, whatever the history's length: seeded and
+from what, or zero and why.
 
 ### `stride zones`
 
@@ -526,13 +527,13 @@ _How did the week go?_ One Monday-to-Sunday week in one call, across every sport
 on its own target (the fields `complete` reports), the activities no session claims, planned beside actual load per day,
 the easy/moderate/hard split and the hard days, a row per sport family, strength sessions with and without sets or a
 rating, and fitness at both ends of the week. An unscored session reads unscored, with why and what scores it, never
-`0 load` (`unscored_reason` on each unclaimed activity, `unscored_sessions` per sport and for the week). Sessions scored
-at your own median for the sport are counted the same way (`imputed_sessions` and `imputed_load` per sport and for the
-week, and `load_model` `imputed` on an unclaimed one): the actual load says how much of it is estimated and, once that
-share is large enough to matter, what scores one from the session itself. A date picks the week holding it. It states
-measurements only; whether the week went well is the coach's call. The payload carries `fitness_start` as `summary`
-gives it, and while the fitness carried into the week lies within the first 90 days of a seeded history, a line under
-the screen names the seed.
+`0 load` (`unscored_reason_code` on each unclaimed activity, `unscored_sessions` per sport and for the week). Sessions
+scored at your own median for the sport are counted the same way (`imputed_sessions` and `imputed_load` per sport and
+for the week, and `load_model` `imputed` on an unclaimed one): the actual load says how much of it is estimated and,
+once that share is large enough to matter, what scores one from the session itself. A date picks the week holding it. It
+states measurements only; whether the week went well is the coach's call. The payload carries `fitness_start` as
+`summary` gives it, and while the fitness carried into the week lies within the first 90 days of a seeded history, a
+line under the screen names the seed.
 
 ### `stride activity <id>`
 
@@ -654,14 +655,14 @@ default (outdoors, a pool, an erg, a VirtualRun's treadmill). Every block of the
 threshold and its reason, the efficiency, the durability and `bests_effort`) reads that (sport, setting) alone, and
 `setting` says which. Running's and swimming's threshold paces are their setting's own; a session whose setting has none
 is scored against the other setting's, labelled `rtss_cross_setting` at low confidence, so no session the other setting
-could score is left unscored. `other_place_sessions` counts the sessions of the sport type at its other setting holding
-a pace best in the window, and with no best of its own `split_note` says so and names the curve that draws them; a
-setting the sport lacks is refused with `bad_setting`. Each point carries `span_s`, the moving seconds its best covers:
-the rung's seconds on a recording sampled every second or few, up to one sample interval more for a best read between a
-sparse recording's samples (see `stride activity`). The fit reads each best at its rung's seconds, and `bests_span_note`
-names every best that covers more in one sentence, which the screen and the window's curve show under the table. A sport
-with no speed curve says why: it records no distance, or no session of it in the window recorded a distance stream, with
-its power curve where it records power.
+could score is left unscored. `other_setting_sessions` counts the sessions of the sport type at its other setting
+holding a pace best in the window, and with no best of its own `split_note` says so and names the curve that draws them;
+a setting the sport lacks is refused with `bad_setting`. Each point carries `span_s`, the moving seconds its best
+covers: the rung's seconds on a recording sampled every second or few, up to one sample interval more for a best read
+between a sparse recording's samples (see `stride activity`). The fit reads each best at its rung's seconds, and
+`bests_span_note` names every best that covers more in one sentence, which the screen and the window's curve show under
+the table. A sport with no speed curve says why: it records no distance, or no session of it in the window recorded a
+distance stream, with its power curve where it records power.
 
 ### `stride season`
 
@@ -776,7 +777,7 @@ session the payload states the execution on the target's own signal: detected po
 under, inside and over a heart-rate band from the HR stream; seconds below, inside and above an HR zone from the stored
 zone split; the actual pace per the target's unit, read over the detected work reps' windows from the distance stream
 (the detector's own signal is grade-adjusted), else as distance over moving time; or the activity's stored session
-rating. `exec_known` is false, with `exec_reason` naming why, when the activity carries no such signal (a rating
+rating. `exec_known` is false, with `exec_reason_code` naming why, when the activity carries no such signal (a rating
 included: `stride rate` stores one) or the pace unit belongs to another sport family.
 
 `stride complete latest` takes the word in place of an id: it closes the open session on the newest activity's day with

@@ -240,7 +240,7 @@ q "INSERT INTO weather_fetch (id, fetched_at, req_lat, req_lon, req_timezone, co
    (date('now'), 12.0, 4.0, 9.0, 1.0, 6.0, 60.0, 7.0, 14.0, 61),
    (date('now', '+1 day'), -12.4, -20.4, -18.0, -27.0, 0.0, 100.0, 33.4, 40.0, 95),
    (date('now', '+2 day'), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);"
-wx="$(HOME="$home" PATH="$bin:$PATH" STRIDE_WEATHER_BASE=http://127.0.0.1:9 stride weather --json | jq -r '[.data.fetched, .data.fetch_reason, .data.matches_config, .data.days[0].forecast_known, .data.days[1].weather_code] | @tsv')"
+wx="$(HOME="$home" PATH="$bin:$PATH" STRIDE_WEATHER_BASE=http://127.0.0.1:9 stride weather --json | jq -r '[.data.fetched, .data.fetch_reason_code, .data.matches_config, .data.days[0].forecast_known, .data.days[1].weather_code] | @tsv')"
 [ "$wx" = "$(printf 'false\tfresh\ttrue\ttrue\t95')" ] || fail "the seeded forecast as the engine reads it: got '$wx'"
 
 # two rows on the water with an oarlock's power: the power view draws their

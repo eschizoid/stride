@@ -95,20 +95,20 @@ E2eProgress :: [].{
 		_ = flag!(split.db, "9745, 9746, 9747, 9748", "1")
 		_ = stride!(ctx.bin, split.home, ["analyze"])
 		_ = sql!(split.db, "UPDATE activity_metrics SET after_30min_1200s_speed = 2.9 WHERE activity_id = 9744; UPDATE activity_metrics SET after_30min_1200s_speed = 3.9 WHERE activity_id = 9748;")
-		blocks = "[.data.sport, .data.setting, (.data.points[] | select(.dur_s == 1200) | .speed), .data.threshold_reason_code, (.data.threshold_reason | test(\"5:33\")), (.data.threshold_reason | test(\"4:10\")), .data.efficiency.place, (.data.efficiency.early * 100 | round), .data.bests_effort.now.sessions, (.data.durability[] | select(.threshold_s == 1800 and .dur_s == 1200) | .after_speed), .data.other_place_sessions, .data.split_note] | map(tostring) | join(\"|\")"
+		blocks = "[.data.sport, .data.setting, (.data.points[] | select(.dur_s == 1200) | .speed), .data.threshold_reason_code, (.data.threshold_reason | test(\"5:33\")), (.data.threshold_reason | test(\"4:10\")), .data.efficiency.setting, (.data.efficiency.early * 100 | round), .data.bests_effort.now.sessions, (.data.durability[] | select(.threshold_s == 1800 and .dur_s == 1200) | .after_speed), .data.other_setting_sessions, .data.split_note] | map(tostring) | join(\"|\")"
 		road = strjq!(sctx, ["pace-curve", "30", "Run"], blocks)
 		tread = strjq!(sctx, ["pace-curve", "30", "Run", "treadmill"], blocks)
 		check!("the road runs' curve reads the road runs in every block (${road})", road == "Run|outdoor|3|none_hard|true|false||129|2|2.9|2|")?
 		check!("...and the treadmill runs' curve the treadmill runs in every block (${tread})", tread == "Run|treadmill|4|none_hard|false|true|indoor|160|2|3.9|2|")?
 		conforms! = |schema, args| Str.trim(sh!("HOME='${split.home}' STRIDE_FORMAT=json '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
 		check!("...both conforming to their schema", conforms!("pace_curve", "pace-curve 30 Run") and conforms!("pace_curve", "pace-curve 30 Run treadmill"))?
-		empty_road = strjq!(sctx, ["pace-curve", "10", "Run"], "[(.data.points | length), .data.other_place_sessions, .data.split_note] | map(tostring) | join(\"|\")")
+		empty_road = strjq!(sctx, ["pace-curve", "10", "Run"], "[(.data.points | length), .data.other_setting_sessions, .data.split_note] | map(tostring) | join(\"|\")")
 		check!("a window whose runs were all on the treadmill says so on the road curve and names the curve that draws them (${empty_road})", empty_road == "0|1|the last 10 days hold 1 session with a pace best, on a treadmill, whose pace stride keeps apart, so the running curve has none; `stride pace-curve 10 Run treadmill` draws theirs" and Str.contains(stride_human!(ctx.bin, split.home, ["pace-curve", "10", "Run"]), "so the running curve has none"))?
 		rows! = || strjq!(sctx, ["doctor"], "[.data.areas[] | select(.area == \"THRESHOLDS\") | .items[] | \"\\(.label):\\(.reason_code)\"] | join(\",\")")
 		check!("doctor gives the treadmill runs a threshold row of their own beside running's (${rows!()})", rows!() == "running:none_hard,treadmill running:none_hard" and conforms!("doctor", "doctor"))?
 		_ = sql!(split.db, "UPDATE activities SET start_local = date('now', '-100 days') || 'T09:00:00Z' WHERE id IN (9741, 9742, 9743, 9744);")
 		_ = stride!(ctx.bin, split.home, ["analyze"])
-		check!("...and once every run of its 60 days is on the treadmill, running's row names the split (${rows!()})", rows!() == "running:other_place,treadmill running:none_hard" and strjq!(sctx, ["pace-curve", "30", "Run"], ".data.threshold_reason_code") == "other_place")?
+		check!("...and once every run of its 60 days is on the treadmill, running's row names the split (${rows!()})", rows!() == "running:other_setting,treadmill running:none_hard" and strjq!(sctx, ["pace-curve", "30", "Run"], ".data.threshold_reason_code") == "other_setting")?
 		_ = sh!("rm -rf '${split.home}'")
 		# ── rows: erg rows at 240 W with a 4 m/s distance, rows on the water at
 		# 200 W on their oarlocks with a 3 m/s distance, and a row listed without
@@ -196,7 +196,7 @@ E2eProgress :: [].{
 		check!("an indoor ride's virtual speed and a virtual ride's are in no speed number, a road ride's is (${speeds})", speeds == "9722:6")?
 		set_json! = |cmd, path| Str.trim(sh!("HOME='${ride.home}' STRIDE_FORMAT=json '${ctx.bin}' ${cmd} 2>/dev/null | jq -c '${path} | [.set_by, .indoor, .outdoor, .unknown]'"))
 		check!("power-curve says the FTP was set indoors, beside the window's rides by setting (${set_json!("power-curve 90 Ride", ".data.ftp_setting")})", set_json!("power-curve 90 Ride", ".data.ftp_setting") == "[\"indoor\",1,1,1]")?
-		check!("...summary says the same of its estimate (${set_json!("summary", ".data.ftp.setting")})", set_json!("summary", ".data.ftp.setting") == "[\"indoor\",1,1,1]")?
+		check!("...summary says the same of its estimate (${set_json!("summary", ".data.ftp.ftp_setting")})", set_json!("summary", ".data.ftp.ftp_setting") == "[\"indoor\",1,1,1]")?
 		check!("...and so does doctor (${set_json!("doctor", ".data.ftp_setting")})", set_json!("doctor", ".data.ftp_setting") == "[\"indoor\",1,1,1]")?
 		check!("...and the human summary says it under the FTP", Str.contains(stride_human!(ctx.bin, ride.home, ["summary"]), "set indoors · 20-min bests in the window: 1 indoor, 1 outdoor, 1 unflagged"))?
 		# a road ride above the class moves the FTP outdoors
@@ -208,7 +208,7 @@ E2eProgress :: [].{
 		# every surface: 0.95 x 220 W is 209 W, and the test says 209 W
 		_ = sql!(ride.db, "INSERT INTO threshold_tests (activity_id, kind, signal, value, marked_at) VALUES (9721, 'ftp20', 'power', 209.0, '2026-12-01T00:00:00Z');")
 		tie_pc = Str.trim(sh!("HOME='${ride.home}' STRIDE_FORMAT=json '${ctx.bin}' power-curve 90 Ride 2>/dev/null | jq -c '[.data.ftp_source, .data.ftp_setting.set_by]'"))
-		tie_su = Str.trim(sh!("HOME='${ride.home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null | jq -c '[.data.ftp.source, .data.ftp.setting.set_by]'"))
+		tie_su = Str.trim(sh!("HOME='${ride.home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>/dev/null | jq -c '[.data.ftp.source, .data.ftp.ftp_setting.set_by]'"))
 		tie_dr = Str.trim(sh!("HOME='${ride.home}' STRIDE_FORMAT=json '${ctx.bin}' doctor 2>/dev/null | jq -c '[\"test\", .data.ftp_setting.set_by]'"))
 		check!("...a test tied with the derivation sets it in power-curve, summary and doctor alike (${tie_pc} ${tie_su} ${tie_dr})", tie_pc == "[\"test\",\"indoor\"]" and tie_su == tie_pc and tie_dr == tie_pc)?
 		# ── the water's power population on every surface that reads power, inside
@@ -256,7 +256,7 @@ E2eProgress :: [].{
 		check!("...swims without heart rate store no efforts and derive no threshold pace (${cm_s!("8202", "threshold_pace_used")}, ${covers})", cm_s!("8201", "threshold_pace_used") == "0" and cm_s!("8202", "threshold_pace_used") == "0" and covers == "none/none,none/none,none/none")?
 		models = Str.trim(sql!(ctx.db, "SELECT group_concat(load_model, ',') FROM (SELECT load_model FROM activity_metrics WHERE activity_id BETWEEN 8201 AND 8205 ORDER BY activity_id);"))
 		check!("...and a swim with no threshold, heart rate, rating or relative effort is unscored (${models})", models == "none,none,none,none,none")?
-		why_unscored = strjq!(ctx, ["activity", "8201"], ".data.unscored_reason")
+		why_unscored = strjq!(ctx, ["activity", "8201"], ".data.unscored_reason_code")
 		check!("...and activity says it is for want of a threshold pace and of measured swims to fill from (${why_unscored})", why_unscored == "too_few_measured" and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "8201"]), "no threshold pace") and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "8201"]), "`stride test 8201 css`"))?
 		css_item = strjq!(ctx, ["doctor"], "[.data.areas[] | select(.area == \"SCORING\") | .items[] | select(.reason_code == \"too_few_measured\") | .next] | join(\"\")")
 		css_n = strjq!(ctx, ["doctor"], ".data.swims_without_css | tostring")

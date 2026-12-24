@@ -139,9 +139,9 @@ E2eSurfaces :: [].{
 	# than reaching the internet.
 	b_weather_offline! : Ctx => Try({}, _)
 	b_weather_offline! = |ctx| {
-		check!("weather with no place set exits 0 and fetches nothing", stride_status!(ctx.bin, ctx.home, ["weather"]) == 0 and strjq!(ctx, ["weather"], "[.data.fetched, .data.fetch_reason, .data.place_known] | @tsv") == "false\tno_place\tfalse")?
+		check!("weather with no place set exits 0 and fetches nothing", stride_status!(ctx.bin, ctx.home, ["weather"]) == 0 and strjq!(ctx, ["weather"], "[.data.fetched, .data.fetch_reason_code, .data.place_known] | @tsv") == "false\tno_place\tfalse")?
 		check!("...and records no attempt", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM weather_fetch;")) == "0")?
-		check!("plan carries the weather block with every day absent for want of a place", strjq!(ctx, ["plan"], "[.data.weather.place_known, ([.data.weather.days[] | select(.forecast_known or .absent_reason != \"no_place\")] | length), (.data.weather.days[0].date == \"${ctx.today}\")] | @tsv") == "false\t0\ttrue")?
+		check!("plan carries the weather block with every day absent for want of a place", strjq!(ctx, ["plan"], "[.data.weather.place_known, ([.data.weather.days[] | select(.forecast_known or .absent_reason_code != \"no_place\")] | length), (.data.weather.days[0].date == \"${ctx.today}\")] | @tsv") == "false\t0\ttrue")?
 		check!("...and says so on the human screen", Str.contains(stride_human!(ctx.bin, ctx.home, ["plan"]), "WEATHER: no weather place set — `stride weather place <name>` sets one"))?
 		check!("doctor reports no place, in its payload and its line", strjq!(ctx, ["doctor"], "[.data.weather.place_known, .data.weather.fetched_known, .data.weather.days_stored] | @tsv") == "false\tfalse\t0" and Str.contains(stride_human!(ctx.bin, ctx.home, ["doctor"]), "  weather: no weather place set"))?
 		check!("the view every surface reads the forecast through exists, empty", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM weather_forecast;")) == "0")?
@@ -296,8 +296,8 @@ E2eSurfaces :: [].{
 		check!("review carries each seeded session with its status", rv!("[.data.sessions[] | select(.id >= 9801 and .id <= 9805) | \"\\(.id):\\(.status)\"] | join(\",\")") == "9801:done,9802:done,9803:skipped,9805:done")?
 		check!("review's zone execution is what complete reported (got ${zone_in})", zone_in == "2400" and rv!(".data.sessions[] | select(.id == 9802) | [.execution.exec_known, .execution.zone_in_s] | @tsv") == "true\t2400")?
 		check!("review prices the RPE target and reads its rating", rv!(".data.sessions[] | select(.id == 9805) | [.planned_load, .planned_load_known, .execution.rpe_actual] | @tsv") == "45\ttrue\t6")?
-		check!("a skipped session has no execution to measure", rv!(".data.sessions[] | select(.id == 9803) | [.execution.exec_known, .execution.exec_reason] | @tsv") == "false\tnot_done")?
-		check!("an untargeted session is unpriced, with the reason", rv!(".data.sessions[] | select(.id == 9801) | [.planned_load_known, .unprojected_reason] | @tsv") == "false\tno_target")?
+		check!("a skipped session has no execution to measure", rv!(".data.sessions[] | select(.id == 9803) | [.execution.exec_known, .execution.exec_reason_code] | @tsv") == "false\tnot_done")?
+		check!("an untargeted session is unpriced, with the reason", rv!(".data.sessions[] | select(.id == 9801) | [.planned_load_known, .unprojected_reason_code] | @tsv") == "false\tno_target")?
 		check!("the unclaimed swim is unplanned and the linked ride is not", rv!("[.data.unplanned[] | .activity_id] | (index(9704) != null) and (index(9701) == null)") == "true")?
 		in_week = strjq!(ctx, ["activities", "1000"], "[.data[] | select(.date >= \"${mon}\" and .date <= \"${sun}\")] | length")
 		check!("review's sport rows count every activity in the week (activities says ${in_week})", rv!("[.data.sports[].sessions] | add") == in_week)?

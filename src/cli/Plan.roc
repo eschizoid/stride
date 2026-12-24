@@ -653,9 +653,9 @@ Plan :: [].{
 	#          (distance over moving time), as seconds per the target's unit
 	#   rpe    the session's stored rating; rpe_known says the target is an RPE
 	#          one and a rating exists
-	# exec_reason names why exec_known is false. Field names are measurements, never
+	# exec_reason_code names why exec_known is false. Field names are measurements, never
 	# verdicts (ADR 0012).
-	TargetMatch : { target_known : Bool, target_kind : Str, target_literal : Str, target_reps : I64, target_dur_s : I64, target_dist_m : F64, target_watts : F64, target_hr_lo : I64, target_hr_hi : I64, target_zone : I64, target_pace_s : F64, target_pace_unit : Str, target_rpe : I64, detected_known : Bool, detected_reps : I64, detected_mean_dur_s : I64, detected_mean_watts : F64, reps_delta : I64, watts_pct : F64, exec_known : Bool, exec_reason : Str, hr_under_s : I64, hr_in_s : I64, hr_over_s : I64, hr_mean : F64, zone_below_s : I64, zone_in_s : I64, zone_above_s : I64, pace_basis : Str, pace_actual_s : F64, pace_pct : F64, pace_reps : I64, pace_reps_delta : I64, rpe_actual : F64, rpe_known : Bool }
+	TargetMatch : { target_known : Bool, target_kind : Str, target_literal : Str, target_reps : I64, target_dur_s : I64, target_dist_m : F64, target_watts : F64, target_hr_lo : I64, target_hr_hi : I64, target_zone : I64, target_pace_s : F64, target_pace_unit : Str, target_rpe : I64, detected_known : Bool, detected_reps : I64, detected_mean_dur_s : I64, detected_mean_watts : F64, reps_delta : I64, watts_pct : F64, exec_known : Bool, exec_reason_code : Str, hr_under_s : I64, hr_in_s : I64, hr_over_s : I64, hr_mean : F64, zone_below_s : I64, zone_in_s : I64, zone_above_s : I64, pace_basis : Str, pace_actual_s : F64, pace_pct : F64, pace_reps : I64, pace_reps_delta : I64, rpe_actual : F64, rpe_known : Bool }
 	target_match! : Str, I64, I64 => Try(TargetMatch, _)
 	target_match! = |path, session_id, activity_id| {
 		tgt = Sql.query!({
@@ -712,7 +712,7 @@ Plan :: [].{
 			reps_delta: if (both) det.dr - t.reps else 0,
 			watts_pct: if (both and t.watts > 0.0) det.dw / t.watts * 100.0 else 0.0,
 			exec_known: ex.known,
-			exec_reason: ex.reason,
+			exec_reason_code: ex.reason,
 			hr_under_s: ex.hr.under_s,
 			hr_in_s: ex.hr.in_s,
 			hr_over_s: ex.hr.over_s,
@@ -731,8 +731,8 @@ Plan :: [].{
 	}
 
 	# the fields the rendered target clause reads, out of a TargetMatch
-	note_fields : TargetMatch -> { target_kind : Str, target_literal : Str, target_pace_unit : Str, target_rpe : I64, detected_known : Bool, detected_reps : I64, detected_mean_dur_s : I64, detected_mean_watts : F64, exec_known : Bool, exec_reason : Str, hr_under_s : I64, hr_in_s : I64, hr_over_s : I64, hr_mean : F64, zone_below_s : I64, zone_in_s : I64, zone_above_s : I64, pace_basis : Str, pace_actual_s : F64, pace_reps : I64, rpe_actual : F64 }
-	note_fields = |tm| { target_kind: tm.target_kind, target_literal: tm.target_literal, target_pace_unit: tm.target_pace_unit, target_rpe: tm.target_rpe, detected_known: tm.detected_known, detected_reps: tm.detected_reps, detected_mean_dur_s: tm.detected_mean_dur_s, detected_mean_watts: tm.detected_mean_watts, exec_known: tm.exec_known, exec_reason: tm.exec_reason, hr_under_s: tm.hr_under_s, hr_in_s: tm.hr_in_s, hr_over_s: tm.hr_over_s, hr_mean: tm.hr_mean, zone_below_s: tm.zone_below_s, zone_in_s: tm.zone_in_s, zone_above_s: tm.zone_above_s, pace_basis: tm.pace_basis, pace_actual_s: tm.pace_actual_s, pace_reps: tm.pace_reps, rpe_actual: tm.rpe_actual }
+	note_fields : TargetMatch -> { target_kind : Str, target_literal : Str, target_pace_unit : Str, target_rpe : I64, detected_known : Bool, detected_reps : I64, detected_mean_dur_s : I64, detected_mean_watts : F64, exec_known : Bool, exec_reason_code : Str, hr_under_s : I64, hr_in_s : I64, hr_over_s : I64, hr_mean : F64, zone_below_s : I64, zone_in_s : I64, zone_above_s : I64, pace_basis : Str, pace_actual_s : F64, pace_reps : I64, rpe_actual : F64 }
+	note_fields = |tm| { target_kind: tm.target_kind, target_literal: tm.target_literal, target_pace_unit: tm.target_pace_unit, target_rpe: tm.target_rpe, detected_known: tm.detected_known, detected_reps: tm.detected_reps, detected_mean_dur_s: tm.detected_mean_dur_s, detected_mean_watts: tm.detected_mean_watts, exec_known: tm.exec_known, exec_reason_code: tm.exec_reason_code, hr_under_s: tm.hr_under_s, hr_in_s: tm.hr_in_s, hr_over_s: tm.hr_over_s, hr_mean: tm.hr_mean, zone_below_s: tm.zone_below_s, zone_in_s: tm.zone_in_s, zone_above_s: tm.zone_above_s, pace_basis: tm.pace_basis, pace_actual_s: tm.pace_actual_s, pace_reps: tm.pace_reps, rpe_actual: tm.rpe_actual }
 
 	# The session's target result as text, beside the row it describes, for readers
 	# that cannot run the scoring (the window). `complete` writes it when it links
@@ -1021,9 +1021,9 @@ Plan :: [].{
 							store_target_result!(path, session_id, RenderPlan.target_result_text(note_fields(tm)))?
 							match steal_dead_links!(path, activity_id, session_id)? {
 								ReleasedFrom(holder) =>
-									Output.out!({ session_id, activity_id, replaced_activity: replaced, dropped_substitute: released, released_substitute_of: holder, target_known: tm.target_known, target_kind: tm.target_kind, target_literal: tm.target_literal, target_reps: tm.target_reps, target_dur_s: tm.target_dur_s, target_dist_m: tm.target_dist_m, target_watts: tm.target_watts, target_hr_lo: tm.target_hr_lo, target_hr_hi: tm.target_hr_hi, target_zone: tm.target_zone, target_pace_s: tm.target_pace_s, target_pace_unit: tm.target_pace_unit, target_rpe: tm.target_rpe, detected_known: tm.detected_known, detected_reps: tm.detected_reps, detected_mean_dur_s: tm.detected_mean_dur_s, detected_mean_watts: tm.detected_mean_watts, reps_delta: tm.reps_delta, watts_pct: tm.watts_pct, exec_known: tm.exec_known, exec_reason: tm.exec_reason, hr_under_s: tm.hr_under_s, hr_in_s: tm.hr_in_s, hr_over_s: tm.hr_over_s, hr_mean: tm.hr_mean, zone_below_s: tm.zone_below_s, zone_in_s: tm.zone_in_s, zone_above_s: tm.zone_above_s, pace_basis: tm.pace_basis, pace_actual_s: tm.pace_actual_s, pace_pct: tm.pace_pct, pace_reps: tm.pace_reps, pace_reps_delta: tm.pace_reps_delta, rpe_actual: tm.rpe_actual, rpe_known: tm.rpe_known }, |o| "planned session #${I64.to_str(o.session_id)} completed by activity ${I64.to_str(o.activity_id)}${replaced_note}${released_note}${tm_note} (released its old substitute link on session #${I64.to_str(o.released_substitute_of)})")
+									Output.out!({ session_id, activity_id, replaced_activity: replaced, dropped_substitute: released, released_substitute_of: holder, target_known: tm.target_known, target_kind: tm.target_kind, target_literal: tm.target_literal, target_reps: tm.target_reps, target_dur_s: tm.target_dur_s, target_dist_m: tm.target_dist_m, target_watts: tm.target_watts, target_hr_lo: tm.target_hr_lo, target_hr_hi: tm.target_hr_hi, target_zone: tm.target_zone, target_pace_s: tm.target_pace_s, target_pace_unit: tm.target_pace_unit, target_rpe: tm.target_rpe, detected_known: tm.detected_known, detected_reps: tm.detected_reps, detected_mean_dur_s: tm.detected_mean_dur_s, detected_mean_watts: tm.detected_mean_watts, reps_delta: tm.reps_delta, watts_pct: tm.watts_pct, exec_known: tm.exec_known, exec_reason_code: tm.exec_reason_code, hr_under_s: tm.hr_under_s, hr_in_s: tm.hr_in_s, hr_over_s: tm.hr_over_s, hr_mean: tm.hr_mean, zone_below_s: tm.zone_below_s, zone_in_s: tm.zone_in_s, zone_above_s: tm.zone_above_s, pace_basis: tm.pace_basis, pace_actual_s: tm.pace_actual_s, pace_pct: tm.pace_pct, pace_reps: tm.pace_reps, pace_reps_delta: tm.pace_reps_delta, rpe_actual: tm.rpe_actual, rpe_known: tm.rpe_known }, |o| "planned session #${I64.to_str(o.session_id)} completed by activity ${I64.to_str(o.activity_id)}${replaced_note}${released_note}${tm_note} (released its old substitute link on session #${I64.to_str(o.released_substitute_of)})")
 								NothingReleased =>
-									Output.out!({ session_id, activity_id, replaced_activity: replaced, dropped_substitute: released, target_known: tm.target_known, target_kind: tm.target_kind, target_literal: tm.target_literal, target_reps: tm.target_reps, target_dur_s: tm.target_dur_s, target_dist_m: tm.target_dist_m, target_watts: tm.target_watts, target_hr_lo: tm.target_hr_lo, target_hr_hi: tm.target_hr_hi, target_zone: tm.target_zone, target_pace_s: tm.target_pace_s, target_pace_unit: tm.target_pace_unit, target_rpe: tm.target_rpe, detected_known: tm.detected_known, detected_reps: tm.detected_reps, detected_mean_dur_s: tm.detected_mean_dur_s, detected_mean_watts: tm.detected_mean_watts, reps_delta: tm.reps_delta, watts_pct: tm.watts_pct, exec_known: tm.exec_known, exec_reason: tm.exec_reason, hr_under_s: tm.hr_under_s, hr_in_s: tm.hr_in_s, hr_over_s: tm.hr_over_s, hr_mean: tm.hr_mean, zone_below_s: tm.zone_below_s, zone_in_s: tm.zone_in_s, zone_above_s: tm.zone_above_s, pace_basis: tm.pace_basis, pace_actual_s: tm.pace_actual_s, pace_pct: tm.pace_pct, pace_reps: tm.pace_reps, pace_reps_delta: tm.pace_reps_delta, rpe_actual: tm.rpe_actual, rpe_known: tm.rpe_known }, |o| "planned session #${I64.to_str(o.session_id)} completed by activity ${I64.to_str(o.activity_id)}${replaced_note}${released_note}${tm_note}")
+									Output.out!({ session_id, activity_id, replaced_activity: replaced, dropped_substitute: released, target_known: tm.target_known, target_kind: tm.target_kind, target_literal: tm.target_literal, target_reps: tm.target_reps, target_dur_s: tm.target_dur_s, target_dist_m: tm.target_dist_m, target_watts: tm.target_watts, target_hr_lo: tm.target_hr_lo, target_hr_hi: tm.target_hr_hi, target_zone: tm.target_zone, target_pace_s: tm.target_pace_s, target_pace_unit: tm.target_pace_unit, target_rpe: tm.target_rpe, detected_known: tm.detected_known, detected_reps: tm.detected_reps, detected_mean_dur_s: tm.detected_mean_dur_s, detected_mean_watts: tm.detected_mean_watts, reps_delta: tm.reps_delta, watts_pct: tm.watts_pct, exec_known: tm.exec_known, exec_reason_code: tm.exec_reason_code, hr_under_s: tm.hr_under_s, hr_in_s: tm.hr_in_s, hr_over_s: tm.hr_over_s, hr_mean: tm.hr_mean, zone_below_s: tm.zone_below_s, zone_in_s: tm.zone_in_s, zone_above_s: tm.zone_above_s, pace_basis: tm.pace_basis, pace_actual_s: tm.pace_actual_s, pace_pct: tm.pace_pct, pace_reps: tm.pace_reps, pace_reps_delta: tm.pace_reps_delta, rpe_actual: tm.rpe_actual, rpe_known: tm.rpe_known }, |o| "planned session #${I64.to_str(o.session_id)} completed by activity ${I64.to_str(o.activity_id)}${replaced_note}${released_note}${tm_note}")
 							}
 						}
 					}
@@ -1954,7 +1954,7 @@ Plan :: [].{
 						# EVERY session whose target_date falls in the trailing 28 days, any
 						# status — open sessions appear here too (the complete record) AND in
 						# open_sessions (the actionable view); the two answer different
-						# questions and the id disambiguates. completed_on is the DATE OF THE
+						# questions and the id disambiguates. activity_date is the DATE OF THE
 						# LINKED ACTIVITY — the fact of when the work happened — not a status-
 						# change timestamp stride does not store.
 						cutoff28p = Dates.days_to_date_str(anchor - 27)
@@ -1968,7 +1968,7 @@ Plan :: [].{
 								\\       COALESCE(p.completed_activity_id, 0) AS completed_activity_id,
 								\\       COALESCE(p.superseded_activity_id, 0) AS superseded_activity_id,
 								\\       COALESCE(p.substitute_activity_id, 0) AS substitute_activity_id,
-								\\       COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS completed_on
+								\\       COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS activity_date
 								\\FROM planned_sessions p
 								\\LEFT JOIN activities a ON a.id = COALESCE(p.completed_activity_id, p.substitute_activity_id)
 								\\WHERE p.target_date >= :cutoff AND p.target_date <= :today
@@ -1985,8 +1985,8 @@ Plan :: [].{
 								completed_activity_id = Sql.i64("completed_activity_id")(cols)(stmt)?
 								superseded_activity_id = Sql.i64("superseded_activity_id")(cols)(stmt)?
 								substitute_activity_id = Sql.i64("substitute_activity_id")(cols)(stmt)?
-								completed_on = Sql.str("completed_on")(cols)(stmt)?
-								Ok({ id, target_date, session_type, detail, status, skipped_reason, completed_activity_id, superseded_activity_id, substitute_activity_id, completed_on })
+								activity_date = Sql.str("activity_date")(cols)(stmt)?
+								Ok({ id, target_date, session_type, detail, status, skipped_reason, completed_activity_id, superseded_activity_id, substitute_activity_id, activity_date })
 							},
 						})?
 						# counts the coach should not re-derive: raw integers only (

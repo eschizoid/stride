@@ -645,7 +645,7 @@ Report :: [].{
 				\\       CASE WHEN m.decoupling_pct IS NULL THEN 0 ELSE 1 END AS decoupling_known,
 				\\       CAST(COALESCE(m.work_speed, 0) AS REAL) AS work_speed, CAST(COALESCE(m.work_hr, 0) AS REAL) AS work_hr,
 				\\       CASE WHEN m.work_speed IS NULL OR m.work_hr IS NULL THEN 0 ELSE 1 END AS work_known,
-				\\       CAST(CASE WHEN ${Sports.on_water_sql("a")} THEN 'on water' WHEN ${Sports.speed_counts_sql("a")} THEN '' ELSE 'indoor' END AS TEXT) AS place
+				\\       CAST(CASE WHEN ${Sports.on_water_sql("a")} THEN 'water' WHEN ${Sports.speed_counts_sql("a")} THEN '' ELSE 'indoor' END AS TEXT) AS place
 				\\FROM activities a
 				\\JOIN activity_metrics m ON m.activity_id = a.id
 				\\JOIN activity_intensity ai ON ai.activity_id = a.id
@@ -725,7 +725,7 @@ Report :: [].{
 		worked = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
-				\\       CAST(CASE WHEN ${Sports.on_water_sql("a")} THEN 'on water' WHEN ${Sports.speed_counts_sql("a")} THEN '' ELSE 'indoor' END AS TEXT) AS place,
+				\\       CAST(CASE WHEN ${Sports.on_water_sql("a")} THEN 'water' WHEN ${Sports.speed_counts_sql("a")} THEN '' ELSE 'indoor' END AS TEXT) AS place,
 				\\       COALESCE(m.work_s, 0) AS work_s, COALESCE(m.work_s, 0) + COALESCE(m.rest_s, 0) AS read_s, COALESCE(m.work_longest_s, 0) AS longest_s,
 				\\       CASE WHEN COALESCE(m.ftp_used, 0) > 0 OR COALESCE(m.threshold_pace_used, 0) > 0 THEN 1 ELSE 0 END AS scored
 				\\FROM activities a
@@ -1061,7 +1061,7 @@ Report :: [].{
 				\\       COALESCE(MAX(substr(CAST(a.start_local AS TEXT), 1, 10)), '') AS last_date,
 				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored_sessions,
 				\\       COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 1 ELSE 0 END),0) AS imputed_sessions,
-				\\       COALESCE(CAST(MAX(${Thresholds.unscored_reason_sql("a", "m")}) AS TEXT), '') AS unscored_reason
+				\\       COALESCE(CAST(MAX(${Thresholds.unscored_reason_sql("a", "m")}) AS TEXT), '') AS unscored_reason_code
 				\\FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\WHERE a.start_local >= :cutoff
 				\\GROUP BY a.sport_type ORDER BY load DESC, a.sport_type
@@ -1077,9 +1077,9 @@ Report :: [].{
 				# window filter, but COALESCE keeps the decoder total
 				last_date = Sql.str("last_date")(cols)(stmt)?
 				unscored_sessions = Sql.i64("unscored_sessions")(cols)(stmt)?
-				unscored_reason = Sql.str("unscored_reason")(cols)(stmt)?
+				unscored_reason_code = Sql.str("unscored_reason_code")(cols)(stmt)?
 				imputed_sessions = Sql.i64("imputed_sessions")(cols)(stmt)?
-				Ok({ sport, sessions, load, moving_time, distance_m, last_date, unscored_sessions, unscored_reason, imputed_sessions })
+				Ok({ sport, sessions, load, moving_time, distance_m, last_date, unscored_sessions, unscored_reason_code, imputed_sessions })
 			},
 		})?
 
@@ -1458,7 +1458,7 @@ Report :: [].{
 				test_ftp_w: ride_test.value,
 				test_kind: ride_test.kind,
 				test_date: ride_test.date,
-				setting: ride_setting,
+				ftp_setting: ride_setting,
 				# trajectory: the PRIOR 60d window's best beside the current —
 				# which way the demonstrated ceiling moved; known=false = no power
 				# in that window (a delta against nothing is not 0)

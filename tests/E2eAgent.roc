@@ -199,11 +199,11 @@ E2eAgent :: [].{
 		# rather than borrowed, so this scenario does not depend on which activities earlier
 		# ones happened to leave free — that dependency is invisible until it breaks, and it
 		# broke on the first run of this test. Dated d2, one day AFTER the session it will be
-		# completed against, so `completed_on` can be told apart from `target_date`.
+		# completed against, so `activity_date` can be told apart from `target_date`.
 		# Id 9220 is clear of the fixture's range and is deleted at the end.
 		#
 		# Dated d2 while the session below targets d1 — DELIBERATELY different days. With both
-		# on the same date, `completed_on` could not tell "the date of the activity it was
+		# on the same date, `activity_date` could not tell "the date of the activity it was
 		# completed against" from "the session's own target date", and the assertion that it
 		# comes from the activity would have passed against either. Found by asking what
 		# mutation it would catch, which was none.
@@ -264,7 +264,7 @@ E2eAgent :: [].{
 
 		# ── leg 1: write intent ─────────────────────────────────────────────
 		# Dated d1: inside the 28-day adherence window, and a DIFFERENT day from the probe
-		# activity above, which is what lets `completed_on` prove it comes from the activity
+		# activity above, which is what lets `activity_date` prove it comes from the activity
 		# rather than from the session's own target.
 		sid = Str.trim(strjq!(ctx, ["week", "add", "${ctx.d1}", "endurance", "agent loop probe", "closing the loop"], ".data.id"))
 		check!("the loop's session was created", sid != "" and sid != "null")?
@@ -363,7 +363,7 @@ E2eAgent :: [].{
 		check!("...while the human line says so too, not just the payload", Str.contains(stride_human!(ctx.bin, ctx.home, ["complete", "${sid}", "9220"]), "replacing activity 9222"))?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 9222; DELETE FROM activities WHERE id = 9222;")
 		check!("...linked to the activity it was completed against", pj!("[.data.plan_history_28d[] | select(.id == ${sid}) | .completed_activity_id]") == "[\n  9220\n]")?
-		check!("...and dated by that activity, not by the session's target", pj!("[.data.plan_history_28d[] | select(.id == ${sid}) | .completed_on]") == "[\n  \"${ctx.d2}\"\n]")?
+		check!("...and dated by that activity, not by the session's target", pj!("[.data.plan_history_28d[] | select(.id == ${sid}) | .activity_date]") == "[\n  \"${ctx.d2}\"\n]")?
 		check!("...which is a different day from the target, so that check can tell them apart", pj!("[.data.plan_history_28d[] | select(.id == ${sid}) | .target_date]") == "[\n  \"${ctx.d1}\"\n]")?
 		# ...and its own CONTENTS: `open_sessions` has its session_type and detail
 		# pinned, and `plan_history_28d` needs the same, or a bogus type and detail
@@ -372,7 +372,7 @@ E2eAgent :: [].{
 		check!("...carrying the type and detail it was created with, which nothing read before", pj!("[.data.plan_history_28d[] | select(.id == ${sid}) | .session_type]") == "[\n  \"endurance\"\n]" and pj!("[.data.plan_history_28d[] | select(.id == ${sid}) | .detail]") == "[\n  \"agent loop probe\"\n]")?
 		# `d1` is today-3 and `d2` today-1 by construction, so they can never
 		# coincide, and asserting that they differ could not fail. What makes the
-		# check above discriminating is that completed_on is d2 while target_date is
+		# check above discriminating is that activity_date is d2 while target_date is
 		# d1.
 		check!("...moving completed up by one", str_to_i64(pj!(".data.adherence_28d.completed")) == base_completed + 1)?
 		check!("...and still_open back down to where it started", str_to_i64(pj!(".data.adherence_28d.still_open")) == base_open)?

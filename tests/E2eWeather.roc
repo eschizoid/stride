@@ -46,8 +46,8 @@ E2eWeather :: [].{
 
 		# ── no place: nothing is fetched and every day says why ──
 		check!("weather with no place set answers and exits 0", wx!(base, "weather") == "0")?
-		check!("...fetching nothing, and saying so", wq!("[.data.fetched, .data.fetch_reason, .data.place_known] | @tsv") == "false\tno_place\tfalse" and requests!({}) == "0")?
-		check!("...with today's row absent for want of a place", wq!("[(.data.days | length), .data.days[0].forecast_known, .data.days[0].absent_reason] | @tsv") == "1\tfalse\tno_place")?
+		check!("...fetching nothing, and saying so", wq!("[.data.fetched, .data.fetch_reason_code, .data.place_known] | @tsv") == "false\tno_place\tfalse" and requests!({}) == "0")?
+		check!("...with today's row absent for want of a place", wq!("[(.data.days | length), .data.days[0].forecast_known, .data.days[0].absent_reason_code] | @tsv") == "1\tfalse\tno_place")?
 		check!("...recording no attempt", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_fetch;")) == "0")?
 		check!("the no-place payload conforms to its schema", conforms!("weather"))?
 
@@ -73,7 +73,7 @@ E2eWeather :: [].{
 		before_fetch = requests!({})
 
 		# ── the fetch ──
-		check!("weather with a place and nothing stored fetches", wx!(base, "weather") == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "true\tstale")?
+		check!("weather with a place and nothing stored fetches", wx!(base, "weather") == "0" and wq!("[.data.fetched, .data.fetch_reason_code] | @tsv") == "true\tstale")?
 		check!("...one request", Str.trim(sh!("echo $(( $(wc -l < '${reqlog}') - ${before_fetch} ))")) == "1")?
 		req = last_request!({})
 		check!("...for the stored coordinates, 16 days, SI units and the configured zone", Str.contains(req, "/v1/forecast?latitude=41.88&longitude=-87.63&") and Str.contains(req, "&forecast_days=16&temperature_unit=celsius&wind_speed_unit=ms&precipitation_unit=mm&timeformat=iso8601&timezone=America%2FChicago"))?
@@ -93,34 +93,34 @@ E2eWeather :: [].{
 
 		# ── the three-hour rule ──
 		n0 = requests!({})
-		check!("a second weather within three hours fetches nothing", wx!(base, "weather") == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "false\tfresh" and requests!({}) == n0)?
+		check!("a second weather within three hours fetches nothing", wx!(base, "weather") == "0" and wq!("[.data.fetched, .data.fetch_reason_code] | @tsv") == "false\tfresh" and requests!({}) == n0)?
 		_ = age!("10790")
-		check!("...nor just under three hours old", wx!(base, "weather") == "0" and wq!(".data.fetch_reason") == "fresh" and requests!({}) == n0)?
+		check!("...nor just under three hours old", wx!(base, "weather") == "0" and wq!(".data.fetch_reason_code") == "fresh" and requests!({}) == n0)?
 		_ = age!("10810")
-		check!("...and fetches once it is older", wx!(base, "weather") == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "true\tstale")?
+		check!("...and fetches once it is older", wx!(base, "weather") == "0" and wq!("[.data.fetched, .data.fetch_reason_code] | @tsv") == "true\tstale")?
 		n1 = requests!({})
-		check!("--refresh fetches regardless of age", wx!(base, "weather --refresh") == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "true\trefresh" and requests!({}) != n1)?
+		check!("--refresh fetches regardless of age", wx!(base, "weather --refresh") == "0" and wq!("[.data.fetched, .data.fetch_reason_code] | @tsv") == "true\trefresh" and requests!({}) != n1)?
 
 		# ── a deleted forecast costs one fetch ──
 		_ = sql!(db, "DELETE FROM weather_days;")
-		check!("a fresh forecast whose days were deleted is owed a fetch, and reads not_stored while it fails", wx!(dead, "weather") == "0" and wq!("[.data.fetch_reason, .data.fetched_known, .data.days[0].absent_reason] | @tsv") == "failed\ttrue\tnot_stored")?
+		check!("a fresh forecast whose days were deleted is owed a fetch, and reads not_stored while it fails", wx!(dead, "weather") == "0" and wq!("[.data.fetch_reason_code, .data.fetched_known, .data.days[0].absent_reason_code] | @tsv") == "failed\ttrue\tnot_stored")?
 		check!("...saying so on the human screen", Str.contains(human!(dead, "weather"), "no forecast stored for this day"))?
-		check!("...and the next weather fetches it again, inside three hours", wx!(base, "weather") == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "true\tstale" and Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16")?
+		check!("...and the next weather fetches it again, inside three hours", wx!(base, "weather") == "0" and wq!("[.data.fetched, .data.fetch_reason_code] | @tsv") == "true\tstale" and Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16")?
 		_ = sql!(db, "DELETE FROM weather_days WHERE date = (SELECT MAX(date) FROM weather_days);")
-		check!("...as is one missing a single day", wx!(base, "weather") == "0" and wq!(".data.fetch_reason") == "stale" and Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16")?
+		check!("...as is one missing a single day", wx!(base, "weather") == "0" and wq!(".data.fetch_reason_code") == "stale" and Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16")?
 
 		# ── a forecast whose days start after stride's today ──
 		_ = sql!(db, "UPDATE weather_days SET date = date(date, '+2 days', '+1000 years'); UPDATE weather_days SET date = date(date, '-1000 years');")
-		check!("days before the stored forecast's first day read before_forecast, not beyond it", wx!(dead, "weather") == "0" and wq!("[.data.fetch_reason, .data.days[0].absent_reason, .data.days[1].absent_reason, .data.days[2].forecast_known] | @tsv") == "fresh\tbefore_forecast\tbefore_forecast\ttrue")?
+		check!("days before the stored forecast's first day read before_forecast, not beyond it", wx!(dead, "weather") == "0" and wq!("[.data.fetch_reason_code, .data.days[0].absent_reason_code, .data.days[1].absent_reason_code, .data.days[2].forecast_known] | @tsv") == "fresh\tbefore_forecast\tbefore_forecast\ttrue")?
 		check!("...in words on the human screen, below the table", Str.contains(human!(dead, "weather"), ": before the forecast's first day\n"))?
 		_ = wx!(base, "weather --refresh")
 
 		# ── a refused seam sends nothing ──
 		n_seam = requests!({})
 		_ = age!("20000")
-		check!("a STRIDE_WEATHER_BASE naming another host is refused, nothing sent", wx!("http://weather.invalid", "weather") == "0" and wq!(".data.fetch_reason") == "failed" and Str.contains(wq!(".data.last_error"), "STRIDE_WEATHER_BASE names a host other than Open-Meteo or loopback, so nothing was sent") and requests!({}) == n_seam)?
+		check!("a STRIDE_WEATHER_BASE naming another host is refused, nothing sent", wx!("http://weather.invalid", "weather") == "0" and wq!(".data.fetch_reason_code") == "failed" and Str.contains(wq!(".data.last_error"), "STRIDE_WEATHER_BASE names a host other than Open-Meteo or loopback, so nothing was sent") and requests!({}) == n_seam)?
 		check!("...and the place search refuses it the same way", wx!("http://weather.invalid", "weather place Chicago") == "1" and wq!(".error.code") == "weather_unreachable" and Str.contains(wq!(".error.message"), "nothing was sent"))?
-		check!("a STRIDE_WEATHER_BASE naming loopback as [::1] is honoured, the fetch failing only for want of a listener", wx!("http://[::1]:9", "weather") == "0" and wq!(".data.fetch_reason") == "failed" and Str.contains(wq!(".data.last_error"), "could not reach Open-Meteo") and !(Str.contains(wq!(".data.last_error"), "nothing was sent")))?
+		check!("a STRIDE_WEATHER_BASE naming loopback as [::1] is honoured, the fetch failing only for want of a listener", wx!("http://[::1]:9", "weather") == "0" and wq!(".data.fetch_reason_code") == "failed" and Str.contains(wq!(".data.last_error"), "could not reach Open-Meteo") and !(Str.contains(wq!(".data.last_error"), "nothing was sent")))?
 		_ = wx!(base, "weather")
 
 		# ── a failed fetch keeps the stored forecast ──
@@ -129,7 +129,7 @@ E2eWeather :: [].{
 				_ = age!("20000")
 				kept_at = Str.trim(sql!(db, "SELECT fetched_at FROM weather_fetch;"))
 				status = Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE='${b}' ${extra} '${bin}' weather >'${out}' 2>'${err}'; echo $?"))
-				check!("a ${label} answers with the failure and exits 0", status == "0" and wq!("[.data.fetched, .data.fetch_reason] | @tsv") == "false\tfailed")?
+				check!("a ${label} answers with the failure and exits 0", status == "0" and wq!("[.data.fetched, .data.fetch_reason_code] | @tsv") == "false\tfailed")?
 				check!("...naming it (${wq!(".data.last_error")})", Str.contains(wq!(".data.last_error"), want))?
 				check!("...keeping all sixteen stored days and their fetch time after a ${label}", Str.trim(sql!(db, "SELECT COUNT(*) FROM weather_days;")) == "16" and Str.trim(sql!(db, "SELECT fetched_at FROM weather_fetch;")) == kept_at and wq!("[(.data.days | map(select(.forecast_known)) | length), .data.fetched_known] | @tsv") == "16\ttrue")?
 				check!("...recording when it tried the ${label}", Str.trim(sql!(db, "SELECT attempted_at > fetched_at FROM weather_fetch;")) == "1")?
@@ -167,30 +167,30 @@ E2eWeather :: [].{
 		_ = wx!(base, "week add ${soon} endurance 'long ride' 'base'")
 		n2 = requests!({})
 		check!("plan carries the weather block and fetches nothing", wx!(dead, "plan") == "0" and wq!(".data.weather.place_known") == "true" and requests!({}) == n2)?
-		check!("...its days running through the forecast's last day, then the open session past it", wq!("[(.data.weather.days | length), .data.weather.days[-1].date, .data.weather.days[-1].absent_reason, .data.weather.days[15].forecast_known] | @tsv") == "17\t${far}\tbeyond_horizon\ttrue")?
+		check!("...its days running through the forecast's last day, then the open session past it", wq!("[(.data.weather.days | length), .data.weather.days[-1].date, .data.weather.days[-1].absent_reason_code, .data.weather.days[15].forecast_known] | @tsv") == "17\t${far}\tbeyond_horizon\ttrue")?
 		check!("the plan payload with weather conforms to its schema", conforms!("plan"))?
 		plan_human = human!(dead, "plan")
 		check!("the human plan reads the planned day's weather in words, with no credit line", Str.contains(plan_human, "${soon} endurance: Thunderstorm, high ") and Str.contains(plan_human, "low -1°, feels like 9°") and !(Str.contains(plan_human, "Open-Meteo")))?
 		# a session years out adds its own row, not a row for every day up to it
 		_ = wx!(base, "week add 2091-03-05 endurance 'far ride' 'base'")
-		check!("a session years out adds one row to plan's weather, not one per day up to it", wx!(dead, "plan") == "0" and wq!("[(.data.weather.days | length), .data.weather.days[-2].date, .data.weather.days[-1].date, .data.weather.days[-1].absent_reason] | @tsv") == "18\t${far}\t2091-03-05\tbeyond_horizon")?
+		check!("a session years out adds one row to plan's weather, not one per day up to it", wx!(dead, "plan") == "0" and wq!("[(.data.weather.days | length), .data.weather.days[-2].date, .data.weather.days[-1].date, .data.weather.days[-1].absent_reason_code] | @tsv") == "18\t${far}\t2091-03-05\tbeyond_horizon")?
 		check!("...while every day the forecast reaches still carries it", wq!("[.data.weather.days[0:16][] | select(.forecast_known)] | length") == "16" and Str.contains(human!(dead, "plan"), "${soon} endurance: Thunderstorm, high "))?
 		check!("...in a plan payload that conforms to its schema", conforms!("plan"))?
-		check!("...and the weather command answers with the same rows", wx!(dead, "weather") == "0" and wq!("[(.data.days | length), .data.days[-1].date, .data.days[-1].absent_reason] | @tsv") == "18\t2091-03-05\tbeyond_horizon")?
+		check!("...and the weather command answers with the same rows", wx!(dead, "weather") == "0" and wq!("[(.data.days | length), .data.days[-1].date, .data.days[-1].absent_reason_code] | @tsv") == "18\t2091-03-05\tbeyond_horizon")?
 		_ = sql!(db, "DELETE FROM planned_sessions WHERE target_date = '2091-03-05';")
 
 		# ── units unset: one rule for every screen, the stored lifting weights deciding ──
 		_ = wx!(base, "config unset units")
-		check!("doctor with units unset and no weight stored reads metric, by default, for want of any weight", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source, .data.units_default_reason, .data.units_unread_config] | @tsv") == "metric\tdefault\tno_weights")?
+		check!("doctor with units unset and no weight stored reads metric, by default, for want of any weight", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source, .data.units_default_reason_code, .data.units_unread_config] | @tsv") == "metric\tdefault\tno_weights")?
 		check!("...and says so to a human", Str.contains(human!(dead, "doctor"), "  units: metric, the default: no units set, and no lifting weights logged to infer from"))?
 		# 135 lb on the bar, then 30 lb dumbbells and a 20 lb curl, stored as their exact kilograms
 		lift_day = Str.trim(sh!("TZ=America/Chicago date -v-2d +%F 2>/dev/null || TZ=America/Chicago date -d '2 days ago' +%F"))
 		_ = sql!(db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (8802,'wx lift','WeightTraining','${lift_day}T07:00:00Z',3600,0); INSERT INTO strength_sets (activity_id,ordinal,exercise,sets,reps,weight_kg,source) VALUES (8802,1,'Bench Press',3,8,61.23496995,'e2e');")
-		check!("one pound weight decides nothing: doctor stays on the default and says why", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source, .data.units_default_reason] | @tsv") == "metric\tdefault\tundecided")?
+		check!("one pound weight decides nothing: doctor stays on the default and says why", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source, .data.units_default_reason_code] | @tsv") == "metric\tdefault\tundecided")?
 		check!("...in words, to a human", Str.contains(human!(dead, "doctor"), "  units: metric, the default: no units set, and the logged lifting weights are too few or too mixed"))?
 		check!("...and the weather screen stays metric", Str.contains(human!(dead, "weather"), "high °C"))?
 		_ = sql!(db, "INSERT INTO strength_sets (activity_id,ordinal,exercise,sets,reps,weight_kg,source) VALUES (8802,2,'Dumbbell Row',3,10,13.6077711,'e2e'),(8802,3,'Curl',3,10,9.0718474,'e2e');")
-		check!("with three pound weights stored, doctor reads imperial, inferred from them", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source, .data.units_default_reason] | @tsv") == "imperial\tinferred_from_weights")?
+		check!("with three pound weights stored, doctor reads imperial, inferred from them", wx!(dead, "doctor") == "0" and wq!("[.data.units, .data.units_source, .data.units_default_reason_code] | @tsv") == "imperial\tinferred_from_weights")?
 		check!("...in an imperial doctor payload that conforms to its schema", conforms!("doctor"))?
 		check!("...and names the source to a human", Str.contains(human!(dead, "doctor"), "  units: imperial, inferred from the logged lifting weights"))?
 		wx_inferred = human!(dead, "weather")
@@ -284,7 +284,7 @@ E2eWeather :: [].{
 		_ = sql!("${shome3}/.stride/db.sqlite", "INSERT OR REPLACE INTO config (key,value) VALUES ${creds}; ${told_none}")
 		first = sh!("printf 'America/Chicago\\n\\n\\n' | HOME='${shome3}' STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${base}' STRIDE_FORMAT=human '${bin}' setup 2>/dev/null")
 		check!("on a first run with no set stored, Enter at the units stores nothing and says the weights will decide", Str.contains(first, "Enter follows your logged lifting weights, metric until they show which") and Str.contains(first, "Units: following your logged lifting weights") and Str.trim(sql!("${shome3}/.stride/db.sqlite", "SELECT COUNT(*) FROM config WHERE key = 'units';")) == "0")?
-		check!("...so doctor reads the default, for want of any weight", Str.trim(sh!("HOME='${shome3}' STRIDE_FORMAT=json '${bin}' doctor 2>/dev/null | jq -r '[.data.units, .data.units_source, .data.units_default_reason] | @tsv'")) == "metric\tdefault\tno_weights")?
+		check!("...so doctor reads the default, for want of any weight", Str.trim(sh!("HOME='${shome3}' STRIDE_FORMAT=json '${bin}' doctor 2>/dev/null | jq -r '[.data.units, .data.units_source, .data.units_default_reason_code] | @tsv'")) == "metric\tdefault\tno_weights")?
 		_ = sh!("rm -rf '${shome3}'")
 		shome2 = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 		_ = sync_stride!(bin, shome2, base, ["init"])

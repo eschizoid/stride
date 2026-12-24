@@ -45,6 +45,6 @@
   `streams_unreadable: true` means the session's zeros are corrupt data.
 
 For a planned session, `stride complete` returns the execution against the target's own signal: `exec_known`, and when
-false `exec_reason` (`no_target`, `no_power_intervals`, `no_hr_stream`, `no_hr_zones`, `pace_unit_mismatch`,
+false `exec_reason_code` (`no_target`, `no_power_intervals`, `no_hr_stream`, `no_hr_zones`, `pace_unit_mismatch`,
 `no_distance`, `no_rating`). For a pace target, `pace_pct` above 100 means faster than the target. To compare whole
 repeated sessions use `progress`; to compare the same interval shape rep by rep use `stride reps [date] --json`.

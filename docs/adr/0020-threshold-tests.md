@@ -146,10 +146,10 @@ speed, so a CSS past it was read from a recording fault (`Thresholds.css_max_spe
 absence readers discriminate on, and its swims fall to heart rate, session-RPE or relative effort, else are unscored. A
 swimmer whose sets are all swum at one pace, CSS included, who swims only continuously, or whose swims carry no heart
 rate showing a hard effort, therefore has no derived threshold; a `css` test sets one. A swim left with no load for want
-of it says so, as a ride without power does: `activity` reports `unscored_reason: no_css`, `doctor` counts such swims
-(`swims_without_css`) and names what sets a threshold pace, and the window's swimming page with no threshold says its
-swims go unscored and what sets one, all in one text (`Sports.css_how`), with `Thresholds.unscored_reason_sql` the one
-definition the engine reads.
+of it says so, as a ride without power does: `activity` reports `unscored_reason_code: no_css`, `doctor` counts such
+swims (`swims_without_css`) and names what sets a threshold pace, and the window's swimming page with no threshold says
+its swims go unscored and what sets one, all in one text (`Sports.css_how`), with `Thresholds.unscored_reason_sql` the
+one definition the engine reads.
 
 Not done here: efforts are in metres, so a yards pool's 400 yd (365.76 m) holds no 400 m and a yards swimmer derives
 from what the metre efforts hold, if any; an open-water swim whose watch loses its fix for longer than a turn has its

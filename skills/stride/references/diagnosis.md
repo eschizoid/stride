@@ -83,19 +83,19 @@ minutes or the test `next` names; `one_best`, `no_best`, `pace_unreadable`, `too
 more than 30 s apart), `no_pace` and `no_power` are data gaps `next` says how to close, and `awaiting_streams` means a
 `stride sync` is still owed; `export_only` means the sessions came from a Strava export with no Strava account connected
 (`exported` counts them; `doctor`'s `strava_connected` is false), so none will ever hold a stream: never suggest a sync,
-and offer the told effort `next` names. `other_place` means the row's own setting holds no session while the other
-setting holds `other_place` of them (running's row when every run was on a treadmill, `treadmill running`'s when every
-run was outdoors, and swimming's likewise for pool and open water): the athlete kept training, so read the other row.
-Swimming's pace row is critical swim speed, judged by its own rules: `no_hr_to_judge` means no swim carries heart rate,
-`no_hard_400` that none holds a 400 m effort ending above Z3, `one_best` that one does, `no_200` that no separate hard
-200 m was swum, `one_pace` that the fastest 200 m is no faster per metre than the fastest 400 m, `not_all_out` that the
-fastest 400 m is too slow beside the fastest 200 m for two all-out swims (no swim's own pair passed either), and
-`past_record` a recording fault; `efforts_400`, `efforts_200`, `best_400_s` and `best_200_s` hold the counts, and a set
-row names the pair it was read from in `pair_400_s`, `pair_200_s` and `pair_same_session`. An erg's one threshold is its
-FTP, so rowing has a power row and no pace row.
+and offer the told effort `next` names. `other_setting` means the row's own setting holds no session while the other
+setting holds `other_setting_sessions` of them (running's row when every run was on a treadmill, `treadmill running`'s
+when every run was outdoors, and swimming's likewise for pool and open water): the athlete kept training, so read the
+other row. Swimming's pace row is critical swim speed, judged by its own rules: `no_hr_to_judge` means no swim carries
+heart rate, `no_hard_400` that none holds a 400 m effort ending above Z3, `one_best` that one does, `no_200` that no
+separate hard 200 m was swum, `one_pace` that the fastest 200 m is no faster per metre than the fastest 400 m,
+`not_all_out` that the fastest 400 m is too slow beside the fastest 200 m for two all-out swims (no swim's own pair
+passed either), and `past_record` a recording fault; `efforts_400`, `efforts_200`, `best_400_s` and `best_200_s` hold
+the counts, and a set row names the pair it was read from in `pair_400_s`, `pair_200_s` and `pair_same_session`. An
+erg's one threshold is its FTP, so rowing has a power row and no pace row.
 
 **What easy training shows.** `markers.efficiency` compares power or speed per heartbeat on steady sessions of one sport
-and place (`place`: indoor and outdoor are never pooled), the 90 days' earlier half against the later (`delta_pct`,
+and setting (`setting`: indoor and outdoor are never pooled), the 90 days' earlier half against the later (`delta_pct`,
 `since`); `markers.durability` is the heart-rate drift on the longest steady session whose two halves held the same
 output within 5% (`output_change_pct`), `held` under 5%, both read after the session's first 10 minutes so a warm-up's
 rising heart rate is not drift; a session whose second half was easier or harder is never read, since its drift would

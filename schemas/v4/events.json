@@ -182,22 +182,28 @@
             "zero_rising",
             "zero_pending",
             "zero_unjudged"
-          ]
+          ],
+          "description": "How the start was set, a code: `seeded` from the opening's steady load (`seed`); `zero_rising` from zero, the opening ramping up from nothing or holding load in one fortnight only; `zero_pending` from zero, the history under four weeks long; `zero_unjudged` from zero, a series built before the start was judged, which the next `stride analyze` judges."
         },
         "first_date": {
-          "type": "string"
+          "type": "string",
+          "description": "The history's first day, where the walk starts."
         },
         "opening_date": {
-          "type": "string"
+          "type": "string",
+          "description": "The first day carrying load, where the four-week opening the start is judged on begins."
         },
         "seed": {
-          "type": "number"
+          "type": "number",
+          "description": "The starting fitness and fatigue when `start` is `seeded`, the mean daily load of the opening's lighter fortnight; 0 otherwise."
         },
         "early_load": {
-          "type": "number"
+          "type": "number",
+          "description": "The opening's first fortnight of load, as the judgment read it."
         },
         "late_load": {
-          "type": "number"
+          "type": "number",
+          "description": "The opening's second fortnight of load, as the judgment read it."
         }
       }
     }

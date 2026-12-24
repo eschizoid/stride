@@ -3228,15 +3228,15 @@ $unlike"
     # her road curve over her last four weeks, all on the treadmill, holds
     # no best and says where her runs went, naming the curve that draws them
     run pace-curve 28 Run --json > "$fx/pace-road.json" 2> "$fx/pace-road.log" || fail "stride pace-curve 28 Run --json failed"
-    road="$(jq -r '.data | [.setting, (.points | length), .other_place_sessions, (.split_note | test("on a treadmill") and test("stride pace-curve 28 Run treadmill"))] | map(tostring) | join(",")' "$fx/pace-road.json")"
+    road="$(jq -r '.data | [.setting, (.points | length), .other_setting_sessions, (.split_note | test("on a treadmill") and test("stride pace-curve 28 Run treadmill"))] | map(tostring) | join(",")' "$fx/pace-road.json")"
     [ "$road" = "outdoor,0,8,true" ] || fail "her road curve over four weeks on the treadmill does not name the treadmill runs (place, points, across the split, named: $road)"
     # her treadmill curve holds her treadmill runs' bests, read between her
     # Smart recording's samples as her road runs' are, its efficiency and
     # its threshold reason her treadmill runs' alone: two weeks of them
     # against the two before, and none of them hard
     run pace-curve 14 Run treadmill --json > "$fx/pace-tread.json" 2> "$fx/pace-tread.log" || fail "stride pace-curve 14 Run treadmill --json failed"
-    tread="$(jq -r '.data | [.sport, .setting, (.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Read between a sparse recording")), .efficiency.known, .efficiency.place, .threshold_reason_code] | map(tostring) | join(",")' "$fx/pace-tread.json")"
-    [ "$tread" = "Run,treadmill,true,true,true,indoor,none_hard" ] || fail "her treadmill curve is not her treadmill runs' (sport, place, spans read between samples, sentence, efficiency known, its place, threshold reason: $tread)"
+    tread="$(jq -r '.data | [.sport, .setting, (.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Read between a sparse recording")), .efficiency.known, .efficiency.setting, .threshold_reason_code] | map(tostring) | join(",")' "$fx/pace-tread.json")"
+    [ "$tread" = "Run,treadmill,true,true,true,indoor,none_hard" ] || fail "her treadmill curve is not her treadmill runs' (sport, setting, spans read between samples, sentence, efficiency known, its place, threshold reason: $tread)"
     # her road curve over 90 days is her road runs' alone: its 20 minutes
     # are the fastest a road run of hers stored in that window
     run pace-curve 90 Run --json > "$fx/pace-road90.json" 2> "$fx/pace-road90.log" || fail "stride pace-curve 90 Run --json failed"
@@ -3264,7 +3264,7 @@ $unlike"
       [ "$share" = "false,no_rests,Walk" ] || fail "doctor's work share does not read her walks and find them trained without rests (known, reason, sport: $share)" ;;
     indoor-runner)
       # her outdoor runs' work share, read apart from her treadmill runs'
-      share="$(jq -r '.data.markers.work_share | [.known, .sport, .place] | map(tostring) | join(",")' "$fx/doctor.json")"
+      share="$(jq -r '.data.markers.work_share | [.known, .sport, .setting] | map(tostring) | join(",")' "$fx/doctor.json")"
       [ "$share" = "true,Run," ] || fail "doctor's work share does not read her outdoor runs apart from her treadmill runs (known, sport, place: $share)" ;;
     easy-swimmer)
       share="$(jq -r '.data.markers.work_share | [.known, .sport, (.late_pct > .early_pct)] | map(tostring) | join(",")' "$fx/doctor.json")"
