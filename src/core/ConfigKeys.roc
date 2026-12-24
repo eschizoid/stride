@@ -6,6 +6,7 @@
 # so a key the engine starts to accept as settable, or stops accepting,
 # fails there until it is listed here or removed.
 import Bus
+import Sports
 
 ConfigKeys :: [].{
 	# Credential keys: the engine stores them so sync can refresh its tokens,
@@ -43,6 +44,7 @@ ConfigKeys :: [].{
 			{ key: "utc_offset_minutes", kind: Whole },
 			{ key: "age", kind: Whole },
 			{ key: "strength_log_weight", kind: Choice(["per_hand", "total"]) },
+			{ key: Sports.workout_lifting_key, kind: OnOff("off") },
 		],
 		List.map(zone_keys, |k| { key: k, kind: Decimal }),
 		[
@@ -109,5 +111,5 @@ expect ConfigKeys.kind_of("hr_z2_max_ride") == Ok(Decimal) and ConfigKeys.kind_o
 # every settable key is listed once
 expect {
 	keys = List.map(ConfigKeys.settable, |s| s.key)
-	List.all(keys, |k| List.count_if(keys, |x| x == k) == 1) and List.len(keys) == 15
+	List.all(keys, |k| List.count_if(keys, |x| x == k) == 1) and List.len(keys) == 16
 }

@@ -61,11 +61,14 @@ to score from ranks above heart rate for that session. Strength-class sports ran
 sessions in 90 days needed), a swim or a run with no threshold pace included; it is an estimate, which the athlete's
 rating replaces, and for a swim or a run a threshold pace from a hard effort or a test; `calibrated_hr` scales an
 unrated lift's heart-rate load by the athlete's own ratings (five rated lifts needed). Both count toward daily load
-only, and `none` is unscored. On an erg, once the athlete has 5 or more rows with both watts and distance, a row without
-watts reads its pace as Concept2 watts times their own measured-over-formula ratio (the median of their 20 nearest such
-rows), which `stride activity` reports as `erg_scale` with `erg_scale_known`; until then every erg row with distance
-scores on its pace's Concept2 watts. A row with watts and no distance scores on its watts against that FTP as
-`erg_unverified`. Session-RPE load is hours × rating × 10. Load is a mixed model, not pure TSS.
+only, and `none` is unscored. `hr_strength` is a strength-class session's heart-rate load with no ratings to scale it,
+low confidence because heart rate reads lifting low; a rating fixes it. A Workout with no recorded sets counts in the
+easy/moderate/hard split unless the athlete sets `workout_is_lifting on`, which changes only that split; ask before
+setting it. On an erg, once the athlete has 5 or more rows with both watts and distance, a row without watts reads its
+pace as Concept2 watts times their own measured-over-formula ratio (the median of their 20 nearest such rows), which
+`stride activity` reports as `erg_scale` with `erg_scale_known`; until then every erg row with distance scores on its
+pace's Concept2 watts. A row with watts and no distance scores on its watts against that FTP as `erg_unverified`.
+Session-RPE load is hours × rating × 10. Load is a mixed model, not pure TSS.
 
 **Form and time.** CTL, ATL and TSB are as of today, rest days included, and each day's values are after that day's
 training: today's form already carries today's sessions. Say "after today's training" when you quote it. TrainingPeaks

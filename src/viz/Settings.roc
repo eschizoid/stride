@@ -51,6 +51,7 @@ Settings :: [].{
 		else if (k == "utc_offset_minutes") "fixed UTC offset"
 		else if (k == "age") "age"
 		else if (k == "strength_log_weight") "dumbbell weights"
+		else if (k == "workout_is_lifting") "workouts are lifting"
 		else if (k == "weather_place") "place"
 		else if (k == "weather_lat") "latitude"
 		else if (k == "weather_lon") "longitude"
@@ -76,6 +77,7 @@ Settings :: [].{
 		else if (k == "utc_offset_minutes") "Used only when no timezone is set. A fixed offset never moves for daylight saving."
 		else if (k == "age") "Read by the zone check, beside Tanaka's formula for maximum heart rate."
 		else if (k == "strength_log_weight") "How you enter a pair of dumbbells in Strava's strength log: each hand, or both together."
+		else if (k == "workout_is_lifting") "On, your Workouts leave the easy and hard split even without sets, as lifting does. Off unless on."
 		else if (k == "weather_place") "The name the forecast is shown by. stride weather place <name> in a terminal looks a town up."
 		else if (k == "coach_panel") "A terminal beside your training where the coach reads stride's numbers. Off unless on."
 		else if (k == "coach_agent") "What the panel runs. Auto picks whichever agent is installed."
@@ -185,7 +187,7 @@ Settings :: [].{
 
 	# every key the view selects, in the order up and down walk them
 	keys : Ui.Model -> List(Str)
-	keys = |model| List.join([["units", "timezone", "utc_offset_minutes", "age", "strength_log_weight"], ConfigKeys.zone_keys, sport_zones(model), ["weather_place", "weather_lat", "weather_lon", "coach_panel", "coach_agent", "coach_resume", "strava"]])
+	keys = |model| List.join([["units", "timezone", "utc_offset_minutes", "age", "strength_log_weight", "workout_is_lifting"], ConfigKeys.zone_keys, sport_zones(model), ["weather_place", "weather_lat", "weather_lon", "coach_panel", "coach_agent", "coach_resume", "strava"]])
 
 	# ── the headline ───────────────────────────────────────────────────────
 	# Under the title: the change that landed last within the minute, the
@@ -716,7 +718,7 @@ Settings :: [].{
 	group_blocks : Ui.Model, Scene.Measure, U64, F32 -> List(Block)
 	group_blocks = |model, measure, g, w|
 		if g == 0 {
-			List.prepend(List.map_with_index(["units", "timezone", "utc_offset_minutes", "age", "strength_log_weight"], |k, i| row(model, measure, k, i == 0, w)), heading(measure, "you", "yours to set", Bool.False, w))
+			List.prepend(List.map_with_index(["units", "timezone", "utc_offset_minutes", "age", "strength_log_weight", "workout_is_lifting"], |k, i| row(model, measure, k, i == 0, w)), heading(measure, "you", "yours to set", Bool.False, w))
 		} else if g == 1 {
 			List.join([
 				[heading(measure, "heart-rate zones", "hr_z1_max .. hr_z4_max", Bool.False, w), note(measure, "The top of each zone, in beats per minute. Zone 5 is everything above zone 4. They split your sessions into easy, moderate and hard.", w, Theme.ink_muted), zones(model, measure, w)],
@@ -1124,7 +1126,7 @@ expect Settings.zone_label("hr_z1_max") == "zone 1 to" and Settings.zone_label("
 # own says what it does (the zones and the coordinates say it for their
 # group)
 expect List.all(ConfigKeys.settable, |s| Settings.label_of(s.key) != "")
-expect List.all(["units", "timezone", "utc_offset_minutes", "age", "strength_log_weight", "weather_place", "coach_panel", "coach_agent", "coach_resume"], |k| Settings.note_of(k) != "")
+expect List.all(["units", "timezone", "utc_offset_minutes", "age", "strength_log_weight", "workout_is_lifting", "weather_place", "coach_panel", "coach_agent", "coach_resume"], |k| Settings.note_of(k) != "")
 
 # each closed set's options are the values core.ConfigKeys names for it,
 # the agent's auto first as the key's removal

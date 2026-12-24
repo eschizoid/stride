@@ -1125,8 +1125,12 @@ Health :: [].{
 	# sessions without a rating, `strength_calibrated` are scored from heart
 	# rate scaled by the athlete's ratings (Scoring.calibration_ratio) and
 	# `strength_hr_alone` from heart rate alone, too few rated lifts with
-	# heart rate standing beside them; `unscored` counts the sessions with
-	# no load by sport type and Thresholds.unscored_reason_sql's reason, and
+	# heart rate standing beside them; `workouts_setless` counts the
+	# Workout sessions with no recorded sets, and `workouts_lifting` those
+	# of them the activity_intensity view leaves out of the easy, moderate
+	# and hard split because the athlete declared Workouts lifting
+	# (Sports.workout_lifting_key); `unscored` counts the sessions with no
+	# load by sport type and Thresholds.unscored_reason_sql's reason, and
 	# `imputed` the sessions the fill estimated (Scoring.fill_load) by sport
 	# type, each with its moving time in seconds; `coverage` counts every
 	# session of the history and its moving time by confidence tier, the
@@ -1145,6 +1149,8 @@ Health :: [].{
 		strength_unrated : I64,
 		strength_calibrated : I64,
 		strength_hr_alone : I64,
+		workouts_setless : I64,
+		workouts_lifting : I64,
 		rated : I64,
 		conf_high : I64,
 		conf_medium : I64,
@@ -1295,6 +1301,21 @@ Health :: [].{
 		else Str.join_with(parts, "; ")
 	}
 
+	# Where the Workout sessions with no recorded sets stand: in the easy,
+	# moderate and hard split, as a class worked by heart rate is, with the
+	# switch that declares them lifting; or out of it, read as lifting, with
+	# the switch that counts them again. None, no item.
+	workouts_item : Counts -> Try(Item, [NoWorkouts])
+	workouts_item = |c| {
+		key = Sports.workout_lifting_key
+		if (c.workouts_lifting > 0)
+			Ok(item("workouts", "${c.workouts_lifting.to_str()} read as lifting", "${c.workouts_lifting.to_str()} ${plural(c.workouts_lifting, "Workout", "Workouts")} with no recorded sets ${if (c.workouts_lifting == 1) "is" else "are"} read as lifting and left out of the easy, moderate and hard split", "`stride config set ${key} off` counts them in it again"))
+		else if (c.workouts_setless > 0)
+			Ok(item("workouts", "${c.workouts_setless.to_str()} in the split", "${c.workouts_setless.to_str()} ${plural(c.workouts_setless, "Workout", "Workouts")} with no recorded sets ${if (c.workouts_setless == 1) "counts" else "count"} in the easy, moderate and hard split, as a class worked by heart rate does", "if they are lifting, `stride config set ${key} on` leaves them out of it"))
+		else
+			Err(NoWorkouts)
+	}
+
 	scoring_area : Counts -> Area
 	scoring_area = |c| {
 		unscored = List.map(unscored_items(c.unscored), |i| { v: "attention", i })
@@ -1303,6 +1324,9 @@ Health :: [].{
 			if (c.hr_missing_streak >= 3) Ok({ v: "attention", i: item("heart rate", "${c.hr_missing_streak.to_str()} in a row", "the latest endurance sessions recorded no usable heart rate", "a strap or a watch's heart rate fills it again") }) else Err({}),
 			# an estimate is labelled, not a fault: it leaves the verdict alone
 			imputed_item(c.imputed).map_ok(|i| { v: "sound", i }).map_err(|_| {}),
+			# which split a set-less Workout is in is the athlete's call: it
+			# leaves the verdict alone too
+			workouts_item(c).map_ok(|i| { v: "sound", i }).map_err(|_| {}),
 		]
 		found = List.concat(unscored, List.keep_oks(checks, |x| x))
 		# the sessions and hours scored, of every session the history holds:
@@ -1951,7 +1975,7 @@ expect {
 
 # ── the areas and the sentence over them ───────────────────────────────
 counts0 : Health.Counts
-counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", undateable: 0, unrankable: 0, time_ok: Bool.True, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, strength_calibrated: 0, strength_hr_alone: 0, rated: 40, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, unscored: [], imputed: [], coverage: { ..Scoring.no_tally, sessions: 512, moving_time: 512 * 3600 }, hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0 }
+counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", undateable: 0, unrankable: 0, time_ok: Bool.True, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, strength_calibrated: 0, strength_hr_alone: 0, workouts_setless: 0, workouts_lifting: 0, rated: 40, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, unscored: [], imputed: [], coverage: { ..Scoring.no_tally, sessions: 512, moving_time: 512 * 3600 }, hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0 }
 
 expect (Health.data_area(counts0)).summary == "512 activities, each dated and scored" and (Health.data_area(counts0)).verdict == "sound"
 expect (Health.data_area({ ..counts0, unanalyzed: 3 })).verdict == "attention" and (Health.data_area({ ..counts0, undateable: 1 })).verdict == "problem"
@@ -2022,6 +2046,21 @@ expect {
 		and List.map(area.items, |i| i.next) == ["${Health.rating_how} scores one from your rating instead; for a swim, ${Sports.css_how}: `stride test <id> css`"]
 		and List.map(walks, |i| i.next) == ["${Health.rating_how} scores one from your rating instead"]
 		and List.all(area.items, |i| !(Metrics.has_coaching_language(i.evidence)) and !(Metrics.has_coaching_language(i.next)))
+}
+
+# Workouts with no recorded sets are named by which side of the split they
+# stand on, with the switch that moves them, and leave the verdict alone;
+# with none there is no item
+expect {
+	of = |c| List.keep_if((Health.scoring_area(c)).items, |i| i.label == "workouts")
+	inside = of({ ..counts0, workouts_setless: 6 })
+	out = of({ ..counts0, workouts_setless: 6, workouts_lifting: 6 })
+	one = of({ ..counts0, workouts_setless: 1 })
+	List.map(inside, |i| [i.value, i.evidence, i.next]) == [["6 in the split", "6 Workouts with no recorded sets count in the easy, moderate and hard split, as a class worked by heart rate does", "if they are lifting, `stride config set workout_is_lifting on` leaves them out of it"]]
+		and List.map(out, |i| [i.value, i.evidence, i.next]) == [["6 read as lifting", "6 Workouts with no recorded sets are read as lifting and left out of the easy, moderate and hard split", "`stride config set workout_is_lifting off` counts them in it again"]]
+		and List.map(one, |i| i.evidence) == ["1 Workout with no recorded sets counts in the easy, moderate and hard split, as a class worked by heart rate does"]
+		and of(counts0) == []
+		and (Health.scoring_area({ ..counts0, workouts_setless: 6 })).verdict == (Health.scoring_area(counts0)).verdict
 }
 
 # Unrated lifts are named by what scored them: heart rate scaled by the

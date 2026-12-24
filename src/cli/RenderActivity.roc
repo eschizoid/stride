@@ -598,6 +598,7 @@ RenderActivity :: [].{
 		else if (m == "strava_rpe") "your rating in Strava (session-RPE)"
 		else if (m == "relative_effort") "Strava's relative effort"
 		else if (m == Scoring.imputed_load_model) "your median for the sport"
+		else if (m == Scoring.hr_strength_load_model) "heart rate with no ratings to scale it"
 		else if (m == Scoring.calibrated_load_model) "heart rate scaled by your ratings"
 		else if (m == "none") "not scored"
 		else if (Str.starts_with(m, "unknown")) "unknown"
@@ -701,6 +702,14 @@ RenderActivity :: [].{
 		paced = !(Str.is_empty(Sports.pace_threshold_how([sport])))
 		"estimated: no power, heart rate, rating or relative effort${if (paced) " and no threshold pace" else ""}, so its load is your median load per hour for ${Sports.plain_name(sport)} over the ${Scoring.fill_window_days.to_str()} days before it; ${imputed_fix(sport, id)}"
 	}
+
+	# What a strength-class session scored on its heart rate alone
+	# (Scoring.hr_strength_load_model) says under its load: heart rate reads
+	# that work low, and what scores it instead, its own rating or enough
+	# rated sessions with heart rate to scale it by. `id` is its activity id.
+	hr_strength_note : Str -> Str
+	hr_strength_note = |id|
+		"read from heart rate alone, which reads strength work low; a rating on Strava's save screen or `stride rate ${id} <1-10>` scores it, and ${Scoring.calibration_min_sessions.to_str()} rated sessions of its kind with heart rate scale the rest by your ratings"
 
 	# What scores one of the sessions the fill estimated among `sports`
 	# (sport types or family heads) from the session itself: imputed_fix
@@ -1009,6 +1018,9 @@ expect RenderActivity.session_load_text(52.5, "session_rpe") == "53 load"
 expect RenderActivity.session_load_text(30.0, "relative_effort") == "30 load"
 expect RenderActivity.session_load_text(24.0, "imputed") == "24 load"
 expect RenderActivity.session_load_text(43.6, "calibrated_hr") == "44 load"
+expect RenderActivity.session_load_text(55.0, "hr_strength") == "55 TSS"
+# a lift heart rate alone scored names the weak signal and what scores it
+expect RenderActivity.hr_strength_note("42") == "read from heart rate alone, which reads strength work low; a rating on Strava's save screen or `stride rate 42 <1-10>` scores it, and 5 rated sessions of its kind with heart rate scale the rest by your ratings"
 expect RenderActivity.session_load_text(0.0, "none") == "no usable data"
 
 # zero prior load must NOT read as "steady 0%" — it's a resumption. The
@@ -1324,7 +1336,7 @@ expect {
 }
 
 # doctor names each scoring step in words; a name the list lacks reads as stored
-expect List.map(["power_stream", "rtss", "erg_pace", "hr_zones", "session_rpe", "strava_rpe", "relative_effort", "imputed", "calibrated_hr", "none", "unknown (pre-provenance)", "later_model"], RenderActivity.load_model_name) == ["power, second by second", "pace", "erg pace as Concept2 watts", "time in heart-rate zones", "your rating (session-RPE)", "your rating in Strava (session-RPE)", "Strava's relative effort", "your median for the sport", "heart rate scaled by your ratings", "not scored", "unknown", "later_model"]
+expect List.map(["power_stream", "rtss", "erg_pace", "hr_zones", "session_rpe", "strava_rpe", "relative_effort", "imputed", "hr_strength", "calibrated_hr", "none", "unknown (pre-provenance)", "later_model"], RenderActivity.load_model_name) == ["power, second by second", "pace", "erg pace as Concept2 watts", "time in heart-rate zones", "your rating (session-RPE)", "your rating in Strava (session-RPE)", "Strava's relative effort", "your median for the sport", "heart rate with no ratings to scale it", "heart rate scaled by your ratings", "not scored", "unknown", "later_model"]
 
 # A run/walk read by its cadence: its share, give or take its error, its
 # working time of the read time, its longest run, its running pace and

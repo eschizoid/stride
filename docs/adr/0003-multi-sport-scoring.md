@@ -911,3 +911,39 @@ today; its 12 trail runs, none of them measured, and 16 walks, hikes and ski day
 `gaps`' run and ride with no signal and `new`'s run and lift. On a real history of 832 sessions, which holds no swim and
 no run, row or other session left unscored for want of a threshold pace, every metrics row and every day of `daily_load`
 is unchanged, fitness today 53.18. `metrics_rev` 61 rescores history.
+
+## Update, 2026-12-23: a lift scored on heart rate alone is labelled as such, and Workout can be declared lifting (#884)
+
+The update of 2026-12-10 (#903) left an unrated strength-class session that the calibration cannot reach, one with fewer
+than five rated sessions of its family with heart rate beside it, on its heart-rate load under its heart-rate rung's
+name, `hr_zones` or `hr_avg`. Those are the names an endurance session scored on heart rate carries, at medium
+confidence, so nothing told the athlete or the coach that the lift's load came from a signal that reads lifting low. Two
+sources say it does. Sweet et al. 2004 (J Strength Cond Res 18(4):796, abstract read) found the session rating of a
+resistance session rising with intensity while total work fell. Alexiou and Coutts 2008 (Int J Sports Physiol Perform
+3(3):320, abstract read) compared session-RPE load with three heart-rate loads over 735 sessions of elite women soccer
+players and found them closest in less intermittent, aerobic sessions; Haddad et al. 2017 (Front Neurosci 11:612, full
+text read) tabulates that study's resistance training sessions at r = 0.25 to 0.52 against 0.49 to 0.82 for its matches
+and its conditioning, speed and technical sessions.
+
+Such a session now carries its own `load_model`, `hr_strength`, at low confidence (`Scoring.low_load_models`). Its load
+does not change: it is the heart-rate rung's load, in TSS like the heart-rate rung's (`Scoring.tss_load_models`), so
+every sum, fitness and form stays as it was. The calibration pass writes the label (`Analyze.calibrate_unrated!`,
+`Scoring.calibration_writes`): it already compares every unrated strength-class session with heart rate with what the
+ratings beside it say, on every analyze and every sync's settle, and it now writes `hr_strength` at the heart-rate load
+where it writes no calibration. So a database relabels at its next analyze with no row deleted and no rescore, and
+`metrics_rev` stays 64. A rating replaces it as it replaces the calibration, five rated sessions of the family with
+heart rate move it to `calibrated_hr`, and losing them moves it back. It reads the session's heart rate, so the median
+fill reads it as measured (`Scoring.recorded_load_models`), and it is one of the heart-rate models
+(`Scoring.hr_load_models`) wherever those are read: the calibration's open set and doctor's count of lifts scored on
+heart rate alone. `activity` prints under its load that heart rate reads strength work low and what scores it, doctor
+lists it as "heart rate with no ratings to scale it", and `activities` and `doctor --json` name it.
+
+Strava's generic `Workout` type, which its API reference's SportType enum lists beside `WeightTraining`, holds lifting
+as well as classes worked by heart rate. ADR 0025's split leaves a Workout out only when it has recorded sets, so an
+athlete who lifts under that type and logs no sets had the lifting's heart rate counted as easy time. The config key
+`workout_is_lifting` (`on` or `off`, off unless on) declares the athlete's Workouts lifting: while it reads `on`, the
+`activity_intensity` view leaves every Workout out of the share (`polarized` 0), read from the config table when the
+view is read, so past sessions move at once and switching it off restores them. It changes no load, label or family, and
+a hard Workout still counts as a hard day, since the hard-session rule reads every session. `schema_version` 82 rebuilds
+the view. Doctor's SCORING area names the Workouts with no recorded sets and which side of the split they stand on, with
+the command that moves them, and the window's settings offer the key beside the athlete's other settings.
