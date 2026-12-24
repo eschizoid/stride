@@ -41,12 +41,16 @@ A power target without a threshold is not priced (`no_ftp`), nor is a pace targe
 (`no_threshold_pace`). Run `stride project <date> --json` after writing a plan; each session in its `unprojected` list
 carries the reason it added no load of its own.
 
-**The sport's own fitness.** Before prescribing a session in a sport, read that sport's row in `summary.family_fitness`
-(`{family, ctl, last_date}`): the same 42-day load average as `fitness_ctl`, walked over that family's own load alone.
-`fitness_ctl` adds every sport together, so a large riding base can hide a small running one; size a run's volume and
-intensity from the running fitness, not the total. A family missing from the list has carried no load in 90 days, so a
-session in it is a return to that sport. Fatigue and form stay whole-body: read them from `fatigue_atl` and `form_tsb`.
-No published conversion between sports' loads exists, so never weight one family's fitness into another's.
+**The sport's own fitness and fatigue.** Before prescribing a session in a sport, read that sport's row in
+`summary.family_fitness` (`{family, ctl, atl, last_date}`): the same 42-day and 7-day load averages as `fitness_ctl` and
+`fatigue_atl`, walked over that family's own load alone. `fitness_ctl` adds every sport together, so a large riding base
+can hide a small running one; size a run's volume and intensity from the running fitness, not the total, and say which
+sport the recent fatigue comes from. A family missing from the list has carried no load in 90 days, so a session in it
+is a return to that sport; those families are summed in `earlier_sports`, and the families and it add up to the totals.
+Form stays overall: read it from `form_tsb` alone, and never subtract a family's fatigue from its fitness and call it
+that sport's form. It is only that sport's share of the total and says nothing of how ready the athlete is for the
+sport, since fatigue is of the whole body. No published conversion between sports' loads exists, so never weight one
+family's fitness into another's.
 
 **Weather.** Read the flags before the numbers: `stale: true` means the forecast was fetched more than a day ago, and
 `matches_config: false` that it was fetched for another place or timezone, so say how old it is or refresh it with

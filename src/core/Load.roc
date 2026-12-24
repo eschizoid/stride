@@ -194,15 +194,73 @@ Load :: [].{
 
 	expect reading(54.0796) == "54.1" and reading(-3.8967) == "-3.9" and reading(-0.04) == "0.0" and reading(57.97) == "58.0"
 
-	# Fitness per sport family as one line: each family by its plain name
-	# (Sports.plain_name), so one sport has one name on every surface,
-	# beside its fitness read to the tenth, in the order given. Every number
-	# carries the sport it belongs to; no family is no words.
-	family_line : List({ family : Str, ctl : F64 }) -> Str
-	family_line = |rows| Str.join_with(List.map(rows, |r| "${Sports.plain_name(r.family)} ${reading(r.ctl)}"), ", ")
+	# ── fitness and fatigue by sport ──────────────────────────────────────
+	# Fitness and fatigue split by sport family, each family the recurrence
+	# walked over its own load alone. The recurrence is linear, so the
+	# families sum to the totals. A surface lists the families with load in
+	# the span it covers, and the families trained only before that span are
+	# one remainder, named earlier_sports, so the parts it writes still sum
+	# to the totals. Form has no split: a family's fitness less its fatigue
+	# is only that family's share of the total form and says nothing of how
+	# ready the athlete is for the sport (ADR 0030).
+	earlier_sports : Str
+	earlier_sports = "earlier sports"
 
-	expect family_line([{ family: "Ride", ctl: 38.04 }, { family: "Run", ctl: 6.0 }, { family: "Rowing", ctl: 8.96 }]) == "cycling 38.0, running 6.0, rowing 9.0"
-	expect family_line([{ family: "WeightTraining", ctl: 13.29 }, { family: "Yoga", ctl: 0.04 }]) == "strength 13.3, yoga 0.0" and family_line([]) == ""
+	# The parts of a split, as a surface writes them: each family by its
+	# plain name (Sports.plain_name), so one sport has one name on every
+	# surface, in the order given, then the remainder while it is known and
+	# either of its readings is above zero at the tenth.
+	split_parts : List({ family : Str, ctl : F64, atl : F64 }), { known : Bool, ctl : F64, atl : F64 } -> List({ name : Str, ctl : F64, atl : F64 })
+	split_parts = |families, earlier| {
+		named = List.map(families, |f| { name: Sports.plain_name(f.family), ctl: f.ctl, atl: f.atl })
+		left = earlier.known and (Fmt.tenths_of(earlier.ctl) != 0 or Fmt.tenths_of(earlier.atl) != 0)
+		if (left) List.append(named, { name: earlier_sports, ctl: earlier.ctl, atl: earlier.atl }) else named
+	}
+
+	# A split is written only with two parts or more: a single part is the
+	# total itself, so an athlete of one sport sees no split.
+	split_shown : List({ name : Str, ctl : F64, atl : F64 }) -> Bool
+	split_shown = |parts| List.len(parts) >= 2
+
+	# The parts as one line, each beside its fitness, or its fatigue, read to
+	# the tenth. Every number carries the part it belongs to.
+	fitness_split : List({ name : Str, ctl : F64, atl : F64 }) -> Str
+	fitness_split = |parts| Str.join_with(List.map(parts, |p| "${p.name} ${reading(p.ctl)}"), ", ")
+
+	fatigue_split : List({ name : Str, ctl : F64, atl : F64 }) -> Str
+	fatigue_split = |parts| Str.join_with(List.map(parts, |p| "${p.name} ${reading(p.atl)}"), ", ")
+
+	# The parts as one line with both readings beside each, fitness then
+	# fatigue, for a surface with room for one line: "cycling 34.0 / 40.1".
+	pair_split : List({ name : Str, ctl : F64, atl : F64 }) -> Str
+	pair_split = |parts| Str.join_with(List.map(parts, |p| "${p.name} ${reading(p.ctl)} / ${reading(p.atl)}"), ", ")
+
+	expect {
+		parts = split_parts([{ family: "Ride", ctl: 38.04, atl: 41.26 }, { family: "Run", ctl: 6.0, atl: 2.94 }, { family: "Rowing", ctl: 8.96, atl: 0.0 }], { known: Bool.False, ctl: 0.0, atl: 0.0 })
+		fitness_split(parts) == "cycling 38.0, running 6.0, rowing 9.0"
+			and fatigue_split(parts) == "cycling 41.3, running 2.9, rowing 0.0"
+			and pair_split(parts) == "cycling 38.0 / 41.3, running 6.0 / 2.9, rowing 9.0 / 0.0"
+			and split_shown(parts)
+	}
+	expect {
+		# the remainder closes the line while either reading is above zero at
+		# the tenth, and is left out when both read 0.0 or it is not known
+		fams = [{ family: "WeightTraining", ctl: 13.29, atl: 9.04 }, { family: "Yoga", ctl: 0.04, atl: 0.0 }]
+		fitness_split(split_parts(fams, { known: Bool.True, ctl: 0.06, atl: 0.01 })) == "strength 13.3, yoga 0.0, earlier sports 0.1"
+			and fatigue_split(split_parts(fams, { known: Bool.True, ctl: 0.04, atl: 0.05 })) == "strength 9.0, yoga 0.0, earlier sports 0.1"
+			and List.len(split_parts(fams, { known: Bool.True, ctl: 0.04, atl: 0.0 })) == 2
+			and List.len(split_parts(fams, { known: Bool.False, ctl: 3.0, atl: 1.0 })) == 2
+			and fitness_split([]) == ""
+	}
+	expect {
+		# one family alone is no split; one family beside a remainder that
+		# reads is one
+		ride = [{ family: "Ride", ctl: 19.2, atl: 22.1 }]
+		!(split_shown(split_parts(ride, { known: Bool.False, ctl: 0.0, atl: 0.0 })))
+			and !(split_shown(split_parts(ride, { known: Bool.True, ctl: 0.01, atl: 0.0 })))
+			and split_shown(split_parts(ride, { known: Bool.True, ctl: 4.2, atl: 0.3 }))
+			and !(split_shown(split_parts([], { known: Bool.True, ctl: 4.2, atl: 0.3 })))
+	}
 
 	# A change in fitness, fatigue or form as a person reads it: the
 	# difference of the two values as they print to the tenth, the value now

@@ -433,10 +433,18 @@ Fitness :: [].{
 	# families' CTLs sum to the combined CTL and their ATLs to the combined
 	# ATL.
 	#
-	# Only families with load inside [lo, hi] are reported; a family last
-	# trained before the window is absent from it. Families appear in the
-	# order their first load arrives in `loads`.
+	# Families with load inside [lo, hi] are reported one by one, in the
+	# order their first load arrives in `loads`. The families last trained
+	# before the window are walked the same way and reported as one
+	# remainder (Earlier), so on any day the families listed and the
+	# remainder sum to the combined series. Form is never split (core
+	# Load.split_parts says why).
 	FamilyDay : { family : Str, tss : F64, ctl : F64, atl : F64 }
+
+	# The families with no load inside a window, summed on one day: their
+	# fitness and fatigue, `known` false and both zero while none of them has
+	# started by that day (ADR 0009).
+	Earlier : { known : Bool, ctl : F64, atl : F64 }
 
 	# The history's first day, where its walk starts; the first day of its
 	# opening (opening_offset); the seed, zero unless the series starts
@@ -454,19 +462,24 @@ Fitness :: [].{
 			0.0
 		}
 
-	family_fitness : Opening, List({ day : I64, family : Str, tss : F64 }), I64, I64 -> List({ day : I64, families : List(FamilyDay) })
+	family_fitness : Opening, List({ day : I64, family : Str, tss : F64 }), I64, I64 -> List({ day : I64, families : List(FamilyDay), earlier : Earlier })
 	family_fitness = |opening, loads, lo, hi| {
 		scored = List.keep_if(loads, |l| l.tss > 0.0)
 		names = List.fold(scored, [], |acc, l| if (List.contains(acc, l.family)) acc else List.append(acc, l.family))
 		active = List.keep_if(names, |n| List.any(scored, |l| l.family == n and l.day >= lo and l.day <= hi))
-		series = List.map(active, |n| family_walk(opening, List.keep_if(scored, |l| l.family == n), n, lo, hi))
+		walk = |n| family_walk(opening, List.keep_if(scored, |l| l.family == n), n, lo, hi)
+		series = List.map(active, walk)
+		rest = List.map(List.drop_if(names, |n| List.contains(active, n)), walk)
 		span = if (hi >= lo) (hi - lo + 1).to_u64_wrap() else 0
 		Iter.fold(
 			(0.U64..<span).iter(),
 			[],
 			|acc, i| {
 				d = lo + (i).to_i64_wrap()
-				List.append(acc, { day: d, families: List.keep_oks(series, |s| Dict.get(s, d)) })
+				left = List.keep_oks(rest, |s| Dict.get(s, d))
+				earlier : Earlier
+				earlier = { known: !(List.is_empty(left)), ctl: List.fold(left, 0.0, |t, f| t + f.ctl), atl: List.fold(left, 0.0, |t, f| t + f.atl) }
+				List.append(acc, { day: d, families: List.keep_oks(series, |s| Dict.get(s, d)), earlier })
 			},
 		)
 	}
@@ -490,21 +503,24 @@ Fitness :: [].{
 		).out
 	}
 
-	# Each family's fitness on day `hi`, for every family with load in
-	# [lo, hi] (family_fitness), beside the last day in that span it carried
-	# load: the fittest family first, and families of equal fitness in the
-	# order family_fitness lists them. Fatigue stays whole-body, so no
-	# family's fatigue is reported here.
-	family_standing : Opening, List({ day : I64, family : Str, tss : F64 }), I64, I64 -> List({ family : Str, ctl : F64, last_day : I64 })
+	# Each family's fitness and fatigue on day `hi`, for every family with
+	# load in [lo, hi] (family_fitness), beside the last day in that span it
+	# carried load: the fittest family first, and families of equal fitness
+	# in the order family_fitness lists them. Beside them, the remainder on
+	# `hi`: the families last trained before `lo`, so the families and the
+	# remainder sum to the combined fitness and fatigue on that day.
+	family_standing : Opening, List({ day : I64, family : Str, tss : F64 }), I64, I64 -> { families : List({ family : Str, ctl : F64, atl : F64, last_day : I64 }), earlier : Earlier }
 	family_standing = |opening, loads, lo, hi| {
+		none : Earlier
+		none = { known: Bool.False, ctl: 0.0, atl: 0.0 }
 		on_hi = match List.last(family_fitness(opening, loads, lo, hi)) {
-			Ok(d) => d.families
-			Err(_) => []
+			Ok(d) => d
+			Err(_) => { day: hi, families: [], earlier: none }
 		}
 		last_of = |fam| List.fold(loads, lo, |m, l| if (l.family == fam and l.tss > 0.0 and l.day <= hi) m.max(l.day) else m)
-		ranked = List.map_with_index(on_hi, |f, i| { family: f.family, ctl: f.ctl, last_day: last_of(f.family), i })
+		ranked = List.map_with_index(on_hi.families, |f, i| { family: f.family, ctl: f.ctl, atl: f.atl, last_day: last_of(f.family), i })
 		sorted = List.sort_with(ranked, |a, b| if (a.ctl > b.ctl) Before else if (a.ctl < b.ctl) After else if (a.i < b.i) Before else if (a.i > b.i) After else Same)
-		List.map(sorted, |r| { family: r.family, ctl: r.ctl, last_day: r.last_day })
+		{ families: List.map(sorted, |r| { family: r.family, ctl: r.ctl, atl: r.atl, last_day: r.last_day }), earlier: on_hi.earlier }
 	}
 }
 
@@ -978,9 +994,10 @@ expect Fitness.week_in_progress(20404, 20404, 20410) and !(Fitness.week_in_progr
 
 # Rides from day 0, runs from day 7, one swim on day 1 only, and a strength
 # family with no scored load. Over the window days 5..12 the swim (no load in
-# the window) and the strength family (none at all) are absent; the run is
-# absent before its first load and present after it; and on every day the
-# families' CTL and ATL sum to the combined recurrence over the same loads.
+# the window) is the remainder and the strength family (none at all) is
+# nowhere; the run is absent before its first load and present after it;
+# and on every day the families' CTL and ATL and the remainder's sum to the
+# combined recurrence over the same loads.
 expect {
 	loads = [
 		{ day: 0, family: "Ride", tss: 100.0 },
@@ -992,54 +1009,68 @@ expect {
 		{ day: 10, family: "Run", tss: 30.0 },
 	]
 	days = Fitness.family_fitness(unseeded, loads, 5, 12)
-	combined = Iter.fold(
-		(0.U64..<13).iter(),
-		[],
-		|acc, i| {
-			d = (i).to_i64_wrap()
-			tss = List.fold(loads, 0.0, |t, l| if (l.day == d) t + l.tss else t)
-			prev = List.last(acc).ok_or({ ctl: 0.0, atl: 0.0, tsb: 0.0 })
-			List.append(acc, Fitness.load_step({ ctl_prev: prev.ctl, atl_prev: prev.atl, tss }))
-		},
-	)
-	sums_match = List.all(
-		days,
-		|d|
-			if d.day < 7 {
-				Bool.True
-			} else {
-				c = List.get(combined, (d.day).to_u64_wrap()).ok_or({ ctl: -1.0, atl: -1.0, tsb: 0.0 })
-				fam_ctl = List.fold(d.families, 0.0, |t, f| t + f.ctl)
-				fam_atl = List.fold(d.families, 0.0, |t, f| t + f.atl)
-				# the swim decays outside the window but still sits in the combined series
-				swim = List.get(Fitness.family_fitness(unseeded, loads, 0, 12), (d.day).to_u64_wrap()).ok_or({ day: 0, families: [] })
-				swim_ctl = List.fold(List.keep_if(swim.families, |f| f.family == "Swim"), 0.0, |t, f| t + f.ctl)
-				swim_atl = List.fold(List.keep_if(swim.families, |f| f.family == "Swim"), 0.0, |t, f| t + f.atl)
-				(fam_ctl + swim_ctl - c.ctl).abs() < 0.0001 and (fam_atl + swim_atl - c.atl).abs() < 0.0001
-			},
-	)
+	combined = combined_walk(loads, 0, 13)
+	sums_match = List.all(days, |d| sums_to(d, List.get(combined, (d.day).to_u64_wrap()).ok_or({ ctl: -1.0, atl: -1.0, tsb: 0.0 })))
+	swim = Fitness.family_walk(unseeded, [{ day: 1, family: "Swim", tss: 40.0 }], "Swim", 5, 12)
+	swim_is_rest = List.all(days, |d| d.earlier.known and Dict.get(swim, d.day) == Ok({ family: "Swim", tss: 0.0, ctl: d.earlier.ctl, atl: d.earlier.atl }))
 	names = |d| List.map(d.families, |f| f.family)
-	first = List.first(days).ok_or({ day: 0, families: [] })
-	day10 = List.get(days, 5).ok_or({ day: 0, families: [] })
+	first = List.first(days).ok_or(no_day)
+	day10 = List.get(days, 5).ok_or(no_day)
 	List.len(days) == 8
 		and first.day == 5
 		and names(first) == ["Ride"]
 		and names(day10) == ["Ride", "Run"]
 		and List.all(day10.families, |f| if (f.family == "Run") (f.tss - 30.0).abs() < 0.001 else (f.tss - 80.0).abs() < 0.001)
 		and sums_match
+		and swim_is_rest
 }
 
-# a window holding no load at all reports no family on any day, not zeros
+# a window holding no load at all reports no family on any day, not zeros,
+# and the family trained before it is the remainder
 expect {
 	days = Fitness.family_fitness(unseeded, [{ day: 0, family: "Ride", tss: 100.0 }], 30, 31)
-	List.len(days) == 2 and List.all(days, |d| List.is_empty(d.families))
+	List.len(days) == 2 and List.all(days, |d| List.is_empty(d.families) and d.earlier.known and d.earlier.ctl > 0.0 and d.earlier.atl > 0.0)
 }
 
-# The standing on a span's last day is that day's family fitness, fittest
-# first, each family beside the last day it carried load: over days 5..12 a
-# ride base of 240 sits above a run of 80 begun on day 7, the swim last
-# trained on day 1 and the strength family with no scored load are absent,
-# and the two fitnesses are the ones family_fitness walks for day 12.
+# At every window length, from one day to the whole history, the families
+# listed and the remainder sum to the combined series on every day of the
+# window, and the remainder is known exactly when a family that had started
+# by that day is left out of the list, holding zero when it is not.
+expect {
+	loads = [
+		{ day: 0, family: "Ride", tss: 100.0 },
+		{ day: 1, family: "Swim", tss: 40.0 },
+		{ day: 3, family: "Ride", tss: 60.0 },
+		{ day: 7, family: "Run", tss: 50.0 },
+		{ day: 9, family: "Rowing", tss: 25.0 },
+		{ day: 10, family: "Ride", tss: 80.0 },
+		{ day: 10, family: "Run", tss: 30.0 },
+	]
+	combined = combined_walk(loads, 0, 16)
+	List.all(
+		List.map_with_index(List.repeat(0, 16), |_, i| (i).to_i64_wrap()),
+		|lo| {
+			days = Fitness.family_fitness(unseeded, loads, lo, 15)
+			List.all(
+				days,
+				|d| {
+					listed = List.map(d.families, |f| f.family)
+					left_out = List.any(loads, |l| l.day <= d.day and !(List.contains(listed, l.family)))
+					sums_to(d, List.get(combined, (d.day).to_u64_wrap()).ok_or({ ctl: -1.0, atl: -1.0, tsb: 0.0 }))
+						and d.earlier.known == left_out
+						and (left_out or (d.earlier.ctl == 0.0 and d.earlier.atl == 0.0))
+				},
+			)
+		},
+	)
+}
+
+# The standing on a span's last day is that day's family fitness and
+# fatigue, fittest first, each family beside the last day it carried load:
+# over days 5..12 a ride base of 240 sits above a run of 80 begun on day 7,
+# the swim last trained on day 1 is the remainder, the strength family with
+# no scored load is nowhere, and the values are the ones family_fitness
+# walks for day 12.
 expect {
 	loads = [
 		{ day: 0, family: "Ride", tss: 100.0 },
@@ -1051,26 +1082,58 @@ expect {
 		{ day: 10, family: "Run", tss: 30.0 },
 	]
 	s = Fitness.family_standing(unseeded, loads, 5, 12)
-	day12 = (List.last(Fitness.family_fitness(unseeded, loads, 5, 12)).ok_or({ day: 0, families: [] })).families
-	walked = |fam| List.fold(day12, -1.0, |v, f| if (f.family == fam) f.ctl else v)
-	List.map(s, |r| r.family) == ["Ride", "Run"]
-		and List.map(s, |r| r.last_day) == [9, 10]
-		and List.all(s, |r| (r.ctl - walked(r.family)).abs() < 0.000001)
-		and List.all(s, |r| r.ctl > 0.0)
+	day12 = List.last(Fitness.family_fitness(unseeded, loads, 5, 12)).ok_or(no_day)
+	walked = |fam| List.fold(day12.families, { ctl: -1.0, atl: -1.0 }, |v, f| if (f.family == fam) { ctl: f.ctl, atl: f.atl } else v)
+	List.map(s.families, |r| r.family) == ["Ride", "Run"]
+		and List.map(s.families, |r| r.last_day) == [9, 10]
+		and List.all(s.families, |r| (r.ctl - (walked(r.family)).ctl).abs() < 0.000001 and (r.atl - (walked(r.family)).atl).abs() < 0.000001)
+		and List.all(s.families, |r| r.ctl > 0.0 and r.atl > 0.0)
+		and s.earlier == day12.earlier
+		and s.earlier.known
 }
 
 # the order is fitness, not the order the families arrive in, and families
-# of equal fitness keep their arrival order
+# of equal fitness keep their arrival order; a span with no load lists no
+# family and leaves every family in the remainder
 expect {
 	s = Fitness.family_standing(unseeded, [{ day: 0, family: "Ride", tss: 20.0 }, { day: 0, family: "Run", tss: 90.0 }, { day: 1, family: "Rowing", tss: 20.0 }, { day: 1, family: "Swim", tss: 20.0 }], 0, 3)
-	List.map(s, |r| r.family) == ["Run", "Rowing", "Swim", "Ride"]
-		and List.map(Fitness.family_standing(unseeded, [{ day: 0, family: "Swim", tss: 20.0 }, { day: 0, family: "Rowing", tss: 20.0 }], 0, 3), |r| r.family) == ["Swim", "Rowing"]
-		and List.is_empty(Fitness.family_standing(unseeded, [{ day: 0, family: "Ride", tss: 100.0 }], 30, 31))
+	gone = Fitness.family_standing(unseeded, [{ day: 0, family: "Ride", tss: 100.0 }], 30, 31)
+	List.map(s.families, |r| r.family) == ["Run", "Rowing", "Swim", "Ride"]
+		and !(s.earlier.known)
+		and List.map((Fitness.family_standing(unseeded, [{ day: 0, family: "Swim", tss: 20.0 }, { day: 0, family: "Rowing", tss: 20.0 }], 0, 3)).families, |r| r.family) == ["Swim", "Rowing"]
+		and List.is_empty(gone.families)
+		and gone.earlier.known
 }
 
 # the family expects above walk a series that starts from zero
 unseeded : Fitness.Opening
 unseeded = { first_day: 0, opening_day: 0, seed: 0.0, opening_load: 0.0 }
+
+# a day with no family and nothing left out, for a lookup that misses
+no_day : { day : I64, families : List(Fitness.FamilyDay), earlier : Fitness.Earlier }
+no_day = { day: 0, families: [], earlier: { known: Bool.False, ctl: 0.0, atl: 0.0 } }
+
+# the combined recurrence over every family's load, from zero on day `from`,
+# one entry a day for `n` days
+combined_walk : List({ day : I64, family : Str, tss : F64 }), I64, U64 -> List({ ctl : F64, atl : F64, tsb : F64 })
+combined_walk = |loads, from, n|
+	Iter.fold(
+		(0.U64..<n).iter(),
+		[],
+		|acc, i| {
+			d = from + (i).to_i64_wrap()
+			tss = List.fold(loads, 0.0, |t, l| if (l.day == d) t + l.tss else t)
+			prev = List.last(acc).ok_or({ ctl: 0.0, atl: 0.0, tsb: 0.0 })
+			List.append(acc, Fitness.load_step({ ctl_prev: prev.ctl, atl_prev: prev.atl, tss }))
+		},
+	)
+
+# whether a day's families and remainder sum to the combined day, fitness
+# and fatigue, within 1e-6
+sums_to : { day : I64, families : List(Fitness.FamilyDay), earlier : Fitness.Earlier }, { ctl : F64, atl : F64, tsb : F64 } -> Bool
+sums_to = |d, c|
+	(List.fold(d.families, d.earlier.ctl, |t, f| t + f.ctl) - c.ctl).abs() < 0.000001
+		and (List.fold(d.families, d.earlier.atl, |t, f| t + f.atl) - c.atl).abs() < 0.000001
 
 # ── where fitness and fatigue start ─────────────────────────────────
 
@@ -1172,7 +1235,7 @@ expect {
 			(List.fold(d.families, 0.0, |t, f| t + f.ctl) - c.ctl).abs() < 0.0001 and (List.fold(d.families, 0.0, |t, f| t + f.atl) - c.atl).abs() < 0.0001
 		},
 	)
-	first = List.first(days).ok_or({ day: 0, families: [] })
+	first = List.first(days).ok_or(no_day)
 	run_day0 = List.fold(first.families, -1.0, |v, f| if (f.family == "Run") f.ctl else v)
 	swim_before = List.any(List.keep_if(days, |d| d.day < 140), |d| List.any(d.families, |f| f.family == "Swim"))
 	sums

@@ -685,9 +685,9 @@ Board :: [].{
 	}
 
 	# The families the board names: each one with load on a measured day the
-	# range draws, fittest first, every fitness the family's own on the
-	# series' last day (Db.load_family_today!), the day the fitness tile
-	# reads. A board with no plot names none.
+	# range draws, fittest first, every value the family's own on the
+	# series' last day (Db.load_family_today!), the day the fitness and
+	# fatigue tiles read. A board with no plot names none.
 	range_fams : Ui.Model -> List(Db.FamFit)
 	range_fams = |model| {
 		plotted_days = List.take_last(model.days, U64.min(model.range, List.len(model.data)))
@@ -697,28 +697,47 @@ Board :: [].{
 		}
 	}
 
-	# the families' line: the first `n` of them by their plain names, each
-	# beside its fitness (core Load.family_line), closed by "..." when some
-	# are left out
-	fam_text : List(Db.FamFit), U64 -> Str
-	fam_text = |fams, n| {
-		shown = Load.family_line(List.map(List.take_first(fams, n), |f| { family: f.fam, ctl: f.fit }))
-		if (n < List.len(fams)) "fitness by sport: ${shown}, ..." else "fitness by sport: ${shown}"
+	# The board's split by sport (core Load.split_parts): the families the
+	# range names, then every other family as the earlier sports, so the
+	# parts sum to the fitness and fatigue the tiles read. A board with no
+	# plot has no split. Form has none either.
+	range_parts : Ui.Model -> List({ name : Str, ctl : F64, atl : F64 })
+	range_parts = |model| {
+		named = range_fams(model)
+		left = List.drop_if(model.board.fam_fit, |f| List.any(named, |n| n.fam == f.fam))
+		rest = { known: !(List.is_empty(left)), ctl: List.fold(left, 0.0, |t, f| t + f.fit), atl: List.fold(left, 0.0, |t, f| t + f.fat) }
+		if (plotted(model)) Load.split_parts(List.map(named, |f| { family: f.fam, ctl: f.fit, atl: f.fat }), rest) else []
 	}
 
-	# the families' line as the legend's row writes it: every family when
-	# the line fits the row's room past the legend, else as many whole
-	# families as fit before "...", so a fitness is never written without
-	# its sport; one family at least
+	# the split's line: the first `n` parts, each beside its fitness and its
+	# fatigue (core Load.pair_split), closed by "..." when some are left out
+	fam_text : List({ name : Str, ctl : F64, atl : F64 }), U64 -> Str
+	fam_text = |parts, n| {
+		shown = Load.pair_split(List.take_first(parts, n))
+		if (n < List.len(parts)) "${fam_head}${shown}, ..." else "${fam_head}${shown}"
+	}
+
+	fam_head : Str
+	fam_head = "fitness / fatigue by sport: "
+
+	# the split's line as the legend's row writes it: every part when the
+	# line fits the row's room past the legend, else as many whole parts as
+	# fit before "...", so a number is never written without its sport; one
+	# part at least. A split of fewer than two parts writes nothing (core
+	# Load.split_shown), so an athlete of one sport sees no split.
 	fam_line : Ui.Model, Scene.Measure -> Str
 	fam_line = |model, measure| {
-		fams = range_fams(model)
+		parts = range_parts(model)
 		room = fam_room(model, measure)
-		total = List.len(fams)
+		total = List.len(parts)
 		counts = List.map_with_index(List.repeat({}, total), |_u, i| total - i)
-		match List.first(List.keep_if(counts, |n| measure(fam_text(fams, n), fam_size, Prose) <= room)) {
-			Ok(n) => fam_text(fams, n)
-			Err(_) => fam_text(fams, 1)
+		if !(Load.split_shown(parts)) {
+			""
+		} else {
+			match List.first(List.keep_if(counts, |n| measure(fam_text(parts, n), fam_size, Prose) <= room)) {
+				Ok(n) => fam_text(parts, n)
+				Err(_) => fam_text(parts, 1)
+			}
 		}
 	}
 
@@ -726,9 +745,9 @@ Board :: [].{
 	fam_size = 11.0
 
 	# The families' line shares the legend's row inside the chart card: it
-	# names how much of the fitness line each sport built, so it reads
-	# beside the legend's entries, from fam_gap past the last of them to the
-	# card's right edge (card_right), right-aligned there.
+	# names how much of the fitness and fatigue lines each sport holds, so
+	# it reads beside the legend's entries, from fam_gap past the last of
+	# them to the card's right edge (card_right), right-aligned there.
 	fam_box : Ui.Model, Scene.Measure -> Labels.Rect
 	fam_box = |model, measure| {
 		inner = Marks.room(chart_card(model))
@@ -1222,12 +1241,13 @@ Board :: [].{
 				fits = if (!(Theme.narrow(model.win.w)) or measure(ft, 11.0, Prose) <= filled_room) ft else cut_words(measure, Str.split_on(ft, " "), 11.0, filled_room)
 				[Scene.kept(measure, Scene.prose(fits, 11.0, ink_faint), [{ x: card_right(model.win.w), y: key_row_y(model, g, Filled), align: Right }, { x: g.left + 6.0, y: key_row_y(model, g, Filled), align: Left }], prio_check, kb)]
 			}
-		# each family's own fitness on the legend's row (fam_box): the overall
-		# fitness sums every sport, so this line says how much of it each
-		# sport built. A row too short for even one family, as on a Narrow
-		# view, drops the line; the career tab names every family's fitness.
+		# each family's own fitness and fatigue on the legend's row (fam_box):
+		# the overall values sum every sport, so this line says how much of
+		# each every sport holds. A split of one part, or a row too short for
+		# even one, as on a Narrow view, drops the line; the career tab names
+		# every family's fitness.
 		sports =
-			if List.is_empty(range_fams(model)) or measure(fam_text(range_fams(model), 1), fam_size, Prose) > fam_room(model, measure) {
+			if !(Load.split_shown(range_parts(model))) or measure(fam_text(range_parts(model), 1), fam_size, Prose) > fam_room(model, measure) {
 				[]
 			} else {
 				fb = fam_box(model, measure)

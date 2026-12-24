@@ -91,16 +91,20 @@ drawn week, and to the oldest day on the log's page, whose caption carries the l
 career page draws every month from the first, so its fitness chart labels a seeded start for as long as the history has
 one ("fitness starts on 2026-10-20, seeded from the history's first four weeks"), on a page whose fitness line holds the
 history's first month. A start from zero writes nothing. The legend's row, right of the legend inside the chart card,
-names each sport family with load on a measured day the range draws beside its own fitness, fittest first ("fitness by
-sport: cycling 34.0, strength 13.3, rowing 8.0"): the same 42-day load average as the fitness tile, walked over that
-family's load alone, on the series' last day, the value `stride summary` reports in `family_fitness`. The tile sums
-every sport, so the line keeps a large riding base from hiding a small running one. Fatigue and form stay whole-body and
-have no split. A window too narrow for the whole line writes as many whole families as fit beside the legend and ends it
-with "...", so a number is never written without its sport. The pointer and the arrow cursor read projected days too: →
-walks on past the last measured day into them, one day a press, and past the last drawn one turns the cursor off; the
-table, which shows measured days only, holds the latest of them instead. The day card opens below the band the key and
-the check line take, and over a projected day it says "projected", names its load by its source ("Planned load",
-"Estimated load", "Recent daily avg", "rest" or "no estimate"), and carries no line of what was done.
+names each sport family with load on a measured day the range draws beside its own fitness and fatigue, fittest first,
+and then every other family as the earlier sports ("fitness / fatigue by sport: cycling 34.0 / 40.1, strength 13.3 /
+9.0, rowing 8.0 / 3.6, earlier sports 0.1 / 0.0"): the same 42-day and 7-day load averages as the fitness and fatigue
+tiles, walked over each family's load alone, on the series' last day, the values `stride summary` reports in
+`family_fitness`, read from `monthly_family_fitness`. The parts sum to the tiles, so the line keeps a large riding base
+from hiding a small running one and says how much of the fatigue each sport holds. The earlier sports are written while
+either of their readings is above 0.0, and a split of one part, as for an athlete of one sport, writes no line. Form has
+no split: a family's fitness less its fatigue is only its share of the form tile (ADR 0030). A window too narrow for the
+whole line writes as many whole parts as fit beside the legend and ends it with "...", so a number is never written
+without its sport. The pointer and the arrow cursor read projected days too: → walks on past the last measured day into
+them, one day a press, and past the last drawn one turns the cursor off; the table, which shows measured days only,
+holds the latest of them instead. The day card opens below the band the key and the check line take, and over a
+projected day it says "projected", names its load by its source ("Planned load", "Estimated load", "Recent daily avg",
+"rest" or "no estimate"), and carries no line of what was done.
 
 The subtitle always carries the as-of day, and the TSB zero rule is captioned "fresh above" just over the rule: at its
 right end, else its left, else the first spot along it clear of every load bar, preferring one no line crosses; when

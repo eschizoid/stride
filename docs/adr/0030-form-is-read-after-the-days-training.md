@@ -104,3 +104,25 @@ the version stays at 3. The schemas of `summary` and `analyze` list the new id a
 switches on the ids meets one value it has not seen.
 
 Read-time labels only: `metrics_rev`, `schema_version` and every stored number stay as they were.
+
+## Update, 2026-12-23: fatigue is split by sport, and form is not
+
+Fitness and fatigue are each shown per sport family beside the totals: `summary`, `load`, and the form board's legend
+row. Each family is the same recurrence walked over that family's load alone. The recurrence is linear in load and in
+its start, so the families sum to the totals on every day. A surface lists the families with load in the span it covers
+(90 days for `summary`, the window for `load`, the range drawn on the board) and sums the rest into one remainder,
+"earlier sports" (`earlier_sports` in the payloads), so the parts it shows still sum to the totals. A split of one part
+is the total itself and is not written, so an athlete of one sport sees none. The window reads each family's fatigue
+from `monthly_family_fitness`, which gains a `fatigue` column (`schema_version` 83).
+
+Form is not split, on any screen, view or payload. A family's fitness less its fatigue is a number, but not a reading of
+anything: it is only that family's share of the total form, and the shares of the sports the athlete did not train today
+rise while the share of the sport trained today falls. On a real history the total read +16.8, fresh, while running's
+share alone read −11.3, which the bands above would call a training block's fatigue. That number does not say the
+athlete is tired for running: fatigue is of the whole body, so readiness for a run depends on the load of every sport,
+not on the runs alone. The bands were published for the total (Friel, Simmons), and no published method reads them per
+sport. So the total stays the one reading of form, and the coaching skill tells the coach never to derive a sport's form
+from its row.
+
+The totals, `metrics_rev` and every stored number stay as they were. The new payload fields are additive, so
+`json_schema_version` stays at 3.

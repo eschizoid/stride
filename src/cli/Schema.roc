@@ -856,19 +856,22 @@ Schema :: [].{
 		\\WHERE c.covered * 3 >= c.total
 		\\GROUP BY fm.fam, fm.month
 
-	# A family's fitness at the close of each month: the engine's CTL step
-	# (core.Load, the same factor daily_load is walked with) run over that
-	# family's sessions alone, whatever scored them. A family's walk starts
-	# from zero on its first session day, or, when daily_load starts seeded
-	# (load_start), on the history's first day from the family's share of
-	# the seed: the seed times the family's part of the opening's load, the
-	# opening beginning on load_start's opening_day, as Fitness.family_seed
-	# takes it. It steps every calendar day through the series' today
-	# (series_clock), a day without a session stepping with zero load,
-	# exactly as rebuild_daily_load! walks every session. A month's value is
-	# its last day's, and the open month's is today's. The recurrence is
-	# linear in load and in its start, and the shares sum to the seed, so
-	# the families' values on one day sum to daily_load's ctl on that day.
+	# A family's fitness and fatigue at the close of each month: the
+	# engine's CTL and ATL steps (core.Load, the same factors daily_load is
+	# walked with) run over that family's sessions alone, whatever scored
+	# them. A family's walk starts from zero on its first session day, or,
+	# when daily_load starts seeded (load_start), on the history's first day
+	# from the family's share of the seed for both: the seed times the
+	# family's part of the opening's load, the opening beginning on
+	# load_start's opening_day, as Fitness.family_seed takes it. It steps
+	# every calendar day through the series' today (series_clock), a day
+	# without a session stepping with zero load, exactly as
+	# rebuild_daily_load! walks every session. A month's values are its last
+	# day's, and the open month's are today's. The recurrence is linear in
+	# load and in its start, and the shares sum to the seed, so the families'
+	# values on one day sum to daily_load's ctl and atl on that day. Form is
+	# not here: a family's form is no reading of its own (core
+	# Load.split_parts).
 	monthly_family_fitness_drop =
 		\\DROP VIEW IF EXISTS monthly_family_fitness
 	monthly_family_fitness =
@@ -883,18 +886,18 @@ Schema :: [].{
 		\\  FROM fd f JOIN load_start s ON s.start = 'seeded'
 		\\  WHERE f.day >= s.opening_day AND f.day < date(s.opening_day, '+${Load.opening_days.to_str()} days')
 		\\  GROUP BY f.fam HAVING SUM(f.tss) > 0),
-		\\walk(fam, day, ctl) AS (
-		\\  SELECT f.fam, f.day, f.tss * ${Load.ctl_alpha.to_str()} FROM fd f
+		\\walk(fam, day, ctl, atl) AS (
+		\\  SELECT f.fam, f.day, f.tss * ${Load.ctl_alpha.to_str()}, f.tss * ${Load.atl_alpha.to_str()} FROM fd f
 		\\  WHERE f.day = (SELECT MIN(x.day) FROM fd x WHERE x.fam = f.fam)
 		\\    AND f.fam NOT IN (SELECT fam FROM fs)
 		\\  UNION ALL
-		\\  SELECT s.fam, s.day, s.seed + (COALESCE(n.tss, 0) - s.seed) * ${Load.ctl_alpha.to_str()}
+		\\  SELECT s.fam, s.day, s.seed + (COALESCE(n.tss, 0) - s.seed) * ${Load.ctl_alpha.to_str()}, s.seed + (COALESCE(n.tss, 0) - s.seed) * ${Load.atl_alpha.to_str()}
 		\\  FROM fs s LEFT JOIN fd n ON n.fam = s.fam AND n.day = s.day
 		\\  UNION ALL
-		\\  SELECT w.fam, date(w.day, '+1 day'), w.ctl + (COALESCE(n.tss, 0) - w.ctl) * ${Load.ctl_alpha.to_str()}
+		\\  SELECT w.fam, date(w.day, '+1 day'), w.ctl + (COALESCE(n.tss, 0) - w.ctl) * ${Load.ctl_alpha.to_str()}, w.atl + (COALESCE(n.tss, 0) - w.atl) * ${Load.atl_alpha.to_str()}
 		\\  FROM walk w LEFT JOIN fd n ON n.fam = w.fam AND n.day = date(w.day, '+1 day')
 		\\  WHERE w.day < (SELECT today FROM series_clock))
-		\\SELECT fam, substr(day, 1, 7) AS month, ctl AS fitness FROM walk
+		\\SELECT fam, substr(day, 1, 7) AS month, ctl AS fitness, atl AS fatigue FROM walk
 		\\WHERE substr(date(day, '+1 day'), 1, 7) <> substr(day, 1, 7) OR day = (SELECT today FROM series_clock)
 
 	# the FTP the engine scored each month's LAST power-scored Ride-family

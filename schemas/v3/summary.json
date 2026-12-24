@@ -6,6 +6,7 @@
     "as_of",
     "fitness_ctl",
     "family_fitness",
+    "earlier_sports",
     "fatigue_atl",
     "form_tsb",
     "form_state",
@@ -46,11 +47,13 @@
     },
     "family_fitness": {
       "type": "array",
+      "description": "Fitness and fatigue per sport family on as_of, fittest first: the combined recurrence walked over one family's own load alone, for every family with load in the last 90 days. With earlier_sports they sum to fitness_ctl and fatigue_atl. No family carries a form: a family's fitness less its fatigue is only its share of form_tsb, not a readiness for the sport (ADR 0030).",
       "items": {
         "type": "object",
         "required": [
           "family",
           "ctl",
+          "atl",
           "last_date"
         ],
         "additionalKeys": false,
@@ -61,9 +64,35 @@
           "ctl": {
             "type": "number"
           },
+          "atl": {
+            "type": "number",
+            "description": "The family's fatigue: the 7-day average of its own load, walked as fatigue_atl is."
+          },
           "last_date": {
             "type": "string"
           }
+        }
+      }
+    },
+    "earlier_sports": {
+      "type": "object",
+      "description": "Every family with no load in the last 90 days, summed: its fitness and fatigue on as_of, so family_fitness and earlier_sports sum to fitness_ctl and fatigue_atl. Carries no form.",
+      "additionalKeys": false,
+      "required": [
+        "known",
+        "ctl",
+        "atl"
+      ],
+      "properties": {
+        "known": {
+          "type": "boolean",
+          "description": "false, with ctl and atl 0, when no family is left out of family_fitness."
+        },
+        "ctl": {
+          "type": "number"
+        },
+        "atl": {
+          "type": "number"
         }
       }
     },
