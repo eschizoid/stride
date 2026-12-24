@@ -1,0 +1,12 @@
+{
+  "name": "ramp-high",
+  "about": [
+    "A year of rides with power and heart rate at a fitness over 45: twelve weeks off, a return, a spike week and a four-week build.",
+    "Six rides a week (all but Monday) of 90 minutes, against 300 W; second rides of 120 minutes in the spike and of 100 to 150 in the build."
+  ],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "ramp", "weekdays": [0, 2, 3, 4, 5, 6], "secs": 5400, "p": 300, "spike": 7200, "build": [6000, 7000, 8000, 9000] },
+    { "do": "streams", "where": "sport = 'Ride'", "kinds": ["watts", "hr", "moving", "cadence"] }
+  ]
+}

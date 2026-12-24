@@ -1,0 +1,27 @@
+{
+  "name": "phone-runner",
+  "about": [
+    "Runs paced by the phone's GPS: distance, no heart rate, sampled unevenly in coarse steps, with stops, some runs holding a threshold block and some five repeats, and a spell of easy runs alone longer than a threshold window; treadmill runs with no heart rate, a trail run and a virtual run every three weeks; and walks, hikes and ski days the phone records too, with distance, some with a chest strap's heart rate and the rest with none."
+  ],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "series", "id0": 1000, "sport": "Run", "n": 180, "from": 1, "step": 3, "v": "3.6 - i * 0.002", "mode": "mixed", "note": "a run every three days for eighteen months, getting faster, each recorded by a phone's GPS" },
+    { "do": "set", "set": { "reps": 5, "rec": 120, "hard_s": 180, "secs": "MAX(secs, 2700)" }, "where": "kind = 'hard' AND (id / 4) % 4 = 3", "note": "every fourth hard run is five repeats of three minutes with two minutes easy between, and lasts at least 45 minutes, so all five fit after the warm-up" },
+    { "do": "set", "set": { "kind": "'easy'", "hard_s": 0, "reps": 1, "rec": 0 }, "where": "sport = 'Run' AND id BETWEEN 1097 AND 1135", "note": "a spell of easy running alone, from 292 to 406 days back (runs 1097 to 1135), as a runner without a strap may keep between seasons: no block and no tempo, so each run more than 60 days into it stands in a window holding no hard effort and no heart rate, and the run that ends it (1096, a twenty-minute block) is the first hard one in its window" },
+    { "do": "rate", "where": "id IN (1100, 1105)", "note": "two runs of the spell are rated, as an athlete who reads doctor's unscored line rates them: a run with no threshold pace scores on its rating (session-RPE) where the rest of the spell stays unscored" },
+    { "do": "gps_streams", "where": "sport = 'Run' AND trn IS NULL" },
+    { "do": "series", "id0": 2000, "sport": "Run", "n": 40, "from": 2, "step": 12, "v": "(3.6 - i * 0.008) * 1.12", "mode": "hard", "note": "a treadmill run every twelve days, each a twenty-minute effort. Strava lists one as Run with trainer true (the reference's trainer: whether this activity was recorded on a training machine), its distance the belt's or a footpod's, one sample a second with no stop and no GPS. Its speed is 12% above the road's at the same effort, faster than any road run: an assumption standing for an uncalibrated belt and the air a belt does not push against, since a 1% incline is what matches the energy cost of running outdoors (Jones and Doust 1996, doi.org/10.1080/02640419608727729)" },
+    { "do": "set", "set": { "trn": 1 }, "where": "id BETWEEN 2000 AND 2099" },
+    { "do": "streams", "where": "id BETWEEN 2000 AND 2099", "kinds": ["dist", "moving", "cadence"] },
+    { "do": "series", "id0": 2100, "sport": "TrailRun", "n": 12, "from": 4, "step": 21, "v": "(3.6 - i * 0.006) * 0.85", "mode": "hard", "note": "a trail run and a virtual run every three weeks, each a twenty-minute effort kept in a speed population of its own by its sport type: a trail on the phone's GPS at the road's effort and 15% slower for the ground, and a virtual run (Zwift's VirtualRun, a treadmill by its name) with a footpod's distance one sample a second" },
+    { "do": "gps_streams", "where": "id BETWEEN 2100 AND 2199" },
+    { "do": "series", "id0": 2200, "sport": "VirtualRun", "n": 12, "from": 9, "step": 21, "v": "(3.6 - i * 0.006) * 1.10", "mode": "hard" },
+    { "do": "streams", "where": "id BETWEEN 2200 AND 2299", "kinds": ["dist", "moving", "cadence"] },
+    { "do": "series", "id0": 3000, "sport": "Walk", "n": 60, "from": 2, "step": 4, "v": "1.45", "mode": "mixed", "note": "the same phone on walks, hikes and a winter of ski days, some with a chest strap paired and the rest without. Strava's API reference lists Walk, Hike and AlpineSki among its sport types; an activity recorded with a heart-rate monitor is listed with average_heartrate and max_heartrate and its streams hold heartrate (beats per minute), and one recorded without is listed with neither and its streams hold distance, the moving flag and the grade alone. A ski day's distance can count the lifts, so its speed is gravity's and the lift's" },
+    { "do": "series", "id0": 3200, "sport": "Hike", "n": 20, "from": 5, "step": 14, "v": "1.2", "mode": "mixed" },
+    { "do": "series", "id0": 3400, "sport": "AlpineSki", "n": 12, "from": 40, "step": 7, "v": "5.0", "mode": "mixed" },
+    { "do": "set", "set": { "hr": 1 }, "where": "(sport = 'Walk' AND id % 3 = 0) OR (sport = 'Hike' AND id % 4 <> 1) OR (sport = 'AlpineSki' AND id % 2 = 0)", "note": "the strap is on for every third walk, three hikes in four and every other ski day, so the measured sessions in the 90 days before a strapless one number five or more for most and fewer for some" },
+    { "do": "streams", "where": "id BETWEEN 3000 AND 3499 AND hr = 1", "kinds": ["hr", "dist", "moving", "grade"] },
+    { "do": "streams", "where": "id BETWEEN 3000 AND 3499 AND hr = 0", "kinds": ["dist", "moving", "grade"] }
+  ]
+}

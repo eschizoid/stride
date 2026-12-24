@@ -1,0 +1,27 @@
+{
+  "name": "odd-sports",
+  "about": [
+    "Twenty-six weeks of weekly rides with power beside strapless walks, hikes and sails, soccer, yoga, ski days and lifts with no signal at all.",
+    "The sports no load rung was checked on, beside a weekly ride with power and heart rate: walks every three days and hikes of three to four and a half hours every other week, both on a phone's GPS with no strap; a sail of three hours every other week, its distance a phone's GPS's too; a soccer match every week and a yoga class every week, each with a chest strap and no distance; a lifting session every week with neither a strap nor a rating nor a log; and four consecutive ski days of five hours, with a strap, five weeks back. Strava's API reference lists Walk, Hike, Sail, Soccer, Yoga, WeightTraining and AlpineSki among its sport types."
+  ],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "series", "id0": 1000, "sport": "Ride", "n": 26, "from": 3, "step": 7, "cruise": 8.0, "hr": true, "p": "240", "mode": "sparse" },
+    { "do": "streams", "where": "sport = 'Ride'", "kinds": ["watts", "hr", "moving", "cadence"] },
+    { "do": "series", "id0": 2000, "sport": "Walk", "n": 60, "from": 1, "step": 3, "v": "2.06", "mode": "easy", "note": "an easy session's distance runs at 0.68 of v (sess_x's fe), so each v is its moving speed over 0.68" },
+    { "do": "series", "id0": 3000, "sport": "Hike", "n": 13, "from": 6, "step": 14, "v": "1.62", "mode": "easy" },
+    { "do": "series", "id0": 5000, "sport": "Sail", "n": 13, "from": 13, "step": 14, "v": "4.12", "mode": "easy" },
+    { "do": "set", "set": { "secs": "10800 + (id % 3) * 2700" }, "where": "sport = 'Hike'" },
+    { "do": "set", "set": { "secs": 10800 }, "where": "sport = 'Sail'" },
+    { "do": "gps_streams", "where": "sport IN ('Walk', 'Hike', 'Sail')" },
+    { "do": "series", "id0": 6000, "sport": "Soccer", "n": 26, "from": 4, "step": 7, "hr": true, "mode": "easy" },
+    { "do": "series", "id0": 7000, "sport": "Yoga", "n": 26, "from": 5, "step": 7, "hr": true, "mode": "easy" },
+    { "do": "series", "id0": 8000, "sport": "WeightTraining", "n": 26, "from": 6, "step": 7, "mode": "easy" },
+    { "do": "set", "set": { "secs": 5400 }, "where": "sport = 'Soccer'" },
+    { "do": "set", "set": { "secs": 3600 }, "where": "sport = 'Yoga'" },
+    { "do": "set", "set": { "secs": 3000 }, "where": "sport = 'WeightTraining'" },
+    { "do": "series", "id0": 4000, "sport": "AlpineSki", "n": 4, "from": 35, "step": 1, "cruise": 5.7, "hr": true, "mode": "easy" },
+    { "do": "set", "set": { "secs": 18000 }, "where": "sport = 'AlpineSki'" },
+    { "do": "odd_hr" }
+  ]
+}

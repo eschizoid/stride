@@ -1,0 +1,25 @@
+{
+  "name": "strength-only",
+  "about": [
+    "Lifting alone, every lift progressing, logged in Strava with heart rate on most sessions and a rating on about half, with rated classes from a strength app whose pasted sets include per-side reps, sets past 12 reps and holds, and a lift a week recorded as a Workout with heart rate and no sets.",
+    "Lifting logged in Strava every three days, with a chest strap on most sessions and a rating on about half, so an unrated lift has rated ones with heart rate near it to be calibrated by; and a class from a strength app every ninth day between them, rated and without a strap, its sets pasted into the description. Strava's API reference lists an activity recorded with a heart-rate monitor with average_heartrate and max_heartrate and its streams holding heartrate in beats per minute; one recorded without lists neither.",
+    "Heart rate reads lifting low against a rating: it has no input for the load on the bar, which a session rating rises with even as total work falls (Sweet et al. 2004, J Strength Cond Res 18(4):796), and on one real lifter's history the heart-rate rung scored 0.69 of the load their own rating scored on the sessions carrying both. The logged lifts sit 25 beats under the other sports' heart rate (easy 103, Z1; moderate 127, Z2; hard 149, Z3), and an easy lift is rated 4, or 5 one time in three, a moderate one 6 and a hard one 8, so heart rate scores 0.6 to 0.75 of an easy or moderate rating and less of a hard one. Their ratings come in runs, six sessions rated and five not, whatever the kind; every twentieth logged lift, counted from the seventh, has neither a strap nor a rating. Every tenth, counted from the third, is listed with a power meter's average and weighted watts and no watts stream, so it carries a normalized power and no FTP to score it, and heart rate or its rating scores it.",
+    "A lift a week, the newest five days ago, is recorded under Strava's generic Workout type, which the API reference's SportType enum lists beside WeightTraining, with the strap at the logged lifts' heart rate, no sets logged or pasted and no rating: the lifting an athlete records under a type that holds classes worked by heart rate too, and which workout_is_lifting declares lifting."
+  ],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "series", "id0": 1000, "sport": "WeightTraining", "n": 120, "from": 1, "step": 3, "hr": true, "mode": "mixed" },
+    { "do": "set", "set": { "hr": "CASE WHEN id % 20 = 7 THEN 0 ELSE 1 END", "hro": -25 } },
+    { "do": "streams", "where": "sport = 'WeightTraining' AND hr = 1", "kinds": ["hr", "moving"] },
+    { "do": "set", "set": { "p": 150 }, "where": "id BETWEEN 1000 AND 1199 AND id % 10 = 3" },
+    { "do": "logs", "id0": 1000, "n": 120, "rise": 1 },
+    { "do": "rate", "where": "id BETWEEN 1000 AND 1199 AND id % 11 < 6 AND id % 20 <> 7", "rpe": "CASE kind WHEN 'hard' THEN 8 WHEN 'moderate' THEN 6 ELSE CASE WHEN id % 3 = 0 THEN 5 ELSE 4 END END" },
+    { "do": "strava_rate", "table": "rates_fx", "pe": "MIN(rpe + 2, 10)", "prefer": 1, "where": "id % 5 = 0", "note": "a fifth of the rated lifts rated on Strava's save screen too, two points harder and asking Strava to score from it: stride rate wins" },
+    { "do": "series", "id0": 1200, "sport": "WeightTraining", "n": 40, "from": 2, "step": 9, "mode": "mixed" },
+    { "do": "pastes", "id0": 1200, "n": 40 },
+    { "do": "rate", "where": "id BETWEEN 1200 AND 1299" },
+    { "do": "series", "id0": 1300, "sport": "Workout", "n": 26, "from": 5, "step": 7, "hr": true, "mode": "mixed" },
+    { "do": "set", "set": { "hro": -25 }, "where": "sport = 'Workout'" },
+    { "do": "streams", "where": "sport = 'Workout'", "kinds": ["hr", "moving"] }
+  ]
+}

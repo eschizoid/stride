@@ -1,0 +1,30 @@
+{
+  "name": "nopower",
+  "about": [
+    "Outdoor rides with distance and heart-rate streams and no power meter, three indoor power rides in one month, two rows on an erg and three timed runs in that month too, untimed runs, and strength unrated with each lift logged on one day.",
+    "Built entirely by the stride 0.29.0 release, so its database is on that release's schema, and the window opened on it migrates it before it reads. The one month the indoor rides, the erg rows and the timed runs fall in is ten months back, and no session of those families falls in the 75 days after, so no later session carries its threshold."
+  ],
+  "release": "0.29.0",
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "series", "id0": 1000, "sport": "Ride", "n": 30, "from": 1, "step": 7, "hr": true, "v": "7.8", "mode": "mixed", "note": "outdoor rides recorded with distance and heart rate, weekly, either side of the quiet spell" },
+    { "do": "series", "id0": 1100, "sport": "Ride", "n": 60, "from": 420, "step": 7, "hr": true, "v": "7.6", "mode": "mixed" },
+    { "do": "streams", "where": "id BETWEEN 1000 AND 1199", "kinds": ["hr", "dist", "moving", "grade"] },
+    { "do": "one", "id": 1204, "sport": "VirtualRide", "day": { "month_back": 10, "plus": 4 }, "secs": 2700, "cruise": 8.0, "hr": true, "p": 210, "kind": "hard", "hard_s": 1200, "note": "three indoor rides on a trainer with power, in the one month: two twenty-minute efforts and an easy spin" },
+    { "do": "one", "id": 1211, "sport": "VirtualRide", "day": { "month_back": 10, "plus": 11 }, "secs": 2700, "cruise": 8.0, "hr": true, "p": 210, "kind": "easy" },
+    { "do": "one", "id": 1218, "sport": "VirtualRide", "day": { "month_back": 10, "plus": 18 }, "secs": 3600, "cruise": 8.0, "hr": true, "p": 210, "kind": "hard", "hard_s": 1200 },
+    { "do": "streams", "where": "id BETWEEN 1200 AND 1299", "kinds": ["watts", "hr", "moving", "cadence"] },
+    { "do": "one", "id": 1306, "sport": "Rowing", "day": { "month_back": 10, "plus": 6 }, "secs": 1800, "cruise": 3.3, "p": 170, "kind": "hard", "hard_s": 1200, "note": "two erg rows with power in the same month, and none again for months" },
+    { "do": "one", "id": 1320, "sport": "Rowing", "day": { "month_back": 10, "plus": 20 }, "secs": 2700, "cruise": 3.3, "p": 170, "kind": "easy" },
+    { "do": "streams", "where": "id BETWEEN 1300 AND 1399", "kinds": ["watts", "moving", "cadence"] },
+    { "do": "one", "id": 1402, "sport": "Run", "day": { "month_back": 10, "plus": 2 }, "secs": 2400, "v": 3.4, "kind": "hard", "hard_s": 1200, "note": "timed runs in that month, then runs with no stream long after" },
+    { "do": "one", "id": 1409, "sport": "Run", "day": { "month_back": 10, "plus": 9 }, "secs": 3600, "v": 3.4, "kind": "easy" },
+    { "do": "one", "id": 1423, "sport": "Run", "day": { "month_back": 10, "plus": 23 }, "secs": 2700, "v": 3.4, "kind": "moderate" },
+    { "do": "streams", "where": "id BETWEEN 1400 AND 1499", "kinds": ["dist", "moving", "grade", "cadence"] },
+    { "do": "series", "id0": 1500, "sport": "Run", "n": 22, "from": 3, "step": 9, "cruise": 2.9, "hr": true, "mode": "mixed" },
+    { "do": "series", "id0": 1600, "sport": "WeightTraining", "n": 50, "from": 2, "step": 9, "mode": "mixed", "note": "unrated strength, each session logging lifts no other session logs" },
+    { "do": "log", "id": 1600, "sets": [{ "exercise": "Goblet Squat", "kg": 24, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 22, "reps": 10 }] },
+    { "do": "log", "id": 1609, "sets": [{ "exercise": "Kettlebell Swing", "kg": 20, "reps": 15 }] },
+    { "do": "log", "id": 1620, "sets": [{ "exercise": "Landmine Press", "kg": 15, "reps": 8 }, { "exercise": "Split Squat", "kg": 16, "reps": 10 }] }
+  ]
+}

@@ -291,14 +291,22 @@
 #   With no shape, builds every one. Each lands in <out dir>/<shape>, a home
 #   whose .stride/db.sqlite the window opens; an existing one is replaced.
 #   The mock listens on a free port the system picks, or on FAKE_MOCK_PORT
-#   when it is set.
+#   when it is set. Each shape is the spec tests/athletes/<shape>.json,
+#   checked against schemas/athlete.json and turned into its fixture's SQL
+#   by the e2e harness's athlete role (tests/E2eAthlete.roc); with
+#   FAKE_FROM_SHELL=1 its shape_<shape> function below writes that SQL
+#   instead, so a build of each can be compared with the other.
 #        sh tools/fake-athletes.sh --list
 #   Prints every shape's name, one per line, in the order a build with no
 #   shape builds them; CI's matrix of fake athletes is read from it.
 set -eu
 
-all_shapes="new nopower phone-runner strength-only rower flat gaps rich swimmer beginner indoor-runner easy-swimmer walker easy-hr midblock two-signal ramp-low ramp-high odd-sports lifter"
-usage="usage: sh tools/fake-athletes.sh <stride command> <e2e binary> <out dir> [--old <stride 0.29.0>] [shape ...]
+root="$(cd "$(dirname "$0")/.." && pwd -P)"
+specs="$root/tests/athletes"
+# the release a spec's `release` names, the one --old must be
+old_release=0.29.0
+all_shapes="$(for f in "$specs"/*.json; do basename "$f" .json; done)"
+usage="usage: sh tools/fake-athletes.sh <stride command> <e2e binary> <out dir> [--old <stride $old_release>] [shape ...]
        sh tools/fake-athletes.sh --list"
 
 if [ "$#" -eq 1 ] && [ "$1" = --list ]; then
@@ -327,13 +335,19 @@ if [ "${1:-}" = --old ]; then
 fi
 shapes="${*:-$all_shapes}"
 for s in $shapes; do
-  case " $all_shapes " in *" $s "*) ;; *) echo "fake-athletes: no shape '$s' (have: $all_shapes)" >&2; exit 2 ;; esac
+  [ -f "$specs/$s.json" ] || { echo "fake-athletes: no shape '$s' (have: $(printf '%s ' $all_shapes))" >&2; exit 2; }
+  # a spec the schema refuses is named before anything is built
+  bad="$(jq -r --slurpfile schema "$root/schemas/athlete.json" -f "$root/tools/validate.jq" "$specs/$s.json" 2>&1)" || bad="${bad:-jq could not read it}"
+  [ -z "$bad" ] || { echo "fake-athletes: tests/athletes/$s.json does not conform to schemas/athlete.json:
+$bad" >&2; exit 2; }
+  [ "$(jq -r '.name' "$specs/$s.json")" = "$s" ] || { echo "fake-athletes: tests/athletes/$s.json names another athlete" >&2; exit 2; }
+  rel="$(jq -r '.release // ""' "$specs/$s.json")"
+  case "$rel" in
+    "") ;;
+    "$old_release") [ -n "$old" ] || { echo "fake-athletes: $s is built by the stride $old_release release; pass it as --old" >&2; exit 2; } ;;
+    *) echo "fake-athletes: $s names release $rel, and only $old_release can be passed as --old" >&2; exit 2 ;;
+  esac
 done
-case " $shapes " in
-  *" nopower "*)
-    [ -n "$old" ] || { echo "fake-athletes: nopower is built by the stride 0.29.0 release; pass it as --old" >&2; exit 2; }
-    ;;
-esac
 # 0 asks the system for a free port; each shape's mock reads back the one
 # it was given
 port="${FAKE_MOCK_PORT:-0}"
@@ -390,6 +404,7 @@ CREATE TABLE list_patch_fx (id INTEGER PRIMARY KEY, patch TEXT);
 CREATE TABLE erg_k_fx (k REAL);
 CREATE TABLE id_base (v INTEGER NOT NULL);
 INSERT INTO id_base (v) VALUES (9007199254740992);
+CREATE TABLE wprime_fx (s INTEGER NOT NULL); INSERT INTO wprime_fx (s) VALUES ($wprime_s);
 EOF
 }
 
@@ -2836,7 +2851,8 @@ for s in $shapes; do
   mkdir -p "$home"
   db="$home/.stride/db.sqlite"
   bin="$cli"
-  [ "$s" = nopower ] && bin="$old"
+  [ -n "$(jq -r '.release // ""' "$specs/$s.json")" ] && bin="$old"
+  spec_file="$specs/$s.json"
   fx="$work/$s"
   mkdir -p "$fx/strava/streams" "$fx/strava/laps" "$fx/strava/detail"
   fail() {
@@ -2847,8 +2863,12 @@ for s in $shapes; do
   run() { HOME="$home" STRIDE_API_BASE="$base" "$bin" "$@"; }
 
   # the shape's Strava, written out for the mock
-  fn="shape_$(printf %s "$s" | tr - _)"
-  { prelude; "$fn"; export_strava "$fx/strava"; } > "$fx/shape.sql"
+  if [ "${FAKE_FROM_SHELL:-}" = 1 ]; then
+    fn="shape_$(printf %s "$s" | tr - _)"
+    { prelude; "$fn"; export_strava "$fx/strava"; } > "$fx/shape.sql"
+  else
+    E2E_MODE=athlete E2E_SPEC="$spec_file" E2E_FIXTURE_DIR="$fx/strava" "$mock" > "$fx/shape.sql" 2> "$fx/athlete.log" || fail "the athlete role refused tests/athletes/$s.json: $(cat "$fx/athlete.log")"
+  fi
   sqlite3 -bail "$fx/fixture.sqlite" < "$fx/shape.sql" > /dev/null || fail "the fixture's SQL failed"
 
   # the mock, started in its own folder so the reads it reports start at
@@ -2871,31 +2891,24 @@ for s in $shapes; do
   done
 
   # the athlete's own steps: a database, heart-rate zones (so a heart-rate
-  # stream judges its hard minutes; the beginner's and the walker's from
-  # their age's maximum, through setup), an authorization, a sync, the
-  # lifting logs, the ratings and an analyze
+  # stream judges its hard minutes), set from a maximum and an age through
+  # setup where the spec's `zones` gives them, or key by key where its
+  # `config` does, an authorization, a sync, the lifting logs, the ratings
+  # and an analyze
   run init > /dev/null || fail "stride init failed"
-  case "$s" in
-    beginner|indoor-runner) age="$beginner_age" max_hr="$beginner_max_hr" ;;
-    walker) age="$walker_age" max_hr="$walker_max_hr" ;;
-    *) age="" max_hr="" ;;
-  esac
-  if [ -n "$max_hr" ]; then
+  max_hr="$(jq -r '.zones.max_hr // ""' "$spec_file")"
+  age="$(jq -r '.zones.age // ""' "$spec_file")"
+  config="$(jq -r '(.config // {}) | to_entries[] | "\(.key) \(.value)"' "$spec_file")"
+  if [ -n "$max_hr" ] && [ -n "$age" ] && [ -z "$config" ]; then
     run setup --json max_hr="$max_hr" > "$fx/setup.log" 2>&1 || fail "stride setup max_hr=$max_hr failed"
     run config set age "$age" > /dev/null || fail "stride config set age $age failed"
+  elif [ -z "$max_hr" ] && [ -z "$age" ] && [ -n "$config" ]; then
+    printf '%s\n' "$config" > "$fx/config.txt"
+    while read -r key value; do
+      run config set "$key" "$value" > /dev/null || fail "stride config set $key $value failed"
+    done < "$fx/config.txt"
   else
-    for kv in "hr_z1_max 125" "hr_z2_max 145" "hr_z3_max 158" "hr_z4_max 168"; do
-      # shellcheck disable=SC2086
-      run config set $kv > /dev/null || fail "stride config set $kv failed"
-    done
-    if [ "$s" = rower ]; then
-      # shellcheck disable=SC2086
-      set -- $rower_zones
-      while [ $# -ge 2 ]; do
-        run config set "$1" "$2" > /dev/null || fail "stride config set $1 $2 failed"
-        shift 2
-      done
-    fi
+    fail "tests/athletes/$s.json sets its zones by neither a maximum and an age (zones) nor key by key (config), or by both"
   fi
   echo fakecode | STRAVA_CLIENT_ID=fake-athletes STRAVA_CLIENT_SECRET=fake-athletes run auth > "$fx/auth.log" 2>&1 || fail "stride auth failed"
   run sync --json > "$fx/sync.json" 2> "$fx/sync.log" || fail "stride sync failed: $(cat "$fx/sync.json")"
@@ -3513,7 +3526,7 @@ $misrowed"
     *) want="" fam="" ;;
   esac
   if [ -n "$want" ]; then
-    fit="$(HOME="$home" "$cli" power-curve 90 "$fam" --json | jq -r --argjson k "$wprime_s" '.data | if .fit_known then ((.w_prime / ([.points[] | select(.dur_s == 1200) | .watts][0])) as $s | if ($s >= $k / 2 and $s <= $k * 3 / 2) then "fitted" else "fitted with a W'"'"' of \($s | round) s of the 20-minute best" end) else .fit_status end')"
+    fit="$(HOME="$home" "$cli" power-curve 90 "$fam" --json | jq -r --argjson k "$(sqlite3 "$fx/fixture.sqlite" 'SELECT s FROM wprime_fx')" '.data | if .fit_known then ((.w_prime / ([.points[] | select(.dur_s == 1200) | .watts][0])) as $s | if ($s >= $k / 2 and $s <= $k * 3 / 2) then "fitted" else "fitted with a W'"'"' of \($s | round) s of the 20-minute best" end) else .fit_status end')"
     [ "$fit" = "$want" ] || fail "the $fam fit is '$fit', not '$want'"
   fi
   if [ "$s" = rich ]; then

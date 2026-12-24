@@ -1,0 +1,12 @@
+{
+  "name": "new",
+  "about": ["Two weeks, three sessions: a run, a ride and a logged lift."],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "one", "id": 1, "sport": "Run", "day": { "ago": 12 }, "secs": 2400, "v": 3.2, "kind": "easy" },
+    { "do": "one", "id": 2, "sport": "Ride", "day": { "ago": 7 }, "secs": 3600, "cruise": 7.8, "hr": true, "kind": "moderate" },
+    { "do": "one", "id": 3, "sport": "WeightTraining", "day": { "ago": 2 }, "secs": 2700, "kind": "easy" },
+    { "do": "streams", "where": "id = 1", "kinds": ["dist", "moving", "grade"] },
+    { "do": "log", "id": 3, "sets": [{ "exercise": "Back Squat", "kg": 60, "reps": 5 }, { "exercise": "Bench Press", "kg": 40, "reps": 8 }] }
+  ]
+}

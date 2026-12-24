@@ -1,0 +1,16 @@
+{
+  "name": "two-signal",
+  "about": [
+    "Twenty-six weeks of rides with power and runs with distance, each with a heart rate that trails the effort and Strava's relative effort, every third rated.",
+    "Two signals on one session. A rider and runner, twenty-six weeks, a ride and a run every three days each, trained as every trained shape is (the mixed mode): the rides carry power and the runs a 1 Hz distance, and every one a chest strap's heart rate that trails the effort (the hrlag stream). Every third session is rated besides."
+  ],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "series", "id0": 1000, "sport": "Ride", "n": 60, "from": 1, "step": 3, "cruise": 8.0, "hr": true, "p": "250", "mode": "mixed" },
+    { "do": "series", "id0": 2000, "sport": "Run", "n": 60, "from": 2, "step": 3, "hr": true, "v": "3.6", "mode": "mixed" },
+    { "do": "streams", "where": "sport = 'Ride'", "kinds": ["watts", "hrlag", "moving", "cadence"] },
+    { "do": "streams", "where": "sport = 'Run'", "kinds": ["dist", "hrlag", "moving", "grade", "cadence"] },
+    { "do": "rate", "where": "id % 3 = 0" },
+    { "do": "relative_effort" }
+  ]
+}

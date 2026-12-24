@@ -1,0 +1,10 @@
+{
+  "name": "walker",
+  "about": ["Twenty-six weeks of walks and hikes on a phone's GPS, sampled unevenly, with stops and positions, a chest strap on some, a rating on Strava's save screen on some walks, her zones from an age formula."],
+  "zones": { "max_hr": 163, "age": 64 },
+  "steps": [
+    { "do": "walker_sessions" },
+    { "do": "gps_streams", "where": "sport IN ('Walk', 'Hike')", "note": "an easy session's distance runs at 0.68 of v (sess_x's fe), so each v is its walking speed over 0.68" },
+    { "do": "walker_positions" }
+  ]
+}

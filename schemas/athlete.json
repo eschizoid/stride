@@ -1,0 +1,92 @@
+{
+  "title": "athlete",
+  "description": "A fake athlete (ADR 0028): tests/athletes/<name>.json, built by tools/fake-athletes.sh through the e2e harness's athlete role (tests/E2eAthlete.roc). Its steps run in order, each reading the sessions every step before it wrote into the fixture's `sess` table (tests/E2eAthleteSql.roc). A `where` is a condition over the columns of `sess`, and a `p`, `v` or `set` value a SQL expression over them, `i` being a series' index, 0 the newest.",
+  "type": "object",
+  "additionalKeys": false,
+  "required": ["name", "about", "steps"],
+  "properties": {
+    "name": { "type": "string", "description": "the athlete's name, its file's name less .json" },
+    "about": { "type": "array", "items": { "type": "string" }, "description": "what the athlete holds and the fault it catches, one paragraph each" },
+    "release": { "type": "string", "enum": ["0.29.0"], "description": "a stride release that builds the whole athlete instead of the build's own, passed as --old" },
+    "zones": {
+      "type": "object",
+      "additionalKeys": false,
+      "required": ["max_hr", "age"],
+      "description": "heart-rate zones set through `stride setup max_hr=` and the athlete's age",
+      "properties": { "max_hr": { "type": "integer" }, "age": { "type": "integer" } }
+    },
+    "config": { "type": "object", "description": "zones set key by key, each through `stride config set`, in the order given" },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalKeys": false,
+        "required": ["do"],
+        "properties": {
+          "do": {
+            "type": "string",
+            "enum": ["series", "one", "weekly", "set", "twin", "erg_k", "streams", "gps_streams", "gps_runs", "hr_gaps", "two_classes", "log", "logs", "pastes", "rate", "strava_rate", "relative_effort", "ramp", "around_break", "odd_hr", "steady_swims", "couch_to_5k", "treadmill_weeks", "pool_swimmer", "easy_pool", "lake_swims", "walker_sessions", "walker_positions", "gym_hr"]
+          },
+          "note": { "type": "string", "description": "why the step is as it is, and the source of each assumption it makes" },
+          "id": { "type": "integer" },
+          "id0": { "type": "integer" },
+          "sport": { "type": "string", "description": "a Strava sport type" },
+          "n": { "type": "integer" },
+          "from": { "type": "integer", "description": "days before today of a series' newest session" },
+          "step": { "type": "integer", "description": "days between a series' sessions" },
+          "cruise": { "type": "number", "description": "m/s, the distance of a session with no distance stream" },
+          "hr": { "type": "boolean", "description": "whether the sessions carry a heart rate" },
+          "p": { "description": "threshold power in watts, a number or SQL over i" },
+          "v": { "description": "threshold speed in m/s, a number or SQL over i" },
+          "mode": { "type": "string", "enum": ["mixed", "sparse", "sparse-varied", "hard", "easy"] },
+          "day": {
+            "type": "object",
+            "additionalKeys": false,
+            "description": "`ago` days before today, or `plus` days after the start of the month `month_back` months back",
+            "properties": { "ago": { "type": "integer" }, "month_back": { "type": "integer" }, "plus": { "type": "integer" } }
+          },
+          "secs": { "type": "integer" },
+          "kind": { "type": "string", "enum": ["easy", "moderate", "hard"] },
+          "hard_s": { "type": "integer" },
+          "weeks": { "type": "integer" },
+          "weekdays": { "type": "array", "items": { "type": "integer" }, "description": "SQLite's day numbers, 0 for Sunday" },
+          "hro": { "type": "integer", "description": "beats every heart rate of the sessions moves by" },
+          "set": {
+            "type": "object",
+            "additionalKeys": false,
+            "description": "columns of sess and the SQL each is set to, in order",
+            "properties": {
+              "secs": {}, "kind": {}, "hard_s": {}, "reps": {}, "rec": {}, "trn": {}, "v": {}, "p": {}, "hr": {}, "hro": {}, "c2": {}, "est_w": {}, "cruise": {}
+            }
+          },
+          "where": { "type": "string", "description": "a condition over the columns of sess" },
+          "offset": { "type": "integer" },
+          "k": { "type": "number" },
+          "kinds": { "type": "array", "items": { "type": "string", "enum": ["watts", "hr", "hrlag", "dist", "moving", "alt", "grade", "cadence"] } },
+          "late": { "type": "string", "description": "a condition over sess: the sessions whose strap starts late" },
+          "drops": { "type": "string", "description": "a condition over sess: the sessions whose strap drops out" },
+          "sets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": ["exercise", "kg", "reps"],
+              "properties": { "exercise": { "type": "string" }, "kg": { "type": "number" }, "reps": { "type": "integer" } }
+            }
+          },
+          "rise": { "type": "integer", "description": "kg each lift rises a session" },
+          "rpe": { "type": "string", "description": "SQL over sess, the rating each session takes" },
+          "table": { "type": "string", "enum": ["sess", "rates_fx"], "description": "the table a Strava rating reads its sessions from" },
+          "pe": { "description": "SQL, the rating each session takes on Strava's save screen" },
+          "prefer": { "description": "SQL, 1 where the session asks Strava to score it from the rating" },
+          "spike": { "type": "integer" },
+          "build": { "type": "array", "items": { "type": "integer" } },
+          "after": { "type": "boolean" },
+          "from_months": { "type": "integer" },
+          "to_months": { "type": "integer" },
+          "from_week": { "type": "integer" }
+        }
+      }
+    }
+  }
+}

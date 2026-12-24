@@ -1,0 +1,9 @@
+{
+  "name": "midblock",
+  "about": ["Six weeks of rides with power and heart rate, one a day from the history's first day, at the load the athlete rode before the history began."],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "series", "id0": 1000, "sport": "Ride", "n": 42, "from": 1, "step": 1, "cruise": 8.0, "hr": true, "p": "250", "mode": "mixed" },
+    { "do": "streams", "where": "sport = 'Ride'", "kinds": ["watts", "hr", "moving", "cadence"] }
+  ]
+}

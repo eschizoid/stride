@@ -1,0 +1,15 @@
+{
+  "name": "gaps",
+  "about": [
+    "Rides with power and no heart rate, and timed runs, then six months with no session at all, then both again.",
+    "The break: six whole calendar months with no session, ending three months back; rides with power and timed runs alternate every four days on either side of it, the runs recorded by a watch's GPS."
+  ],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "around_break", "id0": 1000, "after": true, "step": 4, "p": "200 + i", "from_months": 9, "to_months": 3 },
+    { "do": "around_break", "id0": 2000, "after": false, "n": 89, "step": 4, "p": "240 - i / 3", "from_months": 9, "to_months": 3 },
+    { "do": "streams", "where": "sport = 'Ride'", "kinds": ["watts", "moving", "cadence"] },
+    { "do": "streams", "where": "sport = 'Run'", "kinds": ["dist", "moving", "grade", "cadence"] },
+    { "do": "gps_runs", "where": "sport = 'Run'", "note": "the runs, recorded by a watch's GPS" }
+  ]
+}

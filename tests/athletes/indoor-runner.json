@@ -1,0 +1,22 @@
+{
+  "name": "indoor-runner",
+  "about": [
+    "The beginner with her runs of the last four weeks on a treadmill, listed with the indoor flag, on the same Garmin in Smart recording, with no positions."
+  ],
+  "zones": { "max_hr": 180, "age": 40 },
+  "steps": [
+    { "do": "couch_to_5k", "note": "each lift logs four exercises, the dumbbells heavier as the weeks go" },
+    { "do": "log", "id": 4001, "sets": [{ "exercise": "Goblet Squat", "kg": 8, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 6, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 6, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
+    { "do": "log", "id": 4002, "sets": [{ "exercise": "Goblet Squat", "kg": 9, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 6, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 6, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
+    { "do": "log", "id": 4004, "sets": [{ "exercise": "Goblet Squat", "kg": 10, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 7, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 7, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
+    { "do": "log", "id": 4005, "sets": [{ "exercise": "Goblet Squat", "kg": 10, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 7, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 7, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
+    { "do": "log", "id": 4008, "sets": [{ "exercise": "Goblet Squat", "kg": 12, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 8, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 8, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
+    { "do": "log", "id": 4010, "sets": [{ "exercise": "Goblet Squat", "kg": 13, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 8, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 8, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
+    { "do": "log", "id": 4013, "sets": [{ "exercise": "Goblet Squat", "kg": 14, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 9, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 9, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
+    { "do": "log", "id": 4014, "sets": [{ "exercise": "Goblet Squat", "kg": 15, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 9, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 9, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
+    { "do": "log", "id": 4016, "sets": [{ "exercise": "Goblet Squat", "kg": 16, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 10, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 10, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
+    { "do": "log", "id": 4017, "sets": [{ "exercise": "Goblet Squat", "kg": 16, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 10, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 10, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
+    { "do": "log", "id": 4020, "sets": [{ "exercise": "Goblet Squat", "kg": 18, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 11, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 11, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
+    { "do": "treadmill_weeks", "from_week": 17 }
+  ]
+}

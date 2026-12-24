@@ -1,0 +1,9 @@
+{
+  "name": "swimmer",
+  "about": ["Half a year of pool swims in 25 m and 25 yd pools, trained in sets with rests at the wall, with CSS tests, and twelve weeks of open-water swims on a wrist's GPS; heart rate on half of them."],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "pool_swimmer" },
+    { "do": "rate", "where": "id IN (SELECT id FROM pool_fx WHERE hr = 0 AND id % 4 = 1 UNION ALL SELECT id FROM ow_fx WHERE hr = 0 AND id % 4 = 2)" }
+  ]
+}
