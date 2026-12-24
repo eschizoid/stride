@@ -2669,10 +2669,10 @@ told_home() {
   printf '%s\n' "$th"
 }
 
-# tells one effort on a home: HOME SPORT RELATION SETTING METRES SECONDS
-# WATTS METRES2 SECONDS2 EFFORT_DATE, the words Schema.told_efforts keeps
+# tells one effort on a home, as the coach does: HOME SPORT EFFORT
+# EFFORT_DATE, the words `stride test report` takes
 tell() {
-  sqlite3 "$1/.stride/db.sqlite" "INSERT OR REPLACE INTO told_efforts (sport, relation, setting, metres, seconds, watts, metres2, seconds2, effort_date, told_on) VALUES ('$2', '$3', '$4', $5, $6, $7, $8, $9, '${10}', date('now'));" || fail "telling $2 failed"
+  HOME="$1" "$cli" test report "$2" "$3" "--date=$4" > /dev/null 2>> "$fx/tell.log" || fail "stride test report $2 $3 --date=$4 failed: $(tail -n 1 "$fx/tell.log")"
 }
 
 # Prints one line per session the told threshold of SPORT, told for
@@ -2716,33 +2716,31 @@ told_fitness() { sqlite3 "$1" "SELECT COALESCE((SELECT printf('%.1f', ctl) FROM 
 told_stories() {
   week="$(sqlite3 "$db" "SELECT date('now', '-7 days')")"
   case "$s" in
-    new) told_one new "$week" "run riegel_hour '' 5000 1500 0 0 0" "ride ftp20 '' 0 1200 230 0 0" ;;
-    beginner) told_one beginner "$week" "run riegel_hour '' 2000 780 0 0 0" "ride ftp20 '' 0 1200 130 0 0" "row concept2_ftp20 '' 4000 1200 0 0 0" ;;
-    walker) told_one walker "$week" "run riegel_hour '' 5000 1500 0 0 0" ;;
-    easy-swimmer) told_one easy-swimmer "$week" "swim css_pair 'pool' 400 600 0 200 280" ;;
-    two-signal) told_one two-signal "$week" "run riegel_hour '' 5000 1500 0 0 0" "ride ftp20 '' 0 1200 230 0 0" ;;
-    rich) told_one rich "$week" "run riegel_hour '' 10000 2160 0 0 0" "ride ftp20 '' 0 1200 320 0 0" "row concept2_ftp20 '' 6000 1230 0 0 0" "swim css_pair 'pool' 400 300 0 200 144" ;;
+    new) told_one new "$week" "run 5k/25:00" "ride 20m/230W" ;;
+    beginner) told_one beginner "$week" "run 2k/13:00" "ride 20m/130W" "row 4000m/20:00" ;;
+    walker) told_one walker "$week" "run 5k/25:00" ;;
+    easy-swimmer) told_one easy-swimmer "$week" "swim 400m/10:00,200m/4:40" ;;
+    two-signal) told_one two-signal "$week" "run 5k/25:00" "ride 20m/230W" ;;
+    rich) told_one rich "$week" "run 10k/36:00" "ride 20m/320W" "row 6000m/20:30" "swim 400m/5:00,200m/2:24" ;;
     gaps)
       back="$(sqlite3 "$db" "SELECT $gap_end")"
       # the rides back from the break are built at 200 W and up, so these
       # tell one 20% faster and one 20% slower than the first of them
-      told_one gaps-faster "$back" "ride ftp60 '' 0 3600 240 0 0"
-      told_one gaps-slower "$back" "ride ftp60 '' 0 3600 160 0 0"
+      told_one gaps-faster "$back" "ride 60m/240W"
+      told_one gaps-slower "$back" "ride 60m/160W"
       ;;
   esac
 }
 
-# told_one NAME EFFORT_DATE "SPORT RELATION SETTING METRES SECONDS WATTS
-# METRES2 SECONDS2"...: tells each on one copy, analyzes it, checks each and
-# reports it; the walker, who trains none of the four sports, must read as
-# built
+# told_one NAME EFFORT_DATE "SPORT EFFORT"...: tells each on one copy,
+# analyzes it, checks each and reports it; the walker, who trains none of
+# the four sports, must read as built
 told_one() {
   name="$1" eff="$2"
   shift 2
   th="$(told_home "$name")"
   for words in "$@"; do
-    # shellcheck disable=SC2086
-    eval "tell \"\$th\" $words \"\$eff\""
+    tell "$th" "${words%% *}" "${words#* }" "$eff"
   done
   HOME="$th" "$cli" analyze > "$fx/told-$name.log" 2>&1 || fail "stride analyze after telling ($name) failed"
   for words in "$@"; do

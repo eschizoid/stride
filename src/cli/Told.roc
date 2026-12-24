@@ -1,6 +1,8 @@
 import Dates
 import Scoring
+import Render
 import Thresholds
+import core.Fmt
 import core.Sports
 Told :: [].{
 	# ── told efforts (ADR 0032) ─────────────────────────────────────────
@@ -232,6 +234,254 @@ Told :: [].{
 		} else {
 			{ value: 0.0, source: "" }
 		}
+
+	# ── the athlete's words ──────────────────────────────────────────────
+	# What each sport's question takes, in the form the command and setup
+	# read: a run's distance and time, a ride's minutes and average watts,
+	# an erg piece's distance and time or its minutes and the monitor's
+	# watts, a swim's 400 and 200 with their times. `none` declines.
+	sport_name : Str -> Str
+	sport_name = |sport|
+		if (sport == "run") "running"
+		else if (sport == "ride") "cycling"
+		else if (sport == "row") "rowing"
+		else if (sport == "swim") "swimming"
+		else sport
+
+	example : Str -> Str
+	example = |sport|
+		if (sport == "run") "5k/25:00"
+		else if (sport == "ride") "20m/210W or 60m/180W"
+		else if (sport == "row") "5000m/21:40 or 20m/180W"
+		else if (sport == "swim") "400m/8:10,200m/3:50 (or 400yd/8:10,200yd/3:50)"
+		else ""
+
+	# a time as m:ss or h:mm:ss, its seconds possibly decimal
+	parse_time : Str -> Try(F64, [BadEffort])
+	parse_time = |s|
+		match List.map_try(Str.split_on(s, ":"), |p| Dates.arg_f64(p)) {
+			Ok([m, sec]) if m >= 0.0 and sec >= 0.0 and sec < 60.0 => Ok(m * 60.0 + sec)
+			Ok([h, m, sec]) if h >= 0.0 and m >= 0.0 and m < 60.0 and sec >= 0.0 and sec < 60.0 => Ok(h * 3600.0 + m * 60.0 + sec)
+			_ => Err(BadEffort)
+		}
+
+	# a positive number written before `suffix`, times `scale`
+	before_unit : Str, Str, F64 -> Try(F64, [BadEffort])
+	before_unit = |s, suffix, scale|
+		match Dates.arg_f64(Str.drop_suffix(s, suffix)) {
+			Ok(v) if Str.ends_with(s, suffix) and v > 0.0 => Ok(v * scale)
+			_ => Err(BadEffort)
+		}
+
+	# a distance with its unit, in metres, and whether it was in yards:
+	# 5k, 5km, 5000m, 3.1mi, 400yd, mile, half, marathon
+	parse_distance : Str -> Try({ metres : F64, yards : Bool }, [BadEffort])
+	parse_distance = |s| {
+		metric = |r| r.map_ok(|m| { metres: m, yards: Bool.False })
+		if (s == "mile") Ok({ metres: 1609.344, yards: Bool.False })
+		else if (s == "half" or s == "hm") Ok({ metres: 21097.5, yards: Bool.False })
+		else if (s == "marathon") Ok({ metres: 42195.0, yards: Bool.False })
+		else if (Str.ends_with(s, "km")) metric(before_unit(s, "km", 1000.0))
+		else if (Str.ends_with(s, "k")) metric(before_unit(s, "k", 1000.0))
+		else if (Str.ends_with(s, "mi")) metric(before_unit(s, "mi", 1609.344))
+		else if (Str.ends_with(s, "yd")) before_unit(s, "yd", 0.9144).map_ok(|m| { metres: m, yards: Bool.True })
+		else metric(before_unit(s, "m", 1.0))
+	}
+
+	# a duration in seconds: 20m, 20min, 1h, or a clock time
+	parse_duration : Str -> Try(F64, [BadEffort])
+	parse_duration = |s|
+		if (Str.contains(s, ":")) parse_time(s)
+		else if (Str.ends_with(s, "min")) before_unit(s, "min", 60.0)
+		else if (Str.ends_with(s, "m")) before_unit(s, "m", 60.0)
+		else before_unit(s, "h", 3600.0)
+
+	# average watts, with or without its W
+	parse_watts : Str -> Try(F64, [BadEffort])
+	parse_watts = |s|
+		if (Str.ends_with(s, "w")) before_unit(s, "w", 1.0) else before_unit(s, "", 1.0)
+
+	near_m : F64, F64 -> Bool
+	near_m = |a, b| (a - b).abs() < 0.5
+
+	# The words a sport's answer reads as, ready to value: BadEffort when they
+	# are not in its form, SwimDistances for a swim time over a distance other
+	# than a 400 and a 200, BadSport for a sport no question asks. One swim
+	# time alone reads, and the relation refuses it (OneTime). `setting` is a
+	# swim's, `pool` unless the athlete says `open water`.
+	parse : Str, Str, Str -> Try(Words, [BadEffort, SwimDistances, BadSport])
+	parse = |sport, effort, setting| {
+		low = Str.with_ascii_lowercased(Str.trim(effort))
+		blank = { ..no_words, sport, setting: if (sport == "swim") (if (setting == "open water") "open water" else "pool") else "" }
+		tokens = List.keep_if(Str.split_on(Str.replace_each(Str.replace_each(low, "/", " "), ",", " "), " "), |t| !(Str.is_empty(t)))
+		if !(List.contains(sports, sport)) {
+			Err(BadSport)
+		} else if low == "none" {
+			Ok({ ..blank, relation: declined })
+		} else if sport == "run" {
+			match tokens {
+				[d, t] =>
+					match (parse_distance(d), parse_time(t)) {
+						(Ok(dist), Ok(secs)) if !(dist.yards) => Ok({ ..blank, relation: run_relation, metres: dist.metres, seconds: secs })
+						_ => Err(BadEffort)
+					}
+				_ => Err(BadEffort)
+			}
+		} else if sport == "ride" {
+			match tokens {
+				[d, w] =>
+					match (parse_duration(d), parse_watts(w)) {
+						(Ok(secs), Ok(watts)) => Ok({ ..blank, relation: if (near_m(secs, 3600.0)) ride_60_relation else ride_20_relation, seconds: secs, watts })
+						_ => Err(BadEffort)
+					}
+				_ => Err(BadEffort)
+			}
+		} else if sport == "row" {
+			match tokens {
+				[d, w] if Str.ends_with(w, "w") =>
+					match (parse_duration(d), parse_watts(w)) {
+						(Ok(secs), Ok(watts)) => Ok({ ..blank, relation: erg_watts_relation, seconds: secs, watts })
+						_ => Err(BadEffort)
+					}
+				[d, t] =>
+					match (parse_distance(d), parse_time(t)) {
+						(Ok(dist), Ok(secs)) if !(dist.yards) => Ok({ ..blank, relation: erg_pace_relation, metres: dist.metres, seconds: secs })
+						_ => Err(BadEffort)
+					}
+				_ => Err(BadEffort)
+			}
+		} else {
+			swim_pairs(blank, tokens)
+		}
+	}
+
+	# a swim's tokens: one or two distances with their times, a 400 and a 200
+	# of one pool's unit
+	swim_pairs : Words, List(Str) -> Try(Words, [BadEffort, SwimDistances, BadSport])
+	swim_pairs = |blank, tokens| {
+		pair = |d, t|
+			match (parse_distance(d), parse_time(t)) {
+				(Ok(dist), Ok(secs)) => Ok({ dist, secs })
+				_ => Err(BadEffort)
+			}
+		long = |p| near_m(p.dist.metres, if (p.dist.yards) 365.76 else 400.0)
+		short = |p| near_m(p.dist.metres, if (p.dist.yards) 182.88 else 200.0)
+		swim = |p400, t200, m200| Ok({ ..blank, relation: swim_relation, metres: p400.dist.metres, seconds: p400.secs, metres2: m200, seconds2: t200 })
+		match tokens {
+			[d, t] =>
+				match pair(d, t) {
+					Ok(p) if long(p) => swim(p, 0.0, p.dist.metres / 2.0)
+					Ok(p) if short(p) => Ok({ ..blank, relation: swim_relation, metres: p.dist.metres * 2.0, seconds: 0.0, metres2: p.dist.metres, seconds2: p.secs })
+					Ok(_) => Err(SwimDistances)
+					Err(_) => Err(BadEffort)
+				}
+			[d1, t1, d2, t2] =>
+				match (pair(d1, t1), pair(d2, t2)) {
+					(Ok(a), Ok(b)) if a.dist.yards == b.dist.yards and long(a) and short(b) => swim(a, b.secs, b.dist.metres)
+					(Ok(a), Ok(b)) if a.dist.yards == b.dist.yards and long(b) and short(a) => swim(b, a.secs, a.dist.metres)
+					(Ok(_), Ok(_)) => Err(SwimDistances)
+					_ => Err(BadEffort)
+				}
+			_ => Err(BadEffort)
+		}
+	}
+
+	# ── the words the athlete reads ──────────────────────────────────────
+
+	# a number without the zeros after its point
+	plain : F64 -> Str
+	plain = |v| {
+		s = Render.fmt2(v)
+		if (Str.contains(s, ".")) Str.drop_suffix(Str.drop_suffix(Str.drop_suffix(s, "0"), "0"), ".") else s
+	}
+
+	clock : F64 -> Str
+	clock = |secs| {
+		whole = secs.round_to_i64_try().ok_or(0)
+		if (whole >= 3600) "${(whole // 3600).to_str()}:${Dates.pad2((whole % 3600) // 60)}:${Dates.pad2(whole % 60)}" else Fmt.mmss(whole)
+	}
+
+	distance_words : F64, Bool -> Str
+	distance_words = |metres, yards|
+		if (yards) "${plain(metres / 0.9144)} yd"
+		else if (near_m(metres, 21097.5)) "a half marathon"
+		else if (metres >= 1000.0) "${plain(metres / 1000.0)} km"
+		else "${plain(metres)} m"
+
+	minutes_words : F64 -> Str
+	minutes_words = |secs| if (near_m(secs, 3600.0)) "an hour" else "${plain(secs / 60.0)} minutes"
+
+	# The effort as the athlete told it, in plain words.
+	describe : Words -> Str
+	describe = |w|
+		if (w.relation == run_relation or w.relation == erg_pace_relation) "${distance_words(w.metres, Bool.False)} in ${clock(w.seconds)}"
+		else if (w.relation == ride_20_relation or w.relation == ride_60_relation or w.relation == erg_watts_relation) "${minutes_words(w.seconds)} at ${plain(w.watts)} W"
+		else if w.relation == swim_relation {
+			yd = w.metres < 390.0
+			four = if (w.seconds > 0.0) "a 400 in ${clock(w.seconds)}" else ""
+			two = if (w.seconds2 > 0.0) "a 200 in ${clock(w.seconds2)}" else ""
+			unit = if (yd) " (yards)" else ""
+			"${Str.join_with(List.keep_if([four, two], |x| !(Str.is_empty(x))), " and ")}${unit}"
+		} else if (w.relation == declined) "none given"
+		else ""
+
+	# A threshold in the words its sport reads it in: watts for a ride or an
+	# erg row, a pace per km for a run and per 100 m for a swim, with the
+	# speed beside it.
+	threshold_words : Str, F64 -> Str
+	threshold_words = |sport, v|
+		if (signal(sport) == "power") "${Render.fmt0(v)} W"
+		else if (v <= 0.0) "none"
+		else if (sport == "swim") "${clock(100.0 / v)} a 100 m (${Render.fmt2(v)} m/s)"
+		else "${clock(1000.0 / v)} a km (${Render.fmt2(v)} m/s)"
+
+	# how a relation turns the words into a threshold, for the athlete
+	relation_words : Str -> Str
+	relation_words = |rel|
+		if (rel == run_relation) "Riegel's equation carried to an hour"
+		else if (rel == ride_20_relation) "95% of a 20-minute average power"
+		else if (rel == ride_60_relation) "an hour's average power, which is FTP itself"
+		else if (rel == erg_pace_relation) "the watts Concept2's formula gives the piece's pace, times 0.95, cycling's factor: no rowing study behind it was found"
+		else if (rel == erg_watts_relation) "95% of the monitor's average watts, cycling's factor: no rowing study behind it was found"
+		else if (rel == swim_relation) "the critical swim speed of the 400 and the 200"
+		else ""
+
+	# the sessions a sport's told threshold scores, and what replaces it
+	scores_words : Words -> Str
+	scores_words = |w|
+		if (w.sport == "run") "road runs"
+		else if (w.sport == "ride") "rides"
+		else if (w.sport == "row") "erg rows"
+		else if (w.setting == "open water") "open-water swims"
+		else "pool swims"
+
+	replaced_by : Str -> Str
+	replaced_by = |sport|
+		if (sport == "run") "a hard run or a 5k or 3k test"
+		else if (sport == "ride") "a hard ride with power or an ftp20, ramp or cp3-12 test"
+		else if (sport == "row") "a hard erg piece or an ftp20 test on the erg"
+		else "a hard 400 and 200 or a css test"
+
+	# The refusal of words a sport's relation does not read, as an error code
+	# and the plain sentence that says why and what sets one instead.
+	refusal : Words, Refusal -> { code : Str, message : Str }
+	refusal = |w, r| {
+		told = describe(w)
+		range = |m| { code: "effort_out_of_range", message: m }
+		implausible = |m| { code: "effort_implausible", message: m }
+		match r {
+			TooShort if w.sport == "run" => range("A run of ${told} is shorter than the efforts stride reads a threshold pace from: 1.5 km or more, lasting at least 3.5 minutes. A longer run without walking breaks sets one.")
+			TooShort => range("A piece of ${told} lasts less than the 20 minutes the rowing threshold is read from, and no single factor turns a shorter piece into one. A piece of 20 minutes or more sets one.")
+			TooLong => range("${told} is longer than a half marathon, and a pace held that long reads a threshold too fast, so it sets none. A race or hard run from 1.5 km to a half marathon sets one.")
+			UnpublishedDuration => range("stride turns only a 20-minute or a 60-minute average power into an FTP: those are the durations the relation is published for. ${told} sets none.")
+			NoEffort => range("${told} is no effort to read a threshold from.")
+			OneTime => range("Critical swim speed is read from the gap between an all-out 400 and an all-out 200, so one time alone sets none. A 400 and a 200, each swum all-out, set it.")
+			NotHard => implausible("${told}: the 200 is not faster per length than the 400, which two all-out swims always are, so they set no critical swim speed.")
+			PastRecord => implausible("${told} is faster than the world record, so it is not a time ${if (w.sport == "swim") "a swim" else if (w.sport == "row") "an erg piece" else "a run"} could take.")
+			Declined => range("No effort was given.")
+			UnknownRelation => range("${told} is not an effort stride reads.")
+		}
+	}
 }
 
 # a told 5 km in 25:00 is a run's threshold through Riegel's hour, 3.172 m/s,
@@ -326,4 +576,84 @@ expect {
 		and Str.contains(pace, "date(a.start_local) >= date(:told_d_run, '-60 days') AND date(a.start_local) <= date(:told_d_run, '+90 days')")
 		and Str.contains(pace, "ra.sport_family = 'Run' AND ${pop_of("ra")} = 'Run@outdoor' AND ra.start_local >= :told_d_run AND date(ra.start_local) <= date(a.start_local) AND COALESCE(rm.pace_source_used, '') IN ('test', 'derived')")
 		and Str.ends_with(pace, "THEN :told_v_run ELSE 0 END)")
+}
+
+# each sport's answer reads in its question's form, and `none` declines
+expect {
+	p = |sport, effort| Told.parse(sport, effort, "")
+	ok = |r, rel, m, s, w|
+		match r {
+			Ok(x) => x.relation == rel and (x.metres - m).abs() < 0.001 and (x.seconds - s).abs() < 0.001 and (x.watts - w).abs() < 0.001
+			Err(_) => Bool.False
+		}
+	ok(p("run", "5k/25:00"), Told.run_relation, 5000.0, 1500.0, 0.0)
+		and ok(p("run", "5000m 32:00"), Told.run_relation, 5000.0, 1920.0, 0.0)
+		and ok(p("run", "half/1:45:30"), Told.run_relation, 21097.5, 6330.0, 0.0)
+		and ok(p("run", "mile/7:05"), Told.run_relation, 1609.344, 425.0, 0.0)
+		and ok(p("ride", "20m/210W"), Told.ride_20_relation, 0.0, 1200.0, 210.0)
+		and ok(p("ride", "1h 180"), Told.ride_60_relation, 0.0, 3600.0, 180.0)
+		and ok(p("ride", "5min/280w"), Told.ride_20_relation, 0.0, 300.0, 280.0)
+		and ok(p("row", "5000m/21:40"), Told.erg_pace_relation, 5000.0, 1300.0, 0.0)
+		and ok(p("row", "20m/180W"), Told.erg_watts_relation, 0.0, 1200.0, 180.0)
+		and ok(p("run", "NONE"), Told.declined, 0.0, 0.0, 0.0)
+}
+
+# a swim reads a 400 and a 200 in either order and in either pool's unit;
+# one time reads and its relation refuses it; any other distance, or a 400
+# and a 200 of two units, is refused as a swim's distances
+expect {
+	p = |effort| Told.parse("swim", effort, "")
+	swim = |r, m, t400, t200|
+		match r {
+			Ok(x) => x.relation == Told.swim_relation and x.setting == "pool" and (x.metres - m).abs() < 0.001 and (x.seconds - t400).abs() < 0.001 and (x.seconds2 - t200).abs() < 0.001
+			Err(_) => Bool.False
+		}
+	swim(p("400m/8:10,200m/3:50"), 400.0, 490.0, 230.0)
+		and swim(p("200m 3:50 400m 8:10"), 400.0, 490.0, 230.0)
+		and swim(p("400yd/7:00,200yd/3:20"), 365.76, 420.0, 200.0)
+		and swim(p("400m/8:10"), 400.0, 490.0, 0.0)
+		and p("1500m/25:00") == Err(SwimDistances)
+		and p("400m/8:10,200yd/3:50") == Err(SwimDistances)
+		and (Told.parse("swim", "400m/8:10,200m/3:50", "open water")).map_ok(|x| x.setting) == Ok("open water")
+}
+
+# an unreadable answer is refused as unreadable, a sport no question asks as
+# that, and a run's distance in yards as unreadable
+expect Told.parse("run", "five k in 25", "") == Err(BadEffort)
+expect Told.parse("run", "5k/25", "") == Err(BadEffort)
+expect Told.parse("run", "5k/25:61", "") == Err(BadEffort)
+expect Told.parse("run", "400yd/1:30", "") == Err(BadEffort)
+expect Told.parse("ride", "20m", "") == Err(BadEffort)
+expect Told.parse("walk", "5k/50:00", "") == Err(BadSport)
+
+# the words an athlete reads back: the effort, the threshold, and each
+# refusal's code with what sets one instead
+expect {
+	w = |sport, effort| (Told.parse(sport, effort, "")) ?? Told.no_words
+	Told.describe(w("run", "5k/25:00")) == "5 km in 25:00"
+		and Told.describe(w("ride", "20m/230W")) == "20 minutes at 230 W"
+		and Told.describe(w("ride", "60m/210W")) == "an hour at 210 W"
+		and Told.describe(w("row", "6000m/24:00")) == "6 km in 24:00"
+		and Told.describe(w("swim", "400m/7:00,200m/3:20")) == "a 400 in 7:00 and a 200 in 3:20"
+		and Told.describe(w("run", "half/1:45:30")) == "a half marathon in 1:45:30"
+		and Told.threshold_words("run", 3.17218) == "5:15 a km (3.17 m/s)"
+		and Told.threshold_words("swim", 200.0 / 220.0) == "1:50 a 100 m (0.91 m/s)"
+		and Told.threshold_words("ride", 218.5) == "219 W"
+}
+expect {
+	w = |sport, effort| (Told.parse(sport, effort, "")) ?? Told.no_words
+	code = |sport, effort|
+		match Told.value(w(sport, effort), 1.0) {
+			Ok(_) => "set"
+			Err(r) => (Told.refusal(w(sport, effort), r)).code
+		}
+	code("run", "800m/4:10") == "effort_out_of_range"
+		and code("run", "marathon/3:30:00") == "effort_out_of_range"
+		and code("run", "5k/11:00") == "effort_implausible"
+		and code("ride", "5m/280W") == "effort_out_of_range"
+		and code("row", "2000m/8:10") == "effort_out_of_range"
+		and code("swim", "400m/8:10") == "effort_out_of_range"
+		and code("swim", "400m/6:40,200m/3:20") == "effort_implausible"
+		and code("run", "2k/13:00") == "set"
+		and Str.contains((Told.refusal(w("row", "2000m/8:10"), TooShort)).message, "A piece of 2 km in 8:10 lasts less than the 20 minutes")
 }

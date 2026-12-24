@@ -163,6 +163,32 @@ derivation, sets the threshold.
 
 Unmarks a threshold test. The next `stride analyze` scores the sessions it covered against the derivation again.
 
+### `stride test report <sport> <effort|none> [--date=YYYY-MM-DD] [--open-water]`
+
+_My best recent effort was this._ Keeps one recent best effort per sport in the athlete's own words, and the threshold
+it sets through a published relation (ADR 0032): a run's distance and time from 1.5 km to a half marathon
+(`run 5k/25:00`, Riegel's equation carried to an hour), a ride's 20-minute or hour's average power from a power meter
+(`ride 20m/210W`, the relation `ftp20` reads), an erg piece of 20 minutes or more by its distance and time or by the
+monitor's average watts (`row 5000m/21:40`, `row 20m/180W`, through Concept2's formula and cycling's 0.95, for which no
+rowing study was found), and a swim's all-out 400 and 200 (`swim 400m/8:10,200m/3:50`, or in yards, critical swim
+speed). `--date` is the day the effort was made, today when left out; `--open-water` says a swim's times were swum in
+open water, so they set the open-water swims' threshold and not the pool's. `none` keeps that the athlete has no such
+effort, so `stride setup` does not ask again. Telling a sport again replaces what was kept for it.
+
+The told threshold scores only the sessions of its population that no marked test and no evidenced derivation sets, from
+60 days before its date to 90 days after, until the first session of its population on or after its date is scored
+against a test or a derivation; from that day it scores nothing more, whether the measured threshold is faster or
+slower, and it does not come back. A load it scored reads medium confidence, and every surface that shows the threshold
+names its source `self_reported`. Words in no sport's form are refused with `bad_effort`; an effort outside its
+relation's range (a run under 1.5 km or 3.5 minutes or past a half marathon, a ride of any other duration, an erg piece
+under 20 minutes, a single swim time, other swim distances) with `effort_out_of_range`; and a time past the world
+record, or a 200 no faster per length than the 400, with `effort_implausible`. Run `stride analyze` afterwards.
+
+### `stride test remove-report <sport>`
+
+Forgets the told effort, or the declination, kept for a sport. The next `stride analyze` scores its sessions as before
+it was told.
+
 ### `stride import <zip|dir>`
 
 Loads a **Strava account export** (the ZIP from Settings → My Account → Download or Delete Your Account) —

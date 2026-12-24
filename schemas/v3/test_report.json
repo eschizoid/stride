@@ -1,0 +1,121 @@
+{
+  "title": "test_report",
+  "description": "Result of `stride test report <sport> <effort|none> [--date=YYYY-MM-DD] [--open-water]`: one recent best effort the athlete told stride, in their words, and the threshold it sets until a marked test or an evidenced derivation in its population replaces it (ADR 0032). With `none`, the sport is kept as declined and sets nothing.",
+  "type": "object",
+  "additionalKeys": false,
+  "required": [
+    "sport",
+    "declined",
+    "relation",
+    "setting",
+    "distance_m",
+    "seconds",
+    "watts",
+    "distance2_m",
+    "seconds2",
+    "effort",
+    "effort_date",
+    "told_on",
+    "signal",
+    "threshold",
+    "unit",
+    "scores_from",
+    "scores_until",
+    "replaced"
+  ],
+  "properties": {
+    "sport": {
+      "type": "string",
+      "enum": [
+        "run",
+        "ride",
+        "row",
+        "swim"
+      ]
+    },
+    "declined": {
+      "type": "boolean",
+      "description": "True when the athlete said there is no such effort: nothing is set, and setup does not ask again."
+    },
+    "relation": {
+      "type": "string",
+      "enum": [
+        "riegel_hour",
+        "ftp20",
+        "ftp60",
+        "concept2_ftp20",
+        "monitor_ftp20",
+        "css_pair",
+        "declined"
+      ],
+      "description": "How the words become a threshold, and which of the number fields carry them: riegel_hour reads distance_m and seconds; ftp20 and ftp60 seconds and watts; concept2_ftp20 distance_m and seconds; monitor_ftp20 seconds and watts; css_pair the 400 in distance_m and seconds and the 200 in distance2_m and seconds2. A field the relation does not read is 0."
+    },
+    "setting": {
+      "type": "string",
+      "enum": [
+        "",
+        "pool",
+        "open water"
+      ],
+      "description": "Where a swim's times were swum; empty for every other sport."
+    },
+    "distance_m": {
+      "type": "number"
+    },
+    "seconds": {
+      "type": "number"
+    },
+    "watts": {
+      "type": "number"
+    },
+    "distance2_m": {
+      "type": "number"
+    },
+    "seconds2": {
+      "type": "number"
+    },
+    "effort": {
+      "type": "string",
+      "description": "The effort in plain words, as the athlete reads it back."
+    },
+    "effort_date": {
+      "type": "string",
+      "description": "The day the effort was made, YYYY-MM-DD; empty when declined."
+    },
+    "told_on": {
+      "type": "string",
+      "description": "The athlete's day it was told, YYYY-MM-DD."
+    },
+    "signal": {
+      "type": "string",
+      "enum": [
+        "power",
+        "pace"
+      ]
+    },
+    "threshold": {
+      "type": "number",
+      "description": "The threshold the effort sets, in `unit`; 0 when declined."
+    },
+    "unit": {
+      "type": "string",
+      "enum": [
+        "W",
+        "m/s",
+        ""
+      ]
+    },
+    "scores_from": {
+      "type": "string",
+      "description": "The first day it scores, 60 days before effort_date; empty when declined."
+    },
+    "scores_until": {
+      "type": "string",
+      "description": "The last day it can score, 90 days after effort_date, unless a marked test or an evidenced derivation replaces it first; empty when declined."
+    },
+    "replaced": {
+      "type": "boolean",
+      "description": "True when it replaced an effort or a declination kept for the sport before."
+    }
+  }
+}

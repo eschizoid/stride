@@ -399,7 +399,9 @@ rate=1,2
 relabel=1,2,3
 skip=1,2
 strength import=1
+test remove-report=1
 test remove=1
+test report=1,2
 test=1,2
 top=1
 tte pace=1,2
@@ -465,7 +467,9 @@ review=1
 setup=1
 skip=1,2,3
 strength import=1
+test remove-report=1
 test remove=1
+test report=1,2,3
 test=1,2
 top=1,2,3
 tte pace=1,2
@@ -490,6 +494,7 @@ fi
 # never for placeholder names — the asymmetry is the rule's own. Last of the four so
 # the wider failures speak first.
 EXPECTED_LITERALS='sync=--all
+test report=--open-water
 test=--apply-zones
 viz show=--wait
 viz tick=--no-ack

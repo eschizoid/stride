@@ -77,15 +77,16 @@ E2eAgent :: [].{
 		# this build `complete x x x x`, still usage, still green, while `complete x x x` (the
 		# arity the table now advertises) answers usage and nothing asks.
 		shortfall = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.network == false) | [.name] + [.args[] ${junk}] | join(\" \")' | { while read -r line; do code=$(HOME='${arity_probe}' STRIDE_FORMAT=json '${ctx.bin}' $line 2>/dev/null | jq -r '.error.code // \"ok\"'); [ \"$code\" = \"usage\" ] && echo \"$line\"; done; true; } | tr '\\n' '|'"))
-		# FIVE named exceptions, because for these the parser validates the VALUE at parse
+		# Named exceptions, because for these the parser validates the VALUE at parse
 		# time, so `usage` there is a value verdict rather than an arity one — which is the
 		# limit of the observation this whole block rests on. `viz tick` declares the literal
 		# `--no-ack` and refuses anything else; `test` declares the literal `--apply-zones`
-		# the same way; `week` declares the literal `all`; `reps` and `review` refuse a
-		# non-date; `progress` has dedicated `asc`/`desc` arms and refuses a second token
-		# that is neither. Pinned by name so a seventh is a line in the diff rather than a
-		# silent member.
-		check!("...and exactly what the table declares is never one, bar the six that parse-check their value (got: ${shortfall})", shortfall == "test x x x|viz tick x|review x|progress x x|reps x|week x|")?
+		# the same way, and `test report` the literal `--open-water` and a `--date=` value;
+		# `week` declares the literal `all`; `reps` and `review` refuse a non-date;
+		# `progress` has dedicated `asc`/`desc` arms and refuses a second token that is
+		# neither. Pinned by name so another is a line in the diff rather than a silent
+		# member.
+		check!("...and exactly what the table declares is never one, bar the seven that parse-check their value (got: ${shortfall})", shortfall == "test x x x|test report x x x x|viz tick x|review x|progress x x|reps x|week x|")?
 		# ...and one REQUIRED argument short is always a usage error, which the total-
 		# driven bounds cannot see: flipping an optional to required leaves both
 		# unmoved — and declaring `complete <activity_id>` required erases
