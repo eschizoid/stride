@@ -674,7 +674,6 @@ ReportHealth :: [].{
 			with_estimated_power: cov.with_estimated_power,
 			with_streams: cov.with_streams,
 			unanalyzed: cov.unanalyzed,
-			zero_load: cov.zero_load,
 			undateable_activities: cov.undateable,
 			unrankable_activities: cov.unrankable,
 			rated: rated_total,
@@ -684,10 +683,6 @@ ReportHealth :: [].{
 			strength_unread_lines: List.fold(unread_sets, 0, |n, u| n + List.len(u.lines).to_i64_wrap()),
 			strength_unread_ids: List.map(unread_sets, |u| u.id),
 			scored_by: models,
-			conf_high: conf.hi,
-			conf_medium: conf.med,
-			conf_low: conf.lo,
-			conf_none: conf.non,
 			# every session of the history and its moving time by confidence
 			# tier, in all and per family, the unscored ones included; an
 			# estimated session is in the low tier and counted again in
@@ -894,10 +889,10 @@ ReportHealth :: [].{
 						[
 							"",
 							"  confidence (how measured each load is):",
-							"    high (power, or pace on a run, a row or a swim): ${(p.conf_high).to_str()}",
-							"    medium (HR / RPE): ${(p.conf_medium).to_str()}",
-							"    low (relative effort, your median, scaled heart rate, pace on another sport): ${(p.conf_low).to_str()}",
-							"    none (unscored): ${(p.conf_none).to_str()}",
+							"    high (power, or pace on a run, a row or a swim): ${(conf.hi).to_str()}",
+							"    medium (HR / RPE): ${(conf.med).to_str()}",
+							"    low (relative effort, your median, scaled heart rate, pace on another sport): ${(conf.lo).to_str()}",
+							"    none (unscored): ${(conf.non).to_str()}",
 							"",
 						],
 						RenderDoctor.coverage_lines(p.coverage),
@@ -908,7 +903,7 @@ ReportHealth :: [].{
 							"  hr-less endurance sessions in a row: ${(p.hr_missing_streak).to_str()}",
 							"  rides on estimated power (30d): ${(p.estimated_power_count_30d).to_str()}",
 							"  implausible heart-rate and power samples dropped (30d): ${Render.fmt1(p.junk_filtered_pct_30d)}% overall · worst session ${Render.fmt1(p.junk_worst_session_pct_30d)}%",
-							"  zero load (no usable data): ${(p.zero_load).to_str()}",
+							"  zero load (no usable data): ${(cov.zero_load).to_str()}",
 							"  not yet analyzed: ${(p.unanalyzed).to_str()}",
 							"  fitness start: ${RenderFitness.start_line(p.fitness_start)}",
 							# Beside "not yet analyzed", not replacing it: one is what has
@@ -1119,18 +1114,6 @@ ReportHealth :: [].{
 				Ok(rows) => List.first(rows) ?? ""
 				Err(_) => ""
 			}
-			# the short-rung column, which the window always leaves NULL since the
-			# power view folds nothing: -1 (its own read for the same reason)
-			cs_rows = Sql.query_many!({
-				path: Path.utf8(path),
-				query: "SELECT COALESCE(curve_short, -1) AS fcs FROM viz_focus WHERE id = 1",
-				bindings: [],
-				rows: Sql.i64("fcs"),
-			})
-			curve_short = match cs_rows {
-				Ok(rows) => List.first(rows) ?? -1
-				Err(_) => -1
-			}
 			# the session the map's card is up for, -1 when none is or the
 			# window never reported one (its own read for the same reason)
 			mi_rows = Sql.query_many!({
@@ -1276,12 +1259,12 @@ ReportHealth :: [].{
 				}
 				Err(_) => no_write_error
 			}
-			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", layers: "", pane: "", week: "", setting: "", place: "", places: [], sync: sync_of(Bool.False, "", 0), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", map_id: -1, weather: "", layers: "", pane: "", week: "", setting: "", place: "", places: [], sync: sync_of(Bool.False, "", 0), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 			focus = match focus_rows {
 				Err(_) => absent
 				Ok(rows) => match List.first(rows) {
 					Err(_) => absent
-					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: RenderDoctor.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, curve_short, map_id, weather, layers, pane, week, setting, place, places, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: RenderDoctor.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, map_id, weather, layers, pane, week, setting, place, places, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 				}
 			}
 			# the last ten directives, newest first, each with its status and
@@ -1412,7 +1395,7 @@ ReportHealth :: [].{
 			Ok(e) => e == 1
 			Err(_) => Bool.False
 		}
-		none = { found: Bool.False, acked: Bool.False, id: -1, status: "none", view: -1, range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, capture: "", family: "", short: -1, layers: "", error: "" }
+		none = { found: Bool.False, acked: Bool.False, id: -1, status: "none", view: -1, range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, capture: "", family: "", layers: "", error: "" }
 		or_int = |r, fallback| match r {
 			Ok(x) => x
 			Err(_) => fallback
@@ -1482,7 +1465,7 @@ ReportHealth :: [].{
 							if (!t.ack) "pending"
 							else if (List.is_empty(marked)) "raced"
 							else Bus.mark_status(cap_ref)
-						{ found: Bool.True, acked: status == Bus.mark_status(cap_ref), id: w.id, status, view: w.v, range: w.rg, cursor_day: w.cd, trace_day: w.td, trace_id: w.ti, ghost_day: w.gd, ghost_id: w.gi, capture: w.cp, family: w.fm, short: w.sh, layers: w.ly, error: cap_ref }
+						{ found: Bool.True, acked: status == Bus.mark_status(cap_ref), id: w.id, status, view: w.v, range: w.rg, cursor_day: w.cd, trace_day: w.td, trace_id: w.ti, ghost_day: w.gd, ghost_id: w.gi, capture: w.cp, family: w.fm, layers: w.ly, error: cap_ref }
 					}
 				}
 			}

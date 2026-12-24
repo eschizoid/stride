@@ -17,7 +17,6 @@
     "capture",
     "error",
     "family",
-    "short",
     "layers"
   ],
   "additionalKeys": false,
@@ -67,10 +66,6 @@
     "family": {
       "type": "string",
       "description": "the curve the directive asked the power view to show: a sport family's head for its power curve, or pace:<sport_type> for that sport's pace curve; empty when it asked for none; a value outside that vocabulary is refused by name"
-    },
-    "short": {
-      "type": "integer",
-      "description": "what the directive asked of the power view's short rungs, -1 when it asked nothing; the power view has none, so any value is refused by name"
     },
     "layers": {
       "type": "string",

@@ -902,10 +902,10 @@ E2eWindow :: [].{
 		_ = sql!(ctx.db, "INSERT INTO viz_directives (view, family) VALUES (1, 'pace:Ride');")
 		check!("...as is a pace key over a sport whose speed is not its effort", strjq!(ctx, ["viz", "tick"], ".data | .status + \"/\" + .error") == "applied_partial/family pace:Ride not a pace sport")?
 		# the power view's short rungs: the view folds none, so a directive's
-		# short is refused by name whatever its value, and the tick still echoes
-		# what was asked
+		# short is refused by name whatever its value, the refusal naming the
+		# value asked
 		_ = sql!(ctx.db, "INSERT INTO viz_directives (view, short) VALUES (1, 1);")
-		check!("a directive asking for the short rungs is refused by name, its value echoed", strjq!(ctx, ["viz", "tick"], ".data | .status + \"/\" + (.short | tostring) + \"/\" + .error") == "applied_partial/1/short 1 refused: the power view shows no duration under 5 minutes")?
+		check!("a directive asking for the short rungs is refused by name", strjq!(ctx, ["viz", "tick"], ".data | .status + \"/\" + .error") == "applied_partial/short 1 refused: the power view shows no duration under 5 minutes")?
 		_ = sql!(ctx.db, "INSERT INTO viz_directives (view, short) VALUES (1, 0);")
 		check!("...and so is one folding them", strjq!(ctx, ["viz", "tick"], ".data | .status + \"/\" + .error") == "applied_partial/short 0 refused: the power view shows no duration under 5 minutes")?
 		# pending until reported: a cycle that does not ack leaves the winner

@@ -77,13 +77,13 @@ E2eSurfaces :: [].{
 		check!("doctor rated 1", strjq!(ctx, ["doctor"], ".data.rated") == "1")?
 		check!("doctor strength_unrated 0", strjq!(ctx, ["doctor"], ".data.strength_unrated") == "0")?
 		check!("doctor scored_by session_rpe 1", strjq!(ctx, ["doctor"], "[.data.scored_by[] | select(.model==\"session_rpe\") | .n] | add // 0") == "1")?
-		check!("doctor conf_high >= 1", sfloat(strjq!(ctx, ["doctor"], ".data.conf_high")) >= 1.0)?
-		check!("doctor conf_medium >= 1", sfloat(strjq!(ctx, ["doctor"], ".data.conf_medium")) >= 1.0)?
-		ch = strjq!(ctx, ["doctor"], ".data.conf_high")
+		check!("doctor counts a high-confidence session", sfloat(strjq!(ctx, ["doctor"], ".data.coverage.total.high.sessions")) >= 1.0)?
+		check!("doctor counts a medium-confidence session", sfloat(strjq!(ctx, ["doctor"], ".data.coverage.total.medium.sessions")) >= 1.0)?
+		ch = strjq!(ctx, ["doctor"], ".data.coverage.total.high.sessions")
 		# This must enumerate EVERY rung the code maps to `high`, including rtss and
 		# erg_pace: a rung missing from this list leaves the mapping free to drop it.
 		powr = strjq!(ctx, ["doctor"], "[.data.scored_by[] | select(.model==\"power_stream\" or .model==\"weighted_watts\" or .model==\"avg_watts\" or .model==\"rtss\" or .model==\"erg_pace\") | .n] | add // 0")
-		check!("conf_high == every rung mapped to high", ch == powr)?
+		check!("the high tier holds every rung mapped to high", ch == powr)?
 		# coverage counts activities, not metrics rows: every session and its
 		# moving time, each in one tier, the families adding up to the total
 		cov_adds = strjq!(ctx, ["doctor"], ".data | .coverage.total as $t | [$t.sessions == .activities, $t.high.sessions + $t.medium.sessions + $t.low.sessions + $t.unscored.sessions == $t.sessions, $t.high.moving_time + $t.medium.moving_time + $t.low.moving_time + $t.unscored.moving_time == $t.moving_time, ([.coverage.families[].moving_time] | add // 0) == $t.moving_time, $t.estimated.sessions <= $t.low.sessions] | all")

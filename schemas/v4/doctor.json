@@ -7,10 +7,6 @@
     "awaiting_metrics",
     "awaiting_metrics_known",
     "concurrent_reads_ok",
-    "conf_high",
-    "conf_low",
-    "conf_medium",
-    "conf_none",
     "config_error",
     "estimated_power_count_30d",
     "ftp_derived_sports",
@@ -43,7 +39,6 @@
     "with_power",
     "with_estimated_power",
     "with_streams",
-    "zero_load",
     "zones_set",
     "timezone_known",
     "forecast_check",
@@ -83,18 +78,6 @@
     },
     "concurrent_reads_ok": {
       "type": "boolean"
-    },
-    "conf_high": {
-      "type": "integer"
-    },
-    "conf_low": {
-      "type": "integer"
-    },
-    "conf_medium": {
-      "type": "integer"
-    },
-    "conf_none": {
-      "type": "integer"
     },
     "config_error": {
       "type": "string",
@@ -205,9 +188,6 @@
       "description": "Activities whose only watts are Strava's estimate (device_watts 0): what every surface calls estimated power only (no power meter). Disjoint from with_power."
     },
     "with_streams": {
-      "type": "integer"
-    },
-    "zero_load": {
       "type": "integer"
     },
     "zones_set": {
@@ -1520,7 +1500,7 @@
         "total",
         "families"
       ],
-      "description": "Every session of the history and its moving time by confidence tier, in all and per sport family, the unscored ones included, so a history whose long sessions went unscored reads so in hours as well as sessions. A tier is read from load_model and sport type at read time, as conf_high to conf_none are; conf_* count metrics rows, this counts activities, so a session not yet analyzed is unscored here. The tiers high, medium, low and unscored add up to the total; estimated is a part of low.",
+      "description": "Every session of the history and its moving time by confidence tier, in all and per sport family, the unscored ones included, so a history whose long sessions went unscored reads so in hours as well as sessions. A tier is read from load_model and sport type at read time. This counts activities, so a session not yet analyzed is unscored here. The tiers high, medium, low and unscored add up to the total; estimated is a part of low.",
       "properties": {
         "total": {
           "type": "object",
