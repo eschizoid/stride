@@ -21,6 +21,7 @@ const std = @import("std");
 const vt = @import("ghostty-vt");
 const protocol = @import("protocol.zig");
 const grid = @import("grid.zig");
+const feed = @import("feed.zig");
 const cmdline = @import("cmdline.zig");
 const plat = @import("plat.zig").system;
 
@@ -45,7 +46,7 @@ const listen_backlog = 128;
 
 var mutex: plat.Mutex = .{};
 var terminal: vt.Terminal = undefined;
-var stream: vt.TerminalStream = undefined;
+var stream: feed.Stream = undefined;
 var render: vt.RenderState = .empty;
 var generation: u32 = 1;
 var child_state: grid.ChildState = .{};
@@ -213,7 +214,7 @@ fn daemon(ready: plat.Ready, listener: plat.Socket, port: u16, cols: u16, rows: 
     // attributes, colours) and wait for the answers on their input.
     handler.effects.write_pty = &writePty;
     handler.effects.device_attributes = &deviceAttributes;
-    stream = .init(.{ .allocator = gpa, .handler = handler });
+    stream = .init(.{ .allocator = gpa, .handler = .{ .inner = handler } });
 
     writeSession(ready, port);
     switch (plat.spawn(gpa, cols, rows, program)) {
@@ -521,7 +522,7 @@ fn serveWindow(peer: *Peer) void {
                 // it was, and the window's next grid shows the size it has.
                 if (plat.ptyResize(c, r) == null) {
                     lock();
-                    stream.handler.resize(.{ .cols = c, .rows = r }) catch {};
+                    stream.handler.inner.resize(.{ .cols = c, .rows = r }) catch {};
                     generation +%= 1;
                     changed.broadcast();
                     unlock();

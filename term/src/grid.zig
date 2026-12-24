@@ -3,6 +3,7 @@
 const std = @import("std");
 const vt = @import("ghostty-vt");
 const protocol = @import("protocol.zig");
+const input = @import("feed.zig");
 
 pub const ChildState = struct {
     state: protocol.Child = .running,
@@ -165,7 +166,7 @@ const Fixture = struct {
     }
 
     fn feed(self: *Fixture, bytes: []const u8) void {
-        var stream = self.terminal.vtStream();
+        var stream = input.stream(&self.terminal);
         defer stream.deinit();
         stream.nextSlice(bytes);
     }
@@ -369,26 +370,34 @@ test "a Kitty graphics image leaves the text around it as it was" {
 }
 
 test "an emoji sequence is one code point per cell, so the text after it sits where the cells say, and U+FE0F after an emoji is flagged" {
-    var f = try Fixture.init(16, 8);
+    var f = try Fixture.init(16, 10);
     defer f.deinit();
     // a hand and its skin tone, a family joined by U+200D, a flag, a heart
     // and U+FE0F, a keycap, a stopwatch with U+FE0F and one without, each
-    // followed by x, and a sun, a mountain and a weight lifter, each with
-    // U+FE0F, one cell each, libghostty-vt keeping the selector after the
-    // first two only
-    f.feed("\u{1F44D}\u{1F3FD}x\r\n\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}x\r\n\u{1F1FA}\u{1F1F8}x\r\n\u{2764}\u{FE0F}x\r\n1\u{FE0F}\u{20E3}x\r\n\u{23F1}\u{FE0F}x\r\n\u{23F1}x\r\n\u{2600}\u{FE0F}\u{26F0}\u{FE0F}\u{1F3CB}\u{FE0F}x");
+    // followed by x; a sun, a mountain and a weight lifter, each with
+    // U+FE0F and one cell each, libghostty-vt keeping the selector after
+    // the first two only; and two emoji and two CJK characters side by
+    // side, each in its own two cells
+    f.feed("\u{1F44D}\u{1F3FD}x\r\n\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}x\r\n\u{1F1FA}\u{1F1F8}x\r\n\u{2764}\u{FE0F}x\r\n1\u{FE0F}\u{20E3}x\r\n\u{23F1}\u{FE0F}x\r\n\u{23F1}x\r\n\u{2600}\u{FE0F}\u{26F0}\u{FE0F}\u{1F3CB}\u{FE0F}x\r\n\u{1F525}\u{1F525}x\r\n\u{4E2D}\u{6587}x");
     const g = try f.grid();
     defer std.testing.allocator.free(g);
     const Want = struct { cp: u32, flags: u8 };
+    const pair = struct {
+        fn of(comptime a: u32, comptime b: u32) []const Want {
+            return &.{ .{ .cp = a, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = b, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 'x', .flags = 0 } };
+        }
+    };
     const rows = [_][]const Want{
-        &.{ .{ .cp = 0x1F44D, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F3FD, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 'x', .flags = 0 } },
+        pair.of(0x1F44D, 0x1F3FD),
         &.{ .{ .cp = 0x1F468, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F469, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F467, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 'x', .flags = 0 } },
-        &.{ .{ .cp = 0x1F1FA, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 0x1F1F8, .flags = Flag.wide }, .{ .cp = 0, .flags = Flag.spacer }, .{ .cp = 'x', .flags = 0 } },
+        pair.of(0x1F1FA, 0x1F1F8),
         &.{ .{ .cp = 0x2764, .flags = Flag.emoji }, .{ .cp = 'x', .flags = 0 } },
         &.{ .{ .cp = '1', .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
         &.{ .{ .cp = 0x23F1, .flags = Flag.emoji }, .{ .cp = 'x', .flags = 0 } },
         &.{ .{ .cp = 0x23F1, .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
         &.{ .{ .cp = 0x2600, .flags = Flag.emoji }, .{ .cp = 0x26F0, .flags = Flag.emoji }, .{ .cp = 0x1F3CB, .flags = 0 }, .{ .cp = 'x', .flags = 0 } },
+        pair.of(0x1F525, 0x1F525),
+        pair.of(0x4E2D, 0x6587),
     };
     // every row that differs is printed whole, so one run shows them all
     var differs = false;
@@ -405,28 +414,6 @@ test "an emoji sequence is one code point per cell, so the text after it sits wh
             std.debug.print(" {x}/{d}", .{ c.cp, c.flags });
         }
         std.debug.print("\n", .{});
-        std.debug.print("row {d} in the terminal's own cells", .{y});
-        for (0..16) |x| {
-            const at = f.terminal.screens.active.pages.getCell(.{ .active = .{ .x = @intCast(x), .y = @intCast(y) } }) orelse continue;
-            const raw = at.cell.*;
-            std.debug.print(" {s}:{x}:{s}", .{ @tagName(raw.content_tag), raw.content.codepoint.data, @tagName(raw.wide) });
-        }
-        std.debug.print(" (row grapheme {})\n", .{f.terminal.screens.active.pages.getCell(.{ .active = .{ .x = 0, .y = @intCast(y) } }).?.row.grapheme});
     }
-    if (differs) {
-        // the hand and its tone printed one code point at a time, past the
-        // stream's batching
-        var one = try Fixture.init(16, 1);
-        defer one.deinit();
-        try one.terminal.print(0x1F44D);
-        try one.terminal.print(0x1F3FD);
-        try one.terminal.print('x');
-        std.debug.print("printed one by one, cursor at {d}:", .{one.terminal.screens.active.cursor.x});
-        for (0..6) |x| {
-            const at = one.terminal.screens.active.pages.getCell(.{ .active = .{ .x = @intCast(x), .y = 0 } }) orelse continue;
-            std.debug.print(" {s}:{x}:{s}", .{ @tagName(at.cell.content_tag), at.cell.content.codepoint.data, @tagName(at.cell.wide) });
-        }
-        std.debug.print("\n", .{});
-        return error.TestUnexpectedResult;
-    }
+    if (differs) return error.TestUnexpectedResult;
 }

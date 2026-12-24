@@ -18,6 +18,10 @@ pub const PipeRead = sys.fd_t;
 /// reserved, not committed, so a generous one costs only address space.
 pub const connection_stack = 8 * 1024 * 1024;
 
+/// Whether the terminal is handed runs of printable characters in pieces
+/// (feed.zig): here a run passes whole, as libghostty-vt prints it right.
+pub const split_wide_runs = false;
+
 pub const Mutex = struct {
     m: std.c.pthread_mutex_t = .{},
 
