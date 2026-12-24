@@ -1335,6 +1335,14 @@ U+200D is its people side by side, a hand and its skin tone are the hand and the
 regional indicators' letters, a character followed by U+FE0F stays the one cell it was, and a keycap is its digit.
 Nothing in a sequence moves the text after it, since every cell is drawn where the grid puts it.
 
+Windows draws them the same: an agent's output passes through ConPTY to the helper unchanged, and
+`tools/viz-emoji-windows.ps1` holds the cells the packaged helper serves for a status line, 🔥🔥, 中文, a hand and its
+tone, a flag, a family and ❤️ printed by an npm stand-in there, and captures the panel through software OpenGL at 150%
+and 100%. libghostty-vt, in a debug build for Windows, loses the second of two wide characters it prints from one run,
+so a debug build of stride-term there hands the terminal each run in pieces that never hold two wide characters side by
+side (`term/src/feed.zig`); the release build the packages carry prints them whole, and a test of the library in each
+build fails the day either changes.
+
 `sh tools/viz-term.sh <stride> <window> <stride-term> [capture dir]` (`just viz-term`) runs the real window against the
 real helper in a fake home: on a PATH of the system's folders, the panel unset with no agent there and off with a
 stand-in agent there refusing view 13 and starting nothing, and unset with the stand-in offering the panel and starting

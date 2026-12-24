@@ -45,6 +45,8 @@ pub fn build(b: *std.Build) void {
     // log that says they passed means they ran.
     unit.has_side_effects = true;
     test_step.dependOn(&unit.step);
+    // The unit tests alone, for a build mode the driver need not repeat in.
+    b.step("unit", "Run the unit tests").dependOn(&unit.step);
 
     const protocol = b.createModule(.{ .root_source_file = b.path("src/protocol.zig"), .target = target, .optimize = optimize });
     const options = b.addOptions();
