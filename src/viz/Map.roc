@@ -24,11 +24,12 @@ import Ui
 
 Map :: [].{
 	# The map view: every GPS session drawn over the street map, in Web
-	# Mercator, north up. Drag pans, the wheel zooms at the cursor, and `0`
-	# returns to the opening view (Geo.opening). The street map is
-	# OpenFreeMap's vector tiles of OpenStreetMap's data in the OpenMapTiles
-	# schema, fetched as the view needs them and cached (Tiles). The view
-	# shows no attribution of them.
+	# Mercator, north up. Drag pans, the wheel or a trackpad's two-finger
+	# swipe zooms at the cursor by its size (UpdateMap.wheel_step), `+` and
+	# `-` zoom a notch at the centre, and `0` returns to the opening view
+	# (Geo.opening). The street map is OpenFreeMap's vector tiles of
+	# OpenStreetMap's data in the OpenMapTiles schema, fetched as the view
+	# needs them and cached (Tiles). The view shows no attribution of them.
 
 	# The tab's three modes share its pill and switch by chips in the
 	# header, as the day tab's do: routes (view 10) draws every route in the
@@ -226,8 +227,8 @@ Map :: [].{
 	hint_for : U8, Bool -> Str
 	hint_for = |v, many| {
 		next = if (many) "N next place   " else ""
-		if (v == 12) "P pause   click session   drag pan   wheel zoom   0 home   ${next}TAB power   U update   S screenshot   Ctrl +/- resize   ESC quit"
-		else "click session   drag pan   wheel zoom   0 home   ${next}TAB power   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
+		if (v == 12) "P pause   click session   drag pan   scroll or +/- zoom   0 home   ${next}TAB power   U update   S screenshot   Ctrl +/- resize   ESC quit"
+		else "click session   drag pan   scroll or +/- zoom   0 home   ${next}TAB power   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
 	}
 
 	# playback's clock as the route time every marker shows: hours and
@@ -539,10 +540,18 @@ Map :: [].{
 	picture_zoom : F32, F32, F32 -> F32
 	picture_zoom = |target_w, full_w, ui_scale| if (full_w > 0.0) target_w / full_w else ui_scale
 
-	# where a texture painted at the whole window's size is laid back: its
-	# corner moved by how far the camera has moved since it was painted
-	picture_box : { w : F32, h : F32 }, { x : F32, y : F32 } -> Geo.Rect
-	picture_box = |full, off| { x: off.x, y: off.y, w: full.w, h: full.h }
+	# Where a texture painted at the whole window's size under the camera
+	# `painted` is laid back under the camera `c`, the map's rectangle
+	# being `r`: its corner where `c` puts the world point the window's
+	# corner held, and its size scaled by how far `c` has zoomed since, so
+	# every point it holds lands where `c` puts that point. A camera that
+	# never painted lays it back unscaled.
+	picture_box : { w : F32, h : F32 }, Geo.Rect, Geo.Cam, Geo.Cam -> Geo.Rect
+	picture_box = |full, r, painted, c| {
+		o = Geo.to_screen(c, r, Geo.to_world(painted, r, 0.0, 0.0))
+		s = if (painted.mpp > 0.0 and c.mpp > 0.0) painted.mpp / c.mpp else 1.0
+		{ x: o.x, y: o.y, w: full.w * s, h: full.h * s }
+	}
 
 	# the coach panel opened, closed or moved its split since the last
 	# frame, which hands the views a different share of the window
@@ -1342,16 +1351,16 @@ Map :: [].{
 		List.join([Chrome.marks(model), chip_marks(model), [{ key: "the map", box: r }]])
 	}
 
-	# The cached picture when the window holds one, shifted by however far
-	# the camera has moved since it was painted, else its layers drawn
-	# straight to the frame (paint!), each name under its own camera inside
-	# the view's. In heat mode the summed passes follow, through the
-	# tone-mapping shader, with the same shift; then the route a card is up
-	# for, highlighted; in play the markers follow, placed this frame. The
-	# scissor keeps all of it inside the map's rectangle; it takes screen
-	# pixels, so the logical rectangle is moved down by the stacked title
-	# row's shift and scaled by the UI size. The card draws last, over the
-	# view's text.
+	# The cached picture when the window holds one, shifted and scaled by
+	# however far the camera has moved and zoomed since it was painted
+	# (picture_box), else its layers drawn straight to the frame (paint!),
+	# each name under its own camera inside the view's. In heat mode the
+	# summed passes follow, through the tone-mapping shader, laid back the
+	# same way; then the route a card is up for, highlighted; in play the
+	# markers follow, placed this frame. The scissor keeps all of it inside
+	# the map's rectangle; it takes screen pixels, so the logical rectangle
+	# is moved down by the stacked title row's shift and scaled by the UI
+	# size. The card draws last, over the view's text.
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		r = rect(model.win)
@@ -1361,8 +1370,7 @@ Map :: [].{
 		Marks.draw!(frame, Marks.round(r, Theme.map_r, Theme.card))
 		sc = model.ui_scale
 		px = { x: r.x * sc, y: (r.y + model.shift) * sc, width: r.w * sc, height: r.h * sc }
-		off = Geo.to_screen(c, r, Geo.to_world(model.map.painted, r, r.x, r.y))
-		dest = picture_box(model.full, { x: off.x - r.x, y: off.y - r.y })
+		dest = picture_box(model.full, r, model.map.painted, c)
 		_ = frame.with_scissor!(
 			px,
 			|f| {
@@ -1658,9 +1666,11 @@ expect {
 expect {
 	full = { w: 1470.0, h: 900.0 }
 	t = { w: full.w * 2.0, h: full.h * 2.0 }
+	r = Map.rect({ w: 600.0, h: 900.0 })
+	c = { cx: 1000.0, cy: 2000.0, mpp: 3.0 }
 	back = |p| {
 		k = Map.picture_zoom(t.w, full.w, 1.0)
-		b = Map.picture_box(full, { x: 0.0, y: 0.0 })
+		b = Map.picture_box(full, r, c, c)
 		{ x: b.x + p.x * k * b.w / t.w, y: b.y + p.y * k * b.h / t.h }
 	}
 	List.all(
@@ -1668,6 +1678,26 @@ expect {
 		|p| {
 			q = back(p)
 			(q.x - p.x).abs() < 0.01 and (q.y - p.y).abs() < 0.01
+		},
+	)
+}
+
+# A picture painted before the wheel zoomed part of a notch at the pointer
+# and a drag carried the map is laid back so every point it holds lands
+# where the camera now puts that point, the window's corners and the
+# map's own included, at a street's zoom over Chicago's projected metres
+expect {
+	full = { w: 980.0, h: 600.0 }
+	r = Map.rect(full)
+	painted = { cx: -9753000.0, cy: 5142000.0, mpp: 4.0 }
+	c = Geo.pan(Geo.zoom_at(painted, r, F32.pow(1.25, 0.37), 700.0, 200.0), 30.0, -12.0)
+	b = Map.picture_box(full, r, painted, c)
+	List.all(
+		[{ x: 0.0, y: 0.0 }, { x: r.x, y: r.y }, { x: 700.0, y: 200.0 }, { x: r.x + r.w, y: r.y + r.h }, { x: 980.0, y: 600.0 }],
+		|p| {
+			want = Geo.to_screen(c, r, Geo.to_world(painted, r, p.x, p.y))
+			laid = { x: b.x + p.x * b.w / full.w, y: b.y + p.y * b.h / full.h }
+			(laid.x - want.x).abs() < 0.5 and (laid.y - want.y).abs() < 0.5
 		},
 	)
 }
