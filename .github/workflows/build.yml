@@ -729,6 +729,39 @@ jobs:
           path: shapes-captures/${{ matrix.group.athletes[4] }}
           if-no-files-found: error
 
+  # Fake athletes drawn from a fixed set of seeds by the e2e harness's random
+  # athlete role, built at once and held to every check the athletes of
+  # tests/athletes meet and to the engine's invariants
+  # (tools/random-athletes.sh). A failing athlete prints its seed and its
+  # spec; `just random-athletes` draws fresh seeds locally.
+  random-athletes:
+    needs: viz-build-linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: sqlite3
+        run: |
+          set -euo pipefail
+          # apt-get update fails if any configured source serves bad metadata, and
+          # the runner image ships third-party sources that sometimes do. Ubuntu's
+          # own sources live in ubuntu.sources, so every other file is deleted.
+          sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
+          sudo apt-get update -qq || sudo apt-get update -qq
+          sudo apt-get install -y -qq sqlite3
+
+      - name: Download the binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: viz-linux-binaries
+
+      - name: Build the athletes of the fixed seeds and hold each to the invariants
+        run: |
+          set -euo pipefail
+          tar -xzf viz-linux-binaries.tar.gz
+          sh tools/random-athletes.sh ./stride-cli-linux-x86_64 ./e2e random-homes 5 21 27 30 31 38 48 60
+
   # The window cannot be looked at on a runner, so CI links it, which proves the
   # roc-ray x64win host still works, then packages it with the release's own
   # script and runs the launcher against a fake home. The grep checks that the

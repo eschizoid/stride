@@ -113,6 +113,10 @@ network unless its entry says so.
   script sets.
 - `tools/athlete-grid.sh` (`just athlete-grid`): every major sport has a fake athlete who trains it and one who never
   trains hard, and every edge case its athlete, read from `tests/athletes/` (ADR 0028).
+- `tools/random-athletes.sh` (`just random-athletes`, CI's `random-athletes` job on a fixed set of seeds): fake athletes
+  drawn from seeds by the e2e harness hold every check the athletes of `tests/athletes/` meet and the engine's
+  invariants (a stated reason for every missing number, absence never zeroed, every payload valid, an athlete who never
+  trains hard read as one); a failure prints its seed, which rebuilds it.
 - `tools/roc-viz.sh` (`just viz-check`, `just viz-test`): the window type-checks, and every expect the source declares
   is one the runner reports passing.
 - `tools/viz-bus.sh` (`just viz-bus`): the real window, headless, honours its bus.

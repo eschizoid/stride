@@ -33,6 +33,7 @@
         }
       }
     },
+    "seed": { "type": "integer", "description": "the seed the e2e harness's random athlete role drew the athlete from (tools/random-athletes.sh)" },
     "release": { "type": "string", "enum": ["0.29.0"], "description": "a stride release that builds the whole athlete instead of the build's own, passed as --old" },
     "zones": {
       "type": "object",

@@ -87,3 +87,9 @@ The athletes are declared as data and built by one generator, and the grid is a 
   §3's list now live there, and a sport added to the enum demands both columns, as §5 requires. Beside the edge cases of
   §3 the enum holds the load model's histories (two signals on one session, a ramp at a low and a high fitness, the
   sports no rung was checked on, lifting as the bulk of the load) and a history that opens mid-training.
+- **Random athletes from a seed.** The harness's random athlete role (`tests/E2eRandom.roc`) draws a spec from a seed,
+  from the same steps the fixed athletes use, and `tools/random-athletes.sh` builds it like any other and holds it to
+  the engine's invariants: a stated reason for every missing number (ADR 0026), absence never zeroed (ADR 0009), every
+  payload valid against its schema, and an athlete given no hard session reading none as hard. A failure prints its seed
+  and its spec, and the seed rebuilds it exactly; CI runs a fixed set of seeds and a local recipe draws fresh ones. A
+  random athlete widens the grid's check to combinations no one wrote, and fills no cell of it.

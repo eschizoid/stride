@@ -169,7 +169,9 @@
 set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
-specs="$root/tests/athletes"
+# the specs a build reads: tests/athletes, or FAKE_SPECS, the folder
+# tools/random-athletes.sh writes the athletes it draws into
+specs="$(cd "${FAKE_SPECS:-$root/tests/athletes}" && pwd -P)"
 # the release a spec's `release` names, the one --old must be
 old_release=0.29.0
 all_shapes="$(for f in "$specs"/*.json; do basename "$f" .json; done)"
@@ -820,6 +822,75 @@ FROM t HAVING SUM(qe + qmo + qhd) > 0 AND SUM(pe + pmo + phd) > 0 AND ABS(1.0 * 
 EOF6
 }
 
+# ── the invariants a random athlete is held to ────────────────────────────
+# An athlete drawn from a seed (tools/random-athletes.sh) is held, beside
+# every check an athlete of tests/athletes meets, to the engine's
+# invariants, each printed one line per breach, nothing when all hold:
+#
+#   payloads   every read-only command the command table gives a schema,
+#              run with its table's example arguments, and `activity` on
+#              every activity, answers a payload that validates against
+#              schemas/v4, or an error the table's commands answer when
+#              there is nothing to say (the codes `just schema-check`
+#              skips); any other error is a breach
+#   reasons    every missing number has a stated reason (ADR 0026): an
+#              item of `doctor` or `summary` whose `known` is false carries
+#              a reason code, a sport with unscored sessions an unscored
+#              reason, a power or pace curve with no fit its status, and a
+#              session not read as working and resting its reason
+#   absence    absence is never zeroed (ADR 0009): no stored heart rate,
+#              watts, normalized power or intensity is 0, a session stores a
+#              heart rate and watts exactly when its listing carried them,
+#              a scored session's load is above 0, and `activities` flags
+#              each absent number (hr_known, power_known, intensity_known,
+#              zones_known) exactly where its value reads 0
+#
+# The athlete who never trains hard reads none as hard: the build loop holds
+# her to easy_check, as it holds the athletes of tests/athletes who never do.
+random_invariants() {
+  skip_codes=" no_activities no_data no_power_data no_cp_fit no_cs_fit missing_config no_scorable_workouts no_workout_on_date no_detected_intervals no_intervals_on_date unscorable irregular_anchor no_viz_capabilities "
+  HOME="$home" STRIDE_FORMAT=json "$cli" --help > "$fx/help.json" 2>/dev/null || { echo "stride --help failed"; return 0; }
+  jq -r '.data.commands[] | select(.mutates == false and .network == false and .interactive == false and .schema != "" and .name != "activity")
+    | .name as $n | [$n, .schema, ([.args[]? | select(.required) | (if .name == "<key>" then "hr_z1_max" else .example end)] | join(" "))] | @tsv' "$fx/help.json" > "$fx/forms.tsv"
+  [ -s "$fx/forms.tsv" ] || echo "the command table gives no read-only form with a schema"
+  HOME="$home" STRIDE_FORMAT=json "$cli" activities 10000 2>/dev/null | jq -r '.data[]?.id' | sed 's/^/activity	activity.json	/' >> "$fx/forms.tsv"
+  while IFS="$(printf '\t')" read -r c schema args; do
+    # shellcheck disable=SC2086
+    out="$(HOME="$home" STRIDE_FORMAT=json "$cli" $c $args < /dev/null 2>/dev/null)" || true
+    code="$(printf '%s' "$out" | jq -r '.error.code // empty' 2>/dev/null)" || { echo "$c $args: no JSON answer"; continue; }
+    if [ -n "$code" ]; then
+      case "$skip_codes" in *" $code "*) ;; *) echo "$c $args: refused with $code: $(printf '%s' "$out" | jq -r '.error.message')" ;; esac
+      continue
+    fi
+    errs="$(printf '%s' "$out" | jq '.data' | jq -r --slurpfile schema "$root/schemas/v4/$schema" -f "$root/tools/validate.jq" 2>&1)" || errs="the payload is not JSON: $out"
+    [ -z "$errs" ] || printf '%s %s does not validate against schemas/v4/%s:\n%s\n' "$c" "$args" "$schema" "$errs"
+  done < "$fx/forms.tsv"
+  for c in doctor summary; do
+    HOME="$home" STRIDE_FORMAT=json "$cli" $c 2>/dev/null | jq -r --arg c "$c" '[paths(objects) as $p | getpath($p) as $o
+      | (select($o.known? == false and ($o | has("reason_code")) and (($o.reason_code // "") == "")) | "\($c): \($p | map(tostring) | join(".")) is unknown with no reason code"),
+        (select(($o.unscored_sessions? // 0) > 0 and (($o.unscored_reason // "") == "")) | "\($c): \($p | map(tostring) | join(".")) holds unscored sessions with no reason")][]'
+  done
+  for fam in $(sqlite3 "$db" "SELECT DISTINCT sport_family FROM activities WHERE avg_watts IS NOT NULL AND sport_family IN ('Ride', 'Rowing')"); do
+    HOME="$home" STRIDE_FORMAT=json "$cli" power-curve 90 "$fam" 2>/dev/null | jq -r --arg f "$fam" 'select(.data.fit_known == false and ((.data.fit_status // "") == "")) | "power-curve \($f): no fit and no status"'
+  done
+  if [ "$(sqlite3 "$db" "SELECT COUNT(*) FROM activities WHERE sport_family = 'Run' AND COALESCE(distance, 0) > 0")" -gt 0 ]; then
+    HOME="$home" STRIDE_FORMAT=json "$cli" pace-curve 90 Run 2>/dev/null | jq -r 'select(.data.fit_known? == false and ((.data.fit_status // "") == "")) | "pace-curve Run: no fit and no status"'
+  fi
+  sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h;
+SELECT 'session ' || (m.activity_id - (SELECT v FROM id_base)) || ': not read as working and resting, with no reason' FROM h.activity_metrics m WHERE m.work_basis IS NULL AND COALESCE(CAST(m.work_reason AS TEXT), '') = ''
+UNION ALL SELECT 'session ' || (a.id - (SELECT v FROM id_base)) || ': a stored ' || CASE WHEN a.avg_hr = 0 THEN 'heart rate' WHEN a.max_hr = 0 THEN 'maximum heart rate' WHEN a.avg_watts = 0 THEN 'average watts' ELSE 'weighted watts' END || ' of 0' FROM h.activities a WHERE a.avg_hr = 0 OR a.max_hr = 0 OR a.avg_watts = 0 OR a.weighted_avg_watts = 0
+UNION ALL SELECT 'session ' || (m.activity_id - (SELECT v FROM id_base)) || ': a stored ' || CASE WHEN m.normalized_power = 0 THEN 'normalized power' WHEN m.intensity_factor = 0 THEN 'intensity' ELSE 'stream heart rate' END || ' of 0' FROM h.activity_metrics m WHERE m.normalized_power = 0 OR m.intensity_factor = 0 OR m.avg_hr_stream = 0
+UNION ALL SELECT 'session ' || (m.activity_id - (SELECT v FROM id_base)) || ': scored as ' || m.load_model || ' with a load of ' || COALESCE(m.tss, 0) FROM h.activity_metrics m WHERE COALESCE(m.load_model, '') NOT IN ('', 'none') AND COALESCE(m.tss, 0) <= 0
+UNION ALL SELECT 'session ' || l.id || ': ' || CASE WHEN (json_type(l.j, '\$.average_heartrate') IS NULL) <> (a.avg_hr IS NULL) THEN 'its listing''s heart rate and the stored one disagree on whether it has one' ELSE 'its listing''s watts and the stored ones disagree on whether it has them' END
+  FROM list_fx l JOIN h.activities a ON a.id = l.id + (SELECT v FROM id_base)
+  WHERE (json_type(l.j, '\$.average_heartrate') IS NULL) <> (a.avg_hr IS NULL) OR (json_type(l.j, '\$.average_watts') IS NULL) <> (a.avg_watts IS NULL);"
+  HOME="$home" STRIDE_FORMAT=json "$cli" activities 10000 2>/dev/null | jq -r '.data[]? | . as $a
+    | (select($a.hr_known != ($a.avg_hr > 0)) | "activities \($a.id): hr_known \($a.hr_known) beside a heart rate of \($a.avg_hr)"),
+      (select($a.power_known != ($a.np_w > 0)) | "activities \($a.id): power_known \($a.power_known) beside a normalized power of \($a.np_w)"),
+      (select($a.intensity_known != ($a.intensity > 0)) | "activities \($a.id): intensity_known \($a.intensity_known) beside an intensity of \($a.intensity)"),
+      (select($a.zones_known == false and ($a.z1_s + $a.z2_s + $a.z3_s + $a.z4_s + $a.z5_s) > 0) | "activities \($a.id): zones unknown beside seconds in them")'
+}
+
 # ── told efforts (ADR 0032) ───────────────────────────────────────────────
 # Six athletes tell stride one recent best effort for each sport they train,
 # each on a copy of their built home, which `stride analyze` then rescores:
@@ -1035,11 +1106,17 @@ for s in $shapes; do
   bin="$cli"
   [ -n "$(jq -r '.release // ""' "$specs/$s.json")" ] && bin="$old"
   spec_file="$specs/$s.json"
+  # an athlete drawn from a seed, rebuilt exactly from that seed alone
+  spec_seed="$(jq -r '.seed // ""' "$spec_file")"
   fx="$work/$s"
   mkdir -p "$fx/strava/streams" "$fx/strava/laps" "$fx/strava/detail"
   fail() {
     echo "fake-athletes: $s: $1" >&2
     for l in "$fx"/*.log; do [ -s "$l" ] && { echo "--- $l" >&2; tail -n 20 "$l" >&2; }; done
+    if [ -n "$spec_seed" ]; then
+      echo "fake-athletes: $s was drawn from seed $spec_seed; sh tools/random-athletes.sh <stride command> <e2e binary> <out dir> $spec_seed rebuilds it, from this spec:" >&2
+      cat "$spec_file" >&2
+    fi
     exit 1
   }
   run() { HOME="$home" STRIDE_API_BASE="$base" "$bin" "$@"; }
@@ -1614,6 +1691,11 @@ $unworked"
     easy-hr) held="SELECT (SELECT COUNT(*) FROM activities WHERE avg_hr IS NULL OR COALESCE(distance, 0) > 0 OR avg_watts IS NOT NULL) = 0 AND (SELECT COUNT(DISTINCT sport_type) FROM activities) = 5" ;;
     *) held="" ;;
   esac
+  # an athlete drawn from a seed whose every sport is never trained hard is
+  # held to easy_check too
+  if [ -n "$spec_seed" ] && [ "$(jq -r '[.grid[]?.level] | length > 0 and all(. == "never-hard")' "$spec_file")" = true ]; then
+    held="SELECT 1"
+  fi
   if [ -n "$held" ]; then
     [ "$(sqlite3 "$db" "$held")" = 1 ] || fail "the shape does not hold the sessions its paragraph says ($held)"
     hard="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(easy_check)")" || fail "the easy check's SQL failed"
@@ -1718,6 +1800,14 @@ $misrowed"
     HOME="$sized" "$cli" doctor --json > "$fx/doctor-sized.json" 2> "$fx/doctor-sized.log" || fail "stride doctor on the doubled history failed"
     took=$(($(date +%s) - t0))
     [ "$took" -le "$doctor_bound_s" ] || fail "stride doctor took ${took}s on $n_sized activities, past its bound of ${doctor_bound_s}s"
+  fi
+  # an athlete drawn from a seed, held to the engine's invariants
+  # (random_invariants)
+  if [ -n "$spec_seed" ]; then
+    breached="$(random_invariants)" || fail "the invariants did not run through: $breached"
+    [ -z "$breached" ] || fail "an athlete drawn from seed $spec_seed breaks the engine's invariants:
+$breached"
+    echo "fake-athletes: $s: seed $spec_seed holds every invariant, over $(wc -l < "$fx/forms.tsv" | tr -d " ") payloads"
   fi
   # the told efforts, each on a copy of the home, while the mock still serves
   # the sync one of them runs
