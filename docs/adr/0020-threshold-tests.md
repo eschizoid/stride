@@ -306,3 +306,13 @@ lap the same way. That best is the lap's average, usually slower than what the s
 at its rung it pulls critical speed down, and the 10- and 20-minute bests of one lap are one speed, which flattens the
 curve and leaves D′ small. A swim's rungs enter the fit only beside a hard heart rate over its best 20 minutes, which no
 fake athlete's lap-read swims carry, so no swim fit reads such a best today; the choice stands until one does.
+
+## Update, 2026-12-23: a run test reads Riegel's hour, the relation a told run reads (#1119)
+
+[ADR 0032](0032-a-told-effort-sets-a-threshold-until-a-measured-one-replaces-it.md) amends point 2. The `5k` and `3k`
+kinds no longer set 94% and 90% of the trial speed: they set the speed Riegel's endurance equation carries the trial to
+for an hour (`Thresholds.run_hour_speed`), the relation an athlete's told run reads, so a told 5 km and a marked one of
+the same time give one threshold. The factor now depends on the trial's time, 0.9397 for a 20-minute 5 km and 0.9615 for
+a 30-minute one. A stored test keeps the value it was marked with (point 1). Point 3 is unchanged, and a self-reported
+threshold is not a test: it fills only a population with neither a test nor a derivation, and the first of them replaces
+it.

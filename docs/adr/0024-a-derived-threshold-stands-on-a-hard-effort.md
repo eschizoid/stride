@@ -309,3 +309,12 @@ athlete's own measured sessions of its sport type in the 90 days before it, labe
 only with fewer than five such sessions is it unscored, with `unscored_reason` `too_few_measured`. ADR 0003's update of
 the same date records why. Every threshold row and `doctor` still say what sets the threshold, and the athlete's rating
 still replaces the estimate.
+
+## Update, 2026-12-23: a self-reported threshold fills a population with no evidence (#1119)
+
+[ADR 0032](0032-a-told-effort-sets-a-threshold-until-a-measured-one-replaces-it.md) amends points 4 and 7. Without
+evidence the derived threshold is still unknown, and evidence is judged as above. An activity of a population with
+neither evidence nor a marked test scores against the athlete's self-reported threshold when one is in force for it,
+labelled as such, from 60 days before the told effort to 90 days after, until the first evidenced derivation or marked
+test in that population replaces it, faster or slower. A self-report is not a configuration key: it is a judgment-tier
+row of the athlete's own words, and the derivation never reads it, so the gate cannot be satisfied by it.
