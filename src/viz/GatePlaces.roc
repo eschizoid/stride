@@ -4,6 +4,7 @@ import map.Tiles
 import Db
 import GateKit
 import GateMap
+import Glyphs
 import Labels
 import Map
 import MapList
@@ -42,15 +43,19 @@ GatePlaces :: [].{
 			{
 				key: { z: 10, x: 229, y: 455 },
 				names: [
-					t(0, 1, "Mexico City", 4183.0, 2596.0),
+					t(0, 1, "Ciudad de México", 4183.0, 2596.0),
+					t(0, 11, "Naucalpan de Juárez", 3022.0, 2025.0),
 					t(2, 13, "Axotla", 3696.0, 3520.0),
+					t(2, 14, "Tizapán", 3379.0, 3776.0),
 					t(2, 15, "Tetelpan", 3105.0, 3712.0),
 					t(2, 16, "Santa Fe", 2995.0, 3197.0),
 					t(2, 17, "Tlacopac", 3440.0, 3569.0),
 					t(2, 18, "La Mancha", 2595.0, 2615.0),
 					t(2, 19, "Huizachal", 2824.0, 2648.0),
 					t(2, 20, "San Esteban", 3003.0, 2264.0),
+					t(2, 21, "Benito Juárez", 2741.0, 2496.0),
 					t(2, 22, "Independencia", 2824.0, 2620.0),
+					t(2, 21, "Pueblo Santa Cruz Acatlán", 2895.0, 1952.0),
 				],
 			},
 			{
@@ -64,6 +69,7 @@ GatePlaces :: [].{
 				names: [
 					t(0, 8, "Annecy", 1775.0, 2918.0),
 					t(2, 12, "Poisy", 1003.0, 2536.0),
+					t(2, 13, "Épagny Metz-Tessy", 1332.0, 2267.0),
 					t(2, 11, "Saint-Jorioz", 2187.0, 4020.0),
 					t(2, 14, "Sillingy", 692.0, 2116.0),
 					t(2, 11, "La Balme-de-Sillingy", 750.0, 1893.0),
@@ -82,7 +88,9 @@ GatePlaces :: [].{
 					t(2, 20, "Lovagny", 651.0, 2837.0),
 					t(2, 16, "Alex", 3042.0, 3090.0),
 					t(2, 13, "Duingt", 2632.0, 4117.0),
+					t(2, 17, "Nâves-Parmelan", 2478.0, 2333.0),
 					t(2, 22, "Chapeiry", 712.0, 3822.0),
+					t(2, 19, "Les Ollières", 2394.0, 1585.0),
 					t(2, 19, "Bluffy", 2810.0, 3425.0),
 				],
 			},
@@ -92,6 +100,7 @@ GatePlaces :: [].{
 					t(1, 11, "Chamonix-Mont-Blanc", 2217.0, 2518.0),
 					t(2, 13, "Les Houches", 1392.0, 3047.0),
 					t(2, 14, "Servoz", 1016.0, 2389.0),
+					t(2, 12, "Argentière", 2915.0, 1500.0),
 					t(2, 15, "Les Bossons", 1892.0, 2785.0),
 				],
 			},
@@ -121,10 +130,11 @@ GatePlaces :: [].{
 			{
 				key: { z: 8, x: 132, y: 91 },
 				names: [
-					t(0, 2, "Geneva", 1519.0, -540.0),
+					t(0, 2, "Genève", 1519.0, -540.0),
 					t(0, 8, "Annecy", 1468.0, 729.0),
 					t(0, 10, "Aosta - Aoste", 4938.0, 1406.0),
 					t(1, 10, "Sion", 5050.0, -664.0),
+					t(1, 12, "Chambéry", 860.0, 2119.0),
 					t(1, 12, "Annemasse", 1774.0, -505.0),
 					t(1, 13, "Vernier", 1330.0, -588.0),
 					t(1, 12, "Aix-les-Bains", 844.0, 1609.0),
@@ -139,6 +149,9 @@ GatePlaces :: [].{
 					t(2, 14, "Fully", 4339.0, -276.0),
 					t(2, 12, "Aime", 2992.0, 2157.0),
 					t(2, 13, "Quart", 5212.0, 1391.0),
+					t(2, 13, "Mâcot-la-Plagne", 3055.0, 2172.0),
+					t(2, 14, "Moûtiers", 2648.0, 2457.0),
+					t(2, 14, "Orsières", 4428.0, 181.0),
 				],
 			},
 			{
@@ -180,13 +193,19 @@ GatePlaces :: [].{
 			{
 				key: { z: 8, x: 57, y: 113 },
 				names: [
-					t(0, 1, "Mexico City", 2070.0, 3721.0),
+					t(0, 1, "Ciudad de México", 2070.0, 3721.0),
 					t(0, 6, "Cuernavaca", 1775.0, 5296.0),
 					t(0, 7, "Toluca", 544.0, 4153.0),
 					t(1, 7, "Zumpango", 2164.0, 2593.0),
+					t(0, 8, "Nezahualcóyotl", 2405.0, 3797.0),
 					t(0, 14, "Ecatepec", 2316.0, 3206.0),
+					t(0, 11, "Naucalpan de Juárez", 1780.0, 3578.0),
 					t(0, 12, "Tlalnepantla", 1888.0, 3398.0),
+					t(0, 13, "Atizapán de Zaragoza", 1772.0, 3376.0),
+					t(0, 14, "Ciudad López Mateos", 1747.0, 3286.0),
 					t(0, 12, "Xico", 2628.0, 4185.0),
+					t(0, 13, "Chalco de Díaz Covarrubias", 2761.0, 4250.0),
+					t(0, 13, "Atizapán Santa Cruz", 1036.0, 4511.0),
 					t(1, 14, "Jiutepec", 1943.0, 5420.0),
 				],
 			},
@@ -265,6 +284,150 @@ GatePlaces :: [].{
 			Ok(s) => shown(s, in_order)
 			Err(_) => []
 		}
+
+	# ── names with accents, from the street map's own tiles ────────────────
+	# The towns near seven places and two streets of Mexico City, each with
+	# the four name tags the tile carries (name, name:latin, name_en and
+	# name_int) as OpenFreeMap serves them (planet build
+	# 20261220_080001_pt): every city, town and village within 40 km on the
+	# ground of each place in the zoom-8 tile holding it, and two streets of
+	# the zoom-14 tile holding the Viveros de Coyoacan. Map data (c)
+	# OpenStreetMap contributors, ODbL; tiles (c) OpenMapTiles, served by
+	# OpenFreeMap.
+	Tagged : { street : Bool, class : Str, rank : U64, name : Str, latin : Str, en : Str, int : Str, pts : List(Geo.Pt) }
+
+	accent_tags : List({ key : Tiles.Key, features : List(Tagged) })
+	accent_tags = [
+		{
+			key: { z: 14, x: 3678, y: 7293 },
+			features: [
+				{ street: Bool.True, class: "minor", rank: 0, name: "Calle Málaga", latin: "Calle Málaga", en: "Calle Málaga", int: "Calle Málaga", pts: [{ x: 616.0, y: -128.0 }, { x: 572.0, y: 56.0 }, { x: 558.0, y: 86.0 }] },
+				{ street: Bool.True, class: "primary", rank: 0, name: "Avenida Coyoacán", latin: "Avenida Coyoacán", en: "Avenida Coyoacán", int: "Avenida Coyoacán", pts: [{ x: 2646.0, y: -128.0 }, { x: 2551.0, y: 268.0 }, { x: 2480.0, y: 585.0 }] },
+			],
+		},
+		{
+			key: { z: 8, x: 124, y: 99 },
+			features: [
+				{ street: Bool.False, class: "city", rank: 7, name: "Málaga", latin: "Málaga", en: "Málaga", int: "Málaga", pts: [{ x: 3505.0, y: 3648.0 }] },
+				{ street: Bool.False, class: "city", rank: 12, name: "Fuengirola", latin: "Fuengirola", en: "Fuengirola", int: "Fuengirola", pts: [{ x: 2917.0, y: 4310.0 }] },
+				{ street: Bool.False, class: "town", rank: 12, name: "Torremolinos", latin: "Torremolinos", en: "Torremolinos", int: "Torremolinos", pts: [{ x: 3278.0, y: 4000.0 }] },
+				{ street: Bool.False, class: "town", rank: 13, name: "Arroyo de la Miel-Benalmádena Costa", latin: "Arroyo de la Miel-Benalmádena Costa", en: "Arroyo de la Miel-Benalmádena Costa", int: "Arroyo de la Miel-Benalmádena Costa", pts: [{ x: 3193.0, y: 4105.0 }] },
+				{ street: Bool.False, class: "town", rank: 12, name: "Vélez-Málaga", latin: "Vélez-Málaga", en: "Vélez-Málaga", int: "Vélez-Málaga", pts: [{ x: 4445.0, y: 3428.0 }] },
+				{ street: Bool.False, class: "town", rank: 13, name: "Antequera", latin: "Antequera", en: "Antequera", int: "Antequera", pts: [{ x: 3103.0, y: 2566.0 }] },
+				{ street: Bool.False, class: "town", rank: 14, name: "Alhaurín el Grande", latin: "Alhaurín el Grande", en: "Alhaurín el Grande", int: "Alhaurín el Grande", pts: [{ x: 2733.0, y: 3935.0 }] },
+				{ street: Bool.False, class: "village", rank: 14, name: "Sitio de Calahonda", latin: "Sitio de Calahonda", en: "Sitio de Calahonda", int: "Sitio de Calahonda", pts: [{ x: 2622.0, y: 4470.0 }] },
+			],
+		},
+		{
+			key: { z: 8, x: 134, y: 89 },
+			features: [
+				{ street: Bool.False, class: "city", rank: 3, name: "Zürich", latin: "Zürich", en: "Zurich", int: "Zurich", pts: [{ x: 302.0, y: 2663.0 }] },
+				{ street: Bool.False, class: "town", rank: 10, name: "Schaffhausen", latin: "Schaffhausen", en: "Schaffhausen", int: "Schaffhausen", pts: [{ x: 574.0, y: 1275.0 }] },
+				{ street: Bool.False, class: "town", rank: 10, name: "Zug", latin: "Zug", en: "Zug", int: "Zug", pts: [{ x: 233.0, y: 3549.0 }] },
+				{ street: Bool.False, class: "town", rank: 10, name: "Frauenfeld", latin: "Frauenfeld", en: "Frauenfeld", int: "Frauenfeld", pts: [{ x: 1336.0, y: 1880.0 }] },
+				{ street: Bool.False, class: "town", rank: 10, name: "Aarau", latin: "Aarau", en: "Aarau", int: "Aarau", pts: [{ x: -1145.0, y: 2584.0 }] },
+				{ street: Bool.False, class: "city", rank: 14, name: "Winterthur", latin: "Winterthur", en: "Winterthur", int: "Winterthur", pts: [{ x: 849.0, y: 2126.0 }] },
+				{ street: Bool.False, class: "town", rank: 14, name: "Emmen", latin: "Emmen", en: "Emmen", int: "Emmen", pts: [{ x: -447.0, y: 3946.0 }] },
+			],
+		},
+		{
+			key: { z: 8, x: 142, y: 86 },
+			features: [
+				{ street: Bool.False, class: "city", rank: 5, name: "Kraków", latin: "Kraków", en: "Kraków", int: "Kraków", pts: [{ x: 726.0, y: 3082.0 }] },
+				{ street: Bool.False, class: "town", rank: 12, name: "Bochnia", latin: "Bochnia", en: "Bochnia", int: "Bochnia", pts: [{ x: 2164.0, y: 3502.0 }] },
+				{ street: Bool.False, class: "town", rank: 12, name: "Wieliczka", latin: "Wieliczka", en: "Wieliczka", int: "Wieliczka", pts: [{ x: 1086.0, y: 3443.0 }] },
+				{ street: Bool.False, class: "town", rank: 13, name: "Skawina", latin: "Skawina", en: "Skawina", int: "Skawina", pts: [{ x: 405.0, y: 3477.0 }] },
+				{ street: Bool.False, class: "town", rank: 12, name: "Myślenice", latin: "Myślenice", en: "Myślenice", int: "Myślenice", pts: [{ x: 731.0, y: 4111.0 }] },
+				{ street: Bool.False, class: "town", rank: 14, name: "Niepołomice", latin: "Niepołomice", en: "Niepołomice", int: "Niepołomice", pts: [{ x: 1543.0, y: 3213.0 }] },
+				{ street: Bool.False, class: "town", rank: 12, name: "Miechów", latin: "Miechów", en: "Miechów", int: "Miechów", pts: [{ x: 991.0, y: 1741.0 }] },
+				{ street: Bool.False, class: "town", rank: 13, name: "Wolbrom", latin: "Wolbrom", en: "Wolbrom", int: "Wolbrom", pts: [{ x: 211.0, y: 1612.0 }] },
+			],
+		},
+		{
+			key: { z: 8, x: 203, y: 112 },
+			features: [
+				{ street: Bool.False, class: "city", rank: 6, name: "Nam Định", latin: "Nam Định", en: "Nam Định", int: "Nam Định", pts: [{ x: 2055.0, y: 4720.0 }] },
+				{ street: Bool.False, class: "city", rank: 10, name: "Thái Bình", latin: "Thái Bình", en: "Thái Bình", int: "Thái Bình", pts: [{ x: 2560.0, y: 4662.0 }] },
+				{ street: Bool.False, class: "city", rank: 11, name: "Phủ Lý", latin: "Phủ Lý", en: "Phủ Lý", int: "Phủ Lý", pts: [{ x: 1312.0, y: 4412.0 }] },
+				{ street: Bool.False, class: "city", rank: 12, name: "Tam Điệp", latin: "Tam Điệp", en: "Tam Diep", int: "Tam Diep", pts: [{ x: 1307.0, y: 5578.0 }] },
+				{ street: Bool.False, class: "city", rank: 14, name: "Hoa Lư", latin: "Hoa Lư", en: "Hoa Lư", int: "Hoa Lư", pts: [{ x: 1465.0, y: 5263.0 }] },
+				{ street: Bool.False, class: "town", rank: 13, name: "Cồn", latin: "Cồn", en: "Cồn", int: "Cồn", pts: [{ x: 2356.0, y: 5678.0 }] },
+				{ street: Bool.False, class: "town", rank: 14, name: "Cổ Lễ", latin: "Cổ Lễ", en: "Cổ Lễ", int: "Cổ Lễ", pts: [{ x: 2321.0, y: 5061.0 }] },
+			],
+		},
+		{
+			key: { z: 8, x: 56, y: 113 },
+			features: [
+				{ street: Bool.False, class: "city", rank: 6, name: "Santiago de Querétaro", latin: "Santiago de Querétaro", en: "Santiago de Querétaro", int: "Santiago de Querétaro", pts: [{ x: 2500.0, y: 126.0 }] },
+				{ street: Bool.False, class: "town", rank: 13, name: "El Pueblito", latin: "El Pueblito", en: "El Pueblito", int: "El Pueblito", pts: [{ x: 2356.0, y: 289.0 }] },
+				{ street: Bool.False, class: "town", rank: 11, name: "Juriquilla", latin: "Juriquilla", en: "Juriquilla", int: "Juriquilla", pts: [{ x: 2306.0, y: -248.0 }] },
+				{ street: Bool.False, class: "town", rank: 13, name: "Santa Rosa Jáuregui", latin: "Santa Rosa Jáuregui", en: "Santa Rosa Jáuregui", int: "Santa Rosa Jáuregui", pts: [{ x: 2338.0, y: -339.0 }] },
+			],
+		},
+		{
+			key: { z: 8, x: 64, y: 112 },
+			features: [
+				{ street: Bool.False, class: "city", rank: 4, name: "Mérida", latin: "Mérida", en: "Mérida", int: "Mérida", pts: [{ x: 1096.0, y: 3054.0 }] },
+				{ street: Bool.False, class: "city", rank: 6, name: "Progreso", latin: "Progreso", en: "Progreso", int: "Progreso", pts: [{ x: 980.0, y: 2070.0 }] },
+				{ street: Bool.False, class: "town", rank: 8, name: "Motul", latin: "Motul", en: "Motul", int: "Motul", pts: [{ x: 2087.0, y: 2656.0 }] },
+				{ street: Bool.False, class: "city", rank: 13, name: "Kanasín", latin: "Kanasín", en: "Kanasín", int: "Kanasín", pts: [{ x: 1288.0, y: 3154.0 }] },
+				{ street: Bool.False, class: "town", rank: 14, name: "Umán", latin: "Umán", en: "Umán", int: "Umán", pts: [{ x: 739.0, y: 3322.0 }] },
+				{ street: Bool.False, class: "town", rank: 11, name: "Chicxulub Puerto", latin: "Chicxulub Puerto", en: "Chicxulub Puerto", int: "Chicxulub Puerto", pts: [{ x: 1145.0, y: 2036.0 }] },
+			],
+		},
+		{
+			key: { z: 8, x: 94, y: 145 },
+			features: [
+				{ street: Bool.False, class: "city", rank: 1, name: "São Paulo", latin: "São Paulo", en: "São Paulo", int: "São Paulo", pts: [{ x: 3434.0, y: 982.0 }] },
+				{ street: Bool.False, class: "city", rank: 8, name: "Santo André", latin: "Santo André", en: "Santo André", int: "Santo Andre", pts: [{ x: 3742.0, y: 1308.0 }] },
+				{ street: Bool.False, class: "city", rank: 13, name: "Guarulhos", latin: "Guarulhos", en: "Guarulhos", int: "Guarulhos", pts: [{ x: 3742.0, y: 718.0 }] },
+				{ street: Bool.False, class: "city", rank: 14, name: "São Bernardo do Campo", latin: "São Bernardo do Campo", en: "São Bernardo do Campo", int: "Sao Bernardo do Campo", pts: [{ x: 3675.0, y: 1482.0 }] },
+				{ street: Bool.False, class: "city", rank: 12, name: "Itaquaquecetuba", latin: "Itaquaquecetuba", en: "Itaquaquecetuba", int: "Itaquaquecetuba", pts: [{ x: 4256.0, y: 743.0 }] },
+				{ street: Bool.False, class: "city", rank: 13, name: "Suzano", latin: "Suzano", en: "Suzano", int: "Suzano", pts: [{ x: 4374.0, y: 957.0 }] },
+			],
+		},
+	]
+
+	# each tile as Mvt.drawable decodes its names: the class read as a place
+	# or a street kind and the text by Mvt.name_from, a feature with no kind
+	# or no text left out
+	accent_tiles : List({ key : Tiles.Key, tile : Mvt.Tile })
+	accent_tiles = List.map(
+		accent_tags,
+		|t| {
+			names = List.keep_oks(
+				t.features,
+				|f| {
+					text = Mvt.name_from(|k| if (k == "name") f.name else if (k == "name:latin") f.latin else if (k == "name_en") f.en else if (k == "name_int") f.int else "")
+					kind = if (f.street) Mvt.street_of(f.class) else Mvt.place_of(f.class)
+					match kind {
+						Ok(kd) if text != "" => Ok({ kind: kd, rank: f.rank, text, pts: if (f.street) f.pts else List.take_first(f.pts, 1) })
+						_ => Err(Unnamed)
+					}
+				},
+			)
+			{ key: t.key, tile: { fills: [], lines: [], names } }
+		},
+	)
+
+	accent_spots : List(Spot)
+	accent_spots = [
+		{ name: "Sao Paulo", lat: -23.5505, lng: -46.6333, out: 15700.0 },
+		{ name: "Merida", lat: 20.9674, lng: -89.5926, out: 15000.0 },
+		{ name: "Queretaro", lat: 20.5888, lng: -100.3899, out: 15000.0 },
+		{ name: "Malaga", lat: 36.7213, lng: -4.4214, out: 17900.0 },
+		{ name: "Zurich", lat: 47.3769, lng: 8.5417, out: 21300.0 },
+		{ name: "Krakow", lat: 50.0647, lng: 19.9450, out: 22300.0 },
+		{ name: "Nam Dinh", lat: 20.4200, lng: 106.1683, out: 15000.0 },
+	]
+
+	# the name each spot takes once the tiles have landed
+	accent_named : List(Str)
+	accent_named = List.map(accent_spots, |s| (List.last(shown(s, accent_tiles))) ?? "")
+
+	# every name the tiles' places and streets read as
+	accent_texts : List(Str)
+	accent_texts = List.join(List.map(accent_tiles, |t| List.map(t.tile.names, |n| n.text)))
 
 	# ── twenty places ──────────────────────────────────────────────────────
 	# An athlete who has trained in twenty well-known cities, Toronto the
@@ -388,9 +551,10 @@ GatePlaces :: [].{
 expect GatePlaces.named_as("Boulder") == ["Ride", "Boulder"] and GatePlaces.named_as("Annecy") == ["Ride", "Annecy"] and GatePlaces.named_as("Chamonix") == ["Ride", "Aosta - Aoste", MapPlaces.cut("Chamonix-Mont-Blanc")] and GatePlaces.named_as("Riva del Garda") == ["Ride", "Trento", "Riva del Garda"]
 
 # A run in a big city's park takes the city's name: Lincoln Park reads
-# Chicago, and Chapultepec and the Viveros de Coyoacan read Mexico City,
-# the Viveros though the village of Axotla stands beside them.
-expect GatePlaces.named_as("Lincoln Park") == ["Ride", "Chicago"] and GatePlaces.named_as("Chapultepec") == ["Ride", "Mexico City"] and GatePlaces.named_as("Viveros de Coyoacan") == ["Ride", "Mexico City"]
+# Chicago, and Chapultepec and the Viveros de Coyoacan read Ciudad de
+# México, the city's own name, the Viveros though the village of Axotla
+# stands beside them.
+expect GatePlaces.named_as("Lincoln Park") == ["Ride", "Chicago"] and GatePlaces.named_as("Chapultepec") == ["Ride", "Ciudad de México"] and GatePlaces.named_as("Viveros de Coyoacan") == ["Ride", "Ciudad de México"]
 
 # The tiles in the other order, the zoom-10 tile first, name each place
 # after its town at once and never change it again.
@@ -519,3 +683,30 @@ expect List.all(
 			Err(_) => Bool.False
 		},
 )
+
+# Places whose names carry accents read as themselves in the row and the
+# list, a long one cut there at whole letters, and Nam Định, whose letters the faces
+# lack in every form the tile gives, reads in letters without accents.
+expect GatePlaces.accent_named == ["São Paulo", "Mérida", MapPlaces.cut("Santiago de Querétaro"), "Málaga", "Zürich", "Kraków", "Nam Dinh"] and MapPlaces.cut("Santiago de Querétaro") == "Santiago de Que..." and MapPlaces.cut(Str.concat(Str.repeat("a", 14), "é and more")) == Str.concat(Str.repeat("a", 14), "...")
+
+# Streets with accents are named, and no name the tiles give holds a
+# character the faces lack, so none is drawn with a box or a question
+# mark; every character a name keeps is one the window bakes into both
+# faces.
+expect List.contains(GatePlaces.accent_texts, "Avenida Coyoacán") and List.contains(GatePlaces.accent_texts, "Calle Málaga")
+	and List.all(GatePlaces.accent_texts, |t| List.all(Glyphs.points(t), |p| Glyphs.drawable(p.cp)))
+	and List.all(List.map_with_index(List.repeat({}, 0x180), |_, i| U64.to_u32_wrap(i)), |cp| !(Mvt.keeps(cp)) or Glyphs.drawable(cp))
+
+# The map draws the tiles' accented names: the Mexico City tile's
+# streets, each laid along a straight run across the tile and drawn on
+# every cell close in, are placed, and the map's gate holds every name
+# it places, in both faces.
+expect {
+	decoded = (List.first(List.keep_if(GatePlaces.accent_tiles, |t| t.key.z == 14))).map_ok(|t| t.tile) ?? Mvt.empty
+	tile = { ..decoded, names: List.map_with_index(decoded.names, |n, i| { ..n, pts: [{ x: 1500.0 + U64.to_f32(i) * 300.0, y: 0.0 }, { x: 1500.0 + U64.to_f32(i) * 300.0, y: 4096.0 }] }) }
+	base = { ..GateKit.empty_model(GateKit.default_size), view: 10, map: { ..(GateKit.empty_model(GateKit.default_size)).map, data: GateMap.map_fixture } }
+	m = GateMap.with_tiles({ ..base, map: { ..base.map, moved: Bool.True, cam: { ..Map.cam(base), mpp: 1.0 } } }, Drawn(tile), Known("t"))
+	placed = List.map(Map.names(m, Map.cam(m), GateKit.measure), |p| p.item.item.text)
+	List.any(placed, |t| t == "Avenida Coyoacán" or t == "Calle Málaga")
+		and GateKit.judge(Map.owned(m, GateKit.measure), Map.marks(m, GateKit.measure)) == [] and GateKit.judge(Map.owned(m, GateKit.builtin_measure), Map.marks(m, GateKit.builtin_measure)) == []
+}

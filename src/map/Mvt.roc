@@ -331,19 +331,106 @@ Mvt :: [].{
 		else if (class == "minor") Ok(8)
 		else Err(NotNamed)
 
-	# A name's text: the first of its name tags that is printable ASCII,
-	# the range the window's fonts carry glyphs for, so a name the fonts
-	# cannot draw is never drawn as fallback boxes. OpenMapTiles' `name` is
-	# the local name, `name:latin` and `name_en` its Latin and English
-	# forms, and `name_int` its international one.
+	# A name's text, in the letters the window's faces carry. OpenMapTiles'
+	# `name` is the local name, `name:latin` and `name_en` its Latin and
+	# English forms, and `name_int` its international one. The first of
+	# them whose every character is one the faces draw (keeps) is taken as
+	# it is, so São Paulo and Zürich read as themselves; failing that, the
+	# first that reads in letters without accents (plain), so Nam Định
+	# reads Nam Dinh; failing both, as in a script the faces lack with no
+	# Latin form in the tile, the feature is not named. No name is drawn
+	# with a box or a question mark in it.
 	name_of : Layer, Feature -> Str
-	name_of = |l, ft| {
-		found = List.find_first(List.map(["name", "name:latin", "name_en", "name_int"], |k| tag(l, ft, k)), printable)
-		found ?? ""
+	name_of = |l, ft| name_from(|k| tag(l, ft, k))
+
+	name_from : (Str -> Str) -> Str
+	name_from = |tag_of| {
+		texts = List.map(["name", "name:latin", "name_en", "name_int"], tag_of)
+		match List.find_first(texts, drawable_name) {
+			Ok(t) => t
+			Err(_) => (List.first(List.keep_oks(texts, plain))) ?? ""
+		}
 	}
 
-	printable : Str -> Bool
-	printable = |s| !(Str.is_empty(s)) and List.all(Str.to_utf8(s), |b| b >= 32 and b < 127)
+	# the characters a name keeps as they are: printable ASCII, and the
+	# letters and signs of Latin-1 and Latin Extended-A past it, every one of
+	# which the window bakes into both faces (an expect beside the window's
+	# glyphs, in its places gate, holds the two lists together)
+	keeps : U32 -> Bool
+	keeps = |cp| (cp >= 0x20 and cp < 0x7F) or (cp >= 0xA1 and cp <= 0xAC) or (cp >= 0xAE and cp <= 0x17F)
+
+	drawable_name : Str -> Bool
+	drawable_name = |s| !(Str.is_empty(s)) and List.all(code_points(Str.to_utf8(s)), |p| keeps(p.cp))
+
+	# The base letter of each Latin letter that carries a mark, from
+	# U+00C0 to U+024F and from U+1E00 to U+1EFF, a star where a letter has
+	# none: each letter's canonical decomposition with its combining marks
+	# dropped, or its transliteration where it has no decomposition (a
+	# stroked or hooked letter, Đ to D, ơ to o).
+	base_from_c0 : List(U8)
+	base_from_c0 = Str.to_utf8("AAAAAA*CEEEEIIII*NOOOOO**UUUUY**aaaaaa*ceeeeiiii*nooooo**uuuuy*yAaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIi**JjKk*LlLlLlLlLlNnNnNn***OoOoOo**RrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs******************f*************Oo*************Uu****************************AaIiOoUuUuUuUuUu*AaAa****GgKkOoOo**j***Gg**NnAa****AaAaEeEeIiIiOoOoRrRrUuUuSsTt**Hh******AaEeOoOoOoOoYy****************************")
+
+	base_from_1e00 : List(U8)
+	base_from_1e00 = Str.to_utf8("AaBbBbBbCcDdDdDdDdDdEeEeEeEeEeFfGgHhHhHhHhHhIiIiKkKkKkLlLlLlLlMmMmMmNnNnNnNnOoOoOoOoPpPpRrRrRrRrSsSsSsSsSsTtTtTtTtUuUuUuUuUuVvVvWwWwWwWwWwXxXxYyZzZzZzhtwy******AaAaAaAaAaAaAaAaAaAaAaAaEeEeEeEeEeEeEeEeIiIiOoOoOoOoOoOoOoOoOoOoOoOoUuUuUuUuUuUuUuYyYyYyYy******")
+
+	base_of : U32 -> Try(U8, [NoBase])
+	base_of = |cp| {
+		b =
+			if cp >= 0xC0 and cp <= 0x24F {
+				List.get(base_from_c0, U32.to_u64(cp - 0xC0)) ?? 42
+			} else if cp >= 0x1E00 and cp <= 0x1EFF {
+				List.get(base_from_1e00, U32.to_u64(cp - 0x1E00)) ?? 42
+			} else {
+				42
+			}
+		if (b == 42) Err(NoBase) else Ok(b)
+	}
+
+	# A name in letters without accents: each letter that carries a mark
+	# as its base letter, each combining mark dropped, and every other
+	# character kept while the faces draw it; a name with a character that
+	# is none of these does not read this way.
+	plain : Str -> Try(Str, [Unreadable])
+	plain = |s| {
+		out = List.fold_try(
+			code_points(Str.to_utf8(s)),
+			[],
+			|acc, p|
+				if p.cp < 0x80 and keeps(p.cp) {
+					Ok(List.concat(acc, p.bytes))
+				} else if p.cp >= 0x300 and p.cp <= 0x36F {
+					Ok(acc)
+				} else {
+					match base_of(p.cp) {
+						Ok(b) => Ok(List.append(acc, b))
+						Err(_) => if (keeps(p.cp)) Ok(List.concat(acc, p.bytes)) else Err(Unreadable)
+					}
+				},
+		)
+		match out {
+			Ok(bs) if !(List.is_empty(bs)) => Ok(Str.from_utf8_lossy(bs))
+			_ => Err(Unreadable)
+		}
+	}
+
+	# a string's code points, read from its UTF-8, each with its bytes; a
+	# byte that starts no character reads as one that is never kept
+	code_points : List(U8) -> List({ cp : U32, bytes : List(U8) })
+	code_points = |bs| {
+		var $out = []
+		var $i = 0
+		n = List.len(bs)
+		while $i < n {
+			b = List.get(bs, $i) ?? 0
+			len = if (b < 0x80) 1 else if (b >= 0xF0) 4 else if (b >= 0xE0) 3 else if (b >= 0xC0) 2 else 1
+			chunk = List.take_first(List.drop_first(bs, $i), len)
+			lead = if (len == 1) U8.to_u32(b) else if (len == 2) U8.to_u32(b) - 0xC0 else if (len == 3) U8.to_u32(b) - 0xE0 else U8.to_u32(b) - 0xF0
+			cp = if (b >= 0x80 and b < 0xC0) 0xFFFD else List.fold(List.drop_first(chunk, 1), lead, |a, c| a * 64 + (U8.to_u32(c) - 0x80))
+			$out = List.append($out, { cp, bytes: chunk })
+			$i = $i + len
+		}
+		$out
+	}
 
 	drawn_layers : List(Str)
 	drawn_layers = ["water", "waterway", "park", "landcover", "landuse", "transportation", "place", "transportation_name"]
@@ -358,7 +445,7 @@ Mvt :: [].{
 	# end; the lines are then put in kind order, each kind keeping the order
 	# the tile gave. A place is named at its point, the first a feature
 	# gives, and a street along each run of two points or more; a feature
-	# with no printable name is skipped.
+	# with no name that reads in the faces' letters (name_of) is skipped.
 	drawable : List(U8) -> Try(Tile, [Malformed])
 	drawable = |bytes| {
 		lfs = layer_fields(bytes)?
@@ -549,7 +636,7 @@ names_tile = List.concat(
 	enc_layer(
 		"place",
 		["name", "class", "rank", "name:latin"],
-		[str_value("Chicago"), str_value("city"), sint_value(1), str_value("Pilsen"), str_value("neighbourhood"), str_value("Nowhere"), str_value("hamlet"), str_value("Łódź"), str_value("Lodz"), str_value("town"), sint_value(4)],
+		[str_value("Chicago"), str_value("city"), sint_value(1), str_value("Pilsen"), str_value("neighbourhood"), str_value("Nowhere"), str_value("hamlet"), str_value("ウッチ"), str_value("Łódź"), str_value("town"), sint_value(4)],
 		[
 			{ kind: 1, tags: [0, 0, 1, 1, 2, 2], cmds: [9, 200, 400] },
 			{ kind: 1, tags: [0, 3, 1, 4], cmds: [9, 20, 40] },
@@ -570,13 +657,14 @@ names_tile = List.concat(
 
 # the name layers decode to one name per named place and street run, the
 # hamlet and the service road skipped, a rank read from its sint value, and
-# a name the fonts cannot draw replaced by its Latin form
+# a name the fonts cannot draw replaced by its Latin form, its accents
+# kept
 expect {
 	match Mvt.drawable(names_tile) {
 		Err(_) => Bool.False
 		Ok(t) => {
 			ints = |pts| List.map(pts, |p| ((F32.round_to_u64_try(p.x)) ?? 9999, (F32.round_to_u64_try(p.y)) ?? 9999))
-			List.map(t.names, |n| (n.kind, n.rank, n.text, ints(n.pts))) == [(0, 1, "Chicago", [(100, 200)]), (4, 0, "Pilsen", [(10, 20)]), (1, 4, "Lodz", [(1, 1)]), (8, 0, "West 18th Street", [(0, 0), (100, 0), (200, 10)])]
+			List.map(t.names, |n| (n.kind, n.rank, n.text, ints(n.pts))) == [(0, 1, "Chicago", [(100, 200)]), (4, 0, "Pilsen", [(10, 20)]), (1, 4, "Łódź", [(1, 1)]), (8, 0, "West 18th Street", [(0, 0), (100, 0), (200, 10)])]
 				and List.is_empty(t.fills) and List.is_empty(t.lines)
 		}
 	}
@@ -593,7 +681,23 @@ expect {
 }
 
 # the classes named: the five place classes, the four street groups, and
-# nothing else; a name is printable ASCII or not drawn
+# nothing else
 expect List.map(["city", "town", "village", "suburb", "neighbourhood", "quarter", "hamlet", "state"], Mvt.place_of) == [Ok(0), Ok(1), Ok(2), Ok(3), Ok(4), Ok(4), Err(NotNamed), Err(NotNamed)]
 expect List.map(["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service", "path", "rail"], Mvt.street_of) == [Ok(5), Ok(5), Ok(6), Ok(6), Ok(7), Ok(8), Err(NotNamed), Err(NotNamed), Err(NotNamed)]
-expect Mvt.printable("North Avenue") and !(Mvt.printable("")) and !(Mvt.printable("Łódź")) and !(Mvt.printable("a\tb")) and Mvt.is_street(5) and !(Mvt.is_street(4)) and List.len(Mvt.name_kinds) == 9
+expect Mvt.is_street(5) and !(Mvt.is_street(4)) and List.len(Mvt.name_kinds) == 9
+
+# A name is kept as it is in printable ASCII, Latin-1 and Latin Extended-A;
+# a control character is not kept; a letter past them reads as its base
+# letter, a combining mark is dropped, and a name in a script the faces
+# lack does not read at all.
+expect {
+	tags = |name, latin, en, int| |k| if (k == "name") name else if (k == "name:latin") latin else if (k == "name_en") en else int
+	Mvt.drawable_name("São Paulo") and Mvt.drawable_name("Łódź") and !(Mvt.drawable_name("")) and !(Mvt.drawable_name("a\tb")) and !(Mvt.drawable_name("Nam Định"))
+		and Mvt.plain("Nam Định") == Ok("Nam Dinh") and Mvt.plain("Lạng Sơn") == Ok("Lang Son") and Mvt.plain("Sa\u(0303)o") == Ok("Sao") and Mvt.plain("凭祥市") == Err(Unreadable)
+		and Mvt.name_from(tags("Zürich", "Zürich", "Zurich", "Zurich")) == "Zürich"
+		and Mvt.name_from(tags("京都市", "Kyoto", "Kyoto", "Kyoto")) == "Kyoto"
+		and Mvt.name_from(tags("Hà Nội", "Hà Nội", "Hanoi", "Hanoi")) == "Hanoi"
+		and Mvt.name_from(tags("Nam Định", "Nam Định", "", "")) == "Nam Dinh"
+		and Mvt.name_from(tags("凭祥市", "", "", "")) == ""
+		and List.map(Mvt.code_points(Str.to_utf8("aé€")), |p| p.cp) == [0x61, 0xE9, 0x20AC]
+}

@@ -263,6 +263,23 @@ Glyphs :: [].{
 	unreadable : Str -> Str
 	unreadable = |name| "stride-viz: the ${name} face compiled into the window does not decode, so the window stops rather than draw in another face"
 
+	# ── cutting a string at whole characters ──────────────────────────────
+	# A string shortened by whole characters, never through one, so a cut
+	# never leaves the half of an accented letter the faces would draw as a
+	# placeholder: the string less its last character, its longest start of
+	# at most `n` bytes, and the string less its first character.
+	shorter : Str -> Str
+	shorter = |s| Str.from_utf8_lossy(List.join(List.map(List.drop_last(points(s), 1), |p| p.bytes)))
+
+	head : Str, U64 -> Str
+	head = |s, n| {
+		kept = List.fold(points(s), { bytes: [], open: Bool.True }, |acc, p| if (acc.open and List.len(acc.bytes) + List.len(p.bytes) <= n) { bytes: List.concat(acc.bytes, p.bytes), open: Bool.True } else { ..acc, open: Bool.False })
+		Str.from_utf8_lossy(kept.bytes)
+	}
+
+	rest : Str -> Str
+	rest = |s| Str.from_utf8_lossy(List.join(List.map(List.drop_first(points(s), 1), |p| p.bytes)))
+
 	# A string's code points, read from its UTF-8, each with its bytes. A
 	# Roc string is valid UTF-8, so every sequence is whole.
 	points : Str -> List({ cp : U32, bytes : List(U8) })
@@ -534,3 +551,7 @@ expect {
 		{ path: "font.data", family: "JetBrains Mono", file: Glyphs.face_file(Data).name },
 	]
 }
+
+# a cut keeps whole characters: an accented letter is dropped or kept
+# whole, never split
+expect Glyphs.shorter("Málaga") == "Málag" and Glyphs.shorter("Zürich é") == "Zürich " and Glyphs.shorter("") == "" and Glyphs.head("Kraków", 5) == "Krak" and Glyphs.head("Kraków", 6) == "Krakó" and Glyphs.head("São", 2) == "S" and Glyphs.rest("éa") == "a" and Glyphs.head("abc", 9) == "abc"

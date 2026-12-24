@@ -539,22 +539,27 @@ give way to the streets at street level, and motorways, arterials, tertiary and 
 the view closes in. Larger places go before smaller and major roads before minor. Places wear the theme's muted ink and
 streets a step below it (`MapNames.street_ink`), each on a plate of the map's ground the size of the room the placer
 keeps for it, every plate laid before any name, so no street, river or neighbouring name runs through a name's letters.
-A name takes its text from the first of `name`, `name:latin`, `name_en` and `name_int` that is printable ASCII, the
-range the fonts draw, and a feature with none is not named. A place tries its point, then above, below and beside it. A
-street is named on the part of it the view shows, along the stretch nearest that part's middle that reads as straight,
-turned to the road's direction and kept upright (near-vertical names all read top to bottom); a road bent at every
-stretch long enough for its name is not named there. A name is placed again only where it lies at least
-`MapNames.repeat_px` in a straight line on screen from every placing of the same name already chosen, so a long road
-crossing the view is named a few times and the grid does not fill with one word. Names go through the window's one label
-placer, larger kinds first, held off every other name, the view's own text and the chrome; no spot is taken where a
-route is drawn. They are part of the cached picture, painted between the tiles and the routes, so they cost nothing
-between repaints, slide with the picture mid-drag, and sit under the routes, heat and play's markers. A route's card,
-drawn over the picture, is held clear of them too: the picture is repainted when the room a card takes changes, as it
-opens, moves, grows or closes, and the names make room for it and take the room back. The text the view writes over the
-picture sits on a backing chip no name enters, sized to the text it backs: the note in the map's top-left corner in
-every mode, or in playback with no note the clock there, sized for the clock at the longest it reads; and in heat and
-playback, while a route is drawn, a key in the bottom-left corner: heat's from "less" through the heat ramp's colours to
-"more", playback's from "slower" through the speed ramp's five steps to "faster".
+A name takes its text from the first of `name`, `name:latin`, `name_en` and `name_int` whose every character the
+window's faces draw (printable ASCII, Latin-1 and Latin Extended-A, which both faces carry, `Mvt.keeps`), so São Paulo,
+Zürich and Avenida Coyoacán read as themselves; failing that, from the first that reads in letters without accents, each
+marked letter as its base letter by its Unicode decomposition (`Mvt.plain`), so Nam Định reads Nam Dinh; and a feature
+with neither, a name in a script the faces lack with no Latin form in the tile, is not named, so no name is ever drawn
+with a box or a question mark. A name is cut, wherever the map cuts one, at whole letters (`Glyphs.head`,
+`Glyphs.shorter`). A place tries its point, then above, below and beside it. A street is named on the part of it the
+view shows, along the stretch nearest that part's middle that reads as straight, turned to the road's direction and kept
+upright (near-vertical names all read top to bottom); a road bent at every stretch long enough for its name is not named
+there. A name is placed again only where it lies at least `MapNames.repeat_px` in a straight line on screen from every
+placing of the same name already chosen, so a long road crossing the view is named a few times and the grid does not
+fill with one word. Names go through the window's one label placer, larger kinds first, held off every other name, the
+view's own text and the chrome; no spot is taken where a route is drawn. They are part of the cached picture, painted
+between the tiles and the routes, so they cost nothing between repaints, slide with the picture mid-drag, and sit under
+the routes, heat and play's markers. A route's card, drawn over the picture, is held clear of them too: the picture is
+repainted when the room a card takes changes, as it opens, moves, grows or closes, and the names make room for it and
+take the room back. The text the view writes over the picture sits on a backing chip no name enters, sized to the text
+it backs: the note in the map's top-left corner in every mode, or in playback with no note the clock there, sized for
+the clock at the longest it reads; and in heat and playback, while a route is drawn, a key in the bottom-left corner:
+heat's from "less" through the heat ramp's colours to "more", playback's from "slower" through the speed ramp's five
+steps to "faster".
 
 The map opens fitted to the routes, in the map's rectangle within the views' share of the window, so beside the open
 coach panel it fits them to the narrower views. When they span more than the widest zoom shows, as a single trip abroad
@@ -1586,7 +1591,10 @@ than its stand-in, so ❤️ is a heart where a bare ❤ is ● (the coach panel
 terminal, its scrollback and copied text keep the program's own characters. Any other character, a CJK ideograph or an
 emoji, draws as a question mark in the views and as a hollow box in the coach panel, where an emoji Twemoji has a
 picture of draws as that picture instead (the coach panel, above), and the label gate fails a placed text that holds
-one.
+one. Text an athlete or Strava wrote, a session's or a lift's name or a plan's detail, keeps every character the faces
+draw and shows any other as that question mark before it is measured (`DbKit.drawn`), so what the gate reads is what is
+drawn; the street map's names never hold one, since a name the faces cannot draw falls to another of its forms (the map
+view's section).
 
 ## Icons
 

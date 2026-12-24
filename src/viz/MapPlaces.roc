@@ -1,6 +1,7 @@
 import map.Mvt
 import map.Tiles
 import Db
+import Glyphs
 
 MapPlaces :: [].{
 	# The places the map's routes gather in (Db.Place), as the map names
@@ -191,7 +192,7 @@ MapPlaces :: [].{
 	name_max = 18
 
 	cut : Str -> Str
-	cut = |s| if (Str.count_utf8_bytes(s) <= name_max) s else Str.concat(Str.trim_end(Str.from_utf8_lossy(List.take_first(Str.to_utf8(s), name_max - 3))), "...")
+	cut = |s| if (Str.count_utf8_bytes(s) <= name_max) s else Str.concat(Str.trim_end(Glyphs.head(s, name_max - 3)), "...")
 
 	# a place's name alone, cut, with no compass word
 	name_of : Db.Place, List(Named) -> Str
