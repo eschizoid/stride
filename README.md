@@ -81,11 +81,11 @@ Press `TAB` to move between views. Your agent can also switch the app's view and
 
 ### Coaching with an AI agent
 
-In Claude Code, run `/plugin marketplace add eschizoid/stride` and install `stride`. In Codex, use `codex plugin add`.
-In Google's Antigravity, run `agy plugin install https://github.com/eschizoid/stride`, then `agy plugin list` to see
-`stride` installed and enabled. Any other agent can read [`skills/stride/SKILL.md`](skills/stride/SKILL.md) as its
-instructions, and the reference files it links when a task needs them. Then talk to your agent about your training, and
-a coaching session goes like this:
+In Claude Code, run `/plugin marketplace add eschizoid/stride` and install `stride`. In Codex, run
+`codex plugin marketplace add eschizoid/stride`, then `codex plugin add stride@stride`. In Google's Antigravity, run
+`agy plugin install https://github.com/eschizoid/stride`, then `agy plugin list` to see `stride` installed and enabled.
+Any other agent can read [`skills/stride/SKILL.md`](skills/stride/SKILL.md) as its instructions, and the reference files
+it links when a task needs them. Then talk to your agent about your training, and a coaching session goes like this:
 
 1. `stride sync` brings your data up to date and analyzes it as it lands.
 2. `stride plan` gives the agent your form, zones, recent sessions, open sessions, how closely you followed the plan,
@@ -148,9 +148,16 @@ stride setup
 
 The installer also offers to install the desktop app (macOS, Windows, and Linux on x86_64), and running it again updates
 both. Then `stride setup` connects your Strava account, offers to set your town for the weather forecast, and runs the
-first sync. Connecting to Strava's API needs an active Strava subscription, and without one you can load Strava's
-account export instead. [docs/install.md](docs/install.md) covers where the files go, installing from the release page,
-the first sync, and the Strava export.
+first sync. Connecting to Strava's API needs an active Strava subscription; without one, load Strava's account export
+with the commands in [docs/install.md](docs/install.md#without-a-strava-subscription), which also covers where the files
+go and installing from the release page.
+
+### After setup
+
+Open the Stride app, or run `stride summary` for where you stand and `stride doctor` for whether your data is sound. To
+be coached in the app, run `stride config set coach_panel on`: the panel runs your agent with the coaching skill of the
+app's own release, so it needs no plugin install. An agent in your own terminal needs the plugin, which
+[Coaching with an AI agent](#coaching-with-an-ai-agent) installs.
 
 ## Why you can trust the numbers
 

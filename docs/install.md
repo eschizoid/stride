@@ -190,7 +190,7 @@ and hands it to the coach in its panel, so the panel needs no install below; an 
 own terminal, and it updates on the agent's own schedule, not with the app:
 
 - Claude Code: `/plugin marketplace add eschizoid/stride`, then install `stride`.
-- Codex: `codex plugin add`.
+- Codex: `codex plugin marketplace add eschizoid/stride`, then `codex plugin add stride@stride`.
 - Google's Antigravity: `agy plugin install https://github.com/eschizoid/stride`, then `agy plugin list` to see `stride`
   installed and enabled. Antigravity reads the plugin's manifest from `.antigravity-plugin/plugin.json` and the skill
   from `skills/stride/SKILL.md` ([Build plugins](https://antigravity.google/docs/build-plugins/)).

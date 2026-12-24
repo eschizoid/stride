@@ -1018,11 +1018,12 @@ same-named installed marketplace plugin" silently for that session, so an athlet
 marketplace gets the window's copy in the panel and keeps the marketplace's everywhere else; only managed settings that
 name the plugin, or a settings entry `"stride@inline": false`, keep the marketplace copy. Codex and Antigravity read the
 file the prompt names. A window with neither a checkout nor a seeded copy passes no plugin, and the agent uses the
-plugin the athlete installed (`/plugin marketplace add eschizoid/stride` in Claude Code, `codex plugin add` in Codex).
-Each agent signs in with its own login in the athlete's home, as in a terminal; the window never reads those
-credentials. When an agent ends with a code other than 0, the terminal keeps what it printed and adds how to choose
-another coach. The agent is the helper's child on its terminal and never the window's, so the window declares no program
-for it; while the flag is off it neither asks the PATH nor starts anything.
+plugin the athlete installed (`/plugin marketplace add eschizoid/stride` in Claude Code,
+`codex plugin marketplace add eschizoid/stride` and `codex plugin add stride@stride` in Codex). Each agent signs in with
+its own login in the athlete's home, as in a terminal; the window never reads those credentials. When an agent ends with
+a code other than 0, the terminal keeps what it printed and adds how to choose another coach. The agent is the helper's
+child on its terminal and never the window's, so the window declares no program for it; while the flag is off it neither
+asks the PATH nor starts anything.
 
 The pill right of the panel's `coach` names what runs (`claude code`, `codex`, `antigravity` or `shell`), and its dot
 says how it is doing in the colours doctor's verdicts wear on the health view (`Health.verdict_c`): teal, doctor's
