@@ -1755,7 +1755,8 @@ Analyze :: [].{
 	# nothing: NP, the 20-minute best behind a derived FTP, the power curve and
 	# the intensity split all read measured watts only.
 	#
-	# Speed is grade-adjusted pace at 1 Hz. The graded triple (time, distance,
+	# Speed is grade-adjusted pace at 1 Hz, its grade read over a distance
+	# (Pace.grade_altitude). The graded triple (time, distance,
 	# altitude) is tried first; when it is empty, because there is no altitude
 	# stream or every altitude sample is null, the flat time and
 	# distance triple is used, so raw speed still scores any distance sport. A
@@ -2298,5 +2299,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 68
+	metrics_rev = 69
 }

@@ -55,6 +55,11 @@
 #                 rich's outdoor runs read no heart rate for their first
 #                 minutes, others for three stretches of up to 90 s
 #                 (hr_gaps)
+#   altitude      a watch or a phone without a barometer reads its altitude
+#                 from GPS, which wanders by metres within a minute: a hard
+#                 road run of phone-runner's every twelve days holds such an
+#                 altitude over a flat course (streams' `alt`), so a grade
+#                 read from it meets the noise (pace_check)
 #
 # Every activity is listed with Strava's indoor flag and workout type, and
 # a session with watts with its power-meter flag; each stream body holds the
@@ -376,29 +381,40 @@ EOF
 # seconds as the window holds, and easy for the rest), and a derived
 # threshold pace on every run whose 60 days up to it hold a hard road run,
 # none faster than 0.95 of the threshold speed it was built with by more
-# than 3%, and all of them within 5% of it on average. With no heart rate to
-# judge them, a run whose 60 days hold easy runs alone has no threshold
-# pace (Thresholds.pace_contrast), past the shape's first 60 days, where the
-# cold-start arm carries the first window's threshold back. A run whose 60
-# days hold a moderate run and no hard one may derive from the moderate
-# run's pace, below the built threshold, and is held only to not being
-# faster than it. A walk or a hike scores on no pace, so it holds none of
-# this. Prints one line per difference, nothing when all agree.
+# than 3%, and all of them within 5% of it on average. A road run whose
+# stream holds an altitude (a watch without a barometer on a flat course,
+# streams' `alt`) is a hard road run among them, and its own 20-minute best
+# is held to its block's speed within 3% too: read between neighbouring
+# samples, that altitude raises the best and every threshold derived from
+# it by more. With no heart rate to judge them, a run whose 60 days hold
+# easy runs alone has no threshold pace (Thresholds.pace_contrast), past
+# the shape's first 60 days, where the cold-start arm carries the first
+# window's threshold back. A run whose 60 days hold a moderate run and no
+# hard one may derive from the moderate run's pace, below the built
+# threshold, and is held only to not being faster than it. A walk or a hike
+# scores on no pace, so it holds none of this. Prints one line per
+# difference, nothing when all agree.
 pace_check() {
   cat <<'EOF2'
 WITH w(w) AS (SELECT 300 UNION ALL SELECT 1200),
 x AS (SELECT * FROM sess_x WHERE id IN (SELECT id FROM stops_fx) AND sport = 'Run'),
+xa AS (SELECT * FROM sess_x WHERE sport = 'Run' AND id IN (SELECT id FROM streams_fx WHERE json_type(body, '$.altitude') IS NOT NULL)),
+road AS (SELECT * FROM x UNION ALL SELECT * FROM xa),
 f AS (SELECT x.id, w.w, x.v, x.fv, x.fe,
              CASE WHEN x.l = 0 THEN 0 ELSE MIN(x.reps * x.l, (w.w / (x.l + x.rec)) * x.l + MIN(w.w % (x.l + x.rec), x.l)) END AS hs
-      FROM x, w),
+      FROM x, w
+      UNION ALL
+      SELECT xa.id, 1200, xa.v, xa.fv, xa.fe,
+             CASE WHEN xa.l = 0 THEN 0 ELSE MIN(xa.reps * xa.l, (1200 / (xa.l + xa.rec)) * xa.l + MIN(1200 % (xa.l + xa.rec), xa.l)) END
+      FROM xa),
 best AS (SELECT f.id, f.w, (f.hs * f.fv * f.v + (f.w - f.hs) * f.fe * f.v) / f.w AS want,
                 CASE f.w WHEN 300 THEN m.best_300s_speed ELSE m.best_20min_speed END AS got
          FROM f JOIN h.activity_metrics m ON m.activity_id = f.id + (SELECT v FROM id_base)),
 thr AS (SELECT x.id, m.threshold_pace_used / (0.95 * x.v) AS r,
-               EXISTS (SELECT 1 FROM x x2 WHERE x2.kind = 'hard' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days')) AS hard,
-               NOT EXISTS (SELECT 1 FROM x x2 WHERE x2.kind <> 'easy' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days'))
+               EXISTS (SELECT 1 FROM road x2 WHERE x2.kind = 'hard' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days')) AS hard,
+               NOT EXISTS (SELECT 1 FROM road x2 WHERE x2.kind <> 'easy' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days'))
                  AND x.day > date((SELECT MIN(day) FROM x), '+60 days') AS easy_only
-        FROM x JOIN h.activity_metrics m ON m.activity_id = x.id + (SELECT v FROM id_base))
+        FROM road x JOIN h.activity_metrics m ON m.activity_id = x.id + (SELECT v FROM id_base))
 SELECT 'session ' || id || ': best ' || (w / 60) || '-minute speed ' || printf('%.3f', got) || ' m/s, run at most ' || printf('%.3f', want) FROM best WHERE got > want * 1.03
 UNION ALL
 SELECT 'session ' || id || ': threshold pace ' || printf('%.3f', r) || ' of 0.95 x its threshold speed' FROM thr WHERE hard AND (COALESCE(r, 0) = 0 OR r > 1.03)
@@ -1247,10 +1263,15 @@ $missed"
   [ -z "$paced" ] || fail "stored pace differs from the shape's:
 $paced"
   # the phone-runner's spell of easy running holds runs whose 60 days hold
-  # no hard run, so the check above holds each of them to no threshold pace
+  # no hard run, so the check above holds each of them to no threshold pace,
+  # and its hard road runs on a watch without a barometer hold an altitude,
+  # so the check above holds a flat course's altitude noise to no climbing
   if [ "$s" = phone-runner ]; then
-    easy_only="$(sqlite3 "$fx/fixture.sqlite" "SELECT COUNT(*) FROM sess x WHERE x.sport = 'Run' AND x.id IN (SELECT id FROM stops_fx) AND NOT EXISTS (SELECT 1 FROM sess x2 WHERE x2.sport = 'Run' AND x2.id IN (SELECT id FROM stops_fx) AND x2.kind <> 'easy' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days'))")"
+    roads="(x2.id IN (SELECT id FROM stops_fx) OR x2.id IN (SELECT id FROM streams_fx WHERE json_type(body, '\$.altitude') IS NOT NULL))"
+    easy_only="$(sqlite3 "$fx/fixture.sqlite" "SELECT COUNT(*) FROM sess x WHERE x.sport = 'Run' AND x.id IN (SELECT id FROM stops_fx) AND NOT EXISTS (SELECT 1 FROM sess x2 WHERE x2.sport = 'Run' AND $roads AND x2.kind <> 'easy' AND x2.day <= x.day AND x2.day >= date(x.day, '-60 days'))")"
     [ "$easy_only" -gt 0 ] || fail "no run stands in 60 days of easy runs alone, so nothing holds a strapless window without evidence to no threshold"
+    noisy="$(sqlite3 "$fx/fixture.sqlite" "SELECT COUNT(*) FROM sess WHERE sport = 'Run' AND kind = 'hard' AND id IN (SELECT id FROM streams_fx WHERE json_type(body, '\$.altitude') IS NOT NULL)")"
+    [ "$noisy" -gt 0 ] || fail "no hard road run holds an altitude, so nothing holds a flat course's altitude noise to no climbing"
     # its two rated runs score on their ratings, with no threshold pace, and
     # each of the spell's other runs either fills from the median of the
     # runs before it or, with too few, is one doctor counts as unscored for

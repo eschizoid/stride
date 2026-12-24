@@ -560,7 +560,9 @@ Skiba et al., Med Sci Sports Exerc 2012, doi 10.1249/MSS.0b013e3182517a80). It i
 on the session trace (docs/viz.md).
 
 Its `pace` line shows the session's 5-, 10- and 20-minute grade-adjusted pace bests, the ones the pace curve and a
-derived threshold pace read (the JSON's `pace_bests`, each speed in m/s with `span*_s`, the moving seconds it covers). A
+derived threshold pace read (the JSON's `pace_bests`, each speed in m/s with `span*_s`, the moving seconds it covers).
+Their grade is read over a short stretch of distance either side of each point (ADR 0003), never between neighbouring
+samples, so altitude a GPS reads without a barometer, wandering by metres within a minute, is not counted as climbing. A
 recording sampled every second or few reads them from its 1 Hz speed, each over exactly its window. A sparse recording,
 its median sample interval over 5 s as a watch in Smart recording mode records, reads them between samples: distance and
 time are exact at the samples, so a best is the fastest stretch from one sample to the first sample at least the
