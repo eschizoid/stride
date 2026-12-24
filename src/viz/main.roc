@@ -1206,11 +1206,14 @@ update! = |model0, program_input, io| {
 			oid = map_act.open
 			Task.spawn!(program_input, || map_open_task!(acco, oid))
 		}
+		# the rows the wheel moves the list under the pointer by, which every
+		# list reads (UpdateLists.wheel_rows)
+		{ rows: wheel_by, list_wheel2 } = UpdateLists.wheel_rows({ model, d, win, m0 })
 		# the map's list of places: the row's button or a typed slash opens
 		# it, it reads the raw keys while the views hold the keyboard, and it
 		# opens the place picked from it (UpdateList.list_step); opening it asks
 		# for the naming of every place still named by its sports
-		listing = UpdateList.list_step({ model: { ..model, win }, d, keys: if (coach_has_keys) dk else d0, m0, moved_pointer: m0.x != model.mouse_x or m0.y != model.mouse_y, measure: Scene.measure_of(model) })
+		listing = UpdateList.list_step({ model: { ..model, win }, d, keys: if (coach_has_keys) dk else d0, m0, moved_pointer: m0.x != model.mouse_x or m0.y != model.mouse_y, measure: Scene.measure_of(model), wheel_by })
 		naming2 = if (listing.opened) UpdateList.naming_asked(model) else model.map.naming
 		# the map's places: a directive's place or session, the list, a click
 		# on a place's segment or N opens another place (UpdateMap.place_pick),
@@ -1261,9 +1264,6 @@ update! = |model0, program_input, io| {
 				Err(_) => view_input
 			}
 		) else if (map_asked) 10 else view_input
-		# the rows the wheel moves the list under the pointer by, which every
-		# list reads (UpdateLists.wheel_rows)
-		{ rows: wheel_by, list_wheel2 } = UpdateLists.wheel_rows({ model, d, win, m0 })
 		{ clicked_chip, range, walked, cursor } = UpdateBoard.range_step({ model, d, view, win, m0, directive, wheel_by })
 		{ lifts_off2, last_off2, bests_off2, week_off2, health_off2, week_cursor2 } = UpdateLists.scroll_step({ model, d, win, m0, wheel_by })
 		m = m0

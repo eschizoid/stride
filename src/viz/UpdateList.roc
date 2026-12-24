@@ -95,11 +95,13 @@ UpdateList :: [].{
 	# What the list does this frame: its state after, the place it opens
 	# (-1 for none), and whether it opened this frame. `keys` is the input
 	# the list reads its typing from, the raw input while the views have the
-	# keyboard and nothing while the coach has it; `d` carries the pointer.
+	# keyboard and nothing while the coach has it; `d` carries the pointer,
+	# and `wheel_by` the rows the frame's wheel moves the list under it by
+	# (UpdateLists.wheel_rows).
 	ListStep : { list : StateMap.PlaceList, open_place : I64, opened : Bool }
 
-	list_step : { model : Ui.Model, d : Devices.Snapshot, keys : Devices.Snapshot, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure } -> ListStep
-	list_step = |{ model, d, keys, m0, moved_pointer, measure }| {
+	list_step : { model : Ui.Model, d : Devices.Snapshot, keys : Devices.Snapshot, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, wheel_by : I64 } -> ListStep
+	list_step = |{ model, d, keys, m0, moved_pointer, measure, wheel_by }| {
 		st = model.map.list
 		closed = { list: StateMap.list_closed, open_place: -1, opened: Bool.False }
 		click = d.mouse.is_button_pressed(Left)
@@ -162,8 +164,9 @@ UpdateList :: [].{
 				Ok(lv) => MapList.row_at(lv, m0.x, m0.y)
 				Err(_) => Err(Miss)
 			}
-			# the wheel over the card scrolls the rows a row a notch
-			wheel = if (on_card) Scroll.notch((d.mouse.wheel_delta()).y) else 0
+			# the wheel over the card scrolls its rows by the frame's wheel rows
+			# (UpdateLists.wheel_rows)
+			wheel = if (on_card) wheel_by else 0
 			last = List.len(found) - U64.min(List.len(found), room)
 			s3 = { ..s2, top: Scroll.step(s2.top, wheel, last) }
 			# the pointer moving over a row highlights it
@@ -222,7 +225,7 @@ twenty : StateMap.PlaceList -> Ui.Model
 twenty = |list| GatePlaces.on_twenty(GateKit.empty_model(GateKit.default_size), 0, list)
 
 step : Ui.Model, Devices.Snapshot, { x : F32, y : F32 } -> UpdateList.ListStep
-step = |m, d, at| UpdateList.list_step({ model: m, d, keys: d, m0: at, moved_pointer: Bool.False, measure: GateKit.measure })
+step = |m, d, at| UpdateList.list_step({ model: m, d, keys: d, m0: at, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 0 })
 
 button_mid : Ui.Model -> { x : F32, y : F32 }
 button_mid = |m|
@@ -269,9 +272,10 @@ expect {
 }
 
 # The arrows walk the matches and the page keys a rows box less a row at
-# a time, held at the ends; the wheel over the card scrolls its rows a row
-# a notch; a click on a row opens its place, a click inside the card off
-# the rows keeps the list, and a click outside it closes the list.
+# a time, held at the ends; the wheel's rows over the card scroll its rows
+# and off the card leave them; a click on a row opens its place, a click
+# inside the card off the rows keeps the list, and a click outside it
+# closes the list.
 expect {
 	open = twenty(GatePlaces.open_list)
 	down = step(open, Devices.none.with_events([KeyPressed(KeyDown), KeyPressed(KeyDown)]), nowhere)
@@ -288,11 +292,12 @@ expect {
 	}
 	field = { x: card.x + 20.0, y: card.y + 15.0 }
 	click = Devices.none.with_mouse_button_pressed(Left)
-	wheel = step(open, Devices.none.with_mouse_wheel({ x: 0.0, y: -1.0 }), { x: card.x + 20.0, y: card.y + 120.0 })
+	wheel = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: { x: card.x + 20.0, y: card.y + 120.0 }, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1 })
+	off_card = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: { x: card.x + card.w + 30.0, y: card.y + 120.0 }, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1 })
 	down.list.hi == 2 and down.list.moved and up.list.hi == 0 and page.list.hi == UpdateList.page_rows(open)
 		and (step(open, click, third)).open_place == 2 and !((step(open, click, third)).list.open)
 		and (step(open, click, field)).list.open and !((step(open, click, { x: card.x + card.w + 30.0, y: card.y + 30.0 })).list.open)
-		and wheel.list.top == 1 and wheel.list.open
+		and wheel.list.top == 1 and wheel.list.open and off_card.list.top == 0
 		and !((step({ ..open, view: 2 }, Devices.none, nowhere)).list.open)
 }
 
@@ -314,7 +319,7 @@ expect {
 		Ok(lv) => (List.get(lv.rows, 2)).map_ok(|r| { x: r.box.x + 20.0, y: r.box.y + 10.0 }) ?? nowhere
 		Err(_) => nowhere
 	}
-	moving = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: third, moved_pointer: Bool.True, measure: GateKit.measure })
-	resting = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: third, moved_pointer: Bool.False, measure: GateKit.measure })
+	moving = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: third, moved_pointer: Bool.True, measure: GateKit.measure, wheel_by: 0 })
+	resting = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: third, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 0 })
 	moving.list.hi == 2 and resting.list.hi == 5
 }

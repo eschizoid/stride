@@ -4,6 +4,7 @@ import Career
 import Curve
 import Gate
 import Health
+import Map
 import Notch
 import Plan
 import Scene
@@ -38,7 +39,8 @@ UpdateLists :: [].{
 	# The list a wheel at `at` scrolls on the view the athlete sees, as
 	# Notch.rows names it: the view, and which of its lists. The lifts view
 	# has its list and the session card (Strength.wheels_card), the health
-	# view and the settings view a list per panel; every other view one.
+	# view and the settings view a list per panel, a map mode the list of
+	# places while it is open and the wheel is over it; every other view one.
 	list_key : Ui.Model, Scene.Measure, { x : F32, y : F32 } -> U64
 	list_key = |model, measure, at| {
 		sub =
@@ -48,6 +50,11 @@ UpdateLists :: [].{
 				Health.list_under(model, at.x, at.y)
 			} else if model.view == Settings.view {
 				Settings.list_under(model, measure, at.x, at.y)
+			} else if Map.list_open(model) {
+				match Map.list_box(model, measure) {
+					Ok(b) => if (at.x >= b.x and at.x <= b.x + b.w and at.y >= b.y and at.y <= b.y + b.h) 1 else 0
+					Err(_) => 0
+				}
 			} else {
 				0
 			}
