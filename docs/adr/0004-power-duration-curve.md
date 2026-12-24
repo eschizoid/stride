@@ -1,116 +1,150 @@
 # ADR 0004. Power-duration curve + Critical Power
 
-Status: accepted and shipped. Proposed 2026-08-03. The `power-curve` command and the
-mean-max columns landed 2026-08-03 in `fadf38c`/`f0ab7e3`, and the CP model was spent
-by #186/#187 in PR #190.
+Status: accepted and shipped. Proposed 2026-08-03. The `power-curve` command and the mean-max columns landed 2026-08-03
+in `fadf38c`/`f0ab7e3`, and the CP model was spent by #186/#187 in PR #190.
 
-The decision here extends [ADR 0002](0002-power-based-intensity.md), which made intensity
-power-based. ADR 0002 turned the watts stream into intensity, meaning NP, IF and TSS
-judged against FTP. The same stream also describes the athlete's power signature, which is
-the mean-max power curve together with the Critical Power model. For a cyclist with a
-power meter that is the most useful analytic the engine can offer, and it is the one the
-athlete's own data supports best, because the database holds hundreds of power rides.
+The decision here extends [ADR 0002](0002-power-based-intensity.md), which made intensity power-based. ADR 0002 turned
+the watts stream into intensity, meaning NP, IF and TSS judged against FTP. The same stream also describes the athlete's
+power signature, which is the mean-max power curve together with the Critical Power model. For a cyclist with a power
+meter that is the most useful analytic the engine can offer, and it is the one the athlete's own data supports best,
+because the database holds hundreds of power rides.
 
 ## Context
 
-Today stride derives exactly one number from a rider's power, the best 20-minute power
-that becomes FTP (`best_20min_w`, ADR 0003 and the derived-FTP work), and the shape of the
-profile is discarded. A rider's sustainable power varies a great deal with duration,
-because a 5-second sprint, a 1-minute attack, a 5-minute VO2 effort, a 20-minute threshold
-and a 3-hour endurance ride draw on five different physiological systems. The
-power-duration curve, also called mean-max power, records all of them in one line. The
-Critical Power (CP) model reduces the curve to two numbers, where CP is the sustainable
-aerobic ceiling and W′ is the finite anaerobic capacity above it. Together the two numbers
-report anaerobic capacity, VO2 power, threshold and aerobic endurance in one place, they
-track fitness over time, and they give a better FTP than 20-min × 0.95.
+Today stride derives exactly one number from a rider's power, the best 20-minute power that becomes FTP (`best_20min_w`,
+ADR 0003 and the derived-FTP work), and the shape of the profile is discarded. A rider's sustainable power varies a
+great deal with duration, because a 5-second sprint, a 1-minute attack, a 5-minute VO2 effort, a 20-minute threshold and
+a 3-hour endurance ride draw on five different physiological systems. The power-duration curve, also called mean-max
+power, records all of them in one line. The Critical Power (CP) model reduces the curve to two numbers, where CP is the
+sustainable aerobic ceiling and W′ is the finite anaerobic capacity above it. Together the two numbers report anaerobic
+capacity, VO2 power, threshold and aerobic endurance in one place, they track fitness over time, and they give a better
+FTP than 20-min × 0.95.
 
-The engine already has the one hard primitive, `Curves.best_rolling_mean`, and uses it
-for `best_20min_w`. Extending that primitive to a ladder of durations is the whole job.
+The engine already has the one hard primitive, `Curves.best_rolling_mean`, and uses it for `best_20min_w`. Extending
+that primitive to a ladder of durations is the whole job.
 
 ## Decision
 
-1. Store per-activity mean-max power at a fixed ladder of durations. At `analyze`, compute
-   each activity's best rolling-mean power at `5s, 15s, 30s, 60s, 300s, 600s, 1200s, 3600s`
-   from the 1 Hz watts stream, using the same `best_rolling_mean` that already yields
-   `best_20min_w`, and store the results as additive `activity_metrics` columns. As shipped
-   the names are `best_5s_w`, `best_15s_w`, `best_30s_w`, `best_60s_w`, `best_300s_w`,
-   `best_600s_w` and `best_3600s_w`, and the 1200 s rung reuses the pre-existing
-   `best_20min_w` rather than adding a duplicate. The columns are computed tier, so they
-   rebuild from `analyze`, and adding them needs a schema bump and a `metrics_rev` bump.
+1. Store per-activity mean-max power at a fixed ladder of durations. At `analyze`, compute each activity's best
+   rolling-mean power at `5s, 15s, 30s, 60s, 300s, 600s, 1200s, 3600s` from the 1 Hz watts stream, using the same
+   `best_rolling_mean` that already yields `best_20min_w`, and store the results as additive `activity_metrics` columns.
+   As shipped the names are `best_5s_w`, `best_15s_w`, `best_30s_w`, `best_60s_w`, `best_300s_w`, `best_600s_w` and
+   `best_3600s_w`, and the 1200 s rung reuses the pre-existing `best_20min_w` rather than adding a duplicate. The
+   columns are computed tier, so they rebuild from `analyze`, and adding them needs a schema bump and a `metrics_rev`
+   bump.
 
-2. The power-duration curve for a sport is `MAX(best_<dur>_w)` per duration over a recent
-   window, 90 days by default, which is the athlete's best power at each duration lately.
-   The curve is a pure SQL aggregation over the stored columns and re-reads no streams.
+2. The power-duration curve for a sport is `MAX(best_<dur>_w)` per duration over a recent window, 90 days by default,
+   which is the athlete's best power at each duration lately. The curve is a pure SQL aggregation over the stored
+   columns and re-reads no streams.
 
-3. Critical Power and W′ come from fitting the 2-parameter hyperbolic model
-   `P(t) = W′/t + CP` by linear regression of `P` against `1/t` over the model's valid
-   mid-range. The code fits `dur_s` 300 to 1200, that is 5 to 20 min, because the 2-min end
-   of the textbook range has no rung and the fit breaks down at sprint and multi-hour
-   durations. `CP` is the intercept in watts and `W′` is the slope in joules. The fit is a
-   small pure function in `Curves`, expect-tested against known inputs. With three points
-   there is one degree of freedom, so `fit_r2` and the slope's t-statistic are in exact
-   bijection and `SE(W′) = W′ / sqrt(r²/(1−r²))` falls out of the same numbers. Read r²
-   here as a report of precision rather than of plausibility. On this athlete a fit with r²
-   0.72 gives `W′` 6416 J, and adding a submaximal 5 s best raises r² to 0.99 while
-   collapsing `W′` to 796 J. [ADR 0013](0013-publishing-a-model-that-does-not-fit.md)
+3. Critical Power and W′ come from fitting the 2-parameter hyperbolic model `P(t) = W′/t + CP` by linear regression of
+   `P` against `1/t` over the model's valid mid-range. The code fits `dur_s` 300 to 1200, that is 5 to 20 min, because
+   the 2-min end of the textbook range has no rung and the fit breaks down at sprint and multi-hour durations. `CP` is
+   the intercept in watts and `W′` is the slope in joules. The fit is a small pure function in `Curves`, expect-tested
+   against known inputs. With three points there is one degree of freedom, so `fit_r2` and the slope's t-statistic are
+   in exact bijection and `SE(W′) = W′ / sqrt(r²/(1−r²))` falls out of the same numbers. Read r² here as a report of
+   precision rather than of plausibility. On this athlete a fit with r² 0.72 gives `W′` 6416 J, and adding a submaximal
+   5 s best raises r² to 0.99 while collapsing `W′` to 796 J. [ADR 0013](0013-publishing-a-model-that-does-not-fit.md)
    decides what to publish when the fit is precise about the wrong thing.
 
-4. A new query command `stride power-curve`, aliased `pc`, emits the curve plus CP and W′
-   per power sport. It emits JSON for the coach in the versioned envelope, and a table with
-   a one-line verdict for the terminal. A duration with no data is omitted from `points`
-   entirely, and measured on real data the payload carries 7 rungs and no zero-watt entry,
-   so read an absent duration as a missing key rather than as a 0. An earlier version of
-   this line described a 0 convention instead, and `ReportHealth.roc` filters
-   `watts > 0.0` before emitting.
+4. A new query command `stride power-curve`, aliased `pc`, emits the curve plus CP and W′ per power sport. It emits JSON
+   for the coach in the versioned envelope, and a table with a one-line verdict for the terminal. A duration with no
+   data is omitted from `points` entirely, and measured on real data the payload carries 7 rungs and no zero-watt entry,
+   so read an absent duration as a missing key rather than as a 0. An earlier version of this line described a 0
+   convention instead, and `ReportHealth.roc` filters `watts > 0.0` before emitting.
 
-5. Deriving FTP from CP is deliberately out of scope here. CP is a more principled FTP than
-   20-min × 0.95, since CP is roughly 95 to 100% of FTP, but wiring it into the derived-FTP
-   path would couple this decision to ADR 0003's scoring and to the pace-engine work in
-   flight. Ship the curve and CP as a reporting surface first, and revisit the FTP tie-in as
-   its own decision once the curve is trusted.
+5. Deriving FTP from CP is deliberately out of scope here. CP is a more principled FTP than 20-min × 0.95, since CP is
+   roughly 95 to 100% of FTP, but wiring it into the derived-FTP path would couple this decision to ADR 0003's scoring
+   and to the pace-engine work in flight. Ship the curve and CP as a reporting surface first, and revisit the FTP tie-in
+   as its own decision once the curve is trusted.
 
 ## Consequences
 
-- The additive schema change and the `metrics_rev` bump make the next `analyze` backfill
-  the columns for every activity with a watts stream. There is no data transform, per the
-  data tiers in ADR 0000 §3.
-- The curve is only as good as the data behind it. A rider who never sprints has a weak
-  short end, and a CP fit from too few points is an estimate. Caveat an estimated CP the
-  way FTP is caveated, which is to trust the direction rather than the decimals, because
-  the ADR 0002 honesty rule carries over.
-- The work reuses `best_rolling_mean`, which is already proven and expect-tested, at more
-  windows, and the CP regression is a small, pure, testable addition. No new external
-  dependency is needed.
-- Only power sports have a power curve. HR and pace duration curves are explicitly not in
-  scope.
+- The additive schema change and the `metrics_rev` bump make the next `analyze` backfill the columns for every activity
+  with a watts stream. There is no data transform, per the data tiers in ADR 0000 §3.
+- The curve is only as good as the data behind it. A rider who never sprints has a weak short end, and a CP fit from too
+  few points is an estimate. Caveat an estimated CP the way FTP is caveated, which is to trust the direction rather than
+  the decimals, because the ADR 0002 honesty rule carries over.
+- The work reuses `best_rolling_mean`, which is already proven and expect-tested, at more windows, and the CP regression
+  is a small, pure, testable addition. No new external dependency is needed.
+- Only power sports have a power curve. HR and pace duration curves are explicitly not in scope.
 
 ## Scope boundary
 
-In scope are the per-activity mean-max columns, the curve aggregation, the CP and W′ fit,
-and the `power-curve` command, all for power-metered sports.
+In scope are the per-activity mean-max columns, the curve aggregation, the CP and W′ fit, and the `power-curve` command,
+all for power-metered sports.
 
-Out of scope are deriving FTP from CP, which is a separate future decision, pace and HR
-duration curves, and per-activity curve display, because the curve is a cross-activity
-signature rather than a property of a single ride.
+Out of scope are deriving FTP from CP, which is a separate future decision, pace and HR duration curves, and
+per-activity curve display, because the curve is a cross-activity signature rather than a property of a single ride.
 
 ## Update, 2026-12-11: the fit stands on a hard effort (#929)
 
-The model in point 3 describes maximal efforts. Submaximal bests fit the same line, often with a high `fit_r2`, and then describe the efforts rather than the athlete: an athlete who only rides easily has 5-, 10- and 20-minute bests within a few watts of each other, and the line through them puts CP at her easy power with a W′ near zero, which `tte` then spends as her limits. A best's power cannot say whether it was maximal; the heart rate its session recorded can, by the judgement [ADR 0024](0024-a-derived-threshold-stands-on-a-hard-effort.md) gives a derived threshold.
+The model in point 3 describes maximal efforts. Submaximal bests fit the same line, often with a high `fit_r2`, and then
+describe the efforts rather than the athlete: an athlete who only rides easily has 5-, 10- and 20-minute bests within a
+few watts of each other, and the line through them puts CP at her easy power with a W′ near zero, which `tte` then
+spends as her limits. A best's power cannot say whether it was maximal; the heart rate its session recorded can, by the
+judgement [ADR 0024](0024-a-derived-threshold-stands-on-a-hard-effort.md) gives a derived threshold.
 
-So CP and W′, and critical speed and D′ the same way, are fitted only from the rungs that qualify (`Curves.gated_fit`). A rung qualifies when a session in the window that carries a best at it was hard by ADR 0024 (its best 20 minutes held `Thresholds.effort_hard_s` or more of heart rate above the Z3 ceiling) or is marked as a test (ADR 0020). A qualifying rung's value is the MAX over every best at it, as ADR 0024 §3 reads its window: a best held above a hard one's power is evidence of a higher limit, never of a lower one. How well a line fits never qualifies a rung.
+So CP and W′, and critical speed and D′ the same way, are fitted only from the rungs that qualify (`Curves.gated_fit`).
+A rung qualifies when a session in the window that carries a best at it was hard by ADR 0024 (its best 20 minutes held
+`Thresholds.effort_hard_s` or more of heart rate above the Z3 ceiling) or is marked as a test (ADR 0020). A qualifying
+rung's value is the MAX over every best at it, as ADR 0024 §3 reads its window: a best held above a hard one's power is
+evidence of a higher limit, never of a lower one. How well a line fits never qualifies a rung.
 
-Unlike ADR 0024's derivation (its §5), a window with no heart rate in it gets no exemption. A derived FTP from unjudged bests is still the athlete's best 20 minutes; a CP fit through unjudged bests is a line whose W′ a flat curve drives to almost nothing, so it is wrong in kind rather than in degree. Without a heart rate only a marked test qualifies a rung (`stride test <id> cp3-12`, or `5k` and `css` for a run's and a swim's speed).
+Unlike ADR 0024's derivation (its §5), a window with no heart rate in it gets no exemption. A derived FTP from unjudged
+bests is still the athlete's best 20 minutes; a CP fit through unjudged bests is a line whose W′ a flat curve drives to
+almost nothing, so it is wrong in kind rather than in degree. Without a heart rate only a marked test qualifies a rung
+(`stride test <id> cp3-12`, or `5k` and `css` for a run's and a swim's speed).
 
-The judgement is the session's, over its best 20 minutes, so a hard threshold ride's own 5- and 10-minute bests qualify with it even though they are stretches of its longer effort. Those bests sit on a near-flat line, or leave a longer best above the curve, and core Fit refuses the fit they give by its capacity or by that best (ADR 0013's update of the same date). Judging each rung by evidence inside that best's own window needs the evidence stored per rung at analyze, where the best windows are found.
+The judgement is the session's, over its best 20 minutes, so a hard threshold ride's own 5- and 10-minute bests qualify
+with it even though they are stretches of its longer effort. Those bests sit on a near-flat line, or leave a longer best
+above the curve, and core Fit refuses the fit they give by its capacity or by that best (ADR 0013's update of the same
+date). Judging each rung by evidence inside that best's own window needs the evidence stored per rung at analyze, where
+the best windows are found.
 
-With fewer than two qualifying rungs, or a fit core Fit refuses, there is no fit, flagged and never zeroed (ADR 0009): `power-curve`, `pace-curve`, `doctor`'s `ride_cp` and `activity`'s W′ balance carry `fit_status` (`too_few_bests`, `no_hard_effort`, `inconsistent`, `implausible` or `contradicted`) and `fit_reason`, which names what would set one: a 3-minute and a 12-minute all-out effort in one session, counted by its heart rate or, without one, once marked as a test. `tte` and `tte pace` refuse with the same reason, and the window's power tab says it. The fit stays a read-time computation over stored columns, so no row is rescored.
+With fewer than two qualifying rungs, or a fit core Fit refuses, there is no fit, flagged and never zeroed (ADR 0009):
+`power-curve`, `pace-curve`, `doctor`'s `ride_cp` and `activity`'s W′ balance carry `fit_status` (`too_few_bests`,
+`no_hard_effort`, `inconsistent`, `implausible` or `contradicted`) and `fit_reason`, which names what would set one: a
+3-minute and a 12-minute all-out effort in one session, counted by its heart rate or, without one, once marked as a
+test. `tte` and `tte pace` refuse with the same reason, and the window's power tab says it. The fit stays a read-time
+computation over stored columns, so no row is rescored.
 
 ## Update, 2026-12-19: each rung stands on its own all-out effort (#954)
 
-The update above judged a rung by the session that carried a best at it, over the session's best 20 minutes, so one hard threshold ride qualified its own 5- and 10-minute bests, which are stretches of its 20 minutes rather than efforts of their own. Each 5- and 10-minute rung is now judged by the heart rate over its own best's window, which analyze stores per best (`best_300s_w_z5_s` and `best_600s_w_z5_s` for power, `best_300s_speed_z5_s` and `best_600s_speed_z5_s` for the speed bests critical speed fits, beside `best_300s_speed_wall_s` and `best_600s_speed_wall_s`): the seconds of the window whose heart rate sits above the sport's Z4 ceiling, NULL beside no best or when heart rate covers less than half the window.
+The update above judged a rung by the session that carried a best at it, over the session's best 20 minutes, so one hard
+threshold ride qualified its own 5- and 10-minute bests, which are stretches of its 20 minutes rather than efforts of
+their own. Each 5- and 10-minute rung is now judged by the heart rate over its own best's window, which analyze stores
+per best (`best_300s_w_z5_s` and `best_600s_w_z5_s` for power, `best_300s_speed_z5_s` and `best_600s_speed_z5_s` for the
+speed bests critical speed fits, beside `best_300s_speed_wall_s` and `best_600s_speed_wall_s`): the seconds of the
+window whose heart rate sits above the sport's Z4 ceiling, NULL beside no best or when heart rate covers less than half
+the window.
 
-An effort of 3 to 20 minutes held to exhaustion lies in the severe intensity domain, above critical power, where oxygen uptake and heart rate rise towards their maxima until the effort ends, while below critical power, where a threshold or tempo effort sits, they settle (Poole, Ward, Gardner and Whipp, Ergonomics 1988; Jones, Vanhatalo, Burnley, Morton and Poole, Med Sci Sports Exerc 2010; Poole, Burnley, Vanhatalo, Rossiter and Jones, Med Sci Sports Exerc 2016). The line between the two on a heart rate is the threshold heart rate, which the zones place at the Z4 ceiling (core ZoneSource, after Friel). Heart rate trails the work by a minute or more at the start of a short effort, so a best is all-out when half its window's wall span or more sits above that line (`Thresholds.all_out`): 150 s of a power best's 5 minutes and 300 s of its 10, since a power best spans exactly its rung, and half of the wall seconds a speed best spans, since one read on moving time can stretch past its rung across a stop and the stop must not lower the share heart rate has to hold. The half, and the allowance for the lag it makes, are a labelled best approximation (ADR 0026). The time above zone 3 that ADR 0024 counts does not separate the two: a 5-minute stretch of a threshold ride holds its whole window above zone 3, and only the line at threshold heart rate leaves it out. Every session is judged against the zones configured today, as ADR 0024's Consequences state for its own judgement, so a session from a year of other zones is read by today's; and when those zones are estimated (from an age formula or one heart rate given at setup) a fit absent for want of an all-out effort says so, since a measured threshold heart rate may move the line.
+An effort of 3 to 20 minutes held to exhaustion lies in the severe intensity domain, above critical power, where oxygen
+uptake and heart rate rise towards their maxima until the effort ends, while below critical power, where a threshold or
+tempo effort sits, they settle (Poole, Ward, Gardner and Whipp, Ergonomics 1988; Jones, Vanhatalo, Burnley, Morton and
+Poole, Med Sci Sports Exerc 2010; Poole, Burnley, Vanhatalo, Rossiter and Jones, Med Sci Sports Exerc 2016). The line
+between the two on a heart rate is the threshold heart rate, which the zones place at the Z4 ceiling (core ZoneSource,
+after Friel). Heart rate trails the work by a minute or more at the start of a short effort, so a best is all-out when
+half its window's wall span or more sits above that line (`Thresholds.all_out`): 150 s of a power best's 5 minutes and
+300 s of its 10, since a power best spans exactly its rung, and half of the wall seconds a speed best spans, since one
+read on moving time can stretch past its rung across a stop and the stop must not lower the share heart rate has to
+hold. The half, and the allowance for the lag it makes, are a labelled best approximation (ADR 0026). The time above
+zone 3 that ADR 0024 counts does not separate the two: a 5-minute stretch of a threshold ride holds its whole window
+above zone 3, and only the line at threshold heart rate leaves it out. Every session is judged against the zones
+configured today, as ADR 0024's Consequences state for its own judgement, so a session from a year of other zones is
+read by today's; and when those zones are estimated (from an age formula or one heart rate given at setup) a fit absent
+for want of an all-out effort says so, since a measured threshold heart rate may move the line.
 
-The sources measure cycling and running. A swim's heart rate reads lower than a land sport's at the same relative effort, and a wrist sensor lower still in the water (ADR 0024's update for swims), so the line would refuse every swim's short bests and leave its critical speed absent for good. A swim's 5- and 10-minute speed bests keep the judgement of their session's best 20 minutes, and a swimmer's threshold has its own route through critical swim speed.
+The sources measure cycling and running. A swim's heart rate reads lower than a land sport's at the same relative
+effort, and a wrist sensor lower still in the water (ADR 0024's update for swims), so the line would refuse every swim's
+short bests and leave its critical speed absent for good. A swim's 5- and 10-minute speed bests keep the judgement of
+their session's best 20 minutes, and a swimmer's threshold has its own route through critical swim speed.
 
-The 20-minute rung keeps ADR 0024's judgement of its best 20 minutes, which is already that best's own window, and a marked test still qualifies every rung it carries. A best that does not qualify cannot place the curve, since it may be submaximal, but one held more than 3% above the curve still outlasts the model's prediction at its power, so `Curves.gated_fit` now passes core Fit's consistency ground (ADR 0013's update of 2026-12-11) every best at the fit's rungs, qualifying or not, and the fit is `contradicted` by such a best; core Fit itself is unchanged. A stretch of a longer all-out effort can hold heart rate above the threshold, so the rule cannot tell it from an effort of its own; core Fit's capacity and consistency grounds stay the check on a fit through one. `fit_reason` for `no_hard_effort` names both judgements. `schema_version` 79 adds the six columns and `metrics_rev` 62 fills them.
+The 20-minute rung keeps ADR 0024's judgement of its best 20 minutes, which is already that best's own window, and a
+marked test still qualifies every rung it carries. A best that does not qualify cannot place the curve, since it may be
+submaximal, but one held more than 3% above the curve still outlasts the model's prediction at its power, so
+`Curves.gated_fit` now passes core Fit's consistency ground (ADR 0013's update of 2026-12-11) every best at the fit's
+rungs, qualifying or not, and the fit is `contradicted` by such a best; core Fit itself is unchanged. A stretch of a
+longer all-out effort can hold heart rate above the threshold, so the rule cannot tell it from an effort of its own;
+core Fit's capacity and consistency grounds stay the check on a fit through one. `fit_reason` for `no_hard_effort` names
+both judgements. `schema_version` 79 adds the six columns and `metrics_rev` 62 fills them.

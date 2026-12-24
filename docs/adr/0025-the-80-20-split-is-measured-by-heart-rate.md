@@ -1,115 +1,142 @@
 # 0025. the 80/20 split is measured by heart rate
 
-Accepted 2026-12-04 (#805). Supersedes ADR 0002's decision that the easy/moderate/hard
-split comes from power for any sport that has it. ADR 0002 still holds for load: TSS,
-IF, NP, the CP fit and interval detection keep power and pace, and so does the activity
-detail's power split under its own names.
+Accepted 2026-12-04 (#805). Supersedes ADR 0002's decision that the easy/moderate/hard split comes from power for any
+sport that has it. ADR 0002 still holds for load: TSS, IF, NP, the CP fit and interval detection keep power and pace,
+and so does the activity detail's power split under its own names.
 
 ## Context
 
-The easy/moderate/hard split answers one question, whether training is polarized, and
-the 80% line it is judged against comes from research that measured heart-rate time in
-zone or counted sessions. The split read second-by-second power (rides, rows) or
-grade-adjusted pace (runs, swims) against a derived threshold: easy under 0.76 ×, hard
-at 0.91 × or more. That measure classes every short surge as moderate or hard, and heart
-rate does not rise for a surge that short; a structured indoor class is full of them. An
-athlete polarized by the research's own measure therefore read under the line every
-week. The bar also added seconds measured in watts on rides to seconds measured in pace
-on runs, two rulers in one stack.
+The easy/moderate/hard split answers one question, whether training is polarized, and the 80% line it is judged against
+comes from research that measured heart-rate time in zone or counted sessions. The split read second-by-second power
+(rides, rows) or grade-adjusted pace (runs, swims) against a derived threshold: easy under 0.76 ×, hard at 0.91 × or
+more. That measure classes every short surge as moderate or hard, and heart rate does not rise for a surge that short; a
+structured indoor class is full of them. An athlete polarized by the research's own measure therefore read under the
+line every week. The bar also added seconds measured in watts on rides to seconds measured in pace on runs, two rulers
+in one stack.
 
-ADR 0002 moved the split to power because heart rate under-reads a threshold effort
-whose HR hovers at the Z3/Z4 boundary. That is a statement about how hard one session
-was, which the load (TSS, IF) and the activity detail answer from power. The share of a
-week spent easy is a different quantity, and heart rate is the measure the 80/20 rule is
+ADR 0002 moved the split to power because heart rate under-reads a threshold effort whose HR hovers at the Z3/Z4
+boundary. That is a statement about how hard one session was, which the load (TSS, IF) and the activity detail answer
+from power. The share of a week spent easy is a different quantity, and heart rate is the measure the 80/20 rule is
 stated in.
 
 ## Decision
 
-1. **Heart-rate zones first, for every sport.** The `activity_intensity` view classifies
-   a session as easy Z1+Z2, moderate Z3 and hard Z4+Z5 under the sport's own zones
-   (`hr_z<n>_max_<sport>`, the global `hr_z<n>_max` where absent), whenever zones are set
-   and the session's heart-rate stream is representative: `avg_hr_stream` is not NULL,
-   so its in-band samples span at least half the session. A reading at a ceiling is in
-   the lower zone (`Metrics.zone_of`).
+1. **Heart-rate zones first, for every sport.** The `activity_intensity` view classifies a session as easy Z1+Z2,
+   moderate Z3 and hard Z4+Z5 under the sport's own zones (`hr_z<n>_max_<sport>`, the global `hr_z<n>_max` where
+   absent), whenever zones are set and the session's heart-rate stream is representative: `avg_hr_stream` is not NULL,
+   so its in-band samples span at least half the session. A reading at a ceiling is in the lower zone
+   (`Metrics.zone_of`).
 
-2. **The power or pace split is the fallback.** A session whose heart rate cannot carry
-   the split (no stream, or one covering under half the session) reads the stored pi_*
-   split when it holds any seconds, so a strapless ride or a dead strap still counts.
-   A session with neither reads whatever zone seconds a partial stream holds, as before.
-   The view's `split_by` names the source: `hr`, `power_pace` or `none`.
+2. **The power or pace split is the fallback.** A session whose heart rate cannot carry the split (no stream, or one
+   covering under half the session) reads the stored pi_* split when it holds any seconds, so a strapless ride or a dead
+   strap still counts. A session with neither reads whatever zone seconds a partial stream holds, as before. The view's
+   `split_by` names the source: `hr`, `power_pace` or `none`.
 
-3. **No zones set means no heart-rate split.** The new `hr_zone_config` view states, once,
-   whether zones are set: all four global ceilings hold a positive number, the set
-   analyze requires. Without them the stored zone seconds were classified by zones that
-   are no longer configured, so the view reads the power or pace split alone and a
-   session with heart rate alone holds no split, never a measured 0% or 100%.
+3. **No zones set means no heart-rate split.** The new `hr_zone_config` view states, once, whether zones are set: all
+   four global ceilings hold a positive number, the set analyze requires. Without them the stored zone seconds were
+   classified by zones that are no longer configured, so the view reads the power or pace split alone and a session with
+   heart rate alone holds no split, never a measured 0% or 100%.
 
-4. **One hard-session rule, in the view.** `hard_session` is 1 at 300 hard seconds or
-   more of the split. `summary`'s `hard_days` and `last_hard_session_date`, `review`'s
-   hard days and the window's session count read it.
+4. **One hard-session rule, in the view.** `hard_session` is 1 at 300 hard seconds or more of the split. `summary`'s
+   `hard_days` and `last_hard_session_date`, `review`'s hard days and the window's session count read it.
 
-5. **Every surface moves together.** `summary` (`easy_pct`, `moderate_pct`, `hard_pct`,
-   `hard_days`, `last_hard_session_date`), `season`, `review`, `activities`' `hard_s` and
-   `plan`'s recent sessions read the view, so they all move to the heart-rate-first
-   measure. `compare` summed raw HR zones with no fallback, so its `easy_pct` and
-   `hard_min` could differ from `summary` on the same sessions; it now reads the view's
-   classes too, and a strapless session counts in it.
+5. **Every surface moves together.** `summary` (`easy_pct`, `moderate_pct`, `hard_pct`, `hard_days`,
+   `last_hard_session_date`), `season`, `review`, `activities`' `hard_s` and `plan`'s recent sessions read the view, so
+   they all move to the heart-rate-first measure. `compare` summed raw HR zones with no fallback, so its `easy_pct` and
+   `hard_min` could differ from `summary` on the same sessions; it now reads the view's classes too, and a strapless
+   session counts in it.
 
-6. **The window shows what it measured.** The weeks view's zones mode names each class's
-   zones and the bpm the global zones bound it by (`easy  Z1-Z2  <= 147 bpm`), says the
-   split is HR zones for every sport and names each sport with zones of its own, or says
-   plainly that no zones are set and the split is power and pace. Each finished week
-   shows how many of its sessions were easy, under five hard minutes, which is the
-   session-goal reading of the same rule and does not depend on how heart rate lags a
-   surge.
+6. **The window shows what it measured.** The weeks view's zones mode names each class's zones and the bpm the global
+   zones bound it by (`easy  Z1-Z2  <= 147 bpm`), says the split is HR zones for every sport and names each sport with
+   zones of its own, or says plainly that no zones are set and the split is power and pace. Each finished week shows how
+   many of its sessions were easy, under five hard minutes, which is the session-goal reading of the same rule and does
+   not depend on how heart rate lags a surge.
 
 ## Consequences
 
-- No stored row changes: the zone seconds and the pi_* split were both already stored,
-  so `metrics_rev` stays. The schema version bumps (v59) so every database recreates the
-  views.
-- A zone edit reaches the split at the next analyze: each row's zone seconds were
-  classified under the zones its `zones_used` signature names, and analyze rescores the
-  rows whose signature no longer matches. `stride analyze` runs it, and so does every
-  sync once it reaches Strava, the window's `U` update included. Until then the
-  `hr_zone_config` view and the window's key read the new ceilings while the bars still
-  hold seconds classified by the old ones.
-- A per-sport zone key names the sport in lowercase, the way analyze reads it;
-  `config set` refuses one spelled with capitals and names the lowercase key, and
-  `hr_zone_config` lists only lowercase keys.
-- A threshold session whose heart rate stays at the Z3/Z4 boundary now reads moderate in
-  the split. Its load still reads its power or pace, and the activity detail still shows
-  its power split.
-- On the maintainer's data the 12-week easy share moved from 72.8% to 79.2%, and weeks
-  with real excess intensity still fall below the line.
-- With no heart-rate zones set, `summary` and `plan` refuse as before (`missing_config`),
-  while `compare`, `season`, `review` and the window report the power and pace split,
-  and the window labels it as such.
-- `compare`'s payload keeps its fields; `easy_pct` and `hard_min` now mean the view's
-  split, and `polarization_known` means the polarized activities hold any easy, moderate
-  or hard second.
+- No stored row changes: the zone seconds and the pi_* split were both already stored, so `metrics_rev` stays. The
+  schema version bumps (v59) so every database recreates the views.
+- A zone edit reaches the split at the next analyze: each row's zone seconds were classified under the zones its
+  `zones_used` signature names, and analyze rescores the rows whose signature no longer matches. `stride analyze` runs
+  it, and so does every sync once it reaches Strava, the window's `U` update included. Until then the `hr_zone_config`
+  view and the window's key read the new ceilings while the bars still hold seconds classified by the old ones.
+- A per-sport zone key names the sport in lowercase, the way analyze reads it; `config set` refuses one spelled with
+  capitals and names the lowercase key, and `hr_zone_config` lists only lowercase keys.
+- A threshold session whose heart rate stays at the Z3/Z4 boundary now reads moderate in the split. Its load still reads
+  its power or pace, and the activity detail still shows its power split.
+- On the maintainer's data the 12-week easy share moved from 72.8% to 79.2%, and weeks with real excess intensity still
+  fall below the line.
+- With no heart-rate zones set, `summary` and `plan` refuse as before (`missing_config`), while `compare`, `season`,
+  `review` and the window report the power and pace split, and the window labels it as such.
+- `compare`'s payload keeps its fields; `easy_pct` and `hard_min` now mean the view's split, and `polarization_known`
+  means the polarized activities hold any easy, moderate or hard second.
 
 ## Not doing
 
-- A per-session choice between heart rate and power by which reads harder. The split
-  would then move with whichever signal is noisier on the day.
-- Recording which zones were in force when a session happened. Zones carry no history
-  (ADR 0024), so every session is classified against the zones configured today.
+- A per-session choice between heart rate and power by which reads harder. The split would then move with whichever
+  signal is noisier on the day.
+- Recording which zones were in force when a session happened. Zones carry no history (ADR 0024), so every session is
+  classified against the zones configured today.
 
 ## Update, 2026-12-12: a run's pace split reads running pace bands over its held pace (#877)
 
-A run whose heart rate cannot carry the split (point 2) was split on the power split's bands, easy under 0.76 of its threshold speed and hard from 0.91, each second read on its own. Neither part fits a run. Running zones sit higher against threshold than cycling's power zones: Friel's run pace zones, in the speed terms TrainingPeaks publishes them ([Joe Friel's quick guide to setting zones](https://www.trainingpeaks.com/learn/articles/joe-friel-s-quick-guide-to-setting-zones/)), put zone 2 at 78 to 88% of threshold speed, zone 3 at 88 to 94% and zone 4 from 95%, so an easy run at 0.80 of threshold read moderate and a steady run at 0.92 read hard. And a watch's or a phone's GPS samples every 1 to 3 s and steps its distance a few metres at a time, so one second's speed is one step over the second or three it arrived in, far above or below the pace run: an easy run's fast seconds crossed the hard line, and enough of them made it a `hard_session`.
+A run whose heart rate cannot carry the split (point 2) was split on the power split's bands, easy under 0.76 of its
+threshold speed and hard from 0.91, each second read on its own. Neither part fits a run. Running zones sit higher
+against threshold than cycling's power zones: Friel's run pace zones, in the speed terms TrainingPeaks publishes them
+([Joe Friel's quick guide to setting zones](https://www.trainingpeaks.com/learn/articles/joe-friel-s-quick-guide-to-setting-zones/)),
+put zone 2 at 78 to 88% of threshold speed, zone 3 at 88 to 94% and zone 4 from 95%, so an easy run at 0.80 of threshold
+read moderate and a steady run at 0.92 read hard. And a watch's or a phone's GPS samples every 1 to 3 s and steps its
+distance a few metres at a time, so one second's speed is one step over the second or three it arrived in, far above or
+below the pace run: an easy run's fast seconds crossed the hard line, and enough of them made it a `hard_session`.
 
-1. **Friel's run pace zones, named as the heart-rate split names its zones.** A session of the run family (Run, TrailRun, VirtualRun) is easy in zones 1 and 2, below 0.88 of its threshold speed; moderate in zone 3, from 0.88 to below 0.95; hard in zone 4 and up, from 0.95 (`Intensity.run_pace_band`). This is the published method, applied to the derived threshold speed. Friel's threshold pace is the mean of a 30-minute solo time trial, while stride's is the one-hour pace TrainingPeaks defines for rTSS (0.95 × the best 20 minutes, ADR 0024), a few percent slower, so against stride's threshold each line sits that much lower in absolute speed. Daniels' threshold (T) pace is the one-hour pace, and his intensities give the same lines on it: by the Daniels and Gilbert oxygen cost of running speed, the top of easy running (74% of VO2max) is 0.87 of the speed of T pace (88%), and T pace's slowest end (83%) is 0.95 of it, at every VDOT from 30 to 70.
+1. **Friel's run pace zones, named as the heart-rate split names its zones.** A session of the run family (Run,
+   TrailRun, VirtualRun) is easy in zones 1 and 2, below 0.88 of its threshold speed; moderate in zone 3, from 0.88 to
+   below 0.95; hard in zone 4 and up, from 0.95 (`Intensity.run_pace_band`). This is the published method, applied to
+   the derived threshold speed. Friel's threshold pace is the mean of a 30-minute solo time trial, while stride's is the
+   one-hour pace TrainingPeaks defines for rTSS (0.95 × the best 20 minutes, ADR 0024), a few percent slower, so against
+   stride's threshold each line sits that much lower in absolute speed. Daniels' threshold (T) pace is the one-hour
+   pace, and his intensities give the same lines on it: by the Daniels and Gilbert oxygen cost of running speed, the top
+   of easy running (74% of VO2max) is 0.87 of the speed of T pace (88%), and T pace's slowest end (83%) is 0.95 of it,
+   at every VDOT from 30 to 70.
 
-2. **The bands read the pace held over 30 samples, within each segment of the run, and a hard second counts only in a stretch as long as the hold.** Each second of the run's graded 1 Hz speed is read as the mean of the 30 samples ending at it, and a segment's first 29 seconds as the mean of its first 30 (`Intensity.held_speeds`). Thirty samples is the window normalized graded pace reads the same series through for the run's load (TrainingPeaks' NGP, after Coggan's normalized power, `Scoring.np_window`), so the split and the load read the run at one resolution. Over 30 s one GPS step is a small part of the distance covered, which keeps an easy run at 0.80 of threshold below the easy line.
+2. **The bands read the pace held over 30 samples, within each segment of the run, and a hard second counts only in a
+   stretch as long as the hold.** Each second of the run's graded 1 Hz speed is read as the mean of the 30 samples
+   ending at it, and a segment's first 29 seconds as the mean of its first 30 (`Intensity.held_speeds`). Thirty samples
+   is the window normalized graded pace reads the same series through for the run's load (TrainingPeaks' NGP, after
+   Coggan's normalized power, `Scoring.np_window`), so the split and the load read the run at one resolution. Over 30 s
+   one GPS step is a small part of the distance covered, which keeps an easy run at 0.80 of threshold below the easy
+   line.
 
-   The hold never reaches across the start of a segment the run's pace was read as (ADR 0008's detector, or a run/walk's running stretches; `Intensity.segment_cuts`). A mean that straddles a change of pace reads neither pace, and since the hard line sits nearer a hard block's pace than an easy run's, a hold across a block's edges rises past the line well after the block starts and falls back soon after it ends, so a block of exactly the 300 s of point 4 read short of it. Held within its segment, a block reads its own seconds, placed to within the recording's samples: a block of exactly five minutes reads within a few seconds of 300 either way, the way heart rate places a block's edges to within its own lag, so a block run at exactly the line sits on it. No tolerance is added at the line, which would change point 4 and the evidence line of ADR 0024.
+   The hold never reaches across the start of a segment the run's pace was read as (ADR 0008's detector, or a run/walk's
+   running stretches; `Intensity.segment_cuts`). A mean that straddles a change of pace reads neither pace, and since
+   the hard line sits nearer a hard block's pace than an easy run's, a hold across a block's edges rises past the line
+   well after the block starts and falls back soon after it ends, so a block of exactly the 300 s of point 4 read short
+   of it. Held within its segment, a block reads its own seconds, placed to within the recording's samples: a block of
+   exactly five minutes reads within a few seconds of 300 either way, the way heart rate places a block's edges to
+   within its own lag, so a block run at exactly the line sits on it. No tolerance is added at the line, which would
+   change point 4 and the evidence line of ADR 0024.
 
-   A second whose held pace is above the hard line counts as hard only inside a stretch of such seconds at least as long as the hold, 30 samples; a shorter stretch reads moderate (`Intensity.held_hard`). One GPS step moves a 30 s mean by more than the few percent a zone 3 run sits under the hard line, so a steady run at marathon pace crosses the line again and again, each time for less than a window: a step entering the window and leaving it again makes the whole crossing. A run held at hard pace for a window or longer keeps its stretch, so a one-minute repeat still reads hard, while an effort shorter than the hold reads moderate, the limit below.
+   A second whose held pace is above the hard line counts as hard only inside a stretch of such seconds at least as long
+   as the hold, 30 samples; a shorter stretch reads moderate (`Intensity.held_hard`). One GPS step moves a 30 s mean by
+   more than the few percent a zone 3 run sits under the hard line, so a steady run at marathon pace crosses the line
+   again and again, each time for less than a window: a step entering the window and leaving it again makes the whole
+   crossing. A run held at hard pace for a window or longer keeps its stretch, so a one-minute repeat still reads hard,
+   while an effort shorter than the hold reads moderate, the limit below.
 
-   **A labelled limit (ADR 0026): an effort shorter than the hold is not resolved by pace.** On a GPS recording sampled every 1 to 3 s, a 30 s mean moves about 7% with each 7 m distance step, so pace cannot tell a hard effort shorter than the hold from that noise, and such an effort reads moderate: twelve 25 s hill repeats or six 20 s surges at 1.2 of threshold hold no hard second. Heart rate, where the run has it, still judges them (point 1).
+   **A labelled limit (ADR 0026): an effort shorter than the hold is not resolved by pace.** On a GPS recording sampled
+   every 1 to 3 s, a 30 s mean moves about 7% with each 7 m distance step, so pace cannot tell a hard effort shorter
+   than the hold from that noise, and such an effort reads moderate: twelve 25 s hill repeats or six 20 s surges at 1.2
+   of threshold hold no hard second. Heart rate, where the run has it, still judges them (point 1).
 
-3. **Scope.** Only the run family's speed split changes. A swim's speed and its laps keep the power split's bands, and a run with measured running power is split on its watts as before. Thresholds, critical speed and the evidence rule do not read the split (ADR 0024 judges a best by its heart rate), and the heart-rate split of point 1 is unchanged. `metrics_rev` is bumped so every run rescores; the bands and the window are code, not configuration, so no `*_used` input is added.
+3. **Scope.** Only the run family's speed split changes. A swim's speed and its laps keep the power split's bands, and a
+   run with measured running power is split on its watts as before. Thresholds, critical speed and the evidence rule do
+   not read the split (ADR 0024 judges a best by its heart rate), and the heart-rate split of point 1 is unchanged.
+   `metrics_rev` is bumped so every run rescores; the bands and the window are code, not configuration, so no `*_used`
+   input is added.
 
-Measured on every fake athlete, each built in full by the binary before and after, and on a copy of real data, with the counts in the pull request: the runs of `gaps` and `phone-runner`, recorded by GPS without heart rate, keep a hard session where they hold threshold work and lose it where they are easy or held in zone 3, and a block of exactly five minutes sits on the line, as point 2 says. Runs the heart rate splits (`rich`, `beginner`, the real run) keep their class. No other stored number moved on any shape or on the real data: every other metrics column, every threshold, every critical speed fit and fitness are unchanged, and so is every judgment table.
+Measured on every fake athlete, each built in full by the binary before and after, and on a copy of real data, with the
+counts in the pull request: the runs of `gaps` and `phone-runner`, recorded by GPS without heart rate, keep a hard
+session where they hold threshold work and lose it where they are easy or held in zone 3, and a block of exactly five
+minutes sits on the line, as point 2 says. Runs the heart rate splits (`rich`, `beginner`, the real run) keep their
+class. No other stored number moved on any shape or on the real data: every other metrics column, every threshold, every
+critical speed fit and fitness are unchanged, and so is every judgment table.

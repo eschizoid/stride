@@ -64,6 +64,15 @@ command-claims: build
 doc-links:
     sh tools/doc-links.sh
 
+# every tracked Markdown file into rumdl's form under .rumdl.toml: prose wrapped at 120
+# columns, tables aligned. md-fmt rewrites the files; md-check only reports, as CI does.
+# Both need the rumdl release tools/rumdl-release.sh pins (tools/rumdl-install.sh).
+md-fmt:
+    sh tools/markdown.sh fmt
+
+md-check:
+    sh tools/markdown.sh check
+
 # the skill's payload literals against schemas/v3. Deliberately NOT dependent on `build`:
 # it reads source and schemas only, never runs the binary, so it cannot touch a database.
 skill-shapes:

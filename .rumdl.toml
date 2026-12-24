@@ -1,0 +1,37 @@
+# rumdl's settings for every Markdown file in the repository: `just md-fmt` formats,
+# `just md-check` checks, and CI runs the check at the release `tools/rumdl-release.sh`
+# names.
+
+[global]
+line-length = 120
+# release-please writes the changelog.
+exclude = ["CHANGELOG.md"]
+# MD018 reads a paragraph line that opens with an issue reference (`#138, #140 and
+# #189 remain open`) as a heading missing its space, and its fix inserts one, which
+# turns the line into a heading. CommonMark needs the space, so such a line is
+# paragraph text.
+disable = ["MD018"]
+
+[per-file-ignores]
+# GitHub's Markdown has no syntax for a centred logo, a sized image grid or a
+# collapsed section, so the README draws them in HTML, and its first line is the logo
+# rather than a heading.
+"README.md" = ["MD033", "MD041"]
+# The shim's whole content is the import of AGENTS.md (AGENTS.md says why); a heading
+# would be content.
+".claude/CLAUDE.md" = ["MD041"]
+
+[MD013]
+reflow = true
+reflow-mode = "normalize"
+tables = false
+code-blocks = false
+# A code span is never broken, so a line whose excess is one code span cannot be
+# wrapped shorter; the length check measures the line without it.
+code-spans = false
+headings = false
+
+[MD060]
+enabled = true
+style = "aligned"
+max-width = 0

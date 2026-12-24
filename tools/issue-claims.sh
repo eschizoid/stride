@@ -48,13 +48,15 @@ awk '
 # into the next file's opener and a stale claim is reported at the wrong document.
 # Fenced regions are dropped HERE, at line level: a fence is a line construct that
 # cannot be recognised after joining, and one stray backtick inverts pairing while
-# keeping the delimiter count even.
+# keeping the delimiter count even. Each line joins with its indentation dropped, so a
+# claim or a marker wrapped onto an indented list continuation reads with one space, as
+# it does on one line.
 awk '
   FNR==1 { if (n) { print f"\t"s"\t"t; n=0 } fence=0 }
   /^[[:space:]]*```/ { fence = 1 - fence; next }
   fence { next }
   /^[[:space:]]*$/ { if (n) { print f"\t"s"\t"t; n=0 } next }
-  { if (!n) { f=FILENAME; s=FNR; t="" } n++; t=t" "$0 }
+  { if (!n) { f=FILENAME; s=FNR; t="" } n++; l=$0; sub(/^[[:space:]]+/,"",l); t=t" "l }
   END { if (n) print f"\t"s"\t"t }
 ' README.md AGENTS.md $(ls PLAN.md 2>/dev/null) docs/*.md docs/adr/*.md skills/stride/SKILL.md skills/stride/references/*.md >> "$BLOCKS" \
   || { echo "issue-claims: markdown extraction failed — a listed file is missing" >&2; exit 5; }

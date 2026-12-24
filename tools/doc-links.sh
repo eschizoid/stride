@@ -27,12 +27,18 @@ cd "$(dirname "$0")/.." || exit 2
 
 FILES="AGENTS.md skills/stride/SKILL.md skills/stride/references/*.md docs/*.md"
 
-# prints `file<TAB>line<TAB>kind<TAB>target` for every reference in the named files
+# prints `file<TAB>line<TAB>kind<TAB>target` for every reference in the named files. The
+# files are read as logical lines (tools/md-lines.awk), a paragraph or list item as one
+# line whatever its wrapping, so an `ADR NNNN` split across two source lines is still
+# one reference; line is where its paragraph starts.
 extract() {
+  awk -f tools/md-lines.awk "$@" > "$TMP/logical" || return 2
   awk '
-    function emit(kind, t) { printf "%s\t%d\t%s\t%s\n", FILENAME, FNR, kind, t }
+    function emit(kind, t) { printf "%s\t%d\t%s\t%s\n", f, ln, kind, t }
     {
-      s = $0
+      i = index($0, "\t"); f = substr($0, 1, i - 1); r = substr($0, i + 1)
+      i = index(r, "\t"); ln = substr(r, 1, i - 1)
+      s = substr(r, i + 1)
       # 1. repo paths
       rest = s; off = 0
       while (match(rest, /(docs|tools|schemas|src|tests|skills|img|term|\.github)\/[A-Za-z0-9_.\/-]*/)) {
@@ -64,7 +70,7 @@ extract() {
         rest = substr(rest, RSTART + RLENGTH)
       }
     }
-  ' "$@"
+  ' "$TMP/logical"
 }
 
 # resolves extract's output; prints each miss and returns the miss count's truth
