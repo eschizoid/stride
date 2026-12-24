@@ -810,7 +810,7 @@ jobs:
 
           # USERPROFILE unset: the MSYS HOME is read as the Windows path it names
           Remove-Item Env:USERPROFILE
-          $i = (& $exe init --json | ConvertFrom-Json).data.initialized
+          $i = (& $exe init --json | ConvertFrom-Json).data.database_path
           if ($i -ne "$other\.stride\db.sqlite") { Fail "with only an MSYS HOME, init used $i" }
           if (-not (Test-Path "$other\.stride\db.sqlite")) { Fail 'init did not create the database the MSYS HOME names' }
           if ((& $exe doctor --json | ConvertFrom-Json).data.home_variable -ne 'HOME') { Fail 'doctor did not say its home came from HOME' }
