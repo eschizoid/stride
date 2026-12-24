@@ -1,7 +1,7 @@
 # Offline checks of planning: complete latest, the week plan, the plan lifecycle,
 # relabel, targets, threshold tests and events.
 
-import E2eKit exposing [Ctx, check!, need, sfloat, sh!, sql!, str_to_i64, stride!, stride_human!, strjq!, validate_schema!]
+import E2eKit exposing [Ctx, check!, jq_file!, need, run_to_file!, sfloat, sh!, sql!, str_to_i64, stride!, stride_human!, strjq!, validate_file!, validate_schema!]
 
 E2ePlan :: [].{
 	# `week` and `plan` read the same two tables and answer the same question about them, and
@@ -34,7 +34,9 @@ E2ePlan :: [].{
 		# against the envelope like any other code - so these two are the only gate
 		# standing between a named refusal and the catch-all.
 		ehome = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
-		_ = stride!(ctx.bin, ehome, ["init"])
+		ini = run_to_file!({ ..ctx, home: ehome }, "init")
+		check!("init's payload, creating the database, conforms to its schema", validate_file!(ini, "init") == "")?
+		_ = sh!("rm -f '${ini}'")
 		empty_rate = Str.trim(sh!("HOME='${ehome}' STRIDE_FORMAT=json '${ctx.bin}' rate latest 5 | jq -r '.error.code'"))
 		empty_done = Str.trim(sh!("HOME='${ehome}' STRIDE_FORMAT=json '${ctx.bin}' complete latest | jq -r '.error.code'"))
 		check!("rate latest names an empty database rather than failing internally (${empty_rate})", empty_rate == "no_activities")?
@@ -47,7 +49,10 @@ E2ePlan :: [].{
 		check!("complete latest refuses by name when that day holds no open session", strjq!(ctx, ["complete", "latest"], ".error.code") == "no_open_session")?
 		_ = stride!(ctx.bin, ctx.home, ["week", "add", "2097-04-02", "endurance", "Z2 60min", "resolver probe"])
 		sid = Str.trim(sql!(ctx.db, "SELECT id FROM planned_sessions WHERE target_date='2097-04-02';"))
-		check!("...and links that day's open session to that day's activity", strjq!(ctx, ["complete", "latest"], ".data.activity | tostring") == "9601")?
+		cl = run_to_file!(ctx, "complete latest")
+		check!("...and links that day's open session to that day's activity", jq_file!(cl, ".data.activity | tostring") == "9601")?
+		check!("complete latest's payload conforms to its schema", validate_file!(cl, "complete") == "")?
+		_ = sh!("rm -f '${cl}'")
 		check!("...the session it closed is the one seeded on the activity's day", Str.trim(sql!(ctx.db, "SELECT COALESCE(completed_activity_id,0) FROM planned_sessions WHERE id=${sid};")) == "9601")?
 		# a second run finds nothing open on that day - the same refusal, which is
 		# also what makes the command safe to re-run
@@ -697,6 +702,7 @@ E2ePlan :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("relabel edits a DONE session's label and echoes the same id", strjq!(ctx, ["relabel", rid, "threshold", "3x12min @ 230W"], ".data.id") == rid)?
 		check!("...and reports the untouched status, the proof the edit was cosmetic", strjq!(ctx, ["relabel", rid, "threshold", "3x12min @ 230W"], ".data.status") == "done")?
+		check!("relabel's payload, its rationale omitted, conforms to its schema", validate_schema!(ctx, "relabel ${rid} threshold \"3x12min @ 230W\"", "relabel") == "")?
 		check!("...and the new detail landed in the row", Str.trim(sql!(ctx.db, "SELECT CAST(detail AS TEXT) FROM planned_sessions WHERE id = ${rid};")) == "3x12min @ 230W")?
 		# from the ROW, not the payload: the echoed type is read back now, but this check
 		# must hold even if that echo ever regresses to echoing the input — a neutered
@@ -704,7 +710,7 @@ E2ePlan :: [].{
 		check!("...and the new TYPE landed in the row — the edit this command exists for", Str.trim(sql!(ctx.db, "SELECT CAST(session_type AS TEXT) FROM planned_sessions WHERE id = ${rid};")) == "threshold")?
 		check!("...and the completion link survived the edit", Str.trim(sql!(ctx.db, "SELECT COALESCE(completed_activity_id, 0) FROM planned_sessions WHERE id = ${rid};")) == "9330")?
 		check!("...and an OMITTED rationale keeps the stored one", Str.trim(sql!(ctx.db, "SELECT CAST(rationale AS TEXT) FROM planned_sessions WHERE id = ${rid};")) == "base")?
-		_ = stride!(ctx.bin, ctx.home, ["relabel", rid, "threshold", "3x12min @ 230W", "day-swapped with Sunday"])
+		check!("relabel's payload, its rationale given, conforms to its schema", validate_schema!(ctx, "relabel ${rid} threshold \"3x12min @ 230W\" \"day-swapped with Sunday\"", "relabel") == "")?
 		check!("...and a GIVEN rationale replaces it", Str.trim(sql!(ctx.db, "SELECT CAST(rationale AS TEXT) FROM planned_sessions WHERE id = ${rid};")) == "day-swapped with Sunday")?
 		# cosmetic by construction: the UPDATE names three descriptive columns and nothing
 		# else, so there is nothing for analyze to rescore
@@ -854,6 +860,7 @@ E2ePlan :: [].{
 		check!("a ramp test sets a power threshold of 75% of its best minute (got ${marked})", marked == "power,375,W,false,0")?
 		until = Str.trim(sh!("TZ=${ctx.tz} date -j -v+90d -f %F ${ctx.d1} +%F 2>/dev/null || TZ=${ctx.tz} date -d '${ctx.d1} +90 days' +%F"))
 		check!("...and is in force for 90 days from its own date", strjq!(ctx, ["test", "9901", "ramp"], ".data.in_force_until") == until)?
+		check!("test's payload, marking a power test, conforms to its schema", validate_schema!(ctx, "test 9901 ramp", "test") == "")?
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("analyze scores the test ride against its own test", Str.trim(sql!(ctx.db, "SELECT CAST(ftp_used AS INTEGER) FROM activity_metrics WHERE activity_id = 9901;")) == "375")?
 		check!("summary's FTP is the test's, and says so", strjq!(ctx, ["summary"], ".data.ftp | [(.estimated_ftp_w | round), .source, .test_known, .test_kind, .test_date] | map(tostring) | join(\",\")") == "375,test,true,ramp,${ctx.d1}")?
@@ -865,8 +872,10 @@ E2ePlan :: [].{
 		# number and source `zones` reports, which the window prints
 		check!("the ride power curve's FTP and its source are the zones' own", strjq!(ctx, ["power-curve", "90", "Ride"], ".data | [.ftp_w, .ftp_source] | map(tostring) | join(\",\")") == strjq!(ctx, ["zones"], ".data | [.ftp, .source] | map(tostring) | join(\",\")"))?
 		check!("the human summary names the test", Str.contains(stride_human!(ctx.bin, ctx.home, ["summary"]), "from your ramp test on ${ctx.d1}"))?
-		removed = strjq!(ctx, ["test", "remove", "9901"], "[.data.activity_id, .data.removed] | map(tostring) | join(\",\")")
-		check!("test remove unmarks the session", removed == "9901,true")?
+		tr = run_to_file!(ctx, "test remove 9901")
+		check!("test remove unmarks the session", jq_file!(tr, "[.data.activity_id, .data.removed] | map(tostring) | join(\",\")") == "9901,true")?
+		check!("test remove's payload conforms to its schema", validate_file!(tr, "test_remove") == "")?
+		_ = sh!("rm -f '${tr}'")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		after = Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(ftp_used) AS INTEGER) FROM activity_metrics WHERE activity_id = 9901;"))
 		check!("...and analyze hands the ride back to its derived FTP (before ${before}, after ${after})", after == before and after != "375")?
@@ -884,6 +893,7 @@ E2ePlan :: [].{
 		lthr = strjq!(ctx, ["test", "9901", "tt30", "--apply-zones"], "[.data.signal, (.data.value | round), .data.zones_applied, .data.zones.z1_max, .data.zones.z2_max, .data.zones.z3_max, .data.zones.z4_max, (.data.zone_sports | join(\"/\"))] | map(tostring) | join(\",\")")
 		check!("a tt30 test with --apply-zones sets the family's zones from its LTHR (got ${lthr})", lthr == "hr,160,true,136,142,150,158,Ride/VirtualRide/GravelRide/MountainBikeRide")?
 		check!("...writing the per-sport keys analyze reads", Str.trim(sql!(ctx.db, "SELECT value FROM config WHERE key = 'hr_z2_max_virtualride';")) == "142")?
+		check!("test's payload, applying zones, conforms to its schema", validate_schema!(ctx, "test 9901 tt30 --apply-zones", "test") == "")?
 		check!("a heart-rate test moves no power threshold", strjq!(ctx, ["summary"], ".data.ftp.source") == "derived")?
 		check!("the flag belongs to tt30 alone", strjq!(ctx, ["test", "9901", "ftp20", "--apply-zones"], ".error.code") == "zones_need_lthr")?
 		check!("a swim protocol on a ride is refused", strjq!(ctx, ["test", "9901", "css"], ".error.code") == "test_wrong_sport")?
@@ -929,8 +939,11 @@ E2ePlan :: [].{
 	b_events! = |ctx| {
 		check!("event add refuses a past date", strjq!(ctx, ["event", "add", "2020-01-01", "long gone"], ".error.code") == "bad_date")?
 		check!("...and a malformed one", strjq!(ctx, ["event", "add", "not-a-date", "x"], ".error.code") == "bad_date")?
-		eid = Str.trim(strjq!(ctx, ["event", "add", "2099-12-01", "Terminal Century"], ".data.id"))
+		ea = run_to_file!(ctx, "event add 2099-12-01 \"Terminal Century\"")
+		eid = jq_file!(ea, ".data.id")
 		check!("the add echoes a real id", !(Str.is_empty(eid)) and eid != "null")?
+		check!("event add's payload conforms to its schema", validate_file!(ea, "event_add") == "")?
+		_ = sh!("rm -f '${ea}'")
 		# the RECENT-TRAINING leg: no open session between the baseline and today+10
 		# (every 2099-01 fixture row is outside a +10d window, and b_week_plan/b_targets
 		# cleaned theirs), so every projected day carries the mean daily load of the 28
@@ -970,7 +983,7 @@ E2ePlan :: [].{
 		check!("the events payload conforms to its schema", validate_schema!(ctx, "events", "events") == "")?
 		check!("event remove refuses an unknown id", strjq!(ctx, ["event", "remove", "99999"], ".error.code") == "event_not_found")?
 		check!("...and a non-numeric one", strjq!(ctx, ["event", "remove", "abc"], ".error.code") == "bad_id")?
-		_ = stride!(ctx.bin, ctx.home, ["event", "remove", eid])
+		check!("event remove's payload conforms to its schema", validate_schema!(ctx, "event remove ${eid}", "event_remove") == "")?
 		_ = stride!(ctx.bin, ctx.home, ["event", "remove", eid10])
 		check!("removal really removes — the listing is empty again", strjq!(ctx, ["events"], ".data.events | length") == "0")?
 		# ── taper projection rides the same fixtures. tsid is DONE here (the
