@@ -21,7 +21,7 @@
 # - judgment tier: the four heart-rate zone ceilings, a timezone, fake Strava
 #   tokens and app credentials, planned sessions open (with a target), done,
 #   done without an activity (a rest day), skipped, and skipped with a
-#   substitute, a rating, an event and a threshold test.
+#   substitute, a rating, an event, a threshold test and a told effort.
 # Each row is written with the columns the release's table has and nothing
 # else, so a release that predates a column, a status or a table simply lacks
 # it. A table that needs a NOT NULL column the seed does not give fails the
@@ -118,6 +118,7 @@ for tag in "$@"; do
   if has ratings; then put ratings activity_id=1003 rpe=7 "rated_at='2026-06-05T20:00:00Z'"; fi
   if has events; then put events id=1 "created_at='2026-06-01T00:00:00Z'" "event_date='2026-09-20'" "name='Autumn century'"; fi
   if has threshold_tests; then put threshold_tests activity_id=1001 "kind='ftp20'" "signal='power'" value=250 "marked_at='2026-06-01T09:00:00Z'"; fi
+  if has told_efforts; then put told_efforts "sport='run'" "relation='riegel_hour'" "setting=''" metres=5000 seconds=1500 "effort_date='2026-05-30'" "told_on='2026-06-01'"; fi
 
   analyzed=0
   HOME="$dir/home" "$bin" analyze >/dev/null 2>&1 || analyzed=$?

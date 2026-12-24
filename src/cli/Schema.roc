@@ -336,6 +336,27 @@ Schema :: [].{
 		\\  marked_at    TEXT
 		\\)
 
+	# the judgment tier: one recent best effort per sport, in the athlete's
+	# own words (ADR 0032), or a row saying they declined to give one. The
+	# threshold is not stored: Told.value computes it whenever it is read,
+	# so an erg piece follows the erg scale in force and a change to a
+	# relation moves exactly the rows it scored. Kept apart from
+	# threshold_tests, every read of which joins an activity, since a told
+	# effort has none. Column meanings: Told.Words.
+	told_efforts =
+		\\CREATE TABLE IF NOT EXISTS told_efforts (
+		\\  sport        TEXT PRIMARY KEY,
+		\\  relation     TEXT NOT NULL,
+		\\  setting      TEXT NOT NULL DEFAULT '',
+		\\  metres       REAL,
+		\\  seconds      REAL,
+		\\  watts        REAL,
+		\\  metres2      REAL,
+		\\  seconds2     REAL,
+		\\  effort_date  TEXT,
+		\\  told_on      TEXT NOT NULL
+		\\)
+
 	# ── shared semantics as SQL views: the CLI and the viz window must read the
 	# plan through the SAME rule, and the only channel they share is the
 	# database — so the rule lives here, as views. The engine re-creates them on

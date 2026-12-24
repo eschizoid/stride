@@ -2625,6 +2625,158 @@ DROP TABLE pool_lap_one;
 EOF
 }
 
+# ── told efforts (ADR 0032) ───────────────────────────────────────────────
+# Six athletes tell stride one recent best effort for each sport they train,
+# each on a copy of their built home, which `stride analyze` then rescores:
+# the new athlete, the beginner, the walker, the easy swimmer, two-signal
+# (an intermediate whose hard sessions set every threshold) and rich (a
+# trained athlete in every sport). Gaps tells a ride on the first day back
+# from its break twice, once faster and once slower than the threshold its
+# rides then derive. For each told sport the build fails unless the told
+# threshold scores exactly the sessions of its population that its sport's
+# derivation and tests left without one, from 60 days before its effort
+# date to the day the first session on or after that date is scored against
+# a test or a derivation (read from the home as built, before anything was
+# told), and leaves every other session as it was (told_span_check). The
+# new athlete's told efforts must survive another analyze, a sync and a
+# migration. Each prints its first day and its told populations before and
+# after (told_report).
+#
+# a told sport's population over activities alias `a`, as the engine keys it
+# (Told.population): road runs, the ride family, erg rows, pool swims
+told_pop_sql() {
+  case "$1" in
+    run) echo "a.sport_type = 'Run' AND a.trainer IS NOT 1" ;;
+    ride) echo "a.sport_family = 'Ride'" ;;
+    row) echo "a.sport_family = 'Rowing' AND NOT (a.sport_type = 'Rowing' AND a.trainer IS 0)" ;;
+    swim) echo "a.sport_type = 'Swim' AND NOT EXISTS (SELECT 1 FROM routes g WHERE g.activity_id = a.id AND json_type(CAST(g.raw_json AS TEXT), '\$.latlng') IS NOT NULL)" ;;
+  esac
+}
+# the threshold column and its source column a told sport scores through
+told_cols() {
+  case "$1" in
+    ride|row) echo "ftp_used ftp_source_used" ;;
+    *) echo "threshold_pace_used pace_source_used" ;;
+  esac
+}
+
+# a copy of the built home, for one told story; prints its path
+told_home() {
+  th="$fx/told-$1"
+  rm -rf "$th"
+  mkdir -p "$th/.stride"
+  sqlite3 "$db" ".backup '$th/.stride/db.sqlite'"
+  printf '%s\n' "$th"
+}
+
+# tells one effort on a home: HOME SPORT RELATION SETTING METRES SECONDS
+# WATTS METRES2 SECONDS2 EFFORT_DATE, the words Schema.told_efforts keeps
+tell() {
+  sqlite3 "$1/.stride/db.sqlite" "INSERT OR REPLACE INTO told_efforts (sport, relation, setting, metres, seconds, watts, metres2, seconds2, effort_date, told_on) VALUES ('$2', '$3', '$4', $5, $6, $7, $8, $9, '${10}', date('now'));" || fail "telling $2 failed"
+}
+
+# Prints one line per session the told threshold of SPORT, told for
+# EFFORT_DATE, scores that it should not, or should score and does not, or
+# whose threshold or source it changed where it should not: AFTER is the
+# told home's database, BEFORE the same history as built. Nothing when the
+# told threshold scored exactly its reach.
+told_span_check() {
+  set -- "$1" "$2" "$3" "$4" $(told_cols "$3")
+  pop="$(told_pop_sql "$3")"
+  sqlite3 "$1" "ATTACH '$2' AS b;
+WITH r AS (SELECT COALESCE(MIN(date(a.start_local)), '9999-12-31') AS d FROM b.activities a JOIN b.activity_metrics m ON m.activity_id = a.id WHERE $pop AND date(a.start_local) >= '$4' AND COALESCE(m.$5, 0) > 0),
+e AS (SELECT a.id FROM b.activities a JOIN b.activity_metrics m ON m.activity_id = a.id WHERE $pop AND date(a.start_local) >= date('$4', '-60 days') AND date(a.start_local) <= date('$4', '+90 days') AND date(a.start_local) < (SELECT d FROM r) AND COALESCE(m.$5, 0) = 0),
+t AS (SELECT m.activity_id AS id FROM main.activity_metrics m JOIN main.activities a ON a.id = m.activity_id WHERE $pop AND m.$6 = 'self_reported')
+SELECT 'session ' || id || ' is in its reach and not scored against it' FROM e WHERE id NOT IN (SELECT id FROM t)
+UNION ALL SELECT 'session ' || id || ' is scored against it outside its reach' FROM t WHERE id NOT IN (SELECT id FROM e)
+UNION ALL SELECT 'the sessions it scores read ' || COUNT(DISTINCT CAST(ROUND($5 * 1000) AS INTEGER)) || ' thresholds, not one above 0' FROM main.activity_metrics WHERE activity_id IN (SELECT id FROM t) HAVING COUNT(*) > 0 AND (COUNT(DISTINCT CAST(ROUND($5 * 1000) AS INTEGER)) <> 1 OR MIN($5) <= 0)
+UNION ALL SELECT 'session ' || m.activity_id || ' moved from ' || COALESCE(o.$5, 0) || ' (' || COALESCE(o.$6, '') || ') to ' || COALESCE(m.$5, 0) || ' (' || COALESCE(m.$6, '') || ')'
+  FROM main.activity_metrics m JOIN b.activity_metrics o ON o.activity_id = m.activity_id JOIN activities a ON a.id = m.activity_id
+  WHERE a.sport_family = (CASE '$3' WHEN 'run' THEN 'Run' WHEN 'ride' THEN 'Ride' WHEN 'row' THEN 'Rowing' ELSE 'Swim' END) AND m.activity_id NOT IN (SELECT id FROM t) AND (CAST(ROUND(COALESCE(m.$5, 0) * 1000) AS INTEGER) <> CAST(ROUND(COALESCE(o.$5, 0) * 1000) AS INTEGER) OR COALESCE(m.$6, '') <> COALESCE(o.$6, ''));" || fail "the told span check's SQL failed"
+}
+
+# Prints how a told sport's population read in its reach, from 60 days
+# before EFFORT_DATE on: BEFORE and AFTER as in told_span_check
+told_report() {
+  set -- "$1" "$2" "$3" "$4" $(told_cols "$3")
+  pop="$(told_pop_sql "$3")"
+  q="SELECT COUNT(*) || ' sessions, ' || COALESCE(SUM(COALESCE(m.$5, 0) > 0), 0) || ' against a threshold, ' || printf('%.1f', COALESCE(SUM(m.tss), 0)) || ' load' FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE $pop AND date(a.start_local) >= date('$4', '-60 days')"
+  first="SELECT COALESCE((SELECT substr(a.start_local, 1, 10) || ' ' || m.load_model || ' ' || printf('%.1f', m.tss) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE $pop AND date(a.start_local) >= date('$4', '-60 days') ORDER BY a.start_local LIMIT 1), 'none')"
+  told="$(sqlite3 "$1" "SELECT COALESCE((SELECT printf('%.3f', m.$5) FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE $pop AND m.$6 = 'self_reported' LIMIT 1), 'none')")"
+  echo "fake-athletes: $s: told $3 on $4 (threshold $told): before, $(sqlite3 "$2" "$q"), first $(sqlite3 "$2" "$first"); after, $(sqlite3 "$1" "$q"), first $(sqlite3 "$1" "$first")"
+}
+
+# fitness on the last day of the series, for a home's database
+told_fitness() { sqlite3 "$1" "SELECT COALESCE((SELECT printf('%.1f', ctl) FROM daily_load ORDER BY day DESC LIMIT 1), 'none')"; }
+
+# Each athlete's told efforts, the words its sport's question asks for
+# (ADR 0032's worked numbers where its level is named there), seven days
+# before the build; gaps's on the first day back from its break. Each is
+# told on a copy, analyzed and checked.
+told_stories() {
+  week="$(sqlite3 "$db" "SELECT date('now', '-7 days')")"
+  case "$s" in
+    new) told_one new "$week" "run riegel_hour '' 5000 1500 0 0 0" "ride ftp20 '' 0 1200 230 0 0" ;;
+    beginner) told_one beginner "$week" "run riegel_hour '' 2000 780 0 0 0" "ride ftp20 '' 0 1200 130 0 0" "row concept2_ftp20 '' 4000 1200 0 0 0" ;;
+    walker) told_one walker "$week" "run riegel_hour '' 5000 1500 0 0 0" ;;
+    easy-swimmer) told_one easy-swimmer "$week" "swim css_pair 'pool' 400 600 0 200 280" ;;
+    two-signal) told_one two-signal "$week" "run riegel_hour '' 5000 1500 0 0 0" "ride ftp20 '' 0 1200 230 0 0" ;;
+    rich) told_one rich "$week" "run riegel_hour '' 10000 2160 0 0 0" "ride ftp20 '' 0 1200 320 0 0" "row concept2_ftp20 '' 6000 1230 0 0 0" "swim css_pair 'pool' 400 300 0 200 144" ;;
+    gaps)
+      back="$(sqlite3 "$db" "SELECT $gap_end")"
+      # the rides back from the break are built at 200 W and up, so these
+      # tell one 20% faster and one 20% slower than the first of them
+      told_one gaps-faster "$back" "ride ftp60 '' 0 3600 240 0 0"
+      told_one gaps-slower "$back" "ride ftp60 '' 0 3600 160 0 0"
+      ;;
+  esac
+}
+
+# told_one NAME EFFORT_DATE "SPORT RELATION SETTING METRES SECONDS WATTS
+# METRES2 SECONDS2"...: tells each on one copy, analyzes it, checks each and
+# reports it; the walker, who trains none of the four sports, must read as
+# built
+told_one() {
+  name="$1" eff="$2"
+  shift 2
+  th="$(told_home "$name")"
+  for words in "$@"; do
+    # shellcheck disable=SC2086
+    eval "tell \"\$th\" $words \"\$eff\""
+  done
+  HOME="$th" "$cli" analyze > "$fx/told-$name.log" 2>&1 || fail "stride analyze after telling ($name) failed"
+  for words in "$@"; do
+    sport="${words%% *}"
+    off="$(told_span_check "$th/.stride/db.sqlite" "$db" "$sport" "$eff")"
+    [ -z "$off" ] || fail "the told $sport effort ($name) does not score exactly its reach:
+$off"
+    told_report "$th/.stride/db.sqlite" "$db" "$sport" "$eff"
+  done
+  n_told="$(sqlite3 "$th/.stride/db.sqlite" "SELECT COUNT(*) FROM activity_metrics WHERE ftp_source_used = 'self_reported' OR pace_source_used = 'self_reported'")"
+  case "$name" in
+    new|beginner|easy-swimmer|gaps-faster|gaps-slower) [ "$n_told" -gt 0 ] || fail "nothing it told ($name) scored a session, though its history holds sessions no threshold scores" ;;
+    walker) [ "$n_told" = 0 ] || fail "the walker's told run scored $n_told sessions of a sport she does not train" ;;
+  esac
+  echo "fake-athletes: $s: told ($name): fitness on the last day $(told_fitness "$db") before, $(told_fitness "$th/.stride/db.sqlite") after"
+  if [ "$name" = new ]; then
+    words_before="$(sqlite3 "$th/.stride/db.sqlite" "SELECT * FROM told_efforts ORDER BY sport")"
+    for step in analyze sync migration; do
+      case "$step" in
+        analyze) HOME="$th" "$cli" analyze > /dev/null 2>&1 || fail "a second analyze after telling failed" ;;
+        sync) { HOME="$th" STRIDE_API_BASE="$base" "$cli" sync --json > /dev/null 2>&1 && HOME="$th" "$cli" analyze > /dev/null 2>&1; } || fail "a sync after telling failed" ;;
+        migration) { sqlite3 "$th/.stride/db.sqlite" "PRAGMA user_version = $((current - 1))" && HOME="$th" "$cli" analyze > /dev/null 2>&1; } || fail "a migration after telling failed" ;;
+      esac
+      [ "$(sqlite3 "$th/.stride/db.sqlite" "SELECT * FROM told_efforts ORDER BY sport")" = "$words_before" ] || fail "the told efforts did not survive a $step"
+      for words in "$@"; do
+        sport="${words%% *}"
+        off="$(told_span_check "$th/.stride/db.sqlite" "$db" "$sport" "$eff")"
+        [ -z "$off" ] || fail "after a $step, the told $sport effort does not score exactly its reach:
+$off"
+      done
+    done
+  fi
+}
+
 # The rich shape's history twice over: its activities, with their stream,
 # route and laps bodies and their scores, copied once under ids past its
 # last, so each copied score still matches the inputs it was computed
@@ -3351,6 +3503,9 @@ $misrowed"
     took=$(($(date +%s) - t0))
     [ "$took" -le "$doctor_bound_s" ] || fail "stride doctor took ${took}s on $n_sized activities, past its bound of ${doctor_bound_s}s"
   fi
+  # the told efforts, each on a copy of the home, while the mock still serves
+  # the sync one of them runs
+  told_stories
   kill "$mpid" 2>/dev/null || true
   wait "$mpid" 2>/dev/null || true
   mpid=""

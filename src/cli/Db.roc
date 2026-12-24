@@ -9,6 +9,7 @@ import Dates
 import Metrics
 import Scoring
 import Thresholds
+import Told
 import Health
 import core.Sports
 import core.Units
@@ -337,7 +338,14 @@ Db :: [].{
 			row: Sql.f64("b"),
 		})?
 		test = test_in_force_today!(path, today, "power", sport, "")?
-		Ok(Thresholds.threshold_with_test(Thresholds.ftp_from_best_20min(best), test.value))
+		measured = Thresholds.threshold_with_test(Thresholds.ftp_from_best_20min(best), test.value)
+		# a told effort fills a population neither sets (ADR 0032), as it
+		# does each session analyze scores
+		if measured > 0.0 {
+			Ok(measured)
+		} else {
+			Ok((told_today!(path, today, "power", Sports.power_population(sport))?).value)
+		}
 	}
 	# The stored columns a threshold's population is selected by: on power the
 	# power population a word names (Sports.population_columns), every setting
@@ -544,7 +552,13 @@ Db :: [].{
 				})?
 			}
 		test = test_in_force_today!(path, today, "pace", family, setting)?
-		Ok(Thresholds.threshold_with_test(derived, test.value))
+		measured = Thresholds.threshold_with_test(derived, test.value)
+		# a told effort fills a population neither sets (ADR 0032)
+		if measured > 0.0 {
+			Ok(measured)
+		} else {
+			Ok((told_today!(path, today, "pace", pop.pop)?).value)
+		}
 	}
 
 	# The window today's threshold on `signal` ("power" or "pace") is derived
@@ -708,12 +722,84 @@ Db :: [].{
 		})?
 		Ok(List.first(rows).ok_or({ kind: "", date: "" }))
 	}
+	# ── told efforts (ADR 0032) ──────────────────────────────────────────
+
+	# Every told effort the athlete gave, declined sports included, in sport
+	# order: the words alone, as Schema.told_efforts keeps them.
+	told_rows! : Str => Try(List(Told.Words), _)
+	told_rows! = |path|
+		Sql.query_many!({
+			path: Path.utf8(path),
+			query: \\SELECT COALESCE(CAST(sport AS TEXT), '') AS sport, COALESCE(CAST(relation AS TEXT), '') AS relation, COALESCE(CAST(setting AS TEXT), '') AS setting,
+				\\       CAST(COALESCE(metres, 0) AS REAL) AS metres, CAST(COALESCE(seconds, 0) AS REAL) AS seconds, CAST(COALESCE(watts, 0) AS REAL) AS watts,
+				\\       CAST(COALESCE(metres2, 0) AS REAL) AS metres2, CAST(COALESCE(seconds2, 0) AS REAL) AS seconds2,
+				\\       COALESCE(CAST(effort_date AS TEXT), '') AS effort_date, COALESCE(CAST(told_on AS TEXT), '') AS told_on
+				\\FROM told_efforts ORDER BY sport
+			,
+			bindings: [],
+			rows: |cols| |stmt| {
+				sport = Sql.str("sport")(cols)(stmt)?
+				relation = Sql.str("relation")(cols)(stmt)?
+				setting = Sql.str("setting")(cols)(stmt)?
+				metres = Sql.f64("metres")(cols)(stmt)?
+				seconds = Sql.f64("seconds")(cols)(stmt)?
+				watts = Sql.f64("watts")(cols)(stmt)?
+				metres2 = Sql.f64("metres2")(cols)(stmt)?
+				seconds2 = Sql.f64("seconds2")(cols)(stmt)?
+				effort_date = Sql.str("effort_date")(cols)(stmt)?
+				told_on = Sql.str("told_on")(cols)(stmt)?
+				Ok({ sport, relation, setting, metres, seconds, watts, metres2, seconds2, effort_date, told_on })
+			},
+		})
+
+	# The told efforts that set a threshold, each valued with the athlete's
+	# erg scale at its effort date (Scoring.erg_scale, read at noon), on
+	# Concept2's scale when that is not known.
+	told_in_force! : Str => Try(List(Told.InForce), _)
+	told_in_force! = |path| {
+		rows = told_rows!(path)?
+		ratios = erg_ratio_rows!(path)?
+		Ok(Told.in_force(rows, |d| Scoring.erg_scale_at(ratios, (Dates.date_str_to_days(d) ?? 0) * 86400 + 43200)))
+	}
+
+	# The told threshold in force today for a population on `signal` (the
+	# keys Told.population names), 0 with the words empty when none is: today
+	# lies inside its span (Told.span) and no session of its population on
+	# or after its effort date was scored against a marked test or an
+	# evidenced derivation (Told.retired_sql).
+	told_today! : Str, I64, Str, Str => Try({ value : F64, words : Told.Words }, _)
+	told_today! = |path, today, signal, population| {
+		rows = told_rows!(path)?
+		ratios = erg_ratio_rows!(path)?
+		none = { value: 0.0, words: Told.no_words }
+		scale_at = |d| Scoring.erg_scale_at(ratios, (Dates.date_str_to_days(d) ?? 0) * 86400 + 43200)
+		match List.first(List.keep_if(Told.in_force(rows, scale_at), |t| t.signal == signal and t.population == population)) {
+			Err(_) => Ok(none)
+			Ok(t) => {
+				day = Dates.days_to_date_str(today)
+				if !(Told.in_span(t.effort_date, today)) {
+					Ok(none)
+				} else {
+					pop_of = |x| if (signal == "power") Sports.power_population_sql(x) else Sports.pace_population_sql(x)
+					retired = Sql.query!({
+						path: Path.utf8(path),
+						query: "SELECT CASE WHEN ${Told.retired_sql(t, pop_of, ":today")} THEN 1 ELSE 0 END AS r",
+						bindings: [{ name: Told.date_name(t.sport), value: String(t.effort_date) }, { name: ":today", value: String(day) }],
+						row: Sql.i64("r"),
+					})?
+					words = (List.first(List.keep_if(rows, |w| w.sport == t.sport))).ok_or(Told.no_words)
+					if (retired == 1) Ok(none) else Ok({ value: t.value, words })
+				}
+			}
+		}
+	}
+
 	# ── migrations ───────────────────────────────────────────────────────
 
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 83
+	schema_version = 84
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -776,6 +862,8 @@ Db :: [].{
 		Sql.execute!({ path: Path.utf8(path), query: Schema.ratings, bindings: [] })?
 		# v44: sessions marked as threshold tests
 		Sql.execute!({ path: Path.utf8(path), query: Schema.threshold_tests, bindings: [] })?
+		# v84: one told effort per sport, the athlete's own words (ADR 0032)
+		Sql.execute!({ path: Path.utf8(path), query: Schema.told_efforts, bindings: [] })?
 		# v27: event targets
 		Sql.execute!({ path: Path.utf8(path), query: Schema.events, bindings: [] })?
 		alter_add_column!(path, "ALTER TABLE activities ADD COLUMN weighted_avg_watts REAL")?
@@ -1027,6 +1115,13 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_600s_speed_z5_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_300s_speed_wall_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_600s_speed_wall_s INTEGER")?
+		# v84: where the FTP and the threshold speed a row was scored against
+		# came from: 'test', 'derived', 'self_reported' (a told effort, ADR
+		# 0032) or '' with none (Told.resolve). Confidence reads it, and a told
+		# effort is retired by the first row of its population whose source is
+		# a test or a derivation. Computed tier, filled when analyze rescores
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN ftp_source_used TEXT")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN pace_source_used TEXT")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten
