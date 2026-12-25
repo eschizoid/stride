@@ -34,7 +34,22 @@ GateLifts :: [].{
 						3 => HoldsOnly
 						_ => Unread
 					}
-				{ exercise: "${name} ${I64.to_str(n)}", points: List.map(GateKit.seq(if (n % 4 == 0) 1 else 5), |d| { day: "2026-10-${GateKit.two(d * 5)}", kg: 20.0 + I64.to_f64(n % 9) * 5.0 + step * I64.to_f64(d) * 2.5 }), e1rm }
+				# every trend state in turn on a lift with an e1RM: rising, falling
+				# with an estimate from 12 reps in it, unclear, and too few days,
+				# which a lift logged on one day always is
+				slope = |rate, half, dir, approx| Fit({ kg_per_week: rate, lo_kg_per_week: rate - half, hi_kg_per_week: rate + half, direction: dir, days: 11, approx_days: approx, from: "2026-08-20", to: "2026-11-09", span_days: 81 })
+				trend =
+					match e1rm {
+						Est(_) if n % 4 == 0 => TooFewDays({ days: 1, span_days: 0 })
+						Est(_) =>
+							match n % 3 {
+								0 => slope(1.25, 0.4, Rising, 0)
+								1 => slope(-0.75, 0.5, Falling, 3)
+								_ => slope(0.3, 1.9, Unclear, 0)
+							}
+						_ => NoEstimate
+					}
+				{ exercise: "${name} ${I64.to_str(n)}", points: List.map(GateKit.seq(if (n % 4 == 0) 1 else 5), |d| { day: "2026-10-${GateKit.two(d * 5)}", kg: 20.0 + I64.to_f64(n % 9) * 5.0 + step * I64.to_f64(d) * 2.5 }), e1rm, trend }
 			},
 		)
 

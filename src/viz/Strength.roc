@@ -1,6 +1,7 @@
 import rr.Color
 import rr.Draw
 import core.RepMax
+import core.StrengthTrend
 import core.Units
 import Career
 import Chart
@@ -19,22 +20,30 @@ Strength :: [].{
 	# The strength view. Its headline is per lift, the heaviest weight each
 	# exercise moved on each day it was trained, because that is where getting
 	# stronger shows, and beside it the lift's latest estimated one-rep max,
-	# which joins weight and reps, or why it has none. Tonnage counts volume,
-	# and it rises and falls with how many sessions had their sets logged, so
-	# it is a small secondary chart that always shows its coverage. Beside
-	# the lifts: the latest session's sets and twelve weeks of strength
-	# sessions split by whether their sets were logged.
+	# which joins weight and reps, with the trend of its daily estimates over
+	# twelve weeks (core.StrengthTrend), or why it has either missing. The
+	# direction mark is that trend's. Tonnage counts volume, and it rises and
+	# falls with how many sessions had their sets logged, so it is a small
+	# secondary chart that always shows its coverage. Beside the lifts: the
+	# latest session's sets and twelve weeks of strength sessions split by
+	# whether their sets were logged.
 
 	Dir : [Up, Flat, Down]
 
-	# a lift moved when its latest heaviest weight differs from its first by
-	# more than 2%: a plate or dumbbell step is larger than that, a rounding
-	# difference between sources is smaller
-	direction : List(Db.LiftPt) -> Dir
-	direction = |pts|
-		match (List.first(pts), List.last(pts)) {
-			(Ok(a), Ok(b)) => if (b.kg > a.kg * 1.02) Up else if (b.kg < a.kg * 0.98) Down else Flat
-			_ => Flat
+	# a lift's direction mark: its e1RM trend's direction, by the 2% band
+	# core.StrengthTrend reads it against; a lift whose days scatter too much
+	# to tell, or that has no trend, draws no mark
+	direction : StrengthTrend.Trend -> Try(Dir, [NoMark])
+	direction = |t|
+		match t {
+			Fit(s) =>
+				match s.direction {
+					Rising => Ok(Up)
+					Falling => Ok(Down)
+					Flat => Ok(Flat)
+					Unclear => Err(NoMark)
+				}
+			_ => Err(NoMark)
 		}
 
 	# a month counts as measured when at least half its strength sessions have
@@ -83,15 +92,20 @@ Strength :: [].{
 
 	# the lines under the words that stand in for the tonnage chart before
 	# its second finished month: the last complete month and the month in
-	# progress, each with its coverage, one per fixed text row. A month with
-	# no sets logged has no tonnage, and says so rather than a 0
+	# progress, each with its coverage and its tonnage per logged session,
+	# one per fixed text row. A month with no sets logged has no tonnage,
+	# and says so rather than a 0
 	tonnage_caption : [Metric, Imperial], List(Db.TonMonth) -> List(Str)
 	tonnage_caption = |units, ms| {
 		done = List.keep_if(ms, |m| !(m.partial))
 		cur = List.keep_if(ms, |m| m.partial)
 		part = |m, tail| {
 			amount = if (m.covered > 0) ton_label(units, m.kg) else "no tonnage"
-			"${month_name(m.month)} ${amount}${tail}, ${I64.to_str(m.covered)}/${I64.to_str(m.total)} logged"
+			each = match StrengthTrend.per_session(m.kg, m.covered) {
+				Ok(kg) => ", ${ton_label(units, kg)} each"
+				Err(_) => ""
+			}
+			"${month_name(m.month)} ${amount}${tail}, ${I64.to_str(m.covered)}/${I64.to_str(m.total)} logged${each}"
 		}
 		a = match List.last(done) {
 			Ok(m) => [part(m, "")]
@@ -129,10 +143,32 @@ Strength :: [].{
 			Unread => "no e1RM until the next analyze"
 		}
 
-	# The e1RM line sits under the weights, in a smaller size, inside the
-	# row's height: a one-line row is row_h tall and its weights fill the
-	# first name_size of it, so the e1RM line starts a pixel under them and
-	# ends above the next row's weights.
+	# A lift row's first line: its latest e1RM and, when it has a trend, the
+	# trend's rate a week; a lift with no e1RM has the heaviest weights its
+	# sparkline runs between
+	e1rm_line : [Metric, Imperial], Db.Lift -> Str
+	e1rm_line = |units, l|
+		match (l.e1rm, l.trend) {
+			(Est(_), Fit(s)) => "${e1rm_text(units, l.e1rm)}, ${StrengthTrend.rate_text(units, StrengthTrend.slope_of(s))}"
+			(Est(_), _) => e1rm_text(units, l.e1rm)
+			_ => lift_values(units, l.points)
+		}
+
+	# A lift row's second line: its trend's 95% range and the days and weeks
+	# it stands on; or why it has no trend and what gives one; or why it has
+	# no e1RM, and so no trend
+	trend_note : [Metric, Imperial], Db.Lift -> Str
+	trend_note = |units, l|
+		match (l.e1rm, l.trend) {
+			(Est(_), Fit(s)) => "${StrengthTrend.range_text(units, StrengthTrend.slope_of(s))} a week, ${StrengthTrend.basis_text(s.days, s.span_days)}"
+			(Est(_), short) => StrengthTrend.short_text(short)
+			_ => e1rm_text(units, l.e1rm)
+		}
+
+	# A row's second line sits under its first, in a smaller size, inside the
+	# row's height: a one-line row is row_h tall and its first line fills the
+	# first name_size of it, so the second starts a pixel under it and ends
+	# above the next row's first line.
 	e1rm_size : F32
 	e1rm_size = 10.0
 
@@ -515,11 +551,11 @@ Strength :: [].{
 		sw = spark_right_at(win_w) - spark_x
 		px = |i| spark_x + (if (n <= 1) 0.0 else U64.to_f32(i) * sw / U64.to_f32(n - 1))
 		pts = List.map2(List.map_with_index(kgs, |_k, i| px(i)), spark_ys(kgs, r.mid), |x, y| { x, y })
-		if (n == 0) [] else if (first_day(r.l)) [Dots({ pts: [lone_pt(win_w, r.mid)], size: Changed, role: Strength })] else [
-			Line({ pts, role: Strength, how: Straight }),
-			Dots({ pts: List.take_last(pts, 1), size: End, role: Strength }),
-			Trend({ x: arrow_x - left_shift(win_w), y: r.mid, dir: direction(r.l.points) }),
-		]
+		mark = match direction(r.l.trend) {
+			Ok(dir) => [Trend({ x: arrow_x - left_shift(win_w), y: r.mid, dir })]
+			Err(_) => []
+		}
+		if (n == 0) [] else if (first_day(r.l)) [Dots({ pts: [lone_pt(win_w, r.mid)], size: Changed, role: Strength })] else List.concat([Line({ pts, role: Strength, how: Straight }), Dots({ pts: List.take_last(pts, 1), size: End, role: Strength })], mark)
 	}
 
 	lift_shapes : F32, F32, Row -> List(Marks.Shape)
@@ -1099,7 +1135,7 @@ Strength :: [].{
 				[in_list("no lift logged with its weight yet", 13.0, name_left, lift_top, ink_muted)]
 			} else {
 				List.concat(
-					List.join(List.map(s.rows, |r| List.concat(List.map_with_index(r.lines, |line, i| in_list(line, name_size, name_left, r.y + U64.to_f32(i) * name_pitch, Theme.ink)), [in_list(cut(measure, lift_values(units, r.l.points), name_size, s.at.x - 4.0 - vx), name_size, vx, r.mid - name_size / 2.0, ink_muted), in_list(cut(measure, e1rm_text(units, r.l.e1rm), e1rm_size, s.at.x - 4.0 - vx), e1rm_size, vx, r.mid - name_size / 2.0 + e1rm_drop, ink_faint)]))),
+					List.join(List.map(s.rows, |r| List.concat(List.map_with_index(r.lines, |line, i| in_list(line, name_size, name_left, r.y + U64.to_f32(i) * name_pitch, Theme.ink)), [in_list(cut(measure, e1rm_line(units, r.l), name_size, s.at.x - 4.0 - vx), name_size, vx, r.mid - name_size / 2.0, ink_muted), in_list(cut(measure, trend_note(units, r.l), e1rm_size, s.at.x - 4.0 - vx), e1rm_size, vx, r.mid - name_size / 2.0 + e1rm_drop, ink_faint)]))),
 					Scroll.hints(measure, s.at, s.off, s.n_shown, List.len(sv.lifts), lb),
 				)
 			}
@@ -1216,7 +1252,7 @@ Strength :: [].{
 		if (bare(model)) List.concat(Chrome.marks(model), boxes_of(model, c)) else List.join([
 			Chrome.marks(model),
 			boxes_of(model, c),
-			List.join(List.map(s.rows, |r| if (first_day(r.l)) [{ key: "the ${r.l.exercise} point", box: lone_box(model.win.w, r.mid) }] else [{ key: "the ${r.l.exercise} sparkline", box: spark_box(model.win.w, s.spark_x, r.mid) }, { key: "the ${r.l.exercise} direction", box: arrow_box(model.win.w, r.mid) }])),
+			List.join(List.map(s.rows, |r| if (first_day(r.l)) [{ key: "the ${r.l.exercise} point", box: lone_box(model.win.w, r.mid) }] else List.concat([{ key: "the ${r.l.exercise} sparkline", box: spark_box(model.win.w, s.spark_x, r.mid) }], if (direction(r.l.trend).is_ok()) [{ key: "the ${r.l.exercise} direction", box: arrow_box(model.win.w, r.mid) }] else []))),
 			if (h.above == 0 and h.below == 0) [] else [{ key: "the scrollbar", box: { x: s.at.x, y: s.at.top, w: 3.0, h: s.at.bottom - s.at.top } }],
 			if (hl.above == 0 and hl.below == 0) [] else [{ key: "the session card's scrollbar", box: { x: sl.at.x, y: sl.at.top, w: 3.0, h: sl.at.bottom - sl.at.top } }],
 			if (List.is_empty(model.lifts.strength.weeks) or !(charted_col(model))) [] else [{ key: "the weeks chart", box: { ..(weeks_axis(measure, model, ct)).box, h: bars_h + 1.0 } }],
@@ -1356,18 +1392,20 @@ Strength :: [].{
 	ton_segs = |ms, at| List.join(List.map(join_runs(ms, at), |run| List.map2(List.drop_last(run.pts, 1), List.drop_first(run.pts, 1), |a, b| { x0: a.x, y0: a.y, x1: b.x, y1: b.y })))
 }
 
-expect Strength.direction([{ day: "a", kg: 22.68 }, { day: "b", kg: 27.22 }]) == Up
-expect Strength.direction([{ day: "a", kg: 11.34 }, { day: "b", kg: 11.34 }]) == Flat
-expect Strength.direction([{ day: "a", kg: 12.70 }, { day: "b", kg: 9.98 }]) == Down
-expect Strength.direction([]) == Flat
+# the direction mark is the e1RM trend's: rising up, falling down, flat
+# level; a trend too unclear to read, and no trend, draw none
+expect Strength.direction(Fit(trend_of(Rising))) == Ok(Up) and Strength.direction(Fit(trend_of(Falling))) == Ok(Down)
+expect Strength.direction(Fit(trend_of(Flat))) == Ok(Flat)
+expect Strength.direction(Fit(trend_of(Unclear))) == Err(NoMark)
+expect Strength.direction(TooShort({ days: 5, span_days: 30 })) == Err(NoMark) and Strength.direction(NoEstimate) == Err(NoMark)
 # half the sessions logged is the bar a month's tonnage needs
 expect Strength.measured({ month: "2026-10", kg: 1.0, covered: 5, total: 10, partial: Bool.False })
 expect !(Strength.measured({ month: "2026-08", kg: 1.0, covered: 3, total: 7, partial: Bool.False }))
 expect Strength.month_name("2026-11") == "Nov" and Strength.month_name("bad") == "bad"
 # the lines under the words that stand in for the tonnage chart name the
 # last complete month and the month in progress, each with its coverage
-expect Strength.tonnage_caption(Metric, [{ month: "2026-10", kg: 18400.0, covered: 6, total: 10, partial: Bool.False }, { month: "2026-11", kg: 3300.0, covered: 1, total: 3, partial: Bool.True }]) == ["Oct 18.4 t, 6/10 logged", "Nov 3.3 t so far, 1/3 logged"]
-expect Strength.tonnage_caption(Imperial, [{ month: "2026-10", kg: 8346.0, covered: 6, total: 10, partial: Bool.False }]) == ["Oct 18.4k lb, 6/10 logged"]
+expect Strength.tonnage_caption(Metric, [{ month: "2026-10", kg: 18400.0, covered: 6, total: 10, partial: Bool.False }, { month: "2026-11", kg: 3300.0, covered: 1, total: 3, partial: Bool.True }]) == ["Oct 18.4 t, 6/10 logged, 3.1 t each", "Nov 3.3 t so far, 1/3 logged, 3.3 t each"]
+expect Strength.tonnage_caption(Imperial, [{ month: "2026-10", kg: 8346.0, covered: 6, total: 10, partial: Bool.False }]) == ["Oct 18.4k lb, 6/10 logged, 3.1k lb each"]
 # the tonnage chart draws from the second finished month; the month in
 # progress never counts, and before the second the words say which case
 expect {
@@ -1456,7 +1494,7 @@ expect {
 # on the row's midline, where its weights text is centred, wherever the
 # line ends, up improved, down the alarm and level no verdict
 expect {
-	row = |kgs| { l: { exercise: "Curl", points: List.map(kgs, |kg| { day: "d", kg }), e1rm: HoldsOnly }, y: 90.0, lines: ["Curl"], mid: 100.0 }
+	row = |kgs, dir| { l: { exercise: "Curl", points: List.map(kgs, |kg| { day: "d", kg }), e1rm: HoldsOnly, trend: Fit(trend_of(dir)) }, y: 90.0, lines: ["Curl"], mid: 100.0 }
 	pts = [{ x: 200.0, y: 107.0 }, { x: Strength.spark_right, y: 93.0 }]
 	trend = |dir| Trend({ x: Strength.arrow_x, y: 100.0, dir })
 	glyph = |dir| List.map(Chart.shapes([trend(dir)]), Marks.bounds)
@@ -1464,9 +1502,10 @@ expect {
 	span = List.join([glyph(Up), glyph(Down)])
 	lo = List.fold(span, 1000.0, |a, b| F32.min(a, b.y))
 	hi = List.fold(span, 0.0, |a, b| F32.max(a, b.y + b.h))
-	Strength.lift_series(980.0, 200.0, row([20.0, 30.0])) == [Line({ pts, role: Strength, how: Straight }), Dots({ pts: [{ x: Strength.spark_right, y: 93.0 }], size: End, role: Strength }), trend(Up)]
-		and List.drop_first(Strength.lift_series(980.0, 200.0, row([30.0, 20.0])), 2) == [trend(Down)]
-		and List.drop_first(Strength.lift_series(980.0, 200.0, row([25.0, 25.0])), 2) == [trend(Flat)]
+	Strength.lift_series(980.0, 200.0, row([20.0, 30.0], Rising)) == [Line({ pts, role: Strength, how: Straight }), Dots({ pts: [{ x: Strength.spark_right, y: 93.0 }], size: End, role: Strength }), trend(Up)]
+		and List.drop_first(Strength.lift_series(980.0, 200.0, row([30.0, 20.0], Falling)), 2) == [trend(Down)]
+		and List.drop_first(Strength.lift_series(980.0, 200.0, row([25.0, 25.0], Flat)), 2) == [trend(Flat)]
+		and List.drop_first(Strength.lift_series(980.0, 200.0, row([20.0, 30.0], Unclear)), 2) == []
 		and Chart.color(Strength) == Theme.strength_c
 		and ((lo + hi) / 2.0 - 100.0).abs() < 0.01
 		and List.all(centre(glyph(Flat)), |c| (c - 100.0).abs() < 0.01)
@@ -1477,8 +1516,8 @@ expect {
 # wider than the column wraps whole words onto more lines
 expect {
 	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
-	short = [{ exercise: "Curl", points: [], e1rm: HoldsOnly }, { exercise: "Back Squat", points: [], e1rm: HoldsOnly }]
-	long = List.append(short, { exercise: "Single Arm Half Kneeling Landmine Press With Rotation", points: [], e1rm: HoldsOnly })
+	short = [{ exercise: "Curl", points: [], e1rm: HoldsOnly, trend: NoEstimate }, { exercise: "Back Squat", points: [], e1rm: HoldsOnly, trend: NoEstimate }]
+	long = List.append(short, { exercise: "Single Arm Half Kneeling Landmine Press With Rotation", points: [], e1rm: HoldsOnly, trend: NoEstimate })
 	Strength.name_w(m, short, 980.0) == 60.0
 		and Strength.name_w(m, long, 980.0) == Strength.name_cap
 		and Strength.name_lines(m, "Back Squat", 60.0) == ["Back Squat"]
@@ -1500,7 +1539,7 @@ expect {
 		and Strength.ton_series(ms, at) == [Unmeasured({ pts: [at(2, 8000.0), at(3, 9500.0), at(4, 1200.0)], role: Compare }), Dots({ pts: [at(0, 9000.0), at(3, 9500.0)], size: Changed, role: Strength }), Hollow({ pts: [at(2, 8000.0), at(4, 1200.0)], role: Compare })]
 		and List.map(Strength.ton_values(Metric, ms, at), |v| v.value) == ["9.0 t", "8.0 t", "9.5 t", "1.2 t"]
 		and List.map(Strength.ton_values(Metric, ms, at), |v| v.at) == [at(0, 9000.0), at(2, 8000.0), at(3, 9500.0), at(4, 1200.0)]
-		and Strength.tonnage_caption(Metric, ms) == ["Nov 9.5 t, 2/4 logged", "Dec 1.2 t so far, 1/4 logged"]
+		and Strength.tonnage_caption(Metric, ms) == ["Nov 9.5 t, 2/4 logged, 4.8 t each", "Dec 1.2 t so far, 1/4 logged, 1.2 t each"]
 		and Strength.tonnage_caption(Metric, List.take_first(ms, 2)) == ["Sep no tonnage, 0/4 logged"]
 }
 
@@ -1577,7 +1616,7 @@ expect {
 # spark_right on the row's midline, no line and no direction mark, and its
 # values name its weight and that it is the first day
 expect {
-	one = { l: { exercise: "Jerk", points: [{ day: "2026-12-08", kg: 13.6077711 }], e1rm: HoldsOnly }, y: 90.0, lines: ["Jerk"], mid: 100.0 }
+	one = { l: { exercise: "Jerk", points: [{ day: "2026-12-08", kg: 13.6077711 }], e1rm: HoldsOnly, trend: NoEstimate }, y: 90.0, lines: ["Jerk"], mid: 100.0 }
 	Strength.lift_series(980.0, 200.0, one) == [Dots({ pts: [{ x: Strength.spark_right, y: 100.0 }], size: Changed, role: Strength })]
 		and Strength.lift_values(Imperial, one.l.points) == "30 lb, first day"
 		and Strength.lift_values(Metric, one.l.points) == "13.6 kg, first day"
@@ -1614,3 +1653,24 @@ expect {
 		and vx + Strength.tight_values_room < Strength.right_x(632.0) and Strength.right_w(632.0) > 120.0
 		and Strength.chart_top(980.0, 300.0) == 300.0 and Strength.chart_top(632.0, 300.0) == 300.0 + Strength.key_drop
 }
+
+# a lift row's two lines: its latest e1RM with the trend's rate a week, then
+# the trend's range and the days under it; under the minimum, why there is
+# no trend and what gives one; with no e1RM, its heaviest weights, then why
+expect {
+	lift = |e1rm, trend| { exercise: "Squat", points: [{ day: "2026-10-01", kg: 60.0 }, { day: "2026-11-01", kg: 70.0 }], e1rm, trend }
+	est = Est({ kg: 80.0, reps: 5, approx: Bool.False })
+	fit = lift(est, Fit({ ..trend_of(Rising), kg_per_week: 0.9, lo_kg_per_week: 0.5, hi_kg_per_week: 1.3 }))
+	short = lift(est, TooFewDays({ days: 3, span_days: 20 }))
+	none = lift(OverCeiling, NoEstimate)
+	Strength.e1rm_line(Metric, fit) == "e1RM 80 kg, +0.9 kg/wk"
+		and Strength.trend_note(Metric, fit) == "+0.5 to +1.3 a week, 11 days over 11 wks"
+		and Strength.e1rm_line(Metric, short) == "e1RM 80 kg"
+		and Strength.trend_note(Metric, short) == "no trend: 3 days over 2 wks, needs 4 days over 8 wks"
+		and Strength.e1rm_line(Metric, none) == "60 kg to 70 kg"
+		and Strength.trend_note(Metric, none) == "no e1RM - every set over 12 reps"
+}
+
+# a slope reading `dir`, eleven days over eleven weeks
+trend_of : StrengthTrend.Direction -> StrengthTrend.Slope
+trend_of = |dir| { kg_per_week: 1.0, lo_kg_per_week: 0.5, hi_kg_per_week: 1.5, direction: dir, days: 11, approx_days: 0, from: "2026-08-20", to: "2026-11-09", span_days: 81 }

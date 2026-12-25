@@ -1,4 +1,5 @@
 import core.RepMax
+import core.StrengthTrend
 import core.Sports
 import rr.Sqlite
 import DbKit
@@ -60,7 +61,10 @@ DbLifts :: [].{
 	# because it was stored before that was kept.
 	E1rm : [Est({ kg : F64, reps : I64, approx : Bool }), OverCeiling, HoldsOnly, Unread]
 
-	Lift : { exercise : Str, points : List(LiftPt), e1rm : E1rm }
+	# A lift: its heaviest weight a day, its latest estimated one-rep max,
+	# and the trend of its daily estimates (core.StrengthTrend, the rule
+	# `stride strength` reads too).
+	Lift : { exercise : Str, points : List(LiftPt), e1rm : E1rm, trend : StrengthTrend.Trend }
 
 	# one loaded rep set of a lift on a day, as the estimate reads it
 	RepRow : { exercise : Str, day : Str, set : RepMax.Logged }
@@ -97,9 +101,10 @@ DbLifts :: [].{
 
 	# rows of (exercise, day, heaviest weight that day), ordered by exercise
 	# then day, folded into one Lift per exercise, each with its latest
-	# estimated one-rep max from its loaded rep sets (`latest_e1rm`). Every
-	# lift is kept, one logged on a single day among them: it has no
-	# direction yet, and the view draws it without one.
+	# estimated one-rep max from its loaded rep sets (`latest_e1rm`) and the
+	# trend of its daily estimates (`daily_e1rm`). Every lift is kept, one
+	# logged on a single day among them: it has no trend yet, and the view
+	# draws it without one.
 	lifts_from_rows : List({ exercise : Str, day : Str, kg : F64 }), List(RepRow) -> List(Lift)
 	lifts_from_rows = |rows, reps| {
 		by_lift = List.fold(
@@ -108,12 +113,18 @@ DbLifts :: [].{
 			|acc, r|
 				match List.last(acc) {
 					Ok(l) if l.exercise == r.exercise => List.append(List.take_first(acc, List.len(acc) - 1), { ..l, points: List.append(l.points, { day: r.day, kg: r.kg }) })
-					_ => List.append(acc, { exercise: r.exercise, points: [{ day: r.day, kg: r.kg }], e1rm: HoldsOnly })
+					_ => List.append(acc, { exercise: r.exercise, points: [{ day: r.day, kg: r.kg }], e1rm: HoldsOnly, trend: NoEstimate })
 				},
 		)
 		keyed = List.map_with_index(by_lift, |l, i| { l, rank: lift_rank(l, i) })
 		in_order = List.all(List.map2(keyed, List.drop_first(keyed, 1), |a, b| lift_order(a.rank, b.rank) != After), |ok| ok)
-		List.map(if (in_order) keyed else List.sort_with(keyed, |a, b| lift_order(a.rank, b.rank)), |e| { ..e.l, e1rm: latest_e1rm(List.keep_if(reps, |r| r.exercise == e.l.exercise)) })
+		List.map(
+			if (in_order) keyed else List.sort_with(keyed, |a, b| lift_order(a.rank, b.rank)),
+			|e| {
+				own = List.keep_if(reps, |r| r.exercise == e.l.exercise)
+				{ ..e.l, e1rm: latest_e1rm(own), trend: StrengthTrend.trend(daily_e1rm(own)) }
+			},
+		)
 	}
 
 	# One lift's latest estimated one-rep max from its loaded rep sets, in
@@ -148,6 +159,14 @@ DbLifts :: [].{
 					OverCeiling
 				}
 		}
+	}
+
+	# One lift's estimate a day from its loaded rep sets, in any order: each
+	# day's RepMax.best, the days that give none left out.
+	daily_e1rm : List(RepRow) -> List(StrengthTrend.Day)
+	daily_e1rm = |reps| {
+		days = List.fold(reps, [], |acc, r| if (List.contains(acc, r.day)) acc else List.append(acc, r.day))
+		List.keep_oks(days, |d| RepMax.best(List.map(List.keep_if(reps, |r| r.day == d), |r| r.set)).map_ok(|b| { day: d, kg: b.kg, approx: b.approx }))
 	}
 
 	# a YYYY-MM-DD day as the number YYYYMMDD, for ordering
@@ -337,3 +356,17 @@ expect {
 	p.shown == Shown({ id: 5, day: "2026-11-07", name: "s", has_sets: Bool.False }) and List.is_empty(p.newer)
 }
 expect DbLifts.pick_last([]).shown == NoneYet
+# a lift's trend reads one estimate a day, its best set's: nine weekly
+# days of 5 at a weight rising 2.5 kg a week rise by Epley's 2.5 x 7/6 a
+# week, the lighter back-off set each day left out; a lift whose sets all
+# ran past the ceiling has no estimate and so no trend
+expect {
+	dates = ["2026-08-03", "2026-08-10", "2026-08-17", "2026-08-24", "2026-08-31", "2026-09-07", "2026-09-14", "2026-09-21", "2026-09-28"]
+	sets = List.join(List.map_with_index(dates, |d, i| [{ exercise: "Squat", day: d, set: { reps: 5, weight_kg: 60.0 + 2.5 * U64.to_f64(i), per_side: No } }, { exercise: "Squat", day: d, set: { reps: 8, weight_kg: 40.0, per_side: No } }]))
+	ls = DbLifts.lifts_from_rows(List.map(dates, |d| { exercise: "Squat", day: d, kg: 60.0 }), sets)
+	over = DbLifts.lifts_from_rows([{ exercise: "Swing", day: "2026-09-01", kg: 16.0 }], [{ exercise: "Swing", day: "2026-09-01", set: { reps: 15, weight_kg: 16.0, per_side: No } }])
+	match List.map(ls, |l| l.trend) {
+		[Fit(s)] => (s.kg_per_week - 2.5 * 7.0 / 6.0).abs() < 0.0001 and s.days == 9 and s.direction == Rising and List.map(over, |l| l.trend) == [NoEstimate]
+		_ => Bool.False
+	}
+}
