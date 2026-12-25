@@ -1,4 +1,5 @@
 import core.Sports
+import core.StrengthTrend
 import Chart
 import Db
 import GateKit
@@ -35,17 +36,21 @@ GateLifts :: [].{
 						_ => Unread
 					}
 				# every trend state in turn on a lift with an e1RM: rising, falling
-				# with an estimate from 12 reps in it, unclear, and too few days,
-				# which a lift logged on one day always is
-				slope = |rate, half, dir, approx| Fit({ kg_per_week: rate, lo_kg_per_week: rate - half, hi_kg_per_week: rate + half, direction: dir, days: 11, approx_days: approx, from: "2026-08-20", to: "2026-11-09", span_days: 81 })
+				# from a heavy start with an estimate from 12 reps in it, unclear,
+				# stale, one half too sparse and too short; and too few days, which
+				# a lift logged on one day always is
+				slope = |rate, start, dir, approx| Fit({ kg_per_week: rate, lo_kg_per_week: rate - 0.4, hi_kg_per_week: rate + 0.4, start_kg: start, end_kg: start + rate * 11.0, direction: dir, days: 11, approx_days: approx, from: "2026-08-20", to: "2026-11-09", span_days: 81 })
 				trend =
 					match e1rm {
 						Est(_) if n % 4 == 0 => TooFewDays({ days: 1, span_days: 0 })
 						Est(_) =>
-							match n % 3 {
-								0 => slope(1.25, 0.4, Rising, 0)
-								1 => slope(-0.75, 0.5, Falling, 3)
-								_ => slope(0.3, 1.9, Unclear, 0)
+							match n % 6 {
+								0 => slope(1.25, 60.0, Rising, 0)
+								1 => slope(-0.75, 226.0, Falling, 3)
+								2 => slope(0.3, 80.0, Unclear, 0)
+								3 => Stale({ last: "2026-08-02" })
+								4 => Uneven({ days: 6, span_days: 70 })
+								_ => TooShort({ days: 5, span_days: 34 })
 							}
 						_ => NoEstimate
 					}
@@ -388,4 +393,40 @@ expect {
 	!(List.is_empty(slim))
 		and List.all(slim, |f| keys(f) == ["the lifts card", "the last session card"] and (Strength.list_box(f.model, GateKit.measure)).w > Theme.right_edge(f.model.win.w) - Theme.edge_l - 0.01 and (Strength.session_place(f.model)).left)
 		and List.all(List.keep_if(lifting, |f| !(Theme.narrow(f.model.win.w))), |f| keys(f) == ["the lifts card", "the last session card", "the sessions a week card", "the tonnage card"])
+}
+
+# A lift row's second line is never cut where the list is a column of its
+# own: the longest each kind of it can be (a falling line in pounds from a
+# 500 lb start with an estimate from 12 reps in it, a stale lift's date, an
+# unclear line, a sparse half, too few days or weeks, and the longest reason
+# for no e1RM) fits between the weights' left and the scrollbar, in both
+# faces, at every size wider than Narrow, whose list spans the view and
+# cuts its lines where they reach the scrollbar
+expect {
+	worst = { kg_per_week: -1.4, lo_kg_per_week: -1.8, hi_kg_per_week: -1.0, start_kg: 226.796, end_kg: 210.0, direction: Falling, days: 12, approx_days: 2, from: "2026-08-20", to: "2026-11-09", span_days: 83 }
+	texts = [
+		StrengthTrend.line_text(Imperial, worst),
+		StrengthTrend.line_text(Metric, { ..worst, direction: Unclear }),
+		StrengthTrend.short_text(Stale({ last: "2026-12-31" })),
+		StrengthTrend.short_text(Uneven({ days: 12, span_days: 83 })),
+		StrengthTrend.short_text(TooFewDays({ days: 3, span_days: 83 })),
+		StrengthTrend.short_text(TooShort({ days: 12, span_days: 55 })),
+		Strength.e1rm_text(Imperial, OverCeiling),
+		Strength.e1rm_text(Imperial, Unread),
+	]
+	fits = |measure|
+		List.all(
+			GateLifts.lifts_models,
+			|f| {
+				m = f.model
+				if Strength.bare(m) or Theme.narrow(m.win.w) or List.is_empty(m.lifts.strength.lifts) {
+					Bool.True
+				} else {
+					s = Strength.shown_lifts(m, measure)
+					room = s.at.x - 4.0 - (Strength.values_x - Strength.left_shift(m.win.w))
+					List.all(texts, |t| measure(t, Strength.e1rm_size, Data) <= room)
+				}
+			},
+		)
+	fits(GateKit.measure) and fits(GateKit.builtin_measure)
 }

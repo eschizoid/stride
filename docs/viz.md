@@ -316,17 +316,24 @@ yet, draws no bar and no change. A directive with view 7 opens it.
 Strength's own tab, the `lifts` pill (view 9, captured as `lifts.png`). Its headline is per lift: one row per exercise
 logged with a weight (a weighted hold or carry counts; a bodyweight set has no weight to chart), most recently trained
 first, so the latest session's lifts lead, then most-trained, then by name, each with a sparkline of the heaviest weight
-it moved per day, the first and latest weights (at the precision they were entered at, 30 lb or 12.5 lb, in the
-athlete's units, the ones `stride strength` prints with), and an up, flat or down mark (a move of more than 2% either
-way). A lift logged on one day has no line and no direction yet: its row is its one weight, a dot where the other lifts'
-newest points sit, and `first day` after the weight. Under the weights, in a smaller faint line, the lift's latest
-estimated one-rep max (`e1RM 75 lb`): the estimate of the newest day that gives one, by Epley on one side's reps for a
-set done per side, with a `~` before one made from 11 or 12 reps (ADR 0018). A lift without one says why:
-`no e1RM - every set over 12 reps`, `no e1RM - holds only`, or `no e1RM until the next analyze` for sets stored before
-the per-side flag was kept. Every chart on the tab draws through the chart module in lifting's one bronze (the sessions
-without sets in the neutral grey): the sparklines straight from day to day with a small dot on the newest point, the
-bars on the bar gradient, and the direction mark teal up, coral down and muted level. Beside the lifts: the latest
-strength session's sets, each as its source wrote it (a set done per side as `3x8/side`, a hold per side as
+it moved per day. Beside the sparkline each row has two lines. The first is the lift's latest estimated one-rep max
+(`e1RM 75 lb`): the estimate of the newest day that gives one, by Epley on one side's reps for a set done per side, with
+a `~` before one made from 11 or 12 reps (ADR 0018). The second, smaller and fainter, is the trend of those daily
+estimates over the twelve weeks to today, the rule `stride strength` reads (core.StrengthTrend): where its fitted line
+starts and ends and how it reads, `100 to 106 kg in 11 wks, rising` (or `flat`, `falling`, with a `~` when an estimate
+from 11 or 12 reps is in it), `no clear change in 11 wks` when the days scatter too much to tell, with no figure, or why
+there is no trend: `stale: last heavy set 2026-08-02` when the latest estimate is more than four weeks old,
+`no trend: 3 of 4 days`, `no trend: 5 of 8 wks`, or `no trend: one half too sparse`. Weights read at the precision they
+were entered at, 30 lb or 12.5 lb, in the athlete's units, the ones `stride strength` prints with; the line's ends read
+in whole units. A lift with no estimate keeps its heaviest weights on the first line (`30 lb to 35 lb`, or
+`30 lb, first day` for a lift logged on one day) and says why on the second: `no e1RM - every set over 12 reps`,
+`no e1RM - holds only`, or `no e1RM until the next analyze` for sets stored before the per-side flag was kept. The mark
+beside the sparkline is the trend's direction: up for rising, down for falling, level for flat, and none for an unclear
+trend or a lift with no trend, so a lift logged on one day has no line and no mark, only its one weight as a dot where
+the other lifts' newest points sit. Every chart on the tab draws through the chart module in lifting's one bronze (the
+sessions without sets in the neutral grey): the sparklines straight from day to day with a small dot on the newest
+point, the bars on the bar gradient, and the direction mark teal up, coral down and muted level. Beside the lifts: the
+latest strength session's sets, each as its source wrote it (a set done per side as `3x8/side`, a hold per side as
 `3x30s/side hold`; when the newest session has none, the newest one that does, with a muted line naming the newer
 unlogged ones); twelve Monday-started weeks of strength sessions as bars split into sessions with sets logged and
 without, the current week muted, under a heading whose key puts a swatch in each part's colour before its name, on a
@@ -344,14 +351,15 @@ swatch of its mark. A month with no sets logged has no tonnage, so it has no poi
 The chart draws from the second finished month: before it, the chart's place says in words that no month, or one, has
 finished so far, as the career view says a one-month history, and under the words a line each names the last complete
 month and the month in progress "so far", each with its `covered/total` coverage, and a month with no sets logged as
-`no tonnage`. The strength family is Sports' own, so Workout and WeightTraining read as one, and the career view leaves
-the tonnage spine to this tab. The lifts list, the latest session, the weeks chart and the tonnage chart each sit in a
-card of their own, the list's card as tall as its rows and the right column's cards stacked card_gap apart; on the
-smallest window the session card shows five exercises at the full pitch and six at the tight one before it scrolls. When
-every lift shows unscrolled and the room under the list's card holds the session card's every line at the full pitch,
-the session card stands there, card_gap under the list and down to the column's foot, and the weeks and tonnage cards
-take the right column from its top; a list too long for that keeps the session card at the right column's head. With no
-strength session on record the tab is one line, in one card, saying what fills it, and none of the charts above.
+`no tonnage`. Tonnage per session that lifted a weight is in `stride strength`, not on this tab. The strength family is
+Sports' own, so Workout and WeightTraining read as one, and the career view leaves the tonnage spine to this tab. The
+lifts list, the latest session, the weeks chart and the tonnage chart each sit in a card of their own, the list's card
+as tall as its rows and the right column's cards stacked card_gap apart; on the smallest window the session card shows
+five exercises at the full pitch and six at the tight one before it scrolls. When every lift shows unscrolled and the
+room under the list's card holds the session card's every line at the full pitch, the session card stands there,
+card_gap under the list and down to the column's foot, and the weeks and tonnage cards take the right column from its
+top; a list too long for that keeps the session card at the right column's head. With no strength session on record the
+tab is one line, in one card, saying what fills it, and none of the charts above.
 
 ## The career view
 

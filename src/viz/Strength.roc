@@ -92,20 +92,15 @@ Strength :: [].{
 
 	# the lines under the words that stand in for the tonnage chart before
 	# its second finished month: the last complete month and the month in
-	# progress, each with its coverage and its tonnage per logged session,
-	# one per fixed text row. A month with no sets logged has no tonnage,
-	# and says so rather than a 0
+	# progress, each with its coverage, one per fixed text row. A month with
+	# no sets logged has no tonnage, and says so rather than a 0
 	tonnage_caption : [Metric, Imperial], List(Db.TonMonth) -> List(Str)
 	tonnage_caption = |units, ms| {
 		done = List.keep_if(ms, |m| !(m.partial))
 		cur = List.keep_if(ms, |m| m.partial)
 		part = |m, tail| {
 			amount = if (m.covered > 0) ton_label(units, m.kg) else "no tonnage"
-			each = match StrengthTrend.per_session(m.kg, m.covered) {
-				Ok(kg) => ", ${ton_label(units, kg)} each"
-				Err(_) => ""
-			}
-			"${month_name(m.month)} ${amount}${tail}, ${I64.to_str(m.covered)}/${I64.to_str(m.total)} logged${each}"
+			"${month_name(m.month)} ${amount}${tail}, ${I64.to_str(m.covered)}/${I64.to_str(m.total)} logged"
 		}
 		a = match List.last(done) {
 			Ok(m) => [part(m, "")]
@@ -143,24 +138,22 @@ Strength :: [].{
 			Unread => "no e1RM until the next analyze"
 		}
 
-	# A lift row's first line: its latest e1RM and, when it has a trend, the
-	# trend's rate a week; a lift with no e1RM has the heaviest weights its
-	# sparkline runs between
+	# A lift row's first line: its latest e1RM; a lift with no e1RM has the
+	# heaviest weights its sparkline runs between
 	e1rm_line : [Metric, Imperial], Db.Lift -> Str
 	e1rm_line = |units, l|
-		match (l.e1rm, l.trend) {
-			(Est(_), Fit(s)) => "${e1rm_text(units, l.e1rm)}, ${StrengthTrend.rate_text(units, StrengthTrend.slope_of(s))}"
-			(Est(_), _) => e1rm_text(units, l.e1rm)
+		match l.e1rm {
+			Est(_) => e1rm_text(units, l.e1rm)
 			_ => lift_values(units, l.points)
 		}
 
-	# A lift row's second line: its trend's 95% range and the days and weeks
-	# it stands on; or why it has no trend and what gives one; or why it has
-	# no e1RM, and so no trend
+	# A lift row's second line: where its trend's line starts and ends over
+	# its weeks and how it reads (StrengthTrend.line_text); or why it has no
+	# trend; or why it has no e1RM, and so no trend
 	trend_note : [Metric, Imperial], Db.Lift -> Str
 	trend_note = |units, l|
 		match (l.e1rm, l.trend) {
-			(Est(_), Fit(s)) => "${StrengthTrend.range_text(units, StrengthTrend.slope_of(s))} a week, ${StrengthTrend.basis_text(s.days, s.span_days)}"
+			(Est(_), Fit(s)) => StrengthTrend.line_text(units, s)
 			(Est(_), short) => StrengthTrend.short_text(short)
 			_ => e1rm_text(units, l.e1rm)
 		}
@@ -1397,15 +1390,15 @@ Strength :: [].{
 expect Strength.direction(Fit(trend_of(Rising))) == Ok(Up) and Strength.direction(Fit(trend_of(Falling))) == Ok(Down)
 expect Strength.direction(Fit(trend_of(Flat))) == Ok(Flat)
 expect Strength.direction(Fit(trend_of(Unclear))) == Err(NoMark)
-expect Strength.direction(TooShort({ days: 5, span_days: 30 })) == Err(NoMark) and Strength.direction(NoEstimate) == Err(NoMark)
+expect Strength.direction(TooShort({ days: 5, span_days: 30 })) == Err(NoMark) and Strength.direction(NoEstimate) == Err(NoMark) and Strength.direction(Stale({ last: "2026-08-02" })) == Err(NoMark)
 # half the sessions logged is the bar a month's tonnage needs
 expect Strength.measured({ month: "2026-10", kg: 1.0, covered: 5, total: 10, partial: Bool.False })
 expect !(Strength.measured({ month: "2026-08", kg: 1.0, covered: 3, total: 7, partial: Bool.False }))
 expect Strength.month_name("2026-11") == "Nov" and Strength.month_name("bad") == "bad"
 # the lines under the words that stand in for the tonnage chart name the
 # last complete month and the month in progress, each with its coverage
-expect Strength.tonnage_caption(Metric, [{ month: "2026-10", kg: 18400.0, covered: 6, total: 10, partial: Bool.False }, { month: "2026-11", kg: 3300.0, covered: 1, total: 3, partial: Bool.True }]) == ["Oct 18.4 t, 6/10 logged, 3.1 t each", "Nov 3.3 t so far, 1/3 logged, 3.3 t each"]
-expect Strength.tonnage_caption(Imperial, [{ month: "2026-10", kg: 8346.0, covered: 6, total: 10, partial: Bool.False }]) == ["Oct 18.4k lb, 6/10 logged, 3.1k lb each"]
+expect Strength.tonnage_caption(Metric, [{ month: "2026-10", kg: 18400.0, covered: 6, total: 10, partial: Bool.False }, { month: "2026-11", kg: 3300.0, covered: 1, total: 3, partial: Bool.True }]) == ["Oct 18.4 t, 6/10 logged", "Nov 3.3 t so far, 1/3 logged"]
+expect Strength.tonnage_caption(Imperial, [{ month: "2026-10", kg: 8346.0, covered: 6, total: 10, partial: Bool.False }]) == ["Oct 18.4k lb, 6/10 logged"]
 # the tonnage chart draws from the second finished month; the month in
 # progress never counts, and before the second the words say which case
 expect {
@@ -1539,7 +1532,7 @@ expect {
 		and Strength.ton_series(ms, at) == [Unmeasured({ pts: [at(2, 8000.0), at(3, 9500.0), at(4, 1200.0)], role: Compare }), Dots({ pts: [at(0, 9000.0), at(3, 9500.0)], size: Changed, role: Strength }), Hollow({ pts: [at(2, 8000.0), at(4, 1200.0)], role: Compare })]
 		and List.map(Strength.ton_values(Metric, ms, at), |v| v.value) == ["9.0 t", "8.0 t", "9.5 t", "1.2 t"]
 		and List.map(Strength.ton_values(Metric, ms, at), |v| v.at) == [at(0, 9000.0), at(2, 8000.0), at(3, 9500.0), at(4, 1200.0)]
-		and Strength.tonnage_caption(Metric, ms) == ["Nov 9.5 t, 2/4 logged, 4.8 t each", "Dec 1.2 t so far, 1/4 logged, 1.2 t each"]
+		and Strength.tonnage_caption(Metric, ms) == ["Nov 9.5 t, 2/4 logged", "Dec 1.2 t so far, 1/4 logged"]
 		and Strength.tonnage_caption(Metric, List.take_first(ms, 2)) == ["Sep no tonnage, 0/4 logged"]
 }
 
@@ -1654,23 +1647,27 @@ expect {
 		and Strength.chart_top(980.0, 300.0) == 300.0 and Strength.chart_top(632.0, 300.0) == 300.0 + Strength.key_drop
 }
 
-# a lift row's two lines: its latest e1RM with the trend's rate a week, then
-# the trend's range and the days under it; under the minimum, why there is
-# no trend and what gives one; with no e1RM, its heaviest weights, then why
+# a lift row's two lines: its latest e1RM, then where its trend's line
+# starts and ends and how it reads, with no figure for an unclear one; under
+# the minimum, why there is no trend; with no e1RM, its heaviest weights,
+# then why
 expect {
 	lift = |e1rm, trend| { exercise: "Squat", points: [{ day: "2026-10-01", kg: 60.0 }, { day: "2026-11-01", kg: 70.0 }], e1rm, trend }
 	est = Est({ kg: 80.0, reps: 5, approx: Bool.False })
-	fit = lift(est, Fit({ ..trend_of(Rising), kg_per_week: 0.9, lo_kg_per_week: 0.5, hi_kg_per_week: 1.3 }))
+	fit = lift(est, Fit(trend_of(Rising)))
+	unclear = lift(est, Fit(trend_of(Unclear)))
 	short = lift(est, TooFewDays({ days: 3, span_days: 20 }))
+	stale = lift(est, Stale({ last: "2026-08-02" }))
 	none = lift(OverCeiling, NoEstimate)
-	Strength.e1rm_line(Metric, fit) == "e1RM 80 kg, +0.9 kg/wk"
-		and Strength.trend_note(Metric, fit) == "+0.5 to +1.3 a week, 11 days over 11 wks"
-		and Strength.e1rm_line(Metric, short) == "e1RM 80 kg"
-		and Strength.trend_note(Metric, short) == "no trend: 3 days over 2 wks, needs 4 days over 8 wks"
+	Strength.e1rm_line(Metric, fit) == "e1RM 80 kg"
+		and Strength.trend_note(Metric, fit) == "100 to 106 kg in 11 wks, rising"
+		and Strength.trend_note(Metric, unclear) == "no clear change in 11 wks"
+		and Strength.trend_note(Metric, short) == "no trend: 3 of 4 days"
+		and Strength.trend_note(Metric, stale) == "stale: last heavy set 2026-08-02"
 		and Strength.e1rm_line(Metric, none) == "60 kg to 70 kg"
 		and Strength.trend_note(Metric, none) == "no e1RM - every set over 12 reps"
 }
 
-# a slope reading `dir`, eleven days over eleven weeks
+# a line reading `dir` from 100 to 106 kg, eleven days over eleven weeks
 trend_of : StrengthTrend.Direction -> StrengthTrend.Slope
-trend_of = |dir| { kg_per_week: 1.0, lo_kg_per_week: 0.5, hi_kg_per_week: 1.5, direction: dir, days: 11, approx_days: 0, from: "2026-08-20", to: "2026-11-09", span_days: 81 }
+trend_of = |dir| { kg_per_week: 0.5, lo_kg_per_week: 0.3, hi_kg_per_week: 0.7, start_kg: 100.4, end_kg: 105.9, direction: dir, days: 11, approx_days: 0, from: "2026-08-20", to: "2026-11-09", span_days: 81 }

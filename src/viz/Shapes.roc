@@ -323,11 +323,12 @@ Shapes :: [].{
 
 	# ── the lifts tab ───────────────────────────────────────────────────────
 	# a lift whose daily estimates stand in the same ratio to its heaviest
-	# weights as its latest one, so its trend is the trend of its weights
+	# weights as its latest one, so its trend is the trend of its weights,
+	# read as of its last day
 	lift : Str, List({ day : Str, kg : F64 }), Db.E1rm -> Db.Lift
 	lift = |exercise, points, e1rm| {
 		trend = match (e1rm, List.last(points)) {
-			(Est(x), Ok(last)) if last.kg > 0.0 => StrengthTrend.trend(List.map(points, |p| { day: p.day, kg: p.kg * x.kg / last.kg, approx: x.approx }))
+			(Est(x), Ok(last)) if last.kg > 0.0 => StrengthTrend.trend(List.map(points, |p| { day: p.day, kg: p.kg * x.kg / last.kg, approx: x.approx }), StrengthTrend.day_number(last.day) ?? 0)
 			_ => NoEstimate
 		}
 		{ exercise, points, e1rm, trend }
