@@ -326,6 +326,17 @@ E2eAnalyze :: [].{
 		check!("hr row: power absent is flagged, not zero-faked", strjq!(ctx, ["activity", "102"], "(.data.power_known == false) and (.data.np_w == 0)") == "true")?
 		check!("hr row: hr_known true", strjq!(ctx, ["activity", "102"], ".data.hr_known") == "true")?
 		check!("the flags are typed booleans", strjq!(ctx, ["activity", "101"], "(.data.power_known | type) == \"boolean\" and (.data.hr_known | type) == \"boolean\"") == "true")?
+		# cadence, read when asked from the stored stream: a ride whose
+		# streams hold none says so and gives no 0, a row whose streams
+		# stride does not hold has no line at all, and a ride with cadence
+		# reads its mean over the seconds that turn, each sample held: ten
+		# minutes coasting at 0, twenty at 84 and thirty at 96 read 91.2
+		check!("a ride whose stored streams hold no cadence says so and gives no 0", strjq!(ctx, ["activity", "101"], ".data.cadence | .known == false and .reason_code == \"no_cadence_stored\" and .per_min == 0") == "true")?
+		check!("...and a row whose streams stride does not hold prints no stroke-rate line", strjq!(ctx, ["activity", "102"], ".data.cadence.reason_code") == "no_streams" and !(Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "102"]), "stroke rate")))?
+		_ = sql!(ctx.db, "UPDATE streams SET raw_json = json_set(raw_json, '$.cadence', json_object('data', (SELECT json_group_array(CASE WHEN CAST(j.key AS INTEGER) < 600 THEN 0 WHEN CAST(j.key AS INTEGER) < 1800 THEN 84 ELSE 96 END) FROM json_each(streams.raw_json, '$.time.data') AS j))) WHERE activity_id = 101;")
+		check!("a ride's cadence is its mean over the seconds that turn, coasting left out", strjq!(ctx, ["activity", "101"], ".data.cadence | .known and .unit_code == \"rpm\" and .per_min > 91.19 and .per_min < 91.21") == "true")?
+		check!("...and the human screen prints it on its own line", Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "101"]), "\ncadence 91 rpm while pedalling\n"))?
+		_ = sql!(ctx.db, "UPDATE streams SET raw_json = json_remove(raw_json, '$.cadence') WHERE activity_id = 101;")
 		check!("activities rows carry the flag set", strjq!(ctx, ["activities", "5"], "[.data[] | has(\"power_known\") and has(\"intensity_known\") and has(\"hr_known\") and has(\"zones_known\") and has(\"load_model\")] | all") == "true")?
 		# F3 pin: 102 has a SUMMARY avg_hr but no HR stream — hr_known true while
 		# zones_known false. Its all-zero z-vector is absence, not "0s in every zone".

@@ -269,9 +269,9 @@ ReportSessions :: [].{
 									Metric => splits_payload
 									Imperial => Metrics.splits(dist_pairs, alt_pairs, hr_pairs, 1609.344)
 								}
-							{ max_hr: List.fold(hr_pairs, 0.0.F64, |acc, p| (acc).max(p.v)), best_60: best(60), best_180: best(180), best_300: best(300), best_1200: best(1200), easy_s: pi.easy_s, moderate_s: pi.moderate_s, hard_s: pi.hard_s, failed: decoded.failed, has_watts: !(List.is_empty(watts_pairs)), has_dist: !(List.is_empty(Streams.stream_pairs(streams.time, streams.distance))), splits_payload, splits_display, cad: Cadence.with_watts(Cadence.read(a.sport, Streams.stream_pairs(streams.time, streams.cadence)), watts_pairs) }
+							{ max_hr: List.fold(hr_pairs, 0.0.F64, |acc, p| (acc).max(p.v)), best_60: best(60), best_180: best(180), best_300: best(300), best_1200: best(1200), easy_s: pi.easy_s, moderate_s: pi.moderate_s, hard_s: pi.hard_s, failed: decoded.failed, has_watts: !(List.is_empty(watts_pairs)), has_dist: !(List.is_empty(Streams.stream_pairs(streams.time, streams.distance))), splits_payload, splits_display, cad: Cadence.with_watts(Cadence.read(a.sport, if (decoded.failed) Unreadable else Stored(Streams.stream_pairs(streams.time, streams.cadence))), a.dw, watts_pairs) }
 						}
-						Null => { max_hr: 0.0, best_60: 0.0, best_180: 0.0, best_300: 0.0, best_1200: 0.0, easy_s: 0, moderate_s: 0, hard_s: 0, failed: False, has_watts: False, has_dist: False, splits_payload: [], splits_display: [], cad: Cadence.read(a.sport, []) }
+						Null => { max_hr: 0.0, best_60: 0.0, best_180: 0.0, best_300: 0.0, best_1200: 0.0, easy_s: 0, moderate_s: 0, hard_s: 0, failed: False, has_watts: False, has_dist: False, splits_payload: [], splits_display: [], cad: Cadence.read(a.sport, NoStreams) }
 					}
 				# W' balance: what the ride did to the capacity above critical
 				# power, against the fit as it stood before the ride's own date,
@@ -304,16 +304,20 @@ ReportSessions :: [].{
 				has_power_intensity = (pintensity.easy_s + pintensity.moderate_s + pintensity.hard_s) > 0
 				# cadence, stroke rate or steps (core Cadence): the session's rate
 				# while moving and each block's, and a row's work a stroke from a
-				# meter's watts, read from the stored stream
+				# meter's watts, read from the stored stream; each block over the
+				# seconds to the next block's start (Cadence.spans)
 				cad = detail.cad
 				cad_stroke = Cadence.per_stroke_j(cad, Whole)
 				cad_stroke_known : Bool
 				cad_stroke_known = cad_stroke.is_ok()
-				seg_payload = List.map(
+				seg_spans = Cadence.spans(List.map(seg_rows, |s| s.start_s))
+				span_of = |s| (List.first(List.keep_if(List.map2(seg_rows, seg_spans, |r, sp| { ordinal: r.ordinal, sp }), |x| x.ordinal == s.ordinal))).map_ok(|x| x.sp) ?? Within(s.start_s, s.start_s + s.dur_s)
+				seg_payload = List.map2(
 					seg_rows,
-					|s| {
-						rate = Cadence.block(cad, s.start_s, s.dur_s)
-						stroke = Cadence.per_stroke_j(cad, Within(s.start_s, s.start_s + s.dur_s))
+					seg_spans,
+					|s, span| {
+						rate = Cadence.block(cad, span)
+						stroke = Cadence.per_stroke_j(cad, span)
 						stroke_known : Bool
 						stroke_known = stroke.is_ok()
 						{ ordinal: s.ordinal, kind: s.kind, start_s: s.start_s, dur_s: s.dur_s, avg_signal: s.avg_signal, signal: s.signal, peak_hr: s.peak_hr, avg_hr: s.avg_hr, rec_drop: s.rec_drop, rec_drop_known: s.rec_drop_known, cadence: rate.per_min, cadence_known: rate.known, work_per_stroke_j: stroke ?? 0.0, work_per_stroke_known: stroke_known }
@@ -617,7 +621,7 @@ ReportSessions :: [].{
 								Ok(d) => "\nhr drift ${Render.signed(d)} bpm across reps — rising = fatigue accumulating"
 								Err(_) => ""
 							}
-							Stdout.line!("shape  ${interval_summary_display}\n${RenderActivity.segments_block(units, seg_rows, |s| RenderActivity.rep_cadence(cad, s))}${drift_line}")
+							Stdout.line!("shape  ${interval_summary_display}\n${RenderActivity.segments_block(units, seg_rows, |s| RenderActivity.rep_cadence(cad, span_of(s)))}${drift_line}")
 						}
 					)?
 					# splits — absent section when no distance stream (honest absence);

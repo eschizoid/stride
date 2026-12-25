@@ -1,3 +1,4 @@
+import core.Cadence
 import core.Laps
 import core.Series
 import core.Sports
@@ -1246,3 +1247,36 @@ expect {
 
 # A walk's and a hike's work is called walking and hiking.
 expect WorkRest.verb("Walk") == "walking" and WorkRest.verb("Hike") == "hiking" and WorkRest.verb("Swim") == "swimming" and WorkRest.verb("TrailRun") == "running"
+
+# A detected block with a pause inside it, and a run/walk's running
+# stretch with one, give their cadence over every second either side of
+# the pause: each block's stretch runs to the next block's start
+# (core Cadence.spans), where its stored duration counts the pause as at
+# most 30 s and would end the block before its second half.
+expect {
+	mk = |n, v, t0| Iter.fold((0.I64..<n).iter(), [], |acc, i| List.append(acc, { t: t0 + i, v }))
+	watts = List.join([mk(600, 120.0, 0), mk(300, 250.0, 600), mk(300, 250.0, 1200), mk(600, 120.0, 1500)])
+	cad = List.join([mk(600, 85.0, 0), mk(300, 92.0, 600), mk(300, 100.0, 1200), mk(600, 85.0, 1500)])
+	segs = Intervals.detect_segments(Metrics.resample_1s_pairs(watts, Hold), Intervals.detect_power_params)
+	r = Cadence.read("Ride", Stored(cad))
+	spans = Cadence.spans(List.map(segs, |s| s.start_s))
+	works = List.keep_if(List.map2(segs, spans, |s, sp| { s, sp }), |x| x.s.kind == Work)
+	match works {
+		[w] => w.s.dur_s < w.s.end_s - w.s.start_s and ((Cadence.block(r, w.sp)).per_min - 96.0).abs() < 1.0 and (Cadence.block(r, Within(w.s.start_s, w.s.start_s + w.s.dur_s))).per_min < 93.0
+		_ => Bool.False
+	}
+}
+
+expect {
+	pre = wr_seconds([{ secs: 300, mps: 1.45, cad: 56.0 }, { secs: 120, mps: 2.3, cad: 80.0 }])
+	post = List.map(wr_seconds([{ secs: 120, mps: 2.3, cad: 90.0 }, { secs: 90, mps: 1.45, cad: 56.0 }, { secs: 120, mps: 2.3, cad: 80.0 }, { secs: 300, mps: 1.45, cad: 56.0 }]), |s| { ..s, t: s.t + 540, d: s.d + 711.0 })
+	all = List.concat(pre, post)
+	rec = { sport: "Run", erg: Bool.False, route: NotStored, laps: [], time: List.map(all, |s| I64.to_f64(s.t)), dist: List.map(all, |s| { t: s.t, v: s.d }), alt: [], cadence: List.map(all, |s| { t: s.t, v: s.cad }), watts: [], hr: [] }
+	segs = WorkRest.segments(WorkRest.read(rec))
+	r = Cadence.read("Run", Stored(rec.cadence))
+	spans = Cadence.spans(List.map(segs, |s| s.start_s))
+	match List.first(List.keep_if(List.map2(segs, spans, |s, sp| { s, sp }), |x| x.s.kind == Work)) {
+		Ok(w) => ((Cadence.block(r, w.sp)).per_min - 170.0).abs() < 2.0 and (Cadence.block(r, Within(w.s.start_s, w.s.start_s + w.s.dur_s))).per_min < 162.0
+		Err(_) => Bool.False
+	}
+}

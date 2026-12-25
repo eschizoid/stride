@@ -174,11 +174,12 @@ RenderActivity :: [].{
 		}
 	}
 
-	# A rep's cadence and a row's work a stroke, each only when it has one.
-	rep_cadence : Cadence.Read, SegRow -> List(Str)
-	rep_cadence = |cad, s| {
-		rate = Cadence.block(cad, s.start_s, s.dur_s)
-		stroke = Cadence.per_stroke_j(cad, Within(s.start_s, s.start_s + s.dur_s))
+	# A rep's cadence and a row's work a stroke over its stretch
+	# (Cadence.spans), each only when it has one.
+	rep_cadence : Cadence.Read, [Whole, Within(I64, I64)] -> List(Str)
+	rep_cadence = |cad, span| {
+		rate = Cadence.block(cad, span)
+		stroke = Cadence.per_stroke_j(cad, span)
 		if rate.known {
 			match stroke {
 				Ok(j) => [Cadence.rate_text(cad.count, rate.per_min), Cadence.stroke_text(j)]
@@ -1405,18 +1406,22 @@ expect RenderActivity.scored_without_threshold([{ fam: "Walk", lm: "imputed", n:
 		{ name: "yoga", how: "scored from time in heart-rate zones, which needs no threshold; 1 unscored: no heart rate and no rating" },
 	]
 
-# A rep's line carries its cadence beside its power, and a row's its work a
-# stroke; a ride without a cadence stream says so on its own line and its
-# reps carry no rate, never a 0.
+# A rep's line carries its cadence beside its power over the seconds to the
+# next rep's start, and a row's its work a stroke; a ride whose stored
+# streams hold no cadence says so in those words and its reps carry no
+# rate, never a 0; a session whose streams stride does not hold has no line.
 expect {
 	secs = |from, n, v| Iter.fold((0.I64..<n).iter(), [], |acc, i| List.append(acc, { t: from + i, v }))
 	rep = { ordinal: 1.I64, kind: "work", start_s: 300.I64, dur_s: 240.I64, avg_signal: 230.0, signal: "power", peak_hr: 0.0, avg_hr: 0.0, rec_drop: 0.0, rec_drop_known: Bool.False }
-	ride = Cadence.read("Ride", List.concat(secs(0, 300, 85.0), secs(300, 300, 92.0)))
-	row = Cadence.with_watts(Cadence.read("Rowing", List.concat(secs(0, 300, 22.0), secs(300, 300, 28.0))), secs(0, 600, 230.0))
-	bare = Cadence.read("Ride", [])
-	RenderActivity.segments_block(Metric, [rep], |s| RenderActivity.rep_cadence(ride, s)) == "rep 1  4:00 @ 230W · 92 rpm"
-		and RenderActivity.segments_block(Metric, [rep], |s| RenderActivity.rep_cadence(row, s)) == "rep 1  4:00 @ 230W · 28 strokes/min · 493 J a stroke"
-		and RenderActivity.segments_block(Metric, [rep], |s| RenderActivity.rep_cadence(bare, s)) == "rep 1  4:00 @ 230W"
-		and RenderActivity.cadence_line(bare, Cadence.per_stroke_j(bare, Whole)) == "cadence not recorded: no cadence stream"
+	span = Within(300, 540)
+	ride = Cadence.read("Ride", Stored(List.join([secs(0, 300, 85.0), secs(300, 240, 92.0), secs(540, 60, 85.0)])))
+	row = Cadence.with_watts(Cadence.read("Rowing", Stored(List.concat(secs(0, 300, 22.0), secs(300, 300, 28.0)))), Bool.True, secs(0, 600, 230.0))
+	bare = Cadence.read("Ride", Stored([]))
+	gone = Cadence.read("Ride", NoStreams)
+	RenderActivity.segments_block(Metric, [rep], |_| RenderActivity.rep_cadence(ride, span)) == "rep 1  4:00 @ 230W · 92 rpm"
+		and RenderActivity.segments_block(Metric, [rep], |_| RenderActivity.rep_cadence(row, span)) == "rep 1  4:00 @ 230W · 28 strokes/min · 493 J a stroke"
+		and RenderActivity.segments_block(Metric, [rep], |_| RenderActivity.rep_cadence(bare, span)) == "rep 1  4:00 @ 230W"
+		and RenderActivity.cadence_line(bare, Cadence.per_stroke_j(bare, Whole)) == "cadence: none in stride's copy of this recording"
+		and RenderActivity.cadence_line(gone, Cadence.per_stroke_j(gone, Whole)) == ""
 		and Str.starts_with(RenderActivity.cadence_line(row, Cadence.per_stroke_j(row, Whole)), "stroke rate 25 strokes/min while rowing · ")
 }

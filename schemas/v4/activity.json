@@ -359,14 +359,14 @@
           },
           "cadence": {
             "type": "number",
-            "description": "The segment's rate a minute over its seconds, by the session `cadence`'s rule and in its `unit_code`; 0 when `cadence_known` is false."
+            "description": "The segment's rate a minute by the session `cadence`'s rule, over every second from its start to the next segment's start (the last to the recording's end), so a pause inside it does not cut it short; in the session `cadence`'s `unit_code`, 0 when `cadence_known` is false."
           },
           "cadence_known": {
             "type": "boolean"
           },
           "work_per_stroke_j": {
             "type": "number",
-            "description": "A row segment's work a stroke in joules, by the session `cadence`'s rule; 0 when `work_per_stroke_known` is false."
+            "description": "A row segment's work a stroke in joules, over the same seconds as its `cadence`; 0 when `work_per_stroke_known` is false."
           },
           "work_per_stroke_known": {
             "type": "boolean"
@@ -786,11 +786,11 @@
         "work_per_stroke_j",
         "work_per_stroke_known"
       ],
-      "description": "The session's rate while moving from its cadence stream (core Cadence): a ride's crank revolutions a minute, a row's strokes a minute, a run's steps a minute (Strava sends a run's strides, one foot, and they are doubled to steps). The mean is over the seconds that read above zero, each sample held until the next within the recording's own bound, so coasting, stops and the rests between pieces are left out. A row's work a stroke is the work of its seconds over the strokes in them, from a power meter's watts. Computed when read, from the stored stream.",
+      "description": "The session's rate while moving from its cadence stream (core Cadence): a ride's crank revolutions a minute, a row's strokes a minute, a run's steps a minute (Strava sends a run's strides, one foot, and they are doubled to steps unless the stream is already in steps). Readings past what a body can do (over 260 rpm, 60 strokes, 300 steps a minute) are dropped. The mean is over the seconds that read above zero, each sample held until the next within the recording's own bound, so coasting, stops, pauses and the rests between pieces are left out. A row's work a stroke is the work of its seconds over the strokes in them, from a power meter's watts. Computed when read, from the stored stream.",
       "properties": {
         "known": {
           "type": "boolean",
-          "description": "True when some second of the session reads above zero; `reason_code` says why not."
+          "description": "True when some second of the session reads above zero; `reason_code` says what is known when not."
         },
         "per_min": {
           "type": "number",
@@ -810,11 +810,13 @@
           "type": "string",
           "enum": [
             "",
-            "no_stream",
+            "no_streams",
+            "unreadable",
+            "no_cadence_stored",
             "no_reading",
             "not_read"
           ],
-          "description": "Why the rate is absent: `no_stream`, no cadence stream stored; `no_reading`, every reading is 0; `not_read`, a sport whose cadence stride does not read. \"\" when known."
+          "description": "Why the rate is absent, as far as stride's copy of the recording can tell: `no_streams`, stride holds no stream for the session (not fetched yet, or imported from a summary; the screen prints no line); `unreadable`, its stored streams do not decode; `no_cadence_stored`, its stored streams hold no cadence (the device recorded none, or they were fetched before stride asked Strava for cadence); `no_reading`, every reading is 0; `not_read`, a sport whose cadence stride does not read. \"\" when known."
         },
         "work_per_stroke_j": {
           "type": "number",
