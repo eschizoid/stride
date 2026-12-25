@@ -57,46 +57,41 @@ Pbf :: [].{
 		var $out = []
 		var $bad = Bool.False
 		while !$bad and $at < end {
-			match varint(bytes, $at) {
+			match field_at(bytes, $at, end) {
+				Ok(r) => {
+					$out = List.append($out, r.field)
+					$at = r.next
+				}
 				Err(_) => {
 					$bad = Bool.True
 				}
-				Ok(k) => {
-					num = k.v // 8
-					wire = k.v % 8
-					if wire == 0 {
-						match varint(bytes, k.next) {
-							Ok(val) => {
-								$out = List.append($out, { num, wire, value: val.v, start: k.next, len: val.next - k.next })
-								$at = val.next
-							}
-							Err(_) => {
-								$bad = Bool.True
-							}
-						}
-					} else if wire == 2 {
-						match varint(bytes, k.next) {
-							Ok(n) => {
-								$out = List.append($out, { num, wire, value: 0, start: n.next, len: n.v })
-								$at = n.next + n.v
-							}
-							Err(_) => {
-								$bad = Bool.True
-							}
-						}
-					} else if wire == 1 {
-						$out = List.append($out, { num, wire, value: 0, start: k.next, len: 8 })
-						$at = k.next + 8
-					} else if wire == 5 {
-						$out = List.append($out, { num, wire, value: 0, start: k.next, len: 4 })
-						$at = k.next + 4
-					} else {
-						$bad = Bool.True
-					}
-				}
 			}
 		}
-		if ($bad or $at > end or end > List.len(bytes)) Err(Malformed) else Ok($out)
+		if ($bad or end > List.len(bytes)) Err(Malformed) else Ok($out)
+	}
+
+	# The one field starting at `at` in a message ending at `end`, and where
+	# the next one starts; a field that runs past the message, or past the
+	# bytes, is malformed, so a reader can walk a message a field at a time.
+	field_at : List(U8), U64, U64 -> Try({ field : Field, next : U64 }, [Malformed])
+	field_at = |bytes, at, end| {
+		k = varint(bytes, at)?
+		num = k.v // 8
+		wire = k.v % 8
+		inside = |r| if (r.next > end or r.next > List.len(bytes)) Err(Malformed) else Ok(r)
+		if wire == 0 {
+			val = varint(bytes, k.next)?
+			inside({ field: { num, wire, value: val.v, start: k.next, len: val.next - k.next }, next: val.next })
+		} else if wire == 2 {
+			n = varint(bytes, k.next)?
+			inside({ field: { num, wire, value: 0, start: n.next, len: n.v }, next: n.next + n.v })
+		} else if wire == 1 {
+			inside({ field: { num, wire, value: 0, start: k.next, len: 8 }, next: k.next + 8 })
+		} else if wire == 5 {
+			inside({ field: { num, wire, value: 0, start: k.next, len: 4 }, next: k.next + 4 })
+		} else {
+			Err(Malformed)
+		}
 	}
 
 	# a packed repeated field: back-to-back varints filling its payload
