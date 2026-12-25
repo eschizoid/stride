@@ -360,6 +360,35 @@ list and down to the column's foot, and the weeks and tonnage cards take the rig
 for that keeps the session card at the right column's head. With no strength session on record the tab is one line, in
 one card, saying what fills it, and none of the charts above.
 
+## The lift demo
+
+A lift's movement on a 3D body, drawn by the window itself (issue #1204), from the demo library in `assets/demo`
+(docs/packaging.md). The modules are ready for the lifts tab and not yet wired into it:
+
+- `DemoData` reads a body, a clip and a piece of equipment from their bytes. Every way a file can be missing, short or
+  wrong is a stated reason (`DemoData.say`), never a crash. A joint's pivot and whether it carries its points in its own
+  axes are read from the body's weights, so no body's numbers are written into the code. A clip part the reader does not
+  draw (moving machine parts, ramps between forms) is named in the clip's `left_out`, never dropped in silence.
+- `DemoPose` blends the pose at a place on the path (the arms and hands turn around their joints, so a limb keeps its
+  thickness), moves the skin on the processor (dual quaternions for the arms, matrices for the rest), and folds the
+  light, the muscle colour and a mistake's mark into one tint per skin point. The muscle colour is the catalogue's share
+  and enters no number (ADR 0026).
+- `DemoView` frames the clip's view in the stage the page passes, turns and zooms it with the pointer, eases to a
+  mistake's own view, and walks the clip's frames at the speed asked.
+- `DemoDraw` loads a demo on a task and draws it in the stage, clipped to it. A pose is worked out in two stages, the
+  skin on one frame and the light and vertices on the next, at most thirty poses a second, so no frame carries a whole
+  pose. Every colour it draws, the figure's tint and light included, is the caller's, in `DemoDraw.Look`.
+- `DemoLod` makes a lighter body for a slower machine: skin points gathered in cubes, a cube's drawn vertices kept apart
+  by their place in the picture, so the geometry never opens at an edge and no triangle samples across the picture's
+  islands.
+- `DemoCatalog` reads the catalogue, so any of its exercises opens by id or name, logged or not; `DemoNames` is stride's
+  own table from a logged lift's name to the exercise surely the same, with spelling folded, and a lift with no row
+  shows no demo.
+
+The page passes a `DemoView.Ask` each frame: the stage's rectangle, the mistake shown and its form (wrong or right), the
+muscles coloured (all, one, or none), whether it plays, and the speed. `GateDemo` holds the modules to a nine-point body
+built in code, byte by byte, with every refusal tried.
+
 ## The career view
 
 The `career` pill (view 8, captured as `career.png`) tells the whole story, one month at a time since the first session,

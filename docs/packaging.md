@@ -34,6 +34,12 @@ carries:
 - the coaching plugin of the same release under `plugin/` (the bundle's `Contents/Resources/plugin`): the three plugin
   manifests and every file of `skills/stride/`, the coach's instructions, so the coach in the panel reads the skill that
   matches the window and the command;
+- the lift demo library under `demo/` (the bundle's `Contents/Resources/demo`): every exercise of TalktoFit 3D Exercises
+  on both of its bodies, with every body, piece of equipment and skin picture, as the project lays them out under
+  `data/`, and its two MIT notices, the project's and gym3d's, as `LICENSE.txt` and `LICENSE-gym3d.txt`. It is
+  `assets/demo` as committed, pinned file by file to one upstream commit by `tools/demo-library.sha256`, which
+  `tools/demo-library.sh` fetches and checks; package-viz checks the folder before it stages it and checks every archive
+  for every file the manifest names. Nothing is downloaded while the app runs;
 - a launcher that puts the package's command and its helper first on the window's PATH, so the window's
   `Command("stride")` and `Command("stride-term")` grants run its own release's, seeds `~/.stride/img`, and replaces
   `~/.stride/plugin` with the package's plugin at every launch, removing any file an older release left, for the window
