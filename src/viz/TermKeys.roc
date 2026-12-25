@@ -198,7 +198,9 @@ TermKeys :: [].{
 	# layout types there comes from the helper, which asks the system and
 	# sends the answer in each grid's header (`told`, term/src/protocol.zig):
 	# macOS and Windows answer, Linux does not. A key the system names no
-	# ASCII character for is its US key, so a Cyrillic layout keeps Ctrl+C.
+	# ASCII character for is its US key, so a Cyrillic layout keeps Ctrl+C,
+	# but a key it marks `layout_none` (its US letter is on another key)
+	# names no character a chord takes.
 	#
 	# Where the system tells nothing at all (every byte 0), the window learns
 	# letters from the athlete's typing (`learned`, learn), and a key whose
@@ -215,6 +217,11 @@ TermKeys :: [].{
 
 	no_learning : Learned
 	no_learning = { keys: [], seen: [] }
+
+	# the byte for a key that names no character a chord takes (protocol.zig's
+	# layout_none)
+	layout_none : U8
+	layout_none = 127
 
 	# the keys the tables name, in their order (protocol.zig's layout_keys)
 	layout_keys : List(U8)
@@ -242,7 +249,7 @@ TermKeys :: [].{
 			Ok(i) => {
 				learned = keys.learned.keys
 				if List.any(keys.told, |b| b != 0) {
-					if (nth(keys.told, i) != 0) upper(nth(keys.told, i)) else code
+					if (nth(keys.told, i) == U8.to_u64(layout_none)) 0 else if (nth(keys.told, i) != 0) upper(nth(keys.told, i)) else code
 				} else if nth(learned, i) != 0 {
 					upper(nth(learned, i))
 				} else if is_letter(code) and List.contains(learned, U64.to_u8_wrap(code + 32)) {
@@ -1137,4 +1144,13 @@ expect {
 	dvorak = Str.to_utf8("axje.uidchtnmbrl'poygk,qf;0123456789`[]/=\\s-wvz")
 	at = |k| TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_key_down(KeyLeftShift).with_events([KeyPressed(k), KeyReleased(k)]), TermGrid.modes_of(0), { ..TermKeys.us_keys, told: dvorak }, Bool.False, Bool.False, 0, Nothing)
 	(at(KeyPeriod)).paste and !((at(KeyV)).paste)
+}
+
+# a key the system marks as naming no character, whose US letter another
+# key types, sends no chord: on a layout that types i on the key in ''s
+# place and ı on the key in I's place, Ctrl with the latter sends nothing
+expect {
+	told = List.map_with_index(TermKeys.layout_keys, |c, i| if (i == 8) TermKeys.layout_none else if (c == '\'') 'i' else if (c >= 'A' and c <= 'Z') c + 32 else c)
+	at = |k| (TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_events([KeyPressed(k), KeyReleased(k)]), TermGrid.modes_of(0), { ..TermKeys.us_keys, told }, Bool.False, Bool.False, 0, Nothing)).bytes
+	at(KeyI) == [] and at(KeyApostrophe) == [9] and TermKeys.char_of('I', { ..TermKeys.us_keys, told }) == 0
 }

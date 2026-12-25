@@ -1103,31 +1103,32 @@ the character the key types on a US layout, shifted as Shift shifts it (`ESC !` 
 that prefix. A Control chord takes its code from the character the athlete's keyboard layout types on the key, as a
 terminal does, so Ctrl with the key that types z sends 26 on QWERTZ as on QWERTY. roc-ray names a key only by its
 position, so the helper asks the system for the active layout a few times a second and sends what it types on each key
-in every grid's header (`term/src/protocol.zig`): macOS through its input sources, reading a letter key by the letter
-its Control layer names, as Terminal.app does, and Windows through the layout of the foreground window's thread, reading
-a letter key by its virtual key. A layout whose letters are outside ASCII, as Cyrillic, Greek and Hebrew ones are, keeps
-the Latin letters there, so Ctrl+C still interrupts, and any other key the system names no ASCII character for takes its
-US character. Linux answers nothing, since the layout lives in the display server; there the window learns a key's
-letter from the athlete's typing once it has seen the key type the same letter twice, each time the only press and the
-only text in its frame, and until then the key takes its US letter. Command chords on macOS and Super chords elsewhere
-stay the window's, and so do Control with the window's keys (by position) unless Right Alt is held with it, but for
-paste: Cmd+V on macOS and Ctrl+Shift+V elsewhere, on the key that types v under the layout, read the clipboard (the
-window's `ClipboardRead` grant) and send it as xterm pastes, with ESC and the control characters a terminal acts on
-replaced by spaces, framed by `ESC [200~` and `ESC [201~` while the program has asked for bracketed paste, and with each
-newline sent as Enter otherwise. The helper reports both modes, bracketed paste and cursor keys, in its grid's header.
-roc-ray reports a key's press and release but never its repeat, so the window repeats a held key itself at GNOME's
-default keyboard settings: the first repeat 500 ms after the press, then one every 30 ms. Keys typed while the terminal
-starts wait for it, and what was typed goes to the helper one request at a time, at most 16 KiB and never splitting a
-bracket or a key's sequence, so the shell receives it in order. A request the helper does not take drops what was queued
-behind it, but a paste whose opening bracket went out is still closed, so the program does not read later keys as
-pasted; the header's chip says `a paste was cut short` or `typing was lost` and why until input lands again, and
-`nothing pasted` and why when the clipboard holds no text. Past its two directories a launcher may name two test seams,
-and no packaged launcher passes either: `--paste-file=<path>`, a file under the launch directory whose text, read at
-launch, paste sends in place of the clipboard, so a test pastes without touching the system's clipboard; and
-`--pointer=<script>`, which puts the pointer over a cell of the coach's grid on the host cycles it names, with the left
-button held or the wheel turned there (`UpdateCoach.pointer_script_of`), so a test clicks and scrolls without a mouse.
-roc-ray passes on only the text an input method commits: composed input arrives, but what is being composed is not shown
-while it is typed.
+in every grid's header (`term/src/protocol.zig`): macOS through its input sources, reading a letter key that types no
+ASCII letter as its US letter when its Control layer names a letter and no other key types that one, and Windows through
+the layout of the foreground window's thread, reading a letter key by its virtual key. A layout whose letters are
+outside ASCII, as Cyrillic, Greek and Hebrew ones are, keeps the Latin letters there, so Ctrl+C still interrupts, and
+any other key the system names no ASCII character for takes its US character. Linux answers nothing, since the layout
+lives in the display server; there the window learns a key's letter from the athlete's typing once it has seen the key
+type the same letter twice, each time the only press and the only text in its frame, and until then the key takes its US
+letter. Command chords on macOS and Super chords elsewhere stay the window's, and so do Control with the window's keys
+(by position) unless Right Alt is held with it, but for paste: Cmd+V on macOS and Ctrl+Shift+V elsewhere, on the key
+that types v under the layout (so on macOS's Dvorak - QWERTY Command layout Cmd+V is the key that types v, not the one
+that is V while Command is held), read the clipboard (the window's `ClipboardRead` grant) and send it as xterm pastes,
+with ESC and the control characters a terminal acts on replaced by spaces, framed by `ESC [200~` and `ESC [201~` while
+the program has asked for bracketed paste, and with each newline sent as Enter otherwise. The helper reports both modes,
+bracketed paste and cursor keys, in its grid's header. roc-ray reports a key's press and release but never its repeat,
+so the window repeats a held key itself at GNOME's default keyboard settings: the first repeat 500 ms after the press,
+then one every 30 ms. Keys typed while the terminal starts wait for it, and what was typed goes to the helper one
+request at a time, at most 16 KiB and never splitting a bracket or a key's sequence, so the shell receives it in order.
+A request the helper does not take drops what was queued behind it, but a paste whose opening bracket went out is still
+closed, so the program does not read later keys as pasted; the header's chip says `a paste was cut short` or
+`typing was lost` and why until input lands again, and `nothing pasted` and why when the clipboard holds no text. Past
+its two directories a launcher may name two test seams, and no packaged launcher passes either: `--paste-file=<path>`, a
+file under the launch directory whose text, read at launch, paste sends in place of the clipboard, so a test pastes
+without touching the system's clipboard; and `--pointer=<script>`, which puts the pointer over a cell of the coach's
+grid on the host cycles it names, with the left button held or the wheel turned there (`UpdateCoach.pointer_script_of`),
+so a test clicks and scrolls without a mouse. roc-ray passes on only the text an input method commits: composed input
+arrives, but what is being composed is not shown while it is typed.
 
 The helper keeps the terminal's history, at least `scrollback_lines` rows above the screen (`term/src/protocol.zig`),
 and the panel scrolls back through it. The mouse wheel over the grid, whichever side has the keyboard, moves it three

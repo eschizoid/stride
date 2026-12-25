@@ -17,6 +17,7 @@
 //! preference is missing, the process's own copy is the answer.
 const std = @import("std");
 const sys = @import("sys.zig");
+const protocol = @import("protocol.zig");
 const layout = @import("layout.zig");
 
 /// The macOS virtual key code (`kVK_ANSI_*`, Events.h) of each key in
@@ -125,17 +126,41 @@ fn calls() ?Api {
 
 /// The characters the input source types on each key, unshifted; false
 /// when it carries no Unicode layout (an input method in place of a
-/// keyboard layout). A key whose Control layer the layout gives a letter's
-/// control code (1 to 26) is that letter, as Terminal.app sends it: layouts
-/// whose letters are outside ASCII keep the Latin letters there, even where
-/// the key types an ASCII mark without a modifier (Hebrew's q key types /).
+/// keyboard layout). A key that types an ASCII letter is that letter. A
+/// letter key that types anything else, while the layout gives it a
+/// letter's control code (1 to 26) under Control, is its US letter, as
+/// Terminal.app sends a chord there, so layouts whose letters are outside
+/// ASCII keep the Latin letters on their letter keys, even one that types
+/// an ASCII mark without a modifier (Hebrew's q key types /). It is the US
+/// letter, not the code's own: a Control layer may name another key's
+/// letter (Hebrew-PC's trades a and s), and Ctrl+S would stop the
+/// terminal's output. Where another key of the layout types that US letter,
+/// the key keeps its own character, or names none (`protocol.layout_none`),
+/// so no letter is on two keys.
 fn translateSource(a: Api, source: CFTypeRef, out: *layout.Chars) bool {
     const data = a.property(source, a.layout_data) orelse return false;
     const table = a.bytes(data) orelse return false;
     const kind = a.kbd_type();
+    var plain: [layout.keys.len]u32 = undefined;
+    var typed_letter: [26]bool = @splat(false);
     for (key_codes, 0..) |code, i| {
+        plain[i] = typed(a, table, code, 0, kind);
+        if (plain[i] >= 'a' and plain[i] <= 'z') typed_letter[plain[i] - 'a'] = true;
+    }
+    for (key_codes, 0..) |code, i| {
+        const p = plain[i];
         const control = typed(a, table, code, control_mods, kind);
-        out[i] = if (control >= 1 and control <= 26) @intCast('a' + control - 1) else layout.ascii(typed(a, table, code, 0, kind));
+        const us = std.ascii.toLower(layout.keys[i]);
+        out[i] = if (p >= 'a' and p <= 'z')
+            @intCast(p)
+        else if (i < 26 and control >= 1 and control <= 26 and !typed_letter[us - 'a'])
+            us
+        else if (layout.ascii(p) != 0)
+            layout.ascii(p)
+        else if (i < 26 and typed_letter[us - 'a'])
+            protocol.layout_none
+        else
+            0;
     }
     return true;
 }
@@ -235,6 +260,8 @@ test "a named macOS layout's characters, key by key in the US order, a character
     try expectLayout("com.apple.keylayout.Russian", "abcdefghijklmnopqrstuvwxyz0123456789]-=......./");
     try expectLayout("com.apple.keylayout.Hebrew", "abcdefghijklmnopqrstuvwxyz0123456789;-=][..,...");
     try expectLayout("com.apple.keylayout.Greek", "abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\.',./");
+    // Hebrew-PC's Control layer trades a and s; the keys keep their US letters
+    try expectLayout("com.apple.keylayout.Hebrew-PC", "abcdefghijklmnopqrstuvwxyz0123456789\\-=][\\.,...");
 }
 
 test "an input source that is not installed gives no answer" {
@@ -248,4 +275,39 @@ test "the active layout has an answer, the same on a second read" {
     var again: layout.Chars = undefined;
     try std.testing.expect(current(&again));
     try std.testing.expectEqualSlices(u8, &got, &again);
+}
+
+// Every layout the system lists, Latin or not: a key that types an ASCII
+// letter is that letter, and a letter the reader gives a key that types
+// none (its US letter) is on no other key, so no chord moves to a key the
+// layout gives another letter.
+test "every keyboard layout installed keeps the ASCII letters it types, and gains none a key already types" {
+    const a = calls() orelse return error.NoCalls;
+    const carbon = sys.dlopen("/System/Library/Frameworks/Carbon.framework/Carbon", sys.RTLD_NOW) orelse return error.NoCarbon;
+    const kind_key = constant(carbon, "kTISPropertyInputSourceType") orelse return error.NoSymbol;
+    const kind_layout = constant(carbon, "kTISTypeKeyboardLayout") orelse return error.NoSymbol;
+    const keys = [_]CFTypeRef{kind_key};
+    const values = [_]CFTypeRef{kind_layout};
+    const filter = a.dictionary(null, &keys, &values, 1, a.key_callbacks, a.value_callbacks) orelse return error.NoFilter;
+    defer a.release(filter);
+    const found = a.list(filter, 1) orelse return error.NoList;
+    defer a.release(found);
+    const n = a.count(found);
+    try std.testing.expect(n > 0);
+    var i: CFIndex = 0;
+    while (i < n) : (i += 1) {
+        const source = a.at(found, i);
+        var got: layout.Chars = undefined;
+        if (!translateSource(a, source, &got)) continue;
+        const data = a.property(source, a.layout_data) orelse continue;
+        const table = a.bytes(data) orelse continue;
+        var plain: [layout.keys.len]u32 = undefined;
+        for (key_codes, 0..) |code, k| plain[k] = typed(a, table, code, 0, a.kbd_type());
+        for (got, 0..) |c, k| {
+            if (plain[k] >= 'a' and plain[k] <= 'z') try std.testing.expectEqual(@as(u8, @intCast(plain[k])), c);
+            if (c >= 'a' and c <= 'z' and plain[k] != c) {
+                for (got, 0..) |other, j| try std.testing.expect(j == k or other != c);
+            }
+        }
+    }
 }

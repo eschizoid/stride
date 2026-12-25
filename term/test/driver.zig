@@ -1137,11 +1137,11 @@ test "the grid's header carries the athlete's keyboard layout where the system n
     const g = try Helper.waitForTextOn(c, "typed", first_text_ms);
     defer g.deinit();
     const keys = g.payload[protocol.layout_at..protocol.header_len];
-    // Each key is printable ASCII or 0, and no letter is on two keys.
+    // Each key is printable ASCII, 0 or none, and no letter is on two keys.
     var seen: [26]bool = @splat(false);
     var named: usize = 0;
     for (keys, 0..) |k, i| {
-        try std.testing.expect(k == 0 or (k > ' ' and k < 0x7f));
+        try std.testing.expect(k == 0 or k == protocol.layout_none or (k > ' ' and k < 0x7f));
         if (k != 0) named += 1;
         if (i < 26 and k >= 'a' and k <= 'z') {
             try std.testing.expect(!seen[k - 'a']);

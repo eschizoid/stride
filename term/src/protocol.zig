@@ -207,15 +207,16 @@ pub const Exit = enum(u8) {
 /// first row is 0.
 ///
 /// The layout bytes say what the athlete's active keyboard layout types on
-/// each key without a modifier, except that a key the system says a Control
-/// chord names a letter on is that letter (a layout whose letters are
-/// outside ASCII keeps the Latin ones there): the character when it is
-/// printable ASCII, and 0 when it is another character or the system names
-/// none, which the window reads as the key's US character. The window
-/// encodes a Control chord from them, so Ctrl with the key that types z
-/// sends the code for z on any layout. The helper reads the layout again a
-/// few times a second, and a change counts as a change to the terminal, so
-/// the window's next want brings it.
+/// each key without a modifier, except that a letter key the system says a
+/// Control chord names a letter on is its US letter (a layout whose letters
+/// are outside ASCII keeps the Latin ones there): the character when it is
+/// printable ASCII, `layout_none` for a key that types no character a chord
+/// names while its US letter is on another key, and 0 when it types another
+/// character or the system names none, which the window reads as the key's
+/// US character. The window encodes a Control chord from them, so Ctrl with
+/// the key that types z sends the code for z on any layout. The helper
+/// reads the layout again a few times a second, and a change counts as a
+/// change to the terminal, so the window's next want brings it.
 ///
 /// Then `cols * rows` cells of `cell_len` bytes, row by row:
 ///
@@ -232,6 +233,9 @@ pub const layout_at = 28;
 /// digits, then the eleven punctuation keys. A key is its position on the
 /// keyboard, which is how the window knows a key.
 pub const layout_keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789`-=[]\\;',./";
+/// A layout byte for a key that types no character a Control chord names
+/// (DEL, which no key of `layout_keys` types).
+pub const layout_none: u8 = 0x7f;
 /// The header's length, the layout's bytes last in it; a number the
 /// scripts that read a grid (tools/viz-term.sh, tools/viz-emoji-windows.ps1)
 /// take from this line.
