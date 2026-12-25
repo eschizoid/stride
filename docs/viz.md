@@ -538,25 +538,28 @@ detail at once. A tile not yet drawn shows its nearest drawn coarser tile, scale
 never shows an empty patch where a coarser tile is held. The tiles that land repaint the picture once no tile on screen
 is still on its way, and every quarter second while some still are (`UpdateMap.sharpen_due`), so the view sharpens until
 every tile on screen is its own. At most four tiles are read at once. Decoding (`Pbf`, `Mvt`, `Bands`) and the tile
-maths and cache policy (`Tiles`) are pure modules with expects. A task waits for the cache and the network off the frame
-loop, and tasks run on the frame thread, so a tile is decoded in steps (`Mvt.step`: a layer opened, or one feature
-read): its task decodes for a few milliseconds of the wall clock (`decode_slice_ms` in `src/viz/main.roc`), then parks
-for a frame, so each tile on its way takes one slice a frame and no frame waits for a whole tile, however slowly the
-build decodes. Painting the picture again is the one cost of a tile that still lands in a single frame. Every fetched
-tile is kept raw in the `map_tiles` table, keyed by zoom, column and row alone, with the planet build it came from, when
-it was fetched and when it was last used. OpenFreeMap rebuilds the planet about weekly, and its TileJSON
-(`https://tiles.openfreemap.org/planet`) names the current build's tile URL; the window reads it once a tile needs the
-network, never before. A 200 answer carries a tile and a 204 an empty one; a 200 with no body is a failed fetch, tried
-again, never cached. A cached tile is drawn as it is until it is ninety days old, and is then fetched again by the build
-of the day, the old copy drawn meanwhile and kept when the network does not answer. So panning back over ground already
-seen needs no network, and works offline; the window holds the last 64 tiles it was asked for decoded, and one dropped
-from those is read and decoded again from the cache. The table is held to 64 MB: after each store the most recently used
-tiles are kept while their bytes fit, and every older one is deleted. A read marks a tile used, writing that mark at
-most once an hour. A table without the last-use column gains it, its tiles kept. A tile that cannot be stored, or a trim
-that fails, is still drawn, and the map names the failure in the colour of a failed read until a later store succeeds.
-The window creates the table, is its only reader and writer, and fetches nothing but these tiles and that document, from
-the one origin it declares. While no tile of the view can be drawn, the map says the street map is on its way while its
-tiles are fetched, and that there is none here yet once nothing more is coming.
+maths and cache policy (`Tiles`) are pure modules with expects. A task reads a tile's bytes from the cache or the
+network off the frame loop and does not decode them, since tasks run on the frame thread. The frames decode the tiles
+that have come, one at a time, the coarse tiles over the view first and then the view's own nearest the pointer, or the
+map's middle (`UpdateMap.decode_order`), each frame taking a share of a few milliseconds of the wall clock
+(`decode_budget_ms` in `src/viz/main.roc`) in steps (`Mvt.step`: a layer opened, up to 256 of its fields read, or one
+feature read), so no frame waits for a whole tile however slowly the build decodes, and a step is the most a frame runs
+past its share. Bytes whose layers cannot be found are not stored and are not a copy; a tile whose drawn layers do not
+decode lands as one the network had none of. Painting the picture again is the one cost of a tile that still lands in a
+single frame. Every fetched tile is kept raw in the `map_tiles` table, keyed by zoom, column and row alone, with the
+planet build it came from, when it was fetched and when it was last used. OpenFreeMap rebuilds the planet about weekly,
+and its TileJSON (`https://tiles.openfreemap.org/planet`) names the current build's tile URL; the window reads it once a
+tile needs the network, never before. A 200 answer carries a tile and a 204 an empty one; a 200 with no body is a failed
+fetch, tried again, never cached. A cached tile is drawn as it is until it is ninety days old, and is then fetched again
+by the build of the day, the old copy drawn meanwhile and kept when the network does not answer. So panning back over
+ground already seen needs no network, and works offline; the window holds the last 64 tiles it was asked for decoded,
+and one dropped from those is read and decoded again from the cache. The table is held to 64 MB: after each store the
+most recently used tiles are kept while their bytes fit, and every older one is deleted. A read marks a tile used,
+writing that mark at most once an hour. A table without the last-use column gains it, its tiles kept. A tile that cannot
+be stored, or a trim that fails, is still drawn, and the map names the failure in the colour of a failed read until a
+later store succeeds. The window creates the table, is its only reader and writer, and fetches nothing but these tiles
+and that document, from the one origin it declares. While no tile of the view can be drawn, the map says the street map
+is on its way while its tiles are fetched, and that there is none here yet once nothing more is coming.
 
 The street map names its places and streets from the tiles' `place` and `transportation_name` layers, read from the same
 cached bytes, so names need no fetch of their own. Cities, towns, villages, suburbs and neighbourhoods are named at the
@@ -608,11 +611,14 @@ for every `+` and `-`, the picture slides and scales with the camera as it does 
 the camera lands. Between any others, as from one place to the next across a country or an ocean, a slide would cross
 ground no tile has reached yet, so the picture fades into the map's ground over the first half and the new view's
 picture, painted once at the half, rises out of it over the second. A glide asks for the tiles of the view it goes to as
-it starts. Any press during a glide, a key, a click or the wheel, lands it at once and then acts; a directive from the
-bus, a capture and a window run with `STRIDE_VIZ_STILL` land at once, so every capture reads a view at rest. The window
-keeps the map as an offscreen picture, repainted only when the camera, the window or the data changes; mid-drag the
-picture slides with the cursor and the release repaints it, and mid-swipe it is laid back scaled to the zoom, repainted
-each time the zoom is a click from it and once the wheel has rested, which is when the tiles of the zoom it rests at are
+it starts. A `+` or `-` during a slide takes it on from the camera on screen to a notch past where it was going, the
+picture painted again whenever the camera is a notch from it; any other press during a glide, a key, a click or the
+wheel, and `+` or `-` during a fade, lands it at once and then acts, and the picture is painted in that frame whenever
+it no longer covers the camera on screen (`UpdateMap.jump_paints`), the button held or not; a directive from the bus, a
+capture and a window run with `STRIDE_VIZ_STILL` land at once, so every capture reads a view at rest. The window keeps
+the map as an offscreen picture, repainted only when the camera, the window or the data changes; mid-drag the picture
+slides with the cursor and the release repaints it, and mid-swipe it is laid back scaled to the zoom, repainted each
+time the zoom is a click from it and once the wheel has rested, which is when the tiles of the zoom it rests at are
 asked for. The picture is held in the framebuffer's own pixels, so on a HiDPI display its lines and names are as sharp
 as the text drawn straight to the screen. The picture and heat's counting texture each hold the whole window, so they
 are painted and laid back at the whole window's size whatever share the views hold; `just viz-pane`

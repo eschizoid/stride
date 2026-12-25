@@ -426,14 +426,17 @@ map_task! = |acc, gen|
 		Err(Unreachable) => MapLoaded({ map: { ..Db.no_map, err: "cannot open ${acc.dir}/db.sqlite" }, gen })
 	}
 
-# One street-map tile, as a task: from the cache when the copy there is
-# younger than Tiles.max_age_secs, else from OpenFreeMap by the template the
-# source named, stored, and decoded; a stale copy stands in when the network
-# does not answer, and is drawn as it is when no template is known yet, the
-# answer saying so. Its reads and its fetch are parked off the frame loop,
-# and its decode runs in slices (decode!), so no frame waits for a whole
-# tile. The database is closed before the fetch, so a slow network
-# never holds one of the window's connections.
+# One street-map tile's bytes, as a task: from the cache when the copy
+# there is younger than Tiles.max_age_secs, else from OpenFreeMap by the
+# template the source named, and stored; a stale copy stands in when the
+# network does not answer, and is given as it is when no template is known
+# yet, the answer saying so. Its reads and its fetch are parked off the
+# frame loop. The task does not decode the tile: tasks run on the frame
+# thread, so a decode there would hold the frame it ran in, and the frames
+# decode it instead, a share of each (decode_frame!). Bytes whose layers
+# cannot be found (Mvt.start) are not a copy. The database is closed
+# before the fetch, so a slow network never holds one of the window's
+# connections.
 tile_task! : Load.Access, Tiles.Key, Str => Msg
 tile_task! = |acc, k, template| {
 	cached = match Load.open_db!(acc) {
@@ -445,61 +448,50 @@ tile_task! = |acc, k, template| {
 		Err(_) => Err(Absent)
 	}
 	copy = match cached {
-		Ok(c) =>
-			match decode!(c.data) {
-				Ok(t) => Ok({ tile: t, fresh: Tiles.fresh(c.age) })
-				Err(_) => Err(Unreadable)
-			}
+		Ok(c) => if (Mvt.start(c.data).is_ok()) Ok({ bytes: c.data, fresh: Tiles.fresh(c.age) }) else Err(Unreadable)
 		Err(_) => Err(Absent)
 	}
-	untouched = |a| TileAnswer({ ans: a, cache: Untouched })
+	untouched = |g| TileAnswer({ got: g, cache: Untouched })
 	match copy {
-		Ok(cp) if cp.fresh => untouched(Read({ key: k, tile: cp.tile, fresh: Bool.True, tried: Bool.False }))
+		Ok(cp) if cp.fresh => untouched(Bytes({ key: k, bytes: cp.bytes, fresh: Bool.True, tried: Bool.False }))
 		_ =>
 			if template == "" {
 				match copy {
-					Ok(cp) => untouched(Read({ key: k, tile: cp.tile, fresh: Bool.False, tried: Bool.False }))
-					Err(_) => untouched(Absent({ key: k, tried: Bool.False }))
+					Ok(cp) => untouched(Bytes({ key: k, bytes: cp.bytes, fresh: Bool.False, tried: Bool.False }))
+					Err(_) => untouched(Missing({ key: k, tried: Bool.False }))
 				}
 			} else {
 				match fetch_tile!(acc, template, k) {
-					Ok(f) => TileAnswer({ ans: Read({ key: k, tile: f.tile, fresh: Bool.True, tried: Bool.True }), cache: f.cache })
+					Ok(f) => TileAnswer({ got: Bytes({ key: k, bytes: f.bytes, fresh: Bool.True, tried: Bool.True }), cache: f.cache })
 					Err(_) =>
 						match copy {
-							Ok(cp) => untouched(Read({ key: k, tile: cp.tile, fresh: Bool.False, tried: Bool.True }))
-							Err(_) => untouched(Absent({ key: k, tried: Bool.True }))
+							Ok(cp) => untouched(Bytes({ key: k, bytes: cp.bytes, fresh: Bool.False, tried: Bool.True }))
+							Err(_) => untouched(Missing({ key: k, tried: Bool.True }))
 						}
 				}
 			}
 	}
 }
 
-# A tile decoded inside its task a step at a time (Mvt.step), the task
-# parking for decode_rest_ms whenever a slice has run decode_slice_ms of
-# the wall clock. Tasks run on the frame thread, so a tile decoded whole
-# would hold the frame until it was done, for as long as the build takes
-# to read the densest tile; in slices the frames go on between them
-# however slow the build reads.
-decode! : List(U8) => Try(Mvt.Tile, [Malformed])
-decode! = |bytes|
-	match Mvt.start(bytes) {
-		Err(e) => Err(e)
-		Ok(d0) => {
-			var $d = d0
-			var $from = wall_ms!()
-			while !(Mvt.finished($d)) {
-				$d = Mvt.step($d)
-				if wall_ms!() >= $from + decode_slice_ms {
-					Task.sleep!(decode_rest_ms)
-					$from = wall_ms!()
-				}
-			}
-			Mvt.tile($d)
-		}
+# The frame's share of the window's one tile decode (UpdateMap.decode_once):
+# steps while there is a tile to read, until decode_budget_ms of the wall
+# clock have gone, each tile that is read landing in the frame it is done
+# in. However slowly the build decodes, a frame spends no more than that
+# share and one step decoding.
+decode_frame! : Ui.Model, U64 => Ui.Model
+decode_frame! = |model, tick| {
+	from = wall_ms!()
+	var $m = model
+	var $go = UpdateMap.decoding(model)
+	while $go {
+		$m = UpdateMap.decode_once($m, tick)
+		$go = UpdateMap.decoding($m) and wall_ms!() < from + decode_budget_ms
 	}
+	$m
+}
 
 # the wall clock in milliseconds, 0 when the host cannot read it, which
-# ends no slice early
+# ends no share early
 wall_ms! : () => U64
 wall_ms! = ||
 	match Time.now!() {
@@ -507,45 +499,35 @@ wall_ms! = ||
 		Err(_) => 0
 	}
 
-# the longest a tile task decodes before it parks: with Tiles.max_running
-# tasks each taking a slice, a frame spends at most their sum decoding
-decode_slice_ms : U64
-decode_slice_ms = 3
+# the share of a frame the tile decode takes, in milliseconds
+decode_budget_ms : U64
+decode_budget_ms = 4
 
-# How long a tile task parks between its slices: a frame at the full rate.
-# The host resumes every task whose wait is over before it lets the frame
-# go on, so a shorter wait would resume the same task again and again
-# within one frame; parked for a frame, each running tile task takes one
-# slice a frame.
-decode_rest_ms : U64
-decode_rest_ms = 1000 // (I32.to_u64_try(Frame.full_fps) ?? 60)
-
-# A tile from the network, its answer read by Tiles.body_of. What decodes
-# is stored before it is drawn, and how the store went comes back beside
-# it: a tile the cache could not take is still drawn, and the map names
-# the failure. Anything that does not decode is not stored.
-fetch_tile! : Load.Access, Str, Tiles.Key => Try({ tile : Mvt.Tile, cache : UpdateMap.CacheWrite }, [NotFetched])
+# A tile from the network, its answer read by Tiles.body_of. Bytes whose
+# layers can be found are stored before they are decoded, and how the
+# store went comes back beside them: a tile the cache could not take is
+# still drawn, and the map names the failure. Anything else is not stored.
+fetch_tile! : Load.Access, Str, Tiles.Key => Try({ bytes : List(U8), cache : UpdateMap.CacheWrite }, [NotFetched])
 fetch_tile! = |acc, template, k|
 	match Client.get!(|req| acc.io.http().send!(req), Tiles.url(template, k)) {
 		Ok(resp) =>
 			match Tiles.body_of(Response.status(resp), Response.body(resp)) {
 				Ok(body) =>
-					match decode!(body) {
-						Ok(t) => {
-							cache = match Load.open_db!(acc) {
-								Ok(db) => {
-									stored = Db.store_tile!(db, k, Tiles.build_of(template), body)
-									_ = db.close!()
-									match stored {
-										Ok(_) => Stored
-										Err(e) => Failed(e)
-									}
+					if Mvt.start(body).is_ok() {
+						cache = match Load.open_db!(acc) {
+							Ok(db) => {
+								stored = Db.store_tile!(db, k, Tiles.build_of(template), body)
+								_ = db.close!()
+								match stored {
+									Ok(_) => Stored
+									Err(e) => Failed(e)
 								}
-								Err(_) => Failed("could not keep a street-map tile: cannot open ${acc.dir}/db.sqlite")
 							}
-							Ok({ tile: t, cache })
+							Err(_) => Failed("could not keep a street-map tile: cannot open ${acc.dir}/db.sqlite")
 						}
-						Err(_) => Err(NotFetched)
+						Ok({ bytes: body, cache })
+					} else {
+						Err(NotFetched)
 					}
 				Err(_) => Err(NotFetched)
 			}
@@ -886,7 +868,7 @@ Msg : [
 	# the picker row of a session the map opened that the picker did not
 	# hold, or NoTrace when its stream holds nothing the trace can plot
 	MapOpened({ id : I64, row : Try(UpdateTrace.TraceId, [NoTrace]) }),
-	TileAnswer({ ans : Tiles.Answer, cache : UpdateMap.CacheWrite }),
+	TileAnswer({ got : UpdateMap.Fetched, cache : UpdateMap.CacheWrite }),
 	SourceRead(Try(Str, [NoTemplate])),
 	TraceSwitchFailed(U64),
 	# `ids` is the picker as the database holds it at poll time, read only when
@@ -1095,7 +1077,7 @@ update! = |model0, program_input, io| {
 				# a sync's answer leaves the state its end names, and the last sync
 				# on record it read, unless the database could not say
 				SyncDone(sd) => { ..acc, sync: Sync.finish(sd.outcome, tick), last_sync: (if (sd.last >= 0) sd.last else acc.last_sync) }
-				TileAnswer(ta) => UpdateMap.tile_landed(acc, ta.ans, ta.cache, tick)
+				TileAnswer(ta) => UpdateMap.tile_fetched(acc, ta.got, ta.cache, tick)
 				# the template a tile fetch needs, or the tick the TileJSON could
 				# not be read at, after which it is asked for again
 				SourceRead(Ok(t)) => { ..acc, map: { ..acc.map, source: Known(t), plan_due: Bool.True } }
@@ -1112,11 +1094,12 @@ update! = |model0, program_input, io| {
 				SettingWritten(sw) => { ..acc, settings: { ..acc.settings, ui: { ..acc.settings.ui, outcomes: UpdateSettings.landed(acc.settings.ui.outcomes, sw.key, sw.tried, sw.was, sw.answer, tick) } } }
 			},
 	)
-	# a glide of the map lands at once on any press, a directive or a
-	# capture waiting (UpdateMap.lands), before anything reads the camera
-	model = UpdateMap.lands(
+	# a glide of the map lands at once on a press, a directive or a capture
+	# waiting (UpdateMap.lands), before anything reads the camera; then the
+	# frame takes its share of the tile decode (decode_frame!)
+	landing = UpdateMap.lands(
 		folded,
-		UpdateMap.pressed(program_input.devices),
+		UpdateMap.presses(program_input.devices, ctrl_down),
 		Captures.capture_is_pending(folded.pending_capture) or List.any(
 			program_input.messages,
 			|msg| match msg {
@@ -1125,6 +1108,7 @@ update! = |model0, program_input, io| {
 			},
 		),
 	)
+	model = decode_frame!(landing.model, tick)
 	# the coach's word arrives beside the human's input and steers only what
 	# it names: view, range, a day for the crosshair, a session for the trace
 	directive0 = List.fold(
@@ -1235,7 +1219,7 @@ update! = |model0, program_input, io| {
 				Keep => model.scale_at
 				_ => U64.max(tick, 1)
 			}
-		{ panel_on, raw, on_div, dragging, pane2, lay, full, shift, win, layout, d, pointer, seen, m0, save_now, pane_save2 } = UpdateCoach.pane_step({ model, d0, dk, ctrl, ui_percent, pixels, tick, directive })
+		{ panel_on, raw, on_div, dragging, pane2, lay, full, shift, win, layout, d, pointer, seen, m0, clicks, save_now, pane_save2 } = UpdateCoach.pane_step({ model, d0, dk, ctrl, ui_percent, pixels, tick, directive })
 		_ = if save_now {
 			accp = { io, dir: model.stride_dir }
 			Task.spawn!(program_input, || pane_task!(accp, pane2))
@@ -1264,7 +1248,7 @@ update! = |model0, program_input, io| {
 					_ => acc
 				},
 		)
-		{ map_step, map_act, map_listed, map_open, map_card2 } = UpdateMap.press_step({ model, d, win, m0, map_landed })
+		{ map_step, map_act, map_listed, map_open, map_card2 } = UpdateMap.press_step({ model, d, win, m0, clicks, map_landed })
 		_ = if map_act.open >= 0 and !map_listed {
 			acco = { io, dir: model.stride_dir }
 			oid = map_act.open
@@ -1568,8 +1552,9 @@ update! = |model0, program_input, io| {
 				}
 			}
 		# the map's camera and open place, ahead of the focus row that names it
-		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown, map_rest, map_glide2, map_swipe2 } = UpdateMap.camera_step({ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick: map_pick, glides: !(model.still) and !(directive.has_d) and !(Captures.capture_is_pending(model.pending_capture)) })
+		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown, map_rest, map_glide2, map_swipe2 } = UpdateMap.camera_step({ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick: map_pick, glides: UpdateMap.glides_on({ still: model.still, directive: directive.has_d, capture: Captures.capture_is_pending(model.pending_capture) }) })
 		map_rests = Map.glide_rests(map_glide2, tick)
+		map_jumped = Map.is_map(view2) and UpdateMap.jump_paints({ landed: landing.landed, glide: map_glide2, tick, painted: model.map.painted, shown: map_shown, r: Map.rect(win) })
 		focus_now = {
 			view: focus_view_code(view2),
 			# the curve view's window IS its range; the other views report the
@@ -1752,7 +1737,7 @@ update! = |model0, program_input, io| {
 					Unbuilt => build_map_heat!(pixels)
 				}
 			}
-		{ map2, map_speed2, map_play2, map_marks2, map_paint2 } = UpdateMap.paint_step({ model, model0, d, win, view2, tick, map_heat2, map_fresh, map_zoomed, map_resized, map_idle, map_rests, map_shown, map_card2: map_card3 })
+		{ map2, map_speed2, map_play2, map_marks2, map_paint2 } = UpdateMap.paint_step({ model, model0, d, win, view2, tick, map_heat2, map_fresh, map_zoomed, map_resized, map_idle, map_rests, map_jumped, map_shown, map_card2: map_card3 })
 		glow2 =
 			match model.glow {
 				Ready(g9) => if (g9.gw == pixels.w and g9.gh == pixels.h) (model.glow) else build_glow!(pixels)
@@ -1764,7 +1749,7 @@ update! = |model0, program_input, io| {
 		# full rate while anything on screen still moves: the splash, a
 		# loading note, a view's arrival, a capture, a recording, playback
 		# running, or a street-map tile on its way
-		busy = UpdateList.moving({ ..model, map: { ..model.map, list: list2 } }, tick) or Map.gliding(map_glide2, tick) or (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace.loading or ghost_loading2 or rec_active or Captures.capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < Frame.view_anim_ticks)
+		busy = UpdateList.moving({ ..model, map: { ..model.map, list: list2 } }, tick) or Map.gliding(map_glide2, tick) or UpdateMap.decoding(model) or (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace.loading or ghost_loading2 or rec_active or Captures.capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < Frame.view_anim_ticks)
 		# the athlete at work: any key, click, wheel notch or pointer move,
 		# a resize, a directive from the coach, or a new screen on the coach
 		# terminal

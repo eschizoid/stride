@@ -1289,8 +1289,11 @@ Map :: [].{
 	# cursor while the button is held, and on its release is a click at the
 	# last place it was held, unless it strayed. A press released before the
 	# frame that reads it, as a quick click is while the window reads its
-	# input a few times a second, is a click where the pointer is.
-	press_step : StateMap.Press, { down : Bool, pressed : Bool, on_map : Bool, x : F32, y : F32 } -> { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }
+	# input a few times a second, is judged by where its press and release
+	# happened (`x`, `y` and `release`, from their events): a click where it
+	# was pressed unless the release strayed past slop_px, which makes it a
+	# flick and no click.
+	press_step : StateMap.Press, { down : Bool, pressed : Bool, on_map : Bool, x : F32, y : F32, release : Try({ x : F32, y : F32 }, [NoRelease, OffViews]) } -> { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }
 	press_step = |p, i|
 		match p {
 			Held(h) => {
@@ -1305,7 +1308,16 @@ Map :: [].{
 			}
 			Idle =>
 				if i.pressed and i.on_map {
-					if (i.down) { press: Held({ x: i.x, y: i.y, ox: i.x, oy: i.y, far: Bool.False }), click: Err(NoClick) } else { press: Idle, click: Ok({ x: i.x, y: i.y }) }
+					if i.down {
+						{ press: Held({ x: i.x, y: i.y, ox: i.x, oy: i.y, far: Bool.False }), click: Err(NoClick) }
+					} else {
+						strayed = match i.release {
+							Ok(r) => (r.x - i.x).abs() > slop_px or (r.y - i.y).abs() > slop_px
+							Err(NoRelease) => Bool.False
+							Err(OffViews) => Bool.True
+						}
+						if (strayed) { press: Idle, click: Err(NoClick) } else { press: Idle, click: Ok({ x: i.x, y: i.y }) }
+					}
 				} else {
 					{ press: Idle, click: Err(NoClick) }
 				}
@@ -1940,9 +1952,10 @@ expect {
 # a press and its release within slop_px is a click where it was last held,
 # one that strays past it is a drag however it ends, and a press that
 # begins off the map is neither; a press released before the frame that
-# reads it is a click where the pointer is, on the map alone
+# reads it is a click where it was pressed, on the map alone, unless its
+# release strayed past slop_px, a flick, or left the views
 expect {
-	at = |down, pressed, x, y| { down, pressed, on_map: Bool.True, x, y }
+	at = |down, pressed, x, y| { down, pressed, on_map: Bool.True, x, y, release: Err(NoRelease) }
 	run = |steps| List.fold(
 		steps,
 		{ press: Idle, clicks: [] },
@@ -1963,6 +1976,9 @@ expect {
 		and run([{ ..at(Bool.True, Bool.True, 100.0, 100.0), on_map: Bool.False }, at(Bool.False, Bool.False, 100.0, 100.0)]) == []
 		and run([at(Bool.True, Bool.True, 100.0, 100.0), at(Bool.True, Bool.False, 100.0, 100.0)]) == []
 		and run([at(Bool.False, Bool.True, 120.0, 90.0)]) == [{ x: 120.0, y: 90.0 }]
+		and run([{ ..at(Bool.False, Bool.True, 120.0, 90.0), release: Ok({ x: 122.0, y: 87.0 }) }]) == [{ x: 120.0, y: 90.0 }]
+		and run([{ ..at(Bool.False, Bool.True, 120.0, 90.0), release: Ok({ x: 120.0 + Map.slop_px + 1.0, y: 90.0 }) }]) == []
+		and run([{ ..at(Bool.False, Bool.True, 120.0, 90.0), release: Err(OffViews) }]) == []
 		and run([{ ..at(Bool.False, Bool.True, 120.0, 90.0), on_map: Bool.False }]) == []
 }
 

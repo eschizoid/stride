@@ -1,4 +1,5 @@
 import map.Geo
+import map.Mvt
 import map.Tiles
 import rr.Draw
 import rr.Shader
@@ -57,6 +58,15 @@ StateMap :: [].{
 	# scaling the picture with the camera or fading the picture into the
 	# map's ground and the new one out of it (Map.glide_cam); Still at rest.
 	Glide : [Still, Gliding({ from : Geo.Cam, at : U64, ms : F32, how : [Slide, Fade] })]
+
+	# A tile's bytes as a task read them, waiting to be decoded: from the
+	# cache or the network (tried), and fresh or a stale copy.
+	Raw : { key : Tiles.Key, bytes : List(U8), fresh : Bool, tried : Bool }
+
+	# The tiles the frames decode, one at a time and a share of each frame
+	# (UpdateMap.decode_once): the bytes waiting, and the tile being read with
+	# how far its decode has gone.
+	Decode : { queue : List(Raw), now : [Resting, Reading({ key : Tiles.Key, fresh : Bool, tried : Bool, d : Mvt.Decoding })] }
 
 	# The places asked to be named from the street map (by their cells), and
 	# the naming tiles whose answers have not landed yet (MapPlaces.naming_keys)
@@ -129,6 +139,8 @@ StateMap :: [].{
 		# the street map's tiles the window holds, and the state of the
 		# TileJSON their addresses are read from (Tiles)
 		tiles : List(Tiles.Slot),
+		# the tiles whose bytes have come and are not yet drawn
+		decode : Decode,
 		source : Tiles.Source,
 		# the camera and tick the tiles were last planned at, and whether
 		# something has changed them since (a tile landed, the source was read,
@@ -174,6 +186,7 @@ StateMap :: [].{
 		speed: Unbuilt,
 		marks: Stale,
 		tiles: [],
+		decode: { queue: [], now: Resting },
 		source: Unasked,
 		planned: { cam: unpainted, tick: 0 },
 		plan_due: Bool.True,

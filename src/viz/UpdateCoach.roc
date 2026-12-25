@@ -177,7 +177,38 @@ UpdateCoach :: [].{
 	# The coach panel and the views' share of the window for this frame: the
 	# panel's keys, chip, divider and directive, the layout they leave, and
 	# the input the views see (only while the pointer is over their side).
-	pane_step : { model : Ui.Model, d0 : Devices.Snapshot, dk : Devices.Snapshot, ctrl : Bool, ui_percent : I64, pixels : { w : F32, h : F32 }, tick : U64, directive : Ui.Asked } -> { panel_on : Bool, raw : { x : F32, y : F32 }, on_div : Bool, dragging : Bool, pane2 : Pane.State, lay : Pane.Layout, full : { w : F32, h : F32 }, shift : F32, win : { w : F32, h : F32 }, layout : { scale : F32, w : F32, h : F32 }, d : Devices.Snapshot, pointer : { x : F32, y : F32 }, seen : Bool, m0 : { x : F32, y : F32 }, save_now : Bool, pane_save2 : { busy : Bool, again : Bool, err : Str } }
+	# Where the frame's last left press and its last left release happened,
+	# in the views' points: Err(OffViews) for one beside the open coach
+	# panel, so a press there never acts on a view, and Err(NoPress) or
+	# Err(NoRelease) when the frame has none. The host gives each button
+	# event the pointer's position as it happened, which a press and release
+	# that both fall between two frames need, since the frame's own pointer
+	# is read after both.
+	Clicks : { pressed : Try({ x : F32, y : F32 }, [NoPress, OffViews]), released : Try({ x : F32, y : F32 }, [NoRelease, OffViews]) }
+
+	clicks_of : List(Devices.Event), { scale : F32, shift : F32, divider : Try(F32, [NoPanel]) } -> Clicks
+	clicks_of = |events, at| {
+		on_views = |p| {
+			raw = DisplayScale.point(p, at.scale)
+			ok = match at.divider {
+				Ok(x) => raw.x < x
+				Err(_) => Bool.True
+			}
+			if (ok) Ok({ x: raw.x, y: raw.y - at.shift }) else Err(OffViews)
+		}
+		List.fold(
+			events,
+			{ pressed: Err(NoPress), released: Err(NoRelease) },
+			|acc, e|
+				match e {
+					ButtonPressed(Left, p) => { ..acc, pressed: on_views(p) }
+					ButtonReleased(Left, p) => { ..acc, released: on_views(p) }
+					_ => acc
+				},
+		)
+	}
+
+	pane_step : { model : Ui.Model, d0 : Devices.Snapshot, dk : Devices.Snapshot, ctrl : Bool, ui_percent : I64, pixels : { w : F32, h : F32 }, tick : U64, directive : Ui.Asked } -> { panel_on : Bool, raw : { x : F32, y : F32 }, on_div : Bool, dragging : Bool, pane2 : Pane.State, lay : Pane.Layout, full : { w : F32, h : F32 }, shift : F32, win : { w : F32, h : F32 }, layout : { scale : F32, w : F32, h : F32 }, d : Devices.Snapshot, pointer : { x : F32, y : F32 }, seen : Bool, m0 : { x : F32, y : F32 }, clicks : Clicks, save_now : Bool, pane_save2 : { busy : Bool, again : Bool, err : Str } }
 	pane_step = |{ model, d0, dk, ctrl, ui_percent, pixels, tick, directive }| {
 		# The coach panel, while its flag is on (Pane): Ctrl+` and the header's
 		# coach chip open and close it, Ctrl+Tab moves the keyboard between the
@@ -216,6 +247,9 @@ UpdateCoach :: [].{
 		# a still window never sees the pointer, wherever the mouse rests
 		seen = !(model.still) and Frame.pointer_seen(model.pointer_seen, pointer, d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or d.mouse.is_button_pressed(Left) or d.mouse.is_button_pressed(Right) or (d.mouse.wheel_delta()).x != 0.0 or (d.mouse.wheel_delta()).y != 0.0)
 		m0 = if (on_views) Frame.pointer_at(seen, { x: raw.x, y: raw.y - shift }) else { x: -1.0, y: -1.0 }
+		# where the frame's last left press and release happened, in the
+		# views' points, from the events that carry them
+		clicks = clicks_of(d0.events, { scale, shift, divider: if (panel_on) Ok((Pane.divider(lay)).x - 3.0) else Err(NoPanel) })
 		# the open state and the split are kept once they settle: a key, a
 		# directive or a double click, or the end of a drag. One save is in
 		# flight at a time, and a change made while one is waits for its
@@ -223,7 +257,7 @@ UpdateCoach :: [].{
 		pane_changed = model.coach.on and model.stride_dir != "" and (pane2.open != model.pane.open or double or (model.pane.drag and !dragging))
 		save_now = (pane_changed or model.pane_save.again) and !(model.pane_save.busy)
 		pane_save2 = Pane.saving(model.pane_save, pane_changed, save_now)
-		{ panel_on, raw, on_div, dragging, pane2, lay, full, shift, win, layout, d, pointer, seen, m0, save_now, pane_save2 }
+		{ panel_on, raw, on_div, dragging, pane2, lay, full, shift, win, layout, d, pointer, seen, m0, clicks, save_now, pane_save2 }
 	}
 
 	# The coach terminal's frame: whether the panel starts it, the size its
@@ -436,4 +470,18 @@ expect {
 		and head.click == [] and pad.click == [] and div.click == [] and !(head.pointer.sent)
 		and spun.wheeled == Send(Str.to_utf8("\u(1b)[<65;5;3M\u(1b)[<65;5;3M")) and spun.pointer.rest == 0.5
 		and away.wheeled == History(0) and away.pointer.rest == 0.0
+}
+
+# A press and a release are placed where their events say, in the views'
+# points at the window's scale and below a stacked title row; the last of
+# each counts, and one right of the open coach panel's divider is off the
+# views
+expect {
+	at = { scale: 1.5, shift: 30.0, divider: Ok(600.0) }
+	c = UpdateCoach.clicks_of([ButtonPressed(Left, { x: 150.0, y: 300.0 }), ButtonReleased(Left, { x: 153.0, y: 303.0 }), ButtonPressed(Right, { x: 9.0, y: 9.0 })], at)
+	panel = UpdateCoach.clicks_of([ButtonPressed(Left, { x: 1200.0, y: 300.0 })], at)
+	none = UpdateCoach.clicks_of([], at)
+	c.pressed == Ok({ x: 100.0, y: 170.0 }) and c.released == Ok({ x: 102.0, y: 172.0 })
+		and panel.pressed == Err(OffViews) and (UpdateCoach.clicks_of([ButtonPressed(Left, { x: 1200.0, y: 300.0 })], { ..at, divider: Err(NoPanel) })).pressed == Ok({ x: 800.0, y: 170.0 })
+		and none.pressed == Err(NoPress) and none.released == Err(NoRelease)
 }
