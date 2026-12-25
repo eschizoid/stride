@@ -100,6 +100,10 @@ UpdateList :: [].{
 		}
 	}
 
+	# where the frame's last left press and release happened, in the views'
+	# points (UpdateCoach.clicks_of)
+	Clicks : { pressed : Try({ x : F32, y : F32 }, [NoPress, OffViews]), released : Try({ x : F32, y : F32 }, [NoRelease, OffViews]) }
+
 	# What the list does this frame: its state after, the place it opens
 	# (-1 for none), and whether it opened this frame. `keys` is the input
 	# the list reads its typing from, the raw input while the views have the
@@ -109,8 +113,8 @@ UpdateList :: [].{
 	# frame's.
 	ListStep : { list : StateMap.PlaceList, open_place : I64, opened : Bool }
 
-	list_step : { model : Ui.Model, d : Devices.Snapshot, keys : Devices.Snapshot, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, wheel_by : I64 } -> ListStep
-	list_step = |{ model, d, keys, m0, moved_pointer, measure, wheel_by }| {
+	list_step : { model : Ui.Model, d : Devices.Snapshot, keys : Devices.Snapshot, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, wheel_by : I64, clicks : Clicks } -> ListStep
+	list_step = |{ model, d, keys, m0, moved_pointer, measure, wheel_by, clicks }| {
 		st = model.map.list
 		closed = { list: StateMap.list_closed, open_place: -1, opened: Bool.False }
 		click = d.mouse.is_button_pressed(Left)
@@ -130,7 +134,7 @@ UpdateList :: [].{
 		} else {
 			match st.picker.leaving {
 				Leaving(l) => if (model.still or MapPicker.ms_since(model.tick, l.at) >= PlaceMap.leave_ms) { list: StateMap.list_closed, open_place: U64.to_i64_wrap(l.place), opened: Bool.False } else { list: st, open_place: -1, opened: Bool.False }
-				Staying => open_step({ model, d, keys, m0, moved_pointer, measure, wheel_by })
+				Staying => open_step({ model, d, keys, m0, moved_pointer, measure, wheel_by, clicks })
 			}
 		}
 	}
@@ -156,8 +160,8 @@ UpdateList :: [].{
 
 	# The open list's frame: the typing, the keys, the pointer and the
 	# wheel over the list, and over the map wherever the panel holds one.
-	open_step : { model : Ui.Model, d : Devices.Snapshot, keys : Devices.Snapshot, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, wheel_by : I64 } -> ListStep
-	open_step = |{ model, d, keys, m0, moved_pointer, measure, wheel_by }| {
+	open_step : { model : Ui.Model, d : Devices.Snapshot, keys : Devices.Snapshot, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, wheel_by : I64, clicks : Clicks } -> ListStep
+	open_step = |{ model, d, keys, m0, moved_pointer, measure, wheel_by, clicks }| {
 		st = { ..model.map.list, picker: fitted(model, model.map.list.picker) }
 		tick = model.tick
 		closed = { list: StateMap.list_closed, open_place: -1, opened: Bool.False }
@@ -227,7 +231,7 @@ UpdateList :: [].{
 		}
 		valid = List.any(found, |m| m.place == s4.hi)
 		match (pane, v) {
-			(Ok(p), Ok(lv)) => picker_step({ model: m2, d, m0, moved_pointer, measure, st0: st, s: s4, found, p, lv, typed: typed.done, keyed: typed.keyed, under, on_card, on_map, valid, room, tick })
+			(Ok(p), Ok(lv)) => picker_step({ model: m2, d, clicks, m0, moved_pointer, measure, st0: st, s: s4, found, p, lv, typed: typed.done, keyed: typed.keyed, under, on_card, on_map, valid, room, tick })
 			_ =>
 				match typed.done {
 					Commit => if (s4.moved and valid) { list: StateMap.list_closed, open_place: U64.to_i64_wrap(s4.hi), opened: Bool.False } else { list: s4, open_place: -1, opened: Bool.False }
@@ -251,10 +255,12 @@ UpdateList :: [].{
 	# map back out to every place listed; the pointer moving onto a dot
 	# highlights its place, and onto a group the group's first member in
 	# the list's order; the wheel over the map zooms it at the pointer
-	# (Notch.zoom); a click on a lone dot opens its place with the open
-	# zoom, a click on a group steps into it, and Escape or a click on the
-	# sea steps out of a group before it closes the list.
-	picker_step : { model : Ui.Model, d : Devices.Snapshot, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, st0 : StateMap.PlaceList, s : StateMap.PlaceList, found : List(MapList.Match), p : MapPicker.Panel, lv : MapList.View, typed : [Open, Commit, Close], keyed : Bool, under : Try(U64, [Miss]), on_card : Bool, on_map : Bool, valid : Bool, room : U64, tick : U64 } -> ListStep
+	# (Notch.zoom); a left press that began on the map carries the map with
+	# it while held (Map.press_step, PlaceMap.pan); a click, a press let go
+	# where it began, on a lone dot opens its place with the open zoom, on a
+	# group steps into it, and on the sea steps out of a group and otherwise
+	# does nothing; Escape steps out of a group before it closes the list.
+	picker_step : { model : Ui.Model, d : Devices.Snapshot, clicks : Clicks, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, st0 : StateMap.PlaceList, s : StateMap.PlaceList, found : List(MapList.Match), p : MapPicker.Panel, lv : MapList.View, typed : [Open, Commit, Close], keyed : Bool, under : Try(U64, [Miss]), on_card : Bool, on_map : Bool, valid : Bool, room : U64, tick : U64 } -> ListStep
 	picker_step = |a| {
 		model = a.model
 		r = a.p.map
@@ -279,7 +285,7 @@ UpdateList :: [].{
 		at = MapPicker.hit_at(lk, a.m0.x, a.m0.y)
 		# the pointer moving onto a dot or a group highlights its place
 		s1 =
-			if a.on_map and a.moved_pointer {
+			if a.on_map and a.moved_pointer and pk0.press == Idle {
 				match at {
 					Lone(pl) => { ..a.s, hi: pl, moved: Bool.True, top: kept_top(a.found, pl, a.s.top, a.room) }
 					Group(ms) => if (List.contains(ms, a.s.hi)) a.s else { ..a.s, hi: (List.first(ms)) ?? a.s.hi, moved: Bool.True, top: kept_top(a.found, (List.first(ms)) ?? a.s.hi, a.s.top, a.room) }
@@ -290,13 +296,25 @@ UpdateList :: [].{
 			}
 		# the wheel over the map zooms it at the pointer, as the map card's does
 		zoom = Notch.zoom(pk2.swipe, if (a.on_map) (a.d.mouse.wheel_delta()).y else 0.0, a.tick)
-		pk3 =
+		pk_wheel =
 			if zoom.notches == 0.0 {
 				{ ..pk2, swipe: zoom.swipe }
 			} else {
 				c = PlaceMap.zoom_at(now, oy, r, Notch.factor(UpdateMap.notch_zoom, zoom.notches), a.m0.x, a.m0.y)
 				views = { ..pk2.views, view: c, own: if (Str.trim(a.s.query) == "") c else pk2.views.own }
 				{ ..pk2, views, from: c, ms: 0.0, swipe: zoom.swipe }
+			}
+		# a press that began on the map drags it, or clicks where it is let
+		# go within a click's reach; it is judged where its event put it
+		down_at = UpdateMap.press_at(a.m0, a.clicks)
+		hand = Map.press_step(pk0.press, { down: a.d.mouse.is_button_down(Left), pressed: a.d.mouse.is_button_pressed(Left), on_map: down_at.views and Marks.inside(down_at.at.x, down_at.at.y, r), x: down_at.at.x, y: down_at.at.y, release: a.clicks.released })
+		pk3 =
+			match (pk0.press, hand.press) {
+				(Held(was), Held(is)) if is.x != was.x or is.y != was.y => {
+					c = PlaceMap.pan(MapPicker.cam_at(model, pk_wheel, r, a.tick), listed, r, is.x - was.x, is.y - was.y)
+					{ ..pk_wheel, press: hand.press, views: { ..pk_wheel.views, view: c, own: if (Str.trim(a.s.query) == "") c else pk_wheel.views.own }, from: c, ms: 0.0 }
+				}
+				_ => { ..pk_wheel, press: hand.press }
 			}
 		keep = |pk| { list: { ..s1, picker: pk }, open_place: -1, opened: Bool.False }
 		closed = { list: StateMap.list_closed, open_place: -1, opened: Bool.False }
@@ -309,14 +327,19 @@ UpdateList :: [].{
 			Commit => if (s1.moved and a.valid) { list: StateMap.list_closed, open_place: U64.to_i64_wrap(s1.hi), opened: Bool.False } else keep(pk3)
 			Close => step_out(pk3)
 			Open =>
-				if !(a.d.mouse.is_button_pressed(Left)) {
-					keep(pk3)
-				} else if a.on_map {
-					match at {
+				if hand.click.is_ok() {
+					on = hand.click ?? { x: a.m0.x, y: a.m0.y }
+					match MapPicker.hit_at(lk, on.x, on.y) {
 						Lone(pl) => if (model.still) { list: StateMap.list_closed, open_place: U64.to_i64_wrap(pl), opened: Bool.False } else { list: { ..s1, hi: pl, picker: { ..pk3, leaving: Leaving({ place: pl, at: a.tick, from: now }) } }, open_place: -1, opened: Bool.False }
 						Group(ms) => keep(go(pk3, PlaceMap.into(pk3.views, PlaceMap.fit(List.keep_if(listed, |x| List.contains(ms, x.place)), oy, r)), PlaceMap.group_ms))
-						Sea => step_out(pk3)
+						Sea =>
+							match PlaceMap.out(pk3.views) {
+								Ok(views) => keep(go(pk3, views, PlaceMap.move_ms))
+								Err(_) => keep(pk3)
+							}
 					}
+				} else if hand.press != Idle or !(a.d.mouse.is_button_pressed(Left)) or a.on_map {
+					keep(pk3)
 				} else {
 					match a.under {
 						Ok(pl) => { list: StateMap.list_closed, open_place: U64.to_i64_wrap(pl), opened: Bool.False }
@@ -382,7 +405,17 @@ twenty : StateMap.PlaceList -> Ui.Model
 twenty = |list| GatePlaces.on_twenty(GateKit.empty_model(GateKit.default_size), 0, list)
 
 step : Ui.Model, Devices.Snapshot, { x : F32, y : F32 } -> UpdateList.ListStep
-step = |m, d, at| UpdateList.list_step({ model: m, d, keys: d, m0: at, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 0 })
+step = |m, d, at| UpdateList.list_step({ model: m, d, keys: d, m0: at, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 0, clicks: no_clicks })
+
+no_clicks : UpdateList.Clicks
+no_clicks = { pressed: Err(NoPress), released: Err(NoRelease) }
+
+# the left button pressed and let go between two frames
+clicked : Devices.Snapshot
+clicked = {
+	none = Devices.none
+	{ ..none, mouse: { ..none.mouse, buttons: List.map_with_index(none.mouse.buttons, |_, i| if (i == 0) 6 else 0) } }
+}
 
 button_mid : Ui.Model -> { x : F32, y : F32 }
 button_mid = |m|
@@ -401,7 +434,7 @@ nowhere = { x: 5.0, y: 5.0 }
 # with its tab, are enough to open it.
 expect {
 	shut = twenty(StateMap.list_closed)
-	click = Devices.none.with_mouse_button_pressed(Left)
+	click = clicked
 	slash = Devices.none.with_events([KeyPressed(Key7), Text("/")])
 	by_click = step(shut, click, button_mid(shut))
 	by_slash = step({ ..shut, map: { ..shut.map, place: 4 } }, slash, nowhere)
@@ -450,9 +483,9 @@ expect {
 		Err(_) => nowhere
 	}
 	field = { x: card.x + 20.0, y: card.y + 15.0 }
-	click = Devices.none.with_mouse_button_pressed(Left)
-	wheel = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: { x: card.x + 20.0, y: card.y + 120.0 }, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1 })
-	off_card = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: { x: card.x + card.w + 30.0, y: card.y + 120.0 }, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1 })
+	click = clicked
+	wheel = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: { x: card.x + 20.0, y: card.y + 120.0 }, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1, clicks: no_clicks })
+	off_card = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: { x: card.x + card.w + 30.0, y: card.y + 120.0 }, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1, clicks: no_clicks })
 	down.list.hi == 2 and down.list.moved and up.list.hi == 0 and page.list.hi == UpdateList.page_rows(open)
 		and (step(open, click, third)).open_place == 2 and !((step(open, click, third)).list.open)
 		and (step(open, click, field)).list.open and !((step(open, click, { x: card.x + card.w + 30.0, y: card.y + 30.0 })).list.open)
@@ -478,8 +511,8 @@ expect {
 		Ok(lv) => (List.get(lv.rows, 2)).map_ok(|r| { x: r.box.x + 20.0, y: r.box.y + 10.0 }) ?? nowhere
 		Err(_) => nowhere
 	}
-	moving = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: third, moved_pointer: Bool.True, measure: GateKit.measure, wheel_by: 0 })
-	resting = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: third, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 0 })
+	moving = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: third, moved_pointer: Bool.True, measure: GateKit.measure, wheel_by: 0, clicks: no_clicks })
+	resting = UpdateList.list_step({ model: open, d: Devices.none, keys: Devices.none, m0: third, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 0, clicks: no_clicks })
 	moving.list.hi == 2 and resting.list.hi == 5
 }
 
@@ -489,7 +522,7 @@ expect {
 opened_at : { w : F32, h : F32 } -> Ui.Model
 opened_at = |sz| {
 	shut = GatePlaces.on_twenty(GateKit.empty_model(sz), 0, StateMap.list_closed)
-	s = step(shut, Devices.none.with_mouse_button_pressed(Left), button_mid(shut))
+	s = step(shut, clicked, button_mid(shut))
 	{ ..shut, map: { ..shut.map, list: s.list } }
 }
 
@@ -558,10 +591,11 @@ expect {
 }
 
 # A click on a group steps into it; Escape, or a click on the sea, steps
-# back out one view at a time before either closes the list.
+# back out one view at a time, before Escape closes the list; a click on
+# the sea with no group to step out of leaves the map as it is.
 expect {
 	m = opened_twenty({})
-	click = Devices.none.with_mouse_button_pressed(Left)
+	click = clicked
 	esc = Devices.none.with_events([KeyPressed(KeyEscape)])
 	into = step(m, click, centre_of(m, Grouped))
 	mi = with_list(m, into.list)
@@ -571,7 +605,35 @@ expect {
 	into.list.open and List.len(into.list.picker.views.back) == 1 and into.list.picker.views.view != m.map.list.picker.views.view and into.list.picker.ms == PlaceMap.group_ms
 		and back.list.open and back.list.picker.views.back == [] and back.list.picker.views.view == m.map.list.picker.views.view
 		and by_sea.list.open and by_sea.list.picker.views.back == []
-		and !((step(m, esc, nowhere)).list.open) and !((step(m, click, sea)).list.open)
+		and !((step(m, esc, nowhere)).list.open) and (step(m, click, sea)).list.open and (step(m, click, sea)).open_place == -1 and (step(m, click, sea)).list.picker.views == m.map.list.picker.views
+}
+
+# A press on the map of the places carries it with the pointer, wherever it
+# began, the sea and a dot alike: the point under the press stays under the
+# pointer, nothing opens or closes when the button is let go, and the drag
+# never carries every place off the map.
+expect {
+	m = opened_twenty({})
+	r = map_of(m)
+	held = Devices.none.with_mouse_button_down(Left)
+	pressed = Devices.none.with_mouse_button_pressed(Left)
+	dragged = |from, dx, dy| {
+		a = step(m, pressed, from)
+		b = step(with_list(m, a.list), held, { x: from.x + dx, y: from.y + dy })
+		{ a, b, up: step(with_list(m, b.list), Devices.none, { x: from.x + dx, y: from.y + dy }) }
+	}
+	kept = |from| {
+		g = dragged(from, 40.0, -25.0)
+		was = PlaceMap.to_world(m.map.list.picker.views.view, r, from.x, from.y)
+		is = PlaceMap.to_world(g.up.list.picker.views.view, r, from.x + 40.0, from.y - 25.0)
+		mpp = m.map.list.picker.views.view.mpp
+		g.a.list.open and g.b.list.open and g.up.list.open and g.a.open_place == -1 and g.b.open_place == -1 and g.up.open_place == -1
+			and g.up.list.picker.leaving == Staying and g.up.list.picker.press == Idle and g.up.list.picker.views.back == []
+			and (was.x - is.x).abs() < mpp and (was.y - is.y).abs() < mpp and g.up.list.picker.views.view != m.map.list.picker.views.view
+	}
+	far = (dragged({ x: r.x + 3.0, y: r.y + 3.0 }, 90000.0, 90000.0)).up.list.picker.views.view
+	seen = |c| List.any(MapPicker.spots(m, MapList.matches("", MapList.entries_of(m))), |s| s.at.x >= c.cx - r.w * c.mpp / 2.0 and s.at.y <= c.cy + r.h * c.mpp / 2.0)
+	kept({ x: r.x + 3.0, y: r.y + 3.0 }) and kept(centre_of(m, Lone)) and kept(centre_of(m, Grouped)) and seen(far)
 }
 
 # A click on a lone dot opens its place with the open zoom: the list stays
@@ -579,7 +641,7 @@ expect {
 # window opens it at once.
 expect {
 	m = opened_twenty({})
-	click = Devices.none.with_mouse_button_pressed(Left)
+	click = clicked
 	dot = centre_of(m, Lone)
 	start = step(m, click, dot)
 	place = match start.list.picker.leaving {
@@ -597,9 +659,9 @@ expect {
 expect {
 	m = opened_twenty({})
 	dot = centre_of(m, Lone)
-	hover = UpdateList.list_step({ model: m, d: Devices.none, keys: Devices.none, m0: dot, moved_pointer: Bool.True, measure: GateKit.measure, wheel_by: 0 })
+	hover = UpdateList.list_step({ model: m, d: Devices.none, keys: Devices.none, m0: dot, moved_pointer: Bool.True, measure: GateKit.measure, wheel_by: 0, clicks: no_clicks })
 	lone = (List.first(List.keep_if((look_of(m)).groups, |g| List.len(g.members) == 1))).map_ok(|g| (List.first(g.members)) ?? 99) ?? 99
-	wheel = UpdateList.list_step({ model: m, d: Devices.none.with_mouse_wheel({ x: 0.0, y: 1.0 }), keys: Devices.none, m0: dot, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1 })
+	wheel = UpdateList.list_step({ model: m, d: Devices.none.with_mouse_wheel({ x: 0.0, y: 1.0 }), keys: Devices.none, m0: dot, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1, clicks: no_clicks })
 	hover.list.hi == lone and hover.list.moved and wheel.list.top == 0 and wheel.list.picker.views.view.mpp < m.map.list.picker.views.view.mpp
 }
 
@@ -607,7 +669,7 @@ expect {
 # steps the map back out to every place and clears its history.
 expect {
 	m = opened_twenty({})
-	into = step(m, Devices.none.with_mouse_button_pressed(Left), centre_of(m, Grouped))
+	into = step(m, clicked, centre_of(m, Grouped))
 	mi = with_list(m, into.list)
 	downs = List.repeat(KeyPressed(KeyDown), 19)
 	walked = step(mi, Devices.none.with_events(downs), nowhere)
@@ -623,7 +685,7 @@ expect {
 # on a lone dot starts opening its place.
 expect {
 	m = opened_at(coach_size)
-	click = Devices.none.with_mouse_button_pressed(Left)
+	click = clicked
 	esc = Devices.none.with_events([KeyPressed(KeyEscape)])
 	into = step(m, click, centre_of(m, Grouped))
 	back = step(with_list(m, into.list), esc, nowhere)
@@ -631,14 +693,14 @@ expect {
 	by_sea = step(with_list(m, into.list), click, sea)
 	dot = centre_of(m, Lone)
 	lone = (List.first(List.keep_if((look_of(m)).groups, |g| List.len(g.members) == 1))).map_ok(|g| (List.first(g.members)) ?? 99) ?? 99
-	hover = UpdateList.list_step({ model: m, d: Devices.none, keys: Devices.none, m0: dot, moved_pointer: Bool.True, measure: GateKit.measure, wheel_by: 0 })
-	zoomed = UpdateList.list_step({ model: m, d: Devices.none.with_mouse_wheel({ x: 0.0, y: 1.0 }), keys: Devices.none, m0: dot, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1 })
+	hover = UpdateList.list_step({ model: m, d: Devices.none, keys: Devices.none, m0: dot, moved_pointer: Bool.True, measure: GateKit.measure, wheel_by: 0, clicks: no_clicks })
+	zoomed = UpdateList.list_step({ model: m, d: Devices.none.with_mouse_wheel({ x: 0.0, y: 1.0 }), keys: Devices.none, m0: dot, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1, clicks: no_clicks })
 	rows = match Map.list_view(m, GateKit.measure) {
 		Ok(lv) => List.map(lv.rows, |r| { place: r.m.place, at: { x: r.box.x + 20.0, y: r.box.y + 10.0 } })
 		Err(_) => []
 	}
 	third = (List.get(rows, 2)) ?? { place: 99, at: nowhere }
-	scrolled = UpdateList.list_step({ model: m, d: Devices.none.with_mouse_wheel({ x: 0.0, y: 1.0 }), keys: Devices.none, m0: third.at, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1 })
+	scrolled = UpdateList.list_step({ model: m, d: Devices.none.with_mouse_wheel({ x: 0.0, y: 1.0 }), keys: Devices.none, m0: third.at, moved_pointer: Bool.False, measure: GateKit.measure, wheel_by: 1, clicks: no_clicks })
 	started = step(m, click, dot)
 	List.len(rows) >= 4 and (map_of(m)).y + (map_of(m)).h < third.at.y
 		and into.list.open and List.len(into.list.picker.views.back) == 1 and back.list.open and back.list.picker.views.back == [] and back.list.picker.views.view == m.map.list.picker.views.view
@@ -669,7 +731,7 @@ expect {
 # keeps while the athlete's own view fits every place.
 expect {
 	m = opened_twenty({})
-	into = step(m, Devices.none.with_mouse_button_pressed(Left), centre_of(m, Grouped))
+	into = step(m, clicked, centre_of(m, Grouped))
 	narrowed = with_list({ ..m, win: coach_size }, into.list)
 	refit = step(narrowed, Devices.none, nowhere)
 	widened = step(with_list(m, refit.list), Devices.none, nowhere)

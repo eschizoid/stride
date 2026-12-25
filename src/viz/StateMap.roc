@@ -47,11 +47,12 @@ StateMap :: [].{
 	# they were fitted to, its views (PlaceMap.Views), the move under way
 	# from `from` since the tick `at`, `ms` long (0 for none), the place
 	# being opened from it with the tick its move began and the camera it
-	# began at, and the wheel's swipe over it (Notch.zoom).
-	Picker : { fitted : Bool, fit_to : { w : F32, h : F32 }, views : PlaceMap.Views, from : Geo.Cam, at : U64, ms : F32, leaving : [Staying, Leaving({ place : U64, at : U64, from : Geo.Cam })], swipe : Notch.Swipe }
+	# began at, the wheel's swipe over it (Notch.zoom), and the left button
+	# held on a press that began on it (Map.press_step).
+	Picker : { fitted : Bool, fit_to : { w : F32, h : F32 }, views : PlaceMap.Views, from : Geo.Cam, at : U64, ms : F32, leaving : [Staying, Leaving({ place : U64, at : U64, from : Geo.Cam })], swipe : Notch.Swipe, press : Press }
 
 	picker_closed : Picker
-	picker_closed = { fitted: Bool.False, fit_to: { w: 0.0, h: 0.0 }, views: PlaceMap.views_at(unpainted), from: unpainted, at: 0, ms: 0.0, leaving: Staying, swipe: Notch.no_swipe }
+	picker_closed = { fitted: Bool.False, fit_to: { w: 0.0, h: 0.0 }, views: PlaceMap.views_at(unpainted), from: unpainted, at: 0, ms: 0.0, leaving: Staying, swipe: Notch.no_swipe, press: Idle }
 
 	# A move of the map card's camera under way: from the camera on screen
 	# when it began, since the tick `at`, `ms` long, either sliding and

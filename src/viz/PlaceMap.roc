@@ -143,6 +143,25 @@ PlaceMap :: [].{
 		{ cx: w.x - (sx - r.x - r.w / 2.0) * mpp, cy: w.y + (sy - r.y - r.h / 2.0) * mpp, mpp }
 	}
 
+	# The camera a drag of (dx, dy) screen pixels carries with the cursor,
+	# held so the box around the spots never leaves the rectangle: its
+	# nearest edge stays `pad` inside.
+	pan : Cam, List(Spot), Rect, F32, F32 -> Cam
+	pan = |c, spots, r, dx, dy| {
+		to = { ..c, cx: c.cx - dx * c.mpp, cy: c.cy + dy * c.mpp }
+		if List.is_empty(spots) {
+			to
+		} else {
+			half_w = F32.max(0.0, r.w / 2.0 - pad) * c.mpp
+			half_h = F32.max(0.0, r.h / 2.0 - pad) * c.mpp
+			x0 = List.fold(spots, 1.0e30, |a, s| F32.min(a, s.at.x)) - half_w
+			x1 = List.fold(spots, -1.0e30, |a, s| F32.max(a, s.at.x)) + half_w
+			y0 = List.fold(spots, 1.0e30, |a, s| F32.min(a, s.at.y)) - half_h
+			y1 = List.fold(spots, -1.0e30, |a, s| F32.max(a, s.at.y)) + half_h
+			{ ..to, cx: F32.max(x0, F32.min(x1, to.cx)), cy: F32.max(y0, F32.min(y1, to.cy)) }
+		}
+	}
+
 	# ── groups ─────────────────────────────────────────────────────────────
 	# Dots that would overlap at a camera are one group: two whose centres
 	# stand closer than their radii and `apart` become one, its sessions
