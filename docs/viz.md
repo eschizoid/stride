@@ -439,7 +439,7 @@ time says why in the time column, in core `Races.untimed_words`: `not scored yet
 a narrow view the columns leave in this order: the run's distance, the date, then the pace, so a distance and its time
 always stay. A note under the table, when it fits whole, says each time is the fastest stretch of its run and that a
 hard best, a quarter of it above zone 3 or a marked race, predicts the distances near it in `stride pace-curve 90 Run`.
-Its segment reads `race times`, between `work share` and `fitness`.
+Its segment reads `races`, between `work share` and `fitness`.
 
 ![The career view](img/career.png)
 

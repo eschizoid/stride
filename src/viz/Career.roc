@@ -499,7 +499,7 @@ Career :: [].{
 	# cycles every arc in the list, so the family on screen gets one
 	# segment per kind it holds, right of the subtitle on the chip row: a
 	# click shows that kind's arc. A family with a single kind gets none.
-	# The running family's race times page reads "race times" there.
+	# The running family's race times page reads "races" there.
 	# `idxs` holds each segment's spine index, in the control's order.
 	Kinds : { control : Segmented.Control, idxs : List(U64) }
 

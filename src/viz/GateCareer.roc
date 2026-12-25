@@ -931,7 +931,7 @@ expect GateKit.failures(|m| Labels.nested(Career.boxes(m)), GateCareer.race_mode
 # A career with a race best has one race times page, the running family's,
 # at every size, and a career without one has none. The beginner's page
 # lists every distance her units show, the times of the three she has run
-# and the word for the rest, and reads "race times" between "work share"
+# and the word for the rest, and reads "races" between "work share"
 # and "fitness"; the trained runner's lists every time and no word; the
 # imperial runner's shows the mile with its pace per mile, not the
 # kilometre. On a Full view every column stands, the run's distance last.
@@ -951,8 +951,8 @@ expect {
 	List.len(beginner) == sizes and List.len(trained) == sizes and List.len(imperial) == sizes
 		and List.all(races, |e| (cur(e)).fam == "Run")
 		and List.is_empty(GateCareer.race_pages(GateCareer.career_models)) and List.is_empty(GateCareer.race_pages(GateCareer.work_models))
-		and List.all(beginner, |e| says_all(e, ["1 km", "5 km", "10 km", "half marathon", "marathon", "6:31", "36:35"]) and words(e) == 3 and !(List.contains(texts(e), "1 mile")) and chips(e) == ["work share", "race times", "fitness"] and full(e) and (!(Theme.full(e.model.win.w)) or says_all(e, ["7:19 /km", "3 Dec 2025", "5.6 km"])))
-		and List.all(trained, |e| says_all(e, ["1 km", "3:34", "19:32", "40:31", "1:29:49", "3:09:02"]) and words(e) == 0 and !(List.contains(texts(e), "1 mile")) and List.contains(chips(e), "race times") and full(e))
+		and List.all(beginner, |e| says_all(e, ["1 km", "5K", "10K", "half marathon", "marathon", "6:31", "36:35"]) and words(e) == 3 and !(List.contains(texts(e), "1 mile")) and chips(e) == ["work share", "races", "fitness"] and full(e) and (!(Theme.full(e.model.win.w)) or says_all(e, ["7:19 /km", "3 Dec 2025", "5.6 km"])))
+		and List.all(trained, |e| says_all(e, ["1 km", "3:34", "19:32", "40:31", "1:29:49", "3:09:02"]) and words(e) == 0 and !(List.contains(texts(e), "1 mile")) and List.contains(chips(e), "races") and full(e))
 		and List.all(imperial, |e| says_all(e, ["1 mile", "5:51", "3:09:02"]) and words(e) == 0 and !(List.contains(texts(e), "1 km")) and full(e) and (!(Theme.full(e.model.win.w)) or says_all(e, ["5:51 /mi", "7.5 mi"])))
 }
 

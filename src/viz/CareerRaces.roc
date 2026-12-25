@@ -31,9 +31,10 @@ CareerRaces :: [].{
 	is_races : Str -> Bool
 	is_races = |k| k == kind
 
-	# the page's segment on the kind control
+	# the page's segment on the kind control, short enough that the
+	# running family's three segments stay inside a pane beside the coach
 	chip_word : Str
-	chip_word = "race times"
+	chip_word = "races"
 
 	# The page, for the running family, when any distance holds a best; an
 	# athlete with no such run has none.
@@ -223,9 +224,9 @@ expect {
 	bs = [best_at("1k", 372.0, "2026-05-03", 5210.0), best_at("mile", 612.0, "2026-05-03", 5210.0), best_at("5k", 2040.0, "2026-06-14", 5400.0)]
 	metric = CareerRaces.rows(Metric, bs)
 	imperial = CareerRaces.rows(Imperial, bs)
-	List.map(metric, |r| r.name) == ["1 km", "5 km", "10 km", "half marathon", "marathon"]
+	List.map(metric, |r| r.name) == ["1 km", "5K", "10K", "half marathon", "marathon"]
 		and List.map(metric, |r| r.known) == [Bool.True, Bool.True, Bool.False, Bool.False, Bool.False]
-		and List.map(imperial, |r| r.name) == ["1 mile", "5 km", "10 km", "half marathon", "marathon"]
+		and List.map(imperial, |r| r.name) == ["1 mile", "5K", "10K", "half marathon", "marathon"]
 		and List.first(metric) == Ok({ name: "1 km", time: "6:12", pace: "6:12 /km", date: "3 May 2026", run: "5.2 km", known: Bool.True, word: "" })
 		and List.first(imperial) == Ok({ name: "1 mile", time: "10:12", pace: "10:12 /mi", date: "3 May 2026", run: "3.2 mi", known: Bool.True, word: "" })
 		and List.all(List.drop_first(metric, 2), |r| r.time == "" and r.pace == "" and r.date == "" and r.run == "")
@@ -264,7 +265,7 @@ expect {
 	words = List.map(ls, |l| l.item.text)
 	spots = List.join(List.map(ls, |l| List.map(l.spots, |s| { x: s.x, y: s.y, w: l.w })))
 	List.contains(words, "fastest time over each distance - running")
-		and List.all(["1 km", "5 km", "10 km", "half marathon", "marathon", "6:12", "6:12 /km", "3 May 2026", "5.2 km"], |w| List.contains(words, w))
+		and List.all(["1 km", "5K", "10K", "half marathon", "marathon", "6:12", "6:12 /km", "3 May 2026", "5.2 km"], |w| List.contains(words, w))
 		and List.count_if(words, |w| w == CareerRaces.not_run) == 4
 		and List.all(spots, |s| s.x >= 80.0 and s.x + s.w <= 880.01 and s.y >= 196.0 and s.y + 13.0 <= 464.0)
 		and List.any(words, |w| Str.starts_with(w, "each time is the fastest stretch"))

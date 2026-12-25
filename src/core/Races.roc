@@ -39,13 +39,15 @@ Races :: [].{
 	short_share : F64
 	short_share = 0.97
 
-	# what a distance is called aloud
+	# What a distance is called aloud: the road races by the names they are
+	# run under in every unit culture, 5K and 10K, so a screen in miles
+	# names no kilometre but the one only a metric athlete is shown.
 	name : Str -> Str
 	name = |key|
 		if (key == "1k") "1 km"
 		else if (key == "mile") "1 mile"
-		else if (key == "5k") "5 km"
-		else if (key == "10k") "10 km"
+		else if (key == "5k") "5K"
+		else if (key == "10k") "10K"
 		else if (key == "half") "half marathon"
 		else if (key == "marathon") "marathon"
 		else key
