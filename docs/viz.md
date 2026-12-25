@@ -610,27 +610,28 @@ Control held stay the text size. `0` returns to the opening view; the coach pane
 moving, returns to it too, since the views' share has changed under the map. A change of place, `0`, `+` and `-` glide
 to their view over 300 ms (`Map.glide_ms`), eased as the map of the places eases its moves (`PlaceMap.tween`). Between
 two views where the wider holds the other's middle and their scales are at most two clicks of the wheel apart
-(`Map.glide_how`, `Map.slide_zoom`), as for every `+` and `-`, the picture slides and scales with the camera as it does
-under a drag, painted again whenever the camera is a click from it, at most once on the way, and once the camera lands.
-Between any others, as from one place to the next across a country or an ocean, or from a street to a whole region, a
-slide would cross ground no tile has reached yet or paint again and again on its way, so the picture fades into the
-map's ground over the first half and the new view's picture, painted once at the half, rises out of it over the second.
-A glide asks for the tiles of the view it goes to as it starts. A `+` or `-` during a slide takes it on from the camera
-on screen to a notch past where it was going, the picture painted again whenever the camera is a notch from it; any
-other press during a glide, a key, a click or the wheel, and `+` or `-` during a fade, lands it at once and then acts,
-and the picture is painted in that frame whenever it no longer covers the camera on screen (`UpdateMap.jump_paints`),
-the button held or not; a directive from the bus, a capture and a window run with `STRIDE_VIZ_STILL` land at once, so
-every capture reads a view at rest. The window keeps the map as an offscreen picture, repainted only when the camera,
-the window or the data changes; mid-drag the picture slides with the cursor and the release repaints it, and mid-swipe
-it is laid back scaled to the zoom, repainted each time the zoom is a click from it and once the wheel has rested, which
-is when the tiles of the zoom it rests at are asked for. The picture is held in the framebuffer's own pixels, so on a
-HiDPI display its lines and names are as sharp as the text drawn straight to the screen. The picture and heat's counting
-texture each hold the whole window, so they are painted and laid back at the whole window's size whatever share the
-views hold; `just viz-pane` (`tools/viz-pane.sh`) captures every view beside the open panel at the default split and the
-narrowest, and with it closed, and fails when the routes leave the middle of the map, anything a view draws crosses the
-divider, or the text is not the size it is with the panel closed. CI runs it on the beginner fake athlete in her
-`viz-shapes` job, under Xvfb. Each line keeps a dense point list for close zooms and a sparse one for wide zooms, since
-a full backfill holds millions of points and every repaint walks the list it draws.
+(`Map.glide_how`, `Map.slide_zoom`), and for every `+` and `-` however fast they are pressed, the picture slides and
+scales with the camera as it does under a drag, painted again whenever the camera is a click from it, at most once on
+the way for one press, and once the camera lands. Between any others, as from one place to the next across a country or
+an ocean, or from a street to a whole region, a slide would cross ground no tile has reached yet or paint again and
+again on its way, so the picture fades into the map's ground over the first half and the new view's picture, painted
+once at the half, rises out of it over the second. A glide asks for the tiles of the view it goes to as it starts. A `+`
+or `-` during a slide takes it on from the camera on screen to a notch past where it was going, the picture painted
+again whenever the camera is a notch from it; any other press during a glide, a key, a click or the wheel, and `+` or
+`-` during a fade, lands it at once and then acts, and the picture is painted in that frame whenever it no longer covers
+the camera on screen (`UpdateMap.jump_paints`), the button held or not; a directive from the bus, a capture and a window
+run with `STRIDE_VIZ_STILL` land at once, so every capture reads a view at rest. The window keeps the map as an
+offscreen picture, repainted only when the camera, the window or the data changes; mid-drag the picture slides with the
+cursor and the release repaints it, and mid-swipe it is laid back scaled to the zoom, repainted each time the zoom is a
+click from it and once the wheel has rested, which is when the tiles of the zoom it rests at are asked for. The picture
+is held in the framebuffer's own pixels, so on a HiDPI display its lines and names are as sharp as the text drawn
+straight to the screen. The picture and heat's counting texture each hold the whole window, so they are painted and laid
+back at the whole window's size whatever share the views hold; `just viz-pane` (`tools/viz-pane.sh`) captures every view
+beside the open panel at the default split and the narrowest, and with it closed, and fails when the routes leave the
+middle of the map, anything a view draws crosses the divider, or the text is not the size it is with the panel closed.
+CI runs it on the beginner fake athlete in her `viz-shapes` job, under Xvfb. Each line keeps a dense point list for
+close zooms and a sparse one for wide zooms, since a full backfill holds millions of points and every repaint walks the
+list it draws.
 
 When the routes gather in more than one place, as a trip abroad makes them, the chip row right of the modes names every
 place in a choice row of its own (`MapPlaces`, `Map.place_row`). The places are `Geo.focus`'s clusters, the rule applied

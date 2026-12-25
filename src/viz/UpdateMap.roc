@@ -640,14 +640,18 @@ UpdateMap :: [].{
 		map_moved2 = if (on_route) Bool.True else if (map_refit) Bool.False else model.map.moved or map_did_drag or map_zoomed
 		map_rest = Map.rest_cam({ ..model, win, map: { ..model.map, moved: map_moved2, cam: map_cam2, place: map_place2 } })
 		# a change of place, 0, + and - glide from the camera on screen to
-		# where the map then rests (Map.glide_how), unless `glides` is off, as
-		# it is for a directive, a capture and a still window, which land at
+		# where the map then rests (Map.glide_how; + and - always slide, since
+		# quick presses carry the target on past what one of them would, and a
+		# fade would dim the map under the hand), unless `glides` is off, as it
+		# is for a directive, a capture and a still window, which land at
 		# once; a glide that has run its time lands
 		on_screen = Map.cam({ ..model, win, tick })
 		glided = map_fit or picked or key_notches != 0.0
+		stepped = key_notches != 0.0 and !(map_fit) and !(picked)
+		how = if (stepped) Slide else Map.glide_how(on_screen, map_rest, map_r)
 		map_glide2 =
 			if glided and glides and !(same_cam(on_screen, map_rest)) {
-				Gliding({ from: on_screen, at: tick, ms: Map.glide_ms, how: Map.glide_how(on_screen, map_rest, map_r) })
+				Gliding({ from: on_screen, at: tick, ms: Map.glide_ms, how })
 			} else if glided or !(Map.gliding(model.map.glide, tick)) {
 				Still
 			} else {
@@ -1129,14 +1133,23 @@ covered = |run|
 # - pressed twice and six times while the first glide runs takes the
 # glide on from the camera on screen each time, and the picture is
 # repainted before it is a notch from the camera, so no frame stretches it
-# over bare ground; the map rests six notches out
+# over bare ground, and none fades the map; the map rests six notches out
 expect {
 	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
 	m = { ..zoom_model(c), tick: 99, map: { ..(zoom_model(c)).map, painted: c } }
 	twice = map_run(m, [{ tick: 100, keys: [KeyMinus], button: Up }, { tick: 104, keys: [KeyMinus], button: Up }])
 	six = map_run(m, List.map([100, 102, 104, 106, 108, 110], |t| { tick: t, keys: [KeyMinus], button: Up }))
 	end = ((List.last(six)) ?? m).map
-	covered(twice) and covered(six) and (end.cam.mpp - 40.0 * F32.pow(1.25, 6.0)).abs() < 0.01 and end.painted == end.cam
+	slides = |run|
+		List.all(
+			run,
+			|x|
+				match x.map.glide {
+					Gliding(g) => g.how == Slide
+					Still => Bool.True
+				},
+		)
+	covered(twice) and covered(six) and slides(six) and (end.cam.mpp - 40.0 * F32.pow(1.25, 6.0)).abs() < 0.01 and end.painted == end.cam
 }
 
 # N then + within half a fade lands the fade on the place and slides from
