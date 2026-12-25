@@ -723,27 +723,28 @@ dumbbell estimate is per hand too.
 Each exercise logged with a weight on enough days also has a **trend**, `trend` in the JSON, shown beside the
 first-against-latest table rather than in place of it: the least-squares line through its daily estimates over the
 twelve weeks up to today. A second table holds only the exercises with one, each as where its line starts and ends and
-how it reads, `100 to 106 kg in 11 wks, rising` (`start_kg` and `end_kg`), beside the slope a week with the slope's 95%
-range (Student's t times its standard error, `kg_per_week`, `lo_kg_per_week`, `hi_kg_per_week`) and the days it stands
-on; with none, the table is left out. One sentence under it counts the exercises with a trend among those that lifted a
-weight and says what gives one: a latest estimate within 4 weeks of today, 4 days with an estimate at least 8 weeks
-apart, and 2 of them in each half of that span, so that one old day cannot decide the line alone. These are best
-approximations rather than published limits (ADR 0026). A lift without a trend gets no line of reasons on the screen;
-the JSON names why for the coach (`known: false`, `absent_reason_code`: `no_estimate`, `stale` with its last day in
-`to`, `too_few_days`, `too_short` or `uneven`) with the days and span there are. A history of classes that rotate their
-lifts, most done a handful of times, has few trends, and its screen is the first-against-latest table and that one
-sentence. `direction` reads the range against a band of 2% of the mean estimate over the span: `rising` or `falling`
-when the whole range is on one side of zero and the change clears the band, `flat` when the whole range stays inside it,
-and `unclear` otherwise, when the days scatter too much to tell or the range is on one side of zero but reaches across
-the band's edge; the screen writes an unclear line as `no clear change in 11 wks`, with no figure. A lift logged at the
-same weight and reps every time is `flat` with a range of 0, never missing. Days estimated from 11 or 12 reps stay in
-the line and are counted in `approx_days`; the screen marks such a line `~`. A change of rep range moves the estimate by
-itself, so a trend across one is partly that change. Each month also carries `tonnage_per_session_kg`, its tonnage over
-`lifted`, the sessions with a set that moved a weight for reps, which a month with fewer sessions logged leaves alone
-where the total falls; bodyweight sets and holds add no tonnage, so their sessions are not counted under it, and a month
-whose sessions lifted none has `tonnage_per_session_known: false`. The window's lifts tab shows each lift's first and
-latest heaviest weights as before, and under them its trend where it has one, else its latest estimate; the direction
-mark beside its sparkline is the trend's where there is one, else first against latest.
+how it reads, `100 to 106 kg in 11 wks, rising` (`start_kg` and `end_kg`, to a tenth when whole units would read the
+same), beside the slope a week with the slope's 95% range (Student's t times its standard error, `kg_per_week`,
+`lo_kg_per_week`, `hi_kg_per_week`) and the days it stands on; with none, the table is left out. One sentence under it
+counts the exercises with a trend among those that lifted a weight and says what gives one: a latest estimate within 4
+weeks of today, 4 days with an estimate at least 8 weeks apart, and 2 of them in each half of that span, so that one old
+day cannot decide the line alone. These are best approximations rather than published limits (ADR 0026). A lift without
+a trend gets no line of reasons on the screen; the JSON names why for the coach (`known: false`, `absent_reason_code`:
+`no_estimate`, `stale` with its last day in `to`, `too_few_days`, `too_short` or `uneven`) with the days and span there
+are. A history of classes that rotate their lifts, most done a handful of times, has few trends, and its screen is the
+first-against-latest table and that one sentence. `direction` reads the range against a band of 2% of the mean estimate
+over the span: `rising` or `falling` when the whole range is on one side of zero and the change clears the band, `flat`
+when the whole range stays inside it, and `unclear` otherwise, when the days scatter too much to tell or the range is on
+one side of zero but reaches across the band's edge; the screen writes an unclear line as `no clear change in 11 wks`,
+with no figure. A lift logged at the same weight and reps every time is `flat` with a range of 0, never missing. Days
+estimated from 11 or 12 reps stay in the line and are counted in `approx_days`; the screen marks such a line `~`. A
+change of rep range moves the estimate by itself, so a trend across one is partly that change. Each month also carries
+`tonnage_per_session_kg`, its tonnage over `lifted`, the sessions with a set that moved a weight for reps, which a month
+with fewer sessions logged leaves alone where the total falls; bodyweight sets and holds add no tonnage, so their
+sessions are not counted under it, and a month whose sessions lifted none, like one under the coverage bar, has
+`tonnage_per_session_known: false`. The window's lifts tab shows each lift's first and latest heaviest weights as
+before, and under them its trend where it has one, else its latest estimate; the direction mark beside its sparkline is
+the trend's where there is one, else first against latest.
 
 ### `stride tte <watts> [sport]`
 

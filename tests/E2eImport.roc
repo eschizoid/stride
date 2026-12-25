@@ -200,6 +200,11 @@ E2eImport :: [].{
 		check!("...and, its one day years before today, a trend that is stale and names that day", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Curl\") | .trend | [.known, .absent_reason_code, .to, .direction]] | tojson") == "[[false,\"stale\",\"2018-06-04\",\"\"]]")?
 		check!("...and the human table shows the bodyweight top set as reps", Str.contains(stride_human!(ctx.bin, ctx.home, ["strength"]), "2018-07-01  8 reps") and Str.contains(stride_human!(ctx.bin, ctx.home, ["strength"]), "2018-07-04  12 reps"))?
 		check!("every month with tonnage carries it per session that lifted a weight, and a month whose sessions lifted none says it has no such figure", strjq!(ctx, ["strength"], "[.data.monthly[] | select(.tonnage_known)] | (length > 0) and all(.[]; if .lifted > 0 then .tonnage_per_session_known and (((.tonnage_per_session_kg * .lifted - .tonnage_kg) | fabs) < 0.001) else (.tonnage_per_session_known | not) end)") == "true")?
+		# a month of one loaded session and one of bodyweight sets counts one
+		# session that lifted under its two with sets
+		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance) VALUES (9790,'loaded','WeightTraining','2017-03-06T07:00:00Z',2700,0),(9791,'bodyweight','WeightTraining','2017-03-08T07:00:00Z',2700,0); INSERT INTO strength_sets (activity_id, ordinal, exercise, sets, reps, weight_kg, source) VALUES (9790, 0, 'Goblet Squat', 3, 8, 16.0, 'strava'), (9791, 0, 'Push Up', 3, 10, 0, 'strava');")
+		check!("...a session of bodyweight sets has sets but lifted nothing, so it is not counted under the tonnage per session", strjq!(ctx, ["strength"], "[.data.monthly[] | select(.month == \"2017-03\") | [.covered, .lifted]] | tojson") == "[[2,1]]")?
+		_ = sql!(ctx.db, "DELETE FROM strength_sets WHERE activity_id IN (9790, 9791); DELETE FROM activities WHERE id IN (9790, 9791);")
 		# holds: three one-minute Curl holds at 9.1 kg, logged with a duration and
 		# no reps, beside rep-counted Curls in the same workout. The holds fold into
 		# one row at 0 reps with their seconds, add no tonnage, and report as their

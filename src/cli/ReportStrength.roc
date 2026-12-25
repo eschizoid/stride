@@ -24,20 +24,22 @@ ReportStrength :: [].{
 	# one-rep max (core.RepMax, Epley) from its best set, read on one side's
 	# reps for a per-side set, with a known flag for the days no set can give
 	# one and an approx flag for an estimate from more reps than the accuracy
-	# studies advise. Each exercise's progress is the slope of those daily
-	# estimates over its last twelve weeks (core.StrengthTrend, the rule the
-	# window's lifts view reads too), with its 95% range and the days it
-	# stands on, or why it has none.
+	# studies advise. Every repeated exercise shows its first and latest top
+	# set; an exercise with enough recent days also has a trend, the line
+	# through those daily estimates over the twelve weeks to today
+	# (core.StrengthTrend, the rule the window's lifts view reads too), shown
+	# beside the first and latest, never in place of them. Why the others
+	# have none is in the JSON for the coach, not on the screen.
 	#
 	# Every figure rides with the fact that qualifies it. Monthly tonnage
 	# carries covered/total (strength_coverage — tracked sessions carry a
 	# pasted breakdown, instructor-led classes never can, so a bare total
 	# reads a coverage shift as a training trend) and the tonnage per
-	# session with sets, which a coverage shift leaves alone, and a month
-	# the spine view refuses still appears here with tonnage_known false:
-	# the report lists what the chart withholds, because a table can qualify
-	# a number where a curve cannot. The session counts make the gaps
-	# themselves visible: a pasted session that parsed to nothing is a
+	# session that lifted a weight, which a coverage shift leaves alone, and
+	# a month the spine view refuses still appears here with tonnage_known
+	# false: the report lists what the chart withholds, because a table can
+	# qualify a number where a curve cannot. The session counts make the
+	# gaps themselves visible: a pasted session that parsed to nothing is a
 	# different fact from a session never pasted, and both are different
 	# from covered.
 	Point : { date : Str, top_kg : F64, kg_reps : F64, top_reps : I64, top_per_side : Bool, total_reps : I64, top_hold_s : I64, total_hold_s : I64, e1rm_kg : F64, e1rm_reps : I64, e1rm_known : Bool, e1rm_approx : Bool }

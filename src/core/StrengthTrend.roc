@@ -215,33 +215,54 @@ StrengthTrend :: [].{
 	weeks_of : I64 -> I64
 	weeks_of = |span| span // 7
 
-	# a mass as a whole number of the view's unit
-	whole : [Metric, Imperial], F64 -> Str
-	whole = |units, kg| {
+	# a mass in the view's unit, whole, or to a tenth
+	mass_in : [Metric, Imperial], F64, Bool -> Str
+	mass_in = |units, kg, tenths| {
 		v = match units {
 			Metric => kg
 			Imperial => kg / Units.lb_kg
 		}
-		I64.to_str(v.round_to_i64_try() ?? 0)
+		if (tenths) Fmt.tenths(Fmt.tenths_of(v)) else I64.to_str(v.round_to_i64_try() ?? 0)
 	}
 
-	# The line as both surfaces print it, in words a reader without
-	# statistics reads: where it starts and ends over its weeks, and how it
-	# reads, `~` first when an estimate from 11 or 12 reps is in it,
-	# "100 to 106 kg in 11 wks, rising". An unclear line shows no figure,
-	# which would read as a gain or a loss it does not support.
-	line_text : [Metric, Imperial], Slope -> Str
-	line_text = |units, s| {
+	# Where the line starts and ends in the view's unit, `~` first when an
+	# estimate from 11 or 12 reps is in it: whole units, or tenths when a
+	# rising or falling line's whole ends would read the same, so the words
+	# never say "10 to 10" of a line that moves: "100 to 106 kg",
+	# "10.1 to 10.5 kg"; a flat line's equal whole ends agree with it
+	ends_text : [Metric, Imperial], Slope -> Str
+	ends_text = |units, s| {
 		unit = match units {
 			Metric => "kg"
 			Imperial => "lb"
 		}
+		tenths = s.direction != Flat and mass_in(units, s.start_kg, Bool.False) == mass_in(units, s.end_kg, Bool.False)
+		"${if (s.approx_days > 0) "~" else ""}${mass_in(units, s.start_kg, tenths)} to ${mass_in(units, s.end_kg, tenths)} ${unit}"
+	}
+
+	# The line as `stride strength` prints it, in words a reader without
+	# statistics reads: where it starts and ends over its weeks, and how it
+	# reads, "100 to 106 kg in 11 wks, rising". An unclear line shows no
+	# figure, which would read as a gain or a loss it does not support.
+	line_text : [Metric, Imperial], Slope -> Str
+	line_text = |units, s| {
 		wks = "${I64.to_str(weeks_of(s.span_days))} wks"
 		match s.direction {
 			Unclear => "no clear change in ${wks}"
-			d => "${if (s.approx_days > 0) "~" else ""}${whole(units, s.start_kg)} to ${whole(units, s.end_kg)} ${unit} in ${wks}, ${direction_code(d)}"
+			d => "${ends_text(units, s)} in ${wks}, ${direction_code(d)}"
 		}
 	}
+
+	# The line as a lift row in the window prints it, under the row's
+	# heaviest weights, so it names what it measures: "e1RM 100 to 106 kg,
+	# rising". The row has no room for the weeks, which the view's title
+	# states once.
+	row_text : [Metric, Imperial], Slope -> Str
+	row_text = |units, s|
+		match s.direction {
+			Unclear => "e1RM no clear change"
+			d => "e1RM ${ends_text(units, s)}, ${direction_code(d)}"
+		}
 
 	# what a line stands on, or what there is under the minimum: the days
 	# with an estimate and the weeks they span
@@ -416,3 +437,24 @@ day_at = |i| {
 # the whole numbers 0 to 8
 nine : List(I64)
 nine = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+
+# ends that round to the same whole unit print to a tenth, in kilograms and
+# in pounds, so a rising line never reads "8 to 8 kg": an 8 kg dumbbell
+# rising to 8.4 kg, and a 10 lb dumbbell rising to 10.4 lb
+expect {
+	s = |start, end| { kg_per_week: 0.05, lo_kg_per_week: 0.04, hi_kg_per_week: 0.06, start_kg: start, end_kg: end, direction: Rising, days: 9, approx_days: 0, from: "2026-08-01", to: "2026-09-26", span_days: 56 }
+	StrengthTrend.line_text(Metric, s(8.0, 8.4)) == "8.0 to 8.4 kg in 8 wks, rising"
+		and StrengthTrend.line_text(Imperial, s(4.5359237, 4.7173606)) == "10.0 to 10.4 lb in 8 wks, rising"
+		and StrengthTrend.line_text(Metric, s(10.1, 10.46)) == "10.1 to 10.5 kg in 8 wks, rising"
+		and StrengthTrend.line_text(Metric, s(8.0, 9.0)) == "8 to 9 kg in 8 wks, rising"
+		and StrengthTrend.line_text(Metric, { ..s(60.1, 60.3), direction: Flat }) == "60 to 60 kg in 8 wks, flat"
+		and StrengthTrend.row_text(Metric, s(100.2, 106.4)) == "e1RM 100 to 106 kg, rising"
+		and StrengthTrend.row_text(Metric, { ..s(100.0, 101.0), direction: Unclear }) == "e1RM no clear change"
+}
+
+# the late half needs its days too: days 0, 3 and 7 at 100 kg and one at
+# 80 kg on day 83 leave one day in the later half, so no line
+expect {
+	d = |i, kg| { day: day_at(i), kg, approx: Bool.False }
+	StrengthTrend.trend([d(0, 100.0), d(3, 100.0), d(7, 100.0), d(83, 80.0)], base + 83) == Uneven({ days: 4, span_days: 83 })
+}
