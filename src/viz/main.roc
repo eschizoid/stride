@@ -101,7 +101,6 @@ import DemoCatalog
 import DemoData
 import DemoDraw
 import LiftStage
-import Marks
 import UpdateList
 import UpdateLists
 import UpdateMap
@@ -2235,7 +2234,7 @@ paint_demo! = |model, frame|
 								DemoDraw.draw_in!(f, run, { x: at.fit.x * tw, y: at.fit.y * th, w: at.fit.w * tw, h: at.fit.h * th }, tw, th)
 							},
 						)
-						Marks.picture!(frame, t.rt, at.px, 255)
+						frame.texture!({ texture: t.rt.texture(), source: Region(t.rt.source()), placement: Into({ x: at.px.x, y: at.px.y, width: at.px.w, height: at.px.h }), tint: Color.white })
 					}
 					_ => {}
 				}

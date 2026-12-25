@@ -65,10 +65,11 @@ LiftPage :: [].{
 	body_share : F32
 	body_share = 0.62
 
-	# the least height the numbers keep under a body: the lift's name, the
-	# exercise drawn, two lines of numbers and the count of the rest
+	# the least height the numbers keep under a body: the lift's name on
+	# two lines, the exercise drawn, a fact whose value wraps to lines of
+	# its own under its label, and the count of the rest
 	facts_body_least : F32
-	facts_body_least = 140
+	facts_body_least = 200
 
 	# whether the open lift's movement shows or opens
 	shows_body : Ui.Model -> Bool

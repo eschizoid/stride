@@ -396,7 +396,8 @@ expect {
 }
 
 # The stage draws the open lift's chart wherever the gate's sizes leave its
-# plot its least height, and its points sit inside the stage's card.
+# plot its least height, and its points sit inside the stage's card; a
+# stage that shows the lift's movement leaves the chart to the lift's card.
 expect List.all(
 	List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model)) and !(f.model.lifts.find.on)),
 	|f| {
@@ -404,7 +405,7 @@ expect List.all(
 		card = d.st.box
 		match d.plot {
 			Ok(p) => List.all(p.pts, |pt| Marks.inside(pt.x, pt.y, card))
-			Err(_) => d.title == LiftStage.nothing_text
+			Err(_) => d.title == LiftStage.nothing_text or LiftStage.shows_body(d.st.demo)
 		}
 	},
 )

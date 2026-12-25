@@ -58,21 +58,21 @@ DemoChips :: [].{
 	}
 
 	# a chip's width before it is placed: as wide as its words need
-	width_of : Want -> F32
-	width_of = |w| Segmented.snug_span(w.labels)
+	width_of : Scene.Measure, Want -> F32
+	width_of = |measure, w| Segmented.snug_span(measure, w.labels)
 
 	# The chips in rows from (x, top) inside the width w. Centred rows keep
 	# the chips' order, a new row where the next chip would pass the right
 	# edge, each row centred in the width. Left rows put each chip in the
 	# first row with room for it, so short chips share a row and the chips
 	# take as few rows as their order allows.
-	flow : F32, F32, F32, [Left, Centre], List(Want) -> List(Chip)
-	flow = |x, w, top, align, wants| {
+	flow : Scene.Measure, F32, F32, F32, [Left, Centre], List(Want) -> List(Chip)
+	flow = |measure, x, w, top, align, wants| {
 		placed = List.fold(
 			wants,
 			{ ends: [], out: [] },
 			|acc, want| {
-				wd = width_of(want)
+				wd = width_of(measure, want)
 				fits = |e| e == x or e + wd <= x + w
 				row = match align {
 					Left => List.find_first_index(acc.ends, fits) ?? List.len(acc.ends)
@@ -97,7 +97,7 @@ DemoChips :: [].{
 				}
 				y = top + U64.to_f32(p.row) * pitch
 				x0 = p.at + shift
-				c = Segmented.snug(x0, p.want.labels, p.want.chosen)
+				c = Segmented.snug(measure, x0, p.want.labels, p.want.chosen)
 				{ control: moved(c, y - Segmented.top), acts: p.want.acts }
 			},
 		)
@@ -150,11 +150,12 @@ DemoChips :: [].{
 # centred in it when asked, and a click lands on the act of the option
 # under it and on none off every chip
 expect {
+	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 7.2
 	ask = StateLifts.no_demo.ask
 	wants = DemoChips.clock({ ..StateLifts.no_demo, ask: { ..ask, mistake: Wrong("knees") } })
-	wide = DemoChips.flow(0, 1000, 100, Left, wants)
-	narrow = DemoChips.flow(0, 200, 100, Left, wants)
-	centred = DemoChips.flow(0, 1000, 100, Centre, wants)
+	wide = DemoChips.flow(measure, 0, 1000, 100, Left, wants)
+	narrow = DemoChips.flow(measure, 0, 200, 100, Left, wants)
+	centred = DemoChips.flow(measure, 0, 1000, 100, Centre, wants)
 	first = |cs| (List.first(cs)).map_ok(|c| c.control.box) ?? { x: -1, y: -1, w: 0, h: 0 }
 	List.len(wants) == 4 and List.all(wide, |c| c.control.box.y == 100)
 		and List.any(narrow, |c| c.control.box.y > 100) and (first(centred)).x > 0
@@ -166,10 +167,11 @@ expect {
 # left rows put a short chip in the first row with room for it, so a long
 # chip between two short ones leaves them sharing the first row
 expect {
+	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 7.2
 	chip = |label| { labels: [label], chosen: 1, acts: [Pause] }
-	short = DemoChips.width_of(chip("Knees cave in"))
-	long = DemoChips.width_of(chip("Heels come off the floor"))
+	short = DemoChips.width_of(measure, chip("Knees cave in"))
+	long = DemoChips.width_of(measure, chip("Heels come off the floor"))
 	room = short + long - 1
-	cs = DemoChips.flow(0, room, 0, Left, [chip("Knees cave in"), chip("Heels come off the floor"), chip("Back rounds")])
+	cs = DemoChips.flow(measure, 0, room, 0, Left, [chip("Knees cave in"), chip("Heels come off the floor"), chip("Back rounds")])
 	List.map(cs, |c| c.control.box.y) == [0, DemoChips.pitch, 0]
 }

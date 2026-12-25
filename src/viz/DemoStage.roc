@@ -29,7 +29,7 @@ DemoStage :: [].{
 
 	Bar : { name : Str, index : U64, row : Labels.Rect, bar : Labels.Rect, on : Bool }
 
-	Line : { text : Str, x : F32, y : F32, color : Color.Rgba }
+	Line : { text : Str, x : F32, y : F32, color : Color.Rgba, region : Labels.Rect }
 
 	Lay : { picture : Labels.Rect, fit : Labels.Rect, chips : List(DemoChips.Chip), bars : List(Bar), lines : List(Line), mx : F32, my : F32 }
 
@@ -75,25 +75,25 @@ DemoStage :: [].{
 		}
 
 	# the clock's chips on the room's foot, centred, and the height they take
-	foot_chips : Labels.Rect, List(DemoChips.Want) -> { chips : List(DemoChips.Chip), h : F32 }
-	foot_chips = |room, wants| {
-		h = DemoChips.height(DemoChips.flow(room.x, room.w, 0, Centre, wants))
-		{ chips: DemoChips.flow(room.x, room.w, room.y + room.h - h + DemoChips.gap, Centre, wants), h }
+	foot_chips : Scene.Measure, Labels.Rect, List(DemoChips.Want) -> { chips : List(DemoChips.Chip), h : F32 }
+	foot_chips = |measure, room, wants| {
+		h = DemoChips.height(DemoChips.flow(measure, room.x, room.w, 0, Centre, wants))
+		{ chips: DemoChips.flow(measure, room.x, room.w, room.y + room.h - h + DemoChips.gap, Centre, wants), h }
 	}
 
 	wide : Scene.Measure, Labels.Rect, StateLifts.Demo, StateLifts.Shown, F32, F32 -> Lay
 	wide = |measure, room, d, s, mx, my| {
-		clock = foot_chips(room, DemoChips.clock(d))
+		clock = foot_chips(measure, room, DemoChips.clock(d))
 		above = F32.max(0, room.h - clock.h)
 		ms = ranked(s.muscles)
 		names_w = List.fold(ms, 0, |a, m| F32.max(a, measure(m.name, text_size, Data)))
 		side = if (List.is_empty(ms)) 0 else F32.min(room.w * 0.3, names_w + 6 + bar_room)
 		watch_w = F32.max(110, F32.min(190, room.w * 0.36))
 		bars = bars_of(measure, ms, { x: room.x, y: room.y + head_pitch, w: side, h: above - head_pitch }, d.ask)
-		muscle_head = if (List.is_empty(bars)) [] else [{ text: muscles_text, x: room.x, y: room.y, color: Theme.ink_faint }]
+		muscle_head = if (List.is_empty(bars)) [] else [{ text: muscles_text, x: room.x, y: room.y, color: Theme.ink_faint, region: room }]
 		right = { x: room.x + room.w - watch_w, y: room.y + head_pitch, w: watch_w, h: above - head_pitch }
 		watch = watch_rows(measure, right, s.mistakes, d.ask)
-		watch_head = if (List.is_empty(watch.chips)) [] else [{ text: watch_text, x: right.x, y: room.y, color: Theme.ink_faint }]
+		watch_head = if (List.is_empty(watch.chips)) [] else [{ text: watch_text, x: right.x, y: room.y, color: Theme.ink_faint, region: room }]
 		{
 			picture: { x: room.x, y: room.y, w: room.w, h: above },
 			fit: { x: room.x + side, y: room.y, w: F32.max(0, room.w - side - watch_w), h: above },
@@ -112,9 +112,9 @@ DemoStage :: [].{
 	narrow : Scene.Measure, Labels.Rect, StateLifts.Demo, StateLifts.Shown, F32, F32 -> Lay
 	narrow = |measure, room, d, s, mx, my| {
 		numbered = List.map_with_index(DemoChips.mistakes(s, d.ask), |w, i| { ..w, labels: [U64.to_str(i + 1)] })
-		clock0 = foot_chips(room, DemoChips.clock(d))
-		num_h = DemoChips.height(DemoChips.flow(room.x, room.w, 0, Centre, numbered))
-		nums = DemoChips.flow(room.x, room.w, room.y + room.h - clock0.h - num_h + DemoChips.gap, Centre, numbered)
+		clock0 = foot_chips(measure, room, DemoChips.clock(d))
+		num_h = DemoChips.height(DemoChips.flow(measure, room.x, room.w, 0, Centre, numbered))
+		nums = DemoChips.flow(measure, room.x, room.w, room.y + room.h - clock0.h - num_h + DemoChips.gap, Centre, numbered)
 		clock = { chips: List.concat(nums, clock0.chips), h: clock0.h + num_h }
 		shown = shown_id(d.ask)
 		said = |m, i| List.map(LiftPage.wrap(measure, "${U64.to_str(i + 1)} ${m.label}", text_size, Data, room.w), |t| { text: t, color: if (m.id == shown) Theme.ink else Theme.ink_muted })
@@ -123,7 +123,7 @@ DemoStage :: [].{
 		names = if (apart) each else List.join(List.map_with_index(List.take_first(s.mistakes, 3), |m, i| if (m.id == shown) said(m, i) else []))
 		names_h = U64.to_f32(List.len(names)) * name_pitch
 		top = room.y + room.h - clock.h - names_h
-		lines = List.map_with_index(names, |n, i| { text: n.text, x: room.x, y: top + U64.to_f32(i) * name_pitch, color: n.color })
+		lines = List.map_with_index(names, |n, i| { text: n.text, x: room.x, y: top + U64.to_f32(i) * name_pitch, color: n.color, region: room })
 		picture = { x: room.x, y: room.y, w: room.w, h: F32.max(0, top - room.y - 4) }
 		{ picture, fit: picture, chips: clock.chips, bars: [], lines, mx, my }
 	}
@@ -147,7 +147,7 @@ DemoStage :: [].{
 	watch_rows : Scene.Measure, Labels.Rect, List(DemoCatalog.Mistake), StateLifts.Ask -> { chips : List(DemoChips.Chip), lines : List(Line) }
 	watch_rows = |measure, col, mistakes, ask| {
 		shown = shown_id(ask)
-		chip_w = Segmented.snug_span(["1"])
+		chip_w = Segmented.snug_span(measure, ["1"])
 		text_x = col.x + chip_w + 6
 		text_w = F32.max(20, col.x + col.w - text_x)
 		foot = col.y + col.h
@@ -156,15 +156,15 @@ DemoStage :: [].{
 			{ y: col.y, chips: [], lines: [] },
 			|acc, e| {
 				words = LiftPage.wrap(measure, e.m.label, text_size, Data, text_w)
-				h = F32.max(Segmented.height, U64.to_f32(List.len(words)) * name_pitch) + DemoChips.gap
+				h = F32.max(Segmented.height, U64.to_f32(List.len(words)) * name_pitch + 6) + DemoChips.gap
 				if acc.y + h - DemoChips.gap > foot {
 					acc
 				} else {
 					on = e.m.id == shown
-					c = DemoChips.moved(Segmented.snug_button(col.x, U64.to_str(e.i + 1), on), acc.y - Segmented.top)
+					c = DemoChips.moved(Segmented.snug_button(measure, col.x, U64.to_str(e.i + 1), on), acc.y - Segmented.top)
 					row = { x: col.x, y: acc.y, w: col.w, h: h - DemoChips.gap }
 					control = { box: c.box, segs: List.map(c.segs, |sg| { ..sg, hit: row }) }
-					ls = List.map_with_index(words, |t, k| { text: t, x: text_x, y: acc.y + 4 + U64.to_f32(k) * name_pitch, color: if (on) Theme.ink else Theme.ink_muted })
+					ls = List.map_with_index(words, |t, k| { text: t, x: text_x, y: acc.y + 4 + U64.to_f32(k) * name_pitch, color: if (on) Theme.ink else Theme.ink_muted, region: row })
 					{ y: acc.y + h, chips: List.append(acc.chips, { control, acts: [ShowMistake(e.m.id)] }), lines: List.concat(acc.lines, ls) }
 				}
 			},
@@ -210,12 +210,12 @@ DemoStage :: [].{
 
 	# a muscle's bar in the body's muscle colour while lit, faint while not
 	bar_c : Bool -> Color.Rgba
-	bar_c = |on| if (on) Theme.muscle_c else Color.with_alpha(Theme.ink_faint, 90)
+	bar_c = |on| if (on) Theme.muscle_c else Color.with_alpha(Theme.ink_faint, Theme.a_stub)
 
 	texts : Scene.Measure, Lay, Labels.Rect -> List(Labels.Label(Scene.Item))
 	texts = |measure, l, region| {
 		at = |t, x, y, c| Scene.fixed(measure, Scene.data(t, text_size, c), { x, y, align: Left }, region)
-		lines = List.map(l.lines, |ln| at(ln.text, ln.x, ln.y, ln.color))
+		lines = List.map(l.lines, |ln| Scene.fixed(measure, Scene.data(ln.text, text_size, ln.color), { x: ln.x, y: ln.y, align: Left }, ln.region))
 		names = List.map(l.bars, |b| at(b.name, b.row.x + 4, b.row.y + 1, if (b.on) Theme.ink_muted else Theme.ink_faint))
 		List.join([lines, names, DemoChips.texts(l.chips, measure)])
 	}
@@ -223,7 +223,7 @@ DemoStage :: [].{
 	shapes : Lay -> List(Marks.Shape)
 	shapes = |l| {
 		hot = List.join(List.map(l.bars, |b| if (Marks.inside(l.mx, l.my, b.row)) Segmented.lit(b.row, Hot) else []))
-		bars = List.join(List.map(l.bars, |b| Marks.round(b.bar, 3, bar_c(b.on))))
+		bars = List.join(List.map(l.bars, |b| Marks.round(b.bar, Theme.bar_r, bar_c(b.on))))
 		List.join([hot, bars, DemoChips.shapes(l.chips, l.mx, l.my)])
 	}
 
