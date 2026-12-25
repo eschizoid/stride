@@ -353,7 +353,7 @@ expect {
 	bridge = at("with the bridge open ")
 	values = |f| List.map(GateLifts.facts_of(f.model), |x| x.value)
 	stage = |f| LiftStage.drawn(f.model, GateKit.measure)
-	List.contains(values(squat), "8 kg, one day so far") and List.contains(values(squat), "10.7 kg") and List.contains(values(squat), "one day in the last 12 wks, needs 4 over 8 wks")
+	List.contains(values(squat), "8 kg, one day so far") and List.contains(values(squat), "10.7 kg") and List.contains(values(squat), "e1RM on 1 day in the last 12 wks, needs 4 over 8 wks")
 		and List.contains(values(bridge), "no weight logged") and List.contains(values(bridge), "none: no weight logged") and List.contains(values(bridge), "12, one day so far")
 		and (stage(squat)).title == "heaviest weight a day, kg" and (stage(squat)).note == LiftStage.one_day_text
 		and (stage(bridge)).title == "most reps in one set a day"

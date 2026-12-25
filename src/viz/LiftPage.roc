@@ -101,8 +101,8 @@ LiftPage :: [].{
 	# The last session's lifts first, in the order it logged them, then
 	# every other lift ever logged as the book orders it, the newest first.
 	# A lift is held by its name as stored, which the bus and the focus row
-	# name it by; the session's rows carry the name as drawn (DbKit.named),
-	# so a lift joins the first group by its drawn name.
+	# name it by, and the session's rows carry it so too, so two names that
+	# draw alike stay two lifts.
 	ordered : Db.StrengthView -> List(Db.Lift)
 	ordered = |sv| {
 		first = firsts(sv)
@@ -117,7 +117,7 @@ LiftPage :: [].{
 	firsts : Db.StrengthView -> List(Db.Lift)
 	firsts = |sv| {
 		names = List.fold(sv.last.log.rows, [], |acc, r| if (List.contains(acc, r.exercise)) acc else List.append(acc, r.exercise))
-		List.keep_oks(names, |n| List.find_first(sv.lifts, |l| shown(l.exercise) == n))
+		List.keep_oks(names, |n| List.find_first(sv.lifts, |l| l.exercise == n))
 	}
 
 	# how many of the list's first lifts are the last session's
@@ -251,7 +251,8 @@ LiftPage :: [].{
 	}
 
 	# a text's words as the plan rule reads them: runs of ASCII letters and
-	# digits, lower case
+	# digits, lower case, a plain plural read as its singular ("squats" as
+	# "squat"; a word ending in "ss" keeps it)
 	words_of : Str -> List(Str)
 	words_of = |s| {
 		w = List.fold(
@@ -266,8 +267,12 @@ LiftPage :: [].{
 					{ done: List.append(acc.done, Str.from_utf8_lossy(acc.cur)), cur: [] }
 				},
 		)
-		if (List.is_empty(w.cur)) w.done else List.append(w.done, Str.from_utf8_lossy(w.cur))
+		all = if (List.is_empty(w.cur)) w.done else List.append(w.done, Str.from_utf8_lossy(w.cur))
+		List.map(all, singular)
 	}
+
+	singular : Str -> Str
+	singular = |word| if (Str.count_utf8_bytes(word) > 3 and Str.ends_with(word, "s") and !(Str.ends_with(word, "ss"))) Str.drop_suffix(word, "s") else word
 
 	# where a run of words stands whole in a text's words
 	held_at : List(Str), List(Str) -> List(U64)
@@ -299,7 +304,7 @@ LiftPage :: [].{
 	far : Str, Str -> Bool
 	far = |today, d|
 		match (StrengthTrend.day_number(today), StrengthTrend.day_number(d)) {
-			(Ok(t), Ok(n)) => t - n > 365 or n - t > 365
+			(Ok(t), Ok(n)) => t - n >= 365 or n - t >= 365
 			_ => Bool.False
 		}
 
@@ -353,13 +358,14 @@ expect {
 		and at("Barbell Bench Press") == Lifting("2026-12-26") and at("Deadlift") == Lifting("2026-12-26")
 		and LiftPage.next_in_plan([], names, "Deadlift") == NoneOpen
 		and LiftPage.next_in_plan([{ day: "2026-12-26", detail: "" }], names, "Squat") == Lifting("2026-12-26")
-		and LiftPage.words_of("Goblet squat 3x10, glute-bridge") == ["goblet", "squat", "3x10", "glute", "bridge"]
+		and LiftPage.words_of("Goblet squats 3x10, glute-bridge, press") == ["goblet", "squat", "3x10", "glute", "bridge", "press"]
+		and LiftPage.next_in_plan([{ day: "2026-12-26", detail: "Squats 5x5" }, { day: "2026-12-28", detail: "Squat 5x5" }], names, "Squat") == Names("2026-12-26")
 }
 
 # a day reads as its weekday, its day of the month and its month, and its
 # year when it lies more than a year from today
 expect LiftPage.week_day("2026-12-25", "2026-12-27") == "Sun 27 Dec" and LiftPage.dated("2026-12-25", "2026-08-08") == "8 Aug" and LiftPage.week_day("2026-12-25", "soon") == "soon" and LiftPage.week_day("2026-12-25", "1970-01-01") == "Thu 1 Jan 1970"
-	and LiftPage.dated("2026-12-25", "2025-05-30") == "30 May 2025" and LiftPage.dated("2026-12-25", "2025-12-26") == "26 Dec" and LiftPage.dated("", "2024-11-02") == "2 Nov"
+	and LiftPage.dated("2026-12-25", "2025-05-30") == "30 May 2025" and LiftPage.dated("2026-12-25", "2025-12-26") == "26 Dec" and LiftPage.dated("2026-12-25", "2025-12-25") == "25 Dec 2025" and LiftPage.dated("", "2024-11-02") == "2 Nov"
 
 # a line too wide is cut with three dots; a text wraps between words, a
 # word wider than the width cut to it; and a text held to two lines ends
@@ -385,4 +391,13 @@ expect {
 	lift = |trend| { exercise: "Curl", points: up, e1rm: HoldsOnly, trend, days: 2, last_day: "b", last_sets: [], body: NoBody }
 	LiftPage.direction(lift(NoEstimate)) == Up and LiftPage.direction(lift(Stale({ last: "2026-08-02" }))) == Up
 		and LiftPage.direction(lift(slope(Falling))) == Down and LiftPage.direction(lift(slope(Unclear))) == Flat and LiftPage.direction(lift(slope(Rising))) == Up
+}
+
+# two stored names that draw alike stay two lifts in the last session: the
+# session's rows carry the stored names, and the list joins on them
+expect {
+	l = |ex| { exercise: ex, points: [], e1rm: HoldsOnly, trend: NoEstimate, days: 1, last_day: "2026-12-20", last_sets: [], body: NoBody }
+	r = |ex| { exercise: ex, sets: 3, reps: 10, kg: 10.0, hold_s: 0, per_side: Bool.False }
+	sv = { ..Db.empty_strength_view, lifts: [l("Curl"), l("Squat 🔥"), l("Squat 🏋")], last: { id: 1, day: "2026-12-20", name: "", log: { rows: [r("Squat 🏋"), r("Squat 🔥")], pasted: Bool.False } } }
+	List.map(LiftPage.ordered(sv), |x| x.exercise) == ["Squat 🏋", "Squat 🔥", "Curl"] and LiftPage.in_last(sv) == 2 and LiftPage.shown("Squat 🔥") == LiftPage.shown("Squat 🏋")
 }

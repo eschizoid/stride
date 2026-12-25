@@ -22,7 +22,13 @@ DbLifts :: [].{
 	SetRow : { exercise : Str, sets : I64, reps : I64, kg : F64, hold_s : I64, per_side : Bool }
 	StrengthLog : { rows : List(SetRow), pasted : Bool }
 	load_sets! : Sqlite.Database, I64 => StrengthLog
-	load_sets! = |db, aid| {
+	load_sets! = |db, aid| load_sets_as!(db, aid, |ex| DbKit.named(ex, "lift"))
+
+	# the same with each name as `name` makes it: drawn, for the trace's set
+	# line, or as stored, for the lifts page, which holds a lift by its stored
+	# name
+	load_sets_as! : Sqlite.Database, I64, (Str -> Str) => StrengthLog
+	load_sets_as! = |db, aid, name| {
 		rows = match db.query!("SELECT CAST(exercise AS TEXT) AS sx, CAST(COALESCE(sets, 0) AS INTEGER) AS sn, CAST(COALESCE(reps, 0) AS INTEGER) AS sr, CAST(COALESCE(weight_kg, 0) AS REAL) AS skg, CAST(COALESCE(hold_s, 0) AS INTEGER) AS shs, CAST(COALESCE(per_side, 0) AS INTEGER) AS sps FROM strength_sets WHERE activity_id = :a ORDER BY ordinal", [{ name: ":a", value: Integer(aid) }]) {
 			Err(_) => []
 			Ok(rs) =>
@@ -35,7 +41,7 @@ DbLifts :: [].{
 						kg = r.f64("skg") ? |_| "bad skg"
 						hs = r.i64("shs") ? |_| "bad shs"
 						sps = r.i64("sps") ? |_| "bad sps"
-						Ok({ exercise: DbKit.named(ex, "lift"), sets: sn, reps: sr, kg, hold_s: hs, per_side: sps == 1 })
+						Ok({ exercise: name(ex), sets: sn, reps: sr, kg, hold_s: hs, per_side: sps == 1 })
 					},
 				)
 		}
@@ -369,7 +375,7 @@ DbLifts :: [].{
 		}
 		picked = pick_last(recent)
 		last = match picked.shown {
-			Shown(r) => { id: r.id, day: r.day, name: r.name, log: load_sets!(db, r.id) }
+			Shown(r) => { id: r.id, day: r.day, name: r.name, log: load_sets_as!(db, r.id, |ex| ex) }
 			NoneYet => empty_strength_view.last
 		}
 		weeks = match db.query!("WITH RECURSIVE w(mon, k) AS (SELECT date(date('now', '${today_mod}'), '-6 days', 'weekday 1'), 0 UNION ALL SELECT date(mon, '-7 days'), k + 1 FROM w WHERE k < 11), s AS (SELECT date(substr(a.start_local, 1, 10), '-6 days', 'weekday 1') AS m, CASE WHEN EXISTS (SELECT 1 FROM strength_sets ss WHERE ss.activity_id = a.id) THEN 1 ELSE 0 END AS ws FROM activities a JOIN activity_family_month fm ON fm.activity_id = a.id WHERE fm.fam = :h) SELECT CAST(w.mon AS TEXT) AS wm, CAST(COUNT(s.m) AS INTEGER) AS wn, CAST(COALESCE(SUM(s.ws), 0) AS INTEGER) AS wws FROM w LEFT JOIN s ON s.m = w.mon GROUP BY w.mon ORDER BY w.mon", [{ name: ":h", value: String(head) }]) {

@@ -362,15 +362,16 @@ made from 11 or 12 reps (ADR 0018); that estimate's trend over the twelve weeks 
 reads (core.StrengthTrend), as where its line starts and ends and how it reads (`100 to 106 kg, rising`), or
 `no clear change`; the days it was logged on; and its next day in the plan: the first open strength session from today
 whose detail holds its name's words whole, case aside, and not inside a longer logged name (so `Goblet Squat 3x10` names
-Goblet Squat and not Squat), else the first open strength session as the next lifting day, which may hold the lift under
-other words and claims no more, else that none is planned. Any day more than a year from today carries its year
+Goblet Squat and not Squat, and `Squats 5x5` names Squat), stated as the next day that mentions it, since an unlogged
+lift of the same words mentions it too; else the first open strength session as the next lifting day, which may hold the
+lift under other words and claims no more, else that none is planned. Any day a year or more from today carries its year
 (`since 30 May 2025`). Every number a lift cannot have stands as its reason (ADR 0009, ADR 0026): `one day so far` for a
 lift logged once, with what a trend needs; `no weight logged` for a lift logged without one, its most reps or longest
 hold in the weights' place; `none: every set over 12 reps`, `none: holds only` and `none until the next analyze` for the
-estimate; and for the trend the days there are in its twelve weeks against the days and weeks it needs, an uneven
-spread, or the day of the last estimate when it is older than four weeks. A card too short for every fact states those
-that fit and a last line counting the rest. With no lift logged at all the card says what stands there and what fills
-it.
+estimate; and for the trend the days with a one-rep max in its twelve weeks against the days and weeks it needs, an
+uneven spread, or the day of the last estimate when it is older than four weeks. A card too short for every fact states
+those that fit and a last line counting the rest. With no lift logged at all the card says what stands there and what
+fills it.
 
 Under the cards, `all lifting, sessions a week:` charts twelve Monday-started weeks of strength sessions as stacks split
 into sessions with sets logged and without, the current week faded, under a heading whose key puts a swatch in each
