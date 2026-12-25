@@ -16,7 +16,7 @@ GateCurve :: [].{
 
 	# ── the power view's fixtures ───────────────────────────────────────────
 	power_rungs : List({ rung : Str, secs : I64, share : F32 })
-	power_rungs = [{ rung: "5s", secs: 5, share: 3.2 }, { rung: "15s", secs: 15, share: 2.2 }, { rung: "30s", secs: 30, share: 1.7 }, { rung: "1min", secs: 60, share: 1.35 }, { rung: "5min", secs: 300, share: 1.1 }, { rung: "10min", secs: 600, share: 1.03 }, { rung: "20min", secs: 1200, share: 1.0 }, { rung: "60min", secs: 3600, share: 0.92 }]
+	power_rungs = [{ rung: "5s", secs: 5, share: 3.2 }, { rung: "15s", secs: 15, share: 2.2 }, { rung: "30s", secs: 30, share: 1.7 }, { rung: "1min", secs: 60, share: 1.35 }, { rung: "5min", secs: 300, share: 1.1 }, { rung: "10min", secs: 600, share: 1.03 }, { rung: "15min", secs: 900, share: 1.015 }, { rung: "20min", secs: 1200, share: 1.0 }, { rung: "60min", secs: 3600, share: 0.92 }]
 
 	pace_rungs : List({ rung : Str, secs : I64, share : F32 })
 	pace_rungs = [{ rung: "5min", secs: 300, share: 1.06 }, { rung: "10min", secs: 600, share: 1.03 }, { rung: "20min", secs: 1200, share: 1.0 }]
@@ -31,14 +31,19 @@ GateCurve :: [].{
 		pace = Str.starts_with(key, "pace:")
 		ladder = if (pace) pace_rungs else power_rungs
 		b = GateKit.base_of(key)
-		n = List.len(ladder)
+		# each rung's place for the stories' shares: its index among the
+		# rungs but the 15-minute one, which takes the place of the 20-minute
+		# rung after it and moves with it, so a story reads the same with and
+		# without that rung
+		n = List.len(List.keep_if(ladder, |r| r.secs != 900))
+		place = |r, i| if (r.secs > 900 and List.any(ladder, |x| x.secs == 900)) i - 1 else i
 		rec = |r| r.share * b
 		prs = List.map(ladder, |r| { secs: r.secs, w: GateKit.round_i(rec(r)) })
 		now_share = |i| if (days == 30) (if (i + 2 >= n) 1.0 else 0.9) else if (days == 60) (if (i < 4) 0.86 - 0.01 * U64.to_f32(i) else 0.85) else if (i % 2 == 0) 0.93 else 0.97
 		prev_share = |i| if (days == 30) 0.88 else if (days == 60) 0.95 else if (i % 3 == 0) 0.99 else 0.94
 		pt = |r, share| { dur_s: r.secs, watts: I64.to_f32(GateKit.round_i(rec(r) * share)) }
-		curve = List.map_with_index(ladder, |r, i| pt(r, now_share(i)))
-		prev = List.map_with_index(ladder, |r, i| pt(r, prev_share(i)))
+		curve = List.map_with_index(ladder, |r, i| pt(r, now_share(place(r, i))))
+		prev = List.map_with_index(ladder, |r, i| pt(r, prev_share(place(r, i))))
 		r20 = rec({ rung: "20min", secs: 1200, share: 1.0 })
 		fit =
 			if days == 30 {
