@@ -63,9 +63,10 @@ pub fn modes(terminal: *const vt.Terminal) u8 {
 
 /// The screen under the caller's lock on the terminal: the live screen, or
 /// with `top` the rows from that scrollback row on (protocol.zig's
-/// `/grid`). The terminal's viewport is moved to `top` only while the rows
-/// are read, and is back on the live screen when this returns. The caller
-/// frees the result.
+/// `/grid`), its header carrying `keys`, what the athlete's keyboard layout
+/// types on each of `protocol.layout_keys`. The terminal's viewport is moved
+/// to `top` only while the rows are read, and is back on the live screen
+/// when this returns. The caller frees the result.
 pub fn encode(
     alloc: std.mem.Allocator,
     render: *vt.RenderState,
@@ -73,6 +74,7 @@ pub fn encode(
     child: ChildState,
     generation: u32,
     top: ?u32,
+    keys: *const [protocol.layout_keys.len]u8,
 ) ![]u8 {
     if (top) |row| terminal.scrollViewport(.{ .row = row });
     defer if (top != null) terminal.scrollViewport(.bottom);
@@ -98,6 +100,7 @@ pub fn encode(
     std.mem.writeInt(i32, out[16..20], child.code, .little);
     std.mem.writeInt(u32, out[20..24], @intCast(@min(bar.total, std.math.maxInt(u32))), .little);
     std.mem.writeInt(u32, out[24..28], @intCast(@min(bar.offset, std.math.maxInt(u32))), .little);
+    @memcpy(out[protocol.layout_at..protocol.header_len], keys);
 
     // Reverse-screen mode swaps the defaults for every cell.
     const reverse = terminal.modes.get(.reverse_colors);
@@ -152,6 +155,9 @@ pub fn encode(
     return out;
 }
 
+/// A layout for the tests: QWERTZ's letters, z and y trading keys.
+const test_keys: [protocol.layout_keys.len]u8 = "abcdefghijklmnopqrstuvwxzy".* ++ @as([protocol.layout_keys.len - 26]u8, @splat(0));
+
 const Fixture = struct {
     terminal: vt.Terminal,
     render: vt.RenderState = .empty,
@@ -172,11 +178,11 @@ const Fixture = struct {
     }
 
     fn grid(self: *Fixture) ![]u8 {
-        return encode(std.testing.allocator, &self.render, &self.terminal, .{}, 7, null);
+        return encode(std.testing.allocator, &self.render, &self.terminal, .{}, 7, null, &test_keys);
     }
 
     fn gridFrom(self: *Fixture, top: u32) ![]u8 {
-        return encode(std.testing.allocator, &self.render, &self.terminal, .{}, 7, top);
+        return encode(std.testing.allocator, &self.render, &self.terminal, .{}, 7, top, &test_keys);
     }
 };
 
@@ -195,6 +201,7 @@ test "the header carries the size, the cursor and the generation" {
     try std.testing.expectEqual(@as(u32, 7), std.mem.readInt(u32, g[12..16], .little));
     try std.testing.expectEqual(@as(u32, 3), std.mem.readInt(u32, g[20..24], .little));
     try std.testing.expectEqual(@as(u32, 0), std.mem.readInt(u32, g[24..28], .little));
+    try std.testing.expectEqualSlices(u8, &test_keys, g[protocol.layout_at..protocol.header_len]);
     var row: [12]u8 = undefined;
     try std.testing.expectEqualStrings("ab..........", protocol.rowText(&row, g, 0));
     try std.testing.expectEqualStrings("cd..........", protocol.rowText(&row, g, 1));

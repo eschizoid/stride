@@ -1127,6 +1127,36 @@ test "a connection without the token, or with a wrong one, is refused and types 
     try std.testing.expectEqual(@as(usize, protocol.header_len + 40 * 8 * protocol.cell_len), g.payload.len);
 }
 
+test "the grid's header carries the athlete's keyboard layout where the system names one" {
+    os.survivePeerClose();
+    const h = try Helper.start(.{}, &programs.sleeper);
+    defer h.stop();
+    const c = try h.connect();
+    defer c.close();
+    c.input("typed");
+    const g = try Helper.waitForTextOn(c, "typed", first_text_ms);
+    defer g.deinit();
+    const keys = g.payload[protocol.layout_at..protocol.header_len];
+    // Each key is printable ASCII or 0, and no letter is on two keys.
+    var seen: [26]bool = @splat(false);
+    var named: usize = 0;
+    for (keys, 0..) |k, i| {
+        try std.testing.expect(k == 0 or (k > ' ' and k < 0x7f));
+        if (k != 0) named += 1;
+        if (i < 26 and k >= 'a' and k <= 'z') {
+            try std.testing.expect(!seen[k - 'a']);
+            seen[k - 'a'] = true;
+        }
+    }
+    // macOS and Windows name the layout, and every layout types some key in
+    // ASCII, a digit if nothing else; Linux names none.
+    if (builtin.os.tag == .linux) {
+        try std.testing.expectEqual(@as(usize, 0), named);
+    } else {
+        try std.testing.expect(named > 0);
+    }
+}
+
 test "the challenge is answered only with the token" {
     os.survivePeerClose();
     const h = try Helper.start(.{}, &programs.sleeper);

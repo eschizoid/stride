@@ -107,11 +107,16 @@ function Read-Grid([string]$Session) {
   , $g.body
 }
 
+# where a grid's cells start, past its header (term/src/protocol.zig)
+$headerLen = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $PSScriptRoot '../term/src/protocol.zig')), '(?m)^pub const header_len = (\d+);\s*$') | ForEach-Object { [int]$_.Groups[1].Value })
+if ($headerLen.Count -ne 1) { Fail 'viz-emoji-windows: term/src/protocol.zig defines no single header_len' }
+$headerLen = $headerLen[0]
+
 # a row's cells as `codepoint/flags`, up to its last cell that holds one
 function Row-Cells([byte[]]$Grid, [int]$Y) {
   $cols = [BitConverter]::ToUInt16($Grid, 0)
   $cells = for ($x = 0; $x -lt $cols; $x++) {
-    $o = 28 + ($Y * $cols + $x) * 13
+    $o = $headerLen + ($Y * $cols + $x) * 13
     @{ cp = [BitConverter]::ToUInt32($Grid, $o); flags = $Grid[$o + 12] }
   }
   $last = -1
