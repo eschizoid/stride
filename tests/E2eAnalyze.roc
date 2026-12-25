@@ -1507,9 +1507,10 @@ E2eAnalyze :: [].{
 		check!("no human table exceeds the 100-column budget", wide == "")?
 		# ...and that leg is LIVE. A screen that renders no table trivially fits the budget, so
 		# without this the entry above would pass on an empty refusal exactly as it would on a
-		# correct table. Counts the box-drawing rows the table itself emits.
+		# correct table. Counts the box-drawing rows the screen's tables emit: the speed table's
+		# head and its three rungs, and the race distances' head and its five distances.
 		pc_rows = Str.trim(sh!("HOME='${ctx.home}' '${ctx.bin}' pace-curve 90 Run 2>/dev/null | grep -c '│' || true"))
-		check!("...and the swept pace-curve DRAWS a table, else the width bound proves nothing (${pc_rows} rows)", pc_rows == "4")?
+		check!("...and the swept pace-curve DRAWS a table, else the width bound proves nothing (${pc_rows} rows)", pc_rows == "10")?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 9005; DELETE FROM activities WHERE id = 9005;")
 		# ...and again with a cell that has NO break opportunity, which is what
 		# gives the sweep above teeth: on the fixture every table sits inside the
