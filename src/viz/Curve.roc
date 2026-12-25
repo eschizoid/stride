@@ -661,10 +661,19 @@ Curve :: [].{
 	fit_bests = |bs| List.map(List.keep_if(bs, |b| b.now > 0 and List.any(Fit.fit_secs, |s| s.to_i64_wrap() == b.secs)), |b| b.secs)
 
 	# ── the table's rows ────────────────────────────────────────────────────
-	# the durations the table reads: every rung the chart plots, so each
-	# duration the chart and the headline use has its row
+	# the durations the bests card's table reads: every rung the chart
+	# plots but card_skips
 	table_rows : List(Best) -> List(Best)
-	table_rows = |bs| bs
+	table_rows = |bs| List.keep_if(bs, |b| b.secs != card_skips)
+
+	# The rung the bests card leaves out, in seconds: the 15-minute power
+	# best. Beside the coach panel, at 650 by 494 points, the card holds the
+	# other eight power rungs with its note's status line in view, and a
+	# ninth row pushes that line out of it. The 15-minute best stays a point
+	# on the curve, which says what its row would, and a row of `stride
+	# power-curve`'s table and JSON.
+	card_skips : I64
+	card_skips = 900
 
 	# whether text names a duration, by its words ("10 minutes") or as an
 	# adjective ("10-minute"), a space before either so 15 seconds never
@@ -2059,7 +2068,7 @@ expect {
 # head
 expect {
 	pace = [{ secs: 300, now: 4000, prev: 0 }, { secs: 600, now: 0, prev: 0 }, { secs: 1200, now: 3600, prev: 3600 }]
-	List.map(Curve.table_rows(ride_bests), |b| b.secs) == [5, 15, 30, 60, 300, 600, 900, 1200, 3600]
+	List.map(Curve.table_rows(ride_bests), |b| b.secs) == [5, 15, 30, 60, 300, 600, 1200, 3600]
 		and List.len(Curve.table_rows(pace)) == 3
 		and Curve.cell("Ride", Metric, 320) == "320 W" and Curve.cell("Ride", Metric, 0) == "-"
 		and Curve.cell("pace:Run", Metric, 4000) == "4:10" and Curve.col_head("pace:Run", Metric, "now") == "now ${Curve.col_unit("pace:Run", Metric)}" and Curve.col_head("Ride", Metric, "now") == "now"

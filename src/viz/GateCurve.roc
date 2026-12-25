@@ -313,7 +313,8 @@ expect {
 						s.chart.y == s.side.y and s.chart.y + s.chart.h == s.side.y + s.side.h and s.chart.x + s.chart.w < s.side.x
 					}
 				reach =
-					List.len(Curve.table_rows(Curve.model_bests(m))) == List.len(s.xs)
+					List.len(Curve.table_rows(Curve.model_bests(m))) == List.len(List.keep_if(s.xs, |x| x.secs != Curve.card_skips))
+						and !(List.any(s.rows, |r| r.name == Curve.row_name(Curve.card_skips)))
 						and s.scroll.shown >= 1
 						and (
 							if s.scroll.shown == s.scroll.total and s.scroll.off == 0 {
