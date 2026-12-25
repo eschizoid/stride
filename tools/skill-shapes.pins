@@ -143,9 +143,10 @@ skip.json	kept_substitute,reason,released_substitute,released_substitute_of,sess
 stats.json	all_time,ytd,ytd_year	all_time,ytd,ytd_year	-	$
 stats.json	distance_m,moving_time,sessions,sport	distance_m,moving_time,sessions,sport	doc	properties.all_time.items
 stats.json	distance_m,moving_time,sessions,sport	distance_m,moving_time,sessions,sport	doc	properties.ytd.items
-strength.json	covered,month,tonnage_kg,tonnage_known,total	covered,month,tonnage_kg,tonnage_known,total	doc	properties.monthly.items
+strength.json	absent_reason_code,approx_days,days,direction,from,hi_kg_per_week,kg_per_week,known,lo_kg_per_week,span_days,to	absent_reason_code,approx_days,days,direction,from,hi_kg_per_week,kg_per_week,known,lo_kg_per_week,span_days,to	doc	properties.exercises.items.properties.trend
+strength.json	covered,month,tonnage_kg,tonnage_known,tonnage_per_session_kg,total	covered,month,tonnage_kg,tonnage_known,tonnage_per_session_kg,total	doc	properties.monthly.items
 strength.json	date,e1rm_approx,e1rm_kg,e1rm_known,e1rm_reps,kg_reps,top_hold_s,top_kg,top_per_side,top_reps,total_hold_s,total_reps	date,e1rm_approx,e1rm_kg,e1rm_known,e1rm_reps,kg_reps,top_hold_s,top_kg,top_per_side,top_reps,total_hold_s,total_reps	doc	properties.exercises.items.properties.points.items
-strength.json	exercise,measure,points	exercise,measure,points	doc	properties.exercises.items
+strength.json	exercise,measure,points,trend	exercise,measure,points,trend	doc	properties.exercises.items
 strength.json	exercises,monthly,sessions	exercises,monthly,sessions	doc	$
 strength.json	pasted_unparsed,total,with_sets	pasted_unparsed,total,with_sets	doc	properties.sessions
 strength_import.json	activity_id,dropped,reason_code	activity_id,dropped,reason_code	doc	properties.skipped.items

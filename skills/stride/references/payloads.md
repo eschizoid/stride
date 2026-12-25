@@ -223,9 +223,12 @@ whole session log.
 
 ### `stride strength`
 
-`{exercises, monthly, sessions}`; exercise `{exercise, measure, points}`, point
+`{exercises, monthly, sessions}`; exercise `{exercise, measure, points, trend}`, point
 `{date, top_kg, kg_reps, top_reps, total_reps, top_hold_s, total_hold_s, e1rm_kg, e1rm_reps, e1rm_known, e1rm_approx, top_per_side}`;
-month `{month, tonnage_kg, tonnage_known, covered, total}`; sessions `{total, with_sets, pasted_unparsed}`.
+trend
+`{known, absent_reason_code, direction, kg_per_week, lo_kg_per_week, hi_kg_per_week, days, approx_days, from, to, span_days}`;
+month `{month, tonnage_kg, tonnage_known, tonnage_per_session_kg, covered, total}`; sessions
+`{total, with_sets, pasted_unparsed}`.
 
 ### `stride weather [--refresh]`
 
