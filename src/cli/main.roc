@@ -130,7 +130,7 @@ help_text =
 	\\    compare [7d|28d]            the last 7 or 28 days vs the ones before (default 7d)
 	\\    review [week|YYYY-MM-DD]    one Mon-Sun week: sessions and how they went, load, intensity, sports
 	\\    season                      training blocks, monthly load, polarization, FTP
-	\\    strength                    per-exercise top-set progression + monthly
+	\\    strength                    per-exercise top-set progression, e1RM trends + monthly
 	\\                                tonnage, each with its coverage stated
 	\\    top <metric> [n] [sport]    best sessions by a metric — hr, load, power,
 	\\                                intensity, distance, time or output

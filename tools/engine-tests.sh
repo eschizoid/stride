@@ -38,6 +38,7 @@ t src/core/ConfigKeys.roc
 t src/core/Route.roc
 t src/core/Laps.roc
 t src/core/RepMax.roc
+t src/core/StrengthTrend.roc
 t src/core/Load.roc
 t src/core/Words.roc
 t src/core/Weather.roc

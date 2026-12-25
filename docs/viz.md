@@ -317,41 +317,48 @@ Strength's own tab, the `lifts` pill (view 9, captured as `lifts.png`). Its head
 logged with a weight (a weighted hold or carry counts; a bodyweight set has no weight to chart), most recently trained
 first, so the latest session's lifts lead, then most-trained, then by name, each with a sparkline of the heaviest weight
 it moved per day, the first and latest weights (at the precision they were entered at, 30 lb or 12.5 lb, in the
-athlete's units, the ones `stride strength` prints with), and an up, flat or down mark (a move of more than 2% either
-way). A lift logged on one day has no line and no direction yet: its row is its one weight, a dot where the other lifts'
-newest points sit, and `first day` after the weight. Under the weights, in a smaller faint line, the lift's latest
-estimated one-rep max (`e1RM 75 lb`): the estimate of the newest day that gives one, by Epley on one side's reps for a
-set done per side, with a `~` before one made from 11 or 12 reps (ADR 0018). A lift without one says why:
-`no e1RM - every set over 12 reps`, `no e1RM - holds only`, or `no e1RM until the next analyze` for sets stored before
-the per-side flag was kept. Every chart on the tab draws through the chart module in lifting's one bronze (the sessions
-without sets in the neutral grey): the sparklines straight from day to day with a small dot on the newest point, the
-bars on the bar gradient, and the direction mark teal up, coral down and muted level. Beside the lifts: the latest
-strength session's sets, each as its source wrote it (a set done per side as `3x8/side`, a hold per side as
-`3x30s/side hold`; when the newest session has none, the newest one that does, with a muted line naming the newer
-unlogged ones); twelve Monday-started weeks of strength sessions as bars split into sessions with sets logged and
-without, the current week muted, under a heading whose key puts a swatch in each part's colour before its name, on a
-count axis from zero: a tick and a faint rule at every round count (steps of 1, 2 or 5 sessions, at most five ticks), so
-each part of a stack reads off the same scale; and monthly tonnage as a chart under the caption "volume, not strength".
-The tonnage chart runs the column's width, one equal slot per calendar month, newest on the right, as many months (up to
-twelve) as leave each slot room for its texts; a month with no strength session keeps its slot. Under each slot the axis
-names the month (`Sep`, the month in progress `Dec so far`, as the bars name `this week so far`) and, a row below, how
-many of its strength sessions had their sets logged (`5/9 logged`, or `no session`), and each plotted month states its
-tonnage at its point (`18.2 t`), on a scale from zero. Tonnage rises and falls with how many sessions had their sets
-logged, so a finished month with at least half its sessions logged is whole: whole months wear a dot and join with a
-smoothed line, and a month under half logged, like the month in progress, wears a hollow ring joined dashed in the
-neutral grey. A key under the axis names both marks, "half or more logged" and "under half, or so far", each after a
-swatch of its mark. A month with no sets logged has no tonnage, so it has no point and breaks the line, never a zero.
-The chart draws from the second finished month: before it, the chart's place says in words that no month, or one, has
-finished so far, as the career view says a one-month history, and under the words a line each names the last complete
-month and the month in progress "so far", each with its `covered/total` coverage, and a month with no sets logged as
-`no tonnage`. The strength family is Sports' own, so Workout and WeightTraining read as one, and the career view leaves
-the tonnage spine to this tab. The lifts list, the latest session, the weeks chart and the tonnage chart each sit in a
-card of their own, the list's card as tall as its rows and the right column's cards stacked card_gap apart; on the
-smallest window the session card shows five exercises at the full pitch and six at the tight one before it scrolls. When
-every lift shows unscrolled and the room under the list's card holds the session card's every line at the full pitch,
-the session card stands there, card_gap under the list and down to the column's foot, and the weeks and tonnage cards
-take the right column from its top; a list too long for that keeps the session card at the right column's head. With no
-strength session on record the tab is one line, in one card, saying what fills it, and none of the charts above.
+athlete's units, the ones `stride strength` prints with), and an up, flat or down mark. A lift logged on one day has no
+line and no direction yet: its row is its one weight, a dot where the other lifts' newest points sit, and `first day`
+after the weight. Under the weights, in a smaller faint line, a lift with a trend (the line through its daily estimated
+one-rep max over the twelve weeks to today, the rule `stride strength` reads, core.StrengthTrend) says where that line
+starts and ends and how it reads, `e1RM 100 to 106 kg, rising` (or `flat`, `falling`, with a `~` before the figures when
+an estimate from 11 or 12 reps is in it, and the ends to a tenth when whole units would read the same), or
+`e1RM no clear change`, with no figure, when its days scatter too much to tell; the title names the twelve weeks once.
+Every other lift keeps its latest estimated one-rep max there (`e1RM 75 lb`): the estimate of the newest day that gives
+one, by Epley on one side's reps for a set done per side, with a `~` before one made from 11 or 12 reps (ADR 0018);
+nothing on the row says why it has no trend, which the coach reads from `stride strength --json`. A lift without an
+estimate says why: `no e1RM - every set over 12 reps`, `no e1RM - holds only`, or `no e1RM until the next analyze` for
+sets stored before the per-side flag was kept. The mark is the trend's direction where the lift has one (up rising, down
+falling, level flat or unclear), else its heaviest weights', first against latest (a move of more than 2% either way).
+Every chart on the tab draws through the chart module in lifting's one bronze (the sessions without sets in the neutral
+grey): the sparklines straight from day to day with a small dot on the newest point, the bars on the bar gradient, and
+the direction mark teal up, coral down and muted level. Beside the lifts: the latest strength session's sets, each as
+its source wrote it (a set done per side as `3x8/side`, a hold per side as `3x30s/side hold`; when the newest session
+has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started weeks of
+strength sessions as bars split into sessions with sets logged and without, the current week muted, under a heading
+whose key puts a swatch in each part's colour before its name, on a count axis from zero: a tick and a faint rule at
+every round count (steps of 1, 2 or 5 sessions, at most five ticks), so each part of a stack reads off the same scale;
+and monthly tonnage as a chart under the caption "volume, not strength". The tonnage chart runs the column's width, one
+equal slot per calendar month, newest on the right, as many months (up to twelve) as leave each slot room for its texts;
+a month with no strength session keeps its slot. Under each slot the axis names the month (`Sep`, the month in progress
+`Dec so far`, as the bars name `this week so far`) and, a row below, how many of its strength sessions had their sets
+logged (`5/9 logged`, or `no session`), and each plotted month states its tonnage at its point (`18.2 t`), on a scale
+from zero. Tonnage rises and falls with how many sessions had their sets logged, so a finished month with at least half
+its sessions logged is whole: whole months wear a dot and join with a smoothed line, and a month under half logged, like
+the month in progress, wears a hollow ring joined dashed in the neutral grey. A key under the axis names both marks,
+"half or more logged" and "under half, or so far", each after a swatch of its mark. A month with no sets logged has no
+tonnage, so it has no point and breaks the line, never a zero. The chart draws from the second finished month: before
+it, the chart's place says in words that no month, or one, has finished so far, as the career view says a one-month
+history, and under the words a line each names the last complete month and the month in progress "so far", each with its
+`covered/total` coverage, and a month with no sets logged as `no tonnage`. The strength family is Sports' own, so
+Workout and WeightTraining read as one, and the career view leaves the tonnage spine to this tab. The lifts list, the
+latest session, the weeks chart and the tonnage chart each sit in a card of their own, the list's card as tall as its
+rows and the right column's cards stacked card_gap apart; on the smallest window the session card shows five exercises
+at the full pitch and six at the tight one before it scrolls. When every lift shows unscrolled and the room under the
+list's card holds the session card's every line at the full pitch, the session card stands there, card_gap under the
+list and down to the column's foot, and the weeks and tonnage cards take the right column from its top; a list too long
+for that keeps the session card at the right column's head. With no strength session on record the tab is one line, in
+one card, saying what fills it, and none of the charts above.
 
 ## The career view
 

@@ -17,7 +17,8 @@
         "required": [
           "exercise",
           "measure",
-          "points"
+          "points",
+          "trend"
         ],
         "additionalKeys": false,
         "properties": {
@@ -100,6 +101,95 @@
               "hold"
             ],
             "description": "what the exercise progresses in. \"hold\" for an entry of holds: its reps, total_reps and kg_reps are 0 (a hold adds no tonnage), top_kg is the weight of that day's longest hold (the heaviest, when several share that time), and top_hold_s and total_hold_s are its progression. Otherwise \"reps\" when every point moved 0 kg, as a bodyweight exercise does (push ups, assisted chin ups and the like count 0 kg toward tonnage, imported or pasted) and as an imported set logged with no weight does: its top_kg and kg_reps are then 0, so top_reps and total_reps are its progression. \"kg\" when any point moved weight."
+          },
+          "trend": {
+            "type": "object",
+            "description": "The exercise's progress as a trend (core.StrengthTrend, the rule the window's lifts view reads too): the least-squares line through its daily e1rm_kg over the twelve weeks (84 days) up to the athlete's today, with the slope in kg a week and the slope's 95% range (the slope plus and minus Student's t at days - 2 degrees of freedom times its standard error), and the line's value at its first and last day. It needs a latest e1RM no more than 4 weeks (28 days) before today, 4 days with an e1RM whose first and last are at least 8 weeks (56 days) apart, and 2 of them in each half of that span; those numbers are labelled best approximations (ADR 0026). A lift logged at the same weight and reps every time has a slope and range of 0 and reads flat, not missing. A change of rep range moves the e1RM by itself (Epley reads 5 reps and 12 reps differently), so a trend across one is partly that change. The screens show a trend beside the first and latest days, never in place of them, and say nothing of a lift without one; absent_reason_code is for the coach. Every number is 0 and every day \"\" whenever known is false, except days and span_days, and to on a stale trend.",
+            "required": [
+              "known",
+              "absent_reason_code",
+              "direction",
+              "kg_per_week",
+              "lo_kg_per_week",
+              "hi_kg_per_week",
+              "start_kg",
+              "end_kg",
+              "days",
+              "approx_days",
+              "from",
+              "to",
+              "span_days"
+            ],
+            "additionalKeys": false,
+            "properties": {
+              "known": {
+                "type": "boolean",
+                "description": "true when the exercise has a slope"
+              },
+              "absent_reason_code": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "no_estimate",
+                  "stale",
+                  "too_few_days",
+                  "too_short",
+                  "uneven"
+                ],
+                "description": "Why there is no line: no_estimate (no day gives an e1RM: a hold, a bodyweight move, every set past 12 reps, or sets stored before stride kept whether they were per side), stale (the latest day with an e1RM, named in to, is more than 4 weeks before today, including a lift trained since only past 12 reps), too_few_days (under 4 days with an e1RM in the twelve weeks up to today), too_short (4 or more, their first and last under 8 weeks apart), uneven (enough days over enough weeks, but under 2 in one half of the span, so one day would decide the line). \"\" when known is true."
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "rising",
+                  "flat",
+                  "falling",
+                  "unclear"
+                ],
+                "description": "How the line reads against a flat band of 2% of the exercise's mean e1RM over the span: rising when the whole 95% range of the slope is above 0 and the fitted change over the span clears the band, falling its mirror, flat when the whole range times the span stays inside the band, unclear otherwise: the days scatter too much to tell, or the range is wholly above (or below) 0 but reaches across the band's edge. The screens print an unclear line with no figure, and the window draws its level mark. \"\" when known is false."
+              },
+              "kg_per_week": {
+                "type": "number",
+                "description": "the slope of the e1RM, kg a week, per hand for a dumbbell pair like e1rm_kg"
+              },
+              "lo_kg_per_week": {
+                "type": "number",
+                "description": "the low end of the slope's 95% range, kg a week"
+              },
+              "hi_kg_per_week": {
+                "type": "number",
+                "description": "the high end of the slope's 95% range, kg a week"
+              },
+              "start_kg": {
+                "type": "number",
+                "description": "the fitted line at its first day, kg; what the screens print as where the trend starts"
+              },
+              "end_kg": {
+                "type": "number",
+                "description": "the fitted line at its last day, kg; what the screens print as where the trend ends"
+              },
+              "days": {
+                "type": "integer",
+                "description": "the days with an e1RM in the twelve weeks up to today: those the line stands on, or, under the minimum, those there are. 0 on no_estimate and stale."
+              },
+              "approx_days": {
+                "type": "integer",
+                "description": "how many of those days have an e1RM from 11 or 12 reps (e1rm_approx); a slope with any is approximate"
+              },
+              "from": {
+                "type": "string",
+                "description": "the first day the slope stands on"
+              },
+              "to": {
+                "type": "string",
+                "description": "the last day the line stands on, the exercise's latest day with an e1RM; on a stale trend, that latest day, more than 4 weeks before today"
+              },
+              "span_days": {
+                "type": "integer",
+                "description": "days from the first to the last day with an e1RM in the window, 0 to 83"
+              }
+            }
           }
         }
       }
@@ -113,6 +203,9 @@
           "month",
           "tonnage_kg",
           "tonnage_known",
+          "tonnage_per_session_kg",
+          "tonnage_per_session_known",
+          "lifted",
           "covered",
           "total"
         ],
@@ -126,6 +219,18 @@
           },
           "tonnage_known": {
             "type": "boolean"
+          },
+          "tonnage_per_session_kg": {
+            "type": "number",
+            "description": "tonnage_kg divided by lifted, the sessions that month with a set that moved a weight for reps: the total rises and falls with how many sessions were logged, the share per lifting session does not, and a session of bodyweight sets or holds adds no tonnage, so it is not counted under it. 0 whenever tonnage_per_session_known is false, which is not a measurement."
+          },
+          "tonnage_per_session_known": {
+            "type": "boolean",
+            "description": "true when tonnage_known is true and lifted is above 0"
+          },
+          "lifted": {
+            "type": "integer",
+            "description": "the month's sessions with a set that moved a weight for reps, the divisor of tonnage_per_session_kg"
           },
           "covered": {
             "type": "integer"
