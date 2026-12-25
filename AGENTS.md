@@ -60,7 +60,9 @@ just fmt       # roc fmt over src/ and tests/
   `ROC_VIZ=` name an explicit one.
 - **Prerequisites:** `just`, `jq`, `sqlite3`, `gh`, the pinned Roc, for `term/` the Zig release `term/build.zig.zon`
   pins, and for Markdown the pinned rumdl (`sh tools/rumdl-install.sh ~/.local/bin`).
-- **Build with `--opt=dev`** (seconds rather than minutes). `just build`, CI and the release all use it.
+- **Build with `--opt=dev`** (seconds rather than minutes), as `just build` and CI do. A release ships `--opt=speed`,
+  which `.github/workflows/optimised.yml` proves on every commit to main; measure speed on that build, never on a dev
+  one.
 - **Flags take `=`, never a space:** `--output=x`, `--main=x`, `--opt=dev`.
 - More on the compiler and its traps: docs/roc-new-compiler-notes.md.
 

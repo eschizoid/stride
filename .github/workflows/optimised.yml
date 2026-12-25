@@ -1,0 +1,116 @@
+name: optimised
+
+# Every other workflow tests the `--opt=dev` build, which compiles in seconds.
+# A release ships `--opt=speed`, which takes half an hour for the window, so
+# this proves that build on every commit that lands on main, before a release
+# is cut from it: both end-to-end suites, the window on its bus, and many runs
+# of the commands an optimiser's fault once made crash now and then (ADR 0000).
+# It runs on a pull request too when the change is to how a release is built.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/optimised.yml
+      - .github/workflows/release-please.yml
+      - .github/actions/setup-roc/action.yml
+      - tools/make-viz-app.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: optimised-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  command:
+    name: the optimised command (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-roc
+      - name: Build it as the release does, and as every other check does
+        run: |
+          set -euo pipefail
+          target_flag=""
+          if [ "${{ matrix.os }}" = ubuntu-24.04-arm ]; then target_flag="--target=arm64musl"; fi
+          roc build src/cli/main.roc --output=stride --opt=speed $target_flag
+          roc build src/cli/main.roc --output=stride-dev --opt=dev $target_flag
+          roc build tests/e2e.roc --output=e2e --opt=dev --no-cache $target_flag
+      # the fake athletes' SQL uses pow, which the sqlite3 macOS ships lacks
+      - name: An sqlite3 with the maths functions
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          set -euo pipefail
+          brew install sqlite
+          echo "$(brew --prefix sqlite)/bin" >> "$GITHUB_PATH"
+      # an intermittent fault shows only over many runs; each answer must also
+      # be the one the dev build gives
+      - name: Four hundred runs of each heavy command answer alike
+        run: |
+          set -euo pipefail
+          # the newest sqlite3, which macOS takes from Homebrew, drops the
+          # distance of some of rich's rides (#1202), so the Macs run the
+          # beginner
+          who=rich; [ "$RUNNER_OS" != macOS ] || who=beginner
+          sh tools/fake-athletes.sh ./stride ./e2e homes "$who" > /dev/null
+          export HOME="$PWD/homes/$who"
+          ride=$(sqlite3 "$HOME/.stride/db.sqlite" "SELECT MAX(id) FROM activities WHERE sport_type = 'Ride'")
+          bad=0
+          for c in "season" "power-curve 90" "activity $ride" "summary"; do
+            want=$(./stride-dev --json $c | shasum -a 256)
+            for i in $(seq 1 400); do
+              got=$(./stride --json $c 2>&1 | shasum -a 256) || true
+              [ "$got" = "$want" ] || { bad=$((bad + 1)); [ "$bad" -gt 5 ] || echo "::error::run $i of 'stride $c' did not answer as the dev build does"; }
+            done
+            echo "stride $c: 400 runs"
+          done
+          [ "$bad" = 0 ]
+      - name: Both end-to-end suites
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          set -euo pipefail
+          # Homebrew builds just from source on an Intel Mac, over an hour
+          if [ "$(uname -m)" = x86_64 ]; then
+            curl -fsSLo just.tgz https://github.com/casey/just/releases/download/1.60.0/just-1.60.0-x86_64-apple-darwin.tar.gz
+            echo "b6eb1eac785f2cde6257b5414848e45402151b491ca1fa18db622c7c8554eb77  just.tgz" | shasum -a 256 -c -
+            mkdir -p "$RUNNER_TEMP/just"; tar -xzf just.tgz -C "$RUNNER_TEMP/just"; rm just.tgz
+            export PATH="$RUNNER_TEMP/just:$PATH"
+          else
+            brew install just
+          fi
+          before="$(shasum -a 256 stride)"
+          ROC=roc just --no-deps e2e
+          ROC=roc just --no-deps e2e-sync
+          [ "$before" = "$(shasum -a 256 stride)" ] || { echo "::error::the suites rebuilt ./stride"; exit 1; }
+
+  window:
+    name: the optimised window (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-roc
+      - uses: ./.github/actions/setup-zig
+      - name: Build the bundle as the release does
+        run: |
+          set -euo pipefail
+          roc build src/cli/main.roc --output=stride --opt=speed
+          ROC_OPT=speed VIZ_APP_DIR="$PWD/stage" STRIDE_CLI="$PWD/stride" bash tools/make-viz-app.sh
+      - name: It verifies, seeds a home and honours its bus
+        run: |
+          set -euo pipefail
+          bash tools/package-viz.sh macos verify stage/Stride.app stride
+          bash tools/package-viz.sh macos prove stage/Stride.app
+          sh tools/viz-bus.sh ./stride stage/Stride.app/Contents/MacOS/stride-viz
