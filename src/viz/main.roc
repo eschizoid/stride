@@ -96,6 +96,12 @@ import UpdateBoard
 import UpdateCoach
 import UpdateCurve
 import UpdateLifts
+import UpdateDemo
+import DemoCatalog
+import DemoData
+import DemoDraw
+import LiftStage
+import Marks
 import UpdateList
 import UpdateLists
 import UpdateMap
@@ -348,6 +354,44 @@ build_map_rt! = |px|
 			}
 		_ => Refused({ w: px.w, h: px.h })
 	}
+
+# The lift demo's picture: the body box's pixels times the display's scale,
+# so it has the framebuffer's own pixels, and twice that across and down
+# while the picture stays under demo_most pixels in all, sampled bilinearly
+# where it is laid into the box, so each pixel shown is the mean of four
+# drawn and the body's edges are smooth. Keyed by the box's size in window
+# pixels, which is what a resize changes.
+demo_most : F32
+demo_most = 16000000
+
+demo_ss : { w : F32, h : F32 }, { x : F32, y : F32 } -> F32
+demo_ss = |px, dpi| {
+	real = px.w * dpi.x * px.h * dpi.y
+	if (real <= 0.0) 1.0 else F32.max(1.0, F32.min(2.0, F32.sqrt(demo_most / real)))
+}
+
+expect demo_ss({ w: 1000, h: 900 }, { x: 2, y: 2 }) == 2.0
+expect demo_ss({ w: 3000, h: 2000 }, { x: 2, y: 2 }) == 1.0
+expect demo_ss({ w: 0, h: 0 }, { x: 1, y: 1 }) == 1.0
+
+build_demo_rt! = |px, dpi| {
+	k = demo_ss(px, dpi)
+	match (F32.round_to_u64_try(px.w * dpi.x * k), F32.round_to_u64_try(px.h * dpi.y * k)) {
+		(Ok(wu), Ok(hu)) =>
+			match (U64.to_i32_try(wu), U64.to_i32_try(hu)) {
+				(Ok(wi), Ok(hi)) if wi > 0 and hi > 0 =>
+					match Draw.RenderTexture.load!({ width: wi, height: hi }) {
+						Ok(rt) => {
+							Assets.set_texture_filter!(rt.texture(), Bilinear)
+							Target({ rt, w: px.w, h: px.h })
+						}
+						Err(_) => Refused({ w: px.w, h: px.h })
+					}
+				_ => Refused({ w: px.w, h: px.h })
+			}
+		_ => Refused({ w: px.w, h: px.h })
+	}
+}
 
 # The picture's target and the shader its names are blended in through
 # (Map.text_frag), the shader a resized picture already holds kept; a GPU
@@ -640,6 +684,15 @@ noted = |model, answer|
 		Err(Quiet) => model
 	}
 
+# keeps the body the movement is shown on for the next launch; whether the
+# write landed
+demo_body_task! : Load.Access, Str => Bool
+demo_body_task! = |acc, body|
+	match Load.open_db!(acc) {
+		Ok(db) => Db.store_demo_body!(db, body)
+		Err(_) => Bool.False
+	}
+
 pane_task! : Load.Access, Pane.State => Msg
 pane_task! = |acc, s|
 	match Load.open_db!(acc) {
@@ -930,6 +983,11 @@ Msg : [
 	# the coach panel's emoji atlas, read on the panel's first start, or
 	# why there is none (StateCoach.Atlas)
 	EmojiRead(Try(Texture.Texture, [NoImage])),
+	# the lift demo library's catalogue, read once, and a lift's clip opened
+	# for the lift it was asked for (UpdateDemo)
+	DemoCatalogRead(Try(List(DemoCatalog.Entry), Str)),
+	DemoOpened({ lift : Str, res : Try(DemoDraw.Loaded, Str) }),
+	DemoBodyStored(Bool),
 ]
 
 # the focus row's view code, a pure top-level function: on the pinned
@@ -1116,6 +1174,9 @@ update! = |model0, program_input, io| {
 				TermRead(ans) => { ..acc, coach: { ..acc.coach, link: Term.landed(acc.coach.link, ans) } }
 				EmojiRead(Ok(t)) => { ..acc, coach: { ..acc.coach, emoji: Read(t) } }
 				EmojiRead(Err(_)) => { ..acc, coach: { ..acc.coach, emoji: Unreadable } }
+				DemoCatalogRead(r) => { ..acc, lifts: { ..acc.lifts, demo: UpdateDemo.catalog_landed(acc.lifts.demo, r) } }
+				DemoOpened(o) => { ..acc, lifts: { ..acc.lifts, demo: UpdateDemo.opened(acc.lifts.demo, o.lift, o.res, DemoDraw.look, demo_box_px(acc).px) } }
+				DemoBodyStored(_) => acc
 				# the next write may go; a write that failed loses the helper, and
 				# the input queued behind it is dropped (UpdateCoach.typed_link)
 				TermTyped(r) => { ..acc, coach: { ..acc.coach, typing: UpdateCoach.typed_answer(acc.coach.typing, r), link: UpdateCoach.typed_link(acc.coach.link, r) } }
@@ -1354,7 +1415,46 @@ update! = |model0, program_input, io| {
 		{ bests_off2, week_off2, health_off2, week_cursor2 } = UpdateLists.scroll_step({ model, d, win, m0, wheel_by })
 		# the lifts page: a row's click, the keys, the find field's typing,
 		# the wheel over the list, and a directive's lift (UpdateLifts.step)
-		lifts2 = UpdateLifts.step({ model: { ..model, win }, d, keys: if (coach_has_keys) dk else d0, m0, view, wheel_by, lift: if (directive.has_d) directive.lift else "", measure: Scene.measure_of(model) })
+		lifts1 = UpdateLifts.step({ model: { ..model, win }, d, keys: if (coach_has_keys) dk else d0, m0, view, wheel_by, lift: if (directive.has_d) directive.lift else "", measure: Scene.measure_of(model) })
+		# the open lift's movement: its keys, the pointer over the stage, the
+		# clock, and the catalogue and clip it asks for (UpdateDemo)
+		demo_model = { ..model, win, full, shift, ui_scale: layout.scale, lifts: lifts1 }
+		demo_at = demo_box_px(demo_model)
+		demo_scale = if (layout.scale > 0.0) layout.scale else 1.0
+		demo_step = UpdateDemo.step({
+			demo: lifts1.demo,
+			lift: (LiftPage.open_lift(demo_model)).map_ok(|l| l.exercise) ?? "",
+			box: demo_at.pt,
+			box_px: demo_at.px,
+			keys: if (coach_has_keys or typing0) dk else d0,
+			pointer: { x: m0.x, y: m0.y, dx: (d.mouse.delta()).x / demo_scale, dy: (d.mouse.delta()).y / demo_scale, down: d.mouse.is_button_down(Left), wheel: (d.mouse.wheel_delta()).y },
+			dt: program_input.time.elapsed_seconds,
+			active: view == 9,
+			act: if (view == 9 and d.mouse.is_button_pressed(Left)) LiftStage.click(demo_model, Scene.measure_of(demo_model), m0.x, m0.y) else NoAct,
+		})
+		_ = if demo_step.want.catalog {
+			Task.spawn!(program_input, || DemoCatalogRead(demo_catalog_task!(io)))
+		}
+		_ = match demo_step.want.open {
+			OpenClip(o) => Task.spawn!(program_input, || DemoOpened({ lift: o.lift, res: demo_open_task!(io, o.clip, o.facts) }))
+			NoOpen => {}
+		}
+		_ = if demo_step.demo.body != lifts1.demo.body and model.stride_dir != "" {
+			accb = { io, dir: model.stride_dir }
+			body = demo_step.demo.body
+			Task.spawn!(program_input, || DemoBodyStored(demo_body_task!(accb, body)))
+		}
+		demo_px = { w: demo_at.px.w, h: demo_at.px.h }
+		demo_open = match demo_step.demo.shown {
+			Open(_, _) => view == 9 and demo_px.w >= 1.0 and demo_px.h >= 1.0
+			_ => Bool.False
+		}
+		demo_target = match demo_step.demo.target {
+			Target(t) if t.w == demo_px.w and t.h == demo_px.h => demo_step.demo.target
+			Refused(r) if r.w == demo_px.w and r.h == demo_px.h => demo_step.demo.target
+			_ => if (demo_open) build_demo_rt!(demo_px, Window.read_scale!()) else demo_step.demo.target
+		}
+		lifts2 = { ..lifts1, demo: { ..demo_step.demo, target: demo_target } }
 		m = m0
 		# the settings view: a directive's setting the view takes, the frame's
 		# clicks and keys, and the write they ask for, run in a task of its own
@@ -1955,6 +2055,7 @@ scaled_scene! : Model, Draw.Frame => Try({}, [Exit(I64), ScopeLimit])
 scaled_scene! = |model, frame| {
 	_ = frame.with_camera!(zoomed(model.ui_scale), |f| Ok(backdrop!(model, f)))?
 	_ = frame.with_camera!(shifted(model.ui_scale, model.shift), |f| scene!(model, f))?
+	paint_demo!(model, frame)
 	frame.with_camera!(zoomed(model.ui_scale), |f| Ok(overlay!(model, f)))
 }
 
@@ -2079,3 +2180,67 @@ render! = |live, frame| {
 		_ => scaled_scene!(model, frame)
 	}
 }
+
+# ── the lift demo ─────────────────────────────────────────────────────────
+# The library, read from the launch directory: in a dev checkout the
+# repository's assets/demo/data (tools/demo-library.sh).
+demo_dir : Str
+demo_dir = "assets/demo/data"
+
+demo_catalog_task! : App.Io => Try(List(DemoCatalog.Entry), Str)
+demo_catalog_task! = |io| {
+	dir = io.files().open_dir_read!(demo_dir) ? |_| "the lift demo library is not where the window reads it"
+	text = DemoDraw.read_text!(dir, "catalog.json") ? |why| DemoData.say(why)
+	DemoCatalog.read(text).map_err(|Corrupt(s)| s)
+}
+
+demo_open_task! : App.Io, Str, DemoDraw.Facts => Try(DemoDraw.Loaded, Str)
+demo_open_task! = |io, clip, facts| {
+	dir = io.files().open_dir_read!(demo_dir) ? |_| "the lift demo library is not where the window reads it"
+	store = Assets.open!(dir, IgnoreManifest) ? |_| "the lift demo library's pictures cannot be opened"
+	DemoDraw.load!(dir, store, clip, facts).map_err(DemoData.say)
+}
+
+# The body's room on the stage, in points as the scene places it and in
+# the window's pixels as the 3D camera draws it: the scene's camera scales
+# by the UI scale and moves the views down by a stacked title row's shift.
+demo_box_px : Model -> { pt : Labels.Rect, px : Labels.Rect, fit : Labels.Rect }
+demo_box_px = |model| {
+	r = LiftStage.demo_rect(LiftStage.stage(model, Scene.measure_of(model)))
+	pt = r.picture
+	k = model.ui_scale
+	# the body's box as a share of the picture, which the picture's pixels scale
+	share = |a, b| if (b > 0.0) a / b else 0.0
+	fit = { x: share(r.fit.x - pt.x, pt.w), y: share(r.fit.y - pt.y, pt.h), w: share(r.fit.w, pt.w), h: share(r.fit.h, pt.h) }
+	{ pt, px: { x: pt.x * k, y: (pt.y + model.shift) * k, w: pt.w * k, h: pt.h * k }, fit }
+}
+
+# the open lift's movement over the stage, on the lifts view only
+paint_demo! : Model, Draw.Frame => {}
+paint_demo! = |model, frame|
+	if model.view == 9 {
+		match model.lifts.demo.shown {
+			Open(_, run) if LiftPage.shows_body(model) =>
+				match model.lifts.demo.target {
+					Target(t) => {
+						ground = run.look.ground
+						at = demo_box_px(model)
+						tw = (t.rt.texture()).width
+						th = (t.rt.texture()).height
+						# the ground left clear, so the stage's columns show beside the body
+						_ = frame.with_render_texture!(
+							t.rt,
+							|f| {
+								f.clear!(Color.with_alpha(Color.rgb(ground.r, ground.g, ground.b), 0))
+								DemoDraw.draw_in!(f, run, { x: at.fit.x * tw, y: at.fit.y * th, w: at.fit.w * tw, h: at.fit.h * th }, tw, th)
+							},
+						)
+						Marks.picture!(frame, t.rt, at.px, 255)
+					}
+					_ => {}
+				}
+			_ => {}
+		}
+	} else {
+		{}
+	}

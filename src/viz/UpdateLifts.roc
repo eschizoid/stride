@@ -80,7 +80,7 @@ UpdateLifts :: [].{
 			# scrolls it, clamped to its ends; the list is laid out, its foot
 			# included, only on a frame that clicks or turns the wheel over it
 			click = d.mouse.is_button_pressed(Left)
-			over = Marks.inside(m0.x, m0.y, (LiftPage.layout(model.win)).list)
+			over = Marks.inside(m0.x, m0.y, (LiftPage.page(model)).list)
 			acted = over and (click or wheel_by != 0)
 			s3 =
 				if acted {

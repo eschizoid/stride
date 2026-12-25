@@ -403,7 +403,20 @@ that hold it (core.Bus.lift_named).
 ## The lift demo
 
 A lift's movement on a 3D body, drawn by the window itself (issue #1204), from the demo library in `assets/demo`
-(docs/packaging.md). The modules are ready for the lifts tab and not yet wired into it:
+(docs/packaging.md). While the open lift has a movement, the lifts page's stage is the movement's (`DemoStage`): the
+body in the middle, the muscles that work at its left as bars, most first, in the body's muscle colour, the mistakes to
+watch for at its right, each a numbered chip with its name beside it, and the clock's chips under them: the wrong and
+right switch while a mistake is shown, pause, speed and the body, a switch between the woman and the man that the window
+remembers between launches (`viz_state`). A click on a muscle colours that muscle alone. On a stage too narrow for the
+columns, as beside the coach panel, the body keeps the top, the mistakes' names stand under it and their numbered chips
+join the clock's row; the stage then takes most of the cards' height and the lift's card the rest. The lift's card
+(`LiftDemoCard`) names the exercise drawn and holds the lift's chart and its numbers. The picture is drawn at the
+display's own pixels, up to twice across and down, laid into the stage smoothed, its ground left clear so the columns
+show beside the body. Every chip has a key, named in the footer: 1, 2 and 3 show a mistake (again, the muscles), W turns
+its form between wrong and right, SPACE pauses, the comma slows the clip to half and a quarter, B swaps the body; a drag
+over the body turns it and the wheel zooms. A lift the name table joins to no exercise keeps the stage for its chart and
+says so. `UpdateDemo` steps it and asks main.roc for the catalogue and the clip, each read on a task. The window reads
+the library from `assets/demo/data` under its launch directory. The modules:
 
 - `DemoData` reads a body, a clip and a piece of equipment from their bytes. Every way a file can be missing, short or
   wrong is a stated reason (`DemoData.say`), never a crash. A joint's pivot and whether it carries its points in its own
@@ -430,9 +443,9 @@ A lift's movement on a 3D body, drawn by the window itself (issue #1204), from t
   own table from a logged lift's name to the exercise surely the same, with spelling folded, and a lift with no row
   shows no demo.
 
-The page passes a `DemoView.Ask` each frame: the stage's rectangle, the mistake shown and its form (wrong or right), the
-muscles coloured (all, one, or none), whether it plays, and the speed. `GateDemo` holds the modules to a nine-point body
-built in code, byte by byte, with every refusal tried.
+UpdateDemo passes DemoDraw a `DemoView.Ask` each frame: the stage's rectangle, the mistake shown and its form (wrong or
+right), the muscles coloured (all, one, or none), whether it plays, and the speed. `GateDemo` holds the modules to a
+nine-point body built in code, byte by byte, with every refusal tried.
 
 ## The career view
 

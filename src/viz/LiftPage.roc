@@ -53,7 +53,35 @@ LiftPage :: [].{
 	facts_least = 220
 
 	layout : { w : F32, h : F32 } -> Page
-	layout = |win| {
+	layout = |win| layout_with(win, Bool.False)
+
+	# The page for this model: while the open lift's movement shows or
+	# opens, the body is the page's subject, so the charts' row keeps its
+	# least height, chart_least, and below Full the stage takes body_share
+	# of the cards' height, the numbers keeping facts_body_least.
+	page : Ui.Model -> Page
+	page = |model| layout_with(model.win, shows_body(model))
+
+	body_share : F32
+	body_share = 0.62
+
+	# the least height the numbers keep under a body: the lift's name, the
+	# exercise drawn, two lines of numbers and the count of the rest
+	facts_body_least : F32
+	facts_body_least = 140
+
+	# whether the open lift's movement shows or opens
+	shows_body : Ui.Model -> Bool
+	shows_body = |model| {
+		lift = open_lift(model).map_ok(|l| l.exercise) ?? ""
+		match model.lifts.demo.shown {
+			Open(s, _) | Opening(s) => lift != "" and s.lift == lift
+			_ => Bool.False
+		}
+	}
+
+	layout_with : { w : F32, h : F32 }, Bool -> Page
+	layout_with = |win, body| {
 		top = Theme.body_top
 		foot = win.h - Theme.card_floor
 		l = Theme.edge_l
@@ -61,7 +89,7 @@ LiftPage :: [].{
 		cw = r - l
 		gap = Theme.card_gap
 		room = foot - top
-		chart_h = clamp(room * 0.28, chart_least, chart_most)
+		chart_h = if (body) chart_least else clamp(room * 0.28, chart_least, chart_most)
 		cards_least = if (Theme.full(win.w)) band_least else stage_least + gap + facts_least
 		charts = !(Theme.narrow(win.w)) and room - chart_h - gap >= cards_least
 		band_bottom = if (charts) foot - chart_h - gap else foot
@@ -84,7 +112,7 @@ LiftPage :: [].{
 		} else {
 			list_w = clamp(cw * 0.4, 150.0, 260.0)
 			rx = l + list_w + gap
-			stage_h = clamp(band_h * 0.36, stage_least, 320.0)
+			stage_h = if (body) F32.max(stage_least, F32.min(band_h * body_share, band_h - facts_body_least - gap)) else clamp(band_h * 0.36, stage_least, 320.0)
 			{
 				list: { x: l, y: top, w: list_w, h: band_h },
 				stage: { x: rx, y: top, w: r - rx, h: stage_h },

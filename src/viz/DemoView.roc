@@ -63,50 +63,81 @@ DemoView :: [].{
 	Bounds : [NoBounds, Within({ lo : V3, hi : V3 })]
 
 	# The eye that fits the view into the stage, seen through a window of
-	# `win` points, turned and zoomed by `t`. Unturned, it fits the view's
-	# own height and width around its centre; turned, the view's height and
-	# width were chosen for another direction, so it fits and centres the
-	# clip's bounds as the turned eye sees them. The camera draws to the
+	# `win` points, turned and zoomed by `t`. With the clip's bounds it fits
+	# and centres them as the eye sees them, so the movement fills the stage
+	# from any direction; without them (a mistake's own view) it fits the
+	# view's own height and width around its centre. The camera draws to the
 	# whole window, so the eye slides sideways until that centre sits in the
-	# middle of the stage.
-	eye : Guide, Turn, Rect, { w : F32, h : F32 }, Bounds -> Eye
-	eye = |g, t, box, win, bounds| {
+	# middle of the stage. A machine larger than that view (`machine`, the
+	# box its standing parts fill) widens it to take the machine in too, to
+	# at most `machine_room` times the view, so the body stays the subject.
+	eye : Guide, Turn, Rect, { w : F32, h : F32 }, Bounds, Bounds -> Eye
+	eye = |g, t, box, win, bounds, machine| {
 		az = F32.atan2({ y: g.from.x, x: g.from.z }) + t.yaw
 		el = F32.max(-0.6, F32.min(1.35, F32.asin(F32.max(-1, F32.min(1, DemoPose.normalize(g.from).y))) + t.pitch))
 		dir = { x: F32.cos(el) * F32.sin(az), y: F32.sin(el), z: F32.cos(el) * F32.cos(az) }
 		right = DemoPose.normalize(DemoPose.cross({ x: 0, y: 1, z: 0 }, dir))
 		up = DemoPose.cross(dir, right)
-		turned = t.yaw != 0 or t.pitch != 0
 		seen =
 			match bounds {
-				Within(b) if turned => {
-					corners = List.map(
-						[0, 1, 2, 3, 4, 5, 6, 7],
-						|i| {
-							c = { x: if (i % 2 == 0) b.lo.x else b.hi.x, y: if ((i // 2) % 2 == 0) b.lo.y else b.hi.y, z: if (i // 4 == 0) b.lo.z else b.hi.z }
-							d = DemoPose.sub(c, g.center)
-							{ r: DemoPose.dot(d, right), u: DemoPose.dot(d, up) }
-						},
-					)
-					lo_r = List.fold(corners, 1000, |m, c| F32.min(m, c.r))
-					hi_r = List.fold(corners, -1000, |m, c| F32.max(m, c.r))
-					lo_u = List.fold(corners, 1000, |m, c| F32.min(m, c.u))
-					hi_u = List.fold(corners, -1000, |m, c| F32.max(m, c.u))
-					mid = DemoPose.add(DemoPose.scale(right, (lo_r + hi_r) / 2), DemoPose.scale(up, (lo_u + hi_u) / 2))
-					{ center: DemoPose.add(g.center, mid), height: hi_u - lo_u, width: hi_r - lo_r }
+				Within(b) => {
+					s = span_of(b, g.center, right, up)
+					mid = DemoPose.add(DemoPose.scale(right, (s.lo_r + s.hi_r) / 2), DemoPose.scale(up, (s.lo_u + s.hi_u) / 2))
+					{ center: DemoPose.add(g.center, mid), height: s.hi_u - s.lo_u, width: s.hi_r - s.lo_r }
 				}
 				_ => { center: g.center, height: g.height, width: g.width }
 			}
+		framed =
+			match machine {
+				Within(b) => {
+					s = span_of(b, seen.center, right, up)
+					hw = seen.width / 2
+					hh = seen.height / 2
+					cap_w = machine_room * seen.width
+					cap_h = machine_room * seen.height
+					lo_r = F32.max(F32.min(0 - hw, s.lo_r), hw - cap_w)
+					hi_r = F32.min(F32.max(hw, s.hi_r), cap_w - hw)
+					lo_u = F32.max(F32.min(0 - hh, s.lo_u), hh - cap_h)
+					hi_u = F32.min(F32.max(hh, s.hi_u), cap_h - hh)
+					mid = DemoPose.add(DemoPose.scale(right, (lo_r + hi_r) / 2), DemoPose.scale(up, (lo_u + hi_u) / 2))
+					{ center: DemoPose.add(seen.center, mid), height: hi_u - lo_u, width: hi_r - lo_r }
+				}
+				NoBounds => seen
+			}
 		# metres a window point covers at the view's centre
-		fit_h = if (box.h > 0) seen.height / box.h else 1
-		fit_w = if (box.w > 0) seen.width / box.w else 1
+		fit_h = if (box.h > 0) framed.height / box.h else 1
+		fit_w = if (box.w > 0) framed.width / box.w else 1
 		per_point = 1.08 * F32.max(fit_h, fit_w) / (if (t.zoom > 0) t.zoom else 1)
 		half = fovy * 3.14159265 / 360
 		dist = per_point * win.h / (2 * F32.tan(half))
 		off_x = box.x + box.w / 2 - win.w / 2
 		off_y = box.y + box.h / 2 - win.h / 2
-		target = DemoPose.add(DemoPose.sub(seen.center, DemoPose.scale(right, off_x * per_point)), DemoPose.scale(up, off_y * per_point))
+		target = DemoPose.add(DemoPose.sub(framed.center, DemoPose.scale(right, off_x * per_point)), DemoPose.scale(up, off_y * per_point))
 		{ position: DemoPose.add(target, DemoPose.scale(dir, dist)), target, up, fovy }
+	}
+
+	# how much wider and taller than the view a machine may make it
+	machine_room : F32
+	machine_room = 1.6
+
+	# A box's extent across and up as an eye with these axes sees it,
+	# measured from `from`.
+	span_of : { lo : V3, hi : V3 }, V3, V3, V3 -> { lo_r : F32, hi_r : F32, lo_u : F32, hi_u : F32 }
+	span_of = |b, from, right, up| {
+		corners = List.map(
+			[0, 1, 2, 3, 4, 5, 6, 7],
+			|i| {
+				c = { x: if (i % 2 == 0) b.lo.x else b.hi.x, y: if ((i // 2) % 2 == 0) b.lo.y else b.hi.y, z: if (i // 4 == 0) b.lo.z else b.hi.z }
+				d = DemoPose.sub(c, from)
+				{ r: DemoPose.dot(d, right), u: DemoPose.dot(d, up) }
+			},
+		)
+		{
+			lo_r: List.fold(corners, 1000, |m, c| F32.min(m, c.r)),
+			hi_r: List.fold(corners, -1000, |m, c| F32.max(m, c.r)),
+			lo_u: List.fold(corners, 1000, |m, c| F32.min(m, c.u)),
+			hi_u: List.fold(corners, -1000, |m, c| F32.max(m, c.u)),
+		}
 	}
 
 	# A view a fraction t of the way from a to b, eased at both ends.

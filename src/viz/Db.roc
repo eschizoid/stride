@@ -259,6 +259,8 @@ Db :: [].{
 	load_pane! = DbState.load_pane!
 	told! = DbState.told!
 	store_told! = DbState.store_told!
+	load_demo_body! = DbState.load_demo_body!
+	store_demo_body! = DbState.store_demo_body!
 	store_pane! = DbState.store_pane!
 	record_pane_error! = DbState.record_pane_error!
 	store_layers! = DbState.store_layers!

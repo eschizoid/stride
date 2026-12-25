@@ -37,21 +37,48 @@ Segmented :: [].{
 	# A control from its left edge x0, the option at `chosen` filled; an
 	# index past the last option fills none.
 	from : F32, List(Str), U64 -> Control
-	from = |x0, labels, chosen| {
+	from = |x0, labels, chosen| from_with(x0, labels, chosen, Theme.chip_w_for)
+
+	# A control whose segments are as wide as their labels need (snug_w),
+	# for a row that must fit a narrow card.
+	snug : F32, List(Str), U64 -> Control
+	snug = |x0, labels, chosen| from_with(x0, labels, chosen, snug_w)
+
+	# a lone option as wide as its label needs, filled while `on`
+	snug_button : F32, Str, Bool -> Control
+	snug_button = |x0, label, on| from_with(x0, [label], if (on) 0 else 1, snug_w)
+
+	# a label's width at the chip's character width with snug_pad either
+	# side, and never under snug_least, so a digit still takes a click
+	snug_w : Str -> F32
+	snug_w = |label| F32.max(snug_least, U64.to_f32(Str.count_utf8_bytes(label)) * Theme.chip_char_w + 2.0 * snug_pad)
+
+	snug_pad : F32
+	snug_pad = 3
+
+	snug_least : F32
+	snug_least = 22
+
+	# the width of a snug control for these labels
+	snug_span : List(Str) -> F32
+	snug_span = |labels| if (List.is_empty(labels)) 0.0 else List.fold(labels, 2.0 * Theme.seg_inset, |a, l| a + snug_w(l))
+
+	from_with : F32, List(Str), U64, (Str -> F32) -> Control
+	from_with = |x0, labels, chosen, width| {
 		n = List.len(labels)
 		inset = Theme.seg_inset
 		st = List.fold(
 			List.map_with_index(labels, |l, i| { l, i }),
 			{ at: x0 + inset, out: [] },
 			|acc, e| {
-				w = Theme.chip_w_for(e.l)
+				w = width(e.l)
 				left = if (e.i == 0) x0 else acc.at
 				right = if (e.i + 1 == n) (acc.at + w + inset) else acc.at + w
 				seg = { label: e.l, on: e.i == chosen, box: { x: acc.at, y: top + inset, w, h: height - 2.0 * inset }, hit: { x: left, y: top, w: right - left, h: height } }
 				{ at: acc.at + w, out: List.append(acc.out, seg) }
 			},
 		)
-		{ box: { x: x0, y: top, w: span(labels), h: height }, segs: st.out }
+		{ box: { x: x0, y: top, w: if (List.is_empty(labels)) 0.0 else st.at + inset - x0, h: height }, segs: st.out }
 	}
 
 	# A control whose options each turn on and off on their own, as the

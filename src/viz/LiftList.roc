@@ -210,7 +210,7 @@ LiftList :: [].{
 	# is open, from its top otherwise
 	rows_box : Ui.Model -> { card : Labels.Rect, room : Labels.Rect, field : Try(Labels.Rect, [NoField]), top : F32, h : F32 }
 	rows_box = |model| {
-		card = (LiftPage.layout(model.win)).list
+		card = (LiftPage.page(model)).list
 		room = Marks.room(card)
 		field = if (model.lifts.find.on) Ok({ x: room.x, y: room.y, w: room.w, h: field_h }) else Err(NoField)
 		top = if (model.lifts.find.on) room.y + field_h + field_gap else room.y

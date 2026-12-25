@@ -1,4 +1,7 @@
+import rr.Draw
 import Db
+import DemoCatalog
+import DemoDraw
 
 StateLifts :: [].{
 	# The lifts view's state, one field of the window's model (Ui.Model's
@@ -16,12 +19,39 @@ StateLifts :: [].{
 		# the find field over the list: whether it is open, and the letters
 		# typed into it
 		find : { on : Bool, query : Str },
+		# the open lift's movement on the stage (UpdateDemo)
+		demo : Demo,
 	}
+
+	# The movement's state: the library's catalogue, read once; the open
+	# lift's movement, opening on a task, shown, or not shown and why; what
+	# the athlete asks of it (a mistake and its form, the muscles, the
+	# clock); the body it is shown on, `female` or `male`; and the picture
+	# it is drawn into.
+	Demo : {
+		catalog : [Unread, Reading, Read(List(DemoCatalog.Entry)), Unreadable(Str)],
+		shown : [Closed, Opening(Shown), Open(Shown, DemoDraw.Run), Unshown(Str, Str)],
+		ask : Ask,
+		body : Str,
+		# the picture the movement is drawn into, the size of its room: the
+		# window clears no depth between frames, so the body is drawn in a
+		# target of its own
+		target : [NoTarget, Refused({ w : F32, h : F32 }), Target({ rt : Draw.RenderTexture, w : F32, h : F32 })],
+	}
+
+	# the lift a movement is for, the exercise's own name, its mistakes and
+	# its muscles
+	Shown : { lift : Str, name : Str, mistakes : List(DemoCatalog.Mistake), muscles : List(DemoCatalog.Muscle) }
+
+	Ask : { mistake : [None, Wrong(Str), Right(Str)], muscle : [All, One(U64), NoMuscle], playing : Bool, speed : F32 }
+
+	no_demo : Demo
+	no_demo = { catalog: Unread, shown: Closed, ask: { mistake: None, muscle: All, playing: Bool.True, speed: 1 }, body: "female", target: NoTarget }
 
 	# the state a load opens with: its strength view, the list at its top,
 	# the list's first lift open and the find field closed
 	initial : Db.StrengthView -> State
-	initial = |sv| { strength: sv, off: 0, open: "", find: { on: Bool.False, query: "" } }
+	initial = |sv| { strength: sv, off: 0, open: "", find: { on: Bool.False, query: "" }, demo: no_demo }
 
 	# A finished reload takes the fresh strength view and keeps where the
 	# athlete was: the list's offset, the open lift and the find field.

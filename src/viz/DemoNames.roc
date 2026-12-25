@@ -96,6 +96,20 @@ DemoNames :: [].{
 		{ lift: "Russian Twist", exercise: "bodyweight-russian-twist" },
 		{ lift: "Mountain Climber", exercise: "mountain-climber" },
 		{ lift: "Burpee", exercise: "burpee" },
+		{ lift: "Landmine Press", exercise: "landmine-press" },
+		{ lift: "Weighted Pull Up", exercise: "weighted-pull-ups" },
+		{ lift: "Hip Thrust", exercise: "barbell-hip-thrust" },
+		{ lift: "Barbell Hip Thrust", exercise: "barbell-hip-thrust" },
+		{ lift: "Barbell Glute Bridge", exercise: "barbell-glute-bridge" },
+		{ lift: "Lat Pulldown", exercise: "lat-pulldown" },
+		{ lift: "Leg Press", exercise: "machine-leg-press" },
+		{ lift: "Seated Cable Row", exercise: "machine-seated-cable-row" },
+		{ lift: "Tricep Pushdown", exercise: "cable-bar-pushdown" },
+		{ lift: "Rope Pushdown", exercise: "cable-rope-pushdown" },
+		{ lift: "Face Pull", exercise: "cable-rope-face-pulls" },
+		{ lift: "Leg Extension", exercise: "machine-leg-extension" },
+		{ lift: "Lying Leg Curl", exercise: "lying-leg-curl" },
+		{ lift: "Seated Leg Curl", exercise: "seated-leg-curl" },
 	]
 
 	# The exercises the table names, each once.
@@ -178,4 +192,4 @@ expect DemoNames.exercise_for("Dumbbell Romanian Deadlift") == Err(NoSureMatch)
 expect DemoNames.exercise_for("Lawn Mower Row") == Err(NoSureMatch)
 expect DemoNames.exercise_for("Squat") == Err(NoSureMatch)
 
-expect List.len(DemoNames.exercises) == 39
+expect List.len(DemoNames.exercises) == 52

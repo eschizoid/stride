@@ -68,8 +68,8 @@ DemoDraw :: [].{
 	# the panel's dark for the floor, the muted ink for the body and the faint
 	# ink while a right form is marked, the alarm on a wrong form and the
 	# brightest ink on a right one, the first zone grey for plates, pads and
-	# frames and the faint ink for handles and bars. The muscle colour is the
-	# caller's to choose; this one is lifting's.
+	# frames and the faint ink for handles and bars. The muscles wear the working
+	# muscle's green.
 	look : Look
 	look = {
 		ground: rgb_of(Theme.card),
@@ -78,7 +78,7 @@ DemoDraw :: [].{
 		figure: rgb_of(Theme.ink_muted),
 		figure_dim: rgb_of(Theme.ink_faint),
 		light: 1,
-		muscle: rgb_of(Theme.strength_c),
+		muscle: rgb_of(Theme.muscle_c),
 		wrong: rgb_of(Theme.alarm_c),
 		right: rgb_of(Theme.ink),
 		mark_strength: 0.9,
@@ -218,6 +218,8 @@ DemoDraw :: [].{
 		parts : Mesh,
 		floor : Mesh,
 		water : Mesh,
+		# the box the machine's standing parts fill
+		machine : DemoView.Bounds,
 		pose_gap : F32,
 		split : Bool,
 		# the lighter body is drawn; and the frame times that decide it
@@ -252,6 +254,7 @@ DemoDraw :: [].{
 			parts: { verts: [], indices: [] },
 			floor: floor_mesh(demo.whole.clip, chosen),
 			water: water_mesh(demo.whole.clip, chosen),
+			machine: NoBounds,
 			pose_gap: how.pose_gap,
 			split: Bool.False,
 			lighter: Bool.False,
@@ -262,7 +265,7 @@ DemoDraw :: [].{
 		pts = DemoPose.skin(body_of(run0).rig, posed.mats)
 		run1 = repaint({ ..run0, pts })
 		shaded = shade(run1, posed)
-		{ ..shaded, split: how.split }
+		{ ..shaded, split: how.split, machine: machine_box(demo.kits, shaded.kit_verts) }
 	}
 
 	body_of : Run -> Body
@@ -446,6 +449,29 @@ DemoDraw :: [].{
 		{ ..run, verts, kit_verts, parts, stage: Idle }
 	}
 
+	# The box the standing equipment fills, from its placed points; none
+	# when nothing stands.
+	machine_box : List(Placed), List(List(Draw.TexturedVertex3D)) -> DemoView.Bounds
+	machine_box = |kits, verts| {
+		still = List.join(
+			List.map2(
+				kits,
+				verts,
+				|pl, v| match pl.how {
+					Still(_, _) => v
+					_ => []
+				},
+			),
+		)
+		if List.is_empty(still) {
+			NoBounds
+		} else {
+			lo = List.fold(still, { x: 1000, y: 1000, z: 1000 }, |m, v| { x: F32.min(m.x, v.position.x), y: F32.min(m.y, v.position.y), z: F32.min(m.z, v.position.z) })
+			hi = List.fold(still, { x: -1000, y: -1000, z: -1000 }, |m, v| { x: F32.max(m.x, v.position.x), y: F32.max(m.y, v.position.y), z: F32.max(m.z, v.position.z) })
+			Within({ lo, hi })
+		}
+	}
+
 	# The page's input for a frame: seconds since the last, and the pointer
 	# over the stage (a drag in points while a button is held, wheel steps).
 	Input : { dt : F32, drag_x : F32, drag_y : F32, wheel : F32 }
@@ -502,15 +528,41 @@ DemoDraw :: [].{
 	}
 
 	# --- drawing ------------------------------------------------------------------
+	# The demo drawn into a picture of its own, `w` by `h` pixels, cleared by
+	# the caller: the body fitted into `box`, in the picture's pixels, and
+	# drawn wherever it reaches in the picture.
+	draw_in! : Draw.Frame, Run, DemoView.Rect, F32, F32 => Try({}, [ScopeLimit, NonFiniteCamera])
+	draw_in! = |frame, run, box, w, h| {
+		view = DemoView.ease(run.view_from, run.view_to, run.view_t)
+		# the whole movement stays in view, a mistake's own view included
+		e = DemoView.eye(view, run.turn, box, { w, h }, run.demo.whole.clip.bounds, run.machine)
+		cam = Camera.perspective({ position: { x: e.position.x, y: e.position.y, z: e.position.z }, target: { x: e.target.x, y: e.target.y, z: e.target.z }, up: { x: e.up.x, y: e.up.y, z: e.up.z }, fovy: e.fovy }) ? |_| NonFiniteCamera
+		body = body_of(run)
+		frame.with_camera_3d!(
+			cam,
+			|g| {
+				g.textured_triangles_3d!({ texture: run.demo.plain, vertices: run.floor.verts, indices: run.floor.indices })
+				g.textured_triangles_3d!({ texture: run.demo.skin, vertices: run.verts, indices: body.rig.indices })
+				List.for_each!(
+					List.map2(run.demo.kits, run.kit_verts, |pl, v| { indices: pl.kit.indices, verts: v }),
+					|k| g.textured_triangles_3d!({ texture: run.demo.plain, vertices: k.verts, indices: k.indices }),
+				)
+				g.textured_triangles_3d!({ texture: run.demo.plain, vertices: run.parts.verts, indices: run.parts.indices })
+				g.textured_triangles_3d!({ texture: run.demo.plain, vertices: run.water.verts, indices: run.water.indices })
+				Ok({})
+			},
+		)
+	}
+
 	draw! : Draw.Frame, Run, { w : F32, h : F32 } => Try({}, [ScopeLimit, NonFiniteCamera])
 	draw! = |frame, run, win| {
 		box = run.ask.box
 		view = DemoView.ease(run.view_from, run.view_to, run.view_t)
-		bounds = match run.ask.mistake {
-			None => run.demo.whole.clip.bounds
-			_ => NoBounds
+		(bounds, machine) = match run.ask.mistake {
+			None => (run.demo.whole.clip.bounds, run.machine)
+			_ => (NoBounds, NoBounds)
 		}
-		e = DemoView.eye(view, run.turn, box, win, bounds)
+		e = DemoView.eye(view, run.turn, box, win, bounds, machine)
 		cam = Camera.perspective({ position: { x: e.position.x, y: e.position.y, z: e.position.z }, target: { x: e.target.x, y: e.target.y, z: e.target.z }, up: { x: e.up.x, y: e.up.y, z: e.up.z }, fovy: e.fovy }) ? |_| NonFiniteCamera
 		body = body_of(run)
 		frame.rectangle!({ x: box.x, y: box.y, width: box.w, height: box.h, style: Draw.filled(to_rgba(run.look.ground)) })

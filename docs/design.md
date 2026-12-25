@@ -92,6 +92,12 @@ on its block. Heart rate's crimson is under 3:1 even on the plain grey block, so
 - `color.sport.strength` (`#acac53`): Olive. Lifting has one colour on every view.
 - `color.sport.yoga` (`#debadc`): A pale mauve for yoga and pilates.
 
+### The body
+
+- `color.body.muscle` (`#2db84d`): A full green for a working muscle on a lift's demo body, and for nothing else. It may
+  sit near rowing's green because it appears only on the body, never in a chart, and a mistake's mark never shows beside
+  it.
+
 ### Ramps and the map
 
 - `color.ramp.volume-1` (`#2c5a86`): How much was done, as one azure rising in lightness: the least.

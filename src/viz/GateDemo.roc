@@ -289,14 +289,14 @@ expect DemoPose.to_u8(300) == 255 and DemoPose.to_u8(-4) == 0 and DemoPose.to_u8
 # the eye looks from where the view says, at its centre, when the stage
 # fills the window
 expect {
-	e = DemoView.eye(GateDemo.the_clip.camera, DemoView.no_turn, { x: 0, y: 0, w: 400, h: 400 }, { w: 400, h: 400 }, NoBounds)
+	e = DemoView.eye(GateDemo.the_clip.camera, DemoView.no_turn, { x: 0, y: 0, w: 400, h: 400 }, { w: 400, h: 400 }, NoBounds, NoBounds)
 	d = DemoPose.normalize(DemoPose.sub(e.position, e.target))
 	GateDemo.near3(e.target, { x: 0, y: 1, z: 0 }) and GateDemo.near3(d, { x: 0, y: 0, z: 1 })
 }
 
 # a stage on the window's right half moves the view's centre right on screen
 expect {
-	e = DemoView.eye(GateDemo.the_clip.camera, DemoView.no_turn, { x: 200, y: 0, w: 200, h: 400 }, { w: 400, h: 400 }, NoBounds)
+	e = DemoView.eye(GateDemo.the_clip.camera, DemoView.no_turn, { x: 200, y: 0, w: 200, h: 400 }, { w: 400, h: 400 }, NoBounds, NoBounds)
 	e.target.x < 0 and GateDemo.near(e.target.y, 1)
 }
 
@@ -346,7 +346,7 @@ expect GateDemo.the_clip.bounds == Within({ lo: { x: -1, y: 0, z: -1 }, hi: { x:
 # put the centre at z = 1, wherever the view's own centre was
 expect {
 	g = { center: { x: 0, y: 1, z: 0 }, from: { x: 0, y: 0, z: 1 }, height: 2, width: 1, radius: 0.1 }
-	e = DemoView.eye(g, { yaw: 1.5707963, pitch: 0, zoom: 1 }, { x: 0, y: 0, w: 400, h: 400 }, { w: 400, h: 400 }, Within({ lo: { x: 0, y: 0, z: 0 }, hi: { x: 2, y: 2, z: 2 } }))
+	e = DemoView.eye(g, { yaw: 1.5707963, pitch: 0, zoom: 1 }, { x: 0, y: 0, w: 400, h: 400 }, { w: 400, h: 400 }, Within({ lo: { x: 0, y: 0, z: 0 }, hi: { x: 2, y: 2, z: 2 } }), NoBounds)
 	GateDemo.near3(e.target, { x: 0, y: 1, z: 1 })
 }
 
@@ -438,3 +438,15 @@ expect match DemoPack.pack_kit(kit_head, kit_bytes, "kit.bin") {
 }
 
 expect DemoPack.s16(-1) == [255, 255] and DemoPack.s16(300) == [44, 1] and DemoPack.back(-2.6) == -3 and DemoPack.back(100000) == 32767
+
+# a machine wider than the view widens it to take the machine in, to at
+# most 1.6 times the view, and moves its centre toward the machine
+expect {
+	g = { center: { x: 0, y: 1, z: 0 }, from: { x: 0, y: 0, z: 1 }, height: 2, width: 1.8, radius: 0.1 }
+	box = { x: 0, y: 0, w: 400, h: 400 }
+	win = { w: 400, h: 400 }
+	plain = DemoView.eye(g, DemoView.no_turn, box, win, NoBounds, NoBounds)
+	wide = DemoView.eye(g, DemoView.no_turn, box, win, NoBounds, Within({ lo: { x: -3, y: 0, z: 0 }, hi: { x: 0.5, y: 2, z: 0 } }))
+	far = |e| DemoPose.length(DemoPose.sub(e.position, e.target))
+	wide.target.x < 0 and wide.target.x > -1 and far(wide) > far(plain) and far(wide) <= 1.61 * far(plain)
+}
