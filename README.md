@@ -4,6 +4,15 @@
 
 # Stride
 
+[![CI](https://github.com/eschizoid/stride/actions/workflows/build.yml/badge.svg)](https://github.com/eschizoid/stride/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/eschizoid/stride)](https://github.com/eschizoid/stride/releases)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-informational)](https://github.com/eschizoid/stride/actions/workflows/build.yml)
+[![Built with Roc](https://img.shields.io/badge/built%20with-Roc-7c4dff)](https://www.roc-lang.org)
+[![Claude Code](https://img.shields.io/badge/Claude%20Code-skill-D97757?logo=claude&logoColor=white)](#a-coach-that-reads-your-numbers)
+[![Codex](https://img.shields.io/badge/Codex-skill%20%2B%20plugin-000000?logo=openai&logoColor=white)](#a-coach-that-reads-your-numbers)
+[![Antigravity](https://img.shields.io/badge/Antigravity-skill%20%2B%20plugin-5F6B7A)](#a-coach-that-reads-your-numbers)
+[![License](https://img.shields.io/github/license/eschizoid/stride)](LICENSE)
+
 Stride shows you how your training is going, from the runs, rides, walks, swims, rows and lifts you already record on
 Strava. It works out your fitness, fatigue and form on your own computer, says in plain words what your training is
 building, and lets an AI coach such as Claude Code or Codex plan your next weeks from those numbers. You don't need a
@@ -216,7 +225,3 @@ just install
 `just install` builds the command and copies it into `~/.local/bin`, and `just test` runs the unit tests, a fresh build
 and the offline end to end tests. [AGENTS.md](AGENTS.md) is the guide for contributors and lists the other checks CI
 runs. Open work lives in [GitHub issues](https://github.com/eschizoid/stride/issues).
-
-[![CI](https://github.com/eschizoid/stride/actions/workflows/build.yml/badge.svg)](https://github.com/eschizoid/stride/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/eschizoid/stride)](https://github.com/eschizoid/stride/releases)
-[![License](https://img.shields.io/github/license/eschizoid/stride)](LICENSE)
