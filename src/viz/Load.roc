@@ -415,6 +415,10 @@ Load :: [].{
 					Ok(t4) => t4.wb
 					Err(_) => DbTrace.no_wbal
 				},
+				cadence: match List.first(loaded.tcache) {
+					Ok(t5) => t5.cd
+					Err(_) => DbTrace.no_cad
+				},
 				layers: loaded.ly,
 				cache: loaded.tcache,
 			},
@@ -568,7 +572,7 @@ Load :: [].{
 	# segments, duration, unit, splits, sets and W' balance. The load passes
 	# only the newest row. Recursion because an effectful body cannot
 	# reassign an outer var.
-	load_tcache! : Cmd.Runner, Sqlite.Database, [Metric, Imperial], List(UpdateTrace.TraceId) => List({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog, wb : DbTrace.Wbal })
+	load_tcache! : Cmd.Runner, Sqlite.Database, [Metric, Imperial], List(UpdateTrace.TraceId) => List({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog, wb : DbTrace.Wbal, cd : DbTrace.Cad })
 	load_tcache! = |runner, db, units, ids|
 		match List.first(ids) {
 			Err(_) => []
@@ -578,6 +582,7 @@ Load :: [].{
 				wb9 = DbTrace.load_wbal!(runner, db, te.id, te.chan)
 				sg9 = Db.load_segs!(db, te.id)
 				du9 = Db.load_dur!(db, te.id)
+				cd9 = DbTrace.load_cad!(db, te.id, te.sport, sg9)
 				# splits only where a pace trace draws them - the panel is the
 				# pace channel's companion, and the arrays are only read once
 				sp9 = if (te.chan == Db.pace_chan) (Db.load_splits!(db, te.id, Db.split_len_for(units, te.sport))) else []
@@ -586,7 +591,7 @@ Load :: [].{
 				# the unit travels with the samples so a cache read needs no second
 				# lookup into the picker row; prepend so picker order survives
 				# without List.reverse, which this stdlib lacks
-				List.prepend(load_tcache!(runner, db, units, List.drop_first(ids, 1)), { tr: tr9, hr: hr9, sg: sg9, du: du9, un: Db.trace_unit(te.chan, units, te.sport), sp: sp9, lp: lp9, st: st9, wb: wb9 })
+				List.prepend(load_tcache!(runner, db, units, List.drop_first(ids, 1)), { tr: tr9, hr: hr9, sg: sg9, du: du9, un: Db.trace_unit(te.chan, units, te.sport), sp: sp9, lp: lp9, st: st9, wb: wb9, cd: cd9 })
 			}
 		}
 

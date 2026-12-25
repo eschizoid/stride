@@ -22,6 +22,16 @@
   `hr_drift_known`, and `detection_attempted` (false means no power or pace signal to look at, not "no structure"). A
   pool swim with stored laps reports its laps as segments, with `pool_length_m` and `rests_from`. Whether the structure
   matches the prescription is your judgment.
+- **Cadence:** `cadence` is a ride's crank revolutions, a row's strokes or a run's steps a minute while moving
+  (`unit_code` `rpm`, `strokes_per_min`, `steps_per_min`), the mean over the seconds that read above zero, so coasting,
+  pauses and the rests between pieces are left out. Each segment carries its own `cadence` with `cadence_known`, over
+  every second to the next segment's start, and a row whose watts are a meter's carries `work_per_stroke_j`, the joules
+  a stroke, for the session and each segment. Quote a rate only with its flag true. Without one, `reason_code` says only
+  what stride's copy shows: `no_cadence_stored` means its stored streams hold none, which a ride without a sensor gives
+  and so do streams fetched before cadence was asked for, so it says nothing of the session; `no_streams` means no
+  streams are stored for it yet. Read a rate against the athlete's own sessions of the same kind, never against a number
+  from elsewhere: a block that holds its watts at a lower rate rode or rowed it in a bigger gear or a longer stroke. The
+  window shows the same rates in the same words on the session's trace.
 - **Working and resting:** `work` reads the session as working and resting stretches: `working_pct` give or take
   `err_pct`, `working_s` of `working_s + resting_s`, `longest_s` (the longest continuous working stretch), and the
   working stretches' `speed_mps`, `watts` and `hr`, each with its `_known` flag, and `per_beat` (`per_beat_lens`

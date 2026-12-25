@@ -44,6 +44,7 @@ t src/core/Weather.roc
 t src/core/Platform.roc
 t src/core/ZoneSource.roc
 t src/core/WPrime.roc
+t src/core/Cadence.roc
 t src/core/WorkShare.roc
 t src/core/Races.roc
 # net next: the HTTP package both binaries import. Its pure modules run

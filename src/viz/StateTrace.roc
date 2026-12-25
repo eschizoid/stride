@@ -65,6 +65,9 @@ StateTrace :: [].{
 		hr : List(F32),
 		# the selected session's W' balance
 		wbal : Wbal,
+		# the selected session's cadence, stroke rate or steps and each work
+		# block's (DbTrace.load_cad!)
+		cadence : DbTrace.Cad,
 		# the trace's layers as the athlete left them, kept in config across
 		# launches (core Bus.layers_key)
 		layers : Bus.Layers,
@@ -88,7 +91,7 @@ StateTrace :: [].{
 		# the sessions whose samples are in memory, by picker index: the load
 		# caches the newest and a picker re-read empties it; a switch or ghost
 		# to a cached index answers without a fetch
-		cache : List({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog, wb : Wbal }),
+		cache : List({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog, wb : Wbal, cd : DbTrace.Cad }),
 	}
 
 	# the trace with no session: an empty picker and plot, the default
@@ -111,6 +114,7 @@ StateTrace :: [].{
 		sets: { rows: [], pasted: Bool.False },
 		hr: [],
 		wbal: DbTrace.no_wbal,
+		cadence: DbTrace.no_cad,
 		layers: Bus.default_layers,
 		sport: "",
 		ghost: [],

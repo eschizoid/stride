@@ -1,4 +1,5 @@
 import core.Bus
+import core.Cadence
 import core.Laps
 import core.Series
 import core.Sports
@@ -159,6 +160,7 @@ GateTrace :: [].{
 		unit = Db.trace_unit(entry.chan, a.units, entry.sport)
 		laps = laps_of(a, entry.chan, entry.sport)
 		pool = !(List.is_empty(laps.laps))
+		segs = if (pool) lap_segs(laps.laps) else if (entry.chan == Db.hr_chan) [] else [{ kind: "work", start_s: 600, dur_s: 480 }, { kind: "recovery", start_s: 1080, dur_s: 240 }, { kind: "work", start_s: 1320, dur_s: 480 }, { kind: "work", start_s: 2040, dur_s: 480 }]
 		{
 			..base,
 			view: 2,
@@ -173,7 +175,8 @@ GateTrace :: [].{
 				layers: if (moved == 1) { blocks: Bool.True, hr: Bool.True, wbal: Bool.False } else Bus.default_layers,
 				dur: if (pool) I64.to_f32(laps_dur(laps.laps)) else 3600.0,
 				unit: unit,
-				segs: if (pool) lap_segs(laps.laps) else if (entry.chan == Db.hr_chan) [] else [{ kind: "work", start_s: 600, dur_s: 480 }, { kind: "recovery", start_s: 1080, dur_s: 240 }, { kind: "work", start_s: 1320, dur_s: 480 }, { kind: "work", start_s: 2040, dur_s: 480 }],
+				segs: segs,
+				cadence: cad_fixture(entry.sport, segs),
 				splits: if (entry.chan == Db.pace_chan) splits_of(a.units, entry.sport) else [],
 				laps: laps,
 				sets: { rows: if (Trace.strength_session(entry.sport)) GateKit.set_rows else [], pasted: Bool.False },
@@ -184,6 +187,22 @@ GateTrace :: [].{
 				ghost_dur: 3000.0,
 				ghost_day: if (moved == 1 and ghost.chan == entry.chan) ghost.day else "",
 			},
+		}
+	}
+
+	# A session's cadence as the trace keeps it: a ride at 88 rpm, a row at
+	# 24 strokes a minute with 480 J a stroke, a run at 172 steps a minute,
+	# each work block a little quicker than the one before; no cadence for
+	# any other sport.
+	cad_fixture : Str, List(Db.Seg) -> Db.Cad
+	cad_fixture = |sport, segs| {
+		count = Cadence.count_of(sport)
+		base = if (count == Revolutions) 88.0 else if (count == Strokes) 24.0 else 172.0
+		works = List.keep_if(segs, |s| s.kind == "work")
+		if count == NotRead {
+			Db.no_cad
+		} else {
+			{ count, session: { known: Bool.True, per_min: base, reason_code: "" }, stroke_j: if (count == Strokes) 480.0 else 0.0, stroke_known: count == Strokes, blocks: List.map_with_index(works, |_s, i| { known: Bool.True, per_min: base + 4.0 + U64.to_f64(i), reason_code: "" }) }
 		}
 	}
 
@@ -276,7 +295,7 @@ GateTrace :: [].{
 				},
 			),
 		)
-		List.join([sessions, blank, long, wbal, pools, work_models])
+		List.join([sessions, blank, long, wbal, pools, work_models, many_blocks])
 	}
 
 	# a swimmer whose two pool swims are drawn from their laps
@@ -354,6 +373,19 @@ GateTrace :: [].{
 
 	work_models : List({ name : Str, model : Ui.Model })
 	work_models = List.join(List.map(GateKit.sizes, |sz| List.join(List.map(work_cases, |c| List.map([0.U64, 1], |moved| { name: "trace of ${c.name}${if (moved == 1) " zoomed with a ghost" else ""} at ${GateKit.size_name(sz)}", model: work_model(sz, c, moved) })))))
+
+	# A beginner's run/walk of thirty running blocks, each with its steps a
+	# minute, one of them without a rate, at every size, at home and zoomed
+	# with a ghost: the blocks' rates read as their count and range.
+	many_blocks : List({ name : Str, model : Ui.Model })
+	many_blocks = {
+		c = (List.first(work_cases)) ?? { name: "", sport: "Run", work: no_reading }
+		thirty = List.map_with_index(List.repeat({}, 30), |_u, i| U64.to_i64_wrap(i))
+		segs = List.join(List.map(thirty, |i| [{ kind: "work", start_s: 300 + i * 150, dur_s: 60 }, { kind: "recovery", start_s: 360 + i * 150, dur_s: 90 }]))
+		rate = |i| if (i == 7) { known: Bool.False, per_min: 0.0, reason_code: "no_reading" } else { known: Bool.True, per_min: 158.0 + I64.to_f64(i % 7), reason_code: "" }
+		cad = { count: Steps, session: { known: Bool.True, per_min: 149.0, reason_code: "" }, stroke_j: 0.0, stroke_known: Bool.False, blocks: List.map(thirty, rate) }
+		List.join(List.map(GateKit.sizes, |sz| List.map([0.U64, 1], |moved| { name: "trace of a run/walk of thirty blocks${if (moved == 1) " zoomed with a ghost" else ""} at ${GateKit.size_name(sz)}", model: traced(work_model(sz, c, moved), |t| { ..t, segs, cadence: cad }) })))
+	}
 
 	# a lifting session beside its stored sets, with no reading
 	lift_model : { w : F32, h : F32 } -> Ui.Model
@@ -933,6 +965,62 @@ expect {
 	List.map(Trace.work_pieces(m, GateKit.measure), |p| p.text) == ["27% ± 9 running (8:00 of 30:00)", "· longest continuous 1:00 ± 0:38", "· ${pace}"]
 		and Str.starts_with(pace, "pace 7:15")
 		and List.all(Trace.work_pieces(m, GateKit.measure), |p| p.row == 0)
+}
+
+# A ride's cadence, a row's stroke rate and a run's steps stand on rows of
+# their own under the work share's rows or note, in the words of `stride
+# activity`'s cadence line: at every size, at home and zoomed with a
+# ghost, the rate while moving in the bright ink and the rest in the
+# muted, every phrase drawn whole or wrapped at its words, and every row
+# inside the trace's card, under the work share's rows and above the
+# comparison row and the plot.
+expect {
+	shown = List.keep_if(List.concat(GateTrace.work_models, GateTrace.trace_models), |f| !(List.is_empty(Trace.cadence_parts(f.model))))
+	List.len(shown) >= 3 * List.len(GateKit.sizes) and List.all(
+		shown,
+		|f| {
+			m = f.model
+			parts = Trace.cadence_parts(m)
+			pieces = Trace.cadence_pieces(m, GateKit.measure)
+			words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·")
+			card = Marks.room(Trace.chart_box(m, GateKit.measure))
+			g = Trace.geom(m, GateKit.measure)
+			top = Trace.cadence_top(m, GateKit.measure)
+			texts = List.keep_if(Trace.scene(m, GateKit.measure), |p| List.any(pieces, |pc| pc.text == p.item.text))
+			words(Str.join_with(List.map(pieces, |p| p.text), " ")) == words(Str.join_with(parts, " "))
+				and List.len(texts) == List.len(pieces)
+				and List.all(texts, |p| p.box.x >= card.x - 0.5 and p.box.x + p.box.w <= card.x + card.w + 0.5 and p.box.y >= top - 0.5 and p.box.y + p.box.h <= Trace.row2_at(m, GateKit.measure) and p.box.y + p.box.h <= g.top)
+				and List.all(texts, |p| p.item.color == (if (List.any(pieces, |pc| pc.lead and pc.text == p.item.text)) Theme.ink else Theme.ink_muted))
+		},
+	)
+}
+
+# A run/walk of thirty blocks gives their count and range on the cadence
+# row, a block without a rate left out of the range, and at every size its
+# cadence takes no more rows than the same run/walk's with seven blocks:
+# two phrases, each wrapped onto a second row at most where the card is
+# narrow, whatever the count.
+expect {
+	rows = |m| (List.last(Trace.cadence_pieces(m, GateKit.measure))).map_ok(|p| p.row + 1) ?? 0
+	seven = |m| GateTrace.traced(m, |t| { ..t, cadence: { ..t.cadence, blocks: List.take_first(t.cadence.blocks, 7) } })
+	counts = List.map(GateTrace.many_blocks, |f| (rows(f.model), rows(seven(f.model))))
+	first = (List.first(GateTrace.many_blocks)).map_ok(|f| Trace.cadence_parts(f.model)) ?? []
+	List.all(counts, |(n, s)| n >= 1 and n <= 4 and n == s) and first == ["cadence 149 steps/min while moving", "30 work blocks, 158 to 164 steps/min"]
+}
+
+# An erg row reads its stroke rate, its work a stroke and each work
+# block's rate in the engine's words, under its work share; the same row
+# with no cadence recorded has no cadence rows and gives the comparison
+# row back their room.
+expect {
+	c = (List.first(List.keep_if(GateTrace.work_cases, |w| w.name == "an erg row"))) ?? { name: "", sport: "Rowing", work: GateTrace.no_reading }
+	m = GateTrace.work_model(GateKit.default_size, c, 0)
+	bare = GateTrace.traced(m, |t| { ..t, cadence: Db.no_cad })
+	Trace.cadence_parts(m) == ["stroke rate 24 strokes/min while rowing", "480 J a stroke", "work blocks 28 · 29 · 30 strokes/min"]
+		and Trace.cadence_top(m, GateKit.measure) > Trace.work_top
+		and List.is_empty(Trace.cadence_parts(bare))
+		and Trace.row2_at(bare, GateKit.measure) < Trace.row2_at(m, GateKit.measure)
+		and Trace.cadence_top(bare, GateKit.measure) == Trace.cadence_top(m, GateKit.measure)
 }
 
 # A session whose share is not told, or that was not read, says why as a

@@ -1,5 +1,6 @@
 import rr.Draw
 import core.Bus
+import core.Cadence
 import core.Fmt
 import core.Laps
 import core.Series
@@ -281,32 +282,70 @@ Trace :: [].{
 	work_note_placed : Ui.Model, Scene.Measure -> List(BestsNote.Placed)
 	work_note_placed = |model, measure| (List.fold(work_note_rows(model, measure), { y: work_top, out: [] }, |acc, r| { y: acc.y + r.h, out: List.append(acc.out, { row: r, y: acc.y }) })).out
 
+	# the rows a flow of phrases takes, in points
+	flow_h : List(WorkPiece) -> F32
+	flow_h = |laid| (List.last(laid)).map_ok(|p| U64.to_f32(p.row + 1) * work_pitch) ?? 0.0
+
+	# ── the session's cadence ────────────────────────────────────────────
+	# A session's cadence, stroke rate or steps (core Cadence) on rows of
+	# its own under the work share's rows, in the words of `stride
+	# activity`'s cadence line: the rate while moving in the bright ink,
+	# then a row's work a stroke and the work blocks' rates in the muted
+	# ink, each phrase after the one before it as the work share's are. The
+	# blocks' rates are listed in order up to a few blocks and past that
+	# given as their count and range (Cadence.blocks_text), so a run/walk of
+	# thirty blocks takes no more rows than one of seven. A session whose
+	# recording carries no cadence, a sport with none, and a trace with no
+	# session on it have no rows; the CLI says which absence a session's is.
+	cadence_parts : Ui.Model -> List(Str)
+	cadence_parts = |model| {
+		c = model.trace.cadence
+		if c.session.known and List.get(model.trace.ids, model.trace.sel).is_ok() {
+			stroke = if (c.stroke_known) [Cadence.stroke_text(c.stroke_j)] else []
+			blocks = Cadence.blocks_text(c.count, c.blocks)
+			List.join([[Cadence.rate_phrase(c.count, c.session)], stroke, if (Str.is_empty(blocks)) [] else [blocks]])
+		} else {
+			[]
+		}
+	}
+
+	cadence_pieces : Ui.Model, Scene.Measure -> List(WorkPiece)
+	cadence_pieces = |model, measure| work_flow(cadence_parts(model), (Marks.room(chart_box(model, measure))).w, |s| measure(s, work_size, Data))
+
+	# where the cadence rows start: under the work share's rows or its note
+	cadence_top : Ui.Model, Scene.Measure -> F32
+	cadence_top = |model, measure| work_top + flow_h(work_pieces(model, measure)) + List.fold(work_note_rows(model, measure), 0.0, |acc, r| acc + r.h)
+
 	# the room the rows take, the comparison row and the plot pushed down
-	# by it: a told share's rows, or the note's, and a gap under them
+	# by it: a told share's rows, or the note's, the cadence's rows and a
+	# gap under them
 	work_room : Ui.Model, Scene.Measure -> F32
 	work_room = |model, measure| {
-		laid = work_pieces(model, measure)
-		told = (List.last(laid)).map_ok(|p| U64.to_f32(p.row + 1) * work_pitch) ?? 0.0
-		note = List.fold(work_note_rows(model, measure), 0.0, |acc, r| acc + r.h)
-		h = told + note
+		h = cadence_top(model, measure) - work_top + flow_h(cadence_pieces(model, measure))
 		if (h > 0.0) h + work_gap else 0.0
 	}
 
 	work_gap : F32
 	work_gap = 6.0
 
-	# the comparison row, under the work share's rows
+	# the comparison row, under the work share's and the cadence's rows
 	row2_at : Ui.Model, Scene.Measure -> F32
 	row2_at = |model, measure| row2_y + work_room(model, measure)
 
 	# the told share's texts, the share in the bright ink and the rest in
-	# the muted, and a note's
+	# the muted, a note's, and the cadence's under them
 	work_texts : Ui.Model, Scene.Measure, Labels.Rect -> List(Labels.Label(Scene.Item))
 	work_texts = |model, measure, chart|
-		List.concat(
-			List.map(work_pieces(model, measure), |p| Scene.fixed(measure, Scene.data(p.text, work_size, if (p.lead) Theme.ink else Theme.ink_muted), { x: key_x0 + p.dx, y: work_top + U64.to_f32(p.row) * work_pitch, align: Left }, chart)),
+		List.join([
+			pieces_texts(measure, work_pieces(model, measure), work_top, chart),
 			BestsNote.texts(measure, work_note_placed(model, measure), key_x0, chart),
-		)
+			pieces_texts(measure, cadence_pieces(model, measure), cadence_top(model, measure), chart),
+		])
+
+	# a flow's phrases drawn from `top`, its lead in the bright ink and the
+	# rest in the muted
+	pieces_texts : Scene.Measure, List(WorkPiece), F32, Labels.Rect -> List(Labels.Label(Scene.Item))
+	pieces_texts = |measure, laid, top, chart| List.map(laid, |p| Scene.fixed(measure, Scene.data(p.text, work_size, if (p.lead) Theme.ink else Theme.ink_muted), { x: key_x0 + p.dx, y: top + U64.to_f32(p.row) * work_pitch, align: Left }, chart))
 
 	# the splits a pace session's panel prints, at most 14
 	shown_splits : Ui.Model -> List(Series.Split)
