@@ -55,7 +55,7 @@ StateCoach :: [].{
 	# of a wheel notch), the places a test's pointer script puts the pointer
 	# (a test's seam as well, empty for every athlete), and the letters the
 	# athlete's typing has placed on the keyboard (TermKeys.Layout).
-	Typing : { held : TermKeys.Held, out : TermKeys.Out, want : Term.Want, paste_from : PasteFrom, err : Str, pointer : TermKeys.Pointer, script : List(PointerAt), learned : List(U8) }
+	Typing : { held : TermKeys.Held, out : TermKeys.Out, want : Term.Want, paste_from : PasteFrom, err : Str, pointer : TermKeys.Pointer, script : List(PointerAt), learned : TermKeys.Learned }
 
 	# where paste reads: the clipboard, the text of the file the launcher
 	# named, or that file's name when it could not be read
@@ -84,7 +84,7 @@ StateCoach :: [].{
 	# clipboard, nothing lost, no press held, no notch waiting, no script and
 	# no letter learned
 	no_typing : Typing
-	no_typing = { held: Nothing, out: TermKeys.idle_out, want: { size: { cols: 0, rows: 0 }, at: 0 }, paste_from: Clipboard, err: "", pointer: TermKeys.no_pointer, script: [], learned: [] }
+	no_typing = { held: Nothing, out: TermKeys.idle_out, want: { size: { cols: 0, rows: 0 }, at: 0 }, paste_from: Clipboard, err: "", pointer: TermKeys.no_pointer, script: [], learned: TermKeys.no_learning }
 
 	# the panel as a load opens it, with the flag the load read: no search
 	# answered, nothing published, no terminal, no start answered, nothing

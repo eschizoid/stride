@@ -25,10 +25,10 @@ TermKeys :: [].{
 	# xterm's meta prefix, ESC before the character the key types on a US
 	# layout, shifted as Shift shifts it; on macOS Alt is never the prefix.
 	#
-	# Control with the window's keys (`, Tab, +, - and 0) stays the window's
-	# (Pane.window_keys) unless Right Alt is held with it, and so does every
-	# Command or Super chord, but paste: Cmd+V on macOS, Ctrl+Shift+V
-	# elsewhere.
+	# Control with the window's keys (`, Tab, +, - and 0, by position) stays
+	# the window's (Pane.window_keys) unless Right Alt is held with it, and so
+	# does every Command or Super chord, but paste: Cmd+V on macOS,
+	# Ctrl+Shift+V elsewhere, on the key that types v under the layout.
 	#
 	# roc-ray reports a key's press and release and never its repeat, so the
 	# window repeats a held key itself: GNOME's default keyboard settings,
@@ -42,7 +42,7 @@ TermKeys :: [].{
 	# one frame's keys: the bytes for the terminal, the key held after it,
 	# whether the paste chord was pressed, the pages it moves the history
 	# and the letters learned by its end (Layout)
-	Step : { bytes : List(U8), held : Held, paste : Bool, page : I64, learned : List(U8) }
+	Step : { bytes : List(U8), held : Held, paste : Bool, page : I64, learned : Learned }
 
 	repeat_delay_ms : U64
 	repeat_delay_ms = 500
@@ -164,8 +164,9 @@ TermKeys :: [].{
 
 	# The control code a Control chord sends, given the character the key
 	# types (char_of): Ctrl+A to Ctrl+Z are 1 to 26, and the characters
-	# xterm maps to the other five codes and NUL. A key outside the table
-	# sends what it types.
+	# xterm maps to the other five codes and NUL, the US keys (2 to 8, [ \ ]
+	# and /) and the marks a layout may type unshifted (^ _ @). A key outside
+	# the table sends what it types.
 	control : U64 -> Try(U8, [NoControl])
 	control = |code|
 		if code >= 'A' and code <= 'Z' {
@@ -184,6 +185,9 @@ TermKeys :: [].{
 				47 => Ok(31)
 				55 => Ok(31)
 				56 => Ok(127)
+				94 => Ok(30)
+				95 => Ok(31)
+				64 => Ok(0)
 				_ => Err(NoControl)
 			}
 		}
@@ -191,17 +195,26 @@ TermKeys :: [].{
 	# ── the keyboard layout ────────────────────────────────────────────────
 	# roc-ray names a key by its position, as the character it types on a
 	# US layout (a letter's code is its capital). What the athlete's own
-	# layout types there comes from two places. The helper asks the system
-	# and sends the answer in each grid's header (`told`, term/src/protocol.zig):
-	# macOS and Windows answer, Linux does not. And the window learns from
-	# the athlete's typing (`learned`): a key pressed with no Control, Alt or
-	# Super that types one ASCII letter is that letter's key from then on,
-	# and no other key is. The character a key types is the system's, else
-	# the letter learned for it, else its US character, but a key whose US
-	# letter was learned on another key types no letter, so on AZERTY Ctrl
-	# with the key that types a comma sends no Enter once m was typed
-	# beside l. A byte of 0 in either table is a key it says nothing about.
-	Layout : { told : List(U8), learned : List(U8) }
+	# layout types there comes from the helper, which asks the system and
+	# sends the answer in each grid's header (`told`, term/src/protocol.zig):
+	# macOS and Windows answer, Linux does not. A key the system names no
+	# ASCII character for is its US key, so a Cyrillic layout keeps Ctrl+C.
+	#
+	# Where the system tells nothing at all (every byte 0), the window learns
+	# letters from the athlete's typing (`learned`, learn), and a key whose
+	# US letter was learned on another key types no letter, so on AZERTY
+	# Ctrl with the key that types a comma sends no Enter once m was learned
+	# beside l. Learning asks for the same answer twice, so one stray
+	# observation never moves a US keyboard's letters.
+	Layout : { told : List(U8), learned : Learned }
+
+	# The letters learned, a byte a key in layout_keys's order (0 for none),
+	# and the letter each key was last seen typing, which a second sighting
+	# confirms.
+	Learned : { keys : List(U8), seen : List(U8) }
+
+	no_learning : Learned
+	no_learning = { keys: [], seen: [] }
 
 	# the keys the tables name, in their order (protocol.zig's layout_keys)
 	layout_keys : List(U8)
@@ -209,7 +222,7 @@ TermKeys :: [].{
 
 	# nothing told and nothing learned: every key types its US character
 	us_keys : Layout
-	us_keys = { told: [], learned: [] }
+	us_keys = { told: [], learned: no_learning }
 
 	is_letter : U64 -> Bool
 	is_letter = |c| (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z')
@@ -226,37 +239,46 @@ TermKeys :: [].{
 	char_of = |code, keys|
 		match List.find_first_index(layout_keys, |c| U8.to_u64(c) == code) {
 			Err(_) => code
-			Ok(i) =>
-				if nth(keys.told, i) != 0 {
-					upper(nth(keys.told, i))
-				} else if nth(keys.learned, i) != 0 {
-					upper(nth(keys.learned, i))
-				} else if is_letter(code) and List.contains(keys.learned, U64.to_u8_wrap(code + 32)) {
+			Ok(i) => {
+				learned = keys.learned.keys
+				if List.any(keys.told, |b| b != 0) {
+					if (nth(keys.told, i) != 0) upper(nth(keys.told, i)) else code
+				} else if nth(learned, i) != 0 {
+					upper(nth(learned, i))
+				} else if is_letter(code) and List.contains(learned, U64.to_u8_wrap(code + 32)) {
 					0
 				} else {
 					code
 				}
+			}
 		}
 
 	# What a press teaches: `text` is what the key at US position `code`
-	# typed, with the modifiers `m` held. One ASCII letter typed with no
-	# Control, Alt or Super is that key's letter, in lower case whatever
-	# Shift or Caps Lock did, and the letter leaves any key it was learned
-	# on before. Anything else teaches nothing: a dead key's accent comes
-	# before the letter it could not compose, and a digit or a mark depends
-	# on Shift and Caps Lock.
-	learn : List(U8), U64, Str, Mods -> List(U8)
-	learn = |learned, code, text, m| {
+	# typed, with the modifiers `m` held, in a frame where it was the only
+	# press and the only text (`alone`), so the text is surely this key's.
+	# One ASCII letter typed with no Control, Alt or Super is a sighting of
+	# that key's letter, in lower case whatever Shift or Caps Lock did; a
+	# second sighting of the same letter on the same key makes it that
+	# key's, and the letter leaves any key it was learned on before.
+	# Anything else teaches nothing: a dead key's accent comes before the
+	# letter it could not compose, and a digit or a mark depends on Shift
+	# and Caps Lock.
+	learn : Learned, U64, Str, Mods, Bool -> Learned
+	learn = |learned, code, text, m, alone| {
 		bytes = Str.to_utf8(text)
 		b = U8.to_u64((List.first(bytes)) ?? 0)
-		if m.ctrl or m.alt or m.super or List.len(bytes) != 1 or !(is_letter(b)) {
+		if !alone or m.ctrl or m.alt or m.super or List.len(bytes) != 1 or !(is_letter(b)) {
 			learned
 		} else {
 			match List.find_first_index(layout_keys, |c| U8.to_u64(c) == code) {
 				Ok(i) => {
 					lower = U64.to_u8_wrap(upper(b) + 32)
-					base_list = if (List.len(learned) == List.len(layout_keys)) learned else List.repeat(0, List.len(layout_keys))
-					List.map_with_index(base_list, |x, j| if (j == i) lower else if (x == lower) 0 else x)
+					sized = |l| if (List.len(l) == List.len(layout_keys)) l else List.repeat(0, List.len(layout_keys))
+					if nth(learned.seen, i) == U8.to_u64(lower) {
+						{ ..learned, keys: List.map_with_index(sized(learned.keys), |x, j| if (j == i) lower else if (x == lower) 0 else x) }
+					} else {
+						{ ..learned, seen: List.map_with_index(sized(learned.seen), |x, j| if (j == i) lower else x) }
+					}
 				}
 				Err(_) => learned
 			}
@@ -287,8 +309,9 @@ TermKeys :: [].{
 	us_shifted : List({ key : U8, shifted : U8 })
 	us_shifted = [{ key: '1', shifted: '!' }, { key: '2', shifted: '@' }, { key: '3', shifted: '#' }, { key: '4', shifted: '$' }, { key: '5', shifted: '%' }, { key: '6', shifted: '^' }, { key: '7', shifted: '&' }, { key: '8', shifted: '*' }, { key: '9', shifted: '(' }, { key: '0', shifted: ')' }, { key: '-', shifted: '_' }, { key: '=', shifted: '+' }, { key: '[', shifted: '{' }, { key: ']', shifted: '}' }, { key: '\\', shifted: '|' }, { key: ';', shifted: ':' }, { key: '\'', shifted: '"' }, { key: ',', shifted: '<' }, { key: '.', shifted: '>' }, { key: '/', shifted: '?' }, { key: '`', shifted: '~' }]
 
-	paste_chord : Keys.Key, Mods, Bool -> Bool
-	paste_chord = |k, m, command| Keys.key_code(k) == Keys.key_code(KeyV) and (if (command) m.super and !(m.ctrl) else m.ctrl and m.shift and !(m.super))
+	# the paste chord, on the key that types v under the layout (`c`, char_of)
+	paste_chord : U64, Mods, Bool -> Bool
+	paste_chord = |c, m, command| c == 'V' and (if (command) m.super and !(m.ctrl) else m.ctrl and m.shift and !(m.super))
 
 	# the paste chord's name, as the hint line writes it
 	paste_name : Bool -> Str
@@ -325,7 +348,7 @@ TermKeys :: [].{
 		plain = { bytes: [], swallow: Bool.False, held: Holding({ key: k, bytes: [], at: now, sent: 0 }), paste: Bool.False }
 		if is_modifier(k) {
 			{ bytes: [], swallow: Bool.False, held, paste: Bool.False }
-		} else if paste_chord(k, m, command) {
+		} else if paste_chord(c, m, command) {
 			{ bytes: [], swallow: Bool.True, held: Nothing, paste: Bool.True }
 		} else if Pane.kept_code(window_ctrl(m), code) or m.super {
 			{ bytes: [], swallow: Bool.True, held: Nothing, paste: Bool.False }
@@ -398,6 +421,21 @@ TermKeys :: [].{
 			0
 		}
 
+	# a press of a key that is not a modifier
+	is_press : Devices.Event -> Bool
+	is_press = |e|
+		match e {
+			KeyPressed(k) => !(is_modifier(k))
+			_ => Bool.False
+		}
+
+	is_text : Devices.Event -> Bool
+	is_text = |e|
+		match e {
+			Text(_) => Bool.True
+			_ => Bool.False
+		}
+
 	# a frame's keys with the history's page keys sent to the program, on a
 	# US layout
 	step : Devices.Snapshot, TermGrid.Modes, Bool, U64, Held -> Step
@@ -417,6 +455,8 @@ TermKeys :: [].{
 	frame = |d, modes, keys, command, history, now, held0| {
 		m = mods_of(d)
 		evs = key_events(d)
+		# one press and one text in the frame: the text is surely that press's
+		alone = List.len(List.keep_if(evs, is_press)) == 1 and List.len(List.keep_if(evs, is_text)) == 1
 		text_after = |i|
 			match List.get(evs, i + 1) {
 				Ok(Text(s)) => s
@@ -430,7 +470,7 @@ TermKeys :: [].{
 					KeyPressed(k) if page_of(k, m, history) != 0 => { ..acc, swallow: Bool.True, held: Nothing, page: acc.page + page_of(k, m, history) }
 					KeyPressed(k) => {
 						p = press(k, ev.text, m, { ..keys, learned: acc.learned }, modes, command, now, acc.held)
-						{ ..acc, bytes: List.concat(acc.bytes, p.bytes), swallow: (if (is_modifier(k)) acc.swallow else p.swallow), held: p.held, paste: acc.paste or p.paste, learned: learn(acc.learned, Keys.key_code(k), ev.text, m) }
+						{ ..acc, bytes: List.concat(acc.bytes, p.bytes), swallow: (if (is_modifier(k)) acc.swallow else p.swallow), held: p.held, paste: acc.paste or p.paste, learned: learn(acc.learned, Keys.key_code(k), ev.text, m, alone) }
 					}
 					KeyReleased(k) =>
 						match acc.held {
@@ -743,16 +783,16 @@ expect {
 # in Z's place types y and sends 25, the key in Y's place sends 26; on
 # AZERTY the key in Q's place sends Ctrl+A, the key beside L sends Ctrl+M,
 # and the key in M's place types a comma, which no chord names; on Dvorak
-# the key in /'s place sends Ctrl+Z. A key whose character is outside
-# ASCII is its US key, so Ctrl+[ is still ESC on QWERTZ, and on a layout
-# with no ASCII letters, as Russian's, Ctrl+C is still an interrupt. The
-# tables are what the helper sends, written as what a layout types on each
-# key in TermKeys.layout_keys's order, `~` for a key that types a
-# character outside ASCII: the system's own answers for macOS's German,
-# French, Dvorak and Russian layouts (term/src/layout_macos.zig's test).
+# the key in /'s place sends Ctrl+Z. A key the system names no ASCII
+# character for is its US key, so Ctrl+[ is still ESC on QWERTZ, and where
+# it names no letter at all on the letter keys Ctrl+C is still an
+# interrupt. The tables are what the helper sends, written as what a layout
+# types on each key in TermKeys.layout_keys's order, `~` for a key it names
+# nothing for: the German, French and Dvorak tables are macOS's own
+# answers (term/src/layout_macos.zig's test).
 expect {
 	told_of = |s| List.map(Str.to_utf8(s), |b| if (b == '~') 0 else b)
-	ctrl_told = |told, k| (TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_events([KeyPressed(k), KeyReleased(k)]), TermGrid.modes_of(0), { told, learned: [] }, Bool.False, Bool.False, 0, Nothing)).bytes
+	ctrl_told = |told, k| (TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_events([KeyPressed(k), KeyReleased(k)]), TermGrid.modes_of(0), { told, learned: TermKeys.no_learning }, Bool.False, Bool.False, 0, Nothing)).bytes
 	qwertz = told_of("abcdefghijklmnopqrstuvwxzy0123456789<~~~+#~~,.-")
 	azerty = told_of("qbcdefghijkl,noparstuvzxyw~&~\"'(~~!~<)-^$`m~;:=")
 	dvorak = told_of("axje.uidchtnmbrl'poygk,qf;0123456789`[]/=\\s-wvz")
@@ -765,28 +805,38 @@ expect {
 		and ctrl_told([], KeyY) == [25] and ctrl_told([], KeyZ) == [26]
 }
 
-# Where the system names no layout, the window learns it from typing: a
-# key that typed a letter with no Control, Alt or Super held is that
-# letter's key, in lower case whatever Shift did, and the letter leaves the
-# key it was learned on before, so typing under another layout moves it. A
-# key whose US letter sits on another key names no letter. Control, a dead
-# key's accent and a digit teach nothing, and what the system names comes
-# before what was learned.
+# Where the system names no layout, the window learns it from typing: a key
+# seen twice typing the same letter, each time the frame's only press and
+# only text, with no Control, Alt or Super held, is that letter's key, in
+# lower case whatever Shift did. One sighting teaches nothing, nor does a
+# frame of two presses or of late text, so a stray observation never moves
+# a US keyboard's letters. The letter leaves the key it was learned on
+# before, so typing under another layout moves it back. A key whose US
+# letter sits on another key names no letter. Control, a dead key's accent
+# and a digit teach nothing.
 expect {
 	n = TermGrid.modes_of(0)
-	typing = |learned, evs, shift| (TermKeys.frame((if (shift) Devices.none.with_key_down(KeyLeftShift) else Devices.none).with_events(evs), n, { told: [], learned }, Bool.False, Bool.False, 0, Nothing))
-	ctrl = |told, learned, k| (TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_events([KeyPressed(k), KeyReleased(k)]), n, { told, learned }, Bool.False, Bool.False, 0, Nothing)).bytes
-	told_of = |s| List.map(Str.to_utf8(s), |b| if (b == '~') 0 else b)
-	qwertz = typing([], [KeyPressed(KeyY), Text("z"), KeyReleased(KeyY), KeyPressed(KeyZ), Text("Y"), KeyReleased(KeyZ)], Bool.True)
-	azerty = (typing([], [KeyPressed(KeySemicolon), Text("m"), KeyReleased(KeySemicolon)], Bool.False)).learned
-	back = (typing(qwertz.learned, [KeyPressed(KeyY), Text("y"), KeyReleased(KeyY)], Bool.False)).learned
-	qwertz.bytes == ['z', 'Y'] and ctrl([], qwertz.learned, KeyY) == [26] and ctrl([], qwertz.learned, KeyZ) == [25]
-		and ctrl([], azerty, KeySemicolon) == [13] and ctrl([], azerty, KeyM) == []
-		and ctrl([], back, KeyY) == [25] and ctrl([], back, KeyZ) == [26]
-		and (typing([], [KeyPressed(KeyQ), Text("^"), Text("a"), KeyReleased(KeyQ)], Bool.False)).learned == []
-		and (typing([], [KeyPressed(Key2), Text("2"), KeyReleased(Key2)], Bool.False)).learned == []
-		and (TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_events([KeyPressed(KeyY), Text("z"), KeyReleased(KeyY)]), n, TermKeys.us_keys, Bool.False, Bool.False, 0, Nothing)).learned == []
-		and ctrl(told_of("abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\;',./"), qwertz.learned, KeyY) == [25]
+	tap = |learned, k, s, shift| (TermKeys.frame((if (shift) Devices.none.with_key_down(KeyLeftShift) else Devices.none).with_events([KeyPressed(k), Text(s), KeyReleased(k)]), n, { told: [], learned }, Bool.False, Bool.False, 0, Nothing))
+	twice = |learned, k, s| (tap((tap(learned, k, s, Bool.False)).learned, k, s, Bool.False)).learned
+	ctrl = |learned, k| (TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_events([KeyPressed(k), KeyReleased(k)]), n, { told: [], learned }, Bool.False, Bool.False, 0, Nothing)).bytes
+	none = TermKeys.no_learning
+	once = (tap(none, KeyY, "z", Bool.False)).learned
+	qwertz = twice(twice(none, KeyY, "z"), KeyZ, "y")
+	shifted = (tap((tap(none, KeyY, "Z", Bool.True)).learned, KeyY, "z", Bool.False)).learned
+	azerty = twice(none, KeySemicolon, "m")
+	back = twice(qwertz, KeyY, "y")
+	both = |l| (TermKeys.frame(Devices.none.with_events([KeyPressed(KeyC), KeyPressed(KeyJ), Text("j"), KeyReleased(KeyC), KeyReleased(KeyJ)]), n, { told: [], learned: l }, Bool.False, Bool.False, 0, Nothing)).learned
+	late = |l| (TermKeys.frame(Devices.none.with_events([KeyPressed(KeyC), Text("j"), Text("c"), KeyReleased(KeyC)]), n, { told: [], learned: l }, Bool.False, Bool.False, 0, Nothing)).learned
+	(tap(none, KeyY, "z", Bool.False)).bytes == ['z']
+		and ctrl(once, KeyY) == [25]
+		and ctrl(qwertz, KeyY) == [26] and ctrl(qwertz, KeyZ) == [25]
+		and ctrl(shifted, KeyY) == [26]
+		and ctrl(azerty, KeySemicolon) == [13] and ctrl(azerty, KeyM) == []
+		and ctrl(back, KeyY) == [25] and ctrl(back, KeyZ) == [26]
+		and ctrl(both(both(none)), KeyC) == [3] and ctrl(both(both(none)), KeyJ) == [10]
+		and ctrl(late(late(none)), KeyC) == [3]
+		and twice(none, KeyQ, "^") == none and twice(none, Key2, "2") == none
+		and (TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_events([KeyPressed(KeyY), Text("z"), KeyReleased(KeyY)]), n, { told: [], learned: once }, Bool.False, Bool.False, 0, Nothing)).learned == once
 }
 
 # A frame's keys: text is sent as typed, non-ASCII included; a named key
@@ -1061,4 +1111,30 @@ expect {
 		and TermKeys.click(Bool.True, up, sgr) == { bytes: Str.to_utf8("\u(1b)[<0;5;3m"), sent: Bool.False }
 		and TermKeys.click(Bool.True, up, TermGrid.modes_of(0)) == nothing(Bool.False)
 		and TermKeys.click(Bool.True, { ..press, released: Bool.True, at: { col: 7, row: 2 } }, sgr) == { bytes: Str.to_utf8("\u(1b)[<0;7;2m\u(1b)[<0;7;2M"), sent: Bool.True }
+}
+
+# xterm's codes for the marks a layout may type unshifted: ^ is 30, _ is
+# 31 and @ is NUL, so on AZERTY Ctrl with the key that types ^ sends 30
+# and Ctrl with the key that types _ sends 31
+expect {
+	azerty = List.map(Str.to_utf8("qbcdefghijkl,noparstuvzxyw~&~\"'(-~_~~)=^$*m~;:!"), |b| if (b == '~') 0 else b)
+	at = |k| (TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_events([KeyPressed(k), KeyReleased(k)]), TermGrid.modes_of(0), { ..TermKeys.us_keys, told: azerty }, Bool.False, Bool.False, 0, Nothing)).bytes
+	TermKeys.control('^') == Ok(30) and TermKeys.control('_') == Ok(31) and TermKeys.control('@') == Ok(0)
+		and at(KeyLeftBracket) == [30] and at(Key8) == [31]
+}
+
+# What the system told comes before anything learned: where it names any
+# key, a key it names nothing for is its US key, whatever was learned
+expect {
+	told = List.map(Str.to_utf8("ab~defghijklmnopqrstuvwxyz0123456789`-=[]\\;',./"), |b| if (b == '~') 0 else b)
+	learned = List.map_with_index(List.repeat(0, 47), |_, i| if (i == 2) 'j' else 0)
+	TermKeys.char_of('C', { told, learned: { keys: learned, seen: [] } }) == 'C' and TermKeys.char_of('C', { told: [], learned: { keys: learned, seen: [] } }) == 'J'
+}
+
+# the paste chord follows the layout too: Ctrl+Shift with the key that
+# types v pastes, so on Dvorak it is the key in .'s place
+expect {
+	dvorak = Str.to_utf8("axje.uidchtnmbrl'poygk,qf;0123456789`[]/=\\s-wvz")
+	at = |k| TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_key_down(KeyLeftShift).with_events([KeyPressed(k), KeyReleased(k)]), TermGrid.modes_of(0), { ..TermKeys.us_keys, told: dvorak }, Bool.False, Bool.False, 0, Nothing)
+	(at(KeyPeriod)).paste and !((at(KeyV)).paste)
 }

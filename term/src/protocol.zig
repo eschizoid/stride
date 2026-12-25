@@ -207,13 +207,15 @@ pub const Exit = enum(u8) {
 /// first row is 0.
 ///
 /// The layout bytes say what the athlete's active keyboard layout types on
-/// each key without a modifier: the character when it is printable ASCII,
-/// and 0 when it is another character or the system names none, which the
-/// window reads as the key's US character. The window encodes a Control
-/// chord from them, so Ctrl with the key that types z sends the code for z
-/// on any layout. The helper reads the layout again a few times a second,
-/// and a change counts as a change to the terminal, so the window's next
-/// want brings it.
+/// each key without a modifier, except that a key the system says a Control
+/// chord names a letter on is that letter (a layout whose letters are
+/// outside ASCII keeps the Latin ones there): the character when it is
+/// printable ASCII, and 0 when it is another character or the system names
+/// none, which the window reads as the key's US character. The window
+/// encodes a Control chord from them, so Ctrl with the key that types z
+/// sends the code for z on any layout. The helper reads the layout again a
+/// few times a second, and a change counts as a change to the terminal, so
+/// the window's next want brings it.
 ///
 /// Then `cols * rows` cells of `cell_len` bytes, row by row:
 ///

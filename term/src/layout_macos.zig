@@ -37,6 +37,8 @@ const CFIndex = isize;
 const kCFStringEncodingUTF8: u32 = 0x08000100;
 const kUCKeyActionDisplay: u16 = 3;
 const kUCKeyTranslateNoDeadKeysMask: u32 = 1;
+/// controlKey (Events.h) as UCKeyTranslate takes modifiers, shifted right by 8.
+const control_mods: u32 = 0x10;
 
 const Api = struct {
     release: *const fn (CFTypeRef) callconv(.c) void,
@@ -123,19 +125,29 @@ fn calls() ?Api {
 
 /// The characters the input source types on each key, unshifted; false
 /// when it carries no Unicode layout (an input method in place of a
-/// keyboard layout).
+/// keyboard layout). A key whose Control layer the layout gives a letter's
+/// control code (1 to 26) is that letter, as Terminal.app sends it: layouts
+/// whose letters are outside ASCII keep the Latin letters there, even where
+/// the key types an ASCII mark without a modifier (Hebrew's q key types /).
 fn translateSource(a: Api, source: CFTypeRef, out: *layout.Chars) bool {
     const data = a.property(source, a.layout_data) orelse return false;
     const table = a.bytes(data) orelse return false;
     const kind = a.kbd_type();
     for (key_codes, 0..) |code, i| {
-        var dead: u32 = 0;
-        var chars: [4]u16 = undefined;
-        var n: usize = 0;
-        const status = a.translate(table, code, kUCKeyActionDisplay, 0, kind, kUCKeyTranslateNoDeadKeysMask, &dead, chars.len, &n, &chars);
-        out[i] = if (status == 0 and n == 1) layout.ascii(chars[0]) else 0;
+        const control = typed(a, table, code, control_mods, kind);
+        out[i] = if (control >= 1 and control <= 26) @intCast('a' + control - 1) else layout.ascii(typed(a, table, code, 0, kind));
     }
     return true;
+}
+
+/// What the key types with `mods` held (Carbon's modifier bits shifted
+/// right by 8), one UTF-16 unit, or 0 when it types none or more than one.
+fn typed(a: Api, table: [*]const u8, code: u16, mods: u32, kind: u8) u32 {
+    var dead: u32 = 0;
+    var chars: [4]u16 = undefined;
+    var n: usize = 0;
+    const status = a.translate(table, code, kUCKeyActionDisplay, mods, kind, kUCKeyTranslateNoDeadKeysMask, &dead, chars.len, &n, &chars);
+    return if (status == 0 and n == 1) chars[0] else 0;
 }
 
 fn namedWith(a: Api, name: CFTypeRef, out: *layout.Chars) bool {
@@ -218,8 +230,11 @@ test "a named macOS layout's characters, key by key in the US order, a character
     // are shifted
     try expectLayout("com.apple.keylayout.French", "qbcdefghijkl,noparstuvzxyw.&.\"'(..!.<)-^$`m.;:=");
     try expectLayout("com.apple.keylayout.Dvorak", "axje.uidchtnmbrl'poygk,qf;0123456789`[]/=\\s-wvz");
-    // no letter in ASCII: each letter key is read as its US letter
-    try expectLayout("com.apple.keylayout.Russian", "..........................0123456789]-=......./");
+    // letters outside ASCII: the letter keys are the Latin letters macOS
+    // gives their Control layer, including the keys that type an ASCII mark
+    try expectLayout("com.apple.keylayout.Russian", "abcdefghijklmnopqrstuvwxyz0123456789]-=......./");
+    try expectLayout("com.apple.keylayout.Hebrew", "abcdefghijklmnopqrstuvwxyz0123456789;-=][..,...");
+    try expectLayout("com.apple.keylayout.Greek", "abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\.',./");
 }
 
 test "an input source that is not installed gives no answer" {
