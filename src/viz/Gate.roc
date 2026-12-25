@@ -62,6 +62,7 @@ import "DemoData.roc" as demo_data_src : Str
 import "DemoDraw.roc" as demo_draw_src : Str
 import "DemoLod.roc" as demo_lod_src : Str
 import "DemoNames.roc" as demo_names_src : Str
+import "DemoPack.roc" as demo_pack_src : Str
 import "DemoPose.roc" as demo_pose_src : Str
 import "DemoView.roc" as demo_view_src : Str
 import "DisplayScale.roc" as display_scale_src : Str
@@ -134,6 +135,7 @@ import "UpdateMap.roc" as update_map_src : Str
 import "UpdateSettings.roc" as update_settings_src : Str
 import "UpdateTrace.roc" as update_trace_src : Str
 import "main.roc" as main_src : Str
+import "pack.roc" as pack_src : Str
 
 Gate :: [].{
 	# ── the label gate ──────────────────────────────────────────────────────
@@ -194,6 +196,7 @@ Gate :: [].{
 		{ name: "DemoDraw", src: demo_draw_src },
 		{ name: "DemoLod", src: demo_lod_src },
 		{ name: "DemoNames", src: demo_names_src },
+		{ name: "DemoPack", src: demo_pack_src },
 		{ name: "DemoPose", src: demo_pose_src },
 		{ name: "DemoView", src: demo_view_src },
 		{ name: "DisplayScale", src: display_scale_src },
@@ -267,6 +270,7 @@ Gate :: [].{
 		{ name: "UpdateSettings", src: update_settings_src },
 		{ name: "UpdateTrace", src: update_trace_src },
 		{ name: "main", src: main_src },
+		{ name: "pack", src: pack_src },
 	]
 
 	# the modules that draw through Marks: every source above that imports
@@ -330,7 +334,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 103
+expect List.len(Gate.sources) == 105
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the

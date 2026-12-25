@@ -37,9 +37,11 @@ carries:
 - the lift demo library under `demo/` (the bundle's `Contents/Resources/demo`): every exercise of TalktoFit 3D Exercises
   on both of its bodies, with every body, piece of equipment and skin picture, as the project lays them out under
   `data/`, and its two MIT notices, the project's and gym3d's, as `LICENSE.txt` and `LICENSE-gym3d.txt`. It is
-  `assets/demo` as committed, pinned file by file to one upstream commit by `tools/demo-library.sha256`, which
-  `tools/demo-library.sh` fetches and checks; package-viz checks the folder before it stages it and checks every archive
-  for every file the manifest names. Nothing is downloaded while the app runs;
+  `assets/demo` as committed: the project's files at one pinned commit, written smaller by `src/viz/pack.roc` (poses as
+  sixteen-bit quaternions and translations, equipment in sixteen and eight bits, no skin point moved by half a
+  millimetre). `tools/demo-library.sh` fetches, writes and checks it; `tools/demo-library-source.sha256` pins the
+  commit's files and `tools/demo-library.sha256` the written ones. package-viz checks the folder before it stages it and
+  checks every archive for every file the manifest names. Nothing is downloaded while the app runs;
 - a launcher that puts the package's command and its helper first on the window's PATH, so the window's
   `Command("stride")` and `Command("stride-term")` grants run its own release's, seeds `~/.stride/img`, and replaces
   `~/.stride/plugin` with the package's plugin at every launch, removing any file an older release left, for the window
