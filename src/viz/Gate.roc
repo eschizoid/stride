@@ -325,7 +325,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 96
+expect List.len(Gate.sources) == 101
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the
@@ -375,10 +375,11 @@ expect {
 	body = |name| (List.first(Str.split_on((List.get(Str.split_on(src, "\n\t${name} = "), 1)) ?? "", "\n\n"))) ?? ""
 	calls = |text, name| List.len(Str.split_on(text, "${name}(")) - 1
 	path = ["draw!", "shapes_with", "scene_with", "texts", "obstacles", "key_shapes", "charts_of"]
-	afresh = ["frame_with", "LiftList.view", "LiftStage.drawn", "scene", "shapes", "marks", "charts"]
+	afresh = ["LiftList.view", "LiftStage.drawn", "scene", "shapes", "marks", "charts"]
 	calls_afresh = |text| List.any(afresh, |n| List.any([" ", "(", "[", "\t"], |p| Str.contains(text, "${p}${n}(")))
 	List.all(path, |n| body(n) != "" and !(calls_afresh(body(n))))
 		and calls(body("draw!"), "frame_with") == 1
+		and List.all(List.drop_first(path, 1), |n| calls(body(n), "frame_with") == 0)
 		and calls(body("frame_with"), "LiftList.view") == 1
 		and calls(body("frame_with"), "LiftStage.drawn") == 1
 }

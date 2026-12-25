@@ -923,7 +923,7 @@ expect {
 					m = { ..f.model, lifts: { ..f.model.lifts, open: l.exercise } }
 					texts = List.map(LiftFacts.lines(m, GateKit.measure), |x| x.text)
 					want = if (l.exercise == "Farmer Hold") "none: holds only" else "none: every set over 12 reps"
-					List.any(texts, |t| Str.starts_with(want, t) and Str.count_utf8_bytes(t) >= 4) or List.any(texts, |t| Str.ends_with(t, "on a taller window"))
+					List.any(texts, |t| Str.starts_with(want, t) and Str.count_utf8_bytes(t) >= 4) or List.any(texts, |t| Str.contains(t, " more fact"))
 				},
 			),
 		)

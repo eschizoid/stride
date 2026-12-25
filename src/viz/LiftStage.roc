@@ -127,7 +127,7 @@ LiftStage :: [].{
 		scale = { lo: 0.0, hi: ceil_of(LiftPage.f32(top) / step) * step }
 		probe = Chart.ticks(scale, { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, step, Named(s.unit))
 		lab = List.fold(probe, 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data))) + Theme.tick_gap
-		box = { x: area.x + lab, y: area.y + Theme.value_size + Theme.label_gap, w: F32.max(0.0, area.w - lab - 4.0), h: area.h - Theme.value_size - Theme.label_gap - Theme.tick_gap - Theme.tick_size - 2.0 }
+		box = { x: area.x + lab, y: area.y + Theme.value_size + Theme.label_gap, w: F32.max(0.0, area.w - lab - 24.0), h: area.h - Theme.value_size - Theme.label_gap - Theme.tick_gap - Theme.tick_size - 2.0 }
 		if box.h < plot_least or box.w < 60.0 {
 			Err(NoRoom)
 		} else {

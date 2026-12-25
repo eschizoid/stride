@@ -248,7 +248,8 @@ expect {
 				fs = GateLifts.facts_of(f.model)
 				said = |x| if (x.label == "") List.any(texts, |t| Str.starts_with(x.value, t) and t != "") else List.contains(texts, x.label)
 				unsaid = List.count_if(fs, |x| !(said(x)))
-				unsaid == 0 or List.contains(texts, LiftFacts.more_text(unsaid))
+				# the count line may be cut to the card, never its count
+				unsaid == 0 or List.any(texts, |t| Str.starts_with(LiftFacts.more_text(unsaid), Str.drop_suffix(t, "...")) and Str.starts_with(t, "${U64.to_str(unsaid)} more"))
 			},
 		)
 	ok(GateKit.measure) and ok(GateKit.builtin_measure)
@@ -260,7 +261,7 @@ expect List.all(
 	List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model)) and !(GateKit.beside(f.model.win)) and f.model.win.h >= 800.0),
 	|f| {
 		texts = List.map(LiftFacts.lines(f.model, GateKit.measure), |l| l.text)
-		!(List.any(texts, |t| Str.ends_with(t, "on a taller window")))
+		!(List.any(texts, |t| Str.contains(t, " more fact")))
 	},
 )
 

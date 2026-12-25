@@ -189,7 +189,7 @@ LiftFacts :: [].{
 
 	# the last line of a card that cannot hold every fact
 	more_text : U64 -> Str
-	more_text = |n| if (n == 1) "one more fact on a taller window" else "${U64.to_str(n)} more facts on a taller window"
+	more_text = |n| if (n == 1) "1 more fact needs a taller window" else "${U64.to_str(n)} more facts need a taller window"
 
 	# the facts from the first laid out down from `top`, as many as end
 	# above `foot`: their lines, how many stand, and where the next starts

@@ -234,7 +234,7 @@ Strength :: [].{
 		).runs
 
 	title_text : Str
-	title_text = "lifts - one at a time: heaviest weight a day, one-rep max by Epley (~ from 11 or 12 reps) and its 12-week trend"
+	title_text = "lifts - one at a time; e1RM by Epley (~ from 11 or 12 reps), its trend over 12 weeks"
 
 	hint_text : Str
 	hint_text = "click or up/down a lift   / find   TAB career   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
