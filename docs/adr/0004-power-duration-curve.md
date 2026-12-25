@@ -197,6 +197,10 @@ against, since a best held is held whether or not the fit reads it. Until analyz
 the rung list calls the rung not `scored` and the window has no row for it, so it never suggests riding 15 minutes to an
 athlete whose history may already hold one.
 
+The window draws the 15-minute best as a point on its curve and leaves it out of its bests card (`Curve.card_skips`):
+beside the coach panel, at 650 by 494 points, the card holds the other eight power rungs with its note's status line in
+view, and a ninth row pushes that line out of it. `stride power-curve` lists it in its table and JSON.
+
 ## Update, 2026-12-24: race-distance bests and what they predict (#1122)
 
 A runner reads a season by race times as much as by a curve of durations, so analyze stores each run's fastest time over

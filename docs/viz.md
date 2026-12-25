@@ -2366,8 +2366,10 @@ curve's reads round paces, the faster higher. A window before with no best at an
 instead, naming what a best is read from (`the 90 days before: no rides with a power meter`,
 `no runs with a recorded pace`).
 
-The table reads the bests at 5 seconds, 1, 5 and 20 minutes and an hour on a power curve, and at every rung of a pace
-curve: `effort`, `now`, `before` and `change`. A power cell carries its unit (`320 W`); a pace cell leaves it to the
+The table reads every rung the chart draws but the 15-minute power best (`Curve.card_skips`): `effort`, `now`, `before`
+and `change`. Beside the coach panel, at 650 by 494 points, the card holds the other eight power rungs with its note's
+status line in view, and a ninth row would push that line out of it; the 15-minute best stays a point on the curve, and
+a row of `stride power-curve`'s table and JSON. A power cell carries its unit (`320 W`); a pace cell leaves it to the
 card's title, which names it once (`your bests /km`). The change is the percent a power best moved, whole (`-25 %`), or
 the seconds a pace moved (`-10 s`, faster), teal for a gain, coral for a loss and `same` in grey when it rounds to
 nothing; a best only one window holds shows `-`.
