@@ -193,12 +193,12 @@ E2eImport :: [].{
 		# second with more reps. Both store 0 kg, so only reps can show the gain.
 		pu = |aid, reps| "{\"activity_id\":\"${aid}\",\"exercise_sets\":[{\"exercise_name\":\"Push Up\",\"weight\":{\"value\":\"79.4 kg\"},\"reps\":{\"value\":\"${reps}\"}},{\"exercise_name\":\"Push Up\",\"weight\":{\"value\":\"79.4 kg\"},\"reps\":{\"value\":\"${reps}\"}},{\"exercise_name\":\"Push Up\",\"weight\":{\"value\":\"79.4 kg\"},\"reps\":{\"value\":\"${reps}\"}}]}"
 		_ = sh!("printf '%s' '[${pu("9721", "8")},${pu("9722", "12")}]' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - >/dev/null")
-		check!("a bodyweight exercise progresses in reps: top set and total per day, its kg figures 0", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Push Up\")] | tojson") == "[{\"exercise\":\"Push Up\",\"measure\":\"reps\",\"points\":[{\"date\":\"2018-07-01\",\"e1rm_approx\":false,\"e1rm_kg\":0,\"e1rm_known\":false,\"e1rm_reps\":0,\"kg_reps\":0,\"top_hold_s\":0,\"top_kg\":0,\"top_per_side\":false,\"top_reps\":8,\"total_hold_s\":0,\"total_reps\":24},{\"date\":\"2018-07-04\",\"e1rm_approx\":false,\"e1rm_kg\":0,\"e1rm_known\":false,\"e1rm_reps\":0,\"kg_reps\":0,\"top_hold_s\":0,\"top_kg\":0,\"top_per_side\":false,\"top_reps\":12,\"total_hold_s\":0,\"total_reps\":36}],\"trend\":{\"absent_reason_code\":\"no_estimate\",\"approx_days\":0,\"days\":0,\"direction\":\"\",\"from\":\"\",\"hi_kg_per_week\":0,\"kg_per_week\":0,\"known\":false,\"lo_kg_per_week\":0,\"span_days\":0,\"to\":\"\"}}]")?
+		check!("a bodyweight exercise progresses in reps: top set and total per day, its kg figures 0", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Push Up\")] | tojson") == "[{\"exercise\":\"Push Up\",\"measure\":\"reps\",\"points\":[{\"date\":\"2018-07-01\",\"e1rm_approx\":false,\"e1rm_kg\":0,\"e1rm_known\":false,\"e1rm_reps\":0,\"kg_reps\":0,\"top_hold_s\":0,\"top_kg\":0,\"top_per_side\":false,\"top_reps\":8,\"total_hold_s\":0,\"total_reps\":24},{\"date\":\"2018-07-04\",\"e1rm_approx\":false,\"e1rm_kg\":0,\"e1rm_known\":false,\"e1rm_reps\":0,\"kg_reps\":0,\"top_hold_s\":0,\"top_kg\":0,\"top_per_side\":false,\"top_reps\":12,\"total_hold_s\":0,\"total_reps\":36}],\"trend\":{\"absent_reason_code\":\"no_estimate\",\"approx_days\":0,\"days\":0,\"direction\":\"\",\"end_kg\":0,\"from\":\"\",\"hi_kg_per_week\":0,\"kg_per_week\":0,\"known\":false,\"lo_kg_per_week\":0,\"span_days\":0,\"start_kg\":0,\"to\":\"\"}}]")?
 		check!("...while a weighted exercise keeps its kg measure", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Curl\") | .measure] | unique | join(\",\")") == "kg")?
 		# 22 lb is 9.979 kg, and Epley at 10 reps adds a third: 13.305 kg
 		check!("...and carries an Epley one-rep max from its best set, with that set's reps", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Curl\") | .points[] | [.date, .e1rm_known, (.e1rm_kg * 1000 | round), .e1rm_reps]] | tojson") == "[[\"2018-06-04\",true,13305,10]]")?
 		check!("...and, its one day years before today, a trend that is stale and names that day", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Curl\") | .trend | [.known, .absent_reason_code, .to, .direction]] | tojson") == "[[false,\"stale\",\"2018-06-04\",\"\"]]")?
-		check!("...and the human table shows the bodyweight top set as reps", Str.contains(stride_human!(ctx.bin, ctx.home, ["strength"]), "2018-07-04  12 reps"))?
+		check!("...and the human table shows the bodyweight top set as reps", Str.contains(stride_human!(ctx.bin, ctx.home, ["strength"]), "2018-07-01  8 reps") and Str.contains(stride_human!(ctx.bin, ctx.home, ["strength"]), "2018-07-04  12 reps"))?
 		check!("every month with tonnage carries it per session that lifted a weight, and a month whose sessions lifted none says it has no such figure", strjq!(ctx, ["strength"], "[.data.monthly[] | select(.tonnage_known)] | (length > 0) and all(.[]; if .lifted > 0 then .tonnage_per_session_known and (((.tonnage_per_session_kg * .lifted - .tonnage_kg) | fabs) < 0.001) else (.tonnage_per_session_known | not) end)") == "true")?
 		# holds: three one-minute Curl holds at 9.1 kg, logged with a duration and
 		# no reps, beside rep-counted Curls in the same workout. The holds fold into
@@ -229,9 +229,9 @@ E2eImport :: [].{
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id = 9727;")
 		check!("strength conforms to its schema with a hold in it", validate_schema!(ctx, "strength", "strength") == "")?
 		# a second hold day, held longer, makes the hold a repeated exercise the
-		# human table shows with its latest day. A shorter, heavier hold beside
-		# the longest one must not lend it its weight: the time and the weight
-		# shown together come from one hold.
+		# human table shows first and latest. A shorter, heavier hold beside the
+		# longest one must not lend it its weight: the time and the weight shown
+		# together come from one hold.
 		_ = sh!("printf '%s' '{\"activity_id\":\"9726\",\"exercise_sets\":[{\"exercise_name\":\"Curl\",\"weight\":{\"value\":\"9.1 kg\"},\"duration\":{\"value\":\"1m 15s\"}},{\"exercise_name\":\"Curl\",\"weight\":{\"value\":\"15 kg\"},\"duration\":{\"value\":\"20s\"}}]}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' strength import - >/dev/null")
 		check!("a hold day's top weight is its longest hold's, not a shorter heavier one's", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Curl\" and .measure == \"hold\") | .points[] | select(.date == \"2018-07-12\") | [.top_hold_s, .total_hold_s, (.top_kg * 10 | round)]] | tojson") == "[[75,95,91]]")?
 		# read in kilograms, whatever unit the stored weights would pick with
@@ -240,7 +240,7 @@ E2eImport :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["config", "set", "units", "metric"])
 		held = stride_human!(ctx.bin, ctx.home, ["strength"])
 		_ = if (units_before == "") sql!(ctx.db, "DELETE FROM config WHERE key = 'units';") else stride!(ctx.bin, ctx.home, ["config", "set", "units", units_before])
-		check!("...and the human table names the hold with its latest time, and no trend for it", Str.contains(held, "Curl (hold)") and Str.contains(held, "2018-07-12  75 s @ 9.1 kg") and !(Str.contains(held, "2018-07-10  60 s")))?
+		check!("...and the human table names the hold with its first and latest time", Str.contains(held, "Curl (hold)") and Str.contains(held, "2018-07-10  60 s @ 9.1 kg") and Str.contains(held, "2018-07-12  75 s @ 9.1 kg"))?
 		# only a STORED workout claims its activity, in either order: an empty one
 		# before a valid one claims nothing, and a stored one makes a later one a
 		# duplicate

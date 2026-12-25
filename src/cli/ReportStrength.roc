@@ -313,30 +313,32 @@ ReportStrength :: [].{
 	}
 
 	# numbers in tables, meaning in legends — and no verdict line at all:
-	# progression is exactly the number a coach must not have pre-judged,
-	# so a trend reads as its slope, its 95% range and the days under it,
-	# beside the direction core.StrengthTrend reads from them.
-	# `none_text` is the whole screen while no strength session is on record.
+	# progression is exactly the number a coach must not have pre-judged.
+	# Every repeated exercise shows its first and latest top set, which is
+	# always true and claims nothing; an exercise with a trend shows it too,
+	# in a table of its own, and the rest are counted in one sentence that
+	# says what gives one, never a line of reasons each. `none_text` is the
+	# whole screen while no strength session is on record.
 	screen : [Metric, Imperial], Str, Payload -> Str
 	screen = |units, none_text, p| {
 		if p.sessions.total == 0 {
 			none_text
 		} else {
-			# repeated exercises only: a trend needs more than one day. The
-			# once-seen rest are counted, not hidden — the JSON has them.
+			# repeated exercises only: a first-and-latest pair needs two days.
+			# The once-seen rest are counted, not hidden — the JSON has them.
 			repeated = List.keep_if(p.exercises, |e| List.len(e.points) >= 2)
 			once = List.len(p.exercises) - List.len(repeated)
-			need = "a trend ${StrengthTrend.need_text}, each day with an e1RM"
 			prog_rows = List.map(
 				repeated,
 				|e| {
 					none = { date: "", top_kg: 0.0, kg_reps: 0.0, top_reps: 0, top_per_side: Bool.False, total_reps: 0, top_hold_s: 0, total_hold_s: 0, e1rm_kg: 0.0, e1rm_reps: 0, e1rm_known: Bool.False, e1rm_approx: Bool.False }
+					first = List.first(e.points).ok_or(none)
 					last = List.last(e.points).ok_or(none)
 					[
 						exercise_cell(e),
 						(List.len(e.points)).to_str(),
+						"${first.date}  ${top_set(units, e.measure, first)}",
 						"${last.date}  ${top_set(units, e.measure, last)}",
-						latest_e1rm_cell(units, e.points),
 					]
 				},
 			)
@@ -345,28 +347,30 @@ ReportStrength :: [].{
 			prog =
 				if List.is_empty(repeated) {
 					if once > 0 {
-						"no exercise seen on two days yet — ${need} (${(once).to_str()} seen on one day each, in the JSON)"
+						"no exercise seen on two days yet — progression needs a repeat (${(once).to_str()} seen on one day each, in the JSON)"
 					} else {
-						"no exercise seen on two days yet — ${need}"
+						"no exercise seen on two days yet — progression needs a repeat"
 					}
 				} else {
-					Render.render_table(["exercise", "days", "latest (top set)", "e1RM"], prog_rows)
+					Render.render_table(["exercise", "days", "first (top set)", "latest (top set)"], prog_rows)
 				}
-			# the legend each symbol needs, shown only when it is on screen —
-			# a legend for an absent symbol explains nothing
-			e1rm_legend =
-				if (List.any(repeated, |e| e.trend.absent_reason_code == "no_estimate")) "\n(- = no set gives an e1RM: no weight, a hold, or every set past ${I64.to_str(RepMax.max_reps)} reps, so no trend either)" else ""
-			# the trend of every repeated exercise with an e1RM, in a table of
-			# its own: beside the top sets it would not fit the screen's width
-			trended = List.keep_if(repeated, |e| e.trend.absent_reason_code != "no_estimate")
+			# the exercises with a trend, in a table of their own (beside the
+			# top sets it would not fit the screen's width), and one sentence
+			# counting them among the exercises that lifted a weight
+			trended = List.keep_if(p.exercises, |e| e.trend.known)
+			lifted = List.count_if(p.exercises, |e| e.measure == "kg")
 			trends =
-				if List.is_empty(trended) {
+				if List.is_empty(repeated) {
 					""
 				} else {
-					rows = List.map(trended, |e| List.prepend(trend_cells(units, e.trend), exercise_cell(e)))
-					fitted = if (List.any(trended, |e| e.trend.known)) "\n(the line through the e1RM over the 12 weeks to today, where it starts and ends, and its slope a week with the slope's 95% range; ~ = an e1RM from 11 or 12 reps is in it; a change of rep range moves the e1RM by itself, so a trend across one is partly that change)" else ""
-					yet = if (List.any(trended, |e| !(e.trend.known))) "\n(no trend = ${need})" else ""
-					"\n\n${Render.render_table(["exercise", "e1RM trend", "a week (95% range)", "on"], rows)}${fitted}${yet}"
+					table =
+						if List.is_empty(trended) {
+							""
+						} else {
+							rows = List.map(trended, |e| List.prepend(trend_cells(units, e.trend), exercise_cell(e)))
+							"\n\n${Render.render_table(["exercise", "e1RM trend", "a week (95% range)", "on"], rows)}\n(the line through the e1RM over the 12 weeks to today, where it starts and ends, and its slope a week with the slope's 95% range; ~ = an e1RM from 11 or 12 reps is in it; a change of rep range moves the e1RM by itself, so a trend across one is partly that change)"
+						}
+					"${table}\n${trend_count(List.len(trended), lifted)}"
 				}
 			once_note = if (once > 0 and !(List.is_empty(repeated))) "\n(${(once).to_str()} more seen on one day — in the JSON)" else ""
 			month_rows = List.map(
@@ -410,18 +414,9 @@ ReportStrength :: [].{
 				} else {
 					""
 				}
-			"${prog}${e1rm_legend}${once_note}${trends}\n\n${months}${legend}${unparsed_note}${nudge}"
+			"${prog}${once_note}${trends}\n\n${months}${legend}${unparsed_note}${nudge}"
 		}
 	}
-
-	# the newest e1RM an exercise's days give, `~` first when it came from 11
-	# or 12 reps; "-" when no day gives one
-	latest_e1rm_cell : [Metric, Imperial], List(Point) -> Str
-	latest_e1rm_cell = |units, points|
-		match List.last(List.keep_if(points, |pt| pt.e1rm_known)) {
-			Ok(pt) => "${if (pt.e1rm_approx) "~" else ""}${Units.mass_label(units, pt.e1rm_kg)}"
-			Err(_) => "-"
-		}
 
 	# an exercise as the tables name it, a hold marked so
 	exercise_cell : Exercise -> Str
@@ -429,15 +424,24 @@ ReportStrength :: [].{
 
 	# a trend's cells after its exercise: where its line starts and ends and
 	# how it reads, its slope a week with the slope's 95% range, and the days
-	# and weeks it stands on; an unclear line shows no figure, and a lift
-	# with no line says why with the days there are
+	# and weeks it stands on; an unclear line shows no figure
 	trend_cells : [Metric, Imperial], TrendOut -> List(Str)
 	trend_cells = |units, t| {
-		on = if (t.absent_reason_code == "stale") "" else StrengthTrend.basis_text(I64.to_u64_wrap(t.days), t.span_days)
+		on = StrengthTrend.basis_text(I64.to_u64_wrap(t.days), t.span_days)
 		match trend_in(t) {
 			Fit(s) => [StrengthTrend.line_text(units, s), if (s.direction == Unclear) "" else StrengthTrend.slope_text(units, s), on]
-			short => [StrengthTrend.short_text(short), "", on]
+			_ => ["", "", on]
 		}
+	}
+
+	# the one sentence that counts the exercises with a trend among those
+	# that lifted a weight and says what gives one; the reason each of the
+	# rest has none is the JSON's, for the coach
+	trend_count : U64, U64 -> Str
+	trend_count = |trended, lifted| {
+		of = if (lifted > 0) " of ${U64.to_str(lifted)}" else ""
+		verb = if (trended == 1) "has" else "have"
+		"${U64.to_str(trended)}${of} lifted exercises ${verb} a trend over the 12 weeks to today; a trend ${StrengthTrend.need_text}"
 	}
 
 	# a top set as its measure reads it: a mass for a weighted exercise, the
@@ -486,10 +490,10 @@ expect {
 	!(t.known) and t.absent_reason_code == "no_estimate" and t.days == 0
 }
 
-# the trend table writes a line as where it starts and ends with its slope
-# and range beside it; an unclear line with no figure; a lift with no line,
-# why, with the days it has; and it leaves out an exercise with no e1RM,
-# whose `-` the top-set table explains
+# every repeated exercise keeps its first and latest top set; a line shows
+# in the trend table as where it starts and ends with its slope and range
+# beside it, an unclear line with no figure; an exercise with no trend has
+# no row there and no reason on screen, only the one sentence counting
 expect {
 	pt = |date, kg| { date, top_kg: kg, kg_reps: 0.0, top_reps: 5, top_per_side: Bool.False, total_reps: 0, top_hold_s: 0, total_hold_s: 0, e1rm_kg: kg, e1rm_reps: 5, e1rm_known: kg > 0.0, e1rm_approx: Bool.False }
 	weeks = ["2026-10-20", "2026-10-27", "2026-11-03", "2026-11-10", "2026-11-17", "2026-11-24", "2026-12-01", "2026-12-08", "2026-12-15"]
@@ -499,17 +503,37 @@ expect {
 	ex = |name, measure, pts| { exercise: name, measure, points: pts, trend: ReportStrength.trend_out(ReportStrength.trend_of(pts, today)) }
 	p = { exercises: [ex("Curl", "kg", [pt("2026-12-01", 40.0), pt("2026-12-15", 42.0)]), ex("Squat", "kg", steady), ex("Row", "kg", scatter), ex("Bench", "kg", [pt("2026-09-24", 50.0), pt("2026-10-01", 52.0)]), ex("Push Up", "reps", [pt("2026-12-01", 0.0), pt("2026-12-08", 0.0)])], monthly: [], sessions: { total: 10, with_sets: 10, pasted_unparsed: 0 } }
 	s = ReportStrength.screen(Metric, "", p)
-	Str.contains(s, "│ Squat    │ 60 to 60 kg in 8 wks, flat ")
-		and Str.contains(s, "│ +0.0 kg/wk (+0.0 to +0.0) │ 9 days over 8 wks │")
-		and Str.contains(s, "│ Row      │ no clear change in 8 wks ")
-		and !(Str.contains(s, "+0.5 kg/wk"))
-		and Str.contains(s, "│ Curl     │ no trend: 2 of 4 days ")
-		and Str.contains(s, "│ 2 days over 2 wks │")
-		and Str.contains(s, "│ Bench    │ stale: last heavy set 2026-10-01 │")
-		and Str.contains(s, "(no trend = a trend needs 4 days over 8 wks, the latest within 4, 2 in each half, each day with an e1RM)")
+	Str.contains(s, "│ Curl     │ 2    │ 2026-12-01  40 kg  │ 2026-12-15  42 kg  │")
+		and Str.contains(s, "│ Bench    │ 2    │ 2026-09-24  50 kg  │ 2026-10-01  52 kg  │")
+		and Str.contains(s, "│ Squat    │ 60 to 60 kg in 8 wks, flat │ +0.0 kg/wk (+0.0 to +0.0) │ 9 days over 8 wks │")
+		and Str.contains(s, "│ Row      │ no clear change in 8 wks   │                           │ 9 days over 8 wks │")
 		and Str.contains(s, "a change of rep range moves the e1RM by itself")
-		and Str.contains(s, "(- = no set gives an e1RM")
-		and List.len(Str.split_on(s, "Push Up")) == 2
+		and Str.contains(s, "\n2 of 4 lifted exercises have a trend over the 12 weeks to today; a trend needs 4 days with an e1RM over 8 wks, 2 in each half, the latest within 4 wks")
+		and !(Str.contains(s, "no trend"))
+		and !(Str.contains(s, "stale"))
+		and List.len(Str.split_on(s, "Curl")) == 2
+		and List.len(Str.split_on(s, "Bench")) == 2
+}
+
+# an athlete whose classes rotate lifts, most done once to six times over
+# four months and none with a trend, reads first against latest for every
+# repeated lift and one sentence on trends, never a list of absences
+expect {
+	pt = |date, kg| { date, top_kg: kg, kg_reps: 0.0, top_reps: 10, top_per_side: Bool.False, total_reps: 0, top_hold_s: 0, total_hold_s: 0, e1rm_kg: kg * 4.0 / 3.0, e1rm_reps: 10, e1rm_known: Bool.True, e1rm_approx: Bool.False }
+	days = ["2026-08-20", "2026-09-03", "2026-09-17", "2026-10-01", "2026-10-15", "2026-10-29"]
+	today = StrengthTrend.day_number("2026-12-15") ?? 0
+	lift = |i| {
+		pts = List.map_with_index(List.take_first(days, (i % 6) + 1), |d, k| pt(d, 10.0 + U64.to_f64(k)))
+		{ exercise: "Lift ${U64.to_str(i)}", measure: "kg", points: pts, trend: ReportStrength.trend_out(ReportStrength.trend_of(pts, today)) }
+	}
+	exs = List.map_with_index(List.repeat(0, 69), |_, i| lift(i))
+	s = ReportStrength.screen(Metric, "", { exercises: exs, monthly: [], sessions: { total: 22, with_sets: 22, pasted_unparsed: 0 } })
+	List.all(exs, |e| !(e.trend.known))
+		and Str.contains(s, "│ Lift 5   │ 6    │ 2026-08-20  10 kg │ 2026-10-29  15 kg │")
+		and Str.contains(s, "\n0 of 69 lifted exercises have a trend")
+		and !(Str.contains(s, "e1RM trend"))
+		and !(Str.contains(s, "no trend"))
+		and !(Str.contains(s, "stale"))
 }
 
 # a month's tonnage per session that lifted a weight prints beside its

@@ -248,22 +248,9 @@ StrengthTrend :: [].{
 	basis_text : U64, I64 -> Str
 	basis_text = |days, span| if (days == 1) "one day" else "${U64.to_str(days)} days over ${I64.to_str(weeks_of(span))} wks"
 
-	# what gives a line: least_days days over least_span_days, recent
+	# what gives a line, in the words of the one sentence a screen says it in
 	need_text : Str
-	need_text = "needs ${U64.to_str(least_days)} days over ${I64.to_str(least_span_days // 7)} wks, the latest within ${I64.to_str(stale_days // 7)}, ${U64.to_str(least_half_days)} in each half"
-
-	# Why a lift has no line, short enough for a lift row; empty for a lift
-	# that has one or that has no estimate at all, whose reason is the
-	# estimate's own
-	short_text : Trend -> Str
-	short_text = |t|
-		match t {
-			Stale(x) => "stale: last heavy set ${x.last}"
-			TooFewDays(x) => "no trend: ${U64.to_str(x.days)} of ${U64.to_str(least_days)} days"
-			TooShort(x) => "no trend: ${I64.to_str(weeks_of(x.span_days))} of ${I64.to_str(least_span_days // 7)} wks"
-			Uneven(_) => "no trend: one half too sparse"
-			_ => ""
-		}
+	need_text = "needs ${U64.to_str(least_days)} days with an e1RM over ${I64.to_str(least_span_days // 7)} wks, ${U64.to_str(least_half_days)} in each half, the latest within ${I64.to_str(stale_days // 7)} wks"
 
 	# a month's tonnage per session that lifted a weight: the total moves
 	# with how many sessions carry sets, the share per session does not, and
@@ -391,7 +378,7 @@ expect {
 }
 
 # the words: the line's ends in each unit, an unclear line with no figure,
-# the slope with its range, what it stands on, and why there is none
+# the slope with its range, what it stands on, and what gives a line
 expect {
 	s = { kg_per_week: 0.9, lo_kg_per_week: 0.5, hi_kg_per_week: 1.3, start_kg: 100.2, end_kg: 106.4, direction: Rising, days: 9, approx_days: 0, from: "2026-08-01", to: "2026-10-24", span_days: 84 }
 	StrengthTrend.line_text(Metric, s) == "100 to 106 kg in 12 wks, rising"
@@ -399,10 +386,7 @@ expect {
 		and StrengthTrend.line_text(Metric, { ..s, direction: Unclear }) == "no clear change in 12 wks"
 		and StrengthTrend.slope_text(Metric, s) == "+0.9 kg/wk (+0.5 to +1.3)"
 		and StrengthTrend.basis_text(s.days, s.span_days) == "9 days over 12 wks"
-		and StrengthTrend.short_text(TooFewDays({ days: 3, span_days: 20 })) == "no trend: 3 of 4 days"
-		and StrengthTrend.short_text(TooShort({ days: 5, span_days: 20 })) == "no trend: 2 of 8 wks"
-		and StrengthTrend.short_text(Stale({ last: "2026-08-02" })) == "stale: last heavy set 2026-08-02"
-		and StrengthTrend.short_text(NoEstimate) == ""
+		and StrengthTrend.need_text == "needs 4 days with an e1RM over 8 wks, 2 in each half, the latest within 4 wks"
 }
 
 # tonnage per session that lifted a weight divides by those sessions, and a

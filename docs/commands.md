@@ -688,59 +688,62 @@ labelled a phase. See ADR 0011.
 
 ### `stride strength`
 
-_Am I getting stronger?_ Per-exercise progress — each repeated exercise's latest top set and estimated one-rep max, and
-the trend of that estimate over the twelve weeks to today, from the sets stored by `strength import` or pasted into
-strength sessions' descriptions — beside monthly tonnage and the tonnage per session that lifted a weight, each figure
-with its coverage stated (`3 of 7 sessions` carry sets, and a month under a third coverage claims no tonnage at all).
-Tonnage is volume, not strength: it falls when pull work gives way to isolation whatever happened to capacity, which is
-exactly the misreading the per-exercise series exists to prevent. Sessions with nothing to parse are counted out loud,
-and the report says how to change that. An exercise whose every day moved 0 kg (a bodyweight move, which counts 0 kg
-toward tonnage whether it came from an imported Strava log or a pasted description) is measured in reps instead: its
-latest day shows the most reps in one set, and the JSON marks it `measure: "reps"` with `top_reps` and `total_reps` on
-each point. A pasted description keeps a bodyweight line only when it names a weight above zero in lb or kg, and then
-keeps its sets and reps at 0 kg; nothing lists those sets the way `zeroed` lists imported ones. An exercise with any
-loaded day reads its weights at the precision they were entered at (whole when whole, a half when half, so a 12.5 lb
-dumbbell reads 12.5 lb), in the unit every human screen and the window read in: the `units` config when set, else the
-unit the stored weights show (a weight on the half-pound grid and off the half-kilogram one counts for pounds, the
-reverse for kilograms, one on both or neither counts for neither; three on one grid and twice as many as on the other
-decide, and anything less reads metric); monthly tonnage reads in tonnes or thousands of pounds the same way. The JSON
-stays in kg. A hold, an isometric set logged with a duration and no reps (an imported set such as `1m 0s` at 9.1 kg, or
-a pasted `3 × 30 sec • 20 lbs`), is kept with its sets, weight and seconds held, and counts no reps and no tonnage. It
-is reported as its own entry beside the same exercise's rep sets, marked `measure: "hold"`: its latest day shows the
-longest hold and that hold's weight (`60 s @ 9.1 kg`), and each point carries `top_hold_s` and `total_hold_s`. A pasted
-per-side hold (`30 sec/side`) counts each side's hold as its own set. Each day of a rep exercise also carries an
-**estimated one-rep max** in the JSON (`e1rm_kg`), by Epley (weight × (1 + reps / 30), a single counting as its own
-weight), from whichever of the day's sets gives the highest estimate, with `e1rm_reps` naming the reps it was made from.
-A set done per side (`3 × 8 reps/side`) is stored with both sides' reps, 16, so tonnage counts every rep performed, and
-is estimated on one side's 8; wherever a set is printed it reads as logged, `3x8/side`, and its day's `top_reps` is one
-side's 8 with `top_per_side: true` (the human table writes `8 reps/side`). It rises when reps rise at a fixed weight,
-where the top set stays flat. A set of more than 12 reps gives no estimate, since rep-max equations stop tracking
-maximal strength there, and neither does a set at 0 kg, so a bodyweight day, a high-rep day and a hold carry
-`e1rm_known: false` rather than a number; an estimate from 11 or 12 reps, past the 10 the accuracy studies advise,
-carries `e1rm_approx: true`. Weights are per hand as stored, so a dumbbell estimate is per hand too.
+_Am I getting stronger?_ Per-exercise top-set progression — the first and latest day each repeated exercise was lifted,
+from the sets stored by `strength import` or pasted into strength sessions' descriptions, with the trend of its
+estimated one-rep max where it has one — beside monthly tonnage and the tonnage per session that lifted a weight, each
+figure with its coverage stated (`3 of 7 sessions` carry sets, and a month under a third coverage claims no tonnage at
+all). Tonnage is volume, not strength: it falls when pull work gives way to isolation whatever happened to capacity,
+which is exactly the misreading the per-exercise series exists to prevent. Sessions with nothing to parse are counted
+out loud, and the report says how to change that. An exercise whose every day moved 0 kg (a bodyweight move, which
+counts 0 kg toward tonnage whether it came from an imported Strava log or a pasted description) is measured in reps
+instead: its first and latest days show the most reps in one set, and the JSON marks it `measure: "reps"` with
+`top_reps` and `total_reps` on each point. A pasted description keeps a bodyweight line only when it names a weight
+above zero in lb or kg, and then keeps its sets and reps at 0 kg; nothing lists those sets the way `zeroed` lists
+imported ones. An exercise with any loaded day reads its weights at the precision they were entered at (whole when
+whole, a half when half, so a 12.5 lb dumbbell reads 12.5 lb), in the unit every human screen and the window read in:
+the `units` config when set, else the unit the stored weights show (a weight on the half-pound grid and off the
+half-kilogram one counts for pounds, the reverse for kilograms, one on both or neither counts for neither; three on one
+grid and twice as many as on the other decide, and anything less reads metric); monthly tonnage reads in tonnes or
+thousands of pounds the same way. The JSON stays in kg. A hold, an isometric set logged with a duration and no reps (an
+imported set such as `1m 0s` at 9.1 kg, or a pasted `3 × 30 sec • 20 lbs`), is kept with its sets, weight and seconds
+held, and counts no reps and no tonnage. It is reported as its own entry beside the same exercise's rep sets, marked
+`measure: "hold"`: its first and latest days show the longest hold and that hold's weight (`60 s @ 9.1 kg`), and each
+point carries `top_hold_s` and `total_hold_s`. A pasted per-side hold (`30 sec/side`) counts each side's hold as its own
+set. Each day of a rep exercise also carries an **estimated one-rep max** in the JSON (`e1rm_kg`), by Epley (weight ×
+(1 + reps / 30), a single counting as its own weight), from whichever of the day's sets gives the highest estimate, with
+`e1rm_reps` naming the reps it was made from. A set done per side (`3 × 8 reps/side`) is stored with both sides' reps,
+16, so tonnage counts every rep performed, and is estimated on one side's 8; wherever a set is printed it reads as
+logged, `3x8/side`, and its day's `top_reps` is one side's 8 with `top_per_side: true` (the human table writes
+`8 reps/side`). It rises when reps rise at a fixed weight, where the top set stays flat. A set of more than 12 reps
+gives no estimate, since rep-max equations stop tracking maximal strength there, and neither does a set at 0 kg, so a
+bodyweight day, a high-rep day and a hold carry `e1rm_known: false` rather than a number; an estimate from 11 or 12
+reps, past the 10 the accuracy studies advise, carries `e1rm_approx: true`. Weights are per hand as stored, so a
+dumbbell estimate is per hand too.
 
-Each exercise's progress is a **trend**, `trend` in the JSON: the least-squares line through its daily estimates over
-the twelve weeks up to today. The screen says where the line starts and ends and how it reads,
-`100 to 106 kg in 11 wks, rising` (`start_kg` and `end_kg`), beside the slope a week with the slope's 95% range
-(Student's t times its standard error, `kg_per_week`, `lo_kg_per_week`, `hi_kg_per_week`) and the days it stands on.
-Comparing the first day with the latest lets either day's bad session decide; the line reads every day in the window. It
-needs a latest estimate within 4 weeks of today, 4 days with an estimate at least 8 weeks apart, and 2 of them in each
-half of that span, so that one old day cannot decide the line alone; these are best approximations rather than published
-limits (ADR 0026). Without them, `known: false` names why (`absent_reason_code`: `no_estimate`, `stale`, `too_few_days`,
-`too_short` or `uneven`) with the days and span there are, and the screen says it in a few words:
-`stale: last heavy set 2026-08-02` (in `to`), `no trend: 3 of 4 days`, `no trend: 5 of 8 wks`,
-`no trend: one half too sparse`. `direction` reads the range against a band of 2% of the mean estimate over the span:
-`rising` or `falling` when the whole range is on one side of zero and the change clears the band, `flat` when the whole
-range stays inside it, and `unclear` otherwise, when the days scatter too much to tell or the range is on one side of
-zero but reaches across the band's edge; the screen writes an unclear line as `no clear change in 11 wks`, with no
-figure. A lift logged at the same weight and reps every time is `flat` with a range of 0, never missing. Days estimated
-from 11 or 12 reps stay in the line and are counted in `approx_days`; the screen marks such a line `~`. A change of rep
-range moves the estimate by itself, so a trend across one is partly that change. Each month also carries
-`tonnage_per_session_kg`, its tonnage over `lifted`, the sessions with a set that moved a weight for reps, which a month
-with fewer sessions logged leaves alone where the total falls; bodyweight sets and holds add no tonnage, so their
-sessions are not counted under it, and a month whose sessions lifted none has `tonnage_per_session_known: false`. The
-window's lifts tab reads the same trend: each lift's latest estimate, the line's start and end or why there is none
-beneath it, and the direction mark beside its sparkline is the trend's.
+Each exercise logged with a weight on enough days also has a **trend**, `trend` in the JSON, shown beside the
+first-against-latest table rather than in place of it: the least-squares line through its daily estimates over the
+twelve weeks up to today. A second table holds only the exercises with one, each as where its line starts and ends and
+how it reads, `100 to 106 kg in 11 wks, rising` (`start_kg` and `end_kg`), beside the slope a week with the slope's 95%
+range (Student's t times its standard error, `kg_per_week`, `lo_kg_per_week`, `hi_kg_per_week`) and the days it stands
+on; with none, the table is left out. One sentence under it counts the exercises with a trend among those that lifted a
+weight and says what gives one: a latest estimate within 4 weeks of today, 4 days with an estimate at least 8 weeks
+apart, and 2 of them in each half of that span, so that one old day cannot decide the line alone. These are best
+approximations rather than published limits (ADR 0026). A lift without a trend gets no line of reasons on the screen;
+the JSON names why for the coach (`known: false`, `absent_reason_code`: `no_estimate`, `stale` with its last day in
+`to`, `too_few_days`, `too_short` or `uneven`) with the days and span there are. A history of classes that rotate their
+lifts, most done a handful of times, has few trends, and its screen is the first-against-latest table and that one
+sentence. `direction` reads the range against a band of 2% of the mean estimate over the span: `rising` or `falling`
+when the whole range is on one side of zero and the change clears the band, `flat` when the whole range stays inside it,
+and `unclear` otherwise, when the days scatter too much to tell or the range is on one side of zero but reaches across
+the band's edge; the screen writes an unclear line as `no clear change in 11 wks`, with no figure. A lift logged at the
+same weight and reps every time is `flat` with a range of 0, never missing. Days estimated from 11 or 12 reps stay in
+the line and are counted in `approx_days`; the screen marks such a line `~`. A change of rep range moves the estimate by
+itself, so a trend across one is partly that change. Each month also carries `tonnage_per_session_kg`, its tonnage over
+`lifted`, the sessions with a set that moved a weight for reps, which a month with fewer sessions logged leaves alone
+where the total falls; bodyweight sets and holds add no tonnage, so their sessions are not counted under it, and a month
+whose sessions lifted none has `tonnage_per_session_known: false`. The window's lifts tab shows each lift's first and
+latest heaviest weights as before, and under them its trend where it has one, else its latest estimate; the direction
+mark beside its sparkline is the trend's where there is one, else first against latest.
 
 ### `stride tte <watts> [sport]`
 
