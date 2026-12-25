@@ -831,3 +831,18 @@ expect {
 		and Mvt.names_from(tags("Boulder", "Boulder", "Boulder", "Boulder")) == { text: "Boulder", also: [] }
 		and Mvt.names_from(tags("Hà Nội", "Hà Nội", "Hanoi", "Hà Nội")) == { text: "Hanoi", also: ["Ha Noi"] }
 }
+
+# A layer of more fields than scan_fields is read over several steps, so
+# no step reads a whole large layer: a water layer of 300 keys and no
+# feature, 302 fields with its name and extent, takes one step to open and
+# two to read, and decodes to an empty tile
+expect {
+	many = enc_layer("water", List.repeat("k", 300), [], [])
+	var $d = Mvt.start(many) ?? { bytes: [], layers: [], head: Mvt.no_head, feats: [], at: 0, end: 0, next: 0, park: [], water: [], lines: [], names: [], bad: Bool.True }
+	var $n = 0
+	while !(Mvt.finished($d)) {
+		$d = Mvt.step($d)
+		$n = $n + 1
+	}
+	Mvt.scan_fields < 302 and $n == 3 and Mvt.tile($d) == Ok(Mvt.empty)
+}
