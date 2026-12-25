@@ -26,19 +26,34 @@ Mvt :: [].{
 
 	Layer : { name : Str, extent : U64, keys : List(Str), values : List(Str), features : List(Feature) }
 
-	# the tile's layers by name, each one's bytes located but not decoded
+	# The tile's layers by name, each one's bytes located but not decoded. A
+	# layer is read only as far as its name, so a layer the window does not
+	# draw costs a few bytes however large it is.
 	layer_fields : List(U8) -> Try(List({ name : Str, field : Pbf.Field }), [Malformed])
 	layer_fields = |bytes| {
 		fs = Pbf.fields(bytes, 0, List.len(bytes))?
 		List.map_try(
 			List.keep_if(fs, |f| f.num == 3 and f.wire == 2),
 			|f| {
-				inner = Pbf.fields(bytes, f.start, f.len)?
-				name = match List.find_first(inner, |g| g.num == 1 and g.wire == 2) {
-					Ok(g) => Pbf.text(bytes, g)
-					Err(_) => ""
+				end = f.start + f.len
+				var $at = f.start
+				var $name = Ok("")
+				while $at < end {
+					match Pbf.field_at(bytes, $at, end) {
+						Ok(r) =>
+							if r.field.num == 1 and r.field.wire == 2 {
+								$name = Ok(Pbf.text(bytes, r.field))
+								$at = end
+							} else {
+								$at = r.next
+							}
+						Err(_) => {
+							$name = Err(Malformed)
+							$at = end
+						}
+					}
 				}
-				Ok({ name, field: f })
+				Ok({ name: $name?, field: f })
 			},
 		)
 	}
@@ -49,41 +64,41 @@ Mvt :: [].{
 	# kept as "".
 	layer : List(U8), Pbf.Field -> Try(Layer, [Malformed])
 	layer = |bytes, lf| {
+		o = opened(bytes, lf)?
+		features = List.map_try(o.feats, |f| feature(bytes, f))?
+		Ok({ ..o.head, features })
+	}
+
+	# A layer's head, its features left unread: its name, extent, keys and
+	# values, and where each feature lies.
+	opened : List(U8), Pbf.Field -> Try({ head : Layer, feats : List(Pbf.Field) }, [Malformed])
+	opened = |bytes, lf| {
 		fs = Pbf.fields(bytes, lf.start, lf.len)?
-		var $name = ""
-		var $extent = 4096
-		var $keys = []
-		var $values = []
-		var $features = []
-		var $bad = Bool.False
-		for f in fs {
-			if f.num == 1 and f.wire == 2 {
-				$name = Pbf.text(bytes, f)
-			} else if f.num == 5 and f.wire == 0 {
-				$extent = f.value
-			} else if f.num == 3 and f.wire == 2 {
-				$keys = List.append($keys, Pbf.text(bytes, f))
-			} else if f.num == 4 and f.wire == 2 {
-				match Pbf.fields(bytes, f.start, f.len) {
-					Ok(vs) => {
-						$values = List.append($values, value_text(bytes, vs))
-					}
-					Err(_) => {
-						$bad = Bool.True
-					}
-				}
-			} else if f.num == 2 and f.wire == 2 {
-				match feature(bytes, f) {
-					Ok(ft) => {
-						$features = List.append($features, ft)
-					}
-					Err(_) => {
-						$bad = Bool.True
-					}
-				}
-			}
+		List.fold_try(fs, { head: no_head, feats: [] }, |acc, f| into_head(bytes, acc, f))
+	}
+
+	no_head : Layer
+	no_head = { name: "", extent: 4096, keys: [], values: [], features: [] }
+
+	# what one field of a layer adds to its head, or to where its features
+	# lie
+	into_head : List(U8), { head : Layer, feats : List(Pbf.Field) }, Pbf.Field -> Try({ head : Layer, feats : List(Pbf.Field) }, [Malformed])
+	into_head = |bytes, acc, f| {
+		h = acc.head
+		if f.num == 1 and f.wire == 2 {
+			Ok({ ..acc, head: { ..h, name: Pbf.text(bytes, f) } })
+		} else if f.num == 5 and f.wire == 0 {
+			Ok({ ..acc, head: { ..h, extent: f.value } })
+		} else if f.num == 3 and f.wire == 2 {
+			Ok({ ..acc, head: { ..h, keys: List.append(h.keys, Pbf.text(bytes, f)) } })
+		} else if f.num == 4 and f.wire == 2 {
+			vs = Pbf.fields(bytes, f.start, f.len)?
+			Ok({ ..acc, head: { ..h, values: List.append(h.values, value_text(bytes, vs)) } })
+		} else if f.num == 2 and f.wire == 2 {
+			Ok({ ..acc, feats: List.append(acc.feats, f) })
+		} else {
+			Ok(acc)
 		}
-		if ($bad) Err(Malformed) else Ok({ name: $name, extent: $extent, keys: $keys, values: $values, features: $features })
 	}
 
 	# a value message's text: its string (field 1), else its whole number in
@@ -455,78 +470,150 @@ Mvt :: [].{
 	to_pt = |p, s| { x: I64.to_f32(p.x) * s, y: I64.to_f32(p.y) * s }
 
 	# The tile as the window draws it. A layer the window does not draw is
-	# never decoded, and a tile that is not a well-formed vector tile is
-	# refused whole rather than drawn in part. Each fill's triangles, the
-	# lines and the names are gathered into lists that only grow at their
-	# end; the lines are then put in kind order, each kind keeping the order
-	# the tile gave. A place is named at its point, the first a feature
-	# gives, and a street along each run of two points or more; a feature
-	# with no name that reads in the faces' letters (name_of) is skipped.
+	# read no further than its name, and a tile whose layers, or any layer
+	# the window draws, are not well formed is refused whole rather than
+	# drawn in part. Each fill's triangles, the lines and the names are
+	# gathered into lists that only grow at their end; the lines are then put
+	# in kind order, each kind keeping the order the tile gave. A place is
+	# named at its point, the first a feature gives, and a street along each
+	# run of two points or more; a feature with no name that reads in the
+	# faces' letters (name_of) is skipped.
 	drawable : List(U8) -> Try(Tile, [Malformed])
 	drawable = |bytes| {
+		var $d = start(bytes)?
+		while !(finished($d)) {
+			$d = step($d)
+		}
+		tile($d)
+	}
+
+	# ── the decode in steps ────────────────────────────────────────────────
+	# The same decode, one bounded step at a time, so a caller that keeps a
+	# frame can stop between any two steps and go on later: the drawn
+	# layers not yet opened, the open layer read as far as `at` of its bytes
+	# (its end at `end`), its head and where its features lie, the next
+	# feature to read, and what is gathered so far. A layer's features come
+	# before its keys and values in the tile, so a step first reads up to
+	# scan_fields of the open layer's fields, until it has read them all,
+	# and each step after that reads and draws one feature. A step that
+	# finds the tile malformed ends the decode, and the tile is then refused.
+	Decoding : { bytes : List(U8), layers : List(Pbf.Field), head : Layer, feats : List(Pbf.Field), at : U64, end : U64, next : U64, park : List(Geo.Pt), water : List(Geo.Pt), lines : List(Line), names : List(Name), bad : Bool }
+
+	scan_fields : U64
+	scan_fields = 256
+
+	start : List(U8) -> Try(Decoding, [Malformed])
+	start = |bytes| {
 		lfs = layer_fields(bytes)?
-		wanted = List.keep_if(lfs, |lf| List.contains(drawn_layers, lf.name))
-		layers = List.map_try(wanted, |lf| layer(bytes, lf.field))?
-		var $park = []
-		var $water = []
-		var $lines = []
-		var $names = []
-		for l in layers {
-			s = if (l.extent == 0) 1.0 else extent_units / U64.to_f32(l.extent)
-			for ft in l.features {
-				if l.name == "place" or l.name == "transportation_name" {
-					named = names_from(|key| tag(l, ft, key))
-					text = named.text
-					coded = if (l.name == "place") place_of(tag(l, ft, "class")) else street_of(tag(l, ft, "class"))
-					match coded {
-						Ok(k) if text != "" =>
-							if l.name == "place" and ft.kind == 1 {
-								match List.first(List.join(parts(ft.geometry))) {
-									Ok(p) => {
-										$names = List.append($names, { kind: k, rank: U64.from_str(tag(l, ft, "rank")) ?? 0, text, also: named.also, pts: [to_pt(p, s)] })
-									}
-									Err(_) => {}
-								}
-							} else if l.name == "transportation_name" and ft.kind == 2 {
-								for r in parts(ft.geometry) {
-									if List.len(r) >= 2 {
-										$names = List.append($names, { kind: k, rank: 0, text, also: [], pts: List.map(r, |q| to_pt(q, s)) })
-									}
-								}
-							}
-						_ => {}
+		wanted = List.map(List.keep_if(lfs, |lf| List.contains(drawn_layers, lf.name)), |lf| lf.field)
+		Ok({ bytes, layers: wanted, head: no_head, feats: [], at: 0, end: 0, next: 0, park: [], water: [], lines: [], names: [], bad: Bool.False })
+	}
+
+	finished : Decoding -> Bool
+	finished = |d| d.bad or (d.at >= d.end and d.next >= List.len(d.feats) and List.is_empty(d.layers))
+
+	step : Decoding -> Decoding
+	step = |d|
+		if d.bad {
+			d
+		} else if d.at < d.end {
+			scanned(d)
+		} else {
+			match List.get(d.feats, d.next) {
+				Ok(f) =>
+					match feature(d.bytes, f) {
+						Ok(ft) => drawn({ ..d, next: d.next + 1 }, ft)
+						Err(_) => { ..d, bad: Bool.True }
 					}
-				} else if ft.kind == 3 {
-					match fill_of(l.name, tag(l, ft, "class"), tag(l, ft, "subclass")) {
-						Ok(k) => {
-							for p in polygons(parts(ft.geometry)) {
-								pts = List.map(Bands.fill(List.prepend(p.holes, p.outline)), |q| { x: q.x * s, y: q.y * s })
-								if k == water_fill {
-									$water = List.concat($water, pts)
-								} else {
-									$park = List.concat($park, pts)
-								}
-							}
+				Err(_) =>
+					match List.first(d.layers) {
+						Ok(lf) => { ..d, layers: List.drop_first(d.layers, 1), head: no_head, feats: [], at: lf.start, end: lf.start + lf.len, next: 0 }
+						Err(_) => d
+					}
+			}
+		}
+
+	# up to scan_fields more of the open layer's fields, read into its head
+	scanned : Decoding -> Decoding
+	scanned = |d| {
+		var $acc = { head: d.head, feats: d.feats }
+		var $at = d.at
+		var $n = 0
+		var $bad = Bool.False
+		while !$bad and $n < scan_fields and $at < d.end {
+			match Pbf.field_at(d.bytes, $at, d.end) {
+				Ok(r) =>
+					match into_head(d.bytes, $acc, r.field) {
+						Ok(a) => {
+							$acc = a
+							$at = r.next
+							$n = $n + 1
 						}
-						Err(_) => {}
-					}
-				} else if ft.kind == 2 {
-					match line_of(l.name, tag(l, ft, "class"), tag(l, ft, "subclass")) {
-						Ok(k) => {
-							for r in parts(ft.geometry) {
-								if List.len(r) >= 2 {
-									$lines = List.append($lines, { kind: k, pts: List.map(r, |q| to_pt(q, s)) })
-								}
-							}
+						Err(_) => {
+							$bad = Bool.True
 						}
-						Err(_) => {}
 					}
+				Err(_) => {
+					$bad = Bool.True
 				}
 			}
 		}
-		fills = List.keep_if([{ kind: park_fill, tris: $park }, { kind: water_fill, tris: $water }], |f| !(List.is_empty(f.tris)))
-		lines = List.join(List.map_with_index(line_kinds, |_, i| List.keep_if($lines, |ln| U8.to_u64(ln.kind) == i)))
-		Ok({ fills, lines, names: $names })
+		{ ..d, head: $acc.head, feats: $acc.feats, at: $at, bad: $bad }
+	}
+
+	tile : Decoding -> Try(Tile, [Malformed])
+	tile = |d|
+		if d.bad {
+			Err(Malformed)
+		} else {
+			fills = List.keep_if([{ kind: park_fill, tris: d.park }, { kind: water_fill, tris: d.water }], |f| !(List.is_empty(f.tris)))
+			lines = List.join(List.map_with_index(line_kinds, |_, i| List.keep_if(d.lines, |ln| U8.to_u64(ln.kind) == i)))
+			Ok({ fills, lines, names: d.names })
+		}
+
+	# what one feature of the open layer adds to the decode
+	drawn : Decoding, Feature -> Decoding
+	drawn = |d, ft| {
+		l = d.head
+		s = if (l.extent == 0) 1.0 else extent_units / U64.to_f32(l.extent)
+		if l.name == "place" or l.name == "transportation_name" {
+			named = names_from(|key| tag(l, ft, key))
+			text = named.text
+			coded = if (l.name == "place") place_of(tag(l, ft, "class")) else street_of(tag(l, ft, "class"))
+			match coded {
+				Ok(k) if text != "" =>
+					if l.name == "place" and ft.kind == 1 {
+						match List.first(List.join(parts(ft.geometry))) {
+							Ok(p) => { ..d, names: List.append(d.names, { kind: k, rank: U64.from_str(tag(l, ft, "rank")) ?? 0, text, also: named.also, pts: [to_pt(p, s)] }) }
+							Err(_) => d
+						}
+					} else if l.name == "transportation_name" and ft.kind == 2 {
+						runs = List.keep_if(parts(ft.geometry), |r| List.len(r) >= 2)
+						{ ..d, names: List.concat(d.names, List.map(runs, |r| { kind: k, rank: 0, text, also: [], pts: List.map(r, |q| to_pt(q, s)) })) }
+					} else {
+						d
+					}
+				_ => d
+			}
+		} else if ft.kind == 3 {
+			match fill_of(l.name, tag(l, ft, "class"), tag(l, ft, "subclass")) {
+				Ok(k) => {
+					pts = List.join(List.map(polygons(parts(ft.geometry)), |p| List.map(Bands.fill(List.prepend(p.holes, p.outline)), |q| { x: q.x * s, y: q.y * s })))
+					if (k == water_fill) { ..d, water: List.concat(d.water, pts) } else { ..d, park: List.concat(d.park, pts) }
+				}
+				Err(_) => d
+			}
+		} else if ft.kind == 2 {
+			match line_of(l.name, tag(l, ft, "class"), tag(l, ft, "subclass")) {
+				Ok(k) => {
+					runs = List.keep_if(parts(ft.geometry), |r| List.len(r) >= 2)
+					{ ..d, lines: List.concat(d.lines, List.map(runs, |r| { kind: k, pts: List.map(r, |q| to_pt(q, s)) })) }
+				}
+				Err(_) => d
+			}
+		} else {
+			d
+		}
 	}
 }
 
@@ -539,6 +626,20 @@ lake_tile = [0x1a, 0x96, 0x01, 0x0a, 0x04, 0x70, 0x61, 0x72, 0x6b, 0x12, 0x1e, 0
 
 # the real tile's two layers, in the order it stores them
 expect (Mvt.layer_fields(lake_tile) ?? []).map(|l| l.name) == ["park", "water"]
+
+# The decode in steps opens each drawn layer in one step, reads its fields
+# scan_fields at a time, and reads each feature in one more: the real
+# tile's two layers, a few fields and one feature each, take six steps,
+# and the steps end on the tile the whole decode gives.
+expect {
+	var $d = Mvt.start(lake_tile) ?? { bytes: [], layers: [], head: Mvt.no_head, feats: [], at: 0, end: 0, next: 0, park: [], water: [], lines: [], names: [], bad: Bool.True }
+	var $n = 0
+	while !(Mvt.finished($d)) {
+		$d = Mvt.step($d)
+		$n = $n + 1
+	}
+	$n == 6 and Mvt.tile($d) == Mvt.drawable(lake_tile) and Mvt.tile($d) != Err(Malformed)
+}
 
 # its water layer: extent 4096, one polygon whose class is lake, a square
 # from (-64, -64) to (4160, 4160) ringed clockwise with y down
@@ -729,4 +830,19 @@ expect {
 		and Mvt.names_from(tags("Zürich", "Zürich", "Zurich", "Zürich")) == { text: "Zürich", also: ["Zurich"] }
 		and Mvt.names_from(tags("Boulder", "Boulder", "Boulder", "Boulder")) == { text: "Boulder", also: [] }
 		and Mvt.names_from(tags("Hà Nội", "Hà Nội", "Hanoi", "Hà Nội")) == { text: "Hanoi", also: ["Ha Noi"] }
+}
+
+# A layer of more fields than scan_fields is read over several steps, so
+# no step reads a whole large layer: a water layer of 300 keys and no
+# feature, 302 fields with its name and extent, takes one step to open and
+# two to read, and decodes to an empty tile
+expect {
+	many = enc_layer("water", List.repeat("k", 300), [], [])
+	var $d = Mvt.start(many) ?? { bytes: [], layers: [], head: Mvt.no_head, feats: [], at: 0, end: 0, next: 0, park: [], water: [], lines: [], names: [], bad: Bool.True }
+	var $n = 0
+	while !(Mvt.finished($d)) {
+		$d = Mvt.step($d)
+		$n = $n + 1
+	}
+	Mvt.scan_fields < 302 and $n == 3 and Mvt.tile($d) == Ok(Mvt.empty)
 }

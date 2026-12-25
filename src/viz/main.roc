@@ -426,14 +426,18 @@ map_task! = |acc, gen|
 		Err(Unreachable) => MapLoaded({ map: { ..Db.no_map, err: "cannot open ${acc.dir}/db.sqlite" }, gen })
 	}
 
-# One street-map tile, as a task: from the cache when the copy there is
-# younger than Tiles.max_age_secs, else from OpenFreeMap by the template the
-# source named, stored, and decoded; a stale copy stands in when the network
-# does not answer, and is drawn as it is when no template is known yet, the
-# answer saying so. Its reads and its fetch are parked off the frame loop,
-# but tasks run on the frame thread, so its decode still holds the frames
-# while it runs. The database is closed before the fetch, so a slow network
-# never holds one of the window's connections.
+# One street-map tile's bytes, as a task: from the cache when the copy
+# there is younger than Tiles.max_age_secs, else from OpenFreeMap by the
+# template the source named, with the stale copy beside them; a stale copy
+# stands in when the network does not answer, and is given as it is when
+# no template is known yet, the answer saying so. Its reads and its fetch
+# are parked off the frame loop. The task neither decodes the tile nor
+# stores it: tasks run on the frame thread, so a decode there would hold
+# the frame it ran in, and the frames decode it instead, a share of each
+# (decode_frame!), storing a tile from the network once it has decoded
+# (keep_task!). Bytes whose layers cannot be found (Mvt.start) are not a
+# copy. The database is closed before the fetch, so a slow network never
+# holds one of the window's connections.
 tile_task! : Load.Access, Tiles.Key, Str => Msg
 tile_task! = |acc, k, template| {
 	cached = match Load.open_db!(acc) {
@@ -445,62 +449,108 @@ tile_task! = |acc, k, template| {
 		Err(_) => Err(Absent)
 	}
 	copy = match cached {
-		Ok(c) =>
-			match Mvt.drawable(c.data) {
-				Ok(t) => Ok({ tile: t, fresh: Tiles.fresh(c.age) })
-				Err(_) => Err(Unreadable)
-			}
+		Ok(c) => if (Mvt.start(c.data).is_ok()) Ok({ bytes: c.data, fresh: Tiles.fresh(c.age) }) else Err(Unreadable)
 		Err(_) => Err(Absent)
 	}
-	untouched = |a| TileAnswer({ ans: a, cache: Untouched })
+	cached_raw = |cp, tried| TileAnswer(Bytes({ key: k, bytes: cp.bytes, fresh: cp.fresh and !tried, tried, from: Cache }))
 	match copy {
-		Ok(cp) if cp.fresh => untouched(Read({ key: k, tile: cp.tile, fresh: Bool.True, tried: Bool.False }))
+		Ok(cp) if cp.fresh => cached_raw(cp, Bool.False)
 		_ =>
 			if template == "" {
 				match copy {
-					Ok(cp) => untouched(Read({ key: k, tile: cp.tile, fresh: Bool.False, tried: Bool.False }))
-					Err(_) => untouched(Absent({ key: k, tried: Bool.False }))
+					Ok(cp) => cached_raw(cp, Bool.False)
+					Err(_) => TileAnswer(Missing({ key: k, tried: Bool.False }))
 				}
 			} else {
 				match fetch_tile!(acc, template, k) {
-					Ok(f) => TileAnswer({ ans: Read({ key: k, tile: f.tile, fresh: Bool.True, tried: Bool.True }), cache: f.cache })
+					Ok(body) => TileAnswer(
+						Bytes({
+							key: k,
+							bytes: body,
+							fresh: Bool.True,
+							tried: Bool.True,
+							from: Network({
+								build: Tiles.build_of(template),
+								copy: match copy {
+									Ok(cp) => Ok(cp.bytes)
+									Err(_) => Err(NoCopy)
+								},
+							}),
+						}),
+					)
 					Err(_) =>
 						match copy {
-							Ok(cp) => untouched(Read({ key: k, tile: cp.tile, fresh: Bool.False, tried: Bool.True }))
-							Err(_) => untouched(Absent({ key: k, tried: Bool.True }))
+							Ok(cp) => cached_raw(cp, Bool.True)
+							Err(_) => TileAnswer(Missing({ key: k, tried: Bool.True }))
 						}
 				}
 			}
 	}
 }
 
-# A tile from the network, its answer read by Tiles.body_of. What decodes
-# is stored before it is drawn, and how the store went comes back beside
-# it: a tile the cache could not take is still drawn, and the map names
-# the failure. Anything that does not decode is not stored.
-fetch_tile! : Load.Access, Str, Tiles.Key => Try({ tile : Mvt.Tile, cache : UpdateMap.CacheWrite }, [NotFetched])
+# The frame's share of the window's one tile decode (UpdateMap.decode_once):
+# steps while there is a tile to read, until decode_budget_ms of the wall
+# clock have gone, each tile that is read landing in the frame it is done
+# in. However slowly the build decodes, a frame spends no more than that
+# share and one step decoding. The decode is taken out of the model for
+# the loop (UpdateMap.taken), so each step adds to what it has gathered
+# where it lies.
+decode_frame! : Ui.Model, U64 => Ui.Model
+decode_frame! = |model, tick| {
+	from = wall_ms!()
+	var $t = UpdateMap.taken(model)
+	var $go = UpdateMap.decoding($t)
+	while $go {
+		$t = UpdateMap.decode_once($t, tick)
+		$go = UpdateMap.decoding($t) and wall_ms!() < from + decode_budget_ms
+	}
+	UpdateMap.put($t)
+}
+
+# What the cache is to do once a decode has ended: keep a tile from the
+# network that decoded, or forget a cached copy that did not, so the tile
+# is fetched again. How it went comes back to be named on the map.
+keep_task! : Load.Access, [Store({ key : Tiles.Key, build : Str, bytes : List(U8) }), Forget(Tiles.Key)] => Msg
+keep_task! = |acc, job|
+	match Load.open_db!(acc) {
+		Ok(db) => {
+			done = match job {
+				Store(s) => Db.store_tile!(db, s.key, s.build, s.bytes)
+				Forget(k) => Db.forget_tile!(db, k)
+			}
+			_ = db.close!()
+			TileKept(
+				match (job, done) {
+					(Store(_), Ok(_)) => Stored
+					(Forget(_), Ok(_)) => Untouched
+					(_, Err(e)) => Failed(e)
+				},
+			)
+		}
+		Err(_) => TileKept(Failed("could not keep a street-map tile: cannot open ${acc.dir}/db.sqlite"))
+	}
+
+# the wall clock in milliseconds, 0 when the host cannot read it, which
+# ends no share early
+wall_ms! : () => U64
+wall_ms! = ||
+	match Time.now!() {
+		Ok(t) => (I64.to_u64_try(Time.Timestamp.seconds_since_epoch(t)) ?? 0) * 1000 + U32.to_u64(Time.Timestamp.subsecond_nanoseconds(t)) // 1_000_000
+		Err(_) => 0
+	}
+
+# the share of a frame the tile decode takes, in milliseconds
+decode_budget_ms : U64
+decode_budget_ms = 4
+
+# A tile's body from the network, its answer read by Tiles.body_of, given
+# only when its layers can be found.
+fetch_tile! : Load.Access, Str, Tiles.Key => Try(List(U8), [NotFetched])
 fetch_tile! = |acc, template, k|
 	match Client.get!(|req| acc.io.http().send!(req), Tiles.url(template, k)) {
 		Ok(resp) =>
 			match Tiles.body_of(Response.status(resp), Response.body(resp)) {
-				Ok(body) =>
-					match Mvt.drawable(body) {
-						Ok(t) => {
-							cache = match Load.open_db!(acc) {
-								Ok(db) => {
-									stored = Db.store_tile!(db, k, Tiles.build_of(template), body)
-									_ = db.close!()
-									match stored {
-										Ok(_) => Stored
-										Err(e) => Failed(e)
-									}
-								}
-								Err(_) => Failed("could not keep a street-map tile: cannot open ${acc.dir}/db.sqlite")
-							}
-							Ok({ tile: t, cache })
-						}
-						Err(_) => Err(NotFetched)
-					}
+				Ok(body) => if (Mvt.start(body).is_ok()) Ok(body) else Err(NotFetched)
 				Err(_) => Err(NotFetched)
 			}
 		Err(_) => Err(NotFetched)
@@ -840,7 +890,8 @@ Msg : [
 	# the picker row of a session the map opened that the picker did not
 	# hold, or NoTrace when its stream holds nothing the trace can plot
 	MapOpened({ id : I64, row : Try(UpdateTrace.TraceId, [NoTrace]) }),
-	TileAnswer({ ans : Tiles.Answer, cache : UpdateMap.CacheWrite }),
+	TileAnswer(UpdateMap.Fetched),
+	TileKept(UpdateMap.CacheWrite),
 	SourceRead(Try(Str, [NoTemplate])),
 	TraceSwitchFailed(U64),
 	# `ids` is the picker as the database holds it at poll time, read only when
@@ -931,7 +982,7 @@ update! = |model0, program_input, io| {
 	}
 	# task answers land as messages; fold them in before this frame's input.
 	# A finished reload keeps the UI state the user has moved since spawning.
-	model = List.fold(
+	folded = List.fold(
 		program_input.messages,
 		model0,
 		|acc, msg|
@@ -1049,7 +1100,9 @@ update! = |model0, program_input, io| {
 				# a sync's answer leaves the state its end names, and the last sync
 				# on record it read, unless the database could not say
 				SyncDone(sd) => { ..acc, sync: Sync.finish(sd.outcome, tick), last_sync: (if (sd.last >= 0) sd.last else acc.last_sync) }
-				TileAnswer(ta) => UpdateMap.tile_landed(acc, ta.ans, ta.cache, tick)
+				TileAnswer(got) => UpdateMap.tile_fetched(acc, got, tick)
+				# how a write to the cache went, named on the map until a store succeeds
+				TileKept(cache) => UpdateMap.cache_landed(acc, cache)
 				# the template a tile fetch needs, or the tick the TileJSON could
 				# not be read at, after which it is asked for again
 				SourceRead(Ok(t)) => { ..acc, map: { ..acc.map, source: Known(t), plan_due: Bool.True } }
@@ -1066,6 +1119,27 @@ update! = |model0, program_input, io| {
 				SettingWritten(sw) => { ..acc, settings: { ..acc.settings, ui: { ..acc.settings.ui, outcomes: UpdateSettings.landed(acc.settings.ui.outcomes, sw.key, sw.tried, sw.was, sw.answer, tick) } } }
 			},
 	)
+	# a glide of the map lands at once on a press, a directive or a capture
+	# waiting (UpdateMap.lands), before anything reads the camera; then the
+	# frame takes its share of the tile decode (decode_frame!)
+	landing = UpdateMap.lands(
+		folded,
+		UpdateMap.presses(program_input.devices, ctrl_down),
+		Captures.capture_is_pending(folded.pending_capture) or List.any(
+			program_input.messages,
+			|msg| match msg {
+				Directive(_) => Bool.True
+				_ => Bool.False
+			},
+		),
+	)
+	decoded = decode_frame!(landing.model, tick)
+	# what the cache is to do once a decode has ended, each in a task
+	_ = if decoded.stride_dir != "" {
+		accj = { io, dir: decoded.stride_dir }
+		List.for_each!(decoded.map.decode.keep, |job| Task.spawn!(program_input, || keep_task!(accj, job)))
+	}
+	model = UpdateMap.jobs_sent(decoded)
 	# the coach's word arrives beside the human's input and steers only what
 	# it names: view, range, a day for the crosshair, a session for the trace
 	directive0 = List.fold(
@@ -1176,7 +1250,7 @@ update! = |model0, program_input, io| {
 				Keep => model.scale_at
 				_ => U64.max(tick, 1)
 			}
-		{ panel_on, raw, on_div, dragging, pane2, lay, full, shift, win, layout, d, pointer, seen, m0, save_now, pane_save2 } = UpdateCoach.pane_step({ model, d0, dk, ctrl, ui_percent, pixels, tick, directive })
+		{ panel_on, raw, on_div, dragging, pane2, lay, full, shift, win, layout, d, pointer, seen, m0, clicks, save_now, pane_save2 } = UpdateCoach.pane_step({ model, d0, dk, ctrl, ui_percent, pixels, tick, directive })
 		_ = if save_now {
 			accp = { io, dir: model.stride_dir }
 			Task.spawn!(program_input, || pane_task!(accp, pane2))
@@ -1205,7 +1279,7 @@ update! = |model0, program_input, io| {
 					_ => acc
 				},
 		)
-		{ map_step, map_act, map_listed, map_open, map_card2 } = UpdateMap.press_step({ model, d, win, m0, map_landed })
+		{ map_step, map_act, map_listed, map_open, map_card2 } = UpdateMap.press_step({ model, d, win, m0, clicks, map_landed })
 		_ = if map_act.open >= 0 and !map_listed {
 			acco = { io, dir: model.stride_dir }
 			oid = map_act.open
@@ -1509,7 +1583,9 @@ update! = |model0, program_input, io| {
 				}
 			}
 		# the map's camera and open place, ahead of the focus row that names it
-		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown, map_swipe2 } = UpdateMap.camera_step({ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick: map_pick })
+		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown, map_rest, map_glide2, map_swipe2 } = UpdateMap.camera_step({ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick: map_pick, glides: UpdateMap.glides_on({ still: model.still, directive: directive.has_d, capture: Captures.capture_is_pending(model.pending_capture) }) })
+		map_rests = Map.glide_rests(map_glide2, tick)
+		map_jumped = Map.is_map(view2) and UpdateMap.jump_paints({ landed: landing.landed, glide: map_glide2, tick, painted: model.map.painted, shown: map_shown, r: Map.rect(win) })
 		focus_now = {
 			view: focus_view_code(view2),
 			# the curve view's window IS its range; the other views report the
@@ -1660,7 +1736,7 @@ update! = |model0, program_input, io| {
 			(_, Target(_)) => Bool.True
 			_ => Bool.False
 		}
-		{ map_zoomed, map_resized, map_idle, map_spawn, map_gen2, planning, tile_plan, template } = UpdateMap.tiles_step({ model, win, layout, view2, tick, map_drag2, map_shown, map_swipe2 })
+		{ map_zoomed, map_resized, map_idle, map_spawn, map_gen2, planning, tile_plan, template } = UpdateMap.tiles_step({ model, win, layout, view2, tick, map_drag2, map_shown, map_rest, map_rests, map_swipe2 })
 		_ = if map_spawn {
 			accm2 = { io, dir: model.stride_dir }
 			Task.spawn!(program_input, || map_task!(accm2, map_gen2))
@@ -1692,7 +1768,7 @@ update! = |model0, program_input, io| {
 					Unbuilt => build_map_heat!(pixels)
 				}
 			}
-		{ map2, map_speed2, map_play2, map_marks2, map_paint2 } = UpdateMap.paint_step({ model, model0, d, win, view2, tick, map_heat2, map_fresh, map_zoomed, map_resized, map_idle, map_shown, map_card2: map_card3 })
+		{ map2, map_speed2, map_play2, map_marks2, map_paint2 } = UpdateMap.paint_step({ model, model0, d, win, view2, tick, map_heat2, map_fresh, map_zoomed, map_resized, map_idle, map_rests, map_jumped, map_shown, map_card2: map_card3 })
 		glow2 =
 			match model.glow {
 				Ready(g9) => if (g9.gw == pixels.w and g9.gh == pixels.h) (model.glow) else build_glow!(pixels)
@@ -1704,7 +1780,7 @@ update! = |model0, program_input, io| {
 		# full rate while anything on screen still moves: the splash, a
 		# loading note, a view's arrival, a capture, a recording, playback
 		# running, or a street-map tile on its way
-		busy = UpdateList.moving({ ..model, map: { ..model.map, list: list2 } }, tick) or (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace.loading or ghost_loading2 or rec_active or Captures.capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < Frame.view_anim_ticks)
+		busy = UpdateList.moving({ ..model, map: { ..model.map, list: list2 } }, tick) or Map.gliding(map_glide2, tick) or UpdateMap.waiting(model) or (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace.loading or ghost_loading2 or rec_active or Captures.capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < Frame.view_anim_ticks)
 		# the athlete at work: any key, click, wheel notch or pointer move,
 		# a resize, a directive from the coach, or a new screen on the coach
 		# terminal
@@ -1714,7 +1790,7 @@ update! = |model0, program_input, io| {
 		used = !List.is_empty(d.events) or typing_used or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
 		last_active = if (used) tick else model.last_active
 		_ = Window.set_target_fps!(Capped(Frame.frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, map: { ..model.map, data: map2, speed: map_speed2, marks: map_marks2, tiles: tile_plan.slots, source: map_source2, planned: (if (planning) { cam: map_shown, tick } else model.map.planned), plan_due: (model.map.plan_due and !planning) or listing.opened, list: list2, naming: naming2, heat: map_heat2, play: map_play2, painted_view: (if (map_paint2) view2 else model.map.painted_view), load: (if (map_spawn) Loading else model.map.load), gen: map_gen2, cam: map_cam2, moved: map_moved2, place: map_place2, drag: map_drag2, swipe: map_swipe2, card: map_card3, rt: map_rt2, paint: map_paint2, painted: (if (map_paint2) map_shown else model.map.painted) }, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), tick, view_anim, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, list_wheel: list_wheel2, sync: sync2, now_secs: now, scale_at: scale_at2, pane: pane2, pane_save: pane_save2, publish: publish2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b, trace: { ..model.trace, zoom: trace_zoom2, swipe: trace_swipe2, pan: trace_pan2, sel: want_sel2, refetch: Bool.False, gen: trace_gen2, loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace.loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, samples: trace2, segs: segs2m, dur: trace_dur2, day: trace_day2, unit: trace_unit2, splits: trace_splits2, laps: trace_laps2, sets: trace_sets2, hr: trace_hr2, wbal: trace_wbal2, layers: layers2, sport: want_sport2 }, curve: { ..model.curve, bests_off: bests_off2, days: want_days, family: want_family }, coach: { ..model.coach, link: coach2, typing: typing2, telling: (if (panel_on) model.coach.telling else ""), emoji: (if (emoji_asks) Reading else model.coach.emoji) }, settings: { ..model.settings, ui: set_ui2 }, health: { ..model.health, off: health_off2, read: health2, due: Bool.False, gen: health_gen2 }, career: { ..model.career, spine_idx: spine_idx }, lifts: { ..model.lifts, off: lifts_off2, last_off: last_off2 }, weeks: { ..model.weeks, cursor: week_cursor3 }, plan: { ..model.plan, week_off: week_off2, detail_day: detail_day2, detail: (if (detail_day2 != model.plan.detail_day) [] else model.plan.detail) } })
+		Ok({ ..model, map: { ..model.map, data: map2, speed: map_speed2, marks: map_marks2, tiles: tile_plan.slots, source: map_source2, planned: (if (planning) { cam: map_rest, tick } else model.map.planned), plan_due: (model.map.plan_due and !planning) or listing.opened, list: list2, naming: naming2, heat: map_heat2, play: map_play2, painted_view: (if (map_paint2) view2 else model.map.painted_view), load: (if (map_spawn) Loading else model.map.load), gen: map_gen2, cam: map_cam2, moved: map_moved2, glide: map_glide2, place: map_place2, drag: map_drag2, swipe: map_swipe2, card: map_card3, rt: map_rt2, paint: map_paint2, painted: (if (map_paint2) map_shown else model.map.painted), sharpen: model.map.sharpen and !map_paint2, paint_tick: (if (map_paint2) tick else model.map.paint_tick) }, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), tick, view_anim, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, list_wheel: list_wheel2, sync: sync2, now_secs: now, scale_at: scale_at2, pane: pane2, pane_save: pane_save2, publish: publish2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b, trace: { ..model.trace, zoom: trace_zoom2, swipe: trace_swipe2, pan: trace_pan2, sel: want_sel2, refetch: Bool.False, gen: trace_gen2, loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace.loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, samples: trace2, segs: segs2m, dur: trace_dur2, day: trace_day2, unit: trace_unit2, splits: trace_splits2, laps: trace_laps2, sets: trace_sets2, hr: trace_hr2, wbal: trace_wbal2, layers: layers2, sport: want_sport2 }, curve: { ..model.curve, bests_off: bests_off2, days: want_days, family: want_family }, coach: { ..model.coach, link: coach2, typing: typing2, telling: (if (panel_on) model.coach.telling else ""), emoji: (if (emoji_asks) Reading else model.coach.emoji) }, settings: { ..model.settings, ui: set_ui2 }, health: { ..model.health, off: health_off2, read: health2, due: Bool.False, gen: health_gen2 }, career: { ..model.career, spine_idx: spine_idx }, lifts: { ..model.lifts, off: lifts_off2, last_off: last_off2 }, weeks: { ..model.weeks, cursor: week_cursor3 }, plan: { ..model.plan, week_off: week_off2, detail_day: detail_day2, detail: (if (detail_day2 != model.plan.detail_day) [] else model.plan.detail) } })
 	}
 }
 
