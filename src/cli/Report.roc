@@ -1765,6 +1765,7 @@ Report :: [].{
 			path: Path.utf8(path),
 			query: \\SELECT CAST(COALESCE(MAX(m.best_300s_w), 0) AS REAL) AS d300,
 				\\       CAST(COALESCE(MAX(m.best_600s_w), 0) AS REAL) AS d600,
+				\\       CAST(COALESCE(MAX(m.best_900s_w), 0) AS REAL) AS d900,
 				\\       CAST(COALESCE(MAX(m.best_20min_w), 0) AS REAL) AS d1200,
 				\\       ${q("m.best_300s_w", 300)} AS q300,
 				\\       ${q("m.best_600s_w", 600)} AS q600,
@@ -1784,11 +1785,12 @@ Report :: [].{
 			row: |cols| |stmt| {
 				d300 = Sql.f64("d300")(cols)(stmt)?
 				d600 = Sql.f64("d600")(cols)(stmt)?
+				d900 = Sql.f64("d900")(cols)(stmt)?
 				d1200 = Sql.f64("d1200")(cols)(stmt)?
 				q300 = Sql.i64("q300")(cols)(stmt)?
 				q600 = Sql.i64("q600")(cols)(stmt)?
 				q1200 = Sql.i64("q1200")(cols)(stmt)?
-				Ok({ d300, d600, d1200, q300, q600, q1200 })
+				Ok({ d300, d600, d900, d1200, q300, q600, q1200 })
 			},
 		})?
 		rungs = [
@@ -1796,7 +1798,9 @@ Report :: [].{
 			{ dur_s: 600.0, y: row.d600, qualified: row.q600 == 1 },
 			{ dur_s: 1200.0, y: row.d1200, qualified: row.q1200 == 1 },
 		]
-		pts = List.map(List.keep_if(rungs, |p| p.y > 0.0), |p| { dur_s: p.dur_s, watts: p.y })
+		# every best on record at the fit's rungs and at 15 minutes, which the
+		# fit does not read (core Fit.fit_secs) but which is held as surely
+		pts = List.keep_if([{ dur_s: 300.0, watts: row.d300 }, { dur_s: 600.0, watts: row.d600 }, { dur_s: 900.0, watts: row.d900 }, { dur_s: 1200.0, watts: row.d1200 }], |p| p.watts > 0.0)
 		f = Curves.gated_fit(rungs, |_, w| Fit.usable_power(w))
 		Ok({ cp: f.intercept, w_prime: f.slope, points: f.available, qualified: f.qualified, status: f.status, family, r2: f.r2, pts, over_dur_s: f.over_dur_s, over: f.over })
 	}

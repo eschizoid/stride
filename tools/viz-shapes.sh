@@ -179,7 +179,9 @@ career_pages() {
        SELECT fam, 'work-' || sport || CASE WHEN place = '' THEN '' ELSE '-' || place END, COUNT(*), 1, MIN(start_local || printf('%020d', id))
        FROM ($works_sql) WHERE told GROUP BY fam, sport, place
        UNION ALL
-       SELECT COALESCE(sport_family, sport_type), 'none', COUNT(*), 2, '' FROM activities
+       SELECT 'Run', 'races', 1, 2, '' WHERE EXISTS (SELECT 1 FROM activity_race_bests WHERE sport_type = 'Run' COLLATE NOCASE AND setting = 'outdoor')
+       UNION ALL
+       SELECT COALESCE(sport_family, sport_type), 'none', COUNT(*), 3, '' FROM activities
        WHERE COALESCE(sport_family, sport_type) NOT IN (SELECT fam FROM monthly_threshold WHERE kind <> 'tonnage')
        GROUP BY COALESCE(sport_family, sport_type))
      ORDER BY part, n DESC, f0, fam"

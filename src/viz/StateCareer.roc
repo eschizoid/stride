@@ -18,6 +18,10 @@ StateCareer :: [].{
 		# ground bar. Every family is loaded once, so cycling the spine with F
 		# needs no round trip.
 		fam_months : List(Db.FamMonth),
+		# each race distance's fastest run over the whole history
+		# (Db.load_race_bests!), which the running family's race times page
+		# lists
+		races : List(Db.RaceBest),
 		# which family's arc the view is drawing; F cycles it
 		spine_idx : U64,
 	}

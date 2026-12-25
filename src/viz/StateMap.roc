@@ -1,4 +1,5 @@
 import map.Geo
+import map.Mvt
 import map.Tiles
 import rr.Draw
 import rr.Shader
@@ -52,6 +53,29 @@ StateMap :: [].{
 	picker_closed : Picker
 	picker_closed = { fitted: Bool.False, fit_to: { w: 0.0, h: 0.0 }, views: PlaceMap.views_at(unpainted), from: unpainted, at: 0, ms: 0.0, leaving: Staying, swipe: Notch.no_swipe }
 
+	# A move of the map card's camera under way: from the camera on screen
+	# when it began, since the tick `at`, `ms` long, either sliding and
+	# scaling the picture with the camera or fading the picture into the
+	# map's ground and the new one out of it (Map.glide_cam); Still at rest.
+	Glide : [Still, Gliding({ from : Geo.Cam, at : U64, ms : F32, how : [Slide, Fade] })]
+
+	# A tile's bytes as a task read them, waiting to be decoded: fresh or a
+	# stale copy, whether the network was tried, and where they came from:
+	# the cache, or the network with the planet build they belong to and the
+	# copy the cache held, if any, which stands in when they do not decode.
+	Raw : { key : Tiles.Key, bytes : List(U8), fresh : Bool, tried : Bool, from : Origin }
+
+	Origin : [Cache, Network({ build : Str, copy : Try(List(U8), [NoCopy]) })]
+
+	# The tile being read, with how far its decode has gone, or none.
+	Now : [Resting, Reading({ key : Tiles.Key, fresh : Bool, tried : Bool, from : Origin, d : Mvt.Decoding })]
+
+	# The tiles the frames decode, one at a time and a share of each frame
+	# (UpdateMap.decode_once): the bytes waiting, the tile being read, and
+	# what the cache is to do once a decode has ended: keep a tile from the
+	# network that decoded, or forget a copy that did not.
+	Decode : { queue : List(Raw), now : Now, keep : List([Store({ key : Tiles.Key, build : Str, bytes : List(U8) }), Forget(Tiles.Key)]) }
+
 	# The places asked to be named from the street map (by their cells), and
 	# the naming tiles whose answers have not landed yet (MapPlaces.naming_keys)
 	Naming : { asked : List(I64), keys : List(Tiles.Key) }
@@ -71,6 +95,8 @@ StateMap :: [].{
 		# have, the view opens where Geo.opening puts it on the open place
 		cam : Geo.Cam,
 		moved : Bool,
+		# the move on its way to that camera, which the picture follows
+		glide : Glide,
 		# the place the map is open on, by its index in the data's places,
 		# 0 for the first, which the map opens on; and the names the street
 		# map has given the places so far (MapPlaces)
@@ -96,6 +122,10 @@ StateMap :: [].{
 		# picture holds once it has
 		paint : Bool,
 		painted : Geo.Cam,
+		# tiles have landed since the picture was painted, and the tick it was
+		# last painted at (UpdateMap.sharpen_due)
+		sharpen : Bool,
+		paint_tick : U64,
 		# the mode the picture was painted for, since each mode paints its own
 		painted_view : U8,
 		# the heat mode's texture of summed passes and the shader that
@@ -117,6 +147,8 @@ StateMap :: [].{
 		# the street map's tiles the window holds, and the state of the
 		# TileJSON their addresses are read from (Tiles)
 		tiles : List(Tiles.Slot),
+		# the tiles whose bytes have come and are not yet drawn
+		decode : Decode,
 		source : Tiles.Source,
 		# the camera and tick the tiles were last planned at, and whether
 		# something has changed them since (a tile landed, the source was read,
@@ -143,6 +175,7 @@ StateMap :: [].{
 		stale: Bool.False,
 		cam: unpainted,
 		moved: Bool.False,
+		glide: Still,
 		place: 0,
 		names: [],
 		list: list_closed,
@@ -153,12 +186,15 @@ StateMap :: [].{
 		rt: NoTarget,
 		paint: Bool.False,
 		painted: unpainted,
+		sharpen: Bool.False,
+		paint_tick: 0,
 		painted_view: 0,
 		heat: Unbuilt,
 		play: { secs: 0.0, paused: Bool.False },
 		speed: Unbuilt,
 		marks: Stale,
 		tiles: [],
+		decode: { queue: [], now: Resting, keep: [] },
 		source: Unasked,
 		planned: { cam: unpainted, tick: 0 },
 		plan_due: Bool.True,

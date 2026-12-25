@@ -293,9 +293,12 @@ on negatives) against the old compiler before trusting a bump.
 `--output=stride`, `--main=src/cli/main.roc`, `--opt=dev`, `--target=x64musl`. A space-separated `--output stride` fails
 with a confusing error — it broke a release build once and a `roc test --main` invocation another time.
 
-**Build with `--opt=dev`** — for build time (~14s against ~2min), not correctness: the miscompile below was fixed by the
-2026-08-17 pin. Historically the default `--opt=speed` MISCOMPILED this codebase (issue #32's intermittent SIGABRT; it
-also silently dropped the `progress` pace column, which e2e catches).
+**Build with `--opt=dev`** for build time: seconds for the command and about a minute for the window, against minutes
+and about 25 with `--opt=speed`, which only a release and `.github/workflows/optimised.yml` use. A time or a frame rate
+measured on a dev build says nothing of the released app: the released one is about ten times faster at scoring and at
+decoding a map tile. The miscompile below was fixed by the 2026-08-17 pin. Historically the default `--opt=speed`
+MISCOMPILED this codebase (issue #32's intermittent SIGABRT; it also silently dropped the `progress` pace column, which
+e2e catches).
 
 ## Syntax
 

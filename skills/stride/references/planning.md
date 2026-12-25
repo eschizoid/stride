@@ -62,15 +62,18 @@ not good weather. Values are SI (m/s times 3.6 is km/h); convert to the athlete'
 changes a load or a target's numbers. With `weather.place_known: false`, offer once to set the athlete's town.
 
 **Events and projection.** `stride event add <YYYY-MM-DD> "<name>" --json` records a race; `stride events --json`
-projects fitness, fatigue and form onto each event over the open plan.
-`stride project <date> ["<date>=<target>,..."] --json` walks the recorded plan, or a hypothetical one you pass, which is
-never stored. Compare tapers by calling once per candidate: Stride never solves for a plan, that is your call. Read a
-projection with its `forecast_check` beside it, which says how close past forecasts came; when `fitness_mae` is not
-below `fitness_unchanged_mae`, the forecast did no better than assuming nothing changes. Each projected day names where
-its load came from (`load_sources` counts them): `target` (priced by its target), `estimate` (a session no target
-prices, estimated from the athlete's own similar sessions), `habit` (a day with no session, at the mean daily load of
-the last 28 days), `rest` (a rest session) and `none` (too little history to estimate). A projection made mostly of
-`habit` days says more about recent training than about the plan.
+projects fitness, fatigue and form onto each event over the open plan. For a running race,
+`stride pace-curve 90 Run --json` lists the athlete's fastest time at each race distance and a Riegel range for a
+distance near a hard one (`race_predictions`); a goal time outside that range is a conversation, and with no range
+(`race_reason_code`) say why rather than guess one. `stride project <date> ["<date>=<target>,..."] --json` walks the
+recorded plan, or a hypothetical one you pass, which is never stored. Compare tapers by calling once per candidate:
+Stride never solves for a plan, that is your call. Read a projection with its `forecast_check` beside it, which says how
+close past forecasts came; when `fitness_mae` is not below `fitness_unchanged_mae`, the forecast did no better than
+assuming nothing changes. Each projected day names where its load came from (`load_sources` counts them): `target`
+(priced by its target), `estimate` (a session no target prices, estimated from the athlete's own similar sessions),
+`habit` (a day with no session, at the mean daily load of the last 28 days), `rest` (a rest session) and `none` (too
+little history to estimate). A projection made mostly of `habit` days says more about recent training than about the
+plan.
 
 ## The beginner path
 

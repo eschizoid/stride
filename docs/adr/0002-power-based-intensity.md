@@ -97,3 +97,49 @@ not rise for one, so the `activity_intensity` view reads heart-rate zones first 
 heart-rate stream and falls back to the power or pace split only for a session whose heart rate cannot carry it. "Never
 regress to HR-only intensity" now applies to load: TSS, IF, NP, the CP fit, interval detection and the activity detail's
 power split keep power and pace, and the split keeps them as its fallback.
+
+## Update, 2026-12-24: no check of an FTP against the best hour (#1121)
+
+The honesty caveat above names the failure that costs most: an FTP set too low inflates the hard share and the load. FTP
+is the highest power an athlete holds in a quasi-steady state for about an hour, and the time an athlete holds it before
+exhaustion runs from about 30 to 70 minutes (Coggan, quoted in Cycling Weekly, 16 July 2020). A check in `doctor`
+comparing the FTP in force with the best 60 minutes its population held (`best_3600s_w`, which analyze stores) was
+considered and is not built, because no form of it both stays silent when the FTP is right and names an action that
+moves the FTP when it is not.
+
+- **Margin.** An athlete whose FTP is exactly their critical power holds CP + W′/3600 for an hour, about 6 W at a W′ of
+  20 kJ, so only an hour above the FTP by more than that says the FTP is low. A 45-minute best says less still: an
+  athlete who holds the FTP for 70 minutes holds more than it for 45. The reverse proves nothing, since most athletes
+  never ride an hour all-out.
+- **A derived FTP** is 0.95 of the best 20 minutes in its 60 days. Marking the hour's own session as an `ftp20` test
+  gives 0.95 of a best 20 minutes the derivation already read, so it moves nothing. A new all-out 20 minutes sets 0.95 ×
+  (CP + W′/1200), which reaches the hour's CP + W′/3600 less the margin only when W′ is at least about 63 times CP in
+  joules, 15.8 kJ at a CP of 250 W: for an athlete with a smaller W′ the advised test leaves the FTP where it was,
+  although the hour shows it low. Stride has no test that sets an FTP from an hour.
+- **A told FTP** is in force only where no test or judged derivation is (`Told.resolve`). Telling the hour would move
+  it, but a told ride's check already reads its sessions' best 20 minutes against the told value / 0.95 (ADR 0032 §5,
+  `told_exceeded`), and since a session's best 20 minutes is at least its best hour, the hour adds a finding only for an
+  hour between told + W′/3600 and told / 0.95: 5.6 to 10.5 W above a told FTP of 200 W at a W′ of 20 kJ, and nothing
+  when no W′ is fitted and a margin must assume a large one. A told row converts the hour through `erg_ftp_from_watts`,
+  95% at any duration, so telling it could lower the FTP.
+- **An FTP derived from unjudged bests** stands on bests that may be easy, which THRESHOLDS already says; an athlete who
+  rides only steadily holds for an hour more than 0.95 of her best 20 minutes, so the check would restate that as a
+  fault. `strapless-easy` holds 120 W for an hour against an unjudged FTP of 114 W.
+
+On the fake athletes with power no FTP sits under its best hour by any margin (the trained athletes' hours lie 16 to 37%
+under their FTPs), so the check would have said nothing to any of them; its value lies in the cases above, where it
+would either repeat `told_exceeded` or advise a test that may not move the number.
+
+## Update, 2026-12-24: running power from different devices is not told apart (#1122)
+
+Running power meters differ in scale: a foot pod, a watch's own estimate and a model from GPS give different watts for
+the same run, and the running audit (#866) found Stryd and Polar closest to physics models and Garmin's running power
+and RunScribe furthest (Cerezuela-Espejo et al. 2020, doi.org/10.1016/j.physbeh.2020.112972). A run family's FTP is the
+highest 20-minute best of every run with measured power in its window, so two devices on different scales pool into it,
+and `doctor` could say when a window mixes them. It does not, because no stored field names the device. The engine
+stores `device_watts`, whether a session's watts were measured, and nothing else about the device: Strava's activity
+list carries no device, and its activity detail's `device_name`, which sync's detail read could keep, names the device
+that recorded the session, not the meter its watts came from: a foot pod reaches Strava through the watch it pairs with.
+No fake athlete and no history at hand records a run with power, so a check written now would be checked against
+nothing. The work belongs with the first real runner who records power, beside a fake athlete who records it from two
+devices as the audit describes.

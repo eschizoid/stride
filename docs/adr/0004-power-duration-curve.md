@@ -148,3 +148,161 @@ rungs, qualifying or not, and the fit is `contradicted` by such a best; core Fit
 longer all-out effort can hold heart rate above the threshold, so the rule cannot tell it from an effort of its own;
 core Fit's capacity and consistency grounds stay the check on a fit through one. `fit_reason` for `no_hard_effort` names
 both judgements. `schema_version` 79 adds the six columns and `metrics_rev` 62 fills them.
+
+## Update, 2026-12-24: a 15-minute best on the curve, not in the fit (#1121)
+
+The ladder gains a 15-minute rung: analyze stores each session's best 900 s of power (`best_900s_w`), the
+`power_ladder_rungs` and `activity_power_ladder` views carry it as `15min`, and `power-curve`, the window's record book
+and its curve show it. `schema_version` 86 adds the column and `metrics_rev` 71 fills it.
+
+The critical power fit does not read it. Mattioni Maturana, Fontana, Pogliaghi, Passfield and Murias (J Sci Med Sport
+2018) found that CP is overestimated when the trials behind it are all shorter than about 10 minutes, and that fits
+including two trials of 12 to 20 minutes agree with a 3-parameter criterion. That argues for a second long rung, but
+only when the rung holds a trial: a time to exhaustion at its duration. The stored best at 15 minutes is a trial only
+for an athlete who rides 15 minutes all-out. One who rides 20 minutes all-out, as stride's own advice for an FTP asks,
+and nothing of 12 to 18 holds as her best 15 minutes a stretch of that effort, under her limit for 15 by the capacity
+above critical power spread over the 5 minutes she did not ride, about W′ × (1/900 − 1/1200), 2% of her 20-minute power
+for a W′ of 80 seconds of it. Heart rate cannot tell that stretch from an effort of its own: an all-out 20 minutes holds
+heart rate above the threshold line for most of any 15 minutes of it, so the all-out rule of the update of 2026-12-19
+admits it, as it admits a stretch of a longer all-out effort at 5 and 10 minutes, where core Fit's grounds stay the
+check.
+
+Measured on every fake athlete with power in its 90 days, each built by `tools/fake-athletes.sh` on schema 85, then
+migrated and rescored on 86, the ride fit (the row fit for `rower`) without the 15-minute rung and with it admitted
+under the all-out rule, against the CP and W′ each was built with (E2eAthleteSql's model, CP = 0.933 and W′ = 80 s of
+the threshold power its newest sessions hold):
+
+- `two-signal` and `midblock`, who ride 5-, 10-, 15- and 20-minute blocks, built with 233 W and 20.0 kJ: 233 W and 20.1
+  kJ from 3 rungs, and 233 W and 20.1 kJ from 4.
+- `ramp-high`, built with 280 W and 24.0 kJ: 280 W and 24.0 kJ, and 280 W and 24.1 kJ.
+- `ramp-low`, built with 168 W and 14.4 kJ: 168 W and 14.4 kJ both ways.
+- `rower`, whose threshold rises across the window, built with 217 W and 18.6 kJ on its newest sessions: 216 W and 17.1
+  kJ, and 217 W and 17.0 kJ.
+- `rich`, who rides 5-, 10- and 20-minute blocks and no 15, built with 243 W and 20.8 kJ: 243 W and 20.8 kJ, and 239 W
+  and 21.8 kJ, its 15-minute best of 260 W a stretch of a 20-minute block, under the 266 W the model gives at 15
+  minutes.
+- `flat`, `gaps`, `odd-sports`, `strapless-easy`, `beginner` and the rows of `rich`: no fit either way, for the same
+  status (`no_hard_effort` or `inconsistent`).
+
+Where the 15-minute best was a trial it moved no fit closer to the athlete it was built from, since the fit through the
+other three already stood on the model; where it was a stretch of a longer effort it moved the fit away, CP 4 W low and
+W′ 1 kJ high. So the rung stays on the curve, where a best of any length says what the athlete held, and out of the fit,
+which keeps the 5-, 10- and 20-minute rungs. Admitting it would need evidence that a 15-minute best was an effort of its
+own, such as no longer all-out effort around it in its session, which analyze does not store.
+
+The durations a fit reads are one definition, core `Fit.fit_secs` (300, 600 and 1200 s): `Curves.gated_fit` leaves any
+other rung out, and the window names the bests a critical power line comes from by the same list, so it never says the
+line came from a 15-minute best. `tte` reads the 15-minute best among the bests on record that it measures a target
+against, since a best held is held whether or not the fit reads it. Until analyze has filled `best_900s_w` on some row,
+the rung list calls the rung not `scored` and the window has no row for it, so it never suggests riding 15 minutes to an
+athlete whose history may already hold one.
+
+The window draws the 15-minute best as a point on its curve and leaves it out of its bests card (`Curve.card_skips`):
+beside the coach panel, at 650 by 494 points, the card holds the other eight power rungs with its note's status line in
+view, and a ninth row pushes that line out of it. `stride power-curve` lists it in its table and JSON.
+
+## Update, 2026-12-24: race-distance bests and what they predict (#1122)
+
+A runner reads a season by race times as much as by a curve of durations, so analyze stores each run's fastest time over
+six distances (`core Races.distances`): 1 km and the mile, the short race of each unit system, and 5 km, 10 km, the half
+marathon and the marathon, which every country runs in kilometres. Strava's best efforts list these among others
+([Strava](https://support.strava.com/en-us/articles/15401661-how-do-best-efforts-work-for-running-on-strava)). Each is a
+column of `activity_metrics` (`race_1k_s` to `race_marathon_s`, schema v87), computed tier, beside the seconds of it
+whose heart rate sat above the zone 3 ceiling (`race_1k_z4_s` to `race_marathon_z4_s`) and `race_read`, 1 on a run
+analyze read for them, so a run not yet read is told from one that holds none. `metrics_rev` 72 fills them for history.
+Only the run family stores them.
+
+**The method is a time over ground** (`Curves.race_best`). A race is timed by its clock over the ground covered, so the
+best is the fewest seconds a recording takes over the distance, every second the clock ran counted, as Strava's best
+efforts count elapsed time "similar to a race where the timer would keep running even if you stop", and it is not
+grade-adjusted: a race's time does not move with its hills. A recording's time and distance are exact at its samples, so
+a best starts on a sample and ends where its distance is reached, read on the straight line between the two samples
+either side of that point, within one interval. A stretch without distance gained up to the still bound is a GPS step
+not yet taken (`Pace.collapse_still`), as the pace bests read it. Every other second is clock time: a stop the recording
+kept, an auto-pause, a pause at the start line, a fix lost in a tunnel. A gain that fits the interval it came in, no
+longer than the recording's own bound (twice its median interval between 10 and 30 s) and no faster than the record
+below, was run in that interval, however long the samples stood before it. Any other gain is read from the sample that
+last gained to the next that gains, so a fix lost while the samples went on at a standing distance is one step, as a
+pause with no sample is. A step longer than the bound stays in the stretch when the ground it gains is explained
+(`Curves.step_explained`): by standing, no more than one GPS step of 7 m; or, for a step of at most 180 s, by the pace
+around it, no more than 1.25 times the faster of the speeds held over the 60 s before and after it, plus a step. A lost
+fix lasts seconds or a minute or two, while in a pause of many minutes a ride at a running pace cannot be told from
+running, so a longer step is explained by standing alone. The 60 s, the 1.25 and the 180 s are labelled best
+approximations (ADR 0026), since no device documentation states how a lost fix or a pause reports its ground. A 10K
+whose watch paused itself for 15 s at halfway holds its 10K, 15 s slower. Ground nothing explains is a jump, and no best
+spans it: a step that gains more, and any step faster than the men's 100 m world record's mean speed, 100 m in 9.58 s. A
+best faster than the record at the longest distance in `Thresholds.run_records` it covers is a recording fault and is
+not stored (`Thresholds.race_time_holds`): the records run from 1,000 m in 2:11.96 to the half marathon in 56:51, so a
+marathon is held to the half marathon's speed, faster than its own record and still beyond every recording but a fault.
+A best inside a longer run counts and every best is labelled the same way, by the run it lies in and its distance. The
+expects headed `A steady run at 3 m/s covers 1 km in 333.3 s`, `A 5 km raced at 3.5 m/s inside a 40-minute run`,
+`A pause is clock time`, `A fix lost in a tunnel is running`, `A stop the recording kept is time on the clock`,
+`A long stop the recording kept`, `A GPS jump is no running`, `A road run on a phone's GPS` and
+`A GPS step not yet taken is ground being covered` in `src/cli/Curves.roc` hold the rules, and the pause, the paced
+step, its 180 s limit, the step from the last gaining sample, the jump and the GPS step each fail with their rule
+undone.
+
+What it cannot see: a jump slower than the record's speed and inside what the pace around it explains, such as a phone's
+step of a few metres too far, which moves a 1 km best by about 1% for each 10 m; ground covered by other means in a step
+of at most 180 s at no more than a quarter above the running pace, which a best then counts as run; a recording whose
+distance is measured off the ground, as a treadmill run's foot pod is, which `pace-curve`'s setting keeps apart.
+
+**A distance without a time says why.** The view `activity_race_bests` lists one row per run per distance it holds a
+best over or recorded at least 97% of (`core Races.short_share`), keyed by sport type, family and setting as the pace
+ladder is, with the run's distance and a `status`: `timed`; `not_scored`, a run analyze has not read yet (`race_read`
+NULL); `no_stream`, a run analyze read without a distance stream, a manual entry or one whose stream has not arrived
+(`race_read` 0); `not_timed`, a run that recorded the distance and holds no stretch of its recording covering it
+unbroken; `short`, a run that recorded a little less. A 5K race a GPS measured as 4.98 km reads
+`4.98 km recorded, just short`, never a time over 5K: a GPS reads a course a little short or long, and a time scaled up
+to the distance would be one no recording holds, while the words say what was recorded. The 97% moves only words. A
+distance no run came near reads `not run yet`. The road races are named 5K and 10K, the names they are run under in
+every unit culture, so a screen in miles names no kilometre.
+
+**`pace-curve` lists them** for a running sport (`race_bests`), the fastest over each distance in its window at its
+sport type and setting, and the window's career page for running lists the fastest of the whole history (docs/viz.md).
+The screen shows the kilometre to a metric athlete and the mile to an imperial one.
+
+**A prediction is a range from the nearest hard best** (`race_predictions`, `ReportRaces.block_of`), for each distance
+the athlete has not run in the window: Riegel's relation, t2 = t1 × (d2/d1)^k, read with k from 1.05 to 1.08, the
+figures Riegel gave from male recreational runners aged 40 to 70 to elite runners (Vickers and Vertosick 2016,
+[doi.org/10.1186/s13102-016-0052-y](https://doi.org/10.1186/s13102-016-0052-y), citing Riegel 1981; ADR 0032 lists what
+of each was read), since one runner's own k is not known. It reads from the hard best at the nearest distance, by the
+ratio of the two, no more than 2.2 times longer or shorter: the next road race up or down, and the mile from a
+kilometre. Two distances further apart predict nothing, since the range widens with the ratio's logarithm and a runner
+who has never run near a distance has shown nothing about holding it; the 2.2 is a labelled best approximation (ADR
+0026). A distance already run shows its time and no range: a range from another distance says less of the athlete than
+the distance itself does, and a marathon raced below the line that makes a best hard would otherwise stand beside a
+faster prediction of itself. On 2,303 recreational runners Riegel's relation was calibrated up to the half marathon and
+read the marathon too fast, its median prediction 10:09 faster than the race was run and half of the runners 10 minutes
+or more slower than predicted (Vickers and Vertosick 2016), so a marathon's prediction carries `reads_fast` and the
+screen says so.
+
+**A best predicts only when it stood on a hard effort**, judged by the heart rate over its own seconds: a quarter of
+them above the zone 3 ceiling, ADR 0024's five minutes of a 20-minute window scaled to the best
+(`Thresholds.race_hard`), or a distance up to a marked run test's own (`ReportRaces.row_hard`), the athlete's statement
+that the test's distance was all-out: a 5K test run inside 10 km of warm-up and cool-down makes its 1 km, mile and 5K
+hard and says nothing of its 10K. Judging the run's best 20 minutes instead would make the half marathon of an easy 30
+km with a tempo finish hard, and leave a 5K raced in under 20 minutes unjudged. A best whose heart rate covers less than
+half its seconds is unjudged. An easy 5K predicts nothing, since it says how fast the athlete ran, not how fast she can.
+A best no heart rate judged predicts nothing either: ADR 0024's evidence for a strapless window, the contrast between
+its fastest and its easy runs, cannot tell a tempo run from a race, and where it lets an unjudged threshold score
+sessions that would otherwise score on nothing, a prediction is needed for nothing and waits for a strap or a marked
+race. With no prediction `race_reason_code` says which held: `no_best`, `not_scored`, `unjudged`, `no_hard_best`,
+`all_measured`, `already_run` or `out_of_reach`. The expects in `src/cli/ReportRaces.roc` and `src/cli/Thresholds.roc`
+hold each, a 19:30 5K judged by its own heart rate and a 5K test inside a 10 km run among them.
+
+Measured on the fake athletes built on this branch before the gap rule and the judgement by a best's own heart rate
+above, which a fake athlete was not rebuilt under:
+
+- `beginner`, 42 runs recorded every 1 to 20 s, her running built at 2.5 m/s: every run holds a 1 km and a mile, 17 hold
+  a 5 km and none a 10 km. Her bests read 6:40 for 1 km and 33:20 for 5 km, both 2.50 m/s, the speed she was built with.
+  Heart rate judged every run holding a best easy, so nothing is predicted.
+- `phone-runner`, 242 runs on a phone's or a watch's GPS with no strap: on the road 202 hold a 1 km, 112 a 5 km and 22 a
+  10 km, the fastest 4:37, 24:38 and 58:49, with the treadmill runs and the trail runs on their own setting and sport
+  type. No heart rate judges any of them, so nothing is predicted (`unjudged`) until a race is marked.
+- A trained runner with heart rate, the e2e suite's run of 6 km at 4 m/s above zone 3 beside an easy run at 3 m/s and a
+  treadmill run at 5 m/s: its 1 km, mile and 5 km are its own, 4:10, 6:42 and 20:50, its 5 km predicts the 10 km at
+  43:08 to 44:03 and nothing further, and the treadmill run's 1 km, mile and 5 km, 3:20, 5:22 and 16:40, stand on the
+  treadmill's curve alone.
+
+The race columns are new, so no stored number of a run moves, and no number of any other sport.

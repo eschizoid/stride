@@ -10,6 +10,7 @@ import rr.Text
 import rr.Texture
 import Board
 import Career
+import CareerRaces
 import CareerWork
 import Chrome
 import Curve
@@ -157,7 +158,7 @@ Load :: [].{
 	# face, so a window that cannot reach the athlete's data says why.
 	skeleton : Str -> _
 	skeleton = |err|
-		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], sd: { seed: 0.0, first: "", age: 0 }, ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [], settings: [] }, ep: [], ow: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Off, pn: Pane.closed, sn: Db.no_settings, wr: [] }
+		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], sd: { seed: 0.0, first: "", age: 0 }, ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [], settings: [] }, ep: [], ow: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Off, pn: Pane.closed, sn: Db.no_settings, wr: [], rb: [] }
 
 	# Everything the window knows, rebuilt from the local stride sources in one
 	# call: the database for every series, plus the engine's power-curve
@@ -227,7 +228,8 @@ Load :: [].{
 				pe = Db.load_plan_end!(db)
 				cs = Db.load_career_sports!(db)
 				wr = Db.load_works!(db)
-				sfs = Career.cycle_fams(Db.load_spine_fams!(db), cs, wr)
+				rb = Db.load_race_bests!(db)
+				sfs = Career.cycle_fams(Db.load_spine_fams!(db), cs, wr, rb)
 				csp = Db.load_career_spines!(db, sfs, tm)
 				ctm = List.concat(Db.load_test_months!(db), Db.load_told_months!(db))
 				cfm = Db.load_fam_months!(db)
@@ -247,7 +249,7 @@ Load :: [].{
 				co = Db.load_coach!(db)
 				sn = Db.load_settings!(db)
 				pn = Db.load_pane!(db)
-				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, sd, ff, prs, tcache, un, cf, keys, ep, ow, ub, sv, ls, ly, co, pn, sn, wr }
+				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, sd, ff, prs, tcache, un, cf, keys, ep, ow, ub, sv, ls, ly, co, pn, sn, wr, rb }
 			}
 			Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 			Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -264,7 +266,7 @@ Load :: [].{
 		cwhy = if (boot) [] else Db.load_career_why!(
 			acc.io.commands(),
 			List.map(
-				List.keep_if(loaded.csp, |s| !(CareerWork.is_work(s.kind))),
+				List.keep_if(loaded.csp, |s| !(CareerWork.is_work(s.kind)) and !(CareerRaces.is_races(s.kind))),
 				|s| {
 					fam: s.fam,
 					signal: match Career.threshold_how(s.fam, s.kind) {
@@ -476,6 +478,7 @@ Load :: [].{
 				tests: loaded.ctm,
 				why: cwhy,
 				fam_months: loaded.cfm,
+				races: loaded.rb,
 				spine_idx: 0,
 			},
 			health: StateHealth.initial,

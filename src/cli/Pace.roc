@@ -3,7 +3,7 @@ import core.Series
 import core.Sports
 Pace :: [].{
 	# ── a recording read as speed ───────────────────────────────────────
-	# Grade-adjusted running (Minetti), the gap and break bounds a pace stream
+	# Grade-adjusted running and walking (Minetti), the gap and break bounds a pace stream
 	# is read with, still stretches collapsed, and the 1 Hz speed series the
 	# bests, the intervals and the load read. Pure: no I/O.
 
@@ -20,6 +20,49 @@ Pace :: [].{
 		c = (155.4 * i * i * i * i * i) - (30.4 * i * i * i * i) - (43.3 * i * i * i) + (46.3 * i * i) + (19.5 * i) + 3.6
 		(c / 3.6).max(0.4)
 	}
+
+	# ── grade-adjusted walking: Minetti et al. (2002) ────────────────
+	# The same paper measured walking from -45% to +45%, each grade's cost
+	# the least over the speeds walked at it, and fitted it as
+	#   Cw(i) = 280.5*i^5 - 58.7*i^4 - 76.8*i^3 + 51.9*i^2 + 19.6*i + 2.5  (J/kg/m),
+	# R^2 0.999 (J Appl Physiol 93:1039-1046, doi.org/10.1152/japplphysiol.01177.2001;
+	# the coefficients and Table 2's measured costs read from the paper's
+	# own text). Walking's cost rises far faster uphill than running's and
+	# falls to its least near -10% rather than -20%, so a walk or a hike
+	# graded by the running curve reads its climbs too cheap. walk_ratio is
+	# Cw(i)/Cw(0), clamped to the measured +/-45% and floored at 0.4 as
+	# minetti_ratio is, which the walking curve reaches between about -13%
+	# and -18%. The fit reads level walking at 2.5 J/kg/m where the paper
+	# measured 1.64 +/- 0.50 at the cheapest speed, so the ratio it gives
+	# stands below the measured ratios uphill (a third below at +10% to
+	# +45%) and is the paper's published curve, a labelled best
+	# approximation (ADR 0026) closer to the measured walking costs than
+	# the running curve at every measured grade but -20%.
+	walk_ratio : F64 -> F64
+	walk_ratio = |grade| {
+		i = grade.max(-0.45).min(0.45)
+		c = (280.5 * i * i * i * i * i) - (58.7 * i * i * i * i) - (76.8 * i * i * i) + (51.9 * i * i) + (19.6 * i) + 2.5
+		(c / 2.5).max(0.4)
+	}
+
+	# How a session on foot is graded: a walk or a hike (the Walk family)
+	# by the walking curve, every other session by the running one.
+	Gait : [Running, Walking]
+
+	gait : Recorded -> Gait
+	gait = |rec|
+		match rec {
+			Sampled(sport) => if (Sports.canonical(sport) == "Walk") Walking else Running
+			Lengths => Running
+		}
+
+	# the flat-equivalent factor of a grade for a gait
+	cost_ratio : Gait, F64 -> F64
+	cost_ratio = |g, grade|
+		match g {
+			Running => minetti_ratio(grade)
+			Walking => walk_ratio(grade)
+		}
 
 	# ── grade over a distance: de Smet et al. (2018) ─────────────────
 	# A recording's altitude moves by more than its ground does. A GPS's
@@ -64,15 +107,16 @@ Pace :: [].{
 	# a quarter of its pace on the flat is, the spread grade is walked at the
 	# faster pace and raises the flat's speed. At 30 m the hike of Curves'
 	# climb_hike, a 30% climb at 0.35 m/s between flats walked at 1.3 m/s,
-	# keeps its 5-minute best within 3% of the flat's pace, and a runner on a
-	# flat course whose phone records its altitude (gps_altitude, the fake
-	# athletes' `alt` stream) reads a threshold within 2% and a load within
-	# 1.5% of the same runner's with a barometer's altitude, where a flat
-	# course read between neighbouring samples costs a fifth more. A longer
-	# reach removes more of the noise and spreads a climb further. A hill
-	# longer than the reach keeps its grade in its middle; a shorter one
-	# keeps its rise, at a lower grade over a longer stretch, losing part of
-	# the extra cost Minetti's convex curve gives a steep grade.
+	# keeps its 5-minute best within 3% of the climb's own grade-adjusted
+	# speed on the walking curve (walk_ratio), and a runner on a flat course
+	# whose phone records its altitude (gps_altitude, the fake athletes'
+	# `alt` stream) reads a threshold within 2% and a load within 1.5% of
+	# the same runner's with a barometer's altitude, where a flat course
+	# read between neighbouring samples costs a fifth more. A longer reach
+	# removes more of the noise and spreads a climb further. A hill longer
+	# than the reach keeps its grade in its middle; a shorter one keeps its
+	# rise, at a lower grade over a longer stretch, losing part of the extra
+	# cost Minetti's convex curves give a steep grade.
 	grade_reach_m : F64
 	grade_reach_m = 30.0
 
@@ -253,10 +297,10 @@ Pace :: [].{
 	# each carrying the REAL second it ends on, so a rolling window over the result can
 	# tell contiguous seconds from stitched ones.
 	grade_adjusted_speed_pairs : List(F64), List(F64), List(F64) -> List({ t : I64, v : F64 })
-	grade_adjusted_speed_pairs = |time, dist, alt| grade_adjusted_speed_pairs_within(time, dist, alt, Metrics.max_fill_gap)
+	grade_adjusted_speed_pairs = |time, dist, alt| grade_adjusted_speed_pairs_within(time, dist, alt, Metrics.max_fill_gap, Running)
 
-	grade_adjusted_speed_pairs_within : List(F64), List(F64), List(F64), I64 -> List({ t : I64, v : F64 })
-	grade_adjusted_speed_pairs_within = |time, dist, alt, bound| {
+	grade_adjusted_speed_pairs_within : List(F64), List(F64), List(F64), I64, Gait -> List({ t : I64, v : F64 })
+	grade_adjusted_speed_pairs_within = |time, dist, alt, bound, g| {
 		td = List.map2(time, dist, |t, d| { t, d })
 		samples = List.map2(td, grade_altitude(dist, alt), |x, a| { t: x.t, d: x.d, a })
 		List.fold(
@@ -265,12 +309,12 @@ Pace :: [].{
 			|acc, s|
 				match acc.prev {
 					Err(_) => { prev: Ok(s), out: acc.out }
-					Ok(p) => grade_step(acc.out, p, s, bound)
+					Ok(p) => grade_step(acc.out, p, s, bound, g)
 				},
 		).out
 	}
 
-	grade_step = |out, p, s, bound| {
+	grade_step = |out, p, s, bound, g| {
 		dt = s.t - p.t
 		dd = s.d - p.d
 		match pace_step_case(dt, dd, bound) {
@@ -285,7 +329,7 @@ Pace :: [].{
 			Gap => { prev: Ok(s), out }
 			Moving => {
 				grade = (s.a - p.a) / dd
-				speed = (dd / dt) * minetti_ratio(grade)
+				speed = (dd / dt) * cost_ratio(g, grade)
 				{ prev: Ok(s), out: List.append(out, { t: (s.t).round_to_i64_try().ok_or(0), v: speed }) }
 			}
 		}
@@ -301,12 +345,12 @@ Pace :: [].{
 	# the stored pace numbers read pace_speed_1s, which collapses a GPS stream's
 	# repeated distances before this runs.
 	graded_speed_1s : List(F64), List(F64), List(F64) -> List({ t : I64, v : F64 })
-	graded_speed_1s = |time, dist, alt| graded_speed_1s_within(time, dist, alt, Metrics.max_fill_gap)
+	graded_speed_1s = |time, dist, alt| graded_speed_1s_within(time, dist, alt, Metrics.max_fill_gap, Running)
 
 	# the same stream with the interval bound named by the caller (pace_fill_gap):
 	# an interval up to `bound` seconds is recorded motion, a longer one a pause
-	graded_speed_1s_within : List(F64), List(F64), List(F64), I64 -> List({ t : I64, v : F64 })
-	graded_speed_1s_within = |time, dist, alt, bound| {
+	graded_speed_1s_within : List(F64), List(F64), List(F64), I64, Gait -> List({ t : I64, v : F64 })
+	graded_speed_1s_within = |time, dist, alt, bound, g| {
 		to_samples = |vals| List.map2(time, vals, |t, v| { t: (t).round_to_i64_try().ok_or(0), v })
 		# LINEAR, not held: distance is cumulative, so holding it flat and differencing
 		# would emit one spike per recording interval instead of a steady speed.
@@ -315,7 +359,7 @@ Pace :: [].{
 		# REAL elapsed seconds, not list indices: across an unfilled pause the index is off
 		# by the whole pause, which would divide the distance covered by dt = 1.
 		time_1s = List.map(dist_1s, |p| (p.t).to_f64())
-		grade_adjusted_speed_pairs_within(time_1s, List.map(dist_1s, |p| p.v), List.map(alt_1s, |p| p.v), bound)
+		grade_adjusted_speed_pairs_within(time_1s, List.map(dist_1s, |p| p.v), List.map(alt_1s, |p| p.v), bound, g)
 	}
 
 	# ── how a pace stream is recorded ────────────────────────────────
@@ -410,7 +454,7 @@ Pace :: [].{
 	pace_speed_1s : List(F64), List(F64), List(F64), Recorded -> List({ t : I64, v : F64 })
 	pace_speed_1s = |time, dist, alt, rec| {
 		still = collapse_still(time, dist, alt, pace_still(rec))
-		graded_speed_1s_within(still.time, still.dist, still.alt, pace_fill_gap(rec, time))
+		graded_speed_1s_within(still.time, still.dist, still.alt, pace_fill_gap(rec, time), gait(rec))
 	}
 
 	# How a stretch without distance gained is read, from the sample that
@@ -592,7 +636,7 @@ Pace :: [].{
 		match rec {
 			Lengths => {
 				still = collapse_still(time, dist, alt, Within(swim_length_gap_s))
-				graded_speed_1s_within(still.time, still.dist, still.alt, swim_length_gap_s)
+				graded_speed_1s_within(still.time, still.dist, still.alt, swim_length_gap_s, Running)
 			}
 			Sampled(_) => pace_speed_1s(time, dist, alt, rec)
 		}
@@ -1058,4 +1102,36 @@ expect {
 	long = roll(400.0)
 	short = roll(200.0)
 	within(Pace.grade_adjusted_distance(d, long), neighbour_gad(d, long), 0.005) and within(Pace.grade_adjusted_distance(d, short), neighbour_gad(d, short), 0.025)
+}
+
+# Minetti's walking fit against the costs the paper measured (its Table 2,
+# J/kg/m, at the cheapest speed walked at each grade): within 0.4 at every
+# measured grade but level, where the fit reads 2.5 against 1.64
+expect {
+	measured = [(-0.45, 3.46), (-0.40, 3.23), (-0.35, 2.65), (-0.30, 2.18), (-0.20, 1.30), (-0.10, 0.81), (0.10, 4.68), (0.20, 8.07), (0.30, 11.29), (0.35, 12.72), (0.40, 14.75), (0.45, 17.33)]
+	List.all(measured, |m| (Pace.walk_ratio(m.0) * 2.5 - m.1).abs() < 0.4)
+		and (Pace.walk_ratio(0.0) - 1.0).abs() < 0.000001
+}
+
+# Walking costs more than running uphill and less down to -10%: at +20% a
+# walked metre costs 3.15 flat ones against running's 2.50, at +45% 7.04
+# against 5.40, at -10% 0.45 against 0.60; past +/-45% the factor holds,
+# and its floor of 0.4 holds near -15%
+expect (Pace.walk_ratio(0.2) - 3.151).abs() < 0.005 and (Pace.minetti_ratio(0.2) - 2.502).abs() < 0.005
+expect (Pace.walk_ratio(0.45) - 7.04).abs() < 0.01 and (Pace.walk_ratio(-0.1) - 0.451).abs() < 0.005
+expect Pace.walk_ratio(0.9) == Pace.walk_ratio(0.45) and Pace.walk_ratio(-0.15) == 0.4
+
+# A walk and a hike are graded by the walking curve, every other session on
+# foot or not by the running one
+expect Pace.gait(Sampled("Walk")) == Walking and Pace.gait(Sampled("Hike")) == Walking and Pace.gait(Sampled("Run")) == Running and Pace.gait(Sampled("TrailRun")) == Running and Pace.gait(Lengths) == Running
+expect Pace.cost_ratio(Walking, 0.2) == Pace.walk_ratio(0.2) and Pace.cost_ratio(Running, 0.2) == Pace.minetti_ratio(0.2)
+
+# A hike up a 20% grade at 0.7 m/s reads 0.7 x 3.15 m/s on its graded
+# series, where a run up it reads 0.7 x 2.50
+expect {
+	time = Iter.fold((0.I64..=600).iter(), [], |acc, t| List.append(acc, t.to_f64()))
+	dist = List.map(time, |t| t * 0.7)
+	alt = List.map(dist, |d| d * 0.2)
+	mid = |rec| (List.get(Pace.pace_speed_1s(time, dist, alt, rec), 300)).map_ok(|p| p.v) ?? 0.0
+	(mid(Sampled("Hike")) - 0.7 * Pace.walk_ratio(0.2)).abs() < 0.01 and (mid(Sampled("Run")) - 0.7 * Pace.minetti_ratio(0.2)).abs() < 0.01
 }

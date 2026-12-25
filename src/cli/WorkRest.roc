@@ -331,7 +331,7 @@ WorkRest :: [].{
 	# foot is walking at stop_speed or more (Bohannon and Andrews, above),
 	# a speed on the flat. Beside a climb a second is walking when its
 	# flat-equivalent speed, its speed graded by the climb's cost
-	# (Pace.minetti_ratio at Pace.climb_grade, the climb's grade over its
+	# (Pace.walk_ratio at Pace.climb_grade, the climb's grade over its
 	# flank rather than the second's own, which a step of a phone's
 	# elevation swings far either way), reaches stop_speed, so a steep slow
 	# climb is walked however slowly its distance moves. A second without
@@ -345,7 +345,7 @@ WorkRest :: [].{
 		ts = List.map(r.dist, |p| p.t)
 		grades = Pace.climb_grade(time, dist, alt)
 		pairs = List.map2(List.map2(List.drop_last(ts, 1), List.drop_first(ts, 1), |a, z| { a, z }), List.map2(List.drop_last(grades, 1), List.drop_first(grades, 1), |x, y| x.max(y)), |p, g| { a: p.a, z: p.z, g })
-		climbing = List.fold(pairs, Dict.empty(), |d, p| if (p.g <= 0.0 or p.z - p.a <= 0 or p.z - p.a > bound) d else Iter.fold((p.a + 1..=p.z).iter(), d, |dd, s| Dict.insert(dd, s, Pace.minetti_ratio(p.g))))
+		climbing = List.fold(pairs, Dict.empty(), |d, p| if (p.g <= 0.0 or p.z - p.a <= 0 or p.z - p.a > bound) d else Iter.fold((p.a + 1..=p.z).iter(), d, |dd, s| Dict.insert(dd, s, Pace.walk_ratio(p.g))))
 		cost = |t| Dict.get(climbing, t).ok_or(1.0)
 		List.map(speed_seconds(List.map2(collapsed.time, collapsed.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), v: d }), bound), |s| { t: s.t, working: s.v >= stop_speed or s.v * cost(s.t) >= stop_speed, walked: False })
 	}
@@ -1243,6 +1243,27 @@ expect {
 	climb.share_known and wr_near(climb.working_s, 3000, 15) and climb.resting_s <= 15
 		and wr_near(drifted.working_s, 3000, 20) and wr_near(drifted.resting_s, 180, 15)
 		and wr_near(halfway.working_s, 3000, 25) and wr_near(halfway.resting_s, 60, 25)
+}
+
+# A climb hiked in bursts is hiked throughout: ten minutes up a 30% grade
+# on a watch that records every second, 20 s at 0.4 m/s then 20 s at
+# 0.12 m/s, between flats at 1.3 m/s. Each slow second, graded by the
+# walking curve (Pace.walk_ratio), reads 0.54 m/s on the flat, over
+# stop_speed, where the running curve would read 0.42 and a rest.
+expect {
+	speed_at = |t| if (t < 600 or t >= 1200) 1.3 else if ((t - 600) % 40 < 20) 0.4 else 0.12
+	climbing = |t| t >= 600 and t < 1200
+	walked = List.fold(
+		Iter.fold((1.I64..=1800).iter(), [], |acc, t| List.append(acc, t)),
+		{ time: [0.0], dist: [0.0], alt: [{ t: 0, v: 0.0 }] },
+		|acc, t| {
+			d = (List.last(acc.dist) ?? 0.0) + speed_at(t - 1)
+			a = (List.last(acc.alt) ?? { t: 0, v: 0.0 }).v + (if (climbing(t - 1)) 0.3 * speed_at(t - 1) else 0.0)
+			{ time: List.append(acc.time, t.to_f64()), dist: List.append(acc.dist, d), alt: List.append(acc.alt, { t, v: a }) }
+		},
+	)
+	r = WorkRest.read({ ..wr_gps("Hike", Positions, { time: walked.time, dist: walked.dist }), alt: walked.alt })
+	r.share_known and wr_near(r.working_s, 1800, 15) and r.resting_s <= 15
 }
 
 # A walk's and a hike's work is called walking and hiking.

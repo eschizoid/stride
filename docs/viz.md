@@ -404,10 +404,10 @@ under the top), each mark carrying its unit (`0 h`, `10 h`, `20 h`, `30 h`) sinc
 numbers too, the month in progress fainter. Each panel names its quantity and the sport, as `fitness - cycling`. `F`
 steps through every sport the athlete has sessions in. The sports with a threshold come first, the most months of it
 first, and a sport that holds both a power and a pace threshold gets one page for each, with a segment per kind beside
-the title. Then come the work pages below, the most told sessions first, and then the sports with sessions and no
-threshold, the most sessions first, so an athlete with no threshold opens the view on how much of her sessions was work.
-The cards and the heading name the sport in plain words; a name too long for a card leaves the card's caption to the
-heading.
+the title. Then come the work pages below, the most told sessions first, then the running family's race times, and then
+the sports with sessions and no threshold, the most sessions first, so an athlete with no threshold opens the view on
+how much of her sessions was work. The cards and the heading name the sport in plain words; a name too long for a card
+leaves the card's caption to the heading.
 
 **How much of each session was work.** Every sport and place whose sessions `stride analyze` read as working and resting
 with their share told gets a page of its own (`src/viz/CareerWork.roc`): a sport type and where it was recorded,
@@ -428,6 +428,18 @@ the family has more than one work page (`walking`, `hiking`), a sport type other
 where two would read alike (`running`, `trail run`, `virtual run`), which the share panel's title names too; and its
 page without a threshold, which draws its fitness, reads `fitness`. The words are the engine's (core `WorkShare` and
 `Sports.place_name`), so the page, `stride activity` and doctor name a session's work alike.
+
+**Race times.** The running family gets a page of its own (`src/viz/CareerRaces.roc`) wherever a road run (sport type
+`Run`, outdoors, the population `stride pace-curve N Run` reads) holds a row of the `activity_race_bests` view (ADR
+0004). It lists, for each distance the athlete's units show (core `Races.shown`: the kilometre to a metric athlete and
+the mile to an imperial one, beside 5 km, 10 km, the half marathon and the marathon), the fastest time of the whole
+history, its pace in the athlete's unit, the day of the run it lies in and that run's distance. A distance without a
+time says why in the time column, in core `Races.untimed_words`: `not scored yet`, `no distance stream`,
+`run, not timed`, `4.88 km recorded, just short`, or `not run yet`. The table needs no month axis, so a history of one
+month shows it. On a narrow view the columns leave in this order: the run's distance, the date, then the pace, so a
+distance and its time always stay. A note under the table, when it fits whole, says each time is the fastest stretch of
+its run and that a hard best, a quarter of it above zone 3 or a marked race, predicts the distances near it in
+`stride pace-curve 90 Run`. Its segment reads `races`, between `work share` and `fitness`.
 
 ![The career view](img/career.png)
 
@@ -535,24 +547,34 @@ across, one zoom closer than a map styled for 512-pixel tiles, for more detail. 
 detail stops and a closer view draws zoom 14 larger; a view that would need more than 48 tiles is drawn a zoom coarser,
 its tiles larger too. It also asks for the one tile three zooms coarser over each, so a pan into new ground shows coarse
 detail at once. A tile not yet drawn shows its nearest drawn coarser tile, scaled up and cut to its square, so the view
-never shows an empty patch where a coarser tile is held; each tile that lands repaints the picture, and the view
-sharpens until every tile on screen is its own. At most four tiles are read at once. Decoding (`Pbf`, `Mvt`, `Bands`)
-and the tile maths and cache policy (`Tiles`) are pure modules with expects. A task waits for the cache and the network
-off the frame loop, but tasks run on the frame thread, so decoding a tile holds the frames while it runs, longest for
-the widest zooms. Every fetched tile is kept raw in the `map_tiles` table, keyed by zoom, column and row alone, with the
-planet build it came from, when it was fetched and when it was last used. OpenFreeMap rebuilds the planet about weekly,
-and its TileJSON (`https://tiles.openfreemap.org/planet`) names the current build's tile URL; the window reads it once a
-tile needs the network, never before. A 200 answer carries a tile and a 204 an empty one; a 200 with no body is a failed
-fetch, tried again, never cached. A cached tile is drawn as it is until it is ninety days old, and is then fetched again
-by the build of the day, the old copy drawn meanwhile and kept when the network does not answer. So panning back over
-ground already seen needs no network, and works offline; the window holds the last 64 tiles it was asked for decoded,
-and one dropped from those is read and decoded again from the cache. The table is held to 64 MB: after each store the
-most recently used tiles are kept while their bytes fit, and every older one is deleted. A read marks a tile used,
-writing that mark at most once an hour. A table without the last-use column gains it, its tiles kept. A tile that cannot
-be stored, or a trim that fails, is still drawn, and the map names the failure in the colour of a failed read until a
-later store succeeds. The window creates the table, is its only reader and writer, and fetches nothing but these tiles
-and that document, from the one origin it declares. While no tile of the view can be drawn, the map says the street map
-is on its way while its tiles are fetched, and that there is none here yet once nothing more is coming.
+never shows an empty patch where a coarser tile is held. The tiles that land repaint the picture once no tile on screen
+is still on its way, and every quarter second while some still are (`UpdateMap.sharpen_due`), so the view sharpens until
+every tile on screen is its own. At most four tiles are read at once. Decoding (`Pbf`, `Mvt`, `Bands`) and the tile
+maths and cache policy (`Tiles`) are pure modules with expects. A task reads a tile's bytes from the cache or the
+network off the frame loop and does not decode them, since tasks run on the frame thread. The frames decode the tiles
+that have come, one at a time, the coarse tiles over the view first and then the view's own nearest the pointer, or the
+map's middle (`UpdateMap.decode_order`), each frame taking a share of a few milliseconds of the wall clock
+(`decode_budget_ms` in `src/viz/main.roc`) in steps (`Mvt.step`: a layer opened, up to 256 of its fields read, or one
+feature read), so no frame waits for a whole tile however slowly the build decodes, and a step is the most a frame runs
+past its share. A waiting tile no view wants any more, as one of a place just left, is dropped, so it holds up none of
+the fetches the view on screen needs. Bytes whose layers cannot be found are not a copy and are not fetched. A tile from
+the network is stored only once it has decoded; one that does not decode is not stored, and the copy the cache holds, if
+any, is drawn in its place. A cached copy that does not decode is deleted, and the tile is fetched again. Painting the
+picture again is the one cost of a tile that still lands in a single frame. Every fetched tile that decodes is kept raw
+in the `map_tiles` table, keyed by zoom, column and row alone, with the planet build it came from, when it was fetched
+and when it was last used. OpenFreeMap rebuilds the planet about weekly, and its TileJSON
+(`https://tiles.openfreemap.org/planet`) names the current build's tile URL; the window reads it once a tile needs the
+network, never before. A 200 answer carries a tile and a 204 an empty one; a 200 with no body is a failed fetch, tried
+again, never cached. A cached tile is drawn as it is until it is ninety days old, and is then fetched again by the build
+of the day, the old copy drawn meanwhile and kept when the network does not answer. So panning back over ground already
+seen needs no network, and works offline; the window holds the last 64 tiles it was asked for decoded, and one dropped
+from those is read and decoded again from the cache. The table is held to 64 MB: after each store the most recently used
+tiles are kept while their bytes fit, and every older one is deleted. A read marks a tile used, writing that mark at
+most once an hour. A table without the last-use column gains it, its tiles kept. A tile that cannot be stored, or a trim
+that fails, is still drawn, and the map names the failure in the colour of a failed read until a later store succeeds.
+The window creates the table, is its only reader and writer, and fetches nothing but these tiles and that document, from
+the one origin it declares. While no tile of the view can be drawn, the map says the street map is on its way while its
+tiles are fetched, and that there is none here yet once nothing more is coming.
 
 The street map names its places and streets from the tiles' `place` and `transportation_name` layers, read from the same
 cached bytes, so names need no fetch of their own. Cities, towns, villages, suburbs and neighbourhoods are named at the
@@ -597,17 +619,31 @@ limits; the wheel turned the other way, or turned again after resting `Notch.set
 0.15.0-rc.1 reports no pinch, so on macOS the two-finger swipe is the gesture; Windows reports a touchpad's pinch as the
 wheel with Control held, which zooms the map too. `+` (the `=` key) and `-` zoom a click at the map's centre, and with
 Control held stay the text size. `0` returns to the opening view; the coach panel opening or closing, or its divider
-moving, returns to it too, since the views' share has changed under the map. The window keeps the map as an offscreen
-picture, repainted only when the camera, the window or the data changes; mid-drag the picture slides with the cursor and
-the release repaints it, and mid-swipe it is laid back scaled to the zoom, repainted each time the zoom is a click from
-it and once the wheel has rested, which is when the tiles of the zoom it rests at are asked for. The picture is held in
-the framebuffer's own pixels, so on a HiDPI display its lines and names are as sharp as the text drawn straight to the
-screen. The picture and heat's counting texture each hold the whole window, so they are painted and laid back at the
-whole window's size whatever share the views hold; `just viz-pane` (`tools/viz-pane.sh`) captures every view beside the
-open panel at the default split and the narrowest, and with it closed, and fails when the routes leave the middle of the
-map, anything a view draws crosses the divider, or the text is not the size it is with the panel closed. CI runs it on
-the beginner fake athlete in her `viz-shapes` job, under Xvfb. Each line keeps a dense point list for close zooms and a
-sparse one for wide zooms, since a full backfill holds millions of points and every repaint walks the list it draws.
+moving, returns to it too, since the views' share has changed under the map. A change of place, `0`, `+` and `-` glide
+to their view over 300 ms (`Map.glide_ms`), eased as the map of the places eases its moves (`PlaceMap.tween`). Between
+two views where the wider holds the other's middle and their scales are at most two clicks of the wheel apart
+(`Map.glide_how`, `Map.slide_zoom`), and for every `+` and `-` however fast they are pressed, the picture slides and
+scales with the camera as it does under a drag, painted again whenever the camera is a click from it, at most once on
+the way for one press, and once the camera lands. Between any others, as from one place to the next across a country or
+an ocean, or from a street to a whole region, a slide would cross ground no tile has reached yet or paint again and
+again on its way, so the picture fades into the map's ground over the first half and the new view's picture, painted
+once at the half, rises out of it over the second. A glide asks for the tiles of the view it goes to as it starts. A `+`
+or `-` during a slide takes it on from the camera on screen to a notch past where it was going, the picture painted
+again whenever the camera is a notch from it; any other press during a glide, a key, a click or the wheel, and `+` or
+`-` during a fade, lands it at once and then acts, and the picture is painted in that frame whenever it no longer covers
+the camera on screen (`UpdateMap.jump_paints`), the button held or not; a directive from the bus, a capture and a window
+run with `STRIDE_VIZ_STILL` land at once, so every capture reads a view at rest. The window keeps the map as an
+offscreen picture, repainted only when the camera, the window or the data changes; mid-drag the picture slides with the
+cursor and the release repaints it, and mid-swipe it is laid back scaled to the zoom, repainted each time the zoom is a
+click from it and once the wheel has rested, which is when the tiles of the zoom it rests at are asked for. The picture
+is held in the framebuffer's own pixels, so on a HiDPI display its lines and names are as sharp as the text drawn
+straight to the screen. The picture and heat's counting texture each hold the whole window, so they are painted and laid
+back at the whole window's size whatever share the views hold; `just viz-pane` (`tools/viz-pane.sh`) captures every view
+beside the open panel at the default split and the narrowest, and with it closed, and fails when the routes leave the
+middle of the map, anything a view draws crosses the divider, or the text is not the size it is with the panel closed.
+CI runs it on the beginner fake athlete in her `viz-shapes` job, under Xvfb. Each line keeps a dense point list for
+close zooms and a sparse one for wide zooms, since a full backfill holds millions of points and every repaint walks the
+list it draws.
 
 When the routes gather in more than one place, as a trip abroad makes them, the chip row right of the modes names every
 place in a choice row of its own (`MapPlaces`, `Map.place_row`). The places are `Geo.focus`'s clusters, the rule applied
@@ -618,7 +654,7 @@ the newest route's year. Until a tile names it, a place is named by the two spor
 (`Ride/Run`), never by its coordinates. Two places the street map gives one name each take a compass word from where
 their starts stand against the mean of theirs, `Portland west` and `Portland east`, before a name is cut to 18 bytes
 with three dots, so the row, the list, the focus row and `stride viz` agree. A click on a place, or `N`, which steps to
-the next and from the last back to the first, opens the map on that place, framed as the first place is, and closes a
+the next and from the last back to the first, glides the map to that place, framed as the first place is, and closes a
 card; `0` returns to the first. Heat and play follow the same camera. After the places stands the button that opens the
 world map of them and their list, Lucide's globe and the words `world map`, the same however many places the row leaves
 out. Where the row cannot hold every whole label beside the button, every place reads its name alone; where it cannot
@@ -684,15 +720,15 @@ to every place listed. Pointing at a dot highlights its row, and pointing at a g
 list's order. A click on a group zooms into it, and Escape or a click on the sea steps back out one view at a time
 before either closes the list. A click on a lone dot opens its place as Enter does on its row: the map carries the point
 to its centre while it zooms to about 80 km across, the card fades over the last 45% of the 340 ms move, and the map
-card then opens on the place as it always does. The other moves take 260 ms, and 300 ms into a group; each eases by
-smoothstep, its centre in a straight line and its scale geometric. The window reads no reduced-motion setting from the
-system, so the moves are kept that short, and `STRIDE_VIZ_STILL` lands each at once. The wheel over the map zooms it at
-the pointer as the map card's wheel does (`Notch.zoom`), between 450 km across and the whole world, and over the list it
-scrolls the rows. The pointer shows the pointing hand over a dot or a group, since roc-ray has no zoom cursor. Beside
-the list, the footer reads the list's keys with the click into a group and Escape's step out; above it, where the footer
-has less room and a footer too wide drops keys from its end, it opens with how a place is picked, a click on its dot or
-its row, then Escape's step back. The map card behind keeps its camera throughout, and while the list is shut the map of
-the places costs nothing per frame.
+card then glides to the place as any change of place does. The other moves take 260 ms, and 300 ms into a group; each
+eases by smoothstep, its centre in a straight line and its scale geometric. The window reads no reduced-motion setting
+from the system, so the moves are kept that short, and `STRIDE_VIZ_STILL` lands each at once. The wheel over the map
+zooms it at the pointer as the map card's wheel does (`Notch.zoom`), between 450 km across and the whole world, and over
+the list it scrolls the rows. The pointer shows the pointing hand over a dot or a group, since roc-ray has no zoom
+cursor. Beside the list, the footer reads the list's keys with the click into a group and Escape's step out; above it,
+where the footer has less room and a footer too wide drops keys from its end, it opens with how a place is picked, a
+click on its dot or its row, then Escape's step back. The map card behind keeps its camera throughout, and while the
+list is shut the map of the places costs nothing per frame.
 
 `/` is read as the character the athlete's keyboard layout typed, not as a key: roc-ray names a key by where it sits on
 a US keyboard (`KeySlash` is the key right of the full stop there, which types `-` on a German layout), while the text
@@ -780,6 +816,15 @@ opens.
 ## Controls
 
 Each key or gesture below is followed by its effect.
+
+The window reads the keys, the buttons and the pointer once a frame (`Frame.frame_rate`). It draws 60 frames a second
+(`Frame.full_fps`) while anything on screen moves or the athlete is using it and for a second after, 12
+(`Frame.rest_fps`) until ten seconds after the last input, and 5 (`Frame.idle_fps`) once it has rested longer, so a
+press after a pause to read the screen is seen within a twelfth of a second and one after a longer rest within a fifth;
+a window left alone costs what the idle rate costs. A press released before the frame that reads it still counts: on the
+map such a quick click is a click where it was pressed, placed by the press's own event, unless its release strayed past
+a few pixels, which makes it a flick; a press beside the open coach panel never reaches the map, and a window that has
+not seen the pointer, as a still one never does, takes no click.
 
 The wheel, or two fingers on a trackpad, is read one way everywhere in the window (`Notch`). A notch is the step a mouse
 wheel's click reports; a trackpad reports fractions of one, a tenth of a point of the scroll macOS asks for, so ten
@@ -2354,8 +2399,10 @@ curve's reads round paces, the faster higher. A window before with no best at an
 instead, naming what a best is read from (`the 90 days before: no rides with a power meter`,
 `no runs with a recorded pace`).
 
-The table reads the bests at 5 seconds, 1, 5 and 20 minutes and an hour on a power curve, and at every rung of a pace
-curve: `effort`, `now`, `before` and `change`. A power cell carries its unit (`320 W`); a pace cell leaves it to the
+The table reads every rung the chart draws but the 15-minute power best (`Curve.card_skips`): `effort`, `now`, `before`
+and `change`. Beside the coach panel, at 650 by 494 points, the card holds the other eight power rungs with its note's
+status line in view, and a ninth row would push that line out of it; the 15-minute best stays a point on the curve, and
+a row of `stride power-curve`'s table and JSON. A power cell carries its unit (`320 W`); a pace cell leaves it to the
 card's title, which names it once (`your bests /km`). The change is the percent a power best moved, whole (`-25 %`), or
 the seconds a pace moved (`-10 s`, faster), teal for a gain, coral for a loss and `same` in grey when it rounds to
 nothing; a best only one window holds shows `-`.
@@ -2471,7 +2518,11 @@ negative when the window got faster) speak pace, and a pace in the source line r
 
 The ladder itself - which columns, which family, that zero and NULL both mean unrecorded - is the
 `activity_power_ladder` view's, shared with the record book and the CLI's health report; the speed ladder is the
-`activity_pace_ladder` view's, shared with `stride pace-curve`, with its rung list in `pace_ladder_rungs`.
+`activity_pace_ladder` view's, shared with `stride pace-curve`, with its rung list in `pace_ladder_rungs`. A rung the
+rung list calls not `scored`, a column analyze has filled on no row yet, has no row in the record book, the curve or the
+table, so the view says nothing about a best the history may hold. The bests the critical power line is said to come
+from are those at the durations the engine's fit reads (core `Fit.fit_secs`: 5, 10 and 20 minutes), never the 15-minute
+best the curve draws.
 
 The **values** come from the stored per-activity bests (`activity_metrics.best_*_w`), maxed over the window.
 `CAST(ROUND(...))` matters — a bare `CAST` truncates and prints the whole row a watt low; rounded, every value matches

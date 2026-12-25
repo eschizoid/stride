@@ -26,6 +26,7 @@ import "fixtures/doctor-told.json" as doctor_told : Str
 import Board
 import Chrome
 import Career
+import CareerRaces
 import CareerWork
 import Curve
 import Db
@@ -193,6 +194,27 @@ Shapes :: [].{
 		}
 	}
 
+	# ── the race times ──────────────────────────────────────────────────────
+	# Each shape's fastest run over each race distance, as the engine stored
+	# them: the beginner's kilometre, mile and 5 km from her run/walks and no
+	# 10 km; the no power meter shape's short runs, a kilometre and a mile;
+	# the phone-only runner's every distance up to the half marathon; the
+	# long break's runs to 10 km; and the long history's every distance.
+	# Every other shape holds none.
+	career_races : Shape -> List(Db.RaceBest)
+	career_races = |s| {
+		ms = months_back(s.months)
+		day = |i, d| "${(List.get(ms, i)) ?? ""}-${d}"
+		best = |distance, secs, i, run_m| { distance, status: "timed", secs, day: day(i, "14"), run_m }
+		untimed = |distance, status, i, run_m| { distance, status, secs: 0.0, day: day(i, "14"), run_m }
+		if (s.name == "beginner") [best("1k", 391.0, 3, 5600.0), best("mile", 648.0, 3, 5600.0), best("5k", 2195.0, 5, 5300.0)]
+		else if (s.name == "no power meter") [best("1k", 302.0, 17, 4100.0), best("mile", 497.0, 17, 4100.0), untimed("5k", "short", 17, 4880.0)]
+		else if (s.name == "phone-only runner") [best("1k", 236.0, 11, 8200.0), best("mile", 387.0, 11, 8200.0), best("5k", 1268.0, 14, 10100.0), best("10k", 2611.0, 14, 10100.0), best("half", 5802.0, 17, 21300.0), untimed("marathon", "not_timed", 17, 42400.0)]
+		else if (s.name == "long break") [best("1k", 255.0, 20, 9000.0), best("mile", 418.0, 20, 9000.0), best("5k", 1365.0, 20, 9000.0), best("10k", 2840.0, 9, 10400.0)]
+		else if (s.name == "long history") [best("1k", 214.0, 30, 12100.0), best("mile", 351.0, 30, 12100.0), best("5k", 1172.0, 36, 5020.0), best("10k", 2431.0, 40, 10050.0), best("half", 5389.0, 44, 21200.0), best("marathon", 11342.0, 47, 42400.0)]
+		else []
+	}
+
 	# the reading stored for a shape's trace of one of its sports, as the
 	# gate's cases read one (GateTrace.work_cases), none for a sport the
 	# reader does not read or a shape with no reading
@@ -221,16 +243,18 @@ Shapes :: [].{
 		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, |v, i| row(sp.fam, v, i)) })
 		base = GateKit.athlete_model(athlete_of(s), sz)
 		works = career_works(s)
-		pages = GateCareer.career_pages_with(spines, base.career_sports, works)
+		races = career_races(s)
+		pages = GateCareer.career_pages_all(spines, base.career_sports, works, races)
 		{
 			..base,
 			view: 8,
 			works,
 			career: {
 				..base.career,
-				# a page without a trend, and a work page, stand on the shape's
-				# own months
-				spines: List.map(pages, |p| if (p.kind == Career.no_trend or CareerWork.is_work(p.kind)) { ..p, rows: List.map_with_index(ms, |_m, i| row(p.fam, 0, i)) } else p),
+				races,
+				# a page without a trend, a work page and the race times page stand
+				# on the shape's own months
+				spines: List.map(pages, |p| if (p.kind == Career.no_trend or CareerWork.is_work(p.kind) or CareerRaces.is_races(p.kind)) { ..p, rows: List.map_with_index(ms, |_m, i| row(p.fam, 0, i)) } else p),
 				fam_months: List.join(List.map(s.sports, |sp| List.map_with_index(ms, |m, i| if (List.contains(s.rest, i)) { fam: sp.sport, month: m, load: 0, sessions: 0, secs: 0 } else { fam: sp.sport, month: m, load: 300, sessions: 4, secs: 4 * 3600 + U64.to_i64_wrap((i * 1300) % 7200) }))),
 			},
 		}

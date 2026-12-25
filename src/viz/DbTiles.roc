@@ -116,6 +116,15 @@ DbTiles :: [].{
 		trim_tiles!(db, Tiles.cache_budget)
 	}
 
+	# a tile's copy forgotten, as when it does not decode, so the next read
+	# misses it and the network is asked
+	forget_tile! : Sqlite.Database, Tiles.Key => Try({}, Str)
+	forget_tile! = |db, k| {
+		ensure_tiles!(db)?
+		_ = db.execute!(tile_drop_sql, tile_bindings(k)).map_err(|e| cache_err("forget a street-map tile", e))?
+		Ok({})
+	}
+
 	trim_tiles! : Sqlite.Database, U64 => Try({}, Str)
 	trim_tiles! = |db, budget|
 		match db.query!(tile_sizes_sql, []) {

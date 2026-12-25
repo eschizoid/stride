@@ -67,13 +67,14 @@ Marks :: [].{
 	# ── the map's native paths ───────────────────────────────────────────
 	# Two things the map draws stay the frame's own, each behind one call
 	# here so a marked view names no frame method: a picture already
-	# painted into a render target, laid whole into a box, and a street
-	# map tile's lines, thousands to a tile, as the frame's line strips at
-	# the width and colour the street map's style gives each kind. A
-	# street line is the map's ground, not data, and wears no cap; every
-	# data line on the map is a tessellated line like any chart's.
-	picture! : Draw.Frame, Draw.RenderTexture, Rect => {}
-	picture! = |frame, rt, b| frame.texture!({ texture: rt.texture(), source: Region(rt.source()), placement: Into({ x: b.x, y: b.y, width: b.w, height: b.h }) })
+	# painted into a render target, laid whole into a box at an opacity
+	# from 0 to 255, and a street map tile's lines, thousands to a tile, as
+	# the frame's line strips at the width and colour the street map's
+	# style gives each kind. A street line is the map's ground, not data,
+	# and wears no cap; every data line on the map is a tessellated line
+	# like any chart's.
+	picture! : Draw.Frame, Draw.RenderTexture, Rect, U8 => {}
+	picture! = |frame, rt, b, a| frame.texture!({ texture: rt.texture(), source: Region(rt.source()), placement: Into({ x: b.x, y: b.y, width: b.w, height: b.h }), tint: Color.with_alpha(Color.white, a) })
 
 	street! : Draw.Frame, List(Pt), F32, Color.Rgba => {}
 	street! = |frame, pts, w, color| frame.line_strip!({ points: pts, stroke: Draw.stroke(color, w) })

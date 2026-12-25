@@ -41,23 +41,34 @@ Frame :: [].{
 	focus_beat_ticks : U64
 	focus_beat_ticks = ticks_per_second * 30
 
-	# The frame rate. Drawing every frame keeps the CPU and GPU busy even while
-	# nothing on screen changes, so the window draws at full rate only while
-	# something moves or the athlete is using it, and at the idle rate
-	# otherwise. The idle rate still runs update! several times a second, which
-	# is what lands a bus directive within about a second of its write. Input
-	# keeps the full rate for linger_ticks after it stops, so the next move of a
-	# hand that paused is answered at once. raylib ends each frame's wait with a
-	# short spin that costs CPU at any frame rate, so an idle rate lower than
-	# this one saves little more.
+	# The frame rate, which is also how often the window reads its input:
+	# the host reads the keys, the buttons and the pointer once a frame, so a
+	# press waits for the next frame to be seen. Drawing every frame keeps the
+	# CPU and GPU busy even while nothing on screen changes, so the window
+	# draws at the full rate only while something moves or the athlete is
+	# using it, and for linger_ticks after the input stops; at the rest rate
+	# until rest_ticks after it, so a press after a pause to read the screen
+	# is seen within a rest frame; and at the idle rate after that. The idle
+	# rate still runs update! several times a second, which is what lands a
+	# bus directive within about a second of its write. raylib ends each
+	# frame's wait with a spin that is a share of the wait, so the spin costs
+	# the same CPU at any frame rate, and each frame drawn costs its own work
+	# besides, so the frames drawn over rest_ticks are held to a budget (the
+	# expect below) and the idle rate is what a window left alone costs.
 	full_fps : I32
 	full_fps = 60
+
+	rest_fps : I32
+	rest_fps = 12
 
 	idle_fps : I32
 	idle_fps = 5
 
 	linger_ticks : U64
-	linger_ticks = 2 * ticks_per_second
+	linger_ticks = ticks_per_second
+
+	rest_ticks : U64
+	rest_ticks = 10 * ticks_per_second
 
 	# how long a view switch animates: the longest arrival a view draws (the
 	# career sweep), which also covers the crossfade and view_settled's wait
@@ -65,7 +76,10 @@ Frame :: [].{
 	view_anim_ticks = 120
 
 	frame_rate : { busy : Bool, tick : U64, last_active : U64 } -> I32
-	frame_rate = |p| if (p.busy or p.tick - p.last_active < linger_ticks) full_fps else idle_fps
+	frame_rate = |p| {
+		since = p.tick - U64.min(p.tick, p.last_active)
+		if (p.busy or since < linger_ticks) full_fps else if (since < rest_ticks) rest_fps else idle_fps
+	}
 }
 
 expect Frame.tick_at({ ..Time.first_cycle, simulation_nanos: 0 }) == 0
@@ -103,7 +117,18 @@ expect Frame.focus_beat_ticks == Frame.ticks_per_second * (
 
 expect U64.to_f32(Frame.view_anim_ticks) >= Career.dur
 
+# busy or just used, the full rate; resting, the rest rate; then idle
 expect Frame.frame_rate({ busy: Bool.True, tick: 1000, last_active: 0 }) == Frame.full_fps
-expect Frame.frame_rate({ busy: Bool.False, tick: 1000, last_active: 900 }) == Frame.full_fps
-expect Frame.frame_rate({ busy: Bool.False, tick: 1000, last_active: 880 }) == Frame.idle_fps
+expect Frame.frame_rate({ busy: Bool.False, tick: 1000, last_active: 950 }) == Frame.full_fps
+expect Frame.frame_rate({ busy: Bool.False, tick: 1000, last_active: 930 }) == Frame.rest_fps
+expect Frame.frame_rate({ busy: Bool.False, tick: 1000, last_active: 1000 - Frame.rest_ticks + 1 }) == Frame.rest_fps
+expect Frame.frame_rate({ busy: Bool.False, tick: 1000, last_active: 1000 - Frame.rest_ticks }) == Frame.idle_fps
+
+# a window draws at most 170 frames over the rest_ticks after its input
+# stops, and reads its input more often resting than idle
+expect {
+	secs = |t| U64.to_f32(t) / U64.to_f32(Frame.ticks_per_second)
+	fps = |r| I32.to_f32(r)
+	fps(Frame.full_fps) * secs(Frame.linger_ticks) + fps(Frame.rest_fps) * secs(Frame.rest_ticks - Frame.linger_ticks) <= 170.0 and Frame.rest_fps > Frame.idle_fps
+}
 expect Frame.idle_fps >= 2

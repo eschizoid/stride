@@ -31,10 +31,12 @@ The toolchain is Roc's new Zig compiler, taken from a nightly and pinned by exac
 earlier pin of alpha4, basic-cli 0.20 and roc-json 0.13 is retired (issue-claims: quoting), and §9 records the migration
 and why the original "blocked on roc-json" conclusion was wrong. CI type-checks with `roc check` and runs the pure tests
 with `roc test` on this compiler across linux, macOS and Windows, then builds the real binary and runs the e2e suite on
-macOS. The `roc build` perf gate is gone (roc#10469, fixed by roc#10531). Builds pin `--opt=dev` for build time, about
-14s against about 2min, rather than for correctness, because the optimized backend's miscompile (issue #32) was fixed by
-the 2026-08-17 compiler pin. Day-to-day notes on compiler syntax, the stdlib and the platform live in
-`docs/roc-new-compiler-notes.md`.
+macOS. The `roc build` perf gate is gone (roc#10469, fixed by roc#10531). Every build a person or a check waits for uses
+`--opt=dev`, which compiles the command in seconds; a release ships `--opt=speed`, which takes minutes for the command
+and about 25 for the window, rescores a history about ten times faster and decodes a map tile about nine times faster.
+The optimized backend's old miscompile (issue #32) was fixed by the 2026-08-17 compiler pin, and
+`.github/workflows/optimised.yml` proves the optimised build on every commit to main. Day-to-day notes on compiler
+syntax, the stdlib and the platform live in `docs/roc-new-compiler-notes.md`.
 
 ### Effects live in modules, organized by concern
 
@@ -230,9 +232,9 @@ and merged 2026-08-02. A separate backend bug then kept the optimized build unus
 heap-corruption SIGABRT in `--opt=speed` (issue #32). It was measured at 40 aborts per 1400 invocations on the old pin,
 concentrated in `season` at about 8% and `power-curve` at about 7% but not confined to them, since `activity` aborts at
 about 0.8% and was found only by replicating, after a single 200-run sample had read as zero. Both bugs are resolved,
-because the 2026-08-17 compiler pin gives 0 aborts per 1400 invocations with output byte-identical to `--opt=dev`.
-Builds still pin `--opt=dev`, now purely for build time. `roc build` on the old alpha4 toolchain is gone with the
-migration.
+because the 2026-08-17 compiler pin gives 0 aborts per 1400 invocations with output byte-identical to `--opt=dev`. A
+release is built with `--opt=speed`, and every other build with `--opt=dev` for build time. `roc build` on the old
+alpha4 toolchain is gone with the migration.
 
 Windows has shipped since v0.3.0, as `stride-cli-windows-x86_64` through v0.23.0 and as `stride-cli-windows-x86_64.exe`
 after it, because the new compiler and basic-cli's x64win host target it, and `OsStr.display` decodes the `WindowsU16s`
