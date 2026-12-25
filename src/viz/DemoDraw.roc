@@ -40,9 +40,7 @@ DemoDraw :: [].{
 	# A piece of equipment and where it goes.
 	Placed : { kit : DemoData.Kit, how : [Still(DemoData.V3, DemoData.Q), OnBar, InHand(U64)] }
 
-	# `flipped` and `edged`: the body's triangles DemoPose.orient turned round,
-	# and those it draws from behind as well
-	Loaded : { rig : DemoData.Rig, clip : DemoData.Clip, kits : List(Placed), skin : Draw.Texture, plain : Draw.Texture, facts : Facts, flipped : U64, edged : U64 }
+	Loaded : { rig : DemoData.Rig, clip : DemoData.Clip, kits : List(Placed), skin : Draw.Texture, plain : Draw.Texture, facts : Facts }
 
 	# The facts a clip needs from its catalogue entry.
 	facts_of : DemoCatalog.Entry -> Facts
@@ -115,9 +113,7 @@ DemoDraw :: [].{
 		whole = DemoData.read_rig(rig_head, rig_bytes, "${rig_name}.bin")?
 		clip0 = DemoData.read_clip(clip_bytes, { joints: List.len(whole.joints), tris: List.len(whole.tris) }, clip_file)?
 		light = lighter(whole, clip0, cell)
-		good = List.first(light.clip.forms).ok_or({ id: "", keys: 0, poses: [], bar: [], depth: [], rate: 1 })
-		oriented = DemoPose.orient(light.rig, DemoPose.skin(light.rig, (DemoPose.pose(light.rig, good, 0)).mats))
-		rig = oriented.rig
+		rig = light.rig
 		clip = light.clip
 		kit! = |name| {
 			head = read_text!(root, "equipment/${name}.json")?
@@ -147,7 +143,7 @@ DemoDraw :: [].{
 		}
 		Assets.set_texture_filter!(skin, Bilinear)
 		plain = Assets.generate_color_texture!({ width: 1, height: 1, color: Color.rgb(255, 255, 255) }) ? |_| Corrupt("no texture could be made")
-		Ok({ rig, clip, kits: List.concat(moving?, $fixed), skin, plain, facts, flipped: oriented.flipped, edged: oriented.edged })
+		Ok({ rig, clip, kits: List.concat(moving?, $fixed), skin, plain, facts })
 	}
 
 	# --- the running demo -----------------------------------------------------------
