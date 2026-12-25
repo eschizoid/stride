@@ -143,6 +143,27 @@ PlaceMap :: [].{
 		{ cx: w.x - (sx - r.x - r.w / 2.0) * mpp, cy: w.y + (sy - r.y - r.h / 2.0) * mpp, mpp }
 	}
 
+	# The camera a drag of (dx, dy) screen pixels carries with the cursor,
+	# held so it never carries the box around the spots out of the
+	# rectangle: the box's nearest edge stays `pad` inside. The wheel zooms
+	# at the pointer with no such hold, so a camera already past it is
+	# carried back by the hand alone, never moved to the box in one step.
+	pan : Cam, List(Spot), Rect, F32, F32 -> Cam
+	pan = |c, spots, r, dx, dy| {
+		to = { ..c, cx: c.cx - dx * c.mpp, cy: c.cy + dy * c.mpp }
+		if List.is_empty(spots) {
+			to
+		} else {
+			half_w = F32.max(0.0, r.w / 2.0 - pad) * c.mpp
+			half_h = F32.max(0.0, r.h / 2.0 - pad) * c.mpp
+			x0 = F32.min(c.cx, List.fold(spots, 1.0e30, |a, s| F32.min(a, s.at.x)) - half_w)
+			x1 = F32.max(c.cx, List.fold(spots, -1.0e30, |a, s| F32.max(a, s.at.x)) + half_w)
+			y0 = F32.min(c.cy, List.fold(spots, 1.0e30, |a, s| F32.min(a, s.at.y)) - half_h)
+			y1 = F32.max(c.cy, List.fold(spots, -1.0e30, |a, s| F32.max(a, s.at.y)) + half_h)
+			{ ..to, cx: F32.max(x0, F32.min(x1, to.cx)), cy: F32.max(y0, F32.min(y1, to.cy)) }
+		}
+	}
+
 	# ── groups ─────────────────────────────────────────────────────────────
 	# Dots that would overlap at a camera are one group: two whose centres
 	# stand closer than their radii and `apart` become one, its sessions
@@ -739,4 +760,17 @@ expect {
 	moved = List.map(xs, |x| (PlaceMap.across(s, { x, y: 0.0 })).x)
 	near(((List.first(moved)) ?? 0.0) / deg, 237.0) and (List.get(moved, 1)) ?? 0.0 == 139.7 * deg
 		and PlaceMap.seam([-10.0 * deg, 2.0 * deg, 30.0 * deg]) == Err(Unwrapped) and PlaceMap.seam([]) == Err(Unwrapped)
+}
+
+# A drag stops with the box around the spots `pad` inside the map, and a
+# camera the wheel took past that point moves by the drag and no further:
+# back towards the spots as far as the hand goes, and never further away.
+expect {
+	spots = [spot(0, 0.0, 0.0, 1), spot(1, 100.0, 0.0, 1)]
+	home = { cx: 50.0, cy: 0.0, mpp: 1.0 }
+	away = { ..home, cx: 5000.0, cy: 9000.0 }
+	edge = PlaceMap.pan(home, spots, box, -90000.0, 0.0)
+	back = PlaceMap.pan(away, spots, box, 10.0, -20.0)
+	out = PlaceMap.pan(away, spots, box, -10.0, 20.0)
+	near(edge.cx, 100.0 + box.w / 2.0 - PlaceMap.pad) and near(back.cx, 4990.0) and near(back.cy, 8980.0) and near(out.cx, 5000.0) and near(out.cy, 9000.0)
 }
