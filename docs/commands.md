@@ -376,26 +376,23 @@ days before it hold fewer than 5 measured sessions of its sport to fill its load
 the session itself; and whether unrated lifts are scaled by your ratings or scored on heart rate alone), SYNC,
 THRESHOLDS (one row per sport, then one per sport trained in the 60 days that no threshold scores, such as walking or a
 class, valued `none to set` with how its sessions were scored, and for a threshold that is not set, why not, from the
-same counts the derivation reads, and the effort or the `stride mark` that sets one; an FTP below the best 60 minutes of
-power its population held in those 60 days is low, since FTP is the most an athlete holds for about an hour, and an item
-says so with `reason_code` `ftp_below_hour`, the hour, its day and how far above, unless heart rate judged none of the
-bests the FTP was derived from, while a best hour below the FTP says nothing, since most athletes never ride an hour
-all-out; swimming's row is critical swim speed, counted from its hard 400 m and 200 m efforts and read from one swim's
-own pair when one passes, else from the fastest of each, a 400 m too slow beside its 200 m for two all-out swims refused
-(`not_all_out`); a family whose pace splits by setting has a pace row per pace population, the same populations analyze
-scores each session against: its default setting's always (road runs alone for `running`, pool swims for `swimming`),
-and each other the window holds (`treadmill running`, treadmill and virtual runs together; `trail running`;
-`open water swimming`), each with its `setting`, since a belt's or open water's pace never sets or reads the other
-setting's threshold, and a row whose own sessions are all at the other setting says so with `reason_code`
-`other_setting`, counting them as `other_setting_sessions`; a sport whose sessions of 20 minutes or more are recorded
-with samples a median of more than 30 s apart, too sparse for a best, says so with `reason_code` `too_sparse`, swimming
-among them when its open-water swims are too sparse to time an effort over, while a pool swim, whose stream steps by a
-length, is never counted; a running window no heart rate judged, whose fastest 20 minutes stand less than 1.2 times
-above a quarter of its runs that are not run/walks (`quartile_best`, read against `contrast_best`) as easy runs alone
-do, says so with `no_hard_pace`, and its runs left with neither a threshold nor heart rate, a rating or relative effort,
-and with fewer than 5 measured runs in the 90 days before each to fill from, are counted as `runs_without_threshold`
-(`activity`'s `unscored_reason_code: too_few_measured`), which `stride rate <id> <1-10>` scores on session-RPE; each
-row's `best_span_s` is the moving seconds its highest best covers, more than 1200 for a pace best read between a sparse
+same counts the derivation reads, and the effort or the `stride mark` that sets one; swimming's row is critical swim
+speed, counted from its hard 400 m and 200 m efforts and read from one swim's own pair when one passes, else from the
+fastest of each, a 400 m too slow beside its 200 m for two all-out swims refused (`not_all_out`); a family whose pace
+splits by setting has a pace row per pace population, the same populations analyze scores each session against: its
+default setting's always (road runs alone for `running`, pool swims for `swimming`), and each other the window holds
+(`treadmill running`, treadmill and virtual runs together; `trail running`; `open water swimming`), each with its
+`setting`, since a belt's or open water's pace never sets or reads the other setting's threshold, and a row whose own
+sessions are all at the other setting says so with `reason_code` `other_setting`, counting them as
+`other_setting_sessions`; a sport whose sessions of 20 minutes or more are recorded with samples a median of more than
+30 s apart, too sparse for a best, says so with `reason_code` `too_sparse`, swimming among them when its open-water
+swims are too sparse to time an effort over, while a pool swim, whose stream steps by a length, is never counted; a
+running window no heart rate judged, whose fastest 20 minutes stand less than 1.2 times above a quarter of its runs that
+are not run/walks (`quartile_best`, read against `contrast_best`) as easy runs alone do, says so with `no_hard_pace`,
+and its runs left with neither a threshold nor heart rate, a rating or relative effort, and with fewer than 5 measured
+runs in the 90 days before each to fill from, are counted as `runs_without_threshold` (`activity`'s
+`unscored_reason_code: too_few_measured`), which `stride rate <id> <1-10>` scores on session-RPE; each row's
+`best_span_s` is the moving seconds its highest best covers, more than 1200 for a pace best read between a sparse
 recording's samples), ZONES (the highest heart rate you have recorded against the maximum your zones imply, and where
 the zones came from: a test, a setting, one heart rate at setup, or Tanaka's age formula, 208 - 0.7 x age, from config
 `age`) and EASY WORK (for an athlete who began the 90 days with no threshold, the share of each session spent working,

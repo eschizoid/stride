@@ -1485,11 +1485,11 @@ Health :: [].{
 	# THRESHOLDS: one item per threshold row, then one per sport trained in
 	# the window that no threshold scores (`others`, each with how its
 	# sessions were scored), so a sport left out reads as scored without one
-	# rather than missing, then what the checks on a threshold found
-	# (`checks`: Told.checks and hour_items), each of which marks the area
-	# for attention when it says the threshold reads wrong.
-	thresholds_area : [Metric, Imperial], List(Row), List({ name : Str, how : Str }), List(CheckItem) -> Area
-	thresholds_area = |units, rows, others_in, checks| {
+	# rather than missing, then what the told-effort checks found (`told`,
+	# Told.checks), each of which marks the area for attention when it says
+	# the told threshold reads wrong.
+	thresholds_area : [Metric, Imperial], List(Row), List({ name : Str, how : Str }), List({ label : Str, value : Str, evidence : Str, next : Str, reason_code : Str, attention : Bool }) -> Area
+	thresholds_area = |units, rows, others_in, told| {
 		absent = List.keep_if(rows, |r| !r.known)
 		n = List.len(rows).to_i64_wrap()
 		k = n - List.len(absent).to_i64_wrap()
@@ -1505,13 +1505,11 @@ Health :: [].{
 				},
 			),
 			List.map(others, |o| item(o.name, no_threshold_value, o.how, "")),
-			List.map(checks, |t| { label: t.label, value: t.value, evidence: t.evidence, next: t.next, reason_code: t.reason_code }),
+			List.map(told, |t| { label: t.label, value: t.value, evidence: t.evidence, next: t.next, reason_code: t.reason_code }),
 		])
 		names = Str.join_with(dedup(List.map(absent, |r| r.name)), ", ")
 		other_names = Str.join_with(List.map(others, |o| o.name), ", ")
-		flagged = List.keep_if(checks, |t| t.attention)
-		hour_flagged = List.any(flagged, |t| t.reason_code == hour_code)
-		told_flagged = List.any(flagged, |t| t.reason_code != hour_code)
+		flagged = List.keep_if(told, |t| t.attention)
 		unjudged = Str.join_with(dedup(List.map(List.keep_if(rows, |r| r.source == Scoring.unjudged_source), |r| r.name)), ", ")
 		base =
 			if (n == 0 and List.is_empty(others)) "no sport in the last ${window_days.to_str()} days is scored by one"
@@ -1519,70 +1517,9 @@ Health :: [].{
 			else if (List.is_empty(absent)) "${k.to_str()} of ${n.to_str()} set"
 			else "${k.to_str()} of ${n.to_str()} set; none yet for ${names}"
 		judged = if (Str.is_empty(unjudged)) base else "${base}; unjudged by heart rate: ${unjudged}"
-		told_said = if (told_flagged) "${judged}; a told effort reads wrong" else judged
-		summary = if (hour_flagged) "${told_said}; an hour was held above an FTP" else told_said
+		summary = if (List.is_empty(flagged)) judged else "${judged}; a told effort reads wrong"
 		{ area: "THRESHOLDS", state: if (List.is_empty(absent) and List.is_empty(flagged)) "sound" else "check", summary, items }
 	}
-
-	# what a check on a threshold found: an item that marks THRESHOLDS for
-	# attention when `attention` is set
-	CheckItem : { label : Str, value : Str, evidence : Str, next : Str, reason_code : Str, attention : Bool }
-
-	# ── an hour held above the FTP ──────────────────────────────────────
-	# FTP is the highest power an athlete holds in a quasi-steady state for
-	# about an hour; the 20-minute test times 0.95 is a protocol for
-	# estimating it, not its definition, and the time an athlete holds the
-	# FTP before exhaustion runs from about 30 to 70 minutes (Coggan, quoted
-	# in Cycling Weekly, 16 July 2020). A best 60 minutes held above the FTP
-	# in force is therefore evidence that the FTP is low: an hour lies at
-	# the long end of that span, and a power held over it is one the athlete
-	# sustains. A shorter long effort is not such evidence: an athlete who
-	# holds the FTP for 70 minutes holds more than it for 45, by the
-	# capacity above critical power spread over the effort. The reverse
-	# proves nothing by itself, since most athletes never ride an hour
-	# all-out, so a best hour below the FTP never reads as an FTP set too
-	# high.
-	#
-	# The check reads each power threshold that stride scores by today,
-	# beside the best 60 minutes its population held in the threshold's own
-	# window (`hours`), and is silent unless that best is above the FTP in
-	# whole watts. An FTP derived from unjudged bests (no heart rate judged
-	# any of them, Scoring.unjudged_source) is not checked: THRESHOLDS
-	# already says it may stand on easy sessions, and an athlete who rides
-	# only steadily holds for an hour more than 0.95 of her best 20 minutes,
-	# so the check would only restate that.
-	hour_items : List(Row), List({ sport : Str, watts : F64, day : Str }) -> List(CheckItem)
-	hour_items = |rows, hours| {
-		whole = |x| x.round_to_i64_try().ok_or(0)
-		List.join(
-			List.map(
-				List.keep_if(rows, |r| r.signal == "power" and r.known and r.value > 0.0 and r.source != Scoring.unjudged_source),
-				|r|
-					match List.first(List.keep_if(hours, |h| h.sport == r.sport)) {
-						Ok(h) if whole(h.watts) > whole(r.value) => {
-							pct = (h.watts / r.value - 1.0) * 100.0
-							word = if (r.sport == "Ride") "ride" else if (r.sport == "Rowing") "row" else ""
-							tell = if (Str.is_empty(word)) "" else ", or telling stride the hour (`stride tell ${word} 60m/${whole(h.watts).to_str()}W`),"
-							[
-								{
-									label: "${r.name}: an hour above the FTP",
-									value: "${whole(h.watts).to_str()} W for 60 minutes",
-									evidence: "your best 60 minutes of the last ${window_days.to_str()} days, on ${h.day}, held ${whole(h.watts).to_str()} W, ${Fmt.tenths(Fmt.tenths_of(pct))}% above the FTP of ${whole(r.value).to_str()} W, which is the most an athlete holds for about an hour; the FTP is low, so it scores those sessions harder than they were and sets the power zones low",
-									next: "a test (`stride mark <id> ftp20`)${tell} sets a truer one",
-									reason_code: hour_code,
-									attention: Bool.True,
-								},
-							]
-						}
-						_ => []
-					},
-			),
-		)
-	}
-
-	# the reason code hour_items gives its item
-	hour_code : Str
-	hour_code = "ftp_below_hour"
 
 	dedup : List(Str) -> List(Str)
 	dedup = |xs| List.fold(xs, [], |acc, x| if (List.contains(acc, x)) acc else List.append(acc, x))
@@ -2528,29 +2465,4 @@ expect {
 		and a.state == "sound"
 		and List.map(a.items, |i| "${i.label}|${i.value}") == ["walking|none to set", "hiking|none to set"]
 		and Health.verdict_sentence([Health.data_area(counts0), a], Health.efficiency([], 0)) == Health.verdict_sentence([Health.data_area(counts0)], Health.efficiency([], 0))
-}
-
-# an hour held above an FTP says the FTP is low, in THRESHOLDS; an hour at
-# or below it, an FTP from unjudged bests, a pace threshold and an absent
-# FTP say nothing
-expect {
-	t0 = { value: 0.0, kind: "", date: "" }
-	no = { kind: "", date: "" }
-	ride = Health.row(Metric, { sport: "Ride", setting: "", signal: "power", value: 240.0, test: t0, expired: no }, { ..w0, hard: 1, best: 252.6 })
-	unjudged = { ..ride, source: Scoring.unjudged_source }
-	none = Health.row(Metric, { sport: "Ride", setting: "", signal: "power", value: 0.0, test: t0, expired: no }, w0)
-	run = Health.row(Metric, { sport: "Run", setting: "", signal: "pace", value: 3.5, test: t0, expired: no }, w0)
-	hour = |w| [{ sport: "Ride", watts: w, day: "2026-12-01" }]
-	low = Health.hour_items([ride], hour(246.4))
-	area = Health.thresholds_area(Metric, [ride], [], low)
-	List.map(low, |i| i.reason_code) == ["ftp_below_hour"]
-		and List.map(low, |i| i.value) == ["246 W for 60 minutes"]
-		and List.all(low, |i| Str.contains(i.evidence, "on 2026-12-01, held 246 W, 2.7% above the FTP of 240 W") and Str.contains(i.next, "`stride tell ride 60m/246W`"))
-		and area.state == "check" and area.summary == "1 of 1 set; an hour was held above an FTP"
-		and List.is_empty(Health.hour_items([ride], hour(240.4)))
-		and List.is_empty(Health.hour_items([ride], hour(180.0)))
-		and List.is_empty(Health.hour_items([ride], []))
-		and List.is_empty(Health.hour_items([unjudged, none, run], hour(300.0)))
-		and List.is_empty(Health.hour_items([ride], [{ sport: "Rowing", watts: 300.0, day: "2026-12-01" }]))
-		and (Health.thresholds_area(Metric, [ride], [], [])).state == "sound"
 }
