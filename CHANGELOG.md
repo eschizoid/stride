@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.35.0](https://github.com/eschizoid/stride/compare/v0.34.0...v0.35.0) (2026-12-25)
+
+
+### Features
+
+* a session stride cannot score is asked about on the day it happened ([#1192](https://github.com/eschizoid/stride/issues/1192)) ([7f267bd](https://github.com/eschizoid/stride/commit/7f267bdd7684bd33fb049e13867e7f6485cd27d9)), refs [#1120](https://github.com/eschizoid/stride/issues/1120)
+* **viz:** a session shows how much of it was work, and the career view how that share grows ([#1186](https://github.com/eschizoid/stride/issues/1186)) ([1105c9b](https://github.com/eschizoid/stride/commit/1105c9b61303574ecf8eec1aec25e913328c252b)), refs [#1141](https://github.com/eschizoid/stride/issues/1141)
+* **viz:** the map of places stands above the list where the window is narrow ([#1182](https://github.com/eschizoid/stride/issues/1182)) ([3485e3d](https://github.com/eschizoid/stride/commit/3485e3d9a55b07a3352c1793664821536544bedc)), refs [#1179](https://github.com/eschizoid/stride/issues/1179)
+* **viz:** the map's button to every place reads "world map", with a globe ([#1193](https://github.com/eschizoid/stride/issues/1193)) ([6c53f45](https://github.com/eschizoid/stride/commit/6c53f45a8872a40d2580e96b66b70bf894e71119))
+
+
+### Bug Fixes
+
+* a run recorded every ten to twenty seconds gets its work block where it was run ([#1190](https://github.com/eschizoid/stride/issues/1190)) ([38fc165](https://github.com/eschizoid/stride/commit/38fc165207bb9b071c53fe7af4650ece770d7860)), refs [#1189](https://github.com/eschizoid/stride/issues/1189)
+* a run's hills are read over a distance, so altitude noise is not climbing ([#1185](https://github.com/eschizoid/stride/issues/1185)) ([0423a58](https://github.com/eschizoid/stride/commit/0423a584ac86a4753017f30fc9f584ac53091f87)), refs [#1181](https://github.com/eschizoid/stride/issues/1181)
+* **viz:** a run recorded every ten to twenty seconds draws as one line ([#1188](https://github.com/eschizoid/stride/issues/1188)) ([e379ba8](https://github.com/eschizoid/stride/commit/e379ba87edfe22b2c16fb57604e9f98e0facb739)), refs [#1187](https://github.com/eschizoid/stride/issues/1187)
+* **viz:** an emoji in a session's name no longer reads as a question mark ([#1191](https://github.com/eschizoid/stride/issues/1191)) ([0f44c90](https://github.com/eschizoid/stride/commit/0f44c90dc26c498f2469b85539edbb8de6448daa)), refs [#1171](https://github.com/eschizoid/stride/issues/1171)
+* **viz:** the map glides between views, decodes its tiles without holding a frame, and catches a quick click ([#1201](https://github.com/eschizoid/stride/issues/1201)) ([47c7dd8](https://github.com/eschizoid/stride/commit/47c7dd8f5f9123c9744eb29aa57c9cae02b18a72)), refs [#1198](https://github.com/eschizoid/stride/issues/1198)
+* **viz:** two places are enough to open the list of places and its map ([#1180](https://github.com/eschizoid/stride/issues/1180)) ([31dcf95](https://github.com/eschizoid/stride/commit/31dcf95c2d8e90da678cb3e989567ee0e1b81de3))
+
+
+### Performance Improvements
+
+* the released app and command are built optimised ([#1200](https://github.com/eschizoid/stride/issues/1200)) ([b9f2ec5](https://github.com/eschizoid/stride/commit/b9f2ec59985b9209e19a5c3f2dda454a39fe08ed)), refs [#1198](https://github.com/eschizoid/stride/issues/1198)
+
 ## [0.34.0](https://github.com/eschizoid/stride/compare/v0.33.0...v0.34.0) (2026-12-24)
 
 
