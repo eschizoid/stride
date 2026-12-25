@@ -10,6 +10,7 @@ import GateChrome
 import GateCoach
 import GateCurve
 import GateDays
+import GateDemo
 import GateEmpty
 import GateKit
 import GateLifts
@@ -56,6 +57,13 @@ import "DbState.roc" as db_state_src : Str
 import "DbTiles.roc" as db_tiles_src : Str
 import "DbTrace.roc" as db_trace_src : Str
 import "DbWeeks.roc" as db_weeks_src : Str
+import "DemoCatalog.roc" as demo_catalog_src : Str
+import "DemoData.roc" as demo_data_src : Str
+import "DemoDraw.roc" as demo_draw_src : Str
+import "DemoLod.roc" as demo_lod_src : Str
+import "DemoNames.roc" as demo_names_src : Str
+import "DemoPose.roc" as demo_pose_src : Str
+import "DemoView.roc" as demo_view_src : Str
 import "DisplayScale.roc" as display_scale_src : Str
 import "../map/Bands.roc" as bands_src : Str
 import "../map/Geo.roc" as geo_src : Str
@@ -181,6 +189,13 @@ Gate :: [].{
 		{ name: "DbTiles", src: db_tiles_src },
 		{ name: "DbTrace", src: db_trace_src },
 		{ name: "DbWeeks", src: db_weeks_src },
+		{ name: "DemoCatalog", src: demo_catalog_src },
+		{ name: "DemoData", src: demo_data_src },
+		{ name: "DemoDraw", src: demo_draw_src },
+		{ name: "DemoLod", src: demo_lod_src },
+		{ name: "DemoNames", src: demo_names_src },
+		{ name: "DemoPose", src: demo_pose_src },
+		{ name: "DemoView", src: demo_view_src },
 		{ name: "DisplayScale", src: display_scale_src },
 		{ name: "Bands", src: bands_src },
 		{ name: "Geo", src: geo_src },
@@ -315,7 +330,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 96
+expect List.len(Gate.sources) == 103
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the
