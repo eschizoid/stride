@@ -337,7 +337,7 @@ expect match DemoCatalog.read("[{\"id\":\"a\",\"name\":\"A\",\"muscles\":[{\"nam
 # a body whose triangles are wound as their neighbours are keeps every one
 expect {
 	o = DemoPose.orient(GateDemo.the_rig, GateDemo.rest_points)
-	o.flipped == 0 and o.rig.indices == GateDemo.the_rig.indices
+	o.flipped == 0 and List.take_first(o.rig.indices, 12) == GateDemo.the_rig.indices
 }
 
 expect GateDemo.the_clip.bounds == Within({ lo: { x: -1, y: 0, z: -1 }, hi: { x: 1, y: 3.5, z: 1 } })
@@ -350,3 +350,13 @@ expect {
 	e = DemoView.eye(g, { yaw: 1.5707963, pitch: 0, zoom: 1 }, { x: 0, y: 0, w: 400, h: 400 }, { w: 400, h: 400 }, Within({ lo: { x: 0, y: 0, z: 0 }, hi: { x: 2, y: 2, z: 2 } }))
 	GateDemo.near3(e.target, { x: 0, y: 1, z: 1 })
 }
+
+# a triangle with a side no other triangle shares is drawn from behind too:
+# the nine-point body is open everywhere, so each of its four triangles is,
+# and a sorted list is searched by halving
+expect {
+	o = DemoPose.orient(GateDemo.the_rig, GateDemo.rest_points)
+	o.edged == 4 and List.drop_first(o.rig.indices, 12) == [0, 1, 2, 1, 3, 2, 4, 6, 5, 6, 8, 7]
+}
+expect DemoPose.has_sorted([1, 3, 5, 9], 5) and !(DemoPose.has_sorted([1, 3, 5, 9], 4)) and !(DemoPose.has_sorted([], 4))
+expect DemoPose.lone_sides([{ a: 0, b: 1, c: 2 }, { a: 2, b: 1, c: 3 }]) == [DemoPose.side_key(0, 1), DemoPose.side_key(0, 2), DemoPose.side_key(1, 3), DemoPose.side_key(2, 3)]

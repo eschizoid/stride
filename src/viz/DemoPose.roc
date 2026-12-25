@@ -306,7 +306,10 @@ DemoPose :: [].{
 	# from all of that corner's triangles at `pts`, turns its corners round.
 	# The window draws only the side of a triangle its winding faces, so one
 	# wound against its neighbours shows as a hole. `flipped` counts them.
-	orient : DemoData.Rig, List(V3) -> { rig : DemoData.Rig, flipped : U64 }
+	# A triangle on the edge of a gap in the skin, one with a side no other
+	# triangle shares, is drawn from behind as well, so the gap shows the
+	# skin's inside rather than the stage; `edged` counts those.
+	orient : DemoData.Rig, List(V3) -> { rig : DemoData.Rig, flipped : U64, edged : U64 }
 	orient = |rig, pts| {
 		face_n = faces(rig, pts)
 		adj_at = rig.adj_at
@@ -329,7 +332,40 @@ DemoPose :: [].{
 			},
 		)
 		tris = List.map2(rig.tris, flips, |t, flip| if (flip) { a: t.a, b: t.c, c: t.b } else t)
-		{ rig: { ..rig, tris, indices }, flipped: List.len(List.keep_if(flips, |x| x)) }
+		lone = lone_sides(tris)
+		edged = List.keep_if(List.map_with_index(tris, |t, i| if (has_sorted(lone, side_key(t.a, t.b)) or has_sorted(lone, side_key(t.b, t.c)) or has_sorted(lone, side_key(t.c, t.a))) i else List.len(tris)), |i| i < List.len(tris))
+		backs = List.fold(
+			edged,
+			List.with_capacity(3 * List.len(edged)),
+			|acc, i| {
+				at = |k| List.get(indices, 3 * i + k).ok_or(0)
+				List.append(List.append(List.append(acc, at(0)), at(2)), at(1))
+			},
+		)
+		{ rig: { ..rig, tris, indices: List.concat(indices, backs) }, flipped: List.len(List.keep_if(flips, |x| x)), edged: List.len(edged) }
+	}
+
+	# a side of a triangle, the same whichever way it is walked
+	side_key : U64, U64 -> U64
+	side_key = |a, b| if (a < b) a * 1048576 + b else b * 1048576 + a
+
+	# whether a sorted list holds k, by halving
+	has_sorted : List(U64), U64 -> Bool
+	has_sorted = |l, k| {
+		find = |lo, hi| if (lo >= hi) Bool.False else {
+			mid = (lo + hi) // 2
+			v = List.get(l, mid).ok_or(0)
+			if (v == k) Bool.True else if (v < k) find(mid + 1, hi) else find(lo, mid)
+		}
+		find(0, List.len(l))
+	}
+
+	# The sides only one triangle has, sorted.
+	lone_sides : List(DemoData.Tri) -> List(U64)
+	lone_sides = |tris| {
+		sides = DemoData.sort_u64(List.fold(tris, List.with_capacity(3 * List.len(tris)), |acc, t| List.append(List.append(List.append(acc, side_key(t.a, t.b)), side_key(t.b, t.c)), side_key(t.c, t.a))))
+		runs = List.fold(sides, { last: 0, n: 0, out: [] }, |st, k| if (st.n > 0 and k == st.last) { ..st, n: st.n + 1 } else { last: k, n: 1, out: if (st.n == 1) List.append(st.out, st.last) else st.out })
+		if (runs.n == 1) List.append(runs.out, runs.last) else runs.out
 	}
 
 	# --- light and colour --------------------------------------------------------------
