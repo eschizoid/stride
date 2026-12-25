@@ -2549,12 +2549,15 @@ the lifting session's exercises line standing as before.
 
 **Cadence.** A ride's cadence, a row's stroke rate and a run's steps stand on rows of their own under the work share's
 rows or note, in the words and units of `stride activity`'s cadence line (core `Cadence`), each phrase after the one
-before it as the work share's are: the session's rate while moving in the bright ink, then a row's work a stroke and
-each work block's rate in the blocks' order in the muted ink:
-`stroke rate 24 strokes/min while rowing · 480 J a stroke · work blocks 28 · 29 · 30 strokes/min`. The window reads them
-from the session's stored stream by the rule the engine prints, so the numbers are the engine's. A session whose
-recording carries no cadence, or reads 0 throughout, and a sport with none, has no rows: a ride without a cadence sensor
-is common and says nothing of the session, so its absence is not a note; `stride activity` says which absence it is.
+before it as the work share's are: the session's rate while moving in the bright ink, then a row's work a stroke and the
+work blocks' rates in the muted ink:
+`stroke rate 24 strokes/min while rowing · 480 J a stroke · work blocks 28 · 29 · 30 strokes/min`. Each block reads
+every second from its start to the next block's, a block without a rate keeps its place as `-`, and past six blocks the
+row gives their count and range instead (`30 work blocks, 158 to 164 steps/min`), so a long run/walk takes no more rows
+than a short one. The window reads them from the session's stored stream by the rule the engine prints, so the numbers
+are the engine's. A session whose stored streams hold no cadence, or read 0 throughout, and a sport with none, has no
+rows: a ride without a cadence sensor is common and says nothing of the session, so its absence is not a note;
+`stride activity` says what is known of it.
 
 The ghost overlay compares the live session against another of the same KIND — same sport, same unit — because an honest
 axis is not yet a meaningful comparison: a workout and a ride both plot bpm and still answer no question side by side.

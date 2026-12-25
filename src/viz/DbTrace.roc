@@ -587,15 +587,16 @@ DbTrace :: [].{
 				Ok(rows) => (List.first(rows)).map_ok(|r| (r.i64("dw") ?? 1) != 0) ?? Bool.True
 				Err(_) => Bool.False
 			}
-			watts = if (Cadence.count_of(sport) == Strokes and measured) keyed!(watts_chan) else []
-			cad_of(Cadence.with_watts(Cadence.read(sport, keyed!("$.cadence.data")), watts), segs)
+			watts = if (Cadence.count_of(sport) == Strokes) keyed!(watts_chan) else []
+			cad_of(Cadence.with_watts(Cadence.read(sport, Stored(keyed!("$.cadence.data"))), measured, watts), segs)
 		}
 
 	# a read stream as the trace keeps it, each work block's rate in order
+	# over the seconds to the next block's start (Cadence.spans)
 	cad_of : Cadence.Read, List(Seg) -> Cad
 	cad_of = |r, segs| {
 		stroke = Cadence.per_stroke_j(r, Whole)
-		{ count: r.count, session: r.session, stroke_j: stroke ?? 0.0, stroke_known: stroke.is_ok(), blocks: List.map(List.keep_if(segs, |s| s.kind == "work"), |s| Cadence.block(r, s.start_s, s.dur_s)) }
+		{ count: r.count, session: r.session, stroke_j: stroke ?? 0.0, stroke_known: stroke.is_ok(), blocks: List.keep_oks(List.map2(segs, Cadence.spans(List.map(segs, |s| s.start_s)), |s, sp| if (s.kind == "work") Ok(Cadence.block(r, sp)) else Err(NotWork)), |x| x) }
 	}
 
 	# ── W' balance ──────────────────────────────────────────────────────
@@ -740,7 +741,7 @@ expect {
 expect {
 	secs = |from, n, v| Iter.fold((0.I64..<n).iter(), [], |acc, i| List.append(acc, { t: from + i, v }))
 	strokes = List.join([secs(0, 300, 20.0), secs(300, 240, 28.0), secs(540, 120, 0.0), secs(660, 61, 22.0)])
-	row = Cadence.with_watts(Cadence.read("Rowing", strokes), secs(0, 721, 200.0))
+	row = Cadence.with_watts(Cadence.read("Rowing", Stored(strokes)), Bool.True, secs(0, 721, 200.0))
 	c = DbTrace.cad_of(row, [{ kind: "warmup", start_s: 0, dur_s: 300 }, { kind: "work", start_s: 300, dur_s: 240 }, { kind: "recovery", start_s: 540, dur_s: 120 }, { kind: "work", start_s: 660, dur_s: 60 }])
 	List.map(c.blocks, |b| b.per_min) == [28.0, 22.0] and c.count == Strokes and c.stroke_known and c.session.known
 }

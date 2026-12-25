@@ -295,7 +295,7 @@ GateTrace :: [].{
 				},
 			),
 		)
-		List.join([sessions, blank, long, wbal, pools, work_models])
+		List.join([sessions, blank, long, wbal, pools, work_models, many_blocks])
 	}
 
 	# a swimmer whose two pool swims are drawn from their laps
@@ -373,6 +373,19 @@ GateTrace :: [].{
 
 	work_models : List({ name : Str, model : Ui.Model })
 	work_models = List.join(List.map(GateKit.sizes, |sz| List.join(List.map(work_cases, |c| List.map([0.U64, 1], |moved| { name: "trace of ${c.name}${if (moved == 1) " zoomed with a ghost" else ""} at ${GateKit.size_name(sz)}", model: work_model(sz, c, moved) })))))
+
+	# A beginner's run/walk of thirty running blocks, each with its steps a
+	# minute, one of them without a rate, at every size, at home and zoomed
+	# with a ghost: the blocks' rates read as their count and range.
+	many_blocks : List({ name : Str, model : Ui.Model })
+	many_blocks = {
+		c = (List.first(work_cases)) ?? { name: "", sport: "Run", work: no_reading }
+		thirty = List.map_with_index(List.repeat({}, 30), |_u, i| U64.to_i64_wrap(i))
+		segs = List.join(List.map(thirty, |i| [{ kind: "work", start_s: 300 + i * 150, dur_s: 60 }, { kind: "recovery", start_s: 360 + i * 150, dur_s: 90 }]))
+		rate = |i| if (i == 7) { known: Bool.False, per_min: 0.0, reason_code: "no_reading" } else { known: Bool.True, per_min: 158.0 + I64.to_f64(i % 7), reason_code: "" }
+		cad = { count: Steps, session: { known: Bool.True, per_min: 149.0, reason_code: "" }, stroke_j: 0.0, stroke_known: Bool.False, blocks: List.map(thirty, rate) }
+		List.join(List.map(GateKit.sizes, |sz| List.map([0.U64, 1], |moved| { name: "trace of a run/walk of thirty blocks${if (moved == 1) " zoomed with a ghost" else ""} at ${GateKit.size_name(sz)}", model: traced(work_model(sz, c, moved), |t| { ..t, segs, cadence: cad }) })))
+	}
 
 	# a lifting session beside its stored sets, with no reading
 	lift_model : { w : F32, h : F32 } -> Ui.Model
@@ -980,6 +993,19 @@ expect {
 				and List.all(texts, |p| p.item.color == (if (List.any(pieces, |pc| pc.lead and pc.text == p.item.text)) Theme.ink else Theme.ink_muted))
 		},
 	)
+}
+
+# A run/walk of thirty blocks gives their count and range on the cadence
+# row, a block without a rate left out of the range, and at every size its
+# cadence takes no more rows than the same run/walk's with seven blocks:
+# two phrases, each wrapped onto a second row at most where the card is
+# narrow, whatever the count.
+expect {
+	rows = |m| (List.last(Trace.cadence_pieces(m, GateKit.measure))).map_ok(|p| p.row + 1) ?? 0
+	seven = |m| GateTrace.traced(m, |t| { ..t, cadence: { ..t.cadence, blocks: List.take_first(t.cadence.blocks, 7) } })
+	counts = List.map(GateTrace.many_blocks, |f| (rows(f.model), rows(seven(f.model))))
+	first = (List.first(GateTrace.many_blocks)).map_ok(|f| Trace.cadence_parts(f.model)) ?? []
+	List.all(counts, |(n, s)| n >= 1 and n <= 4 and n == s) and first == ["cadence 149 steps/min while moving", "30 work blocks, 158 to 164 steps/min"]
 }
 
 # An erg row reads its stroke rate, its work a stroke and each work

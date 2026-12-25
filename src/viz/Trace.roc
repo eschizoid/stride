@@ -290,18 +290,20 @@ Trace :: [].{
 	# A session's cadence, stroke rate or steps (core Cadence) on rows of
 	# its own under the work share's rows, in the words of `stride
 	# activity`'s cadence line: the rate while moving in the bright ink,
-	# then a row's work a stroke and each work block's rate in order in the
-	# muted ink, each phrase after the one before it as the work share's
-	# are. A session whose recording carries no cadence, a sport with none,
-	# and a trace with no session on it have no rows; the CLI says which
-	# absence a session's is.
+	# then a row's work a stroke and the work blocks' rates in the muted
+	# ink, each phrase after the one before it as the work share's are. The
+	# blocks' rates are listed in order up to a few blocks and past that
+	# given as their count and range (Cadence.blocks_text), so a run/walk of
+	# thirty blocks takes no more rows than one of seven. A session whose
+	# recording carries no cadence, a sport with none, and a trace with no
+	# session on it have no rows; the CLI says which absence a session's is.
 	cadence_parts : Ui.Model -> List(Str)
 	cadence_parts = |model| {
 		c = model.trace.cadence
 		if c.session.known and List.get(model.trace.ids, model.trace.sel).is_ok() {
 			stroke = if (c.stroke_known) [Cadence.stroke_text(c.stroke_j)] else []
 			blocks = Cadence.blocks_text(c.count, c.blocks)
-			List.join([[Cadence.rate_phrase(c.count, c.session)], stroke, if (Str.is_empty(blocks)) [] else ["work blocks ${blocks}"]])
+			List.join([[Cadence.rate_phrase(c.count, c.session)], stroke, if (Str.is_empty(blocks)) [] else [blocks]])
 		} else {
 			[]
 		}
