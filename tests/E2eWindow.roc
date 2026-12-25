@@ -998,6 +998,13 @@ E2eWindow :: [].{
 		check!("...and the row holds every value exactly, NULL in each field not given (${row})", row == "2|20355183143|60|2026-12-01|none|pace:Run@treadmill|blocks,heart_rate|png|coach|units=imperial|1|777|111|pending|0")?
 		check!("...its columns all there: the command migrated the bus before it wrote", Str.contains(sql!(ctx.db, "SELECT group_concat(name, ' ') FROM pragma_table_info('viz_directives');"), "setting"))?
 		check!("the viz show payload conforms to its schema", validate_schema!(ctx, "viz show view=1", "viz_show") == "")?
+		# a lift on record, named in another case, is written and answered as the
+		# athlete logged it
+		logged = Str.trim(sql!(ctx.db, "SELECT exercise FROM strength_sets ORDER BY exercise LIMIT 1;"))
+		asked = Str.trim(sql!(ctx.db, "SELECT lower(exercise) FROM strength_sets ORDER BY exercise LIMIT 1;"))
+		lifted = stride!(ctx.bin, ctx.home, ["viz", "show", "lift=${asked}"])
+		lift_id = Str.trim(sh!("printf '%s' '${lifted}' | jq -r '.data.id'"))
+		check!("viz show writes a lift on record named in another case as the athlete logged it (${logged})", logged != "" and logged != asked and Str.trim(sh!("printf '%s' '${lifted}' | jq -r '.data.lift'")) == logged and Str.trim(sql!(ctx.db, "SELECT lift FROM viz_directives WHERE id = ${lift_id};")) == logged)?
 		# refusals: each is bad_directive, exit 1, and no row
 		before = rows!({})
 		refusals = [
@@ -1010,7 +1017,8 @@ E2eWindow :: [].{
 			("pane=Coach", "pane Coach not coach or views; nothing was written"),
 			("setting=strava_refresh_token=x", "setting strava_refresh_token is not one the settings view writes; nothing was written"),
 			("place=x", "place x is not a place index; nothing was written"),
-			("short=1", "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id; nothing was written"),
+			("lift=Zz Unknown Lift", "lift Zz Unknown Lift is not a lift on record; nothing was written"),
+			("short=1", "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift; nothing was written"),
 		]
 		wrong = List.join(List.map_try!(refusals, |(word, want)| Ok(if (strjq!(ctx, ["viz", "show", word], ".error.code + \"|\" + .error.message") == "bad_directive|${want}") [] else [word]))?)
 		check!("viz show refuses each value the window would refuse, by name (wrong: ${Str.join_with(wrong, " ")})", List.is_empty(wrong))?

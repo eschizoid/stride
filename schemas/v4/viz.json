@@ -85,7 +85,8 @@
         "week",
         "setting",
         "place",
-        "places"
+        "places",
+        "lift"
       ],
       "additionalKeys": false,
       "properties": {
@@ -222,6 +223,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "lift": {
+          "type": "string",
+          "description": "the lift open on the lifts tab, as the athlete logged it, the one a directive's lift names; empty while another view shows, while no lift is logged, or when the window has not reported it"
         }
       }
     },

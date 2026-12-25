@@ -24,7 +24,8 @@
     "pane",
     "setting",
     "place",
-    "map_id"
+    "map_id",
+    "lift"
   ],
   "additionalKeys": false,
   "properties": {
@@ -102,6 +103,10 @@
     "map_id": {
       "type": "integer",
       "description": "the session whose route the request asked the map to open on; -1 when it asked for none"
+    },
+    "lift": {
+      "type": "string",
+      "description": "the lift the request asked the lifts tab to open, as the athlete logged it, whatever case the request wrote it in; empty when it asked for none"
     }
   }
 }

@@ -1212,6 +1212,13 @@ ReportHealth :: [].{
 			}
 			place = pl.fpl
 			places = if (pl.fps == "") [] else Str.split_on(pl.fps, "\n")
+			# the lift open on the lifts tab, as the athlete logged it; empty while
+			# another view shows or the window has not reported one (its own read
+			# for the same reason)
+			lift = match Sql.query_many!({ path: Path.utf8(path), query: "SELECT CAST(COALESCE(lift, '') AS TEXT) AS flf FROM viz_focus WHERE id = 1", bindings: [], rows: Sql.str("flf") }) {
+				Ok(rows) => List.first(rows) ?? ""
+				Err(_) => ""
+			}
 			# the window's own sync (its own read for the same reason): what the
 			# window says its run is doing, one of core.Bus.sync_states, and the
 			# new activities its last finished run brought, served only from a
@@ -1260,12 +1267,12 @@ ReportHealth :: [].{
 				}
 				Err(_) => no_write_error
 			}
-			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", map_id: -1, weather: "", layers: "", pane: "", week: "", setting: "", place: "", places: [], sync: sync_of(Bool.False, "", 0), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+			absent = { present: Bool.False, live: Bool.False, age_seconds: -1, updated_at: "", view: -1, view_name: "", range: -1, cursor_day: "", trace_day: "", trace_id: -1, ghost_day: "", ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", map_id: -1, weather: "", layers: "", pane: "", week: "", setting: "", place: "", places: [], lift: "", sync: sync_of(Bool.False, "", 0), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 			focus = match focus_rows {
 				Err(_) => absent
 				Ok(rows) => match List.first(rows) {
 					Err(_) => absent
-					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: RenderDoctor.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, map_id, weather, layers, pane, week, setting, place, places, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
+					Ok(r) => { present: Bool.True, live: r.age >= 0 and r.age <= s.fstale, age_seconds: r.age, updated_at: r.ua, view: r.view, view_name: RenderDoctor.viz_view_name(views, r.view), range: r.range, cursor_day: r.cd, trace_day: r.td, trace_id: ids.ti, ghost_day: r.gd, ghost_id: ids.gi, detail_day: ext.fdd, sport: ext.fsp, family: ext.ffm, curve_family, map_id, weather, layers, pane, week, setting, place, places, lift, sync: sync_of(r.age >= 0 and r.age <= s.fstale, sy.fss, sy.fsn), write_error_known: we.write_error_known, write_error: we.write_error, write_error_at: we.write_error_at }
 				}
 			}
 			# the last ten directives, newest first, each with its status and
@@ -1536,15 +1543,26 @@ ReportHealth :: [].{
 			Ok(vs) => vs
 			Err(_) => []
 		}
+		# a lift is judged against every lift on record by core.Bus.lift_named,
+		# and written as the athlete logged it; a database with no sets table
+		# yet holds no lift
+		lifts = if (d.lift == "") [] else match Sql.query_many!({ path: Path.utf8(path), query: "SELECT DISTINCT CAST(exercise AS TEXT) AS lx FROM strength_sets ORDER BY lx", bindings: [], rows: Sql.str("lx") }) {
+			Ok(ls) => ls
+			Err(_) => []
+		}
+		lift_why = Bus.lift_refusal(lifts, d.lift)
+		lift = (Bus.lift_named(lifts, d.lift)) ?? d.lift
 		if (List.is_empty(views))
 			Output.err_out!("no_viz_capabilities", "the window has not published its views to ${path} (home from ${home.variable}) — launch the Stride app once, then ask again; nothing was written")
 		else if (d.view >= 0 and !(List.any(views, |v| v.id == d.view)))
 			Output.err_out!("bad_directive", "view ${d.view.to_str()} unknown: the window publishes ${Str.join_with(List.map(views, |v| "${v.id.to_str()} ${v.name}"), ", ")}; nothing was written")
+		else if (lift_why != "")
+			Output.err_out!("bad_directive", "${lift_why}; nothing was written")
 		else {
 			migrate_bus!(path)
 			ids = Sql.query_many!({
 				path: Path.utf8(path),
-				query: "INSERT INTO viz_directives (view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id) VALUES (NULLIF(:v, -1), NULLIF(:rg, -1), NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:fm, ''), NULLIF(:ly, ''), NULLIF(:cp, ''), NULLIF(:pn, ''), NULLIF(:sg, ''), NULLIF(:pl, -1), NULLIF(:mp, -1)) RETURNING id",
+				query: "INSERT INTO viz_directives (view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift) VALUES (NULLIF(:v, -1), NULLIF(:rg, -1), NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:fm, ''), NULLIF(:ly, ''), NULLIF(:cp, ''), NULLIF(:pn, ''), NULLIF(:sg, ''), NULLIF(:pl, -1), NULLIF(:mp, -1), NULLIF(:lf, '')) RETURNING id",
 				bindings: [
 					{ name: ":v", value: Integer(d.view) },
 					{ name: ":rg", value: Integer(d.range) },
@@ -1560,6 +1578,7 @@ ReportHealth :: [].{
 					{ name: ":sg", value: String(d.setting) },
 					{ name: ":pl", value: Integer(d.place) },
 					{ name: ":mp", value: Integer(d.map_id) },
+					{ name: ":lf", value: String(lift) },
 				],
 				rows: Sql.i64("id"),
 			})?
@@ -1567,7 +1586,7 @@ ReportHealth :: [].{
 			live = window_live!(path)
 			waited = d.wait and live
 			closed = if (waited) await_close!(path, id, show_wait_polls)? else { st: "pending", er: "", rs: "" }
-			out = { id, status: closed.st, error: closed.er, result: closed.rs, waited, wait_seconds: show_wait_secs, window_live: live, view: d.view, view_name: RenderDoctor.viz_view_name(views, d.view), range: d.range, cursor_day: d.cursor_day, trace_day: d.trace_day, ghost_day: d.ghost_day, trace_id: d.trace_id, ghost_id: d.ghost_id, family: d.family, layers: d.layers, capture: d.capture, pane: d.pane, setting: d.setting, place: d.place, map_id: d.map_id }
+			out = { id, status: closed.st, error: closed.er, result: closed.rs, waited, wait_seconds: show_wait_secs, window_live: live, view: d.view, view_name: RenderDoctor.viz_view_name(views, d.view), range: d.range, cursor_day: d.cursor_day, trace_day: d.trace_day, ghost_day: d.ghost_day, trace_id: d.trace_id, ghost_id: d.ghost_id, family: d.family, layers: d.layers, capture: d.capture, pane: d.pane, setting: d.setting, place: d.place, map_id: d.map_id, lift }
 			if (Output.json_mode!({}))
 				Output.emit_ok!(out)
 			else

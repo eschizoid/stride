@@ -52,7 +52,7 @@ Command := [
 	## one directive for the window, written as one row of viz_directives with
 	## every value checked here against core.Bus's vocabularies; -1 and "" are
 	## a field not given. `wait` waits a bounded time for the window to close it.
-	VizShow({ view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, family : Str, layers : Str, capture : Str, pane : Str, setting : Str, place : I64, map_id : I64, wait : Bool }),
+	VizShow({ view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, family : Str, layers : Str, capture : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, wait : Bool }),
 	Compare(Str),
 
 	## one Mon-Sun week in one payload (#640); "" is the week holding today
@@ -731,6 +731,7 @@ Command := [
 		{ field: "setting", example: "units" },
 		{ field: "place", example: "0" },
 		{ field: "map_id", example: "1" },
+		{ field: "lift", example: "Deadlift" },
 	]
 
 	show_fields : List(Str)
@@ -746,7 +747,7 @@ Command := [
 	show_args = |words|
 		if (List.len(words) > List.len(show_fields) + 1) Err(Usage(show_usage))
 		else {
-			empty = { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, family: "", layers: "", capture: "", pane: "", setting: "", place: -1, map_id: -1, wait: Bool.False }
+			empty = { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, family: "", layers: "", capture: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", wait: Bool.False }
 			walked = List.fold_try(words, { d: empty, seen: [] }, |acc, w| show_word(acc, w))
 			match walked {
 				Err(why) => Err(BadDirective(why))
@@ -774,7 +775,8 @@ Command := [
 
 	## one field's value, checked by the rule the window applies to it: core.Bus
 	## for the vocabularies, a canonical date for a day, a positive whole number
-	## for an id, and for a setting the keys the settings view shows
+	## for an id, for a setting the keys the settings view shows, and for a
+	## lift any name, which `stride viz show` judges against the lifts on record
 	show_field = |d, k, v| {
 		int = |what| match Dates.arg_i64(v) {
 			Ok(n) if n >= 0 => Ok(n)
@@ -798,6 +800,7 @@ Command := [
 		else if (k == "pane") Ok({ ..d, pane: vocab(Bus.pane_refusal(v))? })
 		else if (k == "place") Ok({ ..d, place: int("a place index")? })
 		else if (k == "map_id") Ok({ ..d, map_id: int("an activity id")? })
+		else if (k == "lift") (if (Str.trim(v) == "") Err("lift= names no lift") else Ok({ ..d, lift: Str.trim(v) }))
 		else Ok({ ..d, setting: vocab(setting_refusal(v))? })
 	}
 
@@ -1345,10 +1348,10 @@ expect {
 		and refused(["family=Bike"], "family Bike not a sport family or pace:<sport>") and refused(["layers=heart_rate,w_prime_balance"], "layers heart_rate,w_prime_balance not a comma list of blocks/heart_rate/w_prime_balance with at most one of heart_rate and w_prime_balance, or none")
 		and refused(["capture=gif"], "capture gif not png/webm_start/webm_stop") and refused(["pane=Coach"], "pane Coach not coach or views")
 		and refused(["setting=strava_client_secret=x"], "setting strava_client_secret is not one the settings view writes") and refused(["setting=strava=on"], "setting strava is read only: run stride auth in a terminal") and refused(["setting=nope"], "setting nope is not one the settings view shows")
-		and refused(["short=1"], "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id")
+		and refused(["short=1"], "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift")
 		and refused(["view=1", "view=2"], "view given twice") and refused(["view=1", "--wait", "--wait"], "--wait given twice") and refused(["view="], "view= names no value")
-		and refused(["x"], "'x' is not field=value; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id")
-		and refused([], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=") and refused(["--wait"], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=")
+		and refused(["x"], "'x' is not field=value; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift")
+		and refused([], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=") and refused(["--wait"], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=")
 }
 # the map's place and session, each a whole number from 0, the window judging
 # whether the map holds it
@@ -1365,7 +1368,7 @@ expect match Command.parse(["viz", "show", "map_id=-2"]) {
 	_ => False
 }
 # more words than the fields and the flag is an arity error
-expect match Command.parse(List.concat(["viz", "show"], List.repeat("x", 16))) {
+expect match Command.parse(List.concat(["viz", "show"], List.repeat("x", List.len(Command.show_fields) + 2))) {
 	Err(Usage(u)) => Str.starts_with(u, "viz show <field=value>")
 	_ => False
 }
@@ -1703,3 +1706,13 @@ expect
 		Ok(Tell("swim", _, "", flag)) => flag
 		_ => False
 	}
+# the lifts tab's lift: any name, trimmed, judged against the lifts on
+# record by `stride viz show` before it writes; a name of spaces names none
+expect match Command.parse(["viz", "show", "lift= Goblet Squat "]) {
+	Ok(VizShow(d)) => d.lift == "Goblet Squat" and d.view == -1 and d.place == -1
+	_ => False
+}
+expect match Command.parse(["viz", "show", "lift=  "]) {
+	Err(BadDirective(why)) => why == "lift= names no lift"
+	_ => False
+}
