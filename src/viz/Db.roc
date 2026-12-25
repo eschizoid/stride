@@ -138,6 +138,9 @@ Db :: [].{
 	FamMonth : DbCareer.FamMonth
 	load_fam_months! = DbCareer.load_fam_months!
 	load_career_why! = DbCareer.load_career_why!
+	RaceBest : DbCareer.RaceBest
+	race_sport = DbCareer.race_sport
+	load_race_bests! = DbCareer.load_race_bests!
 
 	DayLine : DbDays.DayLine
 	load_plan_week_at! = DbDays.load_plan_week_at!

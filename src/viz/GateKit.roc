@@ -392,6 +392,7 @@ GateKit :: [].{
 				tests: [],
 				why: [],
 				fam_months: [],
+				races: [],
 				spine_idx: 0,
 			},
 			health: StateHealth.initial,

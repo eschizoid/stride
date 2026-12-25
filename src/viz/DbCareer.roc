@@ -297,6 +297,41 @@ DbCareer :: [].{
 				}
 		}
 
+	# A distance's fastest time over the whole history, as the engine stored
+	# it per run (the activity_race_bests view): the distance's key (core
+	# Races.distances), the time in seconds, the day of the run it lies in
+	# and that run's whole distance in metres.
+	RaceBest : { distance : Str, secs : F64, day : Str, run_m : F64 }
+
+	# The runs the race times read: the sport type `stride pace-curve N Run`
+	# names, at the setting it reads by default (Sports.type_settings), so
+	# the page and that command read one population.
+	race_sport : Str
+	race_sport = "Run"
+
+	race_setting : Str
+	race_setting = (List.first(Sports.type_settings(race_sport))) ?? ""
+
+	# each distance's fastest run of the population, the earlier run first
+	# among equal times; a distance no run covered has no row. A database no
+	# engine has migrated to the view answers with an error, read as none.
+	load_race_bests! : Sqlite.Database => List(RaceBest)
+	load_race_bests! = |db|
+		match db.query!("SELECT CAST(distance AS TEXT) AS d, CAST(secs AS REAL) AS s, CAST(day AS TEXT) AS dy, CAST(run_m AS REAL) AS rm FROM (SELECT distance, secs, day, run_m, ROW_NUMBER() OVER (PARTITION BY distance ORDER BY secs, start_local, activity_id) AS rn FROM activity_race_bests WHERE sport_type = :sp COLLATE NOCASE AND (:set = '' OR setting = :set)) WHERE rn = 1", [{ name: ":sp", value: String(race_sport) }, { name: ":set", value: String(race_setting) }]) {
+			Err(_) => []
+			Ok(rows) =>
+				List.keep_oks(
+					rows,
+					|r| {
+						d = r.str("d") ? |_| "bad"
+						s = r.f64("s") ? |_| "bad"
+						dy = r.str("dy") ? |_| "bad"
+						rm = r.f64("rm") ? |_| "bad"
+						Ok({ distance: d, secs: s, day: dy, run_m: rm })
+					},
+				)
+		}
+
 	# Each career page's threshold as the engine reads it today: for a page
 	# whose sport has a threshold on `signal` ("power" or "pace"), the
 	# engine's reason it is absent and what sets one, from its curve command
