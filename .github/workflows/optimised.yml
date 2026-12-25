@@ -77,7 +77,15 @@ jobs:
         if: ${{ runner.os == 'macOS' }}
         run: |
           set -euo pipefail
-          command -v just >/dev/null || brew install just
+          # Homebrew builds just from source on an Intel Mac, over an hour
+          if [ "$(uname -m)" = x86_64 ]; then
+            curl -fsSLo just.tgz https://github.com/casey/just/releases/download/1.60.0/just-1.60.0-x86_64-apple-darwin.tar.gz
+            echo "b6eb1eac785f2cde6257b5414848e45402151b491ca1fa18db622c7c8554eb77  just.tgz" | shasum -a 256 -c -
+            mkdir -p "$RUNNER_TEMP/just"; tar -xzf just.tgz -C "$RUNNER_TEMP/just"; rm just.tgz
+            export PATH="$RUNNER_TEMP/just:$PATH"
+          else
+            brew install just
+          fi
           before="$(shasum -a 256 stride)"
           ROC=roc just --no-deps e2e
           ROC=roc just --no-deps e2e-sync
