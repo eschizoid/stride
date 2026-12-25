@@ -231,6 +231,7 @@ Db :: [].{
 
 	read_tile! = DbTiles.read_tile!
 	store_tile! = DbTiles.store_tile!
+	forget_tile! = DbTiles.forget_tile!
 
 	atomically! = DbBus.atomically!
 	publish_caps! = DbBus.publish_caps!

@@ -20,6 +20,7 @@ import Marks
 import Motion
 import NavIcons
 import Pane
+import PlaceMap
 import Scene
 import Segmented
 import StateMap
@@ -89,8 +90,8 @@ Map :: [].{
 			Ok(r) => {
 				Marks.draw!(frame, Segmented.shapes(r.control, model.mouse_x, model.mouse_y))
 				Marks.draw!(frame, Segmented.shapes(r.more.control, model.mouse_x, model.mouse_y))
-				match List.find_first(model.icons, |i| i.name == NavIcons.chevron_file) {
-					Ok(i) => Marks.icon!(frame, i.tex, chevron_box(r.more, Scene.measure_of(model)), more_ink(r.more, Bool.True))
+				match List.find_first(model.icons, |i| i.name == NavIcons.globe_file) {
+					Ok(i) => Marks.icon!(frame, i.tex, globe_box(r.more, Scene.measure_of(model)), more_ink(r.more, Bool.True))
 					Err(_) => {}
 				}
 			}
@@ -129,53 +130,54 @@ Map :: [].{
 	# x1, the open place chosen, and chip_px after them the button that
 	# opens the list of every place (MapList). Every place reads its whole
 	# label while the row holds them all beside the button; else every place
-	# its name alone; and the button then reads "places". Else the row
-	# shows the first places by name, the open one kept among them in the
-	# last slot shown, and the button counts the places left out, "N more";
-	# and where not even one place fits beside it, the button stands alone,
-	# naming the open place, cut with three dots to the room. The button is
-	# a chip for its label widened by Lucide's chevron-down and its gap
-	# (chevron_w), and it is filled while the list is open.
+	# its name alone; else the first places by name, the open one kept among
+	# them in the last slot shown. The button reads "world map", the map that
+	# stands with the list, however many places the row leaves out, so an
+	# athlete who has never opened it knows what it opens. Where not even one
+	# place fits beside it, the button stands alone, naming the open place,
+	# cut with three dots to the room. The button is a chip for its label
+	# widened by Lucide's globe before it and its gap (globe_w), and it is
+	# filled while the list is open.
 	PlaceRow : { control : Segmented.Control, shown : List(U64), more : More, end : F32 }
 
-	# the button's label while every place has a tab
-	all_label : Str
-	all_label = "places"
+	# the button's label beside the places
+	world_label : Str
+	world_label = "world map"
 
 	# the row's button: its control, its label, and whether it stands alone,
 	# naming the open place
 	More : { control : Segmented.Control, label : Str, single : Bool }
 
-	# Lucide's chevron-down at 12 points and the 4 points before it
-	chevron_w : F32
-	chevron_w = 16.0
+	# Lucide's globe at 13 points and the 5 points after it
+	globe_w : F32
+	globe_w = 18.0
 
-	chevron_side : F32
-	chevron_side = 12.0
+	globe_side : F32
+	globe_side = 13.0
 
-	# the button's label, centred in the room left of its chevron
+	# the button's label, centred in the room right of its globe
 	more_label_x : More -> F32
 	more_label_x = |b|
 		match List.first(b.control.segs) {
-			Ok(s) => s.box.x + (s.box.w - chevron_w) / 2.0
+			Ok(s) => s.box.x + (s.box.w + globe_w) / 2.0
 			Err(_) => b.control.box.x
 		}
 
-	# the chevron, its gap after the label's end, centred on the row
-	chevron_box : More, Scene.Measure -> Labels.Rect
-	chevron_box = |b, measure| {
-		x = more_label_x(b) + measure(b.label, Segmented.label_size, Data) / 2.0 + 4.0
-		{ x, y: Theme.chip_top + (Theme.chip_bottom - Theme.chip_top - chevron_side) / 2.0, w: chevron_side, h: chevron_side }
+	# the globe, its gap before the label's start, centred on the row
+	globe_box : More, Scene.Measure -> Labels.Rect
+	globe_box = |b, measure| {
+		x = more_label_x(b) - measure(b.label, Segmented.label_size, Data) / 2.0 - globe_w
+		{ x, y: Theme.chip_top + (Theme.chip_bottom - Theme.chip_top - globe_side) / 2.0, w: globe_side, h: globe_side }
 	}
 
-	# The button's label wears the muted ink and its chevron the faint one;
-	# while the list is open both wear the ink, and the lone button's label
-	# always does, since it names the open place.
+	# The button's label and its globe wear the muted ink; while the list is
+	# open both wear the ink, and the lone button's label always does, since
+	# it names the open place.
 	more_ink : More, Bool -> Color.Rgba
-	more_ink = |b, chevron|
+	more_ink = |b, globe|
 		match List.first(b.control.segs) {
 			Ok(s) if s.on => Theme.ink
-			_ => if (chevron) Theme.ink_faint else if (b.single) Theme.ink else Theme.ink_muted
+			_ => if (b.single and !globe) Theme.ink else Theme.ink_muted
 		}
 
 	row_of : List(Str), List(Str), U64, F32, F32, Bool -> PlaceRow
@@ -184,10 +186,10 @@ Map :: [].{
 		room = x1 - x0
 		whole = |labels_in| {
 			c = Segmented.from(x0, labels_in, open)
-			b = Segmented.button(Segmented.end(c) + Theme.chip_px, all_label, chevron_w, listing)
-			{ control: c, shown: List.map_with_index(labels_in, |_, i| i), more: { control: b, label: all_label, single: Bool.False }, end: Segmented.end(b) }
+			b = Segmented.button(Segmented.end(c) + Theme.chip_px, world_label, globe_w, listing)
+			{ control: c, shown: List.map_with_index(labels_in, |_, i| i), more: { control: b, label: world_label, single: Bool.False }, end: Segmented.end(b) }
 		}
-		beside = Theme.chip_px + Segmented.button_w(all_label, chevron_w)
+		beside = Theme.chip_px + Segmented.button_w(world_label, globe_w)
 		if Segmented.span(full) + beside <= room {
 			whole(full)
 		} else if Segmented.span(short) + beside <= room {
@@ -200,20 +202,18 @@ Map :: [].{
 	# the first k places that fit beside the button, k counting down
 	fit_first : List(Str), U64, F32, F32, U64, Bool -> PlaceRow
 	fit_first = |short, open, x0, x1, k, listing| {
-		n = List.len(short)
 		if k == 0 {
 			name = cut_bytes((List.get(short, open)) ?? "", x1 - x0)
-			b = Segmented.button(x0, name, chevron_w, listing)
+			b = Segmented.button(x0, name, globe_w, listing)
 			{ control: Segmented.from(x0, [], 0), shown: [], more: { control: b, label: name, single: Bool.True }, end: Segmented.end(b) }
 		} else {
 			shown = if (open < k) List.map_with_index(List.repeat({}, k), |_, i| i) else List.append(List.map_with_index(List.repeat({}, k - 1), |_, i| i), open)
 			ls = List.keep_oks(shown, |i| List.get(short, i))
-			left = "${U64.to_str(n - k)} more"
 			c = Segmented.from(x0, ls, (List.find_first_index(shown, |i| i == open)) ?? k)
 			bx = Segmented.end(c) + Theme.chip_px
-			if bx + Segmented.button_w(left, chevron_w) <= x1 {
-				b = Segmented.button(bx, left, chevron_w, listing)
-				{ control: c, shown, more: { control: b, label: left, single: Bool.False }, end: Segmented.end(b) }
+			if bx + Segmented.button_w(world_label, globe_w) <= x1 {
+				b = Segmented.button(bx, world_label, globe_w, listing)
+				{ control: c, shown, more: { control: b, label: world_label, single: Bool.False }, end: Segmented.end(b) }
 			} else {
 				fit_first(short, open, x0, x1, k - 1, listing)
 			}
@@ -223,12 +223,12 @@ Map :: [].{
 	# A name cut with three dots to what a lone button `room` wide holds,
 	# reckoned as the chip row reckons a label (Theme.chip_char_w a byte).
 	cut_bytes : Str, F32 -> Str
-	cut_bytes = |s, room| if (Segmented.button_w(s, chevron_w) <= room) s else dotted(s, room)
+	cut_bytes = |s, room| if (Segmented.button_w(s, globe_w) <= room) s else dotted(s, room)
 
 	dotted : Str, F32 -> Str
 	dotted = |s, room| {
 		shorter = Str.trim_end(Glyphs.shorter(s))
-		if (shorter == "") "..." else if (Segmented.button_w("${shorter}...", chevron_w) <= room) "${shorter}..." else dotted(shorter, room)
+		if (shorter == "") "..." else if (Segmented.button_w("${shorter}...", globe_w) <= room) "${shorter}..." else dotted(shorter, room)
 	}
 
 	# the place a click at (x, y) on the row's tabs picks
@@ -448,12 +448,17 @@ Map :: [].{
 	rect : { w : F32, h : F32 } -> Geo.Rect
 	rect = |win| { x: 36.0, y: 96.0, w: win.w - 72.0, h: win.h - 96.0 - 48.0 }
 
-	# the camera the view shows: the athlete's own once they have moved it,
-	# else the opening Geo.opening picks, which follows the window as it
+	# the camera the view shows: part way through a glide (glide_cam), else
+	# the camera it rests at (rest_cam)
+	cam : Ui.Model -> Geo.Cam
+	cam = |model| glide_cam(rest_cam(model), model.map.glide, model.tick)
+
+	# the camera the view rests at: the athlete's own once they have moved
+	# it, else the opening Geo.opening picks, which follows the window as it
 	# resizes: on every route and their cluster for the first place, and on
 	# the open place's routes alone for any other
-	cam : Ui.Model -> Geo.Cam
-	cam = |model|
+	rest_cam : Ui.Model -> Geo.Cam
+	rest_cam = |model|
 		if model.map.moved {
 			model.map.cam
 		} else {
@@ -462,6 +467,91 @@ Map :: [].{
 				Err(_) => Geo.opening(model.map.data.fit, model.map.data.focus, rect(model.win))
 			}
 		}
+
+	# ── the glides ─────────────────────────────────────────────────────────
+	# A change of place, 0, + and - move the camera over glide_ms, eased as
+	# the map of the places eases its moves (PlaceMap.tween). Between two
+	# views near enough that one holds the other's middle, at most
+	# slide_zoom apart in scale, the picture slides and scales with the
+	# camera as it does under a drag or a swipe, painted again whenever the
+	# camera is a notch of the wheel from it and once the camera lands; two
+	# notches apart at most, a slide paints at most once on its way. Between
+	# any others a slide would cross ground no tile has reached, or paint
+	# again and again as it went, so the picture fades into the map's ground
+	# over the first half and the picture of the new view fades out of it
+	# over the second, painted once at the half.
+	glide_ms : F32
+	glide_ms = 300.0
+
+	slide_zoom : F32
+	slide_zoom = 1.25 * 1.25
+
+	# how far a glide has gone at a tick, 0 to 1; 1 for none
+	glide_t : StateMap.Glide, U64 -> F32
+	glide_t = |g, tick|
+		match g {
+			Still => 1.0
+			Gliding(m) => if (m.ms <= 0.0) 1.0 else F32.min(1.0, U64.to_f32(tick - U64.min(tick, m.at)) * 1000.0 / 60.0 / m.ms)
+		}
+
+	# whether a glide is still moving at a tick
+	gliding : StateMap.Glide, U64 -> Bool
+	gliding = |g, tick| glide_t(g, tick) < 1.0
+
+	# the camera on screen at a tick, the glide on its way to `rest`
+	glide_cam : Geo.Cam, StateMap.Glide, U64 -> Geo.Cam
+	glide_cam = |rest, g, tick| {
+		t = glide_t(g, tick)
+		match g {
+			Gliding(m) if t < 1.0 =>
+				match m.how {
+					Slide => PlaceMap.tween(m.from, rest, t)
+					Fade => if (t < 0.5) m.from else rest
+				}
+			_ => rest
+		}
+	}
+
+	# whether the picture may be painted at a tick: at rest, or past the
+	# half of a fade, where the new view's picture is painted; never part
+	# way through a slide, which lays the picture it holds
+	glide_rests : StateMap.Glide, U64 -> Bool
+	glide_rests = |g, tick| {
+		t = glide_t(g, tick)
+		match g {
+			Gliding(m) if t < 1.0 =>
+				match m.how {
+					Slide => Bool.False
+					Fade => t >= 0.5
+				}
+			_ => Bool.True
+		}
+	}
+
+	# the picture's opacity at a tick, falling to nothing at a fade's half
+	# and back; whole at rest and through a slide
+	glide_alpha : StateMap.Glide, U64 -> F32
+	glide_alpha = |g, tick| {
+		t = glide_t(g, tick)
+		match g {
+			Gliding(m) if t < 1.0 =>
+				match m.how {
+					Slide => 1.0
+					Fade => (1.0 - 2.0 * t).abs()
+				}
+			_ => 1.0
+		}
+	}
+
+	# How a glide from one camera to another moves in the map's rectangle
+	# `r`: a slide while the wider view holds the other's middle and their
+	# scales are at most slide_zoom apart, else a fade.
+	glide_how : Geo.Cam, Geo.Cam, Geo.Rect -> [Slide, Fade]
+	glide_how = |a, b, r| {
+		wide = F32.max(a.mpp, b.mpp)
+		near = (a.cx - b.cx).abs() <= r.w * wide / 2.0 and (a.cy - b.cy).abs() <= r.h * wide / 2.0
+		if (near and wide <= F32.min(a.mpp, b.mpp) * slide_zoom) Slide else Fade
+	}
 
 	# how each kind draws, by Mvt.line_kinds' codes: its colour and opacity
 	# (the street map's tokens in Theme), its width in logical pixels, and
@@ -508,6 +598,24 @@ Map :: [].{
 	# the tiles the camera shows, at the zoom its scale needs (Tiles.view)
 	cells : Ui.Model, Geo.Cam -> List(Tiles.Cell)
 	cells = |model, c| (Tiles.view(c, rect(model.win), model.map.data.origin)).cells
+
+	# The tiles a camera shows, the nearest first: nearest the pointer while
+	# it is over the map, else the map's middle, by the distance from each
+	# cell's middle on screen, so the ground the athlete looks at is asked
+	# for, and drawn, before the edges.
+	cells_near : Ui.Model, Geo.Cam -> List(Tiles.Cell)
+	cells_near = |model, c| {
+		r = rect(model.win)
+		at = if (on_map(model.win, model.mouse_x, model.mouse_y)) { x: model.mouse_x, y: model.mouse_y } else { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }
+		apart = |cell| {
+			p = Tiles.place(c, r, model.map.data.origin, cell.key.z, cell.col, U64.to_i64_wrap(cell.key.y))
+			half = p.k * Mvt.extent_units / 2.0
+			dx = p.x + half - at.x
+			dy = p.y + half - at.y
+			dx * dx + dy * dy
+		}
+		List.sort_with(cells(model, c), |a, b| if (apart(a) < apart(b)) Before else if (apart(a) > apart(b)) After else Same)
+	}
 
 	# whether the map has anything to show, and so any tile to fetch: a
 	# route with GPS
@@ -1181,8 +1289,13 @@ Map :: [].{
 
 	# one frame of the map's press: a press begins on the map, follows the
 	# cursor while the button is held, and on its release is a click at the
-	# last place it was held, unless it strayed
-	press_step : StateMap.Press, { down : Bool, pressed : Bool, on_map : Bool, x : F32, y : F32 } -> { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }
+	# last place it was held, unless it strayed. A press released before the
+	# frame that reads it, as a quick click is while the window reads its
+	# input a few times a second, is judged by where its press and release
+	# happened (`x`, `y` and `release`, from their events): a click where it
+	# was pressed unless the release strayed past slop_px, which makes it a
+	# flick and no click.
+	press_step : StateMap.Press, { down : Bool, pressed : Bool, on_map : Bool, x : F32, y : F32, release : Try({ x : F32, y : F32 }, [NoRelease, OffViews]) } -> { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }
 	press_step = |p, i|
 		match p {
 			Held(h) => {
@@ -1195,7 +1308,21 @@ Map :: [].{
 					{ press: Idle, click: Ok({ x: h.x, y: h.y }) }
 				}
 			}
-			Idle => if (i.down and i.pressed and i.on_map) { press: Held({ x: i.x, y: i.y, ox: i.x, oy: i.y, far: Bool.False }), click: Err(NoClick) } else { press: Idle, click: Err(NoClick) }
+			Idle =>
+				if i.pressed and i.on_map {
+					if i.down {
+						{ press: Held({ x: i.x, y: i.y, ox: i.x, oy: i.y, far: Bool.False }), click: Err(NoClick) }
+					} else {
+						strayed = match i.release {
+							Ok(r) => (r.x - i.x).abs() > slop_px or (r.y - i.y).abs() > slop_px
+							Err(NoRelease) => Bool.False
+							Err(OffViews) => Bool.True
+						}
+						if (strayed) { press: Idle, click: Err(NoClick) } else { press: Idle, click: Ok({ x: i.x, y: i.y }) }
+					}
+				} else {
+					{ press: Idle, click: Err(NoClick) }
+				}
 		}
 
 	on_map : { w : F32, h : F32 }, F32, F32 -> Bool
@@ -1584,7 +1711,8 @@ Map :: [].{
 
 	# The cached picture when the window holds one, shifted and scaled by
 	# however far the camera has moved and zoomed since it was painted
-	# (picture_box), else its layers drawn straight to the frame (paint!),
+	# (picture_box) and laid at the opacity a glide's fade gives it
+	# (glide_alpha), else its layers drawn straight to the frame (paint!),
 	# each name under its own camera inside the view's. In heat mode the
 	# summed passes follow, through the tone-mapping shader, laid back the
 	# same way; then the route a card is up for, highlighted; in play the
@@ -1627,11 +1755,12 @@ Map :: [].{
 		sc = model.ui_scale
 		px = { x: r.x * sc, y: (r.y + model.shift) * sc, width: r.w * sc, height: r.h * sc }
 		dest = picture_box(model.full, r, model.map.painted, c)
+		shade = F32.to_u8_try(glide_alpha(model.map.glide, model.tick) * 255.0) ?? 255
 		_ = frame.with_scissor!(
 			px,
 			|f| {
 				match model.map.rt {
-					Target(t) => Marks.picture!(f, t.rt, dest)
+					Target(t) => Marks.picture!(f, t.rt, dest, shade)
 					_ => paint!(model, c, f)
 				}
 				if model.view == 11 {
@@ -1640,7 +1769,7 @@ Map :: [].{
 							_ = f.with_shader!(
 								h.shader,
 								|f2| {
-									Marks.picture!(f2, h.rt, dest)
+									Marks.picture!(f2, h.rt, dest, shade)
 									Ok({})
 								},
 							)
@@ -1824,9 +1953,11 @@ expect {
 
 # a press and its release within slop_px is a click where it was last held,
 # one that strays past it is a drag however it ends, and a press that
-# begins off the map is neither
+# begins off the map is neither; a press released before the frame that
+# reads it is a click where it was pressed, on the map alone, unless its
+# release strayed past slop_px, a flick, or left the views
 expect {
-	at = |down, pressed, x, y| { down, pressed, on_map: Bool.True, x, y }
+	at = |down, pressed, x, y| { down, pressed, on_map: Bool.True, x, y, release: Err(NoRelease) }
 	run = |steps| List.fold(
 		steps,
 		{ press: Idle, clicks: [] },
@@ -1846,6 +1977,11 @@ expect {
 		and run([at(Bool.True, Bool.True, 100.0, 100.0), at(Bool.True, Bool.False, 100.0 + Map.slop_px + 1.0, 100.0), at(Bool.True, Bool.False, 100.0, 100.0), at(Bool.False, Bool.False, 100.0, 100.0)]) == []
 		and run([{ ..at(Bool.True, Bool.True, 100.0, 100.0), on_map: Bool.False }, at(Bool.False, Bool.False, 100.0, 100.0)]) == []
 		and run([at(Bool.True, Bool.True, 100.0, 100.0), at(Bool.True, Bool.False, 100.0, 100.0)]) == []
+		and run([at(Bool.False, Bool.True, 120.0, 90.0)]) == [{ x: 120.0, y: 90.0 }]
+		and run([{ ..at(Bool.False, Bool.True, 120.0, 90.0), release: Ok({ x: 122.0, y: 87.0 }) }]) == [{ x: 120.0, y: 90.0 }]
+		and run([{ ..at(Bool.False, Bool.True, 120.0, 90.0), release: Ok({ x: 120.0 + Map.slop_px + 1.0, y: 90.0 }) }]) == []
+		and run([{ ..at(Bool.False, Bool.True, 120.0, 90.0), release: Err(OffViews) }]) == []
+		and run([{ ..at(Bool.False, Bool.True, 120.0, 90.0), on_map: Bool.False }]) == []
 }
 
 # the card in metric: a ride its meter measured reads its power, and one
@@ -1976,31 +2112,67 @@ expect {
 		and !(Map.refits(o, o)) and !(Map.refits(Pane.closed, { ..Pane.closed, split: 0.4 }))
 }
 
-# The row holds every whole label beside the places button while it can,
+# The row holds every whole label beside the world map button while it can,
 # then every name beside it, then the first names with the open place kept
-# last and the button counting the rest, then a lone button naming the
-# open place, cut to the room; the button is filled while the list is
+# last, then a lone button naming the open place, cut to the room; the button is filled while the list is
 # open; a click picks the place under a tab, and the key steps on from the
 # last place back to the first.
 expect {
 	full = ["Homeville 312, Dec 21", "Tripton-on-Sea 4, Dec 14", "Oldtown 9, Jun 2024"]
 	short = ["Homeville", "Tripton-on-Sea", "Oldtown"]
 	wide = Map.row_of(full, short, 1, 200.0, 2000.0, Bool.False)
-	named = Map.row_of(full, short, 1, 200.0, 200.0 + Segmented.span(short) + Theme.chip_px + Segmented.button_w(Map.all_label, Map.chevron_w) + 1.0, Bool.False)
-	room = Segmented.span(["Homeville", "Oldtown"]) + Theme.chip_px + Segmented.button_w("1 more", Map.chevron_w)
+	named = Map.row_of(full, short, 1, 200.0, 200.0 + Segmented.span(short) + Theme.chip_px + Segmented.button_w(Map.world_label, Map.globe_w) + 1.0, Bool.False)
+	room = Segmented.span(["Homeville", "Oldtown"]) + Theme.chip_px + Segmented.button_w(Map.world_label, Map.globe_w)
 	first = Map.row_of(full, short, 2, 200.0, 200.0 + room, Bool.False)
 	listing = Map.row_of(full, short, 2, 200.0, 200.0 + room, Bool.True)
-	none = Map.row_of(full, short, 0, 200.0, 200.0 + Segmented.button_w("Home...", Map.chevron_w) + 1.0, Bool.False)
+	none = Map.row_of(full, short, 0, 200.0, 200.0 + Segmented.button_w("Home...", Map.globe_w) + 1.0, Bool.False)
 	labels_of = |r| List.map(r.control.segs, |s| s.label)
 	on_of = |r| List.map(r.control.segs, |s| s.on)
 	more_of = |r| { label: r.more.label, single: r.more.single, on: List.map(r.more.control.segs, |s| s.on) }
-	all = { label: "places", single: Bool.False, on: [Bool.False] }
+	all = { label: "world map", single: Bool.False, on: [Bool.False] }
 	seg_x = |r, i| ((List.get(r.control.segs, i)) ?? { label: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, hit: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, on: Bool.False }).box.x + 2.0
 	labels_of(wide) == full and more_of(wide) == all and wide.end > Segmented.end(wide.control) and on_of(wide) == [Bool.False, Bool.True, Bool.False]
 		and labels_of(named) == short and more_of(named) == all
-		and labels_of(first) == ["Homeville", "Oldtown"] and first.shown == [0, 2] and more_of(first) == { label: "1 more", single: Bool.False, on: [Bool.False] } and on_of(first) == [Bool.False, Bool.True] and first.end <= 200.0 + room + 0.01
-		and more_of(listing) == { label: "1 more", single: Bool.False, on: [Bool.True] }
-		and List.is_empty(none.control.segs) and more_of(none) == { label: "Home...", single: Bool.True, on: [Bool.False] } and none.end <= 200.0 + Segmented.button_w("Home...", Map.chevron_w) + 1.0
+		and labels_of(first) == ["Homeville", "Oldtown"] and first.shown == [0, 2] and more_of(first) == { label: "world map", single: Bool.False, on: [Bool.False] } and on_of(first) == [Bool.False, Bool.True] and first.end <= 200.0 + room + 0.01
+		and more_of(listing) == { label: "world map", single: Bool.False, on: [Bool.True] }
+		and List.is_empty(none.control.segs) and more_of(none) == { label: "Home...", single: Bool.True, on: [Bool.False] } and none.end <= 200.0 + Segmented.button_w("Home...", Map.globe_w) + 1.0
 		and Map.row_at(first, seg_x(first, 1), Theme.chip_top + 5.0) == Ok(2) and Map.row_at(first, seg_x(first, 0), Theme.chip_top + 5.0) == Ok(0) and Map.row_at(first, 100.0, Theme.chip_top + 5.0) == Err(Miss)
 		and MapPlaces.next(0, 3) == 1 and MapPlaces.next(2, 3) == 0 and MapPlaces.next(5, 3) == 0 and MapPlaces.next(0, 0) == 0
+}
+
+# + and - glide by sliding the picture, as does a move to a view whose
+# middle the wider view holds at most slide_zoom apart in scale; a move to
+# a view off the wider one, or further apart in scale, fades
+expect {
+	r = Map.rect({ w: 980.0, h: 600.0 })
+	a = { cx: 0.0, cy: 0.0, mpp: 40.0 }
+	Map.glide_how(a, { ..a, mpp: 32.0 }, r) == Slide
+		and Map.glide_how(a, { cx: 400.0 * 40.0, cy: 200.0 * 40.0, mpp: 40.0 }, r) == Slide
+		and Map.glide_how(a, { cx: 500.0 * 40.0, cy: 0.0, mpp: 40.0 }, r) == Fade
+		and Map.glide_how(a, { ..a, mpp: 40.0 * Map.slide_zoom }, r) == Slide
+		and Map.glide_how(a, { ..a, mpp: 40.0 * Map.slide_zoom * 1.01 }, r) == Fade
+		and Map.glide_how({ ..a, mpp: 40.0 * Map.slide_zoom * 1.01 }, a, r) == Fade
+}
+
+# A slide starts on the camera it left, passes half way along at half its
+# time with the scale at the geometric mean, and lands on the camera it
+# rests at, the picture whole throughout and painted only once it lands. A
+# fade holds the camera it left while the picture falls into the ground
+# over the first half, then shows where it rests while the new picture
+# rises out of it, painted from the half on. Without a glide the camera is
+# the one it rests at.
+expect {
+	from = { cx: 0.0, cy: 0.0, mpp: 10.0 }
+	rest = { cx: 100.0, cy: -50.0, mpp: 1000.0 }
+	half = 9
+	slide = Gliding({ from, at: 100, ms: Map.glide_ms, how: Slide })
+	fade = Gliding({ from, at: 100, ms: Map.glide_ms, how: Fade })
+	mid = Map.glide_cam(rest, slide, 100 + half)
+	near = |x, y| (x - y).abs() <= F32.max(0.01, y.abs() * 0.0001)
+	Map.glide_cam(rest, slide, 100) == from and near(mid.cx, 50.0) and near(mid.mpp, 100.0) and Map.glide_cam(rest, slide, 100 + 18) == rest
+		and Map.glide_alpha(slide, 100 + half) == 1.0 and !(Map.glide_rests(slide, 100 + half)) and Map.glide_rests(slide, 100 + 18)
+		and Map.glide_cam(rest, fade, 100 + half - 1) == from and Map.glide_cam(rest, fade, 100 + half) == rest
+		and Map.glide_alpha(fade, 100) == 1.0 and Map.glide_alpha(fade, 100 + half) < 0.01 and near(Map.glide_alpha(fade, 100 + 13), 0.4444) and Map.glide_alpha(fade, 100 + 18) == 1.0
+		and !(Map.glide_rests(fade, 100 + half - 1)) and Map.glide_rests(fade, 100 + half)
+		and Map.gliding(fade, 117) and !(Map.gliding(fade, 118)) and !(Map.gliding(Still, 5)) and Map.glide_cam(rest, Still, 5) == rest
 }

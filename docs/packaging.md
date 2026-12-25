@@ -126,7 +126,8 @@ rather than a release.
 
 ## Workflows
 
-`.github/workflows/build.yml` runs on every pull request and every commit on `main`; `release-please.yml` keeps the
-release PR and, when it merges, tags the release and runs the build and upload jobs; `manual-release.yml` re-cuts a
-release on dispatch; `verify-arm64.yml` re-checks the linux-arm64 build on dispatch. release-please needs the repository
-setting that lets Actions create and approve pull requests.
+`.github/workflows/build.yml` runs on every pull request and every commit on `main`; `optimised.yml` proves the
+`--opt=speed` build a release ships, on every commit on `main` and on a pull request that changes how a release is
+built; `release-please.yml` keeps the release PR and, when it merges, tags the release and runs the build and upload
+jobs; `manual-release.yml` re-cuts a release on dispatch; `verify-arm64.yml` re-checks the linux-arm64 build on
+dispatch. release-please needs the repository setting that lets Actions create and approve pull requests.

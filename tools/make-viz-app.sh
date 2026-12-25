@@ -10,7 +10,9 @@
 # names a stride binary already built, which the release sets to its own
 # CLI asset; without it the command is built here on the same compiler.
 # The helper is always built here, with ZIG (default `zig`), which must be
-# the release term/build.zig.zon pins.
+# the release term/build.zig.zon pins. ROC_OPT is roc's --opt, `dev` unless
+# named: the release sets `speed`, which takes minutes where `dev` takes
+# seconds and draws the map several times faster.
 #
 # The launcher puts the bundle's command and helper first on the PATH and
 # widens the rest: a GUI app inherits launchd's minimal PATH, and the board
@@ -40,7 +42,7 @@ C="$APP/Contents"
 echo "building the viz binary ($ROC_VIZ)..."
 # through roc-viz.sh for the same reason every CI viz job is: the wrapper
 # carries roc's exit code
-ROC="$ROC_VIZ" sh tools/roc-viz.sh build src/viz/main.roc --output="$WORK/stride-viz" --opt=dev
+ROC="$ROC_VIZ" sh tools/roc-viz.sh build src/viz/main.roc --output="$WORK/stride-viz" --opt="${ROC_OPT:-dev}"
 
 mkdir -p "$C/MacOS" "$C/Resources"
 cp "$WORK/stride-viz" "$C/MacOS/stride-viz"
@@ -52,7 +54,7 @@ if [ -n "${STRIDE_CLI:-}" ]; then
   cp "$STRIDE_CLI" "$C/MacOS/stride"
 else
   echo "building the stride command ($ROC_VIZ)..."
-  "$ROC_VIZ" build src/cli/main.roc --output="$WORK/stride" --opt=dev
+  "$ROC_VIZ" build src/cli/main.roc --output="$WORK/stride" --opt="${ROC_OPT:-dev}"
   cp "$WORK/stride" "$C/MacOS/stride"
 fi
 chmod +x "$C/MacOS/stride"
