@@ -111,10 +111,13 @@ stage_common() {
   for f in $(plugin_files); do need "$f" "a file of the coach's instructions"; done
   # the emoji atlas is the size its table in the window's source says
   sh tools/emoji-atlas.sh --check || { echo "::error::package-viz: img/emoji.png does not match src/viz/EmojiSet.roc" >&2; exit 1; }
+  # the lift demo library is the pinned one, file by file (tools/demo-library.sh)
+  sh tools/demo-library.sh check assets/demo || { echo "::error::package-viz: assets/demo is not the pinned demo library" >&2; exit 1; }
   rm -rf stage/stride-app
   mkdir -p stage/stride-app/fonts stage/stride-app/img/weather stage/stride-app/img/icons
   cp assets/fonts/* stage/stride-app/fonts/
   for f in $images; do cp "img/$f" "stage/stride-app/img/$f"; done
+  cp -R assets/demo stage/stride-app/demo
   for f in $(plugin_files); do
     mkdir -p "stage/stride-app/plugin/$(dirname "$f")"
     cp "$f" "stage/stride-app/plugin/$f"
@@ -131,6 +134,22 @@ assert_listing() {
   for p in "$@"; do
     grep -q "stride-app.${p//\//.}\$" <<<"$listing" || { echo "::error::the archive does not carry stride-app/$p"; exit 1; }
   done
+}
+
+# the demo library's paths an archive must carry: its licence, every file
+# the manifest names and the skins' PNGs, compared as two sorted lists, since
+# one search a file would read the listing thousands of times
+demo_paths() {
+  echo demo/LICENSE.txt
+  echo demo/LICENSE-gym3d.txt
+  awk '{ print "demo/" $2 }' tools/demo-library.sha256
+  for s in female male; do echo "demo/data/skins/$s.png"; done
+}
+assert_demo() {
+  listing="${1//$'\r'/}"
+  have=$(printf '%s\n' "$listing" | tr '\\' '/' | sed -n 's|.*stride-app/\(demo/[^ ]*\)$|\1|p' | LC_ALL=C sort -u)
+  missing=$(LC_ALL=C comm -13 <(printf '%s\n' "$have") <(demo_paths | LC_ALL=C sort) | head -3 | tr '\n' ' ')
+  [ -z "$missing" ] || { echo "::error::the archive does not carry stride-app/$missing"; exit 1; }
 }
 
 # the archive paths every package carries besides its own files: every file
@@ -1131,6 +1150,7 @@ case "$os $step" in
     tar -C stage -czf stride-app-linux-x86_64.tar.gz stride-app
     # shellcheck disable=SC2046
     assert_listing "$(tar -tzf stride-app-linux-x86_64.tar.gz)" stride-viz bin/stride bin/stride-term stride-app install.sh stride.desktop stride.png $(carried)
+    assert_demo "$(tar -tzf stride-app-linux-x86_64.tar.gz)"
     out="$(mktemp -d)"
     tar -xzf stride-app-linux-x86_64.tar.gz -C "$out"
     check_fonts_dir "$out/stride-app/fonts"
@@ -1169,6 +1189,7 @@ case "$os $step" in
     7z a -bso0 stride-app-windows-x86_64.zip ./stage/stride-app
     # shellcheck disable=SC2046
     assert_listing "$(7z l stride-app-windows-x86_64.zip)" stride-viz.exe bin/stride.exe bin/stride-term.exe stride-app.bat shortcut.ps1 install.cmd stride.ico $(carried)
+    assert_demo "$(7z l stride-app-windows-x86_64.zip)"
     out="$(mktemp -d)"
     7z x -bso0 stride-app-windows-x86_64.zip -o"$out"
     check_fonts_dir "$out/stride-app/fonts"
@@ -1217,6 +1238,7 @@ case "$os $step" in
       { echo "::error::the bundle says $plist_v, its command says $(source_version)"; exit 1; }
     check_fonts_dir "$app/Contents/Resources/fonts"
     check_plugin_dir "$app/Contents/Resources/plugin"
+    sh tools/demo-library.sh check "$app/Contents/Resources/demo" || { echo "::error::the bundle does not carry the demo library"; exit 1; }
     for f in $images; do
       cmp -s "img/$f" "$app/Contents/Resources/img/$f" || { echo "::error::the bundle does not carry img/$f"; exit 1; }
     done

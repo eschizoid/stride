@@ -37,7 +37,7 @@ code_lines() { grep -n -v '^[[:space:]]*#' "$1" | sed "s|^|$1:|"; }
 
 refuse() { echo "pin-check: $1"; printf '%s\n' "$2"; fail=1; }
 
-files=$( { find .github -type f \( -name '*.yml' -o -name '*.yaml' \); find . -path ./.git -prune -o -type f \( -name action.yml -o -name action.yaml \) -print | sed 's|^\./||'; } | sort -u)
+files=$( { find .github -type f \( -name '*.yml' -o -name '*.yaml' \); find . \( -path ./.git -o -path ./assets/demo \) -prune -o -type f \( -name action.yml -o -name action.yaml \) -print | sed 's|^\./||'; } | sort -u)
 [ -n "$files" ] || { echo "pin-check: found no YAML under .github"; exit 4; }
 
 for f in $files; do

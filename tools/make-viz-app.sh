@@ -204,6 +204,11 @@ for f in .claude-plugin/plugin.json .codex-plugin/plugin.json .antigravity-plugi
   cp "$f" "$C/Resources/plugin/$f"
 done
 
+# the lift demo library (tools/demo-library.sh) and its licences, written
+# afresh for the same reason
+rm -rf "$C/Resources/demo"
+cp -R assets/demo "$C/Resources/demo"
+
 # Apple Silicon refuses to exec an unsigned arm64 Mach-O, quarantine cleared
 # or not. Ad-hoc needs no Developer ID; the launcher is a script and needs
 # no signature.

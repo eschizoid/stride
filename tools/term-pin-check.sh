@@ -65,7 +65,7 @@ caches=$(grep -c -E '^[[:space:]]*use-cache: false[[:space:]]*$' "$action" || tr
 [ "$caches" = 1 ] || refuse "$action must set use-cache: false" "$(grep -n 'cache' "$action" || true)"
 
 # ── every other workflow and action ──
-files=$( { find .github -type f \( -name '*.yml' -o -name '*.yaml' \); find . -path ./.git -prune -o -type f \( -name action.yml -o -name action.yaml \) -print | sed 's|^\./||'; } | sort -u)
+files=$( { find .github -type f \( -name '*.yml' -o -name '*.yaml' \); find . \( -path ./.git -o -path ./assets/demo \) -prune -o -type f \( -name action.yml -o -name action.yaml \) -print | sed 's|^\./||'; } | sort -u)
 [ -n "$files" ] || { echo "term-pin-check: found no YAML under .github"; exit 4; }
 for f in $files; do
   [ "$f" = "$action" ] && continue
