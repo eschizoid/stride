@@ -351,7 +351,7 @@ expect {
 # and not Squat, "tomorrow" names no Row, and "bench press 3x5" names no
 # Barbell Bench Press, whose next day is then only the next lifting day
 expect {
-	plan = [{ day: "2026-12-26", detail: "upper body: rows, tomorrow" }, { day: "2026-12-27", detail: "Goblet squat 3x10, glute bridge" }, { day: "2026-12-28", detail: "squat 5x5" }, { day: "2026-12-29", detail: "bench press 3x5" }]
+	plan = [{ day: "2026-12-26", detail: "upper body, narrow grip, as tomorrow" }, { day: "2026-12-27", detail: "Goblet squat 3x10, glute bridge" }, { day: "2026-12-28", detail: "squat 5x5" }, { day: "2026-12-29", detail: "bench press 3x5" }]
 	names = ["Goblet Squat", "Squat", "Row", "Barbell Bench Press", "Deadlift"]
 	at = |ex| LiftPage.next_in_plan(plan, names, ex)
 	at("Goblet Squat") == Names("2026-12-27") and at("Squat") == Names("2026-12-28") and at("Row") == Lifting("2026-12-26")
