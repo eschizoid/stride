@@ -189,3 +189,10 @@ other three already stood on the model; where it was a stretch of a longer effor
 W′ 1 kJ high. So the rung stays on the curve, where a best of any length says what the athlete held, and out of the fit,
 which keeps the 5-, 10- and 20-minute rungs. Admitting it would need evidence that a 15-minute best was an effort of its
 own, such as no longer all-out effort around it in its session, which analyze does not store.
+
+The durations a fit reads are one definition, core `Fit.fit_secs` (300, 600 and 1200 s): `Curves.gated_fit` leaves any
+other rung out, and the window names the bests a critical power line comes from by the same list, so it never says the
+line came from a 15-minute best. `tte` reads the 15-minute best among the bests on record that it measures a target
+against, since a best held is held whether or not the fit reads it. Until analyze has filled `best_900s_w` on some row,
+the rung list calls the rung not `scored` and the window has no row for it, so it never suggests riding 15 minutes to an
+athlete whose history may already hold one.
