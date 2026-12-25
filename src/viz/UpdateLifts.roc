@@ -76,15 +76,23 @@ UpdateLifts :: [].{
 			open = (LiftPage.open_lift(m)).map_ok(|l| l.exercise) ?? ""
 			s1 = if (at_lift.find.on) typed(m, keys, open) else keyed(m, d, keys, open)
 			m1 = { ..model, lifts: s1 }
-			v = LiftList.view(m1, measure)
+			# a click on a row opens its lift, and the wheel over the list's card
+			# scrolls it, clamped to its ends; the list is laid out, its foot
+			# included, only on a frame that clicks or turns the wheel over it
 			click = d.mouse.is_button_pressed(Left)
-			s2 = match (click, LiftList.row_at(v, m0.x, m0.y)) {
-				(Bool.True, Ok(n)) => { ..s1, open: n }
-				_ => s1
-			}
-			# the wheel over the list's card scrolls it, clamped to its ends
-			over = Marks.inside(m0.x, m0.y, v.card)
-			s3 = if (wheel_by != 0 and over) { ..s2, off: Scroll.step(v.off, wheel_by, v.last) } else s2
+			over = Marks.inside(m0.x, m0.y, (LiftPage.layout(model.win)).list)
+			acted = over and (click or wheel_by != 0)
+			s3 =
+				if acted {
+					v = LiftList.view(m1, measure)
+					s2 = match (click, LiftList.row_at(v, m0.x, m0.y)) {
+						(Bool.True, Ok(n)) => { ..s1, open: n }
+						_ => s1
+					}
+					if (wheel_by != 0) { ..s2, off: Scroll.step(v.off, wheel_by, v.last) } else s2
+				} else {
+					s1
+				}
 			# a key or a directive that moved the open lift brings its row into
 			# view; a scroll leaves the open row where the athlete put it
 			moved = s3.open != st.open or s3.find != st.find

@@ -384,6 +384,17 @@ expect {
 		and calls(body("frame_with"), "LiftStage.drawn") == 1
 }
 
+# The window's update lays the lifts list out, its foot included, only on
+# a frame that clicks or turns the wheel over the list (UpdateLifts.step),
+# and seeks the open row's offset only on a frame whose keys or directive
+# moved the open lift; every other frame reads the state as it stands.
+expect {
+	src = Str.join_with(List.map(List.keep_if(Gate.sources, |f| f.name == "UpdateLifts"), |f| f.src), "")
+	calls = |text, name| List.len(Str.split_on(text, "${name}(")) - 1
+	calls(src, "LiftList.view") == 1 and Str.contains(src, "if acted {\n\t\t\t\t\tv = LiftList.view(m1, measure)")
+		and calls(src, "LiftList.kept_off") == 1 and Str.contains(src, "if (moved) { ..s3, off: LiftList.kept_off(")
+}
+
 # The box rule (docs/viz.md, "Boxes"): over every fixture of the views
 # that list their boxes, no card or tile a view draws sits inside another
 # or overlaps one. The check is proved on a real board: a card laid inside

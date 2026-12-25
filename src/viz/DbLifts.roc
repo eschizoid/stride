@@ -90,10 +90,10 @@ DbLifts :: [].{
 	TonMonth : { month : Str, kg : F64, covered : I64, total : I64, partial : Bool }
 	LastLift : { id : I64, day : Str, name : Str, log : StrengthLog }
 	Unlogged : { day : Str, name : Str }
-	StrengthView : { lifts : List(Lift), last : LastLift, unlogged : List(Unlogged), weeks : List(StrengthWeek), tonnage : List(TonMonth), plan : List(PlanDay), mass : [Metric, Imperial] }
+	StrengthView : { lifts : List(Lift), last : LastLift, unlogged : List(Unlogged), weeks : List(StrengthWeek), tonnage : List(TonMonth), plan : List(PlanDay), today : Str, mass : [Metric, Imperial] }
 
 	empty_strength_view : StrengthView
-	empty_strength_view = { lifts: [], last: { id: -1, day: "", name: "", log: { rows: [], pasted: Bool.False } }, unlogged: [], weeks: [], tonnage: [], plan: [], mass: Metric }
+	empty_strength_view = { lifts: [], last: { id: -1, day: "", name: "", log: { rows: [], pasted: Bool.False } }, unlogged: [], weeks: [], tonnage: [], plan: [], today: "", mass: Metric }
 
 	# Which session the strength view shows: the newest one with sets stored,
 	# and every newer session that has none, so a class taken without logging
@@ -277,14 +277,15 @@ DbLifts :: [].{
 	load_strength_view! = |db, today_mod| {
 		head = strength_head
 		# the athlete's today, which a trend's twelve weeks run up to
-		today = match db.query!("SELECT CAST(date('now', '${today_mod}') AS TEXT) AS td", []) {
+		today_day = match db.query!("SELECT CAST(date('now', '${today_mod}') AS TEXT) AS td", []) {
 			Ok(rs) =>
 				match List.first(rs) {
-					Ok(r) => StrengthTrend.day_number(r.str("td") ?? "") ?? 0
-					Err(_) => 0
+					Ok(r) => r.str("td") ?? ""
+					Err(_) => ""
 				}
-			Err(_) => 0
+			Err(_) => ""
 		}
+		today = StrengthTrend.day_number(today_day) ?? 0
 		# a set charts when it moved a weight, for reps or held for a time; a
 		# bodyweight set has no weight to chart
 		lift_rows = match db.query!("SELECT CAST(s.exercise AS TEXT) AS lx, CAST(substr(a.start_local, 1, 10) AS TEXT) AS ld, CAST(MAX(s.weight_kg) AS REAL) AS lkg FROM strength_sets s JOIN activities a ON a.id = s.activity_id WHERE s.weight_kg > 0 AND (s.reps > 0 OR s.hold_s > 0) GROUP BY s.exercise, substr(a.start_local, 1, 10) ORDER BY s.exercise, substr(a.start_local, 1, 10)", []) {
@@ -296,7 +297,7 @@ DbLifts :: [].{
 						ex = r.str("lx") ? |_| "bad lx"
 						d = r.str("ld") ? |_| "bad ld"
 						kg = r.f64("lkg") ? |_| "bad lkg"
-						Ok({ exercise: DbKit.named(ex, "lift"), day: d, kg })
+						Ok({ exercise: ex, day: d, kg })
 					},
 				)
 		}
@@ -314,7 +315,7 @@ DbLifts :: [].{
 						reps = r.i64("rr") ? |_| "bad rr"
 						kg = r.f64("rkg") ? |_| "bad rkg"
 						side = r.i64("rs") ? |_| "bad rs"
-						Ok({ exercise: DbKit.named(ex, "lift"), day: d, set: { reps, weight_kg: kg, per_side: if (side == 1) Yes else if (side == 0) No else Unknown } })
+						Ok({ exercise: ex, day: d, set: { reps, weight_kg: kg, per_side: if (side == 1) Yes else if (side == 0) No else Unknown } })
 					},
 				)
 		}
@@ -334,8 +335,7 @@ DbLifts :: [].{
 						kg = r.f64("bkg") ? |_| "bad bkg"
 						hs = r.i64("bh") ? |_| "bad bh"
 						ps = r.i64("bp") ? |_| "bad bp"
-						name = DbKit.named(ex, "lift")
-						Ok({ exercise: name, line: { day: d, aid, row: { exercise: name, sets: sn, reps: sr, kg, hold_s: hs, per_side: ps == 1 } } })
+						Ok({ exercise: ex, line: { day: d, aid, row: { exercise: ex, sets: sn, reps: sr, kg, hold_s: hs, per_side: ps == 1 } } })
 					},
 				)
 		}
@@ -400,7 +400,7 @@ DbLifts :: [].{
 					},
 				)
 		}
-		{ lifts: lift_book(lifts_from_rows(lift_rows, rep_rows, today), set_lines), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), plan, mass: DbKit.units!(db) }
+		{ lifts: lift_book(lifts_from_rows(lift_rows, rep_rows, today), set_lines), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), plan, today: today_day, mass: DbKit.units!(db) }
 	}
 }
 

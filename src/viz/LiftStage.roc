@@ -119,8 +119,8 @@ LiftStage :: [].{
 	# last (one day at the middle).
 	Plot : { box : Labels.Rect, scale : Chart.Scale, step : F32, ticks : List(Chart.Tick), pts : List(Labels.Pt), months : List({ x : F32, label : Str }) }
 
-	plot_of : Scene.Measure, Series, Labels.Rect -> Try(Plot, [NoRoom])
-	plot_of = |measure, s, area| {
+	plot_of : Scene.Measure, Str, Series, Labels.Rect -> Try(Plot, [NoRoom])
+	plot_of = |measure, today, s, area| {
 		hi = List.fold(s.pts, 0.0, |a, p| F64.max(a, p.v))
 		top = F64.max(1.0, hi * 1.08)
 		step = Chart.nice_step({ lo: 0.0, hi: LiftPage.f32(top) }, 5)
@@ -137,7 +137,7 @@ LiftStage :: [].{
 			span = I64.to_f32(d1 - d0)
 			x_of = |d| if (span <= 0.0) box.x + box.w / 2.0 else box.x + I64.to_f32(d - d0) / span * box.w
 			pts = List.map2(days, s.pts, |d, p| { x: x_of(d), y: Chart.y_at(scale, box, LiftPage.f32(p.v)) })
-			Ok({ box, scale, step, ticks: Chart.ticks(scale, box, step, Named(s.unit)), pts, months: month_marks(s.pts, d0, d1, x_of) })
+			Ok({ box, scale, step, ticks: Chart.ticks(scale, box, step, Named(s.unit)), pts, months: month_marks(today, s.pts, d0, d1, x_of) })
 		}
 	}
 
@@ -148,34 +148,39 @@ LiftStage :: [].{
 		if (r < v) r + 1.0 else r
 	}
 
-	# The months the axis names: each first of a month inside the span, by
-	# its name, or with less than a month's span the first and last days.
-	month_marks : List({ day : Str, v : F64 }), I64, I64, (I64 -> F32) -> List({ x : F32, label : Str })
-	month_marks = |pts, d0, d1, x_of| {
+	# The marks the axis names: each first of a month inside the span by its
+	# month's name, however long the span; past two years of span, each
+	# first of a year alone, by its year, so a long history reads by years;
+	# and with less than a month's span its first and last days, a year on
+	# a day more than a year from today (LiftPage.dated).
+	month_marks : Str, List({ day : Str, v : F64 }), I64, I64, (I64 -> F32) -> List({ x : F32, label : Str })
+	month_marks = |today, pts, d0, d1, x_of| {
 		first = (List.first(pts)) ?? { day: "", v: 0.0 }
 		last = (List.last(pts)) ?? first
-		b = Str.to_utf8(first.day)
-		y0 = I64.from_str(Str.from_utf8_lossy(List.take_first(b, 4))) ?? 0
-		m0 = I64.from_str(Str.from_utf8_lossy(List.sublist(b, { start: 5, len: 2 }))) ?? 1
+		ym = |d| {
+			b = Str.to_utf8(d)
+			y = I64.from_str(Str.from_utf8_lossy(List.take_first(b, 4))) ?? 0
+			m = I64.from_str(Str.from_utf8_lossy(List.sublist(b, { start: 5, len: 2 }))) ?? 1
+			y * 12 + m - 1
+		}
+		a = ym(first.day)
+		n = I64.max(0, ym(last.day) - a)
+		years = n > 24
 		starts = List.keep_oks(
-			List.map_with_index(
-				List.repeat({}, 36),
-				|_u, i| {
-					k = U64.to_i64_wrap(i) + 1
-					{ y: y0 + (m0 - 1 + k) // 12, m: (m0 - 1 + k) % 12 + 1 }
-				},
-			),
-			|ym| {
-				day = "${I64.to_str(ym.y)}-${if (ym.m < 10) "0" else ""}${I64.to_str(ym.m)}-01"
+			List.map_with_index(List.repeat({}, I64.to_u64_wrap(n)), |_u, i| a + U64.to_i64_wrap(i) + 1),
+			|k| {
+				y = k // 12
+				m = k % 12 + 1
+				day = "${I64.to_str(y)}-${if (m < 10) "0" else ""}${I64.to_str(m)}-01"
 				match StrengthTrend.day_number(day) {
-					Ok(n) if n > d0 and n <= d1 => Ok({ x: x_of(n), label: LiftPage.month_word(I64.to_u64_wrap(ym.m)) })
+					Ok(dn) if dn > d0 and dn <= d1 and (!years or m == 1) => Ok({ x: x_of(dn), label: if (years) I64.to_str(y) else LiftPage.month_word(I64.to_u64_wrap(m)) })
 					_ => Err(Outside)
 				}
 			},
 		)
 		if (List.len(starts) >= 1) starts
-		else if (d1 > d0) [{ x: x_of(d0), label: LiftPage.short_day(first.day) }, { x: x_of(d1), label: LiftPage.short_day(last.day) }]
-		else [{ x: x_of(d0), label: LiftPage.short_day(first.day) }]
+		else if (d1 > d0) [{ x: x_of(d0), label: LiftPage.dated(today, first.day) }, { x: x_of(d1), label: LiftPage.dated(today, last.day) }]
+		else [{ x: x_of(d0), label: LiftPage.dated(today, first.day) }]
 	}
 
 	# the plot's series: a grid rule at each tick above zero, the baseline,
@@ -203,7 +208,7 @@ LiftStage :: [].{
 			Err(_) => Err(Nothing)
 		}
 		plot = match s {
-			Ok(x) => plot_of(measure, x, cr.plot_area).map_err(|_| NoRoom)
+			Ok(x) => plot_of(measure, model.lifts.strength.today, x, cr.plot_area).map_err(|_| NoRoom)
 			Err(_) => Err(Nothing)
 		}
 		title = match s {
@@ -276,12 +281,15 @@ expect {
 }
 
 # the axis names each first of a month inside a lift's span, and a span
-# shorter than a month by its first and last days
+# shorter than a month by its first and last days, a day over a year back
+# with its year; past two years of span the axis names each year
 expect {
 	x = |d| I64.to_f32(d)
 	day = |s| StrengthTrend.day_number(s) ?? 0
 	pts = |a, b| [{ day: a, v: 1.0 }, { day: b, v: 2.0 }]
-	List.map(LiftStage.month_marks(pts("2026-08-08", "2026-12-24"), day("2026-08-08"), day("2026-12-24"), x), |m| m.label) == ["Sep", "Oct", "Nov", "Dec"]
-		and List.map(LiftStage.month_marks(pts("2026-12-10", "2026-12-24"), day("2026-12-10"), day("2026-12-24"), x), |m| m.label) == ["10 Dec", "24 Dec"]
-		and List.map(LiftStage.month_marks(pts("2026-12-30", "2027-01-08"), day("2026-12-30"), day("2027-01-08"), x), |m| m.label) == ["Jan"]
+	List.map(LiftStage.month_marks("2026-12-25", pts("2026-08-08", "2026-12-24"), day("2026-08-08"), day("2026-12-24"), x), |m| m.label) == ["Sep", "Oct", "Nov", "Dec"]
+		and List.map(LiftStage.month_marks("2026-12-25", pts("2026-12-10", "2026-12-24"), day("2026-12-10"), day("2026-12-24"), x), |m| m.label) == ["10 Dec", "24 Dec"]
+		and List.map(LiftStage.month_marks("2026-12-25", pts("2026-12-30", "2027-01-08"), day("2026-12-30"), day("2027-01-08"), x), |m| m.label) == ["Jan"]
+		and List.map(LiftStage.month_marks("2026-12-25", pts("2021-03-02", "2026-12-24"), day("2021-03-02"), day("2026-12-24"), x), |m| m.label) == ["2022", "2023", "2024", "2025", "2026"]
+		and List.map(LiftStage.month_marks("2026-12-25", pts("2024-11-02", "2024-11-20"), day("2024-11-02"), day("2024-11-20"), x), |m| m.label) == ["2 Nov 2024", "20 Nov 2024"]
 }

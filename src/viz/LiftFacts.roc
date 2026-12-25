@@ -38,11 +38,11 @@ LiftFacts :: [].{
 
 	# the change between a lift's first and latest heaviest weights, by the
 	# 2% rule its direction mark reads (LiftPage.weights_direction)
-	change : [Metric, Imperial], List(Db.LiftPt) -> Fact
-	change = |units, pts| {
+	change : [Metric, Imperial], Str, List(Db.LiftPt) -> Fact
+	change = |units, today, pts| {
 		first = (List.first(pts)) ?? { day: "", kg: 0.0 }
 		latest = (List.last(pts)) ?? first
-		label = "since ${LiftPage.short_day(first.day)}"
+		label = "since ${LiftPage.dated(today, first.day)}"
 		match LiftPage.weights_direction(pts) {
 			Up => { label, value: "up ${LiftPage.mass(units, latest.kg - first.kg)}", tone: Gain }
 			Down => { label, value: "down ${LiftPage.mass(units, first.kg - latest.kg)}", tone: Drop }
@@ -67,10 +67,13 @@ LiftFacts :: [].{
 	}
 
 	# the trend of a lift's daily estimates over the twelve weeks to today
-	# (core.StrengthTrend), or why it has none
-	trend_fact : [Metric, Imperial], Db.Lift -> Fact
-	trend_fact = |units, l| {
+	# (core.StrengthTrend), or why it has none. The days a missing trend
+	# counts are those of the twelve weeks it reads, said as such, since
+	# the lift may have been logged on more days before them.
+	trend_fact : [Metric, Imperial], Str, Db.Lift -> Fact
+	trend_fact = |units, today, l| {
 		label = "12-week trend"
+		window = "in the last ${I64.to_str(StrengthTrend.window_days // 7)} wks"
 		need = "needs ${U64.to_str(StrengthTrend.least_days)} over ${I64.to_str(StrengthTrend.least_span_days // 7)} wks"
 		if List.is_empty(l.points) {
 			{ label, value: "none: no weight logged", tone: Reason }
@@ -84,10 +87,10 @@ LiftFacts :: [].{
 						Unclear => { label, value: "no clear change", tone: Reason }
 					}
 				NoEstimate => { label, value: "none: no one-rep max to read", tone: Reason }
-				Stale(x) => { label, value: "none since ${LiftPage.short_day(x.last)}, over ${I64.to_str(StrengthTrend.stale_days // 7)} wks ago", tone: Reason }
-				TooFewDays(x) => { label, value: if (x.days <= 1) "one day so far, ${need}" else "${StrengthTrend.basis_text(x.days, x.span_days)}, ${need}", tone: Reason }
-				TooShort(x) => { label, value: "${StrengthTrend.basis_text(x.days, x.span_days)}, ${need}", tone: Reason }
-				Uneven(x) => { label, value: "${StrengthTrend.basis_text(x.days, x.span_days)}, too few in one half", tone: Reason }
+				Stale(x) => { label, value: "none since ${LiftPage.dated(today, x.last)}, over ${I64.to_str(StrengthTrend.stale_days // 7)} wks ago", tone: Reason }
+				TooFewDays(x) => { label, value: if (x.days == 0) "none ${window}, ${need}" else if (x.days == 1) "one day ${window}, ${need}" else "${U64.to_str(x.days)} days ${window}, ${need}", tone: Reason }
+				TooShort(x) => { label, value: "${StrengthTrend.basis_text(x.days, x.span_days)} ${window}, ${need}", tone: Reason }
+				Uneven(x) => { label, value: "${StrengthTrend.basis_text(x.days, x.span_days)} ${window}, too few in one half", tone: Reason }
 			}
 		}
 	}
@@ -108,27 +111,29 @@ LiftFacts :: [].{
 		}
 	}
 
-	# the lift's next day in the plan (LiftPage.next_in_plan), and when the
-	# plan's next lifting day does not name it, that it does not
-	plan_facts : List(Db.PlanDay), Str -> List(Fact)
-	plan_facts = |plan, exercise|
-		match LiftPage.next_in_plan(plan, exercise) {
-			Names(d) => [{ label: "next in your plan", value: LiftPage.week_day(d), tone: Plain }]
-			Lifting(d) => [{ label: "next lifting day", value: LiftPage.week_day(d), tone: Plain }, { label: "", value: "its plan does not name this lift", tone: Reason }]
+	# the lift's next day in the plan (LiftPage.next_in_plan): the day a
+	# session names it, or the next lifting day, which may hold it under
+	# other words, so it claims no more than that
+	plan_facts : Db.StrengthView, Str -> List(Fact)
+	plan_facts = |sv, exercise|
+		match LiftPage.next_in_plan(sv.plan, List.map(sv.lifts, |x| x.exercise), exercise) {
+			Names(d) => [{ label: "next in your plan", value: LiftPage.week_day(sv.today, d), tone: Plain }]
+			Lifting(d) => [{ label: "next lifting day", value: LiftPage.week_day(sv.today, d), tone: Plain }]
 			NoneOpen => [{ label: "next in your plan", value: "no lifting day planned", tone: Reason }]
 		}
 
 	# Every fact the card states for a lift, in the order it states them.
-	facts : [Metric, Imperial], List(Db.PlanDay), Db.Lift -> List(Fact)
-	facts = |units, plan, l| {
+	facts : Db.StrengthView, Db.Lift -> List(Fact)
+	facts = |sv, l| {
+		units = sv.mass
 		n = List.len(l.points)
-		last = { label: "last time, ${LiftPage.short_day(l.last_day)}", value: LiftList.sets_text(units, l.last_sets), tone: Plain }
+		last = { label: "last time, ${LiftPage.dated(sv.today, l.last_day)}", value: LiftList.sets_text(units, l.last_sets), tone: Plain }
 		weights =
 			if (n == 0) List.prepend(body_fact(l.body), { label: "heaviest a day", value: "no weight logged", tone: Reason })
 			else if (n == 1) [{ label: "heaviest a day", value: "${LiftPage.mass(units, ((List.first(l.points)) ?? { day: "", kg: 0.0 }).kg)}, one day so far", tone: Plain }]
-			else [{ label: "heaviest a day", value: weights_text(units, l.points), tone: Plain }, change(units, l.points)]
+			else [{ label: "heaviest a day", value: weights_text(units, l.points), tone: Plain }, change(units, sv.today, l.points)]
 		days = { label: "days logged", value: U64.to_str(l.days), tone: Plain }
-		List.join([[last], weights, [e1rm_fact(units, l), trend_fact(units, l), days], plan_facts(plan, l.exercise)])
+		List.join([[last], weights, [e1rm_fact(units, l), trend_fact(units, sv.today, l), days], plan_facts(sv, l.exercise)])
 	}
 
 	# a lift's first and latest heaviest weights, "8 kg to 18 kg"
@@ -172,9 +177,9 @@ LiftFacts :: [].{
 				List.map_with_index(said, |t, i| { text: t, x: room.x, y: room.y + U64.to_f32(i) * fact_pitch, align: Left, size: fact_size, face: Data, color: Theme.ink_muted })
 			}
 			Ok(l) => {
-				title = List.map_with_index(LiftPage.wrap_most(measure, l.exercise, lead, Prose, room.w, 2), |t, i| { text: t, x: room.x, y: room.y + U64.to_f32(i) * (lead + 4.0), align: Left, size: lead, face: Prose, color: Theme.ink })
+				title = List.map_with_index(LiftPage.wrap_most(measure, LiftPage.shown(l.exercise), lead, Prose, room.w, 2), |t, i| { text: t, x: room.x, y: room.y + U64.to_f32(i) * (lead + 4.0), align: Left, size: lead, face: Prose, color: Theme.ink })
 				top = room.y + U64.to_f32(List.len(title)) * (lead + 4.0) + 10.0
-				fs = facts(model.lifts.strength.mass, model.lifts.strength.plan, l)
+				fs = facts(model.lifts.strength, l)
 				all = laid_out(measure, fs, room, top, foot)
 				if all.n == List.len(fs) {
 					List.concat(title, all.out)
@@ -238,28 +243,35 @@ LiftFacts :: [].{
 }
 
 # a lift's change reads up in teal and down in pink by the 2% rule, and
-# about the same within it
+# about the same within it; a first day more than a year back carries its
+# year
 expect {
 	p = |d, kg| { day: d, kg }
-	LiftFacts.change(Metric, [p("2026-08-08", 8.0), p("2026-12-24", 18.0)]) == { label: "since 8 Aug", value: "up 10 kg", tone: Gain }
-		and LiftFacts.change(Metric, [p("2026-08-08", 20.0), p("2026-12-24", 17.5)]) == { label: "since 8 Aug", value: "down 2.5 kg", tone: Drop }
-		and (LiftFacts.change(Metric, [p("2026-08-08", 20.0), p("2026-12-24", 20.2)])).value == "about the same"
+	LiftFacts.change(Metric, "2026-12-25", [p("2026-08-08", 8.0), p("2026-12-24", 18.0)]) == { label: "since 8 Aug", value: "up 10 kg", tone: Gain }
+		and LiftFacts.change(Metric, "2026-12-25", [p("2026-08-08", 20.0), p("2026-12-24", 17.5)]) == { label: "since 8 Aug", value: "down 2.5 kg", tone: Drop }
+		and (LiftFacts.change(Metric, "2026-12-25", [p("2026-08-08", 20.0), p("2026-12-24", 20.2)])).value == "about the same"
+		and (LiftFacts.change(Metric, "2026-12-25", [p("2025-05-30", 20.0), p("2026-12-24", 30.0)])).label == "since 30 May 2025"
 }
 
 # every number a lift cannot have says why in its place: a lift with no
 # weight, one day so far, every set past the ceiling, holds only, a
-# trend's missing days, a stale one, and no lifting day in the plan
+# trend's missing days in its twelve weeks, a stale one, and no lifting
+# day in the plan; a next lifting day whose detail does not name the lift
+# is said as that, and claims nothing more
 expect {
 	l = { exercise: "Glute Bridge", points: [], e1rm: HoldsOnly, trend: NoEstimate, days: 2, last_day: "2026-12-24", last_sets: [{ exercise: "Glute Bridge", sets: 3, reps: 12, kg: 0.0, hold_s: 0, per_side: Bool.False }], body: Reps([{ day: "2026-12-10", n: 12 }, { day: "2026-12-24", n: 15 }]) }
 	values = |fs| List.map(fs, |f| "${f.label}: ${f.value}")
 	one = { ..l, exercise: "Goblet Squat", points: [{ day: "2026-12-24", kg: 18.0 }], e1rm: Est({ kg: 24.0, reps: 10, approx: Bool.False }), trend: TooFewDays({ days: 1, span_days: 0 }), days: 1, body: NoBody }
-	values(LiftFacts.facts(Metric, [], l)) == ["last time, 24 Dec: 3x12", "heaviest a day: no weight logged", "most reps in a set: 12 to 15", "one-rep max, est.: none: no weight logged", "12-week trend: none: no weight logged", "days logged: 2", "next in your plan: no lifting day planned"]
-		and values(LiftFacts.facts(Metric, [{ day: "2026-12-27", detail: "goblet squat" }], one)) == ["last time, 24 Dec: 3x12", "heaviest a day: 18 kg, one day so far", "one-rep max, est.: 24 kg", "12-week trend: one day so far, needs 4 over 8 wks", "days logged: 1", "next in your plan: Sun 27 Dec"]
+	sv = |plan, lifts| { ..Db.empty_strength_view, plan, lifts, today: "2026-12-25" }
+	values(LiftFacts.facts(sv([], [l]), l)) == ["last time, 24 Dec: 3x12", "heaviest a day: no weight logged", "most reps in a set: 12 to 15", "one-rep max, est.: none: no weight logged", "12-week trend: none: no weight logged", "days logged: 2", "next in your plan: no lifting day planned"]
+		and values(LiftFacts.facts(sv([{ day: "2026-12-27", detail: "goblet squat" }], [one]), one)) == ["last time, 24 Dec: 3x12", "heaviest a day: 18 kg, one day so far", "one-rep max, est.: 24 kg", "12-week trend: one day in the last 12 wks, needs 4 over 8 wks", "days logged: 1", "next in your plan: Sun 27 Dec"]
 		and (LiftFacts.e1rm_fact(Metric, { ..one, e1rm: OverCeiling })).value == "none: every set over 12 reps"
 		and (LiftFacts.e1rm_fact(Metric, { ..one, e1rm: HoldsOnly })).value == "none: holds only"
-		and (LiftFacts.trend_fact(Metric, { ..one, trend: Stale({ last: "2026-08-02" }) })).value == "none since 2 Aug, over 4 wks ago"
-		and (LiftFacts.trend_fact(Metric, { ..one, trend: Uneven({ days: 6, span_days: 70 }) })).value == "6 days over 10 wks, too few in one half"
-		and List.map(LiftFacts.plan_facts([{ day: "2026-12-26", detail: "upper body" }], "Goblet Squat"), |f| f.value) == ["Sat 26 Dec", "its plan does not name this lift"]
+		and (LiftFacts.trend_fact(Metric, "2026-12-25", { ..one, trend: Stale({ last: "2026-08-02" }) })).value == "none since 2 Aug, over 4 wks ago"
+		and (LiftFacts.trend_fact(Metric, "2026-12-25", { ..one, trend: Uneven({ days: 6, span_days: 70 }) })).value == "6 days over 10 wks in the last 12 wks, too few in one half"
+		and (LiftFacts.trend_fact(Metric, "2026-12-25", { ..one, days: 20, trend: TooFewDays({ days: 1, span_days: 0 }) })).value == "one day in the last 12 wks, needs 4 over 8 wks"
+		and values(LiftFacts.plan_facts(sv([{ day: "2026-12-26", detail: "upper body" }], [one]), "Goblet Squat")) == ["next lifting day: Sat 26 Dec"]
+		and values(LiftFacts.plan_facts(sv([{ day: "2026-12-26", detail: "" }], [one]), "Goblet Squat")) == ["next lifting day: Sat 26 Dec"]
 }
 
 # weights logged in pounds read in pounds at the precision they were

@@ -382,9 +382,10 @@ Bus :: [].{
 	pane_refusal = |s| if (s == "" or List.contains(pane_words, s)) "" else "pane ${s} not coach or views"
 
 	# ── the lifts tab's lift ─────────────────────────────────────────────
-	# A directive names a lift by its name as the athlete logged it. Case
-	# and the spaces around it aside, it names the logged lift whose name
-	# reads the same. A name that reads as no logged lift's is unknown, and
+	# A directive names a lift by its name as the athlete logged it: the
+	# logged name it spells exactly, else, case and the spaces around it
+	# aside, the first logged name that reads the same, so of two names that
+	# differ only in case each is reached by its own spelling. A name that reads as no logged lift's is unknown, and
 	# the refusal names up to three logged lifts whose names hold it, so a
 	# coach that wrote part of a name learns the whole one. The CLI judges
 	# a name before it writes the row and the window judges it again
@@ -392,9 +393,13 @@ Bus :: [].{
 	lift_named : List(Str), Str -> Try(Str, [Unknown(List(Str))])
 	lift_named = |names, asked| {
 		want = folded_name(asked)
-		match List.find_first(names, |n| folded_name(n) == want) {
+		match List.find_first(names, |n| n == asked) {
 			Ok(n) => Ok(n)
-			Err(_) => Err(Unknown(List.take_first(List.keep_if(names, |n| Str.contains(folded_name(n), want)), 3)))
+			Err(_) =>
+				match List.find_first(names, |n| folded_name(n) == want) {
+					Ok(n) => Ok(n)
+					Err(_) => Err(Unknown(List.take_first(List.keep_if(names, |n| Str.contains(folded_name(n), want)), 3)))
+				}
 		}
 	}
 
@@ -673,3 +678,7 @@ expect {
 		and Bus.lift_refusal([], "Bench Press") == "lift Bench Press: no lift is logged yet"
 		and Bus.lift_named(names, "squat") == Err(Unknown(["Goblet Squat", "Back Squat"]))
 }
+# two logged names that differ only in case are each reached by their own
+# spelling, and a third spelling reaches the first of them
+expect Bus.lift_named(["Goblet Squat", "Goblet squat"], "Goblet squat") == Ok("Goblet squat") and Bus.lift_named(["Goblet Squat", "Goblet squat"], "Goblet Squat") == Ok("Goblet Squat") and Bus.lift_named(["Goblet Squat", "Goblet squat"], "GOBLET SQUAT") == Ok("Goblet Squat")
+	and Bus.lift_named(["Squat 🔥", "Squat"], "Squat 🔥") == Ok("Squat 🔥")

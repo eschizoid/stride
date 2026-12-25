@@ -1,6 +1,7 @@
 import core.StrengthTrend
 import core.Units
 import Db
+import DbKit
 import Labels
 import Scene
 import Theme
@@ -39,6 +40,18 @@ LiftPage :: [].{
 	clamp : F32, F32, F32 -> F32
 	clamp = |v, lo, hi| F32.max(lo, F32.min(hi, v))
 
+	# The charts' row stands under the cards only where it leaves them their
+	# room: on a Full window the cards' least height, band_least; below Full,
+	# where the stage stands over the numbers, the stage's least height,
+	# stage_least, which holds its words and a plot, and the numbers' least,
+	# facts_least. A window shorter than that, as 1920 by 1080 at 150% with
+	# the coach panel open, gives the charts' room to the lift.
+	stage_least : F32
+	stage_least = 190
+
+	facts_least : F32
+	facts_least = 220
+
 	layout : { w : F32, h : F32 } -> Page
 	layout = |win| {
 		top = Theme.body_top
@@ -49,7 +62,8 @@ LiftPage :: [].{
 		gap = Theme.card_gap
 		room = foot - top
 		chart_h = clamp(room * 0.28, chart_least, chart_most)
-		charts = !(Theme.narrow(win.w)) and room - chart_h - gap >= band_least
+		cards_least = if (Theme.full(win.w)) band_least else stage_least + gap + facts_least
+		charts = !(Theme.narrow(win.w)) and room - chart_h - gap >= cards_least
 		band_bottom = if (charts) foot - chart_h - gap else foot
 		band_h = F32.max(0.0, band_bottom - top)
 		half = (cw - gap) / 2.0
@@ -70,7 +84,7 @@ LiftPage :: [].{
 		} else {
 			list_w = clamp(cw * 0.4, 150.0, 260.0)
 			rx = l + list_w + gap
-			stage_h = clamp(band_h * 0.36, 110.0, 320.0)
+			stage_h = clamp(band_h * 0.36, stage_least, 320.0)
 			{
 				list: { x: l, y: top, w: list_w, h: band_h },
 				stage: { x: rx, y: top, w: r - rx, h: stage_h },
@@ -86,21 +100,29 @@ LiftPage :: [].{
 	# ── the lifts in the list's order ──────────────────────────────────────
 	# The last session's lifts first, in the order it logged them, then
 	# every other lift ever logged as the book orders it, the newest first.
+	# A lift is held by its name as stored, which the bus and the focus row
+	# name it by; the session's rows carry the name as drawn (DbKit.named),
+	# so a lift joins the first group by its drawn name.
 	ordered : Db.StrengthView -> List(Db.Lift)
 	ordered = |sv| {
-		names = last_names(sv)
-		first = List.keep_oks(names, |n| List.find_first(sv.lifts, |l| l.exercise == n))
-		List.concat(first, List.keep_if(sv.lifts, |l| !(List.contains(names, l.exercise))))
+		first = firsts(sv)
+		List.concat(first, List.keep_if(sv.lifts, |l| !(List.any(first, |f| f.exercise == l.exercise))))
 	}
 
-	# the last session's lifts by name, each once, in the order it logged
-	# them
-	last_names : Db.StrengthView -> List(Str)
-	last_names = |sv| List.fold(sv.last.log.rows, [], |acc, r| if (List.contains(acc, r.exercise)) acc else List.append(acc, r.exercise))
+	# a lift's name as the window draws it
+	shown : Str -> Str
+	shown = |name| DbKit.named(name, "lift")
+
+	# the last session's lifts, each once, in the order it logged them
+	firsts : Db.StrengthView -> List(Db.Lift)
+	firsts = |sv| {
+		names = List.fold(sv.last.log.rows, [], |acc, r| if (List.contains(acc, r.exercise)) acc else List.append(acc, r.exercise))
+		List.keep_oks(names, |n| List.find_first(sv.lifts, |l| shown(l.exercise) == n))
+	}
 
 	# how many of the list's first lifts are the last session's
 	in_last : Db.StrengthView -> U64
-	in_last = |sv| List.count_if(last_names(sv), |n| List.any(sv.lifts, |l| l.exercise == n))
+	in_last = |sv| List.len(firsts(sv))
 
 	# The open lift's place in the list: the lift the state names, or the
 	# list's first when no lift has that name.
@@ -200,14 +222,25 @@ LiftPage :: [].{
 
 	# ── the plan ───────────────────────────────────────────────────────────
 	# A lift's next day in the plan: the first open strength session from
-	# today on whose detail names the lift, case aside; else the first open
-	# strength session, which names no lift; else none.
+	# today on whose detail names the lift; else the first open strength
+	# session, which may hold the lift under words the window cannot read as
+	# its name, so it is the next lifting day and no more; else none. A
+	# detail names a lift when the lift's words stand in it whole and in
+	# order, case aside, and no longer logged name covers them there, so
+	# "Goblet Squat 3x10" names Goblet Squat and not Squat, and "tomorrow"
+	# names no Row.
 	NextDay : [Names(Str), Lifting(Str), NoneOpen]
 
-	next_in_plan : List(Db.PlanDay), Str -> NextDay
-	next_in_plan = |plan, exercise| {
-		low = Str.with_ascii_lowercased(exercise)
-		match List.find_first(plan, |p| Str.contains(Str.with_ascii_lowercased(p.detail), low)) {
+	next_in_plan : List(Db.PlanDay), List(Str), Str -> NextDay
+	next_in_plan = |plan, names, exercise| {
+		mine = words_of(exercise)
+		longer = List.keep_if(List.map(names, words_of), |w| List.len(w) > List.len(mine))
+		holds = |p| {
+			dw = words_of(p.detail)
+			k = List.len(mine)
+			k > 0 and List.any(held_at(dw, mine), |i| !(List.any(longer, |lw| List.any(held_at(dw, lw), |j| j <= i and j + List.len(lw) >= i + k))))
+		}
+		match List.find_first(plan, holds) {
 			Ok(p) => Names(p.day)
 			Err(_) =>
 				match List.first(plan) {
@@ -215,6 +248,32 @@ LiftPage :: [].{
 					Err(_) => NoneOpen
 				}
 		}
+	}
+
+	# a text's words as the plan rule reads them: runs of ASCII letters and
+	# digits, lower case
+	words_of : Str -> List(Str)
+	words_of = |s| {
+		w = List.fold(
+			Str.to_utf8(Str.with_ascii_lowercased(s)),
+			{ done: [], cur: [] },
+			|acc, b|
+				if (b >= 97 and b <= 122) or (b >= 48 and b <= 57) {
+					{ ..acc, cur: List.append(acc.cur, b) }
+				} else if List.is_empty(acc.cur) {
+					acc
+				} else {
+					{ done: List.append(acc.done, Str.from_utf8_lossy(acc.cur)), cur: [] }
+				},
+		)
+		if (List.is_empty(w.cur)) w.done else List.append(w.done, Str.from_utf8_lossy(w.cur))
+	}
+
+	# where a run of words stands whole in a text's words
+	held_at : List(Str), List(Str) -> List(U64)
+	held_at = |text, run| {
+		k = List.len(run)
+		if (k == 0 or k > List.len(text)) [] else List.keep_oks(List.map_with_index(List.repeat({}, List.len(text) - k + 1), |_u, i| i), |i| if (List.sublist(text, { start: i, len: k }) == run) Ok(i) else Err(No))
 	}
 
 	# ── days in words ──────────────────────────────────────────────────────
@@ -231,11 +290,24 @@ LiftPage :: [].{
 		if (mm >= 1 and mm <= 12 and dd >= 1 and dd <= 31) "${U64.to_str(dd)} ${month_word(mm)}" else d
 	}
 
+	# A day in words as of `today`: its day of the month and its month, and
+	# its year too when it lies more than a year from today, "30 May 2025",
+	# so no date reads as this year's that is not.
+	dated : Str, Str -> Str
+	dated = |today, d| if (far(today, d)) "${short_day(d)} ${Str.from_utf8_lossy(List.take_first(Str.to_utf8(d), 4))}" else short_day(d)
+
+	far : Str, Str -> Bool
+	far = |today, d|
+		match (StrengthTrend.day_number(today), StrengthTrend.day_number(d)) {
+			(Ok(t), Ok(n)) => t - n > 365 or n - t > 365
+			_ => Bool.False
+		}
+
 	# the same with its weekday first, "Sun 27 Dec", as the plan names a day
-	week_day : Str -> Str
-	week_day = |d|
+	week_day : Str, Str -> Str
+	week_day = |today, d|
 		match StrengthTrend.day_number(d) {
-			Ok(n) if n >= 0 => "${(List.get(["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"], I64.to_u64_wrap(n % 7))) ?? ""} ${short_day(d)}"
+			Ok(n) if n >= 0 => "${(List.get(["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"], I64.to_u64_wrap(n % 7))) ?? ""} ${dated(today, d)}"
 			_ => d
 		}
 }
@@ -268,15 +340,26 @@ expect {
 		and LiftPage.open_at(ls, "Row") == 3 and LiftPage.open_at(ls, "") == 0 and LiftPage.open_at(ls, "Bench") == 0
 }
 
-# a lift's next day: the first open strength session whose detail names
-# it, case aside, else the first open one, else none
+# a lift's next day: the first open strength session whose detail holds
+# its words whole, case aside, and not inside a longer logged name, else
+# the first open one, else none. "Goblet Squat 3x10" names Goblet Squat
+# and not Squat, "tomorrow" names no Row, and "bench press 3x5" names no
+# Barbell Bench Press, whose next day is then only the next lifting day
 expect {
-	plan = [{ day: "2026-12-26", detail: "upper body: rows, presses" }, { day: "2026-12-27", detail: "Goblet squat 3x10, glute bridge" }]
-	LiftPage.next_in_plan(plan, "Goblet Squat") == Names("2026-12-27") and LiftPage.next_in_plan(plan, "Deadlift") == Lifting("2026-12-26") and LiftPage.next_in_plan([], "Deadlift") == NoneOpen
+	plan = [{ day: "2026-12-26", detail: "upper body: rows, tomorrow" }, { day: "2026-12-27", detail: "Goblet squat 3x10, glute bridge" }, { day: "2026-12-28", detail: "squat 5x5" }, { day: "2026-12-29", detail: "bench press 3x5" }]
+	names = ["Goblet Squat", "Squat", "Row", "Barbell Bench Press", "Deadlift"]
+	at = |ex| LiftPage.next_in_plan(plan, names, ex)
+	at("Goblet Squat") == Names("2026-12-27") and at("Squat") == Names("2026-12-28") and at("Row") == Lifting("2026-12-26")
+		and at("Barbell Bench Press") == Lifting("2026-12-26") and at("Deadlift") == Lifting("2026-12-26")
+		and LiftPage.next_in_plan([], names, "Deadlift") == NoneOpen
+		and LiftPage.next_in_plan([{ day: "2026-12-26", detail: "" }], names, "Squat") == Lifting("2026-12-26")
+		and LiftPage.words_of("Goblet squat 3x10, glute-bridge") == ["goblet", "squat", "3x10", "glute", "bridge"]
 }
 
-# a day reads as its weekday, its day of the month and its month
-expect LiftPage.week_day("2026-12-27") == "Sun 27 Dec" and LiftPage.short_day("2026-08-08") == "8 Aug" and LiftPage.week_day("soon") == "soon" and LiftPage.week_day("1970-01-01") == "Thu 1 Jan"
+# a day reads as its weekday, its day of the month and its month, and its
+# year when it lies more than a year from today
+expect LiftPage.week_day("2026-12-25", "2026-12-27") == "Sun 27 Dec" and LiftPage.dated("2026-12-25", "2026-08-08") == "8 Aug" and LiftPage.week_day("2026-12-25", "soon") == "soon" and LiftPage.week_day("2026-12-25", "1970-01-01") == "Thu 1 Jan 1970"
+	and LiftPage.dated("2026-12-25", "2025-05-30") == "30 May 2025" and LiftPage.dated("2026-12-25", "2025-12-26") == "26 Dec" and LiftPage.dated("", "2024-11-02") == "2 Nov"
 
 # a line too wide is cut with three dots; a text wraps between words, a
 # word wider than the width cut to it; and a text held to two lines ends

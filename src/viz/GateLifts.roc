@@ -124,6 +124,7 @@ GateLifts :: [].{
 			weeks: List.map_with_index(GateKit.week_starts, |mon, i| { mon, total: 2 + U64.to_i64_wrap(i % 3), with_sets: 1 + U64.to_i64_wrap(i % 2) }),
 			tonnage: List.map_with_index(List.take_last(GateKit.months, 12), |month, i| { month, kg: 9000.0 + U64.to_f64(i % 5) * 2500.0, covered: 3 + U64.to_i64_wrap(i % 4), total: 8, partial: i == 11 }),
 			plan: [{ day: "2026-11-14", detail: "upper body" }, { day: "2026-11-16", detail: "Wide Grip Chest Press 4x8, Plank" }],
+			today: "2026-11-13",
 			mass,
 		}
 		with_session(base, GateKit.set_rows, lifts)
@@ -148,6 +149,12 @@ GateLifts :: [].{
 		{ ..sv, lifts: List.map(one, |l| { ..l, last_day: "2026-11-09", last_sets: List.keep_if(rows, |r| r.exercise == l.exercise) }), last: { ..sv.last, name: "Morning Workout", log: { rows, pasted: Bool.False } }, unlogged: [], weeks: List.map_with_index(GateKit.week_starts, |mon, i| { mon, total: if (i == 11) 1 else 0, with_sets: if (i == 11) 1 else 0 }), tonnage: [{ month: "2026-11", kg: 240.0, covered: 1, total: 1, partial: Bool.True }], plan: [] }
 	}
 
+	# The sizes the lifts tab is gated at: every gate size and the views'
+	# share of 1920 by 1080 at 150% with the coach panel open, a Half view
+	# too short for the charts' row beside the stage
+	sizes : List({ w : F32, h : F32 })
+	sizes = List.append(GateKit.sizes, { w: 618.0, h: 686.0 })
+
 	# the page's states for an athlete: a lifter at the top of the list, in
 	# pounds scrolled with a lift further down open, with the find field
 	# open on a few letters and on letters no lift holds, with a lift that
@@ -159,7 +166,7 @@ GateLifts :: [].{
 				GateKit.athletes,
 				|a| List.join(
 					List.map(
-						GateKit.sizes,
+						sizes,
 						|sz| {
 							base = { ..GateKit.athlete_model(a, sz), view: 9 }
 							at = |sv, f| { ..base, lifts: f({ ..base.lifts, strength: sv }) }
@@ -197,7 +204,7 @@ GateLifts :: [].{
 	facts_of : Ui.Model -> List(LiftFacts.Fact)
 	facts_of = |m|
 		match LiftPage.open_lift(m) {
-			Ok(l) => LiftFacts.facts(m.lifts.strength.mass, m.lifts.strength.plan, l)
+			Ok(l) => LiftFacts.facts(m.lifts.strength, l)
 			Err(_) => []
 		}
 }
@@ -231,7 +238,7 @@ expect List.all(
 	GateKit.panel_sizes,
 	|sz| {
 		p = LiftPage.layout(sz)
-		p.stage.h >= 110.0 and p.stage.w > 150.0 and p.facts.h >= p.stage.h - 0.01 and p.list.w >= 150.0
+		p.stage.h >= LiftPage.stage_least and p.stage.w > 150.0 and p.facts.h >= p.stage.h - 0.01 and p.list.w >= 150.0
 	},
 )
 
@@ -346,7 +353,7 @@ expect {
 	bridge = at("with the bridge open ")
 	values = |f| List.map(GateLifts.facts_of(f.model), |x| x.value)
 	stage = |f| LiftStage.drawn(f.model, GateKit.measure)
-	List.contains(values(squat), "8 kg, one day so far") and List.contains(values(squat), "10.7 kg") and List.contains(values(squat), "one day so far, needs 4 over 8 wks")
+	List.contains(values(squat), "8 kg, one day so far") and List.contains(values(squat), "10.7 kg") and List.contains(values(squat), "one day in the last 12 wks, needs 4 over 8 wks")
 		and List.contains(values(bridge), "no weight logged") and List.contains(values(bridge), "none: no weight logged") and List.contains(values(bridge), "12, one day so far")
 		and (stage(squat)).title == "heaviest weight a day, kg" and (stage(squat)).note == LiftStage.one_day_text
 		and (stage(bridge)).title == "most reps in one set a day"
@@ -362,7 +369,7 @@ expect List.all(
 		card = d.st.box
 		match d.plot {
 			Ok(p) => List.all(p.pts, |pt| Marks.inside(pt.x, pt.y, card))
-			Err(_) => Theme.narrow(f.model.win.w) or d.title == LiftStage.nothing_text
+			Err(_) => d.title == LiftStage.nothing_text
 		}
 	},
 )
@@ -472,7 +479,7 @@ expect {
 					v.shown,
 					|s|
 						match s.item.kind {
-							Row(l) => Str.join_with(s.item.lines, " ") == Str.join_with(List.keep_if(Str.split_on(l.exercise, " "), |x| x != ""), " ") and List.all(s.item.lines, |ln| face(ln, LiftList.name_size, Prose) <= LiftList.name_room(v.room) + 0.01)
+							Row(l) => Str.join_with(s.item.lines, " ") == Str.join_with(List.keep_if(Str.split_on(LiftPage.shown(l.exercise), " "), |x| x != ""), " ") and List.all(s.item.lines, |ln| face(ln, LiftList.name_size, Prose) <= LiftList.name_room(v.room) + 0.01)
 							_ => Bool.True
 						},
 				)
@@ -490,4 +497,16 @@ expect {
 	asked = UpdateLifts.step({ model: far, d: Devices.none, keys: Devices.none, m0: { x: 0.0, y: 0.0 }, view: 9, wheel_by: 0, lift: name, measure: GateKit.measure })
 	v = LiftList.view({ ..far, lifts: asked }, GateKit.measure)
 	asked.off > 0 and List.any(v.shown, |s| LiftList.is_lift(s.item, name)) and Scroll.hidden(v.off, v.n_shown, v.total).above > 0
+}
+
+# A lift is held, matched and published by its name as stored, and drawn
+# by its name as the window draws it (DbKit.named): "Squat 🔥" is reached
+# by that name, its open lift names it so, and its row draws "Squat"
+expect {
+	f = (List.find_first(GateLifts.lifts_models, |e| Str.ends_with(e.name, " lifts at ${GateKit.size_name(GateKit.default_size)}"))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	sv = f.model.lifts.strength
+	hot = GateLifts.lift("Squat 🔥", [{ day: "2026-11-09", kg: 60.0 }], HoldsOnly, NoEstimate)
+	m = { ..f.model, lifts: { ..f.model.lifts, strength: { ..sv, lifts: List.append(sv.lifts, hot) }, open: "Squat 🔥" } }
+	UpdateLifts.refusal(m, "Squat 🔥") == "" and LiftPage.open_lift(m).map_ok(|x| x.exercise) == Ok("Squat 🔥") and LiftPage.shown("Squat 🔥") == "Squat"
+		and UpdateLifts.asked(m, "Squat 🔥") == Ok("Squat 🔥")
 }

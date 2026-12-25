@@ -317,8 +317,10 @@ Strength's own tab, the `lifts` pill (view 9, captured as `lifts.png`), is a pag
 lifts at the left, a stage in the middle, the open lift's numbers at the right, and under them two charts of all
 lifting. `LiftPage` places the cards: on a Full window the list, the stage and the numbers stand side by side; below
 Full the list keeps the left and the stage stands over the numbers; the charts' row stands under the cards on any window
-wider than Narrow that leaves the cards their least height, and a Narrow window, as beside the coach panel on the
-smallest window, gives that room to the lift and draws neither chart. Each is a card of its own.
+wider than Narrow that leaves the cards their least height (on a Full window 250 points; below Full the stage's 190,
+which hold its words and a plot, and the numbers' 220), and any other window, a Narrow one as beside the coach panel on
+the smallest window, or a short Half one as 1920 by 1080 at 150% beside the open panel, gives that room to the lift and
+draws neither chart. Each is a card of its own.
 
 The list (`LiftList`) holds every lift ever logged, weighted or not: first the last session's lifts, in the order it
 logged them, under a heading naming the session's day (`last logged session, Mon 9 Nov`, or `last session` when its sets
@@ -344,12 +346,12 @@ name, so a reload keeps it, and with no lift named the list's first is open.
 The stage (`LiftStage`) is where the open lift's movement stands once one is drawn for it. No lift has one yet, so the
 stage says in words that this lift has no movement to show, and charts its history in the room: its heaviest weight a
 day in the athlete's units, from zero to a round step past its heaviest, a tick at each step and the months it spans
-named under it (its first and last days for a span under a month), the line straight from day to day in lifting's colour
-with a dot on each day while they are few and the newest stated at its point. A lift logged without a weight charts its
-most reps in one set a day (one side's for a set done per side), or its longest hold, and a lift logged on one day is
-its one dot, with a line under the title saying the line starts with the second. A stage too short for a plot keeps its
-words. `LiftStage.stage` hands a movement's drawer the stage's box, the room inside it, the open lift and its `Demo`,
-which is `NoDemo` for every lift today.
+named under it, or past two years of span each year (its first and last days for a span under a month), the line
+straight from day to day in lifting's colour with a dot on each day while they are few and the newest stated at its
+point. A lift logged without a weight charts its most reps in one set a day (one side's for a set done per side), or its
+longest hold, and a lift logged on one day is its one dot, with a line under the title saying the line starts with the
+second. A stage too short for a plot keeps its words. `LiftStage.stage` hands a movement's drawer the stage's box, the
+room inside it, the open lift and its `Demo`, which is `NoDemo` for every lift today.
 
 The numbers (`LiftFacts`) name the open lift at the lead's size and state a fact a line, its label at the left in the
 faint ink and its value at the right, under its label when both do not fit: its sets the last time and that day; its
@@ -359,13 +361,16 @@ estimate of the newest day that gives one, by Epley on one side's reps for a set
 made from 11 or 12 reps (ADR 0018); that estimate's trend over the twelve weeks to today, the rule `stride strength`
 reads (core.StrengthTrend), as where its line starts and ends and how it reads (`100 to 106 kg, rising`), or
 `no clear change`; the days it was logged on; and its next day in the plan: the first open strength session from today
-whose detail names it, else the first open strength session, said to name no lift, else that none is planned. Every
-number a lift cannot have stands as its reason (ADR 0009, ADR 0026): `one day so far` for a lift logged once, with what
-a trend needs; `no weight logged` for a lift logged without one, its most reps or longest hold in the weights' place;
-`none: every set over 12 reps`, `none: holds only` and `none until the next analyze` for the estimate; and for the trend
-the days and weeks there are against the days and weeks it needs, an uneven spread, or the day of the last estimate when
-it is older than four weeks. A card too short for every fact states those that fit and a last line counting the rest.
-With no lift logged at all the card says what stands there and what fills it.
+whose detail holds its name's words whole, case aside, and not inside a longer logged name (so `Goblet Squat 3x10` names
+Goblet Squat and not Squat), else the first open strength session as the next lifting day, which may hold the lift under
+other words and claims no more, else that none is planned. Any day more than a year from today carries its year
+(`since 30 May 2025`). Every number a lift cannot have stands as its reason (ADR 0009, ADR 0026): `one day so far` for a
+lift logged once, with what a trend needs; `no weight logged` for a lift logged without one, its most reps or longest
+hold in the weights' place; `none: every set over 12 reps`, `none: holds only` and `none until the next analyze` for the
+estimate; and for the trend the days there are in its twelve weeks against the days and weeks it needs, an uneven
+spread, or the day of the last estimate when it is older than four weeks. A card too short for every fact states those
+that fit and a last line counting the rest. With no lift logged at all the card says what stands there and what fills
+it.
 
 Under the cards, `all lifting, sessions a week:` charts twelve Monday-started weeks of strength sessions as stacks split
 into sessions with sets logged and without, the current week faded, under a heading whose key puts a swatch in each

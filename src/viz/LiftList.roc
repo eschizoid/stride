@@ -110,46 +110,62 @@ LiftList :: [].{
 	}
 
 	# ── what the list holds ────────────────────────────────────────────────
-	# An item: a heading line, or a lift's row with its name's lines.
+	# An entry: a heading line, its words already fitted, or a lift. A lift's
+	# row is laid out (its name wrapped to the column, so its height known)
+	# only when the list reaches it: the rows on screen, and on a frame that
+	# needs the list's end, the rows that fit at its foot. So a frame lays
+	# out what it draws, however many lifts are on record.
+	Entry : [Head(Str, [Bright, Muted, Faint], F32), Row(Db.Lift)]
+
+	# An item: an entry laid out, with a row's name on its lines and its
+	# height.
 	Item : { kind : [Head(Str, [Bright, Muted, Faint]), Row(Db.Lift)], lines : List(Str), h : F32 }
+
+	laid : Scene.Measure, Labels.Rect, Entry -> Item
+	laid = |measure, room, e|
+		match e {
+			Head(t, tone, h) => { kind: Head(t, tone), lines: [], h }
+			Row(l) => {
+				lines = name_lines(measure, LiftPage.shown(l.exercise), name_room(room))
+				{ kind: Row(l), lines, h: row_height(List.len(lines)) }
+			}
+		}
 
 	# the session the list heads: logged, or with no sets, which the heading
 	# says
 	head_text : Db.StrengthView -> Str
-	head_text = |sv| if (List.is_empty(sv.last.log.rows)) "last session, ${LiftPage.week_day(sv.last.day)}" else "last logged session, ${LiftPage.week_day(sv.last.day)}"
+	head_text = |sv| if (List.is_empty(sv.last.log.rows)) "last session, ${LiftPage.week_day(sv.today, sv.last.day)}" else "last logged session, ${LiftPage.week_day(sv.today, sv.last.day)}"
 
 	# the newer sessions that have no sets, named on one line
-	unlogged_note : List(Db.Unlogged) -> Str
-	unlogged_note = |us|
+	unlogged_note : Str, List(Db.Unlogged) -> Str
+	unlogged_note = |today, us|
 		match us {
 			[] => ""
-			_ => "newer, no sets logged: ${Str.join_with(List.map(us, |u| LiftPage.short_day(u.day)), ", ")}"
+			_ => "newer, no sets logged: ${Str.join_with(List.map(us, |u| LiftPage.dated(today, u.day)), ", ")}"
 		}
 
 	others_text : Str
 	others_text = "every other lift, newest first"
 
-	# The items while no find field is open: the heading, the session's
+	# The entries while no find field is open: the heading, the session's
 	# name, the newer unlogged sessions, why the session has no lifts when
 	# it has none, its lifts, then the heading over every other lift and
 	# their rows.
-	items : Scene.Measure, Db.StrengthView, Labels.Rect -> List(Item)
-	items = |measure, sv, room| {
+	entries : Scene.Measure, Db.StrengthView, Labels.Rect -> List(Entry)
+	entries = |measure, sv, room| {
 		w = room.w - 6.0
-		head = |s, tone| { kind: Head(LiftPage.cut(measure, s, head_size, Data, w), tone), lines: [], h: head_pitch }
-		ls = LiftPage.ordered(sv)
+		head = |s, tone| Head(LiftPage.cut(measure, s, head_size, Data, w), tone, head_pitch)
+		ls = List.map(LiftPage.ordered(sv), |l| Row(l))
 		n_last = LiftPage.in_last(sv)
-		row = |l| { kind: Row(l), lines: name_lines(measure, l.exercise, name_room(room)), h: 0.0 }
-		rows = List.map(ls, |l| { ..row(l), h: row_height(List.len((row(l)).lines)) })
-		note = unlogged_note(sv.unlogged)
+		note = unlogged_note(sv.today, sv.unlogged)
 		List.join([
 			if (sv.last.id < 0) [] else [head(head_text(sv), Muted)],
 			if (sv.last.id < 0 or sv.last.name == "") [] else [head(sv.last.name, Faint)],
 			if (note == "") [] else [head(note, Faint)],
 			if (sv.last.id >= 0 and n_last == 0) [head(if (sv.last.log.pasted) "no sets read - the description holds text no adapter parsed" else "no sets logged in it", Faint)] else [],
-			List.take_first(rows, n_last),
-			if (List.len(rows) > n_last) [{ kind: Head(LiftPage.cut(measure, others_text, head_size, Data, w), Muted), lines: [], h: head_pitch + 6.0 }] else [],
-			List.drop_first(rows, n_last),
+			List.take_first(ls, n_last),
+			if (List.len(ls) > n_last) [Head(LiftPage.cut(measure, others_text, head_size, Data, w), Muted, head_pitch + 6.0)] else [],
+			List.drop_first(ls, n_last),
 		])
 	}
 
@@ -159,93 +175,147 @@ LiftList :: [].{
 	found : Db.StrengthView, Str -> List(Db.Lift)
 	found = |sv, query| {
 		ls = LiftPage.ordered(sv)
-		List.keep_oks(MapList.matches(query, List.map(ls, |l| { name: l.exercise, also: [], sports: [] })), |m| List.get(ls, m.place))
+		List.keep_oks(MapList.matches(query, List.map(ls, |l| { name: LiftPage.shown(l.exercise), also: [], sports: [] })), |m| List.get(ls, m.place))
 	}
 
-	# the items while the find field is open: the lifts it keeps, or two
+	# the entries while the find field is open: the lifts it keeps, or two
 	# lines saying none does and how many there are
-	found_items : Scene.Measure, Db.StrengthView, Str, Labels.Rect -> List(Item)
-	found_items = |measure, sv, query, room| {
+	found_entries : Scene.Measure, Db.StrengthView, Str, Labels.Rect -> List(Entry)
+	found_entries = |measure, sv, query, room| {
 		fs = found(sv, query)
 		if List.is_empty(fs) {
 			w = room.w - 6.0
 			[
-				{ kind: Head(LiftPage.cut(measure, "no lift called \"${Str.trim(query)}\"", head_size, Data, w), Muted), lines: [], h: head_pitch },
-				{ kind: Head(LiftPage.cut(measure, "${U64.to_str(List.len(sv.lifts))} lifts logged; backspace to widen", head_size, Data, w), Faint), lines: [], h: head_pitch },
+				Head(LiftPage.cut(measure, "no lift called \"${Str.trim(query)}\"", head_size, Data, w), Muted, head_pitch),
+				Head(LiftPage.cut(measure, "${U64.to_str(List.len(sv.lifts))} lifts logged; backspace to widen", head_size, Data, w), Faint, head_pitch),
 			]
 		} else {
-			List.map(
-				fs,
-				|l| {
-					lines = name_lines(measure, l.exercise, name_room(room))
-					{ kind: Row(l), lines, h: row_height(List.len(lines)) }
-				},
-			)
+			List.map(fs, |l| Row(l))
 		}
 	}
+
+	all_entries : Ui.Model, Scene.Measure, Labels.Rect -> List(Entry)
+	all_entries = |model, measure, room| if (model.lifts.find.on) found_entries(measure, model.lifts.strength, model.lifts.find.query, room) else entries(measure, model.lifts.strength, room)
 
 	# ── on screen ──────────────────────────────────────────────────────────
 	# What the list shows: its room in the card, the find field while open,
 	# the items from the scroll offset with each one's top and box, the
-	# last offset it may scroll to, and where its scrollbar stands.
+	# last offset it may scroll to (Scroll.last_offset's rule, read from the
+	# entries at the list's foot alone), and where its scrollbar stands.
 	Shown : { item : Item, y : F32, box : Labels.Rect }
 
 	View : { card : Labels.Rect, room : Labels.Rect, field : Try(Labels.Rect, [NoField]), shown : List(Shown), off : U64, last : U64, n_shown : U64, total : U64, bar : { x : F32, top : F32, bottom : F32, hint_x : F32 } }
 
+	# the room the rows take: the card's room under the find field while it
+	# is open, from its top otherwise
+	rows_box : Ui.Model -> { card : Labels.Rect, room : Labels.Rect, field : Try(Labels.Rect, [NoField]), top : F32, h : F32 }
+	rows_box = |model| {
+		card = (LiftPage.layout(model.win)).list
+		room = Marks.room(card)
+		field = if (model.lifts.find.on) Ok({ x: room.x, y: room.y, w: room.w, h: field_h }) else Err(NoField)
+		top = if (model.lifts.find.on) room.y + field_h + field_gap else room.y
+		{ card, room, field, top, h: F32.max(0.0, room.y + room.h - top) }
+	}
+
+	# The last offset the list may scroll to: the first of the entries at
+	# its foot that fit its room together, laying out only those.
+	last_of : Scene.Measure, Labels.Rect, List(Entry), F32 -> U64
+	last_of = |measure, room, es, h| {
+		n = List.len(es)
+		walk = List.fold_rev(
+			es,
+			{ used: 0.0, first: n, open: Bool.True },
+			|e, acc|
+				if acc.open {
+					eh = (laid(measure, room, e)).h
+					if (acc.used + eh <= h) { used: acc.used + eh, first: acc.first - 1, open: Bool.True } else { ..acc, open: Bool.False }
+				} else {
+					acc
+				},
+		)
+		if (walk.first >= n) (if (n == 0) 0 else n - 1) else walk.first
+	}
+
+	# the items from `off` that fit the room, at least one when any remain,
+	# laying out only those
+	shown_from : Scene.Measure, Labels.Rect, List(Entry), U64, F32, F32 -> List(Shown)
+	shown_from = |measure, room, es, off, top, h|
+		(
+			List.fold(
+				List.drop_first(es, off),
+				{ y: top, out: [], open: Bool.True },
+				|acc, e|
+					if acc.open {
+						it = laid(measure, room, e)
+						if (acc.y + it.h <= top + h or List.is_empty(acc.out)) { y: acc.y + it.h, out: List.append(acc.out, { item: it, y: acc.y, box: { x: room.x - 6.0, y: acc.y, w: room.w + 6.0 - bar_inset, h: it.h } }), open: Bool.True } else { ..acc, open: Bool.False }
+					} else {
+						acc
+					},
+			)
+		).out
+
+	# The list on screen at the offset the state holds, clamped to its last
+	# offset. The clamp reads the list's foot, so only a frame that draws
+	# the list or scrolls it computes this.
 	view : Ui.Model, Scene.Measure -> View
 	view = |model, measure| view_at(model, measure, model.lifts.off)
 
 	view_at : Ui.Model, Scene.Measure, U64 -> View
 	view_at = |model, measure, off0| {
-		card = (LiftPage.layout(model.win)).list
-		room = Marks.room(card)
-		st = model.lifts
-		field = if (st.find.on) Ok({ x: room.x, y: room.y, w: room.w, h: field_h }) else Err(NoField)
-		top = if (st.find.on) room.y + field_h + field_gap else room.y
-		rows_room = F32.max(0.0, room.y + room.h - top)
-		all = if (st.find.on) found_items(measure, st.strength, st.find.query, room) else items(measure, st.strength, room)
-		hs = List.map(all, |i| i.h)
-		last = Scroll.last_offset(hs, rows_room)
+		b = rows_box(model)
+		es = all_entries(model, measure, b.room)
+		last = last_of(measure, b.room, es, b.h)
 		off = U64.min(off0, last)
-		n_shown = Scroll.shown(hs, off, rows_room)
-		shown = (
-			List.fold(
-				List.take_first(List.drop_first(all, off), n_shown),
-				{ y: top, out: [] },
-				|acc, i| { y: acc.y + i.h, out: List.append(acc.out, { item: i, y: acc.y, box: { x: room.x - 6.0, y: acc.y, w: room.w + 6.0 - bar_inset, h: i.h } }) },
-			)
-		).out
-		{ card, room, field, shown, off, last, n_shown, total: List.len(all), bar: { x: card.x + card.w - bar_inset - Theme.scroll_w / 2.0, top, bottom: top + rows_room, hint_x: room.x } }
+		shown = shown_from(measure, b.room, es, off, b.top, b.h)
+		{ card: b.card, room: b.room, field: b.field, shown, off, last, n_shown: List.len(shown), total: List.len(es), bar: { x: b.card.x + b.card.w - bar_inset - Theme.scroll_w / 2.0, top: b.top, bottom: b.top + b.h, hint_x: b.room.x } }
 	}
 
-	# the offset that brings the open lift's row into view, from the offset
-	# held: unchanged while the row shows, else the least scroll that shows
-	# it
+	# The offset that brings the open lift's row into view from the offset
+	# held: unchanged while the row shows, its own place when it stands
+	# above, else the least offset whose rows reach it, found by laying out
+	# the rows between it and the foot of the room alone.
 	kept_off : Ui.Model, Scene.Measure -> U64
 	kept_off = |model, measure| {
-		v = view(model, measure)
+		b = rows_box(model)
+		es = all_entries(model, measure, b.room)
 		open = model.lifts.open
-		shows = List.any(v.shown, |s| is_lift(s.item, open))
-		if shows {
-			v.off
-		} else {
-			all = List.map_with_index(all_items(model, measure, v.room), |i, k| { i, k })
-			match List.find_first(all, |e| is_lift(e.i, open)) {
-				Ok(e) => if (e.k < v.off) e.k else first_showing(model, measure, e.k, v.off)
-				Err(_) => v.off
-			}
+		off = U64.min(model.lifts.off, last_of(measure, b.room, es, b.h))
+		match List.find_first_index(es, |e| is_entry(e, open)) {
+			Err(_) => off
+			Ok(k) =>
+				if k < off {
+					k
+				} else {
+					shown = shown_from(measure, b.room, es, off, b.top, b.h)
+					if (k < off + List.len(shown)) off else reach(measure, b.room, es, k, b.h)
+				}
 		}
 	}
 
-	# the least offset at or past `from` whose rows show item `k`
-	first_showing : Ui.Model, Scene.Measure, U64, U64 -> U64
-	first_showing = |model, measure, k, from| {
-		v = view_at(model, measure, from)
-		if (v.off + v.n_shown > k or v.off >= v.last) v.off else first_showing(model, measure, k, from + 1)
-	}
+	# the least offset at or before `k` whose rows down to row `k` fit the
+	# room
+	reach : Scene.Measure, Labels.Rect, List(Entry), U64, F32 -> U64
+	reach = |measure, room, es, k, h|
+		(
+			List.fold_rev(
+				List.take_first(es, k + 1),
+				{ used: 0.0, first: k + 1, open: Bool.True },
+				|e, acc|
+					if acc.open {
+						eh = (laid(measure, room, e)).h
+						if (acc.used + eh <= h or acc.first == k + 1) { used: acc.used + eh, first: acc.first - 1, open: Bool.True } else { ..acc, open: Bool.False }
+					} else {
+						acc
+					},
+			)
+		).first
 
-	all_items : Ui.Model, Scene.Measure, Labels.Rect -> List(Item)
-	all_items = |model, measure, room| if (model.lifts.find.on) found_items(measure, model.lifts.strength, model.lifts.find.query, room) else items(measure, model.lifts.strength, room)
+	is_entry : Entry, Str -> Bool
+	is_entry = |e, name|
+		match e {
+			Row(l) => l.exercise == name
+			_ => Bool.False
+		}
 
 	is_lift : Item, Str -> Bool
 	is_lift = |i, name|
@@ -253,7 +323,6 @@ LiftList :: [].{
 			Row(l) => l.exercise == name
 			_ => Bool.False
 		}
-
 	# the lift whose row is under a point, if any
 	row_at : View, F32, F32 -> Try(Str, [Miss])
 	row_at = |v, x, y|
@@ -418,5 +487,5 @@ expect LiftList.run_text(Imperial, { exercise: "Curl", sets: 3, reps: 8, kg: 11.
 	and LiftList.run_text(Imperial, { exercise: "Curl", sets: 3, reps: 0, kg: 9.0718474, hold_s: 60, per_side: Bool.False }) == "3x60s hold @ 20 lb"
 	and LiftList.run_text(Imperial, { exercise: "Pass Through", sets: 3, reps: 16, kg: 9.0718474, hold_s: 0, per_side: Bool.True }) == "3x8/side @ 20 lb"
 	and LiftList.sets_text(Metric, [{ exercise: "Squat", sets: 3, reps: 10, kg: 18.0, hold_s: 0, per_side: Bool.False }, { exercise: "Squat", sets: 1, reps: 8, kg: 20.0, hold_s: 0, per_side: Bool.False }]) == "3x10 @ 18 kg, 1x8 @ 20 kg"
-	and LiftList.unlogged_note([{ day: "2026-11-07", name: "a" }, { day: "2026-11-04", name: "b" }]) == "newer, no sets logged: 7 Nov, 4 Nov"
-	and LiftList.unlogged_note([]) == ""
+	and LiftList.unlogged_note("2026-11-13", [{ day: "2026-11-07", name: "a" }, { day: "2026-11-04", name: "b" }]) == "newer, no sets logged: 7 Nov, 4 Nov"
+	and LiftList.unlogged_note("2026-11-13", []) == ""
