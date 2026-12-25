@@ -129,3 +129,17 @@ moves the FTP when it is not.
 On the fake athletes with power no FTP sits under its best hour by any margin (the trained athletes' hours lie 16 to 37%
 under their FTPs), so the check would have said nothing to any of them; its value lies in the cases above, where it
 would either repeat `told_exceeded` or advise a test that may not move the number.
+
+## Update, 2026-12-24: running power from different devices is not told apart (#1122)
+
+Running power meters differ in scale: a foot pod, a watch's own estimate and a model from GPS give different watts for
+the same run, and the running audit (#866) found Stryd and Polar closest to physics models and Garmin's running power
+and RunScribe furthest (Cerezuela-Espejo et al. 2020, doi.org/10.1016/j.physbeh.2020.112972). A run family's FTP is the
+highest 20-minute best of every run with measured power in its window, so two devices on different scales pool into it,
+and `doctor` could say when a window mixes them. It does not, because no stored field names the device. The engine
+stores `device_watts`, whether a session's watts were measured, and nothing else about the device: Strava's activity
+list carries no device, and its activity detail's `device_name`, which sync's detail read could keep, names the device
+that recorded the session, not the meter its watts came from: a foot pod reaches Strava through the watch it pairs with.
+No fake athlete and no history at hand records a run with power, so a check written now would be checked against
+nothing. The work belongs with the first real runner who records power, beside a fake athlete who records it from two
+devices as the audit describes.

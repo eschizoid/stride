@@ -4,6 +4,7 @@ import rr.Text
 import core.Fmt
 import core.Sports
 import core.Units
+import CareerRaces
 import CareerWork
 import Chart
 import Chrome
@@ -78,16 +79,17 @@ Career :: [].{
 
 	# the pages F cycles: every family's threshold trends in the order given,
 	# then a page for every sport and place whose sessions have a told share
-	# of work (CareerWork.pages), then every family the athlete has sessions
-	# in and no trend for, widest first by sessions, so no sport the athlete
-	# trains is missing from the view. The trends lead, so the page the view
-	# opens on draws a line whenever the athlete has one, and the shares
-	# follow, so an athlete with no threshold opens on how much of her
-	# sessions was work.
-	cycle_fams : List(Db.SpineFam), List(Db.CareerSport), List(Db.Work) -> List(Db.SpineFam)
-	cycle_fams = |fams, sports, works| {
+	# of work (CareerWork.pages), then the running family's race times where
+	# a run holds a best (CareerRaces.pages), then every family the athlete
+	# has sessions in and no trend for, widest first by sessions, so no
+	# sport the athlete trains is missing from the view. The trends lead, so
+	# the page the view opens on draws a line whenever the athlete has one,
+	# and the shares follow, so an athlete with no threshold opens on how
+	# much of her sessions was work.
+	cycle_fams : List(Db.SpineFam), List(Db.CareerSport), List(Db.Work), List(Db.RaceBest) -> List(Db.SpineFam)
+	cycle_fams = |fams, sports, works, races| {
 		missing = List.keep_if(fold_families(sports), |f| f.sport != "" and !(List.any(fams, |s| s.fam == f.sport)))
-		List.join([fams, CareerWork.pages(works), List.map(missing, |f| { fam: f.sport, kind: no_trend, months: 0 })])
+		List.join([fams, CareerWork.pages(works), CareerRaces.pages(races), List.map(missing, |f| { fam: f.sport, kind: no_trend, months: 0 })])
 	}
 
 	# a sport named in a sentence. A spelling with a plain name, its own or
@@ -497,6 +499,7 @@ Career :: [].{
 	# cycles every arc in the list, so the family on screen gets one
 	# segment per kind it holds, right of the subtitle on the chip row: a
 	# click shows that kind's arc. A family with a single kind gets none.
+	# The running family's race times page reads "races" there.
 	# `idxs` holds each segment's spine index, in the control's order.
 	Kinds : { control : Segmented.Control, idxs : List(U64) }
 
@@ -509,7 +512,7 @@ Career :: [].{
 		shown = if (List.len(same) < 2) [] else same
 		idxs = List.map(shown, |x| x.i)
 		works = CareerWork.keys_of(List.map(shown, |x| x.s.kind))
-		{ control: Segmented.from(x0, List.map(shown, |x| CareerWork.chip_word(x.s.kind, works)), (List.find_first_index(idxs, |i| i == cur_i)) ?? List.len(idxs)), idxs }
+		{ control: Segmented.from(x0, List.map(shown, |x| if (CareerRaces.is_races(x.s.kind)) CareerRaces.chip_word else CareerWork.chip_word(x.s.kind, works)), (List.find_first_index(idxs, |i| i == cur_i)) ?? List.len(idxs)), idxs }
 	}
 
 	kind_chips : Ui.Model -> Kinds
@@ -891,8 +894,10 @@ Career :: [].{
 		axis = th_axis(cur.kind, fmin, fmax)
 		pace_m = pace_m_of(model.units, cur.kind, cur.fam)
 		# a work page draws its two panels where a threshold with a line
-		# draws its fitness and threshold, and no fitness of its own
+		# draws its fitness and threshold, and no fitness of its own; the race
+		# times page draws its table there, and no panel
 		work = CareerWork.is_work(cur.kind)
+		races = CareerRaces.is_races(cur.kind)
 		rows = panels_of(model.win.w, model.win.h, comp_h(model), ready or work, List.len(note_lines(model.units, cur, why_of(model, cur.fam), model.win.w - Theme.pad_r - pad - Theme.card_pad)))
 		pace = pace_axis_of(pace_m, fmin, fmax, th_reach(rows.p2b - rows.p2t))
 		secs = List.map(months, |m| List.fold(model.career.fam_months, 0.I64, |a, fm| if (fm.fam == cur.fam and fm.month == m.month) (fm.secs) else a))
@@ -926,8 +931,8 @@ Career :: [].{
 			th: axis,
 			pace,
 			pace_m,
-			has_fit: !work and List.any(months, |m| m.fit >= 0),
-			scored: !work and List.any(months, |m| scored_fit(m.fit)),
+			has_fit: !work and !races and List.any(months, |m| m.fit >= 0),
+			scored: !work and !races and List.any(months, |m| scored_fit(m.fit)),
 			lead: led,
 			fit_span: fit_span_of(List.fold(months, 0.I64, |a, m| if (m.fit > a) m.fit else a)),
 			secs,
@@ -1570,7 +1575,8 @@ Career :: [].{
 		# length.
 		parts = strip(model, g)
 		comp = Chart.shapes([Stacked({ box: { x: (List.first(List.map(parts, |p| p.x0))) ?? g.plot_l, y: comp_y(model), w: List.fold(parts, 0.0, |a, p| a + p.seg), h: 12.0 }, parts: List.map(parts, |p| { len: p.seg, role: Sport(p.sport) }), dir: Right })])
-		List.join([Chart.shapes(series), dots, comet, comp])
+		# the race times page draws the strip alone, its table being text
+		if (CareerRaces.is_races(g.cur.kind)) comp else List.join([Chart.shapes(series), dots, comet, comp])
 	}
 
 	# The points the chart labels: the fitness line's latest month and its
@@ -1850,6 +1856,9 @@ Career :: [].{
 		body =
 			if g.n == 0 {
 				said(empty_text)
+			} else if g.n < 2 and CareerRaces.is_races(g.cur.kind) {
+				# the race times need no month axis, so one month shows its table
+				CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone)
 			} else if g.n < 2 {
 				said(one_month_text)
 			} else {
@@ -2071,7 +2080,14 @@ Career :: [].{
 				),
 			),
 		)
-		List.join([card_texts, titles, no_share, grid, unscored, filled, seeded, note, milestone_texts, stale, tests, years, legend_texts])
+		# the race times page writes its table where the panels stand
+		if CareerRaces.is_races(g.cur.kind) {
+			inner = Marks.room(card)
+			races = CareerRaces.texts(measure, { units, bests: model.career.races, word, narrow: Theme.narrow(win_w), x0: g.plot_l, x1: g.plot_r, top: inner.y, bot: inner.y + inner.h }, card)
+			List.join([card_texts, races, legend_texts])
+		} else {
+			List.join([card_texts, titles, no_share, grid, unscored, filled, seeded, note, milestone_texts, stale, tests, years, legend_texts])
+		}
 	}
 
 	# what the chart's labels keep off: the chrome, every shape the view
@@ -2113,7 +2129,7 @@ Career :: [].{
 				List.map(resume_dots(g), |p| dot("the resumed threshold dot at ${F32.to_str(p.x)}", p.x, p.y, Marks.dot_r(Data))),
 			)
 			tests = List.map(test_marks(model, g), |t| dot("the ${mark_words(t.kind)} dot", t.x, t.y, Marks.dot_r(Data)))
-			bars = List.map(hour_bars(g), |b| { key: "the hours bar for ${b.month}", box: b.box })
+			bars = if (CareerRaces.is_races(g.cur.kind)) [] else List.map(hour_bars(g), |b| { key: "the hours bar for ${b.month}", box: b.box })
 			cy = comp_y(model)
 			segments = List.keep_oks(strip(model, g), |s| if (s.seg > 1.0) Ok({ key: "the ${sport_word(s.sport)} strip segment", box: { x: s.x0, y: cy, w: (s.seg - 1.5).max(1.0), h: 12.0 } }) else Err(Undrawn))
 			swatches = List.map(legend_placed(model, g, measure), |p| { key: "the ${sport_word(p.sport)} legend swatch", box: p.swatch })
@@ -2297,7 +2313,7 @@ expect {
 		{ sport: "TrailRun", sessions: 6, hours10: 0, dist_m: 0.0 },
 		{ sport: "VirtualRide", sessions: 40, hours10: 0, dist_m: 0.0 },
 	]
-	got = Career.cycle_fams([{ fam: "Ride", kind: "power", months: 30 }], sports, [])
+	got = Career.cycle_fams([{ fam: "Ride", kind: "power", months: 30 }], sports, [], [])
 	got
 		== [
 			{ fam: "Ride", kind: "power", months: 30 },
@@ -2307,14 +2323,16 @@ expect {
 }
 
 # on a database with no threshold at all every family the athlete trains
-# is a page without a trend, widest first; with no sessions there is none
+# is a page without a trend, widest first; with no sessions there is none;
+# a run's race best adds the race times page before them
 expect {
 	sports = [
 		{ sport: "Run", sessions: 20, hours10: 131, dist_m: 69548.0 },
 		{ sport: "WeightTraining", sessions: 31, hours10: 0, dist_m: 0.0 },
 	]
-	Career.cycle_fams([], sports, []) == [{ fam: "WeightTraining", kind: Career.no_trend, months: 0 }, { fam: "Run", kind: Career.no_trend, months: 0 }]
-		and Career.cycle_fams([], [], []) == []
+	Career.cycle_fams([], sports, [], []) == [{ fam: "WeightTraining", kind: Career.no_trend, months: 0 }, { fam: "Run", kind: Career.no_trend, months: 0 }]
+		and Career.cycle_fams([], [], [], []) == []
+		and Career.cycle_fams([], sports, [], [{ distance: "1k", status: "timed", secs: 390.0, day: "2026-03-02", run_m: 5000.0 }]) == [{ fam: "Run", kind: CareerRaces.kind, months: 0 }, { fam: "WeightTraining", kind: Career.no_trend, months: 0 }, { fam: "Run", kind: Career.no_trend, months: 0 }]
 }
 
 # a card's caption names the sport when both fit the card and the quantity

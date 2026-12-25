@@ -404,10 +404,10 @@ under the top), each mark carrying its unit (`0 h`, `10 h`, `20 h`, `30 h`) sinc
 numbers too, the month in progress fainter. Each panel names its quantity and the sport, as `fitness - cycling`. `F`
 steps through every sport the athlete has sessions in. The sports with a threshold come first, the most months of it
 first, and a sport that holds both a power and a pace threshold gets one page for each, with a segment per kind beside
-the title. Then come the work pages below, the most told sessions first, and then the sports with sessions and no
-threshold, the most sessions first, so an athlete with no threshold opens the view on how much of her sessions was work.
-The cards and the heading name the sport in plain words; a name too long for a card leaves the card's caption to the
-heading.
+the title. Then come the work pages below, the most told sessions first, then the running family's race times, and then
+the sports with sessions and no threshold, the most sessions first, so an athlete with no threshold opens the view on
+how much of her sessions was work. The cards and the heading name the sport in plain words; a name too long for a card
+leaves the card's caption to the heading.
 
 **How much of each session was work.** Every sport and place whose sessions `stride analyze` read as working and resting
 with their share told gets a page of its own (`src/viz/CareerWork.roc`): a sport type and where it was recorded,
@@ -428,6 +428,18 @@ the family has more than one work page (`walking`, `hiking`), a sport type other
 where two would read alike (`running`, `trail run`, `virtual run`), which the share panel's title names too; and its
 page without a threshold, which draws its fitness, reads `fitness`. The words are the engine's (core `WorkShare` and
 `Sports.place_name`), so the page, `stride activity` and doctor name a session's work alike.
+
+**Race times.** The running family gets a page of its own (`src/viz/CareerRaces.roc`) wherever a road run (sport type
+`Run`, outdoors, the population `stride pace-curve N Run` reads) holds a row of the `activity_race_bests` view (ADR
+0004). It lists, for each distance the athlete's units show (core `Races.shown`: the kilometre to a metric athlete and
+the mile to an imperial one, beside 5 km, 10 km, the half marathon and the marathon), the fastest time of the whole
+history, its pace in the athlete's unit, the day of the run it lies in and that run's distance. A distance without a
+time says why in the time column, in core `Races.untimed_words`: `not scored yet`, `no distance stream`,
+`run, not timed`, `4.88 km recorded, just short`, or `not run yet`. The table needs no month axis, so a history of one
+month shows it. On a narrow view the columns leave in this order: the run's distance, the date, then the pace, so a
+distance and its time always stay. A note under the table, when it fits whole, says each time is the fastest stretch of
+its run and that a hard best, a quarter of it above zone 3 or a marked race, predicts the distances near it in
+`stride pace-curve 90 Run`. Its segment reads `races`, between `work share` and `fitness`.
 
 ![The career view](img/career.png)
 

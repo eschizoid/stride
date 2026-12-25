@@ -908,7 +908,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 86
+	schema_version = 87
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -1238,6 +1238,24 @@ Db :: [].{
 		# tier, filled when analyze rescores
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_900s_w REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN pace_source_used TEXT")?
+		# v87: a run's fastest time over each race distance (core
+		# Races.distances, ADR 0004's update of 2026-12-24), the seconds of
+		# each whose heart rate sat above the zone 3 ceiling, and whether
+		# analyze read the run for them. Computed tier, filled when analyze
+		# rescores
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_1k_s REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_mile_s REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_5k_s REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_10k_s REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_half_s REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_marathon_s REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_1k_z4_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_mile_z4_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_5k_z4_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_10k_z4_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_half_z4_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_marathon_z4_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_read INTEGER")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten
@@ -1335,6 +1353,9 @@ Db :: [].{
 		Sql.execute!({ path: Path.utf8(path), query: Schema.pace_ladder_rungs, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_pace_ladder_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_pace_ladder, bindings: [] })?
+		# v87: the race-distance bests, one row per run per distance
+		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_race_bests_drop, bindings: [] })?
+		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_race_bests, bindings: [] })?
 		# v81: weekly_ramp carries the four-week average, ramp_4wk
 		Sql.execute!({ path: Path.utf8(path), query: Schema.weekly_ramp_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.weekly_ramp, bindings: [] })?

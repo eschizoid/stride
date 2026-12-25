@@ -45,6 +45,7 @@ t src/core/Platform.roc
 t src/core/ZoneSource.roc
 t src/core/WPrime.roc
 t src/core/WorkShare.roc
+t src/core/Races.roc
 # net next: the HTTP package both binaries import. Its pure modules run
 # bare; Client imports http, so its expects run with OpenMeteo, which
 # imports it, below
@@ -89,6 +90,7 @@ t --main=src/cli/main.roc src/cli/Sql.roc
 t --main=src/cli/main.roc src/cli/OpenMeteo.roc
 t --main=src/cli/main.roc src/cli/Strava.roc
 t --main=src/cli/main.roc src/cli/ReportStrength.roc
+t --main=src/cli/main.roc src/cli/ReportRaces.roc
 # Strength carries the src/strength package's expects too: a package
 # module that imports core resolves only through an app declaring both,
 # so a bare run of src/strength/Peloton.roc cannot find Units, and

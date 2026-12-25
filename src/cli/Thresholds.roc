@@ -983,15 +983,18 @@ Thresholds :: [].{
 	run_max_m : F64
 	run_max_m = 21097.5
 
-	# The men's world records from 1,500 m to the half marathon, ratified by
+	# The men's world records from 1,000 m to the half marathon, ratified by
 	# World Athletics (as listed at
-	# en.wikipedia.org/wiki/List_of_world_records_in_athletics): 1,500 m in
-	# 3:26.00, the mile in 3:42.66, 3,000 m in 7:17.55, 5,000 m in 12:35.36
-	# and 10,000 m in 26:11.00 on the track, the half marathon in 56:51 on the
-	# road. Their speeds fall with distance, so no run is faster than the
-	# record at the longest of these distances it covers.
+	# en.wikipedia.org/wiki/List_of_world_records_in_athletics): 1,000 m in
+	# 2:11.96, 1,500 m in 3:26.00, the mile in 3:42.66, 3,000 m in 7:17.55,
+	# 5,000 m in 12:35.36 and 10,000 m in 26:11.00 on the track, the half
+	# marathon in 56:51 on the road. Their speeds fall with distance, so no
+	# run is faster than the record at the longest of these distances it
+	# covers. A told run reads them from 1,500 m (run_min_m), a run's
+	# race-distance bests from 1 km (Curves.race_best).
 	run_records : List({ metres : F64, seconds : F64 })
 	run_records = [
+		{ metres: 1000.0, seconds: 131.96 },
 		{ metres: 1500.0, seconds: 206.0 },
 		{ metres: 1609.344, seconds: 222.66 },
 		{ metres: 3000.0, seconds: 437.55 },
@@ -1005,6 +1008,21 @@ Thresholds :: [].{
 	run_record_speed : F64 -> F64
 	run_record_speed = |metres|
 		List.fold(run_records, 0.0, |v, r| if (r.metres <= metres) r.metres / r.seconds else v)
+
+	# Whether a race-distance best of `secs` over `metres` is one a runner
+	# can hold: no faster than the record at the longest distance in
+	# run_records it covers, the half marathon's for a marathon, whose own
+	# record is slower. Faster is a recording fault, and no best is stored.
+	race_time_holds : F64, F64 -> Bool
+	race_time_holds = |metres, secs| secs > 0.0 and metres / secs <= run_record_speed(metres)
+
+	# Whether a race-distance best stood on a hard effort, by ADR 0024's line
+	# scaled to the best's own seconds: a quarter of them with heart rate
+	# above the zone 3 ceiling, as five minutes are of a 20-minute window,
+	# so a 19:30 5 km and a half marathon are judged by their own heart
+	# rate and not by their run's best 20 minutes.
+	race_hard : U64, F64 -> Bool
+	race_hard = |above_s, secs| secs > 0.0 and 4.0 * U64.to_f64(above_s) >= secs
 
 	# The threshold speed a told run gives: TooLong past the half marathon,
 	# TooShort under 1,500 m, PastRecord faster than the world record allows,
@@ -1118,6 +1136,13 @@ Thresholds :: [].{
 	test_distance_m : Str -> F64
 	test_distance_m = |kind|
 		if (kind == "3k") 3000.0 else if (kind == "5k") 5000.0 else 0.0
+
+	# test_distance_m's SQL twin over a column holding a test kind
+	test_distance_sql : Str -> Str
+	test_distance_sql = |kind| {
+		arms = List.map(List.keep_if(test_kinds, |k| test_distance_m(k) > 0.0), |k| "WHEN '${k}' THEN ${test_distance_m(k).to_str()}")
+		"(CASE ${kind} ${Str.join_with(arms, " ")} ELSE 0 END)"
+	}
 
 	# Fastest time (s) to cover `d` metres anywhere in a session, from aligned
 	# cumulative time and distance samples. A window between two samples rarely
@@ -1809,7 +1834,7 @@ expect Thresholds.run_threshold_from_effort(1500.0, 206.0) == Err(TooShort) and 
 expect {
 	speeds = List.map(Thresholds.run_records, |r| r.metres / r.seconds)
 	(List.fold(speeds, { ok: Bool.True, prev: 100.0 }, |acc, v| { ok: acc.ok and v < acc.prev, prev: v })).ok
-		and Thresholds.run_record_speed(1499.0) == 0.0
+		and Thresholds.run_record_speed(999.0) == 0.0 and (Thresholds.run_record_speed(1499.0) - 1000.0 / 131.96).abs() < 0.000001
 		and (Thresholds.run_record_speed(7000.0) - 5000.0 / 755.36).abs() < 0.000001
 }
 
@@ -1958,3 +1983,18 @@ expect Thresholds.near(Thresholds.css_from_times(Yards, 384.0, 180.0), 182.88 / 
 expect Thresholds.css_from_times(Metres, 480.0, 0.0) == Err(OneTime) and Thresholds.css_from_times(Metres, 0.0, 230.0) == Err(OneTime)
 expect Thresholds.css_from_times(Metres, 401.0, 200.0).is_ok() and Thresholds.css_from_times(Metres, 400.9, 200.0) == Err(NotHard)
 expect Thresholds.css_from_times(Metres, 210.0, 100.0).is_ok() and Thresholds.css_from_times(Metres, 209.9, 100.0) == Err(PastRecord)
+
+# a race-distance best is held to the record over its distance: 5 km in
+# 12:35.36 holds and a hundredth faster does not, a 1 km is held to the
+# 1,000 m record, and a marathon to the half marathon's speed
+expect Thresholds.race_time_holds(5000.0, 755.36) and !(Thresholds.race_time_holds(5000.0, 755.35))
+expect Thresholds.race_time_holds(1000.0, 131.96) and !(Thresholds.race_time_holds(1000.0, 131.0)) and !(Thresholds.race_time_holds(1000.0, 0.0))
+expect Thresholds.race_time_holds(42195.0, 42195.0 * 3411.0 / 21097.5) and !(Thresholds.race_time_holds(42195.0, 6800.0))
+
+# A 19:30 5 km with heart rate above zone 3 for its last 15 minutes is
+# hard, by its own 1170 s; an easy 30 km whose half marathon held heart
+# rate above zone 3 for its last ten minutes is not
+expect Thresholds.race_hard(900, 1170.0) and !(Thresholds.race_hard(600, 6000.0)) and Thresholds.race_hard(293, 1170.0) and !(Thresholds.race_hard(292, 1170.0))
+
+# a run test's distance in SQL, every other kind 0
+expect Thresholds.test_distance_sql("t.kind") == "(CASE t.kind WHEN '5k' THEN 5000 WHEN '3k' THEN 3000 ELSE 0 END)"
