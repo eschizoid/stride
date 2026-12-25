@@ -112,6 +112,10 @@ Bus :: [].{
 		"ALTER TABLE viz_directives ADD COLUMN map_id INTEGER",
 		"ALTER TABLE viz_focus ADD COLUMN place TEXT",
 		"ALTER TABLE viz_focus ADD COLUMN places TEXT",
+		# the lifts tab's lift: a directive opens the tab on one lift, by its name
+		# as the athlete logged it, and the focus row names the lift open on it
+		"ALTER TABLE viz_directives ADD COLUMN lift TEXT",
+		"ALTER TABLE viz_focus ADD COLUMN lift TEXT",
 		# the window's last failed focus write, in a table of its own: the
 		# write that failed may be the focus row's, so the record of it
 		# cannot live in that row
@@ -126,16 +130,16 @@ Bus :: [].{
 	# to its last statement reaches sentinel_present; any older column set
 	# re-enters the DDL. A table that does not exist contributes nothing.
 	sentinel_sql : Str
-	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short', 'layers', 'pane', 'setting', 'place', 'map_id')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new', 'layers', 'pane', 'week', 'setting', 'text_size', 'place', 'places')) AS c"
+	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short', 'layers', 'pane', 'setting', 'place', 'map_id', 'lift')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new', 'layers', 'pane', 'week', 'setting', 'text_size', 'place', 'places', 'lift')) AS c"
 
 	# 4 objects (viz_directives, viz_focus, viz_directives_pending,
 	# viz_focus_error) + ghost_day, ghost_id, capture, result, family,
-	# short, layers, pane, setting, place and map_id on viz_directives (11)
-	# + ghost_day, ghost_id, detail_day, sport, family, curve_family,
+	# short, layers, pane, setting, place, map_id and lift on viz_directives
+	# (12) + ghost_day, ghost_id, detail_day, sport, family, curve_family,
 	# curve_short, map_id, weather, sync_state, sync_new, layers, pane,
-	# week, setting, text_size, place and places on viz_focus (18)
+	# week, setting, text_size, place, places and lift on viz_focus (19)
 	sentinel_present : I64
-	sentinel_present = 33
+	sentinel_present = 35
 
 	# a read gates the writes: a zero-row UPDATE still takes the write lock
 	has_pending_sql : Str
@@ -150,7 +154,7 @@ Bus :: [].{
 
 	# the newest fresh unconsumed row; -1 and '' stand for NULL (field not set)
 	winner_sql : Str
-	winner_sql = "SELECT id, COALESCE(view, -1) AS v, COALESCE(range, -1) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd, CAST(COALESCE(trace_day, '') AS TEXT) AS td, CAST(COALESCE(ghost_day, '') AS TEXT) AS gd, COALESCE(trace_id, -1) AS ti, COALESCE(ghost_id, -1) AS gi, CAST(COALESCE(family, '') AS TEXT) AS fm, COALESCE(short, -1) AS sh, CAST(COALESCE(capture, '') AS TEXT) AS cp, CAST(COALESCE(layers, '') AS TEXT) AS ly, CAST(COALESCE(pane, '') AS TEXT) AS pn, CAST(COALESCE(setting, '') AS TEXT) AS sg, COALESCE(place, -1) AS pl, COALESCE(map_id, -1) AS mp FROM viz_directives WHERE consumed = 0 AND created_at >= datetime('now', '-${stale_secs.to_str()} seconds') ORDER BY id DESC LIMIT 1"
+	winner_sql = "SELECT id, COALESCE(view, -1) AS v, COALESCE(range, -1) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd, CAST(COALESCE(trace_day, '') AS TEXT) AS td, CAST(COALESCE(ghost_day, '') AS TEXT) AS gd, COALESCE(trace_id, -1) AS ti, COALESCE(ghost_id, -1) AS gi, CAST(COALESCE(family, '') AS TEXT) AS fm, COALESCE(short, -1) AS sh, CAST(COALESCE(capture, '') AS TEXT) AS cp, CAST(COALESCE(layers, '') AS TEXT) AS ly, CAST(COALESCE(pane, '') AS TEXT) AS pn, CAST(COALESCE(setting, '') AS TEXT) AS sg, COALESCE(place, -1) AS pl, COALESCE(map_id, -1) AS mp, CAST(COALESCE(lift, '') AS TEXT) AS lf FROM viz_directives WHERE consumed = 0 AND created_at >= datetime('now', '-${stale_secs.to_str()} seconds') ORDER BY id DESC LIMIT 1"
 
 	# older unconsumed rows close as superseded; the winner stays PENDING
 	# until the frame that applies it reports back through mark_sql, so a
@@ -283,7 +287,7 @@ Bus :: [].{
 	short_refusal = |v| if (v == -1) "" else "short ${v.to_str()} refused: the power view shows no duration under 5 minutes"
 
 	focus_upsert_sql : Str
-	focus_upsert_sql = "INSERT INTO viz_focus (id, updated_at, view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync_state, sync_new, layers, pane, week, setting, text_size, place, places) VALUES (1, datetime('now'), :v, :rg, NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:dd, ''), NULLIF(:sp, ''), NULLIF(:fm, ''), NULLIF(:cf, ''), NULLIF(:cs, -1), NULLIF(:mi, -1), NULLIF(:wx, ''), NULLIF(:ss, ''), :sn, NULLIF(:ly, ''), NULLIF(:pn, ''), NULLIF(:wk, ''), NULLIF(:sg, ''), :ts, NULLIF(:pc, ''), NULLIF(:pa, '')) ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, view = excluded.view, range = excluded.range, cursor_day = excluded.cursor_day, trace_day = excluded.trace_day, ghost_day = excluded.ghost_day, trace_id = excluded.trace_id, ghost_id = excluded.ghost_id, detail_day = excluded.detail_day, sport = excluded.sport, family = excluded.family, curve_family = excluded.curve_family, curve_short = excluded.curve_short, map_id = excluded.map_id, weather = excluded.weather, sync_state = excluded.sync_state, sync_new = excluded.sync_new, layers = excluded.layers, pane = excluded.pane, week = excluded.week, setting = excluded.setting, text_size = excluded.text_size, place = excluded.place, places = excluded.places"
+	focus_upsert_sql = "INSERT INTO viz_focus (id, updated_at, view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, detail_day, sport, family, curve_family, curve_short, map_id, weather, sync_state, sync_new, layers, pane, week, setting, text_size, place, places, lift) VALUES (1, datetime('now'), :v, :rg, NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:dd, ''), NULLIF(:sp, ''), NULLIF(:fm, ''), NULLIF(:cf, ''), NULLIF(:cs, -1), NULLIF(:mi, -1), NULLIF(:wx, ''), NULLIF(:ss, ''), :sn, NULLIF(:ly, ''), NULLIF(:pn, ''), NULLIF(:wk, ''), NULLIF(:sg, ''), :ts, NULLIF(:pc, ''), NULLIF(:pa, ''), NULLIF(:lf, '')) ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, view = excluded.view, range = excluded.range, cursor_day = excluded.cursor_day, trace_day = excluded.trace_day, ghost_day = excluded.ghost_day, trace_id = excluded.trace_id, ghost_id = excluded.ghost_id, detail_day = excluded.detail_day, sport = excluded.sport, family = excluded.family, curve_family = excluded.curve_family, curve_short = excluded.curve_short, map_id = excluded.map_id, weather = excluded.weather, sync_state = excluded.sync_state, sync_new = excluded.sync_new, layers = excluded.layers, pane = excluded.pane, week = excluded.week, setting = excluded.setting, text_size = excluded.text_size, place = excluded.place, places = excluded.places, lift = excluded.lift"
 
 	# ── the trace's layers ───────────────────────────────────────────────
 	# The trace draws its primary signal always and three layers the
@@ -376,6 +380,44 @@ Bus :: [].{
 
 	pane_refusal : Str -> Str
 	pane_refusal = |s| if (s == "" or List.contains(pane_words, s)) "" else "pane ${s} not coach or views"
+
+	# ── the lifts tab's lift ─────────────────────────────────────────────
+	# A directive names a lift by its name as the athlete logged it: the
+	# logged name it spells exactly, else, case and the spaces around it
+	# aside, the first logged name that reads the same, so of two names that
+	# differ only in case each is reached by its own spelling. A name that reads as no logged lift's is unknown, and
+	# the refusal names up to three logged lifts whose names hold it, so a
+	# coach that wrote part of a name learns the whole one. The CLI judges
+	# a name before it writes the row and the window judges it again
+	# against the lifts it holds, both by this rule.
+	lift_named : List(Str), Str -> Try(Str, [Unknown(List(Str))])
+	lift_named = |names, asked| {
+		want = folded_name(asked)
+		match List.find_first(names, |n| n == asked) {
+			Ok(n) => Ok(n)
+			Err(_) =>
+				match List.find_first(names, |n| folded_name(n) == want) {
+					Ok(n) => Ok(n)
+					Err(_) => Err(Unknown(List.take_first(List.keep_if(names, |n| Str.contains(folded_name(n), want)), 3)))
+				}
+		}
+	}
+
+	# a lift's name as the rule compares it: trimmed, ASCII letters lower
+	folded_name : Str -> Str
+	folded_name = |s| Str.with_ascii_lowercased(Str.trim(s))
+
+	# the refusal a directive's lift earns against the lifts on record: ''
+	# asks for no change, a name lift_named finds passes, and anything else
+	# is named, with the near names when some hold it
+	lift_refusal : List(Str), Str -> Str
+	lift_refusal = |names, asked|
+		if (asked == "") ""
+		else match lift_named(names, asked) {
+			Ok(_) => ""
+			Err(Unknown([])) => if (List.is_empty(names)) "lift ${asked}: no lift is logged yet" else "lift ${asked} is not a lift on record"
+			Err(Unknown(near)) => "lift ${asked} is not a lift on record; names that hold it: ${Str.join_with(near, ", ")}"
+		}
 
 	# The config key the window keeps the layers in, so a choice outlasts
 	# the session and the launch. Absent or unreadable reads as
@@ -525,7 +567,7 @@ expect {
 
 # the sentinel reads the catalog's column structure for both tables, not
 # the text of a CREATE statement, and its target is the four objects plus
-# the columns it names on each table: eleven on viz_directives, eighteen on
+# the columns it names on each table: twelve on viz_directives, nineteen on
 # viz_focus, each one a column some migration appended, named in the list
 # of the table it belongs to
 expect {
@@ -540,11 +582,11 @@ expect {
 	}
 	Str.contains(directives_part, "pragma_table_info('viz_directives')")
 		and List.len(parts) == 2
-		and Bus.sentinel_present == 4 + 11 + 18
-		and List.all(["'ghost_day'", "'ghost_id'", "'capture'", "'result'", "'family'", "'short'", "'layers'", "'pane'", "'setting'", "'place'", "'map_id'"], |c| Str.contains(directives_part, c))
-		and List.all(["'ghost_day'", "'ghost_id'", "'detail_day'", "'sport'", "'family'", "'curve_family'", "'curve_short'", "'map_id'", "'weather'", "'sync_state'", "'sync_new'", "'layers'", "'pane'", "'week'", "'setting'", "'text_size'", "'place'", "'places'"], |c| Str.contains(focus_part, c))
-		and Str.contains(Bus.winner_sql, "AS sg, COALESCE(place, -1) AS pl, COALESCE(map_id, -1) AS mp FROM") and Str.contains(Bus.focus_upsert_sql, "setting = excluded.setting")
-		and Str.contains(Bus.focus_upsert_sql, "text_size = excluded.text_size, place = excluded.place, places = excluded.places") and !Str.contains(directives_part, "'text_size'")
+		and Bus.sentinel_present == 4 + 12 + 19
+		and List.all(["'ghost_day'", "'ghost_id'", "'capture'", "'result'", "'family'", "'short'", "'layers'", "'pane'", "'setting'", "'place'", "'map_id'", "'lift'"], |c| Str.contains(directives_part, c))
+		and List.all(["'ghost_day'", "'ghost_id'", "'detail_day'", "'sport'", "'family'", "'curve_family'", "'curve_short'", "'map_id'", "'weather'", "'sync_state'", "'sync_new'", "'layers'", "'pane'", "'week'", "'setting'", "'text_size'", "'place'", "'places'", "'lift'"], |c| Str.contains(focus_part, c))
+		and Str.contains(Bus.winner_sql, "AS sg, COALESCE(place, -1) AS pl, COALESCE(map_id, -1) AS mp, CAST(COALESCE(lift, '') AS TEXT) AS lf FROM") and Str.contains(Bus.focus_upsert_sql, "setting = excluded.setting")
+		and Str.contains(Bus.focus_upsert_sql, "text_size = excluded.text_size, place = excluded.place, places = excluded.places, lift = excluded.lift") and !Str.contains(directives_part, "'text_size'")
 		and !Str.contains(focus_part, "'capture'") and !Str.contains(directives_part, "'sport'")
 }
 
@@ -623,3 +665,20 @@ expect Str.contains(Bus.winner_sql, "AS ly, ") and Str.contains(Bus.winner_sql, 
 # a directive's pane names one side of the window or asks for no change,
 # and anything else is refused with the vocabulary
 expect Bus.pane_refusal("") == "" and Bus.pane_refusal("coach") == "" and Bus.pane_refusal("views") == "" and Bus.pane_refusal("Coach") == "pane Coach not coach or views"
+
+# a directive's lift names a logged lift case and the spaces around it
+# aside, and an unknown name is refused by name, with the logged names that
+# hold it when some do, or with no lift logged at all said as that
+expect {
+	names = ["Goblet Squat", "Goblet Hold", "Back Squat", "Dumbbell Row"]
+	Bus.lift_named(names, "goblet squat") == Ok("Goblet Squat") and Bus.lift_named(names, "  Back Squat ") == Ok("Back Squat")
+		and Bus.lift_refusal(names, "") == "" and Bus.lift_refusal(names, "DUMBBELL ROW") == ""
+		and Bus.lift_refusal(names, "goblet") == "lift goblet is not a lift on record; names that hold it: Goblet Squat, Goblet Hold"
+		and Bus.lift_refusal(names, "Bench Press") == "lift Bench Press is not a lift on record"
+		and Bus.lift_refusal([], "Bench Press") == "lift Bench Press: no lift is logged yet"
+		and Bus.lift_named(names, "squat") == Err(Unknown(["Goblet Squat", "Back Squat"]))
+}
+# two logged names that differ only in case are each reached by their own
+# spelling, and a third spelling reaches the first of them
+expect Bus.lift_named(["Goblet Squat", "Goblet squat"], "Goblet squat") == Ok("Goblet squat") and Bus.lift_named(["Goblet Squat", "Goblet squat"], "Goblet Squat") == Ok("Goblet Squat") and Bus.lift_named(["Goblet Squat", "Goblet squat"], "GOBLET SQUAT") == Ok("Goblet Squat")
+	and Bus.lift_named(["Squat 🔥", "Squat"], "Squat 🔥") == Ok("Squat 🔥")

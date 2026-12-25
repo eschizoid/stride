@@ -42,6 +42,11 @@ Antigravity asks for every command. Never ask the athlete to skip approvals or g
      local name (`Lisboa`, `München`, `Ciudad de México`), and the list also answers the town's English name (`lisbon`,
      `munich`, `mexico city`); a request still names a place by its index in `focus.places`. `map_id=<activity id>`
      opens it on that session's route with its card up. Either switches to the map when the request names no view.
+   - `lift`: the lifts tab on one lift, named as the athlete logged it (`lift="Goblet Squat"`, case aside), with its
+     heaviest weights, last sets, estimated one-rep max and next day in the plan. It switches to the lifts tab when the
+     request names no view, and `focus.lift` names the lift open there, so "is this right?" needs no name. A name no
+     logged lift reads as is refused before the write, with up to three logged names that hold it; take the whole name
+     from the message or from `stride strength`.
    - `capture=png` writes the landed view to `captures/<view>.png` under the window's launch directory.
    - `pane`: `pane=coach` opens the coach panel with the keyboard on the coach, `pane=views` gives the keyboard to the
      views. It is refused while the panel's flag is off. When you run inside the panel, never send `pane=views` while

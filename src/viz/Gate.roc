@@ -95,6 +95,10 @@ import "Digest.roc" as digest_src : Str
 import "Emoji.roc" as emoji_src : Str
 import "EmojiSet.roc" as emoji_set_src : Str
 import "Shapes.roc" as shapes_src : Str
+import "LiftFacts.roc" as lift_facts_src : Str
+import "LiftList.roc" as lift_list_src : Str
+import "LiftPage.roc" as lift_page_src : Str
+import "LiftStage.roc" as lift_stage_src : Str
 import "Strength.roc" as strength_src : Str
 import "Sync.roc" as sync_src : Str
 import "Table.roc" as table_src : Str
@@ -129,6 +133,7 @@ import "StateWeeks.roc" as state_weeks_src : Str
 import "UpdateBoard.roc" as update_board_src : Str
 import "UpdateCoach.roc" as update_coach_src : Str
 import "UpdateCurve.roc" as update_curve_src : Str
+import "UpdateLifts.roc" as update_lifts_src : Str
 import "UpdateLists.roc" as update_lists_src : Str
 import "UpdateList.roc" as update_list_src : Str
 import "UpdateMap.roc" as update_map_src : Str
@@ -230,6 +235,10 @@ Gate :: [].{
 		{ name: "Emoji", src: emoji_src },
 		{ name: "EmojiSet", src: emoji_set_src },
 		{ name: "Shapes", src: shapes_src },
+		{ name: "LiftFacts", src: lift_facts_src },
+		{ name: "LiftList", src: lift_list_src },
+		{ name: "LiftPage", src: lift_page_src },
+		{ name: "LiftStage", src: lift_stage_src },
 		{ name: "Strength", src: strength_src },
 		{ name: "Sync", src: sync_src },
 		{ name: "Table", src: table_src },
@@ -264,6 +273,7 @@ Gate :: [].{
 		{ name: "UpdateBoard", src: update_board_src },
 		{ name: "UpdateCoach", src: update_coach_src },
 		{ name: "UpdateCurve", src: update_curve_src },
+		{ name: "UpdateLifts", src: update_lifts_src },
 		{ name: "UpdateLists", src: update_lists_src },
 		{ name: "UpdateList", src: update_list_src },
 		{ name: "UpdateMap", src: update_map_src },
@@ -334,7 +344,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 105
+expect List.len(Gate.sources) == 110
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the
@@ -377,24 +387,31 @@ expect {
 
 # Placing the lifts measures every lift's name, so a frame's cost grows with
 # the lifts on record each time it places them. A lifts frame places them
-# once: draw! takes one frame_of, frame_of one shown_lifts, and nothing on
-# the frame's path calls a function that places them afresh. The window's
-# update (UpdateLists) reads the list's ends only on a frame that scrolls
-# the lifts view.
+# once: draw! takes one frame_with, frame_with one LiftList.view and one
+# LiftStage.drawn, and nothing on the frame's path places them afresh.
 expect {
 	src = Str.join_with(List.map(List.keep_if(Gate.sources, |f| f.name == "Strength"), |f| f.src), "")
-	lists = Str.join_with(List.map(List.keep_if(Gate.sources, |f| f.name == "UpdateLists"), |f| f.src), "")
 	body = |name| (List.first(Str.split_on((List.get(Str.split_on(src, "\n\t${name} = "), 1)) ?? "", "\n\n"))) ?? ""
 	calls = |text, name| List.len(Str.split_on(text, "${name}(")) - 1
-	path = ["draw!", "shapes_with", "scene_with", "texts", "obstacles", "key_shapes", "charts_of", "boxes_of", "cards_of", "list_box_of", "session_place_of", "session_card_of", "shown_last_of", "session_box_of"]
-	afresh = ["shown_lifts", "cards", "shown_last", "session_place", "session_box", "session_card", "list_box", "boxes", "last_last", "charts", "scene", "shapes", "ends"]
+	path = ["draw!", "shapes_with", "scene_with", "texts", "obstacles", "key_shapes", "charts_of"]
+	afresh = ["LiftList.view", "LiftStage.drawn", "scene", "shapes", "marks", "charts"]
 	calls_afresh = |text| List.any(afresh, |n| List.any([" ", "(", "[", "\t"], |p| Str.contains(text, "${p}${n}(")))
 	List.all(path, |n| body(n) != "" and !(calls_afresh(body(n))))
-		and calls(body("draw!"), "frame_of") == 1
-		and calls(body("frame_of"), "shown_lifts") == 1
-		and calls(lists, "Strength.ends") == 1
-		and Str.contains(lists, "if (model.view == 9 and scroll_by != 0) Strength.ends(model)")
-		and !(List.any(afresh, |n| n != "ends" and Str.contains(lists, "Strength.${n}(")))
+		and calls(body("draw!"), "frame_with") == 1
+		and List.all(List.drop_first(path, 1), |n| calls(body(n), "frame_with") == 0)
+		and calls(body("frame_with"), "LiftList.view") == 1
+		and calls(body("frame_with"), "LiftStage.drawn") == 1
+}
+
+# The window's update lays the lifts list out, its foot included, only on
+# a frame that clicks or turns the wheel over the list (UpdateLifts.step),
+# and seeks the open row's offset only on a frame whose keys or directive
+# moved the open lift; every other frame reads the state as it stands.
+expect {
+	src = Str.join_with(List.map(List.keep_if(Gate.sources, |f| f.name == "UpdateLifts"), |f| f.src), "")
+	calls = |text, name| List.len(Str.split_on(text, "${name}(")) - 1
+	calls(src, "LiftList.view") == 1 and Str.contains(src, "if acted {\n\t\t\t\t\tv = LiftList.view(m1, measure)")
+		and calls(src, "LiftList.kept_off") == 1 and Str.contains(src, "if (moved) { ..s3, off: LiftList.kept_off(")
 }
 
 # The box rule (docs/viz.md, "Boxes"): over every fixture of the views
