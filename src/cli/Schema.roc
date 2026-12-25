@@ -637,12 +637,26 @@ Schema :: [].{
 	# from the unpivot would draw a ladder that shrank with the history. A
 	# rung joins here, and a rung added to the unpivot is added here in the
 	# same edit; the two lists are pinned equal by the e2e suite.
+	#
+	# `scored` says whether analyze has scored any row for the rung. Analyze
+	# writes every rung but the 20-minute one as 0 beside no best, so a
+	# column NULL on every metrics row is one added after those rows were
+	# scored, which the next analyze fills: a reader says nothing about a
+	# rung that is not scored, since its absence says nothing about the
+	# athlete. A home with no metrics row at all reads every rung scored, as
+	# it has nothing to fill. The 20-minute best is NULL beside no best, so
+	# its NULL cannot tell the two apart, and it reads scored.
 	power_ladder_rungs_drop =
 		\\DROP VIEW IF EXISTS power_ladder_rungs
 	power_ladder_rungs =
 		\\CREATE VIEW power_ladder_rungs AS
-		\\SELECT '5s' AS rung, 5 AS secs UNION ALL SELECT '15s', 15 UNION ALL SELECT '30s', 30 UNION ALL SELECT '1min', 60
-		\\UNION ALL SELECT '5min', 300 UNION ALL SELECT '10min', 600 UNION ALL SELECT '15min', 900 UNION ALL SELECT '20min', 1200 UNION ALL SELECT '60min', 3600
+		\\SELECT '5s' AS rung, 5 AS secs, ${rung_scored("best_5s_w")} AS scored UNION ALL SELECT '15s', 15, ${rung_scored("best_15s_w")} UNION ALL SELECT '30s', 30, ${rung_scored("best_30s_w")} UNION ALL SELECT '1min', 60, ${rung_scored("best_60s_w")}
+		\\UNION ALL SELECT '5min', 300, ${rung_scored("best_300s_w")} UNION ALL SELECT '10min', 600, ${rung_scored("best_600s_w")} UNION ALL SELECT '15min', 900, ${rung_scored("best_900s_w")} UNION ALL SELECT '20min', 1200, 1 UNION ALL SELECT '60min', 3600, ${rung_scored("best_3600s_w")}
+
+	# whether analyze has scored any metrics row for a ladder column, or no
+	# row is on record (power_ladder_rungs' `scored`)
+	rung_scored : Str -> Str
+	rung_scored = |col| "(CASE WHEN NOT EXISTS (SELECT 1 FROM activity_metrics) OR EXISTS (SELECT 1 FROM activity_metrics WHERE ${col} IS NOT NULL) THEN 1 ELSE 0 END)"
 
 	activity_power_ladder_drop =
 		\\DROP VIEW IF EXISTS activity_power_ladder
@@ -685,11 +699,13 @@ Schema :: [].{
 	# (Curves.sample_best) or inside a swim's lap longer than the rung
 	# (Laps.covered_s). The rung list stands beside it for the same reason
 	# power_ladder_rungs does, and the two are pinned equal by the e2e suite.
+	# Every speed rung reads `scored`: a speed best is NULL beside no best, so
+	# a NULL cannot say whether analyze scored the row.
 	pace_ladder_rungs_drop =
 		\\DROP VIEW IF EXISTS pace_ladder_rungs
 	pace_ladder_rungs =
 		\\CREATE VIEW pace_ladder_rungs AS
-		\\SELECT '5min' AS rung, 300 AS secs UNION ALL SELECT '10min', 600 UNION ALL SELECT '20min', 1200
+		\\SELECT '5min' AS rung, 300 AS secs, 1 AS scored UNION ALL SELECT '10min', 600, 1 UNION ALL SELECT '20min', 1200, 1
 
 	activity_pace_ladder_drop =
 		\\DROP VIEW IF EXISTS activity_pace_ladder
