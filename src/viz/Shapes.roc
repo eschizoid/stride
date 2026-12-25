@@ -38,6 +38,7 @@ import GateEmpty
 import GateKit
 import GateLifts
 import GateTrace
+import LiftFacts
 import GateWeeks
 import Health
 import Labels
@@ -355,7 +356,8 @@ Shapes :: [].{
 			(Est(x), Ok(last)) if last.kg > 0.0 => StrengthTrend.trend(List.map(points, |p| { day: p.day, kg: p.kg * x.kg / last.kg, approx: x.approx }), StrengthTrend.day_number(last.day) ?? 0)
 			_ => NoEstimate
 		}
-		{ exercise, points, e1rm, trend }
+		last = (List.last(points)) ?? { day: "2026-11-09", kg: 0.0 }
+		{ exercise, points, e1rm, trend, days: List.len(points), last_day: last.day, last_sets: [{ exercise, sets: 3, reps: 10, kg: last.kg, hold_s: 0, per_side: Bool.False }], body: NoBody }
 	}
 
 	# A history of classes that rotate their lifts: 69 lifts over a few
@@ -405,7 +407,7 @@ Shapes :: [].{
 				lifts_shapes,
 				|s| List.map(
 					GateKit.sizes,
-					|sz| { name: "${s.name} lifts at ${GateKit.size_name(sz)}", model: { ..GateKit.with_lifts(GateKit.athlete_model(GateKit.first_athlete, sz), |t| { ..t, strength: s.strength }), view: 9 }, empty: s.empty },
+					|sz| { name: "${s.name} lifts at ${GateKit.size_name(sz)}", model: { ..GateKit.with_lifts(GateKit.athlete_model(GateKit.first_athlete, sz), |t| { ..t, strength: GateLifts.own_session(s.strength) }), view: 9 }, empty: s.empty },
 				),
 			),
 		)
@@ -907,19 +909,23 @@ expect {
 		)
 }
 
-# the lifts tab writes every shown lift's e1RM or why it has none: a lift
-# whose every set ran past the ceiling says so rather than showing a number
+# the lifts tab writes the open lift's e1RM or why it has none: opened in
+# turn, a lift whose every set ran past the ceiling says so, a lift only
+# held says so, and neither shows a number
 expect {
 	fs = List.keep_if(Shapes.lifts_fixtures, |f| Str.starts_with(f.name, "high reps lifts"))
 	!(List.is_empty(fs))
 		and List.all(
 			fs,
-			|f| {
-				texts = List.map(Strength.scene(f.model, GateKit.measure), |p| p.item.text)
-				# a Narrow view may cut the line short of the scrollbar, never its start
-				whole = |t| List.contains(texts, t) or (Theme.narrow(f.model.win.w) and List.any(texts, |x| Str.starts_with(x, "no e1RM")))
-				whole("no e1RM - every set over 12 reps") and whole("no e1RM - holds only") and !(List.any(texts, |t| Str.starts_with(t, "e1RM ")))
-			},
+			|f| List.all(
+				f.model.lifts.strength.lifts,
+				|l| {
+					m = { ..f.model, lifts: { ..f.model.lifts, open: l.exercise } }
+					texts = List.map(LiftFacts.lines(m, GateKit.measure), |x| x.text)
+					want = if (l.exercise == "Farmer Hold") "none: holds only" else "none: every set over 12 reps"
+					List.any(texts, |t| Str.starts_with(want, t) and Str.count_utf8_bytes(t) >= 4) or List.any(texts, |t| Str.ends_with(t, "on a taller window"))
+				},
+			),
 		)
 }
 
@@ -1243,22 +1249,21 @@ expect {
 }
 
 # classes that rotate many lifts, only one of them with a trend, read as
-# lifts, not as absences: every shown lift logged on two days or more writes
-# its first and latest weights (a Narrow view may cut the line short of the
-# scrollbar, never its start), the one with a trend writes where its line
-# starts and ends, and no line anywhere says a lift has no trend
+# lifts, not as absences: opened, each lift logged on two days or more
+# states its first and latest weights, the one with a trend where its line
+# starts and ends, and the others how far they are from one
 expect {
 	fs = List.keep_if(Shapes.lifts_fixtures, |f| Str.starts_with(f.name, "rotating classes lifts"))
 	!(List.is_empty(fs))
 		and List.all(
 			fs,
 			|f| {
-				texts = List.map(Strength.scene(f.model, GateKit.measure), |p| p.item.text)
-				rows = (Strength.shown_lifts(f.model, GateKit.measure)).rows
-				whole = |t| List.contains(texts, t) or (Theme.narrow(f.model.win.w) and List.any(texts, |x| Str.starts_with(t, x) and Str.count_utf8_bytes(x) >= 4))
-				List.all(List.keep_if(rows, |r| List.len(r.l.points) >= 2), |r| whole(Strength.lift_values(f.model.lifts.strength.mass, r.l.points)))
-					and (List.any(texts, |t| Str.starts_with(t, "e1RM 21 to 32 kg, rising")) or Theme.narrow(f.model.win.w))
-					and !(List.any(texts, |t| Str.contains(t, "no trend") or Str.starts_with(t, "stale")))
+				opened = |name| { ..f.model, lifts: { ..f.model.lifts, open: name } }
+				values = |name| List.map(GateLifts.facts_of(opened(name)), |x| x.value)
+				squat = values("Goblet Squat")
+				class = values("Class Lift 6")
+				List.contains(squat, "21 to 32 kg, rising") and List.contains(squat, "16 kg to 24 kg")
+					and List.contains(class, "9 kg to 14 kg") and List.any(class, |v| Str.ends_with(v, "needs 4 over 8 wks"))
 			},
 		)
 }

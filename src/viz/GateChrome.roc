@@ -208,7 +208,7 @@ expect {
 # every footer lists U for the update and Ctrl +/- for the scale, which
 # left the title row for the update chip
 expect {
-	feet = [Board.hint_text, Curve.hint_text, Table.hint_text, Plan.hint_text, Strength.hint_text, Career.hint_text, Ramp.hint_text, Zones.hint_text, Heat.hint_text, Trace.keys_text, Trace.bare_hint_text, Map.hint_text(10), Map.hint_text(11), Map.hint_text(12), Map.hint_for(10, Bool.True), Map.hint_for(12, Bool.True)]
+	feet = [Board.hint_text, Curve.hint_text, Table.hint_text, Plan.hint_text, Strength.hint_text, Strength.find_hint_text, Career.hint_text, Ramp.hint_text, Zones.hint_text, Heat.hint_text, Trace.keys_text, Trace.bare_hint_text, Map.hint_text(10), Map.hint_text(11), Map.hint_text(12), Map.hint_for(10, Bool.True), Map.hint_for(12, Bool.True)]
 	List.all(feet, |t| (Str.contains(t, "U  update") or Str.contains(t, "U update")) and Str.contains(t, "Ctrl +/-"))
 }
 

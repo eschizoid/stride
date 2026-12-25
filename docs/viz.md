@@ -177,9 +177,9 @@ the muted ink, fog the faint ink and snow the brightest. A code outside the tabl
 
 The ladder is one card under today's, its rows, scroll hints and scrollbar inside it and the load strip as its footer
 line, and it fills the window's height, from under today's card down to the `more below` line over the load strip. Its
-rows wrap to different heights, so it scrolls in pixels: a wheel notch moves it a lift row's height, the step the lifts
-list moves a row at a time, and the up and down keys move it to the next or the previous row's top, clamped at both
-ends. The rows its edges cut draw clipped to the list, never over the card or the footer.
+rows wrap to different heights, so it scrolls in pixels: a wheel notch moves it `Theme.scroll_step`, and the up and down
+keys move it to the next or the previous row's top, clamped at both ends. The rows its edges cut draw clipped to the
+list, never over the card or the footer.
 
 ## The heat view
 
@@ -313,52 +313,86 @@ yet, draws no bar and no change. A directive with view 7 opens it.
 
 ## The strength view
 
-Strength's own tab, the `lifts` pill (view 9, captured as `lifts.png`). Its headline is per lift: one row per exercise
-logged with a weight (a weighted hold or carry counts; a bodyweight set has no weight to chart), most recently trained
-first, so the latest session's lifts lead, then most-trained, then by name, each with a sparkline of the heaviest weight
-it moved per day, the first and latest weights (at the precision they were entered at, 30 lb or 12.5 lb, in the
-athlete's units, the ones `stride strength` prints with), and an up, flat or down mark. A lift logged on one day has no
-line and no direction yet: its row is its one weight, a dot where the other lifts' newest points sit, and `first day`
-after the weight. Under the weights, in a smaller faint line, a lift with a trend (the line through its daily estimated
-one-rep max over the twelve weeks to today, the rule `stride strength` reads, core.StrengthTrend) says where that line
-starts and ends and how it reads, `e1RM 100 to 106 kg, rising` (or `flat`, `falling`, with a `~` before the figures when
-an estimate from 11 or 12 reps is in it, and the ends to a tenth when whole units would read the same), or
-`e1RM no clear change`, with no figure, when its days scatter too much to tell; the title names the twelve weeks once.
-Every other lift keeps its latest estimated one-rep max there (`e1RM 75 lb`): the estimate of the newest day that gives
-one, by Epley on one side's reps for a set done per side, with a `~` before one made from 11 or 12 reps (ADR 0018);
-nothing on the row says why it has no trend, which the coach reads from `stride strength --json`. A lift without an
-estimate says why: `no e1RM - every set over 12 reps`, `no e1RM - holds only`, or `no e1RM until the next analyze` for
-sets stored before the per-side flag was kept. The mark is the trend's direction where the lift has one (up rising, down
-falling, level flat or unclear), else its heaviest weights', first against latest (a move of more than 2% either way).
-Every chart on the tab draws through the chart module in lifting's one bronze (the sessions without sets in the neutral
-grey): the sparklines straight from day to day with a small dot on the newest point, the bars on the bar gradient, and
-the direction mark teal up, coral down and muted level. Beside the lifts: the latest strength session's sets, each as
-its source wrote it (a set done per side as `3x8/side`, a hold per side as `3x30s/side hold`; when the newest session
-has none, the newest one that does, with a muted line naming the newer unlogged ones); twelve Monday-started weeks of
-strength sessions as bars split into sessions with sets logged and without, the current week muted, under a heading
-whose key puts a swatch in each part's colour before its name, on a count axis from zero: a tick and a faint rule at
-every round count (steps of 1, 2 or 5 sessions, at most five ticks), so each part of a stack reads off the same scale;
-and monthly tonnage as a chart under the caption "volume, not strength". The tonnage chart runs the column's width, one
-equal slot per calendar month, newest on the right, as many months (up to twelve) as leave each slot room for its texts;
-a month with no strength session keeps its slot. Under each slot the axis names the month (`Sep`, the month in progress
-`Dec so far`, as the bars name `this week so far`) and, a row below, how many of its strength sessions had their sets
-logged (`5/9 logged`, or `no session`), and each plotted month states its tonnage at its point (`18.2 t`), on a scale
-from zero. Tonnage rises and falls with how many sessions had their sets logged, so a finished month with at least half
-its sessions logged is whole: whole months wear a dot and join with a smoothed line, and a month under half logged, like
-the month in progress, wears a hollow ring joined dashed in the neutral grey. A key under the axis names both marks,
-"half or more logged" and "under half, or so far", each after a swatch of its mark. A month with no sets logged has no
-tonnage, so it has no point and breaks the line, never a zero. The chart draws from the second finished month: before
-it, the chart's place says in words that no month, or one, has finished so far, as the career view says a one-month
-history, and under the words a line each names the last complete month and the month in progress "so far", each with its
-`covered/total` coverage, and a month with no sets logged as `no tonnage`. The strength family is Sports' own, so
-Workout and WeightTraining read as one, and the career view leaves the tonnage spine to this tab. The lifts list, the
-latest session, the weeks chart and the tonnage chart each sit in a card of their own, the list's card as tall as its
-rows and the right column's cards stacked card_gap apart; on the smallest window the session card shows five exercises
-at the full pitch and six at the tight one before it scrolls. When every lift shows unscrolled and the room under the
-list's card holds the session card's every line at the full pitch, the session card stands there, card_gap under the
-list and down to the column's foot, and the weeks and tonnage cards take the right column from its top; a list too long
-for that keeps the session card at the right column's head. With no strength session on record the tab is one line, in
-one card, saying what fills it, and none of the charts above.
+Strength's own tab, the `lifts` pill (view 9, captured as `lifts.png`), is a page about one lift at a time: the list of
+lifts at the left, a stage in the middle, the open lift's numbers at the right, and under them two charts of all
+lifting. `LiftPage` places the cards: on a Full window the list, the stage and the numbers stand side by side; below
+Full the list keeps the left and the stage stands over the numbers; the charts' row stands under the cards on any window
+wider than Narrow that leaves the cards their least height, and a Narrow window, as beside the coach panel on the
+smallest window, gives that room to the lift and draws neither chart. Each is a card of its own.
+
+The list (`LiftList`) holds every lift ever logged, weighted or not: first the last session's lifts, in the order it
+logged them, under a heading naming the session's day (`last logged session, Mon 9 Nov`, or `last session` when its sets
+were not logged, with why), its name and the newer sessions with no sets logged; then, under
+`every other lift, newest first`, the rest by their newest day, a tie going to the lift logged on more days, then to the
+name. A row is the lift's name in the prose face, on as many lines as it needs and never cut, and under it its sets the
+last time as their sources wrote them (`3x10 @ 18 kg`, a set done per side as `3x8/side`), in the athlete's units, the
+ones `stride strength` prints with. On a card at least 200 points wide each row ends in a sparkline of its heaviest
+weight a day and its direction mark: the trend's direction where the lift has one (up rising, down falling, level flat
+or unclear), else its heaviest weights', first against latest (a move of more than 2% either way); a lift logged on one
+day is its one dot, and a lift with no weight draws neither. The open lift's row is lit as a chosen option is, the row
+under the pointer lifted. The rows scroll, a wheel notch a row, the hidden ones counted under the list. A slash opens a
+field over the rows, `find a lift:`, and the letters typed into it keep the lifts whose names hold them, the map's
+list's matching (`MapList.matches`): a name that starts with them first, then one with a word that does, then one that
+holds them; a field that keeps none says so and counts the lifts logged.
+
+A click on a row opens its lift; down or N opens the next lift in the list and up the one before it; while the field is
+open a letter opens the best match, up and down step among the matches, backspace takes a letter back, ENTER closes the
+field on the lift it opened and ESC closes it, and the field takes every key, as a settings field does, so ESC never
+quits (`UpdateLifts`). A lift opened by a key or a directive scrolls its row into view. The open lift is kept by its
+name, so a reload keeps it, and with no lift named the list's first is open.
+
+The stage (`LiftStage`) is where the open lift's movement stands once one is drawn for it. No lift has one yet, so the
+stage says in words that this lift has no movement to show, and charts its history in the room: its heaviest weight a
+day in the athlete's units, from zero to a round step past its heaviest, a tick at each step and the months it spans
+named under it (its first and last days for a span under a month), the line straight from day to day in lifting's colour
+with a dot on each day while they are few and the newest stated at its point. A lift logged without a weight charts its
+most reps in one set a day (one side's for a set done per side), or its longest hold, and a lift logged on one day is
+its one dot, with a line under the title saying the line starts with the second. A stage too short for a plot keeps its
+words. `LiftStage.stage` hands a movement's drawer the stage's box, the room inside it, the open lift and its `Demo`,
+which is `NoDemo` for every lift today.
+
+The numbers (`LiftFacts`) name the open lift at the lead's size and state a fact a line, its label at the left in the
+faint ink and its value at the right, under its label when both do not fit: its sets the last time and that day; its
+heaviest weight a day first and latest (`8 kg to 18 kg`, at the precision they were entered at) and the change between
+them since its first day, up in teal, down in the loss pink, `about the same` within 2%; its estimated one-rep max, the
+estimate of the newest day that gives one, by Epley on one side's reps for a set done per side, with a `~` before one
+made from 11 or 12 reps (ADR 0018); that estimate's trend over the twelve weeks to today, the rule `stride strength`
+reads (core.StrengthTrend), as where its line starts and ends and how it reads (`100 to 106 kg, rising`), or
+`no clear change`; the days it was logged on; and its next day in the plan: the first open strength session from today
+whose detail names it, else the first open strength session, said to name no lift, else that none is planned. Every
+number a lift cannot have stands as its reason (ADR 0009, ADR 0026): `one day so far` for a lift logged once, with what
+a trend needs; `no weight logged` for a lift logged without one, its most reps or longest hold in the weights' place;
+`none: every set over 12 reps`, `none: holds only` and `none until the next analyze` for the estimate; and for the trend
+the days and weeks there are against the days and weeks it needs, an uneven spread, or the day of the last estimate when
+it is older than four weeks. A card too short for every fact states those that fit and a last line counting the rest.
+With no lift logged at all the card says what stands there and what fills it.
+
+Under the cards, `all lifting, sessions a week:` charts twelve Monday-started weeks of strength sessions as stacks split
+into sessions with sets logged and without, the current week faded, under a heading whose key puts a swatch in each
+part's colour before its name, beside the heading or under it where the card is narrow, on a count axis from zero: a
+tick and a faint rule at every round count (steps of 1, 2 or 5 sessions, at most five ticks), so each part of a stack
+reads off the same scale, and the axis's ends named under the bars (`12 weeks ago`, `this week so far`; the running week
+alone where both do not fit). Beside it, `all lifting, tonnage a month - volume, not strength` runs its card's width,
+one equal slot per calendar month, newest on the right, as many months (up to twelve) as leave each slot room for its
+texts; a month with no strength session keeps its slot. Under each slot the axis names the month (`Sep`, the month in
+progress `Dec so far`) and, a row below, how many of its strength sessions had their sets logged (`5/9 logged`, or
+`no session`), and each plotted month states its tonnage at its point (`18.2 t`), on a scale from zero. Tonnage rises
+and falls with how many sessions had their sets logged, so a finished month with at least half its sessions logged is
+whole: whole months wear a dot and join with a smoothed line, and a month under half logged, like the month in progress,
+wears a hollow ring joined dashed in the neutral grey. A key under the axis names both marks, "half or more logged" and
+"under half, or so far", each after a swatch of its mark. A month with no sets logged has no tonnage, so it has no point
+and breaks the line, never a zero. The chart draws from the second finished month: before it, the chart's place says in
+words that no month, or one, has finished so far, and under the words a line each names the last complete month and the
+month in progress "so far", each with its `covered/total` coverage, and a month with no sets logged as `no tonnage`. The
+strength family is Sports' own, so Workout and WeightTraining read as one, and the career view leaves the tonnage spine
+to this tab.
+
+Every chart on the tab draws through the chart module in lifting's one olive (the sessions without sets in the neutral
+grey), and the direction marks teal up, coral down and muted level. With no strength session on record the tab is one
+line, in one card, saying what fills it, and none of the charts above. The state the window publishes names the open
+lift (`focus.lift` in `stride viz --json`), and a directive's `lift` opens one by its name as logged, case aside,
+switching to the tab when it names no view; a name no logged lift has is refused by name, with up to three logged names
+that hold it (core.Bus.lift_named).
 
 ## The career view
 
@@ -1798,11 +1832,10 @@ window and at the narrowest share the panel allows. The shared helpers act on th
 its own:
 
 - the tab bar shows each pill's icon alone on a Narrow view (`Chrome.labelled`), and every view below Full stacks its
-  title row; the lifts tab and the weeks tab tighten below Full too;
+  title row; the weeks tab tightens below Full too, and the lifts tab stands its stage over its numbers;
 - a row of tiles keeps at most two to a row on a Narrow view (`Theme.tile_cell`), or keeps its most needed tiles: the
   form board its three numbers, the career page moving time and distance, the zones mode its two readings;
-- a card beside another stands under it on a Narrow view: the lifts tab's session card under its list, the weeks and
-  tonnage charts giving way;
+- a card beside another stands under it on a Narrow view, the lifts tab's charts of all lifting giving way to the lift;
 - the power view lays out by the narrow-window rule C2 (docs/design.md, rule 4): its lead sentence spans the content's
   width, whole, at the lead's size, one step down the type ladder below a Full view (`Theme.lead_size`); under it the
   chart and the bests card stand side by side with their tops and bottoms level wherever the chart keeps its least width
@@ -1906,9 +1939,10 @@ fixtures per view:
   history, at the load mode's edges (two weeks before history, a first week of history, and a running week two days in
   that has lost fitness so far), and with every week's change a gain, and a loss, in the brand faces and in the built-in
   face;
-- lifts: more lifts than the widest window holds and the latest session's sets, in kilograms and scrolled in pounds, and
-  three lifts, which leave the session's card room under the list, for every athlete who lifts, and the empty tab for
-  every athlete who does not;
+- lifts: more lifts than the widest window holds, some logged without a weight, and a last session of long names, in
+  kilograms, scrolled in pounds with a lift far down open, with the find field open on letters some lifts hold and on
+  letters none does, with a lift logged without a weight open, and a beginner's one session of three lifts, for every
+  athlete who lifts, and the empty tab for every athlete who does not;
 - every view that can have nothing to draw (form, power, trace, week, log, year, zones, load and lifts) on a database
   with no activity, on one holding a single ride no plan claims that analyze has not scored, and on the same ride
   scored, in the brand faces and in the built-in face; each says in one line what fills it: the first run where there is
@@ -1994,8 +2028,8 @@ CREATE TABLE IF NOT EXISTS viz_directives (
   status TEXT NOT NULL DEFAULT 'pending',  -- applied | applied_partial | superseded | stale
   error TEXT, result TEXT, applied_at TEXT); -- result: the file a capture wrote, once it exists
 -- the window and `stride viz show` both run the rest of the bus's DDL
--- first, which adds family, layers, setting, place, map_id, pane and
--- short with ALTER TABLE; a row written by hand that names them needs
+-- first, which adds family, layers, setting, place, map_id, lift, pane
+-- and short with ALTER TABLE; a row written by hand that names them needs
 -- one of the two to have run on this database
 
 -- steer: the window polls once a second, four times a second while the
@@ -2066,6 +2100,10 @@ INSERT INTO viz_directives (view, setting) VALUES (15, 'units=imperial');
 -- with no route, and either while the map is still being read are refused
 -- by name.
 INSERT INTO viz_directives (place) VALUES (1);
+-- lift: a lift by its name as logged, case aside, opened on the lifts tab,
+-- which it switches to when no view is named; a name no logged lift has is
+-- refused by name, with up to three logged names that hold it.
+INSERT INTO viz_directives (lift) VALUES ('Goblet Squat');
 -- short: the power view shows no duration under 5 minutes, so any value is
 -- refused by name ("short 1 refused: the power view shows no duration under 5 minutes");
 -- the column stays so the request table keeps its shape, and `stride viz
@@ -2118,7 +2156,7 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   detail_day TEXT, sport TEXT, family TEXT,
   curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT,
   sync_state TEXT, sync_new INTEGER, layers TEXT, pane TEXT, week TEXT,
-  setting TEXT, text_size INTEGER, place TEXT, places TEXT);
+  setting TEXT, text_size INTEGER, place TEXT, places TEXT, lift TEXT);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
@@ -2145,11 +2183,12 @@ CREATE TABLE IF NOT EXISTS viz_focus (
 -- to 200 (text_size; a window too small for that size draws at the
 -- largest size it fits), and while a map mode shows two places or more
 -- the open place and every place, one to a line, as the map's row writes
--- them (place, places)
+-- them (place, places), and while the lifts tab shows the lift open on it
+-- as logged (lift)
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
        sync_state, sync_new, layers, pane, week, setting, text_size, place, places,
-       updated_at
+       lift, updated_at
 FROM viz_focus;
 
 -- a focus write that failed: one row, in a table of its own because the

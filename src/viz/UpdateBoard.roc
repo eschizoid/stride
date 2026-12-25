@@ -193,7 +193,7 @@ UpdateBoard :: [].{
 # rows read as every list reads them (UpdateLists.wheel_rows)
 table_walk : Ui.Model, List(F32) -> I64
 table_walk = |model, ys| {
-	none = { has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1 }
+	none = { has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" }
 	at = { x: 300.0, y: 300.0 }
 	end = List.fold(
 		ys,

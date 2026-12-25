@@ -63,8 +63,26 @@ DbLifts :: [].{
 
 	# A lift: its heaviest weight a day, its latest estimated one-rep max,
 	# and the trend of its daily estimates (core.StrengthTrend, the rule
-	# `stride strength` reads too).
-	Lift : { exercise : Str, points : List(LiftPt), e1rm : E1rm, trend : StrengthTrend.Trend }
+	# `stride strength` reads too); the days it was logged on with any set,
+	# the newest of them, its sets in the newest session that logged it, and
+	# for a lift logged without a weight what there is to chart instead.
+	# Every lift ever logged is one, weighted or not: a lift with no weighted
+	# set has no points.
+	Lift : { exercise : Str, points : List(LiftPt), e1rm : E1rm, trend : StrengthTrend.Trend, days : U64, last_day : Str, last_sets : List(SetRow), body : Body }
+
+	# What a lift logged without a weight can chart: the most reps in one
+	# set a day (one side's, for a set done per side), else the longest hold
+	# a day in seconds, else nothing. A day with a weighted set adds nothing
+	# here; a lift with any weighted point charts its weights.
+	BodyPt : { day : Str, n : I64 }
+	Body : [Reps(List(BodyPt)), Holds(List(BodyPt)), NoBody]
+
+	# one stored set run with its day and session, as the lift book reads it
+	SetLine : { day : Str, aid : I64, row : SetRow }
+
+	# an open strength session the plan holds from today on, its day and
+	# the words of its detail
+	PlanDay : { day : Str, detail : Str }
 
 	# one loaded rep set of a lift on a day, as the estimate reads it
 	RepRow : { exercise : Str, day : Str, set : RepMax.Logged }
@@ -72,10 +90,10 @@ DbLifts :: [].{
 	TonMonth : { month : Str, kg : F64, covered : I64, total : I64, partial : Bool }
 	LastLift : { id : I64, day : Str, name : Str, log : StrengthLog }
 	Unlogged : { day : Str, name : Str }
-	StrengthView : { lifts : List(Lift), last : LastLift, unlogged : List(Unlogged), weeks : List(StrengthWeek), tonnage : List(TonMonth), mass : [Metric, Imperial] }
+	StrengthView : { lifts : List(Lift), last : LastLift, unlogged : List(Unlogged), weeks : List(StrengthWeek), tonnage : List(TonMonth), plan : List(PlanDay), mass : [Metric, Imperial] }
 
 	empty_strength_view : StrengthView
-	empty_strength_view = { lifts: [], last: { id: -1, day: "", name: "", log: { rows: [], pasted: Bool.False } }, unlogged: [], weeks: [], tonnage: [], mass: Metric }
+	empty_strength_view = { lifts: [], last: { id: -1, day: "", name: "", log: { rows: [], pasted: Bool.False } }, unlogged: [], weeks: [], tonnage: [], plan: [], mass: Metric }
 
 	# Which session the strength view shows: the newest one with sets stored,
 	# and every newer session that has none, so a class taken without logging
@@ -113,7 +131,7 @@ DbLifts :: [].{
 			|acc, r|
 				match List.last(acc) {
 					Ok(l) if l.exercise == r.exercise => List.append(List.take_first(acc, List.len(acc) - 1), { ..l, points: List.append(l.points, { day: r.day, kg: r.kg }) })
-					_ => List.append(acc, { exercise: r.exercise, points: [{ day: r.day, kg: r.kg }], e1rm: HoldsOnly, trend: NoEstimate })
+					_ => List.append(acc, { exercise: r.exercise, points: [{ day: r.day, kg: r.kg }], e1rm: HoldsOnly, trend: NoEstimate, days: 0, last_day: "", last_sets: [], body: NoBody })
 				},
 		)
 		keyed = List.map_with_index(by_lift, |l, i| { l, rank: lift_rank(l, i) })
@@ -125,6 +143,61 @@ DbLifts :: [].{
 				{ ..e.l, e1rm: latest_e1rm(own), trend: StrengthTrend.trend(daily_e1rm(own), today) }
 			},
 		)
+	}
+
+	# Every lift ever logged, from its stored set runs ordered by exercise,
+	# then session start, then the runs' order: one Lift per exercise, its
+	# weighted numbers from `weighted` (lifts_from_rows) when it has any,
+	# the days it was logged on, the newest of them, its runs in the newest
+	# session that logged it, and what a lift with no weight charts. Ordered
+	# as the weighted lifts are (lift_order): the newest day first, then the
+	# lift logged on more days, then the name.
+	lift_book : List(Lift), List({ exercise : Str, line : SetLine }) -> List(Lift)
+	lift_book = |weighted, lines| {
+		groups = List.fold_with_index(
+			lines,
+			[],
+			|acc, l, i|
+				match List.last(acc) {
+					Ok(g) if g.exercise == l.exercise => (List.set(acc, List.len(acc) - 1, { ..g, len: g.len + 1 })) ?? acc
+					_ => List.append(acc, { exercise: l.exercise, start: i, len: 1 })
+				},
+		)
+		book = List.map(
+			groups,
+			|g| {
+				mine = List.map(List.sublist(lines, { start: g.start, len: g.len }), |x| x.line)
+				newest = (List.last(mine)) ?? { day: "", aid: -1, row: { exercise: g.exercise, sets: 0, reps: 0, kg: 0.0, hold_s: 0, per_side: Bool.False } }
+				days = List.fold(mine, [], |acc, x| if (((List.last(acc)) ?? "") == x.day) acc else List.append(acc, x.day))
+				base = (List.find_first(weighted, |w| w.exercise == g.exercise)) ?? { exercise: g.exercise, points: [], e1rm: HoldsOnly, trend: NoEstimate, days: 0, last_day: "", last_sets: [], body: NoBody }
+				{ ..base, days: List.len(days), last_day: newest.day, last_sets: List.map(List.keep_if(mine, |x| x.aid == newest.aid), |x| x.row), body: body_of(mine) }
+			},
+		)
+		keyed = List.map_with_index(book, |l, i| { l, rank: { days: l.days, last: day_key(l.last_day), at: i } })
+		in_order = List.all(List.map2(keyed, List.drop_first(keyed, 1), |a, b| lift_order(a.rank, b.rank) != After), |ok| ok)
+		List.map(if (in_order) keyed else List.sort_with(keyed, |a, b| lift_order(a.rank, b.rank)), |e| e.l)
+	}
+
+	# What a lift's unweighted runs chart, days in order: the most reps in
+	# one set a day, one side's for a run done per side, else the longest
+	# hold a day, else nothing
+	body_of : List(SetLine) -> Body
+	body_of = |mine| {
+		best = |pick| List.fold(
+			mine,
+			[],
+			|acc, x| {
+				n = pick(x.row)
+				if (x.row.kg > 0.0 or n <= 0) acc
+				else match List.last(acc) {
+					Ok(p) if p.day == x.day => (List.set(acc, List.len(acc) - 1, { day: p.day, n: I64.max(p.n, n) })) ?? acc
+					_ => List.append(acc, { day: x.day, n })
+				}
+			},
+		)
+		reps = best(|r| if (r.hold_s > 0) 0 else if (r.per_side) r.reps // 2 else r.reps)
+		holds = best(|r| r.hold_s)
+		if (!(List.is_empty(reps))) Reps(reps) else if (!(List.is_empty(holds))) Holds(holds) else NoBody
 	}
 
 	# One lift's latest estimated one-rep max from its loaded rep sets, in
@@ -245,6 +318,41 @@ DbLifts :: [].{
 					},
 				)
 		}
+		# every stored set run, for the lift book: each lift's days, its
+		# newest session's runs and what a lift with no weight charts
+		set_lines = match db.query!("SELECT CAST(s.exercise AS TEXT) AS bx, CAST(substr(a.start_local, 1, 10) AS TEXT) AS bd, CAST(s.activity_id AS INTEGER) AS ba, CAST(COALESCE(s.sets, 0) AS INTEGER) AS bn, CAST(COALESCE(s.reps, 0) AS INTEGER) AS br, CAST(COALESCE(s.weight_kg, 0) AS REAL) AS bkg, CAST(COALESCE(s.hold_s, 0) AS INTEGER) AS bh, CAST(COALESCE(s.per_side, 0) AS INTEGER) AS bp FROM strength_sets s JOIN activities a ON a.id = s.activity_id ORDER BY s.exercise, a.start_local, s.activity_id, s.ordinal", []) {
+			Err(_) => []
+			Ok(rs) =>
+				List.keep_oks(
+					rs,
+					|r| {
+						ex = r.str("bx") ? |_| "bad bx"
+						d = r.str("bd") ? |_| "bad bd"
+						aid = r.i64("ba") ? |_| "bad ba"
+						sn = r.i64("bn") ? |_| "bad bn"
+						sr = r.i64("br") ? |_| "bad br"
+						kg = r.f64("bkg") ? |_| "bad bkg"
+						hs = r.i64("bh") ? |_| "bad bh"
+						ps = r.i64("bp") ? |_| "bad bp"
+						name = DbKit.named(ex, "lift")
+						Ok({ exercise: name, line: { day: d, aid, row: { exercise: name, sets: sn, reps: sr, kg, hold_s: hs, per_side: ps == 1 } } })
+					},
+				)
+		}
+		# the open strength sessions the plan holds from today on, for each
+		# lift's next day in it
+		plan = match db.query!("SELECT CAST(target_date AS TEXT) AS pd, CAST(COALESCE(detail, '') AS TEXT) AS pt FROM plan_current WHERE COALESCE(session_type, '') = 'strength' AND COALESCE(status, 'open') = 'open' AND target_date >= date('now', '${today_mod}') ORDER BY target_date LIMIT 60", []) {
+			Err(_) => []
+			Ok(rs) =>
+				List.keep_oks(
+					rs,
+					|r| {
+						d = r.str("pd") ? |_| "bad pd"
+						t = r.str("pt") ? |_| "bad pt"
+						Ok({ day: d, detail: t })
+					},
+				)
+		}
 		recent = match db.query!("SELECT a.id AS sid, CAST(substr(a.start_local, 1, 10) AS TEXT) AS sd, CAST(COALESCE(a.name, '') AS TEXT) AS sn, EXISTS (SELECT 1 FROM strength_sets s WHERE s.activity_id = a.id) AS shs FROM activities a JOIN activity_family_month fm ON fm.activity_id = a.id WHERE fm.fam = :h ORDER BY a.start_local DESC LIMIT 30", [{ name: ":h", value: String(head) }]) {
 			Err(_) => []
 			Ok(rs) =>
@@ -292,7 +400,7 @@ DbLifts :: [].{
 					},
 				)
 		}
-		{ lifts: lifts_from_rows(lift_rows, rep_rows, today), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), mass: DbKit.units!(db) }
+		{ lifts: lift_book(lifts_from_rows(lift_rows, rep_rows, today), set_lines), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), plan, mass: DbKit.units!(db) }
 	}
 }
 
@@ -379,4 +487,30 @@ expect {
 		[Fit(s)] => (s.kg_per_week - 2.5 * 7.0 / 6.0).abs() < 0.0001 and s.days == 9 and s.direction == Rising and List.map(over, |l| l.trend) == [NoEstimate]
 		_ => Bool.False
 	}
+}
+# The lift book holds every lift ever logged, weighted or not: a lift with
+# no weighted set has no points and charts the most reps in one set a day
+# (one side's for a run done per side), or the longest hold; each keeps its
+# runs in its newest session and the days it was logged on; the newest day
+# leads, a tie going to the lift logged on more days, then to the name
+expect {
+	row = |ex, kg, reps, hold, side| { exercise: ex, sets: 3, reps, kg, hold_s: hold, per_side: side }
+	line = |ex, d, aid, r| { exercise: ex, line: { day: d, aid, row: r } }
+	weighted = DbLifts.lifts_from_rows([{ exercise: "Goblet Squat", day: "2026-12-10", kg: 16.0 }, { exercise: "Goblet Squat", day: "2026-12-24", kg: 18.0 }], [], 0)
+	lines = [
+		line("Glute Bridge", "2026-12-10", 1, row("Glute Bridge", 0.0, 12, 0, Bool.False)),
+		line("Glute Bridge", "2026-12-24", 2, row("Glute Bridge", 0.0, 15, 0, Bool.False)),
+		line("Goblet Squat", "2026-12-10", 1, row("Goblet Squat", 16.0, 10, 0, Bool.False)),
+		line("Goblet Squat", "2026-12-24", 2, row("Goblet Squat", 18.0, 10, 0, Bool.False)),
+		line("Goblet Squat", "2026-12-24", 2, row("Goblet Squat", 14.0, 12, 0, Bool.False)),
+		line("Plank", "2026-11-02", 0, row("Plank", 0.0, 0, 60, Bool.False)),
+		line("Side Lunge", "2026-12-24", 2, row("Side Lunge", 0.0, 20, 0, Bool.True)),
+	]
+	book = DbLifts.lift_book(weighted, lines)
+	List.map(book, |l| l.exercise) == ["Glute Bridge", "Goblet Squat", "Side Lunge", "Plank"]
+		and List.map(book, |l| l.days) == [2, 2, 1, 1]
+		and List.map(book, |l| l.last_day) == ["2026-12-24", "2026-12-24", "2026-12-24", "2026-11-02"]
+		and List.map(book, |l| List.len(l.last_sets)) == [1, 2, 1, 1]
+		and List.map(book, |l| List.len(l.points)) == [0, 2, 0, 0]
+		and List.map(book, |l| l.body) == [Reps([{ day: "2026-12-10", n: 12 }, { day: "2026-12-24", n: 15 }]), NoBody, Reps([{ day: "2026-12-24", n: 10 }]), Holds([{ day: "2026-11-02", n: 60 }])]
 }
