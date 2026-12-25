@@ -34,10 +34,9 @@ fmt: _roc-pin
 fmt-check: _roc-pin
     {{roc}} fmt --check src tests
 
-# build the binary. --opt=dev on purpose, but for BUILD TIME (~14s against ~2min), not
-# correctness: the optimized backend's miscompile (#32) was fixed by the 2026-08-17 pin.
-# CI and the release workflow both pin dev, so match them here or `just test` tests a
-# binary nobody ships.
+# build the binary with --opt=dev, which takes seconds where the release's
+# --opt=speed takes minutes. .github/workflows/optimised.yml runs the suites on
+# the optimised build on every commit to main.
 build: _roc-pin
     {{roc}} build src/cli/main.roc --output=stride --opt=dev {{linker}}
 

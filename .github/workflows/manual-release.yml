@@ -85,7 +85,7 @@ jobs:
           # only linux-arm64 sets roc_target; everywhere else the native default is right
           target_flag=""
           if [ -n "${{ matrix.roc_target }}" ]; then target_flag="--target=${{ matrix.roc_target }}"; fi
-          roc build src/cli/main.roc --output="${{ matrix.asset }}" --opt=dev $target_flag
+          roc build src/cli/main.roc --output="${{ matrix.asset }}" --opt=speed $target_flag
           ls -la "${{ matrix.asset }}"
           test -s "${{ matrix.asset }}"
       - name: Verify binary version
