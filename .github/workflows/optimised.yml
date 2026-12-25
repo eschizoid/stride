@@ -44,6 +44,13 @@ jobs:
           roc build src/cli/main.roc --output=stride --opt=speed $target_flag
           roc build src/cli/main.roc --output=stride-dev --opt=dev $target_flag
           roc build tests/e2e.roc --output=e2e --opt=dev --no-cache $target_flag
+      # the fake athletes' SQL uses pow, which the sqlite3 macOS ships lacks
+      - name: An sqlite3 with the maths functions
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          set -euo pipefail
+          brew install sqlite
+          echo "$(brew --prefix sqlite)/bin" >> "$GITHUB_PATH"
       # an intermittent fault shows only over many runs; each answer must also
       # be the one the dev build gives
       - name: Four hundred runs of each heavy command answer alike
