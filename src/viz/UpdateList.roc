@@ -224,14 +224,15 @@ UpdateList :: [].{
 		wheel = if (on_card and !on_map) wheel_by else 0
 		last = List.len(found) - U64.min(List.len(found), room)
 		s3 = { ..s2, top: Scroll.step(s2.top, wheel, last) }
-		# the pointer moving over a row highlights it
+		# the pointer moving over a row highlights it, unless it is dragging
+		# the map
 		s4 = match under {
-			Ok(p) if moved_pointer => { ..s3, hi: p, moved: Bool.True }
+			Ok(p) if moved_pointer and st.picker.press == Idle => { ..s3, hi: p, moved: Bool.True }
 			_ => s3
 		}
 		valid = List.any(found, |m| m.place == s4.hi)
 		match (pane, v) {
-			(Ok(p), Ok(lv)) => picker_step({ model: m2, d, clicks, m0, moved_pointer, measure, st0: st, s: s4, found, p, lv, typed: typed.done, keyed: typed.keyed, under, on_card, on_map, valid, room, tick })
+			(Ok(p), Ok(lv)) => picker_step({ model: m2, d, clicks, m0, moved_pointer, measure, st0: st, s: s4, found, p, lv, typed: typed.done, keyed: typed.keyed, on_map, valid, room, tick })
 			_ =>
 				match typed.done {
 					Commit => if (s4.moved and valid) { list: StateMap.list_closed, open_place: U64.to_i64_wrap(s4.hi), opened: Bool.False } else { list: s4, open_place: -1, opened: Bool.False }
@@ -260,7 +261,7 @@ UpdateList :: [].{
 	# where it began, on a lone dot opens its place with the open zoom, on a
 	# group steps into it, and on the sea steps out of a group and otherwise
 	# does nothing; Escape steps out of a group before it closes the list.
-	picker_step : { model : Ui.Model, d : Devices.Snapshot, clicks : Clicks, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, st0 : StateMap.PlaceList, s : StateMap.PlaceList, found : List(MapList.Match), p : MapPicker.Panel, lv : MapList.View, typed : [Open, Commit, Close], keyed : Bool, under : Try(U64, [Miss]), on_card : Bool, on_map : Bool, valid : Bool, room : U64, tick : U64 } -> ListStep
+	picker_step : { model : Ui.Model, d : Devices.Snapshot, clicks : Clicks, m0 : { x : F32, y : F32 }, moved_pointer : Bool, measure : Scene.Measure, st0 : StateMap.PlaceList, s : StateMap.PlaceList, found : List(MapList.Match), p : MapPicker.Panel, lv : MapList.View, typed : [Open, Commit, Close], keyed : Bool, on_map : Bool, valid : Bool, room : U64, tick : U64 } -> ListStep
 	picker_step = |a| {
 		model = a.model
 		r = a.p.map
@@ -307,7 +308,8 @@ UpdateList :: [].{
 		# a press that began on the map drags it, or clicks where it is let
 		# go within a click's reach; it is judged where its event put it
 		down_at = UpdateMap.press_at(a.m0, a.clicks)
-		hand = Map.press_step(pk0.press, { down: a.d.mouse.is_button_down(Left), pressed: a.d.mouse.is_button_pressed(Left), on_map: down_at.views and Marks.inside(down_at.at.x, down_at.at.y, r), x: down_at.at.x, y: down_at.at.y, release: a.clicks.released })
+		down_on_map = Marks.inside(down_at.at.x, down_at.at.y, r)
+		hand = Map.press_step(pk0.press, { down: a.d.mouse.is_button_down(Left), pressed: a.d.mouse.is_button_pressed(Left), on_map: down_at.views and down_on_map, x: down_at.at.x, y: down_at.at.y, release: a.clicks.released })
 		pk3 =
 			match (pk0.press, hand.press) {
 				(Held(was), Held(is)) if is.x != was.x or is.y != was.y => {
@@ -338,12 +340,12 @@ UpdateList :: [].{
 								Err(_) => keep(pk3)
 							}
 					}
-				} else if hand.press != Idle or !(a.d.mouse.is_button_pressed(Left)) or a.on_map {
+				} else if hand.press != Idle or !(a.d.mouse.is_button_pressed(Left)) or down_on_map {
 					keep(pk3)
 				} else {
-					match a.under {
+					match MapList.row_at(a.lv, down_at.at.x, down_at.at.y) {
 						Ok(pl) => { list: StateMap.list_closed, open_place: U64.to_i64_wrap(pl), opened: Bool.False }
-						Err(_) => if (a.on_card) keep(pk3) else closed
+						Err(_) => if (Marks.inside(down_at.at.x, down_at.at.y, a.p.box)) keep(pk3) else closed
 					}
 				}
 		}
@@ -611,7 +613,7 @@ expect {
 # A press on the map of the places carries it with the pointer, wherever it
 # began, the sea and a dot alike: the point under the press stays under the
 # pointer, nothing opens or closes when the button is let go, and the drag
-# never carries every place off the map.
+# never carries the box around the places off the map.
 expect {
 	m = opened_twenty({})
 	r = map_of(m)
@@ -634,6 +636,26 @@ expect {
 	far = (dragged({ x: r.x + 3.0, y: r.y + 3.0 }, 90000.0, 90000.0)).up.list.picker.views.view
 	seen = |c| List.any(MapPicker.spots(m, MapList.matches("", MapList.entries_of(m))), |s| s.at.x >= c.cx - r.w * c.mpp / 2.0 and s.at.y <= c.cy + r.h * c.mpp / 2.0)
 	kept({ x: r.x + 3.0, y: r.y + 3.0 }) and kept(centre_of(m, Lone)) and kept(centre_of(m, Grouped)) and seen(far)
+}
+
+# A drag of the map that runs over the list's rows leaves the highlight
+# where it was, and a press on the map that is let go over a row or off the
+# panel within one frame opens nothing and closes nothing.
+expect {
+	m = opened_at(coach_size)
+	r = map_of(m)
+	from = { x: r.x + 3.0, y: r.y + 3.0 }
+	row = match Map.list_view(m, GateKit.measure) {
+		Ok(lv) => (List.last(lv.rows)).map_ok(|x| { place: x.m.place, at: { x: x.box.x + 20.0, y: x.box.y + 10.0 } }) ?? { place: 99, at: nowhere }
+		Err(_) => { place: 99, at: nowhere }
+	}
+	a = step(m, Devices.none.with_mouse_button_pressed(Left), from)
+	over = UpdateList.list_step({ model: with_list(m, a.list), d: Devices.none.with_mouse_button_down(Left), keys: Devices.none, m0: row.at, moved_pointer: Bool.True, measure: GateKit.measure, wheel_by: 0, clicks: no_clicks })
+	flicked = |to| UpdateList.list_step({ model: m, d: clicked, keys: Devices.none, m0: to, moved_pointer: Bool.True, measure: GateKit.measure, wheel_by: 0, clicks: { pressed: Ok(from), released: Ok(to) } })
+	on_row = flicked(row.at)
+	off = flicked(nowhere)
+	row.place != 99 and row.place != m.map.list.hi and over.list.hi == m.map.list.hi and over.list.moved == m.map.list.moved
+		and on_row.list.open and on_row.open_place == -1 and off.list.open and off.open_place == -1
 }
 
 # A click on a lone dot opens its place with the open zoom: the list stays
