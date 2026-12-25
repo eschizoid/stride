@@ -10,6 +10,7 @@ import rr.Text
 import rr.Texture
 import Board
 import Career
+import CareerRaces
 import CareerWork
 import Chrome
 import Curve
@@ -157,7 +158,7 @@ Load :: [].{
 	# face, so a window that cannot reach the athlete's data says why.
 	skeleton : Str -> _
 	skeleton = |err|
-		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], sd: { seed: 0.0, first: "", age: 0 }, ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [], settings: [] }, ep: [], ow: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Off, pn: Pane.closed, sn: Db.no_settings, wr: [] }
+		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], sd: { seed: 0.0, first: "", age: 0 }, ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [], settings: [] }, ep: [], ow: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Off, pn: Pane.closed, sn: Db.no_settings, wr: [], rb: [] }
 
 	# Everything the window knows, rebuilt from the local stride sources in one
 	# call: the database for every series, plus the engine's power-curve
@@ -227,7 +228,8 @@ Load :: [].{
 				pe = Db.load_plan_end!(db)
 				cs = Db.load_career_sports!(db)
 				wr = Db.load_works!(db)
-				sfs = Career.cycle_fams(Db.load_spine_fams!(db), cs, wr)
+				rb = Db.load_race_bests!(db)
+				sfs = Career.cycle_fams(Db.load_spine_fams!(db), cs, wr, rb)
 				csp = Db.load_career_spines!(db, sfs, tm)
 				ctm = List.concat(Db.load_test_months!(db), Db.load_told_months!(db))
 				cfm = Db.load_fam_months!(db)
@@ -247,7 +249,7 @@ Load :: [].{
 				co = Db.load_coach!(db)
 				sn = Db.load_settings!(db)
 				pn = Db.load_pane!(db)
-				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, sd, ff, prs, tcache, un, cf, keys, ep, ow, ub, sv, ls, ly, co, pn, sn, wr }
+				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, sd, ff, prs, tcache, un, cf, keys, ep, ow, ub, sv, ls, ly, co, pn, sn, wr, rb }
 			}
 			Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 			Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -264,7 +266,7 @@ Load :: [].{
 		cwhy = if (boot) [] else Db.load_career_why!(
 			acc.io.commands(),
 			List.map(
-				List.keep_if(loaded.csp, |s| !(CareerWork.is_work(s.kind))),
+				List.keep_if(loaded.csp, |s| !(CareerWork.is_work(s.kind)) and !(CareerRaces.is_races(s.kind))),
 				|s| {
 					fam: s.fam,
 					signal: match Career.threshold_how(s.fam, s.kind) {
@@ -413,6 +415,10 @@ Load :: [].{
 					Ok(t4) => t4.wb
 					Err(_) => DbTrace.no_wbal
 				},
+				cadence: match List.first(loaded.tcache) {
+					Ok(t5) => t5.cd
+					Err(_) => DbTrace.no_cad
+				},
 				layers: loaded.ly,
 				cache: loaded.tcache,
 			},
@@ -472,6 +478,7 @@ Load :: [].{
 				tests: loaded.ctm,
 				why: cwhy,
 				fam_months: loaded.cfm,
+				races: loaded.rb,
 				spine_idx: 0,
 			},
 			health: StateHealth.initial,
@@ -565,7 +572,7 @@ Load :: [].{
 	# segments, duration, unit, splits, sets and W' balance. The load passes
 	# only the newest row. Recursion because an effectful body cannot
 	# reassign an outer var.
-	load_tcache! : Cmd.Runner, Sqlite.Database, [Metric, Imperial], List(UpdateTrace.TraceId) => List({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog, wb : DbTrace.Wbal })
+	load_tcache! : Cmd.Runner, Sqlite.Database, [Metric, Imperial], List(UpdateTrace.TraceId) => List({ tr : List(F32), hr : List(F32), sg : List(Db.Seg), du : F32, un : Str, sp : List(Series.Split), lp : Db.LapPanel, st : Db.StrengthLog, wb : DbTrace.Wbal, cd : DbTrace.Cad })
 	load_tcache! = |runner, db, units, ids|
 		match List.first(ids) {
 			Err(_) => []
@@ -575,6 +582,7 @@ Load :: [].{
 				wb9 = DbTrace.load_wbal!(runner, db, te.id, te.chan)
 				sg9 = Db.load_segs!(db, te.id)
 				du9 = Db.load_dur!(db, te.id)
+				cd9 = DbTrace.load_cad!(db, te.id, te.sport, sg9)
 				# splits only where a pace trace draws them - the panel is the
 				# pace channel's companion, and the arrays are only read once
 				sp9 = if (te.chan == Db.pace_chan) (Db.load_splits!(db, te.id, Db.split_len_for(units, te.sport))) else []
@@ -583,7 +591,7 @@ Load :: [].{
 				# the unit travels with the samples so a cache read needs no second
 				# lookup into the picker row; prepend so picker order survives
 				# without List.reverse, which this stdlib lacks
-				List.prepend(load_tcache!(runner, db, units, List.drop_first(ids, 1)), { tr: tr9, hr: hr9, sg: sg9, du: du9, un: Db.trace_unit(te.chan, units, te.sport), sp: sp9, lp: lp9, st: st9, wb: wb9 })
+				List.prepend(load_tcache!(runner, db, units, List.drop_first(ids, 1)), { tr: tr9, hr: hr9, sg: sg9, du: du9, un: Db.trace_unit(te.chan, units, te.sport), sp: sp9, lp: lp9, st: st9, wb: wb9, cd: cd9 })
 			}
 		}
 

@@ -23,7 +23,9 @@ stride setup
 
 Each installer picks the build for your system and processor, checks it against the release's `SHA256SUMS.txt`, installs
 the command, and offers to install the desktop app too. Releases ship the command for macOS on arm64 and x86_64, Linux
-on x86_64 and arm64, and Windows on x86_64. The desktop app ships for every one of those except Linux on arm64.
+on x86_64 and arm64, and Windows on x86_64. The desktop app ships for every one of those except Linux on arm64. On an
+Intel or AMD computer the command needs a processor with AVX2, which Intel has made since 2013 and AMD since 2015,
+though some low-cost Celeron and Pentium models since then lack it; without it the command stops as it starts.
 
 On macOS and Linux, the command goes to `~/.local/bin`. A fresh macOS install leaves that folder off your `PATH`, and
 when it is missing the installer says so and prints the full path to run instead, for example

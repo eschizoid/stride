@@ -240,13 +240,16 @@ DbCurve :: [].{
 	# per rung joins onto it from the unpivot, so a rung added to the schema
 	# reaches the record book with no edit in this file. A rung no session
 	# has recorded keeps its row at w 0, which tells the view which rows a
-	# curve has and whether a row has ever had a best. The query runs once
-	# per load (launch, R and a chip), never per frame.
+	# curve has and whether a row has ever had a best. A rung analyze has
+	# scored no row for yet (the view's `scored`, a column added since the
+	# rows were scored) has no row at all, so nothing is drawn or said of a
+	# best the history may hold. The query runs once per load (launch, R and
+	# a chip), never per frame.
 	PrRung : { secs : I64, w : I64 }
 	load_prs! : Sqlite.Database, Str => List(PrRung)
 	load_prs! = |db, curve| {
 		lad = ladder_of(curve)
-		match db.query!("WITH best AS (SELECT rung, MAX(${lad.val}) AS v FROM ${lad.view} WHERE ${lad.keycol} = :fam${set_sql} GROUP BY rung) SELECT CAST(r.secs AS INTEGER) AS secs, CAST(COALESCE(ROUND(b.v), 0) AS INTEGER) AS w FROM ${lad.rungs} r LEFT JOIN best b ON b.rung = r.rung ORDER BY r.secs ASC", [{ name: ":fam", value: String(lad.key) }, { name: ":set", value: String(lad.setting) }]) {
+		match db.query!("WITH best AS (SELECT rung, MAX(${lad.val}) AS v FROM ${lad.view} WHERE ${lad.keycol} = :fam${set_sql} GROUP BY rung) SELECT CAST(r.secs AS INTEGER) AS secs, CAST(COALESCE(ROUND(b.v), 0) AS INTEGER) AS w FROM ${lad.rungs} r LEFT JOIN best b ON b.rung = r.rung WHERE r.scored = 1 ORDER BY r.secs ASC", [{ name: ":fam", value: String(lad.key) }, { name: ":set", value: String(lad.setting) }]) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(

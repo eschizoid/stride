@@ -32,6 +32,12 @@
 # even integers, so a float anywhere on an id's path stores every other
 # session under the wrong id. The checks in tools/fake-athletes.sh read the
 # athlete's database through the same offset.
+#
+# JSON a subquery returns is wrapped in json() where another JSON function
+# takes it, `json((SELECT json_group_array(...) ...))`: SQLite keeps a
+# value's JSON type across a subquery in some releases and not in others
+# (3.55 does not), and without it the array or the boolean is written as a
+# quoted string.
 
 E2eAthleteSql :: [].{
 	# A hard block is held at the power a maximal effort of its length holds,
@@ -209,7 +215,7 @@ E2eAthleteSql :: [].{
 		\\SELECT writefile('${dir}/streams/' || (id + (SELECT v FROM id_base)) || '.json', body) FROM streams_fx;
 		\\SELECT writefile('${dir}/laps/' || (id + (SELECT v FROM id_base)) || '.json', (SELECT json_group_array(json_set(lap.value, '$.activity.id', laps_fx.id + (SELECT v FROM id_base))) FROM (SELECT value FROM json_each(laps_fx.body) ORDER BY key) lap)) FROM laps_fx;
 		\\SELECT writefile('${dir}/logs.json', (SELECT json_group_array(json(body)) FROM (SELECT json_set(body, '$.activity_id', CAST(id + (SELECT v FROM id_base) AS TEXT)) AS body FROM logs_fx ORDER BY id))) WHERE EXISTS (SELECT 1 FROM logs_fx);
-		\\SELECT writefile('${dir}/detail/' || (id + (SELECT v FROM id_base)) || '.json', json_object('id', id + (SELECT v FROM id_base), 'description', (SELECT n.description FROM notes_fx n WHERE n.id = u.id), 'perceived_exertion', (SELECT r.pe FROM strava_rates_fx r WHERE r.id = u.id), 'prefer_perceived_exertion', (SELECT CASE r.prefer WHEN 1 THEN json('true') WHEN 0 THEN json('false') END FROM strava_rates_fx r WHERE r.id = u.id))) FROM (SELECT id FROM notes_fx UNION SELECT id FROM strava_rates_fx) u;
+		\\SELECT writefile('${dir}/detail/' || (id + (SELECT v FROM id_base)) || '.json', json_object('id', id + (SELECT v FROM id_base), 'description', (SELECT n.description FROM notes_fx n WHERE n.id = u.id), 'perceived_exertion', (SELECT r.pe FROM strava_rates_fx r WHERE r.id = u.id), 'prefer_perceived_exertion', json((SELECT CASE r.prefer WHEN 1 THEN 'true' WHEN 0 THEN 'false' END FROM strava_rates_fx r WHERE r.id = u.id)))) FROM (SELECT id FROM notes_fx UNION SELECT id FROM strava_rates_fx) u;
 		\\SELECT writefile('${dir}/rates.txt', (SELECT group_concat((id + (SELECT v FROM id_base)) || ' ' || rpe, char(10)) || char(10) FROM rates_fx)) WHERE EXISTS (SELECT 1 FROM rates_fx);
 	}
 
@@ -417,12 +423,12 @@ E2eAthleteSql :: [].{
 		\\FROM x JOIN s ON s.k < x.c2s;
 		\\CREATE INDEX class2_by_id ON class2_fx (id, k);
 		\\UPDATE streams_fx SET body = json_set(body,
-		\\  '$.time.data', (SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '$.time.data') UNION ALL SELECT 1000000 + k, t FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o)),
-		\\  '$.watts.data', (SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '$.watts.data') UNION ALL SELECT 1000000 + k, w FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o)),
-		\\  '$.heartrate.data', (SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '$.heartrate.data') UNION ALL SELECT 1000000 + k, hr FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o)),
-		\\  '$.distance.data', (SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '$.distance.data') UNION ALL SELECT 1000000 + k, d FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o)),
-		\\  '$.cadence.data', (SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '$.cadence.data') UNION ALL SELECT 1000000 + k, cad FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o)),
-		\\  '$.moving.data', (SELECT json_group_array(json(v)) FROM (SELECT CAST(key AS INTEGER) AS o, CASE type WHEN 'true' THEN 'true' ELSE 'false' END AS v FROM json_each(streams_fx.body, '$.moving.data') UNION ALL SELECT 1000000 + k, mv FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o)))
+		\\  '$.time.data', json((SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '$.time.data') UNION ALL SELECT 1000000 + k, t FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o))),
+		\\  '$.watts.data', json((SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '$.watts.data') UNION ALL SELECT 1000000 + k, w FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o))),
+		\\  '$.heartrate.data', json((SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '$.heartrate.data') UNION ALL SELECT 1000000 + k, hr FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o))),
+		\\  '$.distance.data', json((SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '$.distance.data') UNION ALL SELECT 1000000 + k, d FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o))),
+		\\  '$.cadence.data', json((SELECT json_group_array(v) FROM (SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(streams_fx.body, '$.cadence.data') UNION ALL SELECT 1000000 + k, cad FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o))),
+		\\  '$.moving.data', json((SELECT json_group_array(json(v)) FROM (SELECT CAST(key AS INTEGER) AS o, CASE type WHEN 'true' THEN 'true' ELSE 'false' END AS v FROM json_each(streams_fx.body, '$.moving.data') UNION ALL SELECT 1000000 + k, mv FROM class2_fx c WHERE c.id = streams_fx.id ORDER BY o))))
 		\\WHERE id IN (SELECT id FROM class2_fx);
 		\\INSERT INTO list_patch_fx (id, patch)
 		\\SELECT f.id, json_object('elapsed_time', json_extract(f.body, '$.time.data[#-1]') + 1, 'moving_time', mt, 'distance', json_extract(f.body, '$.distance.data[#-1]'),
@@ -483,7 +489,7 @@ E2eAthleteSql :: [].{
 		\\                                 'cadence', json_object('data', json_group_array(cad)))
 		\\              FROM (SELECT t, d, cad FROM gpsrun_fx g WHERE g.id = x.id ORDER BY i))
 		\\FROM sess x WHERE ${cond};
-		\\UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM gpsrun_fx g WHERE g.id = streams_fx.id ORDER BY i))))
+		\\UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', json((SELECT json_group_array(hr) FROM (SELECT hr FROM gpsrun_fx g WHERE g.id = streams_fx.id ORDER BY i)))))
 		\\WHERE id IN (SELECT id FROM gpsrun_fx WHERE hr IS NOT NULL);
 		\\INSERT INTO list_patch_fx (id, patch)
 		\\SELECT id, json_object('distance', (SELECT d FROM gpsrun_fx g WHERE g.id = s.id ORDER BY i DESC LIMIT 1)) FROM sess s WHERE ${cond};

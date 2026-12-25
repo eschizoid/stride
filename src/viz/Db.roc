@@ -22,7 +22,7 @@ Db :: [].{
 	# reads, so a database an older engine last wrote lacks the views the
 	# window's loaders query until some `stride` command opens it.
 	engine_schema : I64
-	engine_schema = 85
+	engine_schema = 87
 
 	# Brings a database behind engine_schema up to it before the window
 	# reads it, by having the engine open it once with a command that
@@ -138,6 +138,9 @@ Db :: [].{
 	FamMonth : DbCareer.FamMonth
 	load_fam_months! = DbCareer.load_fam_months!
 	load_career_why! = DbCareer.load_career_why!
+	RaceBest : DbCareer.RaceBest
+	race_sport = DbCareer.race_sport
+	load_race_bests! = DbCareer.load_race_bests!
 
 	DayLine : DbDays.DayLine
 	load_plan_week_at! = DbDays.load_plan_week_at!
@@ -180,6 +183,9 @@ Db :: [].{
 	load_trace_ids! = DbTrace.load_trace_ids!
 	load_trace_one! = DbTrace.load_trace_one!
 	load_trace! = DbTrace.load_trace!
+	Cad : DbTrace.Cad
+	no_cad = DbTrace.no_cad
+	load_cad! = DbTrace.load_cad!
 	LapPanel : DbTrace.LapPanel
 	no_laps = DbTrace.no_laps
 	load_lap_panel! = DbTrace.load_lap_panel!
@@ -228,6 +234,7 @@ Db :: [].{
 
 	read_tile! = DbTiles.read_tile!
 	store_tile! = DbTiles.store_tile!
+	forget_tile! = DbTiles.forget_tile!
 
 	atomically! = DbBus.atomically!
 	publish_caps! = DbBus.publish_caps!

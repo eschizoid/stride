@@ -166,3 +166,16 @@ its steps places its edges wrong. A sampled pace stream now bridges its recordin
 same day), so a recording of a point every ten or twenty seconds gives the detector its whole session. A recording whose
 samples lie more than 30 s apart is not detected at all, on pace or on power. `metrics_rev` 70 rescores history under
 it.
+
+## Update, 2026-12-24: a run's own laps are not read (#1122)
+
+A run's laps on Strava are the athlete's statement of where a rep starts only when the athlete pressed the lap button or
+ran a structured workout; on every other run they are the device's automatic laps, one each kilometre or mile, which
+mark distance and say nothing of the effort. Strava serves them one read per activity (`GET /activities/{id}/laps`),
+against a read limit of 100 requests every 15 minutes and 1,000 a day (ADR 0021), and sync reads them for pool swims
+alone, where a lap is the published unit of the session. Reading them for runs would add a read for every run of the
+history, the largest population most athletes have, to show beside the detected segments a boundary that is usually an
+automatic kilometre, and the detector already finds every block and repeat on the fake athletes built to test it (#862)
+without them. So runs keep the detector's segments alone. The case to revisit is a real runner whose structured sessions
+the detector misreads, and the read would then be for the sessions Strava marks as workouts (`workout_type`), not for
+every run.

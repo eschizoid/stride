@@ -492,17 +492,25 @@ E2eWindow :: [].{
 		tonnage = Str.trim(sql!(ctx.db, "SELECT COUNT(*) || '/' || COALESCE(MAX(CAST(value AS INTEGER)), 0) || '/' || (SELECT covered || ':' || total FROM strength_coverage WHERE month = '2019-01') FROM monthly_threshold WHERE kind = 'tonnage' AND month = '2019-01' AND fam = 'WeightTraining';"))
 		_ = sql!(ctx.db, "DELETE FROM strength_sets WHERE activity_id = 9601; DELETE FROM activities WHERE id = 9601;")
 		check!("the spine's tonnage arm sums a covered month's sets on the shared keys: 3x5x100 + 4x5x60 (${tonnage})", tonnage == "1/2700/1:1")?
-		# a partial ladder: with every session's long rungs unrecorded, the
-		# unpivot loses three rungs and the record book must not - the rows
-		# stay, at zero, so the index-spaced ladder never shrinks. The saved
-		# values live in a REAL table, not a TEMP one: every sql! is its own
-		# sqlite3 process, and a temp table dies with the process that made it,
-		# so a temp-table save leaves the restore with nothing to restore
-		_ = sql!(ctx.db, "CREATE TABLE cs_long AS SELECT activity_id, best_600s_w, best_20min_w, best_3600s_w FROM activity_metrics; UPDATE activity_metrics SET best_600s_w = NULL, best_20min_w = NULL, best_3600s_w = NULL;")
+		# a partial ladder: with every session's long rungs scored and
+		# unrecorded (0 where analyze writes a rung beside no best, NULL for
+		# the 20-minute best), the unpivot loses four rungs and the record
+		# book must not - the rows stay, at zero, so the index-spaced ladder
+		# never shrinks. A rung analyze has scored no row for, its column NULL
+		# on every row as a column added since is until analyze fills it, has
+		# no row in the record book, so the window says nothing of it. The
+		# saved values live in a REAL table, not a TEMP one: every sql! is its
+		# own sqlite3 process, and a temp table dies with the process that
+		# made it, so a temp-table save leaves the restore with nothing to
+		# restore
+		_ = sql!(ctx.db, "CREATE TABLE cs_long AS SELECT activity_id, best_600s_w, best_900s_w, best_20min_w, best_3600s_w FROM activity_metrics; UPDATE activity_metrics SET best_600s_w = 0, best_900s_w = 0, best_20min_w = NULL, best_3600s_w = 0;")
 		short_unpivot = Str.trim(sql!(ctx.db, "SELECT COUNT(DISTINCT rung) FROM activity_power_ladder;"))
 		short_book = Str.trim(sql!(ctx.db, "SELECT COUNT(*) || '/' || SUM(CASE WHEN w = 0 THEN 1 ELSE 0 END) FROM (${prs_q});"))
-		_ = sql!(ctx.db, "UPDATE activity_metrics SET best_600s_w = (SELECT best_600s_w FROM cs_long WHERE cs_long.activity_id = activity_metrics.activity_id), best_20min_w = (SELECT best_20min_w FROM cs_long WHERE cs_long.activity_id = activity_metrics.activity_id), best_3600s_w = (SELECT best_3600s_w FROM cs_long WHERE cs_long.activity_id = activity_metrics.activity_id); DROP TABLE cs_long;")
-		check!("with the long rungs unrecorded the unpivot has five rungs and the record book still eight, three at zero (${short_unpivot} / ${short_book})", short_unpivot == "5" and short_book == "8/3")?
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET best_900s_w = NULL;")
+		unscored_book = Str.trim(sql!(ctx.db, "SELECT COUNT(*) || '/' || SUM(CASE WHEN secs = 900 THEN 1 ELSE 0 END) FROM (${prs_q});"))
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET best_600s_w = (SELECT best_600s_w FROM cs_long WHERE cs_long.activity_id = activity_metrics.activity_id), best_900s_w = (SELECT best_900s_w FROM cs_long WHERE cs_long.activity_id = activity_metrics.activity_id), best_20min_w = (SELECT best_20min_w FROM cs_long WHERE cs_long.activity_id = activity_metrics.activity_id), best_3600s_w = (SELECT best_3600s_w FROM cs_long WHERE cs_long.activity_id = activity_metrics.activity_id); DROP TABLE cs_long;")
+		check!("with the long rungs unrecorded the unpivot has five rungs and the record book still nine, four at zero (${short_unpivot} / ${short_book})", short_unpivot == "5" and short_book == "9/4")?
+		check!("...and a rung no row is scored for has no row in it (${unscored_book})", unscored_book == "8/0")?
 		# the plan strip's week is today's calendar week, the anchor the `week`
 		# command uses, not week_bounds' (the series' last analyzed week): the
 		# done count the window's query yields equals the `week` payload's

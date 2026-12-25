@@ -158,7 +158,7 @@ E2eKit :: [].{
 
 	sql! : Str, Str => Str
 	sql! = |db, query|
-		sh!("TZ=${fixture_tz} sqlite3 -cmd '.timeout 5000' '${db}' 2>'${sqlfail_log}.err' <<'SQLHEREDOC' || { echo \"sqlite3 failed on ${db}:\" >> '${sqlfail_log}'; cat '${sqlfail_log}.err' >> '${sqlfail_log}'; }\n${query}\nSQLHEREDOC")
+		sh!("cat > '${sqlfail_log}.q' <<'SQLHEREDOC'\n${query}\nSQLHEREDOC\nTZ=${fixture_tz} sqlite3 -cmd '.timeout 5000' '${db}' < '${sqlfail_log}.q' 2>'${sqlfail_log}.err' || { echo \"sqlite3 failed on ${db}:\" >> '${sqlfail_log}'; cat '${sqlfail_log}.err' >> '${sqlfail_log}'; echo \"the write began: $(head -c 300 '${sqlfail_log}.q')\" >> '${sqlfail_log}'; }")
 
 	# ONE log for the whole run, at a FIXED path — not `<db>.sqlfail` beside each
 	# database, which failed three ways: only a scenario holding that db's path

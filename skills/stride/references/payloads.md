@@ -137,7 +137,10 @@ come first; name such a row to the athlete rather than reasoning from its date. 
 
 ### `stride activity <id>`
 
-- `{id, name, date, sport, moving_time, distance_m, load, load_model, threshold_source, unscored_reason_code, ftp_used, np_w, intensity, power_known, intensity_known, avg_hr, max_hr, hr_known, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known, hard_s, hard_by_power_s, power_intensity, power_bests, pace_bests, decoupling_pct, decoupling_known, decoupling_signal, interval_summary, segments, hr_drift, hr_drift_known, detection_attempted, pool_length_m, pool_length_known, rests_from, work, streams_unreadable, baselines, w_prime_balance, splits, erg_scale, erg_scale_known}`
+- `{id, name, date, sport, moving_time, distance_m, load, load_model, threshold_source, unscored_reason_code, ftp_used, np_w, intensity, power_known, intensity_known, avg_hr, max_hr, hr_known, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known, hard_s, hard_by_power_s, power_intensity, power_bests, pace_bests, decoupling_pct, decoupling_known, decoupling_signal, interval_summary, segments, hr_drift, hr_drift_known, detection_attempted, pool_length_m, pool_length_known, rests_from, work, streams_unreadable, baselines, w_prime_balance, splits, erg_scale, erg_scale_known, cadence}`
+- `cadence` `{known, per_min, unit_code, reason_code, work_per_stroke_j, work_per_stroke_known}`
+- each segment
+  `{ordinal, kind, start_s, dur_s, avg_signal, signal, peak_hr, avg_hr, rec_drop, rec_drop_known, cadence, cadence_known, work_per_stroke_j, work_per_stroke_known}`
 - `work`
   `{read, basis, reason_code, share_known, working_s, resting_s, longest_s, working_pct, err_s, err_pct, longest_err_s, spacing_s, speed_mps, speed_known, watts, watts_known, hr, hr_known, per_beat, per_beat_known, per_beat_lens}`
 - `power_intensity` `{easy_s, moderate_s, hard_s}`
@@ -164,7 +167,7 @@ rating).
 ### `stride power-curve [days] [sport] [setting]`
 
 - `{window_days, sport, setting, points, cp, w_prime, fit_points, fit_r2, fit_known, fit_status, fit_reason, fit_qualified_points, test_known, test_value, test_kind, test_date, ftp_w, ftp_source, ftp_setting, estimated_sessions, durability, efficiency, bests_effort, bests_reading}`
-- points `{dur_s, watts}`
+- points `{dur_s, watts}`: 5 s to 3600 s; the fit reads only 300, 600 and 1200, never the 900 s best
 - `ftp_setting` `{set_by, indoor, outdoor, unknown}`
 - durability `{threshold_kj, dur_s, fresh_w, after_w, ratio, known, sessions}`
 
@@ -178,10 +181,13 @@ every setting.
 
 ### `stride pace-curve [days] [sport] [setting]`
 
-- `{window_days, sport, setting, other_setting_sessions, split_note, points, cs, d_prime, fit_points, fit_r2, fit_known, fit_status, fit_reason, fit_qualified_points, available_sports, test_known, test_value, test_kind, test_date, threshold_speed, threshold_source, durability, efficiency, bests_effort, bests_reading, bests_span_note}`
+- `{window_days, sport, setting, other_setting_sessions, split_note, points, cs, d_prime, fit_points, fit_r2, fit_known, fit_status, fit_reason, fit_qualified_points, available_sports, test_known, test_value, test_kind, test_date, threshold_speed, threshold_source, durability, efficiency, bests_effort, bests_reading, bests_span_note, race_bests, race_predictions, race_reason_code, race_reason}`
 - points `{dur_s, speed, span_s}` in m/s, `span_s` the moving seconds the best covers (more than `dur_s` for a best read
   between a sparse recording's samples, which `bests_span_note` names in a sentence)
 - durability `{threshold_s, dur_s, fresh_speed, after_speed, ratio, known, sessions}`
+- race_bests `{distance, metres, status, known, secs, activity_id, date, run_m, hard}`, one per race distance (`1k`,
+  `mile`, `5k`, `10k`, `half`, `marathon`) for a running sport
+- race_predictions `{distance, metres, from_distance, from_secs, fast_s, slow_s, reads_fast}`
 
 Name an exact sport type, or `available_sports` lists them. `setting` is the setting every block reads: the one named
 after the sport (`treadmill`, `"open water"`, `erg`, `water`), else the sport type's default (outdoor, pool, erg; a
@@ -189,6 +195,20 @@ VirtualRun's treadmill). `other_setting_sessions` counts the sport type's sessio
 in the window, and `split_note` says, when this setting has no best, that the sessions were at the other. `efficiency`
 as in `power-curve`. `threshold_reason_code`, `threshold_reason`, `threshold_next`: why the named sport has no threshold
 pace and what sets one (an erg's are its FTP's), empty when it has one.
+
+For a run, `race_bests` holds the fastest time over each race distance in the window, a time over ground on the clock
+(not grade-adjusted; a stop, a pause or a lost fix the pace around it explains counts in it), the fastest stretch of the
+run named by `activity_id` and `run_m`, whatever its length. Read `status` before saying anything about a distance
+without a time: `not_run` means no run in the window came near it; `short` means the longest run recorded a little less
+(say "4.98 km recorded, just short", never a time over the distance); `not_timed` means a run recorded the distance but
+no stretch of its recording covered it unbroken; `no_stream` means the run has no distance stream (a manual entry, or a
+stream not synced yet); `not_scored` means analyze has not read the run yet. `hard` says the best stood on a hard effort
+by its own heart rate (a quarter of its time above zone 3) or lies within a marked test's own distance.
+`race_predictions` gives Riegel ranges only for distances the athlete has not run in the window, from the nearest hard
+best no more than 2.2 times longer or shorter: a distance already run shows its time and no range. Quote the range,
+never one time, and for the marathon (`reads_fast`) say that Riegel reads it fast: half of recreational runners ran it
+10 minutes or more slower. With none, `race_reason_code` and `race_reason` say why (an easy run predicts no race), and
+what would set one.
 
 ### `stride tte <watts> [sport]`
 

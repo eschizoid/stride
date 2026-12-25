@@ -302,7 +302,7 @@ E2eAnalyze :: [].{
 		# line; do not lower the number. A comment containing `dist_unit(` would also count
 		# toward `examined`. Both are loud false positives, which is the safe direction.
 		units_static = Str.trim(sh!("n=0; fmt=0; bad=0; for f in src/cli/*.roc; do while IFS= read -r l; do case \"$l\" in expect*) continue;; esac; case \"$l\" in *'dist_unit('*|*'pace_unit('*|*'seg_unit('*|*'elev_unit('*|*'split_rate_head('*) ;; *) continue;; esac; n=$((n+1)); case \"$l\" in *'fmt0('*|*'fmt1('*|*'fmt2('*|*'seg_value('*|*'signed('*|*'pace_per_dist('*|*'split_rate('*) fmt=$((fmt+1));; *) continue;; esac; case \"$l\" in *'dist_value(units'*|*'pace_per_dist(units'*|*'seg_value(units'*|*'elev_value(units'*|*'split_rate(units'*) ;; *) bad=$((bad+1));; esac; done < $f; done; echo \"examined=$n formatted=$fmt unconverted=$bad\""))
-		check!("...and every site that names a unit converts the number beside it, checked in source", units_static == "examined=15 formatted=11 unconverted=0")?
+		check!("...and every site that names a unit converts the number beside it, checked in source", units_static == "examined=18 formatted=12 unconverted=0")?
 		# The window's own half of the same rule. `src/cli/*.roc` above is non-recursive
 		# on purpose, so src/viz never enters that sweep; since the window converts
 		# (career card, pace spine, day-detail line, the map's route card) it needs
@@ -312,7 +312,7 @@ E2eAnalyze :: [].{
 		# loud - and `literals` is zero lines carrying a hardcoded metric unit string.
 		# Comment lines are skipped the same way as above.
 		viz_units_static = Str.trim(sh!("s=0; l=0; for f in src/viz/*.roc; do while read -r ln; do case \"$ln\" in \\#*) continue;; esac; case \"$ln\" in expect*) continue;; esac; case \"$ln\" in *'Units.dist_value('*|*'Units.dist_unit('*|*'Units.pace_from_speed('*|*'Units.pace_per_dist('*|*'pace_label_for('*|*'Units.pace_basis'*) s=$((s+1));; esac; case \"$ln\" in *'km\"'*|*'\" km'*|*'/km'*|*'min/km'*) l=$((l+1));; esac; done < $f; done; echo \"sites=$s literals=$l\""))
-		check!("the window names distance and pace units through core.Units, never a literal", viz_units_static == "sites=15 literals=0")?
+		check!("the window names distance and pace units through core.Units, never a literal", viz_units_static == "sites=22 literals=0")?
 		check!("coverage tiers discriminate (high and medium both live)", strjq!(ctx, ["summary"], ".data.last_28d.load_coverage | (.high_pct > 0) and (.medium_pct > 0)") == "true")?
 		check!("form coverage carries the 90d window", strjq!(ctx, ["summary"], ".data.form_coverage_90d | (.high_pct + .medium_pct + .low_pct == 100) and ((.known | type) == \"boolean\")") == "true")?
 		# with fixtures loaded TSB is known, so the enum arm is required here; the
@@ -326,6 +326,17 @@ E2eAnalyze :: [].{
 		check!("hr row: power absent is flagged, not zero-faked", strjq!(ctx, ["activity", "102"], "(.data.power_known == false) and (.data.np_w == 0)") == "true")?
 		check!("hr row: hr_known true", strjq!(ctx, ["activity", "102"], ".data.hr_known") == "true")?
 		check!("the flags are typed booleans", strjq!(ctx, ["activity", "101"], "(.data.power_known | type) == \"boolean\" and (.data.hr_known | type) == \"boolean\"") == "true")?
+		# cadence, read when asked from the stored stream: a ride whose
+		# streams hold none says so and gives no 0, a row whose streams
+		# stride does not hold has no line at all, and a ride with cadence
+		# reads its mean over the seconds that turn, each sample held: ten
+		# minutes coasting at 0, twenty at 84 and thirty at 96 read 91.2
+		check!("a ride whose stored streams hold no cadence says so and gives no 0", strjq!(ctx, ["activity", "101"], ".data.cadence | .known == false and .reason_code == \"no_cadence_stored\" and .per_min == 0") == "true")?
+		check!("...and a row whose streams stride does not hold prints no stroke-rate line", strjq!(ctx, ["activity", "102"], ".data.cadence.reason_code") == "no_streams" and !(Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "102"]), "stroke rate")))?
+		_ = sql!(ctx.db, "UPDATE streams SET raw_json = json_set(raw_json, '$.cadence', json_object('data', (SELECT json_group_array(CASE WHEN CAST(j.key AS INTEGER) < 600 THEN 0 WHEN CAST(j.key AS INTEGER) < 1800 THEN 84 ELSE 96 END) FROM json_each(streams.raw_json, '$.time.data') AS j))) WHERE activity_id = 101;")
+		check!("a ride's cadence is its mean over the seconds that turn, coasting left out", strjq!(ctx, ["activity", "101"], ".data.cadence | .known and .unit_code == \"rpm\" and .per_min > 91.19 and .per_min < 91.21") == "true")?
+		check!("...and the human screen prints it on its own line", Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "101"]), "\ncadence 91 rpm while pedalling\n"))?
+		_ = sql!(ctx.db, "UPDATE streams SET raw_json = json_remove(raw_json, '$.cadence') WHERE activity_id = 101;")
 		check!("activities rows carry the flag set", strjq!(ctx, ["activities", "5"], "[.data[] | has(\"power_known\") and has(\"intensity_known\") and has(\"hr_known\") and has(\"zones_known\") and has(\"load_model\")] | all") == "true")?
 		# F3 pin: 102 has a SUMMARY avg_hr but no HR stream — hr_known true while
 		# zones_known false. Its all-zero z-vector is absence, not "0s in every zone".
@@ -1507,9 +1518,10 @@ E2eAnalyze :: [].{
 		check!("no human table exceeds the 100-column budget", wide == "")?
 		# ...and that leg is LIVE. A screen that renders no table trivially fits the budget, so
 		# without this the entry above would pass on an empty refusal exactly as it would on a
-		# correct table. Counts the box-drawing rows the table itself emits.
+		# correct table. Counts the box-drawing rows the screen's tables emit: the speed table's
+		# head and its three rungs, and the race distances' head and its five distances.
 		pc_rows = Str.trim(sh!("HOME='${ctx.home}' '${ctx.bin}' pace-curve 90 Run 2>/dev/null | grep -c '│' || true"))
-		check!("...and the swept pace-curve DRAWS a table, else the width bound proves nothing (${pc_rows} rows)", pc_rows == "4")?
+		check!("...and the swept pace-curve DRAWS a table, else the width bound proves nothing (${pc_rows} rows)", pc_rows == "10")?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 9005; DELETE FROM activities WHERE id = 9005;")
 		# ...and again with a cell that has NO break opportunity, which is what
 		# gives the sweep above teeth: on the fixture every table sits inside the

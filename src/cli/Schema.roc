@@ -1,4 +1,5 @@
 import core.Load
+import core.Races
 import core.Sports
 
 Schema :: [].{
@@ -637,12 +638,26 @@ Schema :: [].{
 	# from the unpivot would draw a ladder that shrank with the history. A
 	# rung joins here, and a rung added to the unpivot is added here in the
 	# same edit; the two lists are pinned equal by the e2e suite.
+	#
+	# `scored` says whether analyze has scored any row for the rung. Analyze
+	# writes every rung but the 20-minute one as 0 beside no best, so a
+	# column NULL on every metrics row is one added after those rows were
+	# scored, which the next analyze fills: a reader says nothing about a
+	# rung that is not scored, since its absence says nothing about the
+	# athlete. A home with no metrics row at all reads every rung scored, as
+	# it has nothing to fill. The 20-minute best is NULL beside no best, so
+	# its NULL cannot tell the two apart, and it reads scored.
 	power_ladder_rungs_drop =
 		\\DROP VIEW IF EXISTS power_ladder_rungs
 	power_ladder_rungs =
 		\\CREATE VIEW power_ladder_rungs AS
-		\\SELECT '5s' AS rung, 5 AS secs UNION ALL SELECT '15s', 15 UNION ALL SELECT '30s', 30 UNION ALL SELECT '1min', 60
-		\\UNION ALL SELECT '5min', 300 UNION ALL SELECT '10min', 600 UNION ALL SELECT '20min', 1200 UNION ALL SELECT '60min', 3600
+		\\SELECT '5s' AS rung, 5 AS secs, ${rung_scored("best_5s_w")} AS scored UNION ALL SELECT '15s', 15, ${rung_scored("best_15s_w")} UNION ALL SELECT '30s', 30, ${rung_scored("best_30s_w")} UNION ALL SELECT '1min', 60, ${rung_scored("best_60s_w")}
+		\\UNION ALL SELECT '5min', 300, ${rung_scored("best_300s_w")} UNION ALL SELECT '10min', 600, ${rung_scored("best_600s_w")} UNION ALL SELECT '15min', 900, ${rung_scored("best_900s_w")} UNION ALL SELECT '20min', 1200, 1 UNION ALL SELECT '60min', 3600, ${rung_scored("best_3600s_w")}
+
+	# whether analyze has scored any metrics row for a ladder column, or no
+	# row is on record (power_ladder_rungs' `scored`)
+	rung_scored : Str -> Str
+	rung_scored = |col| "(CASE WHEN NOT EXISTS (SELECT 1 FROM activity_metrics) OR EXISTS (SELECT 1 FROM activity_metrics WHERE ${col} IS NOT NULL) THEN 1 ELSE 0 END)"
 
 	activity_power_ladder_drop =
 		\\DROP VIEW IF EXISTS activity_power_ladder
@@ -666,6 +681,9 @@ Schema :: [].{
 		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '10min' AS rung, 600 AS secs, m.best_600s_w AS watts
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_600s_w, 0) > 0
 		\\UNION ALL
+		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '15min' AS rung, 900 AS secs, m.best_900s_w AS watts
+		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_900s_w, 0) > 0
+		\\UNION ALL
 		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, ${Sports.power_population_sql("a")} AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '20min' AS rung, 1200 AS secs, m.best_20min_w AS watts
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_20min_w, 0) > 0
 		\\UNION ALL
@@ -682,11 +700,13 @@ Schema :: [].{
 	# (Curves.sample_best) or inside a swim's lap longer than the rung
 	# (Laps.covered_s). The rung list stands beside it for the same reason
 	# power_ladder_rungs does, and the two are pinned equal by the e2e suite.
+	# Every speed rung reads `scored`: a speed best is NULL beside no best, so
+	# a NULL cannot say whether analyze scored the row.
 	pace_ladder_rungs_drop =
 		\\DROP VIEW IF EXISTS pace_ladder_rungs
 	pace_ladder_rungs =
 		\\CREATE VIEW pace_ladder_rungs AS
-		\\SELECT '5min' AS rung, 300 AS secs UNION ALL SELECT '10min', 600 UNION ALL SELECT '20min', 1200
+		\\SELECT '5min' AS rung, 300 AS secs, 1 AS scored UNION ALL SELECT '10min', 600, 1 UNION ALL SELECT '20min', 1200, 1
 
 	activity_pace_ladder_drop =
 		\\DROP VIEW IF EXISTS activity_pace_ladder
@@ -700,6 +720,31 @@ Schema :: [].{
 		\\UNION ALL
 		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '20min' AS rung, 1200 AS secs, m.best_20min_speed AS speed, COALESCE(m.best_20min_span_s, 1200) AS span_s
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_20min_speed, 0) > 0
+
+	# A run's race distances: one row per run of the run family per distance
+	# (core Races.distances) it holds a best over or recorded at least
+	# core Races.short_share of, keyed as the pace ladder is by sport type,
+	# family and setting, with the whole run's distance beside it, so a
+	# reader names the run every best lies in. `status` says what the row
+	# is: `timed`, a best of `secs` (Curves.race_best) with `z4_s`, its
+	# seconds of heart rate above the zone 3 ceiling, NULL unjudged;
+	# `not_scored`, a run analyze has not read for its race distances yet
+	# (race_read NULL); `no_stream`, a run read without a distance stream
+	# (race_read 0), a manual entry or one whose stream has not arrived;
+	# `not_timed`, a run that recorded the distance and
+	# holds no stretch of it unbroken by a jump; `short`, a run that recorded
+	# a little less than the distance.
+	activity_race_bests_drop =
+		\\DROP VIEW IF EXISTS activity_race_bests
+	activity_race_bests = {
+		arm = |d| {
+			m = d.metres.to_str()
+			short = (d.metres * Races.short_share).to_str()
+			status = "CASE WHEN COALESCE(m.${d.column}, 0) > 0 THEN 'timed' WHEN m.race_read IS NULL THEN 'not_scored' WHEN m.race_read = 0 THEN 'no_stream' WHEN COALESCE(a.distance, 0) >= ${m} THEN 'not_timed' ELSE 'short' END"
+			"SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '${d.key}' AS distance, ${m} AS metres, m.${d.column} AS secs, m.${d.z4_column} AS z4_s, COALESCE(a.distance, 0) AS run_m, ${status} AS status FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_family = '${Sports.canonical("Run")}' AND (COALESCE(m.${d.column}, 0) > 0 OR COALESCE(a.distance, 0) >= ${short})"
+		}
+		"CREATE VIEW activity_race_bests AS\n${Str.join_with(List.map(Races.distances, arm), "\nUNION ALL\n")}"
+	}
 
 	# twelve Monday weeks of load and CTL slope: the week's TSS, its
 	# end-of-week CTL, the ramp (CTL change vs the prior week's end), and

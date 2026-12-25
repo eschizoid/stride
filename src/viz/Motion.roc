@@ -330,12 +330,14 @@ Motion :: [].{
 
 	# the shader's spelling of heat_level and heat_alpha: GLSL cannot call
 	# the Roc, so the two formulas are written in both, and the alpha's
-	# constants are spliced in from heat_floor and heat_rise
+	# constants are spliced in from heat_floor and heat_rise. The alpha is
+	# scaled by the tint the texture is laid with (fragColor), so the heat
+	# fades with the picture under it.
 	heat_level_glsl : Str
 	heat_level_glsl = "float v = min(1.0, log(1.0 + n) / log(1.0 + top));"
 
 	heat_alpha_glsl : Str
-	heat_alpha_glsl = "finalColor = vec4(ramp(v), ${F32.to_str(heat_floor)} + ${F32.to_str(heat_rise)} * v);"
+	heat_alpha_glsl = "finalColor = vec4(ramp(v), (${F32.to_str(heat_floor)} + ${F32.to_str(heat_rise)} * v) * fragColor.a);"
 
 	# The tone map as a fragment shader. Its ramp is built from heat_stops,
 	# its saturation count arrives as the `top` uniform set to heat_top, and
@@ -505,5 +507,5 @@ Motion :: [].{
 	# the shader carries the stops and its level and alpha lines, which spell
 	# heat_level and heat_alpha with heat_floor and heat_rise; one pass shows
 	# at level 0.178 and alpha 0.425
-	expect Str.contains(heat_frag, heat_level_glsl) and Str.contains(heat_frag, heat_alpha_glsl) and Str.contains(heat_level_glsl, "log(1.0 + n) / log(1.0 + top)") and Str.contains(heat_alpha_glsl, "ramp(v), 0.3") and Str.contains(heat_alpha_glsl, " + 0.7") and Str.contains(heat_frag, "if (v < 0.45)") and Str.contains(heat_frag, F32.to_str(U8.to_f32(vol(1).g) / 255.0)) and heat_alpha(0.0) == 0.0 and near(heat_alpha(1.0), 1.0, 0.001) and near(heat_level(1.0), 0.1781, 0.0005) and near(heat_alpha(heat_level(1.0)), 0.4247, 0.0005)
+	expect Str.contains(heat_frag, heat_level_glsl) and Str.contains(heat_frag, heat_alpha_glsl) and Str.contains(heat_level_glsl, "log(1.0 + n) / log(1.0 + top)") and Str.contains(heat_alpha_glsl, "ramp(v), (0.3") and Str.contains(heat_alpha_glsl, " + 0.7") and Str.contains(heat_alpha_glsl, "* fragColor.a") and Str.contains(heat_frag, "if (v < 0.45)") and Str.contains(heat_frag, F32.to_str(U8.to_f32(vol(1).g) / 255.0)) and heat_alpha(0.0) == 0.0 and near(heat_alpha(1.0), 1.0, 0.001) and near(heat_level(1.0), 0.1781, 0.0005) and near(heat_alpha(heat_level(1.0)), 0.4247, 0.0005)
 }

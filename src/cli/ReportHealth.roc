@@ -19,6 +19,7 @@
 import Strava
 import OpenMeteo
 import Report
+import ReportRaces
 import Analyze
 import Db
 import Config
@@ -1913,6 +1914,7 @@ ReportHealth :: [].{
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '1min' THEN a.watts END), 0) AS REAL) AS d60,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '5min' THEN a.watts END), 0) AS REAL) AS d300,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '10min' THEN a.watts END), 0) AS REAL) AS d600,
+				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '15min' THEN a.watts END), 0) AS REAL) AS d900,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '20min' THEN a.watts END), 0) AS REAL) AS d1200,
 				\\  CAST(COALESCE(MAX(CASE WHEN a.rung = '60min' THEN a.watts END), 0) AS REAL) AS d3600
 				\\FROM activity_power_ladder a
@@ -1926,9 +1928,10 @@ ReportHealth :: [].{
 				d60 = Sql.f64("d60")(cols)(stmt)?
 				d300 = Sql.f64("d300")(cols)(stmt)?
 				d600 = Sql.f64("d600")(cols)(stmt)?
+				d900 = Sql.f64("d900")(cols)(stmt)?
 				d1200 = Sql.f64("d1200")(cols)(stmt)?
 				d3600 = Sql.f64("d3600")(cols)(stmt)?
-				Ok({ d5, d15, d30, d60, d300, d600, d1200, d3600 })
+				Ok({ d5, d15, d30, d60, d300, d600, d900, d1200, d3600 })
 			},
 		})?
 		raw : List({ dur_s : U64, watts : F64 })
@@ -1939,6 +1942,7 @@ ReportHealth :: [].{
 			{ dur_s: 60, watts: r.d60 },
 			{ dur_s: 300, watts: r.d300 },
 			{ dur_s: 600, watts: r.d600 },
+			{ dur_s: 900, watts: r.d900 },
 			{ dur_s: 1200, watts: r.d1200 },
 			{ dur_s: 3600, watts: r.d3600 },
 		]
@@ -2052,8 +2056,13 @@ ReportHealth :: [].{
 	# (Report.fit_evidence_for), through Curves.gated_fit and core Fit. The fit
 	# reads those rungs alone: the 2-parameter hyperbolic model holds ~2-20 min,
 	# sprints are anaerobic and skew it, and the 60-minute point drags CP down and
-	# W' up. `power-curve` publishes it, and an erg's speed fit stands with it
-	# (pace_curve!), since an erg has one threshold (ADR 0003).
+	# W' up. The 15-minute best stays on the curve and out of the fit: an
+	# athlete who rides 20 minutes all-out and nothing of 12 to 18 holds, as her
+	# best 15 minutes, a stretch of that effort under her limit for 15, and the
+	# heart-rate rule cannot tell such a stretch from an effort of its own (ADR
+	# 0004's update of 2026-12-24). `power-curve` publishes it, and an erg's
+	# speed fit stands with it (pace_curve!), since an erg has one threshold
+	# (ADR 0003).
 	power_fit! = |path, cutoff, pf| {
 		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs.to_str()}", secs, Power)} THEN 1 ELSE 0 END"
 		r = Sql.query!({
@@ -2294,17 +2303,21 @@ ReportHealth :: [].{
 				})?
 			}
 		split_note = if (List.is_empty(points)) RenderFitness.split_note(days, sport, setting, other_place) else ""
+		# a run's race distances in the window and what their hard bests
+		# predict (ReportRaces), through the filter the curve reads
+		races = ReportRaces.race_block!(path, Dates.days_to_date_str(today - (days).to_i64_wrap()), sport, pf.view)?
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
 		cs_known : Bool
 		cs_known = csfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport, setting, other_setting_sessions: other_place, split_note, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading, bests_span_note: span_note },
+			{ window_days: days, sport, setting, other_setting_sessions: other_place, split_note, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading, bests_span_note: span_note, race_bests: races.bests, race_predictions: races.predictions, race_reason_code: races.reason_code, race_reason: RenderFitness.race_reason(races.reason_code) },
 			|p| {
 				screen = if (first_run) Report.no_activities_text else RenderFitness.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, setting: p.setting, points: List.map(p.points, |q| { dur_s: q.dur_s, speed: q.speed }), cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, available_sports: p.available_sports, split_note: p.split_note })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
 				spanned = if (Str.is_empty(p.bests_span_note)) "" else "\n\n${p.bests_span_note}"
-				if (first_run) screen else if (Str.is_empty(eff)) "${screen}${spanned}${why_h}" else "${screen}${spanned}\n\nsteady sessions: ${eff}${why_h}"
+				raced = if (List.is_empty(p.race_bests)) "" else "\n\n${RenderFitness.races_screen(units, p.window_days, { bests: p.race_bests, predictions: p.race_predictions, reason_code: p.race_reason_code })}"
+				if (first_run) screen else if (Str.is_empty(eff)) "${screen}${spanned}${why_h}${raced}" else "${screen}${spanned}\n\nsteady sessions: ${eff}${why_h}${raced}"
 			},
 		)
 	}

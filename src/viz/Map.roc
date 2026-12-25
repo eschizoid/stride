@@ -20,6 +20,7 @@ import Marks
 import Motion
 import NavIcons
 import Pane
+import PlaceMap
 import Scene
 import Segmented
 import StateMap
@@ -447,12 +448,17 @@ Map :: [].{
 	rect : { w : F32, h : F32 } -> Geo.Rect
 	rect = |win| { x: 36.0, y: 96.0, w: win.w - 72.0, h: win.h - 96.0 - 48.0 }
 
-	# the camera the view shows: the athlete's own once they have moved it,
-	# else the opening Geo.opening picks, which follows the window as it
+	# the camera the view shows: part way through a glide (glide_cam), else
+	# the camera it rests at (rest_cam)
+	cam : Ui.Model -> Geo.Cam
+	cam = |model| glide_cam(rest_cam(model), model.map.glide, model.tick)
+
+	# the camera the view rests at: the athlete's own once they have moved
+	# it, else the opening Geo.opening picks, which follows the window as it
 	# resizes: on every route and their cluster for the first place, and on
 	# the open place's routes alone for any other
-	cam : Ui.Model -> Geo.Cam
-	cam = |model|
+	rest_cam : Ui.Model -> Geo.Cam
+	rest_cam = |model|
 		if model.map.moved {
 			model.map.cam
 		} else {
@@ -461,6 +467,91 @@ Map :: [].{
 				Err(_) => Geo.opening(model.map.data.fit, model.map.data.focus, rect(model.win))
 			}
 		}
+
+	# ── the glides ─────────────────────────────────────────────────────────
+	# A change of place, 0, + and - move the camera over glide_ms, eased as
+	# the map of the places eases its moves (PlaceMap.tween). Between two
+	# views near enough that one holds the other's middle, at most
+	# slide_zoom apart in scale, the picture slides and scales with the
+	# camera as it does under a drag or a swipe, painted again whenever the
+	# camera is a notch of the wheel from it and once the camera lands; two
+	# notches apart at most, a slide paints at most once on its way. Between
+	# any others a slide would cross ground no tile has reached, or paint
+	# again and again as it went, so the picture fades into the map's ground
+	# over the first half and the picture of the new view fades out of it
+	# over the second, painted once at the half.
+	glide_ms : F32
+	glide_ms = 300.0
+
+	slide_zoom : F32
+	slide_zoom = 1.25 * 1.25
+
+	# how far a glide has gone at a tick, 0 to 1; 1 for none
+	glide_t : StateMap.Glide, U64 -> F32
+	glide_t = |g, tick|
+		match g {
+			Still => 1.0
+			Gliding(m) => if (m.ms <= 0.0) 1.0 else F32.min(1.0, U64.to_f32(tick - U64.min(tick, m.at)) * 1000.0 / 60.0 / m.ms)
+		}
+
+	# whether a glide is still moving at a tick
+	gliding : StateMap.Glide, U64 -> Bool
+	gliding = |g, tick| glide_t(g, tick) < 1.0
+
+	# the camera on screen at a tick, the glide on its way to `rest`
+	glide_cam : Geo.Cam, StateMap.Glide, U64 -> Geo.Cam
+	glide_cam = |rest, g, tick| {
+		t = glide_t(g, tick)
+		match g {
+			Gliding(m) if t < 1.0 =>
+				match m.how {
+					Slide => PlaceMap.tween(m.from, rest, t)
+					Fade => if (t < 0.5) m.from else rest
+				}
+			_ => rest
+		}
+	}
+
+	# whether the picture may be painted at a tick: at rest, or past the
+	# half of a fade, where the new view's picture is painted; never part
+	# way through a slide, which lays the picture it holds
+	glide_rests : StateMap.Glide, U64 -> Bool
+	glide_rests = |g, tick| {
+		t = glide_t(g, tick)
+		match g {
+			Gliding(m) if t < 1.0 =>
+				match m.how {
+					Slide => Bool.False
+					Fade => t >= 0.5
+				}
+			_ => Bool.True
+		}
+	}
+
+	# the picture's opacity at a tick, falling to nothing at a fade's half
+	# and back; whole at rest and through a slide
+	glide_alpha : StateMap.Glide, U64 -> F32
+	glide_alpha = |g, tick| {
+		t = glide_t(g, tick)
+		match g {
+			Gliding(m) if t < 1.0 =>
+				match m.how {
+					Slide => 1.0
+					Fade => (1.0 - 2.0 * t).abs()
+				}
+			_ => 1.0
+		}
+	}
+
+	# How a glide from one camera to another moves in the map's rectangle
+	# `r`: a slide while the wider view holds the other's middle and their
+	# scales are at most slide_zoom apart, else a fade.
+	glide_how : Geo.Cam, Geo.Cam, Geo.Rect -> [Slide, Fade]
+	glide_how = |a, b, r| {
+		wide = F32.max(a.mpp, b.mpp)
+		near = (a.cx - b.cx).abs() <= r.w * wide / 2.0 and (a.cy - b.cy).abs() <= r.h * wide / 2.0
+		if (near and wide <= F32.min(a.mpp, b.mpp) * slide_zoom) Slide else Fade
+	}
 
 	# how each kind draws, by Mvt.line_kinds' codes: its colour and opacity
 	# (the street map's tokens in Theme), its width in logical pixels, and
@@ -507,6 +598,24 @@ Map :: [].{
 	# the tiles the camera shows, at the zoom its scale needs (Tiles.view)
 	cells : Ui.Model, Geo.Cam -> List(Tiles.Cell)
 	cells = |model, c| (Tiles.view(c, rect(model.win), model.map.data.origin)).cells
+
+	# The tiles a camera shows, the nearest first: nearest the pointer while
+	# it is over the map, else the map's middle, by the distance from each
+	# cell's middle on screen, so the ground the athlete looks at is asked
+	# for, and drawn, before the edges.
+	cells_near : Ui.Model, Geo.Cam -> List(Tiles.Cell)
+	cells_near = |model, c| {
+		r = rect(model.win)
+		at = if (on_map(model.win, model.mouse_x, model.mouse_y)) { x: model.mouse_x, y: model.mouse_y } else { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }
+		apart = |cell| {
+			p = Tiles.place(c, r, model.map.data.origin, cell.key.z, cell.col, U64.to_i64_wrap(cell.key.y))
+			half = p.k * Mvt.extent_units / 2.0
+			dx = p.x + half - at.x
+			dy = p.y + half - at.y
+			dx * dx + dy * dy
+		}
+		List.sort_with(cells(model, c), |a, b| if (apart(a) < apart(b)) Before else if (apart(a) > apart(b)) After else Same)
+	}
 
 	# whether the map has anything to show, and so any tile to fetch: a
 	# route with GPS
@@ -1180,8 +1289,13 @@ Map :: [].{
 
 	# one frame of the map's press: a press begins on the map, follows the
 	# cursor while the button is held, and on its release is a click at the
-	# last place it was held, unless it strayed
-	press_step : StateMap.Press, { down : Bool, pressed : Bool, on_map : Bool, x : F32, y : F32 } -> { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }
+	# last place it was held, unless it strayed. A press released before the
+	# frame that reads it, as a quick click is while the window reads its
+	# input a few times a second, is judged by where its press and release
+	# happened (`x`, `y` and `release`, from their events): a click where it
+	# was pressed unless the release strayed past slop_px, which makes it a
+	# flick and no click.
+	press_step : StateMap.Press, { down : Bool, pressed : Bool, on_map : Bool, x : F32, y : F32, release : Try({ x : F32, y : F32 }, [NoRelease, OffViews]) } -> { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }
 	press_step = |p, i|
 		match p {
 			Held(h) => {
@@ -1194,7 +1308,21 @@ Map :: [].{
 					{ press: Idle, click: Ok({ x: h.x, y: h.y }) }
 				}
 			}
-			Idle => if (i.down and i.pressed and i.on_map) { press: Held({ x: i.x, y: i.y, ox: i.x, oy: i.y, far: Bool.False }), click: Err(NoClick) } else { press: Idle, click: Err(NoClick) }
+			Idle =>
+				if i.pressed and i.on_map {
+					if i.down {
+						{ press: Held({ x: i.x, y: i.y, ox: i.x, oy: i.y, far: Bool.False }), click: Err(NoClick) }
+					} else {
+						strayed = match i.release {
+							Ok(r) => (r.x - i.x).abs() > slop_px or (r.y - i.y).abs() > slop_px
+							Err(NoRelease) => Bool.False
+							Err(OffViews) => Bool.True
+						}
+						if (strayed) { press: Idle, click: Err(NoClick) } else { press: Idle, click: Ok({ x: i.x, y: i.y }) }
+					}
+				} else {
+					{ press: Idle, click: Err(NoClick) }
+				}
 		}
 
 	on_map : { w : F32, h : F32 }, F32, F32 -> Bool
@@ -1583,7 +1711,8 @@ Map :: [].{
 
 	# The cached picture when the window holds one, shifted and scaled by
 	# however far the camera has moved and zoomed since it was painted
-	# (picture_box), else its layers drawn straight to the frame (paint!),
+	# (picture_box) and laid at the opacity a glide's fade gives it
+	# (glide_alpha), else its layers drawn straight to the frame (paint!),
 	# each name under its own camera inside the view's. In heat mode the
 	# summed passes follow, through the tone-mapping shader, laid back the
 	# same way; then the route a card is up for, highlighted; in play the
@@ -1626,11 +1755,12 @@ Map :: [].{
 		sc = model.ui_scale
 		px = { x: r.x * sc, y: (r.y + model.shift) * sc, width: r.w * sc, height: r.h * sc }
 		dest = picture_box(model.full, r, model.map.painted, c)
+		shade = F32.to_u8_try(glide_alpha(model.map.glide, model.tick) * 255.0) ?? 255
 		_ = frame.with_scissor!(
 			px,
 			|f| {
 				match model.map.rt {
-					Target(t) => Marks.picture!(f, t.rt, dest)
+					Target(t) => Marks.picture!(f, t.rt, dest, shade)
 					_ => paint!(model, c, f)
 				}
 				if model.view == 11 {
@@ -1639,7 +1769,7 @@ Map :: [].{
 							_ = f.with_shader!(
 								h.shader,
 								|f2| {
-									Marks.picture!(f2, h.rt, dest)
+									Marks.picture!(f2, h.rt, dest, shade)
 									Ok({})
 								},
 							)
@@ -1823,9 +1953,11 @@ expect {
 
 # a press and its release within slop_px is a click where it was last held,
 # one that strays past it is a drag however it ends, and a press that
-# begins off the map is neither
+# begins off the map is neither; a press released before the frame that
+# reads it is a click where it was pressed, on the map alone, unless its
+# release strayed past slop_px, a flick, or left the views
 expect {
-	at = |down, pressed, x, y| { down, pressed, on_map: Bool.True, x, y }
+	at = |down, pressed, x, y| { down, pressed, on_map: Bool.True, x, y, release: Err(NoRelease) }
 	run = |steps| List.fold(
 		steps,
 		{ press: Idle, clicks: [] },
@@ -1845,6 +1977,11 @@ expect {
 		and run([at(Bool.True, Bool.True, 100.0, 100.0), at(Bool.True, Bool.False, 100.0 + Map.slop_px + 1.0, 100.0), at(Bool.True, Bool.False, 100.0, 100.0), at(Bool.False, Bool.False, 100.0, 100.0)]) == []
 		and run([{ ..at(Bool.True, Bool.True, 100.0, 100.0), on_map: Bool.False }, at(Bool.False, Bool.False, 100.0, 100.0)]) == []
 		and run([at(Bool.True, Bool.True, 100.0, 100.0), at(Bool.True, Bool.False, 100.0, 100.0)]) == []
+		and run([at(Bool.False, Bool.True, 120.0, 90.0)]) == [{ x: 120.0, y: 90.0 }]
+		and run([{ ..at(Bool.False, Bool.True, 120.0, 90.0), release: Ok({ x: 122.0, y: 87.0 }) }]) == [{ x: 120.0, y: 90.0 }]
+		and run([{ ..at(Bool.False, Bool.True, 120.0, 90.0), release: Ok({ x: 120.0 + Map.slop_px + 1.0, y: 90.0 }) }]) == []
+		and run([{ ..at(Bool.False, Bool.True, 120.0, 90.0), release: Err(OffViews) }]) == []
+		and run([{ ..at(Bool.False, Bool.True, 120.0, 90.0), on_map: Bool.False }]) == []
 }
 
 # the card in metric: a ride its meter measured reads its power, and one
@@ -2001,4 +2138,41 @@ expect {
 		and List.is_empty(none.control.segs) and more_of(none) == { label: "Home...", single: Bool.True, on: [Bool.False] } and none.end <= 200.0 + Segmented.button_w("Home...", Map.globe_w) + 1.0
 		and Map.row_at(first, seg_x(first, 1), Theme.chip_top + 5.0) == Ok(2) and Map.row_at(first, seg_x(first, 0), Theme.chip_top + 5.0) == Ok(0) and Map.row_at(first, 100.0, Theme.chip_top + 5.0) == Err(Miss)
 		and MapPlaces.next(0, 3) == 1 and MapPlaces.next(2, 3) == 0 and MapPlaces.next(5, 3) == 0 and MapPlaces.next(0, 0) == 0
+}
+
+# + and - glide by sliding the picture, as does a move to a view whose
+# middle the wider view holds at most slide_zoom apart in scale; a move to
+# a view off the wider one, or further apart in scale, fades
+expect {
+	r = Map.rect({ w: 980.0, h: 600.0 })
+	a = { cx: 0.0, cy: 0.0, mpp: 40.0 }
+	Map.glide_how(a, { ..a, mpp: 32.0 }, r) == Slide
+		and Map.glide_how(a, { cx: 400.0 * 40.0, cy: 200.0 * 40.0, mpp: 40.0 }, r) == Slide
+		and Map.glide_how(a, { cx: 500.0 * 40.0, cy: 0.0, mpp: 40.0 }, r) == Fade
+		and Map.glide_how(a, { ..a, mpp: 40.0 * Map.slide_zoom }, r) == Slide
+		and Map.glide_how(a, { ..a, mpp: 40.0 * Map.slide_zoom * 1.01 }, r) == Fade
+		and Map.glide_how({ ..a, mpp: 40.0 * Map.slide_zoom * 1.01 }, a, r) == Fade
+}
+
+# A slide starts on the camera it left, passes half way along at half its
+# time with the scale at the geometric mean, and lands on the camera it
+# rests at, the picture whole throughout and painted only once it lands. A
+# fade holds the camera it left while the picture falls into the ground
+# over the first half, then shows where it rests while the new picture
+# rises out of it, painted from the half on. Without a glide the camera is
+# the one it rests at.
+expect {
+	from = { cx: 0.0, cy: 0.0, mpp: 10.0 }
+	rest = { cx: 100.0, cy: -50.0, mpp: 1000.0 }
+	half = 9
+	slide = Gliding({ from, at: 100, ms: Map.glide_ms, how: Slide })
+	fade = Gliding({ from, at: 100, ms: Map.glide_ms, how: Fade })
+	mid = Map.glide_cam(rest, slide, 100 + half)
+	near = |x, y| (x - y).abs() <= F32.max(0.01, y.abs() * 0.0001)
+	Map.glide_cam(rest, slide, 100) == from and near(mid.cx, 50.0) and near(mid.mpp, 100.0) and Map.glide_cam(rest, slide, 100 + 18) == rest
+		and Map.glide_alpha(slide, 100 + half) == 1.0 and !(Map.glide_rests(slide, 100 + half)) and Map.glide_rests(slide, 100 + 18)
+		and Map.glide_cam(rest, fade, 100 + half - 1) == from and Map.glide_cam(rest, fade, 100 + half) == rest
+		and Map.glide_alpha(fade, 100) == 1.0 and Map.glide_alpha(fade, 100 + half) < 0.01 and near(Map.glide_alpha(fade, 100 + 13), 0.4444) and Map.glide_alpha(fade, 100 + 18) == 1.0
+		and !(Map.glide_rests(fade, 100 + half - 1)) and Map.glide_rests(fade, 100 + half)
+		and Map.gliding(fade, 117) and !(Map.gliding(fade, 118)) and !(Map.gliding(Still, 5)) and Map.glide_cam(rest, Still, 5) == rest
 }

@@ -1,5 +1,8 @@
+import core.Races
 import core.Sports
+import core.Units
 import Career
+import CareerRaces
 import CareerWork
 import Chrome
 import Db
@@ -84,9 +87,14 @@ GateCareer :: [].{
 	career_pages = |spines, sports| career_pages_with(spines, sports, [])
 
 	career_pages_with : List(Db.CareerSpine), List(Db.CareerSport), List(Db.Work) -> List(Db.CareerSpine)
-	career_pages_with = |spines, sports, works|
+	career_pages_with = |spines, sports, works| career_pages_all(spines, sports, works, [])
+
+	# the same with the running family's race bests, whose page stands
+	# between the work pages and the families with no trend
+	career_pages_all : List(Db.CareerSpine), List(Db.CareerSport), List(Db.Work), List(Db.RaceBest) -> List(Db.CareerSpine)
+	career_pages_all = |spines, sports, works, races|
 		List.map(
-			Career.cycle_fams(List.map(spines, |s| { fam: s.fam, kind: s.kind, months: 0 }), sports, works),
+			Career.cycle_fams(List.map(spines, |s| { fam: s.fam, kind: s.kind, months: 0 }), sports, works, races),
 			|f| match List.find_first(spines, |s| s.fam == f.fam and s.kind == f.kind) {
 				Ok(s) => s
 				Err(_) => { fam: f.fam, kind: f.kind, rows: List.map(spine_rows(f.fam, "power", 0), |r| { ..r, spine_v: 0 }) }
@@ -146,6 +154,64 @@ GateCareer :: [].{
 				},
 			),
 		)
+
+	# ── the race times ──────────────────────────────────────────────────────
+	# a distance's fastest run as the window reads it
+	race_best : Str, F64, Str, F64 -> Db.RaceBest
+	race_best = |distance, secs, day, run_m| { distance, status: "timed", secs, day, run_m }
+
+	# The beginner's bests: a kilometre and a mile inside her run/walks and
+	# 5 km in her longest run, and no run as long as 10 km.
+	beginner_races : List(Db.RaceBest)
+	beginner_races = [race_best("1k", 391.0, "2025-12-03", 5600.0), race_best("mile", 648.0, "2025-12-03", 5600.0), race_best("5k", 2195.0, "2026-02-17", 5300.0)]
+
+	# A trained runner's bests: every distance, the marathon past three
+	# hours.
+	trained_races : List(Db.RaceBest)
+	trained_races = [
+		race_best("1k", 214.0, "2025-04-09", 12100.0),
+		race_best("mile", 351.0, "2025-04-09", 12100.0),
+		race_best("5k", 1172.0, "2025-06-01", 5020.0),
+		race_best("10k", 2431.0, "2025-09-14", 10050.0),
+		race_best("half", 5389.0, "2025-10-19", 21200.0),
+		race_best("marathon", 11342.0, "2026-04-26", 42400.0),
+	]
+
+	trained_runner : GateKit.Athlete
+	trained_runner = { name: "trained runner", units: Metric, sports: [{ sport: "Run", sessions: 420 }, { sport: "Ride", sessions: 60 }, { sport: "WeightTraining", sessions: 40 }] }
+
+	imperial_runner : GateKit.Athlete
+	imperial_runner = { ..trained_runner, name: "trained runner, imperial", units: Imperial }
+
+	# Every page of three careers that carry race bests, at every size: the
+	# beginner's, beside her work pages and with no threshold; the trained
+	# runner's, beside her trends; and the same in imperial units.
+	race_models : List({ name : Str, model : Ui.Model })
+	race_models = {
+		pages = |name, m| List.map_with_index(m.career.spines, |s, i| { name: "${name} ${s.fam} ${s.kind}", model: { ..m, career: { ..m.career, spine_idx: i } } })
+		carrying = |m, spines, works, races| { ..m, works, career: { ..m.career, races, spines: career_pages_all(spines, m.career_sports, works, races), tests: [] } }
+		List.join(
+			List.map(
+				GateKit.sizes,
+				|sz| {
+					size = GateKit.size_name(sz)
+					beginner = career_model(GateKit.athlete_model(work_athlete, sz), work_athlete)
+					trained = career_model(GateKit.athlete_model(trained_runner, sz), trained_runner)
+					imperial = career_model(GateKit.athlete_model(imperial_runner, sz), imperial_runner)
+					trends = |m| List.keep_if(m.career.spines, |s| s.kind != Career.no_trend)
+					List.join([
+						pages("${work_athlete.name} career with race times at ${size}", carrying(beginner, [], work_sessions, beginner_races)),
+						pages("${trained_runner.name} career with race times at ${size}", carrying(trained, trends(trained), [], trained_races)),
+						pages("${imperial_runner.name} career with race times at ${size}", carrying(imperial, trends(imperial), [], trained_races)),
+					])
+				},
+			),
+		)
+	}
+
+	# the race times pages among a list of models
+	race_pages : List({ name : Str, model : Ui.Model }) -> List({ name : Str, model : Ui.Model })
+	race_pages = |es| List.keep_if(es, |e| CareerRaces.is_races((Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind))
 
 	# the athlete the window met with runs and no running threshold: short
 	# run/walk sessions beside a family with a power trend
@@ -856,3 +922,78 @@ expect {
 		and List.any(swims, said) and List.all(List.keep_if(swims, |e| Theme.full(e.model.win.w)), said)
 		and List.all(works, |e| !(List.any(Career.scene(e.model, GateKit.measure), |p| List.any(Str.split_on(p.item.text, " "), |w| w == "0%" or w == "100%"))))
 }
+
+# ── the race times ──────────────────────────────────────────────────────
+# the gate over every page of the careers with race times, at every size,
+# in the brand faces and in the built-in face, and one box per figure
+expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.race_models) == []
+expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.builtin_measure), Career.marks(m, GateKit.builtin_measure)), List.map(GateCareer.race_models, |e| { ..e, model: { ..e.model, font: GateKit.builtin_font } })) == []
+expect GateKit.failures(|m| Labels.nested(Career.boxes(m)), GateCareer.race_models) == []
+
+# A career with a race best has one race times page, the running family's,
+# at every size, and a career without one has none. The beginner's page
+# lists every distance her units show, the times of the three she has run
+# and the word for the rest, and reads "races" between "work share"
+# and "fitness"; the trained runner's lists every time and no word; the
+# imperial runner's shows the mile with its pace per mile, not the
+# kilometre. On a Full view every column stands, the run's distance last.
+expect {
+	races = GateCareer.race_pages(GateCareer.race_models)
+	cur = |e| Career.spine_at(e.model.career.spines, e.model.career.spine_idx)
+	texts = |e| List.map(Career.scene(e.model, GateKit.measure), |p| p.item.text)
+	says_all = |e, ws| List.all(ws, |w| List.contains(texts(e), w))
+	words = |e| List.count_if(texts(e), |t| t == CareerRaces.not_run)
+	chips = |e| List.map((Career.kind_chips(e.model)).control.segs, |s| s.label)
+	full = |e| !(Theme.full(e.model.win.w)) or says_all(e, ["pace", "date", "in a run of"])
+	of = |name| List.keep_if(races, |e| Str.starts_with(e.name, "${name} career with race times"))
+	beginner = of(GateCareer.work_athlete.name)
+	trained = of(GateCareer.trained_runner.name)
+	imperial = of(GateCareer.imperial_runner.name)
+	sizes = List.len(GateKit.sizes)
+	List.len(beginner) == sizes and List.len(trained) == sizes and List.len(imperial) == sizes
+		and List.all(races, |e| (cur(e)).fam == "Run")
+		and List.is_empty(GateCareer.race_pages(GateCareer.career_models)) and List.is_empty(GateCareer.race_pages(GateCareer.work_models))
+		and List.all(beginner, |e| says_all(e, [Races.name("1k"), "5K", "10K", "half marathon", "marathon", "6:31", "36:35"]) and words(e) == 3 and !(List.contains(texts(e), "1 mile")) and chips(e) == ["work share", "races", "fitness"] and full(e) and (!(Theme.full(e.model.win.w)) or says_all(e, ["7:19 ${race_per_km}", "3 Dec 2025", "5.6 ${race_km}"])))
+		and List.all(trained, |e| says_all(e, [Races.name("1k"), "3:34", "19:32", "40:31", "1:29:49", "3:09:02"]) and words(e) == 0 and !(List.contains(texts(e), "1 mile")) and List.contains(chips(e), "races") and full(e))
+		and List.all(imperial, |e| says_all(e, ["1 mile", "5:51", "3:09:02"]) and words(e) == 0 and !(List.contains(texts(e), Races.name("1k"))) and full(e) and (!(Theme.full(e.model.win.w)) or says_all(e, ["5:51 /mi", "7.5 mi"])))
+}
+
+# The race times page draws no panel: no fitness, threshold or hours text
+# and no hours bar, its table where the panels stand, inside the chart's
+# card under the cards; the cards, the strip and its legend stay as on
+# every page, in both faces.
+expect {
+	races = GateCareer.race_pages(GateCareer.race_models)
+	clean = |e| {
+		m = e.model
+		placed = Career.scene(m, GateKit.measure)
+		card = (List.first(List.keep_oks(Career.boxes(m), |b| if (b.key == "the career chart card") Ok(b.box) else Err(Other)))) ?? { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+		table = List.keep_if(placed, |p| Labels.same(p.region, card))
+		!(List.any(table, |p| Str.starts_with(p.item.text, "fitness") or Str.starts_with(p.item.text, "hours per month") or Str.starts_with(p.item.text, "threshold") or Str.starts_with(p.item.text, "not measured")))
+			and !(List.any(Career.marks(m, GateKit.measure), |k| Str.starts_with(k.key, "the hours bar")))
+			and !(List.is_empty(table)) and List.all(table, |p| Labels.inside(p.box, Marks.room(card)))
+			and GateCareer.strip_lined(m, GateKit.measure) and GateCareer.strip_lined(m, GateKit.builtin_measure)
+			and GateCareer.legend_failures(m, GateKit.measure) == [] and GateCareer.legend_failures(m, GateKit.builtin_measure) == []
+			and List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == Career.shown_cards(m.win.w)
+	}
+	!(List.is_empty(races)) and List.all(races, clean)
+}
+
+# A history of one month shows the race table, which needs no month axis,
+# in the chart's card, where every other page says one month is too few,
+# and its labels hold at every size
+expect {
+	one_month = |e| { ..e, model: { ..e.model, career: { ..e.model.career, spines: List.map(e.model.career.spines, |s| { ..s, rows: List.take_first(s.rows, 1) }) } } }
+	pages = List.map(GateCareer.race_pages(GateCareer.race_models), one_month)
+	texts = |e| List.map(Career.scene(e.model, GateKit.measure), |p| p.item.text)
+	!(List.is_empty(pages))
+		and List.all(pages, |e| List.any(texts(e), |t| Str.starts_with(t, "fastest time over each distance")) and !(List.contains(texts(e), Career.one_month_text)))
+		and GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), pages) == []
+}
+
+# a metric athlete's distance and running pace units, as the race page names them
+race_km : Str
+race_km = Units.dist_unit(Metric)
+
+race_per_km : Str
+race_per_km = Sports.pace_label_for(Metric, "Run")
