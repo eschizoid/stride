@@ -717,18 +717,20 @@ label names its largest member and counts the rest, `Lisbon +2`. The places a ty
 small dots, and the map moves to fit the ones it keeps; clearing the field returns the map to the athlete's own view.
 The arrows light the highlighted place's dot, and an arrow that carries the highlight off the map steps the map back out
 to every place listed. Pointing at a dot highlights its row, and pointing at a group highlights its first member in the
-list's order. A click on a group zooms into it, and Escape or a click on the sea steps back out one view at a time
-before either closes the list. A click on a lone dot opens its place as Enter does on its row: the map carries the point
-to its centre while it zooms to about 80 km across, the card fades over the last 45% of the 340 ms move, and the map
-card then glides to the place as any change of place does. The other moves take 260 ms, and 300 ms into a group; each
-eases by smoothstep, its centre in a straight line and its scale geometric. The window reads no reduced-motion setting
-from the system, so the moves are kept that short, and `STRIDE_VIZ_STILL` lands each at once. The wheel over the map
-zooms it at the pointer as the map card's wheel does (`Notch.zoom`), between 450 km across and the whole world, and over
-the list it scrolls the rows. The pointer shows the pointing hand over a dot or a group, since roc-ray has no zoom
-cursor. Beside the list, the footer reads the list's keys with the click into a group and Escape's step out; above it,
-where the footer has less room and a footer too wide drops keys from its end, it opens with how a place is picked, a
-click on its dot or its row, then Escape's step back. The map card behind keeps its camera throughout, and while the
-list is shut the map of the places costs nothing per frame.
+list's order. A press on the map carries it with the pointer, from a dot or from the sea alike, and never carries the
+box around the places off it (`PlaceMap.pan`); only a press let go where it began is a click. A click on a group zooms
+into it, a click on the sea steps back out one view and with none to step out of does nothing, and Escape steps back out
+one view at a time before it closes the list. A click on a lone dot opens its place as Enter does on its row: the map
+carries the point to its centre while it zooms to about 80 km across, the card fades over the last 45% of the 340 ms
+move, and the map card then glides to the place as any change of place does. The other moves take 260 ms, and 300 ms
+into a group; each eases by smoothstep, its centre in a straight line and its scale geometric. The window reads no
+reduced-motion setting from the system, so the moves are kept that short, and `STRIDE_VIZ_STILL` lands each at once. The
+wheel over the map zooms it at the pointer as the map card's wheel does (`Notch.zoom`), between 450 km across and the
+whole world, and over the list it scrolls the rows. The pointer shows the pointing hand over a dot or a group, since
+roc-ray has no zoom cursor. Beside the list, the footer reads the list's keys with the drag, the click into a group and
+Escape's step out; above it, where the footer has less room and a footer too wide drops keys from its end, it opens with
+how a place is picked, a click on its dot or its row, then Escape's step back. The map card behind keeps its camera
+throughout, and while the list is shut the map of the places costs nothing per frame.
 
 `/` is read as the character the athlete's keyboard layout typed, not as a key: roc-ray names a key by where it sits on
 a US keyboard (`KeySlash` is the key right of the full stop there, which types `-` on a German layout), while the text

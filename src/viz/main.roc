@@ -1293,7 +1293,7 @@ update! = |model0, program_input, io| {
 		# it, it reads the raw keys while the views hold the keyboard, and it
 		# opens the place picked from it (UpdateList.list_step); opening it asks
 		# for the naming of every place still named by its sports
-		listing = UpdateList.list_step({ model: { ..model, win, tick }, d, keys: if (coach_has_keys) dk else d0, m0, moved_pointer: m0.x != model.mouse_x or m0.y != model.mouse_y, measure: Scene.measure_of(model), wheel_by })
+		listing = UpdateList.list_step({ model: { ..model, win, tick }, d, keys: if (coach_has_keys) dk else d0, m0, moved_pointer: m0.x != model.mouse_x or m0.y != model.mouse_y, measure: Scene.measure_of(model), wheel_by, clicks })
 		naming2 = if (listing.opened) UpdateList.naming_asked(model) else model.map.naming
 		# the map's places: a directive's place or session, the list, a click
 		# on a place's segment or N opens another place (UpdateMap.place_pick),
