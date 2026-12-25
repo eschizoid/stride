@@ -124,8 +124,7 @@ and never to do training math of its own. You talk to the agent about your train
 
 The app can hold the coach in a panel beside the views. The `coach` button is there once Claude Code, Codex or
 Antigravity is installed, nothing starts until you open the panel, and the agent runs on your own account. The panel
-needs no extra install. This page has no picture of the panel, because a picture of it would need a real agent session.
-[docs/install.md](docs/install.md#an-agent-for-the-coach-panel) lists each agent's installer.
+needs no extra install. [docs/install.md](docs/install.md#an-agent-for-the-coach-panel) lists each agent's installer.
 
 To be coached from your own terminal, install the coaching instructions as a plugin:
 
