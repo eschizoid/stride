@@ -685,16 +685,16 @@ window recorded a distance stream, with its power curve where it records power.
 For a running sport the curve also carries its **race distances** (ADR 0004): `race_bests`, the fastest time any run of
 the sport type and setting in the window took over 1 km, the mile, 5K, 10K, the half marathon and the marathon. A race
 is timed by its clock over the ground covered, so the time is not grade-adjusted, and every second the clock ran counts
-in it: a stop, a pause and a lost fix stay inside a best when standing or the pace around them explains the ground they
-gain, a step of more than three minutes only when standing does, and a GPS jump, ground nothing explains or faster than
-the 100 m world record's speed, ends the stretch a best may span. A best faster than the world record at the longest
-distance from 1,000 m to the half marathon it covers is a recording fault and is not stored; a marathon is held to the
-half marathon's record speed. A best is the fastest stretch of the run it lies in, whatever the run's length, and each
-names that run (`activity_id`, `date`, `run_m`) and whether it stood on a hard effort (`hard`: a quarter of its own
-seconds with heart rate above the zone 3 ceiling, or a distance up to a marked run test's own). `status` is `timed` for
-a distance with a best (`known: true`); without one it says why: `not_scored` (a run analyze has not read yet),
-`no_stream` (a run with no distance stream), `not_timed` (a run recorded the distance and no stretch of its recording
-covered it unbroken), `short` (a run recorded 97% of it or more, which the screen says as
+in it: a stop the recording kept stays inside a best, a pause and a lost fix when standing or the pace around them
+explains the ground they gain, a step of more than three minutes only when standing does, and a GPS jump, ground nothing
+explains or faster than the 100 m world record's speed, ends the stretch a best may span. A best faster than the world
+record at the longest distance from 1,000 m to the half marathon it covers is a recording fault and is not stored; a
+marathon is held to the half marathon's record speed. A best is the fastest stretch of the run it lies in, whatever the
+run's length, and each names that run (`activity_id`, `date`, `run_m`) and whether it stood on a hard effort (`hard`: a
+quarter of its own seconds with heart rate above the zone 3 ceiling, or a distance up to a marked run test's own).
+`status` is `timed` for a distance with a best (`known: true`); without one it says why: `not_scored` (a run analyze has
+not read yet), `no_stream` (a run with no distance stream), `not_timed` (a run recorded the distance and no stretch of
+its recording covered it unbroken), `short` (a run recorded 97% of it or more, which the screen says as
 `4.98 km recorded, just short`, never as a time), or `not_run`, which the screen says as `not run yet`. The screen lists
 the kilometre for a metric athlete and the mile for an imperial one beside the four road races. `race_predictions`
 gives, for each distance not run in the window, the range Riegel's relation predicts (t2 = t1 × (d2/d1)^k, k from 1.05

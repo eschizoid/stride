@@ -474,11 +474,14 @@ Curves :: [].{
 
 	# A recording's samples in the stretches no jump breaks, each sample's
 	# distance the most the stretch has reached, so a GPS's step back is no
-	# ground lost. A sample that gains is judged against the sample that
-	# last gained (`anchor`), so a stretch of samples at a standing distance
-	# is part of the step that ends it. `bound` is the recording's own
-	# (Series.recording_bound): a step longer than it is read by
-	# step_explained.
+	# ground lost. A sample whose gain fits the time since the sample
+	# before it, no longer than the recording's bound
+	# (Series.recording_bound, `bound`) and no faster than race_jump_speed,
+	# was run in that time, whatever stood before it: a stop of any length
+	# that the samples went through is clock time. Any other sample that
+	# gains is judged against the sample that last gained (`anchor`), so a
+	# fix lost while the samples went on is one step with the sample that
+	# ends it, and a step longer than `bound` is read by step_explained.
 	race_stretches : List(F64), List(F64), I64 -> List(List({ t : F64, d : F64 }))
 	race_stretches = |time, dist, bound| {
 		xs = List.map2(time, dist, |t, d| { t, d })
@@ -499,7 +502,9 @@ Curves :: [].{
 							{ ..acc, cur: List.append(acc.cur, y), prev: Ok(y) }
 						} else {
 							secs = x.t - a.x.t
-							jumped = x.d - a.x.d > race_jump_speed * secs or (secs > bound.to_f64() and !(step_explained(xs, a.k, e.k)))
+							since = x.t - p.t
+							moved = since <= bound.to_f64() and x.d - a.x.d <= race_jump_speed * since
+							jumped = !moved and (x.d - a.x.d > race_jump_speed * secs or (secs > bound.to_f64() and !(step_explained(xs, a.k, e.k))))
 							if jumped {
 								{ runs: close(acc.runs, acc.cur), cur: [x], prev: Ok(x), anchor: e }
 							} else {
@@ -1697,6 +1702,23 @@ expect {
 	dist = List.concat(List.concat(a.dist, List.map(stood, |_| 1800.0)), List.map(List.drop_first(b.dist, 1), |d| d + 1800.0))
 	r = { time, dist, alt: List.map(time, |_| 0.0) }
 	(race_secs(r, 5000.0) - (5000.0 / 3.0 + 60.0)).abs() < 0.01
+}
+
+# A long stop the recording kept is time on the clock too, however far
+# apart its samples: four minutes standing halfway through a run at 3 m/s,
+# recorded every 3 s and every 14 s, leave its 5 km four minutes slower
+# than the running, though the first step after the stop gains more than a
+# GPS step
+expect {
+	stopped = |every| {
+		half = spaced_run(every, [{ secs: 840, v: 3.0 }])
+		stood = Iter.fold((1.I64..=(240 // every)).iter(), [], |acc, i| List.append(acc, 840.0 + (i * every).to_f64()))
+		back = List.last(stood) ?? 0.0
+		time = List.concat(List.concat(half.time, stood), List.map(List.drop_first(half.time, 1), |t| t + back))
+		dist = List.concat(List.concat(half.dist, List.map(stood, |_| 2520.0)), List.map(List.drop_first(half.dist, 1), |d| d + 2520.0))
+		{ secs: race_secs({ time, dist, alt: List.map(time, |_| 0.0) }, 5000.0), want: 5000.0 / 3.0 + back - 840.0 }
+	}
+	List.all([3, 14], |every| ((stopped(every)).secs - (stopped(every)).want).abs() < 0.01)
 }
 
 # A GPS jump is no running: 200 m in one second ten minutes into a run at

@@ -219,26 +219,28 @@ grade-adjusted: a race's time does not move with its hills. A recording's time a
 a best starts on a sample and ends where its distance is reached, read on the straight line between the two samples
 either side of that point, within one interval. A stretch without distance gained up to the still bound is a GPS step
 not yet taken (`Pace.collapse_still`), as the pace bests read it. Every other second is clock time: a stop the recording
-kept, an auto-pause, a pause at the start line, a fix lost in a tunnel. The ground a run gains is read from the sample
-that last gained to the next that gains, so a fix lost while the samples went on at a standing distance is one step, as
-a pause with no sample is. A step longer than the recording's own bound (twice its median interval between 10 and 30 s)
-stays in the stretch when the ground it gains is explained (`Curves.step_explained`): by standing, no more than one GPS
-step of 7 m; or, for a step of at most 180 s, by the pace around it, no more than 1.25 times the faster of the speeds
-held over the 60 s before and after it, plus a step. A lost fix lasts seconds or a minute or two, while in a pause of
-many minutes a ride at a running pace cannot be told from running, so a longer step is explained by standing alone. The
-60 s, the 1.25 and the 180 s are labelled best approximations (ADR 0026), since no device documentation states how a
-lost fix or a pause reports its ground. A 10K whose watch paused itself for 15 s at halfway holds its 10K, 15 s slower.
-Ground nothing explains is a jump, and no best spans it: a step that gains more, and any step faster than the men's 100
-m world record's mean speed, 100 m in 9.58 s. A best faster than the record at the longest distance in
-`Thresholds.run_records` it covers is a recording fault and is not stored (`Thresholds.race_time_holds`): the records
-run from 1,000 m in 2:11.96 to the half marathon in 56:51, so a marathon is held to the half marathon's speed, faster
-than its own record and still beyond every recording but a fault. A best inside a longer run counts and every best is
-labelled the same way, by the run it lies in and its distance. The expects headed
-`A steady run at 3 m/s covers 1 km in 333.3 s`, `A 5 km raced at 3.5 m/s inside a 40-minute run`,
+kept, an auto-pause, a pause at the start line, a fix lost in a tunnel. A gain that fits the interval it came in, no
+longer than the recording's own bound (twice its median interval between 10 and 30 s) and no faster than the record
+below, was run in that interval, however long the samples stood before it. Any other gain is read from the sample that
+last gained to the next that gains, so a fix lost while the samples went on at a standing distance is one step, as a
+pause with no sample is. A step longer than the bound stays in the stretch when the ground it gains is explained
+(`Curves.step_explained`): by standing, no more than one GPS step of 7 m; or, for a step of at most 180 s, by the pace
+around it, no more than 1.25 times the faster of the speeds held over the 60 s before and after it, plus a step. A lost
+fix lasts seconds or a minute or two, while in a pause of many minutes a ride at a running pace cannot be told from
+running, so a longer step is explained by standing alone. The 60 s, the 1.25 and the 180 s are labelled best
+approximations (ADR 0026), since no device documentation states how a lost fix or a pause reports its ground. A 10K
+whose watch paused itself for 15 s at halfway holds its 10K, 15 s slower. Ground nothing explains is a jump, and no best
+spans it: a step that gains more, and any step faster than the men's 100 m world record's mean speed, 100 m in 9.58 s. A
+best faster than the record at the longest distance in `Thresholds.run_records` it covers is a recording fault and is
+not stored (`Thresholds.race_time_holds`): the records run from 1,000 m in 2:11.96 to the half marathon in 56:51, so a
+marathon is held to the half marathon's speed, faster than its own record and still beyond every recording but a fault.
+A best inside a longer run counts and every best is labelled the same way, by the run it lies in and its distance. The
+expects headed `A steady run at 3 m/s covers 1 km in 333.3 s`, `A 5 km raced at 3.5 m/s inside a 40-minute run`,
 `A pause is clock time`, `A fix lost in a tunnel is running`, `A stop the recording kept is time on the clock`,
-`A GPS jump is no running`, `A road run on a phone's GPS` and `A GPS step not yet taken is ground being covered` in
-`src/cli/Curves.roc` hold the rules, and the pause, the paced step, its 180 s limit, the step from the last gaining
-sample, the jump and the GPS step each fail with their rule undone.
+`A long stop the recording kept`, `A GPS jump is no running`, `A road run on a phone's GPS` and
+`A GPS step not yet taken is ground being covered` in `src/cli/Curves.roc` hold the rules, and the pause, the paced
+step, its 180 s limit, the step from the last gaining sample, the jump and the GPS step each fail with their rule
+undone.
 
 What it cannot see: a jump slower than the record's speed and inside what the pace around it explains, such as a phone's
 step of a few metres too far, which moves a 1 km best by about 1% for each 10 m; ground covered by other means in a step
