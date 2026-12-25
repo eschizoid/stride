@@ -31,7 +31,11 @@
     "fit_qualified_points",
     "other_setting_sessions",
     "split_note",
-    "setting"
+    "setting",
+    "race_bests",
+    "race_predictions",
+    "race_reason_code",
+    "race_reason"
   ],
   "additionalKeys": false,
   "properties": {
@@ -379,6 +383,144 @@
     "setting": {
       "type": "string",
       "description": "The setting every block of the payload reads, the one named or else the sport type's default (Sports.type_settings): outdoor or treadmill for a run (a VirtualRun is a treadmill run), pool or open water for a swim, erg or water for a row; empty for a sport type with no settings. Where a family's pace splits by setting (running, swimming) the threshold is the setting's own."
+    },
+    "race_bests": {
+      "type": "array",
+      "description": "For a running sport, one row per race distance (1k, mile, 5k, 10k, half, marathon, shortest first): the fewest seconds any run of the sport type and setting in the window took over it, read from the recorded distance and clock, not graded by hills, every second the clock ran counted, as a race's are. A best is the fastest stretch of the run it lies in, whatever the run's length, and `run_m` names that run's distance. Empty for a sport that is not running and when no sport is named. The screen shows the kilometre to a metric athlete and the mile to an imperial one.",
+      "items": {
+        "type": "object",
+        "additionalKeys": false,
+        "required": [
+          "distance",
+          "metres",
+          "known",
+          "secs",
+          "activity_id",
+          "date",
+          "run_m",
+          "hard"
+        ],
+        "properties": {
+          "distance": {
+            "type": "string",
+            "enum": [
+              "1k",
+              "mile",
+              "5k",
+              "10k",
+              "half",
+              "marathon"
+            ]
+          },
+          "metres": {
+            "type": "number",
+            "description": "The distance in metres."
+          },
+          "known": {
+            "type": "boolean",
+            "description": "Whether a run in the window covered the distance; when false, secs, activity_id and run_m are 0 and date is empty."
+          },
+          "secs": {
+            "type": "number",
+            "description": "The best time in seconds."
+          },
+          "activity_id": {
+            "type": "integer",
+            "description": "The run the best lies in."
+          },
+          "date": {
+            "type": "string",
+            "description": "That run's local date, YYYY-MM-DD."
+          },
+          "run_m": {
+            "type": "number",
+            "description": "That whole run's distance in metres."
+          },
+          "hard": {
+            "type": "boolean",
+            "description": "Whether that run stands on a hard effort by ADR 0024 (five minutes or more above zone 3 in its best 20 minutes) or is a marked test."
+          }
+        }
+      }
+    },
+    "race_predictions": {
+      "type": "array",
+      "description": "For each race distance without a hard best of its own, a range Riegel's relation (t2 = t1 x (d2/d1)^k, k from 1.05 to 1.08) gives from the fastest hard best at the nearest distance no more than 2.2 times longer or shorter; a distance with no such best is not listed. Empty with race_reason_code saying why.",
+      "items": {
+        "type": "object",
+        "additionalKeys": false,
+        "required": [
+          "distance",
+          "metres",
+          "from_distance",
+          "from_secs",
+          "fast_s",
+          "slow_s",
+          "reads_fast"
+        ],
+        "properties": {
+          "distance": {
+            "type": "string",
+            "enum": [
+              "1k",
+              "mile",
+              "5k",
+              "10k",
+              "half",
+              "marathon"
+            ]
+          },
+          "metres": {
+            "type": "number"
+          },
+          "from_distance": {
+            "type": "string",
+            "enum": [
+              "1k",
+              "mile",
+              "5k",
+              "10k",
+              "half",
+              "marathon"
+            ],
+            "description": "The distance of the hard best the range reads from."
+          },
+          "from_secs": {
+            "type": "number",
+            "description": "That best's time in seconds."
+          },
+          "fast_s": {
+            "type": "number",
+            "description": "The faster end of the range, in seconds."
+          },
+          "slow_s": {
+            "type": "number",
+            "description": "The slower end of the range, in seconds."
+          },
+          "reads_fast": {
+            "type": "boolean",
+            "description": "True for the marathon: on recreational runners Riegel's relation read it too fast, half of them running it 10 minutes or more slower than predicted (Vickers and Vertosick 2016)."
+          }
+        }
+      }
+    },
+    "race_reason_code": {
+      "type": "string",
+      "enum": [
+        "",
+        "no_sport",
+        "not_running",
+        "no_best",
+        "unjudged",
+        "no_hard_best",
+        "all_measured",
+        "out_of_reach"
+      ],
+      "description": "Why race_predictions is empty; empty beside any prediction. no_sport: no sport named. not_running: the sport is not running. no_best: no run in the window covered 1 km. unjudged: no heart rate judged and no test marks a run holding a best. no_hard_best: heart rate judged every such run easy. all_measured: every distance has a hard best of its own. out_of_reach: no distance without a hard best lies within 2.2 times the length of one with a hard best."
+    },
+    "race_reason": {
+      "type": "string",
+      "description": "race_reason_code in a sentence, with what would set a prediction; empty beside any prediction."
     }
   }
 }

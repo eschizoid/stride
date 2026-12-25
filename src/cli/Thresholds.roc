@@ -983,15 +983,18 @@ Thresholds :: [].{
 	run_max_m : F64
 	run_max_m = 21097.5
 
-	# The men's world records from 1,500 m to the half marathon, ratified by
+	# The men's world records from 1,000 m to the half marathon, ratified by
 	# World Athletics (as listed at
-	# en.wikipedia.org/wiki/List_of_world_records_in_athletics): 1,500 m in
-	# 3:26.00, the mile in 3:42.66, 3,000 m in 7:17.55, 5,000 m in 12:35.36
-	# and 10,000 m in 26:11.00 on the track, the half marathon in 56:51 on the
-	# road. Their speeds fall with distance, so no run is faster than the
-	# record at the longest of these distances it covers.
+	# en.wikipedia.org/wiki/List_of_world_records_in_athletics): 1,000 m in
+	# 2:11.96, 1,500 m in 3:26.00, the mile in 3:42.66, 3,000 m in 7:17.55,
+	# 5,000 m in 12:35.36 and 10,000 m in 26:11.00 on the track, the half
+	# marathon in 56:51 on the road. Their speeds fall with distance, so no
+	# run is faster than the record at the longest of these distances it
+	# covers. A told run reads them from 1,500 m (run_min_m), a run's
+	# race-distance bests from 1 km (Curves.race_best).
 	run_records : List({ metres : F64, seconds : F64 })
 	run_records = [
+		{ metres: 1000.0, seconds: 131.96 },
 		{ metres: 1500.0, seconds: 206.0 },
 		{ metres: 1609.344, seconds: 222.66 },
 		{ metres: 3000.0, seconds: 437.55 },
@@ -1809,7 +1812,7 @@ expect Thresholds.run_threshold_from_effort(1500.0, 206.0) == Err(TooShort) and 
 expect {
 	speeds = List.map(Thresholds.run_records, |r| r.metres / r.seconds)
 	(List.fold(speeds, { ok: Bool.True, prev: 100.0 }, |acc, v| { ok: acc.ok and v < acc.prev, prev: v })).ok
-		and Thresholds.run_record_speed(1499.0) == 0.0
+		and Thresholds.run_record_speed(999.0) == 0.0 and (Thresholds.run_record_speed(1499.0) - 1000.0 / 131.96).abs() < 0.000001
 		and (Thresholds.run_record_speed(7000.0) - 5000.0 / 755.36).abs() < 0.000001
 }
 

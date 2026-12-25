@@ -1105,3 +1105,53 @@ conversation.
 An athlete may decline, `stride rate <id> none`, and is not asked again. The answer is human input, so it is stored in
 the judgment tier, in `rating_declined` rather than as a row of `ratings`, whose every reader takes a row to be an
 effort. Declining scores nothing and changes no number, and a rating given later still counts.
+
+## Update, 2026-12-24: walks and hikes on Minetti's walking curve (#1122)
+
+Every grade a walk or a hike is read by had been Minetti's running curve. The same paper measured walking on the same
+ten runners from -45% to +45%, each grade's cost the least over the speeds walked at it, and published its fit, Cw(i) =
+280.5 i^5 - 58.7 i^4 - 76.8 i^3 + 51.9 i^2 + 19.6 i + 2.5 J/kg/m, R² 0.999 (Minetti, Moia, Roi, Susta and Ferretti 2002,
+J Appl Physiol 93:1039-1046, [doi.org/10.1152/japplphysiol.01177.2001](https://doi.org/10.1152/japplphysiol.01177.2001);
+the coefficients, their signs and the measured costs of its Table 2 read from the paper's own text, the signs confirmed
+by the fit against the table). Walking's cost rises far faster uphill than running's and is least near -10% rather than
+-20%, so the running curve read a walk's climbs too cheap: at +20% a walked metre costs 3.15 flat ones by the walking
+fit and 2.50 by the running one, at +45% 7.04 against 5.40. A walk or a hike (the Walk family, `Pace.gait`) is now
+graded by the walking fit over its own level value (`Pace.walk_ratio`), every other session by the running one, clamped
+to the measured ±45% and floored at 0.4 as the running factor is, which the walking fit reaches between about -13% and
+-18%. The 1 Hz speed series (`Pace.pace_speed_1s`), the bests read between a sparse recording's samples
+(`Curves.sample_best`) and the working and resting reader's climb (`WorkRest.walk_seconds`) all read it.
+
+The fit is a labelled best approximation (ADR 0026), the paper's published curve: it reads level walking at 2.5 J/kg/m
+where the paper measured 1.64 ± 0.50 at the cheapest speed, so its ratios stand about a third below the measured ratios
+uphill (1.96 against 2.85 at +10%, 7.04 against 10.57 at +45%), and it is closer to the measured walking costs than the
+running curve at every measured grade but -20%, where it reads 0.43 of level against the measured 0.79 and the running
+curve's 0.50. Walking's cost also depends on speed, which the least-cost curve leaves out. The expect headed
+`Minetti's walking fit against the costs the paper measured` in `src/cli/Pace.roc` holds the fit within 0.4 J/kg/m of
+every measured grade but level.
+
+A walk's or a hike's load is not scored by its speed (#895), so no load, threshold or split moves. What reads a walk's
+graded speed, and so moves on a walk or a hike that records altitude: its pace bests (`best_300s_speed`,
+`best_600s_speed`, `best_20min_speed` with their spans and the wall and zone 5 seconds of the 5- and 10-minute ones),
+its bests after 30, 60 and 90 moving minutes, its pace decoupling, its detected pace segments, and its working and
+resting reading (`work_s`, `rest_s`, `work_longest_s`, `work_speed`), where a second beside a climb is walking when its
+speed graded by the climb's cost reaches 0.5 m/s. On the recordings the expects build, the hike of `Curves.climb_hike`,
+a 30% climb at 0.35 m/s between flats at 1.3 m/s, reads its 5-minute best on the climb at 1.56 m/s on the flat, where
+the running curve read the climb at 1.22 and the best on the flat legs at 1.3 m/s (the expect headed
+`A steep, slow climb inside a hike is walked`); a hike up a 20% grade at 0.7 m/s reads 2.21 m/s where it read 1.75 (the
+expect headed `Walks recorded by a phone's GPS`); and a climb up 30% hiked in bursts, 20 s at 0.4 m/s and 20 s at 0.12,
+reads every second as hiking, where the running curve read each slow stretch, 0.42 m/s on the flat, as a rest (the
+expect headed `A climb hiked in bursts is hiked throughout` in `src/cli/WorkRest.roc`). On the fake athletes no stored
+number moves: the walker's, `odd-sports`' and `phone-runner`'s walks and hikes are recorded by a phone's GPS with no
+altitude stream (E2eAthleteSql's `gps_streams` writes none, and none of `phone-runner`'s 60 walks and 20 hikes, built on
+this branch, carries one), and a session without altitude reads level, where both curves give 1. No fake athlete records
+a walk or a hike with altitude, so the change is measured on the expects' recordings alone; a fake athlete who hikes
+real climbs is the shape ADR 0026 asks for next.
+
+`metrics_rev` 72 rescores history.
+
+Downhill credit is unchanged. Minetti's running curve credits a -10% descent at 0.60 of its speed, more than Strava's
+heart-rate model of grade-adjusted pace, whose adjustment "peaks around -10%, after which it becomes slightly less
+extreme" ([Strava](https://support.strava.com/hc/en-us/articles/216917067-Grade-Adjusted-Pace-GAP)). Choosing between
+them needs runs down real hills with heart rate beside them, and no fake athlete and no history at hand holds one: every
+outdoor run the fake athletes record is on flat ground, its altitude a GPS's wander. The running audit (#866) asked to
+revisit it once such data exists, and it stays the running curve until then.

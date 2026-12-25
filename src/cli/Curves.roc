@@ -274,14 +274,16 @@ Curves :: [].{
 	# than `break_s` together end a stretch, as a break longer than
 	# `break_s` does on the 1 Hz moving axis (best_window_moving_within).
 	# Each moving interval's distance is graded by the interval's own grade
-	# (minetti_ratio) on the altitude read over a distance
+	# on its gait's curve (Pace.cost_ratio: a walk's or a hike's the
+	# walking curve, every other the running one) on the altitude read over
+	# a distance
 	# (Pace.grade_altitude), the grade the 1 Hz series reads at every second
 	# inside it. `first_t` is the first second the best covers and `last_t`
 	# the sample it ends on, so the heart rate over the same seconds can be
 	# read (effort_seconds).
 	SampleBest : { mean : F64, first_t : I64, last_t : I64, span_s : I64 }
 
-	SampleRules : { bound : I64, break_s : I64, still : Pace.Still }
+	SampleRules : { bound : I64, break_s : I64, still : Pace.Still, gait : Pace.Gait }
 
 	# one moving interval: the samples it lies between, its seconds and its
 	# grade-adjusted metres
@@ -291,7 +293,7 @@ Curves :: [].{
 	sample_best = |triple, window, rules| {
 		still = Pace.collapse_still(triple.time, triple.dist, triple.alt, rules.still)
 		List.fold(
-			sample_runs(still, rules.bound, rules.break_s),
+			sample_runs(still, rules.bound, rules.break_s, rules.gait),
 			Err(TooShort),
 			|acc, run|
 				match (run_best(run, window.to_i64_wrap()), acc) {
@@ -304,8 +306,8 @@ Curves :: [].{
 
 	# a recording's moving intervals, in stretches that no pause and no long
 	# stop breaks
-	sample_runs : { time : List(F64), dist : List(F64), alt : List(F64) }, I64, I64 -> List(List(Piece))
-	sample_runs = |s, bound, break_s| {
+	sample_runs : { time : List(F64), dist : List(F64), alt : List(F64) }, I64, I64, Pace.Gait -> List(List(Piece))
+	sample_runs = |s, bound, break_s, g| {
 		samples = List.map2(List.map2(s.time, s.dist, |t, d| { t: t.round_to_i64_try().ok_or(0), d }), Pace.grade_altitude(s.dist, s.alt), |x, a| { t: x.t, d: x.d, a })
 		close = |runs, cur| if (List.is_empty(cur)) runs else List.append(runs, cur)
 		walked = List.fold(
@@ -325,7 +327,7 @@ Curves :: [].{
 							stopped = acc.stopped + dt
 							if (stopped > break_s) { runs: close(acc.runs, acc.cur), cur: [], prev: Ok(x), stopped } else { ..acc, prev: Ok(x), stopped }
 						} else {
-							gd = dd * Pace.minetti_ratio((x.a - p.a) / dd)
+							gd = dd * Pace.cost_ratio(g, (x.a - p.a) / dd)
 							{ ..acc, cur: List.append(acc.cur, { t0: p.t, t1: x.t, dt, gd }), prev: Ok(x), stopped: 0 }
 						}
 					}
@@ -377,6 +379,104 @@ Curves :: [].{
 			j
 		} else {
 			reach(secs_to, i, j + 1, window)
+		}
+
+	# ── race-distance bests ─────────────────────────────────────────────
+	# A race is timed by its clock over the ground covered, so a race-
+	# distance best is a time, not a speed graded by the hills: the fewest
+	# seconds a recording takes to cover the distance, every second the
+	# clock ran counted, as Strava's best efforts count elapsed time "similar
+	# to a race where the timer would keep running even if you stop"
+	# (support.strava.com/en-us/articles/15401661). A recording's time and
+	# distance are exact at its samples, so a best starts on a sample and
+	# ends where its distance is reached, read on the straight line between
+	# the two samples either side of that point, within one interval.
+	#
+	# The intervals are read as sample_best reads them. A stretch without
+	# distance gained up to the still bound is a GPS step not yet taken
+	# (Pace.collapse_still). An interval longer than the recording's bound
+	# is a pause or a gap whose ground is not known, and no best spans it.
+	# A stop the recording kept, standing at a light, is seconds on the
+	# clock, so it counts in a best and can only slow it. An interval faster
+	# than race_jump_speed is a GPS jump, not running, and no best spans it
+	# either. A best inside a longer run counts as the fastest stretch of
+	# that run; every best is one, whatever the run's length.
+	RaceBest : { secs : F64, first_t : I64, last_t : I64 }
+
+	# The men's 100 m world record's mean speed, 100 m in 9.58 s (Usain
+	# Bolt, 2009, ratified by World Athletics): no runner covers ground
+	# faster over an interval of a distance run, so a recording that does
+	# jumped.
+	race_jump_speed : F64
+	race_jump_speed = 100.0 / 9.58
+
+	race_best : { time : List(F64), dist : List(F64), alt : List(F64) }, F64, SampleRules -> Try(RaceBest, [NotCovered])
+	race_best = |triple, metres, rules| {
+		still = Pace.collapse_still(triple.time, triple.dist, triple.alt, rules.still)
+		List.fold(
+			race_stretches(still.time, still.dist, rules.bound),
+			Err(NotCovered),
+			|acc, s|
+				match (cover_from(s, metres, 0, 1, Err(NotCovered)), acc) {
+					(Ok(b), Ok(a)) => if (b.secs < a.secs) Ok(b) else acc
+					(Ok(b), Err(_)) => Ok(b)
+					(Err(_), _) => acc
+				},
+		)
+	}
+
+	# A recording's samples in the stretches no pause, gap or GPS jump
+	# breaks, each sample's distance the most the stretch has reached, so a
+	# GPS's step back is no ground lost.
+	race_stretches : List(F64), List(F64), I64 -> List(List({ t : F64, d : F64 }))
+	race_stretches = |time, dist, bound| {
+		close = |runs, cur| if (List.len(cur) < 2) runs else List.append(runs, cur)
+		walked = List.fold(
+			List.map2(time, dist, |t, d| { t, d }),
+			{ runs: [], cur: [], prev: Err(NoPrev) },
+			|acc, x|
+				match acc.prev {
+					Err(_) => { runs: acc.runs, cur: [x], prev: Ok(x) }
+					Ok(p) => {
+						dt = x.t - p.t
+						if dt <= 0.0 {
+							acc
+						} else if dt > bound.to_f64() or x.d - p.d > race_jump_speed * dt {
+							{ runs: close(acc.runs, acc.cur), cur: [x], prev: Ok(x) }
+						} else {
+							y = { t: x.t, d: x.d.max(p.d) }
+							{ runs: acc.runs, cur: List.append(acc.cur, y), prev: Ok(y) }
+						}
+					}
+				},
+		)
+		close(walked.runs, walked.cur)
+	}
+
+	# The fastest cover of `metres` in one stretch, from sample i to where
+	# the distance after it first reaches `metres`, j the first sample at or
+	# past that point; on a tie the earliest wins. Distance never falls
+	# along a stretch, so the sample j reached for one start is no later
+	# than the one the next start needs.
+	cover_from : List({ t : F64, d : F64 }), F64, U64, U64, Try(RaceBest, [NotCovered]) -> Try(RaceBest, [NotCovered])
+	cover_from = |s, metres, i, j, best|
+		match (List.get(s, i), List.get(s, j)) {
+			(Ok(a), Ok(b)) =>
+				if j <= i or b.d - a.d < metres {
+					cover_from(s, metres, i, j + 1, best)
+				} else {
+					p = List.get(s, j - 1) ?? a
+					at = if (b.d > p.d) p.t + (b.t - p.t) * (a.d + metres - p.d) / (b.d - p.d) else b.t
+					secs = at - a.t
+					cand = { secs, first_t: a.t.round_to_i64_try().ok_or(0), last_t: b.t.round_to_i64_try().ok_or(0) }
+					next =
+						match best {
+							Ok(x) if x.secs <= secs => best
+							_ => Ok(cand)
+						}
+					cover_from(s, metres, i + 1, j, next)
+				}
+			_ => best
 		}
 
 	# A session's pace best held for `window` seconds, and the span it
@@ -924,7 +1024,7 @@ absent = |r|
 expect {
 	s = pool_lengths(90, 28.0, 25.0, 0, 0)
 	flat = List.repeat(0.0, List.len(s.time))
-	swim = Pace.graded_speed_1s_within(s.time, s.dist, flat, Pace.pace_fill_gap(Lengths, s.time))
+	swim = Pace.graded_speed_1s_within(s.time, s.dist, flat, Pace.pace_fill_gap(Lengths, s.time), Running)
 	steady = List.len(swim) == 2520 and List.all(swim, |p| (p.v - 25.0 / 28.0).abs() < 0.001)
 	steady and near_or_false(swim_best(s, 1200, Bool.True), 25.0 / 28.0) and List.is_empty(Pace.graded_speed_1s(s.time, s.dist, flat))
 }
@@ -958,7 +1058,7 @@ expect {
 gps_bests = |run| {
 	flat = List.repeat(0.0, List.len(run.time))
 	pairs = Pace.pace_speed_1s(run.time, run.dist, flat, Sampled("Run"))
-	recorded = Pace.graded_speed_1s_within(run.time, run.dist, flat, Pace.pace_fill_gap(Sampled("Run"), run.time))
+	recorded = Pace.graded_speed_1s_within(run.time, run.dist, flat, Pace.pace_fill_gap(Sampled("Run"), run.time), Running)
 	brk = Pace.pace_break_s(Sampled("Run"))
 	{
 		b5: Curves.best_rolling_mean_moving_within(pairs, 300, brk),
@@ -1159,7 +1259,7 @@ spaced_run = |gap, legs| {
 }
 
 run_rules : { time : List(F64), dist : List(F64), alt : List(F64) } -> Curves.SampleRules
-run_rules = |r| { bound: Series.recording_bound(r.time), break_s: Pace.pace_break_s(Sampled("Run")), still: Pace.pace_still(Sampled("Run")) }
+run_rules = |r| { bound: Series.recording_bound(r.time), break_s: Pace.pace_break_s(Sampled("Run")), still: Pace.pace_still(Sampled("Run")), gait: Running }
 
 # A steady 30-minute run sampled every 15 s, as a Garmin in Smart recording
 # mode samples one: the 1 Hz series bridges every interval of it at the
@@ -1196,7 +1296,7 @@ expect {
 		{ start_s: 1775, elapsed_s: 60, distance_m: 0.0, start_index: 76, end_index: 77 },
 		{ start_s: 1835, elapsed_s: 300, distance_m: 400.0, start_index: 77, end_index: 93 },
 	]
-	src = { speed: Laps.speed_1s(laps), triple: { time: [], dist: [], alt: [] }, sparse: Bool.False, rules: { bound: Laps.rest_break_s, break_s: Laps.rest_break_s, still: Pace.pace_still(Lengths) }, laps }
+	src = { speed: Laps.speed_1s(laps), triple: { time: [], dist: [], alt: [] }, sparse: Bool.False, rules: { bound: Laps.rest_break_s, break_s: Laps.rest_break_s, still: Pace.pace_still(Lengths), gait: Running }, laps }
 	held = |w| Curves.session_pace_best(src, w).map_ok(|b| (b.mean, b.span_s))
 	match (held(1200), held(600), held(300)) {
 		(Ok((m20, s20)), Ok((m10, s10)), Ok((m5, s5))) =>
@@ -1321,7 +1421,7 @@ expect {
 	climb = |seed| {
 		r = Pace.gps_run(seed, [{ secs: 2700, cms: 70 }], Pace.gps_stops)
 		b = gps_read(r, List.map(r.dist, |d| d * 0.2), Sampled("Hike"))
-		want = 0.7 * Pace.minetti_ratio(0.2)
+		want = 0.7 * Pace.walk_ratio(0.2)
 		near_frac(b.b5, want, 0.03) and near_frac(b.b20, want, 0.03) and near_frac(b.ngp, want, 0.03)
 	}
 	slow = Pace.gps_run(2, [{ secs: 2700, cms: 65 }], Pace.gps_stops)
@@ -1377,15 +1477,15 @@ climb_hike = |seed, stand, drift, jitter| {
 
 # A steep, slow climb inside a hike is walked, not stood (Pace.climb_speed):
 # the climb_hike's every second stays in its series, so the hike holds its
-# whole fifty minutes, and its 5-minute best is the flat legs' 1.3 m/s,
-# the climb's grade-adjusted 1.22 under it. Read at the hike's median
-# speed alone, most of the climb is stops and its 5-minute best reads far
-# faster than the hike was walked.
+# whole fifty minutes, and its 5-minute best is the climb, 0.35 m/s on 30%
+# read on the walking curve as 1.56 m/s on the flat, above the flat legs'
+# 1.3 m/s. Read at the hike's median speed alone, most of the climb is
+# stops and its 5-minute best reads far faster than the hike was walked.
 expect {
 	hike = |seed| {
 		r = climb_hike(seed, { at: 0, secs: 0 }, 0.0, 0)
 		b = gps_read(r, r.alt, Sampled("Hike"))
-		b.secs >= 2990 and b.secs <= 3001 and near_frac(b.b5, 1.3, 0.03)
+		b.secs >= 2990 and b.secs <= 3001 and near_frac(b.b5, 0.35 * Pace.walk_ratio(0.3), 0.03)
 	}
 	List.all([1, 2, 3, 4, 5, 6], hike)
 }
@@ -1424,4 +1524,107 @@ expect {
 		near_frac(b.b5, want, 0.03) and near_frac(b.b20, want, 0.03) and near_frac(b.ngp, want, 0.03) and absent(pool.b20) and fast(pool.ngp, 1.3) and fast(run.ngp, 1.15)
 	}
 	swum(1, 100) and swum(2, 120) and swum(3, 140) and swum(4, 160)
+}
+
+# ── race-distance bests ─────────────────────────────────────────────
+
+# the fastest time over `metres` a run's recording holds, 0 with none
+race_secs : { time : List(F64), dist : List(F64), alt : List(F64) }, F64 -> F64
+race_secs = |r, metres|
+	match Curves.race_best(r, metres, run_rules(r)) {
+		Ok(b) => b.secs
+		Err(_) => 0.0
+	}
+
+# a run of `legs` recorded by a phone or a watch that saves power, a point
+# every ten to twenty seconds, on flat ground
+power_saving_run : List({ secs : I64, v : F64 }) -> { time : List(F64), dist : List(F64), alt : List(F64) }
+power_saving_run = |legs| {
+	total = List.fold(legs, 0.I64, |a, l| a + l.secs)
+	steps = List.join(List.repeat([17, 12, 13, 20, 15, 11, 18, 10, 19, 14, 16], 60))
+	ts = List.append(List.keep_if(List.fold(steps, [0.I64], |acc, dt| List.append(acc, (List.last(acc) ?? 0) + dt)), |t| t < total), total)
+	dist_at = |t| (List.fold(legs, { from: 0.I64, d: 0.0.F64 }, |acc, l| { from: acc.from + l.secs, d: acc.d + l.v * (I64.max(0, I64.min(t, acc.from + l.secs) - acc.from)).to_f64() })).d
+	{ time: List.map(ts, |t| t.to_f64()), dist: List.map(ts, dist_at), alt: List.map(ts, |_| 0.0) }
+}
+
+# A steady run at 3 m/s covers 1 km in 333.3 s and 5 km in 1666.7 s, the
+# end of each read between the samples either side of it, whether sampled
+# every second or every 14 s; a run shorter than a distance holds no best
+# over it
+expect {
+	near = |a, b| (a - b).abs() < 0.01
+	one = spaced_run(1, [{ secs: 1800, v: 3.0 }])
+	sparse = spaced_run(14, [{ secs: 1800, v: 3.0 }])
+	near(race_secs(one, 1000.0), 1000.0 / 3.0) and near(race_secs(one, 5000.0), 5000.0 / 3.0)
+		and near(race_secs(sparse, 1000.0), 1000.0 / 3.0) and near(race_secs(sparse, 5000.0), 5000.0 / 3.0)
+		and race_secs(one, 10000.0) == 0.0
+}
+
+# A 5 km raced at 3.5 m/s inside a 40-minute run at 2.5, recorded every ten
+# to twenty seconds: its best starts on a sample, so it reads within half
+# of 1% of the 1428.6 s it was run in, where it was run
+expect {
+	r = power_saving_run([{ secs: 600, v: 2.5 }, { secs: 1429, v: 3.5 }, { secs: 600, v: 2.5 }])
+	match Curves.race_best(r, 5000.0, run_rules(r)) {
+		Ok(b) => (b.secs - 5000.0 / 3.5).abs() < 0.005 * 5000.0 / 3.5 and b.first_t >= 590 and b.last_t <= 2049
+		Err(_) => Bool.False
+	}
+}
+
+# A pause is ground not known: two 15-minute halves at 3 m/s with the
+# recording paused for 45 s between them hold a 1 km best and no 5 km,
+# and so do two 10-minute halves either side of ten minutes paused on a
+# bus that carried the athlete 3 km
+expect {
+	join = |a, b, gap_s, gap_m| { time: List.concat(a.time, List.map(List.drop_first(b.time, 1), |t| t + (List.last(a.time) ?? 0.0) + gap_s)), dist: List.concat(a.dist, List.map(List.drop_first(b.dist, 1), |d| d + (List.last(a.dist) ?? 0.0) + gap_m)), alt: List.repeat(0.0, List.len(a.time) + List.len(b.time) - 1) }
+	half = spaced_run(1, [{ secs: 900, v: 3.0 }])
+	paused = join(half, half, 45.0, 0.0)
+	short = spaced_run(1, [{ secs: 600, v: 2.5 }])
+	bus = join(short, short, 600.0, 3000.0)
+	race_secs(paused, 5000.0) == 0.0 and (race_secs(paused, 1000.0) - 1000.0 / 3.0).abs() < 0.01 and race_secs(bus, 5000.0) == 0.0
+}
+
+# A stop the recording kept is time on the clock: a minute standing at a
+# light ten minutes into a 30-minute run at 3 m/s lies inside every 5 km
+# it holds, and its best is a minute slower than the running
+expect {
+	a = spaced_run(1, [{ secs: 600, v: 3.0 }])
+	b = spaced_run(1, [{ secs: 1200, v: 3.0 }])
+	stood = Iter.fold((601.I64..=660).iter(), [], |acc, t| List.append(acc, t.to_f64()))
+	time = List.concat(List.concat(a.time, stood), List.map(List.drop_first(b.time, 1), |t| t + 660.0))
+	dist = List.concat(List.concat(a.dist, List.map(stood, |_| 1800.0)), List.map(List.drop_first(b.dist, 1), |d| d + 1800.0))
+	r = { time, dist, alt: List.map(time, |_| 0.0) }
+	(race_secs(r, 5000.0) - (5000.0 / 3.0 + 60.0)).abs() < 0.01
+}
+
+# A GPS jump is no running: 200 m in one second ten minutes into a run at
+# 3 m/s, which would carry it past 5 km, makes no 5 km best, and leaves
+# the 1 km best the running's
+expect {
+	a = spaced_run(1, [{ secs: 600, v: 3.0 }])
+	b = spaced_run(1, [{ secs: 1020, v: 3.0 }])
+	r = { time: List.concat(a.time, List.map(List.drop_first(b.time, 1), |t| t + 600.0)), dist: List.concat(a.dist, List.map(List.drop_first(b.dist, 1), |d| d + 2000.0)), alt: List.repeat(0.0, List.len(a.time) + List.len(b.time) - 1) }
+	race_secs(r, 5000.0) == 0.0 and (race_secs(r, 1000.0) - 1000.0 / 3.0).abs() < 0.01
+}
+
+# A road run on a phone's GPS, 7 m steps every one to three seconds with
+# stops at lights, reads its 1 km best within 1% of the 333.3 s its
+# running takes, on three sample draws
+expect {
+	near_run = |seed| {
+		r = Pace.gps_run(seed, [{ secs: 3000, cms: 300 }], Pace.gps_stops)
+		b = race_secs({ time: r.time, dist: r.dist, alt: List.map(r.time, |_| 0.0) }, 1000.0)
+		b > 0.0 and (b - 1000.0 / 3.0).abs() < 0.01 * 1000.0 / 3.0
+	}
+	near_run(1) and near_run(7) and near_run(42)
+}
+
+# A GPS step not yet taken is ground being covered: a watch sampling every
+# second that steps its distance 15 m every 5 s at 3 m/s holds each
+# distance for four samples, and its 1 km best reads the 333.3 s run, not
+# the 330.7 s from the last sample of one step to the next
+expect {
+	time = Iter.fold((0.I64..=1200).iter(), [], |acc, t| List.append(acc, t.to_f64()))
+	r = { time, dist: List.map(time, |t| (t / 5.0).floor_to_i64_try().ok_or(0).to_f64() * 15.0), alt: List.map(time, |_| 0.0) }
+	(race_secs(r, 1000.0) - 1000.0 / 3.0).abs() < 0.0005 * 1000.0 / 3.0
 }

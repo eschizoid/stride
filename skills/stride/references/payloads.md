@@ -178,10 +178,13 @@ every setting.
 
 ### `stride pace-curve [days] [sport] [setting]`
 
-- `{window_days, sport, setting, other_setting_sessions, split_note, points, cs, d_prime, fit_points, fit_r2, fit_known, fit_status, fit_reason, fit_qualified_points, available_sports, test_known, test_value, test_kind, test_date, threshold_speed, threshold_source, durability, efficiency, bests_effort, bests_reading, bests_span_note}`
+- `{window_days, sport, setting, other_setting_sessions, split_note, points, cs, d_prime, fit_points, fit_r2, fit_known, fit_status, fit_reason, fit_qualified_points, available_sports, test_known, test_value, test_kind, test_date, threshold_speed, threshold_source, durability, efficiency, bests_effort, bests_reading, bests_span_note, race_bests, race_predictions, race_reason_code, race_reason}`
 - points `{dur_s, speed, span_s}` in m/s, `span_s` the moving seconds the best covers (more than `dur_s` for a best read
   between a sparse recording's samples, which `bests_span_note` names in a sentence)
 - durability `{threshold_s, dur_s, fresh_speed, after_speed, ratio, known, sessions}`
+- race_bests `{distance, metres, known, secs, activity_id, date, run_m, hard}`, one per race distance (`1k`, `mile`,
+  `5k`, `10k`, `half`, `marathon`) for a running sport
+- race_predictions `{distance, metres, from_distance, from_secs, fast_s, slow_s, reads_fast}`
 
 Name an exact sport type, or `available_sports` lists them. `setting` is the setting every block reads: the one named
 after the sport (`treadmill`, `"open water"`, `erg`, `water`), else the sport type's default (outdoor, pool, erg; a
@@ -189,6 +192,15 @@ VirtualRun's treadmill). `other_setting_sessions` counts the sport type's sessio
 in the window, and `split_note` says, when this setting has no best, that the sessions were at the other. `efficiency`
 as in `power-curve`. `threshold_reason_code`, `threshold_reason`, `threshold_next`: why the named sport has no threshold
 pace and what sets one (an erg's are its FTP's), empty when it has one.
+
+For a run, `race_bests` holds the fastest time over each race distance in the window, a time over ground on the clock
+(not grade-adjusted, a stop the recording kept counted in it), the fastest stretch of the run named by `activity_id` and
+`run_m`, whatever its length; `known: false` means no run in the window covered it, so say the athlete has not run it
+rather than reading a 0. `hard` says the run stands on a hard effort (ADR 0024) or a marked test. `race_predictions`
+gives Riegel ranges for the distances without a hard best of their own, from the nearest hard one no more than 2.2 times
+longer or shorter; quote the range, never one time, and for the marathon (`reads_fast`) say that Riegel reads it fast:
+half of recreational runners ran it 10 minutes or more slower. With none, `race_reason_code` and `race_reason` say why
+(an easy run predicts no race), and what would set one.
 
 ### `stride tte <watts> [sport]`
 

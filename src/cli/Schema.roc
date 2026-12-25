@@ -1,4 +1,5 @@
 import core.Load
+import core.Races
 import core.Sports
 
 Schema :: [].{
@@ -703,6 +704,19 @@ Schema :: [].{
 		\\UNION ALL
 		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '20min' AS rung, 1200 AS secs, m.best_20min_speed AS speed, COALESCE(m.best_20min_span_s, 1200) AS span_s
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_20min_speed, 0) > 0
+
+	# a run's race-distance bests: one row per activity per distance it
+	# covered (core Races.distances), the fewest seconds its recording took
+	# over that distance (Curves.race_best), keyed as the pace ladder is by
+	# sport type, family and setting, with the whole run's distance beside
+	# it, so a reader names the run every best lies in. Only the run family
+	# stores them.
+	activity_race_bests_drop =
+		\\DROP VIEW IF EXISTS activity_race_bests
+	activity_race_bests = {
+		arm = |d| "SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '${d.key}' AS distance, ${d.metres.to_str()} AS metres, m.${d.column} AS secs, COALESCE(a.distance, 0) AS run_m FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.${d.column}, 0) > 0"
+		"CREATE VIEW activity_race_bests AS\n${Str.join_with(List.map(Races.distances, arm), "\nUNION ALL\n")}"
+	}
 
 	# twelve Monday weeks of load and CTL slope: the week's TSS, its
 	# end-of-week CTL, the ramp (CTL change vs the prior week's end), and

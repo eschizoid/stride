@@ -16,6 +16,7 @@ import Scoring
 import Thresholds
 import Told
 import core.Laps
+import core.Races
 import core.Series
 import core.Sports
 import Render
@@ -1272,7 +1273,7 @@ Analyze :: [].{
 			speed: gas_1s_pairs,
 			triple: pace_triple,
 			sparse: !by_laps and Curves.reads_between_samples(rec, rec_time),
-			rules: { bound: rec_bound, break_s: brk, still: Pace.pace_still(rec) },
+			rules: { bound: rec_bound, break_s: brk, still: Pace.pace_still(rec), gait: Pace.gait(rec) },
 			laps: if (by_laps) laps else [],
 		}
 		best20_speed_held = Curves.session_pace_best(pace_src, 1200)
@@ -1473,6 +1474,25 @@ Analyze :: [].{
 			} else {
 				Null
 			}
+		# A run's fastest time over each race distance (Curves.race_best), read
+		# from its recording by the rules its pace bests read it by, NULL beside
+		# none: a run that never covered the distance, any sport outside the
+		# run family, and a time faster than the world record over the
+		# distance allows (Thresholds.run_record_speed), which only a
+		# recording fault reaches.
+		race_rules = { bound: rec_bound, break_s: brk, still: Pace.pace_still(rec), gait: Pace.gait(rec) }
+		race_binding = |metres|
+			if Sports.canonical(row.sport) != Sports.canonical("Run") {
+				Null
+			} else {
+				match Curves.race_best(pace_triple, metres, race_rules) {
+					Ok(b) if b.secs > 0.0 and metres / b.secs <= Thresholds.run_record_speed(metres) => Real(b.secs)
+					_ => Null
+				}
+			}
+		race_columns = Str.join_with(List.map(Races.distances, |d| d.column), ", ")
+		race_params = Str.join_with(List.map(Races.distances, |d| ":${d.column}"), ", ")
+		race_bindings = List.map(Races.distances, |d| { name: ":${d.column}", value: race_binding(d.metres) })
 		# durability (Durability.durability_kj / durability_moving_s): the best at
 		# each duration after the session's first 500/1000/2000 kJ of work, on
 		# the same 1 Hz watts the power bests read, and after its first 30/60/90
@@ -1573,136 +1593,139 @@ Analyze :: [].{
 					}
 				_ = run!(
 					\\INSERT OR REPLACE INTO activity_metrics
-					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_900s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used, erg_ratio, erg_scale, best_400m_s, best_200m_s, work_basis, work_reason, work_s, rest_s, work_longest_s, work_speed, work_watts, work_hr, work_spacing_s, work_err_s, work_longest_err_s, best_300s_span_s, best_600s_span_s, best_20min_span_s, best_spacing_s, work_run_walk, spe_used, pace_cross_used, best_300s_w_z5_s, best_600s_w_z5_s, best_300s_speed_z5_s, best_600s_speed_z5_s, best_300s_speed_wall_s, best_600s_speed_wall_s, ftp_source_used, pace_source_used)
-					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc900, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn, :ergr, :ergs, :c400, :c200, :wbasis, :wreason, :wwork, :wrest, :wlong, :wspeed, :wwatts, :whr, :wspace, :werr, :wlerr, :s300span, :s600span, :s1200span, :bspace, :wrunwalk, :uspe, :pxu, :aow300, :aow600, :aos300, :aos600, :sw300, :sw600, :ftpsrc, :pacesrc)
+					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_900s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used, erg_ratio, erg_scale, best_400m_s, best_200m_s, work_basis, work_reason, work_s, rest_s, work_longest_s, work_speed, work_watts, work_hr, work_spacing_s, work_err_s, work_longest_err_s, best_300s_span_s, best_600s_span_s, best_20min_span_s, best_spacing_s, work_run_walk, spe_used, pace_cross_used, best_300s_w_z5_s, best_600s_w_z5_s, best_300s_speed_z5_s, best_600s_speed_z5_s, best_300s_speed_wall_s, best_600s_speed_wall_s, ftp_source_used, pace_source_used, ${race_columns})
+					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc900, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn, :ergr, :ergs, :c400, :c200, :wbasis, :wreason, :wwork, :wrest, :wlong, :wspeed, :wwatts, :whr, :wspace, :werr, :wlerr, :s300span, :s600span, :s1200span, :bspace, :wrunwalk, :uspe, :pxu, :aow300, :aow600, :aos300, :aos600, :sw300, :sw600, :ftpsrc, :pacesrc, ${race_params})
 					,
-					[
-						{ name: ":umt", value: Integer(row.s_mt) },
-						{ name: ":udist", value: Integer(row.s_dist) },
-						{ name: ":uelev", value: Integer(row.s_elev) },
-						{ name: ":uaw", value: Integer(row.s_aw) },
-						{ name: ":uahr", value: Integer(row.s_ahr) },
-						{ name: ":uwaw", value: Integer(row.s_waw) },
-						{ name: ":ure", value: Integer(row.s_re) },
-						{ name: ":udw", value: Integer(row.s_dw) },
-						{ name: ":usport", value: String(row.sport) },
-						{ name: ":ustart", value: String(row.start) },
-						{ name: ":uslen", value: Integer(row.s_slen) },
-						{ name: ":ullen", value: Integer(row.s_llen) },
-						{ name: ":rests", value: rests_from },
-						{ name: ":urgps", value: Integer(row.s_rgps) },
-						{ name: ":uspe", value: Integer(row.s_spe) },
-						{
-							name: ":pool",
-							value: match pool {
-								Known(m) => Real(m)
-								Unknown => Null
+					List.concat(
+						[
+							{ name: ":umt", value: Integer(row.s_mt) },
+							{ name: ":udist", value: Integer(row.s_dist) },
+							{ name: ":uelev", value: Integer(row.s_elev) },
+							{ name: ":uaw", value: Integer(row.s_aw) },
+							{ name: ":uahr", value: Integer(row.s_ahr) },
+							{ name: ":uwaw", value: Integer(row.s_waw) },
+							{ name: ":ure", value: Integer(row.s_re) },
+							{ name: ":udw", value: Integer(row.s_dw) },
+							{ name: ":usport", value: String(row.sport) },
+							{ name: ":ustart", value: String(row.start) },
+							{ name: ":uslen", value: Integer(row.s_slen) },
+							{ name: ":ullen", value: Integer(row.s_llen) },
+							{ name: ":rests", value: rests_from },
+							{ name: ":urgps", value: Integer(row.s_rgps) },
+							{ name: ":uspe", value: Integer(row.s_spe) },
+							{
+								name: ":pool",
+								value: match pool {
+									Known(m) => Real(m)
+									Unknown => Null
+								},
 							},
-						},
-						{ name: ":utrn", value: Integer(row.s_trn) },
-						{ name: ":c400", value: cover_binding(400.0, Thresholds.any_length) },
-						{ name: ":c200", value: cover_binding(200.0, 400.0) },
-						{ name: ":wbasis", value: if (work_read) String(work.basis) else Null },
-						{ name: ":wreason", value: if (Str.is_empty(work.reason)) Null else String(work.reason) },
-						{ name: ":wspace", value: if (work_read) Integer(work.spacing_s) else Null },
-						{ name: ":s300span", value: span_binding(best300_speed_held) },
-						{ name: ":s600span", value: span_binding(best600_speed_held) },
-						{ name: ":s1200span", value: span_binding(best20_speed_held) },
-						{ name: ":bspace", value: spacing_binding },
-						{ name: ":wrunwalk", value: if (work_read) Integer(if (work.run_walk) 1 else 0) else Null },
-						{ name: ":werr", value: work_int(work.err_s) },
-						{ name: ":wlerr", value: work_int(work.longest_err_s) },
-						{ name: ":wwork", value: work_int(work.working_s) },
-						{ name: ":wrest", value: work_int(work.resting_s) },
-						{ name: ":wlong", value: work_int(work.longest_s) },
-						{ name: ":wspeed", value: work_real(work.speed_known, work.speed) },
-						{ name: ":wwatts", value: work_real(work.watts_known, work.watts) },
-						{ name: ":whr", value: work_real(work.hr_known, work.hr) },
-						{ name: ":ergr", value: erg_ratio_binding },
-						{ name: ":ergs", value: erg_scale_binding },
-						# NULL, not 0, when there is nothing to measure — 0.0 is a real result
-						# here (a perfectly steady session) and the two must stay distinguishable
-						{
-							name: ":decoup",
-							value: match decoupling {
-								Known(d) => Real(d)
-								Unknown => Null
+							{ name: ":utrn", value: Integer(row.s_trn) },
+							{ name: ":c400", value: cover_binding(400.0, Thresholds.any_length) },
+							{ name: ":c200", value: cover_binding(200.0, 400.0) },
+							{ name: ":wbasis", value: if (work_read) String(work.basis) else Null },
+							{ name: ":wreason", value: if (Str.is_empty(work.reason)) Null else String(work.reason) },
+							{ name: ":wspace", value: if (work_read) Integer(work.spacing_s) else Null },
+							{ name: ":s300span", value: span_binding(best300_speed_held) },
+							{ name: ":s600span", value: span_binding(best600_speed_held) },
+							{ name: ":s1200span", value: span_binding(best20_speed_held) },
+							{ name: ":bspace", value: spacing_binding },
+							{ name: ":wrunwalk", value: if (work_read) Integer(if (work.run_walk) 1 else 0) else Null },
+							{ name: ":werr", value: work_int(work.err_s) },
+							{ name: ":wlerr", value: work_int(work.longest_err_s) },
+							{ name: ":wwork", value: work_int(work.working_s) },
+							{ name: ":wrest", value: work_int(work.resting_s) },
+							{ name: ":wlong", value: work_int(work.longest_s) },
+							{ name: ":wspeed", value: work_real(work.speed_known, work.speed) },
+							{ name: ":wwatts", value: work_real(work.watts_known, work.watts) },
+							{ name: ":whr", value: work_real(work.hr_known, work.hr) },
+							{ name: ":ergr", value: erg_ratio_binding },
+							{ name: ":ergs", value: erg_scale_binding },
+							# NULL, not 0, when there is nothing to measure — 0.0 is a real result
+							# here (a perfectly steady session) and the two must stay distinguishable
+							{
+								name: ":decoup",
+								value: match decoupling {
+									Known(d) => Real(d)
+									Unknown => Null
+								},
 							},
-						},
-						{ name: ":dsig", value: decoupling_signal_val },
-						{ name: ":ahrs", value: avg_hr_stream_binding },
-						{ name: ":hrt", value: Integer((hr_total).to_i64_wrap()) },
-						{ name: ":hrd", value: Integer((hr_dropped).to_i64_wrap()) },
-						{ name: ":wt", value: Integer((watts_total).to_i64_wrap()) },
-						{ name: ":wd", value: Integer((watts_dropped).to_i64_wrap()) },
-						{ name: ":pie", value: Integer(pintensity.easy_s) },
-						{ name: ":pim", value: Integer(pintensity.moderate_s) },
-						{ name: ":pih", value: Integer(pintensity.hard_s) },
-						{ name: ":ftpu", value: Real(pi_ftp) },
-						{ name: ":ftpsrc", value: String(row.ftp_src) },
-						{ name: ":pacesrc", value: String(if (erg_row) "" else row.pace_src) },
-						{ name: ":zused", value: String(zones_sig(row_zb)) },
-						{ name: ":rev", value: Integer(metrics_rev) },
-						{ name: ":model", value: String(model) },
-						{ name: ":id", value: Integer(row.id) },
-						{ name: ":tss", value: Real(tss) },
-						{ name: ":np", value: np_binding },
-						{ name: ":if", value: if_binding },
-						{ name: ":z1", value: Integer(zones.z1) },
-						{ name: ":z2", value: Integer(zones.z2) },
-						{ name: ":z3", value: Integer(zones.z3) },
-						{ name: ":z4", value: Integer(zones.z4) },
-						{ name: ":z5", value: Integer(zones.z5) },
-						{ name: ":at", value: String(Dates.epoch_to_iso(Db.now_secs!({}))) },
-						{ name: ":b20", value: best20_binding },
-						{ name: ":bc5", value: cw(0) },
-						{ name: ":bc15", value: cw(1) },
-						{ name: ":bc30", value: cw(2) },
-						{ name: ":bc60", value: cw(3) },
-						{ name: ":bc300", value: cw(4) },
-						{ name: ":bc600", value: cw(5) },
-						{ name: ":bc900", value: cw(6) },
-						{ name: ":bc3600", value: cw(7) },
-						{ name: ":b20s", value: best20_speed_binding },
-						{ name: ":b300s", value: best300_speed_binding },
-						{ name: ":b600s", value: best600_speed_binding },
-						{ name: ":dp500a", value: after_work_w(500.0, 300) },
-						{ name: ":dp500b", value: after_work_w(500.0, 1200) },
-						{ name: ":dp1000a", value: after_work_w(1000.0, 300) },
-						{ name: ":dp1000b", value: after_work_w(1000.0, 1200) },
-						{ name: ":dp2000a", value: after_work_w(2000.0, 300) },
-						{ name: ":dp2000b", value: after_work_w(2000.0, 1200) },
-						{ name: ":ds30a", value: after_moving_speed(1800, 300) },
-						{ name: ":ds30b", value: after_moving_speed(1800, 1200) },
-						{ name: ":ds60a", value: after_moving_speed(3600, 300) },
-						{ name: ":ds60b", value: after_moving_speed(3600, 1200) },
-						{ name: ":ds90a", value: after_moving_speed(5400, 300) },
-						{ name: ":ds90b", value: after_moving_speed(5400, 1200) },
-						{ name: ":b20z4", value: effort_binding },
-						{ name: ":aow300", value: w300_all_out },
-						{ name: ":aow600", value: w600_all_out },
-						{ name: ":aos300", value: s300_all_out },
-						{ name: ":aos600", value: s600_all_out },
-						{ name: ":sw300", value: speed_wall(best300_speed_held) },
-						{ name: ":sw600", value: speed_wall(best600_speed_held) },
-						{ name: ":npsrc", value: if (Str.is_empty(ladder.np_source)) Null else String(ladder.np_source) },
-						# the heart-rate rung's load whichever rung scored the session,
-						# NULL without usable heart rate; the calibration reads it
-						{
-							name: ":hrl",
-							value: match ladder.hr_load {
-								Ok(h) => Real(h)
-								Err(_) => Null
+							{ name: ":dsig", value: decoupling_signal_val },
+							{ name: ":ahrs", value: avg_hr_stream_binding },
+							{ name: ":hrt", value: Integer((hr_total).to_i64_wrap()) },
+							{ name: ":hrd", value: Integer((hr_dropped).to_i64_wrap()) },
+							{ name: ":wt", value: Integer((watts_total).to_i64_wrap()) },
+							{ name: ":wd", value: Integer((watts_dropped).to_i64_wrap()) },
+							{ name: ":pie", value: Integer(pintensity.easy_s) },
+							{ name: ":pim", value: Integer(pintensity.moderate_s) },
+							{ name: ":pih", value: Integer(pintensity.hard_s) },
+							{ name: ":ftpu", value: Real(pi_ftp) },
+							{ name: ":ftpsrc", value: String(row.ftp_src) },
+							{ name: ":pacesrc", value: String(if (erg_row) "" else row.pace_src) },
+							{ name: ":zused", value: String(zones_sig(row_zb)) },
+							{ name: ":rev", value: Integer(metrics_rev) },
+							{ name: ":model", value: String(model) },
+							{ name: ":id", value: Integer(row.id) },
+							{ name: ":tss", value: Real(tss) },
+							{ name: ":np", value: np_binding },
+							{ name: ":if", value: if_binding },
+							{ name: ":z1", value: Integer(zones.z1) },
+							{ name: ":z2", value: Integer(zones.z2) },
+							{ name: ":z3", value: Integer(zones.z3) },
+							{ name: ":z4", value: Integer(zones.z4) },
+							{ name: ":z5", value: Integer(zones.z5) },
+							{ name: ":at", value: String(Dates.epoch_to_iso(Db.now_secs!({}))) },
+							{ name: ":b20", value: best20_binding },
+							{ name: ":bc5", value: cw(0) },
+							{ name: ":bc15", value: cw(1) },
+							{ name: ":bc30", value: cw(2) },
+							{ name: ":bc60", value: cw(3) },
+							{ name: ":bc300", value: cw(4) },
+							{ name: ":bc600", value: cw(5) },
+							{ name: ":bc900", value: cw(6) },
+							{ name: ":bc3600", value: cw(7) },
+							{ name: ":b20s", value: best20_speed_binding },
+							{ name: ":b300s", value: best300_speed_binding },
+							{ name: ":b600s", value: best600_speed_binding },
+							{ name: ":dp500a", value: after_work_w(500.0, 300) },
+							{ name: ":dp500b", value: after_work_w(500.0, 1200) },
+							{ name: ":dp1000a", value: after_work_w(1000.0, 300) },
+							{ name: ":dp1000b", value: after_work_w(1000.0, 1200) },
+							{ name: ":dp2000a", value: after_work_w(2000.0, 300) },
+							{ name: ":dp2000b", value: after_work_w(2000.0, 1200) },
+							{ name: ":ds30a", value: after_moving_speed(1800, 300) },
+							{ name: ":ds30b", value: after_moving_speed(1800, 1200) },
+							{ name: ":ds60a", value: after_moving_speed(3600, 300) },
+							{ name: ":ds60b", value: after_moving_speed(3600, 1200) },
+							{ name: ":ds90a", value: after_moving_speed(5400, 300) },
+							{ name: ":ds90b", value: after_moving_speed(5400, 1200) },
+							{ name: ":b20z4", value: effort_binding },
+							{ name: ":aow300", value: w300_all_out },
+							{ name: ":aow600", value: w600_all_out },
+							{ name: ":aos300", value: s300_all_out },
+							{ name: ":aos600", value: s600_all_out },
+							{ name: ":sw300", value: speed_wall(best300_speed_held) },
+							{ name: ":sw600", value: speed_wall(best600_speed_held) },
+							{ name: ":npsrc", value: if (Str.is_empty(ladder.np_source)) Null else String(ladder.np_source) },
+							# the heart-rate rung's load whichever rung scored the session,
+							# NULL without usable heart rate; the calibration reads it
+							{
+								name: ":hrl",
+								value: match ladder.hr_load {
+									Ok(h) => Real(h)
+									Err(_) => Null
+								},
 							},
-						},
-						# store the threshold the row was scored against — the pace twin of ftp_used,
-						# so a later threshold change invalidates via the recompute WHERE
-						{ name: ":thru", value: Real(if (cross) 0.0 else threshold_speed) },
-						# the other setting's threshold, which the row is scored against
-						# when its own setting has none; the recompute WHERE holds it to
-						# cross_threshold_sql while threshold_pace_used is 0
-						{ name: ":pxu", value: Real(if (erg_row or row.pthr > 0.0) 0.0 else row.pthr_cross) },
-					],
+							# store the threshold the row was scored against — the pace twin of ftp_used,
+							# so a later threshold change invalidates via the recompute WHERE
+							{ name: ":thru", value: Real(if (cross) 0.0 else threshold_speed) },
+							# the other setting's threshold, which the row is scored against
+							# when its own setting has none; the recompute WHERE holds it to
+							# cross_threshold_sql while threshold_pace_used is 0
+							{ name: ":pxu", value: Real(if (erg_row or row.pthr > 0.0) 0.0 else row.pthr_cross) },
+						],
+						race_bindings,
+					),
 				)?
 				Ok(decoded.failed)
 			},
@@ -2302,5 +2325,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 71
+	metrics_rev = 72
 }

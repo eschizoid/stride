@@ -19,6 +19,7 @@
 import Strava
 import OpenMeteo
 import Report
+import ReportRaces
 import Analyze
 import Db
 import Config
@@ -2304,17 +2305,21 @@ ReportHealth :: [].{
 				})?
 			}
 		split_note = if (List.is_empty(points)) RenderFitness.split_note(days, sport, setting, other_place) else ""
+		# a run's race distances in the window and what their hard bests
+		# predict (ReportRaces), through the filter the curve reads
+		races = ReportRaces.race_block!(path, Dates.days_to_date_str(today - (days).to_i64_wrap()), sport, pf.view)?
 		# with no activity on record the curve is the unfinished first run
 		first_run = !(Report.has_activities!(path)?)
 		cs_known : Bool
 		cs_known = csfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport, setting, other_setting_sessions: other_place, split_note, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading, bests_span_note: span_note },
+			{ window_days: days, sport, setting, other_setting_sessions: other_place, split_note, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading, bests_span_note: span_note, race_bests: races.bests, race_predictions: races.predictions, race_reason_code: races.reason_code, race_reason: RenderFitness.race_reason(races.reason_code) },
 			|p| {
 				screen = if (first_run) Report.no_activities_text else RenderFitness.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, setting: p.setting, points: List.map(p.points, |q| { dur_s: q.dur_s, speed: q.speed }), cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, available_sports: p.available_sports, split_note: p.split_note })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
 				spanned = if (Str.is_empty(p.bests_span_note)) "" else "\n\n${p.bests_span_note}"
-				if (first_run) screen else if (Str.is_empty(eff)) "${screen}${spanned}${why_h}" else "${screen}${spanned}\n\nsteady sessions: ${eff}${why_h}"
+				raced = if (List.is_empty(p.race_bests)) "" else "\n\n${RenderFitness.races_screen(units, p.window_days, { bests: p.race_bests, predictions: p.race_predictions, reason_code: p.race_reason_code })}"
+				if (first_run) screen else if (Str.is_empty(eff)) "${screen}${spanned}${why_h}${raced}" else "${screen}${spanned}\n\nsteady sessions: ${eff}${why_h}${raced}"
 			},
 		)
 	}

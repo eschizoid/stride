@@ -110,6 +110,32 @@ E2eProgress :: [].{
 		_ = stride!(ctx.bin, split.home, ["analyze"])
 		check!("...and once every run of its 60 days is on the treadmill, running's row names the split (${rows!()})", rows!() == "running:other_setting,treadmill running:none_hard" and strjq!(sctx, ["pace-curve", "30", "Run"], ".data.threshold_reason_code") == "other_setting")?
 		_ = sh!("rm -rf '${split.home}'")
+		# ── race distances (core Races, ReportRaces): a run at 4 m/s, 6 km in
+		# 1500 s with heart rate above zone 3 throughout, holds its own 1 km,
+		# mile and 5 km and stands on a hard effort, so it predicts the 10 km
+		# from its 5 km of 1250 s by Riegel's exponents, 2588 to 2643 s, and
+		# nothing further; an easy run at 3 m/s beside it holds slower bests.
+		# Judged easy, the same bests predict nothing and say why; judged by no
+		# heart rate, they say that.
+		races = gate_home!(ctx.bin)?
+		rctx = { ..ctx, home: races.home, db: races.db }
+		race_day! = |n| Str.trim(sql!(races.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
+		_ = gate_session!(races.db, 9751, "Run", race_day!(10), 0, 4, 170)
+		_ = gate_session!(races.db, 9752, "Run", race_day!(5), 0, 3, 130)
+		_ = stride!(ctx.bin, races.home, ["analyze"])
+		race_line = strjq!(rctx, ["pace-curve", "30", "Run"], "[.data.race_bests[] | \"\\(.distance):\\(.known):\\(.secs | round):\\(.activity_id):\\(.hard):\\(.run_m | round)\"] | join(\",\")")
+		check!("a run's race distances are its fastest time over each, beside the run it lies in (${race_line})", race_line == "1k:true:250:9751:true:6000,mile:true:402:9751:true:6000,5k:true:1250:9751:true:6000,10k:false:0:0:false:0,half:false:0:0:false:0,marathon:false:0:0:false:0")?
+		predicted = strjq!(rctx, ["pace-curve", "30", "Run"], "([.data.race_predictions[] | \"\\(.distance):\\(.from_distance):\\(.fast_s | round):\\(.slow_s | round):\\(.reads_fast)\"] | join(\",\")) + \"|\" + .data.race_reason_code")
+		race_conforms! = || Str.trim(sh!("HOME='${races.home}' STRIDE_FORMAT=json '${ctx.bin}' pace-curve 30 Run | jq '.data' | jq -r --slurpfile schema schemas/v4/pace_curve.json -f tools/validate.jq 2>&1")) == ""
+		check!("...and its hard 5 km predicts the 10 km over Riegel's range and nothing further (${predicted})", predicted == "10k:5k:2588:2643:false|" and race_conforms!())?
+		_ = sql!(races.db, "UPDATE activity_metrics SET best_20min_z4_s = 0 WHERE activity_id = 9751;")
+		judged_easy = strjq!(rctx, ["pace-curve", "30", "Run"], "[(.data.race_predictions | length), .data.race_reason_code] | map(tostring) | join(\"|\")")
+		race_screen = stride_human!(ctx.bin, races.home, ["pace-curve", "30", "Run"])
+		check!("...bests heart rate judged easy predict nothing, and the screen says why and names the distances not run (${judged_easy})", judged_easy == "0|no_hard_best" and Str.contains(race_screen, "no prediction: heart rate judged every run") and Str.contains(race_screen, "not run") and race_conforms!())?
+		_ = sql!(races.db, "UPDATE activity_metrics SET best_20min_z4_s = NULL;")
+		check!("...and bests no heart rate judged say that", strjq!(rctx, ["pace-curve", "30", "Run"], ".data.race_reason_code") == "unjudged")?
+		check!("...while a ride's curve carries no race distances", strjq!(rctx, ["pace-curve", "30", "Ride"], "[(.data.race_bests | length), .data.race_reason_code] | map(tostring) | join(\"|\")") == "0|not_running")?
+		_ = sh!("rm -rf '${races.home}'")
 		# ── rows: erg rows at 240 W with a 4 m/s distance, rows on the water at
 		# 200 W on their oarlocks with a 3 m/s distance, and a row listed without
 		# the flag at 200 W and no distance. Two erg rows record both signals,
