@@ -2387,8 +2387,10 @@ curve's reads round paces, the faster higher. A window before with no best at an
 instead, naming what a best is read from (`the 90 days before: no rides with a power meter`,
 `no runs with a recorded pace`).
 
-The table reads the bests at 5 seconds, 1, 5 and 20 minutes and an hour on a power curve, and at every rung of a pace
-curve: `effort`, `now`, `before` and `change`. A power cell carries its unit (`320 W`); a pace cell leaves it to the
+The table reads every rung the chart draws but the 15-minute power best (`Curve.card_skips`): `effort`, `now`, `before`
+and `change`. Beside the coach panel, at 650 by 494 points, the card holds the other eight power rungs with its note's
+status line in view, and a ninth row would push that line out of it; the 15-minute best stays a point on the curve, and
+a row of `stride power-curve`'s table and JSON. A power cell carries its unit (`320 W`); a pace cell leaves it to the
 card's title, which names it once (`your bests /km`). The change is the percent a power best moved, whole (`-25 %`), or
 the seconds a pace moved (`-10 s`, faster), teal for a gain, coral for a loss and `same` in grey when it rounds to
 nothing; a best only one window holds shows `-`.
@@ -2504,7 +2506,11 @@ negative when the window got faster) speak pace, and a pace in the source line r
 
 The ladder itself - which columns, which family, that zero and NULL both mean unrecorded - is the
 `activity_power_ladder` view's, shared with the record book and the CLI's health report; the speed ladder is the
-`activity_pace_ladder` view's, shared with `stride pace-curve`, with its rung list in `pace_ladder_rungs`.
+`activity_pace_ladder` view's, shared with `stride pace-curve`, with its rung list in `pace_ladder_rungs`. A rung the
+rung list calls not `scored`, a column analyze has filled on no row yet, has no row in the record book, the curve or the
+table, so the view says nothing about a best the history may hold. The bests the critical power line is said to come
+from are those at the durations the engine's fit reads (core `Fit.fit_secs`: 5, 10 and 20 minutes), never the 15-minute
+best the curve draws.
 
 The **values** come from the stored per-activity bests (`activity_metrics.best_*_w`), maxed over the window.
 `CAST(ROUND(...))` matters — a bare `CAST` truncates and prints the whole row a watt low; rounded, every value matches

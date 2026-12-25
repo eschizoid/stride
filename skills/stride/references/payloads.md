@@ -164,7 +164,7 @@ rating).
 ### `stride power-curve [days] [sport] [setting]`
 
 - `{window_days, sport, setting, points, cp, w_prime, fit_points, fit_r2, fit_known, fit_status, fit_reason, fit_qualified_points, test_known, test_value, test_kind, test_date, ftp_w, ftp_source, ftp_setting, estimated_sessions, durability, efficiency, bests_effort, bests_reading}`
-- points `{dur_s, watts}`
+- points `{dur_s, watts}`: 5 s to 3600 s; the fit reads only 300, 600 and 1200, never the 900 s best
 - `ftp_setting` `{set_by, indoor, outdoor, unknown}`
 - durability `{threshold_kj, dur_s, fresh_w, after_w, ratio, known, sessions}`
 
