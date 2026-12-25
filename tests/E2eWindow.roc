@@ -1000,11 +1000,18 @@ E2eWindow :: [].{
 		check!("the viz show payload conforms to its schema", validate_schema!(ctx, "viz show view=1", "viz_show") == "")?
 		# a lift on record, named in another case, is written and answered as the
 		# athlete logged it
-		logged = Str.trim(sql!(ctx.db, "SELECT exercise FROM strength_sets ORDER BY exercise LIMIT 1;"))
-		asked = Str.trim(sql!(ctx.db, "SELECT lower(exercise) FROM strength_sets ORDER BY exercise LIMIT 1;"))
+		_ = sql!(ctx.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (9981, 'lift for viz show', 'WeightTraining', '2026-12-01T07:00:00', 1800, 0); INSERT INTO strength_sets (activity_id, ordinal, exercise, sets, reps, weight_kg, source) VALUES (9981, 1, 'Goblet Squat', 3, 10, 16.0, 'manual');")
+		logged = "Goblet Squat"
+		asked = "goblet squat"
 		lifted = stride!(ctx.bin, ctx.home, ["viz", "show", "lift=${asked}"])
 		lift_id = Str.trim(sh!("printf '%s' '${lifted}' | jq -r '.data.id'"))
-		check!("viz show writes a lift on record named in another case as the athlete logged it (${logged})", logged != "" and logged != asked and Str.trim(sh!("printf '%s' '${lifted}' | jq -r '.data.lift'")) == logged and Str.trim(sql!(ctx.db, "SELECT lift FROM viz_directives WHERE id = ${lift_id};")) == logged)?
+		answered = Str.trim(sh!("printf '%s' '${lifted}' | jq -r '.data.lift'"))
+		stored = Str.trim(sql!(ctx.db, "SELECT lift FROM viz_directives WHERE id = ${lift_id};"))
+		unknown = strjq!(ctx, ["viz", "show", "lift=goblet"], ".error.code + \"|\" + .error.message")
+		# the row goes before the checks, which stop the suite at the first failure
+		_ = sql!(ctx.db, "DELETE FROM strength_sets WHERE activity_id = 9981; DELETE FROM activities WHERE id = 9981;")
+		check!("viz show writes a lift on record named in another case as the athlete logged it (${logged})", answered == logged and stored == logged)?
+		check!("...and refuses a name no logged lift has, naming the logged names that hold it (${unknown})", unknown == "bad_directive|lift goblet is not a lift on record; names that hold it: Goblet Squat; nothing was written")?
 		# refusals: each is bad_directive, exit 1, and no row
 		before = rows!({})
 		refusals = [
@@ -1017,7 +1024,6 @@ E2eWindow :: [].{
 			("pane=Coach", "pane Coach not coach or views; nothing was written"),
 			("setting=strava_refresh_token=x", "setting strava_refresh_token is not one the settings view writes; nothing was written"),
 			("place=x", "place x is not a place index; nothing was written"),
-			("lift=Zz Unknown Lift", "lift Zz Unknown Lift is not a lift on record; nothing was written"),
 			("short=1", "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift; nothing was written"),
 		]
 		wrong = List.join(List.map_try!(refusals, |(word, want)| Ok(if (strjq!(ctx, ["viz", "show", word], ".error.code + \"|\" + .error.message") == "bad_directive|${want}") [] else [word]))?)
