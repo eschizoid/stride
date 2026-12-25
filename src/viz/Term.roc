@@ -28,7 +28,7 @@ Term :: [].{
 	# has changed since the generation the window's last want named; the
 	# window's keys, wants and resizes go out on it one write at a time.
 	protocol : Str
-	protocol = "5"
+	protocol = "6"
 
 	token_env : Str
 	token_env = "STRIDE_TERM_TOKEN"
@@ -1035,7 +1035,7 @@ expect {
 	Term.head_of(at(Term.max_unproven_frame + 1), Term.max_unproven_frame) == Ok({ len: Term.max_unproven_frame, kind: 64 })
 		and Term.head_of(at(Term.max_unproven_frame + 2), Term.max_unproven_frame) == Err(NoFrame)
 		and Term.head_of([255, 255, 255, 255, 64], Term.max_unproven_frame) == Err(NoFrame)
-		and Term.max_grid_frame == 28 + 1000 * 1000 * 13
+		and Term.max_grid_frame == 75 + 1000 * 1000 * 13
 		and Term.head_of(at(Term.max_grid_frame + 1), Term.max_grid_frame).is_ok() and Term.head_of(at(Term.max_grid_frame + 2), Term.max_grid_frame) == Err(NoFrame)
 }
 

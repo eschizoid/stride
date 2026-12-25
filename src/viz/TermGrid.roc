@@ -6,7 +6,7 @@ import Theme
 TermGrid :: [].{
 	# ── the coach terminal's screen, as the window reads it (pure) ─────────
 	# The helper sends the screen as a grid (term/src/protocol.zig defines
-	# the layout): a 28-byte little-endian header, then one 13-byte cell
+	# the layout): a 75-byte little-endian header, then one 13-byte cell
 	# per column and row, row by row. A cell is a code point, a foreground
 	# and a background colour and a byte of flags. A colour is four bytes:
 	# a kind, then a palette index for one of the sixteen ANSI colours, or
@@ -18,6 +18,10 @@ TermGrid :: [].{
 	# and which of them is the grid's first. The live screen is the last
 	# `rows` of them; a grid whose first row is earlier is the history the
 	# panel scrolls back through.
+	#
+	# The header ends with what the athlete's keyboard layout types on each
+	# key (TermKeys.layout_keys), a byte a key: the character when it is
+	# printable ASCII, 0 when it is another or the system names none.
 	#
 	# A box-drawing character is drawn as line segments and a block element
 	# as filled boxes, so a program's frames and bars meet across cells as
@@ -32,7 +36,7 @@ TermGrid :: [].{
 
 	Child : [Running, Exited(I32), Signaled(I32)]
 
-	Grid : { cols : U64, rows : U64, cursor_x : U64, cursor_y : U64, cursor_shown : Bool, alternate : Bool, modes : Modes, child : Child, gen : U32, total : U64, top : U64, cells : List(Cell) }
+	Grid : { cols : U64, rows : U64, cursor_x : U64, cursor_y : U64, cursor_shown : Bool, alternate : Bool, modes : Modes, child : Child, gen : U32, total : U64, top : U64, layout : List(U8), cells : List(Cell) }
 
 	# The input modes the program has set, which change what the window
 	# sends: bracketed paste (mode 2004) frames a paste, cursor keys
@@ -64,8 +68,15 @@ TermGrid :: [].{
 		{ bracketed: on(bracketed_bit), cursor_keys: on(cursor_keys_bit), mouse: on(mouse_bit), sgr: on(sgr_bit), alt_scroll: on(alt_scroll_bit) }
 	}
 
+	# where the layout's bytes start in the header, and how many there are
+	layout_at : U64
+	layout_at = 28
+
+	layout_len : U64
+	layout_len = 47
+
 	header_len : U64
-	header_len = 28
+	header_len = layout_at + layout_len
 
 	cell_len : U64
 	cell_len = 13
@@ -95,7 +106,7 @@ TermGrid :: [].{
 
 	# the screen before the helper has sent one
 	empty : Grid
-	empty = { cols: 0, rows: 0, cursor_x: 0, cursor_y: 0, cursor_shown: Bool.False, alternate: Bool.False, modes: modes_of(0), child: Running, gen: 0, total: 0, top: 0, cells: [] }
+	empty = { cols: 0, rows: 0, cursor_x: 0, cursor_y: 0, cursor_shown: Bool.False, alternate: Bool.False, modes: modes_of(0), child: Running, gen: 0, total: 0, top: 0, layout: [], cells: [] }
 
 	# the history row the live screen starts at
 	live_top : Grid -> U64
@@ -154,7 +165,7 @@ TermGrid :: [].{
 				|c| Ok({ cp: u32_at(c, 0), fg: colour_at(c, 4)?, bg: colour_at(c, 8)?, flags: byte(c, 12) }),
 			)
 			match (child, cells) {
-				(Ok(ch), Ok(cs)) => Ok({ cols, rows, cursor_x: u16_at(b, 4), cursor_y: u16_at(b, 6), cursor_shown: byte(b, 10) == 1, alternate: byte(b, 9) == 1, modes: modes_of(byte(b, 11)), child: ch, gen: u32_at(b, 12), total: U32.to_u64(u32_at(b, 20)), top: U32.to_u64(u32_at(b, 24)), cells: cs })
+				(Ok(ch), Ok(cs)) => Ok({ cols, rows, cursor_x: u16_at(b, 4), cursor_y: u16_at(b, 6), cursor_shown: byte(b, 10) == 1, alternate: byte(b, 9) == 1, modes: modes_of(byte(b, 11)), child: ch, gen: u32_at(b, 12), total: U32.to_u64(u32_at(b, 20)), top: U32.to_u64(u32_at(b, 24)), layout: List.sublist(b, { start: layout_at, len: layout_len }), cells: cs })
 				_ => Err(Malformed)
 			}
 		}
@@ -649,21 +660,23 @@ TermGrid :: [].{
 # a grid of one 2-column row: the header's fields and each cell's
 # colours and flags read back as the helper wrote them
 expect {
+	keys = List.concat(Str.to_utf8("abcdefghijklmnopqrstuvwxzy"), List.repeat(0, 21))
 	cell = |cp, fg, bg, flags| List.concat(List.concat(List.concat([U32.to_u8_wrap(cp), U32.to_u8_wrap(cp // 256), 0, 0], fg), bg), [flags])
 	bytes = List.join([
 		[2, 0, 1, 0, 1, 0, 0, 0, 1, 1, 1, 1, 7, 0, 0, 0, 3, 0, 0, 0, 40, 0, 0, 0, 12, 0, 0, 0],
+		keys,
 		cell('A', [2, 1, 0, 0], [1, 0, 0, 0], 5),
 		cell(0x2500, [3, 10, 20, 30], [0, 0, 0, 0], 0),
 	])
 	TermGrid.decode(bytes)
-		== Ok({ cols: 2, rows: 1, cursor_x: 1, cursor_y: 0, cursor_shown: Bool.True, alternate: Bool.True, modes: { bracketed: Bool.True, cursor_keys: Bool.False, mouse: Bool.False, sgr: Bool.False, alt_scroll: Bool.False }, child: Exited(3), gen: 7, total: 40, top: 12, cells: [{ cp: 'A', fg: Palette(1), bg: DefaultBg, flags: 5 }, { cp: 0x2500, fg: Rgb({ r: 10, g: 20, b: 30 }), bg: DefaultFg, flags: 0 }] })
+		== Ok({ cols: 2, rows: 1, cursor_x: 1, cursor_y: 0, cursor_shown: Bool.True, alternate: Bool.True, modes: { bracketed: Bool.True, cursor_keys: Bool.False, mouse: Bool.False, sgr: Bool.False, alt_scroll: Bool.False }, child: Exited(3), gen: 7, total: 40, top: 12, layout: keys, cells: [{ cp: 'A', fg: Palette(1), bg: DefaultBg, flags: 5 }, { cp: 0x2500, fg: Rgb({ r: 10, g: 20, b: 30 }), bg: DefaultFg, flags: 0 }] })
 }
 
 # a grid whose length is not what its header says, or that names a colour
 # kind or child state the protocol lacks, is refused
 expect {
 	put = |l, i, v| List.map_with_index(l, |b, k| if (k == i) v else b)
-	head = [1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+	head = List.concat([1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], List.repeat(0, TermGrid.layout_len))
 	cell = ['x', 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]
 	TermGrid.decode(List.concat(head, cell)).is_ok()
 		and TermGrid.decode(head) == Err(Truncated)
@@ -784,7 +797,7 @@ expect {
 		and TermGrid.modes_of(31) == { bracketed: Bool.True, cursor_keys: Bool.True, mouse: Bool.True, sgr: Bool.True, alt_scroll: Bool.True }
 }
 expect {
-	head = [1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+	head = List.concat([1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], List.repeat(0, TermGrid.layout_len))
 	match TermGrid.decode(List.concat(head, ['x', 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0])) {
 		Ok(g) => g.modes == { ..TermGrid.modes_of(0), cursor_keys: Bool.True }
 		Err(_) => Bool.False

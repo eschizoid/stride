@@ -40,8 +40,9 @@ TermKeys :: [].{
 	Held : [Nothing, Holding({ key : Keys.Key, bytes : List(U8), at : U64, sent : U64 })]
 
 	# one frame's keys: the bytes for the terminal, the key held after it,
-	# and whether the paste chord was pressed
-	Step : { bytes : List(U8), held : Held, paste : Bool, page : I64 }
+	# whether the paste chord was pressed, the pages it moves the history
+	# and the letters learned by its end (Layout)
+	Step : { bytes : List(U8), held : Held, paste : Bool, page : I64, learned : List(U8) }
 
 	repeat_delay_ms : U64
 	repeat_delay_ms = 500
@@ -161,13 +162,10 @@ TermKeys :: [].{
 		}
 	}
 
-	# The control code a Control chord sends: Ctrl+A to Ctrl+Z are 1 to 26,
-	# and the keys xterm maps to the other five codes and NUL. A key outside
-	# the table sends what it types. The table reads the key's position on a
-	# US layout, the only name roc-ray gives a key: it reports no character
-	# for a Control chord and does not expose the layout's character for a
-	# key (GLFW's glfwGetKeyName), so on QWERTZ Ctrl+Y sends 26, the code of
-	# the key in Z's position, and on AZERTY Ctrl+A sends 17.
+	# The control code a Control chord sends, given the character the key
+	# types (char_of): Ctrl+A to Ctrl+Z are 1 to 26, and the characters
+	# xterm maps to the other five codes and NUL. A key outside the table
+	# sends what it types.
 	control : U64 -> Try(U8, [NoControl])
 	control = |code|
 		if code >= 'A' and code <= 'Z' {
@@ -189,6 +187,81 @@ TermKeys :: [].{
 				_ => Err(NoControl)
 			}
 		}
+
+	# ── the keyboard layout ────────────────────────────────────────────────
+	# roc-ray names a key by its position, as the character it types on a
+	# US layout (a letter's code is its capital). What the athlete's own
+	# layout types there comes from two places. The helper asks the system
+	# and sends the answer in each grid's header (`told`, term/src/protocol.zig):
+	# macOS and Windows answer, Linux does not. And the window learns from
+	# the athlete's typing (`learned`): a key pressed with no Control, Alt or
+	# Super that types one ASCII letter is that letter's key from then on,
+	# and no other key is. The character a key types is the system's, else
+	# the letter learned for it, else its US character, but a key whose US
+	# letter was learned on another key types no letter, so on AZERTY Ctrl
+	# with the key that types a comma sends no Enter once m was typed
+	# beside l. A byte of 0 in either table is a key it says nothing about.
+	Layout : { told : List(U8), learned : List(U8) }
+
+	# the keys the tables name, in their order (protocol.zig's layout_keys)
+	layout_keys : List(U8)
+	layout_keys = Str.to_utf8("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789`-=[]\\;',./")
+
+	# nothing told and nothing learned: every key types its US character
+	us_keys : Layout
+	us_keys = { told: [], learned: [] }
+
+	is_letter : U64 -> Bool
+	is_letter = |c| (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z')
+
+	upper : U64 -> U64
+	upper = |c| if (c >= 'a' and c <= 'z') c - 32 else c
+
+	nth : List(U8), U64 -> U64
+	nth = |l, i| U8.to_u64((List.get(l, i)) ?? 0)
+
+	# The character the key at US position `code` types, a letter as its
+	# capital, or 0 for a key that types none a chord can name.
+	char_of : U64, Layout -> U64
+	char_of = |code, keys|
+		match List.find_first_index(layout_keys, |c| U8.to_u64(c) == code) {
+			Err(_) => code
+			Ok(i) =>
+				if nth(keys.told, i) != 0 {
+					upper(nth(keys.told, i))
+				} else if nth(keys.learned, i) != 0 {
+					upper(nth(keys.learned, i))
+				} else if is_letter(code) and List.contains(keys.learned, U64.to_u8_wrap(code + 32)) {
+					0
+				} else {
+					code
+				}
+		}
+
+	# What a press teaches: `text` is what the key at US position `code`
+	# typed, with the modifiers `m` held. One ASCII letter typed with no
+	# Control, Alt or Super is that key's letter, in lower case whatever
+	# Shift or Caps Lock did, and the letter leaves any key it was learned
+	# on before. Anything else teaches nothing: a dead key's accent comes
+	# before the letter it could not compose, and a digit or a mark depends
+	# on Shift and Caps Lock.
+	learn : List(U8), U64, Str, Mods -> List(U8)
+	learn = |learned, code, text, m| {
+		bytes = Str.to_utf8(text)
+		b = U8.to_u64((List.first(bytes)) ?? 0)
+		if m.ctrl or m.alt or m.super or List.len(bytes) != 1 or !(is_letter(b)) {
+			learned
+		} else {
+			match List.find_first_index(layout_keys, |c| U8.to_u64(c) == code) {
+				Ok(i) => {
+					lower = U64.to_u8_wrap(upper(b) + 32)
+					base_list = if (List.len(learned) == List.len(layout_keys)) learned else List.repeat(0, List.len(layout_keys))
+					List.map_with_index(base_list, |x, j| if (j == i) lower else if (x == lower) 0 else x)
+				}
+				Err(_) => learned
+			}
+		}
+	}
 
 	# a key whose code is the ASCII character it types unshifted on a US
 	# layout (a letter's code is its capital)
@@ -223,29 +296,30 @@ TermKeys :: [].{
 
 	# Whether the text reported for a press is a character the layout
 	# composed, which the press sends in place of its chord: any text, but
-	# with Control alone held the key's own letter is the chord's, not a
-	# composition.
+	# with Control alone held the character the key types (`c`, char_of)
+	# is the chord's, not a composition.
 	composes : Str, U64, Mods -> Bool
-	composes = |text, code, m|
+	composes = |text, c, m|
 		if text == "" {
 			Bool.False
 		} else if window_ctrl(m) {
-			Str.to_utf8(text) != [base(code, Bool.False)] and Str.to_utf8(text) != [U64.to_u8_wrap(code)]
+			Str.to_utf8(text) != [base(c, Bool.False)] and Str.to_utf8(text) != [U64.to_u8_wrap(c)]
 		} else {
 			Bool.True
 		}
 
 	# What one press does, given the text the window system reports for it
-	# (the next event's, "" when there is none): the bytes it sends,
-	# whether that text is dropped (the press was encoded here or belongs to
-	# the window; text after the next release is not), and the key held
-	# after it.
+	# (the next event's, "" when there is none) and what the layout types on
+	# each key: the bytes it sends, whether that text is dropped (the press
+	# was encoded here or belongs to the window; text after the next release
+	# is not), and the key held after it.
 	Press : { bytes : List(U8), swallow : Bool, held : Held, paste : Bool }
 
-	press : Keys.Key, Str, Mods, TermGrid.Modes, Bool, U64, Held -> Press
-	press = |k, text, m, modes, command, now, held| {
+	press : Keys.Key, Str, Mods, Layout, TermGrid.Modes, Bool, U64, Held -> Press
+	press = |k, text, m, keys, modes, command, now, held| {
 		code = Keys.key_code(k)
-		composed = composes(text, code, m)
+		c = char_of(code, keys)
+		composed = composes(text, c, m)
 		meta = m.alt and !command
 		hold = |b| { bytes: b, swallow: Bool.True, held: Holding({ key: k, bytes: b, at: now, sent: 0 }), paste: Bool.False }
 		plain = { bytes: [], swallow: Bool.False, held: Holding({ key: k, bytes: [], at: now, sent: 0 }), paste: Bool.False }
@@ -261,8 +335,8 @@ TermKeys :: [].{
 			match named(k, m, modes, meta) {
 				Ok(b) => hold(b)
 				Err(_) =>
-					match control(code) {
-						Ok(c) if m.ctrl => hold(prefixed(meta, [c]))
+					match control(c) {
+						Ok(x) if m.ctrl => hold(prefixed(meta, [x]))
 						_ =>
 							if (meta and printable(code)) hold([esc, base(code, m.shift)]) else plain
 					}
@@ -324,9 +398,10 @@ TermKeys :: [].{
 			0
 		}
 
-	# a frame's keys with the history's page keys sent to the program
+	# a frame's keys with the history's page keys sent to the program, on a
+	# US layout
 	step : Devices.Snapshot, TermGrid.Modes, Bool, U64, Held -> Step
-	step = |d, modes, command, now, held| frame(d, modes, command, Bool.False, now, held)
+	step = |d, modes, command, now, held| frame(d, modes, us_keys, command, Bool.False, now, held)
 
 	# One frame of the keyboard while the coach has it: its key and text
 	# events with the modifiers held at the frame's end, then the repeats the
@@ -336,9 +411,10 @@ TermKeys :: [].{
 	# as most terminals have it, and sends the program nothing; `page`
 	# counts the pages, negative toward the oldest. The panel turns
 	# `history` off on the alternate screen, which has no history, so a
-	# full-screen program hears those keys.
-	frame : Devices.Snapshot, TermGrid.Modes, Bool, Bool, U64, Held -> Step
-	frame = |d, modes, command, history, now, held0| {
+	# full-screen program hears those keys. `keys` is what the layout types
+	# on each key; each press that types a letter teaches it (learn).
+	frame : Devices.Snapshot, TermGrid.Modes, Layout, Bool, Bool, U64, Held -> Step
+	frame = |d, modes, keys, command, history, now, held0| {
 		m = mods_of(d)
 		evs = key_events(d)
 		text_after = |i|
@@ -348,13 +424,13 @@ TermKeys :: [].{
 			}
 		folded = List.fold(
 			List.map_with_index(evs, |e, i| { e, text: text_after(i) }),
-			{ bytes: [], swallow: Bool.False, held: held0, paste: Bool.False, page: 0 },
+			{ bytes: [], swallow: Bool.False, held: held0, paste: Bool.False, page: 0, learned: keys.learned },
 			|acc, ev|
 				match ev.e {
 					KeyPressed(k) if page_of(k, m, history) != 0 => { ..acc, swallow: Bool.True, held: Nothing, page: acc.page + page_of(k, m, history) }
 					KeyPressed(k) => {
-						p = press(k, ev.text, m, modes, command, now, acc.held)
-						{ ..acc, bytes: List.concat(acc.bytes, p.bytes), swallow: (if (is_modifier(k)) acc.swallow else p.swallow), held: p.held, paste: acc.paste or p.paste }
+						p = press(k, ev.text, m, { ..keys, learned: acc.learned }, modes, command, now, acc.held)
+						{ ..acc, bytes: List.concat(acc.bytes, p.bytes), swallow: (if (is_modifier(k)) acc.swallow else p.swallow), held: p.held, paste: acc.paste or p.paste, learned: learn(acc.learned, Keys.key_code(k), ev.text, m) }
 					}
 					KeyReleased(k) =>
 						match acc.held {
@@ -379,10 +455,10 @@ TermKeys :: [].{
 			Holding(h) if d.is_key_down(h.key) and !(List.is_empty(h.bytes)) => {
 				due = repeats_due(h.at, now)
 				extra = if (due > h.sent) due - h.sent else 0
-				{ bytes: List.concat(folded.bytes, List.join(List.repeat(h.bytes, extra))), held: Holding({ ..h, sent: U64.max(due, h.sent) }), paste: folded.paste, page: folded.page }
+				{ bytes: List.concat(folded.bytes, List.join(List.repeat(h.bytes, extra))), held: Holding({ ..h, sent: U64.max(due, h.sent) }), paste: folded.paste, page: folded.page, learned: folded.learned }
 			}
-			Holding(h) if d.is_key_down(h.key) => { bytes: folded.bytes, held: folded.held, paste: folded.paste, page: folded.page }
-			_ => { bytes: folded.bytes, held: Nothing, paste: folded.paste, page: folded.page }
+			Holding(h) if d.is_key_down(h.key) => { bytes: folded.bytes, held: folded.held, paste: folded.paste, page: folded.page, learned: folded.learned }
+			_ => { bytes: folded.bytes, held: Nothing, paste: folded.paste, page: folded.page, learned: folded.learned }
 		}
 	}
 
@@ -663,6 +739,56 @@ expect {
 		and TermKeys.control('1') == Err(NoControl) and TermKeys.control(',') == Err(NoControl)
 }
 
+# A Control chord follows the layout the system names: on QWERTZ the key
+# in Z's place types y and sends 25, the key in Y's place sends 26; on
+# AZERTY the key in Q's place sends Ctrl+A, the key beside L sends Ctrl+M,
+# and the key in M's place types a comma, which no chord names; on Dvorak
+# the key in /'s place sends Ctrl+Z. A key whose character is outside
+# ASCII is its US key, so Ctrl+[ is still ESC on QWERTZ, and on a layout
+# with no ASCII letters, as Russian's, Ctrl+C is still an interrupt. The
+# tables are what the helper sends, written as what a layout types on each
+# key in TermKeys.layout_keys's order, `~` for a key that types a
+# character outside ASCII: the system's own answers for macOS's German,
+# French, Dvorak and Russian layouts (term/src/layout_macos.zig's test).
+expect {
+	told_of = |s| List.map(Str.to_utf8(s), |b| if (b == '~') 0 else b)
+	ctrl_told = |told, k| (TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_events([KeyPressed(k), KeyReleased(k)]), TermGrid.modes_of(0), { told, learned: [] }, Bool.False, Bool.False, 0, Nothing)).bytes
+	qwertz = told_of("abcdefghijklmnopqrstuvwxzy0123456789<~~~+#~~,.-")
+	azerty = told_of("qbcdefghijkl,noparstuvzxyw~&~\"'(~~!~<)-^$`m~;:=")
+	dvorak = told_of("axje.uidchtnmbrl'poygk,qf;0123456789`[]/=\\s-wvz")
+	russian = told_of("~~~~~~~~~~~~~~~~~~~~~~~~~~0123456789]-=~~~~~~~/")
+	ctrl_told(qwertz, KeyZ) == [25] and ctrl_told(qwertz, KeyY) == [26] and ctrl_told(qwertz, KeyC) == [3] and ctrl_told(qwertz, KeyLeftBracket) == [27]
+		and ctrl_told(azerty, KeyQ) == [1] and ctrl_told(azerty, KeyA) == [17] and ctrl_told(azerty, KeyW) == [26] and ctrl_told(azerty, KeyZ) == [23]
+		and ctrl_told(azerty, KeySemicolon) == [13] and ctrl_told(azerty, KeyM) == []
+		and ctrl_told(dvorak, KeySlash) == [26] and ctrl_told(dvorak, KeyI) == [3] and ctrl_told(dvorak, KeyC) == [10]
+		and ctrl_told(russian, KeyC) == [3] and ctrl_told(russian, KeyD) == [4]
+		and ctrl_told([], KeyY) == [25] and ctrl_told([], KeyZ) == [26]
+}
+
+# Where the system names no layout, the window learns it from typing: a
+# key that typed a letter with no Control, Alt or Super held is that
+# letter's key, in lower case whatever Shift did, and the letter leaves the
+# key it was learned on before, so typing under another layout moves it. A
+# key whose US letter sits on another key names no letter. Control, a dead
+# key's accent and a digit teach nothing, and what the system names comes
+# before what was learned.
+expect {
+	n = TermGrid.modes_of(0)
+	typing = |learned, evs, shift| (TermKeys.frame((if (shift) Devices.none.with_key_down(KeyLeftShift) else Devices.none).with_events(evs), n, { told: [], learned }, Bool.False, Bool.False, 0, Nothing))
+	ctrl = |told, learned, k| (TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_events([KeyPressed(k), KeyReleased(k)]), n, { told, learned }, Bool.False, Bool.False, 0, Nothing)).bytes
+	told_of = |s| List.map(Str.to_utf8(s), |b| if (b == '~') 0 else b)
+	qwertz = typing([], [KeyPressed(KeyY), Text("z"), KeyReleased(KeyY), KeyPressed(KeyZ), Text("Y"), KeyReleased(KeyZ)], Bool.True)
+	azerty = (typing([], [KeyPressed(KeySemicolon), Text("m"), KeyReleased(KeySemicolon)], Bool.False)).learned
+	back = (typing(qwertz.learned, [KeyPressed(KeyY), Text("y"), KeyReleased(KeyY)], Bool.False)).learned
+	qwertz.bytes == ['z', 'Y'] and ctrl([], qwertz.learned, KeyY) == [26] and ctrl([], qwertz.learned, KeyZ) == [25]
+		and ctrl([], azerty, KeySemicolon) == [13] and ctrl([], azerty, KeyM) == []
+		and ctrl([], back, KeyY) == [25] and ctrl([], back, KeyZ) == [26]
+		and (typing([], [KeyPressed(KeyQ), Text("^"), Text("a"), KeyReleased(KeyQ)], Bool.False)).learned == []
+		and (typing([], [KeyPressed(Key2), Text("2"), KeyReleased(Key2)], Bool.False)).learned == []
+		and (TermKeys.frame(Devices.none.with_key_down(KeyLeftControl).with_events([KeyPressed(KeyY), Text("z"), KeyReleased(KeyY)]), n, TermKeys.us_keys, Bool.False, Bool.False, 0, Nothing)).learned == []
+		and ctrl(told_of("abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\;',./"), qwertz.learned, KeyY) == [25]
+}
+
 # A frame's keys: text is sent as typed, non-ASCII included; a named key
 # and a Control chord are encoded, and any text the window system reports
 # beside them is dropped; Ctrl+C is an interrupt
@@ -841,12 +967,12 @@ expect {
 	n = TermGrid.modes_of(0)
 	tap = |d, k| d.with_events([KeyPressed(k), KeyReleased(k)])
 	shift = Devices.none.with_key_down(KeyLeftShift)
-	up = TermKeys.frame(tap(shift, KeyPageUp), n, Bool.False, Bool.True, 0, Nothing)
-	down = TermKeys.frame(tap(shift, KeyPageDown), n, Bool.False, Bool.True, 0, Nothing)
+	up = TermKeys.frame(tap(shift, KeyPageUp), n, TermKeys.us_keys, Bool.False, Bool.True, 0, Nothing)
+	down = TermKeys.frame(tap(shift, KeyPageDown), n, TermKeys.us_keys, Bool.False, Bool.True, 0, Nothing)
 	up.page == -1 and up.bytes == [] and down.page == 1 and down.bytes == []
-		and (TermKeys.frame(tap(shift, KeyPageUp), n, Bool.False, Bool.False, 0, Nothing)).bytes == [27, '[', '5', ';', '2', '~']
-		and (TermKeys.frame(tap(Devices.none, KeyPageUp), n, Bool.False, Bool.True, 0, Nothing)).bytes == [27, '[', '5', '~']
-		and (TermKeys.frame(tap(shift.with_key_down(KeyLeftControl), KeyPageUp), n, Bool.False, Bool.True, 0, Nothing)).page == 0
+		and (TermKeys.frame(tap(shift, KeyPageUp), n, TermKeys.us_keys, Bool.False, Bool.False, 0, Nothing)).bytes == [27, '[', '5', ';', '2', '~']
+		and (TermKeys.frame(tap(Devices.none, KeyPageUp), n, TermKeys.us_keys, Bool.False, Bool.True, 0, Nothing)).bytes == [27, '[', '5', '~']
+		and (TermKeys.frame(tap(shift.with_key_down(KeyLeftControl), KeyPageUp), n, TermKeys.us_keys, Bool.False, Bool.True, 0, Nothing)).page == 0
 		and (TermKeys.step(tap(shift, KeyPageUp), n, Bool.False, 0, Nothing)).page == 0
 }
 
