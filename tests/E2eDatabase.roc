@@ -378,7 +378,7 @@ E2eDatabase :: [].{
 		v62home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 		v62db = "${v62home}/.stride/db.sqlite"
 		_ = stride!(ctx.bin, v62home, ["init"])
-		_ = sql!(v62db, "DROP VIEW activity_power_ladder; DROP VIEW monthly_threshold; DROP VIEW activity_pace_ladder; ALTER TABLE activities DROP COLUMN trainer; ALTER TABLE activities DROP COLUMN workout_type; PRAGMA user_version = 62; INSERT INTO activities (id,name,sport_type,start_local,moving_time,device_watts) VALUES (9881,'ride before the flags','Ride','2026-05-04T08:00:00Z',3600,1);")
+		_ = sql!(v62db, "DROP VIEW activity_power_ladder; DROP VIEW monthly_threshold; DROP VIEW activity_pace_ladder; DROP VIEW activity_race_bests; ALTER TABLE activities DROP COLUMN trainer; ALTER TABLE activities DROP COLUMN workout_type; PRAGMA user_version = 62; INSERT INTO activities (id,name,sport_type,start_local,moving_time,device_watts) VALUES (9881,'ride before the flags','Ride','2026-05-04T08:00:00Z',3600,1);")
 		_ = stride!(ctx.bin, v62home, ["config", "get", "timezone"])
 		check!("migrating a v62 database adds the trainer and workout_type mirror columns, NULL on the rows it had", Str.trim(sql!(v62db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name IN ('trainer', 'workout_type')) || '/' || (SELECT COALESCE(trainer, 'null') || ',' || COALESCE(workout_type, 'null') || ',' || device_watts FROM activities WHERE id = 9881) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/null,null,1/87")?
 		_ = sh!("rm -rf '${v62home}'")
