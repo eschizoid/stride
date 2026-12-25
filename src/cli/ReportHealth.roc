@@ -656,14 +656,12 @@ ReportHealth :: [].{
 		}
 		# what doctor's told-effort checks find (ADR 0032 §5)
 		told_items = List.join(List.map(Db.told_check_inputs!(path)?, |c| Told.checks(c, today)))
-		# an hour held above an FTP in force (Health.hour_items)
-		hour_checks = Health.hour_items(Report.threshold_rows(Metric, thr_inputs), Report.best_hours!(path, today, thr_inputs)?)
 		areas_in = |units|
 			[
 				Health.data_area(counts),
 				Health.scoring_area(counts),
 				Health.sync_area(counts),
-				Health.thresholds_area(units, Report.threshold_rows(units, thr_inputs), unthresholded, List.concat(told_items, hour_checks)),
+				Health.thresholds_area(units, Report.threshold_rows(units, thr_inputs), unthresholded, told_items),
 				Health.zones_area(marks.zone_check, by_setup),
 				Health.easy_area(marks.efficiency, marks.durability, marks.work_share),
 			]

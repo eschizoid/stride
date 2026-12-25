@@ -654,10 +654,11 @@ Curve :: [].{
 		}
 	}
 
-	# the window's bests the fit reads: this window's 5, 10 and 20-minute
-	# bests that exist
+	# the window's bests the fit reads: this window's bests that exist at
+	# the durations the engine's fit reads (core Fit.fit_secs), never the
+	# curve's other rungs, its 15-minute one among them
 	fit_bests : List(Best) -> List(I64)
-	fit_bests = |bs| List.map(List.keep_if(bs, |b| b.now > 0 and b.secs >= 300 and b.secs <= 1200), |b| b.secs)
+	fit_bests = |bs| List.map(List.keep_if(bs, |b| b.now > 0 and List.any(Fit.fit_secs, |s| s.to_i64_wrap() == b.secs)), |b| b.secs)
 
 	# ── the table's rows ────────────────────────────────────────────────────
 	# the durations the table reads: every rung the chart plots, so each
@@ -1874,7 +1875,7 @@ Curve :: [].{
 # a power curve shaped like a real rider's: the last 90 days against the 90
 # before, the short end fallen and the long end level
 ride_bests : List(Curve.Best)
-ride_bests = List.map3([5, 15, 30, 60, 300, 600, 1200, 3600], [320, 300, 295, 286, 262, 260, 254, 233], [424, 350, 330, 308, 273, 262, 254, 233], |secs, now, prev| { secs, now, prev })
+ride_bests = List.map3([5, 15, 30, 60, 300, 600, 900, 1200, 3600], [320, 300, 295, 286, 262, 260, 257, 254, 233], [424, 350, 330, 308, 273, 262, 257, 254, 233], |secs, now, prev| { secs, now, prev })
 
 # every rung of the ladder takes each window's best at it, rounded to whole
 # units, 0 where a window has none
@@ -1895,7 +1896,7 @@ expect {
 	((at(15) - at(5)) - (at(3600) - at(1200))).abs() < 0.01
 		and (at(5) - 110.0).abs() < 0.01 and (at(3600) - 690.0).abs() < 0.01
 		and List.all(steps, |d| d > 0.0)
-		and List.map(xs, |x| x.label) == ["5s", "15s", "30s", "1m", "5m", "10m", "20m", "1h"]
+		and List.map(xs, |x| x.label) == ["5s", "15s", "30s", "1m", "5m", "10m", "15m", "20m", "1h"]
 		and List.map(Curve.x_axis([{ secs: 300, now: 1, prev: 0 }], plot), |x| x.x) == [400.0]
 }
 
@@ -1926,7 +1927,7 @@ expect {
 # ── the headline ────────────────────────────────────────────────────────────
 # the durations that held, then the falls: the rider's 20 and 60 minutes
 # held, and six durations fell, the 5 seconds most, read with both values
-expect Curve.headline("Ride", Metric, 90, ride_bests) == "Your 20- and 60-minute power are where they were. Your power is down at 6 durations from 5 seconds to 10 minutes, most at 5 seconds: 320 W against 424 W before."
+expect Curve.headline("Ride", Metric, 90, ride_bests) == "Your power held at 3 durations from 15 minutes to 60 minutes. Your power is down at 6 durations from 5 seconds to 10 minutes, most at 5 seconds: 320 W against 424 W before."
 
 # a single rise is named with its values beside the falls, a pace curve
 # says faster and slower, several rises read their count, span and the one
@@ -1936,11 +1937,11 @@ expect {
 	up = List.map(ride_bests, |b| if (b.secs == 3600) { ..b, now: 250 } else b)
 	pace = [{ secs: 300, now: 4000, prev: 3846 }, { secs: 600, now: 3700, prev: 3800 }, { secs: 1200, now: 3600, prev: 3600 }]
 	level = List.map(ride_bests, |b| { ..b, now: b.prev })
-	Curve.headline("Ride", Metric, 90, up) == "Your 20-minute power is where it was. Your power is down at 6 durations from 5 seconds to 10 minutes, most at 5 seconds: 320 W against 424 W before. Your 60-minute power is up: 250 W against 233 W before."
+	Curve.headline("Ride", Metric, 90, up) == "Your 15- and 20-minute power are where they were. Your power is down at 6 durations from 5 seconds to 10 minutes, most at 5 seconds: 320 W against 424 W before. Your 60-minute power is up: 250 W against 233 W before."
 		and Curve.headline("pace:Run", Metric, 90, [{ secs: 300, now: 3623, prev: 3546 }, { secs: 600, now: 3597, prev: 3534 }, { secs: 1200, now: 3584, prev: 3521 }]) == "Your pace is faster at 3 durations from 5 minutes to 20 minutes, most at 5 minutes: 4:36 ${Curve.col_unit("pace:Run", Metric)} against 4:42 ${Curve.col_unit("pace:Run", Metric)} before."
 		and Curve.headline("pace:Run", Metric, 30, pace) == "Your 20-minute pace is where it was. Your 10-minute pace is slower: 4:30 ${Curve.col_unit("pace:Run", Metric)} against 4:23 ${Curve.col_unit("pace:Run", Metric)} before. Your 5-minute pace is faster: 4:10 ${Curve.col_unit("pace:Run", Metric)} against 4:20 ${Curve.col_unit("pace:Run", Metric)} before."
 		and Curve.headline("Ride", Metric, 90, level) == "Every best held: your power is where it was from 5 seconds to 60 minutes."
-		and Curve.headline("Ride", Metric, 90, List.map(level, |b| if (b.secs == 3600) { ..b, now: 200 } else b)) == "Your power held at 7 durations from 5 seconds to 20 minutes. Your 60-minute power is down: 200 W against 233 W before."
+		and Curve.headline("Ride", Metric, 90, List.map(level, |b| if (b.secs == 3600) { ..b, now: 200 } else b)) == "Your power held at 8 durations from 5 seconds to 20 minutes. Your 60-minute power is down: 200 W against 233 W before."
 		and Curve.headline("Ride", Metric, 90, List.keep_if(level, |b| b.secs >= 1200)) == "Every best held: your 20- and 60-minute power are where they were."
 }
 
@@ -2058,7 +2059,7 @@ expect {
 # head
 expect {
 	pace = [{ secs: 300, now: 4000, prev: 0 }, { secs: 600, now: 0, prev: 0 }, { secs: 1200, now: 3600, prev: 3600 }]
-	List.map(Curve.table_rows(ride_bests), |b| b.secs) == [5, 15, 30, 60, 300, 600, 1200, 3600]
+	List.map(Curve.table_rows(ride_bests), |b| b.secs) == [5, 15, 30, 60, 300, 600, 900, 1200, 3600]
 		and List.len(Curve.table_rows(pace)) == 3
 		and Curve.cell("Ride", Metric, 320) == "320 W" and Curve.cell("Ride", Metric, 0) == "-"
 		and Curve.cell("pace:Run", Metric, 4000) == "4:10" and Curve.col_head("pace:Run", Metric, "now") == "now ${Curve.col_unit("pace:Run", Metric)}" and Curve.col_head("Ride", Metric, "now") == "now"

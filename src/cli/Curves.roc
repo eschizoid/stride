@@ -669,17 +669,18 @@ Curves :: [].{
 	fit_evidence_sql = |carries, hard|
 		"(SUM(CASE WHEN ${carries} AND ${hard} THEN 1 ELSE 0 END) > 0)"
 
-	# The hyperbolic fit over a ladder's rungs, from the qualifying ones alone,
-	# kept only when `usable` accepts its ceiling and capacity (the intercept
-	# and the slope: CP and W', or CS and D', by the rule in core Fit) and no
-	# best at any of its rungs sits above its curve (core Fit.contradiction).
-	# A best that does not qualify cannot place the curve, since it may be
-	# submaximal, but one held above the curve still outlasts the model's own
-	# prediction at its power, so it refutes the fit as a qualifying one does.
-	# `available` counts the rungs with a best, `qualified`
-	# those that qualify, and `over_dur_s` and `over` name the best a
-	# `contradicted` fit sits under and by how much (0 otherwise). `status`
-	# says which:
+	# The hyperbolic fit over a ladder's rungs at the durations core
+	# Fit.fit_secs names, any other rung left out, from the qualifying ones
+	# alone, kept only when `usable` accepts its ceiling and capacity (the
+	# intercept and the slope: CP and W', or CS and D', by the rule in core
+	# Fit) and no best at any of its rungs sits above its curve (core
+	# Fit.contradiction). A best that does not qualify cannot place the
+	# curve, since it may be submaximal, but one held above the curve still
+	# outlasts the model's own prediction at its power, so it refutes the fit
+	# as a qualifying one does. `available` counts the rungs with a best,
+	# `qualified` those that qualify, and `over_dur_s` and `over` name the
+	# best a `contradicted` fit sits under and by how much (0 otherwise).
+	# `status` says which:
 	#   fitted          two or more rungs qualify and the hyperbola through
 	#                   them has a positive ceiling, a usable capacity and
 	#                   every best on or under it
@@ -694,7 +695,7 @@ Curves :: [].{
 	# Every status but `fitted` leaves the ceiling, capacity and r² at 0.
 	gated_fit : List({ dur_s : F64, y : F64, qualified : Bool }), (F64, F64 -> Bool) -> { intercept : F64, slope : F64, r2 : F64, available : I64, qualified : I64, status : Str, over_dur_s : F64, over : F64 }
 	gated_fit = |rungs, usable| {
-		avail = List.keep_if(rungs, |r| r.dur_s > 0.0 and r.y > 0.0)
+		avail = List.keep_if(rungs, |r| r.dur_s > 0.0 and r.y > 0.0 and List.any(Fit.fit_secs, |s| s.to_f64() == r.dur_s))
 		q = List.keep_if(avail, |r| r.qualified)
 		na = (List.len(avail)).to_i64_wrap()
 		nq = (List.len(q)).to_i64_wrap()
@@ -1524,6 +1525,18 @@ expect {
 		near_frac(b.b5, want, 0.03) and near_frac(b.b20, want, 0.03) and near_frac(b.ngp, want, 0.03) and absent(pool.b20) and fast(pool.ngp, 1.3) and fast(run.ngp, 1.15)
 	}
 	swum(1, 100) and swum(2, 120) and swum(3, 140) and swum(4, 160)
+}
+
+# a fit reads only the durations core Fit.fit_secs names: a 15-minute best
+# under the curve, a stretch of a 20-minute effort, moves neither CP nor W'
+# and is not counted
+expect {
+	cp = |t| 20000.0 / t + 250.0
+	three = [{ dur_s: 300.0, y: cp(300.0), qualified: Bool.True }, { dur_s: 600.0, y: cp(600.0), qualified: Bool.True }, { dur_s: 1200.0, y: cp(1200.0), qualified: Bool.True }]
+	four = List.concat(three, [{ dur_s: 900.0, y: cp(1200.0), qualified: Bool.True }])
+	a = Curves.gated_fit(three, |_, w| Fit.usable_power(w))
+	b = Curves.gated_fit(four, |_, w| Fit.usable_power(w))
+	b.status == "fitted" and b.available == 3 and b.qualified == 3 and (b.intercept - a.intercept).abs() < 0.001 and (b.slope - a.slope).abs() < 0.001
 }
 
 # ── race-distance bests ─────────────────────────────────────────────

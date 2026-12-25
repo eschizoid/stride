@@ -120,10 +120,6 @@ What a told effort scores, and when it stops:
   hard sat under its easy line: it is likely too high), `told_unjudged` (no heart rate to check it), and for 28 days
   after it is replaced `told_retired`, with the measured threshold, the difference and how many sessions it scored. On
   the first two, say what doctor measured and offer a test or telling a recent effort again; never adjust it yourself.
-- Any FTP but one from unjudged bests is checked against the best 60 minutes its population held in its 60 days:
-  `ftp_below_hour` says the athlete held more than the FTP for an hour, so the FTP is low and scores sessions hard. Say
-  the hour and the day, and offer a test or telling stride the hour (`stride tell ride 60m/<watts>W`). A best hour under
-  the FTP proves nothing, since most athletes never ride an hour all-out: never call an FTP too high for want of one.
 
 **Settings.** Every curve, best, efficiency and durability reading is keyed by (sport, setting): a ride outdoor or
 indoor, a run outdoor or on a treadmill (a VirtualRun is a treadmill run), a row on an erg or on the water, a swim in a

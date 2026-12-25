@@ -935,14 +935,6 @@ E2eReports :: [].{
 		rows2 = strjq!(ectx, ["doctor"], "[.data.thresholds[] | .sport + \":\" + (.known | tostring) + \":\" + .reason_code] | join(\",\")")
 		check!("one hard ride sets the ride's FTP and leaves the runs' reason (${rows2})", rows2 == "Ride:true:,Run:false:none_hard")?
 		check!("...and the area counts it", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .summary") == "1 of 2 set; none yet for running")?
-		# an hour held above the FTP says the FTP is low; an hour below it
-		# says nothing (Health.hour_items)
-		hour_codes! = || strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .summary + \":\" + ([.items[] | select(.reason_code == \"ftp_below_hour\") | .value] | join(\"+\"))")
-		_ = sql!(e.db, "UPDATE activity_metrics SET best_3600s_w = 400.0 WHERE activity_id = 9765;")
-		above = hour_codes!()
-		check!("an hour held above the ride's FTP reads as an FTP set low (${above})", above == "1 of 2 set; none yet for running; an hour was held above an FTP:400 W for 60 minutes" and conforms!("doctor", "doctor"))?
-		_ = sql!(e.db, "UPDATE activity_metrics SET best_3600s_w = 150.0 WHERE activity_id = 9765;")
-		check!("...and an hour below it says nothing", hour_codes!() == "1 of 2 set; none yet for running:")?
 		_ = sh!("rm -rf '${e.home}'")
 		Ok({})
 	}

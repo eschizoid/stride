@@ -2481,7 +2481,11 @@ negative when the window got faster) speak pace, and a pace in the source line r
 
 The ladder itself - which columns, which family, that zero and NULL both mean unrecorded - is the
 `activity_power_ladder` view's, shared with the record book and the CLI's health report; the speed ladder is the
-`activity_pace_ladder` view's, shared with `stride pace-curve`, with its rung list in `pace_ladder_rungs`.
+`activity_pace_ladder` view's, shared with `stride pace-curve`, with its rung list in `pace_ladder_rungs`. A rung the
+rung list calls not `scored`, a column analyze has filled on no row yet, has no row in the record book, the curve or the
+table, so the view says nothing about a best the history may hold. The bests the critical power line is said to come
+from are those at the durations the engine's fit reads (core `Fit.fit_secs`: 5, 10 and 20 minutes), never the 15-minute
+best the curve draws.
 
 The **values** come from the stored per-activity bests (`activity_metrics.best_*_w`), maxed over the window.
 `CAST(ROUND(...))` matters — a bare `CAST` truncates and prints the whole row a watt low; rounded, every value matches

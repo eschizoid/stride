@@ -49,6 +49,15 @@
 import Sports
 
 Fit :: [].{
+	# The durations, in seconds, whose bests a critical power or critical
+	# speed fit reads: 5, 10 and 20 minutes. A power curve's 15-minute best
+	# is not among them: an athlete who rides 20 minutes all-out holds, as
+	# her best 15 minutes, a stretch of that effort under her limit for 15,
+	# which heart rate cannot tell from an effort of its own (ADR 0004's
+	# update of 2026-12-24).
+	fit_secs : List(U64)
+	fit_secs = [300, 600, 1200]
+
 	# W' in joules: the lowest and highest a usable power fit may carry
 	w_prime_lo : F64
 	w_prime_lo = 5000.0
