@@ -315,12 +315,13 @@ DbCareer :: [].{
 
 	# each distance's fastest run of the population, the earlier run first
 	# among equal times, and for a distance no run timed the first status
-	# that holds (not read yet, recorded and not timed, just short), the
+	# that holds (not read yet, no distance stream, recorded and not timed,
+	# just short), the
 	# longest such run first; a distance no run came near has no row. A database no
 	# engine has migrated to the view answers with an error, read as none.
 	load_race_bests! : Sqlite.Database => List(RaceBest)
 	load_race_bests! = |db|
-		match db.query!("SELECT CAST(distance AS TEXT) AS d, CAST(status AS TEXT) AS st, CAST(COALESCE(secs, 0) AS REAL) AS s, CAST(day AS TEXT) AS dy, CAST(run_m AS REAL) AS rm FROM (SELECT distance, status, secs, day, run_m, ROW_NUMBER() OVER (PARTITION BY distance ORDER BY CASE status WHEN 'timed' THEN 0 WHEN 'not_scored' THEN 1 WHEN 'not_timed' THEN 2 ELSE 3 END, COALESCE(secs, 0), run_m DESC, start_local, activity_id) AS rn FROM activity_race_bests WHERE sport_type = :sp COLLATE NOCASE AND (:set = '' OR setting = :set)) WHERE rn = 1", [{ name: ":sp", value: String(race_sport) }, { name: ":set", value: String(race_setting) }]) {
+		match db.query!("SELECT CAST(distance AS TEXT) AS d, CAST(status AS TEXT) AS st, CAST(COALESCE(secs, 0) AS REAL) AS s, CAST(day AS TEXT) AS dy, CAST(run_m AS REAL) AS rm FROM (SELECT distance, status, secs, day, run_m, ROW_NUMBER() OVER (PARTITION BY distance ORDER BY CASE status WHEN 'timed' THEN 0 WHEN 'not_scored' THEN 1 WHEN 'no_stream' THEN 2 WHEN 'not_timed' THEN 3 ELSE 4 END, COALESCE(secs, 0), run_m DESC, start_local, activity_id) AS rn FROM activity_race_bests WHERE sport_type = :sp COLLATE NOCASE AND (:set = '' OR setting = :set)) WHERE rn = 1", [{ name: ":sp", value: String(race_sport) }, { name: ":set", value: String(race_setting) }]) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(

@@ -533,11 +533,11 @@ RenderFitness :: [].{
 		} else if code == "unjudged" {
 			"no heart rate judged the runs that hold these bests and none is a marked test, so none says it was raced; a run marked with `stride mark <id> 5k` predicts the distances near it"
 		} else if code == "no_hard_best" {
-			"heart rate judged every run that holds these bests easy, and an easy run says nothing of a race; a best run with heart rate above zone 3 for a quarter of its time, or a marked test, predicts the distances near it"
+			"heart rate judged every run that holds these bests easy, and an easy run says nothing of a race; a best run with heart rate above zone 3 for a quarter of its time, or a marked test, predicts the distances near it that are not run"
 		} else if code == "all_measured" {
 			"every distance has a hard best of its own"
 		} else if code == "already_run" {
-			"every distance a hard best reaches has been run in a time inside or under its range, and that time stands"
+			"every distance a hard best reaches has been run in the window, and its time stands"
 		} else if code == "out_of_reach" {
 			"no distance without a hard best lies within 2.2 times the length of one with a hard best, the furthest a prediction reaches"
 		} else {

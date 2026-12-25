@@ -976,3 +976,15 @@ expect {
 	}
 	!(List.is_empty(races)) and List.all(races, clean)
 }
+
+# A history of one month shows the race table, which needs no month axis,
+# in the chart's card, where every other page says one month is too few,
+# and its labels hold at every size
+expect {
+	one_month = |e| { ..e, model: { ..e.model, career: { ..e.model.career, spines: List.map(e.model.career.spines, |s| { ..s, rows: List.take_first(s.rows, 1) }) } } }
+	pages = List.map(GateCareer.race_pages(GateCareer.race_models), one_month)
+	texts = |e| List.map(Career.scene(e.model, GateKit.measure), |p| p.item.text)
+	!(List.is_empty(pages))
+		and List.all(pages, |e| List.any(texts(e), |t| Str.starts_with(t, "fastest time over each distance")) and !(List.contains(texts(e), Career.one_month_text)))
+		and GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), pages) == []
+}

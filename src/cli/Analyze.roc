@@ -1483,8 +1483,10 @@ Analyze :: [].{
 		# stretch whose heart rate sat above the zone 3 ceiling
 		# (Thresholds.effort_seconds), NULL where heart rate covers less than
 		# half of it, which Thresholds.race_hard judges. `race_read` is 1 on a
-		# run analyze read for its race distances and NULL on every other row,
-		# so a run not yet read is told from one that covered none.
+		# run analyze read for its race distances from a distance stream, 0 on
+		# one it read with none (a manual entry, or a run whose stream has not
+		# arrived), and NULL on every other row, so a run not yet read and one
+		# without a stream are told from one that covered none.
 		is_run = Sports.canonical(row.sport) == Sports.canonical("Run")
 		race_rules = { bound: rec_bound, break_s: brk, still: Pace.pace_still(rec), gait: Pace.gait(rec) }
 		race_of = |metres|
@@ -1514,9 +1516,10 @@ Analyze :: [].{
 				}
 			[{ name: ":${d.column}", value: secs }, { name: ":${d.z4_column}", value: above }]
 		}
+		read_value = if (!is_run) Null else if (List.is_empty(pace_triple.time)) Integer(0) else Integer(1)
 		race_columns = Str.join_with(List.append(List.join(List.map(Races.distances, |d| [d.column, d.z4_column])), "race_read"), ", ")
 		race_params = Str.join_with(List.append(List.join(List.map(Races.distances, |d| [":${d.column}", ":${d.z4_column}"])), ":race_read"), ", ")
-		race_bindings = List.append(List.join(List.map(Races.distances, race_pair)), { name: ":race_read", value: if (is_run) Integer(1) else Null })
+		race_bindings = List.append(List.join(List.map(Races.distances, race_pair)), { name: ":race_read", value: read_value })
 		# durability (Durability.durability_kj / durability_moving_s): the best at
 		# each duration after the session's first 500/1000/2000 kJ of work, on
 		# the same 1 Hz watts the power bests read, and after its first 30/60/90

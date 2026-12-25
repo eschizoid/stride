@@ -386,7 +386,7 @@
     },
     "race_bests": {
       "type": "array",
-      "description": "For a running sport, one row per race distance (1k, mile, 5k, 10k, half, marathon, shortest first): the fewest seconds any run of the sport type and setting in the window took over it, read from the recorded distance and clock, not graded by hills, every second the clock ran counted, as a race's are: a stop, a pause or a lost fix whose ground standing or the pace around it explains is clock time in the best, and only a GPS jump ends the stretch a best may span. A best is the fastest stretch of the run it lies in, whatever the run's length, and `run_m` names that run's distance. Empty for a sport that is not running and when no sport is named. The screen shows the kilometre to a metric athlete and the mile to an imperial one.",
+      "description": "For a running sport, one row per race distance (1k, mile, 5k, 10k, half, marathon, shortest first): the fewest seconds any run of the sport type and setting in the window took over it, read from the recorded distance and clock, not graded by hills, every second the clock ran counted, as a race's are: a stop, a pause or a lost fix whose ground standing or the pace around it explains is clock time in the best, and only a GPS jump ends the stretch a best may span; a step of more than 180 s is explained by standing alone. A best is the fastest stretch of the run it lies in, whatever the run's length, and `run_m` names that run's distance. Empty for a sport that is not running and when no sport is named. The screen shows the kilometre to a metric athlete and the mile to an imperial one.",
       "items": {
         "type": "object",
         "additionalKeys": false,
@@ -439,25 +439,26 @@
           },
           "hard": {
             "type": "boolean",
-            "description": "Whether the best stood on a hard effort by the heart rate over its own seconds (a quarter of them above the zone 3 ceiling, ADR 0024 scaled to the best) or lies in a marked test."
+            "description": "Whether the best stood on a hard effort: a quarter of its own seconds with heart rate above the zone 3 ceiling (ADR 0024 scaled to the best), or a distance up to a marked run test's own (a 5k test covers 1k, the mile and 5k of its run, not its 10k)."
           },
           "status": {
             "type": "string",
             "enum": [
               "timed",
               "not_scored",
+              "no_stream",
               "not_timed",
               "short",
               "not_run"
             ],
-            "description": "timed: a run in the window holds a best over the distance. Otherwise, the first that holds: not_scored, a run long enough that analyze has not read for its race distances yet; not_timed, a run recorded the distance and no stretch of it is unbroken by a GPS jump; short, the longest run recorded 97% of the distance or more and less than all of it (say \"4.98 km recorded, just short\", never a time); not_run."
+            "description": "timed: a run in the window holds a best over the distance. Otherwise, the first that holds: not_scored, a run long enough that analyze has not read for its race distances yet; no_stream, a run read without a distance stream (a manual entry, or one whose stream has not arrived); not_timed, a run recorded the distance and no stretch of its recording covered it unbroken; short, the longest run recorded 97% of the distance or more and less than all of it (say \"4.98 km recorded, just short\", never a time); not_run."
           }
         }
       }
     },
     "race_predictions": {
       "type": "array",
-      "description": "For each race distance without a hard best of its own, a range Riegel relation (t2 = t1 x (d2/d1)^k, k from 1.05 to 1.08) gives from the fastest hard best at the nearest distance no more than 2.2 times longer or shorter; a distance with no such best, or one already run in a time inside or under its range, is not listed. Empty with race_reason_code saying why.",
+      "description": "For each race distance without a time of its own in the window, a range Riegel relation (t2 = t1 x (d2/d1)^k, k from 1.05 to 1.08) gives from the fastest hard best at the nearest distance no more than 2.2 times longer or shorter; a distance already run shows its time in race_bests instead, and one with no hard best in reach is not listed. Empty with race_reason_code saying why.",
       "items": {
         "type": "object",
         "additionalKeys": false,
@@ -530,7 +531,7 @@
         "already_run",
         "out_of_reach"
       ],
-      "description": "Why race_predictions is empty; empty beside any prediction. no_sport: no sport named. not_running: the sport is not running. no_best: no run in the window holds a timed best. not_scored: none does yet because analyze has not read the runs. unjudged: no heart rate judged and no test marks a best. no_hard_best: heart rate judged every best easy. all_measured: every distance has a hard best of its own. already_run: every distance a hard best reaches was already run in a time inside or under its range, which stands. out_of_reach: no distance without a hard best lies within 2.2 times the length of one with a hard best."
+      "description": "Why race_predictions is empty; empty beside any prediction. no_sport: no sport named. not_running: the sport is not running. no_best: no run in the window holds a timed best. not_scored: none does yet because analyze has not read the runs. unjudged: no heart rate judged and no test marks a best. no_hard_best: heart rate judged every best easy. all_measured: every distance has a hard best of its own. already_run: every distance a hard best reaches was already run, and its time stands. out_of_reach: no distance without a hard best lies within 2.2 times the length of one with a hard best."
     },
     "race_reason": {
       "type": "string",

@@ -302,7 +302,7 @@ E2eAnalyze :: [].{
 		# line; do not lower the number. A comment containing `dist_unit(` would also count
 		# toward `examined`. Both are loud false positives, which is the safe direction.
 		units_static = Str.trim(sh!("n=0; fmt=0; bad=0; for f in src/cli/*.roc; do while IFS= read -r l; do case \"$l\" in expect*) continue;; esac; case \"$l\" in *'dist_unit('*|*'pace_unit('*|*'seg_unit('*|*'elev_unit('*|*'split_rate_head('*) ;; *) continue;; esac; n=$((n+1)); case \"$l\" in *'fmt0('*|*'fmt1('*|*'fmt2('*|*'seg_value('*|*'signed('*|*'pace_per_dist('*|*'split_rate('*) fmt=$((fmt+1));; *) continue;; esac; case \"$l\" in *'dist_value(units'*|*'pace_per_dist(units'*|*'seg_value(units'*|*'elev_value(units'*|*'split_rate(units'*) ;; *) bad=$((bad+1));; esac; done < $f; done; echo \"examined=$n formatted=$fmt unconverted=$bad\""))
-		check!("...and every site that names a unit converts the number beside it, checked in source", units_static == "examined=15 formatted=11 unconverted=0")?
+		check!("...and every site that names a unit converts the number beside it, checked in source", units_static == "examined=18 formatted=12 unconverted=0")?
 		# The window's own half of the same rule. `src/cli/*.roc` above is non-recursive
 		# on purpose, so src/viz never enters that sweep; since the window converts
 		# (career card, pace spine, day-detail line, the map's route card) it needs

@@ -1024,11 +1024,6 @@ Thresholds :: [].{
 	race_hard : U64, F64 -> Bool
 	race_hard = |above_s, secs| secs > 0.0 and 4.0 * U64.to_f64(above_s) >= secs
 
-	# race_hard's SQL twin, over the stored seconds above the ceiling `z4`
-	# and the best's seconds `secs`
-	race_hard_sql : Str, Str -> Str
-	race_hard_sql = |z4, secs| "(${z4} IS NOT NULL AND 4 * ${z4} >= ${secs})"
-
 	# The threshold speed a told run gives: TooLong past the half marathon,
 	# TooShort under 1,500 m, PastRecord faster than the world record allows,
 	# TooShort again under 3.5 minutes.
@@ -1141,6 +1136,13 @@ Thresholds :: [].{
 	test_distance_m : Str -> F64
 	test_distance_m = |kind|
 		if (kind == "3k") 3000.0 else if (kind == "5k") 5000.0 else 0.0
+
+	# test_distance_m's SQL twin over a column holding a test kind
+	test_distance_sql : Str -> Str
+	test_distance_sql = |kind| {
+		arms = List.map(List.keep_if(test_kinds, |k| test_distance_m(k) > 0.0), |k| "WHEN '${k}' THEN ${test_distance_m(k).to_str()}")
+		"(CASE ${kind} ${Str.join_with(arms, " ")} ELSE 0 END)"
+	}
 
 	# Fastest time (s) to cover `d` metres anywhere in a session, from aligned
 	# cumulative time and distance samples. A window between two samples rarely
@@ -1993,4 +1995,6 @@ expect Thresholds.race_time_holds(42195.0, 42195.0 * 3411.0 / 21097.5) and !(Thr
 # hard, by its own 1170 s; an easy 30 km whose half marathon held heart
 # rate above zone 3 for its last ten minutes is not
 expect Thresholds.race_hard(900, 1170.0) and !(Thresholds.race_hard(600, 6000.0)) and Thresholds.race_hard(293, 1170.0) and !(Thresholds.race_hard(292, 1170.0))
-expect Thresholds.race_hard_sql("z", "s") == "(z IS NOT NULL AND 4 * z >= s)"
+
+# a run test's distance in SQL, every other kind 0
+expect Thresholds.test_distance_sql("t.kind") == "(CASE t.kind WHEN '5k' THEN 5000 WHEN '3k' THEN 3000 ELSE 0 END)"

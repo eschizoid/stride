@@ -198,13 +198,14 @@ For a run, `race_bests` holds the fastest time over each race distance in the wi
 run named by `activity_id` and `run_m`, whatever its length. Read `status` before saying anything about a distance
 without a time: `not_run` means no run in the window came near it; `short` means the longest run recorded a little less
 (say "4.98 km recorded, just short", never a time over the distance); `not_timed` means a run recorded the distance but
-a GPS jump broke every stretch of it; `not_scored` means analyze has not read the run yet. `hard` says the best stood on
-a hard effort by its own heart rate (a quarter of its time above zone 3) or lies in a marked test. `race_predictions`
-gives Riegel ranges for the distances without a hard best of their own, from the nearest hard one no more than 2.2 times
-longer or shorter, and leaves out a distance already run in a time inside or under its range; quote the range, never one
-time, and for the marathon (`reads_fast`) say that Riegel reads it fast: half of recreational runners ran it 10 minutes
-or more slower. With none, `race_reason_code` and `race_reason` say why (an easy run predicts no race), and what would
-set one.
+no stretch of its recording covered it unbroken; `no_stream` means the run has no distance stream (a manual entry, or a
+stream not synced yet); `not_scored` means analyze has not read the run yet. `hard` says the best stood on a hard effort
+by its own heart rate (a quarter of its time above zone 3) or lies within a marked test's own distance.
+`race_predictions` gives Riegel ranges only for distances the athlete has not run in the window, from the nearest hard
+best no more than 2.2 times longer or shorter: a distance already run shows its time and no range. Quote the range,
+never one time, and for the marathon (`reads_fast`) say that Riegel reads it fast: half of recreational runners ran it
+10 minutes or more slower. With none, `race_reason_code` and `race_reason` say why (an easy run predicts no race), and
+what would set one.
 
 ### `stride tte <watts> [sport]`
 

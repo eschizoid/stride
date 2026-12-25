@@ -66,14 +66,17 @@ Races :: [].{
 
 	# What a distance without a time reads, by its status (the
 	# activity_race_bests view's): a run analyze has not read for its race
-	# distances yet, a run that recorded the distance and holds no stretch
-	# of it unbroken by a GPS jump, a run a little short of it with the
+	# distances yet, a run read without a distance stream, a run that
+	# recorded the distance and holds no stretch of its recording covering
+	# it unbroken, a run a little short of it with the
 	# distance it recorded (`recorded`, in the athlete's unit to the
 	# hundredth), and none.
 	untimed_words : Str, Str -> Str
 	untimed_words = |status, recorded|
 		if status == "not_scored" {
 			"not scored yet"
+		} else if status == "no_stream" {
+			"no distance stream"
 		} else if status == "not_timed" {
 			"run, not timed"
 		} else if status == "short" {
@@ -204,4 +207,4 @@ expect {
 expect Races.reads_fast("marathon") and !(Races.reads_fast("half"))
 
 # every distance without a time says why in words
-expect Races.untimed_words("short", "4.98 km") == "4.98 km recorded, just short" and Races.untimed_words("not_scored", "") == "not scored yet" and Races.untimed_words("not_timed", "") == "run, not timed" and Races.untimed_words("not_run", "") == "not run yet"
+expect Races.untimed_words("short", "4.98 km") == "4.98 km recorded, just short" and Races.untimed_words("not_scored", "") == "not scored yet" and Races.untimed_words("not_timed", "") == "run, not timed" and Races.untimed_words("no_stream", "") == "no distance stream" and Races.untimed_words("not_run", "") == "not run yet"

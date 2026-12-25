@@ -729,7 +729,9 @@ Schema :: [].{
 	# is: `timed`, a best of `secs` (Curves.race_best) with `z4_s`, its
 	# seconds of heart rate above the zone 3 ceiling, NULL unjudged;
 	# `not_scored`, a run analyze has not read for its race distances yet
-	# (race_read NULL); `not_timed`, a run that recorded the distance and
+	# (race_read NULL); `no_stream`, a run read without a distance stream
+	# (race_read 0), a manual entry or one whose stream has not arrived;
+	# `not_timed`, a run that recorded the distance and
 	# holds no stretch of it unbroken by a jump; `short`, a run that recorded
 	# a little less than the distance.
 	activity_race_bests_drop =
@@ -738,7 +740,7 @@ Schema :: [].{
 		arm = |d| {
 			m = d.metres.to_str()
 			short = (d.metres * Races.short_share).to_str()
-			status = "CASE WHEN COALESCE(m.${d.column}, 0) > 0 THEN 'timed' WHEN m.race_read IS NULL THEN 'not_scored' WHEN COALESCE(a.distance, 0) >= ${m} THEN 'not_timed' ELSE 'short' END"
+			status = "CASE WHEN COALESCE(m.${d.column}, 0) > 0 THEN 'timed' WHEN m.race_read IS NULL THEN 'not_scored' WHEN m.race_read = 0 THEN 'no_stream' WHEN COALESCE(a.distance, 0) >= ${m} THEN 'not_timed' ELSE 'short' END"
 			"SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '${d.key}' AS distance, ${m} AS metres, m.${d.column} AS secs, m.${d.z4_column} AS z4_s, COALESCE(a.distance, 0) AS run_m, ${status} AS status FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_family = '${Sports.canonical("Run")}' AND (COALESCE(m.${d.column}, 0) > 0 OR COALESCE(a.distance, 0) >= ${short})"
 		}
 		"CREATE VIEW activity_race_bests AS\n${Str.join_with(List.map(Races.distances, arm), "\nUNION ALL\n")}"
