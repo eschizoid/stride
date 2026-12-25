@@ -224,10 +224,10 @@ expect {
 	bs = [best_at("1k", 372.0, "2026-05-03", 5210.0), best_at("mile", 612.0, "2026-05-03", 5210.0), best_at("5k", 2040.0, "2026-06-14", 5400.0)]
 	metric = CareerRaces.rows(Metric, bs)
 	imperial = CareerRaces.rows(Imperial, bs)
-	List.map(metric, |r| r.name) == ["1 km", "5K", "10K", "half marathon", "marathon"]
+	List.map(metric, |r| r.name) == [Races.name("1k"), "5K", "10K", "half marathon", "marathon"]
 		and List.map(metric, |r| r.known) == [Bool.True, Bool.True, Bool.False, Bool.False, Bool.False]
 		and List.map(imperial, |r| r.name) == ["1 mile", "5K", "10K", "half marathon", "marathon"]
-		and List.first(metric) == Ok({ name: "1 km", time: "6:12", pace: "6:12 /km", date: "3 May 2026", run: "5.2 km", known: Bool.True, word: "" })
+		and List.first(metric) == Ok({ name: Races.name("1k"), time: "6:12", pace: "6:12 ${per_km}", date: "3 May 2026", run: "5.2 ${km}", known: Bool.True, word: "" })
 		and List.first(imperial) == Ok({ name: "1 mile", time: "10:12", pace: "10:12 /mi", date: "3 May 2026", run: "3.2 mi", known: Bool.True, word: "" })
 		and List.all(List.drop_first(metric, 2), |r| r.time == "" and r.pace == "" and r.date == "" and r.run == "")
 }
@@ -235,7 +235,7 @@ expect {
 # A marathon reads its hours, and its pace per kilometre
 expect {
 	rs = CareerRaces.rows(Metric, [best_at("marathon", 12660.0, "2025-10-12", 42400.0)])
-	List.last(rs) == Ok({ name: "marathon", time: "3:31:00", pace: "5:00 /km", date: "12 Oct 2025", run: "42.4 km", known: Bool.True, word: "" })
+	List.last(rs) == Ok({ name: "marathon", time: "3:31:00", pace: "5:00 ${per_km}", date: "12 Oct 2025", run: "42.4 ${km}", known: Bool.True, word: "" })
 }
 
 # The page exists for the running family when any distance holds a best,
@@ -265,7 +265,7 @@ expect {
 	words = List.map(ls, |l| l.item.text)
 	spots = List.join(List.map(ls, |l| List.map(l.spots, |s| { x: s.x, y: s.y, w: l.w })))
 	List.contains(words, "fastest time over each distance - running")
-		and List.all(["1 km", "5K", "10K", "half marathon", "marathon", "6:12", "6:12 /km", "3 May 2026", "5.2 km"], |w| List.contains(words, w))
+		and List.all([Races.name("1k"), "5K", "10K", "half marathon", "marathon", "6:12", "6:12 ${per_km}", "3 May 2026", "5.2 ${km}"], |w| List.contains(words, w))
 		and List.count_if(words, |w| w == CareerRaces.not_run) == 4
 		and List.all(spots, |s| s.x >= 80.0 and s.x + s.w <= 880.01 and s.y >= 196.0 and s.y + 13.0 <= 464.0)
 		and List.any(words, |w| Str.starts_with(w, "each time is the fastest stretch"))
@@ -278,7 +278,14 @@ expect {
 expect {
 	untimed = |distance, status, run_m| { distance, status, secs: 0.0, day: "2026-05-03", run_m }
 	rs = CareerRaces.rows(Metric, [untimed("5k", "short", 4880.0), untimed("half", "not_scored", 21500.0), untimed("marathon", "not_timed", 42400.0)])
-	List.map(rs, |r| r.word) == ["not run yet", "4.88 km recorded, just short", "not run yet", "not scored yet", "run, not timed"]
+	List.map(rs, |r| r.word) == ["not run yet", "4.88 ${km} recorded, just short", "not run yet", "not scored yet", "run, not timed"]
 		and List.all(rs, |r| !(r.known))
-		and (List.get(CareerRaces.cols_of(rs), 1)).map_ok(|c| List.get(c.cells, 1) ?? "") == Ok("4.88 km recorded, just short")
+		and (List.get(CareerRaces.cols_of(rs), 1)).map_ok(|c| List.get(c.cells, 1) ?? "") == Ok("4.88 ${km} recorded, just short")
 }
+
+# a metric athlete's distance and running pace units, as the page names them
+km : Str
+km = Units.dist_unit(Metric)
+
+per_km : Str
+per_km = Sports.pace_label_for(Metric, "Run")

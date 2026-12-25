@@ -1,4 +1,6 @@
+import core.Races
 import core.Sports
+import core.Units
 import Career
 import CareerRaces
 import CareerWork
@@ -951,9 +953,9 @@ expect {
 	List.len(beginner) == sizes and List.len(trained) == sizes and List.len(imperial) == sizes
 		and List.all(races, |e| (cur(e)).fam == "Run")
 		and List.is_empty(GateCareer.race_pages(GateCareer.career_models)) and List.is_empty(GateCareer.race_pages(GateCareer.work_models))
-		and List.all(beginner, |e| says_all(e, ["1 km", "5K", "10K", "half marathon", "marathon", "6:31", "36:35"]) and words(e) == 3 and !(List.contains(texts(e), "1 mile")) and chips(e) == ["work share", "races", "fitness"] and full(e) and (!(Theme.full(e.model.win.w)) or says_all(e, ["7:19 /km", "3 Dec 2025", "5.6 km"])))
-		and List.all(trained, |e| says_all(e, ["1 km", "3:34", "19:32", "40:31", "1:29:49", "3:09:02"]) and words(e) == 0 and !(List.contains(texts(e), "1 mile")) and List.contains(chips(e), "races") and full(e))
-		and List.all(imperial, |e| says_all(e, ["1 mile", "5:51", "3:09:02"]) and words(e) == 0 and !(List.contains(texts(e), "1 km")) and full(e) and (!(Theme.full(e.model.win.w)) or says_all(e, ["5:51 /mi", "7.5 mi"])))
+		and List.all(beginner, |e| says_all(e, [Races.name("1k"), "5K", "10K", "half marathon", "marathon", "6:31", "36:35"]) and words(e) == 3 and !(List.contains(texts(e), "1 mile")) and chips(e) == ["work share", "races", "fitness"] and full(e) and (!(Theme.full(e.model.win.w)) or says_all(e, ["7:19 ${race_per_km}", "3 Dec 2025", "5.6 ${race_km}"])))
+		and List.all(trained, |e| says_all(e, [Races.name("1k"), "3:34", "19:32", "40:31", "1:29:49", "3:09:02"]) and words(e) == 0 and !(List.contains(texts(e), "1 mile")) and List.contains(chips(e), "races") and full(e))
+		and List.all(imperial, |e| says_all(e, ["1 mile", "5:51", "3:09:02"]) and words(e) == 0 and !(List.contains(texts(e), Races.name("1k"))) and full(e) and (!(Theme.full(e.model.win.w)) or says_all(e, ["5:51 /mi", "7.5 mi"])))
 }
 
 # The race times page draws no panel: no fitness, threshold or hours text
@@ -988,3 +990,10 @@ expect {
 		and List.all(pages, |e| List.any(texts(e), |t| Str.starts_with(t, "fastest time over each distance")) and !(List.contains(texts(e), Career.one_month_text)))
 		and GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), pages) == []
 }
+
+# a metric athlete's distance and running pace units, as the race page names them
+race_km : Str
+race_km = Units.dist_unit(Metric)
+
+race_per_km : Str
+race_per_km = Sports.pace_label_for(Metric, "Run")
