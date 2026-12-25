@@ -56,12 +56,8 @@ jobs:
       - name: Four hundred runs of each heavy command answer alike
         run: |
           set -euo pipefail
-          # the newest sqlite3, which macOS takes from Homebrew, drops the
-          # distance of some of rich's rides (#1202), so the Macs run the
-          # beginner
-          who=rich; [ "$RUNNER_OS" != macOS ] || who=beginner
-          sh tools/fake-athletes.sh ./stride ./e2e homes "$who" > /dev/null
-          export HOME="$PWD/homes/$who"
+          sh tools/fake-athletes.sh ./stride ./e2e homes rich > /dev/null
+          export HOME="$PWD/homes/rich"
           ride=$(sqlite3 "$HOME/.stride/db.sqlite" "SELECT MAX(id) FROM activities WHERE sport_type = 'Ride'")
           bad=0
           for c in "season" "power-curve 90" "activity $ride" "summary"; do

@@ -97,7 +97,7 @@ E2eAthleteRecordings :: [].{
 		\\                                 'moving', json_object('data', json_group_array(json('true'))))
 		\\              FROM (SELECT t, hr FROM odd_hr o WHERE o.id = x.id ORDER BY t))
 		\\FROM sess x WHERE x.sport IN ('AlpineSki', 'Soccer', 'Yoga');
-		\\UPDATE streams_fx SET body = json_set(body, '$.distance', json_object('data', (SELECT json_group_array(ROUND(d, 1)) FROM (SELECT d FROM odd_hr o WHERE o.id = streams_fx.id ORDER BY t))))
+		\\UPDATE streams_fx SET body = json_set(body, '$.distance', json_object('data', json((SELECT json_group_array(ROUND(d, 1)) FROM (SELECT d FROM odd_hr o WHERE o.id = streams_fx.id ORDER BY t)))))
 		\\WHERE id IN (SELECT id FROM sess WHERE sport = 'AlpineSki');
 		\\INSERT INTO list_patch_fx (id, patch)
 		\\SELECT id, json_object('average_heartrate', ROUND(AVG(hr), 1), 'max_heartrate', MAX(hr) + 0.0) FROM odd_hr GROUP BY id;
@@ -167,7 +167,7 @@ E2eAthleteRecordings :: [].{
 		\\SELECT id, json_object('time', json_object('data', json_group_array(t)), 'distance', json_object('data', json_group_array(ROUND(d, 1))),
 		\\                       'moving', json_object('data', json_group_array(json('true'))))
 		\\FROM (SELECT id, t, d FROM rich_swim ORDER BY id, t) GROUP BY id;
-		\\UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM rich_swim r WHERE r.id = streams_fx.id ORDER BY t))))
+		\\UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', json((SELECT json_group_array(hr) FROM (SELECT hr FROM rich_swim r WHERE r.id = streams_fx.id ORDER BY t)))))
 		\\WHERE id IN (SELECT id FROM sess WHERE sport = 'Swim' AND id % 2 = 0);
 		\\INSERT OR REPLACE INTO list_patch_fx (id, patch) SELECT id, json_object('distance', ROUND(MAX(d), 1)) FROM rich_swim GROUP BY id;
 		\\UPDATE list_patch_fx SET patch = json_set(patch, '$.average_heartrate', (SELECT ROUND(AVG(hr), 1) FROM rich_swim r WHERE r.id = list_patch_fx.id), '$.max_heartrate', (SELECT MAX(hr) + 0.0 FROM rich_swim r WHERE r.id = list_patch_fx.id))
@@ -580,7 +580,7 @@ E2eAthleteRecordings :: [].{
 		\\                                    ROUND(-87.59 + (CASE WHEN CAST(swum / 500 AS INTEGER) % 2 = 0 THEN swum - 500 * CAST(swum / 500 AS INTEGER) ELSE 500 - (swum - 500 * CAST(swum / 500 AS INTEGER)) END + jx) / 82920.0, 6)))))
 		\\              FROM (SELECT e, d, swum, jx, jy FROM ow_smp s WHERE s.id = o.id ORDER BY i))
 		\\FROM ow_fx o;
-		\\UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM ow_smp s WHERE s.id = streams_fx.id ORDER BY i))))
+		\\UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', json((SELECT json_group_array(hr) FROM (SELECT hr FROM ow_smp s WHERE s.id = streams_fx.id ORDER BY i)))))
 		\\WHERE id IN (SELECT id FROM ow_fx WHERE hr = 1);
 		\\
 		\\-- the open-water laps, as the reference's Lap model, and the listing's
@@ -646,7 +646,7 @@ E2eAthleteRecordings :: [].{
 		\\                                 'moving', json_object('data', json_group_array(json(CASE WHEN what = 'end' THEN 'false' ELSE 'true' END))))
 		\\              FROM (SELECT t, d, what FROM pool_smp s WHERE s.id = p.id ORDER BY i))
 		\\FROM pool_fx p;
-		\\UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM pool_smp s WHERE s.id = streams_fx.id ORDER BY i))))
+		\\UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', json((SELECT json_group_array(hr) FROM (SELECT hr FROM pool_smp s WHERE s.id = streams_fx.id ORDER BY i)))))
 		\\WHERE id IN (SELECT id FROM pool_fx WHERE hr = 1);
 		\\INSERT INTO laps_fx (id, body)
 		\\SELECT p.id, (SELECT json_group_array(json(lap)) FROM (
@@ -845,9 +845,9 @@ E2eAthleteRecordings :: [].{
 		\\         + ((h >> 8) % 11) - 5 AS y
 		\\FROM p;
 		\\CREATE INDEX walk_smp_by_id ON walk_smp (id, i);
-		\\UPDATE streams_fx SET body = json_set(body, '$.latlng', json_object('data', (SELECT json_group_array(json_array(ROUND(45.52 + y / 111320.0, 6), ROUND(-122.68 + x / 78050.0, 6))) FROM (SELECT x, y FROM walk_smp w WHERE w.id = streams_fx.id ORDER BY i))))
+		\\UPDATE streams_fx SET body = json_set(body, '$.latlng', json_object('data', json((SELECT json_group_array(json_array(ROUND(45.52 + y / 111320.0, 6), ROUND(-122.68 + x / 78050.0, 6))) FROM (SELECT x, y FROM walk_smp w WHERE w.id = streams_fx.id ORDER BY i)))))
 		\\WHERE id IN (SELECT id FROM walk_smp);
-		\\UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', (SELECT json_group_array(hr) FROM (SELECT hr FROM walk_smp w WHERE w.id = streams_fx.id ORDER BY i))))
+		\\UPDATE streams_fx SET body = json_set(body, '$.heartrate', json_object('data', json((SELECT json_group_array(hr) FROM (SELECT hr FROM walk_smp w WHERE w.id = streams_fx.id ORDER BY i)))))
 		\\WHERE id IN (SELECT id FROM sess WHERE hr = 1);
 		\\-- the listing's distance is the stream's last, its heart rate over time
 		\\-- (each sample holding until the next), and its name Strava's default
