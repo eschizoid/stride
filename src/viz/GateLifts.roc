@@ -397,9 +397,8 @@ expect {
 
 # A lift row's second line is never cut where the list is a column of its
 # own: the longest each kind of it can be (a falling line in pounds from a
-# 500 lb start with an estimate from 12 reps in it, a stale lift's date, an
-# unclear line, a sparse half, too few days or weeks, and the longest reason
-# for no e1RM) fits between the weights' left and the scrollbar, in both
+# 500 lb start with an estimate from 12 reps in it, an unclear line, a
+# 1000 lb approximate e1RM, and the longest reasons for no e1RM) fits between the weights' left and the scrollbar, in both
 # faces, at every size wider than Narrow, whose list spans the view and
 # cuts its lines where they reach the scrollbar
 expect {
@@ -407,10 +406,7 @@ expect {
 	texts = [
 		StrengthTrend.line_text(Imperial, worst),
 		StrengthTrend.line_text(Metric, { ..worst, direction: Unclear }),
-		StrengthTrend.short_text(Stale({ last: "2026-12-31" })),
-		StrengthTrend.short_text(Uneven({ days: 12, span_days: 83 })),
-		StrengthTrend.short_text(TooFewDays({ days: 3, span_days: 83 })),
-		StrengthTrend.short_text(TooShort({ days: 12, span_days: 55 })),
+		Strength.e1rm_text(Imperial, Est({ kg: 453.59237, reps: 12, approx: Bool.True })),
 		Strength.e1rm_text(Imperial, OverCeiling),
 		Strength.e1rm_text(Imperial, Unread),
 	]

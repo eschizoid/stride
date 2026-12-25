@@ -334,6 +334,19 @@ Shapes :: [].{
 		{ exercise, points, e1rm, trend }
 	}
 
+	# A history of classes that rotate their lifts: 69 lifts over a few
+	# months, each done once to six times a week or so apart, so none but one
+	# has eight weeks of days; that one, a squat done every Monday, has a
+	# trend. The shape of a real two-source history with 22 logged sessions.
+	rotating_lifts : List(Db.Lift)
+	rotating_lifts = List.prepend(
+		List.map_with_index(
+			List.repeat(0, 68),
+			|_, i| lift("Class Lift ${U64.to_str(i + 1)}", List.map(GateKit.seq(U64.to_i64_wrap((i % 6) + 1)), |d| { day: "2026-10-${GateKit.two(d * 4)}", kg: 8.0 + I64.to_f64(d) }), est(8.0 + I64.to_f64(U64.to_i64_wrap((i % 6) + 1)), 10)),
+		),
+		lift("Goblet Squat", List.map_with_index(mondays, |d, i| { day: d, kg: 16.0 + U64.to_f64(i) }), est(24.0, 10)),
+	)
+
 	# nine Mondays a week apart, eight weeks from first to last
 	mondays : List(Str)
 	mondays = ["2026-08-31", "2026-09-07", "2026-09-14", "2026-09-21", "2026-09-28", "2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26"]
@@ -345,7 +358,7 @@ Shapes :: [].{
 
 	# lifts each logged on one day, lifts never progressed, a first session,
 	# lifts that progress, lifts whose every set runs past the rep ceiling,
-	# and no lifting at all
+	# classes that rotate many lifts, and no lifting at all
 	lifts_shapes : List({ name : Str, strength : Db.StrengthView, empty : Str })
 	lifts_shapes = {
 		sv = GateLifts.strength_of(Metric)
@@ -356,6 +369,7 @@ Shapes :: [].{
 			{ name: "new", strength: { ..sv, lifts: [lift("Back Squat", [{ day: "2026-11-10", kg: 60.0 }], est(60.0, 5)), lift("Bench Press", [{ day: "2026-11-10", kg: 40.0 }], est(40.0, 8))], unlogged: [], weeks: List.map_with_index(zero_weeks, |w, i| if (i == 11) { ..w, total: 1, with_sets: 1 } else w), tonnage: [{ month: "2026-11", kg: 2700.0, covered: 1, total: 1, partial: Bool.True }] }, empty: "" },
 			{ name: "strength only", strength: sv, empty: "" },
 			{ name: "high reps", strength: { ..sv, lifts: List.map(["Kettlebell Swing", "Goblet Squat", "Farmer Hold"], |e| lift(e, List.map(GateKit.seq(4), |d| { day: "2026-10-${GateKit.two(d * 6)}", kg: 16.0 }), if (e == "Farmer Hold") HoldsOnly else OverCeiling)) }, empty: "" },
+			{ name: "rotating classes", strength: { ..sv, lifts: rotating_lifts }, empty: "" },
 			{ name: "walker", strength: { ..Db.empty_strength_view, weeks: zero_weeks }, empty: Strength.no_lifts_text },
 		]
 	}
@@ -1200,6 +1214,27 @@ expect {
 			|f| {
 				s = Curve.story(f.model, GateKit.measure)
 				!(s.stacked) and List.any(s.note, |n| List.any(n.row.dots, |d| d.r > 2.0))
+			},
+		)
+}
+
+# classes that rotate many lifts, only one of them with a trend, read as
+# lifts, not as absences: every shown lift logged on two days or more writes
+# its first and latest weights (a Narrow view may cut the line short of the
+# scrollbar, never its start), the one with a trend writes where its line
+# starts and ends, and no line anywhere says a lift has no trend
+expect {
+	fs = List.keep_if(Shapes.lifts_fixtures, |f| Str.starts_with(f.name, "rotating classes lifts"))
+	!(List.is_empty(fs))
+		and List.all(
+			fs,
+			|f| {
+				texts = List.map(Strength.scene(f.model, GateKit.measure), |p| p.item.text)
+				rows = (Strength.shown_lifts(f.model, GateKit.measure)).rows
+				whole = |t| List.contains(texts, t) or (Theme.narrow(f.model.win.w) and List.any(texts, |x| Str.starts_with(t, x) and Str.count_utf8_bytes(x) >= 4))
+				List.all(List.keep_if(rows, |r| List.len(r.l.points) >= 2), |r| whole(Strength.lift_values(f.model.lifts.strength.mass, r.l.points)))
+					and (List.any(texts, |t| Str.starts_with(t, "21 to 32 kg in 8 wks, rising")) or Theme.narrow(f.model.win.w))
+					and !(List.any(texts, |t| Str.contains(t, "no trend") or Str.starts_with(t, "stale")))
 			},
 		)
 }
