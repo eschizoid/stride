@@ -19,14 +19,16 @@ import Wrap
 Strength :: [].{
 	# The strength view. Its headline is per lift, the heaviest weight each
 	# exercise moved on each day it was trained, because that is where getting
-	# stronger shows, and beside it the lift's latest estimated one-rep max,
-	# which joins weight and reps, with the trend of its daily estimates over
-	# twelve weeks (core.StrengthTrend), or why it has either missing. The
-	# direction mark is that trend's. Tonnage counts volume, and it rises and
-	# falls with how many sessions had their sets logged, so it is a small
-	# secondary chart that always shows its coverage. Beside the lifts: the
-	# latest session's sets and twelve weeks of strength sessions split by
-	# whether their sets were logged.
+	# stronger shows, with the first and latest of those weights. Under them,
+	# where the lift has one, the trend of its daily estimated one-rep max
+	# over the twelve weeks to today (core.StrengthTrend), else its latest
+	# estimate, which joins weight and reps, or why it has none. The direction
+	# mark is the trend's where there is one, else the weights', first against
+	# latest. Tonnage counts volume, and it rises and falls with how many
+	# sessions had their sets logged, so it is a small secondary chart that
+	# always shows its coverage. Beside the lifts: the latest session's sets
+	# and twelve weeks of strength sessions split by whether their sets were
+	# logged.
 
 	Dir : [Up, Flat, Down]
 
@@ -148,14 +150,14 @@ Strength :: [].{
 		}
 
 	# A lift row's second line, under its first and latest weights: where its
-	# trend's line starts and ends over its weeks and how it reads
-	# (StrengthTrend.line_text) when it has a trend, else its latest e1RM or
+	# e1RM trend's line starts and ends and how it reads
+	# (StrengthTrend.row_text) when it has a trend, else its latest e1RM or
 	# why it has none. A lift without a trend says nothing of why: that is
 	# the coach's, in `stride strength --json`.
 	trend_note : [Metric, Imperial], Db.Lift -> Str
 	trend_note = |units, l|
 		match l.trend {
-			Fit(s) => StrengthTrend.line_text(units, s)
+			Fit(s) => StrengthTrend.row_text(units, s)
 			_ => e1rm_text(units, l.e1rm)
 		}
 
@@ -364,7 +366,7 @@ Strength :: [].{
 		).runs
 
 	title_text : Str
-	title_text = "lifts - heaviest weight a day, newest on the right; latest e1RM, Epley (~ from 11 or 12 reps)"
+	title_text = "lifts - heaviest weight a day; latest e1RM or its 12-week trend, Epley (~ from 11 or 12 reps)"
 
 	hint_text : Str
 	hint_text = "wheel or up/down scroll   TAB career   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
@@ -1667,8 +1669,8 @@ expect {
 	short = lift(est, TooFewDays({ days: 3, span_days: 20 }))
 	stale = lift(est, Stale({ last: "2026-08-02" }))
 	none = lift(OverCeiling, NoEstimate)
-	Strength.trend_note(Metric, fit) == "100 to 106 kg in 11 wks, rising"
-		and Strength.trend_note(Metric, unclear) == "no clear change in 11 wks"
+	Strength.trend_note(Metric, fit) == "e1RM 100 to 106 kg, rising"
+		and Strength.trend_note(Metric, unclear) == "e1RM no clear change"
 		and Strength.trend_note(Metric, short) == "e1RM 80 kg"
 		and Strength.trend_note(Metric, stale) == "e1RM 80 kg"
 		and Strength.trend_note(Metric, none) == "no e1RM - every set over 12 reps"

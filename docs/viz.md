@@ -321,8 +321,9 @@ athlete's units, the ones `stride strength` prints with), and an up, flat or dow
 line and no direction yet: its row is its one weight, a dot where the other lifts' newest points sit, and `first day`
 after the weight. Under the weights, in a smaller faint line, a lift with a trend (the line through its daily estimated
 one-rep max over the twelve weeks to today, the rule `stride strength` reads, core.StrengthTrend) says where that line
-starts and ends and how it reads, `100 to 106 kg in 11 wks, rising` (or `flat`, `falling`, with a `~` when an estimate
-from 11 or 12 reps is in it), or `no clear change in 11 wks`, with no figure, when its days scatter too much to tell.
+starts and ends and how it reads, `e1RM 100 to 106 kg, rising` (or `flat`, `falling`, with a `~` before the figures when
+an estimate from 11 or 12 reps is in it, and the ends to a tenth when whole units would read the same), or
+`e1RM no clear change`, with no figure, when its days scatter too much to tell; the title names the twelve weeks once.
 Every other lift keeps its latest estimated one-rep max there (`e1RM 75 lb`): the estimate of the newest day that gives
 one, by Epley on one side's reps for a set done per side, with a `~` before one made from 11 or 12 reps (ADR 0018);
 nothing on the row says why it has no trend, which the coach reads from `stride strength --json`. A lift without an

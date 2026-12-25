@@ -1233,7 +1233,7 @@ expect {
 				rows = (Strength.shown_lifts(f.model, GateKit.measure)).rows
 				whole = |t| List.contains(texts, t) or (Theme.narrow(f.model.win.w) and List.any(texts, |x| Str.starts_with(t, x) and Str.count_utf8_bytes(x) >= 4))
 				List.all(List.keep_if(rows, |r| List.len(r.l.points) >= 2), |r| whole(Strength.lift_values(f.model.lifts.strength.mass, r.l.points)))
-					and (List.any(texts, |t| Str.starts_with(t, "21 to 32 kg in 8 wks, rising")) or Theme.narrow(f.model.win.w))
+					and (List.any(texts, |t| Str.starts_with(t, "e1RM 21 to 32 kg, rising")) or Theme.narrow(f.model.win.w))
 					and !(List.any(texts, |t| Str.contains(t, "no trend") or Str.starts_with(t, "stale")))
 			},
 		)
