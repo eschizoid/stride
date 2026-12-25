@@ -1856,6 +1856,9 @@ Career :: [].{
 		body =
 			if g.n == 0 {
 				said(empty_text)
+			} else if g.n < 2 and CareerRaces.is_races(g.cur.kind) {
+				# the race times need no month axis, so one month shows its table
+				CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone)
 			} else if g.n < 2 {
 				said(one_month_text)
 			} else {
@@ -2329,7 +2332,7 @@ expect {
 	]
 	Career.cycle_fams([], sports, [], []) == [{ fam: "WeightTraining", kind: Career.no_trend, months: 0 }, { fam: "Run", kind: Career.no_trend, months: 0 }]
 		and Career.cycle_fams([], [], [], []) == []
-		and Career.cycle_fams([], sports, [], [{ distance: "1k", secs: 390.0, day: "2026-03-02", run_m: 5000.0 }]) == [{ fam: "Run", kind: CareerRaces.kind, months: 0 }, { fam: "WeightTraining", kind: Career.no_trend, months: 0 }, { fam: "Run", kind: Career.no_trend, months: 0 }]
+		and Career.cycle_fams([], sports, [], [{ distance: "1k", status: "timed", secs: 390.0, day: "2026-03-02", run_m: 5000.0 }]) == [{ fam: "Run", kind: CareerRaces.kind, months: 0 }, { fam: "WeightTraining", kind: Career.no_trend, months: 0 }, { fam: "Run", kind: Career.no_trend, months: 0 }]
 }
 
 # a card's caption names the sport when both fit the card and the quantity

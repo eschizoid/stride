@@ -43,24 +43,25 @@ CareerRaces :: [].{
 	# ── the rows ─────────────────────────────────────────────────────────
 	# One row per distance shown, shortest first: its name, and with a best
 	# its time, its pace with the unit after it, the day and the run's
-	# distance; without one, `known` false and the cells after the name
-	# empty.
-	Row : { name : Str, time : Str, pace : Str, date : Str, run : Str, known : Bool }
+	# distance; without one, `known` false, the cells after the name empty,
+	# and `word` why it has no time (core Races.untimed_words).
+	Row : { name : Str, time : Str, pace : Str, date : Str, run : Str, known : Bool, word : Str }
 
 	rows : [Metric, Imperial], List(Db.RaceBest) -> List(Row)
 	rows = |units, bests|
 		List.map(
 			Races.shown(units),
 			|d|
-				match List.find_first(bests, |b| b.distance == d.key and b.secs > 0.0) {
-					Ok(b) => { name: Races.name(d.key), time: Races.time_str(b.secs), pace: pace_words(units, d.metres, b.secs), date: day_words(b.day), run: dist_words(units, b.run_m), known: Bool.True }
-					Err(_) => { name: Races.name(d.key), time: "", pace: "", date: "", run: "", known: Bool.False }
+				match List.find_first(bests, |b| b.distance == d.key) {
+					Ok(b) if b.status == "timed" and b.secs > 0.0 => { name: Races.name(d.key), time: Races.time_str(b.secs), pace: pace_words(units, d.metres, b.secs), date: day_words(b.day), run: dist_words(units, b.run_m), known: Bool.True, word: "" }
+					Ok(b) => { name: Races.name(d.key), time: "", pace: "", date: "", run: "", known: Bool.False, word: Races.untimed_words(b.status, "${Fmt.hundredths((Units.dist_value(units, b.run_m) * 100.0).round_to_i64_try().ok_or(0))} ${Units.dist_unit(units)}") }
+					Err(_) => { name: Races.name(d.key), time: "", pace: "", date: "", run: "", known: Bool.False, word: not_run }
 				},
 		)
 
-	# what a distance no run covered reads
+	# what a distance no run came near reads
 	not_run : Str
-	not_run = "not run yet"
+	not_run = Races.untimed_words("not_run", "")
 
 	# a best's pace in the athlete's units, the unit after it: "5:00 /km"
 	pace_words : [Metric, Imperial], F64, F64 -> Str
@@ -92,7 +93,9 @@ CareerRaces :: [].{
 	cols_of : List(Row) -> List(Col)
 	cols_of = |rs| [
 		{ head: "distance", cells: List.map(rs, |r| r.name) },
-		{ head: "time", cells: List.map(rs, |r| r.time) },
+		# a distance without a time holds its word here, so the column is as
+		# wide as the word it starts
+		{ head: "time", cells: List.map(rs, |r| if (r.known) r.time else r.word) },
 		{ head: "pace", cells: List.map(rs, |r| r.pace) },
 		{ head: "date", cells: List.map(rs, |r| r.date) },
 		{ head: "in a run of", cells: List.map(rs, |r| r.run) },
@@ -135,10 +138,10 @@ CareerRaces :: [].{
 	title_text : Str, Bool -> Str
 	title_text = |word, narrow| if (narrow) "fastest time over each distance" else "fastest time over each distance - ${word}"
 
-	# the line under the table: where a time comes from, and where the
-	# distances not run hard are predicted
+	# the line under the table: where a time comes from, what gives a
+	# prediction and where it is read
 	note_text : Str
-	note_text = "each time is the fastest stretch of the run it lies in - stride pace-curve 90 Run predicts the distances not run hard"
+	note_text = "each time is the fastest stretch of its run - a hard best, a quarter of it above zone 3 or a marked race, predicts the distances near it in stride pace-curve 90 Run"
 
 	# the room between the title's top and the column heads', between rows,
 	# and between the note's lines
@@ -192,7 +195,7 @@ CareerRaces :: [].{
 						List.prepend(rest, name)
 					} else {
 						word_x = p.x0 + ((List.get(xs, 0)) ?? 0.0) + col_w(measure, (List.first(cs)) ?? { head: "", cells: [] }) + col_gap
-						[name, fix(Scene.data(not_run, table_size, Theme.ink_faint), word_x, y, Left)]
+						[name, fix(Scene.data(r.word, table_size, Theme.ink_faint), word_x, y, Left)]
 					}
 				},
 			),
@@ -211,7 +214,7 @@ half : Str, F32, Scene.Face -> F32
 half = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
 
 best_at : Str, F64, Str, F64 -> Db.RaceBest
-best_at = |distance, secs, day, run_m| { distance, secs, day, run_m }
+best_at = |distance, secs, day, run_m| { distance, status: "timed", secs, day, run_m }
 
 # A beginner who has run a kilometre, a mile and 5 km reads those, and the
 # word for the rest; a metric athlete sees the kilometre, an imperial one
@@ -223,15 +226,15 @@ expect {
 	List.map(metric, |r| r.name) == ["1 km", "5 km", "10 km", "half marathon", "marathon"]
 		and List.map(metric, |r| r.known) == [Bool.True, Bool.True, Bool.False, Bool.False, Bool.False]
 		and List.map(imperial, |r| r.name) == ["1 mile", "5 km", "10 km", "half marathon", "marathon"]
-		and List.first(metric) == Ok({ name: "1 km", time: "6:12", pace: "6:12 /km", date: "3 May 2026", run: "5.2 km", known: Bool.True })
-		and List.first(imperial) == Ok({ name: "1 mile", time: "10:12", pace: "10:12 /mi", date: "3 May 2026", run: "3.2 mi", known: Bool.True })
+		and List.first(metric) == Ok({ name: "1 km", time: "6:12", pace: "6:12 /km", date: "3 May 2026", run: "5.2 km", known: Bool.True, word: "" })
+		and List.first(imperial) == Ok({ name: "1 mile", time: "10:12", pace: "10:12 /mi", date: "3 May 2026", run: "3.2 mi", known: Bool.True, word: "" })
 		and List.all(List.drop_first(metric, 2), |r| r.time == "" and r.pace == "" and r.date == "" and r.run == "")
 }
 
 # A marathon reads its hours, and its pace per kilometre
 expect {
 	rs = CareerRaces.rows(Metric, [best_at("marathon", 12660.0, "2025-10-12", 42400.0)])
-	List.last(rs) == Ok({ name: "marathon", time: "3:31:00", pace: "5:00 /km", date: "12 Oct 2025", run: "42.4 km", known: Bool.True })
+	List.last(rs) == Ok({ name: "marathon", time: "3:31:00", pace: "5:00 /km", date: "12 Oct 2025", run: "42.4 km", known: Bool.True, word: "" })
 }
 
 # The page exists for the running family when any distance holds a best,
@@ -265,4 +268,16 @@ expect {
 		and List.count_if(words, |w| w == CareerRaces.not_run) == 4
 		and List.all(spots, |s| s.x >= 80.0 and s.x + s.w <= 880.01 and s.y >= 196.0 and s.y + 13.0 <= 464.0)
 		and List.any(words, |w| Str.starts_with(w, "each time is the fastest stretch"))
+}
+
+# A distance without a time says why in its time column: a 5 km race
+# recorded as 4.88 km is just short, a marathon whose recording jumped is
+# run and not timed, a half not read yet is not scored, and the rest are
+# not run yet
+expect {
+	untimed = |distance, status, run_m| { distance, status, secs: 0.0, day: "2026-05-03", run_m }
+	rs = CareerRaces.rows(Metric, [untimed("5k", "short", 4880.0), untimed("half", "not_scored", 21500.0), untimed("marathon", "not_timed", 42400.0)])
+	List.map(rs, |r| r.word) == ["not run yet", "4.88 km recorded, just short", "not run yet", "not scored yet", "run, not timed"]
+		and List.all(rs, |r| !(r.known))
+		and (List.get(CareerRaces.cols_of(rs), 1)).map_ok(|c| List.get(c.cells, 1) ?? "") == Ok("4.88 km recorded, just short")
 }

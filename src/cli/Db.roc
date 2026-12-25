@@ -1239,14 +1239,23 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN best_900s_w REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN pace_source_used TEXT")?
 		# v87: a run's fastest time over each race distance (core
-		# Races.distances, ADR 0004's update of 2026-12-24). Computed tier,
-		# filled when analyze rescores
+		# Races.distances, ADR 0004's update of 2026-12-24), the seconds of
+		# each whose heart rate sat above the zone 3 ceiling, and whether
+		# analyze read the run for them. Computed tier, filled when analyze
+		# rescores
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_1k_s REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_mile_s REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_5k_s REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_10k_s REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_half_s REAL")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_marathon_s REAL")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_1k_z4_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_mile_z4_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_5k_z4_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_10k_z4_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_half_z4_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_marathon_z4_s INTEGER")?
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_read INTEGER")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten

@@ -1009,6 +1009,26 @@ Thresholds :: [].{
 	run_record_speed = |metres|
 		List.fold(run_records, 0.0, |v, r| if (r.metres <= metres) r.metres / r.seconds else v)
 
+	# Whether a race-distance best of `secs` over `metres` is one a runner
+	# can hold: no faster than the record at the longest distance in
+	# run_records it covers, the half marathon's for a marathon, whose own
+	# record is slower. Faster is a recording fault, and no best is stored.
+	race_time_holds : F64, F64 -> Bool
+	race_time_holds = |metres, secs| secs > 0.0 and metres / secs <= run_record_speed(metres)
+
+	# Whether a race-distance best stood on a hard effort, by ADR 0024's line
+	# scaled to the best's own seconds: a quarter of them with heart rate
+	# above the zone 3 ceiling, as five minutes are of a 20-minute window,
+	# so a 19:30 5 km and a half marathon are judged by their own heart
+	# rate and not by their run's best 20 minutes.
+	race_hard : U64, F64 -> Bool
+	race_hard = |above_s, secs| secs > 0.0 and 4.0 * U64.to_f64(above_s) >= secs
+
+	# race_hard's SQL twin, over the stored seconds above the ceiling `z4`
+	# and the best's seconds `secs`
+	race_hard_sql : Str, Str -> Str
+	race_hard_sql = |z4, secs| "(${z4} IS NOT NULL AND 4 * ${z4} >= ${secs})"
+
 	# The threshold speed a told run gives: TooLong past the half marathon,
 	# TooShort under 1,500 m, PastRecord faster than the world record allows,
 	# TooShort again under 3.5 minutes.
@@ -1961,3 +1981,16 @@ expect Thresholds.near(Thresholds.css_from_times(Yards, 384.0, 180.0), 182.88 / 
 expect Thresholds.css_from_times(Metres, 480.0, 0.0) == Err(OneTime) and Thresholds.css_from_times(Metres, 0.0, 230.0) == Err(OneTime)
 expect Thresholds.css_from_times(Metres, 401.0, 200.0).is_ok() and Thresholds.css_from_times(Metres, 400.9, 200.0) == Err(NotHard)
 expect Thresholds.css_from_times(Metres, 210.0, 100.0).is_ok() and Thresholds.css_from_times(Metres, 209.9, 100.0) == Err(PastRecord)
+
+# a race-distance best is held to the record over its distance: 5 km in
+# 12:35.36 holds and a hundredth faster does not, a 1 km is held to the
+# 1,000 m record, and a marathon to the half marathon's speed
+expect Thresholds.race_time_holds(5000.0, 755.36) and !(Thresholds.race_time_holds(5000.0, 755.35))
+expect Thresholds.race_time_holds(1000.0, 131.96) and !(Thresholds.race_time_holds(1000.0, 131.0)) and !(Thresholds.race_time_holds(1000.0, 0.0))
+expect Thresholds.race_time_holds(42195.0, 42195.0 * 3411.0 / 21097.5) and !(Thresholds.race_time_holds(42195.0, 6800.0))
+
+# A 19:30 5 km with heart rate above zone 3 for its last 15 minutes is
+# hard, by its own 1170 s; an easy 30 km whose half marathon held heart
+# rate above zone 3 for its last ten minutes is not
+expect Thresholds.race_hard(900, 1170.0) and !(Thresholds.race_hard(600, 6000.0)) and Thresholds.race_hard(293, 1170.0) and !(Thresholds.race_hard(292, 1170.0))
+expect Thresholds.race_hard_sql("z", "s") == "(z IS NOT NULL AND 4 * z >= s)"

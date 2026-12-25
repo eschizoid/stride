@@ -205,10 +205,11 @@ Shapes :: [].{
 	career_races = |s| {
 		ms = months_back(s.months)
 		day = |i, d| "${(List.get(ms, i)) ?? ""}-${d}"
-		best = |distance, secs, i, run_m| { distance, secs, day: day(i, "14"), run_m }
+		best = |distance, secs, i, run_m| { distance, status: "timed", secs, day: day(i, "14"), run_m }
+		untimed = |distance, status, i, run_m| { distance, status, secs: 0.0, day: day(i, "14"), run_m }
 		if (s.name == "beginner") [best("1k", 391.0, 3, 5600.0), best("mile", 648.0, 3, 5600.0), best("5k", 2195.0, 5, 5300.0)]
-		else if (s.name == "no power meter") [best("1k", 302.0, 17, 4100.0), best("mile", 497.0, 17, 4100.0)]
-		else if (s.name == "phone-only runner") [best("1k", 236.0, 11, 8200.0), best("mile", 387.0, 11, 8200.0), best("5k", 1268.0, 14, 10100.0), best("10k", 2611.0, 14, 10100.0), best("half", 5802.0, 17, 21300.0)]
+		else if (s.name == "no power meter") [best("1k", 302.0, 17, 4100.0), best("mile", 497.0, 17, 4100.0), untimed("5k", "short", 17, 4880.0)]
+		else if (s.name == "phone-only runner") [best("1k", 236.0, 11, 8200.0), best("mile", 387.0, 11, 8200.0), best("5k", 1268.0, 14, 10100.0), best("10k", 2611.0, 14, 10100.0), best("half", 5802.0, 17, 21300.0), untimed("marathon", "not_timed", 17, 42400.0)]
 		else if (s.name == "long break") [best("1k", 255.0, 20, 9000.0), best("mile", 418.0, 20, 9000.0), best("5k", 1365.0, 20, 9000.0), best("10k", 2840.0, 9, 10400.0)]
 		else if (s.name == "long history") [best("1k", 214.0, 30, 12100.0), best("mile", 351.0, 30, 12100.0), best("5k", 1172.0, 36, 5020.0), best("10k", 2431.0, 40, 10050.0), best("half", 5389.0, 44, 21200.0), best("marathon", 11342.0, 47, 42400.0)]
 		else []

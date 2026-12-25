@@ -392,15 +392,22 @@ Curves :: [].{
 	# ends where its distance is reached, read on the straight line between
 	# the two samples either side of that point, within one interval.
 	#
-	# The intervals are read as sample_best reads them. A stretch without
-	# distance gained up to the still bound is a GPS step not yet taken
-	# (Pace.collapse_still). An interval longer than the recording's bound
-	# is a pause or a gap whose ground is not known, and no best spans it.
-	# A stop the recording kept, standing at a light, is seconds on the
-	# clock, so it counts in a best and can only slow it. An interval faster
-	# than race_jump_speed is a GPS jump, not running, and no best spans it
-	# either. A best inside a longer run counts as the fastest stretch of
-	# that run; every best is one, whatever the run's length.
+	# A stretch without distance gained up to the still bound is a GPS step
+	# not yet taken (Pace.collapse_still). Every other interval is seconds
+	# on the clock, a stop the recording kept and an interval longer than
+	# the recording's bound alike: an auto-pause, a pause at a light, a fix
+	# lost in a tunnel. Such a gap stays in a stretch when the ground it
+	# gains is explained, by standing (no more than one GPS step,
+	# Pace.gps_step_m) or by the pace around it (gap_explained), and its
+	# seconds count, so it can only slow a best. Ground no standing and no
+	# pace explains is a jump, and no best spans it: a gap that gains more,
+	# or any interval faster than race_jump_speed. A best inside a longer
+	# run counts as the fastest stretch of that run; every best is one,
+	# whatever the run's length.
+	#
+	# `first_t` is the sample a best starts on and `last_t` the first sample
+	# at or past where its distance is reached, so the heart rate over the
+	# same seconds can be read (Thresholds.effort_seconds).
 	RaceBest : { secs : F64, first_t : I64, last_t : I64 }
 
 	# The men's 100 m world record's mean speed, 100 m in 9.58 s (Usain
@@ -409,6 +416,18 @@ Curves :: [].{
 	# jumped.
 	race_jump_speed : F64
 	race_jump_speed = 100.0 / 9.58
+
+	# The seconds either side of a gap whose pace explains its ground, and
+	# how much faster than the faster of those two paces the gap may have
+	# been run: a runner who surges through a tunnel gains a little more
+	# than the pace around it, and a ride on a bus or in a car gains far
+	# more. Both are labelled best approximations (ADR 0026); no device
+	# documentation states how a lost fix or a pause reports its ground.
+	race_flank_s : F64
+	race_flank_s = 60.0
+
+	race_gap_surge : F64
+	race_gap_surge = 1.25
 
 	race_best : { time : List(F64), dist : List(F64), alt : List(F64) }, F64, SampleRules -> Try(RaceBest, [NotCovered])
 	race_best = |triple, metres, rules| {
@@ -425,23 +444,45 @@ Curves :: [].{
 		)
 	}
 
-	# A recording's samples in the stretches no pause, gap or GPS jump
-	# breaks, each sample's distance the most the stretch has reached, so a
-	# GPS's step back is no ground lost.
+	# Whether the ground a gap gains is explained, between samples `k - 1`
+	# and `k` of `xs`: no more than a GPS step, which standing gains, or no
+	# more than race_gap_surge times the faster of the speeds held over the
+	# race_flank_s before it and after it, plus a step. A gap with no
+	# samples either side is explained by standing alone.
+	gap_explained : List({ t : F64, d : F64 }), U64 -> Bool
+	gap_explained = |xs, k| {
+		n = List.len(xs)
+		at = |i| List.get(xs, i) ?? { t: 0.0, d: 0.0 }
+		p = at(k - 1)
+		x = at(k)
+		speed = |a, z| if (z.t > a.t and z.d > a.d) (z.d - a.d) / (z.t - a.t) else 0.0
+		before = speed(at(Pace.first_where(xs, |y| y.t < p.t - race_flank_s, 0, k - 1)), p)
+		after = speed(x, at(Pace.first_where(xs, |y| y.t <= x.t + race_flank_s, k, n) - 1))
+		gained = x.d - p.d
+		gained <= Pace.gps_step_m or gained <= race_gap_surge * before.max(after) * (x.t - p.t) + Pace.gps_step_m
+	}
+
+	# A recording's samples in the stretches no jump breaks, each sample's
+	# distance the most the stretch has reached, so a GPS's step back is no
+	# ground lost. `bound` is the recording's own (Series.recording_bound):
+	# an interval longer than it is a gap, read by gap_explained.
 	race_stretches : List(F64), List(F64), I64 -> List(List({ t : F64, d : F64 }))
 	race_stretches = |time, dist, bound| {
+		xs = List.map2(time, dist, |t, d| { t, d })
 		close = |runs, cur| if (List.len(cur) < 2) runs else List.append(runs, cur)
 		walked = List.fold(
-			List.map2(time, dist, |t, d| { t, d }),
+			List.map_with_index(xs, |x, k| { x, k }),
 			{ runs: [], cur: [], prev: Err(NoPrev) },
-			|acc, x|
+			|acc, e|
 				match acc.prev {
-					Err(_) => { runs: acc.runs, cur: [x], prev: Ok(x) }
+					Err(_) => { runs: acc.runs, cur: [e.x], prev: Ok(e.x) }
 					Ok(p) => {
+						x = e.x
 						dt = x.t - p.t
+						jumped = x.d - p.d > race_jump_speed * dt or (dt > bound.to_f64() and !(gap_explained(xs, e.k)))
 						if dt <= 0.0 {
 							acc
-						} else if dt > bound.to_f64() or x.d - p.d > race_jump_speed * dt {
+						} else if jumped {
 							{ runs: close(acc.runs, acc.cur), cur: [x], prev: Ok(x) }
 						} else {
 							y = { t: x.t, d: x.d.max(p.d) }
@@ -1584,17 +1625,37 @@ expect {
 	}
 }
 
-# A pause is ground not known: two 15-minute halves at 3 m/s with the
-# recording paused for 45 s between them hold a 1 km best and no 5 km,
-# and so do two 10-minute halves either side of ten minutes paused on a
-# bus that carried the athlete 3 km
+# two recordings joined by a gap of `gap_s` seconds and `gap_m` metres
+# past the first's last sample, the second's first second inside it
+race_join = |a, b, gap_s, gap_m| { time: List.concat(a.time, List.map(List.drop_first(b.time, 1), |t| t + (List.last(a.time) ?? 0.0) + gap_s)), dist: List.concat(a.dist, List.map(List.drop_first(b.dist, 1), |d| d + (List.last(a.dist) ?? 0.0) + gap_m)), alt: List.repeat(0.0, List.len(a.time) + List.len(b.time) - 1) }
+
+# A pause is clock time: two 15-minute halves at 3 m/s with the recording
+# paused 45 s between them, the athlete standing, hold a 5 km best 45 s
+# slower than the running; a 10 km raced at 3.5 m/s whose watch paused
+# itself for 15 s at halfway holds its 10 km, 15 s slower; and a 5 km
+# whose watch paused 30 s on the start line holds the running's time
 expect {
-	join = |a, b, gap_s, gap_m| { time: List.concat(a.time, List.map(List.drop_first(b.time, 1), |t| t + (List.last(a.time) ?? 0.0) + gap_s)), dist: List.concat(a.dist, List.map(List.drop_first(b.dist, 1), |d| d + (List.last(a.dist) ?? 0.0) + gap_m)), alt: List.repeat(0.0, List.len(a.time) + List.len(b.time) - 1) }
 	half = spaced_run(1, [{ secs: 900, v: 3.0 }])
-	paused = join(half, half, 45.0, 0.0)
+	paused = race_join(half, half, 45.0, 0.0)
+	leg = spaced_run(1, [{ secs: 1430, v: 3.5 }])
+	auto = race_join(leg, leg, 15.0, 0.0)
+	start = race_join({ time: [0.0], dist: [0.0], alt: [0.0] }, spaced_run(1, [{ secs: 1700, v: 3.0 }]), 30.0, 0.0)
+	near = |a, b| (a - b).abs() < 0.01
+	near(race_secs(paused, 5000.0), 5000.0 / 3.0 + 45.0) and near(race_secs(auto, 10000.0), 10000.0 / 3.5 + 15.0) and near(race_secs(start, 5000.0), 5000.0 / 3.0)
+}
+
+# A fix lost in a tunnel is running: a minute without a sample at 3 m/s,
+# the distance coming back 180 m on, keeps the 5 km that spans it at the
+# running's time. Ground no pace explains is a jump: 900 m in two minutes
+# without a sample at 3 m/s, under the record's speed, ends the stretch,
+# and so do ten minutes on a bus that carried the athlete 3 km
+expect {
+	half = spaced_run(1, [{ secs: 900, v: 3.0 }])
+	tunnel = race_join(half, half, 59.0, 177.0)
+	jumped = race_join(half, half, 119.0, 897.0)
 	short = spaced_run(1, [{ secs: 600, v: 2.5 }])
-	bus = join(short, short, 600.0, 3000.0)
-	race_secs(paused, 5000.0) == 0.0 and (race_secs(paused, 1000.0) - 1000.0 / 3.0).abs() < 0.01 and race_secs(bus, 5000.0) == 0.0
+	bus = race_join(short, short, 600.0, 3000.0)
+	(race_secs(tunnel, 5000.0) - 5000.0 / 3.0).abs() < 0.01 and race_secs(jumped, 5000.0) == 0.0 and (race_secs(jumped, 1000.0) - 1000.0 / 3.0).abs() < 0.01 and race_secs(bus, 5000.0) == 0.0
 }
 
 # A stop the recording kept is time on the clock: a minute standing at a

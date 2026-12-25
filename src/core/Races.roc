@@ -15,18 +15,29 @@ Races :: [].{
 	# short race of each unit system, then the four road races every
 	# country runs in kilometres. Strava's best efforts list these among
 	# others (support.strava.com/en-us/articles/15401661). `key` names a
-	# distance in the payload and `column` its activity_metrics column.
-	Distance : { key : Str, metres : F64, column : Str }
+	# distance in the payload and `column` its activity_metrics column, and
+	# `z4_column` the seconds of the best whose heart rate sat above the zone 3
+	# ceiling.
+	Distance : { key : Str, metres : F64, column : Str, z4_column : Str }
 
 	distances : List(Distance)
 	distances = [
-		{ key: "1k", metres: 1000.0, column: "race_1k_s" },
-		{ key: "mile", metres: 1609.344, column: "race_mile_s" },
-		{ key: "5k", metres: 5000.0, column: "race_5k_s" },
-		{ key: "10k", metres: 10000.0, column: "race_10k_s" },
-		{ key: "half", metres: 21097.5, column: "race_half_s" },
-		{ key: "marathon", metres: 42195.0, column: "race_marathon_s" },
+		{ key: "1k", metres: 1000.0, column: "race_1k_s", z4_column: "race_1k_z4_s" },
+		{ key: "mile", metres: 1609.344, column: "race_mile_s", z4_column: "race_mile_z4_s" },
+		{ key: "5k", metres: 5000.0, column: "race_5k_s", z4_column: "race_5k_z4_s" },
+		{ key: "10k", metres: 10000.0, column: "race_10k_s", z4_column: "race_10k_z4_s" },
+		{ key: "half", metres: 21097.5, column: "race_half_s", z4_column: "race_half_z4_s" },
+		{ key: "marathon", metres: 42195.0, column: "race_marathon_s", z4_column: "race_marathon_z4_s" },
 	]
+
+	# A run that recorded at least this share of a distance and less than all
+	# of it is just short of it, said in its own words with the distance it
+	# recorded, never as a time over the distance: a GPS reads a course a
+	# little short or long, and a time scaled up to the distance would be
+	# one no recording holds. Further short is a shorter run. A labelled
+	# best approximation (ADR 0026), which moves only words.
+	short_share : F64
+	short_share = 0.97
 
 	# what a distance is called aloud
 	name : Str -> Str
@@ -50,6 +61,24 @@ Races :: [].{
 		}
 		List.keep_if(distances, |d| d.key != other)
 	}
+
+	# What a distance without a time reads, by its status (the
+	# activity_race_bests view's): a run analyze has not read for its race
+	# distances yet, a run that recorded the distance and holds no stretch
+	# of it unbroken by a GPS jump, a run a little short of it with the
+	# distance it recorded (`recorded`, in the athlete's unit to the
+	# hundredth), and none.
+	untimed_words : Str, Str -> Str
+	untimed_words = |status, recorded|
+		if status == "not_scored" {
+			"not scored yet"
+		} else if status == "not_timed" {
+			"run, not timed"
+		} else if status == "short" {
+			"${recorded} recorded, just short"
+		} else {
+			"not run yet"
+		}
 
 	# a race time as h:mm:ss from an hour, else m:ss
 	time_str : F64 -> Str
@@ -171,3 +200,6 @@ expect {
 		and key(Races.source_for("mile", ["1k"])) == Ok("1k")
 }
 expect Races.reads_fast("marathon") and !(Races.reads_fast("half"))
+
+# every distance without a time says why in words
+expect Races.untimed_words("short", "4.98 km") == "4.98 km recorded, just short" and Races.untimed_words("not_scored", "") == "not scored yet" and Races.untimed_words("not_timed", "") == "run, not timed" and Races.untimed_words("not_run", "") == "not run yet"

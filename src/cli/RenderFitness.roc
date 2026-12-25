@@ -528,24 +528,34 @@ RenderFitness :: [].{
 			"race distances are kept for runs"
 		} else if code == "no_best" {
 			"no run in the window covered 1 km on a recording stride can time"
+		} else if code == "not_scored" {
+			"the runs in the window have not been read for their race distances yet; `stride analyze` reads them"
 		} else if code == "unjudged" {
 			"no heart rate judged the runs that hold these bests and none is a marked test, so none says it was raced; a run marked with `stride mark <id> 5k` predicts the distances near it"
 		} else if code == "no_hard_best" {
-			"heart rate judged every run that holds these bests easy, and an easy run says nothing of a race; a run with five minutes above zone 3 in its best 20 minutes, or a marked test, predicts the distances near it"
+			"heart rate judged every run that holds these bests easy, and an easy run says nothing of a race; a best run with heart rate above zone 3 for a quarter of its time, or a marked test, predicts the distances near it"
 		} else if code == "all_measured" {
 			"every distance has a hard best of its own"
+		} else if code == "already_run" {
+			"every distance a hard best reaches has been run in a time inside or under its range, and that time stands"
 		} else if code == "out_of_reach" {
 			"no distance without a hard best lies within 2.2 times the length of one with a hard best, the furthest a prediction reaches"
 		} else {
 			""
 		}
 
+	# What a race distance without a time says, by its status
+	# (ReportRaces.Best), in core Races' words, a short run's recorded
+	# distance in the athlete's unit to the hundredth.
+	race_word : [Metric, Imperial], Str, F64 -> Str
+	race_word = |units, status, run_m| Races.untimed_words(status, "${Render.fmt2(Units.dist_value(units, run_m))} ${Units.dist_unit(units)}")
+
 	# The race distances a run's speed curve shows: each distance the
 	# athlete's units show (core Races.shown) with its fastest time in the
-	# window, its pace, its date and the run it lies in, or that no run in
-	# the window covered it; then each predicted range with the best it is
+	# window, its pace, its date and the run it lies in, or in words why it
+	# has no time (race_word); then each predicted range with the best it is
 	# read from and, for the marathon, the caveat; or why there is none.
-	races_screen : [Metric, Imperial], U64, { bests : List({ distance : Str, metres : F64, known : Bool, secs : F64, activity_id : I64, date : Str, run_m : F64, hard : Bool }), predictions : List({ distance : Str, metres : F64, from_distance : Str, from_secs : F64, fast_s : F64, slow_s : F64, reads_fast : Bool }), reason_code : Str } -> Str
+	races_screen : [Metric, Imperial], U64, { bests : List({ distance : Str, metres : F64, status : Str, known : Bool, secs : F64, activity_id : I64, date : Str, run_m : F64, hard : Bool }), predictions : List({ distance : Str, metres : F64, from_distance : Str, from_secs : F64, fast_s : F64, slow_s : F64, reads_fast : Bool }), reason_code : Str } -> Str
 	races_screen = |units, days, block| {
 		shown = List.map(Races.shown(units), |d| d.key)
 		bests = List.keep_if(block.bests, |b| List.contains(shown, b.distance))
@@ -558,7 +568,7 @@ RenderFitness :: [].{
 					if b.known {
 						[Races.name(b.distance), Races.time_str(b.secs), Units.pace_from_speed(units, b.metres / b.secs), b.date, "${Render.fmt1(Units.dist_value(units, b.run_m))} ${unit}"]
 					} else {
-						[Races.name(b.distance), "not run", "", "", ""]
+						[Races.name(b.distance), race_word(units, b.status, b.run_m), "", if (b.status == "not_run") "" else b.date, ""]
 					},
 			),
 		)
@@ -1753,7 +1763,7 @@ expect {
 # date and the run they lie in, the others not run, and why nothing is
 # predicted; an imperial athlete sees the mile in place of the kilometre
 expect {
-	best = |d, m, s| { distance: d, metres: m, known: s > 0.0, secs: s, activity_id: 1, date: "2026-12-01", run_m: 6100.0, hard: Bool.False }
+	best = |d, m, s| { distance: d, metres: m, status: if (s > 0.0) "timed" else "not_run", known: s > 0.0, secs: s, activity_id: 1, date: "2026-12-01", run_m: 6100.0, hard: Bool.False }
 	block = { bests: [best("1k", 1000.0, 400.0), best("mile", 1609.344, 650.0), best("5k", 5000.0, 2000.0), best("10k", 10000.0, 0.0), best("half", 21097.5, 0.0), best("marathon", 42195.0, 0.0)], predictions: [], reason_code: "no_hard_best" }
 	m = RenderFitness.races_screen(Metric, 90, block)
 	i = RenderFitness.races_screen(Imperial, 90, block)
@@ -1771,4 +1781,13 @@ expect {
 	s = RenderFitness.races_screen(Metric, 90, block)
 	Str.contains(s, "marathon: 3:28:03 to 3:32:20, from the half marathon in 1:40:00; Riegel reads the marathon fast")
 		and !(Str.contains(RenderFitness.races_screen(Metric, 90, mile), "predict"))
+}
+
+# A distance without a time says why in words: a 5 km race recorded as
+# 4.98 km, a 10 km whose recording jumped, a half not read yet
+expect {
+	entry = |d, m, status, run_m| { distance: d, metres: m, status, known: Bool.False, secs: 0.0, activity_id: 2, date: "2026-12-02", run_m, hard: Bool.False }
+	block = { bests: [entry("5k", 5000.0, "short", 4980.0), entry("10k", 10000.0, "not_timed", 10100.0), entry("half", 21097.5, "not_scored", 21500.0)], predictions: [], reason_code: "no_best" }
+	s = RenderFitness.races_screen(Metric, 90, block)
+	Str.contains(s, "4.98 km recorded, just short") and Str.contains(s, "run, not timed") and Str.contains(s, "not scored yet")
 }

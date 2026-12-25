@@ -232,15 +232,16 @@ E2eDatabase :: [].{
 		_ = stride!(ctx.bin, v85home, ["config", "get", "timezone"])
 		check!("migrating a v85 database adds the 15-minute power best and its rung", Str.trim(sql!(v85db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name = 'best_900s_w') || '/' || (SELECT COUNT(*) FROM power_ladder_rungs WHERE rung = '15min' AND secs = 900) || '/' || (SELECT instr(sql, 'best_900s_w') > 0 FROM sqlite_master WHERE name = 'activity_power_ladder') || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/1/1/87")?
 		_ = sh!("rm -rf '${v85home}'")
-		# v87 adds a run's race-distance bests, computed tier, and the view that
-		# lists them: a v86 database gains the six columns, empty until analyze
-		# rescores, and the view reads them
+		# v87 adds a run's race-distance bests, the heart rate over each and
+		# whether analyze read the run for them, computed tier, and the view
+		# that lists them: a v86 database gains the thirteen columns, empty
+		# until analyze rescores, and the view reads them
 		v86home = Str.trim(sh!("mktemp -d"))
 		v86db = "${v86home}/.stride/db.sqlite"
 		_ = stride!(ctx.bin, v86home, ["init"])
-		_ = sql!(v86db, "DROP VIEW activity_race_bests; ALTER TABLE activity_metrics DROP COLUMN race_1k_s; ALTER TABLE activity_metrics DROP COLUMN race_mile_s; ALTER TABLE activity_metrics DROP COLUMN race_5k_s; ALTER TABLE activity_metrics DROP COLUMN race_10k_s; ALTER TABLE activity_metrics DROP COLUMN race_half_s; ALTER TABLE activity_metrics DROP COLUMN race_marathon_s; PRAGMA user_version = 86;")
+		_ = sql!(v86db, "DROP VIEW activity_race_bests; ALTER TABLE activity_metrics DROP COLUMN race_1k_s; ALTER TABLE activity_metrics DROP COLUMN race_mile_s; ALTER TABLE activity_metrics DROP COLUMN race_5k_s; ALTER TABLE activity_metrics DROP COLUMN race_10k_s; ALTER TABLE activity_metrics DROP COLUMN race_half_s; ALTER TABLE activity_metrics DROP COLUMN race_marathon_s; ALTER TABLE activity_metrics DROP COLUMN race_1k_z4_s; ALTER TABLE activity_metrics DROP COLUMN race_mile_z4_s; ALTER TABLE activity_metrics DROP COLUMN race_5k_z4_s; ALTER TABLE activity_metrics DROP COLUMN race_10k_z4_s; ALTER TABLE activity_metrics DROP COLUMN race_half_z4_s; ALTER TABLE activity_metrics DROP COLUMN race_marathon_z4_s; ALTER TABLE activity_metrics DROP COLUMN race_read; PRAGMA user_version = 86;")
 		_ = stride!(ctx.bin, v86home, ["config", "get", "timezone"])
-		check!("migrating a v86 database adds a run's race-distance bests and their view", Str.trim(sql!(v86db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('race_1k_s', 'race_mile_s', 'race_5k_s', 'race_10k_s', 'race_half_s', 'race_marathon_s')) || '/' || (SELECT COUNT(*) FROM pragma_table_info('activity_race_bests') WHERE name IN ('distance', 'secs', 'run_m', 'setting')) || '/' || (SELECT user_version FROM pragma_user_version);")) == "6/4/87")?
+		check!("migrating a v86 database adds a run's race-distance bests and their view", Str.trim(sql!(v86db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name LIKE 'race_%') || '/' || (SELECT COUNT(*) FROM pragma_table_info('activity_race_bests') WHERE name IN ('distance', 'secs', 'z4_s', 'run_m', 'setting', 'status')) || '/' || (SELECT user_version FROM pragma_user_version);")) == "13/6/87")?
 		_ = sh!("rm -rf '${v86home}'")
 		# v76 adds the detail mirror that holds the rating given in Strava, the
 		# view that reads a session's rating from either source, and the metrics

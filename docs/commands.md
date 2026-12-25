@@ -684,19 +684,24 @@ window recorded a distance stream, with its power curve where it records power.
 
 For a running sport the curve also carries its **race distances** (ADR 0004): `race_bests`, the fastest time any run of
 the sport type and setting in the window took over 1 km, the mile, 5 km, 10 km, the half marathon and the marathon. A
-race is timed by its clock over the ground covered, so the time is not grade-adjusted, and a stop the recording kept
-counts in it as it would in a race; a pause, a gap the recording does not bridge or a GPS jump faster than the 100 m
-world record's speed ends the stretch a best may span, and a best faster than the world record over its distance is a
-recording fault and is not stored. A best is the fastest stretch of the run it lies in, whatever the run's length, and
-each names that run (`activity_id`, `date`, `run_m`) and whether it stands on a hard effort (`hard`: ADR 0024's
-judgement of its best 20 minutes, or a marked test). A distance no run in the window covered has `known: false`, and the
-screen says `not run`; the screen lists the kilometre for a metric athlete and the mile for an imperial one beside the
-four road races. `race_predictions` gives, for each distance without a hard best of its own, the range Riegel's relation
-predicts (t2 = t1 × (d2/d1)^k, k from 1.05 to 1.08) from the fastest hard best at the nearest distance no more than 2.2
-times longer or shorter; the marathon's carries `reads_fast`, since on recreational runners the relation read it too
-fast, half of them running it 10 minutes or more slower. An easy run predicts no race, so with no prediction
-`race_reason_code` says why: `no_best`, `unjudged` (no heart rate judged a run holding a best, and none is marked),
-`no_hard_best`, `all_measured`, `out_of_reach`, or `not_running` and `no_sport` for a curve that is not a run's, with
+race is timed by its clock over the ground covered, so the time is not grade-adjusted, and every second the clock ran
+counts in it: a stop, a pause and a lost fix stay inside a best when standing or the pace around them explains the
+ground they gain, and only a GPS jump, ground no pace explains or faster than the 100 m world record's speed, ends the
+stretch a best may span. A best faster than the world record at the longest distance from 1,000 m to the half marathon
+it covers is a recording fault and is not stored; a marathon is held to the half marathon's record speed. A best is the
+fastest stretch of the run it lies in, whatever the run's length, and each names that run (`activity_id`, `date`,
+`run_m`) and whether it stood on a hard effort (`hard`: a quarter of its own seconds with heart rate above the zone 3
+ceiling, or a marked test). `status` is `timed` for a distance with a best (`known: true`); without one it says why:
+`not_scored` (a run analyze has not read yet), `not_timed` (a run recorded the distance and a jump broke every stretch
+of it), `short` (a run recorded 97% of it or more, which the screen says as `4.98 km recorded, just short`, never as a
+time), or `not_run`, which the screen says as `not run yet`. The screen lists the kilometre for a metric athlete and the
+mile for an imperial one beside the four road races. `race_predictions` gives, for each distance without a hard best of
+its own, the range Riegel's relation predicts (t2 = t1 × (d2/d1)^k, k from 1.05 to 1.08) from the fastest hard best at
+the nearest distance no more than 2.2 times longer or shorter, leaving out a distance already run in a time inside or
+under the range; the marathon's carries `reads_fast`, since on recreational runners the relation read it too fast, half
+of them running it 10 minutes or more slower. An easy run predicts no race, so with no prediction `race_reason_code`
+says why: `no_best`, `not_scored`, `unjudged` (no heart rate judged a best, and none is marked), `no_hard_best`,
+`all_measured`, `already_run`, `out_of_reach`, or `not_running` and `no_sport` for a curve that is not a run's, with
 `race_reason` in a sentence. The window's career page for running lists the same bests over the whole history.
 
 ### `stride season`

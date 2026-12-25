@@ -430,14 +430,16 @@ page without a threshold, which draws its fitness, reads `fitness`. The words ar
 `Sports.place_name`), so the page, `stride activity` and doctor name a session's work alike.
 
 **Race times.** The running family gets a page of its own (`src/viz/CareerRaces.roc`) wherever a road run (sport type
-`Run`, outdoors, the population `stride pace-curve N Run` reads) holds a race-distance best (ADR 0004). It lists, for
-each distance the athlete's units show (core `Races.shown`: the kilometre to a metric athlete and the mile to an
-imperial one, beside 5 km, 10 km, the half marathon and the marathon), the fastest time of the whole history, its pace
-in the athlete's unit, the day of the run it lies in and that run's distance, or `not run yet` for a distance no run
-covered, read off the `activity_race_bests` view. On a narrow view the columns leave in this order: the run's distance,
-the date, then the pace, so a distance and its time always stay. A note under the table says each time is the fastest
-stretch of the run it lies in and that `stride pace-curve 90 Run` predicts the distances not run hard, when it fits
-whole. Its segment reads `race times`, between `work share` and `fitness`.
+`Run`, outdoors, the population `stride pace-curve N Run` reads) holds a row of the `activity_race_bests` view (ADR
+0004). It lists, for each distance the athlete's units show (core `Races.shown`: the kilometre to a metric athlete and
+the mile to an imperial one, beside 5 km, 10 km, the half marathon and the marathon), the fastest time of the whole
+history, its pace in the athlete's unit, the day of the run it lies in and that run's distance. A distance without a
+time says why in the time column, in core `Races.untimed_words`: `not scored yet`, `run, not timed`,
+`4.88 km recorded, just short`, or `not run yet`. The table needs no month axis, so a history of one month shows it. On
+a narrow view the columns leave in this order: the run's distance, the date, then the pace, so a distance and its time
+always stay. A note under the table, when it fits whole, says each time is the fastest stretch of its run and that a
+hard best, a quarter of it above zone 3 or a marked race, predicts the distances near it in `stride pace-curve 90 Run`.
+Its segment reads `race times`, between `work share` and `fitness`.
 
 ![The career view](img/career.png)
 

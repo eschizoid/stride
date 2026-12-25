@@ -721,16 +721,26 @@ Schema :: [].{
 		\\SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '20min' AS rung, 1200 AS secs, m.best_20min_speed AS speed, COALESCE(m.best_20min_span_s, 1200) AS span_s
 		\\FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.best_20min_speed, 0) > 0
 
-	# a run's race-distance bests: one row per activity per distance it
-	# covered (core Races.distances), the fewest seconds its recording took
-	# over that distance (Curves.race_best), keyed as the pace ladder is by
-	# sport type, family and setting, with the whole run's distance beside
-	# it, so a reader names the run every best lies in. Only the run family
-	# stores them.
+	# A run's race distances: one row per run of the run family per distance
+	# (core Races.distances) it holds a best over or recorded at least
+	# core Races.short_share of, keyed as the pace ladder is by sport type,
+	# family and setting, with the whole run's distance beside it, so a
+	# reader names the run every best lies in. `status` says what the row
+	# is: `timed`, a best of `secs` (Curves.race_best) with `z4_s`, its
+	# seconds of heart rate above the zone 3 ceiling, NULL unjudged;
+	# `not_scored`, a run analyze has not read for its race distances yet
+	# (race_read NULL); `not_timed`, a run that recorded the distance and
+	# holds no stretch of it unbroken by a jump; `short`, a run that recorded
+	# a little less than the distance.
 	activity_race_bests_drop =
 		\\DROP VIEW IF EXISTS activity_race_bests
 	activity_race_bests = {
-		arm = |d| "SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '${d.key}' AS distance, ${d.metres.to_str()} AS metres, m.${d.column} AS secs, COALESCE(a.distance, 0) AS run_m FROM activities a JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.${d.column}, 0) > 0"
+		arm = |d| {
+			m = d.metres.to_str()
+			short = (d.metres * Races.short_share).to_str()
+			status = "CASE WHEN COALESCE(m.${d.column}, 0) > 0 THEN 'timed' WHEN m.race_read IS NULL THEN 'not_scored' WHEN COALESCE(a.distance, 0) >= ${m} THEN 'not_timed' ELSE 'short' END"
+			"SELECT a.id AS activity_id, substr(a.start_local, 1, 10) AS day, a.start_local AS start_local, a.sport_type AS sport_type, a.sport_family AS sport_family, ${Sports.session_setting_sql("a")} AS setting, '${d.key}' AS distance, ${m} AS metres, m.${d.column} AS secs, m.${d.z4_column} AS z4_s, COALESCE(a.distance, 0) AS run_m, ${status} AS status FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE a.sport_family = '${Sports.canonical("Run")}' AND (COALESCE(m.${d.column}, 0) > 0 OR COALESCE(a.distance, 0) >= ${short})"
+		}
 		"CREATE VIEW activity_race_bests AS\n${Str.join_with(List.map(Races.distances, arm), "\nUNION ALL\n")}"
 	}
 

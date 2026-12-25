@@ -156,7 +156,7 @@ GateCareer :: [].{
 	# ── the race times ──────────────────────────────────────────────────────
 	# a distance's fastest run as the window reads it
 	race_best : Str, F64, Str, F64 -> Db.RaceBest
-	race_best = |distance, secs, day, run_m| { distance, secs, day, run_m }
+	race_best = |distance, secs, day, run_m| { distance, status: "timed", secs, day, run_m }
 
 	# The beginner's bests: a kilometre and a mile inside her run/walks and
 	# 5 km in her longest run, and no run as long as 10 km.

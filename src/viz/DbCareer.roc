@@ -297,11 +297,12 @@ DbCareer :: [].{
 				}
 		}
 
-	# A distance's fastest time over the whole history, as the engine stored
-	# it per run (the activity_race_bests view): the distance's key (core
-	# Races.distances), the time in seconds, the day of the run it lies in
-	# and that run's whole distance in metres.
-	RaceBest : { distance : Str, secs : F64, day : Str, run_m : F64 }
+	# A distance over the whole history, as the engine stored it per run
+	# (the activity_race_bests view): the distance's key (core
+	# Races.distances), its status (`timed`, else why it has no time), the
+	# time in seconds (0 without one), the day of the run it lies in or the
+	# status is about, and that run's whole distance in metres.
+	RaceBest : { distance : Str, status : Str, secs : F64, day : Str, run_m : F64 }
 
 	# The runs the race times read: the sport type `stride pace-curve N Run`
 	# names, at the setting it reads by default (Sports.type_settings), so
@@ -313,21 +314,24 @@ DbCareer :: [].{
 	race_setting = (List.first(Sports.type_settings(race_sport))) ?? ""
 
 	# each distance's fastest run of the population, the earlier run first
-	# among equal times; a distance no run covered has no row. A database no
+	# among equal times, and for a distance no run timed the first status
+	# that holds (not read yet, recorded and not timed, just short), the
+	# longest such run first; a distance no run came near has no row. A database no
 	# engine has migrated to the view answers with an error, read as none.
 	load_race_bests! : Sqlite.Database => List(RaceBest)
 	load_race_bests! = |db|
-		match db.query!("SELECT CAST(distance AS TEXT) AS d, CAST(secs AS REAL) AS s, CAST(day AS TEXT) AS dy, CAST(run_m AS REAL) AS rm FROM (SELECT distance, secs, day, run_m, ROW_NUMBER() OVER (PARTITION BY distance ORDER BY secs, start_local, activity_id) AS rn FROM activity_race_bests WHERE sport_type = :sp COLLATE NOCASE AND (:set = '' OR setting = :set)) WHERE rn = 1", [{ name: ":sp", value: String(race_sport) }, { name: ":set", value: String(race_setting) }]) {
+		match db.query!("SELECT CAST(distance AS TEXT) AS d, CAST(status AS TEXT) AS st, CAST(COALESCE(secs, 0) AS REAL) AS s, CAST(day AS TEXT) AS dy, CAST(run_m AS REAL) AS rm FROM (SELECT distance, status, secs, day, run_m, ROW_NUMBER() OVER (PARTITION BY distance ORDER BY CASE status WHEN 'timed' THEN 0 WHEN 'not_scored' THEN 1 WHEN 'not_timed' THEN 2 ELSE 3 END, COALESCE(secs, 0), run_m DESC, start_local, activity_id) AS rn FROM activity_race_bests WHERE sport_type = :sp COLLATE NOCASE AND (:set = '' OR setting = :set)) WHERE rn = 1", [{ name: ":sp", value: String(race_sport) }, { name: ":set", value: String(race_setting) }]) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(
 					rows,
 					|r| {
 						d = r.str("d") ? |_| "bad"
+						st = r.str("st") ? |_| "bad"
 						s = r.f64("s") ? |_| "bad"
 						dy = r.str("dy") ? |_| "bad"
 						rm = r.f64("rm") ? |_| "bad"
-						Ok({ distance: d, secs: s, day: dy, run_m: rm })
+						Ok({ distance: d, status: st, secs: s, day: dy, run_m: rm })
 					},
 				)
 		}

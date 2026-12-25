@@ -182,8 +182,8 @@ every setting.
 - points `{dur_s, speed, span_s}` in m/s, `span_s` the moving seconds the best covers (more than `dur_s` for a best read
   between a sparse recording's samples, which `bests_span_note` names in a sentence)
 - durability `{threshold_s, dur_s, fresh_speed, after_speed, ratio, known, sessions}`
-- race_bests `{distance, metres, known, secs, activity_id, date, run_m, hard}`, one per race distance (`1k`, `mile`,
-  `5k`, `10k`, `half`, `marathon`) for a running sport
+- race_bests `{distance, metres, status, known, secs, activity_id, date, run_m, hard}`, one per race distance (`1k`,
+  `mile`, `5k`, `10k`, `half`, `marathon`) for a running sport
 - race_predictions `{distance, metres, from_distance, from_secs, fast_s, slow_s, reads_fast}`
 
 Name an exact sport type, or `available_sports` lists them. `setting` is the setting every block reads: the one named
@@ -194,13 +194,17 @@ as in `power-curve`. `threshold_reason_code`, `threshold_reason`, `threshold_nex
 pace and what sets one (an erg's are its FTP's), empty when it has one.
 
 For a run, `race_bests` holds the fastest time over each race distance in the window, a time over ground on the clock
-(not grade-adjusted, a stop the recording kept counted in it), the fastest stretch of the run named by `activity_id` and
-`run_m`, whatever its length; `known: false` means no run in the window covered it, so say the athlete has not run it
-rather than reading a 0. `hard` says the run stands on a hard effort (ADR 0024) or a marked test. `race_predictions`
+(not grade-adjusted; a stop, a pause or a lost fix the pace around it explains counts in it), the fastest stretch of the
+run named by `activity_id` and `run_m`, whatever its length. Read `status` before saying anything about a distance
+without a time: `not_run` means no run in the window came near it; `short` means the longest run recorded a little less
+(say "4.98 km recorded, just short", never a time over the distance); `not_timed` means a run recorded the distance but
+a GPS jump broke every stretch of it; `not_scored` means analyze has not read the run yet. `hard` says the best stood on
+a hard effort by its own heart rate (a quarter of its time above zone 3) or lies in a marked test. `race_predictions`
 gives Riegel ranges for the distances without a hard best of their own, from the nearest hard one no more than 2.2 times
-longer or shorter; quote the range, never one time, and for the marathon (`reads_fast`) say that Riegel reads it fast:
-half of recreational runners ran it 10 minutes or more slower. With none, `race_reason_code` and `race_reason` say why
-(an easy run predicts no race), and what would set one.
+longer or shorter, and leaves out a distance already run in a time inside or under its range; quote the range, never one
+time, and for the marathon (`reads_fast`) say that Riegel reads it fast: half of recreational runners ran it 10 minutes
+or more slower. With none, `race_reason_code` and `race_reason` say why (an easy run predicts no race), and what would
+set one.
 
 ### `stride tte <watts> [sport]`
 

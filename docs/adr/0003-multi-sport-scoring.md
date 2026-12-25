@@ -1132,11 +1132,12 @@ every measured grade but level.
 A walk's or a hike's load is not scored by its speed (#895), so no load, threshold or split moves. What reads a walk's
 graded speed, and so moves on a walk or a hike that records altitude: its pace bests (`best_300s_speed`,
 `best_600s_speed`, `best_20min_speed` with their spans and the wall and zone 5 seconds of the 5- and 10-minute ones),
-its bests after 30, 60 and 90 moving minutes, its pace decoupling, its detected pace segments, and its working and
-resting reading (`work_s`, `rest_s`, `work_longest_s`, `work_speed`), where a second beside a climb is walking when its
-speed graded by the climb's cost reaches 0.5 m/s. On the recordings the expects build, the hike of `Curves.climb_hike`,
-a 30% climb at 0.35 m/s between flats at 1.3 m/s, reads its 5-minute best on the climb at 1.56 m/s on the flat, where
-the running curve read the climb at 1.22 and the best on the flat legs at 1.3 m/s (the expect headed
+and so the critical speed and D' `pace-curve Walk` and `pace-curve Hike` fit from them, its bests after 30, 60 and 90
+moving minutes, its pace decoupling, its detected pace segments, and its working and resting reading (`work_s`,
+`rest_s`, `work_longest_s`, `work_speed`), where a second beside a climb is walking when its speed graded by the climb's
+cost reaches 0.5 m/s. On the recordings the expects build, the hike of `Curves.climb_hike`, a 30% climb at 0.35 m/s
+between flats at 1.3 m/s, reads its 5-minute best on the climb at 1.56 m/s on the flat, where the running curve read the
+climb at 1.22 and the best on the flat legs at 1.3 m/s (the expect headed
 `A steep, slow climb inside a hike is walked`); a hike up a 20% grade at 0.7 m/s reads 2.21 m/s where it read 1.75 (the
 expect headed `Walks recorded by a phone's GPS`); and a climb up 30% hiked in bursts, 20 s at 0.4 m/s and 20 s at 0.12,
 reads every second as hiking, where the running curve read each slow stretch, 0.42 m/s on the flat, as a rest (the

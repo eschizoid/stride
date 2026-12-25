@@ -1476,23 +1476,47 @@ Analyze :: [].{
 			}
 		# A run's fastest time over each race distance (Curves.race_best), read
 		# from its recording by the rules its pace bests read it by, NULL beside
-		# none: a run that never covered the distance, any sport outside the
-		# run family, and a time faster than the world record over the
-		# distance allows (Thresholds.run_record_speed), which only a
-		# recording fault reaches.
+		# none: a run that never covered the distance unbroken by a jump, any
+		# sport outside the run family, and a time faster than the world record
+		# over the distance allows (Thresholds.race_time_holds), which only a
+		# recording fault reaches. Beside each best, the seconds of its own
+		# stretch whose heart rate sat above the zone 3 ceiling
+		# (Thresholds.effort_seconds), NULL where heart rate covers less than
+		# half of it, which Thresholds.race_hard judges. `race_read` is 1 on a
+		# run analyze read for its race distances and NULL on every other row,
+		# so a run not yet read is told from one that covered none.
+		is_run = Sports.canonical(row.sport) == Sports.canonical("Run")
 		race_rules = { bound: rec_bound, break_s: brk, still: Pace.pace_still(rec), gait: Pace.gait(rec) }
-		race_binding = |metres|
-			if Sports.canonical(row.sport) != Sports.canonical("Run") {
-				Null
-			} else {
+		race_of = |metres|
+			if is_run {
 				match Curves.race_best(pace_triple, metres, race_rules) {
-					Ok(b) if b.secs > 0.0 and metres / b.secs <= Thresholds.run_record_speed(metres) => Real(b.secs)
-					_ => Null
+					Ok(b) if Thresholds.race_time_holds(metres, b.secs) => Ok(b)
+					_ => Err(NoBest)
 				}
+			} else {
+				Err(NoBest)
 			}
-		race_columns = Str.join_with(List.map(Races.distances, |d| d.column), ", ")
-		race_params = Str.join_with(List.map(Races.distances, |d| ":${d.column}"), ", ")
-		race_bindings = List.map(Races.distances, |d| { name: ":${d.column}", value: race_binding(d.metres) })
+		race_pair = |d| {
+			best = race_of(d.metres)
+			secs =
+				match best {
+					Ok(b) => Real(b.secs)
+					Err(_) => Null
+				}
+			above =
+				match best {
+					Ok(b) =>
+						match Thresholds.effort_seconds(hr_1s_pairs, { first_t: b.first_t, last_t: b.last_t }, row_zb) {
+							Seconds(s) => Integer(s.to_i64_wrap())
+							Unjudged => Null
+						}
+					Err(_) => Null
+				}
+			[{ name: ":${d.column}", value: secs }, { name: ":${d.z4_column}", value: above }]
+		}
+		race_columns = Str.join_with(List.append(List.join(List.map(Races.distances, |d| [d.column, d.z4_column])), "race_read"), ", ")
+		race_params = Str.join_with(List.append(List.join(List.map(Races.distances, |d| [":${d.column}", ":${d.z4_column}"])), ":race_read"), ", ")
+		race_bindings = List.append(List.join(List.map(Races.distances, race_pair)), { name: ":race_read", value: if (is_run) Integer(1) else Null })
 		# durability (Durability.durability_kj / durability_moving_s): the best at
 		# each duration after the session's first 500/1000/2000 kJ of work, on
 		# the same 1 Hz watts the power bests read, and after its first 30/60/90
