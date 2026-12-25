@@ -214,7 +214,7 @@ UpdateCoach :: [].{
 		d = if (on_views) dk else { ..dk, mouse: { ..dk.mouse, buttons: List.map(dk.mouse.buttons, |_| 0), wheel_x: 0.0, wheel_y: 0.0 } }
 		pointer = d.mouse.delta()
 		# a still window never sees the pointer, wherever the mouse rests
-		seen = !(model.still) and Frame.pointer_seen(model.pointer_seen, pointer, d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or (d.mouse.wheel_delta()).x != 0.0 or (d.mouse.wheel_delta()).y != 0.0)
+		seen = !(model.still) and Frame.pointer_seen(model.pointer_seen, pointer, d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or d.mouse.is_button_pressed(Left) or d.mouse.is_button_pressed(Right) or (d.mouse.wheel_delta()).x != 0.0 or (d.mouse.wheel_delta()).y != 0.0)
 		m0 = if (on_views) Frame.pointer_at(seen, { x: raw.x, y: raw.y - shift }) else { x: -1.0, y: -1.0 }
 		# the open state and the split are kept once they settle: a key, a
 		# directive or a double click, or the end of a drag. One save is in

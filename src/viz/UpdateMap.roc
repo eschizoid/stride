@@ -67,11 +67,11 @@ UpdateMap :: [].{
 	CacheWrite : [Untouched, Stored, Failed(Str)]
 
 	# A tile's answer lands in its slot (Tiles.land) and has the tiles planned
-	# again. One that brings a tile repaints the picture, so the view sharpens
-	# as each arrives; one that brings none leaves the picture as it is. A
-	# store that failed is named on the map until a later store succeeds, so a
-	# cache that cannot be written shows rather than being fetched into again
-	# and again.
+	# again. One that brings a tile asks for the picture to be repainted
+	# (sharpen_due), so the view sharpens as the tiles arrive; one that
+	# brings none leaves the picture as it is. A store that failed is named
+	# on the map until a later store succeeds, so a cache that cannot be
+	# written shows rather than being fetched into again and again.
 	tile_landed : Ui.Model, Tiles.Answer, CacheWrite, U64 -> Ui.Model
 	tile_landed = |m0, ans, cache, tick| {
 		m = match cache {
@@ -80,10 +80,46 @@ UpdateMap :: [].{
 			Failed(e) => { ..m0, map: { ..m0.map, cache_err: e } }
 		}
 		match ans {
-			Read(r) => { ..m, map: { ..m.map, tiles: Tiles.land(m.map.tiles, ans, tick), painted: StateMap.unpainted, plan_due: Bool.True, names: MapPlaces.merge(m.map.names, MapPlaces.found(m.map.data.places, m.map.data.origin, r.key, r.tile)), naming: naming_after(m.map.naming, ans) } }
+			Read(r) => { ..m, map: { ..m.map, tiles: Tiles.land(m.map.tiles, ans, tick), sharpen: Bool.True, plan_due: Bool.True, names: MapPlaces.merge(m.map.names, MapPlaces.found(m.map.data.places, m.map.data.origin, r.key, r.tile)), naming: naming_after(m.map.naming, ans) } }
 			Absent(_) => { ..m, map: { ..m.map, tiles: Tiles.land(m.map.tiles, ans, tick), plan_due: Bool.True, naming: naming_after(m.map.naming, ans) } }
 		}
 	}
+
+	# Whether the tiles that have landed since the picture was painted
+	# repaint it now: once no tile of the view is still on its way, or once
+	# the picture is sharpen_ticks old, so a view whose tiles land one after
+	# another sharpens a few times a second rather than once for each tile.
+	sharpen_due : Ui.Model, U64 -> Bool
+	sharpen_due = |model, tick| model.map.sharpen and (!(Map.fetching(model)) or tick - U64.min(tick, model.map.paint_tick) >= sharpen_ticks)
+
+	sharpen_ticks : U64
+	sharpen_ticks = Frame.ticks_per_second / 4
+
+	# A glide lands at once on any press, a key, a button or the wheel
+	# (press), and when `forced`, as a directive from the bus or a capture
+	# waiting is, so the press acts on the view the glide was going to and a
+	# capture or a directive reads the view at rest.
+	lands : Ui.Model, Bool, Bool -> Ui.Model
+	lands = |model, press, forced|
+		match model.map.glide {
+			Gliding(_) if press or forced => { ..model, map: { ..model.map, glide: Still } }
+			_ => model
+		}
+
+	# whether the frame's input holds a press: a key or a button that went
+	# down, or a turn of the wheel
+	pressed : Devices.Snapshot -> Bool
+	pressed = |d|
+		d.mouse.is_button_pressed(Left) or d.mouse.is_button_pressed(Right) or (d.mouse.wheel_delta()).y != 0.0 or (d.mouse.wheel_delta()).x != 0.0 or List.any(
+			d.events,
+			|e|
+				match e {
+					KeyPressed(_) => Bool.True
+					ButtonPressed(_, _) => Bool.True
+					Wheel(_) => Bool.True
+					_ => Bool.False
+				},
+		)
 
 	# The newest load's map lands and is repainted, its playback bands and
 	# markers built again, and a map marked stale while it was read is read
@@ -198,8 +234,8 @@ UpdateMap :: [].{
 	# What the map views draw this frame once the picture and heat's
 	# texture are known: playback's speed bands, clock and markers, and
 	# whether the picture is repainted.
-	paint_step : { model : Ui.Model, model0 : Ui.Model, d : Devices.Snapshot, win : { w : F32, h : F32 }, view2 : U8, tick : U64, map_heat2 : [Unbuilt, Unavailable({ w : F32, h : F32 }), Ready({ rt : Draw.RenderTexture, shader : Shader({ top : F32 }), w : F32, h : F32 })], map_fresh : Bool, map_zoomed : Bool, map_resized : Bool, map_idle : Bool, map_shown : Geo.Cam, map_card2 : StateMap.Card } -> { map2 : Db.MapData, map_speed2 : [Unbuilt, Built({ tick : U64, longest : F32 })], map_play2 : { secs : F32, paused : Bool }, map_marks2 : Motion.Marks, map_paint2 : Bool }
-	paint_step = |{ model, model0, d, win, view2, tick, map_heat2, map_fresh, map_zoomed, map_resized, map_idle, map_shown, map_card2 }| {
+	paint_step : { model : Ui.Model, model0 : Ui.Model, d : Devices.Snapshot, win : { w : F32, h : F32 }, view2 : U8, tick : U64, map_heat2 : [Unbuilt, Unavailable({ w : F32, h : F32 }), Ready({ rt : Draw.RenderTexture, shader : Shader({ top : F32 }), w : F32, h : F32 })], map_fresh : Bool, map_zoomed : Bool, map_resized : Bool, map_idle : Bool, map_rests : Bool, map_shown : Geo.Cam, map_card2 : StateMap.Card } -> { map2 : Db.MapData, map_speed2 : [Unbuilt, Built({ tick : U64, longest : F32 })], map_play2 : { secs : F32, paused : Bool }, map_marks2 : Motion.Marks, map_paint2 : Bool }
+	paint_step = |{ model, model0, d, win, view2, tick, map_heat2, map_fresh, map_zoomed, map_resized, map_idle, map_rests, map_shown, map_card2 }| {
 		map_heat_fresh = match (model.map.heat, map_heat2) {
 			(Ready(a), Ready(b)) => a.w != b.w or a.h != b.h
 			(_, Ready(_)) => Bool.True
@@ -221,22 +257,24 @@ UpdateMap :: [].{
 		# paused playback places its markers once and keeps them
 		# (Motion.step_marks); running, each frame places its own
 		map_marks2 = Motion.step_marks(model.map.marks, { view: view2, paused: map_play2.paused, was_view: model.view, was_paused: model.map.play.paused, rebuilt: speed_now }, |_| Map.markers({ ..model, map: { ..model.map, data: map2, speed: map_speed2, play: map_play2 } }))
-		map_paint2 = Map.is_map(view2) and (speed_now or map_fresh or map_heat_fresh or view2 != model.map.painted_view or map_zoomed or map_resized or (map_idle and !(same_cam(map_shown, model.map.painted))) or Map.card_key({ ..model, win, map: { ..model.map, card: model0.map.card } }, Scene.measure_of(model)) != Map.card_key({ ..model, win, map: { ..model.map, card: map_card2 } }, Scene.measure_of(model)))
+		map_paint2 = Map.is_map(view2) and (speed_now or map_fresh or map_heat_fresh or view2 != model.map.painted_view or map_zoomed or map_resized or (map_rests and sharpen_due(model, tick)) or (map_idle and !(same_cam(map_shown, model.map.painted))) or Map.card_key({ ..model, win, map: { ..model.map, card: model0.map.card } }, Scene.measure_of(model)) != Map.card_key({ ..model, win, map: { ..model.map, card: map_card2 } }, Scene.measure_of(model)))
 		{ map2, map_speed2, map_play2, map_marks2, map_paint2 }
 	}
 
-	# The map views' load and tiles for this frame: whether the camera shows
-	# a zoom a notch or more from the picture's, whether the window was
-	# resized, whether the camera is at rest (no drag held, and the wheel's
-	# swipe settled), whether the map is read again, and the tiles the
-	# camera wants (Tiles.plan). The read and the fetches are spawned by the
-	# caller.
-	tiles_step : { model : Ui.Model, win : { w : F32, h : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, tick : U64, map_drag2 : StateMap.Press, map_shown : Geo.Cam, map_swipe2 : Notch.Swipe } -> { map_zoomed : Bool, map_resized : Bool, map_idle : Bool, map_spawn : Bool, map_gen2 : U64, planning : Bool, tile_plan : Tiles.Plan, template : Str }
-	tiles_step = |{ model, win, layout, view2, tick, map_drag2, map_shown, map_swipe2 }| {
-		map_zoomed = notch_off(model.map.painted, map_shown)
+	# The map views' load and tiles for this frame: whether the camera on
+	# screen shows a zoom a notch or more from the picture's, whether the
+	# window was resized, whether the camera is at rest (no drag held, the
+	# wheel's swipe settled, and the picture free to be painted, map_rests,
+	# which it is not part way through a slide), whether the map is read
+	# again, and the tiles the view the camera rests at wants (Tiles.plan),
+	# so a glide asks for the tiles of where it goes as it starts. The read
+	# and the fetches are spawned by the caller.
+	tiles_step : { model : Ui.Model, win : { w : F32, h : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, tick : U64, map_drag2 : StateMap.Press, map_shown : Geo.Cam, map_rest : Geo.Cam, map_rests : Bool, map_swipe2 : Notch.Swipe } -> { map_zoomed : Bool, map_resized : Bool, map_idle : Bool, map_spawn : Bool, map_gen2 : U64, planning : Bool, tile_plan : Tiles.Plan, template : Str }
+	tiles_step = |{ model, win, layout, view2, tick, map_drag2, map_shown, map_rest, map_rests, map_swipe2 }| {
+		map_zoomed = map_rests and notch_off(model.map.painted, map_shown)
 		map_resized = layout.scale != model.ui_scale or win.w != model.win.w or win.h != model.win.h
 		at_rest = Notch.settled(map_swipe2, tick)
-		map_idle = at_rest and (
+		map_idle = at_rest and map_rests and (
 			match map_drag2 {
 				Idle => Bool.True
 				Held(_) => Bool.False
@@ -266,10 +304,10 @@ UpdateMap :: [].{
 			Err(_) => []
 		}
 		picker_due = List.any(picker_want, |k| !(List.any(model.map.tiles, |s| s.key == k)))
-		planning = tiles_on and at_rest and (picker_due or plan_now({ due: model.map.plan_due, was_map: Map.is_map(model.view), resized: map_resized, cam: map_shown, planned: model.map.planned, tick }))
+		planning = tiles_on and at_rest and (picker_due or plan_now({ due: model.map.plan_due, was_map: Map.is_map(model.view), resized: map_resized, cam: map_rest, planned: model.map.planned, tick }))
 		tile_plan =
 			if planning {
-				view_want = List.concat(List.map(Tiles.wanted(Map.cells({ ..model, win }, map_shown)), |c| c.key), List.drop_if(picker_want, |k| List.contains(List.map(Map.cells({ ..model, win }, map_shown), |c| c.key), k)))
+				view_want = List.concat(List.map(Tiles.wanted(Map.cells_near({ ..model, win }, map_rest)), |c| c.key), List.drop_if(picker_want, |k| List.contains(List.map(Map.cells({ ..model, win }, map_rest), |c| c.key), k)))
 				want = List.concat(view_want, List.take_first(List.drop_if(model.map.naming.keys, |k| List.contains(view_want, k)), naming_batch))
 				Tiles.plan(model.map.tiles, want, model.map.source, tick, tile_retry_ticks)
 			} else {
@@ -318,9 +356,11 @@ UpdateMap :: [].{
 	# zooms at the cursor (wheel_step), `+` and `-` without Control a notch
 	# at the map's centre, a place picked opens on that place, 0 returns to
 	# the first place, and a move of the coach panel fits the open place
-	# again.
-	camera_step : { model : Ui.Model, d : Devices.Snapshot, ctrl : Bool, win : { w : F32, h : F32 }, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, tick : U64, wheel : { x : F32, y : F32 }, map_step : { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }, pane2 : Pane.State, pick : Pick } -> { map_drag2 : StateMap.Press, map_cam2 : Geo.Cam, map_moved2 : Bool, map_place2 : U64, map_shown : Geo.Cam, map_swipe2 : Notch.Swipe }
-	camera_step = |{ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick }| {
+	# again. Each is worked from the camera the map rests at, and comes back
+	# as the camera it rests at now (map_cam2, map_rest), the glide on its
+	# way there (map_glide2) and the camera on screen (map_shown).
+	camera_step : { model : Ui.Model, d : Devices.Snapshot, ctrl : Bool, win : { w : F32, h : F32 }, m : { x : F32, y : F32 }, layout : { scale : F32, w : F32, h : F32 }, view2 : U8, tick : U64, wheel : { x : F32, y : F32 }, map_step : { press : StateMap.Press, click : Try(Geo.Pt, [NoClick]) }, pane2 : Pane.State, pick : Pick, glides : Bool } -> { map_drag2 : StateMap.Press, map_cam2 : Geo.Cam, map_moved2 : Bool, map_place2 : U64, map_shown : Geo.Cam, map_rest : Geo.Cam, map_glide2 : StateMap.Glide, map_swipe2 : Notch.Swipe }
+	camera_step = |{ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick, glides }| {
 		# the map camera: the wheel zooms at the cursor, whether Control is
 		# held or not, except while the list of places is open, whose rows it
 		# scrolls instead; `+` (or `=`, the key it shares) and `-` zoom a notch
@@ -330,7 +370,7 @@ UpdateMap :: [].{
 		# opening view. A session picked frames its own route. A UI resize
 		# moves every logical point, so a drag spanning one is not carried.
 		map_r = Map.rect(win)
-		map_cam0 = Map.cam({ ..model, win })
+		map_cam0 = Map.rest_cam({ ..model, win })
 		on_map = m.x >= map_r.x and m.x <= map_r.x + map_r.w and m.y >= map_r.y and m.y <= map_r.y + map_r.h
 		map_drag2 = if (Map.is_map(view2)) map_step.press else Idle
 		map_dragged = match (model.map.drag, map_drag2) {
@@ -383,8 +423,23 @@ UpdateMap :: [].{
 			Err(_) => Bool.False
 		}
 		map_moved2 = if (on_route) Bool.True else if (map_refit) Bool.False else model.map.moved or map_did_drag or map_zoomed
-		map_shown = Map.cam({ ..model, win, map: { ..model.map, moved: map_moved2, cam: map_cam2, place: map_place2 } })
-		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown, map_swipe2: wheeled.swipe }
+		map_rest = Map.rest_cam({ ..model, win, map: { ..model.map, moved: map_moved2, cam: map_cam2, place: map_place2 } })
+		# a change of place, 0, + and - glide from the camera on screen to
+		# where the map then rests (Map.glide_how), unless `glides` is off, as
+		# it is for a directive, a capture and a still window, which land at
+		# once; a glide that has run its time lands
+		on_screen = Map.cam({ ..model, win, tick })
+		glided = map_fit or picked or key_notches != 0.0
+		map_glide2 =
+			if glided and glides and !(same_cam(on_screen, map_rest)) {
+				Gliding({ from: on_screen, at: tick, ms: Map.glide_ms, how: if (key_notches != 0.0) Slide else Map.glide_how(on_screen, map_rest, map_r) })
+			} else if glided or !(Map.gliding(model.map.glide, tick)) {
+				Still
+			} else {
+				model.map.glide
+			}
+		map_shown = Map.glide_cam(map_rest, map_glide2, tick)
+		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown, map_rest, map_glide2, map_swipe2: wheeled.swipe }
 	}
 
 	# the naming tiles a plan asks for beside the view's: a few at a time,
@@ -413,9 +468,10 @@ expect {
 		and UpdateMap.plan_now({ ..still, resized: Bool.True }) and UpdateMap.plan_now({ ..still, cam: { ..cam, mpp: 1.6 } }) and UpdateMap.plan_now({ ..still, cam: { ..cam, cx: 15.0 } })
 }
 
-# a tile that lands is drawn and repaints the picture; a miss is recorded
-# and repaints nothing; either has the tiles planned again. A failed store
-# is named, a later store clears it, and an answer with no store leaves it
+# a tile that lands is drawn and asks for the picture to sharpen; a miss
+# is recorded and asks for nothing; either has the tiles planned again. A
+# failed store is named, a later store clears it, and an answer with no
+# store leaves it
 expect {
 	k = { z: 9, x: 130, y: 189 }
 	painted = { cx: 1.0, cy: 2.0, mpp: 3.0 }
@@ -425,7 +481,7 @@ expect {
 	read = UpdateMap.tile_landed(m, got, Untouched, 7)
 	miss = UpdateMap.tile_landed(m, Absent({ key: k, tried: Bool.True }), Untouched, 7)
 	failed = UpdateMap.tile_landed(m, got, Failed("could not keep a street-map tile: disk I/O error"), 7)
-	read.map.painted == StateMap.unpainted and Tiles.drawn(read.map.tiles, k) == Ok(Mvt.empty) and miss.map.painted == painted and List.map(miss.map.tiles, |s| s.state) == [Failed(7)] and read.map.plan_due and miss.map.plan_due
+	read.map.sharpen and read.map.painted == painted and !(miss.map.sharpen) and Tiles.drawn(read.map.tiles, k) == Ok(Mvt.empty) and miss.map.painted == painted and List.map(miss.map.tiles, |s| s.state) == [Failed(7)] and read.map.plan_due and miss.map.plan_due
 		and failed.map.cache_err == "could not keep a street-map tile: disk I/O error" and Tiles.drawn(failed.map.tiles, k) == Ok(Mvt.empty)
 		and (UpdateMap.tile_landed(failed, got, Untouched, 8)).map.cache_err == failed.map.cache_err and (UpdateMap.tile_landed(failed, got, Stored, 8)).map.cache_err == ""
 }
@@ -535,7 +591,7 @@ zoom_model = |cam| {
 zoom_frame : Ui.Model, { y : F32, tick : U64, at : { x : F32, y : F32 }, ctrl : Bool, keys : List(Keys.Key) } -> Ui.Model
 zoom_frame = |model, f| {
 	d = List.fold(f.keys, Devices.none.with_mouse_wheel({ x: 0.0, y: f.y }), |acc, k| acc.with_key_pressed(k))
-	out = UpdateMap.camera_step({ model, d, ctrl: f.ctrl, win: model.win, m: f.at, layout: { scale: model.ui_scale, w: model.win.w, h: model.win.h }, view2: model.view, tick: f.tick, wheel: { x: 0.0, y: f.y }, map_step: { press: Idle, click: Err(NoClick) }, pane2: model.pane, pick: Keep })
+	out = UpdateMap.camera_step({ model, d, ctrl: f.ctrl, win: model.win, m: f.at, layout: { scale: model.ui_scale, w: model.win.w, h: model.win.h }, view2: model.view, tick: f.tick, wheel: { x: 0.0, y: f.y }, map_step: { press: Idle, click: Err(NoClick) }, pane2: model.pane, pick: Keep, glides: Bool.False })
 	{ ..model, map: { ..model.map, cam: out.map_cam2, moved: out.map_moved2, swipe: out.map_swipe2 } }
 }
 
@@ -657,7 +713,7 @@ expect {
 	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
 	m0 = zoom_model(c)
 	m = { ..m0, map: { ..m0.map, painted: c, planned: { cam: c, tick: 90 }, plan_due: Bool.False } }
-	step = |shown, swipe, tick| UpdateMap.tiles_step({ model: m, win: m.win, layout: { scale: m.ui_scale, w: m.win.w, h: m.win.h }, view2: 10, tick, map_drag2: Idle, map_shown: shown, map_swipe2: swipe })
+	step = |shown, swipe, tick| UpdateMap.tiles_step({ model: m, win: m.win, layout: { scale: m.ui_scale, w: m.win.w, h: m.win.h }, view2: 10, tick, map_drag2: Idle, map_shown: shown, map_rest: shown, map_rests: Bool.True, map_swipe2: swipe })
 	part = { ..c, mpp: 40.0 / F32.pow(1.25, 0.6) }
 	notch = { ..c, mpp: 40.0 / 1.25 }
 	swiping = { at: 100, notches: 0.6 }
@@ -672,3 +728,98 @@ expect {
 
 # a swipe settles after a tenth of a second of the window's ticks
 expect Notch.settle_ticks == Frame.ticks_per_second // 10
+
+# The map's camera for one frame with `keys` pressed at `tick`, the place
+# `pick` asked for, and glides on or off
+glide_frame : Ui.Model, List(Keys.Key), Bool, U64, UpdateMap.Pick -> { map_drag2 : StateMap.Press, map_cam2 : Geo.Cam, map_moved2 : Bool, map_place2 : U64, map_shown : Geo.Cam, map_rest : Geo.Cam, map_glide2 : StateMap.Glide, map_swipe2 : Notch.Swipe }
+glide_frame = |model, keys, glides, tick, pick| {
+	d = List.fold(keys, Devices.none, |acc, k| acc.with_key_pressed(k))
+	UpdateMap.camera_step({ model, d, ctrl: Bool.False, win: model.win, m: { x: 0.0, y: 0.0 }, layout: { scale: model.ui_scale, w: model.win.w, h: model.win.h }, view2: model.view, tick, wheel: { x: 0.0, y: 0.0 }, map_step: { press: Idle, click: Err(NoClick) }, pane2: model.pane, pick, glides })
+}
+
+# `+` glides: the map rests at once at the zoomed camera while the camera
+# on screen slides there from where it was, over Map.glide_ms, and lands;
+# with glides off, as for a directive, a capture or a still window, it is
+# there at once
+expect {
+	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
+	m = zoom_model(c)
+	r = Map.rect(m.win)
+	zoomed = Geo.zoom_at(c, r, 1.25, r.x + r.w / 2.0, r.y + r.h / 2.0)
+	plus = glide_frame(m, [KeyEqual], Bool.True, 100, Keep)
+	at_once = glide_frame(m, [KeyEqual], Bool.False, 100, Keep)
+	on_way = { ..m, tick: 100, map: { ..m.map, cam: plus.map_cam2, glide: plus.map_glide2 } }
+	mid = glide_frame(on_way, [], Bool.True, 109, Keep)
+	end = glide_frame(on_way, [], Bool.True, 118, Keep)
+	plus.map_glide2 == Gliding({ from: c, at: 100, ms: Map.glide_ms, how: Slide }) and plus.map_cam2 == zoomed and plus.map_rest == zoomed and plus.map_shown == c
+		and mid.map_glide2 == plus.map_glide2 and mid.map_shown.mpp < c.mpp and mid.map_shown.mpp > zoomed.mpp
+		and end.map_glide2 == Still and end.map_shown == zoomed
+		and at_once.map_glide2 == Still and at_once.map_shown == zoomed
+}
+
+# N to a place across an ocean fades rather than sliding, and lands on the
+# place's opening; 0 back to the first place does the same; a press or a
+# forced landing during a glide lands it before anything reads the camera
+expect {
+	base = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), view: 10 }
+	m = { ..base, map: { ..base.map, data: Gate.trip_fixture, load: Loaded } }
+	home = Map.cam(m)
+	away = glide_frame(m, [KeyN], Bool.True, 100, Go(1))
+	there = { ..m, tick: 130, map: { ..m.map, place: away.map_place2, glide: Still } }
+	back = glide_frame(there, [Key0], Bool.True, 130, Keep)
+	on_way = { ..m, map: { ..m.map, place: 1, glide: away.map_glide2 } }
+	away.map_glide2 == Gliding({ from: home, at: 100, ms: Map.glide_ms, how: Fade }) and away.map_place2 == 1 and away.map_shown == home
+		and back.map_place2 == 0 and back.map_rest == home and back.map_glide2 == Gliding({ from: Map.cam(there), at: 130, ms: Map.glide_ms, how: Fade })
+		and (UpdateMap.lands(on_way, Bool.True, Bool.False)).map.glide == Still and (UpdateMap.lands(on_way, Bool.False, Bool.True)).map.glide == Still
+		and (UpdateMap.lands(on_way, Bool.False, Bool.False)).map.glide == away.map_glide2
+		and UpdateMap.pressed(Devices.none.with_mouse_button_pressed(Left)) and UpdateMap.pressed(Devices.none.with_mouse_wheel({ x: 0.0, y: -1.0 })) and !(UpdateMap.pressed(Devices.none.with_mouse_delta({ x: 4.0, y: 2.0 })))
+}
+
+# Tiles that land ask the picture to sharpen: at once once no tile of the
+# view is on its way, else once the picture is sharpen_ticks old; a picture
+# that has nothing new never repaints for it
+expect {
+	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
+	m0 = zoom_model(c)
+	keys = List.map(Map.cells(m0, c), |cell| cell.key)
+	drawn = { ..m0, map: { ..m0.map, sharpen: Bool.True, paint_tick: 100, tiles: List.map(keys, |k| { key: k, state: Drawn(Mvt.empty), refresh: Done, used: 0 }) } }
+	waiting = { ..drawn, map: { ..drawn.map, tiles: List.map(keys, |k| { key: k, state: Fetching, refresh: Done, used: 0 }) } }
+	UpdateMap.sharpen_due(drawn, 101) and !(UpdateMap.sharpen_due(waiting, 101)) and UpdateMap.sharpen_due(waiting, 100 + UpdateMap.sharpen_ticks)
+		and !(UpdateMap.sharpen_due({ ..drawn, map: { ..drawn.map, sharpen: Bool.False } }, 101))
+}
+
+# Part way through a slide the picture is neither repainted for its zoom
+# nor at rest, and the tiles planned are those of the view it is gliding
+# to; once it lands, the picture is repainted where it rests
+expect {
+	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
+	m0 = zoom_model(c)
+	m = { ..m0, map: { ..m0.map, painted: c, planned: { cam: c, tick: 90 }, plan_due: Bool.False } }
+	rest = { ..c, mpp: 40.0 / 1.25 / 1.25 }
+	step = |shown, rests| UpdateMap.tiles_step({ model: m, win: m.win, layout: { scale: m.ui_scale, w: m.win.w, h: m.win.h }, view2: 10, tick: 100, map_drag2: Idle, map_shown: shown, map_rest: rest, map_rests: rests, map_swipe2: Notch.no_swipe })
+	sliding = step({ ..c, mpp: 36.0 }, Bool.False)
+	landed = step(rest, Bool.True)
+	!(sliding.map_zoomed) and !(sliding.map_idle) and sliding.planning and List.all(sliding.tile_plan.start, |k| List.contains(List.map(Tiles.wanted(Map.cells(m, rest)), |cell| cell.key), k))
+		and landed.map_zoomed and landed.map_idle
+}
+
+# The tiles are asked for nearest the pointer first while it is over the
+# map, the tile under it first of all, and nearest the map's middle while
+# it is not; every tile of the view is still asked for
+expect {
+	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
+	m = { ..zoom_model(c), mouse_x: 0.0, mouse_y: 0.0 }
+	r = Map.rect(m.win)
+	under = |model, at|
+		match List.first(Map.cells_near(model, c)) {
+			Ok(cell) => {
+				p = Tiles.place(c, r, model.map.data.origin, cell.key.z, cell.col, U64.to_i64_wrap(cell.key.y))
+				side = p.k * Mvt.extent_units
+				p.x <= at.x and at.x < p.x + side and p.y <= at.y and at.y < p.y + side
+			}
+			Err(_) => Bool.False
+		}
+	left = { x: r.x + 10.0, y: r.y + r.h / 2.0 }
+	under({ ..m, mouse_x: left.x, mouse_y: left.y }, left) and under(m, { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+		and List.len(Map.cells_near(m, c)) == List.len(Map.cells(m, c)) and List.len(Map.cells(m, c)) > 1
+}

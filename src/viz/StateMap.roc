@@ -52,6 +52,12 @@ StateMap :: [].{
 	picker_closed : Picker
 	picker_closed = { fitted: Bool.False, fit_to: { w: 0.0, h: 0.0 }, views: PlaceMap.views_at(unpainted), from: unpainted, at: 0, ms: 0.0, leaving: Staying, swipe: Notch.no_swipe }
 
+	# A move of the map card's camera under way: from the camera on screen
+	# when it began, since the tick `at`, `ms` long, either sliding and
+	# scaling the picture with the camera or fading the picture into the
+	# map's ground and the new one out of it (Map.glide_cam); Still at rest.
+	Glide : [Still, Gliding({ from : Geo.Cam, at : U64, ms : F32, how : [Slide, Fade] })]
+
 	# The places asked to be named from the street map (by their cells), and
 	# the naming tiles whose answers have not landed yet (MapPlaces.naming_keys)
 	Naming : { asked : List(I64), keys : List(Tiles.Key) }
@@ -71,6 +77,8 @@ StateMap :: [].{
 		# have, the view opens where Geo.opening puts it on the open place
 		cam : Geo.Cam,
 		moved : Bool,
+		# the move on its way to that camera, which the picture follows
+		glide : Glide,
 		# the place the map is open on, by its index in the data's places,
 		# 0 for the first, which the map opens on; and the names the street
 		# map has given the places so far (MapPlaces)
@@ -96,6 +104,10 @@ StateMap :: [].{
 		# picture holds once it has
 		paint : Bool,
 		painted : Geo.Cam,
+		# tiles have landed since the picture was painted, and the tick it was
+		# last painted at (UpdateMap.sharpen_due)
+		sharpen : Bool,
+		paint_tick : U64,
 		# the mode the picture was painted for, since each mode paints its own
 		painted_view : U8,
 		# the heat mode's texture of summed passes and the shader that
@@ -143,6 +155,7 @@ StateMap :: [].{
 		stale: Bool.False,
 		cam: unpainted,
 		moved: Bool.False,
+		glide: Still,
 		place: 0,
 		names: [],
 		list: list_closed,
@@ -153,6 +166,8 @@ StateMap :: [].{
 		rt: NoTarget,
 		paint: Bool.False,
 		painted: unpainted,
+		sharpen: Bool.False,
+		paint_tick: 0,
 		painted_view: 0,
 		heat: Unbuilt,
 		play: { secs: 0.0, paused: Bool.False },
