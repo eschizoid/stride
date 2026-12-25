@@ -8,6 +8,7 @@ import DemoView
 import DemoLod
 import DemoDraw
 import DemoCatalog
+import DemoPack
 
 GateDemo :: [].{
 	# --- bytes -------------------------------------------------------------------
@@ -126,7 +127,7 @@ GateDemo :: [].{
 		laid = List.fold(kept, { at: 0, text: [], bytes: [] }, |st, (name, b)| { at: st.at + List.len(b), text: List.append(st.text, "\"${name}\":[${U64.to_str(st.at)},${U64.to_str(List.len(b))}]"), bytes: List.concat(st.bytes, b) })
 		view = "{\"center\":[0,1,0],\"from\":[0,0,1],\"height\":4,\"width\":2}"
 		guide = "{\"center\":[0,0.5,0],\"from\":[1,0,0],\"height\":2,\"width\":1,\"radius\":0.5}"
-		head = "{\"rig\":\"body\",\"fps\":30,\"paths\":{\"good\":\"good\",\"knees\":\"knees\",\"tempo\":\"good\"},\"timings\":null,\"counts\":[9,3],\"colors\":[1,2],\"camera\":${view},\"guides\":{\"knees\":${guide}},\"prop\":\"bell\",\"rigid\":[\"x\"],\"bounds\":[[-1,0,-1],[1,3.5,1]],\"layout\":{${Str.join_with(laid.text, ",")}}}"
+		head = "{\"rig\":\"body\",\"fps\":30,\"paths\":{\"good\":\"good\",\"knees\":\"knees\",\"tempo\":\"good\"},\"timings\":null,\"counts\":[9,3],\"colors\":[1,2],\"camera\":${view},\"guides\":{\"knees\":${guide}},\"prop\":\"bell\",\"rigid\":[\"x\"],\"parts\":[[0,0.1,0.1,255],[1,0.2,0.3,0,0,0,0,1,1,1]],\"water\":1.5,\"shadows\":[[0.1,0.2,0.3,0.05]],\"bounds\":[[-1,0,-1],[1,3.5,1]],\"layout\":{${Str.join_with(laid.text, ",")}}}"
 		raw = Str.to_utf8(head)
 		start = (8 + List.len(raw) + 15) // 16 * 16
 		whole = cat([Str.to_utf8(how.magic), le32(start), raw, List.repeat(32, start - 8 - List.len(raw)), laid.bytes])
@@ -142,11 +143,11 @@ GateDemo :: [].{
 	the_clip : DemoData.Clip
 	the_clip = match clip_of(plain) {
 		Ok(c) => c
-		Err(_) => { rig: "", fps: 0, frames: 0, forms: [], groups: [], muscles: 0, camera: { center: DemoData.origin, from: DemoData.origin, height: 0, width: 0, radius: 0 }, guides: [], regions: [], prop: NoProp, stationary: [], pieces: [], left_out: [], bounds: NoBounds }
+		Err(_) => { rig: "", fps: 0, frames: 0, forms: [], groups: [], muscles: 0, camera: { center: DemoData.origin, from: DemoData.origin, height: 0, width: 0, radius: 0 }, guides: [], regions: [], prop: NoProp, stationary: [], pieces: [], left_out: [], bounds: NoBounds, parts: [], rigid: [], water: NoWater, shadows: [] }
 	}
 
 	form : Str -> DemoData.Form
-	form = |id| List.find_first(the_clip.forms, |f| f.id == id).ok_or({ id: "", keys: 0, poses: [], bar: [], depth: [], rate: 0 })
+	form = |id| List.find_first(the_clip.forms, |f| f.id == id).ok_or({ id: "", keys: 0, poses: [], bar: [], depth: [], rate: 0, parts: [], rigid: [] })
 
 	near : F32, F32 -> Bool
 	near = |a, b| F32.abs(a - b) < 0.0001
@@ -204,8 +205,12 @@ expect GateDemo.the_clip.regions == [{ name: "knees", left: [0], right: [3] }]
 expect List.map(GateDemo.the_clip.guides, |g| (g.id, g.guide.radius)) == [("knees", 0.5)]
 expect GateDemo.the_clip.prop == Bar("bell")
 
-# a moving machine part is named as left out, not dropped in silence
-expect GateDemo.the_clip.left_out == ["rigid"]
+# the machine: a rigid part by its equipment file, a moving cylinder and a
+# box that stands still, the water's height and a soft spot on the floor;
+# nothing is left out
+expect GateDemo.the_clip.rigid == ["x"] and GateDemo.the_clip.left_out == [] and GateDemo.the_clip.water == Water(1.5)
+expect GateDemo.the_clip.parts == [{ shape: Cylinder, width: 0.1, depth: 0.1, colour: 255, ends: Moving(0) }, { shape: Box, width: 0.2, depth: 0.3, colour: 0, ends: Fixed({ x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 1 }) }]
+expect GateDemo.the_clip.shadows == [{ x: 0.1, z: 0.2, radius: 0.3 }]
 
 expect DemoData.clip_rig(GateDemo.clip_bytes(GateDemo.plain), "clip.bin") == Ok("body")
 
@@ -344,3 +349,92 @@ expect {
 	e = DemoView.eye(g, { yaw: 1.5707963, pitch: 0, zoom: 1 }, { x: 0, y: 0, w: 400, h: 400 }, { w: 400, h: 400 }, Within({ lo: { x: 0, y: 0, z: 0 }, hi: { x: 2, y: 2, z: 2 } }))
 	GateDemo.near3(e.target, { x: 0, y: 1, z: 1 })
 }
+
+# --- the machine's shapes and the floor -----------------------------------------------------
+shade_for_test : DemoPose.KitShade
+shade_for_test = { plate: { r: 77, g: 90, b: 104 }, handle: { r: 138, g: 155, b: 176 }, bright: 1 }
+
+# a cylinder is two rings and two capped ends, a box six faces, a ball a
+# grid of rows and columns, a floor disc a fan
+expect {
+	ls = DemoPose.lights_for({ x: 0, y: 0, z: 1 })
+	part = |shape| { shape, width: 0.1, depth: 0.1, colour: 0, ends: Fixed({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }) }
+	mesh = |shape| DemoPose.part_mesh(part(shape), { x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, ls, shade_for_test)
+	counts = |m| (List.len(m.verts), List.len(m.indices))
+	counts(mesh(Cylinder)) == (50, 144) and counts(mesh(Box)) == (24, 36) and counts(mesh(Ball)) == (91, 432)
+		and counts(DemoPose.disc(0, 0, 0, 1, { r: 0, g: 0, b: 0 }, 0)) == (25, 72)
+}
+
+# a cylinder's side keeps its half width from the line between its ends
+expect {
+	ls = DemoPose.lights_for({ x: 0, y: 0, z: 1 })
+	m = DemoPose.part_mesh({ shape: Cylinder, width: 0.2, depth: 0.2, colour: 0, ends: Moving(0) }, { x: 0, y: 0, z: 0 }, { x: 0, y: 2, z: 0 }, ls, shade_for_test)
+	List.all(List.take_first(m.verts, 24), |v| GateDemo.near(F32.sqrt(v.at.x * v.at.x + v.at.z * v.at.z), 0.1))
+}
+
+# a dark colour or the largest group is a plate, pad or frame; a light one
+# a handle or bar
+expect DemoPose.role_colour(0x24282c, Bool.False, shade_for_test) == shade_for_test.plate
+expect DemoPose.role_colour(0xd4dbde, Bool.False, shade_for_test) == shade_for_test.handle
+expect DemoPose.role_colour(0xd4dbde, Bool.True, shade_for_test) == shade_for_test.plate
+
+# a muscle with any share takes six tenths of the colour and more with more
+expect DemoPose.visible(0) == 0 and GateDemo.near(DemoPose.visible(0.5), 0.8) and DemoPose.visible(3) == 1
+
+# --- which body is drawn ---------------------------------------------------------------------
+# frames at 60 a second never call for the lighter body; frames at 30 a
+# second do after two seconds; a long stall counts for nothing
+expect {
+	run = |dt, n| List.fold(List.repeat(dt, n), { mean: 1.0 / 60.0, over: 0 }, |p, d| DemoDraw.paced_by(p, d))
+	!(DemoDraw.slow(run(1.0 / 60.0, 600))) and !(DemoDraw.slow(run(1.0 / 30.0, 30))) and DemoDraw.slow(run(1.0 / 30.0, 120)) and !(DemoDraw.slow(run(1.0, 10)))
+}
+
+# --- the library written smaller ----------------------------------------------------------------
+near_m : DemoData.M, DemoData.M -> Bool
+near_m = |p, q| List.all([p.a - q.a, p.b - q.b, p.c - q.c, p.d - q.d, p.e - q.e, p.f - q.f, p.g - q.g, p.h - q.h, p.i - q.i, p.j - q.j, p.k - q.k, p.l - q.l], |x| F32.abs(x) < 0.001)
+
+# a written clip reads back to the same poses, within the limit, keeps
+# every other array as it was, and is never written twice
+expect {
+	b = GateDemo.clip_bytes(GateDemo.plain)
+	match DemoPack.pack_clip(b, GateDemo.the_rig, "clip.bin") {
+		Ok(p) =>
+			match DemoData.read_clip(p.bytes, { joints: 4, tris: 4 }, "clip.bin") {
+				Ok(c) =>
+					p.worst < DemoPack.limit
+						and List.map(c.forms, |f| (f.id, f.keys)) == List.map(GateDemo.the_clip.forms, |f| (f.id, f.keys))
+						and List.all(List.map2(c.forms, GateDemo.the_clip.forms, |f, g| List.all(List.map2(f.poses, g.poses, near_m), |x| x)), |x| x)
+						and c.groups == GateDemo.the_clip.groups and c.regions == GateDemo.the_clip.regions and c.parts == GateDemo.the_clip.parts
+						and List.len(p.bytes) < List.len(b)
+						and DemoPack.pack_clip(p.bytes, GateDemo.the_rig, "clip.bin") == Err(Corrupt("clip.bin is written already"))
+				Err(_) => Bool.False
+			}
+		Err(_) => Bool.False
+	}
+}
+
+kit_head : Str
+kit_head = "{\"layout\":{\"positions\":[0,36],\"normals\":[36,36],\"indices\":[72,6]},\"counts\":[3],\"colors\":[2369580]}"
+
+kit_bytes : List(U8)
+kit_bytes = List.join([
+	List.join(List.map([0, 0, 0, 1, 0, 0, 0, 1, 0], GateDemo.lef)),
+	List.join(List.map([0, 0, 1, 0, 0, 1, 0, 0, 1], GateDemo.lef)),
+	List.join(List.map([0, 1, 2], GateDemo.le16)),
+])
+
+# written equipment reads back to the same points and normals and colours
+expect match DemoPack.pack_kit(kit_head, kit_bytes, "kit.bin") {
+	Ok(p) =>
+		match (DemoData.read_kit(p.head, p.bytes, "kit.bin"), DemoData.read_kit(kit_head, kit_bytes, "kit.bin")) {
+			(Ok(k), Ok(raw)) =>
+				List.all(List.map2(k.pos, raw.pos, |x, y| F32.abs(x.x - y.x) < 0.0001 and F32.abs(x.y - y.y) < 0.0001 and F32.abs(x.z - y.z) < 0.0001), |x| x)
+					and List.all(List.map2(k.nrm, raw.nrm, |x, y| F32.abs(x.z - y.z) < 0.01), |x| x)
+					and k.indices == raw.indices and k.group == raw.group and k.colours == raw.colours
+					and p.worst < 0.0001
+			_ => Bool.False
+		}
+	Err(_) => Bool.False
+}
+
+expect DemoPack.s16(-1) == [255, 255] and DemoPack.s16(300) == [44, 1] and DemoPack.back(-2.6) == -3 and DemoPack.back(100000) == 32767

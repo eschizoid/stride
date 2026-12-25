@@ -367,8 +367,10 @@ A lift's movement on a 3D body, drawn by the window itself (issue #1204), from t
 
 - `DemoData` reads a body, a clip and a piece of equipment from their bytes. Every way a file can be missing, short or
   wrong is a stated reason (`DemoData.say`), never a crash. A joint's pivot and whether it carries its points in its own
-  axes are read from the body's weights, so no body's numbers are written into the code. A clip part the reader does not
-  draw (moving machine parts, ramps between forms) is named in the clip's `left_out`, never dropped in silence.
+  axes are read from the body's weights, so no body's numbers are written into the code. It reads the machine too: rigid
+  parts that move as they are, simple shapes between two ends, a water surface, and the soft spots on the floor. A part
+  it does not draw is named in the clip's `left_out`, never dropped in silence. It also reads the library's written form
+  (`DemoPack`): poses as sixteen-bit quaternions and translations, equipment in sixteen and eight bits.
 - `DemoPose` blends the pose at a place on the path (the arms and hands turn around their joints, so a limb keeps its
   thickness), moves the skin on the processor (dual quaternions for the arms, matrices for the rest), and folds the
   light, the muscle colour and a mistake's mark into one tint per skin point. The muscle colour is the catalogue's share
@@ -377,7 +379,10 @@ A lift's movement on a 3D body, drawn by the window itself (issue #1204), from t
   mistake's own view, and walks the clip's frames at the speed asked.
 - `DemoDraw` loads a demo on a task and draws it in the stage, clipped to it. A pose is worked out in two stages, the
   skin on one frame and the light and vertices on the next, at most thirty poses a second, so no frame carries a whole
-  pose. Every colour it draws, the figure's tint and light included, is the caller's, in `DemoDraw.Look`.
+  pose. Every colour it draws, the figure's tint and light, the floor, the equipment and the stage behind included, is
+  the caller's, in `DemoDraw.Look`. It draws the whole body while the window holds its frame rate and the one-centimetre
+  body once two seconds of frames have come slower than one in 50 a second, keeping it until the demo is opened again,
+  so it never switches back and forth.
 - `DemoLod` makes a lighter body for a slower machine: skin points gathered in cubes, a cube's drawn vertices kept apart
   by their place in the picture, so the geometry never opens at an edge and no triangle samples across the picture's
   islands.

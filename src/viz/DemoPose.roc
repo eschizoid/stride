@@ -9,7 +9,9 @@ DemoPose :: [].{
 	M : DemoData.M
 	Rgb : { r : U8, g : U8, b : U8 }
 	Dq : { r : Q, d : Q }
-	Posed : { mats : List(M), bar : V3 }
+	# a pose: each joint's matrix, the bar, and the two poses it lies
+	# between (`key` and the next, a fraction `t` of the way)
+	Posed : { mats : List(M), bar : V3, key : U64, t : F32 }
 
 	loop = DemoData.loop
 	origin = DemoData.origin
@@ -93,23 +95,7 @@ DemoPose :: [].{
 	}
 
 	matrix_of : Q, V3 -> M
-	matrix_of = |q, t| {
-		{ x, y, z, w } = q
-		{
-			a: 1 - 2 * (y * y + z * z),
-			b: 2 * (x * y - w * z),
-			c: 2 * (x * z + w * y),
-			d: t.x,
-			e: 2 * (x * y + w * z),
-			f: 1 - 2 * (x * x + z * z),
-			g: 2 * (y * z - w * x),
-			h: t.y,
-			i: 2 * (x * z - w * y),
-			j: 2 * (y * z + w * x),
-			k: 1 - 2 * (x * x + y * y),
-			l: t.z,
-		}
-	}
+	matrix_of = DemoData.matrix_of
 
 	apply : M, V3 -> V3
 	apply = |m, p| {
@@ -207,7 +193,7 @@ DemoPose :: [].{
 		)
 		bar_a = List.get(form.bar, key).ok_or(origin)
 		bar_b = List.get(form.bar, key + 1).ok_or(bar_a)
-		{ mats, bar: add(bar_a, scale(sub(bar_b, bar_a), t)) }
+		{ mats, bar: add(bar_a, scale(sub(bar_b, bar_a), t)), key, t }
 	}
 
 	# --- the skin ------------------------------------------------------------------
@@ -381,11 +367,11 @@ DemoPose :: [].{
 	# Each point's share of the muscle colour: the largest share of the
 	# muscles its triangles belong to, then softened over its neighbours so a
 	# muscle's edge fades. `shares` is in the clip's muscle order; a share
-	# outside 0 to 1 is held to it, and a working muscle takes at least a
-	# quarter of the colour, so a small share still shows.
-	# a share as colour: none for no share, a quarter and up for any other
+	# outside 0 to 1 is held to it, and a working muscle takes at least six
+	# tenths of the colour, so a small share still shows.
+	# a share as colour: none for no share, six tenths and up for any other
 	visible : F32 -> F32
-	visible = |s| if (s <= 0) 0 else 0.25 + 0.75 * F32.min(1, s)
+	visible = |s| if (s <= 0) 0 else 0.6 + 0.4 * F32.min(1, s)
 
 	muscle_paint : DemoData.Rig, List(U8), List(F32) -> List(F32)
 	muscle_paint = |rig, groups, shares| {
@@ -441,30 +427,172 @@ DemoPose :: [].{
 	}
 
 	# --- equipment ---------------------------------------------------------------------
+	# 0, 1, ..., n - 1
+	upto : U64 -> List(U64)
+	upto = |n| loop(0, n, List.with_capacity(n), |acc, i| List.append(acc, i))
+
+	# How equipment is coloured: the colour of plates, pads and frames, the
+	# colour of handles and bars, and how bright the light on them is.
+	KitShade : { plate : Rgb, handle : Rgb, bright : F32 }
+
+	# A colour from a file read as a role: a dark one (a plate, a pad) or the
+	# piece's largest group of triangles (its frame) takes the plate colour,
+	# every other (a handle, a bar, a pin) the handle colour.
+	role_colour : U64, Bool, KitShade -> Rgb
+	role_colour = |colour, largest, shade| {
+		r = ((colour // 65536) % 256).to_f32()
+		g = ((colour // 256) % 256).to_f32()
+		b = (colour % 256).to_f32()
+		luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+		if (largest or luma < 0.35) shade.plate else shade.handle
+	}
+
+	lit_rgb : Rgb, F32 -> Rgb
+	lit_rgb = |c, lit| { r: to_u8(c.r.to_f32() * lit), g: to_u8(c.g.to_f32() * lit), b: to_u8(c.b.to_f32() * lit) }
+
 	# Each point of a piece of equipment, placed and lit: `place` moves a
-	# point, `turn_n` turns a normal. A group the file gives no colour takes
-	# `plain`; `bright` is how bright the light is.
-	kit_points : DemoData.Kit, Lights, { plain : Rgb, bright : F32 }, (V3 -> V3), (V3 -> V3) -> List({ at : V3, tint : Rgb })
+	# point, `turn_n` turns a normal.
+	kit_points : DemoData.Kit, Lights, KitShade, (V3 -> V3), (V3 -> V3) -> List({ at : V3, tint : Rgb })
 	kit_points = |kit, ls, shade, place, turn_n| {
-		colours = kit.colours
 		group = kit.group
 		nrm = kit.nrm
-		plain = shade.plain
-		bright = shade.bright
+		biggest = List.fold_with_index(kit.counts, { n: 0, at: 0 }, |m, c, i| if (c > m.n) { n: c, at: i } else m).at
+		roles = List.map_with_index(kit.colours, |c, i| role_colour(c, i == biggest, shade))
 		List.map_with_index(
 			kit.pos,
 			|p, v| {
-				lit = bright * light(ls, normalize(turn_n(List.get(nrm, v).ok_or(origin))))
-				tint =
-					match List.get(colours, List.get(group, v).ok_or(0).to_u64()) {
-						Ok(colour) => {
-							part = |shift| to_u8(((colour // shift) % 256).to_f32() * lit)
-							{ r: part(65536), g: part(256), b: part(1) }
-						}
-						Err(_) => { r: to_u8(plain.r.to_f32() * lit), g: to_u8(plain.g.to_f32() * lit), b: to_u8(plain.b.to_f32() * lit) }
-					}
-				{ at: place(p), tint }
+				lit = shade.bright * light(ls, normalize(turn_n(List.get(nrm, v).ok_or(origin))))
+				colour = List.get(roles, List.get(group, v).ok_or(0).to_u64()).ok_or(shade.handle)
+				{ at: place(p), tint: lit_rgb(colour, lit) }
 			},
 		)
+	}
+
+	# A simple shape between ends a and b: a cylinder or a box `width` by
+	# `depth` across, or a ball `width` across at their middle, lit, in its
+	# role's colour.
+	part_mesh : DemoData.Part, V3, V3, Lights, KitShade -> { verts : List({ at : V3, tint : Rgb }), indices : List(U32) }
+	part_mesh = |part, a, b, ls, shade| {
+		colour = role_colour(part.colour, Bool.False, shade)
+		axis0 = sub(b, a)
+		long = length(axis0)
+		dn = if (long > 0.000001) scale(axis0, 1 / long) else { x: 0, y: 1, z: 0 }
+		helper = if (F32.abs(dn.y) < 0.9) { x: 0, y: 1, z: 0 } else { x: 1, y: 0, z: 0 }
+		u = normalize(cross(dn, helper))
+		v = cross(dn, u)
+		hw = part.width / 2
+		hd = part.depth / 2
+		vert = |at, n| { at, tint: lit_rgb(colour, shade.bright * light(ls, normalize(n))) }
+		sides = 12
+		match part.shape {
+			Cylinder => {
+				ring = |base, k| {
+					ang = 2 * 3.14159265 * k.to_f32() / sides.to_f32()
+					out = add(scale(u, F32.cos(ang)), scale(v, F32.sin(ang)))
+					{ at: add(base, add(scale(u, F32.cos(ang) * hw), scale(v, F32.sin(ang) * hd))), n: out }
+				}
+				side = List.join(List.map(upto(sides), |k| [vert(ring(a, k).at, ring(a, k).n), vert(ring(b, k).at, ring(b, k).n)]))
+				cap = |base, n| List.prepend(List.map(upto(sides), |k| vert(ring(base, k).at, n)), vert(base, n))
+				verts = List.join([side, cap(a, scale(dn, -1)), cap(b, dn)])
+				s = sides.to_u32_wrap()
+				side_i = List.join(
+					List.map(
+						upto(sides),
+						|k0| {
+							k = k0.to_u32_wrap()
+							k1 = (k + 1) % s
+							[2 * k, 2 * k1, 2 * k + 1, 2 * k + 1, 2 * k1, 2 * k1 + 1]
+						},
+					),
+				)
+				cap_i = |start, flip| List.join(
+					List.map(
+						upto(sides),
+						|k0| {
+							k = k0.to_u32_wrap()
+							k1 = (k + 1) % s
+							if (flip) [start, start + 1 + k1, start + 1 + k] else [start, start + 1 + k, start + 1 + k1]
+						},
+					),
+				)
+				{ verts, indices: List.join([side_i, cap_i(2 * s, Bool.True), cap_i(2 * s + s + 1, Bool.False)]) }
+			}
+			Box => {
+				corner = |su, sv, end| add(add(end, scale(u, su * hw)), scale(v, sv * hd))
+				face = |n, p0, p1, p2, p3| [vert(p0, n), vert(p1, n), vert(p2, n), vert(p3, n)]
+				verts = List.join([
+					face(u, corner(1, -1, a), corner(1, -1, b), corner(1, 1, b), corner(1, 1, a)),
+					face(scale(u, -1), corner(-1, 1, a), corner(-1, 1, b), corner(-1, -1, b), corner(-1, -1, a)),
+					face(v, corner(1, 1, a), corner(1, 1, b), corner(-1, 1, b), corner(-1, 1, a)),
+					face(scale(v, -1), corner(-1, -1, a), corner(-1, -1, b), corner(1, -1, b), corner(1, -1, a)),
+					face(dn, corner(-1, -1, b), corner(-1, 1, b), corner(1, 1, b), corner(1, -1, b)),
+					face(scale(dn, -1), corner(1, -1, a), corner(1, 1, a), corner(-1, 1, a), corner(-1, -1, a)),
+				])
+				indices = List.join(
+					List.map(
+						upto(6),
+						|f0| {
+							f = 4 * f0.to_u32_wrap()
+							[f, f + 1, f + 2, f, f + 2, f + 3]
+						},
+					),
+				)
+				{ verts, indices }
+			}
+			Ball => {
+				mid = scale(add(a, b), 0.5)
+				rows = 6
+				point = |i, k| {
+					lat = 3.14159265 * i.to_f32() / rows.to_f32() - 3.14159265 / 2
+					lon = 2 * 3.14159265 * k.to_f32() / sides.to_f32()
+					n = add(scale(dn, F32.sin(lat)), scale(add(scale(u, F32.cos(lon)), scale(v, F32.sin(lon))), F32.cos(lat)))
+					vert(add(mid, scale(n, hw)), n)
+				}
+				verts = List.join(List.map(upto(rows + 1), |i| List.map(upto(sides + 1), |k| point(i, k))))
+				w = (sides + 1).to_u32_wrap()
+				indices = List.join(
+					List.map(
+						upto(rows),
+						|i0| List.join(
+							List.map(
+								upto(sides),
+								|k0| {
+									i = i0.to_u32_wrap()
+									k = k0.to_u32_wrap()
+									[i * w + k, (i + 1) * w + k, (i + 1) * w + k + 1, i * w + k, (i + 1) * w + k + 1, i * w + k + 1]
+								},
+							),
+						),
+					),
+				)
+				{ verts, indices }
+			}
+		}
+	}
+
+	# A flat disc on the floor, unlit, its points around (x, z) at height y.
+	disc : F32, F32, F32, F32, Rgb, U32 -> { verts : List({ at : V3, tint : Rgb }), indices : List(U32) }
+	disc = |x, z, y, r, colour, start| {
+		n = 24
+		rim = List.map(
+			upto(n),
+			|k| {
+				ang = 2 * 3.14159265 * k.to_f32() / n.to_f32()
+				{ at: { x: x + r * F32.cos(ang), y, z: z + r * F32.sin(ang) }, tint: colour }
+			},
+		)
+		m = n.to_u32_wrap()
+		{
+			verts: List.prepend(rim, { at: { x, y, z }, tint: colour }),
+			indices: List.join(
+				List.map(
+					upto(n),
+					|k0| {
+						k = k0.to_u32_wrap()
+						[start, start + 1 + (k + 1) % m, start + 1 + k]
+					},
+				),
+			),
+		}
 	}
 }

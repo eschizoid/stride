@@ -1,7 +1,7 @@
 # A lift's demo in the window: the files loaded on a task, the frame's pose
-# worked out a stage at a time, and the body and its equipment drawn in the
-# stage with roc-ray's 3D camera. The thin effectful skin over DemoData,
-# DemoPose and DemoView.
+# worked out a stage at a time, and the body, its equipment and its machine
+# drawn in the stage with roc-ray's 3D camera. The thin effectful skin over
+# DemoData, DemoPose and DemoView.
 import rr.Assets
 import rr.Camera
 import rr.Color
@@ -16,50 +16,76 @@ import Theme
 
 DemoDraw :: [].{
 	Rgb : DemoPose.Rgb
-	# Every colour the demo draws, chosen by the caller: the figure's own
-	# tint and how bright its light is, the working muscles' colour and how
-	# much of it a full share takes, a mistake's mark on the wrong form and on
-	# the right one and how much of it the middle of the region takes, and the
-	# equipment's light and the colour of a part its file gives none.
+	# Every colour the demo draws, chosen by the caller:
+	#  - ground: the stage behind the body
+	#  - floor, floor_scale: flat discs at the clip's soft spots on the
+	#    floor, each that share of the spot's radius
+	#  - figure, figure_dim, light: the body's tint (times its light and its
+	#    skin picture), the tint it drops to while a right form is marked,
+	#    and how bright the light is
+	#  - muscle: the working muscles' colour
+	#  - wrong, right, mark_strength: a mistake's mark on each form, and how
+	#    much of it the middle of the region takes
+	#  - plate, handle, equipment_light: plates, pads and frames; handles,
+	#    bars and pins; and how bright the light on them is
+	#  - water: the surface a swimming clip moves in
 	Look : {
+		ground : Rgb,
+		floor : Rgb,
+		floor_scale : F32,
 		figure : Rgb,
+		figure_dim : Rgb,
 		light : F32,
 		muscle : Rgb,
-		muscle_strength : F32,
 		wrong : Rgb,
 		right : Rgb,
 		mark_strength : F32,
+		plate : Rgb,
+		handle : Rgb,
 		equipment_light : F32,
-		equipment_plain : Rgb,
+		water : Rgb,
 	}
 
 	# What the catalogue says of the exercise: each muscle's share, in the
 	# clip's muscle order, and the region each mistake marks.
 	Facts : { shares : List(F32), regions : List({ id : Str, region : Str }) }
 
-	# A piece of equipment and where it goes.
-	Placed : { kit : DemoData.Kit, how : [Still(DemoData.V3, DemoData.Q), OnBar, InHand(U64)] }
+	# A piece of equipment and where it goes: standing still, on the bar, in
+	# a hand (a joint), or as the n-th rigid part of the machine.
+	Placed : { kit : DemoData.Kit, how : [Still(DemoData.V3, DemoData.Q), OnBar, InHand(U64), Riding(U64)] }
 
-	Loaded : { rig : DemoData.Rig, clip : DemoData.Clip, kits : List(Placed), skin : Draw.Texture, plain : Draw.Texture, facts : Facts }
+	Body : { rig : DemoData.Rig, clip : DemoData.Clip }
+
+	# The whole body, and a lighter one for a window that cannot hold its
+	# frame rate with the whole.
+	Loaded : { whole : Body, light : Body, kits : List(Placed), skin : Draw.Texture, plain : Draw.Texture, facts : Facts }
 
 	# The facts a clip needs from its catalogue entry.
 	facts_of : DemoCatalog.Entry -> Facts
 	facts_of = |e| { shares: List.map(e.muscles, |m| m.share), regions: List.map(e.mistakes, |m| { id: m.id, region: m.region }) }
 
-	# A look from the window's palette until the designed one lands: the
-	# figure in the brightest ink under a full light, lifting's colour for the
-	# muscles, the alarm on a wrong form and the streak's ice on a right one.
+	# The designed look, in the window's tokens: the card behind the body,
+	# the panel's dark for the floor, the muted ink for the body and the faint
+	# ink while a right form is marked, the alarm on a wrong form and the
+	# brightest ink on a right one, the first zone grey for plates, pads and
+	# frames and the faint ink for handles and bars. The muscle colour is the
+	# caller's to choose; this one is lifting's.
 	look : Look
 	look = {
-		figure: rgb_of(Theme.ink),
+		ground: rgb_of(Theme.card),
+		floor: rgb_of(Theme.panel),
+		floor_scale: 0.8,
+		figure: rgb_of(Theme.ink_muted),
+		figure_dim: rgb_of(Theme.ink_faint),
 		light: 1,
 		muscle: rgb_of(Theme.strength_c),
-		muscle_strength: 0.85,
 		wrong: rgb_of(Theme.alarm_c),
-		right: rgb_of(Theme.ember_c),
+		right: rgb_of(Theme.ink),
 		mark_strength: 0.9,
+		plate: rgb_of(Theme.step(Theme.zone_ramp, 0)),
+		handle: rgb_of(Theme.ink_faint),
 		equipment_light: 1,
-		equipment_plain: rgb_of(Theme.ink_faint),
+		water: rgb_of(Theme.water_c),
 	}
 
 	rgb_of : Color.Rgba -> Rgb
@@ -69,6 +95,11 @@ DemoDraw :: [].{
 	# measured frame times call for.
 	paced : { pose_gap : F32, split : Bool }
 	paced = { pose_gap: 1.0 / 30.0, split: Bool.True }
+
+	# cubes of a centimetre make the lighter body, which looks the same as
+	# the whole one at the stage's size
+	light_cell : F32
+	light_cell = 0.01
 
 	# --- loading ---------------------------------------------------------------
 	read! : Files.ReadDir, Str => Try(List(U8), DemoData.Why)
@@ -102,19 +133,14 @@ DemoDraw :: [].{
 	# Everything a clip needs, read from `root` (which holds clips/, rigs/,
 	# equipment/ and skins/). Legal in a task only: the reads wait. The
 	# parsing then runs on the frame thread, as all of a task's work does.
-	# With `cell` above zero the body is made lighter by DemoLod, in cubes
-	# of that many metres.
-	load! : Files.ReadDir, Assets.Store, Str, Facts, F32 => Try(Loaded, DemoData.Why)
-	load! = |root, store, clip_file, facts, cell| {
+	load! : Files.ReadDir, Assets.Store, Str, Facts => Try(Loaded, DemoData.Why)
+	load! = |root, store, clip_file, facts| {
 		clip_bytes = read!(root, "clips/${clip_file}")?
 		rig_name = DemoData.clip_rig(clip_bytes, clip_file)?
 		rig_head = read_text!(root, "rigs/${rig_name}.json")?
 		rig_bytes = read!(root, "rigs/${rig_name}.bin")?
-		whole = DemoData.read_rig(rig_head, rig_bytes, "${rig_name}.bin")?
-		clip0 = DemoData.read_clip(clip_bytes, { joints: List.len(whole.joints), tris: List.len(whole.tris) }, clip_file)?
-		light = lighter(whole, clip0, cell)
-		rig = light.rig
-		clip = light.clip
+		rig = DemoData.read_rig(rig_head, rig_bytes, "${rig_name}.bin")?
+		clip = DemoData.read_clip(clip_bytes, { joints: List.len(rig.joints), tris: List.len(rig.tris) }, clip_file)?
 		kit! = |name| {
 			head = read_text!(root, "equipment/${name}.json")?
 			DemoData.read_kit(head, read!(root, "equipment/${name}.bin")?, "${name}.bin")
@@ -136,6 +162,11 @@ DemoDraw :: [].{
 		for p in clip.pieces {
 			$fixed = List.append($fixed, { kit: kit!(p.name)?, how: Still(p.at, p.turn) })
 		}
+		var $n = 0
+		for name in clip.rigid {
+			$fixed = List.append($fixed, { kit: kit!(name)?, how: Riding($n) })
+			$n = $n + 1
+		}
 		picture = Files.RelativePath.from_str("skins/${skin_name(rig_name)}") ? |_| NoFile(skin_name(rig_name))
 		skin = Assets.load_texture!(store, picture) ? |e| match e {
 			NotFound => NoFile(skin_name(rig_name))
@@ -143,13 +174,29 @@ DemoDraw :: [].{
 		}
 		Assets.set_texture_filter!(skin, Bilinear)
 		plain = Assets.generate_color_texture!({ width: 1, height: 1, color: Color.rgb(255, 255, 255) }) ? |_| Corrupt("no texture could be made")
-		Ok({ rig, clip, kits: List.concat(moving?, $fixed), skin, plain, facts })
+		whole = { rig, clip }
+		Ok({ whole, light: lighter(whole, light_cell), kits: List.concat(moving?, $fixed), skin, plain, facts })
 	}
+
+	# The body and clip made lighter for cubes of `cell` metres.
+	lighter : Body, F32 -> Body
+	lighter = |body, cell| {
+		good = List.first(body.clip.forms).ok_or(no_form)
+		at = DemoPose.skin(body.rig, (DemoPose.pose(body.rig, good, 0)).mats)
+		r = DemoLod.reduce(body.rig, body.clip.groups, at, cell)
+		{ rig: r.rig, clip: { ..body.clip, groups: r.groups, regions: DemoLod.regions(body.clip.regions, r.point_of) } }
+	}
+
+	no_form : DemoData.Form
+	no_form = { id: "", keys: 0, poses: [], bar: [], depth: [], rate: 1, parts: [], rigid: [] }
 
 	# --- the running demo -----------------------------------------------------------
 	# A pose is worked out in two stages, one a frame: the skin, then the
 	# light and the vertices. `pose_gap` is the least time between poses.
 	Stage : [Idle, Skinned(List(DemoData.V3), DemoPose.Posed)]
+
+	# A mesh of the plain texture: its vertices and its triangles.
+	Mesh : { verts : List(Draw.TexturedVertex3D), indices : List(U32) }
 
 	Run : {
 		demo : Loaded,
@@ -168,13 +215,23 @@ DemoDraw :: [].{
 		mark : List(F32),
 		verts : List(Draw.TexturedVertex3D),
 		kit_verts : List(List(Draw.TexturedVertex3D)),
+		parts : Mesh,
+		floor : Mesh,
+		water : Mesh,
 		pose_gap : F32,
 		split : Bool,
+		# the lighter body is drawn; and the frame times that decide it
+		lighter : Bool,
+		pace : Pace,
 	}
+
+	# The window's frame interval, smoothed over about a second, and how long
+	# it has stayed over the budget.
+	Pace : { mean : F32, over : F32 }
 
 	start : Loaded, Look, DemoView.Ask, { pose_gap : F32, split : Bool } -> Run
 	start = |demo, chosen, ask, how| {
-		view = DemoView.guide_for(demo.clip, ask.mistake)
+		view = DemoView.guide_for(demo.whole.clip, ask.mistake)
 		run0 = {
 			demo,
 			look: chosen,
@@ -192,29 +249,24 @@ DemoDraw :: [].{
 			mark: [],
 			verts: [],
 			kit_verts: [],
+			parts: { verts: [], indices: [] },
+			floor: floor_mesh(demo.whole.clip, chosen),
+			water: water_mesh(demo.whole.clip, chosen),
 			pose_gap: how.pose_gap,
 			split: Bool.False,
+			lighter: Bool.False,
+			pace: { mean: 1.0 / 60.0, over: 0 },
 		}
 		# the first pose is worked out whole, so the first frame shows a body
 		posed = form_pose(run0)
-		pts = DemoPose.skin(demo.rig, posed.mats)
+		pts = DemoPose.skin(body_of(run0).rig, posed.mats)
 		run1 = repaint({ ..run0, pts })
 		shaded = shade(run1, posed)
 		{ ..shaded, split: how.split }
 	}
 
-	# The body and clip made lighter for cubes of `cell` metres; the whole
-	# body for a cell of zero.
-	lighter : DemoData.Rig, DemoData.Clip, F32 -> { rig : DemoData.Rig, clip : DemoData.Clip }
-	lighter = |rig, clip, cell|
-		if cell <= 0 {
-			{ rig, clip }
-		} else {
-			good = List.first(clip.forms).ok_or({ id: "", keys: 0, poses: [], bar: [], depth: [], rate: 1 })
-			at = DemoPose.skin(rig, (DemoPose.pose(rig, good, 0)).mats)
-			r = DemoLod.reduce(rig, clip.groups, at, cell)
-			{ rig: r.rig, clip: { ..clip, groups: r.groups, regions: DemoLod.regions(clip.regions, r.point_of) } }
-		}
+	body_of : Run -> Body
+	body_of = |run| if (run.lighter) run.demo.light else run.demo.whole
 
 	form_of : Run -> DemoData.Form
 	form_of = |run| {
@@ -222,25 +274,26 @@ DemoDraw :: [].{
 			Wrong(m) => m
 			_ => "good"
 		}
-		forms = run.demo.clip.forms
-		List.find_first(forms, |f| f.id == id).ok_or(List.first(forms).ok_or({ id: "", keys: 0, poses: [], bar: [], depth: [], rate: 1 }))
+		forms = run.demo.whole.clip.forms
+		List.find_first(forms, |f| f.id == id).ok_or(List.first(forms).ok_or(no_form))
 	}
 
 	form_pose : Run -> DemoPose.Posed
-	form_pose = |run| DemoPose.pose(run.demo.rig, form_of(run), run.frame)
+	form_pose = |run| DemoPose.pose(body_of(run).rig, form_of(run), run.frame)
 
 	# The colours the ask calls for: a mistake's mark in place of the muscles.
 	repaint : Run -> Run
 	repaint = |run| {
-		clip = run.demo.clip
-		none = List.repeat(0, List.len(run.demo.rig.pts))
+		body = body_of(run)
+		clip = body.clip
+		none = List.repeat(0, List.len(body.rig.pts))
 		match run.ask.mistake {
 			None => {
 				shares = run.demo.facts.shares
 				muscle =
 					match run.ask.muscle {
-						All => DemoPose.muscle_paint(run.demo.rig, clip.groups, shares)
-						One(k) => DemoPose.muscle_paint(run.demo.rig, clip.groups, List.map_with_index(shares, |s, i| if (i == k) s else 0))
+						All => DemoPose.muscle_paint(body.rig, clip.groups, shares)
+						One(k) => DemoPose.muscle_paint(body.rig, clip.groups, List.map_with_index(shares, |s, i| if (i == k) s else 0))
 						NoMuscle => none
 					}
 				{ ..run, muscle, mark: none }
@@ -261,26 +314,112 @@ DemoDraw :: [].{
 	to_rgba : Rgb -> Color.Rgba
 	to_rgba = |c| Color.rgb(c.r, c.g, c.b)
 
+	vertex : { at : DemoData.V3, tint : Rgb } -> Draw.TexturedVertex3D
+	vertex = |v| { position: { x: v.at.x, y: v.at.y, z: v.at.z }, uv: { x: 0.5, y: 0.5 }, tint: to_rgba(v.tint) }
+
+	# Flat discs at the clip's soft spots on the floor, just under it.
+	floor_mesh : DemoData.Clip, Look -> Mesh
+	floor_mesh = |clip, l|
+		List.fold(
+			clip.shadows,
+			{ verts: [], indices: [] },
+			|acc, s| {
+				d = DemoPose.disc(s.x, s.z, -0.002, s.radius * l.floor_scale, l.floor, List.len(acc.verts).to_u32_wrap())
+				{ verts: List.concat(acc.verts, List.map(d.verts, vertex)), indices: List.concat(acc.indices, d.indices) }
+			},
+		)
+
+	# The surface of the water a swimming clip moves in, drawn after the rest
+	# so the body shows through it; none for a clip on dry land.
+	water_mesh : DemoData.Clip, Look -> Mesh
+	water_mesh = |clip, l|
+		match clip.water {
+			NoWater => { verts: [], indices: [] }
+			Water(y) => {
+				box = match clip.bounds {
+					Within(b) => b
+					NoBounds => { lo: { x: -1, y: 0, z: -1 }, hi: { x: 1, y: 2, z: 1 } }
+				}
+				c = { r: l.water.r, g: l.water.g, b: l.water.b }
+				corner = |x, z| { position: { x, y, z }, uv: { x: 0.5, y: 0.5 }, tint: Color.rgba(c.r, c.g, c.b, 150) }
+				quad = [corner(box.lo.x - 0.5, box.lo.z - 0.5), corner(box.hi.x + 0.5, box.lo.z - 0.5), corner(box.hi.x + 0.5, box.hi.z + 0.5), corner(box.lo.x - 0.5, box.hi.z + 0.5)]
+				# both sides, so the surface shows from above and from below
+				{ verts: quad, indices: [0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3] }
+			}
+		}
+
+	# A value of a form's per-pose array, between the pose and the next.
+	between : List(F32), U64, F32, U64 -> F32
+	between = |values, i, t, stride| {
+		p = List.get(values, i).ok_or(0)
+		q = List.get(values, i + stride).ok_or(p)
+		p + t * (q - p)
+	}
+
+	# The machine's moving and standing parts at a pose, as one mesh.
+	parts_mesh : List(DemoData.Part), DemoData.Form, DemoPose.Posed, DemoPose.Lights, DemoPose.KitShade -> Mesh
+	parts_mesh = |parts, form, posed, ls, kit_shade| {
+		moving_n = List.count_if(
+			parts,
+			|p| match p.ends {
+				Moving(_) => Bool.True
+				Fixed(_, _) => Bool.False
+			},
+		)
+		stride = 6 * moving_n
+		List.fold(
+			parts,
+			{ verts: [], indices: [] },
+			|acc, part| {
+				ends =
+					match part.ends {
+						Fixed(a, b) => (a, b)
+						Moving(k) => {
+							at = |c| between(form.parts, stride * posed.key + 6 * k + c, posed.t, stride)
+							({ x: at(0), y: at(1), z: at(2) }, { x: at(3), y: at(4), z: at(5) })
+						}
+					}
+				(a, b) = ends
+				m = DemoPose.part_mesh(part, a, b, ls, kit_shade)
+				base = List.len(acc.verts).to_u32_wrap()
+				{ verts: List.concat(acc.verts, List.map(m.verts, vertex)), indices: List.concat(acc.indices, List.map(m.indices, |i| i + base)) }
+			},
+		)
+	}
+
+	# The place and turn of the n-th rigid part at a pose.
+	riding : DemoData.Form, DemoPose.Posed, U64, U64 -> { at : DemoData.V3, q : DemoData.Q }
+	riding = |form, posed, n, rigid_n| {
+		stride = 7 * rigid_n
+		i = stride * posed.key + 7 * n
+		v = |c| between(form.rigid, i + c, posed.t, stride)
+		q0 = { x: v(3), y: v(4), z: v(5), w: v(6) }
+		{ at: { x: v(0), y: v(1), z: v(2) }, q: DemoPose.qnorm(q0) }
+	}
+
 	# The light, the colours and the vertices of the skin in `run.pts`.
 	shade : Run, DemoPose.Posed -> Run
 	shade = |run, posed| {
+		body = body_of(run)
 		ls = DemoPose.lights_for(run.view_to.from)
-		marker = match run.ask.mistake {
-			Right(_) => run.look.right
-			_ => run.look.wrong
-		}
 		l = run.look
-		tint = DemoPose.tints(run.demo.rig, run.pts, ls, { muscle: run.muscle, mark: run.mark, figure: l.figure, light: l.light, accent: l.muscle, accent_strength: l.muscle_strength, marker, marker_strength: l.mark_strength })
-		kit_shade = { plain: l.equipment_plain, bright: l.equipment_light }
+		(marker, figure) = match run.ask.mistake {
+			Right(_) => (l.right, l.figure_dim)
+			_ => (l.wrong, l.figure)
+		}
+		tint = DemoPose.tints(body.rig, run.pts, ls, { muscle: run.muscle, mark: run.mark, figure, light: l.light, accent: l.muscle, accent_strength: 1, marker, marker_strength: l.mark_strength })
+		kit_shade = { plate: l.plate, handle: l.handle, bright: l.equipment_light }
 		pts = run.pts
 		verts = List.map(
-			run.demo.rig.drawn,
+			body.rig.drawn,
 			|d| {
 				p = List.get(pts, d.w).ok_or(DemoData.origin)
 				c = List.get(tint, d.w).ok_or({ r: 255, g: 255, b: 255 })
 				{ position: { x: p.x, y: p.y, z: p.z }, uv: { x: d.u, y: d.v }, tint: Color.rgb(c.r, c.g, c.b) }
 			},
 		)
+		form = form_of(run)
+		rigid_n = List.len(body.clip.rigid)
 		# equipment that stands still is placed once
 		kit_verts = List.map_with_index(
 			run.demo.kits,
@@ -295,32 +434,57 @@ DemoDraw :: [].{
 							m = List.get(posed.mats, j).ok_or(DemoPose.zero_m)
 							DemoPose.kit_points(pl.kit, ls, kit_shade, |p| DemoPose.apply(m, p), |n| DemoPose.apply_turn(m, n))
 						}
+						Riding(k) => {
+							r = riding(form, posed, k, rigid_n)
+							DemoPose.kit_points(pl.kit, ls, kit_shade, |p| DemoPose.add(DemoPose.turn(r.q, p), r.at), |n| DemoPose.turn(r.q, n))
+						}
 					}
-				if (List.is_empty(placed)) before else List.map(placed, |v| { position: { x: v.at.x, y: v.at.y, z: v.at.z }, uv: { x: 0.5, y: 0.5 }, tint: to_rgba(v.tint) })
+				if (List.is_empty(placed)) before else List.map(placed, vertex)
 			},
 		)
-		{ ..run, verts, kit_verts, stage: Idle }
+		parts = parts_mesh(body.clip.parts, form, posed, ls, kit_shade)
+		{ ..run, verts, kit_verts, parts, stage: Idle }
 	}
 
 	# The page's input for a frame: seconds since the last, and the pointer
 	# over the stage (a drag in points while a button is held, wheel steps).
 	Input : { dt : F32, drag_x : F32, drag_y : F32, wheel : F32 }
 
+	# The lighter body takes over once the window's frames have come slower
+	# than one in 50 a second, smoothed over about a second, for two seconds
+	# running; a frame longer than a quarter second (a load, a stall) does
+	# not count. The demo keeps the lighter body until it is opened again,
+	# so it never switches back and forth.
+	paced_by : Pace, F32 -> Pace
+	paced_by = |p, dt|
+		if dt <= 0 or dt > 0.25 {
+			p
+		} else {
+			mean = p.mean + F32.min(1, dt) * (dt - p.mean)
+			{ mean, over: if (mean > 1.0 / 50.0) p.over + dt else 0 }
+		}
+
+	slow : Pace -> Bool
+	slow = |p| p.over >= 2
+
 	step : Run, DemoView.Ask, Input -> Run
 	step = |run0, ask, input| {
+		pace = paced_by(run0.pace, input.dt)
+		switched = !run0.lighter and slow(pace)
 		changed_form = ask.mistake != run0.ask.mistake
-		changed_paint = changed_form or ask.muscle != run0.ask.muscle
-		new_view = DemoView.guide_for(run0.demo.clip, ask.mistake)
+		changed_paint = changed_form or ask.muscle != run0.ask.muscle or switched
+		new_view = DemoView.guide_for(run0.demo.whole.clip, ask.mistake)
 		run1 =
 			if changed_form {
 				now = DemoView.ease(run0.view_from, run0.view_to, run0.view_t)
-				{ ..run0, ask, view_from: now, view_to: new_view, view_t: 0, turn: DemoView.no_turn, dirty: Bool.True }
+				{ ..run0, ask, view_from: now, view_to: new_view, view_t: 0, turn: DemoView.no_turn, dirty: Bool.True, pace }
 			} else {
-				{ ..run0, ask }
+				{ ..run0, ask, pace }
 			}
-		run2 = if (changed_paint) { ..repaint(run1), dirty: Bool.True } else run1
+		run1b = if (switched) { ..run1, lighter: Bool.True, stage: Idle, pts: DemoPose.skin(run1.demo.light.rig, (form_pose({ ..run1, lighter: Bool.True })).mats) } else run1
+		run2 = if (changed_paint) { ..repaint(run1b), dirty: Bool.True } else run1b
 		form = form_of(run2)
-		clip = run2.demo.clip
+		clip = run2.demo.whole.clip
 		frame = DemoView.advance(run2.frame, input.dt, { fps: clip.fps, rate: form.rate, speed: ask.speed, frames: clip.frames, playing: ask.playing })
 		turn = DemoView.wheel(DemoView.drag(run2.turn, input.drag_x, input.drag_y), input.wheel)
 		run = { ..run2, frame, turn, view_t: F32.min(1, run2.view_t + input.dt / 0.45), since: run2.since + input.dt }
@@ -329,7 +493,7 @@ DemoDraw :: [].{
 			Skinned(pts, posed) => shade({ ..run, pts }, posed)
 			Idle if due => {
 				posed = form_pose(run)
-				pts = DemoPose.skin(run.demo.rig, posed.mats)
+				pts = DemoPose.skin(body_of(run).rig, posed.mats)
 				skinned = { ..run, since: 0, dirty: Bool.False }
 				if (run.split) { ..skinned, stage: Skinned(pts, posed) } else shade({ ..skinned, pts }, posed)
 			}
@@ -343,22 +507,27 @@ DemoDraw :: [].{
 		box = run.ask.box
 		view = DemoView.ease(run.view_from, run.view_to, run.view_t)
 		bounds = match run.ask.mistake {
-			None => run.demo.clip.bounds
+			None => run.demo.whole.clip.bounds
 			_ => NoBounds
 		}
 		e = DemoView.eye(view, run.turn, box, win, bounds)
 		cam = Camera.perspective({ position: { x: e.position.x, y: e.position.y, z: e.position.z }, target: { x: e.target.x, y: e.target.y, z: e.target.z }, up: { x: e.up.x, y: e.up.y, z: e.up.z }, fovy: e.fovy }) ? |_| NonFiniteCamera
+		body = body_of(run)
+		frame.rectangle!({ x: box.x, y: box.y, width: box.w, height: box.h, style: Draw.filled(to_rgba(run.look.ground)) })
 		frame.with_scissor!(
 			{ x: box.x, y: box.y, width: box.w, height: box.h },
 			|f|
 				f.with_camera_3d!(
 					cam,
 					|g| {
-						g.textured_triangles_3d!({ texture: run.demo.skin, vertices: run.verts, indices: run.demo.rig.indices })
+						g.textured_triangles_3d!({ texture: run.demo.plain, vertices: run.floor.verts, indices: run.floor.indices })
+						g.textured_triangles_3d!({ texture: run.demo.skin, vertices: run.verts, indices: body.rig.indices })
 						List.for_each!(
 							List.map2(run.demo.kits, run.kit_verts, |pl, v| { indices: pl.kit.indices, verts: v }),
 							|k| g.textured_triangles_3d!({ texture: run.demo.plain, vertices: k.verts, indices: k.indices }),
 						)
+						g.textured_triangles_3d!({ texture: run.demo.plain, vertices: run.parts.verts, indices: run.parts.indices })
+						g.textured_triangles_3d!({ texture: run.demo.plain, vertices: run.water.verts, indices: run.water.indices })
 						Ok({})
 					},
 				),

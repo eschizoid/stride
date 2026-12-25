@@ -43,7 +43,9 @@ DemoData :: [].{
 
 	# One form of the movement: `good` or a mistake. `depth` gives each clip
 	# frame's place on the path, 0 to 1; `rate` is how fast the clip runs.
-	Form : { id : Str, keys : U64, poses : List(M), bar : List(V3), depth : List(F32), rate : F32 }
+	# `parts` holds both ends of each moving part at each pose (six numbers),
+	# `rigid` the place and turn of each rigid machine part (seven).
+	Form : { id : Str, keys : U64, poses : List(M), bar : List(V3), depth : List(F32), rate : F32, parts : List(F32), rigid : List(F32) }
 	# a view: what to look at, the direction the eye looks from, and the
 	# height and width that must fit; `radius` is the size of a mark
 	Guide : { center : V3, from : V3, height : F32, width : F32, radius : F32 }
@@ -51,6 +53,12 @@ DemoData :: [].{
 	Region : { name : Str, left : List(U64), right : List(U64) }
 	Piece : { name : Str, at : V3, turn : Q }
 	Prop : [NoProp, Bar(Str), Held(Str, List(Str))]
+	# a simple shape: a cylinder or a box between two ends, `width` by
+	# `depth` across, or a ball `width` across at the middle of its ends; its
+	# ends move with the form (the n-th moving part) or stand still
+	Part : { shape : [Cylinder, Box, Ball], width : F32, depth : F32, colour : U64, ends : [Moving(U64), Fixed(V3, V3)] }
+	# a soft spot on the floor: where, and how wide
+	Shadow : { x : F32, z : F32, radius : F32 }
 
 	Clip : {
 		rig : Str,
@@ -69,12 +77,17 @@ DemoData :: [].{
 		prop : Prop,
 		stationary : List(Str),
 		pieces : List(Piece),
+		parts : List(Part),
+		# machine parts that move as they are, by their equipment file
+		rigid : List(Str),
+		water : [NoWater, Water(F32)],
+		shadows : List(Shadow),
 		# what the clip holds that this reader does not draw
 		left_out : List(Str),
 	}
 
 	# A piece of equipment: one colour per group of triangles.
-	Kit : { pos : List(V3), nrm : List(V3), group : List(U8), colours : List(U64), indices : List(U32) }
+	Kit : { pos : List(V3), nrm : List(V3), group : List(U8), colours : List(U64), counts : List(U64), indices : List(U32) }
 
 	Why : [NoFile(Str), Short(Str), Corrupt(Str), Unsupported(Str)]
 
@@ -469,9 +482,17 @@ DemoData :: [].{
 			Ok(t) => Dict.get(t.timings, id)
 			Err(_) => Err(KeyNotFound)
 		}
+		# poses written as a quaternion and a translation in sixteen bits each,
+		# the translation in steps of `poseStep` metres, or as 3x4 matrices
+		packed : Try({ poseStep : F32 }, _)
+		packed = Json.parse(top.head)
+		pose_bytes = match packed {
+			Ok(_) => 14
+			Err(_) => 48
+		}
 		form = |id, path| {
-			poses_at = slice(h.layout, path, top.start, size, 48 * joints_n, file)?
-			keys = poses_at.len // (48 * joints_n)
+			poses_at = slice(h.layout, path, top.start, size, pose_bytes * joints_n, file)?
+			keys = poses_at.len // (pose_bytes * joints_n)
 			own_depth =
 				match timing_of(id) {
 					Ok(name) => {
@@ -486,10 +507,18 @@ DemoData :: [].{
 					Err(_) => []
 				}
 			fast = id == "tempo" and timing_of(id).is_err()
+			by_pose = |suffix, unit| match slice(h.layout, "${path}${suffix}", top.start, size, 4 * unit, file) {
+				Ok(s) => floats(b, s.at, s.len // 4)
+				Err(_) => []
+			}
+			poses = match packed {
+				Ok(p) => packed_matrices(b, poses_at.at, keys * joints_n, p.poseStep)
+				Err(_) => matrices(b, poses_at.at, keys * joints_n)
+			}
 			if keys < 2 {
 				Err(Corrupt("the form ${id} in ${file} has fewer than two poses"))
 			} else {
-				Ok({ id, keys, poses: matrices(b, poses_at.at, keys * joints_n), bar, depth: own_depth?, rate: if (fast) 2 else 1 })
+				Ok({ id, keys, poses, bar, depth: own_depth?, rate: if (fast) 2 else 1, parts: by_pose("Parts", 6), rigid: by_pose("Rigid", 7) })
 			}
 		}
 		good_path = Dict.get(h.paths, "good").ok_or("good")
@@ -531,7 +560,13 @@ DemoData :: [].{
 			}
 		still : Try({ stationary : Str }, _)
 		still = Json.parse(top.head)
-		left_out = List.keep_if(["offsets", "rigid", "parts", "water", "overheadSwitch"], |k| present(top.head, k))
+		left_out = List.keep_if(["offsets", "overheadSwitch"], |k| present(top.head, k))
+		rigid : Try({ rigid : List(Str) }, _)
+		rigid = Json.parse(top.head)
+		water : Try({ water : F32 }, _)
+		water = Json.parse(top.head)
+		shadows : Try({ shadows : List(List(F32)) }, _)
+		shadows = Json.parse(top.head)
 		Ok({
 			rig: h.rig,
 			fps: if (h.fps > 0) h.fps else 30,
@@ -549,6 +584,25 @@ DemoData :: [].{
 				Err(_) => []
 			},
 			pieces: if (present(top.head, "pieces")) pieces_of(top.head) else [],
+			parts: if (present(top.head, "parts")) parts_of(top.head) else [],
+			rigid: match rigid {
+				Ok(r) => r.rigid
+				Err(_) => []
+			},
+			water: match water {
+				Ok(w) => Water(w.water)
+				Err(_) => NoWater
+			},
+			shadows: match shadows {
+				Ok(s) => List.keep_oks(
+					s.shadows,
+					|row| match row {
+						[x, z, r, ..] => Ok({ x, z, radius: r })
+						_ => Err(NotAShadow)
+					},
+				)
+				Err(_) => []
+			},
 			left_out,
 		})
 	}
@@ -558,6 +612,51 @@ DemoData :: [].{
 
 	shorts : List(U8), Slice -> List(U64)
 	shorts = |b, s| loop(0, s.len // 2, List.with_capacity(s.len // 2), |acc, i| List.append(acc, u16_at(b, s.at + 2 * i)))
+
+	# a little-endian sixteen-bit signed number
+	s16_at : List(U8), U64 -> F32
+	s16_at = |b, o| {
+		u = u16_at(b, o)
+		if (u >= 32768) u.to_f32() - 65536 else u.to_f32()
+	}
+
+	# Poses written as four sixteen-bit quaternion parts over 32767 and three
+	# sixteen-bit translation parts in steps of `step` metres.
+	packed_matrices : List(U8), U64, U64, F32 -> List(M)
+	packed_matrices = |b, at, n, step|
+		loop(
+			0,
+			n,
+			List.with_capacity(n),
+			|acc, s| {
+				o = at + 14 * s
+				q0 = { x: s16_at(b, o), y: s16_at(b, o + 2), z: s16_at(b, o + 4), w: s16_at(b, o + 6) }
+				len = F32.sqrt(q0.x * q0.x + q0.y * q0.y + q0.z * q0.z + q0.w * q0.w)
+				q = if (len > 0) { x: q0.x / len, y: q0.y / len, z: q0.z / len, w: q0.w / len } else { x: 0, y: 0, z: 0, w: 1 }
+				t = v3(s16_at(b, o + 8) * step, s16_at(b, o + 10) * step, s16_at(b, o + 12) * step)
+				List.append(acc, matrix_of(q, t))
+			},
+		)
+
+	# the matrix that turns by the unit quaternion q, then moves by t
+	matrix_of : Q, V3 -> M
+	matrix_of = |q, t| {
+		{ x, y, z, w } = q
+		{
+			a: 1 - 2 * (y * y + z * z),
+			b: 2 * (x * y - w * z),
+			c: 2 * (x * z + w * y),
+			d: t.x,
+			e: 2 * (x * y + w * z),
+			f: 1 - 2 * (x * x + z * z),
+			g: 2 * (y * z - w * x),
+			h: t.y,
+			i: 2 * (x * z - w * y),
+			j: 2 * (y * z + w * x),
+			k: 1 - 2 * (x * x + y * y),
+			l: t.z,
+		}
+	}
 
 	matrices : List(U8), U64, U64 -> List(M)
 	matrices = |b, at, n|
@@ -612,6 +711,36 @@ DemoData :: [].{
 		}
 	}
 
+	# `parts` is a list of [shape, width, depth, colour], a part that moves
+	# with the form, or the same and both ends, one that stands still. The
+	# moving parts are numbered in order, as the form's arrays hold them.
+	parts_of : Str -> List(Part)
+	parts_of = |head| {
+		parsed : Try({ parts : List(List(F32)) }, _)
+		parsed = Json.parse(head)
+		rows = match parsed {
+			Ok(p) => p.parts
+			Err(_) => []
+		}
+		folded = List.fold(
+			rows,
+			{ moving: 0, out: [] },
+			|st, row| {
+				at = |i| List.get(row, i).ok_or(0)
+				shape = if (at(0) < 0.5) Cylinder else if (at(0) < 1.5) Box else Ball
+				colour = List.get(row, 3).ok_or(13421772).floor_to_u64_try().ok_or(13421772)
+				if List.len(row) >= 10 {
+					{ ..st, out: List.append(st.out, { shape, width: at(1), depth: at(2), colour, ends: Fixed(v3(at(4), at(5), at(6)), v3(at(7), at(8), at(9))) }) }
+				} else if List.len(row) >= 4 {
+					{ moving: st.moving + 1, out: List.append(st.out, { shape, width: at(1), depth: at(2), colour, ends: Moving(st.moving) }) }
+				} else {
+					st
+				}
+			},
+		)
+		folded.out
+	}
+
 	# `pieces` is a list of [name, x, y, z, qx, qy, qz, qw].
 	pieces_of : Str -> List(Piece)
 	pieces_of = |head|
@@ -644,14 +773,35 @@ DemoData :: [].{
 		head = Json.parse(head_text)
 		h = head ? |_| Corrupt("the header of ${file} is not equipment's")
 		size = List.len(b)
-		pos_at = slice(h.layout, "positions", 0, size, 12, file)?
-		nrm_at = slice(h.layout, "normals", 0, size, 12, file)?
+		# points written as sixteen-bit steps of `step` metres from the low
+		# corner `low`, normals as three signed bytes over 127; or as floats
+		packed : Try({ step : F32, low : List(F32) }, _)
+		packed = Json.parse(head_text)
+		(pos_unit, nrm_unit) = match packed {
+			Ok(_) => (6, 3)
+			Err(_) => (12, 12)
+		}
+		pos_at = slice(h.layout, "positions", 0, size, pos_unit, file)?
+		nrm_at = slice(h.layout, "normals", 0, size, nrm_unit, file)?
 		idx_at = slice(h.layout, "indices", 0, size, 6, file)?
-		n = pos_at.len // 12
+		n = pos_at.len // pos_unit
 		idx_n = idx_at.len // 2
+		s8 = |o| {
+			u = u8_at(b, o)
+			(if (u >= 128) u.to_f32() - 256 else u.to_f32()) / 127
+		}
 		vecs = |s| loop(0, n, List.with_capacity(n), |acc, v| List.append(acc, v3(f32_at(b, s.at + 12 * v), f32_at(b, s.at + 12 * v + 4), f32_at(b, s.at + 12 * v + 8))))
+		(points, normals) = match packed {
+			Ok(p) => {
+				low = |i| List.get(p.low, i).ok_or(0)
+				ps = loop(0, n, List.with_capacity(n), |acc, v| List.append(acc, v3(low(0) + p.step * u16_at(b, pos_at.at + 6 * v).to_f32(), low(1) + p.step * u16_at(b, pos_at.at + 6 * v + 2).to_f32(), low(2) + p.step * u16_at(b, pos_at.at + 6 * v + 4).to_f32())))
+				ns = loop(0, n, List.with_capacity(n), |acc, v| List.append(acc, v3(s8(nrm_at.at + 3 * v), s8(nrm_at.at + 3 * v + 1), s8(nrm_at.at + 3 * v + 2))))
+				(ps, ns)
+			}
+			Err(_) => (vecs(pos_at), vecs(nrm_at))
+		}
 		indices = loop(0, idx_n, List.with_capacity(idx_n), |acc, i| List.append(acc, u16_at(b, idx_at.at + 2 * i).to_u32_wrap()))
-		if nrm_at.len != pos_at.len {
+		if nrm_at.len // nrm_unit != n {
 			Err(Corrupt("${file} has a normal for some points only"))
 		} else if List.any(indices, |i| i.to_u64() >= n) {
 			Err(Corrupt("${file} points past its own arrays"))
@@ -663,7 +813,7 @@ DemoData :: [].{
 			group_at = |i| List.fold_until(ends.out, 0, |g, e| if (i < e) Break(g) else Continue(g + 1))
 			first_use = firsts(sort_u64(List.map_with_index(indices, |v, i| v.to_u64() * key_unit + i)), n, idx_n)
 			group = List.map(first_use, |i| if (i >= idx_n) 0 else group_at(i).to_u8_wrap())
-			Ok({ pos: vecs(pos_at), nrm: vecs(nrm_at), group, colours: h.colors, indices })
+			Ok({ pos: points, nrm: normals, group, colours: h.colors, counts: h.counts, indices })
 		}
 	}
 }
