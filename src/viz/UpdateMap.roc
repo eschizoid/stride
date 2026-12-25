@@ -89,64 +89,146 @@ UpdateMap :: [].{
 	# decode, or word that it has none to give.
 	Fetched : [Bytes(StateMap.Raw), Missing({ key : Tiles.Key, tried : Bool })]
 
-	# A task's answer lands: how its store went at once (a store that failed
-	# is named as tile_landed names it), a tile with none lands as it always
-	# has, and a tile's bytes wait for the frames to decode them.
-	tile_fetched : Ui.Model, Fetched, CacheWrite, U64 -> Ui.Model
-	tile_fetched = |m0, got, cache, tick| {
-		m = match cache {
-			Untouched => m0
-			Stored => { ..m0, map: { ..m0.map, cache_err: "" } }
-			Failed(e) => { ..m0, map: { ..m0.map, cache_err: e } }
-		}
+	# A task's answer lands: a tile with none lands as it always has, and a
+	# tile's bytes wait for the frames to decode them.
+	tile_fetched : Ui.Model, Fetched, U64 -> Ui.Model
+	tile_fetched = |m, got, tick|
 		match got {
 			Missing(a) => tile_landed(m, Absent(a), Untouched, tick)
 			Bytes(raw) => { ..m, map: { ..m.map, decode: { ..m.map.decode, queue: List.append(m.map.decode.queue, raw) } } }
 		}
+
+	# how a write to the cache went, named on the map until a store succeeds
+	cache_landed : Ui.Model, CacheWrite -> Ui.Model
+	cache_landed = |m, cache|
+		match cache {
+			Untouched => m
+			Stored => { ..m, map: { ..m.map, cache_err: "" } }
+			Failed(e) => { ..m, map: { ..m.map, cache_err: e } }
+		}
+
+	# The frame's decode, taken out of the model while the frame steps it,
+	# so the lists a decode gathers are held in one place and each step adds
+	# to them where they lie: the model, its decode resting, and the tile
+	# being read.
+	Decoder : { model : Ui.Model, now : StateMap.Now }
+
+	taken : Ui.Model -> Decoder
+	taken = |model| {
+		now = model.map.decode.now
+		{ model: with_now(model, Resting), now }
 	}
 
+	put : Decoder -> Ui.Model
+	put = |t| with_now(t.model, t.now)
+
+	with_now : Ui.Model, StateMap.Now -> Ui.Model
+	with_now = |m, now| { ..m, map: { ..m.map, decode: { ..m.map.decode, now } } }
+
 	# whether a tile is waiting to be decoded or being read
-	decoding : Ui.Model -> Bool
-	decoding = |model|
-		match model.map.decode.now {
+	waiting : Ui.Model -> Bool
+	waiting = |model| decoding({ model, now: model.map.decode.now })
+
+	decoding : Decoder -> Bool
+	decoding = |t|
+		match t.now {
 			Reading(_) => Bool.True
-			Resting => !(List.is_empty(model.map.decode.queue))
+			Resting => !(List.is_empty(t.model.map.decode.queue))
 		}
 
 	# One step of the window's one decode, which the frame repeats while its
 	# share of the frame lasts: the next step of the tile being read, or,
-	# once it is read, its landing (tile_landed), or, with none being read,
-	# the start of the waiting tile the view wants first (decode_order). A
-	# tile that does not decode lands as one the network had none of.
-	decode_once : Ui.Model, U64 -> Ui.Model
-	decode_once = |model, tick| {
-		dec = model.map.decode
-		with_now = |m, now| { ..m, map: { ..m.map, decode: { ..m.map.decode, now } } }
-		match dec.now {
+	# once it is read, its end (decoded), or, with none being read, the
+	# start of the waiting tile the view wants first (decode_order), the
+	# waiting tiles no view wants any more dropped first, so a place left
+	# behind holds up none of the tasks the next one needs.
+	decode_once : Decoder, U64 -> Decoder
+	decode_once = |t, tick|
+		match t.now {
 			Reading(r) =>
 				if Mvt.finished(r.d) {
-					ans = match Mvt.tile(r.d) {
-						Ok(t) => Read({ key: r.key, tile: t, fresh: r.fresh, tried: r.tried })
-						Err(_) => Absent({ key: r.key, tried: Bool.True })
-					}
-					tile_landed(with_now(model, Resting), ans, Untouched, tick)
+					decoded(t.model, r, tick)
 				} else {
-					with_now(model, Reading({ ..r, d: Mvt.step(r.d) }))
+					{ model: t.model, now: Reading({ ..r, d: Mvt.step(r.d) }) }
 				}
 			Resting => {
-				i = decode_order(model)
-				match List.get(dec.queue, i) {
+				m = unwanted_dropped(t.model, tick)
+				i = decode_order(m)
+				match List.get(m.map.decode.queue, i) {
 					Ok(raw) => {
-						rest = List.drop_at(dec.queue, i)
-						m = { ..model, map: { ..model.map, decode: { queue: rest, now: Resting } } }
+						m2 = { ..m, map: { ..m.map, decode: { ..m.map.decode, queue: List.drop_at(m.map.decode.queue, i) } } }
 						match Mvt.start(raw.bytes) {
-							Ok(d) => with_now(m, Reading({ key: raw.key, fresh: raw.fresh, tried: raw.tried, d }))
-							Err(_) => tile_landed(m, Absent({ key: raw.key, tried: Bool.True }), Untouched, tick)
+							Ok(d) => { model: m2, now: Reading({ key: raw.key, fresh: raw.fresh, tried: raw.tried, from: raw.from, d }) }
+							Err(_) => { model: tile_landed(m2, Absent({ key: raw.key, tried: Bool.True }), Untouched, tick), now: Resting }
 						}
 					}
-					Err(_) => model
+					Err(_) => { model: m, now: Resting }
 				}
 			}
+		}
+
+	# A decode that has ended. A tile that decoded lands drawn, and one from
+	# the network is kept in the cache. One from the network that did not
+	# decode is never kept: the copy the cache held, if any, is decoded in
+	# its place, and without one the tile lands as the network having none.
+	# A copy from the cache that did not decode is forgotten, and the tile
+	# waits to be fetched again.
+	decoded : Ui.Model, { key : Tiles.Key, fresh : Bool, tried : Bool, from : StateMap.Origin, d : Mvt.Decoding }, U64 -> Decoder
+	decoded = |m, r, tick| {
+		keep = |model, job| { ..model, map: { ..model.map, decode: { ..model.map.decode, keep: List.append(model.map.decode.keep, job) } } }
+		match Mvt.tile(r.d) {
+			Ok(tile) => {
+				drawn = tile_landed(m, Read({ key: r.key, tile, fresh: r.fresh, tried: r.tried }), Untouched, tick)
+				match r.from {
+					Network(n) => { model: keep(drawn, Store({ key: r.key, build: n.build, bytes: r.d.bytes })), now: Resting }
+					Cache => { model: drawn, now: Resting }
+				}
+			}
+			Err(_) =>
+				match r.from {
+					Network(n) =>
+						match n.copy {
+							Ok(copy) =>
+								match Mvt.start(copy) {
+									Ok(d) => { model: m, now: Reading({ key: r.key, fresh: Bool.False, tried: Bool.True, from: Cache, d }) }
+									Err(_) => { model: tile_landed(keep(m, Forget(r.key)), Absent({ key: r.key, tried: Bool.True }), Untouched, tick), now: Resting }
+								}
+							Err(_) => { model: tile_landed(m, Absent({ key: r.key, tried: Bool.True }), Untouched, tick), now: Resting }
+						}
+					Cache => { model: tile_landed(keep(m, Forget(r.key)), Absent({ key: r.key, tried: Bool.False }), Untouched, tick), now: Resting }
+				}
+		}
+	}
+
+	# what the cache is to do, handed to the tasks that do it, and the model
+	# with nothing left to do
+	jobs_sent : Ui.Model -> Ui.Model
+	jobs_sent = |m| { ..m, map: { ..m.map, decode: { ..m.map.decode, keep: [] } } }
+
+	# every tile a view wants now: the map's own and the coarse ones over it,
+	# the map with the open list of places, and the naming the list asked for
+	wanted_now : Ui.Model, U64 -> List(Tiles.Key)
+	wanted_now = |model, tick| {
+		view = List.map(Tiles.wanted(Map.cells_near(model, Map.rest_cam(model))), |c| c.key)
+		picker = match Map.picker_panel(model) {
+			Ok(p) => MapPicker.wanted(model, p, tick)
+			Err(_) => []
+		}
+		List.join([view, picker, model.map.naming.keys])
+	}
+
+	# the waiting tiles no view wants, dropped with their slots, so they no
+	# longer count as on their way and are asked for again if a view wants
+	# them once more
+	unwanted_dropped : Ui.Model, U64 -> Ui.Model
+	unwanted_dropped = |m, tick| {
+		want = wanted_now(m, tick)
+		gone = List.keep_if(m.map.decode.queue, |raw| !(List.contains(want, raw.key)))
+		if List.is_empty(gone) {
+			m
+		} else {
+			keys = List.map(gone, |raw| raw.key)
+			{ ..m, map: { ..m.map, tiles: List.drop_if(m.map.tiles, |s| List.contains(keys, s.key)), decode: { ..m.map.decode, queue: List.drop_if(m.map.decode.queue, |raw| List.contains(keys, raw.key)) } } }
 		}
 	}
 
@@ -1076,29 +1158,92 @@ expect {
 		and Map.gliding(reread.map.glide, 106) and reread.map.painted == Map.cam(reread)
 }
 
-# A task's bytes wait for the frames; the frames decode the waiting tile
-# the view wants first, nearest its middle, then the next, each landing
-# drawn once read, and bytes that are not a tile land as a tile the
-# network had none of
-expect {
+# The frames' decode, run for `n` steps from a model, as decode_frame!
+# runs it
+decode_run : Ui.Model, U64 -> Ui.Model
+decode_run = |m, n| UpdateMap.put(List.fold(List.repeat(0, n), UpdateMap.taken(m), |t, _| UpdateMap.decode_once(t, 6)))
+
+# the state of a tile's slot, if the window holds one
+slot_state : Ui.Model, Tiles.Key -> Try([Fetching, Waiting, Drawn(Mvt.Tile), Failed(U64)], [NoSlot])
+slot_state = |m, k| (List.find_first(m.map.tiles, |s| s.key == k)).map_ok(|s| s.state).map_err(|_| NoSlot)
+
+# A view with two of its tiles on their way, the one nearest its middle
+# first and the one at its edge last, each slot fetching
+two_waiting : { m : Ui.Model, first : Tiles.Key, last : Tiles.Key }
+two_waiting = {
 	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
 	m0 = { ..zoom_model(c), mouse_x: 0.0, mouse_y: 0.0 }
 	near = List.map(Map.cells_near(m0, c), |cell| cell.key)
 	first = (List.first(near)) ?? { z: 0, x: 0, y: 0 }
 	last = (List.last(near)) ?? { z: 0, x: 0, y: 0 }
-	slots = List.map([first, last], |k| { key: k, state: Fetching, refresh: Done, used: 0 })
-	m = { ..m0, map: { ..m0.map, tiles: slots } }
-	raw = |k, bytes| Bytes({ key: k, bytes, fresh: Bool.True, tried: Bool.True })
-	queued = UpdateMap.tile_fetched(UpdateMap.tile_fetched(m, raw(last, [0x0B]), Untouched, 5), raw(first, []), Stored, 5)
-	opened = UpdateMap.decode_once(queued, 6)
-	done = List.fold(List.repeat(0, 8), queued, |x, _| UpdateMap.decode_once(x, 6))
-	state = |x, k| (List.find_first(x.map.tiles, |s| s.key == k)).map_ok(|s| s.state)
-	first != last and UpdateMap.decoding(queued) and List.len(queued.map.decode.queue) == 2
+	{ m: { ..m0, map: { ..m0.map, tiles: List.map([first, last], |k| { key: k, state: Fetching, refresh: Done, used: 0 }) } }, first, last }
+}
+
+# A task's bytes wait for the frames; the frames decode the waiting tile
+# the view wants first, nearest its middle, then the next, each landing
+# drawn once read. A tile from the network that decoded is kept in the
+# cache, and one from the cache is not kept again. Bytes that are not a
+# tile land as a tile the network had none of.
+expect {
+	w = two_waiting
+	raw = |k, bytes, from| Bytes({ key: k, bytes, fresh: Bool.True, tried: Bool.True, from })
+	queued = UpdateMap.tile_fetched(UpdateMap.tile_fetched(w.m, raw(w.last, [0x0B], Cache), 5), raw(w.first, [], Network({ build: "b1", copy: Err(NoCopy) })), 5)
+	opened = UpdateMap.decode_once(UpdateMap.taken(queued), 6)
+	done = decode_run(queued, 8)
+	w.first != w.last and UpdateMap.waiting(queued) and List.len(queued.map.decode.queue) == 2
 		and (
-			match opened.map.decode.now {
-				Reading(r) => r.key == first
+			match opened.now {
+				Reading(r) => r.key == w.first
 				Resting => Bool.False
 			}
 		)
-		and state(done, first) == Ok(Drawn(Mvt.empty)) and state(done, last) == Ok(Failed(6)) and !(UpdateMap.decoding(done)) and done.map.sharpen
+		and slot_state(done, w.first) == Ok(Drawn(Mvt.empty)) and slot_state(done, w.last) == Ok(Failed(6)) and !(UpdateMap.waiting(done)) and done.map.sharpen
+		and done.map.decode.keep == [Store({ key: w.first, build: "b1", bytes: [] })] and (UpdateMap.jobs_sent(done)).map.decode.keep == []
 }
+
+# A body from the network whose drawn layers do not decode is never kept:
+# the stale copy the cache held is drawn in its place, and without a copy
+# the tile lands as the network having none. A cached copy whose drawn
+# layers do not decode is forgotten, and the tile waits to be fetched
+# again rather than being read from the cache as it was.
+expect {
+	w = two_waiting
+	# a water layer, named, whose one feature holds a group, which a vector
+	# tile never carries
+	bad = [0x1a, 0x0b, 0x0a, 0x05, 0x77, 0x61, 0x74, 0x65, 0x72, 0x12, 0x02, 0x0b, 0x00]
+	from_net = |copy| UpdateMap.tile_fetched(w.m, Bytes({ key: w.first, bytes: bad, fresh: Bool.True, tried: Bool.True, from: Network({ build: "b2", copy }) }), 5)
+	with_copy = decode_run(from_net(Ok([])), 12)
+	no_copy = decode_run(from_net(Err(NoCopy)), 12)
+	cached = decode_run(UpdateMap.tile_fetched(w.m, Bytes({ key: w.first, bytes: bad, fresh: Bool.True, tried: Bool.False, from: Cache }), 5), 12)
+	Mvt.start(bad).is_ok() and Mvt.drawable(bad) == Err(Malformed)
+		and slot_state(with_copy, w.first) == Ok(Drawn(Mvt.empty)) and with_copy.map.decode.keep == []
+		and slot_state(no_copy, w.first) == Ok(Failed(6)) and no_copy.map.decode.keep == []
+		and slot_state(cached, w.first) == Ok(Waiting) and cached.map.decode.keep == [Forget(w.first)]
+}
+
+# N twice: the tiles of the place passed through that are still waiting to
+# be decoded are dropped with their slots, so none counts as on its way
+# and holds up a fetch of the place shown; a tile it still wants stays
+expect {
+	base = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), view: 10 }
+	m = { ..base, map: { ..base.map, data: Gate.trip_fixture, load: Loaded } }
+	here = List.map(Map.cells(m, Map.cam(m)), |cell| cell.key)
+	left = (List.first(here)) ?? { z: 0, x: 0, y: 0 }
+	away = { ..m, map: { ..m.map, place: 1 } }
+	there = (List.first(List.map(Map.cells(away, Map.cam(away)), |cell| cell.key))) ?? { z: 0, x: 0, y: 0 }
+	slots = List.map([left, there], |k| { key: k, state: Fetching, refresh: Done, used: 0 })
+	raw = |k| Bytes({ key: k, bytes: [], fresh: Bool.True, tried: Bool.False, from: Cache })
+	queued = UpdateMap.tile_fetched(UpdateMap.tile_fetched({ ..away, map: { ..away.map, tiles: slots } }, raw(left), 5), raw(there), 5)
+	stepped = UpdateMap.decode_once(UpdateMap.taken(queued), 6)
+	left != there and Tiles.running(queued.map.tiles) == 2 and Tiles.running(stepped.model.map.tiles) == 1 and slot_state(stepped.model, left) == Err(NoSlot)
+		and (
+			match stepped.now {
+				Reading(r) => r.key == there
+				Resting => Bool.False
+			}
+		)
+}
+
+# a slide spans at most two notches of the wheel, so it is painted at most
+# once on its way
+expect Map.slide_zoom == UpdateMap.notch_zoom * UpdateMap.notch_zoom

@@ -59,14 +59,22 @@ StateMap :: [].{
 	# map's ground and the new one out of it (Map.glide_cam); Still at rest.
 	Glide : [Still, Gliding({ from : Geo.Cam, at : U64, ms : F32, how : [Slide, Fade] })]
 
-	# A tile's bytes as a task read them, waiting to be decoded: from the
-	# cache or the network (tried), and fresh or a stale copy.
-	Raw : { key : Tiles.Key, bytes : List(U8), fresh : Bool, tried : Bool }
+	# A tile's bytes as a task read them, waiting to be decoded: fresh or a
+	# stale copy, whether the network was tried, and where they came from:
+	# the cache, or the network with the planet build they belong to and the
+	# copy the cache held, if any, which stands in when they do not decode.
+	Raw : { key : Tiles.Key, bytes : List(U8), fresh : Bool, tried : Bool, from : Origin }
+
+	Origin : [Cache, Network({ build : Str, copy : Try(List(U8), [NoCopy]) })]
+
+	# The tile being read, with how far its decode has gone, or none.
+	Now : [Resting, Reading({ key : Tiles.Key, fresh : Bool, tried : Bool, from : Origin, d : Mvt.Decoding })]
 
 	# The tiles the frames decode, one at a time and a share of each frame
-	# (UpdateMap.decode_once): the bytes waiting, and the tile being read with
-	# how far its decode has gone.
-	Decode : { queue : List(Raw), now : [Resting, Reading({ key : Tiles.Key, fresh : Bool, tried : Bool, d : Mvt.Decoding })] }
+	# (UpdateMap.decode_once): the bytes waiting, the tile being read, and
+	# what the cache is to do once a decode has ended: keep a tile from the
+	# network that decoded, or forget a copy that did not.
+	Decode : { queue : List(Raw), now : Now, keep : List([Store({ key : Tiles.Key, build : Str, bytes : List(U8) }), Forget(Tiles.Key)]) }
 
 	# The places asked to be named from the street map (by their cells), and
 	# the naming tiles whose answers have not landed yet (MapPlaces.naming_keys)
@@ -186,7 +194,7 @@ StateMap :: [].{
 		speed: Unbuilt,
 		marks: Stale,
 		tiles: [],
-		decode: { queue: [], now: Resting },
+		decode: { queue: [], now: Resting, keep: [] },
 		source: Unasked,
 		planned: { cam: unpainted, tick: 0 },
 		plan_due: Bool.True,

@@ -180,13 +180,14 @@ UpdateCoach :: [].{
 	# Where the frame's last left press and its last left release happened,
 	# in the views' points: Err(OffViews) for one beside the open coach
 	# panel, so a press there never acts on a view, and Err(NoPress) or
-	# Err(NoRelease) when the frame has none. The host gives each button
-	# event the pointer's position as it happened, which a press and release
-	# that both fall between two frames need, since the frame's own pointer
-	# is read after both.
+	# Err(NoRelease) when the frame has none, as every frame has while the
+	# pointer is not seen (`seen`), so a still window never takes a click.
+	# The host gives each button event the pointer's position as it
+	# happened, which a press and release that both fall between two frames
+	# need, since the frame's own pointer is read after both.
 	Clicks : { pressed : Try({ x : F32, y : F32 }, [NoPress, OffViews]), released : Try({ x : F32, y : F32 }, [NoRelease, OffViews]) }
 
-	clicks_of : List(Devices.Event), { scale : F32, shift : F32, divider : Try(F32, [NoPanel]) } -> Clicks
+	clicks_of : List(Devices.Event), { scale : F32, shift : F32, divider : Try(F32, [NoPanel]), seen : Bool } -> Clicks
 	clicks_of = |events, at| {
 		on_views = |p| {
 			raw = DisplayScale.point(p, at.scale)
@@ -197,7 +198,7 @@ UpdateCoach :: [].{
 			if (ok) Ok({ x: raw.x, y: raw.y - at.shift }) else Err(OffViews)
 		}
 		List.fold(
-			events,
+			if (at.seen) events else [],
 			{ pressed: Err(NoPress), released: Err(NoRelease) },
 			|acc, e|
 				match e {
@@ -249,7 +250,7 @@ UpdateCoach :: [].{
 		m0 = if (on_views) Frame.pointer_at(seen, { x: raw.x, y: raw.y - shift }) else { x: -1.0, y: -1.0 }
 		# where the frame's last left press and release happened, in the
 		# views' points, from the events that carry them
-		clicks = clicks_of(d0.events, { scale, shift, divider: if (panel_on) Ok((Pane.divider(lay)).x - 3.0) else Err(NoPanel) })
+		clicks = clicks_of(d0.events, { scale, shift, divider: if (panel_on) Ok((Pane.divider(lay)).x - 3.0) else Err(NoPanel), seen })
 		# the open state and the split are kept once they settle: a key, a
 		# directive or a double click, or the end of a drag. One save is in
 		# flight at a time, and a change made while one is waits for its
@@ -474,14 +475,16 @@ expect {
 
 # A press and a release are placed where their events say, in the views'
 # points at the window's scale and below a stacked title row; the last of
-# each counts, and one right of the open coach panel's divider is off the
-# views
+# each counts, one right of the open coach panel's divider is off the
+# views, and a window that does not see the pointer, as a still one never
+# does, takes none
 expect {
-	at = { scale: 1.5, shift: 30.0, divider: Ok(600.0) }
+	at = { scale: 1.5, shift: 30.0, divider: Ok(600.0), seen: Bool.True }
 	c = UpdateCoach.clicks_of([ButtonPressed(Left, { x: 150.0, y: 300.0 }), ButtonReleased(Left, { x: 153.0, y: 303.0 }), ButtonPressed(Right, { x: 9.0, y: 9.0 })], at)
 	panel = UpdateCoach.clicks_of([ButtonPressed(Left, { x: 1200.0, y: 300.0 })], at)
 	none = UpdateCoach.clicks_of([], at)
 	c.pressed == Ok({ x: 100.0, y: 170.0 }) and c.released == Ok({ x: 102.0, y: 172.0 })
 		and panel.pressed == Err(OffViews) and (UpdateCoach.clicks_of([ButtonPressed(Left, { x: 1200.0, y: 300.0 })], { ..at, divider: Err(NoPanel) })).pressed == Ok({ x: 800.0, y: 170.0 })
 		and none.pressed == Err(NoPress) and none.released == Err(NoRelease)
+		and (UpdateCoach.clicks_of([ButtonPressed(Left, { x: 150.0, y: 300.0 }), ButtonReleased(Left, { x: 150.0, y: 300.0 })], { ..at, seen: Bool.False })) == { pressed: Err(NoPress), released: Err(NoRelease) }
 }

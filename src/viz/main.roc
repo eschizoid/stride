@@ -428,15 +428,16 @@ map_task! = |acc, gen|
 
 # One street-map tile's bytes, as a task: from the cache when the copy
 # there is younger than Tiles.max_age_secs, else from OpenFreeMap by the
-# template the source named, and stored; a stale copy stands in when the
-# network does not answer, and is given as it is when no template is known
-# yet, the answer saying so. Its reads and its fetch are parked off the
-# frame loop. The task does not decode the tile: tasks run on the frame
-# thread, so a decode there would hold the frame it ran in, and the frames
-# decode it instead, a share of each (decode_frame!). Bytes whose layers
-# cannot be found (Mvt.start) are not a copy. The database is closed
-# before the fetch, so a slow network never holds one of the window's
-# connections.
+# template the source named, with the stale copy beside them; a stale copy
+# stands in when the network does not answer, and is given as it is when
+# no template is known yet, the answer saying so. Its reads and its fetch
+# are parked off the frame loop. The task neither decodes the tile nor
+# stores it: tasks run on the frame thread, so a decode there would hold
+# the frame it ran in, and the frames decode it instead, a share of each
+# (decode_frame!), storing a tile from the network once it has decoded
+# (keep_task!). Bytes whose layers cannot be found (Mvt.start) are not a
+# copy. The database is closed before the fetch, so a slow network never
+# holds one of the window's connections.
 tile_task! : Load.Access, Tiles.Key, Str => Msg
 tile_task! = |acc, k, template| {
 	cached = match Load.open_db!(acc) {
@@ -451,22 +452,36 @@ tile_task! = |acc, k, template| {
 		Ok(c) => if (Mvt.start(c.data).is_ok()) Ok({ bytes: c.data, fresh: Tiles.fresh(c.age) }) else Err(Unreadable)
 		Err(_) => Err(Absent)
 	}
-	untouched = |g| TileAnswer({ got: g, cache: Untouched })
+	cached_raw = |cp, tried| TileAnswer(Bytes({ key: k, bytes: cp.bytes, fresh: cp.fresh and !tried, tried, from: Cache }))
 	match copy {
-		Ok(cp) if cp.fresh => untouched(Bytes({ key: k, bytes: cp.bytes, fresh: Bool.True, tried: Bool.False }))
+		Ok(cp) if cp.fresh => cached_raw(cp, Bool.False)
 		_ =>
 			if template == "" {
 				match copy {
-					Ok(cp) => untouched(Bytes({ key: k, bytes: cp.bytes, fresh: Bool.False, tried: Bool.False }))
-					Err(_) => untouched(Missing({ key: k, tried: Bool.False }))
+					Ok(cp) => cached_raw(cp, Bool.False)
+					Err(_) => TileAnswer(Missing({ key: k, tried: Bool.False }))
 				}
 			} else {
 				match fetch_tile!(acc, template, k) {
-					Ok(f) => TileAnswer({ got: Bytes({ key: k, bytes: f.bytes, fresh: Bool.True, tried: Bool.True }), cache: f.cache })
+					Ok(body) => TileAnswer(
+						Bytes({
+							key: k,
+							bytes: body,
+							fresh: Bool.True,
+							tried: Bool.True,
+							from: Network({
+								build: Tiles.build_of(template),
+								copy: match copy {
+									Ok(cp) => Ok(cp.bytes)
+									Err(_) => Err(NoCopy)
+								},
+							}),
+						}),
+					)
 					Err(_) =>
 						match copy {
-							Ok(cp) => untouched(Bytes({ key: k, bytes: cp.bytes, fresh: Bool.False, tried: Bool.True }))
-							Err(_) => untouched(Missing({ key: k, tried: Bool.True }))
+							Ok(cp) => cached_raw(cp, Bool.True)
+							Err(_) => TileAnswer(Missing({ key: k, tried: Bool.True }))
 						}
 				}
 			}
@@ -477,18 +492,43 @@ tile_task! = |acc, k, template| {
 # steps while there is a tile to read, until decode_budget_ms of the wall
 # clock have gone, each tile that is read landing in the frame it is done
 # in. However slowly the build decodes, a frame spends no more than that
-# share and one step decoding.
+# share and one step decoding. The decode is taken out of the model for
+# the loop (UpdateMap.taken), so each step adds to what it has gathered
+# where it lies.
 decode_frame! : Ui.Model, U64 => Ui.Model
 decode_frame! = |model, tick| {
 	from = wall_ms!()
-	var $m = model
-	var $go = UpdateMap.decoding(model)
+	var $t = UpdateMap.taken(model)
+	var $go = UpdateMap.decoding($t)
 	while $go {
-		$m = UpdateMap.decode_once($m, tick)
-		$go = UpdateMap.decoding($m) and wall_ms!() < from + decode_budget_ms
+		$t = UpdateMap.decode_once($t, tick)
+		$go = UpdateMap.decoding($t) and wall_ms!() < from + decode_budget_ms
 	}
-	$m
+	UpdateMap.put($t)
 }
+
+# What the cache is to do once a decode has ended: keep a tile from the
+# network that decoded, or forget a cached copy that did not, so the tile
+# is fetched again. How it went comes back to be named on the map.
+keep_task! : Load.Access, [Store({ key : Tiles.Key, build : Str, bytes : List(U8) }), Forget(Tiles.Key)] => Msg
+keep_task! = |acc, job|
+	match Load.open_db!(acc) {
+		Ok(db) => {
+			done = match job {
+				Store(s) => Db.store_tile!(db, s.key, s.build, s.bytes)
+				Forget(k) => Db.forget_tile!(db, k)
+			}
+			_ = db.close!()
+			TileKept(
+				match (job, done) {
+					(Store(_), Ok(_)) => Stored
+					(Forget(_), Ok(_)) => Untouched
+					(_, Err(e)) => Failed(e)
+				},
+			)
+		}
+		Err(_) => TileKept(Failed("could not keep a street-map tile: cannot open ${acc.dir}/db.sqlite"))
+	}
 
 # the wall clock in milliseconds, 0 when the host cannot read it, which
 # ends no share early
@@ -503,32 +543,14 @@ wall_ms! = ||
 decode_budget_ms : U64
 decode_budget_ms = 4
 
-# A tile from the network, its answer read by Tiles.body_of. Bytes whose
-# layers can be found are stored before they are decoded, and how the
-# store went comes back beside them: a tile the cache could not take is
-# still drawn, and the map names the failure. Anything else is not stored.
-fetch_tile! : Load.Access, Str, Tiles.Key => Try({ bytes : List(U8), cache : UpdateMap.CacheWrite }, [NotFetched])
+# A tile's body from the network, its answer read by Tiles.body_of, given
+# only when its layers can be found.
+fetch_tile! : Load.Access, Str, Tiles.Key => Try(List(U8), [NotFetched])
 fetch_tile! = |acc, template, k|
 	match Client.get!(|req| acc.io.http().send!(req), Tiles.url(template, k)) {
 		Ok(resp) =>
 			match Tiles.body_of(Response.status(resp), Response.body(resp)) {
-				Ok(body) =>
-					if Mvt.start(body).is_ok() {
-						cache = match Load.open_db!(acc) {
-							Ok(db) => {
-								stored = Db.store_tile!(db, k, Tiles.build_of(template), body)
-								_ = db.close!()
-								match stored {
-									Ok(_) => Stored
-									Err(e) => Failed(e)
-								}
-							}
-							Err(_) => Failed("could not keep a street-map tile: cannot open ${acc.dir}/db.sqlite")
-						}
-						Ok({ bytes: body, cache })
-					} else {
-						Err(NotFetched)
-					}
+				Ok(body) => if (Mvt.start(body).is_ok()) Ok(body) else Err(NotFetched)
 				Err(_) => Err(NotFetched)
 			}
 		Err(_) => Err(NotFetched)
@@ -868,7 +890,8 @@ Msg : [
 	# the picker row of a session the map opened that the picker did not
 	# hold, or NoTrace when its stream holds nothing the trace can plot
 	MapOpened({ id : I64, row : Try(UpdateTrace.TraceId, [NoTrace]) }),
-	TileAnswer({ got : UpdateMap.Fetched, cache : UpdateMap.CacheWrite }),
+	TileAnswer(UpdateMap.Fetched),
+	TileKept(UpdateMap.CacheWrite),
 	SourceRead(Try(Str, [NoTemplate])),
 	TraceSwitchFailed(U64),
 	# `ids` is the picker as the database holds it at poll time, read only when
@@ -1077,7 +1100,9 @@ update! = |model0, program_input, io| {
 				# a sync's answer leaves the state its end names, and the last sync
 				# on record it read, unless the database could not say
 				SyncDone(sd) => { ..acc, sync: Sync.finish(sd.outcome, tick), last_sync: (if (sd.last >= 0) sd.last else acc.last_sync) }
-				TileAnswer(ta) => UpdateMap.tile_fetched(acc, ta.got, ta.cache, tick)
+				TileAnswer(got) => UpdateMap.tile_fetched(acc, got, tick)
+				# how a write to the cache went, named on the map until a store succeeds
+				TileKept(cache) => UpdateMap.cache_landed(acc, cache)
 				# the template a tile fetch needs, or the tick the TileJSON could
 				# not be read at, after which it is asked for again
 				SourceRead(Ok(t)) => { ..acc, map: { ..acc.map, source: Known(t), plan_due: Bool.True } }
@@ -1108,7 +1133,13 @@ update! = |model0, program_input, io| {
 			},
 		),
 	)
-	model = decode_frame!(landing.model, tick)
+	decoded = decode_frame!(landing.model, tick)
+	# what the cache is to do once a decode has ended, each in a task
+	_ = if decoded.stride_dir != "" {
+		accj = { io, dir: decoded.stride_dir }
+		List.for_each!(decoded.map.decode.keep, |job| Task.spawn!(program_input, || keep_task!(accj, job)))
+	}
+	model = UpdateMap.jobs_sent(decoded)
 	# the coach's word arrives beside the human's input and steers only what
 	# it names: view, range, a day for the crosshair, a session for the trace
 	directive0 = List.fold(
@@ -1749,7 +1780,7 @@ update! = |model0, program_input, io| {
 		# full rate while anything on screen still moves: the splash, a
 		# loading note, a view's arrival, a capture, a recording, playback
 		# running, or a street-map tile on its way
-		busy = UpdateList.moving({ ..model, map: { ..model.map, list: list2 } }, tick) or Map.gliding(map_glide2, tick) or UpdateMap.decoding(model) or (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace.loading or ghost_loading2 or rec_active or Captures.capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < Frame.view_anim_ticks)
+		busy = UpdateList.moving({ ..model, map: { ..model.map, list: list2 } }, tick) or Map.gliding(map_glide2, tick) or UpdateMap.waiting(model) or (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace.loading or ghost_loading2 or rec_active or Captures.capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < Frame.view_anim_ticks)
 		# the athlete at work: any key, click, wheel notch or pointer move,
 		# a resize, a directive from the coach, or a new screen on the coach
 		# terminal

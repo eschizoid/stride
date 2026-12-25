@@ -473,16 +473,18 @@ Map :: [].{
 	# the map of the places eases its moves (PlaceMap.tween). Between two
 	# views near enough that one holds the other's middle, at most
 	# slide_zoom apart in scale, the picture slides and scales with the
-	# camera as it does under a drag or a swipe, and is painted again once
-	# the camera lands. Between any others a slide would cross ground no
-	# tile has reached, so the picture fades into the map's ground over the
-	# first half and the picture of the new view fades out of it over the
-	# second, painted once at the half.
+	# camera as it does under a drag or a swipe, painted again whenever the
+	# camera is a notch of the wheel from it and once the camera lands; two
+	# notches apart at most, a slide paints at most once on its way. Between
+	# any others a slide would cross ground no tile has reached, or paint
+	# again and again as it went, so the picture fades into the map's ground
+	# over the first half and the picture of the new view fades out of it
+	# over the second, painted once at the half.
 	glide_ms : F32
 	glide_ms = 300.0
 
 	slide_zoom : F32
-	slide_zoom = 4.0
+	slide_zoom = 1.25 * 1.25
 
 	# how far a glide has gone at a tick, 0 to 1; 1 for none
 	glide_t : StateMap.Glide, U64 -> F32
