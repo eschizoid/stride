@@ -1100,19 +1100,24 @@ the window system reports a character for sends that character whatever modifier
 as Right Alt, and Windows as Control with Right Alt) types `@ { } [ ] \ | ~ €` on the layouts that put them there, and
 Option on macOS composes text as it does in Terminal.app by default. Alt on a key that composes nothing sends ESC before
 the character the key types on a US layout, shifted as Shift shifts it (`ESC !` for Alt+Shift+1); on macOS Alt is never
-that prefix. A Control chord takes its code from the key's position on a US layout, the only name roc-ray gives a key:
-it reports no character for a Control chord and does not expose the layout's character for a key, so on QWERTZ Ctrl+Y
-sends 26 and on AZERTY Ctrl+A sends 17 (#919 names what the platform needs). Command chords on macOS and Super chords
-elsewhere stay the window's, and so do Control with the window's keys unless Right Alt is held with it, but for paste:
-Cmd+V on macOS and Ctrl+Shift+V elsewhere read the clipboard (the window's `ClipboardRead` grant) and send it as xterm
-pastes, with ESC and the control characters a terminal acts on replaced by spaces, framed by `ESC [200~` and `ESC [201~`
-while the program has asked for bracketed paste, and with each newline sent as Enter otherwise. The helper reports both
-modes, bracketed paste and cursor keys, in its grid's header. roc-ray reports a key's press and release but never its
-repeat, so the window repeats a held key itself at GNOME's default keyboard settings: the first repeat 500 ms after the
-press, then one every 30 ms. Keys typed while the terminal starts wait for it, and what was typed goes to the helper one
-request at a time, at most 16 KiB and never splitting a bracket or a key's sequence, so the shell receives it in order.
-A request the helper does not take drops what was queued behind it, but a paste whose opening bracket went out is still
-closed, so the program does not read later keys as pasted; the header's chip says `a paste was cut short` or
+that prefix. A Control chord takes its code from the character the athlete's keyboard layout types on the key, as a
+terminal does, so Ctrl with the key that types z sends 26 on QWERTZ as on QWERTY. roc-ray names a key only by its
+position, so the helper asks the system for the active layout a few times a second and sends what it types on each key
+in every grid's header (`term/src/protocol.zig`): macOS through its input sources, Windows through the layout of the
+foreground window's thread. Linux answers nothing, since the layout lives in the display server; there the window learns
+each key's letter from the athlete's typing, so a Control chord follows the layout once its letter has been typed
+without Control, and before that takes the key's US letter. A key that types a character outside ASCII, as every letter
+key of a Cyrillic layout does, takes its US character, so Ctrl+C still interrupts there. Command chords on macOS and
+Super chords elsewhere stay the window's, and so do Control with the window's keys unless Right Alt is held with it, but
+for paste: Cmd+V on macOS and Ctrl+Shift+V elsewhere read the clipboard (the window's `ClipboardRead` grant) and send it
+as xterm pastes, with ESC and the control characters a terminal acts on replaced by spaces, framed by `ESC [200~` and
+`ESC [201~` while the program has asked for bracketed paste, and with each newline sent as Enter otherwise. The helper
+reports both modes, bracketed paste and cursor keys, in its grid's header. roc-ray reports a key's press and release but
+never its repeat, so the window repeats a held key itself at GNOME's default keyboard settings: the first repeat 500 ms
+after the press, then one every 30 ms. Keys typed while the terminal starts wait for it, and what was typed goes to the
+helper one request at a time, at most 16 KiB and never splitting a bracket or a key's sequence, so the shell receives it
+in order. A request the helper does not take drops what was queued behind it, but a paste whose opening bracket went out
+is still closed, so the program does not read later keys as pasted; the header's chip says `a paste was cut short` or
 `typing was lost` and why until input lands again, and `nothing pasted` and why when the clipboard holds no text. Past
 its two directories a launcher may name two test seams, and no packaged launcher passes either: `--paste-file=<path>`, a
 file under the launch directory whose text, read at launch, paste sends in place of the clipboard, so a test pastes
