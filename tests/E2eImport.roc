@@ -197,9 +197,9 @@ E2eImport :: [].{
 		check!("...while a weighted exercise keeps its kg measure", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Curl\") | .measure] | unique | join(\",\")") == "kg")?
 		# 22 lb is 9.979 kg, and Epley at 10 reps adds a third: 13.305 kg
 		check!("...and carries an Epley one-rep max from its best set, with that set's reps", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Curl\") | .points[] | [.date, .e1rm_known, (.e1rm_kg * 1000 | round), .e1rm_reps]] | tojson") == "[[\"2018-06-04\",true,13305,10]]")?
-		check!("...and a trend that names its one day with an e1RM as too few for a slope", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Curl\") | .trend | [.known, .absent_reason_code, .days, .direction]] | tojson") == "[[false,\"too_few_days\",1,\"\"]]")?
+		check!("...and, its one day years before today, a trend that is stale and names that day", strjq!(ctx, ["strength"], "[.data.exercises[] | select(.exercise == \"Curl\") | .trend | [.known, .absent_reason_code, .to, .direction]] | tojson") == "[[false,\"stale\",\"2018-06-04\",\"\"]]")?
 		check!("...and the human table shows the bodyweight top set as reps", Str.contains(stride_human!(ctx.bin, ctx.home, ["strength"]), "2018-07-04  12 reps"))?
-		check!("every month with tonnage carries it per session with sets", strjq!(ctx, ["strength"], "[.data.monthly[] | select(.tonnage_known)] | (length > 0) and all(.[]; ((.tonnage_per_session_kg * .covered - .tonnage_kg) | fabs) < 0.001)") == "true")?
+		check!("every month with tonnage carries it per session that lifted a weight, and a month whose sessions lifted none says it has no such figure", strjq!(ctx, ["strength"], "[.data.monthly[] | select(.tonnage_known)] | (length > 0) and all(.[]; if .lifted > 0 then .tonnage_per_session_known and (((.tonnage_per_session_kg * .lifted - .tonnage_kg) | fabs) < 0.001) else (.tonnage_per_session_known | not) end)") == "true")?
 		# holds: three one-minute Curl holds at 9.1 kg, logged with a duration and
 		# no reps, beside rep-counted Curls in the same workout. The holds fold into
 		# one row at 0 reps with their seconds, add no tonnage, and report as their
