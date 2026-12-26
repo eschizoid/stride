@@ -50,8 +50,8 @@ Stride.
     `summary`, `compare`, `load` and `review`), so a window's `load` covers the scored ones only. Zone seconds
     `z1_s..z5_s` are measurements only with `zones_known: true`; all zeros with `false` mean no heart-rate stream.
     `distance_m: 0` is always literal.
-  - An easy/moderate/hard share covers only sessions whose split is known. A session split against an FTP heart rate
-    judged none of the bests behind (`split_unjudged: true`) is not known to be easy or hard, and the shares on
+  - An easy/moderate/hard share covers only sessions whose split is known. A session split against a threshold heart
+    rate judged none of the bests behind (`split_unjudged: true`) is not known to be easy or hard, and the shares on
     `summary`, `compare`, `review` and `season` leave it out, counting it in `split_unjudged_sessions` and
     `split_unjudged_s`. Never call it easy or hard; say what settles it (thresholds reference).
 - Report only what a payload returned. Never invent an error code, a reason or a row.

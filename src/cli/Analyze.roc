@@ -545,7 +545,7 @@ Analyze :: [].{
 				s_llen = Sql.i64("s_llen")(cols)(stmt)?
 				s_rgps = Sql.i64("s_rgps")(cols)(stmt)?
 				s_spe = Sql.i64("s_spe")(cols)(stmt)?
-				Ok({ id, start, at, mt, sport, re, aw, ahr, waw, rpe, raw, pftp: ftp.value, ftp_src: ftp.source, pthr: pace.value, pace_src: pace.source, pthr_cross, pcross_src: source_of_code(pcross_code), dw: dw != 0, s_mt, s_dist, s_elev, s_aw, s_ahr, s_waw, s_re, s_dw, s_slen, s_trn, s_llen, s_rgps, s_spe })
+				Ok({ id, start, at, mt, sport, re, aw, ahr, waw, rpe, raw, pftp: ftp.value, ftp_src: ftp.source, pthr: pace.value, pace_src: pace.source, pthr_cross, pcross_src: Told.source_of_code(pcross_code), dw: dw != 0, s_mt, s_dist, s_elev, s_aw, s_ahr, s_waw, s_re, s_dw, s_slen, s_trn, s_llen, s_rgps, s_spe })
 			},
 		})?
 		ratios = Db.erg_ratio_rows!(path)?
@@ -813,18 +813,6 @@ Analyze :: [].{
 	# (a trail run's): what a session with no threshold of its own population
 	# is scored against when it has no usable heart rate
 	# (Scoring.cross_setting_ladder).
-	# The source a threshold code (resolved_code_sql) names: negative where a
-	# told effort sets it, odd where an unjudged derivation does, else a test
-	# or a judged derivation, read here as `derived`; "" for no threshold.
-	source_of_code : I64 -> Str
-	source_of_code = |code|
-		if (code < 0) Scoring.self_reported_source
-		else if (code == 0) ""
-		else if (code % 2 == 1) Scoring.unjudged_source
-		else "derived"
-
-	expect source_of_code(-380) == "self_reported" and source_of_code(0) == "" and source_of_code(2861) == "unjudged" and source_of_code(2860) == "derived"
-
 	cross_threshold_sql : List(Told.InForce) -> Str
 	cross_threshold_sql = |told| "(CASE WHEN ${Sports.pace_splits_sql("a.sport_family")} THEN ${code_value_sql(setting_code_sql(told, "<>"))} / 1000.0 ELSE 0 END)"
 

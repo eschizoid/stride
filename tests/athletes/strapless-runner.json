@@ -1,0 +1,13 @@
+{
+  "name": "strapless-runner",
+  "about": [
+    "Twelve weeks of easy running with no heart-rate strap, a run every other day: two easy runs at 6:48 a kilometre for every recovery jog at 8:28, each recorded with its distance, moving flag, grade and cadence alone.",
+    "The jogs sit far enough below the easy runs that the window's pace contrast holds, so each window derives an unjudged threshold pace, about 7:10 a kilometre, slower than the easy runs themselves; against it the easy runs read as hard. Their split is not known until a told effort, a marked test or heart rate on one hard run settles it."
+  ],
+  "edges": [{ "case": "strapless-easy-pace", "catches": "an easy runner without a strap whose recovery jogs pass the pace contrast, so an unjudged threshold pace slower than her easy pace reads her easy runs as hard on every surface" }],
+  "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
+  "steps": [
+    { "do": "series", "id0": 1000, "sport": "Run", "n": 42, "from": 1, "step": 2, "v": "CASE WHEN i % 3 = 2 THEN 2.9 ELSE 3.6 END", "mode": "easy", "note": "two easy runs for every recovery jog, the jog 20% slower" },
+    { "do": "streams", "where": "id BETWEEN 1000 AND 1999", "kinds": ["dist", "moving", "grade", "cadence"] }
+  ]
+}

@@ -83,6 +83,14 @@ E2eAnalyze :: [].{
 		check!("a power ride split against an FTP no heart rate judged makes no hard day", strjq!(ctx, ["summary"], ".data.hard_days | (.d28 == 0) and (.d14 == 0)") == "true")?
 		check!("spacing flags are typed booleans", strjq!(ctx, ["summary"], ".data.hard_days | ((.spacing_known | type) == \"boolean\") and ((.days_since_known | type) == \"boolean\")") == "true")?
 		check!("days-since-hard is unknown, never 0, while no session is known hard", strjq!(ctx, ["summary"], ".data.hard_days | .days_since_known == false and .days_since_last == 0") == "true")?
+		# With the split's threshold judged, as a strap on one hard ride would
+		# make it, 101 is hard by its power: the counts are live, d14 <= d28, and
+		# days-since-hard is known, before the source is put back
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET split_source_used = 'derived' WHERE activity_id IN (101, 1031);")
+		check!("hard-session counts are live and d14 <= d28", strjq!(ctx, ["summary"], ".data.hard_days | (.d28 >= 1) and (.d14 <= .d28) and (.unjudged_d28 == 0)") == "true")?
+		check!("days-since-hard is known with a hard fixture", strjq!(ctx, ["summary"], ".data.hard_days | .days_since_known == true and .days_since_last >= 0") == "true")?
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET split_source_used = 'unjudged' WHERE activity_id IN (101, 1031);")
+		check!("...and with it unjudged again, summary counts the sessions whose hardness is not known", strjq!(ctx, ["summary"], ".data.hard_days | (.unjudged_d28 >= 1) and (.unjudged_d14 <= .unjudged_d28)") == "true")?
 		check!("load windows carry raw deltas (identity, not judgment)", strjq!(ctx, ["summary"], ".data.load_windows | (.delta_7d == .d7 - .prior_d7) and (.delta_28d == .d28 - .prior_d28) and (.d90 >= .d28)") == "true")?
 		check!("sports rows carry last_date", strjq!(ctx, ["summary"], "[.data.sports_28d[] | .last_date | length == 10] | all") == "true")?
 		# the flag decodes the stored NULL: with no power anywhere in the prior 60d
@@ -1603,11 +1611,11 @@ E2eAnalyze :: [].{
 		# The ride's FTP stands on bests no heart rate judged, which holds its
 		# split unknown, so the mutation also names the FTP derived from judged
 		# bests, and the restore puts its source back.
-		_ = sql!(ctx.db, "CREATE TABLE pi_bak AS SELECT activity_id, pi_easy_s, pi_moderate_s, pi_hard_s, ftp_source_used FROM activity_metrics WHERE activity_id = 101;")
-		_ = sql!(ctx.db, "UPDATE activity_metrics SET pi_easy_s = 3600, pi_moderate_s = 600, pi_hard_s = 0, ftp_source_used = 'derived' WHERE activity_id = 101;")
+		_ = sql!(ctx.db, "CREATE TABLE pi_bak AS SELECT activity_id, pi_easy_s, pi_moderate_s, pi_hard_s, split_source_used FROM activity_metrics WHERE activity_id = 101;")
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET pi_easy_s = 3600, pi_moderate_s = 600, pi_hard_s = 0, split_source_used = 'derived' WHERE activity_id = 101;")
 		check!("easy time is reported as easy, not transposed onto hard", strjq!(ctx, ["season"], "[.data.blocks[] | select(.polarization_known and .easy_pct > .hard_pct)] | length > 0") == "true")?
 		# restore ALL FOUR, or every check below this one runs on mutated state
-		_ = sql!(ctx.db, "UPDATE activity_metrics SET pi_easy_s = (SELECT pi_easy_s FROM pi_bak), pi_moderate_s = (SELECT pi_moderate_s FROM pi_bak), pi_hard_s = (SELECT pi_hard_s FROM pi_bak), ftp_source_used = (SELECT ftp_source_used FROM pi_bak) WHERE activity_id = 101; DROP TABLE pi_bak;")
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET pi_easy_s = (SELECT pi_easy_s FROM pi_bak), pi_moderate_s = (SELECT pi_moderate_s FROM pi_bak), pi_hard_s = (SELECT pi_hard_s FROM pi_bak), split_source_used = (SELECT split_source_used FROM pi_bak) WHERE activity_id = 101; DROP TABLE pi_bak;")
 		# the block must END on a training day, never later: ending on the Sunday
 		# that closes the last training week would date an open block into the
 		# future. Compared against ctx.today, not jq's `now | strftime` — jq

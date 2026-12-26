@@ -1002,6 +1002,18 @@ tell() {
   [ -s "$1/told-$2" ] || fail "stride tell $2 $3 --date=$4 answered no threshold: $(tail -n 1 "$fx/tell.log")"
 }
 
+# unknown_split NAME TYPES: fails unless every session of the sport types
+# TYPES (a quoted SQL list's inside) on the built home has a split that is
+# not known (`unjudged`), none of them a hard session, and summary's 28
+# days hold no share while counting them
+unknown_split() {
+  got="$(sqlite3 "$db" "SELECT COUNT(*) || '/' || COALESCE(SUM(ai.split_by = 'unjudged'), 0) || '/' || COALESCE(SUM(ai.hard_session), 0) FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id WHERE a.sport_type IN ('$2')")"
+  n="${got%%/*}"
+  [ "$n" -gt 0 ] && [ "$got" = "$n/$n/0" ] || fail "$1's sessions without heart rate do not all read as not known (sessions / unjudged / hard: $got)"
+  pol="$(HOME="$home" STRIDE_FORMAT=json "$cli" summary 2> /dev/null | jq -r '.data.last_28d | "\(.polarization_known)/\(.split_unjudged_sessions > 0)"')"
+  [ "$pol" = "false/true" ] || fail "$1's summary reads a share of sessions whose split is not known (polarization_known / any left out: $pol)"
+}
+
 # Prints one line per session the told threshold of SPORT, told for
 # EFFORT_DATE, scores that it should not, or should score and does not, or
 # whose threshold or source it changed where it should not: AFTER is the
@@ -1075,8 +1087,25 @@ told_stories() {
       [ "$asked" = false ] || fail "setup counts its efforts step done, though an unjudged FTP leaves both efforts owed (done: $asked)"
       named="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2> /dev/null | jq -r '[.data.thresholds[] | select(.signal == "power") | "\(.sport):\(.source):\(.next | contains("settles it"))"] | sort | join(",")')"
       [ "$named" = "Ride:unjudged:true,Rowing:unjudged:true" ] || fail "doctor does not name both strapless FTPs unjudged with what settles them (names: $named)"
+      # and the split of each easy session against those FTPs is not known:
+      # no session reads hard, and summary holds no share (ADR 0025's update)
+      unknown_split strapless-easy "VirtualRide', 'Rowing"
       echo "fake-athletes: $s: before telling, setup's efforts step reads done $asked and doctor names $named"
       told_one strapless-easy "$week" "row 6000m/24:00" "ride 20m/200W"
+      ;;
+    strapless-runner)
+      # her recovery jogs pass the pace contrast, so her windows derive an
+      # unjudged threshold pace slower than her easy runs: the split read
+      # against it is not known, never hard; a told 5 km settles it, and
+      # her easy runs then read easy
+      unknown_split strapless-runner "Run"
+      told_one strapless-runner "$week" "run 5k/25:00"
+      settled="$(sqlite3 "$fx/told-strapless-runner/.stride/db.sqlite" "SELECT COUNT(*) || '/' || COALESCE(SUM(ai.split_by = 'power_pace'), 0) || '/' || COALESCE(SUM(ai.hard_session), 0) FROM activity_intensity ai JOIN activity_metrics m ON m.activity_id = ai.activity_id WHERE m.pace_source_used = 'self_reported'")"
+      case "$settled" in
+        0/*) fail "her told 5 km scored no run (told runs / split by pace / hard: $settled)" ;;
+        *) [ "${settled%%/*}" = "$(echo "$settled" | cut -d/ -f2)" ] && [ "${settled##*/}" = 0 ] || fail "her told 5 km leaves a run it scored unsplit or hard (told runs / split by pace / hard: $settled)" ;;
+      esac
+      echo "fake-athletes: $s: before telling, every run's split is not known; after, told runs / split by pace / hard: $settled"
       ;;
     two-signal) told_one two-signal "$week" "run 5k/25:00" "ride 20m/230W" ;;
     rich) told_one rich "$week" "run 10k/36:00" "ride 20m/320W" "row 6000m/20:30" "swim 400m/5:00,200m/2:24" ;;
@@ -1114,7 +1143,7 @@ $off"
   done
   n_told="$(sqlite3 "$th/.stride/db.sqlite" "SELECT COUNT(*) FROM activity_metrics WHERE ftp_source_used = 'self_reported' OR pace_source_used = 'self_reported'")"
   case "$name" in
-    new|beginner|easy-swimmer|strapless-easy|gaps-faster|gaps-slower) [ "$n_told" -gt 0 ] || fail "nothing it told ($name) scored a session, though its history holds sessions no threshold scores" ;;
+    new|beginner|easy-swimmer|strapless-easy|strapless-runner|gaps-faster|gaps-slower) [ "$n_told" -gt 0 ] || fail "nothing it told ($name) scored a session, though its history holds sessions no threshold scores" ;;
     walker) [ "$n_told" = 0 ] || fail "the walker's told run scored $n_told sessions of a sport she does not train" ;;
     new-declined)
       [ "$n_told" = 0 ] || fail "declined sports scored $n_told sessions"

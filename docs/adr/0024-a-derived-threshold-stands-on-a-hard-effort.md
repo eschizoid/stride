@@ -333,9 +333,9 @@ A told effort also outranks a derivation heart rate judged none of the bests of,
 [ADR 0032's update of 2026-12-24](0032-a-told-effort-sets-a-threshold-until-a-measured-one-replaces-it.md) states the
 rule and what "unjudged" means for each population.
 
-## Update, 2026-12-26: the split against an unjudged FTP is not known (#1219)
+## Update, 2026-12-26: the split against an unjudged threshold is not known (#1219)
 
-Point 5 keeps a power window with no heart rate in it deriving as it always did, and the FTP it derives is `unjudged`.
-Its load stands, labelled. The easy, moderate and hard split read against it does not: ADR 0025's update of the same
-date holds it as not known on every surface, says what settles it, and names what still stands on the FTP and why. The
-derivation itself is unchanged.
+Point 5 keeps a power window with no heart rate in it deriving as it always did, and the update of 2026-12-13 lets a
+pace window with none derive on its runs' contrast; either threshold is `unjudged`. Its load stands, labelled. The easy,
+moderate and hard split read against it does not: ADR 0025's update of the same date holds it as not known on every
+surface, says what settles it, and names what still stands on the threshold and why. The derivation itself is unchanged.

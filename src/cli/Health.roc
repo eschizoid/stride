@@ -694,11 +694,23 @@ Health :: [].{
 	sport_efficiency : Str, List(Steady), I64 -> Efficiency
 	sport_efficiency = |sport, sessions, mid|
 		if word_not_read(sport) {
-			name = steady_name(word_family(sport), "")
+			name = word_name(sport)
 			{ known: Bool.False, sport, setting: "", name, lens: "", early: 0.0, late: 0.0, delta_pct: 0.0, early_sessions: 0, late_sessions: 0, since: "", reason_code: "sport_not_read", reason: "power or speed per heartbeat is read only from rides, runs, rows and swims, not from ${name}" }
 		} else {
 			efficiency_across(sessions, mid)
 		}
+
+	# A typed sport word in plain words: the sport it spells, in any case,
+	# named as core Sports.plain_name names it (a hike reads hiking), else
+	# the family it names (a family word reads its family).
+	word_name : Str -> Str
+	word_name = |word| {
+		lower = Str.with_ascii_lowercased(word)
+		match List.first(List.keep_if(List.join(List.map(Sports.families, |f| f.sports)), |s| Str.with_ascii_lowercased(s) == lower)) {
+			Ok(s) => Sports.plain_name(s)
+			Err(_) => steady_name(word_family(word), "")
+		}
+	}
 
 	# The family a typed sport word names, the way the curve commands read
 	# it: a family word (`bike`, `row`) or any member's spelling in any case,
@@ -2501,6 +2513,11 @@ expect {
 		and walk.reason == "power or speed per heartbeat is read only from rides, runs, rows and swims, not from walking"
 		and !(Metrics.has_coaching_language(walk.reason))
 		and List.all(["Hike", "hike", "WALK"], |w| (Health.sport_efficiency(w, rides, today - 30)).reason_code == "sport_not_read")
+		and (Health.sport_efficiency("Hike", rides, today - 30)).reason == "power or speed per heartbeat is read only from rides, runs, rows and swims, not from ${Sports.plain_name("Hike")}"
+		and Sports.plain_name("Hike") != "walking"
+		and (Health.sport_efficiency("hike", rides, today - 30)).name == Sports.plain_name("Hike")
+		and (Health.sport_efficiency("WALK", rides, today - 30)).name == "walking"
+		and (Health.sport_efficiency("walk", rides, today - 30)).name == "walking"
 		and List.all(["Ride", "bike", "run", "row", "trailrun", "RowingOnWater", "rowingonwater", "Swim"], |w| Health.sport_efficiency(w, rides, today - 30) == read)
 		and Health.sport_efficiency("Rde", [], today - 30) == Health.efficiency_across([], today - 30)
 		and Health.sport_efficiency("", [], today - 30) == Health.efficiency_across([], today - 30)

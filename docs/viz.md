@@ -264,14 +264,17 @@ chart's line says so: `these sessions have an average heart rate, not a second-b
 carry no heart rate at all, it gives their hours and the strap that splits them; a new athlete's line ends with what
 fills it.
 
-A session split by power against an FTP that heart rate judged none of the bests behind, which no marked test or told
-effort sets, holds no class (the view's `unjudged`, ADR 0025's update of 2026-12-26): that FTP may be the easy output it
-was derived from, so how hard the session was is not known. The bars and shares cover the rest of the week. A week whose
-share leaves such time out reads its share marked `*` (`90%*`), a week holding nothing else reads `unknown`, the
-headline gives the hours left out with what settles them (`Of these weeks, 3.0 h (*) is left out as not known: ...`),
-the newest week's tile and the twelve-week share add the hours not known, and the week in focus names them. When no week
-holds any other split, the card's line gives the hours and what settles them: a heart-rate strap on one hard session, a
-marked test or a best effort told to stride.
+A session split by power or pace against a threshold that heart rate judged none of the bests behind, which no marked
+test or told effort sets, holds no class (the view's `unjudged`, ADR 0025's update of 2026-12-26): that threshold may be
+the easy output it was derived from, so how hard the session was is not known. The bars and shares cover the rest of the
+week. A week whose share leaves such time out reads its share marked `*` (`90%*`), a week holding nothing else reads
+`?`, and the note row says what the two marks mean (`? not known, * partly`). The headline gives the hours left out and
+what settles which weeks, in words that need no term:
+`How hard 3.0 h of these weeks were is not known: stride knows of no hard effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it.`
+Older weeks stay not known. When that sentence, or the estimate after it, would leave the plot under `Zones.plot_least`,
+the headline drops the estimate, then shortens the hours to one clause, then keeps its own sentences alone. The newest
+week's tile and the twelve-week share add the hours not known, and the week in focus names them. When no week holds any
+other split, the card's line gives the hours and what settles them.
 
 The key names the three classes and, with heart-rate zones set, the zones each spans: `easy, zones 1-2`,
 `moderate, zone 3`, `hard, zones 4-5`, then the dashed line's `80% easy`. The row under it says which zones classified

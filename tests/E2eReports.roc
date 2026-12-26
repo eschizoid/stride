@@ -580,14 +580,19 @@ E2eReports :: [].{
 		_ = seed_power_stream!(ctx.db, 819, 2400, 60)
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("the second soft pedal gives the family its FTP and the first is rescored onto power", Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ROUND(COALESCE(ftp_used, 0)) AS INTEGER) FROM activity_metrics WHERE activity_id=817;")) == "power_stream/57")?
-		# the power split analyze stores reads the FTP the session was scored
-		# with: 60 W is hard against its era's 57 and easy against today's 190,
-		# so its hard seconds are not zero. That FTP stands on two rides no heart
-		# rate judged, so the session report holds the split as not known and
-		# shows none of it (ADR 0025's update of 2026-12-26)
-		rep817 = Str.trim(strjq!(ctx, ["activity", "817"], "[.data.split_unjudged, .data.power_intensity.hard_s, .data.hard_by_power_s] | map(tostring) | join(\"/\")"))
+		# the session report's power split reads the FTP the session was scored
+		# with: 60 W is hard against its era's 57 and easy against today's 190.
+		# That FTP stands on two rides no heart rate judged, so the report holds
+		# the split as not known (ADR 0025's update of 2026-12-26); with it named
+		# judged, as a strap on one hard ride would make it, the report's hard
+		# seconds equal the split analyze stored and are not zero
 		st817 = Str.trim(sql!(ctx.db, "SELECT CAST(COALESCE(pi_hard_s, -1) AS INTEGER) FROM activity_metrics WHERE activity_id=817;"))
-		check!("a session's power split is judged against the FTP it was scored with, not today's, and held unknown while that FTP is unjudged (${rep817}, stored ${st817})", rep817 == "true/0/0" and st817 != "0" and st817 != "-1")?
+		unk817 = Str.trim(strjq!(ctx, ["activity", "817"], "[.data.split_unjudged, .data.power_intensity.hard_s, .data.hard_by_power_s] | map(tostring) | join(\"/\")"))
+		check!("a session split against an unjudged era FTP holds its power split unknown (${unk817}, stored ${st817})", unk817 == "true/0/0" and st817 != "0" and st817 != "-1")?
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET split_source_used = 'derived' WHERE activity_id = 817;")
+		rep817 = Str.trim(strjq!(ctx, ["activity", "817"], ".data.power_intensity.hard_s | tostring"))
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET split_source_used = 'unjudged' WHERE activity_id = 817;")
+		check!("a session's power split is judged against the FTP it was scored with, not today's (${rep817}/${st817})", rep817 == st817 and rep817 != "0" and rep817 != "-1")?
 		check!("a broken FTP cannot score a ride at an impossible intensity", Str.trim(sql!(ctx.db, "SELECT load_model FROM activity_metrics WHERE activity_id=818;")) == "hr_avg")?
 		check!("...its load is the humble rung's", sfloat(Str.trim(sql!(ctx.db, "SELECT COALESCE(tss,0) FROM activity_metrics WHERE activity_id=818;"))) < 100.0)?
 		check!("...and the refused ratio is not stored as an intensity", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM activity_metrics WHERE activity_id=818 AND intensity_factor IS NULL;")) == "1")?
@@ -823,6 +828,7 @@ E2eReports :: [].{
 		_ = gate_session!(h.db, 9803, "Ride", "2026-03-04", 200, 0, 135)
 		_ = gate_session!(h.db, 9804, "Run", "2026-03-05", 0, 3, 135)
 		_ = gate_session!(h.db, 9807, "Ride", "2026-03-06", 200, 0, 0)
+		_ = gate_session!(h.db, 9812, "Run", "2026-03-06", 0, 3, 0)
 		_ = gate_session!(h.db, 9808, "Ride", "2026-03-07", 0, 0, 158)
 		_ = gate_session!(h.db, 9809, "Ride", "2026-03-07", 0, 0, 145)
 		_ = gate_session!(h.db, 9810, "Rowing", "2026-03-08", 0, 0, 150)
@@ -831,6 +837,7 @@ E2eReports :: [].{
 		check!("...and so does a run hard by pace in the same week (${row!(9804)}, pace hard ${pi!(9804)} s)", row!(9804) == "1499/0/0/hr/0/1" and pi!(9804) != "0")?
 		check!("a hard session by heart rate is a hard session (${row!(9801)})", row!(9801) == "0/0/1499/hr/1/1")?
 		check!("a ride with no heart rate falls back to its power split and still counts (${row!(9807)})", row!(9807) == "0/0/${pi!(9807)}/power_pace/1/1" and pi!(9807) != "0")?
+		check!("a run with no heart rate, beside runs heart rate judged hard, keeps its pace split (${row!(9812)})", Str.ends_with(row!(9812), "/power_pace/1/1") and Str.trim(sql!(h.db, "SELECT split_source_used FROM activity_metrics WHERE activity_id = 9812;")) == "derived")?
 		check!("heart rate at the Z3 ceiling is moderate, not hard (${row!(9808)})", row!(9808) == "0/1499/0/hr/0/1")?
 		check!("heart rate at the Z2 ceiling is easy (${row!(9809)})", row!(9809) == "1499/0/0/hr/0/1")?
 		check!("150 bpm under the global zones is moderate for a rowing session (${row!(9810)})", row!(9810) == "0/1499/0/hr/0/1")?

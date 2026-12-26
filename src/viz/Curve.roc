@@ -549,7 +549,7 @@ Curve :: [].{
 				word = if (want.signal == "power") "FTP " else "pace "
 				told = want.name != "" and List.contains(d.told, want)
 				items = List.join(List.map(List.keep_if(d.areas, |a| a.area == "THRESHOLDS"), |a| a.items))
-				match List.first(List.keep_if(items, |i| i.label == want.name and Str.starts_with(i.value, word) and Str.is_empty(i.reason_code))) {
+				match List.first(List.keep_if(items, |i| i.label == want.name and Str.starts_with(i.value, word) and i.reason_code == "unjudged")) {
 					Ok(i) if told => List.keep_if(List.map(Str.split_on(i.evidence, "; "), Str.trim), |t| t != "")
 					_ => []
 				}
@@ -573,7 +573,7 @@ Curve :: [].{
 				want = told_row(curve)
 				word = if (want.signal == "power") "FTP " else "pace "
 				items = List.join(List.map(List.keep_if(d.areas, |a| a.area == "THRESHOLDS"), |a| a.items))
-				match List.first(List.keep_if(items, |i| want.name != "" and i.label == want.name and Str.starts_with(i.value, word) and Str.is_empty(i.reason_code))) {
+				match List.first(List.keep_if(items, |i| want.name != "" and i.label == want.name and Str.starts_with(i.value, word) and i.reason_code == "unjudged")) {
 					Ok(i) => List.keep_if(List.map(List.join([Str.split_on(i.evidence, "; "), Str.split_on(i.next, "; ")]), Str.trim), |t| t != "")
 					_ => []
 				}

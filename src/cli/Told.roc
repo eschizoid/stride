@@ -35,6 +35,16 @@ Told :: [].{
 	self_reported : Str
 	self_reported = Scoring.self_reported_source
 
+	# The source a threshold code (Analyze.resolved_code_sql) names: negative
+	# where a told effort sets it, odd where an unjudged derivation does, else
+	# a test or a judged derivation, read as `derived`; "" for no threshold.
+	source_of_code : I64 -> Str
+	source_of_code = |code|
+		if (code < 0) self_reported
+		else if (code == 0) ""
+		else if (code % 2 == 1) Scoring.unjudged_source
+		else "derived"
+
 	# The relation a told effort is read through, by its stored name:
 	# Riegel's hour for a run, a 20-minute or an hour's average power for a
 	# ride, an erg piece by its distance and time or by its monitor's average
@@ -911,3 +921,7 @@ expect {
 	}
 		and at(day + 29) == []
 }
+
+# a threshold code names its source by its sign and parity: 190 W told is
+# -380, an unjudged 2.860 m/s is 5721, a judged one 5720, none 0
+expect Told.source_of_code(-380) == "self_reported" and Told.source_of_code(5721) == "unjudged" and Told.source_of_code(5720) == "derived" and Told.source_of_code(0) == ""

@@ -32,7 +32,7 @@ Every payload below lives under `.data`. A field this skill does not name may st
   with no load; `load` sums the others), `imputed_sessions` and `imputed_load` (sessions scored at the athlete's median
   for their sport, an estimate, and the part of `load` they carry), easy/moderate/hard shares, which are measurements
   only with `polarization_known`, `split_unjudged_sessions` and `split_unjudged_s` (the sessions the shares leave out
-  because their split stands on an unjudged FTP, and their moving seconds), and `load_coverage`
+  because their split stands on an unjudged threshold, and their moving seconds), and `load_coverage`
   `{high_pct, medium_pct, low_pct, known, sessions, moving_time, high, medium, low, estimated, unscored}`, the
   percentages a share of load, the tiers `{sessions, moving_time}` counting every session, unscored ones included,
   `estimated` a part of `low`)
@@ -47,8 +47,10 @@ Every payload below lives under `.data`. A field this skill does not name may st
   `{sport, sessions, load, moving_time, distance_m, last_date, unscored_sessions, unscored_reason_code, imputed_sessions}`
   (`unscored_reason_code` as `activity` codes it, empty when every session was scored; `imputed_sessions` the ones
   scored at the median)
-- `hard_days` `{d14, d28, spacing_median_days_28d, spacing_known, days_since_last, days_since_known}` (days with 5+ hard
-  minutes)
+- `hard_days`
+  `{d14, d28, unjudged_d14, unjudged_d28, spacing_median_days_28d, spacing_known, days_since_last, days_since_known}`
+  (days with 5+ hard minutes; while `unjudged_d28` is above 0, sessions whose split is not known sit beside them and the
+  counts are a floor)
 - `load_windows` `{d7, d28, d90, prior_d7, prior_d28, delta_7d, delta_28d}`
 - `form_coverage_90d` (the same block over 90 days)
 - `verdict` (the last 7 days in one sentence of state)
@@ -94,8 +96,8 @@ One Monday-to-Sunday week:
   `{id, target_date, session_type, detail, status, skipped_reason, completed_activity_id, substitute_activity_id, planned_load, planned_load_known, unprojected_reason_code, execution}`
 - days `{day, planned_load, actual_load, actual_known}`
 - intensity
-  `{easy_s, moderate_s, hard_s, easy_pct, moderate_pct, hard_pct, polarization_known, split_unjudged_sessions, split_unjudged_s, hard_days, hard_spacing_median_days, hard_spacing_known}`
-  (the shares leave out the sessions split against an unjudged FTP, which `split_unjudged_sessions` counts)
+  `{easy_s, moderate_s, hard_s, easy_pct, moderate_pct, hard_pct, polarization_known, split_unjudged_sessions, split_unjudged_s, hard_days, hard_days_unjudged_sessions, hard_spacing_median_days, hard_spacing_known}`
+  (the shares leave out the sessions split against an unjudged threshold, which `split_unjudged_sessions` counts)
 - load
   `{planned_total, actual_total, sessions_planned, sessions_priced, unscored_sessions, imputed_sessions, imputed_load}`
 - sports `{family, sessions, moving_time, distance_m, load, unscored_sessions, imputed_sessions, imputed_load}`
@@ -120,9 +122,9 @@ Never compare a `partial` month with a complete one.
 `{period, current, prior, fitness_start}` (`fitness_start` as in `summary`), each side with `load`, `sessions`,
 `unscored_sessions`, `imputed_sessions`, `imputed_load` (the part of `load` scored at the athlete's median for the
 sport, an estimate), `hard_s`, `easy_pct`, `ctl`, `has_data`, `polarization_known`, `split_unjudged_sessions`,
-`split_unjudged_s` (the sessions `hard_s` and `easy_pct` leave out because their split stands on an unjudged FTP). While
-either side holds an unscored session the two `load` totals are not comparable: say so rather than reading a trend from
-them.
+`split_unjudged_s` (the sessions `hard_s` and `easy_pct` leave out because their split stands on an unjudged threshold).
+While either side holds an unscored session the two `load` totals are not comparable: say so rather than reading a trend
+from them.
 
 ### `stride load [days]`
 

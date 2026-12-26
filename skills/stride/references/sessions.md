@@ -8,13 +8,14 @@
   usable heart-rate stream, and from power or pace against a threshold only without one (ADR 0025), so a ride hard by
   power with heart rate in Z2 counts as easy. `hard_known: false` (on `activities` and `plan`) means the session holds
   neither, and its `hard_s` of 0 is no reading. `split_unjudged: true` (on `activity`, `activities` and `plan`) means
-  its split was read against an FTP heart rate judged none of the bests behind, which may be the easy output it came
-  from: how hard the session was is not known, `hard_known` is false and `power_intensity` reads 0. Never call it easy
-  or hard. The zone seconds `z1_s..z5_s` are heart rate only. `hard_by_power_s` and `power_intensity` give the power
-  split on its own (0 without power or a threshold), `power_bests` the best 1, 3, 5 and 20 minutes, and `pace_bests` the
-  5-, 10- and 20-minute pace bests, each with the moving seconds it covers. With `between_samples` true they were read
-  between a sparse recording's samples (a watch in Smart recording mode): each speed is measured, over a span a little
-  past its window; `reason_code` `too_sparse` means samples too far apart for any best.
+  its split was read against a threshold (an FTP or a threshold pace) heart rate judged none of the bests behind, which
+  may be the easy output it came from: how hard the session was is not known, `hard_known` is false and
+  `power_intensity` reads 0. Never call it easy or hard. The zone seconds `z1_s..z5_s` are heart rate only.
+  `hard_by_power_s` and `power_intensity` give the power split on its own (0 without power or a threshold),
+  `power_bests` the best 1, 3, 5 and 20 minutes, and `pace_bests` the 5-, 10- and 20-minute pace bests, each with the
+  moving seconds it covers. With `between_samples` true they were read between a sparse recording's samples (a watch in
+  Smart recording mode): each speed is measured, over a span a little past its window; `reason_code` `too_sparse` means
+  samples too far apart for any best.
 - **Two heart rates:** `avg_hr` is what the device reported, and `avg_hr_scored` what the engine scores with: the
   stream's in-band mean when a usable stream exists. Quote `avg_hr`, reason from `avg_hr_scored`. Samples outside 35 to
   220 bpm are dropped. A dead strap on a strength session leaves near-zero load, which means no data, not no effort.
