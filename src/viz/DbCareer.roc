@@ -340,9 +340,10 @@ DbCareer :: [].{
 	# Each career page's threshold as the engine reads it today: for a page
 	# whose sport has a threshold on `signal` ("power" or "pace"), the
 	# engine's reason it is absent and what sets one, from its curve command
-	# over the derivation's 60 days (engine_why); "" when the sport has one,
-	# when the page has no threshold signal, and when the command fails.
-	load_career_why! : Cmd.Runner, List({ fam : Str, signal : Str }) => List({ fam : Str, why : Str })
+	# over the derivation's 60 days (DbKit.engine_why): `why` the reason,
+	# `next` what sets one; each "" when the sport has one, when the page has
+	# no threshold signal, and when the command fails.
+	load_career_why! : Cmd.Runner, List({ fam : Str, signal : Str }) => List({ fam : Str, why : Str, next : Str })
 	load_career_why! = |runner, pages| {
 		one! = |p| {
 			pace = p.signal == "pace"
@@ -350,7 +351,8 @@ DbCareer :: [].{
 				Ok(o) => if (o.status == Exited(0)) o.stdout else ""
 				Err(_) => ""
 			}
-			{ fam: p.fam, why: DbKit.engine_why(out, if (pace) "threshold" else "ftp") }
+			w = DbKit.engine_why(out, if (pace) "threshold" else "ftp")
+			{ fam: p.fam, why: w.why, next: w.next }
 		}
 		var $out = []
 		for p in List.keep_if(pages, |pg| pg.signal != "") {

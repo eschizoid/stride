@@ -343,15 +343,18 @@ LiftPage :: [].{
 	}
 
 	# A day in words as of `today`: its day of the month and its month, and
-	# its year too when it lies more than a year from today, "30 May 2025",
-	# so no date reads as this year's that is not.
+	# its year too when it lies in an earlier year than today or a year or
+	# more ahead, "31 Dec 2025", so no date reads as this year's that is not.
 	dated : Str, Str -> Str
 	dated = |today, d| if (far(today, d)) "${short_day(d)} ${Str.from_utf8_lossy(List.take_first(Str.to_utf8(d), 4))}" else short_day(d)
+
+	year_of : Str -> U64
+	year_of = |d| U64.from_str(Str.from_utf8_lossy(List.take_first(Str.to_utf8(d), 4))) ?? 0
 
 	far : Str, Str -> Bool
 	far = |today, d|
 		match (StrengthTrend.day_number(today), StrengthTrend.day_number(d)) {
-			(Ok(t), Ok(n)) => t - n >= 365 or n - t >= 365
+			(Ok(t), Ok(n)) => year_of(d) < year_of(today) or n - t >= 365
 			_ => Bool.False
 		}
 
@@ -410,9 +413,9 @@ expect {
 }
 
 # a day reads as its weekday, its day of the month and its month, and its
-# year when it lies more than a year from today
+# year when it lies in an earlier year than today or a year or more ahead
 expect LiftPage.week_day("2026-12-25", "2026-12-27") == "Sun 27 Dec" and LiftPage.dated("2026-12-25", "2026-08-08") == "8 Aug" and LiftPage.week_day("2026-12-25", "soon") == "soon" and LiftPage.week_day("2026-12-25", "1970-01-01") == "Thu 1 Jan 1970"
-	and LiftPage.dated("2026-12-25", "2025-05-30") == "30 May 2025" and LiftPage.dated("2026-12-25", "2025-12-26") == "26 Dec" and LiftPage.dated("2026-12-25", "2025-12-25") == "25 Dec 2025" and LiftPage.dated("", "2024-11-02") == "2 Nov"
+	and LiftPage.dated("2026-12-25", "2025-05-30") == "30 May 2025" and LiftPage.dated("2026-12-25", "2025-12-26") == "26 Dec 2025" and LiftPage.dated("2026-12-25", "2025-12-31") == "31 Dec 2025" and LiftPage.dated("2026-12-25", "2026-01-02") == "2 Jan" and LiftPage.dated("2026-12-25", "2027-01-02") == "2 Jan" and LiftPage.dated("2026-12-25", "2025-12-25") == "25 Dec 2025" and LiftPage.dated("", "2024-11-02") == "2 Nov"
 
 # a line too wide is cut with three dots; a text wraps between words, a
 # word wider than the width cut to it; and a text held to two lines ends

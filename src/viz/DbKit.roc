@@ -165,23 +165,47 @@ DbKit :: [].{
 
 	# The most recent activity that HAS detected work blocks — the only kind this
 	# view can say anything about. Its id anchors both loaders below.
-	# one line per day: what was actually done, for tooltips and the table.
-	# Joined against the series by DAY STRING, so a day with no activity is
-	# simply absent and reads as rest.
+	# one line per day: what was actually done, for tooltips and the table,
+	# each session by its name as the window draws it, its sport in plain
+	# words for a name of emoji alone (named), so a day with load never
+	# reads as empty. Joined against the series by DAY STRING, so a day with
+	# no activity is simply absent and reads as rest.
 	load_day_notes! : Sqlite.Database => List({ day : Str, note : Str })
 	load_day_notes! = |db|
-		match db.query!("SELECT CAST(substr(start_local, 1, 10) AS TEXT) AS day, CAST(group_concat(name, ' + ') AS TEXT) AS note FROM activities WHERE start_local >= (SELECT date(today, '-400 days') FROM series_clock) GROUP BY day", []) {
+		match db.query!("SELECT CAST(substr(start_local, 1, 10) AS TEXT) AS day, CAST(COALESCE(name, '') AS TEXT) AS name, CAST(COALESCE(sport_type, '') AS TEXT) AS sport FROM activities WHERE start_local >= (SELECT date(today, '-400 days') FROM series_clock) ORDER BY start_local, id", []) {
 			Err(_) => []
 			Ok(rows) =>
-				List.keep_oks(
-					rows,
-					|r| {
-						dy = r.str("day") ? |_| "bad day"
-						nt = r.str("note") ? |_| "bad note"
-						Ok({ day: dy, note: drawn(nt) })
-					},
+				day_notes(
+					List.keep_oks(
+						rows,
+						|r| {
+							dy = r.str("day") ? |_| "bad day"
+							nm = r.str("name") ? |_| "bad name"
+							sp = r.str("sport") ? |_| "bad sport"
+							Ok({ day: dy, name: nm, sport: sp })
+						},
+					),
 				)
 		}
+
+	# sessions in day order folded into one line a day, their drawn names
+	# joined by " + ", a name that draws as nothing left out
+	day_notes : List({ day : Str, name : Str, sport : Str }) -> List({ day : Str, note : Str })
+	day_notes = |sessions|
+		List.fold(
+			sessions,
+			[],
+			|acc, s| {
+				said = named(s.name, s.sport)
+				match List.last(acc) {
+					Ok(d) if d.day == s.day => if (said == "") acc else (List.set(acc, List.len(acc) - 1, { day: d.day, note: if (d.note == "") said else "${d.note} + ${said}" })) ?? acc
+					_ => List.append(acc, { day: s.day, note: said })
+				}
+			},
+		)
+
+	expect day_notes([{ day: "2026-12-01", name: "🏃🏃", sport: "Run" }, { day: "2026-12-01", name: "Tempo 🔥", sport: "Ride" }, { day: "2026-12-02", name: "🏋️", sport: "WeightTraining" }])
+		== [{ day: "2026-12-01", note: "running + Tempo" }, { day: "2026-12-02", note: "strength" }]
 
 	# "today" for the calendar questions below (the plan strip's week, the
 	# plan rows' today flag): the athlete's civil day, resolved the way the
@@ -487,14 +511,39 @@ DbKit :: [].{
 		}
 
 	# the engine's reason a curve's threshold is absent and what sets one, as
-	# its `<prefix>_reason` and `<prefix>_next` say them; "" when it gave no reason
-	engine_why : Str, Str -> Str
+	# its `<prefix>_reason` and `<prefix>_next` say them, apart and in the
+	# characters the window draws (plain); both "" when it gave no reason
+	engine_why : Str, Str -> { why : Str, next : Str }
 	engine_why = |out, prefix| {
-		reason = json_string(out, "${prefix}_reason")
-		next = json_string(out, "${prefix}_next")
-		if (Str.is_empty(reason)) "" else if (Str.is_empty(next)) reason else "${reason}; ${next}"
+		why = plain(json_string(out, "${prefix}_reason"))
+		{ why, next: if (Str.is_empty(why)) "" else plain(json_string(out, "${prefix}_next")) }
+	}
+
+	# Engine text as the window draws it: the backticks that mark a command
+	# in a terminal dropped, a control character a space, and every other
+	# character as `drawn` has it.
+	plain : Str -> Str
+	plain = |s| Str.from_utf8_lossy(List.map(Str.to_utf8(drawn(Str.replace_each(s, "`", ""))), |b| if (b < 32) ' ' else b))
+
+	# an engine's clause as a sentence that stands alone: plain, its first
+	# letter upper-cased, ending in a full stop; "" stays ""
+	sentence : Str -> Str
+	sentence = |s| {
+		t = Str.trim(plain(s))
+		up = match Str.to_utf8(t) {
+			[b, .. as rest] if b >= 'a' and b <= 'z' => Str.from_utf8_lossy(List.prepend(rest, b - 32))
+			_ => t
+		}
+		if (Str.is_empty(up) or Str.ends_with(up, ".")) up else "${up}."
 	}
 }
+
+# a threshold's reason and what sets it reach the window without the
+# backticks a terminal marks a command with, and an engine's clause stands
+# as a sentence of its own
+expect DbKit.engine_why("{\"ftp_reason\":\"no ride holds one\",\"ftp_next\":\"a marked test: `stride mark <id> ftp20`\"}", "ftp") == { why: "no ride holds one", next: "a marked test: stride mark <id> ftp20" }
+	and DbKit.engine_why("{\"ftp_reason\":\"\",\"ftp_next\":\"x\"}", "ftp") == { why: "", next: "" }
+expect DbKit.sentence("2 steady walking sessions carry `heart rate`") == "2 steady walking sessions carry heart rate." and DbKit.sentence("Done.") == "Done." and DbKit.sentence("") == ""
 
 expect DbKit.plain_int("330") == Ok(330)
 expect DbKit.plain_int("-360") == Ok(-360)

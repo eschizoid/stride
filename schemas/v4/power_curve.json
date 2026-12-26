@@ -273,9 +273,10 @@
           "type": "string",
           "enum": [
             "",
-            "too_few"
+            "too_few",
+            "sport_not_read"
           ],
-          "description": "Why the trend is not known, empty when it is: `too_few` when no sport and setting holds two steady sessions with heart rate and a reading of its power or speed in each window."
+          "description": "Why the trend is not known, empty when it is: `too_few` when no sport and setting holds two steady sessions with heart rate and a reading of its power or speed in each window; `sport_not_read` when the named sport is none of the rides, runs, rows and swims the trend reads, as `doctor`'s markers read them (a walk, a hike)."
         },
         "reason": {
           "type": "string",

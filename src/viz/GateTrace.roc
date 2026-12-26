@@ -143,8 +143,8 @@ GateTrace :: [].{
 	lap_segs = |laps| List.map(laps, |l| { kind: if (Laps.is_rest(l)) "recovery" else "work", start_s: l.start_s, dur_s: l.elapsed_s })
 
 	# the athlete's picker: one session per sport, the newest first
-	picker_of : GateKit.Athlete -> List({ id : I64, day : Str, name : Str, sport : Str, chan : Str })
-	picker_of = |a| List.map_with_index(a.sports, |s, i| { id: 500 + U64.to_i64_wrap(i), day: "2026-11-${GateKit.two(12 - U64.to_i64_wrap(i))}", name: "Evening ${s.sport} session on the lakefront", sport: s.sport, chan: chan_of(s.sport) })
+	picker_of : GateKit.Athlete -> List({ id : I64, day : Str, name : Str, sport : Str, chan : Str, word : Str })
+	picker_of = |a| List.map_with_index(a.sports, |s, i| { id: 500 + U64.to_i64_wrap(i), day: "2026-11-${GateKit.two(12 - U64.to_i64_wrap(i))}", name: "Evening ${s.sport} session on the lakefront", sport: s.sport, chan: chan_of(s.sport), word: "" })
 
 	# One trace per athlete, session and camera. `moved` 0 is the session at
 	# home with every sport offered and the default layers; 1 zooms and pans
@@ -155,7 +155,7 @@ GateTrace :: [].{
 	trace_model : Ui.Model, GateKit.Athlete, U64, U64 -> Ui.Model
 	trace_model = |base, a, sel, moved| {
 		ids = picker_of(a)
-		entry = (List.get(ids, sel)) ?? { id: 0, day: "", name: "", sport: "Ride", chan: Db.watts_chan }
+		entry = (List.get(ids, sel)) ?? { id: 0, day: "", name: "", sport: "Ride", chan: Db.watts_chan, word: "" }
 		ghost = (List.get(ids, (sel + 1) % List.len(ids))) ?? entry
 		unit = Db.trace_unit(entry.chan, a.units, entry.sport)
 		laps = laps_of(a, entry.chan, entry.sport)

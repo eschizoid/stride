@@ -339,7 +339,7 @@ Zones :: [].{
 	title_text = "easy and harder, last 12 weeks"
 
 	hint_text : Str
-	hint_text = "zones / load modes   hover or click a week   TAB trace   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "zones / load modes   hover or click a week   TAB ${Chrome.tab_word(6)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# the three classes the bar stacks, base first, each with the intensity
 	# its colour means

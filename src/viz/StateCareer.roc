@@ -12,7 +12,7 @@ StateCareer :: [].{
 		tests : List({ fam : Str, month : Str, kind : Str, signal : Str }),
 		# the engine's reason each page's sport has no threshold and what sets
 		# one, "" for a page with a threshold (Db.load_career_why!)
-		why : List({ fam : Str, why : Str }),
+		why : List({ fam : Str, why : Str, next : Str }),
 		# per-family monthly load and session count, so the view can show what
 		# the SELECTED family did in each month rather than only the pooled
 		# ground bar. Every family is loaded once, so cycling the spine with F

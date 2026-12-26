@@ -181,10 +181,11 @@ rating).
 A low `fit_r2` means CP and W′ were fitted through scatter. `fit_known: false` means no CP: `fit_status`
 `no_hard_effort` is bests from easy sessions, never limits; relay `fit_reason`, which says what would set one, and do
 not estimate a CP yourself. `RowingOnWater` names the rows on the water. `efficiency` is `markers.efficiency`'s shape
-over this window against the one before. `ftp_reason_code`, `ftp_reason`, `ftp_next`: why the named sport has no FTP and
-what sets one, empty when `ftp_w` is above 0. `setting` (`indoor`, `outdoor`, `erg`, `water`, as named; empty for every
-setting together) narrows the curve, its fit, efficiency, durability and `bests_effort`; the FTP is the sport's one at
-every setting.
+over this window against the one before; its `reason_code` is `too_few` or, for a sport the trend never reads (a walk, a
+hike), `sport_not_read`. `ftp_reason_code`, `ftp_reason`, `ftp_next`: why the named sport has no FTP and what sets one,
+empty when `ftp_w` is above 0. `setting` (`indoor`, `outdoor`, `erg`, `water`, as named; empty for every setting
+together) narrows the curve, its fit, efficiency, durability and `bests_effort`; the FTP is the sport's one at every
+setting.
 
 ### `stride pace-curve [days] [sport] [setting]`
 

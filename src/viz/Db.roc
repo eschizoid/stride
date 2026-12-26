@@ -46,6 +46,7 @@ Db :: [].{
 	# beside its row decoder, or in DbKit, which the queries share.
 
 	ascii_safe = DbKit.ascii_safe
+	sentence = DbKit.sentence
 	grouped = DbKit.grouped
 	num_unit = DbKit.num_unit
 	duration_text = DbKit.duration_text

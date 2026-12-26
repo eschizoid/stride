@@ -171,15 +171,16 @@ Ramp :: [].{
 	title_text = "weekly load, and how fast fitness climbs"
 
 	hint_text : Str
-	hint_text = "zones / load modes   hover or click a week   TAB trace   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "zones / load modes   hover or click a week   TAB ${Chrome.tab_word(7)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# the key: the verdict's three meanings, each a swatch and its name,
-	# the fast build's named for its band
+	# the fast build's named for its band, a gain a week averaged over four
+	# weeks, never a four-week total
 	classes : List({ name : Str, role : Chart.Role })
 	classes = [
 		{ name: "loses fitness", role: Neutral },
 		{ name: "builds fitness", role: Fitness },
-		{ name: "fast build, 4 wk over +${I64.to_str(Load.fast_build_limit)}", role: Reward },
+		{ name: "fast build, +${I64.to_str(Load.fast_build_limit)}/wk, 4 wk", role: Reward },
 	]
 
 	key_row : Scene.Measure, F32 -> List({ name : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
@@ -609,7 +610,7 @@ expect {
 		and Ramp.verdict(wk(0, Judged(1.0))) == Theme.ink_muted and Ramp.verdict(wk(-19, Unjudged)) == Theme.ink_muted
 		and Ramp.verdict(wk(-19, Judged(7.5))) == Theme.gold_c
 }
-expect List.map(Ramp.classes, |c| c.name) == ["loses fitness", "builds fitness", "fast build, 4 wk over +7"] and List.map(Ramp.classes, |c| Chart.color(c.role)) == [Theme.ink_muted, Theme.ctl_c, Theme.gold_c]
+expect List.map(Ramp.classes, |c| c.name) == ["loses fitness", "builds fitness", "fast build, +7/wk, 4 wk"] and List.map(Ramp.classes, |c| Chart.color(c.role)) == [Theme.ink_muted, Theme.ctl_c, Theme.gold_c]
 expect List.all(Ramp.classes, |c| Chart.color(c.role) != Theme.alarm_c)
 
 # a week's change is rounded once, from the unrounded difference: the

@@ -508,9 +508,9 @@ Shapes :: [].{
 			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, pts: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }), prev: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }) } } },
 			{ name: "long break", a: ride("long break"), key: "Ride", days: 30, edit: |m| { ..m, curve: { ..m.curve, pts: [] } } },
 			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
-			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" }, bests: "easy" } } } },
+			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power", reason: "" }, bests: "easy" } } } },
 			{ name: "walker", a: { name: "walker", units: Metric, sports: [{ sport: "Walk", sessions: 104 }, { sport: "Hike", sessions: 13 }] }, key: "pace:Walk", days: 90, edit: |m| { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, test: none, from_test: Bool.False, bests: "easy_untold", easy_only: Bool.True } } } },
-			{ name: "indoor runner treadmill", a: runner("indoor runner treadmill"), key: "pace:Run@treadmill", days: 30, edit: |m| { ..m, curve: { ..m.curve, keys: run_keys, prev: [], info: { ..m.curve.info, eff: { known: Bool.True, delta_pct: 4.1, name: "indoor running", lens: "speed" }, bests: (Db.parse_fit(treadmill_effort, Bool.True)).bests } } } },
+			{ name: "indoor runner treadmill", a: runner("indoor runner treadmill"), key: "pace:Run@treadmill", days: 30, edit: |m| { ..m, curve: { ..m.curve, keys: run_keys, prev: [], info: { ..m.curve.info, eff: { known: Bool.True, delta_pct: 4.1, name: "indoor running", lens: "speed", reason: "" }, bests: (Db.parse_fit(treadmill_effort, Bool.True)).bests } } } },
 			{ name: "indoor runner road", a: runner("indoor runner road"), key: "pace:Run@outdoor", days: 30, edit: |m| { ..m, curve: { ..m.curve, keys: run_keys, pts: [], info: { ..m.curve.info, thr: 0.0, test: none, from_test: Bool.False, other_place: 8 } } } },
 			{ name: "cyclist indoors", a: { name: "cyclist indoors", units: Metric, sports: [{ sport: "Ride", sessions: 150 }, { sport: "Rowing", sessions: 40 }] }, key: "Ride@indoor", days: 90, edit: |m| { ..m, curve: { ..m.curve, keys: ride_keys } } },
 			{ name: "rower on the water", a: { name: "rower on the water", units: Metric, sports: [{ sport: "Ride", sessions: 150 }, { sport: "Rowing", sessions: 40 }] }, key: "Rowing@water", days: 60, edit: |m| { ..m, curve: { ..m.curve, keys: ride_keys } } },
@@ -927,7 +927,7 @@ expect {
 					m = { ..f.model, lifts: { ..f.model.lifts, open: l.exercise } }
 					texts = List.map(LiftFacts.lines(m, GateKit.measure), |x| x.text)
 					want = if (l.exercise == "Farmer Hold") "none: holds only" else "none: every set over 12 reps"
-					List.any(texts, |t| Str.starts_with(want, t) and Str.count_utf8_bytes(t) >= 4) or List.any(texts, |t| Str.contains(t, " more fact"))
+					List.any(texts, |t| Str.starts_with(want, t) and Str.count_utf8_bytes(t) >= 4) or List.any(texts, |t| List.any([1, 2, 3, 4, 5, 6, 7, 8, 9], |n| List.contains(LiftFacts.more_says(n), t)))
 				},
 			),
 		)

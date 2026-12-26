@@ -239,7 +239,7 @@ GateLifts :: [].{
 	facts_of : Ui.Model -> List(LiftFacts.Fact)
 	facts_of = |m|
 		match LiftPage.open_lift(m) {
-			Ok(l) => LiftFacts.facts(m.lifts.strength, l)
+			Ok(l) => LiftFacts.facts(m.lifts.strength, m.settings.stored.connected, l)
 			Err(_) => []
 		}
 }
@@ -290,8 +290,8 @@ expect {
 				fs = GateLifts.facts_of(f.model)
 				said = |x| if (x.label == "") List.any(texts, |t| Str.starts_with(x.value, t) and t != "") else List.contains(texts, x.label)
 				unsaid = List.count_if(fs, |x| !(said(x)))
-				# the count line may be cut to the card, never its count
-				unsaid == 0 or List.any(texts, |t| Str.starts_with(LiftFacts.more_text(unsaid), Str.drop_suffix(t, "...")) and Str.starts_with(t, "${U64.to_str(unsaid)} more"))
+				# the count line keeps its count in whatever words the card holds
+				unsaid == 0 or List.any(texts, |t| List.contains(LiftFacts.more_says(unsaid), t))
 			},
 		)
 	ok(GateKit.measure) and ok(GateKit.builtin_measure)
@@ -411,20 +411,21 @@ expect List.all(
 )
 
 # The weeks chart's key: beside its heading or under it, a swatch for each
-# part of a week's stack, in the part's role as the stacks draw it and
-# drawn among the tab's shapes, before the part's name, in both faces at
-# every size that draws the charts.
+# part of a week's stack the bars draw, in the part's role as the stacks
+# draw it and drawn among the tab's shapes, before the part's name, in both
+# faces at every size that draws the charts.
 expect List.all(
 	List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model)) and (LiftPage.page(f.model)).charts),
 	|f| List.all(
 		[GateKit.measure, GateKit.builtin_measure],
 		|face| {
-			key = (Strength.weeks_head(face, Marks.room((LiftPage.page(f.model)).weeks))).key
+			key = (Strength.weeks_head(face, f.model.lifts.strength.weeks, Marks.room((LiftPage.page(f.model)).weeks))).key
 			marks = List.map(Strength.marks(f.model, face), |mk| mk.key)
 			texts = List.map(Strength.scene(f.model, face), |p| p.item.text)
 			drawn = Strength.shapes(f.model, face)
-			List.map(key, |k| k.name) == ["with sets", "without"]
-				and List.map(key, |k| k.role) == [Strength, Compare]
+			parts = Strength.weeks_parts(f.model.lifts.strength.weeks)
+			List.map(key, |k| k.name) == List.map(parts, |p| p.name)
+				and List.map(key, |k| k.role) == List.map(parts, |p| p.role)
 				and List.all(key, |k| List.contains(marks, "the ${k.name} swatch") and List.contains(texts, k.name))
 				and List.all(key, |k| List.all(Marks.swatch_bar(k.swatch, Chart.stressed(Chart.color(k.role), Plain)), |sh| List.contains(drawn, sh)))
 		},
