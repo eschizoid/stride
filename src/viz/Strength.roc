@@ -469,10 +469,16 @@ Strength :: [].{
 		panel = Labels.panel(model.win)
 		narrow = !(Theme.full(win_w))
 		at_in = |region| |str, sz, x, y, c| Scene.fixed(measure, Scene.data(str, sz, c), { x, y, align: Left }, region)
-		# the title, wrapped to the panel below Full, and an empty tab's line,
-		# wrapped to its card
+		# the title, wrapped to the panel below Full or cut to one line there
+		# while the movement shows (LiftPage.cards_top), and an empty tab's
+		# line, wrapped to its card
 		lines_in = |region, room| |str, sz, x, y, c| List.map_with_index(if (narrow) LiftPage.wrap(measure, str, sz, Data, room) else [str], |l, i| at_in(region)(l, sz, x, y + U64.to_f32(i) * (sz + 3.0), c))
-		title = lines_in(panel, panel.x + panel.w - 36.0)(title_text, 15.0, 36.0, (if (narrow) 60.0 else 70.0), Theme.ink_muted)
+		title =
+			if narrow and LiftPage.shows_body(model) {
+				[at_in(panel)(LiftPage.cut(measure, title_text, 15.0, Data, panel.x + panel.w - 72.0), 15.0, 36.0, 60.0, Theme.ink_muted)]
+			} else {
+				lines_in(panel, panel.x + panel.w - 36.0)(title_text, 15.0, 36.0, (if (narrow) 60.0 else 70.0), Theme.ink_muted)
+			}
 		hint = if (model.lifts.find.on) find_hint_text else if (f.card.on) demo_hint_text else hint_text
 		foot = Scene.fixed(measure, Chrome.hint(model, measure, Scene.data(hint, 13.0, Theme.ink_faint), 36.0), { x: 36.0, y: win_h - 30.0, align: Left }, panel)
 		if bare(model) {

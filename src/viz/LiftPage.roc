@@ -58,7 +58,8 @@ LiftPage :: [].{
 	# The page for this model: while the open lift's movement shows or
 	# opens, the body is the page's subject, so the charts' row keeps its
 	# least height, chart_least, and below Full the stage takes body_share
-	# of the cards' height, the numbers keeping facts_body_least.
+	# of the cards' height, the numbers keeping facts_body_least and the
+	# title line the cards rise by (cards_top).
 	page : Ui.Model -> Page
 	page = |model| layout_with(model.win, shows_body(model))
 
@@ -81,9 +82,20 @@ LiftPage :: [].{
 		}
 	}
 
+	# Where the cards start: under the title row, and, below Full while the
+	# movement shows, one title line higher, the title then cut to one line
+	# (Strength.texts) and its second line's room given to the lift's
+	# numbers (layout_with).
+	cards_top : { w : F32, h : F32 }, Bool -> F32
+	cards_top = |win, body| if (body and !(Theme.full(win.w))) Theme.body_top - title_line else Theme.body_top
+
+	# a line of the title below Full: its size and the gap under it
+	title_line : F32
+	title_line = 18
+
 	layout_with : { w : F32, h : F32 }, Bool -> Page
 	layout_with = |win, body| {
-		top = Theme.body_top
+		top = cards_top(win, body)
 		foot = win.h - Theme.card_floor
 		l = Theme.edge_l
 		r = Theme.right_edge(win.w)
@@ -113,7 +125,7 @@ LiftPage :: [].{
 		} else {
 			list_w = clamp(cw * 0.4, 150.0, 260.0)
 			rx = l + list_w + gap
-			stage_h = if (body) F32.max(stage_least, F32.min(band_h * body_share, band_h - facts_body_least - gap)) else clamp(band_h * 0.36, stage_least, 320.0)
+			stage_h = if (body) F32.max(stage_least, F32.min(band_h * body_share, band_h - facts_body_least - title_line - gap)) else clamp(band_h * 0.36, stage_least, 320.0)
 			{
 				list: { x: l, y: top, w: list_w, h: band_h },
 				stage: { x: rx, y: top, w: r - rx, h: stage_h },

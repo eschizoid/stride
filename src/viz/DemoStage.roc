@@ -20,8 +20,8 @@ DemoStage :: [].{
 	# under them all (DemoChips.clock). On a narrower stage, as beside the
 	# coach panel, the body takes the top, each mistake's number and name
 	# stand whole under it, and the mistakes' numbered chips stand in a row
-	# over the clock's. A click on a muscle colours it alone, on
-	# a mistake's chip or its name shows it.
+	# after "watch for" over the clock's. A click on a muscle colours it
+	# alone, on a mistake's chip or its name shows it.
 	#
 	# The picture is drawn over the whole stage but the chips' rows, its
 	# ground left clear, and the body is fitted into `fit`, the room between
@@ -106,30 +106,39 @@ DemoStage :: [].{
 	}
 
 	# On a narrow stage the mistakes' numbered chips stand in a row over the
-	# clock's, and over them each mistake's number and name stand whole, wrapped to
-	# the width, while the body keeps body_least of the room; where it
-	# would not, only the shown mistake's number and name stand there.
+	# clock's, after the words "watch for". Over that row each mistake's
+	# number and name stand whole, wrapped to the width, while the body
+	# keeps body_least of the room; where it would not, a line under the
+	# numbers names the mistake under the pointer, or else the one shown,
+	# and that line keeps its room while it is empty, so a hover moves
+	# nothing.
 	narrow : Scene.Measure, Labels.Rect, StateLifts.Demo, StateLifts.Shown, F32, F32 -> Lay
 	narrow = |measure, room, d, s, mx, my| {
 		numbered = List.map_with_index(DemoChips.mistakes(s, d.ask), |w, i| { ..w, labels: [U64.to_str(i + 1)] })
+		mistakes = List.take_first(s.mistakes, 3)
 		clock0 = foot_chips(measure, room, DemoChips.clock(d))
-		num_h = DemoChips.height(DemoChips.flow(measure, room.x, room.w, 0, Centre, numbered))
-		nums = DemoChips.flow(measure, room.x, room.w, room.y + room.h - clock0.h - num_h + DemoChips.gap, Centre, numbered)
-		clock = { chips: List.concat(nums, clock0.chips), h: clock0.h + num_h }
 		shown = shown_id(d.ask)
 		said = |m, i| List.map(LiftPage.wrap(measure, "${U64.to_str(i + 1)} ${m.label}", text_size, Data, room.w), |t| { text: t, color: if (m.id == shown) Theme.ink else Theme.ink_muted })
-		each = List.join(List.map_with_index(List.take_first(s.mistakes, 3), said))
-		apart = room.h - clock.h - U64.to_f32(List.len(each)) * name_pitch >= body_least * room.h
-		names = if (apart) each else List.join(List.map_with_index(List.take_first(s.mistakes, 3), |m, i| if (m.id == shown) said(m, i) else []))
-		names_h = U64.to_f32(List.len(names)) * name_pitch
-		top = room.y + room.h - clock.h - names_h
+		each = List.join(List.map_with_index(mistakes, said))
+		label_w = if (List.is_empty(numbered)) 0 else measure(watch_text, text_size, Data) + 6
+		num_h = DemoChips.height(DemoChips.flow(measure, room.x + label_w, room.w - label_w, 0, Left, numbered))
+		apart = room.h - clock0.h - num_h - U64.to_f32(List.len(each)) * name_pitch >= body_least * room.h
+		one_h = if (apart or List.is_empty(numbered)) 0 else name_pitch
+		nums_y = room.y + room.h - clock0.h - one_h - num_h + DemoChips.gap
+		nums = DemoChips.flow(measure, room.x + label_w, room.w - label_w, nums_y, Left, numbered)
+		hovered = (List.find_first_index(nums, |c| Marks.inside(mx, my, c.control.box))) ?? List.len(nums)
+		one = List.join(List.map_with_index(mistakes, |m, i| if (i == hovered or (hovered == List.len(nums) and m.id == shown)) [LiftPage.cut(measure, "${U64.to_str(i + 1)} ${m.label}", text_size, Data, room.w)] else []))
+		one_lines = List.map(List.take_first(one, 1), |t| { text: t, x: room.x, y: nums_y + num_h - DemoChips.gap + 1, color: Theme.ink, region: room })
+		label = if (List.is_empty(numbered)) [] else [{ text: watch_text, x: room.x, y: nums_y + 5, color: Theme.ink_faint, region: room }]
+		names = if (apart) each else []
+		top = nums_y - DemoChips.gap - U64.to_f32(List.len(names)) * name_pitch
 		lines = List.map_with_index(names, |n, i| { text: n.text, x: room.x, y: top + U64.to_f32(i) * name_pitch, color: n.color, region: room })
 		picture = { x: room.x, y: room.y, w: room.w, h: F32.max(0, top - room.y - 4) }
-		{ picture, fit: picture, chips: clock.chips, bars: [], lines, mx, my }
+		{ picture, fit: picture, chips: List.concat(nums, clock0.chips), bars: [], lines: List.join([lines, label, one_lines]), mx, my }
 	}
 
-	# the share of a narrow stage's room the body keeps before only the
-	# shown mistake's name stands under it
+	# the share of a narrow stage's room the body keeps before the
+	# mistakes' names give way to the one line under their numbers
 	body_least : F32
 	body_least = 0.55
 

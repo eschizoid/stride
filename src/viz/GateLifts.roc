@@ -261,7 +261,7 @@ expect List.all(
 		m = f.model
 		p = LiftPage.page(m)
 		bs = List.map(Strength.boxes(m), |b| b.box)
-		inside = |b| b.x >= Theme.edge_l - 0.01 and b.x + b.w <= Theme.right_edge(m.win.w) + 0.01 and b.y >= Theme.body_top - 0.01 and b.y + b.h <= m.win.h - Theme.card_floor + 0.01 and b.w > 0.0 and b.h > 0.0
+		inside = |b| b.x >= Theme.edge_l - 0.01 and b.x + b.w <= Theme.right_edge(m.win.w) + 0.01 and b.y >= LiftPage.cards_top(m.win, LiftPage.shows_body(m)) - 0.01 and b.y + b.h <= m.win.h - Theme.card_floor + 0.01 and b.w > 0.0 and b.h > 0.0
 		List.all(bs, inside) and (!(Theme.narrow(m.win.w)) or !(p.charts)) and (Strength.bare(m) or List.len(bs) == (if (p.charts) 5 else 3))
 	},
 )

@@ -134,7 +134,7 @@ UpdateDemo :: [].{
 										s = { lift: i.lift, name: e.name, mistakes: e.mistakes, muscles: e.muscles }
 										{ demo: { ..demo1, shown: Opening(s), ask: StateLifts.no_demo.ask }, want: { ..nothing, open: OpenClip({ lift: i.lift, clip: DemoCatalog.clip_file(e, demo1.body), facts: DemoDraw.facts_of(e) }) } }
 									}
-									Err(_) => { demo: { ..demo1, shown: Unshown(i.lift, "no movement is surely this lift, so none is shown") }, want: nothing }
+									Err(_) => { demo: { ..demo1, shown: Unshown(i.lift, "no 3D movement matches this lift for certain") }, want: nothing }
 								}
 							}
 					}
