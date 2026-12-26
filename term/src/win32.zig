@@ -241,6 +241,23 @@ pub const ProcessBasicInformation = extern struct {
 };
 pub extern "ntdll" fn NtQueryInformationProcess(process: HANDLE, class: c_int, info: *anyopaque, len: u32, got: ?*u32) callconv(.winapi) i32;
 
+/// The keyboard layout calls (layout_windows.zig). An HKL names a loaded
+/// layout; a thread's is the one its windows type with.
+pub const HKL = *anyopaque;
+pub const MAPVK_VSC_TO_VK: u32 = 1;
+pub const KLF_NOTELLSHELL: u32 = 0x80;
+/// ToUnicodeEx's flag that leaves the thread's dead-key state as it was
+/// (Windows 10 version 1607 and later; earlier releases ignore it).
+pub const TOUNICODE_KEEP_STATE: u32 = 4;
+pub extern "user32" fn GetForegroundWindow() callconv(.winapi) ?HANDLE;
+pub extern "user32" fn GetWindowThreadProcessId(window: HANDLE, pid: ?*DWORD) callconv(.winapi) DWORD;
+pub extern "user32" fn GetKeyboardLayout(thread: DWORD) callconv(.winapi) ?HKL;
+pub extern "user32" fn GetKeyboardLayoutList(n: c_int, list: ?[*]HKL) callconv(.winapi) c_int;
+pub extern "user32" fn LoadKeyboardLayoutW(id: [*:0]const u16, flags: u32) callconv(.winapi) ?HKL;
+pub extern "user32" fn UnloadKeyboardLayout(hkl: HKL) callconv(.winapi) BOOL;
+pub extern "user32" fn MapVirtualKeyExW(code: u32, map: u32, hkl: ?HKL) callconv(.winapi) u32;
+pub extern "user32" fn ToUnicodeEx(vk: u32, scan: u32, state: *const [256]u8, buf: [*]u16, n: c_int, flags: u32, hkl: ?HKL) callconv(.winapi) c_int;
+
 pub extern "ws2_32" fn WSAStartup(version: u16, data: *WSADATA) callconv(.winapi) c_int;
 pub extern "ws2_32" fn WSAGetLastError() callconv(.winapi) c_int;
 pub extern "ws2_32" fn WSADuplicateSocketW(s: SOCKET, pid: DWORD, info: *WSAPROTOCOL_INFOW) callconv(.winapi) c_int;

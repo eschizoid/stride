@@ -273,3 +273,15 @@ in its POSIX form. That is less access than `--add-dir` gave, which also made th
 could edit in. The window never answers or suppresses the question for the athlete and never writes Claude Code's own
 record of trusted folders; the one question about the coach folder itself, asked at its first start, stays. Codex and
 Antigravity keep `--add-dir`: neither's documentation describes a question it asks at each start for it.
+
+## Update, 2026-12-25
+
+A Control chord in the panel took its code from the key's position on a US layout, the only name roc-ray gives a key, so
+on QWERTZ Ctrl+Y sent the code for z (#919). The helper is a native process beside the window and can ask the system
+what roc-ray cannot: it now reads the athlete's active keyboard layout a few times a second while a window is connected
+and sends what the layout types on each key in every grid's header (`term/src/protocol.zig`), and a change to the layout
+counts as a change to the terminal. macOS answers through its input sources and Windows through the layout of the
+foreground window's thread, each read in that system's file of the helper (`term/src/layout_macos.zig`,
+`term/src/layout_windows.zig`). Linux answers nothing, since the layout lives in the display server, and there the
+window learns each key's letter from the athlete's typing. The encoding rule stays the window's, pure and in one place
+(`src/viz/TermKeys.roc`); the helper sends characters, never control codes.
