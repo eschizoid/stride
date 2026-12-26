@@ -113,8 +113,13 @@ E2eKit :: [].{
 	# envelope it printed on the way out, which the Err payload carries. A shell
 	# the harness could not run to its end stops the run (unfinished!).
 	sh! : Str => Str
-	sh! = |script|
-		match Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", script], OsStr.from_str)).with_timeout_millis(shell_deadline_ms!({})).exec_output!() {
+	sh! = |script| sh_within!(script, shell_deadline_ms!({}))
+
+	# sh! with a deadline of its own, in milliseconds, for a script that waits
+	# longer than sh!'s
+	sh_within! : Str, U64 => Str
+	sh_within! = |script, deadline_ms|
+		match Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", script], OsStr.from_str)).with_timeout_millis(deadline_ms).exec_output!() {
 			Ok(o) => o.stdout_utf8
 			Err(NonZeroExitCode(e)) => e.stdout_utf8_lossy
 			Err(CommandTimedOut(t)) => unfinished!("the shell", script, "the harness's ${(t.timeout_ms // 1000).to_str()} s command deadline ended it")
@@ -217,10 +222,12 @@ E2eKit :: [].{
 	# today once, at the start, and compare it with the day each child process
 	# reads later, on the fixture's zone and, in sqlite3's date('now'), on UTC. A
 	# run that starts within `margin` seconds of either midnight starts just after
-	# it, so the caller names a margin longer than its run takes.
-	clear_of_midnight! : I64 => {}
+	# it, so the caller names a margin longer than its run takes. The two
+	# midnights stand hours apart, so the shell waits for one of them at most,
+	# and its deadline is the margin and half a minute.
+	clear_of_midnight! : U64 => {}
 	clear_of_midnight! = |margin| {
-		note = Str.trim(sh!("for z in '${fixture_tz}' UTC; do set -- $(TZ=$z date '+%H %M %S'); s=$((86400 - (1$1 - 100) * 3600 - (1$2 - 100) * 60 - (1$3 - 100))); if [ $s -le ${I64.to_str(margin)} ]; then echo \"waited $s s for midnight in $z\"; sleep $((s + 1)); fi; done"))
+		note = Str.trim(sh_within!("for z in '${fixture_tz}' UTC; do set -- $(TZ=$z date '+%H %M %S'); s=$((86400 - (1$1 - 100) * 3600 - (1$2 - 100) * 60 - (1$3 - 100))); if [ $s -le ${U64.to_str(margin)} ]; then echo \"waited $s s for midnight in $z\"; sleep $((s + 1)); fi; done", (margin + 30) * 1000))
 		if (Str.is_empty(note)) {} else {
 			_ = Stdout.line!("  ${note}")
 			{}
