@@ -30,7 +30,9 @@
 # with the package's plugin, which the window hands the coach's agent, and
 # writes no ~/.stride/fonts, since the window draws in its compiled-in
 # faces; then it starts the window from the home directory with the
-# athlete's directory as its first argument. The install
+# athlete's directory as its first argument and the lift demo library the
+# package carries, by its full path, as --demo=, which the window reads in
+# place. The install
 # step puts the app in the system's menu with its icon and the command on
 # the athlete's PATH, then names `stride setup` as the next step and starts
 # the app unless STRIDE_APP_START is 0: on linux a desktop entry under
@@ -50,9 +52,12 @@
 # checkout's byte for byte
 # or its manifests name another version (check_plugin_dir), when the icon
 # or desktop entry is malformed, when the windows launcher's start line or
-# shortcut.ps1's shortcut fields drift, or when the archive lacks any file
-# listed above. `macos verify` holds the bundle's helper to the same check,
-# against the window's own target, and its plugin to the same one.
+# shortcut.ps1's shortcut fields drift, when the archive lacks any file
+# listed above, or when the package's own window, with no screen, cannot
+# open a clip of the demo library the package carries (check_opens_demo).
+# `macos verify` holds the bundle's helper to the same check, against the
+# window's own target, its plugin to the same one, and its window to the
+# same demo check.
 # `prove` runs the staged launcher against an empty home, checks that every
 # image and the plugin arrive and no font folder does, truncates two images
 # and the skill and leaves a file no release carries in the seeded plugin,
@@ -136,20 +141,34 @@ assert_listing() {
   done
 }
 
-# the demo library's paths an archive must carry: its licence, every file
-# the manifest names and the skins' PNGs, compared as two sorted lists, since
-# one search a file would read the listing thousands of times
+# the demo library's paths an archive must carry: its licence and every
+# file the manifest names, the skins' PNGs among them, compared as two
+# sorted lists, since one search a file would read the listing thousands
+# of times
 demo_paths() {
   echo demo/LICENSE.txt
   echo demo/LICENSE-gym3d.txt
   awk '{ print "demo/" $2 }' tools/demo-library.sha256
-  for s in female male; do echo "demo/data/skins/$s.png"; done
 }
 assert_demo() {
   listing="${1//$'\r'/}"
   have=$(printf '%s\n' "$listing" | tr '\\' '/' | sed -n 's|.*stride-app/\(demo/[^ ]*\)$|\1|p' | LC_ALL=C sort -u)
   missing=$(LC_ALL=C comm -13 <(printf '%s\n' "$have") <(demo_paths | LC_ALL=C sort) | head -3 | tr '\n' ' ')
   [ -z "$missing" ] || { echo "::error::the archive does not carry stride-app/$missing"; exit 1; }
+}
+
+# the package's own window reads a clip of the library it carries, by the
+# full path its launcher passes (--demo=), with no screen: the window's
+# --check-demo, which ends with what it read or why it could not; on
+# Windows the path is the system's own, drive and all. The host ends an
+# app that stops in its init with status 1 whatever code it gives, so the
+# line the window prints is what is read
+check_opens_demo() {
+  local abs said
+  abs="$(cd "$2" && { pwd -W 2>/dev/null || pwd; })"
+  said="$("$1" --host-headless --host-headless-frames=1 --check-demo "--demo=$abs" 2>&1 || true)"
+  grep -q "^check-demo: .* opens the goblet squat" <<<"$said" ||
+    { echo "::error::$1 said, of the demo library at $abs: $said"; exit 1; }
 }
 
 # the archive paths every package carries besides its own files: every file
@@ -307,7 +326,7 @@ check_parity() {
     'seed-plugin|    rm -rf "$HOME/.stride/plugin"' \
     'seed-plugin|    mv "$HOME/.stride/plugin.new" "$HOME/.stride/plugin" 2>>"$log" || echo "$(date): could not write $HOME/.stride/plugin" >> "$log"' \
     'home|cd "$HOME"' \
-    'start|exec "$here/stride-viz" "$HOME/.stride" "$HOME"'; do
+    'start|exec "$here/stride-viz" "$HOME/.stride" "$HOME" "--demo=$(cd "$assets/demo/data" 2>/dev/null && pwd)"'; do
     grep -qxF -- "${k#*|}" <<<"$(step_block "$mac" '#' "${k%%|*}")" ||
       { echo "::error::the macOS launcher's ${k%%|*} step lacks: ${k#*|}"; exit 1; }
   done
@@ -335,14 +354,14 @@ check_parity() {
       { echo "::error::the windows launcher's ${k%%|*} step lacks: ${k#*|}"; exit 1; }
   done
   # the start step: the window with no console window, in the home, the
-  # athlete's directory and then the home as its arguments, its log in
-  # .stride\viz.log
+  # athlete's directory, the home and the package's demo library as its
+  # arguments, its log in .stride\viz.log
   start_step="$(step_block "$win" rem start | grep '^powershell ' || true)"
   [ "$(printf '%s\n' "$start_step" | grep -c .)" = 1 ] && grep -q '^powershell -NoProfile -NonInteractive -Command "' <<<"$start_step" ||
     { echo "::error::the windows launcher's start step does not start the window by one powershell line"; exit 1; }
   for k in \
     '$s.UseShellExecute = $false; $s.CreateNoWindow = $true; $s.WorkingDirectory = $env:USERPROFILE;' \
-    "\$env:here + 'stride-viz.exe' + \$q + ' ' + \$q + \$env:USERPROFILE + '\\.stride' + \$q + ' ' + \$q + \$env:USERPROFILE + \$q + ' >' + \$q + \$env:USERPROFILE + '\\.stride\\viz.log' + \$q + ' 2>&1'"; do
+    "\$env:here + 'stride-viz.exe' + \$q + ' ' + \$q + \$env:USERPROFILE + '\\.stride' + \$q + ' ' + \$q + \$env:USERPROFILE + \$q + ' ' + \$q + '--demo=' + \$env:here + 'demo\\data' + \$q + ' >' + \$q + \$env:USERPROFILE + '\\.stride\\viz.log' + \$q + ' 2>&1'"; do
     grep -qF -- "$k" <<<"$start_step" || { echo "::error::the windows launcher's start step lacks: $k"; exit 1; }
   done
   # the repair rule the image step calls: copy when the copy is missing
@@ -535,8 +554,9 @@ cd "$HOME"
 # the athlete's directory first: it is the window's read-write grant, which
 # a home resolved at launch cannot be written into the source it is
 # declared in; then the home, the launch directory a capture's status row
-# names its file under
-exec "$here/stride-viz" "$HOME/.stride" "$HOME"
+# names its file under; then the lift demo library this package carries,
+# by its full path, which the window reads in place
+exec "$here/stride-viz" "$HOME/.stride" "$HOME" "--demo=$(cd "$assets/demo/data" 2>/dev/null && pwd)"
 SH
 }
 
@@ -663,13 +683,14 @@ cd /d "%USERPROFILE%"
 rem step: start
 rem the athlete's directory first, the window's read-write grant, then
 rem the home, the launch directory a capture's status row names its
-rem file under. stride-viz.exe is a console program, so `start` would
+rem file under, then the lift demo library this package carries, by
+rem its full path, which the window reads in place. stride-viz.exe is a console program, so `start` would
 rem give it a console window of its own, whose close ends the app; it is
 rem started with no console window instead (CreateNoWindow), in the
 rem home, through a cmd that sends its log to .stride\viz.log, replaced
 rem each launch. PowerShell builds that line from the environment, so no
 rem path is parsed by this cmd
-powershell -NoProfile -NonInteractive -Command "$q = [char]34; $s = New-Object System.Diagnostics.ProcessStartInfo; $s.FileName = $env:ComSpec; $s.Arguments = '/d /c ' + $q + $q + $env:here + 'stride-viz.exe' + $q + ' ' + $q + $env:USERPROFILE + '\.stride' + $q + ' ' + $q + $env:USERPROFILE + $q + ' >' + $q + $env:USERPROFILE + '\.stride\viz.log' + $q + ' 2>&1' + $q; $s.UseShellExecute = $false; $s.CreateNoWindow = $true; $s.WorkingDirectory = $env:USERPROFILE; [void][System.Diagnostics.Process]::Start($s)"
+powershell -NoProfile -NonInteractive -Command "$q = [char]34; $s = New-Object System.Diagnostics.ProcessStartInfo; $s.FileName = $env:ComSpec; $s.Arguments = '/d /c ' + $q + $q + $env:here + 'stride-viz.exe' + $q + ' ' + $q + $env:USERPROFILE + '\.stride' + $q + ' ' + $q + $env:USERPROFILE + $q + ' ' + $q + '--demo=' + $env:here + 'demo\data' + $q + ' >' + $q + $env:USERPROFILE + '\.stride\viz.log' + $q + ' 2>&1' + $q; $s.UseShellExecute = $false; $s.CreateNoWindow = $true; $s.WorkingDirectory = $env:USERPROFILE; [void][System.Diagnostics.Process]::Start($s)"
 exit /b 0
 :seed
 rem every %var% read below sits on its OWN line - cmd expands at
@@ -1153,6 +1174,7 @@ case "$os $step" in
     assert_demo "$(tar -tzf stride-app-linux-x86_64.tar.gz)"
     out="$(mktemp -d)"
     tar -xzf stride-app-linux-x86_64.tar.gz -C "$out"
+    check_opens_demo "$out/stride-app/stride-viz" "$out/stride-app/demo/data"
     check_fonts_dir "$out/stride-app/fonts"
     check_plugin_dir "$out/stride-app/plugin"
     check_command "$out/stride-app/bin/stride" "$cli"
@@ -1192,6 +1214,7 @@ case "$os $step" in
     assert_demo "$(7z l stride-app-windows-x86_64.zip)"
     out="$(mktemp -d)"
     7z x -bso0 stride-app-windows-x86_64.zip -o"$out"
+    check_opens_demo "$out/stride-app/stride-viz.exe" "$out/stride-app/demo/data"
     check_fonts_dir "$out/stride-app/fonts"
     check_plugin_dir "$out/stride-app/plugin"
     check_command "$out/stride-app/bin/stride.exe" "$cli"
@@ -1239,6 +1262,7 @@ case "$os $step" in
     check_fonts_dir "$app/Contents/Resources/fonts"
     check_plugin_dir "$app/Contents/Resources/plugin"
     sh tools/demo-library.sh check "$app/Contents/Resources/demo" || { echo "::error::the bundle does not carry the demo library"; exit 1; }
+    check_opens_demo "$app/Contents/MacOS/stride-viz" "$app/Contents/Resources/demo/data"
     for f in $images; do
       cmp -s "img/$f" "$app/Contents/Resources/img/$f" || { echo "::error::the bundle does not carry img/$f"; exit 1; }
     done

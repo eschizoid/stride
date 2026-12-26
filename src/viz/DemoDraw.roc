@@ -133,6 +133,24 @@ DemoDraw :: [].{
 	# Everything a clip needs, read from `root` (which holds clips/, rigs/,
 	# equipment/ and skins/). Legal in a task only: the reads wait. The
 	# parsing then runs on the frame thread, as all of a task's work does.
+	# The library read as far as a clip needs without the screen: its
+	# bytes, its body's rig and the skin picture it is drawn in, for a
+	# package's check that the window finds its library (main.roc's
+	# --check-demo). The skin is read, not decoded, which needs a screen.
+	check! : Files.ReadDir, Str, Str => Try({ joints : U64, frames : U64 }, DemoData.Why)
+	check! = |root, clip_file, body| {
+		clip_bytes = read!(root, "clips/${clip_file}")?
+		rig_name = DemoData.clip_rig(clip_bytes, clip_file)?
+		rig = DemoData.read_rig(read_text!(root, "rigs/${rig_name}.json")?, read!(root, "rigs/${rig_name}.bin")?, "${rig_name}.bin")?
+		clip = DemoData.read_clip(clip_bytes, { joints: List.len(rig.joints), tris: List.len(rig.tris) }, clip_file)?
+		skin = read!(root, "skins/${body}.png")?
+		if List.is_empty(skin) {
+			Err(Short("skins/${body}.png"))
+		} else {
+			Ok({ joints: List.len(rig.joints), frames: clip.frames })
+		}
+	}
+
 	load! : Files.ReadDir, Assets.Store, Str, Facts => Try(Loaded, DemoData.Why)
 	load! = |root, store, clip_file, facts| {
 		clip_bytes = read!(root, "clips/${clip_file}")?
@@ -474,13 +492,14 @@ DemoDraw :: [].{
 
 	# The page's input for a frame: seconds since the last, and the pointer
 	# over the stage (a drag in points while a button is held, wheel steps).
-	Input : { dt : F32, drag_x : F32, drag_y : F32, wheel : F32 }
+	Input : { dt : F32, drag_x : F32, drag_y : F32, wheel : F32, paced : Bool }
 
 	# The lighter body takes over once the window's frames have come slower
 	# than one in 50 a second, smoothed over about a second, for two seconds
 	# running; a frame longer than a quarter second (a load, a stall) does
-	# not count. The demo keeps the lighter body until it is opened again,
-	# so it never switches back and forth.
+	# not count, and neither does a frame the window slowed on purpose
+	# (Input.paced). The demo keeps the lighter body until it is opened
+	# again, so it never switches back and forth.
 	paced_by : Pace, F32 -> Pace
 	paced_by = |p, dt|
 		if dt <= 0 or dt > 0.25 {
@@ -490,12 +509,17 @@ DemoDraw :: [].{
 			{ mean, over: if (mean > 1.0 / 50.0) p.over + dt else 0 }
 		}
 
+	# the pace after a frame: judged on a frame at the asked rate, kept as
+	# it was over a frame the window slowed on purpose
+	pace_after : Pace, Input -> Pace
+	pace_after = |p, input| if (input.paced) paced_by(p, input.dt) else p
+
 	slow : Pace -> Bool
 	slow = |p| p.over >= 2
 
 	step : Run, DemoView.Ask, Input -> Run
 	step = |run0, ask, input| {
-		pace = paced_by(run0.pace, input.dt)
+		pace = pace_after(run0.pace, input)
 		switched = !run0.lighter and slow(pace)
 		changed_form = ask.mistake != run0.ask.mistake
 		changed_paint = changed_form or ask.muscle != run0.ask.muscle or switched
@@ -526,6 +550,18 @@ DemoDraw :: [].{
 			Idle => run
 		}
 	}
+
+	# whether the run shows a whole pose and has none half made: nothing to
+	# repaint, no pose half worked out
+	settled : Run -> Bool
+	settled = |run|
+		!(run.dirty)
+			and (
+				match run.stage {
+					Idle => Bool.True
+					_ => Bool.False
+				}
+			)
 
 	# --- drawing ------------------------------------------------------------------
 	# The demo drawn into a picture of its own, `w` by `h` pixels, cleared by

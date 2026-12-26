@@ -139,6 +139,13 @@ pub extern "c" fn rmdir(path: [*:0]const u8) c_int;
 pub extern "c" fn access(path: [*:0]const u8, mode: c_int) c_int;
 pub extern "c" fn shutdown(fd: fd_t, how: c_int) c_int;
 
+/// Opens a system library at run time and finds a name in it, for the
+/// keyboard layout calls a system may or may not carry (layout_macos.zig,
+/// layout_x11.zig). RTLD_NOW has the same number on macOS and Linux.
+pub const RTLD_NOW: c_int = 2;
+pub extern "c" fn dlopen(path: [*:0]const u8, mode: c_int) ?*anyopaque;
+pub extern "c" fn dlsym(handle: *anyopaque, name: [*:0]const u8) ?*anyopaque;
+
 /// macOS's kernel event queue, which reports a process's exit
 /// (EVFILT_PROC with NOTE_EXIT); Linux has none.
 pub const Kevent = extern struct { ident: usize, filter: i16, flags: u16, fflags: u32, data: isize, udata: ?*anyopaque };

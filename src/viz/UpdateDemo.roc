@@ -35,6 +35,11 @@ UpdateDemo :: [].{
 		act : Act,
 		# a directive this frame asks the stage for a mistake or a muscle
 		wants : Bool,
+		# whether a field takes the keys, as the lifts page's find field does
+		typing : Bool,
+		# whether this frame came at the rate the movement asked for, so its
+		# time can judge the machine (plays_on)
+		paced : Bool,
 	}
 
 	speeds : List(F32)
@@ -95,6 +100,72 @@ UpdateDemo :: [].{
 			Body(_) | NoAct => ask
 		}
 
+	# The window's focus: Here while it has it, Away from the tick it lost it.
+	away_after : [Here, Away(U64)], Bool, U64 -> [Here, Away(U64)]
+	away_after = |a, focused, tick|
+		if focused {
+			Here
+		} else {
+			match a {
+				Away(t) => Away(t)
+				Here => Away(tick)
+			}
+		}
+
+	# how long a window without the focus keeps the movement playing, in
+	# ticks of a sixtieth of a second: half a minute
+	away_ticks : U64
+	away_ticks = 1800
+
+	# Whether the movement plays on this frame: it is open on the lifts
+	# page, not paused, the window is not minimised, and it has the focus
+	# or lost it less than away_ticks ago. While it plays the window keeps
+	# its full rate, and only then are its frames judged for the lighter
+	# body (DemoDraw.paced_by); a frame slowed on purpose says nothing of
+	# the machine.
+	plays_on : StateLifts.Demo, { on_page : Bool, minimized : Bool, tick : U64 } -> Bool
+	plays_on = |d, w| {
+		open = match d.shown {
+			Open(_, _) => Bool.True
+			_ => Bool.False
+		}
+		plays({ open, playing: d.ask.playing, away: d.away, on_page: w.on_page, minimized: w.minimized, tick: w.tick })
+	}
+
+	plays : { open : Bool, playing : Bool, away : [Here, Away(U64)], on_page : Bool, minimized : Bool, tick : U64 } -> Bool
+	plays = |p| {
+		here = match p.away {
+			Here => Bool.True
+			Away(t) => p.tick - U64.min(p.tick, t) < away_ticks
+		}
+		p.on_page and !(p.minimized) and p.open and p.playing and here
+	}
+
+	# Whether the movement's state has nothing left to land: the catalogue
+	# read or refused, no clip opening, and an open movement with a whole
+	# pose in a picture of its own. A still window waits for this before it
+	# captures the lifts page (Still.still_settled).
+	settled : StateLifts.Demo -> Bool
+	settled = |d| {
+		read = match d.catalog {
+			Unread | Reading => Bool.False
+			_ => Bool.True
+		}
+		landed = match d.shown {
+			Opening(_) => Bool.False
+			Open(_, run) =>
+				DemoDraw.settled(run)
+					and (
+						match d.target {
+							Target(_) | Refused(_) => Bool.True
+							NoTarget => Bool.False
+						}
+					)
+			_ => Bool.True
+		}
+		read and landed
+	}
+
 	inside : Labels.Rect, F32, F32 -> Bool
 	inside = |r, x, y| x >= r.x and x <= r.x + r.w and y >= r.y and y <= r.y + r.h
 
@@ -108,9 +179,10 @@ UpdateDemo :: [].{
 			if (i.wants and wants_catalog(i.demo)) { demo: { ..i.demo, catalog: Reading }, want: { ..nothing, catalog: Bool.True } } else { demo: i.demo, want: nothing }
 		} else {
 			demo0 = i.demo
+			keys = if (i.typing) Devices.none else i.keys
 			body = match i.act {
 				Body(b) => b
-				_ => if (i.keys.is_key_pressed(KeyB)) (if (demo0.body == "female") "male" else "female") else demo0.body
+				_ => if (keys.is_key_pressed(KeyB)) (if (demo0.body == "female") "male" else "female") else demo0.body
 			}
 			demo1 = if (body != demo0.body) { ..demo0, body, shown: Closed } else demo0
 			match demo1.catalog {
@@ -120,10 +192,10 @@ UpdateDemo :: [].{
 					same = |s| s.lift == i.lift
 					match demo1.shown {
 						Open(s, run) if same(s) => {
-							ask = acted(asked_by(demo1.ask, s.mistakes, i.keys), i.act)
+							ask = acted(asked_by(demo1.ask, s.mistakes, keys), i.act)
 							over = inside(i.box, i.pointer.x, i.pointer.y)
 							drag = if (over and i.pointer.down) { x: i.pointer.dx, y: i.pointer.dy } else { x: 0, y: 0 }
-							run2 = DemoDraw.step(run, view_ask(ask, i.box_px), { dt: i.dt, drag_x: drag.x, drag_y: drag.y, wheel: if (over) i.pointer.wheel else 0 })
+							run2 = DemoDraw.step(run, view_ask({ ..ask, playing: ask.playing and i.paced }, i.box_px), { dt: i.dt, drag_x: drag.x, drag_y: drag.y, wheel: if (over) i.pointer.wheel else 0, paced: i.paced })
 							{ demo: { ..demo1, ask, shown: Open(s, run2) }, want: nothing }
 						}
 						Opening(s) if same(s) => { demo: demo1, want: nothing }
@@ -134,8 +206,9 @@ UpdateDemo :: [].{
 							} else {
 								match DemoCatalog.for_lift(entries, i.lift) {
 									Ok(e) => {
-										s = { lift: i.lift, name: e.name, mistakes: e.mistakes, muscles: e.muscles }
-										{ demo: { ..demo1, shown: Opening(s), ask: StateLifts.no_demo.ask }, want: { ..nothing, open: OpenClip({ lift: i.lift, clip: DemoCatalog.clip_file(e, demo1.body), facts: DemoDraw.facts_of(e) }) } }
+										clip = DemoCatalog.clip_file(e, demo1.body)
+										s = { lift: i.lift, clip, name: e.name, mistakes: e.mistakes, muscles: e.muscles }
+										{ demo: { ..demo1, shown: Opening(s), ask: StateLifts.no_demo.ask }, want: { ..nothing, open: OpenClip({ lift: i.lift, clip, facts: DemoDraw.facts_of(e) }) } }
 									}
 									Err(_) => { demo: { ..demo1, shown: Unshown(i.lift, "no 3D movement matches this lift for certain") }, want: nothing }
 								}
@@ -324,12 +397,13 @@ UpdateDemo :: [].{
 			Err(why) => { ..demo, catalog: Unreadable(why) }
 		}
 
-	# A clip's answer, for the lift it was opened for; an answer for a lift
-	# no longer opening lands nowhere.
-	opened : StateLifts.Demo, Str, Try(DemoDraw.Loaded, Str), DemoDraw.Look, Labels.Rect -> StateLifts.Demo
-	opened = |demo, lift, r, look, box_px|
+	# A clip's answer, for the lift and the clip it was opened for; an
+	# answer for a lift or a clip no longer opening, as the other body's
+	# after B, lands nowhere.
+	opened : StateLifts.Demo, Str, Str, Try(DemoDraw.Loaded, Str), DemoDraw.Look, Labels.Rect -> StateLifts.Demo
+	opened = |demo, lift, clip, r, look, box_px|
 		match demo.shown {
-			Opening(s) if s.lift == lift =>
+			Opening(s) if s.lift == lift and s.clip == clip =>
 				match r {
 					Ok(loaded) => { ..demo, shown: Open(s, DemoDraw.start(loaded, look, view_ask(demo.ask, box_px), DemoDraw.paced)) }
 					Err(why) => { ..demo, shown: Unshown(lift, why) }
@@ -356,7 +430,7 @@ expect {
 expect {
 	pointer = { x: 0, y: 0, dx: 0, dy: 0, down: Bool.False, wheel: 0 }
 	box = { x: 0, y: 0, w: 100, h: 100 }
-	base = { demo: StateLifts.no_demo, lift: "Goblet Squat", box, box_px: box, keys: Devices.none, pointer, dt: 0.016, active: Bool.True, act: NoAct, wants: Bool.False }
+	base = { demo: StateLifts.no_demo, lift: "Goblet Squat", box, box_px: box, keys: Devices.none, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, wants: Bool.False }
 	first = UpdateDemo.step(base)
 	idle = UpdateDemo.step({ ..base, active: Bool.False })
 	entries = match DemoCatalog.read("[{\"id\":\"dumbbell-goblet-squat\",\"name\":\"Dumbbell Goblet Squat\",\"muscles\":[],\"mistakes\":[]}]") {
@@ -430,7 +504,7 @@ expect {
 # the focus row's stage: the exercise the body does, the mistake in view by
 # its label and its form, the muscle shown alone, or why none shows
 expect {
-	s = { lift: "Goblet Squat", name: "Dumbbell Goblet Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }], muscles: [{ name: "Quads", share: 1.0 }] }
+	s = { lift: "Goblet Squat", clip: "dumbbell-goblet-squat-female.bin", name: "Dumbbell Goblet Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }], muscles: [{ name: "Quads", share: 1.0 }] }
 	opening = { ..StateLifts.no_demo, shown: Opening(s) }
 	UpdateDemo.seen({ ..opening, ask: { ..opening.ask, mistake: Right("knees") } }) == { exercise: "Dumbbell Goblet Squat", mistake: "Knees cave in", form: "right", muscle: "", why: "" }
 		and UpdateDemo.seen({ ..opening, ask: { ..opening.ask, muscle: One(0) } }) == { exercise: "Dumbbell Goblet Squat", mistake: "", form: "", muscle: "Quads", why: "" }
@@ -456,4 +530,65 @@ expect {
 		and !(UpdateDemo.holds(Reading, { mistake: "", form: "", muscle: "" }))
 		and !(UpdateDemo.would_take(Read(entries), { ..c, shown: Failed("the clip is damaged") }, knees))
 		and UpdateDemo.would_take(Read(entries), { ..c, shown: Opening }, knees)
+}
+
+# the body swapped while a clip opens asks for the other body's clip, and
+# the first body's answer, arriving late, lands nowhere: the stage never
+# names one body over the other's movement
+expect {
+	pointer = { x: 0, y: 0, dx: 0, dy: 0, down: Bool.False, wheel: 0 }
+	box = { x: 0, y: 0, w: 100, h: 100 }
+	entries = (DemoCatalog.read("[{\"id\":\"dumbbell-goblet-squat\",\"name\":\"Dumbbell Goblet Squat\",\"muscles\":[],\"mistakes\":[]}]")) ?? []
+	base = { demo: { ..StateLifts.no_demo, catalog: Read(entries) }, lift: "Goblet Squat", box, box_px: box, keys: Devices.none, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, wants: Bool.False }
+	woman = UpdateDemo.step(base)
+	swapped = UpdateDemo.step({ ..base, demo: woman.demo, act: Body("male") })
+	man = UpdateDemo.step({ ..base, demo: swapped.demo })
+	late = UpdateDemo.opened(man.demo, "Goblet Squat", "dumbbell-goblet-squat-female.bin", Err("late"), DemoDraw.look, box)
+	landed = UpdateDemo.opened(man.demo, "Goblet Squat", "dumbbell-goblet-squat-male.bin", Err("unreadable"), DemoDraw.look, box)
+	opening = |d| match d.shown {
+		Opening(s) => s.clip
+		_ => ""
+	}
+	opening(man.demo) == "dumbbell-goblet-squat-male.bin" and opening(late) == "dumbbell-goblet-squat-male.bin"
+		and (
+			match landed.shown {
+				Unshown(l, _) => l == "Goblet Squat"
+				_ => Bool.False
+			}
+		)
+}
+
+# B swaps the body, except while a field takes the keys, as the find
+# field typing a lift's name does
+expect {
+	pointer = { x: 0, y: 0, dx: 0, dy: 0, down: Bool.False, wheel: 0 }
+	box = { x: 0, y: 0, w: 100, h: 100 }
+	b = Devices.none.with_key_pressed(KeyB)
+	base = { demo: { ..StateLifts.no_demo, catalog: Reading }, lift: "Goblet Squat", box, box_px: box, keys: b, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, wants: Bool.False }
+	(UpdateDemo.step(base)).demo.body == "male" and (UpdateDemo.step({ ..base, typing: Bool.True })).demo.body == "female"
+}
+
+# the movement plays while its page is open and the window shown, with
+# the focus or for half a minute after losing it; minimised, paused or
+# away longer, it stops
+expect {
+	d = { ..StateLifts.no_demo, shown: Opening({ lift: "Goblet Squat", clip: "", name: "", mistakes: [], muscles: [] }) }
+	w = { on_page: Bool.True, minimized: Bool.False, tick: 5000 }
+	away = UpdateDemo.away_after(Here, Bool.False, 1000)
+	p = { open: Bool.True, playing: Bool.True, away: Here, on_page: Bool.True, minimized: Bool.False, tick: 5000 }
+	!(UpdateDemo.plays_on(d, w))
+		and away == Away(1000) and UpdateDemo.away_after(away, Bool.False, 2000) == Away(1000) and UpdateDemo.away_after(away, Bool.True, 2000) == Here
+		and UpdateDemo.plays(p) and UpdateDemo.plays({ ..p, away: Away(5000 - UpdateDemo.away_ticks + 1) })
+		and !(UpdateDemo.plays({ ..p, away: Away(5000 - UpdateDemo.away_ticks) })) and !(UpdateDemo.plays({ ..p, minimized: Bool.True }))
+		and !(UpdateDemo.plays({ ..p, playing: Bool.False })) and !(UpdateDemo.plays({ ..p, on_page: Bool.False }))
+}
+
+# a still window waits while the catalogue is read and while a clip opens,
+# and not for a lift with no movement
+expect {
+	shown = { lift: "Goblet Squat", clip: "", name: "", mistakes: [], muscles: [] }
+	!(UpdateDemo.settled(StateLifts.no_demo)) and !(UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Reading }))
+		and !(UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Read([]), shown: Opening(shown) }))
+		and UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Read([]), shown: Unshown("Lawn Mower Row", "no 3D movement matches this lift for certain") })
+		and UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Unreadable("no catalogue") })
 }

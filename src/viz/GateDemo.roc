@@ -450,3 +450,25 @@ expect {
 	far = |e| DemoPose.length(DemoPose.sub(e.position, e.target))
 	wide.target.x < 0 and wide.target.x > -1 and far(wide) > far(plain) and far(wide) <= 1.61 * far(plain)
 }
+
+# frames the window slows on purpose, a resting window's twelve a second,
+# never call for the lighter body however long they run; the same frames
+# at the asked rate do
+expect {
+	run = |paced| List.fold(List.repeat(1.0 / 12.0, 120), { mean: 1.0 / 60.0, over: 0 }, |p, d| DemoDraw.pace_after(p, { dt: d, drag_x: 0, drag_y: 0, wheel: 0, paced }))
+	!(DemoDraw.slow(run(Bool.False))) and DemoDraw.slow(run(Bool.True))
+}
+
+# equipment whose points the sixteen bits would move further than the
+# limit is refused, as a clip is
+expect {
+	far = List.join([
+		List.join(List.map([0, 0, 0, 100000.3, 0, 0, 0, 1, 0], GateDemo.lef)),
+		List.join(List.map([0, 0, 1, 0, 0, 1, 0, 0, 1], GateDemo.lef)),
+		List.join(List.map([0, 1, 2], GateDemo.le16)),
+	])
+	match DemoPack.pack_kit(kit_head, far, "far.bin") {
+		Err(Corrupt(why)) => Str.contains(why, "far.bin would move a point")
+		_ => Bool.False
+	}
+}

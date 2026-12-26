@@ -7,6 +7,7 @@ import Labels
 import LiftPage
 import Marks
 import Scene
+import StateLifts
 import Theme
 import Ui
 import UpdateDemo
@@ -48,10 +49,19 @@ LiftStage :: [].{
 		{ box, room, lift, demo, lay }
 	}
 
-	# what the movement's state shows for a lift
+	# what the movement's state shows for a lift; a library that cannot be
+	# read says why for every lift
 	demo_of : Ui.Model, Str -> Demo
 	demo_of = |model, lift| {
 		d = model.lifts.demo
+		match d.catalog {
+			Unreadable(why) if lift != "" => Unshown(why)
+			_ => shown_of(d, lift)
+		}
+	}
+
+	shown_of : StateLifts.Demo, Str -> Demo
+	shown_of = |d, lift| {
 		match d.shown {
 			Open(s, _) if s.lift == lift => Movement(s.name)
 			Opening(s) if s.lift == lift => Opening

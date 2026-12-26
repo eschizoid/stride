@@ -165,7 +165,8 @@ DemoPack :: [].{
 	}
 
 	# A piece of equipment written smaller: its header and its bytes, and
-	# the worst error at a point.
+	# the worst error at a point, refused over the same limit a clip's skin
+	# keeps.
 	pack_kit : Str, List(U8), Str -> Try({ head : Str, bytes : List(U8), worst : F32 }, DemoData.Why)
 	pack_kit = |head_text, b, file| {
 		kit = DemoData.read_kit(head_text, b, file)?
@@ -183,6 +184,9 @@ DemoPack :: [].{
 		got = |v, from| from + step * (((v - from) / step) + 0.5).floor_to_u64_try().ok_or(0).min(65535).to_f32()
 		points = List.join(List.map(kit.pos, |p| List.join([unsigned(p.x, low.x), unsigned(p.y, low.y), unsigned(p.z, low.z)])))
 		worst = List.fold(kit.pos, 0, |m, p| F32.max(m, F32.max(F32.abs(got(p.x, low.x) - p.x), F32.max(F32.abs(got(p.y, low.y) - p.y), F32.abs(got(p.z, low.z) - p.z)))))
+		if worst > limit {
+			return Err(Corrupt("${file} would move a point ${F32.to_str(worst * 1000)} mm"))
+		}
 		byte = |x| {
 			k = nearest(F32.max(-1, F32.min(1, x)) * 127)
 			(if (k < 40000) k + 256 - 40000 else k - 40000).to_u8_wrap()

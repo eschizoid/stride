@@ -415,8 +415,13 @@ display's own pixels, up to twice across and down, laid into the stage smoothed,
 show beside the body. Every chip has a key, named in the footer: 1, 2 and 3 show a mistake (again, the muscles), W turns
 its form between wrong and right, SPACE pauses, the comma slows the clip to half and a quarter, B swaps the body; a drag
 over the body turns it and the wheel zooms. A lift the name table joins to no exercise keeps the stage for its chart and
-says so. `UpdateDemo` steps it and asks main.roc for the catalogue and the clip, each read on a task. The window reads
-the library from `assets/demo/data` under its launch directory. The modules:
+says so, and a library the window cannot read says why for every lift. `UpdateDemo` steps it and asks main.roc for the
+catalogue and the clip, each read on a task. The window reads the library in place from the folder a package's launcher
+names with `--demo=`, or from `assets/demo/data` under the launch directory in a checkout; `--check-demo` reads one clip
+without the screen, says what it read and ends, which packaging runs on each package. The movement plays at the window's
+full rate while its page shows and the window is not minimised, for half a minute after the window loses the focus, and
+stops after that; only frames at that rate decide the lighter body. A still window (`STRIDE_VIZ_STILL`) holds the first
+pose and waits for it before a capture. The modules:
 
 - `DemoData` reads a body, a clip and a piece of equipment from their bytes. Every way a file can be missing, short or
   wrong is a stated reason (`DemoData.say`), never a crash. A joint's pivot and whether it carries its points in its own
@@ -1187,16 +1192,25 @@ the window system reports a character for sends that character whatever modifier
 as Right Alt, and Windows as Control with Right Alt) types `@ { } [ ] \ | ~ €` on the layouts that put them there, and
 Option on macOS composes text as it does in Terminal.app by default. Alt on a key that composes nothing sends ESC before
 the character the key types on a US layout, shifted as Shift shifts it (`ESC !` for Alt+Shift+1); on macOS Alt is never
-that prefix. A Control chord takes its code from the key's position on a US layout, the only name roc-ray gives a key:
-it reports no character for a Control chord and does not expose the layout's character for a key, so on QWERTZ Ctrl+Y
-sends 26 and on AZERTY Ctrl+A sends 17 (#919 names what the platform needs). Command chords on macOS and Super chords
-elsewhere stay the window's, and so do Control with the window's keys unless Right Alt is held with it, but for paste:
-Cmd+V on macOS and Ctrl+Shift+V elsewhere read the clipboard (the window's `ClipboardRead` grant) and send it as xterm
-pastes, with ESC and the control characters a terminal acts on replaced by spaces, framed by `ESC [200~` and `ESC [201~`
-while the program has asked for bracketed paste, and with each newline sent as Enter otherwise. The helper reports both
-modes, bracketed paste and cursor keys, in its grid's header. roc-ray reports a key's press and release but never its
-repeat, so the window repeats a held key itself at GNOME's default keyboard settings: the first repeat 500 ms after the
-press, then one every 30 ms. Keys typed while the terminal starts wait for it, and what was typed goes to the helper one
+that prefix. A Control chord takes its code from the character the athlete's keyboard layout types on the key, as a
+terminal does, so Ctrl with the key that types z sends 26 on QWERTZ as on QWERTY. roc-ray names a key only by its
+position, so the helper asks the system for the active layout a few times a second and sends what it types on each key
+in every grid's header (`term/src/protocol.zig`): macOS through its input sources, reading a letter key that types no
+ASCII letter as its US letter when its Control layer names a letter and no other key types that one, and Windows through
+the layout of the foreground window's thread, reading a letter key by its virtual key. A layout whose letters are
+outside ASCII, as Cyrillic, Greek and Hebrew ones are, keeps the Latin letters there, so Ctrl+C still interrupts, and
+any other key the system names no ASCII character for takes its US character. Linux answers nothing, since the layout
+lives in the display server; there the window learns a key's letter from the athlete's typing once it has seen the key
+type the same letter twice, each time the only press and the only text in its frame, and until then the key takes its US
+letter. Command chords on macOS and Super chords elsewhere stay the window's, and so do Control with the window's keys
+(by position) unless Right Alt is held with it, but for paste: Cmd+V on macOS and Ctrl+Shift+V elsewhere, on the key
+that types v under the layout (so on macOS's Dvorak - QWERTY Command layout Cmd+V is the key that types v, not the one
+that is V while Command is held), read the clipboard (the window's `ClipboardRead` grant) and send it as xterm pastes,
+with ESC and the control characters a terminal acts on replaced by spaces, framed by `ESC [200~` and `ESC [201~` while
+the program has asked for bracketed paste, and with each newline sent as Enter otherwise. The helper reports both modes,
+bracketed paste and cursor keys, in its grid's header. roc-ray reports a key's press and release but never its repeat,
+so the window repeats a held key itself at GNOME's default keyboard settings: the first repeat 500 ms after the press,
+then one every 30 ms. Keys typed while the terminal starts wait for it, and what was typed goes to the helper one
 request at a time, at most 16 KiB and never splitting a bracket or a key's sequence, so the shell receives it in order.
 A request the helper does not take drops what was queued behind it, but a paste whose opening bracket went out is still
 closed, so the program does not read later keys as pasted; the header's chip says `a paste was cut short` or

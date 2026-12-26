@@ -139,8 +139,9 @@ cd "$HOME"
 # the athlete's directory first: it is the window's read-write grant, which
 # a home resolved at launch cannot be written into the source it is
 # declared in; then the home, the launch directory a capture's status row
-# names its file under
-exec "$here/stride-viz" "$HOME/.stride" "$HOME"
+# names its file under; then the lift demo library this package carries,
+# by its full path, which the window reads in place
+exec "$here/stride-viz" "$HOME/.stride" "$HOME" "--demo=$(cd "$assets/demo/data" 2>/dev/null && pwd)"
 SH
 chmod +x "$C/MacOS/launcher" "$C/MacOS/stride-viz"
 
