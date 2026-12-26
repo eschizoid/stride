@@ -17,15 +17,15 @@ DbHealth :: [].{
 
 	# What easy training shows, as doctor's markers carry it. A marker whose
 	# `known` is false has its numbers at 0, which the view never prints, and
-	# durability's and the work share's `reason` say why it is absent, ""
-	# when doctor names none, and the work share's `next` the sessions that
+	# efficiency's, durability's and the work share's `reason` say why it is
+	# absent, "" when doctor names none, and the work share's `next` the sessions that
 	# would measure it. The work share is the share of each session
 	# spent working, its later half's median against its earlier half's,
 	# and the longest continuous working stretch in each (doctor's
 	# `markers.work_share`); a doctor that predates it reads as not known with
 	# no reason.
 	HealthMarkers : {
-		efficiency : { known : Bool, name : Str, lens : Str, delta_pct : F64 },
+		efficiency : { known : Bool, name : Str, lens : Str, delta_pct : F64, reason : Str },
 		durability : { known : Bool, drift_pct : F64, held : Bool, reason : Str },
 		zone_check : { known : Bool, z4_start : I64 },
 		work_share : WorkShare,
@@ -96,7 +96,7 @@ DbHealth :: [].{
 
 	# The envelope's data, decoded by the builtin JSON parser, which takes
 	# the keys the record names and leaves every other key alone. A
-	# durability marker's reason and the work share are each read apart, so
+	# marker's reason, efficiency's and durability's, and the work share are each read apart, so
 	# a payload without them still reads. An error envelope's message is the
 	# reason it did not read. Every string is made one the font atlases draw
 	# (plain).
@@ -106,6 +106,8 @@ DbHealth :: [].{
 		got = Json.parse(out)
 		why : Try({ data : { markers : { durability : { reason : Str } } } }, _)
 		why = Json.parse(out)
+		eff_why : Try({ data : { markers : { efficiency : { reason : Str } } } }, _)
+		eff_why = Json.parse(out)
 		share : Try({ data : { markers : { work_share : { known : Bool, name : Str, early_pct : F64, late_pct : F64, early_longest_s : I64, late_longest_s : I64, reason : Str } } } }, _)
 		share = Json.parse(out)
 		share_next : Try({ data : { markers : { work_share : { next : Str } } } }, _)
@@ -127,6 +129,10 @@ DbHealth :: [].{
 					Ok(w) => plain(w.data.markers.durability.reason)
 					Err(_) => ""
 				}
+				eff_reason = match eff_why {
+					Ok(w) => plain(w.data.markers.efficiency.reason)
+					Err(_) => ""
+				}
 				du = m.durability
 				ws = match share {
 					Ok(s) => {
@@ -139,7 +145,7 @@ DbHealth :: [].{
 					}
 					Err(_) => no_work_share
 				}
-				Read({ verdict: plain(d.data.verdict), areas: List.map(d.data.areas, area), markers: { efficiency: { ..m.efficiency, name: plain(m.efficiency.name) }, durability: { known: du.known, drift_pct: du.drift_pct, held: du.held, reason }, zone_check: m.zone_check, work_share: ws }, told })
+				Read({ verdict: plain(d.data.verdict), areas: List.map(d.data.areas, area), markers: { efficiency: { known: m.efficiency.known, name: plain(m.efficiency.name), lens: m.efficiency.lens, delta_pct: m.efficiency.delta_pct, reason: eff_reason }, durability: { known: du.known, drift_pct: du.drift_pct, held: du.held, reason }, zone_check: m.zone_check, work_share: ws }, told })
 			}
 
 			Err(_) =>
@@ -150,11 +156,9 @@ DbHealth :: [].{
 		}
 	}
 
-	# Engine text as the window draws it: the backticks that mark a command
-	# in a terminal dropped, a control character a space, and every other
-	# character as `drawn` has it.
+	# engine text as the window draws it (DbKit.plain)
 	plain : Str -> Str
-	plain = |s| Str.from_utf8_lossy(List.map(Str.to_utf8(DbKit.drawn(Str.replace_each(s, "`", ""))), |b| if (b < 32) ' ' else b))
+	plain = DbKit.plain
 
 	# whether doctor found anything to check: some area's verdict other than
 	# sound, which lights the health tab's gold dot

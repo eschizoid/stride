@@ -30,7 +30,7 @@ Health :: [].{
 	title_text = "health - what stride knows about your data, and what it can't tell yet"
 
 	hint_text : Str
-	hint_text = "wheel or up/down scroll   TAB form   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "wheel or up/down scroll   TAB ${Chrome.tab_word(14)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# the areas the cards show, in the order they stand
 	card_areas : List(Str)
@@ -254,10 +254,9 @@ Health :: [].{
 	no_reason = "doctor gave no reason"
 
 	# The four markers as the list states them. A marker doctor could not
-	# measure says so and gives doctor's reason: durability's and the work
-	# share's own, or the area's item for durability; the area's summary
-	# when neither trend could be measured, which durability names as
-	# efficiency's too; else that doctor gave none. The work share, the
+	# measure says so and gives doctor's reason: the marker's own, or the
+	# EASY WORK area's item for it; the area's summary when neither trend
+	# could be measured; else that doctor gave none. The work share, the
 	# marker that shows progress for an athlete who trains in work and rest,
 	# leads the list when doctor measured it and closes it when not.
 	markers : Db.Doctor -> List({ label : Str, value : Str, color : Color.Rgba, sub : Str, next : Str })
@@ -293,14 +292,17 @@ Health :: [].{
 		du = d.markers.durability
 		z = d.markers.zone_check
 		neither = !(e.known) and !(du.known)
-		unmeasured = if (neither) easy.summary else no_reason
 		eff =
 			if e.known {
 				value = "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat"
 				ev = (item_of(easy, "efficiency")).map_ok(|i| i.evidence) ?? ""
 				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(ev, value), next: "" }
 			} else {
-				{ label: "EFFICIENCY", value: "not measured yet", color: Theme.ink_muted, sub: unmeasured, next: "" }
+				# doctor's reason when it names one, as the marker or as the
+				# area's efficiency item carries it
+				said = (item_of(easy, "efficiency")) ?? { label: "efficiency", value: "", evidence: "", next: "", reason_code: "" }
+				why = if (!(Str.is_empty(e.reason))) e.reason else if (!(Str.is_empty(said.evidence))) said.evidence else if (neither) easy.summary else no_reason
+				{ label: "EFFICIENCY", value: "not measured yet", color: Theme.ink_muted, sub: why, next: said.next }
 			}
 		dur =
 			if du.known {
@@ -312,7 +314,8 @@ Health :: [].{
 				# area's durability item carries it
 				said = (item_of(easy, "durability")) ?? { label: "durability", value: "", evidence: "", next: "", reason_code: "" }
 				why = if (!(Str.is_empty(du.reason))) du.reason else if (!(Str.is_empty(said.evidence))) said.evidence else if (neither) "as for efficiency: ${easy.summary}" else no_reason
-				{ label: "DURABILITY", value: "not measured yet", color: Theme.ink_muted, sub: why, next: said.next }
+				# what sets it, unless efficiency's row above says the same
+				{ label: "DURABILITY", value: "not measured yet", color: Theme.ink_muted, sub: why, next: if (said.next == eff.next) "" else said.next }
 			}
 		check = (item_of(zones, "zone check")) ?? { label: "zone check", value: "", evidence: "", next: "", reason_code: "" }
 		zone = {
@@ -631,7 +634,7 @@ Health :: [].{
 
 # an area doctor's answer lacks is not reported, never sound
 expect {
-	d = { verdict: "", areas: [], markers: { efficiency: { known: Bool.False, name: "", lens: "", delta_pct: 0.0 }, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.False, z4_start: 0 }, work_share: Db.no_work_share }, told: [] }
+	d = { verdict: "", areas: [], markers: { efficiency: { known: Bool.False, name: "", lens: "", delta_pct: 0.0, reason: "" }, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.False, z4_start: 0 }, work_share: Db.no_work_share }, told: [] }
 	a = Health.area_of(d, "SYNC")
 	a.state == "not reported" and Health.verdict_word(a.state) == "not reported" and Health.verdict_c(a.state) == Theme.ink_faint
 }
@@ -640,11 +643,39 @@ expect {
 # area's item for it in its place, and says no reason was given when doctor
 # gave none, never an empty line
 expect {
-	eff = { known: Bool.True, name: "running", lens: "speed", delta_pct: 2.0 }
+	eff = { known: Bool.True, name: "running", lens: "speed", delta_pct: 2.0, reason: "" }
 	base = { verdict: "", areas: [], markers: { efficiency: eff, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.True, z4_start: 150 }, work_share: Db.no_work_share }, told: [] }
 	sub = |d| ((List.get(Health.markers(d), 1)) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }).sub
 	item = { label: "durability", value: "", evidence: "no steady session held its output", next: "", reason_code: "" }
 	sub(base) == "doctor gave no reason"
 		and sub({ ..base, markers: { ..base.markers, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "no session held steady output" } } }) == "no session held steady output"
 		and sub({ ..base, areas: [{ area: "EASY WORK", state: "sound", summary: "", items: [item] }] }) == "no steady session held its output"
+}
+
+# an efficiency marker doctor could not measure gives doctor's reason
+# while durability is measured, the area's item for it in its place with
+# what sets it, and says no reason was given only when doctor gave none
+expect {
+	du = { known: Bool.True, drift_pct: 1.0, held: Bool.True, reason: "" }
+	off = { known: Bool.False, name: "cycling", lens: "power", delta_pct: 0.0, reason: "" }
+	base = { verdict: "", areas: [], markers: { efficiency: off, durability: du, zone_check: { known: Bool.True, z4_start: 150 }, work_share: Db.no_work_share }, told: [] }
+	first = |d| (List.first(Health.markers(d))) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }
+	why = "1 steady cycling session in the earlier half and 2 in the later carry heart rate and a reading of its power; the trend needs two in each"
+	item = { label: "efficiency", value: "-", evidence: why, next: "two steady sessions of one sport with heart rate in each half of 90 days set it", reason_code: "too_few" }
+	(first({ ..base, markers: { ..base.markers, efficiency: { ..off, reason: why } } })).sub == why
+		and (first({ ..base, areas: [{ area: "EASY WORK", state: "sound", summary: "", items: [item] }] })) == { label: "EFFICIENCY", value: "not measured yet", color: Theme.ink_muted, sub: why, next: item.next }
+		and (first(base)).sub == "doctor gave no reason"
+}
+
+# doctor's efficiency reason reaches the window, and a doctor that gives
+# none reads with an empty one
+expect {
+	of = |eff| "{\"schema_version\":\"4\",\"data\":{\"areas\":[],\"markers\":{\"durability\":{\"drift_pct\":0,\"held\":false,\"known\":false,\"reason\":\"\"},\"efficiency\":${eff},\"zone_check\":{\"known\":false,\"z4_start\":0}},\"verdict\":\"\"}}"
+	reason = |h|
+		match h {
+			Read(d) => d.markers.efficiency.reason
+			_ => "unread"
+		}
+	reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"power\",\"name\":\"cycling\",\"reason\":\"too few `steady` rides\",\"reason_code\":\"too_few\"}"))) == "too few steady rides"
+		and reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"}"))) == ""
 }

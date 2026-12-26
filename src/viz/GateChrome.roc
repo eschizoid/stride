@@ -3,11 +3,13 @@ import Board
 import Career
 import Chrome
 import Curve
+import Days
 import Db
 import GateBoard
 import GateEmpty
 import GateKit
 import Heat
+import Health
 import Hud
 import Labels
 import Map
@@ -16,6 +18,7 @@ import Pane
 import Plan
 import Ramp
 import Scene
+import Settings
 import Strength
 import StateCoach
 import Sync
@@ -340,4 +343,19 @@ expect {
 	Chrome.coach_mark(found) != [] and found.coach.link == Idle and !(found.pane.open) and Str.contains(hint(found), "coach")
 		and List.all(without, |m| Chrome.coach_mark(m) == [] and Chrome.marks(m) == Chrome.marks(bare) and words(m) == words(bare) and hint(m) == hint(bare) and !(Str.contains(hint(m), "coach")))
 		and Chrome.coach_mark(coached(StateCoach.initial(On))) != []
+}
+
+# Every view's footer names the pill TAB opens from it, in TAB's own order
+# (Days.next_view): health's names settings, and each other footer the
+# next pill, its only TAB word.
+expect {
+	hints = [{ v: 0, h: Board.hint_text }, { v: 2, h: Trace.hint_text }, { v: 2, h: Trace.bare_hint_text }, { v: 3, h: Table.hint_text }, { v: 4, h: Plan.hint_text }, { v: 5, h: Heat.hint_text }, { v: 6, h: Zones.hint_text }, { v: 7, h: Ramp.hint_text }, { v: 8, h: Career.hint_text }, { v: 9, h: Strength.hint_text }, { v: 10, h: Map.hint_text(10) }, { v: 11, h: Map.hint_text(11) }, { v: 12, h: Map.hint_text(12) }, { v: 14, h: Health.hint_text }, { v: 15, h: Settings.hint_text }]
+	names = |hint, v| {
+		goes = Chrome.nav_name(Days.next_view(v))
+		parts = Str.split_on(Str.replace_each(hint, "TAB  ", "TAB "), "TAB ")
+		List.len(parts) == 2 and List.all(List.drop_first(parts, 1), |p| Str.starts_with(p, "${goes} ") or p == goes)
+	}
+	List.all(hints, |e| names(e.h, e.v))
+		and Str.contains(Health.hint_text, "TAB settings")
+		and List.map([0, 3, 4, 5, 6, 7, 2, 10, 11, 12, 1, 9, 8, 14, 15], |v| Chrome.nav_name(Days.next_view(v))) == ["plan", "weeks", "weeks", "weeks", "trace", "trace", "map", "power", "power", "power", "lifts", "career", "health", "settings", "form"]
 }

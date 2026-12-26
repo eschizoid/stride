@@ -35,7 +35,7 @@ Settings :: [].{
 	title_text = "settings - what stride uses, and where each value comes from"
 
 	hint_text : Str
-	hint_text = "click or ENTER edit   up/down choose   left/right pick   ESC cancel   wheel scroll   TAB form   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "click or ENTER edit   up/down choose   left/right pick   ESC cancel   wheel scroll   TAB ${Chrome.tab_word(15)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	checked_text : Str
 	checked_text = "Every change is checked by stride exactly as on the command line."

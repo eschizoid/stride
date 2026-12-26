@@ -241,8 +241,9 @@ Curve :: [].{
 	# whose change reads the same held, two or fewer named and more by their
 	# span; then those that fell and those that rose, each direction named by
 	# its one duration or by its count and span, with the duration that moved
-	# most and both its values. With nothing to compare, what the windows
-	# hold instead.
+	# most and both its values, or how many share the most. With nothing to
+	# compare, what the windows hold instead, one value said once when every
+	# duration holds it.
 	headline : Str, [Metric, Imperial], I64, List(Best) -> Str
 	headline = |curve, units, days, bs| {
 		kind = if (is_pace(curve)) "pace" else "power"
@@ -261,6 +262,7 @@ Curve :: [].{
 				first = (List.first(nows)) ?? { secs: 0, now: 0, prev: 0 }
 				last = (List.last(nows)) ?? first
 				if (List.len(nows) == 1) "Nothing in the ${d} days before to compare with: your best is ${v(first.now)} for ${in_words(first.secs)}."
+				else if (v(first.now) == v(last.now)) "Nothing in the ${d} days before to compare with: your best ${kind} is ${v(first.now)} at every duration from ${in_words(first.secs)} to ${in_words(last.secs)}."
 				else "Nothing in the ${d} days before to compare with: your ${kind} runs from ${v(first.now)} for ${in_words(first.secs)} to ${v(last.now)} for ${in_words(last.secs)}."
 			}
 		} else {
@@ -282,13 +284,20 @@ Curve :: [].{
 				},
 			)
 			# one direction's sentence: a single duration by name; several by
-			# their count and span, with the one that moved most
+			# their count and span, with the one that moved most, or, when its
+			# change as the table prints it is shared, how many share it
 			moved_s = |xs, better, word| {
 				first = (List.first(xs)) ?? { secs: 0, now: 0, prev: 0 }
 				last = (List.last(xs)) ?? first
 				match pick(xs, better) {
 					Ok(b) if List.len(xs) == 1 => ["Your ${adjective(b.secs)} ${kind} is ${word}: ${v(b.now)} against ${v(b.prev)} before."]
-					Ok(b) => ["Your ${kind} is ${word} at ${U64.to_str(List.len(xs))} durations from ${in_words(first.secs)} to ${in_words(last.secs)}, most at ${in_words(b.secs)}: ${v(b.now)} against ${v(b.prev)} before."]
+					Ok(b) => {
+						c = (change_of(curve, units, b)).text
+						tied = List.count_if(xs, |x| (change_of(curve, units, x)).text == c)
+						span_s = "Your ${kind} is ${word} at ${U64.to_str(List.len(xs))} durations from ${in_words(first.secs)} to ${in_words(last.secs)}"
+						if (tied > 1) ["${span_s}; ${U64.to_str(tied)} of them moved the most, ${Str.drop_prefix(Str.drop_prefix(c, "-"), "+")} each."]
+						else ["${span_s}, most at ${in_words(b.secs)}: ${v(b.now)} against ${v(b.prev)} before."]
+					}
 					Err(_) => []
 				}
 			}
@@ -309,8 +318,8 @@ Curve :: [].{
 	# Where both windows hold a best, the headline says which, then what did
 	# change: the engine's power or speed per heartbeat on steady sessions of
 	# the sport (Db.CurveEff), this window against the one before, moving
-	# when it moved by 2% or more; or, without two steady sessions in each
-	# window, that it needs them.
+	# when it moved by 2% or more; or, where the engine read none, its reason
+	# (eff_sentence).
 	easy_headline : Str, I64, Bool, Db.CurveEff -> Str
 	easy_headline = |curve, days, untold, eff| {
 		d = I64.to_str(days)
@@ -332,7 +341,9 @@ Curve :: [].{
 		"${first} ${eff_sentence(curve, days, eff)}"
 	}
 
-	# what changed on steady sessions, the sentence both headlines end with
+	# what changed on steady sessions, the sentence both headlines end with:
+	# the change where the engine read one, else the engine's reason it read
+	# none (a sport it never reads, too few sessions), else that it has none
 	eff_sentence : Str, I64, Db.CurveEff -> Str
 	eff_sentence = |curve, days, eff| {
 		d = I64.to_str(days)
@@ -344,14 +355,16 @@ Curve :: [].{
 				else if (eff.delta_pct <= -2.0) "down ${I64.to_str(pct)}%"
 				else "within 2% of where it was"
 			"On steady ${eff.name}, your ${per} per heartbeat is ${change} against the ${d} days before."
+		} else if !(Str.is_empty(eff.reason)) {
+			Db.sentence(eff.reason)
 		} else {
-			"Your ${if (is_pace(curve)) "speed" else "power"} per heartbeat on steady ${effort_noun(curve)}s needs two of them with heart rate in each window to compare."
+			"Your ${if (is_pace(curve)) "speed" else "power"} per heartbeat on steady ${effort_noun(curve)}s has no reading to compare."
 		}
 	}
 
 	# the headline the view writes: by the engine's reading of the two
 	# windows, where both hold a best, the easy or the mixed one; else what
-	# the bests did
+	# the bests the table lists did (table_rows)
 	head_text : Str, [Metric, Imperial], I64, List(Best), Str, Db.CurveEff -> Str
 	head_text = |curve, units, days, bs, bests, eff| {
 		both = List.any(bs, |b| b.now > 0 and b.prev > 0)
@@ -359,7 +372,7 @@ Curve :: [].{
 		else if (both and bests == "easy_untold") easy_headline(curve, days, Bool.True, eff)
 		else if (both and bests == "hard_now_only") mixed_headline(curve, days, Bool.True, eff)
 		else if (both and bests == "hard_before_only") mixed_headline(curve, days, Bool.False, eff)
-		else headline(curve, units, days, bs)
+		else headline(curve, units, days, table_rows(bs))
 	}
 
 	in_words : I64 -> Str
@@ -420,7 +433,8 @@ Curve :: [].{
 	# minute, or the ladder's shortest rung, its left; to 10 minutes short of
 	# the longest rung its middle; longer, its right. With no fall, what
 	# records a best this window when it has none, else the longest duration
-	# it has no best at; with neither, that harder efforts lift all of it.
+	# it has no best at; with neither, that harder efforts lift all of it,
+	# and that nothing fell only where an earlier best stands to compare.
 	suggestion : Str, [Metric, Imperial], List(Best) -> Str
 	suggestion = |curve, units, bs| {
 		n = List.len(bs)
@@ -449,7 +463,7 @@ Curve :: [].{
 				} else {
 					match List.last(missing) {
 						Ok(b) => "A ${adjective(b.secs)} ${effort_noun(curve)} would put a best on the curve where it has none."
-						Err(_) => "Nothing fell: harder efforts at any duration lift the whole curve."
+						Err(_) => if (List.any(bs, |b| b.prev > 0)) "Nothing fell: harder efforts at any duration lift the whole curve." else "Harder efforts at any duration lift the whole curve."
 					}
 				}
 		}
@@ -1295,7 +1309,7 @@ Curve :: [].{
 			[fix(Chrome.hint(model, measure, Scene.prepared(model.curve.hint, hint_text, 13.0, Prose, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
 		)
 		chips = List.join([Segmented.texts(crow.sports, measure, []), Segmented.texts(crow.range, measure, List.map(model.subs, |s| s.chip)), Segmented.texts(crow.modes, measure, []), Segmented.texts(crow.toggle, measure, [])])
-		none = wrap_item(measure, Scene.data(none_text(model), 14.0, Theme.ink_muted), panel.x + panel.w - 36.0)
+		none = wrap_item(measure, Scene.data(none_text(model), 14.0, Theme.ink_muted), none_room(model.win.w))
 		body =
 			match laid {
 				Ok(s) => story_texts(model, measure, s)
@@ -1826,6 +1840,11 @@ Curve :: [].{
 				Power(_) => "${empty_note(model.curve.shown.fam, model.curve.est_power)} - a session recorded with a power meter fills it"
 			},
 		)
+
+	# the width the empty line wraps to: the content's, from its left edge to
+	# its right, the edges every view's text keeps inside
+	none_room : F32 -> F32
+	none_room = |win_w| Theme.right_edge(win_w) - Theme.edge_l
 
 	no_curve_text : Str
 	no_curve_text = "none of the sports you train records power or pace - a ride with a power meter, or a run, walk, row or swim recorded with its distance, fills this view"
@@ -2436,15 +2455,16 @@ expect (Curve.log_of(5) - 1.609438).abs() < 0.0005 and (Curve.log_of(3600) - 8.1
 # either order; the engine's "compare", or a window with no best to compare,
 # reads the bests as ever.
 expect {
-	eff = |d| { known: Bool.True, delta_pct: d, name: "cycling", lens: "power" }
+	eff = |d| { known: Bool.True, delta_pct: d, name: "cycling", lens: "power", reason: "" }
 	bs = [{ secs: 1200, now: 105, prev: 96 }]
 	Curve.easy_headline("Ride", 90, Bool.False, eff(6.4)) == "No ride behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. On steady cycling, your power per heartbeat is up 6% against the 90 days before."
 		and Curve.easy_headline("Ride", 30, Bool.False, eff(-3.0)) == "No ride behind these bests, in the last 30 days or the 30 before, was hard, so they are easy efforts, not your limits. On steady cycling, your power per heartbeat is down 3% against the 30 days before."
 		and Curve.easy_headline("Ride", 60, Bool.False, eff(1.9)) == "No ride behind these bests, in the last 60 days or the 60 before, was hard, so they are easy efforts, not your limits. On steady cycling, your power per heartbeat is within 2% of where it was against the 60 days before."
-		and Curve.easy_headline("pace:Run", 90, Bool.False, { known: Bool.True, delta_pct: 4.0, name: "running", lens: "speed" }) == "No run behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. On steady running, your speed per heartbeat is up 4% against the 90 days before."
-		and Curve.easy_headline("Ride", 90, Bool.False, Db.no_eff) == "No ride behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. Your power per heartbeat on steady rides needs two of them with heart rate in each window to compare."
+		and Curve.easy_headline("pace:Run", 90, Bool.False, { known: Bool.True, delta_pct: 4.0, name: "running", lens: "speed", reason: "" }) == "No run behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. On steady running, your speed per heartbeat is up 4% against the 90 days before."
+		and Curve.easy_headline("Ride", 90, Bool.False, Db.no_eff) == "No ride behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. Your power per heartbeat on steady rides has no reading to compare."
+		and Curve.easy_headline("Ride", 90, Bool.False, { ..Db.no_eff, reason: "1 steady cycling session in the earlier half and 2 in the later carry heart rate and a reading of its power; the trend needs two in each" }) == "No ride behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. 1 steady cycling session in the earlier half and 2 in the later carry heart rate and a reading of its power; the trend needs two in each."
 		and Curve.mixed_headline("Ride", 90, Bool.True, eff(6.4)) == "The last 90 days held a hard ride and the 90 before did not, so their bests do not compare: the earlier ones are easy efforts, not your limits. On steady cycling, your power per heartbeat is up 6% against the 90 days before."
-		and Curve.mixed_headline("Ride", 30, Bool.False, Db.no_eff) == "The 30 days before held a hard ride and the last 30 did not, so their bests do not compare: these are easy efforts, not your limits. Your power per heartbeat on steady rides needs two of them with heart rate in each window to compare."
+		and Curve.mixed_headline("Ride", 30, Bool.False, Db.no_eff) == "The 30 days before held a hard ride and the last 30 did not, so their bests do not compare: these are easy efforts, not your limits. Your power per heartbeat on steady rides has no reading to compare."
 		and Curve.head_text("Ride", Metric, 90, bs, "easy", eff(6.4)) == Curve.easy_headline("Ride", 90, Bool.False, eff(6.4))
 		and Curve.head_text("Ride", Metric, 90, bs, "hard_now_only", eff(6.4)) == Curve.mixed_headline("Ride", 90, Bool.True, eff(6.4))
 		and Curve.head_text("Ride", Metric, 90, bs, "hard_before_only", eff(6.4)) == Curve.mixed_headline("Ride", 90, Bool.False, eff(6.4))
@@ -2457,10 +2477,12 @@ expect {
 expect (Db.parse_fit("{\"data\":{\"bests_reading\":\"hard_before_only\",\"ftp_w\":0}}", Bool.False)).bests == "hard_before_only" and (Db.parse_fit("{\"data\":{\"ftp_w\":0}}", Bool.False)).bests == "compare"
 
 # A walker's walks behind both windows' bests, easy where heart rate could
-# tell and many strapless, read as easy efforts in her own sport's words;
-# her line asks no critical pace of a walk, whose speed never scores, and
-# names no run, while a runner's easy bests still ask for an all-out effort
-# in a run; walks and hikes are named alike on their chips.
+# tell and many strapless, read as easy efforts in her own sport's words,
+# and her speed a heartbeat gives the engine's reason it reads no walk,
+# never a request for walks with heart rate; her line asks no critical
+# pace of a walk, whose speed never scores, and names no run, while a
+# runner's easy bests still ask for an all-out effort in a run; walks and
+# hikes are named alike on their chips.
 expect {
 	none = { value: 0.0, kind: "none", date: "none" }
 	info = { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True }, test: none, thr: 0.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "easy_untold", easy_only: Bool.True, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False }
@@ -2468,7 +2490,8 @@ expect {
 	said = |n| { text: Str.join_with(List.concat([n.status], n.bullets), " ") }
 	walk = said(Curve.note_of("pace:Walk", Metric, 90, info, bs))
 	run = said(Curve.note_of("pace:Run", Metric, 90, info, bs))
-	Curve.head_text("pace:Walk", Metric, 90, bs, "easy_untold", Db.no_eff) == "No walk behind these bests, in the last 90 days or the 90 before, was hard where heart rate could tell, so they read as easy efforts, not your limits. Your speed per heartbeat on steady walks needs two of them with heart rate in each window to compare."
+	Curve.head_text("pace:Walk", Metric, 90, bs, "easy_untold", { ..Db.no_eff, reason: "power or speed per heartbeat is read only from rides, runs, rows and swims, not from walking" }) == "No walk behind these bests, in the last 90 days or the 90 before, was hard where heart rate could tell, so they read as easy efforts, not your limits. Power or speed per heartbeat is read only from rides, runs, rows and swims, not from walking."
+		and !(Str.contains(Curve.head_text("pace:Walk", Metric, 90, bs, "easy_untold", Db.no_eff), "with heart rate"))
 		and Str.starts_with(Curve.head_text("pace:Hike", Metric, 90, bs, "easy_untold", Db.no_eff), "No hike behind these bests")
 		and !(Str.contains(walk.text, "all-out")) and !(Str.contains(walk.text, "run")) and !(Str.contains(walk.text, "critical pace"))
 		and Str.contains(run.text, "A 3-minute and a 12-minute all-out effort in one run would set it.")
@@ -2501,4 +2524,22 @@ expect {
 		and Curve.advice_text("Ride", Metric, held, "easy") == "These bests come from easy rides: the curve shows the power your easy rides hold at each duration, not a limit."
 		and Curve.advice_text("pace:Walk", Metric, gap, "easy") == "A 20-minute walk would put a best on the curve where it has none."
 		and Curve.advice_text("Ride", Metric, held, "compare") == "Nothing fell: harder efforts at any duration lift the whole curve."
+}
+
+# the empty line wraps inside the content's right edge, never past it
+expect Curve.none_room(980.0) == Theme.right_edge(980.0) - Theme.edge_l and Theme.edge_l + Curve.none_room(980.0) <= Theme.right_edge(980.0)
+
+# The headline reads the rows the table lists, so the 15-minute best the
+# card leaves out is never counted; a largest change several rows share
+# names how many share it rather than one of them; a new athlete's flat
+# pace is said once; and nothing is said to have fallen with nothing
+# earlier to compare.
+expect {
+	ride = [{ secs: 5, now: 277, prev: 312 }, { secs: 15, now: 277, prev: 312 }, { secs: 30, now: 277, prev: 312 }, { secs: 60, now: 277, prev: 312 }, { secs: 300, now: 277, prev: 312 }, { secs: 600, now: 277, prev: 251 }, { secs: 900, now: 270, prev: 251 }, { secs: 1200, now: 260, prev: 251 }, { secs: 3600, now: 191, prev: 202 }]
+	said = Curve.head_text("Ride", Metric, 90, ride, "compare", Db.no_eff)
+	flat = [{ secs: 300, now: 2174, prev: 0 }, { secs: 600, now: 2174, prev: 0 }, { secs: 1200, now: 2174, prev: 0 }]
+	said == "Your power is down at 6 durations from 5 seconds to 60 minutes; 5 of them moved the most, 11 % each. Your power is up at 2 durations from 10 minutes to 20 minutes, most at 10 minutes: 277 W against 251 W before."
+		and Str.starts_with(Curve.headline("pace:Run", Metric, 90, flat), "Nothing in the 90 days before to compare with: your best pace is ")
+		and Str.ends_with(Curve.headline("pace:Run", Metric, 90, flat), " at every duration from 5 minutes to 20 minutes.")
+		and Curve.suggestion("pace:Run", Metric, flat) == "Harder efforts at any duration lift the whole curve."
 }
