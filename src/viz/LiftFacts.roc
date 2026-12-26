@@ -50,6 +50,13 @@ LiftFacts :: [].{
 		}
 	}
 
+	# A lift whose sets were stored before stride kept whether a set was
+	# done per side cannot be read for a one-rep max: a per-side set's reps
+	# count both sides. Every analyze reads the sets again with their sides,
+	# so the value says how to run one and see it.
+	unread_text : Str
+	unread_text = "none yet: run stride analyze in a terminal, then press R"
+
 	# a lift's estimated one-rep max, or why it has none
 	e1rm_fact : [Metric, Imperial], Db.Lift -> Fact
 	e1rm_fact = |units, l| {
@@ -61,7 +68,7 @@ LiftFacts :: [].{
 				Est(x) => { label, value: "${if (x.approx) "~" else ""}${LiftPage.mass(units, x.kg)}", tone: Plain }
 				OverCeiling => { label, value: "none: every set over ${I64.to_str(RepMax.max_reps)} reps", tone: Reason }
 				HoldsOnly => { label, value: "none: holds only", tone: Reason }
-				Unread => { label, value: "none until the next analyze", tone: Reason }
+				Unread => { label, value: unread_text, tone: Reason }
 			}
 		}
 	}
@@ -202,7 +209,7 @@ LiftFacts :: [].{
 			{ out: all.out, y: all.y }
 		} else {
 			some = laid_out(measure, fs, room, top, foot - fact_pitch)
-			more = { text: LiftPage.cut(measure, more_text(List.len(fs) - some.n), fact_size, Data, room.w), x: room.x, y: some.y, align: Left, size: fact_size, face: Data, color: Theme.ink_faint }
+			more = { text: more_line(measure, List.len(fs) - some.n, room.w), x: room.x, y: some.y, align: Left, size: fact_size, face: Data, color: Theme.ink_faint }
 			{ out: List.append(some.out, more), y: some.y + fact_pitch }
 		}
 	}
@@ -210,6 +217,15 @@ LiftFacts :: [].{
 	# the last line of a card that cannot hold every fact
 	more_text : U64 -> Str
 	more_text = |n| if (n == 1) "1 more fact needs a taller window" else "${U64.to_str(n)} more facts need a taller window"
+
+	# the last line in a room's width: more_text where it fits, else shorter
+	# words that say the same, so the line is never cut
+	more_line : Scene.Measure, U64, F32 -> Str
+	more_line = |measure, n, w| (List.find_first(more_says(n), |t| measure(t, fact_size, Data) <= w)) ?? "+${U64.to_str(n)}"
+
+	# the words the last line may take, longest first, each counting the rest
+	more_says : U64 -> List(Str)
+	more_says = |n| [more_text(n), "${U64.to_str(n)} more ${if (n == 1) "needs" else "need"} a taller window", "${U64.to_str(n)} more: window too short", "+${U64.to_str(n)} more", "+${U64.to_str(n)}"]
 
 	# the facts from the first laid out down from `top`, as many as end
 	# above `foot`: their lines, how many stand, and where the next starts
@@ -258,14 +274,14 @@ LiftFacts :: [].{
 }
 
 # a lift's change reads up in teal and down in pink by the 2% rule, and
-# about the same within it; a first day more than a year back carries its
-# year
+# about the same within it; a first day in an earlier year carries its year
 expect {
 	p = |d, kg| { day: d, kg }
 	LiftFacts.change(Metric, "2026-12-25", [p("2026-08-08", 8.0), p("2026-12-24", 18.0)]) == { label: "since 8 Aug", value: "up 10 kg", tone: Gain }
 		and LiftFacts.change(Metric, "2026-12-25", [p("2026-08-08", 20.0), p("2026-12-24", 17.5)]) == { label: "since 8 Aug", value: "down 2.5 kg", tone: Drop }
 		and (LiftFacts.change(Metric, "2026-12-25", [p("2026-08-08", 20.0), p("2026-12-24", 20.2)])).value == "about the same"
 		and (LiftFacts.change(Metric, "2026-12-25", [p("2025-05-30", 20.0), p("2026-12-24", 30.0)])).label == "since 30 May 2025"
+		and (LiftFacts.change(Metric, "2026-12-23", [p("2025-12-31", 60.0), p("2026-12-23", 60.0)])).label == "since 31 Dec 2025"
 }
 
 # every number a lift cannot have says why in its place: a lift with no
@@ -295,3 +311,21 @@ expect {
 expect LiftFacts.weights_text(Imperial, [{ day: "a", kg: 13.6077711 }, { day: "b", kg: 15.8757329 }]) == "30 lb to 35 lb"
 	and LiftFacts.weights_text(Imperial, [{ day: "a", kg: 5.669904625 }, { day: "b", kg: 5.669904625 }]) == "12.5 lb to 12.5 lb"
 	and LiftFacts.weights_text(Metric, [{ day: "a", kg: 5.0 }, { day: "b", kg: 10.0 }]) == "5 kg to 10 kg"
+
+# the last line of a card too short for every fact keeps its words whole
+# in a narrow card, in shorter ones, never cut with three dots
+expect {
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 7.0
+	LiftFacts.more_line(m, 2, 400.0) == "2 more facts need a taller window"
+		and LiftFacts.more_line(m, 2, 200.0) == "2 more need a taller window"
+		and LiftFacts.more_line(m, 2, 170.0) == "2 more: window too short"
+		and LiftFacts.more_line(m, 2, 60.0) == "+2 more"
+		and !(Str.contains(LiftFacts.more_line(m, 2, 20.0), "..."))
+}
+
+# a lift whose sets were stored before stride kept their sides says what
+# the athlete does to read it, in words with no engine step left unnamed
+expect {
+	l = { exercise: "Goblet Squat", points: [{ day: "2026-12-24", kg: 24.0 }], e1rm: Unread, trend: NoEstimate, days: 1, last_day: "2026-12-24", last_sets: [], body: NoBody }
+	(LiftFacts.e1rm_fact(Metric, l)).value == "none yet: run stride analyze in a terminal, then press R"
+}

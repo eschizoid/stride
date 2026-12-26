@@ -103,11 +103,21 @@ Strength :: [].{
 	weeks_heading : Str
 	weeks_heading = "all lifting, sessions a week:"
 
+	# the parts the weeks draw: sessions with sets logged where a week holds
+	# one, and sessions without where a week holds one, so the key names no
+	# part the bars leave out
+	weeks_parts : List(Db.StrengthWeek) -> List({ name : Str, role : Chart.Role })
+	weeks_parts = |weeks|
+		List.concat(
+			if (List.any(weeks, |w| w.with_sets > 0)) [{ name: "with sets", role: Strength }] else [],
+			if (List.any(weeks, |w| w.total > w.with_sets)) [{ name: "without", role: Compare }] else [],
+		)
+
 	# the key's swatches and names from its first swatch's left edge
-	weeks_key_at : Scene.Measure, F32, F32 -> List({ name : Str, role : Chart.Role, swatch : Labels.Rect, text_x : F32 })
-	weeks_key_at = |measure, x0, y|
+	weeks_key_at : Scene.Measure, List(Db.StrengthWeek), F32, F32 -> List({ name : Str, role : Chart.Role, swatch : Labels.Rect, text_x : F32 })
+	weeks_key_at = |measure, weeks, x0, y|
 		List.fold(
-			[{ name: "with sets", role: Strength }, { name: "without", role: Compare }],
+			weeks_parts(weeks),
 			{ at: x0, row: [] },
 			|acc, k| {
 				box = Marks.swatch_box(acc.at, y, 12.0)
@@ -141,6 +151,12 @@ Strength :: [].{
 	# the tonnage key's two marks, in the words the legend writes after each
 	ton_key_names : List({ name : Str, whole : Bool })
 	ton_key_names = [{ name: "half or more logged", whole: Bool.True }, { name: "under half, or so far", whole: Bool.False }]
+
+	# the marks the months shown draw: a dot where a plotted month is whole,
+	# a ring where one is not, so the key names no mark the chart leaves out
+	# and stands over no chart with no point
+	ton_key_for : List(Db.TonMonth) -> List({ name : Str, whole : Bool })
+	ton_key_for = |ms| List.keep_if(ton_key_names, |k| List.any(ms, |m| plotted(m) and whole(m) == k.whole))
 
 	# a YYYY-MM month as a count of months, and back
 	month_index : Str -> I64
@@ -234,11 +250,20 @@ Strength :: [].{
 			)
 		).runs
 
-	title_text : Str
-	title_text = "lifts - one at a time; e1RM by Epley (~ from 11 or 12 reps), its trend over 12 weeks"
+	# The tab's title: how a lift's numbers are read once a lift is logged;
+	# before one is, what the tab holds, since a method for numbers it cannot
+	# show yet says nothing.
+	title_text : Db.StrengthView -> Str
+	title_text = |sv| if (List.is_empty(sv.lifts)) empty_title else lifts_title
+
+	lifts_title : Str
+	lifts_title = "lifts - one at a time; e1RM by Epley (~ from 11 or 12 reps), its trend over 12 weeks"
+
+	empty_title : Str
+	empty_title = "lifts - your strength sessions and the sets you log in them"
 
 	hint_text : Str
-	hint_text = "click or up/down a lift   / find   TAB career   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "click or up/down a lift   / find   TAB ${Chrome.tab_word(9)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# the hint while the open lift's movement shows, its keys first
 	demo_hint_text : Str
@@ -257,10 +282,10 @@ Strength :: [].{
 
 	WeeksHead : { key : List({ name : Str, role : Chart.Role, swatch : Labels.Rect, text_x : F32 }), bars_top : F32 }
 
-	weeks_head : Scene.Measure, Labels.Rect -> WeeksHead
-	weeks_head = |measure, room| {
-		beside = weeks_key_at(measure, room.x + measure(weeks_heading, 12.0, Data) + 12.0, room.y)
-		under = weeks_key_at(measure, room.x, room.y + 16.0)
+	weeks_head : Scene.Measure, List(Db.StrengthWeek), Labels.Rect -> WeeksHead
+	weeks_head = |measure, weeks, room| {
+		beside = weeks_key_at(measure, weeks, room.x + measure(weeks_heading, 12.0, Data) + 12.0, room.y)
+		under = weeks_key_at(measure, weeks, room.x, room.y + 16.0)
 		fits = List.all(beside, |k| k.text_x + measure(k.name, 12.0, Data) <= room.x + room.w)
 		if (fits) { key: beside, bars_top: room.y + 22.0 } else { key: under, bars_top: room.y + 38.0 }
 	}
@@ -273,7 +298,7 @@ Strength :: [].{
 		scale = { lo: 0.0, hi: sc.hi }
 		probe = Chart.ticks(scale, { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, sc.step, Points)
 		x = room.x + List.fold(probe, 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data))) + Theme.tick_gap
-		top = (weeks_head(measure, room)).bars_top
+		top = (weeks_head(measure, model.lifts.strength.weeks, room)).bars_top
 		box = { x, y: top, w: room.x + room.w - x, h: F32.max(1.0, room.y + room.h - weeks_foot - top) }
 		{ box, ticks: Chart.ticks(scale, box, sc.step, Points), hi: sc.hi }
 	}
@@ -292,9 +317,9 @@ Strength :: [].{
 
 	# the rows the key takes in a width: one, or two when its items do not
 	# fit side by side
-	key_rows_in : Scene.Measure, F32 -> U64
-	key_rows_in = |measure, w| {
-		k = key_at(measure, 0.0, 0.0, w)
+	key_rows_in : Scene.Measure, List({ name : Str, whole : Bool }), F32 -> U64
+	key_rows_in = |measure, names, w| {
+		k = key_at(measure, names, 0.0, 0.0, w)
 		if (List.any(k, |x| x.y > 0.5)) 2 else 1
 	}
 
@@ -305,15 +330,16 @@ Strength :: [].{
 	# telling its coverage, and the key on the heading's line where it fits
 	# beside the heading, or left out.
 	ton_geom = |measure, model, room| {
-		full_below = Theme.tick_gap + 2.0 * ton_row + 6.0 + U64.to_f32(key_rows_in(measure, room.w)) * (key_size + 4.0)
+		slots = ton_months(measure, model.lifts.strength.mass, model.lifts.strength.tonnage, room.w, ton_most)
+		names = ton_key_for(slots)
+		full_below = Theme.tick_gap + 2.0 * ton_row + 6.0 + (if (List.is_empty(names)) 0.0 else U64.to_f32(key_rows_in(measure, names, room.w)) * (key_size + 4.0))
 		short = room.h - 22.0 - full_below < ton_least
 		below = if (short) Theme.tick_gap + ton_row else full_below
 		box = { x: room.x, y: room.y + 22.0, w: room.w, h: room.h - 22.0 - below }
-		slots = ton_months(measure, model.lifts.strength.mass, model.lifts.strength.tonnage, room.w, ton_most)
-		beside = key_at(measure, room.x + measure(ton_heading, 12.0, Data) + 14.0, room.y + 1.0, room.x + room.w)
+		beside = key_at(measure, names, room.x + measure(ton_heading, 12.0, Data) + 14.0, room.y + 1.0, room.x + room.w)
 		key =
 			if !short {
-				key_at(measure, box.x, box.y + box.h + Theme.tick_gap + 2.0 * ton_row + 6.0, box.x + box.w)
+				key_at(measure, names, box.x, box.y + box.h + Theme.tick_gap + 2.0 * ton_row + 6.0, box.x + box.w)
 			} else if List.all(beside, |k| k.y == room.y + 1.0) {
 				beside
 			} else {
@@ -369,12 +395,12 @@ Strength :: [].{
 
 	TonKey : { name : Str, whole : Bool, at : Labels.Pt, text_x : F32, y : F32 }
 
-	key_at : Scene.Measure, F32, F32, F32 -> List(TonKey)
-	key_at = |measure, left, top, right| {
+	key_at : Scene.Measure, List({ name : Str, whole : Bool }), F32, F32, F32 -> List(TonKey)
+	key_at = |measure, names, left, top, right| {
 		r = Theme.dot_r
 		(
 			List.fold(
-				ton_key_names,
+				names,
 				{ x: left, y: top, row: [] },
 				|acc, k| {
 					tw = measure(k.name, key_size, Data)
@@ -495,9 +521,9 @@ Strength :: [].{
 		lines_in = |region, room| |str, sz, x, y, c| List.map_with_index(if (narrow) LiftPage.wrap(measure, str, sz, Data, room) else [str], |l, i| at_in(region)(l, sz, x, y + U64.to_f32(i) * (sz + 3.0), c))
 		title =
 			if narrow and LiftPage.shows_body(model) {
-				[at_in(panel)(LiftPage.cut(measure, title_text, 15.0, Data, panel.x + panel.w - 72.0), 15.0, 36.0, 60.0, Theme.ink_muted)]
+				[at_in(panel)(LiftPage.cut(measure, title_text(model.lifts.strength), 15.0, Data, panel.x + panel.w - 72.0), 15.0, 36.0, 60.0, Theme.ink_muted)]
 			} else {
-				lines_in(panel, panel.x + panel.w - 36.0)(title_text, 15.0, 36.0, (if (narrow) 60.0 else 70.0), Theme.ink_muted)
+				lines_in(panel, panel.x + panel.w - 36.0)(title_text(model.lifts.strength), 15.0, 36.0, (if (narrow) 60.0 else 70.0), Theme.ink_muted)
 			}
 		hint = if (model.lifts.find.on) find_hint_text else if (f.card.on) demo_hint_text else hint_text
 		foot = Scene.fixed(measure, Chrome.hint(model, measure, Scene.data(hint, 13.0, Theme.ink_faint), 36.0), { x: 36.0, y: win_h - 30.0, align: Left }, panel)
@@ -520,7 +546,7 @@ Strength :: [].{
 			room = Marks.room(page.weeks)
 			card = page.weeks
 			at = |s, sz, x, y, c| Scene.fixed(measure, Scene.data(s, sz, c), { x, y, align: Left }, card)
-			head = weeks_head(measure, room)
+			head = weeks_head(measure, model.lifts.strength.weeks, room)
 			heading = [at(LiftPage.cut(measure, weeks_heading, 12.0, Data, room.w), 12.0, room.x, room.y, Theme.ink_muted)]
 			key = List.map(head.key, |k| at(k.name, 12.0, k.text_x, k.swatch.y - 1.0, Theme.ink_muted))
 			chart =
@@ -602,7 +628,7 @@ Strength :: [].{
 				LiftStage.marks(f.stage),
 				LiftDemoCard.marks(f.card),
 				if (List.is_empty(model.lifts.strength.weeks) or !(p.charts)) [] else [{ key: "the weeks chart", box: { ..(weeks_axis(measure, model, weeks_room)).box, h: (weeks_axis(measure, model, weeks_room)).box.h + 1.0 } }],
-				if (p.charts) List.map((weeks_head(measure, weeks_room)).key, |k| { key: "the ${k.name} swatch", box: k.swatch }) else [],
+				if (p.charts) List.map((weeks_head(measure, model.lifts.strength.weeks, weeks_room)).key, |k| { key: "the ${k.name} swatch", box: k.swatch }) else [],
 				if (ton_drawn(measure, model, p)) ton_marks(ton_geom(measure, model, Marks.room(p.tons))) else [],
 			])
 		}
@@ -650,11 +676,11 @@ Strength :: [].{
 
 	# the weeks key's swatches, in the colours the stacks draw their parts
 	key_shapes : Ui.Model, Scene.Measure, LiftPage.Page -> List(Marks.Shape)
-	key_shapes = |_model, measure, page|
+	key_shapes = |model, measure, page|
 		if !(page.charts) {
 			[]
 		} else {
-			List.join(List.map((weeks_head(measure, Marks.room(page.weeks))).key, |k| Marks.swatch_bar(k.swatch, Chart.stressed(Chart.color(k.role), Plain))))
+			List.join(List.map((weeks_head(measure, model.lifts.strength.weeks, Marks.room(page.weeks))).key, |k| Marks.swatch_bar(k.swatch, Chart.stressed(Chart.color(k.role), Plain))))
 		}
 
 	# The charts of all lifting as the chart module draws them: the weeks as
@@ -836,8 +862,8 @@ expect {
 expect {
 	w = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
 	top = 50.0
-	wide = Strength.key_at(w, 100.0, top, 500.0)
-	narrow = Strength.key_at(w, 100.0, top, 300.0)
+	wide = Strength.key_at(w, Strength.ton_key_names, 100.0, top, 500.0)
+	narrow = Strength.key_at(w, Strength.ton_key_names, 100.0, top, 300.0)
 	List.map(wide, |k| (k.name, k.whole)) == [("half or more logged", Bool.True), ("under half, or so far", Bool.False)]
 		and List.map(wide, |k| k.y) == [top, top]
 		and List.map(narrow, |k| k.text_x) == List.repeat(Marks.key_after(100.0 + Theme.dot_r * 2.0), 2)
@@ -852,4 +878,30 @@ expect {
 		and Strength.count_scale([wk(4)]) == { hi: 4.0, step: 1.0 }
 		and Strength.count_scale([wk(5)]) == { hi: 6.0, step: 2.0 }
 		and Strength.count_scale([wk(8)]) == { hi: 8.0, step: 2.0 }
+}
+
+# The keys name only what their charts draw: the weeks' key a part some
+# week holds, so lifting always logged names no "without" and lifting
+# never logged no "with sets"; the tonnage key a mark some plotted month
+# wears, and nothing over months with no sets logged, which plot no point.
+expect {
+	wk = |total, logged| { mon: "2026-11-02", total, with_sets: logged }
+	names = |ps| List.map(ps, |p| p.name)
+	mo = |cv, pt| { month: "2026-10", kg: 900.0, covered: cv, total: 9, partial: pt }
+	names(Strength.weeks_parts([wk(1, 1), wk(2, 2)])) == ["with sets"]
+		and names(Strength.weeks_parts([wk(2, 0), wk(0, 0)])) == ["without"]
+		and names(Strength.weeks_parts([wk(2, 1)])) == ["with sets", "without"]
+		and names(Strength.weeks_parts([])) == []
+		and Strength.ton_key_for([mo(0, Bool.False), mo(0, Bool.True)]) == []
+		and names(Strength.ton_key_for([mo(1, Bool.False), mo(1, Bool.True)])) == ["under half, or so far"]
+		and names(Strength.ton_key_for([mo(6, Bool.False), mo(1, Bool.True)])) == ["half or more logged", "under half, or so far"]
+}
+
+# a tab with no lift logged, or no strength session at all, is titled by
+# what it holds, never by the method of numbers it cannot show yet
+expect {
+	none = Db.empty_strength_view
+	some = { ..none, lifts: [{ exercise: "Squat", points: [], e1rm: HoldsOnly, trend: NoEstimate, days: 1, last_day: "", last_sets: [], body: NoBody }] }
+	!(Str.contains(Strength.title_text(none), "e1RM")) and Strength.title_text(none) == Strength.empty_title
+		and Strength.title_text(some) == Strength.lifts_title and Str.contains(Strength.lifts_title, "e1RM by Epley")
 }
