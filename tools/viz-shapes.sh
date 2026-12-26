@@ -15,9 +15,10 @@
 # on each family's newest session whose share of work is not told or that
 # was not read, so its reason shows, and on the newest open-water swim
 # with a told share. A directive that closes any other way, a capture with
-# no file, a page or session the focus never names, or a window that ends
-# fails the run, naming the shape and the view, and prints the window's
-# output.
+# no file, a page or session the focus never names, a window that ends, or
+# a beginner whose lifts capture did not open its goblet squat from the
+# library the launcher names (the window's "lift demo:" line) fails the
+# run, naming the shape and the view, and prints the window's output.
 #
 # The window is started by a launcher with HOME set to the shape's home: the
 # macOS bundle's Contents/MacOS/launcher, or the linux package's stride-app,
@@ -250,6 +251,14 @@ for shape in $shapes; do
       capture "view $v" "$v" ""
     fi
   done
+  # the beginner logs a goblet squat first, which the name table joins: its
+  # lifts capture draws that movement from the library the launcher names
+  # by its full path, not from a checkout's assets/demo/data
+  if [ "$shape" = beginner ] && [[ ",$views," == *",9,"* ]]; then
+    opened="$(grep '^lift demo: ' "$log" || true)"
+    grep -q '^lift demo: dumbbell-goblet-squat-[a-z]*\.bin opened from /.*/demo/data$' <<<"$opened" ||
+      fail "the beginner's lifts capture drew no movement from the launcher's library: ${opened:-the window logged no clip}"
+  fi
   stop_window
 done
 echo "viz-shapes: every view of every shape captured under $out"

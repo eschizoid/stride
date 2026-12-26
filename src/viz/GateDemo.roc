@@ -382,11 +382,11 @@ expect DemoPose.role_colour(0xd4dbde, Bool.True, shade_for_test) == shade_for_te
 expect DemoPose.visible(0) == 0 and GateDemo.near(DemoPose.visible(0.5), 0.8) and DemoPose.visible(3) == 1
 
 # --- which body is drawn ---------------------------------------------------------------------
-# frames at 60 a second never call for the lighter body; frames at 30 a
-# second do after two seconds; a long stall counts for nothing
+# frames at 60 or at 30 a second never call for the lighter body; frames
+# at 20 a second do after two seconds; a long stall counts for nothing
 expect {
-	run = |dt, n| List.fold(List.repeat(dt, n), { mean: 1.0 / 60.0, over: 0 }, |p, d| DemoDraw.paced_by(p, d))
-	!(DemoDraw.slow(run(1.0 / 60.0, 600))) and !(DemoDraw.slow(run(1.0 / 30.0, 30))) and DemoDraw.slow(run(1.0 / 30.0, 120)) and !(DemoDraw.slow(run(1.0, 10)))
+	run = |dt, n| List.fold(List.repeat(dt, n), { mean: 1.0 / 60.0, over: 0, prev: Bool.True }, |p, d| DemoDraw.paced_by(p, d))
+	!(DemoDraw.slow(run(1.0 / 60.0, 600))) and !(DemoDraw.slow(run(1.0 / 30.0, 600))) and !(DemoDraw.slow(run(1.0 / 20.0, 20))) and DemoDraw.slow(run(1.0 / 20.0, 200)) and !(DemoDraw.slow(run(1.0, 10)))
 }
 
 # --- the library written smaller ----------------------------------------------------------------
@@ -455,7 +455,7 @@ expect {
 # never call for the lighter body however long they run; the same frames
 # at the asked rate do
 expect {
-	run = |paced| List.fold(List.repeat(1.0 / 12.0, 120), { mean: 1.0 / 60.0, over: 0 }, |p, d| DemoDraw.pace_after(p, { dt: d, drag_x: 0, drag_y: 0, wheel: 0, paced }))
+	run = |paced| List.fold(List.repeat(1.0 / 12.0, 120), { mean: 1.0 / 60.0, over: 0, prev: Bool.False }, |p, d| DemoDraw.pace_after(p, { dt: d, drag_x: 0, drag_y: 0, wheel: 0, paced, split: Bool.True }))
 	!(DemoDraw.slow(run(Bool.False))) and DemoDraw.slow(run(Bool.True))
 }
 
@@ -471,4 +471,13 @@ expect {
 		Err(Corrupt(why)) => Str.contains(why, "far.bin would move a point")
 		_ => Bool.False
 	}
+}
+
+# the first frame back after a slowed one carries the slowed frame's
+# time and is not judged: a window waking from rest again and again, a
+# fifth of a second each time, never calls for the lighter body
+expect {
+	frame = |paced| { dt: 0.2, drag_x: 0, drag_y: 0, wheel: 0, paced, split: Bool.True }
+	waking = List.fold(List.repeat({}, 30), { mean: 1.0 / 60.0, over: 0, prev: Bool.False }, |p, _| DemoDraw.pace_after(DemoDraw.pace_after(p, frame(Bool.False)), frame(Bool.True)))
+	!(DemoDraw.slow(waking))
 }

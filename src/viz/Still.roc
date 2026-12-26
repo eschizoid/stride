@@ -1,4 +1,5 @@
 import Gate
+import LiftPage
 import Ui
 import UpdateDemo
 import UpdateMap
@@ -87,7 +88,7 @@ Still :: [].{
 			_ => Bool.False
 		}
 		coach = offer_known and !starting
-		!(m.still) or (doctor and coach and (m.view != 12 or UpdateMap.speed_ready(m.map.speed, m.tick)) and (m.view != 9 or UpdateDemo.settled(m.lifts.demo)))
+		!(m.still) or (doctor and coach and (m.view != 12 or UpdateMap.speed_ready(m.map.speed, m.tick)) and (m.view != 9 or UpdateDemo.settled(m.lifts.demo, (LiftPage.open_lift(m)).map_ok(|l| l.exercise) ?? "")))
 	}
 }
 
