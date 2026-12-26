@@ -166,26 +166,26 @@ Zones :: [].{
 	unjudged_why : Str
 	unjudged_why = "stride knows of no hard effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it."
 
-	# The headline, longest first, with, while heart rate classified the
+	# The headline, longest first, ending, while heart rate classified the
 	# split under zones built from one untested number (core
-	# ZoneSource.estimate, sport by sport), that the easy/moderate boundary
-	# its shares read is an estimate, for which sports when not all, and what
-	# their zones came from; then shorter forms of it the layout falls
-	# back to, in turn, while a longer one would leave the plot under
-	# plot_least: without the estimate, then with the hours not known in one
-	# clause, then its own sentences alone. The tiles still give the hours
+	# ZoneSource.estimate, sport by sport), with that the easy/moderate
+	# boundary its shares read is an estimate, for which sports when not all,
+	# and what their zones came from; then shorter forms of it the layout
+	# falls back to, in turn, while a longer one would leave the plot under
+	# plot_least: with the hours not known in one clause, then without them.
+	# The estimate stays in every form, and the tiles still give the hours
 	# not known.
 	headlines : Ui.Model -> List(Str)
 	headlines = |model| {
 		weeks = model.weeks.zones
 		base = base_headline(weeks)
+		est = estimate_text(shown_zones(model))
 		u = List.fold(weeks, 0, |a, w| a + w.unjudged_s)
 		short = if (u > 0) "${unknown_short(u)}." else ""
 		[
-			joined([base, unknown_text(weeks), estimate_text(shown_zones(model))]),
-			joined([base, unknown_text(weeks)]),
-			joined([base, short]),
-			base,
+			joined([base, unknown_text(weeks), est]),
+			joined([base, short, est]),
+			joined([base, est]),
 		]
 	}
 

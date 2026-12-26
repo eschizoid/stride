@@ -292,7 +292,7 @@ expect List.all(
 		running = List.keep_if(bs, |b| Weeks.partial(b.w.days))
 		every = Theme.narrow(e.model.win.w) or List.len(bs) == List.len(Zones.bars(e.model, GateKit.measure))
 		named
-			and List.all(bs, |b| one(lay.week_y, Weeks.week_label(b.w.wk), b.cx) and List.count_if(placed, |p| on(p, lay.hours_y) and centred(p, b.cx) and Str.starts_with(p.item.text, Weeks.tenths_of_hour(Zones.split_s(b.w)))) == 1 and one(lay.easy_y, Zones.easy_text(b.w), b.cx))
+			and List.all(bs, |b| one(lay.week_y, Weeks.week_label(b.w.wk), b.cx) and List.count_if(placed, |p| on(p, lay.hours_y) and centred(p, b.cx) and Str.starts_with(p.item.text, Weeks.tenths_of_hour(Weeks.week_secs(b.w)))) == 1 and one(lay.easy_y, Zones.easy_text(b.w), b.cx))
 			and every
 			and List.len(so_far) == List.len(running)
 			and List.all(so_far, |p| List.any(running, |b| centred(p, b.cx)))
