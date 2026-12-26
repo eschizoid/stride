@@ -128,7 +128,7 @@ DemoStage :: [].{
 		nums = DemoChips.flow(measure, room.x + label_w, room.w - label_w, nums_y, Left, numbered)
 		hovered = (List.find_first_index(nums, |c| Marks.inside(mx, my, c.control.box))) ?? List.len(nums)
 		one = List.join(List.map_with_index(mistakes, |m, i| if (i == hovered or (hovered == List.len(nums) and m.id == shown)) [LiftPage.cut(measure, "${U64.to_str(i + 1)} ${m.label}", text_size, Data, room.w)] else []))
-		one_lines = List.map(List.take_first(one, 1), |t| { text: t, x: room.x, y: nums_y + num_h - DemoChips.gap + 1, color: Theme.ink, region: room })
+		one_lines = if (one_h == 0) [] else List.map(List.take_first(one, 1), |t| { text: t, x: room.x, y: nums_y + num_h - DemoChips.gap + 1, color: Theme.ink, region: room })
 		label = if (List.is_empty(numbered)) [] else [{ text: watch_text, x: room.x, y: nums_y + 5, color: Theme.ink_faint, region: room }]
 		names = if (apart) each else []
 		top = nums_y - DemoChips.gap - U64.to_f32(List.len(names)) * name_pitch
@@ -260,7 +260,7 @@ DemoStage :: [].{
 # the whole width; every chip stands inside the room
 expect {
 	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.6
-	s = { lift: "Goblet Squat", name: "Dumbbell Goblet Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "heels", label: "Heels come off the floor", region: "feet" }], muscles: [{ name: "Glutes", share: 0.85 }, { name: "Quads", share: 1.0 }] }
+	s = { lift: "Goblet Squat", clip: "dumbbell-goblet-squat-female.bin", name: "Dumbbell Goblet Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "heels", label: "Heels come off the floor", region: "feet" }], muscles: [{ name: "Glutes", share: 0.85 }, { name: "Quads", share: 1.0 }] }
 	d = StateLifts.no_demo
 	inside = |l, r| List.all(l.chips, |c| c.control.box.x >= r.x and c.control.box.x + c.control.box.w <= r.x + r.w + 0.01 and c.control.box.y >= r.y and c.control.box.y + c.control.box.h <= r.y + r.h + 0.01)
 	wr = { x: 0, y: 0, w: 400, h: 400 }
