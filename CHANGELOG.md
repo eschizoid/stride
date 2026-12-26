@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.36.0](https://github.com/eschizoid/stride/compare/v0.35.0...v0.36.0) (2026-12-26)
+
+
+### Features
+
+* a 15-minute power best on the power curve ([#1194](https://github.com/eschizoid/stride/issues/1194)) ([5c01a24](https://github.com/eschizoid/stride/commit/5c01a24291478966c47d267090afda55698d8ec6)), refs [#1121](https://github.com/eschizoid/stride/issues/1121)
+* a run's fastest time at each race distance with a predicted range, and walks graded on the walking curve ([#1196](https://github.com/eschizoid/stride/issues/1196)) ([5866207](https://github.com/eschizoid/stride/commit/5866207265bb727b33b42b975a46e91c638ca958)), refs [#1122](https://github.com/eschizoid/stride/issues/1122)
+* cadence, stroke rate and steps on stride activity and the session trace, for the session and each work block ([#1195](https://github.com/eschizoid/stride/issues/1195)) ([fa658a3](https://github.com/eschizoid/stride/commit/fa658a356243534baf101a2ef0cb91b77045c00e)), refs [#1121](https://github.com/eschizoid/stride/issues/1121) [#1123](https://github.com/eschizoid/stride/issues/1123)
+* strength progress is the slope of the estimated one-rep max over twelve weeks, with tonnage per logged session ([#1197](https://github.com/eschizoid/stride/issues/1197)) ([e7ab2b4](https://github.com/eschizoid/stride/commit/e7ab2b4d04db5710596f69166ee63fcceb452101)), refs [#1124](https://github.com/eschizoid/stride/issues/1124)
+* the coach shows a lift's mistake on the 3D body, and reads what the stage shows ([#1213](https://github.com/eschizoid/stride/issues/1213)) ([8423229](https://github.com/eschizoid/stride/commit/8423229a1d5d7823016cda00ffcfc94ba76aaf6e)), refs [#1204](https://github.com/eschizoid/stride/issues/1204)
+* **viz:** a lift shows its movement on a 3D body, with its muscles and its usual mistakes ([#1210](https://github.com/eschizoid/stride/issues/1210)) ([cb80631](https://github.com/eschizoid/stride/commit/cb80631508ad4353fb85caefbb953f4acfa3c92d)), refs [#1204](https://github.com/eschizoid/stride/issues/1204)
+* **viz:** the lifts tab is a page about one lift at a time, and the coach opens a lift by name ([#1208](https://github.com/eschizoid/stride/issues/1208)) ([59b50b8](https://github.com/eschizoid/stride/commit/59b50b8fe03bb9f2e49260d3f0dd640e9714ffd3)), refs [#1204](https://github.com/eschizoid/stride/issues/1204)
+
+
+### Bug Fixes
+
+* **viz:** a barbell lift's body is as large as any other's ([#1215](https://github.com/eschizoid/stride/issues/1215)) ([40b46d8](https://github.com/eschizoid/stride/commit/40b46d8c6e02c0037b370926a5cbda55c549db7e)), refs [#1214](https://github.com/eschizoid/stride/issues/1214)
+* **viz:** Control chords in the coach panel follow the athlete's keyboard layout ([#1211](https://github.com/eschizoid/stride/issues/1211)) ([89c8727](https://github.com/eschizoid/stride/commit/89c87276fd2721f6a39e975e2770b7a53b5db8a5)), refs [#919](https://github.com/eschizoid/stride/issues/919)
+* **viz:** the lifts page's movement has its own space, with no word over it ([#1217](https://github.com/eschizoid/stride/issues/1217)) ([94612cc](https://github.com/eschizoid/stride/commit/94612ccfebee196f4d86a565db17b2ae19519886)), refs [#1214](https://github.com/eschizoid/stride/issues/1214)
+* **viz:** the world map is dragged, and an empty click leaves it open ([#1205](https://github.com/eschizoid/stride/issues/1205)) ([fc65456](https://github.com/eschizoid/stride/commit/fc65456fbaca8a9cdf75976ef11d7714deba3728))
+
 ## [0.35.0](https://github.com/eschizoid/stride/compare/v0.34.0...v0.35.0) (2026-12-25)
 
 

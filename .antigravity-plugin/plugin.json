@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "stride",
   "displayName": "Stride",
-  "version": "0.35.0",
+  "version": "0.36.0",
   "description": "Local-first, deterministic multi-sport training analytics. The engine computes the numbers; the agent adds judgment.",
   "suggestedPrompts": [
     "How is my training load trending?",
