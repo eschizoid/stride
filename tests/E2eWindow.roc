@@ -299,7 +299,7 @@ E2eWindow :: [].{
 		split_sums! = || Str.trim(sql!(ctx.db, "SELECT COALESCE(SUM(hard), 0) || '|' || COALESCE(SUM(unj), 0) FROM (${zw_q});"))
 		split0 = split_sums!()
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,trainer) SELECT 96421,'Strapless Spin','VirtualRide',(SELECT mon FROM week_bounds) || 'T08:00:00',1800,15000,0,1;")
-		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,metrics_rev,ftp_used,ftp_source_used,pi_easy_s,pi_moderate_s,pi_hard_s,watts_samples_total,watts_samples_dropped,load_model,tss) VALUES (96421,1,114.0,'unjudged',0,0,1800,1800,0,'power_stream',52.0);")
+		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,metrics_rev,ftp_used,ftp_source_used,split_source_used,pi_easy_s,pi_moderate_s,pi_hard_s,watts_samples_total,watts_samples_dropped,load_model,tss) VALUES (96421,1,114.0,'unjudged','unjudged',0,0,1800,1800,0,'power_stream',52.0);")
 		split1 = split_sums!()
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 96421; DELETE FROM activities WHERE id = 96421;")
 		check!("the window's zone-weeks query, read from its source, counts a ride split against an unjudged FTP as time not known and not as hard (${split0} then ${split1})", sums(split1).secs - sums(split0).secs == 0 and sums(split1).nohr - sums(split0).nohr == 1800)?
