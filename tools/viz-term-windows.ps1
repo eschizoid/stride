@@ -131,8 +131,12 @@ function Invoke-Run([string]$Name, [string[]]$PathDirs, [bool]$DevBuild) {
   if (-not $proc) { Fail "${Name}: the session file names pid $helperPid, which does not run" }
   $want = if ($DevBuild) { (Join-Path $launch 'term\zig-out\bin\stride-term.exe') } else { (Join-Path $bin 'stride-term.exe') }
   if ($proc.Path -ne $want) { Fail "${Name}: the helper runs from $($proc.Path), not $want" }
-  $kids = @(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $helperPid })
-  $tree = $kids + @($kids | ForEach-Object { $p = $_.ProcessId; Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $p } })
+  # a parent's id outlives it, and Windows gives the id to a later process,
+  # so a process is the helper's only when it started after the helper did
+  $all = @(Get-CimInstance Win32_Process)
+  $born = ($all | Where-Object { $_.ProcessId -eq $helperPid }).CreationDate
+  $kids = @($all | Where-Object { $_.ParentProcessId -eq $helperPid -and $_.CreationDate -ge $born })
+  $tree = $kids + @($kids | ForEach-Object { $k = $_; $all | Where-Object { $_.ParentProcessId -eq $k.ProcessId -and $_.CreationDate -ge $k.CreationDate } })
   if (-not ($tree | Where-Object { $_.Name -eq 'node.exe' })) { Fail "${Name}: no node.exe runs under the helper: $(($tree | ForEach-Object Name) -join ', ')" }
   if ($tree | Where-Object { $_.Name -eq 'cmd.exe' }) { Fail "${Name}: cmd.exe runs under the helper, so it read the agent's arguments" }
 
@@ -154,7 +158,8 @@ function Invoke-Run([string]$Name, [string[]]$PathDirs, [bool]$DevBuild) {
   if (Get-Process -Id $helperPid -ErrorAction SilentlyContinue) { Fail "${Name}: the helper still runs 30 s after the window ended" }
   if (Test-Path -LiteralPath $session) { Fail "${Name}: the helper left its session file" }
   Start-Sleep -Seconds 3
-  $left = @($tree | Where-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
+  $now = @(Get-CimInstance Win32_Process)
+  $left = @($tree | Where-Object { $t = $_; $now | Where-Object { $_.ProcessId -eq $t.ProcessId -and $_.CreationDate -eq $t.CreationDate } })
   if ($left.Count -gt 0) { Fail "${Name}: processes the helper started outlived it: $(($left | ForEach-Object Name) -join ', ')" }
   Write-Output "viz-term-windows: ok - $Name"
 }
