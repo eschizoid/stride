@@ -55,6 +55,7 @@ DemoNames :: [].{
 		{ lift: "Barbell Romanian Deadlift", exercise: "barbell-romanian-deadlift" },
 		{ lift: "Glute Bridge", exercise: "glute-bridge" },
 		{ lift: "Kettlebell Swing", exercise: "kettlebell-swing" },
+		{ lift: "Barbell Overhead Press", exercise: "barbell-overhead-press" },
 		{ lift: "Shoulder Press", exercise: "standing-dumbbell-overhead-press" },
 		{ lift: "Dumbbell Shoulder Press", exercise: "standing-dumbbell-overhead-press" },
 		{ lift: "Dumbbell Overhead Press", exercise: "standing-dumbbell-overhead-press" },
@@ -192,4 +193,4 @@ expect DemoNames.exercise_for("Dumbbell Romanian Deadlift") == Err(NoSureMatch)
 expect DemoNames.exercise_for("Lawn Mower Row") == Err(NoSureMatch)
 expect DemoNames.exercise_for("Squat") == Err(NoSureMatch)
 
-expect List.len(DemoNames.exercises) == 52
+expect List.len(DemoNames.exercises) == 53

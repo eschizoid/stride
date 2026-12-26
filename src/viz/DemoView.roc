@@ -104,16 +104,23 @@ DemoView :: [].{
 				}
 				NoBounds => seen
 			}
-		# metres a window point covers at the view's centre
-		fit_h = if (box.h > 0) framed.height / box.h else 1
-		fit_w = if (box.w > 0) framed.width / box.w else 1
-		per_point = 1.08 * F32.max(fit_h, fit_w) / (if (t.zoom > 0) t.zoom else 1)
+		per_point = metres_per_point({ width: framed.width, height: framed.height }, box, t.zoom)
 		half = fovy * 3.14159265 / 360
 		dist = per_point * win.h / (2 * F32.tan(half))
 		off_x = box.x + box.w / 2 - win.w / 2
 		off_y = box.y + box.h / 2 - win.h / 2
 		target = DemoPose.add(DemoPose.sub(framed.center, DemoPose.scale(right, off_x * per_point)), DemoPose.scale(up, off_y * per_point))
 		{ position: DemoPose.add(target, DemoPose.scale(dir, dist)), target, up, fovy }
+	}
+
+	# Metres a window point covers at the view's centre: the view fitted
+	# into the box with a twelfth to spare, by its height or its width,
+	# whichever is the tighter, then zoomed.
+	metres_per_point : { width : F32, height : F32 }, Rect, F32 -> F32
+	metres_per_point = |framed, box, zoom| {
+		fit_h = if (box.h > 0) framed.height / box.h else 1
+		fit_w = if (box.w > 0) framed.width / box.w else 1
+		1.08 * F32.max(fit_h, fit_w) / (if (zoom > 0) zoom else 1)
 	}
 
 	# how much wider and taller than the view a machine may make it
