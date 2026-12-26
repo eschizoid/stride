@@ -119,13 +119,6 @@ DemoStage :: [].{
 		}
 	}
 
-	# On a narrow stage the mistakes' numbered chips stand in a row over the
-	# clock's, after the words "watch for". Over that row each mistake's
-	# number and name stand whole, wrapped to the width, while the body
-	# keeps body_least of the room; where it would not, a line under the
-	# numbers names the mistake under the pointer, or else the one shown,
-	# and that line keeps its room while it is empty, so a hover moves
-	# nothing.
 	# The box a wide stage fits the body into: centred between the columns,
 	# as tall as the room over the chips, and as wide as reaches the nearer
 	# edge of the room, so the body is fitted by its height and a bar's ends
@@ -138,6 +131,13 @@ DemoStage :: [].{
 		{ x: centre - half, y: room.y, w: 2 * half, h: above }
 	}
 
+	# On a narrow stage the mistakes' numbered chips stand in a row over the
+	# clock's, after the words "watch for". Over that row each mistake's
+	# number and name stand whole, wrapped to the width, while the body
+	# keeps body_least of the room; where it would not, a line under the
+	# numbers names the mistake under the pointer, or else the one shown,
+	# and that line keeps its room while it is empty, so a hover moves
+	# nothing.
 	narrow : Scene.Measure, Labels.Rect, StateLifts.Demo, StateLifts.Shown, F32, F32 -> Lay
 	narrow = |measure, room, d, s, mx, my| {
 		numbered = List.map_with_index(DemoChips.mistakes(s, d.ask), |w, i| { ..w, labels: [U64.to_str(i + 1)] })
