@@ -3,8 +3,9 @@
 ## reads `pack-list.txt`, one path under `source/` a line, and writes each
 ## file under `packed/`: a clip with its poses packed, a piece of equipment
 ## with its points packed, every other file as it is. It prints one line a
-## clip with the worst error a skin point sees, refuses any clip over the
-## limit, and exits 0 only when every file was written.
+## clip with the worst error a skin point sees and one a piece of equipment
+## with the worst error a point sees, refuses any over the limit
+## (DemoPack.limit), and exits 0 only when every file was written.
 app [Model, program] { rr: platform "https://github.com/lukewilliamboswell/roc-ray/releases/download/0.15.0-rc.1/default-57XMBNWkMbrJugagk7AmwncFSxomvjf2SpJX8uhtQkym.tar.zst" }
 
 import rr.App

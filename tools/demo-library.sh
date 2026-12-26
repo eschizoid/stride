@@ -25,8 +25,10 @@
 # the commit holds under data/, checked before anything is written (a
 # generated archive is not promised to keep its own bytes, so its files are
 # what is pinned), and tools/demo-library.sha256 each file the library
-# holds, the PNGs aside, which the check holds to the JPEGs' size and, where
-# ffmpeg is present, to their pixels.
+# holds, the PNGs included; the check also holds each PNG to its JPEG's
+# size and, where ffmpeg is present, to its pixels. A PNG fetch writes with
+# another ffmpeg may hold the same pixels in other bytes, so fetch keeps the
+# repository's PNG wherever its pixels are the new one's.
 #
 #   sh tools/demo-library.sh fetch <dir>             write the library into <dir>/data, then check it
 #   sh tools/demo-library.sh check <dir>             fail unless <dir>/data is the library
@@ -35,8 +37,7 @@
 #
 # fetch needs curl, tar, ffmpeg, a sha256 tool, the network, and the pinned
 # Roc (ROC, or roc on the PATH) to build the writer; check needs a sha256
-# tool and od. What the check cannot see: a PNG whose pixels differ from the
-# JPEG's when ffmpeg is absent.
+# tool and od.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -67,7 +68,7 @@ check() {
   [ -s "$manifest" ] || { echo "demo-library: $manifest is missing" >&2; exit 1; }
   [ -d "$dir/data" ] || { echo "demo-library: $dir/data is not a folder" >&2; exit 1; }
   ( cd "$dir" && sha -c --quiet "$OLDPWD/$manifest" ) || { echo "demo-library: $dir/data is not the library (lines above)" >&2; exit 1; }
-  only_listed "$dir" "$manifest" "$(for s in $skins; do printf 'data/skins/%s.png\n' "$s"; done)"
+  only_listed "$dir" "$manifest" ""
   for s in $skins; do
     png="$dir/data/skins/$s.png"; jpg="$dir/data/skins/$s.jpg"
     [ -s "$png" ] || { echo "demo-library: $png is missing; fetch writes it" >&2; exit 1; }
@@ -79,11 +80,11 @@ check() {
       [ "$a" = "$b" ] || { echo "demo-library: $png does not hold $jpg's pixels" >&2; exit 1; }
     fi
   done
-  echo "demo-library: $dir/data is the library written from commit $commit, $(wc -l < "$manifest" | tr -d ' ') files and the skins' PNGs"
+  echo "demo-library: $dir/data is the library written from commit $commit, $(wc -l < "$manifest" | tr -d ' ') files, the skins' PNGs among them"
 }
 
 write_manifest() {
-  ( cd "$1" && find data -type f ! -name '*.png' | LC_ALL=C sort | while read -r f; do sha "$f"; done ) > "$2"
+  ( cd "$1" && find data -type f | LC_ALL=C sort | while read -r f; do sha "$f"; done ) > "$2"
   echo "demo-library: wrote $2, $(wc -l < "$2" | tr -d ' ') files"
 }
 
@@ -107,6 +108,10 @@ case "${1:-}" in
     tail -1 "$work/pack.log"
     for s in $skins; do
       ffmpeg -loglevel error -y -i "$work/packed/skins/$s.jpg" -pix_fmt gray -compression_level 9 -pred mixed "$work/packed/skins/$s.png"
+      kept="assets/demo/data/skins/$s.png"
+      if [ -s "$kept" ] && [ "$(ffmpeg -loglevel error -i "$kept" -pix_fmt gray -f md5 -)" = "$(ffmpeg -loglevel error -i "$work/packed/skins/$s.png" -pix_fmt gray -f md5 -)" ]; then
+        cp "$kept" "$work/packed/skins/$s.png"
+      fi
     done
     mkdir -p "$dir"
     rm -rf "$dir/data"
