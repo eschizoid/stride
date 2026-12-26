@@ -1659,7 +1659,7 @@ Health :: [].{
 						absent = List.len(List.keep_if(a.items, |i| !Str.is_empty(i.reason_code) and i.reason_code != Scoring.unjudged_source)).to_i64_wrap()
 						total = List.len(List.keep_if(a.items, |i| i.value != no_threshold_value)).to_i64_wrap()
 						easy = if (unjudged == 0) "" else ", ${unjudged.to_str()} of them may stand on easy sessions"
-						if (absent == 0) "every threshold is set${easy}" else if (absent == total) "no threshold is set yet" else "${absent.to_str()} of ${total.to_str()} thresholds ${if (absent == 1) "is" else "are"} not set yet${if (unjudged == 0) "" else "; of the ${(total - absent).to_str()} set, ${unjudged.to_str()} may stand on easy sessions"}"
+						if (absent == 0) "every threshold is set${easy}" else if (absent == total) "no threshold is set yet" else "${absent.to_str()} of ${total.to_str()} thresholds ${if (absent == 1) "is" else "are"} not set yet${if (unjudged == 0) "" else if (total - absent == 1) "; the one set may stand on easy sessions" else "; of the ${(total - absent).to_str()} set, ${unjudged.to_str()} may stand on easy sessions"}"
 					}
 
 				Err(_) => ""
@@ -2414,7 +2414,9 @@ expect {
 	absent = Health.row(Metric, { sport: "Run", setting: "", signal: "pace", value: 0.0, test: t0, expired: no }, { ..w0, bests: 0, judged: 0 })
 	a = Health.thresholds_area(Metric, [set, judged, absent], [], [])
 	areas = [Health.data_area(counts0), Health.scoring_area(counts0), Health.sync_area(counts0), a]
+	one = Health.thresholds_area(Metric, [set, absent], [], [])
 	Health.verdict_sentence(areas, Health.efficiency([], 0)) == "your data is sound; 1 of 3 thresholds is not set yet; of the 2 set, 1 may stand on easy sessions."
+		and Health.verdict_sentence([Health.data_area(counts0), Health.scoring_area(counts0), Health.sync_area(counts0), one], Health.efficiency([], 0)) == "your data is sound; 1 of 2 thresholds is not set yet; the one set may stand on easy sessions."
 }
 
 # summary's lead, pinned whole
