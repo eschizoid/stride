@@ -18,9 +18,7 @@ for lift in "Goblet Squat" "Dumbbell Row"; do
   until_ok "$lift is on the body" demo '.data.focus.lift == "'"$lift"'" and (.data.focus.demo.exercise // "") != ""' true
   "$stride" viz --json | jq -c .data.focus.demo
   sleep 3
-  keep 
-| jq -c '{status: .data.status, error: .data.error, result: .data.result}'
-  mkdir -p kept; command cp -f "$HOME/.stride/captures/lifts.png" "kept/${lift// /-}.png"
+  keep "kept/${lift// /-}.png"
 done
 for form in wrong right; do
   "$stride" viz show lift="Goblet Squat" mistake=knees form=$form --wait --json | jq -c '{status: .data.status, error: .data.error}'
