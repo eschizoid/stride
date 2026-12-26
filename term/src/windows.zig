@@ -19,6 +19,8 @@ const w = @import("win32.zig");
 const grid = @import("grid.zig");
 const cmdline = @import("cmdline.zig");
 const protocol = @import("protocol.zig");
+const layout = @import("layout.zig");
+const layout_windows = @import("layout_windows.zig");
 
 pub const Socket = w.SOCKET;
 pub const Ready = w.HANDLE;
@@ -570,4 +572,15 @@ pub fn hangUp() void {
     closeConsole();
     _ = w.WaitForSingleObject(process, 2000);
     _ = w.TerminateJobObject(job, 1);
+}
+
+/// What the athlete's active keyboard layout types on each of
+/// `protocol.layout_keys` (layout_windows.zig); false where the system
+/// gives no answer.
+pub fn keyboardLayout(out: *layout.Chars) bool {
+    return layout_windows.current(out);
+}
+
+test {
+    _ = layout_windows;
 }

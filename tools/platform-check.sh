@@ -5,12 +5,14 @@
 # The engine's differences are in src/cli/Platform.roc, the window's in
 # src/viz/Platform.roc, and what both apps share in src/core/Platform.roc;
 # stride-term's are in term/src/plat.zig, which picks term/src/posix.zig or
-# term/src/windows.zig, and in the C library declarations those two read
-# (term/src/sys.zig, term/src/win32.zig). src/core/WindowsZones.roc is data,
-# CLDR's mapping of Windows zone names, which core's Platform reads. Every
-# other .roc file under src/ and every other .zig file under term/src/ must
-# not name a system, detect one, or run a program only one system has; a
-# match is printed with its file and line and the run fails.
+# term/src/windows.zig, in the C library declarations those two read
+# (term/src/sys.zig, term/src/win32.zig), and in the keyboard layout readers
+# each of them calls (term/src/layout_macos.zig, term/src/layout_windows.zig).
+# src/core/WindowsZones.roc is data, CLDR's mapping of Windows zone names,
+# which core's Platform reads. Every other .roc file under src/ and every
+# other .zig file under term/src/ must not name a system, detect one, or run
+# a program only one system has; a match is printed with its file and line
+# and the run fails.
 #
 # What it reads: code lines. A line whose first non-blank characters start a
 # comment (`#` in Roc, `//` in Zig) is skipped, so prose may name a system.
@@ -34,7 +36,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-allowed="src/core/Platform.roc src/cli/Platform.roc src/viz/Platform.roc src/core/WindowsZones.roc term/src/plat.zig term/src/sys.zig term/src/posix.zig term/src/windows.zig term/src/win32.zig"
+allowed="src/core/Platform.roc src/cli/Platform.roc src/viz/Platform.roc src/core/WindowsZones.roc term/src/plat.zig term/src/sys.zig term/src/posix.zig term/src/windows.zig term/src/win32.zig term/src/layout_macos.zig term/src/layout_windows.zig"
 
 # what names, detects or runs one system in Roc: the systems' names and the
 # tags Platform gives them, the detection calls, and the programs, paths

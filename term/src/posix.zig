@@ -6,6 +6,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const sys = @import("sys.zig");
 const grid = @import("grid.zig");
+const layout = @import("layout.zig");
+const layout_macos = @import("layout_macos.zig");
 
 pub const Socket = sys.fd_t;
 /// The write end of the pipe the helper reports through; the launching
@@ -311,6 +313,23 @@ pub fn readFile(path: [:0]const u8, buf: []u8) ?[]u8 {
 
 pub fn deleteFile(path: [:0]const u8) void {
     _ = sys.unlink(path);
+}
+
+/// What the athlete's active keyboard layout types on each of
+/// `protocol.layout_keys`; false where the system gives no answer. macOS
+/// reads its input sources (layout_macos.zig). Linux answers nothing: the
+/// layout lives in the display server (X11, or a Wayland compositor that
+/// tells only the focused window), and the window learns it from the
+/// letters the athlete types.
+pub fn keyboardLayout(out: *layout.Chars) bool {
+    return switch (builtin.os.tag) {
+        .macos => layout_macos.current(out),
+        else => false,
+    };
+}
+
+test {
+    if (builtin.os.tag == .macos) _ = layout_macos;
 }
 
 var master: sys.fd_t = -1;

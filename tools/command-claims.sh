@@ -464,7 +464,7 @@ tte pace=1,2
 tte=1,2
 unmark=1
 untell=1
-viz show=1,2,3,4,5,6,7,8,9,10,11,12,13,14
+viz show=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
 weather place=1,3'
 phsig=$(awk -F'\t' '{ n = split($2, a, " "); s = ""; for (i = 1; i <= n; i++) { t = a[i]; sub(/^!/, "", t); if (t ~ /</) s = (s == "" ? i : s "," i) } if (s != "") printf "%s=%s\n", $1, s }' "$ARGS" | LC_ALL=C sort)
 if [ "$phsig" != "$EXPECTED_PLACEHOLDER_SIG" ]; then
