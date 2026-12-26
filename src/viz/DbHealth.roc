@@ -10,7 +10,8 @@ DbHealth :: [].{
 	# THRESHOLDS, ZONES and EASY WORK: its state (sound, check or
 	# problem), a one-line summary, and the items it names, each a label, a
 	# value, the evidence and what sets or fixes it. THRESHOLDS carries one
-	# item per threshold, its reason_code empty when the threshold is set.
+	# item per threshold, its reason_code empty when the threshold is set and
+	# judged (`unjudged` for one heart rate judged none of the bests behind).
 	HealthItem : { label : Str, value : Str, evidence : Str, next : Str, reason_code : Str }
 
 	HealthArea : { area : Str, state : Str, summary : Str, items : List(HealthItem) }

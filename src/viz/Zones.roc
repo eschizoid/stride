@@ -21,11 +21,17 @@ Zones :: [].{
 	# sessions the activity_intensity view marks `polarized`, classified by
 	# heart-rate zones for every sport (easy Z1-Z2, moderate Z3, hard Z4-Z5)
 	# and by power or pace for a session whose heart rate cannot carry it, so
-	# a lifting session adds nothing. A dashed line crosses the plot at 80%:
-	# an easy segment that reaches it holds the 80/20 split. Over the chart a
+	# a lifting session adds nothing. A session split against an FTP heart
+	# rate never judged (`unjudged`) holds no class: how hard it was is not
+	# known, so the bars and shares cover the rest, a week's easy row marks a
+	# share that leaves such time out with `*` and reads "unknown" when that
+	# is all it holds, and the headline, the tiles and the week in focus give
+	# those hours as not known. A dashed line crosses the plot at 80%: an
+	# easy segment that reaches it holds the 80/20 split. Over the chart a
 	# headline says how many full weeks held it and what moved last week, a
 	# last week whose sessions carried no heart rate saying so and what
-	# splits them, and, when heart-rate zones built from one untested number
+	# splits them, then the hours left out as not known with what settles
+	# them, and, when heart-rate zones built from one untested number
 	# classified the split, that the easy/moderate boundary is an estimate
 	# and what the zones came from; while a week is in focus, the week's own
 	# line stands in its place. The key names each class's zones and the 80%
@@ -34,15 +40,17 @@ Zones :: [].{
 	# zones set and no session in the twelve weeks split by heart rate, that
 	# there was no heart rate and the split is power and pace, the key naming
 	# the classes alone; or, with none set, that the split comes from power
-	# and pace alone. Under the bars three rows, each named in the gutter:
-	# the week's date, the hours of every session in it, and its easy share,
-	# gold under 80%, or "no HR" for a week whose endurance sessions carried
-	# no heart rate to split. The current week, until the series covers all
-	# seven of its days, is judged by neither: its bar is faded, its hours
-	# read "so far" and its share is muted. The key, the note, the scale, the
-	# bars and the three rows sit in one card, and under it three tiles: the
-	# newest week's hours by class, the twelve weeks' easy share, and why
-	# 80/20 (docs/viz.md, "Boxes").
+	# and pace alone; and, while any week holds strength or mobility, that
+	# the hours count it and the split does not. Under the bars three rows,
+	# each named in the gutter: the week's date, the hours of every session
+	# in it, and its easy share, gold under 80%, or "no HR" for a week whose
+	# endurance sessions carried no heart rate to split. The current week,
+	# until the series covers all seven of its days, is judged by neither:
+	# its bar is faded, its hours read "so far" and its share is muted. The
+	# key, the note, the scale, the bars and the three rows sit in one card,
+	# and under it three tiles: the newest week's hours by class, the twelve
+	# weeks' easy share, and why 80/20 (docs/viz.md, "Boxes"). With no week
+	# split, the card holds one line saying why and what fills it.
 
 	pad : F32
 	pad = 36.0
@@ -68,13 +76,19 @@ Zones :: [].{
 		else if (easy * 100 // itot >= easy_floor) (Theme.ink)
 		else Theme.gold_c
 
-	# a week's easy row: its share; with no split, "no HR" when its
-	# sessions carried no heart rate to split, else a dash
+	# a week's easy row: its share, marked `*` when some of its endurance
+	# time is not known (unjudged_s) and the share covers the rest; with no
+	# split, "unknown" when its sessions were split against an unjudged FTP,
+	# "no HR" when they carried no heart rate to split, else a dash
 	easy_text : Db.ZoneWeek -> Str
 	easy_text = |w|
-		if (split_s(w) > 0) "${I64.to_str(easy_pct(w))}%"
+		if (split_s(w) > 0) "${I64.to_str(easy_pct(w))}%${if (w.unjudged_s > 0) "*" else ""}"
+		else if (w.unjudged_s > 0) unknown_cell
 		else if (w.no_hr_s > 0) no_hr_cell
 		else "-"
+
+	unknown_cell : Str
+	unknown_cell = "unknown"
 
 	no_hr_cell : Str
 	no_hr_cell = "no HR"
@@ -93,22 +107,40 @@ Zones :: [].{
 		m = List.len(full)
 		held = List.count_if(full, holds)
 		finished = List.keep_if(weeks, |w| !(Weeks.partial(w.days)))
-		if m == 0 {
-			match List.last(weeks) {
-				Ok(w) if split_s(w) > 0 => "This week so far is ${I64.to_str(easy_pct(w))}% easy - a week is judged once it ends."
-				_ => ""
+		said =
+			if m == 0 {
+				match List.last(weeks) {
+					Ok(w) if split_s(w) > 0 => "This week so far is ${I64.to_str(easy_pct(w))}% easy - a week is judged once it ends."
+					_ => ""
+				}
+			} else if m == 1 {
+				w = (List.first(full)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
+				"Your one full week was ${I64.to_str(easy_pct(w))}% easy, ${if (holds(w)) "holding" else "short of"} 80/20."
+			} else {
+				first = "${U64.to_str(held)} of your ${U64.to_str(m)} full weeks ${if (held == 1) "was" else "were"} at least 80% easy."
+				match List.last(finished) {
+					Ok(last) => "${first} ${last_week(last, List.keep_if(full, |w| w.wk != last.wk))}"
+					Err(_) => first
+				}
 			}
-		} else if m == 1 {
-			w = (List.first(full)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }
-			"Your one full week was ${I64.to_str(easy_pct(w))}% easy, ${if (holds(w)) "holding" else "short of"} 80/20."
-		} else {
-			first = "${U64.to_str(held)} of your ${U64.to_str(m)} full weeks ${if (held == 1) "was" else "were"} at least 80% easy."
-			match List.last(finished) {
-				Ok(last) => "${first} ${last_week(last, List.keep_if(full, |w| w.wk != last.wk))}"
-				Err(_) => first
-			}
-		}
+		left = unknown_text(weeks)
+		if (Str.is_empty(said) or Str.is_empty(left)) said else "${said} ${left}"
 	}
+
+	# What the shares leave out, once, when any of the twelve weeks holds
+	# endurance time split against an unjudged FTP and other time is split:
+	# its hours, why they are not known and what settles them. With nothing
+	# else split the chart is not drawn and the empty card says it
+	# (unjudged_empty).
+	unknown_text : List(Db.ZoneWeek) -> Str
+	unknown_text = |weeks| {
+		u = List.fold(weeks, 0, |a, w| a + w.unjudged_s)
+		if (u <= 0) "" else "Of these weeks, ${Weeks.hours(u)} (*) is left out as not known: ${unjudged_why}."
+	}
+
+	# why a split against an unjudged FTP is not known, and what settles it
+	unjudged_why : Str
+	unjudged_why = "the sessions were split against an FTP that heart rate never judged, which may be your easy effort; a heart-rate strap on one hard session, a marked test or a best effort you tell stride settles it"
 
 	# The headline, and while heart rate classified the split under zones
 	# built from one untested number (core ZoneSource.estimate, sport by
@@ -151,12 +183,14 @@ Zones :: [].{
 		}
 	}
 
-	# the newest full week with no split, by why: its sessions carried no
-	# heart rate, which a chest strap gives; it held time and none of it
-	# endurance; or it held no session
+	# the newest full week with no split, by why: its sessions were split
+	# against an unjudged FTP, so how hard they were is not known; they
+	# carried no heart rate, which a chest strap gives; it held time and none
+	# of it endurance; or it held no session
 	no_split_line : Db.ZoneWeek -> Str
 	no_split_line = |w|
-		if (w.no_hr_s > 0) "Last week's ${Weeks.hours(w.secs)} had no heart rate, so none of it splits into easy, moderate or hard - a heart-rate strap on your sessions fills it."
+		if (w.unjudged_s > 0) "How hard last week's ${Weeks.hours(w.unjudged_s)} was is not known."
+		else if (w.no_hr_s > 0) "Last week's ${Weeks.hours(w.secs)} had no heart rate, so none of it splits into easy, moderate or hard - a heart-rate strap on your sessions fills it."
 		else if (w.secs > 0) "Last week had no easy, moderate or hard time."
 		else "Last week held no session."
 
@@ -166,23 +200,32 @@ Zones :: [].{
 	newest_label : Db.ZoneWeek -> Str
 	newest_label = |w| if (Weeks.partial(w.days)) "this week so far" else "week of ${Weeks.week_label(w.wk)}"
 
+	# its split time by class, then the time whose split is not known; a
+	# week with none split says why
 	newest_text : Db.ZoneWeek -> Str
-	newest_text = |w|
-		if (split_s(w) <= 0 and w.no_hr_s > 0) "${Weeks.hours(w.secs)}, no heart rate to split"
+	newest_text = |w| {
+		unknown = if (w.unjudged_s > 0) ", ${Weeks.hours(w.unjudged_s)} not known" else ""
+		if (split_s(w) <= 0 and w.unjudged_s > 0) "${Weeks.hours(w.unjudged_s)}, how hard not known"
+		else if (split_s(w) <= 0 and w.no_hr_s > 0) "${Weeks.hours(w.secs)}, no heart rate to split"
 		else if (split_s(w) <= 0) "no easy, moderate or hard time"
-		else "${Weeks.tenths_of_hour(w.easy)} h easy, ${Weeks.tenths_of_hour(w.moderate)} moderate, ${Weeks.tenths_of_hour(w.hard)} hard"
+		else "${Weeks.tenths_of_hour(w.easy)} h easy, ${Weeks.tenths_of_hour(w.moderate)} moderate, ${Weeks.tenths_of_hour(w.hard)} hard${unknown}"
+	}
 
 	# the twelve weeks' easy share, the running week's time included, and
-	# whether it holds 80/20, gold when it does not
+	# whether it holds 80/20, gold when it does not, with the hours it
+	# leaves out as not known; "not known" when nothing else was split
 	overall : List(Db.ZoneWeek) -> { text : Str, color : Color.Rgba }
 	overall = |weeks| {
 		e = List.fold(weeks, 0, |a, w| a + w.easy)
 		m = List.fold(weeks, 0, |a, w| a + w.moderate)
 		h = List.fold(weeks, 0, |a, w| a + w.hard)
 		p = (Fmt.shares(e, m, h)).easy
-		if (e + m + h <= 0) { text: "-", color: Theme.ink_muted }
-		else if (p >= easy_floor) { text: "${I64.to_str(p)}%, holding 80/20", color: Theme.ink }
-		else { text: "${I64.to_str(p)}%, short of 80/20", color: Theme.gold_c }
+		u = List.fold(weeks, 0, |a, w| a + w.unjudged_s)
+		left = if (u > 0) ", ${Weeks.hours(u)} not known" else ""
+		if (e + m + h <= 0 and u > 0) { text: "not known", color: Theme.ink_muted }
+		else if (e + m + h <= 0) { text: "-", color: Theme.ink_muted }
+		else if (p >= easy_floor) { text: "${I64.to_str(p)}%, holding 80/20${left}", color: Theme.ink }
+		else { text: "${I64.to_str(p)}%, short of 80/20${left}", color: Theme.gold_c }
 	}
 
 	why_text : Str
@@ -224,12 +267,22 @@ Zones :: [].{
 	note_line : Ui.Model -> Str
 	note_line = |model| Str.join_with(Wrap.fit(shown_note(model), Wrap.cols_for(Theme.right_edge(model.win.w) - Theme.card_pad - inner_x, 6.2), 1), "")
 
+	# the note row: which zones classified the split, then, while any of the
+	# twelve weeks holds strength, yoga or pilates, that the hours row counts
+	# that time and the split does not
 	shown_note : Ui.Model -> Str
-	shown_note = |model|
-		match model.weeks.hr_zones {
-			Set(_) if no_hr_split(model.weeks.basis) => no_hr_text
-			hz => source_note(hz)
-		}
+	shown_note = |model| {
+		source =
+			match model.weeks.hr_zones {
+				Set(_) if no_hr_split(model.weeks.basis) => no_hr_text
+				hz => source_note(hz)
+			}
+		lifted = List.any(model.weeks.zones, |w| w.lift_s > 0)
+		Str.join_with(List.keep_if([source, if (lifted) lift_note else ""], |s| !(Str.is_empty(s))), " - ")
+	}
+
+	lift_note : Str
+	lift_note = "hours include strength and mobility, which the split leaves out"
 
 	# each class's key text, base first: its name, and with zones set the
 	# heart-rate zones it spans
@@ -270,11 +323,16 @@ Zones :: [].{
 	# zones set and sessions that carry an average heart rate and no
 	# heart-rate stream, that no split can be made of them; with zones set
 	# and endurance sessions that carry no heart rate at all, their hours
-	# and the strap that splits them; else the session that fills it
+	# and the strap that splits them; else the session that fills it. Ahead
+	# of them all, endurance sessions split against an FTP heart rate never
+	# judged: how hard they were is not known, whatever zones are set, and
+	# the line says what settles it.
 	empty_text : Ui.Model -> Str
 	empty_text = |model| {
 		no_hr = List.fold(model.weeks.zones, 0, |a, w| a + w.no_hr_s)
+		unjudged = List.fold(model.weeks.zones, 0, |a, w| a + w.unjudged_s)
 		match model.weeks.hr_zones {
+			_ if unjudged > 0 => Chrome.empty_line(model, unjudged_empty(unjudged))
 			NotSet => Chrome.empty_line(model, "no easy, moderate or hard time in the last 12 weeks - no heart-rate zones set, so a session with power or pace fills it")
 			_ if model.weeks.basis.avg_only > 0 => Chrome.empty_line(model, avg_only_text)
 			_ if no_hr > 0 => Chrome.empty_line(model, no_hr_empty(no_hr))
@@ -282,11 +340,14 @@ Zones :: [].{
 		}
 	}
 
+	unjudged_empty : I64 -> Str
+	unjudged_empty = |secs| "how hard your ${Weeks.hours(secs)} of sessions in the last 12 weeks were is not known - ${unjudged_why}"
+
 	no_hr_empty : I64 -> Str
 	no_hr_empty = |secs| "no easy, moderate or hard time in the last 12 weeks - your ${Weeks.hours(secs)} of sessions carry no heart rate, so a heart-rate strap on them fills it"
 
 	avg_only_text : Str
-	avg_only_text = "no easy, moderate or hard time in 12 weeks - these sessions have an average heart rate, not a second-by-second one, so no split"
+	avg_only_text = "no easy, moderate or hard time in 12 weeks - these sessions have an average heart rate, not a second-by-second one, so no split; a session recorded with heart rate through it fills it"
 
 	# the chart draws once any week holds polarized time
 	charted : Ui.Model -> Bool
@@ -371,7 +432,7 @@ Zones :: [].{
 		key_y = card_top + Theme.card_pad
 		note_y = if (Str.is_empty(shown_note(model))) key_y else key_y + 18.0
 		top = note_y + 32.0
-		newest = (List.last(model.weeks.zones)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }
+		newest = (List.last(model.weeks.zones)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 		o = overall(model.weeks.zones)
 		# a Narrow view (Theme.width) keeps the two readings and drops the
 		# tile that explains the rule, so each tile keeps a readable width
@@ -679,18 +740,18 @@ Zones :: [].{
 	# their z1+z2; lifting sessions count zone time but no polarized time.
 	real_weeks : List(Db.ZoneWeek)
 	real_weeks = [
-		{ wk: "2026-09-14", days: 7, z1: 4486, z2: 6593, z3: 6970, z4: 1657, z5: 487, easy: 8371, moderate: 6959, hard: 2144, sessions: 5, easy_sessions: 3, secs: 0, no_hr_s: 0 },
-		{ wk: "2026-09-21", days: 7, z1: 10259, z2: 16515, z3: 4077, z4: 1058, z5: 0, easy: 23397, moderate: 4056, hard: 1058, sessions: 6, easy_sessions: 4, secs: 0, no_hr_s: 0 },
-		{ wk: "2026-09-28", days: 7, z1: 13406, z2: 7900, z3: 1709, z4: 3579, z5: 625, easy: 18324, moderate: 1584, hard: 4204, sessions: 5, easy_sessions: 3, secs: 0, no_hr_s: 0 },
-		{ wk: "2026-10-05", days: 7, z1: 9391, z2: 8810, z3: 714, z4: 146, z5: 0, easy: 18201, moderate: 714, hard: 146, sessions: 4, easy_sessions: 4, secs: 0, no_hr_s: 0 },
-		{ wk: "2026-10-12", days: 7, z1: 8371, z2: 10767, z3: 2022, z4: 1065, z5: 102, easy: 12499, moderate: 2022, hard: 1167, sessions: 2, easy_sessions: 1, secs: 0, no_hr_s: 0 },
-		{ wk: "2026-10-19", days: 7, z1: 14204, z2: 8179, z3: 3980, z4: 3761, z5: 0, easy: 18918, moderate: 3971, hard: 3761, sessions: 6, easy_sessions: 3, secs: 0, no_hr_s: 0 },
-		{ wk: "2026-10-26", days: 7, z1: 4818, z2: 3228, z3: 1851, z4: 1715, z5: 184, easy: 4683, moderate: 1851, hard: 1899, sessions: 2, easy_sessions: 1, secs: 0, no_hr_s: 0 },
-		{ wk: "2026-11-02", days: 7, z1: 13188, z2: 8494, z3: 2785, z4: 1554, z5: 0, easy: 21682, moderate: 2785, hard: 1554, sessions: 6, easy_sessions: 5, secs: 0, no_hr_s: 0 },
-		{ wk: "2026-11-09", days: 7, z1: 15365, z2: 18176, z3: 1550, z4: 1719, z5: 1169, easy: 26334, moderate: 1345, hard: 2888, sessions: 4, easy_sessions: 3, secs: 0, no_hr_s: 0 },
-		{ wk: "2026-11-16", days: 7, z1: 8460, z2: 5513, z3: 1696, z4: 1029, z5: 0, easy: 13973, moderate: 1696, hard: 1029, sessions: 5, easy_sessions: 4, secs: 0, no_hr_s: 0 },
-		{ wk: "2026-11-23", days: 7, z1: 13308, z2: 22227, z3: 4309, z4: 294, z5: 0, easy: 29151, moderate: 4130, hard: 238, sessions: 4, easy_sessions: 4, secs: 0, no_hr_s: 0 },
-		{ wk: "2026-11-30", days: 5, z1: 2050, z2: 7411, z3: 1394, z4: 1760, z5: 30, easy: 9461, moderate: 1394, hard: 1790, sessions: 4, easy_sessions: 3, secs: 0, no_hr_s: 0 },
+		{ wk: "2026-09-14", days: 7, z1: 4486, z2: 6593, z3: 6970, z4: 1657, z5: 487, easy: 8371, moderate: 6959, hard: 2144, sessions: 5, easy_sessions: 3, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 },
+		{ wk: "2026-09-21", days: 7, z1: 10259, z2: 16515, z3: 4077, z4: 1058, z5: 0, easy: 23397, moderate: 4056, hard: 1058, sessions: 6, easy_sessions: 4, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 },
+		{ wk: "2026-09-28", days: 7, z1: 13406, z2: 7900, z3: 1709, z4: 3579, z5: 625, easy: 18324, moderate: 1584, hard: 4204, sessions: 5, easy_sessions: 3, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 },
+		{ wk: "2026-10-05", days: 7, z1: 9391, z2: 8810, z3: 714, z4: 146, z5: 0, easy: 18201, moderate: 714, hard: 146, sessions: 4, easy_sessions: 4, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 },
+		{ wk: "2026-10-12", days: 7, z1: 8371, z2: 10767, z3: 2022, z4: 1065, z5: 102, easy: 12499, moderate: 2022, hard: 1167, sessions: 2, easy_sessions: 1, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 },
+		{ wk: "2026-10-19", days: 7, z1: 14204, z2: 8179, z3: 3980, z4: 3761, z5: 0, easy: 18918, moderate: 3971, hard: 3761, sessions: 6, easy_sessions: 3, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 },
+		{ wk: "2026-10-26", days: 7, z1: 4818, z2: 3228, z3: 1851, z4: 1715, z5: 184, easy: 4683, moderate: 1851, hard: 1899, sessions: 2, easy_sessions: 1, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 },
+		{ wk: "2026-11-02", days: 7, z1: 13188, z2: 8494, z3: 2785, z4: 1554, z5: 0, easy: 21682, moderate: 2785, hard: 1554, sessions: 6, easy_sessions: 5, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 },
+		{ wk: "2026-11-09", days: 7, z1: 15365, z2: 18176, z3: 1550, z4: 1719, z5: 1169, easy: 26334, moderate: 1345, hard: 2888, sessions: 4, easy_sessions: 3, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 },
+		{ wk: "2026-11-16", days: 7, z1: 8460, z2: 5513, z3: 1696, z4: 1029, z5: 0, easy: 13973, moderate: 1696, hard: 1029, sessions: 5, easy_sessions: 4, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 },
+		{ wk: "2026-11-23", days: 7, z1: 13308, z2: 22227, z3: 4309, z4: 294, z5: 0, easy: 29151, moderate: 4130, hard: 238, sessions: 4, easy_sessions: 4, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 },
+		{ wk: "2026-11-30", days: 5, z1: 2050, z2: 7411, z3: 1394, z4: 1760, z5: 30, easy: 9461, moderate: 1394, hard: 1790, sessions: 4, easy_sessions: 3, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 },
 	]
 
 	# a fixed layout for the pure expects: the plot from 160 to 380
@@ -710,7 +771,7 @@ expect Zones.verdict(0, 0, 7) == Theme.ink_muted
 # a week's easy share is floored, so 79.99% reads 79, and a week with no
 # polarized time reads a dash, never a measured-looking 0%
 expect {
-	wk = |e, m, h| { wk: "2026-11-23", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: e, moderate: m, hard: h, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }
+	wk = |e, m, h| { wk: "2026-11-23", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: e, moderate: m, hard: h, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 	Zones.easy_text(wk(8000, 0, 2000)) == "80%"
 		and Zones.easy_text(wk(7999, 1, 2000)) == "79%"
 		and Zones.easy_text(wk(0, 0, 0)) == "-"
@@ -733,7 +794,7 @@ expect {
 # reads alone; and with no full week the running week reads its share so
 # far, or nothing with no split at all.
 expect {
-	wk = |d, e, m, h, days| { wk: d, days, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: e, moderate: m, hard: h, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }
+	wk = |d, e, m, h, days| { wk: d, days, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: e, moderate: m, hard: h, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 	base = [wk("2026-11-02", 85, 10, 5, 7), wk("2026-11-09", 85, 10, 5, 7)]
 	Zones.headline(List.append(base, wk("2026-11-16", 70, 25, 5, 7))) == "2 of your 3 full weeks were at least 80% easy. Last week was 70%: more moderate time than usual."
 		and Zones.headline(List.append(base, wk("2026-11-16", 70, 10, 20, 7))) == "2 of your 3 full weeks were at least 80% easy. Last week was 70%: more hard time than usual."
@@ -748,7 +809,7 @@ expect {
 # finished newest week under its date, the twelve weeks' share with the
 # running week's time in it, gold short of 80/20
 expect {
-	run = (List.last(Zones.real_weeks)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }
+	run = (List.last(Zones.real_weeks)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 	o = Zones.overall(Zones.real_weeks)
 	e = List.fold(Zones.real_weeks, 0, |a, w| a + w.easy)
 	t = List.fold(Zones.real_weeks, 0, |a, w| a + Zones.split_s(w))
@@ -807,8 +868,8 @@ expect {
 # 100% easy
 expect {
 	lay = Zones.test_layout
-	lift = { wk: "2026-11-16", days: 7, z1: 1800, z2: 1200, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }
-	ride = { wk: "2026-11-23", days: 7, z1: 600, z2: 3000, z3: 0, z4: 0, z5: 0, easy: 3600, moderate: 0, hard: 0, sessions: 1, easy_sessions: 1, secs: 0, no_hr_s: 0 }
+	lift = { wk: "2026-11-16", days: 7, z1: 1800, z2: 1200, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
+	ride = { wk: "2026-11-23", days: 7, z1: 600, z2: 3000, z3: 0, z4: 0, z5: 0, easy: 3600, moderate: 0, hard: 0, sessions: 1, easy_sessions: 1, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 	bs = Zones.bars_of([lift, ride], { w: 980.0, h: 600.0 }, lay)
 	stub = ((List.first(bs)) ?? { w: lift, i: 0, cx: 0.0, box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }).box
 	List.all(Zones.segments(lift, 300.0), |s| s.abs() < 0.001)
@@ -822,7 +883,7 @@ expect {
 # the hours row reads a week's hours to the tenth, the running week's with
 # "so far" after it while its slot has room
 expect {
-	w = { wk: "2026-11-30", days: 4, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 9000, moderate: 1800, hard: 1800, sessions: 0, easy_sessions: 0, secs: 12600, no_hr_s: 0 }
+	w = { wk: "2026-11-30", days: 4, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 9000, moderate: 1800, hard: 1800, sessions: 0, easy_sessions: 0, secs: 12600, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 	Zones.hours_text(w, Bool.True) == "3.5 so far" and Zones.hours_text(w, Bool.False) == "3.5" and Zones.hours_text({ ..w, days: 7 }, Bool.True) == "3.5"
 }
 
@@ -833,7 +894,7 @@ expect {
 # splits it, never 0.0 hours or no easy, moderate or hard time; a week
 # of lifting alone still reads that it holds no endurance time.
 expect {
-	two = { wk: "2026-11-30", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 5040, no_hr_s: 5040 }
+	two = { wk: "2026-11-30", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 5040, no_hr_s: 5040, unjudged_s: 0, lift_s: 0 }
 	mixed = { ..two, wk: "2026-11-23", easy: 1500, sessions: 1, easy_sessions: 1, secs: 4500, no_hr_s: 3000 }
 	lift = { ..two, wk: "2026-11-16", no_hr_s: 0, secs: 2700 }
 	base = [{ ..mixed, wk: "2026-11-02" }, { ..mixed, wk: "2026-11-09" }]
@@ -879,7 +940,7 @@ expect {
 # same week ("easy 81%  moderate 17%  hard 2%", pinned in the e2e suite);
 # its 17244 s read 4.8, the nearest tenth, as the CLI rounds hours
 expect {
-	w = { wk: "2026-11-16", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 14054, moderate: 2845, hard: 345, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }
+	w = { wk: "2026-11-16", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 14054, moderate: 2845, hard: 345, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 	Zones.easy_text(w) == "81%" and Zones.hours_text(w, Bool.True) == "4.8" and Weeks.week_line("2026-11-16", [w], []) == "wk of 2026-11-16   4.8 h, easy 81%"
 }
 
@@ -931,4 +992,32 @@ expect {
 		and Zones.estimate_text(z(ZoneSource.none)) == ""
 		and Zones.estimate_text(NotSet) == ""
 		and Zones.estimate_text(Unread) == ""
+}
+
+# A week split against an unjudged FTP alone reads "unknown" in its easy
+# row, muted, never 0%; a week partly so reads its known share marked `*`;
+# the headline counts the weeks with a split and gives the unknown hours
+# with what settles them; the tiles and the week in focus give those hours
+# as not known, the week in focus its strength hours too; and with nothing
+# split the empty line says why and what settles it.
+expect {
+	base = { wk: "2026-11-02", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
+	unknown = { ..base, wk: "2026-11-16", secs: 7200, unjudged_s: 7200 }
+	part = { ..base, wk: "2026-11-09", easy: 9000, hard: 1000, sessions: 2, easy_sessions: 2, secs: 13600, unjudged_s: 3600 }
+	known = { ..base, easy: 9000, moderate: 500, hard: 500, sessions: 2, easy_sessions: 2, secs: 12600, lift_s: 2600 }
+	Zones.easy_text(unknown) == "unknown"
+		and Zones.verdict(unknown.easy, Zones.split_s(unknown), 7) == Theme.ink_muted
+		and Zones.easy_text(part) == "90%*"
+		and Zones.easy_text(known) == "90%"
+		and Zones.headline([known, part, unknown]) == "2 of your 2 full weeks were at least 80% easy. How hard last week's 2.0 h was is not known. Of these weeks, 3.0 h (*) is left out as not known: ${Zones.unjudged_why}."
+		and Zones.headline([known]) == "Your one full week was 90% easy, holding 80/20."
+		and Zones.newest_text(unknown) == "2.0 h, how hard not known"
+		and Zones.newest_text(part) == "2.5 h easy, 0.0 moderate, 0.3 hard, 1.0 h not known"
+		and (Zones.overall([known, part, unknown])).text == "90%, holding 80/20, 3.0 h not known"
+		and (Zones.overall([unknown])).text == "not known"
+		and Weeks.week_line(part.wk, [part], []) == "wk of 2026-11-09   3.8 h, easy 90%, 1.0 h not known"
+		and Weeks.week_line(known.wk, [known], []) == "wk of 2026-11-02   3.5 h, easy 90%, 0.7 h strength and mobility"
+		and Weeks.week_line(unknown.wk, [unknown], []) == "wk of 2026-11-16   2.0 h, how hard not known"
+		and Zones.unjudged_empty(7200) == "how hard your 2.0 h of sessions in the last 12 weeks were is not known - ${Zones.unjudged_why}"
+		and List.all([Zones.unjudged_why, Zones.lift_note, Zones.avg_only_text, Zones.unknown_cell], |s| List.all(Str.to_utf8(s), |b| b < 128))
 }

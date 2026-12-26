@@ -416,8 +416,10 @@ Shapes :: [].{
 	# twelve weeks of nothing (the break), the same week twelve times, lifting
 	# alone (zone time and no polarized time), a first fortnight after ten
 	# empty weeks whose running week holds one session that scored no load,
-	# a full history, twelve weeks of sessions with no heart rate, and weeks
-	# with a strap every other week and half their hours strapless, each
+	# a full history, twelve weeks of sessions with no heart rate, weeks
+	# with a strap every other week and half their hours strapless, twelve
+	# weeks split against an FTP heart rate never judged, and weeks half of
+	# whose endurance hours are so split, with strength beside them, each
 	# over a scored series, so a mode with nothing to chart owes the session
 	# or the strap that fills it rather than an analyze
 	weeks_shapes : List({ name : Str, zones : List(Db.ZoneWeek), ramp : List(Db.RampWeek), empty6 : Str, empty7 : Str })
@@ -425,7 +427,7 @@ Shapes :: [].{
 		zw = GateWeeks.zone_weeks_of(0)
 		rw = GateWeeks.ramp_weeks_of(0)
 		nothing = |w| { ..w, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0 }
-		first = List.first(zw) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0 }
+		first = List.first(zw) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 		[
 			{
 				name: "long break",
@@ -446,6 +448,8 @@ Shapes :: [].{
 			{ name: "long history", zones: zw, ramp: rw, empty6: "", empty7: "" },
 			{ name: "strapless", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, no_hr_s: 5400 }), ramp: rw, empty6: Zones.no_hr_empty(12 * 5400), empty7: "" },
 			{ name: "strapped every other week", zones: List.map_with_index(zw, |w, i| if (i % 2 == 0) { ..nothing(w), secs: 5400, no_hr_s: 5400 } else { ..w, secs: 2 * Zones.split_s(w), no_hr_s: Zones.split_s(w) }), ramp: rw, empty6: "", empty7: "" },
+			{ name: "unjudged", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, unjudged_s: 5400 }), ramp: rw, empty6: Zones.unjudged_empty(12 * 5400), empty7: "" },
+			{ name: "unjudged every other week", zones: List.map_with_index(zw, |w, i| if (i % 2 == 0) { ..nothing(w), secs: 7200, unjudged_s: 5400, lift_s: 1800 } else { ..w, secs: 2 * Zones.split_s(w), unjudged_s: Zones.split_s(w) }), ramp: rw, empty6: "", empty7: "" },
 		]
 	}
 

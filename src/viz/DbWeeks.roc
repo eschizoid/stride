@@ -22,11 +22,16 @@ DbWeeks :: [].{
 	# included, the time `stride review` counts. `no_hr_s` is the moving time
 	# of the polarized sessions the view split by nothing while heart-rate
 	# zones are set and that carry no heart-rate stream: time a chest strap
-	# would have split, and that no zone setting can.
-	ZoneWeek : { wk : Str, days : I64, z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, easy : I64, moderate : I64, hard : I64, sessions : I64, easy_sessions : I64, secs : I64, no_hr_s : I64 }
+	# would have split, and that no zone setting can. `unjudged_s` is the
+	# moving time of the polarized sessions the view split against an FTP
+	# heart rate judged none of the bests behind (`unjudged`), whose split is
+	# not known and which the classes leave out. `lift_s` is the moving time
+	# of the sessions the view leaves out of every share (not `polarized`:
+	# strength, yoga and pilates), which `secs` holds and the classes do not.
+	ZoneWeek : { wk : Str, days : I64, z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, easy : I64, moderate : I64, hard : I64, sessions : I64, easy_sessions : I64, secs : I64, no_hr_s : I64, unjudged_s : I64, lift_s : I64 }
 	load_zone_weeks! : Sqlite.Database => List(ZoneWeek)
 	load_zone_weeks! = |db|
-		match db.query!("WITH mondays(wk) AS (SELECT date(mon, '-77 days') FROM week_bounds UNION ALL SELECT date(wk, '+7 days') FROM mondays WHERE wk < (SELECT mon FROM week_bounds)), agg AS (SELECT date(ai.day, '-6 days', 'weekday 1') AS awk, SUM(ai.z1_s) AS z1, SUM(ai.z2_s) AS z2, SUM(ai.z3_s) AS z3, SUM(ai.z4_s) AS z4, SUM(ai.z5_s) AS z5, SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s ELSE 0 END) AS easy, SUM(CASE WHEN ai.polarized = 1 THEN ai.moderate_s ELSE 0 END) AS moderate, SUM(CASE WHEN ai.polarized = 1 THEN ai.hard_s ELSE 0 END) AS hard, SUM(CASE WHEN ai.polarized = 1 AND ai.easy_s + ai.moderate_s + ai.hard_s > 0 THEN 1 ELSE 0 END) AS sess, SUM(CASE WHEN ai.polarized = 1 AND ai.easy_s + ai.moderate_s + ai.hard_s > 0 AND ai.hard_session = 0 THEN 1 ELSE 0 END) AS easy_sess, SUM(COALESCE(a.moving_time, 0)) AS secs, SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'none' AND hz.zones_set = 1 AND m.avg_hr_stream IS NULL THEN COALESCE(a.moving_time, 0) ELSE 0 END) AS nohr FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id LEFT JOIN activity_metrics m ON m.activity_id = ai.activity_id CROSS JOIN hr_zone_config hz WHERE ai.day >= (SELECT date(mon, '-77 days') FROM week_bounds) GROUP BY awk) SELECT CAST(m.wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(m.wk) + 1)) AS INTEGER) AS dys, CAST(COALESCE(g.z1, 0) AS INTEGER) AS z1, CAST(COALESCE(g.z2, 0) AS INTEGER) AS z2, CAST(COALESCE(g.z3, 0) AS INTEGER) AS z3, CAST(COALESCE(g.z4, 0) AS INTEGER) AS z4, CAST(COALESCE(g.z5, 0) AS INTEGER) AS z5, CAST(COALESCE(g.easy, 0) AS INTEGER) AS easy, CAST(COALESCE(g.moderate, 0) AS INTEGER) AS moderate, CAST(COALESCE(g.hard, 0) AS INTEGER) AS hard, CAST(COALESCE(g.sess, 0) AS INTEGER) AS sess, CAST(COALESCE(g.easy_sess, 0) AS INTEGER) AS easy_sess, CAST(COALESCE(g.secs, 0) AS INTEGER) AS secs, CAST(COALESCE(g.nohr, 0) AS INTEGER) AS nohr FROM mondays m LEFT JOIN agg g ON g.awk = m.wk ORDER BY m.wk ASC", []) {
+		match db.query!("WITH mondays(wk) AS (SELECT date(mon, '-77 days') FROM week_bounds UNION ALL SELECT date(wk, '+7 days') FROM mondays WHERE wk < (SELECT mon FROM week_bounds)), agg AS (SELECT date(ai.day, '-6 days', 'weekday 1') AS awk, SUM(ai.z1_s) AS z1, SUM(ai.z2_s) AS z2, SUM(ai.z3_s) AS z3, SUM(ai.z4_s) AS z4, SUM(ai.z5_s) AS z5, SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s ELSE 0 END) AS easy, SUM(CASE WHEN ai.polarized = 1 THEN ai.moderate_s ELSE 0 END) AS moderate, SUM(CASE WHEN ai.polarized = 1 THEN ai.hard_s ELSE 0 END) AS hard, SUM(CASE WHEN ai.polarized = 1 AND ai.easy_s + ai.moderate_s + ai.hard_s > 0 THEN 1 ELSE 0 END) AS sess, SUM(CASE WHEN ai.polarized = 1 AND ai.easy_s + ai.moderate_s + ai.hard_s > 0 AND ai.hard_session = 0 THEN 1 ELSE 0 END) AS easy_sess, SUM(COALESCE(a.moving_time, 0)) AS secs, SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'none' AND hz.zones_set = 1 AND m.avg_hr_stream IS NULL THEN COALESCE(a.moving_time, 0) ELSE 0 END) AS nohr, SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN COALESCE(a.moving_time, 0) ELSE 0 END) AS unj, SUM(CASE WHEN ai.polarized = 0 THEN COALESCE(a.moving_time, 0) ELSE 0 END) AS lift FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id LEFT JOIN activity_metrics m ON m.activity_id = ai.activity_id CROSS JOIN hr_zone_config hz WHERE ai.day >= (SELECT date(mon, '-77 days') FROM week_bounds) GROUP BY awk) SELECT CAST(m.wk AS TEXT) AS wk, CAST(MIN(7, MAX(0, julianday((SELECT today FROM series_clock)) - julianday(m.wk) + 1)) AS INTEGER) AS dys, CAST(COALESCE(g.z1, 0) AS INTEGER) AS z1, CAST(COALESCE(g.z2, 0) AS INTEGER) AS z2, CAST(COALESCE(g.z3, 0) AS INTEGER) AS z3, CAST(COALESCE(g.z4, 0) AS INTEGER) AS z4, CAST(COALESCE(g.z5, 0) AS INTEGER) AS z5, CAST(COALESCE(g.easy, 0) AS INTEGER) AS easy, CAST(COALESCE(g.moderate, 0) AS INTEGER) AS moderate, CAST(COALESCE(g.hard, 0) AS INTEGER) AS hard, CAST(COALESCE(g.sess, 0) AS INTEGER) AS sess, CAST(COALESCE(g.easy_sess, 0) AS INTEGER) AS easy_sess, CAST(COALESCE(g.secs, 0) AS INTEGER) AS secs, CAST(COALESCE(g.nohr, 0) AS INTEGER) AS nohr, CAST(COALESCE(g.unj, 0) AS INTEGER) AS unj, CAST(COALESCE(g.lift, 0) AS INTEGER) AS lift FROM mondays m LEFT JOIN agg g ON g.awk = m.wk ORDER BY m.wk ASC", []) {
 			Err(_) => []
 			Ok(rows) =>
 				List.keep_oks(
@@ -46,7 +51,9 @@ DbWeeks :: [].{
 						es = r.i64("easy_sess") ? |_| "bad"
 						secs = r.i64("secs") ? |_| "bad"
 						nohr = r.i64("nohr") ? |_| "bad"
-						Ok({ wk, days: dy7, z1, z2, z3, z4, z5, easy: ez, moderate: mo, hard: hd, sessions: se, easy_sessions: es, secs, no_hr_s: nohr })
+						unj = r.i64("unj") ? |_| "bad"
+						lift = r.i64("lift") ? |_| "bad"
+						Ok({ wk, days: dy7, z1, z2, z3, z4, z5, easy: ez, moderate: mo, hard: hd, sessions: se, easy_sessions: es, secs, no_hr_s: nohr, unjudged_s: unj, lift_s: lift })
 					},
 				)
 		}
@@ -58,21 +65,23 @@ DbWeeks :: [].{
 	# carry an average heart rate and no heart-rate stream: such a session
 	# has no time in any zone, whatever its average. A session the view left
 	# unsplit because no zones are set is not one of them, stream or not.
-	# The zones key names beats per minute only when some session was split
-	# by them.
-	ZoneBasis : { hr : I64, power_pace : I64, avg_only : I64 }
+	# `unjudged` counts the polarized sessions it split against an FTP heart
+	# rate judged none of the bests behind, whose split is not known. The
+	# zones key names beats per minute only when some session was split by
+	# them.
+	ZoneBasis : { hr : I64, power_pace : I64, avg_only : I64, unjudged : I64 }
 	no_basis : ZoneBasis
-	no_basis = { hr: 0, power_pace: 0, avg_only: 0 }
+	no_basis = { hr: 0, power_pace: 0, avg_only: 0, unjudged: 0 }
 
 	load_zone_basis! : Sqlite.Database => ZoneBasis
 	load_zone_basis! = |db|
-		match db.query!("SELECT CAST(COALESCE(SUM(CASE WHEN i.split_by = 'hr' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zh, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'power_pace' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zp, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'none' AND hz.zones_set = 1 AND a.avg_hr IS NOT NULL AND m.avg_hr_stream IS NULL THEN 1 ELSE 0 END), 0) AS INTEGER) AS za FROM activity_intensity i JOIN activities a ON a.id = i.activity_id LEFT JOIN activity_metrics m ON m.activity_id = i.activity_id CROSS JOIN hr_zone_config hz WHERE i.polarized = 1 AND i.day >= (SELECT date(mon, '-77 days') FROM week_bounds)", []) {
+		match db.query!("SELECT CAST(COALESCE(SUM(CASE WHEN i.split_by = 'hr' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zh, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'power_pace' AND i.easy_s + i.moderate_s + i.hard_s > 0 THEN 1 ELSE 0 END), 0) AS INTEGER) AS zp, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'none' AND hz.zones_set = 1 AND a.avg_hr IS NOT NULL AND m.avg_hr_stream IS NULL THEN 1 ELSE 0 END), 0) AS INTEGER) AS za, CAST(COALESCE(SUM(CASE WHEN i.split_by = 'unjudged' THEN 1 ELSE 0 END), 0) AS INTEGER) AS zu FROM activity_intensity i JOIN activities a ON a.id = i.activity_id LEFT JOIN activity_metrics m ON m.activity_id = i.activity_id CROSS JOIN hr_zone_config hz WHERE i.polarized = 1 AND i.day >= (SELECT date(mon, '-77 days') FROM week_bounds)", []) {
 			Err(_) => no_basis
 			Ok(rows) =>
 				match List.first(rows) {
 					Ok(r) =>
-						match (r.i64("zh"), r.i64("zp"), r.i64("za")) {
-							(Ok(h), Ok(p), Ok(av)) => { hr: h, power_pace: p, avg_only: av }
+						match (r.i64("zh"), r.i64("zp"), r.i64("za"), r.i64("zu")) {
+							(Ok(h), Ok(p), Ok(av), Ok(u)) => { hr: h, power_pace: p, avg_only: av, unjudged: u }
 							_ => no_basis
 						}
 					Err(_) => no_basis

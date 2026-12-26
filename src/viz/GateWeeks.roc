@@ -49,7 +49,7 @@ GateWeeks :: [].{
 				lifting = i == 4
 				easy = if (lifting) 0 else z.z1 + z.z2 - (if (i % 3 == 1) s * 30 else 0)
 				moderate = if (lifting) 0 else z.z3 + (if (i % 3 == 1) s * 30 else 0)
-				{ wk, days: if (i == 11) 4 else 7, z1: z.z1, z2: z.z2, z3: z.z3, z4: z.z4, z5: z.z5, easy, moderate, hard: if (lifting) 0 else z.z4 + z.z5, sessions: if (lifting) 0 else 10 + U64.to_i64_wrap(i % 5), easy_sessions: if (lifting) 0 else 8 + U64.to_i64_wrap(i % 3), secs: 0, no_hr_s: 0 }
+				{ wk, days: if (i == 11) 4 else 7, z1: z.z1, z2: z.z2, z3: z.z3, z4: z.z4, z5: z.z5, easy, moderate, hard: if (lifting) 0 else z.z4 + z.z5, sessions: if (lifting) 0 else 10 + U64.to_i64_wrap(i % 5), easy_sessions: if (lifting) 0 else 8 + U64.to_i64_wrap(i % 3), secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 			},
 		)
 
@@ -144,9 +144,9 @@ GateWeeks :: [].{
 								{ name: "${a.name} ${mode} at ${GateKit.size_name(sz)}", model: base },
 								{ name: "${a.name} ${mode} on a picked week at ${GateKit.size_name(sz)}", model: { ..base, weeks: { ..base.weeks, cursor: "2026-11-09" } } },
 								{ name: "${a.name} ${mode} with no history at ${GateKit.size_name(sz)}", model: { ..base, weeks: { ..base.weeks, zones: [], ramp: [] } } },
-								{ name: "${a.name} ${mode} split by power and pace alone at ${GateKit.size_name(sz)}", model: { ..base, weeks: { ..base.weeks, basis: { hr: 0, power_pace: 12, avg_only: 0 } } } },
-								{ name: "${a.name} ${mode} with heart-rate averages alone at ${GateKit.size_name(sz)}", model: { ..base, data: [{ ctl: 1.0, atl: 1.0, tsb: 0.0, tss: 10.0 }], weeks: { ..base.weeks, zones: [], ramp: [], basis: { hr: 0, power_pace: 0, avg_only: 5 } } } },
-								{ name: "${a.name} ${mode} unsplit with no zones set at ${GateKit.size_name(sz)}", model: { ..base, data: [{ ctl: 1.0, atl: 1.0, tsb: 0.0, tss: 10.0 }], weeks: { ..base.weeks, zones: [], ramp: [], hr_zones: NotSet, basis: { hr: 0, power_pace: 0, avg_only: 5 } } } },
+								{ name: "${a.name} ${mode} split by power and pace alone at ${GateKit.size_name(sz)}", model: { ..base, weeks: { ..base.weeks, basis: { hr: 0, power_pace: 12, avg_only: 0, unjudged: 0 } } } },
+								{ name: "${a.name} ${mode} with heart-rate averages alone at ${GateKit.size_name(sz)}", model: { ..base, data: [{ ctl: 1.0, atl: 1.0, tsb: 0.0, tss: 10.0 }], weeks: { ..base.weeks, zones: [], ramp: [], basis: { hr: 0, power_pace: 0, avg_only: 5, unjudged: 0 } } } },
+								{ name: "${a.name} ${mode} unsplit with no zones set at ${GateKit.size_name(sz)}", model: { ..base, data: [{ ctl: 1.0, atl: 1.0, tsb: 0.0, tss: 10.0 }], weeks: { ..base.weeks, zones: [], ramp: [], hr_zones: NotSet, basis: { hr: 0, power_pace: 0, avg_only: 5, unjudged: 0 } } } },
 								{ name: "${a.name} ${mode} at its edges at ${GateKit.size_name(sz)}", model: { ..base, weeks: { ..base.weeks, zones: edge_zones(base.weeks.zones), ramp: edge_ramp(base.weeks.ramp) } } },
 								{ name: "${a.name} ${mode} with gains alone at ${GateKit.size_name(sz)}", model: { ..base, weeks: { ..base.weeks, ramp: signed_ramp(base.weeks.ramp, 1) } } },
 								{ name: "${a.name} ${mode} with losses alone at ${GateKit.size_name(sz)}", model: { ..base, weeks: { ..base.weeks, ramp: signed_ramp(base.weeks.ramp, -1) } } },

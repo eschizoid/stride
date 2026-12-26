@@ -197,7 +197,10 @@ Health :: [].{
 
 	# a threshold's block: the sport's name in a column at the left, then
 	# the threshold or that none is set, by a dot in the colour of whether
-	# it is set, the evidence or the reason under it, and what sets it
+	# it stands: set and sound with no reason code, gold with one, which an
+	# absent threshold carries and so does one heart rate judged none of the
+	# bests behind (`unjudged`); the evidence or the reason under it, and
+	# what sets or settles it
 	thr_block : Scene.Measure, Db.HealthItem, F32 -> Block
 	thr_block = |measure, i, w| {
 		tx = name_w + 12.0
