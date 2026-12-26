@@ -28,20 +28,20 @@ LiftDemoCard :: [].{
 	chart_h = 150
 
 	chart_least : F32
-	chart_least = 70
+	chart_least = 62
 
 	# the plot's own least height, lower than the stage's: a strip of the
 	# lift's days under its numbers
 	plot_least : F32
-	plot_least = 20
+	plot_least = 14
 
 	# a title's line and the gap under it
 	head_pitch : F32
-	head_pitch = 14
+	head_pitch = 12
 
 	# the gap between two blocks of the card
 	block_gap : F32
-	block_gap = 10
+	block_gap = 8
 
 	card : Ui.Model, Scene.Measure -> Card
 	card = |model, measure| {
@@ -62,7 +62,7 @@ LiftDemoCard :: [].{
 				foot = room.y + room.h
 				fl = LiftFacts.listed(measure, fs, room, head_end, foot)
 				series = LiftStage.series_of(model.lifts.strength.mass, l)
-				chart_y = fl.y + 4
+				chart_y = fl.y + 2
 				h = F32.min(chart_h, foot - chart_y)
 				plot = match series {
 					Ok(x) if h >= chart_least => LiftStage.plot_of(measure, model.lifts.strength.today, x, { x: room.x, y: chart_y + head_pitch, w: room.w, h: h - head_pitch }, plot_least).map_err(|_| NoRoom)
