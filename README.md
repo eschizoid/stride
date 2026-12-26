@@ -42,10 +42,10 @@ stride setup
 ```
 
 The first line installs the `stride` command and offers to install the desktop app. The second walks you through
-connecting your Strava account, which includes creating your own Strava API app. It then asks for your time zone, your
-town for the weather, your heart rate zones and one recent best effort for each sport, and then brings in your history.
-You can skip the town and the best efforts. Your load and form are ready within the first few minutes, and the rest of
-your history fills in behind them. Then open the Stride app.
+connecting your Strava account, which includes creating your own Strava API app. It then asks for your time zone, metric
+or imperial units, your town for the weather, your heart rate zones and one recent best effort for each sport, and then
+brings in your history. You can skip the town and the best efforts. Your load and form are ready within the first few
+minutes, and the rest of your history fills in behind them. Then open the Stride app.
 
 Connecting to Strava needs an active Strava subscription. Without one, Stride can load the account export that Strava
 emails you. [docs/install.md](docs/install.md) covers that, each setup step, updating, and installing from the release
@@ -90,12 +90,13 @@ beside what you did. The plan comes from your coach, or from you with `stride pl
 ### Easy and hard, week by week
 
 The weeks view splits each week's time into easy, moderate and hard by heart rate zone, against the line at 80% easy.
-The lifts view shows the heaviest weight of each lift over time, from the sets in your Strava strength log, which your
-coach brings in.
+The lifts view takes one lift at a time, from the sets in your Strava strength log, which your coach brings in: its
+heaviest weight a day, its estimated one-rep max and how that has moved over twelve weeks, and, for a lift Stride knows,
+its movement on a 3D body with the muscles it works and the mistakes to watch for.
 
-| Easy, moderate and hard time                                                                                                                                                                             | Lifts                                                                                                                                                            |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ![Twelve weeks of training time as stacked bars of easy and moderate time against a dashed line at 80% easy, with each week's hours and easy share under it and no hard time at all](docs/img/zones.png) | ![The lifts view: three dumbbell lifts each rising over twelve weeks, the last logged session set by set, and the tonnage lifted each month](docs/img/lifts.png) |
+| Easy, moderate and hard time                                                                                                                                                                             | Lifts                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![Twelve weeks of training time as stacked bars of easy and moderate time against a dashed line at 80% easy, with each week's hours and easy share under it and no hard time at all](docs/img/zones.png) | ![The lifts view for a beginner: the goblet squat on a 3D body with its working muscles in green and three mistakes to watch for, its heaviest weight from 8 kg to 18 kg and its one-rep max rising from 17 to 24 kg in twelve weeks, beside the list of lifts](docs/img/lifts.png) |
 
 ### Where you trained
 

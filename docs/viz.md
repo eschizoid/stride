@@ -38,14 +38,15 @@ falling.
 ## What the form board shows
 
 Big-number tiles carry the artifact's reading aids: fitness, fatigue and form with their one-line meanings, form's
-saying it is read after the day's load (ADR 0030), plus an event slot that counts down to the next event, says "ridden"
-for up to a week after one, and names the add command when none is planned. A long event name wraps to two lines rather
-than losing its end. Under the countdown the slot carries the projection. With an event ahead it is the fitness and form
-`stride project` returns for the event's own date, however far away the event is ("06-26: fitness 54.9, form 1.3", the
-text `stride events` prints for the same day and numbers), called the "event day". With none it is the projection to the
-written plan's last day, called the "plan's last day". Either way the second line counts the days estimated from the
-athlete's history ("event day, 20 days estimated"), or the days with no estimate when the history is too thin to
-estimate them, or says "all from targets".
+saying it is read after the day's load (ADR 0030), plus an event slot that counts down to the next event, says
+`done, 3d ago` under the event's name for up to seven days after one, and names the add command when none is planned. A
+long event name wraps to two lines rather than losing its end. Under the countdown the slot carries the projection. With
+an event ahead it is the fitness and form `stride project` returns for the event's own date, however far away the event
+is ("06-26: fitness 54.9, form 1.3", the text `stride events` prints for the same day and numbers), called the "event
+day". With none it is the projection to the written plan's last day, called the "plan's last day". Either way the second
+line counts the days estimated from the athlete's history ("event day, 20 days estimated"), or the days with no estimate
+when the history is too thin to estimate them, or says "all from targets", or "all rest" when every projected day is a
+rest session.
 
 The plot draws part of the same projection. The window reads the `series` of one `stride project` call, the engine's
 walk day by day to the later of the plan's last day and the next event, so the board and the command cannot disagree
@@ -135,21 +136,22 @@ wears; it colours no pip and is never today's card. Under the prescription a sec
 activity's name, time and load (`load unscored` for a session analyze scored with no load model, never a load of 0), and
 for a session with a structured target its result on the target's own signal: for a power target, the detected power
 work reps with their share of the target watts; for a heart-rate, zone, pace or RPE target, the result `stride complete`
-stated for it (stored on the session by `complete` and refreshed by `stride rate`); or the skip reason and the
-substitute the athlete did instead. A time reads the window's one way everywhere it shows: whole minutes under an hour
-(`45 min`), then hours and two-digit minutes (`1 h 30`), and the hours alone on the hour (`2 h`). The pip strip carries
-the week's done count ("2 of 7 done") and one pip per weekday colored by that day's status, with a substitute day
-distinct from a plain skip; the bottom strip states this week's load beside last week's, over the same calendar week the
-ladder lists. While an activity of the week is not yet scored it says so and names `stride analyze` instead of a number.
-A session analyze scored with no load model (an unrated lift, say) adds nothing the sum can measure, so the strip counts
-it beside the sum (`12 load this week, 1 session unscored (last 55)`), and when no session of the week has a load it
-names no number (`1 session this week, load unscored (last 55)`). While no activity is on record the strip is absent and
-the card names the first run; the coach corner shows the newest bus directive: no line until a coach has written one,
-and "last request unreadable" when the bus cannot be read. The strip, the table's day detail and the year's day line all
-say load, never TSS: a session scores in TSS or session-RPE load by its model, and a day's or a week's total blends
-both. Steerable like everything else: a directive with view 4 opens it. "Today" here, and the week it lists, is the
-athlete's civil day resolved the way the CLI resolves it (config `timezone`, then `utc_offset_minutes`, then UTC), not
-the machine clock, so the window and `stride week` name the same Monday wherever the machine is set.
+stated for it (stored on the session by `complete`, and refreshed by `stride analyze` or `stride sync`, which rescore a
+session after `stride rate`); or the skip reason and the substitute the athlete did instead. A time reads the window's
+one way everywhere it shows: whole minutes under an hour (`45 min`), then hours and two-digit minutes (`1 h 30`), and
+the hours alone on the hour (`2 h`). The pip strip carries the week's done count ("2 of 7 done") and one pip per weekday
+colored by that day's status, with a substitute day distinct from a plain skip; the bottom strip states this week's load
+beside last week's, over the same calendar week the ladder lists. While an activity of the week is not yet scored it
+says so and names `stride analyze` instead of a number. A session analyze scored with no load model (an unrated lift,
+say) adds nothing the sum can measure, so the strip counts it beside the sum
+(`12 load this week, 1 session unscored (last 55)`), and when no session of the week has a load it names no number
+(`1 session this week, load unscored (last 55)`). While no activity is on record the strip is absent and the card names
+the first run; the coach corner shows the newest bus directive: no line until a coach has written one, and "last request
+unreadable" when the bus cannot be read. The strip, the table's day detail and the year's day line all say load, never
+TSS: a session scores in TSS or session-RPE load by its model, and a day's or a week's total blends both. Steerable like
+everything else: a directive with view 4 opens it. "Today" here, and the week it lists, is the athlete's civil day
+resolved the way the CLI resolves it (config `timezone`, then `utc_offset_minutes`, then UTC), not the machine clock, so
+the window and `stride week` name the same Monday wherever the machine is set.
 
 The ladder carries the weather beside the plan (ADR 0023). Each row is the day, the type chip, the session's
 prescription taking all the width there is, a weather block of fixed width, and the status at the right margin. From
@@ -343,15 +345,17 @@ field on the lift it opened and ESC closes it, and the field takes every key, as
 quits (`UpdateLifts`). A lift opened by a key or a directive scrolls its row into view. The open lift is kept by its
 name, so a reload keeps it, and with no lift named the list's first is open.
 
-The stage (`LiftStage`) is where the open lift's movement stands once one is drawn for it. No lift has one yet, so the
-stage says in words that this lift has no movement to show, and charts its history in the room: its heaviest weight a
-day in the athlete's units, from zero to a round step past its heaviest, a tick at each step and the months it spans
-named under it, or past two years of span each year (its first and last days for a span under a month), the line
-straight from day to day in lifting's colour with a dot on each day while they are few and the newest stated at its
-point. A lift logged without a weight charts its most reps in one set a day (one side's for a set done per side), or its
-longest hold, and a lift logged on one day is its one dot, with a line under the title saying the line starts with the
-second. A stage too short for a plot keeps its words. `LiftStage.stage` hands a movement's drawer the stage's box, the
-room inside it, the open lift and its `Demo`, which is `NoDemo` for every lift today.
+The stage (`LiftStage`) is the open lift's movement while it has one (the lift demo, below), and the lift's chart moves
+to the lift's card. A lift with no movement keeps the stage for its history, under words saying why no movement shows
+(`no movement to show for this lift yet`, or the reason the library or the lift's movement could not be read): its
+heaviest weight a day in the athlete's units, from zero to a round step past its heaviest, a tick at each step and the
+months it spans named under it, or past two years of span each year (its first and last days for a span under a month),
+the line straight from day to day in lifting's colour with a dot on each day while they are few and the newest stated at
+its point. A lift logged without a weight charts its most reps in one set a day (one side's for a set done per side), or
+its longest hold, and a lift logged on one day is its one dot, with a line under the title saying the line starts with
+the second. A stage too short for a plot keeps its words. `LiftStage.stage` hands a movement's drawer the stage's box,
+the room inside it, the open lift and its `Demo`: `NoDemo`, `Opening` while its movement is read, `Movement` with the
+exercise drawn, or `Unshown` with why.
 
 The numbers (`LiftFacts`) name the open lift at the lead's size and state a fact a line, its label at the left in the
 faint ink and its value at the right, under its label when both do not fit: its sets the last time and that day; its
@@ -480,20 +484,20 @@ so every sport with a session has a full line, on its own axis from zero, with i
 month named; a sport whose sessions carry no scored load (lifts unrated, runs with no heart rate) says so in the panel
 and in no chip, never a peak and a now of 0. A month still running reads today's value. The second is the sport's
 threshold on its own axis in the threshold's unit, watts or pace, a watts axis marked at round steps of 10, 20, 25 or 50
-W by its range, a pace axis drawn in pace itself, the fastest at the top, marked at round paces one step apart, as many
-as the panel's height holds (the steps and the height rule every pace axis in the window takes). On a panel of its usual
-height that is three marks fitted to the months, starting on the step's half when that is a multiple of five seconds
-(`2:15`, `2:45`, `3:15` by half minutes), the best a twentieth of the axis below its top mark and the slowest no more
-than a twentieth past its bottom one; on a taller panel the marks fall on the step's multiples with the fastest and
-slowest months clear of its end marks. The unit is in the panel's title (`threshold pace /500m - rowing`). The threshold
-is a step line, since a threshold holds until a hard effort moves it, with a dot in the highlight's ice at each new
-best, where the threshold changed, the highest named on its dot, its label over or under the dot or, where the line
-drops a month after it, at its height just past the drop; and a dot in the sport's colour at each month it resumes in
-after months with none. A month holding a marked test carries an ice dot too, named for the test, and in the best's
-month the best's label names it (`best 247 W, ftp20 test`); a month with no measured neighbour is a short level tick.
-Where months go unmeasured the value is carried as a faded dash, across a gap between measured months and past the last
-measured one to the axis's end; a threshold not measured since an earlier month names that month on the carry
-(`151 W, last measured Mar 2026`) and its title row says what would measure it again
+W by its range, or 100, 200, 250 or 500 W when the range is wider, a pace axis drawn in pace itself, the fastest at the
+top, marked at round paces one step apart, as many as the panel's height holds (the steps and the height rule every pace
+axis in the window takes). On a panel of its usual height that is three marks fitted to the months, starting on the
+step's half when that is a multiple of five seconds (`2:15`, `2:45`, `3:15` by half minutes), the best a twentieth of
+the axis below its top mark and the slowest no more than a twentieth past its bottom one; on a taller panel the marks
+fall on the step's multiples with the fastest and slowest months clear of its end marks. The unit is in the panel's
+title (`threshold pace /500m - rowing`). The threshold is a step line, since a threshold holds until a hard effort moves
+it, with a dot in the highlight's ice at each new best, where the threshold changed, the highest named on its dot, its
+label over or under the dot or, where the line drops a month after it, at its height just past the drop; and a dot in
+the sport's colour at each month it resumes in after months with none. A month holding a marked test carries an ice dot
+too, named for the test, and in the best's month the best's label names it (`best 247 W, ftp20 test`); a month with no
+measured neighbour is a short level tick. Where months go unmeasured the value is carried as a faded dash, across a gap
+between measured months and past the last measured one to the axis's end; a threshold not measured since an earlier
+month names that month on the carry (`151 W, last measured Mar 2026`) and its title row says what would measure it again
 (`no hard 20-minute row since Mar 2026 - row 20 minutes hard to update it`, unbroken for a pace, and for a swim the hard
 400 m and faster 200 m its critical swim speed is read from). A threshold measured in fewer than two months is one line
 of text instead, `measured once: 77 W in May 2025` or `not set -` followed by the engine's reason the sport has no
@@ -558,7 +562,8 @@ supersedes an older one, whose answer is dropped. Until the first answer lands t
 shows the latest answer while the next run is out. The run has a two-minute deadline. When doctor cannot be read the tab
 says so, with what happened, and asks for R: the command ran past its deadline, `stride` is not installed where the
 window looks, the window is running as many programs as it allows, doctor answered with an error (its message, such as
-`database is locked`), or a `stride` older than the areas answered without them.
+`database is locked`), `stride` could not be started, doctor answered nothing, its answer could not be read, the window
+is closing, or a `stride` older than the areas answered without them.
 
 Five tiles stand under the title, DATA, SCORING, THRESHOLDS, ZONES and SYNC, each with a dot in its verdict's colour
 (teal for sound, gold for worth checking, coral for needs fixing), the verdict in words and the area's summary; DATA,
@@ -607,8 +612,8 @@ left on a Full view and the rest at the right; a narrower view has one list. Eac
   shell; auto removes the key).
 - **Strava**: connected or not connected, with Lucide's check in the form colour while connected. The window reads how
   many of the stored credentials the engine needs are there (`core.ConfigKeys.auth_keys`) and never a value: its config
-  read names only the keys `core.ConfigKeys.readable` lists, which holds no secret, and refuses the secret suffixes
-  besides (`DbSettings.values_sql`).
+  read names only the keys `core.ConfigKeys.readable` lists and the per-sport zone keys (`hr_z2_max_ride`), none of them
+  secret, and refuses the secret suffixes besides (`DbSettings.values_sql`).
 - **kept by stride**: the last sync, the day's Strava reads against the daily limit, and the trace's layers, as they
   stand.
 
@@ -1001,6 +1006,12 @@ limits.
 - click a route (map view, every mode): open its session's card and highlight the route; where routes overlap, the
   session that started last; a click on no route closes the card
 - `Enter` / click the card (map view): open the card's session on the trace view
+- click a row, `↓` or `N`, `↑`, wheel over the list (lifts tab): open the lift clicked, the next lift in the list or the
+  one before it, and scroll the list a row a notch; `/` opens the `find a lift:` field, which takes every key until
+  `ENTER` or `ESC` closes it (The strength view)
+- `1` / `2` / `3`, `W`, `SPACE`, `,`, `B`, drag and wheel over the body (lifts tab, while the open lift shows its
+  movement): show a mistake (again, the muscles), turn it between wrong and right, pause, slow the clip to half and a
+  quarter, swap the body between the woman and the man, turn the body, zoom (The lift demo)
 - `[` / `]` (trace view): older / newer session among those the active sport filter admits - every one is cached at
   load, so a switch is a memory read, not a query
 - `←` / `→`, `↑` / `↓` or the wheel (table view): scroll the window through the whole series (rows fill the window
@@ -1066,8 +1077,8 @@ The window brings its data up to date with the engine's own sync: it runs `strid
 launcher puts first on PATH, the one `Command("stride")` grant it already holds) in a task, so every view keeps drawing
 while the run lasts, and gives it 30 minutes before the host kills it (`Sync.timeout_ms`). A JSON sync never waits out
 Strava's read windows; it stops and says why, and the chip says so. A run that stored anything the views read (a new or
-pruned activity, streams, descriptions, routes, or a rescore) reloads every view as `R` does; one that brought nothing
-leaves them as they are and only moves the age.
+pruned activity, streams, descriptions, routes, laps, or a rescore) reloads every view as `R` does; one that brought
+nothing leaves them as they are and only moves the age.
 
 `U` runs it any time; the window also runs one when its first load lands and the last sync on record (`last_sync_epoch`,
 the value `stride plan` reports as `data_freshness.last_sync`) is more than an hour old. A database that has never
@@ -1093,6 +1104,7 @@ words:
 | no Strava app credentials (`missing_client_creds`)                                                                           | coral `run stride setup in Terminal`, naming `stride setup`                                                      |
 | Strava answered with an error (`strava_error`)                                                                               | coral `Strava error, try later`                                                                                  |
 | a sync stop no row above names                                                                                               | coral `sync stopped: <stop>`                                                                                     |
+| no `stride` on the PATH, a host that refused to start it, or a run that answered no envelope                                 | coral, that the command is not installed, could not be started or gave no answer                                 |
 | any other error                                                                                                              | coral, the error message's opening clause in plain ASCII (`no network, try later` for `network_unreachable`)     |
 
 The focus row carries the state (`sync_state`, one of `core.Bus.sync_states`) and `sync_new`, and `stride viz --json`
@@ -1588,26 +1600,27 @@ sits, and stand-in agents in place of the real ones, so no AI program runs and n
 and missing starting nothing, no agent found running the shell with its install note, a stand-in `claude` started in
 `~/.stride/coach` with the plugin and the first prompt, running `stride doctor --json` and `stride summary --json`,
 greeting and echoing a typed line, then started again resuming with `--continue` and no prompt, running nothing and
-echoing the next typed line, over an empty marker and again after a reference file of the skill changes resuming with
-the one update message alone and the time after with none, the same quiet resume after its helper is killed and the
-panel hidden and shown, a resume it refuses for want of a conversation followed by a new one with the first prompt and
-the reason, a window launched outside a checkout handing it the plugin seeded in `~/.stride/plugin` and naming that
-copy's skill, and `coach_resume off` starting a new one, a stand-in `codex` chosen and opened at once after that window
-quits, starting a new helper once the one running Claude Code has exited rather than reusing it, with the first prompt
-and no plugin flag, then started again resuming with `resume --last` and no prompt, after an update with the one message
-and then with none, a stand-in `agy` chosen, starting with its first prompt by `-i` and no plugin flag and started again
-resuming with `--continue` and no prompt, after an update with the one message by `-i` and then with none, an agent that
-fails at its first start leaving its words, how to choose another and no marker, and a `coach_agent` row the window
-cannot read starting nothing. With a capture directory the window runs on the display and writes a PNG of each state;
-without one it runs headless. Paste reads a file the window's `--paste-file` argument names, so no run touches the
-system's clipboard, and a program on the port answering as a protocol-1 helper proves the window asks it the challenge
-and sends it no token. `just viz-bus` opens the window with the panel kept open, reads `coach_panel` back through
-`stride viz`, checks the helper was asked for the panel's size, captures a view beside the panel, and, with the keyboard
-on the coach, writes directives at different points of the window's poll and fails unless each closes `applied` within
-three quarters of a second of its write, that a directive's day on the weeks view leaves its Monday in the focus row's
-`week`, and that the keyboard is still the coach's. Headless, the window's frames are unpaced and the wait is the poll's
-period and the database's busy waits, which three quarters of a second separates from a once-a-second poll; on a display
-the idle frames add to it, and the expect under `bus_period_ms` holds that sum inside a second.
+echoing the next typed line, over an empty marker and again after a reference file of the skill changes resuming with no
+prompt, the stride command it runs carrying the notice that names the skill's file, and after the notice's time carrying
+none, the same quiet resume after its helper is killed and the panel hidden and shown, a resume it refuses for want of a
+conversation followed by a new one with the first prompt and the reason, a window launched outside a checkout handing it
+the plugin seeded in `~/.stride/plugin` and naming that copy's skill, and `coach_resume off` starting a new one, a
+stand-in `codex` chosen and opened at once after that window quits, starting a new helper once the one running Claude
+Code has exited rather than reusing it, with the first prompt and no plugin flag, then started again resuming with
+`resume --last` and no prompt, after an update with no prompt and the notice, and after its time with none, a stand-in
+`agy` chosen, starting with its first prompt by `-i` and no plugin flag and started again resuming with `--continue` and
+no prompt, after an update with no prompt, no `-i` and the notice, and after its time with none, an agent that fails at
+its first start leaving its words, how to choose another and no marker, and a `coach_agent` row the window cannot read
+starting nothing. With a capture directory the window runs on the display and writes a PNG of each state; without one it
+runs headless. Paste reads a file the window's `--paste-file` argument names, so no run touches the system's clipboard,
+and a program on the port answering as a protocol-1 helper proves the window asks it the challenge and sends it no
+token. `just viz-bus` opens the window with the panel kept open, reads `coach_panel` back through `stride viz`, checks
+the helper was asked for the panel's size, captures a view beside the panel, and, with the keyboard on the coach, writes
+directives at different points of the window's poll and fails unless each closes `applied` within three quarters of a
+second of its write, that a directive's day on the weeks view leaves its Monday in the focus row's `week`, and that the
+keyboard is still the coach's. Headless, the window's frames are unpaced and the wait is the poll's period and the
+database's busy waits, which three quarters of a second separates from a once-a-second poll; on a display the idle
+frames add to it, and the expect under `bus_period_ms` holds that sum inside a second.
 
 ## Running it
 
@@ -1638,16 +1651,18 @@ checks that no installed file carries macOS's quarantine attribute or Windows' M
 Releases attach `stride-app-macos-arm64.zip`, `stride-app-macos-x86_64.zip`, `stride-app-linux-x86_64.tar.gz` and
 `stride-app-windows-x86_64.zip`, each built from the tagged commit. Every package carries the window's binary, the
 `stride` command from the same release build, byte for byte the CLI asset the release attaches beside it, the brand
-fonts with their licences, the splash's mark and every icon the window draws (`img/splash-mark.png`, `img/weather/*.png`
-and `img/icons/*.png`), and a launcher that puts the package's own command first on the PATH the window inherits, so the
-window runs the command from its own release before any other install of it, and seeds the images into `~/.stride/img`
-before it starts the window. The window draws in the fonts compiled into it and reads none from disk. The window's grant
-names the program `stride`, which the platform looks up on that PATH, so the grant needs no path of its own. Every
-package also carries `stride-term`, the coach panel's helper, beside the command and first on the same PATH, built for
-the package's own target (docs/packaging.md). On macOS the package is the whole `.app`, with the command at
-`Contents/MacOS/stride` and the helper at `Contents/MacOS/stride-term`, verified for architecture, signature, command,
-helper, fonts and images before it is packaged. An archive missing from a release means its build job failed;
-`just viz-app` builds the same bundle locally, with a command built beside it. Unzip anywhere and launch.
+fonts with their licences, the splash's mark, the coach panel's emoji atlas and every icon the window draws
+(`img/splash-mark.png`, `img/emoji.png`, `img/weather/*.png` and `img/icons/*.png`), the coaching plugin of the same
+release (`plugin/`), the lift demo library (`demo/`), and a launcher that puts the package's own command first on the
+PATH the window inherits, so the window runs the command from its own release before any other install of it, and seeds
+the images into `~/.stride/img` and the plugin into `~/.stride/plugin` before it starts the window. The window draws in
+the fonts compiled into it and reads none from disk. The window's grant names the program `stride`, which the platform
+looks up on that PATH, so the grant needs no path of its own. Every package also carries `stride-term`, the coach
+panel's helper, beside the command and first on the same PATH, built for the package's own target (docs/packaging.md).
+On macOS the package is the whole `.app`, with the command at `Contents/MacOS/stride` and the helper at
+`Contents/MacOS/stride-term`, verified for architecture, signature, command, helper, fonts and images before it is
+packaged. An archive missing from a release means its build job failed; `just viz-app` builds the same bundle locally,
+with a command built beside it. Unzip anywhere and launch.
 
 A copy a browser downloaded carries macOS's quarantine flag, and only its binaries are ad-hoc signed — no Developer ID,
 no notarization — so Gatekeeper refuses the first launch. System Settings, Privacy & Security, Open Anyway lets it start
@@ -1666,8 +1681,8 @@ starts the app; with `STRIDE_APP_START=0` it starts nothing, which is how the on
 and the PATH name that folder, so run it again after moving the folder.
 
 The linux tarball holds `stride-viz`, the command as `bin/stride`, the helper as `bin/stride-term`, the fonts, the
-images, a `stride-app` launcher that widens PATH and seeds the images, a desktop entry (`stride.desktop`), the menu icon
-(`stride.png`, 256 px) and `install.sh`.
+images, the plugin, the demo library, a `stride-app` launcher that widens PATH and seeds the images and the plugin, a
+desktop entry (`stride.desktop`), the menu icon (`stride.png`, 256 px) and `install.sh`.
 
 ```sh
 tar xzf stride-app-linux-x86_64.tar.gz
@@ -1676,29 +1691,29 @@ tar xzf stride-app-linux-x86_64.tar.gz
 
 `install.sh` writes the desktop entry to `~/.local/share/applications/stride.desktop` (under `$XDG_DATA_HOME` when it is
 set), pointing at the launcher by its absolute path, and copies the icon to
-`~/.local/share/icons/hicolor/256x256/apps/stride.png`. It links `~/.local/bin/stride` (or `$STRIDE_INSTALL_DIR/stride`)
-to the package's command when that name is free or already links into a `stride-app` package, and keeps any other file
-or link there, since that is another install of the command; it says when that folder is not on the PATH. The entry's
-`StartupWMClass` is the window's title, which X11 reports as the window's class, so a dock or taskbar shows the menu
-icon on the running window as well. `./stride-app/stride-app` still starts the app without touching the menu. The
-tarball is built on the current ubuntu runner, so it needs that runner's glibc or newer. The roc-ray release the window
-names declares no arm64 linux host (its platform header lists x64mac, arm64mac, x64v1glibc and x64win), so a build of
-the window for arm64musl or arm64glibc stops at roc's "unsupported target" and there is no linux-arm64 app; `install.sh`
-offers the app on linux x86_64 only.
+`~/.local/share/icons/hicolor/256x256/apps/stride.png` (likewise under `$XDG_DATA_HOME`). It links `~/.local/bin/stride`
+(or `$STRIDE_INSTALL_DIR/stride`) to the package's command when that name is free or already links into a `stride-app`
+package, and keeps any other file or link there, since that is another install of the command; it says when that folder
+is not on the PATH. The entry's `StartupWMClass` is the window's title, which X11 reports as the window's class, so a
+dock or taskbar shows the menu icon on the running window as well. `./stride-app/stride-app` still starts the app
+without touching the menu. The tarball is built on the current ubuntu runner, so it needs that runner's glibc or newer.
+The roc-ray release the window names declares no arm64 linux host (its platform header lists x64mac, arm64mac,
+x64v1glibc and x64win), so a build of the window for arm64musl or arm64glibc stops at roc's "unsupported target" and
+there is no linux-arm64 app; `install.sh` offers the app on linux x86_64 only.
 
 The windows zip holds `stride-viz.exe`, the command as `bin\stride.exe`, the coach panel's helper as
-`bin\stride-term.exe`, the fonts, the images, a `stride-app.bat` launcher that seeds `%USERPROFILE%\.stride\img` and
-starts the window, `shortcut.ps1`, the icon (`stride.ico`: 16, 24, 32, 48 and 256 px) and `install.cmd`. Double-click
-`install.cmd`: through `shortcut.ps1` it writes a `Stride` shortcut to the Start menu, creating that folder when it is
-absent, and to the Desktop when that folder exists, adds the package's `bin` folder to the user's PATH once, keeping
-every `%VARIABLE%` in the stored value as it is, then runs the launcher. A terminal opened afterwards runs the command
-by name; one already open does not see the change. Each shortcut runs `stride-app.bat` through cmd with its window
-minimized, from the home directory, and shows `stride.ico`. A Desktop that cannot take a shortcut is named and skipped;
-only a failed Start-menu shortcut stops the install, and its message waits for a key only when the install runs in a
-console. `stride-viz.exe` is a console program; the launcher starts it with no console window, whose close would end it,
-and sends its log to `%USERPROFILE%\.stride\viz.log`, replaced each launch. The running window's title bar and taskbar
-button show the generic program icon: roc-ray has no call that sets a window's icon, and the exe carries no icon
-resource.
+`bin\stride-term.exe`, the fonts, the images, the plugin, the demo library, a `stride-app.bat` launcher that seeds
+`%USERPROFILE%\.stride\img` and `%USERPROFILE%\.stride\plugin` and starts the window, `shortcut.ps1`, the icon
+(`stride.ico`: 16, 24, 32, 48 and 256 px) and `install.cmd`. Double-click `install.cmd`: through `shortcut.ps1` it
+writes a `Stride` shortcut to the Start menu, creating that folder when it is absent, and to the Desktop when that
+folder exists, adds the package's `bin` folder to the user's PATH once, keeping every `%VARIABLE%` in the stored value
+as it is, then runs the launcher. A terminal opened afterwards runs the command by name; one already open does not see
+the change. Each shortcut runs `stride-app.bat` through cmd with its window minimized, from the home directory, and
+shows `stride.ico`. A Desktop that cannot take a shortcut is named and skipped; only a failed Start-menu shortcut stops
+the install, and its message waits for a key only when the install runs in a console. `stride-viz.exe` is a console
+program; the launcher starts it with no console window, whose close would end it, and sends its log to
+`%USERPROFILE%\.stride\viz.log`, replaced each launch. The running window's title bar and taskbar button show the
+generic program icon: roc-ray has no call that sets a window's icon, and the exe carries no icon resource.
 
 All three packages show one icon and run one launcher. Every icon comes from `img/stride-icon.png`, the master: a 512 px
 opaque square, the gradient frame drawn on a dark ground. Each is the frame alone: the master scaled so the frame's
@@ -1724,8 +1739,9 @@ request, so an image edited by hand or moved by 4 px fails. At 16 px the frame o
 line; from 24 px up the mark is clear. The three launchers carry the same steps, in order, each marked `step:` in the
 launcher: `locate`, `path` (the package's own command first; the linux and macOS launchers also add the folders a
 desktop launch leaves off a minimal PATH, which a program started from Explorer on windows already has), `log`
-(`~/.stride/seed.log`), `seed-img`, `home` (change to the athlete's home) and `start` (the athlete's directory first,
-the home second). The linux and macOS launchers match line for line in every step but `locate` and `path`; the windows
+(`~/.stride/seed.log`), `seed-img`, `seed-plugin` (replace `~/.stride/plugin` with the package's plugin), `home` (change
+to the athlete's home) and `start` (the athlete's directory first, the home second, then the package's lift demo library
+as `--demo=`). The linux and macOS launchers match line for line in every step but `locate` and `path`; the windows
 launcher does each step in cmd. Every package ships exactly the files in `assets/fonts`.
 
 `tools/package-viz.sh` builds the linux and windows packages and proves each one, and verifies and proves the macOS
@@ -1734,26 +1750,28 @@ the version `src/cli/main.roc` carries (and on macOS the bundle's own version), 
 carries one from another build fails. Each package must hold exactly the files in `assets/fonts`, byte for byte (none
 missing, cut short, stale or extra), and every hash in `img/stride-icons.sha256` must match its file. The launchers must
 carry the macOS launcher's steps as above, so a step added to the macOS launcher fails the build until the others carry
-it. The archive must list the binary, the command, the launcher, every font file, every image (the mark, the flame and
-the weather icons), the install step and the icon, the windows archive `shortcut.ps1` and the linux archive the desktop
-entry. The icon must be a well-formed icon file whose 256 px image is the linux icon byte for byte, and the desktop
-entry must carry the keys the menu reads, with `StartupWMClass` equal to the title `src/viz/main.roc` sets. Each
-launcher, run with its start line replaced by a lookup of `stride` and with another `stride` earlier on its PATH, must
-find the package's own command; the macOS and linux launchers must likewise find the package's own `stride-term` before
-another, and that helper must be built for the package's target and answer the window's protocol version. The launcher
-must seed every face and image into an empty home and repair a truncated copy. On linux, `install.sh` runs from a folder
-whose path needs every escape the entry's `Exec` line has (a space, a double quote, a backtick, a dollar sign, a percent
-sign and a backslash); the entry must hold the expected line, that line must read back, through the key file's string
-layer and then the quoting layer, as exactly the launcher's path, the icon must be placed, `~/.local/bin/stride` must
-link to the package's command, and the launcher must be started; with `STRIDE_APP_START=0` it must write the entry,
-start nothing and keep a `stride` already in `~/.local/bin`. On windows, the launcher must start only the window, and
-`install.cmd` runs from a folder whose path cmd splits when unquoted (`R&D (x) y`), once into a fake profile that has a
-Desktop folder and once into one that does not. The first must get both shortcuts, the second the Start-menu one and a
-skipped-Desktop note; every shortcut must run the launcher through cmd, minimized, from the home, and show the icon, and
-each install must seed the profile through the launcher. After both, the user's PATH must name the package's `bin` once,
-and a shell that reads its PATH from the registry, as a new terminal does, must run the package's command by name; with
-`STRIDE_APP_START=0` the install writes the shortcut and starts nothing. The user's PATH is restored when the step ends.
-The prove step prints where each profile's folders resolve. CI runs it on every pull request as well as at release.
+it. The archive must list the binary, the command, the launcher, every font file, every image (the splash's mark, the
+emoji atlas, the weather icons and every icon under `img/icons/`), the helper, every file of the plugin, the lift demo
+library, the install step and the icon, the windows archive `shortcut.ps1` and the linux archive the desktop entry. The
+icon must be a well-formed icon file whose 256 px image is the linux icon byte for byte, and the desktop entry must
+carry the keys the menu reads, with `StartupWMClass` equal to the title `src/viz/main.roc` sets. Each launcher, run with
+its start line replaced by a lookup of `stride` and with another `stride` earlier on its PATH, must find the package's
+own command; the macOS and linux launchers must likewise find the package's own `stride-term` before another, and that
+helper must be built for the package's target and answer the window's protocol version. The launcher must seed every
+image and the plugin into an empty home, write no `~/.stride/fonts`, repair a truncated image or skill file, and remove
+a file the plugin does not carry. On linux, `install.sh` runs from a folder whose path needs every escape the entry's
+`Exec` line has (a space, a double quote, a backtick, a dollar sign, a percent sign and a backslash); the entry must
+hold the expected line, that line must read back, through the key file's string layer and then the quoting layer, as
+exactly the launcher's path, the icon must be placed, `~/.local/bin/stride` must link to the package's command, and the
+launcher must be started; with `STRIDE_APP_START=0` it must write the entry, start nothing and keep a `stride` already
+in `~/.local/bin`. On windows, the launcher must start only the window, and `install.cmd` runs from a folder whose path
+cmd splits when unquoted (`R&D (x) y`), once into a fake profile that has a Desktop folder and once into one that does
+not. The first must get both shortcuts, the second the Start-menu one and a skipped-Desktop note; every shortcut must
+run the launcher through cmd, minimized, from the home, and show the icon, and each install must seed the profile
+through the launcher. After both, the user's PATH must name the package's `bin` once, and a shell that reads its PATH
+from the registry, as a new terminal does, must run the package's command by name; with `STRIDE_APP_START=0` the install
+writes the shortcut and starts nothing. The user's PATH is restored when the step ends. The prove step prints where each
+profile's folders resolve. CI runs it on every pull request as well as at release.
 
 `package-viz.sh linux start` proves the window starts. It initialises a database in a fresh home with the package's own
 command, clears any focus row and any file at the capture's path, runs the launcher there, and reads the window's own
@@ -1815,26 +1833,26 @@ to `Draw.max_font_glyphs` more, leaving out any the file lacks. The window loads
 fresh text draws in, once at boot with `Glyphs.wanted` baked in (`src/viz/Glyphs.roc`), carries them across reloads, and
 learns which of those characters each face carries from the loaded atlas's own glyph list, so a string draws as it is.
 Every character in `Glyphs.wanted` is one JetBrains Mono carries, which an expect checks against the shipped file:
-Latin-1 and Latin Extended-A (accented names, µ, °, ±, ×), the dashes, quotes, ellipsis, bullets, daggers and primes of
-General Punctuation, the euro, № and ™, the arrows ← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪ ⇧, the signs − ∙ √ ∞ ∴ ≈ ≠ ≡ ≤ ≥, the keys ⌘
-⌥ ⌫ ⏎ and the power symbols, the squares, triangles, diamonds and circles of Geometric Shapes, and ⚠ ⚡ ✓ ✕ ✗ ✶ ❮ ❯ ➔ ➜.
-Quicksand carries the accented letters and most of the punctuation itself; a prose string is drawn in runs, and a
-character Quicksand lacks, an arrow or a tick, is drawn in JetBrains Mono, placed by the same measure that lays the
-string out. The larger atlases only prepare copies of titles and digits, and a prepared copy that holds a character past
-ASCII is drawn as runs instead, so they bake nothing past ASCII. Box drawing and block elements are not among the baked
-characters: the coach panel draws those as shapes. The symbols Claude Code, Codex and Antigravity print that JetBrains
-Mono lacks (`Glyphs.coach_symbols`, with where each set was read) are drawn as the closest character the window draws
-(`Glyphs.stand_ins`): ⏺ as ●, ⎿ as └, ✻ ✳ ✽ as *, ✢ as +, ✔ as ✓, and the braille spinner frames as dots. In the coach
-panel a character the program followed with U+FE0F, which asks for its emoji presentation, is its Twemoji picture rather
-than its stand-in, so ❤️ is a heart where a bare ❤ is ● (the coach panel, above). Only the drawing changes: the
-terminal, its scrollback and copied text keep the program's own characters. Any other character, a CJK ideograph or an
-emoji, draws as a question mark in the views and as a hollow box in the coach panel, where an emoji Twemoji has a
-picture of draws as that picture instead (the coach panel, above), and the label gate fails a placed text that holds
-one. Text an athlete or Strava wrote, a session's or a lift's name or a plan's detail, keeps every character the faces
-draw, leaves an emoji out with the space that set it apart, so "Morning run 🏃" reads "Morning run", and shows any other
-as that question mark, all before it is measured (`DbKit.drawn`), so what the gate reads is what is drawn. A session
-whose name is emoji alone is named by its sport (`DbKit.named`); the street map's names never hold one, since a name the
-faces cannot draw falls to another of its forms (the map view's section).
+Latin-1 and Latin Extended-A (accented names, µ, °, ±, ×), the dashes, quotes, ellipsis, bullets, daggers, primes, ‖, ‰,
+‹ › and ‼ of General Punctuation, the euro, № and ™, the arrows ← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪ ⇥ ⇧, the signs − ∙ √ ∞ ∴ ∵ ∷ ≈ ≠
+≡ ≤ ≥ ⋮, the keys ⌃ ⌘ ⌥ ⌫ ⏎ and the power symbols, the squares, triangles, diamonds and circles of Geometric Shapes, and
+⚠ ⚡ ✓ ✕ ✗ ✶ ❮ ❯ ➔ ➜. Quicksand carries the accented letters and most of the punctuation itself; a prose string is drawn
+in runs, and a character Quicksand lacks, an arrow or a tick, is drawn in JetBrains Mono, placed by the same measure
+that lays the string out. The larger atlases only prepare copies of titles and digits, and a prepared copy that holds a
+character past ASCII is drawn as runs instead, so they bake nothing past ASCII. Box drawing and block elements are not
+among the baked characters: the coach panel draws those as shapes. The symbols Claude Code, Codex and Antigravity print
+that JetBrains Mono lacks (`Glyphs.coach_symbols`, with where each set was read) are drawn as the closest character the
+window draws (`Glyphs.stand_ins`): ⏺ as ●, ⎿ as └, ✻ ✳ ✽ as *, ✢ as +, ✔ as ✓, and the braille spinner frames as dots.
+In the coach panel a character the program followed with U+FE0F, which asks for its emoji presentation, is its Twemoji
+picture rather than its stand-in, so ❤️ is a heart where a bare ❤ is ● (the coach panel, above). Only the drawing
+changes: the terminal, its scrollback and copied text keep the program's own characters. Any other character, a CJK
+ideograph or an emoji, draws as a question mark in the views and as a hollow box in the coach panel, where an emoji
+Twemoji has a picture of draws as that picture instead (the coach panel, above), and the label gate fails a placed text
+that holds one. Text an athlete or Strava wrote, a session's or a lift's name or a plan's detail, keeps every character
+the faces draw, leaves an emoji out with the space that set it apart, so "Morning run 🏃" reads "Morning run", and shows
+any other as that question mark, all before it is measured (`DbKit.drawn`), so what the gate reads is what is drawn. A
+session whose name is emoji alone is named by its sport (`DbKit.named`); the street map's names never hold one, since a
+name the faces cannot draw falls to another of its forms (the map view's section).
 
 ## Icons
 
@@ -1889,11 +1907,11 @@ The Theme roles: every card and tile wears `Theme.card` with corners of `Theme.c
 `src/viz/Marks.roc` holds the helpers: `Marks.figure` names a figure's card, `Marks.tile` a reading's tile, `Marks.room`
 is the room inside either, and `Marks.boxes` draws a view's list. A view that follows the rule lists its cards and tiles
 in one `boxes` and draws them from it, so what the gate judges is what the window draws. The form board, the trace, the
-day tab's three modes, both weeks modes, the career view, the lifts tab and the health tab do; the map's card is the
-map. The gates hold every fixture of those views to `Labels.nested`, which names any box inside or over another, and
-prove the check on a board given a card inside its chart's card. A text inside a card names the card, or a region inside
-it, as its region, so the label gate fails text that leaves its card, and an expect holds the power view's card padding
-to `Theme.card_pad`.
+day tab's three modes, both weeks modes, the career view, the lifts tab, the health tab and the settings view do; the
+map's card is the map. The gates hold every fixture of those views to `Labels.nested`, which names any box inside or
+over another, and prove the check on a board given a card inside its chart's card. A text inside a card names the card,
+or a region inside it, as its region, so the label gate fails text that leaves its card, and an expect holds the power
+view's card padding to `Theme.card_pad`.
 
 ## Widths
 
@@ -1903,8 +1921,9 @@ share beside the coach panel on a wide display or at 100%; and Narrow below 600,
 window and at the narrowest share the panel allows. The shared helpers act on them, so a view does not keep a width of
 its own:
 
-- the tab bar shows each pill's icon alone on a Narrow view (`Chrome.labelled`), and every view below Full stacks its
-  title row; the weeks tab tightens below Full too, and the lifts tab stands its stage over its numbers;
+- the tab bar shows each pill's icon alone on a Narrow view (`Chrome.labelled`), and the title row stacks when the
+  update chip would have less than `Chrome.sync_min_w` beside the pills (`Chrome.stacked`); the weeks tab tightens below
+  Full too, and the lifts tab stands its stage over its numbers;
 - a row of tiles keeps at most two to a row on a Narrow view (`Theme.tile_cell`), or keeps its most needed tiles: the
   form board its three numbers, the career page moving time and distance, the zones mode its two readings;
 - a card beside another stands under it on a Narrow view, the lifts tab's charts of all lifting giving way to the lift;
@@ -1963,14 +1982,15 @@ the weeks tab's mode controls draw their shapes under the view, and each mode wr
 own scene.
 
 Every row where the athlete picks one option of a group is a segmented control, laid out, drawn and hit-tested by one
-module, `src/viz/Segmented.roc`: the form board's and the power view's range, the power view's sports and its power and
-pace pair, the career view's kinds, and the modes of the day, weeks and map tabs. A control is one joined pill on the
-chip row with a thin outline, one segment per option as wide as a chip for its label, the chosen segment filled in the
-fill the active nav pill wears, and a thin divider between two unchosen neighbours that is gone beside the chosen one.
-Each segment's hit box runs the row's full height and meets its neighbour's, so a click anywhere on the control picks
-exactly one option, the one drawn under the pointer. The gate refuses a view that names a segment's width or the chosen
-or hovered fill outside that module. Status pills, such as the form board's verdict, the update chip and the career
-view's level and streak, show state rather than offer a choice and stay pills.
+module, `src/viz/Segmented.roc`: the form board's and the power view's range, the power view's sports, its power and
+pace pair and its setting, the trace's layers, the career view's kinds, the settings view's choices, the lifts tab's
+movement chips, and the modes of the day, weeks and map tabs. A control is one joined pill on the chip row with a thin
+outline, one segment per option as wide as a chip for its label, the chosen segment filled in the fill the active nav
+pill wears, and a thin divider between two unchosen neighbours that is gone beside the chosen one. Each segment's hit
+box runs the row's full height and meets its neighbour's, so a click anywhere on the control picks exactly one option,
+the one drawn under the pointer. The gate refuses a view that names a segment's width or the chosen or hovered fill
+outside that module. Status pills, such as the form board's verdict, the update chip and the career view's level and
+streak, show state rather than offer a choice and stay pills.
 
 Text width comes from a measure passed in. The window measures with the fonts it draws with; the gate measures with
 headless fonts that carry the shipped faces' advances as the window's 24 px atlas truncates them, so the gate needs no
@@ -2031,22 +2051,24 @@ fixtures per view:
 - the boot splash at every dot count, slow and not, and the XP rail's sheet.
 
 **The shapes gate** (`src/viz/Shapes.roc`, run by `just viz-test` beside the gate above) lays out the form board, the
-career view, the lifts tab, the weeks tab's two modes, every session's trace, zoomed with a ghost and heart rate on, and
-the health tab, over one fake athlete per data shape: a new athlete, a cyclist with no power meter and one month of
-indoor power, a phone-only runner, lifting alone, a rower, a flat history, a six-month break, a long history of every
-sport, a swimmer in pools and open water, a history that opens mid-training, a lifter who runs once a week, an athlete
-whose every session carries two signals, ramps at a low and a high fitness, sports no load rung was checked on, and four
-athletes who never train hard: a beginner (once more with her recent runs on a treadmill), an easy swimmer, a walker and
-a gym-goer with heart rate alone (ADR 0028 lays them out as a grid of sport by level). The health tab reads the answer
-`stride doctor --json` gave on each of those databases, kept as `src/viz/fixtures/doctor-<shape>.json` and read through
-the window's own parser, beside an empty history, an athlete with every area sound and one whose durability marker is
-absent with doctor's reason, each at the top of its lists and scrolled, and the tab before doctor's answer lands and
-when it cannot be read. Beside the label gate, no axis may repeat a tick label, no value may be written twice over one
-point, no number may print as NaN or infinity, and a view with nothing to draw must say so in its own words with no
-measured-looking 0% or 100%. `tools/fake-athletes.sh` builds the same shapes as databases, synced by `stride` from the
-e2e mock serving each as Strava would, and `tools/viz-shapes.sh` captures the real window over each through the bus
-(`just viz-shapes` on macOS; in CI, `viz-shapes` jobs under Xvfb, each taking a group of athletes and uploading each
-one's PNGs as the `viz-shapes-<athlete>` artifact).
+career view, the power tab, the lifts tab, the weeks tab's two modes, every session's trace, zoomed with a ghost and
+heart rate on, and the settings view, over hand-built athletes of these data shapes: a new athlete, a cyclist with no
+power meter and one month of indoor power, a phone-only runner, lifting alone, a rower, a flat history, a six-month
+break, a long history of every sport, a swimmer in pools and open water, and four athletes who never train hard: a
+beginner (once more with her recent runs on a treadmill), an easy swimmer, a walker and a gym-goer with heart rate alone
+(ADR 0028 lays them out as a grid of sport by level). The health tab reads the answer `stride doctor --json` gave on the
+databases of those shapes and of a history that opens mid-training, a lifter who runs once a week, an athlete whose
+every session carries two signals, ramps at a low and a high fitness, and sports no load rung was checked on, kept as
+`src/viz/fixtures/doctor-<shape>.json` and read through the window's own parser, beside an empty history, an athlete
+with every area sound, one whose durability marker is absent with doctor's reason, and one who told stride two efforts,
+each at the top of its lists and scrolled, and the tab before doctor's answer lands and when it cannot be read. Beside
+the label gate, no axis may repeat a tick label, no value may be written twice over one point, no number may print as
+NaN or infinity, and a view with nothing to draw must say so in its own words with no measured-looking 0% or 100%.
+`tools/fake-athletes.sh` builds the same shapes as databases, and an easy indoor rider and rower with no heart rate
+strap besides, which no gate fixture holds, synced by `stride` from the e2e mock serving each as Strava would, and
+`tools/viz-shapes.sh` captures the real window over each through the bus (`just viz-shapes` on macOS; in CI,
+`viz-shapes` jobs under Xvfb, each taking a group of athletes and uploading each one's PNGs as the
+`viz-shapes-<athlete>` artifact).
 
 **Still captures.** `tools/viz-shapes.sh` and `tools/viz-pane.sh` start the window with `STRIDE_VIZ_STILL=1`, so two
 runs of one build over one database write the same PNG bytes for every view. A still window draws nothing that comes
@@ -2055,9 +2077,10 @@ the loading and syncing dots) is at its first phase and the rail has finished ar
 record, so the chip reads "synced just now"; it reads no pointer, holds the map's playback at its start, starts no sync
 when it opens, and masks the time of the newest directive in the plan view's coach corner, since a capture's own
 directive is written as it is asked for. Its captures also wait for doctor's answer, which puts the gold dot on the
-health pill, for the coach terminal to finish starting, and on the playback for its routes. Unset, as an athlete runs
-it, none of this applies. The street map's tiles still come from OpenFreeMap, so a capture of the map tab matches
-another taken while the same planet build is served.
+health pill, for the window to know whether it offers the coach panel and for the coach terminal to finish starting, on
+the playback for its routes, and on the lifts tab for the lift's movement to land whole. Unset, as an athlete runs it,
+none of this applies. The street map's tiles still come from OpenFreeMap, so a capture of the map tab matches another
+taken while the same planet build is served.
 
 For each scene the gate asserts that no two text boxes overlap, the chrome's included, that every box stays inside its
 region, and that no text covers a shape other than the one it is written inside, the one its region is or holds its
@@ -2312,8 +2335,9 @@ The lifecycle those rows go through — stale, superseded, pending until the app
 definition in the pure `core.Bus` module, executed by the window every second and by `stride viz tick`, which runs one
 poll-and-mark cycle (expire stale requests, set aside all but the newest, mark it applied) against the database without
 a window (its `--no-ack` leaves the winner pending, the state a window crashed between apply and report leaves behind).
-The e2e suite drives the tick, so every state above is tested where no window can open; the tick honours every field it
-finds, since judging a field needs the window's model. Unlike the window, which polls again a second later and lets a
+The e2e suite drives the tick, so every state above is tested where no window can open; the tick refuses a capture,
+since it has no window to capture, and a family, short, layers or pane outside `core.Bus`'s words, and honours every
+other field, since judging one needs the window's model. Unlike the window, which polls again a second later and lets a
 missed write heal itself, the tick is one shot whose payload says `acked`: a sweep, supersede or mark that does not land
 fails the command with an error envelope rather than reporting a cycle that did not happen.
 
@@ -2375,11 +2399,12 @@ query.
 vector tile decoder (`Mvt`), the polygon fill (`Bands`), Web Mercator geometry (`Geo`) and the tile pyramid (`Tiles`).
 Its header declares roc-ray, because a map point is roc-ray's `Math.Vec2`, the type every window module draws with, so
 only the window can import it, and `tools/layer-check.sh` holds it to the same roc-ray release `src/viz/main.roc` names.
-The map view (`Map`, `MapNames`, `Motion`, its frame's input and update, `UpdateMap`, and its state, `StateMap`) stays
-in `src/viz`: it draws through the window's `Labels`, `Scene` and `Theme`, and a package cannot import an app's modules.
-The layer check allows the package to be imported by the map view, by its queries and tile cache (`DbMap`, `DbTiles`),
-and by `main`, `Ui` and the label gate's modules (`Gate` and its `Gate<View>` modules), which hold every view's wiring,
-model and expects.
+The map view (`Map`, `MapNames`, `MapPicker`, `MapPlaces`, `MapList`, `PlaceMap`, `Motion`, its frame's input and
+update, `UpdateMap`, and its state, `StateMap`) stays in `src/viz`: it draws through the window's `Labels`, `Scene` and
+`Theme`, and a package cannot import an app's modules. The layer check allows the package to be imported by the map
+view's modules but `MapList` and `PlaceMap`, which import none of it, by its queries and tile cache (`DbMap`,
+`DbTiles`), and by `main`, `Ui` and the label gate's modules (`Gate` and its `Gate<View>` modules), which hold every
+view's wiring, model and expects.
 
 **The coach terminal's boundary.** The coach panel's modules (`Term`, `TermGrid`, `TermKeys`, `TermView`, `Agent`, and
 the frame's input and update for the panel, `UpdateCoach`) are the window's side of the protocol whose one source is
@@ -2468,30 +2493,29 @@ athlete joins a group in `viz-build-linux`'s grouping step.
 
 ## Boundaries this compiler imposes
 
-- No F64→F32 narrowing exists, so the SQL query CASTs to integer tenths and the app divides by 10 — the numeric boundary
-  belongs to SQL.
 - What the window may touch is declared in its own source, and a declaration is matched against the text of a path. The
   athlete's directory sits under a home known only at run time, so it cannot be written there: the launcher resolves it
   and passes it as the first argument (the launch directory is the second), and the startup config is built from argv.
   The window declares that directory read-write, its working directory read-only (the checkout for `just viz`; the
-  athlete's home for the packaged launchers, which change to it before they exec), four programs, one network origin,
-  sixteen loopback addresses, the clipboard's read and one environment variable. The programs are `stride` for the CP
-  fit; `sh`, which asks `date` for the zone offset under the configured timezone, `pwd` for the working directory, `od`
-  for the coach terminal's token, `uname` for whether the window runs on macOS, which decides the coach's paste chord,
-  and `command -v` for whether the PATH holds `stride-term` and which of Claude Code, Codex and Antigravity it holds;
-  `stride-term`, the coach terminal's helper, by name and as the build `just term` leaves in a dev checkout, which runs
-  only when the PATH holds none, run only while the window offers the coach panel (see the coach terminal's section),
-  whose child on its terminal is the coach's agent, so no declaration names that agent; and `powershell`, which asks
-  Windows for that offset where there is no tz database to ask, after the zone's IANA name is mapped to its Windows id
-  through CLDR's table (`core.Platform`). roc-ray names no operating system to grant by, so all of them are declared
-  everywhere; the window runs `powershell` only when the `sh` script yields no offset for a name that table maps. The
-  origin is OpenFreeMap's, for the map tab's street-map tiles; the addresses are TCP connections to 127.0.0.1, ports
-  47821 to 47836, on the first free one of which the helper serves the coach terminal. The clipboard is read on the
-  coach's paste chord and never written. The variable is `STRIDE_VIZ_STILL`, read once at start, which the capture tools
-  set to 1 to run the window still (see "Still captures"). Captures need no declaration: the platform writes them
-  beneath `captures/`, relative to the working directory, and a capture's status row names the file by that directory's
-  absolute path. Nothing else: no other variable, no other origin, no other program, no clipboard write. Launched with
-  no argument, the window opens and says it has no database.
+  athlete's home for the packaged launchers, which change to it before they exec), the lift demo library's folder
+  read-only when the launcher names it with `--demo=`, four programs, one network origin, sixteen loopback addresses,
+  the clipboard's read and one environment variable. The programs are `stride` for the CP fit; `sh`, which asks `date`
+  for the zone offset under the configured timezone, `pwd` for the working directory, `od` for the coach terminal's
+  token, `uname` for whether the window runs on macOS, which decides the coach's paste chord, and `command -v` for
+  whether the PATH holds `stride-term` and which of Claude Code, Codex and Antigravity it holds; `stride-term`, the
+  coach terminal's helper, by name and as the build `just term` leaves in a dev checkout, which runs only when the PATH
+  holds none, run only while the window offers the coach panel (see the coach terminal's section), whose child on its
+  terminal is the coach's agent, so no declaration names that agent; and `powershell`, which asks Windows for that
+  offset where there is no tz database to ask, after the zone's IANA name is mapped to its Windows id through CLDR's
+  table (`core.Platform`). roc-ray names no operating system to grant by, so all of them are declared everywhere; the
+  window runs `powershell` only when the `sh` script yields no offset for a name that table maps. The origin is
+  OpenFreeMap's, for the map tab's street-map tiles; the addresses are TCP connections to 127.0.0.1, ports 47821 to
+  47836, on the first free one of which the helper serves the coach terminal. The clipboard is read on the coach's paste
+  chord and never written. The variable is `STRIDE_VIZ_STILL`, read once at start, which the capture tools set to 1 to
+  run the window still (see "Still captures"). Captures need no declaration: the platform writes them beneath
+  `captures/`, relative to the working directory, and a capture's status row names the file by that directory's absolute
+  path. Nothing else: no other variable, no other origin, no other program, no clipboard write. Launched with no
+  argument, the window opens and says it has no database.
 - `has` is a reserved word; uppercase identifiers are types.
 
 ## The power view (TAB)
@@ -2505,10 +2529,11 @@ reads `same`), and the largest fall and the largest rise with both values,
 curve, `faster` and `slower`). With nothing to compare it says what the windows hold instead:
 `Nothing in the 90 days before to compare with: your power runs from 320 W for 5 seconds to 262 W for 5 minutes.`, or
 that this window holds no best. The engine reads how hard the sessions behind each window's bests were (`bests_reading`
-in `stride power-curve` and `stride pace-curve`). When neither window held a hard session, the bests are easy efforts,
-and a rise in them is no gain in what the athlete can do; when only one did, the two windows' bests do not compare. The
-headline says which, then reads what did change, the engine's power or speed per heartbeat on steady sessions of the
-sport (`efficiency` in the same commands):
+in `stride power-curve` and `stride pace-curve`). When both windows' bests stand on sessions the engine split and found
+easy, the bests are easy efforts, and a rise in them is no gain in what the athlete can do; when one window held a hard
+session and the other only easy ones, the two windows' bests do not compare. The headline says which, then reads what
+did change, the engine's power or speed per heartbeat on steady sessions of the sport (`efficiency` in the same
+commands):
 `No ride behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. On steady cycling, your power per heartbeat is up 6% against the 90 days before.`,
 or `The last 90 days held a hard ride and the 90 before did not, so their bests do not compare: ...`. Where the engine
 compares the bests only because some sessions behind them carried no heart rate to split, neither window holding a
@@ -2544,9 +2569,9 @@ with a duration that has no best, the session that puts one there.
 
 Under a hairline, the note on the threshold (`src/viz/BestsNote.roc`), in three levels that read apart. A status line in
 the bright ink behind a dot in the health tab's verdict colours: teal for a threshold that is set, gold for one that
-needs attention (none yet, a test due, an answer that could not be read), grey for a sport that uses none
-(`No threshold pace for walking`). Then at most two bullets in the muted ink: why, then what would set it, each the
-engine's sentence or the view's own split where the lines below join them, the first letter raised:
+needs attention (none yet, an unjudged threshold, a test due, an answer that could not be read), grey for a sport that
+uses none (`No threshold pace for walking`). Then at most two bullets in the muted ink: why, then what would set it,
+each the engine's sentence or the view's own split where the lines below join them, the first letter raised:
 `Best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them.`, then the engine's
 `ftp_next`, ending in its marked test's command (`stride mark <id> ftp20`). A command the engine marks with backticks,
 and a value (a time such as `6:40`, a number with its unit such as `96 W`), are drawn in the data face. A bullet left
@@ -2566,21 +2591,24 @@ in force; the note's dot then wears gold. A usable fit is one the engine publish
 inside the sport's own band on a pace curve: 5-100 m swimming, 50-400 m on foot, and an erg's speed fit standing with
 its power fit), and a marked test stays in force for the engine's 90 days. The bands are core Fit's, the rule the engine
 refuses a fit by, so the tab never shows a model the engine would not spend, and a fit's r2 never refuses it (ADR 0013).
-The engine also refuses a fit with a best more than 3% above its curve, which then reaches the tab as no fit. The lines
-the note is split from, its status the words before the dash and its bullets the rest:
+The engine also refuses a fit with a best more than 3% above its curve, which then reaches the tab as no fit. The note's
+cases, each written as its status, then a dash and its bullets:
 
 - due, naming what made the fit unusable:
-  `Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP (now 241 W)`
+  `Test due: FTP now 241 W - your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP`
   when the bests fall on no curve or leave an implausible reserve, which steady efforts give, naming only the durations
   the window has a best at (`your 5 and 20-minute bests`);
   `too few hard 5 to 20-minute efforts in the last 90 days to check your FTP` when fewer than two bests reach the fit. A
   pace curve asks for 20 minutes as hard as you can without stopping and names the threshold pace, and a swim's asks to
   `swim 400 m and 200 m as hard as you can`;
+- a threshold a told effort set (ADR 0032): `told FTP 200 W`, teal, with doctor's words for the told effort;
+- a derived threshold no heart rate judged: `unjudged FTP 114 W`, gold, with why it may stand on easy sessions and what
+  settles it (`Curve.unjudged_words`), or doctor's words when a told effort is on record;
 - a marked test that set the threshold (it is at least the derivation): `FTP 246 W - set by your test on 10-27`;
 - a marked test under the derivation, which then sets the threshold:
   `FTP 241 W - from your best 20 minutes of the last 60 days, higher than your test on 11-14` (`faster than` on a pace
-  curve, and `from your fastest 400 m and 200 m` on a swim's);
-- a usable fit and no test: `FTP 241 W - no test due`;
+  curve, and `from your 400 m and 200 m efforts` on a swim's);
+- a usable fit and no test: `FTP 241 W, no test due`, with the critical power from the fit as its bullet;
 - no critical power because too few of the window's 5 to 20-minute bests were all-out efforts (the engine's `fit_status`
   `no_hard_effort`): the line adds
   `No critical power yet: too few of your 5, 10 and 20-minute bests of the last 90 days were all-out efforts. A 3-minute and a 12-minute all-out effort in one ride would set it.`,
@@ -2660,7 +2688,8 @@ The **values** come from the stored per-activity bests (`activity_metrics.best_*
 a copy in the viz would drift from it, so the view runs `stride power-curve --json` directly — no shell between, so the
 window declares that program by name, beside the two it runs for the zone offset under the configured timezone (`sh` for
 `date`, and `powershell` where Windows has no tz database) — and extracts each field independently, so key ORDER cannot
-silently break the parse, and a missing field reads as an unusable fit, which makes a test due.
+silently break the parse, and a missing field reads as an answer that could not be read, which asks for no test and
+names no number.
 
 ## Session trace view (TAB)
 
@@ -2748,7 +2777,7 @@ tells you whether a block started before the power did.
 
 The trace is **downsampled in SQL** to about `trace_points` (800) samples, every kth one, about one per pixel of plot: a
 long session carries several samples per pixel, and drawing them all shows nothing more. `json_each` reads the stored
-stream directly — SQLite has JSON1, and this platform has no JSON decoder.
+stream inside SQLite, which keeps every kth sample before the window reads any.
 
 Both axes divide by the SAME duration, taken from the stream's last timestamp. Deriving it from the segments instead
 would stretch partial detector coverage across the full width, and the two can differ by less than a pixel, which hides
