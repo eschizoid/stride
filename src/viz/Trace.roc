@@ -102,7 +102,8 @@ Trace :: [].{
 		else 1800.0
 	}
 
-	# Elapsed seconds as m:ss — the axis reads as a clock, which is how a
+	# Elapsed seconds as m:ss, and h:mm:ss from an hour, the way the header
+	# writes a session's time: the axis reads as a clock, which is how a
 	# session is remembered, rather than as a sample count.
 	fmt_clock : F32 -> Str
 	fmt_clock = |s| {
@@ -111,7 +112,8 @@ Trace :: [].{
 			Err(_) => 0.U64
 		}
 		ss = t % 60
-		"${U64.to_str(t // 60)}:${if (ss < 10) ("0") else ""}${U64.to_str(ss)}"
+		two = |n| "${if (n < 10) "0" else ""}${U64.to_str(n)}"
+		if (t >= 3600) "${U64.to_str(t // 3600)}:${two((t // 60) % 60)}:${two(ss)}" else "${U64.to_str(t // 60)}:${two(ss)}"
 	}
 
 	expect {
@@ -138,9 +140,19 @@ Trace :: [].{
 		fmt_clock(0.0) == "0:00"
 			and fmt_clock(600.0) == "10:00"
 			and fmt_clock(65.0) == "1:05"
+			# from an hour, hours as the header writes them: 90:00 is 1:30:00
+			and fmt_clock(3600.0) == "1:00:00" and fmt_clock(5400.0) == "1:30:00" and fmt_clock(4499.0) == "1:14:59" and fmt_clock(3599.0) == "59:59"
 			# a negative never reaches the axis, but it must not underflow U64
 			and fmt_clock(-5.0) == "0:00"
 	}
+
+	# a session's sport as the header names it: in plain words, with the
+	# setting a family reads apart named before it, so a treadmill run reads
+	# "treadmill running" beside the race table that leaves it out
+	session_word : Str, Str -> Str
+	session_word = |sport, setting| Sports.setting_name(sport, setting)
+
+	expect session_word("Run", "treadmill") == "treadmill running" and session_word("Run", "outdoor") == "running" and session_word("WeightTraining", "") == "strength" and session_word("Ride", "indoor") == "indoor cycling" and session_word("Rowing", "erg") == "rowing"
 
 	# the sessions strength_sets can hold rows for: the WeightTraining family
 	# (Sports.canonical), the gate the engine's rebuild of strength_sets joins
@@ -667,7 +679,7 @@ Trace :: [].{
 	hint_for : List(Layer) -> Str
 	hint_for = |ls| {
 		layer_keys = if (List.is_empty(ls)) "" else "   ${Str.join_with(List.map(ls, layer_key), "/")}  ${if (List.len(ls) == 1) "layer" else "layers"}"
-		"[ / ]  older/newer   X  sport filter   shift+[ / ]  compare   C  clear${layer_keys}   wheel/drag/0  zoom/pan/reset   TAB  map"
+		"[ / ]  older/newer   X  sport filter   shift+[ / ]  compare   C  clear${layer_keys}   wheel/drag/0  zoom/pan/reset   TAB  ${Chrome.tab_word(2)}"
 	}
 
 	# the footer with every layer's key, the widest it is drawn
@@ -689,7 +701,7 @@ Trace :: [].{
 
 	# the footer while the picker holds no session: the keys that still act
 	bare_hint_text : Str
-	bare_hint_text = "TAB map   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	bare_hint_text = "TAB ${Chrome.tab_word(2)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# The plot on screen and the scale both traces are judged against: one
 	# scale, or the comparison lies. The plot starts card_pad past pad_l,
@@ -1298,8 +1310,8 @@ Trace :: [].{
 			if List.is_empty(model.trace.ids) {
 				[]
 			} else {
-				sel = (List.get(model.trace.ids, model.trace.sel)) ?? { id: 0, day: model.trace.day, name: "", sport: "", chan: "" }
-				filt = if (model.trace.sport == "") ("all sports") else "${model.trace.sport} only"
+				sel = (List.get(model.trace.ids, model.trace.sel)) ?? { id: 0, day: model.trace.day, name: "", sport: "", chan: "", setting: "" }
+				filt = if (model.trace.sport == "") ("all sports") else "${Sports.plain_name(model.trace.sport)} only"
 				name_room = right - (head_row_end(model, measure) + column_gap)
 				row = |text, size, ink, y, room| in_chart(Scene.data(fit_text(measure, text, size, room), size, ink), cin_right, y, Right)
 				plot_left = if (List.is_empty(model.trace.samples)) cin.x else (geom(model, measure)).left
@@ -1321,7 +1333,7 @@ Trace :: [].{
 					List.concat(
 						name_row,
 						[
-							row("${sel.day}   ${sel.sport}   ${U64.to_str(model.trace.sel + 1)}/${U64.to_str(List.len(model.trace.ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, row1_y, picker_room),
+							row("${sel.day}   ${session_word(sel.sport, sel.setting)}   ${U64.to_str(model.trace.sel + 1)}/${U64.to_str(List.len(model.trace.ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, row1_y, picker_room),
 						],
 					),
 					ghost,
