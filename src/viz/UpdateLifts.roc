@@ -1,5 +1,6 @@
 import core.Bus
 import rr.Devices
+import LiftFacts
 import LiftList
 import LiftPage
 import MapList
@@ -80,11 +81,13 @@ UpdateLifts :: [].{
 			# scrolls it, clamped to its ends; the list is laid out, its foot
 			# included, only on a frame that clicks or turns the wheel over it
 			click = d.mouse.is_button_pressed(Left)
-			over = Marks.inside(m0.x, m0.y, LiftPage.list_rect(model))
+			# the list's card as the page draws it
+			card = (LiftFacts.page(m1)).list
+			over = Marks.inside(m0.x, m0.y, card)
 			acted = over and (click or wheel_by != 0)
 			s3 =
 				if acted {
-					v = LiftList.view(m1, measure)
+					v = LiftList.view(m1, measure, card)
 					s2 = match (click, LiftList.row_at(v, m0.x, m0.y)) {
 						(Bool.True, Ok(n)) => { ..s1, open: n }
 						_ => s1
@@ -96,7 +99,7 @@ UpdateLifts :: [].{
 			# a key or a directive that moved the open lift brings its row into
 			# view; a scroll leaves the open row where the athlete put it
 			moved = s3.open != st.open or s3.find != st.find
-			if (moved) { ..s3, off: LiftList.kept_off({ ..model, lifts: s3 }, measure) } else s3
+			if (moved) { ..s3, off: LiftList.kept_off({ ..model, lifts: s3 }, measure, (LiftFacts.page({ ..model, lifts: s3 })).list) } else s3
 		}
 	}
 

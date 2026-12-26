@@ -238,9 +238,8 @@ LiftList :: [].{
 
 	# the room the rows take: the card's room under the find field while it
 	# is open, from its top otherwise
-	rows_box : Ui.Model -> { card : Labels.Rect, room : Labels.Rect, field : Try(Labels.Rect, [NoField]), top : F32, h : F32 }
-	rows_box = |model| {
-		card = LiftPage.list_rect(model)
+	rows_box : Ui.Model, Labels.Rect -> { card : Labels.Rect, room : Labels.Rect, field : Try(Labels.Rect, [NoField]), top : F32, h : F32 }
+	rows_box = |model, card| {
 		room = Marks.room(card)
 		field = if (model.lifts.find.on) Ok({ x: room.x, y: room.y, w: room.w, h: field_h }) else Err(NoField)
 		top = if (model.lifts.find.on) room.y + field_h + field_gap else room.y
@@ -326,12 +325,12 @@ LiftList :: [].{
 	# The list on screen at the offset the state holds, clamped to its last
 	# offset. The clamp reads the list's foot, so only a frame that draws
 	# the list or scrolls it computes this.
-	view : Ui.Model, Scene.Measure -> View
-	view = |model, measure| view_at(model, measure, model.lifts.off)
+	view : Ui.Model, Scene.Measure, Labels.Rect -> View
+	view = |model, measure, card| view_at(model, measure, card, model.lifts.off)
 
-	view_at : Ui.Model, Scene.Measure, U64 -> View
-	view_at = |model, measure, off0| {
-		b = rows_box(model)
+	view_at : Ui.Model, Scene.Measure, Labels.Rect, U64 -> View
+	view_at = |model, measure, card, off0| {
+		b = rows_box(model, card)
 		units = model.lifts.strength.mass
 		es = all_entries(model)
 		over = outruns(measure, b.room, units, es, b.h)
@@ -346,9 +345,9 @@ LiftList :: [].{
 	# held: unchanged while the row shows, its own place when it stands
 	# above, else the least offset whose rows reach it, found by laying out
 	# the rows between it and the foot of the room alone.
-	kept_off : Ui.Model, Scene.Measure -> U64
-	kept_off = |model, measure| {
-		b = rows_box(model)
+	kept_off : Ui.Model, Scene.Measure, Labels.Rect -> U64
+	kept_off = |model, measure, card| {
+		b = rows_box(model, card)
 		units = model.lifts.strength.mass
 		es = all_entries(model)
 		over = outruns(measure, b.room, units, es, b.h)

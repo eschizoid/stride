@@ -519,9 +519,8 @@ Strength :: [].{
 	no_lifts_text : Str
 	no_lifts_text = "no strength session yet - a weight training session synced from Strava fills this tab, then press R"
 
-	lone_card : Ui.Model -> Labels.Rect
-	lone_card = |model| {
-		p = LiftFacts.page(model)
+	lone_card : Ui.Model, LiftPage.Page -> Labels.Rect
+	lone_card = |model, p| {
 		top = p.list.y
 		{ x: Theme.edge_l, y: top, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: model.win.h - Theme.card_floor - top }
 	}
@@ -529,10 +528,12 @@ Strength :: [].{
 	# the cards the tab draws, the one list it draws them from and the gate
 	# judges
 	boxes : Ui.Model -> List(Labels.Mark)
-	boxes = |model| {
-		p = LiftFacts.page(model)
+	boxes = |model| boxes_of(model, LiftFacts.page(model))
+
+	boxes_of : Ui.Model, LiftPage.Page -> List(Labels.Mark)
+	boxes_of = |model, p| {
 		if bare(model) {
-			[Marks.figure("lifts", lone_card(model))]
+			[Marks.figure("lifts", lone_card(model, p))]
 		} else {
 			List.concat(if (List.is_empty(model.lifts.strength.lifts)) [Marks.figure("lifts", p.list), Marks.figure("numbers", LiftFacts.merged(p))] else [Marks.figure("lifts", p.list), Marks.figure("stage", p.stage), Marks.figure("numbers", p.facts)], if (p.charts) [Marks.figure("sessions each week", p.weeks), Marks.figure("monthly weight", p.tons)] else [])
 		}
@@ -544,7 +545,10 @@ Strength :: [].{
 	Frame : { page : LiftPage.Page, list : LiftList.View, stage : LiftStage.Drawn, card : LiftFacts.Card }
 
 	frame_with : Ui.Model, Scene.Measure -> Frame
-	frame_with = |model, measure| { page: LiftFacts.page(model), list: LiftList.view(model, measure), stage: LiftStage.drawn(model, measure), card: LiftFacts.card(model, measure) }
+	frame_with = |model, measure| {
+		page = LiftFacts.page(model)
+		{ page, list: LiftList.view(model, measure, page.list), stage: LiftStage.drawn(model, measure, page), card: LiftFacts.card(model, measure, page) }
+	}
 
 	# every string the view writes, placed
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -599,7 +603,7 @@ Strength :: [].{
 		hint = if (model.lifts.find.on) find_hint_text else if (LiftPage.shows_body(model)) demo_hint_text else hint_text
 		footer = foot(model, measure, hint)
 		if bare(model) {
-			lone = lone_card(model)
+			lone = lone_card(model, f.page)
 			room = Marks.room(lone)
 			said = List.map_with_index(LiftPage.wrap(measure, empty_text(model), 13.0, Data, room.w), |l, i| at_in(lone)(l, 13.0, room.x, room.y + 2.0 + U64.to_f32(i) * 17.0, Theme.ink_muted))
 			List.join([lead, said, footer])
@@ -699,13 +703,13 @@ Strength :: [].{
 	marks_with = |model, measure, f| {
 		p = f.page
 		if bare(model) {
-			List.concat(Chrome.marks(model), boxes(model))
+			List.concat(Chrome.marks(model), boxes_of(model, p))
 		} else {
 			weeks_room = Marks.room(p.weeks)
 			wa = weeks_axis(measure, model, weeks_room)
 			List.join([
 				Chrome.marks(model),
-				boxes(model),
+				boxes_of(model, p),
 				LiftList.marks(f.list),
 				LiftStage.marks(f.stage),
 				LiftFacts.marks(f.card),
@@ -733,7 +737,7 @@ Strength :: [].{
 	draw_layer! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw_layer! = |model, frame| {
 		measure = Scene.measure_of(model)
-		st = LiftStage.drawn(model, measure)
+		st = LiftStage.drawn(model, measure, LiftFacts.page(model))
 		Marks.draw!(frame, LiftStage.layer_shapes(st))
 		List.for_each!(
 			LiftStage.icons(st.st),
@@ -759,9 +763,9 @@ Strength :: [].{
 	shapes_of : Ui.Model, Scene.Measure, Frame, List(Marks.Shape) -> List(Marks.Shape)
 	shapes_of = |model, measure, f, stage|
 		if bare(model) {
-			Marks.boxes(boxes(model))
+			Marks.boxes(boxes_of(model, f.page))
 		} else {
-			List.join([Marks.boxes(boxes(model)), LiftList.shapes(model, f.list), stage, LiftFacts.shapes(f.card), key_shapes(model, measure, f.page), Chart.shapes(charts_of(model, measure, f.page))])
+			List.join([Marks.boxes(boxes_of(model, f.page)), LiftList.shapes(model, f.list), stage, LiftFacts.shapes(f.card), key_shapes(model, measure, f.page), Chart.shapes(charts_of(model, measure, f.page))])
 		}
 
 	# the sessions key's swatches, in the colours the stacks draw their parts

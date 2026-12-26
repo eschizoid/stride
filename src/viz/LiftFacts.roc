@@ -48,10 +48,10 @@ LiftFacts :: [].{
 	# A fact: its label, its value in its tone, a change after the value in
 	# a tone of its own ("" for none), and a faint line under it ("" for
 	# none).
-	Fact : { label : Str, value : Str, tone : Tone, tail : Str, tail_tone : Tone, under : Str }
+	Fact : { label : Str, value : Str, tone : Tone, tail : Str, tail_tone : Tone, under : Str, peak : Str }
 
 	fact : Str, Str, Tone -> Fact
-	fact = |label, value, tone| { label, value, tone, tail: "", tail_tone: Plain, under: "" }
+	fact = |label, value, tone| { label, value, tone, tail: "", tail_tone: Plain, under: "", peak: "" }
 
 	# ── what the card says ─────────────────────────────────────────────────
 	# A lift's heaviest weight: its first and latest heaviest weights a day
@@ -73,22 +73,22 @@ LiftFacts :: [].{
 				Down => { text: "down ${change_text(units, first.kg - latest.kg)}", tone: Drop }
 				Flat => { text: "about the same", tone: Reason }
 			}
-			{ label: "heaviest weight", value: ends, tone: Plain, tail: change.text, tail_tone: change.tone, under: since(first.day, n) }
+			{ label: "heaviest weight", value: ends, tone: Plain, tail: change.text, tail_tone: change.tone, under: since(first.day, n), peak: peak_of(List.map(l.points, |p| { day: p.day, v: p.kg }), |kg| "heaviest ${LiftPage.mass(units, kg)}", today) }
 		} else if n == 1 {
 			fact("heaviest weight", "${LiftPage.mass(units, ((List.first(l.points)) ?? { day: "", kg: 0.0 }).kg)}, one day so far", Plain)
 		} else {
-			body = |label, pts, unit| {
+			body = |label, pts, unit, peak_word| {
 				first = (List.first(pts)) ?? { day: "", n: 0 }
 				latest = (List.last(pts)) ?? first
 				if List.len(pts) <= 1 {
 					fact(label, "${I64.to_str(latest.n)}${unit}, one day so far", Plain)
 				} else {
-					{ ..fact(label, "${I64.to_str(first.n)}${unit} to ${I64.to_str(latest.n)}${unit}", Plain), under: since(first.day, List.len(pts)) }
+					{ ..fact(label, "${I64.to_str(first.n)}${unit} to ${I64.to_str(latest.n)}${unit}", Plain), under: since(first.day, List.len(pts)), peak: peak_of(List.map(pts, |p| { day: p.day, v: I64.to_f64(p.n) }), |v| peak_word(F64.round_to_i64_try(v) ?? 0), today) }
 				}
 			}
 			match l.body {
-				Reps(pts) => body("most reps in a set", pts, "")
-				Holds(pts) => body("longest hold", pts, " s")
+				Reps(pts) => body("most reps in a set", pts, "", |k| "most ${I64.to_str(k)} reps")
+				Holds(pts) => body("longest hold", pts, " s", |k| "longest ${I64.to_str(k)} s")
 				NoBody => fact("heaviest weight", "no weight logged", Reason)
 			}
 		}
@@ -113,6 +113,20 @@ LiftFacts :: [].{
 	# a weight's number without its unit
 	bare : Str -> Str
 	bare = |m| Str.drop_suffix(Str.drop_suffix(m, " kg"), " lb")
+
+	# The day a lift peaked, where that day stands strictly above both its
+	# first and its latest day, a tie going to the latest such day: the
+	# range under its label names only the ends, so the line under it names
+	# the peak ("heaviest 25 kg on 3 Nov"); "" where the peak is an end.
+	peak_of : List({ day : Str, v : F64 }), (F64 -> Str), Str -> Str
+	peak_of = |pts, word, today|
+		match (List.first(pts), List.last(pts)) {
+			(Ok(a), Ok(b)) => {
+				top = List.fold(pts, a, |m, p| if (p.v >= m.v) p else m)
+				if (top.v > a.v and top.v > b.v) "${word(top.v)} on ${LiftPage.dated(today, top.day)}" else ""
+			}
+			_ => ""
+		}
 
 	# A lift whose sets were stored before stride kept whether a set was
 	# done per side cannot be read for a one-rep max: a per-side set's reps
@@ -297,7 +311,7 @@ LiftFacts :: [].{
 
 	# A block of the card, laid from its top: its lines, its height and
 	# what it adds (the strip, the muscles).
-	Block : { lines : List(Line), h : F32, strip : Try(Strip, [NoStrip]), bars : List(DemoStage.Bar) }
+	Block : { lines : List(Line), h : F32, strip : Try(Strip, [NoStrip]), bars : List(DemoStage.Bar), facts : U64 }
 
 	# the strip's plot: its box, its points, its two ticks and the months
 	Strip : { box : Labels.Rect, pts : List(Labels.Pt), ticks : List({ y : F32, label : Str }), months : List({ x : F32, label : Str }) }
@@ -306,7 +320,7 @@ LiftFacts :: [].{
 	line = |text, x, y, align, size, face, color| { text, x, y, align, size, face, color }
 
 	block : List(Line), F32 -> Block
-	block = |lines, h| { lines, h, strip: Err(NoStrip), bars: [] }
+	block = |lines, h| { lines, h, strip: Err(NoStrip), bars: [], facts: 0 }
 
 	# A fact's row from y: the label at the left and the value at the
 	# right, the change after it in its own tone; the value on the lines
@@ -340,10 +354,25 @@ LiftFacts :: [].{
 				tl = List.map_with_index(tail, |t, i| line(t, right, y + fact_pitch + value_drop + U64.to_f32(List.len(head) + i) * value_pitch, Right, fact_size, Data, tone_c(f.tail_tone)))
 				{ lines: List.concat(hl, tl), h: fact_pitch + U64.to_f32(List.len(head) + List.len(tail)) * value_pitch }
 			}
-		under = if (f.under == "") [] else LiftPage.wrap(measure, f.under, small_size, Data, room.w)
+		under = under_lines(measure, f, room.w)
 		ul = List.map_with_index(under, |t, i| line(t, right, y + value.h + 1.0 + U64.to_f32(i) * small_pitch, Right, small_size, Data, Theme.ink_faint))
 		{ lines: List.join([label, value.lines, ul]), h: value.h + U64.to_f32(List.len(under)) * small_pitch }
 	}
+
+	# The faint line under a value: its days and, where the lift peaked
+	# between its ends, the peak after them on the same line where both fit,
+	# else on lines of its own, never cut.
+	under_lines : Scene.Measure, Fact, F32 -> List(Str)
+	under_lines = |measure, f, w|
+		if f.under == "" {
+			[]
+		} else if f.peak == "" {
+			LiftPage.wrap(measure, f.under, small_size, Data, w)
+		} else if measure("${f.under}, ${f.peak}", small_size, Data) <= w {
+			["${f.under}, ${f.peak}"]
+		} else {
+			List.concat(LiftPage.wrap(measure, "${f.under},", small_size, Data, w), LiftPage.wrap(measure, f.peak, small_size, Data, w))
+		}
 
 	# a text's lines at the small size in the faint ink from y, wrapped to
 	# the room, and their height
@@ -398,7 +427,7 @@ LiftFacts :: [].{
 		pts = List.map2(days, s.pts, |d, p| { x: x_of(d), y: box.y + box.h - LiftPage.f32(p.v) / scale_hi * box.h })
 		top_label = if (s.unit == "reps") U64.to_str(F32.round_to_u64_try(scale_hi) ?? 0) else "${U64.to_str(F32.round_to_u64_try(scale_hi) ?? 0)} ${s.unit}"
 		strip = { box, pts, ticks: [{ y: box.y, label: top_label }, { y: box.y + box.h, label: "0" }], months: LiftPage.month_marks(today, s.pts, d0, d1, x_of) }
-		{ lines: title.lines, h: DemoStage.gap_between + title.h + DemoStage.gap_in + ph + months_h, strip: Ok(strip), bars: [] }
+		{ lines: title.lines, h: DemoStage.gap_between + title.h + DemoStage.gap_in + ph + months_h, strip: Ok(strip), bars: [], facts: 0 }
 	}
 
 	# The muscles it works from y, most first, each a row: its name at the
@@ -424,7 +453,7 @@ LiftFacts :: [].{
 				{ name: m.name, index: m.index, row: { x: cx - 4.0, y: ry - 1.0, w: (if (cols > 1) muscle_col else room.w + 4.0), h: muscle_pitch }, bar: { x: cx + column, y: ry + 3.0, w: F32.max(2.0, bar_most * share), h: bar_h }, on: DemoStage.lit(ask, m.index) }
 			},
 		)
-		{ lines: head.lines, h: DemoStage.gap_between + head.h + U64.to_f32(rows) * muscle_pitch, strip: Err(NoStrip), bars }
+		{ lines: head.lines, h: DemoStage.gap_between + head.h + U64.to_f32(rows) * muscle_pitch, strip: Err(NoStrip), bars, facts: 0 }
 	}
 
 	# The muscles stand in two columns, filled down the first and then the
@@ -455,7 +484,7 @@ LiftFacts :: [].{
 	}
 
 	# ── the card ───────────────────────────────────────────────────────────
-	Card : { region : Labels.Rect, lines : List(Line), strip : Try(Strip, [NoStrip]), bars : List(DemoStage.Bar), mx : F32, my : F32 }
+	Card : { region : Labels.Rect, lines : List(Line), strip : Try(Strip, [NoStrip]), bars : List(DemoStage.Bar), mx : F32, my : F32, left : U64, left_facts : U64 }
 
 	# the movement the card speaks for: shown or opening for the open lift
 	shown_for : Ui.Model, Db.Lift -> Try(StateLifts.Shown, [NotShown])
@@ -502,7 +531,7 @@ LiftFacts :: [].{
 			}
 			Err(_) => []
 		}
-		List.concat([t, block(a.lines, a.h), block(w.lines, w.h + DemoStage.gap_in), block(o.lines, o.h + DemoStage.gap_in), block(p.lines, p.h)], extra)
+		List.concat([t, { ..block(a.lines, a.h), facts: 1 }, { ..block(w.lines, w.h + DemoStage.gap_in), facts: 1 }, { ..block(o.lines, o.h + DemoStage.gap_in), facts: 2 }, { ..block(p.lines, p.h), facts: 1 }], extra)
 	}
 
 	# the card's whole height for a lift in a card `w` wide, padding
@@ -520,8 +549,8 @@ LiftFacts :: [].{
 	# The card in its region: every block while the room holds them; else the
 	# strip shrunk toward strip_least first, then the blocks that fit from
 	# the top over a last line counting the rest, the name always.
-	card : Ui.Model, Scene.Measure -> Card
-	card = |model, measure| card_in(model, measure, region_of(model, page(model)))
+	card : Ui.Model, Scene.Measure, LiftPage.Page -> Card
+	card = |model, measure, p| card_in(model, measure, region_of(model, p))
 
 	# The card's region: the numbers card, or while no lift has its sets
 	# logged the one card that spans the stage's and the numbers' columns, so
@@ -541,7 +570,7 @@ LiftFacts :: [].{
 	card_in : Ui.Model, Scene.Measure, Labels.Rect -> Card
 	card_in = |model, measure, region| {
 		room = Marks.room(region)
-		base = { region, lines: [], strip: Err(NoStrip), bars: [], mx: model.mouse_x, my: model.mouse_y }
+		base = { region, lines: [], strip: Err(NoStrip), bars: [], mx: model.mouse_x, my: model.mouse_y, left: 0, left_facts: 0 }
 		match LiftPage.open_lift(model) {
 			Err(_) => {
 				said = empty_lines(measure, room.w)
@@ -585,7 +614,7 @@ LiftFacts :: [].{
 				left = kept_left.left
 				more = if (left == 0) [] else [line(more_line(measure, left, room.w), room.x, room.y + room.h - small_pitch, Left, small_size, Data, Theme.ink_faint)]
 				strip = (List.find_first(kept, |b| b.strip.is_ok())).map_ok(|b| b.strip) ?? Err(NoStrip)
-				{ ..base, lines: List.concat(List.join(List.map(kept, |b| b.lines)), more), strip, bars: List.join(List.map(kept, |b| b.bars)) }
+				{ ..base, lines: List.concat(List.join(List.map(kept, |b| b.lines)), more), strip, bars: List.join(List.map(kept, |b| b.bars)), left, left_facts: List.fold(bs, 0, |a, b| a + b.facts) - List.fold(kept, 0, |a, b| a + b.facts) }
 			}
 		}
 	}
@@ -803,8 +832,8 @@ expect LiftFacts.range_text(Metric, 8.0, 18.0) == "8 to 18 kg" and LiftFacts.cha
 # cuts none.
 expect {
 	bar = |i| { name: "M${U64.to_str(i)}", index: i, row: { x: 0.0, y: 0.0, w: 10.0, h: 12.0 }, bar: { x: 0.0, y: 0.0, w: 10.0, h: 6.0 }, on: Bool.True }
-	block = |n, rows| { lines: [], h: 23.0 + U64.to_f32(rows) * 12.0, strip: Err(NoStrip), bars: List.map_with_index(List.repeat({}, n), |_u, i| bar(i)) }
-	facts = { lines: [], h: 200.0, strip: Err(NoStrip), bars: [] }
+	block = |n, rows| { lines: [], h: 23.0 + U64.to_f32(rows) * 12.0, strip: Err(NoStrip), bars: List.map_with_index(List.repeat({}, n), |_u, i| bar(i)), facts: 0 }
+	facts = { lines: [], h: 200.0, strip: Err(NoStrip), bars: [], facts: 5 }
 	cut = |n, rows, w, fit| LiftFacts.muscle_cut([facts, block(n, rows)], 223.0 + U64.to_f32(rows) * 12.0, fit, w)
 	LiftFacts.columns_in(248.0, 6) == 2 and LiftFacts.muscle_rows_of(6, 2) == 3 and LiftFacts.muscle_rows_of(1, 1) == 1 and LiftFacts.columns_in(248.0, 1) == 1 and LiftFacts.columns_in(184.0, 6) == 1
 		and cut(6, 3, 248.0, 273.0).is_err()
@@ -824,4 +853,21 @@ expect {
 			List.any(ls, |l| Str.contains(l, "press U")) and List.any(ls, |l| Str.contains(l, "3 x 10 • 18 kg,")) and List.all(ls, |l| !(Str.ends_with(l, "press")) and !(Str.ends_with(l, "...")))
 		},
 	)
+}
+
+# A lift that peaked between its ends names its peak under the range,
+# strictly above both ends, a tie going to the latest day; a lift whose
+# peak is an end names none; reps and holds say what they count
+expect {
+	p = |d, kg| { day: d, kg }
+	l = |pts| { exercise: "Goblet Squat", points: pts, e1rm: HoldsOnly, trend: NoEstimate, days: 3, last_day: "2026-12-24", last_sets: [], body: NoBody }
+	peaked = LiftFacts.weight_fact(Metric, "2026-12-25", l([p("2026-08-14", 8.0), p("2026-11-03", 25.0), p("2026-11-20", 25.0), p("2026-12-24", 18.0)]))
+	rising = LiftFacts.weight_fact(Metric, "2026-12-25", l([p("2026-08-14", 8.0), p("2026-11-03", 12.0), p("2026-12-24", 18.0)]))
+	reps = LiftFacts.weight_fact(Metric, "2026-12-25", { ..l([]), body: Reps([{ day: "2026-12-01", n: 12 }, { day: "2026-12-10", n: 18 }, { day: "2026-12-24", n: 15 }]) })
+	hold = LiftFacts.weight_fact(Metric, "2026-12-25", { ..l([]), body: Holds([{ day: "2026-12-01", n: 30 }, { day: "2026-12-10", n: 60 }, { day: "2026-12-24", n: 45 }]) })
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 5.4
+	(peaked.peak, peaked.value) == ("heaviest 25 kg on 20 Nov", "8 to 18 kg") and rising.peak == ""
+		and reps.peak == "most 18 reps on 10 Dec" and hold.peak == "longest 60 s on 10 Dec"
+		and LiftFacts.under_lines(m, peaked, 400.0) == ["since 14 Aug, on 4 days, heaviest 25 kg on 20 Nov"]
+		and LiftFacts.under_lines(m, peaked, 200.0) == ["since 14 Aug, on 4 days,", "heaviest 25 kg on 20 Nov"]
 }

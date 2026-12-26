@@ -13,12 +13,12 @@ import UpdateDemo
 
 DemoStage :: [].{
 	# The lifts page's stage while the open lift's movement shows or opens.
-	# The picture has its own rectangle, the stage card's whole width from
-	# its top edge down to the band at the card's foot, and no word, number
-	# or chip stands inside it. The body is drawn into a picture of its own
-	# on a clear ground, so the card's rounded corners show round it, and the
-	# camera fits the box the movement sweeps with a twelfth to spare
-	# (DemoView), so the body never meets the edge.
+	# The picture has its own rectangle, the stage card's width inside its
+	# rounded corners (picture_in) from its top edge down to the band at the
+	# card's foot, and no word, number or chip stands inside it. The body is
+	# drawn into a picture of its own on a clear ground, and the camera fits
+	# the box the movement sweeps with a twelfth to spare (DemoView), so the
+	# body never meets the edge.
 	#
 	# The band, on a stage whose room is at least wide_least wide: a row
 	# holding the words "watch for" at the left and the clock's chips at the
@@ -28,7 +28,8 @@ DemoStage :: [].{
 	# beside the coach panel: "watch for" with a chip of each mistake's
 	# number, a line naming the mistake shown or under the pointer (the
 	# first when neither), and the clock's chips from the left edge under
-	# it, wrapping in the room. The muscles stand in the numbers card.
+	# it, wrapping in the room, their rows kept for the wrong and right
+	# switch. The muscles stand in the numbers card.
 
 	Bar : { name : Str, index : U64, row : Labels.Rect, bar : Labels.Rect, on : Bool }
 
@@ -95,13 +96,26 @@ DemoStage :: [].{
 	name_lines : Scene.Measure, StateLifts.Shown, F32 -> U64
 	name_lines = |measure, s, w| List.fold(List.map_with_index(List.take_first(s.mistakes, 3), |_m, i| i), 0, |a, i| U64.max(a, List.len(named(measure, s, i, w))))
 
-	# the narrow band's height in a room w wide: the row of numbers, the
-	# naming line, then the clock's rows
+	# The narrow band's height in a room w wide: the row of numbers, the
+	# naming line, then the clock's rows, as many as the clock takes with a
+	# mistake shown, its wrong and right switch among them, so showing one
+	# moves no row and the body does not jump.
 	narrow_h : Scene.Measure, F32, StateLifts.Shown, StateLifts.Demo -> F32
 	narrow_h = |measure, w, s, d| {
-		k = DemoChips.rows_in(measure, w, DemoChips.clock(d))
+		k = clock_rows(measure, w, d)
 		clock = U64.to_f32(k) * row_h + U64.to_f32(U64.max(1, k) - 1) * gap_in
 		if (List.is_empty(s.mistakes)) clock else row_h + gap_in + U64.to_f32(name_lines(measure, s, w)) * name_pitch + gap_between + clock
+	}
+
+	# the rows the clock's chips take in w with a mistake shown
+	clock_rows : Scene.Measure, F32, StateLifts.Demo -> U64
+	clock_rows = |measure, w, d| {
+		ask = d.ask
+		shown = match ask.mistake {
+			None => { ..d, ask: { ..ask, mistake: Wrong("") } }
+			_ => d
+		}
+		DemoChips.rows_in(measure, w, DemoChips.clock(shown))
 	}
 
 	# the band's height for a stage whose room is w wide
@@ -109,8 +123,8 @@ DemoStage :: [].{
 	band_h = |measure, w, s| if (wide(w)) wide_h else narrow_h(measure, w, s, StateLifts.no_demo)
 
 	# The stage laid out in its card `box`: the picture from the card's top
-	# edge, its full width, down to the band, and the band in the room's
-	# foot.
+	# edge, its width inside its rounded corners, down to the band, and the
+	# band in the room's foot.
 	lay : Scene.Measure, Labels.Rect, StateLifts.Demo, StateLifts.Shown, F32, F32 -> Lay
 	lay = |measure, box, d, s, mx, my| {
 		room = Marks.room(box)
@@ -119,7 +133,7 @@ DemoStage :: [].{
 			clock = DemoChips.ending(measure, room.x + room.w, top, DemoChips.clock(d))
 			watch = DemoChips.flow(measure, room.x, room.w, top + row_h + gap_in, worded(s, d.ask))
 			label = if (List.is_empty(s.mistakes)) [] else [{ text: watch_text, x: room.x, y: top + (row_h - text_size) / 2.0, color: Theme.ink_faint, region: box }]
-			picture = { x: box.x, y: box.y, w: box.w, h: F32.max(0, top - box.y) }
+			picture = picture_in(box, top)
 			{ picture, fit: picture, chips: List.concat(clock, watch), lines: label, mx, my }
 		} else {
 			top = room.y + room.h - narrow_h(measure, room.w, s, d)
@@ -136,10 +150,16 @@ DemoStage :: [].{
 			names = if (List.is_empty(s.mistakes)) [] else List.map_with_index(named(measure, s, which, room.w), |t, i| { text: t, x: room.x, y: name_top + U64.to_f32(i) * name_pitch, color: Theme.ink_muted, region: box })
 			clock_top = if (List.is_empty(s.mistakes)) top else name_top + U64.to_f32(name_lines(measure, s, room.w)) * name_pitch + gap_between
 			clock = DemoChips.flow(measure, room.x, room.w, clock_top, DemoChips.clock(d))
-			picture = { x: box.x, y: box.y, w: box.w, h: F32.max(0, top - box.y) }
+			picture = picture_in(box, top)
 			{ picture, fit: picture, chips: List.concat(nums, clock), lines: List.concat(label, names), mx, my }
 		}
 	}
+
+	# The picture's rectangle in the card `box`, down to the band's top: the
+	# card's width less its corner radius on each side, so however far the
+	# body is zoomed it never reaches past the card's rounded corners.
+	picture_in : Labels.Rect, F32 -> Labels.Rect
+	picture_in = |box, top| { x: box.x + Theme.card_r, y: box.y, w: F32.max(0, box.w - 2 * Theme.card_r), h: F32.max(0, top - box.y) }
 
 	shown_id : StateLifts.Ask -> Str
 	shown_id = |ask|
@@ -185,7 +205,8 @@ DemoStage :: [].{
 }
 
 # On the default window's stage and on a narrow one beside the coach
-# panel: the picture spans the card's width from its top edge, holds no
+# panel: the picture spans the card's width inside its corners from its
+# top edge, holds no
 # word, number or chip, every chip stands in the room, the picture keeps
 # more than half the card's height, and a barbell two metres and a fifth
 # wide over a body a metre and nine tall fits the picture, its width never
@@ -201,7 +222,7 @@ expect {
 		l = DemoStage.lay(measure, box, d, s, 0, 0)
 		per_point = DemoView.metres_per_point(bar, l.fit, 1)
 		words = List.map(l.lines, |ln| { x: ln.x, y: ln.y, w: measure(ln.text, 11, Data), h: 11 })
-		l.picture.x == box.x and l.picture.w == box.w and l.picture.y == box.y
+		l.picture.x == box.x + Theme.card_r and l.picture.w == box.w - 2 * Theme.card_r and l.picture.y == box.y
 			and List.all(l.chips, |c| !(meets(c.control.box, l.picture)) and inside(c.control.box, Marks.room(box)))
 			and List.all(words, |w| !(meets(w, l.picture)))
 			and l.picture.h > 0.5 * box.h
@@ -224,4 +245,16 @@ expect {
 	none = DemoStage.lay(measure, box, StateLifts.no_demo, s, -1, -1)
 	numbers = List.keep_if(l.chips, |c| List.any(c.control.segs, |sg| sg.label == "1" or sg.label == "2"))
 	List.len(numbers) == 2 and List.any(l.lines, |ln| ln.text == "2 Heels come off the floor") and List.any(none.lines, |ln| ln.text == "1 Knees cave in")
+}
+
+# on a narrow stage, showing a mistake adds the wrong and right switch to
+# the clock's chips and moves neither the band nor the picture
+expect {
+	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 5.41
+	s = { lift: "Goblet Squat", clip: "", name: "", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "heels", label: "Heels come off the floor", region: "feet" }], muscles: [] }
+	ask = StateLifts.no_demo.ask
+	box = { x: 176, y: 92, w: 216, h: 298 }
+	none = DemoStage.lay(measure, box, StateLifts.no_demo, s, -1, -1)
+	shown = DemoStage.lay(measure, box, { ..StateLifts.no_demo, ask: { ..ask, mistake: Wrong("knees") } }, s, -1, -1)
+	none.picture == shown.picture and List.all(shown.chips, |c| c.control.box.y + c.control.box.h <= box.y + box.h - 16.0 + 0.01)
 }

@@ -21,13 +21,11 @@ DemoDraw :: [].{
 	#  - floor, floor_scale: flat discs at the clip's soft spots on the
 	#    floor, each that share of the spot's radius
 	#  - figure, figure_dim, light: the body's tint (times its light and its
-	#    skin picture), the tint it drops to while a right form is marked,
-	#    and how bright the light is
+	#    skin picture), the tint it drops to while a mistake is shown, and how
+	#    bright the light is
 	#  - muscle: the working muscles' colour
-	#  - wrong, right, mark_strength, right_strength: a mistake's mark on each
-	#    form, and how much of it the middle of the region takes on the wrong
-	#    form and on the right one, the right one whole so it reads white
-	#    against the faint body
+	#  - wrong, right, mark_strength: a mistake's mark on each form, and how
+	#    much of it the middle of the region takes
 	#  - plate, handle, equipment_light: plates, pads and frames; handles,
 	#    bars and pins; and how bright the light on them is
 	#  - water: the surface a swimming clip moves in
@@ -42,7 +40,6 @@ DemoDraw :: [].{
 		wrong : Rgb,
 		right : Rgb,
 		mark_strength : F32,
-		right_strength : F32,
 		plate : Rgb,
 		handle : Rgb,
 		equipment_light : F32,
@@ -70,7 +67,7 @@ DemoDraw :: [].{
 
 	# The designed look, in the window's tokens: the card behind the body,
 	# the panel's dark for the floor, the muted ink for the body and the faint
-	# ink while a right form is marked, the alarm on a wrong form and the
+	# ink while a mistake is shown, the alarm on a wrong form and the
 	# brightest ink on a right one, the first zone grey for plates, pads and
 	# frames and the faint ink for handles and bars. The muscles wear the working
 	# muscle's green.
@@ -85,8 +82,7 @@ DemoDraw :: [].{
 		muscle: rgb_of(Theme.muscle_c),
 		wrong: rgb_of(Theme.alarm_c),
 		right: rgb_of(Theme.ink),
-		mark_strength: 0.9,
-		right_strength: 1,
+		mark_strength: 1,
 		plate: rgb_of(Theme.step(Theme.zone_ramp, 0)),
 		handle: rgb_of(Theme.ink_faint),
 		equipment_light: 1,
@@ -448,6 +444,26 @@ DemoDraw :: [].{
 		{ at: { x: v(0), y: v(1), z: v(2) }, q: DemoPose.qnorm(q0) }
 	}
 
+	# The picture the body is drawn with: its skin, whose shading carries the
+	# muscles' relief, and while a mistake is shown, wrong or right, the plain
+	# white, so the body reads as a shaded clay figure and the mark takes its
+	# own colour whole; turning the form changes only the mark's colour.
+	Texture : [Skin, Plain]
+
+	texture_for : [None, Wrong(Str), Right(Str)] -> Texture
+	texture_for = |mistake|
+		match mistake {
+			None => Skin
+			_ => Plain
+		}
+
+	body_texture : Run -> Draw.Texture
+	body_texture = |run|
+		match texture_for(run.ask.mistake) {
+			Skin => run.demo.skin
+			Plain => run.demo.plain
+		}
+
 	# The light, the colours and the vertices of the skin in `run.pts`.
 	shade : Run, DemoPose.Posed -> Run
 	shade = |run, posed| {
@@ -455,8 +471,9 @@ DemoDraw :: [].{
 		ls = DemoPose.lights_for(run.view_to.from)
 		l = run.look
 		(marker, figure, strength) = match run.ask.mistake {
-			Right(_) => (l.right, l.figure_dim, l.right_strength)
-			_ => (l.wrong, l.figure, l.mark_strength)
+			Right(_) => (l.right, l.figure_dim, l.mark_strength)
+			Wrong(_) => (l.wrong, l.figure_dim, l.mark_strength)
+			None => (l.wrong, l.figure, l.mark_strength)
 		}
 		tint = DemoPose.tints(body.rig, run.pts, ls, { muscle: run.muscle, mark: run.mark, figure, light: l.light, accent: l.muscle, accent_strength: 1, marker, marker_strength: strength })
 		kit_shade = { plate: l.plate, handle: l.handle, bright: l.equipment_light }
@@ -635,7 +652,7 @@ DemoDraw :: [].{
 			cam,
 			|g| {
 				g.textured_triangles_3d!({ texture: run.demo.plain, vertices: run.floor.verts, indices: run.floor.indices })
-				g.textured_triangles_3d!({ texture: run.demo.skin, vertices: run.verts, indices: body.rig.indices })
+				g.textured_triangles_3d!({ texture: body_texture(run), vertices: run.verts, indices: body.rig.indices })
 				List.for_each!(
 					List.map2(run.demo.kits, run.kit_verts, |pl, v| { indices: pl.kit.indices, verts: v }),
 					|k| g.textured_triangles_3d!({ texture: run.demo.plain, vertices: k.verts, indices: k.indices }),
@@ -666,7 +683,7 @@ DemoDraw :: [].{
 					cam,
 					|g| {
 						g.textured_triangles_3d!({ texture: run.demo.plain, vertices: run.floor.verts, indices: run.floor.indices })
-						g.textured_triangles_3d!({ texture: run.demo.skin, vertices: run.verts, indices: body.rig.indices })
+						g.textured_triangles_3d!({ texture: body_texture(run), vertices: run.verts, indices: body.rig.indices })
 						List.for_each!(
 							List.map2(run.demo.kits, run.kit_verts, |pl, v| { indices: pl.kit.indices, verts: v }),
 							|k| g.textured_triangles_3d!({ texture: run.demo.plain, vertices: k.verts, indices: k.indices }),
@@ -681,7 +698,9 @@ DemoDraw :: [].{
 }
 
 # the camera eases to a mistake's view over 0.45 s of frames, and a frame
-# that moves no time, a still window's, shows it settled; the right form's
-# mark is whole, the wrong form's nine tenths
+# that moves no time, a still window's, shows it settled; a shown mistake,
+# wrong or right, draws the body plain with its mark whole, and a cleared
+# one draws the skin
 expect DemoDraw.eased(0, 0) == 1 and (DemoDraw.eased(0, 0.225) - 0.5).abs() < 0.001 and DemoDraw.eased(0.9, 0.1) == 1
-	and DemoDraw.look.right_strength == 1 and DemoDraw.look.mark_strength == 0.9
+	and DemoDraw.look.mark_strength == 1
+	and DemoDraw.texture_for(Wrong("knees")) == Plain and DemoDraw.texture_for(Right("knees")) == Plain and DemoDraw.texture_for(None) == Skin

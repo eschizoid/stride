@@ -164,10 +164,6 @@ LiftPage :: [].{
 		}
 	}
 
-	# the list's card, which no other card's height moves
-	list_rect : Ui.Model -> Labels.Rect
-	list_rect = |model| (layout_with(model.win, lead_count(Scene.measure_of(model), model.win, !(List.is_empty(model.lifts.strength.lifts))), |_w| 0.0, stage_least)).list
-
 	# ── the lifts in the list's order ──────────────────────────────────────
 	# The last session's lifts first, in the order it logged them, then
 	# every other lift ever logged as the book orders it, the newest first.
@@ -533,7 +529,7 @@ LiftPage :: [].{
 		}
 }
 
-# The spec's default window: the cards from y 100 to 556, the list 240
+# The default window: the cards from y 100 to 556, the list 240
 # wide at x 36, the stage 352 wide at x 292 and the numbers 280 wide at
 # x 660; the top row ending at 420 over a charts' row 120 tall, the
 # sessions chart under the list and the stage and the monthly weight under

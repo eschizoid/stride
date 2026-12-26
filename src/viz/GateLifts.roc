@@ -294,29 +294,90 @@ expect List.all(
 	},
 )
 
-# The page holds beside the coach panel: at every share the panel leaves
-# the views, the stage keeps its least height, a Narrow window's numbers
-# card is 150 tall and a Half one's at least that, and the list keeps its
-# least width.
-expect List.all(
-	GateKit.panel_sizes,
-	|sz| {
-		p = LiftPage.layout(sz)
-		p.stage.h >= LiftPage.stage_least and p.facts.h >= LiftPage.numbers_least - 0.01 and (!(Theme.narrow(sz.w)) or (p.facts.h - LiftPage.numbers_least).abs() < 0.01) and p.list.w >= 124.0
-	},
-)
+# The page holds as it is drawn (LiftFacts.page), over the panel's widths
+# and a sweep of heights, with the movement showing and not: the stage
+# keeps its least, a body's picture keeping 120 wherever the charts' row is
+# drawn; a Narrow numbers card is 150 tall and a Half one at least that;
+# the list keeps its least width; and the list's rows, their count and
+# their scrollbar stand in the card the page draws, so a click on the last
+# row shown opens it.
+expect {
+	widths = List.map(GateKit.panel_sizes, |s| s.w)
+	heights = List.map_with_index(List.repeat({}, 22), |_u, i| 560.0 + U64.to_f32(i) * 16.0)
+	models = List.join(
+		List.map(
+			widths,
+			|w| List.join(
+				List.map(
+					heights,
+					|h| {
+						base = { ..GateKit.athlete_model(GateKit.first_athlete, { w, h }), view: 9 }
+						m = { ..base, lifts: { ..base.lifts, strength: GateLifts.strength_of(Metric) } }
+						[m, GateLifts.moving(m, None)]
+					},
+				),
+			),
+		),
+	)
+	List.all(
+		models,
+		|m| {
+			p = LiftFacts.page(m)
+			v = LiftList.view(m, GateKit.measure, p.list)
+			st = LiftStage.stage_in(m, GateKit.measure, p.stage)
+			picture_ok = match st.lay {
+				Ok(l) => !(p.charts) or Theme.full(m.win.w) or l.picture.h >= LiftPage.picture_least - 0.01
+				Err(_) => Bool.True
+			}
+			numbers_ok = Theme.full(m.win.w) or p.facts.h >= LiftPage.numbers_least - 0.01
+			narrow_ok = !(Theme.narrow(m.win.w)) or (p.facts.h - LiftPage.numbers_least).abs() < 0.01
+			v.card == p.list and v.bar.bottom <= p.list.y + p.list.h - Theme.card_pad + 0.01 and picture_ok and numbers_ok and narrow_ok and p.list.w >= 124.0
+		},
+	)
+}
+
+# At 735 by 640 with the movement showing, a click on the last row the
+# list draws opens that lift: the update reads the card the page draws.
+expect {
+	base = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 735.0, h: 640.0 }), view: 9 }
+	m = GateLifts.moving({ ..base, lifts: { ..base.lifts, strength: GateLifts.strength_of(Metric) } }, None)
+	v = LiftList.view(m, GateKit.measure, (LiftFacts.page(m)).list)
+	rows = List.keep_if(
+		v.shown,
+		|s| match s.item.kind {
+			Row(_) => Bool.True
+			_ => Bool.False
+		},
+	)
+	match List.last(rows) {
+		Ok(s) => {
+			name = match s.item.kind {
+				Row(l) => l.exercise
+				_ => ""
+			}
+			at = { ..m, mouse_x: s.box.x + 10.0, mouse_y: s.box.y + s.box.h - 4.0 }
+			stepped = UpdateLifts.step({ model: at, d: Devices.none.with_mouse_button_pressed(Left), keys: Devices.none, m0: { x: at.mouse_x, y: at.mouse_y }, view: 9, wheel_by: 0, lift: "", measure: GateKit.measure })
+			stepped.open == name and s.box.y + s.box.h > (LiftPage.layout({ w: 735.0, h: 640.0 })).list.y + (LiftPage.layout({ w: 735.0, h: 640.0 })).list.h
+		}
+		Err(_) => Bool.False
+	}
+}
 
 # No fact leaves the card unsaid: in every lifting model, in both faces,
-# each of the open lift's facts writes its label, or the card's last line
-# says how much it left out below.
+# the facts whose labels the card does not write are exactly those of the
+# blocks it left out, and its last line counts what it left out in the
+# words more_line gives, or stands only when it left something out.
 expect {
 	ok = |face|
 		List.all(
 			List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model))),
 			|f| {
-				texts = List.map((LiftFacts.card(f.model, face)).lines, |l| l.text)
+				c = LiftFacts.card(f.model, face, LiftFacts.page(f.model))
+				texts = List.map(c.lines, |l| l.text)
 				fs = GateLifts.facts_of(f.model)
-				List.all(fs, |x| List.contains(texts, x.label)) or List.any(texts, |t| Str.contains(t, " more below"))
+				unsaid = List.count_if(fs, |x| !(List.contains(texts, x.label)))
+				counted = if (c.left == 0) !(List.any(texts, |t| Str.contains(t, " more below"))) else List.contains(texts, LiftFacts.more_line(face, c.left, (Marks.room(c.region)).w))
+				unsaid == c.left_facts and counted
 			},
 		)
 	ok(GateKit.measure) and ok(GateKit.builtin_measure)
@@ -327,7 +388,7 @@ expect {
 expect List.all(
 	List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model)) and !(GateKit.beside(f.model.win)) and f.model.win.h >= 800.0),
 	|f| {
-		texts = List.map((LiftFacts.card(f.model, GateKit.measure)).lines, |l| l.text)
+		texts = List.map((LiftFacts.card(f.model, GateKit.measure, LiftFacts.page(f.model))).lines, |l| l.text)
 		!(List.any(texts, |t| Str.contains(t, " more below")))
 	},
 )
@@ -342,14 +403,14 @@ expect {
 	finding = at("finding ")
 	none = at("finding nothing ")
 	heads = |f| List.keep_oks(
-		(LiftList.view(f.model, GateKit.measure)).shown,
+		(LiftList.view(f.model, GateKit.measure, (LiftFacts.page(f.model)).list)).shown,
 		|s| match s.item.kind {
 			Head(t, _) => Ok(t)
 			_ => Err(Row)
 		},
 	)
 	rows = |f| List.keep_oks(
-		(LiftList.view(f.model, GateKit.measure)).shown,
+		(LiftList.view(f.model, GateKit.measure, (LiftFacts.page(f.model)).list)).shown,
 		|s| match s.item.kind {
 			Row(l) => Ok(l.exercise)
 			_ => Err(Head)
@@ -376,7 +437,7 @@ expect {
 	# a window tall enough to show several rows, so the row clicked is not
 	# the one open
 	mt = ((List.find_first(GateLifts.lifts_models, |e| Str.ends_with(e.name, " lifts at 1470x900"))) ?? f).model
-	v = LiftList.view(mt, GateKit.measure)
+	v = LiftList.view(mt, GateKit.measure, (LiftFacts.page(mt)).list)
 	third = (
 		List.last(
 			List.keep_if(
@@ -421,7 +482,7 @@ expect {
 	bridge = at("with the bridge open ")
 	values = |f| List.map(GateLifts.facts_of(f.model), |x| x.value)
 	labels = |f| List.map(GateLifts.facts_of(f.model), |x| x.label)
-	stage = |f| LiftStage.drawn(f.model, GateKit.measure)
+	stage = |f| LiftStage.drawn(f.model, GateKit.measure, LiftFacts.page(f.model))
 	List.contains(values(squat), "8 kg, one day so far") and List.contains(values(squat), "10.7 kg") and List.contains(values(squat), "no trend yet: 1 day in 12 weeks, needs 4 over 8 weeks")
 		and List.contains(labels(bridge), "most reps in a set") and List.contains(values(bridge), "none: no weight logged") and List.contains(values(bridge), "12, one day so far")
 		and (stage(squat)).title == "heaviest weight each day, kg" and (stage(squat)).note == LiftStage.one_day_text
@@ -435,7 +496,7 @@ expect {
 expect List.all(
 	List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model)) and !(f.model.lifts.find.on)),
 	|f| {
-		d = LiftStage.drawn(f.model, GateKit.measure)
+		d = LiftStage.drawn(f.model, GateKit.measure, LiftFacts.page(f.model))
 		card = d.st.box
 		match d.plot {
 			Ok(p) => List.all(p.pts, |pt| Marks.inside(pt.x, pt.y, card))
@@ -486,7 +547,9 @@ expect {
 # on the month's point or held inside the card at its edge, and while a
 # month is under half logged a row below how many of its sessions have
 # their sets logged and the key's ring; each plotted month's total over
-# its point, inside its slot. The sessions chart's axis names each tick.
+# its point, inside its slot. The sessions chart's axis, for weeks of at
+# most four sessions, ticks every session, else every second, else at 0
+# and 5, each step the first that stands tick_least apart, and names each.
 expect {
 	m = |mo, kg, cv, tt, pt| { month: mo, kg, covered: cv, total: tt, partial: pt }
 	tonnage = [m("2026-08", 14100.0, 3, 7, Bool.False), m("2026-09", 18000.0, 5, 9, Bool.False), m("2026-10", 20300.0, 6, 10, Bool.False), m("2026-11", 18200.0, 5, 9, Bool.False), m("2026-12", 2800.0, 1, 3, Bool.True)]
@@ -518,7 +581,7 @@ expect {
 				and List.all(List.map_with_index(g.slots, |s, i| { s, i }), |e| month_ok(e.s, e.i))
 				and List.contains(texts, "Dec so far")
 				and List.contains(texts, "under half, or so far")
-				and List.first(List.map(wa.ticks, |t| t.label)) == Ok("0") and List.len(wa.ticks) >= 2
+				and List.map(wa.ticks, |t| t.label) == (if (wa.box.h / 4.0 >= Strength.tick_least) ["0", "1", "2", "3", "4"] else if (wa.box.h / 2.0 >= Strength.tick_least) ["0", "2", "4"] else ["0", "5"])
 				and List.all(wa.ticks, |t| List.contains(texts, t.label))
 		},
 	)
@@ -546,7 +609,7 @@ expect {
 		List.all(
 			GateLifts.lifts_models,
 			|f| {
-				v = LiftList.view(f.model, face)
+				v = LiftList.view(f.model, face, (LiftFacts.page(f.model)).list)
 				List.all(
 					v.shown,
 					|s|
@@ -567,7 +630,7 @@ expect {
 	far = f.model
 	name = (List.last(LiftPage.ordered(far.lifts.strength))).map_ok(|l| l.exercise) ?? ""
 	asked = UpdateLifts.step({ model: far, d: Devices.none, keys: Devices.none, m0: { x: 0.0, y: 0.0 }, view: 9, wheel_by: 0, lift: name, measure: GateKit.measure })
-	v = LiftList.view({ ..far, lifts: asked }, GateKit.measure)
+	v = LiftList.view({ ..far, lifts: asked }, GateKit.measure, (LiftFacts.page({ ..far, lifts: asked })).list)
 	asked.off > 0 and List.any(v.shown, |s| LiftList.is_lift(s.item, name)) and Scroll.hidden(v.off, v.n_shown, v.total).above > 0
 }
 
@@ -586,7 +649,8 @@ expect {
 # Wherever the open lift's movement shows, at every size the gate checks,
 # the coach panel's shares included: every chip of the movement stands
 # inside the stage's card, the body keeps a room of its own spanning the
-# card's width from its top edge, no text of the page enters it, and the
+# card's width inside its corners from its top edge, no text of the page
+# enters it, and the
 # numbers card writes the lift's last time.
 expect List.all(
 	List.keep_if(GateLifts.lifts_models, |f| Str.contains(f.name, " movement at ") or Str.contains(f.name, " mistake shown at ")),
@@ -596,11 +660,11 @@ expect List.all(
 		box = st.box
 		inside = |b| b.x >= box.x - 0.01 and b.x + b.w <= box.x + box.w + 0.01 and b.y >= box.y - 0.01 and b.y + b.h <= box.y + box.h + 0.01
 		meets = |a, b| a.x < b.x + b.w - 0.01 and b.x < a.x + a.w - 0.01 and a.y < b.y + b.h - 0.01 and b.y < a.y + a.h - 0.01
-		said = (LiftFacts.card(m, GateKit.measure)).lines
+		said = (LiftFacts.card(m, GateKit.measure, LiftFacts.page(m))).lines
 		match st.lay {
 			Ok(l) =>
 				List.all(l.chips, |c| inside(c.control.box)) and l.fit.h >= 60 and l.fit.w >= 60
-					and l.picture.x == box.x and l.picture.w == box.w and l.picture.y == box.y
+					and l.picture.x == box.x + Theme.card_r and l.picture.w == box.w - 2 * Theme.card_r and l.picture.y == box.y
 					and List.all(Strength.scene(m, GateKit.measure), |p| !(meets(p.box, l.picture)))
 					and List.any(said, |ln| Str.starts_with(ln.text, "last time") or Str.contains(ln.text, " more below"))
 			Err(_) => Bool.False
@@ -608,12 +672,13 @@ expect List.all(
 	},
 )
 
-# On the default window the body's rectangle is the stage card's width,
-# 352, from its top edge down to the band: 230 tall.
+# On the default window the body's rectangle is the stage card's width
+# less its corner radius each side, 328, from its top edge down to the
+# band: 230 tall.
 expect {
 	f = (List.find_first(GateLifts.lifts_models, |x| Str.ends_with(x.name, " lifts with its movement at ${GateKit.size_name(GateKit.default_size)}"))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
 	r = LiftStage.demo_rect(LiftStage.stage(f.model, GateKit.measure))
-	r.picture == { x: 292.0, y: 100.0, w: 352.0, h: 230.0 }
+	r.picture == { x: 304.0, y: 100.0, w: 328.0, h: 230.0 }
 }
 
 # Every exercise in the demo catalogue keeps its mistakes' chips, each its
@@ -635,7 +700,7 @@ expect {
 	f = (List.find_first(GateLifts.lifts_models, |x| Str.ends_with(x.name, " lifts as a beginner at ${GateKit.size_name(GateKit.default_size)}"))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
 	why = "the lift demo library is not where the window reads it"
 	m = { ..f.model, lifts: { ..f.model.lifts, demo: { ..StateLifts.no_demo, catalog: Unreadable(why) } } }
-	Str.join_with((LiftStage.drawn(m, GateKit.measure)).words, " ") == why
+	Str.join_with((LiftStage.drawn(m, GateKit.measure, LiftFacts.page(m))).words, " ") == why
 }
 
 # the footer ends inside the content's right edge on every lifts model, in
@@ -677,7 +742,7 @@ expect {
 		GateLifts.moving({ ..base, lifts: { ..base.lifts, strength: sv, open: l.exercise } }, None)
 	}
 	cases = [model(Metric, lift("Goblet Squat", 8.0, 18.0)), model(Metric, lift("Back Squat", 60.0, 163.0)), model(Imperial, lift("Goblet Squat", 8.0, 18.0))]
-	List.all(cases, |m| LiftPage.shows_body(m) and !(List.any((LiftFacts.card(m, GateKit.measure)).lines, |ln| Str.contains(ln.text, " more below"))))
+	List.all(cases, |m| LiftPage.shows_body(m) and !(List.any((LiftFacts.card(m, GateKit.measure, LiftFacts.page(m))).lines, |ln| Str.contains(ln.text, " more below"))))
 }
 
 # Sessions with no sets logged say so once: one card spans the stage's and
@@ -690,7 +755,7 @@ expect {
 	p = LiftFacts.page(m)
 	texts = List.map(Strength.scene(m, GateKit.measure), |x| x.item.text)
 	boxes = List.map(Strength.boxes(m), |b| b.key)
-	List.contains(boxes, "the numbers card") and !(List.contains(boxes, "the stage card")) and (LiftFacts.card(m, GateKit.measure)).region == LiftFacts.merged(p)
+	List.contains(boxes, "the numbers card") and !(List.contains(boxes, "the stage card")) and (LiftFacts.card(m, GateKit.measure, LiftFacts.page(m))).region == LiftFacts.merged(p)
 		and List.any(Strength.boxes(m), |b| b.box.x == p.stage.x and b.box.x + b.box.w == p.facts.x + p.facts.w)
 		and List.any(texts, |t| Str.starts_with(t, "Each lift's numbers"))
 		and List.all(texts, |t| !(Str.contains(t, "nothing to show")))
@@ -701,7 +766,7 @@ expect {
 expect List.all(
 	List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model)) and !(f.model.lifts.find.on)),
 	|f| {
-		v = LiftList.view(f.model, GateKit.measure)
+		v = LiftList.view(f.model, GateKit.measure, (LiftFacts.page(f.model)).list)
 		last_is_row = match List.last(v.shown) {
 			Ok(s) =>
 				match s.item.kind {
@@ -727,7 +792,7 @@ expect {
 		Opening(s) => { ..m0, lifts: { ..m0.lifts, demo: { ..m0.lifts.demo, shown: Opening({ ..s, name: "Barbell Squat", muscles: six }) } } }
 		_ => m0
 	}
-	c = LiftFacts.card(m, GateKit.measure)
+	c = LiftFacts.card(m, GateKit.measure, LiftFacts.page(m))
 	List.len(c.bars) == 6 and List.len(List.keep_if(c.bars, |b| b.bar.x > (LiftFacts.page(m)).facts.x + 140.0)) == 3
 		and !(List.any(c.lines, |ln| Str.contains(ln.text, " more below")))
 }
@@ -737,7 +802,7 @@ expect {
 expect List.all(
 	List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model)) and !(f.model.lifts.find.on)),
 	|f| {
-		v = LiftList.view(f.model, GateKit.measure)
+		v = LiftList.view(f.model, GateKit.measure, (LiftFacts.page(f.model)).list)
 		below = Scroll.hidden(v.off, v.n_shown, v.total).below
 		texts = Strength.scene(f.model, GateKit.measure)
 		count = List.find_first(texts, |p| p.item.text == "${U64.to_str(below)} more below")

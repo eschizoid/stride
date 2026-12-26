@@ -39,8 +39,11 @@ LiftStage :: [].{
 	# the lift by its name as logged ("" while no lift is), its movement and,
 	# while the movement shows or opens, its laying out
 	stage : Ui.Model, Scene.Measure -> Stage
-	stage = |model, measure| {
-		box = rect(model)
+	stage = |model, measure| stage_in(model, measure, rect(model))
+
+	# the stage in its card `box`, the page laid out once by the caller
+	stage_in : Ui.Model, Scene.Measure, Labels.Rect -> Stage
+	stage_in = |model, measure, box| {
 		lift = (LiftPage.open_lift(model)).map_ok(|l| l.exercise) ?? ""
 		room = Marks.room(box)
 		demo = demo_of(model, lift)
@@ -91,7 +94,7 @@ LiftStage :: [].{
 		}
 		match chip {
 			NoAct =>
-				match LiftFacts.muscle_at(LiftFacts.card(model, measure), x, y) {
+				match LiftFacts.muscle_at(LiftFacts.card(model, measure, LiftFacts.page(model)), x, y) {
 					Ok(i) => Muscle(i)
 					Err(_) => NoAct
 				}
@@ -232,9 +235,9 @@ LiftStage :: [].{
 	# ── what the stage writes and draws ────────────────────────────────────
 	Drawn : { st : Stage, words : List(Str), title_y : F32, title : Str, note : Str, plot : Try(Plot, [NoRoom, Nothing]), series : Try(LiftPage.Series, [Nothing]) }
 
-	drawn : Ui.Model, Scene.Measure -> Drawn
-	drawn = |model, measure| {
-		st = stage(model, measure)
+	drawn : Ui.Model, Scene.Measure, LiftPage.Page -> Drawn
+	drawn = |model, measure, page| {
+		st = stage_in(model, measure, page.stage)
 		cr = chart_room(measure, st)
 		s = match LiftPage.open_lift(model) {
 			Ok(l) if !(shows_body(st.demo)) => LiftPage.series_of(model.lifts.strength.mass, l)

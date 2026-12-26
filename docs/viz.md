@@ -366,50 +366,51 @@ it.
 The stage (`LiftStage`) is the open lift's movement on a 3D body while one is drawn for it (the lift demo, below). A
 lift with no movement keeps the stage for words saying why (`no 3D movement matches this lift for certain`,
 `no movement to show for this lift yet`, or the library's own reason) and, 16 under them, its history charted large
-under `heaviest weight each day, kg`: from zero to a round step past its heaviest, the ticks right-aligned 34 past the
-inside's edge and the plot from there to the inside's right, the months it spans named under it, or past two years of
-span each year (its first and last days for a span under a month), the line straight from day to day in lifting's colour
-with a dot on each day while they are few and the newest stated over its point in the bright ink. A lift logged without
-a weight charts its most reps in a set each day (one side's for a set done per side), or its longest hold, and a lift
-logged on one day is its one dot, with a line under the title saying the line starts with the second. While no lift has
-its sets logged the stage gives its place to the numbers card (below).
+under `heaviest weight each day, kg`: from zero to a round step past its heaviest, the ticks right-aligned 28 past the
+inside's edge and the plot from 34 past it to the inside's right, the months it spans named under it, or past two years
+of span each year (its first and last days for a span under a month), the line straight from day to day in lifting's
+colour with a dot on each day while they are few and the newest stated over its point in the bright ink. A lift logged
+without a weight charts its most reps in a set each day (one side's for a set done per side), or its longest hold, and a
+lift logged on one day is its one dot, with a line under the title saying the line starts with the second. While no lift
+has its sets logged the stage gives its place to the numbers card (below).
 
 The numbers (`LiftFacts`) name the open lift and state a fact a row, its label at the left in the faint ink and its
 value at the right: `last time, 25 Dec` with its sets; `heaviest weight` with its first and latest heaviest weights and
 the change between them (`8 to 18 kg, up 10 kg`, the unit once and a whole change without its `.0`, up in teal, down in
 the loss pink, `about the same` within 2%) and, under it, `since 14 Aug, on 11 days`, the first weighted day and the
-days that carry a weight; `one-rep max, est.`, the estimate of the newest day that gives one, by Epley on one side's
-reps for a set done per side, with a `~` before one made from 11 or 12 reps (ADR 0018); `last 12 weeks`, that estimate's
-trend over the twelve weeks to today by the rule `stride strength` reads (core.StrengthTrend), as where its line starts
-and ends and how it reads (`17 to 24 kg, rising`), or `no clear change`; a note,
-`the most you could lift once, from your sets`, and `~ means from 11 or 12 reps` only when a value carries one; and
-`next planned`: the first open strength session from today whose detail holds the lift's name's words whole, case aside,
-and not inside a longer logged name (so `Goblet Squat 3x10` names Goblet Squat and not Squat, and `Squats 5x5` names
-Squat), as `Tue 29 Dec mentions it`, since an unlogged lift of the same words mentions it too; else the first open
-strength session, `Tue 29 Dec, a lifting day`, which may hold the lift under other words and claims no more; else
-`no lifting day planned`. Any day in an earlier year than today, or a year or more ahead, carries its year
-(`since 31 Dec 2025`). Every number a lift cannot have stands as its reason in plain words (ADR 0009, ADR 0026):
-`18 kg, one day so far` for a lift logged once, with no line under it; a lift logged without a weight states
-`most reps in a set` (`12 to 15`) or `longest hold` (`30 s to 45 s`) in the weight's place, over the days that carry
-them, and `none: no weight logged` for its one-rep max and its trend; `none: every set over 12 reps`,
-`none: holds only`, and for sets stored before stride kept whether a set was done per side
-`none yet: press U to update, then R` (the window's sync reads the sets again), or with no Strava connection
-`none yet: run stride analyze in a terminal, then press R`, for the estimate; and for the trend
-`no trend yet: 1 day in 12 weeks, needs 4 over 8 weeks`, the same over a span too short, `too few in one half` for an
-uneven spread, `no trend: last estimate 3 Oct, over 4 weeks ago`, and `no trend: no one-rep max to read`. While the
-movement shows, the card also carries `shown: Dumbbell Goblet Squat` under the name when the exercise drawn has another
-name (beside the coach panel it has no room for it), the lift's heaviest weight each day as a strip 22 tall with its top
-tick and its zero (shrunk to 12 before anything drops), and `muscles it works, most first`, in two columns where the
-card holds both (one otherwise), filled down the first, each a row of its name and a bar 36 long at most, from the
-strip's left edge in the first column and 132 further in the second, square at its baseline and rounded at its value
-end, scaled to the muscle that works most, in the body's muscle colour, all faint while a mistake is shown; a click on a
-muscle's row shows that muscle alone. A card too short for all of it drops from the end, the muscles first, whole rows
-from the end, the most working kept, while their heading and a row still fit, then the strip, then facts from the
-bottom, and ends in `2 more below: the window is too short` (`2 more below` where the words do not fit). While no lift
-has its sets logged one card spans the stage's and the numbers' columns and says once, at 13 points, what stands there
-and what fills it: a set line such as `3 x 10 • 18 kg` pasted under the lift's name in a session's description on
-Strava, then U to sync, since a description reaches stride only by a sync; `press U` and the set line never break across
-lines.
+days that carry a weight, and where a day between the ends was heavier than both, that peak after them
+(`heaviest 25 kg on 3 Nov`, on a line of its own where both do not fit), since the range names only the ends;
+`one-rep max, est.`, the estimate of the newest day that gives one, by Epley on one side's reps for a set done per side,
+with a `~` before one made from 11 or 12 reps (ADR 0018); `last 12 weeks`, that estimate's trend over the twelve weeks
+to today by the rule `stride strength` reads (core.StrengthTrend), as where its line starts and ends and how it reads
+(`17 to 24 kg, rising`), or `no clear change`; a note, `the most you could lift once, from your sets`, and
+`~ means from 11 or 12 reps` only when a value carries one; and `next planned`: the first open strength session from
+today whose detail holds the lift's name's words whole, case aside, and not inside a longer logged name (so
+`Goblet Squat 3x10` names Goblet Squat and not Squat, and `Squats 5x5` names Squat), as `Tue 29 Dec mentions it`, since
+an unlogged lift of the same words mentions it too; else the first open strength session, `Tue 29 Dec, a lifting day`,
+which may hold the lift under other words and claims no more; else `no lifting day planned`. Any day in an earlier year
+than today, or a year or more ahead, carries its year (`since 31 Dec 2025`). Every number a lift cannot have stands as
+its reason in plain words (ADR 0009, ADR 0026): `18 kg, one day so far` for a lift logged once, with no line under it; a
+lift logged without a weight states `most reps in a set` (`12 to 15`) or `longest hold` (`30 s to 45 s`) in the weight's
+place, over the days that carry them (a peak between the ends as `most 18 reps on 3 Nov` or `longest 60 s on 3 Nov`),
+and `none: no weight logged` for its one-rep max and its trend; `none: every set over 12 reps`, `none: holds only`, and
+for sets stored before stride kept whether a set was done per side `none yet: press U to update, then R` (the window's
+sync reads the sets again), or with no Strava connection `none yet: run stride analyze in a terminal, then press R`, for
+the estimate; and for the trend `no trend yet: 1 day in 12 weeks, needs 4 over 8 weeks`, the same over a span too short,
+`too few in one half` for an uneven spread, `no trend: last estimate 3 Oct, over 4 weeks ago`, and
+`no trend: no one-rep max to read`. While the movement shows, the card also carries `shown: Dumbbell Goblet Squat` under
+the name when the exercise drawn has another name (beside the coach panel it has no room for it), the lift's heaviest
+weight each day as a strip 22 tall with its top tick and its zero (shrunk to 12 before anything drops), and
+`muscles it works, most first`, in two columns where the card holds both (one otherwise), filled down the first, each a
+row of its name and a bar 36 long at most, from the strip's left edge in the first column and 132 further in the second,
+square at its baseline and rounded at its value end, scaled to the muscle that works most, in the body's muscle colour,
+all faint while a mistake is shown; a click on a muscle's row shows that muscle alone. A card too short for all of it
+drops from the end, the muscles first, whole rows from the end, the most working kept, while their heading and a row
+still fit, then the strip, then facts from the bottom, and ends in `2 more below: the window is too short`
+(`2 more below` where the words do not fit). While no lift has its sets logged one card spans the stage's and the
+numbers' columns and says once, at 13 points, what stands there and what fills it: a set line such as `3 x 10 • 18 kg`
+pasted under the lift's name in a session's description on Strava, then U to sync, since a description reaches stride
+only by a sync; `press U` and the set line never break across lines.
 
 Under the cards, `lifting sessions each week` charts twelve Monday-started weeks of strength sessions as stacks split
 into sessions with sets logged and without, the current week faded, under a heading whose key puts a swatch in each
@@ -451,33 +452,37 @@ that hold it (core.Bus.lift_named).
 
 A lift's movement on a 3D body, drawn by the window itself (issue #1204), from the demo library in `assets/demo`
 (docs/packaging.md). While the open lift has a movement, the lifts page's stage is the movement's (`DemoStage`): the
-picture in a rectangle of its own, the stage card's whole width from its top edge down to the band at the card's foot
-(352 by 230 on the default window), with no word, number or chip inside it. The body is drawn into a picture of its own
-on a clear ground, so the card's rounded corners show round it, and the camera fits the box the movement sweeps with a
-twelfth to spare, so the body never meets the edge. On a stage whose inside is at least 320 wide the band is three rows
-22 tall, 4 apart: `watch for` at the left with the clock's chips right-aligned beside it, the wrong and right switch
-while a mistake is shown, pause (Lucide's pause while the movement plays and its play while it does not), speed and the
-body, a switch between the woman and the man that the window remembers between launches (`viz_state`); then two rows of
-the mistakes' chips, each its number and its words, flowing from the inside's edge, the shown one filled. Both rows are
-kept whatever the lift, so the body does not jump, and every exercise in the catalogue fits them (GateLifts). On a
-narrower stage, as beside the coach panel, the band is bottom-anchored: `watch for` with a chip of each mistake's
-number, a line naming the mistake shown or under the pointer (the first when neither), and the clock's chips from the
-inside's edge, wrapping. The camera fits into the picture the box the movement sweeps on either body and the machine it
-stands in, by its tighter side, so a barbell lift is as large as a goblet squat. The muscles and the lift's strip stand
-in the numbers card (`LiftFacts`). The picture is drawn at the display's own pixels, up to twice across and down, laid
-into the stage smoothed. Every chip has a key, named in the footer: 1, 2 and 3 show a mistake (again, the muscles), W
-turns its form between wrong and right, SPACE pauses, the comma slows the clip to half and a quarter, B swaps the body;
-a drag over the body turns it and the wheel zooms; a chip click does what its key does. A lift the name table joins to
-no exercise keeps the stage for its chart and says so, and a library the window cannot read says why for every lift.
-`UpdateDemo` steps it and asks main.roc for the catalogue and the clip, each read on a task. The window reads the
-library in place from the folder a package's launcher names with `--demo=`, or from `assets/demo/data` under the launch
-directory in a checkout; `--check-demo` reads the catalogue, one clip, its equipment and its skin without drawing, says
-what it read and ends, which packaging runs on each package. The movement plays at 30 frames a second, at the window's
-full rate only while the body turns, zooms or eases to a mistake's view. It rests a minute after the last sign of life
-on the page, a key, a click, the pointer over the stage or a directive the window applied, focused or not, and the pause
-chip says so; minimised or on another tab it stops at once. Only frames at the asked rate, each after another, decide
-the lighter body, and none while a recording paces the window. A still window (`STRIDE_VIZ_STILL`) holds the first pose
-and waits for it before a capture. The modules:
+picture in a rectangle of its own, the stage card's width inside its rounded corners, from its top edge down to the band
+at the card's foot (328 by 230 on the default window), so however far the body is zoomed it stays inside the card's
+shape,, with no word, number or chip inside it. The body is drawn into a picture of its own on a clear ground, so the
+card's rounded corners show round it, and the camera fits the box the movement sweeps with a twelfth to spare, so the
+body never meets the edge. On a stage whose inside is at least 320 wide the band is three rows 22 tall, 4 apart:
+`watch for` at the left with the clock's chips right-aligned beside it, the wrong and right switch while a mistake is
+shown, pause (Lucide's pause while the movement plays and its play while it does not), speed and the body, a switch
+between the woman and the man that the window remembers between launches (`viz_state`); then two rows of the mistakes'
+chips, each its number and its words, flowing from the inside's edge, the shown one filled. Both rows are kept whatever
+the lift, so the body does not jump, and every exercise in the catalogue fits them (GateLifts). On a narrower stage, as
+beside the coach panel, the band is bottom-anchored: `watch for` with a chip of each mistake's number, a line naming the
+mistake shown or under the pointer (the first when neither), and the clock's chips from the inside's edge, wrapping. The
+camera fits into the picture the box the movement sweeps on either body and the machine it stands in, by its tighter
+side, so a barbell lift is as large as a goblet squat. A shown mistake eases the camera to its own guide view, which a
+still window shows settled; while it shows, wrong or right, the body is drawn plain, a faint clay figure, its marked
+region whole in coral for the wrong form and in white for the right one, so W changes only the mark's colour, and the
+muscles' relief returns when the mistake is cleared. The muscles and the lift's strip stand in the numbers card
+(`LiftFacts`). The picture is drawn at the display's own pixels, up to twice across and down, laid into the stage
+smoothed. Every chip has a key, named in the footer: 1, 2 and 3 show a mistake (again, the muscles), W turns its form
+between wrong and right, SPACE pauses, the comma slows the clip to half and a quarter, B swaps the body; a drag over the
+body turns it and the wheel zooms; a chip click does what its key does. A lift the name table joins to no exercise keeps
+the stage for its chart and says so, and a library the window cannot read says why for every lift. `UpdateDemo` steps it
+and asks main.roc for the catalogue and the clip, each read on a task. The window reads the library in place from the
+folder a package's launcher names with `--demo=`, or from `assets/demo/data` under the launch directory in a checkout;
+`--check-demo` reads the catalogue, one clip, its equipment and its skin without drawing, says what it read and ends,
+which packaging runs on each package. The movement plays at 30 frames a second, at the window's full rate only while the
+body turns, zooms or eases to a mistake's view. It rests a minute after the last sign of life on the page, a key, a
+click, the pointer over the stage or a directive the window applied, focused or not, and the pause chip says so;
+minimised or on another tab it stops at once. Only frames at the asked rate, each after another, decide the lighter
+body, and none while a recording paces the window. A still window (`STRIDE_VIZ_STILL`) holds the first pose and waits
+for it before a capture. The modules:
 
 - `DemoData` reads a body, a clip and a piece of equipment from their bytes. Every way a file can be missing, short or
   wrong is a stated reason (`DemoData.say`), never a crash. A joint's pivot and whether it carries its points in its own
