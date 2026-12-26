@@ -70,12 +70,11 @@ list and stop at the first step that explains what the reason means.
 4. **For one session**, `stride activity <id> --json`: `load_model`, `ftp_used`, the `_known` flags and
    `streams_unreadable`.
 5. **When the commands do not explain it,** read the database read-only:
-   `sqlite3 -readonly "file:<database_path>?immutable=1"`, with the path `doctor` names. A plain `sqlite3 -readonly`
-   open fails with `unable to open database file` while no other program holds the database open, since its write-ahead
-   log keeps no shared-memory file then; an immutable read does not see a write made while it runs. Useful columns,
-   which are internal and may change: `activities.sport_type` and `sport_family` (a session whose family is empty or
-   does not match its sport is a Stride bug), and in `activity_metrics` `load_model`, `ftp_used`, `threshold_pace_used`
-   and `best_20min_z4_s`, the seconds of a session's best 20 minutes above its Z3 ceiling.
+   `sqlite3 -cmd 'PRAGMA query_only=1' "<database_path>"`, with the path `doctor` names, which refuses every write and
+   reads the write-ahead log, where `-readonly` cannot open the database once no other program holds it open. Useful
+   columns, which are internal and may change: `activities.sport_type` and `sport_family` (a session whose family is
+   empty or does not match its sport is a Stride bug), and in `activity_metrics` `load_model`, `ftp_used`,
+   `threshold_pace_used` and `best_20min_z4_s`, the seconds of a session's best 20 minutes above its Z3 ceiling.
 
 **Why a threshold is absent.** `doctor` and `summary` carry `thresholds`, one row per power population and pace family
 trained in the 60 days, and `power-curve` and `pace-curve` carry the same reason for the named sport (`ftp_reason_code`,
