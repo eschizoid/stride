@@ -668,6 +668,18 @@ Health :: [].{
 		}
 	}
 
+	# A curve's trend for one sport: none for a sport the markers never read
+	# (marker_reads), with that as its reason, since no count of its
+	# sessions would set it; else efficiency_across over its sessions.
+	sport_efficiency : Str, List(Steady), I64 -> Efficiency
+	sport_efficiency = |sport, sessions, mid|
+		if Str.is_empty(sport) or marker_reads(sport) {
+			efficiency_across(sessions, mid)
+		} else {
+			name = steady_name(sport, "")
+			{ known: Bool.False, sport, setting: "", name, lens: "", early: 0.0, late: 0.0, delta_pct: 0.0, early_sessions: 0, late_sessions: 0, since: "", reason_code: "sport_not_read", reason: "power or speed per heartbeat is read only from rides, runs, rows and swims, not from ${name}" }
+		}
+
 	# a steady session's speed a heartbeat: a run's working stretches', any
 	# other sport's whole session
 	speed_beat : Steady -> Try(F64, [Unscorable])
@@ -2381,6 +2393,19 @@ expect {
 		and Health.window_efficiency_line(w, 30) == "+10% power per heartbeat on steady cycling against the 30 days before"
 		and Health.window_efficiency_line(Health.efficiency_across([], today), 30) == ""
 		and List.all([full, none, Health.window_efficiency_line(w, 30)], |t| !(Metrics.has_coaching_language(t)))
+}
+
+# a curve of a sport the markers never read says so, whatever its sessions,
+# and a sport they read, or a pooled curve, reads its sessions as before
+expect {
+	today = 20000
+	rides = [steady(today - 50, "Ride", 130.0), steady(today - 40, "Ride", 130.0), steady(today - 20, "Ride", 143.0), steady(today - 10, "Ride", 143.0)]
+	walk = Health.sport_efficiency("Walk", rides, today - 30)
+	walk.reason_code == "sport_not_read" and !(walk.known)
+		and walk.reason == "power or speed per heartbeat is read only from rides, runs, rows and swims, not from walking"
+		and !(Metrics.has_coaching_language(walk.reason))
+		and Health.sport_efficiency("Ride", rides, today - 30) == Health.efficiency_across(rides, today - 30)
+		and Health.sport_efficiency("", [], today - 30) == Health.efficiency_across([], today - 30)
 }
 
 # a curve's two windows read easy only when both hold split sessions and
