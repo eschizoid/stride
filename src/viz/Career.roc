@@ -1105,9 +1105,54 @@ Career :: [].{
 	note_char_w = 7.5
 
 	# the engine's reason a page's sport has no threshold and what sets one,
-	# "" when it gave none
+	# joined as the engine words them, "" when it gave none (why_parts)
 	why_of : Ui.Model, Str -> Str
-	why_of = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| w.why).ok_or("")
+	why_of = |model, fam| {
+		p = why_parts(model, fam)
+		if (Str.is_empty(p.why)) "" else if (Str.is_empty(p.next)) p.why else "${p.why}; ${p.next}"
+	}
+
+	# the engine's reason and what sets one, apart
+	why_parts : Ui.Model, Str -> { why : Str, next : Str }
+	why_parts = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| { why: w.why, next: w.next }).ok_or({ why: "", next: "" })
+
+	# The panel's note in at most `room` lines of `cols`. A note that is the
+	# engine's reason and what sets one, too long for the panel, keeps what
+	# sets one whole and as much of the reason's leading clauses before it as
+	# fit, since that is what the athlete acts on (reason_fit); any other note
+	# is fitted by note_fit.
+	panel_note : [Metric, Imperial], Db.CareerSpine, { why : Str, next : Str }, U64, U64 -> List(Str)
+	panel_note = |units, cur, parts, cols, room| {
+		why = if (Str.is_empty(parts.why)) "" else if (Str.is_empty(parts.next)) parts.why else "${parts.why}; ${parts.next}"
+		text = strip_note(units, cur, why)
+		if (!(Str.is_empty(why)) and text == "${not_set}${why}") reason_fit(not_set, parts.why, parts.next, cols, room) else note_fit(text, cols, room)
+	}
+
+	not_set : Str
+	not_set = "not set - "
+
+	# `head`, then the most leading clauses of `reason` that fit with all of
+	# `next` after them, none if need be; with no `next`, at least the first
+	# clause; and when `next` alone outruns the room, `head` and `next`
+	# fitted by note_fit
+	reason_fit : Str, Str, Str, U64, U64 -> List(Str)
+	reason_fit = |head, reason, next, cols, room| {
+		rc = Str.split_on(reason, "; ")
+		nc = if (Str.is_empty(next)) [] else Str.split_on(next, "; ")
+		least = if (List.is_empty(nc)) 1 else 0
+		said = |k| "${head}${Str.join_with(List.concat(List.take_first(rc, k), nc), "; ")}"
+		match leading_fit(said, List.len(rc), least, cols, room) {
+			Ok(k) => Wrap.wrap(said(k), cols)
+			Err(_) => note_fit(if (List.is_empty(nc)) said(List.len(rc)) else said(0), cols, room)
+		}
+	}
+
+	# the largest k from `k` down to `least` whose text fits the room
+	leading_fit : (U64 -> Str), U64, U64, U64, U64 -> Try(U64, [NoFit])
+	leading_fit = |said, k, least, cols, room|
+		if (List.len(Wrap.wrap(said(k), cols)) <= room) Ok(k)
+		else if (k <= least) Err(NoFit)
+		else leading_fit(said, k - 1, least, cols, room)
 
 	# A note in at most `room` lines of `cols`: whole when it fits; else
 	# without its last clauses, each after a "; ", as many as it takes, so a
@@ -1147,7 +1192,7 @@ Career :: [].{
 		else
 			match one {
 				Ok(m) if List.len(List.keep_if(cur.rows, |r| r.spine_v > 0)) == 1 => "measured once: ${thr_words(units, m.spine_v, cur.kind, cur.fam)} in ${month_name(m.month)} - ${how}"
-				_ if why != "" => "not set - ${why}"
+				_ if why != "" => "${not_set}${why}"
 				_ =>
 					if (cur.fam == Sports.family_head("bike")) "no threshold for rides without power - a power meter on two hard 20-minute efforts sets one"
 					else if (cur.fam == swim_fam) swim_unscored_note
@@ -2024,7 +2069,7 @@ Career :: [].{
 		# hair to spare, so a panel sized to its lines holds them all
 		note_room = U64.max(1, F32.floor_to_u64_try((g.th_bot - g.th_top) / 18.0 + 0.01) ?? 1)
 		note_cols = F32.floor_to_u64_try(g.plot_w / note_char_w) ?? 40
-		note = if (g.ready or work) [] else List.map_with_index(note_fit(strip_note(units, g.cur, why_of(model, g.cur.fam)), note_cols, note_room), |l, k| fix(Scene.data(l, 12.0, ink_muted), g.plot_l, g.th_top + 18.0 * U64.to_f32(k), Left, card))
+		note = if (g.ready or work) [] else List.map_with_index(panel_note(units, g.cur, why_parts(model, g.cur.fam), note_cols, note_room), |l, k| fix(Scene.data(l, 12.0, ink_muted), g.plot_l, g.th_top + 18.0 * U64.to_f32(k), Left, card))
 		# the labelled points (milestones), once the sweep settles, each
 		# naming the tests marked at its point (tested), and offered the
 		# room the threshold's line leaves past its run (run_spots)
@@ -2604,4 +2649,20 @@ expect {
 	List.len(fit) <= 3 and Str.contains(all, "stride mark <id> css") and !(Str.contains(all, "...")) and !(Str.contains(all, "stride rate"))
 		and Career.note_fit("short; note", 60, 3) == ["short; note"]
 		and Str.ends_with(Str.join_with(Career.note_fit("one clause far too long to fit two narrow lines at all", 12, 2), " "), "...")
+}
+
+# A threshold note too long for its panel keeps what sets the threshold
+# whole before the reason: the reason's leading clauses stay as far as the
+# room holds them beside it, and none when it alone fills the room; with no
+# step given, the reason keeps its first clause.
+expect {
+	reason = "no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3; a threshold pace needs two such swims"
+	next = "a marked css test sets one: stride mark <id> css"
+	all = |ls| Str.join_with(ls, " ")
+	two = Career.reason_fit(Career.not_set, reason, next, 60, 2)
+	three = Career.reason_fit(Career.not_set, reason, next, 60, 3)
+	List.len(two) <= 2 and all(two) == "not set - a marked css test sets one: stride mark <id> css"
+		and List.len(three) <= 3 and Str.ends_with(all(three), "stride mark <id> css") and Str.contains(all(three), "no swimming session")
+		and all(Career.reason_fit(Career.not_set, reason, "", 60, 2)) == "not set - no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3"
+		and all(Career.panel_note(Metric, { fam: "Ride", kind: Career.no_trend, rows: [{ month: "2025-05", load: 100, spine_v: 0, fit: 100, partial: Bool.False }] }, { why: reason, next }, 60, 2)) == "not set - a marked css test sets one: stride mark <id> css"
 }

@@ -511,13 +511,12 @@ DbKit :: [].{
 		}
 
 	# the engine's reason a curve's threshold is absent and what sets one, as
-	# its `<prefix>_reason` and `<prefix>_next` say them, in the characters
-	# the window draws (plain); "" when it gave no reason
-	engine_why : Str, Str -> Str
+	# its `<prefix>_reason` and `<prefix>_next` say them, apart and in the
+	# characters the window draws (plain); both "" when it gave no reason
+	engine_why : Str, Str -> { why : Str, next : Str }
 	engine_why = |out, prefix| {
-		reason = plain(json_string(out, "${prefix}_reason"))
-		next = plain(json_string(out, "${prefix}_next"))
-		if (Str.is_empty(reason)) "" else if (Str.is_empty(next)) reason else "${reason}; ${next}"
+		why = plain(json_string(out, "${prefix}_reason"))
+		{ why, next: if (Str.is_empty(why)) "" else plain(json_string(out, "${prefix}_next")) }
 	}
 
 	# Engine text as the window draws it: the backticks that mark a command
@@ -542,8 +541,8 @@ DbKit :: [].{
 # a threshold's reason and what sets it reach the window without the
 # backticks a terminal marks a command with, and an engine's clause stands
 # as a sentence of its own
-expect DbKit.engine_why("{\"ftp_reason\":\"no ride holds one\",\"ftp_next\":\"a marked test: `stride mark <id> ftp20`\"}", "ftp") == "no ride holds one; a marked test: stride mark <id> ftp20"
-	and DbKit.engine_why("{\"ftp_reason\":\"\",\"ftp_next\":\"x\"}", "ftp") == ""
+expect DbKit.engine_why("{\"ftp_reason\":\"no ride holds one\",\"ftp_next\":\"a marked test: `stride mark <id> ftp20`\"}", "ftp") == { why: "no ride holds one", next: "a marked test: stride mark <id> ftp20" }
+	and DbKit.engine_why("{\"ftp_reason\":\"\",\"ftp_next\":\"x\"}", "ftp") == { why: "", next: "" }
 expect DbKit.sentence("2 steady walking sessions carry `heart rate`") == "2 steady walking sessions carry heart rate." and DbKit.sentence("Done.") == "Done." and DbKit.sentence("") == ""
 
 expect DbKit.plain_int("330") == Ok(330)
