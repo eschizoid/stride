@@ -22,7 +22,7 @@ both() {
   out="$(run "$@" --json 2>"$tmp/err")"; rc=$?
   if [ $rc -ne 0 ]; then no "stride $* --json" "exit $rc: $(head -c 400 <<<"$out")$(head -c 200 "$tmp/err")"; return; fi
   [ "$(jq -r .schema_version <<<"$out" | tr -d '\r')" = 4 ] || { no "stride $* --json" "not envelope 4"; return; }
-  v="$(jq .data <<<"$out" | jq -r --slurpfile schema "schemas/v4/$schema.json" -f tools/validate.jq 2>&1)"
+  v="$(jq .data <<<"$out" | jq -nr --slurpfile schema "schemas/v4/$schema.json" -f tools/validate.jq 2>&1)"
   [ -z "$v" ] || { no "stride $* --json" "$(head -c 400 <<<"$v")"; return; }
   if [ "${screen:-1}" = 1 ]; then
     run "$@" >"$tmp/out" 2>"$tmp/err"; rc=$?
