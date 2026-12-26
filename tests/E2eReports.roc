@@ -2,7 +2,7 @@
 # detail, the stream retry, the junk filter, the threshold in force, zones, the
 # easy-hard split and the reasons a number is missing.
 
-import E2eKit exposing [Ctx, check!, check_near!, int_seq, need, seed_pace_stream!, seed_power_stream!, seed_ride!, seed_stalled_pace_stream!, seed_steady_pace_stream!, sfloat, sh!, spike_json!, sql!, str_to_i64, stride!, stride_human!, stride_status!, strjq!, validate_schema!]
+import E2eKit exposing [Ctx, check!, check_near!, int_seq, lacks!, need, payload_conforms!, seed_pace_stream!, seed_power_stream!, seed_ride!, seed_stalled_pace_stream!, seed_steady_pace_stream!, sfloat, sh!, spike_json!, sql!, str_to_i64, stride!, stride_human!, stride_status!, strjq!, validate_schema!]
 
 E2eReports :: [].{
 	# ── stream_errors counts only STORED bodies that will not decode, and each one is
@@ -190,7 +190,7 @@ E2eReports :: [].{
 		# honest ABSENCE, not 0 — a 0 would render a session with no strap identically to a
 		# perfectly steady ride, which is the whole reason the flag exists.
 		check!("no HR -> decoupling is not known", strjq!(ctx, ["activity", "101"], ".data.decoupling_known") == "false")?
-		check!("...and the human line omits it entirely", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "101"]), "drift")))?
+		check!("...and the human line omits it entirely", lacks!(stride_human!(ctx.bin, ctx.home, ["activity", "101"]), "drift"))?
 
 		# A ride with FLAT 200W and HR stepping 130 -> 150 at the midpoint. Efficiency falls
 		# from 200/130 to ~200/150, so the drift is ~13% — the same watts costing more
@@ -776,7 +776,7 @@ E2eReports :: [].{
 		_ = gate_session!(g.db, 9747, "Run", ago!(10), 0, 3, 0)
 		_ = stride!(ctx.bin, g.home, ["analyze"])
 		fams! = || strjq!(gctx, ["doctor"], "[.data.global_zones.families[] | .family + \":\" + (.sports | join(\"+\")) + \":\" + (.sessions | tostring) + \":\" + (.refused | tostring) + \":\" + (.keys | length | tostring)] | join(\",\")")
-		conforms! = || Str.trim(sh!("HOME='${g.home}' STRIDE_FORMAT=json '${ctx.bin}' doctor | jq '.data' | jq -r --slurpfile schema schemas/v4/doctor.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = || payload_conforms!("stride doctor", "HOME='${g.home}' STRIDE_FORMAT=json '${ctx.bin}' doctor", ".data", "doctor")
 		check!("rows refused an FTP on the global zones while hard rides derive one", ftp!(9741) == "0" and ftp!(9742) == "0" and ftp!(9744) == "190")?
 		check!("...and a ride alone in its window has none either", ftp!(9743) == "0")?
 		check!("doctor names both families on the shared global zones, rows first with both sessions refused (${fams!()})", fams!() == "Rowing:Rowing:2:2:4,Ride:Ride:2:0:4")?
@@ -793,7 +793,7 @@ E2eReports :: [].{
 		check!("rows on zones of their own derive the FTP", ftp!(9742) == "190")?
 		check!("...and leave the rides alone on the global zones, which makes them the rides' own: doctor names nothing (${fams!()})", fams!() == "")?
 		check!("...in a payload that still conforms", conforms!())?
-		check!("...and prints no line for it", !(Str.contains(stride_human!(ctx.bin, g.home, ["doctor"]), "sharing the global heart-rate zones")))?
+		check!("...and prints no line for it", lacks!(stride_human!(ctx.bin, g.home, ["doctor"]), "sharing the global heart-rate zones"))?
 		_ = gate_session!(g.db, 9748, "Run", ago!(5), 0, 3, 165)
 		_ = stride!(ctx.bin, g.home, ["analyze"])
 		check!("a run with heart rate shares the global zones with the rides again, and both are named, not the rows (${fams!()})", fams!() == "Ride:Ride:2:0:4,Run:Run:1:0:4")?
@@ -890,7 +890,7 @@ E2eReports :: [].{
 		e = gate_home!(ctx.bin)?
 		ectx = { ..ctx, home: e.home, db: e.db }
 		ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
-		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema, args| payload_conforms!("stride ${args}", "HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args}", ".data", schema)
 		_ = gate_session!(e.db, 9761, "Ride", ago!(20), 200, 0, 135)
 		_ = gate_session!(e.db, 9762, "Ride", ago!(10), 200, 0, 135)
 		_ = gate_session!(e.db, 9763, "Run", ago!(15), 0, 3, 135)
@@ -953,7 +953,7 @@ E2eReports :: [].{
 		e = gate_home!(ctx.bin)?
 		ectx = { ..ctx, home: e.home, db: e.db }
 		ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
-		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema, args| payload_conforms!("stride ${args}", "HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args}", ".data", schema)
 		# the zones `stride setup max_hr=180` stores, 180 being Tanaka's maximum at 40
 		age_zones = "INSERT OR REPLACE INTO config (key, value) VALUES ('hr_z1_max', '138'), ('hr_z2_max', '144'), ('hr_z3_max', '152'), ('hr_z4_max', '160');"
 		_ = sql!(e.db, age_zones)
@@ -1037,7 +1037,7 @@ E2eReports :: [].{
 		e = gate_home!(ctx.bin)?
 		ectx = { ..ctx, home: e.home, db: e.db }
 		ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
-		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema, args| payload_conforms!("stride ${args}", "HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args}", ".data", schema)
 		series = |n, f| Str.join_with(List.map(int_seq(n), f), ",")
 		ride! = |id, name, day, n, watts, beats| sql!(e.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (${I64.to_str(id)}, '${name}', 'Ride', '${day}T09:00:00Z', ${U64.to_str(n)}, 0); INSERT INTO streams (activity_id, raw_json) VALUES (${I64.to_str(id)}, '{\"time\":{\"data\":[${series(n, |i| U64.to_str(i))}]},\"watts\":{\"data\":[${series(n, watts)}]},\"heartrate\":{\"data\":[${series(n, beats)}]}}');")
 		stored! = |id| Str.trim(sql!(e.db, "SELECT CAST(ROUND(decoupling_pct) AS INTEGER) FROM activity_metrics WHERE activity_id = ${I64.to_str(id)};"))
@@ -1119,7 +1119,7 @@ E2eReports :: [].{
 		e = gate_home!(ctx.bin)?
 		ectx = { ..ctx, home: e.home, db: e.db }
 		ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
-		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema, args| payload_conforms!("stride ${args}", "HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args}", ".data", schema)
 		human! = |args| stride_human!(ctx.bin, e.home, args)
 		_ = gate_session!(e.db, 9851, "Ride", ago!(9), 0, 0, 130)
 		_ = gate_session!(e.db, 9852, "WeightTraining", ago!(2), 0, 0, 0)
@@ -1222,7 +1222,7 @@ E2eReports :: [].{
 		e = gate_home!(ctx.bin)?
 		ectx = { ..ctx, home: e.home, db: e.db }
 		ago! = |n| Str.trim(sql!(e.db, "SELECT date('now', '-${U64.to_str(n)} days');"))
-		conforms! = |schema, args| Str.trim(sh!("HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema, args| payload_conforms!("stride ${args}", "HOME='${e.home}' STRIDE_FORMAT=json STRIDE_WEATHER_BASE=http://127.0.0.1:9 '${ctx.bin}' ${args}", ".data", schema)
 		scoring! = || strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"SCORING\") | .summary + \"|\" + ([.items[] | select(.label == \"ratings\") | .evidence] | join(\",\"))")
 		_ = gate_session!(e.db, 9871, "WeightTraining", ago!(2), 0, 0, 125)
 		_ = gate_session!(e.db, 9872, "WeightTraining", ago!(4), 0, 0, 125)

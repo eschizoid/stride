@@ -13,8 +13,47 @@ E2eKit :: [].{
 	# dates were computed in. A second literal lets the two zones drift apart.
 	Ctx : { bin : Str, home : Str, db : Str, today : Str, d1 : Str, d2 : Str, tz : Str }
 
+	# The payload at `path` (`.data`, or `.` for a whole envelope) of the
+	# envelope the shell line `src` prints, checked against
+	# schemas/v4/<schema>.json by tools/validate.jq: one line per violation,
+	# each naming `label`, the command the payload came from, and the empty
+	# string only when the payload conforms. A line that prints nothing, or
+	# prints no JSON, is a violation too: jq prints nothing over an empty input,
+	# so without this a command that crashed before printing would read as a
+	# payload that conforms.
+	payload_violations! : Str, Str, Str, Str => Str
+	payload_violations! = |label, src, path, schema| {
+		got = Str.trim(sh!("e2e_envelope=$(${src}); if [ -z \"$e2e_envelope\" ]; then echo 'e2e:empty'; elif ! printf '%s' \"$e2e_envelope\" | jq empty >/dev/null 2>&1; then echo 'e2e:not-json'; else printf '%s' \"$e2e_envelope\" | jq '${path}' 2>&1 | jq -n -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1; fi"))
+		if got == "e2e:empty" {
+			"${label}: printed nothing, so no payload was validated against ${schema}.json"
+		} else if got == "e2e:not-json" {
+			"${label}: printed no JSON, so no payload was validated against ${schema}.json"
+		} else if Str.is_empty(got) {
+			""
+		} else {
+			Str.join_with(List.map(Str.split_on(got, "\n"), |line| "${label}: ${line}"), "\n")
+		}
+	}
+
+	# Prints the violations a check is about to judge, since the check prints
+	# only its own name, and hands them on.
+	reported! : Str => Str
+	reported! = |violations|
+		if Str.is_empty(violations) {
+			violations
+		} else {
+			_ = Stdout.line!(Str.join_with(List.map(Str.split_on(violations, "\n"), |line| "  ↳ ${line}"), "\n"))
+			violations
+		}
+
+	# payload_violations! as the condition of a check, each violation printed
+	payload_conforms! : Str, Str, Str, Str => Bool
+	payload_conforms! = |label, src, path, schema| Str.is_empty(reported!(payload_violations!(label, src, path, schema)))
+
+	# payload_violations! over the payload of `stride <cmd>` run against the
+	# scenario's HOME, each violation printed
 	validate_schema! : Ctx, Str, Str => Str
-	validate_schema! = |ctx, cmd, schema| Str.trim(sh!("out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' ${cmd} 2>/dev/null); if [ -z \"$out\" ]; then echo \"no output from '${cmd}' — nothing was validated\"; else printf '%s' \"$out\" | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1; fi"))
+	validate_schema! = |ctx, cmd, schema| reported!(payload_violations!("stride ${cmd}", "HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' ${cmd} 2>/dev/null", ".data", schema))
 
 	# One run of a form whose payload is checked on its fields AND validated:
 	# a form that writes answers differently the second time (`complete latest`
@@ -29,7 +68,7 @@ E2eKit :: [].{
 
 	# validate_schema!'s judgment over a payload run_to_file! kept
 	validate_file! : Str, Str => Str
-	validate_file! = |file, schema| Str.trim(sh!("if [ ! -s '${file}' ]; then echo \"no output in '${file}' — nothing was validated\"; else jq '.data' '${file}' 2>&1 | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1; fi"))
+	validate_file! = |file, schema| reported!(payload_violations!("${schema}, kept in ${file}", "cat '${file}'", ".data", schema))
 
 	# one jq filter over a payload run_to_file! kept
 	jq_file! : Str, Str => Str
@@ -70,26 +109,58 @@ E2eKit :: [].{
 	need = |what, v| if (Str.is_empty(v)) Err(SetupFailed(what)) else Ok(v)
 
 	# stdout of a shell one-liner. The script's own exit status is NOT the assertion
-	# here — a stride error exits non-zero, and the interesting output is
-	# the envelope it printed on the way out, which the Err payload carries.
+	# here: a stride error exits non-zero, and the interesting output is the
+	# envelope it printed on the way out, which the Err payload carries. A shell
+	# the harness could not run to its end stops the run (unfinished!).
 	sh! : Str => Str
 	sh! = |script|
-		match Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", script], OsStr.from_str)).exec_output!() {
+		match Cmd.new(OsStr.from_str("sh")).args(List.map(["-c", script], OsStr.from_str)).with_timeout_millis(shell_deadline_ms!({})).exec_output!() {
 			Ok(o) => o.stdout_utf8
 			Err(NonZeroExitCode(e)) => e.stdout_utf8_lossy
-			Err(_) => ""
+			Err(CommandTimedOut(t)) => unfinished!("the shell", script, "the harness's ${(t.timeout_ms // 1000).to_str()} s command deadline ended it")
+			Err(CommandSaturated(_)) => unfinished!("the shell", script, "the platform refused to spawn it, every command slot taken")
+			Err(FailedToGetExitCode(_)) => unfinished!("the shell", script, "its exit code was lost")
+			Err(StdoutContainsInvalidUtf8(_)) => unfinished!("the shell", script, "what it printed is not UTF-8")
+			Err(StdoutLimitExceeded(_)) => unfinished!("the shell", script, "it printed more than the platform keeps")
+			Err(StderrLimitExceeded(_)) => unfinished!("the shell", script, "it wrote more to stderr than the platform keeps")
+		}
+
+	# Stops the run when a command the harness started did not run to its end:
+	# the deadline ended it, the platform refused to start it, or its output or
+	# exit code was lost. Its output is then unknown, and handing back the empty
+	# string would pass every check that reads silence as success (no violation,
+	# no error line, a text that does not say something). The FAIL line names
+	# the command and why, and tools/e2e-checks.sh then finds every later check
+	# missing.
+	unfinished! : Str, Str, Str => Str
+	unfinished! = |what, command, why| {
+		_ = Stdout.line!("  FAIL ${what} did not run to its end, so its output is unknown: ${why}: ${Str.from_utf8_lossy(List.take_first(Str.to_utf8(command), 400))}")
+		crash "the e2e harness stopped: a command it started did not run to its end"
+	}
+
+	# The deadline, in milliseconds, of every command sh!, stride_env! and
+	# exit_status! start: the platform's default, or the seconds
+	# E2E_SHELL_DEADLINE_S names, for a machine so loaded that a loop of stride
+	# runs outlasts the default. A command the deadline ends stops the run
+	# (unfinished!), so the deadline decides whether a slow machine can run the
+	# suite, never whether a check passes.
+	shell_deadline_ms! : {} => U64
+	shell_deadline_ms! = |{}|
+		match U64.from_str(env_or!("E2E_SHELL_DEADLINE_S", "")) {
+			Ok(secs) if secs > 0 => secs * 1000
+			_ => Cmd.default_timeout_ms
 		}
 
 	# The exit status of a shell line's last command, as a FAIL line should show
 	# it. A status past 128 is the shell reporting a child killed by a signal, and
 	# names the signal. When the shell reports no status, the reason is named
-	# instead: the platform's command deadline ended the shell, the platform
-	# refused to spawn it, its own exit code was lost, its output was too large or
-	# not UTF-8, or it died before printing. exit_status! gives the shell Cmd's
-	# default deadline, as sh! does; exit_status_within! gives it `secs`, for a
-	# run whose reads can outlast that default on a loaded machine.
+	# instead: the command deadline ended the shell, the platform refused to
+	# spawn it, its own exit code was lost, its output was too large or not
+	# UTF-8, or it died before printing. exit_status! gives the shell the
+	# deadline sh! gives (shell_deadline_ms!); exit_status_within! gives it
+	# `secs`, for a run whose reads can outlast that on a loaded machine.
 	exit_status! : Str => Str
-	exit_status! = |script| exit_status_within!(script, Cmd.default_timeout_ms // 1000)
+	exit_status! = |script| exit_status_within!(script, shell_deadline_ms!({}) // 1000)
 
 	exit_status_within! : Str, U64 => Str
 	exit_status_within! = |script, secs|
@@ -131,9 +202,9 @@ E2eKit :: [].{
 	# log, because a failing write is otherwise invisible three times over
 	# (sqlite3 reports on stderr, sh! discards stderr AND the exit code, and
 	# most call sites discard the return), surfacing later as an
-	# unrelated-looking assertion about state. sh!'s `Err(_) => ""` arm can also
-	# fire when a child's exit code is lost, and then sqlite3 never runs and
-	# sql! returns "", indistinguishable from success.
+	# unrelated-looking assertion about state. A shell that never ran sqlite3
+	# to its end stops the run in sh!, so it cannot pass for a write that
+	# succeeded.
 	#
 	# fixture_tz is the fixture's one timezone, read by the context builder for
 	# ctx.today and by sql! for every sqlite3 child, so a query the window runs
@@ -413,14 +484,20 @@ E2eKit :: [].{
 		base = Cmd.new(OsStr.from_str(bin))
 			.args(List.map(sargs, OsStr.from_str))
 			.env(OsStr.from_str("HOME"), OsStr.from_str(home))
-		cmd = List.fold(extra, base, |c, pair| c.env(OsStr.from_str(pair.0), OsStr.from_str(pair.1)))
-		# errors now exit non-zero and the platform surfaces that as
-		# Err(NonZeroExitCode) — whose payload CARRIES the stdout we assert on. A
-		# bare Err(_) => "" would blind every error-code check in this suite.
+		cmd = List.fold(extra, base, |c, pair| c.env(OsStr.from_str(pair.0), OsStr.from_str(pair.1))).with_timeout_millis(shell_deadline_ms!({}))
+		# An error exits non-zero, and the platform surfaces that as
+		# Err(NonZeroExitCode), whose payload carries the stdout the checks read.
+		# A run that did not reach its end stops the harness (unfinished!).
+		named = "stride ${Str.join_with(sargs, " ")}"
 		match cmd.exec_output!() {
 			Ok(o) => o.stdout_utf8
 			Err(NonZeroExitCode(e)) => e.stdout_utf8_lossy
-			Err(_) => ""
+			Err(CommandTimedOut(t)) => unfinished!(named, bin, "the harness's ${(t.timeout_ms // 1000).to_str()} s command deadline ended it")
+			Err(CommandSaturated(_)) => unfinished!(named, bin, "the platform refused to spawn it, every command slot taken")
+			Err(FailedToGetExitCode(_)) => unfinished!(named, bin, "its exit code was lost")
+			Err(StdoutContainsInvalidUtf8(_)) => unfinished!(named, bin, "what it printed is not UTF-8")
+			Err(StdoutLimitExceeded(_)) => unfinished!(named, bin, "it printed more than the platform keeps")
+			Err(StderrLimitExceeded(_)) => unfinished!(named, bin, "it wrote more to stderr than the platform keeps")
 		}
 	}
 
@@ -552,6 +629,20 @@ E2eKit :: [].{
 					Stdout.line!("  ↳ a fixture write ERRORED during this run — likely the real cause:\n${errs}")
 				}
 			Err(CheckFailed(name))
+		}
+
+	# A text that says something, and does not say `needle`. A check that a
+	# screen or payload leaves something out reads this rather than a negated
+	# Str.contains, which an empty text, from a command that printed nothing,
+	# passes. An empty text is reported as such before the check prints its
+	# name.
+	lacks! : Str, Str => Bool
+	lacks! = |text, needle|
+		if Str.is_empty(Str.trim(text)) {
+			_ = Stdout.line!("  ↳ the text to look for \"${needle}\" in is empty: the command that should print it printed nothing")
+			False
+		} else {
+			!(Str.contains(text, needle))
 		}
 
 	# float check with tolerance: float equality is exact, so rounding fails it

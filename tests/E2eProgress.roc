@@ -1,6 +1,6 @@
 # Offline checks of indoor and pool sessions and of progress.
 
-import E2eKit exposing [Ctx, check!, check_near!, int_seq, is_nonempty, need, seed_hr_stream!, seed_interval_stream!, seed_pool_swim_stream!, seed_power_hr_stream!, seed_power_stream!, seed_ramp_stream!, seed_ride!, sfloat, sh!, sql!, stride!, stride_human!, strjq!, validate_schema!]
+import E2eKit exposing [Ctx, check!, check_near!, int_seq, is_nonempty, lacks!, need, payload_conforms!, seed_hr_stream!, seed_interval_stream!, seed_pool_swim_stream!, seed_power_hr_stream!, seed_power_stream!, seed_ramp_stream!, seed_ride!, sfloat, sh!, sql!, stride!, stride_human!, strjq!, validate_schema!]
 import E2eReports exposing [gate_home!, gate_session!]
 
 E2eProgress :: [].{
@@ -100,7 +100,7 @@ E2eProgress :: [].{
 		tread = strjq!(sctx, ["pace-curve", "30", "Run", "treadmill"], blocks)
 		check!("the road runs' curve reads the road runs in every block (${road})", road == "Run|outdoor|3|none_hard|true|false||129|2|2.9|2|")?
 		check!("...and the treadmill runs' curve the treadmill runs in every block (${tread})", tread == "Run|treadmill|4|none_hard|false|true|indoor|160|2|3.9|2|")?
-		conforms! = |schema, args| Str.trim(sh!("HOME='${split.home}' STRIDE_FORMAT=json '${ctx.bin}' ${args} | jq '.data' | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema, args| payload_conforms!("stride ${args}", "HOME='${split.home}' STRIDE_FORMAT=json '${ctx.bin}' ${args}", ".data", schema)
 		check!("...both conforming to their schema", conforms!("pace_curve", "pace-curve 30 Run") and conforms!("pace_curve", "pace-curve 30 Run treadmill"))?
 		empty_road = strjq!(sctx, ["pace-curve", "10", "Run"], "[(.data.points | length), .data.other_setting_sessions, .data.split_note] | map(tostring) | join(\"|\")")
 		check!("a window whose runs were all on the treadmill says so on the road curve and names the curve that draws them (${empty_road})", empty_road == "0|1|the last 10 days hold 1 session with a pace best, on a treadmill, whose pace stride keeps apart, so the running curve has none; `stride pace-curve 10 Run treadmill` draws theirs" and Str.contains(stride_human!(ctx.bin, split.home, ["pace-curve", "10", "Run"]), "so the running curve has none"))?
@@ -132,7 +132,7 @@ E2eProgress :: [].{
 		belt = strjq!(rctx, ["pace-curve", "30", "Run", "treadmill"], "[.data.race_bests[] | select(.known) | \"\\(.distance):\\(.secs | round):\\(.activity_id)\"] | join(\",\")")
 		check!("...a treadmill run's are its setting's alone (${belt})", belt == "1k:200:9753,mile:322:9753,5k:1000:9753")?
 		predicted = strjq!(rctx, ["pace-curve", "30", "Run"], "([.data.race_predictions[] | \"\\(.distance):\\(.from_distance):\\(.fast_s | round):\\(.slow_s | round):\\(.reads_fast)\"] | join(\",\")) + \"|\" + .data.race_reason_code")
-		race_conforms! = || Str.trim(sh!("HOME='${races.home}' STRIDE_FORMAT=json '${ctx.bin}' pace-curve 30 Run | jq '.data' | jq -r --slurpfile schema schemas/v4/pace_curve.json -f tools/validate.jq 2>&1")) == ""
+		race_conforms! = || payload_conforms!("stride pace-curve 30 Run", "HOME='${races.home}' STRIDE_FORMAT=json '${ctx.bin}' pace-curve 30 Run", ".data", "pace_curve")
 		check!("...and its hard 5 km predicts the 10 km over Riegel's range and nothing further (${predicted})", predicted == "10k:5k:2588:2643:false|" and race_conforms!())?
 		_ = sql!(races.db, "UPDATE activity_metrics SET race_1k_z4_s = 0, race_mile_z4_s = 0, race_5k_z4_s = 0 WHERE activity_id = 9751;")
 		judged_easy = strjq!(rctx, ["pace-curve", "30", "Run"], "[(.data.race_predictions | length), .data.race_reason_code] | map(tostring) | join(\"|\")")
@@ -473,7 +473,7 @@ E2eProgress :: [].{
 		# could never fail independently. These two catch a different regression: the
 		# single-session branch being removed entirely so a lone row falls through to the trend
 		# arm, which would report a fabricated 0% change.
-		check!("...and does not fall through to the trend arm", !(Str.contains(solo_h, "holding steady")) and !(Str.contains(solo_h, "(0%)")))?
+		check!("...and does not fall through to the trend arm", lacks!(solo_h, "holding steady") and lacks!(solo_h, "(0%)"))?
 		# remove the fixture and REBUILD daily_load — later checks assert on fitness numbers,
 		# and an extra scored activity left behind silently moves them. A seeded row that
 		# outlives its own check is how a suite starts testing the state of its neighbours.
@@ -663,7 +663,7 @@ E2eProgress :: [].{
 		# with 1/1 and with 22/1 alike, which is the whole point: the machine surface knew the
 		# split and the person was told a disjunction.
 		check!("...and the human line carries both numbers, not a disjunction", Str.contains(ev_human, "(1 hidden: a different distance for this workout; 1 shown unscored: needs power and HR)"))?
-		check!("...and does not offer the reader a guess between the two causes", !(Str.contains(ev_human, "a different distance for this workout, or")))?
+		check!("...and does not offer the reader a guess between the two causes", lacks!(ev_human, "a different distance for this workout, or"))?
 		# ...and the AGREEMENT rule, on the boundary that decides it: a second
 		# lens-dropped ride moves the count to 2 and the verb must move with it —
 		# pinning only the singular case accepts the inverted rule, which renders
@@ -683,7 +683,7 @@ E2eProgress :: [].{
 		# between the count and the verb — so a check on it could not fail and was green on
 		# the very inversion it names (inverting `lens_needs`' Ef plural arm printed ok).
 		# A blanket reword hits the assertion and leaves the counter-example behind.
-		check!("...and not the singular one the inverted rule would print here", !(Str.contains(ev_human2, "2 shown unscored: needs power and HR")))?
+		check!("...and not the singular one the inverted rule would print here", lacks!(ev_human2, "2 shown unscored: needs power and HR"))?
 		# ...and the SpeedHr arm, the one a real database most often renders for
 		# both-cause groups: `lens_needs` is a three-armed match, and a fixture on
 		# one arm tests a SIBLING of the case the rule fires on, so each SpeedHr
@@ -821,7 +821,7 @@ E2eProgress :: [].{
 		# the row is rendered, with its lens cells blank, so it says where to look
 		# instead.
 		check!("an unscorable anchor says it is shown WITHOUT a score, not that it is missing", Str.contains(anchor_h, "is shown below WITHOUT a score"))?
-		check!("...and does not still claim the row is absent", !(Str.contains(anchor_h, "isn't shown in its own table")))?
+		check!("...and does not still claim the row is absent", lacks!(anchor_h, "isn't shown in its own table"))?
 		check!("and the table still shows the scorable sibling", Str.contains(anchor_h, "2025-04-20"))?
 		# ...and the anchor ITSELF is in the table, which is the whole point and
 		# what the banner now promises. Asserting the date alone would pass on the ⚠ line, which
@@ -830,7 +830,7 @@ E2eProgress :: [].{
 		# ...with the lens cells blank rather than a fabricated score. `speed_hr` is the lens
 		# here, so the row must carry "-" where the pace/HR figure would be; a `0.00` with an
 		# empty bar would read as a measured worst-ever session rather than an absent one.
-		check!("...with its lens cells blank, not a fabricated zero", !(Str.contains(anchor_h, "0.00")))?
+		check!("...with its lens cells blank, not a fabricated zero", lacks!(anchor_h, "0.00"))?
 		# ...and the same row as the NEWEST session — a different code path: if
 		# `last_vs_best` read the unfiltered rows, an unscorable newest session would
 		# produce "last: 0.00 — 100% below your best", a fabricated zero in a SENTENCE
@@ -846,7 +846,7 @@ E2eProgress :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		newest_h = stride_human!(ctx.bin, ctx.home, ["progress", "2025-05-01"])
 		check!("an unscorable NEWEST session leaves last-vs-best on the last SCORED one", Str.contains(newest_h, "last: 2.38 (2025-04-20)"))?
-		check!("...rather than reporting it as 100% below your best", !(Str.contains(newest_h, "last: 0.00")))?
+		check!("...rather than reporting it as 100% below your best", lacks!(newest_h, "last: 0.00"))?
 		# ...and the arm that fires when the lens scores exactly ONE row: it must count
 		# the scored rows, not the unfiltered list, or a group with one scored and several
 		# unscored falls to the TREND arm and prints "over 1 sessions … holding steady (0%)",
@@ -856,7 +856,7 @@ E2eProgress :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		lone_h = stride_human!(ctx.bin, ctx.home, ["progress", "2025-06-08"])
 		check!("one scored row among unscored takes the only-session arm, not a trend", Str.contains(lone_h, "the only session shown"))?
-		check!("...so no 0% verdict is computed from a single point", !(Str.contains(lone_h, "over 1 sessions")))?
+		check!("...so no 0% verdict is computed from a single point", lacks!(lone_h, "over 1 sessions"))?
 		# ...and the BLANKING, which needs its own oracle: the behaviour is right
 		# only while something stops it reverting. Ride 253 carries distance 0, so
 		# its `km` cell is the blanked one; the pair is a positive and its
@@ -869,7 +869,7 @@ E2eProgress :: [].{
 		# stops matching, and the check goes quiet with its paired positive still
 		# green. Whoever edits these distances has to re-check that the needle still
 		# fails on an unblanked cell.
-		check!("...with its km cell blank rather than a fabricated 0.0", !(Str.contains(lone_h, "│ 0.0  │")))?
+		check!("...with its km cell blank rather than a fabricated 0.0", lacks!(lone_h, "│ 0.0  │"))?
 		# ...and the other two blanked columns, which the group above cannot reach:
 		# it takes the speed/HR lens, so its table has no `np (W)` or `duration`
 		# column. Each blanked column needs its own check; one composite check makes
@@ -883,7 +883,7 @@ E2eProgress :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		np_h = stride_human!(ctx.bin, ctx.home, ["progress", "2025-08-15"])
 		check!("a row with no power renders in an EF table", Str.contains(np_h, "│ 2025-08-08"))?
-		check!("...with its np cell blank rather than a fabricated 0", !(Str.contains(np_h, "│ 0      │")))?
+		check!("...with its np cell blank rather than a fabricated 0", lacks!(np_h, "│ 0      │"))?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (261,262,263); DELETE FROM streams WHERE activity_id IN (261,262,263); DELETE FROM activities WHERE id IN (261,262,263);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		# ...and `duration`, on the case the comment beside it already describes: a RATED row —
@@ -898,7 +898,7 @@ E2eProgress :: [].{
 		# `│ 0m`, not `0m`: the sibling row is 1800 seconds and renders `30m`, which
 		# CONTAINS `0m` — the same collision class as `"1 hidden"` matching `"11
 		# hidden"`.
-		check!("...with its duration cell blank rather than a fabricated 0m", !(Str.contains(dur_h, "│ 0m")))?
+		check!("...with its duration cell blank rather than a fabricated 0m", lacks!(dur_h, "│ 0m"))?
 		_ = sql!(ctx.db, "DELETE FROM ratings WHERE activity_id IN (264,265); DELETE FROM activity_metrics WHERE activity_id IN (264,265); DELETE FROM activities WHERE id IN (264,265);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (251,252,253); DELETE FROM activities WHERE id IN (251,252,253);")
@@ -907,7 +907,7 @@ E2eProgress :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("anchor_scored false when the anchor drops out", strjq!(ctx, ["progress", "2025-04-01"], ".data.anchor_scored") == "false")?
 		check!("anchor_scored true when the anchor survives", strjq!(ctx, ["progress", "2025-04-20"], ".data.anchor_scored") == "true")?
-		check!("a scorable anchor stays silent", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["progress", "2025-04-20"]), "is shown below WITHOUT a score")))?
+		check!("a scorable anchor stays silent", lacks!(stride_human!(ctx.bin, ctx.home, ["progress", "2025-04-20"]), "is shown below WITHOUT a score"))?
 
 		# ...and one surviving group must not mask another that lost its anchor. Same date, a
 		# SECOND workout that scores fine: asking whether ANY group still holds the date said
@@ -1018,7 +1018,7 @@ E2eProgress :: [].{
 		check!("...and the differently-named mates are really in it", strjq!(ctx, ["progress", "2025-07-15"], "[.data.groups[] | select(.grouped_by == \"structure\")][0].sessions | map(.date) | join(\",\")") == "2025-07-01,2025-07-08,2025-07-15")?
 		# the same-name steady ride (974) matched by NAME but not by shape: absent from the
 		# structure trend, and the "Interval Alpha" name group is claimed, not duplicated
-		check!("a same-name session without the shape stays out of the structure trend", !(Str.contains(strjq!(ctx, ["progress", "2025-07-15"], "[.data.groups[] | select(.grouped_by == \"structure\")][0].sessions | map(.date) | join(\",\")"), "2025-07-10")))?
+		check!("a same-name session without the shape stays out of the structure trend", lacks!(strjq!(ctx, ["progress", "2025-07-15"], "[.data.groups[] | select(.grouped_by == \"structure\")][0].sessions | map(.date) | join(\",\")"), "2025-07-10"))?
 		check!("...and the claimed name group is dropped rather than shown twice", strjq!(ctx, ["progress", "2025-07-15"], "[.data.groups[] | select(.name == \"Interval Alpha\")] | length") == "0")?
 		check!("an unshaped session on the same day still name-groups beside it", strjq!(ctx, ["progress", "2025-07-15"], "[.data.groups[] | select(.grouped_by == \"name\" and .name == \"Steady Solo\")][0].sessions | length") == "2")?
 		check!("...and the payload discriminates the two keys", strjq!(ctx, ["progress", "2025-07-15"], "[.data.groups[].grouped_by] | sort | unique | join(\",\")") == "name,structure")?

@@ -1,6 +1,6 @@
 # Offline checks of init, config, auth, the first run, zones and credential safety.
 
-import E2eKit exposing [Ctx, check!, check_near!, exit_status!, need, sfloat, sh!, sql!, stride!, stride_env!, stride_human!, stride_status!, strjq!]
+import E2eKit exposing [Ctx, check!, check_near!, exit_status!, lacks!, need, sfloat, sh!, sql!, stride!, stride_env!, stride_human!, stride_status!, strjq!]
 
 E2eSetup :: [].{
 	# ── init + config ────────────────────────────────────────────────────
@@ -61,7 +61,7 @@ E2eSetup :: [].{
 		# "The command keeps its home where the window does" in build.yml.
 		check!("doctor names the database it opened", strjq!(ctx, ["doctor"], ".data.database_path") == ctx.db)?
 		check!("...and the variable its home came from", strjq!(ctx, ["doctor"], ".data.home_variable") == "HOME")?
-		check!("...and off Windows names no other database", strjq!(ctx, ["doctor"], ".data.other_database_path") == "")?
+		check!("...and off Windows names no other database", strjq!(ctx, ["doctor"], ".data.other_database_path | tojson") == "\"\"")?
 		check!(
 			"off Windows a USERPROFILE does not move the home",
 			Str.trim(sh!("HOME='${ctx.home}' USERPROFILE='${nodb}' STRIDE_FORMAT=json '${ctx.bin}' doctor | jq -r '.data.database_path' 2>/dev/null")) == ctx.db,
@@ -85,13 +85,13 @@ E2eSetup :: [].{
 		# command is GONE rather than merely unused: a dispatch left behind would still run.
 		bf_gone = Str.trim(sh!("HOME='${nodb}' STRIDE_FORMAT=json '${ctx.bin}' backfill 2>/dev/null"))
 		check!("the retired backfill command is refused, with a pointer at its replacement", Str.contains(bf_gone, "usage") and Str.contains(bf_gone, "`stride sync` drains all missing streams"))?
-		check!("...and it is absent from the machine command list", !(Str.contains(sh!("HOME='${nodb}' STRIDE_FORMAT=json '${ctx.bin}' --help 2>/dev/null"), "\"backfill\"")))?
+		check!("...and it is absent from the machine command list", lacks!(sh!("HOME='${nodb}' STRIDE_FORMAT=json '${ctx.bin}' --help 2>/dev/null"), "\"backfill\""))?
 		# `basemap` is retired the same way: the window's map tab fetches its own
 		# street map, so the verb answers with that pointer, at exit 1, and is
 		# neither listed nor dispatched.
 		bm_gone = Str.trim(sh!("HOME='${nodb}' STRIDE_FORMAT=json '${ctx.bin}' basemap 2>/dev/null"))
 		check!("the retired basemap command is refused, with a pointer at the map tab", Str.contains(bm_gone, "\"code\":\"usage\"") and Str.contains(bm_gone, "the map tab fetches its own street map") and stride_status!(ctx.bin, nodb, ["basemap"]) == 1)?
-		check!("...and it is absent from the machine and human command lists", !(Str.contains(sh!("HOME='${nodb}' STRIDE_FORMAT=json '${ctx.bin}' --help 2>/dev/null"), "\"basemap\"")) and !(Str.contains(sh!("HOME='${nodb}' '${ctx.bin}' --help 2>/dev/null"), "basemap")))?
+		check!("...and it is absent from the machine and human command lists", lacks!(sh!("HOME='${nodb}' STRIDE_FORMAT=json '${ctx.bin}' --help 2>/dev/null"), "\"basemap\"") and lacks!(sh!("HOME='${nodb}' '${ctx.bin}' --help 2>/dev/null"), "basemap"))?
 		sync_unauth = Str.trim(sh!("HOME='${nodb}' STRIDE_FORMAT=json '${ctx.bin}' sync 2>/dev/null"))
 		check!("sync refuses in-band, as one envelope", Str.contains(sync_unauth, "not_authenticated") and List.len(Str.split_on(sync_unauth, "\n")) == 1)?
 		check!("...and exits non-zero", stride_status!(ctx.bin, nodb, ["sync"]) == 1)?
@@ -671,7 +671,7 @@ E2eSetup :: [].{
 		# Setting is refused, so only a LEGACY row can exist — and it must not be echoed back.
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO config (key,value) VALUES ('ftp_ride','999');")
 		legacy = stride!(ctx.bin, ctx.home, ["config", "get", "ftp_ride"])
-		check!("a LEGACY stored value is not echoed", !(Str.contains(legacy, "999")))?
+		check!("a LEGACY stored value is not echoed", lacks!(legacy, "999"))?
 		check!("legacy read explains why", Str.contains(legacy, "derived_key"))?
 		_ = sql!(ctx.db, "DELETE FROM config WHERE key='ftp_ride';")
 
@@ -692,10 +692,10 @@ E2eSetup :: [].{
 		# before any fallback, so a fallback on another variable (AGENT, which this
 		# check sets) could not fail the check.
 		ambient_sh = "env -u STRIDE_FORMAT AGENT=1 CI=true TERM=dumb CLAUDECODE=1 HOME='${ctx.home}' '${ctx.bin}' config get timezone"
-		check!("no ambient variable selects JSON", !(Str.contains(sh!(ambient_sh), "schema_version")))?
+		check!("no ambient variable selects JSON", lacks!(sh!(ambient_sh), "schema_version"))?
 		check!("...only the flag does, with the environment saying nothing", Str.contains(sh!("${ambient_sh} --json"), "schema_version"))?
 		check!("--json beats STRIDE_FORMAT=human", Str.contains(stride_env!(ctx.bin, ctx.home, ["config", "get", "timezone", "--json"], [("STRIDE_FORMAT", "human")]), "schema_version"))?
-		check!("--human beats STRIDE_FORMAT=json", !(Str.contains(stride_env!(ctx.bin, ctx.home, ["config", "get", "timezone", "--human"], [("STRIDE_FORMAT", "json")]), "schema_version")))?
+		check!("--human beats STRIDE_FORMAT=json", lacks!(stride_env!(ctx.bin, ctx.home, ["config", "get", "timezone", "--human"], [("STRIDE_FORMAT", "json")]), "schema_version"))?
 		check!("flag position is free (before the subcommand)", Str.contains(stride_env!(ctx.bin, ctx.home, ["--json", "config", "get", "timezone"], [("STRIDE_FORMAT", "human")]), "schema_version"))?
 		check!("last flag wins", Str.contains(stride_env!(ctx.bin, ctx.home, ["config", "get", "timezone", "--human", "--json"], [("STRIDE_FORMAT", "human")]), "schema_version"))?
 		check!("args survive the strip (value intact)", Str.contains(stride_env!(ctx.bin, ctx.home, ["config", "get", "timezone", "--json"], [("STRIDE_FORMAT", "human")]), ctx.tz))?
@@ -811,20 +811,20 @@ E2eSetup :: [].{
 		check!("bare config lists the key just written", Str.contains(conf_list, "hr_z2_max_ride"))?
 		check!("...and the timezone the harness set", Str.contains(conf_list, "timezone"))?
 		# a listing that returns every key regardless of value would pass the two checks above
-		check!("...but not a key with no row", !(Str.contains(conf_list, "last_sync_epoch")))?
+		check!("...but not a key with no row", lacks!(conf_list, "last_sync_epoch"))?
 		# ...and not a key whose ROW EXISTS but is empty, which is a different
 		# filter (`WHERE COALESCE(value,'') <> ''`) and the only check on it: every
 		# other key here is either present-with-a-value or absent entirely. An empty
 		# row is exactly what `config get` calls `not_set`, so listing it would make
 		# the two commands contradict each other.
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO config (key, value) VALUES ('utc_offset_minutes', '');")
-		check!("...nor a key whose row exists but holds no value", !(Str.contains(strjq!(ctx, ["config"], "[.data.keys[].key] | join(\",\")"), "utc_offset_minutes")))?
+		check!("...nor a key whose row exists but holds no value", lacks!(strjq!(ctx, ["config"], "[.data.keys[].key] | join(\",\")"), "utc_offset_minutes"))?
 		check!("...which is the same key config get calls not_set, so the two agree", Str.contains(stride!(ctx.bin, ctx.home, ["config", "get", "utc_offset_minutes"]), "not_set"))?
 		_ = sql!(ctx.db, "DELETE FROM config WHERE key = 'utc_offset_minutes';")
 		# VALUES are never in the listing — a listing that carried them would be one command
 		# dumping every secret, going around the redaction `config get` enforces per key
 		conf_raw = stride!(ctx.bin, ctx.home, ["config"])
-		check!("...and no values, so it cannot become a credential dump", !(Str.contains(conf_raw, "America/")))?
+		check!("...and no values, so it cannot become a credential dump", lacks!(conf_raw, "America/"))?
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO config (key, value) VALUES ('strava_access_token', 'sekrit-e2e');")
 		conf_sec = stride!(ctx.bin, ctx.home, ["config"])
 		check!("...naming a set secret without printing it", Str.contains(conf_sec, "strava_access_token") and Str.contains(conf_sec, "\"redacted\":true") and !(Str.contains(conf_sec, "sekrit-e2e")))?
@@ -895,7 +895,7 @@ E2eSetup :: [].{
 		check!("a NULL config cell reads as not_set, not as an engine bug", Str.contains(stride!(ctx.bin, ctx.home, ["config", "get", "utc_offset_minutes"]), "not_set"))?
 		check!("...and the listing agrees it is not set", strjq!(ctx, ["config"], "[.data.keys[] | select(.key == \"utc_offset_minutes\")] | length") == "0")?
 		_ = sql!(ctx.db, "UPDATE config SET value = X'00FF' WHERE key = 'utc_offset_minutes';")
-		check!("...and a BLOB cell reports as data rather than an unhandled failure", !(Str.contains(stride!(ctx.bin, ctx.home, ["config", "get", "utc_offset_minutes"]), "internal_error")))?
+		check!("...and a BLOB cell reports as data rather than an unhandled failure", lacks!(stride!(ctx.bin, ctx.home, ["config", "get", "utc_offset_minutes"]), "internal_error"))?
 		check!("...which the listing also shows, so the two cannot disagree", strjq!(ctx, ["config"], "[.data.keys[] | select(.key == \"utc_offset_minutes\")] | length") == "1")?
 		_ = sql!(ctx.db, "DELETE FROM config WHERE key = 'utc_offset_minutes';")
 		# SORTED, which the schema states in prose and only this check validates.
@@ -926,10 +926,10 @@ E2eSetup :: [].{
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO config (key,value) VALUES ('strava_access_token','SECRETVAL123');")
 		sec_out = stride!(ctx.bin, ctx.home, ["config", "get", "strava_access_token"])
 		check!("secret key reports redacted", Str.contains(sec_out, "\"redacted\":true"))?
-		check!("secret VALUE never appears", !(Str.contains(sec_out, "SECRETVAL123")))?
+		check!("secret VALUE never appears", lacks!(sec_out, "SECRETVAL123"))?
 		# the SET path must not leak either: it must not echo the raw value back
 		set_sec = stride!(ctx.bin, ctx.home, ["config", "set", "strava_client_secret", "SETSECRET456"])
-		check!("set never echoes a secret", !(Str.contains(set_sec, "SETSECRET456")))?
+		check!("set never echoes a secret", lacks!(set_sec, "SETSECRET456"))?
 		check!("set reports redacted", Str.contains(set_sec, "redacted"))?
 		check!("secret was still stored", Str.trim(sql!(ctx.db, "SELECT value FROM config WHERE key='strava_client_secret';")) == "SETSECRET456")?
 		perms = Str.trim(sh!("stat -c '%a' '${ctx.db}' 2>/dev/null || stat -f '%Lp' '${ctx.db}' 2>/dev/null"))

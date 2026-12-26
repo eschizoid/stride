@@ -2,7 +2,7 @@
 # narration and automatic invalidation.
 
 import core.Words
-import E2eKit exposing [Ctx, check!, check_near!, seed_interval_stream!, seed_pace_hr_stream!, seed_power_hr_stream!, seed_power_stream!, seed_ride!, seed_sparse_power_hr_stream!, seed_windowed_hr_stream!, sfloat, sh!, sql!, str_to_i64, stride!, stride_human!, strjq!, validate_schema!]
+import E2eKit exposing [Ctx, check!, check_near!, lacks!, payload_conforms!, payload_violations!, seed_interval_stream!, seed_pace_hr_stream!, seed_power_hr_stream!, seed_power_stream!, seed_ride!, seed_sparse_power_hr_stream!, seed_windowed_hr_stream!, sfloat, sh!, sql!, str_to_i64, stride!, stride_human!, strjq!, validate_schema!]
 
 E2eAnalyze :: [].{
 	# ── seed + analyze: TSS ladder + daily_load to today ─────────────────
@@ -101,7 +101,7 @@ E2eAnalyze :: [].{
 		check!("units=imperial leaves JSON distance_m untouched — SI is the contract", units_si_metric == units_si_imperial and units_si_metric != "")?
 		units_human = sh!("HOME='${ctx.home}' STRIDE_FORMAT=human '${ctx.bin}' summary 2>&1")
 		check!("...while the human summary switches to miles", Str.contains(units_human, " mi "))?
-		check!("...and stops printing km, so the two systems are not mixed in one screen", !(Str.contains(units_human, " km ")))?
+		check!("...and stops printing km, so the two systems are not mixed in one screen", lacks!(units_human, " km "))?
 		units_bad = stride!(ctx.bin, ctx.home, ["config", "set", "units", "imperail"])
 		check!("a misspelled system is refused rather than stored to silently render metric", Str.contains(units_bad, "takes metric or imperial"))?
 		units_unset_msg = sh!("HOME='${ctx.home}' STRIDE_FORMAT=human '${ctx.bin}' config unset units 2>&1")
@@ -363,7 +363,7 @@ E2eAnalyze :: [].{
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (481,'Top Bound Impossible','Ride','2025-11-01T08:00:00Z',3600,250),(482,'Top Bound Plausible','Ride','2025-11-08T08:00:00Z',3600,171);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		top_ids = strjq!(ctx, ["top", "hr", "400"], "[.data[].id] | join(\",\")")
-		check!("top hr excludes an impossible reading", !(Str.contains(top_ids, "481")))?
+		check!("top hr excludes an impossible reading", lacks!(top_ids, "481"))?
 		check!("...while its plausible neighbour still ranks, so the bound removed a row", Str.contains(top_ids, "482"))?
 		# ...and the exclusion is STATED — refuse the number, state the refusal
 		# (`progress` counts what it hides, `activities` marks what it cannot rank).
@@ -378,7 +378,7 @@ E2eAnalyze :: [].{
 		# It needs a bound the fixture can actually violate: with `tss BETWEEN 35 AND 220`
 		# and the three tss rows here at 110.8, 80.0 and 55.0 — all inside it — the suite
 		# stays green and the label looks confirmed.
-		check!("...and a metric without a bound says nothing", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["top", "load", "5"]), "of this ranking's")))?
+		check!("...and a metric without a bound says nothing", lacks!(stride_human!(ctx.bin, ctx.home, ["top", "load", "5"]), "of this ranking's"))?
 		# ...and the count tracks a SPORT FILTER. This is the only check on
 		# `${sport_where}` in the count query; without it `stride top hr 700 rowing`
 		# prints its table and then dies with "unknown parameter: :sp0" at exit 1.
@@ -394,7 +394,7 @@ E2eAnalyze :: [].{
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (483,'Low Bound Row','Rowing','2025-11-20T08:00:00Z',3600,20),(484,'Low Bound Peer A','Rowing','2025-11-21T08:00:00Z',3600,150),(485,'Low Bound Peer B','Rowing','2025-11-22T08:00:00Z',3600,160);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("a low out-of-band row counts when the window reaches it", Str.contains(stride_human!(ctx.bin, ctx.home, ["top", "hr", "400", "rowing"]), "of this ranking's"))?
-		check!("...and does NOT when the limit stops above it, which is what limit-scoping means", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["top", "hr", "2", "rowing"]), "of this ranking's")))?
+		check!("...and does NOT when the limit stops above it, which is what limit-scoping means", lacks!(stride_human!(ctx.bin, ctx.home, ["top", "hr", "2", "rowing"]), "of this ranking's"))?
 		# ...and the ranking is ordered NUMERICALLY — separate from the bound, and
 		# broken by fixing it: casting only inside the bound re-admits BLOB and
 		# non-numeric TEXT rows while leaving them sorted RAW, and SQLite orders BLOB
@@ -421,7 +421,7 @@ E2eAnalyze :: [].{
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (487,'Blob Bound Row','Ride','2025-11-24T08:00:00Z',3600,x'313030'),(488,'Blob Low Row','Rowing','2025-11-25T08:00:00Z',3600,x'3230');")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("the ranking sorts numerically, not by SQLite's raw type order", strjq!(ctx, ["top", "hr", "3"], ".data[0].id") == "482")?
-		check!("the exclusion COUNT is ordered numerically too, which the table check cannot see", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["top", "hr", "2", "rowing"]), "of this ranking's")))?
+		check!("the exclusion COUNT is ordered numerically too, which the table check cannot see", lacks!(stride_human!(ctx.bin, ctx.home, ["top", "hr", "2", "rowing"]), "of this ranking's"))?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (487,488); DELETE FROM activities WHERE id IN (487,488);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		# ...and the empty-result hint's new third explanation, which had no coverage at all: the
@@ -431,7 +431,7 @@ E2eAnalyze :: [].{
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,avg_hr) VALUES (486,'All Bad Hike','Hike','2025-11-23T08:00:00Z',3600,15);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("an all-implausible sport says so, rather than denying the data exists", Str.contains(stride_human!(ctx.bin, ctx.home, ["top", "hr", "5", "hike"]), "every reading is implausible"))?
-		check!("...instead of the old line claiming the sport has no heart rate data at all", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["top", "hr", "5", "hike"]), "none with heart rate (hr) data")))?
+		check!("...instead of the old line claiming the sport has no heart rate data at all", lacks!(stride_human!(ctx.bin, ctx.home, ["top", "hr", "5", "hike"]), "none with heart rate (hr) data"))?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 486; DELETE FROM activities WHERE id = 486;")
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id IN (483,484,485); DELETE FROM activities WHERE id IN (483,484,485);")
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
@@ -665,8 +665,8 @@ E2eAnalyze :: [].{
 		# 150.4 to 150 makes the unrounded-comparison check vacuous.
 		check!("616 really does differ as a float while agreeing as a string, which is its whole point", strjq!(ctx, ["activity", "616"], ".data.avg_hr") == "150.4" and strjq!(ctx, ["activity", "616"], ".data.avg_hr_scored") == "150")?
 		check!("...and 617 really recorded nothing, so its check runs the hr_known path", strjq!(ctx, ["activity", "617"], ".data.hr_known") == "false")?
-		check!("the note stays silent when both values render the same", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "616"]), "(recorded")))?
-		check!("...and a session that recorded nothing is not given a recorded ZERO", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "617"]), "(recorded")))?
+		check!("the note stays silent when both values render the same", lacks!(stride_human!(ctx.bin, ctx.home, ["activity", "616"]), "(recorded"))?
+		check!("...and a session that recorded nothing is not given a recorded ZERO", lacks!(stride_human!(ctx.bin, ctx.home, ["activity", "617"]), "(recorded"))?
 		# ...and neither check is passing because the line vanished: 616 still prints its average.
 		check!("...while both still print the scored average itself", Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "616"]), "avg 150") and Str.contains(stride_human!(ctx.bin, ctx.home, ["activity", "617"]), "avg 150"))?
 		_ = sql!(ctx.db, "DELETE FROM streams WHERE activity_id IN (616,617); DELETE FROM activity_segments WHERE activity_id IN (616,617); DELETE FROM activity_metrics WHERE activity_id IN (616,617); DELETE FROM activities WHERE id IN (616,617);")
@@ -884,12 +884,12 @@ E2eAnalyze :: [].{
 		# folder leaves its glob literal, which is reported as unlinked.
 		unlinked = Str.trim(sh!("cd skills/stride && for f in references/*.md; do grep -F \"]($f)\" SKILL.md > /dev/null || echo \"$f\"; done"))
 		check!("every reference file is linked from the skill's core (unlinked: ${unlinked})", Str.is_empty(unlinked))?
-		check!("skill never sets FTP via config", !(Str.contains(skill_text, "config set ftp")))?
+		check!("skill never sets FTP via config", lacks!(skill_text, "config set ftp"))?
 		# banning exact spellings misses re-worded drift ("config vs
 		# estimated" carried the same dead flags without any banned string) — ban the
 		# SEMANTIC phrase too, and pin the real key names positively: a positive
 		# assert catches wrong-key drift the denylist can never enumerate
-		check!("skill carries no dead ftp.stale flag", !(Str.contains(skill_text, "ftp.stale")) and !(Str.contains(skill_text, "detraining: true")) and !(Str.contains(skill_text, "config vs estimated")))?
+		check!("skill carries no dead ftp.stale flag", lacks!(skill_text, "ftp.stale") and lacks!(skill_text, "detraining: true") and lacks!(skill_text, "config vs estimated"))?
 		check!("skill names the real ftp keys", Str.contains(skill_text, "best_20min_w_60d") and Str.contains(skill_text, "estimated_ftp_w"))?
 		check!("skill names the real pc/summary keys", Str.contains(skill_text, "dur_s") and !(Str.contains(skill_text, "duration_s")) and Str.contains(skill_text, "form_delta_known") and !(Str.contains(skill_text, "form_delta_7d_known")))?
 		check!("skill documents the envelope", Str.contains(skill_text, "schema_version"))?
@@ -955,7 +955,7 @@ E2eAnalyze :: [].{
 		# retired name, so banning the name itself is both free and airtight. The
 		# help text is a doc too, and is held to the same ban.
 		help_text_out = stride_human!(ctx.bin, ctx.home, ["--help"])
-		check!("help text teaches no environment detection", !(Str.contains(help_text_out, "CLAUDECODE")) and !(Str.contains(help_text_out, "JSON for tools")))?
+		check!("help text teaches no environment detection", lacks!(help_text_out, "CLAUDECODE") and lacks!(help_text_out, "JSON for tools"))?
 		check!("help text documents the flag", Str.contains(help_text_out, "--json"))?
 		# analyze scores each session in TSS or session-RPE load, so the help names
 		# what it computes load, not TSS
@@ -967,17 +967,18 @@ E2eAnalyze :: [].{
 		# command table keeps it for the tests, the human help leaves it out
 		check!("...and says what sync re-reads, and leaves the test seam viz tick out", Str.contains(help_text_out, "re-check the\n") and !(Str.contains(help_text_out, "viz tick")))?
 		check!("...and uses no internal term, by the one list the window and the source guards share (${Str.join_with(Words.bare(help_text_out), ", ")})", List.is_empty(Words.bare(help_text_out)))?
-		check!("skill teaches no environment detection", !(Str.contains(skill_text, "CLAUDECODE")) and !(Str.contains(skill_text, "detected automatically")))?
+		check!("skill teaches no environment detection", lacks!(skill_text, "CLAUDECODE") and lacks!(skill_text, "detected automatically"))?
 
 		# ── the JSON contract as a tested artifact ────────────────────
 		#
 		# schemas/v4/*.json is the ONE source of truth for the machine interface;
 		# tools/validate.jq checks a payload and prints one line per violation.
-		# additionalKeys:false is the drift catcher — a payload that GAINS a field
-		# without a schema update fails here. An empty capture must not read as
-		# "conforms" (a crashing binary leaves jq with nothing), and stderr stays
-		# out of the pipe because commands that NARRATE to stderr by design (ADR
-		# 0007) would corrupt the JSON; so fail explicitly on an empty payload.
+		# additionalKeys:false is the drift catcher: a payload that GAINS a field
+		# without a schema update fails here. Every arm goes through
+		# payload_violations!, which reads an empty or unreadable capture as a
+		# violation naming its command, and stderr stays out of the pipe because
+		# commands that NARRATE to stderr by design (ADR 0007) would corrupt the
+		# JSON.
 		validate! = |cmd, schema| validate_schema!(ctx, cmd, schema)
 		check!("summary conforms to its schema", validate!("summary", "summary") == "")?
 		check!("plan conforms to its schema", validate!("plan", "plan") == "")?
@@ -1227,9 +1228,18 @@ E2eAnalyze :: [].{
 		check!("skip (release form) conforms", validate!("skip ${sub_sess} \"changed my mind\" none", "skip") == "")?
 		_ = sql!(ctx.db, "DELETE FROM activities WHERE id IN (9240, 9241);")
 		_ = sql!(ctx.db, "DELETE FROM planned_sessions WHERE target_date LIKE '2099-11-%';")
-		# ...and an empty capture must FAIL rather than read as conformance, which
-		# is what it did before (a crashed binary validated clean)
-		check!("an empty payload is not conformance", Str.contains(Str.trim(sh!("out=$(false 2>/dev/null); if [ -z \"$out\" ]; then echo 'no output from `x` — nothing was validated'; fi")), "nothing was validated"))?
+		# An empty or unreadable capture is a violation naming its command, never
+		# conformance: jq prints nothing over an empty input, the same as over a
+		# payload that conforms. Each case below is a command emptied on purpose.
+		emptied = payload_violations!("stride summary, emptied on purpose", "true", ".data", "summary")
+		check!("a payload emptied on purpose fails, naming its command (${emptied})", emptied == "stride summary, emptied on purpose: printed nothing, so no payload was validated against summary.json")?
+		garbled = payload_violations!("stride summary, garbled on purpose", "echo not-json", ".data", "summary")
+		check!("...and so does one that is not JSON (${garbled})", Str.starts_with(garbled, "stride summary, garbled on purpose: printed no JSON"))?
+		# ...and validate.jq refuses an empty input on its own, so a caller that
+		# skips the helper cannot read silence as conformance either; run without
+		# -n it reports every payload missing, so such a caller cannot pass at all
+		check!("...and validate.jq itself reports an empty input as no payload", Str.contains(sh!("printf '' | jq -n -r --slurpfile schema schemas/v4/summary.json -f tools/validate.jq 2>&1"), "summary: no payload to validate"))?
+		check!("...and a caller that runs it without -n fails on a payload that conforms", Str.contains(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary | jq '.data' | jq -r --slurpfile schema schemas/v4/summary.json -f tools/validate.jq 2>&1"), "summary: no payload to validate"))?
 		# ...and neither is a TOOL that cannot see the difference: several checks
 		# tell integer 0 from float 0.0 via `jq -r '… | tojson'`, because `contains
 		# "\"k\":0"` accepts `0.0` by prefix and validate.jq's integer test is
@@ -1240,7 +1250,7 @@ E2eAnalyze :: [].{
 		# the error arm of the envelope, with its code vocabulary enumerated: an
 		# error code that is not in the schema fails here, which is the same drift
 		# bargain additionalKeys makes for payload keys
-		check!("an error envelope conforms, code included", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 99999999 2>&1 | jq -r --slurpfile schema schemas/v4/envelope.json -f tools/validate.jq 2>&1")) == "")?
+		check!("an error envelope conforms, code included", payload_conforms!("stride activity 99999999", "HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 99999999 2>&1", ".", "envelope"))?
 		# The enum is hand-maintained beside every emit site, so it drifts both ways:
 		# a code the source no longer emits, or one it emits that the contract omits.
 		# Set equality in BOTH directions, because a count check passes when one code
@@ -1301,12 +1311,12 @@ E2eAnalyze :: [].{
 		unattr = Str.trim(sh!("jq -r --slurpfile d '${decl_f}' '.properties.error.properties.code.enum | unique | map(select(. as $x | ($d[0] | index($x)) == null)) | map(select(. != \"unknown_command\")) | join(\" \")' schemas/v4/envelope.json 2>&1"))
 		check!("every contract error code is attributed to a form or to universal (unattributed: ${unattr})", unattr == "")?
 		_ = sh!("rm -f '${decl_f}'")
-		check!("...and an unknown code would be caught", Str.contains(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 99999999 2>&1 | jq '.error.code = \"not_a_real_code\"' 2>&1 | jq -r --slurpfile schema schemas/v4/envelope.json -f tools/validate.jq 2>&1"), "not in enum"))?
-		check!("the envelope itself conforms", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>&1 | jq -r --slurpfile schema schemas/v4/envelope.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...and an unknown code would be caught", Str.contains(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' activity 99999999 2>&1 | jq '.error.code = \"not_a_real_code\"' 2>&1 | jq -n -r --slurpfile schema schemas/v4/envelope.json -f tools/validate.jq 2>&1"), "not in enum"))?
+		check!("the envelope itself conforms", payload_conforms!("stride summary", "HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary 2>&1", ".", "envelope"))?
 		# the summary EMBEDDED in the plan bundle is the same shape as the standalone
 		# one — asserted, not assumed (plan.json types it loosely because the
 		# validator has no $ref)
-		check!("plan's embedded summary conforms to the summary schema", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' plan 2>&1 | jq '.data.summary' 2>&1 | jq -r --slurpfile schema schemas/v4/summary.json -f tools/validate.jq 2>&1")) == "")?
+		check!("plan's embedded summary conforms to the summary schema", payload_conforms!("stride plan", "HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' plan 2>&1", ".data.summary", "summary"))?
 		# ...and the plan ARRAYS need rows, or their item schemas (5 and 9 required
 		# keys, plus the status enum) pass on empty arrays exactly like segments did
 		sch_done = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.d1}", "endurance", "schema probe done", "r"], ".data.id"))
@@ -1378,7 +1388,7 @@ E2eAnalyze :: [].{
 		# function, and a check that only said "> 0" would pass while they disagreed.
 		check!("...while doctor's awaiting_metrics sees it, agreeing with plan exactly", Str.trim(strjq!(ctx, ["doctor"], ".data.awaiting_metrics")) == n_stale)?
 		check!("...and reports the count as known", Str.trim(strjq!(ctx, ["doctor"], ".data.awaiting_metrics_known")) == "true")?
-		check!("...with no config error to report", Str.trim(strjq!(ctx, ["doctor"], ".data.config_error")) == "")?
+		check!("...with no config error to report", Str.trim(strjq!(ctx, ["doctor"], ".data.config_error | tojson")) == "\"\"")?
 		# The HUMAN line too, against the same oracle, in the healthy state: a
 		# screen reading "unknown" on every healthy install would pass a check that
 		# ran only in the corrupt state. Terminated at end-of-line: without the \n
@@ -1414,7 +1424,7 @@ E2eAnalyze :: [].{
 		# asserted non-empty: on an error envelope `.data.summary.as_of` is absent and `jq -r`
 		# prints "null", so a `!= ""` test passes on exactly the failure it is meant to catch.
 		check!("an unparseable per-sport zone override does not cost the planning bundle", strjq!(ctx, ["plan"], ".data.summary.as_of") == Str.trim(strjq!(ctx, ["summary"], ".data.as_of")))?
-		check!("...and that comparison is against a real date, not null == null", !(Str.contains(Str.trim(strjq!(ctx, ["summary"], ".data.as_of")), "null")))?
+		check!("...and that comparison is against a real date, not null == null", lacks!(Str.trim(strjq!(ctx, ["summary"], ".data.as_of")), "null"))?
 		check!("...with the rest of the bundle intact", strjq!(ctx, ["plan"], ".data.adherence_28d.planned | type") == "number")?
 		check!("...it reports the metrics count as UNKNOWN rather than a bare zero", pf!("activities_awaiting_metrics_known") == "false")?
 		check!("...and `plan` still exits 0", Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' plan >/dev/null 2>&1; echo $?")) == "0")?
@@ -1678,13 +1688,13 @@ E2eAnalyze :: [].{
 		# a pure renderer can DROP the row but cannot NAME it, and naming the row is
 		# the whole point — dropping would also under-count the rollup silently.
 		check!("...and `load` too, which invented a 1969 week rather than refusing", strjq!(ctx, ["load"], ".error.code") == "unreadable_daily_load_day")?
-		check!("...so no fabricated week reaches the human table", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["load"]), "1969")))?
+		check!("...so no fabricated week reaches the human table", lacks!(stride_human!(ctx.bin, ctx.home, ["load"]), "1969"))?
 		# ...and the verdict LINE, not just the table row. `List.last(ordered)` made the
 		# fabricated day `today`, so the form reading was computed from it — a poisoned day
 		# measured `form -6 — modeled fatigue building` off a trend anchored at epoch. Fixing
 		# only the row would have left the verdict lying, which is why this is a separate
 		# assertion and not a second `contains` on the same string.
-		check!("...nor a verdict computed from the invented day", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["load"]), "form")))?
+		check!("...nor a verdict computed from the invented day", lacks!(stride_human!(ctx.bin, ctx.home, ["load"]), "form"))?
 		# `load` declares the code it can now raise. It was the only reader of daily_load that
 		# did not, and the union check elsewhere in this file could not see the gap: summary,
 		# plan and compare all declare it, so the union was satisfied by three other forms
@@ -2094,7 +2104,7 @@ E2eAnalyze :: [].{
 		# also exits 0 with converged: true. The assertion is that the row is gone
 		# and the command that named this remedy stops naming it.
 		check!("...and `stride analyze`, the remedy it names, really does clear the row", Str.trim(sql!(an_db, "SELECT count(*) FROM daily_load WHERE day = 'not-a-date';")) == "0")?
-		check!("...so re-running the command that sent you there no longer refuses", !(Str.contains(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' season 2>/dev/null"), "unreadable_daily_load_day")))?
+		check!("...so re-running the command that sent you there no longer refuses", lacks!(sh!("HOME='${an_home}' STRIDE_FORMAT=json '${ctx.bin}' season 2>/dev/null"), "unreadable_daily_load_day"))?
 		# guards the two checks above against passing for the wrong reason: a row
 		# that vanished because `analyze` errored out would satisfy both. This pins
 		# that it SUCCEEDED. All four zone keys are needed to get here; with three,
@@ -2422,7 +2432,7 @@ E2eAnalyze :: [].{
 		# ...and the validator is not a rubber stamp: each mutation MUST be caught,
 		# or "conforms" above would mean nothing (a validator that passes everything
 		# passes everything).
-		mutate! = |filter| Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary | jq '.data | ${filter}' | jq -r --slurpfile schema schemas/v4/summary.json -f tools/validate.jq 2>&1"))
+		mutate! = |filter| Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' summary | jq '.data | ${filter}' | jq -n -r --slurpfile schema schemas/v4/summary.json -f tools/validate.jq 2>&1"))
 		check!("validator catches a MISSING required key", Str.contains(mutate!("del(.as_of)"), "missing required key"))?
 		check!("validator catches a WRONG type", Str.contains(mutate!(".tsb = \"x\""), "expected number"))?
 		check!("validator catches an UNDECLARED key (payload drift)", Str.contains(mutate!(".surprise = 1"), "absent from the schema"))?
@@ -2456,11 +2466,11 @@ E2eAnalyze :: [].{
 		# match passes even with the entire verdict deleted — exactly what this check exists
 		# to prevent.
 		check!("the verdict still names the state", Str.contains(summary_verdict, "→ form "))?
-		check!("...and no longer prescribes training", !(Str.contains(summary_verdict, "favor easy work")) and !(Str.contains(summary_verdict, "good day for")))?
+		check!("...and no longer prescribes training", lacks!(summary_verdict, "favor easy work") and lacks!(summary_verdict, "good day for"))?
 		check_near!("...and the delta itself is an honest 0", sfloat(strjq!(ctx, ["summary"], ".data.form_delta_7d")), 0.0, 0.001)?
 		# reuses summary_verdict above rather than running `summary` a second time — one
 		# invocation, several assertions about the same output
-		check!("...and omits the week-ago clause when the trend is unknown", !(Str.contains(summary_verdict, "week ago")))?
+		check!("...and omits the week-ago clause when the trend is unknown", lacks!(summary_verdict, "week ago"))?
 		# power ride NP 200 @ derived FTP 190 => TSS ~110.8; its 21-min companion ~40; HR row ~55 => ~206
 		check_near!("28d tss ~206 (111 + 40 power, 55 hr)", sfloat(strjq!(ctx, ["summary"], ".data.last_28d.load")), 205.8, 1.0)?
 		mp = sfloat(strjq!(ctx, ["summary"], ".data.last_28d.measured_pct"))

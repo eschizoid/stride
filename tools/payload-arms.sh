@@ -13,7 +13,8 @@
 #   the network, every required argument has an example in the table, and it is
 #   not in LOOP_SKIPS. These are the loop's own selection rules.
 # - an explicit arm: a line in tests/*.roc that validates (it calls
-#   validate.jq, validate_schema!, validate!, validate_file! or conforms!),
+#   validate.jq, validate_schema!, validate!, validate_file! or conforms!,
+#   the last matching payload_conforms!, the shared helper in E2eKit),
 #   names the form's schema (`<schema>.json` or `"<schema>"`) and names the form
 #   itself. A line naming several forms counts for the longest, so a
 #   `complete latest` arm covers `complete latest` and not `complete`.
