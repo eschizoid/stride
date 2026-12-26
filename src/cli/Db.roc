@@ -908,7 +908,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 87
+	schema_version = 88
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -1325,7 +1325,8 @@ Db :: [].{
 		# v40 added its `polarized` column, which every share reader selects;
 		# v59 made heart-rate zones its first source and added `split_by` and
 		# `hard_session`; v82 leaves a Workout out of the share while the
-		# athlete declares Workouts lifting
+		# athlete declares Workouts lifting; v88 holds a split read against an
+		# unjudged FTP as not known (`unjudged`)
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_intensity_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_intensity, bindings: [] })?
 		# v80: the sessions split by heart rate, AFTER activity_intensity, which

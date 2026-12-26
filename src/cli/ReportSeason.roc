@@ -158,6 +158,26 @@ ReportSeason :: [].{
 					Ok({ days, fam, n, easy_s, mod_s, hard_s, ftp_lo, ftp_hi })
 				},
 			})?
+			# the polarized sessions whose split stands on an unjudged FTP (the
+			# view's `unjudged`), per date, which a block's shares leave out
+			unjudged_rows = Sql.query_many!({
+				path: Path.utf8(path),
+				query: \\SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COUNT(*) AS n, COALESCE(SUM(a.moving_time), 0) AS secs
+					\\FROM activities a JOIN activity_intensity ai ON ai.activity_id = a.id
+					\\WHERE ai.polarized = 1 AND ai.split_by = 'unjudged'
+					\\GROUP BY date ORDER BY date
+				,
+				bindings: [],
+				rows: |cols| |stmt| {
+					d = Sql.str("date")(cols)(stmt)?
+					n = Sql.i64("n")(cols)(stmt)?
+					secs = Sql.i64("secs")(cols)(stmt)?
+					Ok({ d, n, secs })
+				},
+			})?
+			# a date pol_rows refuses is refused there first; one that does not
+			# parse here counts in no block
+			unjudged_days = List.keep_oks(unjudged_rows, |r| (Dates.usable_date_days(r.d)).map_ok(|days| { days, n: r.n, secs: r.secs }))
 			month_load = Sql.query_many!({
 				path: Path.utf8(path),
 				query: \\-- the monthly_load view's definition, shared with the career view
@@ -196,6 +216,7 @@ ReportSeason :: [].{
 					easy = List.fold(inside, 0.0, |a, r| a + r.easy_s)
 					moderate = List.fold(inside, 0.0, |a, r| a + r.mod_s)
 					hard = List.fold(inside, 0.0, |a, r| a + r.hard_s)
+					left_out = List.keep_if(unjudged_days, |r| r.days >= b.first_week and r.days <= week_end)
 					pcts = Scoring.coverage_pcts(easy, moderate, hard)
 					# collapse the per-date rows to one row per family before
 					# picking the dominant one
@@ -243,6 +264,10 @@ ReportSeason :: [].{
 						moderate_pct: pcts.medium_pct,
 						hard_pct: pcts.low_pct,
 						polarization_known: easy + moderate + hard > 0.0,
+						# the block's polarized sessions split against an unjudged FTP,
+						# which its shares leave out, and their moving time
+						split_unjudged_sessions: List.fold(left_out, 0, |acc, r| acc + r.n),
+						split_unjudged_s: List.fold(left_out, 0, |acc, r| acc + r.secs),
 						ftp_family: ftp.ftp_family,
 						ftp_lo_w: ftp.ftp_lo,
 						ftp_hi_w: ftp.ftp_hi,

@@ -1,6 +1,7 @@
 import core.Load
 import core.Races
 import core.Sports
+import Scoring
 
 Schema :: [].{
 
@@ -515,6 +516,15 @@ Schema :: [].{
 	#   hr          zones are set and the session's HR stream is
 	#               representative (avg_hr_stream is not NULL: its in-band
 	#               samples span at least half the session)
+	#   unjudged    otherwise, a stored pi_* split read against an FTP
+	#               (measured watts, or an erg's pace restated as watts)
+	#               whose source is `unjudged`: heart rate judged none of
+	#               the bests it stands on and no marked test or told
+	#               effort sets it (Thresholds.unjudged_sql). Such an FTP
+	#               may be the athlete's easy output, so the split read
+	#               against it is not known; the three classes are 0 and
+	#               the session is no hard session (ADR 0025's update of
+	#               2026-12-26)
 	#   power_pace  otherwise, the stored pi_* split when it holds any
 	#               seconds: power-derived with watts, pace-derived for a
 	#               distance sport without
@@ -524,6 +534,16 @@ Schema :: [].{
 	# With no zones set (hr_zone_config.zones_set = 0) the stored zone
 	# seconds were classified by zones no longer configured, so only the
 	# power/pace split counts.
+	#
+	# A split reads the FTP where the session kept measured watts or is a
+	# row off the water, whose pace is its flywheel's watts
+	# (Scoring.split_source); the FTP's source is the row's ftp_source_used,
+	# stored beside the split it scored. A pace split against a threshold
+	# speed keeps `power_pace` whatever that threshold's source: a pace
+	# window heart rate judged none of derives only when a quarter of its
+	# continuous runs' 20-minute bests sit under the easy line the
+	# threshold sets (Thresholds.pace_contrast_sql), so it cannot read a
+	# window of easy runs as hard.
 	#
 	# `hard_session` is 1 when the session holds 5 minutes or more of hard
 	# time: the one rule a hard day, the last hard session and an easy
@@ -581,6 +601,9 @@ Schema :: [].{
 		\\           COALESCE(m.pi_hard_s, 0) AS pi_hard,
 		\\           CASE WHEN hz.zones_set = 1 AND m.avg_hr_stream IS NOT NULL
 		\\                     AND COALESCE(m.z1_s, 0) + COALESCE(m.z2_s, 0) + COALESCE(m.z3_s, 0) + COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) > 0 THEN 'hr'
+		\\                WHEN COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) > 0
+		\\                     AND COALESCE(m.ftp_source_used, '') = '${Scoring.unjudged_source}'
+		\\                     AND (COALESCE(m.watts_samples_total, 0) > COALESCE(m.watts_samples_dropped, 0) OR (${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")})) THEN '${Scoring.unjudged_source}'
 		\\                WHEN COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) > 0 THEN 'power_pace'
 		\\                WHEN hz.zones_set = 1
 		\\                     AND COALESCE(m.z1_s, 0) + COALESCE(m.z2_s, 0) + COALESCE(m.z3_s, 0) + COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) > 0 THEN 'hr'

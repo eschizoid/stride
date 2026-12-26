@@ -2160,13 +2160,14 @@ ReportHealth :: [].{
 	# windows, [`now` on) and [`before`, `now`), by the activity_intensity
 	# view: the sessions holding a best on `ladder` (a ladder view, its rows
 	# narrowed by `filter`, a fragment on the view as `a`), those the view
-	# could split none of, and those it calls hard (Health.WindowEffort).
+	# could split none of or split only against an unjudged FTP, and those
+	# it calls hard (Health.WindowEffort).
 	bests_effort! : Str, Str, { frag : Str, binds : List({ name : Str, value : [Null, Real(F64), Integer(I64), String(Str), Bytes(List(U8))] }) }, Str, Str => Try({ now : Health.WindowEffort, before : Health.WindowEffort, reading : Str }, _)
 	bests_effort! = |path, ladder, filter, now, before| {
 		rows = Sql.query_many!({
 			path: Path.utf8(path),
 			query: \\SELECT CAST(CASE WHEN x.start_local >= :now THEN 'now' ELSE 'before' END AS TEXT) AS w, COUNT(*) AS n,
-				\\       CAST(COALESCE(SUM(CASE WHEN ai.split_by = 'none' THEN 1 ELSE 0 END), 0) AS INTEGER) AS unsplit,
+				\\       CAST(COALESCE(SUM(CASE WHEN ai.split_by IN ('none', 'unjudged') THEN 1 ELSE 0 END), 0) AS INTEGER) AS unsplit,
 				\\       CAST(COALESCE(SUM(ai.hard_session), 0) AS INTEGER) AS hard
 				\\FROM activities x JOIN activity_intensity ai ON ai.activity_id = x.id
 				\\WHERE x.id IN (SELECT a.activity_id FROM ${ladder} a WHERE a.start_local >= :before${filter.frag})

@@ -686,7 +686,8 @@
                     "told_exceeded",
                     "told_above_effort",
                     "told_unjudged",
-                    "told_retired"
+                    "told_retired",
+                    "unjudged"
                   ],
                   "description": "Why the item's number is absent or what holds it back, empty otherwise. THRESHOLDS: the row's reason_code, or for a told effort (ADR 0032) told_exceeded (a session harder than it allows), told_above_effort (sessions heart rate calls hard below its line), told_unjudged (no heart rate to check it) or told_retired (replaced in the last 28 days). ZONES: the zone check's finding when it is `no_zones` or `recorded_above_max`. SCORING: an unscored item's reason, as `activity`'s unscored_reason_code gives it (too_few_measured, no_css, no_threshold_pace, no_signal), or `imputed` for the item counting the sessions scored at the athlete's median for their sport, an estimate. EASY WORK: the efficiency or durability marker's reason_code."
                 }
@@ -1048,7 +1049,8 @@
                 "no_sessions",
                 "sport_not_read",
                 "no_output",
-                "no_hr"
+                "no_hr",
+                "split_unjudged"
               ],
               "description": "Why the trend is not known, empty when it is: `too_few` when steady sessions of a sport it reads carry heart rate and power or speed but no sport holds two in each half; else, from every sport's steady sessions of the window (20 minutes or more and not hard), `no_sessions` when there are none, `sport_not_read` when those carrying heart rate and speed are all of sports neither marker reads (walking and hiking among them; rides, runs, rows and swims are read), `no_output` when those with heart rate carry no power or speed (an elliptical, a class, a lift), `no_hr` when none carries heart rate."
             },
@@ -1110,7 +1112,8 @@
                 "no_sessions",
                 "sport_not_read",
                 "no_output",
-                "no_hr"
+                "no_hr",
+                "split_unjudged"
               ],
               "description": "Why the marker is absent, empty when `known` is true: `no_drift` when steady sessions of a sport it reads carry heart rate and power or speed but none has a drift reading (it needs heart rate and power, or speed on a run or swim), `output_not_held` when every one that has one changed its output by more than 5% between its halves; else `no_sessions`, `sport_not_read`, `no_output` or `no_hr`, as `efficiency` gives them, from the window's steady sessions."
             },

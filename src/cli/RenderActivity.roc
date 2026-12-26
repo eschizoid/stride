@@ -874,10 +874,17 @@ RenderActivity :: [].{
 			),
 			"",
 		)
+		# each window's sessions whose split stands on an unjudged FTP, which
+		# its hard minutes and easy share leave out
+		unjudged_windows = [
+			{ n: c.split_unjudged_sessions, s: c.split_unjudged_s, of: "last ${lab}" },
+			{ n: pr.split_unjudged_sessions, s: pr.split_unjudged_s, of: "prior ${lab}" },
+		]
+		unjudged = Str.join_with(List.map(List.keep_if(unjudged_windows, |u| u.n > 0), |u| "\n  ${u.of}: ${Render.unjudged_note(u.n, u.s)}"), "")
 		if unscored_any {
-			"${table}\n\n→ ${compare_verdict_unscored(pr.unscored_sessions, c.unscored_sessions, ctl_d, lab)}\n  an unscored session has no heart rate, rating or threshold to score it from; ${unscored_fix("", "<id>")} (`stride activities` shows its load as -)${estimated}"
+			"${table}\n\n→ ${compare_verdict_unscored(pr.unscored_sessions, c.unscored_sessions, ctl_d, lab)}\n  an unscored session has no heart rate, rating or threshold to score it from; ${unscored_fix("", "<id>")} (`stride activities` shows its load as -)${estimated}${unjudged}"
 		} else {
-			"${table}\n\n→ ${compare_verdict(rf(pr.load).to_f64(), rf(c.load).to_f64(), ctl_d, lab)}${estimated}"
+			"${table}\n\n→ ${compare_verdict(rf(pr.load).to_f64(), rf(c.load).to_f64(), ctl_d, lab)}${estimated}${unjudged}"
 		}
 	}
 }
@@ -998,7 +1005,7 @@ expect {
 
 # compare table + verdict render; ramp shows in the load word
 expect {
-	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, split_unjudged_sessions: 0.I64, split_unjudged_s: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
 	s = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(227.0, 6.I64, 18.I64, 17.I64, 26.0), prior: w(193.0, 5.I64, 12.I64, 37.I64, 24.0) })
 	Str.contains(s, "load") and Str.contains(s, "+34") and Str.contains(s, "ramping") and Str.contains(s, "building")
 		and !(Str.contains(s, "estimated"))
@@ -1008,7 +1015,7 @@ expect {
 # verdict, the other window too when it holds any, and the fix once a
 # window's share matters
 expect {
-	w = |load, n, est| { load, sessions: 4.I64, hard_s: 0.I64, easy_pct: 100.I64, ctl: 20.0, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: n, imputed_load: est }
+	w = |load, n, est| { load, sessions: 4.I64, hard_s: 0.I64, easy_pct: 100.I64, ctl: 20.0, polarization_known: Bool.True, split_unjudged_sessions: 0.I64, split_unjudged_s: 0.I64, unscored_sessions: 0.I64, imputed_sessions: n, imputed_load: est }
 	s = RenderActivity.compare_screen({ imputed_sports: ["Swim"], period: "7d", window_label: "7d", current: w(120.0, 3.I64, 90.0), prior: w(100.0, 1.I64, 10.0) })
 	Str.contains(s, "\n  estimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 90 of the last 7d's 120 load (75%) on 3 sessions, 10 of the prior 7d's 100 (10%) on 1 session\n  a rating on Strava's save screen or `stride rate <id> <1-10>` scores one from your rating; for a swim, ")
 }
@@ -1035,7 +1042,7 @@ expect RenderActivity.session_load_text(0.0, "none") == "no usable data"
 # zero prior load must NOT read as "steady 0%" — it's a resumption. The
 # window total blends TSS with session-RPE load, so the screen names it load.
 expect {
-	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, split_unjudged_sessions: 0.I64, split_unjudged_s: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
 	s = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(200.0, 4.I64, 10.I64, 40.I64, 20.0), prior: w(0.0, 0.I64, 0.I64, 0.I64, 18.0) })
 	Str.contains(s, "load resumed (200 load vs none the prior 7d)") and !(Str.contains(s, "steady")) and !(Str.contains(s, "TSS"))
 }
@@ -1045,7 +1052,7 @@ expect {
 # delta -43.6 rounds to -44, which contradicts the subtraction every reader
 # performs on the printed cells
 expect {
-	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, split_unjudged_sessions: 0.I64, split_unjudged_s: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
 	s = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(232.8, 5.I64, 10.I64, 40.I64, 24.0), prior: w(276.4, 6.I64, 12.I64, 38.I64, 24.0) })
 	Str.contains(s, "276") and Str.contains(s, "233") and Str.contains(s, "-43") and !(Str.contains(s, "-44"))
 }
@@ -1059,9 +1066,22 @@ expect {
 # beside a suppressed cell hand the reader the suppressed values back by
 # subtraction (12 + 76 and 37 + 62 recover exactly what the "-" hid).
 expect {
-	w = |load, sessions, hard, easy, ctl, zk| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: zk, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	w = |load, sessions, hard, easy, ctl, zk| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: zk, split_unjudged_sessions: 0.I64, split_unjudged_s: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
 	s = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(200.0, 4.I64, 88.I64, 99.I64, 20.0, Bool.False), prior: w(193.0, 5.I64, 12.I64, 37.I64, 24.0, Bool.True) })
 	Str.contains(s, "-") and Str.contains(s, "37") and Str.contains(s, "12") and !(Str.contains(s, "88")) and !(Str.contains(s, "99")) and !(Str.contains(s, "+76")) and !(Str.contains(s, "+62"))
+}
+
+# A window whose every session was split against an unjudged FTP holds no
+# share, its cells read "-" and never 0, and each window names the sessions
+# it left out with their hours; a window with none names nothing.
+expect {
+	w = |easy, known, n, secs| { load: 300.0, sessions: 4.I64, hard_s: 0.I64, easy_pct: easy, ctl: 30.0, polarization_known: known, split_unjudged_sessions: n, split_unjudged_s: secs, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	s = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(0.I64, Bool.False, 4.I64, 14400.I64), prior: w(90.I64, Bool.True, 1.I64, 3600.I64) })
+	clean = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(85.I64, Bool.True, 0.I64, 0.I64), prior: w(90.I64, Bool.True, 0.I64, 0.I64) })
+	Str.contains(s, "\n  last 7d: ${Render.unjudged_note(4, 14400)}")
+		and Str.contains(s, "\n  prior 7d: ${Render.unjudged_note(1, 3600)}")
+		and List.any(Str.split_on(s, "\n"), |l| Str.contains(l, "easy %") and Str.contains(l, "90") and Str.contains(l, "-") and !(Str.contains(l, " 0 ")))
+		and !(Str.contains(clean, "left out of the split"))
 }
 
 # the verdict agrees with the row above it: 23.66 -> 24.20 prints the ctl
@@ -1069,7 +1089,7 @@ expect {
 # holding, though the raw change of 0.54 is over the ±0.5 line; and a
 # printed +0.6 says building
 expect {
-	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, split_unjudged_sessions: 0.I64, split_unjudged_s: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
 	h = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.66) })
 	b = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(200.0, 5.I64, 10.I64, 40.I64, 24.2), prior: w(195.0, 5.I64, 10.I64, 40.I64, 23.6) })
 	Str.contains(h, "23.7") and Str.contains(h, "24.2") and Str.contains(h, "+0.5") and Str.contains(h, "fitness holding") and !(Str.contains(h, "building"))
@@ -1080,7 +1100,7 @@ expect {
 # 0, so the verdict must say "vs none" — a percentage against a baseline the
 # table prints as none (250% here) would contradict the column it sits under
 expect {
-	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	w = |load, sessions, hard, easy, ctl| { load, sessions, hard_s: hard * 60, easy_pct: easy, ctl, polarization_known: Bool.True, split_unjudged_sessions: 0.I64, split_unjudged_s: 0.I64, unscored_sessions: 0.I64, imputed_sessions: 0.I64, imputed_load: 0.0 }
 	s = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(1.4, 1.I64, 0.I64, 50.I64, 5.0), prior: w(0.4, 1.I64, 0.I64, 50.I64, 5.0) })
 	Str.contains(s, "vs none") and !(Str.contains(s, "250"))
 }
@@ -1090,7 +1110,7 @@ expect {
 # names what scores it, and a week of unscored swims before a scored one
 # draws no "resumed"
 expect {
-	w = |load, sessions, unscored| { load, sessions, hard_s: 0.I64, easy_pct: 0.I64, ctl: 1.2, polarization_known: Bool.False, unscored_sessions: unscored, imputed_sessions: 0.I64, imputed_load: 0.0 }
+	w = |load, sessions, unscored| { load, sessions, hard_s: 0.I64, easy_pct: 0.I64, ctl: 1.2, polarization_known: Bool.False, split_unjudged_sessions: 0.I64, split_unjudged_s: 0.I64, unscored_sessions: unscored, imputed_sessions: 0.I64, imputed_load: 0.0 }
 	lift = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(0.0, 1.I64, 1.I64), prior: w(55.0, 2.I64, 1.I64) })
 	swims = RenderActivity.compare_screen({ imputed_sports: [], period: "7d", window_label: "7d", current: w(18.0, 2.I64, 1.I64), prior: w(0.0, 3.I64, 3.I64) })
 	Str.contains(lift, "│ load          │ 55 + 1 unscored │ unscored │ -  ")

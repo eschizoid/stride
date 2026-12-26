@@ -300,7 +300,12 @@ ReportSessions :: [].{
 				wbal_ok = wbal.known
 				wbal_exceeded : Bool
 				wbal_exceeded = wbal.exceeded
-				pintensity = { easy_s: detail.easy_s, moderate_s: detail.moderate_s, hard_s: detail.hard_s }
+				# a split against an FTP heart rate judged none of the bests behind is
+				# not known (the activity_intensity view's `unjudged`), so the power
+				# split reads as none and split_unjudged says why
+				split_unjudged : Bool
+				split_unjudged = a.split_by == "unjudged"
+				pintensity = if (split_unjudged) { easy_s: 0, moderate_s: 0, hard_s: 0 } else { easy_s: detail.easy_s, moderate_s: detail.moderate_s, hard_s: detail.hard_s }
 				has_power_intensity = (pintensity.easy_s + pintensity.moderate_s + pintensity.hard_s) > 0
 				# cadence, stroke rate or steps (core Cadence): the session's rate
 				# while moving and each block's, and a row's work a stroke from a
@@ -450,6 +455,10 @@ ReportSessions :: [].{
 						# hard_by_power_s is the honest "how hard" for a power ride.
 						power_intensity: { easy_s: pintensity.easy_s, moderate_s: pintensity.moderate_s, hard_s: pintensity.hard_s },
 						hard_by_power_s: if (has_power_intensity) pintensity.hard_s else 0,
+						# true when the session's split stands on an FTP heart rate judged
+						# none of the bests behind, so power_intensity and hard_by_power_s
+						# read 0 for a split that is not known
+						split_unjudged,
 						power_bests: { w60: detail.best_60, w180: detail.best_180, w300: detail.best_300, w1200: detail.best_1200 },
 						# the stored pace bests, each with the moving seconds it covers, and
 						# the recording's spacing: read between samples on a sparse one, or
@@ -584,7 +593,9 @@ ReportSessions :: [].{
 					# the row says so and what records one, never five zeros
 					hr_text = RenderActivity.no_hr_stream_text(a.hr_known, a.avg_hr)
 					Stdout.line!(if (a.zones_known) "zones  Z1 ${Render.mins(a.z1_s)} · Z2 ${Render.mins(a.z2_s)} · Z3 ${Render.mins(a.z3_s)} · Z4 ${Render.mins(a.z4_s)} · Z5 ${Render.mins(a.z5_s)}" else "zones  ${hr_text}")?
-					(if (has_power_intensity)
+					(if (split_unjudged)
+						Stdout.line!("hard   ${Render.unjudged_split_text}${if (a.zones_known) " · ${Render.mins(hard_s)} in HR Z4+Z5" else ""}")
+					else if (has_power_intensity)
 						Stdout.line!("hard   ${Render.mins(pintensity.hard_s)} at/above threshold (by power)${if (a.zones_known) " · ${Render.mins(hard_s)} in HR Z4+Z5" else ""}")
 					else if (a.zones_known)
 						Stdout.line!("hard   ${Render.mins(hard_s)} in Z4+Z5")
@@ -726,8 +737,11 @@ ReportSessions :: [].{
 			\\       -- sport without them)
 			\\       COALESCE(ai.hard_s, 0) AS hard_s,
 			\\       -- whether the session holds a split to read hard time from: none
-			\\       -- without heart rate through the session, power or pace against a threshold
-			\\       CASE WHEN COALESCE(ai.split_by, 'none') <> 'none' THEN 1 ELSE 0 END AS hard_known,
+			\\       -- without heart rate through the session, power or pace against a
+			\\       -- threshold, and none against an unjudged FTP, whose split is not
+			\\       -- known (split_unjudged)
+			\\       CASE WHEN COALESCE(ai.split_by, 'none') NOT IN ('none', 'unjudged') THEN 1 ELSE 0 END AS hard_known,
+			\\       CASE WHEN COALESCE(ai.split_by, 'none') = 'unjudged' THEN 1 ELSE 0 END AS split_unjudged,
 			\\       CAST(COALESCE(a.relative_effort,0) AS REAL) AS relative_effort,
 			\\       CAST(COALESCE(a.avg_hr,0) AS REAL) AS avg_hr,
 			\\       CAST(COALESCE(ah.avg_hr_scored, 0) AS REAL) AS avg_hr_scored,
@@ -804,6 +818,7 @@ ReportSessions :: [].{
 				z5_s = Sql.i64("z5_s")(cols)(stmt)?
 				hard_s = Sql.i64("hard_s")(cols)(stmt)?
 				hard_known = Sql.i64("hard_known")(cols)(stmt)?
+				split_unjudged = Sql.i64("split_unjudged")(cols)(stmt)?
 				relative_effort = Sql.f64("relative_effort")(cols)(stmt)?
 				avg_hr = Sql.f64("avg_hr")(cols)(stmt)?
 				avg_hr_scored = Sql.f64("avg_hr_scored")(cols)(stmt)?
@@ -812,7 +827,7 @@ ReportSessions :: [].{
 				hr_known = Sql.i64("hr_known")(cols)(stmt)?
 				zones_known = Sql.i64("zones_known")(cols)(stmt)?
 				load_model = Sql.str("load_model")(cols)(stmt)?
-				Ok({ id, date, date_known: date_known != 0, rankable: rankable != 0, sport, name, moving_time, distance_m, load, load_model, np_w, power_known: power_known != 0, intensity, intensity_known: intensity_known != 0, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known: zones_known != 0, hard_s, hard_known: hard_known != 0, relative_effort, avg_hr, avg_hr_scored, hr_known: hr_known != 0 })
+				Ok({ id, date, date_known: date_known != 0, rankable: rankable != 0, sport, name, moving_time, distance_m, load, load_model, np_w, power_known: power_known != 0, intensity, intensity_known: intensity_known != 0, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known: zones_known != 0, hard_s, hard_known: hard_known != 0, split_unjudged: split_unjudged != 0, relative_effort, avg_hr, avg_hr_scored, hr_known: hr_known != 0 })
 			},
 		})?
 		if (Output.json_mode!({}))
@@ -840,7 +855,7 @@ ReportSessions :: [].{
 							Render.mins(a.moving_time),
 							(if (a.load >= 1.0) Render.fmt0(a.load) else "-"),
 							(if (a.intensity > 0) Render.fmt2(a.intensity) else "-"),
-							if (a.hard_known) Render.mins(a.hard_s) else "-",
+							if (a.hard_known) Render.mins(a.hard_s) else if (a.split_unjudged) "?" else "-",
 						],
 					),
 				),
@@ -848,7 +863,7 @@ ReportSessions :: [].{
 			Stdout.line!("")?
 			Stdout.line!("load:           session stress — TSS for power/HR, session-RPE for rated sessions; '-' = no usable data (e.g. dead HR strap)")?
 			Stdout.line!("intensity (if): vs your FTP — ~0.7 easy · 0.85-0.95 tempo · ~1.0 threshold · 1.05+ vo2max")?
-			Stdout.line!("hard:           minutes in HR Z4+Z5 where heart rate covers the session, else at/above threshold by power or pace; '-' = no heart rate through the session, nor power or pace against a threshold")
+			Stdout.line!("hard:           minutes in HR Z4+Z5 where heart rate covers the session, else at/above threshold by power or pace; '-' = no heart rate through the session, nor power or pace against a threshold; '?' = split against an FTP heart rate judged none of the bests behind, so not known")
 		}
 	}
 	# metric keyword => its ORDER BY column + human table header. The column is HARDCODED

@@ -460,6 +460,23 @@ Render :: [].{
 	mins : I64 -> Str
 	mins = Fmt.mins
 
+	# A session whose easy/moderate/hard split was read against an FTP heart
+	# rate judged none of the bests behind, which no marked test or told
+	# effort sets (the activity_intensity view's `unjudged`): such an FTP may
+	# be the athlete's easy output, so how hard the session was is not known.
+	unjudged_split_text : Str
+	unjudged_split_text = "not known: split against an FTP heart rate judged none of the bests behind, which may be easy output; `stride doctor` says what settles it"
+
+	# What a window's easy/moderate/hard shares leave out: its sessions whose
+	# split stands on such an FTP, by count and hours; "" when it holds none.
+	unjudged_note : I64, I64 -> Str
+	unjudged_note = |sessions, secs|
+		if sessions <= 0 {
+			""
+		} else {
+			"${sessions.to_str()} ${if (sessions == 1) "session" else "sessions"} (${Fmt.hours_tenths(secs)} h) left out of the split, ${unjudged_split_text}"
+		}
+
 	# m:ss for interval durations — 181 -> "3:01"; whole minutes keep :00 so
 	# columns align ("12:00", not "12m")
 	mmss : I64 -> Str
@@ -727,3 +744,9 @@ expect {
 	]
 	List.len(sources) == 56 and List.join(List.map(sources, |f| Words.findings(f.name, f.src))) == []
 }
+
+# a window with no session split against an unjudged FTP says nothing; one
+# with two names them, their hours, why the split leaves them out and where
+# to read what settles it
+expect Render.unjudged_note(0, 0) == ""
+expect Render.unjudged_note(2, 5400) == "2 sessions (1.5 h) left out of the split, not known: split against an FTP heart rate judged none of the bests behind, which may be easy output; `stride doctor` says what settles it"
