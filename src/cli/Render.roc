@@ -387,10 +387,13 @@ Render :: [].{
 	# Text as a terminal draws it at the width `display_width` counts. A
 	# terminal draws an emoji sequence as one glyph two columns wide, which
 	# its code points do not sum to: an emoji keeps its base, a skin tone
-	# (U+1F3FB to U+1F3FF), a variation selector (U+FE00 to U+FE0F) and each
-	# code point a zero-width joiner (U+200D) adds are dropped, and a flag's
-	# two regional indicators become their two letters, so "🏃🏽‍♀️" is "🏃"
-	# and "🇺🇸" is "US". Text with no code point past U+07FF returns as it is.
+	# (U+1F3FB to U+1F3FF), a variation selector (U+FE00 to U+FE0F) and a
+	# subdivision flag's tag characters (U+E0020 to U+E007F) are dropped, a
+	# zero-width joiner (U+200D) between two symbols goes with the symbol it
+	# joins, and a flag's two regional indicators become their two letters,
+	# so "🏃🏽‍♀️" is "🏃" and "🇺🇸" is "US". A joiner beside a letter stays
+	# with it, as Devanagari, Bengali, Malayalam and Sinhala write
+	# conjuncts. Text with no code point past U+07FF returns as it is.
 	terminal_text : Str -> Str
 	terminal_text = |s| {
 		bytes = Str.to_utf8(s)
@@ -404,28 +407,37 @@ Render :: [].{
 				else if (n == 4) (at(0) - 0xF0) * 262144 + (at(1) - 0x80) * 4096 + (at(2) - 0x80) * 64 + (at(3) - 0x80)
 				else -1
 			}
+			joiner = [0xE2, 0x80, 0x8D]
+			# what an emoji sequence joins: the pictographic planes, arrows,
+			# technical and miscellaneous symbols, dingbats and the like
+			symbol = |v| (v >= 0x1F000 and v <= 0x1FAFF) or (v >= 0x2190 and v <= 0x2BFF) or v == 0x00A9 or v == 0x00AE or v == 0x203C or v == 0x2049 or v == 0x2122 or v == 0x2139
 			flush = |st| {
 				v = value(st.cur)
 				if List.is_empty(st.cur) {
 					st
-				} else if st.skip {
-					{ out: st.out, cur: [], skip: v == 0x200D }
 				} else if v == 0x200D {
-					{ out: st.out, cur: [], skip: Bool.True }
-				} else if (v >= 0xFE00 and v <= 0xFE0F) or (v >= 0x1F3FB and v <= 0x1F3FF) {
-					{ out: st.out, cur: [], skip: Bool.False }
-				} else if v >= 0x1F1E6 and v <= 0x1F1FF {
-					{ out: List.append(st.out, I64.to_u8_wrap(65 + v - 0x1F1E6)), cur: [], skip: Bool.False }
+					{ ..st, out: if (st.held) List.concat(st.out, joiner) else st.out, cur: [], held: Bool.True }
+				} else if (v >= 0xFE00 and v <= 0xFE0F) or (v >= 0x1F3FB and v <= 0x1F3FF) or (v >= 0xE0020 and v <= 0xE007F) {
+					{ ..st, cur: [] }
+				} else if st.held and st.after_symbol and symbol(v) {
+					{ ..st, cur: [], held: Bool.False }
 				} else {
-					{ out: List.concat(st.out, st.cur), cur: [], skip: Bool.False }
+					out0 = if (st.held) List.concat(st.out, joiner) else st.out
+					if v >= 0x1F1E6 and v <= 0x1F1FF {
+						{ out: List.append(out0, I64.to_u8_wrap(65 + v - 0x1F1E6)), cur: [], held: Bool.False, after_symbol: Bool.False }
+					} else {
+						{ out: List.concat(out0, st.cur), cur: [], held: Bool.False, after_symbol: symbol(v) }
+					}
 				}
 			}
-			last = List.fold(
-				bytes,
-				{ out: [], cur: [], skip: Bool.False },
-				|st, b| if (b >= 0x80 and b < 0xC0) { ..st, cur: List.append(st.cur, b) } else { ..(flush(st)), cur: [b] },
+			last = flush(
+				List.fold(
+					bytes,
+					{ out: [], cur: [], held: Bool.False, after_symbol: Bool.False },
+					|st, b| if (b >= 0x80 and b < 0xC0) { ..st, cur: List.append(st.cur, b) } else { ..(flush(st)), cur: [b] },
+				),
 			)
-			Str.from_utf8(flush(last).out) ?? s
+			Str.from_utf8(if (last.held) List.concat(last.out, joiner) else last.out) ?? s
 		}
 	}
 
@@ -556,6 +568,14 @@ expect Render.terminal_text("Philadelphia Running \u(1F3C3)\u(1F3FD)\u(200D)\u(2
 	and Render.terminal_text("Lisboa \u(1F1F5)\u(1F1F9)") == "Lisboa PT"
 	and Render.terminal_text("Café — 5 km") == "Café — 5 km"
 	and !(Str.contains(Render.render_table(["session"], [["Philadelphia Running \u(1F3C3)\u(1F3FD)\u(200D)\u(2640)\u(FE0F)"]]), "\u(200D)"))
+
+# a joiner inside a word stays with the letter it joins: Devanagari and
+# Sinhala write conjuncts with U+200D, and only a joiner between two
+# symbols joins emoji; a subdivision flag's tag characters go, leaving
+# its black flag
+expect Render.terminal_text("\u(0915)\u(094D)\u(200D)\u(0937)") == "\u(0915)\u(094D)\u(200D)\u(0937)"
+expect Render.terminal_text("\u(0DC1)\u(0DCA)\u(200D)\u(0DBB)\u(0DD3) run") == "\u(0DC1)\u(0DCA)\u(200D)\u(0DBB)\u(0DD3) run"
+expect Render.terminal_text("Glasgow \u(1F3F4)\u(E0067)\u(E0062)\u(E0073)\u(E0063)\u(E0074)\u(E007F)") == "Glasgow \u(1F3F4)"
 expect Render.fmt2(0.979) == "0.98"
 expect Render.fmt2(1.0) == "1.00"
 expect Render.fmt2(1.5) == "1.50"
