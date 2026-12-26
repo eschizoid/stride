@@ -97,7 +97,6 @@ import "Digest.roc" as digest_src : Str
 import "Emoji.roc" as emoji_src : Str
 import "EmojiSet.roc" as emoji_set_src : Str
 import "Shapes.roc" as shapes_src : Str
-import "LiftDemoCard.roc" as lift_demo_card_src : Str
 import "LiftFacts.roc" as lift_facts_src : Str
 import "LiftList.roc" as lift_list_src : Str
 import "LiftPage.roc" as lift_page_src : Str
@@ -241,7 +240,6 @@ Gate :: [].{
 		{ name: "Emoji", src: emoji_src },
 		{ name: "EmojiSet", src: emoji_set_src },
 		{ name: "Shapes", src: shapes_src },
-		{ name: "LiftDemoCard", src: lift_demo_card_src },
 		{ name: "LiftFacts", src: lift_facts_src },
 		{ name: "LiftList", src: lift_list_src },
 		{ name: "LiftPage", src: lift_page_src },

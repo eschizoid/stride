@@ -1173,7 +1173,7 @@ hollow box otherwise. While the coach has the keyboard the views see no key but 
 ``Ctrl+Tab`` and ``Ctrl +/- 0``, so TAB, F, R and ESC go to the terminal and ESC quits only from the views. From the
 coach the window's ways back, ``Ctrl+Tab``, ``Ctrl+` ``, the coach chip and a click on the views, always work. The mouse
 works on both sides whichever has the keyboard. The views' hint line names the panel's keys after the view's own
-(`Ctrl+Tab coach   Ctrl+` hide coach`, or `Ctrl+` or click coach` while the panel is closed), and while the coach has
+(`Ctrl+Tab coach   Ctrl+` hide coach`, or `Ctrl+` coach` while the panel is closed), and while the coach has
 the keyboard it names only those ways back and the key that hides the panel; a line wider than the room drops the
 window's keys from its end first, and never the panel's. The coach's own hint line names, while it has the keyboard,
 that keys type into the coach and, once the terminal is live, the paste chord, then the same ways back, which a narrow

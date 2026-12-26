@@ -16,17 +16,19 @@ import Wrap
 LiftList :: [].{
 	# The lifts page's list, in its card at the left: the last session's
 	# lifts under a heading that names the session, then every other lift
-	# ever logged, the newest first, each a row of its name, its sets the
-	# last time and, where the card has the width, a sparkline of its
-	# heaviest weight a day and its direction mark. The open lift's row is
-	# lit. A slash opens a field over the rows, and the letters typed into
-	# it keep the lifts whose names hold them (MapList.matches), so any lift
-	# ever logged is a few letters away. UpdateLifts steps it.
+	# ever logged, the most recent first, each a row of its name, its sets
+	# the last time and, where the card has the width, a sparkline of its
+	# heaviest weight each day and its direction mark. The open lift's row
+	# is lit. Rows the card cannot hold scroll, counted at its inside's top
+	# and bottom edges beside a scrollbar. A slash opens a field over the
+	# rows, and the letters typed into it keep the lifts whose names hold
+	# them (MapList.matches), so any lift ever logged is a few letters away.
+	# UpdateLifts steps it.
 
 	# ── a row ──────────────────────────────────────────────────────────────
-	# A lift's row: its name in the prose face, on as many lines as the
-	# name needs, its last sets under it in the data face, the row padded
-	# row_pad above and below.
+	# A lift's row: its name in the prose face on as many lines as it needs,
+	# its last sets under it in the data face on as many as they need, the
+	# row padded row_pad above and below.
 	name_size : F32
 	name_size = 13
 
@@ -37,20 +39,24 @@ LiftList :: [].{
 	sets_size = 11
 
 	sets_pitch : F32
-	sets_pitch = 13
+	sets_pitch = 15
 
 	row_pad : F32
 	row_pad = 5
 
-	row_height : U64 -> F32
-	row_height = |lines| 2.0 * row_pad + U64.to_f32(U64.max(lines, 1)) * name_pitch + sets_pitch
+	row_height : U64, U64 -> F32
+	row_height = |names, sets| 2.0 * row_pad + U64.to_f32(U64.max(names, 1)) * name_pitch + U64.to_f32(U64.max(sets, 1)) * sets_pitch
 
-	# a heading line's height
+	# a heading line's size and pitch, and the gap a heading keeps from the
+	# rows
 	head_size : F32
 	head_size = 11
 
 	head_pitch : F32
 	head_pitch = 15
+
+	head_gap : F32
+	head_gap = 8
 
 	# the find field's height and the gap under it
 	field_h : F32
@@ -59,8 +65,10 @@ LiftList :: [].{
 	field_gap : F32
 	field_gap = 8
 
-	# the sparkline and the direction mark at a row's right, shown on a card
-	# at least spark_from wide
+	# The sparkline and the direction mark at a row's right, on a card whose
+	# inside is at least spark_from wide: the sparkline ends spark_end short
+	# of the inside's right edge and the mark ends on it, inside the open
+	# row's fill.
 	spark_w : F32
 	spark_w = 44
 
@@ -70,20 +78,29 @@ LiftList :: [].{
 	mark_w : F32
 	mark_w = 10
 
+	spark_end : F32
+	spark_end = 18
+
 	spark_from : F32
 	spark_from = 200
 
-	# the scrollbar's inset from the card's right edge
+	# the room a row's name and sets leave for the sparkline and the mark
+	spark_room : F32
+	spark_room = 66
+
+	# a row's fill reaches row_out into the card's padding on each side
+	row_out : F32
+	row_out = 8
+
+	# the scrollbar's right edge, in from the card's right edge
 	bar_inset : F32
 	bar_inset = 6
 
-	# the room a row's name takes, left of its sparkline and mark when the
-	# card shows them, and clear of the scrollbar
 	sparked : Labels.Rect -> Bool
 	sparked = |room| room.w >= spark_from
 
 	name_room : Labels.Rect -> F32
-	name_room = |room| if (sparked(room)) room.w - spark_w - mark_w - 16.0 else room.w - 6.0
+	name_room = |room| if (sparked(room)) room.w - spark_room else room.w
 
 	# A lift's sets the last time, as its sources wrote them (RepMax's
 	# logged shape) with each run's weight in the view's unit: "3x10 @ 18
@@ -110,31 +127,34 @@ LiftList :: [].{
 	}
 
 	# ── what the list holds ────────────────────────────────────────────────
-	# An entry: a heading line, its words already fitted, or a lift. A lift's
-	# row is laid out (its name wrapped to the column, so its height known)
-	# only when the list reaches it: the rows on screen, and on a frame that
-	# needs the list's end, the rows that fit at its foot. So a frame lays
-	# out what it draws, however many lifts are on record.
-	Entry : [Head(Str, [Bright, Muted, Faint], F32), Row(Db.Lift)]
+	# An entry: a heading, its words and tone with the gaps above and under
+	# it, or a lift. An entry is laid out (wrapped to the column, so its
+	# height known) only when the list reaches it: the rows on screen, and on
+	# a frame that needs the list's end, the rows that fit at its foot. So a
+	# frame lays out what it draws, however many lifts are on record.
+	Entry : [Head(Str, [Bright, Muted, Faint], F32, F32), Row(Db.Lift)]
 
-	# An item: an entry laid out, with a row's name on its lines and its
-	# height.
-	Item : { kind : [Head(Str, [Bright, Muted, Faint]), Row(Db.Lift)], lines : List(Str), h : F32 }
+	# An item: an entry laid out, with its lines (a heading's, or a row's
+	# name), a row's sets lines, its top gap and its height.
+	Item : { kind : [Head(Str, [Bright, Muted, Faint]), Row(Db.Lift)], lines : List(Str), sets : List(Str), above : F32, h : F32 }
 
-	laid : Scene.Measure, Labels.Rect, Entry -> Item
-	laid = |measure, room, e|
+	laid : Scene.Measure, Labels.Rect, [Metric, Imperial], Entry -> Item
+	laid = |measure, room, units, e|
 		match e {
-			Head(t, tone, h) => { kind: Head(t, tone), lines: [], h }
+			Head(t, tone, above, below) => {
+				lines = LiftPage.wrap(measure, t, head_size, Data, room.w - bar_inset)
+				{ kind: Head(t, tone), lines, sets: [], above, h: above + U64.to_f32(List.len(lines)) * head_pitch + below }
+			}
 			Row(l) => {
 				lines = name_lines(measure, LiftPage.shown(l.exercise), name_room(room))
-				{ kind: Row(l), lines, h: row_height(List.len(lines)) }
+				sets = LiftPage.wrap(measure, sets_text(units, l.last_sets), sets_size, Data, name_room(room))
+				{ kind: Row(l), lines, sets, above: 0.0, h: row_height(List.len(lines), List.len(sets)) }
 			}
 		}
 
-	# the session the list heads: logged, or with no sets, which the heading
-	# says
+	# the session the list heads, whether or not its sets were logged
 	head_text : Db.StrengthView -> Str
-	head_text = |sv| if (List.is_empty(sv.last.log.rows)) "last session, ${LiftPage.week_day(sv.today, sv.last.day)}" else "last logged session, ${LiftPage.week_day(sv.today, sv.last.day)}"
+	head_text = |sv| "last session, ${LiftPage.week_day(sv.today, sv.last.day)}"
 
 	# the newer sessions that have no sets, named on one line
 	unlogged_note : Str, List(Db.Unlogged) -> Str
@@ -145,26 +165,29 @@ LiftList :: [].{
 		}
 
 	others_text : Str
-	others_text = "every other lift, newest first"
+	others_text = "other lifts, most recent first"
 
 	# The entries while no find field is open: the heading, the session's
 	# name, the newer unlogged sessions, why the session has no lifts when
 	# it has none, its lifts, then the heading over every other lift and
-	# their rows.
-	entries : Scene.Measure, Db.StrengthView, Labels.Rect -> List(Entry)
-	entries = |measure, sv, room| {
-		w = room.w - 6.0
-		head = |s, tone| Head(LiftPage.cut(measure, s, head_size, Data, w), tone, head_pitch)
+	# their rows. The last heading over the session's lifts keeps head_gap
+	# under it, and the heading over the others head_gap above it.
+	entries : Db.StrengthView -> List(Entry)
+	entries = |sv| {
 		ls = List.map(LiftPage.ordered(sv), |l| Row(l))
 		n_last = LiftPage.in_last(sv)
 		note = unlogged_note(sv.today, sv.unlogged)
+		heads = List.join([
+			if (sv.last.id < 0) [] else [{ t: head_text(sv), tone: Muted }],
+			if (sv.last.id < 0 or sv.last.name == "") [] else [{ t: sv.last.name, tone: Faint }],
+			if (note == "") [] else [{ t: note, tone: Faint }],
+			if (sv.last.id >= 0 and n_last == 0) [{ t: if (sv.last.log.pasted) "no sets read - the description holds text no adapter parsed" else "no sets logged in it", tone: Faint }] else [],
+		])
+		k = List.len(heads)
 		List.join([
-			if (sv.last.id < 0) [] else [head(head_text(sv), Muted)],
-			if (sv.last.id < 0 or sv.last.name == "") [] else [head(sv.last.name, Faint)],
-			if (note == "") [] else [head(note, Faint)],
-			if (sv.last.id >= 0 and n_last == 0) [head(if (sv.last.log.pasted) "no sets read - the description holds text no adapter parsed" else "no sets logged in it", Faint)] else [],
+			List.map_with_index(heads, |hd, i| Head(hd.t, hd.tone, 0.0, if (i + 1 == k) head_gap else 0.0)),
 			List.take_first(ls, n_last),
-			if (List.len(ls) > n_last) [Head(LiftPage.cut(measure, others_text, head_size, Data, w), Muted, head_pitch + 6.0)] else [],
+			if (List.len(ls) > n_last) [Head(others_text, Muted, head_gap, 0.0)] else [],
 			List.drop_first(ls, n_last),
 		])
 	}
@@ -180,54 +203,82 @@ LiftList :: [].{
 
 	# the entries while the find field is open: the lifts it keeps, or two
 	# lines saying none does and how many there are
-	found_entries : Scene.Measure, Db.StrengthView, Str, Labels.Rect -> List(Entry)
-	found_entries = |measure, sv, query, room| {
+	found_entries : Db.StrengthView, Str -> List(Entry)
+	found_entries = |sv, query| {
 		fs = found(sv, query)
 		if List.is_empty(fs) {
-			w = room.w - 6.0
 			[
-				Head(LiftPage.cut(measure, "no lift called \"${Str.trim(query)}\"", head_size, Data, w), Muted, head_pitch),
-				Head(LiftPage.cut(measure, "${U64.to_str(List.len(sv.lifts))} lifts logged; backspace to widen", head_size, Data, w), Faint, head_pitch),
+				Head("no lift called \"${Str.trim(query)}\"", Muted, 0.0, 0.0),
+				Head("${U64.to_str(List.len(sv.lifts))} lifts logged; backspace to widen", Faint, 0.0, 0.0),
 			]
 		} else {
 			List.map(fs, |l| Row(l))
 		}
 	}
 
-	all_entries : Ui.Model, Scene.Measure, Labels.Rect -> List(Entry)
-	all_entries = |model, measure, room| if (model.lifts.find.on) found_entries(measure, model.lifts.strength, model.lifts.find.query, room) else entries(measure, model.lifts.strength, room)
+	all_entries : Ui.Model -> List(Entry)
+	all_entries = |model| if (model.lifts.find.on) found_entries(model.lifts.strength, model.lifts.find.query) else entries(model.lifts.strength)
 
 	# ── on screen ──────────────────────────────────────────────────────────
 	# What the list shows: its room in the card, the find field while open,
-	# the items from the scroll offset with each one's top and box, the
-	# last offset it may scroll to (Scroll.last_offset's rule, read from the
-	# entries at the list's foot alone), and where its scrollbar stands.
+	# the items from the scroll offset with each one's top and box, the last
+	# offset it may scroll to, and where its scrollbar stands. A list taller
+	# than its room keeps edge_line at the room's foot for the rows hidden
+	# below, and, scrolled, edge_line at its top for those above.
 	Shown : { item : Item, y : F32, box : Labels.Rect }
 
-	View : { card : Labels.Rect, room : Labels.Rect, field : Try(Labels.Rect, [NoField]), shown : List(Shown), off : U64, last : U64, n_shown : U64, total : U64, bar : { x : F32, top : F32, bottom : F32, hint_x : F32 } }
+	View : { card : Labels.Rect, room : Labels.Rect, field : Try(Labels.Rect, [NoField]), shown : List(Shown), off : U64, last : U64, n_shown : U64, total : U64, bar : { x : F32, top : F32, bottom : F32, hint_x : F32 }, units : [Metric, Imperial] }
+
+	edge_line : F32
+	edge_line = 15
 
 	# the room the rows take: the card's room under the find field while it
 	# is open, from its top otherwise
 	rows_box : Ui.Model -> { card : Labels.Rect, room : Labels.Rect, field : Try(Labels.Rect, [NoField]), top : F32, h : F32 }
 	rows_box = |model| {
-		card = (LiftPage.page(model)).list
+		card = LiftPage.list_rect(model)
 		room = Marks.room(card)
 		field = if (model.lifts.find.on) Ok({ x: room.x, y: room.y, w: room.w, h: field_h }) else Err(NoField)
 		top = if (model.lifts.find.on) room.y + field_h + field_gap else room.y
 		{ card, room, field, top, h: F32.max(0.0, room.y + room.h - top) }
 	}
 
+	# whether the entries outrun the room, measured from the top
+	outruns : Scene.Measure, Labels.Rect, [Metric, Imperial], List(Entry), F32 -> Bool
+	outruns = |measure, room, units, es, h|
+		(
+			List.fold_until(
+				es,
+				0.0,
+				|used, e| {
+					u = used + (laid(measure, room, units, e)).h
+					if (u > h + 0.01) Break(u) else Continue(u)
+				},
+			)
+		)
+		> h + 0.01
+
+	# the rows' top and height at an offset, the edge lines kept
+	rows_at : { top : F32, h : F32 }, Bool, U64 -> { top : F32, h : F32 }
+	rows_at = |b, over, off|
+		if over {
+			above = if (off > 0) edge_line else 0.0
+			{ top: b.top + above, h: F32.max(0.0, b.h - above - edge_line) }
+		} else {
+			b
+		}
+
 	# The last offset the list may scroll to: the first of the entries at
 	# its foot that fit its room together, laying out only those.
-	last_of : Scene.Measure, Labels.Rect, List(Entry), F32 -> U64
-	last_of = |measure, room, es, h| {
+	last_of : Scene.Measure, Labels.Rect, [Metric, Imperial], List(Entry), F32 -> U64
+	last_of = |measure, room, units, es, h| {
 		n = List.len(es)
 		walk = List.fold_rev(
 			es,
 			{ used: 0.0, first: n, open: Bool.True },
 			|e, acc|
 				if acc.open {
-					eh = (laid(measure, room, e)).h
+					eh = (laid(measure, room, units, e)).h
 					if (acc.used + eh <= h) { used: acc.used + eh, first: acc.first - 1, open: Bool.True } else { ..acc, open: Bool.False }
 				} else {
 					acc
@@ -238,16 +289,16 @@ LiftList :: [].{
 
 	# the items from `off` that fit the room, at least one when any remain,
 	# laying out only those
-	shown_from : Scene.Measure, Labels.Rect, List(Entry), U64, F32, F32 -> List(Shown)
-	shown_from = |measure, room, es, off, top, h|
+	shown_from : Scene.Measure, Labels.Rect, [Metric, Imperial], List(Entry), U64, F32, F32 -> List(Shown)
+	shown_from = |measure, room, units, es, off, top, h|
 		(
 			List.fold(
 				List.drop_first(es, off),
 				{ y: top, out: [], open: Bool.True },
 				|acc, e|
 					if acc.open {
-						it = laid(measure, room, e)
-						if (acc.y + it.h <= top + h or List.is_empty(acc.out)) { y: acc.y + it.h, out: List.append(acc.out, { item: it, y: acc.y, box: { x: room.x - 6.0, y: acc.y, w: room.w + 6.0 - bar_inset, h: it.h } }), open: Bool.True } else { ..acc, open: Bool.False }
+						it = laid(measure, room, units, e)
+						if (acc.y + it.h <= top + h or List.is_empty(acc.out)) { y: acc.y + it.h, out: List.append(acc.out, { item: it, y: acc.y, box: { x: room.x - row_out, y: acc.y, w: room.w + 2.0 * row_out, h: it.h } }), open: Bool.True } else { ..acc, open: Bool.False }
 					} else {
 						acc
 					},
@@ -263,11 +314,14 @@ LiftList :: [].{
 	view_at : Ui.Model, Scene.Measure, U64 -> View
 	view_at = |model, measure, off0| {
 		b = rows_box(model)
-		es = all_entries(model, measure, b.room)
-		last = last_of(measure, b.room, es, b.h)
+		units = model.lifts.strength.mass
+		es = all_entries(model)
+		over = outruns(measure, b.room, units, es, b.h)
+		last = last_of(measure, b.room, units, es, (rows_at({ top: b.top, h: b.h }, over, 1)).h)
 		off = U64.min(off0, last)
-		shown = shown_from(measure, b.room, es, off, b.top, b.h)
-		{ card: b.card, room: b.room, field: b.field, shown, off, last, n_shown: List.len(shown), total: List.len(es), bar: { x: b.card.x + b.card.w - bar_inset - Theme.scroll_w / 2.0, top: b.top, bottom: b.top + b.h, hint_x: b.room.x } }
+		r = rows_at({ top: b.top, h: b.h }, over, off)
+		shown = shown_from(measure, b.room, units, es, off, r.top, r.h)
+		{ card: b.card, room: b.room, field: b.field, shown, off, last, n_shown: List.len(shown), total: List.len(es), bar: { x: b.card.x + b.card.w - bar_inset - Theme.scroll_w, top: b.top, bottom: b.top + b.h, hint_x: b.room.x }, units }
 	}
 
 	# The offset that brings the open lift's row into view from the offset
@@ -277,32 +331,36 @@ LiftList :: [].{
 	kept_off : Ui.Model, Scene.Measure -> U64
 	kept_off = |model, measure| {
 		b = rows_box(model)
-		es = all_entries(model, measure, b.room)
+		units = model.lifts.strength.mass
+		es = all_entries(model)
+		over = outruns(measure, b.room, units, es, b.h)
+		h = (rows_at({ top: b.top, h: b.h }, over, 1)).h
 		open = model.lifts.open
-		off = U64.min(model.lifts.off, last_of(measure, b.room, es, b.h))
+		off = U64.min(model.lifts.off, last_of(measure, b.room, units, es, h))
 		match List.find_first_index(es, |e| is_entry(e, open)) {
 			Err(_) => off
 			Ok(k) =>
 				if k < off {
 					k
 				} else {
-					shown = shown_from(measure, b.room, es, off, b.top, b.h)
-					if (k < off + List.len(shown)) off else reach(measure, b.room, es, k, b.h)
+					r = rows_at({ top: b.top, h: b.h }, over, off)
+					shown = shown_from(measure, b.room, units, es, off, r.top, r.h)
+					if (k < off + List.len(shown)) off else reach(measure, b.room, units, es, k, h)
 				}
 		}
 	}
 
 	# the least offset at or before `k` whose rows down to row `k` fit the
 	# room
-	reach : Scene.Measure, Labels.Rect, List(Entry), U64, F32 -> U64
-	reach = |measure, room, es, k, h|
+	reach : Scene.Measure, Labels.Rect, [Metric, Imperial], List(Entry), U64, F32 -> U64
+	reach = |measure, room, units, es, k, h|
 		(
 			List.fold_rev(
 				List.take_first(es, k + 1),
 				{ used: 0.0, first: k + 1, open: Bool.True },
 				|e, acc|
 					if acc.open {
-						eh = (laid(measure, room, e)).h
+						eh = (laid(measure, room, units, e)).h
 						if (acc.used + eh <= h or acc.first == k + 1) { used: acc.used + eh, first: acc.first - 1, open: Bool.True } else { ..acc, open: Bool.False }
 					} else {
 						acc
@@ -323,6 +381,7 @@ LiftList :: [].{
 			Row(l) => l.exercise == name
 			_ => Bool.False
 		}
+
 	# the lift whose row is under a point, if any
 	row_at : View, F32, F32 -> Try(Str, [Miss])
 	row_at = |v, x, y|
@@ -350,14 +409,13 @@ LiftList :: [].{
 	texts : Ui.Model, Scene.Measure, View -> List(Labels.Label(Scene.Item))
 	texts = |model, measure, v| {
 		region = v.card
-		units = model.lifts.strength.mass
 		at = |s, size, face, c, x, y| Scene.fixed(measure, { text: s, size, color: c, face, prep: Fresh }, { x, y, align: Left }, region)
 		open = (LiftPage.open_lift(model)).map_ok(|l| l.exercise) ?? ""
 		field = match v.field {
 			Ok(f) => {
 				lw = measure(field_label, 12.0, Data)
 				q = model.lifts.find.query
-				shown_q = LiftPage.cut(measure, q, 12.0, Data, f.w - lw - 22.0)
+				shown_q = keep_end(measure, q, f.w - lw - 22.0)
 				[at(field_label, 12.0, Data, Theme.ink_faint, f.x + 6.0, f.y + 7.0), at(shown_q, 12.0, Data, Theme.ink, f.x + 12.0 + lw, f.y + 7.0)]
 			}
 			Err(_) => []
@@ -367,17 +425,35 @@ LiftList :: [].{
 				v.shown,
 				|s|
 					match s.item.kind {
-						Head(t, tone) => [at(t, head_size, Data, tone_c(tone), v.room.x, s.y + 2.0)]
+						Head(_, tone) => List.map_with_index(s.item.lines, |line, i| at(line, head_size, Data, tone_c(tone), v.room.x, s.y + s.item.above + U64.to_f32(i) * head_pitch))
 						Row(l) => {
 							ink = if (l.exercise == open) Theme.ink else Theme.ink_muted
 							names = List.map_with_index(s.item.lines, |line, i| at(line, name_size, Prose, ink, v.room.x, s.y + row_pad + U64.to_f32(i) * name_pitch))
 							sets_y = s.y + row_pad + U64.to_f32(U64.max(List.len(s.item.lines), 1)) * name_pitch
-							List.append(names, at(LiftPage.cut(measure, sets_text(units, l.last_sets), sets_size, Data, name_room(v.room)), sets_size, Data, Theme.ink_faint, v.room.x, sets_y))
+							List.concat(names, List.map_with_index(s.item.sets, |line, i| at(line, sets_size, Data, Theme.ink_faint, v.room.x, sets_y + U64.to_f32(i) * sets_pitch)))
 						}
 					},
 			),
 		)
-		List.join([field, rows, Scroll.hints(measure, v.bar, v.off, v.n_shown, v.total, region)])
+		List.join([field, rows, edge_texts(measure, v)])
+	}
+
+	# The query as the field shows it: its end, the letters last typed, where
+	# the whole does not fit.
+	keep_end : Scene.Measure, Str, F32 -> Str
+	keep_end = |measure, q, w|
+		if measure(q, 12.0, Data) <= w or Str.is_empty(q) {
+			q
+		} else {
+			keep_end(measure, Str.from_utf8_lossy(List.drop_first(Str.to_utf8(q), 1)), w)
+		}
+
+	# `N more above` at the room's top edge and `N more below` at its foot
+	edge_texts : Scene.Measure, View -> List(Labels.Label(Scene.Item))
+	edge_texts = |measure, v| {
+		h = Scroll.hidden(v.off, v.n_shown, v.total)
+		line = |n, word, y| if (n > 0) [Scene.fixed(measure, Scene.data("${U64.to_str(n)} more ${word}", head_size, Theme.ink_faint), { x: v.room.x, y, align: Left }, v.card)] else []
+		List.concat(line(h.above, "above", v.bar.top), line(h.below, "below", v.bar.bottom - edge_line + 3.0))
 	}
 
 	tone_c : [Bright, Muted, Faint] -> Color.Rgba
@@ -388,19 +464,23 @@ LiftList :: [].{
 			Faint => Theme.ink_faint
 		}
 
-	# a row's middle, between its name's first line and its sets line
+	# a row's middle
 	mid_of : Shown -> F32
 	mid_of = |s| s.y + s.item.h / 2.0
 
-	# A row's chart: its heaviest weight a day from its first day to its
+	# the sparkline's right end and the mark's left edge in a room
+	spark_right : Labels.Rect -> F32
+	spark_right = |room| room.x + room.w - spark_end
+
+	# A row's chart: its heaviest weight each day from its first day to its
 	# last, straight from day to day in lifting's colour with the small end
 	# dot on the newest, and its direction mark after it (LiftPage.direction):
-	# up improved, down the alarm, level no verdict. A lift logged on one day
-	# is its one dot at the line's end; a lift with no weight draws nothing.
+	# up improved, down the alarm, level no verdict. A lift with fewer than
+	# two weights draws neither.
 	row_series : View, Shown, Db.Lift -> List(Chart.Series)
 	row_series = |v, s, l| {
 		mid = mid_of(s)
-		right = v.room.x + v.room.w - bar_inset - mark_w - 6.0
+		right = spark_right(v.room)
 		left = right - spark_w
 		kgs = List.map(l.points, |p| p.kg)
 		n = List.len(kgs)
@@ -408,19 +488,19 @@ LiftList :: [].{
 		hi = List.fold(kgs, 0.0, |a, k| F64.max(a, k))
 		span = F64.max(hi - lo, F64.max(hi * 0.15, 0.001))
 		y = |k| mid + spark_h / 2.0 - LiftPage.f32((k - lo) / span) * spark_h
-		pts = List.map_with_index(kgs, |k, i| { x: left + (if (n <= 1) spark_w else U64.to_f32(i) * spark_w / U64.to_f32(n - 1)), y: y(k) })
-		if (n == 0) []
-		else if (n == 1) [Dots({ pts: [{ x: right, y: mid }], size: Changed, role: Strength })]
+		pts = List.map_with_index(kgs, |k, i| { x: left + U64.to_f32(i) * spark_w / U64.to_f32(U64.max(1, n - 1)), y: y(k) })
+		if (n < 2) []
 		else [
 			Line({ pts, role: Strength, how: Straight }),
 			Dots({ pts: List.take_last(pts, 1), size: End, role: Strength }),
-			Trend({ x: right + 6.0, y: mid, dir: LiftPage.direction(l) }),
+			Trend({ x: v.room.x + v.room.w - mark_w, y: mid, dir: LiftPage.direction(l) }),
 		]
 	}
 
 	# the shapes under the text: the find field, the open row lit and the
 	# row under the pointer lifted, each row's sparkline and mark where the
-	# card shows them, and the scrollbar when the items outrun the card
+	# card shows them, and the scrollbar, the inside's height, when the
+	# items outrun the card
 	shapes : Ui.Model, View -> List(Marks.Shape)
 	shapes = |model, v| {
 		open = (LiftPage.open_lift(model)).map_ok(|l| l.exercise) ?? ""
@@ -462,10 +542,10 @@ LiftList :: [].{
 						v.shown,
 						|s|
 							match s.item.kind {
-								Row(l) if !(List.is_empty(l.points)) => {
+								Row(l) if List.len(l.points) >= 2 => {
 									mid = mid_of(s)
-									right = v.room.x + v.room.w - bar_inset - mark_w - 6.0
-									[{ key: "the ${l.exercise} sparkline", box: { x: right - spark_w - Theme.line_w, y: mid - spark_h / 2.0 - Marks.dot_r(Data), w: spark_w + mark_w + 8.0 + Theme.line_w, h: spark_h + 2.0 * Marks.dot_r(Data) } }]
+									right = spark_right(v.room)
+									[{ key: "the ${l.exercise} sparkline", box: { x: right - spark_w - Theme.line_w, y: mid - spark_h / 2.0 - Marks.dot_r(Data), w: v.room.x + v.room.w - right + spark_w + Theme.line_w, h: spark_h + 2.0 * Marks.dot_r(Data) } }]
 								}
 								_ => []
 							},
@@ -475,7 +555,7 @@ LiftList :: [].{
 				[]
 			}
 		h = Scroll.hidden(v.off, v.n_shown, v.total)
-		bar = if (h.above == 0 and h.below == 0) [] else [{ key: "the lifts scrollbar", box: { x: v.bar.x, y: v.bar.top, w: 3.0, h: v.bar.bottom - v.bar.top } }]
+		bar = if (h.above == 0 and h.below == 0) [] else [{ key: "the lifts scrollbar", box: { x: v.bar.x, y: v.bar.top, w: Theme.scroll_w, h: v.bar.bottom - v.bar.top } }]
 		List.join([field, sparks, bar])
 	}
 }
@@ -489,3 +569,7 @@ expect LiftList.run_text(Imperial, { exercise: "Curl", sets: 3, reps: 8, kg: 11.
 	and LiftList.sets_text(Metric, [{ exercise: "Squat", sets: 3, reps: 10, kg: 18.0, hold_s: 0, per_side: Bool.False }, { exercise: "Squat", sets: 1, reps: 8, kg: 20.0, hold_s: 0, per_side: Bool.False }]) == "3x10 @ 18 kg, 1x8 @ 20 kg"
 	and LiftList.unlogged_note("2026-11-13", [{ day: "2026-11-07", name: "a" }, { day: "2026-11-04", name: "b" }]) == "newer, no sets logged: 7 Nov, 4 Nov"
 	and LiftList.unlogged_note("2026-11-13", []) == ""
+
+# a row is 41 tall: 5, the name's line of 16, the sets' line of 15, then 5;
+# each extra line adds its pitch
+expect LiftList.row_height(1, 1) == 41.0 and LiftList.row_height(2, 1) == 57.0 and LiftList.row_height(1, 2) == 56.0

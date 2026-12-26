@@ -921,9 +921,9 @@ expect {
 				f.model.lifts.strength.lifts,
 				|l| {
 					m = { ..f.model, lifts: { ..f.model.lifts, open: l.exercise } }
-					texts = List.map(LiftFacts.lines(m, GateKit.measure), |x| x.text)
+					texts = List.map((LiftFacts.card(m, GateKit.measure)).lines, |x| x.text)
 					want = if (l.exercise == "Farmer Hold") "none: holds only" else "none: every set over 12 reps"
-					List.any(texts, |t| Str.starts_with(want, t) and Str.count_utf8_bytes(t) >= 4) or List.any(texts, |t| List.any([1, 2, 3, 4, 5, 6, 7, 8, 9], |n| List.contains(LiftFacts.more_says(n), t)))
+					List.any(texts, |t| Str.starts_with(want, t) and Str.count_utf8_bytes(t) >= 4) or List.any(texts, |t| Str.contains(t, " more below"))
 				},
 			),
 		)
@@ -1263,7 +1263,16 @@ expect {
 				squat = values("Goblet Squat")
 				class = values("Class Lift 6")
 				List.contains(squat, "21 to 32 kg, rising") and List.contains(squat, "16 kg to 24 kg")
-					and List.contains(class, "9 kg to 14 kg") and List.any(class, |v| Str.ends_with(v, "needs 4 over 8 wks"))
+					and List.contains(class, "9 kg to 14 kg") and List.any(class, |v| Str.ends_with(v, "needs 4 over 8 weeks"))
 			},
 		)
+}
+
+# Nothing on the lifts page ends in three dots: for every lifter in the
+# shapes, at every gate size (Full, Half and Narrow, the coach panel's
+# shares among them), with the list's first lift open and with its
+# movement showing, in both faces.
+expect {
+	models = List.join(List.map(List.keep_if(Shapes.lifts_fixtures, |f| f.empty == ""), |f| [f.model, GateLifts.moving(f.model, None), GateLifts.moving(f.model, Wrong("heels"))]))
+	List.all(models, |m| List.all([GateKit.measure, GateKit.builtin_measure], |face| List.all(Strength.scene(m, face), |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))))
 }
