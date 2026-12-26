@@ -2,7 +2,7 @@
 # shapes, against mocked Open-Meteo instances, one per answer shape.
 
 import pf.Stdout
-import E2eKit exposing [check!, env_or!, from_harness!, need, reset_sqlite_errors!, sh!, sql!, sqlite_errors!]
+import E2eKit exposing [check!, env_or!, from_harness!, need, payload_conforms!, reset_sqlite_errors!, sh!, sql!, sqlite_errors!]
 import E2eSync exposing [mock_up!, sync_stride!, wait_ready!]
 
 E2eWeather :: [].{
@@ -40,7 +40,7 @@ E2eWeather :: [].{
 		wx! = |b, args| Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${b}' '${bin}' ${args} >'${out}' 2>'${err}'; echo $?"))
 		wq! = |filter| Str.trim(sh!("jq -r '${filter}' '${out}' 2>&1"))
 		human! = |b, args| sh!("HOME='${home}' STRIDE_FORMAT=human STRIDE_API_BASE='${base}' STRIDE_WEATHER_BASE='${b}' '${bin}' ${args} 2>&1")
-		conforms! = |schema| Str.trim(sh!("jq '.data' '${out}' 2>&1 | jq -r --slurpfile schema schemas/v4/${schema}.json -f tools/validate.jq 2>&1")) == ""
+		conforms! = |schema| payload_conforms!("${schema}, kept in ${out}", "cat '${out}'", ".data", schema)
 		# moves the stored forecast's fetch time `secs` into the past
 		age! = |secs| sql!(db, "UPDATE weather_fetch SET fetched_at = CAST(strftime('%s','now') AS INTEGER) - ${secs};")
 

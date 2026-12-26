@@ -1,7 +1,7 @@
 # Offline checks of the forecast and of what the window and the engine share:
 # capabilities, the tick, the show command, cross-surface agreement and zone reads.
 
-import E2eKit exposing [Ctx, check!, fixture_tz, int_seq, need, sfloat, sh!, sql!, str_to_i64, stride!, stride_human!, strjq!, validate_schema!]
+import E2eKit exposing [Ctx, check!, fixture_tz, int_seq, lacks!, need, payload_conforms!, sfloat, sh!, sql!, str_to_i64, stride!, stride_human!, strjq!, validate_schema!]
 
 E2eWindow :: [].{
 	# ── a forecast fills what the plan leaves unpriced (ADR 0022) ──────────────
@@ -709,7 +709,7 @@ E2eWindow :: [].{
 		_ = sql!(ctx.db, "ALTER TABLE viz_focus ADD COLUMN sync_state TEXT; ALTER TABLE viz_focus ADD COLUMN sync_new INTEGER; UPDATE viz_focus SET sync_state = 'synced', sync_new = 3;")
 		check!("...and once the window writes it the update is served", strjq!(ctx, ["viz"], ".data.focus.sync | .state + \"/\" + (.new | tostring)") == "synced/3")?
 		_ = sql!(ctx.db, "DELETE FROM config WHERE key = 'last_sync_epoch';")
-		check!("...and a database never synced serves no last sync", strjq!(ctx, ["viz"], ".data.focus.sync.last_sync") == "")?
+		check!("...and a database never synced serves no last sync", strjq!(ctx, ["viz"], ".data.focus.sync.last_sync | tojson") == "\"\"")?
 		_ = sql!(ctx.db, if (prior_sync == "none") "DELETE FROM config WHERE key = 'last_sync_epoch';" else "INSERT OR REPLACE INTO config (key, value) VALUES ('last_sync_epoch', '${prior_sync}');")
 		_ = sql!(ctx.db, "UPDATE viz_focus SET updated_at = datetime('now', '-1000 seconds');")
 		check!("a row older than the focus staleness is present but not live", strjq!(ctx, ["viz"], ".data.focus | (.present | tostring) + \"/\" + (.live | tostring)") == "true/false")?
@@ -738,7 +738,7 @@ E2eWindow :: [].{
 		check!("a failure stamped in the row's own second is still served", strjq!(ctx, ["viz"], ".data.focus.write_error_known | tostring") == "true")?
 		_ = sql!(ctx.db, "UPDATE viz_focus_error SET failed_at = datetime('now', '-200 seconds');")
 		check!("a failure a later write overtook is not served", strjq!(ctx, ["viz"], we_of) == "false//")?
-		check!("...nor named on the human screen", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["viz"]), "focus write failed")))?
+		check!("...nor named on the human screen", lacks!(stride_human!(ctx.bin, ctx.home, ["viz"]), "focus write failed"))?
 		# a table a window from before the id columns created still reads: the
 		# row is present, its ids unknown, never reported absent
 		_ = sql!(ctx.db, "ALTER TABLE viz_focus DROP COLUMN trace_id;")
@@ -834,7 +834,7 @@ E2eWindow :: [].{
 		_ = sql!(ctx.db, "ALTER TABLE viz_directives DROP COLUMN trace_id;")
 		_ = sql!(ctx.db, "ALTER TABLE viz_directives DROP COLUMN ghost_id;")
 		check!("a directive table without the id columns still lists its rows, ids -1", strjq!(ctx, ["viz"], "(.data.history | length | tostring) + \"/\" + ([.data.history[] | .trace_id] | unique | tostring) + \"/\" + (.data.history[0].id | tostring)") == "10/[-1]/17")?
-		check!("viz payload conforms to its schema", Str.is_empty(Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz | jq '.data' | jq -r --slurpfile schema schemas/v4/viz.json -f tools/validate.jq 2>&1"))))?
+		check!("viz payload conforms to its schema", payload_conforms!("stride viz", "HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz", ".data", "viz"))?
 		# a HALF-written publish — tables present, scalars gone — must refuse the
 		# same way as no publish at all: protocol 0 is not a protocol
 		_ = sql!(ctx.db, "DELETE FROM viz_capabilities;")
@@ -970,7 +970,7 @@ E2eWindow :: [].{
 		check!("a winner another executor closed first is reported as raced, not applied", strjq!(ctx, ["viz", "tick"], ".data | .status + \"/\" + (.acked | tostring) + \"/\" + (.view | tostring)") == "raced/false/12")?
 		check!("...and the table carries the other executor's mark, untouched by this cycle", Str.trim(sql!(ctx.db, "SELECT status || '|' || applied_at FROM viz_directives WHERE view = 12;")) == "applied|by the other executor")?
 		_ = sql!(ctx.db, "DROP TRIGGER racer;")
-		check!("viz tick payload conforms to its schema", Str.is_empty(Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz tick | jq '.data' | jq -r --slurpfile schema schemas/v4/viz_tick.json -f tools/validate.jq"))))?
+		check!("viz tick payload conforms to its schema", payload_conforms!("stride viz tick", "HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz tick", ".data", "viz_tick"))?
 		_ = sql!(ctx.db, "DROP TABLE viz_directives; DROP TABLE viz_focus;")
 		Ok({})
 	}

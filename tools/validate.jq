@@ -1,12 +1,20 @@
 # ── JSON Schema (subset) validator, in jq ────────────────────────────────
 #
-# Validates one instance against one schema and prints a line per violation;
-# prints nothing when the instance conforms. The supported subset is exactly
-# what stride's contract uses — "type" (object/array/string/number/integer/
-# boolean), "properties", "required", "items", "enum", "title" (read below as the
-# violation path's prefix), and "additionalKeys"
-# (our own knob: when false, keys outside "properties" are reported, which is
-# how a payload that GREW without a schema update gets caught).
+# Validates each instance on its input against one schema and prints a line
+# per violation; prints nothing when every instance conforms. The supported
+# subset is exactly what stride's contract uses: "type" (object/array/string/
+# number/integer/boolean), "properties", "required", "items", "enum", "title"
+# (read below as the violation path's prefix), and "additionalKeys" (our own
+# knob: when false, keys outside "properties" are reported, which is how a
+# payload that GREW without a schema update gets caught).
+#
+# Run it as `jq -n -r --slurpfile schema <schema> -f tools/validate.jq [file]`.
+# The program reads its input itself, so an input holding no JSON value (a
+# command that printed nothing, or crashed before printing) is a violation:
+# jq runs a program once per input, and over an empty input a program that
+# read `.` would never run and print nothing, the same as a conforming payload.
+# Without -n, jq takes the first value as `.`, which this program never reads,
+# so every payload is reported missing and such a caller cannot pass.
 #
 # Deliberately NOT a general validator: no $ref, allOf/anyOf, patterns, or
 # numeric bounds. A schema using them would silently pass those keywords, so
@@ -57,4 +65,10 @@ def validate($schema; $path):
        else empty end)
     ][];
 
-$schema[0] as $s | validate($s; $s.title // "payload")
+$schema[0] as $s
+| ($s.title // "payload") as $path
+| [inputs] as $payloads
+| if ($payloads | length) == 0
+  then "\($path): no payload to validate: the input held no JSON value, or validate.jq ran without -n"
+  else $payloads[] | validate($s; $path)
+  end

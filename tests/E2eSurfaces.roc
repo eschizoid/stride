@@ -2,7 +2,7 @@
 # output, review and the empty reports.
 
 import core.Words
-import E2eKit exposing [Ctx, check!, check_near!, fixture_tz, seed_pace_stream!, seed_power_stream!, sfloat, sh!, sql!, stride!, stride_env!, stride_human!, stride_status!, strjq!, validate_schema!]
+import E2eKit exposing [Ctx, check!, check_near!, fixture_tz, lacks!, seed_pace_stream!, seed_power_stream!, sfloat, sh!, sql!, stride!, stride_env!, stride_human!, stride_status!, strjq!, validate_schema!]
 
 E2eSurfaces :: [].{
 	b_doctor! : Ctx => Try({}, _)
@@ -242,13 +242,13 @@ E2eSurfaces :: [].{
 		recent_block = List.last(Str.split_on(plan_h, "RECENT 14 DAYS")).ok_or("")
 		rule_count = List.len(Str.split_on(recent_block, "├────")) - 1
 		check!("week boundaries are drawn as full-width rules", rule_count >= 2)?
-		check!("and no dotted cells remain anywhere in the table", !(Str.contains(recent_block, "···")))?
+		check!("and no dotted cells remain anywhere in the table", lacks!(recent_block, "···"))?
 		# The window has to be as wide as its name. Both the header and the JSON field say 14,
 		# so the oldest day rendered is anchor-13 — an inclusive `>= anchor - 14` spans fifteen.
 		oldest_in = Str.trim(sql!(ctx.db, "SELECT date(MAX(day), '-13 days') FROM daily_load;"))
 		first_out = Str.trim(sql!(ctx.db, "SELECT date(MAX(day), '-14 days') FROM daily_load;"))
 		check!("the 14-day table reaches back exactly 13 days", Str.contains(recent_block, oldest_in))?
-		check!("and stops there — anchor-14 is outside the window", !(Str.contains(recent_block, first_out)))?
+		check!("and stops there — anchor-14 is outside the window", lacks!(recent_block, first_out))?
 		# ...and the JSON stays a list of REAL activities — no pseudo-rows without an id
 		check!("json recent list has no placeholder rows", strjq!(ctx, ["plan"], "[.data.recent_activities_14d[] | select(.id == null or .id == 0)] | length") == "0")?
 		# the bundle exists to answer a planning question in ONE call, so its

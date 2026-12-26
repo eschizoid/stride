@@ -6,7 +6,7 @@ import pf.Stdout
 import pf.Cmd
 import pf.OsStr
 import pf.Sleep
-import E2eKit exposing [check!, check_near!, clear_of_midnight!, clear_of_quarter_mark!, env_or!, exit_status_within!, from_harness!, need, next_window!, reset_sqlite_errors!, seed_power_hr_stream!, seed_power_stream!, sfloat, sh!, sql!, sqlite_errors!, str_to_i64, stride!, stride_env!]
+import E2eKit exposing [check!, check_near!, clear_of_midnight!, clear_of_quarter_mark!, env_or!, exit_status_within!, from_harness!, lacks!, need, next_window!, payload_conforms!, reset_sqlite_errors!, seed_power_hr_stream!, seed_power_stream!, sfloat, sh!, sql!, sqlite_errors!, str_to_i64, stride!, stride_env!]
 
 E2eSync :: [].{
 	# ── sync mode: drive the real sync path against a running mock (a sibling instance
@@ -42,7 +42,7 @@ E2eSync :: [].{
 		ahome = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 		_ = sync_stride!(bin, ahome, base, ["init"])
 		auth_ok = Str.trim(sh!("echo fakecode | env STRAVA_CLIENT_ID=e2e-id STRAVA_CLIENT_SECRET=e2e-secret HOME='${ahome}' STRIDE_API_BASE='${base}' STRIDE_FORMAT=json '${bin}' auth 2>/dev/null"))
-		check!("auth's success payload conforms to its schema", Str.trim(sh!("printf '%s' '${auth_ok}' | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v4/auth.json -f tools/validate.jq 2>&1")) == "")?
+		check!("auth's success payload conforms to its schema", payload_conforms!("auth, held in auth_ok", "printf '%s' '${auth_ok}'", ".data", "auth"))?
 		check!("...reporting the authorization it actually performed", Str.trim(sh!("printf '%s' '${auth_ok}' | jq -r '.data.authorized'")) == "true")?
 		# `tojson`, NOT `== "9999999999"`: the validator's integer test is `floor($v) == $v`,
 		# which `9999999999.0` passes, and a `"expires_at":9` substring passes too. The record
@@ -92,7 +92,7 @@ E2eSync :: [].{
 		su! = |args, filter| Str.trim(sh!("HOME='${shome}' STRIDE_API_BASE='${base}' STRIDE_FORMAT=json '${bin}' setup ${args} 2>/dev/null | jq -r '${filter}'"))
 		first = su!("", "[.data.next_step, .data.interactive, (.data.ran | join(\",\")), (.data.steps[0] | \"\\(.step):\\(.done)\")] | @tsv")
 		check!("setup on an empty home creates the database and asks for the Strava app (${first})", first == "strava_app\ttrue\tinit\tinit:true")?
-		check!("setup's payload conforms to its schema", Str.trim(sh!("HOME='${shome}' STRIDE_FORMAT=json '${bin}' setup 2>/dev/null | jq '.data' | jq -r --slurpfile schema schemas/v4/setup.json -f tools/validate.jq 2>&1")) == "")?
+		check!("setup's payload conforms to its schema", payload_conforms!("stride setup", "HOME='${shome}' STRIDE_FORMAT=json '${bin}' setup 2>/dev/null", ".data", "setup"))?
 		check!("...and a rerun repeats nothing", su!("", ".data.ran | length") == "0")?
 		check!("one credential is not the app", su!("client_id=e2e-id", ".data.next_step") == "strava_app")?
 		check!("both move on to authorize, with the client's authorize address", su!("client_secret=e2e-secret", "[.data.next_step, (.data.authorize_url | contains(\"client_id=e2e-id\"))] | @tsv") == "authorize\ttrue")?
@@ -114,14 +114,14 @@ E2eSync :: [].{
 		check!("...listing every activity before fetching any stream", Str.trim(sql!(sdb, "SELECT (SELECT COUNT(*) FROM activities) || '/' || (SELECT COUNT(*) FROM streams);")) == "2/0")?
 		check!("...with each session's maximum heart rate in the mirror", Str.trim(sql!(sdb, "SELECT group_concat(CAST(max_hr AS INTEGER), ',') FROM (SELECT max_hr FROM activities ORDER BY id);")) == "209,175")?
 		check!("...and an instruction an agent can act on, naming the value to accept", Str.contains(su!("", ".data.instruction"), "stride setup max_hr=175"))?
-		check!("the setup payload with a proposal conforms to its schema", Str.trim(sh!("HOME='${shome}' STRIDE_FORMAT=json '${bin}' setup 2>/dev/null | jq '.data' | jq -r --slurpfile schema schemas/v4/setup.json -f tools/validate.jq 2>&1")) == "")?
+		check!("the setup payload with a proposal conforms to its schema", payload_conforms!("stride setup", "HOME='${shome}' STRIDE_FORMAT=json '${bin}' setup 2>/dev/null", ".data", "setup"))?
 		check!("one threshold HR sets all four zone bounds and the walk reaches the told efforts, asking for the ride and the erg row the list holds", su!("threshold_hr=165", "[.data.next_step, (.data.needs | join(\",\")), .data.max_hr_proposed] | @tsv") == "efforts\tride_effort,row_effort\t0" and Str.trim(sql!(sdb, "SELECT group_concat(value, ',') FROM (SELECT value FROM config WHERE key IN ('hr_z1_max','hr_z2_max','hr_z3_max','hr_z4_max') ORDER BY key);")) == "140,147,155,163")?
 		check!("...and accepting the proposal stores the zones it showed", su!("max_hr=175", ".data.next_step") == "efforts" and Str.trim(sql!(sdb, "SELECT group_concat(value, ',') FROM (SELECT value FROM config WHERE key IN ('hr_z1_max','hr_z2_max','hr_z3_max','hr_z4_max') ORDER BY key);")) == "134,141,149,156")?
 		# the told efforts (ADR 0032): each answer is kept in the athlete's words,
 		# a refused one is refused by name and kept nowhere, and `none` keeps a
 		# declined sport, after which the walk reaches the first sync
 		check!("the efforts step tells the agent never to invent an effort", Str.contains(su!("", ".data.instruction"), "Never invent one"))?
-		check!("the setup payload at the efforts step conforms to its schema", Str.trim(sh!("HOME='${shome}' STRIDE_FORMAT=json '${bin}' setup 2>/dev/null | jq '.data' | jq -r --slurpfile schema schemas/v4/setup.json -f tools/validate.jq 2>&1")) == "")?
+		check!("the setup payload at the efforts step conforms to its schema", payload_conforms!("stride setup", "HOME='${shome}' STRIDE_FORMAT=json '${bin}' setup 2>/dev/null", ".data", "setup"))?
 		# a ride scored against a threshold stride measured: the athlete is not
 		# asked for a number the training already gave
 		_ = sql!(sdb, "INSERT INTO activity_metrics (activity_id, ftp_source_used) SELECT MIN(id), 'derived' FROM activities WHERE sport_family = 'Ride';")
@@ -140,7 +140,7 @@ E2eSync :: [].{
 		sync_step = sq!("[(.data.ran | index(\"sync\") != null), .data.complete, .data.next_step, ([.data.steps[].done] | all), .data.owed, (.data.resume_at == \"\")] | @tsv")
 		check!("a bare call at the sync step runs the first sync and setup is complete (${sync_step})", sync_step == "true\ttrue\tdone\ttrue\t0\ttrue")?
 		check!("...analyzed inside it, with no analyze call", Str.trim(sql!(sdb, "SELECT COUNT(*) FROM activity_metrics;")) == "2")?
-		check!("...and that payload conforms to its schema", Str.trim(sh!("jq '.data' '${shome}/sync-step.json' | jq -r --slurpfile schema schemas/v4/setup.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...and that payload conforms to its schema", payload_conforms!("setup, kept in ${shome}/sync-step.json", "cat '${shome}/sync-step.json'", ".data", "setup"))?
 		_ = sh!("rm -rf '${shome}'")
 		# the human walk from the same point: Enter at the proposal accepts it, and the
 		# first sync runs to its end inside setup
@@ -155,7 +155,7 @@ E2eSync :: [].{
 		listings = Str.trim(sh!("LC_ALL=C tr '\\r' '\\n' < '${hhome}/setup.err' | grep -c '^activity list .*checked'"))
 		check!("...listing the activities once in the whole walk (${listings})", listings == "1")?
 		check!("...and runs the first sync to the end, everything analyzed", Str.contains(walked, "everything analyzed") and Str.trim(sql!(hdb, "SELECT COUNT(*) FROM activity_metrics;")) == "2")?
-		check!("...never telling the athlete to run sync again or analyze, or to wait a vague while", !(Str.contains(walked, "sync` again")) and !(Str.contains(walked, "`stride analyze`")) and !(Str.contains(walked, "15 minutes")) and !(Str.contains(walked, "tomorrow")))?
+		check!("...never telling the athlete to run sync again or analyze, or to wait a vague while", lacks!(walked, "sync` again") and lacks!(walked, "`stride analyze`") and lacks!(walked, "15 minutes") and lacks!(walked, "tomorrow"))?
 		check!("...asks the told efforts in plain words, keeping each sport skipped at Enter as declined", Str.contains(walked, "Cycling: your best recent 20-minute (or 60-minute) average power from a power meter") and Str.contains(walked, "Rowing (erg): a recent hard piece of 20 minutes or more") and Str.trim(sql!(hdb, "SELECT group_concat(sport || ':' || relation, ',') FROM (SELECT sport, relation FROM told_efforts ORDER BY sport);")) == "ride:declined,row:declined")?
 		check!("...and leaves setup complete", Str.trim(sh!("HOME='${hhome}' STRIDE_FORMAT=json '${bin}' setup 2>/dev/null | jq -r '.data.complete'")) == "true")?
 		_ = sh!("rm -rf '${hhome}'")
@@ -225,7 +225,7 @@ E2eSync :: [].{
 		_ = sql!(db, "UPDATE activities SET name='edited upstream' WHERE id=501;")
 		second_sync = sync_stride!(bin, home, base, ["sync"])
 		check!("an edited row counts as updated", Str.contains(second_sync, "\"updated_activities\":1"))?
-		check!("...the untouched row does not (1, not 2)", !(Str.contains(second_sync, "\"updated_activities\":2")))?
+		check!("...the untouched row does not (1, not 2)", lacks!(second_sync, "\"updated_activities\":2"))?
 		check!("...and nothing is miscounted as new", Str.contains(second_sync, "\"new_activities\":0"))?
 		check!("...while both rows are still re-checked", Str.contains(second_sync, "\"synced\":2"))?
 
@@ -279,8 +279,8 @@ E2eSync :: [].{
 				and List.len(Str.split_on(bf_out, "\n")) == 1,
 		)?
 		check!("...while its progress narrates on stderr, the list as its result line", Str.contains(sh!("cat '${be}'"), "activity list       2 checked"))?
-		check!("...and that narration never reaches stdout", !(Str.contains(bf_out, "activity list")))?
-		check!("sync conforms to its schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...and that narration never reaches stdout", lacks!(bf_out, "activity list"))?
+		check!("sync conforms to its schema", payload_conforms!("sync, kept in ${bo}", "cat '${bo}'", ".data", "sync"))?
 
 		# sync already drained both activities' streams, so this run has nothing to
 		# fetch. `resumable` is the field a caller acts on -- pin it directly rather
@@ -393,7 +393,7 @@ E2eSync :: [].{
 		bf_human = Str.trim(sh!("cat '${bo}'"))
 		check!("humans get the summary line, with the analysis sync ran", Str.starts_with(bf_human, "synced") and Str.contains(bf_human, "; everything analyzed"))?
 		check!("...and the form verdict after it, since sync analyzes", Str.contains(bf_human, "\n→ today: form "))?
-		check!("...with no envelope in it", !(Str.contains(bf_human, "schema_version")))?
+		check!("...with no envelope in it", lacks!(bf_human, "schema_version"))?
 		# refetching streams above ran invalidate_metrics!, dropping the metrics rows for BOTH
 		# 501 and 502 — the wipe that opens the cap block is unscoped, where the earlier one
 		# took only 501. Nothing later in this scenario reads them today, which is exactly why
@@ -460,7 +460,7 @@ E2eSync :: [].{
 		_ = sql!(db, "UPDATE config SET value='99999999999999999999' WHERE key='strava_expires_at';")
 		bad_exp = sync_stride!(bin, home, base, ["sync"])
 		check!("an unreadable strava_expires_at is named, not internal_error", Str.contains(bad_exp, "unreadable_config") and Str.contains(bad_exp, "strava_expires_at"))?
-		check!("...and never tells the athlete to open an issue", !(Str.contains(bad_exp, "please open an issue")))?
+		check!("...and never tells the athlete to open an issue", lacks!(bad_exp, "please open an issue"))?
 
 		check!("no fixture write errored", Str.is_empty(sqlite_errors!({})))?
 		_ = sh!("rm -rf '${home}'")
@@ -507,7 +507,7 @@ E2eSync :: [].{
 		# line above cannot be standing in for it
 		check!("...and its route skip on a line of its own, counted in the payload", Str.contains(sh!("cat '${sync_err}'"), "502: route data would not decode — skipped, retries next run") and syncq!(".data.routes_skipped") == "1")?
 		check!("...while its stdout stays exactly the envelope", Str.starts_with(Str.trim(sh!("cat '${home}/sync.out'")), "{\"schema_version\"") and List.len(Str.split_on(Str.trim(sh!("cat '${home}/sync.out'")), "\n")) == 1)?
-		check!("sync conforms to its schema with the new key", Str.trim(sh!("jq '.data' '${home}/sync.out' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
+		check!("sync conforms to its schema with the new key", payload_conforms!("sync, kept in ${home}/sync.out", "cat '${home}/sync.out'", ".data", "sync"))?
 		check!("...so the activity stays pending", syncq!(".data.pending_streams") == "1")?
 		# the queue emptied, so the drain IS complete — and there is still work to do.
 		# Deriving `resumable` from `stopped` would report false here, about a row
@@ -521,7 +521,7 @@ E2eSync :: [].{
 		# this mock lists no strength activities, so both notes counts are 0 and
 		# the clause must not appear — a standing "0 descriptions" would be noise
 		# about a feature this athlete does not use
-		check!("...and nothing about strength descriptions, which do not exist here", !(Str.contains(human, "strength descriptions")))?
+		check!("...and nothing about strength descriptions, which do not exist here", lacks!(human, "strength descriptions"))?
 		# a run that skipped unreadable streams must not also claim the queue is drained
 		check!("...and told they retry on the next sync", Str.contains(human, "retry on the next sync"))?
 
@@ -538,7 +538,7 @@ E2eSync :: [].{
 		# sync stops owing it
 		check!("...and 502's route stopped at the same cap, with no body kept and none owed", Str.trim(sql!(db, "SELECT attempts || '/' || (raw_json IS NULL) FROM routes WHERE activity_id = 502;")) == "3/1" and bfq!(".data.pending_routes") == "0")?
 		check!("...saying so on its own line, and doctor counts it as a capped route", Str.contains(sh!("cat '${be}'"), "502: route data would not decode — skipped after 3 failed fetches") and Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' doctor 2>/dev/null | jq -r '.data.routes_retry_capped'")) == "1" and Str.contains(Str.trim(sh!("HOME='${home}' '${bin}' doctor 2>/dev/null")), "GPS routes that would not decode after 3 or more fetches: 1"))?
-		check!("the skip payload conforms to the schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
+		check!("the skip payload conforms to the schema", payload_conforms!("sync, kept in ${bo}", "cat '${bo}'", ".data", "sync"))?
 		_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' '${bin}' sync >'${bo}' 2>/dev/null")
 		check!("a retired id costs a plain sync no read", bfq!(".data.streams_skipped") == "0" and bfq!(".data.streams_fetched") == "0" and bfq!(".data.routes_skipped") == "0" and bfq!(".data.routes_fetched") == "0")?
 		_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' '${bin}' sync --all >'${bo}' 2>'${be}'")
@@ -633,7 +633,7 @@ E2eSync :: [].{
 		sq! = |filter| Str.trim(sh!("jq -r '${filter}' '${so}' 2>&1"))
 		_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' '${bin}' sync >'${so}' 2>/dev/null")
 		check!("every swim's laps are read, one read each, and a body that is not laps is counted and owed", sq!(".data.laps_fetched") == "5" and sq!(".data.pending_laps") == "1" and sq!(".data.laps_skipped") == "1")?
-		check!("the sync payload conforms to its schema with the laps keys", Str.trim(sh!("jq '.data' '${so}' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
+		check!("the sync payload conforms to its schema with the laps keys", payload_conforms!("sync, kept in ${so}", "cat '${so}'", ".data", "sync"))?
 		check!("the laps are stored as Strava sent them, and a 404 as the empty marker", Str.trim(sql!(db, "SELECT group_concat(activity_id || ':' || json_array_length(raw_json), ',') FROM (SELECT * FROM laps WHERE activity_id IN (601, 602, 603) ORDER BY activity_id);")) == "601:11,602:7,603:0")?
 		check!("lap_rows places each lap on the session's clock", Str.trim(sql!(db, "SELECT group_concat(start_s || '/' || elapsed_s || '/' || CAST(distance_m AS INTEGER), ',') FROM (SELECT * FROM lap_rows WHERE activity_id = 601 AND ord < 3 ORDER BY ord);")) == "0/336/400,336/20/0,356/336/400")?
 		# the intervals are the segments, each lap where Strava put it
@@ -646,7 +646,7 @@ E2eSync :: [].{
 		ao = "${home}/activity.out"
 		_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' activity 602 >'${ao}' 2>/dev/null")
 		check!("`activity` reports the pool length and its flag", Str.trim(sh!("jq -r '[.data.pool_length_m, .data.pool_length_known] | map(tostring) | join(\"/\")' '${ao}' 2>&1")) == "22.86/true")?
-		check!("...in a payload that conforms to its schema", Str.trim(sh!("jq '.data' '${ao}' 2>&1 | jq -r --slurpfile schema schemas/v4/activity.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...in a payload that conforms to its schema", payload_conforms!("activity, kept in ${ao}", "cat '${ao}'", ".data", "activity"))?
 		_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' activity 603 >'${ao}' 2>/dev/null")
 		check!("...and a swim with no laps reports none, flagged", Str.trim(sh!("jq -r '[.data.pool_length_m, .data.pool_length_known] | map(tostring) | join(\"/\")' '${ao}' 2>&1")) == "0/false")?
 		check!("the human screen names a yards pool in yards", Str.contains(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' activity 602 2>/dev/null"), " · pool 25 yd") and Str.contains(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' activity 601 2>/dev/null"), " · pool 25 m"))?
@@ -670,7 +670,7 @@ E2eSync :: [].{
 		do = "${home}/doctor.out"
 		_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' doctor >'${do}' 2>/dev/null")
 		check!("laps that will not read stop being owed after three fetches, and doctor counts them", sq!(".data.pending_laps") == "0" and Str.trim(sh!("jq -r '[.data.pending_laps, .data.laps_retry_capped] | map(tostring) | join(\"/\")' '${do}' 2>&1")) == "0/1" and rests!("604") == "stream")?
-		check!("...in a doctor payload that conforms to its schema, with a line saying so", Str.trim(sh!("jq '.data' '${do}' 2>&1 | jq -r --slurpfile schema schemas/v4/doctor.json -f tools/validate.jq 2>&1")) == "" and Str.contains(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' doctor 2>/dev/null"), "swims whose laps would not decode after 3 or more fetches: 1"))?
+		check!("...in a doctor payload that conforms to its schema, with a line saying so", payload_conforms!("doctor, kept in ${do}", "cat '${do}'", ".data", "doctor") and Str.contains(sh!("HOME='${home}' STRIDE_FORMAT=human '${bin}' doctor 2>/dev/null"), "swims whose laps would not decode after 3 or more fetches: 1"))?
 		check!("...and the next sync reads them back, rescoring it", sq!(".data.laps_fetched") == "1" and Str.trim(sql!(db, "SELECT (best_20min_speed IS NULL) || '/' || pool_length_m || '/' || (SELECT COUNT(*) FROM activity_segments WHERE activity_id = 601) FROM activity_metrics WHERE activity_id = 601;")) == "1/25.0/11")?
 		# a swim retyped as another sport keeps its stored laps, and nothing reads
 		# them: lap_rows holds rows for swims alone, which both binaries read
@@ -718,7 +718,7 @@ E2eSync :: [].{
 		# description read; the older ride and row are left to `--all`
 		check!("only the recent walk's detail is read for its Strava rating", sq!(".data.details_fetched") == "1" and sq!(".data.pending_details") == "0" and sq!(".data.details_skipped") == "0")?
 		check!("...storing its rating with its ask, and each strength session's from its description read, while the older history has no detail", Str.trim(sql!(db, "SELECT group_concat(activity_id || ':' || COALESCE(perceived_exertion, '-') || ':' || COALESCE(prefer_perceived_exertion, '-'), ',') FROM (SELECT * FROM activity_details ORDER BY activity_id);")) == "503:7.0:0,504:-:-,505:-:-,510:5.0:0")?
-		check!("the sync payload conforms to its schema with the notes keys", Str.trim(sh!("jq '.data' '${so}' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
+		check!("the sync payload conforms to its schema with the notes keys", payload_conforms!("sync, kept in ${so}", "cat '${so}'", ".data", "sync"))?
 		check!("the stored note carries the pasted text", Str.contains(sql!(db, "SELECT description FROM strength_notes WHERE activity_id = 503;"), "Dumbbell Crush Press"))?
 		# the two directions of the cache policy in one run: a description is
 		# written AFTER the activity, so a stored copy inside the listing's rolling
@@ -801,7 +801,7 @@ E2eSync :: [].{
 		sto = "${home}/strength.out"
 		stq! = |filter| Str.trim(sh!("jq -r '${filter}' '${sto}' 2>&1"))
 		_ = sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' strength >'${sto}' 2>/dev/null")
-		check!("the strength payload conforms to its schema", Str.trim(sh!("jq '.data' '${sto}' 2>&1 | jq -r --slurpfile schema schemas/v4/strength.json -f tools/validate.jq 2>&1")) == "")?
+		check!("the strength payload conforms to its schema", payload_conforms!("strength, kept in ${sto}", "cat '${sto}'", ".data", "strength"))?
 		# 30 lbs/side is one 30 lb dumbbell per hand, 13.6077711 kg top; 3*8*13.6078… = 326.59 kg·reps
 		check!("a per-exercise point carries the day's top set and kg-reps", stq!("[.data.exercises[] | select(.exercise == \"Dumbbell Crush Press\") | .points[0] | ((.top_kg * 1000) | round), (.kg_reps | round)] | join(\"/\")") == "13608/327")?
 		check!("a drawing month reports its tonnage with its denominators", stq!("[.data.monthly[] | select(.month == \"2026-07\") | (.tonnage_kg | round), (.tonnage_known | tostring), .covered, .total] | join(\"/\")") == "871/true/1/2")?

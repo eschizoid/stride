@@ -212,7 +212,7 @@ shapes="${*:-$all_shapes}"
 for s in $shapes; do
   [ -f "$specs/$s.json" ] || { echo "fake-athletes: no shape '$s' (have: $(printf '%s ' $all_shapes))" >&2; exit 2; }
   # a spec the schema refuses is named before anything is built
-  bad="$(jq -r --slurpfile schema "$root/schemas/athlete.json" -f "$root/tools/validate.jq" "$specs/$s.json" 2>&1)" || bad="${bad:-jq could not read it}"
+  bad="$(jq -n -r --slurpfile schema "$root/schemas/athlete.json" -f "$root/tools/validate.jq" "$specs/$s.json" 2>&1)" || bad="${bad:-jq could not read it}"
   [ -z "$bad" ] || { echo "fake-athletes: tests/athletes/$s.json does not conform to schemas/athlete.json:
 $bad" >&2; exit 2; }
   [ "$(jq -r '.name' "$specs/$s.json")" = "$s" ] || { echo "fake-athletes: tests/athletes/$s.json names another athlete" >&2; exit 2; }
@@ -907,7 +907,7 @@ random_invariants() {
       case "$skip_codes" in *" $code "*) ;; *) echo "$c $args: refused with $code: $(printf '%s' "$out" | jq -r '.error.message')" ;; esac
       continue
     fi
-    errs="$(printf '%s' "$out" | jq '.data' | jq -r --slurpfile schema "$root/schemas/v4/$schema" -f "$root/tools/validate.jq" 2>&1)" || errs="the payload is not JSON: $out"
+    errs="$(printf '%s' "$out" | jq '.data' | jq -n -r --slurpfile schema "$root/schemas/v4/$schema" -f "$root/tools/validate.jq" 2>&1)" || errs="the payload is not JSON: $out"
     [ -z "$errs" ] || printf '%s %s does not validate against schemas/v4/%s:\n%s\n' "$c" "$args" "$schema" "$errs"
   done < "$fx/forms.tsv"
   for c in doctor summary; do

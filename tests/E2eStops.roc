@@ -2,8 +2,7 @@
 # and the first sync that waits on Strava's read-limit headers.
 
 import pf.Stdout
-import pf.Cmd
-import E2eKit exposing [check!, clear_of_quarter_mark!, env_or!, exit_status!, exit_status_within!, from_harness!, need, next_window!, reset_sqlite_errors!, sh!, sql!, sqlite_errors!, str_to_i64, stride_status_env!]
+import E2eKit exposing [check!, clear_of_quarter_mark!, env_or!, exit_status!, exit_status_within!, from_harness!, lacks!, need, next_window!, payload_conforms!, reset_sqlite_errors!, sh!, shell_deadline_ms!, sql!, sqlite_errors!, str_to_i64, stride_status_env!]
 import E2eSync exposing [mock_up!, sync_stride!, wait_ready!]
 
 E2eStops :: [].{
@@ -140,7 +139,7 @@ E2eStops :: [].{
 			# "list_rate_limited", a value of sync.json's `stopped` enum, and emitting
 			# it at all needs a list-429 mock that only these two halves have. Without
 			# this check, deleting the value from the enum passes the suite.
-			check!("the list-refused payload conforms to the schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
+			check!("the list-refused payload conforms to the schema", payload_conforms!("sync, kept in ${bo}", "cat '${bo}'", ".data", "sync"))?
 			# PARTIAL progress, against a second mock serving a full page then refusing.
 			# Everything above runs on a page-one refusal, where nothing was upserted, so
 			# `synced` is 0 whether the accumulator is carried out or thrown away.
@@ -170,7 +169,7 @@ E2eStops :: [].{
 			# nothing was updated on a first run, and `updated_activities` survived being
 			# replaced by `synced` because no check read it
 			check!("...and nothing updated, because every row was new", pq!(".data.updated_activities") == "0")?
-			check!("the partial-list payload conforms to the schema too", Str.trim(sh!("jq '.data' '${part_home}/out.json' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
+			check!("the partial-list payload conforms to the schema too", payload_conforms!("sync, kept in ${part_home}/out.json", "cat '${part_home}/out.json'", ".data", "sync"))?
 			# Run it AGAIN against the same mock. `synced` is what was re-listed and
 			# `new_activities` is what was inserted, and on the first run both are 200 — so
 			# either one hardcoded to the other passes. The second run separates them: the same
@@ -240,13 +239,13 @@ E2eStops :: [].{
 			# what this adds is that the `stopped` VALUE lands in the enum, which is precisely
 			# what this change touched.
 			_ = sh!("HOME='${home}' STRIDE_FORMAT=json STRIDE_API_BASE='${base}' ${envs} '${bin}' sync >'${bo}' 2>/dev/null")
-			check!("...and the daily-cap payload conforms to the sync schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
+			check!("...and the daily-cap payload conforms to the sync schema", payload_conforms!("sync, kept in ${bo}", "cat '${bo}'", ".data", "sync"))?
 			check!("...naming the next midnight UTC as the time to continue", bfq!(".data.resume_at") == midnight_iso!({}))?
 			check!("...and the human line names the local time the allowance returns", Str.contains(human_cap, "it returns at ${midnight_local!({})}, midnight UTC"))?
 			# the run that started on a spent day asked Strava for nothing, and says so
 			check!("...saying the run made no request rather than that nothing was new", Str.contains(human_cap, "nothing synced: this run made no request"))?
 			# ...and no vague while anywhere, the narration included, which this capture holds too
-			check!("...and never a vague while: no ~15 minutes, no tomorrow", !(Str.contains(human_cap, "15 minutes")) and !(Str.contains(human_cap, "tomorrow")))?
+			check!("...and never a vague while: no ~15 minutes, no tomorrow", lacks!(human_cap, "15 minutes") and lacks!(human_cap, "tomorrow"))?
 			# the counter is PERSISTED, which is what makes the cap mean anything across runs.
 			# Both rows: a count without its day would never reset, and a day without a count
 			# would pace from zero forever.
@@ -344,7 +343,7 @@ E2eStops :: [].{
 			check!("...counting what it stored before the 429", bfq!(".data.streams_fetched") == "1")?
 			check!("...leaving the 429'd id pending", bfq!(".data.pending_streams") == "1")?
 			check!("...and resumable, because waiting will help", bfq!(".data.resumable") == "true")?
-			check!("the rate-limited payload conforms to the schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
+			check!("the rate-limited payload conforms to the schema", payload_conforms!("sync, kept in ${bo}", "cat '${bo}'", ".data", "sync"))?
 			# fresh queue: the JSON run above already stored one, so without this the
 			# human run drains what is left and renders an EMPTY tail instead. A human run
 			# waits for the next window, shortened here to two seconds, and a fresh window
@@ -357,7 +356,7 @@ E2eStops :: [].{
 			rl_human = Str.trim(sh!("cat '${bo}'"))
 			check!("a human run waits out the refused window once", Str.contains(sh!("cat '${home}/rl.err'"), "waiting for Strava"))?
 			check!("...and ends when the fresh window refuses too, naming when the next one opens", Str.contains(rl_human, "Strava refused reads in a fresh window with ") and Str.contains(rl_human, " still owed; the next window opens at "))?
-			check!("...never sending the athlete away for a vague while", !(Str.contains(rl_human, "15 minutes")) and !(Str.contains(rl_human, "again")))?
+			check!("...never sending the athlete away for a vague while", lacks!(rl_human, "15 minutes") and lacks!(rl_human, "again"))?
 			# ...and once the day's allowance is spent the drain asks for nothing more:
 			# seeded ONE BELOW the cap, the list's read takes the count to it, and the
 			# drain's next read is refused before it is made, a daily stop rather than a
@@ -398,7 +397,7 @@ E2eStops :: [].{
 			check!("...still reporting the budget stop, honestly", bfq!(".data.stopped") == "budget_reached")?
 			check!("...yet NOT resumable, because nothing is left", bfq!(".data.resumable") == "false")?
 			check!("...having stored the id the first run could not reach", bfq!(".data.streams_fetched") == "1")?
-			check!("the budget-stopped payload conforms to the schema", Str.trim(sh!("jq '.data' '${bo}' 2>&1 | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
+			check!("the budget-stopped payload conforms to the schema", payload_conforms!("sync, kept in ${bo}", "cat '${bo}'", ".data", "sync"))?
 			# fresh queue, same reason as the rate-limited branch above. A human run with
 			# the window full WAITS for the next one, shortened here to five seconds, and
 			# finishes the queue in the same command. Started just past a mark of that
@@ -412,7 +411,7 @@ E2eStops :: [].{
 			def_err = sh!("cat '${home}/bf.err'")
 			check!("a human run waits for the next window instead of stopping", Str.contains(def_err, "waiting for Strava") and Str.contains(def_err, "next batch started at"))?
 			check!("...and finishes the queue in the same command", Str.contains(def_human, "streams for 2") and Str.trim(sh!("HOME='${home}' STRIDE_FORMAT=json '${bin}' doctor 2>/dev/null | jq -r '.data.pending_streams'")) == "0")?
-			check!("...never telling the athlete to run it again", !(Str.contains(def_human, "again")) and !(Str.contains(def_human, "15 minutes")))?
+			check!("...never telling the athlete to run it again", lacks!(def_human, "again") and lacks!(def_human, "15 minutes"))?
 		}
 
 		_ = sh!("rm -rf '${home}'")
@@ -523,7 +522,7 @@ E2eStops :: [].{
 		check!("...and the day's stored count rises to what the list's header reported", Str.trim(sql!("${hd}/.stride/db.sqlite", "SELECT value FROM config WHERE key='strava_reads_today';")) == "505")?
 		check!("...a --json run that never waits (${I64.to_str(hd_elapsed)} s)", hd_elapsed < 5)?
 		check!("...naming the next window's opening instead", hq!(".data.resume_at | test(\"T[0-9]{2}:(00|15|30|45):10Z$\")") == "true" and hq!(".data.resumable") == "true")?
-		check!("...in a payload that conforms to its schema", Str.trim(sh!("jq '.data' '${hd}/out' | jq -r --slurpfile schema schemas/v4/sync.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...in a payload that conforms to its schema", payload_conforms!("sync, kept in ${hd}/out", "cat '${hd}/out'", ".data", "sync"))?
 		_ = sh!("rm -rf '${hd}'")
 
 		# ── with no headers, the engine's own count paces alone: the list and three
@@ -599,7 +598,7 @@ E2eStops :: [].{
 		# the arm starts further from the next mark than the two deadlines together,
 		# and no pair of runs the deadlines let finish can cross one.
 		qc_secs = 120
-		clear_of_quarter_mark!(qc_secs + Cmd.default_timeout_ms // 1000 + 10)
+		clear_of_quarter_mark!(qc_secs + shell_deadline_ms!({}) // 1000 + 10)
 		qc = seeded!({})
 		_ = sql!("${qc}/.stride/db.sqlite", "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,synced_at) WITH RECURSIVE seq(x) AS (SELECT 907 UNION ALL SELECT x+1 FROM seq WHERE x<1006) SELECT x,'seed','Ride','2026-08-01T10:00:00Z',3600,1000.0,0.0,NULL FROM seq;")
 		qc_sync = "HOME='${qc}' STRIDE_FORMAT=json STRIDE_API_BASE='${pbase}' STRIDE_WINDOW_SECONDS=1 '${bin}' sync >'${qc}/out' 2>/dev/null"

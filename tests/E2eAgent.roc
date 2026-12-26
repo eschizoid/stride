@@ -1,7 +1,7 @@
 # Offline checks of every command's payload against its schema, and of the coach's
 # loop through plan, complete and adherence.
 
-import E2eKit exposing [Ctx, check!, sh!, sql!, str_to_i64, stride!, stride_human!, strjq!]
+import E2eKit exposing [Ctx, check!, lacks!, sh!, sql!, str_to_i64, stride!, stride_human!, strjq!]
 
 E2eAgent :: [].{
 
@@ -22,7 +22,7 @@ E2eAgent :: [].{
 		# networked forms only because auth and sync both write today — and the first
 		# version swept in `init` and `sync`, one writing to the fixture, one reaching
 		# for the network from the offline driver.
-		schema_mismatch = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.schema != \"\") | select(.mutates == false) | select(.network == false) | select([.args[] | select(.required) | select(.example == \"\")] | length == 0) | \"\\([.name] + [.args[] | select(.required) | .example] | join(\" \"))\\t\\(.schema)\"' | while IFS=$'\\t' read -r n sc; do out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' $n 2>/dev/null); echo \"$out\" | jq -e '.data' >/dev/null 2>&1 || continue; bad=$(echo \"$out\" | jq '.data' | jq -r --slurpfile schema schemas/v4/$sc -f tools/validate.jq 2>&1 | head -1); [ -z \"$bad\" ] || echo \"$n->$sc\"; done | tr '\\n' ' '"))
+		schema_mismatch = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.schema != \"\") | select(.mutates == false) | select(.network == false) | select([.args[] | select(.required) | select(.example == \"\")] | length == 0) | \"\\([.name] + [.args[] | select(.required) | .example] | join(\" \"))\\t\\(.schema)\"' | while IFS=$'\\t' read -r n sc; do out=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' $n 2>/dev/null); echo \"$out\" | jq -e '.data' >/dev/null 2>&1 || continue; bad=$(echo \"$out\" | jq '.data' | jq -n -r --slurpfile schema schemas/v4/$sc -f tools/validate.jq 2>&1 | head -1); [ -z \"$bad\" ] || echo \"$n->$sc\"; done | tr '\\n' ' '"))
 		check!("every form's payload conforms to the schema the TABLE names for it (bad: ${schema_mismatch})", schema_mismatch == "")?
 		# ...and that loop validated a real number of forms rather than skipping them
 		# all: `validated != "0"` cannot see 15 selected vs 13 validated, and the
@@ -396,7 +396,7 @@ E2eAgent :: [].{
 		# makes the sentence read "(replacing activity 0, whose completion of this
 		# session is now gone)". The other human assertion here fires on the
 		# different-activity case, so this branch needs its own check.
-		check!("...and the human line stays silent about it too", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["complete", "${sid}", "9222"]), "replacing activity")))?
+		check!("...and the human line stays silent about it too", lacks!(stride_human!(ctx.bin, ctx.home, ["complete", "${sid}", "9222"]), "replacing activity"))?
 		check!("...while the human line says so too, not just the payload", Str.contains(stride_human!(ctx.bin, ctx.home, ["complete", "${sid}", "9220"]), "replacing activity 9222"))?
 		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 9222; DELETE FROM activities WHERE id = 9222;")
 		check!("...linked to the activity it was completed against", pj!("[.data.plan_history_28d[] | select(.id == ${sid}) | .completed_activity_id]") == "[\n  9220\n]")?
