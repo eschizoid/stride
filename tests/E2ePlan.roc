@@ -969,9 +969,15 @@ E2ePlan :: [].{
 		# it leaves out.
 		split_of! = |ids| Str.trim(sql!(uctx.db, "SELECT group_concat(split_by, ',') FROM (SELECT split_by FROM activity_intensity WHERE activity_id IN (${ids}) ORDER BY activity_id);"))
 		check!("a power split against an unjudged FTP is not known (${split_of!("9911,9912,9914,9915")})", split_of!("9911,9912,9914,9915") == "unjudged,unjudged,unjudged,unjudged")?
+		# A row scored before split_source_used existed holds it NULL until
+		# analyze rescores it; the view reads such a row's split by the FTP's
+		# source it stored, so the rides and erg rows still read as not known.
+		_ = sql!(uctx.db, "UPDATE activity_metrics SET split_source_used = NULL WHERE activity_id IN (9911,9912,9914,9915);")
+		check!("a row scored before the split's source was stored reads its stored FTP's source (${split_of!("9911,9912,9914,9915")})", split_of!("9911,9912,9914,9915") == "unjudged,unjudged,unjudged,unjudged")?
+		_ = sql!(uctx.db, "UPDATE activity_metrics SET split_source_used = 'unjudged' WHERE activity_id IN (9911,9912,9914,9915);")
 		check!("summary holds no share for a week split against unjudged FTPs alone and counts what it leaves out", strjq!(uctx, ["summary"], "[.data.last_7d, .data.last_28d] | map([.polarization_known, .split_unjudged_sessions, .split_unjudged_s] | map(tostring) | join(\"/\")) | join(\",\")") == "false/4/6000,false/4/6000")?
 		check!("...and calls none of those sessions hard", strjq!(uctx, ["summary"], "[.data.hard_days.d28, .data.last_hard_session_date] | map(tostring) | join(\",\")") == "0,")?
-		check!("summary's human screen says the polarization is not known and what it leaves out", Str.contains(stride_human!(ctx.bin, uhome, ["summary"]), "polarization: not known\n    4 sessions (1.7 h) left out of the split, not known: stride knows of no hard effort to compare them with"))?
+		check!("summary's human screen says the polarization is not known and what it leaves out", Str.contains(stride_human!(ctx.bin, uhome, ["summary"]), "polarization: not known\n    4 sessions (1.7 h) left out of the split, not known: stride knows of no hard cycling or rowing effort to compare them with"))?
 		check!("compare and review hold no share for them either", strjq!(uctx, ["compare", "7d"], "[.data.current.polarization_known, .data.current.split_unjudged_sessions] | map(tostring) | join(\",\")") == "false,4" and strjq!(uctx, ["review", ctx.d1], "[.data.intensity.polarization_known, .data.intensity.split_unjudged_sessions] | map(tostring) | join(\",\")") == "false,4")?
 		check!("season's blocks count the sessions their shares leave out", strjq!(uctx, ["season"], "[.data.blocks[].split_unjudged_sessions] | add >= 4 | tostring") == "true")?
 		check!("activities marks each such session's hard time not known", strjq!(uctx, ["activities", "10"], "[.data[] | select(.id == 9911 or .id == 9912 or .id == 9914 or .id == 9915) | \"\\(.split_unjudged)/\\(.hard_known)\"] | unique | join(\",\")") == "true/false")?

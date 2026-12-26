@@ -302,6 +302,7 @@ ReportReview :: [].{
 				polarization_known,
 				split_unjudged_sessions: List.len(unjudged).to_i64_wrap(),
 				split_unjudged_s: List.fold(unjudged, 0, |acc, a| acc + a.mt),
+				split_unjudged_sports: List.fold(unjudged, [], |acc, a| if (List.contains(acc, a.sport)) acc else List.append(acc, a.sport)),
 				hard_days: hard_day_strs,
 				# every session of the week whose split is not known (an unjudged
 				# threshold), lifting included: while above 0, hard_days lists the
@@ -357,7 +358,7 @@ ReportReview :: [].{
 		)
 		# the shares cover the sessions whose split is known; those split
 		# against an unjudged threshold are named under them
-		left_out = Render.unjudged_note(p.intensity.split_unjudged_sessions, p.intensity.split_unjudged_s)
+		left_out = Render.unjudged_note(p.intensity.split_unjudged_sessions, p.intensity.split_unjudged_s, p.intensity.split_unjudged_sports)
 		intensity_head =
 			if p.intensity.polarization_known {
 				"intensity  easy ${(p.intensity.easy_pct).to_str()}%  moderate ${(p.intensity.moderate_pct).to_str()}%  hard ${(p.intensity.hard_pct).to_str()}%"

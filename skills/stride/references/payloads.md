@@ -31,8 +31,9 @@ Every payload below lives under `.data`. A field this skill does not name may st
 - `last_7d`/`last_28d` (zone seconds, `load`, `moving_time`, `distance_m`, `sessions`, `unscored_sessions` (sessions
   with no load; `load` sums the others), `imputed_sessions` and `imputed_load` (sessions scored at the athlete's median
   for their sport, an estimate, and the part of `load` they carry), easy/moderate/hard shares, which are measurements
-  only with `polarization_known`, `split_unjudged_sessions` and `split_unjudged_s` (the sessions the shares leave out
-  because their split stands on an unjudged threshold, and their moving seconds), and `load_coverage`
+  only with `polarization_known`, `split_unjudged_sessions`, `split_unjudged_s` and `split_unjudged_sports` (the
+  sessions the shares leave out because their split stands on an unjudged threshold, their moving seconds and their
+  sport types), and `load_coverage`
   `{high_pct, medium_pct, low_pct, known, sessions, moving_time, high, medium, low, estimated, unscored}`, the
   percentages a share of load, the tiers `{sessions, moving_time}` counting every session, unscored ones included,
   `estimated` a part of `low`)
@@ -96,7 +97,7 @@ One Monday-to-Sunday week:
   `{id, target_date, session_type, detail, status, skipped_reason, completed_activity_id, substitute_activity_id, planned_load, planned_load_known, unprojected_reason_code, execution}`
 - days `{day, planned_load, actual_load, actual_known}`
 - intensity
-  `{easy_s, moderate_s, hard_s, easy_pct, moderate_pct, hard_pct, polarization_known, split_unjudged_sessions, split_unjudged_s, hard_days, hard_days_unjudged_sessions, hard_spacing_median_days, hard_spacing_known}`
+  `{easy_s, moderate_s, hard_s, easy_pct, moderate_pct, hard_pct, polarization_known, split_unjudged_sessions, split_unjudged_s, split_unjudged_sports, hard_days, hard_days_unjudged_sessions, hard_spacing_median_days, hard_spacing_known}`
   (the shares leave out the sessions split against an unjudged threshold, which `split_unjudged_sessions` counts)
 - load
   `{planned_total, actual_total, sessions_planned, sessions_priced, unscored_sessions, imputed_sessions, imputed_load}`
@@ -111,7 +112,7 @@ One Monday-to-Sunday week:
 `{blocks, months, gap_weeks}`; blocks are described, never named.
 
 - Block
-  `{start_date, end_date, weeks, span_weeks, total_load, mean_weekly_load, sessions, closed, easy_pct, moderate_pct, hard_pct, polarization_known, split_unjudged_sessions, split_unjudged_s, slope_load_per_week, trend_r2, trend_known, fitted_start_load, fitted_end_load, ftp_start_w, ftp_end_w, ftp_lo_w, ftp_hi_w, ftp_known, ftp_family, ftp_family_pct}`
+  `{start_date, end_date, weeks, span_weeks, total_load, mean_weekly_load, sessions, closed, easy_pct, moderate_pct, hard_pct, polarization_known, split_unjudged_sessions, split_unjudged_s, split_unjudged_sports, slope_load_per_week, trend_r2, trend_known, fitted_start_load, fitted_end_load, ftp_start_w, ftp_end_w, ftp_lo_w, ftp_hi_w, ftp_known, ftp_family, ftp_family_pct}`
 - month
   `{month, load, sessions, partial, ftp_family, ftp_family_pct, ftp_lo_w, ftp_hi_w, ftp_start_w, ftp_end_w, ftp_known}`
 
@@ -122,9 +123,9 @@ Never compare a `partial` month with a complete one.
 `{period, current, prior, fitness_start}` (`fitness_start` as in `summary`), each side with `load`, `sessions`,
 `unscored_sessions`, `imputed_sessions`, `imputed_load` (the part of `load` scored at the athlete's median for the
 sport, an estimate), `hard_s`, `easy_pct`, `ctl`, `has_data`, `polarization_known`, `split_unjudged_sessions`,
-`split_unjudged_s` (the sessions `hard_s` and `easy_pct` leave out because their split stands on an unjudged threshold).
-While either side holds an unscored session the two `load` totals are not comparable: say so rather than reading a trend
-from them.
+`split_unjudged_s`, `split_unjudged_sports` (the sessions `hard_s` and `easy_pct` leave out because their split stands
+on an unjudged threshold, and their sport types). While either side holds an unscored session the two `load` totals are
+not comparable: say so rather than reading a trend from them.
 
 ### `stride load [days]`
 

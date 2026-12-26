@@ -269,8 +269,8 @@ test or told effort sets, holds no class (the view's `unjudged`, ADR 0025's upda
 the easy output it was derived from, so how hard the session was is not known. The bars and shares cover the rest of the
 week. A week whose share leaves such time out reads its share marked `*` (`90%*`), a week holding nothing else reads
 `?`, and the note row says what the two marks mean (`? not known, * partly`). The headline gives the hours left out and
-what settles which weeks, in words that need no term:
-`How hard 3.0 h of these weeks were is not known: stride knows of no hard effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it.`
+what settles which weeks, in words that need no term, naming the sports of those sessions:
+`How hard 3.0 h of these weeks were is not known: stride knows of no hard rowing effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it.`
 Older weeks stay not known. When that sentence would leave the plot under `Zones.plot_least`, the headline shortens the
 hours to one clause, then leaves them to the tiles; the estimate after it stays. The newest week's tile and the
 twelve-week share add the hours not known, and the week in focus names them. When no week holds any other split, the

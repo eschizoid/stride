@@ -2263,7 +2263,7 @@ Plan :: [].{
 							)
 							Stdout.line!(Render.render_table(recent_headers, recent_display))?
 							# a session whose split stands on an unjudged threshold reads '?', said once
-							if (List.any(recent, |a| a.split_unjudged)) Stdout.line!("hard '?': ${Render.unjudged_split_text}") else Ok({})
+							if (List.any(recent, |a| a.split_unjudged)) Stdout.line!("hard '?': ${Render.unjudged_split_text(List.map(List.keep_if(recent, |a| a.split_unjudged), |a| a.sport))}") else Ok({})
 						}
 					}
 				}

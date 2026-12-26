@@ -111,7 +111,7 @@ Report :: [].{
 		})
 
 	# zone + TSS totals for activities on/after a cutoff date
-	zone_sum! : Str, Str => Try({ z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, load : F64, measured : F64, easy : I64, moderate : I64, hard : I64, unjudged : I64, unjudged_s : I64, sessions : I64, moving_time : I64, distance_m : F64, hr_streams : I64, intensity_streams : I64, unscored : I64, imputed : I64, imputed_load : F64 }, _)
+	zone_sum! : Str, Str => Try({ z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, load : F64, measured : F64, easy : I64, moderate : I64, hard : I64, unjudged : I64, unjudged_s : I64, unjudged_sports : List(Str), sessions : I64, moving_time : I64, distance_m : F64, hr_streams : I64, intensity_streams : I64, unscored : I64, imputed : I64, imputed_load : F64 }, _)
 	zone_sum! = |path, cutoff|
 		Sql.query!({
 			path: Path.utf8(path),
@@ -130,6 +130,7 @@ Report :: [].{
 				\\       -- the shares leave out, and their moving time
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN 1 ELSE 0 END),0) AS unjudged,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN COALESCE(a.moving_time, 0) ELSE 0 END),0) AS unjudged_s,
+				\\       CAST(COALESCE(group_concat(DISTINCT CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN CAST(a.sport_type AS TEXT) END), '') AS TEXT) AS unjudged_sports,
 				\\       COUNT(*) AS sessions, COALESCE(SUM(a.moving_time),0) AS moving_time,
 				\\       CAST(COALESCE(SUM(a.distance),0) AS REAL) AS distance_m,
 				\\       COALESCE(SUM(CASE WHEN s.raw_json LIKE '%"heartrate"%' THEN 1 ELSE 0 END),0) AS hr_streams,
@@ -158,6 +159,7 @@ Report :: [].{
 				hard = Sql.i64("hard")(cols)(stmt)?
 				unjudged = Sql.i64("unjudged")(cols)(stmt)?
 				unjudged_s = Sql.i64("unjudged_s")(cols)(stmt)?
+				unjudged_sports = List.keep_if(Str.split_on(Sql.str("unjudged_sports")(cols)(stmt)?, ","), |s| !(Str.is_empty(s)))
 				sessions = Sql.i64("sessions")(cols)(stmt)?
 				moving_time = Sql.i64("moving_time")(cols)(stmt)?
 				distance_m = Sql.f64("distance_m")(cols)(stmt)?
@@ -166,7 +168,7 @@ Report :: [].{
 				unscored = Sql.i64("unscored")(cols)(stmt)?
 				imputed = Sql.i64("imputed")(cols)(stmt)?
 				imputed_load = Sql.f64("imputed_load")(cols)(stmt)?
-				Ok({ z1, z2, z3, z4, z5, load, measured, easy, moderate, hard, unjudged, unjudged_s, sessions, moving_time, distance_m, hr_streams, intensity_streams, unscored, imputed, imputed_load })
+				Ok({ z1, z2, z3, z4, z5, load, measured, easy, moderate, hard, unjudged, unjudged_s, unjudged_sports, sessions, moving_time, distance_m, hr_streams, intensity_streams, unscored, imputed, imputed_load })
 			},
 		})
 
@@ -177,7 +179,7 @@ Report :: [].{
 	# population `summary`, `season`, `review` and the window read. `imputed`
 	# counts the sessions the fill estimated (Scoring.fill_load) and
 	# `imputed_load` the part of load they carry.
-	window_stats! : Str, Str, Str => Try({ p_easy : I64, p_hard : I64, p_total : I64, unjudged : I64, unjudged_s : I64, load : F64, sessions : I64, unscored : I64, imputed : I64, imputed_load : F64 }, _)
+	window_stats! : Str, Str, Str => Try({ p_easy : I64, p_hard : I64, p_total : I64, unjudged : I64, unjudged_s : I64, unjudged_sports : List(Str), load : F64, sessions : I64, unscored : I64, imputed : I64, imputed_load : F64 }, _)
 	window_stats! = |path, from_str, to_str|
 		Sql.query!({
 			path: Path.utf8(path),
@@ -186,6 +188,7 @@ Report :: [].{
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s + ai.moderate_s + ai.hard_s ELSE 0 END),0) AS p_total,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN 1 ELSE 0 END),0) AS unjudged,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN COALESCE(a.moving_time, 0) ELSE 0 END),0) AS unjudged_s,
+				\\       CAST(COALESCE(group_concat(DISTINCT CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN CAST(a.sport_type AS TEXT) END), '') AS TEXT) AS unjudged_sports,
 				\\       CAST(COALESCE(SUM(m.tss),0) AS REAL) AS load, COUNT(*) AS sessions,
 				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored,
 				\\       COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 1 ELSE 0 END),0) AS imputed,
@@ -201,12 +204,13 @@ Report :: [].{
 				p_total = Sql.i64("p_total")(cols)(stmt)?
 				unjudged = Sql.i64("unjudged")(cols)(stmt)?
 				unjudged_s = Sql.i64("unjudged_s")(cols)(stmt)?
+				unjudged_sports = List.keep_if(Str.split_on(Sql.str("unjudged_sports")(cols)(stmt)?, ","), |s| !(Str.is_empty(s)))
 				load = Sql.f64("load")(cols)(stmt)?
 				sessions = Sql.i64("sessions")(cols)(stmt)?
 				unscored = Sql.i64("unscored")(cols)(stmt)?
 				imputed = Sql.i64("imputed")(cols)(stmt)?
 				imputed_load = Sql.f64("imputed_load")(cols)(stmt)?
-				Ok({ p_easy, p_hard, p_total, unjudged, unjudged_s, load, sessions, unscored, imputed, imputed_load })
+				Ok({ p_easy, p_hard, p_total, unjudged, unjudged_s, unjudged_sports, load, sessions, unscored, imputed, imputed_load })
 			},
 		})
 
@@ -298,6 +302,8 @@ Report :: [].{
 						# easy_pct leave out, and their moving time
 						split_unjudged_sessions: w.unjudged,
 						split_unjudged_s: w.unjudged_s,
+						# their sport types, which the screen names
+						split_unjudged_sports: w.unjudged_sports,
 						ctl,
 						has_data: w.sessions > 0 or ctl > 0.0,
 					}
@@ -1475,6 +1481,7 @@ Report :: [].{
 				polarization_known: total7 > 0,
 				split_unjudged_sessions: zsum7.unjudged,
 				split_unjudged_s: zsum7.unjudged_s,
+				split_unjudged_sports: zsum7.unjudged_sports,
 				z1_s: zsum7.z1,
 				z2_s: zsum7.z2,
 				z3_s: zsum7.z3,
@@ -1498,6 +1505,7 @@ Report :: [].{
 				polarization_known: total > 0,
 				split_unjudged_sessions: zsum.unjudged,
 				split_unjudged_s: zsum.unjudged_s,
+				split_unjudged_sports: zsum.unjudged_sports,
 				z1_s: zsum.z1,
 				z2_s: zsum.z2,
 				z3_s: zsum.z3,

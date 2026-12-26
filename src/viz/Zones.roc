@@ -3,6 +3,7 @@ import rr.Draw
 import Chart
 import Chrome
 import core.Fmt
+import core.Sports
 import core.ZoneSource
 import Db
 import Labels
@@ -108,7 +109,7 @@ Zones :: [].{
 	# against its share over the other full weeks. With one full week, that
 	# week alone; with none, the running week's share so far.
 	headline : List(Db.ZoneWeek) -> Str
-	headline = |weeks| joined([base_headline(weeks), unknown_text(weeks)])
+	headline = |weeks| joined([base_headline(weeks), unknown_text(weeks, [])])
 
 	# the headline's own sentences, without the hours not known
 	base_headline : List(Db.ZoneWeek) -> Str
@@ -145,13 +146,14 @@ Zones :: [].{
 
 	# What the shares leave out, once, when any of the twelve weeks holds
 	# endurance time split against an unjudged threshold and other time is split:
-	# its hours, why they are not known and what settles them. With nothing
+	# its hours, why they are not known, naming the sport types of those
+	# sessions, and what settles them. With nothing
 	# else split the chart is not drawn and the empty card says it
 	# (unjudged_empty).
-	unknown_text : List(Db.ZoneWeek) -> Str
-	unknown_text = |weeks| {
+	unknown_text : List(Db.ZoneWeek), List(Str) -> Str
+	unknown_text = |weeks, sports| {
 		u = List.fold(weeks, 0, |a, w| a + w.unjudged_s)
-		if (u <= 0) "" else "${unknown_short(u)}: ${unjudged_why}"
+		if (u <= 0) "" else "${unknown_short(u)}: ${unjudged_why(sports)}"
 	}
 
 	# the hours not known in one clause, the form the headline keeps when its
@@ -160,11 +162,12 @@ Zones :: [].{
 	unknown_short = |u| "How hard ${Weeks.hours(u)} of these weeks were is not known"
 
 	# why a split against an unjudged threshold is not known, in words for an
-	# athlete who has not met the term, and what settles which weeks: a told
+	# athlete who has not met the term, naming the sports whose hard effort
+	# is missing (core Sports.no_hard_effort), and what settles which weeks: a told
 	# effort fills the 60 days before it (ADR 0032), a strap's hard session
 	# judges the 60-day windows that hold it (ADR 0024)
-	unjudged_why : Str
-	unjudged_why = "stride knows of no hard effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it."
+	unjudged_why : List(Str) -> Str
+	unjudged_why = |sports| "${Sports.no_hard_effort(sports)} to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it."
 
 	# The headline, longest first, ending, while heart rate classified the
 	# split under zones built from one untested number (core
@@ -183,7 +186,7 @@ Zones :: [].{
 		u = List.fold(weeks, 0, |a, w| a + w.unjudged_s)
 		short = if (u > 0) "${unknown_short(u)}." else ""
 		[
-			joined([base, unknown_text(weeks), est]),
+			joined([base, unknown_text(weeks, model.weeks.basis.unjudged_sports), est]),
 			joined([base, short, est]),
 			joined([base, est]),
 		]
@@ -370,7 +373,7 @@ Zones :: [].{
 		no_hr = List.fold(model.weeks.zones, 0, |a, w| a + w.no_hr_s)
 		unjudged = List.fold(model.weeks.zones, 0, |a, w| a + w.unjudged_s)
 		match model.weeks.hr_zones {
-			_ if unjudged > 0 => Chrome.empty_line(model, unjudged_empty(unjudged))
+			_ if unjudged > 0 => Chrome.empty_line(model, unjudged_empty(unjudged, model.weeks.basis.unjudged_sports))
 			NotSet => Chrome.empty_line(model, "no easy, moderate or hard time in the last 12 weeks - no heart-rate zones set, so a session with power or pace fills it")
 			_ if model.weeks.basis.avg_only > 0 => Chrome.empty_line(model, avg_only_text)
 			_ if no_hr > 0 => Chrome.empty_line(model, no_hr_empty(no_hr))
@@ -378,8 +381,8 @@ Zones :: [].{
 		}
 	}
 
-	unjudged_empty : I64 -> Str
-	unjudged_empty = |secs| "how hard your ${Weeks.hours(secs)} of sessions in the last 12 weeks were is not known: ${unjudged_why}"
+	unjudged_empty : I64, List(Str) -> Str
+	unjudged_empty = |secs, sports| "how hard your ${Weeks.hours(secs)} of sessions in the last 12 weeks were is not known: ${unjudged_why(sports)}"
 
 	no_hr_empty : I64 -> Str
 	no_hr_empty = |secs| "no easy, moderate or hard time in the last 12 weeks - your ${Weeks.hours(secs)} of sessions carry no heart rate, so a heart-rate strap on them fills it"
@@ -1076,7 +1079,11 @@ expect {
 		and Weeks.week_line(part.wk, [part], []) == "wk of 2026-11-09   3.8 h, easy 90%, 1.0 h not known"
 		and Weeks.week_line(known.wk, [known], []) == "wk of 2026-11-02   3.5 h, easy 90%, 0.7 h strength and mobility"
 		and Weeks.week_line(unknown.wk, [unknown], []) == "wk of 2026-11-16   2.0 h, how hard not known"
-		and Zones.unjudged_empty(7200) == "how hard your 2.0 h of sessions in the last 12 weeks were is not known: ${Zones.unjudged_why}"
-		and List.all([Zones.unjudged_why, Zones.lift_note, Zones.avg_only_text, Zones.unknown_cell, Zones.marks_note], |s| List.all(Str.to_utf8(s), |b| b < 128))
-		and !(Str.contains(Zones.unjudged_why, "FTP")) and !(Str.contains(Zones.unjudged_why, "judged"))
+		and Zones.unjudged_empty(7200, []) == "how hard your 2.0 h of sessions in the last 12 weeks were is not known: ${Zones.unjudged_why([])}"
+		# an athlete who rides hard and rows strapless is told of no hard rowing
+		# effort, never of no hard effort at all
+		and Zones.unjudged_empty(7200, ["Rowing", "VirtualRow"]) == "how hard your 2.0 h of sessions in the last 12 weeks were is not known: stride knows of no hard rowing effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it."
+		and Str.contains(Zones.unknown_text([unknown], ["Rowing"]), "no hard rowing effort")
+		and List.all([Zones.unjudged_why(["Rowing"]), Zones.lift_note, Zones.avg_only_text, Zones.unknown_cell, Zones.marks_note], |s| List.all(Str.to_utf8(s), |b| b < 128))
+		and !(Str.contains(Zones.unjudged_why([]), "FTP")) and !(Str.contains(Zones.unjudged_why([]), "judged"))
 }

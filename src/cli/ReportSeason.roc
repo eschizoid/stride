@@ -159,25 +159,27 @@ ReportSeason :: [].{
 				},
 			})?
 			# the polarized sessions whose split stands on an unjudged threshold (the
-			# view's `unjudged`), per date, which a block's shares leave out
+			# view's `unjudged`), per date and sport type, which a block's shares
+			# leave out
 			unjudged_rows = Sql.query_many!({
 				path: Path.utf8(path),
-				query: \\SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COUNT(*) AS n, COALESCE(SUM(a.moving_time), 0) AS secs
+				query: \\SELECT COALESCE(substr(CAST(a.start_local AS TEXT), 1, 10), '') AS date, COALESCE(CAST(a.sport_type AS TEXT), '') AS sport, COUNT(*) AS n, COALESCE(SUM(a.moving_time), 0) AS secs
 					\\FROM activities a JOIN activity_intensity ai ON ai.activity_id = a.id
 					\\WHERE ai.polarized = 1 AND ai.split_by = 'unjudged'
-					\\GROUP BY date ORDER BY date
+					\\GROUP BY date, sport ORDER BY date, sport
 				,
 				bindings: [],
 				rows: |cols| |stmt| {
 					d = Sql.str("date")(cols)(stmt)?
+					sport = Sql.str("sport")(cols)(stmt)?
 					n = Sql.i64("n")(cols)(stmt)?
 					secs = Sql.i64("secs")(cols)(stmt)?
-					Ok({ d, n, secs })
+					Ok({ d, sport, n, secs })
 				},
 			})?
 			# a date pol_rows refuses is refused there first; one that does not
 			# parse here counts in no block
-			unjudged_days = List.keep_oks(unjudged_rows, |r| (Dates.usable_date_days(r.d)).map_ok(|days| { days, n: r.n, secs: r.secs }))
+			unjudged_days = List.keep_oks(unjudged_rows, |r| (Dates.usable_date_days(r.d)).map_ok(|days| { days, sport: r.sport, n: r.n, secs: r.secs }))
 			month_load = Sql.query_many!({
 				path: Path.utf8(path),
 				query: \\-- the monthly_load view's definition, shared with the career view
@@ -268,6 +270,7 @@ ReportSeason :: [].{
 						# which its shares leave out, and their moving time
 						split_unjudged_sessions: List.fold(left_out, 0, |acc, r| acc + r.n),
 						split_unjudged_s: List.fold(left_out, 0, |acc, r| acc + r.secs),
+						split_unjudged_sports: List.fold(left_out, [], |acc, r| if (List.contains(acc, r.sport)) acc else List.append(acc, r.sport)),
 						ftp_family: ftp.ftp_family,
 						ftp_lo_w: ftp.ftp_lo,
 						ftp_hi_w: ftp.ftp_hi,

@@ -594,7 +594,7 @@ ReportSessions :: [].{
 					hr_text = RenderActivity.no_hr_stream_text(a.hr_known, a.avg_hr)
 					Stdout.line!(if (a.zones_known) "zones  Z1 ${Render.mins(a.z1_s)} · Z2 ${Render.mins(a.z2_s)} · Z3 ${Render.mins(a.z3_s)} · Z4 ${Render.mins(a.z4_s)} · Z5 ${Render.mins(a.z5_s)}" else "zones  ${hr_text}")?
 					(if (split_unjudged)
-						Stdout.line!("hard   ${Render.unjudged_split_text}${if (a.zones_known) " · ${Render.mins(hard_s)} in HR Z4+Z5" else ""}")
+						Stdout.line!("hard   ${Render.unjudged_split_text([a.sport])}${if (a.zones_known) " · ${Render.mins(hard_s)} in HR Z4+Z5" else ""}")
 					else if (has_power_intensity)
 						Stdout.line!("hard   ${Render.mins(pintensity.hard_s)} at/above threshold (by power)${if (a.zones_known) " · ${Render.mins(hard_s)} in HR Z4+Z5" else ""}")
 					else if (a.zones_known)

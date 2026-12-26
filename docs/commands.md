@@ -284,7 +284,8 @@ keeps the hold alone, its heart rate judging its short efforts. A window of lift
 (`polarization_known: false`) rather than 0%. A session split by power or pace against a threshold that heart rate
 judged none of the bests behind, which no marked test or told effort sets (`unjudged`), holds no class: such a threshold
 may be the easy output it was derived from, so the shares here, in `compare`, `review`, `season` and the window leave
-the session out and count it in `split_unjudged_sessions` and `split_unjudged_s`, a window holding nothing else reports
+the session out and count it in `split_unjudged_sessions` and `split_unjudged_s`, with its sport type in
+`split_unjudged_sports` (the screen names those sports: "no hard rowing effort"), a window holding nothing else reports
 no shares, the session is no hard session, and `activities`, `plan` and `activity` mark it `split_unjudged` (ADR 0025,
 update of 2026-12-26). It is no hard day either: `hard_days`' `unjudged_d14` and `unjudged_d28` count such sessions, and
 while they are above 0 the hard-day counts are a floor. The zone mix and the hard-session date still include every
