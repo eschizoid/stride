@@ -255,7 +255,7 @@ Weeks :: [].{
 
 	# a week's part of the header line: every session's hours, then the easy
 	# share of its split, "so far" while it runs, the hours of its sessions
-	# split against an unjudged FTP, whose split is not known, the hours of
+	# split against an unjudged threshold, whose split is not known, the hours of
 	# its sessions with no heart rate to split, and the hours of strength,
 	# yoga and pilates the split leaves out; a week with time and no split
 	# says why, not known, no heart rate or no endurance time

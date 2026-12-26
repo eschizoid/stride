@@ -384,6 +384,10 @@ Analyze :: [].{
 		# (cross_threshold_sql), 0 for a sport whose pace does not split by
 		# setting or when that setting has none
 		pthr_cross : F64,
+		# where that threshold came from (Told.source_of_code over
+		# setting_code_sql's code): `unjudged`, `self_reported` or `derived`, ""
+		# with none
+		pcross_src : Str,
 		# False = Strava flagged the watts as ESTIMATED (no meter). NULL rows (pre-flag
 		# syncs, CSV imports) coalesce to True — unknown is not evidence of estimation.
 		dw : Bool,
@@ -493,6 +497,7 @@ Analyze :: [].{
 				\\       CAST(ROUND((${told_pace_sql(told, "=")}) * 1000) AS REAL) / 1000.0 AS pthr_told,
 				\\       CAST(COALESCE(${test_in_force_sql("pace", "sport_family", "=")}, 0) AS REAL) AS pthr_test,
 				\\       CAST(ROUND((${cross_threshold_sql(told)}) * 1000) AS REAL) / 1000.0 AS pthr_cross,
+				\\       CAST(CASE WHEN ${Sports.pace_splits_sql("a.sport_family")} THEN ${setting_code_sql(told, "<>")} ELSE 0 END AS INTEGER) AS pcross_code,
 				\\       ${inputs_select_sql}
 				\\FROM activities a
 				\\LEFT JOIN streams s ON s.activity_id = a.id
@@ -525,6 +530,7 @@ Analyze :: [].{
 				ftp = Told.resolve({ test: pftp_test, measured: pftp_m, derived: pftp_d, told: pftp_told })
 				pace = Told.resolve({ test: pthr_test, measured: pthr_m, derived: pthr_d, told: pthr_told })
 				pthr_cross = Sql.f64("pthr_cross")(cols)(stmt)?
+				pcross_code = Sql.i64("pcross_code")(cols)(stmt)?
 				dw = Sql.i64("dw")(cols)(stmt)?
 				s_mt = Sql.i64("s_mt")(cols)(stmt)?
 				s_dist = Sql.i64("s_dist")(cols)(stmt)?
@@ -539,7 +545,7 @@ Analyze :: [].{
 				s_llen = Sql.i64("s_llen")(cols)(stmt)?
 				s_rgps = Sql.i64("s_rgps")(cols)(stmt)?
 				s_spe = Sql.i64("s_spe")(cols)(stmt)?
-				Ok({ id, start, at, mt, sport, re, aw, ahr, waw, rpe, raw, pftp: ftp.value, ftp_src: ftp.source, pthr: pace.value, pace_src: pace.source, pthr_cross, dw: dw != 0, s_mt, s_dist, s_elev, s_aw, s_ahr, s_waw, s_re, s_dw, s_slen, s_trn, s_llen, s_rgps, s_spe })
+				Ok({ id, start, at, mt, sport, re, aw, ahr, waw, rpe, raw, pftp: ftp.value, ftp_src: ftp.source, pthr: pace.value, pace_src: pace.source, pthr_cross, pcross_src: source_of_code(pcross_code), dw: dw != 0, s_mt, s_dist, s_elev, s_aw, s_ahr, s_waw, s_re, s_dw, s_slen, s_trn, s_llen, s_rgps, s_spe })
 			},
 		})?
 		ratios = Db.erg_ratio_rows!(path)?
@@ -807,6 +813,18 @@ Analyze :: [].{
 	# (a trail run's): what a session with no threshold of its own population
 	# is scored against when it has no usable heart rate
 	# (Scoring.cross_setting_ladder).
+	# The source a threshold code (resolved_code_sql) names: negative where a
+	# told effort sets it, odd where an unjudged derivation does, else a test
+	# or a judged derivation, read here as `derived`; "" for no threshold.
+	source_of_code : I64 -> Str
+	source_of_code = |code|
+		if (code < 0) Scoring.self_reported_source
+		else if (code == 0) ""
+		else if (code % 2 == 1) Scoring.unjudged_source
+		else "derived"
+
+	expect source_of_code(-380) == "self_reported" and source_of_code(0) == "" and source_of_code(2861) == "unjudged" and source_of_code(2860) == "derived"
+
 	cross_threshold_sql : List(Told.InForce) -> Str
 	cross_threshold_sql = |told| "(CASE WHEN ${Sports.pace_splits_sql("a.sport_family")} THEN ${code_value_sql(setting_code_sql(told, "<>"))} / 1000.0 ELSE 0 END)"
 
@@ -1602,6 +1620,18 @@ Analyze :: [].{
 				Intensity.time_in_run_pace_intensity(pairs, threshold_speed, run_cuts, run_judge)
 			else
 				Intensity.time_in_pace_intensity(pairs, threshold_speed)
+		# the source of the threshold the split below is read against: the FTP's
+		# for watts and for an erg, whose threshold speed restates its FTP; the
+		# threshold speed's otherwise, the other setting's where the session is
+		# scored across settings. The activity_intensity view holds a split read
+		# against an `unjudged` one as not known (ADR 0025, update of 2026-12-26).
+		split_src =
+			match Scoring.split_source({ model, measured_watts: !(List.is_empty(watts_pairs)) and !erg_formula, erg: erg_row, laps: by_laps }) {
+				ErgWatts | Watts => row.ftp_src
+				_ if erg_row => row.ftp_src
+				_ if cross => row.pcross_src
+				_ => row.pace_src
+			}
 		pintensity =
 			match Scoring.split_source({ model, measured_watts: !(List.is_empty(watts_pairs)) and !erg_formula, erg: erg_row, laps: by_laps }) {
 				ErgWatts => Intensity.time_in_power_intensity(erg_pairs, pi_ftp)
@@ -1620,8 +1650,8 @@ Analyze :: [].{
 					}
 				_ = run!(
 					\\INSERT OR REPLACE INTO activity_metrics
-					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_900s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used, erg_ratio, erg_scale, best_400m_s, best_200m_s, work_basis, work_reason, work_s, rest_s, work_longest_s, work_speed, work_watts, work_hr, work_spacing_s, work_err_s, work_longest_err_s, best_300s_span_s, best_600s_span_s, best_20min_span_s, best_spacing_s, work_run_walk, spe_used, pace_cross_used, best_300s_w_z5_s, best_600s_w_z5_s, best_300s_speed_z5_s, best_600s_speed_z5_s, best_300s_speed_wall_s, best_600s_speed_wall_s, ftp_source_used, pace_source_used, ${race_columns})
-					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc900, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn, :ergr, :ergs, :c400, :c200, :wbasis, :wreason, :wwork, :wrest, :wlong, :wspeed, :wwatts, :whr, :wspace, :werr, :wlerr, :s300span, :s600span, :s1200span, :bspace, :wrunwalk, :uspe, :pxu, :aow300, :aow600, :aos300, :aos600, :sw300, :sw600, :ftpsrc, :pacesrc, ${race_params})
+					\\  (activity_id, tss, normalized_power, intensity_factor, z1_s, z2_s, z3_s, z4_s, z5_s, computed_at, best_20min_w, ftp_used, zones_used, metrics_rev, load_model, pi_easy_s, pi_moderate_s, pi_hard_s, best_5s_w, best_15s_w, best_30s_w, best_60s_w, best_300s_w, best_600s_w, best_900s_w, best_3600s_w, best_20min_speed, best_300s_speed, best_600s_speed, threshold_pace_used, hr_samples_total, hr_samples_dropped, watts_samples_total, watts_samples_dropped, mt_used, dist_used, elev_used, aw_used, ahr_used, waw_used, re_used, dw_used, sport_used, start_used, stream_len_used, laps_len_used, pool_length_m, rests_from, route_gps_used, decoupling_pct, decoupling_signal, avg_hr_stream, after_500kj_300s_w, after_500kj_1200s_w, after_1000kj_300s_w, after_1000kj_1200s_w, after_2000kj_300s_w, after_2000kj_1200s_w, after_30min_300s_speed, after_30min_1200s_speed, after_60min_300s_speed, after_60min_1200s_speed, after_90min_300s_speed, after_90min_1200s_speed, best_20min_z4_s, np_source, hr_load, trainer_used, erg_ratio, erg_scale, best_400m_s, best_200m_s, work_basis, work_reason, work_s, rest_s, work_longest_s, work_speed, work_watts, work_hr, work_spacing_s, work_err_s, work_longest_err_s, best_300s_span_s, best_600s_span_s, best_20min_span_s, best_spacing_s, work_run_walk, spe_used, pace_cross_used, best_300s_w_z5_s, best_600s_w_z5_s, best_300s_speed_z5_s, best_600s_speed_z5_s, best_300s_speed_wall_s, best_600s_speed_wall_s, ftp_source_used, pace_source_used, split_source_used, ${race_columns})
+					\\VALUES (:id, :tss, :np, :if, :z1, :z2, :z3, :z4, :z5, :at, :b20, :ftpu, :zused, :rev, :model, :pie, :pim, :pih, :bc5, :bc15, :bc30, :bc60, :bc300, :bc600, :bc900, :bc3600, :b20s, :b300s, :b600s, :thru, :hrt, :hrd, :wt, :wd, :umt, :udist, :uelev, :uaw, :uahr, :uwaw, :ure, :udw, :usport, :ustart, :uslen, :ullen, :pool, :rests, :urgps, :decoup, :dsig, :ahrs, :dp500a, :dp500b, :dp1000a, :dp1000b, :dp2000a, :dp2000b, :ds30a, :ds30b, :ds60a, :ds60b, :ds90a, :ds90b, :b20z4, :npsrc, :hrl, :utrn, :ergr, :ergs, :c400, :c200, :wbasis, :wreason, :wwork, :wrest, :wlong, :wspeed, :wwatts, :whr, :wspace, :werr, :wlerr, :s300span, :s600span, :s1200span, :bspace, :wrunwalk, :uspe, :pxu, :aow300, :aow600, :aos300, :aos600, :sw300, :sw600, :ftpsrc, :pacesrc, :splitsrc, ${race_params})
 					,
 					List.concat(
 						[
@@ -1689,6 +1719,7 @@ Analyze :: [].{
 							{ name: ":ftpu", value: Real(pi_ftp) },
 							{ name: ":ftpsrc", value: String(row.ftp_src) },
 							{ name: ":pacesrc", value: String(if (erg_row) "" else row.pace_src) },
+							{ name: ":splitsrc", value: String(split_src) },
 							{ name: ":zused", value: String(zones_sig(row_zb)) },
 							{ name: ":rev", value: Integer(metrics_rev) },
 							{ name: ":model", value: String(model) },
@@ -2352,5 +2383,5 @@ Analyze :: [].{
 	# stays NULL on every row already in the db, so the feature reading it is
 	# inert for exactly the history that would make it useful — the whole
 	# activity archive.
-	metrics_rev = 72
+	metrics_rev = 73
 }

@@ -158,7 +158,7 @@ ReportSeason :: [].{
 					Ok({ days, fam, n, easy_s, mod_s, hard_s, ftp_lo, ftp_hi })
 				},
 			})?
-			# the polarized sessions whose split stands on an unjudged FTP (the
+			# the polarized sessions whose split stands on an unjudged threshold (the
 			# view's `unjudged`), per date, which a block's shares leave out
 			unjudged_rows = Sql.query_many!({
 				path: Path.utf8(path),
@@ -264,7 +264,7 @@ ReportSeason :: [].{
 						moderate_pct: pcts.medium_pct,
 						hard_pct: pcts.low_pct,
 						polarization_known: easy + moderate + hard > 0.0,
-						# the block's polarized sessions split against an unjudged FTP,
+						# the block's polarized sessions split against an unjudged threshold,
 						# which its shares leave out, and their moving time
 						split_unjudged_sessions: List.fold(left_out, 0, |acc, r| acc + r.n),
 						split_unjudged_s: List.fold(left_out, 0, |acc, r| acc + r.secs),

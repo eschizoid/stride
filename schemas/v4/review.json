@@ -450,7 +450,8 @@
         "moderate_s",
         "polarization_known",
         "split_unjudged_sessions",
-        "split_unjudged_s"
+        "split_unjudged_s",
+        "hard_days_unjudged_sessions"
       ],
       "properties": {
         "easy_s": {
@@ -498,6 +499,10 @@
         "split_unjudged_s": {
           "type": "integer",
           "description": "The moving seconds of the sessions split_unjudged_sessions counts, the time the shares beside it do not cover."
+        },
+        "hard_days_unjudged_sessions": {
+          "type": "integer",
+          "description": "Sessions of the week, lifting included, whose split stands on a threshold heart rate judged none of the bests behind (`unjudged`), so whether they were hard is not known. While above 0, hard_days lists the hard days among the sessions whose split is known."
         }
       }
     },

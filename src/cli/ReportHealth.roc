@@ -2160,7 +2160,7 @@ ReportHealth :: [].{
 	# windows, [`now` on) and [`before`, `now`), by the activity_intensity
 	# view: the sessions holding a best on `ladder` (a ladder view, its rows
 	# narrowed by `filter`, a fragment on the view as `a`), those the view
-	# could split none of or split only against an unjudged FTP, and those
+	# could split none of or split only against an unjudged threshold, and those
 	# it calls hard (Health.WindowEffort).
 	bests_effort! : Str, Str, { frag : Str, binds : List({ name : Str, value : [Null, Real(F64), Integer(I64), String(Str), Bytes(List(U8))] }) }, Str, Str => Try({ now : Health.WindowEffort, before : Health.WindowEffort, reading : Str }, _)
 	bests_effort! = |path, ladder, filter, now, before| {

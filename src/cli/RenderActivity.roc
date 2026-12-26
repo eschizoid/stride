@@ -874,7 +874,7 @@ RenderActivity :: [].{
 			),
 			"",
 		)
-		# each window's sessions whose split stands on an unjudged FTP, which
+		# each window's sessions whose split stands on an unjudged threshold, which
 		# its hard minutes and easy share leave out
 		unjudged_windows = [
 			{ n: c.split_unjudged_sessions, s: c.split_unjudged_s, of: "last ${lab}" },
@@ -1071,7 +1071,7 @@ expect {
 	Str.contains(s, "-") and Str.contains(s, "37") and Str.contains(s, "12") and !(Str.contains(s, "88")) and !(Str.contains(s, "99")) and !(Str.contains(s, "+76")) and !(Str.contains(s, "+62"))
 }
 
-# A window whose every session was split against an unjudged FTP holds no
+# A window whose every session was split against an unjudged threshold holds no
 # share, its cells read "-" and never 0, and each window names the sessions
 # it left out with their hours; a window with none names nothing.
 expect {

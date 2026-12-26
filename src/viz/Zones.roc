@@ -78,8 +78,9 @@ Zones :: [].{
 
 	# a week's easy row: its share, marked `*` when some of its endurance
 	# time is not known (unjudged_s) and the share covers the rest; with no
-	# split, "unknown" when its sessions were split against an unjudged FTP,
-	# "no HR" when they carried no heart rate to split, else a dash
+	# split, `?` when its sessions were split against an unjudged threshold,
+	# "no HR" when they carried no heart rate to split, else a dash. The
+	# note row says what the two marks mean (marks_note).
 	easy_text : Db.ZoneWeek -> Str
 	easy_text = |w|
 		if (split_s(w) > 0) "${I64.to_str(easy_pct(w))}%${if (w.unjudged_s > 0) "*" else ""}"
@@ -88,7 +89,12 @@ Zones :: [].{
 		else "-"
 
 	unknown_cell : Str
-	unknown_cell = "unknown"
+	unknown_cell = "?"
+
+	# what the easy row's two marks mean, said on the note row while any of
+	# the twelve weeks holds time whose split is not known
+	marks_note : Str
+	marks_note = "? not known, * partly"
 
 	no_hr_cell : Str
 	no_hr_cell = "no HR"
@@ -102,55 +108,85 @@ Zones :: [].{
 	# against its share over the other full weeks. With one full week, that
 	# week alone; with none, the running week's share so far.
 	headline : List(Db.ZoneWeek) -> Str
-	headline = |weeks| {
+	headline = |weeks| joined([base_headline(weeks), unknown_text(weeks)])
+
+	# the headline's own sentences, without the hours not known
+	base_headline : List(Db.ZoneWeek) -> Str
+	base_headline = |weeks| {
 		full = List.keep_if(weeks, |w| !(Weeks.partial(w.days)) and split_s(w) > 0)
 		m = List.len(full)
 		held = List.count_if(full, holds)
 		finished = List.keep_if(weeks, |w| !(Weeks.partial(w.days)))
-		said =
-			if m == 0 {
-				match List.last(weeks) {
-					Ok(w) if split_s(w) > 0 => "This week so far is ${I64.to_str(easy_pct(w))}% easy - a week is judged once it ends."
-					_ => ""
-				}
-			} else if m == 1 {
-				w = (List.first(full)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
-				"Your one full week was ${I64.to_str(easy_pct(w))}% easy, ${if (holds(w)) "holding" else "short of"} 80/20."
-			} else {
-				first = "${U64.to_str(held)} of your ${U64.to_str(m)} full weeks ${if (held == 1) "was" else "were"} at least 80% easy."
-				match List.last(finished) {
-					Ok(last) => "${first} ${last_week(last, List.keep_if(full, |w| w.wk != last.wk))}"
-					Err(_) => first
-				}
+		if m == 0 {
+			match List.last(weeks) {
+				Ok(w) if split_s(w) > 0 => "This week so far is ${I64.to_str(easy_pct(w))}% easy - a week is judged once it ends."
+				_ => ""
 			}
-		left = unknown_text(weeks)
-		if (Str.is_empty(said) or Str.is_empty(left)) said else "${said} ${left}"
+		} else if m == 1 {
+			w = (List.first(full)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
+			"Your one full week was ${I64.to_str(easy_pct(w))}% easy, ${if (holds(w)) "holding" else "short of"} 80/20."
+		} else {
+			first = "${U64.to_str(held)} of your ${U64.to_str(m)} full weeks ${if (held == 1) "was" else "were"} at least 80% easy."
+			match List.last(finished) {
+				Ok(last) => "${first} ${last_week(last, List.keep_if(full, |w| w.wk != last.wk))}"
+				Err(_) => first
+			}
+		}
 	}
 
+	# sentences joined by a space, the empty ones left out, and nothing when
+	# the first is empty: no headline stands on what it leaves out alone
+	joined : List(Str) -> Str
+	joined = |parts|
+		match parts {
+			[first, ..] if !(Str.is_empty(first)) => Str.join_with(List.keep_if(parts, |p| !(Str.is_empty(p))), " ")
+			_ => ""
+		}
+
 	# What the shares leave out, once, when any of the twelve weeks holds
-	# endurance time split against an unjudged FTP and other time is split:
+	# endurance time split against an unjudged threshold and other time is split:
 	# its hours, why they are not known and what settles them. With nothing
 	# else split the chart is not drawn and the empty card says it
 	# (unjudged_empty).
 	unknown_text : List(Db.ZoneWeek) -> Str
 	unknown_text = |weeks| {
 		u = List.fold(weeks, 0, |a, w| a + w.unjudged_s)
-		if (u <= 0) "" else "Of these weeks, ${Weeks.hours(u)} (*) is left out as not known: ${unjudged_why}."
+		if (u <= 0) "" else "${unknown_short(u)}: ${unjudged_why}"
 	}
 
-	# why a split against an unjudged FTP is not known, and what settles it
-	unjudged_why : Str
-	unjudged_why = "the sessions were split against an FTP that heart rate never judged, which may be your easy effort; a heart-rate strap on one hard session, a marked test or a best effort you tell stride settles it"
+	# the hours not known in one clause, the form the headline keeps when its
+	# room would squeeze the plot (headlines)
+	unknown_short : I64 -> Str
+	unknown_short = |u| "How hard ${Weeks.hours(u)} of these weeks were is not known"
 
-	# The headline, and while heart rate classified the split under zones
-	# built from one untested number (core ZoneSource.estimate, sport by
-	# sport), that the easy/moderate boundary its shares read is an estimate,
-	# for which sports when not all, and what their zones came from.
-	full_headline : Ui.Model -> Str
-	full_headline = |model| {
-		h = headline(model.weeks.zones)
-		e = estimate_text(shown_zones(model))
-		if (Str.is_empty(h) or Str.is_empty(e)) h else "${h} ${e}"
+	# why a split against an unjudged threshold is not known, in words for an
+	# athlete who has not met the term, and what settles which weeks: a told
+	# effort fills the 60 days before it (ADR 0032), a strap's hard session
+	# judges the 60-day windows that hold it (ADR 0024)
+	unjudged_why : Str
+	unjudged_why = "stride knows of no hard effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it."
+
+	# The headline, longest first, with, while heart rate classified the
+	# split under zones built from one untested number (core
+	# ZoneSource.estimate, sport by sport), that the easy/moderate boundary
+	# its shares read is an estimate, for which sports when not all, and what
+	# their zones came from; then shorter forms of it the layout falls
+	# back to, in turn, while a longer one would leave the plot under
+	# plot_least: without the estimate, then with the hours not known in one
+	# clause, then its own sentences alone. The tiles still give the hours
+	# not known.
+	headlines : Ui.Model -> List(Str)
+	headlines = |model| {
+		weeks = model.weeks.zones
+		base = base_headline(weeks)
+		u = List.fold(weeks, 0, |a, w| a + w.unjudged_s)
+		short = if (u > 0) "${unknown_short(u)}." else ""
+		[
+			joined([base, unknown_text(weeks), estimate_text(shown_zones(model))]),
+			joined([base, unknown_text(weeks)]),
+			joined([base, short]),
+			base,
+		]
 	}
 
 	estimate_text : Db.HrZones -> Str
@@ -184,7 +220,7 @@ Zones :: [].{
 	}
 
 	# the newest full week with no split, by why: its sessions were split
-	# against an unjudged FTP, so how hard they were is not known; they
+	# against an unjudged threshold, so how hard they were is not known; they
 	# carried no heart rate, which a chest strap gives; it held time and none
 	# of it endurance; or it held no session
 	no_split_line : Db.ZoneWeek -> Str
@@ -268,8 +304,9 @@ Zones :: [].{
 	note_line = |model| Str.join_with(Wrap.fit(shown_note(model), Wrap.cols_for(Theme.right_edge(model.win.w) - Theme.card_pad - inner_x, 6.2), 1), "")
 
 	# the note row: which zones classified the split, then, while any of the
-	# twelve weeks holds strength, yoga or pilates, that the hours row counts
-	# that time and the split does not
+	# twelve weeks holds time whose split is not known, what the easy row's
+	# marks mean, and while any holds strength, yoga or pilates, that the
+	# hours row counts that time and the split does not
 	shown_note : Ui.Model -> Str
 	shown_note = |model| {
 		source =
@@ -278,7 +315,8 @@ Zones :: [].{
 				hz => source_note(hz)
 			}
 		lifted = List.any(model.weeks.zones, |w| w.lift_s > 0)
-		Str.join_with(List.keep_if([source, if (lifted) lift_note else ""], |s| !(Str.is_empty(s))), " - ")
+		unknown = List.any(model.weeks.zones, |w| w.unjudged_s > 0)
+		Str.join_with(List.keep_if([source, if (unknown) marks_note else "", if (lifted) lift_note else ""], |s| !(Str.is_empty(s))), " - ")
 	}
 
 	lift_note : Str
@@ -341,7 +379,7 @@ Zones :: [].{
 	}
 
 	unjudged_empty : I64 -> Str
-	unjudged_empty = |secs| "how hard your ${Weeks.hours(secs)} of sessions in the last 12 weeks were is not known - ${unjudged_why}"
+	unjudged_empty = |secs| "how hard your ${Weeks.hours(secs)} of sessions in the last 12 weeks were is not known: ${unjudged_why}"
 
 	no_hr_empty : I64 -> Str
 	no_hr_empty = |secs| "no easy, moderate or hard time in the last 12 weeks - your ${Weeks.hours(secs)} of sessions carry no heart rate, so a heart-rate strap on them fills it"
@@ -423,11 +461,29 @@ Zones :: [].{
 	inner_x : F32
 	inner_x = Theme.edge_l + Theme.card_pad
 
+	# The layout under the longest headline that leaves the plot plot_least
+	# tall or more (headlines), else under the shortest
 	layout : Ui.Model, Scene.Measure -> Layout
 	layout = |model, measure| {
+		forms = headlines(model)
+		fitting = List.keep_oks(
+			forms,
+			|t| {
+				lay = layout_of(model, measure, t)
+				if (lay.bot - lay.top >= plot_least) Ok(lay) else Err(Squeezed)
+			},
+		)
+		match List.first(fitting) {
+			Ok(lay) => lay
+			Err(_) => layout_of(model, measure, List.last(forms) ?? "")
+		}
+	}
+
+	layout_of : Ui.Model, Scene.Measure, Str -> Layout
+	layout_of = |model, measure, text| {
 		win = model.win
 		room = Theme.right_edge(win.w) - Theme.edge_l
-		head = wrap(measure, full_headline(model), head_size, Prose, room)
+		head = wrap(measure, text, head_size, Prose, room)
 		card_top = head_y + U64.to_f32(U64.max(1, List.len(head))) * head_pitch + head_gap
 		key_y = card_top + Theme.card_pad
 		note_y = if (Str.is_empty(shown_note(model))) key_y else key_y + 18.0
@@ -994,23 +1050,25 @@ expect {
 		and Zones.estimate_text(Unread) == ""
 }
 
-# A week split against an unjudged FTP alone reads "unknown" in its easy
+# A week split against an unjudged threshold alone reads `?` in its easy
 # row, muted, never 0%; a week partly so reads its known share marked `*`;
 # the headline counts the weeks with a split and gives the unknown hours
-# with what settles them; the tiles and the week in focus give those hours
-# as not known, the week in focus its strength hours too; and with nothing
+# with what settles them, in words that need no term, and its fallback
+# forms shorten it; the tiles and the week in focus give those hours as
+# not known, the week in focus its strength hours too; and with nothing
 # split the empty line says why and what settles it.
 expect {
 	base = { wk: "2026-11-02", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 	unknown = { ..base, wk: "2026-11-16", secs: 7200, unjudged_s: 7200 }
 	part = { ..base, wk: "2026-11-09", easy: 9000, hard: 1000, sessions: 2, easy_sessions: 2, secs: 13600, unjudged_s: 3600 }
 	known = { ..base, easy: 9000, moderate: 500, hard: 500, sessions: 2, easy_sessions: 2, secs: 12600, lift_s: 2600 }
-	Zones.easy_text(unknown) == "unknown"
+	Zones.easy_text(unknown) == "?"
 		and Zones.verdict(unknown.easy, Zones.split_s(unknown), 7) == Theme.ink_muted
 		and Zones.easy_text(part) == "90%*"
 		and Zones.easy_text(known) == "90%"
-		and Zones.headline([known, part, unknown]) == "2 of your 2 full weeks were at least 80% easy. How hard last week's 2.0 h was is not known. Of these weeks, 3.0 h (*) is left out as not known: ${Zones.unjudged_why}."
+		and Zones.headline([known, part, unknown]) == "2 of your 2 full weeks were at least 80% easy. How hard last week's 2.0 h was is not known. How hard 3.0 h of these weeks were is not known: stride knows of no hard effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it."
 		and Zones.headline([known]) == "Your one full week was 90% easy, holding 80/20."
+		and Zones.joined(["", "How hard 3.0 h of these weeks were is not known."]) == ""
 		and Zones.newest_text(unknown) == "2.0 h, how hard not known"
 		and Zones.newest_text(part) == "2.5 h easy, 0.0 moderate, 0.3 hard, 1.0 h not known"
 		and (Zones.overall([known, part, unknown])).text == "90%, holding 80/20, 3.0 h not known"
@@ -1018,6 +1076,7 @@ expect {
 		and Weeks.week_line(part.wk, [part], []) == "wk of 2026-11-09   3.8 h, easy 90%, 1.0 h not known"
 		and Weeks.week_line(known.wk, [known], []) == "wk of 2026-11-02   3.5 h, easy 90%, 0.7 h strength and mobility"
 		and Weeks.week_line(unknown.wk, [unknown], []) == "wk of 2026-11-16   2.0 h, how hard not known"
-		and Zones.unjudged_empty(7200) == "how hard your 2.0 h of sessions in the last 12 weeks were is not known - ${Zones.unjudged_why}"
-		and List.all([Zones.unjudged_why, Zones.lift_note, Zones.avg_only_text, Zones.unknown_cell], |s| List.all(Str.to_utf8(s), |b| b < 128))
+		and Zones.unjudged_empty(7200) == "how hard your 2.0 h of sessions in the last 12 weeks were is not known: ${Zones.unjudged_why}"
+		and List.all([Zones.unjudged_why, Zones.lift_note, Zones.avg_only_text, Zones.unknown_cell, Zones.marks_note], |s| List.all(Str.to_utf8(s), |b| b < 128))
+		and !(Str.contains(Zones.unjudged_why, "FTP")) and !(Str.contains(Zones.unjudged_why, "judged"))
 }

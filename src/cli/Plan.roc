@@ -1909,7 +1909,7 @@ Plan :: [].{
 								\\       COALESCE(ai.hard_s, 0) AS hard_s,
 								\\       -- whether the session holds a split to read hard time from: none
 								\\       -- without heart rate through the session, power or pace against a
-								\\       -- threshold, and none against an unjudged FTP, whose split is not
+								\\       -- threshold, and none against an unjudged threshold, whose split is not
 								\\       -- known (split_unjudged)
 								\\       CASE WHEN COALESCE(ai.split_by, 'none') NOT IN ('none', 'unjudged') THEN 1 ELSE 0 END AS hard_known,
 								\\       CASE WHEN COALESCE(ai.split_by, 'none') = 'unjudged' THEN 1 ELSE 0 END AS split_unjudged,
@@ -2262,7 +2262,7 @@ Plan :: [].{
 								),
 							)
 							Stdout.line!(Render.render_table(recent_headers, recent_display))?
-							# a session whose split stands on an unjudged FTP reads '?', said once
+							# a session whose split stands on an unjudged threshold reads '?', said once
 							if (List.any(recent, |a| a.split_unjudged)) Stdout.line!("hard '?': ${Render.unjudged_split_text}") else Ok({})
 						}
 					}

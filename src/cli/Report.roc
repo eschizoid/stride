@@ -126,7 +126,7 @@ Report :: [].{
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s ELSE 0 END),0) AS easy,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.moderate_s ELSE 0 END),0) AS moderate,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.hard_s ELSE 0 END),0) AS hard,
-				\\       -- the polarized sessions whose split stands on an unjudged FTP, which
+				\\       -- the polarized sessions whose split stands on an unjudged threshold, which
 				\\       -- the shares leave out, and their moving time
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN 1 ELSE 0 END),0) AS unjudged,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN COALESCE(a.moving_time, 0) ELSE 0 END),0) AS unjudged_s,
@@ -293,7 +293,7 @@ Report :: [].{
 						hard_s: w.p_hard,
 						easy_pct: (Fmt.shares(w.p_easy, w.p_total - w.p_easy - w.p_hard, w.p_hard)).easy,
 						polarization_known: w.p_total > 0,
-						# the polarized sessions whose split stands on an unjudged FTP
+						# the polarized sessions whose split stands on an unjudged threshold
 						# (the activity_intensity view's `unjudged`), which hard_s and
 						# easy_pct leave out, and their moving time
 						split_unjudged_sessions: w.unjudged,
@@ -673,7 +673,7 @@ Report :: [].{
 
 	# The steady sessions every efficiency and durability reading takes:
 	# those the activity_intensity view splits and does not call hard, of at
-	# least 20 minutes (a split read against an unjudged FTP is not known, so
+	# least 20 minutes (a split read against an unjudged threshold is not known, so
 	# neither is whether its session was steady), in the ride, run, rowing and swim families, from `cutoff` on,
 	# narrowed by `filter` (a fragment on `a`, the activities row, with its
 	# bindings), each with its day number and its working stretches' speed a
@@ -797,7 +797,7 @@ Report :: [].{
 		work_sessions = List.keep_oks(worked, |w| (Dates.date_str_to_days(w.date)).map_ok(|day| { day, date: w.date, sport: w.sport, place: w.place, working_s: w.working_s, read_s: w.read_s, longest_s: w.longest_s, scored: w.scored }))
 		# every sport's steady sessions of the window, those the markers read
 		# and those they do not, and beside them the sessions of 20 minutes or
-		# more whose split stands on an unjudged FTP, for why neither marker
+		# more whose split stands on an unjudged threshold, for why neither marker
 		# has a reading (Health.steady_cause)
 		census = Sql.query_many!({
 			path: Path.utf8(path),
@@ -1021,7 +1021,20 @@ Report :: [].{
 			Known(_) => True
 			Unknown => False
 		}
-		Ok({ last_hard, d14: hard_d14, d28: (List.len(hard_day_nums)).to_i64_wrap(), spacing, days_since: days_since_hard, spacing_known: spacing_known_b, days_since_known: days_since_known_b })
+		# the sessions of each window whose split stands on an unjudged
+		# threshold (the view's `unjudged`): no hard session, and not known to
+		# be an easy one, so while any is in a window its hard days are a floor
+		unjudged = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT COALESCE(SUM(CASE WHEN a.start_local >= :c14 THEN 1 ELSE 0 END), 0) AS n14, COUNT(*) AS n28 FROM activities a JOIN activity_intensity ai ON ai.activity_id = a.id WHERE ai.split_by = 'unjudged' AND a.start_local >= :c28",
+			bindings: [{ name: ":c14", value: String(Dates.days_to_date_str(anchor - 13)) }, { name: ":c28", value: String(cutoff28) }],
+			row: |cols| |stmt| {
+				n14 = Sql.i64("n14")(cols)(stmt)?
+				n28 = Sql.i64("n28")(cols)(stmt)?
+				Ok({ n14, n28 })
+			},
+		})?
+		Ok({ last_hard, d14: hard_d14, d28: (List.len(hard_day_nums)).to_i64_wrap(), spacing, days_since: days_since_hard, spacing_known: spacing_known_b, days_since_known: days_since_known_b, unjudged_d14: unjudged.n14, unjudged_d28: unjudged.n28 })
 	}
 
 	summary_payload! = |path, mode, zb| {
@@ -1242,7 +1255,7 @@ Report :: [].{
 		# polarization covers the activities the view marks `polarized`, split by
 		# the activity_intensity view: HR zones (easy Z1-Z2, moderate Z3, hard
 		# Z4-Z5) for a session with a representative HR stream, else its power or
-		# pace split. A session whose split stands on an unjudged FTP holds no
+		# pace split. A session whose split stands on an unjudged threshold holds no
 		# class (the view's `unjudged`), so the shares cover the rest, and
 		# split_unjudged_sessions and split_unjudged_s say what they leave out.
 		# polarization_known is the ambiguous-zero discriminator (ADR 0009) for
@@ -1431,6 +1444,10 @@ Report :: [].{
 			hard_days: {
 				d14: (hard_d14).to_i64_wrap(),
 				d28: hd.d28,
+				# the sessions in each window whose split is not known (an
+				# unjudged threshold): while above 0, d14 and d28 are a floor
+				unjudged_d14: hd.unjudged_d14,
+				unjudged_d28: hd.unjudged_d28,
 				spacing_median_days_28d: match spacing {
 					Known(g) => g
 					Unknown => 0

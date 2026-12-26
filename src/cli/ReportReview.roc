@@ -207,7 +207,7 @@ ReportReview :: [].{
 		total = easy + moderate + hard
 		polarization_known : Bool
 		polarization_known = total > 0
-		# the polarized sessions split against an unjudged FTP, which the shares
+		# the polarized sessions split against an unjudged threshold, which the shares
 		# leave out
 		unjudged = List.keep_if(acts, |a| a.pol == 1 and a.uj == 1)
 		hard_day_strs = List.fold(acts, [], |acc, a| if (a.hsess == 1 and !(List.contains(acc, a.adate))) List.append(acc, a.adate) else acc)
@@ -303,6 +303,10 @@ ReportReview :: [].{
 				split_unjudged_sessions: List.len(unjudged).to_i64_wrap(),
 				split_unjudged_s: List.fold(unjudged, 0, |acc, a| acc + a.mt),
 				hard_days: hard_day_strs,
+				# every session of the week whose split is not known (an unjudged
+				# threshold), lifting included: while above 0, hard_days lists the
+				# hard days among the sessions whose split is known
+				hard_days_unjudged_sessions: List.len(List.keep_if(acts, |a| a.uj == 1)).to_i64_wrap(),
 				hard_spacing_median_days: match spacing {
 					Known(n) => n
 					Unknown => 0
@@ -352,7 +356,7 @@ ReportReview :: [].{
 			|l| "  ${l}",
 		)
 		# the shares cover the sessions whose split is known; those split
-		# against an unjudged FTP are named under them
+		# against an unjudged threshold are named under them
 		left_out = Render.unjudged_note(p.intensity.split_unjudged_sessions, p.intensity.split_unjudged_s)
 		intensity_head =
 			if p.intensity.polarization_known {

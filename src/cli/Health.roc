@@ -691,7 +691,7 @@ Health :: [].{
 	# (Metrics.usable_hr_sql), with an output to set it against (power, or a
 	# distance; a ride's power alone, since a rider's speed follows the
 	# terrain), and with both. `unjudged` counts the sport's sessions of 20
-	# minutes or more whose split stands on an unjudged FTP (the view's
+	# minutes or more whose split stands on an unjudged threshold (the view's
 	# `unjudged`), which are not among them: whether they were steady is not
 	# known.
 	SteadyCount : { sport : Str, sessions : I64, with_hr : I64, with_output : I64, with_both : I64, unjudged : I64 }
@@ -714,7 +714,7 @@ Health :: [].{
 	# `Readable` when a session of a family they read carries both heart rate
 	# and an output, and each marker's own reason then stands. Otherwise, in
 	# order: no steady session at all, with sessions whose split stands on an
-	# unjudged FTP (Unjudged) or without; steady sessions of sports they do not
+	# unjudged threshold (Unjudged) or without; steady sessions of sports they do not
 	# read carrying both (walks and hikes with GPS and a strap), with their
 	# names and count; steady sessions with heart rate and nothing to set it
 	# against (a class, an elliptical, a lift); and steady sessions without
@@ -773,7 +773,7 @@ Health :: [].{
 		match c {
 			Readable => ""
 			NoSteady => "no session in ${days} days was steady, 20 minutes or more and not hard, the sessions efficiency and durability read"
-			Unjudged(n) => "whether ${if (n == 1) "your one session" else "your ${n.to_str()} sessions"} of 20 minutes or more in ${days} days ${plural(n, "was", "were")} steady is not known: ${plural(n, "it was", "each was")} split against an FTP heart rate judged none of the bests behind, which may be easy output"
+			Unjudged(n) => "whether ${if (n == 1) "your one session" else "your ${n.to_str()} sessions"} of 20 minutes or more in ${days} days ${plural(n, "was", "were")} steady is not known: stride knows of no hard effort to compare ${plural(n, "it", "them")} with"
 			NotRead(ns, n) => "${some(n, ns)} heart rate and speed, and efficiency and durability read only rides, runs, rows and swims"
 			NoOutput(ns, n) => "${some(n, ns)} heart rate and no power or speed to set it against"
 			NoHr(n) => if (n == 1) "the one steady session in ${days} days carries no heart rate" else "none of the ${n.to_str()} steady sessions in ${days} days carries heart rate"
@@ -789,7 +789,7 @@ Health :: [].{
 			"sport_not_read" => "a steady ride, run, row or swim of 20 minutes or more, recorded with heart rate, is what they read"
 			"no_output" => "a steady ride, run, row or swim recorded with heart rate and power or a distance is what they read"
 			"no_hr" => "a heart-rate strap, or a watch recording heart rate, gives them one"
-			"split_unjudged" => "heart rate recorded through a steady session gives them one, and judges the FTP its split stands on; a marked test or a recent best effort told to stride settles that FTP alone"
+			"split_unjudged" => "heart rate recorded through a steady session gives them one; telling stride one recent best effort, or a heart-rate strap on one hard session, says which sessions were steady"
 			"too_few" => "two steady sessions of one sport with heart rate in each half of ${marker_days.to_str()} days set it"
 			"no_drift" => "a steady session recorded with heart rate and power, or a run or swim with speed, gives a drift reading"
 			"output_not_held" => "a steady session whose second half holds its first half's output within ${Fmt.tenths(Fmt.tenths_of(steady_output_pct))}% gives one"
@@ -1081,7 +1081,7 @@ Health :: [].{
 	# How hard the sessions behind a curve's bests were, in one of the two
 	# windows the curve compares: the sessions holding a best, those the
 	# activity_intensity view could split none of or split only against an
-	# unjudged FTP, whose split is not known, and those it calls hard.
+	# unjudged threshold, whose split is not known, and those it calls hard.
 	WindowEffort : { sessions : I64, unsplit : I64, hard : I64 }
 
 	# What the two windows' bests can say, this window against the one
@@ -1591,9 +1591,13 @@ Health :: [].{
 					if List.is_empty(List.keep_if(a.items, |i| i.value != no_threshold_value)) {
 						""
 					} else {
-						absent = List.len(List.keep_if(a.items, |i| !Str.is_empty(i.reason_code))).to_i64_wrap()
+						# a threshold heart rate judged none of the bests behind is set, and
+						# is named apart: it may stand on easy sessions
+						unjudged = List.len(List.keep_if(a.items, |i| i.reason_code == Scoring.unjudged_source)).to_i64_wrap()
+						absent = List.len(List.keep_if(a.items, |i| !Str.is_empty(i.reason_code) and i.reason_code != Scoring.unjudged_source)).to_i64_wrap()
 						total = List.len(List.keep_if(a.items, |i| i.value != no_threshold_value)).to_i64_wrap()
-						if (absent == 0) "every threshold is set" else if (absent == total) "no threshold is set yet" else "${absent.to_str()} of ${total.to_str()} thresholds ${if (absent == 1) "is" else "are"} not set yet"
+						easy = if (unjudged == 0) "" else ", ${unjudged.to_str()} of them may stand on easy sessions"
+						if (absent == 0) "every threshold is set${easy}" else if (absent == total) "no threshold is set yet" else "${absent.to_str()} of ${total.to_str()} thresholds ${if (absent == 1) "is" else "are"} not set yet${easy}"
 					}
 
 				Err(_) => ""
@@ -2100,7 +2104,7 @@ expect {
 # A walker's strapped walks and hikes carry heart rate and speed, and the
 # markers read neither sport; a gym-goer's elliptical and lifts carry heart
 # rate and nothing to set it against; strapless sessions carry no heart
-# rate; a strapless rider's sessions split against an unjudged FTP are not
+# rate; a strapless rider's sessions split against an unjudged threshold are not
 # known to be steady, and say so rather than that none was steady; and a
 # ride with heart rate and power leaves each marker's own reason standing.
 expect {
@@ -2126,7 +2130,7 @@ expect {
 		and (Health.efficiency_marker(none, [])).reason_code == "no_sessions"
 		and Health.steady_cause(unjudged) == Unjudged(56) and Health.steady_cause([{ ..k("Ride", 0, 0, 0, 0), unjudged: 1 }]) == Unjudged(1)
 		and eu.reason_code == "split_unjudged"
-		and eu.reason == "whether your 56 sessions of 20 minutes or more in 90 days were steady is not known: each was split against an FTP heart rate judged none of the bests behind, which may be easy output"
+		and eu.reason == "whether your 56 sessions of 20 minutes or more in 90 days were steady is not known: stride knows of no hard effort to compare them with"
 		and (Health.durability_marker(Health.durability([]), unjudged)).reason == eu.reason
 		and Health.steady_cause(List.concat(unjudged, strapless)) == NoHr(6)
 		and Health.efficiency_marker(none, rider) == none
@@ -2308,6 +2312,22 @@ expect {
 		and List.map(a.items, |i| i.reason_code) == ["", "none_hard", "pace_unreadable"]
 		and Health.verdict_sentence(areas, e) == "your data is sound; 2 of 3 thresholds are not set yet; steady cycling shows +6% power per heartbeat since September."
 		and !(Metrics.has_coaching_language(Health.verdict_sentence(areas, e)))
+}
+
+# Two thresholds set from bests heart rate judged none of: each item carries
+# `unjudged`, the area asks for attention, and the verdict calls both set
+# and says they may stand on easy sessions, never that none is set.
+expect {
+	t0 = { value: 0.0, kind: "", date: "" }
+	no = { kind: "", date: "" }
+	no_told = { effort: "", relation: "", date: "" }
+	row = |sport, v| Health.with_told(Health.row(Metric, { sport, setting: "", signal: "power", value: v, test: t0, expired: no }, { ..w0, judged: 0, best: v / 0.95 }), no_told, Bool.True)
+	a = Health.thresholds_area(Metric, [row("Ride", 114.0), row("Rowing", 103.0)], [], [])
+	areas = [Health.data_area(counts0), Health.scoring_area(counts0), Health.sync_area(counts0), a]
+	none = Health.efficiency([], 0)
+	List.map(a.items, |i| i.reason_code) == ["unjudged", "unjudged"]
+		and a.state == "check"
+		and Health.verdict_sentence(areas, none) == "your data is sound; every threshold is set, 2 of them may stand on easy sessions."
 }
 
 # summary's lead, pinned whole

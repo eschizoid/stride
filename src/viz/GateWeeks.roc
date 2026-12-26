@@ -129,6 +129,11 @@ GateWeeks :: [].{
 			and List.all(so_far, |p| List.any(cols, |c| c.running and centred(p, c.cx) and p.box.y + p.box.h <= c.under and p.box.y + p.box.h >= c.under - 8.0))
 	}
 
+	# every other week's endurance time split against an unjudged threshold
+	# alone, and the rest with some of it so and some strength beside it
+	partly_unknown : List(Db.ZoneWeek) -> List(Db.ZoneWeek)
+	partly_unknown = |zones| List.map_with_index(zones, |w, i| if (i % 2 == 0) { ..w, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 5400, unjudged_s: 5400 } else { ..w, unjudged_s: 1800, lift_s: 900 })
+
 	weeks_models : U8 -> List({ name : Str, model : Ui.Model })
 	weeks_models = |view|
 		List.join(
@@ -147,6 +152,7 @@ GateWeeks :: [].{
 								{ name: "${a.name} ${mode} split by power and pace alone at ${GateKit.size_name(sz)}", model: { ..base, weeks: { ..base.weeks, basis: { hr: 0, power_pace: 12, avg_only: 0, unjudged: 0 } } } },
 								{ name: "${a.name} ${mode} with heart-rate averages alone at ${GateKit.size_name(sz)}", model: { ..base, data: [{ ctl: 1.0, atl: 1.0, tsb: 0.0, tss: 10.0 }], weeks: { ..base.weeks, zones: [], ramp: [], basis: { hr: 0, power_pace: 0, avg_only: 5, unjudged: 0 } } } },
 								{ name: "${a.name} ${mode} unsplit with no zones set at ${GateKit.size_name(sz)}", model: { ..base, data: [{ ctl: 1.0, atl: 1.0, tsb: 0.0, tss: 10.0 }], weeks: { ..base.weeks, zones: [], ramp: [], hr_zones: NotSet, basis: { hr: 0, power_pace: 0, avg_only: 5, unjudged: 0 } } } },
+								{ name: "${a.name} ${mode} partly not known at ${GateKit.size_name(sz)}", model: { ..base, weeks: { ..base.weeks, zones: partly_unknown(base.weeks.zones) } } },
 								{ name: "${a.name} ${mode} at its edges at ${GateKit.size_name(sz)}", model: { ..base, weeks: { ..base.weeks, zones: edge_zones(base.weeks.zones), ramp: edge_ramp(base.weeks.ramp) } } },
 								{ name: "${a.name} ${mode} with gains alone at ${GateKit.size_name(sz)}", model: { ..base, weeks: { ..base.weeks, ramp: signed_ramp(base.weeks.ramp, 1) } } },
 								{ name: "${a.name} ${mode} with losses alone at ${GateKit.size_name(sz)}", model: { ..base, weeks: { ..base.weeks, ramp: signed_ramp(base.weeks.ramp, -1) } } },
@@ -237,6 +243,17 @@ expect {
 
 # a split is called heart-rate free only with some split and none of it by
 # heart rate, and a fixture with zones set draws one
+# the plot keeps plot_least of height under every headline it is drawn
+# with, the headline falling back to a shorter form, down to its shortest,
+# while a longer one would squeeze it
+expect List.all(
+	List.keep_if(GateWeeks.weeks_models(6), |e| Zones.charted(e.model)),
+	|e| {
+		lay = Zones.layout(e.model, GateKit.measure)
+		lay.bot - lay.top >= Zones.plot_least or Str.join_with(lay.head, " ") == (List.last(Zones.headlines(e.model)) ?? "")
+	},
+)
+
 expect Zones.no_hr_split({ ..Db.no_basis, power_pace: 3 }) and !(Zones.no_hr_split({ ..Db.no_basis, hr: 1, power_pace: 3 })) and !(Zones.no_hr_split(Db.no_basis))
 expect List.any(
 	GateWeeks.weeks_models(6),

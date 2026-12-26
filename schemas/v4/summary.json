@@ -770,7 +770,9 @@
         "spacing_median_days_28d",
         "spacing_known",
         "days_since_last",
-        "days_since_known"
+        "days_since_known",
+        "unjudged_d14",
+        "unjudged_d28"
       ],
       "additionalKeys": false,
       "properties": {
@@ -791,6 +793,14 @@
         },
         "days_since_known": {
           "type": "boolean"
+        },
+        "unjudged_d14": {
+          "type": "integer",
+          "description": "Sessions in the last 14 days whose split stands on a threshold heart rate judged none of the bests behind (`unjudged`), so whether they were hard is not known. While above 0, d14 counts the hard days among the sessions whose split is known, a floor."
+        },
+        "unjudged_d28": {
+          "type": "integer",
+          "description": "As unjudged_d14, over 28 days, for d28."
         }
       }
     },
