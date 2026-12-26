@@ -133,22 +133,30 @@ DemoDraw :: [].{
 	# Everything a clip needs, read from `root` (which holds clips/, rigs/,
 	# equipment/ and skins/). Legal in a task only: the reads wait. The
 	# parsing then runs on the frame thread, as all of a task's work does.
-	# The library read as far as a clip needs without the screen: its
-	# bytes, its body's rig and the skin picture it is drawn in, for a
-	# package's check that the window finds its library (main.roc's
-	# --check-demo). The skin is read, not decoded, which needs a screen.
-	check! : Files.ReadDir, Str, Str => Try({ joints : U64, frames : U64 }, DemoData.Why)
+	# The library read as far as a clip needs without drawing it: the
+	# clip's bytes, its body's rig, every piece of equipment it holds or
+	# stands among, and the skin picture's bytes, for a package's check that
+	# the window finds its library (main.roc's --check-demo, which decodes
+	# the picture).
+	check! : Files.ReadDir, Str, Str => Try({ joints : U64, frames : U64, kits : U64, skin : List(U8) }, DemoData.Why)
 	check! = |root, clip_file, body| {
 		clip_bytes = read!(root, "clips/${clip_file}")?
 		rig_name = DemoData.clip_rig(clip_bytes, clip_file)?
 		rig = DemoData.read_rig(read_text!(root, "rigs/${rig_name}.json")?, read!(root, "rigs/${rig_name}.bin")?, "${rig_name}.bin")?
 		clip = DemoData.read_clip(clip_bytes, { joints: List.len(rig.joints), tris: List.len(rig.tris) }, clip_file)?
-		skin = read!(root, "skins/${body}.png")?
-		if List.is_empty(skin) {
-			Err(Short("skins/${body}.png"))
-		} else {
-			Ok({ joints: List.len(rig.joints), frames: clip.frames })
+		held = match clip.prop {
+			NoProp => []
+			Bar(name) => [name]
+			Held(name, _) => [name]
 		}
+		names = List.join([held, clip.stationary, List.map(clip.pieces, |p| p.name)])
+		var $kits = 0
+		for name in names {
+			_ = DemoData.read_kit(read_text!(root, "equipment/${name}.json")?, read!(root, "equipment/${name}.bin")?, "${name}.bin")?
+			$kits = $kits + 1
+		}
+		skin = read!(root, "skins/${body}.png")?
+		Ok({ joints: List.len(rig.joints), frames: clip.frames, kits: $kits, skin })
 	}
 
 	load! : Files.ReadDir, Assets.Store, Str, Facts => Try(Loaded, DemoData.Why)
@@ -247,7 +255,9 @@ DemoDraw :: [].{
 
 	# The window's frame interval, smoothed over about a second, and how long
 	# it has stayed over the budget.
-	Pace : { mean : F32, over : F32 }
+	# the smoothed frame time, how long it has run over slow_frame, and
+	# whether the last frame came at the asked rate
+	Pace : { mean : F32, over : F32, prev : Bool }
 
 	start : Loaded, Look, DemoView.Ask, { pose_gap : F32, split : Bool } -> Run
 	start = |demo, chosen, ask, how| {
@@ -276,7 +286,7 @@ DemoDraw :: [].{
 			pose_gap: how.pose_gap,
 			split: Bool.False,
 			lighter: Bool.False,
-			pace: { mean: 1.0 / 60.0, over: 0 },
+			pace: { mean: 1.0 / 60.0, over: 0, prev: Bool.False },
 		}
 		# the first pose is worked out whole, so the first frame shows a body
 		posed = form_pose(run0)
@@ -492,27 +502,37 @@ DemoDraw :: [].{
 
 	# The page's input for a frame: seconds since the last, and the pointer
 	# over the stage (a drag in points while a button is held, wheel steps).
-	Input : { dt : F32, drag_x : F32, drag_y : F32, wheel : F32, paced : Bool }
+	Input : { dt : F32, drag_x : F32, drag_y : F32, wheel : F32, paced : Bool, split : Bool }
 
 	# The lighter body takes over once the window's frames have come slower
-	# than one in 50 a second, smoothed over about a second, for two seconds
+	# than slow_frame, smoothed over about a second, for two seconds
 	# running; a frame longer than a quarter second (a load, a stall) does
-	# not count, and neither does a frame the window slowed on purpose
-	# (Input.paced). The demo keeps the lighter body until it is opened
-	# again, so it never switches back and forth.
+	# not count, and neither does a frame the window slowed on purpose or
+	# the first after one (pace_after). The demo keeps the lighter body
+	# until it is opened again, so it never switches back and forth.
 	paced_by : Pace, F32 -> Pace
 	paced_by = |p, dt|
 		if dt <= 0 or dt > 0.25 {
 			p
 		} else {
 			mean = p.mean + F32.min(1, dt) * (dt - p.mean)
-			{ mean, over: if (mean > 1.0 / 50.0) p.over + dt else 0 }
+			{ ..p, mean, over: if (mean > slow_frame) p.over + dt else 0 }
 		}
 
-	# the pace after a frame: judged on a frame at the asked rate, kept as
-	# it was over a frame the window slowed on purpose
+	# The pace after a frame: judged on a frame at the asked rate whose
+	# frame before came at it too, kept as it was otherwise. The first frame
+	# back after the window slowed on purpose (a rest, another tab) carries
+	# the slow frame's time, so it says nothing of the machine.
 	pace_after : Pace, Input -> Pace
-	pace_after = |p, input| if (input.paced) paced_by(p, input.dt) else p
+	pace_after = |p, input| {
+		judged = if (input.paced and p.prev) paced_by(p, input.dt) else p
+		{ ..judged, prev: input.paced }
+	}
+
+	# the frame the lighter body answers: slower than 24 a second, a fifth
+	# under the 30 a second a playing movement asks
+	slow_frame : F32
+	slow_frame = 1.0 / 24.0
 
 	slow : Pace -> Bool
 	slow = |p| p.over >= 2
@@ -538,18 +558,24 @@ DemoDraw :: [].{
 		frame = DemoView.advance(run2.frame, input.dt, { fps: clip.fps, rate: form.rate, speed: ask.speed, frames: clip.frames, playing: ask.playing })
 		turn = DemoView.wheel(DemoView.drag(run2.turn, input.drag_x, input.drag_y), input.wheel)
 		run = { ..run2, frame, turn, view_t: F32.min(1, run2.view_t + input.dt / 0.45), since: run2.since + input.dt }
-		due = run.dirty or (ask.playing and run.since >= run.pose_gap)
+		due = run.dirty or (ask.playing and pose_due(run.since, run.pose_gap))
 		match run.stage {
 			Skinned(pts, posed) => shade({ ..run, pts }, posed)
 			Idle if due => {
 				posed = form_pose(run)
 				pts = DemoPose.skin(body_of(run).rig, posed.mats)
 				skinned = { ..run, since: 0, dirty: Bool.False }
-				if (run.split) { ..skinned, stage: Skinned(pts, posed) } else shade({ ..skinned, pts }, posed)
+				if (run.split and input.split) { ..skinned, stage: Skinned(pts, posed) } else shade({ ..skinned, pts }, posed)
 			}
 			Idle => run
 		}
 	}
+
+	# Whether a new pose is due: once its gap has nearly passed, within a
+	# quarter of it, so a frame that comes a little early at 30 frames a
+	# second still carries its pose and none is skipped.
+	pose_due : F32, F32 -> Bool
+	pose_due = |since, gap| since >= gap * 0.75
 
 	# whether the run shows a whole pose and has none half made: nothing to
 	# repaint, no pose half worked out

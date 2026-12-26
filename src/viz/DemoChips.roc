@@ -30,6 +30,8 @@ DemoChips :: [].{
 	clock : StateLifts.Demo -> List(Want)
 	clock = |d| {
 		ask = d.ask
+		# a movement resting for want of a touch shows as paused
+		playing = ask.playing and !(d.rested)
 		form = match ask.mistake {
 			Wrong(_) => [{ labels: ["wrong", "right"], chosen: 0, acts: [Form(Bool.False), Form(Bool.True)] }]
 			Right(_) => [{ labels: ["wrong", "right"], chosen: 1, acts: [Form(Bool.False), Form(Bool.True)] }]
@@ -39,7 +41,7 @@ DemoChips :: [].{
 		List.concat(
 			form,
 			[
-				{ labels: [if (ask.playing) "pause" else "play"], chosen: if (ask.playing) 1 else 0, acts: [Pause] },
+				{ labels: [if (playing) "pause" else "play"], chosen: if (playing) 1 else 0, acts: [Pause] },
 				{ labels: [speed], chosen: if (ask.speed > 0.75) 1 else 0, acts: [Slower] },
 				{ labels: ["woman", "man"], chosen: if (d.body == "female") 0 else 1, acts: [Body("female"), Body("male")] },
 			],

@@ -417,11 +417,14 @@ its form between wrong and right, SPACE pauses, the comma slows the clip to half
 over the body turns it and the wheel zooms. A lift the name table joins to no exercise keeps the stage for its chart and
 says so, and a library the window cannot read says why for every lift. `UpdateDemo` steps it and asks main.roc for the
 catalogue and the clip, each read on a task. The window reads the library in place from the folder a package's launcher
-names with `--demo=`, or from `assets/demo/data` under the launch directory in a checkout; `--check-demo` reads one clip
-without the screen, says what it read and ends, which packaging runs on each package. The movement plays at the window's
-full rate while its page shows and the window is not minimised, for half a minute after the window loses the focus, and
-stops after that; only frames at that rate decide the lighter body. A still window (`STRIDE_VIZ_STILL`) holds the first
-pose and waits for it before a capture. The modules:
+names with `--demo=`, or from `assets/demo/data` under the launch directory in a checkout; `--check-demo` reads the
+catalogue, one clip, its equipment and its skin without drawing, says what it read and ends, which packaging runs on
+each package. The movement plays at 30 frames a second, at the window's full rate only while the body turns, zooms or
+eases to a mistake's view. It rests a minute after the last sign of life on the page, a key, a click, the pointer over
+the stage or a directive the window applied, focused or not, and the pause chip says so; minimised or on another tab it
+stops at once. Only frames at the asked rate, each after another, decide the lighter body, and none while a recording
+paces the window. A still window (`STRIDE_VIZ_STILL`) holds the first pose and waits for it before a capture. The
+modules:
 
 - `DemoData` reads a body, a clip and a piece of equipment from their bytes. Every way a file can be missing, short or
   wrong is a stated reason (`DemoData.say`), never a crash. A joint's pivot and whether it carries its points in its own
@@ -435,12 +438,12 @@ pose and waits for it before a capture. The modules:
   and enters no number (ADR 0026).
 - `DemoView` frames the clip's view in the stage the page passes, turns and zooms it with the pointer, eases to a
   mistake's own view, and walks the clip's frames at the speed asked.
-- `DemoDraw` loads a demo on a task and draws it in the stage, clipped to it. A pose is worked out in two stages, the
-  skin on one frame and the light and vertices on the next, at most thirty poses a second, so no frame carries a whole
-  pose. Every colour it draws, the figure's tint and light, the floor, the equipment and the stage behind included, is
-  the caller's, in `DemoDraw.Look`. It draws the whole body while the window holds its frame rate and the one-centimetre
-  body once two seconds of frames have come slower than one in 50 a second, keeping it until the demo is opened again,
-  so it never switches back and forth.
+- `DemoDraw` loads a demo on a task and draws it in a picture of its own. At most thirty poses a second: at the window's
+  full rate a pose is worked out over two frames, the skin on one and the light and vertices on the next, and at the 30
+  a second a playing movement asks, one a frame. Every colour it draws, the figure's tint and light, the floor and the
+  equipment included, is the caller's, in `DemoDraw.Look`. It draws the whole body while the window holds its rate and
+  the one-centimetre body once two seconds of frames at the asked rate have come slower than 24 a second, keeping it
+  until the demo is opened again, so it never switches back and forth.
 - `DemoLod` makes a lighter body for a slower machine: skin points gathered in cubes, a cube's drawn vertices kept apart
   by their place in the picture, so the geometry never opens at an edge and no triangle samples across the picture's
   islands.

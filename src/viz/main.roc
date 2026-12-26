@@ -1442,22 +1442,39 @@ update! = |model0, program_input, io| {
 		demo_model = { ..model, win, full, shift, ui_scale: layout.scale, lifts: lifts1 }
 		demo_at = demo_box_px(demo_model)
 		demo_scale = if (layout.scale > 0.0) layout.scale else 1.0
-		# the movement plays at the window's full rate while it is on screen
-		# (UpdateDemo.plays_on), and a still window holds its first pose
-		demo_in = { ..lifts1.demo, away: UpdateDemo.away_after(lifts1.demo.away, program_input.window.focus == Focused, tick) }
-		demo_plays = UpdateDemo.plays_on(demo_in, { on_page: view == 9, minimized: program_input.window.minimization == Minimized, tick })
+		# The movement plays while its page shows and the window is not
+		# minimised, and rests a minute after the last sign of life on the
+		# page: a key, a click, the pointer over the stage, or a directive the
+		# window applied, focused or not (UpdateDemo.plays_on). Its frames
+		# judge the machine only while it plays and no recording paces the
+		# window; a recording, whose frames come in fixed thirtieths of a
+		# second, keeps it awake and works a whole pose out each frame; and a
+		# still window holds its first pose.
+		demo_plays = UpdateDemo.plays_on(lifts1.demo, { on_page: view == 9, minimized: program_input.window.minimization == Minimized })
+		demo_recording = match program_input.capture {
+			Active(_) => Bool.True
+			_ => Bool.False
+		}
+		demo_pointer = { x: m0.x, y: m0.y, dx: (d.mouse.delta()).x / demo_scale, dy: (d.mouse.delta()).y / demo_scale, down: d.mouse.is_button_down(Left), wheel: (d.mouse.wheel_delta()).y }
+		stage_box = (LiftPage.page(demo_model)).stage
+		over_stage = m0.x >= stage_box.x and m0.x <= stage_box.x + stage_box.w and m0.y >= stage_box.y and m0.y <= stage_box.y + stage_box.h
+		demo_touched = UpdateDemo.touched({ directive: directive.has_d, on_page: view == 9, input: !(List.is_empty(d.events)) or List.any(d.keys, |k| k != 0) or d.mouse.is_button_pressed(Left) or (over_stage and (demo_pointer.dx != 0 or demo_pointer.dy != 0 or demo_pointer.wheel != 0)) })
 		demo_step = UpdateDemo.step({
-			demo: demo_in,
+			demo: lifts1.demo,
 			lift: (LiftPage.open_lift(demo_model)).map_ok(|l| l.exercise) ?? "",
 			box: demo_at.pt,
 			box_px: demo_at.px,
 			keys: if (coach_has_keys or typing0) dk else d0,
-			pointer: { x: m0.x, y: m0.y, dx: (d.mouse.delta()).x / demo_scale, dy: (d.mouse.delta()).y / demo_scale, down: d.mouse.is_button_down(Left), wheel: (d.mouse.wheel_delta()).y },
+			pointer: demo_pointer,
 			dt: if (model.still) 0 else program_input.time.elapsed_seconds,
 			active: view == 9,
 			wants: held or (directive.has_d and (directive.mistake != "" or directive.muscle != "")),
 			typing: lifts1.find.on,
-			paced: demo_plays and !(model.still),
+			paced: demo_plays and !(model.still) and !demo_recording,
+			live: view == 9 and program_input.window.minimization != Minimized and !(model.still),
+			touched: demo_touched or demo_recording,
+			tick,
+			split: lifts1.demo.full and !demo_recording,
 			act: if (view == 9 and d.mouse.is_button_pressed(Left)) LiftStage.click(demo_model, Scene.measure_of(demo_model), m0.x, m0.y) else NoAct,
 		})
 		demo_folder = if (lifts1.demo.dir == "") demo_checkout else lifts1.demo.dir
@@ -1934,8 +1951,9 @@ update! = |model0, program_input, io| {
 		glow_on2 = if (d.is_key_pressed(KeyG)) (!model.glow_on) else model.glow_on
 		# full rate while anything on screen still moves: the splash, a
 		# loading note, a view's arrival, a capture, a recording, playback
-		# running, a street-map tile on its way, or a lift's movement playing
-		busy = UpdateList.moving({ ..model, map: { ..model.map, list: list2 } }, tick) or Map.gliding(map_glide2, tick) or UpdateMap.waiting(model) or (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace.loading or ghost_loading2 or rec_active or Captures.capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < Frame.view_anim_ticks) or demo_plays
+		# running, or a street-map tile on its way; a lift's movement asks its
+		# own rate on top (UpdateDemo.frame_rate)
+		busy = UpdateList.moving({ ..model, map: { ..model.map, list: list2 } }, tick) or Map.gliding(map_glide2, tick) or UpdateMap.waiting(model) or (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace.loading or ghost_loading2 or rec_active or Captures.capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < Frame.view_anim_ticks)
 		# the athlete at work: any key, click, wheel notch or pointer move,
 		# a resize, a directive from the coach, or a new screen on the coach
 		# terminal
@@ -1944,8 +1962,9 @@ update! = |model0, program_input, io| {
 		typing_used = (typing_on and !(List.is_empty(d0.events))) or TermKeys.holding(typed.held) or !(List.is_empty(sending.out.queued)) or sending.out.busy
 		used = !List.is_empty(d.events) or typing_used or List.any(d.keys, |k| k != 0) or pointer.x != 0.0 or pointer.y != 0.0 or wheel.x != 0.0 or wheel.y != 0.0 or d.mouse.is_button_down(Left) or d.mouse.is_button_down(Right) or win.w != model.win.w or win.h != model.win.h or directive.has_d or coach_fresh or pane2.open != model.pane.open or pane2.focus != model.pane.focus or dragging
 		last_active = if (used) tick else model.last_active
-		_ = Window.set_target_fps!(Capped(Frame.frame_rate({ busy, tick, last_active })))
-		Ok({ ..model, map: { ..model.map, data: map2, speed: map_speed2, marks: map_marks2, tiles: tile_plan.slots, source: map_source2, planned: (if (planning) { cam: map_rest, tick } else model.map.planned), plan_due: (model.map.plan_due and !planning) or listing.opened, list: list2, naming: naming2, heat: map_heat2, play: map_play2, painted_view: (if (map_paint2) view2 else model.map.painted_view), load: (if (map_spawn) Loading else model.map.load), gen: map_gen2, cam: map_cam2, moved: map_moved2, glide: map_glide2, place: map_place2, drag: map_drag2, swipe: map_swipe2, card: map_card3, rt: map_rt2, paint: map_paint2, painted: (if (map_paint2) map_shown else model.map.painted), sharpen: model.map.sharpen and !map_paint2, paint_tick: (if (map_paint2) tick else model.map.paint_tick) }, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), tick, view_anim, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, list_wheel: list_wheel2, sync: sync2, now_secs: now, scale_at: scale_at2, pane: pane2, pane_save: pane_save2, publish: publish2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b, trace: { ..model.trace, zoom: trace_zoom2, swipe: trace_swipe2, pan: trace_pan2, sel: want_sel2, refetch: Bool.False, gen: trace_gen2, loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace.loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, samples: trace2, segs: segs2m, dur: trace_dur2, day: trace_day2, unit: trace_unit2, splits: trace_splits2, laps: trace_laps2, sets: trace_sets2, hr: trace_hr2, wbal: trace_wbal2, cadence: trace_cad2, layers: layers2, sport: want_sport2 }, curve: { ..model.curve, bests_off: bests_off2, days: want_days, family: want_family }, coach: { ..model.coach, link: coach2, typing: typing2, telling: (if (panel_on) model.coach.telling else ""), emoji: (if (emoji_asks) Reading else model.coach.emoji) }, settings: { ..model.settings, ui: set_ui2 }, health: { ..model.health, off: health_off2, read: health2, due: Bool.False, gen: health_gen2 }, career: { ..model.career, spine_idx: spine_idx }, lifts: lifts2, weeks: { ..model.weeks, cursor: week_cursor3 }, plan: { ..model.plan, week_off: week_off2, detail_day: detail_day2, detail: (if (detail_day2 != model.plan.detail_day) [] else model.plan.detail) } })
+		fps = UpdateDemo.frame_rate({ base: Frame.frame_rate({ busy, tick, last_active }), plays: UpdateDemo.plays_on(lifts2.demo, { on_page: view2 == 9, minimized: program_input.window.minimization == Minimized }), moving: demo_step.moving, full: Frame.full_fps })
+		_ = Window.set_target_fps!(Capped(fps))
+		Ok({ ..model, map: { ..model.map, data: map2, speed: map_speed2, marks: map_marks2, tiles: tile_plan.slots, source: map_source2, planned: (if (planning) { cam: map_rest, tick } else model.map.planned), plan_due: (model.map.plan_due and !planning) or listing.opened, list: list2, naming: naming2, heat: map_heat2, play: map_play2, painted_view: (if (map_paint2) view2 else model.map.painted_view), load: (if (map_spawn) Loading else model.map.load), gen: map_gen2, cam: map_cam2, moved: map_moved2, glide: map_glide2, place: map_place2, drag: map_drag2, swipe: map_swipe2, card: map_card3, rt: map_rt2, paint: map_paint2, painted: (if (map_paint2) map_shown else model.map.painted), sharpen: model.map.sharpen and !map_paint2, paint_tick: (if (map_paint2) tick else model.map.paint_tick) }, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), tick, view_anim, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, list_wheel: list_wheel2, sync: sync2, now_secs: now, scale_at: scale_at2, pane: pane2, pane_save: pane_save2, publish: publish2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b, trace: { ..model.trace, zoom: trace_zoom2, swipe: trace_swipe2, pan: trace_pan2, sel: want_sel2, refetch: Bool.False, gen: trace_gen2, loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace.loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, samples: trace2, segs: segs2m, dur: trace_dur2, day: trace_day2, unit: trace_unit2, splits: trace_splits2, laps: trace_laps2, sets: trace_sets2, hr: trace_hr2, wbal: trace_wbal2, cadence: trace_cad2, layers: layers2, sport: want_sport2 }, curve: { ..model.curve, bests_off: bests_off2, days: want_days, family: want_family }, coach: { ..model.coach, link: coach2, typing: typing2, telling: (if (panel_on) model.coach.telling else ""), emoji: (if (emoji_asks) Reading else model.coach.emoji) }, settings: { ..model.settings, ui: set_ui2 }, health: { ..model.health, off: health_off2, read: health2, due: Bool.False, gen: health_gen2 }, career: { ..model.career, spine_idx: spine_idx }, lifts: { ..lifts2, demo: { ..lifts2.demo, full: fps == Frame.full_fps } }, weeks: { ..model.weeks, cursor: week_cursor3 }, plan: { ..model.plan, week_off: week_off2, detail_day: detail_day2, detail: (if (detail_day2 != model.plan.detail_day) [] else model.plan.detail) } })
 	}
 }
 
@@ -2240,30 +2259,49 @@ demo_dir_of = |args| if (demo_arg_of(args) == "") demo_checkout else demo_arg_of
 expect demo_dir_of(["stride-viz", "/h/.stride", "/h"]) == "assets/demo/data"
 	and demo_dir_of(["stride-viz", "/h/.stride", "/h", "--demo=/Applications/Stride.app/Contents/Resources/demo/data"]) == "/Applications/Stride.app/Contents/Resources/demo/data"
 
-# With --check-demo the window reads one clip of its library, the goblet
-# squat on the woman's body, without opening its screen, says what it read
-# or why it could not, and ends: the packages' check that each finds its
-# library where its launcher says. The host ends an app that stops here
-# with status 1 whatever code it gives, so the check reads the line.
+# With --check-demo the window reads its library as a lift opens it, the
+# catalogue, the goblet squat on the woman's body, its dumbbell and its
+# skin picture, decoded, without drawing, says what it read or why it
+# could not, and ends: the packages' check that each finds its library
+# where its launcher says. The host ends an app that stops here with
+# status 1 whatever code it gives, so the check reads the line.
 check_demo! : App.Io, Str => I64
-check_demo! = |io, dir_name|
-	match io.files().open_dir_read!(dir_name) {
-		Err(_) => {
-			_ = io.stderr().line!("check-demo: the lift demo library is not at ${dir_name}")
-			1
-		}
+check_demo! = |io, dir_name| {
+	said = match io.files().open_dir_read!(dir_name) {
+		Err(_) => Err("the lift demo library is not at ${dir_name}")
 		Ok(dir) =>
-			match DemoDraw.check!(dir, "dumbbell-goblet-squat-female.bin", "female") {
-				Ok(r) => {
-					_ = io.stdout().line!("check-demo: ${dir_name} opens the goblet squat, ${U64.to_str(r.frames)} frames on a body of ${U64.to_str(r.joints)} joints")
-					0
-				}
-				Err(why) => {
-					_ = io.stderr().line!("check-demo: ${dir_name}: ${DemoData.say(why)}")
-					1
-				}
+			match DemoDraw.read_text!(dir, "catalog.json") {
+				Err(why) => Err(DemoData.say(why))
+				Ok(text) =>
+					match DemoCatalog.read(text) {
+						Err(Corrupt(why)) => Err(why)
+						Ok(entries) =>
+							match DemoCatalog.find(entries, "dumbbell-goblet-squat") {
+								Err(_) => Err("the catalogue has no goblet squat")
+								Ok(e) =>
+									match DemoDraw.check!(dir, DemoCatalog.clip_file(e, "female"), "female") {
+										Err(why) => Err(DemoData.say(why))
+										Ok(r) =>
+											match Assets.decode_texture!({ format: Png, bytes: r.skin }) {
+												Err(_) => Err("the skin picture does not decode")
+												Ok(_) => Ok("opens the goblet squat from a catalogue of ${U64.to_str(List.len(entries))}: ${U64.to_str(r.frames)} frames on a body of ${U64.to_str(r.joints)} joints, ${U64.to_str(r.kits)} piece of equipment, the skin decoded")
+											}
+									}
+							}
+					}
 			}
 	}
+	match said {
+		Ok(s) => {
+			_ = io.stdout().line!("check-demo: ${dir_name} ${s}")
+			0
+		}
+		Err(why) => {
+			_ = io.stderr().line!("check-demo: ${dir_name}: ${why}")
+			1
+		}
+	}
+}
 
 demo_catalog_task! : App.Io, Str => Try(List(DemoCatalog.Entry), Str)
 demo_catalog_task! = |io, dir_name| {
@@ -2272,8 +2310,21 @@ demo_catalog_task! = |io, dir_name| {
 	DemoCatalog.read(text).map_err(|Corrupt(s)| s)
 }
 
+# A clip opened on a task, and a line on the window's output saying which
+# clip opened from which folder, or why it did not: the packages' shapes
+# check reads it to know the launcher's folder is the one drawn from.
 demo_open_task! : App.Io, Str, Str, DemoDraw.Facts => Try(DemoDraw.Loaded, Str)
 demo_open_task! = |io, dir_name, clip, facts| {
+	r = demo_load!(io, dir_name, clip, facts)
+	_ = match r {
+		Ok(_) => io.stdout().line!("lift demo: ${clip} opened from ${dir_name}")
+		Err(why) => io.stdout().line!("lift demo: ${clip} did not open from ${dir_name}: ${why}")
+	}
+	r
+}
+
+demo_load! : App.Io, Str, Str, DemoDraw.Facts => Try(DemoDraw.Loaded, Str)
+demo_load! = |io, dir_name, clip, facts| {
 	dir = io.files().open_dir_read!(dir_name) ? |_| "the lift demo library is not at ${dir_name}"
 	store = Assets.open!(dir, IgnoreManifest) ? |_| "the lift demo library's pictures cannot be opened"
 	DemoDraw.load!(dir, store, clip, facts).map_err(DemoData.say)
