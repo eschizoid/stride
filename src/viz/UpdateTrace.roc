@@ -13,7 +13,7 @@ UpdateTrace :: [].{
 
 	# A picker row: the session's id, day, name and sport, and the channel its
 	# trace draws.
-	TraceId : { id : I64, day : Str, name : Str, sport : Str, chan : Str }
+	TraceId : { id : I64, day : Str, name : Str, sport : Str, chan : Str, word : Str }
 
 	# An empty filter admits every sport, which is what makes "" the whole menu.
 	sport_ok : Str, Str -> Bool
@@ -99,7 +99,7 @@ UpdateTrace :: [].{
 	entry_at = |ids, sel|
 		match List.get(ids, sel) {
 			Ok(te) => te
-			Err(_) => { id: 0, day: "", name: "", sport: "", chan: "" }
+			Err(_) => { id: 0, day: "", name: "", sport: "", chan: "", word: "" }
 		}
 
 	# the activity id at a picker slot, -1 when the slot is empty: the focus row
@@ -506,14 +506,14 @@ UpdateTrace :: [].{
 	}
 }
 
-expect UpdateTrace.id_at([{ id: 7, day: "d", name: "n", sport: "Ride", chan: "w" }], 0) == 7
+expect UpdateTrace.id_at([{ id: 7, day: "d", name: "n", sport: "Ride", chan: "w", word: "" }], 0) == 7
 expect UpdateTrace.id_at([], 0) == -1
 
 expect {
 	m = [
-		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
-		{ id: 2, day: "d2", name: "n2", sport: "WeightTraining", chan: Db.hr_chan },
-		{ id: 3, day: "d3", name: "n3", sport: "Ride", chan: Db.watts_chan },
+		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" },
+		{ id: 2, day: "d2", name: "n2", sport: "WeightTraining", chan: Db.hr_chan, word: "" },
+		{ id: 3, day: "d3", name: "n3", sport: "Ride", chan: Db.watts_chan, word: "" },
 	]
 	# a compatible pair survives the re-judgment
 	UpdateTrace.ghost_for_sel(m, 0, 2) == 2
@@ -532,8 +532,8 @@ expect {
 
 expect {
 	m = [
-		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
-		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
+		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" },
+		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, word: "" },
 	]
 	# a filter the shown session satisfies survives
 	UpdateTrace.sport_for_sel(m, 1, "Rowing") == "Rowing"
@@ -546,10 +546,10 @@ expect {
 expect {
 	# a metered ride, an unmetered ride, another metered ride, a metered row
 	m = [
-		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
-		{ id: 2, day: "d2", name: "n2", sport: "Ride", chan: Db.hr_chan },
-		{ id: 3, day: "d3", name: "n3", sport: "Ride", chan: Db.watts_chan },
-		{ id: 4, day: "d4", name: "n4", sport: "Rowing", chan: Db.watts_chan },
+		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" },
+		{ id: 2, day: "d2", name: "n2", sport: "Ride", chan: Db.hr_chan, word: "" },
+		{ id: 3, day: "d3", name: "n3", sport: "Ride", chan: Db.watts_chan, word: "" },
+		{ id: 4, day: "d4", name: "n4", sport: "Rowing", chan: Db.watts_chan, word: "" },
 	]
 	# stepping older from the watts ride at 0 SKIPS the bpm ride at 1
 	UpdateTrace.next_ghost(m, 0, 0, Bool.True) == 2
@@ -577,7 +577,7 @@ expect {
 
 expect {
 	# a mixed menu, newest first, as the picker orders it
-	m = [{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan }, { id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan }, { id: 3, day: "d3", name: "n3", sport: "Ride", chan: Db.watts_chan }]
+	m = [{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" }, { id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, word: "" }, { id: 3, day: "d3", name: "n3", sport: "Ride", chan: Db.watts_chan, word: "" }]
 	# unfiltered, "older" is simply the next index
 	UpdateTrace.next_admitted(m, 0, "", Bool.True) == 1
 		# filtered to Ride, the Rowing entry between them is skipped entirely
@@ -591,7 +591,7 @@ expect {
 }
 
 expect {
-	m = [{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan }, { id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan }, { id: 3, day: "d3", name: "n3", sport: "Ride", chan: Db.watts_chan }]
+	m = [{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" }, { id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, word: "" }, { id: 3, day: "d3", name: "n3", sport: "Ride", chan: Db.watts_chan, word: "" }]
 	UpdateTrace.first_admitted(m, "Rowing", 0) == 1
 		and UpdateTrace.first_admitted(m, "", 2) == 0
 		# a filter the menu cannot satisfy leaves the selection where it was
@@ -599,7 +599,7 @@ expect {
 }
 
 expect {
-	m = [{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan }, { id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan }, { id: 3, day: "d3", name: "n3", sport: "Ride", chan: Db.watts_chan }]
+	m = [{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" }, { id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, word: "" }, { id: 3, day: "d3", name: "n3", sport: "Ride", chan: Db.watts_chan, word: "" }]
 	UpdateTrace.sport_cycle(m) == ["", "Ride", "Rowing"]
 		and UpdateTrace.next_sport(m, "") == "Ride"
 		and UpdateTrace.next_sport(m, "Ride") == "Rowing"
@@ -618,7 +618,7 @@ expect {
 # first, the shown session and the ghost keep their sessions, and the cache
 # keeps only the entries before the first place a session landed
 expect {
-	row = |id, day| { id, day, name: "", sport: "Ride", chan: "w" }
+	row = |id, day| { id, day, name: "", sport: "Ride", chan: "w", word: "" }
 	picker = [row(50, "2026-11-15"), row(40, "2026-11-10"), row(30, "2026-11-10"), row(20, "2026-06-01")]
 	entry = { tr: [], hr: [], sg: [], du: 0.0, un: "", sp: [], lp: Db.no_laps, st: { rows: [], pasted: Bool.False }, wb: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: "" }, cd: Db.no_cad }
 	m0 = Gate.empty_model(Gate.default_size)
@@ -638,9 +638,9 @@ expect {
 # a day with two sessions resolves to the newest - index 0 of a
 # newest-first picker - not to whichever the fold visited last
 expect {
-	a = { id: 10, day: "2026-09-26", name: "morning", sport: "Ride", chan: "w" }
-	b = { id: 11, day: "2026-09-26", name: "evening", sport: "Ride", chan: "w" }
-	c = { id: 12, day: "2026-09-27", name: "c", sport: "Ride", chan: "w" }
+	a = { id: 10, day: "2026-09-26", name: "morning", sport: "Ride", chan: "w", word: "" }
+	b = { id: 11, day: "2026-09-26", name: "evening", sport: "Ride", chan: "w", word: "" }
+	c = { id: 12, day: "2026-09-27", name: "c", sport: "Ride", chan: "w", word: "" }
 	UpdateTrace.sel_for_day([c, b, a], "2026-09-26", 7) == 1
 		and UpdateTrace.sel_for_day([c, b, a], "2026-09-27", 7) == 0
 		and UpdateTrace.sel_for_day([c, b, a], "2026-01-01", 7) == 7
@@ -651,9 +651,9 @@ expect {
 # on a day carrying a rowing session (newer) and a ride (older), a ride on
 # screen ghosts the ride, not the newer session of the wrong kind
 expect {
-	live = { id: 1, day: "d0", name: "live", sport: "Ride", chan: "w" }
-	row = { id: 20, day: "2026-09-26", name: "row", sport: "Rowing", chan: "w" }
-	ride = { id: 21, day: "2026-09-26", name: "ride", sport: "Ride", chan: "w" }
+	live = { id: 1, day: "d0", name: "live", sport: "Ride", chan: "w", word: "" }
+	row = { id: 20, day: "2026-09-26", name: "row", sport: "Rowing", chan: "w", word: "" }
+	ride = { id: 21, day: "2026-09-26", name: "ride", sport: "Ride", chan: "w", word: "" }
 	UpdateTrace.ghost_for_day([live, row, ride], live, "2026-09-26", -1) == 2
 		and UpdateTrace.ghost_for_day([live, row, ride], live, "2026-01-01", -1) == -1
 		and UpdateTrace.ghost_for_id([live, row, ride], live, 21, -1) == 2
@@ -662,30 +662,30 @@ expect {
 }
 
 # no ghost: nothing moves and nothing is cleared
-expect UpdateTrace.ghost_after_reread(-1, [], [{ id: 1, day: "d", name: "n", sport: "Ride", chan: "w" }]) == { sel: -1, keep: Bool.True }
+expect UpdateTrace.ghost_after_reread(-1, [], [{ id: 1, day: "d", name: "n", sport: "Ride", chan: "w", word: "" }]) == { sel: -1, keep: Bool.True }
 
 # the ghost's session shifted one slot down behind a newer session: it
 # follows, and stays drawn
 expect {
-	a = { id: 10, day: "2026-09-01", name: "a", sport: "Ride", chan: "w" }
-	b = { id: 11, day: "2026-09-02", name: "b", sport: "Ride", chan: "w" }
-	c = { id: 12, day: "2026-09-03", name: "c", sport: "Ride", chan: "w" }
+	a = { id: 10, day: "2026-09-01", name: "a", sport: "Ride", chan: "w", word: "" }
+	b = { id: 11, day: "2026-09-02", name: "b", sport: "Ride", chan: "w", word: "" }
+	c = { id: 12, day: "2026-09-03", name: "c", sport: "Ride", chan: "w", word: "" }
 	UpdateTrace.ghost_after_reread(1, [b, a], [c, b, a]) == { sel: 2, keep: Bool.True }
 }
 
 # the ghost's session is gone from the re-read: dismissed, and cleared
 expect {
-	a = { id: 10, day: "2026-09-01", name: "a", sport: "Ride", chan: "w" }
-	b = { id: 11, day: "2026-09-02", name: "b", sport: "Ride", chan: "w" }
+	a = { id: 10, day: "2026-09-01", name: "a", sport: "Ride", chan: "w", word: "" }
+	b = { id: 11, day: "2026-09-02", name: "b", sport: "Ride", chan: "w", word: "" }
 	UpdateTrace.ghost_after_reread(1, [b, a], [b]) == { sel: -1, keep: Bool.False }
 }
 
 # the shown session keeps its identity across a re-read that inserted a
 # newer session ahead of it, and is reported found
 expect {
-	a = { id: 10, day: "2026-09-01", name: "a", sport: "Ride", chan: "watts" }
-	b = { id: 11, day: "2026-09-02", name: "b", sport: "Ride", chan: "watts" }
-	c = { id: 12, day: "2026-09-03", name: "c", sport: "Ride", chan: "watts" }
+	a = { id: 10, day: "2026-09-01", name: "a", sport: "Ride", chan: "watts", word: "" }
+	b = { id: 11, day: "2026-09-02", name: "b", sport: "Ride", chan: "watts", word: "" }
+	c = { id: 12, day: "2026-09-03", name: "c", sport: "Ride", chan: "watts", word: "" }
 	# shown: b at index 0 of [b, a]; fresh read gained c at the top
 	UpdateTrace.sel_following_id([b, a], 0, [c, b, a]) == { sel: 1, found: Bool.True }
 }
@@ -693,8 +693,8 @@ expect {
 # a shown session deleted since the read falls to the newest entry and is
 # reported NOT found, so the caller fetches rather than relabels
 expect {
-	a = { id: 10, day: "2026-09-01", name: "a", sport: "Ride", chan: "watts" }
-	b = { id: 11, day: "2026-09-02", name: "b", sport: "Ride", chan: "watts" }
+	a = { id: 10, day: "2026-09-01", name: "a", sport: "Ride", chan: "watts", word: "" }
+	b = { id: 11, day: "2026-09-02", name: "b", sport: "Ride", chan: "watts", word: "" }
 	UpdateTrace.sel_following_id([b, a], 0, [a]) == { sel: 0, found: Bool.False }
 		and UpdateTrace.sel_following_id([b, a], 1, [b]) == { sel: 0, found: Bool.False }
 }
@@ -702,7 +702,7 @@ expect {
 # an old index past the old list (nothing was shown) and an empty fresh
 # picker both resolve to zero, not found, rather than out of range
 expect {
-	a = { id: 10, day: "2026-09-01", name: "a", sport: "Ride", chan: "watts" }
+	a = { id: 10, day: "2026-09-01", name: "a", sport: "Ride", chan: "watts", word: "" }
 	UpdateTrace.sel_following_id([], 0, [a]) == { sel: 0, found: Bool.False }
 		and UpdateTrace.sel_following_id([a], 0, []) == { sel: 0, found: Bool.False }
 }

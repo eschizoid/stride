@@ -34,7 +34,9 @@ DbTrace :: [].{
 	# divide cleanly: strength work carries heart rate and never watts, but a
 	# run may carry either, and picking by sport draws an empty plot for
 	# whichever sessions the guess gets wrong. `sport` still rides along, for
-	# the picker's filter rather than for the channel.
+	# the picker's filter rather than for the channel, and `word` with it: the
+	# sport type in plain words with its setting (session_word), so the
+	# header names a hike, a treadmill run or an indoor ride as one.
 	# A pace-family session carrying a distance stream plots PACE - what a
 	# runner actually reads - even when it also carries heart rate; power
 	# still outranks everything (a meter is the most direct measurement on
@@ -49,14 +51,14 @@ DbTrace :: [].{
 	expect pace_trace_fams_sql == "'Run','Walk','Swim','Rowing'"
 
 	trace_menu_from : Str
-	trace_menu_from = "SELECT a.id AS id, CAST(substr(a.start_local, 1, 10) AS TEXT) AS day, CAST(COALESCE(a.name,'') AS TEXT) AS name, CAST(COALESCE(a.sport_family,'') AS TEXT) AS sport, CASE WHEN json_extract(st.raw_json,'$.watts.data') IS NOT NULL THEN '$.watts.data' WHEN a.sport_family IN (${pace_trace_fams_sql}) AND json_extract(st.raw_json,'$.distance.data') IS NOT NULL AND json_extract(st.raw_json,'$.time.data') IS NOT NULL THEN 'pace' ELSE '$.heartrate.data' END AS chan FROM activities a JOIN streams st ON st.activity_id = a.id WHERE json_extract(st.raw_json,'$.watts.data') IS NOT NULL OR json_extract(st.raw_json,'$.heartrate.data') IS NOT NULL OR (a.sport_family IN (${pace_trace_fams_sql}) AND json_extract(st.raw_json,'$.distance.data') IS NOT NULL AND json_extract(st.raw_json,'$.time.data') IS NOT NULL)"
+	trace_menu_from = "SELECT a.id AS id, CAST(substr(a.start_local, 1, 10) AS TEXT) AS day, CAST(COALESCE(a.name,'') AS TEXT) AS name, CAST(COALESCE(a.sport_family,'') AS TEXT) AS sport, CASE WHEN json_extract(st.raw_json,'$.watts.data') IS NOT NULL THEN '$.watts.data' WHEN a.sport_family IN (${pace_trace_fams_sql}) AND json_extract(st.raw_json,'$.distance.data') IS NOT NULL AND json_extract(st.raw_json,'$.time.data') IS NOT NULL THEN 'pace' ELSE '$.heartrate.data' END AS chan, CAST(COALESCE(a.sport_type,'') AS TEXT) AS stype, CAST(${Sports.session_setting_sql("a")} AS TEXT) AS setting FROM activities a JOIN streams st ON st.activity_id = a.id WHERE json_extract(st.raw_json,'$.watts.data') IS NOT NULL OR json_extract(st.raw_json,'$.heartrate.data') IS NOT NULL OR (a.sport_family IN (${pace_trace_fams_sql}) AND json_extract(st.raw_json,'$.distance.data') IS NOT NULL AND json_extract(st.raw_json,'$.time.data') IS NOT NULL)"
 
 	trace_menu_q : Str
 	trace_menu_q = "${trace_menu_from} ORDER BY a.start_local DESC LIMIT :lim"
 
 	# one session's picker row, by the menu's own rule, whatever its age
 	trace_one_q : Str
-	trace_one_q = "SELECT id, day, name, sport, chan FROM (${trace_menu_from}) WHERE id = :id"
+	trace_one_q = "SELECT id, day, name, sport, chan, stype, setting FROM (${trace_menu_from}) WHERE id = :id"
 
 	watts_chan : Str
 	watts_chan = "$.watts.data"
@@ -117,28 +119,49 @@ DbTrace :: [].{
 	expect chan_name(hr_chan) == "heart rate"
 	expect chan_name(pace_chan) == "pace"
 
-	load_trace_ids! : Sqlite.Database => List({ id : I64, day : Str, name : Str, sport : Str, chan : Str })
+	load_trace_ids! : Sqlite.Database => List({ id : I64, day : Str, name : Str, sport : Str, chan : Str, word : Str })
 	load_trace_ids! = |db|
 		match db.query!(trace_menu_q, [{ name: ":lim", value: Integer(trace_menu_limit) }]) {
 			Err(_) => []
 			Ok(rows) => List.keep_oks(rows, trace_row)
 		}
 
-	trace_row : Sqlite.Row -> Try({ id : I64, day : Str, name : Str, sport : Str, chan : Str }, Str)
+	trace_row : Sqlite.Row -> Try({ id : I64, day : Str, name : Str, sport : Str, chan : Str, word : Str }, Str)
 	trace_row = |r| {
 		i = r.i64("id") ? |_| "bad id"
 		d = r.str("day") ? |_| "bad day"
 		nm = r.str("name") ? |_| "bad name"
 		sp = r.str("sport") ? |_| "bad sport"
 		ch = r.str("chan") ? |_| "bad chan"
+		ty = r.str("stype") ? |_| "bad sport type"
+		st = r.str("setting") ? |_| "bad setting"
 		# names pass through drawn, THEN the cap, which cuts what is drawn
-		Ok({ id: i, day: d, name: DbKit.cap_name(DbKit.named(nm, sp)), sport: sp, chan: ch })
+		Ok({ id: i, day: d, name: DbKit.cap_name(DbKit.named(nm, sp)), sport: sp, chan: ch, word: session_word(ty, st) })
 	}
+
+	# A session's sport type in plain words with its setting, as the trace's
+	# header names it: the type's own name (core Sports.plain_name: hiking, a
+	# workout) at its family's default setting, the other setting named before
+	# it (treadmill running, indoor cycling, open water swimming), a row on
+	# the water as rowing on water, and a type with a pace population of its
+	# own by that type (trail running).
+	session_word : Str, Str -> Str
+	session_word = |sport_type, setting| {
+		own = Str.with_ascii_lowercased(sport_type) == "trailrun" or Str.with_ascii_lowercased(sport_type) == "openwaterswim"
+		if (own) Sports.setting_name(sport_type, setting)
+		else if (setting == "" or List.first(Sports.settings(sport_type)) == Ok(setting)) Sports.plain_name(sport_type)
+		else if (setting == "water") "rowing on water"
+		else "${setting} ${Sports.plain_name(sport_type)}"
+	}
+
+	expect session_word("Hike", "") == "hiking" and session_word("Workout", "") == "workout" and session_word("WeightTraining", "") == "strength"
+	expect session_word("Run", "treadmill") == "treadmill running" and session_word("Run", "outdoor") == "running" and session_word("VirtualRide", "indoor") == "indoor cycling" and session_word("Rowing", "erg") == "rowing" and session_word("Rowing", "water") == "rowing on water"
+	expect session_word("TrailRun", "outdoor") == "trail running" and session_word("Swim", "open water") == "open water swimming" and session_word("Walk", "") == "walking"
 
 	# the picker row of one session, for a session the map opens that the
 	# picker does not hold; NoTrace when its stream carries nothing the trace
 	# can plot, or the read fails
-	load_trace_one! : Sqlite.Database, I64 => Try({ id : I64, day : Str, name : Str, sport : Str, chan : Str }, [NoTrace])
+	load_trace_one! : Sqlite.Database, I64 => Try({ id : I64, day : Str, name : Str, sport : Str, chan : Str, word : Str }, [NoTrace])
 	load_trace_one! = |db, id|
 		match db.query!(trace_one_q, [{ name: ":id", value: Integer(id) }]) {
 			Ok(rows) =>

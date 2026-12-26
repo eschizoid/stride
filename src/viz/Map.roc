@@ -375,8 +375,8 @@ Map :: [].{
 	hint_for : U8, Bool -> Str
 	hint_for = |v, many| {
 		places = if (many) "N next place   / find place   " else ""
-		if (v == 12) "P pause   click session   drag pan   scroll or +/- zoom   0 home   ${places}TAB power   U update   S screenshot   Ctrl +/- resize   ESC quit"
-		else "click session   drag pan   scroll or +/- zoom   0 home   ${places}TAB power   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
+		if (v == 12) "P pause   click session   drag pan   scroll or +/- zoom   0 home   ${places}TAB ${Chrome.tab_word(v)}   U update   S screenshot   Ctrl +/- resize   ESC quit"
+		else "click session   drag pan   scroll or +/- zoom   0 home   ${places}TAB ${Chrome.tab_word(v)}   R reload   U update   S screenshot   Ctrl +/- resize   ESC quit"
 	}
 
 	# The footer while the list is open: its own keys alone, and with the

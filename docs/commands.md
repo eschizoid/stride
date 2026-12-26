@@ -671,16 +671,18 @@ reaches a threshold. With a sport named, the JSON also carries `ftp_w`, that spo
 heart rate judged none of its bests, and `derived` otherwise; with no sport named they are 0 and `derived`. The JSON and
 the screen also carry `efficiency`: power per heartbeat on steady sessions (not hard, 20 minutes or more) of the
 population, the median over the window against the median over the window before it, the comparison the window's power
-tab reads when no session behind either window's bests was hard. `bests_effort` counts, for this window and the one
-before, the sessions holding a best, those the `activity_intensity` view could not split and those it calls hard, and
-`bests_reading` says what the bests can say: `easy` (both windows hold sessions behind their bests, each split and none
-hard), `hard_now_only` or `hard_before_only` (one window held a hard session and the other only easy ones, so the
-windows do not compare), or `compare` otherwise, an empty window or one with a session the view could not split
-included. With no power in the window it names the sports the window holds and where their speed is read, and a sport
-that records no power says so rather than pointing to a power meter. A setting after the sport (`indoor` or `outdoor`
-for a ride, `erg` or `water` for a row) narrows the curve, its fit, efficiency, durability and `bests_effort` to the
-sessions done there, and `setting` names it (empty for every setting together); the FTP stays the sport's one, since
-power is the same measure indoors and out, and `Rowing water` reads the rows on the water's, as `RowingOnWater` does.
+tab reads when no session behind either window's bests was hard; its `reason_code` is `sport_not_read` for a sport the
+trend never reads (a walk, a hike), and `too_few` when the sessions are too few to compare. `bests_effort` counts, for
+this window and the one before, the sessions holding a best, those the `activity_intensity` view could not split and
+those it calls hard, and `bests_reading` says what the bests can say: `easy` (both windows hold sessions behind their
+bests, each split and none hard), `hard_now_only` or `hard_before_only` (one window held a hard session and the other
+only easy ones, so the windows do not compare), or `compare` otherwise, an empty window or one with a session the view
+could not split included. With no power in the window it names the sports the window holds and where their speed is
+read, and a sport that records no power says so rather than pointing to a power meter. A setting after the sport
+(`indoor` or `outdoor` for a ride, `erg` or `water` for a row) narrows the curve, its fit, efficiency, durability and
+`bests_effort` to the sessions done there, and `setting` names it (empty for every setting together); the FTP stays the
+sport's one, since power is the same measure indoors and out, and `Rowing water` reads the rows on the water's, as
+`RowingOnWater` does.
 
 ### `stride pace-curve [days] [sport] [setting]`
 

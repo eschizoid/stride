@@ -351,6 +351,11 @@ Chrome :: [].{
 	nav_views : List(U8)
 	nav_views = [0, 4, 6, 2, 10, 1, 9, 8, 14, 15]
 
+	# the pill TAB opens from a view, by its label: the next view in TAB's
+	# order (Days.next_view), so every footer names where TAB goes
+	tab_word : U8 -> Str
+	tab_word = |v| nav_name(Days.next_view(v))
+
 	nav_name : U8 -> Str
 	nav_name = |v|
 		if (v == 0) "form"

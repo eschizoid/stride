@@ -448,12 +448,14 @@ DbCurve :: [].{
 	# What the engine's curve command says easy training changed: power or
 	# speed per heartbeat on steady sessions of the sport, its window against
 	# the window before (its `efficiency`), with the sport and place it read
-	# in words. Not known when the command failed, predates the field, or had
-	# too few steady sessions to compare.
-	CurveEff : { known : Bool, delta_pct : F32, name : Str, lens : Str }
+	# in words. Not known when the command failed, predates the field, had
+	# too few steady sessions to compare, or names a sport the trend never
+	# reads; `reason` is the engine's sentence for why, in the characters the
+	# window draws, "" when it gave none.
+	CurveEff : { known : Bool, delta_pct : F32, name : Str, lens : Str, reason : Str }
 
 	no_eff : CurveEff
-	no_eff = { known: Bool.False, delta_pct: 0.0, name: "", lens: "" }
+	no_eff = { known: Bool.False, delta_pct: 0.0, name: "", lens: "", reason: "" }
 
 	parse_eff : Str -> CurveEff
 	parse_eff = |out|
@@ -461,13 +463,16 @@ DbCurve :: [].{
 			[_, rest, ..] => {
 				body = (List.first(Str.split_on(rest, "}"))) ?? ""
 				match F32.from_str(DbKit.json_number(body, "delta_pct")) {
-					Ok(d) if Str.contains(body, "\"known\":true") => { known: Bool.True, delta_pct: d, name: DbKit.json_string(body, "name"), lens: DbKit.json_string(body, "lens") }
-					_ => no_eff
+					Ok(d) if Str.contains(body, "\"known\":true") => { known: Bool.True, delta_pct: d, name: DbKit.json_string(body, "name"), lens: DbKit.json_string(body, "lens"), reason: "" }
+					_ => { ..no_eff, reason: DbKit.plain(DbKit.json_string(body, "reason")) }
 				}
 			}
 			_ => no_eff
 		}
 
-	expect parse_eff("{\"data\":{\"cp\":96.0,\"efficiency\":{\"delta_pct\":6.2,\"early\":0.7,\"known\":true,\"lens\":\"power\",\"name\":\"indoor cycling\",\"since\":\"2026-09-14\"},\"fit_points\":3}}") == { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power" }
+	expect parse_eff("{\"data\":{\"cp\":96.0,\"efficiency\":{\"delta_pct\":6.2,\"early\":0.7,\"known\":true,\"lens\":\"power\",\"name\":\"indoor cycling\",\"since\":\"2026-09-14\"},\"fit_points\":3}}") == { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power", reason: "" }
 	expect parse_eff("{\"data\":{\"efficiency\":{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"},\"ftp_w\":0}}") == no_eff and parse_eff("{\"data\":{\"ftp_w\":0}}") == no_eff and parse_eff("") == no_eff
+	# a trend the engine could not read keeps its reason, the code beside it
+	# never read as the reason
+	expect parse_eff("{\"data\":{\"efficiency\":{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"walking\",\"reason\":\"power or speed per heartbeat is read only from rides, runs, rows and swims, not from walking\",\"reason_code\":\"sport_not_read\"}}}") == { ..no_eff, reason: "power or speed per heartbeat is read only from rides, runs, rows and swims, not from walking" }
 }

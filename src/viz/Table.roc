@@ -259,7 +259,7 @@ Table :: [].{
 	title_text = "data table"
 
 	hint_text : Str
-	hint_text = "wheel or arrows scroll days   TAB weeks   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "wheel or arrows scroll days   TAB ${Chrome.tab_word(3)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# the table's line while the series holds no day: the first run while no
 	# activity exists, else the analyze that scores the ones on record

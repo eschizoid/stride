@@ -970,6 +970,12 @@ E2eReports :: [].{
 		eff = strjq!(ectx, ["power-curve", "30", "Ride"], ".data.efficiency | [.known, .lens, .early_sessions, .late_sessions, (.delta_pct | round)] | map(tostring) | join(\",\")")
 		check!("power-curve reads power per heartbeat on steady rides, this window against the one before (${eff})", eff == "true,power,2,2,6" and conforms!("power_curve", "power-curve 30 Ride"))?
 		check!("...and says it to a human", Str.contains(stride_human!(ctx.bin, e.home, ["power-curve", "30", "Ride"]), "\n\nsteady sessions: +6% power per heartbeat on steady cycling against the 30 days before"))?
+		bike = strjq!(ectx, ["power-curve", "30", "bike"], ".data.efficiency | [.known, .lens, .early_sessions, .late_sessions, (.delta_pct | round)] | map(tostring) | join(\",\")")
+		check!("...the same trend for the family word bike (${bike})", bike == eff)?
+		water = strjq!(ectx, ["power-curve", "30", "Rowing", "water"], ".data.efficiency | [.known, .reason_code] | map(tostring) | join(\",\")")
+		check!("...rows on the water with no steady row read as too few, never as a sport the trend does not read (${water})", water == "false,too_few")?
+		walk = strjq!(ectx, ["pace-curve", "30", "walk"], ".data.efficiency | [.known, .reason_code] | map(tostring) | join(\",\")")
+		check!("...and a walk's pace curve says the trend never reads walks (${walk})", walk == "false,sport_not_read")?
 		easy_bests = strjq!(ectx, ["power-curve", "30", "Ride"], ".data | [.bests_reading, .bests_effort.now.sessions, .bests_effort.now.hard, .bests_effort.before.sessions, .bests_effort.before.hard] | map(tostring) | join(\",\")")
 		check!("...and reads both windows' bests as easy efforts, none hard behind them (${easy_bests})", easy_bests == "easy,2,0,2,0")?
 		check!("...with no efficiency line for a pooled curve, which names no sport", strjq!(ectx, ["power-curve", "30"], ".data.efficiency.known | tostring") == "false" and !(Str.contains(stride_human!(ctx.bin, e.home, ["power-curve", "30"]), "steady sessions:")))?

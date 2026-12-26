@@ -111,8 +111,27 @@ Plan :: [].{
 		Open => if (p.today) ">>" else "open"
 		Future => ""
 		NoSession => ""
-		Unlinked => "unlinked"
+		Unlinked => unplanned_text
 	}
+
+	# the status of an activity no planned session claims, in a word an
+	# athlete reads without knowing the engine links sessions to activities
+	unplanned_text : Str
+	unplanned_text = "unplanned"
+
+	# An unclaimed activity on a day whose planned session is still open is
+	# not unplanned: the engine pairs the two only when the session is
+	# completed with it (`stride complete`) or skipped for it, so until then
+	# it reads as not matched yet.
+	unmatched_text : Str
+	unmatched_text = "not matched yet"
+
+	# a ladder row's status word among the rows it is listed with: an
+	# unclaimed activity's by whether an open session stands on its day,
+	# every other row's its own (status_text)
+	row_status : List(Db.PlanRow), Db.PlanRow -> Str
+	row_status = |rows, p|
+		if (kind_of(p) == Unlinked and List.any(rows, |q| q.day == p.day and q.status == "open")) unmatched_text else status_text(p)
 
 	# The week's planned sessions and its unlinked activities in one ladder,
 	# by day and, within a day, the plan first, as `week` orders them.
@@ -245,7 +264,7 @@ Plan :: [].{
 	# the data face's advance with a margin, so the prescription and the
 	# weather block run up to it and no further.
 	status_w : Ui.Model -> F32
-	status_w = |model| List.fold(model.plan.rows, 0.0, |acc, p| acc.max(U64.to_f32(Str.count_utf8_bytes(status_text(p))) * 7.4))
+	status_w = |model| List.fold(model.plan.rows, 0.0, |acc, p| acc.max(U64.to_f32(Str.count_utf8_bytes(row_status(model.plan.rows, p))) * 7.4))
 
 	# where the status column starts; its words end on the ladder card's
 	# inner right edge (inner_right)
@@ -320,7 +339,7 @@ Plan :: [].{
 	no_plan_text = "no plan for today - ask the coach"
 
 	hint_text : Str
-	hint_text = "week / log / year modes   wheel or up/down scroll   TAB weeks   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "week / log / year modes   wheel or up/down scroll   TAB ${Chrome.tab_word(4)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# ── the layout the drawing, the scene and the gate share ───────────────
 	# the week as a quest: one pip per weekday, Monday first, right-aligned
@@ -341,9 +360,20 @@ Plan :: [].{
 	stripe_box : F32 -> Labels.Rect
 	stripe_box = |h| { x: 52.0, y: 116.0, w: 10.0, h: h - 32.0 }
 
-	# a ladder row's type pill
+	# A ladder row's type pill, centred on the middle of the row's first
+	# line, the 12-point date and session text drawn from the row's top, so
+	# the pill sits on the line its row reads along.
 	type_pill : F32 -> Labels.Rect
-	type_pill = |top| { x: 150.0, y: top + 2.0, w: 92.0, h: 16.0 }
+	type_pill = |top| { x: 150.0, y: top + line_mid - 8.0, w: 92.0, h: 16.0 }
+
+	# the middle of a ladder row's first line below the row's top
+	line_mid : F32
+	line_mid = 6.0
+
+	# where a pill's 11-point word starts below the pill's top, so the word
+	# sits in the 16-point pill's middle
+	pill_text_y : F32
+	pill_text_y = 2.0
 
 	# a ladder row on screen: its plan row, its top on screen (above the
 	# room's top when the room's edge cuts it), its height, its text column,
@@ -814,11 +844,11 @@ Plan :: [].{
 					List.join([
 						[
 							fix(Scene.data(r.p.day, 12.0, ink), day_x, r.top, Left, card),
-							fix(Scene.data(chip_text(r.p, (type_pill(r.top)).w - 8.0, |t| measure(t, 11.0, Data)), 11.0, type_color(r.p.typ)), 196.0, r.top + 3.0, Center, type_pill(r.top)),
+							fix(Scene.data(chip_text(r.p, (type_pill(r.top)).w - 8.0, |t| measure(t, 11.0, Data)), 11.0, type_color(r.p.typ)), 196.0, (type_pill(r.top)).y + pill_text_y, Center, type_pill(r.top)),
 						],
 						List.map_with_index(pl, |ln, i| fix(Scene.data(ln, 12.0, ink), tx, ty + U64.to_f32(i) * 18.0, Left, card)),
 						List.map_with_index(Wrap.wrap(result_text(r.p), r.cols), |ln, i| fix(Scene.data(ln, 11.0, rcol), tx, ty + nl * 18.0 + U64.to_f32(i) * 16.0, Left, card)),
-						[fix(Scene.data(status_text(r.p), 12.0, scol), inner_right(model.win.w), r.top, Right, card)],
+						[fix(Scene.data(row_status(model.plan.rows, r.p), 12.0, scol), inner_right(model.win.w), r.top, Right, card)],
 					])
 				},
 			),
@@ -988,13 +1018,14 @@ Plan :: [].{
 }
 
 # an unlinked activity sits on its day after that day's planned session,
-# and colours no quest pip
+# colours no quest pip, and reads as unplanned, a word with no engine
+# jargon in it
 expect {
 	b = Plan.blank_row
 	merged = Plan.with_unlinked([{ ..b, wi: 0, status: "done" }, { ..b, wi: 2, status: "open" }], [{ ..b, wi: 2, status: "unlinked" }, { ..b, wi: 1, status: "unlinked" }])
 	List.map(merged, |p| "${I64.to_str(p.wi)}${p.status}") == ["0done", "1unlinked", "2open", "2unlinked"]
 		and Plan.week_kinds(merged) == [Done, NoSession, Open, NoSession, NoSession, NoSession, NoSession]
-		and Plan.status_text({ ..b, status: "unlinked" }) == "unlinked"
+		and Plan.status_text({ ..b, status: "unlinked" }) == "unplanned"
 }
 
 # an unlinked activity's pill names its sport in plain words, strength for
@@ -1078,3 +1109,24 @@ expect Plan.date_key("2026-11-12") == 20261112 and Plan.date_key("2026-12-01") >
 # skipped one the alarm, faded
 expect List.map(["endurance", "threshold", "vo2max", "strength", "rest"], Plan.type_color) == [Theme.easy_c, Theme.moderate_c, Theme.hard_c, Theme.strength_c, Theme.ink_faint]
 expect Plan.pip_color(Done) == Theme.gold_c and Plan.pip_color(Skipped) == Color.with_alpha(Theme.alarm_c, Theme.a_dim) and Plan.pip_color(Rested) == Color.with_alpha(Theme.tsb_c, Theme.a_pip)
+
+# a row's type pill is centred on its first line, where the date and the
+# session text are, never below it
+expect {
+	p = Plan.type_pill(100.0)
+	p.y + p.h / 2.0 == 100.0 + Plan.line_mid and Plan.line_mid == 12.0 / 2.0
+}
+
+# an unclaimed activity reads unplanned on a day with no open session, and
+# not matched yet beside one still open on its day, which completing it
+# pairs it with; a closed session on its day leaves it unplanned
+expect {
+	b = Plan.blank_row
+	act = { ..b, day: "2026-12-21", status: "unlinked" }
+	open = { ..b, day: "2026-12-21", status: "open" }
+	Plan.row_status([act], act) == "unplanned"
+		and Plan.row_status([open, act], act) == "not matched yet"
+		and Plan.row_status([{ ..open, status: "done" }, act], act) == "unplanned"
+		and Plan.row_status([{ ..open, day: "2026-12-22" }, act], act) == "unplanned"
+		and Plan.row_status([open, act], open) == Plan.status_text(open)
+}

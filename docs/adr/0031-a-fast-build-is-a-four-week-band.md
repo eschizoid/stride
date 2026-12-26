@@ -75,3 +75,8 @@ consequence. None gives a rate for a beginner or for an athlete coming back from
   `metrics_rev` and every stored number are unchanged.
 - The band, its words and the four-week text are pinned by the expects beside `Load.fast_build`. Moving the limit, or
   adding a limit relative to fitness, is a change to this decision and lands in an update section.
+
+## Update, 2026-12-26
+
+The weeks tab's key reads "fast build, +7/wk, 4 wk", so the band reads as the average a week it is and never as a
+four-week total. The band and its rule are unchanged.

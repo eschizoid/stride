@@ -2063,9 +2063,10 @@ ReportHealth :: [].{
 			}
 		# what easy training changed, beside bests that may all be easy: power
 		# per heartbeat on steady sessions of the population, this window
-		# against the window before it (Health.efficiency_across); none for a
-		# pooled curve, which names no sport
-		efficiency = Health.efficiency_across(if (Str.is_empty(sport)) [] else List.keep_if(Report.steady_sessions!(path, Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()), sf)?, |s| Progress.lens_score(Ef, s.row).is_ok()), today - (days).to_i64_wrap())
+		# against the window before it (Health.sport_efficiency); none for a
+		# pooled curve, which names no sport, and none with that as its reason
+		# for a sport the trend never reads
+		efficiency = Health.sport_efficiency(sport, if (Str.is_empty(sport) or Health.word_not_read(sport)) [] else List.keep_if(Report.steady_sessions!(path, Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()), sf)?, |s| Progress.lens_score(Ef, s.row).is_ok()), today - (days).to_i64_wrap())
 		# how hard the sessions behind the bests were, this window and the one
 		# before (bests_effort!), so a reader of the curve knows what its
 		# bests can say
@@ -2336,9 +2337,10 @@ ReportHealth :: [].{
 		why_h = List.first(List.map(rows, |r| Health.in_units(units, r))).map_ok(|r| "\n\nno threshold pace: ${r.reason}; ${r.next}").ok_or("")
 		# what easy training changed, beside bests that may all be easy: power
 		# or speed per heartbeat on steady sessions of the sport, this window
-		# against the window before it (Health.efficiency_across); none for a
-		# pooled curve, which names no sport
-		efficiency = Health.efficiency_across(if (Str.is_empty(sport)) [] else Report.steady_sessions!(path, Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()), sx)?, today - (days).to_i64_wrap())
+		# against the window before it (Health.sport_efficiency); none for a
+		# pooled curve, which names no sport, and none with that as its reason
+		# for a sport the trend never reads
+		efficiency = Health.sport_efficiency(sport, if (Str.is_empty(sport) or Health.word_not_read(sport)) [] else Report.steady_sessions!(path, Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()), sx)?, today - (days).to_i64_wrap())
 		# how hard the sessions behind the bests were, this window and the one
 		# before (bests_effort!); a pooled curve has no bests to read
 		bests = if (Str.is_empty(sport)) ({ now: { sessions: 0, unsplit: 0, hard: 0 }, before: { sessions: 0, unsplit: 0, hard: 0 }, reading: "compare" }) else bests_effort!(path, "activity_pace_ladder", pf.view, Dates.days_to_date_str(today - (days).to_i64_wrap()), Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()))?

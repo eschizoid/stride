@@ -130,7 +130,8 @@ prescription and its rationale, or, once the day has an outcome, that outcome. T
 Monday-to-Sunday week and the six days after today, each row with its type chip, its prescription and its status: `done`
 (with the day of the linked activity when it differs), `skipped`, `rested` (a rest day past its date with under 1.0
 load, the rule `stride week` applies), `open`, or `>>` for today. An activity of the week that no session claims lists
-on its day after that day's session, with its name, time and load and the status `unlinked`, as `stride week` lists it,
+on its day after that day's session, with its name, time and load and the status `unplanned` (`stride week` names it
+`unlinked`), or `not matched yet` when a session still open stands on its day, which `stride complete` pairs it with,
 its type chip naming its sport in plain words (`strength`, `running`) in the faint ink a chip with no session type
 wears; it colours no pip and is never today's card. Under the prescription a second line says what happened: the linked
 activity's name, time and load (`load unscored` for a session analyze scored with no load model, never a load of 0), and
@@ -368,34 +369,38 @@ reads (core.StrengthTrend), as where its line starts and ends and how it reads (
 whose detail holds its name's words whole, case aside, and not inside a longer logged name (so `Goblet Squat 3x10` names
 Goblet Squat and not Squat, and `Squats 5x5` names Squat), stated as the next day that mentions it, since an unlogged
 lift of the same words mentions it too; else the first open strength session as the next lifting day, which may hold the
-lift under other words and claims no more, else that none is planned. Any day a year or more from today carries its year
-(`since 30 May 2025`). Every number a lift cannot have stands as its reason (ADR 0009, ADR 0026): `one day so far` for a
-lift logged once, with what a trend needs; `no weight logged` for a lift logged without one, its most reps or longest
-hold in the weights' place; `none: every set over 12 reps`, `none: holds only` and `none until the next analyze` for the
-estimate; and for the trend the days with a one-rep max in its twelve weeks against the days and weeks it needs, an
-uneven spread, or the day of the last estimate when it is older than four weeks. A card too short for every fact states
-those that fit and a last line counting the rest. With no lift logged at all the card says what stands there and what
+lift under other words and claims no more, else that none is planned. Any day in an earlier year than today, or a year
+or more ahead, carries its year (`since 31 Dec 2025`). Every number a lift cannot have stands as its reason (ADR 0009,
+ADR 0026): `one day so far` for a lift logged once, with what a trend needs; `no weight logged` for a lift logged
+without one, its most reps or longest hold in the weights' place; `none: every set over 12 reps`, `none: holds only`,
+and for sets stored before stride kept whether a set was done per side `none yet: press U to update, then R` (the
+window's sync reads the sets again), or with no Strava connection
+`none yet: run stride analyze in a terminal, then press R`, for the estimate; and for the trend the days with a one-rep
+max in its twelve weeks against the days and weeks it needs, an uneven spread, or the day of the last estimate when it
+is older than four weeks. A card too short for every fact states those that fit and a last line counting the rest, in
+shorter words where the card is narrow, never cut. With no lift logged at all the card says what stands there and what
 fills it.
 
 Under the cards, `all lifting, sessions a week:` charts twelve Monday-started weeks of strength sessions as stacks split
 into sessions with sets logged and without, the current week faded, under a heading whose key puts a swatch in each
-part's colour before its name, beside the heading or under it where the card is narrow, on a count axis from zero: a
-tick and a faint rule at every round count (steps of 1, 2 or 5 sessions, at most five ticks), so each part of a stack
-reads off the same scale, and the axis's ends named under the bars (`12 weeks ago`, `this week so far`; the running week
-alone where both do not fit). Beside it, `all lifting, tonnage a month - volume, not strength` runs its card's width,
-one equal slot per calendar month, newest on the right, as many months (up to twelve) as leave each slot room for its
-texts; a month with no strength session keeps its slot. Under each slot the axis names the month (`Sep`, the month in
-progress `Dec so far`) and, a row below, how many of its strength sessions had their sets logged (`5/9 logged`, or
-`no session`), and each plotted month states its tonnage at its point (`18.2 t`), on a scale from zero. Tonnage rises
-and falls with how many sessions had their sets logged, so a finished month with at least half its sessions logged is
-whole: whole months wear a dot and join with a smoothed line, and a month under half logged, like the month in progress,
-wears a hollow ring joined dashed in the neutral grey. A key under the axis names both marks, "half or more logged" and
-"under half, or so far", each after a swatch of its mark. A month with no sets logged has no tonnage, so it has no point
-and breaks the line, never a zero. The chart draws from the second finished month: before it, the chart's place says in
-words that no month, or one, has finished so far, and under the words a line each names the last complete month and the
-month in progress "so far", each with its `covered/total` coverage, and a month with no sets logged as `no tonnage`. The
-strength family is Sports' own, so Workout and WeightTraining read as one, and the career view leaves the tonnage spine
-to this tab.
+part's colour before its name, naming only the parts some week holds, beside the heading or under it where the card is
+narrow, on a count axis from zero: a tick and a faint rule at every round count (steps of 1, 2 or 5 sessions, at most
+five ticks), so each part of a stack reads off the same scale, and the axis's ends named under the bars (`12 weeks ago`,
+`this week so far`; the running week alone where both do not fit). Beside it,
+`all lifting, tonnage a month - volume, not strength` runs its card's width, one equal slot per calendar month, newest
+on the right, as many months (up to twelve) as leave each slot room for its texts; a month with no strength session
+keeps its slot. Under each slot the axis names the month (`Sep`, the month in progress `Dec so far`) and, a row below,
+how many of its strength sessions had their sets logged (`5/9 logged`, or `no session`), and each plotted month states
+its tonnage at its point (`18.2 t`), on a scale from zero. Tonnage rises and falls with how many sessions had their sets
+logged, so a finished month with at least half its sessions logged is whole: whole months wear a dot and join with a
+smoothed line, and a month under half logged, like the month in progress, wears a hollow ring joined dashed in the
+neutral grey. A key under the axis names the marks the months shown wear, "half or more logged" and "under half, or so
+far", each after a swatch of its mark, and none over months with no sets logged. A month with no sets logged has no
+tonnage, so it has no point and breaks the line, never a zero. The chart draws from the second finished month: before
+it, the chart's place says in words that no month, or one, has finished so far, and under the words a line each names
+the last complete month and the month in progress "so far", each with its `covered/total` coverage, and a month with no
+sets logged as `no tonnage`. The strength family is Sports' own, so Workout and WeightTraining read as one, and the
+career view leaves the tonnage spine to this tab.
 
 Every chart on the tab draws through the chart module in lifting's one olive (the sessions without sets in the neutral
 grey), and the direction marks teal up, coral down and muted level. With no strength session on record the tab is one
@@ -544,8 +549,8 @@ time says why in the time column, in core `Races.untimed_words`: `not scored yet
 `run, not timed`, `4.88 km recorded, just short`, or `not run yet`. The table needs no month axis, so a history of one
 month shows it. On a narrow view the columns leave in this order: the run's distance, the date, then the pace, so a
 distance and its time always stay. A note under the table, when it fits whole, says each time is the fastest stretch of
-its run and that a hard best, a quarter of it above zone 3 or a marked race, predicts the distances near it in
-`stride pace-curve 90 Run`. Its segment reads `races`, between `work share` and `fitness`.
+its run and that a hard one, a quarter of it above zone 3, or a race the athlete marked predicts their times at the
+distances near it, which the coach reads for them. Its segment reads `races`, between `work share` and `fitness`.
 
 ![The career view](img/career.png)
 
@@ -580,13 +585,13 @@ working stretch grew under it; when doctor could not measure it, it closes the l
 place doctor read it on (`+6% power per heartbeat`, in the fitness azure), durability, as the heart-rate drift of the
 longest steady session (teal when doctor's `held` says it is under the mark of an aerobic base, gold when not), and the
 zone check, where zone 4 starts and what the recorded heart rate says of the zones, with what would set them when doctor
-names it. A marker doctor could not measure says `not measured yet` and doctor's reason: durability's and the work
-share's own `reason`, or the EASY WORK area's item for durability, or the area's summary when neither trend could be
-measured, and `doctor gave no reason` when it gave none. A view narrower than Full (`Theme.width`) is too narrow for
-five tiles side by side and has one list instead, as beside the coach panel: each area in a tile of its own as a row,
-the area and its verdict at the left, then the thresholds' card and the easy training's card, every box card_gap from
-the next. Each list scrolls a block at a time, and a box the scroll cuts ends at the list's edge: the wheel moves the
-list under the pointer, the up and down keys the thresholds list, or the one list.
+names it. A marker doctor could not measure says `not measured yet` and doctor's reason: the marker's own `reason`, or
+the EASY WORK area's item for it with what sets it, or the area's summary when neither trend could be measured, and
+`doctor gave no reason` when it gave none. A view narrower than Full (`Theme.width`) is too narrow for five tiles side
+by side and has one list instead, as beside the coach panel: each area in a tile of its own as a row, the area and its
+verdict at the left, then the thresholds' card and the easy training's card, every box card_gap from the next. Each list
+scrolls a block at a time, and a box the scroll cuts ends at the list's edge: the wheel moves the list under the
+pointer, the up and down keys the thresholds list, or the one list.
 
 The health pill carries a gold dot at its corner while any area's verdict is not sound, so a problem shows from every
 tab. A directive with view 14 opens the tab.
@@ -607,7 +612,8 @@ left on a Full view and the rest at the right; a narrower view has one list. Eac
   `stride doctor`'s words and the test that sets them.
 - **weather**: `weather_place` and the coordinates, `weather_lat` and `weather_lon`, a field each.
 - **worked out by stride**: each threshold the engine derives, read only, as `stride doctor --json` states it: the
-  sport, the value or that there is none, where it came from and what changes it.
+  sport, the value or that there is none, where it came from, and what changes it under `next:`, set apart from the
+  reason as the health tab sets it.
 - **coach**: `coach_panel` and `coach_resume` (switches) and `coach_agent` (auto, Claude Code, Codex, Antigravity or the
   shell; auto removes the key).
 - **Strava**: connected or not connected, with Lucide's check in the form colour while connected. The window reads how
@@ -2523,23 +2529,26 @@ athlete joins a group in `viz-build-linux`'s grouping step.
 The screen that answers "am I getting stronger?": the power-duration curve, the athlete's best power at every duration
 the curve's ladder has, in the window against the same-length window before it.
 
-A headline under the chips says what changed, from the durations both windows hold a best at: which held (their change
-reads `same`), and the largest fall and the largest rise with both values,
+A headline under the chips says what changed, from the durations the table lists that both windows hold a best at: which
+held (their change reads `same`), and the largest fall and the largest rise with both values, or how many durations
+share the largest as the table prints it,
 `Your 20- and 60-minute power are where they were. Your 5-second power is down: 320 W against 424 W before.` (on a pace
 curve, `faster` and `slower`). With nothing to compare it says what the windows hold instead:
-`Nothing in the 90 days before to compare with: your power runs from 320 W for 5 seconds to 262 W for 5 minutes.`, or
-that this window holds no best. The engine reads how hard the sessions behind each window's bests were (`bests_reading`
-in `stride power-curve` and `stride pace-curve`). When both windows' bests stand on sessions the engine split and found
-easy, the bests are easy efforts, and a rise in them is no gain in what the athlete can do; when one window held a hard
-session and the other only easy ones, the two windows' bests do not compare. The headline says which, then reads what
-did change, the engine's power or speed per heartbeat on steady sessions of the sport (`efficiency` in the same
-commands):
+`Nothing in the 90 days before to compare with: your power runs from 320 W for 5 seconds to 262 W for 5 minutes.`, one
+value said once when every duration holds it, or that this window holds no best. The engine reads how hard the sessions
+behind each window's bests were (`bests_reading` in `stride power-curve` and `stride pace-curve`). When both windows'
+bests stand on sessions the engine split and found easy, the bests are easy efforts, and a rise in them is no gain in
+what the athlete can do; when one window held a hard session and the other only easy ones, the two windows' bests do not
+compare. The headline says which, then reads what did change, the engine's power or speed per heartbeat on steady
+sessions of the sport (`efficiency` in the same commands):
 `No ride behind these bests, in the last 90 days or the 90 before, was hard, so they are easy efforts, not your limits. On steady cycling, your power per heartbeat is up 6% against the 90 days before.`,
 or `The last 90 days held a hard ride and the 90 before did not, so their bests do not compare: ...`. Where the engine
 compares the bests only because some sessions behind them carried no heart rate to split, neither window holding a
 session it calls hard, the window reads them as easy efforts too, in the words of what it knows:
 `No walk behind these bests, in the last 90 days or the 90 before, was hard where heart rate could tell, so they read as easy efforts, not your limits.`
-The engine counts such a session toward no threshold unless it is marked as a test.
+Where the engine read no change on steady sessions, the headline ends on its `reason`: too few steady sessions in each
+window, or a sport the trend never reads, as a walk. The engine counts such a session toward no threshold unless it is
+marked as a test.
 
 Under it, the chart's card at the left and the table's card at the right. The chart puts duration across on a log axis
 from the ladder's shortest rung to its longest, 5 seconds to an hour on a power curve and 5 to 20 minutes on a pace
