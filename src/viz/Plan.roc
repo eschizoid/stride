@@ -346,9 +346,19 @@ Plan :: [].{
 	stripe_box : F32 -> Labels.Rect
 	stripe_box = |h| { x: 52.0, y: 116.0, w: 10.0, h: h - 32.0 }
 
-	# a ladder row's type pill
+	# A ladder row's type pill, centred on the middle of the row's first
+	# line, the 12-point date and session text drawn from the row's top, so
+	# the pill sits on the line its row reads along.
 	type_pill : F32 -> Labels.Rect
-	type_pill = |top| { x: 150.0, y: top + 2.0, w: 92.0, h: 16.0 }
+	type_pill = |top| { x: 150.0, y: top + line_mid - 8.0, w: 92.0, h: 16.0 }
+
+	# the middle of a ladder row's first line below the row's top
+	line_mid : F32
+	line_mid = 6.0
+
+	# where a pill's 11-point word starts below the pill's top
+	pill_text_y : F32
+	pill_text_y = 1.0
 
 	# a ladder row on screen: its plan row, its top on screen (above the
 	# room's top when the room's edge cuts it), its height, its text column,
@@ -819,7 +829,7 @@ Plan :: [].{
 					List.join([
 						[
 							fix(Scene.data(r.p.day, 12.0, ink), day_x, r.top, Left, card),
-							fix(Scene.data(chip_text(r.p, (type_pill(r.top)).w - 8.0, |t| measure(t, 11.0, Data)), 11.0, type_color(r.p.typ)), 196.0, r.top + 3.0, Center, type_pill(r.top)),
+							fix(Scene.data(chip_text(r.p, (type_pill(r.top)).w - 8.0, |t| measure(t, 11.0, Data)), 11.0, type_color(r.p.typ)), 196.0, (type_pill(r.top)).y + pill_text_y, Center, type_pill(r.top)),
 						],
 						List.map_with_index(pl, |ln, i| fix(Scene.data(ln, 12.0, ink), tx, ty + U64.to_f32(i) * 18.0, Left, card)),
 						List.map_with_index(Wrap.wrap(result_text(r.p), r.cols), |ln, i| fix(Scene.data(ln, 11.0, rcol), tx, ty + nl * 18.0 + U64.to_f32(i) * 16.0, Left, card)),
@@ -1084,3 +1094,10 @@ expect Plan.date_key("2026-11-12") == 20261112 and Plan.date_key("2026-12-01") >
 # skipped one the alarm, faded
 expect List.map(["endurance", "threshold", "vo2max", "strength", "rest"], Plan.type_color) == [Theme.easy_c, Theme.moderate_c, Theme.hard_c, Theme.strength_c, Theme.ink_faint]
 expect Plan.pip_color(Done) == Theme.gold_c and Plan.pip_color(Skipped) == Color.with_alpha(Theme.alarm_c, Theme.a_dim) and Plan.pip_color(Rested) == Color.with_alpha(Theme.tsb_c, Theme.a_pip)
+
+# a row's type pill is centred on its first line, where the date and the
+# session text are, never below it
+expect {
+	p = Plan.type_pill(100.0)
+	p.y + p.h / 2.0 == 100.0 + Plan.line_mid and Plan.line_mid == 12.0 / 2.0
+}

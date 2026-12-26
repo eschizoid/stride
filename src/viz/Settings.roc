@@ -624,7 +624,9 @@ Settings :: [].{
 	}
 
 	# one threshold stride works out, as doctor states it: the sport, the
-	# value or that there is none, where it came from and what changes it
+	# value or that there is none, where it came from, and what changes it
+	# set apart under `next:` with a gap above it, as the health tab writes
+	# it, so doctor's reason and its next step never read as one sentence
 	derived : Scene.Measure, Db.HealthItem, Bool, F32 -> Block
 	derived = |measure, i, first, w| {
 		tx = 96.0
@@ -632,16 +634,21 @@ Settings :: [].{
 		set = Str.is_empty(i.reason_code)
 		names = wrap_to(measure, i.label, label_size, Prose, tx - 8.0)
 		ev = wrap_to(measure, i.evidence, note_size, Prose, room)
-		nx = if (Str.is_empty(i.next)) [] else wrap_to(measure, i.next, note_size, Prose, room)
+		nx = if (Str.is_empty(i.next)) [] else wrap_to(measure, "next: ${i.next}", note_size, Prose, room)
+		gap = if (List.is_empty(nx)) 0.0 else next_gap
 		lines = List.join([
 			stacked(names, 0.0, 12.0, label_size, Prose, Theme.ink_muted),
 			[line(i.value, value_size + 2.0, Data, if (set) Theme.ink else Theme.ink_muted, tx, 10.0)],
 			stacked(ev, tx, 32.0, note_size, Prose, Theme.ink_muted),
-			stacked(nx, tx, 32.0 + U64.to_f32(List.len(ev)) * pitch, note_size, Prose, Theme.ink_faint),
+			stacked(nx, tx, 32.0 + gap + U64.to_f32(List.len(ev)) * pitch, note_size, Prose, Theme.ink_faint),
 		])
-		h = F32.max(12.0 + U64.to_f32(List.len(names)) * pitch, 32.0 + U64.to_f32(List.len(ev) + List.len(nx)) * pitch) + 10.0
+		h = F32.max(12.0 + U64.to_f32(List.len(names)) * pitch, 32.0 + gap + U64.to_f32(List.len(ev) + List.len(nx)) * pitch) + 10.0
 		{ ..empty_block, lines, pieces: rule(first, w), h }
 	}
+
+	# the room between a worked-out value's reason and its next step
+	next_gap : F32
+	next_gap = 6.0
 
 	# what the card of worked-out values holds while doctor's answer is not
 	# there, and when it could not be read
@@ -1163,3 +1170,17 @@ expect {
 
 # an age in words
 expect Settings.ago(30) == "just now" and Settings.ago(180) == "3 min ago" and Settings.ago(7200) == "2 h ago" and Settings.ago(200000) == "2 d ago"
+
+# a worked-out threshold's reason and its next step stand apart: the step
+# under `next:`, below a gap, never run on from the reason's last line
+expect {
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 7.0
+	item = { label: "treadmill running", value: "no pace", evidence: "a threshold pace needs two sessions with one", next: "a second session with a 20-minute best sets it", reason_code: "one_best" }
+	b = Settings.derived(m, item, Bool.True, 900.0)
+	reason = List.keep_if(b.lines, |l| l.text == item.evidence)
+	step = List.keep_if(b.lines, |l| l.text == "next: ${item.next}")
+	match (List.first(reason), List.first(step)) {
+		(Ok(r), Ok(s)) => s.y - r.y >= Settings.next_gap + 1.0
+		_ => Bool.False
+	}
+}

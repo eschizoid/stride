@@ -606,7 +606,8 @@ left on a Full view and the rest at the right; a narrower view has one list. Eac
   `stride doctor`'s words and the test that sets them.
 - **weather**: `weather_place` and the coordinates, `weather_lat` and `weather_lon`, a field each.
 - **worked out by stride**: each threshold the engine derives, read only, as `stride doctor --json` states it: the
-  sport, the value or that there is none, where it came from and what changes it.
+  sport, the value or that there is none, where it came from, and what changes it under `next:`, set apart from the
+  reason as the health tab sets it.
 - **coach**: `coach_panel` and `coach_resume` (switches) and `coach_agent` (auto, Claude Code, Codex, Antigravity or the
   shell; auto removes the key).
 - **Strava**: connected or not connected, with Lucide's check in the form colour while connected. The window reads how
