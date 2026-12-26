@@ -525,7 +525,7 @@ LiftFacts :: [].{
 	page : Ui.Model -> LiftPage.Page
 	page = |model| {
 		measure = Scene.measure_of(model)
-		lines = List.len(LiftPage.lead_lines(measure, model.win, !(List.is_empty(model.lifts.strength.lifts))))
+		lines = LiftPage.lead_count(measure, model.win, !(List.is_empty(model.lifts.strength.lifts)))
 		least =
 			match LiftPage.open_lift(model) {
 				Ok(l) =>

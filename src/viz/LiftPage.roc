@@ -91,6 +91,12 @@ LiftPage :: [].{
 	lead_lines : Scene.Measure, { w : F32, h : F32 }, Bool -> List(Str)
 	lead_lines = |measure, win, any_lift| wrap(measure, lead_text(any_lift), lead_size, Data, Theme.right_edge(win.w) - Theme.edge_l)
 
+	# how many lines the lead takes: one where it fits whole, measured once,
+	# else its wrapped lines' count
+	lead_count : Scene.Measure, { w : F32, h : F32 }, Bool -> U64
+	lead_count = |measure, win, any_lift|
+		if (measure(lead_text(any_lift), lead_size, Data) <= Theme.right_edge(win.w) - Theme.edge_l) 1 else List.len(lead_lines(measure, win, any_lift))
+
 	# the page with a one-line lead and a numbers card that needs no room
 	layout : { w : F32, h : F32 } -> Page
 	layout = |win| layout_with(win, 1, |_w| 0.0, stage_least)
@@ -160,7 +166,7 @@ LiftPage :: [].{
 
 	# the list's card, which no other card's height moves
 	list_rect : Ui.Model -> Labels.Rect
-	list_rect = |model| (layout_with(model.win, List.len(lead_lines(Scene.measure_of(model), model.win, !(List.is_empty(model.lifts.strength.lifts)))), |_w| 0.0, stage_least)).list
+	list_rect = |model| (layout_with(model.win, lead_count(Scene.measure_of(model), model.win, !(List.is_empty(model.lifts.strength.lifts))), |_w| 0.0, stage_least)).list
 
 	# ── the lifts in the list's order ──────────────────────────────────────
 	# The last session's lifts first, in the order it logged them, then
@@ -333,7 +339,7 @@ LiftPage :: [].{
 	# stays whole on its line ("Fri 25 Dec", "31 Dec 2025"), and a word wider
 	# than the room alone is broken where the room ends.
 	wrap : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap = |measure, s, size, face, room| wrap_phrases(measure, phrases(s), size, face, room)
+	wrap = |measure, s, size, face, room| if (measure(s, size, face) <= room) (if (Str.trim(s) == "") [] else [Str.trim(s)]) else wrap_phrases(measure, phrases(s), size, face, room)
 
 	# the same over phrases given whole, each kept on one line where it fits
 	wrap_phrases : Scene.Measure, List(Str), F32, Scene.Face, F32 -> List(Str)
