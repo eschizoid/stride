@@ -81,7 +81,7 @@ LiftDemoCard :: [].{
 				demo_y = room.y + U64.to_f32(List.len(title)) * (Theme.lead_size(model.win.w) + 4)
 				demo_line = heading(LiftPage.cut(measure, "demo: ${s.name}", 11, Data, room.w), room, demo_y)
 				head_end = demo_y + 14 + block_gap
-				fs = LiftFacts.facts(model.lifts.strength, l)
+				fs = LiftFacts.facts(model.lifts.strength, model.settings.stored.connected, l)
 				foot = room.y + room.h
 				ms = DemoStage.ranked(s.muscles)
 				muscles_h = if (List.is_empty(ms)) 0 else head_pitch + U64.to_f32(List.len(ms)) * DemoStage.bar_pitch + block_gap

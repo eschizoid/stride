@@ -239,7 +239,7 @@ GateLifts :: [].{
 	facts_of : Ui.Model -> List(LiftFacts.Fact)
 	facts_of = |m|
 		match LiftPage.open_lift(m) {
-			Ok(l) => LiftFacts.facts(m.lifts.strength, l)
+			Ok(l) => LiftFacts.facts(m.lifts.strength, m.settings.stored.connected, l)
 			Err(_) => []
 		}
 }
