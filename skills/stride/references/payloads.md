@@ -284,7 +284,7 @@ sessions `{total, with_sets, pasted_unparsed}`.
 - views `{id, name}`
 - fields `{name, kind, accepts}`
 - focus
-  `{present, live, age_seconds, updated_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, map_id, weather, layers, pane, week, setting, place, places, sync, write_error_known, write_error, write_error_at}`,
+  `{present, live, age_seconds, updated_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, detail_day, sport, family, curve_family, map_id, weather, layers, pane, week, setting, place, places, lift, sync, write_error_known, write_error, write_error_at}`,
   sync `{state, new, last_sync}`
 - history and captures rows
   `{id, created_at, status, error, applied_at, view, view_name, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id, capture, result}`
@@ -407,6 +407,6 @@ chooses another match.
 
 ### `stride viz show <field=value>... [--wait]`
 
-`{id, status, error, result, waited, wait_seconds, window_live, view, view_name, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id}`:
+`{id, status, error, result, waited, wait_seconds, window_live, view, view_name, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift}`:
 the request written, each field as given (-1 or empty when not); `status` is `pending` until the window answers, which
 `--wait` waits for while `window_live`.

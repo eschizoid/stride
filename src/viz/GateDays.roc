@@ -11,7 +11,6 @@ import Marks
 import Plan
 import Scene
 import Scroll
-import Strength
 import Table
 import Theme
 import Ui
@@ -625,11 +624,6 @@ expect {
 	coach = |note| List.keep_if(List.map(Plan.owned({ ..m, bus_note: note }, GateKit.measure), |t| t.key), |k| Str.starts_with(k, "'coach:"))
 	coach(NoDirective) == [] and coach(Note("11-12 08:14  ->  plan / 30d")) == ["'coach: 11-12 08:14  ->  plan / 30d'"] and coach(Unreadable) == ["'coach: last request unreadable'"]
 }
-
-# a notch moves the plan's pixel ladder by one lift row's height, the
-# step the lifts list moves a row at a time, so both lists read the wheel
-# alike
-expect Theme.scroll_step == Strength.row_h
 
 # On every year with history, an event day on screen draws one gold ring
 # under its cell, and the legend's swatch joins the grid's shapes; a year

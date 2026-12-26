@@ -200,6 +200,10 @@ Db :: [].{
 	LiftPt : DbLifts.LiftPt
 	E1rm : DbLifts.E1rm
 	Lift : DbLifts.Lift
+	Body : DbLifts.Body
+	BodyPt : DbLifts.BodyPt
+	SetLine : DbLifts.SetLine
+	PlanDay : DbLifts.PlanDay
 	StrengthWeek : DbLifts.StrengthWeek
 	TonMonth : DbLifts.TonMonth
 	Unlogged : DbLifts.Unlogged

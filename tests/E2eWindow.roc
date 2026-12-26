@@ -570,7 +570,7 @@ E2eWindow :: [].{
 		anchor_sites = Str.trim(sh!("cat src/viz/Db*.roc | grep -c \"'now', '..today_mod.'\""))
 		local_sites = Str.trim(sh!("cat src/viz/Db*.roc | grep -c \"'now', 'localtime')\\|date('now', '-'\\|strftime('%Y-%m', 'now')\""))
 		check!("the window's calendar anchor, read from its source, names the athlete's day under a far zone and never the machine's (${window_today} vs ${athlete_today}/${machine_today})", !Str.is_empty(anchor_expr) and window_today == athlete_today and window_today != machine_today)?
-		check!("...and every window loader that reads the calendar spells that anchor (the plan strip, the plan rows, the unlinked activities, the week's load strip, both curve windows, the most-trained family, the open month, the strength weeks, the strength month in progress and the lifts' trends' today); none anchors on localtime or on UTC's now (${anchor_sites}/${local_sites})", anchor_sites == "11" and local_sites == "0")?
+		check!("...and every window loader that reads the calendar spells that anchor (the plan strip, the plan rows, the unlinked activities, the week's load strip, both curve windows, the most-trained family, the open month, the strength weeks, the strength month in progress, the lifts' trends' today and the lifts' next days in the plan); none anchors on localtime or on UTC's now (${anchor_sites}/${local_sites})", anchor_sites == "12" and local_sites == "0")?
 		# end-of-week CTL: weekly_ramp's newest week vs the load series on that
 		# week's last loaded day, both in thousandths
 		wk_ctl = Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(ctl_end * 1000) AS INTEGER) FROM weekly_ramp ORDER BY wk DESC LIMIT 1;"))
@@ -998,6 +998,20 @@ E2eWindow :: [].{
 		check!("...and the row holds every value exactly, NULL in each field not given (${row})", row == "2|20355183143|60|2026-12-01|none|pace:Run@treadmill|blocks,heart_rate|png|coach|units=imperial|1|777|111|pending|0")?
 		check!("...its columns all there: the command migrated the bus before it wrote", Str.contains(sql!(ctx.db, "SELECT group_concat(name, ' ') FROM pragma_table_info('viz_directives');"), "setting"))?
 		check!("the viz show payload conforms to its schema", validate_schema!(ctx, "viz show view=1", "viz_show") == "")?
+		# a lift on record, named in another case, is written and answered as the
+		# athlete logged it
+		_ = sql!(ctx.db, "INSERT INTO activities (id, name, sport_type, start_local, moving_time, distance) VALUES (9981, 'lift for viz show', 'WeightTraining', '2026-12-01T07:00:00', 1800, 0); INSERT INTO strength_sets (activity_id, ordinal, exercise, sets, reps, weight_kg, source) VALUES (9981, 1, 'Goblet Squat', 3, 10, 16.0, 'manual');")
+		logged = "Goblet Squat"
+		asked = "goblet squat"
+		lifted = stride!(ctx.bin, ctx.home, ["viz", "show", "lift=${asked}"])
+		lift_id = Str.trim(sh!("printf '%s' '${lifted}' | jq -r '.data.id'"))
+		answered = Str.trim(sh!("printf '%s' '${lifted}' | jq -r '.data.lift'"))
+		stored = Str.trim(sql!(ctx.db, "SELECT lift FROM viz_directives WHERE id = ${lift_id};"))
+		unknown = strjq!(ctx, ["viz", "show", "lift=goblet"], ".error.code + \"|\" + .error.message")
+		# the row goes before the checks, which stop the suite at the first failure
+		_ = sql!(ctx.db, "DELETE FROM strength_sets WHERE activity_id = 9981; DELETE FROM activities WHERE id = 9981;")
+		check!("viz show writes a lift on record named in another case as the athlete logged it (${logged})", answered == logged and stored == logged)?
+		check!("...and refuses a name no logged lift has, naming the logged names that hold it (${unknown})", unknown == "bad_directive|lift goblet is not a lift on record; names that hold it: Goblet Squat; nothing was written")?
 		# refusals: each is bad_directive, exit 1, and no row
 		before = rows!({})
 		refusals = [
@@ -1010,7 +1024,7 @@ E2eWindow :: [].{
 			("pane=Coach", "pane Coach not coach or views; nothing was written"),
 			("setting=strava_refresh_token=x", "setting strava_refresh_token is not one the settings view writes; nothing was written"),
 			("place=x", "place x is not a place index; nothing was written"),
-			("short=1", "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id; nothing was written"),
+			("short=1", "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift; nothing was written"),
 		]
 		wrong = List.join(List.map_try!(refusals, |(word, want)| Ok(if (strjq!(ctx, ["viz", "show", word], ".error.code + \"|\" + .error.message") == "bad_directive|${want}") [] else [word]))?)
 		check!("viz show refuses each value the window would refuse, by name (wrong: ${Str.join_with(wrong, " ")})", List.is_empty(wrong))?
