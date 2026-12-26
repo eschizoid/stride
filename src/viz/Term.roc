@@ -28,7 +28,7 @@ Term :: [].{
 	# has changed since the generation the window's last want named; the
 	# window's keys, wants and resizes go out on it one write at a time.
 	protocol : Str
-	protocol = "5"
+	protocol = "6"
 
 	token_env : Str
 	token_env = "STRIDE_TERM_TOKEN"
@@ -862,8 +862,8 @@ expect {
 		and Term.want_frame(0, From(37)) == [9, 0, 0, 0, 3, 0, 0, 0, 0, 37, 0, 0, 0]
 		and Term.resize_frame({ cols: 300, rows: 24 }) == [5, 0, 0, 0, 5, 44, 1, 24, 0]
 		and Term.input_frame([]) == [] and Term.input_frame(['l', 's']) == [3, 0, 0, 0, 4, 'l', 's']
-		and Term.hello_frame("00112233445566778899aabbccddeeff") == List.concat([35, 0, 0, 0, 1, 5, 0], Str.to_utf8("00112233445566778899aabbccddeeff"))
-		and Term.protocol_number == 5
+		and Term.hello_frame("00112233445566778899aabbccddeeff") == List.concat([35, 0, 0, 0, 1, 6, 0], Str.to_utf8("00112233445566778899aabbccddeeff"))
+		and Term.protocol_number == 6
 }
 
 # the frames the window reads: a head names the payload's length and kind,
@@ -1035,7 +1035,7 @@ expect {
 	Term.head_of(at(Term.max_unproven_frame + 1), Term.max_unproven_frame) == Ok({ len: Term.max_unproven_frame, kind: 64 })
 		and Term.head_of(at(Term.max_unproven_frame + 2), Term.max_unproven_frame) == Err(NoFrame)
 		and Term.head_of([255, 255, 255, 255, 64], Term.max_unproven_frame) == Err(NoFrame)
-		and Term.max_grid_frame == 28 + 1000 * 1000 * 13
+		and Term.max_grid_frame == 75 + 1000 * 1000 * 13
 		and Term.head_of(at(Term.max_grid_frame + 1), Term.max_grid_frame).is_ok() and Term.head_of(at(Term.max_grid_frame + 2), Term.max_grid_frame) == Err(NoFrame)
 }
 
@@ -1054,12 +1054,12 @@ expect {
 	unproven = Err("the program on 127.0.0.1:47822 did not prove it is the window's stride-term, so the window sent it nothing")
 	other = |r|
 		match r {
-			Err(why) => Str.starts_with(why, "127.0.0.1:47822 is held by an older stride-term from another stride release (protocol 4;")
+			Err(why) => Str.starts_with(why, "127.0.0.1:47822 is held by an older stride-term from another stride release (protocol 5;")
 			Ok(_) => Bool.False
 		}
 	Term.proof_of(reply(Term.kind_answer, ours, answer), c) == Ok({})
 		and other(Term.proof_of(reply(Term.kind_answer, ours - 1, answer), c))
-		and other(Term.proof_of(reply(Term.kind_refused, ours - 1, "stride-term speaks protocol 4"), c))
+		and other(Term.proof_of(reply(Term.kind_refused, ours - 1, "stride-term speaks protocol 5"), c))
 		and Term.proof_of(reply(Term.kind_refused, ours, "stride-term: the nonce must be 32 lowercase hexadecimal characters\n"), c) == Err("stride-term: the nonce must be 32 lowercase hexadecimal characters")
 		and Term.proof_of(reply(Term.kind_answer, ours, Term.answer_for("fedcba9876543210fedcba9876543210", nonce)), c) == unproven
 		and Term.proof_of(reply(Term.kind_grid, ours, answer), c) == unproven

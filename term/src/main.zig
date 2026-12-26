@@ -21,6 +21,7 @@ const std = @import("std");
 const vt = @import("ghostty-vt");
 const protocol = @import("protocol.zig");
 const grid = @import("grid.zig");
+const layout = @import("layout.zig");
 const feed = @import("feed.zig");
 const cmdline = @import("cmdline.zig");
 const plat = @import("plat.zig").system;
@@ -232,7 +233,9 @@ fn daemon(ready: plat.Ready, listener: plat.Socket, port: u16, cols: u16, rows: 
     }
     window = plat.watchWindow(window_pid);
     last_seen.store(plat.monotonicNs(), .release);
+    keyboard = readLayout();
     _ = std.Thread.spawn(.{}, watchdog, .{}) catch refuse(ready, "stride-term: cannot start the watchdog\n", .{});
+    _ = std.Thread.spawn(.{}, layoutWatch, .{}) catch refuse(ready, "stride-term: cannot start the layout watch\n", .{});
 
     const ok = [_]u8{@backingInt(protocol.Exit.ready)};
     plat.readyWrite(ready, &ok);
@@ -338,6 +341,40 @@ fn readLoop() void {
     generation +%= 1;
     changed.broadcast();
     unlock();
+}
+
+/// How often the layout watch asks the system for the athlete's keyboard
+/// layout, so a switch reaches the window within a quarter of a second.
+const layout_poll_ms = 250;
+
+/// What the athlete's keyboard layout types on each key the grid's header
+/// names (protocol.zig), guarded by the terminal's mutex; all 0 where the
+/// system gives no answer.
+var keyboard: layout.Chars = @splat(0);
+
+/// The layout the system names now, or all 0 when it names none.
+fn readLayout() layout.Chars {
+    var now: layout.Chars = @splat(0);
+    if (!plat.keyboardLayout(&now)) now = @splat(0);
+    return now;
+}
+
+/// Reads the layout a few times a second while a window is connected. A
+/// change counts as a change to the terminal, so a want waiting for one is
+/// answered with a grid that carries it.
+fn layoutWatch() void {
+    while (true) {
+        plat.sleepMs(layout_poll_ms);
+        if (authenticated.load(.acquire) == 0) continue;
+        const now = readLayout();
+        lock();
+        if (!std.mem.eql(u8, &now, &keyboard)) {
+            keyboard = now;
+            generation +%= 1;
+            changed.broadcast();
+        }
+        unlock();
+    }
 }
 
 /// Ends the helper once its window has ended, no connection that showed
@@ -545,7 +582,7 @@ fn push(peer: *Peer) void {
         if (peer.closed) return;
         const w = peer.want.?;
         peer.want = null;
-        const g = grid.encode(gpa, &render, &terminal, child_state, generation, w.top) catch {
+        const g = grid.encode(gpa, &render, &terminal, child_state, generation, w.top, &keyboard) catch {
             unlock();
             peer.refuse("stride-term: out of memory\n");
             plat.shutdownSocket(peer.sock);
@@ -562,6 +599,7 @@ fn push(peer: *Peer) void {
 test {
     _ = protocol;
     _ = grid;
+    _ = layout;
     _ = cmdline;
     _ = plat;
 }

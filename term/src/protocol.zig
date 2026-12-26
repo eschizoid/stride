@@ -83,7 +83,7 @@ const std = @import("std");
 
 /// Bumped whenever a frame, the grid layout or the session file changes
 /// shape; the two sides compare it before anything else.
-pub const version: u16 = 5;
+pub const version: u16 = 6;
 
 pub const token_env = "STRIDE_TERM_TOKEN";
 
@@ -200,10 +200,23 @@ pub const Exit = enum(u8) {
 ///   12 u32 generation      16 i32 exit code, or the signal number, once the child has ended
 ///   20 u32 the rows of the scrollback and the screen together
 ///   24 u32 the scrollback row the grid's first row is
+///   28 the keyboard layout, a byte for each of `layout_keys`
 ///
 /// The live screen's first row is the total less the rows. The alternate
 /// screen keeps no scrollback, so there the total is the rows and the
 /// first row is 0.
+///
+/// The layout bytes say what the athlete's active keyboard layout types on
+/// each key without a modifier, except that a letter key the system says a
+/// Control chord names a letter on is its US letter (a layout whose letters
+/// are outside ASCII keeps the Latin ones there): the character when it is
+/// printable ASCII, `layout_none` for a key that types no character a chord
+/// names while its US letter is on another key, and 0 when it types another
+/// character or the system names none, which the window reads as the key's
+/// US character. The window encodes a Control chord from them, so Ctrl with
+/// the key that types z sends the code for z on any layout. The helper
+/// reads the layout again a few times a second, and a change counts as a
+/// change to the terminal, so the window's next want brings it.
 ///
 /// Then `cols * rows` cells of `cell_len` bytes, row by row:
 ///
@@ -214,8 +227,24 @@ pub const Exit = enum(u8) {
 /// index in the first for `.palette`, red, green and blue for `.rgb`, zeros
 /// otherwise. The sixteen ANSI colours stay palette indices, so the window
 /// draws them in its own theme; every other palette entry arrives resolved.
-pub const header_len = 28;
+pub const layout_at = 28;
+/// The keys whose characters the header carries, named by what each types
+/// on a US layout, in the order of the header's bytes: the letters, the
+/// digits, then the eleven punctuation keys. A key is its position on the
+/// keyboard, which is how the window knows a key.
+pub const layout_keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789`-=[]\\;',./";
+/// A layout byte for a key that types no character a Control chord names
+/// (DEL, which no key of `layout_keys` types).
+pub const layout_none: u8 = 0x7f;
+/// The header's length, the layout's bytes last in it; a number the
+/// scripts that read a grid (tools/viz-term.sh, tools/viz-emoji-windows.ps1)
+/// take from this line.
+pub const header_len = 75;
 pub const cell_len = 13;
+
+comptime {
+    std.debug.assert(header_len == layout_at + layout_keys.len);
+}
 
 /// The widest and tallest terminal a window may ask for, so a grid frame's
 /// payload is at most `header_len + max_side * max_side * cell_len` bytes,

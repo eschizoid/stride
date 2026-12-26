@@ -294,10 +294,12 @@ UpdateCoach :: [].{
 		# way and sent to a live terminal one write at a time. Keys typed
 		# while the terminal starts wait for it; a terminal that has stopped
 		# takes nothing, so what was queued for it is dropped. Shift with Page
-		# Up or Page Down pages the history while the screen keeps one.
+		# Up or Page Down pages the history while the screen keeps one. A
+		# Control chord follows the athlete's layout: what the grid says the
+		# system names, and the letters their typing has placed.
 		typing_on = model.coach.on and Pane.coach_keys(model0.pane)
 		coach_grid = Term.grid_of(model.coach.link)
-		typed = if (typing_on) TermKeys.frame(d0, Term.modes(model.coach.link), Term.command_keys(model.coach.link), !(coach_grid.alternate), now_ms, model.coach.typing.held) else { bytes: [], held: Nothing, paste: Bool.False, page: 0 }
+		typed = if (typing_on) TermKeys.frame(d0, Term.modes(model.coach.link), { told: coach_grid.layout, learned: model.coach.typing.learned }, Term.command_keys(model.coach.link), !(coach_grid.alternate), now_ms, model.coach.typing.held) else { bytes: [], held: Nothing, paste: Bool.False, page: 0, learned: model.coach.typing.learned }
 		pasted =
 			if typed.paste and Term.session_of(model.coach.link).is_ok() {
 				match paste_text!(io, model.coach.typing.paste_from) {
@@ -378,7 +380,7 @@ UpdateCoach :: [].{
 			Err(why) => "nothing pasted: ${why}"
 			Ok(_) => model.coach.typing.err
 		}
-		typing2 = { ..model.coach.typing, held: typed.held, out: sending.out, want: want2, err: typing_err, pointer: pointed.pointer }
+		typing2 = { ..model.coach.typing, held: typed.held, learned: typed.learned, out: sending.out, want: want2, err: typing_err, pointer: pointed.pointer }
 		{ coach_size, coach_starts, typing_on, typed, coach_read, coach2, sending, typing2 }
 	}
 }
