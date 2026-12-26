@@ -31,7 +31,7 @@
 #   text with é and 中, a line edited with Left, a letter and Backspace,
 #   Ctrl+C interrupting `sleep`, a held Backspace repeating, a two-line
 #   paste run as typed lines, and the same paste framed for a script that
-#   set bracketed paste; paste reads a file the window's third argument
+#   set bracketed paste; paste reads the file the window's --paste-file
 #   names, so no run touches the system's clipboard;
 # - the window's mouse, moved by its --pointer script: a click at the
 #   shell's prompt reaches nothing; a program that turns mouse reporting on
