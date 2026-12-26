@@ -2087,6 +2087,10 @@ scaled_scene! = |model, frame| {
 	_ = frame.with_camera!(zoomed(model.ui_scale), |f| Ok(backdrop!(model, f)))?
 	_ = frame.with_camera!(shifted(model.ui_scale, model.shift), |f| scene!(model, f))?
 	paint_demo!(model, frame)
+	# the movement's chips, bars and words over its picture
+	_ = if model.view == 9 {
+		frame.with_camera!(shifted(model.ui_scale, model.shift), |f| Strength.draw_layer!(model, f))?
+	} else {}
 	frame.with_camera!(zoomed(model.ui_scale), |f| Ok(overlay!(model, f)))
 }
 

@@ -463,7 +463,11 @@ Strength :: [].{
 	owned = |model, measure| List.concat(Scene.owned(Chrome.placed(model, measure)), Scene.owned(scene(model, measure)))
 
 	texts : Ui.Model, Scene.Measure, Frame -> List(Labels.Label(Scene.Item))
-	texts = |model, measure, f| {
+	texts = |model, measure, f| texts_of(model, measure, f, LiftStage.texts(measure, f.stage))
+
+	# the view's words with `stage` for the stage's
+	texts_of : Ui.Model, Scene.Measure, Frame, List(Labels.Label(Scene.Item)) -> List(Labels.Label(Scene.Item))
+	texts_of = |model, measure, f, stage| {
 		win_w = model.win.w
 		win_h = model.win.h
 		panel = Labels.panel(model.win)
@@ -485,7 +489,7 @@ Strength :: [].{
 			lone = lone_card(win_w, win_h)
 			List.join([title, lines_in(lone, lone.w - 2.0 * Theme.card_pad)(empty_text(model), 13.0, lone.x + Theme.card_pad, lone.y + Theme.card_pad, Theme.ink_muted), [foot]])
 		} else {
-			List.join([title, LiftList.texts(model, measure, f.list), LiftStage.texts(measure, f.stage), if (f.card.on) LiftDemoCard.texts(measure, f.card) else LiftFacts.texts(model, measure), weeks_texts(model, measure, f.page), ton_texts(model, measure, f.page), [foot]])
+			List.join([title, LiftList.texts(model, measure, f.list), stage, if (f.card.on) LiftDemoCard.texts(measure, f.card) else LiftFacts.texts(model, measure), weeks_texts(model, measure, f.page), ton_texts(model, measure, f.page), [foot]])
 		}
 	}
 
@@ -590,12 +594,24 @@ Strength :: [].{
 
 	# A frame places the list and the stage once, in the fonts the window
 	# draws with, and every shape and text reads that one placing.
+	# The lift's movement is a picture drawn over the view (main.roc's
+	# paint_demo!), so the stage's chips, bars and words for it are drawn
+	# after it (draw_layer!), over the body where a bar's end reaches them.
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
 		measure = Scene.measure_of(model)
 		f = frame_with(model, measure)
-		Marks.draw!(frame, shapes_with(model, measure, f))
-		Scene.draw!(frame, model, scene_with(model, measure, f))
+		Marks.draw!(frame, shapes_of(model, measure, f, LiftStage.chart_shapes(f.stage)))
+		Scene.draw!(frame, model, Labels.place(texts_of(model, measure, f, LiftStage.base_texts(measure, f.stage)), obstacles(model, measure, f)))
+		Ok({})
+	}
+
+	draw_layer! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
+	draw_layer! = |model, frame| {
+		measure = Scene.measure_of(model)
+		st = LiftStage.drawn(model, measure)
+		Marks.draw!(frame, LiftStage.layer_shapes(st))
+		Scene.draw!(frame, model, Labels.place(LiftStage.lay_texts(measure, st.st), { boxes: [], segs: [] }))
 		Ok({})
 	}
 
@@ -605,11 +621,15 @@ Strength :: [].{
 	shapes = |model, measure| shapes_with(model, measure, frame_with(model, measure))
 
 	shapes_with : Ui.Model, Scene.Measure, Frame -> List(Marks.Shape)
-	shapes_with = |model, measure, f|
+	shapes_with = |model, measure, f| shapes_of(model, measure, f, LiftStage.shapes(f.stage))
+
+	# the view's marks with `stage` for the stage's
+	shapes_of : Ui.Model, Scene.Measure, Frame, List(Marks.Shape) -> List(Marks.Shape)
+	shapes_of = |model, measure, f, stage|
 		if bare(model) {
 			Marks.boxes(boxes(model))
 		} else {
-			List.join([Marks.boxes(boxes(model)), LiftList.shapes(model, f.list), LiftStage.shapes(f.stage), LiftDemoCard.shapes(f.card), key_shapes(model, measure, f.page), Chart.shapes(charts_of(model, measure, f.page))])
+			List.join([Marks.boxes(boxes(model)), LiftList.shapes(model, f.list), stage, LiftDemoCard.shapes(f.card), key_shapes(model, measure, f.page), Chart.shapes(charts_of(model, measure, f.page))])
 		}
 
 	# the weeks key's swatches, in the colours the stacks draw their parts

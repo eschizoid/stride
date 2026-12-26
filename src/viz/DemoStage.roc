@@ -1,6 +1,7 @@
 import rr.Color
 import DemoCatalog
 import DemoChips
+import DemoView
 import Labels
 import LiftPage
 import Marks
@@ -24,14 +25,15 @@ DemoStage :: [].{
 	# alone, on a mistake's chip or its name shows it.
 	#
 	# The picture is drawn over the whole stage but the chips' rows, its
-	# ground left clear, and the body is fitted into `fit`, the room between
-	# the columns, so a limb that swings past it is still drawn.
+	# ground left clear, and the body is fitted into `fit`, centred between
+	# the columns (wide_fit), so a limb or a bar that reaches past it is
+	# still drawn.
 
 	Bar : { name : Str, index : U64, row : Labels.Rect, bar : Labels.Rect, on : Bool }
 
 	Line : { text : Str, x : F32, y : F32, color : Color.Rgba, region : Labels.Rect }
 
-	Lay : { picture : Labels.Rect, fit : Labels.Rect, chips : List(DemoChips.Chip), bars : List(Bar), lines : List(Line), mx : F32, my : F32 }
+	Lay : { picture : Labels.Rect, fit : Labels.Rect, chips : List(DemoChips.Chip), bars : List(Bar), lines : List(Line), backs : List(Labels.Rect), mx : F32, my : F32 }
 
 	# the least room across that sets the columns beside the body
 	wide_least : F32
@@ -67,12 +69,23 @@ DemoStage :: [].{
 	muscles_text = "muscles"
 
 	lay : Scene.Measure, Labels.Rect, StateLifts.Demo, StateLifts.Shown, F32, F32 -> Lay
-	lay = |measure, room, d, s, mx, my|
-		if room.w >= wide_least {
-			wide(measure, room, d, s, mx, my)
-		} else {
-			narrow(measure, room, d, s, mx, my)
-		}
+	lay = |measure, room, d, s, mx, my| {
+		l = if (room.w >= wide_least) wide(measure, room, d, s, mx, my) else narrow(measure, room, d, s, mx, my)
+		{ ..l, backs: backs_of(measure, l) }
+	}
+
+	# A backing in the card's colour under every word the stage writes over
+	# its picture, the muscles' names, the mistakes' names and the headings,
+	# so a bar or a plate that reaches a column never stands straight behind
+	# a word; the chips carry the card's ground already.
+	backs_of : Scene.Measure, Lay -> List(Labels.Rect)
+	backs_of = |measure, l| {
+		back = |t, x, y| { x: x - back_pad, y: y - back_pad, w: measure(t, text_size, Data) + 2 * back_pad, h: text_size + 2 * back_pad }
+		List.concat(List.map(l.lines, |ln| back(ln.text, ln.x, ln.y)), List.map(l.bars, |b| back(b.name, b.row.x + 4, b.row.y + 1)))
+	}
+
+	back_pad : F32
+	back_pad = 3
 
 	# the clock's chips on the room's foot, centred, and the height they take
 	foot_chips : Scene.Measure, Labels.Rect, List(DemoChips.Want) -> { chips : List(DemoChips.Chip), h : F32 }
@@ -96,10 +109,11 @@ DemoStage :: [].{
 		watch_head = if (List.is_empty(watch.chips)) [] else [{ text: watch_text, x: right.x, y: room.y, color: Theme.ink_faint, region: room }]
 		{
 			picture: { x: room.x, y: room.y, w: room.w, h: above },
-			fit: { x: room.x + side, y: room.y, w: F32.max(0, room.w - side - watch_w), h: above },
+			fit: wide_fit(room, side, watch_w, above),
 			chips: List.concat(watch.chips, clock.chips),
 			bars,
 			lines: List.join([muscle_head, watch_head, watch.lines]),
+			backs: [],
 			mx,
 			my,
 		}
@@ -112,6 +126,18 @@ DemoStage :: [].{
 	# numbers names the mistake under the pointer, or else the one shown,
 	# and that line keeps its room while it is empty, so a hover moves
 	# nothing.
+	# The box a wide stage fits the body into: centred between the columns,
+	# as tall as the room over the chips, and as wide as reaches the nearer
+	# edge of the room, so the body is fitted by its height and a bar's ends
+	# run under the columns' words, which are drawn over the picture
+	# (Strength.draw_layer!).
+	wide_fit : Labels.Rect, F32, F32, F32 -> Labels.Rect
+	wide_fit = |room, side, watch_w, above| {
+		centre = room.x + side + F32.max(0, room.w - side - watch_w) / 2
+		half = F32.max(0, F32.min(centre - room.x, room.x + room.w - centre))
+		{ x: centre - half, y: room.y, w: 2 * half, h: above }
+	}
+
 	narrow : Scene.Measure, Labels.Rect, StateLifts.Demo, StateLifts.Shown, F32, F32 -> Lay
 	narrow = |measure, room, d, s, mx, my| {
 		numbered = List.map_with_index(DemoChips.mistakes(s, d.ask), |w, i| { ..w, labels: [U64.to_str(i + 1)] })
@@ -134,7 +160,7 @@ DemoStage :: [].{
 		top = nums_y - DemoChips.gap - U64.to_f32(List.len(names)) * name_pitch
 		lines = List.map_with_index(names, |n, i| { text: n.text, x: room.x, y: top + U64.to_f32(i) * name_pitch, color: n.color, region: room })
 		picture = { x: room.x, y: room.y, w: room.w, h: F32.max(0, top - room.y - 4) }
-		{ picture, fit: picture, chips: List.concat(nums, clock0.chips), bars: [], lines: List.join([lines, label, one_lines]), mx, my }
+		{ picture, fit: picture, chips: List.concat(nums, clock0.chips), bars: [], lines: List.join([lines, label, one_lines]), backs: [], mx, my }
 	}
 
 	# the share of a narrow stage's room the body keeps before the
@@ -233,7 +259,8 @@ DemoStage :: [].{
 	shapes = |l| {
 		hot = List.join(List.map(l.bars, |b| if (Marks.inside(l.mx, l.my, b.row)) Segmented.lit(b.row, Hot) else []))
 		bars = List.join(List.map(l.bars, |b| Marks.round(b.bar, Theme.bar_r, bar_c(b.on))))
-		List.join([hot, bars, DemoChips.shapes(l.chips, l.mx, l.my)])
+		backs = List.join(List.map(l.backs, |b| Marks.round(b, Theme.toggle_r, Theme.card)))
+		List.join([backs, hot, bars, DemoChips.shapes(l.chips, l.mx, l.my)])
 	}
 
 	# the boxes no other text may cover: each chip and each bar
@@ -267,7 +294,21 @@ expect {
 	nr = { x: 0, y: 0, w: 220, h: 300 }
 	w = DemoStage.lay(measure, wr, d, s, 0, 0)
 	n = DemoStage.lay(measure, nr, d, s, 0, 0)
-	List.map(w.bars, |b| b.name) == ["Quads", "Glutes"] and w.fit.x > 0 and w.fit.x + w.fit.w < 400 and inside(w, wr)
+	List.map(w.bars, |b| b.name) == ["Quads", "Glutes"] and w.fit.x >= 0 and w.fit.x + w.fit.w <= 400 and inside(w, wr)
 		and List.len(w.chips) == 5 and n.bars == [] and n.fit.w == 220 and inside(n, nr) and List.len(n.chips) == 5
 		and DemoStage.act_at(w, 2, 17) == Muscle(1)
+}
+
+# A barbell two metres and a fifth wide over a body a metre and nine tall
+# fills the stage's height as the goblet squat's narrow movement does, on
+# the default window's stage: the body is fitted by its height and the
+# bar's ends run under the columns
+expect {
+	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.6
+	s = { lift: "Back Squat", clip: "barbell-squat-female.bin", name: "Barbell Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }], muscles: [{ name: "Quads", share: 1.0 }, { name: "Glutes", share: 0.85 }] }
+	room = { x: 0, y: 0, w: 320, h: 276 }
+	l = DemoStage.lay(measure, room, StateLifts.no_demo, s, 0, 0)
+	share = |framed| framed.height / DemoView.metres_per_point(framed, l.fit, 1) / l.fit.h
+	share({ width: 2.2, height: 1.9 }) >= 0.85 and share({ width: 0.7, height: 1.9 }) >= 0.85
+		and l.fit.x + l.fit.w / 2 > l.picture.x + 80 and l.fit.x + l.fit.w / 2 < l.picture.x + l.picture.w - 100
 }

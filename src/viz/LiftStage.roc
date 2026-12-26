@@ -292,8 +292,14 @@ LiftStage :: [].{
 		{ st, words: cr.words, title_y: cr.title_y, title, note, plot, series: s }
 	}
 
+	# every word the stage writes: its own, then the movement's, which the
+	# window draws over the picture (lay_texts)
 	texts : Scene.Measure, Drawn -> List(Labels.Label(Scene.Item))
-	texts = |measure, d| {
+	texts = |measure, d| List.concat(base_texts(measure, d), lay_texts(measure, d.st))
+
+	# the words under the picture: the history's and the stage's own
+	base_texts : Scene.Measure, Drawn -> List(Labels.Label(Scene.Item))
+	base_texts = |measure, d| {
 		region = d.st.box
 		r = d.st.room
 		at = |s, size, face, c, x, y| Scene.fixed(measure, { text: s, size, color: c, face, prep: Fresh }, { x, y, align: Left }, region)
@@ -304,7 +310,7 @@ LiftStage :: [].{
 			(Ok(p), Ok(s)) => plot_texts(measure, p, s, region)
 			_ => []
 		}
-		List.join([words, title, note, chart, lay_texts(measure, d.st)])
+		List.join([words, title, note, chart])
 	}
 
 	# the movement's words and chips, none while no movement shows
@@ -331,14 +337,20 @@ LiftStage :: [].{
 	segs : Plot -> List(Labels.Seg)
 	segs = |p| List.map2(List.drop_last(p.pts, 1), List.drop_first(p.pts, 1), |a, b| { x0: a.x, y0: a.y, x1: b.x, y1: b.y })
 
+	# every mark the stage draws: the history's, then the movement's chips
+	# and bars, which the window draws over the picture (layer_shapes)
 	shapes : Drawn -> List(Marks.Shape)
-	shapes = |d| {
-		chart = match d.plot {
+	shapes = |d| List.concat(chart_shapes(d), layer_shapes(d))
+
+	chart_shapes : Drawn -> List(Marks.Shape)
+	chart_shapes = |d|
+		match d.plot {
 			Ok(p) => Chart.shapes(series(p))
 			Err(_) => []
 		}
-		List.concat(chart, (d.st.lay).map_ok(DemoStage.shapes) ?? [])
-	}
+
+	layer_shapes : Drawn -> List(Marks.Shape)
+	layer_shapes = |d| (d.st.lay).map_ok(DemoStage.shapes) ?? []
 
 	# the shapes the gate holds text off: each point's dot, each chip
 	marks : Drawn -> List(Labels.Mark)
