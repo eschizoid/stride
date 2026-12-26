@@ -489,7 +489,7 @@ dispatch! = |cmd|
 		Command.Strength => ReportStrength.strength!({})
 		Command.VizCaps => ReportHealth.viz_caps!({})
 		Command.VizTick(t) => ReportHealth.viz_tick!(t)
-		Command.VizShow(d) => ReportHealth.viz_show!(d)
+		Command.VizShow(d) => ReportHealth.viz_show!(d, Command.given_fields(d))
 		# a machine calls this alongside schema_version to negotiate, so it
 		# answers in the envelope like every other query (#182)
 		Command.Version => Output.out!({ version: Str.drop_prefix(version, "stride ") }, |p| "stride ${p.version}")

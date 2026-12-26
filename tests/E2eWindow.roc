@@ -1012,6 +1012,12 @@ E2eWindow :: [].{
 		_ = sql!(ctx.db, "DELETE FROM strength_sets WHERE activity_id = 9981; DELETE FROM activities WHERE id = 9981;")
 		check!("viz show writes a lift on record named in another case as the athlete logged it (${logged})", answered == logged and stored == logged)?
 		check!("...and refuses a name no logged lift has, naming the logged names that hold it (${unknown})", unknown == "bad_directive|lift goblet is not a lift on record; names that hold it: Goblet Squat; nothing was written")?
+		# a field the running window did not publish is refused, naming it, so
+		# a window from before it never answers applied to what it cannot show
+		_ = sql!(ctx.db, "INSERT INTO viz_fields (field, kind, accepts) VALUES ('view', 'integer', 'x'), ('range', 'integer', 'x');")
+		outdated = strjq!(ctx, ["viz", "show", "view=1", "mistake=knees"], ".error.code + \"|\" + .error.message")
+		_ = sql!(ctx.db, "DELETE FROM viz_fields;")
+		check!("viz show refuses a field the running window did not publish and says to reopen Stride (${outdated})", outdated == "bad_directive|the running Stride window is older than mistake: quit Stride and open it again, then ask again; nothing was written")?
 		# refusals: each is bad_directive, exit 1, and no row
 		before = rows!({})
 		refusals = [

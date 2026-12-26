@@ -737,6 +737,14 @@ Command := [
 		{ field: "muscle", example: "Quads" },
 	]
 
+	## the fields a request gives, by the names the window publishes them by:
+	## `stride viz show` refuses one the running window did not publish
+	given_fields = |d|
+		List.keep_oks(
+			[("view", d.view >= 0), ("range", d.range != -1), ("cursor_day", d.cursor_day != ""), ("trace_day", d.trace_day != ""), ("ghost_day", d.ghost_day != ""), ("trace_id", d.trace_id >= 0), ("ghost_id", d.ghost_id >= 0), ("family", d.family != ""), ("layers", d.layers != ""), ("capture", d.capture != ""), ("pane", d.pane != ""), ("setting", d.setting != ""), ("place", d.place >= 0), ("map_id", d.map_id >= 0), ("lift", d.lift != ""), ("mistake", d.mistake != ""), ("form", d.form != ""), ("muscle", d.muscle != "")],
+			|(f, given)| if (given) Ok(f) else Err(NotGiven),
+		)
+
 	show_fields : List(Str)
 	show_fields = List.map(show_examples, |e| e.field)
 
@@ -1740,5 +1748,16 @@ expect match Command.parse(["viz", "show", "mistake=knees", "form=Right"]) {
 }
 expect match Command.parse(["viz", "show", "muscle=quads"]) {
 	Ok(VizShow(d)) => d.muscle == "quads" and d.mistake == ""
+	_ => False
+}
+# a request's fields are named as the window publishes them, only those it
+# gives: a ghost dismissed by 'none' is given, an id of -1 is not; every
+# field the table names is one a request can give
+expect match Command.parse(["viz", "show", "view=9", "ghost_day=none", "place=0", "lift=Goblet Squat", "mistake=knees", "form=wrong"]) {
+	Ok(VizShow(d)) => Command.given_fields(d) == ["view", "ghost_day", "place", "lift", "mistake", "form"]
+	_ => False
+}
+expect match Command.parse(List.concat(["viz", "show"], List.map(Command.show_examples, |e| "${e.field}=${e.example}"))) {
+	Ok(VizShow(d)) => Command.given_fields(d) == Command.show_fields
 	_ => False
 }

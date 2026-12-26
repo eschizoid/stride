@@ -1548,7 +1548,7 @@ ReportHealth :: [].{
 	# whose focus row is live, the row's status is read until the window closes
 	# it or the wait runs out; with no live window the command answers at once,
 	# since a directive waits for a window up to Bus.stale_secs on its own.
-	viz_show! = |d| {
+	viz_show! = |d, given| {
 		path = Db.open_db!({})?
 		home = Db.home!({})?
 		views = match Sql.query_many!({
@@ -1572,11 +1572,22 @@ ReportHealth :: [].{
 			Err(_) => []
 		}
 		lift_why = Bus.lift_refusal(lifts, d.lift)
+		# every field the request gives must be one the running window
+		# published: a window from before a field answers applied to it and
+		# shows nothing. A database whose window published no field list is
+		# not judged
+		published = match Sql.query_many!({ path: Path.utf8(path), query: "SELECT CAST(field AS TEXT) AS pf FROM viz_fields", bindings: [], rows: Sql.str("pf") }) {
+			Ok(fs) => fs
+			Err(_) => []
+		}
+		unknown = if (List.is_empty(published)) [] else List.keep_if(given, |f| !(List.contains(published, f)))
 		lift = (Bus.lift_named(lifts, d.lift)) ?? d.lift
 		if (List.is_empty(views))
 			Output.err_out!("no_viz_capabilities", "the window has not published its views to ${path} (home from ${home.variable}) — launch the Stride app once, then ask again; nothing was written")
 		else if (d.view >= 0 and !(List.any(views, |v| v.id == d.view)))
 			Output.err_out!("bad_directive", "view ${d.view.to_str()} unknown: the window publishes ${Str.join_with(List.map(views, |v| "${v.id.to_str()} ${v.name}"), ", ")}; nothing was written")
+		else if (!(List.is_empty(unknown)))
+			Output.err_out!("bad_directive", "the running Stride window is older than ${Str.join_with(unknown, ", ")}: quit Stride and open it again, then ask again; nothing was written")
 		else if (lift_why != "")
 			Output.err_out!("bad_directive", "${lift_why}; nothing was written")
 		else {

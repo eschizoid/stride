@@ -1403,7 +1403,17 @@ update! = |model0, program_input, io| {
 		}
 		# a directive's lift opens the lifts tab when it names no view and
 		# the window holds that lift (UpdateLifts.asked)
-		lift_asked = directive.has_d and (UpdateLifts.asked(model, directive.lift).is_ok() or directive.mistake != "" or directive.muscle != "")
+		# a directive's mistake or muscle, judged in what it names: its lift
+		# and that lift's refusal, its view, and the movement (UpdateDemo.judge);
+		# only one that would be taken moves the athlete to the lifts tab
+		asked9 = { mistake: directive.mistake, form: directive.form, muscle: directive.muscle }
+		ctx9 = {
+			lift: (UpdateLifts.asked(model, directive.lift)) ?? ((LiftPage.open_lift(model)).map_ok(|l| l.exercise) ?? ""),
+			lift_why: if (directive.has_d) UpdateLifts.refusal(model, directive.lift) else "",
+			view: if (directive.has_d) directive.view else -1,
+			shown: NotYet,
+		}
+		lift_asked = directive.has_d and (UpdateLifts.asked(model, directive.lift).is_ok() or UpdateDemo.would_take(model.lifts.demo.catalog, ctx9, asked9))
 		view = if (directive.has_d and directive.view >= 0 and directive.view <= Directive.last_view) (
 			match I64.to_u8_try(directive.view) {
 				Ok(v8) => v8
@@ -1429,6 +1439,7 @@ update! = |model0, program_input, io| {
 			pointer: { x: m0.x, y: m0.y, dx: (d.mouse.delta()).x / demo_scale, dy: (d.mouse.delta()).y / demo_scale, down: d.mouse.is_button_down(Left), wheel: (d.mouse.wheel_delta()).y },
 			dt: program_input.time.elapsed_seconds,
 			active: view == 9,
+			wants: directive.has_d and (directive.mistake != "" or directive.muscle != ""),
 			act: if (view == 9 and d.mouse.is_button_pressed(Left)) LiftStage.click(demo_model, Scene.measure_of(demo_model), m0.x, m0.y) else NoAct,
 		})
 		_ = if demo_step.want.catalog {
@@ -1456,7 +1467,8 @@ update! = |model0, program_input, io| {
 		# a directive's mistake, form or muscle, judged against the open lift's
 		# movement and taken after the step, so a lift the same directive opens
 		# keeps it (UpdateDemo.judge)
-		demo_judged = if (directive.has_d) UpdateDemo.judge(demo_step.demo.catalog, (LiftPage.open_lift(demo_model)).map_ok(|l| l.exercise) ?? "", { mistake: directive.mistake, form: directive.form, muscle: directive.muscle }) else { set: Keep, why: "" }
+		lift9 = (LiftPage.open_lift(demo_model)).map_ok(|l| l.exercise) ?? ""
+		demo_judged = if (directive.has_d) UpdateDemo.judge(demo_step.demo.catalog, { ..ctx9, lift: lift9, shown: UpdateDemo.shown_for(demo_step.demo, lift9) }, asked9) else { set: Keep, why: "" }
 		lifts2 = { ..lifts1, demo: { ..UpdateDemo.with_asked(demo_step.demo, demo_judged), target: demo_target } }
 		m = m0
 		# the settings view: a directive's setting the view takes, the frame's
