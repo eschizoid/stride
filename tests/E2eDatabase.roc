@@ -205,11 +205,13 @@ E2eDatabase :: [].{
 		_ = sh!("rm -rf '${v74home}'")
 		# v84 adds the told efforts (ADR 0032), judgment tier, and the two columns
 		# a scored row records its thresholds' sources in: a v83 database gains
-		# the empty table and the columns, empty until analyze rescores
+		# the empty table and the columns, empty until analyze rescores. SQLite
+		# refuses to drop a column a view reads, so the fixture drops the views
+		# that read the source first; the migration recreates every view.
 		v83home = Str.trim(sh!("mktemp -d"))
 		v83db = "${v83home}/.stride/db.sqlite"
 		_ = stride!(ctx.bin, v83home, ["init"])
-		_ = sql!(v83db, "DROP TABLE told_efforts; ALTER TABLE activity_metrics DROP COLUMN ftp_source_used; ALTER TABLE activity_metrics DROP COLUMN pace_source_used; PRAGMA user_version = 83;")
+		_ = sql!(v83db, "DROP VIEW hr_split_sessions; DROP VIEW activity_intensity; DROP TABLE told_efforts; ALTER TABLE activity_metrics DROP COLUMN ftp_source_used; ALTER TABLE activity_metrics DROP COLUMN pace_source_used; PRAGMA user_version = 83;")
 		_ = stride!(ctx.bin, v83home, ["config", "get", "timezone"])
 		check!("migrating a v83 database creates the told efforts and the threshold source columns", Str.trim(sql!(v83db, "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'told_efforts') || '/' || (SELECT COUNT(*) FROM pragma_table_info('activity_metrics') WHERE name IN ('ftp_source_used', 'pace_source_used')) || '/' || (SELECT COUNT(*) FROM told_efforts) || '/' || (SELECT user_version FROM pragma_user_version);")) == "1/2/0/88")?
 		_ = sh!("rm -rf '${v83home}'")
@@ -378,7 +380,7 @@ E2eDatabase :: [].{
 		v62home = need("mktemp -d", Str.trim(sh!("mktemp -d")))?
 		v62db = "${v62home}/.stride/db.sqlite"
 		_ = stride!(ctx.bin, v62home, ["init"])
-		_ = sql!(v62db, "DROP VIEW activity_power_ladder; DROP VIEW monthly_threshold; DROP VIEW activity_pace_ladder; DROP VIEW activity_race_bests; ALTER TABLE activities DROP COLUMN trainer; ALTER TABLE activities DROP COLUMN workout_type; PRAGMA user_version = 62; INSERT INTO activities (id,name,sport_type,start_local,moving_time,device_watts) VALUES (9881,'ride before the flags','Ride','2026-05-04T08:00:00Z',3600,1);")
+		_ = sql!(v62db, "DROP VIEW hr_split_sessions; DROP VIEW activity_intensity; DROP VIEW activity_power_ladder; DROP VIEW monthly_threshold; DROP VIEW activity_pace_ladder; DROP VIEW activity_race_bests; ALTER TABLE activities DROP COLUMN trainer; ALTER TABLE activities DROP COLUMN workout_type; PRAGMA user_version = 62; INSERT INTO activities (id,name,sport_type,start_local,moving_time,device_watts) VALUES (9881,'ride before the flags','Ride','2026-05-04T08:00:00Z',3600,1);")
 		_ = stride!(ctx.bin, v62home, ["config", "get", "timezone"])
 		check!("migrating a v62 database adds the trainer and workout_type mirror columns, NULL on the rows it had", Str.trim(sql!(v62db, "SELECT (SELECT COUNT(*) FROM pragma_table_info('activities') WHERE name IN ('trainer', 'workout_type')) || '/' || (SELECT COALESCE(trainer, 'null') || ',' || COALESCE(workout_type, 'null') || ',' || device_watts FROM activities WHERE id = 9881) || '/' || (SELECT user_version FROM pragma_user_version);")) == "2/null,null,1/88")?
 		_ = sh!("rm -rf '${v62home}'")

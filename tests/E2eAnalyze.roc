@@ -34,13 +34,8 @@ E2eAnalyze :: [].{
 		# family's first-60-days arm only while this pair is the family's oldest;
 		# once b_progress_a! seeds 2024 rides it scores at FTP 0 for the rest of the
 		# run, and no later check reads its load
-		# It is ridden with a strap, heart rate in zone 4 throughout, so heart rate
-		# judges the family's window and holds a hard best in it: the FTP 101 is
-		# split against is judged, and 101, with no heart rate of its own, is hard
-		# by its power. Against an FTP no heart rate judged, its split would not be
-		# known (ADR 0025's update of 2026-12-26).
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,weighted_avg_watts,avg_watts) VALUES (1031,'power ride two','Ride','${ctx.d1}T08:00:00Z',1300,10000,20,200,200);")
-		_ = seed_power_hr_stream!(ctx.db, 1031, 1300, 200, 175)
+		_ = seed_power_stream!(ctx.db, 1031, 1300, 200)
 		# the companion converges the derived FTP: pass 1 scores it (no best yet, so
 		# no FTP), pass 2 rescores both rides once its best makes the pair. The
 		# count is of distinct activities, the companion and the ride: 2
@@ -80,11 +75,14 @@ E2eAnalyze :: [].{
 		# never prose, never coaching vocabulary
 		check!("summary form_state is a stable band id", strjq!(ctx, ["summary"], ".data.form_state | IN(\"high_modeled_fatigue\",\"modeled_fatigue_building\",\"balanced\",\"fresh\",\"very_fresh\",\"fitness_falling\")") == "true")?
 		# ── stimulus features: measurements only. Fixture 101 (power ride,
-		# threshold-plus for an hour) is hard by the POWER-AWARE predicate; the flags
-		# are typed booleans (the "True"-string trap), and window identities hold.
-		check!("hard-session counts are live and d14 <= d28", strjq!(ctx, ["summary"], ".data.hard_days | (.d28 >= 1) and (.d14 <= .d28)") == "true")?
+		# threshold-plus for an hour) has no heart rate, and neither has the
+		# companion, so the FTP it is split against stands on bests no heart rate
+		# judged: how hard it was is not known, and no day counts hard (ADR
+		# 0025's update of 2026-12-26). The flags are typed booleans (the
+		# "True"-string trap), and an unknown gap reads absent, never 0.
+		check!("a power ride split against an FTP no heart rate judged makes no hard day", strjq!(ctx, ["summary"], ".data.hard_days | (.d28 == 0) and (.d14 == 0)") == "true")?
 		check!("spacing flags are typed booleans", strjq!(ctx, ["summary"], ".data.hard_days | ((.spacing_known | type) == \"boolean\") and ((.days_since_known | type) == \"boolean\")") == "true")?
-		check!("days-since-hard is known with a hard fixture", strjq!(ctx, ["summary"], ".data.hard_days | .days_since_known == true and .days_since_last >= 0") == "true")?
+		check!("days-since-hard is unknown, never 0, while no session is known hard", strjq!(ctx, ["summary"], ".data.hard_days | .days_since_known == false and .days_since_last == 0") == "true")?
 		check!("load windows carry raw deltas (identity, not judgment)", strjq!(ctx, ["summary"], ".data.load_windows | (.delta_7d == .d7 - .prior_d7) and (.delta_28d == .d28 - .prior_d28) and (.d90 >= .d28)") == "true")?
 		check!("sports rows carry last_date", strjq!(ctx, ["summary"], "[.data.sports_28d[] | .last_date | length == 10] | all") == "true")?
 		# the flag decodes the stored NULL: with no power anywhere in the prior 60d
@@ -1602,11 +1600,14 @@ E2eAnalyze :: [].{
 		# land in that order (the call site reads `easy_pct: pcts.high_pct`, which
 		# looks inverted and is not). Snapshot the ROW, not a joined string — the
 		# first version restored only pi_easy_s and left the other two mutated.
-		_ = sql!(ctx.db, "CREATE TABLE pi_bak AS SELECT activity_id, pi_easy_s, pi_moderate_s, pi_hard_s FROM activity_metrics WHERE activity_id = 101;")
-		_ = sql!(ctx.db, "UPDATE activity_metrics SET pi_easy_s = 3600, pi_moderate_s = 600, pi_hard_s = 0 WHERE activity_id = 101;")
+		# The ride's FTP stands on bests no heart rate judged, which holds its
+		# split unknown, so the mutation also names the FTP derived from judged
+		# bests, and the restore puts its source back.
+		_ = sql!(ctx.db, "CREATE TABLE pi_bak AS SELECT activity_id, pi_easy_s, pi_moderate_s, pi_hard_s, ftp_source_used FROM activity_metrics WHERE activity_id = 101;")
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET pi_easy_s = 3600, pi_moderate_s = 600, pi_hard_s = 0, ftp_source_used = 'derived' WHERE activity_id = 101;")
 		check!("easy time is reported as easy, not transposed onto hard", strjq!(ctx, ["season"], "[.data.blocks[] | select(.polarization_known and .easy_pct > .hard_pct)] | length > 0") == "true")?
-		# restore ALL THREE, or every check below this one runs on mutated state
-		_ = sql!(ctx.db, "UPDATE activity_metrics SET pi_easy_s = (SELECT pi_easy_s FROM pi_bak), pi_moderate_s = (SELECT pi_moderate_s FROM pi_bak), pi_hard_s = (SELECT pi_hard_s FROM pi_bak) WHERE activity_id = 101; DROP TABLE pi_bak;")
+		# restore ALL FOUR, or every check below this one runs on mutated state
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET pi_easy_s = (SELECT pi_easy_s FROM pi_bak), pi_moderate_s = (SELECT pi_moderate_s FROM pi_bak), pi_hard_s = (SELECT pi_hard_s FROM pi_bak), ftp_source_used = (SELECT ftp_source_used FROM pi_bak) WHERE activity_id = 101; DROP TABLE pi_bak;")
 		# the block must END on a training day, never later: ending on the Sunday
 		# that closes the last training week would date an open block into the
 		# future. Compared against ctx.today, not jq's `now | strftime` — jq

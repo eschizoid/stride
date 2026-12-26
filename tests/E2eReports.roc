@@ -221,8 +221,10 @@ E2eReports :: [].{
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		w60 = sfloat(strjq!(ctx, ["activity", "101"], ".data.power_bests.w60"))
 		check!("9999W spike filtered from bests", w60 >= 190.0 and w60 <= 210.0)?
-		pisum = sfloat(strjq!(ctx, ["activity", "101"], ".data.power_intensity.easy_s + .data.power_intensity.moderate_s + .data.power_intensity.hard_s"))
-		check!("power ride has power-intensity time", pisum > 0.0)?
+		# the split analyze stores, past the spike: the report shows none of it
+		# while the ride's FTP stands on bests no heart rate judged
+		pisum = sfloat(Str.trim(sql!(ctx.db, "SELECT COALESCE(pi_easy_s, 0) + COALESCE(pi_moderate_s, 0) + COALESCE(pi_hard_s, 0) FROM activity_metrics WHERE activity_id = 101;")))
+		check!("power ride stores its power-intensity time", pisum > 0.0)?
 		_ = sql!(ctx.db, "INSERT OR REPLACE INTO streams (activity_id, raw_json) VALUES (101, 'not json at all');")
 		check!("corrupt streams flagged unreadable", strjq!(ctx, ["activity", "101"], ".data.streams_unreadable") == "true")?
 		# force 101 to recompute so analyze re-decodes the now-corrupt stream: the SQL stream
