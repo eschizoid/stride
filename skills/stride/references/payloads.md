@@ -77,8 +77,9 @@ Every payload below lives under `.data`. A field this skill does not name may st
 - `plan_history_28d` (every session of 28 days with `skipped_reason`, `completed_activity_id`, `superseded_activity_id`,
   `substitute_activity_id`, `activity_date`, the date of the completing or else the substitute activity)
 - `adherence_28d` `{planned, completed, skipped, substituted, still_open, rested, completion_pct, unplanned_activities}`
-  (`planned` equals `completed + skipped + rested + still_open`; `completion_pct` counts sessions still open later this
-  week, so a low value mid-week is not poor adherence)
+  (`planned` equals `completed + skipped + rested + still_open`; `completion_pct` counts the 28 days' sessions dated
+  today or earlier, today's open session included, so a value read before today's session is done reads low; later
+  sessions are not in it)
 - `data_freshness`
   `{newest_activity, last_sync, activities_awaiting_metrics, activities_awaiting_metrics_known, activities_awaiting_streams, strength_without_sets_ids}`
 - `weather` (below)
