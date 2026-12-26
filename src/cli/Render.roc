@@ -198,7 +198,10 @@ Render :: [].{
 	is_rule = |row| List.is_empty(row)
 
 	render_table : List(Str), List(List(Str)) -> Str
-	render_table = |headers, rows| {
+	render_table = |headers0, rows0| {
+		# every cell as a terminal draws it, so its counted width is its drawn one
+		headers = List.map(headers0, terminal_text)
+		rows = List.map(rows0, |r| List.map(r, terminal_text))
 		ncols = List.len(headers)
 		overhead = 3 * ncols + 1
 		# rule rows carry no data, so they must not influence column widths or wrapping
@@ -381,6 +384,51 @@ Render :: [].{
 				},
 		)
 
+	# Text as a terminal draws it at the width `display_width` counts. A
+	# terminal draws an emoji sequence as one glyph two columns wide, which
+	# its code points do not sum to: an emoji keeps its base, a skin tone
+	# (U+1F3FB to U+1F3FF), a variation selector (U+FE00 to U+FE0F) and each
+	# code point a zero-width joiner (U+200D) adds are dropped, and a flag's
+	# two regional indicators become their two letters, so "🏃🏽‍♀️" is "🏃"
+	# and "🇺🇸" is "US". Text with no code point past U+07FF returns as it is.
+	terminal_text : Str -> Str
+	terminal_text = |s| {
+		bytes = Str.to_utf8(s)
+		if List.all(bytes, |b| b < 0xE0) {
+			s
+		} else {
+			value = |cp| {
+				n = List.len(cp)
+				at = |i| (List.get(cp, i) ?? 0).to_i64()
+				if (n == 3) (at(0) - 0xE0) * 4096 + (at(1) - 0x80) * 64 + (at(2) - 0x80)
+				else if (n == 4) (at(0) - 0xF0) * 262144 + (at(1) - 0x80) * 4096 + (at(2) - 0x80) * 64 + (at(3) - 0x80)
+				else -1
+			}
+			flush = |st| {
+				v = value(st.cur)
+				if List.is_empty(st.cur) {
+					st
+				} else if st.skip {
+					{ out: st.out, cur: [], skip: v == 0x200D }
+				} else if v == 0x200D {
+					{ out: st.out, cur: [], skip: Bool.True }
+				} else if (v >= 0xFE00 and v <= 0xFE0F) or (v >= 0x1F3FB and v <= 0x1F3FF) {
+					{ out: st.out, cur: [], skip: Bool.False }
+				} else if v >= 0x1F1E6 and v <= 0x1F1FF {
+					{ out: List.append(st.out, I64.to_u8_wrap(65 + v - 0x1F1E6)), cur: [], skip: Bool.False }
+				} else {
+					{ out: List.concat(st.out, st.cur), cur: [], skip: Bool.False }
+				}
+			}
+			last = List.fold(
+				bytes,
+				{ out: [], cur: [], skip: Bool.False },
+				|st, b| if (b >= 0x80 and b < 0xC0) { ..st, cur: List.append(st.cur, b) } else { ..(flush(st)), cur: [b] },
+			)
+			Str.from_utf8(flush(last).out) ?? s
+		}
+	}
+
 	# integer-rounded float, e.g. 71.9 -> "72"
 	fmt0 : F64 -> Str
 	fmt0 = |x| {
@@ -498,6 +546,16 @@ Render :: [].{
 expect Render.fmt1(12.34) == "12.3"
 expect Render.fmt1(9.96) == "10.0"
 expect Render.fmt1(0.0) == "0.0"
+
+# an emoji sequence keeps its base, so a table counts the width a terminal
+# draws: a skin tone, a joiner and what it joins, and a variation selector
+# go, a flag reads as its letters, and plain or accented text stays
+expect Render.terminal_text("Philadelphia Running \u(1F3C3)\u(1F3FD)\u(200D)\u(2640)\u(FE0F)") == "Philadelphia Running \u(1F3C3)"
+	and Render.terminal_text("\u(1F3C3)\u(1F4A8)") == "\u(1F3C3)\u(1F4A8)"
+	and Render.terminal_text("\u(2764)\u(FE0F) run") == "\u(2764) run"
+	and Render.terminal_text("Lisboa \u(1F1F5)\u(1F1F9)") == "Lisboa PT"
+	and Render.terminal_text("Café — 5 km") == "Café — 5 km"
+	and !(Str.contains(Render.render_table(["session"], [["Philadelphia Running \u(1F3C3)\u(1F3FD)\u(200D)\u(2640)\u(FE0F)"]]), "\u(200D)"))
 expect Render.fmt2(0.979) == "0.98"
 expect Render.fmt2(1.0) == "1.00"
 expect Render.fmt2(1.5) == "1.50"
