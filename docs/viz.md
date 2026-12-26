@@ -130,27 +130,27 @@ Monday-to-Sunday week and the six days after today, each row with its type chip,
 (with the day of the linked activity when it differs), `skipped`, `rested` (a rest day past its date with under 1.0
 load, the rule `stride week` applies), `open`, or `>>` for today. An activity of the week that no session claims lists
 on its day after that day's session, with its name, time and load and the status `unplanned` (`stride week` names it
-`unlinked`), its type chip naming its sport in plain words (`strength`, `running`) in the faint ink a chip with no
-session type wears; it colours no pip and is never today's card. Under the prescription a second line says what
-happened: the linked activity's name, time and load (`load unscored` for a session analyze scored with no load model,
-never a load of 0), and for a session with a structured target its result on the target's own signal: for a power
-target, the detected power work reps with their share of the target watts; for a heart-rate, zone, pace or RPE target,
-the result `stride complete` stated for it (stored on the session by `complete` and refreshed by `stride rate`); or the
-skip reason and the substitute the athlete did instead. A time reads the window's one way everywhere it shows: whole
-minutes under an hour (`45 min`), then hours and two-digit minutes (`1 h 30`), and the hours alone on the hour (`2 h`).
-The pip strip carries the week's done count ("2 of 7 done") and one pip per weekday colored by that day's status, with a
-substitute day distinct from a plain skip; the bottom strip states this week's load beside last week's, over the same
-calendar week the ladder lists. While an activity of the week is not yet scored it says so and names `stride analyze`
-instead of a number. A session analyze scored with no load model (an unrated lift, say) adds nothing the sum can
-measure, so the strip counts it beside the sum (`12 load this week, 1 session unscored (last 55)`), and when no session
-of the week has a load it names no number (`1 session this week, load unscored (last 55)`). While no activity is on
-record the strip is absent and the card names the first run; the coach corner shows the newest bus directive: no line
-until a coach has written one, and "last request unreadable" when the bus cannot be read. The strip, the table's day
-detail and the year's day line all say load, never TSS: a session scores in TSS or session-RPE load by its model, and a
-day's or a week's total blends both. Steerable like everything else: a directive with view 4 opens it. "Today" here, and
-the week it lists, is the athlete's civil day resolved the way the CLI resolves it (config `timezone`, then
-`utc_offset_minutes`, then UTC), not the machine clock, so the window and `stride week` name the same Monday wherever
-the machine is set.
+`unlinked`), or `not matched yet` when a session still open stands on its day, which `stride complete` pairs it with,
+its type chip naming its sport in plain words (`strength`, `running`) in the faint ink a chip with no session type
+wears; it colours no pip and is never today's card. Under the prescription a second line says what happened: the linked
+activity's name, time and load (`load unscored` for a session analyze scored with no load model, never a load of 0), and
+for a session with a structured target its result on the target's own signal: for a power target, the detected power
+work reps with their share of the target watts; for a heart-rate, zone, pace or RPE target, the result `stride complete`
+stated for it (stored on the session by `complete` and refreshed by `stride rate`); or the skip reason and the
+substitute the athlete did instead. A time reads the window's one way everywhere it shows: whole minutes under an hour
+(`45 min`), then hours and two-digit minutes (`1 h 30`), and the hours alone on the hour (`2 h`). The pip strip carries
+the week's done count ("2 of 7 done") and one pip per weekday colored by that day's status, with a substitute day
+distinct from a plain skip; the bottom strip states this week's load beside last week's, over the same calendar week the
+ladder lists. While an activity of the week is not yet scored it says so and names `stride analyze` instead of a number.
+A session analyze scored with no load model (an unrated lift, say) adds nothing the sum can measure, so the strip counts
+it beside the sum (`12 load this week, 1 session unscored (last 55)`), and when no session of the week has a load it
+names no number (`1 session this week, load unscored (last 55)`). While no activity is on record the strip is absent and
+the card names the first run; the coach corner shows the newest bus directive: no line until a coach has written one,
+and "last request unreadable" when the bus cannot be read. The strip, the table's day detail and the year's day line all
+say load, never TSS: a session scores in TSS or session-RPE load by its model, and a day's or a week's total blends
+both. Steerable like everything else: a directive with view 4 opens it. "Today" here, and the week it lists, is the
+athlete's civil day resolved the way the CLI resolves it (config `timezone`, then `utc_offset_minutes`, then UTC), not
+the machine clock, so the window and `stride week` name the same Monday wherever the machine is set.
 
 The ladder carries the weather beside the plan (ADR 0023). Each row is the day, the type chip, the session's
 prescription taking all the width there is, a weather block of fixed width, and the status at the right margin. From
@@ -369,7 +369,8 @@ lift under other words and claims no more, else that none is planned. Any day in
 or more ahead, carries its year (`since 31 Dec 2025`). Every number a lift cannot have stands as its reason (ADR 0009,
 ADR 0026): `one day so far` for a lift logged once, with what a trend needs; `no weight logged` for a lift logged
 without one, its most reps or longest hold in the weights' place; `none: every set over 12 reps`, `none: holds only`,
-and for sets stored before stride kept whether a set was done per side
+and for sets stored before stride kept whether a set was done per side `none yet: press U to update, then R` (the
+window's sync reads the sets again), or with no Strava connection
 `none yet: run stride analyze in a terminal, then press R`, for the estimate; and for the trend the days with a one-rep
 max in its twelve weeks against the days and weeks it needs, an uneven spread, or the day of the last estimate when it
 is older than four weeks. A card too short for every fact states those that fit and a last line counting the rest, in
