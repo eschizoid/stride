@@ -668,17 +668,36 @@ Health :: [].{
 		}
 	}
 
-	# A curve's trend for one sport: none for a sport the markers never read
-	# (marker_reads), with that as its reason, since no count of its
-	# sessions would set it; else efficiency_across over its sessions.
+	# A curve's trend for the sport word the athlete typed: none for a family
+	# stride knows and the markers never read (word_not_read), with that as
+	# its reason, since no count of its sessions would set it; else
+	# efficiency_across over its sessions, whatever the word.
 	sport_efficiency : Str, List(Steady), I64 -> Efficiency
 	sport_efficiency = |sport, sessions, mid|
-		if Str.is_empty(sport) or marker_reads(sport) {
-			efficiency_across(sessions, mid)
-		} else {
-			name = steady_name(sport, "")
+		if word_not_read(sport) {
+			name = steady_name(word_family(sport), "")
 			{ known: Bool.False, sport, setting: "", name, lens: "", early: 0.0, late: 0.0, delta_pct: 0.0, early_sessions: 0, late_sessions: 0, since: "", reason_code: "sport_not_read", reason: "power or speed per heartbeat is read only from rides, runs, rows and swims, not from ${name}" }
+		} else {
+			efficiency_across(sessions, mid)
 		}
+
+	# The family a typed sport word names, the way the curve commands read
+	# it: a family word (`bike`, `row`) or any member's spelling in any case,
+	# and the rows on the water's population as rowing (core
+	# Sports.power_population, Sports.population_family); a word outside
+	# every family passes through.
+	word_family : Str -> Str
+	word_family = |word| Sports.population_family(Sports.power_population(word))
+
+	# Whether a typed sport word names a family stride knows (core
+	# Sports.families) that the markers never read; a word outside every
+	# family, a misspelling among them, is not known to be one.
+	word_not_read : Str -> Bool
+	word_not_read = |word| {
+		fam = word_family(word)
+		known = List.any(Sports.families, |f| List.first(f.sports) == Ok(fam))
+		known and !(List.contains(read_families, fam))
+	}
 
 	# a steady session's speed a heartbeat: a run's working stretches', any
 	# other sport's whole session
@@ -2395,17 +2414,25 @@ expect {
 		and List.all([full, none, Health.window_efficiency_line(w, 30)], |t| !(Metrics.has_coaching_language(t)))
 }
 
-# a curve of a sport the markers never read says so, whatever its sessions,
-# and a sport they read, or a pooled curve, reads its sessions as before
+# A curve's word is read by its family, as the curve commands read it: a
+# walk or a hike, in any case, says the trend never reads it, whatever its
+# sessions; a family word or spelling of a sport the trend reads (bike,
+# run, row, trailrun, the rows on the water's population) reads its
+# sessions as before; and a word stride knows no family for, a misspelling
+# among them, or a pooled curve keeps the reason its sessions give.
 expect {
 	today = 20000
 	rides = [steady(today - 50, "Ride", 130.0), steady(today - 40, "Ride", 130.0), steady(today - 20, "Ride", 143.0), steady(today - 10, "Ride", 143.0)]
 	walk = Health.sport_efficiency("Walk", rides, today - 30)
+	read = Health.efficiency_across(rides, today - 30)
 	walk.reason_code == "sport_not_read" and !(walk.known)
 		and walk.reason == "power or speed per heartbeat is read only from rides, runs, rows and swims, not from walking"
 		and !(Metrics.has_coaching_language(walk.reason))
-		and Health.sport_efficiency("Ride", rides, today - 30) == Health.efficiency_across(rides, today - 30)
+		and List.all(["Hike", "hike", "WALK"], |w| (Health.sport_efficiency(w, rides, today - 30)).reason_code == "sport_not_read")
+		and List.all(["Ride", "bike", "run", "row", "trailrun", "RowingOnWater", "rowingonwater", "Swim"], |w| Health.sport_efficiency(w, rides, today - 30) == read)
+		and Health.sport_efficiency("Rde", [], today - 30) == Health.efficiency_across([], today - 30)
 		and Health.sport_efficiency("", [], today - 30) == Health.efficiency_across([], today - 30)
+		and !(Health.word_not_read("Rde")) and !(Health.word_not_read("Yoga"))
 }
 
 # a curve's two windows read easy only when both hold split sessions and
