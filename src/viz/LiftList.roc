@@ -256,7 +256,7 @@ LiftList :: [].{
 				},
 			)
 		)
-		> h + 0.01
+			> h + 0.01
 
 	# the rows' top and height at an offset, the edge lines kept
 	rows_at : { top : F32, h : F32 }, Bool, U64 -> { top : F32, h : F32 }

@@ -397,10 +397,12 @@ expect {
 	asked = step(m, Devices.none, "back squat 14")
 	open = |s| LiftPage.open_lift(holding(m, s)).map_ok(|l| l.exercise) ?? ""
 	clicked_name = LiftPage.open_lift({ ..mt, lifts: clicked }).map_ok(|l| l.exercise) ?? ""
-	clicked_name == (match third.item.kind {
-		Row(l) => l.exercise
-		_ => "no row"
-	}) and clicked_name != "Dumbbell Pass Through to Push Up"
+	clicked_name == (
+		match third.item.kind {
+			Row(l) => l.exercise
+			_ => "no row"
+		}
+	) and clicked_name != "Dumbbell Pass Through to Push Up"
 		and open(down) == "Tall Kneeling Dumbbell Overhead Press" and open(up) == "Dumbbell Pass Through to Push Up"
 		and slash.find.on and typed.find.query == "pull" and Str.starts_with(open(typed), "Pull Up")
 		and !(kept.find.on) and open(kept) == open(typed)

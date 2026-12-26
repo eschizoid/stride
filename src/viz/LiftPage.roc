@@ -316,14 +316,12 @@ LiftPage :: [].{
 		else [{ x: x_of(d0), label: dated(today, first.day) }]
 	}
 
-
 	# the least whole number at or above a value
 	ceil_of : F32 -> F32
 	ceil_of = |v| {
 		r = I64.to_f32(F32.round_to_i64_try(v) ?? 0)
 		if (r < v) r + 1.0 else r
 	}
-
 
 	# the right column's width below Full, where the stage stands over the
 	# numbers
@@ -367,7 +365,7 @@ LiftPage :: [].{
 
 	fitting : Scene.Measure, List(U8), U64, F32, Scene.Face, F32 -> U64
 	fitting = |measure, b, n, size, face, room|
-		if (n <= 1) {
+		if n <= 1 {
 			1
 		} else {
 			match Str.from_utf8(List.take_first(b, n)) {
