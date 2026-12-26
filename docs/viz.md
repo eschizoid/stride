@@ -401,9 +401,10 @@ name (beside the coach panel it has no room for it), the lift's heaviest weight 
 tick and its zero (shrunk to 12 before anything drops), and `muscles it works, most first`, each a row of its name and a
 bar from the strip's left edge, square at its baseline and rounded at its value end, at most 64 long, in the body's
 muscle colour, all faint while a mistake is shown; a click on a muscle's row shows that muscle alone. A card too short
-for all of it drops from the end, the muscles first, then the strip, then facts from the bottom, and ends in
-`2 more below: the window is too short` (`2 more below` where the words do not fit). While no lift has its sets logged
-one card spans the stage's and the numbers' columns and says once, at 13 points, what stands there and what fills it.
+for all of it drops from the end, the muscles first, a row at a time from the least working while their heading and a
+row still fit, then the strip, then facts from the bottom, and ends in `2 more below: the window is too short`
+(`2 more below` where the words do not fit). While no lift has its sets logged one card spans the stage's and the
+numbers' columns and says once, at 13 points, what stands there and what fills it.
 
 Under the cards, `lifting sessions each week` charts twelve Monday-started weeks of strength sessions as stacks split
 into sessions with sets logged and without, the current week faded, under a heading whose key puts a swatch in each

@@ -526,30 +526,61 @@ LiftFacts :: [].{
 				has_strip = List.any(full, |b| b.strip.is_ok())
 				bs = if (over > 0.0 and has_strip) blocks(model, measure, l, room, strip_h - F32.min(strip_h - strip_least, over)) else full
 				sum = List.fold(bs, 0.0, |acc, b| acc + b.h)
-				kept =
+				# the muscles, last, drop a row at a time from the end, the most
+				# working kept, while their heading and one row still fit
+				rows = muscle_rows(bs, sum, room.h - caption_pitch)
+				kept_left =
 					if sum <= room.h + 0.01 {
-						bs
+						{ kept: bs, left: 0 }
 					} else {
-						(
-							List.fold_until(
-								bs,
-								{ acc: 0.0, out: [] },
-								|st, b|
-									if List.is_empty(st.out) or st.acc + b.h <= room.h - caption_pitch + 0.01 {
-										Continue({ acc: st.acc + b.h, out: List.append(st.out, b) })
-									} else {
-										Break(st)
-									},
-							)
-						).out
+						match rows {
+							Ok(r) => r
+							Err(_) => {
+								out = (
+									List.fold_until(
+										bs,
+										{ acc: 0.0, out: [] },
+										|st, b|
+											if List.is_empty(st.out) or st.acc + b.h <= room.h - caption_pitch + 0.01 {
+												Continue({ acc: st.acc + b.h, out: List.append(st.out, b) })
+											} else {
+												Break(st)
+											},
+									)
+								).out
+								{ kept: out, left: List.len(bs) - List.len(out) }
+							}
+						}
 					}
-				left = List.len(bs) - List.len(kept)
+				kept = kept_left.kept
+				left = kept_left.left
 				more = if (left == 0) [] else [line(more_line(measure, left, room.w), room.x, room.y + room.h - small_pitch, Left, small_size, Data, Theme.ink_faint)]
 				strip = (List.find_first(kept, |b| b.strip.is_ok())).map_ok(|b| b.strip) ?? Err(NoStrip)
 				{ ..base, lines: List.concat(List.join(List.map(kept, |b| b.lines)), more), strip, bars: List.join(List.map(kept, |b| b.bars)) }
 			}
 		}
 	}
+
+	# The blocks with the muscles' rows cut to the room `fit` leaves: the
+	# most working rows that fit under every other block, and how many rows
+	# went; none when the last block is not the muscles, when every row fits,
+	# or when not even one row does.
+	muscle_rows : List(Block), F32, F32 -> Try({ kept : List(Block), left : U64 }, [NoCut])
+	muscle_rows = |bs, sum, fit|
+		match List.last(bs) {
+			Ok(mb) if !(List.is_empty(mb.bars)) => {
+				n = List.len(mb.bars)
+				head = mb.h - U64.to_f32(n) * muscle_pitch
+				room = fit - (sum - mb.h) - head
+				k = if (room <= 0.0) 0 else F32.floor_to_u64_try(room / muscle_pitch) ?? 0
+				if k >= 1 and k < n {
+					Ok({ kept: List.append(List.drop_last(bs, 1), { ..mb, bars: List.take_first(mb.bars, k), h: head + U64.to_f32(k) * muscle_pitch }), left: n - k })
+				} else {
+					Err(NoCut)
+				}
+			}
+			_ => Err(NoCut)
+		}
 
 	# ── the page ───────────────────────────────────────────────────────────
 	# The page for this model (LiftPage.layout_with): the lead's lines in the
@@ -732,3 +763,18 @@ expect LiftFacts.range_text(Metric, 8.0, 18.0) == "8 to 18 kg" and LiftFacts.cha
 	and LiftFacts.range_text(Metric, 60.0, 163.0) == "60 to 163 kg" and LiftFacts.change_text(Metric, 103.0) == "103 kg"
 	and LiftFacts.range_text(Imperial, 8.0, 18.0) == "17.6 to 39.7 lb" and LiftFacts.change_text(Imperial, 10.0) == "22 lb"
 	and LiftFacts.change_text(Metric, 2.5) == "2.5 kg"
+
+# A card too short for every muscle keeps the most working rows that fit
+# under the other blocks and counts the rest; one that fits them all, or
+# not even one row, cuts none
+expect {
+	bar = |i| { name: "M${U64.to_str(i)}", index: i, row: { x: 0.0, y: 0.0, w: 10.0, h: 12.0 }, bar: { x: 0.0, y: 0.0, w: 10.0, h: 6.0 }, on: Bool.True }
+	muscles = { lines: [], h: 23.0 + 6.0 * 12.0, strip: Err(NoStrip), bars: List.map([0, 1, 2, 3, 4, 5], bar) }
+	facts = { lines: [], h: 200.0, strip: Err(NoStrip), bars: [] }
+	bs = [facts, muscles]
+	sum = 200.0 + 95.0
+	cut = LiftFacts.muscle_rows(bs, sum, 273.0)
+	(cut.map_ok(|c| (c.left, List.len(List.join(List.map(c.kept, |b| b.bars))))) == Ok((2, 4)))
+		and LiftFacts.muscle_rows(bs, sum, 400.0).is_err()
+		and LiftFacts.muscle_rows(bs, sum, 230.0).is_err()
+}
