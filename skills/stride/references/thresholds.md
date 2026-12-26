@@ -71,9 +71,10 @@ A test is never judged by heart rate: marking it is the athlete's statement that
 test. The newest test of a population replaces an older one. `--apply-zones` (tt30 only) writes all four heart-rate zone
 keys for every sport type in the test's family from that threshold. Run `stride analyze --json` afterwards; it rescores
 the sessions the test moves. `stride unmark <activity_id> --json` unmarks one. Refusals: `test_wrong_sport`,
-`test_speed_not_counted` (a row on the water or an indoor ride, whose speed sets no pace), `test_needs_power`,
-`test_needs_hr`, `test_needs_distance`, `test_distance_not_covered` (a stream with no 400 m and separate 200 m between
-rests, as in a yards pool), `test_implausible`, `zones_need_lthr`, `bad_test_kind`.
+`test_speed_not_counted` (a trail run or a swim recorded with Strava's indoor flag, whose speed sets no pace; a road run
+on that flag sets the treadmill threshold), `test_needs_power`, `test_needs_hr`, `test_needs_distance`,
+`test_distance_not_covered` (a stream with no 400 m and separate 200 m between rests, as in a yards pool),
+`test_implausible`, `zones_need_lthr`, `bad_test_kind`.
 
 **A rower's test is `ftp20`.** Suggest an all-out 20 minutes on the erg, or a 6,000 m row that lasts at least 20
 minutes, then `stride mark <id> ftp20 --json`. It reads the row's power stream, so the erg's monitor must record power.

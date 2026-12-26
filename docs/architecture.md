@@ -8,7 +8,9 @@ and never import each other's modules.
 Everything else they share goes through **one SQLite file**, in three kinds of sharing:
 
 1. **Data** rides the database. The engine writes activities, metrics, plans and daily load, and the window reads them.
-   The window writes only what is its own: the bus tables, its cached map tiles and its panel layout. Decided in
+   The window writes only what is its own: the bus tables, its cached map tiles, its state between launches
+   (`viz_state`: the coach panel's layout, the lift demo's body, whether the panel has said which agent it runs, and why
+   a save failed) and the trace's layers, kept as the `trace_layers` row of `config`. Decided in
    [ADR 0015](adr/0015-pixels-for-the-human-state-for-the-coach.md) — "pixels for the human, state for the coach, the
    database as the bus" — which also gives the coach a steering wheel (`viz_directives`) and a rearview mirror
    (`viz_focus`). [ADR 0000 §3](adr/0000-architecture.md) lists every table by tier.

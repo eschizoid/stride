@@ -11,26 +11,28 @@ list and stop at the first step that explains what the reason means.
      history, so a threshold lost recently still counts; `ftp_setting` describes the ride family's FTP only.
    - scoring: `scored_by` counts sessions per `load_model`, and `coverage` counts every session of the history and its
      `moving_time` (seconds) by confidence tier, in `total` and per sport family in `families`, the unscored ones
-     included. High is measured power, or pace on a run, a row or a swim (`erg_pace` included); medium is heart rate or
-     a rating; low is relative effort, the athlete's own median (`imputed`), a strength session's heart rate alone
-     (`hr_strength`) or scaled by the athlete's ratings (`calibrated_hr`), an erg's watts read on another scale
-     (`erg_unverified`) or pace on any other sport; none is unscored. Read `unscored.moving_time` against `moving_time`
-     before trusting fitness built from a history of long sessions with no load, since a load share cannot see a session
-     that carries none. `estimated` is the part of `low` the fill scored at the athlete's median; those sessions are
-     scored, not unscored. `runs_without_threshold` and `swims_without_css` count the unscored runs and swims that have
-     pace and lack a threshold pace, anything else to score on and the 5 measured sessions of their sport in 90 days the
-     fill reads; a rating scores each on session-RPE (`stride rate <id> <1-10>`), and an effort is told truly on its own
-     day, so ask about the sessions `summary.ask_effort` lists and leave older ones unscored rather than read their pace
-     against a guessed threshold. The SCORING area names each group of unscored sessions as an item whose `reason_code`
-     is the reason `activity` gives (`too_few_measured`, `no_css`, `no_threshold_pace`, `no_signal`), with the sports it
-     holds and what scores one. `too_few_measured` is a session with nothing the ladder reads, a swim or a run with no
-     threshold pace included, whose 90 days before it hold fewer than 5 measured sessions of its sport to fill its load
-     from; a rating scores it and counts as measured. An item with `reason_code` `imputed` counts the sessions the fill
-     scored at the athlete's median: their load is an estimate, which a rating replaces, and for a swim or a run a
-     threshold pace. The `ratings` item says whether unrated lifts are scaled by the athlete's ratings (`calibrated_hr`)
-     or scored on heart rate alone (`hr_strength`), which is what an athlete who has rated none gets. The `workouts`
-     item says whether Workouts with no recorded sets count in the easy/moderate/hard split or, with
-     `workout_is_lifting` on, are read as lifting and left out of it.
+     included. High is measured power, or pace on a run, a row or a swim (`erg_pace` included), against a threshold the
+     athlete did not tell; medium is heart rate, a rating, or power or pace against a told threshold; low is relative
+     effort, the athlete's own median (`imputed`), a strength session's heart rate alone (`hr_strength`) or scaled by
+     the athlete's ratings (`calibrated_hr`), an erg's watts read on another scale (`erg_unverified`), pace against the
+     other setting's threshold (`rtss_cross_setting`) or pace on any other sport; none is unscored. Read
+     `unscored.moving_time` against `moving_time` before trusting fitness built from a history of long sessions with no
+     load, since a load share cannot see a session that carries none. `estimated` is the part of `low` the fill scored
+     at the athlete's median; those sessions are scored, not unscored. `runs_without_threshold` and `swims_without_css`
+     count the unscored runs and swims that have pace and lack a threshold pace, anything else to score on and the 5
+     measured sessions of their sport in 90 days the fill reads; a rating scores each on session-RPE
+     (`stride rate <id> <1-10>`), and an effort is told truly on its own day, so ask about the sessions
+     `summary.ask_effort` lists and leave older ones unscored rather than read their pace against a guessed threshold.
+     The SCORING area names each group of unscored sessions as an item whose `reason_code` is the reason `activity`
+     gives (`too_few_measured`, `no_css`, `no_threshold_pace`, `no_signal`), with the sports it holds and what scores
+     one. `too_few_measured` is a session with nothing the ladder reads, a swim or a run with no threshold pace
+     included, whose 90 days before it hold fewer than 5 measured sessions of its sport to fill its load from; a rating
+     scores it and counts as measured. An item with `reason_code` `imputed` counts the sessions the fill scored at the
+     athlete's median: their load is an estimate, which a rating replaces, and for a swim or a run a threshold pace. The
+     `ratings` item says whether unrated lifts are scaled by the athlete's ratings (`calibrated_hr`) or scored on heart
+     rate alone (`hr_strength`), which is what an athlete who has rated none gets. The `workouts` item says whether
+     Workouts with no recorded sets count in the easy/moderate/hard split or, with `workout_is_lifting` on, are read as
+     lifting and left out of it.
    - load model: `rung_ratios.families` gives, per sport family, the heart-rate, relative-effort and rating load as a
      share of power or pace load (`ratio`) on the sessions scored on power or pace that carry the other signal too, with
      `sessions` counting them; a ratio is `known` only from `min_sessions` such sessions, else `reason_code` is
@@ -67,11 +69,13 @@ list and stop at the first step that explains what the reason means.
    easy: a window holding only such sessions derives its threshold as if the rule did not exist.
 4. **For one session**, `stride activity <id> --json`: `load_model`, `ftp_used`, the `_known` flags and
    `streams_unreadable`.
-5. **When the commands do not explain it,** read the database read-only: `sqlite3 -readonly "<database_path>"`, with the
-   path `doctor` names. Useful columns, which are internal and may change: `activities.sport_type` and `sport_family` (a
-   session whose family is empty or does not match its sport is a Stride bug), and in `activity_metrics` `load_model`,
-   `ftp_used`, `threshold_pace_used` and `best_20min_z4_s`, the seconds of a session's best 20 minutes above its Z3
-   ceiling.
+5. **When the commands do not explain it,** read the database read-only:
+   `sqlite3 -readonly "file:<database_path>?immutable=1"`, with the path `doctor` names. A plain `sqlite3 -readonly`
+   open fails with `unable to open database file` while no other program holds the database open, since its write-ahead
+   log keeps no shared-memory file then; an immutable read does not see a write made while it runs. Useful columns,
+   which are internal and may change: `activities.sport_type` and `sport_family` (a session whose family is empty or
+   does not match its sport is a Stride bug), and in `activity_metrics` `load_model`, `ftp_used`, `threshold_pace_used`
+   and `best_20min_z4_s`, the seconds of a session's best 20 minutes above its Z3 ceiling.
 
 **Why a threshold is absent.** `doctor` and `summary` carry `thresholds`, one row per power population and pace family
 trained in the 60 days, and `power-curve` and `pace-curve` carry the same reason for the named sport (`ftp_reason_code`,
@@ -82,18 +86,20 @@ trained in the 60 days, and `power-curve` and `pace-curve` carry the same reason
 minutes stand less than 1.2 times above a quarter of them (`quartile_best`), as easy runs alone do, so plan a hard 20
 minutes or the test `next` names; `one_best`, `no_best`, `pace_unreadable`, `too_sparse` (recordings whose samples lie
 more than 30 s apart), `no_pace` and `no_power` are data gaps `next` says how to close, and `awaiting_streams` means a
-`stride sync` is still owed; `export_only` means the sessions came from a Strava export with no Strava account connected
-(`exported` counts them; `doctor`'s `strava_connected` is false), so none will ever hold a stream: never suggest a sync,
-and offer the told effort `next` names. `other_setting` means the row's own setting holds no session while the other
-setting holds `other_setting_sessions` of them (running's row when every run was on a treadmill, `treadmill running`'s
-when every run was outdoors, and swimming's likewise for pool and open water): the athlete kept training, so read the
-other row. Swimming's pace row is critical swim speed, judged by its own rules: `no_hr_to_judge` means no swim carries
-heart rate, `no_hard_400` that none holds a 400 m effort ending above Z3, `one_best` that one does, `no_200` that no
-separate hard 200 m was swum, `one_pace` that the fastest 200 m is no faster per metre than the fastest 400 m,
-`not_all_out` that the fastest 400 m is too slow beside the fastest 200 m for two all-out swims (no swim's own pair
-passed either), and `past_record` a recording fault; `efforts_400`, `efforts_200`, `best_400_s` and `best_200_s` hold
-the counts, and a set row names the pair it was read from in `pair_400_s`, `pair_200_s` and `pair_same_session`. An
-erg's one threshold is its FTP, so rowing has a power row and no pace row.
+`stride sync` is still owed; `no_sessions` means no session of the row's sport in the 60 days; `not_derived` means the
+window holds what a threshold needs and none was derived, which no count explains: run `stride analyze --json`, and if
+it stays, tell the athlete it comes from Stride, not from their training; `export_only` means the sessions came from a
+Strava export with no Strava account connected (`exported` counts them; `doctor`'s `strava_connected` is false), so none
+will ever hold a stream: never suggest a sync, and offer the told effort `next` names. `other_setting` means the row's
+own setting holds no session while the other setting holds `other_setting_sessions` of them (running's row when every
+run was on a treadmill, `treadmill running`'s when every run was outdoors, and swimming's likewise for pool and open
+water): the athlete kept training, so read the other row. Swimming's pace row is critical swim speed, judged by its own
+rules: `no_hr_to_judge` means no swim carries heart rate, `no_hard_400` that none holds a 400 m effort ending above Z3,
+`one_best` that one does, `no_200` that no separate hard 200 m was swum, `one_pace` that the fastest 200 m is no faster
+per metre than the fastest 400 m, `not_all_out` that the fastest 400 m is too slow beside the fastest 200 m for two
+all-out swims (no swim's own pair passed either), and `past_record` a recording fault; `efforts_400`, `efforts_200`,
+`best_400_s` and `best_200_s` hold the counts, and a set row names the pair it was read from in `pair_400_s`,
+`pair_200_s` and `pair_same_session`. An erg's one threshold is its FTP, so rowing has a power row and no pace row.
 
 **What easy training shows.** `markers.efficiency` compares power or speed per heartbeat on steady sessions of one sport
 and setting (`setting`: indoor and outdoor are never pooled), the 90 days' earlier half against the later (`delta_pct`,
