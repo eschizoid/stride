@@ -447,6 +447,10 @@ DemoData :: [].{
 		}
 
 	# The body a clip is made for, read before the clip so the body can load first.
+	# the box a clip's movement keeps within, read from its header alone
+	clip_bounds : List(U8), Str -> Try([NoBounds, Within({ lo : V3, hi : V3 })], Why)
+	clip_bounds = |b, file| Ok(bounds_of((clip_head(b, file)?).head))
+
 	clip_rig : List(U8), Str -> Try(Str, Why)
 	clip_rig = |b, file| {
 		top = clip_head(b, file)?

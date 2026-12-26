@@ -65,10 +65,11 @@ DemoChips :: [].{
 
 	# The chips in rows from (x, top) inside the width w. Centred rows keep
 	# the chips' order, a new row where the next chip would pass the right
-	# edge, each row centred in the width. Left rows put each chip in the
-	# first row with room for it, so short chips share a row and the chips
-	# take as few rows as their order allows.
-	flow : Scene.Measure, F32, F32, F32, [Left, Centre], List(Want) -> List(Chip)
+	# edge, each row centred in the width; Ordered rows do the same from the
+	# left edge. Left rows put each chip in the first row with room for it,
+	# so short chips share a row and the chips take as few rows as their
+	# order allows.
+	flow : Scene.Measure, F32, F32, F32, [Left, Centre, Ordered], List(Want) -> List(Chip)
 	flow = |measure, x, w, top, align, wants| {
 		placed = List.fold(
 			wants,
@@ -78,7 +79,7 @@ DemoChips :: [].{
 				fits = |e| e == x or e + wd <= x + w
 				row = match align {
 					Left => List.find_first_index(acc.ends, fits) ?? List.len(acc.ends)
-					Centre =>
+					Centre | Ordered =>
 						match List.last(acc.ends) {
 							Ok(e) if fits(e) => List.len(acc.ends) - 1
 							_ => List.len(acc.ends)
@@ -95,7 +96,7 @@ DemoChips :: [].{
 				ends = (List.get(placed.ends, p.row)) ?? x
 				shift = match align {
 					Centre => F32.max(0.0, (x + w - (ends - gap)) / 2.0)
-					Left => 0.0
+					Left | Ordered => 0.0
 				}
 				y = top + U64.to_f32(p.row) * pitch
 				x0 = p.at + shift

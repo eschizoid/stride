@@ -404,28 +404,27 @@ that hold it (core.Bus.lift_named).
 
 A lift's movement on a 3D body, drawn by the window itself (issue #1204), from the demo library in `assets/demo`
 (docs/packaging.md). While the open lift has a movement, the lifts page's stage is the movement's (`DemoStage`): the
-body in the middle, fitted by the stage's height so a barbell lift is as large as a goblet squat, the muscles that work
-at its left as bars, most first, in the body's muscle colour, the mistakes to watch for at its right, each a numbered
-chip with its name beside it, and the clock's chips under them: the wrong and right switch while a mistake is shown,
-pause, speed and the body, a switch between the woman and the man that the window remembers between launches
-(`viz_state`). A bar's ends may reach under the columns, whose chips and words are drawn over the picture on the card's
-own colour. A click on a muscle colours that muscle alone. On a stage too narrow for the columns, as beside the coach
-panel, the body keeps the top, the mistakes' names stand under it and their numbered chips join the clock's row; the
-stage then takes most of the cards' height and the lift's card the rest. The lift's card (`LiftDemoCard`) names the
-exercise drawn and holds the lift's chart and its numbers. The picture is drawn at the display's own pixels, up to twice
-across and down, laid into the stage smoothed, its ground left clear so the columns show beside the body. Every chip has
-a key, named in the footer: 1, 2 and 3 show a mistake (again, the muscles), W turns its form between wrong and right,
-SPACE pauses, the comma slows the clip to half and a quarter, B swaps the body; a drag over the body turns it and the
-wheel zooms. A lift the name table joins to no exercise keeps the stage for its chart and says so, and a library the
-window cannot read says why for every lift. `UpdateDemo` steps it and asks main.roc for the catalogue and the clip, each
-read on a task. The window reads the library in place from the folder a package's launcher names with `--demo=`, or from
-`assets/demo/data` under the launch directory in a checkout; `--check-demo` reads the catalogue, one clip, its equipment
-and its skin without drawing, says what it read and ends, which packaging runs on each package. The movement plays at 30
-frames a second, at the window's full rate only while the body turns, zooms or eases to a mistake's view. It rests a
-minute after the last sign of life on the page, a key, a click, the pointer over the stage or a directive the window
-applied, focused or not, and the pause chip says so; minimised or on another tab it stops at once. Only frames at the
-asked rate, each after another, decide the lighter body, and none while a recording paces the window. A still window
-(`STRIDE_VIZ_STILL`) holds the first pose and waits for it before a capture. The modules:
+picture in a rectangle of its own, the stage's width from its top down to the chips, with no word, number or chip inside
+it; under it the mistakes to watch for, each a chip holding its number and its words, wrapping to further rows; then the
+clock's chips, centred: the wrong and right switch while a mistake is shown, pause, speed and the body, a switch between
+the woman and the man that the window remembers between launches (`viz_state`). The camera fits into the picture the box
+the movement sweeps on either body and the machine it stands in, height first, so a barbell lift is as large as a goblet
+squat. Beside the coach panel the order is the same, the stage taking most of the cards' height. The lift's card
+(`LiftDemoCard`) names the exercise drawn, then holds the lift's numbers, the muscles that work as bars, most first, in
+the body's muscle colour (a click colours one alone), and the lift's chart where room is left; a short card leaves out
+from the end. The picture is drawn at the display's own pixels, up to twice across and down, laid into the stage
+smoothed. Every chip has a key, named in the footer: 1, 2 and 3 show a mistake (again, the muscles), W turns its form
+between wrong and right, SPACE pauses, the comma slows the clip to half and a quarter, B swaps the body; a drag over the
+body turns it and the wheel zooms. A lift the name table joins to no exercise keeps the stage for its chart and says so,
+and a library the window cannot read says why for every lift. `UpdateDemo` steps it and asks main.roc for the catalogue
+and the clip, each read on a task. The window reads the library in place from the folder a package's launcher names with
+`--demo=`, or from `assets/demo/data` under the launch directory in a checkout; `--check-demo` reads the catalogue, one
+clip, its equipment and its skin without drawing, says what it read and ends, which packaging runs on each package. The
+movement plays at 30 frames a second, at the window's full rate only while the body turns, zooms or eases to a mistake's
+view. It rests a minute after the last sign of life on the page, a key, a click, the pointer over the stage or a
+directive the window applied, focused or not, and the pause chip says so; minimised or on another tab it stops at once.
+Only frames at the asked rate, each after another, decide the lighter body, and none while a recording paces the window.
+A still window (`STRIDE_VIZ_STILL`) holds the first pose and waits for it before a capture. The modules:
 
 - `DemoData` reads a body, a clip and a piece of equipment from their bytes. Every way a file can be missing, short or
   wrong is a stated reason (`DemoData.say`), never a crash. A joint's pivot and whether it carries its points in its own
