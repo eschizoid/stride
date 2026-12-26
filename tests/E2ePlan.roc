@@ -1,7 +1,7 @@
 # Offline checks of planning: complete latest, the week plan, the plan lifecycle,
 # relabel, targets, threshold tests and events.
 
-import E2eKit exposing [Ctx, check!, jq_file!, need, run_to_file!, sfloat, sh!, sql!, str_to_i64, stride!, stride_human!, strjq!, validate_file!, validate_schema!]
+import E2eKit exposing [Ctx, check!, jq_file!, lacks!, need, payload_conforms!, run_to_file!, sfloat, sh!, sql!, str_to_i64, stride!, stride_human!, strjq!, validate_file!, validate_schema!]
 
 E2ePlan :: [].{
 	# `week` and `plan` read the same two tables and answer the same question about them, and
@@ -300,7 +300,7 @@ E2ePlan :: [].{
 		# ...and a steal payload is the one the schema has to admit. The four
 		# conformance lines in the action block all land on non-steal arms, so this
 		# is the only check of `released_substitute_of` against complete.json.
-		check!("...and a steal payload conforms to complete.json", Str.trim(sh!("printf '%s' '${steal_json}' | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v4/complete.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...and a steal payload conforms to complete.json", payload_conforms!("complete, held in steal_json", "printf '%s' '${steal_json}'", ".data", "complete"))?
 		# ...and the human sentence carries BOTH clauses. The arm builds one string from two
 		# independent notes, so a clause dropped there is invisible to any JSON assertion.
 		# ...re-staged rather than re-read, because the steal CONSUMED the tombstone link: a
@@ -361,11 +361,11 @@ E2ePlan :: [].{
 		# `replaced_activity` does would report 0 on this payload, and that mutant was green.
 		check!("...while replacing no completion, because a skipped row holds none", Str.trim(sh!("printf '%s' '${b_json}' | jq -r '.data.replaced_activity | tojson'")) == "0")?
 		check!("...and the substitute link really is gone from the row", Str.trim(sql!(ctx.db, "SELECT COALESCE(substitute_activity_id,0) FROM planned_sessions WHERE id = ${b1.vic};")) == "0")?
-		check!("...and this payload conforms too", Str.trim(sh!("printf '%s' '${b_json}' | jq '.data' 2>&1 | jq -r --slurpfile schema schemas/v4/complete.json -f tools/validate.jq 2>&1")) == "")?
+		check!("...and this payload conforms too", payload_conforms!("complete, held in b_json", "printf '%s' '${b_json}'", ".data", "complete"))?
 		b2 = bstage!("2099-10-03", "2099-10-04", "308", "309")?
 		b_human = stride_human!(ctx.bin, ctx.home, ["complete", b2.vic, "309"])
 		check!("...and the human line names both, on a fresh instance of the same state", Str.contains(b_human, "dropping substitute activity 308") and Str.contains(b_human, "released its old substitute link on session #${b2.hold}"))?
-		check!("...without claiming a completion was replaced", !(Str.contains(b_human, "replacing activity")))?
+		check!("...without claiming a completion was replaced", lacks!(b_human, "replacing activity"))?
 		_ = sql!(ctx.db, "DELETE FROM planned_sessions WHERE target_date LIKE '2099-10-%'; DELETE FROM activities WHERE id IN (306, 307, 308, 309);")
 		# a bare re-skip PRESERVES a substitute link (judgment-tier survives wording fixes)
 		resess = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.d1}", "endurance", "reskip probe", "r"], ".data.id"))
@@ -437,7 +437,7 @@ E2ePlan :: [].{
 		# substitute activity 0".
 		promo2 = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.d1}", "endurance", "promotion probe 2", "r"], ".data.id"))
 		_ = stride!(ctx.bin, ctx.home, ["skip", promo2, "did 3051 instead", "3051"])
-		check!("...nor says so in the human line", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["complete", promo2, "3051"]), "dropping substitute")))?
+		check!("...nor says so in the human line", lacks!(stride_human!(ctx.bin, ctx.home, ["complete", promo2, "3051"]), "dropping substitute"))?
 		_ = sql!(ctx.db, "DELETE FROM planned_sessions WHERE id IN (${promosess}, ${promo2}); DELETE FROM activities WHERE id IN (3050, 3051);")
 		# the COMPLETION arm of the claim guard: an activity that already completed a
 		# session refuses a second claim, naming the session and the permanence
@@ -454,7 +454,7 @@ E2ePlan :: [].{
 		check!("...and reports WHICH id it released, as a number", Str.contains(rel_out, "\"released_substitute\":305"))?
 		# releasing when nothing is linked must not claim otherwise
 		norel = stride!(ctx.bin, ctx.home, ["skip", relsess, "third wording", "none"])
-		check!("none on an unlinked session claims nothing", !(Str.contains(norel, "released_substitute")))?
+		check!("none on an unlinked session claims nothing", lacks!(norel, "released_substitute"))?
 		# a steal is SURFACED, never silent: re-link 305, supersede, claim it elsewhere
 		_ = stride!(ctx.bin, ctx.home, ["skip", relsess, "with sub again", "305"])
 		relsup = Str.trim(strjq!(ctx, ["plan", "add", "${ctx.d1}", "endurance", "supersedes release probe", "r"], ".data.id"))
@@ -650,7 +650,7 @@ E2ePlan :: [].{
 		# (The bare id would be worse than either — a 2-3 digit number matches digits in the
 		# date and load cells of unrelated rows, so the negative check would go flaky.)
 		check!("a future session lands in the table", Str.contains(all_h, "2099-06-01"))?
-		check!("an ancient session is not rendered", !(Str.contains(all_h, "2020-01-06")))?
+		check!("an ancient session is not rendered", lacks!(all_h, "2020-01-06"))?
 		check!("but it is counted, not dropped", Str.contains(all_h, "older session not shown"))?
 		# sections partition by DATE ALONE. An open-only `upcoming` would leave a future-dated
 		# skipped row in no section AND outside the hidden count — silently gone, which is the
@@ -666,11 +666,11 @@ E2ePlan :: [].{
 		_ = sql!(ctx.db, "INSERT INTO planned_sessions (created_at, target_date, session_type, detail, rationale, status) VALUES ('0','tomorrow','vo2max','typo date','r','open');")
 		undated_h = stride_human!(ctx.bin, ctx.home, ["week", "all"])
 		check!("an undated session is counted as undated, not as older", Str.contains(undated_h, "1 undated"))?
-		check!("and it is not silently filed under a week", !(Str.contains(undated_h, "typo date")))?
+		check!("and it is not silently filed under a week", lacks!(undated_h, "typo date"))?
 		_ = sql!(ctx.db, "DELETE FROM planned_sessions WHERE target_date = 'tomorrow';")
 		check!("json still carries the ancient row", strjq!(ctx, ["week", "all"], "[.data[] | select(.id==${old_id})] | length") == "1")?
 		check!("json carries the future row too", strjq!(ctx, ["week", "all"], "[.data[] | select(.id==${fut_id})] | length") == "1")?
-		check!("bare week is unsectioned", !(Str.contains(stride_human!(ctx.bin, ctx.home, ["week"]), "── upcoming ──")))?
+		check!("bare week is unsectioned", lacks!(stride_human!(ctx.bin, ctx.home, ["week"]), "── upcoming ──"))?
 		# `week all` must mean ALL — the older-count and its "json has every row"
 		# pointer are both lies if the query truncates. Seed past 100 rows and check
 		# nothing is dropped. A recursive CTE, not INSERT..SELECT FROM
@@ -1164,7 +1164,7 @@ E2ePlan :: [].{
 		)?
 		mismatched = List.map(List.keep_if(answers, |a| a.got != a.row), |a| "${a.row} vs ${a.got}")
 		check!("each of the ${U64.to_str(List.len(rows))} series days equals what project returns for that date (mismatched: ${Str.join_with(mismatched, "; ")})", List.len(rows) >= 4 and List.is_empty(mismatched))?
-		check!("...and no day says its load is not known, every one carrying a load", strjq!(ctx, ["project", ten], "[.data.series[] | select(.load_known | not) | .date] | join(\",\")") == "")?
+		check!("...and no day says its load is not known, every one carrying a load", strjq!(ctx, ["project", ten], "[.data.series[] | select(.load_known | not) | .date] | join(\",\") | tojson") == "\"\"")?
 		_ = sql!(ctx.db, "DELETE FROM events WHERE name = 'Kinds Probe'; DELETE FROM planned_sessions WHERE id IN (${r1}, ${r2}, ${r3}, ${r4}); DELETE FROM activity_metrics WHERE activity_id IN (9811, 9812); DELETE FROM activities WHERE id IN (9811, 9812);")
 		# a planned session names no sport: a power target is priced at the FTP of the
 		# power family the athlete trains most. A rower with no ride power still gets

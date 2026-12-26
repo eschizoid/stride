@@ -25,7 +25,7 @@ set -- "$specs"/*.json
 
 fail=""
 for f in "$@"; do
-  bad="$(jq -r --slurpfile schema "$schema" -f "$root/tools/validate.jq" "$f" 2>&1)" || bad="${bad:-jq could not read it}"
+  bad="$(jq -n -r --slurpfile schema "$schema" -f "$root/tools/validate.jq" "$f" 2>&1)" || bad="${bad:-jq could not read it}"
   [ -z "$bad" ] || fail="$fail
 tests/athletes/$(basename "$f") does not conform to schemas/athlete.json:
 $bad"
