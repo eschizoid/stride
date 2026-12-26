@@ -305,6 +305,20 @@ LiftList :: [].{
 			)
 		).out
 
+	# A heading never ends the list's visible part: a heading the row after
+	# it does not follow on screen goes below the fold with that row, and the
+	# count of those below holds it. A list of headings alone keeps them.
+	headless : List(Shown), U64, U64 -> List(Shown)
+	headless = |shown, off, total|
+		match List.last(shown) {
+			Ok(s) if off + List.len(shown) < total and List.len(shown) > 1 =>
+				match s.item.kind {
+					Head(_, _) => headless(List.drop_last(shown, 1), off, total)
+					_ => shown
+				}
+			_ => shown
+		}
+
 	# The list on screen at the offset the state holds, clamped to its last
 	# offset. The clamp reads the list's foot, so only a frame that draws
 	# the list or scrolls it computes this.
@@ -320,7 +334,7 @@ LiftList :: [].{
 		last = last_of(measure, b.room, units, es, (rows_at({ top: b.top, h: b.h }, over, 1)).h)
 		off = U64.min(off0, last)
 		r = rows_at({ top: b.top, h: b.h }, over, off)
-		shown = shown_from(measure, b.room, units, es, off, r.top, r.h)
+		shown = headless(shown_from(measure, b.room, units, es, off, r.top, r.h), off, List.len(es))
 		{ card: b.card, room: b.room, field: b.field, shown, off, last, n_shown: List.len(shown), total: List.len(es), bar: { x: b.card.x + b.card.w - bar_inset - Theme.scroll_w, top: b.top, bottom: b.top + b.h, hint_x: b.room.x }, units }
 	}
 

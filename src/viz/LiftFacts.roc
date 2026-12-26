@@ -67,10 +67,10 @@ LiftFacts :: [].{
 		if n >= 2 {
 			first = (List.first(l.points)) ?? { day: "", kg: 0.0 }
 			latest = (List.last(l.points)) ?? first
-			ends = "${LiftPage.mass(units, first.kg)} to ${LiftPage.mass(units, latest.kg)}"
+			ends = range_text(units, first.kg, latest.kg)
 			change = match LiftPage.weights_direction(l.points) {
-				Up => { text: "up ${LiftPage.mass(units, latest.kg - first.kg)}", tone: Gain }
-				Down => { text: "down ${LiftPage.mass(units, first.kg - latest.kg)}", tone: Drop }
+				Up => { text: "up ${change_text(units, latest.kg - first.kg)}", tone: Gain }
+				Down => { text: "down ${change_text(units, first.kg - latest.kg)}", tone: Drop }
 				Flat => { text: "about the same", tone: Reason }
 			}
 			{ label: "heaviest weight", value: ends, tone: Plain, tail: change.text, tail_tone: change.tone, under: since(first.day, n) }
@@ -93,6 +93,26 @@ LiftFacts :: [].{
 			}
 		}
 	}
+
+	# A range of weights writes its unit once, after its second end: "8 to
+	# 18 kg", "17.6 to 39.7 lb", each end at the precision `stride strength`
+	# prints it at (core Units).
+	range_text : [Metric, Imperial], F64, F64 -> Str
+	range_text = |units, a, b| "${bare(LiftPage.mass(units, a))} to ${LiftPage.mass(units, b)}"
+
+	# a change of weight in the view's unit, a whole number without its
+	# ".0": "up 10 kg", "up 22 lb", "down 2.5 kg"
+	change_text : [Metric, Imperial], F64 -> Str
+	change_text = |units, kg| {
+		m = LiftPage.mass(units, kg)
+		unit = if (Str.ends_with(m, " lb")) " lb" else if (Str.ends_with(m, " kg")) " kg" else ""
+		n = bare(m)
+		"${if (Str.ends_with(n, ".0")) Str.drop_suffix(n, ".0") else n}${unit}"
+	}
+
+	# a weight's number without its unit
+	bare : Str -> Str
+	bare = |m| Str.drop_suffix(Str.drop_suffix(m, " kg"), " lb")
 
 	# A lift whose sets were stored before stride kept whether a set was
 	# done per side cannot be read for a one-rep max: a per-side set's reps
@@ -473,7 +493,22 @@ LiftFacts :: [].{
 	# strip shrunk toward strip_least first, then the blocks that fit from
 	# the top over a last line counting the rest, the name always.
 	card : Ui.Model, Scene.Measure -> Card
-	card = |model, measure| card_in(model, measure, (page(model)).facts)
+	card = |model, measure| card_in(model, measure, region_of(model, page(model)))
+
+	# The card's region: the numbers card, or while no lift has its sets
+	# logged the one card that spans the stage's and the numbers' columns, so
+	# the page says once what stands there and what fills it.
+	region_of : Ui.Model, LiftPage.Page -> Labels.Rect
+	region_of = |model, p| if (List.is_empty(model.lifts.strength.lifts)) merged(p) else p.facts
+
+	merged : LiftPage.Page -> Labels.Rect
+	merged = |p| { x: p.stage.x, y: p.stage.y, w: p.facts.x + p.facts.w - p.stage.x, h: p.facts.y + p.facts.h - p.stage.y }
+
+	empty_size : F32
+	empty_size = 13
+
+	empty_pitch : F32
+	empty_pitch = 17
 
 	card_in : Ui.Model, Scene.Measure, Labels.Rect -> Card
 	card_in = |model, measure, region| {
@@ -481,8 +516,8 @@ LiftFacts :: [].{
 		base = { region, lines: [], strip: Err(NoStrip), bars: [], mx: model.mouse_x, my: model.mouse_y }
 		match LiftPage.open_lift(model) {
 			Err(_) => {
-				said = LiftPage.wrap(measure, empty_text, fact_size, Data, room.w)
-				{ ..base, lines: List.map_with_index(said, |t, i| line(t, room.x, room.y + row_drop + U64.to_f32(i) * fact_pitch, Left, fact_size, Data, Theme.ink_muted)) }
+				said = LiftPage.wrap(measure, empty_text, empty_size, Data, room.w)
+				{ ..base, lines: List.map_with_index(said, |t, i| line(t, room.x, room.y + (empty_pitch - empty_size) / 2.0 + U64.to_f32(i) * empty_pitch, Left, empty_size, Data, Theme.ink_muted)) }
 			}
 			Ok(l) => {
 				full = blocks(model, measure, l, room, strip_h)
@@ -622,7 +657,7 @@ expect {
 	reps = LiftFacts.weight_fact(Metric, "2026-12-25", { ..l([]), body: Reps([{ day: "2026-12-10", n: 12 }, { day: "2026-12-24", n: 15 }]) })
 	hold = LiftFacts.weight_fact(Metric, "2026-12-25", { ..l([]), body: Holds([{ day: "2026-12-24", n: 30 }]) })
 	none = LiftFacts.weight_fact(Metric, "2026-12-25", l([]))
-	(up.label, up.value, up.tail, up.tail_tone, up.under) == ("heaviest weight", "8 kg to 18 kg", "up 10 kg", Gain, "since 14 Aug, on 3 days")
+	(up.label, up.value, up.tail, up.tail_tone, up.under) == ("heaviest weight", "8 to 18 kg", "up 10 kg", Gain, "since 14 Aug, on 3 days")
 		and (down.tail, down.tail_tone) == ("down 2.5 kg", Drop)
 		and (same.tail, same.under) == ("about the same", "since 30 May 2025, on 2 days")
 		and (one.value, one.under, one.tail) == ("18 kg, one day so far", "", "")
@@ -661,7 +696,7 @@ expect {
 	p = |d, kg| { day: d, kg }
 	l = { exercise: "Curl", points: [p("2026-11-01", 13.6077711), p("2026-12-01", 15.8757329)], e1rm: HoldsOnly, trend: NoEstimate, days: 2, last_day: "2026-12-01", last_sets: [{ exercise: "Curl", sets: 3, reps: 16, kg: 15.8757329, hold_s: 0, per_side: Bool.True }], body: NoBody }
 	f = LiftFacts.weight_fact(Imperial, "2026-12-25", l)
-	(f.value, f.tail) == ("30 lb to 35 lb", "up 5 lb")
+	(f.value, f.tail) == ("30 to 35 lb", "up 5 lb")
 		and (LiftFacts.last_fact({ ..Db.empty_strength_view, mass: Imperial, today: "2026-12-25" }, l)).value == "3x8/side @ 35 lb"
 }
 
@@ -672,7 +707,7 @@ expect {
 	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
 	room = { x: 0.0, y: 0.0, w: 150.0, h: 300.0 }
 	beside = LiftFacts.row(m, { ..LiftFacts.fact("last time", "3x10", Plain), tail: "", under: "" }, room, 0.0)
-	under = LiftFacts.row(m, { ..LiftFacts.fact("heaviest weight", "8 kg to 18 kg", Plain), tail: "up 10 kg", tail_tone: Gain }, room, 0.0)
+	under = LiftFacts.row(m, { ..LiftFacts.fact("heaviest weight", "8 to 18 kg", Plain), tail: "up 10 kg", tail_tone: Gain }, room, 0.0)
 	long = LiftFacts.row(m, LiftFacts.fact("last 12 weeks", "no trend yet: 1 day in 12 weeks, needs 4 over 8 weeks", Reason), room, 0.0)
 	beside.h == 17.0 and List.len(beside.lines) == 2
 		and under.h == 32.0 and List.map(under.lines, |l| l.y) == [2.5, 18.5, 18.5] and List.map(under.lines, |l| l.color) == [Theme.ink_faint, Theme.ink, Theme.tsb_c]
@@ -688,3 +723,12 @@ expect {
 	(LiftFacts.e1rm_fact(Metric, Bool.True, l)).value == "none yet: press U to update, then R"
 		and (LiftFacts.e1rm_fact(Metric, Bool.False, l)).value == "none yet: run stride analyze in a terminal, then press R"
 }
+
+# a range of weights writes its unit once, and a whole change drops its
+# ".0", so the heaviest weight stays beside its label on the default
+# window: "8 to 18 kg, up 10 kg", "60 to 163 kg, up 103 kg", "17.6 to 39.7
+# lb, up 22 lb"
+expect LiftFacts.range_text(Metric, 8.0, 18.0) == "8 to 18 kg" and LiftFacts.change_text(Metric, 10.0) == "10 kg"
+	and LiftFacts.range_text(Metric, 60.0, 163.0) == "60 to 163 kg" and LiftFacts.change_text(Metric, 103.0) == "103 kg"
+	and LiftFacts.range_text(Imperial, 8.0, 18.0) == "17.6 to 39.7 lb" and LiftFacts.change_text(Imperial, 10.0) == "22 lb"
+	and LiftFacts.change_text(Metric, 2.5) == "2.5 kg"

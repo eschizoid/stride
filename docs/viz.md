@@ -350,9 +350,10 @@ trend's direction where the lift has one (up rising, down falling, level flat or
 first against latest (a move of more than 2% either way). The open lift's row is lit 8 into the card's padding on each
 side, the row under the pointer lifted. The rows scroll, a wheel notch a row; the hidden ones are counted at the
 inside's top and bottom edges (`3 more above`, `25 more below`) beside a scrollbar 3 wide, 6 in from the card's edge,
-spanning the inside's height. A slash opens a field over the rows, `find a lift:`, and the letters typed into it keep
-the lifts whose names hold them, the map's list's matching (`MapList.matches`): a name that starts with them first, then
-one with a word that does, then one that holds them; a field that keeps none says so and counts the lifts logged.
+spanning the inside's height; a heading never ends the visible part, so one whose next row does not fit goes below with
+it and is counted there. A slash opens a field over the rows, `find a lift:`, and the letters typed into it keep the
+lifts whose names hold them, the map's list's matching (`MapList.matches`): a name that starts with them first, then one
+with a word that does, then one that holds them; a field that keeps none says so and counts the lifts logged.
 
 A click on a row opens its lift; down or N opens the next lift in the list and up the one before it; while the field is
 open a letter opens the best match, up and down step among the matches, backspace takes a letter back, ENTER closes the
@@ -369,28 +370,29 @@ inside's edge and the plot from there to the inside's right, the months it spans
 span each year (its first and last days for a span under a month), the line straight from day to day in lifting's colour
 with a dot on each day while they are few and the newest stated over its point in the bright ink. A lift logged without
 a weight charts its most reps in a set each day (one side's for a set done per side), or its longest hold, and a lift
-logged on one day is its one dot, with a line under the title saying the line starts with the second. With no lift
-logged the stage says there is nothing to show here.
+logged on one day is its one dot, with a line under the title saying the line starts with the second. While no lift has
+its sets logged the stage gives its place to the numbers card (below).
 
 The numbers (`LiftFacts`) name the open lift and state a fact a row, its label at the left in the faint ink and its
 value at the right: `last time, 25 Dec` with its sets; `heaviest weight` with its first and latest heaviest weights and
-the change between them (`8 kg to 18 kg, up 10 kg`, up in teal, down in the loss pink, `about the same` within 2%) and,
-under it, `since 14 Aug, on 11 days`, the first weighted day and the days that carry a weight; `one-rep max, est.`, the
-estimate of the newest day that gives one, by Epley on one side's reps for a set done per side, with a `~` before one
-made from 11 or 12 reps (ADR 0018); `last 12 weeks`, that estimate's trend over the twelve weeks to today by the rule
-`stride strength` reads (core.StrengthTrend), as where its line starts and ends and how it reads
-(`17 to 24 kg, rising`), or `no clear change`; a note, `the most you could lift once, from your sets`, and
-`~ means from 11 or 12 reps` only when a value carries one; and `next planned`: the first open strength session from
-today whose detail holds the lift's name's words whole, case aside, and not inside a longer logged name (so
-`Goblet Squat 3x10` names Goblet Squat and not Squat, and `Squats 5x5` names Squat), as `Tue 29 Dec mentions it`, since
-an unlogged lift of the same words mentions it too; else the first open strength session, `Tue 29 Dec, a lifting day`,
-which may hold the lift under other words and claims no more; else `no lifting day planned`. Any day in an earlier year
-than today, or a year or more ahead, carries its year (`since 31 Dec 2025`). Every number a lift cannot have stands as
-its reason in plain words (ADR 0009, ADR 0026): `18 kg, one day so far` for a lift logged once, with no line under it; a
-lift logged without a weight states `most reps in a set` (`12 to 15`) or `longest hold` (`30 s to 45 s`) in the weight's
-place, over the days that carry them, and `none: no weight logged` for its one-rep max and its trend;
-`none: every set over 12 reps`, `none: holds only`, and for sets stored before stride kept whether a set was done per
-side `none yet: press U to update, then R` (the window's sync reads the sets again), or with no Strava connection
+the change between them (`8 to 18 kg, up 10 kg`, the unit once and a whole change without its `.0`, up in teal, down in
+the loss pink, `about the same` within 2%) and, under it, `since 14 Aug, on 11 days`, the first weighted day and the
+days that carry a weight; `one-rep max, est.`, the estimate of the newest day that gives one, by Epley on one side's
+reps for a set done per side, with a `~` before one made from 11 or 12 reps (ADR 0018); `last 12 weeks`, that estimate's
+trend over the twelve weeks to today by the rule `stride strength` reads (core.StrengthTrend), as where its line starts
+and ends and how it reads (`17 to 24 kg, rising`), or `no clear change`; a note,
+`the most you could lift once, from your sets`, and `~ means from 11 or 12 reps` only when a value carries one; and
+`next planned`: the first open strength session from today whose detail holds the lift's name's words whole, case aside,
+and not inside a longer logged name (so `Goblet Squat 3x10` names Goblet Squat and not Squat, and `Squats 5x5` names
+Squat), as `Tue 29 Dec mentions it`, since an unlogged lift of the same words mentions it too; else the first open
+strength session, `Tue 29 Dec, a lifting day`, which may hold the lift under other words and claims no more; else
+`no lifting day planned`. Any day in an earlier year than today, or a year or more ahead, carries its year
+(`since 31 Dec 2025`). Every number a lift cannot have stands as its reason in plain words (ADR 0009, ADR 0026):
+`18 kg, one day so far` for a lift logged once, with no line under it; a lift logged without a weight states
+`most reps in a set` (`12 to 15`) or `longest hold` (`30 s to 45 s`) in the weight's place, over the days that carry
+them, and `none: no weight logged` for its one-rep max and its trend; `none: every set over 12 reps`,
+`none: holds only`, and for sets stored before stride kept whether a set was done per side
+`none yet: press U to update, then R` (the window's sync reads the sets again), or with no Strava connection
 `none yet: run stride analyze in a terminal, then press R`, for the estimate; and for the trend
 `no trend yet: 1 day in 12 weeks, needs 4 over 8 weeks`, the same over a span too short, `too few in one half` for an
 uneven spread, `no trend: last estimate 3 Oct, over 4 weeks ago`, and `no trend: no one-rep max to read`. While the
@@ -400,8 +402,8 @@ tick and its zero (shrunk to 12 before anything drops), and `muscles it works, m
 bar from the strip's left edge, square at its baseline and rounded at its value end, at most 64 long, in the body's
 muscle colour, all faint while a mistake is shown; a click on a muscle's row shows that muscle alone. A card too short
 for all of it drops from the end, the muscles first, then the strip, then facts from the bottom, and ends in
-`2 more below: the window is too short` (`2 more below` where the words do not fit). With no lift logged at all the card
-says what stands there and what fills it.
+`2 more below: the window is too short` (`2 more below` where the words do not fit). While no lift has its sets logged
+one card spans the stage's and the numbers' columns and says once, at 13 points, what stands there and what fills it.
 
 Under the cards, `lifting sessions each week` charts twelve Monday-started weeks of strength sessions as stacks split
 into sessions with sets logged and without, the current week faded, under a heading whose key puts a swatch in each

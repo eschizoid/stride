@@ -265,7 +265,7 @@ expect List.all(
 		p = LiftFacts.page(m)
 		bs = List.map(Strength.boxes(m), |b| b.box)
 		inside = |b| b.x >= Theme.edge_l - 0.01 and b.x + b.w <= Theme.right_edge(m.win.w) + 0.01 and b.y >= LiftPage.cards_top(m.win, 1) - 0.01 and b.y + b.h <= m.win.h - Theme.card_floor + 0.01 and b.w > 0.0 and b.h > 0.0
-		List.all(bs, inside) and (!(Theme.narrow(m.win.w)) or !(p.charts)) and (Strength.bare(m) or List.len(bs) == (if (p.charts) 5 else 3))
+		List.all(bs, inside) and (!(Theme.narrow(m.win.w)) or !(p.charts)) and (Strength.bare(m) or List.len(bs) == (if (List.is_empty(m.lifts.strength.lifts)) 2 else 3) + (if (p.charts) 2 else 0))
 	},
 )
 
@@ -663,3 +663,53 @@ expect {
 	all == ["drag turn", "SPACE pause", ", slower", "1 2 3 watch for", "W wrong/right", "B body", "up/down a lift", "Ctrl+` coach", "R reload", "S screenshot", "ESC quit"]
 		and span(all) <= 904.0 and span(slim) <= 524.0 and List.contains(slim, "Ctrl+` coach") and List.first(slim) == Ok("drag turn")
 }
+
+# On the default window, with the movement showing, the numbers card holds
+# all of it, the muscles last, for a beginner's goblet squat, a lifter's
+# back squat and the beginner's goblet squat in pounds: no line says how
+# much was left out below.
+expect {
+	trend = |a, b| Fit({ kg_per_week: 0.5, lo_kg_per_week: 0.3, hi_kg_per_week: 0.7, start_kg: a, end_kg: b, direction: Rising, days: 11, approx_days: 0, from: "2026-08-20", to: "2026-11-09", span_days: 81 })
+	lift = |name, lo, hi| GateLifts.lift(name, List.map(GateKit.seq(11), |d| { day: "2026-${if (d <= 5) "09" else "10"}-${GateKit.two(d * 2)}", kg: lo + (hi - lo) * I64.to_f64(d - 1) / 10.0 }), Est({ kg: hi * 1.33, reps: 10, approx: Bool.False }), trend(lo * 1.33, hi * 1.33))
+	model = |mass, l| {
+		base = { ..GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), view: 9 }
+		sv = { ..GateLifts.strength_of(mass), lifts: [l], plan: [] }
+		GateLifts.moving({ ..base, lifts: { ..base.lifts, strength: sv, open: l.exercise } }, None)
+	}
+	cases = [model(Metric, lift("Goblet Squat", 8.0, 18.0)), model(Metric, lift("Back Squat", 60.0, 163.0)), model(Imperial, lift("Goblet Squat", 8.0, 18.0))]
+	List.all(cases, |m| LiftPage.shows_body(m) and !(List.any((LiftFacts.card(m, GateKit.measure)).lines, |ln| Str.contains(ln.text, " more below"))))
+}
+
+# Sessions with no sets logged say so once: one card spans the stage's and
+# the numbers' columns and holds the numbers card's words, and the stage
+# says nothing beside it.
+expect {
+	base = { ..GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), view: 9 }
+	sv = { ..GateLifts.strength_of(Metric), lifts: [], last: { id: 9, day: "2026-11-09", name: "Morning Workout", log: { rows: [], pasted: Bool.False } } }
+	m = { ..base, lifts: { ..base.lifts, strength: sv } }
+	p = LiftFacts.page(m)
+	texts = List.map(Strength.scene(m, GateKit.measure), |x| x.item.text)
+	boxes = List.map(Strength.boxes(m), |b| b.key)
+	List.contains(boxes, "the numbers card") and !(List.contains(boxes, "the stage card"))
+		and List.any(Strength.boxes(m), |b| b.box.x == p.stage.x and b.box.x + b.box.w == p.facts.x + p.facts.w)
+		and List.any(texts, |t| Str.starts_with(t, "a lift's numbers stand here"))
+		and List.all(texts, |t| !(Str.contains(t, "nothing to show")))
+}
+
+# A heading never ends the list's visible part: wherever rows lie below the
+# fold, the last row shown is a lift, at every size the gate checks.
+expect List.all(
+	List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model)) and !(f.model.lifts.find.on)),
+	|f| {
+		v = LiftList.view(f.model, GateKit.measure)
+		last_is_row = match List.last(v.shown) {
+			Ok(s) =>
+				match s.item.kind {
+					Row(_) => Bool.True
+					_ => Bool.False
+				}
+			Err(_) => Bool.True
+		}
+		v.off + v.n_shown >= v.total or last_is_row
+	},
+)

@@ -1262,8 +1262,8 @@ expect {
 				values = |name| List.map(GateLifts.facts_of(opened(name)), |x| x.value)
 				squat = values("Goblet Squat")
 				class = values("Class Lift 6")
-				List.contains(squat, "21 to 32 kg, rising") and List.contains(squat, "16 kg to 24 kg")
-					and List.contains(class, "9 kg to 14 kg") and List.any(class, |v| Str.ends_with(v, "needs 4 over 8 weeks"))
+				List.contains(squat, "21 to 32 kg, rising") and List.contains(squat, "16 to 24 kg")
+					and List.contains(class, "9 to 14 kg") and List.any(class, |v| Str.ends_with(v, "needs 4 over 8 weeks"))
 			},
 		)
 }

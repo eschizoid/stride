@@ -114,13 +114,14 @@ LiftStage :: [].{
 			_ => Bool.False
 		}
 
-	# The words over the stage's history: with no lift, that there is
-	# nothing to show; without a movement, why; while a movement shows,
-	# none, the card being the body's.
+	# The words over the stage's history: without a movement, why; while a
+	# movement shows, none, the card being the body's; and with no lift
+	# none, the stage giving its place to the one card that says why
+	# (LiftFacts.region_of).
 	said : Str, Demo -> Str
 	said = |lift, demo|
 		if lift == "" {
-			"no lift is logged yet, so there is nothing to show here"
+			""
 		} else {
 			match demo {
 				Movement(_) | Opening => ""
@@ -361,7 +362,7 @@ expect {
 		and (LiftPage.series_of(Metric, { ..l, points: [] })).is_err()
 		and LiftStage.said("Goblet Squat", NoDemo) == "no movement to show for this lift yet"
 		and LiftStage.said("Goblet Squat", Movement("Dumbbell Goblet Squat")) == ""
-		and LiftStage.said("", Opening) == "no lift is logged yet, so there is nothing to show here"
+		and LiftStage.said("", Opening) == ""
 }
 
 # the axis names each first of a month inside a lift's span, and a span

@@ -534,7 +534,7 @@ Strength :: [].{
 		if bare(model) {
 			[Marks.figure("lifts", lone_card(model))]
 		} else {
-			List.concat([Marks.figure("lifts", p.list), Marks.figure("stage", p.stage), Marks.figure("numbers", p.facts)], if (p.charts) [Marks.figure("sessions each week", p.weeks), Marks.figure("monthly weight", p.tons)] else [])
+			List.concat(if (List.is_empty(model.lifts.strength.lifts)) [Marks.figure("lifts", p.list), Marks.figure("numbers", LiftFacts.merged(p))] else [Marks.figure("lifts", p.list), Marks.figure("stage", p.stage), Marks.figure("numbers", p.facts)], if (p.charts) [Marks.figure("sessions each week", p.weeks), Marks.figure("monthly weight", p.tons)] else [])
 		}
 	}
 
