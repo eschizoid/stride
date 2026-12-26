@@ -356,9 +356,10 @@ Plan :: [].{
 	line_mid : F32
 	line_mid = 6.0
 
-	# where a pill's 11-point word starts below the pill's top
+	# where a pill's 11-point word starts below the pill's top, so the word
+	# sits in the 16-point pill's middle
 	pill_text_y : F32
-	pill_text_y = 1.0
+	pill_text_y = 2.0
 
 	# a ladder row on screen: its plan row, its top on screen (above the
 	# room's top when the room's edge cuts it), its height, its text column,
