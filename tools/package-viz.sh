@@ -160,12 +160,13 @@ assert_demo() {
 # the package's own window reads a clip of the library it carries, by the
 # full path its launcher passes (--demo=), with no screen: the window's
 # --check-demo, which ends with what it read or why it could not; on
-# Windows the path is the system's own, drive and all
+# Windows the path is the system's own, drive and all. The host ends an
+# app that stops in its init with status 1 whatever code it gives, so the
+# line the window prints is what is read
 check_opens_demo() {
   local abs said
   abs="$(cd "$2" && { pwd -W 2>/dev/null || pwd; })"
-  said="$("$1" --host-headless --host-headless-frames=1 --check-demo "--demo=$abs" 2>&1)" ||
-    { echo "::error::$1 does not open the demo library at $abs: $said"; exit 1; }
+  said="$("$1" --host-headless --host-headless-frames=1 --check-demo "--demo=$abs" 2>&1 || true)"
   grep -q "^check-demo: .* opens the goblet squat" <<<"$said" ||
     { echo "::error::$1 said, of the demo library at $abs: $said"; exit 1; }
 }

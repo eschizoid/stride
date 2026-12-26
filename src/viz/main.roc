@@ -2212,7 +2212,8 @@ expect demo_dir_of(["stride-viz", "/h/.stride", "/h"]) == "assets/demo/data"
 # With --check-demo the window reads one clip of its library, the goblet
 # squat on the woman's body, without opening its screen, says what it read
 # or why it could not, and ends: the packages' check that each finds its
-# library where its launcher says.
+# library where its launcher says. The host ends an app that stops here
+# with status 1 whatever code it gives, so the check reads the line.
 check_demo! : App.Io, Str => I64
 check_demo! = |io, dir_name|
 	match io.files().open_dir_read!(dir_name) {
