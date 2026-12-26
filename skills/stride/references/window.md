@@ -55,8 +55,8 @@ Antigravity asks for every command. Never ask the athlete to skip approvals or g
      model, not their recording. `focus.demo` says what is shown (`exercise`, `mistake`, `form`, `muscle`, or `why` no
      movement shows), so "is this right?" needs no name; with `--wait`, a refusal names the lift's own mistakes, or says
      it has no 3D movement. `applied_partial` with "taken, shown once the movement opens" means the clip is still
-     loading: read `focus.demo` a moment later before you speak of it. "still being read" means ask again in a moment;
-     "older than" means the athlete must reopen Stride.
+     loading: read `focus.demo` a moment later before you speak of it. A first request waits while the window reads its
+     movement library, so it needs no retry; "older than" means the athlete must reopen Stride.
    - `capture=png` writes the landed view to `captures/<view>.png` under the window's launch directory.
    - `pane`: `pane=coach` opens the coach panel with the keyboard on the coach, `pane=views` gives the keyboard to the
      views. It is refused while the panel's flag is off. When you run inside the panel, never send `pane=views` while

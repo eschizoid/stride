@@ -1272,7 +1272,12 @@ update! = |model0, program_input, io| {
 	}
 	# the outcome a re-delivery re-reports, once the capture has answered
 	last_directive1 = Captures.last_directive_after(model.last_directive, cap_step.act)
-	directive = if (is_redelivery) ({ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }) else directive0
+	# a directive asking the stage for a mistake or a muscle while the
+	# catalogue is unread or being read is held whole: not marked, not
+	# recorded, none of its fields applied; the frame starts the read and the
+	# next poll brings it back (UpdateDemo.holds)
+	held = directive0.has_d and !is_redelivery and UpdateDemo.holds(model.lifts.demo.catalog, { mistake: directive0.mistake, form: directive0.form, muscle: directive0.muscle })
+	directive = if (is_redelivery or held) ({ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }) else directive0
 	if model.quitting {
 		# the wait for the focus clear is short, and answered at full rate; a
 		# panel change queued behind a save in flight is sent once that save
@@ -1407,11 +1412,12 @@ update! = |model0, program_input, io| {
 		# and that lift's refusal, its view, and the movement (UpdateDemo.judge);
 		# only one that would be taken moves the athlete to the lifts tab
 		asked9 = { mistake: directive.mistake, form: directive.form, muscle: directive.muscle }
+		lift_pre = (UpdateLifts.asked(model, directive.lift)) ?? ((LiftPage.open_lift(model)).map_ok(|l| l.exercise) ?? "")
 		ctx9 = {
-			lift: (UpdateLifts.asked(model, directive.lift)) ?? ((LiftPage.open_lift(model)).map_ok(|l| l.exercise) ?? ""),
+			lift: lift_pre,
 			lift_why: if (directive.has_d) UpdateLifts.refusal(model, directive.lift) else "",
 			view: if (directive.has_d) directive.view else -1,
-			shown: NotYet,
+			shown: UpdateDemo.shown_for(model.lifts.demo, lift_pre),
 		}
 		lift_asked = directive.has_d and (UpdateLifts.asked(model, directive.lift).is_ok() or UpdateDemo.would_take(model.lifts.demo.catalog, ctx9, asked9))
 		view = if (directive.has_d and directive.view >= 0 and directive.view <= Directive.last_view) (
@@ -1439,7 +1445,7 @@ update! = |model0, program_input, io| {
 			pointer: { x: m0.x, y: m0.y, dx: (d.mouse.delta()).x / demo_scale, dy: (d.mouse.delta()).y / demo_scale, down: d.mouse.is_button_down(Left), wheel: (d.mouse.wheel_delta()).y },
 			dt: program_input.time.elapsed_seconds,
 			active: view == 9,
-			wants: directive.has_d and (directive.mistake != "" or directive.muscle != ""),
+			wants: held or (directive.has_d and (directive.mistake != "" or directive.muscle != "")),
 			act: if (view == 9 and d.mouse.is_button_pressed(Left)) LiftStage.click(demo_model, Scene.measure_of(demo_model), m0.x, m0.y) else NoAct,
 		})
 		_ = if demo_step.want.catalog {

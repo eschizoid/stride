@@ -471,19 +471,20 @@ one of the open lift's mistakes on its 3D body, by its label or id as the demo c
 names (`wrong`, the default, or `right`), and `muscle=` shows one of its muscles alone
 (`stride viz show lift="Goblet Squat" mistake=knees form=right`); the window judges both against the lift's movement and
 answers a lift with no movement, or a mistake or muscle it does not have, as a refusal naming the ones it has, which
-`--wait` returns; while the lift's movement is still opening the answer is `applied_partial`, saying it is taken and
-shown once the movement opens, and `focus.demo` then names it or why it cannot show. A form with no mistake is refused
-before the write, and so is any field the running window did not publish, with the words to reopen Stride. Every value
-is bound, and every value the window would refuse by its form is refused before the write as `bad_directive`, naming the
-field and its vocabulary: a view the window did not publish, a range other than 30, 60 or 90, a day that is not a date
-(`ghost_day=none` dismisses the ghost), an id that is not a whole number, a family, layers, capture or pane outside the
-window's words, a setting the settings view does not show or write (every credential among them), a lift not on record,
-an unknown field, a field given twice, and no field at all. A database the window has never published its views to
-answers `no_viz_capabilities`, and nothing is written. The payload is the row's `id`, its `status`, each field as
-written (-1 or empty when not given), and `window_live`, whether a window's focus row was live. With `--wait` and a live
-window it reads the row until the window closes it, for `wait_seconds` at most, and answers with the window's `status`,
-`error` and a capture's `result`; with no live window it answers at once, since the row waits up to the bus's staleness
-for a window to start. The human screen is one line.
+`--wait` returns; a first request waits, unapplied, while the window reads its movement library; while the lift's
+movement is still opening the answer is `applied_partial`, saying it is taken and shown once the movement opens, and
+`focus.demo` then names it or why it cannot show. A form with no mistake is refused before the write, and so is any
+field the running window did not publish, with the words to reopen Stride. Every value is bound, and every value the
+window would refuse by its form is refused before the write as `bad_directive`, naming the field and its vocabulary: a
+view the window did not publish, a range other than 30, 60 or 90, a day that is not a date (`ghost_day=none` dismisses
+the ghost), an id that is not a whole number, a family, layers, capture or pane outside the window's words, a setting
+the settings view does not show or write (every credential among them), a lift not on record, an unknown field, a field
+given twice, and no field at all. A database the window has never published its views to answers `no_viz_capabilities`,
+and nothing is written. The payload is the row's `id`, its `status`, each field as written (-1 or empty when not given),
+and `window_live`, whether a window's focus row was live. With `--wait` and a live window it reads the row until the
+window closes it, for `wait_seconds` at most, and answers with the window's `status`, `error` and a capture's `result`;
+with no live window it answers at once, since the row waits up to the bus's staleness for a window to start. The human
+screen is one line.
 
 ### `stride reps [date]`
 

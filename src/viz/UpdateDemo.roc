@@ -153,7 +153,7 @@ UpdateDemo :: [].{
 	# stage takes (Set), applied after the frame's step so a lift opened in
 	# the same frame keeps it; what does not is named, with the lift's own
 	# mistakes or muscles where it has some. A directive that finds the
-	# catalogue unread starts its reading and is refused, to be asked again.
+	# catalogue unread is held whole until it is read (holds).
 	Asked : { mistake : Str, form : Str, muscle : Str }
 
 	Judged : { set : [Keep, Set({ mistake : [None, Wrong(Str), Right(Str)], muscle : [All, One(U64), NoMuscle] })], why : Str }
@@ -207,7 +207,7 @@ UpdateDemo :: [].{
 			refuse("no lift is open")
 		} else {
 			match catalog {
-				Unread | Reading => refuse("the movement library is still being read; ask again in a moment")
+				Unread | Reading => refuse("the movement library is still being read")
 				Unreadable(w) => refuse("the movement library could not be read: ${w}")
 				Read(entries) =>
 					match DemoCatalog.for_lift(entries, c.lift) {
@@ -239,9 +239,30 @@ UpdateDemo :: [].{
 	would_take : [Unread, Reading, Read(List(DemoCatalog.Entry)), Unreadable(Str)], Context, Asked -> Bool
 	would_take = |catalog, c, a|
 		if (a.mistake == "" and a.muscle == "") Bool.False
-		else match (judge(catalog, { ..c, shown: Shown }, a)).set {
-			Set(_) => Bool.True
-			Keep => Bool.False
+		else {
+			# a clip known to have failed is refused here, before any switch; one
+			# opening or not yet asked for would be taken
+			shown = match c.shown {
+				Failed(w) => Failed(w)
+				_ => Shown
+			}
+			match (judge(catalog, { ..c, shown }, a)).set {
+				Set(_) => Bool.True
+				Keep => Bool.False
+			}
+		}
+
+	# Whether the frame holds a directive whole: one that asks the stage for
+	# a mistake or a muscle while the catalogue is unread or being read. It
+	# is not marked, not recorded and none of its fields applied, so the next
+	# poll brings it back once the read has landed, or a newer directive
+	# supersedes it; the frame starts the read.
+	holds : [Unread, Reading, Read(List(DemoCatalog.Entry)), Unreadable(Str)], Asked -> Bool
+	holds = |catalog, a|
+		if (a.mistake == "" and a.muscle == "") Bool.False
+		else match catalog {
+			Unread | Reading => Bool.True
+			_ => Bool.False
 		}
 
 	# the movement's state with a judged ask taken
@@ -392,7 +413,7 @@ expect {
 		and (at({ ..c, lift: "Lawn Mower Row" }, "knees", "", "")).why == "mistake knees: this lift has no 3D movement"
 		and (at(c, "", "", "lats")).why == "muscle lats: not one of Goblet Squat's: Quads, Glutes"
 		and (at(c, "knees", "", "quads")).why == "muscle quads: a mistake is shown, and the body shows one at a time"
-		and (UpdateDemo.judge(Reading, c, { mistake: "knees", form: "", muscle: "" })).why == "mistake knees: the movement library is still being read; ask again in a moment"
+		and (UpdateDemo.judge(Reading, c, { mistake: "knees", form: "", muscle: "" })).why == "mistake knees: the movement library is still being read"
 		and (at(c, "", "", "")).set == Keep
 		and (at({ ..c, lift_why: "lift Bench is not a lift on record" }, "knees", "", "")) == { set: Keep, why: "mistake knees: not shown, since the lift it names was refused" }
 		and (at({ ..c, view: 2 }, "knees", "", "")) == { set: Keep, why: "mistake knees: shown on the lifts tab only, and the request names view 2" }
@@ -415,4 +436,24 @@ expect {
 		and UpdateDemo.seen({ ..opening, ask: { ..opening.ask, muscle: One(0) } }) == { exercise: "Dumbbell Goblet Squat", mistake: "", form: "", muscle: "Quads", why: "" }
 		and UpdateDemo.seen({ ..StateLifts.no_demo, shown: Unshown("Lawn Mower Row", "no 3D movement matches this lift for certain") }) == { exercise: "", mistake: "", form: "", muscle: "", why: "no 3D movement matches this lift for certain" }
 		and (UpdateDemo.with_asked(opening, UpdateDemo.judge(Read([]), { lift: "", lift_why: "", view: -1, shown: NotYet }, { mistake: "", form: "", muscle: "" }))).ask == opening.ask and (UpdateDemo.with_asked(opening, { set: Set({ mistake: Wrong("knees"), muscle: All }), why: "" })).ask.mistake == Wrong("knees")
+}
+
+# a directive asking for a mistake is held whole while the catalogue is
+# unread or being read, and taken once it is read; a failed read refuses it
+# with its reason; one asking for neither is never held, so a newer
+# directive without a mistake supersedes a held one by the bus's rule; and
+# a clip known to have failed refuses a mistake before any switch
+expect {
+	entries = match DemoCatalog.read("[{\"id\":\"dumbbell-goblet-squat\",\"name\":\"Dumbbell Goblet Squat\",\"muscles\":[],\"mistakes\":[{\"id\":\"knees\",\"label\":\"Knees cave in\",\"region\":\"knees\"}]}]") {
+		Ok(es) => es
+		Err(_) => []
+	}
+	knees = { mistake: "knees", form: "", muscle: "" }
+	c = { lift: "Goblet Squat", lift_why: "", view: -1, shown: NotYet }
+	UpdateDemo.holds(Unread, knees) and UpdateDemo.holds(Reading, knees)
+		and !(UpdateDemo.holds(Read(entries), knees)) and (UpdateDemo.judge(Read(entries), c, knees)).set == Set({ mistake: Wrong("knees"), muscle: All })
+		and !(UpdateDemo.holds(Unreadable("catalog.json is not the demo catalogue"), knees)) and (UpdateDemo.judge(Unreadable("catalog.json is not the demo catalogue"), c, knees)).why == "mistake knees: the movement library could not be read: catalog.json is not the demo catalogue"
+		and !(UpdateDemo.holds(Reading, { mistake: "", form: "", muscle: "" }))
+		and !(UpdateDemo.would_take(Read(entries), { ..c, shown: Failed("the clip is damaged") }, knees))
+		and UpdateDemo.would_take(Read(entries), { ..c, shown: Opening }, knees)
 }
