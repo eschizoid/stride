@@ -537,6 +537,12 @@ Schema :: [].{
 	# split_source_used is the source of the threshold analyze read the split
 	# against: the FTP's for watts and an erg, the threshold speed's
 	# otherwise, the other setting's for a session scored across settings.
+	# A row scored before that column existed holds it NULL until analyze
+	# rescores it, and is read by split_source_sql from the sources it did
+	# store: the FTP's where it kept watts or is an erg off the water, the
+	# threshold speed's otherwise. Such a row names no source for the other
+	# setting's threshold, so one scored across settings is read as judged
+	# until analyze rescores it.
 	#
 	# `hard_session` is 1 when the session holds 5 minutes or more of hard
 	# time: the one rule a hard day, the last hard session and an easy
@@ -571,6 +577,11 @@ Schema :: [].{
 	sql_list : List(Str) -> Str
 	sql_list = |types| Str.join_with(List.map(types, |t| "'${t}'"), ", ")
 
+	# the source of the threshold a row's stored split was read against, by
+	# the rule the view's comment states
+	split_source_sql : Str
+	split_source_sql = "COALESCE(m.split_source_used, CASE WHEN COALESCE(m.watts_samples_total, 0) > COALESCE(m.watts_samples_dropped, 0) OR (${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")}) THEN m.ftp_source_used ELSE m.pace_source_used END)"
+
 	activity_intensity_drop =
 		\\DROP VIEW IF EXISTS activity_intensity
 	activity_intensity =
@@ -595,7 +606,7 @@ Schema :: [].{
 		\\           CASE WHEN hz.zones_set = 1 AND m.avg_hr_stream IS NOT NULL
 		\\                     AND COALESCE(m.z1_s, 0) + COALESCE(m.z2_s, 0) + COALESCE(m.z3_s, 0) + COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) > 0 THEN 'hr'
 		\\                WHEN COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) > 0
-		\\                     AND COALESCE(m.split_source_used, '') = '${Scoring.unjudged_source}' THEN '${Scoring.unjudged_source}'
+		\\                     AND COALESCE(${split_source_sql}, '') = '${Scoring.unjudged_source}' THEN '${Scoring.unjudged_source}'
 		\\                WHEN COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) > 0 THEN 'power_pace'
 		\\                WHEN hz.zones_set = 1
 		\\                     AND COALESCE(m.z1_s, 0) + COALESCE(m.z2_s, 0) + COALESCE(m.z3_s, 0) + COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) > 0 THEN 'hr'
