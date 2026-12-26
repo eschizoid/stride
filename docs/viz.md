@@ -349,11 +349,12 @@ sparkline of its heaviest weight each day, ending 18 short of the inside's edge,
 trend's direction where the lift has one (up rising, down falling, level flat or unclear), else its heaviest weights',
 first against latest (a move of more than 2% either way). The open lift's row is lit 8 into the card's padding on each
 side, the row under the pointer lifted. The rows scroll, a wheel notch a row; the hidden ones are counted at the
-inside's top and bottom edges (`3 more above`, `25 more below`) beside a scrollbar 3 wide, 6 in from the card's edge,
-spanning the inside's height; a heading never ends the visible part, so one whose next row does not fit goes below with
-it and is counted there. A slash opens a field over the rows, `find a lift:`, and the letters typed into it keep the
-lifts whose names hold them, the map's list's matching (`MapList.matches`): a name that starts with them first, then one
-with a word that does, then one that holds them; a field that keeps none says so and counts the lifts logged.
+inside's top edge (`3 more above`) and 8 under the last row shown (`25 more below`), the room under it plain card,
+beside a scrollbar 3 wide, 6 in from the card's edge, spanning the inside's height; a heading never ends the visible
+part, so one whose next row does not fit goes below with it and is counted there. A slash opens a field over the rows,
+`find a lift:`, and the letters typed into it keep the lifts whose names hold them, the map's list's matching
+(`MapList.matches`): a name that starts with them first, then one with a word that does, then one that holds them; a
+field that keeps none says so and counts the lifts logged.
 
 A click on a row opens its lift; down or N opens the next lift in the list and up the one before it; while the field is
 open a letter opens the best match, up and down step among the matches, backspace takes a letter back, ENTER closes the
@@ -399,14 +400,16 @@ uneven spread, `no trend: last estimate 3 Oct, over 4 weeks ago`, and `no trend:
 movement shows, the card also carries `shown: Dumbbell Goblet Squat` under the name when the exercise drawn has another
 name (beside the coach panel it has no room for it), the lift's heaviest weight each day as a strip 22 tall with its top
 tick and its zero (shrunk to 12 before anything drops), and `muscles it works, most first`, in two columns where the
-card holds both (one otherwise), filled down the first, each a row of its name and a bar 40 long at most, from the
-strip's left edge in the first column and 128 further in the second, square at its baseline and rounded at its value
+card holds both (one otherwise), filled down the first, each a row of its name and a bar 36 long at most, from the
+strip's left edge in the first column and 132 further in the second, square at its baseline and rounded at its value
 end, scaled to the muscle that works most, in the body's muscle colour, all faint while a mistake is shown; a click on a
 muscle's row shows that muscle alone. A card too short for all of it drops from the end, the muscles first, whole rows
 from the end, the most working kept, while their heading and a row still fit, then the strip, then facts from the
 bottom, and ends in `2 more below: the window is too short` (`2 more below` where the words do not fit). While no lift
 has its sets logged one card spans the stage's and the numbers' columns and says once, at 13 points, what stands there
-and what fills it.
+and what fills it: a set line such as `3 x 10 • 18 kg` pasted under the lift's name in a session's description on
+Strava, then U to sync, since a description reaches stride only by a sync; `press U` and the set line never break across
+lines.
 
 Under the cards, `lifting sessions each week` charts twelve Monday-started weeks of strength sessions as stacks split
 into sessions with sets logged and without, the current week faded, under a heading whose key puts a swatch in each

@@ -339,6 +339,35 @@ LiftPage :: [].{
 	wrap : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
 	wrap = |measure, s, size, face, room| if (measure(s, size, face) <= room) (if (Str.trim(s) == "") [] else [Str.trim(s)]) else wrap_phrases(measure, phrases(s), size, face, room)
 
+	# the same, with each of `units` (runs of words, "press U") kept on one
+	# line as a date is
+	wrap_keeping : Scene.Measure, Str, F32, Scene.Face, F32, List(Str) -> List(Str)
+	wrap_keeping = |measure, s, size, face, room, units|
+		if measure(s, size, face) <= room {
+			[s]
+		} else {
+			wrap_phrases(measure, kept_together(phrases(s), List.map(units, |u| List.keep_if(Str.split_on(u, " "), |w| w != ""))), size, face, room)
+		}
+
+	# phrases with every run that spells one of `units` joined into one
+	kept_together : List(Str), List(List(Str)) -> List(Str)
+	kept_together = |ps, units|
+		(
+			List.fold(
+				ps,
+				{ out: [], skip: 0, i: 0 },
+				|st, p|
+					if st.skip > 0 {
+						{ ..st, skip: st.skip - 1, i: st.i + 1 }
+					} else {
+						match List.find_first(units, |u| !(List.is_empty(u)) and List.sublist(ps, { start: st.i, len: List.len(u) }) == u) {
+							Ok(u) => { out: List.append(st.out, Str.join_with(u, " ")), skip: List.len(u) - 1, i: st.i + 1 }
+							Err(_) => { out: List.append(st.out, p), skip: 0, i: st.i + 1 }
+						}
+					},
+			)
+		).out
+
 	# the same over phrases given whole, each kept on one line where it fits
 	wrap_phrases : Scene.Measure, List(Str), F32, Scene.Face, F32 -> List(Str)
 	wrap_phrases = |measure, ps, size, face, room| {

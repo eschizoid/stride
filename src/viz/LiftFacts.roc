@@ -209,10 +209,20 @@ LiftFacts :: [].{
 	facts : Db.StrengthView, Bool, Db.Lift -> List(Fact)
 	facts = |sv, connected, l| [last_fact(sv, l), weight_fact(sv.mass, sv.today, l), e1rm_fact(sv.mass, connected, l), trend_fact(sv.mass, sv.today, l), plan_fact(sv, l.exercise)]
 
-	# the card's words while no lift is logged: what stands here, why it is
-	# empty and what fills it
+	# The card's words while no lift has its sets logged: what stands here,
+	# why it is empty and what fills it. A description pasted on Strava
+	# reaches stride only by a sync, which U runs; the set line is the shape
+	# the pasted-sets adapter reads (Peloton.parse). "press U" and the set
+	# line are each kept on one line.
 	empty_text : Str
-	empty_text = "a lift's numbers stand here: none of your strength sessions has its sets logged yet - sets pasted into a session's description on Strava, or stride strength import, fill them; then press R"
+	empty_text = "Each lift's numbers and its movement show here once its sets are logged. None of your strength sessions has its sets logged yet. On Strava, paste them into a recent session's description, the lift's name on one line and its sets under it, like 3 x 10 • 18 kg, then press U to sync."
+
+	empty_units : List(Str)
+	empty_units = ["press U", "3 x 10 • 18 kg,"]
+
+	# the words' lines in a width
+	empty_lines : Scene.Measure, F32 -> List(Str)
+	empty_lines = |measure, w| LiftPage.wrap_keeping(measure, empty_text, empty_size, Data, w, empty_units)
 
 	# ── on screen ──────────────────────────────────────────────────────────
 	# A row's label and value at fact_size on fact_pitch, a value moved
@@ -272,7 +282,7 @@ LiftFacts :: [].{
 	muscle_pitch = 12
 
 	bar_most : F32
-	bar_most = 40
+	bar_most = 36
 
 	bar_h : F32
 	bar_h = 6
@@ -422,7 +432,7 @@ LiftFacts :: [].{
 	# bar, two_from wide), and in one otherwise; a single muscle takes one
 	# row.
 	muscle_col : F32
-	muscle_col = 128
+	muscle_col = 132
 
 	two_from : F32
 	two_from = muscle_col + column + bar_most
@@ -534,7 +544,7 @@ LiftFacts :: [].{
 		base = { region, lines: [], strip: Err(NoStrip), bars: [], mx: model.mouse_x, my: model.mouse_y }
 		match LiftPage.open_lift(model) {
 			Err(_) => {
-				said = LiftPage.wrap(measure, empty_text, empty_size, Data, room.w)
+				said = empty_lines(measure, room.w)
 				{ ..base, lines: List.map_with_index(said, |t, i| line(t, room.x, room.y + (empty_pitch - empty_size) / 2.0 + U64.to_f32(i) * empty_pitch, Left, empty_size, Data, Theme.ink_muted)) }
 			}
 			Ok(l) => {
@@ -801,4 +811,17 @@ expect {
 		and cut(10, 5, 248.0, 273.0) == Ok({ k: 8, left: 2 })
 		and cut(6, 6, 150.0, 273.0) == Ok({ k: 4, left: 2 })
 		and cut(10, 5, 248.0, 230.0).is_err()
+}
+
+# the empty card keeps "press U" and its set line whole on one line at
+# every width a card may give it, and never ends a line in three dots
+expect {
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.4
+	List.all(
+		[120.0, 150.0, 184.0, 210.0, 248.0, 300.0, 360.0, 420.0, 560.0, 616.0],
+		|w| {
+			ls = LiftFacts.empty_lines(m, w)
+			List.any(ls, |l| Str.contains(l, "press U")) and List.any(ls, |l| Str.contains(l, "3 x 10 • 18 kg,")) and List.all(ls, |l| !(Str.ends_with(l, "press")) and !(Str.ends_with(l, "...")))
+		},
+	)
 }

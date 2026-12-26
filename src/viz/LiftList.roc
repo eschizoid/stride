@@ -223,14 +223,18 @@ LiftList :: [].{
 	# What the list shows: its room in the card, the find field while open,
 	# the items from the scroll offset with each one's top and box, the last
 	# offset it may scroll to, and where its scrollbar stands. A list taller
-	# than its room keeps edge_line at the room's foot for the rows hidden
-	# below, and, scrolled, edge_line at its top for those above.
+	# than its room keeps edge_line at its top, once scrolled, for the rows
+	# hidden above, and foot_line at its foot for the count of those below,
+	# which stands head_gap under the last row shown.
 	Shown : { item : Item, y : F32, box : Labels.Rect }
 
 	View : { card : Labels.Rect, room : Labels.Rect, field : Try(Labels.Rect, [NoField]), shown : List(Shown), off : U64, last : U64, n_shown : U64, total : U64, bar : { x : F32, top : F32, bottom : F32, hint_x : F32 }, units : [Metric, Imperial] }
 
 	edge_line : F32
 	edge_line = 15
+
+	foot_line : F32
+	foot_line = head_gap + head_pitch
 
 	# the room the rows take: the card's room under the find field while it
 	# is open, from its top otherwise
@@ -263,7 +267,7 @@ LiftList :: [].{
 	rows_at = |b, over, off|
 		if over {
 			above = if (off > 0) edge_line else 0.0
-			{ top: b.top + above, h: F32.max(0.0, b.h - above - edge_line) }
+			{ top: b.top + above, h: F32.max(0.0, b.h - above - foot_line) }
 		} else {
 			b
 		}
@@ -462,13 +466,23 @@ LiftList :: [].{
 			keep_end(measure, Str.from_utf8_lossy(List.drop_first(Str.to_utf8(q), 1)), w)
 		}
 
-	# `N more above` at the room's top edge and `N more below` at its foot
+	# `N more above` at the room's top edge, and `N more below` head_gap under
+	# the last row shown, the room under it plain card
 	edge_texts : Scene.Measure, View -> List(Labels.Label(Scene.Item))
 	edge_texts = |measure, v| {
 		h = Scroll.hidden(v.off, v.n_shown, v.total)
 		line = |n, word, y| if (n > 0) [Scene.fixed(measure, Scene.data("${U64.to_str(n)} more ${word}", head_size, Theme.ink_faint), { x: v.room.x, y, align: Left }, v.card)] else []
-		List.concat(line(h.above, "above", v.bar.top), line(h.below, "below", v.bar.bottom - edge_line + 3.0))
+		List.concat(line(h.above, "above", v.bar.top), line(h.below, "below", below_y(v)))
 	}
+
+	# where the count of the rows below stands: head_gap under the last row
+	# shown, centred in its line
+	below_y : View -> F32
+	below_y = |v|
+		match List.last(v.shown) {
+			Ok(s) => s.y + s.item.h + head_gap + (head_pitch - head_size) / 2.0
+			Err(_) => v.bar.top
+		}
 
 	tone_c : [Bright, Muted, Faint] -> Color.Rgba
 	tone_c = |t|

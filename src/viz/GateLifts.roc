@@ -692,7 +692,7 @@ expect {
 	boxes = List.map(Strength.boxes(m), |b| b.key)
 	List.contains(boxes, "the numbers card") and !(List.contains(boxes, "the stage card")) and (LiftFacts.card(m, GateKit.measure)).region == LiftFacts.merged(p)
 		and List.any(Strength.boxes(m), |b| b.box.x == p.stage.x and b.box.x + b.box.w == p.facts.x + p.facts.w)
-		and List.any(texts, |t| Str.starts_with(t, "a lift's numbers stand here"))
+		and List.any(texts, |t| Str.starts_with(t, "Each lift's numbers"))
 		and List.all(texts, |t| !(Str.contains(t, "nothing to show")))
 }
 
@@ -731,3 +731,19 @@ expect {
 	List.len(c.bars) == 6 and List.len(List.keep_if(c.bars, |b| b.bar.x > (LiftFacts.page(m)).facts.x + 140.0)) == 3
 		and !(List.any(c.lines, |ln| Str.contains(ln.text, " more below")))
 }
+
+# The count of the rows below follows the last row shown, 8 under it, not
+# the card's foot, and stays inside the card, at every size the gate checks.
+expect List.all(
+	List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model)) and !(f.model.lifts.find.on)),
+	|f| {
+		v = LiftList.view(f.model, GateKit.measure)
+		below = Scroll.hidden(v.off, v.n_shown, v.total).below
+		texts = Strength.scene(f.model, GateKit.measure)
+		count = List.find_first(texts, |p| p.item.text == "${U64.to_str(below)} more below")
+		match (List.last(v.shown), count) {
+			(Ok(s), Ok(p)) => (p.box.y - (s.y + s.item.h + LiftList.head_gap)).abs() <= LiftList.head_pitch - LiftList.head_size and p.box.y + p.box.h <= v.card.y + v.card.h - Theme.card_pad + 0.01
+			_ => below == 0
+		}
+	},
+)

@@ -24,8 +24,10 @@ DemoDraw :: [].{
 	#    skin picture), the tint it drops to while a right form is marked,
 	#    and how bright the light is
 	#  - muscle: the working muscles' colour
-	#  - wrong, right, mark_strength: a mistake's mark on each form, and how
-	#    much of it the middle of the region takes
+	#  - wrong, right, mark_strength, right_strength: a mistake's mark on each
+	#    form, and how much of it the middle of the region takes on the wrong
+	#    form and on the right one, the right one whole so it reads white
+	#    against the faint body
 	#  - plate, handle, equipment_light: plates, pads and frames; handles,
 	#    bars and pins; and how bright the light on them is
 	#  - water: the surface a swimming clip moves in
@@ -40,6 +42,7 @@ DemoDraw :: [].{
 		wrong : Rgb,
 		right : Rgb,
 		mark_strength : F32,
+		right_strength : F32,
 		plate : Rgb,
 		handle : Rgb,
 		equipment_light : F32,
@@ -83,6 +86,7 @@ DemoDraw :: [].{
 		wrong: rgb_of(Theme.alarm_c),
 		right: rgb_of(Theme.ink),
 		mark_strength: 0.9,
+		right_strength: 1,
 		plate: rgb_of(Theme.step(Theme.zone_ramp, 0)),
 		handle: rgb_of(Theme.ink_faint),
 		equipment_light: 1,
@@ -450,11 +454,11 @@ DemoDraw :: [].{
 		body = body_of(run)
 		ls = DemoPose.lights_for(run.view_to.from)
 		l = run.look
-		(marker, figure) = match run.ask.mistake {
-			Right(_) => (l.right, l.figure_dim)
-			_ => (l.wrong, l.figure)
+		(marker, figure, strength) = match run.ask.mistake {
+			Right(_) => (l.right, l.figure_dim, l.right_strength)
+			_ => (l.wrong, l.figure, l.mark_strength)
 		}
-		tint = DemoPose.tints(body.rig, run.pts, ls, { muscle: run.muscle, mark: run.mark, figure, light: l.light, accent: l.muscle, accent_strength: 1, marker, marker_strength: l.mark_strength })
+		tint = DemoPose.tints(body.rig, run.pts, ls, { muscle: run.muscle, mark: run.mark, figure, light: l.light, accent: l.muscle, accent_strength: 1, marker, marker_strength: strength })
 		kit_shade = { plate: l.plate, handle: l.handle, bright: l.equipment_light }
 		pts = run.pts
 		verts = List.map(
@@ -573,7 +577,7 @@ DemoDraw :: [].{
 		clip = run2.demo.whole.clip
 		frame = DemoView.advance(run2.frame, input.dt, { fps: clip.fps, rate: form.rate, speed: ask.speed, frames: clip.frames, playing: ask.playing })
 		turn = DemoView.wheel(DemoView.drag(run2.turn, input.drag_x, input.drag_y), input.wheel)
-		run = { ..run2, frame, turn, view_t: F32.min(1, run2.view_t + input.dt / 0.45), since: run2.since + input.dt }
+		run = { ..run2, frame, turn, view_t: eased(run2.view_t, input.dt), since: run2.since + input.dt }
 		due = run.dirty or (ask.playing and pose_due(run.since, run.pose_gap))
 		match run.stage {
 			Skinned(pts, posed) => shade({ ..run, pts }, posed)
@@ -586,6 +590,16 @@ DemoDraw :: [].{
 			Idle => run
 		}
 	}
+
+	# How far the camera has eased to a mistake's own view: the share of
+	# ease_secs a frame's time adds. A frame that moves no time, as every
+	# frame of a still window does, shows the view settled, so a capture of
+	# a mistake shows its own framing.
+	ease_secs : F32
+	ease_secs = 0.45
+
+	eased : F32, F32 -> F32
+	eased = |t, dt| if (dt <= 0) 1 else F32.min(1, t + dt / ease_secs)
 
 	# Whether a new pose is due: once its gap has nearly passed, within a
 	# quarter of it, so a frame that comes a little early at 30 frames a
@@ -665,3 +679,9 @@ DemoDraw :: [].{
 		)
 	}
 }
+
+# the camera eases to a mistake's view over 0.45 s of frames, and a frame
+# that moves no time, a still window's, shows it settled; the right form's
+# mark is whole, the wrong form's nine tenths
+expect DemoDraw.eased(0, 0) == 1 and (DemoDraw.eased(0, 0.225) - 0.5).abs() < 0.001 and DemoDraw.eased(0.9, 0.1) == 1
+	and DemoDraw.look.right_strength == 1 and DemoDraw.look.mark_strength == 0.9
