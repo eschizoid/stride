@@ -111,8 +111,13 @@ Plan :: [].{
 		Open => if (p.today) ">>" else "open"
 		Future => ""
 		NoSession => ""
-		Unlinked => "unlinked"
+		Unlinked => unplanned_text
 	}
+
+	# the status of an activity no planned session claims, in a word an
+	# athlete reads without knowing the engine links sessions to activities
+	unplanned_text : Str
+	unplanned_text = "unplanned"
 
 	# The week's planned sessions and its unlinked activities in one ladder,
 	# by day and, within a day, the plan first, as `week` orders them.
@@ -320,7 +325,7 @@ Plan :: [].{
 	no_plan_text = "no plan for today - ask the coach"
 
 	hint_text : Str
-	hint_text = "week / log / year modes   wheel or up/down scroll   TAB weeks   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
+	hint_text = "week / log / year modes   wheel or up/down scroll   TAB ${Chrome.tab_word(4)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	# ── the layout the drawing, the scene and the gate share ───────────────
 	# the week as a quest: one pip per weekday, Monday first, right-aligned
@@ -988,13 +993,14 @@ Plan :: [].{
 }
 
 # an unlinked activity sits on its day after that day's planned session,
-# and colours no quest pip
+# colours no quest pip, and reads as unplanned, a word with no engine
+# jargon in it
 expect {
 	b = Plan.blank_row
 	merged = Plan.with_unlinked([{ ..b, wi: 0, status: "done" }, { ..b, wi: 2, status: "open" }], [{ ..b, wi: 2, status: "unlinked" }, { ..b, wi: 1, status: "unlinked" }])
 	List.map(merged, |p| "${I64.to_str(p.wi)}${p.status}") == ["0done", "1unlinked", "2open", "2unlinked"]
 		and Plan.week_kinds(merged) == [Done, NoSession, Open, NoSession, NoSession, NoSession, NoSession]
-		and Plan.status_text({ ..b, status: "unlinked" }) == "unlinked"
+		and Plan.status_text({ ..b, status: "unlinked" }) == "unplanned"
 }
 
 # an unlinked activity's pill names its sport in plain words, strength for
