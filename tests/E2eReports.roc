@@ -578,13 +578,14 @@ E2eReports :: [].{
 		_ = seed_power_stream!(ctx.db, 819, 2400, 60)
 		_ = stride!(ctx.bin, ctx.home, ["analyze"])
 		check!("the second soft pedal gives the family its FTP and the first is rescored onto power", Str.trim(sql!(ctx.db, "SELECT load_model || '/' || CAST(ROUND(COALESCE(ftp_used, 0)) AS INTEGER) FROM activity_metrics WHERE activity_id=817;")) == "power_stream/57")?
-		# the session report's power split reads the FTP the session was scored
-		# with: 60 W is hard against its era's 57 and easy against today's
-		# 190, so the report's hard seconds equal the split analyze stored and are
-		# not zero
-		rep817 = Str.trim(strjq!(ctx, ["activity", "817"], ".data.power_intensity.hard_s | tostring"))
+		# the power split analyze stores reads the FTP the session was scored
+		# with: 60 W is hard against its era's 57 and easy against today's 190,
+		# so its hard seconds are not zero. That FTP stands on two rides no heart
+		# rate judged, so the session report holds the split as not known and
+		# shows none of it (ADR 0025's update of 2026-12-26)
+		rep817 = Str.trim(strjq!(ctx, ["activity", "817"], "[.data.split_unjudged, .data.power_intensity.hard_s, .data.hard_by_power_s] | map(tostring) | join(\"/\")"))
 		st817 = Str.trim(sql!(ctx.db, "SELECT CAST(COALESCE(pi_hard_s, -1) AS INTEGER) FROM activity_metrics WHERE activity_id=817;"))
-		check!("a session's power split is judged against the FTP it was scored with, not today's (${rep817}/${st817})", rep817 == st817 and rep817 != "0" and rep817 != "-1")?
+		check!("a session's power split is judged against the FTP it was scored with, not today's, and held unknown while that FTP is unjudged (${rep817}, stored ${st817})", rep817 == "true/0/0" and st817 != "0" and st817 != "-1")?
 		check!("a broken FTP cannot score a ride at an impossible intensity", Str.trim(sql!(ctx.db, "SELECT load_model FROM activity_metrics WHERE activity_id=818;")) == "hr_avg")?
 		check!("...its load is the humble rung's", sfloat(Str.trim(sql!(ctx.db, "SELECT COALESCE(tss,0) FROM activity_metrics WHERE activity_id=818;"))) < 100.0)?
 		check!("...and the refused ratio is not stored as an intensity", Str.trim(sql!(ctx.db, "SELECT COUNT(*) FROM activity_metrics WHERE activity_id=818 AND intensity_factor IS NULL;")) == "1")?

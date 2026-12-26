@@ -34,8 +34,13 @@ E2eAnalyze :: [].{
 		# family's first-60-days arm only while this pair is the family's oldest;
 		# once b_progress_a! seeds 2024 rides it scores at FTP 0 for the rest of the
 		# run, and no later check reads its load
+		# It is ridden with a strap, heart rate in zone 4 throughout, so heart rate
+		# judges the family's window and holds a hard best in it: the FTP 101 is
+		# split against is judged, and 101, with no heart rate of its own, is hard
+		# by its power. Against an FTP no heart rate judged, its split would not be
+		# known (ADR 0025's update of 2026-12-26).
 		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,weighted_avg_watts,avg_watts) VALUES (1031,'power ride two','Ride','${ctx.d1}T08:00:00Z',1300,10000,20,200,200);")
-		_ = seed_power_stream!(ctx.db, 1031, 1300, 200)
+		_ = seed_power_hr_stream!(ctx.db, 1031, 1300, 200, 175)
 		# the companion converges the derived FTP: pass 1 scores it (no best yet, so
 		# no FTP), pass 2 rescores both rides once its best makes the pair. The
 		# count is of distinct activities, the companion and the ride: 2
