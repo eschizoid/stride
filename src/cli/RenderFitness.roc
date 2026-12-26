@@ -258,8 +258,9 @@ RenderFitness :: [].{
 		# protocol rather than a 3- and a 12-minute effort
 		# a marked session counts at every rung, but only a power test reads a
 		# 3- and a 12-minute effort: a run's marked test is a 5 km or 3 km time
-		# trial, which counts as itself, and a sport with no test of its own
-		# counts the efforts by heart rate alone
+		# trial, which counts as itself, and a walk's or a hike's one test, tt30,
+		# reads a 30-minute effort's heart rate, so they count the efforts by
+		# heart rate alone
 		three_twelve = "a 3-minute and a 12-minute all-out effort in one"
 		set_one =
 			if (test_kind == "css") "${Sports.css_how} (`stride mark <id> css`)"
@@ -290,13 +291,13 @@ RenderFitness :: [].{
 	}
 
 	# the test kind a sport's marked session is named by in fit_reason: a run's
-	# 5 km time trial, a swim's CSS test, a power test for an erg, whose speed
-	# fit stands on its power fit, and none for a sport with no test, a walk's
-	# or a hike's
+	# 5 km time trial, a swim's CSS test, none for a walk or a hike, whose one
+	# test, tt30, reads no 3- or 12-minute effort, and the power test cp3-12
+	# for every other sport, a ride and an erg included
 	fit_test_kind : Str -> Str
 	fit_test_kind = |sport| {
 		fam = Sports.family_head(sport)
-		if (fam == "Run") "5k" else if (fam == "Swim") "css" else if (Sports.erg_paced(fam)) "cp3-12" else ""
+		if (fam == "Run") "5k" else if (fam == "Swim") "css" else if (fam == "Walk") "" else "cp3-12"
 	}
 
 	expect {
@@ -1742,6 +1743,7 @@ expect {
 		and !(Str.contains(run, "once marked as a test"))
 		and Str.ends_with(walk, "a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate")
 		and !(Str.contains(walk, "stride mark"))
+		and RenderFitness.fit_test_kind("Ride") == "cp3-12" and RenderFitness.fit_test_kind("GravelRide") == "cp3-12" and RenderFitness.fit_test_kind("Hike") == ""
 }
 
 # a swim's missing critical speed names the swim protocol, never the

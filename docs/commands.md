@@ -693,14 +693,15 @@ curve; an erg's, since an erg has one threshold (ADR 0003), stands or falls with
 window, and its D′ must restate a W′ in the power band through Concept2's formula (W′ ≈ 8.4 CS² D′). It carries the same
 `fit_known`, `fit_status`, `fit_reason` and `fit_qualified_points`, with `fit_status` `no_sport` when no sport is named;
 the reason names the sport's own test: for a run, the 3- and 12-minute efforts counted by heart rate and a marked `5k`
-or `3k` test, which counts at every duration; `css` for a swim; and for a walk or a hike, which have no test, the
-efforts counted by heart rate alone. Its JSON carries the same **durability** readout as the power curve's, with time in
-motion for the work: the best 300 s and 1200 s speed held after 30, 60 and 90 moving minutes, beside the fresh best. It
-also carries `threshold_speed`, the sport family's threshold speed today in m/s (the 60-day derivation raised to a
-marked pace test in force), and `threshold_source`, `test`, `self_reported`, `unjudged` or `derived` by the same rule;
-with no sport named they are 0 and `derived`, and every sport but running, rowing and swimming (a ride, a walk, a hike)
-has no threshold speed, since only those three score on speed. It carries the same `efficiency`, power or speed per
-heartbeat on the named sport's steady sessions, this window against the one before, and the same `bests_effort` and
+or `3k` test, which counts at every duration; `css` for a swim; `cp3-12` for a ride, whose power test reads those
+efforts; and for a walk or a hike, whose one test, `tt30`, reads a 30-minute effort's heart rate, the efforts counted by
+heart rate alone. Its JSON carries the same **durability** readout as the power curve's, with time in motion for the
+work: the best 300 s and 1200 s speed held after 30, 60 and 90 moving minutes, beside the fresh best. It also carries
+`threshold_speed`, the sport family's threshold speed today in m/s (the 60-day derivation raised to a marked pace test
+in force), and `threshold_source`, `test`, `self_reported`, `unjudged` or `derived` by the same rule; with no sport
+named they are 0 and `derived`, and every sport but running, rowing and swimming (a ride, a walk, a hike) has no
+threshold speed, since only those three score on speed. It carries the same `efficiency`, power or speed per heartbeat
+on the named sport's steady sessions, this window against the one before, and the same `bests_effort` and
 `bests_reading`. A third argument names the setting the curve reads: `outdoor` or `treadmill` for a run (a Run Strava
 flags `trainer` is a treadmill run, and a VirtualRun is one by its name), `pool` or `"open water"` for a swim (a swim
 whose route holds positions is in open water), `erg` or `water` for a row; with none, the sport type's default

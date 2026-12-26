@@ -46,9 +46,9 @@ Theme :: [].{
 	# stands under it, a table or a list drops the columns it has no room
 	# for, an axis or a row of labels names the ticks it has room for
 	# (Chart.roomy, roomy_right), and a long line wraps or ends in three dots.
-	# The title row stacks by its own rule at any of the three, when the
-	# update chip would have less than Chrome.sync_min_w beside the pills
-	# (Chrome.stacked).
+	# The title row stacks by its own rule, when the update chip would have
+	# less than Chrome.sync_min_w beside the pills (Chrome.stacked): on every
+	# Narrow view and the narrower Half ones, and never on a Full one.
 	Width : [Full, Half, Narrow]
 
 	full_w : F32
