@@ -154,8 +154,9 @@ UpdateBoard :: [].{
 			# (UpdateCurve.window_step), not this
 				if (view != 1 and clicked_chip > 0) clicked_chip
 				# keys judge the same frame-true view the directive rule does — a
-				# TAB and a range key in one frame land the range where TAB went
-				else if (view == 1) model.range
+				# TAB and a range key in one frame land the range where TAB went;
+				# the power view and the lifts page keep 1, 2 and 3 for their own
+				else if (view == 1 or view == 9) model.range
 				else if (d.is_key_pressed(Key1)) 30.U64
 				else if (d.is_key_pressed(Key2)) 60.U64
 				else if (d.is_key_pressed(Key3)) 90.U64
@@ -217,4 +218,14 @@ expect {
 	m = { ..t.model, cursor: 10, cursor_ahead: 0 }
 	table_walk(m, List.repeat(-0.05, 40)) == 8 and table_walk(m, List.repeat(0.05, 40)) == 12
 		and table_walk(m, [-1.0]) == 9 and table_walk(m, [1.0]) == 11 and table_walk(m, [-3.0]) == 7
+}
+
+# 1, 2 and 3 set the board's range on the board, and leave it on the lifts
+# page, whose movement takes them for its mistakes
+expect {
+	none = { has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" }
+	m = Gate.empty_model(Gate.default_size)
+	d = Devices.none.with_key_pressed(Key2)
+	at = |view| (UpdateBoard.range_step({ model: { ..m, range: 30 }, d, view, win: m.win, m0: { x: 0.0, y: 0.0 }, directive: none, wheel_by: 0 })).range
+	at(0) == 60 and at(9) == 30
 }

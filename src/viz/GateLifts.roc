@@ -202,7 +202,7 @@ GateLifts :: [].{
 	moving = |m, mistake|
 		match LiftPage.open_lift(m) {
 			Ok(l) => {
-				shown = { lift: l.exercise, name: "Dumbbell Goblet Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "heels", label: "Heels come off the floor", region: "feet" }, { id: "back", label: "Back rounds", region: "back" }], muscles: [{ name: "Quads", share: 1.0 }, { name: "Glutes", share: 0.85 }, { name: "Adductors", share: 0.5 }, { name: "Core", share: 0.35 }] }
+				shown = { lift: l.exercise, clip: "dumbbell-goblet-squat-female.bin", name: "Dumbbell Goblet Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "heels", label: "Heels come off the floor", region: "feet" }, { id: "back", label: "Back rounds", region: "back" }], muscles: [{ name: "Quads", share: 1.0 }, { name: "Glutes", share: 0.85 }, { name: "Adductors", share: 0.5 }, { name: "Core", share: 0.35 }] }
 				ask = StateLifts.no_demo.ask
 				{
 					..m,
@@ -567,3 +567,12 @@ expect List.all(
 		}
 	},
 )
+
+# a library the window cannot read says so in the stage's words for the
+# open lift, in place of the words for a lift the name table does not join
+expect {
+	f = (List.find_first(GateLifts.lifts_models, |x| Str.ends_with(x.name, " lifts as a beginner at ${GateKit.size_name(GateKit.default_size)}"))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	why = "the lift demo library is not where the window reads it"
+	m = { ..f.model, lifts: { ..f.model.lifts, demo: { ..StateLifts.no_demo, catalog: Unreadable(why) } } }
+	Str.join_with((LiftStage.drawn(m, GateKit.measure)).words, " ") == why
+}

@@ -37,16 +37,22 @@ StateLifts :: [].{
 		# window clears no depth between frames, so the body is drawn in a
 		# target of its own
 		target : [NoTarget, Refused({ w : F32, h : F32 }), Target({ rt : Draw.RenderTexture, w : F32, h : F32 })],
+		# Here while the window has the keyboard's focus, Away from the tick
+		# it lost it (UpdateDemo.plays_on)
+		away : [Here, Away(U64)],
+		# the library's folder a package's launcher names, or "" for the
+		# checkout's (main.roc's demo_dir_of)
+		dir : Str,
 	}
 
-	# the lift a movement is for, the exercise's own name, its mistakes and
-	# its muscles
-	Shown : { lift : Str, name : Str, mistakes : List(DemoCatalog.Mistake), muscles : List(DemoCatalog.Muscle) }
+	# the lift a movement is for, the clip file it opens (the exercise on the
+	# body chosen), the exercise's own name, its mistakes and its muscles
+	Shown : { lift : Str, clip : Str, name : Str, mistakes : List(DemoCatalog.Mistake), muscles : List(DemoCatalog.Muscle) }
 
 	Ask : { mistake : [None, Wrong(Str), Right(Str)], muscle : [All, One(U64), NoMuscle], playing : Bool, speed : F32 }
 
 	no_demo : Demo
-	no_demo = { catalog: Unread, shown: Closed, ask: { mistake: None, muscle: All, playing: Bool.True, speed: 1 }, body: "female", target: NoTarget }
+	no_demo = { catalog: Unread, shown: Closed, ask: { mistake: None, muscle: All, playing: Bool.True, speed: 1 }, body: "female", target: NoTarget, away: Here, dir: "" }
 
 	# the state a load opens with: its strength view, the list at its top,
 	# the list's first lift open and the find field closed
@@ -54,15 +60,30 @@ StateLifts :: [].{
 	initial = |sv| { strength: sv, off: 0, open: "", find: { on: Bool.False, query: "" }, demo: no_demo }
 
 	# A finished reload takes the fresh strength view and keeps where the
-	# athlete was: the list's offset, the open lift and the find field.
-	on_reload : State, State -> State
-	on_reload = |kept, fresh| { ..kept, strength: fresh.strength }
+	# athlete was: the list's offset, the open lift, the find field and the
+	# movement; the load that ends the boot also brings the body the
+	# athlete chose last time, which the boot's own state cannot know.
+	on_reload : State, State, Bool -> State
+	on_reload = |kept, fresh, booting| {
+		demo = if (booting) { ..kept.demo, body: fresh.demo.body } else kept.demo
+		{ ..kept, strength: fresh.strength, demo }
+	}
 }
 
 expect {
 	sv = Db.empty_strength_view
 	was = { ..StateLifts.initial(sv), off: 3, open: "Goblet Squat", find: { on: Bool.True, query: "gob" } }
 	fresh = StateLifts.initial({ ..sv, plan: [{ day: "2026-12-27", detail: "" }] })
-	kept = StateLifts.on_reload(was, fresh)
+	kept = StateLifts.on_reload(was, fresh, Bool.False)
 	kept.off == 3 and kept.open == "Goblet Squat" and kept.find.query == "gob" and kept.strength.plan == fresh.strength.plan
+}
+
+# the load that ends the boot brings the body chosen last time, and a
+# later reload keeps the body on screen
+expect {
+	sv = Db.empty_strength_view
+	boot = StateLifts.initial(sv)
+	loaded = { ..StateLifts.initial(sv), demo: { ..StateLifts.no_demo, body: "male" } }
+	(StateLifts.on_reload(boot, loaded, Bool.True)).demo.body == "male"
+		and (StateLifts.on_reload({ ..boot, demo: { ..boot.demo, body: "male" } }, { ..loaded, demo: StateLifts.no_demo }, Bool.False)).demo.body == "male"
 }

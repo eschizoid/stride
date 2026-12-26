@@ -216,7 +216,7 @@ config_for_args = |args| {
 		exit_key: NoExitKey,
 		min_size: AtLeast({ width: DisplayScale.min_width, height: DisplayScale.min_height }),
 		output_dir: Captures.capture_dir,
-		permissions: if (dir == "") fixed else List.append(fixed, Directory({ path: dir, mode: ReadWrite })),
+		permissions: List.join([fixed, if (dir == "") [] else [Directory({ path: dir, mode: ReadWrite })], if (demo_arg_of(args) == "") [] else [Directory({ path: demo_arg_of(args), mode: ReadOnly })]]),
 	}
 }
 
@@ -227,8 +227,9 @@ config_for_args = |args| {
 # names Term runs it by, the tile origin, whose URL is the one Tiles fetches
 # from, a TCP connection to each of the sixteen loopback ports Term may
 # reach and to no other port, the clipboard's read and not its write, and
-# the one environment variable that starts the window still: twenty-six,
-# and twenty-five launched with no directory
+# the one environment variable that starts the window still, and the
+# demo library's folder read-only when a launcher names one: twenty-six,
+# twenty-five launched with no directory, twenty-seven with a library
 expect {
 	args = ["stride-viz", "/h/.stride", "/h"]
 	p = config_for_args(args).permissions
@@ -242,6 +243,8 @@ expect {
 		and List.contains(p, ClipboardRead) and !(List.contains(p, ClipboardWrite))
 		and List.contains(p, EnvVar("STRIDE_VIZ_STILL")) and still_var == "STRIDE_VIZ_STILL"
 		and List.len(p) == 26 and List.len(config_for_args(["stride-viz"]).permissions) == 25
+		and List.contains(config_for_args(List.append(args, "--demo=/a/demo/data")).permissions, Directory({ path: "/a/demo/data", mode: ReadOnly }))
+		and List.len(config_for_args(List.append(args, "--demo=/a/demo/data")).permissions) == 27
 }
 
 # the path a capture reports is the working directory joined to the very
@@ -258,11 +261,14 @@ init! = App.init_for_args(
 	config_for_args,
 	|io| {
 		args = io.read_args!()
+		if List.contains(args, "--check-demo") {
+			return Err(Exit(check_demo!(io, demo_dir_of(args))))
+		}
 		still = still_of(io.environment().read!(still_var))
 		# the boot builds every face the window draws in, so a face that does
 		# not decode stops the window here, naming it, before the first frame
 		match Load.load_model!({ io, dir: stride_dir_of(args) }, launch_dir_of(args), 90, "", Bool.True) {
-			Ok(m) => Ok({ ..m, still, coach: { ..m.coach, typing: { ..m.coach.typing, paste_from: UpdateCoach.paste_from!(io, args), script: UpdateCoach.pointer_script_of(args) } } })
+			Ok(m) => Ok({ ..m, still, lifts: { ..m.lifts, demo: { ..m.lifts.demo, dir: demo_arg_of(args) } }, coach: { ..m.coach, typing: { ..m.coach.typing, paste_from: UpdateCoach.paste_from!(io, args), script: UpdateCoach.pointer_script_of(args) } } })
 			Err(FaceUnreadable(name)) => {
 				_ = io.stderr().line!(Glyphs.unreadable(name))
 				Err(Exit(1))
@@ -985,7 +991,7 @@ Msg : [
 	# the lift demo library's catalogue, read once, and a lift's clip opened
 	# for the lift it was asked for (UpdateDemo)
 	DemoCatalogRead(Try(List(DemoCatalog.Entry), Str)),
-	DemoOpened({ lift : Str, res : Try(DemoDraw.Loaded, Str) }),
+	DemoOpened({ lift : Str, clip : Str, res : Try(DemoDraw.Loaded, Str) }),
 	DemoBodyStored(Bool),
 ]
 
@@ -1134,7 +1140,7 @@ update! = |model0, program_input, io| {
 				# and the frame's own fields; while the power view keeps the curve
 				# it asked for (StateCurve.keeps_asked), the reloading flag stays
 				# the one its chip raised, since that request may still be in flight
-				Reloaded(fresh) => { ..fresh, curve: StateCurve.on_reload(acc.curve, fresh.curve), reloading: (if (StateCurve.keeps_asked(acc.curve, fresh.curve)) acc.reloading else fresh.reloading), map: StateMap.on_reload(acc.map, fresh.map), range: acc.range, view: acc.view, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: acc.publish, full: acc.full, shift: acc.shift, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, key_note: acc.key_note, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, icons: acc.icons, font: acc.font, prose: acc.prose, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, trace: StateTrace.on_reload(acc.trace, fresh.trace, acc.booting), coach: StateCoach.on_reload(acc.coach, fresh.coach), settings: StateSettings.on_reload(acc.settings, fresh.settings), health: StateHealth.on_reload(acc.health, fresh.health, acc.booting), career: StateCareer.on_reload(acc.career, fresh.career), plan: StatePlan.on_reload(acc.plan, fresh.plan), lifts: StateLifts.on_reload(acc.lifts, fresh.lifts) }
+				Reloaded(fresh) => { ..fresh, curve: StateCurve.on_reload(acc.curve, fresh.curve), reloading: (if (StateCurve.keeps_asked(acc.curve, fresh.curve)) acc.reloading else fresh.reloading), map: StateMap.on_reload(acc.map, fresh.map), range: acc.range, view: acc.view, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: acc.publish, full: acc.full, shift: acc.shift, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, key_note: acc.key_note, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, icons: acc.icons, font: acc.font, prose: acc.prose, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, trace: StateTrace.on_reload(acc.trace, fresh.trace, acc.booting), coach: StateCoach.on_reload(acc.coach, fresh.coach), settings: StateSettings.on_reload(acc.settings, fresh.settings), health: StateHealth.on_reload(acc.health, fresh.health, acc.booting), career: StateCareer.on_reload(acc.career, fresh.career), plan: StatePlan.on_reload(acc.plan, fresh.plan), lifts: StateLifts.on_reload(acc.lifts, fresh.lifts, acc.booting) }
 				# only the reply for the current trace generation lands: two switches
 				# faster than the first fetch resolves would otherwise let the first,
 				# stale answer overwrite the second. A dropped stale reply leaves the
@@ -1174,7 +1180,7 @@ update! = |model0, program_input, io| {
 				EmojiRead(Ok(t)) => { ..acc, coach: { ..acc.coach, emoji: Read(t) } }
 				EmojiRead(Err(_)) => { ..acc, coach: { ..acc.coach, emoji: Unreadable } }
 				DemoCatalogRead(r) => { ..acc, lifts: { ..acc.lifts, demo: UpdateDemo.catalog_landed(acc.lifts.demo, r) } }
-				DemoOpened(o) => { ..acc, lifts: { ..acc.lifts, demo: UpdateDemo.opened(acc.lifts.demo, o.lift, o.res, DemoDraw.look, demo_box_px(acc).px) } }
+				DemoOpened(o) => { ..acc, lifts: { ..acc.lifts, demo: UpdateDemo.opened(acc.lifts.demo, o.lift, o.clip, o.res, DemoDraw.look, demo_box_px(acc).px) } }
 				DemoBodyStored(_) => acc
 				# the next write may go; a write that failed loses the helper, and
 				# the input queued behind it is dropped (UpdateCoach.typed_link)
@@ -1420,22 +1426,29 @@ update! = |model0, program_input, io| {
 		demo_model = { ..model, win, full, shift, ui_scale: layout.scale, lifts: lifts1 }
 		demo_at = demo_box_px(demo_model)
 		demo_scale = if (layout.scale > 0.0) layout.scale else 1.0
+		# the movement plays at the window's full rate while it is on screen
+		# (UpdateDemo.plays_on), and a still window holds its first pose
+		demo_in = { ..lifts1.demo, away: UpdateDemo.away_after(lifts1.demo.away, program_input.window.focus == Focused, tick) }
+		demo_plays = UpdateDemo.plays_on(demo_in, { on_page: view == 9, minimized: program_input.window.minimization == Minimized, tick })
 		demo_step = UpdateDemo.step({
-			demo: lifts1.demo,
+			demo: demo_in,
 			lift: (LiftPage.open_lift(demo_model)).map_ok(|l| l.exercise) ?? "",
 			box: demo_at.pt,
 			box_px: demo_at.px,
 			keys: if (coach_has_keys or typing0) dk else d0,
 			pointer: { x: m0.x, y: m0.y, dx: (d.mouse.delta()).x / demo_scale, dy: (d.mouse.delta()).y / demo_scale, down: d.mouse.is_button_down(Left), wheel: (d.mouse.wheel_delta()).y },
-			dt: program_input.time.elapsed_seconds,
+			dt: if (model.still) 0 else program_input.time.elapsed_seconds,
 			active: view == 9,
+			typing: lifts1.find.on,
+			paced: demo_plays and !(model.still),
 			act: if (view == 9 and d.mouse.is_button_pressed(Left)) LiftStage.click(demo_model, Scene.measure_of(demo_model), m0.x, m0.y) else NoAct,
 		})
+		demo_folder = if (lifts1.demo.dir == "") demo_checkout else lifts1.demo.dir
 		_ = if demo_step.want.catalog {
-			Task.spawn!(program_input, || DemoCatalogRead(demo_catalog_task!(io)))
+			Task.spawn!(program_input, || DemoCatalogRead(demo_catalog_task!(io, demo_folder)))
 		}
 		_ = match demo_step.want.open {
-			OpenClip(o) => Task.spawn!(program_input, || DemoOpened({ lift: o.lift, res: demo_open_task!(io, o.clip, o.facts) }))
+			OpenClip(o) => Task.spawn!(program_input, || DemoOpened({ lift: o.lift, clip: o.clip, res: demo_open_task!(io, demo_folder, o.clip, o.facts) }))
 			NoOpen => {}
 		}
 		_ = if demo_step.demo.body != lifts1.demo.body and model.stride_dir != "" {
@@ -1890,8 +1903,8 @@ update! = |model0, program_input, io| {
 		glow_on2 = if (d.is_key_pressed(KeyG)) (!model.glow_on) else model.glow_on
 		# full rate while anything on screen still moves: the splash, a
 		# loading note, a view's arrival, a capture, a recording, playback
-		# running, or a street-map tile on its way
-		busy = UpdateList.moving({ ..model, map: { ..model.map, list: list2 } }, tick) or Map.gliding(map_glide2, tick) or UpdateMap.waiting(model) or (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace.loading or ghost_loading2 or rec_active or Captures.capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < Frame.view_anim_ticks)
+		# running, a street-map tile on its way, or a lift's movement playing
+		busy = UpdateList.moving({ ..model, map: { ..model.map, list: list2 } }, tick) or Map.gliding(map_glide2, tick) or UpdateMap.waiting(model) or (view2 == 12 and !(map_play2.paused)) or Tiles.running(tile_plan.slots) > 0 or model.booting or reload_spawned or model.reloading or trace_fetch or model.trace.loading or ghost_loading2 or rec_active or Captures.capture_is_pending(pending2) or (view_anim > 0 and tick - view_anim < Frame.view_anim_ticks) or demo_plays
 		# the athlete at work: any key, click, wheel notch or pointer move,
 		# a resize, a directive from the coach, or a new screen on the coach
 		# terminal
@@ -2181,21 +2194,55 @@ render! = |live, frame| {
 }
 
 # ── the lift demo ─────────────────────────────────────────────────────────
-# The library, read from the launch directory: in a dev checkout the
-# repository's assets/demo/data (tools/demo-library.sh).
-demo_dir : Str
-demo_dir = "assets/demo/data"
+# The lift demo library's folder: the one a package's launcher names with
+# --demo=, an absolute path the window is granted to read, or else
+# assets/demo/data under the launch directory, as in a checkout.
+demo_arg_of : List(Str) -> Str
+demo_arg_of = |args| (List.find_first(args, |a| Str.starts_with(a, "--demo="))).map_ok(|a| Str.drop_prefix(a, "--demo=")) ?? ""
 
-demo_catalog_task! : App.Io => Try(List(DemoCatalog.Entry), Str)
-demo_catalog_task! = |io| {
-	dir = io.files().open_dir_read!(demo_dir) ? |_| "the lift demo library is not where the window reads it"
+demo_checkout : Str
+demo_checkout = "assets/demo/data"
+
+demo_dir_of : List(Str) -> Str
+demo_dir_of = |args| if (demo_arg_of(args) == "") demo_checkout else demo_arg_of(args)
+
+expect demo_dir_of(["stride-viz", "/h/.stride", "/h"]) == "assets/demo/data"
+	and demo_dir_of(["stride-viz", "/h/.stride", "/h", "--demo=/Applications/Stride.app/Contents/Resources/demo/data"]) == "/Applications/Stride.app/Contents/Resources/demo/data"
+
+# With --check-demo the window reads one clip of its library, the goblet
+# squat on the woman's body, without opening its screen, says what it read
+# or why it could not, and ends: the packages' check that each finds its
+# library where its launcher says.
+check_demo! : App.Io, Str => I64
+check_demo! = |io, dir_name|
+	match io.files().open_dir_read!(dir_name) {
+		Err(_) => {
+			_ = io.stderr().line!("check-demo: the lift demo library is not at ${dir_name}")
+			1
+		}
+		Ok(dir) =>
+			match DemoDraw.check!(dir, "dumbbell-goblet-squat-female.bin", "female") {
+				Ok(r) => {
+					_ = io.stdout().line!("check-demo: ${dir_name} opens the goblet squat, ${U64.to_str(r.frames)} frames on a body of ${U64.to_str(r.joints)} joints")
+					0
+				}
+				Err(why) => {
+					_ = io.stderr().line!("check-demo: ${dir_name}: ${DemoData.say(why)}")
+					1
+				}
+			}
+	}
+
+demo_catalog_task! : App.Io, Str => Try(List(DemoCatalog.Entry), Str)
+demo_catalog_task! = |io, dir_name| {
+	dir = io.files().open_dir_read!(dir_name) ? |_| "the lift demo library is not at ${dir_name}"
 	text = DemoDraw.read_text!(dir, "catalog.json") ? |why| DemoData.say(why)
 	DemoCatalog.read(text).map_err(|Corrupt(s)| s)
 }
 
-demo_open_task! : App.Io, Str, DemoDraw.Facts => Try(DemoDraw.Loaded, Str)
-demo_open_task! = |io, clip, facts| {
-	dir = io.files().open_dir_read!(demo_dir) ? |_| "the lift demo library is not where the window reads it"
+demo_open_task! : App.Io, Str, Str, DemoDraw.Facts => Try(DemoDraw.Loaded, Str)
+demo_open_task! = |io, dir_name, clip, facts| {
+	dir = io.files().open_dir_read!(dir_name) ? |_| "the lift demo library is not at ${dir_name}"
 	store = Assets.open!(dir, IgnoreManifest) ? |_| "the lift demo library's pictures cannot be opened"
 	DemoDraw.load!(dir, store, clip, facts).map_err(DemoData.say)
 }

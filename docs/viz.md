@@ -415,8 +415,13 @@ display's own pixels, up to twice across and down, laid into the stage smoothed,
 show beside the body. Every chip has a key, named in the footer: 1, 2 and 3 show a mistake (again, the muscles), W turns
 its form between wrong and right, SPACE pauses, the comma slows the clip to half and a quarter, B swaps the body; a drag
 over the body turns it and the wheel zooms. A lift the name table joins to no exercise keeps the stage for its chart and
-says so. `UpdateDemo` steps it and asks main.roc for the catalogue and the clip, each read on a task. The window reads
-the library from `assets/demo/data` under its launch directory. The modules:
+says so, and a library the window cannot read says why for every lift. `UpdateDemo` steps it and asks main.roc for the
+catalogue and the clip, each read on a task. The window reads the library in place from the folder a package's launcher
+names with `--demo=`, or from `assets/demo/data` under the launch directory in a checkout; `--check-demo` reads one clip
+without the screen, says what it read and ends, which packaging runs on each package. The movement plays at the window's
+full rate while its page shows and the window is not minimised, for half a minute after the window loses the focus, and
+stops after that; only frames at that rate decide the lighter body. A still window (`STRIDE_VIZ_STILL`) holds the first
+pose and waits for it before a capture. The modules:
 
 - `DemoData` reads a body, a clip and a piece of equipment from their bytes. Every way a file can be missing, short or
   wrong is a stated reason (`DemoData.say`), never a crash. A joint's pivot and whether it carries its points in its own
