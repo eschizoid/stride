@@ -78,5 +78,5 @@ consequence. None gives a rate for a beginner or for an athlete coming back from
 
 ## Update, 2026-12-26
 
-The weeks tab's key reads "fast build, +7/wk, 4 wk", so the band reads as the average a week it is and never
-as a four-week total. The band and its rule are unchanged.
+The weeks tab's key reads "fast build, +7/wk, 4 wk", so the band reads as the average a week it is and never as a
+four-week total. The band and its rule are unchanged.
