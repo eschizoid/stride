@@ -171,7 +171,7 @@ UpdateCoach :: [].{
 
 	# a directive as refusals_for judges it: while the flag is on, one naming
 	# the coach panel names no view it refuses
-	judged : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str }, Bool -> { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str }
+	judged : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str }, Bool -> { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str }
 	judged = |dv, on| if (coach_view(on, dv.view)) { ..dv, view: -1 } else dv
 
 	# The coach panel and the views' share of the window for this frame: the
@@ -399,7 +399,7 @@ expect UpdateCoach.pane_off_refusal(Bool.False, "coach") == "pane coach refused:
 # the coach panel is a directive's to open only while the flag is on; off,
 # its number is refused as an unknown view
 expect {
-	dv = { has_d: Bool.True, id: 0, view: 13, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" }
+	dv = { has_d: Bool.True, id: 0, view: 13, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
 	Directive.refusals_for(UpdateCoach.judged(dv, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == ""
 		and Directive.refusals_for(UpdateCoach.judged(dv, Bool.False), "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown"
 		and Directive.refusals_for(UpdateCoach.judged({ ..dv, view: 16 }, Bool.True), "", 0, 0, [], Bool.False, Bool.False) == "view 16 unknown"

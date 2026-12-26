@@ -33,7 +33,7 @@ Directive :: [].{
 	# inline block: on the pinned compiler, a large conditional binding captured
 	# by a task closure compiles to its empty default, and a call compiles
 	# correctly.
-	refusals_for : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str }, Str, U64, U64, List(UpdateTrace.TraceId), Bool, Bool -> Str
+	refusals_for : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str }, Str, U64, U64, List(UpdateTrace.TraceId), Bool, Bool -> Str
 	refusals_for = |dv, cwhy, wsel, cur_sel, ids, rec_active, cap_pending| {
 		segs = List.keep_if(
 			[
@@ -199,6 +199,9 @@ Directive :: [].{
 		{ name: "place", kind: "integer", accepts: "a place the map's routes gather in, by its index in the focus row's places (0, the first, is where the map opens), every place whether or not the map's row gives it a tab: opens the map on that place, framed as the first is, and switches to the map's routes when no view is named and no map mode shows; refused by name past the last place and while the map is still being read; omitted leaves it unchanged" },
 		{ name: "map_id", kind: "integer", accepts: "an activity id whose route the map holds: opens the map on that route with its card up and its place open, as a click on the route does, and switches to the map's routes when no view is named and no map mode shows; refused by name for a session with no route and while the map is still being read; takes precedence over place" },
 		{ name: "lift", kind: "text", accepts: "a lift by its name as the athlete logged it, case and the spaces around it aside ('Goblet Squat'): opens the lifts tab on that lift, its numbers and its stage, and switches to the lifts tab when no view is named; the focus row's lift names the lift open there; refused by name when no logged lift has that name, with up to three logged names that hold it; omitted leaves it unchanged" },
+		{ name: "mistake", kind: "text", accepts: "one of the open lift's mistakes, by its label or its id as the demo catalogue has it, case aside ('Knees cave in' or 'knees'): the stage shows it on the body, in the form that form names; refused by name when the lift has no 3D movement, when its movement has no such mistake (the refusal names the ones it has), and while the movement library is being read or could not be read; the focus row's demo names what is in view; omitted leaves it unchanged" },
+		{ name: "form", kind: "text", accepts: "wrong or right, the form the mistake is shown in; wrong when a mistake is named with no form; refused with no mistake, and anything else is refused by name" },
+		{ name: "muscle", kind: "text", accepts: "one of the open lift's muscles by its name as the demo catalogue has it, case aside ('Quads'): the body shows that muscle alone; refused by name as a mistake is, and beside a mistake, since the body shows one at a time; omitted leaves it unchanged" },
 	]
 }
 
@@ -221,7 +224,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
 	]
-	dv = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "d1", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" }
+	dv = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "d1", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
 	# naming the shown session as its own ghost is refused BY NAME - the kind
 	# test cannot catch it (a session trivially matches itself) and the
 	# dismissal downstream is silent
@@ -230,7 +233,7 @@ expect {
 		# these two differ by sport
 		and Directive.refusals_for(dv, "", 1, 1, m, Bool.False, Bool.False) == "ghost_day d1 is Ride, the session is Rowing"
 		# a clean directive refuses nothing
-		and Directive.refusals_for({ has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" }, "", 0, 0, m, Bool.False, Bool.False) == ""
+		and Directive.refusals_for({ has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }, "", 0, 0, m, Bool.False, Bool.False) == ""
 }
 
 # a session named by id is judged by identity: absent, the one on screen, or
@@ -240,7 +243,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
 	# an id no picker entry carries; the selection did not move, so it is
 	# judged against the shown session and refused by name
 	Directive.refusals_for({ ..blank, trace_id: 9 }, "", 0, 0, m, Bool.False, Bool.False) == "trace_id 9 not in the picker"
@@ -267,7 +270,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
 	Directive.refusals_for({ ..blank, trace_day: "d9", trace_id: 9 }, "", 0, 0, m, Bool.False, Bool.False) == "trace_id 9 not in the picker"
 		and Directive.refusals_for({ ..blank, trace_day: "d9" }, "", 0, 0, m, Bool.False, Bool.False) == "trace_day d9 not in the picker"
 		and Directive.refusals_for({ ..blank, trace_day: "d9", trace_id: 1 }, "", 0, 0, m, Bool.False, Bool.False) == ""
@@ -287,7 +290,7 @@ expect {
 	m = [
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
 	Directive.refusals_for({ ..blank, capture: "gif" }, "", 0, 0, m, Bool.False, Bool.False) == "capture gif not png/webm_start/webm_stop"
 		and Directive.refusals_for({ ..blank, capture: "png" }, "", 0, 0, m, Bool.False, Bool.False) == ""
 		and Directive.refusals_for({ ..blank, capture: "png" }, "", 0, 0, m, Bool.True, Bool.False) == ""
@@ -310,7 +313,7 @@ expect List.last(Directive.caps_views) == Ok({ id: Directive.last_view, name: "s
 # directive may name, and neither the coach panel's number, with its flag
 # off, nor the number past the last is
 expect {
-	dv = { has_d: Bool.True, id: 0, view: 10, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" }
+	dv = { has_d: Bool.True, id: 0, view: 10, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
 	List.all([10, 11, 12, 14, 15], |v| Directive.refusals_for({ ..dv, view: v }, "", 0, 0, [], Bool.False, Bool.False) == "") and Directive.refusals_for({ ..dv, view: 13 }, "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown" and Directive.refusals_for({ ..dv, view: 16 }, "", 0, 0, [], Bool.False, Bool.False) == "view 16 unknown"
 }
 

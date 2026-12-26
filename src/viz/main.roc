@@ -1091,7 +1091,7 @@ update! = |model0, program_input, io| {
 				# a dropped write must not leave the coach stale: resetting
 				# last_focus makes the next throttle tick try again, and the
 				# failure stays in the model for the header chip to say
-				FocusWriteFailed(ff) => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Refused(ff), acc.now_secs), last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "", week: "", setting: "", text_size: -1, place: "", places: "", lift: "" } }
+				FocusWriteFailed(ff) => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Refused(ff), acc.now_secs), last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "", week: "", setting: "", text_size: -1, place: "", places: "", lift: "", demo: "", demo_mistake: "", demo_form: "", demo_muscle: "", demo_why: "" } }
 				# a session-naming directive replaces the picker with the one it
 				# was read against, so the refusal below and the selection it
 				# resolves both see the database as it is. The trace cache is
@@ -1208,10 +1208,10 @@ update! = |model0, program_input, io| {
 	# it names: view, range, a day for the crosshair, a session for the trace
 	directive0 = List.fold(
 		program_input.messages,
-		{ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" },
+		{ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" },
 		|acc, msg|
 			match msg {
-				Directive(d2) => { has_d: Bool.True, id: d2.dv.id, view: d2.dv.view, range: d2.dv.range, cursor_day: d2.dv.cursor_day, trace_day: d2.dv.trace_day, ghost_day: d2.dv.ghost_day, trace_id: d2.dv.trace_id, ghost_id: d2.dv.ghost_id, capture: d2.dv.capture, family: d2.dv.family, short: d2.dv.short, layers: d2.dv.layers, pane: d2.dv.pane, setting: d2.dv.setting, place: d2.dv.place, map_id: d2.dv.map_id, lift: d2.dv.lift }
+				Directive(d2) => { has_d: Bool.True, id: d2.dv.id, view: d2.dv.view, range: d2.dv.range, cursor_day: d2.dv.cursor_day, trace_day: d2.dv.trace_day, ghost_day: d2.dv.ghost_day, trace_id: d2.dv.trace_id, ghost_id: d2.dv.ghost_id, capture: d2.dv.capture, family: d2.dv.family, short: d2.dv.short, layers: d2.dv.layers, pane: d2.dv.pane, setting: d2.dv.setting, place: d2.dv.place, map_id: d2.dv.map_id, lift: d2.dv.lift, mistake: d2.dv.mistake, form: d2.dv.form, muscle: d2.dv.muscle }
 				_ => acc
 			},
 	)
@@ -1272,7 +1272,7 @@ update! = |model0, program_input, io| {
 	}
 	# the outcome a re-delivery re-reports, once the capture has answered
 	last_directive1 = Captures.last_directive_after(model.last_directive, cap_step.act)
-	directive = if (is_redelivery) ({ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" }) else directive0
+	directive = if (is_redelivery) ({ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }) else directive0
 	if model.quitting {
 		# the wait for the focus clear is short, and answered at full rate; a
 		# panel change queued behind a save in flight is sent once that save
@@ -1403,7 +1403,7 @@ update! = |model0, program_input, io| {
 		}
 		# a directive's lift opens the lifts tab when it names no view and
 		# the window holds that lift (UpdateLifts.asked)
-		lift_asked = directive.has_d and UpdateLifts.asked(model, directive.lift).is_ok()
+		lift_asked = directive.has_d and (UpdateLifts.asked(model, directive.lift).is_ok() or directive.mistake != "" or directive.muscle != "")
 		view = if (directive.has_d and directive.view >= 0 and directive.view <= Directive.last_view) (
 			match I64.to_u8_try(directive.view) {
 				Ok(v8) => v8
@@ -1453,7 +1453,11 @@ update! = |model0, program_input, io| {
 			Refused(r) if r.w == demo_px.w and r.h == demo_px.h => demo_step.demo.target
 			_ => if (demo_open) build_demo_rt!(demo_px, Window.read_scale!()) else demo_step.demo.target
 		}
-		lifts2 = { ..lifts1, demo: { ..demo_step.demo, target: demo_target } }
+		# a directive's mistake, form or muscle, judged against the open lift's
+		# movement and taken after the step, so a lift the same directive opens
+		# keeps it (UpdateDemo.judge)
+		demo_judged = if (directive.has_d) UpdateDemo.judge(demo_step.demo.catalog, (LiftPage.open_lift(demo_model)).map_ok(|l| l.exercise) ?? "", { mistake: directive.mistake, form: directive.form, muscle: directive.muscle }) else { set: Keep, why: "" }
+		lifts2 = { ..lifts1, demo: { ..UpdateDemo.with_asked(demo_step.demo, demo_judged), target: demo_target } }
 		m = m0
 		# the settings view: a directive's setting the view takes, the frame's
 		# clicks and keys, and the write they ask for, run in a task of its own
@@ -1695,6 +1699,7 @@ update! = |model0, program_input, io| {
 		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown, map_rest, map_glide2, map_swipe2 } = UpdateMap.camera_step({ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick: map_pick, glides: UpdateMap.glides_on({ still: model.still, directive: directive.has_d, capture: Captures.capture_is_pending(model.pending_capture) }) })
 		map_rests = Map.glide_rests(map_glide2, tick)
 		map_jumped = Map.is_map(view2) and UpdateMap.jump_paints({ landed: landing.landed, glide: map_glide2, tick, painted: model.map.painted, shown: map_shown, r: Map.rect(win) })
+		seen9 = if (view2 == 9) UpdateDemo.seen(lifts2.demo) else { exercise: "", mistake: "", form: "", muscle: "", why: "" }
 		focus_now = {
 			view: focus_view_code(view2),
 			# the curve view's window IS its range; the other views report the
@@ -1754,6 +1759,14 @@ update! = |model0, program_input, io| {
 			places: Map.focus_places({ ..model, view: view2 }),
 			# the lift open on the lifts tab, named while it shows
 			lift: (if (view2 == 9) (LiftPage.open_lift({ ..model, lifts: lifts2 })).map_ok(|l| l.exercise) ?? "" else ""),
+			# what the lift's stage shows, named while the lifts tab shows: the
+			# exercise the body does, the mistake and form in view, the muscle
+			# shown alone, or why no movement shows (UpdateDemo.seen)
+			demo: seen9.exercise,
+			demo_mistake: seen9.mistake,
+			demo_form: seen9.form,
+			demo_muscle: seen9.muscle,
+			demo_why: seen9.why,
 		}
 		# written when what the human sees changed, at most twice a second,
 		# and on a heartbeat regardless: updated_at is the coach's liveness
@@ -1784,7 +1797,7 @@ update! = |model0, program_input, io| {
 			Err(_) if directive.capture == "webm_start" => "capture webm_start: the window has not finished loading"
 			_ => ""
 		}
-		refused9 = if (directive.has_d and directive.id >= 0) (Directive.join_refusal(Directive.refusals_for(UpdateCoach.judged(directive, model.coach.on), cursor_why, want_sel2, model.trace.sel, model.trace.ids, rec_active, cap_pending), Directive.join_refusal(UpdateCurve.curve_refusal(model.curve.keys, directive.family), Directive.join_refusal(UpdateCoach.pane_off_refusal(model.coach.on, directive.pane), Directive.join_refusal(UpdateLists.week_refusal(directive.cursor_day, week_why), Directive.join_refusal(rec_why, Directive.join_refusal(set_why, Directive.join_refusal(UpdateMap.place_refusal(model, directive.place, directive.map_id), UpdateLifts.refusal(model, directive.lift))))))))) else ""
+		refused9 = if (directive.has_d and directive.id >= 0) (Directive.join_refusal(Directive.refusals_for(UpdateCoach.judged(directive, model.coach.on), cursor_why, want_sel2, model.trace.sel, model.trace.ids, rec_active, cap_pending), Directive.join_refusal(UpdateCurve.curve_refusal(model.curve.keys, directive.family), Directive.join_refusal(UpdateCoach.pane_off_refusal(model.coach.on, directive.pane), Directive.join_refusal(UpdateLists.week_refusal(directive.cursor_day, week_why), Directive.join_refusal(rec_why, Directive.join_refusal(set_why, Directive.join_refusal(UpdateMap.place_refusal(model, directive.place, directive.map_id), Directive.join_refusal(UpdateLifts.refusal(model, directive.lift), demo_judged.why))))))))) else ""
 		# a capture the refusals let through waits on the host for its mark;
 		# the test is the predicate that produced the refusal, so refusal text
 		# elsewhere in the row cannot suppress it. The file is named for the

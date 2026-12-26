@@ -47,6 +47,13 @@ Antigravity asks for every command. Never ask the athlete to skip approvals or g
      request names no view, and `focus.lift` names the lift open there, so "is this right?" needs no name. A name no
      logged lift reads as is refused before the write, with up to three logged names that hold it; take the whole name
      from the message or from `stride strength`.
+   - `mistake`, `form`, `muscle`: the lift's movement on the stage's 3D body. `mistake=knees` (or its label,
+     `mistake="Knees cave in"`) shows how that mistake looks, `form=right` the movement done right beside it,
+     `muscle=Quads` one muscle alone. Show a mistake when the athlete asks how a lift is done or what to watch for, or
+     when you explain a cue, and send `form=right` after it so they see the fix. Never use it to say the athlete makes
+     that mistake: you have not seen them lift, and the body is a model, not their recording. `focus.demo` says what is
+     shown (`exercise`, `mistake`, `form`, `muscle`, or `why` no movement shows), so "is this right?" needs no name;
+     with `--wait`, a refusal names the lift's own mistakes, or says it has no 3D movement.
    - `capture=png` writes the landed view to `captures/<view>.png` under the window's launch directory.
    - `pane`: `pane=coach` opens the coach panel with the keyboard on the coach, `pane=views` gives the keyboard to the
      views. It is refused while the panel's flag is off. When you run inside the panel, never send `pane=views` while
