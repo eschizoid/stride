@@ -1,0 +1,179 @@
+# How a lift's demo is looked at and timed: the eye that frames the clip's
+# view in the stage, turned and zoomed by the pointer, the ease from one view
+# to another, and the clock that walks the clip's frames at the chosen speed.
+# Pure.
+import DemoData
+import DemoPose
+
+DemoView :: [].{
+	V3 : DemoData.V3
+	Guide : DemoData.Guide
+
+	# What the page asks of the demo each frame.
+	#  - box: the stage in window points; the body is fitted and clipped to it
+	#  - mistake: the mistake to show, by its catalogue id, and which form
+	#    plays; with None the right form plays in the clip's whole view
+	#  - muscle: the muscles to colour: all by their catalogue share, one of
+	#    them (0 is the first, in the catalogue's order), or none
+	#  - playing, speed: the clock; 1 is the clip's own speed
+	Ask : {
+		box : Rect,
+		mistake : [None, Wrong(Str), Right(Str)],
+		muscle : [All, One(U64), NoMuscle],
+		playing : Bool,
+		speed : F32,
+	}
+
+	Rect : { x : F32, y : F32, w : F32, h : F32 }
+
+	# the athlete's turn on top of the clip's view
+	Turn : { yaw : F32, pitch : F32, zoom : F32 }
+
+	no_turn : Turn
+	no_turn = { yaw: 0, pitch: 0, zoom: 1 }
+
+	# radians a point of pointer travel turns the body
+	turn_per_point : F32
+	turn_per_point = 0.008
+
+	# A drag of dx, dy points: across turns the body about the upright, up
+	# and down tilts the eye, which stays between a little below the hips and
+	# well above the head.
+	drag : Turn, F32, F32 -> Turn
+	drag = |t, dx, dy| {
+		yaw0 = t.yaw + dx * turn_per_point
+		two_pi = 6.2831853.F32
+		yaw = if (yaw0 > two_pi) yaw0 - two_pi else if (yaw0 < -two_pi) yaw0 + two_pi else yaw0
+		{ ..t, yaw, pitch: F32.max(-0.35, F32.min(1.0, t.pitch + dy * turn_per_point)) }
+	}
+
+	# A wheel step zooms by a tenth, from 0.6 to 4 times the clip's view.
+	wheel : Turn, F32 -> Turn
+	wheel = |t, steps| { ..t, zoom: F32.max(0.6, F32.min(4, t.zoom * F32.pow(1.1, steps))) }
+
+	# The eye of roc-ray's 3D camera.
+	Eye : { position : V3, target : V3, up : V3, fovy : F32 }
+
+	# A long lens keeps the body's proportions close to a drawing's.
+	fovy : F32
+	fovy = 6
+
+	# The box the clip's movement keeps within, or none for a clip that does
+	# not say.
+	Bounds : [NoBounds, Within({ lo : V3, hi : V3 })]
+
+	# The eye that fits the view into the stage, seen through a window of
+	# `win` points, turned and zoomed by `t`. With the clip's bounds it fits
+	# and centres them as the eye sees them, so the movement fills the stage
+	# from any direction; without them (a mistake's own view) it fits the
+	# view's own height and width around its centre. The camera draws to the
+	# whole window, so the eye slides sideways until that centre sits in the
+	# middle of the stage. A machine larger than that view (`machine`, the
+	# box its standing parts fill) widens it to take the machine in too, to
+	# at most `machine_room` times the view, so the body stays the subject.
+	eye : Guide, Turn, Rect, { w : F32, h : F32 }, Bounds, Bounds -> Eye
+	eye = |g, t, box, win, bounds, machine| {
+		az = F32.atan2({ y: g.from.x, x: g.from.z }) + t.yaw
+		el = F32.max(-0.6, F32.min(1.35, F32.asin(F32.max(-1, F32.min(1, DemoPose.normalize(g.from).y))) + t.pitch))
+		dir = { x: F32.cos(el) * F32.sin(az), y: F32.sin(el), z: F32.cos(el) * F32.cos(az) }
+		right = DemoPose.normalize(DemoPose.cross({ x: 0, y: 1, z: 0 }, dir))
+		up = DemoPose.cross(dir, right)
+		seen =
+			match bounds {
+				Within(b) => {
+					s = span_of(b, g.center, right, up)
+					mid = DemoPose.add(DemoPose.scale(right, (s.lo_r + s.hi_r) / 2), DemoPose.scale(up, (s.lo_u + s.hi_u) / 2))
+					{ center: DemoPose.add(g.center, mid), height: s.hi_u - s.lo_u, width: s.hi_r - s.lo_r }
+				}
+				_ => { center: g.center, height: g.height, width: g.width }
+			}
+		framed =
+			match machine {
+				Within(b) => {
+					s = span_of(b, seen.center, right, up)
+					hw = seen.width / 2
+					hh = seen.height / 2
+					cap_w = machine_room * seen.width
+					cap_h = machine_room * seen.height
+					lo_r = F32.max(F32.min(0 - hw, s.lo_r), hw - cap_w)
+					hi_r = F32.min(F32.max(hw, s.hi_r), cap_w - hw)
+					lo_u = F32.max(F32.min(0 - hh, s.lo_u), hh - cap_h)
+					hi_u = F32.min(F32.max(hh, s.hi_u), cap_h - hh)
+					mid = DemoPose.add(DemoPose.scale(right, (lo_r + hi_r) / 2), DemoPose.scale(up, (lo_u + hi_u) / 2))
+					{ center: DemoPose.add(seen.center, mid), height: hi_u - lo_u, width: hi_r - lo_r }
+				}
+				NoBounds => seen
+			}
+		# metres a window point covers at the view's centre
+		fit_h = if (box.h > 0) framed.height / box.h else 1
+		fit_w = if (box.w > 0) framed.width / box.w else 1
+		per_point = 1.08 * F32.max(fit_h, fit_w) / (if (t.zoom > 0) t.zoom else 1)
+		half = fovy * 3.14159265 / 360
+		dist = per_point * win.h / (2 * F32.tan(half))
+		off_x = box.x + box.w / 2 - win.w / 2
+		off_y = box.y + box.h / 2 - win.h / 2
+		target = DemoPose.add(DemoPose.sub(framed.center, DemoPose.scale(right, off_x * per_point)), DemoPose.scale(up, off_y * per_point))
+		{ position: DemoPose.add(target, DemoPose.scale(dir, dist)), target, up, fovy }
+	}
+
+	# how much wider and taller than the view a machine may make it
+	machine_room : F32
+	machine_room = 1.6
+
+	# A box's extent across and up as an eye with these axes sees it,
+	# measured from `from`.
+	span_of : { lo : V3, hi : V3 }, V3, V3, V3 -> { lo_r : F32, hi_r : F32, lo_u : F32, hi_u : F32 }
+	span_of = |b, from, right, up| {
+		corners = List.map(
+			[0, 1, 2, 3, 4, 5, 6, 7],
+			|i| {
+				c = { x: if (i % 2 == 0) b.lo.x else b.hi.x, y: if ((i // 2) % 2 == 0) b.lo.y else b.hi.y, z: if (i // 4 == 0) b.lo.z else b.hi.z }
+				d = DemoPose.sub(c, from)
+				{ r: DemoPose.dot(d, right), u: DemoPose.dot(d, up) }
+			},
+		)
+		{
+			lo_r: List.fold(corners, 1000, |m, c| F32.min(m, c.r)),
+			hi_r: List.fold(corners, -1000, |m, c| F32.max(m, c.r)),
+			lo_u: List.fold(corners, 1000, |m, c| F32.min(m, c.u)),
+			hi_u: List.fold(corners, -1000, |m, c| F32.max(m, c.u)),
+		}
+	}
+
+	# A view a fraction t of the way from a to b, eased at both ends.
+	ease : Guide, Guide, F32 -> Guide
+	ease = |a, b, t0| {
+		t1 = F32.max(0, F32.min(1, t0))
+		t = t1 * t1 * (3 - 2 * t1)
+		mix = |u, v| u + t * (v - u)
+		mix3 = |p, q| { x: mix(p.x, q.x), y: mix(p.y, q.y), z: mix(p.z, q.z) }
+		{ center: mix3(a.center, b.center), from: DemoPose.normalize(mix3(a.from, b.from)), height: mix(a.height, b.height), width: mix(a.width, b.width), radius: mix(a.radius, b.radius) }
+	}
+
+	# The clip frame `dt` seconds on: the clip runs at its frame rate times
+	# the form's rate times the chosen speed, and starts over at its end.
+	advance : F32, F32, { fps : F32, rate : F32, speed : F32, frames : U64, playing : Bool } -> F32
+	advance = |frame, dt, c|
+		if !c.playing or c.frames == 0 {
+			frame
+		} else {
+			n = c.frames.to_f32()
+			next = frame + dt * c.fps * c.rate * c.speed
+			if (next >= n) next - n * (next / n).floor_to_u64_try().ok_or(0).to_f32() else if (next < 0) 0 else next
+		}
+
+	# The view a mistake shows: its own guide, or the clip's whole view when
+	# the clip has none for it.
+	guide_for : DemoData.Clip, [None, Wrong(Str), Right(Str)] -> Guide
+	guide_for = |clip, mistake| {
+		id = match mistake {
+			Wrong(m) => m
+			Right(m) => m
+			None => ""
+		}
+		match List.find_first(clip.guides, |g| g.id == id) {
+			Ok(g) => g.guide
+			Err(_) => clip.camera
+		}
+	}
+}

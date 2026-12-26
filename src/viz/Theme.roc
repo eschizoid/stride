@@ -213,6 +213,11 @@ Theme :: [].{
 	# sessions and the strength family's sport colour
 	strength_c : Color.Rgba
 	strength_c = Color.from_hex_rgb(0xacac53)
+	# a working muscle on a lift's demo body, and nothing else: it may sit
+	# near rowing's green because it appears only on the body, never in a
+	# chart, and a mistake's mark never shows beside it
+	muscle_c : Color.Rgba
+	muscle_c = Color.from_hex_rgb(0x2db84d)
 	# the faint steel the window's backdrop glows with at its top
 	glow_c : Color.Rgba
 	glow_c = Color.from_hex_rgb(0x1c2733)
@@ -789,7 +794,7 @@ Theme :: [].{
 	# every colour the palette defines, the opaque ones
 	palette_all : List(Color.Rgba)
 	palette_all = List.join([
-		[bg, panel, card, ink, ink_muted, ink_faint, ctl_c, atl_c, tsb_c, alarm_c, loss_c, hr_c, gold_c, ember_c, highlight_c, strength_c, glow_c, easy_c, moderate_c, water_c, park_c, water_fill_c, park_fill_c],
+		[bg, panel, card, ink, ink_muted, ink_faint, ctl_c, atl_c, tsb_c, alarm_c, loss_c, hr_c, gold_c, ember_c, highlight_c, strength_c, muscle_c, glow_c, easy_c, moderate_c, water_c, park_c, water_fill_c, park_fill_c],
 		volume_ramp,
 		speed_ramp,
 		zone_ramp,
@@ -835,6 +840,7 @@ Theme :: [].{
 		{ token: "color.sport.walking", color: walk_c },
 		{ token: "color.sport.strength", color: strength_c },
 		{ token: "color.sport.yoga", color: yoga_c },
+		{ token: "color.body.muscle", color: muscle_c },
 		{ token: "color.ramp.volume-1", color: step(volume_ramp, 0) },
 		{ token: "color.ramp.volume-2", color: step(volume_ramp, 1) },
 		{ token: "color.ramp.volume-3", color: step(volume_ramp, 2) },

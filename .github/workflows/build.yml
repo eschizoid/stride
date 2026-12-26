@@ -40,6 +40,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        # this job never builds, packages or tests the window, so the lift
+        # demo library (assets/demo/data) stays out of its checkout
+        with:
+          sparse-checkout: |
+            /*
+            !/assets/demo/data/
+          sparse-checkout-cone-mode: false
 
       - name: Provide unzip on Windows runners that lack it
         if: ${{ runner.os == 'Windows' }}
@@ -116,6 +123,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        # this job never builds, packages or tests the window, so the lift
+        # demo library (assets/demo/data) stays out of its checkout
+        with:
+          sparse-checkout: |
+            /*
+            !/assets/demo/data/
+          sparse-checkout-cone-mode: false
 
       - name: Provide unzip on Windows runners that lack it
         if: ${{ runner.os == 'Windows' }}
@@ -137,6 +151,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        # this job never builds, packages or tests the window, so the lift
+        # demo library (assets/demo/data) stays out of its checkout
+        with:
+          sparse-checkout: |
+            /*
+            !/assets/demo/data/
+          sparse-checkout-cone-mode: false
 
       - name: Install the pinned rumdl, checked by its published sha256
         run: sh tools/rumdl-install.sh "$RUNNER_TEMP/rumdl"
@@ -162,6 +183,13 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+        # this job never builds, packages or tests the window, so the lift
+        # demo library (assets/demo/data) stays out of its checkout
+        with:
+          sparse-checkout: |
+            /*
+            !/assets/demo/data/
+          sparse-checkout-cone-mode: false
       - name: Provide unzip on Windows runners that lack it
         if: ${{ runner.os == 'Windows' }}
         uses: ./.github/actions/unzip-shim
@@ -186,6 +214,13 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+        # this job never builds, packages or tests the window, so the lift
+        # demo library (assets/demo/data) stays out of its checkout
+        with:
+          sparse-checkout: |
+            /*
+            !/assets/demo/data/
+          sparse-checkout-cone-mode: false
       # sips is macOS's: every icon and the splash's mark must be the master's
       # (img/stride-icon.png) by its transform in img/make-icons.sh, with no
       # light fringe at its edge, and every weather icon white on transparent
@@ -212,6 +247,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        # this job never builds, packages or tests the window, so the lift
+        # demo library (assets/demo/data) stays out of its checkout
+        with:
+          sparse-checkout: |
+            /*
+            !/assets/demo/data/
+          sparse-checkout-cone-mode: false
       - name: Provide unzip on Windows runners that lack it
         if: ${{ runner.os == 'Windows' }}
         uses: ./.github/actions/unzip-shim
@@ -747,6 +789,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        # this job never builds, packages or tests the window, so the lift
+        # demo library (assets/demo/data) stays out of its checkout
+        with:
+          sparse-checkout: |
+            /*
+            !/assets/demo/data/
+          sparse-checkout-cone-mode: false
 
       - name: sqlite3
         run: |
@@ -1057,6 +1106,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        # this job never builds, packages or tests the window, so the lift
+        # demo library (assets/demo/data) stays out of its checkout
+        with:
+          sparse-checkout: |
+            /*
+            !/assets/demo/data/
+          sparse-checkout-cone-mode: false
 
       - name: Provide unzip on Windows runners that lack it
         if: ${{ runner.os == 'Windows' }}
@@ -1197,6 +1253,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        # this job never builds, packages or tests the window, so the lift
+        # demo library (assets/demo/data) stays out of its checkout
+        with:
+          sparse-checkout: |
+            /*
+            !/assets/demo/data/
+          sparse-checkout-cone-mode: false
 
       - name: Layer check (ADR 0016 — imports point down)
         run: bash tools/layer-check.sh
@@ -1238,6 +1301,13 @@ jobs:
       PKG_CONFIG: ${{ startsWith(matrix.os, 'windows') && 'stride-term-no-pkg-config' || 'pkg-config' }}
     steps:
       - uses: actions/checkout@v7
+        # this job never builds, packages or tests the window, so the lift
+        # demo library (assets/demo/data) stays out of its checkout
+        with:
+          sparse-checkout: |
+            /*
+            !/assets/demo/data/
+          sparse-checkout-cone-mode: false
 
       - name: Set up Zig
         uses: ./.github/actions/setup-zig
@@ -1291,6 +1361,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        # this job never builds, packages or tests the window, so the lift
+        # demo library (assets/demo/data) stays out of its checkout
+        with:
+          sparse-checkout: |
+            /*
+            !/assets/demo/data/
+          sparse-checkout-cone-mode: false
 
       - name: install.sh installs, updates in place, and installs nothing when cut off
         if: runner.os != 'Windows'

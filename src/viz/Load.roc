@@ -159,7 +159,7 @@ Load :: [].{
 	# face, so a window that cannot reach the athlete's data says why.
 	skeleton : Str -> _
 	skeleton = |err|
-		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], sd: { seed: 0.0, first: "", age: 0 }, ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [], settings: [] }, ep: [], ow: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Off, pn: Pane.closed, sn: Db.no_settings, wr: [], rb: [] }
+		{ s: { data: [], days: [], last: { c: 0, a: 0, t: 0 }, err }, e: { day: "", name: "", ahead: 0, err: "" }, c: [], cpv: [], st: 0, tr: [], sg: [], du: 1.0, rd: { day: "", name: "", ago: -1, err: "" }, tids: [], nts: [], pl: [], wk: Db.no_week_load, pw: { done: 0, total: 0 }, wx: Db.no_forecast, bn: NoDirective, ht: [], hev: [], zw: [], hz: Unread, zb: Db.no_basis, ph: "", pe: "", rw: [], csp: [], ctm: [], cs: [], cfm: [], fl: [], sd: { seed: 0.0, first: "", age: 0 }, ff: [], prs: [], tcache: [], un: Metric, cf: "Ride", keys: { power: [], pace: [], settings: [] }, ep: [], ow: [], ub: 0, sv: Db.empty_strength_view, ls: -1, ly: Bus.default_layers, co: Off, pn: Pane.closed, bd: "female", sn: Db.no_settings, wr: [], rb: [] }
 
 	# Everything the window knows, rebuilt from the local stride sources in one
 	# call: the database for every series, plus the engine's power-curve
@@ -250,7 +250,8 @@ Load :: [].{
 				co = Db.load_coach!(db)
 				sn = Db.load_settings!(db)
 				pn = Db.load_pane!(db)
-				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, sd, ff, prs, tcache, un, cf, keys, ep, ow, ub, sv, ls, ly, co, pn, sn, wr, rb }
+				bd = Db.load_demo_body!(db)
+				{ s, e, c, cpv, st, tr, sg, du, rd, tids, nts, pl, wk, pw, wx, bn, ht, hev, zw, hz, zb, ph, pe, rw, csp, ctm, cs, cfm, fl, sd, ff, prs, tcache, un, cf, keys, ep, ow, ub, sv, ls, ly, co, pn, bd, sn, wr, rb }
 			}
 			Err(NoStrideDir) => skeleton("no stride directory — the launcher passes it as the first argument")
 			Err(Unreachable) => skeleton("cannot open ${acc.dir}/db.sqlite")
@@ -445,7 +446,7 @@ Load :: [].{
 			quit_tick: 0.U64,
 			focus_cleared: Bool.False,
 			quit_mark_pending: -1.I64,
-			lifts: StateLifts.initial(loaded.sv),
+			lifts: { ..StateLifts.initial(loaded.sv), demo: { ..StateLifts.no_demo, body: loaded.bd } },
 			weeks: {
 				cursor: "",
 				zones: loaded.zw,

@@ -10,6 +10,7 @@ import GateChrome
 import GateCoach
 import GateCurve
 import GateDays
+import GateDemo
 import GateEmpty
 import GateKit
 import GateLifts
@@ -56,6 +57,16 @@ import "DbState.roc" as db_state_src : Str
 import "DbTiles.roc" as db_tiles_src : Str
 import "DbTrace.roc" as db_trace_src : Str
 import "DbWeeks.roc" as db_weeks_src : Str
+import "DemoCatalog.roc" as demo_catalog_src : Str
+import "DemoChips.roc" as demo_chips_src : Str
+import "DemoData.roc" as demo_data_src : Str
+import "DemoDraw.roc" as demo_draw_src : Str
+import "DemoLod.roc" as demo_lod_src : Str
+import "DemoNames.roc" as demo_names_src : Str
+import "DemoPack.roc" as demo_pack_src : Str
+import "DemoPose.roc" as demo_pose_src : Str
+import "DemoStage.roc" as demo_stage_src : Str
+import "DemoView.roc" as demo_view_src : Str
 import "DisplayScale.roc" as display_scale_src : Str
 import "../map/Bands.roc" as bands_src : Str
 import "../map/Geo.roc" as geo_src : Str
@@ -86,6 +97,7 @@ import "Digest.roc" as digest_src : Str
 import "Emoji.roc" as emoji_src : Str
 import "EmojiSet.roc" as emoji_set_src : Str
 import "Shapes.roc" as shapes_src : Str
+import "LiftDemoCard.roc" as lift_demo_card_src : Str
 import "LiftFacts.roc" as lift_facts_src : Str
 import "LiftList.roc" as lift_list_src : Str
 import "LiftPage.roc" as lift_page_src : Str
@@ -124,6 +136,7 @@ import "StateWeeks.roc" as state_weeks_src : Str
 import "UpdateBoard.roc" as update_board_src : Str
 import "UpdateCoach.roc" as update_coach_src : Str
 import "UpdateCurve.roc" as update_curve_src : Str
+import "UpdateDemo.roc" as update_demo_src : Str
 import "UpdateLifts.roc" as update_lifts_src : Str
 import "UpdateLists.roc" as update_lists_src : Str
 import "UpdateList.roc" as update_list_src : Str
@@ -131,6 +144,7 @@ import "UpdateMap.roc" as update_map_src : Str
 import "UpdateSettings.roc" as update_settings_src : Str
 import "UpdateTrace.roc" as update_trace_src : Str
 import "main.roc" as main_src : Str
+import "pack.roc" as pack_src : Str
 
 Gate :: [].{
 	# ── the label gate ──────────────────────────────────────────────────────
@@ -186,6 +200,16 @@ Gate :: [].{
 		{ name: "DbTiles", src: db_tiles_src },
 		{ name: "DbTrace", src: db_trace_src },
 		{ name: "DbWeeks", src: db_weeks_src },
+		{ name: "DemoCatalog", src: demo_catalog_src },
+		{ name: "DemoChips", src: demo_chips_src },
+		{ name: "DemoData", src: demo_data_src },
+		{ name: "DemoDraw", src: demo_draw_src },
+		{ name: "DemoLod", src: demo_lod_src },
+		{ name: "DemoNames", src: demo_names_src },
+		{ name: "DemoPack", src: demo_pack_src },
+		{ name: "DemoPose", src: demo_pose_src },
+		{ name: "DemoStage", src: demo_stage_src },
+		{ name: "DemoView", src: demo_view_src },
 		{ name: "DisplayScale", src: display_scale_src },
 		{ name: "Bands", src: bands_src },
 		{ name: "Geo", src: geo_src },
@@ -217,6 +241,7 @@ Gate :: [].{
 		{ name: "Emoji", src: emoji_src },
 		{ name: "EmojiSet", src: emoji_set_src },
 		{ name: "Shapes", src: shapes_src },
+		{ name: "LiftDemoCard", src: lift_demo_card_src },
 		{ name: "LiftFacts", src: lift_facts_src },
 		{ name: "LiftList", src: lift_list_src },
 		{ name: "LiftPage", src: lift_page_src },
@@ -255,6 +280,7 @@ Gate :: [].{
 		{ name: "UpdateBoard", src: update_board_src },
 		{ name: "UpdateCoach", src: update_coach_src },
 		{ name: "UpdateCurve", src: update_curve_src },
+		{ name: "UpdateDemo", src: update_demo_src },
 		{ name: "UpdateLifts", src: update_lifts_src },
 		{ name: "UpdateLists", src: update_lists_src },
 		{ name: "UpdateList", src: update_list_src },
@@ -262,6 +288,7 @@ Gate :: [].{
 		{ name: "UpdateSettings", src: update_settings_src },
 		{ name: "UpdateTrace", src: update_trace_src },
 		{ name: "main", src: main_src },
+		{ name: "pack", src: pack_src },
 	]
 
 	# the modules that draw through Marks: every source above that imports
@@ -325,7 +352,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 101
+expect List.len(Gate.sources) == 114
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the

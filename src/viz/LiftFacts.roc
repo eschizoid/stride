@@ -164,34 +164,46 @@ LiftFacts :: [].{
 
 	# The card's lines, top down, as many as its room holds: the lift's name
 	# in the prose face at the lead's size, on two lines at most, then each
-	# fact, its value beside its label when both fit the width and else on
-	# the lines under it, right-aligned. When the room holds every fact they
-	# all stand; when it does not, the facts that fit stand with a last line
-	# under them counting the rest (more_text), so no fact leaves the card
-	# unsaid.
+	# fact (listed).
 	lines : Ui.Model, Scene.Measure -> List(Line)
 	lines = |model, measure| {
-		room = Marks.room((LiftPage.layout(model.win)).facts)
-		lead = Theme.lead_size(model.win.w)
-		foot = room.y + room.h
+		room = Marks.room((LiftPage.page(model)).facts)
 		match LiftPage.open_lift(model) {
 			Err(_) => {
 				said = LiftPage.wrap(measure, empty_text, fact_size, Data, room.w)
 				List.map_with_index(said, |t, i| { text: t, x: room.x, y: room.y + U64.to_f32(i) * fact_pitch, align: Left, size: fact_size, face: Data, color: Theme.ink_muted })
 			}
 			Ok(l) => {
-				title = List.map_with_index(LiftPage.wrap_most(measure, LiftPage.shown(l.exercise), lead, Prose, room.w, 2), |t, i| { text: t, x: room.x, y: room.y + U64.to_f32(i) * (lead + 4.0), align: Left, size: lead, face: Prose, color: Theme.ink })
-				top = room.y + U64.to_f32(List.len(title)) * (lead + 4.0) + 10.0
-				fs = facts(model.lifts.strength, l)
-				all = laid_out(measure, fs, room, top, foot)
-				if all.n == List.len(fs) {
-					List.concat(title, all.out)
-				} else {
-					some = laid_out(measure, fs, room, top, foot - fact_pitch)
-					more = { text: LiftPage.cut(measure, more_text(List.len(fs) - some.n), fact_size, Data, room.w), x: room.x, y: some.y, align: Left, size: fact_size, face: Data, color: Theme.ink_faint }
-					List.join([title, some.out, [more]])
-				}
+				title = title_lines(model, measure, l, room)
+				top = room.y + U64.to_f32(List.len(title)) * (Theme.lead_size(model.win.w) + 4.0) + 10.0
+				List.concat(title, (listed(measure, facts(model.lifts.strength, l), room, top, room.y + room.h)).out)
 			}
+		}
+	}
+
+	# the lift's name in the prose face at the lead's size, on two lines at
+	# most, from the room's top
+	title_lines : Ui.Model, Scene.Measure, Db.Lift, Labels.Rect -> List(Line)
+	title_lines = |model, measure, l, room| {
+		lead = Theme.lead_size(model.win.w)
+		List.map_with_index(LiftPage.wrap_most(measure, LiftPage.shown(l.exercise), lead, Prose, room.w, 2), |t, i| { text: t, x: room.x, y: room.y + U64.to_f32(i) * (lead + 4.0), align: Left, size: lead, face: Prose, color: Theme.ink })
+	}
+
+	# Each fact from `top`, its value beside its label when both fit the
+	# width and else on the lines under it, right-aligned, and where the
+	# next line would start. When the room down to `foot` holds every fact
+	# they all stand; when it does not, the facts that fit stand with a last
+	# line under them counting the rest (more_text), so no fact leaves the
+	# card unsaid.
+	listed : Scene.Measure, List(Fact), Labels.Rect, F32, F32 -> { out : List(Line), y : F32 }
+	listed = |measure, fs, room, top, foot| {
+		all = laid_out(measure, fs, room, top, foot)
+		if all.n == List.len(fs) {
+			{ out: all.out, y: all.y }
+		} else {
+			some = laid_out(measure, fs, room, top, foot - fact_pitch)
+			more = { text: LiftPage.cut(measure, more_text(List.len(fs) - some.n), fact_size, Data, room.w), x: room.x, y: some.y, align: Left, size: fact_size, face: Data, color: Theme.ink_faint }
+			{ out: List.append(some.out, more), y: some.y + fact_pitch }
 		}
 	}
 
@@ -240,7 +252,7 @@ LiftFacts :: [].{
 
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {
-		region = (LiftPage.layout(model.win)).facts
+		region = (LiftPage.page(model)).facts
 		List.map(lines(model, measure), |ln| Scene.fixed(measure, { text: ln.text, size: ln.size, color: ln.color, face: ln.face, prep: Fresh }, { x: ln.x, y: ln.y, align: if (ln.align == Right) Right else Left }, region))
 	}
 }

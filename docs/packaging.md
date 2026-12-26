@@ -34,6 +34,16 @@ carries:
 - the coaching plugin of the same release under `plugin/` (the bundle's `Contents/Resources/plugin`): the three plugin
   manifests and every file of `skills/stride/`, the coach's instructions, so the coach in the panel reads the skill that
   matches the window and the command;
+- the lift demo library under `demo/` (the bundle's `Contents/Resources/demo`): every exercise of TalktoFit 3D Exercises
+  on both of its bodies, with every body, piece of equipment and skin picture, as the project lays them out under
+  `data/`, and its two MIT notices, the project's and gym3d's, as `LICENSE.txt` and `LICENSE-gym3d.txt`. It is
+  `assets/demo` as committed: the project's files at one pinned commit, written smaller by `src/viz/pack.roc` (poses as
+  sixteen-bit quaternions and translations, equipment in sixteen and eight bits, no skin point moved by half a
+  millimetre). `tools/demo-library.sh` fetches, writes and checks it; `tools/demo-library-source.sha256` pins the
+  commit's files and `tools/demo-library.sha256` the written ones, the skins' PNGs among them. package-viz checks the
+  folder before it stages it, checks every archive for every file the manifest names, and has each package's window open
+  a clip of it with no screen (`--check-demo`). The launcher passes the folder's full path to the window, which reads it
+  in place; nothing is copied into the home, and nothing is downloaded while the app runs;
 - a launcher that puts the package's command and its helper first on the window's PATH, so the window's
   `Command("stride")` and `Command("stride-term")` grants run its own release's, seeds `~/.stride/img`, and replaces
   `~/.stride/plugin` with the package's plugin at every launch, removing any file an older release left, for the window

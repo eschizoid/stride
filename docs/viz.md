@@ -400,6 +400,61 @@ lift (`focus.lift` in `stride viz --json`), and a directive's `lift` opens one b
 switching to the tab when it names no view; a name no logged lift has is refused by name, with up to three logged names
 that hold it (core.Bus.lift_named).
 
+## The lift demo
+
+A lift's movement on a 3D body, drawn by the window itself (issue #1204), from the demo library in `assets/demo`
+(docs/packaging.md). While the open lift has a movement, the lifts page's stage is the movement's (`DemoStage`): the
+body in the middle, the muscles that work at its left as bars, most first, in the body's muscle colour, the mistakes to
+watch for at its right, each a numbered chip with its name beside it, and the clock's chips under them: the wrong and
+right switch while a mistake is shown, pause, speed and the body, a switch between the woman and the man that the window
+remembers between launches (`viz_state`). A click on a muscle colours that muscle alone. On a stage too narrow for the
+columns, as beside the coach panel, the body keeps the top, the mistakes' names stand under it and their numbered chips
+join the clock's row; the stage then takes most of the cards' height and the lift's card the rest. The lift's card
+(`LiftDemoCard`) names the exercise drawn and holds the lift's chart and its numbers. The picture is drawn at the
+display's own pixels, up to twice across and down, laid into the stage smoothed, its ground left clear so the columns
+show beside the body. Every chip has a key, named in the footer: 1, 2 and 3 show a mistake (again, the muscles), W turns
+its form between wrong and right, SPACE pauses, the comma slows the clip to half and a quarter, B swaps the body; a drag
+over the body turns it and the wheel zooms. A lift the name table joins to no exercise keeps the stage for its chart and
+says so, and a library the window cannot read says why for every lift. `UpdateDemo` steps it and asks main.roc for the
+catalogue and the clip, each read on a task. The window reads the library in place from the folder a package's launcher
+names with `--demo=`, or from `assets/demo/data` under the launch directory in a checkout; `--check-demo` reads the
+catalogue, one clip, its equipment and its skin without drawing, says what it read and ends, which packaging runs on
+each package. The movement plays at 30 frames a second, at the window's full rate only while the body turns, zooms or
+eases to a mistake's view. It rests a minute after the last sign of life on the page, a key, a click, the pointer over
+the stage or a directive the window applied, focused or not, and the pause chip says so; minimised or on another tab it
+stops at once. Only frames at the asked rate, each after another, decide the lighter body, and none while a recording
+paces the window. A still window (`STRIDE_VIZ_STILL`) holds the first pose and waits for it before a capture. The
+modules:
+
+- `DemoData` reads a body, a clip and a piece of equipment from their bytes. Every way a file can be missing, short or
+  wrong is a stated reason (`DemoData.say`), never a crash. A joint's pivot and whether it carries its points in its own
+  axes are read from the body's weights, so no body's numbers are written into the code. It reads the machine too: rigid
+  parts that move as they are, simple shapes between two ends, a water surface, and the soft spots on the floor. A part
+  it does not draw is named in the clip's `left_out`, never dropped in silence. It also reads the library's written form
+  (`DemoPack`): poses as sixteen-bit quaternions and translations, equipment in sixteen and eight bits.
+- `DemoPose` blends the pose at a place on the path (the arms and hands turn around their joints, so a limb keeps its
+  thickness), moves the skin on the processor (dual quaternions for the arms, matrices for the rest), and folds the
+  light, the muscle colour and a mistake's mark into one tint per skin point. The muscle colour is the catalogue's share
+  and enters no number (ADR 0026).
+- `DemoView` frames the clip's view in the stage the page passes, turns and zooms it with the pointer, eases to a
+  mistake's own view, and walks the clip's frames at the speed asked.
+- `DemoDraw` loads a demo on a task and draws it in a picture of its own. At most thirty poses a second: at the window's
+  full rate a pose is worked out over two frames, the skin on one and the light and vertices on the next, and at the 30
+  a second a playing movement asks, one a frame. Every colour it draws, the figure's tint and light, the floor and the
+  equipment included, is the caller's, in `DemoDraw.Look`. It draws the whole body while the window holds its rate and
+  the one-centimetre body once two seconds of frames at the asked rate have come slower than 24 a second, keeping it
+  until the demo is opened again, so it never switches back and forth.
+- `DemoLod` makes a lighter body for a slower machine: skin points gathered in cubes, a cube's drawn vertices kept apart
+  by their place in the picture, so the geometry never opens at an edge and no triangle samples across the picture's
+  islands.
+- `DemoCatalog` reads the catalogue, so any of its exercises opens by id or name, logged or not; `DemoNames` is stride's
+  own table from a logged lift's name to the exercise surely the same, with spelling folded, and a lift with no row
+  shows no demo.
+
+UpdateDemo passes DemoDraw a `DemoView.Ask` each frame: the stage's rectangle, the mistake shown and its form (wrong or
+right), the muscles coloured (all, one, or none), whether it plays, and the speed. `GateDemo` holds the modules to a
+nine-point body built in code, byte by byte, with every refusal tried.
+
 ## The career view
 
 The `career` pill (view 8, captured as `career.png`) tells the whole story, one month at a time since the first session,

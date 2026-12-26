@@ -4,3 +4,8 @@
 # from `sort` collation, reached by a different route. Pin the line endings so the artifact
 # is byte-stable on every platform that runs the gate.
 *.pins text eol=lf
+
+# The lift demo library is data read byte for byte against
+# tools/demo-library.sha256: never converted at checkout, never diffed as text.
+assets/demo/data/** binary
+tools/demo-library.sha256 text eol=lf

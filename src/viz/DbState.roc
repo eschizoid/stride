@@ -21,9 +21,10 @@ DbState :: [].{
 
 	# ── the window's own state ──────────────────────────────────────────────
 	# viz_state holds the window's layout as the athlete left it between
-	# launches, the coach panel's open state and split (Pane), and the
-	# reason and time of a failed save until a later save succeeds (core Bus). The
-	# window creates it and alone writes it; `stride viz` reads the failure.
+	# launches, the coach panel's open state and split (Pane), the body the
+	# lift demo is shown on, and the reason and time of a failed save until
+	# a later save succeeds (core Bus). The window creates it and alone
+	# writes it; `stride viz` reads the failure.
 	# Deleted, or unreadable, the layout returns to its defaults, the panel
 	# closed at the default split. It is not training judgment, so it never
 	# belongs in config.
@@ -61,6 +62,24 @@ DbState :: [].{
 	store_told! = |db| {
 		_ = db.execute!(state_ddl, [])
 		match db.execute!("INSERT OR REPLACE INTO viz_state (key, value) VALUES (:k, '1')", [{ name: ":k", value: String(told_key) }]) {
+			Ok(_) => Bool.True
+			Err(_) => Bool.False
+		}
+	}
+
+	# The body the lift demo is shown on, as the athlete left it: `male`
+	# when the row says so, `female` otherwise, as when no row holds it.
+	demo_body_key : Str
+	demo_body_key = "demo_body"
+
+	load_demo_body! : Sqlite.Database => Str
+	load_demo_body! = |db| if (state_value!(db, demo_body_key) == "male") "male" else "female"
+
+	# keeps the body for the next launch; whether the write landed
+	store_demo_body! : Sqlite.Database, Str => Bool
+	store_demo_body! = |db, body| {
+		_ = db.execute!(state_ddl, [])
+		match db.execute!("INSERT OR REPLACE INTO viz_state (key, value) VALUES (:k, :v)", [{ name: ":k", value: String(demo_body_key) }, { name: ":v", value: String(body) }]) {
 			Ok(_) => Bool.True
 			Err(_) => Bool.False
 		}

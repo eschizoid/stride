@@ -5,6 +5,7 @@ import Chart
 import Chrome
 import Db
 import Labels
+import LiftDemoCard
 import LiftFacts
 import LiftList
 import LiftPage
@@ -239,6 +240,10 @@ Strength :: [].{
 	hint_text : Str
 	hint_text = "click or up/down a lift   / find   TAB career   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
+	# the hint while the open lift's movement shows, its keys first
+	demo_hint_text : Str
+	demo_hint_text = "drag turn   SPACE pause   , slower   1 2 3 watch for   W wrong/right   B body   up/down a lift   R reload   S screenshot   ESC quit"
+
 	# the hint while the find field is open, which takes every key it names
 	find_hint_text : Str
 	find_hint_text = "type to find   up/down pick   ENTER keep   ESC close"
@@ -395,7 +400,7 @@ Strength :: [].{
 	# judges
 	boxes : Ui.Model -> List(Labels.Mark)
 	boxes = |model| {
-		p = LiftPage.layout(model.win)
+		p = LiftPage.page(model)
 		if bare(model) {
 			[Marks.figure("lifts", lone_card(model.win.w, model.win.h))]
 		} else {
@@ -405,10 +410,10 @@ Strength :: [].{
 
 	# What one frame draws from: the list and the stage placed once, in the
 	# window's own fonts or the gate's (frame_with).
-	Frame : { page : LiftPage.Page, list : LiftList.View, stage : LiftStage.Drawn }
+	Frame : { page : LiftPage.Page, list : LiftList.View, stage : LiftStage.Drawn, card : LiftDemoCard.Card }
 
 	frame_with : Ui.Model, Scene.Measure -> Frame
-	frame_with = |model, measure| { page: LiftPage.layout(model.win), list: LiftList.view(model, measure), stage: LiftStage.drawn(model, measure) }
+	frame_with = |model, measure| { page: LiftPage.page(model), list: LiftList.view(model, measure), stage: LiftStage.drawn(model, measure), card: LiftDemoCard.card(model, measure) }
 
 	# every string the view writes, placed
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -422,10 +427,10 @@ Strength :: [].{
 	# swatches and its line
 	obstacles : Ui.Model, Scene.Measure, Frame -> Labels.Obstacles
 	obstacles = |model, measure, f| {
-		stage_boxes = List.map(LiftStage.marks(f.stage), |m| m.box)
+		stage_boxes = List.map(List.concat(LiftStage.marks(f.stage), LiftDemoCard.marks(f.card)), |m| m.box)
 		stage_segs = match f.stage.plot {
-			Ok(p) => LiftStage.segs(p)
-			Err(_) => []
+			Ok(p) => List.concat(LiftStage.segs(p), LiftDemoCard.segs(f.card))
+			Err(_) => LiftDemoCard.segs(f.card)
 		}
 		if ton_drawn(measure, model, f.page) {
 			g = ton_geom(measure, model, Marks.room(f.page.tons))
@@ -464,17 +469,23 @@ Strength :: [].{
 		panel = Labels.panel(model.win)
 		narrow = !(Theme.full(win_w))
 		at_in = |region| |str, sz, x, y, c| Scene.fixed(measure, Scene.data(str, sz, c), { x, y, align: Left }, region)
-		# the title, wrapped to the panel below Full, and an empty tab's line,
-		# wrapped to its card
+		# the title, wrapped to the panel below Full or cut to one line there
+		# while the movement shows (LiftPage.cards_top), and an empty tab's
+		# line, wrapped to its card
 		lines_in = |region, room| |str, sz, x, y, c| List.map_with_index(if (narrow) LiftPage.wrap(measure, str, sz, Data, room) else [str], |l, i| at_in(region)(l, sz, x, y + U64.to_f32(i) * (sz + 3.0), c))
-		title = lines_in(panel, panel.x + panel.w - 36.0)(title_text, 15.0, 36.0, (if (narrow) 60.0 else 70.0), Theme.ink_muted)
-		hint = if (model.lifts.find.on) find_hint_text else hint_text
+		title =
+			if narrow and LiftPage.shows_body(model) {
+				[at_in(panel)(LiftPage.cut(measure, title_text, 15.0, Data, panel.x + panel.w - 72.0), 15.0, 36.0, 60.0, Theme.ink_muted)]
+			} else {
+				lines_in(panel, panel.x + panel.w - 36.0)(title_text, 15.0, 36.0, (if (narrow) 60.0 else 70.0), Theme.ink_muted)
+			}
+		hint = if (model.lifts.find.on) find_hint_text else if (f.card.on) demo_hint_text else hint_text
 		foot = Scene.fixed(measure, Chrome.hint(model, measure, Scene.data(hint, 13.0, Theme.ink_faint), 36.0), { x: 36.0, y: win_h - 30.0, align: Left }, panel)
 		if bare(model) {
 			lone = lone_card(win_w, win_h)
 			List.join([title, lines_in(lone, lone.w - 2.0 * Theme.card_pad)(empty_text(model), 13.0, lone.x + Theme.card_pad, lone.y + Theme.card_pad, Theme.ink_muted), [foot]])
 		} else {
-			List.join([title, LiftList.texts(model, measure, f.list), LiftStage.texts(measure, f.stage), LiftFacts.texts(model, measure), weeks_texts(model, measure, f.page), ton_texts(model, measure, f.page), [foot]])
+			List.join([title, LiftList.texts(model, measure, f.list), LiftStage.texts(measure, f.stage), if (f.card.on) LiftDemoCard.texts(measure, f.card) else LiftFacts.texts(model, measure), weeks_texts(model, measure, f.page), ton_texts(model, measure, f.page), [foot]])
 		}
 	}
 
@@ -569,6 +580,7 @@ Strength :: [].{
 				boxes(model),
 				LiftList.marks(f.list),
 				LiftStage.marks(f.stage),
+				LiftDemoCard.marks(f.card),
 				if (List.is_empty(model.lifts.strength.weeks) or !(p.charts)) [] else [{ key: "the weeks chart", box: { ..(weeks_axis(measure, model, weeks_room)).box, h: (weeks_axis(measure, model, weeks_room)).box.h + 1.0 } }],
 				if (p.charts) List.map((weeks_head(measure, weeks_room)).key, |k| { key: "the ${k.name} swatch", box: k.swatch }) else [],
 				if (ton_drawn(measure, model, p)) ton_marks(measure, ton_geom(measure, model, Marks.room(p.tons))) else [],
@@ -597,7 +609,7 @@ Strength :: [].{
 		if bare(model) {
 			Marks.boxes(boxes(model))
 		} else {
-			List.join([Marks.boxes(boxes(model)), LiftList.shapes(model, f.list), LiftStage.shapes(f.stage), key_shapes(model, measure, f.page), Chart.shapes(charts_of(model, measure, f.page))])
+			List.join([Marks.boxes(boxes(model)), LiftList.shapes(model, f.list), LiftStage.shapes(f.stage), LiftDemoCard.shapes(f.card), key_shapes(model, measure, f.page), Chart.shapes(charts_of(model, measure, f.page))])
 		}
 
 	# the weeks key's swatches, in the colours the stacks draw their parts
@@ -616,7 +628,7 @@ Strength :: [].{
 	# month (ton_charted), the tonnage of each month shown (ton_series) and
 	# its key's two marks.
 	charts : Ui.Model, Scene.Measure -> List(Chart.Series)
-	charts = |model, measure| charts_of(model, measure, LiftPage.layout(model.win))
+	charts = |model, measure| charts_of(model, measure, LiftPage.page(model))
 
 	charts_of : Ui.Model, Scene.Measure, LiftPage.Page -> List(Chart.Series)
 	charts_of = |model, measure, page| {

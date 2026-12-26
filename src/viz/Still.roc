@@ -1,5 +1,7 @@
 import Gate
+import LiftPage
 import Ui
+import UpdateDemo
 import UpdateMap
 
 Still :: [].{
@@ -68,8 +70,10 @@ Still :: [].{
 	# whether a still window's capture may fire: doctor has answered the health
 	# tab, whose dot the header draws on every view; the window knows whether
 	# it offers the coach panel, whose chip the title row draws; the coach
-	# terminal is not mid-start; and the map's playback has built the routes
-	# its markers ride. A live window's capture waits on none of them.
+	# terminal is not mid-start; the map's playback has built the routes
+	# its markers ride; and on the lifts page the lift's movement has landed
+	# whole (UpdateDemo.settled). A live window's capture waits on none of
+	# them.
 	still_settled : Ui.Model -> Bool
 	still_settled = |m| {
 		doctor = m.stride_dir == "" or (
@@ -84,7 +88,7 @@ Still :: [].{
 			_ => Bool.False
 		}
 		coach = offer_known and !starting
-		!(m.still) or (doctor and coach and (m.view != 12 or UpdateMap.speed_ready(m.map.speed, m.tick)))
+		!(m.still) or (doctor and coach and (m.view != 12 or UpdateMap.speed_ready(m.map.speed, m.tick)) and (m.view != 9 or UpdateDemo.settled(m.lifts.demo, (LiftPage.open_lift(m)).map_ok(|l| l.exercise) ?? "")))
 	}
 }
 
