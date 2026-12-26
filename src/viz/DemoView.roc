@@ -62,6 +62,15 @@ DemoView :: [].{
 	# not say.
 	Bounds : [NoBounds, Within({ lo : V3, hi : V3 })]
 
+	# the box both boxes fill; none adds nothing
+	union : Bounds, Bounds -> Bounds
+	union = |a, b|
+		match (a, b) {
+			(Within(p), Within(q)) => Within({ lo: { x: F32.min(p.lo.x, q.lo.x), y: F32.min(p.lo.y, q.lo.y), z: F32.min(p.lo.z, q.lo.z) }, hi: { x: F32.max(p.hi.x, q.hi.x), y: F32.max(p.hi.y, q.hi.y), z: F32.max(p.hi.z, q.hi.z) } })
+			(Within(_), NoBounds) => a
+			(NoBounds, _) => b
+		}
+
 	# The eye that fits the view into the stage, seen through a window of
 	# `win` points, turned and zoomed by `t`. With the clip's bounds it fits
 	# and centres them as the eye sees them, so the movement fills the stage

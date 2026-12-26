@@ -286,22 +286,40 @@ Strength :: [].{
 	ton_heading : Str
 	ton_heading = "all lifting, tonnage a month - volume, not strength"
 
-	TonGeom : { box : Labels.Rect, slots : List(Db.TonMonth), hi : F64 }
+	# the plot's box, its months, its top, whether it is the short form,
+	# and its key, laid out
+	TonGeom : { box : Labels.Rect, slots : List(Db.TonMonth), hi : F64, short : Bool, key : List(TonKey) }
 
 	# the rows the key takes in a width: one, or two when its items do not
 	# fit side by side
 	key_rows_in : Scene.Measure, F32 -> U64
 	key_rows_in = |measure, w| {
-		k = ton_key(measure, { x: 0.0, y: 0.0, w, h: 0.0 })
-		if (List.any(k, |x| x.y > 0.0 + Theme.tick_gap + 2.0 * ton_row + 6.0 + 0.5)) 2 else 1
+		k = key_at(measure, 0.0, 0.0, w)
+		if (List.any(k, |x| x.y > 0.5)) 2 else 1
 	}
 
 	ton_geom : Scene.Measure, Ui.Model, Labels.Rect -> TonGeom
+	# The chart in full: the months' names and their coverage in two rows
+	# under the plot, then the key. In a card too short for that, the short
+	# form: the months' names alone under the plot, each point's dot or ring
+	# telling its coverage, and the key on the heading's line where it fits
+	# beside the heading, or left out.
 	ton_geom = |measure, model, room| {
-		below = Theme.tick_gap + 2.0 * ton_row + 6.0 + U64.to_f32(key_rows_in(measure, room.w)) * (key_size + 4.0)
+		full_below = Theme.tick_gap + 2.0 * ton_row + 6.0 + U64.to_f32(key_rows_in(measure, room.w)) * (key_size + 4.0)
+		short = room.h - 22.0 - full_below < ton_least
+		below = if (short) Theme.tick_gap + ton_row else full_below
 		box = { x: room.x, y: room.y + 22.0, w: room.w, h: room.h - 22.0 - below }
 		slots = ton_months(measure, model.lifts.strength.mass, model.lifts.strength.tonnage, room.w, ton_most)
-		{ box, slots, hi: List.fold(List.keep_if(slots, plotted), 1.0, |a, m| F64.max(a, m.kg)) }
+		beside = key_at(measure, room.x + measure(ton_heading, 12.0, Data) + 14.0, room.y + 1.0, room.x + room.w)
+		key =
+			if !short {
+				key_at(measure, box.x, box.y + box.h + Theme.tick_gap + 2.0 * ton_row + 6.0, box.x + box.w)
+			} else if List.all(beside, |k| k.y == room.y + 1.0) {
+				beside
+			} else {
+				[]
+			}
+		{ box, slots, hi: List.fold(List.keep_if(slots, plotted), 1.0, |a, m| F64.max(a, m.kg)), short, key }
 	}
 
 	ton_least : F32
@@ -342,19 +360,17 @@ Strength :: [].{
 	ton_row : F32
 	ton_row = Theme.tick_size + 3.0
 
-	# The tonnage key, under the coverage row: a swatch of each mark the
-	# chart draws, then its words, the next swatch 14px past the words' end;
-	# an item that would pass the column's right edge starts a row below.
+	# The tonnage key from (left, top), under the coverage row or, in the
+	# short form, beside the heading: a swatch of each mark the chart
+	# draws, then its words, the next swatch 14px past the words' end; an
+	# item that would pass the right edge starts a row below.
 	key_size : F32
 	key_size = 11.0
 
 	TonKey : { name : Str, whole : Bool, at : Labels.Pt, text_x : F32, y : F32 }
 
-	ton_key : Scene.Measure, Labels.Rect -> List(TonKey)
-	ton_key = |measure, box| {
-		left = box.x
-		right = box.x + box.w
-		top = box.y + box.h + Theme.tick_gap + 2.0 * ton_row + 6.0
+	key_at : Scene.Measure, F32, F32, F32 -> List(TonKey)
+	key_at = |measure, left, top, right| {
 		r = Theme.dot_r
 		(
 			List.fold(
@@ -434,7 +450,7 @@ Strength :: [].{
 		}
 		if ton_drawn(measure, model, f.page) {
 			g = ton_geom(measure, model, Marks.room(f.page.tons))
-			{ boxes: List.join([Chrome.boxes(model, measure), stage_boxes, List.map(ton_marks(measure, g), |m| m.box)]), segs: List.concat(stage_segs, ton_segs(g.slots, ton_at(g))) }
+			{ boxes: List.join([Chrome.boxes(model, measure), stage_boxes, List.map(ton_marks(g), |m| m.box)]), segs: List.concat(stage_segs, ton_segs(g.slots, ton_at(g))) }
 		} else {
 			{ boxes: List.concat(Chrome.boxes(model, measure), stage_boxes), segs: stage_segs }
 		}
@@ -442,12 +458,12 @@ Strength :: [].{
 
 	# the tonnage chart's shapes the gate holds text off: each plotted
 	# month's dot or ring, and each key swatch
-	ton_marks : Scene.Measure, TonGeom -> List(Labels.Mark)
-	ton_marks = |measure, g| {
+	ton_marks : TonGeom -> List(Labels.Mark)
+	ton_marks = |g| {
 		at = ton_at(g)
 		List.concat(
 			List.keep_oks(List.map_with_index(g.slots, |m, i| { m, i }), |e| if (plotted(e.m)) Ok({ key: "the ${month_label(e.m)} tonnage point", box: pt_box(at(e.i, e.m.kg)) }) else Err(Unplotted)),
-			List.map(ton_key(measure, g.box), |k| { key: "the ${k.name} swatch", box: pt_box(k.at) }),
+			List.map(g.key, |k| { key: "the ${k.name} swatch", box: pt_box(k.at) }),
 		)
 	}
 
@@ -548,9 +564,9 @@ Strength :: [].{
 					xs = |label| List.keep_if(all_xs(label), |t| List.contains(kept, t.x))
 					List.join([
 						Chart.x_texts(measure, xs(month_label), g.box, card),
-						Chart.x_texts(measure, xs(coverage_label), { ..g.box, h: g.box.h + ton_row }, card),
+						if (g.short) [] else Chart.x_texts(measure, xs(coverage_label), { ..g.box, h: g.box.h + ton_row }, card),
 						Chart.value_texts(measure, Chart.stated(ton_values(units, g.slots, pt_at)), ton_segs(g.slots, pt_at), prio_value, { x: g.box.x, y: g.box.y - Theme.label_gap, w: g.box.w, h: g.box.h + Theme.label_gap }),
-						List.map(ton_key(measure, g.box), |k| at(k.name, key_size, k.text_x, k.y, Theme.ink_muted)),
+						List.map(g.key, |k| at(k.name, key_size, k.text_x, k.y, Theme.ink_muted)),
 					])
 				} else if !(ton_charted(sv.tonnage)) {
 					words = Wrap.fit(ton_short_text(finished(sv.tonnage)), Wrap.cols_for(room.w, 7.4), 2)
@@ -587,7 +603,7 @@ Strength :: [].{
 				LiftDemoCard.marks(f.card),
 				if (List.is_empty(model.lifts.strength.weeks) or !(p.charts)) [] else [{ key: "the weeks chart", box: { ..(weeks_axis(measure, model, weeks_room)).box, h: (weeks_axis(measure, model, weeks_room)).box.h + 1.0 } }],
 				if (p.charts) List.map((weeks_head(measure, weeks_room)).key, |k| { key: "the ${k.name} swatch", box: k.swatch }) else [],
-				if (ton_drawn(measure, model, p)) ton_marks(measure, ton_geom(measure, model, Marks.room(p.tons))) else [],
+				if (ton_drawn(measure, model, p)) ton_marks(ton_geom(measure, model, Marks.room(p.tons))) else [],
 			])
 		}
 	}
@@ -677,7 +693,7 @@ Strength :: [].{
 		tonnage =
 			if ton_drawn(measure, model, page) {
 				g = ton_geom(measure, model, Marks.room(page.tons))
-				key = ton_key(measure, g.box)
+				key = g.key
 				List.concat(
 					ton_series(g.slots, ton_at(g)),
 					[
@@ -819,10 +835,9 @@ expect {
 # row below at the column's left
 expect {
 	w = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
-	box = { x: 100.0, y: 0.0, w: 400.0, h: 50.0 }
-	wide = Strength.ton_key(w, box)
-	narrow = Strength.ton_key(w, { ..box, w: 200.0 })
-	top = box.y + box.h + Theme.tick_gap + 2.0 * Strength.ton_row + 6.0
+	top = 50.0
+	wide = Strength.key_at(w, 100.0, top, 500.0)
+	narrow = Strength.key_at(w, 100.0, top, 300.0)
 	List.map(wide, |k| (k.name, k.whole)) == [("half or more logged", Bool.True), ("under half, or so far", Bool.False)]
 		and List.map(wide, |k| k.y) == [top, top]
 		and List.map(narrow, |k| k.text_x) == List.repeat(Marks.key_after(100.0 + Theme.dot_r * 2.0), 2)

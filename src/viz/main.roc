@@ -100,6 +100,7 @@ import UpdateDemo
 import DemoCatalog
 import DemoData
 import DemoDraw
+import LiftDemoCard
 import LiftStage
 import UpdateList
 import UpdateLists
@@ -1475,7 +1476,7 @@ update! = |model0, program_input, io| {
 			touched: demo_touched or demo_recording,
 			tick,
 			split: lifts1.demo.full and !demo_recording,
-			act: if (view == 9 and d.mouse.is_button_pressed(Left)) LiftStage.click(demo_model, Scene.measure_of(demo_model), m0.x, m0.y) else NoAct,
+			act: if (view == 9 and d.mouse.is_button_pressed(Left)) LiftDemoCard.click(demo_model, Scene.measure_of(demo_model), m0.x, m0.y) else NoAct,
 		})
 		demo_folder = if (lifts1.demo.dir == "") demo_checkout else lifts1.demo.dir
 		_ = if demo_step.want.catalog {

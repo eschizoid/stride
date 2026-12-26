@@ -57,8 +57,9 @@ DemoDraw :: [].{
 	Body : { rig : DemoData.Rig, clip : DemoData.Clip }
 
 	# The whole body, and a lighter one for a window that cannot hold its
-	# frame rate with the whole.
-	Loaded : { whole : Body, light : Body, kits : List(Placed), skin : Draw.Texture, plain : Draw.Texture, facts : Facts }
+	# frame rate with the whole; and the box the movement sweeps on either
+	# body (swept), so the view keeps its size when the body is swapped.
+	Loaded : { whole : Body, light : Body, kits : List(Placed), skin : Draw.Texture, plain : Draw.Texture, facts : Facts, swept : DemoView.Bounds }
 
 	# The facts a clip needs from its catalogue entry.
 	facts_of : DemoCatalog.Entry -> Facts
@@ -133,6 +134,16 @@ DemoDraw :: [].{
 	# Everything a clip needs, read from `root` (which holds clips/, rigs/,
 	# equipment/ and skins/). Legal in a task only: the reads wait. The
 	# parsing then runs on the frame thread, as all of a task's work does.
+	# the same exercise's clip on the other body: a woman's for a man's and
+	# a man's for a woman's
+	other_body : Str -> Str
+	other_body = |file|
+		if Str.ends_with(file, "-female.bin") {
+			Str.concat(Str.drop_suffix(file, "-female.bin"), "-male.bin")
+		} else {
+			Str.concat(Str.drop_suffix(file, "-male.bin"), "-female.bin")
+		}
+
 	# The library read as far as a clip needs without drawing it: the
 	# clip's bytes, its body's rig, every piece of equipment it holds or
 	# stands among, and the skin picture's bytes, for a package's check that
@@ -201,7 +212,12 @@ DemoDraw :: [].{
 		Assets.set_texture_filter!(skin, Bilinear)
 		plain = Assets.generate_color_texture!({ width: 1, height: 1, color: Color.rgb(255, 255, 255) }) ? |_| Corrupt("no texture could be made")
 		whole = { rig, clip }
-		Ok({ whole, light: lighter(whole, light_cell), kits: List.concat(moving?, $fixed), skin, plain, facts })
+		other = match read!(root, "clips/${other_body(clip_file)}") {
+			Ok(b) => (DemoData.clip_bounds(b, clip_file)) ?? NoBounds
+			Err(_) => NoBounds
+		}
+		swept = DemoView.union(clip.bounds, other)
+		Ok({ whole, light: lighter(whole, light_cell), kits: List.concat(moving?, $fixed), skin, plain, facts, swept })
 	}
 
 	# The body and clip made lighter for cubes of `cell` metres.
@@ -596,8 +612,9 @@ DemoDraw :: [].{
 	draw_in! : Draw.Frame, Run, DemoView.Rect, F32, F32 => Try({}, [ScopeLimit, NonFiniteCamera])
 	draw_in! = |frame, run, box, w, h| {
 		view = DemoView.ease(run.view_from, run.view_to, run.view_t)
-		# the whole movement stays in view, a mistake's own view included
-		e = DemoView.eye(view, run.turn, box, { w, h }, run.demo.whole.clip.bounds, run.machine)
+		# the box the movement sweeps on either body and the machine it stands
+		# in stays whole in view, a mistake's own view included
+		e = DemoView.eye(view, run.turn, box, { w, h }, DemoView.union(run.demo.swept, run.machine), NoBounds)
 		cam = Camera.perspective({ position: { x: e.position.x, y: e.position.y, z: e.position.z }, target: { x: e.target.x, y: e.target.y, z: e.target.z }, up: { x: e.up.x, y: e.up.y, z: e.up.z }, fovy: e.fovy }) ? |_| NonFiniteCamera
 		body = body_of(run)
 		frame.with_camera_3d!(

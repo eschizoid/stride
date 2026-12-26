@@ -33,6 +33,12 @@ LiftPage :: [].{
 	chart_most : F32
 	chart_most = 220
 
+	# the charts' row while the open lift's movement shows, so the cards over
+	# it hold the picture with its chips and the lift's card its numbers with
+	# the muscles
+	chart_body : F32
+	chart_body = 120
+
 	# the least height the cards keep above the charts' row
 	band_least : F32
 	band_least = 250
@@ -56,8 +62,8 @@ LiftPage :: [].{
 	layout = |win| layout_with(win, Bool.False)
 
 	# The page for this model: while the open lift's movement shows or
-	# opens, the body is the page's subject, so the charts' row keeps its
-	# least height, chart_least, and below Full the stage takes body_share
+	# opens, the body is the page's subject, so the charts' row is
+	# chart_body tall, and below Full the stage takes body_share
 	# of the cards' height, the numbers keeping facts_body_least and the
 	# title line the cards rise by (cards_top).
 	page : Ui.Model -> Page
@@ -102,7 +108,7 @@ LiftPage :: [].{
 		cw = r - l
 		gap = Theme.card_gap
 		room = foot - top
-		chart_h = if (body) chart_least else clamp(room * 0.28, chart_least, chart_most)
+		chart_h = if (body) chart_body else clamp(room * 0.28, chart_least, chart_most)
 		cards_least = if (Theme.full(win.w)) band_least else stage_least + gap + facts_least
 		charts = !(Theme.narrow(win.w)) and room - chart_h - gap >= cards_least
 		band_bottom = if (charts) foot - chart_h - gap else foot

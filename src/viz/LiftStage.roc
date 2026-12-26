@@ -333,6 +333,10 @@ LiftStage :: [].{
 		])
 	}
 
+	# a strip's labels: the axis's ticks and months, and no newest value
+	strip_texts : Scene.Measure, Plot, Labels.Rect -> List(Labels.Label(Scene.Item))
+	strip_texts = |measure, p, region| List.concat(Chart.tick_texts(measure, p.ticks, p.box, 2, region), Chart.x_texts(measure, p.months, p.box, region))
+
 	# the line's segments, point to point, for the value label to keep off
 	segs : Plot -> List(Labels.Seg)
 	segs = |p| List.map2(List.drop_last(p.pts, 1), List.drop_first(p.pts, 1), |a, b| { x0: a.x, y0: a.y, x1: b.x, y1: b.y })

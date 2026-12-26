@@ -493,7 +493,7 @@ expect {
 expect {
 	model = { ..GateKit.with_lifts(GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), |t| { ..t, strength: GateLifts.strength_of(Metric) }), view: 9 }
 	g = Strength.ton_geom(GateKit.measure, model, Marks.room((LiftPage.page(model)).tons))
-	key = Strength.ton_key(GateKit.measure, g.box)
+	key = g.key
 	series = Strength.charts(model, GateKit.measure)
 	pts = |w| List.keep_oks(key, |k| if (k.whole == w) Ok(k.at) else Err(Other))
 	List.len(key) == 2
@@ -575,4 +575,13 @@ expect {
 	why = "the lift demo library is not where the window reads it"
 	m = { ..f.model, lifts: { ..f.model.lifts, demo: { ..StateLifts.no_demo, catalog: Unreadable(why) } } }
 	Str.join_with((LiftStage.drawn(m, GateKit.measure)).words, " ") == why
+}
+
+# in the charts' row a movement leaves, a card a hundred and twenty points
+# tall, the tonnage chart still draws in its short form: its points, their
+# values and the months, the key beside the heading or left out
+expect {
+	f = (List.find_first(GateLifts.lifts_models, |x| Str.contains(x.name, " lifts with one finished month at ") and Str.ends_with(x.name, GateKit.size_name(GateKit.default_size)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	g = Strength.ton_geom(GateKit.measure, f.model, Marks.room({ x: 0, y: 0, w: 450, h: 120 }))
+	g.short and g.box.h >= Strength.ton_least and List.all(g.key, |k| k.y < g.box.y)
 }
