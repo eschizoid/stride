@@ -13,7 +13,7 @@ live() { [ "$("$stride" viz --json | jq -r '.data.focus.live')" = true ]; }
 demo() { [ "$("$stride" viz --json | jq -r "$1")" = "$2" ]; }
 keep() { local f; f="$("$stride" viz show capture=png --wait --json | jq -r .data.result)"; [ -s "$f" ] || { echo "::error::FAIL no picture for $1"; exit 1; }; mkdir -p kept; cp -f "$f" "$1"; echo "ok    $1"; }
 until_ok "the window is live" live
-for lift in "Goblet Squat" "Dumbbell Row"; do
+for lift in "Goblet Squat" "Dumbbell Bench Press"; do
   "$stride" viz show lift="$lift" --wait --json | jq -c '{status: .data.status, error: .data.error}'
   until_ok "$lift is on the body" demo '.data.focus.lift == "'"$lift"'" and (.data.focus.demo.exercise // "") != ""' true
   "$stride" viz --json | jq -c .data.focus.demo
