@@ -168,6 +168,10 @@ LiftStage :: [].{
 	tick_room : F32
 	tick_room = 14
 
+	# the plot's left edge past the room's, where the ticks' labels fit it
+	tick_column : F32
+	tick_column = 34
+
 	# The history's room: the words at the room's top, the chart's title
 	# said_gap under them, and the plot under its title down to the months'
 	# row at the room's foot. A stage showing a body leaves the history to
@@ -196,7 +200,7 @@ LiftStage :: [].{
 		step = Chart.nice_step({ lo: 0.0, hi: LiftPage.f32(top) }, count)
 		scale = { lo: 0.0, hi: LiftPage.ceil_of(LiftPage.f32(top) / step) * step }
 		probe = Chart.ticks(scale, { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, step, Points)
-		lab = List.fold(probe, 0.0, |a, t| F32.max(a, measure(t.label, chart_size, Data))) + 6.0
+		lab = F32.max(tick_column, List.fold(probe, 0.0, |a, t| F32.max(a, measure(t.label, chart_size, Data))) + 6.0)
 		box = { x: area.x + lab, y: area.y, w: F32.max(0.0, area.w - lab), h: area.h }
 		if box.h < least or box.w < 60.0 {
 			Err(NoRoom)
@@ -239,8 +243,9 @@ LiftStage :: [].{
 			Ok(x) => List.len(x.pts) == 1
 			Err(_) => Bool.False
 		}
-		# a one-day chart's note takes a line under the title
-		area = if (one) { ..cr.plot_area, y: cr.plot_area.y + title_pitch, h: cr.plot_area.h - title_pitch } else cr.plot_area
+		# a one-day chart's note takes its lines under the title
+		note_h = if (one) U64.to_f32(List.len(LiftPage.wrap(measure, one_day_text, chart_size, Data, st.room.w))) * title_pitch else 0.0
+		area = { ..cr.plot_area, y: cr.plot_area.y + note_h, h: cr.plot_area.h - note_h }
 		plot = match s {
 			Ok(x) => plot_of(measure, model.lifts.strength.today, x, area, plot_least).map_err(|_| NoRoom)
 			Err(_) => Err(Nothing)
@@ -268,8 +273,8 @@ LiftStage :: [].{
 		region = d.st.box
 		r = d.st.room
 		at = |s, size, face, c, x, y| Scene.fixed(measure, { text: s, size, color: c, face, prep: Fresh }, { x, y, align: Left }, region)
-		words = List.map_with_index(d.words, |t, i| at(t, said_size, Prose, Theme.ink_muted, r.x, r.y + U64.to_f32(i) * said_pitch))
-		small = |text, y| List.map_with_index(LiftPage.wrap(measure, text, chart_size, Data, r.w), |t, i| at(t, chart_size, Data, Theme.ink_faint, r.x, y + U64.to_f32(i) * title_pitch))
+		words = List.map_with_index(d.words, |t, i| at(t, said_size, Prose, Theme.ink_muted, r.x, r.y + (said_pitch - said_size) / 2.0 + U64.to_f32(i) * said_pitch))
+		small = |text, y| List.map_with_index(LiftPage.wrap(measure, text, chart_size, Data, r.w), |t, i| at(t, chart_size, Data, Theme.ink_faint, r.x, y + (title_pitch - chart_size) / 2.0 + U64.to_f32(i) * title_pitch))
 		title = if (d.title == "") [] else small(d.title, d.title_y)
 		note = if (d.note == "") [] else small(d.note, d.title_y + title_pitch)
 		chart = match (d.plot, d.series) {
@@ -298,9 +303,17 @@ LiftStage :: [].{
 		vw = measure(value, chart_size, Data)
 		align = if (newest.x - vw < p.box.x) Left else Right
 		ticks = List.map(p.ticks, |t| Scene.fixed(measure, Scene.data(t.label, chart_size, Theme.ink_faint), { x: p.box.x - 6.0, y: t.y - chart_size / 2.0, align: Right }, region))
-		months = List.map(Chart.roomy(measure, p.months, chart_size), |m| Scene.fixed(measure, Scene.data(m.label, chart_size, Theme.ink_faint), { x: m.x, y: p.box.y + p.box.h + 4.0, align: Center }, region))
+		months = List.map(Chart.roomy(measure, p.months, chart_size), |m| Scene.fixed(measure, Scene.data(m.label, chart_size, Theme.ink_faint), { x: held(measure, m, p.box), y: p.box.y + p.box.h + 4.0, align: Center }, region))
 		newest_label = if (value == "") [] else [Scene.fixed(measure, Scene.data(value, chart_size, Theme.ink), { x: newest.x, y: newest.y - chart_size - Marks.dot_r(Data) - 2.0, align }, region)]
 		List.join([ticks, months, newest_label])
+	}
+
+	# a month's label centred on its mark, held inside the plot's width so
+	# its first and last stay clear of the ticks and inside the card
+	held : Scene.Measure, { x : F32, label : Str }, Labels.Rect -> F32
+	held = |measure, m, box| {
+		half = measure(m.label, chart_size, Data) / 2.0
+		F32.max(box.x + half, F32.min(box.x + box.w - half, m.x))
 	}
 
 	# the line's segments, point to point, for the value label to keep off
@@ -342,9 +355,9 @@ expect {
 	l = { exercise: "Goblet Squat", points: [{ day: "2026-12-10", kg: 9.0718474 }, { day: "2026-12-24", kg: 11.3398093 }], e1rm: HoldsOnly, trend: NoEstimate, days: 2, last_day: "2026-12-24", last_sets: [], body: NoBody }
 	title = |units, x| (LiftPage.series_of(units, x)).map_ok(|s| s.title) ?? ""
 	vals = |units, x| (LiftPage.series_of(units, x)).map_ok(|s| List.map(s.pts, |p| F64.round_to_i64_try(p.v) ?? 0)) ?? []
-	title(Metric, l) == "heaviest weight a day, kg" and title(Imperial, l) == "heaviest weight a day, lb" and vals(Imperial, l) == [20, 25]
-		and title(Metric, { ..l, points: [], body: Reps([{ day: "2026-12-24", n: 15 }]) }) == "most reps in one set a day"
-		and title(Metric, { ..l, points: [], body: Holds([{ day: "2026-12-24", n: 60 }]) }) == "longest hold a day, s"
+	title(Metric, l) == "heaviest weight each day, kg" and title(Imperial, l) == "heaviest weight each day, lb" and vals(Imperial, l) == [20, 25]
+		and title(Metric, { ..l, points: [], body: Reps([{ day: "2026-12-24", n: 15 }]) }) == "most reps in a set each day"
+		and title(Metric, { ..l, points: [], body: Holds([{ day: "2026-12-24", n: 60 }]) }) == "longest hold each day, s"
 		and (LiftPage.series_of(Metric, { ..l, points: [] })).is_err()
 		and LiftStage.said("Goblet Squat", NoDemo) == "no movement to show for this lift yet"
 		and LiftStage.said("Goblet Squat", Movement("Dumbbell Goblet Squat")) == ""

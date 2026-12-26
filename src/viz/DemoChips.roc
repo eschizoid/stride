@@ -152,7 +152,7 @@ DemoChips :: [].{
 		)
 
 	icon_side : F32
-	icon_side = 12.0
+	icon_side = 14.0
 
 	shapes : List(Chip), F32, F32 -> List(Marks.Shape)
 	shapes = |cs, mx, my| List.join(List.map(cs, |c| Segmented.shapes(c.control, mx, my)))

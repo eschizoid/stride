@@ -425,12 +425,12 @@ LiftList :: [].{
 				v.shown,
 				|s|
 					match s.item.kind {
-						Head(_, tone) => List.map_with_index(s.item.lines, |line, i| at(line, head_size, Data, tone_c(tone), v.room.x, s.y + s.item.above + U64.to_f32(i) * head_pitch))
+						Head(_, tone) => List.map_with_index(s.item.lines, |line, i| at(line, head_size, Data, tone_c(tone), v.room.x, s.y + s.item.above + (head_pitch - head_size) / 2.0 + U64.to_f32(i) * head_pitch))
 						Row(l) => {
 							ink = if (l.exercise == open) Theme.ink else Theme.ink_muted
-							names = List.map_with_index(s.item.lines, |line, i| at(line, name_size, Prose, ink, v.room.x, s.y + row_pad + U64.to_f32(i) * name_pitch))
+							names = List.map_with_index(s.item.lines, |line, i| at(line, name_size, Prose, ink, v.room.x, s.y + row_pad + (name_pitch - name_size) / 2.0 + U64.to_f32(i) * name_pitch))
 							sets_y = s.y + row_pad + U64.to_f32(U64.max(List.len(s.item.lines), 1)) * name_pitch
-							List.concat(names, List.map_with_index(s.item.sets, |line, i| at(line, sets_size, Data, Theme.ink_faint, v.room.x, sets_y + U64.to_f32(i) * sets_pitch)))
+							List.concat(names, List.map_with_index(s.item.sets, |line, i| at(line, sets_size, Data, Theme.ink_faint, v.room.x, sets_y + (sets_pitch - sets_size) / 2.0 + U64.to_f32(i) * sets_pitch)))
 						}
 					},
 			),

@@ -216,9 +216,10 @@ Theme :: [].{
 	# sessions and the strength family's sport colour
 	strength_c : Color.Rgba
 	strength_c = Color.from_hex_rgb(0xacac53)
-	# a working muscle on a lift's demo body, and nothing else: it may sit
-	# near rowing's green because it appears only on the body, never in a
-	# chart, and a mistake's mark never shows beside it
+	# a working muscle on a lift's demo body and on the bars beside it that
+	# list the muscles the lift works, and nothing else: it may sit near
+	# rowing's green because it appears only on the lifts page, where
+	# rowing's colour never shows, and a mistake's mark never shows beside it
 	muscle_c : Color.Rgba
 	muscle_c = Color.from_hex_rgb(0x2db84d)
 	# the faint steel the window's backdrop glows with at its top

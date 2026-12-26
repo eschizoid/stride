@@ -25,8 +25,9 @@ LiftPage :: [].{
 	# the stage's columns and the monthly weight chart stands under the
 	# numbers. Half: the list a column at the left, the stage over the numbers
 	# in the column at its right, and the charts' row under them split at the
-	# same x, drawn while the top band keeps band_least. Narrow: the same
-	# columns, the numbers card numbers_narrow tall, and no charts' row.
+	# same x, drawn while the top band holds the stage's least over the
+	# numbers card's, so the charts give way before the body does. Narrow: the
+	# same columns, the numbers card numbers_least tall, and no charts' row.
 	Page : { list : Labels.Rect, stage : Labels.Rect, facts : Labels.Rect, weeks : Labels.Rect, tons : Labels.Rect, charts : Bool, wide : Bool }
 
 	# the charts' row, whatever the window's height: a taller window gives its
@@ -34,7 +35,7 @@ LiftPage :: [].{
 	bottom_h : F32
 	bottom_h = 120
 
-	# the least height the cards keep above the charts' row
+	# the least height the cards keep above the charts' row on a Full window
 	band_least : F32
 	band_least = 250
 
@@ -106,7 +107,7 @@ LiftPage :: [].{
 		cw = r - l
 		gap = Theme.card_gap
 		room = foot - top
-		charts = !(Theme.narrow(win.w)) and room - bottom_h - gap >= band_least
+		charts = !(Theme.narrow(win.w)) and room - bottom_h - gap >= (if (Theme.full(win.w)) band_least else least + gap + numbers_least)
 		band_bottom = if (charts) foot - bottom_h - gap else foot
 		band_h = F32.max(0.0, band_bottom - top)
 		row_y = band_bottom + gap

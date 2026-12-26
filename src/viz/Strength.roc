@@ -40,6 +40,10 @@ Strength :: [].{
 	small_pitch : F32
 	small_pitch = 15
 
+	# a small text sits in the middle of its line's pitch
+	small_drop : F32
+	small_drop = (small_pitch - small_size) / 2.0
+
 	# a month counts as measured when at least half its strength sessions have
 	# sets; below that its tonnage says more about logging than lifting
 	measured : Db.TonMonth -> Bool
@@ -136,49 +140,81 @@ Strength :: [].{
 			if (List.any(weeks, |w| w.total > w.with_sets)) [{ name: "no sets logged", role: Compare }] else [],
 		)
 
-	# the key's swatches and names from its first swatch's left edge
-	weeks_key_at : Scene.Measure, List(Db.StrengthWeek), F32, F32 -> List({ name : Str, role : Chart.Role, swatch : Labels.Rect, text_x : F32 })
-	weeks_key_at = |measure, weeks, x0, y|
+	# the key's swatches and names from (x0, y), an item that would pass the
+	# right edge starting a row below at `left`
+	weeks_key_at : Scene.Measure, List(Db.StrengthWeek), F32, F32, F32, F32 -> List({ name : Str, role : Chart.Role, swatch : Labels.Rect, text_x : F32 })
+	weeks_key_at = |measure, weeks, left, x0, y, right|
 		List.fold(
 			weeks_parts(weeks),
-			{ at: x0, row: [] },
+			{ at: x0, y, row: [] },
 			|acc, k| {
-				box = Marks.swatch_box(acc.at, y, small_size)
+				tw = measure(k.name, small_size, Data)
+				ends = |x| Marks.label_x(Marks.swatch_box(x, 0.0, small_size)) + tw
+				wrap = acc.at > left and ends(acc.at) > right
+				x = if (wrap) left else acc.at
+				ky = if (wrap) acc.y + small_pitch else acc.y
+				box = Marks.swatch_box(x, ky, small_size)
 				text_x = Marks.label_x(box)
-				{ at: text_x + measure(k.name, small_size, Data) + key_gap, row: List.append(acc.row, { name: k.name, role: k.role, swatch: box, text_x }) }
+				{ at: text_x + tw + key_gap, y: ky, row: List.append(acc.row, { name: k.name, role: k.role, swatch: box, text_x }) }
 			},
 		).row
 
 	WeeksHead : { key : List({ name : Str, role : Chart.Role, swatch : Labels.Rect, text_x : F32 }), bars_top : F32 }
 
+	# the key beside the heading where it fits on its line, else from the
+	# row under it, as many rows as it needs; the bars start under the last
 	weeks_head : Scene.Measure, List(Db.StrengthWeek), Labels.Rect -> WeeksHead
 	weeks_head = |measure, weeks, room| {
-		beside = weeks_key_at(measure, weeks, room.x + measure(weeks_heading, small_size, Data) + key_gap, room.y)
-		under = weeks_key_at(measure, weeks, room.x, room.y + small_pitch)
-		fits = List.all(beside, |k| k.text_x + measure(k.name, small_size, Data) <= room.x + room.w)
-		if (fits) { key: beside, bars_top: room.y + small_pitch + 6.0 } else { key: under, bars_top: room.y + 2.0 * small_pitch + 6.0 }
+		right = room.x + room.w
+		beside = weeks_key_at(measure, weeks, room.x, room.x + measure(weeks_heading, small_size, Data) + key_gap, room.y + small_drop, right)
+		fits = List.all(beside, |k| k.swatch.y < room.y + small_pitch)
+		key = if (fits) beside else weeks_key_at(measure, weeks, room.x, room.x, room.y + small_pitch + small_drop, right)
+		last_y = List.fold(key, room.y + small_drop, |a, k| F32.max(a, k.swatch.y))
+		rows = F32.round_to_i64_try((last_y - room.y - small_drop) / small_pitch) ?? 0
+		{ key, bars_top: room.y + I64.to_f32(rows + 1) * small_pitch + 6.0 }
 	}
 
 	# the row under the bars naming the axis's two ends
 	weeks_foot : F32
 	weeks_foot = 14.0
 
-	# the room between a tick's label and the plot
+	# the room between a tick's label and the plot, and the least room
+	# between two ticks
 	tick_gap : F32
 	tick_gap = 8.0
 
+	tick_least : F32
+	tick_least = 13.0
+
 	WeeksAxis : { box : Labels.Rect, ticks : List(Chart.Tick), hi : F32 }
 
+	# The axis in the room under the key: the count scale, its step widened
+	# (1, 2, 5, 10 sessions) until its ticks stand tick_least apart, the
+	# ticks' labels right-aligned tick_gap before the bars.
 	weeks_axis : Scene.Measure, Ui.Model, Labels.Rect -> WeeksAxis
 	weeks_axis = |measure, model, room| {
-		sc = count_scale(model.lifts.strength.weeks)
+		weeks = model.lifts.strength.weeks
+		top = (weeks_head(measure, weeks, room)).bars_top
+		h = F32.max(1.0, room.y + room.h - weeks_foot - top)
+		sc = spaced(count_scale(weeks), weeks, h)
 		scale = { lo: 0.0, hi: sc.hi }
 		probe = Chart.ticks(scale, { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, sc.step, Points)
 		x = room.x + List.fold(probe, 0.0, |a, t| F32.max(a, measure(t.label, small_size, Data))) + tick_gap
-		top = (weeks_head(measure, model.lifts.strength.weeks, room)).bars_top
-		box = { x, y: top, w: room.x + room.w - x, h: F32.max(1.0, room.y + room.h - weeks_foot - top) }
+		box = { x, y: top, w: room.x + room.w - x, h }
 		{ box, ticks: Chart.ticks(scale, box, sc.step, Points), hi: sc.hi }
 	}
+
+	# a count scale whose ticks stand at least tick_least apart in `h`
+	spaced : { hi : F32, step : F32 }, List(Db.StrengthWeek), F32 -> { hi : F32, step : F32 }
+	spaced = |sc, weeks, h|
+		if h * sc.step / sc.hi >= tick_least or sc.step >= sc.hi {
+			sc
+		} else {
+			step = if (sc.step == 1.0 or sc.step == 10.0) sc.step * 2.0 else if (sc.step == 2.0) 5.0 else sc.step * 2.0
+			most = List.fold(weeks, 3, |a, w| I64.max(a, w.total))
+			k = F32.round_to_i64_try(step) ?? 1
+			spaced({ hi: I64.to_f32(((most + k - 1) // k) * k), step }, weeks, h)
+		}
 
 	# Sessions a week on a scale from zero to at least three, its top on a
 	# round count, with a tick at every step of 1, 2 or 5 sessions that
@@ -345,7 +381,7 @@ Strength :: [].{
 	ton_top = 30
 
 	rows_gap : F32
-	rows_gap = 4
+	rows_gap = 7
 
 	row_pitch : F32
 	row_pitch = 13
@@ -565,7 +601,7 @@ Strength :: [].{
 		if bare(model) {
 			lone = lone_card(model)
 			room = Marks.room(lone)
-			said = List.map_with_index(LiftPage.wrap(measure, empty_text(model), 13.0, Data, room.w), |l, i| at_in(lone)(l, 13.0, room.x, room.y + U64.to_f32(i) * 17.0, Theme.ink_muted))
+			said = List.map_with_index(LiftPage.wrap(measure, empty_text(model), 13.0, Data, room.w), |l, i| at_in(lone)(l, 13.0, room.x, room.y + 2.0 + U64.to_f32(i) * 17.0, Theme.ink_muted))
 			List.join([lead, said, footer])
 		} else {
 			List.join([lead, LiftList.texts(model, measure, f.list), stage, LiftFacts.texts(measure, f.card), weeks_texts(model, measure, f.page), ton_texts(model, measure, f.page), footer])
@@ -585,14 +621,14 @@ Strength :: [].{
 			card = page.weeks
 			at = |s, x, y, c, align| Scene.fixed(measure, Scene.data(s, small_size, c), { x, y, align }, card)
 			head = weeks_head(measure, model.lifts.strength.weeks, room)
-			heading = List.map_with_index(LiftPage.wrap(measure, weeks_heading, small_size, Data, room.w), |l, i| at(l, room.x, room.y + U64.to_f32(i) * small_pitch, Theme.ink_faint, Left))
+			heading = List.map_with_index(LiftPage.wrap(measure, weeks_heading, small_size, Data, room.w), |l, i| at(l, room.x, room.y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_faint, Left))
 			key = List.map(head.key, |k| at(k.name, k.text_x, k.swatch.y + (k.swatch.h - small_size) / 2.0, Theme.ink_muted, Left))
 			chart =
 				if List.is_empty(model.lifts.strength.weeks) {
 					[]
 				} else {
 					wa = weeks_axis(measure, model, room)
-					ends_y = wa.box.y + wa.box.h + 3.0
+					ends_y = wa.box.y + wa.box.h + 4.5
 					both = measure("12 weeks ago", small_size, Data) + 8.0 + measure("this week so far", small_size, Data) <= room.x + room.w - wa.box.x
 					List.join([
 						if (both) [at("12 weeks ago", wa.box.x, ends_y, Theme.ink_faint, Left)] else [],
@@ -620,8 +656,8 @@ Strength :: [].{
 			room = Marks.room(page.tons)
 			card = page.tons
 			at = |s, x, y, c, align| Scene.fixed(measure, Scene.data(s, small_size, c), { x, y, align }, card)
-			heading = List.map_with_index(LiftPage.wrap(measure, ton_heading, small_size, Data, room.w), |l, i| at(l, room.x, room.y + U64.to_f32(i) * small_pitch, Theme.ink_faint, Left))
-			words_at = |text, y| List.map_with_index(LiftPage.wrap(measure, text, small_size, Data, room.w), |l, i| at(l, room.x, y + U64.to_f32(i) * small_pitch, Theme.ink_muted, Left))
+			heading = List.map_with_index(LiftPage.wrap(measure, ton_heading, small_size, Data, room.w), |l, i| at(l, room.x, room.y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_faint, Left))
+			words_at = |text, y| List.map_with_index(LiftPage.wrap(measure, text, small_size, Data, room.w), |l, i| at(l, room.x, y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_muted, Left))
 			below = room.y + small_pitch + 8.0
 			body =
 				if none_logged(sv.tonnage) {
@@ -639,13 +675,13 @@ Strength :: [].{
 					List.join([
 						List.map_with_index(g.slots, |m, i| under(month_label(m), i, months_y)),
 						if (g.cover) List.map_with_index(g.slots, |m, i| under(coverage_label(m), i, months_y + row_pitch)) else [],
-						List.keep_oks(List.map_with_index(g.slots, |m, i| { m, i }), |e| if (plotted(e.m)) Ok(at(ton_label(units, e.m.kg), pt_at(e.i, e.m.kg).x, pt_at(e.i, e.m.kg).y - small_size - Marks.dot_r(Data) - 1.0, Theme.ink, Center)) else Err(Unplotted)),
+						List.keep_oks(List.map_with_index(g.slots, |m, i| { m, i }), |e| if (plotted(e.m)) Ok(at(ton_label(units, e.m.kg), pt_at(e.i, e.m.kg).x, pt_at(e.i, e.m.kg).y - small_size - Marks.dot_r(Data) - 1.5, Theme.ink, Center)) else Err(Unplotted)),
 						List.map(g.key, |k| at(k.name, k.text_x, k.y, Theme.ink_muted, Left)),
 					])
 				} else if !(ton_charted(sv.tonnage)) {
 					words = words_at(ton_short_text(finished(sv.tonnage)), below)
 					cap_y = below + U64.to_f32(List.len(words)) * small_pitch + 4.0
-					List.concat(words, List.join(List.map_with_index(tonnage_caption(units, sv.tonnage), |l, i| List.map_with_index(LiftPage.wrap(measure, l, small_size, Data, room.w), |t, j| at(t, room.x, cap_y + U64.to_f32(i + j) * small_pitch, Theme.ink_faint, Left)))))
+					List.concat(words, List.map_with_index(List.join(List.map(tonnage_caption(units, sv.tonnage), |l| LiftPage.wrap(measure, l, small_size, Data, room.w))), |t, i| at(t, room.x, cap_y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_faint, Left)))
 				} else {
 					[]
 				}

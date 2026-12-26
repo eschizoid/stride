@@ -213,6 +213,14 @@ LiftFacts :: [].{
 	small_pitch : F32
 	small_pitch = 13
 
+	# A text sits in the middle of its line's pitch: a row's line drops
+	# row_drop under its top, a value on the lines under its label value_drop.
+	row_drop : F32
+	row_drop = (fact_pitch - fact_size) / 2.0
+
+	value_drop : F32
+	value_drop = (value_pitch - fact_size) / 2.0
+
 	# the least room between a label and its value on one line
 	fact_gap : F32
 	fact_gap = 8
@@ -281,7 +289,7 @@ LiftFacts :: [].{
 		lw = measure(f.label, fact_size, Data)
 		vw = measure(whole, fact_size, Data)
 		beside = lw + fact_gap + vw <= room.w
-		label = [line(f.label, room.x, y, Left, fact_size, Data, Theme.ink_faint)]
+		label = [line(f.label, room.x, y + row_drop, Left, fact_size, Data, Theme.ink_faint)]
 		# the value's parts on one line ending at the right edge
 		one = |vy|
 			if f.tail == "" {
@@ -292,18 +300,18 @@ LiftFacts :: [].{
 			}
 		value =
 			if beside {
-				{ lines: one(y), h: fact_pitch }
+				{ lines: one(y + row_drop), h: fact_pitch }
 			} else if vw <= room.w {
-				{ lines: one(y + fact_pitch), h: fact_pitch + value_pitch }
+				{ lines: one(y + fact_pitch + value_drop), h: fact_pitch + value_pitch }
 			} else {
 				head = LiftPage.wrap(measure, if (f.tail == "") f.value else "${f.value},", fact_size, Data, room.w)
 				tail = if (f.tail == "") [] else LiftPage.wrap(measure, f.tail, fact_size, Data, room.w)
-				hl = List.map_with_index(head, |t, i| line(t, right, y + fact_pitch + U64.to_f32(i) * value_pitch, Right, fact_size, Data, tone_c(f.tone)))
-				tl = List.map_with_index(tail, |t, i| line(t, right, y + fact_pitch + U64.to_f32(List.len(head) + i) * value_pitch, Right, fact_size, Data, tone_c(f.tail_tone)))
+				hl = List.map_with_index(head, |t, i| line(t, right, y + fact_pitch + value_drop + U64.to_f32(i) * value_pitch, Right, fact_size, Data, tone_c(f.tone)))
+				tl = List.map_with_index(tail, |t, i| line(t, right, y + fact_pitch + value_drop + U64.to_f32(List.len(head) + i) * value_pitch, Right, fact_size, Data, tone_c(f.tail_tone)))
 				{ lines: List.concat(hl, tl), h: fact_pitch + U64.to_f32(List.len(head) + List.len(tail)) * value_pitch }
 			}
 		under = if (f.under == "") [] else LiftPage.wrap(measure, f.under, small_size, Data, room.w)
-		ul = List.map_with_index(under, |t, i| line(t, right, y + value.h + U64.to_f32(i) * small_pitch, Right, small_size, Data, Theme.ink_faint))
+		ul = List.map_with_index(under, |t, i| line(t, right, y + value.h + 1.0 + U64.to_f32(i) * small_pitch, Right, small_size, Data, Theme.ink_faint))
 		{ lines: List.join([label, value.lines, ul]), h: value.h + U64.to_f32(List.len(under)) * small_pitch }
 	}
 
@@ -312,7 +320,7 @@ LiftFacts :: [].{
 	small : Scene.Measure, List(Str), Labels.Rect, F32, F32 -> { lines : List(Line), h : F32 }
 	small = |measure, words, room, y, pitch| {
 		ls = List.join(List.map(words, |t| LiftPage.wrap(measure, t, small_size, Data, room.w)))
-		{ lines: List.map_with_index(ls, |t, i| line(t, room.x, y + U64.to_f32(i) * pitch, Left, small_size, Data, Theme.ink_faint)), h: U64.to_f32(List.len(ls)) * pitch }
+		{ lines: List.map_with_index(ls, |t, i| line(t, room.x, y + (pitch - small_size) / 2.0 + U64.to_f32(i) * pitch, Left, small_size, Data, Theme.ink_faint)), h: U64.to_f32(List.len(ls)) * pitch }
 	}
 
 	# the name, and while the movement shows on a window wider than Narrow
@@ -320,7 +328,7 @@ LiftFacts :: [].{
 	title_block : Scene.Measure, Str, Str, Labels.Rect, F32, F32 -> Block
 	title_block = |measure, name, drawn, room, y, size| {
 		names = LiftPage.wrap(measure, LiftPage.shown(name), size, Prose, room.w)
-		nl = List.map_with_index(names, |t, i| line(t, room.x, y + U64.to_f32(i) * name_pitch, Left, size, Prose, Theme.ink))
+		nl = List.map_with_index(names, |t, i| line(t, room.x, y + (name_pitch - size) / 2.0 + U64.to_f32(i) * name_pitch, Left, size, Prose, Theme.ink))
 		top = y + U64.to_f32(List.len(names)) * name_pitch
 		if drawn != "" and drawn != LiftPage.shown(name) {
 			c = small(measure, ["shown: ${drawn}"], room, top, caption_pitch)
@@ -474,7 +482,7 @@ LiftFacts :: [].{
 		match LiftPage.open_lift(model) {
 			Err(_) => {
 				said = LiftPage.wrap(measure, empty_text, fact_size, Data, room.w)
-				{ ..base, lines: List.map_with_index(said, |t, i| line(t, room.x, room.y + U64.to_f32(i) * fact_pitch, Left, fact_size, Data, Theme.ink_muted)) }
+				{ ..base, lines: List.map_with_index(said, |t, i| line(t, room.x, room.y + row_drop + U64.to_f32(i) * fact_pitch, Left, fact_size, Data, Theme.ink_muted)) }
 			}
 			Ok(l) => {
 				full = blocks(model, measure, l, room, strip_h)
@@ -538,17 +546,24 @@ LiftFacts :: [].{
 		strip = match c.strip {
 			Ok(s) => {
 				ticks = List.map(s.ticks, |t| at(line(t.label, s.box.x - 6.0, t.y - small_size / 2.0, Right, small_size, Data, Theme.ink_faint)))
-				months = List.map(Chart.roomy(measure, s.months, small_size), |m| Scene.fixed(measure, Scene.data(m.label, small_size, Theme.ink_faint), { x: m.x, y: s.box.y + s.box.h + 1.0, align: Center }, c.region))
+				months = List.map(
+					Chart.roomy(measure, s.months, small_size),
+					|m| {
+						half = measure(m.label, small_size, Data) / 2.0
+						Scene.fixed(measure, Scene.data(m.label, small_size, Theme.ink_faint), { x: F32.max(s.box.x + half, F32.min(s.box.x + s.box.w - half, m.x)), y: s.box.y + s.box.h + 4.0, align: Center }, c.region)
+					},
+				)
 				List.concat(ticks, months)
 			}
 			Err(_) => []
 		}
-		names = List.map(c.bars, |b| at(line(b.name, b.row.x + 4.0, b.row.y + 1.0, Left, small_size, Data, if (b.on) Theme.ink_muted else Theme.ink_faint)))
+		names = List.map(c.bars, |b| at(line(b.name, b.row.x + 4.0, b.row.y + 1.5, Left, small_size, Data, if (b.on) Theme.ink_muted else Theme.ink_faint)))
 		List.join([lines, strip, names])
 	}
 
 	# the strip's series: its top rule, its baseline, the line from day to
-	# day in lifting's colour with a dot on each day; and the muscles' bars,
+	# day in lifting's colour with a dot on each day while they are few
+	# enough to tell apart and on the newest always; and the muscles' bars,
 	# each from its baseline at the column's edge, in the body's muscle
 	# colour while lit and the rug's faint ink while not
 	series : Card -> List(Chart.Series)
@@ -558,7 +573,7 @@ LiftFacts :: [].{
 				Grid({ ys: [s.box.y], x0: s.box.x, x1: s.box.x + s.box.w }),
 				Baseline({ x0: s.box.x, x1: s.box.x + s.box.w, y: s.box.y + s.box.h }),
 				Line({ pts: s.pts, role: Strength, how: Straight }),
-				Dots({ pts: s.pts, size: Changed, role: Strength }),
+				Dots({ pts: if (List.len(s.pts) <= 40) s.pts else List.take_last(s.pts, 1), size: Changed, role: Strength }),
 			]
 			Err(_) => []
 		}
@@ -660,7 +675,7 @@ expect {
 	under = LiftFacts.row(m, { ..LiftFacts.fact("heaviest weight", "8 kg to 18 kg", Plain), tail: "up 10 kg", tail_tone: Gain }, room, 0.0)
 	long = LiftFacts.row(m, LiftFacts.fact("last 12 weeks", "no trend yet: 1 day in 12 weeks, needs 4 over 8 weeks", Reason), room, 0.0)
 	beside.h == 17.0 and List.len(beside.lines) == 2
-		and under.h == 32.0 and List.map(under.lines, |l| l.y) == [0.0, 17.0, 17.0] and List.map(under.lines, |l| l.color) == [Theme.ink_faint, Theme.ink, Theme.tsb_c]
+		and under.h == 32.0 and List.map(under.lines, |l| l.y) == [2.5, 18.5, 18.5] and List.map(under.lines, |l| l.color) == [Theme.ink_faint, Theme.ink, Theme.tsb_c]
 		and List.all(long.lines, |l| !(Str.contains(l.text, "...")) and m(l.text, 12.0, Data) <= 150.0) and long.h == 17.0 + 3.0 * 15.0
 		and LiftFacts.more_line(m, 2, 400.0) == "2 more below: the window is too short" and LiftFacts.more_line(m, 2, 100.0) == "2 more below"
 }

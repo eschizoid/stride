@@ -15,9 +15,10 @@ DemoStage :: [].{
 	# The lifts page's stage while the open lift's movement shows or opens.
 	# The picture has its own rectangle, the stage card's whole width from
 	# its top edge down to the band at the card's foot, and no word, number
-	# or chip stands inside it. The 3D pass clears depth only, so the card's
-	# rounded corners stay, and the camera keeps a margin round the box the
-	# movement sweeps (DemoDraw.draw_in!), so the body never meets the edge.
+	# or chip stands inside it. The body is drawn into a picture of its own
+	# on a clear ground, so the card's rounded corners show round it, and the
+	# camera fits the box the movement sweeps with a twelfth to spare
+	# (DemoView), so the body never meets the edge.
 	#
 	# The band, on a stage whose room is at least wide_least wide: a row
 	# holding the words "watch for" at the left and the clock's chips at the

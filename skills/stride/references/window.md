@@ -43,10 +43,11 @@ Antigravity asks for every command. Never ask the athlete to skip approvals or g
      `munich`, `mexico city`); a request still names a place by its index in `focus.places`. `map_id=<activity id>`
      opens it on that session's route with its card up. Either switches to the map when the request names no view.
    - `lift`: the lifts tab on one lift, named as the athlete logged it (`lift="Goblet Squat"`, case aside), with its
-     heaviest weights, last sets, estimated one-rep max and next day in the plan. It switches to the lifts tab when the
-     request names no view, and `focus.lift` names the lift open there, so "is this right?" needs no name. A name no
-     logged lift reads as is refused before the write, with up to three logged names that hold it; take the whole name
-     from the message or from `stride strength`.
+     last sets, its heaviest weight with its change, its estimated one-rep max with its 12-week trend, its next day in
+     the plan and, while its 3D movement shows, the muscles it works. It switches to the lifts tab when the request
+     names no view, and `focus.lift` names the lift open there, so "is this right?" needs no name. A name no logged lift
+     reads as is refused before the write, with up to three logged names that hold it; take the whole name from the
+     message or from `stride strength`.
    - `mistake`, `form`, `muscle`: the lift's movement on the stage's 3D body. `mistake=knees` (or its label,
      `mistake="Knees cave in"`) shows how that mistake looks, `form=right` the movement done right in its place,
      `muscle=Quads` one muscle alone. Show a mistake when the athlete asks how a lift is done or what to watch for, or
