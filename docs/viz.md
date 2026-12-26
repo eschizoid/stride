@@ -271,10 +271,10 @@ week. A week whose share leaves such time out reads its share marked `*` (`90%*`
 `?`, and the note row says what the two marks mean (`? not known, * partly`). The headline gives the hours left out and
 what settles which weeks, in words that need no term:
 `How hard 3.0 h of these weeks were is not known: stride knows of no hard effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it.`
-Older weeks stay not known. When that sentence would leave the plot under `Zones.plot_least`, the headline
-shortens the hours to one clause, then leaves them to the tiles; the estimate after it stays. The newest
-week's tile and the twelve-week share add the hours not known, and the week in focus names them. When no week holds any
-other split, the card's line gives the hours and what settles them.
+Older weeks stay not known. When that sentence would leave the plot under `Zones.plot_least`, the headline shortens the
+hours to one clause, then leaves them to the tiles; the estimate after it stays. The newest week's tile and the
+twelve-week share add the hours not known, and the week in focus names them. When no week holds any other split, the
+card's line gives the hours and what settles them.
 
 The key names the three classes and, with heart-rate zones set, the zones each spans: `easy, zones 1-2`,
 `moderate, zone 3`, `hard, zones 4-5`, then the dashed line's `80% easy`. The row under it says which zones classified

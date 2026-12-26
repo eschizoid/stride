@@ -207,7 +207,8 @@ since each derives the same threshold again, and no heart rate is there to judge
    so neither changes.
 
 `split_source_used` is a new stored column (schema v89), so `metrics_rev` 73 rescores every row once; the view reads it,
-and no other stored number moves. Measured on the fake athletes, each built by the binary before and after, with the
-counts in the pull request: `strapless-easy`'s sessions, `gaps`' rides and runs, `phone-runner`'s strapless runs and
-`strapless-runner`'s runs go from a split read against an unjudged threshold to not known; every athlete whose sessions
-heart rate splits reads as before, and so do runs and rides whose threshold heart rate judged.
+and no other stored number moves. Measured on the fake athletes, each built once and read with the rule and without it,
+with the counts in the pull request: `strapless-easy`'s sessions, `gaps`' rides and runs, `phone-runner`'s strapless
+runs, `strapless-runner`'s runs, and `rich`'s and `rower`'s erg rows without a strap go from a split read against an
+unjudged threshold to not known; every athlete whose sessions heart rate splits reads as before, and so do runs and
+rides whose threshold heart rate judged.
