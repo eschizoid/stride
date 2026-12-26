@@ -45,7 +45,7 @@ DemoStage :: [].{
 
 	# the most muscles the numbers card lists
 	bars_most : U64
-	bars_most = 6
+	bars_most = 10
 
 	text_size : F32
 	text_size = 11

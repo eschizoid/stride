@@ -398,13 +398,15 @@ them, and `none: no weight logged` for its one-rep max and its trend; `none: eve
 uneven spread, `no trend: last estimate 3 Oct, over 4 weeks ago`, and `no trend: no one-rep max to read`. While the
 movement shows, the card also carries `shown: Dumbbell Goblet Squat` under the name when the exercise drawn has another
 name (beside the coach panel it has no room for it), the lift's heaviest weight each day as a strip 22 tall with its top
-tick and its zero (shrunk to 12 before anything drops), and `muscles it works, most first`, each a row of its name and a
-bar from the strip's left edge, square at its baseline and rounded at its value end, at most 64 long, in the body's
-muscle colour, all faint while a mistake is shown; a click on a muscle's row shows that muscle alone. A card too short
-for all of it drops from the end, the muscles first, a row at a time from the least working while their heading and a
-row still fit, then the strip, then facts from the bottom, and ends in `2 more below: the window is too short`
-(`2 more below` where the words do not fit). While no lift has its sets logged one card spans the stage's and the
-numbers' columns and says once, at 13 points, what stands there and what fills it.
+tick and its zero (shrunk to 12 before anything drops), and `muscles it works, most first`, in two columns where the
+card holds both (one otherwise), filled down the first, each a row of its name and a bar 40 long at most, from the
+strip's left edge in the first column and 128 further in the second, square at its baseline and rounded at its value
+end, scaled to the muscle that works most, in the body's muscle colour, all faint while a mistake is shown; a click on a
+muscle's row shows that muscle alone. A card too short for all of it drops from the end, the muscles first, whole rows
+from the end, the most working kept, while their heading and a row still fit, then the strip, then facts from the
+bottom, and ends in `2 more below: the window is too short` (`2 more below` where the words do not fit). While no lift
+has its sets logged one card spans the stage's and the numbers' columns and says once, at 13 points, what stands there
+and what fills it.
 
 Under the cards, `lifting sessions each week` charts twelve Monday-started weeks of strength sessions as stacks split
 into sessions with sets logged and without, the current week faded, under a heading whose key puts a swatch in each

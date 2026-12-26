@@ -690,7 +690,7 @@ expect {
 	p = LiftFacts.page(m)
 	texts = List.map(Strength.scene(m, GateKit.measure), |x| x.item.text)
 	boxes = List.map(Strength.boxes(m), |b| b.key)
-	List.contains(boxes, "the numbers card") and !(List.contains(boxes, "the stage card"))
+	List.contains(boxes, "the numbers card") and !(List.contains(boxes, "the stage card")) and (LiftFacts.card(m, GateKit.measure)).region == LiftFacts.merged(p)
 		and List.any(Strength.boxes(m), |b| b.box.x == p.stage.x and b.box.x + b.box.w == p.facts.x + p.facts.w)
 		and List.any(texts, |t| Str.starts_with(t, "a lift's numbers stand here"))
 		and List.all(texts, |t| !(Str.contains(t, "nothing to show")))
@@ -713,3 +713,21 @@ expect List.all(
 		v.off + v.n_shown >= v.total or last_is_row
 	},
 )
+
+# A lift whose exercise lists six muscles, as Barbell Squat does, holds
+# them all on the default window: two columns of three rows, and no line
+# saying the window is too short.
+expect {
+	trend = Fit({ kg_per_week: 2.0, lo_kg_per_week: 1.5, hi_kg_per_week: 2.5, start_kg: 80.0, end_kg: 217.0, direction: Rising, days: 11, approx_days: 0, from: "2026-08-20", to: "2026-11-09", span_days: 81 })
+	l = GateLifts.lift("Back Squat", List.map(GateKit.seq(11), |d| { day: "2026-${if (d <= 5) "09" else "10"}-${GateKit.two(d * 2)}", kg: 60.0 + 10.3 * I64.to_f64(d - 1) }), Est({ kg: 217.0, reps: 5, approx: Bool.False }), trend)
+	base = { ..GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), view: 9 }
+	m0 = GateLifts.moving({ ..base, lifts: { ..base.lifts, strength: { ..GateLifts.strength_of(Metric), lifts: [l], plan: [] }, open: l.exercise } }, None)
+	six = [{ name: "Quads", share: 1.0 }, { name: "Glutes", share: 0.8 }, { name: "Adductors", share: 0.5 }, { name: "Hamstrings", share: 0.4 }, { name: "Lower Back", share: 0.35 }, { name: "Core", share: 0.3 }]
+	m = match m0.lifts.demo.shown {
+		Opening(s) => { ..m0, lifts: { ..m0.lifts, demo: { ..m0.lifts.demo, shown: Opening({ ..s, name: "Barbell Squat", muscles: six }) } } }
+		_ => m0
+	}
+	c = LiftFacts.card(m, GateKit.measure)
+	List.len(c.bars) == 6 and List.len(List.keep_if(c.bars, |b| b.bar.x > (LiftFacts.page(m)).facts.x + 140.0)) == 3
+		and !(List.any(c.lines, |ln| Str.contains(ln.text, " more below")))
+}

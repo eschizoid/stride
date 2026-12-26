@@ -272,7 +272,7 @@ LiftFacts :: [].{
 	muscle_pitch = 12
 
 	bar_most : F32
-	bar_most = 64
+	bar_most = 40
 
 	bar_h : F32
 	bar_h = 6
@@ -396,24 +396,42 @@ LiftFacts :: [].{
 	# bar from the column's edge as long as its share beside the muscle
 	# that works most, at most bar_most (DemoStage.ranked, lit by
 	# DemoStage.lit).
-	muscles_block : Scene.Measure, StateLifts.Shown, StateLifts.Ask, Labels.Rect, F32 -> Block
-	muscles_block = |measure, s, ask, room, y| {
-		ms = DemoStage.ranked(s.muscles)
+	muscles_block : Scene.Measure, StateLifts.Shown, StateLifts.Ask, Labels.Rect, F32, U64 -> Block
+	muscles_block = |measure, s, ask, room, y, k| {
+		ms = List.take_first(DemoStage.ranked(s.muscles), k)
 		top = y + DemoStage.gap_between
 		head = small(measure, [muscles_text], room, top, caption_pitch)
 		most = List.fold(ms, 0.0, |a, m| F32.max(a, m.share))
-		at = F32.max(column, List.fold(ms, 0.0, |a, m| F32.max(a, measure(m.name, small_size, Data))) + 6.0)
-		reach = F32.max(2.0, F32.min(bar_most, room.w - at))
+		cols = columns_in(room.w, List.len(ms))
+		rows = muscle_rows_of(List.len(ms), cols)
 		bars = List.map_with_index(
 			ms,
 			|m, i| {
-				ry = top + head.h + U64.to_f32(i) * muscle_pitch
+				col = i // rows
+				ry = top + head.h + U64.to_f32(i % rows) * muscle_pitch
+				cx = room.x + U64.to_f32(col) * muscle_col
 				share = if (most > 0.0) m.share / most else 0.0
-				{ name: m.name, index: m.index, row: { x: room.x - 4.0, y: ry - 1.0, w: room.w + 4.0, h: muscle_pitch }, bar: { x: room.x + at, y: ry + 3.0, w: F32.max(2.0, reach * share), h: bar_h }, on: DemoStage.lit(ask, m.index) }
+				{ name: m.name, index: m.index, row: { x: cx - 4.0, y: ry - 1.0, w: (if (cols > 1) muscle_col else room.w + 4.0), h: muscle_pitch }, bar: { x: cx + column, y: ry + 3.0, w: F32.max(2.0, bar_most * share), h: bar_h }, on: DemoStage.lit(ask, m.index) }
 			},
 		)
-		{ lines: head.lines, h: DemoStage.gap_between + head.h + U64.to_f32(List.len(ms)) * muscle_pitch, strip: Err(NoStrip), bars }
+		{ lines: head.lines, h: DemoStage.gap_between + head.h + U64.to_f32(rows) * muscle_pitch, strip: Err(NoStrip), bars }
 	}
+
+	# The muscles stand in two columns, filled down the first and then the
+	# second, where the room holds both (muscle_col and a column's name and
+	# bar, two_from wide), and in one otherwise; a single muscle takes one
+	# row.
+	muscle_col : F32
+	muscle_col = 128
+
+	two_from : F32
+	two_from = muscle_col + column + bar_most
+
+	columns_in : F32, U64 -> U64
+	columns_in = |w, n| if (w >= two_from and n > 1) 2 else 1
+
+	muscle_rows_of : U64, U64 -> U64
+	muscle_rows_of = |n, cols| U64.max(1, (n + cols - 1) // cols)
 
 	muscles_text : Str
 	muscles_text = "muscles it works, most first"
@@ -442,8 +460,8 @@ LiftFacts :: [].{
 	# block gap under it, the one-rep max, the next day in the plan and,
 	# while the movement shows, the strip (for a lift of two days or more)
 	# and the muscles.
-	blocks : Ui.Model, Scene.Measure, Db.Lift, Labels.Rect, F32 -> List(Block)
-	blocks = |model, measure, l, room, ph| {
+	blocks : Ui.Model, Scene.Measure, Db.Lift, Labels.Rect, F32, U64 -> List(Block)
+	blocks = |model, measure, l, room, ph, k| {
 		sv = model.lifts.strength
 		connected = model.settings.stored.connected
 		shown = shown_for(model, l)
@@ -469,7 +487,7 @@ LiftFacts :: [].{
 					_ => []
 				}
 				y6 = y5 + List.fold(strip, 0.0, |acc, b| acc + b.h)
-				muscles = if (List.is_empty(s.muscles)) [] else [muscles_block(measure, s, model.lifts.demo.ask, room, y6)]
+				muscles = if (List.is_empty(s.muscles)) [] else [muscles_block(measure, s, model.lifts.demo.ask, room, y6, k)]
 				List.concat(strip, muscles)
 			}
 			Err(_) => []
@@ -482,7 +500,7 @@ LiftFacts :: [].{
 	need : Ui.Model, Scene.Measure, F32 -> F32
 	need = |model, measure, w|
 		match LiftPage.open_lift(model) {
-			Ok(l) => List.fold(blocks(model, measure, l, { x: 0.0, y: 0.0, w: F32.max(0.0, w - 2.0 * Theme.card_pad), h: 1000000.0 }, strip_h), 2.0 * Theme.card_pad, |acc, b| acc + b.h)
+			Ok(l) => List.fold(blocks(model, measure, l, { x: 0.0, y: 0.0, w: F32.max(0.0, w - 2.0 * Theme.card_pad), h: 1000000.0 }, strip_h, DemoStage.bars_most), 2.0 * Theme.card_pad, |acc, b| acc + b.h)
 			Err(_) => numbers_least
 		}
 
@@ -520,15 +538,16 @@ LiftFacts :: [].{
 				{ ..base, lines: List.map_with_index(said, |t, i| line(t, room.x, room.y + (empty_pitch - empty_size) / 2.0 + U64.to_f32(i) * empty_pitch, Left, empty_size, Data, Theme.ink_muted)) }
 			}
 			Ok(l) => {
-				full = blocks(model, measure, l, room, strip_h)
+				full = blocks(model, measure, l, room, strip_h, DemoStage.bars_most)
 				total = List.fold(full, 0.0, |acc, b| acc + b.h)
 				over = total - room.h
 				has_strip = List.any(full, |b| b.strip.is_ok())
-				bs = if (over > 0.0 and has_strip) blocks(model, measure, l, room, strip_h - F32.min(strip_h - strip_least, over)) else full
+				ph = if (over > 0.0 and has_strip) strip_h - F32.min(strip_h - strip_least, over) else strip_h
+				bs = if (ph < strip_h) blocks(model, measure, l, room, ph, DemoStage.bars_most) else full
 				sum = List.fold(bs, 0.0, |acc, b| acc + b.h)
 				# the muscles, last, drop a row at a time from the end, the most
 				# working kept, while their heading and one row still fit
-				rows = muscle_rows(bs, sum, room.h - caption_pitch)
+				rows = muscle_cut(bs, sum, room.h - caption_pitch, room.w).map_ok(|c| { kept: blocks(model, measure, l, room, ph, c.k), left: c.left })
 				kept_left =
 					if sum <= room.h + 0.01 {
 						{ kept: bs, left: 0 }
@@ -561,20 +580,23 @@ LiftFacts :: [].{
 		}
 	}
 
-	# The blocks with the muscles' rows cut to the room `fit` leaves: the
-	# most working rows that fit under every other block, and how many rows
-	# went; none when the last block is not the muscles, when every row fits,
-	# or when not even one row does.
-	muscle_rows : List(Block), F32, F32 -> Try({ kept : List(Block), left : U64 }, [NoCut])
-	muscle_rows = |bs, sum, fit|
+	# How far the muscles cut where the card cannot hold every row: as many
+	# whole rows as fit under every other block in `fit`, the most working
+	# muscles in them, and how many went; none when the last block is not
+	# the muscles, when every row fits, or when not even one row does.
+	muscle_cut : List(Block), F32, F32, F32 -> Try({ k : U64, left : U64 }, [NoCut])
+	muscle_cut = |bs, sum, fit, w|
 		match List.last(bs) {
 			Ok(mb) if !(List.is_empty(mb.bars)) => {
 				n = List.len(mb.bars)
-				head = mb.h - U64.to_f32(n) * muscle_pitch
+				cols = columns_in(w, n)
+				rows = muscle_rows_of(n, cols)
+				head = mb.h - U64.to_f32(rows) * muscle_pitch
 				room = fit - (sum - mb.h) - head
-				k = if (room <= 0.0) 0 else F32.floor_to_u64_try(room / muscle_pitch) ?? 0
-				if k >= 1 and k < n {
-					Ok({ kept: List.append(List.drop_last(bs, 1), { ..mb, bars: List.take_first(mb.bars, k), h: head + U64.to_f32(k) * muscle_pitch }), left: n - k })
+				r = if (room <= 0.0) 0 else F32.floor_to_u64_try(room / muscle_pitch) ?? 0
+				if r >= 1 and r < rows {
+					k = r * cols
+					Ok({ k, left: n - k })
 				} else {
 					Err(NoCut)
 				}
@@ -764,17 +786,19 @@ expect LiftFacts.range_text(Metric, 8.0, 18.0) == "8 to 18 kg" and LiftFacts.cha
 	and LiftFacts.range_text(Imperial, 8.0, 18.0) == "17.6 to 39.7 lb" and LiftFacts.change_text(Imperial, 10.0) == "22 lb"
 	and LiftFacts.change_text(Metric, 2.5) == "2.5 kg"
 
-# A card too short for every muscle keeps the most working rows that fit
-# under the other blocks and counts the rest; one that fits them all, or
-# not even one row, cuts none
+# The muscles stand in two columns where the card holds both, filled down
+# the first: six take three rows, a single one a row. A card too short for
+# every row keeps the whole rows that fit, the most working muscles in
+# them, and counts the rest; one that fits them all, or not even one row,
+# cuts none.
 expect {
 	bar = |i| { name: "M${U64.to_str(i)}", index: i, row: { x: 0.0, y: 0.0, w: 10.0, h: 12.0 }, bar: { x: 0.0, y: 0.0, w: 10.0, h: 6.0 }, on: Bool.True }
-	muscles = { lines: [], h: 23.0 + 6.0 * 12.0, strip: Err(NoStrip), bars: List.map([0, 1, 2, 3, 4, 5], bar) }
+	block = |n, rows| { lines: [], h: 23.0 + U64.to_f32(rows) * 12.0, strip: Err(NoStrip), bars: List.map_with_index(List.repeat({}, n), |_u, i| bar(i)) }
 	facts = { lines: [], h: 200.0, strip: Err(NoStrip), bars: [] }
-	bs = [facts, muscles]
-	sum = 200.0 + 95.0
-	cut = LiftFacts.muscle_rows(bs, sum, 273.0)
-	(cut.map_ok(|c| (c.left, List.len(List.join(List.map(c.kept, |b| b.bars))))) == Ok((2, 4)))
-		and LiftFacts.muscle_rows(bs, sum, 400.0).is_err()
-		and LiftFacts.muscle_rows(bs, sum, 230.0).is_err()
+	cut = |n, rows, w, fit| LiftFacts.muscle_cut([facts, block(n, rows)], 223.0 + U64.to_f32(rows) * 12.0, fit, w)
+	LiftFacts.columns_in(248.0, 6) == 2 and LiftFacts.muscle_rows_of(6, 2) == 3 and LiftFacts.muscle_rows_of(1, 1) == 1 and LiftFacts.columns_in(248.0, 1) == 1 and LiftFacts.columns_in(184.0, 6) == 1
+		and cut(6, 3, 248.0, 273.0).is_err()
+		and cut(10, 5, 248.0, 273.0) == Ok({ k: 8, left: 2 })
+		and cut(6, 6, 150.0, 273.0) == Ok({ k: 4, left: 2 })
+		and cut(10, 5, 248.0, 230.0).is_err()
 }
