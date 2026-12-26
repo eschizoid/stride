@@ -25,7 +25,10 @@
     "setting",
     "place",
     "map_id",
-    "lift"
+    "lift",
+    "mistake",
+    "form",
+    "muscle"
   ],
   "additionalKeys": false,
   "properties": {
@@ -107,6 +110,18 @@
     "lift": {
       "type": "string",
       "description": "the lift the request asked the lifts tab to open, as the athlete logged it, whatever case the request wrote it in; empty when it asked for none"
+    },
+    "mistake": {
+      "type": "string",
+      "description": "the mistake of the open lift's movement the request asked the stage to show, by its label or id as written; the window judges it against the movement and names the lift's own mistakes when it has no such one; empty when it asked for none"
+    },
+    "form": {
+      "type": "string",
+      "description": "the form the mistake is shown in, wrong or right: wrong when the request named a mistake and no form; empty when it named no mistake"
+    },
+    "muscle": {
+      "type": "string",
+      "description": "the muscle of the open lift's movement the request asked the body to show alone, as written; empty when it asked for none"
     }
   }
 }

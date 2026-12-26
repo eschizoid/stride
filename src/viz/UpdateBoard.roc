@@ -194,7 +194,7 @@ UpdateBoard :: [].{
 # rows read as every list reads them (UpdateLists.wheel_rows)
 table_walk : Ui.Model, List(F32) -> I64
 table_walk = |model, ys| {
-	none = { has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" }
+	none = { has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
 	at = { x: 300.0, y: 300.0 }
 	end = List.fold(
 		ys,
@@ -223,7 +223,7 @@ expect {
 # 1, 2 and 3 set the board's range on the board, and leave it on the lifts
 # page, whose movement takes them for its mistakes
 expect {
-	none = { has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "" }
+	none = { has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
 	m = Gate.empty_model(Gate.default_size)
 	d = Devices.none.with_key_pressed(Key2)
 	at = |view| (UpdateBoard.range_step({ model: { ..m, range: 30 }, d, view, win: m.win, m0: { x: 0.0, y: 0.0 }, directive: none, wheel_by: 0 })).range

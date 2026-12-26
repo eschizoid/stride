@@ -450,9 +450,11 @@ serves `focus`, what the athlete has on screen with its liveness, including `pan
 coach panel is open (`coach` or `views`, empty while it is closed), `week`, the Monday of the week picked on the weeks
 tab, `place` and `places`, the place the map is open on and every place its routes gather in, each as the map's row
 writes it (`Lakeside 4, Dec 14`), while a map mode shows two places or more, `lift`, the lift open on the lifts tab as
-the athlete logged it, and `setting`, the settings view's selected row as `key=value` with what became of its last write
-from the window (`units=imperial saved, was metric`, or `refused` with the engine's message; never a stored credential),
-and `history`, the last ten directives with their status, so a coach that steered the views reads whether its directive
+the athlete logged it, `demo`, what its stage shows (`exercise`, the catalogue exercise the body does, `mistake` and
+`form`, the mistake in view by its label and wrong or right, `muscle`, the muscle shown alone, and `why`, why no
+movement shows), and `setting`, the settings view's selected row as `key=value` with what became of its last write from
+the window (`units=imperial saved, was metric`, or `refused` with the engine's message; never a stored credential), and
+`history`, the last ten directives with their status, so a coach that steered the views reads whether its directive
 applied and that the keyboard stayed with it. While the coach panel is open the window answers a directive within a
 second. The bus itself is documented in [viz.md](viz.md).
 
@@ -460,21 +462,29 @@ second. The bus itself is documented in [viz.md](viz.md).
 
 _Put the window on what we are talking about._ Writes one directive, one row of the window's bus, from `field=value`
 words in any order: `view=`, `range=`, `cursor_day=`, `trace_day=`, `ghost_day=`, `trace_id=`, `ghost_id=`, `family=`,
-`layers=`, `capture=`, `pane=`, `setting=`, `place=`, `map_id=` and `lift=`, each at most once, with the meanings
-`stride viz` publishes for its fields (`stride viz show view=2 trace_id=20355183143`,
+`layers=`, `capture=`, `pane=`, `setting=`, `place=`, `map_id=`, `lift=`, `mistake=`, `form=` and `muscle=`, each at
+most once, with the meanings `stride viz` publishes for its fields (`stride viz show view=2 trace_id=20355183143`,
 `stride viz show view=15 setting=units=imperial`, `stride viz show place=1`, `stride viz show lift="Goblet Squat"`). A
 lift is named as the athlete logged it, case aside, and opens the lifts tab on it when no view is named; a name no
-logged lift reads as is refused before the write, naming up to three logged lifts whose names hold it. Every value is
-bound, and every value the window would refuse by its form is refused before the write as `bad_directive`, naming the
-field and its vocabulary: a view the window did not publish, a range other than 30, 60 or 90, a day that is not a date
-(`ghost_day=none` dismisses the ghost), an id that is not a whole number, a family, layers, capture or pane outside the
-window's words, a setting the settings view does not show or write (every credential among them), a lift not on record,
-an unknown field, a field given twice, and no field at all. A database the window has never published its views to
-answers `no_viz_capabilities`, and nothing is written. The payload is the row's `id`, its `status`, each field as
-written (-1 or empty when not given), and `window_live`, whether a window's focus row was live. With `--wait` and a live
-window it reads the row until the window closes it, for `wait_seconds` at most, and answers with the window's `status`,
-`error` and a capture's `result`; with no live window it answers at once, since the row waits up to the bus's staleness
-for a window to start. The human screen is one line.
+logged lift reads as is refused before the write, naming up to three logged lifts whose names hold it. `mistake=` shows
+one of the open lift's mistakes on its 3D body, by its label or id as the demo catalogue has it, in the form `form=`
+names (`wrong`, the default, or `right`), and `muscle=` shows one of its muscles alone
+(`stride viz show lift="Goblet Squat" mistake=knees form=right`); the window judges both against the lift's movement and
+answers a lift with no movement, or a mistake or muscle it does not have, as a refusal naming the ones it has, which
+`--wait` returns; a first request waits, unapplied, while the window reads its movement library; while the lift's
+movement is still opening the answer is `applied_partial`, saying it is taken and shown once the movement opens, and
+`focus.demo` then names it or why it cannot show. A form with no mistake is refused before the write, and so is any
+field the running window did not publish, with the words to reopen Stride. Every value is bound, and every value the
+window would refuse by its form is refused before the write as `bad_directive`, naming the field and its vocabulary: a
+view the window did not publish, a range other than 30, 60 or 90, a day that is not a date (`ghost_day=none` dismisses
+the ghost), an id that is not a whole number, a family, layers, capture or pane outside the window's words, a setting
+the settings view does not show or write (every credential among them), a lift not on record, an unknown field, a field
+given twice, and no field at all. A database the window has never published its views to answers `no_viz_capabilities`,
+and nothing is written. The payload is the row's `id`, its `status`, each field as written (-1 or empty when not given),
+and `window_live`, whether a window's focus row was live. With `--wait` and a live window it reads the row until the
+window closes it, for `wait_seconds` at most, and answers with the window's `status`, `error` and a capture's `result`;
+with no live window it answers at once, since the row waits up to the bus's staleness for a window to start. The human
+screen is one line.
 
 ### `stride reps [date]`
 

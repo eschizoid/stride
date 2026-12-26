@@ -52,7 +52,7 @@ Command := [
 	## one directive for the window, written as one row of viz_directives with
 	## every value checked here against core.Bus's vocabularies; -1 and "" are
 	## a field not given. `wait` waits a bounded time for the window to close it.
-	VizShow({ view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, family : Str, layers : Str, capture : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, wait : Bool }),
+	VizShow({ view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, family : Str, layers : Str, capture : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str, wait : Bool }),
 	Compare(Str),
 
 	## one Mon-Sun week in one payload (#640); "" is the week holding today
@@ -732,7 +732,18 @@ Command := [
 		{ field: "place", example: "0" },
 		{ field: "map_id", example: "1" },
 		{ field: "lift", example: "Deadlift" },
+		{ field: "mistake", example: "knees" },
+		{ field: "form", example: "right" },
+		{ field: "muscle", example: "Quads" },
 	]
+
+	## the fields a request gives, by the names the window publishes them by:
+	## `stride viz show` refuses one the running window did not publish
+	given_fields = |d|
+		List.keep_oks(
+			[("view", d.view >= 0), ("range", d.range != -1), ("cursor_day", d.cursor_day != ""), ("trace_day", d.trace_day != ""), ("ghost_day", d.ghost_day != ""), ("trace_id", d.trace_id >= 0), ("ghost_id", d.ghost_id >= 0), ("family", d.family != ""), ("layers", d.layers != ""), ("capture", d.capture != ""), ("pane", d.pane != ""), ("setting", d.setting != ""), ("place", d.place >= 0), ("map_id", d.map_id >= 0), ("lift", d.lift != ""), ("mistake", d.mistake != ""), ("form", d.form != ""), ("muscle", d.muscle != "")],
+			|(f, given)| if (given) Ok(f) else Err(NotGiven),
+		)
 
 	show_fields : List(Str)
 	show_fields = List.map(show_examples, |e| e.field)
@@ -747,12 +758,13 @@ Command := [
 	show_args = |words|
 		if (List.len(words) > List.len(show_fields) + 1) Err(Usage(show_usage))
 		else {
-			empty = { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, family: "", layers: "", capture: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", wait: Bool.False }
+			empty = { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, family: "", layers: "", capture: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", wait: Bool.False }
 			walked = List.fold_try(words, { d: empty, seen: [] }, |acc, w| show_word(acc, w))
 			match walked {
 				Err(why) => Err(BadDirective(why))
 				Ok(acc) =>
 					if (List.is_empty(acc.seen)) Err(BadDirective("a request names at least one field: ${Str.join_with(show_fields, "=, ")}="))
+					else if (Bus.form_refusal(acc.d.form, acc.d.mistake) != "") Err(BadDirective(Bus.form_refusal(acc.d.form, acc.d.mistake)))
 					else Ok(VizShow(acc.d))
 			}
 		}
@@ -801,6 +813,9 @@ Command := [
 		else if (k == "place") Ok({ ..d, place: int("a place index")? })
 		else if (k == "map_id") Ok({ ..d, map_id: int("an activity id")? })
 		else if (k == "lift") (if (Str.trim(v) == "") Err("lift= names no lift") else Ok({ ..d, lift: Str.trim(v) }))
+		else if (k == "mistake") (if (Str.trim(v) == "") Err("mistake= names no mistake") else Ok({ ..d, mistake: Str.trim(v) }))
+		else if (k == "muscle") (if (Str.trim(v) == "") Err("muscle= names no muscle") else Ok({ ..d, muscle: Str.trim(v) }))
+		else if (k == "form") Ok({ ..d, form: v })
 		else Ok({ ..d, setting: vocab(setting_refusal(v))? })
 	}
 
@@ -1348,10 +1363,10 @@ expect {
 		and refused(["family=Bike"], "family Bike not a sport family or pace:<sport>") and refused(["layers=heart_rate,w_prime_balance"], "layers heart_rate,w_prime_balance not a comma list of blocks/heart_rate/w_prime_balance with at most one of heart_rate and w_prime_balance, or none")
 		and refused(["capture=gif"], "capture gif not png/webm_start/webm_stop") and refused(["pane=Coach"], "pane Coach not coach or views")
 		and refused(["setting=strava_client_secret=x"], "setting strava_client_secret is not one the settings view writes") and refused(["setting=strava=on"], "setting strava is read only: run stride auth in a terminal") and refused(["setting=nope"], "setting nope is not one the settings view shows")
-		and refused(["short=1"], "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift")
+		and refused(["short=1"], "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle")
 		and refused(["view=1", "view=2"], "view given twice") and refused(["view=1", "--wait", "--wait"], "--wait given twice") and refused(["view="], "view= names no value")
-		and refused(["x"], "'x' is not field=value; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift")
-		and refused([], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=") and refused(["--wait"], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=")
+		and refused(["x"], "'x' is not field=value; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle")
+		and refused([], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=, mistake=, form=, muscle=") and refused(["--wait"], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=, mistake=, form=, muscle=")
 }
 # the map's place and session, each a whole number from 0, the window judging
 # whether the map holds it
@@ -1714,5 +1729,35 @@ expect match Command.parse(["viz", "show", "lift= Goblet Squat "]) {
 }
 expect match Command.parse(["viz", "show", "lift=  "]) {
 	Err(BadDirective(why)) => why == "lift= names no lift"
+	_ => False
+}
+# the movement's mistake by its label or id, its form wrong or right, and a
+# muscle, each judged by the window against the open lift's movement; a
+# form with no mistake, or outside wrong and right, is refused here
+expect match Command.parse(["viz", "show", "lift=Goblet Squat", "mistake= Knees cave in ", "form=right"]) {
+	Ok(VizShow(d)) => d.lift == "Goblet Squat" and d.mistake == "Knees cave in" and d.form == "right" and d.muscle == ""
+	_ => False
+}
+expect match Command.parse(["viz", "show", "form=right"]) {
+	Err(BadDirective(why)) => why == "form right names no mistake: give mistake= too"
+	_ => False
+}
+expect match Command.parse(["viz", "show", "mistake=knees", "form=Right"]) {
+	Err(BadDirective(why)) => why == "form Right not wrong or right"
+	_ => False
+}
+expect match Command.parse(["viz", "show", "muscle=quads"]) {
+	Ok(VizShow(d)) => d.muscle == "quads" and d.mistake == ""
+	_ => False
+}
+# a request's fields are named as the window publishes them, only those it
+# gives: a ghost dismissed by 'none' is given, an id of -1 is not; every
+# field the table names is one a request can give
+expect match Command.parse(["viz", "show", "view=9", "ghost_day=none", "place=0", "lift=Goblet Squat", "mistake=knees", "form=wrong"]) {
+	Ok(VizShow(d)) => Command.given_fields(d) == ["view", "ghost_day", "place", "lift", "mistake", "form"]
+	_ => False
+}
+expect match Command.parse(List.concat(["viz", "show"], List.map(Command.show_examples, |e| "${e.field}=${e.example}"))) {
+	Ok(VizShow(d)) => Command.given_fields(d) == Command.show_fields
 	_ => False
 }

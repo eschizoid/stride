@@ -2100,8 +2100,8 @@ CREATE TABLE IF NOT EXISTS viz_directives (
   status TEXT NOT NULL DEFAULT 'pending',  -- applied | applied_partial | superseded | stale
   error TEXT, result TEXT, applied_at TEXT); -- result: the file a capture wrote, once it exists
 -- the window and `stride viz show` both run the rest of the bus's DDL
--- first, which adds family, layers, setting, place, map_id, lift, pane
--- and short with ALTER TABLE; a row written by hand that names them needs
+-- first, which adds family, layers, setting, place, map_id, lift,
+-- mistake, form, muscle, pane and short with ALTER TABLE; a row written by hand that names them needs
 -- one of the two to have run on this database
 
 -- steer: the window polls once a second, four times a second while the
@@ -2176,6 +2176,12 @@ INSERT INTO viz_directives (place) VALUES (1);
 -- which it switches to when no view is named; a name no logged lift has is
 -- refused by name, with up to three logged names that hold it.
 INSERT INTO viz_directives (lift) VALUES ('Goblet Squat');
+-- mistake, form, muscle: the open lift's movement on the stage's body, a
+-- mistake by its catalogue label or id in the form wrong (the default)
+-- or right, or one muscle alone, judged by the window against the
+-- movement and refused by name with the lift's own when it has no such
+-- one, or says it has no 3D movement; a form with no mistake is refused.
+INSERT INTO viz_directives (lift, mistake, form) VALUES ('Goblet Squat', 'knees', 'right');
 -- short: the power view shows no duration under 5 minutes, so any value is
 -- refused by name ("short 1 refused: the power view shows no duration under 5 minutes");
 -- the column stays so the request table keeps its shape, and `stride viz
@@ -2228,7 +2234,8 @@ CREATE TABLE IF NOT EXISTS viz_focus (
   detail_day TEXT, sport TEXT, family TEXT,
   curve_family TEXT, curve_short INTEGER, map_id INTEGER, weather TEXT,
   sync_state TEXT, sync_new INTEGER, layers TEXT, pane TEXT, week TEXT,
-  setting TEXT, text_size INTEGER, place TEXT, places TEXT, lift TEXT);
+  setting TEXT, text_size INTEGER, place TEXT, places TEXT, lift TEXT,
+  demo TEXT, demo_mistake TEXT, demo_form TEXT, demo_muscle TEXT, demo_why TEXT);
 
 -- observe: one row, upserted when what the human sees changes (throttled
 -- ~2/s) and on a heartbeat every 30 seconds regardless. Beyond the session
@@ -2256,11 +2263,14 @@ CREATE TABLE IF NOT EXISTS viz_focus (
 -- largest size it fits), and while a map mode shows two places or more
 -- the open place and every place, one to a line, as the map's row writes
 -- them (place, places), and while the lifts tab shows the lift open on it
--- as logged (lift)
+-- as logged (lift) and what its stage shows: the exercise the body does
+-- (demo), the mistake in view by its label and its form (demo_mistake,
+-- demo_form), the muscle shown alone (demo_muscle), or why no movement
+-- shows (demo_why)
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
        sync_state, sync_new, layers, pane, week, setting, text_size, place, places,
-       lift, updated_at
+       lift, demo, demo_mistake, demo_form, demo_muscle, demo_why, updated_at
 FROM viz_focus;
 
 -- a focus write that failed: one row, in a table of its own because the
