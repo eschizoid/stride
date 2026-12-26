@@ -221,8 +221,8 @@ expect {
 
 expect {
 	m = [
-		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, setting: "" },
-		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, setting: "" },
+		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" },
+		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, word: "" },
 	]
 	dv = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "d1", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
 	# naming the shown session as its own ghost is refused BY NAME - the kind
@@ -240,8 +240,8 @@ expect {
 # the wrong kind - each spelled out, and none of them a day question
 expect {
 	m = [
-		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, setting: "" },
-		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, setting: "" },
+		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" },
+		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, word: "" },
 	]
 	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
 	# an id no picker entry carries; the selection did not move, so it is
@@ -267,8 +267,8 @@ expect {
 # alone is still judged, and a day beside a RESOLVED id refuses nothing
 expect {
 	m = [
-		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, setting: "" },
-		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, setting: "" },
+		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" },
+		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, word: "" },
 	]
 	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
 	Directive.refusals_for({ ..blank, trace_day: "d9", trace_id: 9 }, "", 0, 0, m, Bool.False, Bool.False) == "trace_id 9 not in the picker"
@@ -288,7 +288,7 @@ expect {
 # took is not refused
 expect {
 	m = [
-		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, setting: "" },
+		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" },
 	]
 	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
 	Directive.refusals_for({ ..blank, capture: "gif" }, "", 0, 0, m, Bool.False, Bool.False) == "capture gif not png/webm_start/webm_stop"

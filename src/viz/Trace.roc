@@ -146,14 +146,6 @@ Trace :: [].{
 			and fmt_clock(-5.0) == "0:00"
 	}
 
-	# a session's sport as the header names it: in plain words, with the
-	# setting a family reads apart named before it, so a treadmill run reads
-	# "treadmill running" beside the race table that leaves it out
-	session_word : Str, Str -> Str
-	session_word = |sport, setting| Sports.setting_name(sport, setting)
-
-	expect session_word("Run", "treadmill") == "treadmill running" and session_word("Run", "outdoor") == "running" and session_word("WeightTraining", "") == "strength" and session_word("Ride", "indoor") == "indoor cycling" and session_word("Rowing", "erg") == "rowing"
-
 	# the sessions strength_sets can hold rows for: the WeightTraining family
 	# (Sports.canonical), the gate the engine's rebuild of strength_sets joins
 	# on through activity_family_month
@@ -1310,7 +1302,7 @@ Trace :: [].{
 			if List.is_empty(model.trace.ids) {
 				[]
 			} else {
-				sel = (List.get(model.trace.ids, model.trace.sel)) ?? { id: 0, day: model.trace.day, name: "", sport: "", chan: "", setting: "" }
+				sel = (List.get(model.trace.ids, model.trace.sel)) ?? { id: 0, day: model.trace.day, name: "", sport: "", chan: "", word: "" }
 				filt = if (model.trace.sport == "") ("all sports") else "${Sports.plain_name(model.trace.sport)} only"
 				name_room = right - (head_row_end(model, measure) + column_gap)
 				row = |text, size, ink, y, room| in_chart(Scene.data(fit_text(measure, text, size, room), size, ink), cin_right, y, Right)
@@ -1333,7 +1325,7 @@ Trace :: [].{
 					List.concat(
 						name_row,
 						[
-							row("${sel.day}   ${session_word(sel.sport, sel.setting)}   ${U64.to_str(model.trace.sel + 1)}/${U64.to_str(List.len(model.trace.ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, row1_y, picker_room),
+							row("${sel.day}   ${sel.word}   ${U64.to_str(model.trace.sel + 1)}/${U64.to_str(List.len(model.trace.ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, row1_y, picker_room),
 						],
 					),
 					ghost,

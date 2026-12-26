@@ -20,7 +20,7 @@ StateTrace :: [].{
 		segs : List(Db.Seg),
 		dur : F32,
 		# the picker, newest first, and the selection's index in it
-		ids : List({ id : I64, day : Str, name : Str, sport : Str, chan : Str, setting : Str }),
+		ids : List({ id : I64, day : Str, name : Str, sport : Str, chan : Str, word : Str }),
 		sel : U64,
 		# the identity of the trace fetch that may still land: bumped on every
 		# switch, stamped onto the fetch it spawns, and a reply applies only if
