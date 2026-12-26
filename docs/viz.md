@@ -343,15 +343,17 @@ field on the lift it opened and ESC closes it, and the field takes every key, as
 quits (`UpdateLifts`). A lift opened by a key or a directive scrolls its row into view. The open lift is kept by its
 name, so a reload keeps it, and with no lift named the list's first is open.
 
-The stage (`LiftStage`) is where the open lift's movement stands once one is drawn for it. No lift has one yet, so the
-stage says in words that this lift has no movement to show, and charts its history in the room: its heaviest weight a
-day in the athlete's units, from zero to a round step past its heaviest, a tick at each step and the months it spans
-named under it, or past two years of span each year (its first and last days for a span under a month), the line
-straight from day to day in lifting's colour with a dot on each day while they are few and the newest stated at its
-point. A lift logged without a weight charts its most reps in one set a day (one side's for a set done per side), or its
-longest hold, and a lift logged on one day is its one dot, with a line under the title saying the line starts with the
-second. A stage too short for a plot keeps its words. `LiftStage.stage` hands a movement's drawer the stage's box, the
-room inside it, the open lift and its `Demo`, which is `NoDemo` for every lift today.
+The stage (`LiftStage`) is the open lift's movement while it has one (the lift demo, below), and the lift's chart moves
+to the lift's card. A lift with no movement keeps the stage for its history, under words saying why no movement shows
+(`no movement to show for this lift yet`, or the reason the library or the lift's movement could not be read): its
+heaviest weight a day in the athlete's units, from zero to a round step past its heaviest, a tick at each step and the
+months it spans named under it, or past two years of span each year (its first and last days for a span under a month),
+the line straight from day to day in lifting's colour with a dot on each day while they are few and the newest stated at
+its point. A lift logged without a weight charts its most reps in one set a day (one side's for a set done per side), or
+its longest hold, and a lift logged on one day is its one dot, with a line under the title saying the line starts with
+the second. A stage too short for a plot keeps its words. `LiftStage.stage` hands a movement's drawer the stage's box,
+the room inside it, the open lift and its `Demo`: `NoDemo`, `Opening` while its movement is read, `Movement` with the
+exercise drawn, or `Unshown` with why.
 
 The numbers (`LiftFacts`) name the open lift at the lead's size and state a fact a line, its label at the left in the
 faint ink and its value at the right, under its label when both do not fit: its sets the last time and that day; its
@@ -1001,6 +1003,12 @@ limits.
 - click a route (map view, every mode): open its session's card and highlight the route; where routes overlap, the
   session that started last; a click on no route closes the card
 - `Enter` / click the card (map view): open the card's session on the trace view
+- click a row, `↓` or `N`, `↑`, wheel over the list (lifts tab): open the lift clicked, the next lift in the list or the
+  one before it, and scroll the list a row a notch; `/` opens the `find a lift:` field, which takes every key until
+  `ENTER` or `ESC` closes it (The strength view)
+- `1` / `2` / `3`, `W`, `SPACE`, `,`, `B`, drag and wheel over the body (lifts tab, while the open lift shows its
+  movement): show a mistake (again, the muscles), turn it between wrong and right, pause, slow the clip to half and a
+  quarter, swap the body between the woman and the man, turn the body, zoom (The lift demo)
 - `[` / `]` (trace view): older / newer session among those the active sport filter admits - every one is cached at
   load, so a switch is a memory read, not a query
 - `←` / `→`, `↑` / `↓` or the wheel (table view): scroll the window through the whole series (rows fill the window

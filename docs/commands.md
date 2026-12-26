@@ -802,9 +802,9 @@ change of rep range moves the estimate by itself, so a trend across one is partl
 `tonnage_per_session_kg`, its tonnage over `lifted`, the sessions with a set that moved a weight for reps, which a month
 with fewer sessions logged leaves alone where the total falls; bodyweight sets and holds add no tonnage, so their
 sessions are not counted under it, and a month whose sessions lifted none, like one under the coverage bar, has
-`tonnage_per_session_known: false`. The window's lifts tab shows each lift's first and latest heaviest weights as
-before, and under them its trend where it has one, else its latest estimate; the direction mark beside its sparkline is
-the trend's where there is one, else first against latest.
+`tonnage_per_session_known: false`. The window's lifts tab shows the open lift's first and latest heaviest weights, its
+latest estimate and its trend, each with its reason where it has none; the direction mark beside each lift's sparkline
+in the tab's list is the trend's where there is one, else first against latest.
 
 ### `stride tte <watts> [sport]`
 
