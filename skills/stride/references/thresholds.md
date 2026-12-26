@@ -113,7 +113,10 @@ What a told effort scores, and when it stops:
 - An athlete who told nothing keeps an unjudged threshold, and every one of those surfaces names it `unjudged`; a
   threshold row's `next` says what settles it (heart rate on one hard session, a marked test, or a best effort told to
   stride). Setup still asks for an effort in that sport. Say the number may stand on easy sessions, offer those three,
-  and never call it measured.
+  and never call it measured. A session split against an unjudged FTP (power only: rides, erg rows, rows on the water)
+  has no known easy, moderate or hard time (`split_unjudged`), is no hard session and no steady one, and every share
+  leaves it out; a pace split stands, since the runs' contrast is its evidence. `doctor` marks the THRESHOLDS item
+  `reason_code: unjudged` and the area `check`.
 - Remembered efforts err optimistic, which sets the threshold too high and scores sessions low; on a rower's remembered
   time the watts formula triples the error. `doctor`'s THRESHOLDS area checks it: `told_exceeded` (a session harder than
   it allows: the told number is too low, or the athlete got fitter), `told_above_effort` (sessions the heart rate calls

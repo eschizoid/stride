@@ -105,14 +105,15 @@ cost a metre follows its pace and grade more than the walker's fitness. With `kn
 and `reason`: `too_few` (efficiency: no sport holds two readable sessions in each half), `no_drift` and
 `output_not_held` (durability), or, when no ride, run, row or swim carries heart rate and power or speed, the same cause
 on both: `no_sessions` (nothing steady), `sport_not_read` (steady walks or hikes with heart rate and speed), `no_output`
-(heart rate with no power or speed: an elliptical, a class, a lift) or `no_hr`. Relay the reason; it names what gives
-the marker a reading. This drift can differ from the session's stored `decoupling_pct`, which covers the whole session;
-`markers.work_share` is a beginner's progress, for an athlete who began the 90 days with no threshold in the sport (none
-of the earlier half's sessions scored against an FTP or a threshold pace); a threshold set mid-window keeps the line,
-every session read. In the sport trained with rests (run/walk, an erg with pauses) it gives the median share of each
-session spent working, the earlier half against the later (`early_pct`, `late_pct`, `since`), and the longest continuous
-working stretch in each half (`early_longest_s`, `late_longest_s`); with `known: false`, `reason_code` says why
-(`threshold` names the date) and `next` names the sessions that would measure it, empty for `threshold`, which no
+(heart rate with no power or speed: an elliptical, a class, a lift), `no_hr`, or `split_unjudged` (every session of 20
+minutes or more split against an unjudged FTP, so whether any was steady is not known). Relay the reason; it names what
+gives the marker a reading. This drift can differ from the session's stored `decoupling_pct`, which covers the whole
+session; `markers.work_share` is a beginner's progress, for an athlete who began the 90 days with no threshold in the
+sport (none of the earlier half's sessions scored against an FTP or a threshold pace); a threshold set mid-window keeps
+the line, every session read. In the sport trained with rests (run/walk, an erg with pauses) it gives the median share
+of each session spent working, the earlier half against the later (`early_pct`, `late_pct`, `since`), and the longest
+continuous working stretch in each half (`early_longest_s`, `late_longest_s`); with `known: false`, `reason_code` says
+why (`threshold` names the date) and `next` names the sessions that would measure it, empty for `threshold`, which no
 session measures. A run's `markers.efficiency` reads its running stretches alone, so less walking is never read as
 running more efficiently. `markers.zone_check.finding` is `recorded_above_max` when zones built from a maximum (an age
 formula, or one heart rate through setup) have been passed by the athlete's recorded maximum, and `zone4_never_reached`

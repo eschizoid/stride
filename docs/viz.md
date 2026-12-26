@@ -258,7 +258,17 @@ hours (`0.0` for a week with no session) and `-`, or `no HR` when heart-rate zon
 carried no heart-rate stream to split; its hours still count. When no week holds any, heart-rate zones are set, and
 sessions in them carry an average heart rate and no heart-rate stream, which no time-in-zone split can be made of, the
 chart's line says so: `these sessions have an average heart rate, not a second-by-second one, so no split`; when they
-carry no heart rate at all, it gives their hours and the strap that splits them.
+carry no heart rate at all, it gives their hours and the strap that splits them; a new athlete's line ends with what
+fills it.
+
+A session split by power against an FTP that heart rate judged none of the bests behind, which no marked test or told
+effort sets, holds no class (the view's `unjudged`, ADR 0025's update of 2026-12-26): that FTP may be the easy output it
+was derived from, so how hard the session was is not known. The bars and shares cover the rest of the week. A week whose
+share leaves such time out reads its share marked `*` (`90%*`), a week holding nothing else reads `unknown`, the
+headline gives the hours left out with what settles them (`Of these weeks, 3.0 h (*) is left out as not known: ...`),
+the newest week's tile and the twelve-week share add the hours not known, and the week in focus names them. When no week
+holds any other split, the card's line gives the hours and what settles them: a heart-rate strap on one hard session, a
+marked test or a best effort told to stride.
 
 The key names the three classes and, with heart-rate zones set, the zones each spans: `easy, zones 1-2`,
 `moderate, zone 3`, `hard, zones 4-5`, then the dashed line's `80% easy`. The row under it says which zones classified
@@ -267,7 +277,9 @@ the split, `HR zones for every sport`, naming the sports whose own `hr_z<n>_max_
 pace: the row says `no heart rate in these 12 weeks - easy/moderate/hard from power and pace` and the key names the
 classes alone. With no zones set it says `no heart-rate zones set - easy/moderate/hard from power and pace`, the key
 names the classes alone, and the bars hold only sessions with power or pace; the `hr_zone_config` view is the one place
-that decides whether zones are set.
+that decides whether zones are set. While any week holds strength, yoga or pilates, which the hours row counts and the
+split leaves out, the row adds `hours include strength and mobility, which the split leaves out`, and the week in focus
+gives those hours.
 
 The key, the row under it, the scale, the bars and the three rows sit in one card under the headline, which stands bare
 over it; with no week to chart, the line saying what fills it sits in that card. Under the card three tiles: the newest

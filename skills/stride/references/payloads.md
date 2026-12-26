@@ -31,7 +31,8 @@ Every payload below lives under `.data`. A field this skill does not name may st
 - `last_7d`/`last_28d` (zone seconds, `load`, `moving_time`, `distance_m`, `sessions`, `unscored_sessions` (sessions
   with no load; `load` sums the others), `imputed_sessions` and `imputed_load` (sessions scored at the athlete's median
   for their sport, an estimate, and the part of `load` they carry), easy/moderate/hard shares, which are measurements
-  only with `polarization_known`, and `load_coverage`
+  only with `polarization_known`, `split_unjudged_sessions` and `split_unjudged_s` (the sessions the shares leave out
+  because their split stands on an unjudged FTP, and their moving seconds), and `load_coverage`
   `{high_pct, medium_pct, low_pct, known, sessions, moving_time, high, medium, low, estimated, unscored}`, the
   percentages a share of load, the tiers `{sessions, moving_time}` counting every session, unscored ones included,
   `estimated` a part of `low`)
@@ -91,6 +92,9 @@ One Monday-to-Sunday week:
 - Sessions
   `{id, target_date, session_type, detail, status, skipped_reason, completed_activity_id, substitute_activity_id, planned_load, planned_load_known, unprojected_reason_code, execution}`
 - days `{day, planned_load, actual_load, actual_known}`
+- intensity
+  `{easy_s, moderate_s, hard_s, easy_pct, moderate_pct, hard_pct, polarization_known, split_unjudged_sessions, split_unjudged_s, hard_days, hard_spacing_median_days, hard_spacing_known}`
+  (the shares leave out the sessions split against an unjudged FTP, which `split_unjudged_sessions` counts)
 - load
   `{planned_total, actual_total, sessions_planned, sessions_priced, unscored_sessions, imputed_sessions, imputed_load}`
 - sports `{family, sessions, moving_time, distance_m, load, unscored_sessions, imputed_sessions, imputed_load}`
@@ -104,7 +108,7 @@ One Monday-to-Sunday week:
 `{blocks, months, gap_weeks}`; blocks are described, never named.
 
 - Block
-  `{start_date, end_date, weeks, span_weeks, total_load, mean_weekly_load, sessions, closed, easy_pct, moderate_pct, hard_pct, polarization_known, slope_load_per_week, trend_r2, trend_known, fitted_start_load, fitted_end_load, ftp_start_w, ftp_end_w, ftp_lo_w, ftp_hi_w, ftp_known, ftp_family, ftp_family_pct}`
+  `{start_date, end_date, weeks, span_weeks, total_load, mean_weekly_load, sessions, closed, easy_pct, moderate_pct, hard_pct, polarization_known, split_unjudged_sessions, split_unjudged_s, slope_load_per_week, trend_r2, trend_known, fitted_start_load, fitted_end_load, ftp_start_w, ftp_end_w, ftp_lo_w, ftp_hi_w, ftp_known, ftp_family, ftp_family_pct}`
 - month
   `{month, load, sessions, partial, ftp_family, ftp_family_pct, ftp_lo_w, ftp_hi_w, ftp_start_w, ftp_end_w, ftp_known}`
 
@@ -114,8 +118,10 @@ Never compare a `partial` month with a complete one.
 
 `{period, current, prior, fitness_start}` (`fitness_start` as in `summary`), each side with `load`, `sessions`,
 `unscored_sessions`, `imputed_sessions`, `imputed_load` (the part of `load` scored at the athlete's median for the
-sport, an estimate), `hard_s`, `easy_pct`, `ctl`, `has_data`, `polarization_known`. While either side holds an unscored
-session the two `load` totals are not comparable: say so rather than reading a trend from them.
+sport, an estimate), `hard_s`, `easy_pct`, `ctl`, `has_data`, `polarization_known`, `split_unjudged_sessions`,
+`split_unjudged_s` (the sessions `hard_s` and `easy_pct` leave out because their split stands on an unjudged FTP). While
+either side holds an unscored session the two `load` totals are not comparable: say so rather than reading a trend from
+them.
 
 ### `stride load [days]`
 
@@ -130,14 +136,14 @@ window length; form comes only from the combined `tsb`, each day's after that da
 ### `stride activities [N] [sport]`
 
 Rows
-`{id, date, name, sport, moving_time, distance_m, load, np_w, intensity, load_model, hard_s, hard_known, relative_effort, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, power_known, intensity_known, hr_known, zones_known, date_known, rankable}`,
+`{id, date, name, sport, moving_time, distance_m, load, np_w, intensity, load_model, hard_s, hard_known, split_unjudged, relative_effort, z1_s, z2_s, z3_s, z4_s, z5_s, avg_hr, avg_hr_scored, power_known, intensity_known, hr_known, zones_known, date_known, rankable}`,
 newest first. `date_known: false` means `date` is empty, not a date, and `rankable: false` rows (an unusable timestamp)
 come first; name such a row to the athlete rather than reasoning from its date. Sport is a family word (`bike`, `run`,
 `row`, `swim`, `walk`, `strength`) or an exact sport type.
 
 ### `stride activity <id>`
 
-- `{id, name, date, sport, moving_time, distance_m, load, load_model, threshold_source, unscored_reason_code, ftp_used, np_w, intensity, power_known, intensity_known, avg_hr, max_hr, hr_known, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known, hard_s, hard_by_power_s, power_intensity, power_bests, pace_bests, decoupling_pct, decoupling_known, decoupling_signal, interval_summary, segments, hr_drift, hr_drift_known, detection_attempted, pool_length_m, pool_length_known, rests_from, work, streams_unreadable, baselines, w_prime_balance, splits, erg_scale, erg_scale_known, cadence}`
+- `{id, name, date, sport, moving_time, distance_m, load, load_model, threshold_source, unscored_reason_code, ftp_used, np_w, intensity, power_known, intensity_known, avg_hr, max_hr, hr_known, z1_s, z2_s, z3_s, z4_s, z5_s, zones_known, hard_s, hard_by_power_s, power_intensity, split_unjudged, power_bests, pace_bests, decoupling_pct, decoupling_known, decoupling_signal, interval_summary, segments, hr_drift, hr_drift_known, detection_attempted, pool_length_m, pool_length_known, rests_from, work, streams_unreadable, baselines, w_prime_balance, splits, erg_scale, erg_scale_known, cadence}`
 - `cadence` `{known, per_min, unit_code, reason_code, work_per_stroke_j, work_per_stroke_known}`
 - each segment
   `{ordinal, kind, start_s, dur_s, avg_signal, signal, peak_hr, avg_hr, rec_drop, rec_drop_known, cadence, cadence_known, work_per_stroke_j, work_per_stroke_known}`
