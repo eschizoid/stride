@@ -140,9 +140,10 @@ CareerRaces :: [].{
 	title_text = |word, narrow| if (narrow) "fastest time over each distance" else "fastest time over each distance - ${word}"
 
 	# the line under the table: where a time comes from, what gives a
-	# prediction and where it is read
+	# prediction and who reads it, in words an athlete acts on without a
+	# terminal
 	note_text : Str
-	note_text = "each time is the fastest stretch of its run - a hard best, a quarter of it above zone 3 or a marked race, predicts the distances near it in stride pace-curve 90 Run"
+	note_text = "each time is the fastest stretch of its run - a hard one, a quarter of it above zone 3, or a race you marked predicts your times at the distances near it, which the coach reads for you"
 
 	# the room between the title's top and the column heads', between rows,
 	# and between the note's lines
@@ -289,3 +290,6 @@ km = Units.dist_unit(Metric)
 
 per_km : Str
 per_km = Sports.pace_label_for(Metric, "Run")
+
+# the note under the races table names no terminal command
+expect !(Str.contains(CareerRaces.note_text, "stride ")) and Str.contains(CareerRaces.note_text, "the coach")

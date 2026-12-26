@@ -107,13 +107,15 @@ Career :: [].{
 
 	# A moving time held in tenths of an hour (career_totals' seconds over
 	# 360, rounded), as a card says it while `shown` counts up to `total`:
-	# whole hours from an hour, minutes under it, six to the tenth, so a
-	# sport trained for less than an hour never reads as no time at all. A
-	# total that rounds to zero tenths is under three minutes.
+	# hours to the tenth from an hour, whole hours rounded from ten, minutes
+	# under an hour, six to the tenth, so a sport trained for less than an
+	# hour never reads as no time at all and 1.7 hours never as 1. A total
+	# that rounds to zero tenths is under three minutes.
 	time_text : I64, I64 -> Str
 	time_text = |shown, total|
 		if (total == 0) "under 3 min"
-		else if (shown >= 10) Db.num_unit(shown // 10, "h")
+		else if (shown >= 100) Db.num_unit((shown + 5) // 10, "h")
+		else if (shown >= 10) "${I64.to_str(shown // 10)}.${I64.to_str(shown % 10)} h"
 		else "${I64.to_str(shown * 6)} min"
 
 	# A distance already in the athlete's unit, as a card says it: whole
@@ -1107,6 +1109,24 @@ Career :: [].{
 	why_of : Ui.Model, Str -> Str
 	why_of = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| w.why).ok_or("")
 
+	# A note in at most `room` lines of `cols`: whole when it fits; else
+	# without its last clauses, each after a "; ", as many as it takes, so a
+	# command the engine names is said whole or not at all; and only when its
+	# first clause alone outruns the room, cut with three dots (Wrap.fit).
+	note_fit : Str, U64, U64 -> List(Str)
+	note_fit = |text, cols, room| {
+		clauses = Str.split_on(text, "; ")
+		keep = clauses_fit(clauses, List.len(clauses), cols, room)
+		if (keep == 0) Wrap.fit(text, cols, room) else Wrap.wrap(Str.join_with(List.take_first(clauses, keep), "; "), cols)
+	}
+
+	# the most of a note's first clauses, up to `n`, whose lines fit the room
+	clauses_fit : List(Str), U64, U64, U64 -> U64
+	clauses_fit = |clauses, n, cols, room|
+		if (n == 0) 0
+		else if (List.len(Wrap.wrap(Str.join_with(List.take_first(clauses, n), "; "), cols)) <= room) n
+		else clauses_fit(clauses, n - 1, cols, room)
+
 	note_lines : [Metric, Imperial], Db.CareerSpine, Str, F32 -> List(Str)
 	note_lines = |units, cur, why, plot_w| {
 		text = strip_note(units, cur, why)
@@ -1811,7 +1831,7 @@ Career :: [].{
 	prio_year = 3
 
 	hint_text : Str
-	hint_text = "click  finish drawing   F  sport   TAB  health   R  reload   U  update   S  screenshot   Ctrl +/-  resize   ESC  quit"
+	hint_text = "click  finish drawing   F  sport   TAB  ${Chrome.tab_word(8)}   R  reload   U  update   S  screenshot   Ctrl +/-  resize   ESC  quit"
 
 	# a career with no month names the command that fills it, and R loads
 	# what that command wrote; one month is a history too short for a line
@@ -1999,11 +2019,12 @@ Career :: [].{
 				spots = [{ x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.line_bot + 3.0, align: Right }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
 				[Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
 			}
-		# a threshold panel with too few months says what it has instead
-		# the note in the lines its panel holds, the last cut with three dots
-		note_room = U64.max(1, F32.floor_to_u64_try((g.th_bot - g.th_top) / 18.0) ?? 1)
+		# a threshold panel with too few months says what it has instead, in
+		# the lines its panel holds (note_fit); the room is counted with a
+		# hair to spare, so a panel sized to its lines holds them all
+		note_room = U64.max(1, F32.floor_to_u64_try((g.th_bot - g.th_top) / 18.0 + 0.01) ?? 1)
 		note_cols = F32.floor_to_u64_try(g.plot_w / note_char_w) ?? 40
-		note = if (g.ready or work) [] else List.map_with_index(Wrap.fit(strip_note(units, g.cur, why_of(model, g.cur.fam)), note_cols, note_room), |l, k| fix(Scene.data(l, 12.0, ink_muted), g.plot_l, g.th_top + 18.0 * U64.to_f32(k), Left, card))
+		note = if (g.ready or work) [] else List.map_with_index(note_fit(strip_note(units, g.cur, why_of(model, g.cur.fam)), note_cols, note_room), |l, k| fix(Scene.data(l, 12.0, ink_muted), g.plot_l, g.th_top + 18.0 * U64.to_f32(k), Left, card))
 		# the labelled points (milestones), once the sweep settles, each
 		# naming the tests marked at its point (tested), and offered the
 		# room the threshold's line leaves past its run (run_spots)
@@ -2419,9 +2440,10 @@ expect {
 		and Career.fit_span_of(0) == 40 and labels(Career.fit_span_of(3)) == ["0", "1", "2", "3", "4"]
 }
 
-# a card's moving time reads in minutes under an hour and hours from one,
-# and its distance in tenths under one unit, never as a zero
-expect Career.time_text(7, 7) == "42 min" and Career.time_text(10, 10) == "1 h" and Career.time_text(47300, 47300) == "4,730 h" and Career.time_text(0, 0) == "under 3 min"
+# a card's moving time reads in minutes under an hour, in tenths of an hour
+# under ten, and in whole hours rounded from ten, never rounded down; its
+# distance in tenths under one unit, never as a zero
+expect Career.time_text(7, 7) == "42 min" and Career.time_text(10, 10) == "1.0 h" and Career.time_text(17, 17) == "1.7 h" and Career.time_text(99, 99) == "9.9 h" and Career.time_text(155, 155) == "16 h" and Career.time_text(154, 154) == "15 h" and Career.time_text(47300, 47300) == "4,730 h" and Career.time_text(0, 0) == "under 3 min"
 expect Career.dist_text(8.04, "km") == "8 km" and Career.dist_text(0.42, "km") == "0.4 km" and Career.dist_text(0.97, "mi") == "1 mi" and Career.dist_text(0.03, "km") == "under 0.1 km"
 
 # a threshold month with no measured neighbour draws as a level tick, not a
@@ -2570,4 +2592,16 @@ expect {
 	Career.strip_note(Metric, { fam: "Ride", kind: Career.no_trend, rows: [mo("2025-05", 0)] }, why) == "not set - ${why}"
 		and Career.strip_note(Metric, { fam: "Rowing", kind: Career.no_trend, rows: [mo("2025-05", 0)] }, "2 rowing sessions in 60 days, none with a distance stream recorded where its pace counts") == "not set - 2 rowing sessions in 60 days, none with a distance stream recorded where its pace counts"
 		and Career.strip_note(Metric, { fam: "Ride", kind: "power", rows: [mo("2025-05", 770), mo("2025-06", 0)] }, why) == "measured once: 77 W in May 2025 - a threshold needs a power meter on two hard 20-minute efforts"
+}
+
+# a threshold note longer than its panel drops its last clauses whole, so
+# the command it names is never cut, and is cut with three dots only when
+# its first clause alone outruns the panel
+expect {
+	why = "no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3; a marked css test sets one: stride mark <id> css; until one is set, a session scores from its heart rate or a rating: stride rate <id> <1-10>"
+	fit = Career.note_fit("not set - ${why}", 60, 3)
+	all = Str.join_with(fit, " ")
+	List.len(fit) <= 3 and Str.contains(all, "stride mark <id> css") and !(Str.contains(all, "...")) and !(Str.contains(all, "stride rate"))
+		and Career.note_fit("short; note", 60, 3) == ["short; note"]
+		and Str.ends_with(Str.join_with(Career.note_fit("one clause far too long to fit two narrow lines at all", 12, 2), " "), "...")
 }
