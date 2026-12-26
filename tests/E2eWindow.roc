@@ -1012,6 +1012,12 @@ E2eWindow :: [].{
 		_ = sql!(ctx.db, "DELETE FROM strength_sets WHERE activity_id = 9981; DELETE FROM activities WHERE id = 9981;")
 		check!("viz show writes a lift on record named in another case as the athlete logged it (${logged})", answered == logged and stored == logged)?
 		check!("...and refuses a name no logged lift has, naming the logged names that hold it (${unknown})", unknown == "bad_directive|lift goblet is not a lift on record; names that hold it: Goblet Squat; nothing was written")?
+		# a field the running window did not publish is refused, naming it, so
+		# a window from before it never answers applied to what it cannot show
+		_ = sql!(ctx.db, "INSERT INTO viz_fields (field, kind, accepts) VALUES ('view', 'integer', 'x'), ('range', 'integer', 'x');")
+		outdated = strjq!(ctx, ["viz", "show", "view=1", "mistake=knees"], ".error.code + \"|\" + .error.message")
+		_ = sql!(ctx.db, "DELETE FROM viz_fields;")
+		check!("viz show refuses a field the running window did not publish and says to reopen Stride (${outdated})", outdated == "bad_directive|the running Stride window is older than mistake: quit Stride and open it again, then ask again; nothing was written")?
 		# refusals: each is bad_directive, exit 1, and no row
 		before = rows!({})
 		refusals = [
@@ -1024,7 +1030,8 @@ E2eWindow :: [].{
 			("pane=Coach", "pane Coach not coach or views; nothing was written"),
 			("setting=strava_refresh_token=x", "setting strava_refresh_token is not one the settings view writes; nothing was written"),
 			("place=x", "place x is not a place index; nothing was written"),
-			("short=1", "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift; nothing was written"),
+			("form=right", "form right names no mistake: give mistake= too; nothing was written"),
+			("short=1", "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle; nothing was written"),
 		]
 		wrong = List.join(List.map_try!(refusals, |(word, want)| Ok(if (strjq!(ctx, ["viz", "show", word], ".error.code + \"|\" + .error.message") == "bad_directive|${want}") [] else [word]))?)
 		check!("viz show refuses each value the window would refuse, by name (wrong: ${Str.join_with(wrong, " ")})", List.is_empty(wrong))?

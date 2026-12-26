@@ -86,7 +86,8 @@
         "setting",
         "place",
         "places",
-        "lift"
+        "lift",
+        "demo"
       ],
       "additionalKeys": false,
       "properties": {
@@ -227,6 +228,40 @@
         "lift": {
           "type": "string",
           "description": "the lift open on the lifts tab, as the athlete logged it, the one a directive's lift names; empty while another view shows, while no lift is logged, or when the window has not reported it"
+        },
+        "demo": {
+          "type": "object",
+          "description": "what the lifts tab's stage shows while that tab shows: the exercise the body does, as the demo catalogue names it, the mistake in view by its label and its form, the muscle shown alone, or why no movement shows. Every field is empty while another view shows or the window has not reported it",
+          "required": [
+            "exercise",
+            "mistake",
+            "form",
+            "muscle",
+            "why"
+          ],
+          "additionalKeys": false,
+          "properties": {
+            "exercise": {
+              "type": "string",
+              "description": "the catalogue exercise the body shows, which may be named apart from the lift (Goblet Squat shows as Dumbbell Goblet Squat); empty when no movement shows"
+            },
+            "mistake": {
+              "type": "string",
+              "description": "the label of the mistake in view; empty when none is"
+            },
+            "form": {
+              "type": "string",
+              "description": "wrong or right, the form the mistake is shown in; empty when no mistake is in view"
+            },
+            "muscle": {
+              "type": "string",
+              "description": "the muscle the body shows alone; empty when it shows every muscle or a mistake"
+            },
+            "why": {
+              "type": "string",
+              "description": "why no movement shows, in the window's words (no 3D movement matches this lift for certain, the library could not be read); empty while one shows or opens"
+            }
+          }
         }
       }
     },
