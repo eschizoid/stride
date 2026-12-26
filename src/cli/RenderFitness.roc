@@ -256,7 +256,17 @@ RenderFitness :: [].{
 		window = "the last ${U64.to_str(days)} days"
 		# a swim's critical speed is its critical swim speed, set by its own
 		# protocol rather than a 3- and a 12-minute effort
-		set_one = if (test_kind == "css") "${Sports.css_how} (`stride mark <id> css`)" else "a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate or, without one, once marked as a test (`stride mark <id> ${test_kind}`)"
+		# a marked session counts at every rung, but only a power test reads a
+		# 3- and a 12-minute effort: a run's marked test is a 5 km or 3 km time
+		# trial, which counts as itself, and a walk's or a hike's one test, tt30,
+		# reads a 30-minute effort's heart rate, so they count the efforts by
+		# heart rate alone
+		three_twelve = "a 3-minute and a 12-minute all-out effort in one"
+		set_one =
+			if (test_kind == "css") "${Sports.css_how} (`stride mark <id> css`)"
+			else if (test_kind == "5k") "${three_twelve} run would set one, counted by its heart rate, and a run marked as a 5 km or 3 km test counts at every duration (`stride mark <id> 5k`)"
+			else if (test_kind == "") "${three_twelve} session would set one, counted by its heart rate"
+			else "${three_twelve} session would set one, counted by its heart rate or, without one, once marked as a test (`stride mark <id> ${test_kind}`)"
 		if status == "too_few_bests" {
 			"fewer than two of the 5-, 10- and 20-minute bests are on record in ${window}; ${set_one}"
 		} else if status == "no_hard_effort" {
@@ -281,11 +291,13 @@ RenderFitness :: [].{
 	}
 
 	# the test kind a sport's marked session is named by in fit_reason: a run's
-	# 5 km time trial, a swim's CSS test, and a power test for every other sport
+	# 5 km time trial, a swim's CSS test, none for a walk or a hike, whose one
+	# test, tt30, reads no 3- or 12-minute effort, and the power test cp3-12
+	# for every other sport, a ride and an erg included
 	fit_test_kind : Str -> Str
 	fit_test_kind = |sport| {
 		fam = Sports.family_head(sport)
-		if (fam == "Run") "5k" else if (fam == "Swim") "css" else "cp3-12"
+		if (fam == "Run") "5k" else if (fam == "Swim") "css" else if (fam == "Walk") "" else "cp3-12"
 	}
 
 	expect {
@@ -1720,6 +1732,19 @@ expect RenderFitness.power_absent_text(90, "", ["Walk", "Hike"], ["Walk", "Hike"
 # its power curve
 expect RenderFitness.pace_absent_text(90, "WeightTraining", "") == "strength records no distance, so it has no speed curve"
 	and RenderFitness.pace_absent_text(90, "Ride", "") == "no cycling session in the last 90 days with a distance stream, which a GPS watch, a foot pod or a speed sensor records one; `stride power-curve 90 Ride` reads its power"
+
+# a run's 3- and 12-minute efforts count by heart rate alone: its marked
+# test is a 5 km or 3 km trial, which counts as itself, so the reason
+# never sends those efforts to `stride mark <id> 5k`; a walk has no test
+expect {
+	run = RenderFitness.fit_reason("no_hard_effort", 90, RenderFitness.fit_test_kind("Run"), 0.0, 0.0, "")
+	walk = RenderFitness.fit_reason("too_few_bests", 90, RenderFitness.fit_test_kind("Walk"), 0.0, 0.0, "")
+	Str.ends_with(run, "a 3-minute and a 12-minute all-out effort in one run would set one, counted by its heart rate, and a run marked as a 5 km or 3 km test counts at every duration (`stride mark <id> 5k`)")
+		and !(Str.contains(run, "once marked as a test"))
+		and Str.ends_with(walk, "a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate")
+		and !(Str.contains(walk, "stride mark"))
+		and RenderFitness.fit_test_kind("Ride") == "cp3-12" and RenderFitness.fit_test_kind("GravelRide") == "cp3-12" and RenderFitness.fit_test_kind("Hike") == ""
+}
 
 # a swim's missing critical speed names the swim protocol, never the
 # 3- and 12-minute efforts of the other sports
