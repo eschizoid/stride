@@ -481,3 +481,20 @@ expect {
 	waking = List.fold(List.repeat({}, 30), { mean: 1.0 / 60.0, over: 0, prev: Bool.False }, |p, _| DemoDraw.pace_after(DemoDraw.pace_after(p, frame(Bool.False)), frame(Bool.True)))
 	!(DemoDraw.slow(waking))
 }
+
+# at 30 frames a second a pose lands on every frame though the frames
+# come a little early or late, and at 60 on every other frame
+expect {
+	poses = |dts| (
+		List.fold(
+			dts,
+			{ since: 0, n: 0 },
+			|a, dt| {
+				since = a.since + dt
+				if (DemoDraw.pose_due(since, 1.0 / 30.0)) { since: 0, n: a.n + 1 } else { since, n: a.n }
+			},
+		)
+	).n
+	jittered = List.join(List.repeat([1.0 / 30.0 - 0.002, 1.0 / 30.0 + 0.002, 1.0 / 30.0 - 0.003], 100))
+	poses(jittered) == 300 and poses(List.repeat(1.0 / 60.0, 300)) == 150
+}

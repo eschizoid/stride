@@ -558,7 +558,7 @@ DemoDraw :: [].{
 		frame = DemoView.advance(run2.frame, input.dt, { fps: clip.fps, rate: form.rate, speed: ask.speed, frames: clip.frames, playing: ask.playing })
 		turn = DemoView.wheel(DemoView.drag(run2.turn, input.drag_x, input.drag_y), input.wheel)
 		run = { ..run2, frame, turn, view_t: F32.min(1, run2.view_t + input.dt / 0.45), since: run2.since + input.dt }
-		due = run.dirty or (ask.playing and run.since >= run.pose_gap)
+		due = run.dirty or (ask.playing and pose_due(run.since, run.pose_gap))
 		match run.stage {
 			Skinned(pts, posed) => shade({ ..run, pts }, posed)
 			Idle if due => {
@@ -570,6 +570,12 @@ DemoDraw :: [].{
 			Idle => run
 		}
 	}
+
+	# Whether a new pose is due: once its gap has nearly passed, within a
+	# quarter of it, so a frame that comes a little early at 30 frames a
+	# second still carries its pose and none is skipped.
+	pose_due : F32, F32 -> Bool
+	pose_due = |since, gap| since >= gap * 0.75
 
 	# whether the run shows a whole pose and has none half made: nothing to
 	# repaint, no pose half worked out

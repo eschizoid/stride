@@ -1431,7 +1431,9 @@ update! = |model0, program_input, io| {
 		# page: a key, a click, the pointer over the stage, or a directive the
 		# window applied, focused or not (UpdateDemo.plays_on). Its frames
 		# judge the machine only while it plays and no recording paces the
-		# window, and a still window holds its first pose.
+		# window; a recording, whose frames come in fixed thirtieths of a
+		# second, keeps it awake and works a whole pose out each frame; and a
+		# still window holds its first pose.
 		demo_plays = UpdateDemo.plays_on(lifts1.demo, { on_page: view == 9, minimized: program_input.window.minimization == Minimized })
 		demo_recording = match program_input.capture {
 			Active(_) => Bool.True
@@ -1453,9 +1455,9 @@ update! = |model0, program_input, io| {
 			typing: lifts1.find.on,
 			paced: demo_plays and !(model.still) and !demo_recording,
 			live: view == 9 and program_input.window.minimization != Minimized and !(model.still),
-			touched: demo_touched,
+			touched: demo_touched or demo_recording,
 			tick,
-			split: lifts1.demo.full,
+			split: lifts1.demo.full and !demo_recording,
 			act: if (view == 9 and d.mouse.is_button_pressed(Left)) LiftStage.click(demo_model, Scene.measure_of(demo_model), m0.x, m0.y) else NoAct,
 		})
 		demo_folder = if (lifts1.demo.dir == "") demo_checkout else lifts1.demo.dir
