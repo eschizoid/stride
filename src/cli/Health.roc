@@ -121,9 +121,14 @@ Health :: [].{
 	# the state no count explains. An open-water swim recorded too sparsely
 	# for a best is too sparse to time an effort over, so the window names
 	# it as `absence` names a sparse session, before the efforts it lacks.
+	# A window empty at its own setting while the other holds swims (a pool
+	# row while every swim was in open water) names the other, as `absence`
+	# does, rather than reading as no swimming at all.
 	css_absence : Window -> Absence
 	css_absence = |w|
-		if w.sessions == 0 {
+		if w.sessions == 0 and w.other_setting_sessions > 0 {
+			OtherPlace
+		} else if w.sessions == 0 {
 			NoSessions
 		} else if w.exported > 0 and w.efforts_400 < 2 {
 			ExportOnly
@@ -227,10 +232,13 @@ Health :: [].{
 		contrast = Fmt.tenths(Fmt.tenths_of(1.0 / Thresholds.pace_contrast))
 		body =
 			if is_css(r.signal, r.sport) {
-				css_sentence({ name: r.name }, w)
+				match css_absence(w) {
+					OtherPlace => other_place_sentence(r.sport, r.setting, w)
+					_ => css_sentence({ name: r.name }, w)
+				}
 			} else {
 				match absence(r.signal, w) {
-					OtherPlace => "${w.other_setting_sessions.to_str()} ${Sports.plain_name(r.sport)} ${plural(w.other_setting_sessions, "session", "sessions")} in ${window_days.to_str()} days, all of them ${Sports.setting_where(Sports.other_setting(r.sport, r.setting))}, whose pace has a threshold of its own, and none ${Sports.setting_where(r.setting)}"
+					OtherPlace => other_place_sentence(r.sport, r.setting, w)
 					NoSessions => "no ${r.name} session in the last ${window_days.to_str()} days"
 					ExportOnly => exported_sentence(r.name, w.exported, "20-minute best")
 					AwaitingStreams => "${w.awaiting.to_str()} ${r.name} ${plural(w.awaiting, "session", "sessions")} in ${window_days.to_str()} days still ${plural(w.awaiting, "waits", "wait")} for ${plural(w.awaiting, "its stream", "their streams")} from Strava, so ${if (w.awaiting == 1) "its" else "their"} 20-minute ${plural(w.awaiting, "best is", "bests are")} not read yet"
@@ -248,6 +256,17 @@ Health :: [].{
 			}
 		if (Str.is_empty(r.expired)) body else "${body}; ${r.expired}"
 	}
+
+	# Why a pace threshold read at one setting is absent while the family's
+	# sessions in the window were all at the other: the treadmill runs for the
+	# outdoor row, the open-water swims for the pool's, and the reverse.
+	other_place_sentence : Str, Str, Window -> Str
+	other_place_sentence = |sport, setting, w| "${w.other_setting_sessions.to_str()} ${Sports.plain_name(sport)} ${plural(w.other_setting_sessions, "session", "sessions")} in ${window_days.to_str()} days, all of them ${Sports.setting_where(Sports.other_setting(sport, setting))}, whose pace has a threshold of its own, and none ${Sports.setting_where(setting)}"
+
+	# What sets the threshold of a setting whose window holds no session
+	# while the other setting holds them.
+	other_place_next : Str, Str, Str -> Str
+	other_place_next = |family, name, setting| "a session ${Sports.setting_where(setting)} recorded with its distance gives ${name} its pace; ${Sports.setting_name(family, Sports.other_setting(family, setting))}'s threshold reads the sessions ${Sports.setting_where(Sports.other_setting(family, setting))}"
 
 	# A 400 m's speed over a 200 m's, 2 x t200 / t400, in whole hundredths
 	# rounded down, so a ratio under Thresholds.css_min_ratio never reads as
@@ -346,7 +365,7 @@ Health :: [].{
 
 	# What sets the threshold, as a statement of what the engine reads.
 	next : { signal : Str, family : Str, name : Str, setting : Str }, Window -> Str
-	next = |r, w| if (is_css(r.signal, r.family)) css_next({ name: r.name }, w) else {
+	next = |r, w| if (is_css(r.signal, r.family) and css_absence(w) == OtherPlace) other_place_next(r.family, r.name, r.setting) else if (is_css(r.signal, r.family)) css_next({ name: r.name }, w) else {
 		kind = test_kind_for(r.signal, r.family)
 		test = if (Str.is_empty(kind)) "" else "`stride mark <id> ${kind}`"
 		effort = "one 20-minute effort with ${Fmt.mmss(Thresholds.effort_hard_s.to_i64_wrap())} above zone 3"
@@ -355,7 +374,7 @@ Health :: [].{
 			ExportOnly => export_next("")
 			AwaitingStreams => "`stride sync` fetches them, and `stride analyze` reads their bests"
 			NoPower => if (Sports.erg_paced(r.family)) "rowing with the erg's monitor connected, which records power and distance through the row, gives ${r.name} its FTP; heart rate scores it meanwhile" else "a power meter or smart trainer gives ${r.name} its power; heart rate scores it meanwhile"
-			OtherPlace => "a session ${Sports.setting_where(r.setting)} recorded with its distance gives ${r.name} its pace; ${Sports.setting_name(r.family, Sports.other_setting(r.family, r.setting))}'s threshold reads the sessions ${Sports.setting_where(Sports.other_setting(r.family, r.setting))}"
+			OtherPlace => other_place_next(r.family, r.name, r.setting)
 			NoPace => if (r.setting == "treadmill") "a watch or foot pod recording the distance of a treadmill run gives ${r.name} its pace; heart rate scores it meanwhile" else "GPS or a foot pod, outdoors, gives ${r.name} its pace; heart rate scores it meanwhile"
 			PaceUnreadable => "a watch recording every second keeps 20 minutes of pace unbroken${if (Str.is_empty(test)) "" else "; a marked test sets one too: ${test}"}"
 			TooSparse => "a device recording a sample at least every ${Metrics.max_sample_gap_s.to_str()} s gives a session its bests${if (Str.is_empty(test) or r.signal == "power") "" else "; a marked test, timed over its samples, sets one too: ${test}"}"
@@ -1844,6 +1863,17 @@ sw0 : Health.Window
 sw0 = { ..w0, bests: 0, judged: 0, with_hr: 6, efforts_400: 2, efforts_200: 2, best_400_s: 360.0, best_200_s: 176.0 }
 
 expect Health.cause("pace", "Swim", { ..sw0, sessions: 0 }) == NoSessions
+
+# a pool row while every swim of the window was in open water names the
+# other setting, as a run's row does, never "no swimming session"
+expect {
+	w = { ..sw0, sessions: 0, other_setting_sessions: 12 }
+	pool = { signal: "pace", sport: "Swim", name: "swimming", expired: "", setting: "pool" }
+	Health.cause("pace", "Swim", w) == OtherPlace
+		and Health.sentence(Metric, pool, w) == "12 swimming sessions in 60 days, all of them in open water, whose pace has a threshold of its own, and none in a pool"
+		and Health.next({ signal: "pace", family: "Swim", name: "swimming", setting: "pool" }, w) == "a session in a pool recorded with its distance gives swimming its pace; open water swimming's threshold reads the sessions in open water"
+}
+
 expect Health.cause("pace", "Swim", { ..sw0, awaiting: 2, efforts_400: 1 }) == AwaitingStreams
 expect Health.cause("pace", "Swim", { ..sw0, signal_sessions: 0, efforts_400: 0, efforts_200: 0 }) == NoPace
 expect Health.cause("pace", "Swim", { ..sw0, with_hr: 0, efforts_400: 0, efforts_200: 0 }) == NoHrToJudge

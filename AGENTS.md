@@ -142,8 +142,10 @@ network unless its entry says so.
 - `zig build test` in `term/` (`just term-test`): stride-term's tests and driver, and in CI
   `zig build unit -Doptimize=ReleaseFast`, its unit tests in the build the packages carry. **Needs the network** on its
   first build.
-- `tools/validate.jq`, `tools/schema-lint.jq` (read by e2e and `just schema-check`): payloads against `schemas/v4/`, an
-  empty input counting as a violation; schemas within what the validator reads.
+- `tools/validate.jq`, `tools/schema-lint.jq` (read by e2e and `just schema-check`, and validate.jq by
+  `tools/fake-athletes.sh` and `tools/athlete-grid.sh` too): payloads against `schemas/v4/` and the fake athletes' specs
+  against `schemas/athlete.json`, run as `jq -n` so that an input holding no JSON value is a violation; every schema in
+  `schemas/v4/` within what the validator reads.
 - `tools/payload-arms.sh` (read by e2e): every form in the command table has its payload validated, by the conformance
   loop or by an arm in `tests/` that names the form and its schema.
 - `tools/judgment-rows.sh` (read by e2e): every judgment-tier row of a released database survives its migration to the

@@ -37,15 +37,18 @@ Theme :: [].{
 	# phone app's layout follows its screen. From full_w up, the smallest
 	# window's width, a view is Full and keeps the arrangement it is
 	# designed at. Below it, as beside the coach panel on a wide display or
-	# at 100%, it is Half: the title row stacks, a row of cards keeps its
-	# row while each card keeps its minimum, and a view's second column
-	# tightens. Below half_w, as at half the default window and at the
-	# narrowest share the panel allows, it is Narrow: the tab bar shows its
-	# marks alone (Chrome.labelled), a row of tiles keeps at most two to a
-	# row (tile_cell) or drops its least needed tile, a card beside another
+	# at 100%, it is Half: a row of cards keeps its row while each card
+	# keeps its minimum, and a view's second column tightens. Below half_w,
+	# as at half the default window and at the narrowest share the panel
+	# allows, it is Narrow: the tab bar shows its marks alone
+	# (Chrome.labelled), a row of tiles keeps at most two to a row
+	# (tile_cell) or drops its least needed tile, a card beside another
 	# stands under it, a table or a list drops the columns it has no room
 	# for, an axis or a row of labels names the ticks it has room for
 	# (Chart.roomy, roomy_right), and a long line wraps or ends in three dots.
+	# The title row stacks by its own rule, when the update chip would have
+	# less than Chrome.sync_min_w beside the pills (Chrome.stacked): on every
+	# Narrow view and the narrower Half ones, and never on a Full one.
 	Width : [Full, Half, Narrow]
 
 	full_w : F32
