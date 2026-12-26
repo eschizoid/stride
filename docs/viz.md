@@ -2399,11 +2399,12 @@ query.
 vector tile decoder (`Mvt`), the polygon fill (`Bands`), Web Mercator geometry (`Geo`) and the tile pyramid (`Tiles`).
 Its header declares roc-ray, because a map point is roc-ray's `Math.Vec2`, the type every window module draws with, so
 only the window can import it, and `tools/layer-check.sh` holds it to the same roc-ray release `src/viz/main.roc` names.
-The map view (`Map`, `MapNames`, `MapPicker`, `MapPlaces`, `Motion`, its frame's input and update, `UpdateMap`, and its
-state, `StateMap`) stays in `src/viz`: it draws through the window's `Labels`, `Scene` and `Theme`, and a package cannot
-import an app's modules. The layer check allows the package to be imported by the map view, by its queries and tile
-cache (`DbMap`, `DbTiles`), and by `main`, `Ui` and the label gate's modules (`Gate` and its `Gate<View>` modules),
-which hold every view's wiring, model and expects.
+The map view (`Map`, `MapNames`, `MapPicker`, `MapPlaces`, `MapList`, `PlaceMap`, `Motion`, its frame's input and
+update, `UpdateMap`, and its state, `StateMap`) stays in `src/viz`: it draws through the window's `Labels`, `Scene` and
+`Theme`, and a package cannot import an app's modules. The layer check allows the package to be imported by the map
+view's modules but `MapList` and `PlaceMap`, which import none of it, by its queries and tile cache (`DbMap`,
+`DbTiles`), and by `main`, `Ui` and the label gate's modules (`Gate` and its `Gate<View>` modules), which hold every
+view's wiring, model and expects.
 
 **The coach terminal's boundary.** The coach panel's modules (`Term`, `TermGrid`, `TermKeys`, `TermView`, `Agent`, and
 the frame's input and update for the panel, `UpdateCoach`) are the window's side of the protocol whose one source is
@@ -2607,7 +2608,7 @@ cases, each written as its status, then a dash and its bullets:
 - a marked test under the derivation, which then sets the threshold:
   `FTP 241 W - from your best 20 minutes of the last 60 days, higher than your test on 11-14` (`faster than` on a pace
   curve, and `from your 400 m and 200 m efforts` on a swim's);
-- a usable fit and no test: `FTP 241 W, no test due`, with no bullet;
+- a usable fit and no test: `FTP 241 W, no test due`, with the critical power from the fit as its bullet;
 - no critical power because too few of the window's 5 to 20-minute bests were all-out efforts (the engine's `fit_status`
   `no_hard_effort`): the line adds
   `No critical power yet: too few of your 5, 10 and 20-minute bests of the last 90 days were all-out efforts. A 3-minute and a 12-minute all-out effort in one ride would set it.`,
