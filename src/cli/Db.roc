@@ -1261,6 +1261,11 @@ Db :: [].{
 		# it is `unjudged` (ADR 0025's update of 2026-12-26). Computed tier,
 		# filled when analyze rescores (metrics_rev 73)
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN split_source_used TEXT")?
+		# v89: the source of the other setting's threshold beside pace_cross_used
+		# (Told.source_of_code), '' where that is 0, so the invalidation check
+		# compares it as a code, value and source, as it does the row's own
+		# thresholds. Computed tier, filled when analyze rescores
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN pace_cross_source_used TEXT")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten

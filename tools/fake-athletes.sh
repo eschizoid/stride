@@ -1014,6 +1014,69 @@ unknown_split() {
   [ "$pol" = "false/true" ] || fail "$1's summary reads a share of sessions whose split is not known (polarization_known / any left out: $pol)"
 }
 
+# legacy_split_check NAME TYPES: a row scored before split_source_used
+# existed holds it NULL until analyze rescores it, and the view reads it
+# by the threshold sources the row did store. On a copy of the built home
+# with that column NULL, every session of the sport types TYPES (a quoted
+# SQL list's inside) must still read as not known.
+legacy_split_check() {
+  lh="$fx/legacy-$1.sqlite"
+  rm -f "$lh"
+  sqlite3 "$db" ".backup '$lh'"
+  got="$(sqlite3 "$lh" "UPDATE activity_metrics SET split_source_used = NULL; SELECT COUNT(*) || '/' || COALESCE(SUM(ai.split_by = 'unjudged'), 0) FROM activity_intensity ai JOIN activities a ON a.id = ai.activity_id WHERE a.sport_type IN ('$2')")"
+  rm -f "$lh"
+  [ "${got%%/*}" -gt 0 ] && [ "${got%%/*}" = "${got##*/}" ] || fail "legacy ($1): with no stored split source, sessions without heart rate do not all read as not known (sessions / unjudged: $got)"
+}
+
+# arrival_check NAME: what a home reads must not depend on the order its
+# sessions arrived in. On a copy of the built home, copies of its easy runs
+# of the last 25 days move onto a treadmill, a setting that sets no
+# threshold of its own (no recovery jog among them for a contrast), so
+# each is scored against the road's unjudged threshold pace; after an
+# analyze, one easy run 30 days ago arrives with a heart-rate strap
+# reading 170 bpm throughout, above Z4's floor, and its speed best is no
+# faster than the road's fastest, so the road's threshold keeps its value
+# and only its source turns from unjudged to derived. A second analyze
+# must give every treadmill run the split, its source and load model a
+# home built with the strapped run from the start gives it, and the
+# strapped run must settle some of them.
+arrival_check() {
+  ah="$fx/arrival-$1"
+  rm -rf "$ah" "$ah-whole"
+  mkdir -p "$ah/.stride" "$ah-whole/.stride"
+  adb="$ah/.stride/db.sqlite"
+  sqlite3 "$db" ".backup '$adb'"
+  sqlite3 -bail "$adb" "
+    CREATE TEMP TABLE t AS SELECT * FROM activities WHERE sport_type = 'Run' AND start_local >= date('now', '-25 days') AND distance / moving_time > 2.2;
+    UPDATE t SET id = id + 500000, trainer = 1, name = 'treadmill ' || name;
+    ALTER TABLE t DROP COLUMN sport_family;
+    INSERT INTO activities SELECT * FROM t;
+    INSERT INTO streams (activity_id, raw_json) SELECT s.activity_id + 500000, s.raw_json FROM streams s WHERE s.activity_id + 500000 IN (SELECT id FROM t);" || fail "arrival ($1): copying its runs onto a treadmill failed"
+  treads="$(sqlite3 "$adb" "SELECT COUNT(*) FROM activities WHERE name LIKE 'treadmill %'")"
+  [ "$treads" -gt 0 ] || fail "arrival ($1): no easy run in the last 25 days to copy onto a treadmill"
+  HOME="$ah" "$cli" analyze > "$fx/arrival-$1.log" 2>&1 || fail "arrival ($1): stride analyze before the strapped run failed"
+  sqlite3 -bail "$adb" "
+    CREATE TEMP TABLE h AS SELECT * FROM activities WHERE sport_type = 'Run' AND COALESCE(trainer, 0) = 0 AND distance / moving_time > 2.2 ORDER BY ABS(julianday(substr(start_local, 1, 10)) - julianday('now', '-30 days')) LIMIT 1;
+    INSERT INTO streams (activity_id, raw_json) SELECT 600001, json_set(s.raw_json, '$.heartrate', json_object('data', json((SELECT json_group_array(170) FROM json_each(s.raw_json, '$.time.data'))))) FROM streams s WHERE s.activity_id = (SELECT id FROM h);
+    UPDATE h SET id = 600001, avg_hr = 170, name = 'strapped ' || name;
+    ALTER TABLE h DROP COLUMN sport_family;
+    INSERT INTO activities SELECT * FROM h;" || fail "arrival ($1): adding the strapped run failed"
+  HOME="$ah" "$cli" analyze >> "$fx/arrival-$1.log" 2>&1 || fail "arrival ($1): stride analyze after the strapped run failed"
+  sqlite3 "$adb" ".backup '$ah-whole/.stride/db.sqlite'"
+  sqlite3 -bail "$ah-whole/.stride/db.sqlite" "DELETE FROM activity_metrics" || fail "arrival ($1): clearing the whole home's metrics failed"
+  HOME="$ah-whole" "$cli" analyze >> "$fx/arrival-$1.log" 2>&1 || fail "arrival ($1): stride analyze of the whole home failed"
+  q="SELECT group_concat(v, ';') FROM (SELECT a.id || ':' || ai.split_by || ':' || COALESCE(m.split_source_used, '') || ':' || COALESCE(m.load_model, '') AS v FROM activities a JOIN activity_intensity ai ON ai.activity_id = a.id JOIN activity_metrics m ON m.activity_id = a.id WHERE a.name LIKE 'treadmill %' ORDER BY a.id)"
+  late="$(sqlite3 "$adb" "$q")"
+  whole="$(sqlite3 "$ah-whole/.stride/db.sqlite" "$q")"
+  [ "$late" = "$whole" ] || fail "arrival ($1): the treadmill runs read otherwise when the strapped run arrives after them than when it was there from the start
+  arrived after: $late
+  from the start: $whole"
+  settled="$(sqlite3 "$adb" "SELECT COUNT(*) FROM activity_intensity WHERE activity_id IN (SELECT id FROM activities WHERE name LIKE 'treadmill %') AND split_by = 'power_pace'")"
+  [ "$settled" -gt 0 ] || fail "arrival ($1): the strapped run settles none of the $treads treadmill runs, so the check above proves nothing (treadmill runs: $whole)"
+  echo "fake-athletes: $s: $treads treadmill runs read alike whichever order the strapped run arrived in, $settled of them split by pace"
+  rm -rf "$ah" "$ah-whole"
+}
+
 # Prints one line per session the told threshold of SPORT, told for
 # EFFORT_DATE, scores that it should not, or should score and does not, or
 # whose threshold or source it changed where it should not: AFTER is the
@@ -1090,6 +1153,7 @@ told_stories() {
       # and the split of each easy session against those FTPs is not known:
       # no session reads hard, and summary holds no share (ADR 0025's update)
       unknown_split strapless-easy "VirtualRide', 'Rowing"
+      legacy_split_check strapless-easy "VirtualRide', 'Rowing"
       echo "fake-athletes: $s: before telling, setup's efforts step reads done $asked and doctor names $named"
       told_one strapless-easy "$week" "row 6000m/24:00" "ride 20m/200W"
       ;;
@@ -1099,6 +1163,7 @@ told_stories() {
       # against it is not known, never hard; a told 5 km settles it, and
       # her easy runs then read easy
       unknown_split strapless-runner "Run"
+      legacy_split_check strapless-runner "Run"
       told_one strapless-runner "$week" "run 5k/25:00"
       settled="$(sqlite3 "$fx/told-strapless-runner/.stride/db.sqlite" "SELECT COUNT(*) || '/' || COALESCE(SUM(ai.split_by = 'power_pace'), 0) || '/' || COALESCE(SUM(ai.hard_session), 0) FROM activity_intensity ai JOIN activity_metrics m ON m.activity_id = ai.activity_id WHERE m.pace_source_used = 'self_reported'")"
       case "$settled" in
@@ -1106,6 +1171,7 @@ told_stories() {
         *) [ "${settled%%/*}" = "$(echo "$settled" | cut -d/ -f2)" ] && [ "${settled##*/}" = 0 ] || fail "her told 5 km leaves a run it scored unsplit or hard (told runs / split by pace / hard: $settled)" ;;
       esac
       echo "fake-athletes: $s: before telling, every run's split is not known; after, told runs / split by pace / hard: $settled"
+      arrival_check strapless-runner
       ;;
     two-signal) told_one two-signal "$week" "run 5k/25:00" "ride 20m/230W" ;;
     rich) told_one rich "$week" "run 10k/36:00" "ride 20m/320W" "row 6000m/20:30" "swim 400m/5:00,200m/2:24" ;;
