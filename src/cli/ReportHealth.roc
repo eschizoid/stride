@@ -2066,7 +2066,7 @@ ReportHealth :: [].{
 		# against the window before it (Health.sport_efficiency); none for a
 		# pooled curve, which names no sport, and none with that as its reason
 		# for a sport the trend never reads
-		efficiency = Health.sport_efficiency(sport, if (Str.is_empty(sport) or !(Health.marker_reads(sport))) [] else List.keep_if(Report.steady_sessions!(path, Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()), sf)?, |s| Progress.lens_score(Ef, s.row).is_ok()), today - (days).to_i64_wrap())
+		efficiency = Health.sport_efficiency(sport, if (Str.is_empty(sport) or Health.word_not_read(sport)) [] else List.keep_if(Report.steady_sessions!(path, Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()), sf)?, |s| Progress.lens_score(Ef, s.row).is_ok()), today - (days).to_i64_wrap())
 		# how hard the sessions behind the bests were, this window and the one
 		# before (bests_effort!), so a reader of the curve knows what its
 		# bests can say
@@ -2340,7 +2340,7 @@ ReportHealth :: [].{
 		# against the window before it (Health.sport_efficiency); none for a
 		# pooled curve, which names no sport, and none with that as its reason
 		# for a sport the trend never reads
-		efficiency = Health.sport_efficiency(sport, if (Str.is_empty(sport) or !(Health.marker_reads(sport))) [] else Report.steady_sessions!(path, Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()), sx)?, today - (days).to_i64_wrap())
+		efficiency = Health.sport_efficiency(sport, if (Str.is_empty(sport) or Health.word_not_read(sport)) [] else Report.steady_sessions!(path, Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()), sx)?, today - (days).to_i64_wrap())
 		# how hard the sessions behind the bests were, this window and the one
 		# before (bests_effort!); a pooled curve has no bests to read
 		bests = if (Str.is_empty(sport)) ({ now: { sessions: 0, unsplit: 0, hard: 0 }, before: { sessions: 0, unsplit: 0, hard: 0 }, reading: "compare" }) else bests_effort!(path, "activity_pace_ladder", pf.view, Dates.days_to_date_str(today - (days).to_i64_wrap()), Dates.days_to_date_str(today - 2 * (days).to_i64_wrap()))?

@@ -130,9 +130,10 @@ On every pull request, `.github/workflows/build.yml` runs these jobs, each follo
   steps), its seeding proof and its install.
 - `install-script`: the one-line installers against a published release.
 
-The hosted macOS and windows runners have no OpenGL context, so no job starts the window there; that is verified on a
-real machine. A packaging defect on any platform, or a linux window that does not start, therefore fails a pull request
-rather than a release.
+The hosted macOS runners have no OpenGL context, so no job starts the window there; that is verified on a real machine.
+The hosted windows runner has no GPU driver, so the key and emoji checks start the packaged window with Mesa's software
+OpenGL laid beside it, which the package does not carry. A packaging defect on any platform, or a linux or windows
+window that does not start, therefore fails a pull request rather than a release.
 
 ## Workflows
 

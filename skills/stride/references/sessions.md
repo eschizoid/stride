@@ -28,23 +28,27 @@
   every second to the next segment's start, and a row whose watts are a meter's carries `work_per_stroke_j`, the joules
   a stroke, for the session and each segment. Quote a rate only with its flag true. Without one, `reason_code` says only
   what stride's copy shows: `no_cadence_stored` means its stored streams hold none, which a ride without a sensor gives
-  and so do streams fetched before cadence was asked for, so it says nothing of the session; `no_streams` means no
-  streams are stored for it yet. Read a rate against the athlete's own sessions of the same kind, never against a number
-  from elsewhere: a block that holds its watts at a lower rate rode or rowed it in a bigger gear or a longer stroke. The
-  window shows the same rates in the same words on the session's trace.
+  and so do streams fetched before cadence was asked for, so it says nothing of the session; `no_reading` means every
+  reading is 0; `unreadable` means stride's copy of the recording does not decode; `no_streams` means no streams are
+  stored for it yet; `not_read` means a sport whose cadence is not read, anything but a ride, a row or a run. Read a
+  rate against the athlete's own sessions of the same kind, never against a number from elsewhere: a block that holds
+  its watts at a lower rate rode or rowed it in a bigger gear or a longer stroke. The window shows the same rates in the
+  same words on the session's trace.
 - **Working and resting:** `work` reads the session as working and resting stretches: `working_pct` give or take
   `err_pct`, `working_s` of `working_s + resting_s`, `longest_s` (the longest continuous working stretch), and the
   working stretches' `speed_mps`, `watts` and `hr`, each with its `_known` flag, and `per_beat` (`per_beat_lens`
   `power`: watts a beat, `speed`: metres a beat). `basis` names the one signal it was read by; `read: false` with
-  `reason_code` (`no_signal`, `too_sparse`) means it could not be read, and `share_known: false` (`uncertain_speed`: one
-  pace between walking and jogging with no cadence; `too_coarse`: samples too far apart, `spacing_s`) means the share is
-  not told: never quote a share then. A ride coasting on the move counts as working. A walk or a hike (`basis` `moving`)
-  is work while moving and rest while stopped; an open-water swim (`gps`) is work while it gains distance, and a fix
-  lost under water is not a rest, only a stop is. For a beginner this is the progress to name: a larger share running, a
-  longer continuous run, more speed or watts a beat in the working stretches. A run/walk's running stretches are its
-  `segments`. The window shows the same line in the same words on the session's trace, and its career view gives each
-  sport and place with told shares a page (its `work share` segment) of each session's share and longest continuous
-  stretch over time, so put the trace on the session you discuss (window.md).
+  `reason_code` (`not_read`: a sport this reader does not read; `no_streams`: no stream stored yet; `no_signal`: no
+  stream of the signal its sport is read by; `too_sparse`: samples too far apart) means it could not be read, and
+  `share_known: false` (`uncertain_speed`: one pace between walking and jogging with no cadence; `too_coarse`: samples
+  too far apart, `spacing_s`) means the share is not told: never quote a share then. A ride coasting on the move counts
+  as working. A walk or a hike (`basis` `moving`) is work while moving and rest while stopped; an open-water swim
+  (`gps`) is work while it gains distance, and a fix lost under water is not a rest, only a stop is. For a beginner this
+  is the progress to name: a larger share running, a longer continuous run, more speed or watts a beat in the working
+  stretches. A run/walk's running stretches are its `segments`. The window shows the same line in the same words on the
+  session's trace, and its career view gives each sport and place with told shares a page (its `work share` segment) of
+  each session's share and longest continuous stretch over time, so put the trace on the session you discuss
+  (window.md).
 - **W′ balance:** how deep the session went into the capacity above critical power (`min_j`, normalise by
   `w_prime_used`) and what came back by its end (`end_j`), by Skiba's model against the CP fit of the 90 days before it.
   Quote it only when `known: true`; otherwise relay `reason` and quote no number. `model_exceeded: true` means the
