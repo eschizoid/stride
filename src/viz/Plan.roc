@@ -119,6 +119,20 @@ Plan :: [].{
 	unplanned_text : Str
 	unplanned_text = "unplanned"
 
+	# An unclaimed activity on a day whose planned session is still open is
+	# not unplanned: the engine pairs the two only when the session is
+	# completed with it (`stride complete`) or skipped for it, so until then
+	# it reads as not matched yet.
+	unmatched_text : Str
+	unmatched_text = "not matched yet"
+
+	# a ladder row's status word among the rows it is listed with: an
+	# unclaimed activity's by whether an open session stands on its day,
+	# every other row's its own (status_text)
+	row_status : List(Db.PlanRow), Db.PlanRow -> Str
+	row_status = |rows, p|
+		if (kind_of(p) == Unlinked and List.any(rows, |q| q.day == p.day and q.status == "open")) unmatched_text else status_text(p)
+
 	# The week's planned sessions and its unlinked activities in one ladder,
 	# by day and, within a day, the plan first, as `week` orders them.
 	with_unlinked : List(Db.PlanRow), List(Db.PlanRow) -> List(Db.PlanRow)
@@ -250,7 +264,7 @@ Plan :: [].{
 	# the data face's advance with a margin, so the prescription and the
 	# weather block run up to it and no further.
 	status_w : Ui.Model -> F32
-	status_w = |model| List.fold(model.plan.rows, 0.0, |acc, p| acc.max(U64.to_f32(Str.count_utf8_bytes(status_text(p))) * 7.4))
+	status_w = |model| List.fold(model.plan.rows, 0.0, |acc, p| acc.max(U64.to_f32(Str.count_utf8_bytes(row_status(model.plan.rows, p))) * 7.4))
 
 	# where the status column starts; its words end on the ladder card's
 	# inner right edge (inner_right)
@@ -834,7 +848,7 @@ Plan :: [].{
 						],
 						List.map_with_index(pl, |ln, i| fix(Scene.data(ln, 12.0, ink), tx, ty + U64.to_f32(i) * 18.0, Left, card)),
 						List.map_with_index(Wrap.wrap(result_text(r.p), r.cols), |ln, i| fix(Scene.data(ln, 11.0, rcol), tx, ty + nl * 18.0 + U64.to_f32(i) * 16.0, Left, card)),
-						[fix(Scene.data(status_text(r.p), 12.0, scol), inner_right(model.win.w), r.top, Right, card)],
+						[fix(Scene.data(row_status(model.plan.rows, r.p), 12.0, scol), inner_right(model.win.w), r.top, Right, card)],
 					])
 				},
 			),
@@ -1101,4 +1115,18 @@ expect Plan.pip_color(Done) == Theme.gold_c and Plan.pip_color(Skipped) == Color
 expect {
 	p = Plan.type_pill(100.0)
 	p.y + p.h / 2.0 == 100.0 + Plan.line_mid and Plan.line_mid == 12.0 / 2.0
+}
+
+# an unclaimed activity reads unplanned on a day with no open session, and
+# not matched yet beside one still open on its day, which completing it
+# pairs it with; a closed session on its day leaves it unplanned
+expect {
+	b = Plan.blank_row
+	act = { ..b, day: "2026-12-21", status: "unlinked" }
+	open = { ..b, day: "2026-12-21", status: "open" }
+	Plan.row_status([act], act) == "unplanned"
+		and Plan.row_status([open, act], act) == "not matched yet"
+		and Plan.row_status([{ ..open, status: "done" }, act], act) == "unplanned"
+		and Plan.row_status([{ ..open, day: "2026-12-22" }, act], act) == "unplanned"
+		and Plan.row_status([open, act], open) == Plan.status_text(open)
 }
