@@ -854,7 +854,9 @@ Each word is read as one of these, left to right, the first 40 words of an ask (
   must stand in the name, and a run longer than a vocabulary phrase it starts with wins over it, so `bench press` is a
   name and not a bench;
 - `no`, `not`, `without`, `except` or `avoid` before any of these leaves out what it names (`legs but no squats`,
-  `without pull ups`, `no bench`), with `left_out: true` on its word and a reason on each match;
+  `without pull ups`, `no bench`), and every exercise whose name holds its words, an -ing form too (`no jumps` leaves
+  out a jumping jack, `no squats` a pistol squat filed under lunge), with `left_out: true` on its word and a reason on
+  each match;
 - a part of the body beside a word of pain (`my knee hurts`, `a sore shoulder`, `pain in my lower back`) is read as
   hurting, named in `hurts` and on the screen as `knee (you said it hurts): not used to search`, and never searched for:
   which exercises a hurt allows is the coach's to judge;
