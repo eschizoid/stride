@@ -1,3 +1,4 @@
+import core.Units
 import Scene
 
 Wrap :: [].{
@@ -252,7 +253,7 @@ Wrap :: [].{
 
 	# the words a number keeps beside it
 	unit_words : List(Str)
-	unit_words = ["kg", "lb", "km", "mi", "m", "s", "min", "h", "W", "bpm", "rpm", "spm", "%", "t", "kJ", "kcal", "reps", "sets", "sessions", "session", "days", "day", "weeks", "week", "minutes", "seconds", "hours", "x"]
+	unit_words = List.concat([Units.dist_unit(Metric), Units.dist_unit(Imperial)], ["kg", "lb", "m", "s", "min", "h", "W", "bpm", "rpm", "spm", "%", "t", "kJ", "kcal", "reps", "sets", "sessions", "session", "days", "day", "weeks", "week", "minutes", "seconds", "hours", "x"])
 }
 
 expect Wrap.wrap("", 10) == []
@@ -286,7 +287,7 @@ expect {
 	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
 	Wrap.to_room(m, "fitness 565.7 / h over the season", 11.0, Data, 72.0) == ["fitness", "565.7 / h", "over the", "season"]
 		and Wrap.to_room(m, "heaviest 25 kg on 3 Nov", 11.0, Data, 90.0) == ["heaviest 25 kg", "on 3 Nov"]
-		and List.all(Wrap.to_room(m, "threshold pace 7:40 /km from your best", 11.0, Data, 80.0), |l| !(Str.starts_with(l, "/km")))
+		and List.all(Wrap.to_room(m, "threshold pace 7:40 /mi from your best", 11.0, Data, 80.0), |l| !(Str.starts_with(l, "/mi")))
 		and Wrap.items(m, ["by sport: cycling 8.4 / 11.2", "running 6.1 / 8.2", "yoga 2.4 / 7.2"], 11.0, Data, 210.0) == ["by sport: cycling 8.4 / 11.2,", "running 6.1 / 8.2, yoga 2.4 / 7.2"]
 		and Wrap.items(m, ["a", "b"], 11.0, Data, 200.0) == ["a, b"]
 		and Wrap.to_room(m, "short", 11.0, Data, 200.0) == ["short"]
