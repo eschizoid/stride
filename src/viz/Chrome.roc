@@ -959,3 +959,17 @@ expect {
 
 # every tab the nav offers has a Lucide icon of its own
 expect List.all(Chrome.nav_views, |v| NavIcons.nav_file(v) != "" and List.contains(NavIcons.tab_views, v)) and List.len(Chrome.nav_views) == List.len(NavIcons.tab_views)
+
+# The title row: its controls end on the content's right edge group_gap
+# apart, on the lead's line where both fit and on the line under it where
+# they do not, everything under the row moving down by the drop; a lead
+# alone that wraps drops the row by its lines past the first.
+expect {
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
+	wide = Chrome.title_row(m, 1470.0, "abc", [100.0, 200.0])
+	tight = Chrome.title_row(m, 400.0, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", [100.0, 200.0])
+	alone = Chrome.title_row(m, 400.0, "one two three four five six seven eight nine ten eleven twelve", [])
+	wide.xs == [Theme.right_edge(1470.0) - 324.0, Theme.right_edge(1470.0) - 200.0] and wide.y == Theme.chip_top and wide.drop == 0.0 and wide.lead == ["abc"]
+		and tight.y == Theme.chip_top + 36.0 and tight.drop == 36.0 and tight.xs == [Theme.right_edge(400.0) - 324.0, Theme.right_edge(400.0) - 200.0]
+		and List.len(alone.lead) == 2 and alone.drop == Theme.lead_pitch(400.0) and alone.xs == []
+}

@@ -1377,7 +1377,7 @@ Trace :: [].{
 					List.concat(
 						name_row,
 						[
-							row("${sel.day}   ${sel.word}   ${U64.to_str(model.trace.sel + 1)}/${U64.to_str(List.len(model.trace.ids))}   showing ${filt} (X changes it)", 12.0, ink_muted, row1_y(model), picker_room),
+							row("${sel.day}   ${sel.word}   ${U64.to_str(model.trace.sel + 1)}/${U64.to_str(List.len(model.trace.ids))}   ${filt}", 12.0, ink_muted, row1_y(model), picker_room),
 						],
 					),
 					ghost,
@@ -1850,3 +1850,9 @@ expect {
 	ts = Trace.ticks_in(Units.pace_unit(Metric), s, 1000.0, { x: 0.0, y: 100.0, w: 500.0, h: 434.0 })
 	List.map(ts, |t| t.label) == ["6:30", "6:00", "5:30", "5:00", "4:30 ${Trace.unit_word(Units.pace_unit(Metric))}"]
 }
+
+# A heart-rate axis starts at its lowest beat rounded down to 25, a
+# dropout of no beat aside, and a watts axis at zero
+expect Trace.hr_floor([0.0, 97.0, 125.0, 110.0]) == 75.0 and Trace.hr_floor([]) == 0.0
+	and (Trace.scale_for("bpm", [95.0, 125.0], [], 0.0)).lo == 75.0 and (Trace.scale_for("W", [150.0, 300.0], [], 0.0)).lo == 0.0
+	and List.all(Trace.grid_in({ lo: 75.0, hi: 140.0 }), |g| g.v > 75.0 and g.v < 140.0)

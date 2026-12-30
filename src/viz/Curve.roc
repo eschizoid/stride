@@ -953,7 +953,7 @@ Curve :: [].{
 		lead = Theme.lead_size(win.w)
 		lead_pitch = Theme.lead_pitch(win.w)
 		head = wrap_to(measure, head_text(curve, units, days, bs, model.curve.info.bests, model.curve.info.eff), lead, Prose, content)
-		top = Theme.body_top + (title(model)).drop + U64.to_f32(U64.max(1, List.len(head))) * lead_pitch + 10.0
+		top = Theme.body_top + (title_row_of(model)).drop + U64.to_f32(U64.max(1, List.len(head))) * lead_pitch + 10.0
 		bottom = win.h - 44.0
 		# the table's columns, right to left from the side card's inner edge
 		trs = table_rows(bs)
@@ -1294,7 +1294,7 @@ Curve :: [].{
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		crow = row_of(model)
 		head = List.concat(
-			Chrome.title_texts(measure, model.win.w, title(model), panel),
+			Chrome.title_texts(measure, model.win.w, title_row_of(model), panel),
 			Chrome.foot(model, measure, hint_text),
 		)
 		chips = List.join([Segmented.texts(crow.sports, measure, []), Segmented.texts(crow.range, measure, List.map(model.subs, |s| s.chip)), Segmented.texts(crow.modes, measure, []), Segmented.texts(crow.toggle, measure, [])])
@@ -1302,7 +1302,7 @@ Curve :: [].{
 		body =
 			match laid {
 				Ok(s) => story_texts(model, measure, s)
-				Err(_) => List.map_with_index(none, |it, k| fix(it, 36.0, 110.0 + (title(model)).drop + U64.to_f32(k) * 20.0, Left, panel))
+				Err(_) => List.map_with_index(none, |it, k| fix(it, 36.0, 110.0 + (title_row_of(model)).drop + U64.to_f32(k) * 20.0, Left, panel))
 			}
 		List.join([head, chips, body])
 	}
@@ -1315,7 +1315,7 @@ Curve :: [].{
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		faint = Theme.ink_faint
 		muted = Theme.ink_muted
-		head = List.map_with_index(s.head, |l, i| fix(Scene.prose(l, s.lead, Theme.ink), Theme.edge_l, Theme.body_top + (title(model)).drop + U64.to_f32(i) * s.lead_pitch, Left, panel))
+		head = List.map_with_index(s.head, |l, i| fix(Scene.prose(l, s.lead, Theme.ink), Theme.edge_l, Theme.body_top + (title_row_of(model)).drop + U64.to_f32(i) * s.lead_pitch, Left, panel))
 		legend = List.map(s.legend, |e| fix(Scene.prose(e.label, legend_size, muted), if (e.kind == Note) e.x else Marks.label_x(key_box(e)), e.y, Left, s.chart))
 		ticks = List.map(s.ticks, |t| fix(Scene.data(t.label, Theme.tick_size, faint), s.plot.x - Theme.tick_gap, t.y - Theme.tick_size / 2.0, Right, s.chart))
 		# a duration whose name would cover a labelled point's dot, as on a
@@ -1644,8 +1644,8 @@ Curve :: [].{
 	# right-aligned; where they do not fit beside the lead, the lead takes
 	# the line and the controls the next, and the view under them moves
 	# down by the row's drop.
-	title : Ui.Model -> Chrome.TitleRow
-	title = |model| {
+	title_row_of : Ui.Model -> Chrome.TitleRow
+	title_row_of = |model| {
 		bare = row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, 0.0)
 		Chrome.title_row(Scene.measure_of(model), model.win.w, title_text(model.curve.shown.fam), [Theme.right_edge(model.win.w) - row_start(bare)])
 	}
@@ -1653,7 +1653,7 @@ Curve :: [].{
 	row_of : Ui.Model -> Row
 	row_of = |model| {
 		bare = row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, 0.0)
-		dy = (title(model)).y - Theme.chip_top
+		dy = (title_row_of(model)).y - Theme.chip_top
 		{ ..bare, sports: Segmented.down(bare.sports, dy), range: Segmented.down(bare.range, dy), modes: Segmented.down(bare.modes, dy), toggle: Segmented.down(bare.toggle, dy) }
 	}
 

@@ -123,7 +123,7 @@ UpdateBoard :: [].{
 	# range chip, a directive's range or a key, and the arrows', wheel's and
 	# keys' walk of the cursor.
 	range_step : { model : Ui.Model, d : Devices.Snapshot, view : U8, win : { w : F32, h : F32 }, m0 : { x : F32, y : F32 }, directive : Ui.Asked, wheel_by : I64 } -> { clicked_chip : U64, range : U64, walked : Board.Cursor, cursor : I64 }
-	range_step = |{ model, d, view, win, m0, directive, wheel_by }| {
+	range_step = |{ model, d, view, win: _win, m0, directive, wheel_by }| {
 		# the range control is a button row: a left click on a segment selects
 		# it, hit-tested against the frame-true view render will draw, through
 		# the control each view draws (Board.range_control on the board,

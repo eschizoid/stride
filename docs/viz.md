@@ -108,8 +108,8 @@ projected day it says "projected", names its load by its source ("Planned load",
 "rest" or "no estimate"), and carries no line of what was done.
 
 The lead always carries the as-of day. The TSB zero rule carries no caption, which a line would cross; the legend's Form
-item says what it means, `Form (above 0 = fresh)`, and its last item, `daily load`, names the faint bars under the
-plot by a square in their own ink, so they never read as negative form.
+item says what it means, `Form (above 0 = fresh)`, and its last item, `daily load`, names the faint bars under the plot
+by a square in their own ink, so they never read as negative form.
 
 ## The day tab: week, log and year
 
@@ -434,16 +434,16 @@ faint rule at every round count (steps of 1, 2 or 5 sessions, at most five ticks
 bars (`12 weeks ago`, `this week so far`; the running week alone where both do not fit). Beside it,
 `monthly weight moved - volume, not strength` runs its card's width, one equal slot per calendar month, newest on the
 right, as many months (up to twelve) as leave each slot room for its texts; a month with no strength session keeps its
-slot. Under each slot the axis names the month (`Sep`, the month in progress `Dec` too, held inside the card's edge), and
-each plotted month states its total over its point (`1.2 t`, the month in progress `9.3 t so far`), on a scale from
-zero; the slots keep 12 points between their texts. The total rises and falls
-with how many sessions had their sets logged, so a finished month with at least half its sessions logged is whole: whole
-months wear a dot and join with a smoothed line, and a month under half logged, like the month in progress, wears a
-hollow ring joined dashed in the neutral grey. Whenever a month shown is under half logged, a row under the names says
-how many of each month's sessions had their sets logged (`5 of 9 logged`) and the card's last row is the key: the ring
-alone, `under half, or so far`, and on a card whose inside is at least 266 wide the dot's `half or more logged` before
-it on the same row; the plot gives them the room. A month with no sets logged has no total, so it has no point and
-breaks the line, never a zero. The chart draws from the second finished month: before it, the chart's place says
+slot. Under each slot the axis names the month (`Sep`, the month in progress `Dec` too, held inside the card's edge),
+and each plotted month states its total over its point (`1.2 t`, the month in progress `9.3 t so far`), on a scale from
+zero; the slots keep 12 points between their texts. The total rises and falls with how many sessions had their sets
+logged, so a finished month with at least half its sessions logged is whole: whole months wear a dot and join with a
+smoothed line, and a month under half logged, like the month in progress, wears a hollow ring joined dashed in the
+neutral grey. Whenever a month shown is under half logged, a row under the names says how many of each month's sessions
+had their sets logged (`5 of 9 logged`) and the card's last row is the key: the ring alone, `under half, or so far`, and
+on a card whose inside is at least 266 wide the dot's `half or more logged` before it on the same row; the plot gives
+them the room. A month with no sets logged has no total, so it has no point and breaks the line, never a zero. The chart
+draws from the second finished month: before it, the chart's place says
 `no month finished yet; the chart starts once two have` (or `one month finished so far; ...`), and under the words a
 line each names the last complete month and the month in progress "so far", each with its coverage
 (`Dec 1.8 t so far, 1 of 1 logged`). With no month logged it says `no sets logged in any month yet, so no total`, never
@@ -453,8 +453,8 @@ the monthly totals to this tab.
 The footer's hints stand 14 points apart from the content's left edge and end inside its right edge: with the body,
 `drag turn`, `SPACE pause`, `, slower`, `1 2 3 watch for`, `W wrong/right`, `B body`, `up/down a lift`, the coach
 panel's ``Ctrl+` coach``, `R reload`, `S screenshot` and `ESC quit`; without it, `click or up/down a lift`, `/ find`,
-`TAB career` and the window's keys. Where they do not fit, the window's keys drop from the end first, then the tab's
-own, and the coach panel's never.
+`TAB career` and the window's keys. Where they do not fit, they drop in every footer's order (design rule 10): the
+window's first, then the TAB hint, then the tab's own, the coach panel's last.
 
 Every chart on the tab draws through the chart module in lifting's one olive (the sessions without sets in the neutral
 grey), and the direction marks teal up, coral down and muted level. With no strength session on record the tab is one
@@ -1250,10 +1250,10 @@ hollow box otherwise. While the coach has the keyboard the views see no key but 
 coach the window's ways back, ``Ctrl+Tab``, ``Ctrl+` ``, the coach chip and a click on the views, always work. The mouse
 works on both sides whichever has the keyboard. The views' hint line names the panel's keys after the view's own
 (`Ctrl+Tab coach   Ctrl+` hide coach`, or `Ctrl+` coach` while the panel is closed), and while the coach has the
-keyboard it names only those ways back and the key that hides the panel; a line wider than the room drops the window's
-keys from its end first, and never the panel's. The coach's own hint line names, while it has the keyboard, that keys
-type into the coach and, once the terminal is live, the paste chord, then the same ways back, which a narrow panel never
-drops.
+keyboard it names only those ways back and the key that hides the panel; a line wider than the room drops whole hints in
+the footer's order (design rule 10), the panel's last. The coach's own hint line names, while it has the keyboard, that
+keys type into the coach and, once the terminal is live, the paste chord, then the same ways back, which a narrow panel
+never drops.
 
 ``Ctrl+Tab`` reaches the window on every system, macOS included: AppKit takes the chord for its key-view loop unless the
 view with the keyboard claims it first, and the GLFW in the roc-ray release the window names claims it (roc-ray
@@ -2031,10 +2031,10 @@ that was clear.
 labels, legends, the career strip's legend among them, table cells, footers, and every string of the power view) keeps
 one spot and never drops. Essential text with somewhere else to go keeps, trying its spots in order: the career view's
 peak and latest fitness, the threshold's best and test kinds; the form board's line-end values, its event warning and
-the projection's key; and the session trace's unit label and zoom note. Text that
-another surface also shows may drop: the career view's year names, the form board's event marker name (the event tile).
-A footer drops whole hints in a fixed order where its row is short (Chrome.foot). The map's place and street names may drop too, being the street
-map's own detail rather than anything the engine measured. The view's own placement rules are the candidate lists.
+the projection's key; and the session trace's unit label and zoom note. Text that another surface also shows may drop:
+the career view's year names, the form board's event marker name (the event tile). A footer drops whole hints in a fixed
+order where its row is short (Chrome.foot). The map's place and street names may drop too, being the street map's own
+detail rather than anything the engine measured. The view's own placement rules are the candidate lists.
 
 Hover cards and tooltips (the form board's day card, the XP rail's sheet, the map's route card) draw over everything
 through the same layer, as fixed text inside their card. The year's day line is fixed text in the calendar's own card,

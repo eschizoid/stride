@@ -278,3 +278,16 @@ expect Wrap.fit("Maybe overtraining time trial", 24, 1) == ["Maybe overtraining 
 expect Wrap.fit("supercalifragilistic", 10, 1) == ["superca..."]
 expect Wrap.fit("abcdeéf ghij", 9, 1) == ["abcde..."]
 expect Wrap.fit("a b", 2, 1) == ["..."]
+
+# A note wraps at a word and keeps a number with its unit, a slash and its
+# word included; a date stays whole; a list wraps between its items, each
+# kept whole; and a text that fits is one line
+expect {
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
+	Wrap.to_room(m, "fitness 565.7 / h over the season", 11.0, Data, 72.0) == ["fitness", "565.7 / h", "over the", "season"]
+		and Wrap.to_room(m, "heaviest 25 kg on 3 Nov", 11.0, Data, 90.0) == ["heaviest 25 kg", "on 3 Nov"]
+		and List.all(Wrap.to_room(m, "threshold pace 7:40 /km from your best", 11.0, Data, 80.0), |l| !(Str.starts_with(l, "/km")))
+		and Wrap.items(m, ["by sport: cycling 8.4 / 11.2", "running 6.1 / 8.2", "yoga 2.4 / 7.2"], 11.0, Data, 210.0) == ["by sport: cycling 8.4 / 11.2,", "running 6.1 / 8.2, yoga 2.4 / 7.2"]
+		and Wrap.items(m, ["a", "b"], 11.0, Data, 200.0) == ["a, b"]
+		and Wrap.to_room(m, "short", 11.0, Data, 200.0) == ["short"]
+}

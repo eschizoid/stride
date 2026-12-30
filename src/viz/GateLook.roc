@@ -83,15 +83,17 @@ GateLook :: [].{
 	}
 
 	# The title row: the marks above every card (its chips, its pill) end
-	# on the content's right edge, none left of its left edge; and the
-	# lead, the leftmost text above the cards, starts on the left edge.
+	# on the content's right edge; and the lead, the text above the cards
+	# left of every control, starts on the left edge.
 	title_row : F32, List(Labels.Placed(Scene.Item)), List(Labels.Mark) -> List(Str)
 	title_row = |ww, placed, marks| {
 		cards = List.keep_if(marks, |m| is_card(m) or Str.ends_with(m.key, " tile"))
 		top = List.fold(cards, 1.0e9, |a, c| F32.min(a, c.box.y))
 		up = List.keep_if(marks, |m| !(is_card(m)) and bottom(m.box) <= top + 0.5 and m.box.y >= Theme.chip_top - 0.5)
 		end = List.fold(up, 0.0, |a, m| F32.max(a, right(m.box)))
-		texts = List.keep_if(placed, |p| bottom(p.box) <= top + 0.5 and p.box.y >= Theme.chip_top - 8.0)
+		first_control = List.fold(up, 1.0e9, |a, m| F32.min(a, m.box.x))
+		controls_top = List.fold(up, 1.0e9, |a, m| F32.min(a, m.box.y))
+		texts = List.keep_if(placed, |p| bottom(p.box) <= top + 0.5 and p.box.y >= Theme.chip_top - 8.0 and (right(p.box) <= first_control + 0.5 or bottom(p.box) <= controls_top + 0.5))
 		lead_x = List.fold(texts, 1.0e9, |a, p| F32.min(a, p.box.x))
 		List.concat(
 			if (List.is_empty(up) or (end - Theme.right_edge(ww)).abs() < 0.5) [] else ["the title row's controls end at ${Db.fmt_i(end)}, not on the content's edge at ${Db.fmt_i(Theme.right_edge(ww))}"],

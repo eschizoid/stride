@@ -29,7 +29,7 @@ UpdateCurve :: [].{
 	# The power view's window and curve for this frame: a directive's, a
 	# chip's or a key's.
 	window_step : { model : Ui.Model, d : Devices.Snapshot, view : U8, directive : Ui.Asked, clicked_chip : U64, win : { w : F32, h : F32 }, m0 : { x : F32, y : F32 } } -> { want_days : I64, want_family : Str }
-	window_step = |{ model, d, view, directive, clicked_chip, win, m0 }| {
+	window_step = |{ model, d, view, directive, clicked_chip, win: _win, m0 }| {
 		# on the curve view "range" MEANS the curve window: a directive saying
 		# (view 1, range 30), a range chip and 1/2/3 all re-window the ladder
 		# and its CP fit, keeping what the user was looking at
