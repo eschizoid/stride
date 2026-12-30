@@ -801,18 +801,17 @@ expect {
 		and GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), List.map(pages, |e| { ..e, model: zero(e.model) })) == []
 }
 
-# A history shorter than the eight-month axis stands in its middle: its
-# first and last months are as far from the plot's centre on either side
+# A history shorter than the eight-month axis stands at its right end: its
+# last month takes the last slot, so "now" stands where the plot ends
 expect {
 	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
 	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power")
 	short = |m| { ..m, career: { ..m.career, spines: List.map(m.career.spines, |sp| { ..sp, rows: List.take_last(sp.rows, 3) }) } }
-	centred = |m| {
+	at_end = |m| {
 		g = Career.geom(m)
-		mid = g.plot_l + g.plot_w / 2.0
-		g.n == 3 and ((Career.xf(g, 0) + Career.xf(g, g.n - 1)) / 2.0 - mid).abs() < 0.5
+		g.n == 3 and (Career.xf(g, g.n - 1) - (g.plot_l + 7.5 / 8.0 * g.plot_w)).abs() < 0.5
 	}
-	!(List.is_empty(pages)) and List.all(pages, |e| centred(short(e.model)))
+	!(List.is_empty(pages)) and List.all(pages, |e| at_end(short(e.model)))
 }
 
 # A threshold that resumes after months with none marks the month it
@@ -1041,3 +1040,16 @@ expect {
 		and Career.confirmed_title(Career.strip_title(Metric, run), Bool.True) == "threshold pace /km, not confirmed - running"
 		and Career.confirmed_title("threshold watts - cycling", Bool.False) == "threshold watts - cycling"
 }
+
+# the hours panel keeps at least 48 points whatever the panels above it
+# take, a short window's and a long legend's included
+expect List.all(
+	[{ h: 600.0, foot: 200.0 }, { h: 480.0, foot: 160.0 }, { h: 900.0, foot: 120.0 }],
+	|c| List.all(
+		[Bool.True, Bool.False],
+		|ready| {
+			rows = Career.panels_of(980.0, c.h, c.foot, ready, 3)
+			rows.p3b - rows.p3t >= Career.hours_least - 0.01
+		},
+	),
+)

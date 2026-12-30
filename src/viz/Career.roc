@@ -858,6 +858,11 @@ Career :: [].{
 	th_least : F32
 	th_least = 46.0
 
+	# the least the hours panel takes, so its bars stay readable when the
+	# panels above it take the room
+	hours_least : F32
+	hours_least = 48.0
+
 	# The three panels' rows inside the chart's card, from its inner top to
 	# the year names over its inner foot: each panel's title, then the
 	# panel. A threshold panel with a line to draw takes about a quarter of
@@ -880,8 +885,9 @@ Career :: [].{
 		share = if (short) 0.42 else 0.28
 		base2 = avail * share
 		p2 = if (ready) F32.max(base2, F32.min(th_least, avail * 0.42)) else F32.min(avail * 0.45, 18.0 * U64.to_f32(U64.max(1, lines)))
-		p1 = if (ready) (avail * (if (short) 0.4 else 0.47) - (p2 - base2)) else (avail - p2) * 0.66
-		p3 = avail - p1 - p2
+		p1_want = if (ready) (avail * (if (short) 0.4 else 0.47) - (p2 - base2)) else (avail - p2) * 0.66
+		p3 = F32.max(hours_least, avail - p1_want - p2)
+		p1 = avail - p2 - p3
 		t1 = top
 		p1t = t1 + title
 		p1b = p1t + p1
@@ -910,9 +916,10 @@ Career :: [].{
 		# do. It lands exactly on the full range, since the settled view is
 		# the honest one. Never under eight months, so a month or two is not
 		# a bar filling half the plot; a history shorter than that stands in
-		# the middle of the eight, a lead of empty months before its first.
+		# the eight's right end, its last month in the last slot so "now"
+		# stands at the plot's end, a lead of empty months before its first.
 		shown = if (nf < 8.0) (8.0) else (nf * p).max(8.0).min(nf)
-		led = if (nf < 8.0) ((8.0 - nf) / 2.0) else 0.0
+		led = if (nf < 8.0) (8.0 - nf) else 0.0
 		# threshold scale from the measured months only; 0 means that family
 		# had no threshold that month
 		fmax = List.fold(months, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
