@@ -747,3 +747,11 @@ expect List.all(
 		(r.x + r.w - Theme.right_edge(sz.w)).abs() < 0.01 and r.y == 100.0 and f.y == r.y + 32.0 and f.h == r.h - 64.0
 	},
 )
+
+# the empty map's line starts 16 inside the map's corner, as every card's
+# text does
+expect {
+	base = GateMap.with_data({ ..GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), view: 10 }, { ..Db.no_map, gap: NoGps })
+	r = Map.rect(base.win)
+	List.any(Map.scene(base, GateKit.measure), |p| p.item.text == Map.no_routes_text(NoGps) and (p.box.x - (r.x + Theme.card_pad)).abs() < 0.5)
+}

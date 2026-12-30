@@ -407,6 +407,11 @@ Map :: [].{
 
 	# playback's clock as the route time every marker shows: hours and
 	# minutes into each session
+	# the map's corner note, its play clock and its empty line stand this far
+	# inside its corner, as every card's text stands inside its card
+	corner_in : F32
+	corner_in = Theme.card_pad
+
 	clock_text : F32 -> Str
 	clock_text = |secs| {
 		m = (F32.round_to_u64_try(F32.div_floor_by(secs, 60.0))) ?? 0
@@ -959,7 +964,7 @@ Map :: [].{
 	corner_chip = |model, measure| {
 		r = rect(model.win)
 		it = fitted(model, measure, corner_text(model)?)
-		box = { x: r.x + 14.0 - chip_pad, y: r.y + 14.0 - chip_pad, w: Scene.width(measure, it) + 2.0 * chip_pad, h: it.size + 2.0 + 2.0 * chip_pad }
+		box = { x: r.x + corner_in - chip_pad, y: r.y + corner_in - chip_pad, w: Scene.width(measure, it) + 2.0 * chip_pad, h: it.size + 2.0 + 2.0 * chip_pad }
 		if (under_list(model, measure, box)) Err(NoCorner) else Ok(box)
 	}
 
@@ -1701,8 +1706,8 @@ Map :: [].{
 		corner =
 			match (corner_chip(model, measure), note(model)) {
 				(Err(_), _) => []
-				(Ok(_), Ok(it)) => [fix(fitted(model, measure, it), r.x + 14.0, r.y + 14.0, Left, r)]
-				(Ok(_), Err(_)) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map.play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)] else []
+				(Ok(_), Ok(it)) => [fix(fitted(model, measure, it), r.x + corner_in, r.y + corner_in, Left, r)]
+				(Ok(_), Err(_)) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map.play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + corner_in, r.y + corner_in, Left, r)] else []
 			}
 		# the title gives way where its row cannot hold it between the chips
 		# and the content's right edge
