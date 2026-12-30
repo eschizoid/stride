@@ -520,6 +520,30 @@ Render :: [].{
 	mins : I64 -> Str
 	mins = Fmt.mins
 
+	# A session whose easy/moderate/hard split was read against a threshold
+	# heart rate judged none of the bests behind, which no marked test or
+	# told effort sets (the activity_intensity view's `unjudged`): such a
+	# threshold may be the athlete's easy output, so how hard the session was
+	# is not known. Said for an athlete who has not met the term, naming the
+	# sports of those sessions (core Sports.no_hard_effort), with what settles
+	# it; `pronoun` is the session or sessions it names.
+	unjudged_settle : List(Str), Str -> Str
+	unjudged_settle = |sports, pronoun| "${Sports.no_hard_effort(sports)} to compare ${pronoun} with; telling it one recent best effort (`stride tell`) or a heart-rate strap on one hard session settles it"
+
+	unjudged_split_text : List(Str) -> Str
+	unjudged_split_text = |sports| "not known: ${unjudged_settle(sports, "it")}"
+
+	# What a window's easy/moderate/hard shares leave out: its sessions whose
+	# split stands on such a threshold, by count and hours; "" when it holds
+	# none.
+	unjudged_note : I64, I64, List(Str) -> Str
+	unjudged_note = |sessions, secs, sports|
+		if sessions <= 0 {
+			""
+		} else {
+			"${sessions.to_str()} ${if (sessions == 1) "session" else "sessions"} (${Fmt.hours_tenths(secs)} h) left out of the split, not known: ${unjudged_settle(sports, if (sessions == 1) "it" else "them")}"
+		}
+
 	# m:ss for interval durations — 181 -> "3:01"; whole minutes keep :00 so
 	# columns align ("12:00", not "12m")
 	mmss : I64 -> Str
@@ -805,3 +829,12 @@ expect {
 	]
 	List.len(sources) == 56 and List.join(List.map(sources, |f| Words.findings(f.name, f.src))) == []
 }
+
+# a window with no session split against an unjudged threshold says nothing; one
+# with two names them, their hours, why the split leaves them out and where
+# to read what settles it
+expect Render.unjudged_note(0, 0, []) == ""
+expect Render.unjudged_note(2, 5400, ["Rowing", "VirtualRow"]) == "2 sessions (1.5 h) left out of the split, not known: stride knows of no hard rowing effort to compare them with; telling it one recent best effort (`stride tell`) or a heart-rate strap on one hard session settles it"
+# an athlete who rides hard and rows strapless is told of no hard rowing
+# effort, never of no hard effort at all; two sports are both named
+expect Render.unjudged_split_text(["Rowing"]) == "not known: stride knows of no hard rowing effort to compare it with; telling it one recent best effort (`stride tell`) or a heart-rate strap on one hard session settles it" and Str.contains(Render.unjudged_note(3, 3600, ["VirtualRide", "Rowing"]), "no hard cycling or rowing effort")

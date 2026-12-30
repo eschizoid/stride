@@ -448,7 +448,11 @@
         "hard_spacing_median_days",
         "moderate_pct",
         "moderate_s",
-        "polarization_known"
+        "polarization_known",
+        "split_unjudged_sessions",
+        "split_unjudged_s",
+        "split_unjudged_sports",
+        "hard_days_unjudged_sessions"
       ],
       "properties": {
         "easy_s": {
@@ -472,7 +476,7 @@
         },
         "polarization_known": {
           "type": "boolean",
-          "description": "true when the week's polarized activities hold any intensity seconds; the six fields above cover only those activities (the activity_intensity view `summary` and `compare` read) and are measurements only then."
+          "description": "true when the week's polarized activities hold any intensity seconds; the six fields above cover only those activities (the activity_intensity view `summary` and `compare` read) and are measurements only then; sessions split against an unjudged FTP hold no seconds here and are counted in split_unjudged_sessions."
         },
         "hard_days": {
           "type": "array",
@@ -488,6 +492,25 @@
         "hard_spacing_known": {
           "type": "boolean",
           "description": "false with fewer than two hard days."
+        },
+        "split_unjudged_sessions": {
+          "type": "integer",
+          "description": "The polarized sessions in the window whose easy/moderate/hard split was read against a threshold (an FTP or a threshold pace) heart rate judged none of the bests behind, which no marked test or told effort sets (`unjudged`, ADR 0025 update of 2026-12-26). Such a threshold may be the athlete's easy output, so how hard these sessions were is not known: the shares and hard time beside this leave them out, and with no other session split polarization_known is false. A heart-rate strap on one hard session, a marked test or a told best effort settles it (`stride doctor` names which, per sport)."
+        },
+        "split_unjudged_s": {
+          "type": "integer",
+          "description": "The moving seconds of the sessions split_unjudged_sessions counts, the time the shares beside it do not cover."
+        },
+        "split_unjudged_sports": {
+          "type": "array",
+          "description": "The sport types of the sessions split_unjudged_sessions counts, each once, empty with none: the sports whose hard effort stride lacks, which the screen names.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hard_days_unjudged_sessions": {
+          "type": "integer",
+          "description": "Sessions of the week, lifting included, whose split stands on a threshold heart rate judged none of the bests behind (`unjudged`), so whether they were hard is not known. While above 0, hard_days lists the hard days among the sessions whose split is known."
         }
       }
     },

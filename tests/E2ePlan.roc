@@ -963,10 +963,33 @@ E2ePlan :: [].{
 		check!("...as summary, zones and the rowing power curve do", strjq!(uctx, ["summary"], ".data.ftp.source") == "unjudged" and strjq!(uctx, ["zones"], ".data.source") == "unjudged" and strjq!(uctx, ["power-curve", "90", "Rowing"], ".data.ftp_source") == "unjudged" and strjq!(uctx, ["activity", "9914"], ".data.threshold_source") == "unjudged")?
 		check!("doctor's payload, with an unjudged FTP, conforms to its schema", validate_schema!(uctx, "doctor", "doctor") == "")?
 		check!("setup still asks for an effort", strjq!(uctx, ["setup"], "[.data.steps[] | select(.step == \"efforts\") | .done] | map(tostring) | join(\",\")") == "false")?
+		# Her easy sessions split against those FTPs sit near or above the hard
+		# line, so the split is not known (ADR 0025's update for unjudged FTPs):
+		# no surface reads them as easy, moderate or hard, and each says what
+		# it leaves out.
+		split_of! = |ids| Str.trim(sql!(uctx.db, "SELECT group_concat(split_by, ',') FROM (SELECT split_by FROM activity_intensity WHERE activity_id IN (${ids}) ORDER BY activity_id);"))
+		check!("a power split against an unjudged FTP is not known (${split_of!("9911,9912,9914,9915")})", split_of!("9911,9912,9914,9915") == "unjudged,unjudged,unjudged,unjudged")?
+		# A row scored before split_source_used existed holds it NULL until
+		# analyze rescores it; the view reads such a row's split by the FTP's
+		# source it stored, so the rides and erg rows still read as not known.
+		_ = sql!(uctx.db, "UPDATE activity_metrics SET split_source_used = NULL WHERE activity_id IN (9911,9912,9914,9915);")
+		check!("a row scored before the split's source was stored reads its stored FTP's source (${split_of!("9911,9912,9914,9915")})", split_of!("9911,9912,9914,9915") == "unjudged,unjudged,unjudged,unjudged")?
+		_ = sql!(uctx.db, "UPDATE activity_metrics SET split_source_used = 'unjudged' WHERE activity_id IN (9911,9912,9914,9915);")
+		check!("summary holds no share for a week split against unjudged FTPs alone and counts what it leaves out", strjq!(uctx, ["summary"], "[.data.last_7d, .data.last_28d] | map([.polarization_known, .split_unjudged_sessions, .split_unjudged_s] | map(tostring) | join(\"/\")) | join(\",\")") == "false/4/6000,false/4/6000")?
+		check!("...and calls none of those sessions hard", strjq!(uctx, ["summary"], "[.data.hard_days.d28, .data.last_hard_session_date] | map(tostring) | join(\",\")") == "0,")?
+		check!("summary's human screen says the polarization is not known and what it leaves out", Str.contains(stride_human!(ctx.bin, uhome, ["summary"]), "polarization: not known\n    4 sessions (1.7 h) left out of the split, not known: stride knows of no hard cycling or rowing effort to compare them with"))?
+		check!("compare and review hold no share for them either", strjq!(uctx, ["compare", "7d"], "[.data.current.polarization_known, .data.current.split_unjudged_sessions] | map(tostring) | join(\",\")") == "false,4" and strjq!(uctx, ["review", ctx.d1], "[.data.intensity.polarization_known, .data.intensity.split_unjudged_sessions] | map(tostring) | join(\",\")") == "false,4")?
+		check!("season's blocks count the sessions their shares leave out", strjq!(uctx, ["season"], "[.data.blocks[].split_unjudged_sessions] | add >= 4 | tostring") == "true")?
+		check!("activities marks each such session's hard time not known", strjq!(uctx, ["activities", "10"], "[.data[] | select(.id == 9911 or .id == 9912 or .id == 9914 or .id == 9915) | \"\\(.split_unjudged)/\\(.hard_known)\"] | unique | join(\",\")") == "true/false")?
+		check!("activity reads the session's power split as not known, never as hard", strjq!(uctx, ["activity", "9914"], "[.data.split_unjudged, .data.hard_by_power_s, .data.power_intensity.hard_s] | map(tostring) | join(\",\")") == "true,0,0" and Str.contains(stride_human!(ctx.bin, uhome, ["activity", "9911"]), "hard   not known: stride knows of no hard effort to compare it with"))?
+		check!("doctor gives the unjudged FTPs the code that marks THRESHOLDS for attention", strjq!(uctx, ["doctor"], "[(.data.areas[] | select(.area == \"THRESHOLDS\") | .state), ([.data.areas[] | select(.area == \"THRESHOLDS\") | .items[] | select(.reason_code == \"unjudged\")] | length | tostring)] | join(\",\")") == "check,2")?
+		check!("...and calls none of her sessions steady, saying why", strjq!(uctx, ["doctor"], "[.data.markers.efficiency.reason_code, .data.markers.durability.reason_code] | join(\",\")") == "split_unjudged,split_unjudged")?
+		check!("each surface's payload with unknown splits conforms to its schema", validate_schema!(uctx, "summary", "summary") == "" and validate_schema!(uctx, "compare 7d", "compare") == "" and validate_schema!(uctx, "review ${ctx.d1}", "review") == "" and validate_schema!(uctx, "season", "season") == "" and validate_schema!(uctx, "activities 10", "activities") == "" and validate_schema!(uctx, "activity 9914", "activity") == "" and validate_schema!(uctx, "plan", "plan") == "")?
 		_ = stride!(ctx.bin, uhome, ["tell", "ride", "20m/200W", "--date=${ctx.d1}"])
 		_ = stride!(ctx.bin, uhome, ["tell", "row", "6000m/24:00", "--date=${ctx.d1}"])
 		_ = stride!(ctx.bin, uhome, ["analyze"])
 		check!("told efforts outrank the unjudged FTPs they stand above (${scored!("9911,9912,9914,9915")})", scored!("9911,9912,9914,9915") == "190,self_reported;190,self_reported;192,self_reported;192,self_reported")?
+		check!("a told effort settles the split, which reads easy again (${split_of!("9911,9912,9914,9915")})", split_of!("9911,9912,9914,9915") == "power_pace,power_pace,power_pace,power_pace" and strjq!(uctx, ["summary"], "[.data.last_7d.polarization_known, .data.last_7d.split_unjudged_sessions, .data.last_7d.easy_pct] | map(tostring) | join(\",\")") == "true,0,100")?
 		check!("...on every surface that shows the FTP", strjq!(uctx, ["summary"], ".data.ftp.source") == "self_reported" and strjq!(uctx, ["power-curve", "90", "Rowing"], ".data.ftp_source") == "self_reported" and strjq!(uctx, ["doctor"], "[.data.thresholds[] | select(.signal == \"power\" and .sport == \"Ride\") | .source] | join(\",\")") == "self_reported")?
 		_ = sql!(uctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,trainer,device_watts) VALUES (9913,'hard spin','VirtualRide','${ctx.d2}T06:00:00Z',1500,15000,1,1);")
 		_ = sql!(uctx.db, "INSERT INTO streams (activity_id, raw_json) VALUES (9913, '${power_json(1500, "230")}');")

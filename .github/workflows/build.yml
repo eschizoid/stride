@@ -387,7 +387,7 @@ jobs:
           rower nopower swimmer walker flat
           phone-runner gaps easy-hr beginner strength-only
           ramp-high two-signal odd-sports lifter ramp-low
-          strapless-easy'
+          strapless-easy strapless-runner'
           listed="$(sh tools/fake-athletes.sh --list | LC_ALL=C sort)"
           grouped="$(printf '%s\n' $groups | LC_ALL=C sort)"
           [ -n "$listed" ] || { echo "::error::tools/fake-athletes.sh --list named no athlete"; exit 1; }

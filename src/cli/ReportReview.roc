@@ -141,7 +141,8 @@ ReportReview :: [].{
 				\\       CASE WHEN EXISTS (SELECT 1 FROM strength_sets ss WHERE ss.activity_id = a.id) THEN 1 ELSE 0 END AS has_sets,
 				\\       CASE WHEN EXISTS (SELECT 1 FROM session_ratings r WHERE r.activity_id = a.id) THEN 1 ELSE 0 END AS rated,
 				\\       CASE WHEN ${Plan.unclaimed_sql} THEN 1 ELSE 0 END AS unclaimed,
-				\\       COALESCE(ai.polarized, 0) AS pol, COALESCE(ai.easy_s, 0) AS es, COALESCE(ai.moderate_s, 0) AS ms, COALESCE(ai.hard_s, 0) AS hs, COALESCE(ai.hard_session, 0) AS hsess
+				\\       COALESCE(ai.polarized, 0) AS pol, COALESCE(ai.easy_s, 0) AS es, COALESCE(ai.moderate_s, 0) AS ms, COALESCE(ai.hard_s, 0) AS hs, COALESCE(ai.hard_session, 0) AS hsess,
+				\\       CASE WHEN COALESCE(ai.split_by, '') = 'unjudged' THEN 1 ELSE 0 END AS uj
 				\\FROM activities a
 				\\LEFT JOIN activity_metrics m ON m.activity_id = a.id
 				\\LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
@@ -167,7 +168,8 @@ ReportReview :: [].{
 				ms = Sql.i64("ms")(cols)(stmt)?
 				hs = Sql.i64("hs")(cols)(stmt)?
 				hsess = Sql.i64("hsess")(cols)(stmt)?
-				Ok({ aid, adate, sport, fam, aname, mt, tss, lm, why, has_sets, rated, unclaimed, pol, es, ms, hs, hsess })
+				uj = Sql.i64("uj")(cols)(stmt)?
+				Ok({ aid, adate, sport, fam, aname, mt, tss, lm, why, has_sets, rated, unclaimed, pol, es, ms, hs, hsess, uj })
 			},
 		})?
 		unplanned = List.map(
@@ -205,6 +207,9 @@ ReportReview :: [].{
 		total = easy + moderate + hard
 		polarization_known : Bool
 		polarization_known = total > 0
+		# the polarized sessions split against an unjudged threshold, which the shares
+		# leave out
+		unjudged = List.keep_if(acts, |a| a.pol == 1 and a.uj == 1)
 		hard_day_strs = List.fold(acts, [], |acc, a| if (a.hsess == 1 and !(List.contains(acc, a.adate))) List.append(acc, a.adate) else acc)
 		spacing = Progress.median_gap_days(List.keep_oks(hard_day_strs, |d| Dates.date_str_to_days(d)))
 		spacing_known : Bool
@@ -295,7 +300,14 @@ ReportReview :: [].{
 				moderate_pct: (Fmt.shares(easy, moderate, hard)).moderate,
 				hard_pct: (Fmt.shares(easy, moderate, hard)).hard,
 				polarization_known,
+				split_unjudged_sessions: List.len(unjudged).to_i64_wrap(),
+				split_unjudged_s: List.fold(unjudged, 0, |acc, a| acc + a.mt),
+				split_unjudged_sports: List.fold(unjudged, [], |acc, a| if (List.contains(acc, a.sport)) acc else List.append(acc, a.sport)),
 				hard_days: hard_day_strs,
+				# every session of the week whose split is not known (an unjudged
+				# threshold), lifting included: while above 0, hard_days lists the
+				# hard days among the sessions whose split is known
+				hard_days_unjudged_sessions: List.len(List.keep_if(acts, |a| a.uj == 1)).to_i64_wrap(),
 				hard_spacing_median_days: match spacing {
 					Known(n) => n
 					Unknown => 0
@@ -344,12 +356,18 @@ ReportReview :: [].{
 			),
 			|l| "  ${l}",
 		)
-		intensity =
+		# the shares cover the sessions whose split is known; those split
+		# against an unjudged threshold are named under them
+		left_out = Render.unjudged_note(p.intensity.split_unjudged_sessions, p.intensity.split_unjudged_s, p.intensity.split_unjudged_sports)
+		intensity_head =
 			if p.intensity.polarization_known {
 				"intensity  easy ${(p.intensity.easy_pct).to_str()}%  moderate ${(p.intensity.moderate_pct).to_str()}%  hard ${(p.intensity.hard_pct).to_str()}%"
+			} else if !(Str.is_empty(left_out)) {
+				"intensity  not known"
 			} else {
 				"intensity  - (no zone data in the week)"
 			}
+		intensity = if (Str.is_empty(left_out)) [intensity_head] else [intensity_head, "  ${left_out}"]
 		fit = |f| if (f.known) "fitness ${Load.reading(f.ctl)} fatigue ${Load.reading(f.atl)} form ${Load.reading(f.tsb)} (${f.day}, ${Load.after_that_day})" else "not on record"
 		lines = List.join([
 			[head, "", "sessions"],
@@ -357,7 +375,8 @@ ReportReview :: [].{
 			unplanned_lines,
 			["", "load  planned ${Render.fmt0(p.load.planned_total)} (${(p.load.sessions_priced).to_str()} of ${(p.load.sessions_planned).to_str()} from targets)  actual ${RenderFitness.week_load_text(p.load.actual_total, p.load.unscored_sessions)}${RenderFitness.estimated_of(p.load.imputed_sessions, p.load.imputed_load)}"],
 			estimated,
-			[intensity, "", "sports"],
+			intensity,
+			["", "sports"],
 			if (List.is_empty(sport_lines)) ["  none"] else sport_lines,
 			[
 				"",

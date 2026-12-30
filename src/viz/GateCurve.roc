@@ -1,4 +1,5 @@
 import "fixtures/doctor-told.json" as doctor_told : Str
+import "fixtures/doctor-unjudged.json" as doctor_unjudged : Str
 import core.Sports
 import core.Bus
 import BestsNote
@@ -450,4 +451,17 @@ expect {
 		and Curve.told_words_of("Ride", d) == []
 		and Curve.told_words_of("pace:Walk", d) == []
 		and Curve.told_words_of("pace:Run", Unasked) == []
+}
+
+# doctor's words for an unjudged threshold, the item that carries the code
+# `unjudged`, reach the curve of its sport as its evidence and what settles
+# it, the exact `stride tell` step among them, and no other curve
+expect {
+	d = Db.parse_health(doctor_unjudged)
+	words = Curve.unjudged_words_of("pace:Run", d)
+	List.len(words) == 3
+		and List.first(words).map_ok(|w| Str.starts_with(w, "from your best 20 minutes in 60 days") and Str.ends_with(w, "none of them judged by heart rate")) == Ok(Bool.True)
+		and List.any(words, |w| Str.contains(w, "stride tell run"))
+		and Curve.unjudged_words_of("Ride", d) == []
+		and Curve.unjudged_words_of("pace:Run", Unasked) == []
 }

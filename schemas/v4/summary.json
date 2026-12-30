@@ -208,7 +208,10 @@
         "polarization_known",
         "unscored_sessions",
         "imputed_sessions",
-        "imputed_load"
+        "imputed_load",
+        "split_unjudged_sessions",
+        "split_unjudged_s",
+        "split_unjudged_sports"
       ],
       "additionalKeys": false,
       "properties": {
@@ -389,7 +392,7 @@
         },
         "polarization_known": {
           "type": "boolean",
-          "description": "true when the window's polarized activities (every session except weight training, yoga, pilates, a workout with recorded sets and, while `workout_is_lifting` is on, every workout) carry intensity time; easy_pct, moderate_pct and hard_pct are measurements only then. A window of lifting alone is false, and its shares are absent, not 0%."
+          "description": "true when the window's polarized activities (every session except weight training, yoga, pilates, a workout with recorded sets and, while `workout_is_lifting` is on, every workout) carry intensity time; easy_pct, moderate_pct and hard_pct are measurements only then. A window of lifting alone, or of sessions split against an unjudged FTP alone (split_unjudged_sessions), is false, and its shares are absent, not 0%."
         },
         "unscored_sessions": {
           "type": "integer",
@@ -402,6 +405,21 @@
         "imputed_load": {
           "type": "number",
           "description": "The part of load the imputed sessions carry, an estimate rather than a reading."
+        },
+        "split_unjudged_sessions": {
+          "type": "integer",
+          "description": "The polarized sessions in the window whose easy/moderate/hard split was read against a threshold (an FTP or a threshold pace) heart rate judged none of the bests behind, which no marked test or told effort sets (`unjudged`, ADR 0025 update of 2026-12-26). Such a threshold may be the athlete's easy output, so how hard these sessions were is not known: the shares and hard time beside this leave them out, and with no other session split polarization_known is false. A heart-rate strap on one hard session, a marked test or a told best effort settles it (`stride doctor` names which, per sport)."
+        },
+        "split_unjudged_s": {
+          "type": "integer",
+          "description": "The moving seconds of the sessions split_unjudged_sessions counts, the time the shares beside it do not cover."
+        },
+        "split_unjudged_sports": {
+          "type": "array",
+          "description": "The sport types of the sessions split_unjudged_sessions counts, each once, empty with none: the sports whose hard effort stride lacks, which the screen names.",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -422,7 +440,10 @@
         "polarization_known",
         "unscored_sessions",
         "imputed_sessions",
-        "imputed_load"
+        "imputed_load",
+        "split_unjudged_sessions",
+        "split_unjudged_s",
+        "split_unjudged_sports"
       ],
       "additionalKeys": false,
       "properties": {
@@ -603,7 +624,7 @@
         },
         "polarization_known": {
           "type": "boolean",
-          "description": "true when the window's polarized activities (every session except weight training, yoga, pilates, a workout with recorded sets and, while `workout_is_lifting` is on, every workout) carry intensity time; easy_pct, moderate_pct and hard_pct are measurements only then. A window of lifting alone is false, and its shares are absent, not 0%."
+          "description": "true when the window's polarized activities (every session except weight training, yoga, pilates, a workout with recorded sets and, while `workout_is_lifting` is on, every workout) carry intensity time; easy_pct, moderate_pct and hard_pct are measurements only then. A window of lifting alone, or of sessions split against an unjudged FTP alone (split_unjudged_sessions), is false, and its shares are absent, not 0%."
         },
         "unscored_sessions": {
           "type": "integer",
@@ -616,6 +637,21 @@
         "imputed_load": {
           "type": "number",
           "description": "The part of load the imputed sessions carry, an estimate rather than a reading."
+        },
+        "split_unjudged_sessions": {
+          "type": "integer",
+          "description": "The polarized sessions in the window whose easy/moderate/hard split was read against a threshold (an FTP or a threshold pace) heart rate judged none of the bests behind, which no marked test or told effort sets (`unjudged`, ADR 0025 update of 2026-12-26). Such a threshold may be the athlete's easy output, so how hard these sessions were is not known: the shares and hard time beside this leave them out, and with no other session split polarization_known is false. A heart-rate strap on one hard session, a marked test or a told best effort settles it (`stride doctor` names which, per sport)."
+        },
+        "split_unjudged_s": {
+          "type": "integer",
+          "description": "The moving seconds of the sessions split_unjudged_sessions counts, the time the shares beside it do not cover."
+        },
+        "split_unjudged_sports": {
+          "type": "array",
+          "description": "The sport types of the sessions split_unjudged_sessions counts, each once, empty with none: the sports whose hard effort stride lacks, which the screen names.",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -750,7 +786,9 @@
         "spacing_median_days_28d",
         "spacing_known",
         "days_since_last",
-        "days_since_known"
+        "days_since_known",
+        "unjudged_d14",
+        "unjudged_d28"
       ],
       "additionalKeys": false,
       "properties": {
@@ -771,6 +809,14 @@
         },
         "days_since_known": {
           "type": "boolean"
+        },
+        "unjudged_d14": {
+          "type": "integer",
+          "description": "Sessions in the last 14 days whose split stands on a threshold heart rate judged none of the bests behind (`unjudged`), so whether they were hard is not known. While above 0, d14 counts the hard days among the sessions whose split is known, a floor."
+        },
+        "unjudged_d28": {
+          "type": "integer",
+          "description": "As unjudged_d14, over 28 days, for d28."
         }
       }
     },
@@ -1377,7 +1423,8 @@
                 "no_sessions",
                 "sport_not_read",
                 "no_output",
-                "no_hr"
+                "no_hr",
+                "split_unjudged"
               ],
               "description": "Why the trend is not known, empty when it is: `too_few` when steady sessions of a sport it reads carry heart rate and power or speed but no sport holds two in each half; else, from every sport's steady sessions of the window (20 minutes or more and not hard), `no_sessions` when there are none, `sport_not_read` when those carrying heart rate and speed are all of sports neither marker reads (walking and hiking among them; rides, runs, rows and swims are read), `no_output` when those with heart rate carry no power or speed (an elliptical, a class, a lift), `no_hr` when none carries heart rate."
             },
@@ -1439,7 +1486,8 @@
                 "no_sessions",
                 "sport_not_read",
                 "no_output",
-                "no_hr"
+                "no_hr",
+                "split_unjudged"
               ],
               "description": "Why the marker is absent, empty when `known` is true: `no_drift` when steady sessions of a sport it reads carry heart rate and power or speed but none has a drift reading (it needs heart rate and power, or speed on a run or swim), `output_not_held` when every one that has one changed its output by more than 5% between its halves; else `no_sessions`, `sport_not_read`, `no_output` or `no_hr`, as `efficiency` gives them, from the window's steady sessions."
             },

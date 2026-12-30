@@ -50,7 +50,8 @@
     "unscored_reason_code",
     "work",
     "threshold_source",
-    "cadence"
+    "cadence",
+    "split_unjudged"
   ],
   "properties": {
     "id": {
@@ -827,6 +828,10 @@
           "description": "True for a row whose watts are a power meter's and whose strokes are recorded; false for every other session."
         }
       }
+    },
+    "split_unjudged": {
+      "type": "boolean",
+      "description": "True when the session's easy/moderate/hard split was read against an FTP heart rate judged none of the bests behind, which no marked test or told effort sets (`unjudged`): such an FTP may be the athlete's easy output, so how hard the session was is not known, and power_intensity and hard_by_power_s read 0 for a split that is not known. A heart-rate strap on one hard session, a marked test or a told best effort settles it."
     }
   }
 }
