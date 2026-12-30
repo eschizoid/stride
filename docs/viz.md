@@ -2772,10 +2772,11 @@ unit once, on its top tick (`300 W`, `150 bpm`, `4:10 /km`), so the two can neve
 the heart-rate red on every sport, power and pace in the sport's colour, and a compared session in the neutral grey.
 Both axes carry labelled gridlines, and the x step follows the VISIBLE span, so zooming in earns finer ticks.
 
-Beside its primary signal the trace draws three layers the athlete turns on and off, from one segmented control after
-the heading or with `B`, `H` and `W`: `blocks`, the detector's blocks shaded behind the trace; `heart rate`, the
-session's heart rate as a thinner red line on an axis of its own at the right, in bpm from zero with round ticks and no
-gridlines of its own; and `W′ balance`, the capacity above critical power left through the session, as a thinner line in
+Beside its primary signal the trace draws three layers the athlete turns on and off, from one segmented control on the
+title row, right-aligned before the session's name, or with `B`, `H` and `W`: `blocks`, the detector's blocks shaded
+behind the trace; `heart rate`, the session's heart rate as a thinner red line on an axis of its own at the right, in
+bpm from its lowest beat rounded down to 25 with round ticks and no gridlines of its own, as a heart-rate trace's own
+axis starts; and `W′ balance`, the capacity above critical power left through the session, as a thinner line in
 fatigue's violet on the same right-hand axis, in kJ from zero to a tenth over the W′ it is read against. Heart rate and
 W′ balance share that axis, so turning one on turns the other off. Each segment shows only while the session can show
 that layer: blocks where the detector found any, heart rate where the stream carries it and the primary signal is power
