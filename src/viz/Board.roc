@@ -1,6 +1,7 @@
 import rr.Color
 import rr.Draw
 import rr.Text
+import core.Say
 import Chart
 import Chrome
 import core.Load
@@ -167,6 +168,14 @@ Board :: [].{
 	# the KPI number's and its caption's sizes
 	kpi_size : F32
 	kpi_size = 27.0
+
+	# the event tile's step while no event is planned: the command that
+	# adds one, as the tile's line is prepared, and the coach's words for it
+	no_event_sub : Str
+	no_event_sub = "`stride event add <date> <name>`"
+
+	no_event_coach : Str
+	no_event_coach = "ask the coach to add a race"
 
 	cap_size : F32
 	cap_size = 11.0
@@ -338,12 +347,12 @@ Board :: [].{
 	hint_text : Str
 	hint_text = "1/2/3 range   TAB ${Chrome.tab_word(0)}   hover or arrows a day   R reload   U update   S screenshot   V record   G glow   Ctrl +/- resize   ESC quit"
 
-	# a board with no day to draw names the command that fills it, and R
-	# loads what that command wrote: setup while no activity exists, analyze
-	# while activities exist unscored (Chrome.no_scored_text). One day on
-	# record is a series too short for a line, not an empty database
+	# a board with no day to draw says what fills it: the first run while no
+	# activity exists (Chrome.first_run_text), the analyze while activities
+	# exist unscored (Chrome.no_scored_text). One day on record is a series
+	# too short for a line, not an empty database
 	empty_text : Str
-	empty_text = "no data yet - run stride setup in a terminal to connect Strava, then press R"
+	empty_text = Chrome.first_run_text(Bool.False)
 
 	one_day_text : Str
 	one_day_text = "one day on record so far - the chart draws from the second"
@@ -361,7 +370,16 @@ Board :: [].{
 	stale_text : List(Str) -> Str
 	stale_text = |days|
 		match List.last(days) {
-			Ok(ld) => "data as of ${ld} - run stride analyze to refresh"
+			Ok(ld) => "data as of ${ld} - `stride analyze` scores what is new, then press R"
+			Err(_) => ""
+		}
+
+	# the stale line as the window says it: the coach's words beside a coach
+	# agent, a terminal step without one (core Say)
+	stale_said : Ui.Model -> Str
+	stale_said = |model|
+		match List.last(model.days) {
+			Ok(ld) => Say.coach_or(model.coach.on, "data as of ${ld} - ask the coach to score what is new, then press R", stale_text(model.days))
 			Err(_) => ""
 		}
 
@@ -776,10 +794,10 @@ Board :: [].{
 	}
 
 	# The label of a seeded start (Chrome.seed_note) while the seed still
-	# moves today's numbers, the rule `stride summary` labels by. A board
-	# with no plot writes none.
+	# moves the numbers of the first day the range draws, the rule weeks
+	# labels its first drawn week by. A board with no plot writes none.
 	seed_text : Ui.Model -> Str
-	seed_text = |model| if (plotted(model)) Chrome.seed_note(model.seed, 0) else ""
+	seed_text = |model| if (plotted(model)) Chrome.seed_note(model.seed, U64.to_i64_wrap(model.range)) else ""
 
 	# the key band's last row: the filled sessions' note and the seeded
 	# start's label, each when it has something to say
@@ -1126,7 +1144,13 @@ Board :: [].{
 		# a line wider than the card, as a face wider than the one that cut it
 		# at load may draw it, is cut again after its last word that fits
 		ev_room_at = ev_box.w - 2.0 * tile_pad
-		ev_fit = |t| if (measure(t.s, t.size, Prose) <= ev_room_at) Scene.txt(t, Prose, Theme.ink) else { ..Scene.txt(t, Prose, Theme.ink), text: cut_words(measure, Str.split_on(t.s, " "), t.size, ev_room_at), prep: Fresh }
+		# the tile's step when no event is planned, in the coach's words beside
+		# a coach agent and as a terminal step without one (no_event_sub)
+		ev_said = |t| if (t.s == no_event_sub) Say.coach_or(model.coach.on, no_event_coach, no_event_sub) else t.s
+		ev_fit = |t| {
+			s = ev_said(t)
+			if (s == t.s and measure(t.s, t.size, Prose) <= ev_room_at) Scene.txt(t, Prose, Theme.ink) else if (measure(s, t.size, Prose) <= ev_room_at) { ..Scene.txt(t, Prose, Theme.ink), text: s, prep: Fresh } else { ..Scene.txt(t, Prose, Theme.ink), text: cut_words(measure, Str.split_on(s, " "), t.size, ev_room_at), prep: Fresh }
+		}
 		ev_tile = if (List.contains(tiles_shown(model), 3)) List.map2(stack, stack_tops(ev_box.y + tile_pad, List.map(stack, |l| l.t.size)), |l, y| fix({ ..ev_fit(l.t), color: l.c }, ev_x, y, Left, ev_box)) else []
 		chips = Segmented.texts(range_of(model), measure, List.map(model.subs, |s| s.chip))
 		# the subtitle, the view's title line, names the range and the series'
@@ -1142,7 +1166,7 @@ Board :: [].{
 				[]
 			}
 		# bottom-right status corner, mirroring the hint line
-		stale = if (model.board.stale_found) [fix(Scene.prepared(model.board.stale, stale_text(model.days), 13.0, Prose, ink_faint), win_w - 40.0, win_h - 30.0, Right, panel)] else []
+		stale = if (model.board.stale_found) [fix(Scene.prose(stale_said(model), 13.0, ink_faint), win_w - 40.0, win_h - 30.0, Right, panel)] else []
 		# a line the board writes in place of its plot, inside the chart's
 		# card, in as many lines as the card's width needs
 		card = chart_card(model)
@@ -1152,10 +1176,10 @@ Board :: [].{
 			if model.has_error {
 				said(Scene.txt(model.status, Prose, Theme.alarm_c))
 			} else if Chrome.unscored(model) {
-				said(Scene.prose(Chrome.no_scored_text, 16.0, ink_muted))
+				said(Scene.prose(Chrome.no_scored_text(model.coach.on), 16.0, ink_muted))
 			} else {
 				match Chart.state(List.len(model.data), 2) {
-					Empty => said(Scene.prepared(model.board.empty, empty_text, 16.0, Prose, ink_muted))
+					Empty => said(Scene.prose(Chrome.first_run_text(model.coach.on), 16.0, ink_muted))
 					Sparse => said(Scene.prose(one_day_text, 16.0, ink_muted))
 					# the key hint shares the footer row with the stale note, and
 					# gives it the row in a face too wide for both

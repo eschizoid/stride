@@ -4,6 +4,7 @@ import Marks
 import core.Fmt
 import core.Say
 import core.Sports
+import core.Say
 import core.Units
 import core.Weather
 import Chart
@@ -209,7 +210,7 @@ Plan :: [].{
 	today_card = |model| {
 		plan = model.plan.rows
 		win_w = model.win.w
-		none = if (Chrome.first_run(model)) Chrome.first_run_text else no_plan_text
+		none = if (Chrome.first_run(model)) Chrome.first_run_text(model.coach.on) else no_plan_text
 		blank = { day: "", wi: -1, typ: "", detail: none, rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.False, done_day: "", act_name: "", act_secs: 0, act_load: 0, act_load_known: Bool.False, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 }
 		today = List.fold(plan, blank, |acc, p| if (p.today and kind_of(p) != Unlinked) p else acc)
 		outcome = result_text(today)
@@ -478,7 +479,15 @@ Plan :: [].{
 	count_of = |n, noun| if (n == 1) "1 ${noun}" else "${Db.grouped(n)} ${noun}s"
 
 	unscored_week_text : Str
-	unscored_week_text = "this week's load is not scored yet - run stride analyze in a terminal, then press R"
+	unscored_week_text = "this week's load is not scored yet - `stride analyze`, then press R"
+
+	# the strip as the window says it: its step in the coach's words beside
+	# a coach agent, and as a terminal step without one (core Say)
+	strip_said : Ui.Model -> Str
+	strip_said = |model| {
+		s = strip_text(model.plan.week_tss, model.coach.on)
+		if (s == unscored_week_text) Say.coach_or(model.coach.on, "this week's load is not scored yet - ask the coach to score your activities, then press R", s) else s
+	}
 
 	# the quest label: how many of the week's planned sessions are done, so
 	# sessions done without a plan are never read as missing from it
@@ -880,7 +889,7 @@ Plan :: [].{
 		strip_w = lb.w - 2.0 * Theme.card_pad - (if (coach_w > 0.0) coach_w + Theme.group_gap else 0.0)
 		foot = List.join([
 			# the week's load line, cut to the room the card leaves it
-			if (Chrome.first_run(model)) [] else [fix(Scene.data(Str.join_with(Wrap.fit(strip_text(model.plan.week_tss, model.coach.on), Wrap.cols_for(strip_w, 7.8), 1), ""), 13.0, ink_muted), day_x, strip_y(win_h), Left, lb)],
+			if (Chrome.first_run(model)) [] else [fix(Scene.data(Str.join_with(Wrap.fit(strip_said(model), Wrap.cols_for(strip_w, 7.8), 1), ""), 13.0, ink_muted), day_x, strip_y(win_h), Left, lb)],
 			List.map(coach, |ln| fix(Scene.data(ln, 11.0, ink_faint), lb.x + lb.w - Theme.card_pad, strip_y(win_h) + 1.0, Right, lb)),
 			[fix(Chrome.hint(model, measure, Scene.prepared(model.plan.hint, hint_text, 13.0, Prose, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel)],
 		])
@@ -1073,19 +1082,19 @@ Plan :: [].{
 	# counted beside the sum, or stands in for it, with what gives it a load,
 	# when no session of the week has one
 	expect strip_text({ ..Db.no_week_load, this: 74, last: 1702, sessions: 3 }, Bool.True) == "74 load this week so far (last week 1,702)"
-	expect strip_text({ ..Db.no_week_load, last: 1702, analyzed: Bool.False, sessions: 1 }, Bool.True) == "this week's load is not scored yet - run stride analyze in a terminal, then press R"
+	expect strip_text({ ..Db.no_week_load, last: 1702, analyzed: Bool.False, sessions: 1 }, Bool.True) == unscored_week_text
 	expect strip_text({ ..Db.no_week_load, this: 12, last: 55, sessions: 2, unscored: 1 }, Bool.True) == "12 load this week so far, 1 session with no load yet (last week 55)"
 	expect strip_text({ ..Db.no_week_load, this: 12, last: 55, sessions: 4, unscored: 2 }, Bool.True) == "12 load this week so far, 2 sessions with no load yet (last week 55)"
 	expect strip_text({ ..Db.no_week_load, last: 55, sessions: 1, unscored: 1 }, Bool.True) == "1 session this week, no load yet - rate how hard it felt on Strava, or tell the coach (last week 55)"
 	expect strip_text({ ..Db.no_week_load, last: 55, sessions: 3, unscored: 3 }, Bool.False) == "3 sessions this week, no load yet - rate how hard it felt on Strava, or in a terminal: stride rate <id> <1-10> (last week 55)"
 	expect strip_text({ ..Db.no_week_load, last: 55 }, Bool.True) == "0 load this week so far (last week 55)"
-	# the coach corner: no line until a directive exists, then what the coach
-	# did, with its time when the time is known and its day when that is not
-	# today, never a masked clock; a failed read said as such
 	# a written row and a done row of one line each stand one pitch apart; a
 	# row grows by its second line only, its weather block's included
 	expect row_height({ ..blank_row, past: Bool.False, detail: "2 x 15 at threshold" }, 60, 0.0, Bool.False) == row_pitch and row_height({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62 }, 60, 0.0, Bool.False) == row_pitch and row_height({ ..blank_row, past: Bool.False, detail: "easy" }, 60, 0.0, Bool.True) == row_pitch + wx_line2
 	expect quest_label(0, 4) == "0 of 4 planned done" and quest_label(4, 4) == "week complete" and quest_label(0, 0) == ""
+	# the coach corner: no line until a directive exists, then what the coach
+	# did, with its time when the time is known and its day when that is not
+	# today, never a masked clock; a failed read said as such
 	expect coach_lines(NoDirective) == []
 	expect coach_lines(Note({ what: "opened plan", day: "", time: "08:14" })) == ["the coach opened plan at 08:14"]
 	expect coach_lines(Note({ what: "opened plan", day: "12-28", time: "08:14" })) == ["the coach opened plan on 12-28 at 08:14"]

@@ -506,9 +506,9 @@ gate_scaled : List(Db.Filled)
 gate_scaled = [{ sport: "WeightTraining", day: "2026-11-11", scaled: True }]
 
 # A seeded start (Db.load_seed!) labels the form board while the seed still
-# moves its numbers, on the key band's last row beside the filled sessions'
-# note, inside the plot's card; a zero seed, or a history 90 days old, is
-# not labelled.
+# moves the numbers of the first day its range draws, on the key band's last
+# row beside the filled sessions' note, inside the plot's card; a zero seed,
+# or a history begun 90 days before that first day, is not labelled.
 expect {
 	a = GateKit.first_athlete
 	List.all(
@@ -516,13 +516,13 @@ expect {
 		|sz| {
 			at = |seed, filled| { ..GateBoard.board_model_in(GateKit.prose_font, GateKit.athlete_model(a, sz), a, 0, 30, 0), seed, filled }
 			says = |m, note| List.any(Board.owned(m, GateKit.measure), |o| Str.contains(o.key, note))
-			label = "fitness and fatigue start at 50.0 on 2026-10-20, seeded from the history's first four weeks"
+			label = "your history starts on 2026-10-20, so fitness and fatigue start at 50.0, the average of its first four weeks"
 			young = { seed: 50.0, first: "2026-10-20", age: 40 }
 			Board.seed_text(at(young, [])) == label
 				and Board.note_text(at(young, [])) == label
 				and Board.note_text(at(young, gate_scaled)) == "includes 1 session scored from heart rate and your ratings · ${label}"
 				and says(at(young, []), if (Theme.narrow(sz.w)) "fitness and" else label)
-				and Board.seed_text(at({ ..young, age: 90 }, [])) == ""
+				and Board.seed_text(at({ ..young, age: 119 }, [])) != "" and Board.seed_text(at({ ..young, age: 120 }, [])) == ""
 				and Board.seed_text(at({ seed: 0.0, first: "", age: 0 }, [])) == ""
 				and !(says(at({ seed: 0.0, first: "", age: 0 }, []), "seeded"))
 		},
@@ -636,7 +636,7 @@ expect {
 	m = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), seed: GateKit.young_seed }
 	month = |fit| { month: "2026-08", load: 10, spine_v: 0, fit, partial: Bool.False }
 	page = |fit| { fam: "Ride", kind: Career.no_trend, rows: [month(fit), month(40)] }
-	label = "fitness starts on 2026-08-15, seeded from the history's first four weeks"
+	label = "fitness starts on 2026-08-15 at the average of the history's first four weeks"
 	seeded = List.keep_if(GateCareer.career_models, |f| Str.contains(f.name, "career seeded"))
 	Career.seed_text(m, page(12)) == label
 		and Career.seed_text(m, page(0)) == label
@@ -644,5 +644,5 @@ expect {
 		and Career.seed_text({ ..m, seed: { seed: 0.0, first: "", age: 0 } }, page(12)) == ""
 		and List.any(seeded, |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, label)))
 		and List.all(seeded, |f| List.all(List.keep_if(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "fitness starts on")), |o| o.box.y >= (Career.geom(f.model)).titles.fit - 1.0 and o.box.y + o.box.h <= (Career.geom(f.model)).titles.th))
-		and !(List.any(List.keep_if(GateCareer.career_models, |f| !(Str.contains(f.name, "seeded"))), |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "seeded from"))))
+		and !(List.any(List.keep_if(GateCareer.career_models, |f| !(Str.contains(f.name, "seeded"))), |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "first four weeks"))))
 }

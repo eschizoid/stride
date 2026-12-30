@@ -203,7 +203,7 @@ Ramp :: [].{
 	# while no activity exists, the analyze still owed while none is scored,
 	# else the session that puts load on them
 	empty_text : Ui.Model -> Str
-	empty_text = |model| Chrome.empty_line(model, "no load in the last 12 weeks - a session stride analyze scores fills it, then press R")
+	empty_text = |model| Chrome.empty_line(model, "no load in the last 12 weeks - a scored session fills it")
 
 	charted : Ui.Model -> Bool
 	charted = |model| !(List.is_empty(model.weeks.ramp)) and List.fold(model.weeks.ramp, 0.I64, |a, w| a + w.tss) != 0

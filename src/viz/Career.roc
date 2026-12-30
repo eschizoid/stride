@@ -4,6 +4,7 @@ import rr.Text
 import core.Fmt
 import core.Say
 import core.Sports
+import core.Say
 import core.Units
 import CareerRaces
 import CareerWork
@@ -180,7 +181,7 @@ Career :: [].{
 			spd = I64.to_f64(v) / I64.to_f64(Db.spine_scale(kind))
 			if fam == "Rowing" or fam == "Swim" {
 				u = Sports.pace_unit(fam)
-				if (spd <= 0.0) "-" else Fmt.mmss((I64.to_f64(u.dist_m) / spd).round_to_i64_try().ok_or(0))
+				if (spd <= 0.0) "-" else Fmt.pace(I64.to_f64(u.dist_m) / spd)
 			} else {
 				Units.pace_from_speed(units, spd)
 			}
@@ -1003,7 +1004,7 @@ Career :: [].{
 	seed_text : Ui.Model, Db.CareerSpine -> Str
 	seed_text = |model, cur|
 		match List.first(cur.rows) {
-			Ok(r) if model.seed.seed > 0.0 and r.fit >= 0 => "fitness starts on ${model.seed.first}, seeded from the history's first four weeks"
+			Ok(r) if model.seed.seed > 0.0 and r.fit >= 0 => Say.history_start_short(model.seed.first)
 			_ => ""
 		}
 
@@ -1951,10 +1952,10 @@ Career :: [].{
 	hint_text : Str
 	hint_text = "click  finish drawing   F  next page   ${hint_tail}"
 
-	# a career with no month names the command that fills it, and R loads
-	# what that command wrote; one month is a history too short for a line
+	# a career with no month says what fills it, the first run
+	# (Chrome.first_run_text); one month is a history too short for a line
 	empty_text : Str
-	empty_text = "no history yet - run stride setup in a terminal to connect Strava, then press R"
+	empty_text = Chrome.first_run_text(Bool.False)
 
 	one_month_text : Str
 	one_month_text = "one month on record so far - the charts start once a second month is in"
@@ -1993,7 +1994,7 @@ Career :: [].{
 		said = |s| List.map_with_index(Wrap.to_width(s, g.plot_r - room.x, |t| measure(t, 14.0, Data)), |ln, i| fix(Scene.data(ln, 14.0, ink_muted), room.x, room.y + U64.to_f32(i) * 18.0, Left, lone))
 		body =
 			if g.n == 0 {
-				said(empty_text)
+				said(Chrome.first_run_text(model.coach.on))
 			} else if g.n < 2 and CareerRaces.is_races(g.cur.kind) {
 				# the race times need no month axis, so one month shows its table
 				List.concat(tile_texts(model, g, measure), CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone))

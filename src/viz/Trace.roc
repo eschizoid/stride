@@ -5,6 +5,7 @@ import core.Fmt
 import core.Laps
 import core.Series
 import core.Sports
+import core.Say
 import core.Units
 import core.WorkShare
 import BestsNote
@@ -66,7 +67,7 @@ Trace :: [].{
 		m = fixed_pace_m(unit)
 		if (m == 0) (Units.pace_per_dist(units, distance_m, secs))
 		else if (distance_m <= 0.0 or secs <= 0) "-"
-		else Fmt.mmss(F64.round_to_i64_try(I64.to_f64(secs) * I64.to_f64(m) / distance_m) ?? 0)
+		else Fmt.pace(I64.to_f64(secs) * I64.to_f64(m) / distance_m)
 	}
 
 	split_head : Str, [Metric, Imperial] -> Str
@@ -255,16 +256,16 @@ Trace :: [].{
 			Err(_) => []
 		}
 
-	# A share not told or a session not read as a note: its status the
-	# engine's words before their first ": " after the line's name, as
-	# "Work: not read", and its bullet the words after them.
+	# A session whose share stride can't tell as a note: its status the
+	# engine's words before their first " - ", as "Running or walking: can't
+	# tell", and its bullet the cause after them.
 	work_note : Ui.Model -> Try(BestsNote.Note, [NoNote])
 	work_note = |model|
 		match work_shown(model) {
 			Ok(w) if !(w.view.share_known) => {
 				why = WorkShare.reason_text(w.sport, w.view)
-				match Str.split_first(why, ": ") {
-					Ok(s) => Ok({ status: BestsNote.raised("work: ${s.before}"), tone: Attention, bullets: [BestsNote.sentence(s.after)], data: "" })
+				match Str.split_first(why, " - ") {
+					Ok(s) => Ok({ status: BestsNote.raised(s.before), tone: Attention, bullets: [BestsNote.sentence(s.after)], data: "" })
 					Err(_) => Err(NoNote)
 				}
 			}
@@ -526,7 +527,7 @@ Trace :: [].{
 	note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	note_rows = |model, measure|
 		if wbal_unknown(model) {
-			reason_rows(measure, model.trace.wbal.why, (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
+			reason_rows(measure, Say.step_marked(model.coach.on, model.trace.wbal.why), (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
 		} else {
 			[]
 		}
@@ -861,7 +862,7 @@ Trace :: [].{
 	# the plot's line while the picker holds no session: the first run
 	# while the database holds no activity, else the stream that fills it
 	empty_text : Ui.Model -> Str
-	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text else no_stream_text
+	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text(model.coach.on) else no_stream_text
 
 	no_stream_text : Str
 	no_stream_text = "no session with a recorded stream yet - a ride, run or swim synced with its power, pace or heart rate fills it"
