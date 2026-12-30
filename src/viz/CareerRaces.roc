@@ -143,7 +143,12 @@ CareerRaces :: [].{
 	# prediction and who reads it, in words an athlete acts on without a
 	# terminal
 	note_text : Str
-	note_text = "each time is the fastest stretch of its run - a hard one, a quarter of it above zone 3, or a race you marked predicts your times at the distances near it, which the coach reads for you"
+	note_text = "Each time is the fastest stretch inside a run. A hard run (a quarter of it above zone 3) or a race you marked also predicts your times at nearby distances: ask the coach for them."
+
+	# the note as a page says it: with no coach agent at hand, the
+	# predictions are not offered as something to ask for
+	note_said : Bool -> Str
+	note_said = |agent| if (agent) note_text else Str.replace_each(note_text, ": ask the coach for them.", ".")
 
 	# the room between the title's top and the column heads', between rows,
 	# and between the note's lines
@@ -169,7 +174,7 @@ CareerRaces :: [].{
 	# the rows a row_pitch apart where the room holds them and closer down
 	# to row_least where it does not; and under them the note, wrapped to
 	# the table's room, the lines that fit above `bot`.
-	texts : Scene.Measure, { units : [Metric, Imperial], bests : List(Db.RaceBest), word : Str, narrow : Bool, x0 : F32, x1 : F32, top : F32, bot : F32 }, Labels.Rect -> List(Labels.Label(Scene.Item))
+	texts : Scene.Measure, { units : [Metric, Imperial], bests : List(Db.RaceBest), word : Str, narrow : Bool, agent : Bool, x0 : F32, x1 : F32, top : F32, bot : F32 }, Labels.Rect -> List(Labels.Label(Scene.Item))
 	texts = |measure, p, card| {
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, card)
 		room = p.x1 - p.x0
@@ -196,14 +201,18 @@ CareerRaces :: [].{
 						rest = List.map_with_index(List.drop_first(cs, 1), |c, j| cell((List.get(c.cells, k)) ?? "", j + 1, y, if (j == 0) Theme.ink else Theme.ink_muted))
 						List.prepend(rest, name)
 					} else {
+						# the words stand in the time column, right-aligned to its edge
+						# as a time would, or from the column's start where they are
+						# wider than the room before that edge
 						word_x = p.x0 + ((List.get(xs, 0)) ?? 0.0) + col_w(measure, (List.first(cs)) ?? { head: "", cells: [] }) + col_gap
-						[name, fix(Scene.data(r.word, table_size, Theme.ink_faint), word_x, y, Left)]
+						time_r = p.x0 + ((List.get(xs, 1)) ?? 0.0)
+						if (List.len(cs) > 1 and time_r - measure(r.word, table_size, Data) >= word_x) [name, fix(Scene.data(r.word, table_size, Theme.ink_faint), time_r, y, Right)] else [name, fix(Scene.data(r.word, table_size, Theme.ink_faint), word_x, y, Left)]
 					}
 				},
 			),
 		)
 		note_top = head_y + pitch * (n + 1.0) + 4.0
-		lines = Wrap.to_width(note_text, room, |t| measure(t, note_size, Data))
+		lines = Wrap.to_width(note_said(p.agent), room, |t| measure(t, note_size, Data))
 		fitting = List.keep_oks(List.map_with_index(lines, |l, i| { l, y: note_top + note_pitch * U64.to_f32(i) }), |x| if (x.y + note_size <= p.bot) Ok(x) else Err(Below))
 		# the note shows whole or not at all
 		note = if (List.len(fitting) == List.len(lines)) List.map(fitting, |x| fix(Scene.data(x.l, note_size, Theme.ink_faint), p.x0, x.y, Left)) else []
@@ -262,14 +271,16 @@ expect {
 expect {
 	bs = [best_at("1k", 372.0, "2026-05-03", 5210.0)]
 	card = { x: 36.0, y: 180.0, w: 900.0, h: 300.0 }
-	ls = CareerRaces.texts(half, { units: Metric, bests: bs, word: "running", narrow: Bool.False, x0: 80.0, x1: 880.0, top: 196.0, bot: 464.0 }, card)
+	ls = CareerRaces.texts(half, { units: Metric, bests: bs, word: "running", narrow: Bool.False, agent: Bool.True, x0: 80.0, x1: 880.0, top: 196.0, bot: 464.0 }, card)
 	words = List.map(ls, |l| l.item.text)
 	spots = List.join(List.map(ls, |l| List.map(l.spots, |s| { x: s.x, y: s.y, w: l.w })))
 	List.contains(words, "fastest time over each distance - running")
 		and List.all([Races.name("1k"), "5K", "10K", "half marathon", "marathon", "6:12", "6:12 ${per_km}", "3 May 2026", "5.2 ${km}"], |w| List.contains(words, w))
 		and List.count_if(words, |w| w == CareerRaces.not_run) == 4
 		and List.all(spots, |s| s.x >= 80.0 and s.x + s.w <= 880.01 and s.y >= 196.0 and s.y + 13.0 <= 464.0)
-		and List.any(words, |w| Str.starts_with(w, "each time is the fastest stretch"))
+		# a distance not run stands in the time column, its right edge the times'
+		and List.all(List.keep_if(ls, |l| l.item.text == CareerRaces.not_run), |l| List.all(l.spots, |s| List.any(List.keep_if(ls, |t| t.item.text == "6:12"), |t| List.any(t.spots, |ts| (ts.x + t.w - (s.x + l.w)).abs() < 0.5))))
+		and List.any(words, |w| Str.starts_with(w, "Each time is the fastest stretch"))
 }
 
 # A distance without a time says why in its time column: a 5 km race
@@ -292,4 +303,4 @@ per_km : Str
 per_km = Sports.pace_label_for(Metric, "Run")
 
 # the note under the races table names no terminal command
-expect !(Str.contains(CareerRaces.note_text, "stride ")) and Str.contains(CareerRaces.note_text, "the coach")
+expect !(Str.contains(CareerRaces.note_text, "stride ")) and Str.contains(CareerRaces.note_said(Bool.True), "the coach") and !(Str.contains(CareerRaces.note_said(Bool.False), "coach")) and Str.ends_with(CareerRaces.note_said(Bool.False), "nearby distances.")

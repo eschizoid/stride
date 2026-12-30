@@ -182,7 +182,7 @@ $ stride summary
 
   last 7 days: 4 sessions over 3.1 h, 81% of it easy; fitness 15.8, +0.5 in 7 days; form -0.5 after today's training, balanced
   next planned: 2026-12-25 rest
-  running: no threshold pace — best 20 minutes 6:40 /km, with 0:00 above zone 3 at most; a threshold pace needs 5:00 there in one of them; one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> 5k`
+  running: no threshold pace — your best 20 minutes, 6:40 /km, spent no time above zone 3; a threshold pace needs a 20-minute best with 5:00 above zone 3; one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> 5k`
   work share: running 75% of each running session, from 67% in September; longest continuous 35:01, from 25:00
   efficiency: +3% speed per heartbeat on steady running since September
 

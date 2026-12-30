@@ -251,12 +251,38 @@ Table :: [].{
 		if (j == 0 or j == 5) { x: (List.get(col_x, j)) ?? 36.0, align: Left }
 		else { x: ((List.get(col_x, j)) ?? 0.0) + num_w, align: Right }
 
+	# Where column j anchors at a table edge, or Hidden when the edge leaves
+	# it no room. Every column shows on a table wide enough; a narrower one
+	# keeps as many numeric columns as fit, dropping load first and then
+	# fatigue so form stays beside fitness, and right-aligns the last it
+	# keeps to the card's inside right edge, num_step apart.
+	anchor_of : U64, F32 -> Try({ x : F32, align : [Left, Right] }, [Hidden])
+	anchor_of = |j, edge| {
+		fits = List.count_if([1, 2, 3, 4], |k| ((List.get(col_x, k)) ?? 0.0) < edge - 60.0)
+		if fits >= 4 {
+			if (j == 5 and session_x >= edge - 60.0) Err(Hidden) else Ok(col_anchor(j))
+		} else if j == 0 {
+			Ok(col_anchor(0))
+		} else {
+			kept = List.take_first([1, 3, 2, 4], fits)
+			shown = List.keep_if([1, 2, 3, 4], |k| List.contains(kept, k))
+			match List.find_first_index(shown, |k| k == j) {
+				Ok(i) => Ok({ x: edge - Theme.card_pad - U64.to_f32(List.len(shown) - 1 - i) * num_step, align: Right })
+				Err(_) => Err(Hidden)
+			}
+		}
+	}
+
+	# the pitch of a narrow table's numeric columns
+	num_step : F32
+	num_step = 110.0
+
 	# a numeric column's width, from its left edge to the edge it aligns at
 	num_w : F32
 	num_w = 60.0
 
 	title_text : Str
-	title_text = "data table"
+	title_text = "fitness, fatigue, form and load, day by day"
 
 	hint_text : Str
 	hint_text = "wheel or arrows scroll days   TAB ${Chrome.tab_word(3)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
@@ -264,7 +290,7 @@ Table :: [].{
 	# the table's line while the series holds no day: the first run while no
 	# activity exists, else the analyze that scores the ones on record
 	empty_text : Ui.Model -> Str
-	empty_text = |model| Chrome.empty_line(model, Chrome.no_scored_text)
+	empty_text = |model| Chrome.empty_line(model, Chrome.no_scored_text(model.coach.on))
 
 	# the column headers, one per entry of col_x
 	head_texts : List(Str)
@@ -367,12 +393,13 @@ Table :: [].{
 			}
 		pos = if (pos_text == "") [] else [fix(Scene.data(Str.join_with(Wrap.fit(caption_text(pos_text, seed_text(model)), Wrap.cols_for(inner.w, 7.8), 1), ""), 13.0, ink_muted), inner.x, caption_y, Left, card)]
 		head = List.join([
-			[fix(Scene.prepared(model.plan.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)],
+			# the title gives way where the chip row cannot hold it, as on a Narrow view
+			if (Days.title_x + measure(title_text, 15.0, Prose) <= Theme.right_edge(model.win.w)) [fix(Scene.prepared(model.plan.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else [],
 			# the column headers head the rows, so with no row there are none and
 			# one line in the card says what fills the table
 			if (List.is_empty(model.data)) List.map_with_index(Wrap.to_width(empty_text(model), inner.w, |s| measure(s, 13.0, Data)), |ln, i| fix(Scene.data(ln, 13.0, ink_muted), inner.x, inner.y + U64.to_f32(i) * 17.0, Left, card)) else List.keep_oks(
-				List.map_with_index(List.map3(model.plan.table_head, head_texts, col_x, |p, t, hx| { p, t, hx }), |h, j| { p: h.p, t: h.t, hx: h.hx, at: col_anchor(j) }),
-				|h| if (h.hx < edge - 60.0) Ok(fix(Scene.prepared(h.p, h.t, 13.0, Prose, ink_faint), h.at.x, head_y, h.at.align, card)) else Err(Hidden),
+				List.map_with_index(List.map3(model.plan.table_head, head_texts, col_x, |p, t, hx| { p, t, hx }), |h, j| { p: h.p, t: h.t, j }),
+				|h| (anchor_of(h.j, edge)).map_ok(|a| fix(Scene.prepared(h.p, h.t, 13.0, Prose, ink_faint), a.x, head_y, a.align, card)),
 			),
 		])
 		rows = List.join(
@@ -383,7 +410,7 @@ Table :: [].{
 					r = (List.get(model.data, row.i)) ?? { ctl: 0.0, atl: 0.0, tsb: 0.0, tss: 0.0 }
 					cells = row_cells(model.day_notes, day, r)
 					List.concat(
-						List.keep_oks(List.map_with_index(List.map2(cells, col_x, |c, cx| { c, cx }), |e, j| { c: e.c, cx: e.cx, j }), |e| if (e.cx < edge - 60.0) Ok(fix(Scene.data(e.c, 13.0, if (e.j == 3) Theme.tsb_c else Theme.ink), (col_anchor(e.j)).x, row.top, (col_anchor(e.j)).align, card)) else Err(Hidden)),
+						List.keep_oks(List.map_with_index(List.map2(cells, col_x, |c, cx| { c, cx }), |e, j| { c: e.c, cx: e.cx, j }), |e| (anchor_of(e.j, edge)).map_ok(|a| fix(Scene.data(e.c, 13.0, if (e.j == 3) Theme.tsb_c else Theme.ink), a.x, row.top, a.align, card))),
 						# the session column: the day's names, wrapped through the
 						# shared rule, cut to the lines the row was sized for
 						List.map_with_index(note_lines_in(model.day_notes, day, win_w, model.plan.detail_day), |ln, li| fix(Scene.data(ln, 13.0, ink_muted), session_x, row.top + U64.to_f32(li) * line_h, Left, card)),

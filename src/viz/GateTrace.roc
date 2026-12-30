@@ -4,6 +4,7 @@ import core.Laps
 import core.Series
 import core.Sports
 import core.WorkShare
+import core.WPrime
 import BestsNote
 import Chart
 import Chrome
@@ -322,7 +323,7 @@ GateTrace :: [].{
 	# whose bests leave no hard effort to fit (RenderFitness.fit_reason)
 	# the engine's reason for a ride that went past its fit (core WPrime)
 	past_reason : Str
-	past_reason = "this ride did 3.1 kJ more work above critical power than the 7.8 kJ of W′ the fit before it holds, so that fit does not describe it; a 3-minute and a 12-minute all-out effort in one session would set one that does (`stride mark <id> cp3-12`)"
+	past_reason = WPrime.exceeded_reason(3100.0, 7800.0)
 
 	long_wbal_reason : Str
 	long_wbal_reason = "fewer than two of the 5-, 10- and 20-minute bests of the last 90 days were all-out by the heart rate over their own window (a 20-minute best with 5 minutes or more above zone 3, a 5- or 10-minute best with half of it in zone 5) or come from a session marked as a test, and a best without a heart rate counts only when marked, so they may be easy efforts or stretches of longer ones rather than limits; a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate or, without one, once marked as a test (`stride mark <id> cp3-12`)"
@@ -950,13 +951,13 @@ expect List.all(
 		card = Marks.room(Trace.chart_box(m, GateKit.measure))
 		g = Trace.geom(m, GateKit.measure)
 		texts = List.keep_if(Trace.scene(m, GateKit.measure), |p| List.any(pieces, |pc| pc.text == p.item.text))
-		said = Str.join_with(WorkShare.parts(m.units, w.sport, w.view), " · ")
+		said = Str.join_with(WorkShare.parts(m.units, w.sport, w.view), " - ")
 		List.len(parts) >= 2
-			and Str.starts_with(said, Str.join_with(parts, " · "))
+			and Str.starts_with(said, Str.join_with(parts, " - "))
 			and words(Str.join_with(List.map(pieces, |p| p.text), " ")) == words(Str.join_with(parts, " "))
 			and List.len(texts) == List.len(pieces)
 			and List.all(texts, |p| p.box.x >= card.x - 0.5 and p.box.x + p.box.w <= card.x + card.w + 0.5 and p.box.y >= Trace.work_top(m) - 0.5 and p.box.y + p.box.h <= Trace.row2_at(m, GateKit.measure) and p.box.y + p.box.h <= g.top)
-			and List.all(pieces, |p| p.lead == Str.contains(WorkShare.share_text(w.sport, w.view), Str.drop_prefix(p.text, "· ")))
+			and List.all(pieces, |p| p.lead == Str.contains(WorkShare.share_text(w.sport, w.view), Str.drop_prefix(p.text, "- ")))
 			and List.all(texts, |p| p.item.color == (if (List.any(pieces, |pc| pc.lead and pc.text == p.item.text)) Theme.ink else Theme.ink_muted))
 	},
 )
@@ -967,7 +968,7 @@ expect {
 	c = (List.first(GateTrace.work_cases)) ?? { name: "", sport: "Run", work: GateTrace.no_reading }
 	m = GateTrace.work_model(GateKit.default_size, c, 0)
 	pace = WorkShare.pace_text(Metric, "Run", WorkShare.view(c.work.stored))
-	List.map(Trace.work_pieces(m, GateKit.measure), |p| p.text) == ["27% ± 9 running (8:00 of 30:00)", "· longest continuous 1:00 ± 0:38", "· ${pace}"]
+	List.map(Trace.work_pieces(m, GateKit.measure), |p| p.text) == ["27% ± 9 running (8:00 of 30:00)", "- longest continuous 1:00 ± 0:38", "- ${pace}"]
 		and Str.starts_with(pace, "pace 7:15")
 		and List.all(Trace.work_pieces(m, GateKit.measure), |p| p.row == 0)
 }
@@ -1044,9 +1045,9 @@ expect {
 			g = Trace.geom(m, GateKit.measure)
 			match Trace.work_note(m) {
 				Ok(n) =>
-					(n.status == "Work: share not told" or n.status == "Work: not read")
+					Str.ends_with(n.status, ": can't tell")
 						and n.tone == Attention
-						and List.any(texts, |t| Str.starts_with(t, "Work:"))
+						and List.any(texts, |t| Str.ends_with(t, ": can't tell"))
 						and List.is_empty(Trace.work_pieces(m, GateKit.measure))
 						and !(List.any(texts, |t| Str.contains(t, "%")))
 						and List.all(placed, |p| p.y + p.row.h <= g.top)
@@ -1064,5 +1065,5 @@ expect {
 	)
 	sparse = GateTrace.work_model(GateKit.default_size, { name: "", sport: "Swim", work: GateTrace.reason_work("Swim", "", "too_sparse", 150) }, 0)
 	List.len(untold) >= 8 * List.len(GateKit.sizes) and notes and lift
-		and (Trace.work_note(sparse)).map_ok(|n| n.bullets) == Ok(["Most samples lie further apart than the longest gap stride bridges."])
+		and (Trace.work_note(sparse)).map_ok(|n| n.bullets) == Ok(["The recording's points are too far apart to read."])
 }

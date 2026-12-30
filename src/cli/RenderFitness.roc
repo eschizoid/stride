@@ -3,6 +3,7 @@ import core.Units
 import core.Sports
 import core.Load
 import core.Races
+import core.Say
 import core.ZoneSource
 import Metrics
 import Health
@@ -27,7 +28,7 @@ RenderFitness :: [].{
 	seeded_note : { start : Str, seed : F64, first_date : Str, opening_date : Str, early_load : F64, late_load : F64 }, I64 -> Str
 	seeded_note = |from, days|
 		if from.start == "seeded" and days < 90 {
-			"fitness and fatigue start ${start_line(from)}"
+			Say.history_start(from.first_date, Load.reading(from.seed))
 		} else {
 			""
 		}
@@ -52,7 +53,7 @@ RenderFitness :: [].{
 	start_line : { start : Str, seed : F64, first_date : Str, opening_date : Str, early_load : F64, late_load : F64 } -> Str
 	start_line = |from|
 		if from.start == "seeded" {
-			"at ${Load.reading(from.seed)} on ${from.first_date}, seeded from the history's first four weeks, which carry steady load"
+			"at ${Load.reading(from.seed)} on ${from.first_date}, the average of the history's first four weeks, which carry steady load"
 		} else if from.start == "zero_rising" {
 			"at zero on ${from.first_date}: the history's first four weeks ramp up from nothing or hold load in one fortnight only"
 		} else if from.start == "zero_pending" {
@@ -98,13 +99,19 @@ RenderFitness :: [].{
 			if List.is_empty(ps) {
 				[]
 			} else {
-				each = List.map(ps, |p| "the ${((p.dur_s) // 60).to_str()}-minute best over ${Render.mmss(p.span_s)}")
-				["${lead}: ${Str.join_with(each, ", ")} of moving time."]
+				and_of = |xs| match List.last(xs) {
+					Ok(z) if List.len(xs) > 1 => "${Str.join_with(List.drop_last(xs, 1), ", ")} and ${z}"
+					_ => Str.join_with(xs, "")
+				}
+				spans = and_of(List.map(ps, |p| Render.mmss(p.span_s)))
+				mins = and_of(List.map(ps, |p| ((p.dur_s) // 60).to_str()))
+				one = List.len(ps) == 1
+				["${lead}, so ${if (one) "this best is" else "these bests are"} measured over ${spans} of moving time rather than exactly ${mins} ${if (one and mins == "1") "minute" else "minutes"}."]
 			}
 		Str.join_with(
 			List.concat(
-				clause("Read between a sparse recording's samples", List.keep_if(long, |p| !p.laps)),
-				clause("Read from a swim's laps, which record only their average", List.keep_if(long, |p| p.laps)),
+				clause("Your recordings have few points", List.keep_if(long, |p| !p.laps)),
+				clause("Swims record only each lap's average", List.keep_if(long, |p| p.laps)),
 			),
 			" ",
 		)
@@ -263,10 +270,10 @@ RenderFitness :: [].{
 		# heart rate alone
 		three_twelve = "a 3-minute and a 12-minute all-out effort in one"
 		set_one =
-			if (test_kind == "css") "${Sports.css_how} (`stride mark <id> css`)"
-			else if (test_kind == "5k") "${three_twelve} run would set one, counted by its heart rate, and a run marked as a 5 km or 3 km test counts at every duration (`stride mark <id> 5k`)"
-			else if (test_kind == "") "${three_twelve} session would set one, counted by its heart rate"
-			else "${three_twelve} session would set one, counted by its heart rate or, without one, once marked as a test (`stride mark <id> ${test_kind}`)"
+			if (test_kind == "css") Sports.css_mark
+			else if (test_kind == "5k") "${three_twelve} run sets one, counted by its heart rate, and a run marked as a 5K or 3K test counts as all-out at every duration (`stride mark <id> 5k`)"
+			else if (test_kind == "") "${three_twelve} session sets one, counted by its heart rate"
+			else "${three_twelve} session sets one, counted by its heart rate or, without one, once marked as a test (`stride mark <id> ${test_kind}`)"
 		if status == "too_few_bests" {
 			"fewer than two of the 5-, 10- and 20-minute bests are on record in ${window}; ${set_one}"
 		} else if status == "no_hard_effort" {
@@ -1067,7 +1074,7 @@ RenderFitness :: [].{
 	# the pace twin: the same three statuses and the same on-record line, every
 	# pace in the unit the caller wrote theirs in
 	tte_pace_screen = |p| {
-		pace = |s| "${Render.mmss((s).round_to_i64_try().ok_or(0))}${p.pace_unit}"
+		pace = |s| "${Fmt.pace(s)}${p.pace_unit}"
 		quality = if (p.fit_points >= 3.I64) ", fit quality ${Render.fmt2(p.fit_r2)} of 1" else ""
 		head = "at ${pace(p.pace_s)} against your critical speed (CS) ${pace(p.cs_pace_s)} (${p.sport} fit, D′ ${Render.fmt0(p.d_prime)} m from ${I64.to_str(p.fit_points)} of the 5/10/20-min speed bests over ${I64.to_str(p.window_days)}d${quality})"
 		record =
@@ -1664,7 +1671,7 @@ expect {
 		RenderFitness.warming_up_note(True, 30, unjudged),
 	]
 	List.all(notes, |n| !(Metrics.has_coaching_language(n)) and !(Str.is_empty(n)))
-		and RenderFitness.warming_up_note(False, 40, seeded) == "  fitness and fatigue start at 48.0 on 2026-10-01, seeded from the history's first four weeks, which carry steady load"
+		and RenderFitness.warming_up_note(False, 40, seeded) == "  your history starts on 2026-10-01, so fitness and fatigue start at 48.0, the average of its first four weeks"
 		and RenderFitness.warming_up_note(False, 90, seeded) == ""
 		and RenderFitness.warming_up_note(False, 40, rising) == ""
 		and RenderFitness.warming_up_note(False, 400, unjudged) == ""
@@ -1690,9 +1697,9 @@ expect {
 	lapped = [{ dur_s: 300, speed: 1.16, span_s: 345, laps: Bool.True }, { dur_s: 600, speed: 1.07, span_s: 1775, laps: Bool.True }, { dur_s: 1200, speed: 1.07, span_s: 1775, laps: Bool.True }]
 	both = [{ dur_s: 300, speed: 1.16, span_s: 300, laps: Bool.True }, { dur_s: 600, speed: 1.1, span_s: 606, laps: Bool.False }, { dur_s: 1200, speed: 1.07, span_s: 1775, laps: Bool.True }]
 	RenderFitness.span_note(exact) == ""
-		and RenderFitness.span_note(long) == "Read between a sparse recording's samples: the 10-minute best over 10:07, the 20-minute best over 20:06 of moving time."
-		and RenderFitness.span_note(lapped) == "Read from a swim's laps, which record only their average: the 5-minute best over 5:45, the 10-minute best over 29:35, the 20-minute best over 29:35 of moving time."
-		and RenderFitness.span_note(both) == "Read between a sparse recording's samples: the 10-minute best over 10:06 of moving time. Read from a swim's laps, which record only their average: the 20-minute best over 29:35 of moving time."
+		and RenderFitness.span_note(long) == "Your recordings have few points, so these bests are measured over 10:07 and 20:06 of moving time rather than exactly 10 and 20 minutes."
+		and RenderFitness.span_note(lapped) == "Swims record only each lap's average, so these bests are measured over 5:45, 29:35 and 29:35 of moving time rather than exactly 5, 10 and 20 minutes."
+		and RenderFitness.span_note(both) == "Your recordings have few points, so this best is measured over 10:06 of moving time rather than exactly 10 minutes. Swims record only each lap's average, so this best is measured over 29:35 of moving time rather than exactly 20 minutes."
 		and !(Metrics.has_coaching_language(RenderFitness.span_note(long)))
 		and !(Metrics.has_coaching_language(RenderFitness.span_note(lapped)))
 }
@@ -1766,16 +1773,16 @@ expect RenderFitness.pace_absent_text(90, "WeightTraining", "") == "strength rec
 expect {
 	run = RenderFitness.fit_reason("no_hard_effort", 90, RenderFitness.fit_test_kind("Run"), 0.0, 0.0, "")
 	walk = RenderFitness.fit_reason("too_few_bests", 90, RenderFitness.fit_test_kind("Walk"), 0.0, 0.0, "")
-	Str.ends_with(run, "a 3-minute and a 12-minute all-out effort in one run would set one, counted by its heart rate, and a run marked as a 5 km or 3 km test counts at every duration (`stride mark <id> 5k`)")
+	Str.ends_with(run, "a 3-minute and a 12-minute all-out effort in one run sets one, counted by its heart rate, and a run marked as a 5K or 3K test counts as all-out at every duration (`stride mark <id> 5k`)")
 		and !(Str.contains(run, "once marked as a test"))
-		and Str.ends_with(walk, "a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate")
+		and Str.ends_with(walk, "a 3-minute and a 12-minute all-out effort in one session sets one, counted by its heart rate")
 		and !(Str.contains(walk, "stride mark"))
 		and RenderFitness.fit_test_kind("Ride") == "cp3-12" and RenderFitness.fit_test_kind("GravelRide") == "cp3-12" and RenderFitness.fit_test_kind("Hike") == ""
 }
 
 # a swim's missing critical speed names the swim protocol, never the
 # 3- and 12-minute efforts of the other sports
-expect Str.ends_with(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0.0, ""), "a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one (`stride mark <id> css`)")
+expect Str.ends_with(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0.0, ""), Sports.css_mark)
 	and !(Str.contains(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0.0, ""), "12-minute"))
 
 # rows with a total distance alone are pointed at the erg's monitor
@@ -1787,10 +1794,10 @@ expect RenderFitness.pace_absent_text(90, "Rowing", "") == "no rowing session in
 expect {
 	from = |start, seed| { start, seed, first_date: "2026-10-01", opening_date: "2026-10-01", early_load: 700.0, late_load: 700.0 }
 	lines = List.map(["seeded", "zero_rising", "zero_pending", "zero_unjudged"], |c| RenderFitness.start_line(from(c, if (c == "seeded") 50.0 else 0.0)))
-	RenderFitness.start_line(from("seeded", 50.0)) == "at 50.0 on 2026-10-01, seeded from the history's first four weeks, which carry steady load"
+	RenderFitness.start_line(from("seeded", 50.0)) == "at 50.0 on 2026-10-01, the average of the history's first four weeks, which carry steady load"
 		and RenderFitness.start_line(from("zero_rising", 0.0)) == "at zero on 2026-10-01: the history's first four weeks ramp up from nothing or hold load in one fortnight only"
 		and List.all(lines, |l| !(Str.is_empty(l)) and !(Metrics.has_coaching_language(l)))
-		and RenderFitness.seeded_note(from("seeded", 50.0), 89) == "fitness and fatigue start at 50.0 on 2026-10-01, seeded from the history's first four weeks, which carry steady load"
+		and RenderFitness.seeded_note(from("seeded", 50.0), 89) == "your history starts on 2026-10-01, so fitness and fatigue start at 50.0, the average of its first four weeks"
 		and RenderFitness.seeded_note(from("seeded", 50.0), 90) == ""
 		and RenderFitness.seeded_note(from("zero_rising", 0.0), 10) == ""
 		and RenderFitness.with_note("table", "note") == "table\nnote"

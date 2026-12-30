@@ -104,6 +104,7 @@ Db :: [].{
 	CurvePt : DbCurve.CurvePt
 	Fit : DbCurve.Fit
 	CurveInfo : DbCurve.CurveInfo
+	no_due = DbCurve.no_due
 	load_curve! = DbCurve.load_curve!
 	load_curve_prev! = DbCurve.load_curve_prev!
 	CurveKeys : DbCurve.CurveKeys
@@ -227,6 +228,7 @@ Db :: [].{
 	load_health! = DbHealth.load_health!
 	parse_health = DbHealth.parse_health
 	health_flagged = DbHealth.health_flagged
+	spoken = DbHealth.spoken
 
 	MapLine : DbMap.MapLine
 	RouteSession : DbMap.RouteSession
@@ -258,6 +260,7 @@ Db :: [].{
 	clear_focus_error! = DbBus.clear_focus_error!
 	clear_focus! = DbBus.clear_focus!
 	BusNote : DbBus.BusNote
+	BusNoteText : DbBus.NoteText
 	load_bus_note! = DbBus.load_bus_note!
 
 	load_layers! = DbState.load_layers!

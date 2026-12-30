@@ -254,7 +254,7 @@ GateMap :: [].{
 # corner's chip and the key's chip lie inside the map and share no area
 # with any place name the view draws, the clock and the key's words lie
 # on their chips, and heat and playback draw their keys over routes,
-# "less" to "more" and "slower" to "faster", beside the corner's chip when
+# "fewer passes" to "more passes" and "slower" to "faster", beside the corner's chip when
 # the corner holds one, and none over a map with no route.
 expect {
 	ok = |measure|
@@ -266,7 +266,7 @@ expect {
 				chips = Map.overlay_chips(m, measure)
 				names = MapNames.owned(Map.names(m, Map.cam(m), measure))
 				placed = Map.scene(m, measure)
-				key_words = List.keep_if(placed, |p| List.contains(["less", "more", "slower", "faster"], p.item.text))
+				key_words = List.keep_if(placed, |p| List.contains(["fewer passes", "more passes", "slower", "faster"], p.item.text))
 				words = List.concat(key_words, List.keep_if(placed, |p| Str.ends_with(p.item.text, "into each session")))
 				inside = List.all(chips, |c| Labels.inside(c, r) and List.contains(Map.held(m, measure), c))
 				clear = List.all(chips, |c| List.all(names, |n| !(Labels.intersects(c, n.box))))
@@ -275,7 +275,7 @@ expect {
 					Ok(_) => 1
 					Err(_) => 0
 				}
-				pair = if (List.is_empty(m.map.data.routes)) [] else if (m.view == 11) ["less", "more"] else if (m.view == 12) ["slower", "faster"] else []
+				pair = if (List.is_empty(m.map.data.routes)) [] else if (m.view == 11) ["fewer passes", "more passes"] else if (m.view == 12) ["slower", "faster"] else []
 				keyed = List.map(key_words, |w| w.item.text) == pair and List.len(chips) == U64.min(List.len(pair), 1) + corner
 				inside and clear and held and keyed
 			},
@@ -357,9 +357,9 @@ expect {
 	empty_with = |gap| keys(GateMap.with_data({ ..base, view: 10 }, { ..Db.no_map, gap }))
 	gaps = [NothingSynced, Owed, Unread, NoGps]
 	texts = List.map(gaps, Map.no_routes_text)
-	key_words = ["'less'", "'more'", "'slower'", "'faster'"]
+	key_words = ["'fewer passes'", "'more passes'", "'slower'", "'faster'"]
 	keyless = |m| List.all(key_words, |w| !(List.contains(keys(m), w)))
-	List.contains(keys(base), "'less'") and List.contains(keys(base), "'more'")
+	List.contains(keys(base), "'fewer passes'") and List.contains(keys(base), "'more passes'")
 		and keyless(GateMap.with_data(base, Db.no_map)) and keyless(GateMap.with_data({ ..base, view: 12 }, Db.no_map))
 		and List.all(gaps, |g| List.contains(empty_with(g), "'${Map.no_routes_text(g)}'"))
 		and List.all(texts, |t| List.len(List.keep_if(texts, |u| u == t)) == 1)
@@ -589,7 +589,6 @@ expect List.all(
 	GateKit.sizes,
 	|sz| {
 		m = GateMap.with_data({ ..GateKit.empty_model(sz), view: 10 }, GateMap.map_fixture)
-		r = Map.rect(m.win)
 		one = List.len(m.map.data.places) == 1
 		no_row = match Map.place_row(m) {
 			Ok(_) => Bool.False
@@ -598,7 +597,7 @@ expect List.all(
 		one and no_row and Map.title_at(m) == Map.title_x and Map.chip_marks(m) == Segmented.marks(Map.control(10))
 			and List.all([10, 11, 12], |v| Map.hint_for(v, Map.places_shown({ ..m, view: v })) == Map.hint_text(v) and !(Str.contains(Map.hint_text(v), "N next place")))
 			and Map.focus_place(m) == "" and Map.focus_places(m) == ""
-			and Map.cam(m) == Geo.opening(m.map.data.fit, m.map.data.focus, r) and Map.cam({ ..m, map: { ..m.map, place: 1 } }) == Map.cam(m)
+			and Map.cam(m) == Geo.opening(m.map.data.fit, m.map.data.focus, Map.fit_rect(m.win)) and Map.cam({ ..m, map: { ..m.map, place: 1 } }) == Map.cam(m)
 	},
 )
 
@@ -609,7 +608,7 @@ expect List.all(
 	|sz| {
 		home = GateMap.on_trip({ ..GateKit.empty_model(sz), view: 10 }, Bool.False, 0)
 		starts = List.map(GateMap.trip_fixture.routes, |l| { start: (List.first(l.pts)) ?? { x: 0.0, y: 0.0 }, box: l.box })
-		Map.cam(home) == Geo.opening(GateMap.trip_fixture.fit, Geo.focus(starts), Map.rect(home.win))
+		Map.cam(home) == Geo.opening(GateMap.trip_fixture.fit, Geo.focus(starts), Map.fit_rect(home.win))
 	},
 )
 
@@ -737,3 +736,14 @@ expect {
 		and List.any(GateKit.panel_sizes, |sz| sz.w >= 500.0 and sz.w < 600.0)
 		and List.all(List.keep_if(GateKit.sizes, |sz| !(GateKit.beside(sz))), |sz| drawn(Bool.False, Pane.closed, sz.w) == Map.above_hint)
 }
+
+# the map ends on the content's right edge and starts where every card
+# does, and an opening fits the routes clear of the rows its overlays take
+expect List.all(
+	GateKit.sizes,
+	|sz| {
+		r = Map.rect(sz)
+		f = Map.fit_rect(sz)
+		(r.x + r.w - Theme.right_edge(sz.w)).abs() < 0.01 and r.y == 100.0 and f.y == r.y + 32.0 and f.h == r.h - 64.0
+	},
+)

@@ -152,7 +152,7 @@ WPrime :: [].{
 	exceeded_reason : F64, F64 -> Str
 	exceeded_reason = |past_j, w_prime_j| {
 		kj = |j| Fmt.tenths((j / 100.0).round_to_i64_try() ?? 0)
-		"this ride did ${kj(past_j)} kJ more work above critical power than the ${kj(w_prime_j)} kJ of W′ the fit before it holds, so that fit does not describe it; a 3-minute and a 12-minute all-out effort in one session would set one that does (`stride mark <id> cp3-12`)"
+		"this ride did ${kj(past_j)} kJ more work above critical power than the ${kj(w_prime_j)} kJ reserve (W′) the fit before it allows, so that fit does not describe it; a 3-minute and a 12-minute all-out effort in one session, marked as a test (`stride mark <id> cp3-12`), sets one that does"
 	}
 }
 
@@ -268,5 +268,5 @@ expect {
 	hard = steady(0, 301, 350.0)
 	r = WPrime.read({ usable: Bool.True, fit_reason: "", cp: 250.0, w_prime: 20000.0, measured: Bool.True }, hard)
 	!(r.known) and r.exceeded and (r.min_j + 10000.0).abs() < 1.0
-		and Str.starts_with(r.reason, "this ride did 10.0 kJ more work above critical power than the 20.0 kJ of W′")
+		and Str.starts_with(r.reason, "this ride did 10.0 kJ more work above critical power than the 20.0 kJ reserve (W′)")
 }

@@ -338,7 +338,17 @@ DbCurve :: [].{
 	# heart rate judged none of (its source `unjudged`), never true from a
 	# `stride` that predates the source; `told_words` then carry doctor's
 	# words for it and what settles it (Curve.unjudged_words_of).
-	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, next : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str, other_place : I64, told : Bool, told_words : List(Str), tell : Bool, unjudged : Bool }
+	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, next : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str, other_place : I64, told : Bool, told_words : List(Str), tell : Bool, unjudged : Bool, due : Due }
+
+	# The engine's answer to whether a new test is due for the curve's
+	# threshold (`test_due`, with its code, reason and next step), over the
+	# engine's fixed days whatever window the view reads: the one answer the
+	# power, health and settings tabs show. Not due from a `stride` that
+	# predates the field.
+	Due : { due : Bool, code : Str, reason : Str, next : Str }
+
+	no_due : Due
+	no_due = { due: Bool.False, code: "", reason: "", next: "" }
 
 	parse_fit : Str, Bool -> FitRead
 	parse_fit = |out, pace| {
@@ -375,6 +385,7 @@ DbCurve :: [].{
 			told_words: [],
 			tell: Bool.False,
 			unjudged: DbKit.json_string(out, if (pace) "threshold_source" else "ftp_source") == "unjudged",
+			due: if (Str.contains(out, "\"test_due\":true")) { due: Bool.True, code: DbKit.json_string(out, "test_due_code"), reason: DbKit.json_string(out, "test_due_reason"), next: DbKit.json_string(out, "test_due_next") } else no_due,
 		}
 	}
 

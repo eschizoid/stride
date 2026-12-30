@@ -254,6 +254,15 @@ Db :: [].{
 
 	# a recognised IANA `timezone` anchors "today"; without one the day is a fixed
 	# offset at best, and UTC at worst
+	# whether today is read in UTC for want of a timezone and an offset,
+	# neither set
+	in_utc : TimeMode -> Bool
+	in_utc = |mode|
+		match mode {
+			Utc => Bool.True
+			_ => Bool.False
+		}
+
 	timezone_known : TimeMode -> Bool
 	timezone_known = |mode|
 		match mode {

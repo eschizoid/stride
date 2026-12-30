@@ -263,7 +263,7 @@ Load :: [].{
 		# unchosen while booting; then the fit, which runs the engine, so the
 		# skeleton skips it
 		cf = if (boot) curve_family else loaded.cf
-		ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
+		ft = if (boot) ({ fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False, due: Db.no_due }) else Db.load_fit!(acc.io.commands(), curve_days, cf)
 		# each career page's threshold as the engine reads it today, the reason
 		# it is absent and what sets one, from the page's curve command
 		cwhy = if (boot) [] else Db.load_career_why!(
@@ -326,7 +326,7 @@ Load :: [].{
 			} else if loaded.rd.ago >= 0 and loaded.rd.ago <= 7 {
 				{ top: loaded.rd.name, sub: "done, ${I64.to_str(loaded.rd.ago)}d ago" }
 			} else {
-				{ top: "no event planned", sub: "stride event add <date> <name>" }
+				{ top: "no event planned", sub: Board.no_event_sub }
 			}
 		ev_name = Board.ev_name(head, ev_tile.top)
 		initial_layout = DisplayScale.layout(DisplayScale.default_percent, { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) })

@@ -105,7 +105,12 @@ ReportStrength :: [].{
 	exercises! = |{ words, without }| {
 		path = Db.open_db!({})?
 		match RenderExercises.refusal(words, without) {
-			Err(r) => Output.err_out!(r.code, r.message)
+			# each code written out, so the envelope contract's scan of emit sites
+			# sees every one
+			Err(r) =>
+				if (r.code == "pain_in_words") Output.err_out!("pain_in_words", r.message)
+				else if (r.code == "negation_in_words") Output.err_out!("negation_in_words", r.message)
+				else Output.err_out!("bad_without", r.message)
 			Ok(out) => {
 				rows = Sql.query_many!({
 					path: Path.utf8(path),

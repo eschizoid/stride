@@ -54,15 +54,35 @@ Heat :: [].{
 	right_margin : F32
 	right_margin = Theme.edge_r + Theme.card_pad
 
-	# the columns the upper band takes: the first half of the weeks
-	band_cols : U64 -> U64
-	band_cols = |cols| (cols + 1) // 2
+	# The bands the weeks take: one row of week columns while every week
+	# fits the card at a cell of one_band_cell or more, else two, the upper
+	# taking the first half of the weeks.
+	bands : { w : F32, h : F32 }, U64 -> U64
+	bands = |win, weeks| if (cell_of(win, weeks, 1) >= one_band_cell) 1 else 2
+
+	# the least cell one band keeps before the weeks fold into two
+	one_band_cell : F32
+	one_band_cell = 16.0
+
+	# the columns the first band takes
+	band_cols : { w : F32, h : F32 }, U64 -> U64
+	band_cols = |win, cols| if (bands(win, cols) == 1) cols else (cols + 1) // 2
+
+	# a cell's side for `weeks` columns in `n` bands, before the caps
+	cell_of : { w : F32, h : F32 }, U64, U64 -> F32
+	cell_of = |win, weeks, n| {
+		room = win.h - grid_y - under_grid - (if (n > 1) band_gap else 0.0)
+		by_height = room / (7.0 * U64.to_f32(n)) * cell_share
+		by_width = (win.w - grid_x - right_margin) / U64.to_f32(((weeks + n - 1) // n).max(1)) * cell_share
+		by_height.min(by_width)
+	}
 
 	sizing : { w : F32, h : F32 }, U64 -> Sizing
 	sizing = |win, weeks| {
-		room = win.h - grid_y - under_grid - band_gap
-		by_height = room / 14.0 * cell_share
-		by_width = (win.w - grid_x - right_margin) / U64.to_f32(band_cols(weeks).max(1)) * cell_share
+		n = bands(win, weeks)
+		room = win.h - grid_y - under_grid - (if (n > 1) band_gap else 0.0)
+		by_height = room / (7.0 * U64.to_f32(n)) * cell_share
+		by_width = (win.w - grid_x - right_margin) / U64.to_f32(band_cols(win, weeks).max(1)) * cell_share
 		cell = by_height.min(by_width).min(max_cell).max(min_cell)
 		gap = cell * 0.19
 		{ cell, gap, step: cell + gap }
@@ -77,7 +97,7 @@ Heat :: [].{
 	row_of = |dow| if (dow == 0) (6) else dow - 1
 
 	title_text : Str
-	title_text = "training heat - one cell per day"
+	title_text = "load each day - one cell per day"
 
 	# the month ticks with room: from the left, a tick stands only where it
 	# starts 6 points past the end of the last one kept, so a grid too narrow
@@ -106,7 +126,7 @@ Heat :: [].{
 	# never left of grid_x.
 	origin_x : { w : F32, h : F32 }, Sizing, U64 -> F32
 	origin_x = |win, sz, cols| {
-		band_w = U64.to_f32(band_cols(cols)) * sz.step - sz.gap
+		band_w = U64.to_f32(band_cols(win, cols)) * sz.step - sz.gap
 		((grid_x + win.w - right_margin - band_w) / 2.0).max(grid_x)
 	}
 
@@ -151,7 +171,7 @@ Heat :: [].{
 		shown = List.keep_if(walk.out, |c| c.col >= shed)
 		cols = all_cols - shed
 		sz = sizing(model.win, cols)
-		half = band_cols(cols)
+		half = band_cols(model.win, cols)
 		x0 = origin_x(model.win, sz, cols)
 		cells = List.map(
 			shown,
@@ -187,21 +207,28 @@ Heat :: [].{
 	boxes : Ui.Model -> List(Labels.Mark)
 	boxes = |model| [Marks.figure("calendar", card_box(model.win))]
 
-	# the key's row: the card's last inner row
-	key_y : F32 -> F32
-	key_y = |win_h| win_h - Theme.card_floor - Theme.card_pad - 11.0
+	# the key's row: 16 under the grid's last row, from the grid's left
+	# edge, so the key reads with the grid it names; the card's last inner
+	# row with no grid
+	key_y : Ui.Model -> F32
+	key_y = |model| {
+		lay = layout(model)
+		if (List.is_empty(lay.cells)) model.win.h - Theme.card_floor - Theme.card_pad - 11.0 else grid_bottom(lay.sz, lay.cells) + 16.0
+	}
 
-	# the card's inner left edge, where the key's row starts
-	key_left : F32
-	key_left = Theme.edge_l + Theme.card_pad
+	key_left : Ui.Model -> F32
+	key_left = |model| {
+		lay = layout(model)
+		if (List.is_empty(lay.cells)) Theme.edge_l + Theme.card_pad else lay.x0
+	}
 
 	# the key row's words
 	key_size : F32
 	key_size = 11.0
 
 	# the gold-ring legend's swatch, on the key's row left of the keys
-	swatch : F32 -> Labels.Rect
-	swatch = |win_h| Marks.swatch_box(key_left, key_y(win_h), key_size)
+	swatch : Ui.Model -> Labels.Rect
+	swatch = |model| Marks.swatch_box(key_left(model), key_y(model), key_size)
 
 	# The load key on the card's last row, after the event day's legend when
 	# there is one: "less", a swatch for a rest day and one per step of the
@@ -211,10 +238,39 @@ Heat :: [].{
 	levels = List.map_with_index(Theme.volume_ramp, |_c, i| Chart.color(Volume(i)))
 
 	key_x : Ui.Model -> F32
-	key_x = |model| if (List.is_empty(model.plan.heat_events)) key_left else key_left + 92.0
+	key_x = |model| if (List.is_empty(model.plan.heat_events)) key_left(model) else key_left(model) + 92.0
 
 	key_run : Ui.Model, Scene.Measure -> List(Labels.Rect)
-	key_run = |model, measure| Marks.swatch_run(Marks.key_after(key_x(model) + measure("less", key_size, Data)), key_y(model.win.h), key_size, List.len(levels) + 1)
+	key_run = |model, measure| Marks.swatch_run(Marks.key_after(key_x(model) + measure(less_of(model, measure), key_size, Data)), key_y(model), key_size, List.len(levels) + 1)
+
+	# the load key's first words, naming what the ramp counts
+	less_text : Str
+	less_text = "load a day: less"
+
+	# the key's first words on a card with room for them, else "less"
+	less_of : Ui.Model, Scene.Measure -> Str
+	less_of = |model, measure| {
+		long = key_x(model) + measure(less_text, key_size, Data) + Theme.key_gap + U64.to_f32(List.len(levels) + 1) * (Theme.swatch + Theme.stack_gap) + Theme.key_gap + measure("more", key_size, Data)
+		if (long <= Theme.right_edge(model.win.w) - Theme.card_pad) less_text else "less"
+	}
+
+	# A day that held a session with no load is never drawn as a rest day
+	# (ADR 0009): its cell keeps the socket inside a one-point outline in
+	# faint ink, which the key names while such a day is on screen.
+	unscored : Ui.Model, Db.HeatDay -> Bool
+	unscored = |model, h| h.tss <= 0 and Db.held(model.day_notes, h.day)
+
+	unscored_text : Str
+	unscored_text = "session, no load yet"
+
+	# the outlined day's swatch, after "more", while one is on screen
+	unscored_swatch : Ui.Model, Scene.Measure -> Try(Labels.Rect, [NoneShown])
+	unscored_swatch = |model, measure|
+		if (List.any((layout(model)).cells, |c| unscored(model, c.h))) Ok(Marks.swatch_box(Marks.label_x(key_box(model, measure)) + measure("more", key_size, Data) + Theme.key_gap + 4.0, key_y(model), key_size)) else Err(NoneShown)
+
+	# a cell's square: a day's step of the ramp, or the outlined socket
+	cell_shapes : Labels.Rect, Bool, Color.Rgba -> List(Marks.Shape)
+	cell_shapes = |b, outlined, color| if (outlined) Marks.edged(b, 1.0, Theme.ink_faint, socket) else Marks.round(b, Theme.cell_r, color)
 
 	# the key's swatches together, the mark no text may cover
 	key_box : Ui.Model, Scene.Measure -> Labels.Rect
@@ -260,17 +316,17 @@ Heat :: [].{
 
 	# A band's month ticks over its top row: one over each month's first
 	# Monday, so a month is named once however the bands split it, and, on
-	# the band that opens the grid, one over its first column when that
-	# column's month is not the next tick's and its name fits before that
-	# tick, so the grid's first visible month is named too. On the opening
+	# every band, one over its first column when that column's month is not
+	# the next tick's and its name fits before that tick, so each band's first
+	# month is named too. On the opening
 	# band the first tick carries the year; a January always does.
 	month_ticks : List({ h : Db.HeatDay, x : F32, y : F32, r : I64, band : U64 }), Scene.Measure, Bool -> List({ x : F32, label : Str })
 	month_ticks = |cells, measure, opening| {
 		firsts = List.keep_if(cells, |c| c.r == 0 and first_monday(c.h.day))
 		lead =
 			match List.first(cells) {
-				Ok(c) if opening and !(c.r == 0 and first_monday(c.h.day)) => {
-					label = month_tick(c.h.day, Bool.True)
+				Ok(c) if !(c.r == 0 and first_monday(c.h.day)) => {
+					label = month_tick(c.h.day, opening)
 					next = match List.first(firsts) {
 						Ok(n) => { room: n.x - c.x, same: month_tick(n.h.day, Bool.False) == month_tick(c.h.day, Bool.False) }
 						Err(_) => { room: 100000.0, same: Bool.False }
@@ -303,7 +359,7 @@ Heat :: [].{
 			Ok(c) => {
 				line = tip_text(c.h, model.day_notes)
 				short = if (Str.count_utf8_bytes(line) > 70) (Str.concat(Str.from_utf8_lossy(List.take_first(Str.to_utf8(line), 68)), "..")) else line
-				box = { x: grid_x, y: grid_bottom(lay.sz, lay.cells) + 18.0, w: model.win.w - grid_x - right_margin, h: 26.0 }
+				box = { x: grid_x, y: key_y(model) + key_size + 10.0, w: model.win.w - grid_x - right_margin, h: 26.0 }
 				# a box too narrow for the line, as on a Narrow view, cuts it with dots
 				room = box.x + box.w - 108.0 - 6.0
 				fitted = if (measure(short, 12.0, Data) <= room) short else Str.join_with(Wrap.fit(line, Wrap.cols_for(room, 7.4), 1), "")
@@ -326,11 +382,10 @@ Heat :: [].{
 	# the grid's line while no day is scored: the first run while no activity
 	# exists, else the analyze that scores the ones on record
 	empty_text : Ui.Model -> Str
-	empty_text = |model| Chrome.empty_line(model, Chrome.no_scored_text)
+	empty_text = |model| Chrome.empty_line(model, Chrome.no_scored_text(model.coach.on))
 
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {
-		win_h = model.win.h
 		panel = Labels.panel(model.win)
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
@@ -360,10 +415,16 @@ Heat :: [].{
 			if List.is_empty(model.heat) {
 				[]
 			} else {
-				[fix(Scene.data("less", key_size, ink_faint), kx, key_y(win_h), Left), fix(Scene.data("more", key_size, ink_faint), Marks.label_x(key_box(model, measure)), key_y(win_h), Left)]
+				List.concat(
+					[fix(Scene.data(less_of(model, measure), key_size, ink_faint), kx, key_y(model), Left), fix(Scene.data("more", key_size, ink_faint), Marks.label_x(key_box(model, measure)), key_y(model), Left)],
+					match unscored_swatch(model, measure) {
+						Ok(sw) => [fix(Scene.data(unscored_text, key_size, ink_faint), Marks.label_x(sw), key_y(model), Left)]
+						Err(_) => []
+					},
+				)
 			}
 		foot = List.join([
-			if (List.is_empty(model.plan.heat_events)) [] else [fix(Scene.data("event day", key_size, ink_faint), Marks.label_x(swatch(win_h)), key_y(win_h), Left)],
+			if (List.is_empty(model.plan.heat_events)) [] else [fix(Scene.data("event day", key_size, ink_faint), Marks.label_x(swatch(model)), key_y(model), Left)],
 			key,
 			Chrome.foot(model, measure, hint_text),
 		])
@@ -381,7 +442,11 @@ Heat :: [].{
 			Days.chip_marks,
 			boxes(model),
 			if (List.is_empty(cells)) [] else List.append(List.map(bands_of(cells), |b| { key: if (b == 0) "the heat grid's upper band" else "the heat grid's lower band", box: grid_box(cells, lay.sz, b) }), { key: "the load key", box: key_box(model, measure) }),
-			if (List.is_empty(model.plan.heat_events)) [] else [{ key: "the event-day swatch", box: swatch(model.win.h) }],
+			if (List.is_empty(model.plan.heat_events)) [] else [{ key: "the event-day swatch", box: swatch(model) }],
+			match unscored_swatch(model, measure) {
+				Ok(sw) => [{ key: "the no-load swatch", box: sw }]
+				Err(_) => []
+			},
 		])
 	}
 
@@ -397,10 +462,14 @@ Heat :: [].{
 		side = lay.sz.cell
 		ring = Color.with_alpha(Theme.gold_c, Theme.a_ring)
 		rings = List.join(List.map(List.keep_if(lay.cells, |c| List.contains(model.plan.heat_events, c.h.day)), |c| Marks.round({ x: c.x - 2.0, y: c.y - 2.0, w: side + 4.0, h: side + 4.0 }, Theme.ring_r, ring)))
-		cells = List.join(List.map(lay.cells, |c| Marks.round({ x: c.x, y: c.y, w: side, h: side }, Theme.cell_r, shade(c.h.tss, lay.peak))))
+		cells = List.join(List.map(lay.cells, |c| cell_shapes({ x: c.x, y: c.y, w: side, h: side }, unscored(model, c.h), shade(c.h.tss, lay.peak))))
+		outlined = match unscored_swatch(model, measure) {
+			Ok(sw) => Marks.edged(sw, 1.0, Theme.ink_faint, socket)
+			Err(_) => []
+		}
 		keys = if (List.is_empty(lay.cells)) [] else List.join(List.map2(key_run(model, measure), List.prepend(levels, socket), Marks.swatch_bar))
-		legend = if (List.is_empty(model.plan.heat_events)) [] else Marks.swatch_bar(swatch(model.win.h), ring)
-		List.join([Marks.boxes(boxes(model)), rings, Marks.batched(List.join([cells, keys, legend]))])
+		legend = if (List.is_empty(model.plan.heat_events)) [] else Marks.swatch_bar(swatch(model), ring)
+		List.join([Marks.boxes(boxes(model)), rings, Marks.batched(List.join([cells, keys, legend, outlined]))])
 	}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
@@ -447,5 +516,9 @@ expect Heat.shade(0, 100) == Heat.socket and Heat.shade(100, 100) == ((List.last
 expect {
 	year = Heat.sizing({ w: 980.0, h: 600.0 }, 53)
 	big = Heat.sizing({ w: 2560.0, h: 1440.0 }, 10)
-	U64.to_f32(Heat.band_cols(53)) * year.step <= 980.0 - Heat.grid_x - Heat.right_margin + 0.01 and big.cell == Heat.max_cell and (year.step - year.cell - year.gap).abs() < 0.01
+	U64.to_f32(Heat.band_cols({ w: 980.0, h: 600.0 }, 53)) * year.step <= 980.0 - Heat.grid_x - Heat.right_margin + 0.01 and big.cell == Heat.max_cell and (year.step - year.cell - year.gap).abs() < 0.01
 }
+
+# a few months of weeks keep one row of week columns, the cells no smaller
+# than the fold allows, and a year folds into two
+expect Heat.bands({ w: 980.0, h: 600.0 }, 12) == 1 and Heat.bands({ w: 980.0, h: 600.0 }, 39) == 1 and Heat.bands({ w: 980.0, h: 600.0 }, 53) == 2 and Heat.band_cols({ w: 980.0, h: 600.0 }, 12) == 12 and Heat.band_cols({ w: 980.0, h: 600.0 }, 53) == 27

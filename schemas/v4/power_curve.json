@@ -29,7 +29,11 @@
     "fit_status",
     "fit_reason",
     "fit_qualified_points",
-    "setting"
+    "setting",
+    "test_due",
+    "test_due_code",
+    "test_due_reason",
+    "test_due_next"
   ],
   "additionalKeys": false,
   "properties": {
@@ -378,6 +382,31 @@
     "setting": {
       "type": "string",
       "description": "The setting the curve, its fit, efficiency, durability and the effort behind its bests read: indoor or outdoor for a ride, erg or water for a row, as named; empty for every setting together. The FTP is the sport's one at every setting (the rows on the water's for a row on the water), since power is the same measure indoors and out."
+    },
+    "test_due": {
+      "type": "boolean",
+      "description": "Whether a new test is due for the named sport's threshold, read over the last 90 days whatever `window_days` this curve reads, the answer doctor's `thresholds[].test_due` gives (ADR 0020's update of 2026-12-30). False when no sport is named."
+    },
+    "test_due_code": {
+      "type": "string",
+      "enum": [
+        "",
+        "unjudged",
+        "too_few_bests",
+        "no_hard_effort",
+        "inconsistent",
+        "implausible",
+        "contradicted"
+      ],
+      "description": "What makes a test due: `unjudged`, or the 90-day fit's `fit_status`; empty when none is due."
+    },
+    "test_due_reason": {
+      "type": "string",
+      "description": "Why a test is due, in a sentence; empty when none is due."
+    },
+    "test_due_next": {
+      "type": "string",
+      "description": "What sets a new threshold when a test is due (`ride 20 minutes as hard as you can to update your FTP`); empty when none is due."
     }
   }
 }

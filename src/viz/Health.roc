@@ -181,9 +181,10 @@ Health :: [].{
 	# a threshold's block: the sport's name in a column at the left, then
 	# the threshold or that none is set, by a dot in the colour of whether
 	# it stands: set and sound with no reason code, gold with one, which an
-	# absent threshold carries and so does one heart rate judged none of the
-	# bests behind (`unjudged`); the evidence or the reason under it, and
-	# what sets or settles it
+	# absent threshold carries, and so do one heart rate judged none of the
+	# bests behind (`unjudged`) and one a new test is due for (`test_due`,
+	# doctor's answer, the power tab's); the evidence or the reason under it,
+	# and what sets or settles it
 	thr_block : Scene.Measure, Db.HealthItem, F32 -> Block
 	thr_block = |measure, i, w| {
 		tx = name_w + 12.0
@@ -262,8 +263,13 @@ Health :: [].{
 		whole = |p| ((p.round_to_i64_try()) ?? 0).to_str()
 		if ws.known {
 			said = (item_of(area_of(d, "EASY WORK"), "work share")).map_ok(|i| i.evidence) ?? ""
-			sub = if (Str.is_empty(said)) "from ${whole(ws.early_pct)}% in the earlier half of 90 days" else said
-			{ label: "WORK SHARE - ${ws.name}", value: "${whole(ws.late_pct)}% of each session working", color: Theme.ctl_c, sub, next: "" }
+			verb = (List.first(Str.split_on(said, " "))) ?? ""
+			sub = match Str.split_first(said, ", ") {
+				Ok(s) => s.after
+				Err(_) => if (Str.is_empty(said)) "from ${whole(ws.early_pct)}% in the earlier half of 90 days" else said
+			}
+			value = if (Str.is_empty(verb)) "${whole(ws.late_pct)}% of each session working" else "${verb} ${whole(ws.late_pct)}% of each session"
+			{ label: "WORK SHARE - ${ws.name}", value, color: Theme.ctl_c, sub, next: "" }
 		} else {
 			{ label: "WORK SHARE", value: "not measured yet", color: Theme.ink_muted, sub: if (Str.is_empty(ws.reason)) no_reason else ws.reason, next: ws.next }
 		}
@@ -280,9 +286,17 @@ Health :: [].{
 		neither = !(e.known) and !(du.known)
 		eff =
 			if e.known {
-				value = "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat"
+				bare = "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat"
 				ev = (item_of(easy, "efficiency")).map_ok(|i| i.evidence) ?? ""
-				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(ev, value), next: "" }
+				# the span the change is over goes in the headline, so it never reads
+				# as power's change against the 90 days before
+				parts = Str.split_on(ev, " since ")
+				span = match List.last(parts) {
+					Ok(s) if List.len(parts) > 1 => { since: " since ${s}", rest: Str.join_with(List.drop_last(parts, 1), " since ") }
+					_ => { since: "", rest: ev }
+				}
+				value = "${bare}${span.since}"
+				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(span.rest, bare), next: "" }
 			} else {
 				# doctor's reason when it names one, as the marker or as the
 				# area's efficiency item carries it
@@ -478,7 +492,7 @@ Health :: [].{
 	# thresholds list anywhere else
 	list_under : Ui.Model, F32, F32 -> U64
 	list_under = |model, x, y|
-		match model.health.read {
+		match Db.spoken(model.coach.on, model.health.read) {
 			Read(d) => {
 				ls = lists(model, Scene.measure_of(model), d)
 				if (List.len(ls) > 1 and ((List.get(ls, 1)).map_ok(|l| Marks.inside(x, y, l.panel)) ?? Bool.False)) 1 else 0
@@ -493,7 +507,7 @@ Health :: [].{
 	scrolled : Ui.Model, F32, F32, I64, I64 -> { thr : U64, easy : U64 }
 	scrolled = |model, x, y, wheel, keys| {
 		measure = Scene.measure_of(model)
-		match model.health.read {
+		match Db.spoken(model.coach.on, model.health.read) {
 			Read(d) => {
 				ls = lists(model, measure, d)
 				last = |i| (List.get(ls, i)).map_ok(|l| Scroll.last_offset(heights(l), l.room.bottom - l.room.top)) ?? 0
@@ -518,7 +532,7 @@ Health :: [].{
 	waiting_text = "reading what stride knows about your data"
 
 	unread_text : Str -> Str
-	unread_text = |why| "stride doctor could not be read: ${why} - press R to try again"
+	unread_text = |why| "the health check could not be read: ${why} - press R to try again"
 
 	block_labels : Scene.Measure, Block, F32, F32, Labels.Rect -> List(Labels.Label(Scene.Item))
 	block_labels = |measure, b, x, y, region| List.map(b.lines, |l| Scene.fixed(measure, { text: l.text, size: l.size, color: l.color, face: l.face, prep: Fresh }, { x: x + l.x, y: y + l.y, align: Left }, region))
@@ -531,7 +545,7 @@ Health :: [].{
 		foot = Chrome.foot(model, measure, hint_text)
 		note = |t| List.map_with_index(wrap_to(measure, t, 13.0, Data, content_w(ww)), |l, i| Scene.fixed(measure, Scene.data(l, 13.0, Theme.ink_muted), { x: Theme.edge_l, y: cards_top(measure, ww) + U64.to_f32(i) * 17.0, align: Left }, panel))
 		body =
-			match model.health.read {
+			match Db.spoken(model.coach.on, model.health.read) {
 				Unasked => note(waiting_text)
 				Unread(why) => note(unread_text(why))
 				Read(d) =>
@@ -564,7 +578,7 @@ Health :: [].{
 	# every dot the tab draws, with its key and its centre
 	dots : Ui.Model, Scene.Measure -> List({ key : Str, x : F32, y : F32, color : Color.Rgba })
 	dots = |model, measure|
-		match model.health.read {
+		match Db.spoken(model.coach.on, model.health.read) {
 			Read(d) =>
 				List.concat(
 					List.join(List.map(cards(model, measure, d), |c| List.map(c.block.dots, |dt| { key: "${c.key}'s dot", x: c.box.x + dt.x, y: c.box.y + dt.y, color: dt.color }))),
@@ -578,7 +592,7 @@ Health :: [].{
 	# lists' cards, on a narrow one the boxes its one list shows
 	boxes : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	boxes = |model, measure|
-		match model.health.read {
+		match Db.spoken(model.coach.on, model.health.read) {
 			Read(d) =>
 				List.concat(
 					List.map(cards(model, measure, d), |c| { key: c.key, box: c.box }),
@@ -599,7 +613,7 @@ Health :: [].{
 
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure|
-		match model.health.read {
+		match Db.spoken(model.coach.on, model.health.read) {
 			Read(d) =>
 				List.join([
 					Marks.boxes(boxes(model, measure)),
@@ -653,8 +667,8 @@ expect {
 		and (first(base)).sub == "doctor gave no reason"
 }
 
-# doctor's efficiency reason reaches the window, and a doctor that gives
-# none reads with an empty one
+# doctor's efficiency reason reaches the window with its marks, for the view
+# to say plainly, and a doctor that gives none reads with an empty one
 expect {
 	of = |eff| "{\"schema_version\":\"4\",\"data\":{\"areas\":[],\"markers\":{\"durability\":{\"drift_pct\":0,\"held\":false,\"known\":false,\"reason\":\"\"},\"efficiency\":${eff},\"zone_check\":{\"known\":false,\"z4_start\":0}},\"verdict\":\"\"}}"
 	reason = |h|
@@ -662,6 +676,6 @@ expect {
 			Read(d) => d.markers.efficiency.reason
 			_ => "unread"
 		}
-	reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"power\",\"name\":\"cycling\",\"reason\":\"too few `steady` rides\",\"reason_code\":\"too_few\"}"))) == "too few steady rides"
+	reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"power\",\"name\":\"cycling\",\"reason\":\"too few `steady` rides\",\"reason_code\":\"too_few\"}"))) == "too few `steady` rides"
 		and reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"}"))) == ""
 }

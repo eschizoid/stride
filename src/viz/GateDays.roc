@@ -97,7 +97,7 @@ GateDays :: [].{
 					List.map(
 						GateKit.sizes,
 						|sz| {
-							base = { ..GateKit.with_plan(GateKit.athlete_model(a, sz), |t| { ..t, rows: plan_rows(a), wx: plan_forecast, week_tss: { ..Db.no_week_load, this: 412, last: 1385, sessions: 6 }, week: { done: 4, total: 6 } }), view: 4, bus_note: Note("11-12 08:14 plan / 30d") }
+							base = { ..GateKit.with_plan(GateKit.athlete_model(a, sz), |t| { ..t, rows: plan_rows(a), wx: plan_forecast, week_tss: { ..Db.no_week_load, this: 412, last: 1385, sessions: 6 }, week: { done: 4, total: 6 } }), view: 4, bus_note: Note({ what: "opened plan over 30 days", day: "11-12", time: "08:14" }) }
 							[
 								{ name: "${a.name} week at ${GateKit.size_name(sz)}", model: base },
 								{ name: "${a.name} week scrolled with the quest complete at ${GateKit.size_name(sz)}", model: GateKit.with_plan(Plan.at_row(base, 4), |t| { ..t, week: { done: 6, total: 6 } }) },
@@ -278,8 +278,16 @@ GateDays :: [].{
 # the day tab's gates: the week with its card, ladder, scroll hints and
 # quest, the log with a day open and loading, and the year with and without
 # event days, for every athlete at every size
-expect GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.measure), Plan.marks(m)), GateDays.plan_models) == []
-expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.measure), Table.marks(m)), GateDays.table_models) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.measure), Plan.marks(m)), GateDays.plan_models)
+	dbg List.take_first(bad, 3)
+	bad == []
+}
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.measure), Table.marks(m)), GateDays.table_models)
+	dbg List.take_first(bad, 4)
+	bad == []
+}
 expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m, GateKit.measure)), GateDays.heat_models) == []
 
 # the same three in the built-in face, which runs wider than the brand
@@ -303,7 +311,7 @@ expect Plan.cell(GateDays.plan_forecast, Metric, "2026-11-16") == Shown({ sky: O
 
 # every day the forecast does not cover says why in words
 expect Plan.cell(GateDays.plan_forecast, Metric, "2026-11-17") == Absent("beyond the forecast")
-expect Plan.cell({ ..GateDays.plan_forecast, place_known: Bool.False }, Metric, "2026-11-13") == Absent("no weather place set")
+expect Plan.cell({ ..GateDays.plan_forecast, place_known: Bool.False }, Metric, "2026-11-13") == Absent(Plan.no_place_text)
 expect Plan.cell({ ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True }, Metric, "2026-11-12") == Absent("no forecast fetched yet")
 expect Plan.cell({ ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True, last_error: "timeout after 10 s" }, Metric, "2026-11-12") == Absent("could not fetch the forecast")
 expect Plan.cell({ ..GateDays.plan_forecast, matches_config: Bool.False }, Metric, "2026-11-13") == Absent("forecast is for another place")
@@ -332,7 +340,7 @@ expect {
 			|face| {
 				m = at_today(e.model)
 				List.is_empty(Plan.wx_rows(m, (Plan.shown_rows(m)).rows))
-					and List.count_if(Plan.scene(m, face), |p| Ok(p.item.text) == (List.first(Plan.block_lines(Absent(words)))).map_ok(|l| l.text)) == (if (Plan.wx_shown(m)) 1 else 0)
+					and List.count_if(Plan.scene(m, face), |p| p.item.text == words) == (if (Plan.wx_shown(m)) 1 else 0)
 			},
 		)
 	place = pick("no weather place set")
@@ -340,7 +348,7 @@ expect {
 	unread = pick("could not be read")
 	own = pick("could not be fetched")
 	List.len(place) > 0
-		and List.all(place, |e| once(e, "no weather place set"))
+		and List.all(place, |e| once(e, Plan.no_place_text))
 		and List.all(other, |e| once(e, "forecast is for another place"))
 		and List.all(unread, |e| List.is_empty(Plan.wx_rows(e.model, (Plan.shown_rows(e.model)).rows)) and Plan.weather_focus(e.model) == "could not read the forecast - run stride sync")
 		and List.all(own, |e| List.len(Plan.wx_rows(at_today(e.model), (Plan.shown_rows(at_today(e.model))).rows)) > 0 or !(Plan.wx_shown(e.model)))
@@ -352,7 +360,7 @@ expect {
 	m = { ..GateKit.with_plan(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, rows: GateDays.plan_rows(GateKit.first_athlete), wx: GateDays.plan_forecast }), view: 4 }
 	Plan.weather_focus(m) == "rain, 12° / 4° C, 60% rain, 25 km/h"
 		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, readable: Bool.False } } }) == "could not read the forecast - run stride sync"
-		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, place_known: Bool.False } } }) == "no weather place set"
+		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, place_known: Bool.False } } }) == Plan.no_place_text
 		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: Db.no_forecast } }) == ""
 }
 
@@ -453,7 +461,8 @@ expect List.all(
 # as large as the tighter of the width and the height allows, up to their
 # cap; each band's month ticks name months in words, the upper band's
 # first with its year; and with any day on record the card's last row
-# carries the load key, "less" to "more", whose swatches no text covers.
+# carries the load key, "load a day: less" to "more", whose swatches no
+# text covers.
 expect List.all(
 	List.keep_if(GateDays.heat_models, |e| !(List.is_empty(e.model.heat))),
 	|e| {
@@ -475,23 +484,22 @@ expect List.all(
 			Ok(t) => Str.count_utf8_bytes(t.item.text) == 8
 			Err(_) => Bool.True
 		}
-		fills and named and first_year and List.contains(keys, "'less'") and List.contains(keys, "'more'") and List.any(Heat.marks(e.model, GateKit.measure), |m| m.key == "the load key")
+		fills and named and first_year and (List.contains(keys, "'${Heat.less_text}'") or List.contains(keys, "'less'")) and List.contains(keys, "'more'") and List.any(Heat.marks(e.model, GateKit.measure), |m| m.key == "the load key")
 	},
 )
 
-# The heat grid names each month once, in both faces at every size: no two
-# ticks in a row, across both bands, name the same month, so a month the
-# bands split is named over its first Monday alone, and a history begun in
-# the days before a month's first Monday names that month there and not
-# over its first column too.
+# The heat grid names each month once in each band, in both faces at every
+# size: no two ticks in a row of a band name the same month, so a history
+# begun in the days before a month's first Monday names that month there and
+# not over its first column too; a band that opens mid-month names that
+# month over its first column.
 expect List.all(
 	List.keep_if(GateDays.heat_models, |e| !(List.is_empty(e.model.heat))),
 	|e| {
 		lay = Heat.layout(e.model)
 		once = |measure| {
-			ticks = List.join(List.map(Heat.bands_of(lay.cells), |b| Heat.month_ticks(List.keep_if(lay.cells, |c| c.band == b), measure, b == 0)))
-			names = List.map(ticks, |t| Str.from_utf8_lossy(List.take_first(Str.to_utf8(t.label), 3)))
-			!(List.is_empty(names)) and List.all(List.map2(List.drop_last(names, 1), List.drop_first(names, 1), |a, b| a != b), |d| d)
+			bands = List.map(Heat.bands_of(lay.cells), |b| List.map(Heat.month_ticks(List.keep_if(lay.cells, |c| c.band == b), measure, b == 0), |t| Str.from_utf8_lossy(List.take_first(Str.to_utf8(t.label), 3))))
+			!(List.is_empty(List.join(bands))) and List.all(bands, |names| List.all(List.map2(List.drop_last(names, 1), List.drop_first(names, 1), |a, b| a != b), |d| d))
 		}
 		once(GateKit.measure) and once(GateKit.builtin_measure)
 	},
@@ -505,7 +513,7 @@ expect {
 	years = List.keep_if(GateDays.heat_models, |e| List.any((Heat.layout(e.model)).cells, |c| c.band == 1))
 	centred = |e| {
 		lay = Heat.layout(e.model)
-		band_w = U64.to_f32(Heat.band_cols(lay.cols)) * lay.sz.step - lay.sz.gap
+		band_w = U64.to_f32(Heat.band_cols(e.model.win, lay.cols)) * lay.sz.step - lay.sz.gap
 		left = lay.x0 - Heat.grid_x
 		right = e.model.win.w - Heat.right_margin - (lay.x0 + band_w)
 		(left - right).abs() < 0.5 or (lay.x0 - Heat.grid_x).abs() < 0.01
@@ -539,13 +547,16 @@ expect {
 				placed = Table.scene(m, measure)
 				aligned = List.all(
 					[1, 2, 3, 4],
-					|j| {
-						left = ((List.get(Table.col_x, j)) ?? 0.0) - 1.0
-						right = left + 1.0 + Table.num_w
-						cells = List.keep_if(placed, |p| p.box.y >= Table.rows_top - 30.0 and p.box.x >= left and p.box.x + p.box.w <= right + 0.5 and p.box.x + p.box.w >= right - 30.0)
-						shown = left + 1.0 < Table.table_edge(m.win.w, m.plan.detail_day) - 60.0
-						!(shown) or (!(List.is_empty(cells)) and List.all(cells, |p| (p.box.x + p.box.w - right).abs() < 0.6))
-					},
+					|j|
+						match Table.anchor_of(j, Table.table_edge(m.win.w, m.plan.detail_day)) {
+							Ok(a) => {
+								right = a.x
+								left = right - Table.num_w - 1.0
+								cells = List.keep_if(placed, |p| p.box.y >= Table.rows_top - 30.0 and p.box.x >= left and p.box.x + p.box.w <= right + 0.5 and p.box.x + p.box.w >= right - 30.0)
+								!(List.is_empty(cells)) and List.all(cells, |p| (p.box.x + p.box.w - right).abs() < 0.6)
+							}
+							Err(_) => Bool.True
+						},
 				)
 				page = Table.page_for(m, m.cursor)
 				used = List.fold(page.rows, 0.0, |a, r| a + r.h)
@@ -621,8 +632,8 @@ expect {
 # once one does, and says so when the bus cannot be read
 expect {
 	m = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
-	coach = |note| List.keep_if(List.map(Plan.owned({ ..m, bus_note: note }, GateKit.measure), |t| t.key), |k| Str.starts_with(k, "'coach:"))
-	coach(NoDirective) == [] and coach(Note("11-12 08:14  ->  plan / 30d")) == ["'coach: 11-12 08:14  ->  plan / 30d'"] and coach(Unreadable) == ["'coach: last request unreadable'"]
+	coach = |note| List.keep_if(List.map(Plan.owned({ ..m, bus_note: note }, GateKit.measure), |t| t.key), |k| Str.starts_with(k, "'the coach"))
+	coach(NoDirective) == [] and coach(Note({ what: "opened plan over 30 days", day: "", time: "08:14" })) == ["'the coach opened plan over 30 days at 08:14'"] and coach(Note({ what: "opened plan", day: "", time: "" })) == ["'the coach opened plan'"] and coach(Unreadable) == ["'the coach's last request is unreadable'"]
 }
 
 # On every year with history, an event day on screen draws one gold ring
@@ -652,3 +663,80 @@ expect {
 # rating, and one rated with `stride rate` the rating that wins; reading
 # `ratings` alone shows a Strava-rated session as unrated.
 expect Str.contains(Db.day_detail_q, "LEFT JOIN session_ratings r ON r.activity_id = a.id") and !(Str.contains(Db.day_detail_q, "LEFT JOIN ratings "))
+
+# A day that held a session and scored no load is outlined on the year grid,
+# never drawn as the rest day beside it, and the key names it while one is on
+# screen; a grid with none keeps the key as it was
+expect {
+	days = GateKit.heat_days
+	lifted = (List.last(List.keep_if(days, |h| h.tss <= 0))) ?? { day: "", tss: 0, dow: 0 }
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 5, heat: days }
+	m = { ..m0, day_notes: [{ day: lifted.day, note: "Strength" }] }
+	texts = |mm| List.map(Heat.scene(mm, GateKit.measure), |p| p.item.text)
+	lifted.day != ""
+		and Heat.unscored(m, lifted)
+		and !(Heat.unscored(m0, lifted))
+		and Heat.cell_shapes({ x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, Bool.True, Theme.panel) != Heat.cell_shapes({ x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, Bool.False, Theme.panel)
+		and List.contains(texts(m), Heat.unscored_text)
+		and !(List.contains(texts(m0), Heat.unscored_text))
+		and List.contains(texts(m), Heat.less_text)
+}
+
+# the year's key sits under the grid's left edge, 16 under its last row,
+# where the grid it names ends, and the hovered day's line under the key
+expect {
+	m = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 5, heat: GateKit.heat_days }
+	lay = Heat.layout(m)
+	!(List.is_empty(lay.cells))
+		and (Heat.key_y(m) - (Heat.grid_bottom(lay.sz, lay.cells) + 16.0)).abs() < 0.01
+		and (Heat.key_left(m) - lay.x0).abs() < 0.01
+}
+
+# a week of one row draws a card that hugs it, its total line 16 under the
+# row, never a column of empty card; a week whose rows scroll keeps the card
+# to the window's foot
+expect {
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
+	one = GateKit.with_plan(m0, |t| { ..t, rows: [{ ..Plan.blank_row, past: Bool.True, status: "done", act_name: "Run", act_secs: 1800, act_load: 30 }] })
+	lad = Plan.ladder(one)
+	lb = Plan.ladder_box(one)
+	row_end = lad.top + List.fold(lad.heights, 0.0, |a, h| a + h)
+	(Plan.strip_top(one) - (row_end + Plan.strip_gap)).abs() < 0.01
+		and lb.y + lb.h < 800.0 - Plan.card_foot - 1.0
+}
+
+# a planned week names each pip's weekday under it, Monday first
+expect {
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
+	m = GateKit.with_plan(m0, |t| { ..t, week: { done: 0, total: 4 } })
+	texts = List.map(Plan.scene(m, GateKit.measure), |p| p.item.text)
+	List.count_if(texts, |t| t == "M" or t == "T" or t == "W" or t == "F" or t == "S") == 7
+		and List.contains(texts, "0 of 4 planned done")
+}
+
+# a narrow log drops load first and then fatigue, keeps form beside
+# fitness, and right-aligns the last column it keeps to the card's inside
+# right edge; a wide one keeps every column where it stands
+expect {
+	narrow = 480.0
+	shown = |edge|
+		List.keep_if(
+			[1, 2, 3, 4, 5],
+			|j|
+				match Table.anchor_of(j, edge) {
+					Ok(_) => Bool.True
+					Err(_) => Bool.False
+				},
+		)
+	shown(narrow) == [1, 3]
+		and (Table.anchor_of(3, narrow)) == Ok({ x: narrow - Theme.card_pad, align: Right })
+		and shown(2000.0) == [1, 2, 3, 4, 5]
+		and Table.anchor_of(2, 2000.0) == Ok(Table.col_anchor(2))
+}
+
+# the week list's "more below" and "more above" lines start at the card's
+# inside left, as every scrolling card's do
+expect {
+	m = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
+	(Plan.shown_rows(m)).at.hint_x == Theme.edge_l + Theme.card_pad
+}

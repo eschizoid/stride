@@ -355,7 +355,7 @@ GateLifts :: [].{
 	facts_of : Ui.Model -> List(LiftFacts.Fact)
 	facts_of = |m|
 		match LiftPage.page_lift(m) {
-			Ok(l) => LiftFacts.facts(m.lifts.strength, m.settings.stored.connected, l)
+			Ok(l) => LiftFacts.facts(m.lifts.strength, LiftFacts.unread_of(m), l)
 			Err(_) => []
 		}
 }

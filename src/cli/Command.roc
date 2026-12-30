@@ -6,6 +6,7 @@ import Dates
 import core.Bus
 import core.ExerciseCatalog
 import core.ConfigKeys
+import core.Say
 
 Command := [
 	Init,
@@ -1838,3 +1839,7 @@ expect match Command.parse(["viz", "show", "exercise=push-up", "lift=Push Up"]) 
 	Err(BadDirective(why)) => why == "give lift= for a lift on record or exercise= for one of the library, not both"
 	_ => Bool.False
 }
+
+# the command verbs the window's gate refuses to show beside a coach (core
+# Say.commands) are every verb the parser answers to, and no other
+expect List.len(Say.commands) == List.len(Command.command_names) and List.all(Say.commands, |c| List.contains(Command.command_names, c)) and List.all(Command.command_names, |c| List.contains(Say.commands, c))

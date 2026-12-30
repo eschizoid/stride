@@ -1,4 +1,6 @@
+import "fixtures/doctor-unjudged.json" as doctor_unjudged : Str
 import core.Races
+import core.Say
 import core.Sports
 import core.Units
 import Career
@@ -450,7 +452,11 @@ GateCareer :: [].{
 # the career view's gate: every page of every athlete at every size, the
 # pages without a trend among them; no text over a chip, a card, a dot, a
 # load bar, a legend swatch or the strip
-expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.career_models) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.career_models)
+	dbg List.take_first(bad, 6)
+	bad == []
+}
 
 # the same gate in the built-in face, which runs wider than the brand faces:
 # the window places the kind chips by the model's own font, so the models
@@ -619,8 +625,8 @@ expect {
 	rides = List.keep_if(at("Ride"), |e| (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind == "power")
 	says = |e, t| GateKit.writes(Career.owned(e.model, GateKit.measure), t)
 	!(List.is_empty(runs)) and !(List.is_empty(rides))
-		and List.all(runs, |e| Career.subtitle(e.model) == (if (Theme.narrow(e.model.win.w)) "career - running" else "career - running   F  next sport") and says(e, if (Theme.narrow(e.model.win.w)) "not measured yet" else "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"))
-		and List.all(rides, |e| Career.subtitle(e.model) == (if (Theme.narrow(e.model.win.w)) "career - cycling" else "career - cycling   F  next sport") and (Career.geom(e.model)).ready and says(e, if (Theme.narrow(e.model.win.w)) "threshold watts" else "threshold watts - cycling"))
+		and List.all(runs, |e| Career.subtitle(e.model) == "career - running" and says(e, if (Theme.narrow(e.model.win.w)) "not measured yet" else "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"))
+		and List.all(rides, |e| Career.subtitle(e.model) == "career - cycling" and (Career.geom(e.model)).ready and says(e, if (Theme.narrow(e.model.win.w)) "threshold watts" else "threshold watts - cycling"))
 }
 
 # On the career view no legend text shares the rail's column: in both
@@ -670,7 +676,7 @@ expect {
 	sup = List.keep_if(long, |e| (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).fam == "StandUpPaddling")
 	raw = ["standuppaddling", "StandUpPaddling", "highintensityintervaltraining", "HighIntensityIntervalTraining", "backcountryski", "BackcountrySki", "ebikeride", "EBikeRide"]
 	!(List.is_empty(sup))
-		and List.all(sup, |e| Career.subtitle(e.model) == (if (Theme.narrow(e.model.win.w)) "career - stand up paddling" else "career - stand up paddling   F  next sport"))
+		and List.all(sup, |e| Career.subtitle(e.model) == "career - stand up paddling")
 		and List.all(
 			[GateKit.measure, GateKit.builtin_measure],
 			|measure| List.all(long, |e| List.all(Career.owned(e.model, measure), |o| !(List.any(raw, |r| Str.contains(o.key, r))))),
@@ -715,7 +721,7 @@ expect {
 		keys = List.map(Career.owned(m, measure), |o| o.key)
 		top = List.fold(List.map((Career.spine_at(m.career.spines, m.career.spine_idx)).rows, |r| r.fit), 0.I64, |a, f| if (f > a) f else a)
 		w = Career.fit_word(top)
-		List.len(List.keep_if(keys, |k| k == "'now ${w}, peak'")) == 1 and !(List.contains(keys, "'now ${w}'")) and !(List.contains(keys, "'peak ${w}'"))
+		List.len(List.keep_if(keys, |k| k == "'now ${w}, its highest'")) == 1 and !(List.contains(keys, "'now ${w}'")) and !(List.contains(keys, "'peak ${w}'"))
 	}
 	!(List.is_empty(ride)) and List.all(ride, |e| labelled(e, GateKit.measure) and labelled(e, GateKit.builtin_measure))
 }
@@ -729,7 +735,7 @@ expect {
 	none = List.keep_if(GateCareer.career_models, |e| (cur(e)).kind == Career.no_trend and ((cur(e)).fam == "WeightTraining" or (cur(e)).fam == "Yoga") and (Career.geom(e.model)).n >= 2)
 	runs = List.keep_if(GateCareer.career_models, |e| (cur(e)).kind == Career.no_trend and (cur(e)).fam == "Run" and (Career.geom(e.model)).n >= 2)
 	!(List.is_empty(none)) and !(List.is_empty(runs))
-		and List.all(none, |e| List.any(keys(e), |k| Str.ends_with(k, "has no threshold'")) and !(List.any(keys(e), |k| Str.starts_with(k, "'not measured"))))
+		and List.all(none, |e| !(List.any(keys(e), |k| Str.ends_with(k, "has no threshold'"))) and !(List.any(keys(e), |k| Str.starts_with(k, "'not measured"))))
 		and List.all(runs, |e| List.any(keys(e), |k| Str.starts_with(k, "'not measured") or Str.starts_with(k, "'not set")))
 }
 
@@ -799,18 +805,17 @@ expect {
 		and GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), List.map(pages, |e| { ..e, model: zero(e.model) })) == []
 }
 
-# A history shorter than the eight-month axis stands in its middle: its
-# first and last months are as far from the plot's centre on either side
+# A history shorter than the eight-month axis stands at its right end: its
+# last month takes the last slot, so "now" stands where the plot ends
 expect {
 	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
 	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power")
 	short = |m| { ..m, career: { ..m.career, spines: List.map(m.career.spines, |sp| { ..sp, rows: List.take_last(sp.rows, 3) }) } }
-	centred = |m| {
+	at_end = |m| {
 		g = Career.geom(m)
-		mid = g.plot_l + g.plot_w / 2.0
-		g.n == 3 and ((Career.xf(g, 0) + Career.xf(g, g.n - 1)) / 2.0 - mid).abs() < 0.5
+		g.n == 3 and (Career.xf(g, g.n - 1) - (g.plot_l + 7.5 / 8.0 * g.plot_w)).abs() < 0.5
 	}
-	!(List.is_empty(pages)) and List.all(pages, |e| centred(short(e.model)))
+	!(List.is_empty(pages)) and List.all(pages, |e| at_end(short(e.model)))
 }
 
 # A threshold that resumes after months with none marks the month it
@@ -861,7 +866,11 @@ expect {
 # ── a sport and place's work share ──────────────────────────────────────
 # the gate over every page of the beginner's career, its work pages among
 # them, at every size, in the brand faces and in the built-in face
-expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.work_models) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.work_models)
+	dbg List.take_first(bad, 4)
+	bad == []
+}
 expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.builtin_measure), Career.marks(m, GateKit.builtin_measure)), List.map(GateCareer.work_models, |e| { ..e, model: { ..e.model, font: GateKit.builtin_font } })) == []
 
 # The pages: the trends first, then a page for each sport and place with
@@ -917,7 +926,7 @@ expect {
 	pools = List.len(List.keep_if(GateCareer.work_sessions, |w| w.sport == "Swim" and CareerWork.told(w)))
 	said = |e| List.any(Career.scene(e.model, GateKit.measure), |p| Str.starts_with(p.item.text, "3 of "))
 	works = List.keep_if(GateCareer.work_models, |e| CareerWork.is_work((Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind))
-	Str.starts_with(note, "3 of ") and Str.ends_with(note, "sessions have no share - not read: most samples lie further apart than the longest gap stride bridges")
+	Str.starts_with(note, "3 of ") and Str.ends_with(note, "sessions have no share - swimming or resting: can't tell - the recording's points are too far apart to read")
 		and List.all(swims, |e| List.len(Career.work_dots(e.model, Career.geom(e.model))) == pools)
 		and List.any(swims, said) and List.all(List.keep_if(swims, |e| Theme.full(e.model.win.w)), said)
 		and List.all(works, |e| !(List.any(Career.scene(e.model, GateKit.measure), |p| List.any(Str.split_on(p.item.text, " "), |w| w == "0%" or w == "100%"))))
@@ -997,3 +1006,128 @@ race_km = Units.dist_unit(Metric)
 
 race_per_km : Str
 race_per_km = Sports.pace_label_for(Metric, "Run")
+
+# A history of one month draws the four readings' tiles in the same row and
+# size as a long one's, a first ride's and a first race's alike, so the
+# band over the one-month line is never empty
+expect {
+	ride = GateCareer.career_model(GateKit.athlete_model(GateCareer.one_ride, { w: 980.0, h: 600.0 }), GateCareer.one_ride)
+	first = { ..ride, career: { ..ride.career, spines: List.map(ride.career.spines, |s| { ..s, rows: List.take_last(s.rows, 1) }) } }
+	one_month = |e| { ..e, model: { ..e.model, career: { ..e.model.career, spines: List.map(e.model.career.spines, |s| { ..s, rows: List.take_first(s.rows, 1) }) } } }
+	race = List.map(GateCareer.race_pages(GateCareer.race_models), |e| (one_month(e)).model)
+	tiled = |m| {
+		texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
+		List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == Career.shown_cards(m.win.w)
+			and List.any(texts, |t| Str.starts_with(t, "moving time"))
+			and (Career.shown_cards(m.win.w) < 4 or List.any(texts, |t| Str.starts_with(t, "sessions")))
+	}
+	(Career.geom(first)).n == 1 and tiled(first) and !(List.is_empty(race)) and List.all(race, tiled)
+}
+
+# The threshold panel's step names no command beside a coach agent: the
+# coach's words stand for it; with no agent the command is a step done in a
+# terminal, said plainly
+expect {
+	m0 = GateKit.empty_model({ w: 980.0, h: 600.0 })
+	why = [{ fam: "Swim", why: "no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3", next: Sports.css_mark }]
+	coached = { ..m0, coach: { ..m0.coach, on: Bool.True }, career: { ..m0.career, why } }
+	alone = { ..m0, coach: { ..m0.coach, on: Bool.False }, career: { ..m0.career, why } }
+	!(Say.names_command((Career.why_parts(coached, "Swim")).next))
+		and Str.contains((Career.why_parts(alone, "Swim")).next, "in a terminal: stride mark <id> css")
+}
+
+# a threshold heart rate has not confirmed says so in its panel's title, for
+# the page of its sport and signal alone
+expect {
+	m0 = GateKit.empty_model({ w: 980.0, h: 600.0 })
+	m = { ..m0, health: { ..m0.health, read: Db.parse_health(doctor_unjudged) } }
+	run = { fam: "Run", kind: "pace", rows: [] }
+	Career.unconfirmed(m, run)
+		and !(Career.unconfirmed(m, { ..run, kind: "power" }))
+		and !(Career.unconfirmed(m0, run))
+		and Career.confirmed_title(Career.strip_title(Metric, run), Bool.True) == "${Str.drop_suffix(Career.strip_title(Metric, run), " - running")}, not confirmed - running"
+		and Career.confirmed_title("threshold watts - cycling", Bool.False) == "threshold watts - cycling"
+}
+
+# the hours panel keeps at least 48 points whatever the panels above it
+# take, a short window's and a long legend's included
+expect List.all(
+	[{ h: 600.0, foot: 200.0 }, { h: 480.0, foot: 160.0 }, { h: 900.0, foot: 120.0 }],
+	|c| List.all(
+		[Bool.True, Bool.False],
+		|ready| {
+			rows = Career.panels_of(980.0, c.h, c.foot, ready, 3, Bool.False)
+			rows.p3b - rows.p3t >= Career.hours_least - 0.01
+		},
+	),
+)
+
+# the four tiles take equal widths across the content, card_gap apart, the
+# last ending on the content's right edge
+expect List.all(
+	[980.0, 1280.0, 1470.0],
+	|w| {
+		b = |i| Career.card_box(w, i)
+		List.all([0, 1, 2], |i| ((b(i + 1)).x - ((b(i)).x + (b(i)).w) - Theme.card_gap).abs() < 0.01 and ((b(i + 1)).w - (b(i)).w).abs() < 0.01)
+			and ((b(3)).x + (b(3)).w - Theme.right_edge(w)).abs() < 0.01
+			and ((b(0)).x - Theme.edge_l).abs() < 0.01
+	},
+)
+
+# a threshold line ends in a dot with its value, as the fitness line does:
+# "now" at its last month, or the best's label naming it now when the best
+# is that month
+expect {
+	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
+	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and (Career.geom(e.model)).ready)
+	ends = |m| {
+		g = Career.geom(m)
+		texts = List.map(Career.milestones(m.units, g), |s| s.text)
+		match Career.th_now(g) {
+			Ok(t) => List.any(Career.milestones(m.units, g), |s| (s.at.x - t.x).abs() < 0.5 and (s.at.y - t.y).abs() < 0.5) and List.any(texts, |s| Str.contains(s, "now"))
+			Err(_) => g.plot_w < Career.th_now_least
+		}
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| ends(e.model))
+}
+
+# a sport with no threshold at all draws no threshold panel: no title for
+# one and no room kept for it, its fitness and hours sharing the card
+expect {
+	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
+	bare = List.keep_if(GateCareer.career_models, |e| (Career.geom(e.model)).n >= 2 and Career.no_panel(cur(e.model)))
+	!(List.is_empty(bare))
+		and List.all(
+			bare,
+			|e| {
+				g = Career.geom(e.model)
+				texts = List.map(Career.scene(e.model, GateKit.measure), |p| p.item.text)
+				g.th_bot - g.th_top < 0.01 and !(List.any(texts, |t| Str.starts_with(t, "threshold")))
+			},
+		)
+}
+
+# a career of one sport draws no sport strip, which would only say that
+# sport is all of it, and the chart's card runs to the foot in its place
+expect {
+	ride = GateCareer.career_model(GateKit.athlete_model(GateCareer.one_ride, { w: 980.0, h: 600.0 }), GateCareer.one_ride)
+	cb = Career.chart_box(ride)
+	List.len(ride.career_sports) == 1
+		and !(Career.strip_shown(ride))
+		and !(List.any(Career.boxes(ride), |b| Str.contains(b.key, "sport strip")))
+		and (cb.y + cb.h - (600.0 - Theme.card_floor)).abs() < 0.01
+}
+
+# a history under eight months names every month under its slot, never a
+# lone year, and its running month says so far
+expect {
+	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
+	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power")
+	short = |m| { ..m, career: { ..m.career, spines: List.map(m.career.spines, |sp| { ..sp, rows: List.take_last(sp.rows, 3) }) } }
+	named = |m| {
+		g = Career.geom(m)
+		texts = List.map(Career.month_texts(g, GateKit.measure, Career.chart_box(m)), |l| l.item.text)
+		List.len(texts) == 3 and List.all(List.map_with_index(g.months, |mo, i| { mo, i }), |x| (List.get(texts, x.i)).map_ok(|t| Str.starts_with(t, Str.from_utf8_lossy(List.take_first(Str.to_utf8(Career.month_name(x.mo.month)), 3)))) == Ok(Bool.True))
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| named(short(e.model)))
+}

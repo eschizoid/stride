@@ -59,8 +59,9 @@ Every payload below lives under `.data`. A field this skill does not name may st
 - `ask_effort` rows `{id, name, sport, moving_time}`: today's sessions to ask the athlete to rate (the daily check-in's
   step 3), empty when none is left to ask about
 - `thresholds` rows
-  `{sport, name, signal, known, value, source, test_kind, test_date, told_effort, told_relation, told_date, reason_code, reason, next, sessions, signal_sessions, long_signal, awaiting, exported, bests, judged, hard, best, max_z4_s, max_z4_known, needed_s, window_days, expired_kind, expired_date, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, pair_400_s, pair_200_s, pair_same_session, too_sparse, best_span_s, quartile_best, contrast_best, other_setting_sessions}`
-  (see Why a threshold is absent, in [diagnosis](diagnosis.md))
+  `{sport, name, signal, known, value, source, test_kind, test_date, told_effort, told_relation, told_date, reason_code, reason, next, sessions, signal_sessions, long_signal, awaiting, exported, bests, judged, hard, best, max_z4_s, max_z4_known, needed_s, window_days, expired_kind, expired_date, with_hr, efforts_400, efforts_200, best_400_s, best_200_s, pair_400_s, pair_200_s, pair_same_session, too_sparse, best_span_s, quartile_best, contrast_best, other_setting_sessions, test_due, test_due_code, test_due_reason}`
+  (see Why a threshold is absent, in [diagnosis](diagnosis.md)); `test_due` says a new test is due for a set threshold
+  over the last 90 days, `test_due_reason` why, and the row's `next` what sets a new one
 - `markers` `{efficiency, durability, zone_check, work_share}`:
   - `efficiency`
     `{known, sport, setting, name, lens, early, late, delta_pct, early_sessions, late_sessions, since, reason_code, reason}`
@@ -176,7 +177,7 @@ rating).
 
 ### `stride power-curve [days] [sport] [setting]`
 
-- `{window_days, sport, setting, points, cp, w_prime, fit_points, fit_r2, fit_known, fit_status, fit_reason, fit_qualified_points, test_known, test_value, test_kind, test_date, ftp_w, ftp_source, ftp_setting, estimated_sessions, durability, efficiency, bests_effort, bests_reading}`
+- `{window_days, sport, setting, points, cp, w_prime, fit_points, fit_r2, fit_known, fit_status, fit_reason, fit_qualified_points, test_known, test_value, test_kind, test_date, ftp_w, ftp_source, ftp_setting, estimated_sessions, durability, efficiency, bests_effort, bests_reading, test_due, test_due_code, test_due_reason, test_due_next}`
 - points `{dur_s, watts}`: 5 s to 3600 s; the fit reads only 300, 600 and 1200, never the 900 s best
 - `ftp_setting` `{set_by, indoor, outdoor, unknown}`
 - durability `{threshold_kj, dur_s, fresh_w, after_w, ratio, known, sessions}`
@@ -186,13 +187,14 @@ A low `fit_r2` means CP and W′ were fitted through scatter. `fit_known: false`
 not estimate a CP yourself. `RowingOnWater` names the rows on the water. `efficiency` is `markers.efficiency`'s shape
 over this window against the one before; its `reason_code` is `too_few` or, for a sport the trend never reads (a walk, a
 hike), `sport_not_read`. `ftp_reason_code`, `ftp_reason`, `ftp_next`: why the named sport has no FTP and what sets one,
-empty when `ftp_w` is above 0. `setting` (`indoor`, `outdoor`, `erg`, `water`, as named; empty for every setting
-together) narrows the curve, its fit, efficiency, durability and `bests_effort`; the FTP is the sport's one at every
-setting.
+empty when `ftp_w` is above 0. `test_due` says a new test is due for the FTP over the last 90 days, whatever
+`window_days` reads; say `test_due_reason` and `test_due_next` as they are, and never call a test due from the fit of a
+shorter window. `setting` (`indoor`, `outdoor`, `erg`, `water`, as named; empty for every setting together) narrows the
+curve, its fit, efficiency, durability and `bests_effort`; the FTP is the sport's one at every setting.
 
 ### `stride pace-curve [days] [sport] [setting]`
 
-- `{window_days, sport, setting, other_setting_sessions, split_note, points, cs, d_prime, fit_points, fit_r2, fit_known, fit_status, fit_reason, fit_qualified_points, available_sports, test_known, test_value, test_kind, test_date, threshold_speed, threshold_source, durability, efficiency, bests_effort, bests_reading, bests_span_note, race_bests, race_predictions, race_reason_code, race_reason}`
+- `{window_days, sport, setting, other_setting_sessions, split_note, points, cs, d_prime, fit_points, fit_r2, fit_known, fit_status, fit_reason, fit_qualified_points, available_sports, test_known, test_value, test_kind, test_date, threshold_speed, threshold_source, durability, efficiency, bests_effort, bests_reading, bests_span_note, race_bests, race_predictions, race_reason_code, race_reason, test_due, test_due_code, test_due_reason, test_due_next}`
 - points `{dur_s, speed, span_s}` in m/s, `span_s` the moving seconds the best covers (more than `dur_s` for a best read
   between a sparse recording's samples, which `bests_span_note` names in a sentence)
 - durability `{threshold_s, dur_s, fresh_speed, after_speed, ratio, known, sessions}`

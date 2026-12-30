@@ -1,5 +1,6 @@
 import core.ExerciseCatalog
 import core.ExerciseWords
+import core.Say
 import Db
 import LiftPage
 import MapList
@@ -41,15 +42,16 @@ LiftPicks :: [].{
 	# The line the mode holds before any ask. With a coach, the ask in the
 	# athlete's own words; without one, what works without it: the find
 	# field over the library, and the terminal's search. Suggesting is the
-	# coach's act, so the window names no command for it.
+	# coach's act, so the window names no command for it. The terminal's
+	# command is said as every window line says one (core Say).
 	empty_text : Bool -> Str
-	empty_text = |coach| if (coach) coach_text else no_coach_text
+	empty_text = |coach| Say.coach_or(coach, coach_text, no_coach_text)
 
 	coach_text : Str
 	coach_text = "no picks yet - ask the coach in your own words, for example \"something for pulls\""
 
 	no_coach_text : Str
-	no_coach_text = "no picks yet - press / to look through every exercise in the library by name, or in a terminal: stride exercises pull"
+	no_coach_text = "no picks yet - press / to look through every exercise in the library by name, or `stride exercises pull`"
 
 	# ── the numbers card's words ───────────────────────────────────────────
 	# under the name: the coach's reason for a pick, or for an exercise the
@@ -216,3 +218,9 @@ expect LiftPicks.refusal("barbell-squat", "") == "" and LiftPicks.refusal("", "G
 	and LiftPicks.refusal("jefferson-curl-x", "") == "exercise jefferson-curl-x is no exercise of this window's library"
 	and LiftPicks.refusal("barbell-squat", "Goblet Squat") == "exercise barbell-squat: a lift is named beside it, and the page shows one or the other"
 	and LiftPicks.takes("barbell-squat", "") and !(LiftPicks.takes("", ""))
+
+# before any ask the mode's line is the coach's with a coach, and without
+# one the find field's and the terminal's, the command said as every
+# window line says one
+expect LiftPicks.empty_text(Bool.True) == "no picks yet - ask the coach in your own words, for example \"something for pulls\""
+	and LiftPicks.empty_text(Bool.False) == "no picks yet - press / to look through every exercise in the library by name, or in a terminal: stride exercises pull"

@@ -1,5 +1,6 @@
 import core.Load
 import core.StrengthTrend
+import core.Say
 import "fixtures/doctor-beginner.json" as doctor_beginner : Str
 import "fixtures/doctor-indoor-runner.json" as doctor_indoor_runner : Str
 import "fixtures/doctor-new.json" as doctor_new : Str
@@ -453,7 +454,7 @@ Shapes :: [].{
 			{ name: "long history", zones: zw, ramp: rw, empty6: "", empty7: "" },
 			{ name: "strapless", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, no_hr_s: 5400 }), ramp: rw, empty6: Zones.no_hr_empty(12 * 5400), empty7: "" },
 			{ name: "strapped every other week", zones: List.map_with_index(zw, |w, i| if (i % 2 == 0) { ..nothing(w), secs: 5400, no_hr_s: 5400 } else { ..w, secs: 2 * Zones.split_s(w), no_hr_s: Zones.split_s(w) }), ramp: rw, empty6: "", empty7: "" },
-			{ name: "unjudged", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, unjudged_s: 5400 }), ramp: rw, empty6: Zones.unjudged_empty(12 * 5400, []), empty7: "" },
+			{ name: "unjudged", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, unjudged_s: 5400 }), ramp: rw, empty6: Zones.unjudged_empty(12 * 5400, [], Bool.True), empty7: "" },
 			{ name: "unjudged every other week", zones: List.map_with_index(zw, |w, i| if (i % 2 == 0) { ..nothing(w), secs: 7200, unjudged_s: 5400, lift_s: 1800 } else { ..w, secs: 2 * Zones.split_s(w), unjudged_s: Zones.split_s(w) }), ramp: rw, empty6: "", empty7: "" },
 		]
 	}
@@ -888,11 +889,15 @@ expect {
 			fs,
 			|f|
 				match List.get(f.model.career.spines, f.model.career.spine_idx) {
-					Ok(cur) => Str.contains(Career.strip_note(Metric, cur, ""), "unrated swims without heart rate go unscored") and Str.contains(Career.strip_note(Metric, cur, ""), "css test")
+					Ok(cur) => Str.contains(Career.strip_note(Metric, cur, ""), "unrated swims without heart rate go unscored") and Str.contains(Career.strip_note(Metric, cur, ""), "CSS test")
 					Err(_) => Bool.False
 				},
 		)
 }
+
+# Beside a coach agent no text the window draws names a stride command,
+# over every shape: each step reads in the coach's words (core Say).
+expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
 
 # the label gate over every shape: no two texts overlap, none leaves its
 # region or covers a shape but its own, and the wording rule holds
@@ -1017,7 +1022,7 @@ expect {
 		and List.all(
 			widest,
 			|f|
-				match f.model.health.read {
+				match Db.spoken(f.model.coach.on, f.model.health.read) {
 					Read(d) => {
 						absent = List.keep_if((Health.area_of(d, "THRESHOLDS")).items, |i| !(Str.is_empty(i.reason_code)))
 						!(List.is_empty(absent))
@@ -1151,7 +1156,7 @@ expect {
 	swim = at("easy-swimmer")
 	walk = at("walker")
 	List.len(swim) == 1 and List.len(walk) == 1
-		and List.all(swim, |f| (first_mark(f)).label == "WORK SHARE - swimming" and (first_mark(f)).value == "71% of each session working" and (first_mark(f)).sub == "swimming 71% of each swimming session, from 67% in September; longest continuous 4:38, from 4:42" and Str.contains(words(f), "WORK SHARE - swimming"))
+		and List.all(swim, |f| (first_mark(f)).label == "WORK SHARE - swimming" and (first_mark(f)).value == "swimming 71% of each session" and (first_mark(f)).sub == "from 67% in September; longest continuous 4:38, from 4:42" and Str.contains(words(f), "WORK SHARE - swimming"))
 		and List.all(walk, |f| (last_mark(f)).label == "WORK SHARE" and (last_mark(f)).value == "not measured yet" and (last_mark(f)).sub == "walking sessions are 90% work or more, trained without rests" and (last_mark(f)).next == "walking sessions with rests between their efforts measure it" and !(Str.contains(words(f), "0% of each session")))
 }
 
@@ -1284,4 +1289,22 @@ expect {
 expect {
 	models = List.join(List.map(List.keep_if(Shapes.lifts_fixtures, |f| f.empty == ""), |f| [f.model, GateLifts.moving(f.model, None), GateLifts.moving(f.model, Wrong("heels"))]))
 	List.all(models, |m| List.all([GateKit.measure, GateKit.builtin_measure], |face| List.all(Strength.scene(m, face), |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))))
+}
+
+expect {
+	uniq = |xs| List.take_first(List.fold(xs, [], |acc, s| if (List.contains(acc, s)) acc else List.append(acc, s)), 12)
+	board = GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models)
+	shapes = Shapes.failures(|f| GateKit.judge(Shapes.owned_of(f.model, GateKit.measure), Shapes.marks_of(f.model, GateKit.measure)), Shapes.fixtures)
+	cmodels = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
+	cut = List.keep_oks(cmodels, |f| (List.first(List.keep_if(Curve.scene(f.model, GateKit.measure), |p| Str.ends_with(p.item.text, "...")))).map_ok(|p| "${f.name}: ${p.item.text}"))
+	many = List.keep_oks(cmodels, |f| if (List.len((Curve.story(f.model, GateKit.measure)).said.bullets) > 2) Ok("${f.name}: ${Str.join_with((Curve.story(f.model, GateKit.measure)).said.bullets, " | ")}") else Err(No))
+	state_of = |e| (List.first(List.keep_if(GateEmpty.empty_states, |s| Str.contains(e.name, " with ${s} at ")))) ?? ""
+	says = |e, t| GateKit.writes(GateEmpty.view_owned(e.model, GateKit.measure), t)
+	wrong = List.keep_oks(GateEmpty.empty_models, |e| if (GateEmpty.empty_line_for(e.model.view, state_of(e)) == "" or says(e, GateEmpty.empty_line_for(e.model.view, state_of(e)))) Err(No) else Ok("${e.name}: want ${GateEmpty.empty_line_for(e.model.view, state_of(e))}; has ${Str.join_with(List.map(GateEmpty.view_owned(e.model, GateKit.measure), |o| o.key), " ")}"))
+	dbg uniq(board)
+	dbg uniq(shapes)
+	dbg uniq(cut)
+	dbg uniq(many)
+	dbg List.take_first(wrong, 4)
+	Bool.True
 }

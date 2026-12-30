@@ -45,7 +45,7 @@ Still :: [].{
 				..m,
 				tick: still_tick(m.tick),
 				bus_note: match m.bus_note {
-					Note(s) => Note(still_note(s))
+					Note(n) => Note(still_note(n))
 					other => other
 				},
 			}
@@ -53,14 +53,10 @@ Still :: [].{
 			m
 		}
 
-	# a directive told as Db.directive_text tells it, its time masked: what
-	# comes before the first arrow becomes dashes, the rest stays
-	still_note : Str -> Str
-	still_note = |s|
-		match Str.split_first(s, "  ->  ") {
-			Ok(parts) => "--:--  ->  ${parts.after}"
-			Err(_) => s
-		}
+	# a directive told as Db.directive_text tells it, with no day or time:
+	# the corner then says what the coach did and not when
+	still_note : { what : Str, day : Str, time : Str } -> { what : Str, day : Str, time : Str }
+	still_note = |n| { ..n, day: "", time: "" }
 
 	# the clock a frame counts ages against: the wall's, or a still window's
 	# last sync on record once a load has read one
@@ -95,12 +91,12 @@ Still :: [].{
 expect Still.still_tick(0) == 360 and Still.still_tick(360) == 360 and Still.still_tick(361) == 720 and Still.still_tick(719) == 720 and Still.still_tick(720) == 720
 expect List.all([0, 1, 359, 360, 361, 5000, 123_457], |t| Still.still_tick(t) >= t and Still.still_tick(t) % 40 == 0 and Still.still_tick(t) % 90 == 0 and Still.still_tick(t) % 120 == 0 and Still.still_tick(t) >= 90)
 
-expect Still.still_note("11-12 08:14  ->  plan / 30d") == "--:--  ->  plan / 30d" and Still.still_note("unarrowed") == "unarrowed"
+expect Still.still_note({ what: "opened plan", day: "11-12", time: "08:14" }) == { what: "opened plan", day: "", time: "" }
 
 expect {
-	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), tick: 1001, bus_note: Note("11-12 08:14  ->  plan") }
+	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), tick: 1001, bus_note: Note({ what: "opened plan", day: "", time: "08:14" }) }
 	s = Still.still_frame({ ..m, still: Bool.True })
-	s.tick == 1080 and s.bus_note == Note("--:--  ->  plan") and (Still.still_frame(m)).tick == 1001 and (Still.still_frame(m)).bus_note == Note("11-12 08:14  ->  plan")
+	s.tick == 1080 and s.bus_note == Note({ what: "opened plan", day: "", time: "" }) and (Still.still_frame(m)).tick == 1001 and (Still.still_frame(m)).bus_note == Note({ what: "opened plan", day: "", time: "08:14" })
 }
 
 expect {

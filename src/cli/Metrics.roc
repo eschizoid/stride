@@ -293,7 +293,9 @@ Metrics :: [].{
 	# reappearing in any label producer, without triplicating the list.
 	has_coaching_language : Str -> Bool
 	has_coaching_language = |s| {
-		low = Str.with_ascii_lowercased(s)
+		# a race's or a best time is a result, not a time to do something, so
+		# "a best time told to stride" asks for nothing
+		low = Str.replace_each(Str.with_ascii_lowercased(s), "best time", "best result")
 		# a denylist can only be defense-in-depth — the HARD guard for every finite
 		# producer is closed-set equality on its full output; this predicate backstops
 		# the branches equality can't reach. A taper is caught as something to do
@@ -408,5 +410,6 @@ expect {
 		and !(Metrics.has_coaching_language("fitness building"))
 		and Metrics.has_coaching_language("start tapering now") and Metrics.has_coaching_language("time to taper") and Metrics.has_coaching_language("taper this week")
 		and !(Metrics.has_coaching_language("fresh, as after a taper"))
+		and !(Metrics.has_coaching_language("a recent race or best time told to the coach settles it")) and Metrics.has_coaching_language("time to rest")
 }
 expect (Metrics.median_of([3.0, 1.0, 2.0]) - 2.0).abs() < 0.000001 and (Metrics.median_of([4.0, 1.0, 3.0, 2.0]) - 2.5).abs() < 0.000001 and Metrics.median_of([]).abs() < 0.000001

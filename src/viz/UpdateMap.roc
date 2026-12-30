@@ -611,7 +611,7 @@ UpdateMap :: [].{
 		framed = match pick {
 			Session(id) =>
 				match List.find_first(model.map.data.routes, |l| l.session.id == id) {
-					Ok(l) => Ok({ cam: Geo.opening(l.box, { box: l.box, anchor: (List.first(l.pts)) ?? { x: 0.0, y: 0.0 } }, map_r), place: (List.find_first_index(model.map.data.places, |p| List.contains(p.ids, id))) ?? model.map.place })
+					Ok(l) => Ok({ cam: Geo.opening(l.box, { box: l.box, anchor: (List.first(l.pts)) ?? { x: 0.0, y: 0.0 } }, Map.fit_rect(model.win)), place: (List.find_first_index(model.map.data.places, |p| List.contains(p.ids, id))) ?? model.map.place })
 					Err(_) => Err(NotFramed)
 				}
 			_ => Err(NotFramed)
