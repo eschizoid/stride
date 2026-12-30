@@ -1784,8 +1784,8 @@ Career :: [].{
 
 	# The room the threshold's line leaves past a point's run: the line runs
 	# flat at the point's height, through its steps and carries, to where it
-	# drops, so a label may stand at that height just past the drop, or over
-	# or under the run's end. A point the line leaves at once offers none.
+	# drops, so a label may stand over the run, at that height just past the
+	# drop, or over or under the run's end. A point the line leaves at once offers none.
 	run_spots : Geom, Labels.Pt -> List(Scene.Anchor)
 	run_spots = |g, at| {
 		segs = step_segs(g)
@@ -1794,7 +1794,10 @@ Career :: [].{
 		r = Marks.dot_r(Mid) + Theme.label_gap
 		h = Theme.value_size
 		x = end + Theme.label_gap
-		if (end - at.x < 0.5) [] else [{ x, y: at.y - h / 2.0, align: Left }, { x: end, y: at.y - r - h, align: Right }, { x, y: at.y - r - h, align: Left }, { x, y: at.y + r, align: Left }]
+		# first over the line, 4 above it, from the dot or 8 inside the plot's
+		# left edge, so a best at the history's start clears the axis's ticks
+		over = { x: F32.max(g.plot_l + 8.0, at.x + r), y: at.y - 4.0 - h, align: Left }
+		if (end - at.x < 0.5) [] else [over, { x, y: at.y - h / 2.0, align: Left }, { x: end, y: at.y - r - h, align: Right }, { x, y: at.y - r - h, align: Left }, { x, y: at.y + r, align: Left }]
 	}
 
 	# whether the sweep has settled, when the page's dots stand
