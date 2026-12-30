@@ -275,7 +275,7 @@ Trace :: [].{
 	work_note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	work_note_rows = |model, measure|
 		match work_note(model) {
-			Ok(n) => BestsNote.rows(measure, n, (Marks.room(chart_box(model, measure))).w, AtMost(note_most))
+			Ok(n) => BestsNote.rows(measure, n, (Marks.room(chart_box(model, measure))).w, All)
 			Err(_) => []
 		}
 
@@ -522,8 +522,7 @@ Trace :: [].{
 	# every note is (BestsNote): the key's item is its status, and the
 	# engine's reason, split at its "; ", is its bullets, why and then what
 	# would set it. Each bullet wraps to the card's inner width as drawn,
-	# at most note_most lines, the last cut with "..." when it runs on; the
-	# plot starts under the rows.
+	# whole, never cut; the plot starts under the rows.
 	note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	note_rows = |model, measure|
 		if wbal_unknown(model) {
@@ -534,7 +533,7 @@ Trace :: [].{
 
 	# the engine's reason as a note's rows `w` wide, its status in the key
 	reason_rows : Scene.Measure, Str, F32 -> List(BestsNote.Row)
-	reason_rows = |measure, why, w| BestsNote.rows(measure, { status: "", tone: Unused, bullets: reason_bullets(why), data: "" }, w, AtMost(note_most))
+	reason_rows = |measure, why, w| BestsNote.rows(measure, { status: "", tone: Unused, bullets: reason_bullets(why), data: "" }, w, All)
 
 	# The engine's reason as bullets: the words before its first "; " and
 	# those after, each a sentence as a note's bullet says it.
@@ -638,21 +637,25 @@ Trace :: [].{
 	text_right : Ui.Model -> F32
 	text_right = |model| model.win.w - 34.0
 
-	# Text in the data face cut to a width: whole when it fits, else the
-	# longest opening, cut on a code point, that fits with three dots after
-	# it, and the three dots alone at worst.
+	# Text in the data face held to a width: whole when it fits, else its
+	# longest opening run of whole words that fits, and nothing where its
+	# first word does not; never three dots.
 	fit_text : Scene.Measure, Str, F32, F32 -> Str
-	fit_text = |measure, s, size, room| if (measure(s, size, Data) <= room) s else cut_text(measure, s, size, room)
-
-	cut_text : Scene.Measure, Str, F32, F32 -> Str
-	cut_text = |measure, s, size, room| {
-		bytes = Str.to_utf8(s)
-		shorter = (List.first(List.keep_oks([1.U64, 2, 3, 4], |k| Str.from_utf8(List.drop_last(bytes, k))))) ?? ""
-		cut = "${Str.trim_end(shorter)}..."
-		if (shorter == "") "..."
-		else if (measure(cut, size, Data) <= room) cut
-		else cut_text(measure, shorter, size, room)
-	}
+	fit_text = |measure, s, size, room|
+		if measure(s, size, Data) <= room {
+			s
+		} else {
+			(
+				List.fold(
+					List.keep_if(Str.split_on(s, " "), |w| w != ""),
+					{ out: "", open: Bool.True },
+					|acc, w| {
+						next = if (acc.out == "") w else "${acc.out} ${w}"
+						if (acc.open and measure(next, size, Data) <= room) { out: next, open: Bool.True } else { ..acc, open: Bool.False }
+					},
+				)
+			).out
+		}
 
 	# ── session trace view (TAB) ────────────────────────────────────────────
 	# One session's measured trace, with the detector's blocks shaded BEHIND it
@@ -1818,15 +1821,14 @@ expect Trace.panel_room(300.0, 1600.0) == 300.0
 expect Trace.panel_room(900.0, 1000.0) == 450.0
 expect Trace.panel_room(300.0, -50.0) == 0.0
 
-# a line cut to a width keeps the longest opening that fits with three
-# dots after it, cuts between code points and never inside one, and is
-# the three dots alone when nothing else fits
+# a line held to a width keeps its longest opening run of whole words
+# that fits, never three dots, and nothing where its first word does not fit
 expect {
 	m = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.5
 	Trace.fit_text(m, "Morning Run", 10.0, 100.0) == "Morning Run"
-		and Trace.fit_text(m, "Morning Run with friends", 10.0, 60.0) == "Morning R..."
-		and Trace.fit_text(m, "Caf\u(E9) Ride", 10.0, 35.0) == "Caf..."
-		and Trace.fit_text(m, "Morning Run", 10.0, 5.0) == "..."
+		and Trace.fit_text(m, "Morning Run with friends", 10.0, 60.0) == "Morning Run"
+		and Trace.fit_text(m, "Caf\u(E9) Ride", 10.0, 35.0) == "Caf\u(E9)"
+		and Trace.fit_text(m, "Morning Run", 10.0, 5.0) == ""
 }
 
 # A pace sample stands at its pace, faster higher, inside the plot. A stop

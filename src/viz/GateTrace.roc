@@ -706,14 +706,14 @@ expect {
 		and List.map(tight, opens_bullet) == [Bool.True, Bool.False]
 }
 
-# the longest reason keeps each bullet to at most three rows at the
-# narrowest window, the last cut with "..." when it runs past them
+# the longest reason is written whole at the narrowest window, its two
+# bullets wrapped, no row cut with three dots
 expect {
 	m = GateTrace.traced(GateTrace.trace_model(GateKit.athlete_model(layer_athlete, { w: 432.0, h: 566.0 }), layer_athlete, 0, 0), |t| { ..t, layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }, wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: GateTrace.long_wbal_reason } })
 	rows = Trace.note_rows(m, GateKit.measure)
-	List.len(List.keep_if(rows, opens_bullet)) == 2 and List.len(rows) <= 6
+	List.len(List.keep_if(rows, opens_bullet)) == 2
 		and Str.starts_with(BestsNote.said(List.take_first(rows, 1)), "Fewer than two")
-		and List.any(rows, |r| Str.ends_with(BestsNote.said([r]), "..."))
+		and !(List.any(rows, |r| Str.ends_with(BestsNote.said([r]), "...")))
 }
 
 # The lowest point's label never sits on the power line: in every W'
