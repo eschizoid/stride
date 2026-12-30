@@ -1048,7 +1048,7 @@ expect List.all(
 	|c| List.all(
 		[Bool.True, Bool.False],
 		|ready| {
-			rows = Career.panels_of(980.0, c.h, c.foot, ready, 3)
+			rows = Career.panels_of(980.0, c.h, c.foot, ready, 3, Bool.False)
 			rows.p3b - rows.p3t >= Career.hours_least - 0.01
 		},
 	),
@@ -1081,4 +1081,20 @@ expect {
 		}
 	}
 	!(List.is_empty(pages)) and List.all(pages, |e| ends(e.model))
+}
+
+# a sport with no threshold at all draws no threshold panel: no title for
+# one and no room kept for it, its fitness and hours sharing the card
+expect {
+	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
+	bare = List.keep_if(GateCareer.career_models, |e| (Career.geom(e.model)).n >= 2 and Career.no_panel(cur(e.model)))
+	!(List.is_empty(bare))
+		and List.all(
+			bare,
+			|e| {
+				g = Career.geom(e.model)
+				texts = List.map(Career.scene(e.model, GateKit.measure), |p| p.item.text)
+				g.th_bot - g.th_top < 0.01 and !(List.any(texts, |t| Str.starts_with(t, "threshold")))
+			},
+		)
 }
