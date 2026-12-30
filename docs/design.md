@@ -94,9 +94,9 @@ on its block. Heart rate's crimson is under 3:1 even on the plain grey block, so
 
 ### The body
 
-- `color.body.muscle` (`#2db84d`): A full green for a working muscle on a lift's demo body, and for nothing else. It may
-  sit near rowing's green because it appears only on the body, never in a chart, and a mistake's mark never shows beside
-  it.
+- `color.body.muscle` (`#2db84d`): A full green for a working muscle on a lift's demo body and for the bars beside it
+  that list the muscles the lift works, and for nothing else. It may sit near rowing's green because it appears only on
+  the lifts page, where rowing's colour never shows, and a mistake's mark never shows beside it.
 
 ### Ramps and the map
 
@@ -206,13 +206,18 @@ A view takes its layout from the width it is given, at the breakpoints defined i
   - the tab bar shows icons only;
   - a row of cards stacks, but a C2 view (below) keeps its chart and card side by side while the chart has room;
   - a table drops columns, least needed first;
-  - a long line wraps, and outside a C2 view (below) may end in three dots where its box holds fewer lines.
+  - a long line wraps, and outside a C2 view (below) and the lifts view may end in three dots where its box holds fewer
+    lines.
+
+The lifts view goes further, at every width: a long line wraps at a word, a date staying whole, and a value too wide
+beside its label goes to the next line, right-aligned; nothing on it ends in three dots.
 
 **The type ladder.** Text is drawn at the sizes of `Theme.type_ladder`, in logical points: 30, 18, 16, 15, 14, 13, 12,
 11 and 10. One size changes with the width: a view's lead sentence is 18 points on a Full view and one fixed step down
-the ladder, 16, below it, as beside the coach panel (`Theme.lead_size`; the design canvas draws the same step as 24 to
-22 px). The lead never shrinks further, and no other text shrinks to fit: every other size is the same beside the coach
-panel as without it. The full list is in [Widths](viz.md#widths).
+the ladder, 16, below it (the lifts view's lead, a line in the data face, is 15 at every width), as beside the coach
+panel (`Theme.lead_size`; the design canvas draws the same step as 24 to 22 px). The lead never shrinks further, and no
+other text shrinks to fit: every other size is the same beside the coach panel as without it. The full list is in
+[Widths](viz.md#widths).
 
 **C2: a lead over a chart and its card.** A view whose lead sentence stands over a chart with a card beside it, which
 today is the power view (the trace's splits column already shares its chart's top and height, and the weeks and career
@@ -238,6 +243,8 @@ views keep their cards in a row above their charts), lays out as the canvas's Na
   pair side by side with the note's status on screen;
 - the label gate, which judges every view at half the default window, at the narrowest panel share, at 100% and on a
   wide display;
+- the lifts view's gate in `src/viz/Shapes.roc`, which holds every lifter in the shapes, at every gate size and in both
+  faces, with the movement showing and not, to no text ending in three dots;
 - `tools/viz-pane.sh` (`just viz-pane`), which checks that every view's wordmark measures the same beside the open panel
   as with the panel closed.
 

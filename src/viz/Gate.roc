@@ -97,7 +97,6 @@ import "Digest.roc" as digest_src : Str
 import "Emoji.roc" as emoji_src : Str
 import "EmojiSet.roc" as emoji_set_src : Str
 import "Shapes.roc" as shapes_src : Str
-import "LiftDemoCard.roc" as lift_demo_card_src : Str
 import "LiftFacts.roc" as lift_facts_src : Str
 import "LiftList.roc" as lift_list_src : Str
 import "LiftPage.roc" as lift_page_src : Str
@@ -241,7 +240,6 @@ Gate :: [].{
 		{ name: "Emoji", src: emoji_src },
 		{ name: "EmojiSet", src: emoji_set_src },
 		{ name: "Shapes", src: shapes_src },
-		{ name: "LiftDemoCard", src: lift_demo_card_src },
 		{ name: "LiftFacts", src: lift_facts_src },
 		{ name: "LiftList", src: lift_list_src },
 		{ name: "LiftPage", src: lift_page_src },
@@ -352,7 +350,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 114
+expect List.len(Gate.sources) == 113
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the
@@ -393,22 +391,24 @@ expect {
 		and List.all(["Board", "Career", "Curve", "Days", "Map", "Weeks"], |n| List.contains(segmented, n))
 }
 
-# Placing the lifts measures every lift's name, so a frame's cost grows with
-# the lifts on record each time it places them. A lifts frame places them
-# once: draw! takes one frame_with, frame_with one LiftList.view and one
-# LiftStage.drawn, and nothing on the frame's path places them afresh.
+# Placing the lifts measures every lift's name, and laying the page out
+# below Full measures the numbers card, so a frame's cost grows each time
+# it does either. A lifts frame does each once: draw! takes one frame_with,
+# frame_with one LiftFacts.page, one LiftList.view and one LiftStage.drawn,
+# and nothing on the frame's path lays the page out or places them afresh.
 expect {
 	src = Str.join_with(List.map(List.keep_if(Gate.sources, |f| f.name == "Strength"), |f| f.src), "")
 	body = |name| (List.first(Str.split_on((List.get(Str.split_on(src, "\n\t${name} = "), 1)) ?? "", "\n\n"))) ?? ""
 	calls = |text, name| List.len(Str.split_on(text, "${name}(")) - 1
 	path = ["draw!", "shapes_with", "scene_with", "texts", "obstacles", "key_shapes", "charts_of"]
-	afresh = ["LiftList.view", "LiftStage.drawn", "scene", "shapes", "marks", "charts"]
+	afresh = ["LiftList.view", "LiftStage.drawn", "LiftFacts.page", "LiftFacts.card", "scene", "shapes", "marks", "charts", "boxes"]
 	calls_afresh = |text| List.any(afresh, |n| List.any([" ", "(", "[", "\t"], |p| Str.contains(text, "${p}${n}(")))
 	List.all(path, |n| body(n) != "" and !(calls_afresh(body(n))))
 		and calls(body("draw!"), "frame_with") == 1
 		and List.all(List.drop_first(path, 1), |n| calls(body(n), "frame_with") == 0)
 		and calls(body("frame_with"), "LiftList.view") == 1
 		and calls(body("frame_with"), "LiftStage.drawn") == 1
+		and calls(body("frame_with"), "LiftFacts.page") == 1
 }
 
 # The window's update lays the lifts list out, its foot included, only on
@@ -418,7 +418,7 @@ expect {
 expect {
 	src = Str.join_with(List.map(List.keep_if(Gate.sources, |f| f.name == "UpdateLifts"), |f| f.src), "")
 	calls = |text, name| List.len(Str.split_on(text, "${name}(")) - 1
-	calls(src, "LiftList.view") == 1 and Str.contains(src, "if acted {\n\t\t\t\t\tv = LiftList.view(m1, measure)")
+	calls(src, "LiftList.view") == 1 and Str.contains(src, "if acted {\n\t\t\t\t\tv = LiftList.view(m1, measure, card)")
 		and calls(src, "LiftList.kept_off") == 1 and Str.contains(src, "if (moved) { ..s3, off: LiftList.kept_off(")
 }
 

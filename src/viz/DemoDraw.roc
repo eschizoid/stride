@@ -21,8 +21,8 @@ DemoDraw :: [].{
 	#  - floor, floor_scale: flat discs at the clip's soft spots on the
 	#    floor, each that share of the spot's radius
 	#  - figure, figure_dim, light: the body's tint (times its light and its
-	#    skin picture), the tint it drops to while a right form is marked,
-	#    and how bright the light is
+	#    skin picture), the tint it drops to while a mistake is shown, and how
+	#    bright the light is
 	#  - muscle: the working muscles' colour
 	#  - wrong, right, mark_strength: a mistake's mark on each form, and how
 	#    much of it the middle of the region takes
@@ -67,7 +67,7 @@ DemoDraw :: [].{
 
 	# The designed look, in the window's tokens: the card behind the body,
 	# the panel's dark for the floor, the muted ink for the body and the faint
-	# ink while a right form is marked, the alarm on a wrong form and the
+	# ink while a mistake is shown, the alarm on a wrong form and the
 	# brightest ink on a right one, the first zone grey for plates, pads and
 	# frames and the faint ink for handles and bars. The muscles wear the working
 	# muscle's green.
@@ -82,7 +82,7 @@ DemoDraw :: [].{
 		muscle: rgb_of(Theme.muscle_c),
 		wrong: rgb_of(Theme.alarm_c),
 		right: rgb_of(Theme.ink),
-		mark_strength: 0.9,
+		mark_strength: 1,
 		plate: rgb_of(Theme.step(Theme.zone_ramp, 0)),
 		handle: rgb_of(Theme.ink_faint),
 		equipment_light: 1,
@@ -444,17 +444,38 @@ DemoDraw :: [].{
 		{ at: { x: v(0), y: v(1), z: v(2) }, q: DemoPose.qnorm(q0) }
 	}
 
+	# The picture the body is drawn with: its skin, whose shading carries the
+	# muscles' relief, and while a mistake is shown, wrong or right, the plain
+	# white, so the body reads as a shaded clay figure and the mark takes its
+	# own colour whole; turning the form changes only the mark's colour.
+	Texture : [Skin, Plain]
+
+	texture_for : [None, Wrong(Str), Right(Str)] -> Texture
+	texture_for = |mistake|
+		match mistake {
+			None => Skin
+			_ => Plain
+		}
+
+	body_texture : Run -> Draw.Texture
+	body_texture = |run|
+		match texture_for(run.ask.mistake) {
+			Skin => run.demo.skin
+			Plain => run.demo.plain
+		}
+
 	# The light, the colours and the vertices of the skin in `run.pts`.
 	shade : Run, DemoPose.Posed -> Run
 	shade = |run, posed| {
 		body = body_of(run)
 		ls = DemoPose.lights_for(run.view_to.from)
 		l = run.look
-		(marker, figure) = match run.ask.mistake {
-			Right(_) => (l.right, l.figure_dim)
-			_ => (l.wrong, l.figure)
+		(marker, figure, strength) = match run.ask.mistake {
+			Right(_) => (l.right, l.figure_dim, l.mark_strength)
+			Wrong(_) => (l.wrong, l.figure_dim, l.mark_strength)
+			None => (l.wrong, l.figure, l.mark_strength)
 		}
-		tint = DemoPose.tints(body.rig, run.pts, ls, { muscle: run.muscle, mark: run.mark, figure, light: l.light, accent: l.muscle, accent_strength: 1, marker, marker_strength: l.mark_strength })
+		tint = DemoPose.tints(body.rig, run.pts, ls, { muscle: run.muscle, mark: run.mark, figure, light: l.light, accent: l.muscle, accent_strength: 1, marker, marker_strength: strength })
 		kit_shade = { plate: l.plate, handle: l.handle, bright: l.equipment_light }
 		pts = run.pts
 		verts = List.map(
@@ -573,7 +594,7 @@ DemoDraw :: [].{
 		clip = run2.demo.whole.clip
 		frame = DemoView.advance(run2.frame, input.dt, { fps: clip.fps, rate: form.rate, speed: ask.speed, frames: clip.frames, playing: ask.playing })
 		turn = DemoView.wheel(DemoView.drag(run2.turn, input.drag_x, input.drag_y), input.wheel)
-		run = { ..run2, frame, turn, view_t: F32.min(1, run2.view_t + input.dt / 0.45), since: run2.since + input.dt }
+		run = { ..run2, frame, turn, view_t: eased(run2.view_t, input.dt), since: run2.since + input.dt }
 		due = run.dirty or (ask.playing and pose_due(run.since, run.pose_gap))
 		match run.stage {
 			Skinned(pts, posed) => shade({ ..run, pts }, posed)
@@ -586,6 +607,16 @@ DemoDraw :: [].{
 			Idle => run
 		}
 	}
+
+	# How far the camera has eased to a mistake's own view: the share of
+	# ease_secs a frame's time adds. A frame that moves no time, as every
+	# frame of a still window does, shows the view settled, so a capture of
+	# a mistake shows its own framing.
+	ease_secs : F32
+	ease_secs = 0.45
+
+	eased : F32, F32 -> F32
+	eased = |t, dt| if (dt <= 0) 1 else F32.min(1, t + dt / ease_secs)
 
 	# Whether a new pose is due: once its gap has nearly passed, within a
 	# quarter of it, so a frame that comes a little early at 30 frames a
@@ -621,7 +652,7 @@ DemoDraw :: [].{
 			cam,
 			|g| {
 				g.textured_triangles_3d!({ texture: run.demo.plain, vertices: run.floor.verts, indices: run.floor.indices })
-				g.textured_triangles_3d!({ texture: run.demo.skin, vertices: run.verts, indices: body.rig.indices })
+				g.textured_triangles_3d!({ texture: body_texture(run), vertices: run.verts, indices: body.rig.indices })
 				List.for_each!(
 					List.map2(run.demo.kits, run.kit_verts, |pl, v| { indices: pl.kit.indices, verts: v }),
 					|k| g.textured_triangles_3d!({ texture: run.demo.plain, vertices: k.verts, indices: k.indices }),
@@ -652,7 +683,7 @@ DemoDraw :: [].{
 					cam,
 					|g| {
 						g.textured_triangles_3d!({ texture: run.demo.plain, vertices: run.floor.verts, indices: run.floor.indices })
-						g.textured_triangles_3d!({ texture: run.demo.skin, vertices: run.verts, indices: body.rig.indices })
+						g.textured_triangles_3d!({ texture: body_texture(run), vertices: run.verts, indices: body.rig.indices })
 						List.for_each!(
 							List.map2(run.demo.kits, run.kit_verts, |pl, v| { indices: pl.kit.indices, verts: v }),
 							|k| g.textured_triangles_3d!({ texture: run.demo.plain, vertices: k.verts, indices: k.indices }),
@@ -665,3 +696,11 @@ DemoDraw :: [].{
 		)
 	}
 }
+
+# the camera eases to a mistake's view over 0.45 s of frames, and a frame
+# that moves no time, a still window's, shows it settled; a shown mistake,
+# wrong or right, draws the body plain with its mark whole, and a cleared
+# one draws the skin
+expect DemoDraw.eased(0, 0) == 1 and (DemoDraw.eased(0, 0.225) - 0.5).abs() < 0.001 and DemoDraw.eased(0.9, 0.1) == 1
+	and DemoDraw.look.mark_strength == 1
+	and DemoDraw.texture_for(Wrong("knees")) == Plain and DemoDraw.texture_for(Right("knees")) == Plain and DemoDraw.texture_for(None) == Skin

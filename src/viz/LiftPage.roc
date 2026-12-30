@@ -1,5 +1,6 @@
 import core.StrengthTrend
 import core.Units
+import Chrome
 import Db
 import DbKit
 import Labels
@@ -14,69 +15,144 @@ LiftPage :: [].{
 	# it, and UpdateLifts steps the state it reads.
 
 	# ── where the cards stand ──────────────────────────────────────────────
-	# A Full window (Theme.width) stands three cards side by side, the list
-	# at the left, the stage in the middle and the open lift's numbers at
-	# the right, over a row of the two charts of all lifting, sessions a
-	# week and tonnage a month. Below Full the list keeps the left and the
-	# stage stands over the numbers at the right. The charts' row stands
-	# under the cards wherever the window is wider than Narrow and leaves
-	# the cards band_least above it; a Narrow window, as beside the coach
-	# panel on the smallest window, gives the room to the lift and draws
-	# neither chart.
+	# Content runs from Theme.edge_l to Theme.right_edge, the cards from under
+	# the lead down to Theme.card_floor above the window's bottom, card_gap
+	# apart, and every card in a column shares its left and right edges with
+	# the card above or under it.
+	#
+	# Full (Theme.width): the list, the stage and the numbers side by side,
+	# over a row bottom_h tall in which the sessions chart spans the list's and
+	# the stage's columns and the monthly weight chart stands under the
+	# numbers. Half: the list a column at the left, the stage over the numbers
+	# in the column at its right, and the charts' row under them split at the
+	# same x, drawn while the top band holds the stage's least over the
+	# numbers card's, so the charts give way before the body does. Narrow: the
+	# same columns, the numbers card numbers_least tall, and no charts' row.
 	Page : { list : Labels.Rect, stage : Labels.Rect, facts : Labels.Rect, weeks : Labels.Rect, tons : Labels.Rect, charts : Bool, wide : Bool }
 
-	# the charts' row: at least chart_least tall, a share of the room on a
-	# tall window, at most chart_most
-	chart_least : F32
-	chart_least = 170
+	# the charts' row, whatever the window's height: a taller window gives its
+	# height to the cards over it, and so to the body
+	bottom_h : F32
+	bottom_h = 120
 
-	chart_most : F32
-	chart_most = 220
-
-	# the charts' row while the open lift's movement shows, so the cards over
-	# it hold the picture with its chips and the lift's card its numbers with
-	# the muscles
-	chart_body : F32
-	chart_body = 120
-
-	# the least height the cards keep above the charts' row
+	# the least height the cards keep above the charts' row on a Full window
 	band_least : F32
 	band_least = 250
+
+	# the numbers card's least height below Full, and its height on a Narrow
+	# window: the lift's name, its last time and its heaviest weight
+	numbers_least : F32
+	numbers_least = 150
+
+	# below Full, the least the stage keeps over the numbers: a picture
+	# picture_least tall over the stage's band, or for a lift with no
+	# movement its words and a plot
+	picture_least : F32
+	picture_least = 120
+
+	stage_least : F32
+	stage_least = 190
 
 	clamp : F32, F32, F32 -> F32
 	clamp = |v, lo, hi| F32.max(lo, F32.min(hi, v))
 
-	# The charts' row stands under the cards only where it leaves them their
-	# room: on a Full window the cards' least height, band_least; below Full,
-	# where the stage stands over the numbers, the stage's least height,
-	# stage_least, which holds its words and a plot, and the numbers' least,
-	# facts_least. A window shorter than that, as 1920 by 1080 at 150% with
-	# the coach panel open, gives the charts' room to the lift.
-	stage_least : F32
-	stage_least = 190
+	# The lead: 15 points in the data face at every width, its first line's
+	# top lead_top over the cards on a window whose title row stands in one
+	# line, and lead_top_stacked on one whose title row stacks (Chrome), the
+	# cards lead_gap under its last line.
+	lead_size : F32
+	lead_size = 15
 
-	facts_least : F32
-	facts_least = 220
+	lead_pitch : F32
+	lead_pitch = 18
 
+	lead_gap : F32
+	lead_gap = 14
+
+	lead_top : F32
+	lead_top = 68
+
+	lead_top_stacked : F32
+	lead_top_stacked = 60
+
+	lead_y : F32 -> F32
+	lead_y = |win_w| if (Chrome.stacked(win_w)) lead_top_stacked else lead_top
+
+	# where the cards start under a lead of `lines` lines
+	cards_top : { w : F32, h : F32 }, U64 -> F32
+	cards_top = |win, lines| lead_y(win.w) + U64.to_f32(U64.max(1, lines)) * lead_pitch + lead_gap
+
+	# the lead's words: what the page holds once a lift is logged, and before
+	# one is, what the tab holds
+	lead_text : Bool -> Str
+	lead_text = |any_lift| if (any_lift) "lifts - what you lifted and how each lift moved" else "lifts - your strength sessions and their sets"
+
+	# the lead's lines in the content's width
+	lead_lines : Scene.Measure, { w : F32, h : F32 }, Bool -> List(Str)
+	lead_lines = |measure, win, any_lift| wrap(measure, lead_text(any_lift), lead_size, Data, Theme.right_edge(win.w) - Theme.edge_l)
+
+	# how many lines the lead takes: one where it fits whole, measured once,
+	# else its wrapped lines' count
+	lead_count : Scene.Measure, { w : F32, h : F32 }, Bool -> U64
+	lead_count = |measure, win, any_lift|
+		if (measure(lead_text(any_lift), lead_size, Data) <= Theme.right_edge(win.w) - Theme.edge_l) 1 else List.len(lead_lines(measure, win, any_lift))
+
+	# the page with a one-line lead and a numbers card that needs no room
 	layout : { w : F32, h : F32 } -> Page
-	layout = |win| layout_with(win, Bool.False)
+	layout = |win| layout_with(win, 1, |_w| 0.0, stage_least)
 
-	# The page for this model: while the open lift's movement shows or
-	# opens, the body is the page's subject, so the charts' row is
-	# chart_body tall, and below Full the stage takes body_share
-	# of the cards' height, the numbers keeping facts_body_least and the
-	# title line the cards rise by (cards_top).
-	page : Ui.Model -> Page
-	page = |model| layout_with(model.win, shows_body(model))
-
-	body_share : F32
-	body_share = 0.62
-
-	# the least height the numbers keep under a body: the lift's name on
-	# two lines, the exercise drawn, a fact whose value wraps to lines of
-	# its own under its label, and the count of the rest
-	facts_body_least : F32
-	facts_body_least = 200
+	# The page under a lead of `lines` lines. `need` gives the numbers card's
+	# height for its width, its whole content's, which sets its height below
+	# Full; `least` is the stage's least height there.
+	layout_with : { w : F32, h : F32 }, U64, (F32 -> F32), F32 -> Page
+	layout_with = |win, lines, need, least| {
+		top = cards_top(win, lines)
+		foot = win.h - Theme.card_floor
+		l = Theme.edge_l
+		r = Theme.right_edge(win.w)
+		cw = r - l
+		gap = Theme.card_gap
+		room = foot - top
+		charts = !(Theme.narrow(win.w)) and room - bottom_h - gap >= (if (Theme.full(win.w)) band_least else least + gap + numbers_least)
+		band_bottom = if (charts) foot - bottom_h - gap else foot
+		band_h = F32.max(0.0, band_bottom - top)
+		row_y = band_bottom + gap
+		if Theme.full(win.w) {
+			list_w = clamp(cw * 0.22, 240.0, 320.0)
+			facts_w = clamp(cw * 0.25, 280.0, 360.0)
+			stage_x = l + list_w + gap
+			facts_x = r - facts_w
+			{
+				list: { x: l, y: top, w: list_w, h: band_h },
+				stage: { x: stage_x, y: top, w: facts_x - gap - stage_x, h: band_h },
+				facts: { x: facts_x, y: top, w: facts_w, h: band_h },
+				weeks: { x: l, y: row_y, w: facts_x - gap - l, h: bottom_h },
+				tons: { x: facts_x, y: row_y, w: facts_w, h: bottom_h },
+				charts,
+				wide: Bool.True,
+			}
+		} else {
+			list_w = if (Theme.narrow(win.w)) clamp(cw * 0.3, 124.0, 160.0) else clamp(cw * 0.3, 200.0, 260.0)
+			rx = l + list_w + gap
+			rw = r - rx
+			facts_h =
+				if Theme.narrow(win.w) {
+					F32.min(numbers_least, band_h)
+				} else {
+					F32.max(F32.min(numbers_least, band_h), F32.min(F32.max(numbers_least, need(rw)), band_h - gap - least))
+				}
+			stage_h = F32.max(0.0, band_h - gap - facts_h)
+			{
+				list: { x: l, y: top, w: list_w, h: band_h },
+				stage: { x: rx, y: top, w: rw, h: stage_h },
+				facts: { x: rx, y: top + stage_h + gap, w: rw, h: facts_h },
+				weeks: { x: l, y: row_y, w: list_w, h: bottom_h },
+				tons: { x: rx, y: row_y, w: rw, h: bottom_h },
+				charts,
+				wide: Bool.False,
+			}
+		}
+	}
 
 	# whether the open lift's movement shows or opens
 	shows_body : Ui.Model -> Bool
@@ -85,62 +161,6 @@ LiftPage :: [].{
 		match model.lifts.demo.shown {
 			Open(s, _) | Opening(s) => lift != "" and s.lift == lift
 			_ => Bool.False
-		}
-	}
-
-	# Where the cards start: under the title row, and, below Full while the
-	# movement shows, one title line higher, the title then cut to one line
-	# (Strength.texts) and its second line's room given to the lift's
-	# numbers (layout_with).
-	cards_top : { w : F32, h : F32 }, Bool -> F32
-	cards_top = |win, body| if (body and !(Theme.full(win.w))) Theme.body_top - title_line else Theme.body_top
-
-	# a line of the title below Full: its size and the gap under it
-	title_line : F32
-	title_line = 18
-
-	layout_with : { w : F32, h : F32 }, Bool -> Page
-	layout_with = |win, body| {
-		top = cards_top(win, body)
-		foot = win.h - Theme.card_floor
-		l = Theme.edge_l
-		r = Theme.right_edge(win.w)
-		cw = r - l
-		gap = Theme.card_gap
-		room = foot - top
-		chart_h = if (body) chart_body else clamp(room * 0.28, chart_least, chart_most)
-		cards_least = if (Theme.full(win.w)) band_least else stage_least + gap + facts_least
-		charts = !(Theme.narrow(win.w)) and room - chart_h - gap >= cards_least
-		band_bottom = if (charts) foot - chart_h - gap else foot
-		band_h = F32.max(0.0, band_bottom - top)
-		half = (cw - gap) / 2.0
-		weeks = { x: l, y: band_bottom + gap, w: half, h: chart_h }
-		tons = { x: l + half + gap, y: band_bottom + gap, w: half, h: chart_h }
-		if Theme.full(win.w) {
-			list_w = clamp(cw * 0.22, 240.0, 320.0)
-			facts_w = clamp(cw * 0.25, 280.0, 360.0)
-			{
-				list: { x: l, y: top, w: list_w, h: band_h },
-				stage: { x: l + list_w + gap, y: top, w: cw - list_w - facts_w - 2.0 * gap, h: band_h },
-				facts: { x: r - facts_w, y: top, w: facts_w, h: band_h },
-				weeks,
-				tons,
-				charts,
-				wide: Bool.True,
-			}
-		} else {
-			list_w = clamp(cw * 0.4, 150.0, 260.0)
-			rx = l + list_w + gap
-			stage_h = if (body) F32.max(stage_least, F32.min(band_h * body_share, band_h - facts_body_least - title_line - gap)) else clamp(band_h * 0.36, stage_least, 320.0)
-			{
-				list: { x: l, y: top, w: list_w, h: band_h },
-				stage: { x: rx, y: top, w: r - rx, h: stage_h },
-				facts: { x: rx, y: top + stage_h + gap, w: r - rx, h: F32.max(0.0, band_h - stage_h - gap) },
-				weeks,
-				tons,
-				charts,
-				wide: Bool.False,
-			}
 		}
 	}
 
@@ -223,48 +243,190 @@ LiftPage :: [].{
 			_ => Flat
 		}
 
-	# ── text fitted to a width ─────────────────────────────────────────────
-	# a line cut to a width with three dots, the three dots alone at worst
-	cut : Scene.Measure, Str, F32, Scene.Face, F32 -> Str
-	cut = |measure, s, size, face, room|
-		if (measure(s, size, face) <= room) s else cut_more(measure, s, size, face, room)
+	# ── a lift's history ───────────────────────────────────────────────────
+	# What the page charts for a lift: its heaviest weight each day in the
+	# view's unit; for a lift with no weight its most reps in a set each day,
+	# or its longest hold a day in seconds; nothing for a lift with none of
+	# these. Each point is a day and its value.
+	Series : { title : Str, unit : Str, pts : List({ day : Str, v : F64 }), label : F64 -> Str }
 
-	cut_more : Scene.Measure, Str, F32, Scene.Face, F32 -> Str
-	cut_more = |measure, s, size, face, room| {
-		shorter = Str.trim_end(Str.from_utf8_lossy(List.drop_last(Str.to_utf8(s), 1)))
-		if (shorter == "") "..."
-		else if (measure("${shorter}...", size, face) <= room) "${shorter}..."
-		else cut_more(measure, shorter, size, face, room)
+	series_of : [Metric, Imperial], Db.Lift -> Try(Series, [Nothing])
+	series_of = |units, l| {
+		word = match units {
+			Metric => "kg"
+			Imperial => "lb"
+		}
+		in_unit = |kg|
+			match units {
+				Metric => kg
+				Imperial => kg / Units.lb_kg
+			}
+		back = |v|
+			match units {
+				Metric => v
+				Imperial => v * Units.lb_kg
+			}
+		if !(List.is_empty(l.points)) {
+			Ok({ title: "heaviest weight each day, ${word}", unit: word, pts: List.map(l.points, |p| { day: p.day, v: in_unit(p.kg) }), label: |v| mass(units, back(v)) })
+		} else {
+			match l.body {
+				Reps(pts) => Ok({ title: "most reps in a set each day", unit: "reps", pts: List.map(pts, |p| { day: p.day, v: I64.to_f64(p.n) }), label: |v| I64.to_str(F64.round_to_i64_try(v) ?? 0) })
+				Holds(pts) => Ok({ title: "longest hold each day, s", unit: "s", pts: List.map(pts, |p| { day: p.day, v: I64.to_f64(p.n) }), label: |v| "${I64.to_str(F64.round_to_i64_try(v) ?? 0)} s" })
+				NoBody => Err(Nothing)
+			}
+		}
 	}
 
-	# a text wrapped between words to a width: each line takes the most words
-	# that fit, and a word wider than the width stands on a line of its own,
-	# cut to it
+	# The marks the axis names: each first of a month inside the span by its
+	# month's name, however long the span; past two years of span, each
+	# first of a year alone, by its year, so a long history reads by years;
+	# and with less than a month's span its first and last days, a year on
+	# a day more than a year from today (LiftPage.dated).
+	month_marks : Str, List({ day : Str, v : F64 }), I64, I64, (I64 -> F32) -> List({ x : F32, label : Str })
+	month_marks = |today, pts, d0, d1, x_of| {
+		first = (List.first(pts)) ?? { day: "", v: 0.0 }
+		last = (List.last(pts)) ?? first
+		ym = |d| {
+			b = Str.to_utf8(d)
+			y = I64.from_str(Str.from_utf8_lossy(List.take_first(b, 4))) ?? 0
+			m = I64.from_str(Str.from_utf8_lossy(List.sublist(b, { start: 5, len: 2 }))) ?? 1
+			y * 12 + m - 1
+		}
+		a = ym(first.day)
+		n = I64.max(0, ym(last.day) - a)
+		years = n > 24
+		starts = List.keep_oks(
+			List.map_with_index(List.repeat({}, I64.to_u64_wrap(n)), |_u, i| a + U64.to_i64_wrap(i) + 1),
+			|k| {
+				y = k // 12
+				m = k % 12 + 1
+				day = "${I64.to_str(y)}-${if (m < 10) "0" else ""}${I64.to_str(m)}-01"
+				match StrengthTrend.day_number(day) {
+					Ok(dn) if dn > d0 and dn <= d1 and (!years or m == 1) => Ok({ x: x_of(dn), label: if (years) I64.to_str(y) else month_word(I64.to_u64_wrap(m)) })
+					_ => Err(Outside)
+				}
+			},
+		)
+		if (List.len(starts) >= 1) starts
+		else if (d1 > d0) [{ x: x_of(d0), label: dated(today, first.day) }, { x: x_of(d1), label: dated(today, last.day) }]
+		else [{ x: x_of(d0), label: dated(today, first.day) }]
+	}
+
+	# the least whole number at or above a value
+	ceil_of : F32 -> F32
+	ceil_of = |v| {
+		r = I64.to_f32(F32.round_to_i64_try(v) ?? 0)
+		if (r < v) r + 1.0 else r
+	}
+
+	# the right column's width below Full, where the stage stands over the
+	# numbers
+	right_w : { w : F32, h : F32 } -> F32
+	right_w = |win| {
+		p = layout(win)
+		p.facts.w
+	}
+
+	# ── text fitted to a width ─────────────────────────────────────────────
+	# Nothing on the page is cut with three dots: a text too wide for its room
+	# wraps between words, each line taking the most words that fit. A date
+	# stays whole on its line ("Fri 25 Dec", "31 Dec 2025"), and a word wider
+	# than the room alone is broken where the room ends.
 	wrap : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap = |measure, s, size, face, room| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
+	wrap = |measure, s, size, face, room| if (measure(s, size, face) <= room) (if (Str.trim(s) == "") [] else [Str.trim(s)]) else wrap_phrases(measure, phrases(s), size, face, room)
+
+	# the same, with each of `units` (runs of words, "press U") kept on one
+	# line as a date is
+	wrap_keeping : Scene.Measure, Str, F32, Scene.Face, F32, List(Str) -> List(Str)
+	wrap_keeping = |measure, s, size, face, room, units|
+		if measure(s, size, face) <= room {
+			[s]
+		} else {
+			wrap_phrases(measure, kept_together(phrases(s), List.map(units, |u| List.keep_if(Str.split_on(u, " "), |w| w != ""))), size, face, room)
+		}
+
+	# phrases with every run that spells one of `units` joined into one
+	kept_together : List(Str), List(List(Str)) -> List(Str)
+	kept_together = |ps, units|
+		(
+			List.fold(
+				ps,
+				{ out: [], skip: 0, i: 0 },
+				|st, p|
+					if st.skip > 0 {
+						{ ..st, skip: st.skip - 1, i: st.i + 1 }
+					} else {
+						match List.find_first(units, |u| !(List.is_empty(u)) and List.sublist(ps, { start: st.i, len: List.len(u) }) == u) {
+							Ok(u) => { out: List.append(st.out, Str.join_with(u, " ")), skip: List.len(u) - 1, i: st.i + 1 }
+							Err(_) => { out: List.append(st.out, p), skip: 0, i: st.i + 1 }
+						}
+					},
+			)
+		).out
+
+	# the same over phrases given whole, each kept on one line where it fits
+	wrap_phrases : Scene.Measure, List(Str), F32, Scene.Face, F32 -> List(Str)
+	wrap_phrases = |measure, ps, size, face, room| {
 		last = List.fold(
-			words,
+			ps,
 			{ done: [], cur: "" },
 			|acc, w|
 				if (acc.cur == "") { ..acc, cur: w }
 				else if (measure("${acc.cur} ${w}", size, face) <= room) { ..acc, cur: "${acc.cur} ${w}" }
 				else { done: List.append(acc.done, acc.cur), cur: w },
 		)
-		List.map(if (last.cur == "") last.done else List.append(last.done, last.cur), |l| cut(measure, l, size, face, room))
+		lines = if (last.cur == "") last.done else List.append(last.done, last.cur)
+		List.join(List.map(lines, |l| if (measure(l, size, face) <= room) [l] else broken(measure, l, size, face, room)))
 	}
 
-	# at most `n` of a text's wrapped lines, the last cut with three dots
-	# when more were left
-	wrap_most : Scene.Measure, Str, F32, Scene.Face, F32, U64 -> List(Str)
-	wrap_most = |measure, s, size, face, room, n| {
-		ls = wrap(measure, s, size, face, room)
-		if (List.len(ls) <= n) ls
-		else {
-			kept = List.take_first(ls, n)
-			rest = Str.join_with(List.drop_first(ls, n - 1), " ")
-			List.append(List.drop_last(kept, 1), cut_more(measure, "${rest}.", size, face, room))
+	# a line wider than its room broken into pieces that fit, each the
+	# longest run of whole characters that does
+	broken : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
+	broken = |measure, s, size, face, room| {
+		b = Str.to_utf8(s)
+		n = fitting(measure, b, List.len(b), size, face, room)
+		if (n == 0 or n >= List.len(b)) [s] else List.prepend(broken(measure, Str.from_utf8_lossy(List.drop_first(b, n)), size, face, room), Str.from_utf8_lossy(List.take_first(b, n)))
+	}
+
+	fitting : Scene.Measure, List(U8), U64, F32, Scene.Face, F32 -> U64
+	fitting = |measure, b, n, size, face, room|
+		if n <= 1 {
+			1
+		} else {
+			match Str.from_utf8(List.take_first(b, n)) {
+				Ok(t) if measure(t, size, face) <= room => n
+				_ => fitting(measure, b, n - 1, size, face, room)
+			}
 		}
+
+	# a text's words, a date's weekday, day, month and year joined into one
+	# phrase so it never breaks across lines
+	phrases : Str -> List(Str)
+	phrases = |s| {
+		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
+		List.fold(
+			words,
+			[],
+			|acc, w|
+				match List.last(acc) {
+					Ok(p) if joins(p, w) => List.append(List.drop_last(acc, 1), "${p} ${w}")
+					_ => List.append(acc, w)
+				},
+		)
+	}
+
+	# whether a word continues the date the phrase before it holds: a day of
+	# the month after a weekday, a month after a day, a year after a month
+	joins : Str, Str -> Bool
+	joins = |p, w| {
+		last = (List.last(Str.split_on(p, " "))) ?? ""
+		bare = Str.drop_suffix(Str.drop_suffix(w, ","), ")")
+		weekday = List.contains(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], last)
+		month = List.contains(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], Str.drop_suffix(bare, ","))
+		is_day = |t| (U64.from_str(t) ?? 0) >= 1 and (U64.from_str(t) ?? 0) <= 31 and Str.count_utf8_bytes(t) <= 2
+		is_year = |t| Str.count_utf8_bytes(t) == 4 and (U64.from_str(t) ?? 0) >= 1900
+		last_month = List.contains(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], last)
+		(weekday and is_day(bare)) or (is_day(last) and month) or (last_month and is_year(bare))
 	}
 
 	# ── the plan ───────────────────────────────────────────────────────────
@@ -367,20 +529,24 @@ LiftPage :: [].{
 		}
 }
 
-# a Full window stands the list, the stage and the numbers side by side
-# over the two charts; a narrower one stands the stage over the numbers
-# beside the list; a Narrow one draws no chart; and every card keeps inside
-# the content and off the others
+# The default window: the cards from y 100 to 556, the list 240
+# wide at x 36, the stage 352 wide at x 292 and the numbers 280 wide at
+# x 660; the top row ending at 420 over a charts' row 120 tall, the
+# sessions chart under the list and the stage and the monthly weight under
+# the numbers. Below Full the stage stands over the numbers beside the
+# list; a Narrow window's numbers card is 150 tall and draws no chart; and
+# every card keeps inside the content and off the others.
 expect {
 	full = LiftPage.layout({ w: 980.0, h: 600.0 })
-	half = LiftPage.layout({ w: 735.0, h: 866.0 })
-	slim = LiftPage.layout({ w: 490.0, h: 566.0 })
+	half = LiftPage.layout_with({ w: 735.0, h: 866.0 }, 1, |_w| 260.0, LiftPage.stage_least)
+	slim = LiftPage.layout({ w: 432.0, h: 566.0 })
 	apart = |a, b| a.x + a.w <= b.x or b.x + b.w <= a.x or a.y + a.h <= b.y or b.y + b.h <= a.y
 	cards = |p| if (p.charts) [p.list, p.stage, p.facts, p.weeks, p.tons] else [p.list, p.stage, p.facts]
 	pairs_apart = |p| List.all(cards(p), |a| List.all(cards(p), |b| a == b or apart(a, b)))
-	full.wide and full.charts and full.stage.y == full.list.y and full.facts.x > full.stage.x and full.stage.w > 300.0
-		and !(half.wide) and half.charts and half.facts.y > half.stage.y and half.facts.x == half.stage.x
-		and !(slim.charts) and slim.stage.h >= 110.0 and slim.facts.h > 150.0
+	full.list == { x: 36.0, y: 100.0, w: 240.0, h: 320.0 } and full.stage == { x: 292.0, y: 100.0, w: 352.0, h: 320.0 } and full.facts == { x: 660.0, y: 100.0, w: 280.0, h: 320.0 }
+		and full.weeks == { x: 36.0, y: 436.0, w: 608.0, h: 120.0 } and full.tons == { x: 660.0, y: 436.0, w: 280.0, h: 120.0 } and full.charts
+		and !(half.wide) and half.charts and half.facts.y > half.stage.y and half.facts.x == half.stage.x and half.facts.h == 260.0 and half.weeks.x + half.weeks.w == half.list.x + half.list.w and half.tons.x == half.stage.x
+		and !(slim.charts) and slim.facts.h == 150.0 and slim.list.w == 124.0 and slim.stage.x + slim.stage.w == 392.0
 		and pairs_apart(full) and pairs_apart(half) and pairs_apart(slim)
 }
 
@@ -417,14 +583,14 @@ expect {
 expect LiftPage.week_day("2026-12-25", "2026-12-27") == "Sun 27 Dec" and LiftPage.dated("2026-12-25", "2026-08-08") == "8 Aug" and LiftPage.week_day("2026-12-25", "soon") == "soon" and LiftPage.week_day("2026-12-25", "1970-01-01") == "Thu 1 Jan 1970"
 	and LiftPage.dated("2026-12-25", "2025-05-30") == "30 May 2025" and LiftPage.dated("2026-12-25", "2025-12-26") == "26 Dec 2025" and LiftPage.dated("2026-12-25", "2025-12-31") == "31 Dec 2025" and LiftPage.dated("2026-12-25", "2026-01-02") == "2 Jan" and LiftPage.dated("2026-12-25", "2027-01-02") == "2 Jan" and LiftPage.dated("2026-12-25", "2025-12-25") == "25 Dec 2025" and LiftPage.dated("", "2024-11-02") == "2 Nov"
 
-# a line too wide is cut with three dots; a text wraps between words, a
-# word wider than the width cut to it; and a text held to two lines ends
-# its second in three dots when words were left
+# a text wraps between words with no three dots: a date stays whole on its
+# line, and a word wider than the room alone breaks where the room ends
 expect {
 	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
-	LiftPage.cut(m, "Goblet Squat", 12.0, Data, 60.0) == "Goblet..." and LiftPage.cut(m, "Row", 12.0, Data, 60.0) == "Row"
-		and LiftPage.wrap(m, "Single Arm Half Kneeling Landmine Press", 12.0, Data, 120.0) == ["Single Arm Half", "Kneeling Landmine", "Press"]
-		and LiftPage.wrap_most(m, "Single Arm Half Kneeling Landmine Press", 12.0, Data, 120.0, 2) == ["Single Arm Half", "Kneeling Landmine..."]
+	LiftPage.wrap(m, "Single Arm Half Kneeling Landmine Press", 12.0, Data, 120.0) == ["Single Arm Half", "Kneeling Landmine", "Press"]
+		and LiftPage.wrap(m, "last session, Fri 25 Dec", 12.0, Data, 100.0) == ["last session,", "Fri 25 Dec"]
+		and LiftPage.wrap(m, "no trend: last estimate 3 Oct 2025, over 4 weeks ago", 12.0, Data, 150.0) == ["no trend: last estimate", "3 Oct 2025, over 4 weeks", "ago"]
+		and LiftPage.wrap(m, "Supercalifragilistic", 12.0, Data, 60.0) == ["Supercalif", "ragilistic"]
 }
 
 # a lift with no trend takes its mark from its heaviest weights, first

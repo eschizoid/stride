@@ -27,8 +27,10 @@ Chart :: [].{
 	# the darkest the least; a step past the ramp is its last. Speed is a
 	# step of playback's speed ramp, the one labelled exception (Theme's
 	# speed_ramp). Count is a heat pass's ink, which only a sum of passes
-	# shows; Focus is the ink of the one item picked out of many.
-	Role : [Fitness, Fatigue, Form, Reward, Highlight, Alarm, HeartRate, Sport(Str), Strength, Easy, Moderate, Hard, Compare, Rug, Neutral, Volume(U64), Speed(U64), Count, Focus]
+	# shows; Focus is the ink of the one item picked out of many. Muscle is
+	# the demo body's muscle colour, for the bars that list the muscles a
+	# lift works beside its body.
+	Role : [Fitness, Fatigue, Form, Reward, Highlight, Alarm, HeartRate, Sport(Str), Strength, Easy, Moderate, Hard, Compare, Rug, Neutral, Volume(U64), Speed(U64), Count, Focus, Muscle]
 
 	color : Role -> Color.Rgba
 	color = |role|
@@ -52,6 +54,7 @@ Chart :: [].{
 			Speed(i) => ramp_step(Theme.speed_ramp, i)
 			Count => Theme.count_c
 			Focus => Theme.ink
+			Muscle => Theme.muscle_c
 		}
 
 	# a ramp's step, a step past its end the last
@@ -558,9 +561,10 @@ Chart :: [].{
 		# a level a curve is read against, as a threshold is: the dash of
 		# a projection across its span, in its role's colour
 		Level({ y : F32, x0 : F32, x1 : F32, role : Role }),
-		# one bar per period, each of its own meaning and Stress, growing Up
-		# or Down from its baseline on the bar gradient
-		Columns({ cols : List({ box : Labels.Rect, role : Role, stress : Stress, dir : [Up, Down] }) }),
+		# one bar per period or item, each of its own meaning and Stress,
+		# growing Up or Down from a horizontal baseline, or Right from a
+		# vertical one, on the bar gradient
+		Columns({ cols : List({ box : Labels.Rect, role : Role, stress : Stress, dir : [Up, Down, Right] }) }),
 		# one stack per period, its parts base first, each part on the bar
 		# gradient and the whole stack at its period's Stress
 		Stacks({ stacks : List({ box : Labels.Rect, parts : List({ len : F32, role : Role }), stress : Stress }) }),

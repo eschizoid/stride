@@ -313,14 +313,27 @@ Marks :: [].{
 	# ── bars ─────────────────────────────────────────────────────────────
 	# A bar from its baseline to its value: one outline, rounded by bar_r
 	# at the value end and square at the baseline, worn on the one gradient
-	# every bar and every stack part wears (graded).
-	bar : Rect, Color.Rgba, [Up, Down] -> List(Shape)
+	# every bar and every stack part wears (graded). A bar Up or Down stands
+	# on a horizontal baseline; a bar Right runs from a vertical one.
+	bar : Rect, Color.Rgba, [Up, Down, Right] -> List(Shape)
 	bar = |b, color, dir|
 		if empty(b) {
 			[]
 		} else {
-			r = F32.min(Theme.bar_r, F32.min(b.w / 2.0, b.h))
-			graded(b, if (dir == Up) { tl: r, tr: r, br: 0.0, bl: 0.0 } else { tl: 0.0, tr: 0.0, br: r, bl: r }, color, if (dir == Up) Up else Down)
+			match dir {
+				Up => {
+					r = F32.min(Theme.bar_r, F32.min(b.w / 2.0, b.h))
+					graded(b, { tl: r, tr: r, br: 0.0, bl: 0.0 }, color, Up)
+				}
+				Down => {
+					r = F32.min(Theme.bar_r, F32.min(b.w / 2.0, b.h))
+					graded(b, { tl: 0.0, tr: 0.0, br: r, bl: r }, color, Down)
+				}
+				Right => {
+					r = F32.min(Theme.bar_r, F32.min(b.h / 2.0, b.w))
+					graded(b, { tl: 0.0, tr: r, br: r, bl: 0.0 }, color, Right)
+				}
+			}
 		}
 
 	# A box's outline, its corners by `c`, cut into bands across its length,

@@ -59,6 +59,7 @@ import Weeks
 import Db
 import DbTrace
 import Scroll
+import LiftFacts
 import LiftPage
 import Strength
 import Sync
@@ -100,7 +101,6 @@ import UpdateDemo
 import DemoCatalog
 import DemoData
 import DemoDraw
-import LiftDemoCard
 import LiftStage
 import UpdateList
 import UpdateLists
@@ -1457,7 +1457,7 @@ update! = |model0, program_input, io| {
 			_ => Bool.False
 		}
 		demo_pointer = { x: m0.x, y: m0.y, dx: (d.mouse.delta()).x / demo_scale, dy: (d.mouse.delta()).y / demo_scale, down: d.mouse.is_button_down(Left), wheel: (d.mouse.wheel_delta()).y }
-		stage_box = (LiftPage.page(demo_model)).stage
+		stage_box = (LiftFacts.page(demo_model)).stage
 		over_stage = m0.x >= stage_box.x and m0.x <= stage_box.x + stage_box.w and m0.y >= stage_box.y and m0.y <= stage_box.y + stage_box.h
 		demo_touched = UpdateDemo.touched({ directive: directive.has_d, on_page: view == 9, input: !(List.is_empty(d.events)) or List.any(d.keys, |k| k != 0) or d.mouse.is_button_pressed(Left) or (over_stage and (demo_pointer.dx != 0 or demo_pointer.dy != 0 or demo_pointer.wheel != 0)) })
 		demo_step = UpdateDemo.step({
@@ -1476,7 +1476,7 @@ update! = |model0, program_input, io| {
 			touched: demo_touched or demo_recording,
 			tick,
 			split: lifts1.demo.full and !demo_recording,
-			act: if (view == 9 and d.mouse.is_button_pressed(Left)) LiftDemoCard.click(demo_model, Scene.measure_of(demo_model), m0.x, m0.y) else NoAct,
+			act: if (view == 9 and d.mouse.is_button_pressed(Left)) LiftStage.click(demo_model, Scene.measure_of(demo_model), m0.x, m0.y) else NoAct,
 		})
 		demo_folder = if (lifts1.demo.dir == "") demo_checkout else lifts1.demo.dir
 		_ = if demo_step.want.catalog {

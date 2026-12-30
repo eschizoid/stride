@@ -725,7 +725,7 @@ Chrome :: [].{
 		} else if pane.open {
 			{ own: Bool.True, keys: ["Ctrl+Tab coach", "Ctrl+` hide coach"] }
 		} else {
-			{ own: Bool.True, keys: ["Ctrl+` or click coach"] }
+			{ own: Bool.True, keys: ["Ctrl+` coach"] }
 		}
 
 	# a group's words with the runs of spaces between them closed up, so
@@ -795,7 +795,7 @@ expect {
 	at = |on, pane, room| Chrome.hint_text(on, pane, m, text, 10.0, Prose, room)
 	open = { ..Pane.closed, open: Bool.True }
 	at(Bool.False, open, 1000.0) == text
-		and at(Bool.True, Pane.closed, 1000.0) == "click a week   TAB career   Ctrl+` or click coach   R reload   ESC quit"
+		and at(Bool.True, Pane.closed, 1000.0) == "click a week   TAB career   Ctrl+` coach   R reload   ESC quit"
 		and at(Bool.True, open, 1000.0) == "click a week   TAB career   Ctrl+Tab coach   Ctrl+` hide coach   R reload   ESC quit"
 		and at(Bool.True, open, 350.0) == "click a week   TAB career   Ctrl+Tab coach   Ctrl+` hide coach"
 		and at(Bool.True, open, 200.0) == "Ctrl+Tab coach   Ctrl+` hide coach"

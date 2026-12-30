@@ -63,6 +63,38 @@ Segmented :: [].{
 	snug_span : Scene.Measure, List(Str) -> F32
 	snug_span = |measure, labels| if (List.is_empty(labels)) 0.0 else List.fold(labels, 2.0 * Theme.seg_inset, |a, l| a + snug_w(measure, l))
 
+	# The small row a card too narrow for the chip row's sizes holds, as the
+	# lifts page's stage does: labels at small_size with small_pad either
+	# side inside the inset, 8 points from the outline, each chip never
+	# narrower than snug_least.
+	small_size : F32
+	small_size = 11
+
+	small_pad : F32
+	small_pad = 6
+
+	small_w : Scene.Measure, Str -> F32
+	small_w = |measure, label| F32.max(snug_least - 2.0 * Theme.seg_inset, measure(label, small_size, Data) + 2.0 * small_pad)
+
+	small : Scene.Measure, F32, List(Str), U64 -> Control
+	small = |measure, x0, labels, chosen| from_with(x0, labels, chosen, |l| small_w(measure, l))
+
+	small_span : Scene.Measure, List(Str) -> F32
+	small_span = |measure, labels| if (List.is_empty(labels)) 0.0 else List.fold(labels, 2.0 * Theme.seg_inset, |a, l| a + small_w(measure, l))
+
+	# A lone option that holds an icon in place of words, snug_least wide,
+	# filled while `on`; its label names it for the gate and is not drawn.
+	icon_chip : F32, Str, Bool -> Control
+	icon_chip = |x0, label, on| from_with(x0, [label], if (on) 0 else 1, |_l| snug_least - 2.0 * Theme.seg_inset)
+
+	# a small row's labels, as texts places a chip row's at small_size
+	small_texts : Control, Scene.Measure -> List(Labels.Label(Scene.Item))
+	small_texts = |c, measure|
+		List.map(
+			c.segs,
+			|s| Scene.fixed(measure, Scene.data(s.label, small_size, if (s.on) Theme.ink else Theme.ink_muted), { x: s.box.x + s.box.w / 2.0, y: c.box.y + (c.box.h - small_size) / 2.0, align: Center }, s.hit),
+		)
+
 	from_with : F32, List(Str), U64, (Str -> F32) -> Control
 	from_with = |x0, labels, chosen, width| {
 		n = List.len(labels)
