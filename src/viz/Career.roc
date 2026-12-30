@@ -2155,18 +2155,18 @@ Career :: [].{
 				[Scene.kept(measure, Scene.data(ft, 11.0, ink_faint), spots, prio_note, card)]
 			}
 		# a seeded start's label (seed_text) belongs to the fitness chart,
-		# placed after the filled note: at the fitness title row's right
-		# end, else under the chart at its right end, else after the
-		# fitness title, the first clear of the line's dots and the filled
-		# note, cut with three dots to the room after the title. With no
-		# spot clear it yields.
+		# placed after the filled note: under the chart, right-aligned to its
+		# right end, else at the fitness title row's right end, else after
+		# the fitness title, the first clear of the line's dots and the
+		# filled note, cut to the room after the title. With no spot clear it
+		# yields.
 		seeded =
 			if work or seed_text(model, g.cur) == "" {
 				[]
 			} else {
 				title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
 				st = cut_to(measure, seed_text(model, g.cur), 11.0, g.plot_l + g.plot_w - title_end)
-				spots = [{ x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.line_bot + 3.0, align: Right }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
+				spots = [{ x: g.plot_l + g.plot_w, y: g.line_bot + 3.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
 				[Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
 			}
 		# a threshold panel with too few months says what it has instead, in
