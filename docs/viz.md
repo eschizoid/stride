@@ -644,19 +644,20 @@ where it came from, or, with a gold dot, that none is set (`no FTP`, `no pace`),
 `next:`. With no sport scored by a threshold the list says so in doctor's words. In a card at the right,
 `what your easy training shows` gives four markers. The work share leads them when doctor measured it
 (`markers.work_share`): the share of each session spent working in the later half of 90 days,
-`71% of each session working`, in the fitness azure, with doctor's own sentence on how it and the longest continuous
-working stretch grew under it; when doctor could not measure it, it closes the list with doctor's `reason` and, after
-`next:`, the sessions that would measure it. Then the efficiency trend, as power or speed per heartbeat on the sport and
-place doctor read it on (`+6% power per heartbeat`, in the fitness azure), durability, as the heart-rate drift of the
-longest steady session (teal when doctor's `held` says it is under the mark of an aerobic base, gold when not), and the
-zone check, where zone 4 starts and what the recorded heart rate says of the zones, with what would set them when doctor
-names it. A marker doctor could not measure says `not measured yet` and doctor's reason: the marker's own `reason`, or
-the EASY WORK area's item for it with what sets it, or the area's summary when neither trend could be measured, and
-`doctor gave no reason` when it gave none. A view narrower than Full (`Theme.width`) is too narrow for five tiles side
-by side and has one list instead, as beside the coach panel: each area in a tile of its own as a row, the area and its
-verdict at the left, then the thresholds' card and the easy training's card, every box card_gap from the next. Each list
-scrolls a block at a time, and a box the scroll cuts ends at the list's edge: the wheel moves the list under the
-pointer, the up and down keys the thresholds list, or the one list.
+`swimming 71% of each session`, in the fitness azure, with the rest of doctor's own sentence on how it and the longest
+continuous working stretch grew under it; when doctor could not measure it, it closes the list with doctor's `reason`
+and, after `next:`, the sessions that would measure it. Then the efficiency trend, as power or speed per heartbeat on
+the sport and place doctor read it on, with the span it is over (`+6% power per heartbeat since September`, in the
+fitness azure), durability, as the heart-rate drift of the longest steady session (teal when doctor's `held` says it is
+under the mark of an aerobic base, gold when not), and the zone check, where zone 4 starts and what the recorded heart
+rate says of the zones, with what would set them when doctor names it. A marker doctor could not measure says
+`not measured yet` and doctor's reason: the marker's own `reason`, or the EASY WORK area's item for it with what sets
+it, or the area's summary when neither trend could be measured, and `doctor gave no reason` when it gave none. A view
+narrower than Full (`Theme.width`) is too narrow for five tiles side by side and has one list instead, as beside the
+coach panel: each area in a tile of its own as a row, the area and its verdict at the left, then the thresholds' card
+and the easy training's card, every box card_gap from the next. Each list scrolls a block at a time, and a box the
+scroll cuts ends at the list's edge: the wheel moves the list under the pointer, the up and down keys the thresholds
+list, or the one list.
 
 The health pill carries a gold dot at its corner while any area's verdict is not sound, so a problem shows from every
 tab. A directive with view 14 opens the tab.
@@ -2819,9 +2820,9 @@ the trace's card, on rows of its own under the key's row, the comparison row and
 the words and units of `stride activity`'s work line (core `WorkShare`): the share of the session that was work, give or
 take its error, what the work was called and its working time of the time read, in the bright ink, then the longest
 continuous working stretch and the working stretches' pace, or a ride's watts, in the muted ink:
-`27% ± 9 running (8:00 of 30:00) · longest continuous 1:00 ± 0:38 · pace 7:15/km`. Each phrase follows the one before it
-on its row and starts the next row where the card has no room for it, and a phrase wider than a whole row wraps at its
-words, so beside the coach panel the reading takes two or three rows and is never cut. A walk reads
+`27% ± 9 running (8:00 of 30:00) - longest continuous 1:00 ± 0:38 - pace 7:15 /km`. Each phrase follows the one before
+it on its row and starts the next row where the card has no room for it, and a phrase wider than a whole row wraps at
+its words, so beside the coach panel the reading takes two or three rows and is never cut. A walk reads
 `93% walking (45:00 of 48:20)`, an open-water swim `97% ± 2 swimming (29:10 of 30:00)`. A session whose share is not
 told, or that was not read, says why as every note on a missing number does (docs/design.md, rule 8): a status behind
 the gold dot, what stride can't tell (`Running or walking: can't tell`), and the engine's cause as its bullet,

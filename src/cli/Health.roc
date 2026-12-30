@@ -1208,7 +1208,7 @@ Health :: [].{
 	basis_text = |basis, age|
 		match basis {
 			"test" => "from a 30-minute test"
-			"age_formula" => "from an age formula (Tanaka, 208 - 0.7 x age ${age.to_str()} = ${tanaka_max(age).to_str()} bpm)"
+			"age_formula" => "from an age formula (Tanaka, 208 - 0.7 x ${age.to_str()} (your age) = ${tanaka_max(age).to_str()} bpm)"
 			"heart_rate" => "from one heart rate given at setup"
 			"setting" => "set by hand"
 			_ => "not set"
@@ -2261,7 +2261,7 @@ expect {
 		and (Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 })).finding == "no_zones"
 		and Health.zone_sentence(never) == "your highest recorded is 142 bpm, under zone 4: no session in 90 days reached it, which an athlete who has not trained hard also shows"
 		and Health.zone_sentence(above) == "your heart rate has reached 190 bpm, above the 180 bpm maximum your zones were built from"
-		and (Health.zones_area(never, Bool.True)).summary == "from an age formula (Tanaka, 208 - 0.7 x age 40 = 180 bpm); zone 4 starts at 153 bpm"
+		and (Health.zones_area(never, Bool.True)).summary == "from an age formula (Tanaka, 208 - 0.7 x 40 (your age) = 180 bpm); zone 4 starts at 153 bpm"
 		and (Health.zones_area(never, Bool.True)).state == "sound" and Health.zone_next(never, Bool.True) == ""
 		and (Health.zones_area(fits, Bool.True)).state == "sound"
 }

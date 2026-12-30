@@ -279,8 +279,13 @@ Health :: [].{
 		whole = |p| ((p.round_to_i64_try()) ?? 0).to_str()
 		if ws.known {
 			said = (item_of(area_of(d, "EASY WORK"), "work share")).map_ok(|i| i.evidence) ?? ""
-			sub = if (Str.is_empty(said)) "from ${whole(ws.early_pct)}% in the earlier half of 90 days" else said
-			{ label: "WORK SHARE - ${ws.name}", value: "${whole(ws.late_pct)}% of each session working", color: Theme.ctl_c, sub, next: "" }
+			verb = (List.first(Str.split_on(said, " "))) ?? ""
+			sub = match Str.split_first(said, ", ") {
+				Ok(s) => s.after
+				Err(_) => if (Str.is_empty(said)) "from ${whole(ws.early_pct)}% in the earlier half of 90 days" else said
+			}
+			value = if (Str.is_empty(verb)) "${whole(ws.late_pct)}% of each session working" else "${verb} ${whole(ws.late_pct)}% of each session"
+			{ label: "WORK SHARE - ${ws.name}", value, color: Theme.ctl_c, sub, next: "" }
 		} else {
 			{ label: "WORK SHARE", value: "not measured yet", color: Theme.ink_muted, sub: if (Str.is_empty(ws.reason)) no_reason else ws.reason, next: ws.next }
 		}
@@ -297,9 +302,17 @@ Health :: [].{
 		neither = !(e.known) and !(du.known)
 		eff =
 			if e.known {
-				value = "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat"
+				bare = "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat"
 				ev = (item_of(easy, "efficiency")).map_ok(|i| i.evidence) ?? ""
-				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(ev, value), next: "" }
+				# the span the change is over goes in the headline, so it never reads
+				# as power's change against the 90 days before
+				parts = Str.split_on(ev, " since ")
+				span = match List.last(parts) {
+					Ok(s) if List.len(parts) > 1 => { since: " since ${s}", rest: Str.join_with(List.drop_last(parts, 1), " since ") }
+					_ => { since: "", rest: ev }
+				}
+				value = "${bare}${span.since}"
+				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(span.rest, bare), next: "" }
 			} else {
 				# doctor's reason when it names one, as the marker or as the
 				# area's efficiency item carries it

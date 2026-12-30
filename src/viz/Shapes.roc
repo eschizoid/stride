@@ -1151,7 +1151,7 @@ expect {
 	swim = at("easy-swimmer")
 	walk = at("walker")
 	List.len(swim) == 1 and List.len(walk) == 1
-		and List.all(swim, |f| (first_mark(f)).label == "WORK SHARE - swimming" and (first_mark(f)).value == "71% of each session working" and (first_mark(f)).sub == "swimming 71% of each swimming session, from 67% in September; longest continuous 4:38, from 4:42" and Str.contains(words(f), "WORK SHARE - swimming"))
+		and List.all(swim, |f| (first_mark(f)).label == "WORK SHARE - swimming" and (first_mark(f)).value == "swimming 71% of each session" and (first_mark(f)).sub == "from 67% in September; longest continuous 4:38, from 4:42" and Str.contains(words(f), "WORK SHARE - swimming"))
 		and List.all(walk, |f| (last_mark(f)).label == "WORK SHARE" and (last_mark(f)).value == "not measured yet" and (last_mark(f)).sub == "walking sessions are 90% work or more, trained without rests" and (last_mark(f)).next == "walking sessions with rests between their efforts measure it" and !(Str.contains(words(f), "0% of each session")))
 }
 
