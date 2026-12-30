@@ -1303,3 +1303,23 @@ expect {
 	dbg List.take_first(wrong, 4)
 	Bool.True
 }
+
+# A settings card never stands as its heading alone: the last block a list
+# shows never opens a card whose next block it leaves hidden, at every
+# fixture's size and scroll
+expect List.all(
+	Shapes.settings_fixtures,
+	|f| List.all(
+		(Settings.laid(f.model, GateKit.measure)).shelves,
+		|l| {
+			n = Settings.shown_of(l)
+			group = |i| (List.get(l.frames, i)).map_ok(|fr| fr.group)
+			if n <= 1 {
+				Bool.True
+			} else {
+				last = Settings.off_of(l) + n - 1
+				group(last) == group(last - 1) or group(last + 1) != group(last)
+			}
+		},
+	),
+)

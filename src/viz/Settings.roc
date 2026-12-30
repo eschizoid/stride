@@ -873,8 +873,23 @@ Settings :: [].{
 	off_of : Shelf -> U64
 	off_of = |l| l.off.min(Scroll.last_offset(heights(l), room_h(l)))
 
+	# the blocks a list shows from its offset, as many as its room holds, but
+	# never a card's heading without the row under it: a card whose first
+	# row does not fit is left out whole, and its rows count among the rows
+	# hidden below the card above
 	shown_of : Shelf -> U64
-	shown_of = |l| Scroll.shown(heights(l), off_of(l), room_h(l))
+	shown_of = |l| {
+		n = Scroll.shown(heights(l), off_of(l), room_h(l))
+		group = |i| (List.get(l.frames, i)).map_ok(|f| f.group)
+		if n <= 1 {
+			n
+		} else {
+			last = off_of(l) + n - 1
+			# last >= 1 here, since n > 1
+			opens = group(last) != group(last - 1)
+			if (opens and group(last + 1) == group(last)) n - 1 else n
+		}
+	}
 
 	# each shown block with the top it is drawn at and its card's group
 	placed_blocks : Shelf -> List({ block : Block, top : F32, frame : Frame })

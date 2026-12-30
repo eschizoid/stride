@@ -23,6 +23,20 @@ GateCurve :: [].{
 	pace_rungs : List({ rung : Str, secs : I64, share : F32 })
 	pace_rungs = [{ rung: "5min", secs: 300, share: 1.06 }, { rung: "10min", secs: 600, share: 1.03 }, { rung: "20min", secs: 1200, share: 1.0 }]
 
+	# The engine's answer that a test is due for a curve's threshold, with
+	# its reason and the step it names for the curve's sport (Health.test_due
+	# in the engine), as `stride power-curve` and `pace-curve` give it
+	due_of : Str, Str -> Db.Due
+	due_of = |key, reason| {
+		verb = Curve.effort_verb(key)
+		noun = if (verb == "go") "session" else verb
+		next =
+			if (verb == "swim") "a 400 m and a 200 m swum flat out set a new one"
+			else if (Curve.is_pace(key)) "a 20-minute ${noun} as hard as you can hold, without stopping, sets a new threshold pace"
+			else "a 20-minute ${noun} as hard as you can hold sets a new FTP"
+		{ due: Bool.True, code: "no_hard_effort", reason, next }
+	}
+
 	# One power view per curve key and range. The range picks the story: 30
 	# days gained on the window before with a usable fit, so no test is due;
 	# 60 days fell back from the window before with a fit through steady
@@ -55,6 +69,8 @@ GateCurve :: [].{
 				{ cp: if (pace) r20 * 0.9 / 1000.0 else r20 * 0.9, w_prime: if (pace) 2.0 else 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
 			}
 		test = if (days == 90) { value: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, kind: "cp3-12", date: "2026-10-27" } else { value: 0.0, kind: "none", date: "none" }
+		# the engine's answer for a weak fit with no test in force: due
+		due = if (days == 60) due_of(key, "your 5, 10 and 20-minute bests of the last 90 days were not flat out") else Db.no_due
 		{
 			..base,
 			view: 1,
@@ -69,7 +85,7 @@ GateCurve :: [].{
 				prs,
 				pts: curve,
 				prev: prev,
-				info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False, due: Db.no_due },
+				info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False, due },
 			},
 		}
 	}
@@ -169,7 +185,7 @@ GateCurve :: [].{
 					[
 						{ name: "${c.name} new athlete", model: { ..m, curve: { ..m.curve, prs: List.map(m.curve.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), pts: keep5(m.curve.pts), prev: [], owed: List.keep_if([Curve.told_sport(m.curve.shown.fam)], |s| s != ""), info: { ..m.curve.info, thr: 0.0, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } } },
 						{ name: "${c.name} mixed rows", model: { ..m, curve: { ..m.curve, pts: List.keep_if(level, |p| p.dur_s != 600), prev: List.keep_if(m.curve.prev, |p| p.dur_s != 1200) } } },
-						{ name: "${c.name} too few for a fit", model: { ..m, curve: { ..m.curve, pts: List.keep_if(m.curve.pts, |p| p.dur_s < 1200), prev: List.keep_if(m.curve.prev, |p| p.dur_s < 1200), info: { ..m.curve.info, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } } },
+						{ name: "${c.name} too few for a fit", model: { ..m, curve: { ..m.curve, pts: List.keep_if(m.curve.pts, |p| p.dur_s < 1200), prev: List.keep_if(m.curve.prev, |p| p.dur_s < 1200), info: { ..m.curve.info, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False, due: GateCurve.due_of(c.model.curve.family, "too few hard 5 to 20-minute efforts in the last 90 days to check your ${if (Curve.is_pace(c.model.curve.family)) "threshold pace" else "FTP"}") } } } },
 						{ name: "${c.name} test under the derivation", model: { ..m, curve: { ..m.curve, info: { ..m.curve.info, test: { ..m.curve.info.test, value: m.curve.info.thr * 0.9 }, from_test: Bool.False } } } },
 						{ name: "${c.name} threshold unread", model: { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr_known: Bool.False } } } },
 						{ name: "${c.name} engine reason", model: reasoned(m) },
@@ -205,7 +221,7 @@ expect {
 	all = List.map(models, words)
 	shows = |s| List.any(all, |t| Str.contains(t, s))
 	shows("No threshold pace yet") and shows("Run 20 minutes without stopping twice within 60 days")
-		and shows("Test due: FTP now ") and shows("Your 5, 10 and 20-minute bests of the last 60 days were not flat out.") and shows("Too few hard 5 to 20-minute efforts in the last 90 days")
+		and shows("Test due: FTP now ") and shows("Your 5, 10 and 20-minute bests of the last 90 days were not flat out.") and shows("Too few hard 5 to 20-minute efforts in the last 90 days")
 		and shows("Set by your test on 10-27.")
 		and shows("no test due") and shows("Critical power ")
 		and shows("a marked test in a terminal: stride mark <id> 5k") and shows("a marked test in a terminal: stride mark <id> ftp20") and shows("Your recordings have few points, so these bests are measured over 5:13")

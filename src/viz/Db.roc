@@ -107,6 +107,7 @@ Db :: [].{
 	Fit : DbCurve.Fit
 	CurveInfo : DbCurve.CurveInfo
 	no_due = DbCurve.no_due
+	Due : DbCurve.Due
 	load_curve! = DbCurve.load_curve!
 	load_curve_prev! = DbCurve.load_curve_prev!
 	CurveKeys : DbCurve.CurveKeys
