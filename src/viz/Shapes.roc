@@ -243,7 +243,10 @@ Shapes :: [].{
 		n = List.len(ms)
 		fam_k = |fam| List.find_first_index(s.sports, |sp| sp.sport == fam) ?? 0
 		row = |fam, v, i| { month: (List.get(ms, i)) ?? "", load: if (List.contains(s.rest, i)) 0 else 600 + U64.to_i64_wrap((i * 37) % 400), spine_v: v, fit: fit_at(s, fam_k(fam), i), partial: i + 1 == n }
-		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, |v, i| row(sp.fam, v, i)) })
+		# a pace spine's fixture values are whole millimetres per second, held
+		# at the spine's own resolution (Db.spine_value)
+		at_scale = |kind, v| if (kind == "pace" and v > 0) Db.spine_value("pace", I64.to_f64(v) / 1000.0) else v
+		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, |v, i| row(sp.fam, at_scale(sp.kind, v), i)) })
 		base = GateKit.athlete_model(athlete_of(s), sz)
 		works = career_works(s)
 		races = career_races(s)

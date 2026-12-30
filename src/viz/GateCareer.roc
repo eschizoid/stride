@@ -47,7 +47,7 @@ GateCareer :: [].{
 				shape = if (t < 0.3) 1.0 - t else if (t < 0.85) 0.7 + (t - 0.3) * 0.7 else 1.08 - (t - 0.85) * (if (k % 2 == 0) -0.4 else 0.6)
 				gap = i == 9 or i == 10
 				fit = if (i < k) -1 else 200 + U64.to_i64_wrap((i * 53) % 400)
-				{ month: m, load: 900 + U64.to_i64_wrap((i * 37) % 600), spine_v: if (gap) 0 else GateKit.round_i(base * shape), fit, partial: i + 1 == n }
+				{ month: m, load: 900 + U64.to_i64_wrap((i * 37) % 600), spine_v: if (gap) 0 else if (kind == "pace") Db.spine_value("pace", I64.to_f64(GateKit.round_i(base * shape)) / 1000.0) else GateKit.round_i(base * shape), fit, partial: i + 1 == n }
 			},
 		)
 	}
