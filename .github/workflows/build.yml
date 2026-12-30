@@ -41,11 +41,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         # this job never builds, packages or tests the window, so the lift
-        # demo library (assets/demo/data) stays out of its checkout
+        # demo library (assets/demo/data) stays out of its checkout, all but
+        # the catalogue the engine's exercise search is generated from
         with:
           sparse-checkout: |
             /*
-            !/assets/demo/data/
+            !/assets/demo/data/*
+            /assets/demo/data/catalog.json
           sparse-checkout-cone-mode: false
 
       - name: Provide unzip on Windows runners that lack it
