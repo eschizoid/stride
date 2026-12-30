@@ -1762,8 +1762,8 @@ Curve :: [].{
 	}
 
 	# ── the signal a curve key draws. A family head draws power in watts; a
-	# pace key draws speed, carried through the rows in millimetres per
-	# second and read aloud as pace in the sport's own unit, so the dot
+	# pace key draws speed, carried through the rows in m/s as the engine
+	# stored it and read aloud as pace in the sport's own unit, so the dot
 	# further right is the faster one either way.
 	is_pace : Str -> Bool
 	is_pace = |curve|
