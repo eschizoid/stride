@@ -874,7 +874,7 @@ Career :: [].{
 		if (geom(model)).n >= 2 {
 			List.concat(tiles(model), List.concat([Marks.figure("career chart", chart_box(model))], if (strip_shown(model)) [Marks.figure("sport strip", comp_box(model))] else []))
 		} else if (geom(model)).n >= 1 {
-			List.append(tiles(model), Marks.figure("career chart", lone_box(model.win)))
+			if (strip_shown(model)) List.concat(tiles(model), [Marks.figure("career chart", chart_box(model)), Marks.figure("sport strip", comp_box(model))]) else List.append(tiles(model), Marks.figure("career chart", lone_box(model.win)))
 		} else {
 			[Marks.figure("career chart", lone_box(model.win))]
 		}
@@ -1655,6 +1655,9 @@ Career :: [].{
 		g = geom(model)
 		if g.n >= 2 {
 			Marks.draw!(frame, List.concat(chart_shapes(model, g), List.join(List.map(legend_placed(model, g, measure), |p| Marks.swatch_bar(p.swatch, Theme.sport_color(p.sport))))))
+		} else if g.n == 1 {
+			# a first month draws its sport mix under its line, as every page does
+			Marks.draw!(frame, List.concat(comp_shapes(model, g), List.join(List.map(legend_placed(model, g, measure), |p| Marks.swatch_bar(p.swatch, Theme.sport_color(p.sport))))))
 		}
 		Scene.draw!(frame, model, scene(model, measure))
 		# the tooltip for the strip segment under the pointer, drawn ABOVE the
@@ -1776,8 +1779,7 @@ Career :: [].{
 		# first, filling as the sweep runs, each part in its family's
 		# identity colour. Never a pie: an angle is harder to compare than a
 		# length.
-		parts = strip(model, g)
-		comp = Chart.shapes([Stacked({ box: { x: (List.first(List.map(parts, |p| p.x0))) ?? g.plot_l, y: comp_y(model), w: List.fold(parts, 0.0, |a, p| a + p.seg), h: 12.0 }, parts: List.map(parts, |p| { len: p.seg, role: Sport(p.sport) }), dir: Right })])
+		comp = comp_shapes(model, g)
 		# the race times page draws the strip alone, its table being text
 		if (CareerRaces.is_races(g.cur.kind)) comp else List.join([Chart.shapes(series), dots, comet, comp])
 	}
@@ -2064,7 +2066,7 @@ Career :: [].{
 		g = geom(model)
 		# a page with under two months writes its one line in the chart's
 		# card, wrapped to the plot's width
-		lone = lone_box(model.win)
+		lone = if (g.n == 1 and strip_shown(model)) chart_box(model) else lone_box(model.win)
 		room = Marks.room(lone)
 		said = |s| List.map_with_index(Wrap.to_width(s, g.plot_r - room.x, |t| measure(t, 14.0, Data)), |ln, i| fix(Scene.data(ln, 14.0, ink_muted), room.x, room.y + U64.to_f32(i) * 18.0, Left, lone))
 		body =
@@ -2072,9 +2074,9 @@ Career :: [].{
 				said(Chrome.first_run_text(model.coach.on))
 			} else if g.n < 2 and CareerRaces.is_races(g.cur.kind) {
 				# the race times need no month axis, so one month shows its table
-				List.concat(tile_texts(model, g, measure), CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), agent: model.coach.on, x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone))
+				List.join([tile_texts(model, g, measure), legend_texts_of(model, g, measure), CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), agent: model.coach.on, x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone)])
 			} else if g.n < 2 {
-				List.concat(tile_texts(model, g, measure), said(one_month_text))
+				List.join([tile_texts(model, g, measure), legend_texts_of(model, g, measure), said(one_month_text)])
 			} else {
 				chart_texts(model, g, measure)
 			}
@@ -2135,11 +2137,39 @@ Career :: [].{
 		card_texts
 	}
 
+	# the composition strip: one stack of every family by session count,
+	# filling as the sweep runs
+	comp_shapes : Ui.Model, Geom -> List(Marks.Shape)
+	comp_shapes = |model, g| {
+		parts = strip(model, g)
+		Chart.shapes([Stacked({ box: { x: (List.first(List.map(parts, |p| p.x0))) ?? g.plot_l, y: comp_y(model), w: List.fold(parts, 0.0, |a, p| a + p.seg), h: 12.0 }, parts: List.map(parts, |p| { len: p.seg, role: Sport(p.sport) }), dir: Right })])
+	}
+
+	# the strip's legend (legend_placed): each entry's name, count and
+	# share, a compact entry's without its share, fixed text in the strip's
+	# card
+	legend_texts_of : Ui.Model, Geom, Scene.Measure -> List(Labels.Label(Scene.Item))
+	legend_texts_of = |model, g, measure| {
+		strip_card = comp_box(model)
+		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
+		List.join(
+			List.map(
+				legend_placed(model, g, measure),
+				|p| List.concat(
+					[
+						fix(Scene.prose(p.name, legend_size, Theme.ink_muted), p.name_x, p.y, Left, strip_card),
+						fix(Scene.data(p.count, legend_size, Theme.ink), p.count_r, p.y, Right, strip_card),
+					],
+					if (p.share == "") [] else [fix(Scene.data(p.share, legend_size, Theme.ink_faint), p.share_r, p.y, Right, strip_card)],
+				),
+			),
+		)
+	}
+
 	chart_texts : Ui.Model, Geom, Scene.Measure -> List(Labels.Label(Scene.Item))
 	chart_texts = |model, g, measure| {
 		win_w = model.win.w
 		card = chart_box(model)
-		strip_card = comp_box(model)
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		units = model.units
@@ -2302,18 +2332,7 @@ Career :: [].{
 		# the strip's legend (legend_placed): each entry's name, count and
 		# share, a compact entry's without its share, fixed text in the
 		# strip's card
-		legend_texts = List.join(
-			List.map(
-				legend_placed(model, g, measure),
-				|p| List.concat(
-					[
-						fix(Scene.prose(p.name, legend_size, ink_muted), p.name_x, p.y, Left, strip_card),
-						fix(Scene.data(p.count, legend_size, Theme.ink), p.count_r, p.y, Right, strip_card),
-					],
-					if (p.share == "") [] else [fix(Scene.data(p.share, legend_size, ink_faint), p.share_r, p.y, Right, strip_card)],
-				),
-			),
-		)
+		legend_texts = legend_texts_of(model, g, measure)
 		# the race times page writes its table where the panels stand
 		if CareerRaces.is_races(g.cur.kind) {
 			inner = Marks.room(card)

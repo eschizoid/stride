@@ -1131,3 +1131,16 @@ expect {
 	}
 	!(List.is_empty(pages)) and List.all(pages, |e| named(short(e.model)))
 }
+
+# a first month of two sports or more draws its sport mix under the line
+# that says the charts start with a second month, as every page does
+expect {
+	a = GateKit.first_athlete
+	m0 = GateCareer.career_model(GateKit.athlete_model(a, { w: 980.0, h: 600.0 }), a)
+	m = { ..m0, career: { ..m0.career, spines: List.map(m0.career.spines, |s| { ..s, rows: List.take_last(s.rows, 1) }) } }
+	texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
+	(Career.geom(m)).n == 1
+		and Career.strip_shown(m)
+		and List.any(Career.boxes(m), |b| Str.contains(b.key, "sport strip"))
+		and List.contains(texts, Career.one_month_text) or List.any(texts, |t| Str.starts_with(t, "fastest time"))
+}
