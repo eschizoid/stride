@@ -379,7 +379,6 @@ Heat :: [].{
 
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {
-		win_h = model.win.h
 		panel = Labels.panel(model.win)
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint

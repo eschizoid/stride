@@ -862,7 +862,6 @@ Plan :: [].{
 	frame_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	frame_texts = |model, measure| {
 		win_w = model.win.w
-		win_h = model.win.h
 		panel = Labels.panel(model.win)
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
