@@ -5,6 +5,7 @@ import core.Fmt
 import core.Laps
 import core.Series
 import core.Sports
+import core.Say
 import core.Units
 import core.WorkShare
 import BestsNote
@@ -526,7 +527,7 @@ Trace :: [].{
 	note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	note_rows = |model, measure|
 		if wbal_unknown(model) {
-			reason_rows(measure, model.trace.wbal.why, (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
+			reason_rows(measure, Say.step(model.coach.on, model.trace.wbal.why), (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
 		} else {
 			[]
 		}

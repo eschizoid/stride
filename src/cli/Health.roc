@@ -575,8 +575,9 @@ Health :: [].{
 	# on easy sessions, in the sport's own words
 	unjudged_why : Str -> Str
 	unjudged_why = |fam| {
-		noun = if (fam == "Run") "runs" else if (fam == "Ride") "rides" else if (fam == "Rowing") "rows" else if (fam == "Swim") "swims" else "sessions"
-		"with no heart rate, stride can't tell whether those ${noun} were hard, so it may come from easy ${noun}"
+		noun = if (fam == "Run") "runs" else if (fam == "Ride") "rides" else if (fam == "Rowing") "rowing sessions" else if (fam == "Swim") "swims" else "sessions"
+		easy = if (fam == "Rowing") "ones" else noun
+		"with no heart rate, stride can't tell whether those ${noun} were hard, so it may come from easy ${easy}"
 	}
 
 	set_line : [Metric, Imperial], Row -> Str
@@ -2050,7 +2051,7 @@ expect {
 	area = Health.thresholds_area(Metric, [erg], [], [])
 	erg.source == "unjudged"
 		and Health.set_line(Metric, erg) == "from your best 20 minutes in 60 days, 108 W, none of them judged by heart rate"
-		and erg.next == "with no heart rate, stride can't tell whether those rows were hard, so it may come from easy rows; a heart-rate strap on one hard session, or a 20-minute test, recent race or best time told to stride (${Health.told_how("power", "Rowing", "")}), settles it"
+		and erg.next == "with no heart rate, stride can't tell whether those rowing sessions were hard, so it may come from easy ones; a heart-rate strap on one hard session, or a 20-minute test, recent race or best time told to stride (${Health.told_how("power", "Rowing", "")}), settles it"
 		and told.source == "self_reported"
 		and water.source == "unjudged" and !(Str.contains(water.next, "told to stride"))
 		and area.summary == "1 of 1 set, not confirmed by heart rate: rowing"

@@ -80,7 +80,7 @@ Settings :: [].{
 		else if (k == "age") "Read by the zone check, beside Tanaka's formula for maximum heart rate."
 		else if (k == "strength_log_weight") "How you enter a pair of dumbbells in Strava's strength log: each hand, or both together."
 		else if (k == "workout_is_lifting") "On, your Workouts leave the easy and hard split even without sets, as lifting does. Off unless on."
-		else if (k == "weather_place") "The name the forecast is shown by. `stride weather place <name>` looks a town up."
+		else if (k == "weather_place") "The place the forecast is for. `stride weather place <name>` looks a town up and sets it."
 		else if (k == "coach_panel") "A terminal beside your training where your own coaching agent reads stride's numbers. Unset, it is ${Bus.coach_default_text}."
 		else if (k == "coach_agent") "What the panel runs. Auto picks whichever agent is installed."
 		else if (k == "coach_resume") "Opening the panel returns to your last conversation as you left it. On unless off."
@@ -92,7 +92,7 @@ Settings :: [].{
 	note_for : Ui.Model, Str -> Str
 	note_for = |model, k|
 		if (k == "timezone" and stored(model, "timezone") == "" and stored(model, "utc_offset_minutes") == "") "${note_of(k)} ${Db.sentence(Say.utc_days)}"
-		else if (k == "weather_place") Say.coach_or(model.coach.on, "The name the forecast is shown by. The coach looks a town up for you.", note_of(k))
+		else if (k == "weather_place") Say.coach_or(model.coach.on, "The place the forecast is for. Tell the coach a town and it sets it.", note_of(k))
 		else note_of(k)
 
 	# the unit a number's field is followed by

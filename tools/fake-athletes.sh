@@ -1609,7 +1609,7 @@ $unlike"
     # is read by was not recorded
     row_id="$(sqlite3 "$db" "SELECT id FROM activities WHERE sport_type = 'Rowing' ORDER BY start_local LIMIT 1")"
     row_work="$(run activity "$row_id" 2> "$fx/activity-row.log" | grep '^work ' || true)"
-    [ "$row_work" = "work   rowing or resting: can't tell - no stroke-rate stream, nor a distance stream from an erg's monitor (a total distance alone places no stroke)" ] || fail "activity $row_id does not say her row was recorded without the signal a row is read by (work line: '$row_work')"
+    [ "$row_work" = "work   rowing or resting: can't tell - no stroke rate was recorded, nor a distance from an erg's monitor" ] || fail "activity $row_id does not say her row was recorded without the signal a row is read by (work line: '$row_work')"
     # her fitness per sport, as `summary` reports it: her runs (two a week)
     # and her rides (one) each carry a fitness of their own, the riding one
     # smaller than the running one, and every family she trains is inside
@@ -1848,7 +1848,7 @@ $unworked"
       unread="$(sqlite3 "$db" "SELECT COUNT(*) FROM activity_metrics WHERE activity_id IN ($((base_id + 2000)), $((base_id + 2001)), $((base_id + 2002))) AND work_basis IS NULL AND work_reason = 'too_sparse'")"
       [ "$unread" = 3 ] || fail "$unread of her three lake swims store no work share for being too sparse"
       lake_work="$(run activity $((base_id + 2000)) 2> "$fx/activity-lake.log" | grep '^work ' || true)"
-      [ "$lake_work" = "work   swimming or resting: can't tell - most samples lie further apart than the longest gap stride bridges" ] || fail "activity $((base_id + 2000)) does not say her lake swim is too sparse to read (work line: '$lake_work')"
+      [ "$lake_work" = "work   swimming or resting: can't tell - the recording's points are too far apart to read" ] || fail "activity $((base_id + 2000)) does not say her lake swim is too sparse to read (work line: '$lake_work')"
       ;;
     walker)
       unworked="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(walk_work_check)")" || fail "the walk work check's SQL failed"

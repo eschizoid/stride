@@ -66,7 +66,7 @@ Say :: [].{
 			{ terminal: "a rating on Strava's save screen (\"How did that activity feel?\") or ${rate} scores one from your rating", coach: "rate how hard it felt on Strava, or tell the coach" },
 			{ terminal: "a rating (${rate}) or, with neither,", coach: "a rating on Strava or one told to the coach, or, with none of these," },
 			{ terminal: "a rating (${rate})", coach: "a rating on Strava or one told to the coach" },
-			{ terminal: "a run marked as a 5K or 3K test counts at every duration (${mark("5k")})", coach: "a run you tell the coach was a 5K or 3K test counts at every duration" },
+			{ terminal: "a run marked as a 5K or 3K test counts as all-out at every duration (${mark("5k")})", coach: "a run you tell the coach was a 5K or 3K test counts as all-out at every duration" },
 			{ terminal: "marked with `stride mark <id> tt30 --apply-zones`", coach: "you tell the coach was a test" },
 		],
 		List.join(
@@ -75,6 +75,7 @@ Say :: [].{
 				|t| [
 					{ terminal: "or a marked test: ${mark(t.kind)}", coach: "or tell the coach which ${t.noun} was ${t.words}" },
 					{ terminal: "once marked as a test (${mark(t.kind)})", coach: "once you tell the coach it was a test" },
+					{ terminal: "marked as a test (${mark(t.kind)})", coach: "told to the coach as a test" },
 					{ terminal: "${t.words} (${mark(t.kind)})", coach: "${t.words} you tell the coach about" },
 				],
 			),

@@ -596,7 +596,7 @@ the family's hours per month, as on every page. A beginner's run/walks that grow
 longest run to three quarters and half an hour read as two clouds of dots rising left to right. A session of the sport
 and place whose share is not told, or that was not read, draws no dot: the share panel's title row counts them and gives
 the engine's reason for the most of them,
-`3 of 38 sessions have no share - swimming or resting: can't tell - most samples lie further apart than the longest gap stride bridges`, or the
+`3 of 38 sessions have no share - swimming or resting: can't tell - the recording's points are too far apart to read`, or the
 longest panel's title row where the share panel's leaves too little room, cut with three dots to the plot's edge, so no
 session reads as a measured 0 %. The family's segment beside the title reads `work share`, or the sport and place where
 the family has more than one work page (`walking`, `hiking`), a sport type other than the family's head in its own words
@@ -2824,7 +2824,7 @@ words, so beside the coach panel the reading takes two or three rows and is neve
 told, or that was not read, says why as every note on a missing number does (docs/design.md, rule 8): a status behind
 the gold dot, what stride can't tell (`Running or walking: can't tell`), and the engine's cause as its bullet,
 `One steady pace between a walk and a jog, which speed alone can't place.`,
-`Most samples lie further apart than the longest gap stride bridges.`, `No cadence or distance stream.`; it writes no
+`The recording's points are too far apart to read.`, `No cadence or distance stream.`; it writes no
 percent. A session of a sport the reader does not read, lifting among them, and one with no reading stored have no rows,
 the lifting session's exercises line standing as before.
 
