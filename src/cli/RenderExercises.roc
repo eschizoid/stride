@@ -159,10 +159,10 @@ RenderExercises :: [].{
 	}
 
 	pain_message : Str -> Str
-	pain_message = |w| "stride can't tell which exercises are right for something that hurts (\"${w}\"); tell the coach, or leave a part out with without=, e.g. `stride exercises legs without=squats`; nothing was searched"
+	pain_message = |_| "stride can't tell which exercises are right for something that hurts; tell the coach, or leave a part out with without=<word>, for example without=knee"
 
 	negation_message : Str -> Str
-	negation_message = |w| "the words say what not to do (\"${w}\"), which stride does not guess at: give what is wanted, and what to leave out with without=, e.g. `stride exercises legs without=squats`; nothing was searched"
+	negation_message = |_| "stride exercises searches by movement, body part, equipment or exercise name only - to leave something out, add without=<word>, for example without=knee"
 
 	without_message : Str -> Str
 	without_message = |v| "without=${v}: stride reads no movement, muscle, equipment or exercise name in it; give one, e.g. without=squats or without=barbell; nothing was searched"
@@ -393,8 +393,8 @@ expect {
 }
 
 # the refusals' sentences, pinned whole
-expect RenderExercises.pain_message("hurts") == "stride can't tell which exercises are right for something that hurts (\"hurts\"); tell the coach, or leave a part out with without=, e.g. `stride exercises legs without=squats`; nothing was searched"
-expect RenderExercises.negation_message("no") == "the words say what not to do (\"no\"), which stride does not guess at: give what is wanted, and what to leave out with without=, e.g. `stride exercises legs without=squats`; nothing was searched"
+expect RenderExercises.pain_message("hurts") == "stride can't tell which exercises are right for something that hurts; tell the coach, or leave a part out with without=<word>, for example without=knee"
+expect RenderExercises.negation_message("no") == "stride exercises searches by movement, body part, equipment or exercise name only - to leave something out, add without=<word>, for example without=knee"
 expect RenderExercises.without_message("easy") == "without=easy: stride reads no movement, muscle, equipment or exercise name in it; give one, e.g. without=squats or without=barbell; nothing was searched"
 
 # without= leaves out what it reads as, a movement, a muscle, a thing or a
