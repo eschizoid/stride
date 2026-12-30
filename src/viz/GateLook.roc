@@ -125,22 +125,47 @@ GateLook :: [].{
 	judge = |face| |f| {
 		placed = Shapes.scene_of(f.model, face)
 		marks = Shapes.marks_of(f.model, face)
-		List.join([outside(f.model.win.w, placed), dotted(placed), parted(placed), counts_out(placed, marks), title_row(f.model.win.w, placed, marks), bottoms(marks)])
+		List.map(List.join([outside(f.model.win.w, placed), dotted(placed), parted(placed), counts_out(placed, marks), title_row(f.model.win.w, placed, marks), bottoms(marks)]), |e| "[view ${U8.to_str(f.model.view)}] ${e}")
 	}
 
 	failures : Scene.Measure -> List(Str)
 	failures = |face| Shapes.failures(judge(face), fixtures)
+
+	# the fixtures in the built-in face, laid out as the gate measures them
+	builtin_failures : List(Str)
+	builtin_failures = Shapes.failures(judge(GateKit.builtin_measure), List.map(fixtures, |f| { ..f, model: GateKit.builtin_model(f.model) }))
+
+	# each kind of failure once, its first fixture's, for a run to print
+	kinds : List(Str) -> List(Str)
+	kinds = |fs|
+		(
+			List.fold(
+				fs,
+				{ seen: [], out: [] },
+				|acc, f| {
+					what = (List.last(Str.split_on(f, ": "))) ?? f
+					tail = Str.join_with(List.drop_first(Str.split_on(what, "'"), 2), "'")
+					view = (List.first(Str.split_on(what, "'"))) ?? ""
+					kind = Str.concat(view, Str.from_utf8_lossy(List.keep_if(Str.to_utf8(tail), |b| b < '0' or b > '9')))
+					if (List.contains(acc.seen, kind)) acc else { seen: List.append(acc.seen, kind), out: List.append(acc.out, f) }
+				},
+			)
+		).out
 }
 
 # Every held view keeps the shared look in the face the window draws.
 expect {
 	fails = GateLook.failures(GateKit.measure)
-	dbg List.take_first(fails, 40)
+	dbg List.take_first(GateLook.kinds(fails), 60)
 	fails == []
 }
 
 # and in the platform's built-in face
-expect GateLook.failures(GateKit.builtin_measure) == []
+expect {
+	fails = GateLook.builtin_failures
+	dbg List.take_first(GateLook.kinds(fails), 30)
+	fails == []
+}
 
 # Each rule fails what it names: a text past the edge, three dots, a unit
 # left alone, a count outside its card, a title row short of the edge,

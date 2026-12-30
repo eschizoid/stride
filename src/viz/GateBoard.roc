@@ -151,6 +151,10 @@ GateBoard :: [].{
 	board_models = board_models_in(GateKit.prose_font)
 
 	# every board fixture, its event names fitted in `face`
+	# the boards in the built-in face, the gate measuring them as they lay out
+	board_models_builtin : List({ name : Str, model : Ui.Model })
+	board_models_builtin = List.map(board_models_in(GateKit.builtin_font), |f| { ..f, model: GateKit.builtin_model(f.model) })
+
 	board_models_in : Text.Font -> List({ name : Str, model : Ui.Model })
 	board_models_in = |face| {
 		per_athlete = List.join(
@@ -269,7 +273,7 @@ GateBoard :: [].{
 # in the brand faces and in the built-in face; no text over a chip, a
 # tile, a load bar or a planned load bar
 expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models) == []
-expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_in(GateKit.builtin_font)) == []
+expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_builtin) == []
 
 # the forecast check's line is placed on every board with a projection,
 # in the brand faces and in the built-in face alike: the measured check
@@ -280,9 +284,9 @@ expect {
 		List.all(
 			models,
 			|f| {
-				texts = List.map(Board.owned(f.model, measure), |o| o.key)
-				# a line a Narrow view cut ends in three dots after a start of it
-				drawn = |s| List.any(texts, |t| Str.starts_with(t, "'${s}") or (Board.narrow(f.model.win.w) and Str.ends_with(t, "...'") and Str.starts_with("'${s}", Str.drop_suffix(t, "...'"))))
+				owned = Board.owned(f.model, measure)
+				# a line a narrow room wraps reads whole across its lines
+				drawn = |s| GateKit.writes(owned, s)
 				measured = drawn("8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put")
 				short = drawn("too little history yet to check the forecast at 2 weeks out")
 				if (Str.contains(f.name, "event=0")) measured and !short
@@ -290,7 +294,7 @@ expect {
 				else !measured and !short
 			},
 		)
-	shows(GateBoard.board_models, GateKit.measure) and shows(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure)
+	shows(GateBoard.board_models, GateKit.measure) and shows(GateBoard.board_models_builtin, GateKit.builtin_measure)
 }
 
 # the projection fixtures draw what the gate claims: a board whose event
@@ -421,7 +425,7 @@ expect {
 			},
 		)
 	brand = failed(GateKit.prose_font)
-	builtin = failed(GateKit.builtin_font)
+	builtin = List.map(failed(GateKit.builtin_font), |f| { ..f, model: GateKit.builtin_model(f.model) })
 	says(brand, GateKit.measure)
 		and says(builtin, GateKit.builtin_measure)
 		and GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), brand) == []
@@ -460,7 +464,7 @@ expect {
 			},
 		)
 	brand = low(GateKit.prose_font)
-	builtin = low(GateKit.builtin_font)
+	builtin = List.map(low(GateKit.builtin_font), |f| { ..f, model: GateKit.builtin_model(f.model) })
 	lowest(brand, GateKit.measure)
 		and lowest(builtin, GateKit.builtin_measure)
 		and GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), brand) == []
@@ -599,7 +603,7 @@ expect {
 # every board that draws a projection, judged as GateBoard.card_failures states,
 # in the brand faces and in the built-in face
 expect GateBoard.card_failures(GateBoard.board_models, GateKit.measure) == []
-expect GateBoard.card_failures(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure) == []
+expect GateBoard.card_failures(GateBoard.board_models_builtin, GateKit.builtin_measure) == []
 
 # the event the projection reaches is marked on the projection's last day
 expect {
@@ -636,7 +640,7 @@ expect {
 				List.all(placed, |p| p.box.y + p.box.h <= g.top + 0.5 and !(List.any(pts, |q| q.x >= p.box.x and q.x <= p.box.x + p.box.w and q.y >= p.box.y and q.y <= p.box.y + p.box.h)))
 			},
 		)
-	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure)
+	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_builtin, GateKit.builtin_measure)
 		and List.any(GateBoard.board_models, |f| Board.key_rows(f.model) >= 2 and !(List.is_empty(f.model.board.proj_check)) and Load.split_shown(Board.range_parts(f.model)))
 }
 
@@ -676,7 +680,7 @@ expect {
 					and List.all(placed, |p| (p.box.x + p.box.w - (g.left - Theme.tick_gap)).abs() < 0.5 and p.item.color == Theme.ink_faint)
 			},
 		)
-	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure)
+	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_builtin, GateKit.builtin_measure)
 }
 
 # On every board that plots: the end values are ink at value_size, each
@@ -764,8 +768,9 @@ expect {
 }
 
 # The board's title row: the range control ends a group gap short of the
-# status chip, which ends on the content's right edge on the same line,
-# or with no day to read the chip from the range ends there, at every
+# status chip, which ends on the content's right edge on the same line, or
+# where both do not fit one line each ends there on a line of its own, or
+# with no day to read the chip from the range ends there, at every
 # board model's width, on the lead's line or on the line under it; a click
 # on its middle segment picks 60 days, and one past it picks none.
 expect List.all(
@@ -776,7 +781,8 @@ expect List.all(
 		v = Board.verdict_box(m)
 		y = c.box.y + 1.0
 		edge = Theme.right_edge(m.win.w)
-		placed = if (List.is_empty(m.data)) (Segmented.end(c) - edge).abs() < 0.01 else (Segmented.end(c) + Theme.group_gap - v.x).abs() < 0.01 and (v.x + v.w - edge).abs() < 0.01 and v.y == c.box.y
+		same_line = v.y == c.box.y
+		placed = if (List.is_empty(m.data)) (Segmented.end(c) - edge).abs() < 0.01 else if (same_line) (Segmented.end(c) + Theme.group_gap - v.x).abs() < 0.01 and (v.x + v.w - edge).abs() < 0.01 else (Segmented.end(c) - edge).abs() < 0.01 and (v.x + v.w - edge).abs() < 0.01 and v.y > c.box.y
 		placed
 			and List.map(c.segs, |s| s.on) == [Bool.False, Bool.True, Bool.False]
 			and Segmented.hit(c, Segmented.end(c) - 60.0, y) == Ok(1)

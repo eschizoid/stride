@@ -1413,7 +1413,7 @@ Curve :: [].{
 	hint_text = "1/2/3 or click a window   TAB ${Chrome.tab_word(1)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	loading_note : Str
-	loading_note = "loading..."
+	loading_note = "loading"
 
 	# a line wrapped between words to a width in a face (Wrap.to_room)
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
@@ -1639,20 +1639,26 @@ Curve :: [].{
 	row_start = |r| List.fold([r.sports.box, r.range.box, r.modes.box, r.toggle.box], 1000000.0, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
 
 	# The view's title row (Chrome.title_row): its lead names the curve, and
-	# its controls are the whole row, every sport that fits the content,
-	# right-aligned; where they do not fit beside the lead, the lead takes
-	# the line and the controls the next, and the view under them moves
-	# down by the row's drop.
-	title_row_of : Ui.Model -> Chrome.TitleRow
-	title_row_of = |model| {
-		bare = row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, 0.0)
-		Chrome.title_row(Scene.measure_of(model), model.win.w, title_text(model.curve.shown.fam), [Theme.right_edge(model.win.w) - row_start(bare)])
+	# its controls are the row's, right-aligned. Beside the lead the row
+	# keeps the sports that fit after it, the one on screen always among
+	# them, as a wide row does; where even that does not fit, the lead
+	# takes the line and the whole row the next, and the view under them
+	# moves down by the row's drop.
+	controls_of : Ui.Model -> Row
+	controls_of = |model| {
+		lead_w = Scene.measure_of(model)(title_text(model.curve.shown.fam), Theme.lead_size(model.win.w), Prose)
+		reserve = Theme.edge_l + lead_w + Theme.group_gap
+		beside = row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, reserve)
+		if (row_start(beside) >= reserve - 0.01) beside else row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, 0.0)
 	}
+
+	title_row_of : Ui.Model -> Chrome.TitleRow
+	title_row_of = |model| Chrome.title_row(Scene.measure_of(model), model.win.w, title_text(model.curve.shown.fam), [Theme.right_edge(model.win.w) - row_start(controls_of(model))])
 
 	row_of : Ui.Model -> Row
 	row_of = |model| {
-		bare = row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, 0.0)
-		dy = (title_row_of(model)).y - Theme.chip_top
+		bare = controls_of(model)
+		dy = ((List.first((title_row_of(model)).ys)) ?? (title_row_of(model)).y) - Theme.chip_top
 		{ ..bare, sports: Segmented.down(bare.sports, dy), range: Segmented.down(bare.range, dy), modes: Segmented.down(bare.modes, dy), toggle: Segmented.down(bare.toggle, dy) }
 	}
 
@@ -2129,11 +2135,12 @@ expect {
 }
 
 # a long line wraps greedily at word breaks, a word wider than the line
-# keeps a line of its own, and a line that fits stays one
+# is broken where the line ends (Wrap.to_room), and a line that fits
+# stays one
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size / 16.0
 	Curve.wrap_to(m, "aa bb cc dd", 16.0, Prose, 5.0) == ["aa bb", "cc dd"]
-		and Curve.wrap_to(m, "aa bbbbbbb cc", 16.0, Prose, 5.0) == ["aa", "bbbbbbb", "cc"]
+		and Curve.wrap_to(m, "aa bbbbbbb cc", 16.0, Prose, 5.0) == ["aa", "bbbbb", "bb", "cc"]
 		and Curve.wrap_to(m, "aa bb", 16.0, Prose, 20.0) == ["aa bb"]
 }
 
