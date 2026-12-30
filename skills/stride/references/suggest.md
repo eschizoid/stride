@@ -9,33 +9,25 @@ Antigravity, `$stride:stride suggest "<words>"` in Codex. Everything after `sugg
 
 ## 1. Search
 
-Pass the athlete's words as they wrote them, on stdin, so no shell reads them: a quote, a backtick or `$(...)` in an ask
-stays text. Run exactly this, with their words on the middle line:
+Turn what the athlete said into the library's words, and search with those, never with their sentence: what they want (a
+movement, a muscle or body part, what they own, an exercise's name) as the words, and what to leave out as `without=`:
 
-```sh
-stride exercises - --json <<'ASK'
-some exercise for pulls
-ASK
-```
+- "some exercise for pulls, I only have dumbbells": `stride exercises pull with dumbbells --json`;
+- "legs, but no squats, and I have no bench": `stride exercises legs without=squats without=bench --json`;
+- "something for my back at home": `stride exercises back no equipment --json`, and ask what they own.
 
-A line of theirs that reads `ASK` alone would end the words early; drop that line. Never put their words inside the
-command's own quotes.
+The words you write are the library's own (`pull`, `push`, `squat`, `lunge`, `hinge`, `carry`, `core`, `power`,
+`mobility`, `cardio`; `lats`, `back`, `legs`, `glutes`, `lower back`; `dumbbell`, `band`, `bench`, `no equipment`;
+`one side`; an exercise's name, `split squat`, `bench press`). Words of one kind widen, words of different kinds narrow.
+Each `without=` value is one movement, muscle, thing or name, and also leaves out every exercise named with it
+(`without=squats` leaves out a pistol squat). Never put "no", "not", "without", "except", "avoid" or a word of pain in
+the words: the search refuses them (`negation_in_words`, `pain_in_words`), and a `without=` it cannot read is
+`bad_without`. Read `words` and `without` in the answer: they say how each was read.
 
-The search reads each word as a movement (`pull`, `push`, `squat`, `lunge`, `hinge`, `carry`, `core`, `power`,
-`mobility`, `cardio`), a muscle or body part (`lats`, `back`, `legs`, `glutes`), equipment (`dumbbell`, `band`, `bench`,
-`no equipment`), one side at a time, or words of exercises' names (`split squat`, `bench press`). Words of one kind
-widen, words of different kinds narrow, and `no`, `not`, `without`, `except` or `avoid` leaves out what follows. Read
-`words` first: it says how each word was read, `left_out: true` on what was left out.
-
-- `unread` holds the words the search did not read. A condition the athlete states is one (`easy`, `home`, `beginner`):
-  weigh it yourself; never drop it. When they say where they train but not what they own, ask, or search again with what
-  they said they own (`pull with dumbbells`, `pull no equipment`). `cut: true` means the ask was longer than the search
-  reads; the rest is in `unread`.
-- `hurts` holds a part they said hurts (`knee` in "my knee hurts"). The search never uses it; section 2 says what you
-  do.
+- `unread` holds the words the search did not read. Search again with the library's words for what you meant.
+  `cut: true` means the ask was longer than the search reads; the rest is in `unread`.
 - `none_reason_code: no_match` means the words were read but nothing matches them together: search with fewer words (the
-  movement alone) and say which condition left nothing. `nothing_read` means no word was read: ask what they want to
-  work, or search the movement they meant.
+  movement alone) and say which condition left nothing. `nothing_read` means no word was read.
 - The order is the library's, never a ranking. Each match carries `movements`, `muscles` with each one's `share` of its
   lead muscle, `needs` (with `needs_known`; `needs_words` says it in words), `one_side`, `mistakes`, `reasons`,
   `matched_by`, and the athlete's log of it: `logged`, `last_logged`, `sessions`, `logged_as` (the names they logged it
@@ -51,13 +43,13 @@ Before you pick, read what bears on the choice:
   ("Dumbbell Row"): ask which one they do before you call it new.
 - **Their plan and load.** `stride plan --json`: a hard session of the same muscles tomorrow, or form deep in
   `high_modeled_fatigue`, bears on what you add.
-- **What hurts.** For a part in `hurts`, or one they name another way, first ask what makes it hurt. Until you know,
-  leave out every exercise that loads it, read from its `muscles` and from its `mistakes`, whose `region` names where a
-  fault shows, and say so once in the picks' `left out:` line
-  (`left out: 3 that load your knee, because you said it hurts`). Stride judges nothing about a hurt, and neither do
-  you: never name a cause or an injury. Pain that is sharp, comes with swelling, or has lasted more than a week or two
-  is for a doctor or a physiotherapist: say so plainly, once, and pick nothing that loads that part until they have seen
-  it. Keep the left-out line short: one sentence, about 110 characters at most.
+- **What hurts.** For a part the athlete says hurts, first ask what makes it hurt. Until you know, leave out every
+  exercise that loads it, read from its `muscles` and from its `mistakes`, whose `region` names where a fault shows, and
+  say so once in the picks' `left out:` line (`left out: 3 that load your knee, because you said it hurts`). Stride
+  judges nothing about a hurt, and neither do you: never name a cause or an injury. Pain that is sharp, comes with
+  swelling, or has lasted more than a week or two is for a doctor or a physiotherapist: say so plainly, once, and pick
+  nothing that loads that part until they have seen it. Keep the left-out line short: one sentence, about 110 characters
+  at most.
 - **What they own.** Pick only from what they own; an exercise with `needs_known: false` needs what is not known from
   its name, so ask before you pick it.
 - **Their level.** An athlete with no strength sessions, or who says they are starting out, is a beginner.

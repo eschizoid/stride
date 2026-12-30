@@ -38,9 +38,9 @@ Command := [
 	## file or from stdin when the argument is `-`
 	StrengthImport(Str),
 
-	## the library's exercises the words find (#1228), the words as the
-	## athlete wrote them, joined by spaces
-	Exercises(Str),
+	## the library's exercises the words find (#1228), joined by spaces, and
+	## the `without=` values that leave exercises out
+	Exercises({ words : Str, without : List(Str) }),
 	Version,
 
 	## the window's self-published bus capabilities (#439): views, directive
@@ -257,7 +257,7 @@ Command := [
 			["strength", "import", file] => Ok(StrengthImport(file))
 			["strength", "import", ..] => Err(Usage("strength import <file|-> — the JSON Strava's connector returned for one or more workouts, `-` to read it from stdin"))
 			["exercises"] => Err(Usage(exercises_usage))
-			["exercises", .. as words] if !(Str.is_empty(Str.trim(Str.join_with(words, "")))) => Ok(Exercises(Str.trim(Str.join_with(words, " "))))
+			["exercises", .. as rest] if !(Str.is_empty(Str.trim(Str.join_with(rest, "")))) => Ok(Exercises(exercises_args(rest)))
 			["exercises", ..] => Err(Usage(exercises_usage))
 			["viz"] => Ok(VizCaps)
 			["viz", "tick"] => Ok(VizTick({ ack: True }))
@@ -624,7 +624,7 @@ Command := [
 		## the library's exercises plain words find: a movement, a muscle or
 		## body part, equipment or a name. No match is a payload fact, not an
 		## error, so no codes beyond the universal set
-		errs(reads("exercises", [req_ex("<words|->", "pull with dumbbells")], "exercises.json"), ["unreadable_file"]),
+		errs(reads("exercises", [req_ex("<words>", "pull with dumbbells"), opt_ex("<without=words>", "without=squats")], "exercises.json"), ["bad_without", "negation_in_words", "pain_in_words"]),
 		errs(reads("compare", [opt("<7d|28d>")], "compare.json"), ["bad_period", "no_data", "unreadable_activity_date", "unreadable_daily_load_day"]),
 		errs(reads("review", [opt_ex("<week|YYYY-MM-DD>", "week")], "review.json"), ["unreadable_activity_date", "unreadable_config"]),
 		errs(reads("activities", [opt_ex("<limit>", "5"), opt_ex("<sport>", "Ride")], "activities.json"), ["bad_count"]),
@@ -854,8 +854,15 @@ Command := [
 			Err(_) => Err(BadCount(s))
 		}
 
+	# the words of `exercises`, and the values after each `without=`
+	exercises_args : List(Str) -> { words : Str, without : List(Str) }
+	exercises_args = |args| {
+		out = List.keep_if(args, |a| Str.starts_with(a, "without="))
+		{ words: Str.trim(Str.join_with(List.keep_if(args, |a| !(Str.starts_with(a, "without="))), " ")), without: List.map(out, |a| Str.drop_prefix(a, "without=")) }
+	}
+
 	exercises_usage : Str
-	exercises_usage = "exercises <words|-> — the library's exercises your words find: a movement (pull, push, squat, hinge, lunge, carry, core), a muscle or body part (lats, back, legs), equipment (dumbbell, band, no equipment) or a name, e.g. `stride exercises pull with dumbbells`; `-` reads the words from stdin"
+	exercises_usage = "exercises <words> [without=<words>] — the library's exercises your words find: a movement (pull, push, squat, hinge, lunge, carry, core), a muscle or body part (lats, back, legs), equipment (dumbbell, band, no equipment) or a name, e.g. `stride exercises pull with dumbbells`; without= leaves out a movement, muscle, equipment or name, e.g. without=squats"
 
 	tell_usage : Str
 	tell_usage = "tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] — tell stride a recent best effort, e.g. run 5k/25:00, ride 20m/210W, row 5000m/21:40 or 20m/180W, swim 400m/8:10,200m/3:50"
@@ -1779,16 +1786,16 @@ expect match Command.parse(List.concat(["viz", "show"], List.map(Command.show_ex
 
 # exercises: the words after the command, joined and trimmed; none, or only
 # spaces, is a usage error naming the shape
-expect match Command.parse(["exercises", "pull", "with", "dumbbells"]) {
-	Ok(Exercises(w)) => w == "pull with dumbbells"
+expect match Command.parse(["exercises", "legs", "without=squats,lunges", "with", "dumbbells", "without=bench"]) {
+	Ok(Exercises(a)) => a.words == "legs with dumbbells" and a.without == ["squats,lunges", "bench"]
 	_ => Bool.False
 }
 expect match Command.parse(["exercises", "  some exercise for pulls "]) {
-	Ok(Exercises(w)) => w == "some exercise for pulls"
+	Ok(Exercises(a)) => a.words == "some exercise for pulls" and a.without == []
 	_ => Bool.False
 }
 expect match Command.parse(["exercises"]) {
-	Err(Usage(u)) => Str.starts_with(u, "exercises <words|->")
+	Err(Usage(u)) => Str.starts_with(u, "exercises <words> [without=<words>]")
 	_ => Bool.False
 }
 expect match Command.parse(["exercises", " ", ""]) {
