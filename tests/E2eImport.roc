@@ -195,10 +195,9 @@ E2eImport :: [].{
 		# the logged Push Up is the library's push-up, through stride's table of
 		# names, so the exercise search says when it was last logged
 		check!("exercises reads a logged lift as its library exercise, with its day and sessions", strjq!(ctx, ["exercises", "push", "up"], ".data.exercises[] | select(.id == \"push-up\") | \"\\(.logged):\\(.last_logged):\\(.sessions)\"") == "true:2018-06-04:1")?
-		# words on stdin stay text: no shell reads them, so a quote, a backtick
-		# or $(...) in an ask runs nothing
-		asked = Str.trim(sh!("cd '${ctx.home}' && HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' exercises - <<'ASK' | jq -r '.data.asked'\npull $(touch e2e_ran) `touch e2e_ran` \"it's\"\nASK\ntest -e '${ctx.home}/e2e_ran' && echo ran"))
-		check!("exercises reads its words from stdin as text, running nothing in them", asked == "pull $(touch e2e_ran) `touch e2e_ran` \"it's\"")?
+		# an ask that says what not to do or speaks of pain is refused, exit 1,
+		# and what to leave out goes in without=
+		check!("exercises refuses words of pain and of leaving out, and reads without= instead", Str.trim(sh!("o=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' exercises my knee hurts); echo \"$? $(printf '%s' \"$o\" | jq -r .error.code)\"; HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' exercises legs but no squats | jq -r .error.code; HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' exercises legs without=squats | jq -r '[.data.without[0].read_as, ([.data.exercises[] | select(.name | test(\"squat\"; \"i\"))] | length)] | @tsv'")) == "1 pain_in_words\nnegation_in_words\nmovement\t0")?
 		# a lone workout object on stdin, same activity, different sets: the log
 		# and the rows are replaced, not appended to
 		reimport = "{\"activity_id\":\"20590139628\",\"exercise_sets\":[{\"exercise_name\":\"Curl\",\"weight\":{\"value\":\"22 lb\"},\"reps\":{\"value\":\"10\"}},{\"exercise_name\":\"Curl\",\"weight\":{\"value\":\"22 lb\"},\"reps\":{\"value\":\"10\"}}]}"

@@ -15,7 +15,7 @@ RenderExercises :: [].{
 	# its day
 	Logged : { exercise : Str, activity : I64, day : Str }
 
-	Word : { words : Str, read_as : Str, means : List(Str), left_out : Bool }
+	Word : { words : Str, read_as : Str, means : List(Str) }
 
 	Exercise : {
 		id : Str,
@@ -41,7 +41,7 @@ RenderExercises :: [].{
 	# sessions
 	Maybe : { name : Str, last_logged : Str, sessions : I64 }
 
-	Payload : { asked : Str, words : List(Word), unread : List(Str), hurts : List(Str), cut : Bool, not_in_library : List(Maybe), found : I64, none_reason_code : Str, library_size : I64, exercises : List(Exercise) }
+	Payload : { asked : Str, words : List(Word), without : List(Word), unread : List(Str), cut : Bool, not_in_library : List(Maybe), found : I64, none_reason_code : Str, library_size : I64, exercises : List(Exercise) }
 
 	# The catalogue exercise a logged name is: through stride's table of
 	# names (DemoNames), else the exercise whose own name it is, spelling
@@ -138,15 +138,46 @@ RenderExercises :: [].{
 			_ => Bool.False
 		}
 
-	payload : Str, List(Logged) -> Payload
-	payload = |ask, rows| {
-		found = ExerciseWords.search(ask)
+	# Why an ask is refused, as an error code and its sentence: a word of
+	# pain, a word that says what not to do, or a `without` value read as no
+	# movement, muscle, thing or name. Nothing is searched then.
+	Refusal : { code : Str, message : Str }
+
+	refusal : Str, List(Str) -> Try(List(ExerciseWords.Read), Refusal)
+	refusal = |ask, without| {
+		values = List.keep_if(List.map(List.join(List.map(without, |w| Str.split_on(w, ","))), Str.trim), |v| v != "")
+		reads = List.map(values, |v| { v, r: ExerciseWords.without_reading(ExerciseWords.names_all, v) })
+		match ExerciseWords.refused(ExerciseWords.read(ExerciseWords.names_all, ask)) {
+			PainIn(w) => Err({ code: "pain_in_words", message: pain_message(w) })
+			NegationIn(w) => Err({ code: "negation_in_words", message: negation_message(w) })
+			Searchable =>
+				match List.find_first(reads, |x| x.r.is_err()) {
+					Ok(x) => Err({ code: "bad_without", message: without_message(x.v) })
+					Err(_) => Ok(List.keep_oks(reads, |x| x.r))
+				}
+		}
+	}
+
+	pain_message : Str -> Str
+	pain_message = |w| "stride can't tell which exercises are right for something that hurts (\"${w}\"); tell the coach, or leave a part out with without=, e.g. `stride exercises legs without=squats`; nothing was searched"
+
+	negation_message : Str -> Str
+	negation_message = |w| "the words say what not to do (\"${w}\"), which stride does not guess at: give what is wanted, and what to leave out with without=, e.g. `stride exercises legs without=squats`; nothing was searched"
+
+	without_message : Str -> Str
+	without_message = |v| "without=${v}: stride reads no movement, muscle, equipment or exercise name in it; give one, e.g. without=squats or without=barbell; nothing was searched"
+
+	# The payload of an ask the refusal let through, its `without` values
+	# read.
+	payload : Str, List(ExerciseWords.Read), List(Logged) -> Payload
+	payload = |ask, out, rows| {
+		found = ExerciseWords.search(ask, out)
 		ls = logs(rows)
 		us = unsure(rows)
-		words = List.map(found.reads, |r| { words: r.words, read_as: ExerciseWords.read_kind(r.reading), means: ExerciseWords.read_means(r.reading), left_out: r.left_out })
+		word = |r| { words: r.words, read_as: ExerciseWords.read_kind(r.reading), means: ExerciseWords.read_means(r.reading) }
+		words = List.map(found.reads, word)
 		unread = List.join(List.map(found.reads, |r| if (r.reading == Unread) [r.words] else []))
-		hurts = List.join(List.map(found.reads, hurt_words))
-		read_any = List.any(found.reads, |r| r.reading != Unread and r.reading != Filler and r.reading != Pain and List.is_empty(hurt_words(r)))
+		read_any = !(List.is_empty(out)) or List.any(found.reads, |r| r.reading != Unread and r.reading != Filler)
 		cut = List.len(List.keep_if(Str.split_on(Str.trim(ask), " "), |w| w != "")) > ExerciseWords.read_at_most
 		exercises = List.map(
 			found.matches,
@@ -180,8 +211,8 @@ RenderExercises :: [].{
 		{
 			asked: Str.trim(ask),
 			words,
+			without: List.map(out, word),
 			unread,
-			hurts,
 			cut,
 			not_in_library: List.map(List.keep_if(us, |u| !(List.any(ExerciseWords.library, |x| may_be(u, x.ws)))), |u| { name: u.name, last_logged: u.last, sessions: (List.len(u.sessions)).to_i64_wrap() }),
 			found: (List.len(exercises)).to_i64_wrap(),
@@ -190,13 +221,6 @@ RenderExercises :: [].{
 			exercises,
 		}
 	}
-
-	hurt_words : ExerciseWords.Read -> List(Str)
-	hurt_words = |r|
-		match r.reading {
-			Hurts(_) => [r.words]
-			_ => []
-		}
 
 	# the most matches the screen lists; the JSON lists every one
 	shown_at_most : U64
@@ -207,13 +231,13 @@ RenderExercises :: [].{
 	# No match says so with what was understood.
 	screen : Payload -> Str
 	screen = |p| {
-		read = List.keep_if(p.words, |w| !(List.contains(["unread", "filler", "pain", "hurts"], w.read_as)))
+		read = List.keep_if(p.words, |w| !(List.contains(["unread", "filler"], w.read_as)))
 		read_line = if (List.is_empty(read)) "no word was read as a movement, a muscle, equipment or an exercise's name" else "read as: ${Str.join_with(List.map(read, |w| "${w.words} (${read_words(w)})"), "; ")}"
 		unread_line = if (List.is_empty(p.unread)) "" else "\nnot read: ${Str.join_with(p.unread, ", ")}"
-		hurt_line = Str.join_with(List.map(p.hurts, |h| "\n${h} (you said it hurts): not used to search"), "")
+		out_line = Str.join_with(List.map(p.without, |w| "\nleft out: ${w.words} (${out_words(w)})"), "")
 		cut_line = if (p.cut) "\nonly the first ${ExerciseWords.read_at_most.to_str()} words are read" else ""
 		off_line = Str.join_with(List.map(p.not_in_library, |m| "\nyou log \"${m.name}\" (last ${m.last_logged}, ${Render.count_noun(m.sessions, "session", "sessions")}), which the library holds no exercise for"), "")
-		head = "${read_line}${unread_line}${hurt_line}${cut_line}"
+		head = "${read_line}${out_line}${unread_line}${cut_line}"
 		if p.found == 0 {
 			if (p.none_reason_code == "nothing_read") "${head}\nno exercise found: the words name no movement, muscle, equipment or exercise in the library of ${p.library_size.to_str()}${off_line}" else "${head}\nno exercise in the library of ${p.library_size.to_str()} matches all of these together${off_line}"
 		} else {
@@ -257,14 +281,12 @@ RenderExercises :: [].{
 		)
 	}
 
+	# what a left-out value leaves out, in words
+	out_words : Word -> Str
+	out_words = |w| if (w.read_as == "name") "every exercise named with it" else "${read_words(w)}, and every exercise named with it"
+
 	read_words : Word -> Str
 	read_words = |w|
-		if (!w.left_out) read_kind_words(w)
-		else if (w.read_as == "name") "left out: every exercise named with it"
-		else "left out: ${read_kind_words(w)}, and every exercise named with it"
-
-	read_kind_words : Word -> Str
-	read_kind_words = |w|
 		if (w.read_as == "movement") "movement ${Str.join_with(w.means, "")}"
 		else if (w.read_as == "muscle") Str.join_with(w.means, ", ")
 		else if (w.read_as == "equipment") "done with ${Str.join_with(List.map(w.means, ExerciseWords.item_words), "")}"
@@ -292,7 +314,7 @@ expect {
 }
 
 expect {
-	p = RenderExercises.payload("goblet squat", [{ exercise: "Goblet Squat", activity: 7, day: "2026-12-25" }])
+	p = RenderExercises.payload("goblet squat", [], [{ exercise: "Goblet Squat", activity: 7, day: "2026-12-25" }])
 	match List.find_first(p.exercises, |e| e.id == "dumbbell-goblet-squat") {
 		Ok(e) => e.logged and e.last_logged == "2026-12-25" and e.sessions == 1 and e.logged_as == ["Goblet Squat"]
 		Err(_) => Bool.False
@@ -301,21 +323,21 @@ expect {
 
 # a never-logged match says so with no day and no session
 expect {
-	p = RenderExercises.payload("pull with dumbbells", [])
+	p = RenderExercises.payload("pull with dumbbells", [], [])
 	p.found > 0 and p.none_reason_code == "" and List.all(p.exercises, |e| !e.logged and e.last_logged == "" and e.sessions == 0 and List.is_empty(e.logged_as))
 }
 
 # no match says what was understood: words read that match nothing
 # together, or no word read at all, each named
 expect {
-	a = RenderExercises.payload("carry with a band", [])
-	b = RenderExercises.payload("something easy", [])
+	a = RenderExercises.payload("carry with a band", [], [])
+	b = RenderExercises.payload("something easy", [], [])
 	a.found == 0 and a.none_reason_code == "no_match" and b.none_reason_code == "nothing_read" and b.unread == ["easy"]
 		and RenderExercises.screen(b) == "no word was read as a movement, a muscle, equipment or an exercise's name\nnot read: easy\nno exercise found: the words name no movement, muscle, equipment or exercise in the library of 680"
 		and RenderExercises.screen(a) == "read as: carry (movement carry); band (done with a resistance band)\nno exercise in the library of 680 matches all of these together"
 }
 
-expect Str.starts_with(RenderExercises.screen(RenderExercises.payload("easy pulls at home", [])), "read as: pulls (movement pull)\nnot read: easy, home\n76 exercises match, in the library's order\n")
+expect Str.starts_with(RenderExercises.screen(RenderExercises.payload("easy pulls at home", [], [])), "read as: pulls (movement pull)\nnot read: easy, home\n76 exercises match, in the library's order\n")
 
 # every reason and every line the screen writes states what matches, never
 # what to do (ADR 0012). The exercises' names are the catalogue's, so the
@@ -323,8 +345,8 @@ expect Str.starts_with(RenderExercises.screen(RenderExercises.payload("easy pull
 # movement here, so the asks swept find no push, and the push reason is
 # pinned by equality in ExerciseWords.
 expect {
-	asks = ["pull", "lunge with dumbbells", "hinge, no bench", "lats", "split squat", "one side core", "something easy", "carry with a band"]
-	texts = List.join(List.map(asks, |a| texts_of(RenderExercises.payload(a, []))))
+	asks = ["pull", "lunge with dumbbells", "hinge", "lats", "split squat", "one side core", "something easy", "carry with a band"]
+	texts = List.join(List.map(asks, |a| texts_of(RenderExercises.payload(a, [], []))))
 	List.all(texts, |t| !(Metrics.has_coaching_language(t)))
 }
 
@@ -335,7 +357,7 @@ texts_of = |p| List.prepend(List.join(List.map(p.exercises, |e| e.reasons)), Ren
 # match whose name holds all its words, and under the table, never as
 # logged and never dropped
 expect {
-	p = RenderExercises.payload("pull with dumbbells", [{ exercise: "Dumbbell Row", activity: 4, day: "2026-12-28" }, { exercise: "Dumbbell Row", activity: 5, day: "2026-12-21" }])
+	p = RenderExercises.payload("pull with dumbbells", [], [{ exercise: "Dumbbell Row", activity: 4, day: "2026-12-28" }, { exercise: "Dumbbell Row", activity: 5, day: "2026-12-21" }])
 	bilateral = List.find_first(p.exercises, |e| e.id == "dumbbell-row-bilateral")
 	seal = List.find_first(p.exercises, |e| e.id == "seal-row")
 	match (bilateral, seal) {
@@ -346,16 +368,56 @@ expect {
 	}
 }
 
-# a part the athlete says hurts is named, never searched for; a logged name
-# no exercise's name holds is named once; an ask past the words read says so
+# a logged name no exercise's name holds is named once; an ask past the
+# words read says so
 expect {
-	knee = RenderExercises.payload("my knee hurts", [{ exercise: "Lawn Mower Row", activity: 3, day: "2026-12-29" }, { exercise: "Dumbbell Row", activity: 4, day: "2026-12-28" }])
-	long = RenderExercises.payload(Str.join_with(List.repeat("pull", 45), " "), [])
-	knee.hurts == ["knee"] and knee.found == 0 and knee.none_reason_code == "nothing_read"
-		and knee.not_in_library == [{ name: "Lawn Mower Row", last_logged: "2026-12-29", sessions: 1 }]
-		and RenderExercises.screen(knee) == "no word was read as a movement, a muscle, equipment or an exercise's name\nknee (you said it hurts): not used to search\nno exercise found: the words name no movement, muscle, equipment or exercise in the library of 680\nyou log \"Lawn Mower Row\" (last 2026-12-29, 1 session), which the library holds no exercise for"
-		and long.cut and !knee.cut and Str.contains(RenderExercises.screen(long), "\nonly the first 40 words are read\n")
+	p = RenderExercises.payload("something easy", [], [{ exercise: "Lawn Mower Row", activity: 3, day: "2026-12-29" }, { exercise: "Dumbbell Row", activity: 4, day: "2026-12-28" }])
+	long = RenderExercises.payload(Str.join_with(List.repeat("pull", 45), " "), [], [])
+	p.not_in_library == [{ name: "Lawn Mower Row", last_logged: "2026-12-29", sessions: 1 }]
+		and RenderExercises.screen(p) == "no word was read as a movement, a muscle, equipment or an exercise's name\nnot read: easy\nno exercise found: the words name no movement, muscle, equipment or exercise in the library of 680\nyou log \"Lawn Mower Row\" (last 2026-12-29, 1 session), which the library holds no exercise for"
+		and long.cut and !p.cut and Str.contains(RenderExercises.screen(long), "\nonly the first 40 words are read\n")
 }
 
-# what a word leaves out is said in the reading line
-expect Str.starts_with(RenderExercises.screen(RenderExercises.payload("legs but no squats", [])), "read as: legs (Quads, Hamstrings, Glutes, Calves, Adductors, Abductors); no squats (left out: movement squat, and every exercise named with it)\n")
+# An ask holding a word of pain or a word that says what not to do is
+# refused unsearched, pain first, whatever else it says; a phrase that
+# only looks negative (a vocabulary phrase, a name holding "no") is not.
+expect {
+	code = |a| match RenderExercises.refusal(a, []) {
+		Err(r) => r.code
+		Ok(_) => ""
+	}
+	pained = ["my knee hurts", "my lower back hurts", "upper back pain", "my lower back is sore, something for legs", "my back is killing me", "my shoulder has been bothering me for weeks", "my lower back has been really hurting", "my knee and lower back hurt", "sore knee and lower back, legs", "sore from pull-ups", "bad shoulder, pulls", "knee pain, legs", "my wrist is sore so no push ups", "chest, my elbow hurts a bit", "no pain, chest day", "pain in my lower back", "hip flexor hurts", "tweaked my back", "injured hamstring"]
+	negated = ["legs but no squats", "no legs", "not too hard", "nothing with a barbell", "no idea, something for pulls", "not without dumbbells", "no no squats", "No, no squats please", "no, I want legs", "without weights but not bodyweight squats", "legs, no barbell or dumbbells", "no squats or lunges, legs", "pull but not with a barbell", "chest but nothing overhead", "without pull ups", "no jumping", "core, avoid the lower back", "everything except deadlifts"]
+	plain = ["no equipment", "bodyweight", "without equipment", "equipment free", "some exercise for pulls", "pull with dumbbells", "push day", "core at home", "abs", "PULL-UPS", "bench press", "Bulgarian split squat", "knee raise", "Hanging Knee Raises", "upper body", "lower back", "one side core", "legs", "Power Clean - no overhead press", "Snap Down Landing", "Dead Bug", "Dead Hang", "Good Mornings", "anything for legs", "stiff leg deadlift"]
+	List.all(pained, |a| code(a) == "pain_in_words") and List.all(negated, |a| code(a) == "negation_in_words") and List.all(plain, |a| code(a) == "")
+}
+
+# the refusals' sentences, pinned whole
+expect RenderExercises.pain_message("hurts") == "stride can't tell which exercises are right for something that hurts (\"hurts\"); tell the coach, or leave a part out with without=, e.g. `stride exercises legs without=squats`; nothing was searched"
+expect RenderExercises.negation_message("no") == "the words say what not to do (\"no\"), which stride does not guess at: give what is wanted, and what to leave out with without=, e.g. `stride exercises legs without=squats`; nothing was searched"
+expect RenderExercises.without_message("easy") == "without=easy: stride reads no movement, muscle, equipment or exercise name in it; give one, e.g. without=squats or without=barbell; nothing was searched"
+
+# without= leaves out what it reads as, a movement, a muscle, a thing or a
+# name, and every exercise named with it; a value read as none of these,
+# or as more than one, is refused
+expect {
+	found = |ask, out|
+		match RenderExercises.refusal(ask, out) {
+			Ok(rs) => (RenderExercises.payload(ask, rs, [])).exercises
+			Err(_) => []
+		}
+	holds = |e, w| List.any(ExerciseWords.fold(e.name), |x| x == w or x == "${w}ing" or x == "${Str.drop_suffix(w, "e")}ing")
+	legs = found("legs", ["squats"])
+	pulls = found("pull", ["barbell"])
+	backs = found("back", ["lats"])
+	all = found("", ["jumps"])
+	!(List.is_empty(legs)) and List.all(legs, |e| !(List.contains(e.movements, "squat")) and !(holds(e, "squat")))
+		and !(List.any(legs, |e| e.id == "pistol-squat" or e.id == "bulgarian-split-squat"))
+		and !(List.is_empty(pulls)) and List.all(pulls, |e| e.needs_known and !(List.contains(e.needs, ["barbell"])) and !(holds(e, "barbell")))
+		and !(List.is_empty(backs)) and List.all(backs, |e| !(List.any(e.muscles, |m| m.name == "Lats" and m.share >= 0.6)))
+		and !(List.is_empty(all)) and List.all(all, |e| !(holds(e, "jump")))
+		and List.len(found("legs", ["squats, lunges"])) < List.len(legs)
+		and (RenderExercises.refusal("legs", ["easy"])).map_err(|r| r.code) == Err("bad_without")
+		and (RenderExercises.refusal("legs", ["no squats"])).map_err(|r| r.code) == Err("bad_without")
+		and Str.contains(RenderExercises.screen(RenderExercises.payload("legs", (RenderExercises.refusal("legs", ["squats"])) ?? [], [])), "\nleft out: squats (movement squat, and every exercise named with it)\n")
+}

@@ -24,14 +24,12 @@ ExerciseWords :: [].{
 
 	# How a word of an ask was read: a movement, muscles, a thing an
 	# exercise needs, needing nothing, one side at a time, words of
-	# exercises' names, a part of the body said to hurt, a word of pain,
+	# exercises' names, a word that says what not to do, a word of pain,
 	# words of grammar, or none of these.
-	Reading : [Movement(Str), Muscles(List(Str)), Item(Str), NoEquipment, OneSide, Name(List(Str)), Hurts(List(Str)), Pain, Filler, Unread]
+	Reading : [Movement(Str), Muscles(List(Str)), Item(Str), NoEquipment, OneSide, Name(List(Str)), Negation, Pain, Filler, Unread]
 
-	# one reading of the ask: the words as the athlete wrote them, how they
-	# were read, and whether a word before them ("no", "without") leaves
-	# out what they name
-	Read : { words : Str, reading : Reading, left_out : Bool }
+	# one reading of the ask: the words as written, and how they were read
+	Read : { words : Str, reading : Reading }
 
 	Match : { entry : ExerciseCatalog.Entry, movements : List(Str), needs : Needs, one_side : Bool, matched_by : List(Str), reasons : List(Str) }
 
@@ -615,26 +613,19 @@ ExerciseWords :: [].{
 	# of the athlete ("easy", "home", "beginner") is not one of them, so it is
 	# named among the words not read
 	filler : List(Str)
-	filler = ["a", "also", "am", "an", "and", "any", "are", "at", "but", "can", "do", "exercise", "for", "give", "i", "in", "is", "it", "just", "me", "movement", "my", "of", "on", "or", "please", "really", "show", "so", "some", "something", "that", "the", "to", "too", "using", "very", "want", "what", "with", "work", "workout"]
+	filler = ["a", "also", "am", "an", "and", "any", "are", "at", "but", "can", "day", "do", "exercise", "for", "give", "i", "in", "is", "it", "just", "me", "movement", "my", "of", "on", "or", "please", "really", "show", "so", "some", "something", "that", "the", "to", "too", "using", "very", "want", "what", "with", "work", "workout"]
 
-	# the words that leave out whatever is read after them
+	# Words that say what not to do, and words of pain. Free words cannot
+	# say for certain what such a word leaves out or which exercises a hurt
+	# allows, so an ask holding one is refused, never guessed at: what to
+	# leave out goes in `without`, and a hurt is the coach's to weigh. A
+	# vocabulary phrase ("no equipment") or a run of words a catalogue name
+	# holds ("no overhead press") is read as itself first.
 	negators : List(Str)
-	negators = ["no", "not", "without", "except", "avoid"]
+	negators = ["no", "not", "without", "except", "avoid", "nothing", "never", "dont", "skip", "exclude", "minus"]
 
-	# the words that say a part of the body hurts; the part named beside one
-	# is read as hurting, and never searched for
 	pain_words : List(Str)
-	pain_words = ["hurt", "hurting", "sore", "pain", "painful", "injured", "injury", "ache", "aching", "achy", "tweaked", "strained", "sprained", "tender", "bad"]
-
-	# the parts of the body an athlete says hurt that name no muscle the
-	# catalogue lists
-	joint_words : List(Str)
-	joint_words = ["knee", "elbow", "wrist", "ankle", "foot", "feet", "toe", "finger", "hand", "heel", "spine"]
-
-	# how far from a word of pain, in words, a part of the body is read as
-	# the one that hurts ("my knee really hurts", "pain in my lower back")
-	pain_reach : U64
-	pain_reach = 3
+	pain_words = ["hurt", "hurting", "pain", "painful", "sore", "injured", "injury", "injure", "ache", "aching", "achy", "tweaked", "tweak", "strained", "strain", "sprained", "sprain", "tender", "killing", "bothering", "bother", "bad", "stiff", "inflamed", "swollen", "pulled", "torn", "tear"]
 
 	# the most words of an ask that are read; the rest are named as not read
 	read_at_most : U64
@@ -646,24 +637,21 @@ ExerciseWords :: [].{
 	name_run_at_most = 9
 
 	# The token stream an ask is read from: each folded word with the index
-	# of the athlete's word it came from, so a reading names their words,
-	# and its own place in the stream. A word with no letter or digit folding
-	# keeps ("приседания", "&") is one token with no folded text.
-	Token : { f : Str, src : U64, at : U64 }
+	# of the athlete's word it came from, so a reading names their words. A
+	# word with no letter or digit folding keeps ("приседания", "&") is one
+	# token with no folded text.
+	Token : { f : Str, src : U64 }
 
 	tokens : List(Str) -> List(Token)
-	tokens = |raw| {
-		folded = List.join(
-			List.map_with_index(
-				raw,
-				|w, i| match fold(w) {
-					[] => [{ f: "", src: i }]
-					fs => List.map(fs, |f| { f, src: i })
-				},
-			),
-		)
-		List.map_with_index(folded, |t, k| { f: t.f, src: t.src, at: k })
-	}
+	tokens = |raw| List.join(
+		List.map_with_index(
+			raw,
+			|w, i| match fold(w) {
+				[] => [{ f: "", src: i }]
+				fs => List.map(fs, |f| { f, src: i })
+			},
+		),
+	)
 
 	# the athlete's words a run of tokens came from, joined by spaces
 	source_words : List(Str), List(Token) -> Str
@@ -695,14 +683,6 @@ ExerciseWords :: [].{
 			},
 		)
 
-	body_phrases : List(List(Str))
-	body_phrases = List.concat(List.map(muscle_words, |v| fold(v.words)), List.map(joint_words, |w| [w]))
-
-	# the length of the longest part of the body the tokens start with, 0
-	# when they start with none
-	body_at : List(Str) -> U64
-	body_at = |fs| List.fold(body_phrases, 0, |best, p| if (List.len(p) > best and List.take_first(fs, List.len(p)) == p) List.len(p) else best)
-
 	# the longest run of tokens from the start that some name holds, at
 	# least one and at most name_run_at_most; 0 when no name holds the first
 	name_run : List(List(Str)), List(Str) -> U64
@@ -714,46 +694,19 @@ ExerciseWords :: [].{
 		)
 
 	# How an ask's words are read, left to right, the first read_at_most of
-	# them. A part of the body beside a word of pain is read as hurting and
-	# the word of pain as one; a word that leaves out ("no", "without")
-	# leaves out what is read after it, words of grammar between; else the
-	# longer of a vocabulary phrase and a run of words a catalogue name holds,
-	# the vocabulary on a tie ("bench press" is a name, "bench" a thing); a
-	# word of grammar; or the word is not read.
+	# them: at each word the longer of a vocabulary phrase and a run of words
+	# a catalogue name holds, the vocabulary on a tie ("bench press" is a
+	# name, "bench" a thing); else a word that says what not to do, or one of
+	# pain; else a word of grammar; else a single word a name holds; else the
+	# word is not read.
 	read : List(List(Str)), Str -> List(Read)
 	read = |names, ask| {
 		# the athlete's words, the punctuation around each left out
 		all = List.keep_if(List.map(Str.split_on(Str.trim(ask), " "), unpunctuated), |w| w != "")
 		raw = List.take_first(all, read_at_most)
-		ts = tokens(raw)
-		hurting = hurt_at(ts)
-		walked = walk(names, raw, hurting, ts, [])
+		walked = walk(names, raw, tokens(raw), [])
 		cut = List.drop_first(all, read_at_most)
-		if (List.is_empty(cut)) walked else List.append(walked, { words: Str.join_with(cut, " "), reading: Unread, left_out: Bool.False })
-	}
-
-	# the places of the tokens that start the part of the body each word of
-	# pain names: the part nearest it within pain_reach words, the one
-	# before it on a tie ("my knee hurts", "a sore knee"), so a part further
-	# on ("knee hurts, so legs") is asked for, not hurt
-	hurt_at : List(Token) -> List(U64)
-	hurt_at = |ts| {
-		fs = List.map(ts, |t| t.f)
-		parts = List.keep_if(List.map(ts, |t| t.at), |i| body_at(List.drop_first(fs, i)) > 0)
-		pains = List.keep_if(ts, |t| List.contains(pain_words, t.f))
-		apart = |a, b| if (a > b) a - b else b - a
-		List.join(
-			List.map(
-				pains,
-				|p| {
-					near = List.keep_if(parts, |i| apart(i, p.at) <= pain_reach)
-					match List.first(near) {
-						Err(_) => []
-						Ok(first) => [List.fold(near, first, |best, i| if (apart(i, p.at) < apart(best, p.at)) i else best)]
-					}
-				},
-			),
-		)
+		if (List.is_empty(cut)) walked else List.append(walked, { words: Str.join_with(cut, " "), reading: Unread })
 	}
 
 	# how many of the first elements hold
@@ -772,8 +725,8 @@ ExerciseWords :: [].{
 		Str.from_utf8_lossy(List.drop_first(kept, lead(kept, |b| List.contains(marks, b))))
 	}
 
-	# one reading at the start of the tokens, no word of leaving out
-	# considered: its length in tokens and its reading
+	# one reading at the start of the tokens: its length in tokens and its
+	# reading
 	unit : List(List(Str)), List(Token) -> { len : U64, reading : Reading }
 	unit = |names, ts| {
 		fs = List.map(ts, |x| x.f)
@@ -782,52 +735,68 @@ ExerciseWords :: [].{
 		n = if (first == "") 0 else name_run(names, fs)
 		if first == "" {
 			{ len: 1, reading: Unread }
-		} else if List.contains(filler, first) and n < 2 {
-			{ len: 1, reading: Filler }
-		} else if n > here.len {
+		} else if n >= 2 and n > here.len {
 			{ len: n, reading: Name(List.take_first(fs, n)) }
 		} else if here.len > 0 {
 			here
+		} else if List.contains(negators, first) {
+			{ len: 1, reading: Negation }
+		} else if List.contains(pain_words, first) {
+			{ len: 1, reading: Pain }
+		} else if List.contains(filler, first) {
+			{ len: 1, reading: Filler }
+		} else if n > 0 {
+			{ len: n, reading: Name(List.take_first(fs, n)) }
 		} else {
 			{ len: 1, reading: Unread }
 		}
 	}
 
-	walk : List(List(Str)), List(Str), List(U64), List(Token), List(Read) -> List(Read)
-	walk = |names, raw, hurting, ts, acc|
+	walk : List(List(Str)), List(Str), List(Token), List(Read) -> List(Read)
+	walk = |names, raw, ts, acc|
 		match ts {
 			[] => acc
-			[t, ..] => {
-				fs = List.map(ts, |x| x.f)
-				here = vocab_at(fs)
-				step =
-					if List.contains(hurting, t.at) {
-						n = body_at(fs)
-						{ len: n, reading: Hurts(List.take_first(fs, n)), left_out: Bool.False }
-					} else if List.contains(pain_words, t.f) {
-						{ len: 1, reading: Pain, left_out: Bool.False }
-					} else if List.contains(negators, t.f) and here.len == 0 {
-						# words of grammar between ("without a bench")
-						gap = lead(List.drop_first(fs, 1), |w| List.contains(filler, w))
-						inner = unit(names, List.drop_first(ts, 1 + gap))
-						match inner.reading {
-							Movement(_) | Muscles(_) | Item(_) | Name(_) => { len: 1 + gap + inner.len, reading: inner.reading, left_out: Bool.True }
-							_ => { len: 1, reading: Unread, left_out: Bool.False }
-						}
-					} else {
-						u = unit(names, ts)
-						{ len: u.len, reading: u.reading, left_out: Bool.False }
-					}
+			[_, ..] => {
+				step = unit(names, ts)
 				shown = source_words(raw, List.take_first(ts, step.len))
 				# a word folding splits ("pull-ups") may read twice the same way
 				merged =
 					match List.last(acc) {
-						Ok(prev) if prev.words == shown and prev.reading == step.reading and prev.left_out == step.left_out => acc
-						_ => List.append(acc, { words: shown, reading: step.reading, left_out: step.left_out })
+						Ok(prev) if prev.words == shown and prev.reading == step.reading => acc
+						_ => List.append(acc, { words: shown, reading: step.reading })
 					}
-				walk(names, raw, hurting, List.drop_first(ts, step.len), merged)
+				walk(names, raw, List.drop_first(ts, step.len), merged)
 			}
 		}
+
+	# Why an ask is not searched: a word of pain or a word that says what
+	# not to do, the first of each as written, pain first; or nothing.
+	refused : List(Read) -> [Searchable, PainIn(Str), NegationIn(Str)]
+	refused = |reads|
+		match List.find_first(reads, |r| r.reading == Pain) {
+			Ok(r) => PainIn(r.words)
+			Err(_) =>
+				match List.find_first(reads, |r| r.reading == Negation) {
+					Ok(r) => NegationIn(r.words)
+					Err(_) => Searchable
+				}
+		}
+
+	# What one `without` value leaves out: the words read as one movement,
+	# one muscle or body part, one thing, or a run a name holds, words of
+	# grammar around them allowed; anything else is not read.
+	without_reading : List(List(Str)), Str -> Try(Read, [NotRead])
+	without_reading = |names, value| {
+		meant = List.keep_if(read(names, value), |r| r.reading != Filler)
+		match meant {
+			[r] =>
+				match r.reading {
+					Movement(_) | Muscles(_) | Item(_) | Name(_) => Ok(r)
+					_ => Err(NotRead)
+				}
+			_ => Err(NotRead)
+		}
+	}
 
 	# Every exercise with its folded name and what is read of it, worked
 	# out once for every search.
@@ -836,34 +805,34 @@ ExerciseWords :: [].{
 	library : List(Facts)
 	library = List.map(ExerciseCatalog.entries, |e| { entry: e, ws: fold(e.name), movements: movements(e), needs: needs(e), one_side: one_side(e) })
 
+	names_all : List(List(Str))
+	names_all = List.map(library, |x| x.ws)
+
 	# ── the search ───────────────────────────────────────────────────────
 	# The exercises an ask finds, in the catalogue's order. Words of one
 	# kind widen (pull or push; dumbbells or a band), words of different
-	# kinds narrow (a pull with dumbbells), every name phrase must stand in
-	# the name, and whatever a word leaves out is left out. A part of the
-	# body the athlete says hurts is never searched for: which exercises a
-	# hurt allows is the coach's to judge (ADR 0012). An ask with no word
-	# read finds nothing. When movements are asked, the exercises that are
-	# only those movements come before the ones that combine one with
-	# another, each group in catalogue order.
-	search : Str -> Found
-	search = |ask| {
-		names = List.map(library, |x| x.ws)
-		reads = read(names, ask)
-		kept = List.keep_if(reads, |r| !r.left_out)
-		out = List.keep_if(reads, |r| r.left_out)
-		asked_moves = List.join(List.map(kept, |r| moves_of(r.reading)))
-		asked_muscles = List.join(List.map(kept, |r| muscles_of(r.reading)))
-		asked_items = List.join(List.map(kept, |r| items_of(r.reading)))
-		asked_names = List.join(List.map(kept, |r| names_of(r)))
+	# kinds narrow (a pull with dumbbells), and every name phrase must stand
+	# in the name. Each `without` value leaves out what it reads as, and
+	# every exercise whose name holds its words, in an -ing form too ("squats"
+	# leaves out a pistol squat filed under lunge, "jumps" a jumping jack).
+	# An ask with no word read and nothing left out finds nothing. When
+	# movements are asked, the exercises that are only those movements come
+	# before the ones that combine one with another, each group in catalogue
+	# order. The reads come back with the matches, so a caller refuses an
+	# ask `refused` names before showing any.
+	search : Str, List(Read) -> Found
+	search = |ask, out| {
+		reads = read(names_all, ask)
+		asked_moves = List.join(List.map(reads, |r| moves_of(r.reading)))
+		asked_muscles = List.join(List.map(reads, |r| muscles_of(r.reading)))
+		asked_items = List.join(List.map(reads, |r| items_of(r.reading)))
+		asked_names = List.join(List.map(reads, |r| names_of(r)))
 		out_moves = List.join(List.map(out, |r| moves_of(r.reading)))
 		out_muscles = List.join(List.map(out, |r| muscles_of(r.reading)))
 		out_items = List.join(List.map(out, |r| items_of(r.reading)))
-		# whatever is left out is left out by name too: "no squats" leaves out
-		# a pistol squat filed under lunge
-		out_names = List.map(out, |r| { p: List.drop_first(fold(r.words), lead(fold(r.words), |w| List.contains(negators, w) or List.contains(filler, w))), words: unled(r.words) })
-		no_equipment = List.any(kept, |r| r.reading == NoEquipment)
-		wants_one_side = List.any(kept, |r| r.reading == OneSide)
+		out_names = List.map(out, |r| { p: List.keep_if(fold(r.words), |w| !(List.contains(filler, w))), words: r.words })
+		no_equipment = List.any(reads, |r| r.reading == NoEquipment)
+		wants_one_side = List.any(reads, |r| r.reading == OneSide)
 		anything = !(List.is_empty(asked_moves) and List.is_empty(asked_muscles) and List.is_empty(asked_items) and List.is_empty(asked_names)) or no_equipment or wants_one_side or !(List.is_empty(out))
 		works = |e, ms| List.keep_if(e.muscles, |m| m.share >= works_at and List.contains(ms, m.name))
 		found = if (!anything) [] else List.join(
@@ -899,18 +868,14 @@ ExerciseWords :: [].{
 							List.map(
 								reads,
 								|r|
-									if r.left_out {
-										[r.words]
-									} else {
-										match r.reading {
-											Movement(m) => if (List.contains(moved, m)) [r.words] else []
-											Muscles(ms) => if (List.any(worked, |w| List.contains(ms, w.name))) [r.words] else []
-											Item(i) => if (List.contains(used, i)) [r.words] else []
-											NoEquipment => if (bare) [r.words] else []
-											OneSide => [r.words]
-											Name(_) => [r.words]
-											_ => []
-										}
+									match r.reading {
+										Movement(m) => if (List.contains(moved, m)) [r.words] else []
+										Muscles(ms) => if (List.any(worked, |w| List.contains(ms, w.name))) [r.words] else []
+										Item(i) => if (List.contains(used, i)) [r.words] else []
+										NoEquipment => if (bare) [r.words] else []
+										OneSide => [r.words]
+										Name(_) => [r.words]
+										_ => []
 									},
 							),
 						)
@@ -975,14 +940,6 @@ ExerciseWords :: [].{
 				}
 			)
 
-	# the athlete's words of a reading after the words that leave out and the
-	# words of grammar before them ("squats" of "no squats")
-	unled : Str -> Str
-	unled = |s| {
-		ws = Str.split_on(s, " ")
-		Str.join_with(List.drop_first(ws, lead(ws, |w| List.all(fold(w), |f| List.contains(negators, f) or List.contains(filler, f)))), " ")
-	}
-
 	# whether an exercise can be done with the thing: it needs it, has it
 	# as an alternative, or can take it as an optional weight
 	needs_item : Needs, Str -> Bool
@@ -1045,14 +1002,14 @@ ExerciseWords :: [].{
 			NoEquipment => "no_equipment"
 			OneSide => "one_side"
 			Name(_) => "name"
-			Hurts(_) => "hurts"
+			Negation => "negation"
 			Pain => "pain"
 			Filler => "filler"
 			Unread => "unread"
 		}
 
 	# what a reading stands for: the movement, the muscles, the thing, the
-	# folded name words, the part that hurts, or nothing
+	# folded name words, or nothing
 	read_means : Reading -> List(Str)
 	read_means = |r|
 		match r {
@@ -1060,10 +1017,10 @@ ExerciseWords :: [].{
 			Muscles(ms) => ms
 			Item(i) => [i]
 			Name(p) => [Str.join_with(p, " ")]
-			Hurts(p) => [Str.join_with(p, " ")]
 			NoEquipment => []
 			OneSide => []
 			Pain => []
+			Negation => []
 			Filler => []
 			Unread => []
 		}
@@ -1131,67 +1088,72 @@ expect {
 
 # ── reading an ask ───────────────────────────────────────────────────────
 expect {
-	kinds = |ask| List.map(ExerciseWords.read(List.map(ExerciseWords.library, |x| x.ws), ask), |r| "${r.words}=${ExerciseWords.read_kind(r.reading)}${if (r.left_out) "!" else ""}")
+	kinds = |ask| List.map(ExerciseWords.read(ExerciseWords.names_all, ask), |r| "${r.words}=${ExerciseWords.read_kind(r.reading)}")
 	kinds("some exercise for pulls") == ["some=filler", "exercise=filler", "for=filler", "pulls=movement"]
 		and kinds("pull with dumbbells") == ["pull=movement", "with=filler", "dumbbells=equipment"]
 		and kinds("no equipment") == ["no equipment=no_equipment"]
-		and kinds("legs without a bench") == ["legs=muscle", "without a bench=equipment!"]
-		and kinds("legs, no bench") == ["legs=muscle", "no bench=equipment!"]
 		and kinds("Bulgarian split squat") == ["Bulgarian split squat=name"]
 		and kinds("easy pulls at home") == ["easy=unread", "pulls=movement", "at=filler", "home=unread"]
 		and kinds("lower back") == ["lower back=muscle"]
 		and kinds("pushups") == ["pushups=name"]
-}
-
-# a word that leaves out leaves out whatever is read after it: a movement,
-# a muscle, a thing or a name, never the opposite
-expect {
-	kinds = |ask| List.map(ExerciseWords.read(List.map(ExerciseWords.library, |x| x.ws), ask), |r| "${r.words}=${ExerciseWords.read_kind(r.reading)}${if (r.left_out) "!" else ""}")
-	kinds("legs but no squats") == ["legs=muscle", "but=filler", "no squats=movement!"]
-		and kinds("without pull ups") == ["without pull ups=name!"]
-		and kinds("no jumping") == ["no jumping=name!"]
-		and kinds("core, avoid the lower back") == ["core=movement", "avoid the lower back=muscle!"]
-		and kinds("not hard") == ["not=unread", "hard=unread"]
-}
-
-# a part of the body beside a word of pain hurts and is never searched for;
-# a word with no letter folding keeps is named, not dropped; a whole name
-# wins over a thing it holds
-expect {
-	kinds = |ask| List.map(ExerciseWords.read(List.map(ExerciseWords.library, |x| x.ws), ask), |r| "${r.words}=${ExerciseWords.read_kind(r.reading)}")
-	kinds("my knee hurts") == ["my=filler", "knee=hurts", "hurts=pain"]
-		and kinds("bad knee, legs") == ["bad=pain", "knee=hurts", "legs=muscle"]
-		and kinds("pain in my lower back") == ["pain=pain", "in=filler", "my=filler", "lower back=hurts"]
-		and kinds("приседания 💪 &") == ["приседания=unread", "💪=unread", "&=unread"]
 		and kinds("bench press") == ["bench press=name"]
 		and kinds("knee raise") == ["knee raise=name"]
+		and kinds("приседания 💪 &") == ["приседания=unread", "💪=unread", "&=unread"]
+}
+
+# a word that says what not to do and a word of pain are read as such,
+# unless a vocabulary phrase or a name holds them, and `refused` names the
+# first, pain first
+expect {
+	kinds = |ask| List.map(ExerciseWords.read(ExerciseWords.names_all, ask), |r| "${r.words}=${ExerciseWords.read_kind(r.reading)}")
+	refused = |ask| ExerciseWords.refused(ExerciseWords.read(ExerciseWords.names_all, ask))
+	kinds("legs but no squats") == ["legs=muscle", "but=filler", "no=negation", "squats=movement"]
+		and kinds("my knee hurts") == ["my=filler", "knee=name", "hurts=pain"]
+		and kinds("Power Clean - no overhead press") == ["Power Clean=name", "-=unread", "no overhead press=name"]
+		and kinds("without equipment") == ["without equipment=no_equipment"]
+		and refused("no pain, chest day") == PainIn("pain")
+		and refused("legs but no squats") == NegationIn("no")
+		and refused("pull with dumbbells") == Searchable
+}
+
+# every word that says what not to do and every word of pain is refused
+# alone and inside an ask
+expect List.all(ExerciseWords.negators, |w| ExerciseWords.refused(ExerciseWords.read(ExerciseWords.names_all, "legs ${w} squats")) == NegationIn(w))
+expect List.all(ExerciseWords.pain_words, |w| ExerciseWords.refused(ExerciseWords.read(ExerciseWords.names_all, "legs, my knee is ${w}")) == PainIn(w))
+
+# a without value is one movement, muscle, thing or name, grammar around it
+# allowed; anything else is not read
+expect {
+	kind = |v| (ExerciseWords.without_reading(ExerciseWords.names_all, v)).map_ok(|r| ExerciseWords.read_kind(r.reading))
+	kind("squats") == Ok("movement") and kind("the lower back") == Ok("muscle") and kind("a barbell") == Ok("equipment") and kind("jumping") == Ok("name")
+		and kind("easy") == Err(NotRead) and kind("no squats") == Err(NotRead) and kind("squats lunges") == Err(NotRead) and kind("") == Err(NotRead)
 }
 
 # an ask past read_at_most words is read to there and the rest named as
 # not read, in one piece
 expect {
 	long = Str.join_with(List.repeat("pull", 45), " ")
-	rs = ExerciseWords.read(List.map(ExerciseWords.library, |x| x.ws), long)
+	rs = ExerciseWords.read(ExerciseWords.names_all, long)
 	List.len(rs) == 2 and (List.last(rs)).map_ok(|r| r.reading == Unread and r.words == Str.join_with(List.repeat("pull", 5), " ")).ok_or(Bool.False)
 }
 
 # ── the search ───────────────────────────────────────────────────────────
 expect {
-	f = ExerciseWords.search("some exercise for pulls with dumbbells")
+	f = ExerciseWords.search("some exercise for pulls with dumbbells", [])
 	List.len(f.matches) > 0
 		and List.all(f.matches, |m| List.contains(m.movements, "pull") and ExerciseWords.needs_item(m.needs, "dumbbell"))
 		and List.all(f.matches, |m| m.matched_by == ["pulls", "dumbbells"] and m.reasons == ["a pull movement", "done with dumbbells"])
 }
 
-# words of one kind widen, of different kinds narrow, a "no" leaves a thing
-# out, and an ask with nothing read finds nothing
+# words of one kind widen, of different kinds narrow, and an ask with
+# nothing read finds nothing
 expect {
-	n = |ask| List.len((ExerciseWords.search(ask)).matches)
-	n("pull") == 76 and n("pull push") == 76 + 94 and n("pull with dumbbells") < n("pull") and n("pull, no bench") < n("pull") and n("some easy thing") == 0
+	n = |ask| List.len((ExerciseWords.search(ask, [])).matches)
+	n("pull") == 76 and n("pull push") == 76 + 94 and n("pull with dumbbells") < n("pull") and n("some easy thing") == 0
 }
 
 # the exercises that are only the movement asked come first
-expect match List.first((ExerciseWords.search("push")).matches) {
+expect match List.first((ExerciseWords.search("push", [])).matches) {
 	Ok(m) => m.movements == ["push"]
 	Err(_) => Bool.False
 }
@@ -1199,8 +1161,30 @@ expect match List.first((ExerciseWords.search("push")).matches) {
 # "no equipment" finds what needs nothing or only what a home holds, and
 # says which
 expect {
-	f = ExerciseWords.search("pull no equipment")
+	f = ExerciseWords.search("pull no equipment", [])
 	List.map(f.matches, |m| m.entry.id) == ["backpack-row", "towel-doorframe-row"] and List.map(f.matches, |m| m.reasons) == [["a pull movement", "needs only a backpack"], ["a pull movement", "needs only a towel"]]
+}
+
+# a whole name wins over a thing it holds: a bench press is no military
+# press that happens to need a bench
+expect List.all((ExerciseWords.search("bench press", [])).matches, |m| ExerciseWords.name_holds(ExerciseWords.fold(m.entry.name), ["bench", "press"]))
+
+# a without value leaves out every exercise whose name holds it, in any
+# form, whatever else it reads as: "squats" leaves out a pistol squat filed
+# under lunge, "jumps" a jumping jack; and its reasons say so
+expect {
+	clean = |ask, v, w| {
+		out = (ExerciseWords.without_reading(ExerciseWords.names_all, v)).map_ok(|r| [r]) ?? []
+		f = ExerciseWords.search(ask, out)
+		!(List.is_empty(out)) and !(List.is_empty(f.matches)) and List.all(f.matches, |m| !(List.any(ExerciseWords.fold(m.entry.name), |x| x == w or x == "${w}ing" or x == "${Str.drop_suffix(w, "e")}ing")))
+	}
+	clean("legs", "squats", "squat")
+		and clean("legs", "lunges", "lunge")
+		and clean("back", "rows", "row")
+		and clean("core", "jumps", "jump")
+		and clean("chest", "presses", "press")
+		and clean("hinge", "deadlifts", "deadlift")
+		and List.all((ExerciseWords.search("legs", (ExerciseWords.without_reading(ExerciseWords.names_all, "squats")).map_ok(|r| [r]) ?? [])).matches, |m| List.contains(m.reasons, "not a squat movement") and List.contains(m.reasons, "its name does not hold \"squats\""))
 }
 
 # the reasons are a closed set, each pinned whole
@@ -1211,48 +1195,6 @@ expect ExerciseWords.bare_reason(ExerciseWords.nothing) == "needs no equipment" 
 expect ExerciseWords.without_reason("bench") == "needs no bench or box"
 expect ExerciseWords.one_side_reason == "works one side at a time"
 expect ExerciseWords.name_reason("split squat") == "its name holds \"split squat\""
-
-# what a word leaves out is left out, with its reason, whatever kind it is
-expect {
-	legs = ExerciseWords.search("legs")
-	no_squats = ExerciseWords.search("legs but no squats")
-	no_pull_ups = ExerciseWords.search("pull without pull ups")
-	List.len(no_squats.matches) > 0
-		and List.len(no_squats.matches) < List.len(legs.matches)
-		and List.all(no_squats.matches, |m| !(List.contains(m.movements, "squat")) and List.contains(m.reasons, "not a squat movement"))
-		and List.len(no_pull_ups.matches) > 0
-		and List.all(no_pull_ups.matches, |m| !(ExerciseWords.name_holds(ExerciseWords.fold(m.entry.name), ["pull", "up"])))
-		and List.all((ExerciseWords.search("no jumping")).matches, |m| !(List.contains(ExerciseWords.fold(m.entry.name), "jumping")))
-}
-
-# a part the athlete says hurts finds nothing by itself and narrows
-# nothing: the rest of the ask is searched as asked
-expect {
-	List.is_empty((ExerciseWords.search("my knee hurts")).matches)
-		and List.len((ExerciseWords.search("my knee hurts, something for legs")).matches) == List.len((ExerciseWords.search("legs")).matches)
-}
-
-# a whole name wins over a thing it holds: a bench press is no military
-# press that happens to need a bench
-expect List.all((ExerciseWords.search("bench press")).matches, |m| ExerciseWords.name_holds(ExerciseWords.fold(m.entry.name), ["bench", "press"]))
-
 expect ExerciseWords.not_movement_reason("squat") == "not a squat movement"
 expect ExerciseWords.not_works_reason(["Quads"]) == "does not work the Quads"
 expect ExerciseWords.not_name_reason("pull ups") == "its name does not hold \"pull ups\""
-
-# a word left out leaves out every exercise whose name holds it, in any
-# form, whatever else it reads as: "no squats" leaves out a pistol squat
-# filed under lunge, "no jumps" a jumping jack
-expect {
-	clean = |ask, w| {
-		f = ExerciseWords.search(ask)
-		!(List.is_empty(f.matches)) and List.all(f.matches, |m| !(List.any(ExerciseWords.fold(m.entry.name), |x| x == w or x == "${w}ing" or x == "${Str.drop_suffix(w, "e")}ing")))
-	}
-	clean("legs but no squats", "squat")
-		and clean("legs, no lunges", "lunge")
-		and clean("back without rows", "row")
-		and clean("no jumps", "jump")
-		and clean("chest but no presses", "press")
-		and clean("hinge, no deadlifts", "deadlift")
-		and List.all((ExerciseWords.search("legs but no squats")).matches, |m| List.contains(m.reasons, "its name does not hold \"squats\""))
-}
