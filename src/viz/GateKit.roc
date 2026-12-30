@@ -1,6 +1,7 @@
 import rr.Text
 import core.Bus
 import core.Words
+import core.Say
 import core.Sports
 import Chrome
 import Db
@@ -310,7 +311,7 @@ GateKit :: [].{
 				est_power: [],
 				owed: [],
 				unbested: 0,
-				info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False },
+				info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False, due: Db.no_due },
 				prs: [],
 			},
 			plan: {
@@ -395,6 +396,7 @@ GateKit :: [].{
 			career_sports: [],
 			works: [],
 			filled: [],
+			unloaded: [],
 			seed: { seed: 0.0, first: "", age: 0 },
 			rec_status: Idle,
 			pending_capture: NoCapture,
@@ -432,23 +434,25 @@ GateKit :: [].{
 	judge : List(Labels.Owned), List(Labels.Mark) -> List(Str)
 	judge = |texts, marks| List.join([Labels.check(texts), Labels.covers(texts, marks), wording(texts)])
 
-	# The wording rule, in two parts. Every load the window shows is the
+	# The wording rule, in three parts. Every load the window shows is the
 	# engine's mixed model: TSS for a session scored by power or HR,
 	# session-RPE load for a rated lift, and a day's or a week's total blends
 	# both, so no window string calls one TSS. And no window string uses an
 	# internal term bare (core.Words.bare, the list and matcher the source
 	# guard below and the engine's own guard run). A term fails when it
 	# stands as whole words in a text, in any case; a word that merely holds
-	# its letters passes.
+	# its letters passes. No text says a word a person can't act on
+	# (core Say.unsaid: "unjudged", "not told"), whatever code the JSON keeps.
 	wording : List(Labels.Owned) -> List(Str)
 	wording = |texts|
 		List.join(
 			List.map(
 				texts,
-				|t| List.concat(
+				|t| List.join([
 					if (names_tss(t.key)) ["${t.key} names a load TSS; the window says load"] else [],
 					List.map(Words.bare(t.key), |w| "${t.key} uses the internal term ${w}"),
-				),
+					List.map(Say.unsaid_in(t.key), |w| "${t.key} says ${w}, which a person can't act on"),
+				]),
 			),
 		)
 
@@ -487,7 +491,7 @@ GateKit :: [].{
 
 	# the label Chrome.seed_note writes for young_seed
 	young_seed_label : Str
-	young_seed_label = "fitness and fatigue start at 50.0 on 2026-08-15, seeded from the history's first four weeks"
+	young_seed_label = "your history starts on 2026-08-15, so fitness and fatigue start at 50.0, the average of its first four weeks"
 
 	# Two shapes of series, alternating by athlete. A steady one holds form
 	# within a few points of zero, so the zero rule sits at the top of the

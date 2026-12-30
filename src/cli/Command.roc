@@ -5,6 +5,7 @@
 import Dates
 import core.Bus
 import core.ConfigKeys
+import core.Say
 
 Command := [
 	Init,
@@ -1802,3 +1803,7 @@ expect match Command.parse(["exercises", " ", ""]) {
 	Err(Usage(_)) => Bool.True
 	_ => Bool.False
 }
+
+# the command verbs the window's gate refuses to show beside a coach (core
+# Say.commands) are every verb the parser answers to, and no other
+expect List.len(Say.commands) == List.len(Command.command_names) and List.all(Say.commands, |c| List.contains(Command.command_names, c)) and List.all(Command.command_names, |c| List.contains(Say.commands, c))

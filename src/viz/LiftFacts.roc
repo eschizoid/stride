@@ -1,4 +1,5 @@
 import core.RepMax
+import core.Say
 import core.StrengthTrend
 import rr.Color
 import Chart
@@ -13,6 +14,8 @@ import Segmented
 import StateLifts
 import Theme
 import Ui
+
+import Wrap
 
 LiftFacts :: [].{
 	# The open lift's numbers, in their card at the page's right, one fact a
@@ -133,13 +136,24 @@ LiftFacts :: [].{
 	# count both sides. Every sync settles through the analyze that reads the
 	# sets again with their sides (Analyze.settle!), so an athlete connected
 	# to Strava presses U, the window's own sync; one without a connection,
-	# whose U cannot sync, runs the analyze in a terminal. R then reloads the
-	# view, since a sync that brought nothing new reloads none.
-	unread_text : Bool -> Str
-	unread_text = |connected| if (connected) "none yet: press U to update, then R" else "none yet: run stride analyze in a terminal, then press R"
+	# whose U cannot sync, has the coach read the sets again, or runs the
+	# analyze in a terminal with no coach. R then reloads the view, since a
+	# sync that brought nothing new reloads none.
+	Unread : [Sync, Coach, Terminal]
+
+	unread_of : Ui.Model -> Unread
+	unread_of = |model| if (model.settings.stored.connected) Sync else if (model.coach.on) Coach else Terminal
+
+	unread_text : Unread -> Str
+	unread_text = |how|
+		match how {
+			Sync => "none yet: press U to update, then R"
+			Coach => "none yet: ask the coach to read your sets again, then press R"
+			Terminal => Say.in_terminal("none yet - `stride analyze`, then press R")
+		}
 
 	# a lift's estimated one-rep max, or why it has none
-	e1rm_fact : [Metric, Imperial], Bool, Db.Lift -> Fact
+	e1rm_fact : [Metric, Imperial], Unread, Db.Lift -> Fact
 	e1rm_fact = |units, connected, l| {
 		label = "one-rep max, est."
 		if List.is_empty(l.points) {
@@ -220,7 +234,7 @@ LiftFacts :: [].{
 	last_fact = |sv, l| fact("last time, ${LiftPage.dated(sv.today, l.last_day)}", LiftList.sets_text(sv.mass, l.last_sets), Plain)
 
 	# Every fact the card states for a lift, in the order it states them.
-	facts : Db.StrengthView, Bool, Db.Lift -> List(Fact)
+	facts : Db.StrengthView, Unread, Db.Lift -> List(Fact)
 	facts = |sv, connected, l| [last_fact(sv, l), weight_fact(sv.mass, sv.today, l), e1rm_fact(sv.mass, connected, l), trend_fact(sv.mass, sv.today, l), plan_fact(sv, l.exercise)]
 
 	# The card's words while no lift has its sets logged: what stands here,
@@ -236,7 +250,7 @@ LiftFacts :: [].{
 
 	# the words' lines in a width
 	empty_lines : Scene.Measure, F32 -> List(Str)
-	empty_lines = |measure, w| LiftPage.wrap_keeping(measure, empty_text, empty_size, Data, w, empty_units)
+	empty_lines = |measure, w| Wrap.keeping(measure, empty_text, empty_size, Data, w, empty_units)
 
 	# ── on screen ──────────────────────────────────────────────────────────
 	# A row's label and value at fact_size on fact_pitch, a value moved
@@ -348,9 +362,12 @@ LiftFacts :: [].{
 			} else if vw <= room.w {
 				{ lines: one(y + fact_pitch + value_drop), h: fact_pitch + value_pitch }
 			} else {
-				head = LiftPage.wrap(measure, if (f.tail == "") f.value else "${f.value},", fact_size, Data, room.w)
-				tail = if (f.tail == "") [] else LiftPage.wrap(measure, f.tail, fact_size, Data, room.w)
-				hl = List.map_with_index(head, |t, i| line(t, right, y + fact_pitch + value_drop + U64.to_f32(i) * value_pitch, Right, fact_size, Data, tone_c(f.tone)))
+				head = Wrap.to_room(measure, if (f.tail == "") f.value else "${f.value},", fact_size, Data, room.w)
+				tail = if (f.tail == "") [] else Wrap.to_room(measure, f.tail, fact_size, Data, room.w)
+				# a reason in words wraps from the label's edge, a value from the right
+				vx = if (f.tone == Reason) room.x else right
+				valign = if (f.tone == Reason) Left else Right
+				hl = List.map_with_index(head, |t, i| line(t, vx, y + fact_pitch + value_drop + U64.to_f32(i) * value_pitch, valign, fact_size, Data, tone_c(f.tone)))
 				tl = List.map_with_index(tail, |t, i| line(t, right, y + fact_pitch + value_drop + U64.to_f32(List.len(head) + i) * value_pitch, Right, fact_size, Data, tone_c(f.tail_tone)))
 				{ lines: List.concat(hl, tl), h: fact_pitch + U64.to_f32(List.len(head) + List.len(tail)) * value_pitch }
 			}
@@ -367,18 +384,18 @@ LiftFacts :: [].{
 		if f.under == "" {
 			[]
 		} else if f.peak == "" {
-			LiftPage.wrap(measure, f.under, small_size, Data, w)
+			Wrap.to_room(measure, f.under, small_size, Data, w)
 		} else if measure("${f.under}, ${f.peak}", small_size, Data) <= w {
 			["${f.under}, ${f.peak}"]
 		} else {
-			List.concat(LiftPage.wrap(measure, "${f.under},", small_size, Data, w), LiftPage.wrap(measure, f.peak, small_size, Data, w))
+			List.concat(Wrap.to_room(measure, "${f.under},", small_size, Data, w), Wrap.to_room(measure, f.peak, small_size, Data, w))
 		}
 
 	# a text's lines at the small size in the faint ink from y, wrapped to
 	# the room, and their height
 	small : Scene.Measure, List(Str), Labels.Rect, F32, F32 -> { lines : List(Line), h : F32 }
 	small = |measure, words, room, y, pitch| {
-		ls = List.join(List.map(words, |t| LiftPage.wrap(measure, t, small_size, Data, room.w)))
+		ls = List.join(List.map(words, |t| Wrap.to_room(measure, t, small_size, Data, room.w)))
 		{ lines: List.map_with_index(ls, |t, i| line(t, room.x, y + (pitch - small_size) / 2.0 + U64.to_f32(i) * pitch, Left, small_size, Data, Theme.ink_faint)), h: U64.to_f32(List.len(ls)) * pitch }
 	}
 
@@ -386,7 +403,7 @@ LiftFacts :: [].{
 	# the exercise drawn where its name differs, with the gap under them
 	title_block : Scene.Measure, Str, Str, Labels.Rect, F32, F32 -> Block
 	title_block = |measure, name, drawn, room, y, size| {
-		names = LiftPage.wrap(measure, LiftPage.shown(name), size, Prose, room.w)
+		names = Wrap.to_room(measure, LiftPage.shown(name), size, Prose, room.w)
 		nl = List.map_with_index(names, |t, i| line(t, room.x, y + (name_pitch - size) / 2.0 + U64.to_f32(i) * name_pitch, Left, size, Prose, Theme.ink))
 		top = y + U64.to_f32(List.len(names)) * name_pitch
 		if drawn != "" and drawn != LiftPage.shown(name) {
@@ -397,13 +414,15 @@ LiftFacts :: [].{
 		}
 	}
 
-	# the one-rep max, its trend and the note under them
-	orm_block : Scene.Measure, Db.StrengthView, Bool, Db.Lift, Labels.Rect, F32 -> Block
+	# the one-rep max, the note on how it is read right under it, then its
+	# trend
+	orm_block : Scene.Measure, Db.StrengthView, Unread, Db.Lift, Labels.Rect, F32 -> Block
 	orm_block = |measure, sv, connected, l, room, y| {
 		a = row(measure, e1rm_fact(sv.mass, connected, l), room, y)
-		b = row(measure, trend_fact(sv.mass, sv.today, l), room, y + a.h)
-		n = small(measure, note_lines(l), room, y + a.h + b.h + 2, small_pitch)
-		block(List.join([a.lines, b.lines, n.lines]), a.h + b.h + 2 + n.h)
+		n = small(measure, note_lines(l), room, y + a.h + 2, small_pitch)
+		gap = if (List.is_empty(n.lines)) 0.0 else 2.0 + n.h
+		b = row(measure, trend_fact(sv.mass, sv.today, l), room, y + a.h + gap)
+		block(List.join([a.lines, n.lines, b.lines]), a.h + gap + b.h)
 	}
 
 	# The strip of the lift's heaviest weight each day (LiftPage.series_of)
@@ -479,7 +498,7 @@ LiftFacts :: [].{
 	# left out, and why where the room holds the words
 	more_line : Scene.Measure, U64, F32 -> Str
 	more_line = |measure, n, w| {
-		long = "${U64.to_str(n)} more below: the window is too short"
+		long = "${U64.to_str(n)} more below - make the window taller"
 		if (measure(long, small_size, Data) <= w) long else "${U64.to_str(n)} more below"
 	}
 
@@ -502,7 +521,7 @@ LiftFacts :: [].{
 	blocks : Ui.Model, Scene.Measure, Db.Lift, Labels.Rect, F32, U64 -> List(Block)
 	blocks = |model, measure, l, room, ph, k| {
 		sv = model.lifts.strength
-		connected = model.settings.stored.connected
+		connected = unread_of(model)
 		shown = shown_for(model, l)
 		drawn = match shown {
 			Ok(s) if !(Theme.narrow(model.win.w)) => s.name
@@ -766,8 +785,8 @@ expect {
 	one = { exercise: "Goblet Squat", points: [{ day: "2026-12-24", kg: 18.0 }], e1rm: Est({ kg: 24.0, reps: 10, approx: Bool.False }), trend: TooFewDays({ days: 1, span_days: 0 }), days: 1, last_day: "2026-12-24", last_sets: [{ exercise: "Goblet Squat", sets: 3, reps: 10, kg: 18.0, hold_s: 0, per_side: Bool.False }], body: NoBody }
 	sv = |plan| { ..Db.empty_strength_view, plan, lifts: [one], today: "2026-12-25" }
 	trend = |t| (LiftFacts.trend_fact(Metric, "2026-12-25", { ..one, trend: t })).value
-	e1rm = |e| (LiftFacts.e1rm_fact(Metric, Bool.True, { ..one, e1rm: e })).value
-	List.map(LiftFacts.facts(sv([{ day: "2026-12-29", detail: "goblet squat" }]), Bool.True, one), |f| "${f.label}: ${f.value}") == ["last time, 24 Dec: 3x10 @ 18 kg", "heaviest weight: 18 kg, one day so far", "one-rep max, est.: 24 kg", "last 12 weeks: no trend yet: 1 day in 12 weeks, needs 4 over 8 weeks", "next planned: Tue 29 Dec mentions it"]
+	e1rm = |e| (LiftFacts.e1rm_fact(Metric, Sync, { ..one, e1rm: e })).value
+	List.map(LiftFacts.facts(sv([{ day: "2026-12-29", detail: "goblet squat" }]), Sync, one), |f| "${f.label}: ${f.value}") == ["last time, 24 Dec: 3x10 @ 18 kg", "heaviest weight: 18 kg, one day so far", "one-rep max, est.: 24 kg", "last 12 weeks: no trend yet: 1 day in 12 weeks, needs 4 over 8 weeks", "next planned: Tue 29 Dec mentions it"]
 		and trend(TooFewDays({ days: 0, span_days: 0 })) == "no trend yet: no day in 12 weeks, needs 4 over 8 weeks"
 		and trend(TooFewDays({ days: 3, span_days: 20 })) == "no trend yet: 3 days in 12 weeks, needs 4 over 8 weeks"
 		and trend(TooShort({ days: 5, span_days: 34 })) == "no trend yet: 5 days over 4 weeks, needs 4 over 8 weeks"
@@ -804,16 +823,18 @@ expect {
 	beside.h == 17.0 and List.len(beside.lines) == 2
 		and under.h == 32.0 and List.map(under.lines, |l| l.y) == [2.5, 18.5, 18.5] and List.map(under.lines, |l| l.color) == [Theme.ink_faint, Theme.ink, Theme.tsb_c]
 		and List.all(long.lines, |l| !(Str.contains(l.text, "...")) and m(l.text, 12.0, Data) <= 150.0) and long.h == 17.0 + 3.0 * 15.0
-		and LiftFacts.more_line(m, 2, 400.0) == "2 more below: the window is too short" and LiftFacts.more_line(m, 2, 100.0) == "2 more below"
+		and LiftFacts.more_line(m, 2, 400.0) == "2 more below - make the window taller" and LiftFacts.more_line(m, 2, 100.0) == "2 more below"
 }
 
 # a lift whose sets were stored before stride kept their sides says what
 # the athlete does to read it: press U, the window's sync, when connected to
-# Strava, and run the analyze in a terminal when not
+# Strava; when not, ask the coach beside a coach agent, and run the analyze
+# in a terminal without one
 expect {
 	l = { exercise: "Goblet Squat", points: [{ day: "2026-12-24", kg: 24.0 }], e1rm: Unread, trend: NoEstimate, days: 1, last_day: "2026-12-24", last_sets: [], body: NoBody }
-	(LiftFacts.e1rm_fact(Metric, Bool.True, l)).value == "none yet: press U to update, then R"
-		and (LiftFacts.e1rm_fact(Metric, Bool.False, l)).value == "none yet: run stride analyze in a terminal, then press R"
+	(LiftFacts.e1rm_fact(Metric, Sync, l)).value == "none yet: press U to update, then R"
+		and (LiftFacts.e1rm_fact(Metric, Terminal, l)).value == "none yet - in a terminal: stride analyze, then press R"
+		and (LiftFacts.e1rm_fact(Metric, Coach, l)).value == "none yet: ask the coach to read your sets again, then press R"
 }
 
 # a range of weights writes its unit once, and a whole change drops its

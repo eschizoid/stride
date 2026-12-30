@@ -4,6 +4,7 @@ import core.Sports
 import core.Load
 import core.WorkShare
 import core.Cadence
+import core.Say
 import Metrics
 import WorkRest
 import Render
@@ -642,12 +643,18 @@ RenderActivity :: [].{
 			fams,
 			|f| {
 				mine = List.keep_if(rows, |r| r.fam == f)
-				scored = List.map(List.keep_if(mine, |r| !(Scoring.unscored(r.lm))), |r| load_model_name(r.lm))
+				lms = List.map(List.keep_if(mine, |r| !(Scoring.unscored(r.lm))), |r| r.lm)
+				# heart rate scaled by the ratings and the ratings themselves are one
+				# way of scoring, said once
+				rated = List.contains(lms, Scoring.calibrated_load_model) and List.contains(lms, "session_rpe")
+				scored = List.keep_oks(lms, |lm| if (rated and lm == "session_rpe") Err(Said) else if (rated and lm == Scoring.calibrated_load_model) Ok("heart rate, scaled by how hard you rated each session (session-RPE)") else Ok(load_model_name(lm)))
 				open = List.keep_if(mine, |r| Scoring.unscored(r.lm))
 				unscored_n = List.fold(open, 0, |a, r| a + r.n)
 				why = (List.first(open)).map_ok(|r| r.why).ok_or("no_signal")
-				scored_text = if (List.is_empty(scored)) "" else "scored from ${Str.join_with(scored, ", ")}, which ${if (List.len(scored) == 1) "needs" else "need"} no threshold"
-				unscored_text = if (unscored_n == 0) "" else "${unscored_n.to_str()} unscored: ${unscored_why(why, f)}"
+				scored_text = if (List.is_empty(scored)) "" else "scored from ${Str.join_with(scored, ", ")}; no threshold needed"
+				many = unscored_n > 1
+				cause = if (List.contains(Sports.strength_like, f)) "no heart rate or rating to score ${if (many) "them" else "it"} from" else unscored_why(why, f)
+				unscored_text = if (unscored_n == 0) "" else "${unscored_n.to_str()} ${if (many) "sessions have" else "session has"} no load: ${cause} - ${Say.rate_step(many)}"
 				{ name: Sports.plain_name(f), how: Str.join_with(List.keep_if([scored_text, unscored_text], |t| !(Str.is_empty(t))), "; ") }
 			},
 		)
@@ -1159,7 +1166,7 @@ expect {
 	small = RenderActivity.estimated_lines([{ estimated: 10.0, total: 200.0, sessions: 1, of: "the week's 200 load" }], ["Walk"])
 	big = RenderActivity.estimated_lines([{ estimated: 30.0, total: 100.0, sessions: 3, of: "the last 7d's 100 load" }, { estimated: 0.0, total: 90.0, sessions: 0, of: "the prior 7d's 90" }], ["Swim"])
 	small == ["estimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 10 of the week's 200 load (5%) on 1 session"]
-		and big == ["estimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 30 of the last 7d's 100 load (30%) on 3 sessions", "a rating on Strava's save screen or `stride rate <id> <1-10>` scores one from your rating; for a swim, a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one: `stride mark <id> css`"]
+		and big == ["estimated at your median load per hour for the sport, with no power, heart rate, rating or relative effort: 30 of the last 7d's 100 load (30%) on 3 sessions", "a rating on Strava's save screen or `stride rate <id> <1-10>` scores one from your rating; for a swim, ${Sports.css_mark}"]
 		and RenderActivity.estimated_lines([{ estimated: 0.0, total: 90.0, sessions: 0, of: "x" }], []) == []
 }
 
@@ -1373,14 +1380,14 @@ expect List.map(["power_stream", "rtss", "erg_pace", "hr_zones", "session_rpe", 
 # metres a heartbeat; a share not told says why.
 expect {
 	w = { read: Bool.True, basis: "cadence", reason_code: "", share_known: Bool.True, working_s: 480, resting_s: 1320, longest_s: 60, working_pct: 26.7, err_s: 160, err_pct: 8.9, longest_err_s: 38, spacing_s: 20, speed_mps: 2.3, speed_known: Bool.True, watts: 0.0, watts_known: Bool.False, hr: 138.0, hr_known: Bool.True, per_beat: 1.0, per_beat_known: Bool.True, per_beat_lens: "speed" }
-	RenderActivity.work_line(Metric, "Run", w) == "27% ± 9 running (8:00 of 30:00) · longest continuous 1:00 ± 0:38 · pace 7:15/km · 1.00 m a heartbeat"
+	RenderActivity.work_line(Metric, "Run", w) == "27% ± 9 running (8:00 of 30:00) · longest continuous 1:00 ± 0:38 · pace 7:15 /km · 1.00 m a heartbeat"
 		and RenderActivity.work_line(Metric, "Ride", { ..w, basis: "power", err_pct: 0.2, longest_err_s: 0, speed_known: Bool.False, watts: 84.0, watts_known: Bool.True, per_beat: 0.68, per_beat_lens: "power" }) == "27% pedalling (8:00 of 30:00) · longest continuous 1:00 · 84 W · 0.68 W a heartbeat"
-		and RenderActivity.work_line(Metric, "Run", { ..w, basis: "speed", reason_code: "uncertain_speed", share_known: Bool.False }) == "share not told: one pace between walking and jogging, which speed alone cannot place · pace 7:15/km · 1.00 m a heartbeat"
-		and RenderActivity.work_line(Metric, "Run", { ..w, reason_code: "too_coarse", share_known: Bool.False }) == "share not told: samples 20 s apart, too far apart for stretches this short"
-		and RenderActivity.work_line(Metric, "Run", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason_code: "no_signal" }) == "not read: no cadence or distance stream"
+		and RenderActivity.work_line(Metric, "Run", { ..w, basis: "speed", reason_code: "uncertain_speed", share_known: Bool.False }) == "running or walking: can't tell - one steady pace between a walk and a jog, which speed alone can't place · pace 7:15 /km · 1.00 m a heartbeat"
+		and RenderActivity.work_line(Metric, "Run", { ..w, reason_code: "too_coarse", share_known: Bool.False }) == "running or walking: can't tell - samples 20 s apart, too far apart for stretches this short"
+		and RenderActivity.work_line(Metric, "Run", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason_code: "no_signal" }) == "running or walking: can't tell - no cadence or distance stream"
 		and RenderActivity.work_line(Metric, "WeightTraining", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason_code: "not_read" }) == ""
-		and RenderActivity.work_line(Metric, "Hike", { ..w, basis: "moving", working_pct: 96.4, working_s: 5205, resting_s: 195, err_pct: 0.0, longest_s: 2410, longest_err_s: 0, speed_mps: 1.1, per_beat_known: Bool.False }) == "96% hiking (1:26:45 of 1:30:00) · longest continuous 40:10 · pace 15:09/km"
-		and RenderActivity.work_line(Metric, "Walk", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason_code: "no_signal" }) == "not read: no distance stream"
+		and RenderActivity.work_line(Metric, "Hike", { ..w, basis: "moving", working_pct: 96.4, working_s: 5205, resting_s: 195, err_pct: 0.0, longest_s: 2410, longest_err_s: 0, speed_mps: 1.1, per_beat_known: Bool.False }) == "96% hiking (1:26:45 of 1:30:00) · longest continuous 40:10 · pace 15:09 /km"
+		and RenderActivity.work_line(Metric, "Walk", { ..w, read: Bool.False, share_known: Bool.False, basis: "", reason_code: "no_signal" }) == "walking or resting: can't tell - no distance stream"
 		and !(Metrics.has_coaching_language(RenderActivity.work_line(Metric, "Run", w)))
 }
 
@@ -1419,12 +1426,17 @@ expect RenderActivity.progress_group_label(Metric, "Walk", "Morning Walk", Simil
 	and RenderActivity.progress_group_label(Metric, "Hike", "Hill", LoneNoDistance) == "Hill (no distance recorded — can't match similar hikes)"
 	and RenderActivity.sessions_noun("VirtualRide") == "rides" and RenderActivity.sessions_noun("Yoga") == "sessions"
 
+# heart rate scaled by the ratings and the ratings themselves read as one
+# way of scoring a lifter's sessions
+expect RenderActivity.scored_without_threshold([{ fam: "WeightTraining", lm: Scoring.calibrated_load_model, n: 30, why: "" }, { fam: "WeightTraining", lm: "session_rpe", n: 10, why: "" }])
+	== [{ name: Sports.plain_name("WeightTraining"), how: "scored from heart rate, scaled by how hard you rated each session (session-RPE); no threshold needed" }]
+
 # a walker's families read how each was scored, and a family with unscored
 # sessions says why, by the reason its sessions carry
 expect RenderActivity.scored_without_threshold([{ fam: "Walk", lm: "imputed", n: 30, why: "" }, { fam: "Walk", lm: "hr_zones", n: 10, why: "" }, { fam: "Walk", lm: "none", n: 4, why: "too_few_measured" }, { fam: "Yoga", lm: "hr_zones", n: 3, why: "" }, { fam: "Yoga", lm: "none", n: 1, why: "no_signal" }])
 	== [
-		{ name: "walking", how: "scored from your median for the sport, time in heart-rate zones, which need no threshold; 4 unscored: no power, heart rate or rating, and fewer than 5 measured walking sessions in the 90 days before it to fill its load from" },
-		{ name: "yoga", how: "scored from time in heart-rate zones, which needs no threshold; 1 unscored: no heart rate and no rating" },
+		{ name: "walking", how: "scored from your median for the sport, time in heart-rate zones; no threshold needed; 4 sessions have no load: no power, heart rate or rating, and fewer than 5 measured walking sessions in the 90 days before it to fill its load from - rate how hard they felt on Strava, or `stride rate <id> <1-10>`" },
+		{ name: "yoga", how: "scored from time in heart-rate zones; no threshold needed; 1 session has no load: no heart rate or rating to score it from - rate how hard it felt on Strava, or `stride rate <id> <1-10>`" },
 	]
 
 # A rep's line carries its cadence beside its power over the seconds to the

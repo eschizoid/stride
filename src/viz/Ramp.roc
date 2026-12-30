@@ -2,6 +2,7 @@ import rr.Color
 import rr.Draw
 import core.Fmt
 import core.Load
+import core.Say
 import Chart
 import Chrome
 import Db
@@ -63,7 +64,7 @@ Ramp :: [].{
 	readings = |model| {
 		last = newest(model)
 		now = { value: Fmt.tenths(last.ctl10), color: Theme.ctl_c, caption: "fitness now" }
-		if (Weeks.tight(model.win.w)) [now] else [now, { value: change_text(last), color: verdict(last), caption: card_span(last) }]
+		[now, { value: change_text(last), color: verdict(last), caption: card_span(last) }]
 	}
 
 	tiles : Ui.Model, Scene.Measure -> List({ box : Labels.Rect, r : Reading })
@@ -180,13 +181,21 @@ Ramp :: [].{
 	classes = [
 		{ name: "loses fitness", role: Neutral },
 		{ name: "builds fitness", role: Fitness },
-		{ name: "fast build, +${I64.to_str(Load.fast_build_limit)}/wk, 4 wk", role: Reward },
+		{ name: fast_words, role: Reward },
 	]
 
-	key_row : Scene.Measure, F32 -> List({ name : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
-	key_row = |measure, _win_w|
+	# the fast build's key words, and the short form a narrow card keeps
+	fast_words : Str
+	fast_words = "fast build: fitness up over ${I64.to_str(Load.fast_build_limit)} a week, across 4 weeks"
+
+	fast_short : Str
+	fast_short = "fast build"
+
+	# the key row, the fast build's item only while a week drawn is one
+	key_row : Scene.Measure, List(Db.RampWeek), F32 -> List({ name : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
+	key_row = |measure, weeks, win_w|
 		List.fold(
-			classes,
+			List.map(List.keep_if(classes, |c| c.role != Reward or List.any(weeks, fast)), |c| if (c.role == Reward and !(Theme.full(win_w))) { ..c, name: fast_short } else c),
 			{ x: Theme.edge_l + Theme.card_pad, row: [] },
 			|acc, c| {
 				w = measure(c.name, 10.0, Data)
@@ -201,7 +210,7 @@ Ramp :: [].{
 	# while no activity exists, the analyze still owed while none is scored,
 	# else the session that puts load on them
 	empty_text : Ui.Model -> Str
-	empty_text = |model| Chrome.empty_line(model, "no load in the last 12 weeks - a session stride analyze scores fills it, then press R")
+	empty_text = |model| Chrome.empty_line(model, "no load in the last 12 weeks - a scored session fills it")
 
 	charted : Ui.Model -> Bool
 	charted = |model| !(List.is_empty(model.weeks.ramp)) and List.fold(model.weeks.ramp, 0.I64, |a, w| a + w.tss) != 0
@@ -299,20 +308,10 @@ Ramp :: [].{
 	# only where its box starts Chart.label_gap past the last one kept, so a
 	# plot too narrow for every chip writes fewer changes; every bar stays
 	chipped : Ui.Model, Scene.Measure -> List(Bar)
-	chipped = |model, measure|
-		(
-			List.fold(
-				drawn_bars(model),
-				{ end: -1000000.0, out: [] },
-				|acc, b| {
-					c = chip_box(b, measure)
-					# the running week's chip carries "so far" over it, so it keeps the
-					# room of the wider of the two
-					half = if (b.running) F32.max(c.w, measure("so far", 10.0, Data)) / 2.0 else c.w / 2.0
-					if (b.cx - half >= acc.end + Chart.label_gap) { end: b.cx + half, out: List.append(acc.out, b) } else acc
-				},
-			)
-		).out
+	chipped = |model, measure| {
+		named = named_cxs(model, measure)
+		List.keep_if(drawn_bars(model), |b| List.contains(named, b.cx))
+	}
 
 	# where "so far" sits over the running week: over its chip on a gain,
 	# over the bar's top at the line on a loss
@@ -324,14 +323,35 @@ Ramp :: [].{
 	so_far_room : Ui.Model, Scene.Measure -> Bool
 	so_far_room = |model, measure| measure("so far", 10.0, Data) <= Weeks.slot_w_in(span(model.win.w), List.len(model.weeks.ramp)) - 4.0
 
-	# the slots whose date and load have room under them (Chart.roomy_right,
-	# from the newest week, judged by the wider of the two), so a plot too
-	# narrow for every week names every other
+	# The slots whose labels have room: a week's date and load under it and
+	# its change at its bar's end, with "so far" over the running week, judged
+	# by the widest of them, from the newest week back, so a plot too narrow
+	# for every week labels every other, its values on the same bars as its
+	# dates and never on a neighbour's.
 	named_cxs : Ui.Model, Scene.Measure -> List(F32)
 	named_cxs = |model, measure| {
-		wider = |b| if (measure(Weeks.load_text(b.w), 10.0, Data) > measure(Weeks.week_label(b.w.wk), 10.0, Data)) Weeks.load_text(b.w) else Weeks.week_label(b.w.wk)
-		List.map(Chart.roomy_right(measure, List.map(bars(model), |b| { x: b.cx, label: wider(b) }), 10.0), |t| t.x)
+		width = |b| {
+			under = F32.max(measure(Weeks.load_text(b.w), 10.0, Data), measure(Weeks.week_label(b.w.wk), 10.0, Data))
+			chip = if (b.drawn) (chip_box(b, measure)).w else 0.0
+			F32.max(under, F32.max(chip, if (b.running) measure("so far", 10.0, Data) else 0.0))
+		}
+		(
+			List.fold_rev(
+				bars(model),
+				{ start: 1000000.0, out: [] },
+				|b, acc| {
+					half = width(b) / 2.0
+					if (b.cx + half <= acc.start - Chart.label_gap) { start: b.cx - half, out: List.prepend(acc.out, b.cx) } else acc
+				},
+			)
+		).out
 	}
+
+	# on the note row, while a week reads unscored, what gives its sessions
+	# a load: a rating, or a word to the coach with an agent at hand
+	unscored_note : Ui.Model -> Str
+	unscored_note = |model|
+		if (List.any(model.weeks.ramp, |w| Weeks.load_text(w) == "unscored")) Say.coach_or(model.coach.on, "unscored weeks: rate how hard they felt on Strava, or tell the coach", "unscored weeks: rate how hard they felt on Strava, or `stride rate <id> <1-10>`") else ""
 
 	newest : Ui.Model -> Db.RampWeek
 	newest = |model| (List.last(model.weeks.ramp)) ?? blank
@@ -351,9 +371,9 @@ Ramp :: [].{
 		}
 
 	# where the key row ends, so a note can follow it
-	key_end : Scene.Measure, F32 -> F32
-	key_end = |measure, win_w|
-		match List.last(key_row(measure, win_w)) {
+	key_end : Scene.Measure, List(Db.RampWeek), F32 -> F32
+	key_end = |measure, weeks, win_w|
+		match List.last(key_row(measure, weeks, win_w)) {
 			Ok(k) => k.text_x + measure(k.name, 10.0, Data) + 14.0
 			Err(_) => Theme.edge_l + Theme.card_pad
 		}
@@ -391,15 +411,26 @@ Ramp :: [].{
 	# and the seeded start's label, each when it has something to say, cut
 	# to one line of the card's room with three dots
 	note_text : Ui.Model -> Str
-	note_text = |model| {
-		room = (span(model.win.w)).right - (Theme.edge_l + Theme.card_pad)
-		joined = Str.join_with(List.keep_if([filled_text(model), estimated_text(model), seed_text(model)], |t| t != ""), " - ")
-		Str.join_with(Wrap.fit(joined, Wrap.cols_for(room, 6.0), 1), "")
-	}
+	note_text = |model| note_joined(model)
+
+	note_joined : Ui.Model -> Str
+	note_joined = |model| Str.join_with(List.keep_if([unscored_note(model), filled_text(model), estimated_text(model), seed_text(model)], |t| t != ""), " - ")
 
 	# where the filled note sits: the note row under the key, from the
 	# card's inner left edge; the key row's right belongs to the week in
 	# focus (focus_texts)
+	# The note row's lines: the note wrapped between words to the card's
+	# room, two lines at most, the second note_pitch under the first and
+	# still over the plot's top; never cut with three dots.
+	note_lines : Ui.Model, Scene.Measure -> List(Str)
+	note_lines = |model, measure| {
+		room = (span(model.win.w)).right - (Theme.edge_l + Theme.card_pad)
+		List.take_first(Wrap.to_room(measure, note_joined(model), 10.0, Data, room), 2)
+	}
+
+	note_pitch : F32
+	note_pitch = 13.0
+
 	note_spots : F32 -> List(Scene.Anchor)
 	note_spots = |_win_w| [{ x: Theme.edge_l + Theme.card_pad, y: Weeks.note_y, align: Left }]
 
@@ -411,8 +442,8 @@ Ramp :: [].{
 	focus_texts = |model, measure| {
 		wk = Weeks.focus_week(model)
 		right = (span(model.win.w)).right
-		room = right - key_end(measure, model.win.w)
-		shown = Weeks.fit_parts(measure, Weeks.week_line(wk, model.weeks.zones, model.weeks.ramp), 12.0, room)
+		room = right - key_end(measure, model.weeks.ramp, model.win.w)
+		shown = Weeks.fit_parts(measure, Weeks.week_parts(wk, model.weeks.zones, model.weeks.ramp), 12.0, room)
 		if (wk == "" or measure(shown, 12.0, Data) > room) [] else [Scene.fixed(measure, Scene.data(shown, 12.0, Theme.ink), { x: right, y: Weeks.key_y - 1.0, align: Right }, card_box(model.win))]
 	}
 
@@ -487,12 +518,12 @@ Ramp :: [].{
 					],
 					Chart.tick_texts(measure, ticks(model.win, s), value_box(model.win), 1, card),
 					focus_texts(model, measure),
-					List.map(key_row(measure, win_w), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, Weeks.key_y, Left, card)),
-					if (note_text(model) == "") [] else [Scene.kept(measure, Scene.data(note_text(model), 10.0, ink_faint), note_spots(win_w), 2, card)],
+					List.map(key_row(measure, model.weeks.ramp, model.win.w), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, Weeks.key_y, Left, card)),
+					List.map_with_index(note_lines(model, measure), |l, i| fix(Scene.data(l, 10.0, ink_faint), Theme.edge_l + Theme.card_pad, Weeks.note_y + U64.to_f32(i) * note_pitch, Left, card)),
 					per_bar,
 				])
 			}
-		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.weeks.ramp_hint, hint_text, 13.0, Prose, ink_faint), pad), pad, win_h - 30.0, Left, panel)]
+		foot = Chrome.foot(model, measure, hint_text)
 		List.join([head, chart, foot, Weeks.chip_texts(model, measure)])
 	}
 
@@ -522,7 +553,7 @@ Ramp :: [].{
 				Weeks.chip_marks,
 				boxes(model, measure),
 				[{ key: "the holds-fitness line", box: line_box(model.win, scale_of(model.weeks.ramp)) }],
-				List.map(key_row(measure, model.win.w), |k| { key: "the ${k.name} swatch", box: k.swatch }),
+				List.map(key_row(measure, model.weeks.ramp, model.win.w), |k| { key: "the ${k.name} swatch", box: k.swatch }),
 				List.concat(List.map(drawn_bars(model), |b| { key: "the ${b.w.wk} bar", box: b.box }), List.map(chipped(model, measure), |b| { key: "the ${b.w.wk} change", box: chip_box(b, measure) })),
 			])
 		} else {
@@ -548,7 +579,7 @@ Ramp :: [].{
 		if charted(model) {
 			List.join([
 				cards,
-				List.join(List.map(key_row(measure, model.win.w), |k| Marks.swatch_bar(k.swatch, k.color))),
+				List.join(List.map(key_row(measure, model.weeks.ramp, model.win.w), |k| Marks.swatch_bar(k.swatch, k.color))),
 				Chart.shapes(series(model.weeks.ramp, model.win, Weeks.focus_week(model))),
 			])
 		} else {
@@ -610,8 +641,17 @@ expect {
 		and Ramp.verdict(wk(0, Judged(1.0))) == Theme.ink_muted and Ramp.verdict(wk(-19, Unjudged)) == Theme.ink_muted
 		and Ramp.verdict(wk(-19, Judged(7.5))) == Theme.gold_c
 }
-expect List.map(Ramp.classes, |c| c.name) == ["loses fitness", "builds fitness", "fast build, +7/wk, 4 wk"] and List.map(Ramp.classes, |c| Chart.color(c.role)) == [Theme.ink_muted, Theme.ctl_c, Theme.gold_c]
+expect List.map(Ramp.classes, |c| c.name) == ["loses fitness", "builds fitness", "fast build: fitness up over 7 a week, across 4 weeks"] and List.map(Ramp.classes, |c| Chart.color(c.role)) == [Theme.ink_muted, Theme.ctl_c, Theme.gold_c]
 expect List.all(Ramp.classes, |c| Chart.color(c.role) != Theme.alarm_c)
+
+# the key names the fast build only while a week drawn is one
+expect {
+	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
+	plain = List.map(Ramp.real_weeks, |w| { ..w, four: Judged(1.0) })
+	fast = List.append(plain, { ..Ramp.blank, wk: "2026-12-07", ramp10: 80, four: Judged(8.0) })
+	names = |ws| List.map(Ramp.key_row(m, ws, 1470.0), |k| k.name)
+	names(plain) == ["loses fitness", "builds fitness"] and List.len(names(fast)) == 3
+}
 
 # a week's change is rounded once, from the unrounded difference: the
 # first real week rose 0.866 from 42.27 to an end stored as 43.1, and its

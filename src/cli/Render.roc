@@ -3,6 +3,7 @@ import core.Units
 import core.Sports
 import core.Load
 import core.Words
+import core.Say
 import Metrics
 import Dates
 import "Analyze.roc" as analyze_src : Str
@@ -524,14 +525,14 @@ Render :: [].{
 	# heart rate judged none of the bests behind, which no marked test or
 	# told effort sets (the activity_intensity view's `unjudged`): such a
 	# threshold may be the athlete's easy output, so how hard the session was
-	# is not known. Said for an athlete who has not met the term, naming the
+	# is something stride can't tell. Said for an athlete who has not met the term, naming the
 	# sports of those sessions (core Sports.no_hard_effort), with what settles
 	# it; `pronoun` is the session or sessions it names.
 	unjudged_settle : List(Str), Str -> Str
-	unjudged_settle = |sports, pronoun| "${Sports.no_hard_effort(sports)} to compare ${pronoun} with; telling it one recent best effort (`stride tell`) or a heart-rate strap on one hard session settles it"
+	unjudged_settle = |sports, pronoun| "${Sports.no_hard_effort(sports)} to compare ${pronoun} with; a recent race or best time told to stride (`stride tell`), or a heart-rate strap on one hard session, settles it"
 
 	unjudged_split_text : List(Str) -> Str
-	unjudged_split_text = |sports| "not known: ${unjudged_settle(sports, "it")}"
+	unjudged_split_text = |sports| Say.cant_tell("how hard it was", unjudged_settle(sports, "it"))
 
 	# What a window's easy/moderate/hard shares leave out: its sessions whose
 	# split stands on such a threshold, by count and hours; "" when it holds
@@ -541,7 +542,7 @@ Render :: [].{
 		if sessions <= 0 {
 			""
 		} else {
-			"${sessions.to_str()} ${if (sessions == 1) "session" else "sessions"} (${Fmt.hours_tenths(secs)} h) left out of the split, not known: ${unjudged_settle(sports, if (sessions == 1) "it" else "them")}"
+			"${sessions.to_str()} ${if (sessions == 1) "session" else "sessions"} (${Fmt.hours_tenths(secs)} h) left out of the split: stride can't tell how hard ${if (sessions == 1) "it was" else "they were"}, since ${unjudged_settle(sports, if (sessions == 1) "it" else "them")}"
 		}
 
 	# m:ss for interval durations — 181 -> "3:01"; whole minutes keep :00 so
@@ -834,7 +835,7 @@ expect {
 # with two names them, their hours, why the split leaves them out and where
 # to read what settles it
 expect Render.unjudged_note(0, 0, []) == ""
-expect Render.unjudged_note(2, 5400, ["Rowing", "VirtualRow"]) == "2 sessions (1.5 h) left out of the split, not known: stride knows of no hard rowing effort to compare them with; telling it one recent best effort (`stride tell`) or a heart-rate strap on one hard session settles it"
+expect Render.unjudged_note(2, 5400, ["Rowing", "VirtualRow"]) == "2 sessions (1.5 h) left out of the split: stride can't tell how hard they were, since it knows no hard rowing effort to compare them with; a recent race or best time told to stride (`stride tell`), or a heart-rate strap on one hard session, settles it"
 # an athlete who rides hard and rows strapless is told of no hard rowing
 # effort, never of no hard effort at all; two sports are both named
-expect Render.unjudged_split_text(["Rowing"]) == "not known: stride knows of no hard rowing effort to compare it with; telling it one recent best effort (`stride tell`) or a heart-rate strap on one hard session settles it" and Str.contains(Render.unjudged_note(3, 3600, ["VirtualRide", "Rowing"]), "no hard cycling or rowing effort")
+expect Render.unjudged_split_text(["Rowing"]) == "stride can't tell how hard it was: it knows no hard rowing effort to compare it with; a recent race or best time told to stride (`stride tell`), or a heart-rate strap on one hard session, settles it" and Str.contains(Render.unjudged_note(3, 3600, ["VirtualRide", "Rowing"]), "no hard cycling or rowing effort")

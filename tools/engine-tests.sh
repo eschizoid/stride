@@ -50,6 +50,7 @@ t src/core/WorkShare.roc
 t src/core/Races.roc
 t src/core/DemoNames.roc
 t src/core/ExerciseWords.roc
+t src/core/Say.roc
 # net next: the HTTP package both binaries import. Its pure modules run
 # bare; Client imports http, so its expects run with OpenMeteo, which
 # imports it, below

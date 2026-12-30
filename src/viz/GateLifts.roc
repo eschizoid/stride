@@ -3,6 +3,7 @@ import core.Sports
 import core.StrengthTrend
 import rr.Devices
 import Chart
+import Chrome
 import Db
 import DemoCatalog
 import DemoChips
@@ -13,6 +14,7 @@ import LiftList
 import LiftPage
 import LiftStage
 import Marks
+import Pane
 import Scroll
 import StateLifts
 import Strength
@@ -179,8 +181,8 @@ GateLifts :: [].{
 								[
 									{ name: "${a.name} lifts at ${GateKit.size_name(sz)}", model: at(strength_of(Metric), |s| s) },
 									{ name: "${a.name} lifts in pounds, scrolled at ${GateKit.size_name(sz)}", model: at(strength_of(Imperial), |s| { ..s, off: 10, open: "Back Squat 14" }) },
-									{ name: "${a.name} lifts finding at ${GateKit.size_name(sz)}", model: at(strength_of(Metric), |s| { ..s, open: "Pull Up 4", find: { on: Bool.True, query: "pull" } }) },
-									{ name: "${a.name} lifts finding nothing at ${GateKit.size_name(sz)}", model: at(strength_of(Metric), |s| { ..s, find: { on: Bool.True, query: "zzz" } }) },
+									{ name: "${a.name} lifts finding at ${GateKit.size_name(sz)}", model: at(strength_of(Metric), |s| { ..s, open: "Pull Up 4", find: { on: Bool.True, query: "pull", before: "" } }) },
+									{ name: "${a.name} lifts finding nothing at ${GateKit.size_name(sz)}", model: at(strength_of(Metric), |s| { ..s, find: { on: Bool.True, query: "zzz", before: "" } }) },
 									{ name: "${a.name} lifts with a bodyweight lift open at ${GateKit.size_name(sz)}", model: at(strength_of(Metric), |s| { ..s, open: "Pull Up 18" }) },
 									{ name: "${a.name} lifts in their first month at ${GateKit.size_name(sz)}", model: at({ ..strength_of(Metric), tonnage: [{ month: "2026-11", kg: 1900.0, covered: 1, total: 1, partial: Bool.True }] }, |s| s) },
 									{ name: "${a.name} lifts with one finished month at ${GateKit.size_name(sz)}", model: at({ ..strength_of(Imperial), tonnage: [{ month: "2026-10", kg: 9000.0, covered: 4, total: 6, partial: Bool.False }, { month: "2026-11", kg: 1900.0, covered: 1, total: 1, partial: Bool.True }] }, |s| s) },
@@ -242,7 +244,7 @@ GateLifts :: [].{
 	facts_of : Ui.Model -> List(LiftFacts.Fact)
 	facts_of = |m|
 		match LiftPage.open_lift(m) {
-			Ok(l) => LiftFacts.facts(m.lifts.strength, m.settings.stored.connected, l)
+			Ok(l) => LiftFacts.facts(m.lifts.strength, LiftFacts.unread_of(m), l)
 			Err(_) => []
 		}
 }
@@ -420,7 +422,7 @@ expect {
 		and List.first(rows(top)) == Ok("Dumbbell Pass Through to Push Up")
 		and List.any(heads(top), |h| Str.starts_with(h, "newer, no sets logged"))
 		and !(List.is_empty(rows(finding))) and List.all(rows(finding), |n| Str.starts_with(n, "Pull Up"))
-		and List.is_empty(rows(none)) and List.first(heads(none)) == Ok("no lift called \"zzz\"")
+		and List.is_empty(rows(none)) and List.first(heads(none)) == Ok("no lift matches \"zzz\"")
 		and LiftPage.open_lift(finding.model).map_ok(|l| l.exercise) == Ok("Pull Up 4")
 }
 
@@ -571,7 +573,7 @@ expect {
 				x = Strength.slot_x(g, i)
 				names = at(Strength.month_label(s))
 				cover = at(Strength.coverage_label(s))
-				value = at(Strength.ton_label(Metric, s.kg))
+				value = at(Strength.value_label(Metric, s))
 				List.any(names, |p| placed_at(p, x) and p.box.y >= bottom)
 					and (!(g.cover) or List.any(cover, |p| placed_at(p, x) and List.any(names, |n| p.box.y >= n.box.y + n.box.h)))
 					and List.any(value, |p| (centre(p) - x).abs() < slot / 2.0 and p.box.y + p.box.h <= bottom)
@@ -579,7 +581,7 @@ expect {
 			wa = Strength.weeks_axis(GateKit.measure, model, Marks.room(page.weeks))
 			List.len(g.slots) >= 2 and g.cover
 				and List.all(List.map_with_index(g.slots, |s, i| { s, i }), |e| month_ok(e.s, e.i))
-				and List.contains(texts, "Dec so far")
+				and List.contains(texts, "Dec") and List.contains(texts, Strength.value_label(Metric, { month: "2026-12", kg: 2800.0, covered: 1, total: 3, partial: Bool.True }))
 				and List.contains(texts, "under half, or so far")
 				and List.map(wa.ticks, |t| t.label) == (if (wa.box.h / 4.0 >= Strength.tick_least) ["0", "1", "2", "3", "4"] else if (wa.box.h / 2.0 >= Strength.tick_least) ["0", "2", "4"] else ["0", "5"])
 				and List.all(wa.ticks, |t| List.contains(texts, t.label))
@@ -710,8 +712,8 @@ expect List.all(
 	|f| List.all(
 		[GateKit.measure, GateKit.builtin_measure],
 		|face| {
-			gs = Strength.foot_groups(f.model, face, if (LiftPage.shows_body(f.model)) Strength.demo_hint_text else Strength.hint_text)
-			Theme.edge_l + List.fold(gs, 0.0, |a, g| a + face(g, Strength.foot_size, Data)) + Strength.foot_gap * U64.to_f32(U64.max(1, List.len(gs)) - 1) <= Theme.right_edge(f.model.win.w) + 0.01
+			gs = Chrome.foot_groups(f.model.coach.on, f.model.pane, face, Chrome.foot_room(f.model.win), if (LiftPage.shows_body(f.model)) Strength.demo_hint_text else Strength.hint_text)
+			Theme.edge_l + Chrome.foot_span(face, gs) <= Theme.right_edge(f.model.win.w) + 0.01
 		},
 	),
 )
@@ -721,9 +723,8 @@ expect List.all(
 # never; a line that fits keeps the view's order
 expect {
 	m = |s, _size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * 6.4
-	model = |w, on| { ..GateKit.empty_model({ w, h: 600.0 }), coach: { ..(GateKit.empty_model({ w, h: 600.0 })).coach, on } }
-	all = Strength.foot_groups(model(980.0, Bool.True), m, Strength.demo_hint_text)
-	slim = Strength.foot_groups(model(600.0, Bool.True), m, Strength.demo_hint_text)
+	all = Chrome.foot_groups(Bool.True, Pane.closed, m, Chrome.foot_room({ w: 980.0, h: 600.0 }), Strength.demo_hint_text)
+	slim = Chrome.foot_groups(Bool.True, Pane.closed, m, Chrome.foot_room({ w: 600.0, h: 600.0 }), Strength.demo_hint_text)
 	span = |gs| List.fold(gs, 0.0, |a, g| a + m(g, 13.0, Data)) + 14.0 * U64.to_f32(List.len(gs) - 1)
 	all == ["drag turn", "SPACE pause", ", slower", "1 2 3 watch for", "W wrong/right", "B body", "up/down a lift", "Ctrl+` coach", "R reload", "S screenshot", "ESC quit"]
 		and span(all) <= 904.0 and span(slim) <= 524.0 and List.contains(slim, "Ctrl+` coach") and List.first(slim) == Ok("drag turn")
@@ -781,7 +782,7 @@ expect List.all(
 
 # A lift whose exercise lists six muscles, as Barbell Squat does, holds
 # them all on the default window: two columns of three rows, and no line
-# saying the window is too short.
+# asking for a taller window.
 expect {
 	trend = Fit({ kg_per_week: 2.0, lo_kg_per_week: 1.5, hi_kg_per_week: 2.5, start_kg: 80.0, end_kg: 217.0, direction: Rising, days: 11, approx_days: 0, from: "2026-08-20", to: "2026-11-09", span_days: 81 })
 	l = GateLifts.lift("Back Squat", List.map(GateKit.seq(11), |d| { day: "2026-${if (d <= 5) "09" else "10"}-${GateKit.two(d * 2)}", kg: 60.0 + 10.3 * I64.to_f64(d - 1) }), Est({ kg: 217.0, reps: 5, approx: Bool.False }), trend)

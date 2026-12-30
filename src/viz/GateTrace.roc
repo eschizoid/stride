@@ -4,6 +4,7 @@ import core.Laps
 import core.Series
 import core.Sports
 import core.WorkShare
+import core.WPrime
 import BestsNote
 import Chart
 import Db
@@ -321,7 +322,7 @@ GateTrace :: [].{
 	# whose bests leave no hard effort to fit (RenderFitness.fit_reason)
 	# the engine's reason for a ride that went past its fit (core WPrime)
 	past_reason : Str
-	past_reason = "this ride did 3.1 kJ more work above critical power than the 7.8 kJ of W′ the fit before it holds, so that fit does not describe it; a 3-minute and a 12-minute all-out effort in one session would set one that does (`stride mark <id> cp3-12`)"
+	past_reason = WPrime.exceeded_reason(3100.0, 7800.0)
 
 	long_wbal_reason : Str
 	long_wbal_reason = "fewer than two of the 5-, 10- and 20-minute bests of the last 90 days were all-out by the heart rate over their own window (a 20-minute best with 5 minutes or more above zone 3, a 5- or 10-minute best with half of it in zone 5) or come from a session marked as a test, and a best without a heart rate counts only when marked, so they may be easy efforts or stretches of longer ones rather than limits; a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate or, without one, once marked as a test (`stride mark <id> cp3-12`)"
@@ -529,7 +530,7 @@ expect {
 		and lines == ["line", "ghost", "beside"]
 		and !(List.is_empty(beside)) and beside == alone
 		and List.map(Trace.keys(cmp, GateKit.measure), |k| k.text) == ["power (W, left)", "heart rate (bpm, right)"]
-		and List.any(Trace.scene(cmp, GateKit.measure), |p| Str.starts_with(p.item.text, "compare (grey, power only): "))
+		and List.any(Trace.scene(cmp, GateKit.measure), |p| Str.starts_with(p.item.text, "compare, power only: "))
 }
 
 # The heart-rate axis is at the plot's right while heart rate is drawn:
@@ -667,7 +668,7 @@ expect {
 	gold = List.any(
 		ss,
 		|s| match s {
-			Dots(d) => d.role == Reward and d.pts == [Trace.key_dot_c((List.last(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False })]
+			Dots(d) => d.role == Reward and d.pts == [Trace.key_dot_c((List.last(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False, y: 0.0 })]
 			_ => Bool.False
 		},
 	)
@@ -706,14 +707,14 @@ expect {
 		and List.map(tight, opens_bullet) == [Bool.True, Bool.False]
 }
 
-# the longest reason keeps each bullet to at most three rows at the
-# narrowest window, the last cut with "..." when it runs past them
+# the longest reason is written whole at the narrowest window, its two
+# bullets wrapped, no row cut with three dots
 expect {
 	m = GateTrace.traced(GateTrace.trace_model(GateKit.athlete_model(layer_athlete, { w: 432.0, h: 566.0 }), layer_athlete, 0, 0), |t| { ..t, layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.True }, wbal: { line: [], w_prime_kj: 0.0, low_kj: 0.0, past: Bool.False, why: GateTrace.long_wbal_reason } })
 	rows = Trace.note_rows(m, GateKit.measure)
-	List.len(List.keep_if(rows, opens_bullet)) == 2 and List.len(rows) <= 6
+	List.len(List.keep_if(rows, opens_bullet)) == 2
 		and Str.starts_with(BestsNote.said(List.take_first(rows, 1)), "Fewer than two")
-		and List.any(rows, |r| Str.ends_with(BestsNote.said([r]), "..."))
+		and !(List.any(rows, |r| Str.ends_with(BestsNote.said([r]), "...")))
 }
 
 # The lowest point's label never sits on the power line: in every W'
@@ -867,7 +868,7 @@ expect {
 		)
 		and List.count_if(marks, fits) >= 3
 		and brackets == [{ spans: List.map(marks, |sm| { x0: sm.x0, x1: sm.x1 }), y: Trace.bracket_y(g) }]
-		and Trace.bracket_y(g) > Trace.row2_y + 12.0
+		and Trace.bracket_y(g) > Trace.row2_y(m) + 12.0
 }
 
 # Zoomed and panned, each name stays over what shows of its set, every
@@ -898,7 +899,7 @@ expect {
 	kinds = List.map(ss, series_kind)
 	at = |k| List.fold_with_index(kinds, 1000, |acc, x, i| if (x == k and i < acc) i else acc)
 	keys = Trace.keys(m, GateKit.measure)
-	first = (List.first(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False }
+	first = (List.first(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False, y: 0.0 }
 	squares = List.keep_oks(
 		ss,
 		|s| match s {
@@ -921,7 +922,7 @@ expect {
 	last = |m| (List.first(List.keep_if(col(m), |p| List.all(col(m), |q| q.box.y <= p.box.y)))) ?? { box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, item: { text: "", size: 0.0, color: Theme.ink, face: Data, prep: Fresh } }
 	Trace.column_lines(pool_home) == ["laps (pool 25 m)", "200 m  2:05", "rest 0:45", "6 × 100 m  rest 0:47-3:17", "2:00  1:58  2:01  1:57  1:59", "1:58", "rest 1:30", "4 × 200 m  rest 0:30", "2:03  2:03  2:03  2:03", "rest 1:00", "100 m  2:05", "pace per 100 m"]
 		and (last(pool_home)).item.text == "pace per 100 m" and (last(long)).item.text == "pace per 100 m"
-		and List.any(col(long), |p| p.item.text == "+2 more sets")
+		and List.any(col(long), |p| p.item.text == "2 more sets below")
 		and !(List.any(col(pool_home), |p| Str.contains(p.item.text, "more")))
 }
 
@@ -945,13 +946,13 @@ expect List.all(
 		card = Marks.room(Trace.chart_box(m, GateKit.measure))
 		g = Trace.geom(m, GateKit.measure)
 		texts = List.keep_if(Trace.scene(m, GateKit.measure), |p| List.any(pieces, |pc| pc.text == p.item.text))
-		said = Str.join_with(WorkShare.parts(m.units, w.sport, w.view), " · ")
+		said = Str.join_with(WorkShare.parts(m.units, w.sport, w.view), " - ")
 		List.len(parts) >= 2
-			and Str.starts_with(said, Str.join_with(parts, " · "))
+			and Str.starts_with(said, Str.join_with(parts, " - "))
 			and words(Str.join_with(List.map(pieces, |p| p.text), " ")) == words(Str.join_with(parts, " "))
 			and List.len(texts) == List.len(pieces)
-			and List.all(texts, |p| p.box.x >= card.x - 0.5 and p.box.x + p.box.w <= card.x + card.w + 0.5 and p.box.y >= Trace.work_top - 0.5 and p.box.y + p.box.h <= Trace.row2_at(m, GateKit.measure) and p.box.y + p.box.h <= g.top)
-			and List.all(pieces, |p| p.lead == Str.contains(WorkShare.share_text(w.sport, w.view), Str.drop_prefix(p.text, "· ")))
+			and List.all(texts, |p| p.box.x >= card.x - 0.5 and p.box.x + p.box.w <= card.x + card.w + 0.5 and p.box.y >= Trace.work_top(m) - 0.5 and p.box.y + p.box.h <= Trace.row2_at(m, GateKit.measure) and p.box.y + p.box.h <= g.top)
+			and List.all(pieces, |p| p.lead == Str.contains(WorkShare.share_text(w.sport, w.view), Str.drop_prefix(p.text, "- ")))
 			and List.all(texts, |p| p.item.color == (if (List.any(pieces, |pc| pc.lead and pc.text == p.item.text)) Theme.ink else Theme.ink_muted))
 	},
 )
@@ -962,7 +963,7 @@ expect {
 	c = (List.first(GateTrace.work_cases)) ?? { name: "", sport: "Run", work: GateTrace.no_reading }
 	m = GateTrace.work_model(GateKit.default_size, c, 0)
 	pace = WorkShare.pace_text(Metric, "Run", WorkShare.view(c.work.stored))
-	List.map(Trace.work_pieces(m, GateKit.measure), |p| p.text) == ["27% ± 9 running (8:00 of 30:00)", "· longest continuous 1:00 ± 0:38", "· ${pace}"]
+	List.map(Trace.work_pieces(m, GateKit.measure), |p| p.text) == ["27% ± 9 running (8:00 of 30:00)", "- longest continuous 1:00 ± 0:38", "- ${pace}"]
 		and Str.starts_with(pace, "pace 7:15")
 		and List.all(Trace.work_pieces(m, GateKit.measure), |p| p.row == 0)
 }
@@ -1017,7 +1018,7 @@ expect {
 	m = GateTrace.work_model(GateKit.default_size, c, 0)
 	bare = GateTrace.traced(m, |t| { ..t, cadence: Db.no_cad })
 	Trace.cadence_parts(m) == ["stroke rate 24 strokes/min while rowing", "480 J a stroke", "work blocks 28 · 29 · 30 strokes/min"]
-		and Trace.cadence_top(m, GateKit.measure) > Trace.work_top
+		and Trace.cadence_top(m, GateKit.measure) > Trace.work_top(m)
 		and List.is_empty(Trace.cadence_parts(bare))
 		and Trace.row2_at(bare, GateKit.measure) < Trace.row2_at(m, GateKit.measure)
 		and Trace.cadence_top(bare, GateKit.measure) == Trace.cadence_top(m, GateKit.measure)
@@ -1039,9 +1040,9 @@ expect {
 			g = Trace.geom(m, GateKit.measure)
 			match Trace.work_note(m) {
 				Ok(n) =>
-					(n.status == "Work: share not told" or n.status == "Work: not read")
+					Str.ends_with(n.status, ": can't tell")
 						and n.tone == Attention
-						and List.any(texts, |t| Str.starts_with(t, "Work:"))
+						and List.any(texts, |t| Str.ends_with(t, ": can't tell"))
 						and List.is_empty(Trace.work_pieces(m, GateKit.measure))
 						and !(List.any(texts, |t| Str.contains(t, "%")))
 						and List.all(placed, |p| p.y + p.row.h <= g.top)
@@ -1059,5 +1060,5 @@ expect {
 	)
 	sparse = GateTrace.work_model(GateKit.default_size, { name: "", sport: "Swim", work: GateTrace.reason_work("Swim", "", "too_sparse", 150) }, 0)
 	List.len(untold) >= 8 * List.len(GateKit.sizes) and notes and lift
-		and (Trace.work_note(sparse)).map_ok(|n| n.bullets) == Ok(["Most samples lie further apart than the longest gap stride bridges."])
+		and (Trace.work_note(sparse)).map_ok(|n| n.bullets) == Ok(["The recording's points are too far apart to read."])
 }

@@ -8,6 +8,8 @@ import Scene
 import Theme
 import Ui
 
+import Wrap
+
 LiftPage :: [].{
 	# The lifts page's shared reading: where its cards stand in a window,
 	# the order its list holds the lifts in, the open lift, and a lift's next
@@ -56,46 +58,24 @@ LiftPage :: [].{
 	clamp : F32, F32, F32 -> F32
 	clamp = |v, lo, hi| F32.max(lo, F32.min(hi, v))
 
-	# The lead: 15 points in the data face at every width, its first line's
-	# top lead_top over the cards on a window whose title row stands in one
-	# line, and lead_top_stacked on one whose title row stacks (Chrome), the
-	# cards lead_gap under its last line.
-	lead_size : F32
-	lead_size = 15
-
-	lead_pitch : F32
-	lead_pitch = 18
-
-	lead_gap : F32
-	lead_gap = 14
-
-	lead_top : F32
-	lead_top = 68
-
-	lead_top_stacked : F32
-	lead_top_stacked = 60
-
-	lead_y : F32 -> F32
-	lead_y = |win_w| if (Chrome.stacked(win_w)) lead_top_stacked else lead_top
+	# The lead is every view's (Chrome.title_row): prose at Theme.lead_size,
+	# wrapped to the content, the cards under the title row, lower by the
+	# lines it takes past its first.
+	title : Scene.Measure, { w : F32, h : F32 }, Bool -> Chrome.TitleRow
+	title = |measure, win, any_lift| Chrome.title_row(measure, win.w, lead_text(any_lift), [])
 
 	# where the cards start under a lead of `lines` lines
 	cards_top : { w : F32, h : F32 }, U64 -> F32
-	cards_top = |win, lines| lead_y(win.w) + U64.to_f32(U64.max(1, lines)) * lead_pitch + lead_gap
+	cards_top = |win, lines| Theme.body_top + U64.to_f32(U64.max(1, lines) - 1) * Theme.lead_pitch(win.w)
 
 	# the lead's words: what the page holds once a lift is logged, and before
 	# one is, what the tab holds
 	lead_text : Bool -> Str
 	lead_text = |any_lift| if (any_lift) "lifts - what you lifted and how each lift moved" else "lifts - your strength sessions and their sets"
 
-	# the lead's lines in the content's width
-	lead_lines : Scene.Measure, { w : F32, h : F32 }, Bool -> List(Str)
-	lead_lines = |measure, win, any_lift| wrap(measure, lead_text(any_lift), lead_size, Data, Theme.right_edge(win.w) - Theme.edge_l)
-
-	# how many lines the lead takes: one where it fits whole, measured once,
-	# else its wrapped lines' count
+	# how many lines the lead takes
 	lead_count : Scene.Measure, { w : F32, h : F32 }, Bool -> U64
-	lead_count = |measure, win, any_lift|
-		if (measure(lead_text(any_lift), lead_size, Data) <= Theme.right_edge(win.w) - Theme.edge_l) 1 else List.len(lead_lines(measure, win, any_lift))
+	lead_count = |measure, win, any_lift| List.len((title(measure, win, any_lift)).lead)
 
 	# the page with a one-line lead and a numbers card that needs no room
 	layout : { w : F32, h : F32 } -> Page
@@ -327,108 +307,6 @@ LiftPage :: [].{
 		p.facts.w
 	}
 
-	# ── text fitted to a width ─────────────────────────────────────────────
-	# Nothing on the page is cut with three dots: a text too wide for its room
-	# wraps between words, each line taking the most words that fit. A date
-	# stays whole on its line ("Fri 25 Dec", "31 Dec 2025"), and a word wider
-	# than the room alone is broken where the room ends.
-	wrap : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap = |measure, s, size, face, room| if (measure(s, size, face) <= room) (if (Str.trim(s) == "") [] else [Str.trim(s)]) else wrap_phrases(measure, phrases(s), size, face, room)
-
-	# the same, with each of `units` (runs of words, "press U") kept on one
-	# line as a date is
-	wrap_keeping : Scene.Measure, Str, F32, Scene.Face, F32, List(Str) -> List(Str)
-	wrap_keeping = |measure, s, size, face, room, units|
-		if measure(s, size, face) <= room {
-			[s]
-		} else {
-			wrap_phrases(measure, kept_together(phrases(s), List.map(units, |u| List.keep_if(Str.split_on(u, " "), |w| w != ""))), size, face, room)
-		}
-
-	# phrases with every run that spells one of `units` joined into one
-	kept_together : List(Str), List(List(Str)) -> List(Str)
-	kept_together = |ps, units|
-		(
-			List.fold(
-				ps,
-				{ out: [], skip: 0, i: 0 },
-				|st, p|
-					if st.skip > 0 {
-						{ ..st, skip: st.skip - 1, i: st.i + 1 }
-					} else {
-						match List.find_first(units, |u| !(List.is_empty(u)) and List.sublist(ps, { start: st.i, len: List.len(u) }) == u) {
-							Ok(u) => { out: List.append(st.out, Str.join_with(u, " ")), skip: List.len(u) - 1, i: st.i + 1 }
-							Err(_) => { out: List.append(st.out, p), skip: 0, i: st.i + 1 }
-						}
-					},
-			)
-		).out
-
-	# the same over phrases given whole, each kept on one line where it fits
-	wrap_phrases : Scene.Measure, List(Str), F32, Scene.Face, F32 -> List(Str)
-	wrap_phrases = |measure, ps, size, face, room| {
-		last = List.fold(
-			ps,
-			{ done: [], cur: "" },
-			|acc, w|
-				if (acc.cur == "") { ..acc, cur: w }
-				else if (measure("${acc.cur} ${w}", size, face) <= room) { ..acc, cur: "${acc.cur} ${w}" }
-				else { done: List.append(acc.done, acc.cur), cur: w },
-		)
-		lines = if (last.cur == "") last.done else List.append(last.done, last.cur)
-		List.join(List.map(lines, |l| if (measure(l, size, face) <= room) [l] else broken(measure, l, size, face, room)))
-	}
-
-	# a line wider than its room broken into pieces that fit, each the
-	# longest run of whole characters that does
-	broken : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	broken = |measure, s, size, face, room| {
-		b = Str.to_utf8(s)
-		n = fitting(measure, b, List.len(b), size, face, room)
-		if (n == 0 or n >= List.len(b)) [s] else List.prepend(broken(measure, Str.from_utf8_lossy(List.drop_first(b, n)), size, face, room), Str.from_utf8_lossy(List.take_first(b, n)))
-	}
-
-	fitting : Scene.Measure, List(U8), U64, F32, Scene.Face, F32 -> U64
-	fitting = |measure, b, n, size, face, room|
-		if n <= 1 {
-			1
-		} else {
-			match Str.from_utf8(List.take_first(b, n)) {
-				Ok(t) if measure(t, size, face) <= room => n
-				_ => fitting(measure, b, n - 1, size, face, room)
-			}
-		}
-
-	# a text's words, a date's weekday, day, month and year joined into one
-	# phrase so it never breaks across lines
-	phrases : Str -> List(Str)
-	phrases = |s| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
-		List.fold(
-			words,
-			[],
-			|acc, w|
-				match List.last(acc) {
-					Ok(p) if joins(p, w) => List.append(List.drop_last(acc, 1), "${p} ${w}")
-					_ => List.append(acc, w)
-				},
-		)
-	}
-
-	# whether a word continues the date the phrase before it holds: a day of
-	# the month after a weekday, a month after a day, a year after a month
-	joins : Str, Str -> Bool
-	joins = |p, w| {
-		last = (List.last(Str.split_on(p, " "))) ?? ""
-		bare = Str.drop_suffix(Str.drop_suffix(w, ","), ")")
-		weekday = List.contains(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], last)
-		month = List.contains(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], Str.drop_suffix(bare, ","))
-		is_day = |t| (U64.from_str(t) ?? 0) >= 1 and (U64.from_str(t) ?? 0) <= 31 and Str.count_utf8_bytes(t) <= 2
-		is_year = |t| Str.count_utf8_bytes(t) == 4 and (U64.from_str(t) ?? 0) >= 1900
-		last_month = List.contains(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], last)
-		(weekday and is_day(bare)) or (is_day(last) and month) or (last_month and is_year(bare))
-	}
-
 	# ── the plan ───────────────────────────────────────────────────────────
 	# A lift's next day in the plan: the first open strength session from
 	# today on whose detail names the lift; else the first open strength
@@ -587,10 +465,10 @@ expect LiftPage.week_day("2026-12-25", "2026-12-27") == "Sun 27 Dec" and LiftPag
 # line, and a word wider than the room alone breaks where the room ends
 expect {
 	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
-	LiftPage.wrap(m, "Single Arm Half Kneeling Landmine Press", 12.0, Data, 120.0) == ["Single Arm Half", "Kneeling Landmine", "Press"]
-		and LiftPage.wrap(m, "last session, Fri 25 Dec", 12.0, Data, 100.0) == ["last session,", "Fri 25 Dec"]
-		and LiftPage.wrap(m, "no trend: last estimate 3 Oct 2025, over 4 weeks ago", 12.0, Data, 150.0) == ["no trend: last estimate", "3 Oct 2025, over 4 weeks", "ago"]
-		and LiftPage.wrap(m, "Supercalifragilistic", 12.0, Data, 60.0) == ["Supercalif", "ragilistic"]
+	Wrap.to_room(m, "Single Arm Half Kneeling Landmine Press", 12.0, Data, 120.0) == ["Single Arm Half", "Kneeling Landmine", "Press"]
+		and Wrap.to_room(m, "last session, Fri 25 Dec", 12.0, Data, 100.0) == ["last session,", "Fri 25 Dec"]
+		and Wrap.to_room(m, "no trend: last estimate 3 Oct 2025, over 4 weeks ago", 12.0, Data, 150.0) == ["no trend: last estimate", "3 Oct 2025, over 4 weeks", "ago"]
+		and Wrap.to_room(m, "Supercalifragilistic", 12.0, Data, 60.0) == ["Supercalif", "ragilistic"]
 }
 
 # a lift with no trend takes its mark from its heaviest weights, first

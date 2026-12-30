@@ -382,7 +382,7 @@ Map :: [].{
 	# The footer while the list is open: its own keys alone, and with the
 	# map the drag, the click into a group and the step out of it. Above the
 	# list the footer has less room, and a footer too wide drops keys from
-	# its end (Chrome.hint_text), so there it opens with how a place is
+	# its end (Chrome.foot_groups), so there it opens with how a place is
 	# picked, a click on its dot or its row, then Escape's step back, each
 	# in its shortest words.
 	list_hint : Str
@@ -424,7 +424,7 @@ Map :: [].{
 			NothingSynced => "nothing synced yet - stride sync fetches a GPS route per outdoor session"
 			Owed => "no GPS routes yet - stride sync fetches one per outdoor session"
 			Unread => "no GPS route would read - stride sync --all asks for them again"
-			NoGps => "no GPS routes - the synced sessions carry none (indoor sessions have no GPS)"
+			NoGps => "no GPS routes yet - indoor sessions carry none; an outdoor session recorded with GPS draws here"
 		}
 
 	fetching_text : Str
@@ -444,9 +444,22 @@ Map :: [].{
 			_ => Bool.True
 		}
 
-	# the map's rectangle: the panel between the title row and the hint row
+	# the map's rectangle: the panel between the title row and the hint row,
+	# starting where every card does and ending on the content's right edge
 	rect : { w : F32, h : F32 } -> Geo.Rect
-	rect = |win| { x: 36.0, y: 96.0, w: win.w - 72.0, h: win.h - 96.0 - 48.0 }
+	rect = |win| { x: Theme.edge_l, y: 100.0, w: Theme.right_edge(win.w) - Theme.edge_l, h: win.h - 100.0 - 48.0 }
+
+	# The rectangle an opening fits the routes into: the map less the rows
+	# its overlays take at its top (the play clock) and its bottom (the key),
+	# so no route opens under them.
+	fit_rect : { w : F32, h : F32 } -> Geo.Rect
+	fit_rect = |win| {
+		r = rect(win)
+		{ ..r, y: r.y + overlay_row, h: F32.max(0.0, r.h - 2.0 * overlay_row) }
+	}
+
+	overlay_row : F32
+	overlay_row = 32.0
 
 	# the camera the view shows: part way through a glide (glide_cam), else
 	# the camera it rests at (rest_cam)
@@ -463,8 +476,8 @@ Map :: [].{
 			model.map.cam
 		} else {
 			match away(model) {
-				Ok(p) => Geo.opening(p.box, { box: p.box, anchor: p.anchor }, rect(model.win))
-				Err(_) => Geo.opening(model.map.data.fit, model.map.data.focus, rect(model.win))
+				Ok(p) => Geo.opening(p.box, { box: p.box, anchor: p.anchor }, fit_rect(model.win))
+				Err(_) => Geo.opening(model.map.data.fit, model.map.data.focus, fit_rect(model.win))
 			}
 		}
 
@@ -751,8 +764,8 @@ Map :: [].{
 	# What each mode paints, straight to the frame when the window holds
 	# no picture. The street map goes first, the view's tiles, then the
 	# street map's names over them (names), then the routes over both.
-	# Routes mode draws the routes in the accent; play draws them in strips
-	# coloured by speed band (paint_speed!); heat draws none here, its
+	# Routes mode draws the routes in the accent; play draws them in faint
+	# ink, each frame colouring the part travelled (trail_series); heat draws none here, its
 	# passes being summed into a texture of their own (paint_heat!) and
 	# drawn over the picture, unless the window could not build that
 	# texture, when it draws them as routes mode does.
@@ -870,7 +883,7 @@ Map :: [].{
 	paint_over! : Ui.Model, Geo.Cam, Draw.Frame => {}
 	paint_over! = |model, c, frame| {
 		if model.view == 12 {
-			paint_speed!(model, c, frame)
+			paint_routes!(model, c, |_l| Rug, frame)
 		} else if model.view != 11 or !(heat_ready(model)) {
 			paint_routes!(model, c, route_role, frame)
 		}
@@ -885,8 +898,8 @@ Map :: [].{
 	# place name is drawn under one: in every mode the note in the map's
 	# top-left corner, or in playback with no note the clock there, and in
 	# heat and playback, while there is a route for it to key, a key in
-	# its bottom-left corner: heat's from "less" through the volume ramp to
-	# "more", playback's from "slower" through the speed ramp's steps to
+	# its bottom-left corner: heat's from "fewer passes" through the volume ramp to
+	# "more passes", playback's from "slower" through the speed ramp's steps to
 	# "faster", so the speed colours read as the speeds they are and borrow
 	# no chart meaning. A map with no route draws no key, and its note,
 	# with no picture under it, stands bare in the map's card
@@ -973,7 +986,7 @@ Map :: [].{
 		if List.is_empty(model.map.data.routes) {
 			Err(NoKey)
 		} else if model.view == 11 {
-			Ok({ lo: "less", steps: List.map_with_index(List.repeat(0, heat_key_n), |_z, i| Motion.heat_rgba(U64.to_f32(i) / U64.to_f32(heat_key_n - 1))), hi: "more" })
+			Ok({ lo: "fewer passes", steps: List.map_with_index(List.repeat(0, heat_key_n), |_z, i| Motion.heat_rgba(U64.to_f32(i) / U64.to_f32(heat_key_n - 1))), hi: "more passes" })
 		} else if model.view == 12 {
 			Ok({ lo: "slower", steps: List.map_with_index(Theme.speed_ramp, |_c, i| Chart.color(Speed(i))), hi: "faster" })
 		} else {
@@ -1170,6 +1183,39 @@ Map :: [].{
 	# line in its band's step of the speed ramp
 	paint_speed! : Ui.Model, Geo.Cam, Draw.Frame => {}
 	paint_speed! = |model, c, frame| Marks.draw!(frame, Marks.batched(Chart.shapes(speed_series(model, c))))
+
+	# Playback's routes: the picture holds every route in faint ink, and
+	# each frame draws over it, in the speed ramp's colours, the part of each
+	# route travelled by the playback time, from its start to its marker, so
+	# a route not yet run never wears a speed.
+	trail_series : Ui.Model, Geo.Cam -> List(Chart.Series)
+	trail_series = |model, c| {
+		r = rect(model.win)
+		t = Motion.play_time(model.map.play.secs, longest(model))
+		wide = c.mpp > far_mpp
+		List.join(
+			List.keep_oks(
+				model.map.data.routes,
+				|l|
+					if Geo.visible(c, r, l.box) {
+						gone = if (wide) travelled(l.far, l.fts, l.fbands, t) else travelled(l.pts, l.ts, l.bands, t)
+						Ok(List.map(Motion.strips(gone.pts, gone.bands, |p| Geo.to_screen(c, r, p), 1.0), |s| Line({ pts: s.pts, role: Speed(U8.to_u64(s.band)), how: Straight })))
+					} else {
+						Err(Hidden)
+					},
+			),
+		)
+	}
+
+	# a route's points and their bands up to route time t: every point it has
+	# passed and the point it stands at, under the band it is in
+	travelled : List(Geo.Pt), List(F32), List(U8), F32 -> { pts : List(Geo.Pt), bands : List(U8) }
+	travelled = |pts, ts, bands, t| {
+		k = List.count_if(ts, |x| x <= t)
+		if (k == 0) { pts: [], bands: [] }
+		else if (k >= List.len(pts)) { pts, bands }
+		else { pts: List.append(List.take_first(pts, k), Motion.at_time(pts, ts, t)), bands: List.take_first(bands, k + 1) }
+	}
 
 	speed_series : Ui.Model, Geo.Cam -> List(Chart.Series)
 	speed_series = |model, c| {
@@ -1466,7 +1512,7 @@ Map :: [].{
 		if List.contains(Sports.pace_target_families, fam) {
 			pace =
 				if fam == "Swim" or fam == "Rowing" {
-					if (s.dist_m <= 0.0 or s.moving_s <= 0) "-" else Fmt.mmss((I64.to_f64(s.moving_s) * I64.to_f64(Sports.pace_unit(fam).dist_m) / s.dist_m).round_to_i64_try().ok_or(0))
+					if (s.dist_m <= 0.0 or s.moving_s <= 0) "-" else Fmt.pace(I64.to_f64(s.moving_s) * I64.to_f64(Sports.pace_unit(fam).dist_m) / s.dist_m)
 				} else {
 					Units.pace_per_dist(units, s.dist_m, s.moving_s)
 				}
@@ -1664,7 +1710,7 @@ Map :: [].{
 		title_fits = tx + measure(title_text(model.view), 15.0, Prose) <= Theme.right_edge(model.win.w)
 		List.join([
 			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), tx, 70.0, Left, panel)] else [],
-			[fix(Chrome.hint(model, measure, Scene.prose(hint_line(model), 13.0, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
+			Chrome.foot(model, measure, hint_line(model)),
 			corner,
 			match key_chip(model, measure) {
 				Ok(k) => [fix(Scene.data(k.key.lo, 11.0, Theme.ink_muted), k.lo_x, k.y, Left, r), fix(Scene.data(k.key.hi, 11.0, Theme.ink_muted), k.hi_x, k.y, Left, r)]
@@ -1780,6 +1826,7 @@ Map :: [].{
 				}
 				draw_picked!(model, c, f)
 				if model.view == 12 {
+					Marks.draw!(f, Marks.batched(Chart.shapes(trail_series(model, c))))
 					draw_markers!(model, c, f)
 				}
 				Ok({})
@@ -1802,10 +1849,11 @@ Map :: [].{
 	}
 }
 
-# the map sits inside the panel, under the title row and above the hint row
+# the map sits inside the panel, under the title row and above the hint
+# row, on the cards' left and right edges and their top
 expect {
 	r = Map.rect({ w: 980.0, h: 600.0 })
-	r.x == 36.0 and r.y == 96.0 and r.w == 908.0 and r.h == 456.0
+	r.x == 36.0 and r.y == 100.0 and r.w == 904.0 and r.h == 452.0
 }
 
 # streets and cycleways are gone at the wide zooms, ramp in between, and
@@ -2175,4 +2223,17 @@ expect {
 		and Map.glide_alpha(fade, 100) == 1.0 and Map.glide_alpha(fade, 100 + half) < 0.01 and near(Map.glide_alpha(fade, 100 + 13), 0.4444) and Map.glide_alpha(fade, 100 + 18) == 1.0
 		and !(Map.glide_rests(fade, 100 + half - 1)) and Map.glide_rests(fade, 100 + half)
 		and Map.gliding(fade, 117) and !(Map.gliding(fade, 118)) and !(Map.gliding(Still, 5)) and Map.glide_cam(rest, Still, 5) == rest
+}
+
+# playback colours only what a route has travelled: nothing before its
+# start, every point it has passed and the point it stands at while under
+# way, the whole route once it has ended
+expect {
+	pts = [{ x: 0.0, y: 0.0 }, { x: 100.0, y: 0.0 }, { x: 200.0, y: 0.0 }]
+	ts = [0.0, 300.0, 600.0]
+	bands = [1, 2, 3]
+	mid = Map.travelled(pts, ts, bands, 450.0)
+	(Map.travelled(pts, ts, bands, -1.0)).pts == []
+		and mid.pts == [{ x: 0.0, y: 0.0 }, { x: 100.0, y: 0.0 }, { x: 150.0, y: 0.0 }] and mid.bands == [1, 2, 3]
+		and Map.travelled(pts, ts, bands, 600.0) == { pts, bands }
 }

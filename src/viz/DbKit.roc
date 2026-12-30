@@ -326,6 +326,17 @@ DbKit :: [].{
 				)
 		}
 
+	# The days a session the engine could not score fell on, each once,
+	# oldest first: a session with no metrics row or a load model of none,
+	# as the engine's unscored rule reads it. A database that cannot answer
+	# reads as none.
+	load_unloaded! : Sqlite.Database => List(Str)
+	load_unloaded! = |db|
+		match db.query!("SELECT DISTINCT CAST(substr(a.start_local, 1, 10) AS TEXT) AS d FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.load_model, '') IN ('', 'none') ORDER BY d", []) {
+			Err(_) => []
+			Ok(rows) => List.keep_oks(rows, |r| r.str("d"))
+		}
+
 	# How much of each session was work, as the engine stored it (core
 	# WorkShare), for every session of a family the reader reads that holds
 	# a reading or the reason it has none, oldest first: the session's id,
@@ -512,18 +523,26 @@ DbKit :: [].{
 
 	# the engine's reason a curve's threshold is absent and what sets one, as
 	# its `<prefix>_reason` and `<prefix>_next` say them, apart and in the
-	# characters the window draws (plain); both "" when it gave no reason
+	# characters the window draws, commands still marked (stepped); both ""
+	# when it gave no reason
 	engine_why : Str, Str -> { why : Str, next : Str }
 	engine_why = |out, prefix| {
-		why = plain(json_string(out, "${prefix}_reason"))
-		{ why, next: if (Str.is_empty(why)) "" else plain(json_string(out, "${prefix}_next")) }
+		why = stepped(json_string(out, "${prefix}_reason"))
+		{ why, next: if (Str.is_empty(why)) "" else stepped(json_string(out, "${prefix}_next")) }
 	}
 
 	# Engine text as the window draws it: the backticks that mark a command
 	# in a terminal dropped, a control character a space, and every other
 	# character as `drawn` has it.
 	plain : Str -> Str
-	plain = |s| Str.from_utf8_lossy(List.map(Str.to_utf8(drawn(Str.replace_each(s, "`", ""))), |b| if (b < 32) ' ' else b))
+	plain = |s| stepped(Str.replace_each(s, "`", ""))
+
+	# Engine text that names a step, read with its commands still marked, so
+	# the view says the step for a coach or a terminal (core Say.step), which
+	# drops the marks: a control character a space, and every other character
+	# as `drawn` has it.
+	stepped : Str -> Str
+	stepped = |s| Str.from_utf8_lossy(List.map(Str.to_utf8(drawn(s)), |b| if (b < 32) ' ' else b))
 
 	# an engine's clause as a sentence that stands alone: plain, its first
 	# letter upper-cased, ending in a full stop; "" stays ""
@@ -538,10 +557,10 @@ DbKit :: [].{
 	}
 }
 
-# a threshold's reason and what sets it reach the window without the
-# backticks a terminal marks a command with, and an engine's clause stands
-# as a sentence of its own
-expect DbKit.engine_why("{\"ftp_reason\":\"no ride holds one\",\"ftp_next\":\"a marked test: `stride mark <id> ftp20`\"}", "ftp") == { why: "no ride holds one", next: "a marked test: stride mark <id> ftp20" }
+# a threshold's reason and what sets it reach the window with the commands
+# still marked, for the view to say for a coach or a terminal, and an
+# engine's clause stands as a sentence of its own
+expect DbKit.engine_why("{\"ftp_reason\":\"no ride holds one\",\"ftp_next\":\"a marked test: `stride mark <id> ftp20`\"}", "ftp") == { why: "no ride holds one", next: "a marked test: `stride mark <id> ftp20`" }
 	and DbKit.engine_why("{\"ftp_reason\":\"\",\"ftp_next\":\"x\"}", "ftp") == { why: "", next: "" }
 expect DbKit.sentence("2 steady walking sessions carry `heart rate`") == "2 steady walking sessions carry heart rate." and DbKit.sentence("Done.") == "Done." and DbKit.sentence("") == ""
 

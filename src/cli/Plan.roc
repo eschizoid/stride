@@ -9,6 +9,7 @@ import pf.Stdout
 import pf.Path
 import Analyze
 import Dates
+import Health
 import Metrics
 import Projection
 import Targets
@@ -1879,8 +1880,9 @@ Plan :: [].{
 	}
 
 	# weekly-planning bundle: everything the coach needs to plan a week, in one call
-	plan_bundle! : {} => Try({}, _)
-	plan_bundle! = |{}| {
+	# `due!` is the test-due answer summary reads (Report.summary!)
+	plan_bundle! : (Str, I64, Health.Row => Try(Health.TestDue, _)) => Try({}, _)
+	plan_bundle! = |due!| {
 		path = Db.open_db!({})?
 		mode = Db.resolve_time_mode!(path)
 		# Same rule as Report.summary!: the bundle's JSON stays SI, and this only reaches
@@ -1890,7 +1892,7 @@ Plan :: [].{
 			Err(MissingConfig) => Output.missing_config!(!(Db.export_only!(path)?))
 			Err(other) => Err(other)
 			Ok(zb) =>
-				match Report.summary_payload!(path, mode, zb) {
+				match Report.summary_payload!(path, mode, zb, due!) {
 					Err(NoDataYet) => Output.err_out!("no_data", Report.no_series_msg!(path)?)
 					Err(e) => Err(e)
 					Ok(s) => {

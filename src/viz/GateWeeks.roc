@@ -182,16 +182,24 @@ expect List.all(
 # the weeks tab's gates: zones and load for every athlete at every size,
 # with no week picked, on a picked week, with no history, and at the load
 # mode's edges, in the brand faces and in the built-in face
-expect GateKit.failures(|m| GateKit.judge(Zones.owned(m, GateKit.measure), Zones.marks(m, GateKit.measure)), GateWeeks.weeks_models(6)) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Zones.owned(m, GateKit.measure), Zones.marks(m, GateKit.measure)), GateWeeks.weeks_models(6))
+	dbg List.take_first(bad, 3)
+	bad == []
+}
 expect GateKit.failures(|m| GateKit.judge(Zones.owned(m, GateKit.builtin_measure), Zones.marks(m, GateKit.builtin_measure)), GateWeeks.weeks_models(6)) == []
-expect GateKit.failures(|m| GateKit.judge(Ramp.owned(m, GateKit.measure), Ramp.marks(m, GateKit.measure)), GateWeeks.weeks_models(7)) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Ramp.owned(m, GateKit.measure), Ramp.marks(m, GateKit.measure)), GateWeeks.weeks_models(7))
+	dbg List.take_first(bad, 4)
+	bad == []
+}
 expect GateKit.failures(|m| GateKit.judge(Ramp.owned(m, GateKit.builtin_measure), Ramp.marks(m, GateKit.builtin_measure)), GateWeeks.weeks_models(7)) == []
 
 # wherever the zones chart draws, every week with polarized time is a share
 # bar the plot's full height; the plot stands no taller than Zones.plot_max
 # nor than a third of the load mode's band past Zones.plot_least, and at
-# least 80 high at every size; the lifting week keeps its stub, and one
-# 80/20 line crosses them
+# least 80 high at every size; a week of hours not known is an outline as
+# tall, the lifting week keeps its stub, and one 80/20 line crosses them
 expect List.all(
 	List.keep_if(GateWeeks.weeks_models(6), |e| !(List.is_empty(e.model.weeks.zones))),
 	|e| {
@@ -200,14 +208,14 @@ expect List.all(
 		bs = Zones.bars(e.model, GateKit.measure)
 		ks = List.map(Zones.marks(e.model, GateKit.measure), |m| m.key)
 		h <= Zones.plot_max + 0.01 and h <= F32.max(Zones.plot_least, (Weeks.bars_bot(e.model.win.h) - Weeks.bars_top) / 3.0) + 0.01 and h >= 80.0
-			and List.all(bs, |b| if (Zones.split_s(b.w) > 0) ((b.box.h - h).abs() < 0.01) else (b.box.h - 3.0).abs() < 0.01)
+			and List.all(bs, |b| if (Zones.split_s(b.w) > 0 or Zones.unknown_week(b.w)) ((b.box.h - h).abs() < 0.01) else (b.box.h - 3.0).abs() < 0.01)
 			and List.any(bs, |b| b.w.wk == "2026-09-21" and Zones.split_s(b.w) == 0)
 			and List.count_if(ks, |k| k == "the 80/20 line") == 1
 	},
 )
 
 # the zones chart says which zones classified its split on the row under
-# the key, every time it draws with zones read: HR zones for every sport,
+# the key, every time it draws with zones read: split by heart-rate zone,
 # its key naming each class's zones, or on a Narrow view the classes
 # alone; with zones set and no session in the twelve weeks split by heart
 # rate, that there was no heart rate and the split is power and pace, its
@@ -222,10 +230,10 @@ expect List.all(
 		!(shows("hr zones"))
 			and (
 				match e.model.weeks.hr_zones {
-					Set(_) if Zones.no_hr_split(e.model.weeks.basis) => shows("no heart rate in these 12 weeks - ") and List.contains(texts, "easy") and !(List.any(texts, |t| Str.contains(t, "zones 1-2"))) and !(shows("HR zones for every sport"))
-					Set(_) => shows("HR zones for every sport") and (List.contains(texts, "easy, zones 1-2") or (Theme.narrow(e.model.win.w) and List.contains(texts, "easy")))
+					Set(_) if Zones.no_hr_split(e.model.weeks.basis) => shows("no heart rate in these 12 weeks - ") and List.contains(texts, "easy") and !(List.any(texts, |t| Str.contains(t, "zones 1-2"))) and !(shows("split by heart-rate zone"))
+					Set(_) => shows("split by heart-rate zone") and (List.contains(texts, "easy, zones 1-2") or (Theme.narrow(e.model.win.w) and List.contains(texts, "easy")))
 					NotSet => shows("no heart-rate zones set - ") and List.contains(texts, "easy")
-					Unread => !(shows("HR zones for every sport")) and !(shows("no heart-rate zones set")) and List.contains(texts, "easy")
+					Unread => !(shows("split by heart-rate zone")) and !(shows("no heart-rate zones set")) and List.contains(texts, "easy")
 				}
 			)
 	},
@@ -303,6 +311,11 @@ expect List.all(
 	|e| {
 		named = Ramp.named_cxs(e.model, GateKit.measure)
 		chips = List.map(Ramp.chipped(e.model, GateKit.measure), |c| c.cx)
+		placed0 = List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.item.text != Ramp.week_row and p.item.text != Ramp.load_row)
+		cols0 = List.map(List.keep_if(Ramp.bars(e.model), |b| List.contains(named, b.cx)), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, GateKit.measure)).y, running: b.drawn and b.running and List.contains(chips, b.cx) and Ramp.so_far_room(e.model, GateKit.measure), figure: Weeks.load_text(b.w) != "" })
+		ok = GateWeeks.week_rows(placed0, cols0, e.model.win.h) and (Theme.narrow(e.model.win.w) or List.len(named) == List.len(Ramp.bars(e.model)))
+		dates = List.map(cols0, |c| (c.date, List.count_if(placed0, |p| p.item.text == c.date and (p.box.y - Weeks.date_row(e.model.win.h)).abs() < 0.01)))
+		dbg (if (ok) "" else e.name, if (ok) [] else dates, if (ok) [] else List.map(List.keep_if(cols0, |c| c.running), |c| (c.cx, c.under)), if (ok) [] else List.map(List.keep_if(placed0, |p| p.item.text == "so far"), |p| (p.box.x, p.box.y, p.box.w, p.box.h)))
 		GateWeeks.week_rows(List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.item.text != Ramp.week_row and p.item.text != Ramp.load_row), List.map(List.keep_if(Ramp.bars(e.model), |b| List.contains(named, b.cx)), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, GateKit.measure)).y, running: b.drawn and b.running and List.contains(chips, b.cx) and Ramp.so_far_room(e.model, GateKit.measure), figure: Weeks.load_text(b.w) != "" }), e.model.win.h)
 			and (Theme.narrow(e.model.win.w) or List.len(named) == List.len(Ramp.bars(e.model)))
 	},
@@ -428,3 +441,58 @@ expect {
 		and List.all(set, |e| Str.contains(words(e), Zones.avg_only_text) and !(Str.contains(words(e), "with heart rate, power or pace fills it")))
 		and List.all(unset, |e| !(Str.contains(words(e), Zones.avg_only_text)) and Str.contains(words(e), "no heart-rate zones set"))
 }
+
+# Beside the coach panel, where not every week can carry its labels, a
+# week's change is labelled on the bars whose date and load are, so no value
+# reads as a neighbour's; and both readings' tiles stand, two in a row
+expect {
+	m0 = { ..GateKit.empty_model({ w: 632.0, h: 600.0 }), view: 7 }
+	m = { ..m0, weeks: { ..m0.weeks, ramp: Ramp.real_weeks } }
+	named = Ramp.named_cxs(m, GateKit.measure)
+	chips = List.map(Ramp.chipped(m, GateKit.measure), |b| b.cx)
+	drawn = List.map(List.keep_if(Ramp.drawn_bars(m), |b| List.contains(named, b.cx)), |b| b.cx)
+	List.len(named) < List.len(Ramp.real_weeks) and chips == drawn and List.len(Ramp.readings(m)) == 2
+}
+
+# The note row in the coach's words: what split the weeks, then what gold
+# and the marks mean while a week wears them, then what the hours row counts
+# that the split leaves out; and a zones tab with nothing to chart fills
+# its card to the foot, its line at the top
+expect {
+	base = { wk: "2026-11-02", days: 7, z1: 0, z2: 9000, z3: 0, z4: 0, z5: 0, easy: 9000, moderate: 0, hard: 0, sessions: 2, easy_sessions: 2, secs: 11600, no_hr_s: 0, unjudged_s: 0, lift_s: 2600 }
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 6 }
+	zones = Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], estimate: ZoneSource.none })
+	lifted = { ..m0, weeks: { ..m0.weeks, zones: [base], hr_zones: zones } }
+	mixed = { ..m0, weeks: { ..m0.weeks, zones: [base, { ..base, wk: "2026-11-09", easy: 6000, hard: 3000, lift_s: 0, unjudged_s: 3600 }], hr_zones: zones } }
+	empty = { ..m0, weeks: { ..m0.weeks, zones: [{ ..base, easy: 0, z2: 0, secs: 3600, lift_s: 0, unjudged_s: 3600 }], hr_zones: zones } }
+	Zones.shown_note(lifted) == "split by heart-rate zone; the hours row also counts strength and mobility, which the split leaves out"
+		and Zones.shown_note(mixed) == "split by heart-rate zone; gold: under 80% easy; ? = not known, * = partly known; the hours row also counts strength and mobility, which the split leaves out"
+		and (Zones.empty_card(empty, GateKit.measure)).h == 800.0 - Theme.card_floor - Theme.body_top
+}
+
+# a week whose sessions scored no load says on the note row what gives them
+# one, and a history with every week scored says nothing
+expect {
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 7 }
+	lift = { wk: "2026-12-07", days: 3, tss: 0, ctl10: 11, ramp10: -1, ctl_start: 1.2, sessions: 1, est: 0, four: Unjudged }
+	m = { ..m0, weeks: { ..m0.weeks, ramp: [lift] } }
+	(Ramp.unscored_note(m) == "unscored weeks: rate how hard they felt on Strava, or tell the coach" or Ramp.unscored_note(m) == "unscored weeks: rate how hard they felt on Strava, or in a terminal: stride rate <id> <1-10>")
+		and Str.starts_with(Ramp.note_text(m), "unscored weeks")
+		and Ramp.unscored_note({ ..m, weeks: { ..m.weeks, ramp: [{ ..lift, tss: 40 }] } }) == ""
+}
+
+# the load view's note wraps between words onto a second line, never cut
+# with three dots, at every size
+expect List.all(
+	GateKit.sizes,
+	|sz| {
+		m0 = { ..GateKit.empty_model(sz), view: 7, seed: GateKit.young_seed }
+		lift = { wk: "2026-12-07", days: 3, tss: 0, ctl10: 11, ramp10: -1, ctl_start: 1.2, sessions: 1, est: 0, four: Unjudged }
+		m = { ..m0, weeks: { ..m0.weeks, ramp: List.append(Ramp.real_weeks, lift) } }
+		lines = Ramp.note_lines(m, GateKit.measure)
+		joined = Ramp.note_joined(m)
+		joined != "" and List.len(lines) >= 1 and List.len(lines) <= 2
+			and !(List.any(lines, |l| Str.ends_with(l, "...") or Str.ends_with(l, "…")))
+			and (List.len(lines) == 2 or Str.join_with(lines, " ") == joined)
+	},
+)

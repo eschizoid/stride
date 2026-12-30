@@ -1,3 +1,6 @@
+import core.Units
+import Scene
+
 Wrap :: [].{
 	# Word wrap for the window's prose. A card or a cell has a width in
 	# monospace columns; a string longer than that wraps into more lines and,
@@ -127,6 +130,131 @@ Wrap :: [].{
 			List.append(List.drop_last(kept, 1), "${cut}...")
 		}
 	}
+
+	# ── text fitted to a width, in the faces the window draws ─────────────
+	# No note is cut with three dots: a text too wide for its room wraps
+	# between words, each line taking the most words that fit. A date stays
+	# whole on its line ("Fri 25 Dec", "31 Dec 2025"), a number stays with
+	# its unit ("18 kg", "565.7 / h", "7:10 /km"), and a word wider than the
+	# room alone is broken where the room ends. A list wraps between its
+	# items (items), each kept whole where it fits.
+	to_room : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
+	to_room = |measure, s, size, face, room| if (measure(s, size, face) <= room) (if (Str.trim(s) == "") [] else [Str.trim(s)]) else wrap_phrases(measure, phrases(s), size, face, room)
+
+	# a list's items, ", " between them, wrapped between items, each kept on
+	# one line where it fits
+	items : Scene.Measure, List(Str), F32, Scene.Face, F32 -> List(Str)
+	items = |measure, xs, size, face, room| {
+		n = List.len(xs)
+		ps = List.map_with_index(xs, |x, i| if (i + 1 < n) "${x}," else x)
+		whole = Str.join_with(ps, " ")
+		if (measure(whole, size, face) <= room) [whole] else wrap_phrases(measure, ps, size, face, room)
+	}
+
+	# the same, with each of `units` (runs of words, "press U") kept on one
+	# line as a date is
+	keeping : Scene.Measure, Str, F32, Scene.Face, F32, List(Str) -> List(Str)
+	keeping = |measure, s, size, face, room, units|
+		if measure(s, size, face) <= room {
+			[s]
+		} else {
+			wrap_phrases(measure, kept_together(phrases(s), List.map(units, |u| List.keep_if(Str.split_on(u, " "), |w| w != ""))), size, face, room)
+		}
+
+	# phrases with every run that spells one of `units` joined into one
+	kept_together : List(Str), List(List(Str)) -> List(Str)
+	kept_together = |ps, units|
+		(
+			List.fold(
+				ps,
+				{ out: [], skip: 0, i: 0 },
+				|st, p|
+					if st.skip > 0 {
+						{ ..st, skip: st.skip - 1, i: st.i + 1 }
+					} else {
+						match List.find_first(units, |u| !(List.is_empty(u)) and List.sublist(ps, { start: st.i, len: List.len(u) }) == u) {
+							Ok(u) => { out: List.append(st.out, Str.join_with(u, " ")), skip: List.len(u) - 1, i: st.i + 1 }
+							Err(_) => { out: List.append(st.out, p), skip: 0, i: st.i + 1 }
+						}
+					},
+			)
+		).out
+
+	# the same over phrases given whole, each kept on one line where it fits
+	wrap_phrases : Scene.Measure, List(Str), F32, Scene.Face, F32 -> List(Str)
+	wrap_phrases = |measure, ps, size, face, room| {
+		last = List.fold(
+			ps,
+			{ done: [], cur: "" },
+			|acc, w|
+				if (acc.cur == "") { ..acc, cur: w }
+				else if (measure("${acc.cur} ${w}", size, face) <= room) { ..acc, cur: "${acc.cur} ${w}" }
+				else { done: List.append(acc.done, acc.cur), cur: w },
+		)
+		lines = if (last.cur == "") last.done else List.append(last.done, last.cur)
+		List.join(List.map(lines, |l| if (measure(l, size, face) <= room) [l] else broken(measure, l, size, face, room)))
+	}
+
+	# a line wider than its room broken into pieces that fit, each the
+	# longest run of whole characters that does
+	broken : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
+	broken = |measure, s, size, face, room| {
+		b = Str.to_utf8(s)
+		n = fitting(measure, b, List.len(b), size, face, room)
+		if (n == 0 or n >= List.len(b)) [s] else List.prepend(broken(measure, Str.from_utf8_lossy(List.drop_first(b, n)), size, face, room), Str.from_utf8_lossy(List.take_first(b, n)))
+	}
+
+	fitting : Scene.Measure, List(U8), U64, F32, Scene.Face, F32 -> U64
+	fitting = |measure, b, n, size, face, room|
+		if n <= 1 {
+			1
+		} else {
+			match Str.from_utf8(List.take_first(b, n)) {
+				Ok(t) if measure(t, size, face) <= room => n
+				_ => fitting(measure, b, n - 1, size, face, room)
+			}
+		}
+
+	# a text's words, a date's weekday, day, month and year joined into one
+	# phrase so it never breaks across lines
+	phrases : Str -> List(Str)
+	phrases = |s| {
+		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
+		List.fold(
+			words,
+			[],
+			|acc, w|
+				match List.last(acc) {
+					Ok(p) if joins(p, w) => List.append(List.drop_last(acc, 1), "${p} ${w}")
+					_ => List.append(acc, w)
+				},
+		)
+	}
+
+	# whether a word continues the phrase before it: a date (a day of the
+	# month after a weekday, a month after a day, a year after a month), or a
+	# number's unit (a unit word or a slash after a number, a word after a
+	# slash that follows one)
+	joins : Str, Str -> Bool
+	joins = |p, w| {
+		last = (List.last(Str.split_on(p, " "))) ?? ""
+		bare = Str.drop_suffix(Str.drop_suffix(w, ","), ")")
+		weekday = List.contains(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], last)
+		month = List.contains(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], Str.drop_suffix(bare, ","))
+		is_day = |t| (U64.from_str(t) ?? 0) >= 1 and (U64.from_str(t) ?? 0) <= 31 and Str.count_utf8_bytes(t) <= 2
+		is_year = |t| Str.count_utf8_bytes(t) == 4 and (U64.from_str(t) ?? 0) >= 1900
+		last_month = List.contains(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], last)
+		number = |t| List.any(Str.to_utf8(t), |b| b >= '0' and b <= '9') and !(Str.ends_with(t, ",")) and !(Str.ends_with(t, ";"))
+		ps = Str.split_on(p, " ")
+		before = if (List.len(ps) >= 2) ((List.get(ps, List.len(ps) - 2)) ?? "") else ""
+		unit = number(last) and (List.contains(unit_words, Str.drop_suffix(Str.drop_suffix(Str.drop_suffix(bare, "."), ";"), ":")) or Str.starts_with(w, "/"))
+		after_slash = last == "/" and number(before)
+		(weekday and is_day(bare)) or (is_day(last) and month) or (last_month and is_year(bare)) or unit or after_slash
+	}
+
+	# the words a number keeps beside it
+	unit_words : List(Str)
+	unit_words = List.concat([Units.dist_unit(Metric), Units.dist_unit(Imperial)], ["kg", "lb", "m", "s", "min", "h", "W", "bpm", "rpm", "spm", "%", "t", "kJ", "kcal", "reps", "sets", "sessions", "session", "days", "day", "weeks", "week", "minutes", "seconds", "hours", "x"])
 }
 
 expect Wrap.wrap("", 10) == []
@@ -152,3 +280,16 @@ expect Wrap.fit("Maybe overtraining time trial", 24, 1) == ["Maybe overtraining 
 expect Wrap.fit("supercalifragilistic", 10, 1) == ["superca..."]
 expect Wrap.fit("abcdeéf ghij", 9, 1) == ["abcde..."]
 expect Wrap.fit("a b", 2, 1) == ["..."]
+
+# A note wraps at a word and keeps a number with its unit, a slash and its
+# word included; a date stays whole; a list wraps between its items, each
+# kept whole; and a text that fits is one line
+expect {
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
+	Wrap.to_room(m, "fitness 565.7 / h over the season", 11.0, Data, 72.0) == ["fitness", "565.7 / h", "over the", "season"]
+		and Wrap.to_room(m, "heaviest 25 kg on 3 Nov", 11.0, Data, 90.0) == ["heaviest 25 kg", "on 3 Nov"]
+		and List.all(Wrap.to_room(m, "threshold pace 7:40 /mi from your best", 11.0, Data, 80.0), |l| !(Str.starts_with(l, "/mi")))
+		and Wrap.items(m, ["by sport: cycling 8.4 / 11.2", "running 6.1 / 8.2", "yoga 2.4 / 7.2"], 11.0, Data, 210.0) == ["by sport: cycling 8.4 / 11.2,", "running 6.1 / 8.2, yoga 2.4 / 7.2"]
+		and Wrap.items(m, ["a", "b"], 11.0, Data, 200.0) == ["a, b"]
+		and Wrap.to_room(m, "short", 11.0, Data, 200.0) == ["short"]
+}

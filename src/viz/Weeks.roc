@@ -217,31 +217,55 @@ Weeks :: [].{
 		else if (before_history(w)) ""
 		else Db.load_text(0.0, Bool.False)
 
-	# the shared header line for a week: the hours of every session in it,
-	# the easy share of its polarized split and the hours no heart rate could
-	# split, its load beside the load that would have held CTL, the fitness
-	# it gained and, once judged, its four weeks' average, each part only
-	# when its mode has the week and the
-	# load part only for a week inside the athlete's history, its load read
-	# as the column reads it, a week with none a rest week, and with the part
-	# of it the engine estimated at the athlete's median for the sport
-	# (Db.RampWeek's `est`) when it holds any
+	# The shared line for a week, its date written as on the axis, then the
+	# hours of every session in it, the easy share of its polarized split and
+	# the hours no heart rate could split; its load, read as the column reads
+	# it (a week with none a rest week), with the part of it the engine
+	# estimated at the athlete's median for the sport (Db.RampWeek's `est`)
+	# when it holds any, and the load that would have held fitness beside it;
+	# then the week's change in fitness and, once judged, its four weeks'
+	# average (ADR 0031). Each part comes only when its mode has the week,
+	# and the load and fitness only for a week inside the athlete's history:
+	# "week of 12-14: 1.3 h, 50% easy, load 72 (a load of 141 holds
+	# fitness); fitness -1.5, +0.0 a week over 4 weeks".
 	week_line : Str, List(Db.ZoneWeek), List(Db.RampWeek) -> Str
-	week_line = |wk, zws, rws| {
+	week_line = |wk, zws, rws| joined(week_parts(wk, zws, rws))
+
+	# one part of the week's line and what stands before it
+	Part : { sep : Str, text : Str }
+
+	# the week's line as its parts, the date first, so a line with no room
+	# for all of them keeps the first ones (fit_parts)
+	week_parts : Str, List(Db.ZoneWeek), List(Db.RampWeek) -> List(Part)
+	week_parts = |wk, zws, rws| {
 		z = List.first(List.keep_if(zws, |w| w.wk == wk))
 		r = List.first(List.keep_if(rws, |w| w.wk == wk and !(before_history(w))))
-		parts = List.join([
-			match z {
-				Ok(zw) => [zone_part(zw)]
-				Err(_) => []
-			},
-			match r {
-				Ok(rw) => List.concat([if (rw.tss >= 1 and rw.est > 0) "${Db.num_unit(rw.tss, "load")}, ${Db.grouped(rw.est)} of it estimated" else if (rw.tss >= 1) Db.num_unit(rw.tss, "load") else if (rw.sessions > 0) "load ${load_text(rw)}" else "a rest week", "${Db.grouped(F64.round_to_i64_try(Load.hold(rw.ctl_start, rw.days)) ?? 0)} holds fitness", "fitness ${Fmt.tenths_signed(rw.ramp10)}/wk"], four_part(rw))
-				Err(_) => []
-			},
+		zone = match z {
+			Ok(zw) => [zone_part(zw)]
+			Err(_) => []
+		}
+		load = match r {
+			Ok(rw) => {
+				amount = if (rw.tss >= 1 and rw.est > 0) "load ${Db.grouped(rw.tss)}, ${Db.grouped(rw.est)} of it estimated" else if (rw.tss >= 1) "load ${Db.grouped(rw.tss)}" else if (rw.sessions > 0) "load ${load_text(rw)}" else "a rest week"
+				["${amount} (a load of ${Db.grouped(F64.round_to_i64_try(Load.hold(rw.ctl_start, rw.days)) ?? 0)} holds fitness)"]
+			}
+			Err(_) => []
+		}
+		fit = match r {
+			Ok(rw) => [Str.join_with(List.concat(["fitness ${Fmt.tenths_signed(rw.ramp10)}"], four_part(rw)), ", ")]
+			Err(_) => []
+		}
+		body = List.concat(zone, load)
+		List.join([
+			[{ sep: "", text: "week of ${week_label(wk)}" }],
+			List.map_with_index(body, |t, i| { sep: if (i == 0) ": " else ", ", text: t }),
+			List.map(fit, |t| { sep: if (List.is_empty(body)) ": " else "; ", text: t }),
 		])
-		Str.join_with(List.prepend(parts, "wk of ${wk}"), "   ")
 	}
+
+	# parts written out, each after what stands before it
+	joined : List(Part) -> Str
+	joined = |parts| List.fold(parts, "", |acc, p| "${acc}${p.sep}${p.text}")
 
 	# a judged week's four-week average, as core Load writes it, "a fast
 	# build" past its band; a week whose four weeks begin before the history
@@ -270,8 +294,8 @@ Weeks :: [].{
 		else if (itot <= 0 and zw.unjudged_s > 0) "${hours(zw.secs)}, how hard not known${lifted}"
 		else if (itot <= 0 and zw.no_hr_s > 0) "${hours(zw.secs)}, no heart rate"
 		else if (itot <= 0) "${hours(zw.secs)}, no easy, moderate or hard time"
-		else if (zw.days < 7) "${hours(week_secs(zw))}, easy ${easy_pct}% so far${extras}, ${I64.to_str(zw.days)} of 7 days"
-		else "${hours(week_secs(zw))}, easy ${easy_pct}%${extras}"
+		else if (zw.days < 7) "${hours(week_secs(zw))}, ${easy_pct}% easy so far${extras}, ${I64.to_str(zw.days)} of 7 days"
+		else "${hours(week_secs(zw))}, ${easy_pct}% easy${extras}"
 	}
 
 	# the seconds a week's hours count: every session's moving time, and
@@ -305,22 +329,21 @@ Weeks :: [].{
 	focus_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	focus_texts = |model, measure| {
 		wk = focus_week(model)
-		line = week_line(wk, model.weeks.zones, model.weeks.ramp)
-		shown = if (narrow(model.win.w)) fit_parts(measure, line, 12.0, (card_box(model.win.w)).x - card_gap - pad) else line
+		parts = week_parts(wk, model.weeks.zones, model.weeks.ramp)
+		shown = if (narrow(model.win.w)) fit_parts(measure, parts, 12.0, (card_box(model.win.w)).x - card_gap - pad) else joined(parts)
 		if (wk == "") [] else [Scene.fixed(measure, Scene.data(shown, 12.0, Theme.ink), { x: pad, y: 96.0, align: Left }, Labels.panel(model.win))]
 	}
 
-	# the longest run of a line's parts, three spaces apart, from its first,
-	# that fits a width; the first part alone when none more fits
-	fit_parts : Scene.Measure, Str, F32, F32 -> Str
-	fit_parts = |measure, line, size, room| {
-		parts = Str.split_on(line, "   ")
+	# the longest run of a line's parts, from its first, written out, that
+	# fits a width; the first part alone when none more fits
+	fit_parts : Scene.Measure, List(Part), F32, F32 -> Str
+	fit_parts = |measure, parts, size, room| {
 		(
 			List.fold(
 				List.map_with_index(parts, |_p, i| i + 1),
-				{ t: (List.first(parts)) ?? "", open: Bool.True },
+				{ t: joined(List.take_first(parts, 1)), open: Bool.True },
 				|acc, n| {
-					t = Str.join_with(List.take_first(parts, n), "   ")
+					t = joined(List.take_first(parts, n))
 					if (acc.open and measure(t, size, Data) <= room) { t, open: Bool.True } else { ..acc, open: Bool.False }
 				},
 			)
@@ -403,26 +426,29 @@ expect Weeks.slot_at(980.0, 600.0, 12, 118.0, 300.0) == -1 and Weeks.slot_at(980
 expect Weeks.slot_at(980.0, 600.0, 12, 400.0, 534.0) == 4 and Weeks.slot_at(980.0, 600.0, 12, 400.0, 541.0) == -1
 # picking a week, picking another, and clicking the picked one again
 expect Weeks.pick("", "2026-11-02") == "2026-11-02" and Weeks.pick("2026-11-02", "2026-10-26") == "2026-10-26" and Weeks.pick("2026-11-02", "2026-11-02") == "" and Weeks.pick("2026-11-02", "") == ""
-# one line reads the week from both modes; a week only one mode has gets
+# one line reads the week from both modes, its date as the axis writes it,
+# its load beside the load that holds fitness, then its change in fitness
+# and its four weeks' average once judged; a week only one mode has gets
 # only that mode's parts
 expect {
 	zw = [{ wk: "2026-11-02", days: 7, z1: 3600, z2: 18000, z3: 3600, z4: 0, z5: 0, easy: 21600, moderate: 3600, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }]
 	rw = [{ wk: "2026-11-02", days: 7, tss: 393, ctl10: 496, ramp10: 10, ctl_start: 48.6, sessions: 1, est: 0, four: Unjudged }]
-	Weeks.week_line("2026-11-02", zw, rw) == "wk of 2026-11-02   7.0 h, easy 85%   393 load   340 holds fitness   fitness +1.0/wk"
-		and Weeks.week_line("2026-11-02", [], rw) == "wk of 2026-11-02   393 load   340 holds fitness   fitness +1.0/wk"
-		and Weeks.week_line("2026-11-02", [], List.map(rw, |w| { ..w, est: 1200, tss: 1393 })) == "wk of 2026-11-02   1,393 load, 1,200 of it estimated   340 holds fitness   fitness +1.0/wk"
+	Weeks.week_line("2026-11-02", zw, rw) == "week of 11-02: 7.0 h, 85% easy, load 393 (a load of 340 holds fitness); fitness +1.0"
+		and Weeks.week_line("2026-11-02", [], rw) == "week of 11-02: load 393 (a load of 340 holds fitness); fitness +1.0"
+		and Weeks.week_line("2026-11-02", [], List.map(rw, |w| { ..w, est: 1200, tss: 1393 })) == "week of 11-02: load 1,393, 1,200 of it estimated (a load of 340 holds fitness); fitness +1.0"
+		and Weeks.week_line("2026-11-02", zw, List.map(rw, |w| { ..w, four: Judged(0.0) })) == "week of 11-02: 7.0 h, 85% easy, load 393 (a load of 340 holds fitness); fitness +1.0, +0.0 a week over 4 weeks"
 }
 # a week still running is held to its elapsed days, in the line as on the bar
 expect {
 	zw = [{ wk: "2026-11-09", days: 3, z1: 0, z2: 7200, z3: 0, z4: 0, z5: 0, easy: 7200, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }]
 	rw = [{ wk: "2026-11-09", days: 3, tss: 120, ctl10: 495, ramp10: -5, ctl_start: 50.0, sessions: 1, est: 0, four: Unjudged }]
-	Weeks.week_line("2026-11-09", zw, rw) == "wk of 2026-11-09   2.0 h, easy 100% so far, 3 of 7 days   120 load   150 holds fitness   fitness -0.5/wk"
+	Weeks.week_line("2026-11-09", zw, rw) == "week of 11-09: 2.0 h, 100% easy so far, 3 of 7 days, load 120 (a load of 150 holds fitness); fitness -0.5"
 }
 # a week before the athlete's history reads no load, no holding load and no
 # fitness change, none of which was measured
 expect {
 	pre = { wk: "2026-11-02", days: 7, tss: 0, ctl10: 0, ramp10: 0, ctl_start: 0.0, sessions: 0, est: 0, four: Unjudged }
-	Weeks.week_line("2026-11-02", [], [pre]) == "wk of 2026-11-02" and Weeks.before_history(pre) and !(Weeks.before_history({ ..pre, ctl10: 1 }))
+	Weeks.week_line("2026-11-02", [], [pre]) == "week of 11-02" and Weeks.before_history(pre) and !(Weeks.before_history({ ..pre, ctl10: 1 }))
 }
 # a week's load is never a measured-looking 0: a running week whose one
 # session scored no load, a new athlete's lift, reads unscored under its
@@ -442,7 +468,7 @@ expect {
 # a week of lifting alone has no polarized time to share
 expect {
 	zw = [{ wk: "2026-11-16", days: 7, z1: 1800, z2: 1800, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }]
-	Weeks.week_line("2026-11-16", zw, []) == "wk of 2026-11-16   no easy, moderate or hard time"
+	Weeks.week_line("2026-11-16", zw, []) == "week of 11-16: no easy, moderate or hard time"
 }
 # the week in focus stands at full strength whether or not it is running;
 # else the running week is faded and a finished one plain
@@ -454,10 +480,10 @@ expect Weeks.stress("2026-11-30", "2026-11-30", 3) == Focus and Weeks.stress("20
 # beside it in the smallest window they are tight
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
-	line = "wk of 2026-11-09   7.0 h   393 load"
-	Weeks.fit_parts(m, line, 10.0, 100.0) == "wk of 2026-11-09"
-		and Weeks.fit_parts(m, line, 10.0, 130.0) == "wk of 2026-11-09   7.0 h"
-		and Weeks.fit_parts(m, line, 10.0, 1000.0) == line
+	parts = [{ sep: "", text: "wk of 2026-11-09" }, { sep: ": ", text: "7.0 h" }, { sep: ", ", text: "393 load" }]
+	Weeks.fit_parts(m, parts, 10.0, 100.0) == "wk of 2026-11-09"
+		and Weeks.fit_parts(m, parts, 10.0, 130.0) == "wk of 2026-11-09: 7.0 h"
+		and Weeks.fit_parts(m, parts, 10.0, 1000.0) == "wk of 2026-11-09: 7.0 h, 393 load"
 		and Weeks.wrap_to(m, "aa bb cc", 10.0, 25.0) == ["aa bb", "cc"]
 		and !(Weeks.narrow(980.0)) and !(Weeks.tight(980.0)) and Weeks.narrow(923.0) and Weeks.tight(923.0) and Weeks.tight(632.0)
 		and (Weeks.card_box(980.0)).w == 260.0 and (Weeks.card_box(632.0)).w == Weeks.tight_card_w

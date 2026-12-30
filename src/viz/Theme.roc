@@ -467,7 +467,7 @@ Theme :: [].{
 	a_cursor = 60
 	# the comparison trace drawn behind the live one
 	a_ghost : U8
-	a_ghost = 120
+	a_ghost = 170
 	# the share of the panel a bar's colour is mixed with at its baseline,
 	# in percent
 	base_mix : U32
