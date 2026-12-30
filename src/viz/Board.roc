@@ -1240,7 +1240,6 @@ Board :: [].{
 	plot_texts = |model, measure, g| {
 		card = chart_card(model)
 		ink_muted = Theme.ink_muted
-		ink_faint = Theme.ink_faint
 		# the value ticks beside their gridlines (ticks), and the date labels
 		# under the plot, the same number of days apart (Chart.date_idxs)
 		box = plot_box(g)
@@ -1262,11 +1261,11 @@ Board :: [].{
 		# sport, so these lines say how much of each every sport holds; a
 		# split of one part writes none, and the career tab names every
 		# family's fitness
-		sports = note_at(Fam, fam_size, Theme.ink_muted, |y| [{ x: rx, y, align: Right }], prio_check)
+		sports = note_at(Fam, fam_size, ink_muted, |y| [{ x: rx, y, align: Right }], prio_check)
 		# the notes on what the numbers stand on (stands_on), each on rows of
 		# its own, in the prose face, muted, at the content's right edge, else
 		# from the plot's left
-		data_at = |note| List.map_with_index(key_lines(model, note), |l, i| Scene.kept(measure, Scene.prose(l, note_size, Theme.ink_muted), right_first(key_row_y(model, g, note) + U64.to_f32(i) * key_row), prio_check, kb0))
+		data_at = |note| List.map_with_index(key_lines(model, note), |l, i| Scene.kept(measure, Scene.prose(l, note_size, ink_muted), right_first(key_row_y(model, g, note) + U64.to_f32(i) * key_row), prio_check, kb0))
 		filled = List.join(List.map(stands_on, data_at))
 		# the event marker's name beside its dashed line, left first. ev_idx
 		# indexes the full series, so it shifts by the days the range cut,
