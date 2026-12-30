@@ -444,8 +444,16 @@ Chrome :: [].{
 
 	# what a view that reads scored days writes when it has nothing to draw:
 	# the first run, the analyze still owed, or the view's own missing kind
+	# Whether a coach agent can answer what a sentence asks of it: the panel
+	# offered, an agent found on the PATH, and a choice that is not the shell
+	# (config coach_agent). Every sentence that names the coach reads this;
+	# the coach chip and the panel keep their own rule (core
+	# Bus.coach_offered).
+	answers : Ui.Model -> Bool
+	answers = |model| model.coach.on and model.coach.found and !(List.any(model.settings.stored.values, |v| v.key == "coach_agent" and v.value == "shell"))
+
 	empty_line : Ui.Model, Str -> Str
-	empty_line = |model, own| if (first_run(model)) first_run_text(model.coach.on) else if (unscored(model)) no_scored_text(model.coach.on) else own
+	empty_line = |model, own| if (first_run(model)) first_run_text(answers(model)) else if (unscored(model)) no_scored_text(answers(model)) else own
 
 	# The note a view drawing load or fitness writes beside it when the
 	# sessions it draws include approximated ones (Db.Filled): the engine

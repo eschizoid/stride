@@ -3,6 +3,7 @@ import "fixtures/doctor-unjudged.json" as doctor_unjudged : Str
 import core.Sports
 import core.Bus
 import core.Say
+import Chrome
 import BestsNote
 import Chart
 import Curve
@@ -435,7 +436,7 @@ expect {
 	reasons = List.keep_if(GateCurve.story_models, |f| Str.ends_with(f.name, " engine reason") and Curve.has_records(f.model))
 	!(List.is_empty(fresh))
 		and List.any(fresh, |f| sport(f) != "")
-		and List.all(fresh, |f| if (sport(f) == "") !(tells(f)) else List.len(said(f)) == 2 and List.last(said(f)) == Ok(BestsNote.sentence(Say.step_marked(f.model.coach.on, Curve.tell_words(sport(f))))))
+		and List.all(fresh, |f| if (sport(f) == "") !(tells(f)) else List.len(said(f)) == 2 and List.last(said(f)) == Ok(BestsNote.sentence(Say.step_marked(Chrome.answers(f.model), Curve.tell_words(sport(f))))))
 		and List.all(fresh, |f| !(tells(asked(f))))
 		and !(List.is_empty(reasons)) and List.all(reasons, |f| !(tells(f)))
 }

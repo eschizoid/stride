@@ -135,10 +135,10 @@ expect {
 	state_of = |e| (List.first(List.keep_if(GateEmpty.empty_states, |s| Str.contains(e.name, " with ${s} at ")))) ?? ""
 	generic = |on| [Chrome.first_run_text(on), Chrome.no_scored_text(on)]
 	# the line as the view says it beside a coach agent or without one
-	said = |e, t| if (t == Chrome.first_run_text(Bool.False)) Chrome.first_run_text(e.model.coach.on) else if (t == Chrome.no_scored_text(Bool.False)) Chrome.no_scored_text(e.model.coach.on) else t
+	said = |e, t| if (t == Chrome.first_run_text(Bool.False)) Chrome.first_run_text(Chrome.answers(e.model)) else if (t == Chrome.no_scored_text(Bool.False)) Chrome.no_scored_text(Chrome.answers(e.model)) else t
 	right = |e| {
 		want = said(e, GateEmpty.empty_line_for(e.model.view, state_of(e)))
-		(want == "" or says(e, want)) and List.all(generic(e.model.coach.on), |g| g == want or !(says(e, g)))
+		(want == "" or says(e, want)) and List.all(generic(Chrome.answers(e.model)), |g| g == want or !(says(e, g)))
 	}
 	banned = |k| k == "'0.0'" or Str.contains(k, "as of") or k == "'Fitness'" or k == "'fitness'" or Str.contains(k, "tonnage") or Str.starts_with(k, "'sessions a week") or k == "'power trace'"
 	List.len(GateEmpty.empty_models) == 27 * List.len(GateKit.sizes)

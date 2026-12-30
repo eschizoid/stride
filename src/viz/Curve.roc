@@ -513,7 +513,7 @@ Curve :: [].{
 				Pace(sp) => Sports.speed_scores(Sports.population_family(sp))
 				Power(_) => Bool.True
 			}
-		if (info.thr_known and info.fit.ok and scores and v > 0) Ok({ v, label: "${if (info.told) "told " else ""}${if (pace) "threshold" else "FTP"}${if (info.unjudged and !(info.told)) ", ${Say.not_confirmed}" else ""} ${thr_text(curve, units, info.thr)}", told: info.told })
+		if (info.thr_known and info.fit.ok and scores and v > 0) Ok({ v, label: "${if (info.told) "told " else ""}${if (pace) "threshold" else "FTP"} ${thr_text(curve, units, info.thr)}${if (info.unjudged and !(info.told)) ", ${Say.not_confirmed}" else ""}", told: info.told })
 		else Err(NoThreshold)
 	}
 
@@ -590,9 +590,16 @@ Curve :: [].{
 	# THRESHOLDS item, then what settles it, the item's `next`, each split
 	# where doctor joins them, found as told_words_of finds a told row's.
 	# None until doctor answers, and none for a curve no told sport names;
-	# the view says unjudged_words then.
-	unjudged_words : Str
-	unjudged_words = "with no heart rate, stride can't tell whether those sessions were hard, so it may come from easy sessions"
+	# the view says unjudged_words then, the engine's sentence for the
+	# curve's family (core Say.unconfirmed_why).
+	unjudged_words : Str -> Str
+	unjudged_words = |curve|
+		Say.unconfirmed_why(
+			match Bus.curve_key(curve) {
+				Pace(sp) => Sports.population_family(sp)
+				Power(fam) => Sports.population_family(fam)
+			},
+		)
 
 	unjudged_words_of : Str, Db.HealthRead -> List(Str)
 	unjudged_words_of = |curve, health|
@@ -661,7 +668,7 @@ Curve :: [].{
 			} else if info.told {
 				{ status: "told ${thr_name} ${shown}", tone: Set, bullets: info.told_words }
 			} else if info.unjudged {
-				{ status: "${thr_name} ${shown}, ${Say.not_confirmed}", tone: Attention, bullets: if (List.is_empty(info.told_words)) [unjudged_words] else info.told_words }
+				{ status: "${thr_name} ${shown}, ${Say.not_confirmed}", tone: Attention, bullets: if (List.is_empty(info.told_words)) [unjudged_words(curve)] else info.told_words }
 			} else if due {
 				why =
 					if (info.fit.points < 2.0) "too few hard 5 to 20-minute efforts in the ${now_name(days)} to check your ${thr_name}"
@@ -984,7 +991,7 @@ Curve :: [].{
 		days = model.curve.shown.days
 		win = model.win
 		bs = model_bests(model)
-		info = { ..model.curve.info, why: Say.step_marked(model.coach.on, model.curve.info.why), next: Say.step_marked(model.coach.on, model.curve.info.next), told_words: if (model.curve.info.unjudged) unjudged_words_of(curve, Db.spoken(model.coach.on, model.health.read)) else told_words_of(curve, Db.spoken(model.coach.on, model.health.read)), tell: List.contains(model.curve.owed, told_sport(curve)) }
+		info = { ..model.curve.info, why: Say.step_marked(Chrome.answers(model), model.curve.info.why), next: Say.step_marked(Chrome.answers(model), model.curve.info.next), told_words: if (model.curve.info.unjudged) unjudged_words_of(curve, Db.spoken(Chrome.answers(model), model.health.read)) else told_words_of(curve, Db.spoken(Chrome.answers(model), model.health.read)), tell: List.contains(model.curve.owed, told_sport(curve)) }
 		left = Theme.edge_l
 		right = Theme.right_edge(win.w)
 		content = right - left
@@ -1003,7 +1010,7 @@ Curve :: [].{
 		chg_w = widest(List.append(List.map(rows0, |r| r.change.text), "change"))
 		need = 2.0 * inset + name_w + now_w + prev_w + chg_w + 3.0 * col_gap
 		side_w0 = F32.max(need, F32.min(side_most, content * side_share))
-		said = spoken_note(model.coach.on, note_of(curve, units, days, info, bs))
+		said = spoken_note(Chrome.answers(model), note_of(curve, units, days, info, bs))
 		# the note's and the curve line's words, measured once for every width
 		# the card is weighed at
 		note_ws = BestsNote.measured(measure, said)
@@ -1564,7 +1571,7 @@ Curve :: [].{
 		} else if info.told {
 			{ text: Str.join_with(List.prepend(info.told_words, "Told ${thr_name} ${shown}"), " - "), due: Bool.False }
 		} else if info.unjudged {
-			{ text: Str.join_with(List.prepend(if (List.is_empty(info.told_words)) [unjudged_words] else info.told_words, BestsNote.raised("${thr_name} ${shown}, ${Say.not_confirmed}")), " - "), due: Bool.True }
+			{ text: Str.join_with(List.prepend(if (List.is_empty(info.told_words)) [unjudged_words(curve)] else info.told_words, BestsNote.raised("${thr_name} ${shown}, ${Say.not_confirmed}")), " - "), due: Bool.True }
 		} else if due {
 			why =
 				if (info.fit.points < 2.0) "too few hard 5 to 20-minute efforts in the ${now_name(days)} to check your ${thr_name}"
@@ -2095,9 +2102,9 @@ expect {
 	fit = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 114.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.True }
 	note = Curve.note_of("Ride", Metric, 90, info, ride_bests)
-	Curve.threshold("Ride", Metric, info) == Ok({ v: 114, label: "FTP, not confirmed 114 W", told: Bool.False })
+	Curve.threshold("Ride", Metric, info) == Ok({ v: 114, label: "FTP 114 W, not confirmed", told: Bool.False })
 		and note.status == "FTP 114 W, not confirmed"
-		and List.first(note.bullets) == Ok("With no heart rate, stride can't tell whether those sessions were hard, so it may come from easy sessions.")
+		and List.first(note.bullets) == Ok("With no heart rate, stride can't tell whether those rides were hard, so it may come from easy rides.")
 		and List.take_first((Curve.note_of("Ride", Metric, 90, { ..info, told_words: ["from your best 20 minutes in 60 days, 120 W, none of them judged by heart rate", "a heart-rate strap on one hard session settles it"] }, ride_bests)).bullets, 2) == ["From your best 20 minutes in 60 days, 120 W, none of them judged by heart rate.", "A heart-rate strap on one hard session settles it."]
 }
 

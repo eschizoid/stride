@@ -2679,7 +2679,7 @@ cases, each written as its status, then a dash and its bullets:
   pace curve asks for 20 minutes as hard as you can without stopping and names the threshold pace, and a swim's says
   `a 400 m and a 200 m swum flat out set a new one`;
 - a threshold a told effort set (ADR 0032): `told FTP 200 W`, teal, with doctor's words for the told effort;
-- a derived threshold no heart rate judged: `FTP, not confirmed 114 W`, gold, with why it may stand on easy sessions and
+- a derived threshold no heart rate judged: `FTP 114 W, not confirmed`, gold, with why it may stand on easy sessions and
   what settles it (`Curve.unjudged_words`), or doctor's words when a told effort is on record;
 - a marked test that set the threshold (it is at least the derivation): `FTP 246 W - set by your test on 10-27`;
 - a marked test under the derivation, which then sets the threshold:

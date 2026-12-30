@@ -337,9 +337,9 @@ expect {
 		|f| {
 			board = |m| Board.owned({ ..m, font: f.font }, f.measure)
 			career = |m| Career.owned({ ..m, font: f.font }, f.measure)
-			List.all(boards("form with no data"), |e| says(board(e.model), Chrome.first_run_text(e.model.coach.on)))
+			List.all(boards("form with no data"), |e| says(board(e.model), Chrome.first_run_text(Chrome.answers(e.model))))
 				and List.all(boards("form with one day"), |e| says(board(e.model), Board.one_day_text) and !(says(board(e.model), Board.empty_text)))
-				and List.all(careers("empty career"), |e| says(career(e.model), Chrome.first_run_text(e.model.coach.on)))
+				and List.all(careers("empty career"), |e| says(career(e.model), Chrome.first_run_text(Chrome.answers(e.model))))
 				and List.all(careers("one ride career"), |e| says(career(e.model), Career.one_month_text) and !(says(career(e.model), Career.empty_text)))
 		},
 	)

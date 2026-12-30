@@ -367,7 +367,7 @@ Board :: [].{
 	stale_said : Ui.Model -> Str
 	stale_said = |model|
 		match List.last(model.days) {
-			Ok(ld) => Say.coach_or(model.coach.on, "data as of ${ld} - ask the coach to refresh", stale_text(model.days))
+			Ok(ld) => Say.coach_or(Chrome.answers(model), "data as of ${ld} - ask the coach to refresh", stale_text(model.days))
 			Err(_) => ""
 		}
 
@@ -1122,7 +1122,7 @@ Board :: [].{
 		ev_room_at = ev_box.w - 2.0 * tile_pad
 		# the tile's step when no event is planned, in the coach's words beside
 		# a coach agent and as a terminal step without one (no_event_sub)
-		ev_said = |t| if (t.s == no_event_sub) Say.coach_or(model.coach.on, no_event_coach, no_event_sub) else t.s
+		ev_said = |t| if (t.s == no_event_sub) Say.coach_or(Chrome.answers(model), no_event_coach, no_event_sub) else t.s
 		ev_fit = |t| {
 			s = ev_said(t)
 			if (s == t.s and measure(t.s, t.size, Prose) <= ev_room_at) Scene.txt(t, Prose, Theme.ink) else if (measure(s, t.size, Prose) <= ev_room_at) { ..Scene.txt(t, Prose, Theme.ink), text: s, prep: Fresh } else { ..Scene.txt(t, Prose, Theme.ink), text: cut_words(measure, Str.split_on(s, " "), t.size, ev_room_at), prep: Fresh }
@@ -1151,10 +1151,10 @@ Board :: [].{
 			if model.has_error {
 				said(Scene.txt(model.status, Prose, Theme.alarm_c))
 			} else if Chrome.unscored(model) {
-				said(Scene.prose(Chrome.no_scored_text(model.coach.on), 16.0, ink_muted))
+				said(Scene.prose(Chrome.no_scored_text(Chrome.answers(model)), 16.0, ink_muted))
 			} else {
 				match Chart.state(List.len(model.data), 2) {
-					Empty => said(Scene.prose(Chrome.first_run_text(model.coach.on), 16.0, ink_muted))
+					Empty => said(Scene.prose(Chrome.first_run_text(Chrome.answers(model)), 16.0, ink_muted))
 					Sparse => said(Scene.prose(one_day_text, 16.0, ink_muted))
 					# the footer shares its row with the stale note, its hints ending
 					# foot_gap short of it

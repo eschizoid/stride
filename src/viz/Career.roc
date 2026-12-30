@@ -1116,7 +1116,7 @@ Career :: [].{
 	# the engine's reason and what sets one, apart, each said for a coach or
 	# a terminal (core Say.step)
 	why_parts : Ui.Model, Str -> { why : Str, next : Str }
-	why_parts = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| { why: Say.step(model.coach.on, w.why), next: Say.step(model.coach.on, w.next) }).ok_or({ why: "", next: "" })
+	why_parts = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| { why: Say.step(Chrome.answers(model), w.why), next: Say.step(Chrome.answers(model), w.next) }).ok_or({ why: "", next: "" })
 
 	# The panel's note in at most `room` lines of `cols`. A note that is the
 	# engine's reason and what sets one, too long for the panel, keeps what
@@ -1917,7 +1917,7 @@ Career :: [].{
 		said = |s| List.map_with_index(Wrap.to_width(s, g.plot_r - room.x, |t| measure(t, 14.0, Data)), |ln, i| fix(Scene.data(ln, 14.0, ink_muted), room.x, room.y + U64.to_f32(i) * 18.0, Left, lone))
 		body =
 			if g.n == 0 {
-				said(Chrome.first_run_text(model.coach.on))
+				said(Chrome.first_run_text(Chrome.answers(model)))
 			} else if g.n < 2 and CareerRaces.is_races(g.cur.kind) {
 				# the race times need no month axis, so one month shows its table
 				CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone)

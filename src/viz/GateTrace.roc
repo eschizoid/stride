@@ -942,7 +942,7 @@ expect List.all(
 		w = (Trace.work_shown(m)) ?? { sport: "", view: WorkShare.view(GateTrace.no_reading.stored) }
 		parts = Trace.work_parts(m.units, w.sport, w.view)
 		pieces = Trace.work_pieces(m, GateKit.measure)
-		words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·")
+		words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·" and x != "-")
 		card = Marks.room(Trace.chart_box(m, GateKit.measure))
 		g = Trace.geom(m, GateKit.measure)
 		texts = List.keep_if(Trace.scene(m, GateKit.measure), |p| List.any(pieces, |pc| pc.text == p.item.text))
@@ -983,7 +983,7 @@ expect {
 			m = f.model
 			parts = Trace.cadence_parts(m)
 			pieces = Trace.cadence_pieces(m, GateKit.measure)
-			words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·")
+			words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·" and x != "-")
 			card = Marks.room(Trace.chart_box(m, GateKit.measure))
 			g = Trace.geom(m, GateKit.measure)
 			top = Trace.cadence_top(m, GateKit.measure)

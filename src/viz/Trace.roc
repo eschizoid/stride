@@ -550,7 +550,7 @@ Trace :: [].{
 	note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	note_rows = |model, measure|
 		if wbal_unknown(model) {
-			said_rows(measure, model.coach.on, model.trace.wbal.why, (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
+			said_rows(measure, Chrome.answers(model), model.trace.wbal.why, (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
 		} else {
 			[]
 		}
@@ -916,7 +916,7 @@ Trace :: [].{
 	# the plot's line while the picker holds no session: the first run
 	# while the database holds no activity, else the stream that fills it
 	empty_text : Ui.Model -> Str
-	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text(model.coach.on) else no_stream_text
+	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text(Chrome.answers(model)) else no_stream_text
 
 	no_stream_text : Str
 	no_stream_text = "no session with a recorded stream yet - a ride, run or swim synced with its power, pace or heart rate fills it"

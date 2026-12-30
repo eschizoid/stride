@@ -354,8 +354,12 @@ Health :: [].{
 
 	# What sets a swimmer's critical swim speed.
 	css_next : { name : Str }, Window -> Str
-	css_next = |r, w|
-		match css_absence(w) {
+	css_next = |r, w| css_next_by(r, css_absence(w))
+
+	# what sets a swimmer's critical swim speed, by why it is absent
+	css_next_by : { name : Str }, Absence -> Str
+	css_next_by = |r, why|
+		match why {
 			ExportOnly => export_next("")
 			AwaitingStreams => "`stride sync` fetches them, and `stride analyze` reads their efforts"
 			NoPace => "GPS or a pool swim recorded with its lengths gives ${r.name} its pace; heart rate scores it meanwhile"
@@ -366,12 +370,16 @@ Health :: [].{
 
 	# What sets the threshold, as a statement of what the engine reads.
 	next : { signal : Str, family : Str, name : Str, setting : Str }, Window -> Str
-	next = |r, w| if (is_css(r.signal, r.family) and css_absence(w) == OtherPlace) other_place_next(r.family, r.name, r.setting) else if (is_css(r.signal, r.family)) css_next({ name: r.name }, w) else {
+	next = |r, w| if (is_css(r.signal, r.family) and css_absence(w) == OtherPlace) other_place_next(r.family, r.name, r.setting) else if (is_css(r.signal, r.family)) css_next({ name: r.name }, w) else next_by(r, absence(r.signal, w))
+
+	# what sets a threshold other than a swim's, by why it is absent
+	next_by : { signal : Str, family : Str, name : Str, setting : Str }, Absence -> Str
+	next_by = |r, why| {
 		kind = test_kind_for(r.signal, r.family)
 		test = if (Str.is_empty(kind)) "" else "`stride mark <id> ${kind}`"
 		effort = "one 20-minute effort with ${Fmt.mmss(Thresholds.effort_hard_s.to_i64_wrap())} above zone 3"
 		marked = if (Str.is_empty(test)) "${effort} sets it" else "${effort} sets it, or a marked test: ${test}"
-		match absence(r.signal, w) {
+		match why {
 			ExportOnly => export_next("")
 			AwaitingStreams => "`stride sync` fetches them, and `stride analyze` reads their bests"
 			NoPower => if (Sports.erg_paced(r.family)) "rowing with the erg's monitor connected, which records power and distance through the row, gives ${r.name} its FTP; heart rate scores it meanwhile" else "a power meter or smart trainer gives ${r.name} its power; heart rate scores it meanwhile"
@@ -574,11 +582,7 @@ Health :: [].{
 	# why a threshold heart rate judged none of the bests behind may stand
 	# on easy sessions, in the sport's own words
 	unjudged_why : Str -> Str
-	unjudged_why = |fam| {
-		noun = if (fam == "Run") "runs" else if (fam == "Ride") "rides" else if (fam == "Rowing") "rowing sessions" else if (fam == "Swim") "swims" else "sessions"
-		easy = if (fam == "Rowing") "ones" else noun
-		"with no heart rate, stride can't tell whether those ${noun} were hard, so it may come from easy ${easy}"
-	}
+	unjudged_why = Say.unconfirmed_why
 
 	set_line : [Metric, Imperial], Row -> Str
 	set_line = |units, r|
@@ -2646,3 +2650,56 @@ expect {
 # counted in UTC, and says nothing of it once one is set
 expect (Health.data_area({ ..counts0, in_utc: Bool.True })).summary == "512 activities, each dated and scored; days are counted in UTC until you set your timezone"
 	and !(Str.contains((Health.data_area(counts0)).summary, "UTC"))
+
+# Beside a coach agent no next step or reason the engine writes for the
+# window names a stride command once the window says it (core Say.step):
+# every cause of every threshold signal and of a swim's, both zone
+# remedies, every item of the data, scoring and sync areas, the unscored
+# sessions of every reason and the told efforts' steps
+expect {
+	causes = [NoSessions, OtherPlace, ExportOnly, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, NotAllOut, PastRecord]
+	rows = [
+		{ signal: "power", family: "Ride", name: "cycling", setting: "" },
+		{ signal: "power", family: "Rowing", name: "rowing", setting: "" },
+		{ signal: "pace", family: "Run", name: "running", setting: "outdoor" },
+		{ signal: "pace", family: "Run", name: "running", setting: "treadmill" },
+		{ signal: "pace", family: "Rowing", name: "rowing", setting: "" },
+	]
+	z = { known: Bool.False, basis: "", z4_start: 0, implied_max: 0, recorded_max: 0, recorded_known: Bool.False, sessions_in_z4: 0, age: 0, age_known: Bool.False, tanaka_max: 0, finding: "no_zones" }
+	u = |reason, sport| { reason, sport, n: 2, moving_time: 7200 }
+	every = {
+		..counts0,
+		activities: 0,
+		unanalyzed: 3,
+		awaiting: 3,
+		undateable: 1,
+		unrankable: 1,
+		strength_without_sets: 2,
+		strength_unread_lines: 2,
+		strength_unrated: 3,
+		workouts_setless: 2,
+		hr_missing_streak: 5,
+		conf_none: 6,
+		pending_streams: 2,
+		pending_routes: 1,
+		pending_laps: 1,
+		capped: 1,
+		unscored: [u("no_css", "Swim"), u("no_threshold_pace", "Run"), u("too_few_measured", "Walk"), u("no_signal", "Yoga")],
+		imputed: [{ sport: "Swim", n: 3, moving_time: 3600 }, { sport: "Walk", n: 2, moving_time: 3600 }],
+	}
+	items = |a| List.join(List.map(a.items, |i| [i.value, i.evidence, i.next]))
+	tells = List.map(rows, |r| Health.export_next(Health.told_how(r.signal, r.family, r.setting)))
+	texts = List.join([
+		List.join(List.map(rows, |r| List.map(causes, |c| Health.next_by(r, c)))),
+		List.map(causes, |c| Health.css_next_by({ name: "swimming" }, c)),
+		List.join(List.map(["no_zones", "recorded_above_max"], |f| [Health.zone_next({ ..z, finding: f }, Bool.True), Health.zone_next({ ..z, finding: f }, Bool.False)])),
+		items(Health.data_area(every)),
+		items(Health.scoring_area(every)),
+		items(Health.sync_area(every)),
+		items(Health.scoring_area({ ..every, workouts_setless: 0, workouts_lifting: 2 })),
+		tells,
+		[Health.export_next(""), Health.meanwhile_how, Health.rating_how],
+	])
+	left = List.keep_if(texts, |t| Say.names_command(Say.step(Bool.True, t)))
+	List.len(texts) > 100 and List.is_empty(left)
+}

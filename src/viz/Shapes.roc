@@ -4,6 +4,7 @@ import core.Say
 import "fixtures/doctor-beginner.json" as doctor_beginner : Str
 import "fixtures/doctor-indoor-runner.json" as doctor_indoor_runner : Str
 import "fixtures/doctor-new.json" as doctor_new : Str
+import "fixtures/doctor-awaiting.json" as doctor_awaiting : Str
 import "fixtures/doctor-nopower.json" as doctor_nopower : Str
 import "fixtures/doctor-phone-runner.json" as doctor_phone_runner : Str
 import "fixtures/doctor-easy-swimmer.json" as doctor_easy_swimmer : Str
@@ -582,6 +583,7 @@ Shapes :: [].{
 		{ name: "beginner", json: doctor_beginner, empty: "" },
 		{ name: "indoor-runner", json: doctor_indoor_runner, empty: "" },
 		{ name: "new", json: doctor_new, empty: "" },
+		{ name: "awaiting streams", json: doctor_awaiting, empty: "" },
 		{ name: "nopower", json: doctor_nopower, empty: "" },
 		{ name: "phone-runner", json: doctor_phone_runner, empty: "" },
 		{ name: "easy-swimmer", json: doctor_easy_swimmer, empty: "" },
@@ -892,7 +894,7 @@ expect {
 
 # Beside a coach agent no text the window draws names a stride command,
 # over every shape: each step reads in the coach's words (core Say).
-expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
+expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
 
 # the label gate over every shape: no two texts overlap, none leaves its
 # region or covers a shape but its own, and the wording rule holds
@@ -1017,7 +1019,7 @@ expect {
 		and List.all(
 			widest,
 			|f|
-				match Db.spoken(f.model.coach.on, f.model.health.read) {
+				match Db.spoken(Chrome.answers(f.model), f.model.health.read) {
 					Read(d) => {
 						absent = List.keep_if((Health.area_of(d, "THRESHOLDS")).items, |i| !(Str.is_empty(i.reason_code)))
 						!(List.is_empty(absent))
@@ -1284,4 +1286,15 @@ expect {
 expect {
 	models = List.join(List.map(List.keep_if(Shapes.lifts_fixtures, |f| f.empty == ""), |f| [f.model, GateLifts.moving(f.model, None), GateLifts.moving(f.model, Wrong("heels"))]))
 	List.all(models, |m| List.all([GateKit.measure, GateKit.builtin_measure], |face| List.all(Strength.scene(m, face), |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))))
+}
+
+# A sentence names the coach only where an agent can answer: the panel on
+# with no agent found, or with the shell chosen, reads as having none
+expect {
+	m = GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size)
+	on = { ..m, coach: { ..m.coach, on: Bool.True, found: Bool.True } }
+	st = on.settings.stored
+	shell = { ..on, settings: { ..on.settings, stored: { ..st, values: List.append(st.values, { key: "coach_agent", value: "shell" }) } } }
+	Chrome.answers(on) and !(Chrome.answers({ ..on, coach: { ..on.coach, found: Bool.False } })) and !(Chrome.answers(shell)) and !(Chrome.answers({ ..on, coach: { ..on.coach, on: Bool.False } }))
+		and Chrome.first_run_text(Chrome.answers(shell)) == Chrome.first_run_text(Bool.False)
 }

@@ -504,7 +504,7 @@ Health :: [].{
 	# thresholds list anywhere else
 	list_under : Ui.Model, F32, F32 -> U64
 	list_under = |model, x, y|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) => {
 				ls = lists(model, Scene.measure_of(model), d)
 				if (List.len(ls) > 1 and ((List.get(ls, 1)).map_ok(|l| Marks.inside(x, y, l.panel)) ?? Bool.False)) 1 else 0
@@ -519,7 +519,7 @@ Health :: [].{
 	scrolled : Ui.Model, F32, F32, I64, I64 -> { thr : U64, easy : U64 }
 	scrolled = |model, x, y, wheel, keys| {
 		measure = Scene.measure_of(model)
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) => {
 				ls = lists(model, measure, d)
 				last = |i| (List.get(ls, i)).map_ok(|l| Scroll.last_offset(heights(l), l.room.bottom - l.room.top)) ?? 0
@@ -557,7 +557,7 @@ Health :: [].{
 		foot = Chrome.foot(model, measure, hint_text)
 		note = |t| List.map_with_index(wrap_to(measure, t, 13.0, Data, content_w(ww)), |l, i| Scene.fixed(measure, Scene.data(l, 13.0, Theme.ink_muted), { x: Theme.edge_l, y: cards_top(measure, ww) + U64.to_f32(i) * 17.0, align: Left }, panel))
 		body =
-			match Db.spoken(model.coach.on, model.health.read) {
+			match Db.spoken(Chrome.answers(model), model.health.read) {
 				Unasked => note(waiting_text)
 				Unread(why) => note(unread_text(why))
 				Read(d) =>
@@ -590,7 +590,7 @@ Health :: [].{
 	# every dot the tab draws, with its key and its centre
 	dots : Ui.Model, Scene.Measure -> List({ key : Str, x : F32, y : F32, color : Color.Rgba })
 	dots = |model, measure|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) =>
 				List.concat(
 					List.join(List.map(cards(model, measure, d), |c| List.map(c.block.dots, |dt| { key: "${c.key}'s dot", x: c.box.x + dt.x, y: c.box.y + dt.y, color: dt.color }))),
@@ -604,7 +604,7 @@ Health :: [].{
 	# lists' cards, on a narrow one the boxes its one list shows
 	boxes : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	boxes = |model, measure|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) =>
 				List.concat(
 					List.map(cards(model, measure, d), |c| { key: c.key, box: c.box }),
@@ -625,7 +625,7 @@ Health :: [].{
 
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) =>
 				List.join([
 					Marks.boxes(boxes(model, measure)),
