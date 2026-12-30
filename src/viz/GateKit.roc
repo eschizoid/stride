@@ -337,6 +337,7 @@ GateKit :: [].{
 			data: [],
 			days: [],
 			day_notes: [],
+			day_counts: [],
 			stride_dir: "",
 			cwd: "",
 			tick: 0,

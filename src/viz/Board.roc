@@ -651,18 +651,25 @@ Board :: [].{
 
 	# The key band between the legend and the plot: each of its notes from
 	# a line of its own, in this order: an event record the database could
-	# not read, the projection's key, the forecast check when the board
-	# draws a projection, the split by sport, and the filled sessions' note
-	# with a seeded start's label (note_text). Each wraps at a word to the
-	# band's width (the split between its sports), so none is cut, and the
-	# plot starts under the band.
+	# not read, the projection's key, the split by sport, then the notes on
+	# what the numbers stand on, the one the athlete can act on first: the
+	# sessions with no load yet (unloaded_text), the filled sessions
+	# (filled_text), the seeded start (seed_text) and the forecast check when
+	# the board draws a projection. Each wraps at a word to the band's width
+	# (the split between its sports), so none is cut, and the plot starts
+	# under the band.
 	key_row : F32
 	key_row = 18.0
 
-	KeyNote : [Warn, Key, Check, Fam, Filled]
+	KeyNote : [Warn, Key, Fam, Unloaded, Filled, Seed, Check]
 
 	key_notes : List(KeyNote)
-	key_notes = [Warn, Key, Check, Fam, Filled]
+	key_notes = [Warn, Key, Fam, Unloaded, Filled, Seed, Check]
+
+	# the notes on what the numbers stand on, written in the data face, faint,
+	# at the band's right
+	stands_on : List(KeyNote)
+	stands_on = [Unloaded, Filled, Seed, Check]
 
 	# the band's width, key_left to card_right
 	key_room : F32 -> F32
@@ -674,6 +681,7 @@ Board :: [].{
 		m = Scene.measure_of(model)
 		room = key_room(model.win.w)
 		wrap = |t| Wrap.to_room(m, t.s, t.size, Prose, room)
+		said = |s| if (s == "") [] else Wrap.to_room(m, s, 11.0, Data, room)
 		match note {
 			Warn => if (model.board.ev_warn_found) wrap(model.board.ev_warn) else []
 			Key =>
@@ -683,11 +691,13 @@ Board :: [].{
 				}
 			Check =>
 				match model.board.proj_check {
-					[t] if check_rows(model) > 0 => wrap(t)
+					[t] if check_rows(model) > 0 => said(t.s)
 					_ => []
 				}
 			Fam => if (Load.split_shown(range_parts(model))) Wrap.items(m, fam_items(range_parts(model)), fam_size, Prose, room) else []
-			Filled => if (note_text(model) == "") [] else Wrap.to_room(m, note_text(model), 11.0, Prose, room)
+			Unloaded => said(unloaded_text(model))
+			Filled => said(filled_text(model))
+			Seed => said(seed_text(model))
 		}
 	}
 
@@ -766,10 +776,42 @@ Board :: [].{
 	seed_text : Ui.Model -> Str
 	seed_text = |model| if (plotted(model)) Chrome.seed_note(model.seed, U64.to_i64_wrap(model.range)) else ""
 
-	# the key band's last row: the filled sessions' note and the seeded
-	# start's label, each when it has something to say
-	note_text : Ui.Model -> Str
-	note_text = |model| Str.join_with(List.keep_if([filled_text(model), seed_text(model)], |t| !(Str.is_empty(t))), " · ")
+	# The note the board writes when the days it plots hold sessions the
+	# engine scored with no load yet (Db.DaySessions, the read day_notes
+	# comes from): how many of the plotted sessions, and the step that gives
+	# them one, in the coach's words when the window offers the coach
+	# (Say.step). The days themselves carry an outline (unloaded_bars). A
+	# board with no plot writes none.
+	unloaded_text : Ui.Model -> Str
+	unloaded_text = |model| {
+		plotted_days = List.take_last(model.days, U64.min(model.range, List.len(model.data)))
+		match (List.first(plotted_days), List.last(plotted_days)) {
+			(Ok(from), Ok(to)) if plotted(model) => {
+				in_range = List.keep_if(model.day_counts, |d| !(earlier(d.day, from)) and !(earlier(to, d.day)))
+				unloaded_note(List.fold(in_range, 0, |a, d| a + d.sessions), List.fold(in_range, 0, |a, d| a + d.unscored), model.coach.on)
+			}
+			_ => ""
+		}
+	}
+
+	# `unscored` of `sessions` with no load yet, said with the step that
+	# scores them; "" when every session has a load
+	unloaded_note : I64, I64, Bool -> Str
+	unloaded_note = |sessions, unscored, agent| {
+		many = unscored > 1
+		said =
+			if (unscored <= 0) ""
+			else if (unscored == sessions and many) "your ${unscored.to_str()} sessions have no load yet"
+			else if (unscored == sessions) "your session has no load yet"
+			else "${unscored.to_str()} of your ${sessions.to_str()} sessions ${if (many) "have" else "has"} no load yet"
+		if (Str.is_empty(said)) "" else Say.step(agent, "${said} - ${Say.rate_step(many)}")
+	}
+
+	expect unloaded_note(3, 2, Bool.True) == "2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach"
+		and unloaded_note(3, 1, Bool.True) == "1 of your 3 sessions has no load yet - rate how hard it felt on Strava, or tell the coach"
+		and unloaded_note(2, 2, Bool.False) == "your 2 sessions have no load yet - rate how hard they felt on Strava, or in a terminal: stride rate <id> <1-10>"
+		and unloaded_note(1, 1, Bool.True) == "your session has no load yet - rate how hard it felt on Strava, or tell the coach"
+		and unloaded_note(3, 0, Bool.True) == ""
 
 	key_band : Ui.Model -> F32
 	key_band = |model| {
@@ -1213,22 +1255,16 @@ Board :: [].{
 		rx = card_right(model.win.w)
 		past_first = |y| if (g.n > g.meas) [{ x: kx, y, align: Left }, { x: rx, y, align: Right }] else [{ x: rx, y, align: Right }]
 		key = note_at(Key, key_size, ink_faint, past_first, prio_key)
-		# the forecast check on the band's next row, at the same two ends
-		check_size =
-			match model.board.proj_check {
-				[t] => t.size
-				_ => 11.0
-			}
-		check = if (g.n > g.meas) note_at(Check, check_size, ink_faint, |y| [{ x: kx, y, align: Left }, { x: rx, y, align: Right }], prio_check) else []
 		# each family's own fitness and fatigue: the overall values sum every
 		# sport, so these lines say how much of each every sport holds; a
 		# split of one part writes none, and the career tab names every
 		# family's fitness
 		sports = note_at(Fam, fam_size, ink_faint, |y| [{ x: rx, y, align: Right }], prio_check)
-		# the filled sessions' note and the seeded start's label (note_text) on
-		# the band's last rows, at the content's right edge, else from the
-		# plot's left
-		filled = note_at(Filled, 11.0, ink_faint, right_first, prio_check)
+		# the notes on what the numbers stand on (stands_on), each on rows of
+		# its own, in the data face, faint, at the content's right edge, else
+		# from the plot's left
+		data_at = |note| List.map_with_index(key_lines(model, note), |l, i| Scene.kept(measure, Scene.data(l, 11.0, ink_faint), right_first(key_row_y(model, g, note) + U64.to_f32(i) * key_row), prio_check, kb0))
+		filled = List.join(List.map(stands_on, data_at))
 		# the event marker's name beside its dashed line, left first. ev_idx
 		# indexes the full series, so it shifts by the days the range cut,
 		# and an event past the days the range draws has no marker.
@@ -1239,7 +1275,7 @@ Board :: [].{
 			} else {
 				[]
 			}
-		List.join([ylabels, dates, ends, key, check, filled, sports, event])
+		List.join([ylabels, dates, ends, key, filled, sports, event])
 	}
 
 	# what the board's labels keep off: the chrome, the chips, the tiles and

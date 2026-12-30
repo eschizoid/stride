@@ -79,11 +79,15 @@ load the engine approximated (ADR 0003), a row under the forecast check counts t
 from the athlete's usual load for their sport (load model `imputed`, "includes 35 sessions scored from your usual
 effort"), unrated lifts whose heart-rate load is scaled by the athlete's own ratings (`calibrated_hr`, "includes 12
 sessions scored from heart rate and your ratings"), or both, counted together as one number that names both sources
-("includes 47 sessions scored from your usual effort or ratings"); with none, the row is not there. The career page's
-fitness panel and the weeks tab's load mode carry the same note, counting the page's family over its whole arc and every
-sport from the first drawn week on; on a narrow window the load mode writes it on the row under its key. When the drawn
-weeks' load is enough of an estimate to matter (core `Load.estimated_matters`, the rule `review`, `load` and `compare`
-read), the load mode's note adds the share
+("includes 47 sessions scored from your usual effort or ratings"); with none, the row is not there. When the measured
+days the range draws hold sessions analyze scored with no load yet, the same row first says how many of their sessions
+(`2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach`, the command in its
+place when the window offers no coach), and each of their days with no load at all takes a faint outline at the foot of
+the plot, never an empty slot that reads as rest; both come from the one per-day read the notes on the table and the
+year grid come from (`Db.load_day_sessions!`). The career page's fitness panel and the weeks tab's load mode carry the
+same note, counting the page's family over its whole arc and every sport from the first drawn week on; on a narrow
+window the load mode writes it on the row under its key. When the drawn weeks' load is enough of an estimate to matter
+(core `Load.estimated_matters`, the rule `review`, `load` and `compare` read), the load mode's note adds the share
 (`73% of this load is estimated; a rating on Strava scores a session from your effort`). When the engine seeded fitness
 and fatigue (ADR 0029), the same row labels the seed after that count, or alone ("your history starts on 2026-10-20, so
 fitness and fatigue start at 50.0, the average of its first four weeks"), the start `stride summary` names, while the
@@ -2674,7 +2678,7 @@ refuses a fit with a best more than 3% above its curve, which then reaches the t
 written as its status, then a dash and its bullets:
 
 - due, naming what made the fit unusable:
-  `Test due: FTP now 241 W - your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP`
+  `Test due: FTP now 241 W - your 5, 10 and 20-minute bests of the last 90 days were not flat out - a 20-minute ride as hard as you can hold sets a new FTP`
   when the bests fall on no curve or leave an implausible reserve, which steady efforts give, naming only the durations
   the window has a best at (`your 5 and 20-minute bests`);
   `too few hard 5 to 20-minute efforts in the last 90 days to check your FTP` when fewer than two bests reach the fit. A

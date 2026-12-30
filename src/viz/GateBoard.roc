@@ -795,3 +795,19 @@ expect {
 	List.len(marked) == 1 and List.all(marked, |b| b.h == Board.unloaded_h and (b.y + b.h - (g.top + g.ph)).abs() < 0.01)
 		and Board.unloaded_bars({ ..bare, unloaded: [] }, g) == []
 }
+
+# The board's key band says how many of the plotted sessions have no load
+# yet, with the step that gives them one, from the same per-day read the
+# outlines come from; a day outside the range counts for nothing
+expect {
+	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.plotted(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	days = List.take_last(f.model.days, U64.min(f.model.range, List.len(f.model.data)))
+	first = (List.first(days)) ?? ""
+	last = (List.last(days)) ?? ""
+	counts = [{ day: "1999-01-01", sessions: 4, unscored: 4 }, { day: first, sessions: 2, unscored: 1 }, { day: last, sessions: 1, unscored: 1 }]
+	m = { ..f.model, day_counts: counts, coach: { ..f.model.coach, on: Bool.True } }
+	Board.unloaded_text(m) == "2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach"
+		and Str.join_with(Board.key_lines(m, Unloaded), " ") == "2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach"
+		and List.first(List.keep_if(Board.key_notes, |n| n == Unloaded or n == Filled or n == Seed or n == Check)) == Ok(Unloaded)
+		and Board.unloaded_text({ ..m, day_counts: [] }) == ""
+}
