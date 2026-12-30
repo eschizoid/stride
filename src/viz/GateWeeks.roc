@@ -472,3 +472,19 @@ expect {
 		and Str.starts_with(Ramp.note_text(m), "unscored weeks")
 		and Ramp.unscored_note({ ..m, weeks: { ..m.weeks, ramp: [{ ..lift, tss: 40 }] } }) == ""
 }
+
+# the load view's note wraps between words onto a second line, never cut
+# with three dots, at every size
+expect List.all(
+	GateKit.sizes,
+	|sz| {
+		m0 = { ..GateKit.empty_model(sz), view: 7, seed: GateKit.young_seed }
+		lift = { wk: "2026-12-07", days: 3, tss: 0, ctl10: 11, ramp10: -1, ctl_start: 1.2, sessions: 1, est: 0, four: Unjudged }
+		m = { ..m0, weeks: { ..m0.weeks, ramp: List.append(Ramp.real_weeks, lift) } }
+		lines = Ramp.note_lines(m, GateKit.measure)
+		joined = Ramp.note_joined(m)
+		joined != "" and List.len(lines) >= 1 and List.len(lines) <= 2
+			and !(List.any(lines, |l| Str.ends_with(l, "...") or Str.ends_with(l, "…")))
+			and (List.len(lines) == 2 or Str.join_with(lines, " ") == joined)
+	},
+)

@@ -404,15 +404,26 @@ Ramp :: [].{
 	# and the seeded start's label, each when it has something to say, cut
 	# to one line of the card's room with three dots
 	note_text : Ui.Model -> Str
-	note_text = |model| {
-		room = (span(model.win.w)).right - (Theme.edge_l + Theme.card_pad)
-		joined = Str.join_with(List.keep_if([unscored_note(model), filled_text(model), estimated_text(model), seed_text(model)], |t| t != ""), " - ")
-		Str.join_with(Wrap.fit(joined, Wrap.cols_for(room, 6.0), 1), "")
-	}
+	note_text = |model| note_joined(model)
+
+	note_joined : Ui.Model -> Str
+	note_joined = |model| Str.join_with(List.keep_if([unscored_note(model), filled_text(model), estimated_text(model), seed_text(model)], |t| t != ""), " - ")
 
 	# where the filled note sits: the note row under the key, from the
 	# card's inner left edge; the key row's right belongs to the week in
 	# focus (focus_texts)
+	# The note row's lines: the note wrapped between words to the card's
+	# room, two lines at most, the second note_pitch under the first and
+	# still over the plot's top; never cut with three dots.
+	note_lines : Ui.Model, Scene.Measure -> List(Str)
+	note_lines = |model, measure| {
+		room = (span(model.win.w)).right - (Theme.edge_l + Theme.card_pad)
+		List.take_first(Wrap.to_room(measure, note_joined(model), 10.0, Data, room), 2)
+	}
+
+	note_pitch : F32
+	note_pitch = 13.0
+
 	note_spots : F32 -> List(Scene.Anchor)
 	note_spots = |_win_w| [{ x: Theme.edge_l + Theme.card_pad, y: Weeks.note_y, align: Left }]
 
@@ -501,7 +512,7 @@ Ramp :: [].{
 					Chart.tick_texts(measure, ticks(model.win, s), value_box(model.win), 1, card),
 					focus_texts(model, measure),
 					List.map(key_row(measure, model.weeks.ramp), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, Weeks.key_y, Left, card)),
-					if (note_text(model) == "") [] else [Scene.kept(measure, Scene.data(note_text(model), 10.0, ink_faint), note_spots(win_w), 2, card)],
+					List.map_with_index(note_lines(model, measure), |l, i| fix(Scene.data(l, 10.0, ink_faint), Theme.edge_l + Theme.card_pad, Weeks.note_y + U64.to_f32(i) * note_pitch, Left, card)),
 					per_bar,
 				])
 			}
