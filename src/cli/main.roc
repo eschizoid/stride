@@ -132,8 +132,9 @@ help_text =
 	\\    season                      training blocks, monthly load, polarization, FTP
 	\\    strength                    per-exercise top-set progression, e1RM trends + monthly
 	\\                                tonnage, each with its coverage stated
-	\\    exercises <words>           the library's exercises your words find: a movement,
-	\\                                muscle, equipment or name, e.g. pull with dumbbells
+	\\    exercises <words|->         the library's exercises your words find: a movement,
+	\\                                muscle, equipment or name, e.g. pull with dumbbells;
+	\\                                - reads the words from stdin
 	\\    top <metric> [n] [sport]    best sessions by a metric — hr, load, power,
 	\\                                intensity, distance, time or output
 	\\

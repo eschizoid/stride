@@ -15,7 +15,7 @@ RenderExercises :: [].{
 	# its day
 	Logged : { exercise : Str, activity : I64, day : Str }
 
-	Word : { words : Str, read_as : Str, means : List(Str) }
+	Word : { words : Str, read_as : Str, means : List(Str), left_out : Bool }
 
 	Exercise : {
 		id : Str,
@@ -34,9 +34,14 @@ RenderExercises :: [].{
 		last_logged : Str,
 		sessions : I64,
 		logged_as : List(Str),
+		maybe_logged_as : List(Maybe),
 	}
 
-	Payload : { asked : Str, words : List(Word), unread : List(Str), found : I64, none_reason_code : Str, library_size : I64, exercises : List(Exercise) }
+	# a logged name that may be the exercise, with its latest day and its
+	# sessions
+	Maybe : { name : Str, last_logged : Str, sessions : I64 }
+
+	Payload : { asked : Str, words : List(Word), unread : List(Str), hurts : List(Str), cut : Bool, not_in_library : List(Maybe), found : I64, none_reason_code : Str, library_size : I64, exercises : List(Exercise) }
 
 	# The catalogue exercise a logged name is: through stride's table of
 	# names (DemoNames), else the exercise whose own name it is, spelling
@@ -96,6 +101,33 @@ RenderExercises :: [].{
 		)
 	}
 
+	# The logged names the library holds no sure exercise for ("Dumbbell
+	# Row" names no one of its rows), each with its latest day and sessions:
+	# such a name may be any exercise whose name holds all its words.
+	Unsure : { name : Str, words : List(Str), last : Str, sessions : List(I64) }
+
+	unsure : List(Logged) -> List(Unsure)
+	unsure = |rows|
+		List.fold(
+			List.keep_if(rows, |r| catalogue_id(r.exercise).is_err()),
+			[],
+			|acc, r|
+				match List.find_first_index(acc, |u| u.name == r.exercise) {
+					Ok(i) =>
+						List.update(
+							acc,
+							i,
+							|u| { ..u, last: if (later(r.day, u.last)) r.day else u.last, sessions: if (List.contains(u.sessions, r.activity)) u.sessions else List.append(u.sessions, r.activity) },
+						).ok_or(acc)
+					Err(_) => List.append(acc, { name: r.exercise, words: ExerciseWords.fold(r.exercise), last: r.day, sessions: [r.activity] })
+				},
+		)
+
+	# whether a logged name may be the exercise: it has words, and the
+	# exercise's name holds every one of them
+	may_be : Unsure, List(Str) -> Bool
+	may_be = |u, name_words| !(List.is_empty(u.words)) and List.all(u.words, |w| List.contains(name_words, w))
+
 	# whether canonical day `a` is after `b`, a day that does not read as
 	# one never after
 	later : Str, Str -> Bool
@@ -110,9 +142,12 @@ RenderExercises :: [].{
 	payload = |ask, rows| {
 		found = ExerciseWords.search(ask)
 		ls = logs(rows)
-		words = List.map(found.reads, |r| { words: r.words, read_as: ExerciseWords.read_kind(r.reading), means: ExerciseWords.read_means(r.reading) })
+		us = unsure(rows)
+		words = List.map(found.reads, |r| { words: r.words, read_as: ExerciseWords.read_kind(r.reading), means: ExerciseWords.read_means(r.reading), left_out: r.left_out })
 		unread = List.join(List.map(found.reads, |r| if (r.reading == Unread) [r.words] else []))
-		read_any = List.any(found.reads, |r| r.reading != Unread and r.reading != Filler)
+		hurts = List.join(List.map(found.reads, hurt_words))
+		read_any = List.any(found.reads, |r| r.reading != Unread and r.reading != Filler and r.reading != Pain and List.is_empty(hurt_words(r)))
+		cut = List.len(List.keep_if(Str.split_on(Str.trim(ask), " "), |w| w != "")) > ExerciseWords.read_at_most
 		exercises = List.map(
 			found.matches,
 			|m| {
@@ -138,6 +173,7 @@ RenderExercises :: [].{
 					last_logged: l.last,
 					sessions: (List.len(l.sessions)).to_i64_wrap(),
 					logged_as: List.keep_if(l.names, |n| n != e.name),
+					maybe_logged_as: List.map(List.keep_if(us, |u| may_be(u, ExerciseWords.fold(e.name))), |u| { name: u.name, last_logged: u.last, sessions: (List.len(u.sessions)).to_i64_wrap() }),
 				}
 			},
 		)
@@ -145,12 +181,22 @@ RenderExercises :: [].{
 			asked: Str.trim(ask),
 			words,
 			unread,
+			hurts,
+			cut,
+			not_in_library: List.map(List.keep_if(us, |u| !(List.any(ExerciseWords.library, |x| may_be(u, x.ws)))), |u| { name: u.name, last_logged: u.last, sessions: (List.len(u.sessions)).to_i64_wrap() }),
 			found: (List.len(exercises)).to_i64_wrap(),
 			none_reason_code: if (!(List.is_empty(exercises))) "" else if (read_any) "no_match" else "nothing_read",
 			library_size: (List.len(ExerciseCatalog.entries)).to_i64_wrap(),
 			exercises,
 		}
 	}
+
+	hurt_words : ExerciseWords.Read -> List(Str)
+	hurt_words = |r|
+		match r.reading {
+			Hurts(_) => [r.words]
+			_ => []
+		}
 
 	# the most matches the screen lists; the JSON lists every one
 	shown_at_most : U64
@@ -161,29 +207,64 @@ RenderExercises :: [].{
 	# No match says so with what was understood.
 	screen : Payload -> Str
 	screen = |p| {
-		read = List.keep_if(p.words, |w| w.read_as != "unread" and w.read_as != "filler")
+		read = List.keep_if(p.words, |w| !(List.contains(["unread", "filler", "pain", "hurts"], w.read_as)))
 		read_line = if (List.is_empty(read)) "no word was read as a movement, a muscle, equipment or an exercise's name" else "read as: ${Str.join_with(List.map(read, |w| "${w.words} (${read_words(w)})"), "; ")}"
 		unread_line = if (List.is_empty(p.unread)) "" else "\nnot read: ${Str.join_with(p.unread, ", ")}"
-		head = "${read_line}${unread_line}"
+		hurt_line = Str.join_with(List.map(p.hurts, |h| "\n${h} (you said it hurts): not used to search"), "")
+		cut_line = if (p.cut) "\nonly the first ${ExerciseWords.read_at_most.to_str()} words are read" else ""
+		off_line = Str.join_with(List.map(p.not_in_library, |m| "\nyou log \"${m.name}\" (last ${m.last_logged}, ${Render.count_noun(m.sessions, "session", "sessions")}), which the library holds no exercise for"), "")
+		head = "${read_line}${unread_line}${hurt_line}${cut_line}"
 		if p.found == 0 {
-			if (p.none_reason_code == "nothing_read") "${head}\nno exercise found: the words name no movement, muscle, equipment or exercise in the library of ${p.library_size.to_str()}" else "${head}\nno exercise in the library of ${p.library_size.to_str()} matches all of these together"
+			if (p.none_reason_code == "nothing_read") "${head}\nno exercise found: the words name no movement, muscle, equipment or exercise in the library of ${p.library_size.to_str()}${off_line}" else "${head}\nno exercise in the library of ${p.library_size.to_str()} matches all of these together${off_line}"
 		} else {
 			rows = List.map(
 				List.take_first(p.exercises, shown_at_most),
-				|e| [e.name, Str.join_with(e.movements, ", "), e.needs_words, if (e.logged) "${e.last_logged} (${Render.count_noun(e.sessions, "session", "sessions")})" else "not logged"],
+				|e| [e.name, Str.join_with(e.movements, ", "), e.needs_words, last_cell(e)],
 			)
 			more = (List.len(p.exercises)).to_i64_wrap() - (List.len(rows)).to_i64_wrap()
 			tail = if (more > 0) "\n${more.to_str()} more in the JSON (--json)" else ""
-			"${head}\n${Render.count_noun(p.found, "exercise matches", "exercises match")}, in the library's order\n${Render.render_table(["exercise", "movement", "needs", "last logged"], rows)}${tail}"
+			maybes = maybe_lines(List.take_first(p.exercises, shown_at_most))
+			"${head}\n${Render.count_noun(p.found, "exercise matches", "exercises match")}, in the library's order\n${Render.render_table(["exercise", "movement", "needs", "last logged"], rows)}${maybes}${off_line}${tail}"
 		}
 	}
 
+	# a match's last logged day, "not logged", or the logged name it may be
+	last_cell : Exercise -> Str
+	last_cell = |e|
+		if e.logged {
+			"${e.last_logged} (${Render.count_noun(e.sessions, "session", "sessions")})"
+		} else {
+			match e.maybe_logged_as {
+				[] => "not logged"
+				ms => "maybe, as ${Str.join_with(List.map(ms, |m| "\"${m.name}\""), ", ")}"
+			}
+		}
+
+	# one line under the table for each logged name the matches may be: the
+	# name, its latest day and sessions, and the shown matches it may be
+	maybe_lines : List(Exercise) -> Str
+	maybe_lines = |es| {
+		names = List.fold(es, [], |acc, e| List.fold(e.maybe_logged_as, acc, |a, m| if (List.any(a, |x| x.name == m.name)) a else List.append(a, m)))
+		Str.join_with(
+			List.map(
+				names,
+				|m| {
+					of = List.map(List.keep_if(es, |e| !e.logged and List.any(e.maybe_logged_as, |x| x.name == m.name)), |e| e.name)
+					"\nyou log \"${m.name}\" (last ${m.last_logged}, ${Render.count_noun(m.sessions, "session", "sessions")}), which may be any of: ${Str.join_with(of, ", ")}"
+				},
+			),
+			"",
+		)
+	}
+
 	read_words : Word -> Str
-	read_words = |w|
+	read_words = |w| if (w.left_out) "left out: ${read_kind_words(w)}" else read_kind_words(w)
+
+	read_kind_words : Word -> Str
+	read_kind_words = |w|
 		if (w.read_as == "movement") "movement ${Str.join_with(w.means, "")}"
 		else if (w.read_as == "muscle") Str.join_with(w.means, ", ")
 		else if (w.read_as == "equipment") "done with ${Str.join_with(List.map(w.means, ExerciseWords.item_words), "")}"
-		else if (w.read_as == "without_equipment") "needs no ${Str.join_with(List.map(w.means, ExerciseWords.item_words), "")}"
 		else if (w.read_as == "no_equipment") "needs no equipment"
 		else if (w.read_as == "one_side") "one side at a time"
 		else "in the name"
@@ -246,3 +327,32 @@ expect {
 
 texts_of : RenderExercises.Payload -> List(Str)
 texts_of = |p| List.prepend(List.join(List.map(p.exercises, |e| e.reasons)), RenderExercises.screen({ ..p, exercises: List.map(p.exercises, |e| { ..e, name: "x" }) }))
+
+# a logged name the library holds no sure exercise for is named on every
+# match whose name holds all its words, and under the table, never as
+# logged and never dropped
+expect {
+	p = RenderExercises.payload("pull with dumbbells", [{ exercise: "Dumbbell Row", activity: 4, day: "2026-12-28" }, { exercise: "Dumbbell Row", activity: 5, day: "2026-12-21" }])
+	bilateral = List.find_first(p.exercises, |e| e.id == "dumbbell-row-bilateral")
+	seal = List.find_first(p.exercises, |e| e.id == "seal-row")
+	match (bilateral, seal) {
+		(Ok(b), Ok(k)) =>
+			!b.logged and b.maybe_logged_as == [{ name: "Dumbbell Row", last_logged: "2026-12-28", sessions: 2 }] and List.is_empty(k.maybe_logged_as)
+				and Str.contains(RenderExercises.screen(p), "\nyou log \"Dumbbell Row\" (last 2026-12-28, 2 sessions), which may be any of: Dumbbell Row Bilateral, ")
+		_ => Bool.False
+	}
+}
+
+# a part the athlete says hurts is named, never searched for; a logged name
+# no exercise's name holds is named once; an ask past the words read says so
+expect {
+	knee = RenderExercises.payload("my knee hurts", [{ exercise: "Lawn Mower Row", activity: 3, day: "2026-12-29" }, { exercise: "Dumbbell Row", activity: 4, day: "2026-12-28" }])
+	long = RenderExercises.payload(Str.join_with(List.repeat("pull", 45), " "), [])
+	knee.hurts == ["knee"] and knee.found == 0 and knee.none_reason_code == "nothing_read"
+		and knee.not_in_library == [{ name: "Lawn Mower Row", last_logged: "2026-12-29", sessions: 1 }]
+		and RenderExercises.screen(knee) == "no word was read as a movement, a muscle, equipment or an exercise's name\nknee (you said it hurts): not used to search\nno exercise found: the words name no movement, muscle, equipment or exercise in the library of 680\nyou log \"Lawn Mower Row\" (last 2026-12-29, 1 session), which the library holds no exercise for"
+		and long.cut and !knee.cut and Str.contains(RenderExercises.screen(long), "\nonly the first 40 words are read\n")
+}
+
+# what a word leaves out is said in the reading line
+expect Str.starts_with(RenderExercises.screen(RenderExercises.payload("legs but no squats", [])), "read as: legs (Quads, Hamstrings, Glutes, Calves, Adductors, Abductors); no squats (left out: movement squat)\n")

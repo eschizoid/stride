@@ -22,9 +22,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 jq -e 'type == "array" and length > 0' "$catalog" > /dev/null || { echo "exercise-catalog: $catalog is not a list of exercises" >&2; exit 1; }
-bad=$(jq -r '[.. | strings | select(explode | any(. < 32 or . == 34 or . == 36 or . == 92))] | first // empty' "$catalog")
+bad=$(jq -r '[.. | strings | select(explode | any(. < 32 or . == 34 or . == 36 or . == 92))] | first // empty' "$catalog" | tr -d '\r')
 [ -z "$bad" ] || { echo "exercise-catalog: a string the module cannot hold as written: $bad" >&2; exit 1; }
-twice=$(jq -r '[.[].id] | group_by(.) | map(select(length > 1) | .[0]) | first // empty' "$catalog")
+twice=$(jq -r '[.[].id] | group_by(.) | map(select(length > 1) | .[0]) | first // empty' "$catalog" | tr -d '\r')
 [ -z "$twice" ] || { echo "exercise-catalog: id $twice is written twice" >&2; exit 1; }
 
 {
@@ -54,16 +54,18 @@ twice=$(jq -r '[.[].id] | group_by(.) | map(select(length > 1) | .[0]) | first /
 } > "$work/module"
 
 if [ "${1:-}" = "--check" ]; then
-  # a Windows checkout may hold the module with CRLF line ends
+  # a Windows checkout may hold the module with CRLF line ends, and jq on
+  # Windows writes them, so both sides are compared without carriage returns
   tr -d '\r' < "$module" > "$work/committed"
-  if ! cmp -s "$work/module" "$work/committed"; then
+  tr -d '\r' < "$work/module" > "$work/generated"
+  if ! cmp -s "$work/generated" "$work/committed"; then
     echo "exercise-catalog: $module is not what $catalog generates; run sh tools/exercise-catalog.sh" >&2
-    diff "$work/committed" "$work/module" | head -20 >&2 || true
+    diff "$work/committed" "$work/generated" | head -20 >&2 || true
     exit 1
   fi
-  echo "exercise-catalog: $module is what $catalog generates ($(jq length "$catalog") exercises)"
+  echo "exercise-catalog: $module is what $catalog generates ($(jq length "$catalog" | tr -d '\r') exercises)"
   exit 0
 fi
 
-command cp -f "$work/module" "$module"
-echo "exercise-catalog: wrote $module ($(jq length "$catalog") exercises)"
+tr -d '\r' < "$work/module" > "$module"
+echo "exercise-catalog: wrote $module ($(jq length "$catalog" | tr -d '\r') exercises)"

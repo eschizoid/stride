@@ -3,7 +3,18 @@
   "description": "Result of `stride exercises <words>`: the exercises of the library (the catalogue the window's lift demo shows) that the words find, in the catalogue's order, never ranked (ADR 0012). Each word of the ask is read as a movement, a muscle or body part, equipment, needing no equipment, not needing a thing (`no bench`), one side at a time, words of exercises' names, grammar, or not read. Words of one kind widen, words of different kinds narrow, and every name phrase must stand in the name. When movements are asked, the exercises that are only those movements come before the ones that combine one with another.",
   "type": "object",
   "additionalKeys": false,
-  "required": ["asked", "words", "unread", "found", "none_reason_code", "library_size", "exercises"],
+  "required": [
+    "asked",
+    "words",
+    "unread",
+    "hurts",
+    "cut",
+    "not_in_library",
+    "found",
+    "none_reason_code",
+    "library_size",
+    "exercises"
+  ],
   "properties": {
     "asked": {
       "type": "string",
@@ -11,11 +22,16 @@
     },
     "words": {
       "type": "array",
-      "description": "How the ask was read, left to right: each run of the athlete's words and what it was read as.",
+      "description": "How the ask was read, left to right: each run of the athlete's words and what it was read as. hurts = a part of the body named beside a word of pain (pain); it is never searched for.",
       "items": {
         "type": "object",
         "additionalKeys": false,
-        "required": ["words", "read_as", "means"],
+        "required": [
+          "words",
+          "read_as",
+          "means",
+          "left_out"
+        ],
         "properties": {
           "words": {
             "type": "string",
@@ -23,7 +39,18 @@
           },
           "read_as": {
             "type": "string",
-            "enum": ["movement", "muscle", "equipment", "no_equipment", "without_equipment", "one_side", "name", "filler", "unread"]
+            "enum": [
+              "movement",
+              "muscle",
+              "equipment",
+              "no_equipment",
+              "one_side",
+              "name",
+              "hurts",
+              "pain",
+              "filler",
+              "unread"
+            ]
           },
           "means": {
             "type": "array",
@@ -31,6 +58,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "left_out": {
+            "type": "boolean",
+            "description": "A word before these (no, not, without, except, avoid) leaves out what they name: exercises under the movement, working the muscle at the share cut, needing the thing, or whose name holds the words."
           }
         }
       }
@@ -47,7 +78,11 @@
     },
     "none_reason_code": {
       "type": "string",
-      "enum": ["", "no_match", "nothing_read"],
+      "enum": [
+        "",
+        "no_match",
+        "nothing_read"
+      ],
       "description": "Why no exercise was found: no_match = words were read but no exercise matches all of them together; nothing_read = no word was read as anything but grammar or not at all. Empty when exercises were found."
     },
     "library_size": {
@@ -59,7 +94,25 @@
       "items": {
         "type": "object",
         "additionalKeys": false,
-        "required": ["id", "name", "movements", "muscles", "needs_known", "needs", "needs_optional", "needs_words", "one_side", "mistakes", "matched_by", "reasons", "logged", "last_logged", "sessions", "logged_as"],
+        "required": [
+          "id",
+          "name",
+          "movements",
+          "muscles",
+          "needs_known",
+          "needs",
+          "needs_optional",
+          "needs_words",
+          "one_side",
+          "mistakes",
+          "matched_by",
+          "reasons",
+          "logged",
+          "last_logged",
+          "sessions",
+          "logged_as",
+          "maybe_logged_as"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -81,7 +134,10 @@
             "items": {
               "type": "object",
               "additionalKeys": false,
-              "required": ["name", "share"],
+              "required": [
+                "name",
+                "share"
+              ],
               "properties": {
                 "name": {
                   "type": "string"
@@ -103,7 +159,37 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "enum": ["barbell", "dumbbell", "kettlebell", "band", "cable", "machine", "smith_machine", "trap_bar", "ez_bar", "landmine", "bench", "pull_up_bar", "parallel_bars", "low_bar", "suspension_trainer", "plate", "stability_ball", "medicine_ball", "rope", "sled", "slider", "foam_roller", "wrist_roller", "anchor", "bike", "pool", "towel", "backpack", "stick"]
+                "enum": [
+                  "barbell",
+                  "dumbbell",
+                  "kettlebell",
+                  "band",
+                  "cable",
+                  "machine",
+                  "smith_machine",
+                  "trap_bar",
+                  "ez_bar",
+                  "landmine",
+                  "bench",
+                  "pull_up_bar",
+                  "parallel_bars",
+                  "low_bar",
+                  "suspension_trainer",
+                  "plate",
+                  "stability_ball",
+                  "medicine_ball",
+                  "rope",
+                  "sled",
+                  "slider",
+                  "foam_roller",
+                  "wrist_roller",
+                  "anchor",
+                  "bike",
+                  "pool",
+                  "towel",
+                  "backpack",
+                  "stick"
+                ]
               }
             }
           },
@@ -128,7 +214,11 @@
             "items": {
               "type": "object",
               "additionalKeys": false,
-              "required": ["id", "label", "region"],
+              "required": [
+                "id",
+                "label",
+                "region"
+              ],
               "properties": {
                 "id": {
                   "type": "string"
@@ -174,6 +264,65 @@
             "items": {
               "type": "string"
             }
+          },
+          "maybe_logged_as": {
+            "type": "array",
+            "description": "Logged names the library holds no sure exercise for whose every word this exercise's name holds (\"Dumbbell Row\" may be any dumbbell row): each may be this exercise or another, so logged stays false. Each with its latest day and sessions.",
+            "items": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": [
+                "name",
+                "last_logged",
+                "sessions"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "last_logged": {
+                  "type": "string"
+                },
+                "sessions": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "hurts": {
+      "type": "array",
+      "description": "The parts of the body the athlete said hurt, as written. They are not searched for; which exercises a hurt allows is the coach's to judge.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "cut": {
+      "type": "boolean",
+      "description": "The ask was longer than the words read; the rest is the last entry of unread."
+    },
+    "not_in_library": {
+      "type": "array",
+      "description": "Logged names no exercise of the library may be: no exercise's name holds all their words. Listed whatever the ask.",
+      "items": {
+        "type": "object",
+        "additionalKeys": false,
+        "required": [
+          "name",
+          "last_logged",
+          "sessions"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "last_logged": {
+            "type": "string"
+          },
+          "sessions": {
+            "type": "integer"
           }
         }
       }

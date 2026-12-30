@@ -624,7 +624,7 @@ Command := [
 		## the library's exercises plain words find: a movement, a muscle or
 		## body part, equipment or a name. No match is a payload fact, not an
 		## error, so no codes beyond the universal set
-		reads("exercises", [req_ex("<words>", "pull with dumbbells")], "exercises.json"),
+		errs(reads("exercises", [req_ex("<words|->", "pull with dumbbells")], "exercises.json"), ["unreadable_file"]),
 		errs(reads("compare", [opt("<7d|28d>")], "compare.json"), ["bad_period", "no_data", "unreadable_activity_date", "unreadable_daily_load_day"]),
 		errs(reads("review", [opt_ex("<week|YYYY-MM-DD>", "week")], "review.json"), ["unreadable_activity_date", "unreadable_config"]),
 		errs(reads("activities", [opt_ex("<limit>", "5"), opt_ex("<sport>", "Ride")], "activities.json"), ["bad_count"]),
@@ -855,7 +855,7 @@ Command := [
 		}
 
 	exercises_usage : Str
-	exercises_usage = "exercises <words> — the library's exercises your words find: a movement (pull, push, squat, hinge, lunge, carry, core), a muscle or body part (lats, back, legs), equipment (dumbbell, band, no equipment) or a name, e.g. `stride exercises pull with dumbbells`"
+	exercises_usage = "exercises <words|-> — the library's exercises your words find: a movement (pull, push, squat, hinge, lunge, carry, core), a muscle or body part (lats, back, legs), equipment (dumbbell, band, no equipment) or a name, e.g. `stride exercises pull with dumbbells`; `-` reads the words from stdin"
 
 	tell_usage : Str
 	tell_usage = "tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] — tell stride a recent best effort, e.g. run 5k/25:00, ride 20m/210W, row 5000m/21:40 or 20m/180W, swim 400m/8:10,200m/3:50"
@@ -1788,7 +1788,7 @@ expect match Command.parse(["exercises", "  some exercise for pulls "]) {
 	_ => Bool.False
 }
 expect match Command.parse(["exercises"]) {
-	Err(Usage(u)) => Str.starts_with(u, "exercises <words>")
+	Err(Usage(u)) => Str.starts_with(u, "exercises <words|->")
 	_ => Bool.False
 }
 expect match Command.parse(["exercises", " ", ""]) {

@@ -8,6 +8,7 @@ import RenderExercises
 import core.Units
 import Sql
 import pf.Path
+import pf.Stdin
 
 ReportStrength :: [].{
 	# ── the strength report: per-exercise progression + tonnage with its
@@ -101,20 +102,36 @@ ReportStrength :: [].{
 	# with when the athlete last logged it. Every set row on record counts,
 	# a bodyweight set too.
 	exercises! : Str => Try({}, _)
-	exercises! = |ask| {
+	exercises! = |given| {
 		path = Db.open_db!({})?
-		rows = Sql.query_many!({
-			path: Path.utf8(path),
-			query: "SELECT DISTINCT CAST(s.exercise AS TEXT) AS lx, s.activity_id AS la, CAST(substr(a.start_local, 1, 10) AS TEXT) AS ld FROM strength_sets s JOIN activities a ON a.id = s.activity_id WHERE s.exercise IS NOT NULL",
-			bindings: [],
-			rows: |cols| |stmt| {
-				exercise = Sql.str("lx")(cols)(stmt)?
-				activity = Sql.i64("la")(cols)(stmt)?
-				day = Sql.str("ld")(cols)(stmt)?
-				Ok({ exercise, activity, day })
-			},
-		})?
-		Output.out!(RenderExercises.payload(ask, rows), RenderExercises.screen)
+		# `-` reads the words from stdin, so no shell ever reads the athlete's
+		# words: a quote, a backtick or `$(...)` in them stays text
+		read_in =
+			if given == "-" {
+				match Stdin.read_to_end!() {
+					Ok(bytes) => Str.from_utf8(bytes).map_ok(|s| Str.join_with(Str.split_on(Str.replace_each(s, "\r", " "), "\n"), " ")).map_err(|_| UnreadableInput)
+					Err(_) => Err(UnreadableInput)
+				}
+			} else {
+				Ok(given)
+			}
+		match read_in {
+			Err(UnreadableInput) => Output.err_out!("unreadable_file", "couldn't read the words from stdin as text — pass them as UTF-8, or as arguments")
+			Ok(ask) => {
+				rows = Sql.query_many!({
+					path: Path.utf8(path),
+					query: "SELECT DISTINCT CAST(s.exercise AS TEXT) AS lx, s.activity_id AS la, CAST(substr(a.start_local, 1, 10) AS TEXT) AS ld FROM strength_sets s JOIN activities a ON a.id = s.activity_id WHERE s.exercise IS NOT NULL",
+					bindings: [],
+					rows: |cols| |stmt| {
+						exercise = Sql.str("lx")(cols)(stmt)?
+						activity = Sql.i64("la")(cols)(stmt)?
+						day = Sql.str("ld")(cols)(stmt)?
+						Ok({ exercise, activity, day })
+					},
+				})?
+				Output.out!(RenderExercises.payload(ask, rows), RenderExercises.screen)
+			}
+		}
 	}
 
 	strength! : {} => Try({}, _)

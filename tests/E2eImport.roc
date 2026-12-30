@@ -191,10 +191,14 @@ E2eImport :: [].{
 		check!("...keeping the Push Up's recorded weight that the set rows count as 0 kg", Str.trim(sh!("sqlite3 '${ctx.db}' \"SELECT payload FROM strength_logs WHERE activity_id = 20590139628;\" | jq -r '[.exercise_sets[] | select(.exercise_name == \"Push Up\") | .weight.value] | unique | join(\",\")'")) == "79.4 kg")?
 		check!("...stamped with a UTC import time, and nothing stored for the skipped workout", Str.trim(sql!(ctx.db, "SELECT COUNT(*) || ':' || SUM(imported_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z') FROM strength_logs WHERE activity_id IN (20590139628, 20575593919);")) == "1:1")?
 		check!("strength import conforms to its schema", validate_schema!(ctx, "strength import ${fx}", "strength_import") == "")?
+		check!("...and the human line names each workout's outcome", Str.trim(stride_human!(ctx.bin, ctx.home, ["strength", "import", fx])) == "imported 20590139628: 3 rows, 9 sets\n  counted at 0 kg as bodyweight: Push Up, 3 sets (recorded 79.4 kg)\nskipped 20575593919: no_sets")?
 		# the logged Push Up is the library's push-up, through stride's table of
 		# names, so the exercise search says when it was last logged
 		check!("exercises reads a logged lift as its library exercise, with its day and sessions", strjq!(ctx, ["exercises", "push", "up"], ".data.exercises[] | select(.id == \"push-up\") | \"\\(.logged):\\(.last_logged):\\(.sessions)\"") == "true:2018-06-04:1")?
-		check!("...and the human line names each workout's outcome", Str.trim(stride_human!(ctx.bin, ctx.home, ["strength", "import", fx])) == "imported 20590139628: 3 rows, 9 sets\n  counted at 0 kg as bodyweight: Push Up, 3 sets (recorded 79.4 kg)\nskipped 20575593919: no_sets")?
+		# words on stdin stay text: no shell reads them, so a quote, a backtick
+		# or $(...) in an ask runs nothing
+		asked = Str.trim(sh!("cd '${ctx.home}' && HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' exercises - <<'ASK' | jq -r '.data.asked'\npull $(touch e2e_ran) `touch e2e_ran` \"it's\"\nASK\ntest -e '${ctx.home}/e2e_ran' && echo ran"))
+		check!("exercises reads its words from stdin as text, running nothing in them", asked == "pull $(touch e2e_ran) `touch e2e_ran` \"it's\"")?
 		# a lone workout object on stdin, same activity, different sets: the log
 		# and the rows are replaced, not appended to
 		reimport = "{\"activity_id\":\"20590139628\",\"exercise_sets\":[{\"exercise_name\":\"Curl\",\"weight\":{\"value\":\"22 lb\"},\"reps\":{\"value\":\"10\"}},{\"exercise_name\":\"Curl\",\"weight\":{\"value\":\"22 lb\"},\"reps\":{\"value\":\"10\"}}]}"
