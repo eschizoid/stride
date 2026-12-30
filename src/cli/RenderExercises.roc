@@ -41,7 +41,7 @@ RenderExercises :: [].{
 	# sessions
 	Maybe : { name : Str, last_logged : Str, sessions : I64 }
 
-	Payload : { asked : Str, words : List(Word), without : List(Word), unread : List(Str), cut : Bool, not_in_library : List(Maybe), found : I64, none_reason_code : Str, library_size : I64, exercises : List(Exercise) }
+	Payload : { asked : Str, words : List(Word), without : List(Word), without_notes : List(Str), unread : List(Str), cut : Bool, not_in_library : List(Maybe), found : I64, none_reason_code : Str, library_size : I64, exercises : List(Exercise) }
 
 	# The catalogue exercise a logged name is: through stride's table of
 	# names (DemoNames), else the exercise whose own name it is, spelling
@@ -145,11 +145,13 @@ RenderExercises :: [].{
 
 	refusal : Str, List(Str) -> Try(List(ExerciseWords.Read), Refusal)
 	refusal = |ask, without| {
-		values = List.keep_if(List.map(List.join(List.map(without, |w| Str.split_on(w, ","))), Str.trim), |v| v != "")
+		given = List.map(List.join(List.map(without, |w| Str.split_on(w, ","))), Str.trim)
+		values = List.keep_if(given, |v| v != "")
 		reads = List.map(values, |v| { v, r: ExerciseWords.without_reading(ExerciseWords.names_all, v) })
 		match ExerciseWords.refused(ExerciseWords.read(ExerciseWords.names_all, ask)) {
 			PainIn(w) => Err({ code: "pain_in_words", message: pain_message(w) })
 			NegationIn(w) => Err({ code: "negation_in_words", message: negation_message(w) })
+			Searchable if List.contains(given, "") => Err({ code: "bad_without", message: "without= names nothing: give a movement, muscle, equipment or exercise name, e.g. without=barbell; nothing was searched" })
 			Searchable =>
 				match List.find_first(reads, |x| x.r.is_err()) {
 					Ok(x) => Err({ code: "bad_without", message: without_message(x.v) })
@@ -158,11 +160,30 @@ RenderExercises :: [].{
 		}
 	}
 
+	# the parts of the body an athlete may name that are no muscle of the
+	# library; a without= naming one leaves out only what is named with it
+	joints : List(Str)
+	joints = ["knee", "elbow", "wrist", "ankle", "foot", "feet", "heel", "toe", "finger", "hand", "spine"]
+
+	# What a without= value naming a joint does and does not leave out: a
+	# joint the library reads as no muscle leaves out only exercises named
+	# with it, and one it reads as muscles (a shoulder, a hip) only those
+	# that work them, neither every exercise that loads the joint.
+	joint_note : ExerciseWords.Read -> List(Str)
+	joint_note = |r| {
+		ws = ExerciseWords.fold(r.words)
+		match r.reading {
+			Name(_) if List.any(ws, |w| List.contains(joints, w)) => ["${r.words} is not a muscle in the library: without=${r.words} leaves out only exercises whose name holds \"${r.words}\", not every exercise that loads it"]
+			Muscles(ms) if List.any(ws, |w| w == "shoulder" or w == "hip") => ["${r.words} is read as the ${Str.join_with(ms, ", ")}: this leaves out exercises that work them, not every one that loads the joint"]
+			_ => []
+		}
+	}
+
 	pain_message : Str -> Str
-	pain_message = |_| "stride can't tell which exercises are right for something that hurts; tell the coach, or leave a part out with without=<word>, for example without=knee"
+	pain_message = |_| "stride can't tell which exercises are right for something that hurts; tell the coach, or leave a part out with without=<word>, for example without=barbell"
 
 	negation_message : Str -> Str
-	negation_message = |_| "stride exercises searches by movement, body part, equipment or exercise name only - to leave something out, add without=<word>, for example without=knee"
+	negation_message = |_| "stride exercises searches by movement, body part, equipment or exercise name only - to leave something out, add without=<word>, for example without=barbell"
 
 	without_message : Str -> Str
 	without_message = |v| "without=${v}: stride reads no movement, muscle, equipment or exercise name in it; give one, e.g. without=squats or without=barbell; nothing was searched"
@@ -212,6 +233,7 @@ RenderExercises :: [].{
 			asked: Str.trim(ask),
 			words,
 			without: List.map(out, word),
+			without_notes: List.join(List.map(out, joint_note)),
 			unread,
 			cut,
 			not_in_library: List.map(List.keep_if(us, |u| !(List.any(ExerciseWords.library, |x| may_be(u, x.ws)))), |u| { name: u.name, last_logged: u.last, sessions: (List.len(u.sessions)).to_i64_wrap() }),
@@ -234,7 +256,7 @@ RenderExercises :: [].{
 		read = List.keep_if(p.words, |w| !(List.contains(["unread", "filler"], w.read_as)))
 		read_line = if (List.is_empty(read)) "no word was read as a movement, a muscle, equipment or an exercise's name" else "read as: ${Str.join_with(List.map(read, |w| "${w.words} (${read_words(w)})"), "; ")}"
 		unread_line = if (List.is_empty(p.unread)) "" else "\nnot read: ${Str.join_with(p.unread, ", ")}"
-		out_line = Str.join_with(List.map(p.without, |w| "\nleft out: ${w.words} (${out_words(w)})"), "")
+		out_line = Str.join_with(List.concat(List.map(p.without, |w| "\nleft out: ${w.words} (${out_words(w)})"), List.map(p.without_notes, |n| "\n${n}")), "")
 		cut_line = if (p.cut) "\nonly the first ${ExerciseWords.read_at_most.to_str()} words are read" else ""
 		off_line = Str.join_with(List.map(p.not_in_library, |m| "\nyou log \"${m.name}\" (last ${m.last_logged}, ${Render.count_noun(m.sessions, "session", "sessions")}), which the library holds no exercise for"), "")
 		head = "${read_line}${out_line}${unread_line}${cut_line}"
@@ -393,8 +415,8 @@ expect {
 }
 
 # the refusals' sentences, pinned whole
-expect RenderExercises.pain_message("hurts") == "stride can't tell which exercises are right for something that hurts; tell the coach, or leave a part out with without=<word>, for example without=knee"
-expect RenderExercises.negation_message("no") == "stride exercises searches by movement, body part, equipment or exercise name only - to leave something out, add without=<word>, for example without=knee"
+expect RenderExercises.pain_message("hurts") == "stride can't tell which exercises are right for something that hurts; tell the coach, or leave a part out with without=<word>, for example without=barbell"
+expect RenderExercises.negation_message("no") == "stride exercises searches by movement, body part, equipment or exercise name only - to leave something out, add without=<word>, for example without=barbell"
 expect RenderExercises.without_message("easy") == "without=easy: stride reads no movement, muscle, equipment or exercise name in it; give one, e.g. without=squats or without=barbell; nothing was searched"
 
 # without= leaves out what it reads as, a movement, a muscle, a thing or a
@@ -421,3 +443,18 @@ expect {
 		and (RenderExercises.refusal("legs", ["no squats"])).map_err(|r| r.code) == Err("bad_without")
 		and Str.contains(RenderExercises.screen(RenderExercises.payload("legs", (RenderExercises.refusal("legs", ["squats"])) ?? [], [])), "\nleft out: squats (movement squat, and every exercise named with it)\n")
 }
+
+# a without= naming a joint says what it leaves out and what it does not
+expect {
+	notes = |out| match RenderExercises.refusal("legs", [out]) {
+		Ok(rs) => (RenderExercises.payload("legs", rs, [])).without_notes
+		Err(_) => ["refused"]
+	}
+	notes("knee") == ["knee is not a muscle in the library: without=knee leaves out only exercises whose name holds \"knee\", not every exercise that loads it"]
+		and notes("shoulders") == ["shoulders is read as the Front Delts, Side Delts, Rear Delts: this leaves out exercises that work them, not every one that loads the joint"]
+		and notes("squats") == []
+		and Str.contains(RenderExercises.screen(RenderExercises.payload("legs", (RenderExercises.refusal("legs", ["knee"])) ?? [], [])), "\nleft out: knee (every exercise named with it)\nknee is not a muscle in the library: without=knee leaves out only exercises whose name holds \"knee\", not every exercise that loads it\n")
+}
+
+# an empty without= is refused, never dropped
+expect List.all([[""], [" "], ["squats,"], ["squats", ""]], |out| (RenderExercises.refusal("legs", out)).map_err(|r| r.code) == Err("bad_without"))

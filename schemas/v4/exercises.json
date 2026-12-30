@@ -13,7 +13,8 @@
     "found",
     "none_reason_code",
     "library_size",
-    "exercises"
+    "exercises",
+    "without_notes"
   ],
   "properties": {
     "asked": {
@@ -346,6 +347,13 @@
             }
           }
         }
+      }
+    },
+    "without_notes": {
+      "type": "array",
+      "description": "For a without= value naming a joint, what it leaves out and what it does not: a joint that is no muscle of the library (a knee) leaves out only exercises named with it, and one read as muscles (a shoulder) only those working them; neither leaves out every exercise that loads the joint.",
+      "items": {
+        "type": "string"
       }
     }
   }

@@ -73,7 +73,7 @@ events.json	baseline_known,events,fitness_start,ftp_known,projected_from	baselin
 events.json	date,reason_code,target_literal	date,reason_code,target_literal	-	properties.events.items.properties.unprojected.items
 events.json	early_load,first_date,late_load,opening_date,seed,start	early_load,first_date,late_load,opening_date,seed,start	-	properties.fitness_start
 events.json	estimate,habit,none,rest,target	estimate,habit,none,rest,target	doc	properties.events.items.properties.load_sources
-exercises.json	asked,cut,exercises,found,library_size,none_reason_code,not_in_library,unread,without,words	asked,cut,exercises,found,library_size,none_reason_code,not_in_library,unread,without,words	doc	$
+exercises.json	asked,cut,exercises,found,library_size,none_reason_code,not_in_library,unread,without,without_notes,words	asked,cut,exercises,found,library_size,none_reason_code,not_in_library,unread,without,without_notes,words	doc	$
 exercises.json	id,label,region	id,label,region	doc	properties.exercises.items.properties.mistakes.items
 exercises.json	id,last_logged,logged,logged_as,matched_by,maybe_logged_as,mistakes,movements,muscles,name,needs,needs_known,needs_optional,needs_words,one_side,reasons,sessions	id,last_logged,logged,logged_as,matched_by,maybe_logged_as,mistakes,movements,muscles,name,needs,needs_known,needs_optional,needs_words,one_side,reasons,sessions	doc	properties.exercises.items
 exercises.json	last_logged,name,sessions	last_logged,name,sessions	doc	properties.exercises.items.properties.maybe_logged_as.items
