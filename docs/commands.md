@@ -860,12 +860,15 @@ What to leave out is never read from the words. Each `without=` value (repeat it
 read as one movement, muscle, thing or name, and leaves out what it names and every exercise whose name holds its words,
 an -ing form too: `without=squats` leaves out a pistol squat filed under lunge, `without=jumps` a jumping jack. A value
 read as anything else is refused with `bad_without`. A value naming a joint is answered plainly in `without_notes`:
-`knee` is not a muscle in the library, so `without=knee` leaves out only exercises named with it, not those that load
-it. Words that say what not to do (`no`, `not`, `without`, `except`, `avoid`, `nothing`, `but`, `instead`, `skip`,
-`other than`) or that speak of pain (`hurts`, `sore`, `pain`, `injured`, `killing`, `bothering`, `bad`) are not guessed
-at: the ask is refused unsearched, with `negation_in_words` or `pain_in_words` and a sentence saying what to do instead.
-A vocabulary phrase (`no equipment`) or a name (`Power Clean - no overhead press`) is read as itself first. Which
-exercises suit something that hurts is the coach's to judge.
+`without=knee` answers
+`knee is not a muscle in the library: without=knee leaves out only exercises whose name holds "knee", not every exercise that loads it`.
+A shoulder, a hip, the neck or the back reads as muscles, and its note says it leaves out what the library lists as
+working them, not every exercise that loads it. An empty value is refused too. Words that say what not to do (`no`,
+`not`, `without`, `except`, `avoid`, `nothing`, `but`, `instead`, `skip`, `other than`) or that speak of pain (`hurts`,
+`sore`, `pain`, `injured`, `killing`, `bothering`, `bad`) are not guessed at: the ask is refused unsearched, with
+`negation_in_words` or `pain_in_words` and a sentence saying what to do instead. A vocabulary phrase (`no equipment`) or
+a name (`Power Clean - no overhead press`) is read as itself first. Which exercises suit something that hurts is the
+coach's to judge.
 
 Words of one kind widen the search (`pull push`, `dumbbell band`), words of different kinds narrow it
 (`pull with dumbbells`). When movements are asked, the exercises that are only those movements come before the ones that
