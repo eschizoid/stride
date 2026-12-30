@@ -1053,3 +1053,15 @@ expect List.all(
 		},
 	),
 )
+
+# the four tiles take equal widths across the content, card_gap apart, the
+# last ending on the content's right edge
+expect List.all(
+	[980.0, 1280.0, 1470.0],
+	|w| {
+		b = |i| Career.card_box(w, i)
+		List.all([0, 1, 2], |i| ((b(i + 1)).x - ((b(i)).x + (b(i)).w) - Theme.card_gap).abs() < 0.01 and ((b(i + 1)).w - (b(i)).w).abs() < 0.01)
+			and ((b(3)).x + (b(3)).w - Theme.right_edge(w)).abs() < 0.01
+			and ((b(0)).x - Theme.edge_l).abs() < 0.01
+	},
+)

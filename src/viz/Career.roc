@@ -1272,18 +1272,14 @@ Career :: [].{
 		if (List.len(words) <= 1 or measure(line, size, Data) <= room) line else cut_words(measure, List.drop_last(words, 1), size, room)
 	}
 
-	# the KPI tiles' row: four tiles of card_w, spread to the content's two
-	# edges, and on a window too narrow for four of them with card_gap
-	# between, four tiles that share the row card_gap apart; each value and
+	# the KPI tiles' row: four tiles of equal width across the content's two
+	# edges, card_gap apart, as every view's tiles stand; each value and
 	# caption card_pad inside its tile
-	card_w : F32
-	card_w = 196.0
-
 	card_gap : F32
 	card_gap = Theme.card_gap
 
 	card_w_at : F32 -> F32
-	card_w_at = |win_w| F32.min(card_w, (win_w - Theme.edge_l - Theme.edge_r - 3.0 * card_gap) / 4.0)
+	card_w_at = |win_w| (win_w - Theme.edge_l - Theme.edge_r - 3.0 * card_gap) / 4.0
 
 	card_top : F32
 	card_top = Theme.body_top
@@ -1303,8 +1299,7 @@ Career :: [].{
 			{ x: c.x, y: card_top, w: c.w, h: card_h }
 		} else {
 			w = card_w_at(win_w)
-			gap = (win_w - Theme.edge_l - Theme.edge_r - w * 4.0) / 3.0
-			{ x: Theme.edge_l + I64.to_f32(i) * (w + gap), y: card_top, w, h: card_h }
+			{ x: Theme.edge_l + I64.to_f32(i) * (w + card_gap), y: card_top, w, h: card_h }
 		}
 
 	# the bottom of the tiles' row
