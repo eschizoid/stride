@@ -632,6 +632,7 @@ ReportHealth :: [].{
 			undateable: cov.undateable,
 			unrankable: cov.unrankable,
 			time_ok,
+			in_utc: Db.in_utc(mode),
 			strength_without_sets: (List.len(missing_sets)).to_i64_wrap(),
 			strength_unread_lines: List.fold(unread_sets, 0, |n, u| n + List.len(u.lines).to_i64_wrap()),
 			strength_unrated: strength_unrated.to_i64_wrap(),

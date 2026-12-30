@@ -77,11 +77,11 @@ GateEmpty :: [].{
 	# whose own kind of session is missing names it.
 	empty_line_for : U8, Str -> Str
 	empty_line_for = |v, state|
-		if (state == "no activity") (if (v == 0) Board.empty_text else Chrome.first_run_text)
+		if (state == "no activity") (if (v == 0) Board.empty_text else Chrome.first_run_text(Bool.False))
 		else if (v == 2) Trace.no_stream_text
 		else if (v == 9) Strength.no_lifts_text
 		else if (v == 4) Plan.no_plan_text
-		else if (state == "an unscored ride") Chrome.no_scored_text
+		else if (state == "an unscored ride") Chrome.no_scored_text(Bool.False)
 		else if (v == 1) "no cycling power on record yet - a session recorded with a power meter fills it"
 		else if (v == 6) "no easy, moderate or hard time in the last 12 weeks - an endurance session with heart rate, power or pace fills it"
 		else if (v == 7) "no load in the last 12 weeks - a session stride analyze scores fills it, then press R"
@@ -133,7 +133,7 @@ expect {
 	keys = |e| List.map(GateEmpty.view_owned(e.model, GateKit.measure), |o| o.key)
 	says = |e, t| GateKit.writes(GateEmpty.view_owned(e.model, GateKit.measure), t)
 	state_of = |e| (List.first(List.keep_if(GateEmpty.empty_states, |s| Str.contains(e.name, " with ${s} at ")))) ?? ""
-	generic = [Chrome.first_run_text, Board.empty_text, Chrome.no_scored_text]
+	generic = [Chrome.first_run_text(Bool.False), Board.empty_text, Chrome.no_scored_text(Bool.False)]
 	right = |e| {
 		want = GateEmpty.empty_line_for(e.model.view, state_of(e))
 		(want == "" or says(e, want)) and List.all(generic, |g| g == want or !(says(e, g)))

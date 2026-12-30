@@ -1,6 +1,7 @@
 import rr.Color
 import rr.Draw
 import rr.Text
+import core.Say
 import Chart
 import Chrome
 import core.Load
@@ -167,6 +168,14 @@ Board :: [].{
 	# the KPI number's and its caption's sizes
 	kpi_size : F32
 	kpi_size = 27.0
+
+	# the event tile's step while no event is planned: the command that
+	# adds one, as the tile's line is prepared, and the coach's words for it
+	no_event_sub : Str
+	no_event_sub = "`stride event add <date> <name>`"
+
+	no_event_coach : Str
+	no_event_coach = "ask the coach to add a race"
 
 	cap_size : F32
 	cap_size = 11.0
@@ -1126,7 +1135,13 @@ Board :: [].{
 		# a line wider than the card, as a face wider than the one that cut it
 		# at load may draw it, is cut again after its last word that fits
 		ev_room_at = ev_box.w - 2.0 * tile_pad
-		ev_fit = |t| if (measure(t.s, t.size, Prose) <= ev_room_at) Scene.txt(t, Prose, Theme.ink) else { ..Scene.txt(t, Prose, Theme.ink), text: cut_words(measure, Str.split_on(t.s, " "), t.size, ev_room_at), prep: Fresh }
+		# the tile's step when no event is planned, in the coach's words beside
+		# a coach agent and as a terminal step without one (no_event_sub)
+		ev_said = |t| if (t.s == no_event_sub) Say.coach_or(model.coach.on, no_event_coach, no_event_sub) else t.s
+		ev_fit = |t| {
+			s = ev_said(t)
+			if (s == t.s and measure(t.s, t.size, Prose) <= ev_room_at) Scene.txt(t, Prose, Theme.ink) else if (measure(s, t.size, Prose) <= ev_room_at) { ..Scene.txt(t, Prose, Theme.ink), text: s, prep: Fresh } else { ..Scene.txt(t, Prose, Theme.ink), text: cut_words(measure, Str.split_on(s, " "), t.size, ev_room_at), prep: Fresh }
+		}
 		ev_tile = if (List.contains(tiles_shown(model), 3)) List.map2(stack, stack_tops(ev_box.y + tile_pad, List.map(stack, |l| l.t.size)), |l, y| fix({ ..ev_fit(l.t), color: l.c }, ev_x, y, Left, ev_box)) else []
 		chips = Segmented.texts(range_of(model), measure, List.map(model.subs, |s| s.chip))
 		# the subtitle, the view's title line, names the range and the series'
@@ -1152,7 +1167,7 @@ Board :: [].{
 			if model.has_error {
 				said(Scene.txt(model.status, Prose, Theme.alarm_c))
 			} else if Chrome.unscored(model) {
-				said(Scene.prose(Chrome.no_scored_text, 16.0, ink_muted))
+				said(Scene.prose(Chrome.no_scored_text(model.coach.on), 16.0, ink_muted))
 			} else {
 				match Chart.state(List.len(model.data), 2) {
 					Empty => said(Scene.prepared(model.board.empty, empty_text, 16.0, Prose, ink_muted))

@@ -1347,6 +1347,8 @@ Health :: [].{
 		undateable : I64,
 		unrankable : I64,
 		time_ok : Bool,
+		# today is read in UTC, no timezone and no offset being set
+		in_utc : Bool,
 		strength_without_sets : I64,
 		strength_unread_lines : I64,
 		strength_unrated : I64,
@@ -1401,7 +1403,9 @@ Health :: [].{
 			} else {
 				"${c.activities.to_str()} activities, ${found_count(found)} to check"
 			}
-		{ area: "DATA", state: verdict, summary, items: List.map(found, |f| f.i) }
+		# today read in UTC is a fact of every day shown, said beside the count
+		said = if (c.in_utc) "${summary}; ${Say.utc_days}" else summary
+		{ area: "DATA", state: verdict, summary: said, items: List.map(found, |f| f.i) }
 	}
 
 	found_count : List({ v : Str, i : Item }) -> Str
@@ -2262,7 +2266,7 @@ expect {
 
 # ── the areas and the sentence over them ───────────────────────────────
 counts0 : Health.Counts
-counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", undateable: 0, unrankable: 0, time_ok: Bool.True, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, strength_calibrated: 0, strength_hr_alone: 0, workouts_setless: 0, workouts_lifting: 0, rated: 40, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, unscored: [], imputed: [], coverage: { ..Scoring.no_tally, sessions: 512, moving_time: 512 * 3600 }, hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0, connected: Bool.True }
+counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", undateable: 0, unrankable: 0, time_ok: Bool.True, in_utc: Bool.False, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, strength_calibrated: 0, strength_hr_alone: 0, workouts_setless: 0, workouts_lifting: 0, rated: 40, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, unscored: [], imputed: [], coverage: { ..Scoring.no_tally, sessions: 512, moving_time: 512 * 3600 }, hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0, connected: Bool.True }
 
 expect (Health.data_area(counts0)).summary == "512 activities, each dated and scored" and (Health.data_area(counts0)).state == "sound"
 expect (Health.data_area({ ..counts0, unanalyzed: 3 })).state == "check" and (Health.data_area({ ..counts0, undateable: 1 })).state == "problem"
@@ -2635,3 +2639,8 @@ expect {
 		and List.map(a.items, |i| "${i.label}|${i.value}") == ["walking|none to set", "hiking|none to set"]
 		and Health.verdict_sentence([Health.data_area(counts0), a], Health.efficiency([], 0)) == Health.verdict_sentence([Health.data_area(counts0)], Health.efficiency([], 0))
 }
+
+# with no timezone and no offset, doctor's DATA area says the days are
+# counted in UTC, and says nothing of it once one is set
+expect (Health.data_area({ ..counts0, in_utc: Bool.True })).summary == "512 activities, each dated and scored; days are counted in UTC until you set your timezone"
+	and !(Str.contains((Health.data_area(counts0)).summary, "UTC"))

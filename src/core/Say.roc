@@ -32,7 +32,7 @@ Say :: [].{
 				if e.i % 2 == 0 {
 					Str.concat(acc, p)
 				} else if Str.starts_with(p, "stride ") {
-					if (Str.ends_with(acc, ": ")) "${Str.drop_suffix(acc, ": ")} in a terminal: ${p}" else "${acc}in a terminal: ${p}"
+					if (Str.ends_with(acc, ": ")) "${Str.drop_suffix(acc, ": ")} in a terminal: ${p}" else if (acc == "" or Str.ends_with(acc, ". ")) "${acc}In a terminal: ${p}" else "${acc}in a terminal: ${p}"
 				} else {
 					Str.concat(acc, p)
 				}
@@ -80,6 +80,7 @@ Say :: [].{
 			),
 		),
 		List.map(tells, |c| { terminal: " told to stride (`${c}`)", coach: " told to the coach" }),
+		List.map(["run", "ride", "row", "swim", "<sport>"], |s| { terminal: Sports.tell_effort_how(s), coach: Sports.tell_effort_coach }),
 	])
 
 	# `stride rate` as the engine writes it in a step
@@ -121,6 +122,11 @@ Say :: [].{
 	# it knows no ..."
 	cant_tell : Str, Str -> Str
 	cant_tell = |what, because| "stride can't tell ${what}: ${because}"
+
+	# what a surface says while no timezone and no offset is set, so stride
+	# reads today in UTC
+	utc_days : Str
+	utc_days = "days are counted in UTC until you set your timezone"
 
 	# ── a pace's change ───────────────────────────────────────────────────
 	# A pace's change in whole seconds, this pace against the one before,
@@ -173,6 +179,9 @@ Say :: [].{
 		else runs(List.drop_first(ws, 1), t)
 	}
 }
+
+# a command that opens a sentence opens with a capital
+expect Say.in_terminal("The name. `stride weather place <name>` looks a town up.") == "The name. In a terminal: stride weather place <name> looks a town up."
 
 # a coach agent at hand reads the coach's words; with none, or with no words
 # for a coach, the command is read as a step done in a terminal

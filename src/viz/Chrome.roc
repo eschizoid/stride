@@ -1,6 +1,7 @@
 import rr.Color
 import rr.Draw
 import rr.Text
+import core.Say
 import Days
 import Db
 import DisplayScale
@@ -420,11 +421,12 @@ Chrome :: [].{
 	mark_x = |win_w, n, pill| if (labelled(win_w, n)) pill.x + nav_mark_x else pill.x + (pill.w - (nav_mark_w - nav_mark_x)) / 2.0
 
 	# The line a view writes where it would draw while the database holds no
-	# activity at all: the first run is what fills every view, and R loads
-	# what it wrote. A view whose own kind of session is missing names that
-	# session instead.
-	first_run_text : Str
-	first_run_text = "no activities yet - run stride setup in a terminal to connect Strava, then press R"
+	# activity at all: the first run is what fills every view, the coach
+	# running it beside a coach agent and a terminal without one, and U syncs
+	# and reloads whether or not that first run already synced. A view whose
+	# own kind of session is missing names that session instead.
+	first_run_text : Bool -> Str
+	first_run_text = |agent| Say.coach_or(agent, "no activities yet - ask the coach to connect Strava, then press U to sync", "no activities yet - `stride setup`, then press U to sync")
 
 	first_run : Ui.Model -> Bool
 	first_run = |model| List.is_empty(model.career_sports)
@@ -433,8 +435,8 @@ Chrome :: [].{
 	# none is scored yet: a database filled by `stride import`, which does not
 	# analyze, or synced before its first analyze. The series is empty exactly
 	# then, since analyze carries it through today.
-	no_scored_text : Str
-	no_scored_text = "no scored day yet - run stride analyze in a terminal to score your activities, then press R"
+	no_scored_text : Bool -> Str
+	no_scored_text = |agent| Say.coach_or(agent, "no scored day yet - ask the coach to score your activities, then press R", "no scored day yet - `stride analyze`, then press R")
 
 	unscored : Ui.Model -> Bool
 	unscored = |model| !(first_run(model)) and List.is_empty(model.data)
@@ -442,7 +444,7 @@ Chrome :: [].{
 	# what a view that reads scored days writes when it has nothing to draw:
 	# the first run, the analyze still owed, or the view's own missing kind
 	empty_line : Ui.Model, Str -> Str
-	empty_line = |model, own| if (first_run(model)) first_run_text else if (unscored(model)) no_scored_text else own
+	empty_line = |model, own| if (first_run(model)) first_run_text(model.coach.on) else if (unscored(model)) no_scored_text(model.coach.on) else own
 
 	# The note a view drawing load or fitness writes beside it when the
 	# sessions it draws include approximated ones (Db.Filled): the engine

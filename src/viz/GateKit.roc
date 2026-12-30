@@ -1,6 +1,7 @@
 import rr.Text
 import core.Bus
 import core.Words
+import core.Say
 import core.Sports
 import Chrome
 import Db
@@ -432,14 +433,15 @@ GateKit :: [].{
 	judge : List(Labels.Owned), List(Labels.Mark) -> List(Str)
 	judge = |texts, marks| List.join([Labels.check(texts), Labels.covers(texts, marks), wording(texts)])
 
-	# The wording rule, in two parts. Every load the window shows is the
+	# The wording rule, in three parts. Every load the window shows is the
 	# engine's mixed model: TSS for a session scored by power or HR,
 	# session-RPE load for a rated lift, and a day's or a week's total blends
 	# both, so no window string calls one TSS. And no window string uses an
 	# internal term bare (core.Words.bare, the list and matcher the source
 	# guard below and the engine's own guard run). A term fails when it
 	# stands as whole words in a text, in any case; a word that merely holds
-	# its letters passes.
+	# its letters passes. No text says a word a person can't act on
+	# (core Say.unsaid: "unjudged", "not told"), whatever code the JSON keeps.
 	wording : List(Labels.Owned) -> List(Str)
 	wording = |texts|
 		List.join(
@@ -448,6 +450,7 @@ GateKit :: [].{
 				|t| List.concat(
 					if (names_tss(t.key)) ["${t.key} names a load TSS; the window says load"] else [],
 					List.map(Words.bare(t.key), |w| "${t.key} uses the internal term ${w}"),
+					List.map(Say.unsaid_in(t.key), |w| "${t.key} says ${w}, which a person can't act on"),
 				),
 			),
 		)

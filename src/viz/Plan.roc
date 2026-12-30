@@ -208,7 +208,7 @@ Plan :: [].{
 	today_card = |model| {
 		plan = model.plan.rows
 		win_w = model.win.w
-		none = if (Chrome.first_run(model)) Chrome.first_run_text else no_plan_text
+		none = if (Chrome.first_run(model)) Chrome.first_run_text(model.coach.on) else no_plan_text
 		blank = { day: "", wi: -1, typ: "", detail: none, rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.False, done_day: "", act_name: "", act_secs: 0, act_load: 0, act_load_known: Bool.False, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 }
 		today = List.fold(plan, blank, |acc, p| if (p.today and kind_of(p) != Unlinked) p else acc)
 		outcome = result_text(today)

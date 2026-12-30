@@ -2,6 +2,7 @@ import rr.Color
 import rr.Draw
 import core.Bus
 import core.ConfigKeys
+import core.Say
 import Chrome
 import Db
 import Labels
@@ -79,11 +80,20 @@ Settings :: [].{
 		else if (k == "age") "Read by the zone check, beside Tanaka's formula for maximum heart rate."
 		else if (k == "strength_log_weight") "How you enter a pair of dumbbells in Strava's strength log: each hand, or both together."
 		else if (k == "workout_is_lifting") "On, your Workouts leave the easy and hard split even without sets, as lifting does. Off unless on."
-		else if (k == "weather_place") "The name the forecast is shown by. stride weather place <name> in a terminal looks a town up."
+		else if (k == "weather_place") "The name the forecast is shown by. `stride weather place <name>` looks a town up."
 		else if (k == "coach_panel") "A terminal beside your training where your own coaching agent reads stride's numbers. Unset, it is ${Bus.coach_default_text}."
 		else if (k == "coach_agent") "What the panel runs. Auto picks whichever agent is installed."
 		else if (k == "coach_resume") "Opening the panel returns to your last conversation as you left it. On unless off."
 		else ""
+
+	# A row's note as the window says it: the timezone's adds, while neither
+	# a timezone nor an offset is set, that days are counted in UTC; the
+	# weather place's names its step for a coach or a terminal (core Say).
+	note_for : Ui.Model, Str -> Str
+	note_for = |model, k|
+		if (k == "timezone" and stored(model, "timezone") == "" and stored(model, "utc_offset_minutes") == "") "${note_of(k)} ${Db.sentence(Say.utc_days)}"
+		else if (k == "weather_place") Say.coach_or(model.coach.on, "The name the forecast is shown by. The coach looks a town up for you.", note_of(k))
+		else note_of(k)
 
 	# the unit a number's field is followed by
 	unit_of : Str -> Str
@@ -524,7 +534,7 @@ Settings :: [].{
 		key_on_line = nw + 8.0 + measure(k, key_size, Data) <= tw
 		key_line = if (key_on_line) line(k, key_size, Data, Theme.ink_faint, nw + 8.0, 13.0) else line(k, key_size, Data, Theme.ink_faint, 0.0, 28.0)
 		note_y = if (key_on_line) 30.0 else 44.0
-		notes = wrap_to(measure, note_of(k), note_size, Prose, tw)
+		notes = wrap_to(measure, note_for(model, k), note_size, Prose, tw)
 		text_h = note_y + U64.to_f32(List.len(notes)) * pitch
 		cy = if (beside) 10.0 else text_h + 4.0
 		cx = if (beside) w - cw else 0.0
@@ -660,21 +670,21 @@ Settings :: [].{
 
 	derived_blocks : Ui.Model, Scene.Measure, F32 -> List(Block)
 	derived_blocks = |model, measure, w|
-		match model.health.read {
+		match Db.spoken(model.coach.on, model.health.read) {
 			Read(d) => {
 				thr = (List.first(List.keep_if(d.areas, |a| a.area == "THRESHOLDS"))) ?? { area: "THRESHOLDS", state: "", summary: "doctor did not report the thresholds", items: [] }
 				if (List.is_empty(thr.items)) [note(measure, thr.summary, w, Theme.ink_muted)]
 				else List.map_with_index(thr.items, |i, n| derived(measure, i, n == 0, w))
 			}
 
-			Unread(why) => [note(measure, "stride doctor could not be read: ${why} - press R to try again", w, Theme.ink_muted)]
+			Unread(why) => [note(measure, "the health check could not be read: ${why} - press R to try again", w, Theme.ink_muted)]
 			Unasked => [note(measure, waiting_text, w, Theme.ink_muted)]
 		}
 
 	# where the zones came from, in doctor's words, and what sets them
 	zones_source : Ui.Model -> Str
 	zones_source = |model| {
-		from = match model.health.read {
+		from = match Db.spoken(model.coach.on, model.health.read) {
 			Read(d) => ((List.first(List.keep_if(d.areas, |a| a.area == "ZONES"))).map_ok(|a| "${a.summary}. ")) ?? ""
 			_ => ""
 		}

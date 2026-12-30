@@ -1,5 +1,6 @@
 import core.Load
 import core.StrengthTrend
+import core.Say
 import "fixtures/doctor-beginner.json" as doctor_beginner : Str
 import "fixtures/doctor-indoor-runner.json" as doctor_indoor_runner : Str
 import "fixtures/doctor-new.json" as doctor_new : Str
@@ -883,11 +884,15 @@ expect {
 			fs,
 			|f|
 				match List.get(f.model.career.spines, f.model.career.spine_idx) {
-					Ok(cur) => Str.contains(Career.strip_note(Metric, cur, ""), "unrated swims without heart rate go unscored") and Str.contains(Career.strip_note(Metric, cur, ""), "css test")
+					Ok(cur) => Str.contains(Career.strip_note(Metric, cur, ""), "unrated swims without heart rate go unscored") and Str.contains(Career.strip_note(Metric, cur, ""), "CSS test")
 					Err(_) => Bool.False
 				},
 		)
 }
+
+# Beside a coach agent no text the window draws names a stride command,
+# over every shape: each step reads in the coach's words (core Say).
+expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
 
 # the label gate over every shape: no two texts overlap, none leaves its
 # region or covers a shape but its own, and the wording rule holds

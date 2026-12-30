@@ -596,7 +596,7 @@ the family's hours per month, as on every page. A beginner's run/walks that grow
 longest run to three quarters and half an hour read as two clouds of dots rising left to right. A session of the sport
 and place whose share is not told, or that was not read, draws no dot: the share panel's title row counts them and gives
 the engine's reason for the most of them,
-`3 of 38 sessions have no share - not read: most samples lie further apart than the longest gap stride bridges`, or the
+`3 of 38 sessions have no share - swimming or resting: can't tell - most samples lie further apart than the longest gap stride bridges`, or the
 longest panel's title row where the share panel's leaves too little room, cut with three dots to the plot's edge, so no
 session reads as a measured 0 %. The family's segment beside the title reads `work share`, or the sport and place where
 the family has more than one work page (`walking`, `hiking`), a sport type other than the family's head in its own words
@@ -2692,7 +2692,7 @@ cases, each written as its status, then a dash and its bullets:
   no reason leaves `No FTP yet - ride 20 minutes hard twice within 60 days to set one`, and on foot it adds the other
   way in, `or run 5 km as fast as you can and mark it as a test` (`stride mark <activity_id> 5k`); a swim's names what
   sets its critical swim speed,
-  `No threshold pace yet - a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one`
+  `No threshold pace yet - a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a CSS test, sets one`
   (`stride mark <activity_id> css`), the text every surface that reports a swim's missing threshold uses
   (`Sports.css_how`); a swimming page with no threshold says its unrated swims without heart rate go unscored, with the
   same text;
@@ -2822,8 +2822,8 @@ on its row and starts the next row where the card has no room for it, and a phra
 words, so beside the coach panel the reading takes two or three rows and is never cut. A walk reads
 `93% walking (45:00 of 48:20)`, an open-water swim `97% ± 2 swimming (29:10 of 30:00)`. A session whose share is not
 told, or that was not read, says why as every note on a missing number does (docs/design.md, rule 8): a status behind
-the gold dot, `Work: share not told` or `Work: not read`, and the engine's reason as its bullet,
-`One pace between walking and jogging, which speed alone cannot place.`,
+the gold dot, what stride can't tell (`Running or walking: can't tell`), and the engine's cause as its bullet,
+`One steady pace between a walk and a jog, which speed alone can't place.`,
 `Most samples lie further apart than the longest gap stride bridges.`, `No cadence or distance stream.`; it writes no
 percent. A session of a sport the reader does not read, lifting among them, and one with no reading stored have no rows,
 the lifting session's exercises line standing as before.

@@ -321,7 +321,7 @@ GateTrace :: [].{
 	# whose bests leave no hard effort to fit (RenderFitness.fit_reason)
 	# the engine's reason for a ride that went past its fit (core WPrime)
 	past_reason : Str
-	past_reason = "this ride did 3.1 kJ more work above critical power than the 7.8 kJ of W′ the fit before it holds, so that fit does not describe it; a 3-minute and a 12-minute all-out effort in one session would set one that does (`stride mark <id> cp3-12`)"
+	past_reason = "this ride did 3.1 kJ more work above critical power than the 7.8 kJ of W′ the fit before it holds, so that fit does not describe it; a 3-minute and a 12-minute all-out effort in one session, once marked as a test (`stride mark <id> cp3-12`), sets one that does"
 
 	long_wbal_reason : Str
 	long_wbal_reason = "fewer than two of the 5-, 10- and 20-minute bests of the last 90 days were all-out by the heart rate over their own window (a 20-minute best with 5 minutes or more above zone 3, a 5- or 10-minute best with half of it in zone 5) or come from a session marked as a test, and a best without a heart rate counts only when marked, so they may be easy efforts or stretches of longer ones rather than limits; a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate or, without one, once marked as a test (`stride mark <id> cp3-12`)"
@@ -1039,9 +1039,9 @@ expect {
 			g = Trace.geom(m, GateKit.measure)
 			match Trace.work_note(m) {
 				Ok(n) =>
-					(n.status == "Work: share not told" or n.status == "Work: not read")
+					Str.ends_with(n.status, ": can't tell")
 						and n.tone == Attention
-						and List.any(texts, |t| Str.starts_with(t, "Work:"))
+						and List.any(texts, |t| Str.ends_with(t, ": can't tell"))
 						and List.is_empty(Trace.work_pieces(m, GateKit.measure))
 						and !(List.any(texts, |t| Str.contains(t, "%")))
 						and List.all(placed, |p| p.y + p.row.h <= g.top)

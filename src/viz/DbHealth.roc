@@ -1,5 +1,6 @@
 import rr.Cmd
 import DbKit
+import core.Say
 
 DbHealth :: [].{
 	# The health tab's data: the answer stride doctor gives, read whole.
@@ -87,12 +88,12 @@ DbHealth :: [].{
 	run_why : Cmd.RunError -> Str
 	run_why = |e|
 		match e {
-			Timeout(_) => "stride doctor did not answer within ${U64.to_str(health_timeout_ms / 60_000)} minutes"
+			Timeout(_) => "the health check did not answer within ${U64.to_str(health_timeout_ms / 60_000)} minutes"
 			CommandNotFound => "stride is not installed where the window looks for it"
 			Busy => "the window is running as many programs as it allows"
 			PermissionDenied | AccessRefused | SpawnFailed | InvalidEnvName(_) => "stride could not be started"
 			Unavailable => "the window is closing"
-			OutputNotUtf8 | StdoutLimitExceeded | StderrLimitExceeded | LimitExceedsMax(_) => "stride doctor's answer could not be read"
+			OutputNotUtf8 | StdoutLimitExceeded | StderrLimitExceeded | LimitExceedsMax(_) => "the health check's answer could not be read"
 		}
 
 	# The envelope's data, decoded by the builtin JSON parser, which takes
@@ -152,7 +153,7 @@ DbHealth :: [].{
 			Err(_) =>
 				match refused {
 					Ok(r) => Unread(plain(r.error.message))
-					Err(_) => if (Str.is_empty(Str.trim(out))) Unread("stride doctor answered nothing") else Unread("this stride answers doctor without the areas the window reads - update stride")
+					Err(_) => if (Str.is_empty(Str.trim(out))) Unread("the health check answered nothing") else Unread("this stride's health check lacks the areas the window reads - update stride")
 				}
 		}
 	}
@@ -160,6 +161,22 @@ DbHealth :: [].{
 	# engine text as the window draws it (DbKit.plain)
 	plain : Str -> Str
 	plain = DbKit.plain
+
+	# Doctor's answer as the window says it: every reason and step in the
+	# coach's words beside a coach agent, and each command read plainly as a
+	# terminal step without one (core Say.step).
+	spoken : Bool, HealthRead -> HealthRead
+	spoken = |agent, h|
+		match h {
+			Read(d) => {
+				s = |t| Say.step(agent, t)
+				item = |i| { ..i, value: s(i.value), evidence: s(i.evidence), next: s(i.next) }
+				m = d.markers
+				Read({ ..d, verdict: s(d.verdict), areas: List.map(d.areas, |a| { ..a, summary: s(a.summary), items: List.map(a.items, item) }), markers: { ..m, efficiency: { ..m.efficiency, reason: s(m.efficiency.reason) }, durability: { ..m.durability, reason: s(m.durability.reason) }, work_share: { ..m.work_share, reason: s(m.work_share.reason), next: s(m.work_share.next) } } })
+			}
+
+			_ => h
+		}
 
 	# whether doctor found anything to check: some area's verdict other than
 	# sound, which lights the health tab's gold dot
@@ -195,8 +212,8 @@ DbHealth :: [].{
 				Unread(why) => why
 				_ => ""
 			}
-		said(parse_health("")) == "stride doctor answered nothing"
-			and said(parse_health("{\"schema_version\":\"4\",\"data\":{\"activities\":3}}")) == "this stride answers doctor without the areas the window reads - update stride"
+		said(parse_health("")) == "the health check answered nothing"
+			and said(parse_health("{\"schema_version\":\"4\",\"data\":{\"activities\":3}}")) == "this stride's health check lacks the areas the window reads - update stride"
 			and said(parse_health("{\"schema_version\":4,\"error\":{\"code\":\"database_error\",\"message\":\"database is locked\"}}")) == "database is locked"
 			and run_why(CommandNotFound) == "stride is not installed where the window looks for it"
 			and run_why(Busy) == "the window is running as many programs as it allows"

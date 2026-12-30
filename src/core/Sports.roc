@@ -504,14 +504,14 @@ Sports :: [].{
 	# the word `stride tell` takes for the sport (run, ride, row or
 	# swim), or `<sport>` for any of them.
 	tell_effort_how : Str -> Str
-	tell_effort_how = |sport| "Tell stride one recent best effort for each sport you train, so your history is scored from today: run `stride setup` in a terminal, or `stride tell ${sport} <effort>`"
+	tell_effort_how = |sport| "Tell stride one recent best effort for each sport you train, so your history is scored from today: `stride setup`, or `stride tell ${sport} <effort>`"
 
 	# The same step in the coach's words, which the window shows beside a
 	# coach agent (core Say.coach_or).
 	tell_effort_coach : Str
 	tell_effort_coach = "Tell the coach one recent race or best time for each sport you train, and stride scores your sessions from today."
 
-	expect tell_effort_how("<sport>") == "Tell stride one recent best effort for each sport you train, so your history is scored from today: run `stride setup` in a terminal, or `stride tell <sport> <effort>`" and Str.contains(tell_effort_how("ride"), "`stride tell ride <effort>`")
+	expect tell_effort_how("<sport>") == "Tell stride one recent best effort for each sport you train, so your history is scored from today: `stride setup`, or `stride tell <sport> <effort>`" and Str.contains(tell_effort_how("ride"), "`stride tell ride <effort>`")
 
 	# The sports a told effort could set a threshold for, by the word
 	# `stride tell` takes (run, ride, row on an erg, swim), that the

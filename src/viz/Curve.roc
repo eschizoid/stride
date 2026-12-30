@@ -6,6 +6,7 @@ import core.Fit
 import core.Fmt
 import core.Sports
 import core.Units
+import core.Say
 import BestsNote
 import Career
 import Chart
@@ -484,16 +485,15 @@ Curve :: [].{
 				Pace(sp) => Sports.speed_scores(Sports.population_family(sp))
 				Power(_) => Bool.True
 			}
-		if (info.thr_known and info.fit.ok and scores and v > 0) Ok({ v, label: "${if (info.told) "told " else if (info.unjudged) "unjudged " else ""}${if (pace) "threshold" else "FTP"} ${v_text(curve, units, v)}", told: info.told })
+		if (info.thr_known and info.fit.ok and scores and v > 0) Ok({ v, label: "${if (info.told) "told " else ""}${if (pace) "threshold" else "FTP"}${if (info.unjudged and !(info.told)) ", ${Say.not_confirmed}" else ""} ${v_text(curve, units, v)}", told: info.told })
 		else Err(NoThreshold)
 	}
 
 	# How to tell stride one recent effort for a sport, in setup's words
-	# (Sports.tell_effort_how), its commands unmarked as the health tab draws
-	# the engine's: a command is drawn whole, and the longest outruns the
-	# narrowest card, where prose wraps.
+	# (Sports.tell_effort_how), which the note reads in the coach's words
+	# beside a coach agent and as a terminal step without one (Say.step).
 	tell_words : Str -> Str
-	tell_words = |sport| Str.replace_each(Sports.tell_effort_how(sport), "`", "")
+	tell_words = |sport| Sports.tell_effort_how(sport)
 
 	# The word `stride tell` takes for the sport whose threshold a
 	# curve draws, "" where no told effort sets one (ADR 0032): a ride's
@@ -564,7 +564,7 @@ Curve :: [].{
 	# None until doctor answers, and none for a curve no told sport names;
 	# the view says unjudged_words then.
 	unjudged_words : Str
-	unjudged_words = "heart rate judged none of the bests behind it, so it may stand on easy sessions; heart rate on one hard session, a marked test or a best effort told to stride settles it"
+	unjudged_words = "with no heart rate, stride can't tell whether those sessions were hard, so it may come from easy sessions"
 
 	unjudged_words_of : Str, Db.HealthRead -> List(Str)
 	unjudged_words_of = |curve, health|
@@ -633,7 +633,7 @@ Curve :: [].{
 			} else if info.told {
 				{ status: "told ${thr_name} ${shown}", tone: Set, bullets: info.told_words }
 			} else if info.unjudged {
-				{ status: "unjudged ${thr_name} ${shown}", tone: Attention, bullets: if (List.is_empty(info.told_words)) [unjudged_words] else info.told_words }
+				{ status: "${thr_name} ${shown}, ${Say.not_confirmed}", tone: Attention, bullets: if (List.is_empty(info.told_words)) [unjudged_words] else info.told_words }
 			} else if due {
 				why =
 					if (info.fit.points < 2.0) "too few hard 5 to 20-minute efforts in the ${now_name(days)} to check your ${thr_name}"
@@ -667,6 +667,11 @@ Curve :: [].{
 			data: info.span_note,
 		}
 	}
+
+	# a note as the window says it: each step in the coach's words beside a
+	# coach agent and each command read as a terminal step without one
+	spoken_note : Bool, BestsNote.Note -> BestsNote.Note
+	spoken_note = |agent, n| { ..n, status: Say.step(agent, n.status), bullets: List.map(n.bullets, |b| Say.step(agent, b)), data: Say.step(agent, n.data) }
 
 	# the window's bests the fit reads: this window's bests that exist at
 	# the durations the engine's fit reads (core Fit.fit_secs), never the
@@ -946,7 +951,7 @@ Curve :: [].{
 		days = model.curve.shown.days
 		win = model.win
 		bs = model_bests(model)
-		info = { ..model.curve.info, told_words: if (model.curve.info.unjudged) unjudged_words_of(curve, model.health.read) else told_words_of(curve, model.health.read), tell: List.contains(model.curve.owed, told_sport(curve)) }
+		info = { ..model.curve.info, why: Say.step(model.coach.on, model.curve.info.why), next: Say.step(model.coach.on, model.curve.info.next), told_words: if (model.curve.info.unjudged) unjudged_words_of(curve, Db.spoken(model.coach.on, model.health.read)) else told_words_of(curve, Db.spoken(model.coach.on, model.health.read)), tell: List.contains(model.curve.owed, told_sport(curve)) }
 		left = Theme.edge_l
 		right = Theme.right_edge(win.w)
 		content = right - left
@@ -965,7 +970,7 @@ Curve :: [].{
 		chg_w = widest(List.append(List.map(rows0, |r| r.change.text), "change"))
 		need = 2.0 * inset + name_w + now_w + prev_w + chg_w + 3.0 * col_gap
 		side_w0 = F32.max(need, F32.min(side_most, content * side_share))
-		said = note_of(curve, units, days, info, bs)
+		said = spoken_note(model.coach.on, note_of(curve, units, days, info, bs))
 		# the note's and the curve line's words, measured once for every width
 		# the card is weighed at
 		note_ws = BestsNote.measured(measure, said)
@@ -1534,7 +1539,7 @@ Curve :: [].{
 		} else if info.told {
 			{ text: Str.join_with(List.prepend(info.told_words, "Told ${thr_name} ${shown}"), " - "), due: Bool.False }
 		} else if info.unjudged {
-			{ text: Str.join_with(List.prepend(if (List.is_empty(info.told_words)) [unjudged_words] else info.told_words, "Unjudged ${thr_name} ${shown}"), " - "), due: Bool.True }
+			{ text: Str.join_with(List.prepend(if (List.is_empty(info.told_words)) [unjudged_words] else info.told_words, BestsNote.raised("${thr_name} ${shown}, ${Say.not_confirmed}")), " - "), due: Bool.True }
 		} else if due {
 			why =
 				if (info.fit.points < 2.0) "too few hard 5 to 20-minute efforts in the ${now_name(days)} to check your ${thr_name}"
