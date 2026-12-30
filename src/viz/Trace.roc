@@ -550,7 +550,7 @@ Trace :: [].{
 	note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	note_rows = |model, measure|
 		if wbal_unknown(model) {
-			reason_rows(measure, Say.step_marked(model.coach.on, model.trace.wbal.why), (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
+			said_rows(measure, model.coach.on, model.trace.wbal.why, (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
 		} else {
 			[]
 		}
@@ -558,6 +558,12 @@ Trace :: [].{
 	# the engine's reason as a note's rows `w` wide, its status in the key
 	reason_rows : Scene.Measure, Str, F32 -> List(BestsNote.Row)
 	reason_rows = |measure, why, w| BestsNote.rows(measure, { status: "", tone: Unused, bullets: reason_bullets(why), data: "" }, w, All)
+
+	# reason_rows as the view says them: each command clause in the coach's
+	# words beside a coach agent, and a command left read as a terminal step
+	# (core Say), its backticks kept for the data face
+	said_rows : Scene.Measure, Bool, Str, F32 -> List(BestsNote.Row)
+	said_rows = |measure, agent, why, w| BestsNote.rows(measure, { status: "", tone: Unused, bullets: List.map(reason_bullets(if (agent) Say.for_coach(why) else why), Say.in_terminal_marked), data: "" }, w, All)
 
 	# The engine's reason as bullets: the words before its first "; " and
 	# those after, each a sentence as a note's bullet says it.

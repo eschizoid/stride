@@ -676,7 +676,7 @@ expect {
 	rows = Trace.note_rows(gone, GateKit.measure)
 	!(Trace.wbal_drawn(gone)) and !(List.contains(List.map(ss, series_kind), "beside"))
 		and List.map(keys, |k| k.text) == ["power (W, left)", "W′ balance: not known"] and gold
-		and List.map(rows, row_texts) == [["No fit stood before this ride."], ["A marked test would set one,", "stride mark <id> cp3-12"]]
+		and List.map(rows, row_texts) == [["No fit stood before this ride."], ["A marked test would set one, in a terminal:", "stride mark <id> cp3-12"]]
 		and List.all(rows, opens_bullet)
 		and faces("No fit stood before this ride.") == [Prose] and faces("stride mark <id> cp3-12") == [Data]
 		and !(List.any(placed, |p| p.item.color == Theme.gold_c))
