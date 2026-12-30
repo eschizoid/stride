@@ -332,7 +332,7 @@ Plan :: [].{
 	ladder_box : Ui.Model -> Labels.Rect
 	ladder_box = |model| {
 		lad = ladder(model)
-		y = lad.top - Theme.card_pad
+		y = lad.card_y
 		full = model.win.h - card_foot - y
 		rows = List.fold(lad.heights, 0.0, |a, h| a + h)
 		hug = lad.top + rows + strip_gap + 13.0 + Theme.card_pad - y
@@ -360,13 +360,18 @@ Plan :: [].{
 	# update: every row's height, where the list starts, and its room, which
 	# runs down to the `more below` line over the load strip, so the list
 	# fills the window's height whatever its rows' heights.
-	ladder : Ui.Model -> { heights : List(F32), top : F32, room : F32, cols : U64, wide : U64 }
+	ladder : Ui.Model -> { heights : List(F32), top : F32, room : F32, cols : U64, wide : U64, card_y : F32 }
 	ladder = |model| {
 		cols = Wrap.cols_for((if (wx_shown(model)) wx_x(model) else status_x(model)) - 16.0 - text_at(model.win.w), 7.2)
 		wide = Wrap.cols_for(status_x(model) - 16.0 - text_at(model.win.w), 7.2)
-		top = 100.0 + (today_card(model)).h + Theme.card_gap + Theme.card_pad
+		base = 100.0 + (today_card(model)).h + Theme.card_gap + Theme.card_pad
+		heights = List.map2(model.plan.rows, wx_twos(model), |p, two| row_height(p, if (p.past) wide else cols, text_drop(model.win.w), two))
+		# a list that overflows keeps the room of its "more above" line over
+		# its first row, inside the card
+		over = List.fold(heights, 0.0, |a, h| a + h) > (model.win.h - list_foot - base).max(30.0)
+		top = if (over) base + Scroll.more_room else base
 		room = (model.win.h - list_foot - top).max(30.0)
-		{ heights: List.map2(model.plan.rows, wx_twos(model), |p, two| row_height(p, if (p.past) wide else cols, text_drop(model.win.w), two)), top, room, cols, wide }
+		{ heights, top, room, cols, wide, card_y: base - Theme.card_pad }
 	}
 
 	# the model with the ladder resting on a row's top, as a fixture asks

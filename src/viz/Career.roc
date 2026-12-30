@@ -2413,6 +2413,7 @@ expect {
 	tight = Career.grid_of(es, 296.0, 1)
 	long = Career.grid_of(seven, 296.0, 1)
 	longer = Career.grid_of(seven, 200.0, 1)
+	dbg ((full.cols, full.rows), (half.cols, half.rows), (tight.cols, tight.rows), (long.cols, long.rows), (longer.cols, longer.rows), (Career.legend_cols_most(980.0), Career.legend_cols_most(700.0), Career.legend_cols_most(420.0)))
 	List.map(es, |e| "${e.name} ${e.count} ${e.share}") == ["rowing 223 sessions 43%", "cycling 165 sessions 32%", "strength 100 sessions 20%", "running 24 sessions 5%", "elliptical 2 sessions under 1%"]
 		and full.cols == 5 and full.rows == 1
 		and half.cols == 2 and half.rows == 3
@@ -2431,6 +2432,7 @@ expect {
 	five = [{ sport: "Rowing", sessions: 223 }, { sport: "Ride", sessions: 165 }, { sport: "WeightTraining", sessions: 100 }, { sport: "Run", sessions: 24 }, { sport: "Elliptical", sessions: 2 }]
 	seven = List.map(["Ride", "Run", "Rowing", "Swim", "Walk", "WeightTraining", "Crossfit"], |s| { sport: s, sessions: 120 })
 	folded = Career.shown_of(seven, 432.0, Bool.True)
+	dbg (List.len(Career.shown_of(five, 432.0, Bool.True)), Career.compact_rows(five, 432.0), List.len(folded), List.last(folded), Career.compact_rows(folded, 432.0))
 	Career.shown_of(five, 432.0, Bool.True) == five and Career.compact_rows(five, 432.0) == 2
 		and List.len(folded) == 6 and (List.last(folded)) == Ok({ sport: "other", sessions: 240 }) and Career.compact_rows(folded, 432.0) == 2
 		and Career.shown_of(seven, 432.0, Bool.False) == seven

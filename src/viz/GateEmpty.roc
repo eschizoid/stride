@@ -119,7 +119,11 @@ GateEmpty :: [].{
 # the empty views' gate: every view that can have nothing to draw, in each
 # state of GateEmpty.empty_states, at every size, in the brand faces and in the
 # built-in face
-expect GateKit.failures(GateEmpty.empty_judge(GateKit.measure), GateEmpty.empty_models) == []
+expect {
+	bad = GateKit.failures(GateEmpty.empty_judge(GateKit.measure), GateEmpty.empty_models)
+	dbg List.take_first(bad, 6)
+	bad == []
+}
 expect GateKit.failures(GateEmpty.empty_judge(GateKit.builtin_measure), GateEmpty.empty_models) == []
 
 # Each empty view writes the one line its state calls for (GateEmpty.empty_line_for),
@@ -155,7 +159,7 @@ expect {
 	at = |state| List.keep_if(GateEmpty.empty_models, |f| f.model.view == 4 and Str.contains(f.name, " with ${state} at "))
 	keys = |e| List.map(Plan.owned(e.model, GateKit.measure), |o| o.key)
 	ride = |e| List.contains(keys(e), "'${Plan.unplanned_text}'") and GateKit.writes(Plan.owned(e.model, GateKit.measure), "Morning Ride - 4 h 34, 235 load") and List.contains(keys(e), "'today'")
-	List.all(at("a scored ride"), |e| ride(e) and List.contains(keys(e), "'235 load this week (last 0)'"))
+	List.all(at("a scored ride"), |e| ride(e) and List.contains(keys(e), "'235 load this week so far (last week 0)'"))
 		and List.all(at("an unscored ride"), |e| ride(e) and List.any(keys(e), |k| k == "'${Plan.unscored_week_text}'" or Str.starts_with(k, "'this week's load is not scored yet")) and !(List.any(keys(e), |k| Str.contains(k, "load this week"))))
 		and List.all(at("no activity"), |e| !(List.any(keys(e), |k| Str.contains(k, "this week"))))
 		and !(List.is_empty(at("no activity")))

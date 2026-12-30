@@ -188,7 +188,11 @@ expect {
 	bad == []
 }
 expect GateKit.failures(|m| GateKit.judge(Zones.owned(m, GateKit.builtin_measure), Zones.marks(m, GateKit.builtin_measure)), GateWeeks.weeks_models(6)) == []
-expect GateKit.failures(|m| GateKit.judge(Ramp.owned(m, GateKit.measure), Ramp.marks(m, GateKit.measure)), GateWeeks.weeks_models(7)) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Ramp.owned(m, GateKit.measure), Ramp.marks(m, GateKit.measure)), GateWeeks.weeks_models(7))
+	dbg List.take_first(bad, 4)
+	bad == []
+}
 expect GateKit.failures(|m| GateKit.judge(Ramp.owned(m, GateKit.builtin_measure), Ramp.marks(m, GateKit.builtin_measure)), GateWeeks.weeks_models(7)) == []
 
 # wherever the zones chart draws, every week with polarized time is a share
@@ -307,7 +311,8 @@ expect List.all(
 	|e| {
 		named = Ramp.named_cxs(e.model, GateKit.measure)
 		chips = List.map(Ramp.chipped(e.model, GateKit.measure), |c| c.cx)
-		dbg (e.name, List.len(named), List.len(Ramp.bars(e.model)))
+		placed0 = List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.item.text != Ramp.week_row and p.item.text != Ramp.load_row)
+		dbg (e.name, List.map(List.keep_if(placed0, |p| (p.box.y - Weeks.figure_row(e.model.win.h)).abs() < 0.01 or p.item.text == "so far"), |p| (p.item.text, p.box.x, p.box.y)))
 		GateWeeks.week_rows(List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.item.text != Ramp.week_row and p.item.text != Ramp.load_row), List.map(List.keep_if(Ramp.bars(e.model), |b| List.contains(named, b.cx)), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, GateKit.measure)).y, running: b.drawn and b.running and List.contains(chips, b.cx) and Ramp.so_far_room(e.model, GateKit.measure), figure: Weeks.load_text(b.w) != "" }), e.model.win.h)
 			and (Theme.narrow(e.model.win.w) or List.len(named) == List.len(Ramp.bars(e.model)))
 	},

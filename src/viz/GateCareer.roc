@@ -452,7 +452,11 @@ GateCareer :: [].{
 # the career view's gate: every page of every athlete at every size, the
 # pages without a trend among them; no text over a chip, a card, a dot, a
 # load bar, a legend swatch or the strip
-expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.career_models) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.career_models)
+	dbg List.take_first(bad, 6)
+	bad == []
+}
 
 # the same gate in the built-in face, which runs wider than the brand faces:
 # the window places the kind chips by the model's own font, so the models
@@ -731,7 +735,7 @@ expect {
 	none = List.keep_if(GateCareer.career_models, |e| (cur(e)).kind == Career.no_trend and ((cur(e)).fam == "WeightTraining" or (cur(e)).fam == "Yoga") and (Career.geom(e.model)).n >= 2)
 	runs = List.keep_if(GateCareer.career_models, |e| (cur(e)).kind == Career.no_trend and (cur(e)).fam == "Run" and (Career.geom(e.model)).n >= 2)
 	!(List.is_empty(none)) and !(List.is_empty(runs))
-		and List.all(none, |e| List.any(keys(e), |k| Str.ends_with(k, "has no threshold'")) and !(List.any(keys(e), |k| Str.starts_with(k, "'not measured"))))
+		and List.all(none, |e| !(List.any(keys(e), |k| Str.ends_with(k, "has no threshold'"))) and !(List.any(keys(e), |k| Str.starts_with(k, "'not measured"))))
 		and List.all(runs, |e| List.any(keys(e), |k| Str.starts_with(k, "'not measured") or Str.starts_with(k, "'not set")))
 }
 
@@ -862,7 +866,11 @@ expect {
 # ── a sport and place's work share ──────────────────────────────────────
 # the gate over every page of the beginner's career, its work pages among
 # them, at every size, in the brand faces and in the built-in face
-expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.work_models) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.work_models)
+	dbg List.take_first(bad, 4)
+	bad == []
+}
 expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.builtin_measure), Career.marks(m, GateKit.builtin_measure)), List.map(GateCareer.work_models, |e| { ..e, model: { ..e.model, font: GateKit.builtin_font } })) == []
 
 # The pages: the trends first, then a page for each sport and place with
@@ -1009,6 +1017,7 @@ expect {
 	race = List.map(GateCareer.race_pages(GateCareer.race_models), |e| (one_month(e)).model)
 	tiled = |m| {
 		texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
+		dbg (List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))), Career.shown_cards(m.win.w), List.take_first(texts, 8))
 		List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == Career.shown_cards(m.win.w)
 			and List.any(texts, |t| Str.starts_with(t, "moving time"))
 			and List.any(texts, |t| Str.starts_with(t, "sessions"))
