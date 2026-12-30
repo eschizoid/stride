@@ -4,6 +4,7 @@ import core.Sports
 import core.Load
 import core.WorkShare
 import core.Cadence
+import core.Say
 import Metrics
 import WorkRest
 import Render
@@ -647,7 +648,9 @@ RenderActivity :: [].{
 				unscored_n = List.fold(open, 0, |a, r| a + r.n)
 				why = (List.first(open)).map_ok(|r| r.why).ok_or("no_signal")
 				scored_text = if (List.is_empty(scored)) "" else "scored from ${Str.join_with(scored, ", ")}, which ${if (List.len(scored) == 1) "needs" else "need"} no threshold"
-				unscored_text = if (unscored_n == 0) "" else "${unscored_n.to_str()} unscored: ${unscored_why(why, f)}"
+				many = unscored_n > 1
+				cause = if (List.contains(Sports.strength_like, f)) "no heart rate or rating to score ${if (many) "them" else "it"} from" else unscored_why(why, f)
+				unscored_text = if (unscored_n == 0) "" else "${unscored_n.to_str()} ${if (many) "sessions have" else "session has"} no load: ${cause} - ${Say.rate_step(many)}"
 				{ name: Sports.plain_name(f), how: Str.join_with(List.keep_if([scored_text, unscored_text], |t| !(Str.is_empty(t))), "; ") }
 			},
 		)
@@ -1423,8 +1426,8 @@ expect RenderActivity.progress_group_label(Metric, "Walk", "Morning Walk", Simil
 # sessions says why, by the reason its sessions carry
 expect RenderActivity.scored_without_threshold([{ fam: "Walk", lm: "imputed", n: 30, why: "" }, { fam: "Walk", lm: "hr_zones", n: 10, why: "" }, { fam: "Walk", lm: "none", n: 4, why: "too_few_measured" }, { fam: "Yoga", lm: "hr_zones", n: 3, why: "" }, { fam: "Yoga", lm: "none", n: 1, why: "no_signal" }])
 	== [
-		{ name: "walking", how: "scored from your median for the sport, time in heart-rate zones, which need no threshold; 4 unscored: no power, heart rate or rating, and fewer than 5 measured walking sessions in the 90 days before it to fill its load from" },
-		{ name: "yoga", how: "scored from time in heart-rate zones, which needs no threshold; 1 unscored: no heart rate and no rating" },
+		{ name: "walking", how: "scored from your median for the sport, time in heart-rate zones, which need no threshold; 4 sessions have no load: no power, heart rate or rating, and fewer than 5 measured walking sessions in the 90 days before it to fill its load from - rate how hard they felt on Strava, or `stride rate <id> <1-10>`" },
+		{ name: "yoga", how: "scored from time in heart-rate zones, which needs no threshold; 1 session has no load: no heart rate or rating to score it from - rate how hard it felt on Strava, or `stride rate <id> <1-10>`" },
 	]
 
 # A rep's line carries its cadence beside its power over the seconds to the

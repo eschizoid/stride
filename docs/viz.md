@@ -85,12 +85,12 @@ sport from the first drawn week on; on a narrow window the load mode writes it o
 weeks' load is enough of an estimate to matter (core `Load.estimated_matters`, the rule `review`, `load` and `compare`
 read), the load mode's note adds the share
 (`73% of this load is estimated; a rating on Strava scores a session from your effort`). When the engine seeded fitness
-and fatigue (ADR 0029), the same row labels the seed after that count, or alone ("fitness and fatigue start at 50.0 on
-2026-10-20, seeded from the history's first four weeks"), the start `stride summary` names, while the seed still moves
+and fatigue (ADR 0029), the same row labels the seed after that count, or alone ("your history starts on 2026-10-20, so
+fitness and fatigue start at 50.0, the average of its first four weeks"), the start `stride summary` names, while the seed still moves
 the numbers the view draws: under 90 days from the history's first day to the board's today, to the load mode's first
 drawn week, and to the oldest day on the log's page, whose caption carries the label after the page's position. The
 career page draws every month from the first, so its fitness chart labels a seeded start for as long as the history has
-one ("fitness starts on 2026-10-20, seeded from the history's first four weeks"), on a page whose fitness line holds the
+one ("fitness starts on 2026-10-20 at the average of the history's first four weeks"), on a page whose fitness line holds the
 history's first month. A start from zero writes nothing. The legend's row, right of the legend inside the chart card,
 names each sport family with load on a measured day the range draws beside its own fitness and fatigue, fittest first,
 and then every other family as the earlier sports ("fitness / fatigue by sport: cycling 34.0 / 40.1, strength 13.3 /
@@ -2630,15 +2630,16 @@ and `change`. Beside the coach panel, at 650 by 494 points, the card holds the o
 status line in view, and a ninth row would push that line out of it; the 15-minute best stays a point on the curve, and
 a row of `stride power-curve`'s table and JSON. A power cell carries its unit (`320 W`); a pace cell leaves it to the
 card's title, which names it once (`your bests /km`). The change is the percent a power best moved, whole (`-25 %`), or
-the seconds a pace moved (`-10 s`, faster), teal for a gain, coral for a loss and `same` in grey when it rounds to
+the seconds a pace moved, with its direction (`10 s faster`), teal for a gain, coral for a loss and `same` in grey when it rounds to
 nothing; a best only one window holds shows `-`.
 
-Under the table, in the muted ink, one sentence on what would lift the curve: where it fell most, the efforts that train
-that end (`Sprints and 1-minute efforts would bring the left of the curve back up.`); with no fall, the longest duration
-with no best this window; with neither, that harder efforts lift all of it. Over bests the engine reads as easy efforts
-in both windows, the sentence says what the curve shows instead and asks for no harder effort:
-`These bests come from easy walks: the curve shows the pace your easy walks hold at each duration, not a limit.`, or,
-with a duration that has no best, the session that puts one there.
+Under the table, in the muted ink, one sentence on what the curve shows and why, never what would move it (ADR 0012): a
+curve level from its shortest rung says no shorter effort went past that best
+(`No effort under 5 minutes in the last 90 days went above 277 W, so the curve is flat from 5 seconds to 5 minutes.`), a
+curve level at every duration says so, a duration with no best says the window holds none there, and with an earlier
+window to compare and nothing fallen, `Nothing fell against the 90 days before.`; a fall the headline names leaves it
+empty. Over bests the engine reads as easy efforts in both windows, the sentence says what the curve shows:
+`These bests come from easy walks: the curve shows the pace your easy walks hold at each duration, not a limit.`
 
 Under a hairline, the note on the threshold (`src/viz/BestsNote.roc`), in three levels that read apart. A status line in
 the bright ink behind a dot in the health tab's verdict colours: teal for a threshold that is set, gold for one that

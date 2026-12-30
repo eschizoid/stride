@@ -2,6 +2,7 @@ import "fixtures/doctor-told.json" as doctor_told : Str
 import "fixtures/doctor-unjudged.json" as doctor_unjudged : Str
 import core.Sports
 import core.Bus
+import core.Say
 import BestsNote
 import Chart
 import Curve
@@ -129,7 +130,7 @@ GateCurve :: [].{
 		pace = Str.starts_with(m.curve.family, "pace:")
 		why = if (pace) "best 20 minutes 6:40 ${Curve.col_unit("pace:Run", Metric)}, with 0:00 above zone 3 at most; a threshold pace needs 5:00 there in one of them" else "best 20 minutes 108 W, with 0:10 above zone 3 at most; an FTP needs 5:00 there in one of them"
 		next = if (pace) "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> 5k`" else "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> ftp20`"
-		span = if (pace) "Read between a sparse recording's samples: the 5-minute best over 5:13, the 10-minute best over 10:06, the 20-minute best over 20:17 of moving time." else ""
+		span = if (pace) "Your recordings have few points, so these bests are measured over 5:13, 10:06 and 20:17 of moving time rather than exactly 5, 10 and 20 minutes." else ""
 		{ ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, why, next, easy_only: Bool.True, span_note: span, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True } } } }
 	}
 
@@ -207,12 +208,12 @@ expect {
 		and shows("Test due: FTP now ") and shows("Your 5, 10 and 20-minute bests of the last 60 days were not flat out.") and shows("Too few hard 5 to 20-minute efforts in the last 90 days")
 		and shows("Set by your test on 10-27.")
 		and shows("no test due") and shows("Critical power ")
-		and shows("a marked test: stride mark <id> 5k") and shows("a marked test: stride mark <id> ftp20") and shows("Read between a sparse recording's samples: the 5-minute best over 5:13")
+		and shows("a marked test in a terminal: stride mark <id> 5k") and shows("a marked test in a terminal: stride mark <id> ftp20") and shows("Your recordings have few points, so these bests are measured over 5:13")
 		and shows("the 90 days before: no runs with a recorded pace")
 		and List.any(models, |f| List.any(Curve.scene(f.model, GateKit.measure), |p| p.item.text == "same"))
 		and (shows(" is where it was.") or shows(" are where they were.") or shows(" held at ")) and shows(" is down") and shows(" is up") and shows(" is faster")
 		and shows("Nothing in the 90 days before to compare with")
-		and shows("would bring the") and shows("would put a best on the curve")
+		and (shows("so the curve is flat from") or shows("Every duration from") or shows("Nothing fell against") or shows("so the curve has none there"))
 		and shows("Your FTP could not be read from stride")
 		and shows("From your best 20 minutes of the last 60 days, higher than your test on 10-27.")
 		and shows("stand up paddling")
@@ -434,7 +435,7 @@ expect {
 	reasons = List.keep_if(GateCurve.story_models, |f| Str.ends_with(f.name, " engine reason") and Curve.has_records(f.model))
 	!(List.is_empty(fresh))
 		and List.any(fresh, |f| sport(f) != "")
-		and List.all(fresh, |f| if (sport(f) == "") !(tells(f)) else List.len(said(f)) == 2 and List.last(said(f)) == Ok(BestsNote.sentence(Curve.tell_words(sport(f)))))
+		and List.all(fresh, |f| if (sport(f) == "") !(tells(f)) else List.len(said(f)) == 2 and List.last(said(f)) == Ok(BestsNote.sentence(Say.step_marked(f.model.coach.on, Curve.tell_words(sport(f))))))
 		and List.all(fresh, |f| !(tells(asked(f))))
 		and !(List.is_empty(reasons)) and List.all(reasons, |f| !(tells(f)))
 }

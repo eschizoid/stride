@@ -124,15 +124,15 @@ DbHealth :: [].{
 		}
 		match got {
 			Ok(d) => {
-				item = |i| { label: plain(i.label), value: plain(i.value), evidence: plain(i.evidence), next: plain(i.next), reason_code: i.reason_code }
-				area = |a| { area: a.area, state: a.state, summary: plain(a.summary), items: List.map(a.items, item) }
+				item = |i| { label: plain(i.label), value: DbKit.stepped(i.value), evidence: DbKit.stepped(i.evidence), next: DbKit.stepped(i.next), reason_code: i.reason_code }
+				area = |a| { area: a.area, state: a.state, summary: DbKit.stepped(a.summary), items: List.map(a.items, item) }
 				m = d.data.markers
 				reason = match why {
-					Ok(w) => plain(w.data.markers.durability.reason)
+					Ok(w) => DbKit.stepped(w.data.markers.durability.reason)
 					Err(_) => ""
 				}
 				eff_reason = match eff_why {
-					Ok(w) => plain(w.data.markers.efficiency.reason)
+					Ok(w) => DbKit.stepped(w.data.markers.efficiency.reason)
 					Err(_) => ""
 				}
 				du = m.durability
@@ -140,14 +140,14 @@ DbHealth :: [].{
 					Ok(s) => {
 						w = s.data.markers.work_share
 						next = match share_next {
-							Ok(n) => plain(n.data.markers.work_share.next)
+							Ok(n) => DbKit.stepped(n.data.markers.work_share.next)
 							Err(_) => ""
 						}
-						{ known: w.known, name: plain(w.name), early_pct: w.early_pct, late_pct: w.late_pct, early_longest_s: w.early_longest_s, late_longest_s: w.late_longest_s, reason: plain(w.reason), next }
+						{ known: w.known, name: plain(w.name), early_pct: w.early_pct, late_pct: w.late_pct, early_longest_s: w.early_longest_s, late_longest_s: w.late_longest_s, reason: DbKit.stepped(w.reason), next }
 					}
 					Err(_) => no_work_share
 				}
-				Read({ verdict: plain(d.data.verdict), areas: List.map(d.data.areas, area), markers: { efficiency: { known: m.efficiency.known, name: plain(m.efficiency.name), lens: m.efficiency.lens, delta_pct: m.efficiency.delta_pct, reason: eff_reason }, durability: { known: du.known, drift_pct: du.drift_pct, held: du.held, reason }, zone_check: m.zone_check, work_share: ws }, told })
+				Read({ verdict: DbKit.stepped(d.data.verdict), areas: List.map(d.data.areas, area), markers: { efficiency: { known: m.efficiency.known, name: plain(m.efficiency.name), lens: m.efficiency.lens, delta_pct: m.efficiency.delta_pct, reason: eff_reason }, durability: { known: du.known, drift_pct: du.drift_pct, held: du.held, reason }, zone_check: m.zone_check, work_share: ws }, told })
 			}
 
 			Err(_) =>
@@ -188,14 +188,14 @@ DbHealth :: [].{
 		}
 
 	# doctor's answer is read whole, whatever else the envelope holds: a
-	# threshold's reason and what sets it arrive with the command's
-	# backticks dropped, and the zone check's numbers with their flags
+	# threshold's reason and what sets it arrive with their commands
+	# still marked, and the zone check's numbers with their flags
 	expect {
 		doc = "{\"schema_version\":\"4\",\"data\":{\"activities\":3,\"scored_by\":[{\"model\":\"hr\",\"n\":1}],\"areas\":[{\"area\":\"DATA\",\"items\":[],\"summary\":\"3 activities, each dated and scored\",\"state\":\"sound\"},{\"area\":\"THRESHOLDS\",\"items\":[{\"evidence\":\"one running session in 60 days holds a 20-minute best\",\"label\":\"running\",\"next\":\"a second session sets it; `stride mark <id> 5k` marks one\",\"reason_code\":\"one_best\",\"value\":\"no pace\"}],\"summary\":\"0 of 1 set; none yet for running\",\"state\":\"check\"}],\"markers\":{\"durability\":{\"date\":\"\",\"drift_pct\":0,\"held\":false,\"known\":false,\"moving_time\":0,\"name\":\"\",\"sport\":\"\"},\"efficiency\":{\"delta_pct\":6.4,\"early\":1.2,\"early_sessions\":3,\"known\":true,\"late\":1.3,\"late_sessions\":4,\"lens\":\"power\",\"name\":\"indoor cycling\",\"setting\":\"indoor\",\"since\":\"2026-09-14\",\"sport\":\"VirtualRide\"},\"zone_check\":{\"age\":0,\"age_known\":false,\"basis\":\"setting\",\"finding\":\"fits\",\"implied_max\":189,\"known\":true,\"recorded_known\":true,\"recorded_max\":181,\"sessions_in_z4\":2,\"tanaka_max\":0,\"z4_start\":159}},\"verdict\":\"your data is sound; no threshold is set yet.\"}}"
 		match parse_health(doc) {
 			Read(d) =>
 				List.map(d.areas, |a| a.area) == ["DATA", "THRESHOLDS"]
-					and List.map(List.join(List.map(d.areas, |a| a.items)), |i| i.next) == ["a second session sets it; stride mark <id> 5k marks one"]
+					and List.map(List.join(List.map(d.areas, |a| a.items)), |i| i.next) == ["a second session sets it; `stride mark <id> 5k` marks one"]
 					and d.markers.efficiency.known and d.markers.efficiency.lens == "power" and (d.markers.efficiency.delta_pct - 6.4).abs() < 0.001
 					and !(d.markers.durability.known) and d.markers.zone_check.z4_start == 159
 					and health_flagged(Read(d))

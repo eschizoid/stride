@@ -20,19 +20,32 @@ Say :: [].{
 	# A terminal's text as a window without a coach says it: each command,
 	# set in backticks for a terminal, read as a step done in a terminal,
 	# "in a terminal: stride tell run 5k/25:00", the colon before it taken
-	# into that phrase; any other backticked text loses its backticks.
+	# into that phrase and said once in a text; any other backticked text
+	# loses its backticks.
 	in_terminal : Str -> Str
-	in_terminal = |text| {
+	in_terminal = |text| terminal_said(text, Bool.False)
+
+	# in_terminal keeping each command's backticks, for a view that sets a
+	# command in the data face (a note's bullets)
+	in_terminal_marked : Str -> Str
+	in_terminal_marked = |text| terminal_said(text, Bool.True)
+
+	terminal_said : Str, Bool -> Str
+	terminal_said = |text, marked| {
 		parts = Str.split_on(text, "`")
 		List.fold(
 			List.map_with_index(parts, |p, i| { p, i }),
 			"",
 			|acc, e| {
 				p = e.p
+				cmd = if (marked) "`${p}`" else p
 				if e.i % 2 == 0 {
 					Str.concat(acc, p)
 				} else if Str.starts_with(p, "stride ") {
-					if (Str.ends_with(acc, ": ")) "${Str.drop_suffix(acc, ": ")} in a terminal: ${p}" else if (acc == "" or Str.ends_with(acc, ". ")) "${acc}In a terminal: ${p}" else "${acc}in a terminal: ${p}"
+					if (Str.contains(acc, "in a terminal: ") or Str.contains(acc, "In a terminal: ")) "${acc}${cmd}"
+					else if (Str.ends_with(acc, ": ")) "${Str.drop_suffix(acc, ": ")} in a terminal: ${cmd}"
+					else if (acc == "" or Str.ends_with(acc, ". ")) "${acc}In a terminal: ${cmd}"
+					else "${acc}in a terminal: ${cmd}"
 				} else {
 					Str.concat(acc, p)
 				}
@@ -40,13 +53,20 @@ Say :: [].{
 		)
 	}
 
+	expect in_terminal("from today: `stride setup`, or `stride tell run <effort>`") == "from today in a terminal: stride setup, or stride tell run <effort>"
+		and in_terminal_marked("a marked test: `stride mark <id> 5k`") == "a marked test in a terminal: `stride mark <id> 5k`"
+
 	# ── an engine text's step, for a coach ─────────────────────────────────
 	# An engine text as the window says it: with a coach agent at hand, every
 	# command clause the engine writes in its words for a coach (for_coach),
 	# then any clause left read plainly (in_terminal); with none, the
-	# terminal's text read plainly.
+	# terminal's text read plainly. step_marked keeps each command's
+	# backticks, for a view that sets a command in the data face.
 	step : Bool, Str -> Str
 	step = |agent, text| in_terminal(if (agent) for_coach(text) else text)
+
+	step_marked : Bool, Str -> Str
+	step_marked = |agent, text| in_terminal_marked(if (agent) for_coach(text) else text)
 
 	# an engine text with each command clause the engine writes (clauses)
 	# in the coach's words
@@ -64,10 +84,14 @@ Say :: [].{
 		],
 		[
 			{ terminal: "a rating on Strava's save screen (\"How did that activity feel?\") or ${rate} scores one from your rating", coach: "rate how hard it felt on Strava, or tell the coach" },
+			{ terminal: rate_step(Bool.False), coach: "rate how hard it felt on Strava, or tell the coach" },
+			{ terminal: rate_step(Bool.True), coach: "rate how hard they felt on Strava, or tell the coach" },
 			{ terminal: "a rating (${rate}) or, with neither,", coach: "a rating on Strava or one told to the coach, or, with none of these," },
 			{ terminal: "a rating (${rate})", coach: "a rating on Strava or one told to the coach" },
 			{ terminal: "a run marked as a 5K or 3K test counts as all-out at every duration (${mark("5k")})", coach: "a run you tell the coach was a 5K or 3K test counts as all-out at every duration" },
 			{ terminal: "marked with `stride mark <id> tt30 --apply-zones`", coach: "you tell the coach was a test" },
+			{ terminal: "`stride setup` proposes them from your sessions' heart rates", coach: "the coach proposes them from your sessions' heart rates" },
+			{ terminal: "run `stride setup`, which proposes them from your activities' heart rates", coach: "ask the coach, who proposes them from your activities' heart rates" },
 		],
 		List.join(
 			List.map(
@@ -83,6 +107,14 @@ Say :: [].{
 		List.map(tells, |c| { terminal: " told to stride (`${c}`)", coach: " told to the coach" }),
 		List.map(["run", "ride", "row", "swim", "<sport>"], |s| { terminal: Sports.tell_effort_how(s), coach: Sports.tell_effort_coach }),
 	])
+
+	# The step that scores a session with no load, one or `many`: the
+	# athlete's rating of how hard it felt.
+	rate_step : Bool -> Str
+	rate_step = |many| "rate how hard ${if (many) "they" else "it"} felt on Strava, or ${rate}"
+
+	expect step(Bool.True, "1 session has no load - ${rate_step(Bool.False)}") == "1 session has no load - rate how hard it felt on Strava, or tell the coach"
+		and step(Bool.False, "2 sessions have no load - ${rate_step(Bool.True)}") == "2 sessions have no load - rate how hard they felt on Strava, or in a terminal: stride rate <id> <1-10>"
 
 	# `stride rate` as the engine writes it in a step
 	rate : Str
@@ -128,6 +160,19 @@ Say :: [].{
 	# reads today in UTC
 	utc_days : Str
 	utc_days = "days are counted in UTC until you set your timezone"
+
+	# ── where fitness starts ───────────────────────────────────────────────
+	# A seeded start (ADR 0029), said where fitness, fatigue or form are
+	# shown: the history's first day and the seed, the load held across
+	# its first four weeks, as a reading. The short form names no number,
+	# for a page that draws the line itself.
+	history_start : Str, Str -> Str
+	history_start = |first, seed| "your history starts on ${first}, so fitness and fatigue start at ${seed}, the average of its first four weeks"
+
+	history_start_short : Str -> Str
+	history_start_short = |first| "fitness starts on ${first} at the average of the history's first four weeks"
+
+	expect history_start("2026-10-08", "56.7") == "your history starts on 2026-10-08, so fitness and fatigue start at 56.7, the average of its first four weeks"
 
 	# ── a pace's change ───────────────────────────────────────────────────
 	# A pace's change in whole seconds, this pace against the one before,

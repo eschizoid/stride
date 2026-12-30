@@ -3,6 +3,7 @@ import rr.Draw
 import rr.Text
 import core.Fmt
 import core.Sports
+import core.Say
 import core.Units
 import CareerRaces
 import CareerWork
@@ -166,7 +167,7 @@ Career :: [].{
 			spd = I64.to_f64(v) / I64.to_f64(Db.spine_scale(kind))
 			if fam == "Rowing" or fam == "Swim" {
 				u = Sports.pace_unit(fam)
-				if (spd <= 0.0) "-" else Fmt.mmss((I64.to_f64(u.dist_m) / spd).round_to_i64_try().ok_or(0))
+				if (spd <= 0.0) "-" else Fmt.pace(I64.to_f64(u.dist_m) / spd)
 			} else {
 				Units.pace_from_speed(units, spd)
 			}
@@ -980,7 +981,7 @@ Career :: [].{
 	seed_text : Ui.Model, Db.CareerSpine -> Str
 	seed_text = |model, cur|
 		match List.first(cur.rows) {
-			Ok(r) if model.seed.seed > 0.0 and r.fit >= 0 => "fitness starts on ${model.seed.first}, seeded from the history's first four weeks"
+			Ok(r) if model.seed.seed > 0.0 and r.fit >= 0 => Say.history_start_short(model.seed.first)
 			_ => ""
 		}
 

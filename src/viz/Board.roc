@@ -370,7 +370,16 @@ Board :: [].{
 	stale_text : List(Str) -> Str
 	stale_text = |days|
 		match List.last(days) {
-			Ok(ld) => "data as of ${ld} - run stride analyze to refresh"
+			Ok(ld) => "data as of ${ld} - `stride analyze` scores what is new, then press R"
+			Err(_) => ""
+		}
+
+	# the stale line as the window says it: the coach's words beside a coach
+	# agent, a terminal step without one (core Say)
+	stale_said : Ui.Model -> Str
+	stale_said = |model|
+		match List.last(model.days) {
+			Ok(ld) => Say.coach_or(model.coach.on, "data as of ${ld} - ask the coach to score what is new, then press R", stale_text(model.days))
 			Err(_) => ""
 		}
 
@@ -1157,7 +1166,7 @@ Board :: [].{
 				[]
 			}
 		# bottom-right status corner, mirroring the hint line
-		stale = if (model.board.stale_found) [fix(Scene.prepared(model.board.stale, stale_text(model.days), 13.0, Prose, ink_faint), win_w - 40.0, win_h - 30.0, Right, panel)] else []
+		stale = if (model.board.stale_found) [fix(Scene.prose(stale_said(model), 13.0, ink_faint), win_w - 40.0, win_h - 30.0, Right, panel)] else []
 		# a line the board writes in place of its plot, inside the chart's
 		# card, in as many lines as the card's width needs
 		card = chart_card(model)

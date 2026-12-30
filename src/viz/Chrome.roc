@@ -485,7 +485,7 @@ Chrome :: [].{
 	seed_note : Db.Seed, I64 -> Str
 	seed_note = |seed, back|
 		if seed.seed > 0.0 and seed.age - back < 90 {
-			"fitness and fatigue start at ${Db.reading(F64.to_f32_wrap(seed.seed))} on ${seed.first}, seeded from the history's first four weeks"
+			Say.history_start(seed.first, Db.reading(F64.to_f32_wrap(seed.seed)))
 		} else {
 			""
 		}

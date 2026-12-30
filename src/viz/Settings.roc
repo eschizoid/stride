@@ -39,7 +39,7 @@ Settings :: [].{
 	hint_text = "click or ENTER edit   up/down choose   left/right pick   ESC cancel   wheel scroll   TAB ${Chrome.tab_word(15)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	checked_text : Str
-	checked_text = "Every change is checked by stride exactly as on the command line."
+	checked_text = "Every change is checked before it is saved."
 
 	# how long a change wears the ice, in ticks: a minute
 	fresh_ticks : U64
@@ -688,7 +688,7 @@ Settings :: [].{
 			Read(d) => ((List.first(List.keep_if(d.areas, |a| a.area == "ZONES"))).map_ok(|a| "${a.summary}. ")) ?? ""
 			_ => ""
 		}
-		"${from}A 30-minute time trial sets your own: stride mark <id> tt30 --apply-zones"
+		"${from}${Say.coach_or(model.coach.on, "A 30-minute time trial you tell the coach was a test sets your own.", "A 30-minute time trial sets your own: `stride mark <id> tt30 --apply-zones`")}"
 	}
 
 	# the Strava connection: connected or not, and never a stored value
@@ -696,7 +696,7 @@ Settings :: [].{
 	strava = |model, measure, w| {
 		on = model.settings.stored.connected
 		head = if (on) "Strava connected" else "Strava not connected"
-		says = if (on) "Your Strava app's ID and secret and the access tokens are stored on this computer. stride renews the token itself and never shows any of them. To connect again, run stride auth in a terminal." else "stride holds no Strava login. Run stride setup in a terminal to connect Strava, then press R."
+		says = if (on) "Your Strava app's ID and secret and the access tokens are stored on this computer. stride renews the token itself and never shows any of them. ${Say.coach_or(model.coach.on, "To connect again, ask the coach.", "To connect again: `stride auth`.")}" else "stride holds no Strava login. ${Say.coach_or(model.coach.on, "Ask the coach to connect Strava, then press U to sync.", "`stride setup` connects Strava, then press U to sync.")}"
 		ls = wrap_to(measure, says, note_size, Prose, w)
 		hx = if (on) 20.0 else 0.0
 		icon = if (on) [Icon({ file: NavIcons.check_file, box: { x: 0.0, y: 1.0, w: 15.0, h: 15.0 }, tint: Theme.tsb_c })] else []

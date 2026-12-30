@@ -447,11 +447,11 @@ GateKit :: [].{
 		List.join(
 			List.map(
 				texts,
-				|t| List.concat(
+				|t| List.join([
 					if (names_tss(t.key)) ["${t.key} names a load TSS; the window says load"] else [],
 					List.map(Words.bare(t.key), |w| "${t.key} uses the internal term ${w}"),
 					List.map(Say.unsaid_in(t.key), |w| "${t.key} says ${w}, which a person can't act on"),
-				),
+				]),
 			),
 		)
 
@@ -490,7 +490,7 @@ GateKit :: [].{
 
 	# the label Chrome.seed_note writes for young_seed
 	young_seed_label : Str
-	young_seed_label = "fitness and fatigue start at 50.0 on 2026-08-15, seeded from the history's first four weeks"
+	young_seed_label = "your history starts on 2026-08-15, so fitness and fatigue start at 50.0, the average of its first four weeks"
 
 	# Two shapes of series, alternating by athlete. A steady one holds form
 	# within a few points of zero, so the zero rule sits at the top of the

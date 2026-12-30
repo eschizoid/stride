@@ -29,6 +29,27 @@ Fmt :: [].{
 	# 75 minutes per kilometre is a walk, not an error, and "75:00" says so
 	expect mmss(4500) == "75:00"
 
+	# A pace, in seconds per unit of distance, to the nearest whole second:
+	# every pace stride shows goes through this, so one pace reads the same
+	# on every surface. A speed is stored to the millimetre per second, which
+	# moves a pace by thousandths of a second, so the pace is first read to
+	# the tenth of a second and then rounded, half up: a speed stored on
+	# either side of 1:30.5 reads 1:31.
+	pace_s : F64 -> I64
+	pace_s = |secs| {
+		t10 = (secs * 10.0).round_to_i64_try().ok_or(0)
+		(t10 + 5) // 10
+	}
+
+	pace : F64 -> Str
+	pace = |secs| mmss(pace_s(secs))
+
+	expect pace(90.5) == "1:31" and pace(90.497) == "1:31" and pace(90.503) == "1:31"
+	expect pace(90.449) == "1:30" and pace(299.6) == "5:00" and pace(0.0) == "0:00"
+	# the swimmer's 1:30.5 /100m, stored as a speed to the millimetre per
+	# second (1105 mm/s) or held as the speed itself, reads one way
+	expect pace(100.0 / 1.105) == pace(100.0 / (100.0 / 90.5))
+
 	# tenths as a one-decimal string: 419 -> "41.9", -89 -> "-8.9". Three
 	# separate bodies wrote this rule out (the engine's fmt1, the window's
 	# data-row formatter, the ramp view's signed variant) and agreed only by

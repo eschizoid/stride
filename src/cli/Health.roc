@@ -249,7 +249,7 @@ Health :: [].{
 					PaceUnreadable => "${w.bests.to_str()} of ${w.long_signal.to_str()} ${r.name} sessions of 20 minutes or more held an unbroken 20 minutes of pace; a threshold pace needs two"
 					TooSparse => "${w.too_sparse.to_str()} of ${w.long_signal.to_str()} ${r.name} sessions of 20 minutes or more ${plural(w.too_sparse, "is", "are")} recorded too sparsely for a best, ${plural(w.too_sparse, "its", "their")} samples a median of more than ${Metrics.max_sample_gap_s.to_str()} s apart; ${what(r.signal)} needs two sessions with a 20-minute best"
 					OneBest => "one ${r.name} session in ${window_days.to_str()} days holds a 20-minute best (${best}); ${what(r.signal)} needs two sessions with one"
-					NoneHard => "best 20 minutes ${best}, with ${Fmt.mmss(w.max_z4_s)} above zone 3 at most; ${what(r.signal)} needs ${hard_line} there in one of them"
+					NoneHard => "your best 20 minutes, ${best}, spent ${if (w.max_z4_s <= 0) "no time" else "at most ${Fmt.mmss(w.max_z4_s)}"} above zone 3; ${what(r.signal)} needs a 20-minute best with ${hard_line} above zone 3"
 					NoHardPace => "${w.bests.to_str()} ${r.name} sessions in ${window_days.to_str()} days hold a 20-minute best and no heart rate to judge one, and among those that are not run/walks the fastest (${value_text(units, r.signal, r.sport, w.contrast_best)}) is not ${contrast} times the speed of a quarter of them (lower quartile ${value_text(units, r.signal, r.sport, w.quartile_best)}), as a hard effort stands beside easy running; ${what(r.signal)} needs one that is"
 					NoHrToJudge => "${(w.bests - w.judged).to_str()} of ${w.bests.to_str()} 20-minute bests carry too little heart rate to judge, and none of the rest spent ${hard_line} above zone 3"
 					_ => "the ${window_days.to_str()}-day derivation found none"
@@ -1530,7 +1530,7 @@ Health :: [].{
 		unscored = List.map(unscored_items(c.unscored), |i| { v: "check", i })
 		checks = [
 			if (c.strength_unrated > 0) Ok({ v: "check", i: item("ratings", "${c.strength_unrated.to_str()} unrated", ratings_evidence(c), "${rating_how} scores one from your rating") }) else Err({}),
-			if (c.hr_missing_streak >= 3) Ok({ v: "check", i: item("heart rate", "${c.hr_missing_streak.to_str()} in a row", "the latest endurance sessions recorded no usable heart rate", "a strap or a watch's heart rate fills it again") }) else Err({}),
+			if (c.hr_missing_streak >= 3) Ok({ v: "check", i: item("heart rate", "none in the last ${c.hr_missing_streak.to_str()}", "no heart rate in the last ${c.hr_missing_streak.to_str()} endurance sessions", "a strap or a watch's heart rate fills it again") }) else Err({}),
 			# an estimate is labelled, not a fault: it leaves the verdict alone
 			imputed_item(c.imputed).map_ok(|i| { v: "sound", i }).map_err(|_| {}),
 			# which split a set-less Workout is in is the athlete's call: it
@@ -1991,8 +1991,9 @@ expect {
 		and s("pace", { ..w0, long_signal: 0, bests: 0 }) == "no running session in 60 days holds 20 minutes of pace that counts"
 		and s("pace", { ..w0, bests: 1, judged: 1, best: 3.0 }) == "1 of 6 running sessions of 20 minutes or more held an unbroken 20 minutes of pace; a threshold pace needs two"
 		and s("power", { ..w0, bests: 1, judged: 1 }) == "one cycling session in 60 days holds a 20-minute best (97 W); an FTP needs two sessions with one"
-		and s("power", w0) == "best 20 minutes 97 W, with 0:10 above zone 3 at most; an FTP needs 5:00 there in one of them"
-		and s("pace", { ..w0, best: 3.0 }) == "best 20 minutes 5:33 /km, with 0:10 above zone 3 at most; a threshold pace needs 5:00 there in one of them"
+		and s("power", w0) == "your best 20 minutes, 97 W, spent at most 0:10 above zone 3; an FTP needs a 20-minute best with 5:00 above zone 3"
+		and s("pace", { ..w0, best: 3.0 }) == "your best 20 minutes, 5:33 /km, spent at most 0:10 above zone 3; a threshold pace needs a 20-minute best with 5:00 above zone 3"
+		and s("pace", { ..w0, best: 2.5, max_z4_s: 0 }) == "your best 20 minutes, 6:40 /km, spent no time above zone 3; a threshold pace needs a 20-minute best with 5:00 above zone 3"
 		and s("power", { ..w0, judged: 4 }) == "2 of 6 20-minute bests carry too little heart rate to judge, and none of the rest spent 5:00 above zone 3"
 		and s("power", { ..w0, hard: 1 }) == "the 60-day derivation found none"
 }

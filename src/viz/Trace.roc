@@ -67,7 +67,7 @@ Trace :: [].{
 		m = fixed_pace_m(unit)
 		if (m == 0) (Units.pace_per_dist(units, distance_m, secs))
 		else if (distance_m <= 0.0 or secs <= 0) "-"
-		else Fmt.mmss(F64.round_to_i64_try(I64.to_f64(secs) * I64.to_f64(m) / distance_m) ?? 0)
+		else Fmt.pace(I64.to_f64(secs) * I64.to_f64(m) / distance_m)
 	}
 
 	split_head : Str, [Metric, Imperial] -> Str
@@ -527,7 +527,7 @@ Trace :: [].{
 	note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	note_rows = |model, measure|
 		if wbal_unknown(model) {
-			reason_rows(measure, Say.step(model.coach.on, model.trace.wbal.why), (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
+			reason_rows(measure, Say.step_marked(model.coach.on, model.trace.wbal.why), (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
 		} else {
 			[]
 		}
