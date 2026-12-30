@@ -2828,7 +2828,7 @@ its words, so beside the coach panel the reading takes two or three rows and is 
 `93% walking (45:00 of 48:20)`, an open-water swim `97% ± 2 swimming (29:10 of 30:00)`. A session whose share is not
 told, or that was not read, says why as every note on a missing number does (docs/design.md, rule 8): a status behind
 the gold dot, what stride can't tell (`Running or walking: can't tell`), and the engine's cause as its bullet,
-`One steady pace between a walk and a jog, which speed alone can't place.`,
+`Its speeds don't split into running and walking: they sit between a walk and a jog, where speed alone can't place them.`,
 `The recording's points are too far apart to read.`, `No cadence or distance stream.`; it writes no percent. A session
 of a sport the reader does not read, lifting among them, and one with no reading stored have no rows, the lifting
 session's exercises line standing as before.
