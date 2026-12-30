@@ -2129,11 +2129,12 @@ expect {
 }
 
 # a long line wraps greedily at word breaks, a word wider than the line
-# keeps a line of its own, and a line that fits stays one
+# is broken where the line ends (Wrap.to_room), and a line that fits
+# stays one
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size / 16.0
 	Curve.wrap_to(m, "aa bb cc dd", 16.0, Prose, 5.0) == ["aa bb", "cc dd"]
-		and Curve.wrap_to(m, "aa bbbbbbb cc", 16.0, Prose, 5.0) == ["aa", "bbbbbbb", "cc"]
+		and Curve.wrap_to(m, "aa bbbbbbb cc", 16.0, Prose, 5.0) == ["aa", "bbbbb", "bb", "cc"]
 		and Curve.wrap_to(m, "aa bb", 16.0, Prose, 20.0) == ["aa bb"]
 }
 
