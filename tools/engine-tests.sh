@@ -82,6 +82,7 @@ t --main=src/cli/main.roc src/cli/RenderPlan.roc
 t --main=src/cli/main.roc src/cli/RenderDoctor.roc
 t --main=src/cli/main.roc src/cli/RenderWeather.roc
 t --main=src/cli/main.roc src/cli/RenderExercises.roc
+t --main=src/cli/main.roc src/cli/Picks.roc
 t --main=src/cli/main.roc src/cli/Health.roc
 t --main=src/cli/main.roc src/cli/Drain.roc
 t --main=src/cli/main.roc src/cli/Csv.roc

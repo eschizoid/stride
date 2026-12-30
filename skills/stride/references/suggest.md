@@ -95,11 +95,34 @@ want. For example `you have dumbbells and a bench`, `the same pull as your Barbe
 - When something hurts, follow section 2. When equipment is missing, pick from what they have and say once what you left
   out and why, in the same one sentence.
 
-## 4. Answer
+## 4. Answer, and show them
 
 For each pick: its name as the library writes it, your reason, what it needs (`needs_words`), and one or two of its
 `mistakes` to watch for, by their `label`. A pick never logged has no numbers yet. To log it, the athlete writes the
 library's exact name on one line of the session's Strava description, the sets under it as sets × reps • weight, then
 syncs ([strength](strength.md)); a name the library writes the same way is read as that exercise.
+
+Store the set, so the window shows it and you can read it back. Write the JSON with your file tool, never through a
+shell's words, to a file under `~/.stride`, for example `~/.stride/coach/picks.json`:
+
+```json
+{
+  "ask": "some exercise for pulls",
+  "left_out": "pull-ups because you said they are out of reach yet",
+  "picks": [
+    { "id": "lat-pulldown", "reason": "a machine guides the pull" },
+    { "id": "chest-supported-dumbbell-row", "reason": "you have dumbbells and a bench" },
+    { "id": "band-row", "reason": "a band you said you own" }
+  ]
+}
+```
+
+The ask is the athlete's words as they said them; `left_out` is the one sentence of section 2 or 3, without the words
+`left out:`, or empty; three to five picks in your order, each with its reason of at most 110 characters, or none with
+`left_out` saying why. Then run `stride viz picks ~/.stride/coach/picks.json --json`. `bad_picks` says what to fix.
+`shown_code: steered` means the lifts tab now shows the picks, the first open on the 3D body; say so in a line.
+`no_window` means no window is running: answer in words alone, and the tab shows the set when it opens. When the athlete
+asks for another pick ("show me the second one"), run `stride viz show exercise=<its id> --json`. A new ask replaces the
+set. `stride viz picks --json` reads back the last set.
 
 Never name an exercise the payload did not return, and never invent a weight, a set or a rep count for a pick.

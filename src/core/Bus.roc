@@ -168,10 +168,10 @@ Bus :: [].{
 	# the coach's last picks as both apps read them: the ask's one row, and
 	# the picks in the coach's order
 	picks_ask_sql : Str
-	picks_ask_sql = "SELECT CAST(asked AS TEXT) AS pa, CAST(asked_on AS TEXT) AS pd, CAST(left_out AS TEXT) AS pl FROM viz_ask WHERE id = 1"
+	picks_ask_sql = "SELECT CAST(asked AS TEXT) AS ask_text, CAST(asked_on AS TEXT) AS ask_day, CAST(left_out AS TEXT) AS ask_left FROM viz_ask WHERE id = 1"
 
 	picks_rows_sql : Str
-	picks_rows_sql = "SELECT CAST(exercise AS TEXT) AS px, CAST(reason AS TEXT) AS pr FROM viz_picks ORDER BY ord"
+	picks_rows_sql = "SELECT CAST(exercise AS TEXT) AS pick_id, CAST(reason AS TEXT) AS pick_reason FROM viz_picks ORDER BY ord"
 
 	# a read gates the writes: a zero-row UPDATE still takes the write lock
 	has_pending_sql : Str

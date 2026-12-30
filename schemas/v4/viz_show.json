@@ -28,7 +28,8 @@
     "lift",
     "mistake",
     "form",
-    "muscle"
+    "muscle",
+    "exercise"
   ],
   "additionalKeys": false,
   "properties": {
@@ -122,6 +123,10 @@
     "muscle": {
       "type": "string",
       "description": "the muscle of the open lift's movement the request asked the body to show alone, as written; empty when it asked for none"
+    },
+    "exercise": {
+      "type": "string",
+      "description": "The exercise of the library the lifts tab opens, by its id (`stride exercises` gives it), whether or not the athlete logged it; \"\" when not given."
     }
   }
 }

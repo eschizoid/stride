@@ -434,6 +434,13 @@ chooses another match.
 
 ### `stride viz show <field=value>... [--wait]`
 
-`{id, status, error, result, waited, wait_seconds, window_live, view, view_name, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle}`:
+`{id, status, error, result, waited, wait_seconds, window_live, view, view_name, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle, exercise}`:
 the request written, each field as given (-1 or empty when not); `status` is `pending` until the window answers, which
 `--wait` waits for while `window_live`.
+
+### `stride viz picks [file|-]`
+
+`{known, asked, asked_on, left_out, picks, shown_code, directive_id, window_live}`, pick `{ord, id, name, reason}`: the
+set stored, or with no file the last set (`known: false` before any). `shown_code` is `steered` (the lifts tab opens on
+the first pick, `directive_id` its request), `no_window`, `window_too_old`, `no_picks` or `""` on a read. Refusals:
+`bad_picks`, `unreadable_file`. The [suggest](suggest.md) reference says how to write the JSON.

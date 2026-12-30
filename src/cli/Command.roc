@@ -4,6 +4,7 @@
 ## without a database or a process.
 import Dates
 import core.Bus
+import core.ExerciseCatalog
 import core.ConfigKeys
 
 Command := [
@@ -53,10 +54,17 @@ Command := [
 	# leaves behind.
 	VizTick({ ack : Bool }),
 
+	## the coach's picks for an ask, as JSON in a file or on stdin (`-`),
+	## stored for the window and the coach to read back
+	VizPicks(Str),
+
+	## the last set of picks stored
+	VizPicksRead,
+
 	## one directive for the window, written as one row of viz_directives with
 	## every value checked here against core.Bus's vocabularies; -1 and "" are
 	## a field not given. `wait` waits a bounded time for the window to close it.
-	VizShow({ view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, family : Str, layers : Str, capture : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str, wait : Bool }),
+	VizShow({ view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, family : Str, layers : Str, capture : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str, exercise : Str, wait : Bool }),
 	Compare(Str),
 
 	## one Mon-Sun week in one payload (#640); "" is the week holding today
@@ -262,6 +270,9 @@ Command := [
 			["viz"] => Ok(VizCaps)
 			["viz", "tick"] => Ok(VizTick({ ack: True }))
 			["viz", "tick", "--no-ack"] => Ok(VizTick({ ack: False }))
+			["viz", "picks"] => Ok(VizPicksRead)
+			["viz", "picks", src] => Ok(VizPicks(src))
+			["viz", "picks", ..] => Err(Usage("viz picks <file|-> — the picks as JSON, {\"ask\", \"left_out\", \"picks\": [{\"id\", \"reason\"}]}, in a file you wrote or on stdin"))
 			# `--wait` reads the same before the fields as among them
 			["viz", "show", "--wait", .. as rest] => show_args(List.prepend(rest, "--wait"))
 			["viz", "show", .. as rest] => show_args(rest)
@@ -601,6 +612,11 @@ Command := [
 		## so it writes
 		writes("viz tick", [opt("--no-ack")], "viz_tick.json"),
 
+		## the coach's picks for an ask, judged before anything is stored, or
+		## with no file the last set read back; the example is empty: a file path is not statically knowable, and `-`
+		## reads stdin, which an unattended caller cannot supply
+		errs(writes("viz picks", [opt_ex("<file|->", "")], "viz_picks.json"), ["bad_picks", "unreadable_file"]),
+
 		## one directive row, every value checked before the write: a field
 		## outside its vocabulary is bad_directive, a view the window did not
 		## publish too, and a database no window has published to is
@@ -747,13 +763,14 @@ Command := [
 		{ field: "mistake", example: "knees" },
 		{ field: "form", example: "right" },
 		{ field: "muscle", example: "Quads" },
+		{ field: "exercise", example: "dumbbell-goblet-squat" },
 	]
 
 	## the fields a request gives, by the names the window publishes them by:
 	## `stride viz show` refuses one the running window did not publish
 	given_fields = |d|
 		List.keep_oks(
-			[("view", d.view >= 0), ("range", d.range != -1), ("cursor_day", d.cursor_day != ""), ("trace_day", d.trace_day != ""), ("ghost_day", d.ghost_day != ""), ("trace_id", d.trace_id >= 0), ("ghost_id", d.ghost_id >= 0), ("family", d.family != ""), ("layers", d.layers != ""), ("capture", d.capture != ""), ("pane", d.pane != ""), ("setting", d.setting != ""), ("place", d.place >= 0), ("map_id", d.map_id >= 0), ("lift", d.lift != ""), ("mistake", d.mistake != ""), ("form", d.form != ""), ("muscle", d.muscle != "")],
+			[("view", d.view >= 0), ("range", d.range != -1), ("cursor_day", d.cursor_day != ""), ("trace_day", d.trace_day != ""), ("ghost_day", d.ghost_day != ""), ("trace_id", d.trace_id >= 0), ("ghost_id", d.ghost_id >= 0), ("family", d.family != ""), ("layers", d.layers != ""), ("capture", d.capture != ""), ("pane", d.pane != ""), ("setting", d.setting != ""), ("place", d.place >= 0), ("map_id", d.map_id >= 0), ("lift", d.lift != ""), ("mistake", d.mistake != ""), ("form", d.form != ""), ("muscle", d.muscle != ""), ("exercise", d.exercise != "")],
 			|(f, given)| if (given) Ok(f) else Err(NotGiven),
 		)
 
@@ -770,13 +787,14 @@ Command := [
 	show_args = |words|
 		if (List.len(words) > List.len(show_fields) + 1) Err(Usage(show_usage))
 		else {
-			empty = { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, family: "", layers: "", capture: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", wait: Bool.False }
+			empty = { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, family: "", layers: "", capture: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "", wait: Bool.False }
 			walked = List.fold_try(words, { d: empty, seen: [] }, |acc, w| show_word(acc, w))
 			match walked {
 				Err(why) => Err(BadDirective(why))
 				Ok(acc) =>
 					if (List.is_empty(acc.seen)) Err(BadDirective("a request names at least one field: ${Str.join_with(show_fields, "=, ")}="))
 					else if (Bus.form_refusal(acc.d.form, acc.d.mistake) != "") Err(BadDirective(Bus.form_refusal(acc.d.form, acc.d.mistake)))
+					else if (acc.d.lift != "" and acc.d.exercise != "") Err(BadDirective("give lift= for a lift on record or exercise= for one of the library, not both"))
 					else Ok(VizShow(acc.d))
 			}
 		}
@@ -827,6 +845,7 @@ Command := [
 		else if (k == "lift") (if (Str.trim(v) == "") Err("lift= names no lift") else Ok({ ..d, lift: Str.trim(v) }))
 		else if (k == "mistake") (if (Str.trim(v) == "") Err("mistake= names no mistake") else Ok({ ..d, mistake: Str.trim(v) }))
 		else if (k == "muscle") (if (Str.trim(v) == "") Err("muscle= names no muscle") else Ok({ ..d, muscle: Str.trim(v) }))
+		else if (k == "exercise") (if (List.any(ExerciseCatalog.entries, |e| e.id == v)) Ok({ ..d, exercise: v }) else Err("exercise ${v} is no exercise of the library; `stride exercises` gives each one's id"))
 		else if (k == "form") Ok({ ..d, form: v })
 		else Ok({ ..d, setting: vocab(setting_refusal(v))? })
 	}
@@ -1367,7 +1386,8 @@ expect match Command.parse(["viz", "show", "trace_id=9007199254740993"]) {
 	Ok(VizShow(d)) => d.trace_id == 9007199254740993
 	_ => False
 }
-expect Command.parse(List.concat(["viz", "show"], List.map(Command.show_examples, |e| "${e.field}=${e.example}"))).is_ok()
+expect Command.parse(List.concat(["viz", "show"], List.map(List.keep_if(Command.show_examples, |e| e.field != "exercise"), |e| "${e.field}=${e.example}"))).is_ok()
+	and Command.parse(["viz", "show", "exercise=dumbbell-goblet-squat"]).is_ok()
 # a setting the view shows selects or writes, an empty value removes, and
 # strava selects but never writes
 expect List.all(["setting=units", "setting=units=", "setting=hr_z2_max_ride=150", "setting=strava", "setting=coach_agent=codex"], |w| Command.parse(["viz", "show", w]).is_ok())
@@ -1385,10 +1405,10 @@ expect {
 		and refused(["family=Bike"], "family Bike not a sport family or pace:<sport>") and refused(["layers=heart_rate,w_prime_balance"], "layers heart_rate,w_prime_balance not a comma list of blocks/heart_rate/w_prime_balance with at most one of heart_rate and w_prime_balance, or none")
 		and refused(["capture=gif"], "capture gif not png/webm_start/webm_stop") and refused(["pane=Coach"], "pane Coach not coach or views")
 		and refused(["setting=strava_client_secret=x"], "setting strava_client_secret is not one the settings view writes") and refused(["setting=strava=on"], "setting strava is read only: run stride auth in a terminal") and refused(["setting=nope"], "setting nope is not one the settings view shows")
-		and refused(["short=1"], "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle")
+		and refused(["short=1"], "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle, exercise")
 		and refused(["view=1", "view=2"], "view given twice") and refused(["view=1", "--wait", "--wait"], "--wait given twice") and refused(["view="], "view= names no value")
-		and refused(["x"], "'x' is not field=value; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle")
-		and refused([], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=, mistake=, form=, muscle=") and refused(["--wait"], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=, mistake=, form=, muscle=")
+		and refused(["x"], "'x' is not field=value; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle, exercise")
+		and refused([], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=, mistake=, form=, muscle=, exercise=") and refused(["--wait"], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=, mistake=, form=, muscle=, exercise=")
 }
 # the map's place and session, each a whole number from 0, the window judging
 # whether the map holds it
@@ -1779,8 +1799,8 @@ expect match Command.parse(["viz", "show", "view=9", "ghost_day=none", "place=0"
 	Ok(VizShow(d)) => Command.given_fields(d) == ["view", "ghost_day", "place", "lift", "mistake", "form"]
 	_ => False
 }
-expect match Command.parse(List.concat(["viz", "show"], List.map(Command.show_examples, |e| "${e.field}=${e.example}"))) {
-	Ok(VizShow(d)) => Command.given_fields(d) == Command.show_fields
+expect match Command.parse(List.concat(["viz", "show"], List.map(List.keep_if(Command.show_examples, |e| e.field != "exercise"), |e| "${e.field}=${e.example}"))) {
+	Ok(VizShow(d)) => Command.given_fields(d) == List.keep_if(Command.show_fields, |f| f != "exercise")
 	_ => False
 }
 
@@ -1800,5 +1820,21 @@ expect match Command.parse(["exercises"]) {
 }
 expect match Command.parse(["exercises", " ", ""]) {
 	Err(Usage(_)) => Bool.True
+	_ => Bool.False
+}
+
+# exercise= opens an exercise of the library by its id, never a name; an id
+# the library lacks, or a lift= beside it, is refused before anything is
+# written
+expect match Command.parse(["viz", "show", "exercise=dumbbell-goblet-squat", "mistake=knees"]) {
+	Ok(VizShow(d)) => d.exercise == "dumbbell-goblet-squat" and d.mistake == "knees" and d.lift == ""
+	_ => Bool.False
+}
+expect match Command.parse(["viz", "show", "exercise=goblet squat"]) {
+	Err(BadDirective(why)) => why == "exercise goblet squat is no exercise of the library; `stride exercises` gives each one's id"
+	_ => Bool.False
+}
+expect match Command.parse(["viz", "show", "exercise=push-up", "lift=Push Up"]) {
+	Err(BadDirective(why)) => why == "give lift= for a lift on record or exercise= for one of the library, not both"
 	_ => Bool.False
 }

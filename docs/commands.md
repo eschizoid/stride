@@ -474,13 +474,15 @@ second. The bus itself is documented in [viz.md](viz.md).
 
 _Put the window on what we are talking about._ Writes one directive, one row of the window's bus, from `field=value`
 words in any order: `view=`, `range=`, `cursor_day=`, `trace_day=`, `ghost_day=`, `trace_id=`, `ghost_id=`, `family=`,
-`layers=`, `capture=`, `pane=`, `setting=`, `place=`, `map_id=`, `lift=`, `mistake=`, `form=` and `muscle=`, each at
-most once, with the meanings `stride viz` publishes for its fields (`stride viz show view=2 trace_id=20355183143`,
-`stride viz show view=15 setting=units=imperial`, `stride viz show place=1`, `stride viz show lift="Goblet Squat"`). A
-lift is named as the athlete logged it, case aside, and opens the lifts tab on it when no view is named; a name no
-logged lift reads as is refused before the write, naming up to three logged lifts whose names hold it. `mistake=` shows
-one of the open lift's mistakes on its 3D body, by its label or id as the demo catalogue has it, in the form `form=`
-names (`wrong`, the default, or `right`), and `muscle=` shows one of its muscles alone
+`layers=`, `capture=`, `pane=`, `setting=`, `place=`, `map_id=`, `lift=`, `mistake=`, `form=`, `muscle=` and
+`exercise=`, each at most once, with the meanings `stride viz` publishes for its fields
+(`stride viz show view=2 trace_id=20355183143`, `stride viz show view=15 setting=units=imperial`,
+`stride viz show place=1`, `stride viz show lift="Goblet Squat"`). `exercise=` opens an exercise of the library by its
+id (`stride exercises` gives it), logged or not, on the lifts tab; an id the library lacks, or `lift=` beside it, is
+refused before the write. A lift is named as the athlete logged it, case aside, and opens the lifts tab on it when no
+view is named; a name no logged lift reads as is refused before the write, naming up to three logged lifts whose names
+hold it. `mistake=` shows one of the open lift's mistakes on its 3D body, by its label or id as the demo catalogue has
+it, in the form `form=` names (`wrong`, the default, or `right`), and `muscle=` shows one of its muscles alone
 (`stride viz show lift="Goblet Squat" mistake=knees form=right`); the window judges both against the lift's movement and
 answers a lift with no movement, or a mistake or muscle it does not have, as a refusal naming the ones it has, which
 `--wait` returns; a first request waits, unapplied, while the window reads its movement library; while the lift's
@@ -497,6 +499,23 @@ and `window_live`, whether a window's focus row was live. With `--wait` and a li
 window closes it, for `wait_seconds` at most, and answers with the window's `status`, `error` and a capture's `result`;
 with no live window it answers at once, since the row waits up to the bus's staleness for a window to start. The human
 screen is one line.
+
+### `stride viz picks [file|-]`
+
+_Show the athlete what I picked._ Stores the coach's picks for an ask in place of the last set, in the bus's
+coordination tables, so the window and the coach read the same set; with no file it reads the last set back. The picks
+come as JSON,
+`{"ask": "<the athlete's words>", "left_out": "<what was left out and why, or empty>", "picks": [{"id": "<exercise id>", "reason": "<why>"}]}`,
+from a file the coach wrote or from stdin (`-`), never through a shell's words, so the athlete's sentence is stored as
+text. The picks are the coach's (ADR 0012): Stride checks only that there are three to five, each an exercise of the
+library named once by its id with a reason of at most 110 characters, or none with `left_out` saying why, and that
+`left_out` fits in 110 characters; anything else is refused with `bad_picks`, a sentence saying what to fix, and nothing
+stored. A `left_out` that starts with `left out:` is stored without it, since the lifts tab writes those words. The
+payload names the set (`asked`, `asked_on`, the athlete's local day, `left_out`, `picks` with each one's `ord`, `id`,
+`name` and `reason`) and what was done for the window, `shown_code`: `steered`, with the directive in `directive_id`,
+opens the lifts tab on the first pick; `no_window` means no window is running, and the tab shows the set when it opens;
+`window_too_old` means the running window cannot show picks; `no_picks` means the set holds none. A read answers
+`known: false` before any set was stored.
 
 ### `stride reps [date]`
 
