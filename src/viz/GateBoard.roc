@@ -722,7 +722,7 @@ expect {
 		|sz| {
 			at = |r| GateBoard.board_model_in(GateKit.prose_font, GateKit.athlete_model(a, sz), a, 0, r, 0)
 			line = |m| Str.join_with(Board.key_lines(m, Fam), " ")
-			owned = |m| List.keep_if(Board.owned(m, GateKit.measure), |o| List.contains(Board.key_lines(m, Fam), o.key))
+			owned = |m| List.keep_if(Board.owned(m, GateKit.measure), |o| List.contains(List.map(Board.key_lines(m, Fam), |l| "'${l}'"), o.key))
 			sums = |m| {
 				parts = Board.range_parts(m)
 				(List.fold(parts, 0.0, |t, p| t + p.ctl) - List.fold(m.board.fam_fit, 0.0, |t, f| t + f.fit)).abs() < 0.000001
@@ -757,7 +757,7 @@ expect {
 				ls = Board.key_lines(f.model, Fam)
 				parts = Board.range_parts(f.model)
 				whole = Str.join_with(Board.fam_items(parts), ", ")
-				drawn = List.keep_if(Board.owned(f.model, GateKit.measure), |o| List.contains(ls, o.key))
+				drawn = List.keep_if(Board.owned(f.model, GateKit.measure), |o| List.contains(List.map(ls, |l| "'${l}'"), o.key))
 				if Load.split_shown(parts) {
 					Str.join_with(ls, " ") == whole and List.len(drawn) == List.len(ls) and List.all(ls, |l| GateKit.measure(l, Board.fam_size, Prose) <= Board.key_room(f.model.win.w) + 0.01)
 				} else {

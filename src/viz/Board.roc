@@ -1383,7 +1383,7 @@ expect {
 expect Board.ev_lines(Text.font_stub, "no event planned", 10.0) == ["no event planned"]
 expect {
 	ls = Board.ev_lines(Text.font_stub, "Tour de Chi (62/100/150mi options)", 10.0)
-	List.len(ls) == 2 and List.all(ls, |l| Text.font_stub.measure({ text: l, size: 10.0, spacing: Text.default_spacing }).width <= Board.ev_room)
+	List.len(ls) >= 2 and Str.join_with(ls, " ") == "Tour de Chi (62/100/150mi options)" and List.all(ls, |l| Text.font_stub.measure({ text: l, size: 10.0, spacing: Text.default_spacing }).width <= Board.ev_room)
 }
 expect {
 	name = "one two three four five six seven eight nine ten eleven twelve thirteen"

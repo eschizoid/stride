@@ -156,14 +156,12 @@ GateLook :: [].{
 # Every held view keeps the shared look in the face the window draws.
 expect {
 	fails = GateLook.failures(GateKit.measure)
-	dbg List.take_first(GateLook.kinds(fails), 60)
 	fails == []
 }
 
 # and in the platform's built-in face
 expect {
 	fails = GateLook.builtin_failures
-	dbg List.take_first(GateLook.kinds(fails), 30)
 	fails == []
 }
 
