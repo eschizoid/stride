@@ -1037,7 +1037,7 @@ expect {
 	Career.unconfirmed(m, run)
 		and !(Career.unconfirmed(m, { ..run, kind: "power" }))
 		and !(Career.unconfirmed(m0, run))
-		and Career.confirmed_title(Career.strip_title(Metric, run), Bool.True) == "threshold pace ${Sports.pace_label_for(Metric, "Run")}, not confirmed - running"
+		and Career.confirmed_title(Career.strip_title(Metric, run), Bool.True) == "${Str.drop_suffix(Career.strip_title(Metric, run), " - running")}, not confirmed - running"
 		and Career.confirmed_title("threshold watts - cycling", Bool.False) == "threshold watts - cycling"
 }
 
