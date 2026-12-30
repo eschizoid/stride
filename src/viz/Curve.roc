@@ -434,9 +434,9 @@ Curve :: [].{
 	# curve when no best is in the window; a curve level at every duration,
 	# or level from its shortest rung on, says no effort went past that best
 	# over those durations; a duration with no best says the window holds
-	# none there; with an earlier window to compare and nothing fallen, that
-	# nothing fell; otherwise the headline above says what moved, and this
-	# says nothing.
+	# none there; with an earlier window to compare, how many durations fell
+	# against it, or that nothing fell; with none, that there is nothing to
+	# compare with.
 	suggestion : Str, [Metric, Imperial], I64, List(Best) -> Str
 	suggestion = |curve, units, days, bs| {
 		noun = effort_noun(curve)
@@ -461,8 +461,13 @@ Curve :: [].{
 			match List.last(missing) {
 				Ok(b) => "No ${adjective(b.secs)} ${noun} ${window} holds a best, so the curve has none there."
 				Err(_) =>
-					if (List.all(bs, |b| b.prev > 0) and !(List.any(bs, |b| (change_of(curve, units, b)).dir == Down))) "Nothing fell against the ${I64.to_str(days)} days before."
-					else ""
+					if List.any(bs, |b| b.prev > 0) {
+						fell = List.len(List.keep_if(bs, |b| (change_of(curve, units, b)).dir == Down))
+						if (fell == 0) "Nothing fell against the ${I64.to_str(days)} days before."
+						else "${fell.to_str()} of ${List.len(bs).to_str()} durations fell against the ${I64.to_str(days)} days before."
+					} else {
+						"Every duration holds a best; the ${I64.to_str(days)} days before hold none to compare with."
+					}
 			}
 		}
 	}
@@ -2001,8 +2006,8 @@ expect {
 # the note describes the curve and names no effort to make (ADR 0012): a
 # level stretch from the shortest rung says no shorter effort went past it,
 # a curve level at every duration says so, a rung with no best says the
-# window holds none there, nothing fallen says so, and a fall the headline
-# already names leaves the note empty
+# window holds none there, and against an earlier window the note counts
+# the durations that fell, or says nothing fell
 expect {
 	flat_left = List.map(ride_bests, |b| if (b.secs <= 300) { ..b, now: 277 } else b)
 	level = [{ secs: 300, now: 2451, prev: 0 }, { secs: 600, now: 2451, prev: 0 }, { secs: 1200, now: 2451, prev: 0 }]
@@ -2021,7 +2026,7 @@ expect {
 		"No 60-minute ride in the last 90 days holds a best, so the curve has none there.",
 		"No ride in the last 90 days was recorded with a power meter, so this window has no curve.",
 		"Nothing fell against the 90 days before.",
-		"",
+		"6 of 9 durations fell against the 90 days before.",
 	]
 		and List.all(notes, |n| !(Str.contains(n, "would")) and !(Str.contains(n, "efforts")))
 }
@@ -2055,16 +2060,16 @@ expect {
 		and (Curve.note_of("Ride", Metric, 90, { ..info, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False }, ride_bests)).status == "FTP 235 W, no test due"
 }
 
-# a threshold derived from bests heart rate judged none of is named
-# "unjudged" in the key, and the note says so with doctor's words, or the
+# a threshold derived from bests heart rate judged none of is named "not
+# confirmed" in the key, and the note says so with doctor's words, or the
 # view's own until doctor answers, as bullets that say what settles it
 expect {
 	fit = { cp: 252.0, w_prime: 15000.0, r2: 0.95, points: 3.0, ok: Bool.True }
 	info = { fit, test: { value: 0.0, kind: "none", date: "none" }, thr: 114.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.True }
 	note = Curve.note_of("Ride", Metric, 90, info, ride_bests)
 	Curve.threshold("Ride", Metric, info) == Ok({ v: 114, label: "FTP, not confirmed 114 W", told: Bool.False })
-		and note.status == "Unjudged FTP 114 W"
-		and List.first(note.bullets) == Ok("Heart rate judged none of the bests behind it, so it may stand on easy sessions; heart rate on one hard session, a marked test or a best effort told to stride settles it.")
+		and note.status == "FTP 114 W, not confirmed"
+		and List.first(note.bullets) == Ok("With no heart rate, stride can't tell whether those sessions were hard, so it may come from easy sessions.")
 		and List.take_first((Curve.note_of("Ride", Metric, 90, { ..info, told_words: ["from your best 20 minutes in 60 days, 120 W, none of them judged by heart rate", "a heart-rate strap on one hard session settles it"] }, ride_bests)).bullets, 2) == ["From your best 20 minutes in 60 days, 120 W, none of them judged by heart rate.", "A heart-rate strap on one hard session settles it."]
 }
 

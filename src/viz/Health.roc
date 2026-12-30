@@ -670,8 +670,8 @@ expect {
 		and (first(base)).sub == "doctor gave no reason"
 }
 
-# doctor's efficiency reason reaches the window, and a doctor that gives
-# none reads with an empty one
+# doctor's efficiency reason reaches the window with its marks, for the view
+# to say plainly, and a doctor that gives none reads with an empty one
 expect {
 	of = |eff| "{\"schema_version\":\"4\",\"data\":{\"areas\":[],\"markers\":{\"durability\":{\"drift_pct\":0,\"held\":false,\"known\":false,\"reason\":\"\"},\"efficiency\":${eff},\"zone_check\":{\"known\":false,\"z4_start\":0}},\"verdict\":\"\"}}"
 	reason = |h|
@@ -679,6 +679,6 @@ expect {
 			Read(d) => d.markers.efficiency.reason
 			_ => "unread"
 		}
-	reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"power\",\"name\":\"cycling\",\"reason\":\"too few `steady` rides\",\"reason_code\":\"too_few\"}"))) == "too few steady rides"
+	reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"power\",\"name\":\"cycling\",\"reason\":\"too few `steady` rides\",\"reason_code\":\"too_few\"}"))) == "too few `steady` rides"
 		and reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"}"))) == ""
 }

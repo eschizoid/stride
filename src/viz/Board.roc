@@ -370,7 +370,7 @@ Board :: [].{
 	stale_text : List(Str) -> Str
 	stale_text = |days|
 		match List.last(days) {
-			Ok(ld) => "data as of ${ld} - `stride analyze` scores what is new, then press R"
+			Ok(ld) => "data as of ${ld} - `stride analyze` refreshes it"
 			Err(_) => ""
 		}
 
@@ -379,7 +379,7 @@ Board :: [].{
 	stale_said : Ui.Model -> Str
 	stale_said = |model|
 		match List.last(model.days) {
-			Ok(ld) => Say.coach_or(model.coach.on, "data as of ${ld} - ask the coach to score what is new, then press R", stale_text(model.days))
+			Ok(ld) => Say.coach_or(model.coach.on, "data as of ${ld} - ask the coach to refresh it", stale_text(model.days))
 			Err(_) => ""
 		}
 

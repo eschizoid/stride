@@ -2,6 +2,7 @@ import core.Words
 import Board
 import Career
 import Chart
+import Chrome
 import Curve
 import Db
 import GateBoard
@@ -322,9 +323,10 @@ Gate :: [].{
 	default_size = GateKit.default_size
 }
 
-# a first run in both faces: the empty board and the empty career name
-# `stride setup` and the key that loads what it wrote; a board one day long
-# and a career one ride long say the history is short, not that it is empty
+# a first run in both faces: the empty board and the empty career say the
+# first run's step, `stride setup` without a coach, then U to sync; a board
+# one day long and a career one ride long say the history is short, not that
+# it is empty
 expect {
 	says = GateKit.writes
 	boards = |name| List.keep_if(GateBoard.board_models, |f| Str.starts_with(f.name, name))
@@ -335,15 +337,15 @@ expect {
 		|f| {
 			board = |m| Board.owned({ ..m, font: f.font }, f.measure)
 			career = |m| Career.owned({ ..m, font: f.font }, f.measure)
-			List.all(boards("form with no data"), |e| says(board(e.model), Board.empty_text))
+			List.all(boards("form with no data"), |e| says(board(e.model), Chrome.first_run_text(e.model.coach.on)))
 				and List.all(boards("form with one day"), |e| says(board(e.model), Board.one_day_text) and !(says(board(e.model), Board.empty_text)))
-				and List.all(careers("empty career"), |e| says(career(e.model), Career.empty_text))
+				and List.all(careers("empty career"), |e| says(career(e.model), Chrome.first_run_text(e.model.coach.on)))
 				and List.all(careers("one ride career"), |e| says(career(e.model), Career.one_month_text) and !(says(career(e.model), Career.empty_text)))
 		},
 	)
 		and List.len(boards("form with one day")) == List.len(GateKit.sizes)
 		and List.len(careers("one ride career")) == List.len(GateKit.sizes)
-		and List.all([Board.empty_text, Career.empty_text], |t| Str.contains(t, "stride setup") and Str.contains(t, "press R"))
+		and List.all([Board.empty_text, Career.empty_text], |t| Str.contains(t, "stride setup") and Str.contains(t, "press U to sync"))
 }
 
 # the source guard: no string literal in a module that writes the window's
@@ -521,7 +523,7 @@ expect {
 			Board.seed_text(at(young, [])) == label
 				and Board.note_text(at(young, [])) == label
 				and Board.note_text(at(young, gate_scaled)) == "includes 1 session scored from heart rate and your ratings · ${label}"
-				and says(at(young, []), if (Theme.narrow(sz.w)) "fitness and" else label)
+				and says(at(young, []), if (Theme.narrow(sz.w)) "your history starts" else label)
 				and Board.seed_text(at({ ..young, age: 119 }, [])) != "" and Board.seed_text(at({ ..young, age: 120 }, [])) == ""
 				and Board.seed_text(at({ seed: 0.0, first: "", age: 0 }, [])) == ""
 				and !(says(at({ seed: 0.0, first: "", age: 0 }, []), "seeded"))
