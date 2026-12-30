@@ -326,15 +326,30 @@ Plan :: [].{
 	inner_right : F32 -> F32
 	inner_right = |win_w| Theme.right_edge(win_w) - Theme.card_pad
 
+	# The ladder's card: down to card_foot above the window's bottom while
+	# its rows scroll; with every row in its room, it hugs them, its total
+	# line strip_gap under the last row.
 	ladder_box : Ui.Model -> Labels.Rect
 	ladder_box = |model| {
-		y = (ladder(model)).top - Theme.card_pad
-		{ x: Theme.edge_l, y, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(0.0, model.win.h - card_foot - y) }
+		lad = ladder(model)
+		y = lad.top - Theme.card_pad
+		full = model.win.h - card_foot - y
+		rows = List.fold(lad.heights, 0.0, |a, h| a + h)
+		hug = lad.top + rows + strip_gap + 13.0 + Theme.card_pad - y
+		{ x: Theme.edge_l, y, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(0.0, if (rows <= lad.room) F32.min(full, hug) else full) }
 	}
 
+	# the room between the last row and the total line when the card hugs
+	# its rows
+	strip_gap : F32
+	strip_gap = 16.0
+
 	# the footer line's top: the week's load, on the card's last inner row
-	strip_y : F32 -> F32
-	strip_y = |win_h| win_h - card_foot - Theme.card_pad - 13.0
+	strip_top : Ui.Model -> F32
+	strip_top = |model| {
+		lb = ladder_box(model)
+		lb.y + lb.h - Theme.card_pad - 13.0
+	}
 
 	# the cards the view draws, the one list it draws them from and the
 	# gate judges: today's, and the ladder's under it
@@ -373,6 +388,10 @@ Plan :: [].{
 	# ── the layout the drawing, the scene and the gate share ───────────────
 	# the week as a quest: one pip per weekday, Monday first, right-aligned
 	# on the title row
+	# the weekdays' initials under the pips, Monday first
+	day_initials : List(Str)
+	day_initials = ["M", "T", "W", "T", "F", "S", "S"]
+
 	pip_w : F32
 	pip_w = 18.0
 
@@ -859,6 +878,8 @@ Plan :: [].{
 		quest_fits = pips_x(win_w) - 10.0 - measure(quest_text, 11.0, Data) >= Days.title_x
 		quest = if (quest_text == "" or !quest_fits) [] else [fix(Scene.data(quest_text, 11.0, if (complete) Chart.color(Reward) else ink_muted), pips_x(win_w) - 10.0, 72.0, Right, panel)]
 		quest_w = if (quest_text == "" or !quest_fits) 0.0 else measure(quest_text, 11.0, Data)
+		# each pip's weekday under it, so a pip reads as its day
+		days = if (qt <= 0) [] else List.map_with_index(day_initials, |d, i| fix(Scene.data(d, 11.0, ink_faint), (pip_box(win_w, i)).x + pip_w / 2.0, 81.0, Center, panel))
 		# and to the content's right edge when no week is planned
 		title_fits = Days.title_x + measure(title_text, 15.0, Prose) + Theme.group_gap <= (if (quest_text == "") Theme.right_edge(win_w) else pips_x(win_w) - 10.0 - quest_w)
 		head = if (title_fits) [fix(Scene.prepared(model.plan.title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else []
@@ -889,11 +910,11 @@ Plan :: [].{
 		strip_w = lb.w - 2.0 * Theme.card_pad - (if (coach_w > 0.0) coach_w + Theme.group_gap else 0.0)
 		foot = List.join([
 			# the week's load line, cut to the room the card leaves it
-			if (Chrome.first_run(model)) [] else [fix(Scene.data(Str.join_with(Wrap.fit(strip_said(model), Wrap.cols_for(strip_w, 7.8), 1), ""), 13.0, ink_muted), day_x, strip_y(win_h), Left, lb)],
-			List.map(coach, |ln| fix(Scene.data(ln, 11.0, ink_faint), lb.x + lb.w - Theme.card_pad, strip_y(win_h) + 1.0, Right, lb)),
+			if (Chrome.first_run(model)) [] else [fix(Scene.data(Str.join_with(Wrap.fit(strip_said(model), Wrap.cols_for(strip_w, 7.8), 1), ""), 13.0, ink_muted), day_x, strip_top(model), Left, lb)],
+			List.map(coach, |ln| fix(Scene.data(ln, 11.0, ink_faint), lb.x + lb.w - Theme.card_pad, strip_top(model) + 1.0, Right, lb)),
 			Chrome.foot(model, measure, hint_text),
 		])
-		List.join([head, quest, card_texts, Scroll.px_hints(measure, s.at, s.heights, s.pos, ladder_box(model)), foot, Days.chip_texts(model, measure)])
+		List.join([head, quest, days, card_texts, Scroll.px_hints(measure, s.at, s.heights, s.pos, ladder_box(model)), foot, Days.chip_texts(model, measure)])
 	}
 
 	# The ladder's rows: Monday through the days ahead, each with its day,

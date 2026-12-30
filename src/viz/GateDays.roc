@@ -539,13 +539,16 @@ expect {
 				placed = Table.scene(m, measure)
 				aligned = List.all(
 					[1, 2, 3, 4],
-					|j| {
-						left = ((List.get(Table.col_x, j)) ?? 0.0) - 1.0
-						right = left + 1.0 + Table.num_w
-						cells = List.keep_if(placed, |p| p.box.y >= Table.rows_top - 30.0 and p.box.x >= left and p.box.x + p.box.w <= right + 0.5 and p.box.x + p.box.w >= right - 30.0)
-						shown = left + 1.0 < Table.table_edge(m.win.w, m.plan.detail_day) - 60.0
-						!(shown) or (!(List.is_empty(cells)) and List.all(cells, |p| (p.box.x + p.box.w - right).abs() < 0.6))
-					},
+					|j|
+						match Table.anchor_of(j, Table.table_edge(m.win.w, m.plan.detail_day)) {
+							Ok(a) => {
+								right = a.x
+								left = right - Table.num_w - 1.0
+								cells = List.keep_if(placed, |p| p.box.y >= Table.rows_top - 30.0 and p.box.x >= left and p.box.x + p.box.w <= right + 0.5 and p.box.x + p.box.w >= right - 30.0)
+								!(List.is_empty(cells)) and List.all(cells, |p| (p.box.x + p.box.w - right).abs() < 0.6)
+							}
+							Err(_) => Bool.True
+						},
 				)
 				page = Table.page_for(m, m.cursor)
 				used = List.fold(page.rows, 0.0, |a, r| a + r.h)
@@ -679,4 +682,46 @@ expect {
 	!(List.is_empty(lay.cells))
 		and (Heat.key_y(m) - (Heat.grid_bottom(lay.sz, lay.cells) + 16.0)).abs() < 0.01
 		and (Heat.key_left(m) - lay.x0).abs() < 0.01
+}
+
+# a week of one row draws a card that hugs it, its total line 16 under the
+# row, never a column of empty card; a week whose rows scroll keeps the card
+# to the window's foot
+expect {
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
+	one = GateKit.with_plan(m0, |t| { ..t, rows: [{ ..Plan.blank_row, past: Bool.True, status: "done", act_name: "Run", act_secs: 1800, act_load: 30 }] })
+	lad = Plan.ladder(one)
+	lb = Plan.ladder_box(one)
+	row_end = lad.top + List.fold(lad.heights, 0.0, |a, h| a + h)
+	(Plan.strip_top(one) - (row_end + Plan.strip_gap)).abs() < 0.01
+		and lb.y + lb.h < 800.0 - Plan.card_foot - 1.0
+}
+
+# a planned week names each pip's weekday under it, Monday first
+expect {
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
+	m = GateKit.with_plan(m0, |t| { ..t, week: { done: 0, total: 4 } })
+	texts = List.map(Plan.scene(m, GateKit.measure), |p| p.item.text)
+	List.count_if(texts, |t| t == "M" or t == "T" or t == "W" or t == "F" or t == "S") == 7
+		and List.contains(texts, "0 of 4 planned done")
+}
+
+# a narrow log drops load first and then fatigue, keeps form beside
+# fitness, and right-aligns the last column it keeps to the card's inside
+# right edge; a wide one keeps every column where it stands
+expect {
+	narrow = 480.0
+	shown = |edge|
+		List.keep_if(
+			[1, 2, 3, 4, 5],
+			|j|
+				match Table.anchor_of(j, edge) {
+					Ok(_) => Bool.True
+					Err(_) => Bool.False
+				},
+		)
+	shown(narrow) == [1, 3]
+		and (Table.anchor_of(3, narrow)) == Ok({ x: narrow - Theme.card_pad, align: Right })
+		and shown(2000.0) == [1, 2, 3, 4, 5]
+		and Table.anchor_of(2, 2000.0) == Ok(Table.col_anchor(2))
 }
