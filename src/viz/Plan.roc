@@ -335,7 +335,7 @@ Plan :: [].{
 		y = lad.card_y
 		full = model.win.h - card_foot - y
 		rows = List.fold(lad.heights, 0.0, |a, h| a + h)
-		hug = lad.top + rows + strip_gap + 13.0 + Theme.card_pad - y
+		hug = lad.top + rows + strip_gap + 13.0 + strip_more(model) + Theme.card_pad - y
 		{ x: Theme.edge_l, y, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(0.0, if (rows <= lad.room) F32.min(full, hug) else full) }
 	}
 
@@ -348,8 +348,20 @@ Plan :: [].{
 	strip_top : Ui.Model -> F32
 	strip_top = |model| {
 		lb = ladder_box(model)
-		lb.y + lb.h - Theme.card_pad - 13.0
+		lb.y + lb.h - Theme.card_pad - 13.0 - strip_more(model)
 	}
+
+	# The total line wraps between words onto a second line, never cut: the
+	# lines it takes at the card's inner width, two at most, and the height
+	# its second takes.
+	strip_lines_n : Ui.Model -> U64
+	strip_lines_n = |model| U64.min(2, U64.max(1, List.len(Wrap.wrap(strip_said(model), Wrap.cols_for(Theme.right_edge(model.win.w) - Theme.edge_l - 2.0 * Theme.card_pad, 7.8)))))
+
+	strip_more : Ui.Model -> F32
+	strip_more = |model| if (Chrome.first_run(model)) 0.0 else U64.to_f32(strip_lines_n(model) - 1) * strip_pitch
+
+	strip_pitch : F32
+	strip_pitch = 17.0
 
 	# the cards the view draws, the one list it draws them from and the
 	# gate judges: today's, and the ladder's under it
@@ -368,9 +380,9 @@ Plan :: [].{
 		heights = List.map2(model.plan.rows, wx_twos(model), |p, two| row_height(p, if (p.past) wide else cols, text_drop(model.win.w), two))
 		# a list that overflows keeps the room of its "more above" line over
 		# its first row, inside the card
-		over = List.fold(heights, 0.0, |a, h| a + h) > (model.win.h - list_foot - base).max(30.0)
+		over = List.fold(heights, 0.0, |a, h| a + h) > (model.win.h - list_foot - strip_more(model) - base).max(30.0)
 		top = if (over) base + Scroll.more_room else base
-		room = (model.win.h - list_foot - top).max(30.0)
+		room = (model.win.h - list_foot - strip_more(model) - top).max(30.0)
 		{ heights, top, room, cols, wide, card_y: base - Theme.card_pad }
 	}
 
@@ -492,7 +504,7 @@ Plan :: [].{
 		} else if wk.unscored <= 0 {
 			"${Db.num_unit(wk.this, "load")} this week so far ${last}"
 		} else if wk.unscored >= wk.sessions {
-			"${count_of(wk.sessions, "session")} this week, no load yet - ${unscored_step(agent)} ${last}"
+			"${count_of(wk.sessions, "session")} this week, no load yet ${last} - ${unscored_step(agent)}"
 		} else {
 			"${Db.num_unit(wk.this, "load")} this week so far, ${count_of(wk.unscored, "session")} with no load yet ${last}"
 		}
@@ -517,6 +529,39 @@ Plan :: [].{
 		s = strip_text(model.plan.week_tss, model.coach.on)
 		if (s == unscored_week_text) Say.coach_or(model.coach.on, "this week's load is not scored yet - ask the coach to score your activities, then press R", s) else s
 	}
+
+	# The pip under the pointer says its day and what its shade means, in the
+	# quest label's place: "Wed: done", "Fri: planned", "Thu: today,
+	# planned"; none while no pip is under it.
+	pip_said : Ui.Model -> Try(Str, [NoPip])
+	pip_said = |model| {
+		kinds = week_kinds(model.plan.rows)
+		names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+		today = List.find_first_index(List.map([0, 1, 2, 3, 4, 5, 6], |i| List.any(model.plan.rows, |p| p.wi == i and p.today)), |t| t)
+		over = List.find_first_index(List.map([0, 1, 2, 3, 4, 5, 6], |i| pip_box(model.win.w, i)), |b| model.mouse_x >= b.x and model.mouse_x <= b.x + b.w and model.mouse_y >= b.y - 4.0 and model.mouse_y <= b.y + b.h + 16.0)
+		match over {
+			Ok(i) if model.plan.week.total > 0 => {
+				k = (List.get(kinds, i)) ?? NoSession
+				day = (List.get(names, i)) ?? ""
+				Ok("${day}: ${if (today == Ok(i)) "today, " else ""}${kind_word(k)}")
+			}
+			_ => Err(NoPip)
+		}
+	}
+
+	# what a pip's shade means
+	kind_word : DayKind -> Str
+	kind_word = |k|
+		match k {
+			Done => "done"
+			Substituted => "done, in another session"
+			Skipped => "skipped"
+			Rested => "rested"
+			Open => "planned"
+			Future => "planned"
+			NoSession => "nothing planned"
+			Unlinked => "nothing planned"
+		}
 
 	# the quest label: how many of the week's planned sessions are done, so
 	# sessions done without a plan are never read as missing from it
@@ -881,7 +926,10 @@ Plan :: [].{
 		qt = model.plan.week.total
 		qd = model.plan.week.done
 		complete = qd >= qt
-		quest_text = quest_label(qd, qt)
+		quest_text = match pip_said(model) {
+			Ok(t) => t
+			Err(_) => quest_label(qd, qt)
+		}
 		# a row too narrow for the label between the mode control and the
 		# pips, as on a Narrow view, leaves it to the pips
 		quest_fits = pips_x(win_w) - 10.0 - measure(quest_text, 11.0, Data) >= Days.title_x
@@ -923,7 +971,7 @@ Plan :: [].{
 		strip_w = lb.w - 2.0 * Theme.card_pad - (if (coach_w > 0.0) coach_w + Theme.group_gap else 0.0)
 		foot = List.join([
 			# the week's load line, cut to the room the card leaves it
-			if (Chrome.first_run(model)) [] else [fix(Scene.data(Str.join_with(Wrap.fit(strip_said(model), Wrap.cols_for(strip_w, 7.8), 1), ""), 13.0, ink_muted), day_x, strip_top(model), Left, lb)],
+			if (Chrome.first_run(model)) [] else List.map_with_index(List.take_first(Wrap.to_room(measure, strip_said(model), 13.0, Data, strip_w), 2), |l, i| fix(Scene.data(l, 13.0, ink_muted), day_x, strip_top(model) + U64.to_f32(i) * strip_pitch, Left, lb)),
 			List.map(coach, |ln| fix(Scene.data(ln, 11.0, ink_faint), lb.x + lb.w - Theme.card_pad, strip_top(model) + 1.0, Right, lb)),
 			Chrome.foot(model, measure, hint_text),
 		])
@@ -1119,8 +1167,8 @@ Plan :: [].{
 	expect strip_text({ ..Db.no_week_load, last: 1702, analyzed: Bool.False, sessions: 1 }, Bool.True) == unscored_week_text
 	expect strip_text({ ..Db.no_week_load, this: 12, last: 55, sessions: 2, unscored: 1 }, Bool.True) == "12 load this week so far, 1 session with no load yet (last week 55)"
 	expect strip_text({ ..Db.no_week_load, this: 12, last: 55, sessions: 4, unscored: 2 }, Bool.True) == "12 load this week so far, 2 sessions with no load yet (last week 55)"
-	expect strip_text({ ..Db.no_week_load, last: 55, sessions: 1, unscored: 1 }, Bool.True) == "1 session this week, no load yet - rate how hard it felt on Strava, or tell the coach (last week 55)"
-	expect strip_text({ ..Db.no_week_load, last: 55, sessions: 3, unscored: 3 }, Bool.False) == "3 sessions this week, no load yet - rate how hard it felt on Strava, or in a terminal: stride rate <id> <1-10> (last week 55)"
+	expect strip_text({ ..Db.no_week_load, last: 55, sessions: 1, unscored: 1 }, Bool.True) == "1 session this week, no load yet (last week 55) - rate how hard it felt on Strava, or tell the coach"
+	expect strip_text({ ..Db.no_week_load, last: 55, sessions: 3, unscored: 3 }, Bool.False) == "3 sessions this week, no load yet (last week 55) - rate how hard it felt on Strava, or in a terminal: stride rate <id> <1-10>"
 	expect strip_text({ ..Db.no_week_load, last: 55 }, Bool.True) == "0 load this week so far (last week 55)"
 	# a written row and a done row of one line each stand one pitch apart; a
 	# row grows by its second line only, its weather block's included

@@ -748,3 +748,22 @@ expect {
 	m = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
 	(Plan.shown_rows(m)).at.hint_x == Theme.edge_l + Theme.card_pad
 }
+
+# the pip under the pointer names its day and its shade's meaning in the
+# quest label's place, and no pip under it leaves the label as it was
+expect {
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
+	rows = [{ ..Plan.blank_row, wi: 2, status: "done", act_name: "Ride", act_secs: 3600, act_load: 60 }]
+	m = GateKit.with_plan(m0, |t| { ..t, rows, week: { done: 1, total: 4 } })
+	b = Plan.pip_box(1280.0, 2)
+	over = { ..m, mouse_x: b.x + 2.0, mouse_y: b.y + 2.0 }
+	Plan.pip_said(over) == Ok("Wed: done") and Plan.pip_said({ ..m, mouse_x: 0.0, mouse_y: 0.0 }) == Err(NoPip)
+}
+
+# a total line too long for one line wraps onto a second, never cut, and
+# the card keeps the room for it
+expect {
+	m0 = { ..GateKit.empty_model({ w: 632.0, h: 600.0 }), view: 4 }
+	m = GateKit.with_plan(m0, |t| { ..t, rows: [{ ..Plan.blank_row, past: Bool.True, status: "done", act_name: "Run", act_secs: 1800, act_load: 0, act_load_known: Bool.False }], week_tss: { ..Db.no_week_load, last: 55, sessions: 1, unscored: 1 } })
+	Plan.strip_lines_n(m) == 2 and Plan.strip_more(m) == Plan.strip_pitch
+}

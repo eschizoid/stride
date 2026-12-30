@@ -475,7 +475,7 @@ expect {
 	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 7 }
 	lift = { wk: "2026-12-07", days: 3, tss: 0, ctl10: 11, ramp10: -1, ctl_start: 1.2, sessions: 1, est: 0, four: Unjudged }
 	m = { ..m0, weeks: { ..m0.weeks, ramp: [lift] } }
-	(Ramp.unscored_note(m) == "unscored weeks: rate how hard they felt on Strava, or tell the coach" or Ramp.unscored_note(m) == "unscored weeks: rate how hard they felt on Strava, or in a terminal: stride rate <id> <1-10>")
+	(Ramp.unscored_note(m) == "unscored weeks: rate how hard their sessions felt on Strava, or tell the coach" or Ramp.unscored_note(m) == "unscored weeks: rate how hard their sessions felt on Strava, or in a terminal: stride rate <id> <1-10>")
 		and Str.starts_with(Ramp.note_text(m), "unscored weeks")
 		and Ramp.unscored_note({ ..m, weeks: { ..m.weeks, ramp: [{ ..lift, tss: 40 }] } }) == ""
 }

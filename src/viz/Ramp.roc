@@ -351,7 +351,7 @@ Ramp :: [].{
 	# a load: a rating, or a word to the coach with an agent at hand
 	unscored_note : Ui.Model -> Str
 	unscored_note = |model|
-		if (List.any(model.weeks.ramp, |w| Weeks.load_text(w) == "unscored")) Say.coach_or(model.coach.on, "unscored weeks: rate how hard they felt on Strava, or tell the coach", "unscored weeks: rate how hard they felt on Strava, or `stride rate <id> <1-10>`") else ""
+		if (List.any(model.weeks.ramp, |w| Weeks.load_text(w) == "unscored")) Say.coach_or(model.coach.on, "unscored weeks: rate how hard their sessions felt on Strava, or tell the coach", "unscored weeks: rate how hard their sessions felt on Strava, or `stride rate <id> <1-10>`") else ""
 
 	newest : Ui.Model -> Db.RampWeek
 	newest = |model| (List.last(model.weeks.ramp)) ?? blank

@@ -176,7 +176,17 @@ Zones :: [].{
 	# without one; a strap's hard session judges the 60-day windows that
 	# hold it (ADR 0024), the clause each sentence ends with.
 	settle : List(Str), Bool -> Str
-	settle = |sports, agent| Say.coach_or(agent, "Tell the coach one recent ${one_sport(sports)}race or best time and that settles the last two months;", "Telling stride one recent ${one_sport(sports)}race or best time (`stride tell`) settles the last two months;")
+	settle = |sports, agent| Say.coach_or(agent, "Tell the coach one recent ${one_sport(sports)}race or best time and that settles the last two months;", "Telling stride one recent ${one_sport(sports)}race or best time (`${tell_for(one_sport(sports))}`) settles the last two months;")
+
+	# the told effort's command for the sport the words name, as the engine
+	# writes it (core Say.tells), the bare command for any other
+	tell_for : Str -> Str
+	tell_for = |word|
+		if (word == "running ") "stride tell run <distance>/<time>"
+		else if (word == "cycling ") "stride tell ride 20m/<watts>W"
+		else if (word == "rowing ") "stride tell row <metres>m/<time>"
+		else if (word == "swimming ") "stride tell swim 400m/<time>,200m/<time>"
+		else "stride tell"
 
 	# The headline, longest first, ending, while heart rate classified the
 	# split under zones built from one untested number (core
@@ -1151,7 +1161,7 @@ expect {
 		# agent at hand, the command in a terminal without one
 		and Zones.unjudged_empty(181800, ["Run"], Bool.True) == "stride can't tell how hard your 50.5 h of sessions in the last 12 weeks were: it knows no hard running effort to compare them with. Tell the coach one recent race or best time and that settles the last two months; wearing a heart-rate strap for one hard session settles the two months after it."
 		and Zones.unknown_text([{ ..unknown, unjudged_s: 16200 }], ["Rowing", "VirtualRow"], Bool.True) == "stride can't tell how hard 4.5 h of these weeks were: it knows no hard rowing effort to compare them with. Tell the coach one recent rowing race or best time and that settles the last two months; a heart-rate strap on one hard session settles the two months after it."
-		and Zones.unknown_text([unknown], ["Rowing"], Bool.False) == "stride can't tell how hard 2.0 h of these weeks were: it knows no hard rowing effort to compare them with. Telling stride one recent rowing race or best time (in a terminal: stride tell) settles the last two months; a heart-rate strap on one hard session settles the two months after it."
+		and Zones.unknown_text([unknown], ["Rowing"], Bool.False) == "stride can't tell how hard 2.0 h of these weeks were: it knows no hard rowing effort to compare them with. Telling stride one recent rowing race or best time (in a terminal: stride tell row <metres>m/<time>) settles the last two months; a heart-rate strap on one hard session settles the two months after it."
 		and Zones.unknown_text([unknown], ["Ride", "Rowing"], Bool.True) == "stride can't tell how hard 2.0 h of these weeks were: it knows no hard cycling or rowing effort to compare them with. Tell the coach one recent race or best time and that settles the last two months; a heart-rate strap on one hard session settles the two months after it."
 		and List.all([Zones.unjudged_empty(7200, ["Rowing"], Bool.True), Zones.lift_note, Zones.avg_only_text, Zones.unknown_cell, Zones.marks_note], |s| List.all(Str.to_utf8(s), |b| b < 128))
 		and !(Str.contains(Zones.unjudged_empty(7200, [], Bool.True), "FTP")) and !(Str.contains(Zones.unjudged_empty(7200, [], Bool.True), "judged"))
