@@ -613,7 +613,7 @@ ExerciseWords :: [].{
 	# of the athlete ("easy", "home", "beginner") is not one of them, so it is
 	# named among the words not read
 	filler : List(Str)
-	filler = ["a", "also", "am", "an", "and", "any", "are", "at", "but", "can", "day", "do", "exercise", "for", "give", "i", "in", "is", "it", "just", "me", "movement", "my", "of", "on", "or", "please", "really", "show", "so", "some", "something", "that", "the", "to", "too", "using", "very", "want", "what", "with", "work", "workout"]
+	filler = ["a", "also", "am", "an", "and", "any", "are", "at", "can", "day", "do", "exercise", "for", "give", "i", "in", "is", "it", "just", "me", "movement", "my", "of", "on", "or", "please", "really", "show", "so", "some", "something", "that", "the", "to", "too", "using", "very", "want", "what", "with", "work", "workout"]
 
 	# Words that say what not to do, and words of pain. Free words cannot
 	# say for certain what such a word leaves out or which exercises a hurt
@@ -622,7 +622,7 @@ ExerciseWords :: [].{
 	# vocabulary phrase ("no equipment") or a run of words a catalogue name
 	# holds ("no overhead press") is read as itself first.
 	negators : List(Str)
-	negators = ["no", "not", "without", "except", "avoid", "nothing", "never", "dont", "skip", "exclude", "minus"]
+	negators = ["no", "not", "without", "except", "avoid", "nothing", "never", "dont", "skip", "skipping", "exclude", "minus", "but", "instead", "other"]
 
 	pain_words : List(Str)
 	pain_words = ["hurt", "hurting", "pain", "painful", "sore", "injured", "injury", "injure", "ache", "aching", "achy", "tweaked", "tweak", "strained", "strain", "sprained", "sprain", "tender", "killing", "bothering", "bother", "bad", "stiff", "inflamed", "swollen", "pulled", "torn", "tear"]
@@ -1107,12 +1107,13 @@ expect {
 expect {
 	kinds = |ask| List.map(ExerciseWords.read(ExerciseWords.names_all, ask), |r| "${r.words}=${ExerciseWords.read_kind(r.reading)}")
 	refused = |ask| ExerciseWords.refused(ExerciseWords.read(ExerciseWords.names_all, ask))
-	kinds("legs but no squats") == ["legs=muscle", "but=filler", "no=negation", "squats=movement"]
+	kinds("legs but no squats") == ["legs=muscle", "but=negation", "no=negation", "squats=movement"]
 		and kinds("my knee hurts") == ["my=filler", "knee=name", "hurts=pain"]
 		and kinds("Power Clean - no overhead press") == ["Power Clean=name", "-=unread", "no overhead press=name"]
 		and kinds("without equipment") == ["without equipment=no_equipment"]
 		and refused("no pain, chest day") == PainIn("pain")
-		and refused("legs but no squats") == NegationIn("no")
+		and refused("legs but no squats") == NegationIn("but")
+		and List.all(["legs but squats", "legs instead of squats", "skip squats, legs", "skipping lunges", "legs other than squats"], |a| refused(a) != Searchable)
 		and refused("pull with dumbbells") == Searchable
 }
 
