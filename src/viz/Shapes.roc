@@ -243,7 +243,10 @@ Shapes :: [].{
 		n = List.len(ms)
 		fam_k = |fam| List.find_first_index(s.sports, |sp| sp.sport == fam) ?? 0
 		row = |fam, v, i| { month: (List.get(ms, i)) ?? "", load: if (List.contains(s.rest, i)) 0 else 600 + U64.to_i64_wrap((i * 37) % 400), spine_v: v, fit: fit_at(s, fam_k(fam), i), partial: i + 1 == n }
-		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, |v, i| row(sp.fam, v, i)) })
+		# a pace spine's fixture values are whole millimetres per second, held
+		# at the spine's own resolution (Db.spine_value)
+		at_scale = |kind, v| if (kind == "pace" and v > 0) Db.spine_value("pace", I64.to_f64(v) / 1000.0) else v
+		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, |v, i| row(sp.fam, at_scale(sp.kind, v), i)) })
 		base = GateKit.athlete_model(athlete_of(s), sz)
 		works = career_works(s)
 		races = career_races(s)
@@ -506,7 +509,7 @@ Shapes :: [].{
 			{ name: "swimmer", a: { name: "swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 90 }] }, key: "pace:Swim", days: 90, edit: keep },
 			{ name: "easy swimmer", a: { name: "easy swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 47 }] }, key: "pace:Swim", days: 90, edit: |m| { ..m, curve: { ..m.curve, prs: List.map(m.curve.prs, |pr| { ..pr, w: 0 }), pts: [], prev: [], unbested: 47 } } },
 			{ name: "gym only", a: { name: "gym only", units: Metric, sports: [{ sport: "WeightTraining", sessions: 65 }] }, key: Db.no_curve, days: 90, edit: |m| { ..m, curve: { ..m.curve, keys: { power: [], pace: [], settings: [] }, prs: List.map(m.curve.prs, |pr| { ..pr, w: 0 }), pts: [], prev: [] } } },
-			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, pts: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }), prev: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }) } } },
+			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, pts: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f64(pr.w) }), prev: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f64(pr.w) }) } } },
 			{ name: "long break", a: ride("long break"), key: "Ride", days: 30, edit: |m| { ..m, curve: { ..m.curve, pts: [] } } },
 			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
 			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power", reason: "" }, bests: "easy" } } } },

@@ -57,16 +57,18 @@ GateCurve :: [].{
 		prs = List.map(ladder, |r| { secs: r.secs, w: GateKit.round_i(rec(r)) })
 		now_share = |i| if (days == 30) (if (i + 2 >= n) 1.0 else 0.9) else if (days == 60) (if (i < 4) 0.86 - 0.01 * U64.to_f32(i) else 0.85) else if (i % 2 == 0) 0.93 else 0.97
 		prev_share = |i| if (days == 30) 0.88 else if (days == 60) 0.95 else if (i % 3 == 0) 0.99 else 0.94
-		pt = |r, share| { dur_s: r.secs, watts: I64.to_f32(GateKit.round_i(rec(r) * share)) }
+		# a best as the curve carries it: whole watts, or the fixture's whole
+		# millimetres per second as the speed in m/s
+		pt = |r, share| { dur_s: r.secs, watts: I64.to_f64(GateKit.round_i(rec(r) * share)) / (if (pace) 1000.0 else 1.0) }
 		curve = List.map_with_index(ladder, |r, i| pt(r, now_share(place(r, i))))
 		prev = List.map_with_index(ladder, |r, i| pt(r, prev_share(place(r, i))))
 		r20 = rec({ rung: "20min", secs: 1200, share: 1.0 })
 		fit =
 			if days == 30 {
 				band = Curve.d_prime_band(Str.drop_prefix(Bus.curve_base(key), "pace:"))
-				{ cp: if (pace) r20 * 0.96 / 1000.0 else r20 * 0.96, w_prime: if (pace) (band.lo + band.hi) / 2.0 else 15000.0, r2: 0.95, points: 4.0, ok: Bool.True }
+				{ cp: F32.to_f64(if (pace) r20 * 0.96 / 1000.0 else r20 * 0.96), w_prime: if (pace) (band.lo + band.hi) / 2.0 else 15000.0, r2: 0.95, points: 4.0, ok: Bool.True }
 			} else {
-				{ cp: if (pace) r20 * 0.9 / 1000.0 else r20 * 0.9, w_prime: if (pace) 2.0 else 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
+				{ cp: F32.to_f64(if (pace) r20 * 0.9 / 1000.0 else r20 * 0.9), w_prime: if (pace) 2.0 else 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
 			}
 		test = if (days == 90) { value: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, kind: "cp3-12", date: "2026-10-27" } else { value: 0.0, kind: "none", date: "none" }
 		# the engine's answer for a weak fit with no test in force: due
@@ -85,7 +87,7 @@ GateCurve :: [].{
 				prs,
 				pts: curve,
 				prev: prev,
-				info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False, due },
+				info: { fit, test, thr: F32.to_f64(if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95), thr_known: Bool.True, from_test: days == 90, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False, due },
 			},
 		}
 	}
@@ -181,12 +183,14 @@ GateCurve :: [].{
 						Ok(q) => q.watts
 						Err(_) => 0.0
 					}
-					level = List.map(m.curve.pts, |p| if (p.dur_s == 300 and prev5 > 0.0) { ..p, watts: prev5 + 1.0 } else p)
+					# a whole watt, or a millimetre per second, above the best before
+					step = if (Str.starts_with(m.curve.family, "pace:")) 0.001 else 1.0
+					level = List.map(m.curve.pts, |p| if (p.dur_s == 300 and prev5 > 0.0) { ..p, watts: prev5 + step } else p)
 					[
 						{ name: "${c.name} new athlete", model: { ..m, curve: { ..m.curve, prs: List.map(m.curve.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), pts: keep5(m.curve.pts), prev: [], owed: List.keep_if([Curve.told_sport(m.curve.shown.fam)], |s| s != ""), info: { ..m.curve.info, thr: 0.0, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } } },
 						{ name: "${c.name} mixed rows", model: { ..m, curve: { ..m.curve, pts: List.keep_if(level, |p| p.dur_s != 600), prev: List.keep_if(m.curve.prev, |p| p.dur_s != 1200) } } },
 						{ name: "${c.name} too few for a fit", model: { ..m, curve: { ..m.curve, pts: List.keep_if(m.curve.pts, |p| p.dur_s < 1200), prev: List.keep_if(m.curve.prev, |p| p.dur_s < 1200), info: { ..m.curve.info, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False, due: GateCurve.due_of(c.model.curve.family, "too few hard 5 to 20-minute efforts in the last 90 days to check your ${if (Curve.is_pace(c.model.curve.family)) "threshold pace" else "FTP"}") } } } },
-						{ name: "${c.name} test under the derivation", model: { ..m, curve: { ..m.curve, info: { ..m.curve.info, test: { ..m.curve.info.test, value: m.curve.info.thr * 0.9 }, from_test: Bool.False } } } },
+						{ name: "${c.name} test under the derivation", model: { ..m, curve: { ..m.curve, info: { ..m.curve.info, test: { ..m.curve.info.test, value: F64.to_f32_wrap(m.curve.info.thr * 0.9) }, from_test: Bool.False } } } },
 						{ name: "${c.name} threshold unread", model: { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr_known: Bool.False } } } },
 						{ name: "${c.name} engine reason", model: reasoned(m) },
 						{ name: "${c.name} engine reason scrolled", model: curved(reasoned(m), |t| { ..t, bests_off: 4 }) },

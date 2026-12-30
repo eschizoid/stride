@@ -202,12 +202,22 @@ DbCareer :: [].{
 	expect told_marks("Run", "pace", "2026-10", "") == [{ fam: "Run", month: "2026-10", kind: "told", signal: "pace" }]
 
 	# How many units of a spine value one integer step is, per kind: watts and
-	# kilograms are held in tenths, and pace, a speed in metres per second, in
-	# thousandths. A swimming threshold sits near 1 m/s, where a tenth of a
-	# metre per second is about ten seconds per 100 m: at tenths a swimmer's
-	# season would draw as two or three steps and label as values never held.
+	# kilograms are held in tenths, and pace, a speed in metres per second, at
+	# 2^56 steps to the metre per second. An F64 of 1/16 m/s or more is a whole
+	# multiple of 2^-56, so the speed analyze stored times 2^56 is an integer
+	# that the I64 holds exactly and that reads back, divided by 2^56, as the
+	# very F64 the engine formats: a pace label prints what the terminal
+	# prints (core Units.sport_pace), where any decimal step rounds the speed
+	# and can move a pace by a second. Below 128 m/s the value stays under
+	# 2^63.
 	spine_scale : Str -> I64
-	spine_scale = |kind| if (kind == "pace") 1000 else 10
+	spine_scale = |kind| if (kind == "pace") pace_scale else 10
+
+	pace_scale : I64
+	pace_scale = 72057594037927936
+
+	# 2^56, the pace scale, is the power of two it says
+	expect pace_scale == List.fold(List.repeat(2, 56), 1, |a, b| a * b)
 
 	# a month-close value as the window holds it, at its kind's resolution
 	spine_value : Str, F64 -> I64
