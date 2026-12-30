@@ -1285,21 +1285,3 @@ expect {
 	models = List.join(List.map(List.keep_if(Shapes.lifts_fixtures, |f| f.empty == ""), |f| [f.model, GateLifts.moving(f.model, None), GateLifts.moving(f.model, Wrong("heels"))]))
 	List.all(models, |m| List.all([GateKit.measure, GateKit.builtin_measure], |face| List.all(Strength.scene(m, face), |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))))
 }
-
-expect {
-	uniq = |xs| List.take_first(List.fold(xs, [], |acc, s| if (List.contains(acc, s)) acc else List.append(acc, s)), 12)
-	board = GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models)
-	shapes = Shapes.failures(|f| GateKit.judge(Shapes.owned_of(f.model, GateKit.measure), Shapes.marks_of(f.model, GateKit.measure)), Shapes.fixtures)
-	cmodels = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
-	cut = List.keep_oks(cmodels, |f| (List.first(List.keep_if(Curve.scene(f.model, GateKit.measure), |p| Str.ends_with(p.item.text, "...")))).map_ok(|p| "${f.name}: ${p.item.text}"))
-	many = List.keep_oks(cmodels, |f| if (List.len((Curve.story(f.model, GateKit.measure)).said.bullets) > 2) Ok("${f.name}: ${Str.join_with((Curve.story(f.model, GateKit.measure)).said.bullets, " | ")}") else Err(No))
-	state_of = |e| (List.first(List.keep_if(GateEmpty.empty_states, |s| Str.contains(e.name, " with ${s} at ")))) ?? ""
-	says = |e, t| GateKit.writes(GateEmpty.view_owned(e.model, GateKit.measure), t)
-	wrong = List.keep_oks(GateEmpty.empty_models, |e| if (GateEmpty.empty_line_for(e.model.view, state_of(e)) == "" or says(e, GateEmpty.empty_line_for(e.model.view, state_of(e)))) Err(No) else Ok("${e.name}: want ${GateEmpty.empty_line_for(e.model.view, state_of(e))}; has ${Str.join_with(List.map(GateEmpty.view_owned(e.model, GateKit.measure), |o| o.key), " ")}"))
-	dbg uniq(board)
-	dbg uniq(shapes)
-	dbg uniq(cut)
-	dbg uniq(many)
-	dbg List.take_first(wrong, 4)
-	Bool.True
-}

@@ -123,9 +123,9 @@ expect GateKit.failures(GateEmpty.empty_judge(GateKit.measure), GateEmpty.empty_
 expect GateKit.failures(GateEmpty.empty_judge(GateKit.builtin_measure), GateEmpty.empty_models) == []
 
 # Each empty view writes the one line its state calls for (GateEmpty.empty_line_for),
-# whole or wrapped into lines that read it in order, and none of the others:
-# the first run, the form board's first run and the analyze still owed are
-# each written only where they are true, and a view that draws its data
+# in the coach's words beside a coach agent, whole or wrapped into lines that
+# read it in order, and none of the others: the first run and the analyze
+# still owed are each written only where they are true, and a view that draws its data
 # writes none of them. No empty view writes a zero tile, an as-of with no
 # day, a legend or column headers over nothing, a tonnage or weeks heading
 # with no lift, or a channel heading with no session.
@@ -133,10 +133,12 @@ expect {
 	keys = |e| List.map(GateEmpty.view_owned(e.model, GateKit.measure), |o| o.key)
 	says = |e, t| GateKit.writes(GateEmpty.view_owned(e.model, GateKit.measure), t)
 	state_of = |e| (List.first(List.keep_if(GateEmpty.empty_states, |s| Str.contains(e.name, " with ${s} at ")))) ?? ""
-	generic = [Chrome.first_run_text(Bool.False), Board.empty_text, Chrome.no_scored_text(Bool.False)]
+	generic = |on| [Chrome.first_run_text(on), Chrome.no_scored_text(on)]
+	# the line as the view says it beside a coach agent or without one
+	said = |e, t| if (t == Chrome.first_run_text(Bool.False)) Chrome.first_run_text(e.model.coach.on) else if (t == Chrome.no_scored_text(Bool.False)) Chrome.no_scored_text(e.model.coach.on) else t
 	right = |e| {
-		want = GateEmpty.empty_line_for(e.model.view, state_of(e))
-		(want == "" or says(e, want)) and List.all(generic, |g| g == want or !(says(e, g)))
+		want = said(e, GateEmpty.empty_line_for(e.model.view, state_of(e)))
+		(want == "" or says(e, want)) and List.all(generic(e.model.coach.on), |g| g == want or !(says(e, g)))
 	}
 	banned = |k| k == "'0.0'" or Str.contains(k, "as of") or k == "'Fitness'" or k == "'fitness'" or Str.contains(k, "tonnage") or Str.starts_with(k, "'sessions a week") or k == "'power trace'"
 	List.len(GateEmpty.empty_models) == 27 * List.len(GateKit.sizes)
