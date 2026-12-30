@@ -424,7 +424,7 @@ Map :: [].{
 			NothingSynced => "nothing synced yet - stride sync fetches a GPS route per outdoor session"
 			Owed => "no GPS routes yet - stride sync fetches one per outdoor session"
 			Unread => "no GPS route would read - stride sync --all asks for them again"
-			NoGps => "no GPS routes - the synced sessions carry none (indoor sessions have no GPS)"
+			NoGps => "no GPS routes yet - indoor sessions carry none; an outdoor session recorded with GPS draws here"
 		}
 
 	fetching_text : Str
@@ -444,9 +444,22 @@ Map :: [].{
 			_ => Bool.True
 		}
 
-	# the map's rectangle: the panel between the title row and the hint row
+	# the map's rectangle: the panel between the title row and the hint row,
+	# starting where every card does and ending on the content's right edge
 	rect : { w : F32, h : F32 } -> Geo.Rect
-	rect = |win| { x: 36.0, y: 96.0, w: win.w - 72.0, h: win.h - 96.0 - 48.0 }
+	rect = |win| { x: Theme.edge_l, y: 100.0, w: Theme.right_edge(win.w) - Theme.edge_l, h: win.h - 100.0 - 48.0 }
+
+	# The rectangle an opening fits the routes into: the map less the rows
+	# its overlays take at its top (the play clock) and its bottom (the key),
+	# so no route opens under them.
+	fit_rect : { w : F32, h : F32 } -> Geo.Rect
+	fit_rect = |win| {
+		r = rect(win)
+		{ ..r, y: r.y + overlay_row, h: F32.max(0.0, r.h - 2.0 * overlay_row) }
+	}
+
+	overlay_row : F32
+	overlay_row = 32.0
 
 	# the camera the view shows: part way through a glide (glide_cam), else
 	# the camera it rests at (rest_cam)
@@ -463,8 +476,8 @@ Map :: [].{
 			model.map.cam
 		} else {
 			match away(model) {
-				Ok(p) => Geo.opening(p.box, { box: p.box, anchor: p.anchor }, rect(model.win))
-				Err(_) => Geo.opening(model.map.data.fit, model.map.data.focus, rect(model.win))
+				Ok(p) => Geo.opening(p.box, { box: p.box, anchor: p.anchor }, fit_rect(model.win))
+				Err(_) => Geo.opening(model.map.data.fit, model.map.data.focus, fit_rect(model.win))
 			}
 		}
 
@@ -885,8 +898,8 @@ Map :: [].{
 	# place name is drawn under one: in every mode the note in the map's
 	# top-left corner, or in playback with no note the clock there, and in
 	# heat and playback, while there is a route for it to key, a key in
-	# its bottom-left corner: heat's from "less" through the volume ramp to
-	# "more", playback's from "slower" through the speed ramp's steps to
+	# its bottom-left corner: heat's from "fewer passes" through the volume ramp to
+	# "more passes", playback's from "slower" through the speed ramp's steps to
 	# "faster", so the speed colours read as the speeds they are and borrow
 	# no chart meaning. A map with no route draws no key, and its note,
 	# with no picture under it, stands bare in the map's card
@@ -973,7 +986,7 @@ Map :: [].{
 		if List.is_empty(model.map.data.routes) {
 			Err(NoKey)
 		} else if model.view == 11 {
-			Ok({ lo: "less", steps: List.map_with_index(List.repeat(0, heat_key_n), |_z, i| Motion.heat_rgba(U64.to_f32(i) / U64.to_f32(heat_key_n - 1))), hi: "more" })
+			Ok({ lo: "fewer passes", steps: List.map_with_index(List.repeat(0, heat_key_n), |_z, i| Motion.heat_rgba(U64.to_f32(i) / U64.to_f32(heat_key_n - 1))), hi: "more passes" })
 		} else if model.view == 12 {
 			Ok({ lo: "slower", steps: List.map_with_index(Theme.speed_ramp, |_c, i| Chart.color(Speed(i))), hi: "faster" })
 		} else {
@@ -1802,10 +1815,11 @@ Map :: [].{
 	}
 }
 
-# the map sits inside the panel, under the title row and above the hint row
+# the map sits inside the panel, under the title row and above the hint
+# row, on the cards' left and right edges and their top
 expect {
 	r = Map.rect({ w: 980.0, h: 600.0 })
-	r.x == 36.0 and r.y == 96.0 and r.w == 908.0 and r.h == 456.0
+	r.x == 36.0 and r.y == 100.0 and r.w == 904.0 and r.h == 452.0
 }
 
 # streets and cycleways are gone at the wide zooms, ramp in between, and
