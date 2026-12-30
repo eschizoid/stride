@@ -215,10 +215,10 @@ Ramp :: [].{
 	charted : Ui.Model -> Bool
 	charted = |model| !(List.is_empty(model.weeks.ramp)) and List.fold(model.weeks.ramp, 0.I64, |a, w| a + w.tss) != 0
 
-	# the plot starts under the band's top, leaving the running week's
-	# "so far" room under the card's key rows
+	# the plot starts 16 under the note row's second line (10 high), the chips' room
+	# (chip_room) above its scale's top holding the running week's "so far"
 	plot_top : F32
-	plot_top = Weeks.load_top + 20.0
+	plot_top = Weeks.note_y + note_pitch + 10.0 + 16.0
 
 	plot_h : F32 -> F32
 	plot_h = |win_h| Weeks.bars_bot(win_h) - plot_top
