@@ -452,7 +452,7 @@ Plan :: [].{
 			rows: walk.out,
 			pos,
 			heights: lad.heights,
-			at: { x: Theme.right_edge(model.win.w) - 10.0, top: lad.top, bottom: lad.top + lad.room, hint_x: text_at(model.win.w) },
+			at: { x: Theme.right_edge(model.win.w) - 10.0, top: lad.top, bottom: lad.top + lad.room, hint_x: Theme.edge_l + Theme.card_pad },
 			clip: { x: Theme.edge_l, y: lad.top - 4.0, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: lad.room + 4.0 },
 		}
 	}

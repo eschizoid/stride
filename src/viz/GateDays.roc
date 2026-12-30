@@ -729,3 +729,10 @@ expect {
 		and shown(2000.0) == [1, 2, 3, 4, 5]
 		and Table.anchor_of(2, 2000.0) == Ok(Table.col_anchor(2))
 }
+
+# the week list's "more below" and "more above" lines start at the card's
+# inside left, as every scrolling card's do
+expect {
+	m = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
+	(Plan.shown_rows(m)).at.hint_x == Theme.edge_l + Theme.card_pad
+}
