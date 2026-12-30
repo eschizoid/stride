@@ -1198,8 +1198,8 @@ Map :: [].{
 				model.map.data.routes,
 				|l|
 					if Geo.visible(c, r, l.box) {
-						cut = if (wide) travelled(l.far, l.fts, l.fbands, t) else travelled(l.pts, l.ts, l.bands, t)
-						Ok(List.map(Motion.strips(cut.pts, cut.bands, |p| Geo.to_screen(c, r, p), 1.0), |s| Line({ pts: s.pts, role: Speed(U8.to_u64(s.band)), how: Straight })))
+						gone = if (wide) travelled(l.far, l.fts, l.fbands, t) else travelled(l.pts, l.ts, l.bands, t)
+						Ok(List.map(Motion.strips(gone.pts, gone.bands, |p| Geo.to_screen(c, r, p), 1.0), |s| Line({ pts: s.pts, role: Speed(U8.to_u64(s.band)), how: Straight })))
 					} else {
 						Err(Hidden)
 					},
