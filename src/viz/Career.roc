@@ -1889,10 +1889,8 @@ Career :: [].{
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {
 		win_w = model.win.w
-		win_h = model.win.h
 		panel = Labels.panel(model.win)
 		ink_muted = Theme.ink_muted
-		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		chips = Segmented.texts((kind_chips(model)).control, measure, [])
 		shown = sheet(model, measure)
@@ -1908,10 +1906,7 @@ Career :: [].{
 			} else {
 				[]
 			}
-		head = [
-			fix(Scene.data(subtitle(model), 14.0, ink_muted), 36.0, 70.0, Left, panel),
-			fix(Chrome.hint(model, measure, Scene.data(hint_text, 13.0, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel),
-		]
+		head = List.concat([fix(Scene.data(subtitle(model), 14.0, ink_muted), 36.0, 70.0, Left, panel)], Chrome.foot(model, measure, hint_text))
 		g = geom(model)
 		# a page with under two months writes its one line in the chart's
 		# card, wrapped to the plot's width

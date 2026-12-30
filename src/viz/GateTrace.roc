@@ -667,7 +667,7 @@ expect {
 	gold = List.any(
 		ss,
 		|s| match s {
-			Dots(d) => d.role == Reward and d.pts == [Trace.key_dot_c((List.last(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False })]
+			Dots(d) => d.role == Reward and d.pts == [Trace.key_dot_c((List.last(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False, y: 0.0 })]
 			_ => Bool.False
 		},
 	)
@@ -867,7 +867,7 @@ expect {
 		)
 		and List.count_if(marks, fits) >= 3
 		and brackets == [{ spans: List.map(marks, |sm| { x0: sm.x0, x1: sm.x1 }), y: Trace.bracket_y(g) }]
-		and Trace.bracket_y(g) > Trace.row2_y + 12.0
+		and Trace.bracket_y(g) > Trace.row2_y(m) + 12.0
 }
 
 # Zoomed and panned, each name stays over what shows of its set, every
@@ -898,7 +898,7 @@ expect {
 	kinds = List.map(ss, series_kind)
 	at = |k| List.fold_with_index(kinds, 1000, |acc, x, i| if (x == k and i < acc) i else acc)
 	keys = Trace.keys(m, GateKit.measure)
-	first = (List.first(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False }
+	first = (List.first(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False, y: 0.0 }
 	squares = List.keep_oks(
 		ss,
 		|s| match s {
@@ -921,7 +921,7 @@ expect {
 	last = |m| (List.first(List.keep_if(col(m), |p| List.all(col(m), |q| q.box.y <= p.box.y)))) ?? { box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, item: { text: "", size: 0.0, color: Theme.ink, face: Data, prep: Fresh } }
 	Trace.column_lines(pool_home) == ["laps (pool 25 m)", "200 m  2:05", "rest 0:45", "6 × 100 m  rest 0:47-3:17", "2:00  1:58  2:01  1:57  1:59", "1:58", "rest 1:30", "4 × 200 m  rest 0:30", "2:03  2:03  2:03  2:03", "rest 1:00", "100 m  2:05", "pace per 100 m"]
 		and (last(pool_home)).item.text == "pace per 100 m" and (last(long)).item.text == "pace per 100 m"
-		and List.any(col(long), |p| p.item.text == "+2 more sets")
+		and List.any(col(long), |p| p.item.text == "2 more sets below")
 		and !(List.any(col(pool_home), |p| Str.contains(p.item.text, "more")))
 }
 
@@ -950,7 +950,7 @@ expect List.all(
 			and Str.starts_with(said, Str.join_with(parts, " · "))
 			and words(Str.join_with(List.map(pieces, |p| p.text), " ")) == words(Str.join_with(parts, " "))
 			and List.len(texts) == List.len(pieces)
-			and List.all(texts, |p| p.box.x >= card.x - 0.5 and p.box.x + p.box.w <= card.x + card.w + 0.5 and p.box.y >= Trace.work_top - 0.5 and p.box.y + p.box.h <= Trace.row2_at(m, GateKit.measure) and p.box.y + p.box.h <= g.top)
+			and List.all(texts, |p| p.box.x >= card.x - 0.5 and p.box.x + p.box.w <= card.x + card.w + 0.5 and p.box.y >= Trace.work_top(m) - 0.5 and p.box.y + p.box.h <= Trace.row2_at(m, GateKit.measure) and p.box.y + p.box.h <= g.top)
 			and List.all(pieces, |p| p.lead == Str.contains(WorkShare.share_text(w.sport, w.view), Str.drop_prefix(p.text, "· ")))
 			and List.all(texts, |p| p.item.color == (if (List.any(pieces, |pc| pc.lead and pc.text == p.item.text)) Theme.ink else Theme.ink_muted))
 	},
@@ -1017,7 +1017,7 @@ expect {
 	m = GateTrace.work_model(GateKit.default_size, c, 0)
 	bare = GateTrace.traced(m, |t| { ..t, cadence: Db.no_cad })
 	Trace.cadence_parts(m) == ["stroke rate 24 strokes/min while rowing", "480 J a stroke", "work blocks 28 · 29 · 30 strokes/min"]
-		and Trace.cadence_top(m, GateKit.measure) > Trace.work_top
+		and Trace.cadence_top(m, GateKit.measure) > Trace.work_top(m)
 		and List.is_empty(Trace.cadence_parts(bare))
 		and Trace.row2_at(bare, GateKit.measure) < Trace.row2_at(m, GateKit.measure)
 		and Trace.cadence_top(bare, GateKit.measure) == Trace.cadence_top(m, GateKit.measure)

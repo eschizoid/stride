@@ -157,6 +157,10 @@ Ui :: [].{
 		# (Db.load_filled!), which a view drawing load or fitness counts in a
 		# note beside it
 		filled : List(Db.Filled),
+		# the days a session the engine could not score fell on, with no load
+		# (Db.load_unloaded!), which the form board marks so the day never
+		# reads as a rest day
+		unloaded : List(Str),
 		# where the engine seeded fitness and fatigue (Db.load_seed!), which
 		# the form board labels while the seed still moves its numbers
 		seed : Db.Seed,

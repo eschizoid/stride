@@ -9,6 +9,7 @@ import Scene
 import Scroll
 import Theme
 import Ui
+import Wrap
 
 Health :: [].{
 	# The health tab (view 14): what stride knows about the athlete's data,
@@ -69,31 +70,13 @@ Health :: [].{
 	title_size : F32
 	title_size = 15.0
 
-	# the title, wrapped to the content width
-	title_lines : Scene.Measure, F32 -> List(Str)
-	title_lines = |measure, win_w| wrap_to(measure, title_text, title_size, Prose, content_w(win_w))
-
-	title_top : Scene.Measure, F32 -> F32
-	title_top = |measure, win_w| if (List.len(title_lines(measure, win_w)) > 1) 60.0 else 70.0
-
+	# the cards start under the view's title row (Chrome.title_row)
 	cards_top : Scene.Measure, F32 -> F32
-	cards_top = |measure, win_w| F32.max(Theme.body_top, title_top(measure, win_w) + U64.to_f32(List.len(title_lines(measure, win_w))) * (title_size + 3.0) + 8.0)
+	cards_top = |measure, win_w| Theme.body_top + (Chrome.title_row(measure, win_w, title_text, [])).drop
 
-	# a line wrapped between words to a width: each line takes the most
-	# words that fit, and a word wider than the width stands alone
+	# a line wrapped between words to a width (Wrap.to_room)
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap_to = |measure, s, size, face, room| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
-		last = List.fold(
-			words,
-			{ done: [], cur: "" },
-			|acc, w|
-				if (acc.cur == "") { ..acc, cur: w }
-				else if (measure("${acc.cur} ${w}", size, face) <= room) { ..acc, cur: "${acc.cur} ${w}" }
-				else { done: List.append(acc.done, acc.cur), cur: w },
-		)
-		if (last.cur == "") last.done else List.append(last.done, last.cur)
-	}
+	wrap_to = |measure, s, size, face, room| Wrap.to_room(measure, s, size, face, room)
 
 	# One text a block writes, placed from the block's top left: its words,
 	# size, face and colour.
@@ -544,8 +527,8 @@ Health :: [].{
 	texts = |model, measure| {
 		ww = model.win.w
 		panel = Labels.panel(model.win)
-		title = List.map_with_index(title_lines(measure, ww), |t, i| Scene.fixed(measure, Scene.prose(t, title_size, Theme.ink_muted), { x: Theme.edge_l, y: title_top(measure, ww) + U64.to_f32(i) * (title_size + 3.0), align: Left }, panel))
-		foot = Scene.fixed(measure, Chrome.hint(model, measure, Scene.data(hint_text, 13.0, Theme.ink_faint), Theme.edge_l), { x: Theme.edge_l, y: model.win.h - 30.0, align: Left }, panel)
+		title = Chrome.title_texts(measure, ww, Chrome.title_row(measure, ww, title_text, []), panel)
+		foot = Chrome.foot(model, measure, hint_text)
 		note = |t| List.map_with_index(wrap_to(measure, t, 13.0, Data, content_w(ww)), |l, i| Scene.fixed(measure, Scene.data(l, 13.0, Theme.ink_muted), { x: Theme.edge_l, y: cards_top(measure, ww) + U64.to_f32(i) * 17.0, align: Left }, panel))
 		body =
 			match model.health.read {
@@ -566,7 +549,7 @@ Health :: [].{
 						),
 					)
 			}
-		List.join([title, body, [foot]])
+		List.join([title, body, foot])
 	}
 
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))

@@ -69,13 +69,50 @@ Scroll :: [].{
 		}
 	}
 
-	# the `N more above` / `N more below` hints at the list's top and bottom
-	# edges, as fixed text in the region given
+	# ── the scrolling card ───────────────────────────────────────────────
+	# A list that scrolls stands inside its card, and the card runs its
+	# column's full height. The scrollbar is Theme.scroll_w wide, bar_in in
+	# from the card's right edge, from the list's first row to its last. The
+	# counts of rows hidden, "N more below" and "N more above", are
+	# more_size, faint, at the card's inside left, each on a line of its own
+	# the list reserves (more_room): "N more below" more_gap under the last
+	# whole row, "N more above" more_gap above the first row shown, only
+	# while the list is scrolled.
+	bar_in : F32
+	bar_in = 6
+
+	more_size : F32
+	more_size = 11
+
+	more_gap : F32
+	more_gap = 8
+
+	# the room a count's line takes from the list
+	more_room : F32
+	more_room = more_size + more_gap
+
+	# the scrollbar's and the counts' places for a list from `top` to
+	# `bottom` in `card`
+	card_at : Labels.Rect, F32, F32 -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
+	card_at = |card, top, bottom| { x: card.x + card.w - bar_in - Theme.scroll_w, top, bottom, hint_x: card.x + Theme.card_pad }
+
+	# a count's words
+	more_text : U64, Str -> Str
+	more_text = |n, word| "${U64.to_str(n)} more ${word}"
+
+	# the two counts, each where it is not zero
+	more_lines : Scene.Measure, { x : F32, top : F32, bottom : F32, hint_x : F32 }, U64, U64, Labels.Rect -> List(Labels.Label(Scene.Item))
+	more_lines = |measure, at, above, below, region| {
+		line = |n, word, y| if (n > 0) [Scene.fixed(measure, Scene.data(more_text(n, word), more_size, Theme.ink_faint), { x: at.hint_x, y, align: Left }, region)] else []
+		List.concat(line(above, "above", at.top - more_gap - more_size), line(below, "below", at.bottom + more_gap))
+	}
+
+	# the `N more above` / `N more below` counts at the list's top and bottom
+	# edges, as fixed text in the region given (more_line)
 	hints : Scene.Measure, { x : F32, top : F32, bottom : F32, hint_x : F32 }, U64, U64, U64, Labels.Rect -> List(Labels.Label(Scene.Item))
 	hints = |measure, at, off, n_shown, total, region| {
 		h = hidden(off, n_shown, total)
-		line = |n, word, y| if (n > 0) [Scene.fixed(measure, Scene.data("${U64.to_str(n)} more ${word}", 10.0, Theme.ink_faint), { x: at.hint_x, y, align: Left }, region)] else []
-		List.concat(line(h.above, "above", at.top - 14.0), line(h.below, "below", at.bottom + 2.0))
+		more_lines(measure, at, h.above, h.below, region)
 	}
 
 	# ── the pixel offset, for a list whose rows differ in height ───────────
@@ -210,8 +247,7 @@ Scroll :: [].{
 	px_hints : Scene.Measure, { x : F32, top : F32, bottom : F32, hint_x : F32 }, List(F32), F32, Labels.Rect -> List(Labels.Label(Scene.Item))
 	px_hints = |measure, at, heights, pos, region| {
 		h = px_hidden(heights, pos, at.bottom - at.top)
-		line = |n, word, y| if (n > 0) [Scene.fixed(measure, Scene.data("${U64.to_str(n)} more ${word}", 10.0, Theme.ink_faint), { x: at.hint_x, y, align: Left }, region)] else []
-		List.concat(line(h.above, "above", at.top - 14.0), line(h.below, "below", at.bottom + 2.0))
+		more_lines(measure, at, h.above, h.below, region)
 	}
 
 	# Draws `body` clipped to `r`, a rectangle in the window's logical units,

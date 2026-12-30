@@ -12,6 +12,7 @@ import Scroll
 import Segmented
 import Theme
 import Ui
+import Wrap
 
 Settings :: [].{
 	# The settings view (view 15): every setting stride reads, what it does
@@ -197,8 +198,9 @@ Settings :: [].{
 	keys = |model| List.join([["units", "timezone", "utc_offset_minutes", "age", "strength_log_weight", "workout_is_lifting"], ConfigKeys.zone_keys, sport_zones(model), ["weather_place", "weather_lat", "weather_lon", "coach_panel", "coach_agent", "coach_resume", "strava"]])
 
 	# ── the headline ───────────────────────────────────────────────────────
-	# Under the title: the change that landed last within the minute, the
-	# entries refused, a write on its way, and that stride checks each.
+	# The you card's note under its heading: the change that landed last
+	# within the minute, the entries refused, a write on its way, and that
+	# stride checks each.
 	headline : Ui.Model -> Str
 	headline = |model| {
 		ws = List.map(model.settings.ui.outcomes, |o| { key: o.key, w: write_of(model, o.key) })
@@ -286,38 +288,20 @@ Settings :: [].{
 	field_h : F32
 	field_h = 22.0
 
-	# the room between a list's boxes and the scrollbar at its right
+	# the room a card keeps at its right for the scrollbar inside it
 	bar_room : F32
 	bar_room = 16.0
 
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap_to = |measure, s, size, face, room| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
-		last = List.fold(
-			words,
-			{ done: [], cur: "" },
-			|acc, w|
-				if (acc.cur == "") { ..acc, cur: w }
-				else if (measure("${acc.cur} ${w}", size, face) <= room) { ..acc, cur: "${acc.cur} ${w}" }
-				else { done: List.append(acc.done, acc.cur), cur: w },
-		)
-		if (last.cur == "") last.done else List.append(last.done, last.cur)
-	}
+	wrap_to = |measure, s, size, face, room| Wrap.to_room(measure, s, size, face, room)
 
-	title_lines : Scene.Measure, F32 -> List(Str)
-	title_lines = |measure, win_w| wrap_to(measure, title_text, title_size, Prose, content_w(win_w))
+	# the view's title row (Chrome.title_row): its lead alone
+	title : Scene.Measure, F32 -> Chrome.TitleRow
+	title = |measure, win_w| Chrome.title_row(measure, win_w, title_text, [])
 
-	headline_lines : Ui.Model, Scene.Measure -> List(Str)
-	headline_lines = |model, measure| wrap_to(measure, headline(model), head_size, Prose, content_w(model.win.w))
-
-	title_top : F32
-	title_top = 62.0
-
+	# the lists start where every view's cards do, under the title row
 	lists_top : Ui.Model, Scene.Measure -> F32
-	lists_top = |model, measure| {
-		lines = U64.to_f32(List.len(title_lines(measure, model.win.w))) * (title_size + 3.0) + U64.to_f32(List.len(headline_lines(model, measure))) * (head_size + 4.0)
-		F32.max(Theme.body_top, title_top + lines + 10.0)
-	}
+	lists_top = |model, measure| Theme.body_top + (title(measure, model.win.w)).drop
 
 	# ── blocks ─────────────────────────────────────────────────────────────
 	# A text a block writes, from the block's top left, held to the card it
@@ -521,8 +505,10 @@ Settings :: [].{
 		tw = if (beside) w - cw - 16.0 else w
 		name = label_of(k)
 		nw = measure(name, label_size, Prose)
-		key_on_line = nw + 8.0 + measure(k, key_size, Data) <= tw
-		key_line = if (key_on_line) line(k, key_size, Data, Theme.ink_faint, nw + 8.0, 13.0) else line(k, key_size, Data, Theme.ink_faint, 0.0, 28.0)
+		# the config key beside its label, only where it differs from it
+		same = k == name
+		key_on_line = same or nw + 8.0 + measure(k, key_size, Data) <= tw
+		key_line = if (same) [] else if (key_on_line) [line(k, key_size, Data, Theme.ink_faint, nw + 8.0, 13.0)] else [line(k, key_size, Data, Theme.ink_faint, 0.0, 28.0)]
 		note_y = if (key_on_line) 30.0 else 44.0
 		notes = wrap_to(measure, note_of(k), note_size, Prose, tw)
 		text_h = note_y + U64.to_f32(List.len(notes)) * pitch
@@ -532,7 +518,7 @@ Settings :: [].{
 		below = F32.max(text_h, cy + field_h) + 8.0
 		a = after(model, measure, k, below, w)
 		h = below + a.h + 4.0
-		lines = List.join([[line(name, label_size, Prose, Theme.ink, 0.0, 10.0), key_line], stacked(notes, 0.0, note_y, note_size, Prose, Theme.ink_muted), c.lines, a.lines])
+		lines = List.join([[line(name, label_size, Prose, Theme.ink, 0.0, 10.0)], key_line, stacked(notes, 0.0, note_y, note_size, Prose, Theme.ink_muted), c.lines, a.lines])
 		{ lines, pieces: List.join([lit(model, [k], w, h), rule(first, w), c.pieces, a.pieces]), hits: List.concat([{ box: { x: 0.0, y: 0.0, w, h }, act: Select(k) }], c.hits), keys: [k], h }
 	}
 
@@ -746,7 +732,7 @@ Settings :: [].{
 	group_blocks : Ui.Model, Scene.Measure, U64, F32 -> List(Block)
 	group_blocks = |model, measure, g, w|
 		if g == 0 {
-			List.prepend(List.map_with_index(["units", "timezone", "utc_offset_minutes", "age", "strength_log_weight", "workout_is_lifting"], |k, i| row(model, measure, k, i == 0, w)), heading(measure, "you", "yours to set", Bool.False, w))
+			List.concat([heading(measure, "you", "yours to set", Bool.False, w), note(measure, headline(model), w, Theme.ink_faint)], List.map_with_index(["units", "timezone", "utc_offset_minutes", "age", "strength_log_weight", "workout_is_lifting"], |k, i| row(model, measure, k, i == 0, w)))
 		} else if g == 1 {
 			List.join([
 				[heading(measure, "heart-rate zones", "hr_z1_max .. hr_z4_max", Bool.False, w), note(measure, "The top of each zone, in beats per minute. Zone 5 is everything above zone 4. They split your sessions into easy, moderate and hard.", w, Theme.ink_muted), zones(model, measure, w)],
@@ -832,8 +818,13 @@ Settings :: [].{
 		bottom = model.win.h - Theme.card_floor
 		shelf = |key, x, w, groups, off| {
 			p = { x, y: top, w, h: bottom - top }
-			r = { x: p.x + Theme.card_pad, top: p.y + 14.0, bottom: p.y + p.h - 14.0, w: p.w - bar_room - 2.0 * Theme.card_pad }
-			f = framed(List.join(List.map(groups, |g| List.map(group_blocks(model, measure, g, r.w), |b| { group: g, block: b }))))
+			rw = p.w - bar_room - 2.0 * Theme.card_pad
+			f = framed(List.join(List.map(groups, |g| List.map(group_blocks(model, measure, g, rw), |b| { group: g, block: b }))))
+			# a list that outruns its room keeps a line above and below it for
+			# the counts of the rows it hides (Scroll.more_room)
+			over = Scroll.px_total(List.map(f.blocks, |b| b.h)) > p.h - 28.0
+			reserve = if (over) Scroll.more_room else 0.0
+			r = { x: p.x + Theme.card_pad, top: p.y + 14.0 + reserve, bottom: p.y + p.h - 14.0 - reserve, w: rw }
 			{ key, panel: p, room: r, blocks: f.blocks, frames: f.frames, off }
 		}
 		if wide(ww) {
@@ -873,18 +864,38 @@ Settings :: [].{
 	# first block's gap to its last block's foot
 	runs : Shelf -> List({ group : U64, box : Labels.Rect })
 	runs = |l|
-		List.fold(
-			placed_blocks(l),
-			[],
-			|acc, e| {
-				y0 = e.top + e.frame.gap
-				y1 = e.top + e.block.h
-				match List.last(acc) {
-					Ok(r) if r.group == e.frame.group => List.append(List.drop_last(acc, 1), { ..r, box: { ..r.box, h: y1 - r.box.y } })
-					_ => List.append(acc, { group: e.frame.group, box: { x: l.panel.x, y: y0, w: l.panel.w - bar_room, h: y1 - y0 } })
-				}
+		reach(
+			l,
+			List.fold(
+				placed_blocks(l),
+				[],
+				|acc, e| {
+					y0 = e.top + e.frame.gap
+					y1 = e.top + e.block.h
+					match List.last(acc) {
+						Ok(r) if r.group == e.frame.group => List.append(List.drop_last(acc, 1), { ..r, box: { ..r.box, h: y1 - r.box.y } })
+						_ => List.append(acc, { group: e.frame.group, box: { x: l.panel.x, y: y0, w: l.panel.w, h: y1 - y0 } })
+					}
+				},
+			),
+		)
+
+	# The cards of a list run its column's full height, so the two columns'
+	# cards share a bottom edge: the last card shown ends at the column's
+	# foot, and while rows are hidden above, the first starts at its top.
+	reach : Shelf, List({ group : U64, box : Labels.Rect }) -> List({ group : U64, box : Labels.Rect })
+	reach = |l, rs| {
+		h = Scroll.hidden(off_of(l), shown_of(l), List.len(l.blocks))
+		n = List.len(rs)
+		List.map_with_index(
+			rs,
+			|r, i| {
+				top = if (h.above > 0 and i == 0) l.panel.y else r.box.y
+				bottom = if (i + 1 == n) l.panel.y + l.panel.h else r.box.y + r.box.h
+				{ ..r, box: { ..r.box, y: top, h: bottom - top } }
 			},
 		)
+	}
 
 	# Every shown block where it stands: its left, its top and its card.
 	Placed : { block : Block, x : F32, y : F32, card : Labels.Rect }
@@ -909,7 +920,12 @@ Settings :: [].{
 	}
 
 	scroll_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
-	scroll_at = |l| { x: l.panel.x + l.panel.w - 10.0, top: l.room.top, bottom: l.room.bottom, hint_x: l.room.x }
+	scroll_at = |l| Scroll.card_at(l.panel, l.room.top, l.room.bottom)
+
+	# the counts' places: the scrollbar's, the count below under the last
+	# block shown
+	counts_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
+	counts_at = |l| { ..scroll_at(l), bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)) }
 
 	# ── input ──────────────────────────────────────────────────────────────
 	# what a click at (x, y) lands on: the last hit that holds it, so a
@@ -1027,15 +1043,12 @@ Settings :: [].{
 	texts_of = |model, measure, lay, ps| {
 		ww = model.win.w
 		panel = Labels.panel(model.win)
-		tl = title_lines(measure, ww)
-		title = List.map_with_index(tl, |t, i| Scene.fixed(measure, Scene.prose(t, title_size, Theme.ink_muted), { x: Theme.edge_l, y: title_top + U64.to_f32(i) * (title_size + 3.0), align: Left }, panel))
-		head_y = title_top + U64.to_f32(List.len(tl)) * (title_size + 3.0) + 2.0
-		head = List.map_with_index(headline_lines(model, measure), |t, i| Scene.fixed(measure, Scene.prose(t, head_size, Theme.ink), { x: Theme.edge_l, y: head_y + U64.to_f32(i) * (head_size + 4.0), align: Left }, panel))
-		foot = Scene.fixed(measure, Chrome.hint(model, measure, Scene.data(hint_text, 13.0, Theme.ink_faint), Theme.edge_l), { x: Theme.edge_l, y: model.win.h - 30.0, align: Left }, panel)
+		lead = Chrome.title_texts(measure, ww, title(measure, ww), panel)
+		foot = Chrome.foot(model, measure, hint_text)
 		body = List.join(List.map(lay.placed, |p| block_labels(measure, p)))
 		segs = List.join(List.map(controls_of(ps), |c| Segmented.texts(c, measure, [])))
-		hints = List.join(List.map(lay.shelves, |l| Scroll.hints(measure, scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks), panel)))
-		List.join([title, head, body, segs, hints, [foot]])
+		hints = List.join(List.map(lay.shelves, |l| Scroll.hints(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), l.panel)))
+		List.join([lead, body, segs, hints, foot])
 	}
 
 	scene_of : Ui.Model, Scene.Measure, Laid, List(Piece) -> List(Labels.Placed(Scene.Item))
