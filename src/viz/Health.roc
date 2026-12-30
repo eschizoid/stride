@@ -74,9 +74,22 @@ Health :: [].{
 	cards_top : Scene.Measure, F32 -> F32
 	cards_top = |measure, win_w| Theme.body_top + (Chrome.title_row(measure, win_w, title_text, [])).drop
 
-	# a line wrapped between words to a width (Wrap.to_room)
+	# a line wrapped between words to a width (Wrap.to_room), the age
+	# formula's words ("208 - 0.7 x 40 (your age) = 180 bpm") kept on one line
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap_to = |measure, s, size, face, room| Wrap.to_room(measure, s, size, face, room)
+	wrap_to = |measure, s, size, face, room| {
+		ps = Wrap.phrases(s)
+		start = List.find_first_index(ps, |p| Str.starts_with(p, "208"))
+		ends = |i| List.find_first_index(List.drop_first(ps, i), |p| Str.contains(p, "bpm"))
+		match start {
+			Ok(i) if measure(s, size, face) > room =>
+				match ends(i) {
+					Ok(n) => Wrap.wrap_phrases(measure, List.join([List.take_first(ps, i), [Str.join_with(List.sublist(ps, { start: i, len: n + 1 }), " ")], List.drop_first(ps, i + n + 1)]), size, face, room)
+					Err(_) => Wrap.to_room(measure, s, size, face, room)
+				}
+			_ => Wrap.to_room(measure, s, size, face, room)
+		}
+	}
 
 	# One text a block writes, placed from the block's top left: its words,
 	# size, face and colour.
@@ -677,4 +690,11 @@ expect {
 		}
 	reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"power\",\"name\":\"cycling\",\"reason\":\"too few `steady` rides\",\"reason_code\":\"too_few\"}"))) == "too few `steady` rides"
 		and reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"}"))) == ""
+}
+
+# the age formula stays on one line where the zone check's summary wraps
+expect {
+	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 7.0
+	lines = Health.wrap_to(measure, "from an age formula (Tanaka, 208 - 0.7 x 40 (your age) = 180 bpm); zone 4 starts at 153 bpm", 11.0, Data, 300.0)
+	List.len(lines) > 1 and List.any(lines, |l| Str.contains(l, "208 - 0.7 x 40 (your age) = 180 bpm"))
 }

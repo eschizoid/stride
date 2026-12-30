@@ -2597,10 +2597,10 @@ The screen that answers "am I getting stronger?": the power-duration curve, the 
 the curve's ladder has, in the window against the same-length window before it.
 
 A headline under the chips says what changed, from the durations the table lists that both windows hold a best at: which
-held (their change reads `same`), and the largest fall and the largest rise with both values, or how many durations
-share the largest as the table prints it,
-`Your 20- and 60-minute power are where they were. Your 5-second power is down: 320 W against 424 W before.` (on a pace
-curve, `faster` and `slower`). With nothing to compare it says what the windows hold instead:
+held (their change reads `same`), then what fell and what rose: one duration with both values, two by name with the one
+that moved most given both values, and more by their count, each run that moved alike by how much,
+`Your power is down at 6 of 8 durations: 11% at each from 5 seconds to 5 minutes, and 5% at 60 minutes. It is up at 10 minutes, 277 W against 251 W, and at 20 minutes, by 4%.`
+(on a pace curve, `faster` and `slower`). With nothing to compare it says what the windows hold instead:
 `Nothing in the 90 days before to compare with: your power runs from 320 W for 5 seconds to 262 W for 5 minutes.`, one
 value said once when every duration holds it, or that this window holds no best. The engine reads how hard the sessions
 behind each window's bests were (`bests_reading` in `stride power-curve` and `stride pace-curve`). When both windows'
@@ -2640,8 +2640,8 @@ Under the table, in the muted ink, one sentence on what the curve shows and why,
 curve level from its shortest rung says no shorter effort went past that best
 (`No effort under 5 minutes in the last 90 days went above 277 W, so the curve is flat from 5 seconds to 5 minutes.`), a
 curve level at every duration says so, a duration with no best says the window holds none there, and with an earlier
-window to compare and nothing fallen, `Nothing fell against the 90 days before.`; a fall the headline names leaves it
-empty. Over bests the engine reads as easy efforts in both windows, the sentence says what the curve shows:
+window to compare, how many durations fell against it, or `Nothing fell against the 90 days before.`. Over bests the
+engine reads as easy efforts in both windows, the sentence says what the curve shows:
 `These bests come from easy walks: the curve shows the pace your easy walks hold at each duration, not a limit.`
 
 Under a hairline, the note on the threshold (`src/viz/BestsNote.roc`), in three levels that read apart. A status line in

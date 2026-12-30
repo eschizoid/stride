@@ -243,11 +243,9 @@ Curve :: [].{
 	# ── the headline ────────────────────────────────────────────────────────
 	# What changed, from the durations both windows hold a best at: those
 	# whose change reads the same held, two or fewer named and more by their
-	# span; then those that fell and those that rose, each direction named by
-	# its one duration or by its count and span, with the duration that moved
-	# most and both its values, or how many share the most. With nothing to
-	# compare, what the windows hold instead, one value said once when every
-	# duration holds it.
+	# span; then those that fell and those that rose (moved_s). With nothing
+	# to compare, what the windows hold instead, one value said once when
+	# every duration holds it.
 	headline : Str, [Metric, Imperial], I64, List(Best) -> Str
 	headline = |curve, units, days, bs| {
 		kind = if (is_pace(curve)) "pace" else "power"
@@ -287,26 +285,50 @@ Curve :: [].{
 					_ => Ok(b)
 				},
 			)
-			# one direction's sentence: a single duration by name; several by
-			# their count and span, with the one that moved most, or, when its
-			# change as the table prints it is shared, how many share it
-			moved_s = |xs, better, word| {
-				first = (List.first(xs)) ?? { secs: 0, now: 0, prev: 0 }
-				last = (List.last(xs)) ?? first
+			# one direction's sentence: a single duration by name with both its
+			# values; two by name, the one that moved most with both values and
+			# the other by how much; more by their count among the durations
+			# both windows hold, each run of durations that moved alike by how
+			# much. The first direction said opens "Your <kind> is", the second
+			# "It is".
+			total = U64.to_str(List.len(both))
+			mag = |b|
+				match Bus.curve_key(curve) {
+					Power(_) => "${I64.to_str(I64.abs(F64.round_to_i64_try(I64.to_f64(b.now - b.prev) * 100.0 / I64.to_f64(b.prev)) ?? 0))}%"
+					Pace(sp) => {
+						m = (pace_unit_for(units, sp)).m
+						"${I64.to_str(I64.abs(pace_secs(b.now, m) - pace_secs(b.prev, m)))} s"
+					}
+				}
+			runs = |xs|
+				List.fold(
+					xs,
+					[],
+					|acc, b| match List.last(acc) {
+						Ok(r) if r.mag == mag(b) => List.append(List.drop_last(acc, 1), { ..r, last: b.secs })
+						_ => List.append(acc, { mag: mag(b), first: b.secs, last: b.secs })
+					},
+				)
+			listed = |items| match List.last(items) {
+				Ok(z) if List.len(items) > 1 => "${Str.join_with(List.drop_last(items, 1), ", ")}, and ${z}"
+				_ => Str.join_with(items, "")
+			}
+			moved_s = |xs, better, word, lead| {
 				match pick(xs, better) {
 					Ok(b) if List.len(xs) == 1 => ["Your ${adjective(b.secs)} ${kind} is ${word}: ${v(b.now)} against ${v(b.prev)} before."]
-					Ok(b) => {
-						c = (change_of(curve, units, b)).text
-						tied = List.count_if(xs, |x| (change_of(curve, units, x)).text == c)
-						span_s = "Your ${kind} is ${word} at ${U64.to_str(List.len(xs))} durations from ${in_words(first.secs)} to ${in_words(last.secs)}"
-						if (tied > 1) ["${span_s}; ${U64.to_str(tied)} of them moved the most, ${Str.drop_prefix(Str.drop_prefix(c, "-"), "+")} each."]
-						else ["${span_s}, most at ${in_words(b.secs)}: ${v(b.now)} against ${v(b.prev)} before."]
+					Ok(b) if List.len(xs) == 2 => {
+						at = |x| if (x.secs == b.secs) "at ${in_words(x.secs)}, ${v(x.now)} against ${v(x.prev)}" else "at ${in_words(x.secs)}, by ${mag(x)}"
+						["${lead} ${word} ${listed(List.map(xs, at))}."]
+					}
+					Ok(_) => {
+						said = List.map(runs(xs), |r| if (r.first == r.last) "${r.mag} at ${in_words(r.first)}" else "${r.mag} at each from ${range_words(r.first, r.last)}")
+						["${lead} ${word} at ${U64.to_str(List.len(xs))} of ${total} durations: ${listed(said)}."]
 					}
 					Err(_) => []
 				}
 			}
-			fall = moved_s(downs, |b, a| moved(b) < moved(a), if (kind == "pace") "slower" else "down")
-			rise = moved_s(ups, |b, a| moved(b) > moved(a), if (kind == "pace") "faster" else "up")
+			fall = moved_s(downs, |b, a| moved(b) < moved(a), if (kind == "pace") "slower" else "down", "Your ${kind} is")
+			rise = moved_s(ups, |b, a| moved(b) > moved(a), if (kind == "pace") "faster" else "up", if (List.is_empty(fall)) "Your ${kind} is" else "It is")
 			Str.join_with(List.join([held_s, fall, rise]), " ")
 		}
 	}
@@ -385,6 +407,11 @@ Curve :: [].{
 		"${I64.to_str(n)} ${unit_word(s)}${if (n == 1) "" else "s"}"
 	}
 
+	# two durations as a span, the unit said once where both share it: "5 to
+	# 20 minutes", "5 seconds to 5 minutes"
+	range_words : I64, I64 -> Str
+	range_words = |a, b| if (unit_word(a) == unit_word(b)) "${I64.to_str(unit_count(a))} to ${in_words(b)}" else "${in_words(a)} to ${in_words(b)}"
+
 	# What the card advises (advice_text), except on a pace curve at one
 	# setting with no best in the window while the sessions at its other
 	# setting hold some (the engine's `other_place_sessions`), where it says
@@ -448,9 +475,7 @@ Curve :: [].{
 		first = List.first(bs) ?? { secs: 0, now: 0, prev: 0 }
 		level = List.fold(bs, { run: [], open: Bool.True }, |st, b| if (st.open and b.now > 0 and b.now == first.now) { run: List.append(st.run, b), open: Bool.True } else { ..st, open: Bool.False })
 		last = List.last(level.run) ?? first
-		span =
-			if (unit_word(first.secs) == unit_word(last.secs)) "${I64.to_str(unit_count(first.secs))} to ${in_words(last.secs)}"
-			else "${in_words(first.secs)} to ${in_words(last.secs)}"
+		span = range_words(first.secs, last.secs)
 		shown = v_text(curve, units, first.now)
 		if List.is_empty(present) {
 			"No ${noun} ${window} was recorded with ${if (pace) "its distance" else "a power meter"}, so this window has no curve."
@@ -1973,20 +1998,20 @@ expect {
 }
 
 # ── the headline ────────────────────────────────────────────────────────────
-# the durations that held, then the falls: the rider's 20 and 60 minutes
-# held, and six durations fell, the 5 seconds most, read with both values
-expect Curve.headline("Ride", Metric, 90, ride_bests) == "Your power held at 3 durations from 15 minutes to 60 minutes. Your power is down at 6 durations from 5 seconds to 10 minutes, most at 5 seconds: 320 W against 424 W before."
+# the durations that held, then the falls: the rider's 15, 20 and 60
+# minutes held, and six durations fell, each said with how much it fell
+expect Curve.headline("Ride", Metric, 90, ride_bests) == "Your power held at 3 durations from 15 minutes to 60 minutes. Your power is down at 6 of 9 durations: 25% at 5 seconds, 14% at 15 seconds, 11% at 30 seconds, 7% at 1 minute, 4% at 5 minutes, and 1% at 10 minutes."
 
 # a single rise is named with its values beside the falls, a pace curve
-# says faster and slower, several rises read their count, span and the one
-# that moved most, every duration held says so, one held reads singular,
+# says faster and slower, several rises read their count and how much each
+# run of them moved, every duration held says so, one held reads singular,
 # and more than two held read their span
 expect {
 	up = List.map(ride_bests, |b| if (b.secs == 3600) { ..b, now: 250 } else b)
 	pace = [{ secs: 300, now: 4000, prev: 3846 }, { secs: 600, now: 3700, prev: 3800 }, { secs: 1200, now: 3600, prev: 3600 }]
 	level = List.map(ride_bests, |b| { ..b, now: b.prev })
-	Curve.headline("Ride", Metric, 90, up) == "Your 15- and 20-minute power are where they were. Your power is down at 6 durations from 5 seconds to 10 minutes, most at 5 seconds: 320 W against 424 W before. Your 60-minute power is up: 250 W against 233 W before."
-		and Curve.headline("pace:Run", Metric, 90, [{ secs: 300, now: 3623, prev: 3546 }, { secs: 600, now: 3597, prev: 3534 }, { secs: 1200, now: 3584, prev: 3521 }]) == "Your pace is faster at 3 durations from 5 minutes to 20 minutes, most at 5 minutes: 4:36 ${Curve.col_unit("pace:Run", Metric)} against 4:42 ${Curve.col_unit("pace:Run", Metric)} before."
+	Curve.headline("Ride", Metric, 90, up) == "Your 15- and 20-minute power are where they were. Your power is down at 6 of 9 durations: 25% at 5 seconds, 14% at 15 seconds, 11% at 30 seconds, 7% at 1 minute, 4% at 5 minutes, and 1% at 10 minutes. Your 60-minute power is up: 250 W against 233 W before."
+		and Curve.headline("pace:Run", Metric, 90, [{ secs: 300, now: 3623, prev: 3546 }, { secs: 600, now: 3597, prev: 3534 }, { secs: 1200, now: 3584, prev: 3521 }]) == "Your pace is faster at 3 of 3 durations: 6 s at 5 minutes, and 5 s at each from 10 to 20 minutes."
 		and Curve.headline("pace:Run", Metric, 30, pace) == "Your 20-minute pace is where it was. Your 10-minute pace is slower: 4:30 ${Curve.col_unit("pace:Run", Metric)} against 4:23 ${Curve.col_unit("pace:Run", Metric)} before. Your 5-minute pace is faster: 4:10 ${Curve.col_unit("pace:Run", Metric)} against 4:20 ${Curve.col_unit("pace:Run", Metric)} before."
 		and Curve.headline("Ride", Metric, 90, level) == "Every best held: your power is where it was from 5 seconds to 60 minutes."
 		and Curve.headline("Ride", Metric, 90, List.map(level, |b| if (b.secs == 3600) { ..b, now: 200 } else b)) == "Your power held at 8 durations from 5 seconds to 20 minutes. Your 60-minute power is down: 200 W against 233 W before."
@@ -2573,7 +2598,7 @@ expect {
 	ride = [{ secs: 5, now: 277, prev: 312 }, { secs: 15, now: 277, prev: 312 }, { secs: 30, now: 277, prev: 312 }, { secs: 60, now: 277, prev: 312 }, { secs: 300, now: 277, prev: 312 }, { secs: 600, now: 277, prev: 251 }, { secs: 900, now: 270, prev: 251 }, { secs: 1200, now: 260, prev: 251 }, { secs: 3600, now: 191, prev: 202 }]
 	said = Curve.head_text("Ride", Metric, 90, ride, "compare", Db.no_eff)
 	flat = [{ secs: 300, now: 2174, prev: 0 }, { secs: 600, now: 2174, prev: 0 }, { secs: 1200, now: 2174, prev: 0 }]
-	said == "Your power is down at 6 durations from 5 seconds to 60 minutes; 5 of them moved the most, 11 % each. Your power is up at 2 durations from 10 minutes to 20 minutes, most at 10 minutes: 277 W against 251 W before."
+	said == "Your power is down at 6 of 8 durations: 11% at each from 5 seconds to 5 minutes, and 5% at 60 minutes. It is up at 10 minutes, 277 W against 251 W, and at 20 minutes, by 4%."
 		and Str.starts_with(Curve.headline("pace:Run", Metric, 90, flat), "Nothing in the 90 days before to compare with: your best pace is ")
 		and Str.ends_with(Curve.headline("pace:Run", Metric, 90, flat), " at every duration from 5 minutes to 20 minutes.")
 		and Curve.suggestion("pace:Run", Metric, 90, flat) == "Every duration from 5 to 20 minutes reads ${Curve.v_text("pace:Run", Metric, 2174)}: no run went faster, even for 5 minutes."
