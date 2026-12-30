@@ -944,7 +944,9 @@ E2eReports :: [].{
 		_ = stride!(ctx.bin, e.home, ["analyze"])
 		rows2 = strjq!(ectx, ["doctor"], "[.data.thresholds[] | .sport + \":\" + (.known | tostring) + \":\" + .reason_code] | join(\",\")")
 		check!("one hard ride sets the ride's FTP and leaves the runs' reason (${rows2})", rows2 == "Ride:true:,Run:false:none_hard")?
-		check!("...and the area counts it", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .summary") == "1 of 2 set; none yet for running")?
+		check!("...and the area counts it, the one ride being too few to check the FTP by, so a test is due", strjq!(ectx, ["doctor"], ".data.areas[] | select(.area == \"THRESHOLDS\") | .summary") == "1 of 2 set; none yet for running; test due for cycling")?
+		due = strjq!(ectx, ["doctor"], "[.data.thresholds[] | select(.sport == \"Ride\") | [.test_due, .test_due_code] | map(tostring) | join(\":\")] | join(\",\")")
+		check!("...and the ride's row says a test is due, and why, as power-curve does for the same FTP whatever its window (${due})", Str.starts_with(due, "true:") and strjq!(ectx, ["power-curve", "30", "Ride"], "[.data.test_due, .data.test_due_code] | map(tostring) | join(\":\")") == due and strjq!(ectx, ["doctor"], "[.data.thresholds[] | select(.sport == \"Ride\") | .test_due_reason] | join(\"\")") != "")?
 		_ = sh!("rm -rf '${e.home}'")
 		Ok({})
 	}

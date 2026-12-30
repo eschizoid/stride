@@ -600,6 +600,7 @@ Health :: [].{
 		thr_name = if (pace) "threshold pace" else "FTP"
 		swim = is_css(t.signal, Sports.population_family(t.sport))
 		verb = effort_verb(t.sport)
+		noun = if (verb == "go") "session" else verb
 		days = test_due_days.to_str()
 		if !(t.known) or t.source == Scoring.self_reported_source or t.test_in_force or t.source == "test" {
 			no_test_due
@@ -613,8 +614,8 @@ Health :: [].{
 				else "${bests_named(t.bests)} of the last ${days} days ${if (List.len(t.bests) == 1) "was" else "were"} not flat out"
 			how =
 				if (swim) "a 400 m and a 200 m swum flat out set a new one"
-				else if (pace) "${verb} 20 minutes as hard as you can without stopping to update your threshold pace"
-				else "${verb} 20 minutes as hard as you can to update your FTP"
+				else if (pace) "a 20-minute ${noun} as hard as you can hold, without stopping, sets a new threshold pace"
+				else "a 20-minute ${noun} as hard as you can hold sets a new FTP"
 			{ due: Bool.True, code: t.fit_status, reason, next: how }
 		}
 	}
@@ -2534,7 +2535,7 @@ expect {
 expect {
 	d = |source, status, points, bests, in_force, signal, sport| Health.test_due({ known: Bool.True, source, signal, sport, next: "settles", test_in_force: in_force, fit_status: status, fit_points: points, bests })
 	ride = |source, status, points, bests, in_force| d(source, status, points, bests, in_force, "power", "Ride")
-	ride("derived", "no_hard_effort", 3, [300, 600, 1200], Bool.False) == { due: Bool.True, code: "no_hard_effort", reason: "your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "ride 20 minutes as hard as you can to update your FTP" }
+	ride("derived", "no_hard_effort", 3, [300, 600, 1200], Bool.False) == { due: Bool.True, code: "no_hard_effort", reason: "your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "a 20-minute ride as hard as you can hold sets a new FTP" }
 		and (ride("derived", "inconsistent", 2, [300, 1200], Bool.False)).reason == "your 5 and 20-minute bests of the last 90 days were not flat out"
 		and (ride("derived", "too_few_bests", 1, [1200], Bool.False)).reason == "too few hard 5 to 20-minute efforts in the last 90 days to check your FTP"
 		and ride("derived", "fitted", 3, [300, 600, 1200], Bool.False) == Health.no_test_due
@@ -2543,7 +2544,7 @@ expect {
 		and ride("test", "no_hard_effort", 3, [300, 600, 1200], Bool.False) == Health.no_test_due
 		and ride("unjudged", "fitted", 3, [300, 600, 1200], Bool.False) == { due: Bool.True, code: "unjudged", reason: "heart rate judged none of the bests behind it, so it may stand on easy sessions", next: "settles" }
 		and Health.test_due({ known: Bool.False, source: "none", signal: "power", sport: "Ride", next: "", test_in_force: Bool.False, fit_status: "too_few_bests", fit_points: 0, bests: [] }) == Health.no_test_due
-		and (d("derived", "no_hard_effort", 3, [300, 600, 1200], Bool.False, "pace", "Run")).next == "run 20 minutes as hard as you can without stopping to update your threshold pace"
+		and (d("derived", "no_hard_effort", 3, [300, 600, 1200], Bool.False, "pace", "Run")).next == "a 20-minute run as hard as you can hold, without stopping, sets a new threshold pace"
 		and (d("derived", "implausible", 3, [300, 600, 1200], Bool.False, "pace", "Swim")).next == "a 400 m and a 200 m swum flat out set a new one"
 }
 
@@ -2554,10 +2555,10 @@ expect {
 	t0 = { value: 0.0, kind: "", date: "" }
 	no = { kind: "", date: "" }
 	set = Health.row(Metric, { sport: "Ride", setting: "", signal: "power", value: 241.0, test: t0, expired: no }, { ..w0, hard: 1, best: 254.0 })
-	due = Health.with_test_due(set, { due: Bool.True, code: "no_hard_effort", reason: "your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "ride 20 minutes as hard as you can to update your FTP" })
+	due = Health.with_test_due(set, { due: Bool.True, code: "no_hard_effort", reason: "your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "a 20-minute ride as hard as you can hold sets a new FTP" })
 	a = Health.thresholds_area(Metric, [due], [], [])
 	areas = [Health.data_area(counts0), Health.scoring_area(counts0), Health.sync_area(counts0), a]
-	List.map(a.items, |i| { code: i.reason_code, evidence: i.evidence, next: i.next }) == [{ code: "test_due", evidence: "test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "ride 20 minutes as hard as you can to update your FTP" }]
+	List.map(a.items, |i| { code: i.reason_code, evidence: i.evidence, next: i.next }) == [{ code: "test_due", evidence: "test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "a 20-minute ride as hard as you can hold sets a new FTP" }]
 		and a.state == "check"
 		and a.summary == "1 of 1 set; test due for cycling"
 		and Health.verdict_sentence(areas, Health.efficiency([], 0)) == "your data is sound; every threshold is set."

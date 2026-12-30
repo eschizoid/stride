@@ -2181,11 +2181,11 @@ expect Curve.fit_bests(List.map(ride_bests, |b| if (b.secs == 600) { ..b, now: 0
 expect {
 	weak = { cp: 252.9, w_prime: 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
 	none = { value: 0.0, kind: "none", date: "none" }
-	due = { due: Bool.True, code: "no_hard_effort", reason: "your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "ride 20 minutes as hard as you can to update your FTP" }
+	due = { due: Bool.True, code: "no_hard_effort", reason: "your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "a 20-minute ride as hard as you can hold sets a new FTP" }
 	info = { fit: weak, test: none, thr: 241.0, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False, due }
 	all3 = [300, 600, 1200]
 	line = Curve.top_line("Ride", Metric, 30, info, all3)
-	line == { text: "Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP (now 241 W)", due: Bool.True }
+	line == { text: "Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - a 20-minute ride as hard as you can hold sets a new FTP (now 241 W)", due: Bool.True }
 		and Curve.top_line("Ride", Metric, 90, { ..info, fit: { ..weak, r2: 0.95, w_prime: 60000.0 } }, all3) == line
 		and Curve.top_line("Ride", Metric, 90, { ..info, due: Db.no_due }, all3) == { text: "FTP 241 W - no test due", due: Bool.False }
 		and Curve.top_line("Ride", Metric, 90, { ..info, fit: { ..weak, ok: Bool.False } }, all3) == { text: "Your FTP could not be read from stride - press R to try again, or update stride", due: Bool.False }
@@ -2203,7 +2203,7 @@ expect {
 	old = Db.parse_fit("${head}}}", Bool.False)
 	failed = Db.parse_fit("", Bool.False)
 	none = Db.parse_fit("${head},\"ftp_w\":0,\"ftp_source\":\"derived\"}}", Bool.False)
-	derived = Db.parse_fit("${head},\"ftp_w\":241,\"ftp_source\":\"derived\",\"test_due\":true,\"test_due_code\":\"no_hard_effort\",\"test_due_reason\":\"your 5, 10 and 20-minute bests of the last 90 days were not flat out\",\"test_due_next\":\"ride 20 minutes as hard as you can to update your FTP\"}}", Bool.False)
+	derived = Db.parse_fit("${head},\"ftp_w\":241,\"ftp_source\":\"derived\",\"test_due\":true,\"test_due_code\":\"no_hard_effort\",\"test_due_reason\":\"your 5, 10 and 20-minute bests of the last 90 days were not flat out\",\"test_due_next\":\"a 20-minute ride as hard as you can hold sets a new FTP\"}}", Bool.False)
 	undue = Db.parse_fit("${head},\"ftp_w\":241,\"ftp_source\":\"derived\",\"test_due\":false}}", Bool.False)
 	unread = "Your FTP could not be read from stride - press R to try again, or update stride"
 	line = |info| (Curve.top_line("Ride", Metric, 90, info, [300, 600, 1200])).text
@@ -2211,7 +2211,7 @@ expect {
 		and line(failed) == unread
 		and line(old) == unread
 		and line(none) == "No FTP yet - ride 20 minutes hard twice within 60 days to set one"
-		and line(derived) == "Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP (now 241 W)"
+		and line(derived) == "Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - a 20-minute ride as hard as you can hold sets a new FTP (now 241 W)"
 		and line(undue) == "FTP 241 W - no test due"
 		# the engine's reason for an absent fit is read only when it names
 		# bests too easy to fit, and an answer without it never does
@@ -2276,8 +2276,8 @@ expect {
 # a pace curve's due line says the engine's words and reads the threshold
 # as a pace in the sport's unit
 expect {
-	info = { fit: { cp: 3.4, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False, due: { due: Bool.True, code: "no_hard_effort", reason: "your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "run 20 minutes as hard as you can without stopping to update your threshold pace" } }
-	(Curve.top_line("pace:Run", Metric, 60, info, [300, 600, 1200])).text == "Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - run 20 minutes as hard as you can without stopping to update your threshold pace (now ${Curve.v_text("pace:Run", Metric, 3500)})" and Curve.pace_secs(3500, 1000.0) == 286
+	info = { fit: { cp: 3.4, w_prime: 2000.0, r2: 0.95, points: 3.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, thr: 3.5, thr_known: Bool.True, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False, due: { due: Bool.True, code: "no_hard_effort", reason: "your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "a 20-minute run as hard as you can hold, without stopping, sets a new threshold pace" } }
+	(Curve.top_line("pace:Run", Metric, 60, info, [300, 600, 1200])).text == "Test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out - a 20-minute run as hard as you can hold, without stopping, sets a new threshold pace (now ${Curve.v_text("pace:Run", Metric, 3500)})" and Curve.pace_secs(3500, 1000.0) == 286
 }
 
 # the focus row's curve_short: the view folds nothing
