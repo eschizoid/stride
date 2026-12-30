@@ -150,7 +150,7 @@ Strength :: [].{
 			weeks_parts(weeks),
 			{ at: x0, y, row: [] },
 			|acc, k| {
-				tw = measure(k.name, small_size, Data)
+				tw = measure(k.name, Marks.key_size, Prose)
 				ends = |x| Marks.label_x(Marks.swatch_box(x, 0.0, small_size)) + tw
 				wrap = acc.at > left and ends(acc.at) > right
 				x = if (wrap) left else acc.at
@@ -249,9 +249,13 @@ Strength :: [].{
 	whole : Db.TonMonth -> Bool
 	whole = |m| !(m.partial) and measured(m)
 
-	# a month's place on the axis: its name, the month in progress "so far"
+	# a month's place on the axis: its name, the month in progress's too
 	month_label : Db.TonMonth -> Str
-	month_label = |m| if (m.partial) "${month_name(m.month)} so far" else month_name(m.month)
+	month_label = |m| month_name(m.month)
+
+	# a month's total over its point, the month in progress's "so far"
+	value_label : [Metric, Imperial], Db.TonMonth -> Str
+	value_label = |units, m| if (m.partial) "${ton_label(units, m.kg)} so far" else ton_label(units, m.kg)
 
 	# under the name, how many of the month's strength sessions have their
 	# sets logged; a month with no strength session says so
@@ -311,12 +315,11 @@ Strength :: [].{
 		}
 
 	# the widest text a month's slot holds: its value, its name, and while
-	# the coverage row shows its coverage; the month in progress's name
-	# ends at the chart's right edge, so its slot needs only its value
+	# the coverage row shows its coverage
 	slot_w : Scene.Measure, [Metric, Imperial], Bool, Db.TonMonth -> F32
 	slot_w = |measure, units, cover, m| {
-		value = if (plotted(m)) measure(ton_label(units, m.kg), small_size, Data) else 0.0
-		name = if (m.partial) 0.0 else measure(month_label(m), small_size, Data)
+		value = if (plotted(m)) measure(value_label(units, m), small_size, Data) else 0.0
+		name = measure(month_label(m), small_size, Data)
 		covered = if (cover) measure(coverage_label(m), small_size, Data) else 0.0
 		F32.max(value, F32.max(name, covered))
 	}
@@ -426,7 +429,7 @@ Strength :: [].{
 				names,
 				{ x: left, y: top, row: [] },
 				|acc, k| {
-					tw = measure(k.name, small_size, Data)
+					tw = measure(k.name, Marks.key_size, Prose)
 					lead = |at| Marks.label_x({ x: at, y: 0.0, w: 2.0 * r, h: 2.0 * r })
 					wrap = acc.x > left and lead(acc.x) + tw > right
 					x = if (wrap) left else acc.x
@@ -468,7 +471,7 @@ Strength :: [].{
 	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text else no_lifts_text
 
 	no_lifts_text : Str
-	no_lifts_text = "no strength session yet - a weight training session synced from Strava fills this tab, then press R"
+	no_lifts_text = "no strength session yet - record a weight training session on Strava, then press U to sync"
 
 	lone_card : Ui.Model, LiftPage.Page -> Labels.Rect
 	lone_card = |model, p| {
@@ -548,9 +551,8 @@ Strength :: [].{
 	texts_of = |model, measure, f, stage| {
 		panel = Labels.panel(model.win)
 		at_in = |region| |str, sz, x, y, c| Scene.fixed(measure, Scene.data(str, sz, c), { x, y, align: Left }, region)
-		# the lead, 15 points at every width, wrapped to the content
-		lead_y = LiftPage.lead_y(model.win.w)
-		lead = List.map_with_index(LiftPage.lead_lines(measure, model.win, !(List.is_empty(model.lifts.strength.lifts))), |l, i| at_in(panel)(l, LiftPage.lead_size, Theme.edge_l, lead_y + U64.to_f32(i) * LiftPage.lead_pitch, Theme.ink_muted))
+		# the lead, every view's (Chrome.title_row)
+		lead = Chrome.title_texts(measure, model.win.w, LiftPage.title(measure, model.win, !(List.is_empty(model.lifts.strength.lifts))), panel)
 		hint = if (model.lifts.find.on) find_hint_text else if (LiftPage.shows_body(model)) demo_hint_text else hint_text
 		footer = Chrome.foot(model, measure, hint)
 		if bare(model) {
@@ -577,7 +579,7 @@ Strength :: [].{
 			at = |s, x, y, c, align| Scene.fixed(measure, Scene.data(s, small_size, c), { x, y, align }, card)
 			head = weeks_head(measure, model.lifts.strength.weeks, room)
 			heading = List.map_with_index(Wrap.to_room(measure, weeks_heading, small_size, Data, room.w), |l, i| at(l, room.x, room.y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_faint, Left))
-			key = List.map(head.key, |k| at(k.name, k.text_x, k.swatch.y + (k.swatch.h - small_size) / 2.0, Theme.ink_muted, Left))
+			key = List.map(head.key, |k| Scene.fixed(measure, Scene.prose(k.name, Marks.key_size, Theme.ink_muted), { x: k.text_x, y: k.swatch.y + (k.swatch.h - Marks.key_size) / 2.0, align: Left }, card))
 			chart =
 				if List.is_empty(model.lifts.strength.weeks) {
 					[]
@@ -630,8 +632,8 @@ Strength :: [].{
 					List.join([
 						List.map_with_index(g.slots, |m, i| under(month_label(m), i, months_y)),
 						if (g.cover) List.map_with_index(g.slots, |m, i| under(coverage_label(m), i, months_y + row_pitch)) else [],
-						List.keep_oks(List.map_with_index(g.slots, |m, i| { m, i }), |e| if (plotted(e.m)) Ok(at(ton_label(units, e.m.kg), pt_at(e.i, e.m.kg).x, pt_at(e.i, e.m.kg).y - small_size - Marks.dot_r(Data) - 1.5, Theme.ink, Center)) else Err(Unplotted)),
-						List.map(g.key, |k| at(k.name, k.text_x, k.y, Theme.ink_muted, Left)),
+						List.keep_oks(List.map_with_index(g.slots, |m, i| { m, i }), |e| if (plotted(e.m)) Ok(at(value_label(units, e.m), pt_at(e.i, e.m.kg).x, pt_at(e.i, e.m.kg).y - small_size - Marks.dot_r(Data) - 1.5, Theme.ink, Center)) else Err(Unplotted)),
+						List.map(g.key, |k| Scene.fixed(measure, Scene.prose(k.name, Marks.key_size, Theme.ink_muted), { x: k.text_x, y: k.y - (Marks.key_size - small_size) / 2.0, align: Left }, card)),
 					])
 				} else if !(ton_charted(sv.tonnage)) {
 					words = words_at(ton_short_text(finished(sv.tonnage)), below)
@@ -861,13 +863,14 @@ expect {
 	Strength.ton_series(ms, at) == [Line({ pts: [at(0, 9000.0), at(1, 9020.0), at(2, 9600.0)], role: Strength, how: Smooth }), Dots({ pts: [at(0, 9000.0), at(1, 9020.0), at(2, 9600.0)], size: Changed, role: Strength }), Hollow({ pts: [], role: Compare })]
 }
 
-# Under each month the axis names it, the month in progress "so far", and
+# Under each month the axis names it, the month in progress by its name and
+# its total "so far", and
 # how many of its strength sessions have their sets logged; a month with no
 # strength session says so rather than 0 of 0
 expect {
 	m = |mo, cv, tt, pt| { month: mo, kg: 1000.0, covered: cv, total: tt, partial: pt }
 	ms = [m("2026-09", 5, 9, Bool.False), m("2026-10", 0, 0, Bool.False), m("2026-11", 0, 4, Bool.False), m("2026-12", 1, 3, Bool.True)]
-	List.map(ms, Strength.month_label) == ["Sep", "Oct", "Nov", "Dec so far"]
+	List.map(ms, Strength.month_label) == ["Sep", "Oct", "Nov", "Dec"] and List.map(ms, |x| Strength.value_label(Metric, x)) == ["1.0 t", "1.0 t", "1.0 t", "1.0 t so far"]
 		and List.map(ms, Strength.coverage_label) == ["5 of 9 logged", "no session", "0 of 4 logged", "1 of 3 logged"]
 }
 

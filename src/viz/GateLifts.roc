@@ -573,7 +573,7 @@ expect {
 				x = Strength.slot_x(g, i)
 				names = at(Strength.month_label(s))
 				cover = at(Strength.coverage_label(s))
-				value = at(Strength.ton_label(Metric, s.kg))
+				value = at(Strength.value_label(Metric, s))
 				List.any(names, |p| placed_at(p, x) and p.box.y >= bottom)
 					and (!(g.cover) or List.any(cover, |p| placed_at(p, x) and List.any(names, |n| p.box.y >= n.box.y + n.box.h)))
 					and List.any(value, |p| (centre(p) - x).abs() < slot / 2.0 and p.box.y + p.box.h <= bottom)
@@ -581,7 +581,7 @@ expect {
 			wa = Strength.weeks_axis(GateKit.measure, model, Marks.room(page.weeks))
 			List.len(g.slots) >= 2 and g.cover
 				and List.all(List.map_with_index(g.slots, |s, i| { s, i }), |e| month_ok(e.s, e.i))
-				and List.contains(texts, "Dec so far")
+				and List.contains(texts, "Dec") and List.contains(texts, Strength.value_label(Metric, { month: "2026-12", kg: 2800.0, covered: 1, total: 3, partial: Bool.True }))
 				and List.contains(texts, "under half, or so far")
 				and List.map(wa.ticks, |t| t.label) == (if (wa.box.h / 4.0 >= Strength.tick_least) ["0", "1", "2", "3", "4"] else if (wa.box.h / 2.0 >= Strength.tick_least) ["0", "2", "4"] else ["0", "5"])
 				and List.all(wa.ticks, |t| List.contains(texts, t.label))

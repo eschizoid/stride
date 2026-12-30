@@ -1697,7 +1697,7 @@ update! = |model0, program_input, io| {
 		}
 		# per-chip, not one wide band: the gaps between chips are not
 		# clickable and must not claim the pointer
-		over_chip = (view2 == 0 and Segmented.hit(Board.range_control(model), m.x, m.y).is_ok()) or m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and (((view2 == 1 and (Curve.range_at(win.w, model.curve.keys, model.curve.shown.fam, m.x, m.y).is_ok() or (view2 == 1 and Curve.family_at(Curve.row(win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days), m.x, m.y) != "")))) or (view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x, m.y).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and (Map.mode_at(m.x, m.y) >= 0 or Map.place_at(model, m.x, m.y) >= 0)))
+		over_chip = (view2 == 0 and Segmented.hit(Board.range_control(model), m.x, m.y).is_ok()) or m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and (((view2 == 1 and (Curve.range_at(model, m.x, m.y).is_ok() or (view2 == 1 and Curve.family_at(Curve.row_of(model), m.x, m.y) != "")))) or (view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x, m.y).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and (Map.mode_at(m.x, m.y) >= 0 or Map.place_at(model, m.x, m.y) >= 0)))
 		over_row = view2 == 3 and m.x >= 36.0 and m.x < Table.table_edge(win.w, detail_day2) and (
 			match Table.row_at(Table.page_for(model, cursor2), m.y) {
 				Row(_) => Bool.True

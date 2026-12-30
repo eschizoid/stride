@@ -15,6 +15,7 @@ import DisplayScale
 import Labels
 import Marks
 import Scene
+import Scroll
 import Segmented
 import Theme
 import Ui
@@ -444,7 +445,7 @@ Trace :: [].{
 		}
 
 	held_text : U64 -> Str
-	held_text = |n| if (n == 1) "+1 more set" else "+${U64.to_str(n)} more sets"
+	held_text = |n| if (n == 1) "1 more set below" else "${U64.to_str(n)} more sets below"
 
 	shown_list : Ui.Model -> LapList
 	shown_list = |model| lap_list(lap_unit(model), model.trace.unit, model.units, groups(model))
@@ -479,7 +480,7 @@ Trace :: [].{
 			and long.lines == ["100 m  1:30", "rest 0:30", "20 × 100 m  rest 0:15", "1:30  1:30  1:30  1:30  1:30", "1:30  1:30  1:30  1:30  1:30", "1:30  1:30  1:30  1:30  1:30", "1:30  1:30  1:30  1:30  1:30", "rest 0:30"]
 			and long.held == 2
 			and List.len(huge.lines) == list_most - 2 and huge.held == 2
-			and held_text(1) == "+1 more set" and held_text(2) == "+2 more sets"
+			and held_text(1) == "1 more set below" and held_text(2) == "2 more sets below"
 	}
 
 	# what the right column prints at column_size, its heading first: a
@@ -607,12 +608,14 @@ Trace :: [].{
 	side_room = Theme.pad_r - Theme.edge_r
 
 	# The plot's right padding, from the window's right side: the chart
-	# card's inner right edge less the side axis's room. The pointer's zoom
-	# and pan read the same padding.
+	# card's inner right edge, less the side axis's room while heart rate or
+	# W' balance is drawn on the right. The pointer's zoom and pan read the
+	# same padding.
 	right_pad : Ui.Model, Scene.Measure -> F32
 	right_pad = |model, measure| {
 		c = chart_box(model, measure)
-		model.win.w - (c.x + c.w - Theme.card_pad - side_room)
+		side = if (hr_drawn(model) or wbal_drawn(model)) side_room else 0.0
+		model.win.w - (c.x + c.w - Theme.card_pad - side)
 	}
 
 	# the column never takes more than panel_share of the room the plot has,
@@ -814,7 +817,7 @@ Trace :: [].{
 	hr_floor : List(F32) -> F32
 	hr_floor = |vs| {
 		low = List.fold(vs, 0.0, |a, v| if (v > 0.0 and (a == 0.0 or v < a)) v else a)
-		F32.floor(low / hr_round) * hr_round
+		F32.div_floor_by(low, hr_round) * hr_round
 	}
 
 	value_scale : List(F32), List(F32), F32 -> Chart.Scale
@@ -1390,13 +1393,13 @@ Trace :: [].{
 		# it.
 		col_room = column_room(model, measure)
 		col = |text, ink, y| in_col(Scene.data(fit_text(measure, text, column_size, col_room), column_size, ink), col_right, y, Right)
-		more = |n, y| if (n > 0) [in_col(Scene.data("+${U64.to_str(n)} more", 10.0, ink_faint), col_right, y, Right)] else []
+		more = |n, y| if (n > 0) [in_col(Scene.data(Scroll.more_text(n, "below"), Scroll.more_size, ink_faint), colb.x + Theme.card_pad, y, Left)] else []
 		row_y = |i| row1_y(model) + 18.0 + U64.to_f32(i) * 16.0
 		splits =
 			if from_laps(model) {
 				shown = shown_list(model)
 				n = List.len(shown.lines)
-				held = if (shown.held > 0) [in_col(Scene.data(held_text(shown.held), 10.0, ink_faint), col_right, row_y(n), Right)] else []
+				held = if (shown.held > 0) [in_col(Scene.data(held_text(shown.held), Scroll.more_size, ink_faint), colb.x + Theme.card_pad, row_y(n), Left)] else []
 				List.join([
 					[col(lap_head(model.trace.laps.pool), ink_muted, row1_y(model))],
 					List.map_with_index(shown.lines, |l, i| col(l, ink_faint, row_y(i))),
@@ -1408,7 +1411,7 @@ Trace :: [].{
 				List.join([
 					[col(split_head(model.trace.unit, model.units), ink_muted, row1_y(model))],
 					List.map_with_index(shown, |r, i| col(split_row(model, r), ink_faint, row1_y(model) + 18.0 + U64.to_f32(i) * 16.0)),
-					more(List.len(model.trace.splits) - List.len(shown), row1_y(model) + 18.0 + 14.0 * 16.0),
+					more(List.len(model.trace.splits) - List.len(shown), row1_y(model) + 18.0 + 13.0 * 16.0 + column_size + Scroll.more_gap),
 				])
 			} else {
 				[]

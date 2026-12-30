@@ -107,10 +107,9 @@ holds the latest of them instead. The day card opens below the band the key and 
 projected day it says "projected", names its load by its source ("Planned load", "Estimated load", "Recent daily avg",
 "rest" or "no estimate"), and carries no line of what was done.
 
-The subtitle always carries the as-of day, and the TSB zero rule is captioned "fresh above" just over the rule: at its
-right end, else its left, else the first spot along it clear of every load bar, preferring one no line crosses; when
-bars cover the whole rule the caption rises to just above the tallest bar. The caption annotates the plot and stands
-bare in the chart's card, as every in-place label does ("Boxes" below).
+The lead always carries the as-of day. The TSB zero rule carries no caption, which a line would cross; the legend's Form
+item says what it means, `Form (above 0 = fresh)`, and its last item, `daily load`, names the faint bars under the
+plot by a square in their own ink, so they never read as negative form.
 
 ## The day tab: week, log and year
 
@@ -435,8 +434,9 @@ faint rule at every round count (steps of 1, 2 or 5 sessions, at most five ticks
 bars (`12 weeks ago`, `this week so far`; the running week alone where both do not fit). Beside it,
 `monthly weight moved - volume, not strength` runs its card's width, one equal slot per calendar month, newest on the
 right, as many months (up to twelve) as leave each slot room for its texts; a month with no strength session keeps its
-slot. Under each slot the axis names the month (`Sep`, the month in progress `Dec so far`, which ends at the card's
-edge), and each plotted month states its total over its point (`1.2 t`), on a scale from zero. The total rises and falls
+slot. Under each slot the axis names the month (`Sep`, the month in progress `Dec` too, held inside the card's edge), and
+each plotted month states its total over its point (`1.2 t`, the month in progress `9.3 t so far`), on a scale from
+zero; the slots keep 12 points between their texts. The total rises and falls
 with how many sessions had their sets logged, so a finished month with at least half its sessions logged is whole: whole
 months wear a dot and join with a smoothed line, and a month under half logged, like the month in progress, wears a
 hollow ring joined dashed in the neutral grey. Whenever a month shown is under half logged, a row under the names says
@@ -2030,14 +2030,11 @@ that was clear.
 `src/viz/Scene.roc` is the layer a view writes its strings through. Fixed text (titles, chips, tile and card text, axis
 labels, legends, the career strip's legend among them, table cells, footers, and every string of the power view) keeps
 one spot and never drops. Essential text with somewhere else to go keeps, trying its spots in order: the career view's
-peak and latest fitness, the threshold's best and test kinds; the form board's line-end values, its event warning, the
-zero rule's "fresh above" caption and the projection's key; and the session trace's unit label and zoom note. Text that
-another surface also shows may drop: the career view's year names, the form board's event marker name (the event tile)
-and its key hint when the stale note needs the footer row (the controls section lists the keys), and the trace footer's
-shared keys (every other view's footer carries them). The map's place and street names may drop too, being the street
-map's own detail rather than anything the engine measured. The view's own placement rules are the candidate lists: the
-zero rule's caption tries the rule's right end, its left end, steps inward from the right, the column past the rule's
-end, and last the same row lifted to just above the tallest load bar.
+peak and latest fitness, the threshold's best and test kinds; the form board's line-end values, its event warning and
+the projection's key; and the session trace's unit label and zoom note. Text that
+another surface also shows may drop: the career view's year names, the form board's event marker name (the event tile).
+A footer drops whole hints in a fixed order where its row is short (Chrome.foot). The map's place and street names may drop too, being the street
+map's own detail rather than anything the engine measured. The view's own placement rules are the candidate lists.
 
 Hover cards and tooltips (the form board's day card, the XP rail's sheet, the map's route card) draw over everything
 through the same layer, as fixed text inside their card. The year's day line is fixed text in the calendar's own card,

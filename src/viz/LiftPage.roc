@@ -58,46 +58,24 @@ LiftPage :: [].{
 	clamp : F32, F32, F32 -> F32
 	clamp = |v, lo, hi| F32.max(lo, F32.min(hi, v))
 
-	# The lead: 15 points in the data face at every width, its first line's
-	# top lead_top over the cards on a window whose title row stands in one
-	# line, and lead_top_stacked on one whose title row stacks (Chrome), the
-	# cards lead_gap under its last line.
-	lead_size : F32
-	lead_size = 15
-
-	lead_pitch : F32
-	lead_pitch = 18
-
-	lead_gap : F32
-	lead_gap = 14
-
-	lead_top : F32
-	lead_top = 68
-
-	lead_top_stacked : F32
-	lead_top_stacked = 60
-
-	lead_y : F32 -> F32
-	lead_y = |win_w| if (Chrome.stacked(win_w)) lead_top_stacked else lead_top
+	# The lead is every view's (Chrome.title_row): prose at Theme.lead_size,
+	# wrapped to the content, the cards under the title row, lower by the
+	# lines it takes past its first.
+	title : Scene.Measure, { w : F32, h : F32 }, Bool -> Chrome.TitleRow
+	title = |measure, win, any_lift| Chrome.title_row(measure, win.w, lead_text(any_lift), [])
 
 	# where the cards start under a lead of `lines` lines
 	cards_top : { w : F32, h : F32 }, U64 -> F32
-	cards_top = |win, lines| lead_y(win.w) + U64.to_f32(U64.max(1, lines)) * lead_pitch + lead_gap
+	cards_top = |win, lines| Theme.body_top + U64.to_f32(U64.max(1, lines) - 1) * Theme.lead_pitch(win.w)
 
 	# the lead's words: what the page holds once a lift is logged, and before
 	# one is, what the tab holds
 	lead_text : Bool -> Str
 	lead_text = |any_lift| if (any_lift) "lifts - what you lifted and how each lift moved" else "lifts - your strength sessions and their sets"
 
-	# the lead's lines in the content's width
-	lead_lines : Scene.Measure, { w : F32, h : F32 }, Bool -> List(Str)
-	lead_lines = |measure, win, any_lift| Wrap.to_room(measure, lead_text(any_lift), lead_size, Data, Theme.right_edge(win.w) - Theme.edge_l)
-
-	# how many lines the lead takes: one where it fits whole, measured once,
-	# else its wrapped lines' count
+	# how many lines the lead takes
 	lead_count : Scene.Measure, { w : F32, h : F32 }, Bool -> U64
-	lead_count = |measure, win, any_lift|
-		if (measure(lead_text(any_lift), lead_size, Data) <= Theme.right_edge(win.w) - Theme.edge_l) 1 else List.len(lead_lines(measure, win, any_lift))
+	lead_count = |measure, win, any_lift| List.len((title(measure, win, any_lift)).lead)
 
 	# the page with a one-line lead and a numbers card that needs no room
 	layout : { w : F32, h : F32 } -> Page

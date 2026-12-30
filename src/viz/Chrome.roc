@@ -750,9 +750,9 @@ Chrome :: [].{
 	# and ink_faint from the content's left edge, foot_gap apart. The view's
 	# own hints come first, then the coach panel's (coach_hints), then the
 	# window's (window_keys). A line too wide for the content's edges drops
-	# the window's hints from its end first, then the view's own, then the
-	# panel's, so no hint is drawn past the content's right edge and no hint
-	# is cut. A key whose hint is not drawn still works.
+	# hints in drop_order, so no hint is drawn past the content's right edge
+	# and no hint is cut. A key whose hint is not drawn still works. The
+	# line's baseline stands at least 6 above the pane's inside foot.
 	window_keys : List(Str)
 	window_keys = ["R reload", "U update", "S screenshot", "V record", "G glow", "Ctrl +/- resize", "ESC quit"]
 
@@ -769,7 +769,7 @@ Chrome :: [].{
 
 	# the footer's baseline row, its distance above the window's foot
 	foot_rise : F32
-	foot_rise = 30
+	foot_rise = 33
 
 	# the panel's keys for the footer, by the panel's state
 	coach_hints : Bool, Pane.State -> { own : Bool, keys : List(Str) }
@@ -809,16 +809,32 @@ Chrome :: [].{
 	fit_groups : Scene.Measure, F32, List(Str), List(Str), List(Str) -> List(Str)
 	fit_groups = |measure, room, own, coach, win| {
 		gs = List.join([own, coach, win])
+		next = List.first(List.keep_if(drop_order(own, coach, win), |g| List.contains(gs, g)))
 		if foot_span(measure, gs) <= room or List.is_empty(gs) {
 			gs
-		} else if !(List.is_empty(win)) {
-			fit_groups(measure, room, own, coach, List.drop_last(win, 1))
-		} else if !(List.is_empty(own)) {
-			fit_groups(measure, room, List.drop_last(own, 1), coach, win)
 		} else {
-			fit_groups(measure, room, own, List.drop_last(coach, 1), win)
+			match next {
+				Ok(g) => fit_groups(measure, room, List.drop_if(own, |x| x == g), List.drop_if(coach, |x| x == g), List.drop_if(win, |x| x == g))
+				Err(_) => gs
+			}
 		}
 	}
+
+	# The order hints leave a footer too wide for its room: the window's,
+	# resizing first and quitting last (win_drops), then the view's TAB
+	# hint, then the view's own from the end, then the coach panel's from
+	# the end.
+	drop_order : List(Str), List(Str), List(Str) -> List(Str)
+	drop_order = |own, coach, win| {
+		tab = List.keep_if(own, |g| Str.starts_with(g, "TAB "))
+		List.join([List.keep_oks(win_drops, |d| List.find_first(win, |g| g == d)), tab, backwards(List.drop_if(own, |g| Str.starts_with(g, "TAB "))), backwards(coach)])
+	}
+
+	backwards : List(Str) -> List(Str)
+	backwards = |xs| List.fold(xs, [], |acc, x| List.prepend(acc, x))
+
+	win_drops : List(Str)
+	win_drops = ["Ctrl +/- resize", "G glow", "V record", "S screenshot", "U update", "R reload", "ESC quit"]
 
 	# One line of hints in `room` at a size and face, three spaces apart,
 	# dropping from the ends of `win`, then `own`, as the footer does: the
@@ -880,8 +896,9 @@ expect {
 
 # The footer: the panel's keys after the view's own and before the
 # window's; the coach's keyboard replaces the view's keys; a narrow room
-# drops the window's keys from the end, then the view's own, then the
-# panel's, so the hints drawn always fit; a hint's runs of spaces close up.
+# drops the window's keys, reload before quit, then the TAB hint, then the
+# view's own from the end, then the panel's, so the hints drawn always fit;
+# a hint's runs of spaces close up.
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
 	text = "click a week   TAB career   R reload   ESC quit"
@@ -892,6 +909,8 @@ expect {
 		and at(Bool.True, Pane.closed, 1000.0) == ["click a week", "TAB career", "Ctrl+` coach", "R reload", "ESC quit"]
 		and at(Bool.True, open, 1000.0) == ["click a week", "TAB career", "Ctrl+Tab coach", "Ctrl+` hide coach", "R reload", "ESC quit"]
 		and at(Bool.True, open, 450.0) == ["click a week", "TAB career", "Ctrl+Tab coach", "Ctrl+` hide coach"]
+		and at(Bool.True, open, 380.0) == ["click a week", "Ctrl+Tab coach", "Ctrl+` hide coach"]
+		and at(Bool.True, open, 500.0) == ["click a week", "TAB career", "Ctrl+Tab coach", "Ctrl+` hide coach", "ESC quit"]
 		and at(Bool.True, open, 250.0) == ["Ctrl+Tab coach", "Ctrl+` hide coach"]
 		and at(Bool.True, open, 120.0) == ["Ctrl+Tab coach"]
 		and List.all([120.0, 250.0, 450.0, 1000.0], |r| fits(r, at(Bool.True, open, r)))

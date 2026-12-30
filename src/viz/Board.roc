@@ -29,14 +29,9 @@ Board :: [].{
 	# same rule as the three numbers.
 	#
 	# A window narrower than the smallest (narrow, Theme.width's Half and
-	# Narrow), as the views are beside the coach panel, keeps the event card
-	# as wide as the smallest window's, which its lines are cut to (ev_room),
-	# and gives the three numbers the rest of the row while each keeps
-	# kpi_min_w, a number's card under kpi_full_w naming its line alone;
-	# narrower still, the event card takes a row of its own and the three
-	# numbers share the row under it. A Narrow view drops the event card,
-	# whose event the plot's marker still names, and the three numbers share
-	# one row.
+	# Narrow), as the views are beside the coach panel, lays the four cards
+	# two to a row, the event card the fourth; a number's card under
+	# kpi_full_w names its line alone.
 	tile_gap : F32
 	tile_gap = Theme.card_gap
 
@@ -67,23 +62,15 @@ Board :: [].{
 	content_w : F32 -> F32
 	content_w = |win_w| Theme.right_edge(win_w) - Theme.edge_l
 
-	# whether the four cards share one row
-	tiles_in_row : F32 -> Bool
-	tiles_in_row = |win_w| !(narrow(win_w)) or (content_w(win_w) - ev_w - 3.0 * tile_gap) / 3.0 >= kpi_min_w
-
-	# card i's left edge, width and row
+	# card i's left edge, width and row: the four in one row on a Full view,
+	# and below it two to a row, the event card the fourth
 	tile_span : F32, U64 -> { x : F32, w : F32, row : U64 }
 	tile_span = |win_w, i|
 		if !(narrow(win_w)) {
 			{ x: tile_x(win_w, i), w: tile_w(win_w), row: 0 }
-		} else if tiles_in_row(win_w) {
-			kw = (content_w(win_w) - ev_w - 3.0 * tile_gap) / 3.0
-			if (i == 3) { x: Theme.right_edge(win_w) - ev_w, w: ev_w, row: 0 } else { x: Theme.edge_l + U64.to_f32(i) * (kw + tile_gap), w: kw, row: 0 }
 		} else {
-			# the event card takes the first row's whole width, and the three
-			# numbers share the second
-			nw = (content_w(win_w) - 2.0 * tile_gap) / 3.0
-			if (i == 3) { x: Theme.edge_l, w: content_w(win_w), row: 0 } else { x: Theme.edge_l + U64.to_f32(i) * (nw + tile_gap), w: nw, row: if (Theme.narrow(win_w)) 0 else 1 }
+			hw = (content_w(win_w) - tile_gap) / 2.0
+			{ x: Theme.edge_l + U64.to_f32(i % 2) * (hw + tile_gap), w: hw, row: i // 2 }
 		}
 
 	tile_text_x : F32, U64 -> F32
@@ -97,14 +84,14 @@ Board :: [].{
 	tiles_top : Ui.Model -> F32
 	tiles_top = |model| tile_top + head_drop(model)
 
-	# the cards in two rows: a narrow window's cards with the numbers among
-	# them; the event card alone keeps the first row
+	# the cards in two rows: a Narrow view's four, once the series holds a day
 	two_rows : Ui.Model -> Bool
-	two_rows = |model| !(tiles_in_row(model.win.w)) and !(List.is_empty(model.data)) and !(Theme.narrow(model.win.w))
+	two_rows = |model| !(List.is_empty(model.data)) and Theme.narrow(model.win.w)
 
 	tile_box : Ui.Model, U64 -> Labels.Rect
 	tile_box = |model, i| {
-		s = tile_span(model.win.w, i)
+		# the event card alone, before the series holds a day, spans the row
+		s = if (List.is_empty(model.data) and narrow(model.win.w) and i == 3) { x: Theme.edge_l, w: content_w(model.win.w), row: 0 } else tile_span(model.win.w, i)
 		h = tile_h(model)
 		row = if (two_rows(model)) s.row else 0
 		{ x: s.x, y: tiles_top(model) + U64.to_f32(row) * (h + tile_gap), w: s.w, h }
@@ -118,7 +105,7 @@ Board :: [].{
 	# a day to read them from, since a 0.0 there would stand for "nothing
 	# yet"; the event card always
 	tiles_shown : Ui.Model -> List(U64)
-	tiles_shown = |model| if (List.is_empty(model.data)) [3] else if (Theme.narrow(model.win.w)) [0, 1, 2] else [0, 1, 2, 3]
+	tiles_shown = |model| if (List.is_empty(model.data)) [3] else [0, 1, 2, 3]
 
 	# the width a line of the event tile may take: the card at the narrowest
 	# window, less its padding each side. The window cuts the event's lines
@@ -237,7 +224,7 @@ Board :: [].{
 	# a square in the bars' own faint ink, so the rug under the zero line
 	# never reads as negative form.
 	legend : List({ name : Str, line : Bool, c : Color.Rgba })
-	legend = [{ name: "Fitness", line: Bool.True, c: Theme.ctl_c }, { name: "Fatigue", line: Bool.True, c: Theme.atl_c }, { name: "Form", line: Bool.True, c: Theme.tsb_c }, { name: "daily load", line: Bool.False, c: Color.with_alpha(Theme.ink_faint, Theme.a_rug) }]
+	legend = [{ name: "Fitness", line: Bool.True, c: Theme.ctl_c }, { name: "Fatigue", line: Bool.True, c: Theme.atl_c }, { name: "Form (above 0 = fresh)", line: Bool.True, c: Theme.tsb_c }, { name: "daily load", line: Bool.False, c: Color.with_alpha(Theme.ink_faint, Theme.a_rug) }]
 
 	# the legend names the lines the board draws, so a board that draws no
 	# plot carries none
@@ -668,7 +655,7 @@ Board :: [].{
 	key_lines = |model, note| {
 		m = Scene.measure_of(model)
 		room = key_room(model.win.w)
-		wrap = |t: Ui.Txt| Wrap.to_room(m, t.s, t.size, Prose, room)
+		wrap = |t| Wrap.to_room(m, t.s, t.size, Prose, room)
 		match note {
 			Warn => if (model.board.ev_warn_found) wrap(model.board.ev_warn) else []
 			Key =>
@@ -1169,7 +1156,10 @@ Board :: [].{
 		# past the plot instead, and in a face too wide for that ends on the
 		# card's edge.
 		ends = Chart.end_texts(measure, end_values(g), { edge: card_right(model.win.w), past: g.left + g.pw + 8.0, outer: card.x + card.w }, prio_end, card)
-		zero = Scene.kept(measure, Scene.prepared(model.board.zero_note, zero_text, 11.0, Prose, ink_faint), zero_spots(g), prio_zero, card)
+		# a key note's lines, each at the spots `spots` gives for its top
+		kb0 = key_box(model, g)
+		note_at = |note, size, color, spots, prio| List.map_with_index(key_lines(model, note), |l, i| Scene.kept(measure, Scene.prose(l, size, color), spots(key_row_y(model, g, note) + U64.to_f32(i) * key_row), prio, kb0))
+		right_first = |y| [{ x: card_right(model.win.w), y, align: Right }, { x: g.left + 6.0, y, align: Left }]
 		# the projection's key in the band over the plot, naming the days the
 		# range being viewed draws: just past the last measured day, else the
 		# plot's right end. A board drawing no projection says so at the
@@ -1205,7 +1195,7 @@ Board :: [].{
 			} else {
 				[]
 			}
-		List.join([ylabels, dates, ends, [zero], key, check, filled, sports, event])
+		List.join([ylabels, dates, ends, key, check, filled, sports, event])
 	}
 
 	# what the board's labels keep off: the chrome, the chips, the tiles and
@@ -1525,4 +1515,3 @@ expect {
 		and Db.load_text(yday.tss, Bool.True) == "210" and Db.load_text(today.tss, Bool.False) == "rest"
 		and Db.reading(yday.tsb) == "-11.5"
 }
-
