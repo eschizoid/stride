@@ -663,11 +663,15 @@ tab. A directive with view 14 opens the tab.
 ## The settings view
 
 The `settings` pill (view 15, captured as `settings.png`), the last tab, shows every setting the engine reads, what each
-does and where each value comes from, and changes the ones a person sets. Its title line names the view and says it
-shows where each value comes from, and the line under it says what the last change did ("Your units changed to
-imperial."), which entries the engine refused ("One entry was refused: age, below."), a write still on its way, and that
-the engine checks every change exactly as on the command line. Seven cards hold the settings, the person's own at the
-left on a Full view and the rest at the right; a narrower view has one list. Each list scrolls a block at a time.
+does and where each value comes from, and changes the ones a person sets. Its title row's lead names the view and says
+it shows where each value comes from, and the you card's note under its heading says what the last change did ("Your
+units changed to imperial."), which entries the engine refused ("One entry was refused: age, below."), a write still on
+its way, and that the engine checks every change. Seven cards hold the settings, the person's own at the left on a Full
+view and the rest at the right; a narrower view has one list. Each list scrolls a block at a time inside its cards,
+which run the column's full height, so the two columns share a bottom edge; the scrollbar and the counts of hidden
+blocks stand inside them (design rule 10). Every field ends in one column, a 40-point slot after it for its unit, and
+every row of a card stands its control beside its words or under them alike. A row names its config key beside its label
+only where the two differ.
 
 - **you**: `units` (metric or imperial, a choice), `timezone` (words), `utc_offset_minutes` (a whole number of minutes),
   `age` (whole years), `strength_log_weight` (per hand or total) and `workout_is_lifting` (a switch, off unless on).
@@ -2783,10 +2787,10 @@ that layer: blocks where the detector found any, heart rate where the stream car
 or pace (a heart-rate trace, lifting included, offers no second heart-rate line), and W′ balance on every power trace.
 Blocks start on and the right axis empty; the choice holds from one session to the next and is kept in config as
 `trace_layers` for the next launch. With blocks off the heading still counts them. While heart rate or W′ balance is
-drawn a key under the heading names both lines, their units and the side each axis reads on: `power (W, left)` and
+drawn a key in the card names both lines, their units and the side each axis reads on: `power (W, left)` and
 `heart rate (bpm, right)` or `W′ balance (kJ, right)`. A compared session's ghost is its primary signal only, and the
 right-hand line is the shown session's alone, so the plot never carries more than three lines; the comparison row then
-says so, `compare (grey, power only)`.
+says so, `compare, power only: <name>  <date>`, after a line in the compared session's own ink.
 
 W′ balance is the engine's: `stride activity` decides whether the session has one, by the rule core `WPrime` states (the
 CP fit of the 90 days before the session is `fitted`, the watts are a meter's, and the balance never falls below zero),

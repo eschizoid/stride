@@ -430,14 +430,28 @@ Settings :: [].{
 			Ok(Choice(_)) => Segmented.span(labels_for(k, room))
 			Ok(OnOff(_)) => switch_w + 8.0 + measure(switch_word(Bool.False, Bool.True), value_size, Data)
 			Ok(OnOffFound) => switch_w + 8.0 + measure(switch_word(Bool.False, Bool.True), value_size, Data)
-			Ok(Words) => 160.0
-			Ok(Whole) => number_w + 6.0 + measure(unit_of(k), note_size, Data)
-			Ok(Decimal) => number_w + 6.0 + measure(unit_of(k), note_size, Data)
+			Ok(Words) => words_w + 6.0 + unit_slot
+			Ok(Whole) => number_w + 6.0 + unit_slot
+			Ok(Decimal) => number_w + 6.0 + unit_slot
 			Err(_) => 0.0
 		}
 
 	number_w : F32
 	number_w = 64.0
+
+	words_w : F32
+	words_w = 160.0
+
+	# every field keeps a slot this wide after it for its unit, empty where
+	# it has none, so every field ends in one column
+	unit_slot : F32
+	unit_slot = 40.0
+
+	# the widest a row's control is: a row stands its control beside its
+	# words where the card holds this beside them, under them otherwise,
+	# one form for every row of the card
+	control_col : F32
+	control_col = words_w + 6.0 + unit_slot
 
 	# a number's field with its unit after it
 	number : Ui.Model, Scene.Measure, Str, F32, F32 -> { lines : List(Line), pieces : List(Piece), hits : List(Hit) }
@@ -458,7 +472,7 @@ Settings :: [].{
 
 			Ok(OnOff(_)) => switch(model, k, x, y)
 			Ok(OnOffFound) => switch(model, k, x, y)
-			Ok(Words) => field(model, measure, k, x, y, 160.0)
+			Ok(Words) => field(model, measure, k, x, y, words_w)
 			Ok(Whole) => number(model, measure, k, x, y)
 			Ok(Decimal) => number(model, measure, k, x, y)
 
@@ -501,7 +515,7 @@ Settings :: [].{
 	row : Ui.Model, Scene.Measure, Str, Bool, F32 -> Block
 	row = |model, measure, k, first, w| {
 		cw = control_w(measure, k, w)
-		beside = w - cw - 16.0 >= 170.0
+		beside = w - control_col - 16.0 >= 170.0
 		tw = if (beside) w - cw - 16.0 else w
 		name = label_of(k)
 		nw = measure(name, label_size, Prose)

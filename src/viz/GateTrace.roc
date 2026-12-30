@@ -529,7 +529,7 @@ expect {
 		and lines == ["line", "ghost", "beside"]
 		and !(List.is_empty(beside)) and beside == alone
 		and List.map(Trace.keys(cmp, GateKit.measure), |k| k.text) == ["power (W, left)", "heart rate (bpm, right)"]
-		and List.any(Trace.scene(cmp, GateKit.measure), |p| Str.starts_with(p.item.text, "compare (grey, power only): "))
+		and List.any(Trace.scene(cmp, GateKit.measure), |p| Str.starts_with(p.item.text, "compare, power only: "))
 }
 
 # The heart-rate axis is at the plot's right while heart rate is drawn:

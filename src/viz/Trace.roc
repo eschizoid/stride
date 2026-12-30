@@ -517,6 +517,29 @@ Trace :: [].{
 	plot_top : Ui.Model -> F32
 	plot_top = |model| row2_y(model) + 28.0
 
+	# The comparison row, over the plot's top edge: a line in the compared
+	# session's colour, then "compare: <name>  <date>", right-aligned to the
+	# card's inner edge, held to whole words in the room right of the value
+	# ticks; while heart rate is drawn it says the comparison is the primary
+	# signal alone.
+	compare_size : F32
+	compare_size = 12.0
+
+	compare_row : Ui.Model, Scene.Measure -> Try({ text : Str, x : F32, y : F32, swatch : Labels.Rect }, [NoGhost])
+	compare_row = |model, measure|
+		if model.trace.ghost_day == "" {
+			Err(NoGhost)
+		} else {
+			cin = Marks.room(chart_box(model, measure))
+			plot_left = if (List.is_empty(model.trace.samples)) cin.x else (geom(model, measure)).left
+			gname = List.fold(model.trace.ids, "", |acc, ge| if (ge.day == model.trace.ghost_day) ge.name else acc)
+			what = if (right_line(model).is_ok()) ", ${primary_word(model.trace.unit)} only" else ""
+			text = fit_text(measure, "compare${what}: ${gname}  ${model.trace.ghost_day}", compare_size, cin.x + cin.w - plot_left - Marks.line_room)
+			x = cin.x + cin.w - measure(text, compare_size, Data)
+			y = row2_at(model, measure)
+			Ok({ text, x, y, swatch: Marks.swatch_line_box(x - Marks.line_room, y, compare_size) })
+		}
+
 	# W' balance turned on with none to draw says why under the key, on
 	# rows of its own between the comparison row and the plot, drawn as
 	# every note is (BestsNote): the key's item is its status, and the
@@ -1360,15 +1383,11 @@ Trace :: [].{
 				sel = (List.get(model.trace.ids, model.trace.sel)) ?? { id: 0, day: model.trace.day, name: "", sport: "", chan: "", word: "" }
 				filt = if (model.trace.sport == "") ("all sports") else "${Sports.plain_name(model.trace.sport)} only"
 				row = |text, size, ink, y, room| in_chart(Scene.data(fit_text(measure, text, size, room), size, ink), cin_right, y, Right)
-				plot_left = if (List.is_empty(model.trace.samples)) cin.x else (geom(model, measure)).left
 				picker_room = (lead_end(model, measure)).map_ok(|e| cin_right - (e + column_gap)) ?? (cin_right - cin.x)
 				ghost =
-					if model.trace.ghost_day != "" {
-						gname = List.fold(model.trace.ids, "", |acc, ge| if (ge.day == model.trace.ghost_day) ge.name else acc)
-						what = if (right_line(model).is_ok()) ", ${primary_word(model.trace.unit)} only" else ""
-						[row("compare (grey${what}): ${gname}  ${model.trace.ghost_day}   C clears", 12.0, Theme.ink_muted, row2_at(model, measure), cin_right - plot_left)]
-					} else {
-						[]
+					match compare_row(model, measure) {
+						Ok(c) => [in_chart(Scene.data(c.text, compare_size, Theme.ink_muted), c.x, c.y, Left)]
+						Err(_) => []
 					}
 				# the name on the title row, where it fits there (name_at)
 				name_row =
@@ -1550,7 +1569,12 @@ Trace :: [].{
 			hr = if (hr_drawn(model)) hr_series(model, g) else if (wbal_drawn(model)) wbal_series(model, g) else []
 			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans, sport: sel_sport(model) })] else []
 			key = List.map(keys(model, measure), |k| if (k.dot) Dots({ pts: [key_dot_c(k)], size: Event, role: k.role }) else if (k.square) Swatch({ box: key_box(k), role: k.role }) else Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
-			List.join([blocks, grid, ghost, live, hr, key])
+			# the comparison row's line, in the compared session's own ink
+			compare_key = match compare_row(model, measure) {
+				Ok(c) => [Ghost({ pts: [{ x: c.swatch.x, y: c.swatch.y + c.swatch.h / 2.0 }, { x: c.swatch.x + c.swatch.w, y: c.swatch.y + c.swatch.h / 2.0 }] })]
+				Err(_) => []
+			}
+			List.join([blocks, grid, ghost, live, hr, key, compare_key])
 		}
 
 	# This session's heart rate over its primary, on the heart-rate scale
