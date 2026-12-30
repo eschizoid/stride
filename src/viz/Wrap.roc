@@ -158,7 +158,7 @@ Wrap :: [].{
 		if measure(s, size, face) <= room {
 			[s]
 		} else {
-			wrap_phrases(measure, kept_together(phrases(s), List.map(units, |u| List.keep_if(Str.split_on(u, " "), |w| w != ""))), size, face, room)
+			wrap_phrases(measure, joined(kept_together(List.keep_if(Str.split_on(s, " "), |w| w != ""), List.map(units, |u| List.keep_if(Str.split_on(u, " "), |w| w != "")))), size, face, room)
 		}
 
 	# phrases with every run that spells one of `units` joined into one
@@ -216,10 +216,13 @@ Wrap :: [].{
 		}
 
 	# a text's words, a date's weekday, day, month and year joined into one
-	# phrase so it never breaks across lines
+	# phrase so it never breaks across lines, and a number with its unit
 	phrases : Str -> List(Str)
-	phrases = |s| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
+	phrases = |s| joined(List.keep_if(Str.split_on(s, " "), |w| w != ""))
+
+	# pieces with each that continues the one before it (joins) joined to it
+	joined : List(Str) -> List(Str)
+	joined = |words| {
 		List.fold(
 			words,
 			[],

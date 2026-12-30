@@ -1061,7 +1061,7 @@ Trace :: [].{
 		ws = title_items(model, measure)
 		named = sel_name(model) != "" and List.len(ws) == List.len(offered(model)).min(1) + 1
 		match List.last(row.xs) {
-			Ok(x) if named => Ok({ x, y: row.y + (Theme.chip_bottom - Theme.chip_top - name_size) / 2.0 })
+			Ok(x) if named => Ok({ x, y: ((List.last(row.ys)) ?? row.y) + (Theme.chip_bottom - Theme.chip_top - name_size) / 2.0 })
 			_ => Err(Left)
 		}
 	}
@@ -1071,7 +1071,7 @@ Trace :: [].{
 		ls = offered(model)
 		row = title(model, measure)
 		x = (List.first(row.xs)) ?? Theme.edge_l
-		Segmented.down(Segmented.toggles(x, List.map(ls, layer_label), List.map(ls, |l| layer_on(model.trace.layers, l))), row.y - Theme.chip_top)
+		Segmented.down(Segmented.toggles(x, List.map(ls, layer_label), List.map(ls, |l| layer_on(model.trace.layers, l))), ((List.first(row.ys)) ?? row.y) - Theme.chip_top)
 	}
 
 	# the layer whose segment is under (x, y)

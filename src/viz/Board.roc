@@ -84,9 +84,9 @@ Board :: [].{
 	tiles_top : Ui.Model -> F32
 	tiles_top = |model| tile_top + head_drop(model)
 
-	# the cards in two rows: a Narrow view's four, once the series holds a day
+	# the cards in two rows below Full, once the series holds a day
 	two_rows : Ui.Model -> Bool
-	two_rows = |model| !(List.is_empty(model.data)) and Theme.narrow(model.win.w)
+	two_rows = |model| !(List.is_empty(model.data)) and narrow(model.win.w)
 
 	tile_box : Ui.Model, U64 -> Labels.Rect
 	tile_box = |model, i| {
@@ -235,7 +235,14 @@ Board :: [].{
 	legend_keys = |model| {
 		inner = Marks.room(chart_card(model))
 		m = Scene.measure_of(model)
-		Marks.key_row(|t| m(t, Marks.key_size, Prose), inner.x, inner.y, List.map(legend, |l| { name: l.name, line: l.line }))
+		Marks.key_row_in(|t| m(t, Marks.key_size, Prose), inner.x, inner.y, inner.x + inner.w, List.map(legend, |l| { name: l.name, line: l.line }))
+	}
+
+	# the legend's height, its rows as the card's width wraps them
+	legend_h : Ui.Model -> F32
+	legend_h = |model| {
+		inner = Marks.room(chart_card(model))
+		List.fold(legend_keys(model), legend_size, |a, k| F32.max(a, k.y - inner.y + legend_size))
 	}
 
 	legend_marks : Ui.Model -> List(Marks.Shape)
@@ -257,30 +264,24 @@ Board :: [].{
 	boxes : Ui.Model -> List(Labels.Mark)
 	boxes = |model| List.append(List.map(tiles_shown(model), |i| Marks.tile("tile ${U64.to_str(i + 1)}", tile_box(model, i))), Marks.figure("chart", chart_card(model)))
 
-	# the event name in at most two lines of ev_room: words packed greedily
-	# by the font's measure into the first line, the rest into the second.
-	# ev_line cuts a word wider than a line, and a second line that does not
-	# fit, so either ends in "..." and can break mid-word
+	# the event name in lines of ev_room: whole words packed greedily by the
+	# font's measure, as many lines as the name needs, never cut; a word
+	# wider than a line stands on a line of its own
 	ev_lines : Text.Font, Str, F32 -> List(Str)
 	ev_lines = |font, name, size| {
 		fits = |line| font.measure({ text: line, size, spacing: Text.default_spacing }).width <= ev_room
 		st = List.fold(
-			Str.split_on(name, " "),
-			{ line: "", rest: [], full: Bool.False },
-			|acc, w|
-				if (acc.full) { ..acc, rest: List.append(acc.rest, w) }
-				else {
-					cand = if (acc.line == "") w else "${acc.line} ${w}"
-					if (fits(cand)) { ..acc, line: cand }
-					else if (acc.line == "") { ..acc, line: w, full: Bool.True }
-					else { ..acc, rest: [w], full: Bool.True }
-				},
+			List.keep_if(Str.split_on(name, " "), |w| w != ""),
+			{ done: [], line: "" },
+			|acc, w| {
+				cand = if (acc.line == "") w else "${acc.line} ${w}"
+				if (acc.line == "" or fits(cand)) { ..acc, line: cand } else { done: List.append(acc.done, acc.line), line: w }
+			},
 		)
-		first = if (fits(st.line)) st.line else ev_line(font, st.line, "", size)
-		if (List.is_empty(st.rest)) [first] else [first, ev_line(font, Str.join_with(st.rest, " "), "", size)]
+		if (st.line == "") st.done else List.append(st.done, st.line)
 	}
 
-	# the event name in one line at 14, or two at 12 when it needs them
+	# the event name in one line at 14, or in the lines it needs at 12
 	ev_name : Text.Font, Str -> { lines : List(Str), size : F32 }
 	ev_name = |font, name| {
 		l14 = ev_lines(font, name, 14.0)
@@ -426,7 +427,7 @@ Board :: [].{
 		data = List.concat(measured, List.map(proj, proj_point))
 		days = List.concat(List.take_last(model.days, take), List.map(proj, |d| d.day))
 		card = chart_card(model)
-		top = card.y + Theme.card_pad + legend_size + legend_gap + key_band(model)
+		top = card.y + Theme.card_pad + legend_h(model) + legend_gap + key_band(model)
 		left = Theme.pad_l + Theme.card_pad
 		{ data, days, n: List.len(data), meas: take, off: List.len(model.data) - take, lo: lo_of(data), hi: hi_of(data), left, top, pw: model.win.w - left - Theme.pad_r - Theme.card_pad, ph: F32.max(0.0, card.y + card.h - Theme.card_pad - date_row - top) }
 	}
@@ -871,7 +872,8 @@ Board :: [].{
 	range_control = |model| {
 		row = title(model)
 		x = (List.first(row.xs)) ?? Theme.edge_l
-		Segmented.down(Segmented.from(x, Theme.range_labels, Segmented.index_of(Theme.range_labels, "${U64.to_str(model.range)}d")), row.y - Theme.chip_top)
+		y = (List.first(row.ys)) ?? row.y
+		Segmented.down(Segmented.from(x, Theme.range_labels, Segmented.index_of(Theme.range_labels, "${U64.to_str(model.range)}d")), y - Theme.chip_top)
 	}
 
 	head_drop : Ui.Model -> F32
@@ -888,7 +890,7 @@ Board :: [].{
 	verdict_box : Ui.Model -> Labels.Rect
 	verdict_box = |model| {
 		row = title(model)
-		{ x: (List.get(row.xs, 1)) ?? Theme.status_x(model.win.w), y: row.y, w: Theme.status_w, h: Theme.chip_bottom - Theme.chip_top }
+		{ x: (List.get(row.xs, 1)) ?? Theme.status_x(model.win.w), y: (List.get(row.ys, 1)) ?? row.y, w: Theme.status_w, h: Theme.chip_bottom - Theme.chip_top }
 	}
 
 	# the zero rule's caption spots: along the rule just above it, at its
@@ -1376,14 +1378,18 @@ expect {
 	Str.ends_with(word, "...") and Text.font_stub.measure({ text: word, size: 10.0, spacing: Text.default_spacing }).width <= Board.ev_room
 }
 
-# a name that fits stays one line; a longer one packs whole words into two
-# lines, each within ev_room, and only overflow past the second ends in "..."
+# a name that fits stays one line; a longer one packs whole words into the
+# lines it needs, each within ev_room, and none ends in three dots
 expect Board.ev_lines(Text.font_stub, "no event planned", 10.0) == ["no event planned"]
 expect {
 	ls = Board.ev_lines(Text.font_stub, "Tour de Chi (62/100/150mi options)", 10.0)
 	List.len(ls) == 2 and List.all(ls, |l| Text.font_stub.measure({ text: l, size: 10.0, spacing: Text.default_spacing }).width <= Board.ev_room)
 }
-expect Str.ends_with(Str.join_with(Board.ev_lines(Text.font_stub, "one two three four five six seven eight nine ten eleven twelve thirteen", 10.0), " "), "...")
+expect {
+	name = "one two three four five six seven eight nine ten eleven twelve thirteen"
+	ls = Board.ev_lines(Text.font_stub, name, 10.0)
+	Str.join_with(ls, " ") == name and !(List.any(ls, |l| Str.ends_with(l, "...")))
+}
 
 # the projection names where it ends - the event only when the projection
 # reaches it - and how much of it was estimated from the athlete's history
