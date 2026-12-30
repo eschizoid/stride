@@ -308,7 +308,7 @@
             },
             "unsplit": {
               "type": "integer",
-              "description": "Of them, those the activity_intensity view could split none of (no heart-rate zones, stream, power or pace split)."
+              "description": "Of them, those the activity_intensity view could split none of (no heart-rate zones, stream, power or pace split), or split only against an FTP heart rate judged none of the bests behind (`unjudged`), whose split is not known."
             },
             "hard": {
               "type": "integer",
@@ -331,7 +331,7 @@
             },
             "unsplit": {
               "type": "integer",
-              "description": "Of them, those the activity_intensity view could split none of (no heart-rate zones, stream, power or pace split)."
+              "description": "Of them, those the activity_intensity view could split none of (no heart-rate zones, stream, power or pace split), or split only against an FTP heart rate judged none of the bests behind (`unjudged`), whose split is not known."
             },
             "hard": {
               "type": "integer",

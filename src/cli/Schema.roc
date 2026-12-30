@@ -1,6 +1,7 @@
 import core.Load
 import core.Races
 import core.Sports
+import Scoring
 
 Schema :: [].{
 
@@ -515,6 +516,14 @@ Schema :: [].{
 	#   hr          zones are set and the session's HR stream is
 	#               representative (avg_hr_stream is not NULL: its in-band
 	#               samples span at least half the session)
+	#   unjudged    otherwise, a stored pi_* split read against a threshold
+	#               whose source is `unjudged` (split_source_used): heart
+	#               rate judged none of the bests it stands on and no marked
+	#               test or told effort sets it (Thresholds.unjudged_sql).
+	#               Such a threshold may be the athlete's easy output, an FTP
+	#               or a threshold pace alike, so the split read against it
+	#               is not known; the three classes are 0 and the session is
+	#               no hard session (ADR 0025's update of 2026-12-26)
 	#   power_pace  otherwise, the stored pi_* split when it holds any
 	#               seconds: power-derived with watts, pace-derived for a
 	#               distance sport without
@@ -524,6 +533,16 @@ Schema :: [].{
 	# With no zones set (hr_zone_config.zones_set = 0) the stored zone
 	# seconds were classified by zones no longer configured, so only the
 	# power/pace split counts.
+	#
+	# split_source_used is the source of the threshold analyze read the split
+	# against: the FTP's for watts and an erg, the threshold speed's
+	# otherwise, the other setting's for a session scored across settings.
+	# A row scored before that column existed holds it NULL until analyze
+	# rescores it, and is read by split_source_sql from the sources it did
+	# store: the FTP's where it kept watts or is an erg off the water, the
+	# threshold speed's otherwise. Such a row names no source for the other
+	# setting's threshold, so one scored across settings is read as judged
+	# until analyze rescores it.
 	#
 	# `hard_session` is 1 when the session holds 5 minutes or more of hard
 	# time: the one rule a hard day, the last hard session and an easy
@@ -558,6 +577,11 @@ Schema :: [].{
 	sql_list : List(Str) -> Str
 	sql_list = |types| Str.join_with(List.map(types, |t| "'${t}'"), ", ")
 
+	# the source of the threshold a row's stored split was read against, by
+	# the rule the view's comment states
+	split_source_sql : Str
+	split_source_sql = "COALESCE(m.split_source_used, CASE WHEN COALESCE(m.watts_samples_total, 0) > COALESCE(m.watts_samples_dropped, 0) OR (${Sports.erg_paced_sql("a.sport_type")} AND NOT ${Sports.on_water_sql("a")}) THEN m.ftp_source_used ELSE m.pace_source_used END)"
+
 	activity_intensity_drop =
 		\\DROP VIEW IF EXISTS activity_intensity
 	activity_intensity =
@@ -581,6 +605,8 @@ Schema :: [].{
 		\\           COALESCE(m.pi_hard_s, 0) AS pi_hard,
 		\\           CASE WHEN hz.zones_set = 1 AND m.avg_hr_stream IS NOT NULL
 		\\                     AND COALESCE(m.z1_s, 0) + COALESCE(m.z2_s, 0) + COALESCE(m.z3_s, 0) + COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) > 0 THEN 'hr'
+		\\                WHEN COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) > 0
+		\\                     AND COALESCE(${split_source_sql}, '') = '${Scoring.unjudged_source}' THEN '${Scoring.unjudged_source}'
 		\\                WHEN COALESCE(m.pi_easy_s, 0) + COALESCE(m.pi_moderate_s, 0) + COALESCE(m.pi_hard_s, 0) > 0 THEN 'power_pace'
 		\\                WHEN hz.zones_set = 1
 		\\                     AND COALESCE(m.z1_s, 0) + COALESCE(m.z2_s, 0) + COALESCE(m.z3_s, 0) + COALESCE(m.z4_s, 0) + COALESCE(m.z5_s, 0) > 0 THEN 'hr'

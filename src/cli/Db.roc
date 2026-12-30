@@ -908,7 +908,7 @@ Db :: [].{
 	# bump when the schema changes; ensure_schema! re-runs migrations when the db's
 	# PRAGMA user_version is behind this. (The additive ALTERs below are the columns
 	# that post-date the original CREATE statements in Schema.roc.)
-	schema_version = 87
+	schema_version = 89
 
 	run_migrations! : Str => Try({}, _)
 	run_migrations! = |path| {
@@ -1256,6 +1256,16 @@ Db :: [].{
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_half_z4_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_marathon_z4_s INTEGER")?
 		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN race_read INTEGER")?
+		# v89: the source of the threshold a row's stored easy/moderate/hard split
+		# was read against, which the activity_intensity view holds unknown where
+		# it is `unjudged` (ADR 0025's update of 2026-12-26). Computed tier,
+		# filled when analyze rescores (metrics_rev 73)
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN split_source_used TEXT")?
+		# v89: the source of the other setting's threshold beside pace_cross_used
+		# (Told.source_of_code), '' where that is 0, so the invalidation check
+		# compares it as a code, value and source, as it does the row's own
+		# thresholds. Computed tier, filled when analyze rescores
+		alter_add_column!(path, "ALTER TABLE activity_metrics ADD COLUMN pace_cross_source_used TEXT")?
 		# v18: backfill the v17 signature so upgrading does not rescore the entire
 		# history. Sound because before v17 every activity upsert deleted its
 		# metrics row: a surviving metrics row belongs to an activity unwritten
@@ -1325,7 +1335,9 @@ Db :: [].{
 		# v40 added its `polarized` column, which every share reader selects;
 		# v59 made heart-rate zones its first source and added `split_by` and
 		# `hard_session`; v82 leaves a Workout out of the share while the
-		# athlete declares Workouts lifting
+		# athlete declares Workouts lifting; v88 holds a split read against an
+		# unjudged threshold as not known (`unjudged`), and v89 reads it from
+		# split_source_used
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_intensity_drop, bindings: [] })?
 		Sql.execute!({ path: Path.utf8(path), query: Schema.activity_intensity, bindings: [] })?
 		# v80: the sessions split by heart rate, AFTER activity_intensity, which

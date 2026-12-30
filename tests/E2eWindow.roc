@@ -293,6 +293,16 @@ E2eWindow :: [].{
 		w1 = sums(weeks1)
 		check!("the window's zone-weeks query, read from its source, counts a strapless swim's 1500 s in its week's hours and, with zones set, in its time without heart rate (${weeks0} then ${weeks1})", !Str.is_empty(zw_q) and w0.secs >= 0 and w1.secs - w0.secs == 1500 and w1.nohr - w0.nohr == (if (zones_on) 1500 else 0))?
 		check!("the window's unbested-sessions query, read from its source, counts a recorded swim with no best and stops counting it once it holds one (${ub0}, ${ub1}, ${ub2})", !Str.is_empty(ub_q) and I64.from_str(ub1) == I64.from_str(ub0).map_ok(|n| n + 1) and ub2 == ub0)?
+		# A strapless indoor ride on the same Monday whose stored power split,
+		# all of it hard, was read against an unjudged FTP: the weeks query
+		# counts its moving time as not known, never as hard time
+		split_sums! = || Str.trim(sql!(ctx.db, "SELECT COALESCE(SUM(hard), 0) || '|' || COALESCE(SUM(unj), 0) FROM (${zw_q});"))
+		split0 = split_sums!()
+		_ = sql!(ctx.db, "INSERT INTO activities (id,name,sport_type,start_local,moving_time,distance,elevation,trainer) SELECT 96421,'Strapless Spin','VirtualRide',(SELECT mon FROM week_bounds) || 'T08:00:00',1800,15000,0,1;")
+		_ = sql!(ctx.db, "INSERT INTO activity_metrics (activity_id,metrics_rev,ftp_used,ftp_source_used,split_source_used,pi_easy_s,pi_moderate_s,pi_hard_s,watts_samples_total,watts_samples_dropped,load_model,tss) VALUES (96421,1,114.0,'unjudged','unjudged',0,0,1800,1800,0,'power_stream',52.0);")
+		split1 = split_sums!()
+		_ = sql!(ctx.db, "DELETE FROM activity_metrics WHERE activity_id = 96421; DELETE FROM activities WHERE id = 96421;")
+		check!("the window's zone-weeks query, read from its source, counts a ride split against an unjudged FTP as time not known and not as hard (${split0} then ${split1})", sums(split1).secs - sums(split0).secs == 0 and sums(split1).nohr - sums(split0).nohr == 1800)?
 		# the series clock and the family-month keys are views the window reads
 		# rather than expressions it copies: each window query is read out of the
 		# window's Db modules so the text this checks IS the text the window

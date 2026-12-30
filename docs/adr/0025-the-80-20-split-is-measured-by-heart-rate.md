@@ -154,3 +154,68 @@ session where they hold threshold work and lose it where they are easy or held i
 minutes sits on the line, as point 2 says. Runs the heart rate splits (`rich`, `beginner`, the real run) keep their
 class. No other stored number moved on any shape or on the real data: every other metrics column, every threshold, every
 critical speed fit and fitness are unchanged, and so is every judgment table.
+
+## Update, 2026-12-26: a split against an unjudged threshold is not known (#1219)
+
+A window no heart rate judged can derive a threshold from whatever its 60 days hold, and a threshold derived so carries
+the source `unjudged` (`Thresholds.unjudged_sql`). A power window derives one unconditionally (ADR 0024, point 5): the
+`strapless-easy` fake athlete rides at 60% of a 200 W threshold and rows at 60% of a 180 W one with watts alone, and
+derives 114 W and 103 W. A pace window derives one when a quarter of its continuous runs' bests sit under the easy line
+the threshold sets (ADR 0024, update of 2026-12-13), and slower recovery jogs alone satisfy that: the `strapless-runner`
+fake athlete runs two easy runs at 6:48 a kilometre for every jog at 8:28 and derives a threshold pace of about 7:10,
+slower than her easy runs. Point 2 read the stored split against such thresholds, so easy sessions read as hard: every
+week of the rider's 0% easy, three in four of the runner's runs hard sessions. More easy sessions cannot correct it,
+since each derives the same threshold again, and no heart rate is there to judge it.
+
+1. **A split against an unjudged threshold is not known.** Analyze stores beside each split the source of the threshold
+   it was read against (`split_source_used`): the FTP's for measured watts and for an erg, whose threshold speed
+   restates its FTP (`Scoring.split_source`); the threshold speed's otherwise; and the other setting's for a session
+   scored across settings (ADR 0003's update of 2026-12-16), whose source the cross threshold's code carries
+   (`Told.source_of_code`). Where heart rate cannot carry the split (point 2) and that source is `unjudged`, the
+   `activity_intensity` view's `split_by` is `unjudged`: its easy, moderate and hard seconds are 0 and it is no
+   `hard_session`. A heart-rate split (point 1) is unchanged, so an athlete whose sessions carry a usable heart-rate
+   stream reads exactly as before, and so does one whose threshold a marked test, a told effort or one hard session
+   heart rate judged sets. A row a release before this one scored holds no `split_source_used` until analyze rescores
+   it, and the view reads such a row by the sources it did store: the FTP's where it kept watts or is an erg off the
+   water, the threshold speed's otherwise. Analyze stores the other setting's source as well (`pace_cross_source_used`)
+   and compares the other setting's threshold as a code, value and source together, as it does a session's own, so a
+   cross threshold that turns from unjudged to derived at the same value rescores the sessions scored against it, and
+   what a home reads does not depend on the order its sessions arrived in.
+
+2. **Every surface says it is not known and leaves it out.** `summary` (`last_7d`, `last_28d`), `compare`, `review` and
+   `season` leave such sessions out of their shares and hard time, and count them in `split_unjudged_sessions` with
+   their moving time in `split_unjudged_s`; a window holding nothing else has `polarization_known` false, never a
+   measured 0%. Such a session is no hard day and sets no last hard session: `summary`'s `hard_days` carries
+   `unjudged_d14` and `unjudged_d28` and `review`'s intensity `hard_days_unjudged_sessions`, so a hard-day count beside
+   them reads as a floor, and the screens say so. It is no steady session for the efficiency and durability markers,
+   which give `split_unjudged` when every session of 20 minutes or more is so split. `activities` and `plan` read its
+   hard time as `?` with `split_unjudged` true and `hard_known` false; `activity` reads its split as not known, with
+   `power_intensity` and `hard_by_power_s` at 0. A curve's window counts it as unsplit. The window's weeks view marks a
+   share that leaves such time out with `*` and a week holding nothing else with `?`, explained on the note row, and
+   gives the hours left out in its headline, tiles and focus line, or, with nothing else split, in the card's line. Each
+   says, in words for an athlete who has not met the term, which sports lack a hard effort (an athlete who rides hard
+   and rows without a strap is told of no hard rowing effort, through `split_unjudged_sports` and
+   `Sports.no_hard_effort`), and what settles which weeks: a told effort (ADR 0032) fills the 60 days before it and the
+   days after; heart rate recorded through one hard session makes heart rate the judge of the windows that hold it (ADR
+   0024, point 5); a marked test (ADR 0020) holds from its date. Older weeks stay not known. `doctor` gives the
+   threshold's item the code `unjudged` beside what settles it, marks THRESHOLDS for attention, and its verdict counts
+   the threshold set and says it may stand on easy sessions, so its tile and the threshold's dot agree with the curve
+   tabs, which call it unjudged.
+
+3. **What still stands on an unjudged threshold.** The load scored against it (TSS, the intensity factor), and fitness,
+   fatigue and form built from that load, stand as ADR 0024's point 5 and its update of 2026-12-13 keep them, each
+   session labelled: `activity`'s `threshold_source` is `unjudged` with a line saying the threshold may stand on easy
+   sessions, and `doctor` names it and what settles it. When the threshold is easy output that load is overstated, an
+   easy hour scoring near 100. It stays because the ladder's other rungs hold no more evidence for such an athlete:
+   without heart rate, a session falls to a rating, relative effort or the median fill, and the load's day-to-day
+   changes still follow the work done. The split is different: it is read directly as a verdict on how training is
+   distributed, and against a threshold at the athlete's easy output it inverts that verdict rather than scaling it.
+   Interval detection (ADR 0008) reads contrast within a session and no threshold, and a curve's bests read none either,
+   so neither changes.
+
+`split_source_used` and `pace_cross_source_used` are new stored columns (schema v89), so `metrics_rev` 73 rescores every
+row once; the view reads it, and no other stored number moves. Measured on the fake athletes, each built once and read
+with the rule and without it, with the counts in the pull request: `strapless-easy`'s sessions, `gaps`' rides and runs,
+`phone-runner`'s strapless runs, `strapless-runner`'s runs, and `rich`'s and `rower`'s erg rows without a strap go from
+a split read against an unjudged threshold to not known; every athlete whose sessions heart rate splits reads as before,
+and so do runs and rides whose threshold heart rate judged.

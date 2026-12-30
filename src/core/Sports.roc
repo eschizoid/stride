@@ -709,6 +709,26 @@ Sports :: [].{
 			}
 		}
 
+	# What a split read against an unjudged threshold lacks, in words for an
+	# athlete who has not met the term: a hard effort in the sports those
+	# sessions were, by their plain names, each once ("no hard rowing
+	# effort", "no hard cycling or rowing effort"), or in any sport when none
+	# is named. Another sport's hard efforts do not judge these sessions'
+	# threshold, so the words name the sports whose threshold it is.
+	no_hard_effort : List(Str) -> Str
+	no_hard_effort = |sports| {
+		names = List.fold(sports, [], |acc, s| if (List.contains(acc, plain_name(s))) acc else List.append(acc, plain_name(s)))
+		said =
+			match names {
+				[] => ""
+				[one] => "${one} "
+				_ => "${Str.join_with(List.drop_last(names, 1), ", ")} or ${List.last(names) ?? ""} "
+			}
+		"stride knows of no hard ${said}effort"
+	}
+
+	expect no_hard_effort(["Rowing"]) == "stride knows of no hard rowing effort" and no_hard_effort(["VirtualRide", "Rowing", "Ride"]) == "stride knows of no hard cycling or rowing effort" and no_hard_effort([]) == "stride knows of no hard effort" and no_hard_effort(["Run", "Ride", "Rowing"]) == "stride knows of no hard running, cycling or rowing effort"
+
 	# whether a spelling has a plain name of its own or its family's, as
 	# opposed to reading as its own words
 	has_plain_name : Str -> Bool

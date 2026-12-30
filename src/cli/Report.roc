@@ -111,7 +111,7 @@ Report :: [].{
 		})
 
 	# zone + TSS totals for activities on/after a cutoff date
-	zone_sum! : Str, Str => Try({ z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, load : F64, measured : F64, easy : I64, moderate : I64, hard : I64, sessions : I64, moving_time : I64, distance_m : F64, hr_streams : I64, intensity_streams : I64, unscored : I64, imputed : I64, imputed_load : F64 }, _)
+	zone_sum! : Str, Str => Try({ z1 : I64, z2 : I64, z3 : I64, z4 : I64, z5 : I64, load : F64, measured : F64, easy : I64, moderate : I64, hard : I64, unjudged : I64, unjudged_s : I64, unjudged_sports : List(Str), sessions : I64, moving_time : I64, distance_m : F64, hr_streams : I64, intensity_streams : I64, unscored : I64, imputed : I64, imputed_load : F64 }, _)
 	zone_sum! = |path, cutoff|
 		Sql.query!({
 			path: Path.utf8(path),
@@ -126,6 +126,11 @@ Report :: [].{
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s ELSE 0 END),0) AS easy,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.moderate_s ELSE 0 END),0) AS moderate,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.hard_s ELSE 0 END),0) AS hard,
+				\\       -- the polarized sessions whose split stands on an unjudged threshold, which
+				\\       -- the shares leave out, and their moving time
+				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN 1 ELSE 0 END),0) AS unjudged,
+				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN COALESCE(a.moving_time, 0) ELSE 0 END),0) AS unjudged_s,
+				\\       CAST(COALESCE(group_concat(DISTINCT CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN CAST(a.sport_type AS TEXT) END), '') AS TEXT) AS unjudged_sports,
 				\\       COUNT(*) AS sessions, COALESCE(SUM(a.moving_time),0) AS moving_time,
 				\\       CAST(COALESCE(SUM(a.distance),0) AS REAL) AS distance_m,
 				\\       COALESCE(SUM(CASE WHEN s.raw_json LIKE '%"heartrate"%' THEN 1 ELSE 0 END),0) AS hr_streams,
@@ -152,6 +157,9 @@ Report :: [].{
 				easy = Sql.i64("easy")(cols)(stmt)?
 				moderate = Sql.i64("moderate")(cols)(stmt)?
 				hard = Sql.i64("hard")(cols)(stmt)?
+				unjudged = Sql.i64("unjudged")(cols)(stmt)?
+				unjudged_s = Sql.i64("unjudged_s")(cols)(stmt)?
+				unjudged_sports = List.keep_if(Str.split_on(Sql.str("unjudged_sports")(cols)(stmt)?, ","), |s| !(Str.is_empty(s)))
 				sessions = Sql.i64("sessions")(cols)(stmt)?
 				moving_time = Sql.i64("moving_time")(cols)(stmt)?
 				distance_m = Sql.f64("distance_m")(cols)(stmt)?
@@ -160,7 +168,7 @@ Report :: [].{
 				unscored = Sql.i64("unscored")(cols)(stmt)?
 				imputed = Sql.i64("imputed")(cols)(stmt)?
 				imputed_load = Sql.f64("imputed_load")(cols)(stmt)?
-				Ok({ z1, z2, z3, z4, z5, load, measured, easy, moderate, hard, sessions, moving_time, distance_m, hr_streams, intensity_streams, unscored, imputed, imputed_load })
+				Ok({ z1, z2, z3, z4, z5, load, measured, easy, moderate, hard, unjudged, unjudged_s, unjudged_sports, sessions, moving_time, distance_m, hr_streams, intensity_streams, unscored, imputed, imputed_load })
 			},
 		})
 
@@ -171,13 +179,16 @@ Report :: [].{
 	# population `summary`, `season`, `review` and the window read. `imputed`
 	# counts the sessions the fill estimated (Scoring.fill_load) and
 	# `imputed_load` the part of load they carry.
-	window_stats! : Str, Str, Str => Try({ p_easy : I64, p_hard : I64, p_total : I64, load : F64, sessions : I64, unscored : I64, imputed : I64, imputed_load : F64 }, _)
+	window_stats! : Str, Str, Str => Try({ p_easy : I64, p_hard : I64, p_total : I64, unjudged : I64, unjudged_s : I64, unjudged_sports : List(Str), load : F64, sessions : I64, unscored : I64, imputed : I64, imputed_load : F64 }, _)
 	window_stats! = |path, from_str, to_str|
 		Sql.query!({
 			path: Path.utf8(path),
 			query: \\SELECT COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s ELSE 0 END),0) AS p_easy,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.hard_s ELSE 0 END),0) AS p_hard,
 				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 THEN ai.easy_s + ai.moderate_s + ai.hard_s ELSE 0 END),0) AS p_total,
+				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN 1 ELSE 0 END),0) AS unjudged,
+				\\       COALESCE(SUM(CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN COALESCE(a.moving_time, 0) ELSE 0 END),0) AS unjudged_s,
+				\\       CAST(COALESCE(group_concat(DISTINCT CASE WHEN ai.polarized = 1 AND ai.split_by = 'unjudged' THEN CAST(a.sport_type AS TEXT) END), '') AS TEXT) AS unjudged_sports,
 				\\       CAST(COALESCE(SUM(m.tss),0) AS REAL) AS load, COUNT(*) AS sessions,
 				\\       COALESCE(SUM(CASE WHEN ${Scoring.unscored_sql("m")} THEN 1 ELSE 0 END),0) AS unscored,
 				\\       COALESCE(SUM(CASE WHEN m.load_model = '${Scoring.imputed_load_model}' THEN 1 ELSE 0 END),0) AS imputed,
@@ -191,12 +202,15 @@ Report :: [].{
 				p_easy = Sql.i64("p_easy")(cols)(stmt)?
 				p_hard = Sql.i64("p_hard")(cols)(stmt)?
 				p_total = Sql.i64("p_total")(cols)(stmt)?
+				unjudged = Sql.i64("unjudged")(cols)(stmt)?
+				unjudged_s = Sql.i64("unjudged_s")(cols)(stmt)?
+				unjudged_sports = List.keep_if(Str.split_on(Sql.str("unjudged_sports")(cols)(stmt)?, ","), |s| !(Str.is_empty(s)))
 				load = Sql.f64("load")(cols)(stmt)?
 				sessions = Sql.i64("sessions")(cols)(stmt)?
 				unscored = Sql.i64("unscored")(cols)(stmt)?
 				imputed = Sql.i64("imputed")(cols)(stmt)?
 				imputed_load = Sql.f64("imputed_load")(cols)(stmt)?
-				Ok({ p_easy, p_hard, p_total, load, sessions, unscored, imputed, imputed_load })
+				Ok({ p_easy, p_hard, p_total, unjudged, unjudged_s, unjudged_sports, load, sessions, unscored, imputed, imputed_load })
 			},
 		})
 
@@ -283,6 +297,13 @@ Report :: [].{
 						hard_s: w.p_hard,
 						easy_pct: (Fmt.shares(w.p_easy, w.p_total - w.p_easy - w.p_hard, w.p_hard)).easy,
 						polarization_known: w.p_total > 0,
+						# the polarized sessions whose split stands on an unjudged threshold
+						# (the activity_intensity view's `unjudged`), which hard_s and
+						# easy_pct leave out, and their moving time
+						split_unjudged_sessions: w.unjudged,
+						split_unjudged_s: w.unjudged_s,
+						# their sport types, which the screen names
+						split_unjudged_sports: w.unjudged_sports,
 						ctl,
 						has_data: w.sessions > 0 or ctl > 0.0,
 					}
@@ -657,8 +678,9 @@ Report :: [].{
 	}
 
 	# The steady sessions every efficiency and durability reading takes:
-	# those the activity_intensity view does not call hard, of at least 20
-	# minutes, in the ride, run, rowing and swim families, from `cutoff` on,
+	# those the activity_intensity view splits and does not call hard, of at
+	# least 20 minutes (a split read against an unjudged threshold is not known, so
+	# neither is whether its session was steady), in the ride, run, rowing and swim families, from `cutoff` on,
 	# narrowed by `filter` (a fragment on `a`, the activities row, with its
 	# bindings), each with its day number and its working stretches' speed a
 	# heartbeat (WorkRest), which a run's efficiency reads. A session whose
@@ -682,7 +704,7 @@ Report :: [].{
 				\\JOIN activity_metrics m ON m.activity_id = a.id
 				\\JOIN activity_intensity ai ON ai.activity_id = a.id
 				\\LEFT JOIN activity_hr ah ON ah.activity_id = a.id
-				\\WHERE a.start_local >= :cutoff AND COALESCE(ai.hard_session, 0) = 0 AND COALESCE(a.moving_time, 0) >= 1200${filter.frag}
+				\\WHERE a.start_local >= :cutoff AND COALESCE(ai.hard_session, 0) = 0 AND ai.split_by <> 'unjudged' AND COALESCE(a.moving_time, 0) >= 1200${filter.frag}
 				\\  AND a.sport_family IN ('Ride', 'Run', 'Rowing', 'Swim')
 				\\ORDER BY a.start_local, a.id
 			,
@@ -780,14 +802,16 @@ Report :: [].{
 		})?
 		work_sessions = List.keep_oks(worked, |w| (Dates.date_str_to_days(w.date)).map_ok(|day| { day, date: w.date, sport: w.sport, place: w.place, working_s: w.working_s, read_s: w.read_s, longest_s: w.longest_s, scored: w.scored }))
 		# every sport's steady sessions of the window, those the markers read
-		# and those they do not, for why neither marker has a reading
-		# (Health.steady_cause)
+		# and those they do not, and beside them the sessions of 20 minutes or
+		# more whose split stands on an unjudged threshold, for why neither marker
+		# has a reading (Health.steady_cause)
 		census = Sql.query_many!({
 			path: Path.utf8(path),
-			query: \\SELECT COALESCE(CAST(x.sport AS TEXT), '') AS sport, COUNT(*) AS n, SUM(x.hr) AS with_hr, SUM(x.out) AS with_output, SUM(x.hr * x.out) AS with_both
+			query: \\SELECT COALESCE(CAST(x.sport AS TEXT), '') AS sport, SUM(1 - x.uj) AS n, SUM(x.hr * (1 - x.uj)) AS with_hr, SUM(x.out * (1 - x.uj)) AS with_output, SUM(x.hr * x.out * (1 - x.uj)) AS with_both, SUM(x.uj) AS unjudged
 				\\FROM (SELECT COALESCE(CAST(a.sport_type AS TEXT), '') AS sport,
 				\\             CASE WHEN ${Metrics.usable_hr_sql("a.avg_hr", "COALESCE(m.z1_s,0)+COALESCE(m.z2_s,0)+COALESCE(m.z3_s,0)+COALESCE(m.z4_s,0)+COALESCE(m.z5_s,0)")} THEN 1 ELSE 0 END AS hr,
-				\\             CASE WHEN COALESCE(m.normalized_power, 0) > 0 OR (COALESCE(a.sport_family, '') <> 'Ride' AND COALESCE(a.distance, 0) > 0) THEN 1 ELSE 0 END AS out
+				\\             CASE WHEN COALESCE(m.normalized_power, 0) > 0 OR (COALESCE(a.sport_family, '') <> 'Ride' AND COALESCE(a.distance, 0) > 0) THEN 1 ELSE 0 END AS out,
+				\\             CASE WHEN COALESCE(ai.split_by, '') = 'unjudged' THEN 1 ELSE 0 END AS uj
 				\\      FROM activities a
 				\\      JOIN activity_metrics m ON m.activity_id = a.id
 				\\      LEFT JOIN activity_intensity ai ON ai.activity_id = a.id
@@ -801,7 +825,8 @@ Report :: [].{
 				with_hr = Sql.i64("with_hr")(cols)(stmt)?
 				with_output = Sql.i64("with_output")(cols)(stmt)?
 				with_both = Sql.i64("with_both")(cols)(stmt)?
-				Ok({ sport, sessions, with_hr, with_output, with_both })
+				unjudged = Sql.i64("unjudged")(cols)(stmt)?
+				Ok({ sport, sessions, with_hr, with_output, with_both, unjudged })
 			},
 		})?
 		basis = Health.zone_basis(bounds, { lthr: zi.lthr, age: zi.age })
@@ -1002,7 +1027,20 @@ Report :: [].{
 			Known(_) => True
 			Unknown => False
 		}
-		Ok({ last_hard, d14: hard_d14, d28: (List.len(hard_day_nums)).to_i64_wrap(), spacing, days_since: days_since_hard, spacing_known: spacing_known_b, days_since_known: days_since_known_b })
+		# the sessions of each window whose split stands on an unjudged
+		# threshold (the view's `unjudged`): no hard session, and not known to
+		# be an easy one, so while any is in a window its hard days are a floor
+		unjudged = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT COALESCE(SUM(CASE WHEN a.start_local >= :c14 THEN 1 ELSE 0 END), 0) AS n14, COUNT(*) AS n28 FROM activities a JOIN activity_intensity ai ON ai.activity_id = a.id WHERE ai.split_by = 'unjudged' AND a.start_local >= :c28",
+			bindings: [{ name: ":c14", value: String(Dates.days_to_date_str(anchor - 13)) }, { name: ":c28", value: String(cutoff28) }],
+			row: |cols| |stmt| {
+				n14 = Sql.i64("n14")(cols)(stmt)?
+				n28 = Sql.i64("n28")(cols)(stmt)?
+				Ok({ n14, n28 })
+			},
+		})?
+		Ok({ last_hard, d14: hard_d14, d28: (List.len(hard_day_nums)).to_i64_wrap(), spacing, days_since: days_since_hard, spacing_known: spacing_known_b, days_since_known: days_since_known_b, unjudged_d14: unjudged.n14, unjudged_d28: unjudged.n28 })
 	}
 
 	summary_payload! = |path, mode, zb| {
@@ -1223,9 +1261,12 @@ Report :: [].{
 		# polarization covers the activities the view marks `polarized`, split by
 		# the activity_intensity view: HR zones (easy Z1-Z2, moderate Z3, hard
 		# Z4-Z5) for a session with a representative HR stream, else its power or
-		# pace split. polarization_known is the ambiguous-zero discriminator
-		# (ADR 0009) for the three shares: a window whose sessions are all lifting
-		# has a zero total, and its shares are absent rather than 0%.
+		# pace split. A session whose split stands on an unjudged threshold holds no
+		# class (the view's `unjudged`), so the shares cover the rest, and
+		# split_unjudged_sessions and split_unjudged_s say what they leave out.
+		# polarization_known is the ambiguous-zero discriminator (ADR 0009) for
+		# the three shares: a window whose sessions are all lifting, or all
+		# unjudged, has a zero total, and its shares are absent rather than 0%.
 		total = zsum.easy + zsum.moderate + zsum.hard
 		easy = zsum.easy
 		hard = zsum.hard
@@ -1409,6 +1450,10 @@ Report :: [].{
 			hard_days: {
 				d14: (hard_d14).to_i64_wrap(),
 				d28: hd.d28,
+				# the sessions in each window whose split is not known (an
+				# unjudged threshold): while above 0, d14 and d28 are a floor
+				unjudged_d14: hd.unjudged_d14,
+				unjudged_d28: hd.unjudged_d28,
 				spacing_median_days_28d: match spacing {
 					Known(g) => g
 					Unknown => 0
@@ -1434,6 +1479,9 @@ Report :: [].{
 			last_7d: {
 				load: zsum7.load,
 				polarization_known: total7 > 0,
+				split_unjudged_sessions: zsum7.unjudged,
+				split_unjudged_s: zsum7.unjudged_s,
+				split_unjudged_sports: zsum7.unjudged_sports,
 				z1_s: zsum7.z1,
 				z2_s: zsum7.z2,
 				z3_s: zsum7.z3,
@@ -1455,6 +1503,9 @@ Report :: [].{
 			last_28d: {
 				load: zsum.load,
 				polarization_known: total > 0,
+				split_unjudged_sessions: zsum.unjudged,
+				split_unjudged_s: zsum.unjudged_s,
+				split_unjudged_sports: zsum.unjudged_sports,
 				z1_s: zsum.z1,
 				z2_s: zsum.z2,
 				z3_s: zsum.z3,
