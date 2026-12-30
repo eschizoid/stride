@@ -764,8 +764,8 @@ Map :: [].{
 	# What each mode paints, straight to the frame when the window holds
 	# no picture. The street map goes first, the view's tiles, then the
 	# street map's names over them (names), then the routes over both.
-	# Routes mode draws the routes in the accent; play draws them in strips
-	# coloured by speed band (paint_speed!); heat draws none here, its
+	# Routes mode draws the routes in the accent; play draws them in faint
+	# ink, each frame colouring the part travelled (trail_series); heat draws none here, its
 	# passes being summed into a texture of their own (paint_heat!) and
 	# drawn over the picture, unless the window could not build that
 	# texture, when it draws them as routes mode does.
@@ -883,7 +883,7 @@ Map :: [].{
 	paint_over! : Ui.Model, Geo.Cam, Draw.Frame => {}
 	paint_over! = |model, c, frame| {
 		if model.view == 12 {
-			paint_speed!(model, c, frame)
+			paint_routes!(model, c, |_l| Rug, frame)
 		} else if model.view != 11 or !(heat_ready(model)) {
 			paint_routes!(model, c, route_role, frame)
 		}
@@ -1183,6 +1183,39 @@ Map :: [].{
 	# line in its band's step of the speed ramp
 	paint_speed! : Ui.Model, Geo.Cam, Draw.Frame => {}
 	paint_speed! = |model, c, frame| Marks.draw!(frame, Marks.batched(Chart.shapes(speed_series(model, c))))
+
+	# Playback's routes: the picture holds every route in faint ink, and
+	# each frame draws over it, in the speed ramp's colours, the part of each
+	# route travelled by the playback time, from its start to its marker, so
+	# a route not yet run never wears a speed.
+	trail_series : Ui.Model, Geo.Cam -> List(Chart.Series)
+	trail_series = |model, c| {
+		r = rect(model.win)
+		t = Motion.play_time(model.map.play.secs, longest(model))
+		wide = c.mpp > far_mpp
+		List.join(
+			List.keep_oks(
+				model.map.data.routes,
+				|l|
+					if Geo.visible(c, r, l.box) {
+						cut = if (wide) travelled(l.far, l.fts, l.fbands, t) else travelled(l.pts, l.ts, l.bands, t)
+						Ok(List.map(Motion.strips(cut.pts, cut.bands, |p| Geo.to_screen(c, r, p), 1.0), |s| Line({ pts: s.pts, role: Speed(U8.to_u64(s.band)), how: Straight })))
+					} else {
+						Err(Hidden)
+					},
+			),
+		)
+	}
+
+	# a route's points and their bands up to route time t: every point it has
+	# passed and the point it stands at, under the band it is in
+	travelled : List(Geo.Pt), List(F32), List(U8), F32 -> { pts : List(Geo.Pt), bands : List(U8) }
+	travelled = |pts, ts, bands, t| {
+		k = List.count_if(ts, |x| x <= t)
+		if (k == 0) { pts: [], bands: [] }
+		else if (k >= List.len(pts)) { pts, bands }
+		else { pts: List.append(List.take_first(pts, k), Motion.at_time(pts, ts, t)), bands: List.take_first(bands, k + 1) }
+	}
 
 	speed_series : Ui.Model, Geo.Cam -> List(Chart.Series)
 	speed_series = |model, c| {
@@ -1793,6 +1826,7 @@ Map :: [].{
 				}
 				draw_picked!(model, c, f)
 				if model.view == 12 {
+					Marks.draw!(f, Marks.batched(Chart.shapes(trail_series(model, c))))
 					draw_markers!(model, c, f)
 				}
 				Ok({})
@@ -2189,4 +2223,17 @@ expect {
 		and Map.glide_alpha(fade, 100) == 1.0 and Map.glide_alpha(fade, 100 + half) < 0.01 and near(Map.glide_alpha(fade, 100 + 13), 0.4444) and Map.glide_alpha(fade, 100 + 18) == 1.0
 		and !(Map.glide_rests(fade, 100 + half - 1)) and Map.glide_rests(fade, 100 + half)
 		and Map.gliding(fade, 117) and !(Map.gliding(fade, 118)) and !(Map.gliding(Still, 5)) and Map.glide_cam(rest, Still, 5) == rest
+}
+
+# playback colours only what a route has travelled: nothing before its
+# start, every point it has passed and the point it stands at while under
+# way, the whole route once it has ended
+expect {
+	pts = [{ x: 0.0, y: 0.0 }, { x: 100.0, y: 0.0 }, { x: 200.0, y: 0.0 }]
+	ts = [0.0, 300.0, 600.0]
+	bands = [1, 2, 3]
+	mid = Map.travelled(pts, ts, bands, 450.0)
+	(Map.travelled(pts, ts, bands, -1.0)).pts == []
+		and mid.pts == [{ x: 0.0, y: 0.0 }, { x: 100.0, y: 0.0 }, { x: 150.0, y: 0.0 }] and mid.bands == [1, 2, 3]
+		and Map.travelled(pts, ts, bands, 600.0) == { pts, bands }
 }
