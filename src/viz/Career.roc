@@ -467,7 +467,7 @@ Career :: [].{
 	# place it keeps when every entry shows.
 	legend_placed : Ui.Model, Geom, Scene.Measure -> List({ sport : Str, name : Str, count : Str, share : Str, swatch : Labels.Rect, name_x : F32, count_r : F32, share_r : F32, y : F32 })
 	legend_placed = |model, g, measure| {
-		es = legend_entries(model)
+		es = if (strip_shown(model)) legend_entries(model) else []
 		top = comp_y(model) + strip_h + legend_drop
 		swatch_at = |x, y| Marks.swatch_box(x, y, legend_size)
 		placed =
@@ -821,13 +821,18 @@ Career :: [].{
 	comp_h_of = |rows, pitch| 2.0 * Theme.card_pad + strip_h + legend_drop + pitch * U64.to_f32(U64.max(rows, 1) - 1) + legend_size
 
 	comp_h : Ui.Model -> F32
-	comp_h = |model| comp_h_of(legend_rows(model), pitch_of(model))
+	comp_h = |model| if (strip_shown(model)) comp_h_of(legend_rows(model), pitch_of(model)) else 0.0
+
+	# The sport strip shows a mix: with one sport it would say only that
+	# sport is all of it, so it goes and the chart's card takes its room.
+	strip_shown : Ui.Model -> Bool
+	strip_shown = |model| List.len(model.career_sports) > 1
 
 	comp_box : Ui.Model -> Labels.Rect
 	comp_box = |model| { x: Theme.edge_l, y: model.win.h - Theme.card_floor - comp_h(model), w: Theme.right_edge(model.win.w) - Theme.edge_l, h: comp_h(model) }
 
 	chart_box : Ui.Model -> Labels.Rect
-	chart_box = |model| { x: Theme.edge_l, y: chart_top(model.win.w), w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(0.0, (comp_box(model)).y - Theme.card_gap - chart_top(model.win.w)) }
+	chart_box = |model| { x: Theme.edge_l, y: chart_top(model.win.w), w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(0.0, (comp_box(model)).y - (if (strip_shown(model)) Theme.card_gap else 0.0) - chart_top(model.win.w)) }
 
 	# the chart's card alone, down to the foot, for a page with no chart
 	lone_box : { w : F32, h : F32 } -> Labels.Rect
@@ -838,7 +843,7 @@ Career :: [].{
 	boxes : Ui.Model -> List(Labels.Mark)
 	boxes = |model|
 		if (geom(model)).n >= 2 {
-			List.concat(tiles(model), [Marks.figure("career chart", chart_box(model)), Marks.figure("sport strip", comp_box(model))])
+			List.concat(tiles(model), List.concat([Marks.figure("career chart", chart_box(model))], if (strip_shown(model)) [Marks.figure("sport strip", comp_box(model))] else []))
 		} else if (geom(model)).n >= 1 {
 			List.append(tiles(model), Marks.figure("career chart", lone_box(model.win)))
 		} else {
@@ -1725,7 +1730,7 @@ Career :: [].{
 		# first, filling as the sweep runs, each part in its family's
 		# identity colour. Never a pie: an angle is harder to compare than a
 		# length.
-		parts = strip(model, g)
+		parts = if (strip_shown(model)) strip(model, g) else []
 		comp = Chart.shapes([Stacked({ box: { x: (List.first(List.map(parts, |p| p.x0))) ?? g.plot_l, y: comp_y(model), w: List.fold(parts, 0.0, |a, p| a + p.seg), h: 12.0 }, parts: List.map(parts, |p| { len: p.seg, role: Sport(p.sport) }), dir: Right })])
 		# the race times page draws the strip alone, its table being text
 		if (CareerRaces.is_races(g.cur.kind)) comp else List.join([Chart.shapes(series), dots, comet, comp])

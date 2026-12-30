@@ -1098,3 +1098,14 @@ expect {
 			},
 		)
 }
+
+# a career of one sport draws no sport strip, which would only say that
+# sport is all of it, and the chart's card runs to the foot in its place
+expect {
+	ride = GateCareer.career_model(GateKit.athlete_model(GateCareer.one_ride, { w: 980.0, h: 600.0 }), GateCareer.one_ride)
+	cb = Career.chart_box(ride)
+	List.len(ride.career_sports) == 1
+		and !(Career.strip_shown(ride))
+		and !(List.any(Career.boxes(ride), |b| Str.contains(b.key, "sport strip")))
+		and (cb.y + cb.h - (600.0 - Theme.card_floor)).abs() < 0.01
+}
