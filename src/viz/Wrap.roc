@@ -245,7 +245,8 @@ Wrap :: [].{
 		is_year = |t| Str.count_utf8_bytes(t) == 4 and (U64.from_str(t) ?? 0) >= 1900
 		last_month = List.contains(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], last)
 		number = |t| List.any(Str.to_utf8(t), |b| b >= '0' and b <= '9') and !(Str.ends_with(t, ",")) and !(Str.ends_with(t, ";"))
-		before = (List.get(Str.split_on(p, " "), U64.max(1, List.len(Str.split_on(p, " "))) - 2)) ?? ""
+		ps = Str.split_on(p, " ")
+		before = if (List.len(ps) >= 2) ((List.get(ps, List.len(ps) - 2)) ?? "") else ""
 		unit = number(last) and (List.contains(unit_words, Str.drop_suffix(Str.drop_suffix(Str.drop_suffix(bare, "."), ";"), ":")) or Str.starts_with(w, "/"))
 		after_slash = last == "/" and number(before)
 		(weekday and is_day(bare)) or (is_day(last) and month) or (last_month and is_year(bare)) or unit or after_slash
