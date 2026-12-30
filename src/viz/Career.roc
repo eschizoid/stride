@@ -235,6 +235,11 @@ Career :: [].{
 		}
 	}
 
+	# the longest list of names the folded segment's key item spells out; a
+	# longer one is counted, so the item fits a legend cell
+	other_names_most : U64
+	other_names_most = 28
+
 	other_prefix : Str
 	other_prefix = "other:"
 
@@ -243,7 +248,9 @@ Career :: [].{
 	segment_name : Str -> Str
 	segment_name = |sport|
 		if Str.starts_with(sport, other_prefix) {
-			"other (${Str.join_with(List.map(Str.split_on(Str.drop_prefix(sport, other_prefix), ","), sport_word), ", ")})"
+			sports = List.map(Str.split_on(Str.drop_prefix(sport, other_prefix), ","), sport_word)
+			names = Str.join_with(sports, ", ")
+			if (Str.count_utf8_bytes(names) <= other_names_most) "other (${names})" else "other (${U64.to_str(List.len(sports))} sports)"
 		} else {
 			sport_word(sport)
 		}
@@ -1583,8 +1590,9 @@ Career :: [].{
 	best_dots = |g|
 		if (!(g.ready)) [] else List.keep_oks(bests_of(g.months), |b| if (xf(g, b.i) <= g.head_x) Ok({ x: xf(g, b.i), y: yf(g, b.v), i: b.i, v: b.v }) else Err(Ahead))
 
-	# the threshold line's end: its last month's place, at the last value
-	# measured, once the sweep has reached it
+	# the threshold line's end: its last month's place and value, when that
+	# month was measured (a carried end names its month instead) and is not
+	# the best, which states its own value, once the sweep has reached it
 	# the plot's least width for the line's end to carry its value beside
 	# the tests marked near it; a narrower one leaves it to the hover
 	th_now_least : F32
@@ -1595,9 +1603,10 @@ Career :: [].{
 		if !(g.ready) or g.n == 0 or g.plot_w < th_now_least {
 			Err(NoLine)
 		} else {
-			last = List.fold_rev(g.months, 0.I64, |m, a| if (a > 0) a else m.spine_v)
+			last = (List.last(g.months)).map_ok(|m| m.spine_v) ?? 0
+			best = List.fold(g.months, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
 			x = xf(g, g.n - 1)
-			if (last > 0 and x <= g.head_x + 0.5) Ok({ x, y: yf(g, last), v: last }) else Err(NoLine)
+			if (last > 0 and last != best and x <= g.head_x + 0.5) Ok({ x, y: yf(g, last), v: last }) else Err(NoLine)
 		}
 
 	# the months of a series that set a new best, by index and value: the

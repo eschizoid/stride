@@ -914,8 +914,12 @@ Plan :: [].{
 		# coach has written a directive, right-aligned to the card's inside
 		# right edge, and the strip keeps the room left of it.
 		lb = ladder_box(model)
-		coach = coach_lines(model.bus_note)
-		coach_w = List.fold(coach, 0.0, |a, ln| F32.max(a, measure(ln, 11.0, Data)))
+		# the coach line stands only where the total line keeps its words whole
+		# beside it; a card too narrow for both keeps the total
+		all_coach = coach_lines(model.bus_note)
+		all_w = List.fold(all_coach, 0.0, |a, ln| F32.max(a, measure(ln, 11.0, Data)))
+		coach = if (Chrome.first_run(model) or measure(strip_said(model), 13.0, Data) + Theme.group_gap + all_w <= lb.w - 2.0 * Theme.card_pad) all_coach else []
+		coach_w = if (List.is_empty(coach)) 0.0 else all_w
 		strip_w = lb.w - 2.0 * Theme.card_pad - (if (coach_w > 0.0) coach_w + Theme.group_gap else 0.0)
 		foot = List.join([
 			# the week's load line, cut to the room the card leaves it

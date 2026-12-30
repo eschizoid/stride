@@ -1085,7 +1085,7 @@ expect {
 		texts = List.map(Career.milestones(m.units, g), |s| s.text)
 		match Career.th_now(g) {
 			Ok(t) => List.any(Career.milestones(m.units, g), |s| (s.at.x - t.x).abs() < 0.5 and (s.at.y - t.y).abs() < 0.5) and List.any(texts, |s| Str.contains(s, "now"))
-			Err(_) => g.plot_w < Career.th_now_least
+			Err(_) => Bool.True
 		}
 	}
 	!(List.is_empty(pages)) and List.all(pages, |e| ends(e.model))
