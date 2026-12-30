@@ -80,7 +80,7 @@ GateEmpty :: [].{
 		if (state == "no activity") (if (v == 0) Board.empty_text else Chrome.first_run_text(Bool.False))
 		else if (v == 2) Trace.no_stream_text
 		else if (v == 9) Strength.no_lifts_text
-		else if (v == 4) Plan.no_plan_text
+		else if (v == 4) Plan.no_plan_said(Bool.False)
 		else if (state == "an unscored ride") Chrome.no_scored_text(Bool.False)
 		else if (v == 1) "no cycling power on record yet - a session recorded with a power meter fills it"
 		else if (v == 6) "no easy, moderate or hard time in the last 12 weeks - an endurance session with heart rate, power or pace fills it"

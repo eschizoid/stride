@@ -210,7 +210,7 @@ Plan :: [].{
 	today_card = |model| {
 		plan = model.plan.rows
 		win_w = model.win.w
-		none = if (Chrome.first_run(model)) Chrome.first_run_text(model.coach.on) else no_plan_text
+		none = if (Chrome.first_run(model)) Chrome.first_run_text(model.coach.on) else no_plan_said(model.coach.on)
 		blank = { day: "", wi: -1, typ: "", detail: none, rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.False, done_day: "", act_name: "", act_secs: 0, act_load: 0, act_load_known: Bool.False, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 }
 		today = List.fold(plan, blank, |acc, p| if (p.today and kind_of(p) != Unlinked) p else acc)
 		outcome = result_text(today)
@@ -386,6 +386,11 @@ Plan :: [].{
 
 	no_plan_text : Str
 	no_plan_text = "no plan for today - ask the coach"
+
+	# today's card with no plan: ask the coach where an agent is at hand,
+	# else the command that plans a day, said as a step in a terminal
+	no_plan_said : Bool -> Str
+	no_plan_said = |agent| Say.coach_or(agent, no_plan_text, "no plan for today - `stride plan add <day> <type> <title>`")
 
 	hint_text : Str
 	hint_text = "week / log / year modes   wheel or up/down scroll   TAB ${Chrome.tab_word(4)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
@@ -1116,6 +1121,9 @@ Plan :: [].{
 	# a written row and a done row of one line each stand one pitch apart; a
 	# row grows by its second line only, its weather block's included
 	expect row_height({ ..blank_row, past: Bool.False, detail: "2 x 15 at threshold" }, 60, 0.0, Bool.False) == row_pitch and row_height({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62 }, 60, 0.0, Bool.False) == row_pitch and row_height({ ..blank_row, past: Bool.False, detail: "easy" }, 60, 0.0, Bool.True) == row_pitch + wx_line2
+	# no plan for today asks the coach where an agent is at hand, and names
+	# the step in a terminal where none is
+	expect no_plan_said(Bool.True) == "no plan for today - ask the coach" and no_plan_said(Bool.False) == "no plan for today - in a terminal: stride plan add <day> <type> <title>"
 	expect quest_label(0, 4) == "0 of 4 planned done" and quest_label(4, 4) == "week complete" and quest_label(0, 0) == ""
 	# the coach corner: no line until a directive exists, then what the coach
 	# did, with its time when the time is known and its day when that is not

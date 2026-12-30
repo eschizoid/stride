@@ -2067,7 +2067,7 @@ Career :: [].{
 				said(Chrome.first_run_text(model.coach.on))
 			} else if g.n < 2 and CareerRaces.is_races(g.cur.kind) {
 				# the race times need no month axis, so one month shows its table
-				List.concat(tile_texts(model, g, measure), CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone))
+				List.concat(tile_texts(model, g, measure), CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), agent: model.coach.on, x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone))
 			} else if g.n < 2 {
 				List.concat(tile_texts(model, g, measure), said(one_month_text))
 			} else {
@@ -2312,7 +2312,7 @@ Career :: [].{
 		# the race times page writes its table where the panels stand
 		if CareerRaces.is_races(g.cur.kind) {
 			inner = Marks.room(card)
-			races = CareerRaces.texts(measure, { units, bests: model.career.races, word, narrow: Theme.narrow(win_w), x0: g.plot_l, x1: g.plot_r, top: inner.y, bot: inner.y + inner.h }, card)
+			races = CareerRaces.texts(measure, { units, bests: model.career.races, word, narrow: Theme.narrow(win_w), agent: model.coach.on, x0: g.plot_l, x1: g.plot_r, top: inner.y, bot: inner.y + inner.h }, card)
 			List.join([card_texts, races, legend_texts])
 		} else {
 			List.join([card_texts, titles, no_share, grid, unscored, filled, seeded, note, milestone_texts, stale, tests, years, legend_texts])
