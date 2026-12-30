@@ -1065,3 +1065,20 @@ expect List.all(
 			and ((b(0)).x - Theme.edge_l).abs() < 0.01
 	},
 )
+
+# a threshold line ends in a dot with its value, as the fitness line does:
+# "now" at its last month, or the best's label naming it now when the best
+# is that month
+expect {
+	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
+	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and (Career.geom(e.model)).ready)
+	ends = |m| {
+		g = Career.geom(m)
+		texts = List.map(Career.milestones(m.units, g), |s| s.text)
+		match Career.th_now(g) {
+			Ok(t) => List.any(Career.milestones(m.units, g), |s| (s.at.x - t.x).abs() < 0.5 and (s.at.y - t.y).abs() < 0.5) and List.any(texts, |s| Str.contains(s, "now"))
+			Err(_) => Bool.False
+		}
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| ends(e.model))
+}

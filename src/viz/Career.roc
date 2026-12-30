@@ -1530,6 +1530,18 @@ Career :: [].{
 	best_dots = |g|
 		if (!(g.ready)) [] else List.keep_oks(bests_of(g.months), |b| if (xf(g, b.i) <= g.head_x) Ok({ x: xf(g, b.i), y: yf(g, b.v), i: b.i, v: b.v }) else Err(Ahead))
 
+	# the threshold line's end: its last month's place, at the last value
+	# measured, once the sweep has reached it
+	th_now : Geom -> Try({ x : F32, y : F32, v : I64 }, [NoLine])
+	th_now = |g|
+		if !(g.ready) or g.n == 0 {
+			Err(NoLine)
+		} else {
+			last = List.fold_rev(g.months, 0.I64, |m, a| if (a > 0) a else m.spine_v)
+			x = xf(g, g.n - 1)
+			if (last > 0 and x <= g.head_x + 0.5) Ok({ x, y: yf(g, last), v: last }) else Err(NoLine)
+		}
+
 	# the months of a series that set a new best, by index and value: the
 	# first measured month, then each that beat every month before it
 	bests_of : List(Db.CareerMonth) -> List({ i : U64, v : I64 })
@@ -1713,8 +1725,8 @@ Career :: [].{
 	}
 
 	# The points the chart labels: the fitness line's latest month and its
-	# peak (one label when they are the same month, "now 32, its highest"), and the
-	# threshold's best, each a dot in its colour (gold for the peak, the
+	# peak (one label when they are the same month, "now 32, its highest"), the
+	# threshold's best and its line's end, each a dot in its colour (gold for the peak, the
 	# highlight for the best) beside its value in ink.
 	milestones : [Metric, Imperial], Geom -> List(Chart.Stated)
 	milestones = |units, g| {
@@ -1731,7 +1743,12 @@ Career :: [].{
 				Ok(d) => [{ kind: Best, at: { x: d.x, y: d.y }, value: thr_words(units, d.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
 				Err(_) => []
 			}
-		Chart.stated(List.concat(fit, best))
+		# the threshold line's end, where "now" stands as on the fitness line
+		now = match th_now(g) {
+			Ok(t) => [{ kind: Now, at: { x: t.x, y: t.y }, value: thr_words(units, t.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
+			Err(_) => []
+		}
+		Chart.stated(List.join([fit, best, now]))
 	}
 
 	# What a mark on the threshold panel says: a marked test by its kind,
