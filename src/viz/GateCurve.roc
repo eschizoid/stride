@@ -209,7 +209,7 @@ expect {
 		and shows("Test due: FTP now ") and shows("Your 5, 10 and 20-minute bests of the last 60 days were not flat out.") and shows("Too few hard 5 to 20-minute efforts in the last 90 days")
 		and shows("Set by your test on 10-27.")
 		and shows("no test due") and shows("Critical power ")
-		and shows("a marked test in a terminal: stride mark <id> 5k") and shows("a marked test in a terminal: stride mark <id> ftp20") and shows("Your recordings have few points, so these bests are measured over 5:13")
+		and shows("a 5K test you mark - in a terminal: stride mark <id> 5k") and shows("a 20-minute test you mark - in a terminal: stride mark <id> ftp20") and shows("Your recordings have few points, so these bests are measured over 5:13")
 		and shows("the 90 days before: no runs with a recorded pace")
 		and List.any(models, |f| List.any(Curve.scene(f.model, GateKit.measure), |p| p.item.text == "same"))
 		and (shows(" is where it was.") or shows(" are where they were.") or shows(" held at ")) and shows(" is down") and shows(" is up") and shows(" is faster")
@@ -430,7 +430,7 @@ expect {
 expect {
 	fresh = List.keep_if(GateCurve.story_models, |f| Str.ends_with(f.name, " new athlete") and Curve.has_records(f.model))
 	said = |f| (Curve.story(f.model, GateKit.measure)).said.bullets
-	tells = |f| List.any(said(f), |b| Str.starts_with(b, "Tell stride one recent best effort"))
+	tells = |f| List.any(said(f), |b| Str.starts_with(b, "Tell stride one recent race or best time"))
 	sport = |f| Curve.told_sport(f.model.curve.shown.fam)
 	asked = |f| { ..f, model: { ..f.model, curve: { ..f.model.curve, owed: [] } } }
 	reasons = List.keep_if(GateCurve.story_models, |f| Str.ends_with(f.name, " engine reason") and Curve.has_records(f.model))

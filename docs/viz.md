@@ -76,14 +76,14 @@ weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put"), 
 to check it. Its distance is the check's, the same on every range, and not how far the dashed lines reach. It speaks for
 fitness only, and a check that could not run draws no line. When the measured days the range draws hold sessions whose
 load the engine approximated (ADR 0003), a row under the forecast check counts them over every sport: sessions filled
-from the athlete's usual load for their sport (load model `imputed`, "includes 35 sessions scored from your usual
-effort"), unrated lifts whose heart-rate load is scaled by the athlete's own ratings (`calibrated_hr`, "includes 12
-sessions scored from heart rate and your ratings"), or both, counted together as one number that names both sources
-("includes 47 sessions scored from your usual effort or ratings"); with none, the row is not there. The career page's
-fitness panel and the weeks tab's load mode carry the same note, counting the page's family over its whole arc and every
-sport from the first drawn week on; on a narrow window the load mode writes it on the row under its key. When the drawn
-weeks' load is enough of an estimate to matter (core `Load.estimated_matters`, the rule `review`, `load` and `compare`
-read), the load mode's note adds the share
+from the athlete's usual load for their sport (load model `imputed`, "includes 35 sessions scored from your usual load
+for the sport"), unrated lifts whose heart-rate load is scaled by the athlete's own ratings (`calibrated_hr`, "includes
+12 sessions scored from heart rate and your ratings"), or both, counted together as one number that names both sources
+("includes 47 sessions scored from your usual load for the sport, or from your ratings"); with none, the row is not
+there. The career page's fitness panel and the weeks tab's load mode carry the same note, counting the page's family
+over its whole arc and every sport from the first drawn week on; on a narrow window the load mode writes it on the row
+under its key. When the drawn weeks' load is enough of an estimate to matter (core `Load.estimated_matters`, the rule
+`review`, `load` and `compare` read), the load mode's note adds the share
 (`73% of this load is estimated; a rating on Strava scores a session from your effort`). When the engine seeded fitness
 and fatigue (ADR 0029), the same row labels the seed after that count, or alone ("your history starts on 2026-10-20, so
 fitness and fatigue start at 50.0, the average of its first four weeks"), the start `stride summary` names, while the

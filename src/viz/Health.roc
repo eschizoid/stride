@@ -117,11 +117,12 @@ Health :: [].{
 
 	# ── the tiles ──────────────────────────────────────────────────────────
 	# What a card writes under its verdict: the area's summary, and for the
-	# data areas each thing found as its label and value. THRESHOLDS and
-	# ZONES name theirs in the lists under the cards.
+	# data areas each thing found as its label and value, the unrated
+	# sessions with the step that rates them. THRESHOLDS and ZONES name theirs
+	# in the lists under the cards.
 	card_texts : Db.HealthArea -> List(Str)
 	card_texts = |a| {
-		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| "${i.label}: ${i.value}")
+		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| if (i.label == "ratings" and i.next != "") "${i.label}: ${i.value} - ${i.next}" else "${i.label}: ${i.value}")
 		List.concat([a.summary], found)
 	}
 

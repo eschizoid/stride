@@ -1276,7 +1276,7 @@ Health :: [].{
 			"too_few_sessions" => "fewer than two sessions recorded a maximum heart rate in the last year"
 			"recorded_above_max" => "your heart rate has reached ${z.recorded_max.to_str()} bpm, above the ${z.implied_max.to_str()} bpm maximum your zones were built from"
 			"zone4_never_reached" => "your highest recorded is ${z.recorded_max.to_str()} bpm, under zone 4: no session in ${marker_days.to_str()} days reached it, which an athlete who has not trained hard also shows"
-			"unjudged" => "your highest recorded is ${z.recorded_max.to_str()} bpm; zones set by hand imply no maximum to check it against"
+			"unjudged" => "your highest recorded is ${z.recorded_max.to_str()} bpm; zones set by hand give no maximum heart rate to check it against"
 			_ => "your highest recorded, ${z.recorded_max.to_str()} bpm, fits zones built from a maximum of ${z.implied_max.to_str()} bpm"
 		}
 
@@ -1533,7 +1533,7 @@ Health :: [].{
 	scoring_area = |c| {
 		unscored = List.map(unscored_items(c.unscored), |i| { v: "check", i })
 		checks = [
-			if (c.strength_unrated > 0) Ok({ v: "check", i: item("ratings", "${c.strength_unrated.to_str()} unrated", ratings_evidence(c), "${rating_how} scores one from your rating") }) else Err({}),
+			if (c.strength_unrated > 0) Ok({ v: "check", i: item("ratings", "${c.strength_unrated.to_str()} unrated", ratings_evidence(c), Say.rate_step(c.strength_unrated > 1)) }) else Err({}),
 			if (c.hr_missing_streak >= 3) Ok({ v: "check", i: item("heart rate", "none in the last ${c.hr_missing_streak.to_str()}", "no heart rate in the last ${c.hr_missing_streak.to_str()} endurance sessions", "a strap or a watch's heart rate fills it again") }) else Err({}),
 			# an estimate is labelled, not a fault: it leaves the verdict alone
 			imputed_item(c.imputed).map_ok(|i| { v: "sound", i }).map_err(|_| {}),
@@ -2473,7 +2473,7 @@ expect {
 	m.finding == "measured" and (Health.zones_area(m, Bool.True)).state == "sound" and Health.zone_next(m, Bool.True) == ""
 		and Health.zone_sentence(m) == "your zones come from a marked 30-minute test, a measured threshold; your highest recorded is 196 bpm"
 		and hand.finding == "unjudged" and (Health.zones_area(hand, Bool.True)).state == "sound"
-		and Health.zone_sentence(hand) == "your highest recorded is 194 bpm; zones set by hand imply no maximum to check it against"
+		and Health.zone_sentence(hand) == "your highest recorded is 194 bpm; zones set by hand give no maximum heart rate to check it against"
 		and setup.finding == "recorded_above_max"
 }
 

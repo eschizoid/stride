@@ -64,10 +64,17 @@ Say :: [].{
 	# step_marked keeps each command's backticks, for a view that sets a
 	# command in the data face.
 	step : Bool, Str -> Str
-	step = |agent, text| in_terminal(if (agent) for_coach(windowed(text)) else windowed(text))
+	step = |agent, text| in_terminal(if (agent) for_coach(windowed(text)) else for_terminal(windowed(text)))
 
 	step_marked : Bool, Str -> Str
-	step_marked = |agent, text| in_terminal_marked(if (agent) for_coach(windowed(text)) else windowed(text))
+	step_marked = |agent, text| in_terminal_marked(if (agent) for_coach(windowed(text)) else for_terminal(windowed(text)))
+
+	# Without a coach, a marked test reads as the test it is before its
+	# command: "or a 5K test you mark - in a terminal: stride mark <id> 5k".
+	for_terminal : Str -> Str
+	for_terminal = |text| List.fold(tests, text, |acc, t| Str.replace_each(acc, "or a marked test: ${mark(t.kind)}", "or ${t.words} you mark - ${mark(t.kind)}"))
+
+	expect step(Bool.False, "one 20-minute effort sets it, or a marked test: `stride mark <id> ftp20`") == "one 20-minute effort sets it, or a 20-minute test you mark - in a terminal: stride mark <id> ftp20"
 
 	# A sync the engine names as `stride sync` is the window's U, with a
 	# coach or without one; the full resync (`--all`) stays a command.
@@ -325,6 +332,6 @@ expect {
 		and Say.step(Bool.True, rated) == "rate how hard it felt on Strava, or tell the coach"
 		and Say.step(Bool.True, "until one is set, a session scores from its heart rate, a rating (`stride rate <id> <1-10>`) or, with neither, your median for the sport") == "until one is set, a session scores from its heart rate, a rating on Strava or one told to the coach, or, with none of these, your median for the sport"
 		and Say.step(Bool.True, "(a 30-minute all-out effort marked with `stride mark <id> tt30 --apply-zones`)") == "(a 30-minute all-out effort you tell the coach was a test)"
-		and Say.step(Bool.False, next) == "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test in a terminal: stride mark <id> 5k"
+		and Say.step(Bool.False, next) == "one 20-minute effort with 5:00 above zone 3 sets it, or a 5K test you mark - in a terminal: stride mark <id> 5k"
 		and List.all([next, settle, css, rated], |t| !(Say.names_command(Say.step(Bool.True, t))))
 }
