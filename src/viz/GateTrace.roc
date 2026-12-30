@@ -667,7 +667,7 @@ expect {
 	gold = List.any(
 		ss,
 		|s| match s {
-			Dots(d) => d.role == Reward and d.pts == [Trace.key_dot_c((List.last(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False })]
+			Dots(d) => d.role == Reward and d.pts == [Trace.key_dot_c((List.last(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False, y: 0.0 })]
 			_ => Bool.False
 		},
 	)
@@ -867,7 +867,7 @@ expect {
 		)
 		and List.count_if(marks, fits) >= 3
 		and brackets == [{ spans: List.map(marks, |sm| { x0: sm.x0, x1: sm.x1 }), y: Trace.bracket_y(g) }]
-		and Trace.bracket_y(g) > Trace.row2_y + 12.0
+		and Trace.bracket_y(g) > Trace.row2_y(m) + 12.0
 }
 
 # Zoomed and panned, each name stays over what shows of its set, every
@@ -898,7 +898,7 @@ expect {
 	kinds = List.map(ss, series_kind)
 	at = |k| List.fold_with_index(kinds, 1000, |acc, x, i| if (x == k and i < acc) i else acc)
 	keys = Trace.keys(m, GateKit.measure)
-	first = (List.first(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False }
+	first = (List.first(keys)) ?? { x: 0.0, text: "", role: Rug, beside: Bool.False, dot: Bool.False, square: Bool.False, y: 0.0 }
 	squares = List.keep_oks(
 		ss,
 		|s| match s {

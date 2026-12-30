@@ -3,6 +3,7 @@ import core.Sports
 import core.StrengthTrend
 import rr.Devices
 import Chart
+import Chrome
 import Db
 import DemoCatalog
 import DemoChips
@@ -13,6 +14,7 @@ import LiftList
 import LiftPage
 import LiftStage
 import Marks
+import Pane
 import Scroll
 import StateLifts
 import Strength
@@ -710,8 +712,8 @@ expect List.all(
 	|f| List.all(
 		[GateKit.measure, GateKit.builtin_measure],
 		|face| {
-			gs = Strength.foot_groups(f.model, face, if (LiftPage.shows_body(f.model)) Strength.demo_hint_text else Strength.hint_text)
-			Theme.edge_l + List.fold(gs, 0.0, |a, g| a + face(g, Strength.foot_size, Data)) + Strength.foot_gap * U64.to_f32(U64.max(1, List.len(gs)) - 1) <= Theme.right_edge(f.model.win.w) + 0.01
+			gs = Chrome.foot_groups(f.model.coach.on, f.model.pane, face, Chrome.foot_room(f.model.win), if (LiftPage.shows_body(f.model)) Strength.demo_hint_text else Strength.hint_text)
+			Theme.edge_l + Chrome.foot_span(face, gs) <= Theme.right_edge(f.model.win.w) + 0.01
 		},
 	),
 )
@@ -721,9 +723,8 @@ expect List.all(
 # never; a line that fits keeps the view's order
 expect {
 	m = |s, _size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * 6.4
-	model = |w, on| { ..GateKit.empty_model({ w, h: 600.0 }), coach: { ..(GateKit.empty_model({ w, h: 600.0 })).coach, on } }
-	all = Strength.foot_groups(model(980.0, Bool.True), m, Strength.demo_hint_text)
-	slim = Strength.foot_groups(model(600.0, Bool.True), m, Strength.demo_hint_text)
+	all = Chrome.foot_groups(Bool.True, Pane.closed, m, Chrome.foot_room({ w: 980.0, h: 600.0 }), Strength.demo_hint_text)
+	slim = Chrome.foot_groups(Bool.True, Pane.closed, m, Chrome.foot_room({ w: 600.0, h: 600.0 }), Strength.demo_hint_text)
 	span = |gs| List.fold(gs, 0.0, |a, g| a + m(g, 13.0, Data)) + 14.0 * U64.to_f32(List.len(gs) - 1)
 	all == ["drag turn", "SPACE pause", ", slower", "1 2 3 watch for", "W wrong/right", "B body", "up/down a lift", "Ctrl+` coach", "R reload", "S screenshot", "ESC quit"]
 		and span(all) <= 904.0 and span(slim) <= 524.0 and List.contains(slim, "Ctrl+` coach") and List.first(slim) == Ok("drag turn")

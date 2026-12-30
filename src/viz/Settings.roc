@@ -1031,11 +1031,11 @@ Settings :: [].{
 		title = List.map_with_index(tl, |t, i| Scene.fixed(measure, Scene.prose(t, title_size, Theme.ink_muted), { x: Theme.edge_l, y: title_top + U64.to_f32(i) * (title_size + 3.0), align: Left }, panel))
 		head_y = title_top + U64.to_f32(List.len(tl)) * (title_size + 3.0) + 2.0
 		head = List.map_with_index(headline_lines(model, measure), |t, i| Scene.fixed(measure, Scene.prose(t, head_size, Theme.ink), { x: Theme.edge_l, y: head_y + U64.to_f32(i) * (head_size + 4.0), align: Left }, panel))
-		foot = Scene.fixed(measure, Chrome.hint(model, measure, Scene.data(hint_text, 13.0, Theme.ink_faint), Theme.edge_l), { x: Theme.edge_l, y: model.win.h - 30.0, align: Left }, panel)
+		foot = Chrome.foot(model, measure, hint_text)
 		body = List.join(List.map(lay.placed, |p| block_labels(measure, p)))
 		segs = List.join(List.map(controls_of(ps), |c| Segmented.texts(c, measure, [])))
 		hints = List.join(List.map(lay.shelves, |l| Scroll.hints(measure, scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks), panel)))
-		List.join([title, head, body, segs, hints, [foot]])
+		List.join([title, head, body, segs, hints, foot])
 	}
 
 	scene_of : Ui.Model, Scene.Measure, Laid, List(Piece) -> List(Labels.Placed(Scene.Item))

@@ -14,6 +14,7 @@ import Sync
 import Theme
 import Ui
 import Weeks
+import Wrap
 
 Chrome :: [].{
 	# ── the text every view shares: the wordmark, the update chip, the coach
@@ -699,23 +700,78 @@ Chrome :: [].{
 		}
 	}
 
-	# ── the hint line ───────────────────────────────────────────────────────
-	# A view's hint line names its own keys, then the window's, in groups
-	# three spaces apart. With the coach panel's flag on, the panel's keys
-	# join it after the view's own, and while the coach has the keyboard the
-	# line names only the ways back to the views and the key that hides the
-	# panel, the keys that work from there. A line wider than the room to the
-	# panel's right edge drops the window's keys from its end first, then
-	# the view's own; the panel's keys never drop. With the flag off a line
-	# that fits is the line the view wrote, in its own order, and keeps the
-	# copy the window prepared.
+	# ── the title row ──────────────────────────────────────────────────────
+	# Every view's title row, under the wordmark, in one order: the view's
+	# lead from the content's left edge, in the prose face at
+	# Theme.lead_size, muted, and the view's controls right-aligned to end on
+	# the content's right edge, in the view's order left to right, group_gap
+	# apart, a status pill the last. Where the lead and the controls,
+	# group_gap apart, fit between the content's edges the row is one line,
+	# the controls at chip_top. Where they do not, the lead takes the line
+	# alone, wrapping at a word where it is wider than the content, and the
+	# controls take the line under it, row_gap below; everything under the
+	# row moves down by the row's `drop`.
+	TitleRow : { lead : List(Str), size : F32, lead_y : F32, xs : List(F32), y : F32, drop : F32 }
+
+	# the lead line's top, centred on the chip row
+	lead_top : F32 -> F32
+	lead_top = |ww| Theme.chip_top + (Theme.chip_bottom - Theme.chip_top - Theme.lead_size(ww)) / 2.0
+
+	title_row : Scene.Measure, F32, Str, List(F32) -> TitleRow
+	title_row = |measure, ww, lead, ws| {
+		size = Theme.lead_size(ww)
+		n = List.len(ws)
+		total = List.fold(ws, 0.0, |a, w| a + w) + Theme.group_gap * U64.to_f32(U64.max(1, n) - 1)
+		lead_w = if (Str.trim(lead) == "") 0.0 else measure(lead, size, Prose)
+		beside = if (n == 0) 0.0 else total + (if (lead_w > 0.0) Theme.group_gap else 0.0)
+		one = Theme.edge_l + lead_w + beside <= Theme.right_edge(ww)
+		lines = if (one) (if (lead_w > 0.0) [Str.trim(lead)] else []) else Wrap.to_room(measure, lead, size, Prose, Theme.right_edge(ww) - Theme.edge_l)
+		more = U64.to_f32(U64.max(1, List.len(lines)) - 1) * Theme.lead_pitch(ww)
+		chips_h = Theme.chip_bottom - Theme.chip_top
+		y = if (one) Theme.chip_top else Theme.chip_top + more + (if (List.is_empty(lines)) 0.0 else chips_h + Theme.row_gap)
+		drop = if (n == 0) more else y - Theme.chip_top
+		xs = (List.fold(ws, { x: Theme.right_edge(ww) - total, out: [] }, |acc, w| { x: acc.x + w + Theme.group_gap, out: List.append(acc.out, acc.x) })).out
+		{ lead: lines, size, lead_y: lead_top(ww), xs, y, drop }
+	}
+
+	# the row's lead as fixed text in `region`
+	title_texts : Scene.Measure, F32, TitleRow, Labels.Rect -> List(Labels.Label(Scene.Item))
+	title_texts = |measure, ww, row, region| List.map_with_index(row.lead, |l, i| Scene.fixed(measure, Scene.prose(l, row.size, Theme.ink_muted), { x: Theme.edge_l, y: row.lead_y + U64.to_f32(i) * Theme.lead_pitch(ww), align: Left }, region))
+
+	# a chart's key row's names (Marks.key_row) as fixed text in `region`,
+	# on the line from y
+	key_texts : Scene.Measure, List(Marks.KeyItem), F32, Labels.Rect -> List(Labels.Label(Scene.Item))
+	key_texts = |measure, ks, y, region| List.map(ks, |k| Scene.fixed(measure, Scene.prose(k.name, Marks.key_size, Theme.ink_muted), { x: k.text_x, y, align: Left }, region))
+
+	# ── the footer ─────────────────────────────────────────────────────────
+	# Every view's footer is one line in one form: each hint its key and its
+	# action words one space apart ("TAB plan", "F sport"), the runs of
+	# spaces a view writes closed up, drawn in the prose face at foot_size
+	# and ink_faint from the content's left edge, foot_gap apart. The view's
+	# own hints come first, then the coach panel's (coach_hints), then the
+	# window's (window_keys). A line too wide for the content's edges drops
+	# the window's hints from its end first, then the view's own, then the
+	# panel's, so no hint is drawn past the content's right edge and no hint
+	# is cut. A key whose hint is not drawn still works.
 	window_keys : List(Str)
 	window_keys = ["R reload", "U update", "S screenshot", "V record", "G glow", "Ctrl +/- resize", "ESC quit"]
 
+	# the separator between two hints in the text a view writes
 	hint_sep : Str
 	hint_sep = "   "
 
-	# the panel's keys for the hint line, by the panel's state
+	foot_size : F32
+	foot_size = 13
+
+	# the room between two hints
+	foot_gap : F32
+	foot_gap = 14
+
+	# the footer's baseline row, its distance above the window's foot
+	foot_rise : F32
+	foot_rise = 30
+
+	# the panel's keys for the footer, by the panel's state
 	coach_hints : Bool, Pane.State -> { own : Bool, keys : List(Str) }
 	coach_hints = |on, pane|
 		if !(on) {
@@ -728,7 +784,7 @@ Chrome :: [].{
 			{ own: Bool.True, keys: ["Ctrl+` coach"] }
 		}
 
-	# a group's words with the runs of spaces between them closed up, so
+	# a hint's words with the runs of spaces between them closed up, so
 	# "R  reload" and "R reload" name the same key
 	key_words : Str -> Str
 	key_words = |g| Str.join_with(List.keep_if(Str.split_on(g, " "), |w| w != ""), " ")
@@ -736,16 +792,37 @@ Chrome :: [].{
 	is_window_key : Str -> Bool
 	is_window_key = |g| List.contains(window_keys, key_words(g))
 
-	# the line's text for a view's hint and the room it may take
-	hint_text : Bool, Pane.State, Scene.Measure, Str, F32, Scene.Face, F32 -> Str
-	hint_text = |on, pane, measure, text, size, face, room| {
-		groups = List.keep_if(Str.split_on(text, hint_sep), |g| g != "")
+	# the width the hints take drawn foot_gap apart
+	foot_span : Scene.Measure, List(Str) -> F32
+	foot_span = |measure, gs| List.fold(gs, 0.0, |a, g| a + measure(g, foot_size, Prose)) + foot_gap * U64.to_f32(U64.max(1, List.len(gs)) - 1)
+
+	# the hints the footer draws in `room`, from the text a view writes
+	foot_groups : Bool, Pane.State, Scene.Measure, F32, Str -> List(Str)
+	foot_groups = |on, pane, measure, room, text| {
+		groups = List.keep_if(List.map(Str.split_on(text, hint_sep), key_words), |g| g != "")
 		c = coach_hints(on, pane)
 		own = if (c.own) List.keep_if(groups, |g| !(is_window_key(g))) else []
 		win = if (c.own) List.keep_if(groups, |g| is_window_key(g)) else []
-		if (List.is_empty(c.keys) and measure(text, size, face) <= room) text else fit_hint(measure, size, face, room, own, c.keys, win)
+		fit_groups(measure, room, own, c.keys, win)
 	}
 
+	fit_groups : Scene.Measure, F32, List(Str), List(Str), List(Str) -> List(Str)
+	fit_groups = |measure, room, own, coach, win| {
+		gs = List.join([own, coach, win])
+		if foot_span(measure, gs) <= room or List.is_empty(gs) {
+			gs
+		} else if !(List.is_empty(win)) {
+			fit_groups(measure, room, own, coach, List.drop_last(win, 1))
+		} else if !(List.is_empty(own)) {
+			fit_groups(measure, room, List.drop_last(own, 1), coach, win)
+		} else {
+			fit_groups(measure, room, own, List.drop_last(coach, 1), win)
+		}
+	}
+
+	# One line of hints in `room` at a size and face, three spaces apart,
+	# dropping from the ends of `win`, then `own`, as the footer does: the
+	# coach panel's own key line beneath its terminal.
 	fit_hint : Scene.Measure, F32, Scene.Face, F32, List(Str), List(Str), List(Str) -> Str
 	fit_hint = |measure, size, face, room, own, coach, win| {
 		line = Str.join_with(List.join([own, coach, win]), hint_sep)
@@ -760,13 +837,29 @@ Chrome :: [].{
 		}
 	}
 
-	# A view's hint as drawn from x: the view's own Item while it is the
-	# line the view wrote and fits, else the composed line, fresh.
-	hint : Ui.Model, Scene.Measure, Scene.Item, F32 -> Scene.Item
-	hint = |model, measure, it, x| {
-		room = (Labels.panel(model.win)).x + (Labels.panel(model.win)).w - x
-		text = hint_text(model.coach.on, model.pane, measure, it.text, it.size, it.face, room)
-		if (text == it.text) it else { ..it, text, prep: Fresh }
+	# the footer's room: the content's width on the view's share
+	foot_room : { w : F32, h : F32 } -> F32
+	foot_room = |win| Theme.right_edge(win.w) - Theme.edge_l
+
+	# The footer as the view draws it: its hints from the content's left
+	# edge, foot_gap apart, foot_rise above the window's foot.
+	foot : Ui.Model, Scene.Measure, Str -> List(Labels.Label(Scene.Item))
+	foot = |model, measure, text| foot_to(model, measure, text, Theme.right_edge(model.win.w))
+
+	# the footer ending at `end`, short of the content's right edge where a
+	# view writes a note at the right of the footer's row
+	foot_to : Ui.Model, Scene.Measure, Str, F32 -> List(Labels.Label(Scene.Item))
+	foot_to = |model, measure, text, end| {
+		region = Labels.panel(model.win)
+		y = model.win.h - foot_rise
+		gs = foot_groups(model.coach.on, model.pane, measure, F32.min(end, Theme.right_edge(model.win.w)) - Theme.edge_l, text)
+		(
+			List.fold(
+				gs,
+				{ x: Theme.edge_l, out: [] },
+				|acc, g| { x: acc.x + measure(g, foot_size, Prose) + foot_gap, out: List.append(acc.out, Scene.fixed(measure, Scene.prose(g, foot_size, Theme.ink_faint), { x: acc.x, y, align: Left }, region)) },
+			)
+		).out
 	}
 }
 
@@ -785,22 +878,25 @@ expect {
 		and (Chrome.sync_slot({ w: 632.0, h: 566.0 }, Bool.False)).w == Chrome.sync_max_w
 }
 
-# The hint line: the panel's keys after the view's own and before the
+# The footer: the panel's keys after the view's own and before the
 # window's; the coach's keyboard replaces the view's keys; a narrow room
-# drops the window's keys from the end, then the view's own, and never the
-# panel's; with the flag off a line that fits is the line the view wrote.
+# drops the window's keys from the end, then the view's own, then the
+# panel's, so the hints drawn always fit; a hint's runs of spaces close up.
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
 	text = "click a week   TAB career   R reload   ESC quit"
-	at = |on, pane, room| Chrome.hint_text(on, pane, m, text, 10.0, Prose, room)
+	at = |on, pane, room| Chrome.foot_groups(on, pane, m, room, text)
 	open = { ..Pane.closed, open: Bool.True }
-	at(Bool.False, open, 1000.0) == text
-		and at(Bool.True, Pane.closed, 1000.0) == "click a week   TAB career   Ctrl+` coach   R reload   ESC quit"
-		and at(Bool.True, open, 1000.0) == "click a week   TAB career   Ctrl+Tab coach   Ctrl+` hide coach   R reload   ESC quit"
-		and at(Bool.True, open, 350.0) == "click a week   TAB career   Ctrl+Tab coach   Ctrl+` hide coach"
-		and at(Bool.True, open, 200.0) == "Ctrl+Tab coach   Ctrl+` hide coach"
-		and at(Bool.True, { ..open, focus: Coach }, 1000.0) == "Ctrl+Tab or a click for the views   Ctrl+` hide coach"
-		and Chrome.hint_text(Bool.False, Pane.closed, m, "a   R reload   b   ESC quit", 10.0, Prose, 1000.0) == "a   R reload   b   ESC quit"
+	fits = |room, gs| Chrome.foot_span(m, gs) <= room
+	at(Bool.False, open, 1000.0) == ["click a week", "TAB career", "R reload", "ESC quit"]
+		and at(Bool.True, Pane.closed, 1000.0) == ["click a week", "TAB career", "Ctrl+` coach", "R reload", "ESC quit"]
+		and at(Bool.True, open, 1000.0) == ["click a week", "TAB career", "Ctrl+Tab coach", "Ctrl+` hide coach", "R reload", "ESC quit"]
+		and at(Bool.True, open, 450.0) == ["click a week", "TAB career", "Ctrl+Tab coach", "Ctrl+` hide coach"]
+		and at(Bool.True, open, 250.0) == ["Ctrl+Tab coach", "Ctrl+` hide coach"]
+		and at(Bool.True, open, 120.0) == ["Ctrl+Tab coach"]
+		and List.all([120.0, 250.0, 450.0, 1000.0], |r| fits(r, at(Bool.True, open, r)))
+		and at(Bool.True, { ..open, focus: Coach }, 1000.0) == ["Ctrl+Tab or a click for the views", "Ctrl+` hide coach"]
+		and Chrome.foot_groups(Bool.False, Pane.closed, m, 1000.0, "click  finish drawing   F  sport") == ["click finish drawing", "F sport"]
 		and Chrome.is_window_key("R  reload") and !(Chrome.is_window_key("TAB  map"))
 }
 

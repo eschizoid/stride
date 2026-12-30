@@ -1306,7 +1306,7 @@ Curve :: [].{
 		title_fits = 36.0 + measure(title_text(model.curve.shown.fam), 15.0, Prose) + Theme.group_gap <= first_control
 		head = List.concat(
 			if (title_fits) [fix(Scene.prepared(model.curve.title, title_text(model.curve.shown.fam), 15.0, Prose, Theme.ink_muted), 36.0, 70.0, Left, panel)] else [],
-			[fix(Chrome.hint(model, measure, Scene.prepared(model.curve.hint, hint_text, 13.0, Prose, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
+			Chrome.foot(model, measure, hint_text),
 		)
 		chips = List.join([Segmented.texts(crow.sports, measure, []), Segmented.texts(crow.range, measure, List.map(model.subs, |s| s.chip)), Segmented.texts(crow.modes, measure, []), Segmented.texts(crow.toggle, measure, [])])
 		none = wrap_item(measure, Scene.data(none_text(model), 14.0, Theme.ink_muted), none_room(model.win.w))

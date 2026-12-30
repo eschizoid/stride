@@ -236,6 +236,12 @@ Marks :: [].{
 	card : Rect -> List(Shape)
 	card = |b| round(b, Theme.card_r, Theme.card)
 
+	# a panel that floats over a card, as a picked day's readings do: the
+	# surface glow, chip_r round, so it reads as a layer above the card and
+	# the lines under it do not seem to stop at its edge
+	layer : Rect -> List(Shape)
+	layer = |b| round(b, Theme.chip_r, Theme.glow_c)
+
 	# a box rounded by half its short side: a rail, a pip, a switch's track
 	capsule : Rect, Color.Rgba -> List(Shape)
 	capsule = |b, color| round(b, F32.min(b.w, b.h) / 2.0, color)
@@ -1236,6 +1242,42 @@ Marks :: [].{
 
 	line_room : F32
 	line_room = Theme.key_line_w + Theme.key_gap
+
+	# ── a chart's key row ──────────────────────────────────────────────────
+	# Every chart's key is one row of items: each its mark (a line for a
+	# line, a square for a bar, a cell or a pill) and its name key_gap past
+	# the mark, in the prose face at key_size, muted, key_item_gap after the
+	# name before the next item. A number in a name stays in the name's face.
+	# `width` is the name's width at key_size in the prose face.
+	key_size : F32
+	key_size = 13
+
+	key_item_gap : F32
+	key_item_gap = 18
+
+	KeyItem : { mark : Rect, text_x : F32, name : Str }
+
+	key_row : (Str -> F32), F32, F32, List({ name : Str, line : Bool }) -> List(KeyItem)
+	key_row = |width, x, y, items|
+		(
+			List.fold(
+				items,
+				{ at: x, out: [] },
+				|acc, it| {
+					mark = if (it.line) swatch_line_box(acc.at, y, key_size) else swatch_box(acc.at, y, key_size)
+					tx = label_x(mark)
+					{ at: tx + width(it.name) + key_item_gap, out: List.append(acc.out, { mark, text_x: tx, name: it.name }) }
+				},
+			)
+		).out
+
+	# the width a key row takes
+	key_row_w : (Str -> F32), List({ name : Str, line : Bool }) -> F32
+	key_row_w = |width, items|
+		match List.last(key_row(width, 0.0, 0.0, items)) {
+			Ok(k) => k.text_x + width(k.name)
+			Err(_) => 0.0
+		}
 
 	# a key's square at the box swatch_box gave
 	swatch_bar : Rect, Color.Rgba -> List(Shape)

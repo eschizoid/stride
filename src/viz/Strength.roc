@@ -14,6 +14,8 @@ import Scene
 import Theme
 import Ui
 
+import Wrap
+
 Strength :: [].{
 	# The lifts tab: a page about one lift at a time. At the left the list
 	# of lifts (LiftList), the last session's first, then every other lift
@@ -455,57 +457,6 @@ Strength :: [].{
 	find_hint_text : Str
 	find_hint_text = "type to find   up/down pick   ENTER keep   ESC close"
 
-	foot_size : F32
-	foot_size = 13
-
-	# the room between two hints
-	foot_gap : F32
-	foot_gap = 14
-
-	# A view's hints as the footer draws them, in Chrome's order and by its
-	# rules (Chrome.coach_hints): the view's own, the coach panel's, then the
-	# window's; where they do not fit between the content's edges foot_gap
-	# apart, the window's drop from the end first, then the view's own. A key
-	# whose hint is not drawn still works.
-	foot_groups : Ui.Model, Scene.Measure, Str -> List(Str)
-	foot_groups = |model, measure, text| {
-		room = Theme.right_edge(model.win.w) - Theme.edge_l
-		groups = List.keep_if(Str.split_on(text, Chrome.hint_sep), |g| g != "")
-		c = Chrome.coach_hints(model.coach.on, model.pane)
-		span = |gs| List.fold(gs, 0.0, |a, g| a + measure(g, foot_size, Data)) + foot_gap * U64.to_f32(U64.max(1, List.len(gs)) - 1)
-		own = if (c.own) List.keep_if(groups, |g| !(Chrome.is_window_key(g))) else []
-		win = if (c.own) List.keep_if(groups, |g| Chrome.is_window_key(g)) else []
-		if (List.is_empty(c.keys) and span(groups) <= room) groups else fit_groups(span, room, own, c.keys, win)
-	}
-
-	fit_groups : (List(Str) -> F32), F32, List(Str), List(Str), List(Str) -> List(Str)
-	fit_groups = |span, room, own, coach, win| {
-		gs = List.join([own, coach, win])
-		if span(gs) <= room {
-			gs
-		} else if !(List.is_empty(win)) {
-			fit_groups(span, room, own, coach, List.drop_last(win, 1))
-		} else if !(List.is_empty(own)) {
-			fit_groups(span, room, List.drop_last(own, 1), coach, win)
-		} else {
-			gs
-		}
-	}
-
-	# the footer's hints from the content's left edge, foot_gap apart
-	foot : Ui.Model, Scene.Measure, Str -> List(Labels.Label(Scene.Item))
-	foot = |model, measure, text| {
-		panel = Labels.panel(model.win)
-		y = model.win.h - 30.0
-		(
-			List.fold(
-				foot_groups(model, measure, text),
-				{ x: Theme.edge_l, out: [] },
-				|acc, g| { x: acc.x + measure(g, foot_size, Data) + foot_gap, out: List.append(acc.out, Scene.fixed(measure, Scene.data(g, foot_size, Theme.ink_faint), { x: acc.x, y, align: Left }, panel)) },
-			)
-		).out
-	}
-
 	# ── the page ───────────────────────────────────────────────────────────
 	# With no strength session on record the tab is one line in one card
 	# saying what fills it: no list, no stage, no charts of empty weeks. The
@@ -601,11 +552,11 @@ Strength :: [].{
 		lead_y = LiftPage.lead_y(model.win.w)
 		lead = List.map_with_index(LiftPage.lead_lines(measure, model.win, !(List.is_empty(model.lifts.strength.lifts))), |l, i| at_in(panel)(l, LiftPage.lead_size, Theme.edge_l, lead_y + U64.to_f32(i) * LiftPage.lead_pitch, Theme.ink_muted))
 		hint = if (model.lifts.find.on) find_hint_text else if (LiftPage.shows_body(model)) demo_hint_text else hint_text
-		footer = foot(model, measure, hint)
+		footer = Chrome.foot(model, measure, hint)
 		if bare(model) {
 			lone = lone_card(model, f.page)
 			room = Marks.room(lone)
-			said = List.map_with_index(LiftPage.wrap(measure, empty_text(model), 13.0, Data, room.w), |l, i| at_in(lone)(l, 13.0, room.x, room.y + 2.0 + U64.to_f32(i) * 17.0, Theme.ink_muted))
+			said = List.map_with_index(Wrap.to_room(measure, empty_text(model), 13.0, Data, room.w), |l, i| at_in(lone)(l, 13.0, room.x, room.y + 2.0 + U64.to_f32(i) * 17.0, Theme.ink_muted))
 			List.join([lead, said, footer])
 		} else {
 			List.join([lead, LiftList.texts(model, measure, f.list), stage, LiftFacts.texts(measure, f.card), weeks_texts(model, measure, f.page), ton_texts(model, measure, f.page), footer])
@@ -625,7 +576,7 @@ Strength :: [].{
 			card = page.weeks
 			at = |s, x, y, c, align| Scene.fixed(measure, Scene.data(s, small_size, c), { x, y, align }, card)
 			head = weeks_head(measure, model.lifts.strength.weeks, room)
-			heading = List.map_with_index(LiftPage.wrap(measure, weeks_heading, small_size, Data, room.w), |l, i| at(l, room.x, room.y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_faint, Left))
+			heading = List.map_with_index(Wrap.to_room(measure, weeks_heading, small_size, Data, room.w), |l, i| at(l, room.x, room.y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_faint, Left))
 			key = List.map(head.key, |k| at(k.name, k.text_x, k.swatch.y + (k.swatch.h - small_size) / 2.0, Theme.ink_muted, Left))
 			chart =
 				if List.is_empty(model.lifts.strength.weeks) {
@@ -660,8 +611,8 @@ Strength :: [].{
 			room = Marks.room(page.tons)
 			card = page.tons
 			at = |s, x, y, c, align| Scene.fixed(measure, Scene.data(s, small_size, c), { x, y, align }, card)
-			heading = List.map_with_index(LiftPage.wrap(measure, ton_heading, small_size, Data, room.w), |l, i| at(l, room.x, room.y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_faint, Left))
-			words_at = |text, y| List.map_with_index(LiftPage.wrap(measure, text, small_size, Data, room.w), |l, i| at(l, room.x, y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_muted, Left))
+			heading = List.map_with_index(Wrap.to_room(measure, ton_heading, small_size, Data, room.w), |l, i| at(l, room.x, room.y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_faint, Left))
+			words_at = |text, y| List.map_with_index(Wrap.to_room(measure, text, small_size, Data, room.w), |l, i| at(l, room.x, y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_muted, Left))
 			below = room.y + small_pitch + 8.0
 			body =
 				if none_logged(sv.tonnage) {
@@ -685,7 +636,7 @@ Strength :: [].{
 				} else if !(ton_charted(sv.tonnage)) {
 					words = words_at(ton_short_text(finished(sv.tonnage)), below)
 					cap_y = below + U64.to_f32(List.len(words)) * small_pitch + 4.0
-					List.concat(words, List.map_with_index(List.join(List.map(tonnage_caption(units, sv.tonnage), |l| LiftPage.wrap(measure, l, small_size, Data, room.w))), |t, i| at(t, room.x, cap_y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_faint, Left)))
+					List.concat(words, List.map_with_index(List.join(List.map(tonnage_caption(units, sv.tonnage), |l| Wrap.to_room(measure, l, small_size, Data, room.w))), |t, i| at(t, room.x, cap_y + small_drop + U64.to_f32(i) * small_pitch, Theme.ink_faint, Left)))
 				} else {
 					[]
 				}
