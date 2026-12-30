@@ -744,8 +744,8 @@ Curve :: [].{
 	# the curve's line after it, so its status shows first; then it
 	# scrolls: its heading and column names stay, and its rows below them
 	# show from the athlete's offset (StateCurve's bests_off), a whole row at
-	# a time, with a scrollbar at its edge and the rows it hides counted on
-	# its title row (counts_text).
+	# a time, with a scrollbar inside its edge and the rows it hides counted
+	# at its left on lines of their own (Scroll's scrolling card).
 	#
 	# The card's rows under its column names: the table's, one per rung,
 	# the pace's unit named once in the card's title; the curve's line,
@@ -771,7 +771,7 @@ Curve :: [].{
 
 	# where the card's rows scroll: the first shown, how many show, how many
 	# there are, and the strip they show in
-	Shown : { off : U64, shown : U64, total : U64, hinted : Bool, at : { x : F32, top : F32, bottom : F32, hint_x : F32 } }
+	Shown : { off : U64, shown : U64, total : U64, hinted : Bool, at : { x : F32, top : F32, bottom : F32, hint_x : F32 }, rows_bottom : F32 }
 
 	Story : {
 		head : List(Str),
@@ -955,7 +955,7 @@ Curve :: [].{
 		lead = Theme.lead_size(win.w)
 		lead_pitch = Theme.lead_pitch(win.w)
 		head = wrap_to(measure, head_text(curve, units, days, bs, model.curve.info.bests, model.curve.info.eff), lead, Prose, content)
-		top = Theme.body_top + U64.to_f32(U64.max(1, List.len(head))) * lead_pitch + 10.0
+		top = Theme.body_top + (title_row_of(model)).drop + U64.to_f32(U64.max(1, List.len(head))) * lead_pitch + 10.0
 		bottom = win.h - 44.0
 		# the table's columns, right to left from the side card's inner edge
 		trs = table_rows(bs)
@@ -1009,18 +1009,19 @@ Curve :: [].{
 		cols = { name_x: side.x + inset, now_x, prev_x, chg_x }
 		head_y = side.y + 44.0
 		# the rows the card shows: all of them where they fit, else from the
-		# athlete's offset, the rows past the card's foot counted on its
-		# title row
+		# athlete's offset in the room left by the lines that count the rows
+		# hidden above and below (Scroll.more_room), the card's scrolling
 		heights = List.map(ls, |l| l.h)
 		body_top = head_y + table_pitch
 		room_all = side.y + side.h - card_foot - body_top
 		fits = Scroll.px_total(heights) <= room_all
-		last = if (fits) 0 else Scroll.last_offset(heights, room_all)
+		strip_top = if (fits) body_top else body_top + Scroll.more_room
+		room = if (fits) room_all else room_all - 2.0 * Scroll.more_room
+		last = if (fits) 0 else Scroll.last_offset(heights, room)
 		off = if (fits) 0 else U64.min(model.curve.bests_off, last)
-		strip_top = body_top
-		room = room_all
 		shown = if (fits) List.len(ls) else Scroll.shown(heights, off, room)
-		scroll = { off, shown, total: List.len(ls), hinted: !(fits), at: { x: side.x + side.w - 6.0 - Theme.scroll_w, top: strip_top, bottom: strip_top + room, hint_x: side.x + inset } }
+		rows_h = Scroll.px_total(List.take_first(List.drop_first(heights, off), shown))
+		scroll = { off, shown, total: List.len(ls), hinted: !(fits), at: Scroll.card_at(side, strip_top, strip_top + room), rows_bottom: strip_top + rows_h }
 		placed = (
 			List.fold(
 				List.take_first(List.drop_first(ls, off), shown),
@@ -1105,14 +1106,6 @@ Curve :: [].{
 			caption_y,
 			caption_lines,
 		}
-	}
-
-	# the rows a scrolled card hides, as its title row says them: the rows
-	# below its foot while there are any, else the rows above its first
-	counts_text : Shown -> Str
-	counts_text = |sc| {
-		h = Scroll.hidden(sc.off, sc.shown, sc.total)
-		if (h.below > 0) "${U64.to_str(h.below)} below" else "${U64.to_str(h.above)} above"
 	}
 
 	# the furthest the bests card scrolls: its last offset, 0 where its rows
@@ -1302,20 +1295,16 @@ Curve :: [].{
 		panel = Labels.panel(model.win)
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		crow = row_of(model)
-		# the title gives way where the chip row's first control leaves it no
-		# room, as on a Narrow view
-		first_control = List.fold([crow.sports.box, crow.range.box, crow.modes.box, crow.toggle.box], panel.x + panel.w, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
-		title_fits = 36.0 + measure(title_text(model.curve.shown.fam), 15.0, Prose) + Theme.group_gap <= first_control
 		head = List.concat(
-			if (title_fits) [fix(Scene.prepared(model.curve.title, title_text(model.curve.shown.fam), 15.0, Prose, Theme.ink_muted), 36.0, 70.0, Left, panel)] else [],
-			[fix(Chrome.hint(model, measure, Scene.prepared(model.curve.hint, hint_text, 13.0, Prose, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
+			Chrome.title_texts(measure, model.win.w, title_row_of(model), panel),
+			Chrome.foot(model, measure, hint_text),
 		)
 		chips = List.join([Segmented.texts(crow.sports, measure, []), Segmented.texts(crow.range, measure, List.map(model.subs, |s| s.chip)), Segmented.texts(crow.modes, measure, []), Segmented.texts(crow.toggle, measure, [])])
 		none = wrap_item(measure, Scene.data(none_text(model), 14.0, Theme.ink_muted), none_room(model.win.w))
 		body =
 			match laid {
 				Ok(s) => story_texts(model, measure, s)
-				Err(_) => List.map_with_index(none, |it, k| fix(it, 36.0, 110.0 + U64.to_f32(k) * 20.0, Left, panel))
+				Err(_) => List.map_with_index(none, |it, k| fix(it, 36.0, 110.0 + (title_row_of(model)).drop + U64.to_f32(k) * 20.0, Left, panel))
 			}
 		List.join([head, chips, body])
 	}
@@ -1328,7 +1317,7 @@ Curve :: [].{
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		faint = Theme.ink_faint
 		muted = Theme.ink_muted
-		head = List.map_with_index(s.head, |l, i| fix(Scene.prose(l, s.lead, Theme.ink), Theme.edge_l, Theme.body_top + U64.to_f32(i) * s.lead_pitch, Left, panel))
+		head = List.map_with_index(s.head, |l, i| fix(Scene.prose(l, s.lead, Theme.ink), Theme.edge_l, Theme.body_top + (title_row_of(model)).drop + U64.to_f32(i) * s.lead_pitch, Left, panel))
 		legend = List.map(s.legend, |e| fix(Scene.prose(e.label, legend_size, muted), if (e.kind == Note) e.x else Marks.label_x(key_box(e)), e.y, Left, s.chart))
 		ticks = List.map(s.ticks, |t| fix(Scene.data(t.label, Theme.tick_size, faint), s.plot.x - Theme.tick_gap, t.y - Theme.tick_size / 2.0, Right, s.chart))
 		# a duration whose name would cover a labelled point's dot, as on a
@@ -1366,7 +1355,7 @@ Curve :: [].{
 		)
 		advice = List.map(s.advice, |l| fix(Scene.prose(l.text, note_size, muted), side.x + inset, l.y, Left, side))
 		note = BestsNote.texts(measure, s.note, side.x + inset, side)
-		hints = if (s.scroll.hinted and !(model.reloading)) [fix(Scene.data(counts_text(s.scroll), 10.0, faint), side.x + side.w - inset, side.y + 17.0, Right, side)] else []
+		hints = if (s.scroll.hinted and !(model.reloading)) Scroll.hints(measure, { ..s.scroll.at, bottom: s.scroll.rows_bottom }, s.scroll.off, s.scroll.shown, s.scroll.total, side) else []
 		List.join([head, legend, ticks, xs, cap, title, loading, heads, rows, advice, note, hints, points])
 	}
 
@@ -1662,8 +1651,23 @@ Curve :: [].{
 	row_start : Row -> F32
 	row_start = |r| List.fold([r.sports.box, r.range.box, r.modes.box, r.toggle.box], 1000000.0, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
 
+	# The view's title row (Chrome.title_row): its lead names the curve, and
+	# its controls are the whole row, every sport that fits the content,
+	# right-aligned; where they do not fit beside the lead, the lead takes
+	# the line and the controls the next, and the view under them moves
+	# down by the row's drop.
+	title_row_of : Ui.Model -> Chrome.TitleRow
+	title_row_of = |model| {
+		bare = row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, 0.0)
+		Chrome.title_row(Scene.measure_of(model), model.win.w, title_text(model.curve.shown.fam), [Theme.right_edge(model.win.w) - row_start(bare)])
+	}
+
 	row_of : Ui.Model -> Row
-	row_of = |model| row(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days)
+	row_of = |model| {
+		bare = row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, 0.0)
+		dy = (title_row_of(model)).y - Theme.chip_top
+		{ ..bare, sports: Segmented.down(bare.sports, dy), range: Segmented.down(bare.range, dy), modes: Segmented.down(bare.modes, dy), toggle: Segmented.down(bare.toggle, dy) }
+	}
 
 	row_beside : F32, Db.CurveKeys, Str, I64, F32 -> Row
 	row_beside = |win_w, keys, cur0, days, title_reserve| {
@@ -1707,8 +1711,8 @@ Curve :: [].{
 	}
 
 	# the range a click at (x, y) picks, by index
-	range_at : F32, Db.CurveKeys, Str, F32, F32 -> Try(U64, [Miss])
-	range_at = |win_w, keys, cur, x, y| Segmented.hit((row(win_w, keys, cur, 0)).range, x, y)
+	range_at : Ui.Model, F32, F32 -> Try(U64, [Miss])
+	range_at = |model, x, y| Segmented.hit((row_of(model)).range, x, y)
 
 	# the curve a click at (x, y) names, a sport's, a mode's or a setting's;
 	# '' anywhere else
@@ -2354,7 +2358,7 @@ expect {
 		and (Segmented.end(row.modes) + Theme.group_gap - row.sports.box.x).abs() < 0.01
 		and (Segmented.end(bike.sports) + Theme.group_gap - bike.range.box.x).abs() < 0.01
 		and List.map(row.range.segs, |s| s.on) == [Bool.False, Bool.True, Bool.False]
-		and Curve.range_at(1400.0, keys, "Rowing", row.range.box.x + 5.0, y) == Ok(0)
+		and Segmented.hit(row.range, row.range.box.x + 5.0, y) == Ok(0)
 }
 
 # an athlete whose ride has no pace curve and whose row has both: the

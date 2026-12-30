@@ -142,12 +142,12 @@ LiftList :: [].{
 	laid = |measure, room, units, e|
 		match e {
 			Head(t, tone, above, below) => {
-				lines = LiftPage.wrap(measure, t, head_size, Data, room.w - bar_inset)
+				lines = Wrap.to_room(measure, t, head_size, Data, room.w - bar_inset)
 				{ kind: Head(t, tone), lines, sets: [], above, h: above + U64.to_f32(List.len(lines)) * head_pitch + below }
 			}
 			Row(l) => {
 				lines = name_lines(measure, LiftPage.shown(l.exercise), name_room(room))
-				sets = LiftPage.wrap(measure, sets_text(units, l.last_sets), sets_size, Data, name_room(room))
+				sets = Wrap.to_room(measure, sets_text(units, l.last_sets), sets_size, Data, name_room(room))
 				{ kind: Row(l), lines, sets, above: 0.0, h: row_height(List.len(lines), List.len(sets)) }
 			}
 		}

@@ -676,7 +676,6 @@ Zones :: [].{
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {
 		win_w = model.win.w
-		win_h = model.win.h
 		panel = Labels.panel(model.win)
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
@@ -737,7 +736,7 @@ Zones :: [].{
 					tiles,
 				])
 			}
-		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.weeks.zones_hint, hint_text, 13.0, Prose, ink_faint), pad), pad, win_h - 30.0, Left, panel)]
+		foot = Chrome.foot(model, measure, hint_text)
 		List.join([head, chart, foot, Weeks.chip_texts(model, measure)])
 	}
 

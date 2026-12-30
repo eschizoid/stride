@@ -505,7 +505,7 @@ Ramp :: [].{
 					per_bar,
 				])
 			}
-		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.weeks.ramp_hint, hint_text, 13.0, Prose, ink_faint), pad), pad, win_h - 30.0, Left, panel)]
+		foot = Chrome.foot(model, measure, hint_text)
 		List.join([head, chart, foot, Weeks.chip_texts(model, measure)])
 	}
 

@@ -545,7 +545,7 @@ Health :: [].{
 		ww = model.win.w
 		panel = Labels.panel(model.win)
 		title = List.map_with_index(title_lines(measure, ww), |t, i| Scene.fixed(measure, Scene.prose(t, title_size, Theme.ink_muted), { x: Theme.edge_l, y: title_top(measure, ww) + U64.to_f32(i) * (title_size + 3.0), align: Left }, panel))
-		foot = Scene.fixed(measure, Chrome.hint(model, measure, Scene.data(hint_text, 13.0, Theme.ink_faint), Theme.edge_l), { x: Theme.edge_l, y: model.win.h - 30.0, align: Left }, panel)
+		foot = Chrome.foot(model, measure, hint_text)
 		note = |t| List.map_with_index(wrap_to(measure, t, 13.0, Data, content_w(ww)), |l, i| Scene.fixed(measure, Scene.data(l, 13.0, Theme.ink_muted), { x: Theme.edge_l, y: cards_top(measure, ww) + U64.to_f32(i) * 17.0, align: Left }, panel))
 		body =
 			match Db.spoken(model.coach.on, model.health.read) {
@@ -566,7 +566,7 @@ Health :: [].{
 						),
 					)
 			}
-		List.join([title, body, [foot]])
+		List.join([title, body, foot])
 	}
 
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))

@@ -7,6 +7,7 @@ import GateKit
 import Labels
 import Marks
 import Scene
+import Segmented
 import Theme
 import Ui
 
@@ -452,7 +453,7 @@ expect {
 				owned = Board.owned(f.model, measure)
 				checks = List.keep_if(owned, |o| List.any(f.model.board.proj_check, |t| GateKit.opens(o.key, t.s)))
 				warns = List.keep_if(owned, |o| GateKit.opens(o.key, warn))
-				Board.key_rows(f.model) == 3
+				Board.key_rows(f.model) >= 3
 					and !(List.is_empty(checks))
 					and !(List.is_empty(warns))
 					and List.all(checks, |o| o.box.y + o.box.h <= g.top + 0.5 and List.all(warns, |w| o.box.y >= w.box.y + Board.key_row * 2.0 - 0.5))
@@ -616,11 +617,12 @@ expect {
 	g.n == 1 and g.meas == 1
 }
 
-# The board's key rows sit in their own band over the plot, and the
-# families' fitness on the legend's row above it: in both faces on every
-# board that plots, the projection's key, the forecast check and the
-# families' fitness end above the plot's top, and no fitness, fatigue or
-# form point the plot draws falls inside any of their text; boards with
+# The board's key notes sit in their own band over the plot, the split by
+# sport among them: in both faces on every board that plots, the
+# projection's key, the forecast check and the split end above the plot's
+# top, and no fitness, fatigue or form point the plot draws falls inside
+# any of their text; boards with the key, the check and the split are
+# among them.
 # the key, the check and the families' line are among them.
 expect {
 	ok = |models, measure|
@@ -628,7 +630,7 @@ expect {
 			List.keep_if(models, |f| Board.plotted(f.model)),
 			|f| {
 				g = Board.geom(f.model)
-				keys = List.keep_if(List.join([List.map(List.keep_if(f.model.board.proj_keys, |k| k.r == f.model.range), |k| k.t.s), List.map(f.model.board.proj_check, |t| t.s), [Board.fam_line(f.model, measure)]]), |k| k != "")
+				keys = List.join(List.map([Key, Check, Fam], |n| Board.key_lines(f.model, n)))
 				placed = List.keep_if(Board.scene(f.model, measure), |p| List.contains(keys, p.item.text))
 				pts = List.join(List.map_with_index(g.data, |pt, i| List.map([0.U8, 1, 2], |s| { x: Board.x_at(g, i), y: Board.y_at(g, Board.value_of(pt, s)) })))
 				List.all(placed, |p| p.box.y + p.box.h <= g.top + 0.5 and !(List.any(pts, |q| q.x >= p.box.x and q.x <= p.box.x + p.box.w and q.y >= p.box.y and q.y <= p.box.y + p.box.h)))
@@ -703,20 +705,20 @@ expect {
 # the two its range holds, fittest first, each beside its sport's plain name
 # and its two readings, and the third as the earlier sports, and a 60-day
 # board all three with nothing left over; on both the parts sum to every
-# family's fitness and fatigue, the values the tiles read; the line sits on
-# the legend's row over the plot, inside the chart card's room, and names no
+# family's fitness and fatigue, the values the tiles read; the split sits in
+# the key band over the plot, inside the chart card's room, and names no
 # form; a board with no family, one family alone, or no plot, writes no
 # split, and one family beside earlier sports does; and on every board
-# fixture at every size the line fits the room past the legend or is cut
-# after a whole part, never between a sport and its numbers.
+# fixture at every size the split is written whole, wrapped between its
+# sports, each line inside the band.
 expect {
 	a = { name: "three sports", units: Metric, sports: [{ sport: "Ride", sessions: 90 }, { sport: "Run", sessions: 40 }, { sport: "Rowing", sessions: 20 }] }
 	List.all(
 		GateKit.sizes,
 		|sz| {
 			at = |r| GateBoard.board_model_in(GateKit.prose_font, GateKit.athlete_model(a, sz), a, 0, r, 0)
-			line = |m| Board.fam_line(m, GateKit.measure)
-			owned = |m| List.keep_if(Board.owned(m, GateKit.measure), |o| Str.contains(o.key, "by sport"))
+			line = |m| Str.join_with(Board.key_lines(m, Fam), " ")
+			owned = |m| List.keep_if(Board.owned(m, GateKit.measure), |o| List.contains(Board.key_lines(m, Fam), o.key))
 			sums = |m| {
 				parts = Board.range_parts(m)
 				(List.fold(parts, 0.0, |t, p| t + p.ctl) - List.fold(m.board.fam_fit, 0.0, |t, f| t + f.fit)).abs() < 0.000001
@@ -730,10 +732,10 @@ expect {
 				and List.map(Board.range_parts(at(30)), |p| p.name) == ["cycling", "running", "earlier sports"]
 				and sums(at(30))
 				and sums(at(60))
-				and (line(at(60)) == "fitness / fatigue by sport: cycling 148.2 / 120.4, running 141.7 / 114.9, rowing 135.2 / 109.4" or Str.ends_with(line(at(60)), ", ..."))
-				and (line(at(30)) == "fitness / fatigue by sport: cycling 148.2 / 120.4, running 141.7 / 114.9, earlier sports 135.2 / 109.4" or Str.ends_with(line(at(30)), ", ..."))
+				and line(at(60)) == "fitness / fatigue by sport: cycling 148.2 / 120.4, running 141.7 / 114.9, rowing 135.2 / 109.4"
+				and line(at(30)) == "fitness / fatigue by sport: cycling 148.2 / 120.4, running 141.7 / 114.9, earlier sports 135.2 / 109.4"
 				and !(Str.contains(line(at(30)), "form"))
-				and (List.len(owned(at(30))) == 1 or Board.narrow(sz.w))
+				and List.len(owned(at(30))) == List.len(Board.key_lines(at(30), Fam)) and List.len(owned(at(30))) >= 1
 				and List.all(owned(at(30)), |o| o.box.y + o.box.h <= (Board.geom(at(30))).top + 0.5)
 				and List.all([30, 60], |r| List.all(owned(at(r)), |o| Labels.inside(o.box, Marks.room(Board.chart_card(at(r))))))
 				and List.is_empty(Board.range_fams(GateKit.with_board(at(30), |t| { ..t, fam_fit: [] })))
@@ -748,12 +750,36 @@ expect {
 		and List.all(
 			GateBoard.board_models,
 			|f| {
-				l = Board.fam_line(f.model, GateKit.measure)
+				ls = Board.key_lines(f.model, Fam)
 				parts = Board.range_parts(f.model)
-				room = Board.fam_room(f.model, GateKit.measure)
-				dropped = !(Load.split_shown(parts)) or GateKit.measure(Board.fam_text(parts, 1), Board.fam_size, Prose) > room
-				drawn = List.keep_if(Board.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "by sport"))
-				(dropped and List.is_empty(drawn)) or (GateKit.measure(l, Board.fam_size, Prose) <= room and !(Str.ends_with(l, ", ..."))) or (Str.ends_with(l, ", ...") and List.len(Str.split_on(l, ", ")) <= List.len(parts))
+				whole = Str.join_with(Board.fam_items(parts), ", ")
+				drawn = List.keep_if(Board.owned(f.model, GateKit.measure), |o| List.contains(ls, o.key))
+				if Load.split_shown(parts) {
+					Str.join_with(ls, " ") == whole and List.len(drawn) == List.len(ls) and List.all(ls, |l| GateKit.measure(l, Board.fam_size, Prose) <= Board.key_room(f.model.win.w) + 0.01)
+				} else {
+					List.is_empty(ls) and List.is_empty(drawn)
+				}
 			},
 		)
 }
+
+# The board's title row: the range control ends a group gap short of the
+# status chip, which ends on the content's right edge on the same line,
+# or with no day to read the chip from the range ends there, at every
+# board model's width, on the lead's line or on the line under it; a click
+# on its middle segment picks 60 days, and one past it picks none.
+expect List.all(
+	GateBoard.board_models,
+	|f| {
+		m = { ..f.model, range: 60 }
+		c = Board.range_control(m)
+		v = Board.verdict_box(m)
+		y = c.box.y + 1.0
+		edge = Theme.right_edge(m.win.w)
+		placed = if (List.is_empty(m.data)) (Segmented.end(c) - edge).abs() < 0.01 else (Segmented.end(c) + Theme.group_gap - v.x).abs() < 0.01 and (v.x + v.w - edge).abs() < 0.01 and v.y == c.box.y
+		placed
+			and List.map(c.segs, |s| s.on) == [Bool.False, Bool.True, Bool.False]
+			and Segmented.hit(c, Segmented.end(c) - 60.0, y) == Ok(1)
+			and Segmented.hit(c, Segmented.end(c) + 1.0, y) == Err(Miss)
+	},
+)

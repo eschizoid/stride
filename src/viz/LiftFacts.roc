@@ -15,6 +15,8 @@ import StateLifts
 import Theme
 import Ui
 
+import Wrap
+
 LiftFacts :: [].{
 	# The open lift's numbers, in their card at the page's right, one fact a
 	# row: its label at the left in the faint ink and its value at the right,
@@ -248,7 +250,7 @@ LiftFacts :: [].{
 
 	# the words' lines in a width
 	empty_lines : Scene.Measure, F32 -> List(Str)
-	empty_lines = |measure, w| LiftPage.wrap_keeping(measure, empty_text, empty_size, Data, w, empty_units)
+	empty_lines = |measure, w| Wrap.keeping(measure, empty_text, empty_size, Data, w, empty_units)
 
 	# ── on screen ──────────────────────────────────────────────────────────
 	# A row's label and value at fact_size on fact_pitch, a value moved
@@ -360,8 +362,8 @@ LiftFacts :: [].{
 			} else if vw <= room.w {
 				{ lines: one(y + fact_pitch + value_drop), h: fact_pitch + value_pitch }
 			} else {
-				head = LiftPage.wrap(measure, if (f.tail == "") f.value else "${f.value},", fact_size, Data, room.w)
-				tail = if (f.tail == "") [] else LiftPage.wrap(measure, f.tail, fact_size, Data, room.w)
+				head = Wrap.to_room(measure, if (f.tail == "") f.value else "${f.value},", fact_size, Data, room.w)
+				tail = if (f.tail == "") [] else Wrap.to_room(measure, f.tail, fact_size, Data, room.w)
 				hl = List.map_with_index(head, |t, i| line(t, right, y + fact_pitch + value_drop + U64.to_f32(i) * value_pitch, Right, fact_size, Data, tone_c(f.tone)))
 				tl = List.map_with_index(tail, |t, i| line(t, right, y + fact_pitch + value_drop + U64.to_f32(List.len(head) + i) * value_pitch, Right, fact_size, Data, tone_c(f.tail_tone)))
 				{ lines: List.concat(hl, tl), h: fact_pitch + U64.to_f32(List.len(head) + List.len(tail)) * value_pitch }
@@ -379,18 +381,18 @@ LiftFacts :: [].{
 		if f.under == "" {
 			[]
 		} else if f.peak == "" {
-			LiftPage.wrap(measure, f.under, small_size, Data, w)
+			Wrap.to_room(measure, f.under, small_size, Data, w)
 		} else if measure("${f.under}, ${f.peak}", small_size, Data) <= w {
 			["${f.under}, ${f.peak}"]
 		} else {
-			List.concat(LiftPage.wrap(measure, "${f.under},", small_size, Data, w), LiftPage.wrap(measure, f.peak, small_size, Data, w))
+			List.concat(Wrap.to_room(measure, "${f.under},", small_size, Data, w), Wrap.to_room(measure, f.peak, small_size, Data, w))
 		}
 
 	# a text's lines at the small size in the faint ink from y, wrapped to
 	# the room, and their height
 	small : Scene.Measure, List(Str), Labels.Rect, F32, F32 -> { lines : List(Line), h : F32 }
 	small = |measure, words, room, y, pitch| {
-		ls = List.join(List.map(words, |t| LiftPage.wrap(measure, t, small_size, Data, room.w)))
+		ls = List.join(List.map(words, |t| Wrap.to_room(measure, t, small_size, Data, room.w)))
 		{ lines: List.map_with_index(ls, |t, i| line(t, room.x, y + (pitch - small_size) / 2.0 + U64.to_f32(i) * pitch, Left, small_size, Data, Theme.ink_faint)), h: U64.to_f32(List.len(ls)) * pitch }
 	}
 
@@ -398,7 +400,7 @@ LiftFacts :: [].{
 	# the exercise drawn where its name differs, with the gap under them
 	title_block : Scene.Measure, Str, Str, Labels.Rect, F32, F32 -> Block
 	title_block = |measure, name, drawn, room, y, size| {
-		names = LiftPage.wrap(measure, LiftPage.shown(name), size, Prose, room.w)
+		names = Wrap.to_room(measure, LiftPage.shown(name), size, Prose, room.w)
 		nl = List.map_with_index(names, |t, i| line(t, room.x, y + (name_pitch - size) / 2.0 + U64.to_f32(i) * name_pitch, Left, size, Prose, Theme.ink))
 		top = y + U64.to_f32(List.len(names)) * name_pitch
 		if drawn != "" and drawn != LiftPage.shown(name) {

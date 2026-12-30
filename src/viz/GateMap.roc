@@ -695,8 +695,8 @@ expect {
 expect {
 	zoom = "scroll or +/- zoom"
 	hints = [Map.hint_text(10), Map.hint_text(11), Map.hint_text(12), Map.hint_for(10, Bool.True), Map.hint_for(12, Bool.True)]
-	room = |w| (Labels.panel({ w, h: 600.0 })).x + (Labels.panel({ w, h: 600.0 })).w - 36.0
-	drawn = |on, pane, face, t, w| Chrome.hint_text(on, pane, face, t, 13.0, Prose, room(w))
+	room = |w| Chrome.foot_room({ w, h: 600.0 })
+	drawn = |on, pane, face, t, w| Str.join_with(Chrome.foot_groups(on, pane, face, room(w), t), "   ")
 	open = { ..Pane.closed, open: Bool.True }
 	own = |t| List.keep_if(Str.split_on(t, "   "), |g| g != "" and !(Chrome.is_window_key(g)))
 	alone = List.keep_if(GateKit.sizes, |sz| !(GateKit.beside(sz)))
@@ -725,8 +725,8 @@ expect {
 # window draws; with the panel closed the whole line fits every size the
 # views fill alone.
 expect {
-	room = |w| (Labels.panel({ w, h: 600.0 })).x + (Labels.panel({ w, h: 600.0 })).w - 36.0
-	drawn = |on, pane, w| Chrome.hint_text(on, pane, GateKit.measure, Map.above_hint, 13.0, Prose, room(w))
+	room = |w| Chrome.foot_room({ w, h: 600.0 })
+	drawn = |on, pane, w| Str.join_with(Chrome.foot_groups(on, pane, GateKit.measure, room(w), Map.above_hint), "   ")
 	open = { ..Pane.closed, open: Bool.True }
 	List.all(
 		GateKit.panel_sizes,

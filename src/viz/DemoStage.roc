@@ -11,6 +11,8 @@ import StateLifts
 import Theme
 import UpdateDemo
 
+import Wrap
+
 DemoStage :: [].{
 	# The lifts page's stage while the open lift's movement shows or opens.
 	# The picture has its own rectangle, the stage card's width inside its
@@ -87,7 +89,7 @@ DemoStage :: [].{
 	named : Scene.Measure, StateLifts.Shown, U64, F32 -> List(Str)
 	named = |measure, s, i, w|
 		match List.get(s.mistakes, i) {
-			Ok(m) => LiftPage.wrap(measure, "${U64.to_str(i + 1)} ${m.label}", text_size, Data, w)
+			Ok(m) => Wrap.to_room(measure, "${U64.to_str(i + 1)} ${m.label}", text_size, Data, w)
 			Err(_) => []
 		}
 

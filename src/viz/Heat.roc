@@ -405,7 +405,6 @@ Heat :: [].{
 		# swatch and its word, so the ring in the grid is never a mystery.
 		# Placed on the key's row, left of the keys, in the ring's own colour.
 		kx = key_x(model)
-		heat_hint_x = Theme.edge_l
 		key =
 			if List.is_empty(model.heat) {
 				[]
@@ -421,7 +420,7 @@ Heat :: [].{
 		foot = List.join([
 			if (List.is_empty(model.plan.heat_events)) [] else [fix(Scene.data("event day", key_size, ink_faint), Marks.label_x(swatch(model)), key_y(model), Left)],
 			key,
-			[Scene.fixed(measure, Chrome.hint(model, measure, Scene.prepared(model.plan.heat_hint, hint_text, 13.0, Prose, ink_faint), heat_hint_x), { x: heat_hint_x, y: win_h - 30.0, align: Left }, panel)],
+			Chrome.foot(model, measure, hint_text),
 		])
 		List.join([head, grid, foot, Days.chip_texts(model, measure)])
 	}

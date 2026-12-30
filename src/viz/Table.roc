@@ -413,7 +413,7 @@ Table :: [].{
 			} else {
 				[]
 			}
-		foot = [fix(Chrome.hint(model, measure, Scene.prepared(model.plan.table_hint, hint_text, 13.0, Prose, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel)]
+		foot = Chrome.foot(model, measure, hint_text)
 		List.join([head, pos, rows, detail, foot, Days.chip_texts(model, measure)])
 	}
 

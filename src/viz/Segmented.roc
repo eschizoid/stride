@@ -125,6 +125,14 @@ Segmented :: [].{
 		{ ..c, segs: List.map_with_index(c.segs, |s, i| { ..s, on: (List.get(ons, i)) ?? Bool.False }) }
 	}
 
+	# the same control moved down by dy, as a title row that wraps moves its
+	# controls to the line under the lead (Chrome.title_row)
+	down : Control, F32 -> Control
+	down = |c, dy| {
+		shift = |r| { ..r, y: r.y + dy }
+		{ box: shift(c.box), segs: List.map(c.segs, |s| { ..s, box: shift(s.box), hit: shift(s.hit) }) }
+	}
+
 	# the same control ending on x1
 	ending : F32, List(Str), U64 -> Control
 	ending = |x1, labels, chosen| from(x1 - span(labels), labels, chosen)
