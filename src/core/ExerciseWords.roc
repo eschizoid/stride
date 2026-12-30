@@ -859,7 +859,9 @@ ExerciseWords :: [].{
 		out_moves = List.join(List.map(out, |r| moves_of(r.reading)))
 		out_muscles = List.join(List.map(out, |r| muscles_of(r.reading)))
 		out_items = List.join(List.map(out, |r| items_of(r.reading)))
-		out_names = List.join(List.map(out, |r| names_of(r)))
+		# whatever is left out is left out by name too: "no squats" leaves out
+		# a pistol squat filed under lunge
+		out_names = List.map(out, |r| { p: List.drop_first(fold(r.words), lead(fold(r.words), |w| List.contains(negators, w) or List.contains(filler, w))), words: unled(r.words) })
 		no_equipment = List.any(kept, |r| r.reading == NoEquipment)
 		wants_one_side = List.any(kept, |r| r.reading == OneSide)
 		anything = !(List.is_empty(asked_moves) and List.is_empty(asked_muscles) and List.is_empty(asked_items) and List.is_empty(asked_names)) or no_equipment or wants_one_side or !(List.is_empty(out))
@@ -882,7 +884,7 @@ ExerciseWords :: [].{
 						!(List.any(out_moves, |m| List.contains(mv, m)))
 							and List.is_empty(works(e, out_muscles))
 							and (List.is_empty(out_items) or (nd.known and !(List.any(nd.all_of, |g| List.all(g, |i| List.contains(out_items, i))))))
-							and !(List.any(out_names, |n| name_holds(ws, n.p)))
+							and !(List.any(out_names, |n| name_holds_any_form(ws, n.p)))
 					ok =
 						(List.is_empty(asked_moves) or !(List.is_empty(moved)))
 							and (List.is_empty(asked_muscles) or !(List.is_empty(worked)))
@@ -960,6 +962,26 @@ ExerciseWords :: [].{
 			Name(p) => [{ p, words: r.words }]
 			_ => []
 		}
+
+	# whether a name holds the phrase, a one-word phrase in its -ing form too
+	# ("no jumps" leaves out a jumping jack, "no rows" a rowing machine)
+	name_holds_any_form : List(Str), List(Str) -> Bool
+	name_holds_any_form = |ws, p|
+		name_holds(ws, p)
+			or (
+				match p {
+					[w] => List.any(ws, |x| x == "${w}ing" or x == "${Str.drop_suffix(w, "e")}ing")
+					_ => Bool.False
+				}
+			)
+
+	# the athlete's words of a reading after the words that leave out and the
+	# words of grammar before them ("squats" of "no squats")
+	unled : Str -> Str
+	unled = |s| {
+		ws = Str.split_on(s, " ")
+		Str.join_with(List.drop_first(ws, lead(ws, |w| List.all(fold(w), |f| List.contains(negators, f) or List.contains(filler, f)))), " ")
+	}
 
 	# whether an exercise can be done with the thing: it needs it, has it
 	# as an alternative, or can take it as an optional weight
@@ -1217,3 +1239,20 @@ expect List.all((ExerciseWords.search("bench press")).matches, |m| ExerciseWords
 expect ExerciseWords.not_movement_reason("squat") == "not a squat movement"
 expect ExerciseWords.not_works_reason(["Quads"]) == "does not work the Quads"
 expect ExerciseWords.not_name_reason("pull ups") == "its name does not hold \"pull ups\""
+
+# a word left out leaves out every exercise whose name holds it, in any
+# form, whatever else it reads as: "no squats" leaves out a pistol squat
+# filed under lunge, "no jumps" a jumping jack
+expect {
+	clean = |ask, w| {
+		f = ExerciseWords.search(ask)
+		!(List.is_empty(f.matches)) and List.all(f.matches, |m| !(List.any(ExerciseWords.fold(m.entry.name), |x| x == w or x == "${w}ing" or x == "${Str.drop_suffix(w, "e")}ing")))
+	}
+	clean("legs but no squats", "squat")
+		and clean("legs, no lunges", "lunge")
+		and clean("back without rows", "row")
+		and clean("no jumps", "jump")
+		and clean("chest but no presses", "press")
+		and clean("hinge, no deadlifts", "deadlift")
+		and List.all((ExerciseWords.search("legs but no squats")).matches, |m| List.contains(m.reasons, "its name does not hold \"squats\""))
+}

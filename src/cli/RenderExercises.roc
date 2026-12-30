@@ -258,7 +258,10 @@ RenderExercises :: [].{
 	}
 
 	read_words : Word -> Str
-	read_words = |w| if (w.left_out) "left out: ${read_kind_words(w)}" else read_kind_words(w)
+	read_words = |w|
+		if (!w.left_out) read_kind_words(w)
+		else if (w.read_as == "name") "left out: every exercise named with it"
+		else "left out: ${read_kind_words(w)}, and every exercise named with it"
 
 	read_kind_words : Word -> Str
 	read_kind_words = |w|
@@ -355,4 +358,4 @@ expect {
 }
 
 # what a word leaves out is said in the reading line
-expect Str.starts_with(RenderExercises.screen(RenderExercises.payload("legs but no squats", [])), "read as: legs (Quads, Hamstrings, Glutes, Calves, Adductors, Abductors); no squats (left out: movement squat)\n")
+expect Str.starts_with(RenderExercises.screen(RenderExercises.payload("legs but no squats", [])), "read as: legs (Quads, Hamstrings, Glutes, Calves, Adductors, Abductors); no squats (left out: movement squat, and every exercise named with it)\n")
