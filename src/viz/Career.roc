@@ -1878,10 +1878,10 @@ Career :: [].{
 	hint_text : Str
 	hint_text = "click  finish drawing   F  sport   TAB  ${Chrome.tab_word(8)}   R  reload   U  update   S  screenshot   Ctrl +/-  resize   ESC  quit"
 
-	# a career with no month names the command that fills it, and R loads
-	# what that command wrote; one month is a history too short for a line
+	# a career with no month says what fills it, the first run
+	# (Chrome.first_run_text); one month is a history too short for a line
 	empty_text : Str
-	empty_text = "no history yet - run stride setup in a terminal to connect Strava, then press R"
+	empty_text = Chrome.first_run_text(Bool.False)
 
 	one_month_text : Str
 	one_month_text = "one month on record so far - the chart draws from the second"
@@ -1920,7 +1920,7 @@ Career :: [].{
 		said = |s| List.map_with_index(Wrap.to_width(s, g.plot_r - room.x, |t| measure(t, 14.0, Data)), |ln, i| fix(Scene.data(ln, 14.0, ink_muted), room.x, room.y + U64.to_f32(i) * 18.0, Left, lone))
 		body =
 			if g.n == 0 {
-				said(empty_text)
+				said(Chrome.first_run_text(model.coach.on))
 			} else if g.n < 2 and CareerRaces.is_races(g.cur.kind) {
 				# the race times need no month axis, so one month shows its table
 				CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone)

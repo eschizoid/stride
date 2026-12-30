@@ -347,12 +347,12 @@ Board :: [].{
 	hint_text : Str
 	hint_text = "1/2/3 range   TAB ${Chrome.tab_word(0)}   hover or arrows a day   R reload   U update   S screenshot   V record   G glow   Ctrl +/- resize   ESC quit"
 
-	# a board with no day to draw names the command that fills it, and R
-	# loads what that command wrote: setup while no activity exists, analyze
-	# while activities exist unscored (Chrome.no_scored_text). One day on
-	# record is a series too short for a line, not an empty database
+	# a board with no day to draw says what fills it: the first run while no
+	# activity exists (Chrome.first_run_text), the analyze while activities
+	# exist unscored (Chrome.no_scored_text). One day on record is a series
+	# too short for a line, not an empty database
 	empty_text : Str
-	empty_text = "no data yet - run stride setup in a terminal to connect Strava, then press R"
+	empty_text = Chrome.first_run_text(Bool.False)
 
 	one_day_text : Str
 	one_day_text = "one day on record so far - the chart draws from the second"
@@ -1170,7 +1170,7 @@ Board :: [].{
 				said(Scene.prose(Chrome.no_scored_text(model.coach.on), 16.0, ink_muted))
 			} else {
 				match Chart.state(List.len(model.data), 2) {
-					Empty => said(Scene.prepared(model.board.empty, empty_text, 16.0, Prose, ink_muted))
+					Empty => said(Scene.prose(Chrome.first_run_text(model.coach.on), 16.0, ink_muted))
 					Sparse => said(Scene.prose(one_day_text, 16.0, ink_muted))
 					# the key hint shares the footer row with the stale note, and
 					# gives it the row in a face too wide for both

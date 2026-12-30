@@ -84,7 +84,7 @@ GateEmpty :: [].{
 		else if (state == "an unscored ride") Chrome.no_scored_text(Bool.False)
 		else if (v == 1) "no cycling power on record yet - a session recorded with a power meter fills it"
 		else if (v == 6) "no easy, moderate or hard time in the last 12 weeks - an endurance session with heart rate, power or pace fills it"
-		else if (v == 7) "no load in the last 12 weeks - a session stride analyze scores fills it, then press R"
+		else if (v == 7) "no load in the last 12 weeks - a scored session fills it"
 		else ""
 
 	# an empty view's text and shapes, by the view it draws
