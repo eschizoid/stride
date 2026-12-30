@@ -62,7 +62,6 @@ import "DemoChips.roc" as demo_chips_src : Str
 import "DemoData.roc" as demo_data_src : Str
 import "DemoDraw.roc" as demo_draw_src : Str
 import "DemoLod.roc" as demo_lod_src : Str
-import "DemoNames.roc" as demo_names_src : Str
 import "DemoPack.roc" as demo_pack_src : Str
 import "DemoPose.roc" as demo_pose_src : Str
 import "DemoStage.roc" as demo_stage_src : Str
@@ -204,7 +203,6 @@ Gate :: [].{
 		{ name: "DemoData", src: demo_data_src },
 		{ name: "DemoDraw", src: demo_draw_src },
 		{ name: "DemoLod", src: demo_lod_src },
-		{ name: "DemoNames", src: demo_names_src },
 		{ name: "DemoPack", src: demo_pack_src },
 		{ name: "DemoPose", src: demo_pose_src },
 		{ name: "DemoStage", src: demo_stage_src },
@@ -350,7 +348,7 @@ expect {
 # words uses an internal term bare, so a string no fixture reaches is held
 # to the rule too; every module of src/viz but the gate's own is read
 expect List.join(List.map(Gate.sources, |f| Words.findings(f.name, f.src))) == []
-expect List.len(Gate.sources) == 113
+expect List.len(Gate.sources) == 112
 
 # the highlight guard: the highlight (Theme.highlight_c, Chart's Highlight
 # role) is named only by Theme, which defines it, Chart, which maps the

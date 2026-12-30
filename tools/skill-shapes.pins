@@ -73,6 +73,11 @@ events.json	baseline_known,events,fitness_start,ftp_known,projected_from	baselin
 events.json	date,reason_code,target_literal	date,reason_code,target_literal	-	properties.events.items.properties.unprojected.items
 events.json	early_load,first_date,late_load,opening_date,seed,start	early_load,first_date,late_load,opening_date,seed,start	-	properties.fitness_start
 events.json	estimate,habit,none,rest,target	estimate,habit,none,rest,target	doc	properties.events.items.properties.load_sources
+exercises.json	asked,exercises,found,library_size,none_reason_code,unread,words	asked,exercises,found,library_size,none_reason_code,unread,words	doc	$
+exercises.json	id,label,region	id,label,region	doc	properties.exercises.items.properties.mistakes.items
+exercises.json	id,last_logged,logged,logged_as,matched_by,mistakes,movements,muscles,name,needs,needs_known,needs_optional,needs_words,one_side,reasons,sessions	id,last_logged,logged,logged_as,matched_by,mistakes,movements,muscles,name,needs,needs_known,needs_optional,needs_words,one_side,reasons,sessions	doc	properties.exercises.items
+exercises.json	means,read_as,words	means,read_as,words	doc	properties.words.items
+exercises.json	name,share	name,share	doc	properties.exercises.items.properties.muscles.items
 import.json	imported,skipped	imported,skipped	doc	$
 init.json	database_path	database_path	doc	$
 load.json	atl,ctl,day,earlier_sports,families,fitness_start_code,imputed_load,imputed_sessions,load,sessions,tsb,unscored_sessions	atl,ctl,day,earlier_sports,families,fitness_start_code,imputed_load,imputed_sessions,load,sessions,tsb,unscored_sessions	doc	items

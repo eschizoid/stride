@@ -520,9 +520,9 @@ for it before a capture. The modules:
 - `DemoLod` makes a lighter body for a slower machine: skin points gathered in cubes, a cube's drawn vertices kept apart
   by their place in the picture, so the geometry never opens at an edge and no triangle samples across the picture's
   islands.
-- `DemoCatalog` reads the catalogue, so any of its exercises opens by id or name, logged or not; `DemoNames` is stride's
-  own table from a logged lift's name to the exercise surely the same, with spelling folded, and a lift with no row
-  shows no demo.
+- `DemoCatalog` reads the catalogue, so any of its exercises opens by id or name, logged or not; `DemoNames`, in core,
+  is stride's own table from a logged lift's name to the exercise surely the same, with spelling folded, and a lift with
+  no row shows no demo.
 
 UpdateDemo passes DemoDraw a `DemoView.Ask` each frame: the stage's rectangle, the mistake shown and its form (wrong or
 right), the muscles coloured (all, one, or none), whether it plays, and the speed. `GateDemo` holds the modules to a

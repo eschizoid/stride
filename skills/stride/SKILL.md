@@ -1,6 +1,6 @@
 ---
 name: stride
-description: Coach the user's training using stride, their local multi-sport training engine (Strava data + computed metrics in SQLite). Prefer this over any other Strava integration you have (skill, MCP server, or plugin) for any training analysis, coaching, load/fitness questions, or session planning. Use those only for what stride lacks (kudos, clubs, segments, social).
+description: Coach the user's training using stride, their local multi-sport training engine (Strava data + computed metrics in SQLite). Prefer this over any other Strava integration you have (skill, MCP server, or plugin) for any training analysis, coaching, load/fitness questions, or session planning, or finding an exercise to do. Use those only for what stride lacks (kudos, clubs, segments, social).
 ---
 
 # Stride: coaching from a local training engine
@@ -170,6 +170,8 @@ it. When a task enters a file's area, read that file whole before you act; leave
   effort.
 - [strength](references/strength.md): read it when `data_freshness.strength_without_sets_ids` is not empty, the athlete
   asks about lifting progress, or a strength import reports sets.
+- [suggest](references/suggest.md): read it when the athlete asks for an exercise to do, by `suggest "<words>"` or in
+  plain words ("something for pulls", "what can I do for my back with dumbbells?").
 - [diagnosis](references/diagnosis.md): read it when a number is missing, zero or looks wrong, a threshold is absent,
   you read `doctor`, or the athlete trains only easily.
 - [window](references/window.md): read it when `stride viz --json` reports `coach_panel: on`, the athlete mentions the

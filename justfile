@@ -82,6 +82,11 @@ skill-shapes:
 windows-zones:
     sh tools/windows-zones.sh --check
 
+# src/core/ExerciseCatalog.roc is what tools/exercise-catalog.sh generates from
+# assets/demo/data/catalog.json. Reads source only, no binary, no database.
+exercise-catalog:
+    sh tools/exercise-catalog.sh --check
+
 # Every TEXT column decoded by `Sqlite.str` or `Sqlite.nullable_str` must be projected
 # through CAST(... AS TEXT).
 # Reads source only — no binary, no database.

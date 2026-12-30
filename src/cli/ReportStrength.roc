@@ -4,6 +4,7 @@ import core.RepMax
 import core.StrengthTrend
 import Output
 import Render
+import RenderExercises
 import core.Units
 import Sql
 import pf.Path
@@ -94,6 +95,26 @@ ReportStrength :: [].{
 		} else {
 			NoEstimate
 		}
+	}
+
+	# ── `exercises <words>`: the library's exercises the words find, each
+	# with when the athlete last logged it. Every set row on record counts,
+	# a bodyweight set too.
+	exercises! : Str => Try({}, _)
+	exercises! = |ask| {
+		path = Db.open_db!({})?
+		rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT DISTINCT CAST(s.exercise AS TEXT) AS lx, s.activity_id AS la, CAST(substr(a.start_local, 1, 10) AS TEXT) AS ld FROM strength_sets s JOIN activities a ON a.id = s.activity_id WHERE s.exercise IS NOT NULL",
+			bindings: [],
+			rows: |cols| |stmt| {
+				exercise = Sql.str("lx")(cols)(stmt)?
+				activity = Sql.i64("la")(cols)(stmt)?
+				day = Sql.str("ld")(cols)(stmt)?
+				Ok({ exercise, activity, day })
+			},
+		})?
+		Output.out!(RenderExercises.payload(ask, rows), RenderExercises.screen)
 	}
 
 	strength! : {} => Try({}, _)

@@ -1,0 +1,182 @@
+{
+  "title": "exercises",
+  "description": "Result of `stride exercises <words>`: the exercises of the library (the catalogue the window's lift demo shows) that the words find, in the catalogue's order, never ranked (ADR 0012). Each word of the ask is read as a movement, a muscle or body part, equipment, needing no equipment, not needing a thing (`no bench`), one side at a time, words of exercises' names, grammar, or not read. Words of one kind widen, words of different kinds narrow, and every name phrase must stand in the name. When movements are asked, the exercises that are only those movements come before the ones that combine one with another.",
+  "type": "object",
+  "additionalKeys": false,
+  "required": ["asked", "words", "unread", "found", "none_reason_code", "library_size", "exercises"],
+  "properties": {
+    "asked": {
+      "type": "string",
+      "description": "The ask as written, trimmed."
+    },
+    "words": {
+      "type": "array",
+      "description": "How the ask was read, left to right: each run of the athlete's words and what it was read as.",
+      "items": {
+        "type": "object",
+        "additionalKeys": false,
+        "required": ["words", "read_as", "means"],
+        "properties": {
+          "words": {
+            "type": "string",
+            "description": "The athlete's words, the punctuation around each left out."
+          },
+          "read_as": {
+            "type": "string",
+            "enum": ["movement", "muscle", "equipment", "no_equipment", "without_equipment", "one_side", "name", "filler", "unread"]
+          },
+          "means": {
+            "type": "array",
+            "description": "What the words stand for: the movement, the catalogue muscles, the thing an exercise needs, or the name words as folded; empty for no_equipment, one_side, filler and unread.",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "unread": {
+      "type": "array",
+      "description": "The words read as nothing: no movement, muscle, equipment, exercise name or grammar. A condition the athlete states (easy, home, hurts) is one; the coach reads it.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "found": {
+      "type": "integer"
+    },
+    "none_reason_code": {
+      "type": "string",
+      "enum": ["", "no_match", "nothing_read"],
+      "description": "Why no exercise was found: no_match = words were read but no exercise matches all of them together; nothing_read = no word was read as anything but grammar or not at all. Empty when exercises were found."
+    },
+    "library_size": {
+      "type": "integer",
+      "description": "The exercises the library holds."
+    },
+    "exercises": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalKeys": false,
+        "required": ["id", "name", "movements", "muscles", "needs_known", "needs", "needs_optional", "needs_words", "one_side", "mistakes", "matched_by", "reasons", "logged", "last_logged", "sessions", "logged_as"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The catalogue id, which `stride viz show exercise=<id>` opens."
+          },
+          "name": {
+            "type": "string"
+          },
+          "movements": {
+            "type": "array",
+            "description": "The movements the exercise is under: pull, push, squat, lunge, hinge, carry, core, power, mobility, cardio; empty for an isolation exercise (a curl, a raise).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "muscles": {
+            "type": "array",
+            "description": "The muscles it works, each with its share of the lead muscle, most first, as the catalogue lists them. A muscle word finds it at a share of 0.6 or more.",
+            "items": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": ["name", "share"],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "share": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "needs_known": {
+            "type": "boolean",
+            "description": "false = neither its name nor stride's table says what it needs; needs and needs_optional are then empty and say nothing."
+          },
+          "needs": {
+            "type": "array",
+            "description": "Every group is needed, a group being things any one of which does: [[\"bench\"], [\"barbell\", \"dumbbell\"]] is a bench and a barbell or dumbbells. Empty with needs_known true = it needs no equipment.",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["barbell", "dumbbell", "kettlebell", "band", "cable", "machine", "smith_machine", "trap_bar", "ez_bar", "landmine", "bench", "pull_up_bar", "parallel_bars", "low_bar", "suspension_trainer", "plate", "stability_ball", "medicine_ball", "rope", "sled", "slider", "foam_roller", "wrist_roller", "anchor", "bike", "pool", "towel", "backpack", "stick"]
+              }
+            }
+          },
+          "needs_optional": {
+            "type": "array",
+            "description": "A weight it can be done with or without.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "needs_words": {
+            "type": "string",
+            "description": "What it needs in words: \"nothing\", \"not known\", or each thing joined, alternatives by \"or\", an optional weight after a semicolon."
+          },
+          "one_side": {
+            "type": "boolean",
+            "description": "It works one side at a time (a lunge, a single-arm row), read from its clip set and name."
+          },
+          "mistakes": {
+            "type": "array",
+            "description": "Its usual mistakes, each with the body region it shows on; `stride viz show mistake=<id>` shows one.",
+            "items": {
+              "type": "object",
+              "additionalKeys": false,
+              "required": ["id", "label", "region"],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "region": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "matched_by": {
+            "type": "array",
+            "description": "The athlete's words that found it, as written.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reasons": {
+            "type": "array",
+            "description": "Why it matched, one fact per word kind: a movement, the muscles it works, what it is done with, needing no equipment or only what a home holds, not needing a thing, one side at a time, its name holding the words.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "logged": {
+            "type": "boolean",
+            "description": "The athlete's strength log holds it: a logged name stride's table maps to it, or its own name in any spelling."
+          },
+          "last_logged": {
+            "type": "string",
+            "description": "The latest day it was logged; empty when logged is false."
+          },
+          "sessions": {
+            "type": "integer",
+            "description": "The sessions it was logged in; 0 when logged is false."
+          },
+          "logged_as": {
+            "type": "array",
+            "description": "The names it was logged under that are not the catalogue's own.",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -37,6 +37,10 @@ Command := [
 	## a structured strength log Strava's MCP connector returned, read from a
 	## file or from stdin when the argument is `-`
 	StrengthImport(Str),
+
+	## the library's exercises the words find (#1228), the words as the
+	## athlete wrote them, joined by spaces
+	Exercises(Str),
 	Version,
 
 	## the window's self-published bus capabilities (#439): views, directive
@@ -252,6 +256,9 @@ Command := [
 			["strength"] => Ok(Strength)
 			["strength", "import", file] => Ok(StrengthImport(file))
 			["strength", "import", ..] => Err(Usage("strength import <file|-> — the JSON Strava's connector returned for one or more workouts, `-` to read it from stdin"))
+			["exercises"] => Err(Usage(exercises_usage))
+			["exercises", .. as words] if !(Str.is_empty(Str.trim(Str.join_with(words, "")))) => Ok(Exercises(Str.trim(Str.join_with(words, " "))))
+			["exercises", ..] => Err(Usage(exercises_usage))
 			["viz"] => Ok(VizCaps)
 			["viz", "tick"] => Ok(VizTick({ ack: True }))
 			["viz", "tick", "--no-ack"] => Ok(VizTick({ ack: False }))
@@ -613,6 +620,11 @@ Command := [
 		## file path is not statically knowable, and `-` reads stdin, which an
 		## unattended caller filling arguments from this table cannot supply.
 		errs(writes("strength import", [req_ex("<file|->", "")], "strength_import.json"), ["bad_json", "unreadable_file"]),
+
+		## the library's exercises plain words find: a movement, a muscle or
+		## body part, equipment or a name. No match is a payload fact, not an
+		## error, so no codes beyond the universal set
+		reads("exercises", [req_ex("<words>", "pull with dumbbells")], "exercises.json"),
 		errs(reads("compare", [opt("<7d|28d>")], "compare.json"), ["bad_period", "no_data", "unreadable_activity_date", "unreadable_daily_load_day"]),
 		errs(reads("review", [opt_ex("<week|YYYY-MM-DD>", "week")], "review.json"), ["unreadable_activity_date", "unreadable_config"]),
 		errs(reads("activities", [opt_ex("<limit>", "5"), opt_ex("<sport>", "Ride")], "activities.json"), ["bad_count"]),
@@ -841,6 +853,9 @@ Command := [
 			Ok(n) => Ok(f(n))
 			Err(_) => Err(BadCount(s))
 		}
+
+	exercises_usage : Str
+	exercises_usage = "exercises <words> — the library's exercises your words find: a movement (pull, push, squat, hinge, lunge, carry, core), a muscle or body part (lats, back, legs), equipment (dumbbell, band, no equipment) or a name, e.g. `stride exercises pull with dumbbells`"
 
 	tell_usage : Str
 	tell_usage = "tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] — tell stride a recent best effort, e.g. run 5k/25:00, ride 20m/210W, row 5000m/21:40 or 20m/180W, swim 400m/8:10,200m/3:50"
@@ -1760,4 +1775,23 @@ expect match Command.parse(["viz", "show", "view=9", "ghost_day=none", "place=0"
 expect match Command.parse(List.concat(["viz", "show"], List.map(Command.show_examples, |e| "${e.field}=${e.example}"))) {
 	Ok(VizShow(d)) => Command.given_fields(d) == Command.show_fields
 	_ => False
+}
+
+# exercises: the words after the command, joined and trimmed; none, or only
+# spaces, is a usage error naming the shape
+expect match Command.parse(["exercises", "pull", "with", "dumbbells"]) {
+	Ok(Exercises(w)) => w == "pull with dumbbells"
+	_ => Bool.False
+}
+expect match Command.parse(["exercises", "  some exercise for pulls "]) {
+	Ok(Exercises(w)) => w == "some exercise for pulls"
+	_ => Bool.False
+}
+expect match Command.parse(["exercises"]) {
+	Err(Usage(u)) => Str.starts_with(u, "exercises <words>")
+	_ => Bool.False
+}
+expect match Command.parse(["exercises", " ", ""]) {
+	Err(Usage(_)) => Bool.True
+	_ => Bool.False
 }

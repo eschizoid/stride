@@ -99,6 +99,8 @@ network unless its entry says so.
   `CAST(... AS TEXT)`.
 - `tools/adapter-fixtures.sh` (`just adapter-fixtures`): strength adapters registered, ordered and sampled.
 - `tools/windows-zones.sh --check` (`just windows-zones`): the Windows zone table is what CLDR's files generate.
+- `tools/exercise-catalog.sh --check` (`just exercise-catalog`): the exercise library the engine searches is what the
+  demo's `assets/demo/data/catalog.json` generates.
 - `tools/emoji-atlas.sh --check` (no recipe; CI, through `tools/package-viz.sh`): the coach panel's emoji atlas is the
   size its table in `src/viz/EmojiSet.roc` says.
 - `img/make-icons.sh --check` (no recipe; macOS): every icon is its master's by its transform.
@@ -162,6 +164,8 @@ Tools you run, each with the recipe that runs it:
 - `tools/make-viz-app.sh` (`just viz-app`): builds the macOS bundle.
 - `tools/package-viz.sh` (no recipe): builds the linux and windows packages (docs/packaging.md).
 - `tools/windows-zones.sh` (no recipe): regenerates `src/core/WindowsZones.roc` from `tools/cldr/`.
+- `tools/exercise-catalog.sh` (no recipe): regenerates `src/core/ExerciseCatalog.roc` from
+  `assets/demo/data/catalog.json`.
 - `tools/emoji-atlas.sh <archive>` (no recipe): rebuilds `img/emoji.png` and `src/viz/EmojiSet.roc` from the Twemoji
   archive its header pins by release, commit and sha256.
 - `img/make-icons.sh` (no recipe): regenerates the icons and their hashes from the master.
@@ -190,9 +194,9 @@ Each folder below says what lives there, then what a new module in it needs.
   zones and the easy-hard split, `Durability` drift and post-work bests, `Progress` comparisons with the athlete's
   history, `Targets`, `Pace` a recording read as speed, `Dates`, and `Metrics` for what several of them share), and pure
   logic (`Render` with its per-command screens `RenderSync`, `RenderActivity`, `RenderFitness`, `RenderPlan`,
-  `RenderDoctor` and `RenderWeather`, `Csv`, `Streams`, `Drain`, `Config`, `Strength`; `Schema` is DDL only), and
-  `Platform`, every way the engine differs by operating system. A new module needs a row in `tools/layer-check.sh`'s
-  table, and, if it carries expects, a line in `tools/engine-tests.sh`.
+  `RenderDoctor`, `RenderWeather` and `RenderExercises`, `Csv`, `Streams`, `Drain`, `Config`, `Strength`; `Schema` is
+  DDL only), and `Platform`, every way the engine differs by operating system. A new module needs a row in
+  `tools/layer-check.sh`'s table, and, if it carries expects, a line in `tools/engine-tests.sh`.
 - `src/core/`: the pure package both apps import: a definition both surfaces state (`Sports`, `Fmt`, `Units`, `Load`,
   `Platform`, …). A new module needs a line in `tools/engine-tests.sh`; no layer row.
 - `src/net/`: the HTTP package both apps import: seam check, send path, status, header and body helpers. A new module
