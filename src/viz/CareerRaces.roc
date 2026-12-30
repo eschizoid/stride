@@ -196,8 +196,12 @@ CareerRaces :: [].{
 						rest = List.map_with_index(List.drop_first(cs, 1), |c, j| cell((List.get(c.cells, k)) ?? "", j + 1, y, if (j == 0) Theme.ink else Theme.ink_muted))
 						List.prepend(rest, name)
 					} else {
+						# the words stand in the time column, right-aligned to its edge
+						# as a time would, or from the column's start where they are
+						# wider than the room before that edge
 						word_x = p.x0 + ((List.get(xs, 0)) ?? 0.0) + col_w(measure, (List.first(cs)) ?? { head: "", cells: [] }) + col_gap
-						[name, fix(Scene.data(r.word, table_size, Theme.ink_faint), word_x, y, Left)]
+						time_r = p.x0 + ((List.get(xs, 1)) ?? 0.0)
+						if (List.len(cs) > 1 and time_r - measure(r.word, table_size, Data) >= word_x) [name, fix(Scene.data(r.word, table_size, Theme.ink_faint), time_r, y, Right)] else [name, fix(Scene.data(r.word, table_size, Theme.ink_faint), word_x, y, Left)]
 					}
 				},
 			),
@@ -269,6 +273,8 @@ expect {
 		and List.all([Races.name("1k"), "5K", "10K", "half marathon", "marathon", "6:12", "6:12 ${per_km}", "3 May 2026", "5.2 ${km}"], |w| List.contains(words, w))
 		and List.count_if(words, |w| w == CareerRaces.not_run) == 4
 		and List.all(spots, |s| s.x >= 80.0 and s.x + s.w <= 880.01 and s.y >= 196.0 and s.y + 13.0 <= 464.0)
+		# a distance not run stands in the time column, its right edge the times'
+		and List.all(List.keep_if(ls, |l| l.item.text == CareerRaces.not_run), |l| List.all(l.spots, |s| List.any(List.keep_if(ls, |t| t.item.text == "6:12"), |t| List.any(t.spots, |ts| (ts.x + t.w - (s.x + l.w)).abs() < 0.5))))
 		and List.any(words, |w| Str.starts_with(w, "Each time is the fastest stretch"))
 }
 

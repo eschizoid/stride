@@ -137,16 +137,30 @@ CareerWork :: [].{
 	longest_title : Key -> Str
 	longest_title = |k| "longest continuous ${verb(k)}"
 
-	# A page's segment on the kind control: "work share", or its sport and
-	# place among the family's work pages `keys` where there is more than
-	# one, and the family's page without a threshold, which draws its
+	# A page's segment on the kind control: the family's first work page
+	# "work share", and each other one only its place, the words that tell it
+	# from the first: "indoor", "virtual", "on water", the sport's own first
+	# word ("trail"), or its plain name where the sport is the difference
+	# ("hiking"); the family's page without a threshold, which draws its
 	# fitness, "fitness".
 	chip_word : Str, List(Key) -> Str
 	chip_word = |kind, keys|
 		match key_of(kind) {
-			Ok(k) => if (List.len(keys) > 1) name_among(k, keys) else "work share"
+			Ok(k) => if (List.first(keys) == Ok(k) or List.len(keys) <= 1) "work share" else place_word(k)
 			Err(_) => if (kind == "none") "fitness" else kind
 		}
+
+	# the words that tell a work page from its family's first
+	place_word : Key -> Str
+	place_word = |k| {
+		own = Sports.words_of(k.sport)
+		parts = Str.split_on(own, " ")
+		if (List.contains(Sports.virtual_types, k.sport)) "virtual"
+		else if (k.place == "water") "on water"
+		else if (k.place != "") k.place
+		else if (List.len(parts) > 1) ((List.first(parts)) ?? own)
+		else name(k)
+	}
 
 	# the work pages' sports and places among a family's pages' kinds
 	keys_of : List(Str) -> List(Key)
@@ -283,12 +297,12 @@ expect {
 		and CareerWork.chip_word("work/Hike/", walks) == "hiking" and CareerWork.chip_word("work/Run/", [run]) == "work share" and CareerWork.chip_word("none", []) == "fitness" and CareerWork.chip_word("pace", []) == "pace"
 }
 
-# A family's work pages that would read alike are told apart: beside a
-# run, a trail run and a virtual run read as their own sport, a treadmill
-# run as indoor running, and the run as running.
+# A family's work pages read on the kind control as the first one, "work
+# share", and each other by what tells it apart: a treadmill run indoor, a
+# virtual run virtual, a trail run trail.
 expect {
 	keys = CareerWork.keys_of(["pace", "work/Run/", "work/Run/indoor", "work/VirtualRun/", "work/TrailRun/", "none"])
-	List.map(["work/Run/", "work/Run/indoor", "work/VirtualRun/", "work/TrailRun/", "none"], |k| CareerWork.chip_word(k, keys)) == ["running", "indoor running", "virtual run", "trail run", "fitness"]
+	List.map(["work/Run/", "work/Run/indoor", "work/VirtualRun/", "work/TrailRun/", "none"], |k| CareerWork.chip_word(k, keys)) == ["work share", "indoor", "virtual", "trail", "fitness"]
 		and CareerWork.share_title({ sport: "TrailRun", place: "" }, keys, Bool.False) == "share of each session running - trail run"
 		and List.len(keys) == 4
 }
