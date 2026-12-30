@@ -563,6 +563,10 @@ ReportHealth :: [].{
 		# what easy training shows (Health), read once for both halves: the
 		# payload's sentences in metric, the screen's in the athlete's units
 		thr_inputs = Report.threshold_inputs!(path, today)?
+		# whether a new test is due for each, one answer for every surface
+		# (test_due!), read once and worded in either units
+		dues = List.map_try!(Report.threshold_rows(Metric, thr_inputs), |r| test_due!(path, today, r))?
+		rows_in = |units| List.map2(Report.threshold_rows(units, thr_inputs), dues, Health.with_test_due)
 		# each sport family trained in the threshold window, with how its
 		# sessions were scored, most sessions first: the THRESHOLDS area lists
 		# a family no threshold row names as scored without one
@@ -662,7 +666,7 @@ ReportHealth :: [].{
 				Health.data_area(counts),
 				Health.scoring_area(counts),
 				Health.sync_area(counts),
-				Health.thresholds_area(units, Report.threshold_rows(units, thr_inputs), unthresholded, told_items),
+				Health.thresholds_area(units, rows_in(units), unthresholded, told_items),
 				Health.zones_area(marks.zone_check, by_setup),
 				Health.easy_area(marks.efficiency, marks.durability, marks.work_share),
 			]
@@ -769,7 +773,7 @@ ReportHealth :: [].{
 			# rows and markers its THRESHOLDS, ZONES and EASY WORK areas read
 			areas,
 			verdict,
-			thresholds: Report.threshold_rows(Metric, thr_inputs),
+			thresholds: rows_in(Metric),
 			markers: marks,
 		}
 		Output.out!(
@@ -2062,6 +2066,9 @@ ReportHealth :: [].{
 				row = Report.threshold_row!(path, today, Metric, sport, "", "power")?
 				{ code: row.reason_code, reason: row.reason, next: row.next }
 			}
+		# whether a new test is due for the named sport's FTP, over the fixed
+		# days of test_due!, whatever window this curve reads
+		due = if (Str.is_empty(sport)) Health.no_test_due else test_due!(path, today, Report.threshold_row!(path, today, Metric, sport, "", "power")?)?
 		# what easy training changed, beside bests that may all be easy: power
 		# per heartbeat on steady sessions of the population, this window
 		# against the window before it (Health.sport_efficiency); none for a
@@ -2096,7 +2103,7 @@ ReportHealth :: [].{
 		fit_known : Bool
 		fit_known = cpfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport: word, setting, points, cp: cpfit.intercept, w_prime: cpfit.slope, fit_r2: cpfit.r2, fit_points: cpfit.available, fit_qualified_points: cpfit.qualified, fit_known, fit_status: cpfit.status, fit_reason: RenderFitness.fit_reason(cpfit.status, days, "cp3-12", cpfit.over_dur_s, cpfit.over, cp_zones), test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading },
+			{ window_days: days, sport: word, setting, points, cp: cpfit.intercept, w_prime: cpfit.slope, fit_r2: cpfit.r2, fit_points: cpfit.available, fit_qualified_points: cpfit.qualified, fit_known, fit_status: cpfit.status, fit_reason: RenderFitness.fit_reason(cpfit.status, days, "cp3-12", cpfit.over_dur_s, cpfit.over, cp_zones), test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", ftp_w: ftp, ftp_source, ftp_setting, durability, estimated_sessions, ftp_reason_code: why.code, ftp_reason: why.reason, ftp_next: why.next, test_due: due.due, test_due_code: due.code, test_due_reason: due.reason, test_due_next: due.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading },
 			|p| {
 				screen = if (first_run) Report.no_activities_text else RenderFitness.power_curve_screen({ window_days: p.window_days, sport: p.sport, points: p.points, cp: p.cp, w_prime: p.w_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, estimated_sessions: p.estimated_sessions, absent_text })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
@@ -2119,7 +2126,11 @@ ReportHealth :: [].{
 	# 0004's update of 2026-12-24). `power-curve` publishes it, and an erg's
 	# speed fit stands with it (pace_curve!), since an erg has one threshold
 	# (ADR 0003).
-	power_fit! = |path, cutoff, pf| {
+	power_fit! = |path, cutoff, pf| Ok(Curves.gated_fit(power_rungs!(path, cutoff, pf)?, |_, w| Fit.usable_power(w)))
+
+	# the 5-, 10- and 20-minute rungs a power fit reads (power_fit!), each
+	# with whether it qualifies
+	power_rungs! = |path, cutoff, pf| {
 		q = |secs| "CASE WHEN ${Report.fit_evidence_for("a.secs = ${secs.to_str()}", secs, Power)} THEN 1 ELSE 0 END"
 		r = Sql.query!({
 			path: Path.utf8(path),
@@ -2146,16 +2157,11 @@ ReportHealth :: [].{
 				Ok({ d300, d600, d1200, q300, q600, q1200 })
 			},
 		})?
-		Ok(
-			Curves.gated_fit(
-				[
-					{ dur_s: 300.0, y: r.d300, qualified: r.q300 == 1 },
-					{ dur_s: 600.0, y: r.d600, qualified: r.q600 == 1 },
-					{ dur_s: 1200.0, y: r.d1200, qualified: r.q1200 == 1 },
-				],
-				|_, w| Fit.usable_power(w),
-			),
-		)
+		Ok([
+			{ dur_s: 300.0, y: r.d300, qualified: r.q300 == 1 },
+			{ dur_s: 600.0, y: r.d600, qualified: r.q600 == 1 },
+			{ dur_s: 1200.0, y: r.d1200, qualified: r.q1200 == 1 },
+		])
 	}
 
 	# How hard the sessions behind a curve's bests were in each of its two
@@ -2337,6 +2343,9 @@ ReportHealth :: [].{
 		rows = if (paced) [Report.threshold_row!(path, today, Metric, sport, thr_setting, if (Sports.erg_paced(Sports.family_head(sport))) "power" else "pace")?] else []
 		why_m = List.first(rows).map_ok(|r| { code: r.reason_code, reason: r.reason, next: r.next }).ok_or({ code: "", reason: "", next: "" })
 		why_h = List.first(List.map(rows, |r| Health.in_units(units, r))).map_ok(|r| "\n\nno threshold pace: ${r.reason}; ${r.next}").ok_or("")
+		# whether a new test is due for the named sport's threshold, over the
+		# fixed days of test_due!, whatever window this curve reads
+		due = if (Str.is_empty(sport) or !(Sports.speed_scores(Sports.family_head(sport)))) Health.no_test_due else test_due!(path, today, Report.threshold_row!(path, today, Metric, sport, thr_setting, if (Sports.erg_paced(Sports.family_head(sport))) "power" else "pace")?)?
 		# what easy training changed, beside bests that may all be easy: power
 		# or speed per heartbeat on steady sessions of the sport, this window
 		# against the window before it (Health.sport_efficiency); none for a
@@ -2369,7 +2378,7 @@ ReportHealth :: [].{
 		cs_known : Bool
 		cs_known = csfit.status == "fitted"
 		Output.out!(
-			{ window_days: days, sport, setting, other_setting_sessions: other_place, split_note, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading, bests_span_note: span_note, race_bests: races.bests, race_predictions: races.predictions, race_reason_code: races.reason_code, race_reason: RenderFitness.race_reason(races.reason_code) },
+			{ window_days: days, sport, setting, other_setting_sessions: other_place, split_note, points, cs: csfit.cs, d_prime: csfit.d_prime, fit_r2: csfit.r2, fit_points: csfit.points, fit_qualified_points: csfit.qualified, fit_known: cs_known, fit_status: csfit.status, fit_reason: sfit.reason, available_sports: avail, test_known, test_value: test.value, test_kind: if (test_known) test.kind else "", test_date: if (test_known) test.date else "", threshold_speed, threshold_source, durability, threshold_reason_code: why_m.code, threshold_reason: why_m.reason, threshold_next: why_m.next, test_due: due.due, test_due_code: due.code, test_due_reason: due.reason, test_due_next: due.next, efficiency, bests_effort: { now: bests.now, before: bests.before }, bests_reading: bests.reading, bests_span_note: span_note, race_bests: races.bests, race_predictions: races.predictions, race_reason_code: races.reason_code, race_reason: RenderFitness.race_reason(races.reason_code) },
 			|p| {
 				screen = if (first_run) Report.no_activities_text else RenderFitness.pace_curve_screen(units, { window_days: p.window_days, sport: p.sport, setting: p.setting, points: List.map(p.points, |q| { dur_s: q.dur_s, speed: q.speed }), cs: p.cs, d_prime: p.d_prime, fit_r2: p.fit_r2, fit_points: p.fit_points, fit_status: p.fit_status, fit_reason: p.fit_reason, available_sports: p.available_sports, split_note: p.split_note })
 				eff = Health.window_efficiency_line(p.efficiency, p.window_days)
@@ -2388,6 +2397,37 @@ ReportHealth :: [].{
 	# prints for the same sport and window. The sport filter is EXACT
 	# (sport_exact_sql) because speed populations do not pool across a family the
 	# way power does.
+	# Whether a new test is due for one threshold row today (Health.test_due),
+	# from the evidence of the last Health.test_due_days: a marked test of the
+	# row's population in force, and the population's critical power fit
+	# (power_fit!) or critical speed fit (speed_fit!) over those days, with
+	# which of its 5-, 10- and 20-minute rungs hold a best. A row with no
+	# threshold, or one a test or a told effort sets, reads nothing.
+	test_due! : Str, I64, Health.Row => Try(Health.TestDue, _)
+	test_due! = |path, today, r|
+		if !(r.known) or (r.source != "derived" and r.source != Scoring.unjudged_source) {
+			Ok(Health.no_test_due)
+		} else {
+			days = Health.test_due_days
+			cutoff = Dates.days_to_date_str(today - days)
+			t = Db.test_in_force_today!(path, today, r.signal, r.sport, r.setting)?
+			fit =
+				if r.signal == "power" {
+					rungs = power_rungs!(path, cutoff, power_filters(r.sport, ""))?
+					f = Curves.gated_fit(rungs, |_, w| Fit.usable_power(w))
+					{ status: f.status, points: f.available, bests: List.keep_oks(rungs, |g| if (g.y > 0.0) Ok(g.dur_s.round_to_i64_try().ok_or(0)) else Err({})) }
+				} else {
+					ladder = speed_ladder!(path, today, r.sport, r.setting, days.to_u64_wrap())?
+					s = speed_fit!(path, cutoff, r.sport, ladder, days.to_u64_wrap())?
+					{ status: s.fit.status, points: s.fit.points, bests: List.keep_oks(ladder, |g| if (g.speed > 0.0 and List.contains(Fit.fit_secs, g.dur_s)) Ok(g.dur_s.to_i64_wrap()) else Err({})) }
+				}
+			Ok(Health.test_due({ known: r.known, source: r.source, signal: r.signal, sport: r.sport, next: r.next, test_in_force: t.value > 0.0, fit_status: fit.status, fit_points: fit.points, bests: fit.bests }))
+		}
+
+	# every row with its test-due answer (test_due!)
+	with_test_due! : Str, I64, List(Health.Row) => Try(List(Health.Row), _)
+	with_test_due! = |path, today, rows| List.map_try!(rows, |r| Ok(Health.with_test_due(r, test_due!(path, today, r)?)))
+
 	speed_ladder! : Str, I64, Str, Str, U64 => Try(List({ dur_s : U64, speed : F64, qualified : Bool }), _)
 	speed_ladder! = |path, today, sport, setting, days| {
 		sx = (pace_filters(sport, setting)).view

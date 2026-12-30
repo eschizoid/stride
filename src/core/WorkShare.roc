@@ -130,7 +130,7 @@ WorkShare :: [].{
 	# the working stretches' pace in the sport's own unit, never a ride's
 	pace_text : [Metric, Imperial], Str, View -> Str
 	pace_text = |units, sport, w|
-		if (w.speed_known and !(List.contains(Sports.cycling_types, sport))) "pace ${Units.sport_pace(units, sport, w.speed_mps)}${(Units.pace_basis(units, sport)).label}" else ""
+		if (w.speed_known and !(List.contains(Sports.cycling_types, sport))) "pace ${Units.sport_pace(units, sport, w.speed_mps)} ${(Units.pace_basis(units, sport)).label}" else ""
 
 	# the working stretches' watts
 	watts_text : View -> Str
@@ -222,8 +222,8 @@ expect {
 	told = WorkShare.view({ basis: "cadence", reason: "", share_known: Bool.True, working_s: 480, resting_s: 1320, longest_s: 60, err_s: 160, longest_err_s: 38, spacing_s: 20, speed: 2.3, speed_known: Bool.True, watts: 0.0, watts_known: Bool.False, hr: 0.0, hr_known: Bool.False })
 	untold = WorkShare.view({ basis: "speed", reason: "uncertain_speed", share_known: Bool.False, working_s: 0, resting_s: 0, longest_s: 0, err_s: 0, longest_err_s: 0, spacing_s: 1, speed: 2.3, speed_known: Bool.True, watts: 0.0, watts_known: Bool.False, hr: 0.0, hr_known: Bool.False })
 	sparse = WorkShare.view({ basis: "", reason: "too_sparse", share_known: Bool.False, working_s: 0, resting_s: 0, longest_s: 0, err_s: 0, longest_err_s: 0, spacing_s: 150, speed: 0.0, speed_known: Bool.False, watts: 0.0, watts_known: Bool.False, hr: 0.0, hr_known: Bool.False })
-	WorkShare.parts(Metric, "Run", told) == ["27% ± 9 running (8:00 of 30:00)", "longest continuous 1:00 ± 0:38", "pace 7:15/km"]
-		and WorkShare.parts(Metric, "Run", untold) == ["running or walking: can't tell - one steady pace between a walk and a jog, which speed alone can't place", "pace 7:15/km"]
+	WorkShare.parts(Metric, "Run", told) == ["27% ± 9 running (8:00 of 30:00)", "longest continuous 1:00 ± 0:38", "pace 7:15 /km"]
+		and WorkShare.parts(Metric, "Run", untold) == ["running or walking: can't tell - one steady pace between a walk and a jog, which speed alone can't place", "pace 7:15 /km"]
 		and WorkShare.parts(Metric, "Swim", sparse) == ["swimming or resting: can't tell - the recording's points are too far apart to read"]
 		and WorkShare.parts(Metric, "WeightTraining", { ..sparse, reason_code: "not_read" }) == []
 		and List.all(List.join([WorkShare.parts(Metric, "Run", untold), WorkShare.parts(Metric, "Swim", sparse)]), |p| !(Str.contains(p, "%")))

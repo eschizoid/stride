@@ -929,8 +929,11 @@ Report :: [].{
 		}
 
 	# the whole-athlete report: form, 7d/28d zone split + polarization, derived FTP, per-sport 28d
-	summary! : {} => Try({}, _)
-	summary! = |{}| {
+	# `due!` answers whether a new test is due for a threshold row
+	# (ReportHealth.test_due!, which main hands in, since its fits sit above
+	# this module)
+	summary! : (Str, I64, Health.Row => Try(Health.TestDue, _)) => Try({}, _)
+	summary! = |due!| {
 		path = Db.open_db!({})?
 		# Resolved beside the payload, not inside the renderer: the JSON half of this
 		# command must stay SI whatever `units` says, so the setting is applied only to
@@ -940,7 +943,7 @@ Report :: [].{
 			Err(MissingConfig) => Output.missing_config!(!(Db.export_only!(path)?))
 			Err(other) => Err(other)
 			Ok(zb) =>
-				match summary_payload!(path, Db.resolve_time_mode!(path), zb) {
+				match summary_payload!(path, Db.resolve_time_mode!(path), zb, due!) {
 					Err(NoDataYet) => Output.err_out!("no_data", no_series_msg!(path)?)
 					Err(e) => Err(e)
 					Ok(payload) => Output.out!(payload, |p| RenderFitness.summary_screen(units, p))
@@ -1043,7 +1046,7 @@ Report :: [].{
 		Ok({ last_hard, d14: hard_d14, d28: (List.len(hard_day_nums)).to_i64_wrap(), spacing, days_since: days_since_hard, spacing_known: spacing_known_b, days_since_known: days_since_known_b, unjudged_d14: unjudged.n14, unjudged_d28: unjudged.n28 })
 	}
 
-	summary_payload! = |path, mode, zb| {
+	summary_payload! = |path, mode, zb, due!| {
 		# empty daily_load (nothing analyzed yet) is a clean "no data" state, not an
 		# error to blow up on — map NoRowsReturned to a tag the callers turn into a
 		# friendly message instead of leaking a raw SQLite error to the user.
@@ -1367,6 +1370,8 @@ Report :: [].{
 		# absent one is absent, and what easy training shows (Health)
 		today = Db.today_days!(mode)
 		thr_inputs = threshold_inputs!(path, today)?
+		thr_rows = threshold_rows(Metric, thr_inputs)
+		due_rows = List.map_try!(thr_rows, |r| Ok(Health.with_test_due(r, due!(path, today, r)?)))?
 		marks = markers!(path, today)?
 		asks = ask_effort!(path, today)?
 		planned = Sql.query_many!({
@@ -1557,7 +1562,7 @@ Report :: [].{
 			verdict: week_verdict,
 			next_planned,
 			ask_effort: asks,
-			thresholds: threshold_rows(Metric, thr_inputs),
+			thresholds: due_rows,
 			markers: marks,
 			# no hard session in 28 days and no threshold set (Health.easy_only):
 			# no time in zone 5 is how she trains, not a gap

@@ -181,9 +181,10 @@ Health :: [].{
 	# a threshold's block: the sport's name in a column at the left, then
 	# the threshold or that none is set, by a dot in the colour of whether
 	# it stands: set and sound with no reason code, gold with one, which an
-	# absent threshold carries and so does one heart rate judged none of the
-	# bests behind (`unjudged`); the evidence or the reason under it, and
-	# what sets or settles it
+	# absent threshold carries, and so do one heart rate judged none of the
+	# bests behind (`unjudged`) and one a new test is due for (`test_due`,
+	# doctor's answer, the power tab's); the evidence or the reason under it,
+	# and what sets or settles it
 	thr_block : Scene.Measure, Db.HealthItem, F32 -> Block
 	thr_block = |measure, i, w| {
 		tx = name_w + 12.0
@@ -262,8 +263,13 @@ Health :: [].{
 		whole = |p| ((p.round_to_i64_try()) ?? 0).to_str()
 		if ws.known {
 			said = (item_of(area_of(d, "EASY WORK"), "work share")).map_ok(|i| i.evidence) ?? ""
-			sub = if (Str.is_empty(said)) "from ${whole(ws.early_pct)}% in the earlier half of 90 days" else said
-			{ label: "WORK SHARE - ${ws.name}", value: "${whole(ws.late_pct)}% of each session working", color: Theme.ctl_c, sub, next: "" }
+			verb = (List.first(Str.split_on(said, " "))) ?? ""
+			sub = match Str.split_first(said, ", ") {
+				Ok(s) => s.after
+				Err(_) => if (Str.is_empty(said)) "from ${whole(ws.early_pct)}% in the earlier half of 90 days" else said
+			}
+			value = if (Str.is_empty(verb)) "${whole(ws.late_pct)}% of each session working" else "${verb} ${whole(ws.late_pct)}% of each session"
+			{ label: "WORK SHARE - ${ws.name}", value, color: Theme.ctl_c, sub, next: "" }
 		} else {
 			{ label: "WORK SHARE", value: "not measured yet", color: Theme.ink_muted, sub: if (Str.is_empty(ws.reason)) no_reason else ws.reason, next: ws.next }
 		}
@@ -280,9 +286,17 @@ Health :: [].{
 		neither = !(e.known) and !(du.known)
 		eff =
 			if e.known {
-				value = "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat"
+				bare = "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat"
 				ev = (item_of(easy, "efficiency")).map_ok(|i| i.evidence) ?? ""
-				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(ev, value), next: "" }
+				# the span the change is over goes in the headline, so it never reads
+				# as power's change against the 90 days before
+				parts = Str.split_on(ev, " since ")
+				span = match List.last(parts) {
+					Ok(s) if List.len(parts) > 1 => { since: " since ${s}", rest: Str.join_with(List.drop_last(parts, 1), " since ") }
+					_ => { since: "", rest: ev }
+				}
+				value = "${bare}${span.since}"
+				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(span.rest, bare), next: "" }
 			} else {
 				# doctor's reason when it names one, as the marker or as the
 				# area's efficiency item carries it
@@ -653,8 +667,8 @@ expect {
 		and (first(base)).sub == "doctor gave no reason"
 }
 
-# doctor's efficiency reason reaches the window, and a doctor that gives
-# none reads with an empty one
+# doctor's efficiency reason reaches the window with its marks, for the view
+# to say plainly, and a doctor that gives none reads with an empty one
 expect {
 	of = |eff| "{\"schema_version\":\"4\",\"data\":{\"areas\":[],\"markers\":{\"durability\":{\"drift_pct\":0,\"held\":false,\"known\":false,\"reason\":\"\"},\"efficiency\":${eff},\"zone_check\":{\"known\":false,\"z4_start\":0}},\"verdict\":\"\"}}"
 	reason = |h|
@@ -662,6 +676,6 @@ expect {
 			Read(d) => d.markers.efficiency.reason
 			_ => "unread"
 		}
-	reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"power\",\"name\":\"cycling\",\"reason\":\"too few `steady` rides\",\"reason_code\":\"too_few\"}"))) == "too few steady rides"
+	reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"power\",\"name\":\"cycling\",\"reason\":\"too few `steady` rides\",\"reason_code\":\"too_few\"}"))) == "too few `steady` rides"
 		and reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"}"))) == ""
 }

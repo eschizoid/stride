@@ -946,13 +946,13 @@ expect List.all(
 		card = Marks.room(Trace.chart_box(m, GateKit.measure))
 		g = Trace.geom(m, GateKit.measure)
 		texts = List.keep_if(Trace.scene(m, GateKit.measure), |p| List.any(pieces, |pc| pc.text == p.item.text))
-		said = Str.join_with(WorkShare.parts(m.units, w.sport, w.view), " · ")
+		said = Str.join_with(WorkShare.parts(m.units, w.sport, w.view), " - ")
 		List.len(parts) >= 2
-			and Str.starts_with(said, Str.join_with(parts, " · "))
+			and Str.starts_with(said, Str.join_with(parts, " - "))
 			and words(Str.join_with(List.map(pieces, |p| p.text), " ")) == words(Str.join_with(parts, " "))
 			and List.len(texts) == List.len(pieces)
 			and List.all(texts, |p| p.box.x >= card.x - 0.5 and p.box.x + p.box.w <= card.x + card.w + 0.5 and p.box.y >= Trace.work_top(m) - 0.5 and p.box.y + p.box.h <= Trace.row2_at(m, GateKit.measure) and p.box.y + p.box.h <= g.top)
-			and List.all(pieces, |p| p.lead == Str.contains(WorkShare.share_text(w.sport, w.view), Str.drop_prefix(p.text, "· ")))
+			and List.all(pieces, |p| p.lead == Str.contains(WorkShare.share_text(w.sport, w.view), Str.drop_prefix(p.text, "- ")))
 			and List.all(texts, |p| p.item.color == (if (List.any(pieces, |pc| pc.lead and pc.text == p.item.text)) Theme.ink else Theme.ink_muted))
 	},
 )
@@ -963,7 +963,7 @@ expect {
 	c = (List.first(GateTrace.work_cases)) ?? { name: "", sport: "Run", work: GateTrace.no_reading }
 	m = GateTrace.work_model(GateKit.default_size, c, 0)
 	pace = WorkShare.pace_text(Metric, "Run", WorkShare.view(c.work.stored))
-	List.map(Trace.work_pieces(m, GateKit.measure), |p| p.text) == ["27% ± 9 running (8:00 of 30:00)", "· longest continuous 1:00 ± 0:38", "· ${pace}"]
+	List.map(Trace.work_pieces(m, GateKit.measure), |p| p.text) == ["27% ± 9 running (8:00 of 30:00)", "- longest continuous 1:00 ± 0:38", "- ${pace}"]
 		and Str.starts_with(pace, "pace 7:15")
 		and List.all(Trace.work_pieces(m, GateKit.measure), |p| p.row == 0)
 }

@@ -1017,7 +1017,7 @@ expect {
 		and List.all(
 			widest,
 			|f|
-				match f.model.health.read {
+				match Db.spoken(f.model.coach.on, f.model.health.read) {
 					Read(d) => {
 						absent = List.keep_if((Health.area_of(d, "THRESHOLDS")).items, |i| !(Str.is_empty(i.reason_code)))
 						!(List.is_empty(absent))
@@ -1151,7 +1151,7 @@ expect {
 	swim = at("easy-swimmer")
 	walk = at("walker")
 	List.len(swim) == 1 and List.len(walk) == 1
-		and List.all(swim, |f| (first_mark(f)).label == "WORK SHARE - swimming" and (first_mark(f)).value == "71% of each session working" and (first_mark(f)).sub == "swimming 71% of each swimming session, from 67% in September; longest continuous 4:38, from 4:42" and Str.contains(words(f), "WORK SHARE - swimming"))
+		and List.all(swim, |f| (first_mark(f)).label == "WORK SHARE - swimming" and (first_mark(f)).value == "swimming 71% of each session" and (first_mark(f)).sub == "from 67% in September; longest continuous 4:38, from 4:42" and Str.contains(words(f), "WORK SHARE - swimming"))
 		and List.all(walk, |f| (last_mark(f)).label == "WORK SHARE" and (last_mark(f)).value == "not measured yet" and (last_mark(f)).sub == "walking sessions are 90% work or more, trained without rests" and (last_mark(f)).next == "walking sessions with rests between their efforts measure it" and !(Str.contains(words(f), "0% of each session")))
 }
 
@@ -1284,4 +1284,22 @@ expect {
 expect {
 	models = List.join(List.map(List.keep_if(Shapes.lifts_fixtures, |f| f.empty == ""), |f| [f.model, GateLifts.moving(f.model, None), GateLifts.moving(f.model, Wrong("heels"))]))
 	List.all(models, |m| List.all([GateKit.measure, GateKit.builtin_measure], |face| List.all(Strength.scene(m, face), |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))))
+}
+
+expect {
+	uniq = |xs| List.take_first(List.fold(xs, [], |acc, s| if (List.contains(acc, s)) acc else List.append(acc, s)), 12)
+	board = GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models)
+	shapes = Shapes.failures(|f| GateKit.judge(Shapes.owned_of(f.model, GateKit.measure), Shapes.marks_of(f.model, GateKit.measure)), Shapes.fixtures)
+	cmodels = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
+	cut = List.keep_oks(cmodels, |f| (List.first(List.keep_if(Curve.scene(f.model, GateKit.measure), |p| Str.ends_with(p.item.text, "...")))).map_ok(|p| "${f.name}: ${p.item.text}"))
+	many = List.keep_oks(cmodels, |f| if (List.len((Curve.story(f.model, GateKit.measure)).said.bullets) > 2) Ok("${f.name}: ${Str.join_with((Curve.story(f.model, GateKit.measure)).said.bullets, " | ")}") else Err(No))
+	state_of = |e| (List.first(List.keep_if(GateEmpty.empty_states, |s| Str.contains(e.name, " with ${s} at ")))) ?? ""
+	says = |e, t| GateKit.writes(GateEmpty.view_owned(e.model, GateKit.measure), t)
+	wrong = List.keep_oks(GateEmpty.empty_models, |e| if (GateEmpty.empty_line_for(e.model.view, state_of(e)) == "" or says(e, GateEmpty.empty_line_for(e.model.view, state_of(e)))) Err(No) else Ok("${e.name}: want ${GateEmpty.empty_line_for(e.model.view, state_of(e))}; has ${Str.join_with(List.map(GateEmpty.view_owned(e.model, GateKit.measure), |o| o.key), " ")}"))
+	dbg uniq(board)
+	dbg uniq(shapes)
+	dbg uniq(cut)
+	dbg uniq(many)
+	dbg List.take_first(wrong, 4)
+	Bool.True
 }

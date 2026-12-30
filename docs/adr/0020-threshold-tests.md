@@ -316,3 +316,32 @@ the same time give one threshold. The factor now depends on the trial's time, 0.
 a 30-minute one. A stored test keeps the value it was marked with (point 1). Point 3 is unchanged, and a self-reported
 threshold is not a test: it fills only a population with neither a test nor a derivation, and the first of them replaces
 it.
+
+## Update, 2026-12-30: whether a test is due is the engine's answer, over 90 days
+
+Whether a new test is due for a threshold had two answers. The window's power page decided it from the curve's critical
+power or speed fit over the 30, 60 or 90 days on screen, and doctor, which the health and settings pages read, never
+computed that fit, so the same threshold read "test due" on one page and as set and sound on another.
+
+**One rule, one source.** A set threshold is due a new test when no marked test of its population is in force and the
+critical power or speed fit of its population over the last 90 days is not one core Fit accepts (ADR 0013): its 5-, 10-
+and 20-minute bests were too few to fit, or not flat out by the heart rate over their own windows, or fell on no curve
+an athlete holds (`fit_status`, ADR 0004). A threshold derived from bests heart rate judged none of (`unjudged`, ADR
+0024's update) is due one too, since nothing confirms it. A told threshold stands until a measured one replaces it (ADR
+0032), a marked test in force is the evidence the rule asks for, and an absent threshold has its own reason, so none of
+them is due one. `Health.test_due` states the rule and `ReportHealth.test_due!` reads its evidence. doctor's and
+summary's `thresholds` rows carry `test_due`, `test_due_code` and `test_due_reason`, and a due row's `next` says what
+sets a new one; `power-curve` and `pace-curve` carry the same four fields for the named sport. The window reads them on
+the power, health and settings pages and decides none.
+
+**The days are fixed, not the reader's.** The 90 days are a curve's default window (ADR 0004, point 2) and the days a
+marked test stays in force (point 3 above), so the rule asks the fit the same question over the span a test would answer
+it for. A window the reader chooses cannot decide it: the same threshold would be due at 30 days and not at 90. The
+power page's 30- and 60-day curves still draw their own fit; only its test-due line reads the engine's 90 days. This is
+a labelled rule, not a published threshold (ADR 0026): it says when the evidence a test supplies is missing, and claims
+nothing about fitness.
+
+**What changes.** No stored number moves: scoring, thresholds and every load stay as they were, and `metrics_rev` does
+not move. The test-due answer is read on each fake athlete's doctor payload in CI's `viz-shapes` artifacts; the pull
+request that makes this change lists, per athlete, the thresholds that now read "test due" on health and settings.
+Before it, every derived threshold read as set and sound there.

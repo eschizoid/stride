@@ -644,19 +644,20 @@ where it came from, or, with a gold dot, that none is set (`no FTP`, `no pace`),
 `next:`. With no sport scored by a threshold the list says so in doctor's words. In a card at the right,
 `what your easy training shows` gives four markers. The work share leads them when doctor measured it
 (`markers.work_share`): the share of each session spent working in the later half of 90 days,
-`71% of each session working`, in the fitness azure, with doctor's own sentence on how it and the longest continuous
-working stretch grew under it; when doctor could not measure it, it closes the list with doctor's `reason` and, after
-`next:`, the sessions that would measure it. Then the efficiency trend, as power or speed per heartbeat on the sport and
-place doctor read it on (`+6% power per heartbeat`, in the fitness azure), durability, as the heart-rate drift of the
-longest steady session (teal when doctor's `held` says it is under the mark of an aerobic base, gold when not), and the
-zone check, where zone 4 starts and what the recorded heart rate says of the zones, with what would set them when doctor
-names it. A marker doctor could not measure says `not measured yet` and doctor's reason: the marker's own `reason`, or
-the EASY WORK area's item for it with what sets it, or the area's summary when neither trend could be measured, and
-`doctor gave no reason` when it gave none. A view narrower than Full (`Theme.width`) is too narrow for five tiles side
-by side and has one list instead, as beside the coach panel: each area in a tile of its own as a row, the area and its
-verdict at the left, then the thresholds' card and the easy training's card, every box card_gap from the next. Each list
-scrolls a block at a time, and a box the scroll cuts ends at the list's edge: the wheel moves the list under the
-pointer, the up and down keys the thresholds list, or the one list.
+`swimming 71% of each session`, in the fitness azure, with the rest of doctor's own sentence on how it and the longest
+continuous working stretch grew under it; when doctor could not measure it, it closes the list with doctor's `reason`
+and, after `next:`, the sessions that would measure it. Then the efficiency trend, as power or speed per heartbeat on
+the sport and place doctor read it on, with the span it is over (`+6% power per heartbeat since September`, in the
+fitness azure), durability, as the heart-rate drift of the longest steady session (teal when doctor's `held` says it is
+under the mark of an aerobic base, gold when not), and the zone check, where zone 4 starts and what the recorded heart
+rate says of the zones, with what would set them when doctor names it. A marker doctor could not measure says
+`not measured yet` and doctor's reason: the marker's own `reason`, or the EASY WORK area's item for it with what sets
+it, or the area's summary when neither trend could be measured, and `doctor gave no reason` when it gave none. A view
+narrower than Full (`Theme.width`) is too narrow for five tiles side by side and has one list instead, as beside the
+coach panel: each area in a tile of its own as a row, the area and its verdict at the left, then the thresholds' card
+and the easy training's card, every box card_gap from the next. Each list scrolls a block at a time, and a box the
+scroll cuts ends at the list's edge: the wheel moves the list under the pointer, the up and down keys the thresholds
+list, or the one list.
 
 The health pill carries a gold dot at its corner while any area's verdict is not sound, so a problem shows from every
 tab. A directive with view 14 opens the tab.
@@ -2661,14 +2662,16 @@ The threshold is the engine's own, the number it scores with and `stride zones` 
 names it as `ftp_w` (`stride pace-curve` as `threshold_speed`), the 60-day derivation (the best 20 minutes of the last
 60 days times 0.95, once two sessions carry one; for a swim, critical swim speed through the fastest 400 m and a
 separate faster 200 m of two swims whose heart rate shows a hard effort) raised to a marked test in force, with
-`ftp_source` (`threshold_source`) saying which of the two set it. A test is due by the rule the tab has always used: the
-window's critical power fit (critical speed on a pace curve, from the same command) is not usable and no marked test is
-in force; the note's dot then wears gold. A usable fit is one the engine published with W' between 5 and 40 kJ (D'
-inside the sport's own band on a pace curve: 5-100 m swimming, 50-400 m on foot, and an erg's speed fit standing with
-its power fit), and a marked test stays in force for the engine's 90 days. The bands are core Fit's, the rule the engine
-refuses a fit by, so the tab never shows a model the engine would not spend, and a fit's r2 never refuses it (ADR 0013).
-The engine also refuses a fit with a best more than 3% above its curve, which then reaches the tab as no fit. The note's
-cases, each written as its status, then a dash and its bullets:
+`ftp_source` (`threshold_source`) saying which of the two set it. Whether a test is due is the engine's answer, the
+command's `test_due` with its reason and next step, read over the engine's fixed 90 days whatever window the tab shows,
+the answer the health and settings tabs show too (ADR 0020's update of 2026-12-30); the note's dot then wears gold. The
+engine calls a test due when its critical power fit (critical speed on a pace curve) over those days is not usable and
+no marked test is in force. A usable fit is one the engine published with W' between 5 and 40 kJ (D' inside the sport's
+own band on a pace curve: 5-100 m swimming, 50-400 m on foot, and an erg's speed fit standing with its power fit), and a
+marked test stays in force for the engine's 90 days. The bands are core Fit's, the rule the engine refuses a fit by, so
+the tab never shows a model the engine would not spend, and a fit's r2 never refuses it (ADR 0013). The engine also
+refuses a fit with a best more than 3% above its curve, which then reaches the tab as no fit. The note's cases, each
+written as its status, then a dash and its bullets:
 
 - due, naming what made the fit unusable:
   `Test due: FTP now 241 W - your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP`
@@ -2821,9 +2824,9 @@ the trace's card, on rows of its own under the key's row, the comparison row and
 the words and units of `stride activity`'s work line (core `WorkShare`): the share of the session that was work, give or
 take its error, what the work was called and its working time of the time read, in the bright ink, then the longest
 continuous working stretch and the working stretches' pace, or a ride's watts, in the muted ink:
-`27% ± 9 running (8:00 of 30:00) · longest continuous 1:00 ± 0:38 · pace 7:15/km`. Each phrase follows the one before it
-on its row and starts the next row where the card has no room for it, and a phrase wider than a whole row wraps at its
-words, so beside the coach panel the reading takes two or three rows and is never cut. A walk reads
+`27% ± 9 running (8:00 of 30:00) - longest continuous 1:00 ± 0:38 - pace 7:15 /km`. Each phrase follows the one before
+it on its row and starts the next row where the card has no room for it, and a phrase wider than a whole row wraps at
+its words, so beside the coach panel the reading takes two or three rows and is never cut. A walk reads
 `93% walking (45:00 of 48:20)`, an open-water swim `97% ± 2 swimming (29:10 of 30:00)`. A session whose share is not
 told, or that was not read, says why as every note on a missing number does (docs/design.md, rule 8): a status behind
 the gold dot, what stride can't tell (`Running or walking: can't tell`), and the engine's cause as its bullet,

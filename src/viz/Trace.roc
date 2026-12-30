@@ -216,7 +216,7 @@ Trace :: [].{
 	work_pitch : F32
 	work_pitch = 18.0
 
-	# One phrase as the rows lay it: its text, " · " before it where it
+	# One phrase as the rows lay it: its text, " - " before it where it
 	# follows another on its row, its x from the rows' left edge, its row,
 	# and whether it is the share.
 	WorkPiece : { text : Str, dx : F32, row : U64, lead : Bool }
@@ -234,7 +234,7 @@ Trace :: [].{
 				{ row: 0.U64, x: 0.0, out: [] },
 				|st, part, i| {
 					lead = i == 0
-					after = "· ${part}"
+					after = "- ${part}"
 					if st.x > 0.0 and st.x + gap + width(after) <= room {
 						{ row: st.row, x: st.x + gap + width(after), out: List.append(st.out, { text: after, dx: st.x + gap, row: st.row, lead }) }
 					} else {
