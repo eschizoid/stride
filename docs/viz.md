@@ -2662,14 +2662,16 @@ The threshold is the engine's own, the number it scores with and `stride zones` 
 names it as `ftp_w` (`stride pace-curve` as `threshold_speed`), the 60-day derivation (the best 20 minutes of the last
 60 days times 0.95, once two sessions carry one; for a swim, critical swim speed through the fastest 400 m and a
 separate faster 200 m of two swims whose heart rate shows a hard effort) raised to a marked test in force, with
-`ftp_source` (`threshold_source`) saying which of the two set it. A test is due by the rule the tab has always used: the
-window's critical power fit (critical speed on a pace curve, from the same command) is not usable and no marked test is
-in force; the note's dot then wears gold. A usable fit is one the engine published with W' between 5 and 40 kJ (D'
-inside the sport's own band on a pace curve: 5-100 m swimming, 50-400 m on foot, and an erg's speed fit standing with
-its power fit), and a marked test stays in force for the engine's 90 days. The bands are core Fit's, the rule the engine
-refuses a fit by, so the tab never shows a model the engine would not spend, and a fit's r2 never refuses it (ADR 0013).
-The engine also refuses a fit with a best more than 3% above its curve, which then reaches the tab as no fit. The note's
-cases, each written as its status, then a dash and its bullets:
+`ftp_source` (`threshold_source`) saying which of the two set it. Whether a test is due is the engine's answer, the
+command's `test_due` with its reason and next step, read over the engine's fixed 90 days whatever window the tab shows,
+the answer the health and settings tabs show too (ADR 0020's update of 2026-12-30); the note's dot then wears gold. The
+engine calls a test due when its critical power fit (critical speed on a pace curve) over those days is not usable and
+no marked test is in force. A usable fit is one the engine published with W' between 5 and 40 kJ (D' inside the sport's
+own band on a pace curve: 5-100 m swimming, 50-400 m on foot, and an erg's speed fit standing with its power fit), and a
+marked test stays in force for the engine's 90 days. The bands are core Fit's, the rule the engine refuses a fit by, so
+the tab never shows a model the engine would not spend, and a fit's r2 never refuses it (ADR 0013). The engine also
+refuses a fit with a best more than 3% above its curve, which then reaches the tab as no fit. The note's cases, each
+written as its status, then a dash and its bullets:
 
 - due, naming what made the fit unusable:
   `Test due: FTP now 241 W - your 5, 10 and 20-minute bests of the last 90 days were not flat out - ride 20 minutes as hard as you can to update your FTP`

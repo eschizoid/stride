@@ -1125,7 +1125,10 @@
           "setting",
           "told_effort",
           "told_relation",
-          "told_date"
+          "told_date",
+          "test_due",
+          "test_due_code",
+          "test_due_reason"
         ],
         "properties": {
           "sport": {
@@ -1332,6 +1335,27 @@
           "told_date": {
             "type": "string",
             "description": "The day the told effort was made, when its source is self_reported; empty otherwise."
+          },
+          "test_due": {
+            "type": "boolean",
+            "description": "Whether a new test is due for the threshold, over the last 90 days whatever window a command reads (ADR 0020's update of 2026-12-30): a set threshold with no marked test of its population in force whose critical power or speed fit over those days is not one the engine accepts, or one heart rate judged none of the bests behind (`unjudged`). False for a told threshold, a tested one and an absent one."
+          },
+          "test_due_code": {
+            "type": "string",
+            "enum": [
+              "",
+              "unjudged",
+              "too_few_bests",
+              "no_hard_effort",
+              "inconsistent",
+              "implausible",
+              "contradicted"
+            ],
+            "description": "What makes a test due: `unjudged`, or the 90-day fit's `fit_status`; empty when none is due."
+          },
+          "test_due_reason": {
+            "type": "string",
+            "description": "Why a test is due, in a sentence (`your 5, 10 and 20-minute bests of the last 90 days were not flat out`); empty when none is due. A due row's `next` says what sets a new one."
           }
         }
       }
