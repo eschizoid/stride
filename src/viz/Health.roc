@@ -388,11 +388,10 @@ Health :: [].{
 			lr = room_of(left)
 			rr = room_of(right)
 			[
-				{ key: "the thresholds card", panel: left, heading: thr_heading, room: lr, blocks: thr_blocks(measure, d, lr.w), off: model.health.off.thr, frames: [] },
-				{ key: "the easy training card", panel: right, heading: easy_heading, room: rr, blocks: easy_blocks(measure, d, rr.w), off: model.health.off.easy, frames: [] },
+				reserved({ key: "the thresholds card", panel: left, heading: thr_heading, room: lr, blocks: thr_blocks(measure, d, lr.w), off: model.health.off.thr, frames: [] }),
+				reserved({ key: "the easy training card", panel: right, heading: easy_heading, room: rr, blocks: easy_blocks(measure, d, rr.w), off: model.health.off.easy, frames: [] }),
 			]
 		} else {
-			# the scroll hints stand bare over and under the boxes' room
 			p = { x: Theme.edge_l, y: top, w: content_w(ww), h: bottom - top }
 			r = { x: p.x + Theme.card_pad, top: p.y + 16.0, bottom: p.y + p.h - 16.0, w: p.w - bar_room - 2.0 * Theme.card_pad }
 			rows = List.map_with_index(card_areas, |n, i| { group: i, block: row_block(measure, area_of(d, n), r.w) })
@@ -404,8 +403,16 @@ Health :: [].{
 					in_group(6, List.prepend(easy_blocks(measure, d, r.w), heading_block(easy_heading))),
 				]),
 			)
-			[{ key: "the health list", panel: p, heading: "", room: r, blocks: f.blocks, off: model.health.off.thr, frames: f.frames }]
+			[reserved({ key: "the health list", panel: p, heading: "", room: r, blocks: f.blocks, off: model.health.off.thr, frames: f.frames })]
 		}
+	}
+
+	# a list that outruns its room keeps a line above and below it for the
+	# counts of the rows it hides (Scroll.more_room)
+	reserved : Shelf -> Shelf
+	reserved = |l| {
+		r = l.room
+		if (Scroll.px_total(List.map(l.blocks, |b| b.h)) > r.bottom - r.top) { ..l, room: { ..r, top: r.top + Scroll.more_room, bottom: r.bottom - Scroll.more_room } } else l
 	}
 
 	heights : Shelf -> List(F32)
@@ -435,7 +442,10 @@ Health :: [].{
 	# its last block's foot, so a box the scroll cuts ends at the room's
 	# edge. A wide window's lists draw none here; their panels are cards.
 	runs : Shelf -> List({ group : U64, box : Labels.Rect })
-	runs = |l| {
+	runs = |l| reach(l, runs_of(l))
+
+	runs_of : Shelf -> List({ group : U64, box : Labels.Rect })
+	runs_of = |l| {
 		shown = List.map2(placed_blocks(l), List.take_first(List.drop_first(l.frames, off_of(l)), shown_of(l)), |p, f| { p, f })
 		List.fold(
 			shown,
@@ -445,8 +455,24 @@ Health :: [].{
 				y1 = e.p.top + e.p.block.h
 				match List.last(acc) {
 					Ok(r) if r.group == e.f.group => List.append(List.drop_last(acc, 1), { ..r, box: { ..r.box, h: y1 - r.box.y } })
-					_ => List.append(acc, { group: e.f.group, box: { x: l.panel.x, y: y0, w: l.panel.w - bar_room, h: y1 - y0 } })
+					_ => List.append(acc, { group: e.f.group, box: { x: l.panel.x, y: y0, w: l.panel.w, h: y1 - y0 } })
 				}
+			},
+		)
+	}
+
+	# The cards of a list run its full height: the first card shown starts
+	# at its top and the last ends at its foot, the counts of hidden rows
+	# inside them.
+	reach : Shelf, List({ group : U64, box : Labels.Rect }) -> List({ group : U64, box : Labels.Rect })
+	reach = |l, rs| {
+		n = List.len(rs)
+		List.map_with_index(
+			rs,
+			|r, i| {
+				top = if (i == 0) l.panel.y else r.box.y
+				bottom = if (i + 1 == n) l.panel.y + l.panel.h else r.box.y + r.box.h
+				{ ..r, box: { ..r.box, y: top, h: bottom - top } }
 			},
 		)
 	}
@@ -472,7 +498,12 @@ Health :: [].{
 	}
 
 	scroll_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
-	scroll_at = |l| { x: l.panel.x + l.panel.w - 10.0, top: l.room.top, bottom: l.room.bottom, hint_x: l.room.x }
+	scroll_at = |l| Scroll.card_at(l.panel, l.room.top, l.room.bottom)
+
+	# the counts' places: the scrollbar's, the count below under the last
+	# block shown
+	counts_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
+	counts_at = |l| { ..scroll_at(l), bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)) }
 
 	# which list a wheel at (x, y) scrolls: 1 over the easy list, 0 for the
 	# thresholds list anywhere else
@@ -543,7 +574,7 @@ Health :: [].{
 								|l| List.join([
 									if (Str.is_empty(l.heading)) [] else [Scene.fixed(measure, Scene.prose(l.heading, title_size, Theme.ink), { x: l.room.x, y: l.panel.y + Theme.card_pad, align: Left }, l.panel)],
 									List.join(List.map(placed_in(l), |pb| block_labels(measure, pb.block, l.room.x, pb.top, pb.region))),
-									Scroll.hints(measure, scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks), if (List.is_empty(l.frames)) l.panel else panel),
+									Scroll.hints(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), l.panel),
 								]),
 							),
 						),

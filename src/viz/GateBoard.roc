@@ -152,8 +152,8 @@ GateBoard :: [].{
 
 	# every board fixture, its event names fitted in `face`
 	# the boards in the built-in face, the gate measuring them as they lay out
-	board_models_builtin : List({ name : Str, model : Ui.Model })
-	board_models_builtin = List.map(board_models_in(GateKit.builtin_font), |f| { ..f, model: GateKit.builtin_model(f.model) })
+	board_models_builtin : {} -> List({ name : Str, model : Ui.Model })
+	board_models_builtin = |{}| List.map(board_models_in(GateKit.builtin_font), |f| { ..f, model: GateKit.builtin_model(f.model) })
 
 	board_models_in : Text.Font -> List({ name : Str, model : Ui.Model })
 	board_models_in = |face| {
@@ -273,7 +273,7 @@ GateBoard :: [].{
 # in the brand faces and in the built-in face; no text over a chip, a
 # tile, a load bar or a planned load bar
 expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models) == []
-expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_builtin) == []
+expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_builtin({})) == []
 
 # the forecast check's line is placed on every board with a projection,
 # in the brand faces and in the built-in face alike: the measured check
@@ -294,7 +294,7 @@ expect {
 				else !measured and !short
 			},
 		)
-	shows(GateBoard.board_models, GateKit.measure) and shows(GateBoard.board_models_builtin, GateKit.builtin_measure)
+	shows(GateBoard.board_models, GateKit.measure) and shows(GateBoard.board_models_builtin({}), GateKit.builtin_measure)
 }
 
 # the projection fixtures draw what the gate claims: a board whose event
@@ -603,7 +603,7 @@ expect {
 # every board that draws a projection, judged as GateBoard.card_failures states,
 # in the brand faces and in the built-in face
 expect GateBoard.card_failures(GateBoard.board_models, GateKit.measure) == []
-expect GateBoard.card_failures(GateBoard.board_models_builtin, GateKit.builtin_measure) == []
+expect GateBoard.card_failures(GateBoard.board_models_builtin({}), GateKit.builtin_measure) == []
 
 # the event the projection reaches is marked on the projection's last day
 expect {
@@ -640,7 +640,7 @@ expect {
 				List.all(placed, |p| p.box.y + p.box.h <= g.top + 0.5 and !(List.any(pts, |q| q.x >= p.box.x and q.x <= p.box.x + p.box.w and q.y >= p.box.y and q.y <= p.box.y + p.box.h)))
 			},
 		)
-	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_builtin, GateKit.builtin_measure)
+	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_builtin({}), GateKit.builtin_measure)
 		and List.any(GateBoard.board_models, |f| Board.key_rows(f.model) >= 2 and !(List.is_empty(f.model.board.proj_check)) and Load.split_shown(Board.range_parts(f.model)))
 }
 
@@ -680,7 +680,7 @@ expect {
 					and List.all(placed, |p| (p.box.x + p.box.w - (g.left - Theme.tick_gap)).abs() < 0.5 and p.item.color == Theme.ink_faint)
 			},
 		)
-	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_builtin, GateKit.builtin_measure)
+	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_builtin({}), GateKit.builtin_measure)
 }
 
 # On every board that plots: the end values are ink at value_size, each

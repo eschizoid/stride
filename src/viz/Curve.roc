@@ -865,9 +865,9 @@ Curve :: [].{
 	plot_least = 40.0
 
 	# the least the stacked bests card keeps, which the chart gives way to
-	# down to chart_need: its heading, a row and its foot
+	# down to chart_need: its heading, three rows, a count's line and its foot
 	card_least : F32
-	card_least = card_head + table_pitch + card_foot
+	card_least = card_head + 3.0 * table_pitch + Scroll.more_room + card_foot
 
 	chart_least_w : F32
 	chart_least_w = 150.0
@@ -1019,13 +1019,16 @@ Curve :: [].{
 		body_top = head_y + table_pitch
 		room_all = side.y + side.h - card_foot - body_top
 		fits = Scroll.px_total(heights) <= room_all
-		strip_top = if (fits) body_top else body_top + Scroll.more_room
-		room = if (fits) room_all else room_all - 2.0 * Scroll.more_room
-		last = if (fits) 0 else Scroll.last_offset(heights, room)
-		off = if (fits) 0 else U64.min(model.curve.bests_off, last)
+		# the count below takes a line while rows are hidden, the count above
+		# one more while the card is scrolled
+		below_room = if (fits) room_all else room_all - Scroll.more_room
+		off0 = if (fits) 0 else U64.min(model.curve.bests_off, Scroll.last_offset(heights, below_room))
+		strip_top = if (off0 > 0) body_top + Scroll.more_room else body_top
+		room = if (off0 > 0) below_room - Scroll.more_room else below_room
+		off = if (fits) 0 else U64.min(off0, Scroll.last_offset(heights, room))
 		shown = if (fits) List.len(ls) else Scroll.shown(heights, off, room)
 		rows_h = Scroll.px_total(List.take_first(List.drop_first(heights, off), shown))
-		scroll = { off, shown, total: List.len(ls), hinted: !(fits), at: Scroll.card_at(side, strip_top, strip_top + room), rows_bottom: strip_top + rows_h }
+		scroll = { off, shown, total: List.len(ls), hinted: !(fits), at: Scroll.card_at(side, strip_top, strip_top + room), rows_bottom: F32.min(strip_top + rows_h, side.y + side.h - card_foot - Scroll.more_room) }
 		placed = (
 			List.fold(
 				List.take_first(List.drop_first(ls, off), shown),
@@ -1338,8 +1341,9 @@ Curve :: [].{
 		# point's label never reaches the card's edge
 		value_room = { ..s.chart, w: s.plot.x + s.plot.w - s.chart.x }
 		newest = List.fold(s.points, 0.0, |a, q| F32.max(a, q.at.x))
-		edge_spot = |q| if (q.at.x >= newest) [{ x: s.plot.x + s.plot.w, y: q.at.y - Marks.dot_r(Mid) - Theme.label_gap - Theme.value_size, align: Right }] else []
-		points = List.map(s.points, |q| Scene.free(measure, Chart.value_item(q.text), List.concat(edge_spot(q), Chart.value_spots(q.at)), 2, value_room))
+		first_newest = List.find_first_index(s.points, |q| q.at.x >= newest) ?? 0
+		edge_spot = |q, i| if (q.at.x >= newest and i == first_newest) [{ x: s.plot.x + s.plot.w, y: q.at.y - Marks.dot_r(Mid) - Theme.label_gap - Theme.value_size, align: Right }] else []
+		points = List.map_with_index(s.points, |q, i| Scene.free(measure, Chart.value_item(q.text), List.concat(edge_spot(q, i), Chart.value_spots(q.at)), 2, value_room))
 		c = s.cols
 		side = s.side
 		title = [fix(Scene.prose(col_head(curve, units, "your bests"), 15.0, Theme.ink), side.x + inset, side.y + 14.0, Left, side)]

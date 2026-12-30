@@ -1001,3 +1001,14 @@ expect {
 		and tight.y == Theme.chip_top + 36.0 and tight.drop == 36.0 and tight.xs == [Theme.right_edge(400.0) - 324.0, Theme.right_edge(400.0) - 200.0]
 		and List.len(alone.lead) == 2 and alone.drop == Theme.lead_pitch(400.0) and alone.xs == []
 }
+
+# The shared helpers hold at their edges: a title row with no lead and no
+# control drops nothing, a footer with no hint draws none, and an empty
+# key row lays out no item
+expect {
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
+	bare = Chrome.title_row(m, 980.0, "", [])
+	bare.lead == [] and bare.drop == 0.0 and bare.xs == []
+		and Chrome.foot_groups(Bool.False, Pane.closed, m, 900.0, "") == []
+		and Marks.key_row(|t| m(t, 13.0, Prose), 0.0, 0.0, []) == []
+}
