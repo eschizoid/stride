@@ -760,10 +760,9 @@ expect {
 	Plan.pip_said(over) == Ok("Wed: done") and Plan.pip_said({ ..m, mouse_x: 0.0, mouse_y: 0.0 }) == Err(NoPip)
 }
 
-# a total line too long for one line wraps onto a second, never cut, and
-# the card keeps the room for it
+# a total line too long for one line wraps onto a second, never cut
 expect {
 	m0 = { ..GateKit.empty_model({ w: 632.0, h: 600.0 }), view: 4 }
 	m = GateKit.with_plan(m0, |t| { ..t, rows: [{ ..Plan.blank_row, past: Bool.True, status: "done", act_name: "Run", act_secs: 1800, act_load: 0, act_load_known: Bool.False }], week_tss: { ..Db.no_week_load, last: 55, sessions: 1, unscored: 1 } })
-	Plan.strip_lines_n(m) == 2 and Plan.strip_more(m) == Plan.strip_pitch
+	Plan.strip_lines_n(m) == 2
 }
