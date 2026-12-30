@@ -311,6 +311,15 @@ Zones :: [].{
 	note_line : Ui.Model -> Str
 	note_line = |model| Str.join_with(Wrap.fit(shown_note(model), Wrap.cols_for(Theme.right_edge(model.win.w) - Theme.card_pad - inner_x, 6.2), 1), "")
 
+	# the note row's lines: the note wrapped between words to the card's
+	# room, two lines at most, never cut with three dots; the plot starts
+	# under the last
+	note_lines : Ui.Model, Scene.Measure -> List(Str)
+	note_lines = |model, measure| List.take_first(Wrap.to_room(measure, shown_note(model), 10.0, Data, Theme.right_edge(model.win.w) - Theme.card_pad - inner_x), 2)
+
+	note_pitch : F32
+	note_pitch = 14.0
+
 	# the note row: which zones classified the split, then, while any of the
 	# twelve weeks holds time whose split is not known, what the easy row's
 	# marks mean, and while any holds strength, yoga or pilates, that the
@@ -500,7 +509,7 @@ Zones :: [].{
 		card_top = head_y + U64.to_f32(U64.max(1, List.len(head))) * head_pitch + head_gap
 		key_y = card_top + Theme.card_pad
 		note_y = if (Str.is_empty(shown_note(model))) key_y else key_y + 18.0
-		top = note_y + 32.0
+		top = note_y + 32.0 + U64.to_f32(U64.max(1, List.len(note_lines(model, measure))) - 1) * note_pitch
 		newest = (List.last(model.weeks.zones)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 		o = overall(model.weeks.zones)
 		# a Narrow view (Theme.width) keeps the two readings and drops the
@@ -729,7 +738,7 @@ Zones :: [].{
 					# the share scale, in the gutter inside the card
 					Chart.tick_texts(measure, ticks(lay, model.win), plot_box(lay, model.win), 1, card),
 					# which zones classified the split, on the row under the key
-					if (Str.is_empty(shown_note(model))) [] else [fix(Scene.data(note_line(model), 10.0, ink_faint), inner_x, lay.note_y, Left, card)],
+					List.map_with_index(note_lines(model, measure), |l, i| fix(Scene.data(l, 10.0, ink_faint), inner_x, lay.note_y + U64.to_f32(i) * note_pitch, Left, card)),
 					List.map(key_row(key_zones(model), measure, lay.key_y), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, lay.key_y, Left, card)),
 					names,
 					per_bar,
