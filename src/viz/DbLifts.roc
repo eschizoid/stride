@@ -1,3 +1,5 @@
+import core.Bus
+import core.ExerciseWords
 import core.RepMax
 import core.StrengthTrend
 import core.Sports
@@ -96,10 +98,10 @@ DbLifts :: [].{
 	TonMonth : { month : Str, kg : F64, covered : I64, total : I64, partial : Bool }
 	LastLift : { id : I64, day : Str, name : Str, log : StrengthLog }
 	Unlogged : { day : Str, name : Str }
-	StrengthView : { lifts : List(Lift), last : LastLift, unlogged : List(Unlogged), weeks : List(StrengthWeek), tonnage : List(TonMonth), plan : List(PlanDay), today : Str, mass : [Metric, Imperial] }
+	StrengthView : { lifts : List(Lift), ids : List({ lift : Str, id : Str }), last : LastLift, unlogged : List(Unlogged), weeks : List(StrengthWeek), tonnage : List(TonMonth), plan : List(PlanDay), today : Str, mass : [Metric, Imperial] }
 
 	empty_strength_view : StrengthView
-	empty_strength_view = { lifts: [], last: { id: -1, day: "", name: "", log: { rows: [], pasted: Bool.False } }, unlogged: [], weeks: [], tonnage: [], plan: [], today: "", mass: Metric }
+	empty_strength_view = { lifts: [], ids: [], last: { id: -1, day: "", name: "", log: { rows: [], pasted: Bool.False } }, unlogged: [], weeks: [], tonnage: [], plan: [], today: "", mass: Metric }
 
 	# Which session the strength view shows: the newest one with sets stored,
 	# and every newer session that has none, so a class taken without logging
@@ -406,7 +408,59 @@ DbLifts :: [].{
 					},
 				)
 		}
-		{ lifts: lift_book(lifts_from_rows(lift_rows, rep_rows, today), set_lines), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), plan, today: today_day, mass: DbKit.units!(db) }
+		book = lift_book(lifts_from_rows(lift_rows, rep_rows, today), set_lines)
+		{ lifts: book, ids: named_ids(book), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), plan, today: today_day, mass: DbKit.units!(db) }
+	}
+
+	# Each lift's library exercise by the rule a logged name is read with
+	# (core ExerciseWords.catalogue_id), read once with the view: the lifts
+	# page asks it of every lift on every frame its picks show. A lift the
+	# library holds no exercise for has none.
+	named_ids : List(Lift) -> List({ lift : Str, id : Str })
+	named_ids = |ls| List.keep_oks(ls, |l| (ExerciseWords.catalogue_id(l.exercise)).map_ok(|id| { lift: l.exercise, id }))
+
+	# The coach's last picks for an ask, as `stride viz picks` stored them
+	# (core Bus): the ask's words, the day it was made and what the coach
+	# left out, without the words "left out:", and the picks in the coach's
+	# order, each a library exercise by its id with the coach's reason. A set
+	# may hold no pick, its left-out words saying why. A database no engine
+	# has given the tables to holds no set, as one where no ask was made.
+	Pick : { id : Str, reason : Str }
+
+	PickSet : [NoSet, Set({ asked : Str, day : Str, left_out : Str, picks : List(Pick) })]
+
+	load_picks! : Sqlite.Database => PickSet
+	load_picks! = |db| {
+		ask = match db.query!(Bus.picks_ask_sql, []) {
+			Err(_) => Err(NoAsk)
+			Ok(rs) =>
+				match List.first(rs) {
+					Ok(r) =>
+						match (r.str("ask_text"), r.str("ask_day"), r.str("ask_left")) {
+							(Ok(a), Ok(d), Ok(l)) => Ok({ asked: a, day: d, left_out: l })
+							_ => Err(NoAsk)
+						}
+					Err(_) => Err(NoAsk)
+				}
+		}
+		match ask {
+			Err(_) => NoSet
+			Ok(a) => {
+				picks = match db.query!(Bus.picks_rows_sql, []) {
+					Err(_) => []
+					Ok(rs) =>
+						List.keep_oks(
+							rs,
+							|r| {
+								id = r.str("pick_id") ? |_| "bad pick_id"
+								reason = r.str("pick_reason") ? |_| "bad pick_reason"
+								Ok({ id, reason })
+							},
+						)
+				}
+				Set({ ..a, picks })
+			}
+		}
 	}
 }
 

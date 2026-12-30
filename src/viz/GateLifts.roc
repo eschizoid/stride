@@ -126,6 +126,7 @@ GateLifts :: [].{
 	strength_of = |mass| {
 		base = {
 			lifts: [],
+			ids: [],
 			last: { id: 9, day: "2026-11-09", name: "Afternoon Workout - full body with the Tuesday group at the gym downtown", log: { rows: [], pasted: Bool.False } },
 			unlogged: [{ day: "2026-11-12", name: "Morning Workout" }, { day: "2026-11-11", name: "Yoga" }],
 			weeks: List.map_with_index(GateKit.week_starts, |mon, i| { mon, total: 2 + U64.to_i64_wrap(i % 3), with_sets: 1 + U64.to_i64_wrap(i % 2) }),
@@ -207,7 +208,7 @@ GateLifts :: [].{
 	moving = |m, mistake|
 		match LiftPage.open_lift(m) {
 			Ok(l) => {
-				shown = { lift: l.exercise, clip: "dumbbell-goblet-squat-female.bin", name: "Dumbbell Goblet Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "heels", label: "Heels come off the floor", region: "feet" }, { id: "back", label: "Back rounds", region: "back" }], muscles: [{ name: "Quads", share: 1.0 }, { name: "Glutes", share: 0.85 }, { name: "Adductors", share: 0.5 }, { name: "Core", share: 0.35 }] }
+				shown = { lift: l.exercise, exercise: "", clip: "dumbbell-goblet-squat-female.bin", name: "Dumbbell Goblet Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "heels", label: "Heels come off the floor", region: "feet" }, { id: "back", label: "Back rounds", region: "back" }], muscles: [{ name: "Quads", share: 1.0 }, { name: "Glutes", share: 0.85 }, { name: "Adductors", share: 0.5 }, { name: "Core", share: 0.35 }] }
 				ask = StateLifts.no_demo.ask
 				{
 					..m,
@@ -690,7 +691,7 @@ expect {
 	entries = (DemoCatalog.read(catalog_json)) ?? []
 	ask = StateLifts.no_demo.ask
 	fits = |face, e| {
-		s = { lift: e.name, clip: "", name: e.name, mistakes: e.mistakes, muscles: e.muscles }
+		s = { lift: e.name, exercise: "", clip: "", name: e.name, mistakes: e.mistakes, muscles: e.muscles }
 		DemoChips.rows_in(face, DemoStage.wide_least, DemoStage.worded(s, ask)) <= 2
 	}
 	List.len(entries) > 600 and List.all(entries, |e| fits(GateKit.measure, e))

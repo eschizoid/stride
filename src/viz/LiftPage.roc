@@ -1,3 +1,4 @@
+import core.ExerciseCatalog
 import core.StrengthTrend
 import core.Units
 import Chrome
@@ -5,6 +6,8 @@ import Db
 import DbKit
 import Labels
 import Scene
+import Segmented
+import StateLifts
 import Theme
 import Ui
 
@@ -58,35 +61,71 @@ LiftPage :: [].{
 	clamp : F32, F32, F32 -> F32
 	clamp = |v, lo, hi| F32.max(lo, F32.min(hi, v))
 
-	# The lead is every view's (Chrome.title_row): prose at Theme.lead_size,
-	# wrapped to the content, the cards under the title row, lower by the
-	# lines it takes past its first.
-	title : Scene.Measure, { w : F32, h : F32 }, Bool -> Chrome.TitleRow
-	title = |measure, win, any_lift| Chrome.title_row(measure, win.w, lead_text(any_lift), [])
+	# The title row is every view's (Chrome.title_row): the lead, prose at
+	# Theme.lead_size, and the mode switch right-aligned on the content's
+	# right edge, on the lead's line where both fit and on the line under
+	# it where they do not; the cards stand under the row, lower by its drop.
+	title : Scene.Measure, Ui.Model -> Chrome.TitleRow
+	title = |measure, model| Chrome.title_row(measure, model.win.w, lead_text(model), [Segmented.span(mode_labels)])
 
-	# where the cards start under a lead of `lines` lines
-	cards_top : { w : F32, h : F32 }, U64 -> F32
-	cards_top = |win, lines| Theme.body_top + U64.to_f32(U64.max(1, lines) - 1) * Theme.lead_pitch(win.w)
+	# the switch between the athlete's own lifts and the coach's picks, the
+	# mode on screen chosen, where the title row stands it
+	mode_labels : List(Str)
+	mode_labels = ["yours", "suggested"]
 
-	# the lead's words: what the page holds once a lift is logged, and before
-	# one is, what the tab holds
-	lead_text : Bool -> Str
-	lead_text = |any_lift| if (any_lift) "lifts - what you lifted and how each lift moved" else "lifts - your strength sessions and their sets"
+	mode_control : Scene.Measure, Ui.Model -> Segmented.Control
+	mode_control = |measure, model| {
+		row = title(measure, model)
+		x = (List.first(row.xs)) ?? Theme.edge_l
+		y = (List.first(row.ys)) ?? row.y
+		Segmented.down(Segmented.from(x, mode_labels, if (suggested(model)) 1 else 0), y - Theme.chip_top)
+	}
 
-	# how many lines the lead takes
-	lead_count : Scene.Measure, { w : F32, h : F32 }, Bool -> U64
-	lead_count = |measure, win, any_lift| List.len((title(measure, win, any_lift)).lead)
+	# the mode a click at (x, y) picks, none off the switch
+	mode_at : Scene.Measure, Ui.Model, F32, F32 -> Try([Yours, Suggested], [Miss])
+	mode_at = |measure, model, x, y|
+		match Segmented.hit(mode_control(measure, model), x, y) {
+			Ok(0) => Ok(Yours)
+			Ok(_) => Ok(Suggested)
+			Err(_) => Err(Miss)
+		}
 
-	# the page with a one-line lead and a numbers card that needs no room
+	# where the cards start under a title row that drops `drop`
+	cards_top : { w : F32, h : F32 }, F32 -> F32
+	cards_top = |_win, drop| Theme.body_top + drop
+
+	# the lead's words: on the athlete's own lifts, what the page holds once a
+	# lift is logged, and before one is, what the tab holds; on the coach's
+	# picks, what they answer, and before any ask, what the mode holds
+	lead_text : Ui.Model -> Str
+	lead_text = |model|
+		if suggested(model) {
+			match pick_set(model) {
+				Set(_) => "lifts - the coach's picks for what you asked"
+				NoSet => "lifts - exercises the coach picks for you"
+			}
+		} else {
+			yours_lead(!(List.is_empty(model.lifts.strength.lifts)))
+		}
+
+	yours_lead : Bool -> Str
+	yours_lead = |any_lift| if (any_lift) "lifts - what you lifted and how each lift moved" else "lifts - your strength sessions and their sets"
+
+	# how far the title row moves the cards down
+	title_drop : Scene.Measure, Ui.Model -> F32
+	title_drop = |measure, model| (title(measure, model)).drop
+
+	# the page under a one-line title row with a numbers card that needs no
+	# room
 	layout : { w : F32, h : F32 } -> Page
-	layout = |win| layout_with(win, 1, |_w| 0.0, stage_least)
+	layout = |win| layout_with(win, 0.0, |_w| 0.0, stage_least)
 
-	# The page under a lead of `lines` lines. `need` gives the numbers card's
-	# height for its width, its whole content's, which sets its height below
-	# Full; `least` is the stage's least height there.
-	layout_with : { w : F32, h : F32 }, U64, (F32 -> F32), F32 -> Page
-	layout_with = |win, lines, need, least| {
-		top = cards_top(win, lines)
+	# The page under a title row that drops `drop`. `need` gives the numbers
+	# card's height for its width, its whole content's, which sets its
+	# height below Full; `least` is the stage's least height there.
+	layout_with : { w : F32, h : F32 }, F32, (F32 -> F32), F32 -> Page
+	layout_with = |win, drop, need, least| {
+		top = cards_top(win, drop)
 		foot = win.h - Theme.card_floor
 		l = Theme.edge_l
 		r = Theme.right_edge(win.w)
@@ -134,15 +173,111 @@ LiftPage :: [].{
 		}
 	}
 
-	# whether the open lift's movement shows or opens
+	# whether the open subject's movement shows or opens
 	shows_body : Ui.Model -> Bool
 	shows_body = |model| {
-		lift = open_lift(model).map_ok(|l| l.exercise) ?? ""
+		sub = subject(model)
 		match model.lifts.demo.shown {
-			Open(s, _) | Opening(s) => lift != "" and s.lift == lift
+			Open(s, _) | Opening(s) => (sub.lift != "" or sub.exercise != "") and StateLifts.is_for(s, sub)
 			_ => Bool.False
 		}
 	}
+
+	# ── what the page has open ─────────────────────────────────────────────
+	# What the stage and the numbers are for: on the athlete's own lifts the
+	# open lift by its name as logged, on the coach's picks the open exercise
+	# by its library id; none while neither has one.
+	subject : Ui.Model -> StateLifts.Subject
+	subject = |model|
+		if suggested(model) {
+			{ lift: "", exercise: open_exercise(model) }
+		} else {
+			{ lift: (open_lift(model)).map_ok(|l| l.exercise) ?? "", exercise: "" }
+		}
+
+	# The lift whose numbers the page shows: the open lift on the athlete's
+	# own, and on the coach's picks the lift logged as the open exercise.
+	page_lift : Ui.Model -> Try(Db.Lift, [NoLift])
+	page_lift = |model|
+		if suggested(model) {
+			match logged_as(model.lifts.strength, open_exercise(model)) {
+				Ok(l) => Ok(l)
+				Err(_) => Err(NoLift)
+			}
+		} else {
+			open_lift(model)
+		}
+
+	# ── the coach's picks ──────────────────────────────────────────────────
+	# The mode on screen, the last set of picks as the bus gave it, and the
+	# open exercise: the one the state names, else the first pick, else none.
+	suggested : Ui.Model -> Bool
+	suggested = |model| model.lifts.mode == Suggested
+
+	pick_set : Ui.Model -> Db.PickSet
+	pick_set = |model|
+		match model.lifts.picks {
+			Read(s) => s
+			Unread => NoSet
+		}
+
+	picks : Ui.Model -> List(Db.Pick)
+	picks = |model|
+		match pick_set(model) {
+			Set(s) => s.picks
+			NoSet => []
+		}
+
+	open_exercise : Ui.Model -> Str
+	open_exercise = |model| if (model.lifts.exercise != "") model.lifts.exercise else ((List.first(picks(model))).map_ok(|p| p.id) ?? "")
+
+	# the coach's reason for an exercise it picked
+	reason_of : Ui.Model, Str -> Try(Str, [NotAPick])
+	reason_of = |model, id|
+		match List.find_first(picks(model), |p| p.id == id) {
+			Ok(p) => Ok(p.reason)
+			Err(_) => Err(NotAPick)
+		}
+
+	# an exercise of the library by its id, from the catalogue the window
+	# was built with
+	exercise_of : Str -> Try(ExerciseCatalog.Entry, [NotInCatalogue])
+	exercise_of = |id|
+		match List.find_first(ExerciseCatalog.entries, |e| e.id == id) {
+			Ok(e) => Ok(e)
+			Err(_) => Err(NotInCatalogue)
+		}
+
+	# The lift the athlete logged as an exercise, by the rule a logged name
+	# is read with (core ExerciseWords.catalogue_id, held per lift in the
+	# view's ids): the most recent of those logged as it, as the list orders
+	# them.
+	logged_as : Db.StrengthView, Str -> Try(Db.Lift, [NotLogged])
+	logged_as = |sv, id| {
+		names = List.keep_oks(sv.ids, |n| if (n.id == id and id != "") Ok(n.lift) else Err(Other))
+		match List.find_first(ordered(sv), |l| List.contains(names, l.exercise)) {
+			Ok(l) => Ok(l)
+			Err(_) => Err(NotLogged)
+		}
+	}
+
+	# An exercise's name on the page: the name the athlete logs it by where
+	# they log it, so their own lift reads as theirs, else the library's.
+	exercise_name : Db.StrengthView, Str -> Str
+	exercise_name = |sv, id|
+		match logged_as(sv, id) {
+			Ok(l) => shown(l.exercise)
+			Err(_) => (exercise_of(id)).map_ok(|e| e.name) ?? id
+		}
+
+	# an exercise's fact line: the day it was last logged, or that it never
+	# was
+	logged_text : Db.StrengthView, Str -> Str
+	logged_text = |sv, id|
+		match logged_as(sv, id) {
+			Ok(l) => "last logged ${dated(sv.today, l.last_day)}"
+			Err(_) => "not logged yet"
+		}
 
 	# ── the lifts in the list's order ──────────────────────────────────────
 	# The last session's lifts first, in the order it logged them, then
@@ -416,7 +551,7 @@ LiftPage :: [].{
 # every card keeps inside the content and off the others.
 expect {
 	full = LiftPage.layout({ w: 980.0, h: 600.0 })
-	half = LiftPage.layout_with({ w: 735.0, h: 866.0 }, 1, |_w| 260.0, LiftPage.stage_least)
+	half = LiftPage.layout_with({ w: 735.0, h: 866.0 }, 0.0, |_w| 260.0, LiftPage.stage_least)
 	slim = LiftPage.layout({ w: 432.0, h: 566.0 })
 	apart = |a, b| a.x + a.w <= b.x or b.x + b.w <= a.x or a.y + a.h <= b.y or b.y + b.h <= a.y
 	cards = |p| if (p.charts) [p.list, p.stage, p.facts, p.weeks, p.tons] else [p.list, p.stage, p.facts]

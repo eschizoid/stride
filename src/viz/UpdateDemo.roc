@@ -25,7 +25,10 @@ UpdateDemo :: [].{
 
 	Input : {
 		demo : StateLifts.Demo,
+		# what the stage is for: a lift as logged, or an exercise by its id
+		# (StateLifts.Subject)
 		lift : Str,
+		exercise : Str,
 		box : Labels.Rect,
 		box_px : Labels.Rect,
 		keys : Devices.Snapshot,
@@ -134,15 +137,15 @@ UpdateDemo :: [].{
 	# to open for a lift the name table joins, and an open movement with a
 	# whole pose in a picture of its own. A still window waits for this
 	# before it captures the lifts page (Still.still_settled).
-	settled : StateLifts.Demo, Str -> Bool
-	settled = |d, lift| {
+	settled : StateLifts.Demo, StateLifts.Subject -> Bool
+	settled = |d, sub| {
 		read = match d.catalog {
 			Unread | Reading => Bool.False
 			Read(entries) =>
 				match d.shown {
-					Opening(s) | Open(s, _) if s.lift == lift => Bool.True
-					Unshown(l, _) if l == lift => Bool.True
-					_ => lift == "" or DemoCatalog.for_lift(entries, lift).is_err()
+					Opening(s) | Open(s, _) if StateLifts.is_for(s, sub) => Bool.True
+					Unshown(l, _) if l == sub => Bool.True
+					_ => (entry_for(entries, sub)).is_err()
 				}
 			_ => Bool.True
 		}
@@ -194,7 +197,8 @@ UpdateDemo :: [].{
 				Unread => { demo: { ..demo1, catalog: Reading }, want: { ..nothing, catalog: Bool.True }, moving: Bool.False }
 				Reading | Unreadable(_) => { demo: demo1, want: nothing, moving: Bool.False }
 				Read(entries) => {
-					same = |s| s.lift == i.lift
+					sub = { lift: i.lift, exercise: i.exercise }
+					same = |s| StateLifts.is_for(s, sub)
 					match demo1.shown {
 						Open(s, run) if same(s) => {
 							asked = acted(asked_by(demo1.ask, s.mistakes, keys), i.act)
@@ -210,18 +214,18 @@ UpdateDemo :: [].{
 							{ demo: { ..demo1, ask, shown: Open(s, run2) }, want: nothing, moving }
 						}
 						Opening(s) if same(s) => { demo: demo1, want: nothing, moving: Bool.False }
-						Unshown(lift, _) if lift == i.lift => { demo: demo1, want: nothing, moving: Bool.False }
+						Unshown(l, _) if l == sub => { demo: demo1, want: nothing, moving: Bool.False }
 						_ =>
-							if i.lift == "" {
+							if sub.lift == "" and sub.exercise == "" {
 								{ demo: { ..demo1, shown: Closed }, want: nothing, moving: Bool.False }
 							} else {
-								match DemoCatalog.for_lift(entries, i.lift) {
+								match entry_for(entries, sub) {
 									Ok(e) => {
 										clip = DemoCatalog.clip_file(e, demo1.body)
-										s = { lift: i.lift, clip, name: e.name, mistakes: e.mistakes, muscles: e.muscles }
+										s = { lift: i.lift, exercise: i.exercise, clip, name: e.name, mistakes: e.mistakes, muscles: e.muscles }
 										{ demo: { ..demo1, shown: Opening(s), ask: StateLifts.no_demo.ask, touched_at: i.tick, rested: Bool.False }, want: { ..nothing, open: OpenClip({ lift: i.lift, clip, facts: DemoDraw.facts_of(e) }) }, moving: Bool.False }
 									}
-									Err(_) => { demo: { ..demo1, shown: Unshown(i.lift, "no 3D movement matches this lift for certain") }, want: nothing, moving: Bool.False }
+									Err(Unshowable(why)) => { demo: { ..demo1, shown: Unshown(sub, why) }, want: nothing, moving: Bool.False }
 								}
 							}
 					}
@@ -229,6 +233,32 @@ UpdateDemo :: [].{
 			}
 		}
 	}
+
+	# The library's movement for what the stage is for: an exercise by its
+	# id, a lift as logged by the rule a logged name is read with
+	# (DemoCatalog.for_lift); else why none shows, in the stage's words.
+	entry_for : List(DemoCatalog.Entry), StateLifts.Subject -> Try(DemoCatalog.Entry, [Unshowable(Str)])
+	entry_for = |entries, sub|
+		if sub.exercise != "" {
+			match List.find_first(entries, |e| e.id == sub.exercise) {
+				Ok(e) => Ok(e)
+				Err(_) => Err(Unshowable(not_in_library_text))
+			}
+		} else {
+			match DemoCatalog.for_lift(entries, sub.lift) {
+				Ok(e) => Ok(e)
+				Err(_) => Err(Unshowable(no_match_text))
+			}
+		}
+
+	no_match_text : Str
+	no_match_text = "no 3D movement matches this lift for certain"
+
+	# an exercise the coach or the find field names whose movement the
+	# window's library does not hold, as an older library than the engine's
+	# catalogue does not
+	not_in_library_text : Str
+	not_in_library_text = "this window's library has no 3D movement for this exercise"
 
 	# ── the coach's word ───────────────────────────────────────────────────
 	# A directive's mistake, form and muscle, judged against the open
@@ -250,15 +280,15 @@ UpdateDemo :: [].{
 	# holds), the view it named (-1 for none), and how far the lift's
 	# movement has come: shown, opening, failed with its reason, or not
 	# asked for yet.
-	Context : { lift : Str, lift_why : Str, view : I64, shown : [Shown, Opening, Failed(Str), NotYet] }
+	Context : { lift : Str, exercise : Str, lift_why : Str, view : I64, shown : [Shown, Opening, Failed(Str), NotYet] }
 
 	# how far the open lift's movement has come in a state of the stage
-	shown_for : StateLifts.Demo, Str -> [Shown, Opening, Failed(Str), NotYet]
-	shown_for = |demo, lift|
+	shown_for : StateLifts.Demo, StateLifts.Subject -> [Shown, Opening, Failed(Str), NotYet]
+	shown_for = |demo, sub|
 		match demo.shown {
-			Open(s, _) if s.lift == lift => Shown
-			Opening(s) if s.lift == lift => Opening
-			Unshown(l, why) if l == lift => Failed(why)
+			Open(s, _) if StateLifts.is_for(s, sub) => Shown
+			Opening(s) if StateLifts.is_for(s, sub) => Opening
+			Unshown(l, why) if l == sub => Failed(why)
 			_ => NotYet
 		}
 
@@ -287,16 +317,17 @@ UpdateDemo :: [].{
 			refuse("not shown, since the lift it names was refused")
 		} else if c.view >= 0 and c.view != lifts_view {
 			refuse("shown on the lifts tab only, and the request names view ${I64.to_str(c.view)}")
-		} else if c.lift == "" {
+		} else if c.lift == "" and c.exercise == "" {
 			refuse("no lift is open")
 		} else {
 			match catalog {
 				Unread | Reading => refuse("the movement library is still being read")
 				Unreadable(w) => refuse("the movement library could not be read: ${w}")
 				Read(entries) =>
-					match DemoCatalog.for_lift(entries, c.lift) {
-						Err(_) => refuse("this lift has no 3D movement")
-						Ok(e) =>
+					match entry_for(entries, { lift: c.lift, exercise: c.exercise }) {
+						Err(_) => refuse(if (c.exercise != "") "this exercise has no 3D movement in the window's library" else "this lift has no 3D movement")
+						Ok(e) => {
+							who = if (c.exercise != "") e.name else c.lift
 							if a.mistake != "" {
 								match List.find_first(e.mistakes, |m| folded(m.id) == folded(a.mistake) or folded(m.label) == folded(a.mistake)) {
 									Ok(m) => {
@@ -304,14 +335,15 @@ UpdateDemo :: [].{
 										beside = if (a.muscle == "") "" else "muscle ${a.muscle}: a mistake is shown, and the body shows one at a time"
 										{ ..t, why: Str.join_with(List.keep_if([t.why, beside], |w| w != ""), "; ") }
 									}
-									Err(_) => if (List.is_empty(e.mistakes)) refuse("${c.lift}'s movement has no mistakes to show") else refuse("not one of ${c.lift}'s: ${Str.join_with(List.map(e.mistakes, |m| "${m.label} (${m.id})"), ", ")}")
+									Err(_) => if (List.is_empty(e.mistakes)) refuse("${who}'s movement has no mistakes to show") else refuse("not one of ${who}'s: ${Str.join_with(List.map(e.mistakes, |m| "${m.label} (${m.id})"), ", ")}")
 								}
 							} else {
 								match List.find_first_index(e.muscles, |m| folded(m.name) == folded(a.muscle)) {
 									Ok(k) => taken(Set({ mistake: None, muscle: One(k) }))
-									Err(_) => if (List.is_empty(e.muscles)) refuse("${c.lift}'s movement names no muscles") else refuse("not one of ${c.lift}'s: ${Str.join_with(List.map(e.muscles, |m| m.name), ", ")}")
+									Err(_) => if (List.is_empty(e.muscles)) refuse("${who}'s movement names no muscles") else refuse("not one of ${who}'s: ${Str.join_with(List.map(e.muscles, |m| m.name), ", ")}")
 								}
 							}
+						}
 					}
 			}
 		}
@@ -441,7 +473,7 @@ UpdateDemo :: [].{
 			Opening(s) if s.lift == lift and s.clip == clip =>
 				match r {
 					Ok(loaded) => { ..demo, shown: Open(s, DemoDraw.start(loaded, look, view_ask(demo.ask, box_px), DemoDraw.paced)) }
-					Err(why) => { ..demo, shown: Unshown(lift, why) }
+					Err(why) => { ..demo, shown: Unshown(StateLifts.subject_of(s), why) }
 				}
 			_ => demo
 		}
@@ -465,7 +497,7 @@ expect {
 expect {
 	pointer = { x: 0, y: 0, dx: 0, dy: 0, down: Bool.False, wheel: 0 }
 	box = { x: 0, y: 0, w: 100, h: 100 }
-	base = { demo: StateLifts.no_demo, lift: "Goblet Squat", box, box_px: box, keys: Devices.none, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, live: Bool.True, touched: Bool.False, tick: 0, split: Bool.True, wants: Bool.False }
+	base = { demo: StateLifts.no_demo, lift: "Goblet Squat", exercise: "", box, box_px: box, keys: Devices.none, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, live: Bool.True, touched: Bool.False, tick: 0, split: Bool.True, wants: Bool.False }
 	first = UpdateDemo.step(base)
 	idle = UpdateDemo.step({ ..base, active: Bool.False })
 	entries = match DemoCatalog.read("[{\"id\":\"dumbbell-goblet-squat\",\"name\":\"Dumbbell Goblet Squat\",\"muscles\":[],\"mistakes\":[]}]") {
@@ -480,7 +512,7 @@ expect {
 		and unmatched.want.open == NoOpen
 		and (
 			match unmatched.demo.shown {
-				Unshown(l, _) => l == "Lawn Mower Row"
+				Unshown(l, _) => l.lift == "Lawn Mower Row"
 				_ => Bool.False
 			}
 		)
@@ -513,7 +545,7 @@ expect {
 		Ok(es) => es
 		Err(_) => []
 	}
-	c = { lift: "Goblet Squat", lift_why: "", view: -1, shown: Shown }
+	c = { lift: "Goblet Squat", exercise: "", lift_why: "", view: -1, shown: Shown }
 	at = |ctx, m, f, u| UpdateDemo.judge(Read(entries), ctx, { mistake: m, form: f, muscle: u })
 	(at(c, "knees cave in", "", "")) == { set: Set({ mistake: Wrong("knees"), muscle: All }), why: "" }
 		and (at(c, "KNEES", "right", "")).set == Set({ mistake: Right("knees"), muscle: All })
@@ -539,12 +571,12 @@ expect {
 # the focus row's stage: the exercise the body does, the mistake in view by
 # its label and its form, the muscle shown alone, or why none shows
 expect {
-	s = { lift: "Goblet Squat", clip: "dumbbell-goblet-squat-female.bin", name: "Dumbbell Goblet Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }], muscles: [{ name: "Quads", share: 1.0 }] }
+	s = { lift: "Goblet Squat", exercise: "", clip: "dumbbell-goblet-squat-female.bin", name: "Dumbbell Goblet Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }], muscles: [{ name: "Quads", share: 1.0 }] }
 	opening = { ..StateLifts.no_demo, shown: Opening(s) }
 	UpdateDemo.seen({ ..opening, ask: { ..opening.ask, mistake: Right("knees") } }) == { exercise: "Dumbbell Goblet Squat", mistake: "Knees cave in", form: "right", muscle: "", why: "" }
 		and UpdateDemo.seen({ ..opening, ask: { ..opening.ask, muscle: One(0) } }) == { exercise: "Dumbbell Goblet Squat", mistake: "", form: "", muscle: "Quads", why: "" }
-		and UpdateDemo.seen({ ..StateLifts.no_demo, shown: Unshown("Lawn Mower Row", "no 3D movement matches this lift for certain") }) == { exercise: "", mistake: "", form: "", muscle: "", why: "no 3D movement matches this lift for certain" }
-		and (UpdateDemo.with_asked(opening, UpdateDemo.judge(Read([]), { lift: "", lift_why: "", view: -1, shown: NotYet }, { mistake: "", form: "", muscle: "" }))).ask == opening.ask and (UpdateDemo.with_asked(opening, { set: Set({ mistake: Wrong("knees"), muscle: All }), why: "" })).ask.mistake == Wrong("knees")
+		and UpdateDemo.seen({ ..StateLifts.no_demo, shown: Unshown({ lift: "Lawn Mower Row", exercise: "" }, "no 3D movement matches this lift for certain") }) == { exercise: "", mistake: "", form: "", muscle: "", why: "no 3D movement matches this lift for certain" }
+		and (UpdateDemo.with_asked(opening, UpdateDemo.judge(Read([]), { lift: "", exercise: "", lift_why: "", view: -1, shown: NotYet }, { mistake: "", form: "", muscle: "" }))).ask == opening.ask and (UpdateDemo.with_asked(opening, { set: Set({ mistake: Wrong("knees"), muscle: All }), why: "" })).ask.mistake == Wrong("knees")
 }
 
 # a directive asking for a mistake is held whole while the catalogue is
@@ -558,7 +590,7 @@ expect {
 		Err(_) => []
 	}
 	knees = { mistake: "knees", form: "", muscle: "" }
-	c = { lift: "Goblet Squat", lift_why: "", view: -1, shown: NotYet }
+	c = { lift: "Goblet Squat", exercise: "", lift_why: "", view: -1, shown: NotYet }
 	UpdateDemo.holds(Unread, knees) and UpdateDemo.holds(Reading, knees)
 		and !(UpdateDemo.holds(Read(entries), knees)) and (UpdateDemo.judge(Read(entries), c, knees)).set == Set({ mistake: Wrong("knees"), muscle: All })
 		and !(UpdateDemo.holds(Unreadable("catalog.json is not the demo catalogue"), knees)) and (UpdateDemo.judge(Unreadable("catalog.json is not the demo catalogue"), c, knees)).why == "mistake knees: the movement library could not be read: catalog.json is not the demo catalogue"
@@ -574,7 +606,7 @@ expect {
 	pointer = { x: 0, y: 0, dx: 0, dy: 0, down: Bool.False, wheel: 0 }
 	box = { x: 0, y: 0, w: 100, h: 100 }
 	entries = (DemoCatalog.read("[{\"id\":\"dumbbell-goblet-squat\",\"name\":\"Dumbbell Goblet Squat\",\"muscles\":[],\"mistakes\":[]}]")) ?? []
-	base = { demo: { ..StateLifts.no_demo, catalog: Read(entries) }, lift: "Goblet Squat", box, box_px: box, keys: Devices.none, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, live: Bool.True, touched: Bool.False, tick: 0, split: Bool.True, wants: Bool.False }
+	base = { demo: { ..StateLifts.no_demo, catalog: Read(entries) }, lift: "Goblet Squat", exercise: "", box, box_px: box, keys: Devices.none, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, live: Bool.True, touched: Bool.False, tick: 0, split: Bool.True, wants: Bool.False }
 	woman = UpdateDemo.step(base)
 	swapped = UpdateDemo.step({ ..base, demo: woman.demo, act: Body("male") })
 	man = UpdateDemo.step({ ..base, demo: swapped.demo })
@@ -587,7 +619,7 @@ expect {
 	opening(man.demo) == "dumbbell-goblet-squat-male.bin" and opening(late) == "dumbbell-goblet-squat-male.bin"
 		and (
 			match landed.shown {
-				Unshown(l, _) => l == "Goblet Squat"
+				Unshown(l, _) => l.lift == "Goblet Squat"
 				_ => Bool.False
 			}
 		)
@@ -599,7 +631,7 @@ expect {
 	pointer = { x: 0, y: 0, dx: 0, dy: 0, down: Bool.False, wheel: 0 }
 	box = { x: 0, y: 0, w: 100, h: 100 }
 	b = Devices.none.with_key_pressed(KeyB)
-	base = { demo: { ..StateLifts.no_demo, catalog: Reading }, lift: "Goblet Squat", box, box_px: box, keys: b, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, live: Bool.True, touched: Bool.False, tick: 0, split: Bool.True, wants: Bool.False }
+	base = { demo: { ..StateLifts.no_demo, catalog: Reading }, lift: "Goblet Squat", exercise: "", box, box_px: box, keys: b, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, live: Bool.True, touched: Bool.False, tick: 0, split: Bool.True, wants: Bool.False }
 	(UpdateDemo.step(base)).demo.body == "male" and (UpdateDemo.step({ ..base, typing: Bool.True })).demo.body == "female"
 }
 
@@ -607,7 +639,7 @@ expect {
 # minimised and it has neither been paused nor rested; minimised, paused,
 # rested or on another tab, it stops
 expect {
-	d = { ..StateLifts.no_demo, shown: Opening({ lift: "Goblet Squat", clip: "", name: "", mistakes: [], muscles: [] }) }
+	d = { ..StateLifts.no_demo, shown: Opening({ lift: "Goblet Squat", exercise: "", clip: "", name: "", mistakes: [], muscles: [] }) }
 	p = { open: Bool.True, playing: Bool.True, rested: Bool.False, on_page: Bool.True, minimized: Bool.False }
 	!(UpdateDemo.plays_on(d, { on_page: Bool.True, minimized: Bool.False }))
 		and UpdateDemo.plays(p) and !(UpdateDemo.plays({ ..p, rested: Bool.True })) and !(UpdateDemo.plays({ ..p, minimized: Bool.True }))
@@ -621,11 +653,11 @@ expect {
 	pointer = { x: 0, y: 0, dx: 0, dy: 0, down: Bool.False, wheel: 0 }
 	box = { x: 0, y: 0, w: 100, h: 100 }
 	entries = (DemoCatalog.read("[{\"id\":\"dumbbell-goblet-squat\",\"name\":\"Dumbbell Goblet Squat\",\"muscles\":[],\"mistakes\":[{\"id\":\"knees\",\"label\":\"Knees cave in\",\"region\":\"knees\"}]}]")) ?? []
-	rested = { ..StateLifts.no_demo, catalog: Read(entries), shown: Opening({ lift: "Goblet Squat", clip: "", name: "", mistakes: [], muscles: [] }), touched_at: 100, rested: Bool.True }
+	rested = { ..StateLifts.no_demo, catalog: Read(entries), shown: Opening({ lift: "Goblet Squat", exercise: "", clip: "", name: "", mistakes: [], muscles: [] }), touched_at: 100, rested: Bool.True }
 	directive = UpdateDemo.touched({ directive: Bool.True, on_page: Bool.False, input: Bool.False })
-	base = { demo: rested, lift: "Goblet Squat", box, box_px: box, keys: Devices.none, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, live: Bool.True, touched: directive, tick: 100 + 2 * UpdateDemo.rest_ticks, split: Bool.True, wants: Bool.True }
+	base = { demo: rested, lift: "Goblet Squat", exercise: "", box, box_px: box, keys: Devices.none, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, live: Bool.True, touched: directive, tick: 100 + 2 * UpdateDemo.rest_ticks, split: Bool.True, wants: Bool.True }
 	woken = UpdateDemo.step(base)
-	judged = UpdateDemo.judge(Read(entries), { lift: "Goblet Squat", lift_why: "", view: 9, shown: Opening }, { mistake: "knees", form: "", muscle: "" })
+	judged = UpdateDemo.judge(Read(entries), { lift: "Goblet Squat", exercise: "", lift_why: "", view: 9, shown: Opening }, { mistake: "knees", form: "", muscle: "" })
 	shown = UpdateDemo.with_asked(woken.demo, judged)
 	directive and !(UpdateDemo.touched({ directive: Bool.False, on_page: Bool.False, input: Bool.True }))
 		and UpdateDemo.touched({ directive: Bool.False, on_page: Bool.True, input: Bool.True })
@@ -638,7 +670,7 @@ expect {
 expect {
 	pointer = { x: 0, y: 0, dx: 0, dy: 0, down: Bool.False, wheel: 0 }
 	box = { x: 0, y: 0, w: 100, h: 100 }
-	base = { demo: { ..StateLifts.no_demo, catalog: Reading, touched_at: 100 }, lift: "Goblet Squat", box, box_px: box, keys: Devices.none, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, live: Bool.True, touched: Bool.False, tick: 100, split: Bool.True, wants: Bool.False }
+	base = { demo: { ..StateLifts.no_demo, catalog: Reading, touched_at: 100 }, lift: "Goblet Squat", exercise: "", box, box_px: box, keys: Devices.none, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, live: Bool.True, touched: Bool.False, tick: 100, split: Bool.True, wants: Bool.False }
 	awake = UpdateDemo.step({ ..base, tick: 100 + UpdateDemo.rest_ticks - 1 })
 	rested = UpdateDemo.step({ ..base, tick: 100 + UpdateDemo.rest_ticks })
 	woken = UpdateDemo.step({ ..base, demo: rested.demo, tick: 100 + UpdateDemo.rest_ticks + 50, touched: Bool.True })
@@ -658,12 +690,44 @@ expect UpdateDemo.frame_rate({ base: 12, plays: Bool.True, moving: Bool.True, fu
 # on the frame the catalogue lands before the clip starts opening, and not
 # for a lift with no movement
 expect {
-	shown = { lift: "Goblet Squat", clip: "", name: "", mistakes: [], muscles: [] }
+	shown = { lift: "Goblet Squat", exercise: "", clip: "", name: "", mistakes: [], muscles: [] }
 	entries = (DemoCatalog.read("[{\"id\":\"dumbbell-goblet-squat\",\"name\":\"Dumbbell Goblet Squat\",\"muscles\":[],\"mistakes\":[]}]")) ?? []
-	!(UpdateDemo.settled(StateLifts.no_demo, "Goblet Squat")) and !(UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Reading }, "Goblet Squat"))
-		and !(UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Read(entries), shown: Opening(shown) }, "Goblet Squat"))
-		and !(UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Read(entries), shown: Closed }, "Goblet Squat"))
-		and UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Read(entries), shown: Closed }, "Lawn Mower Row")
-		and UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Read(entries), shown: Unshown("Lawn Mower Row", "no 3D movement matches this lift for certain") }, "Lawn Mower Row")
-		and UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Unreadable("no catalogue") }, "Goblet Squat")
+	!(UpdateDemo.settled(StateLifts.no_demo, { lift: "Goblet Squat", exercise: "" })) and !(UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Reading }, { lift: "Goblet Squat", exercise: "" }))
+		and !(UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Read(entries), shown: Opening(shown) }, { lift: "Goblet Squat", exercise: "" }))
+		and !(UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Read(entries), shown: Closed }, { lift: "Goblet Squat", exercise: "" }))
+		and UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Read(entries), shown: Closed }, { lift: "Lawn Mower Row", exercise: "" })
+		and UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Read(entries), shown: Unshown({ lift: "Lawn Mower Row", exercise: "" }, "no 3D movement matches this lift for certain") }, { lift: "Lawn Mower Row", exercise: "" })
+		and UpdateDemo.settled({ ..StateLifts.no_demo, catalog: Unreadable("no catalogue") }, { lift: "Goblet Squat", exercise: "" })
+}
+
+# An exercise of the library opens by its id, never logged: its movement
+# is the subject's alone, so a lift of the same name opens it again; an id
+# the window's library lacks says so and asks for no clip; and a mistake
+# asked of it is judged against its own movement, named by its own name.
+expect {
+	pointer = { x: 0, y: 0, dx: 0, dy: 0, down: Bool.False, wheel: 0 }
+	box = { x: 0, y: 0, w: 100, h: 100 }
+	entries = match DemoCatalog.read("[{\"id\":\"barbell-squat\",\"name\":\"Barbell Squat\",\"muscles\":[],\"mistakes\":[{\"id\":\"knees\",\"label\":\"Knees cave in\",\"region\":\"knees\"}]}]") {
+		Ok(es) => es
+		Err(_) => []
+	}
+	read = { ..StateLifts.no_demo, catalog: Read(entries) }
+	base = { demo: read, lift: "", exercise: "barbell-squat", box, box_px: box, keys: Devices.none, pointer, dt: 0.016, active: Bool.True, act: NoAct, typing: Bool.False, paced: Bool.True, live: Bool.True, touched: Bool.False, tick: 0, split: Bool.True, wants: Bool.False }
+	pick = UpdateDemo.step(base)
+	missing = UpdateDemo.step({ ..base, exercise: "jefferson-curl" })
+	as_lift = UpdateDemo.step({ ..base, demo: pick.demo, lift: "Barbell Squat", exercise: "" })
+	c = { lift: "", exercise: "barbell-squat", lift_why: "", view: 9, shown: Opening }
+	pick.want.open == OpenClip({ lift: "", clip: "barbell-squat-female.bin", facts: { shares: [], regions: [] } })
+		and missing.want.open == NoOpen
+		and (
+			match missing.demo.shown {
+				Unshown(l, why) => l == { lift: "", exercise: "jefferson-curl" } and why == "this window's library has no 3D movement for this exercise"
+				_ => Bool.False
+			}
+		)
+		and as_lift.want.open != NoOpen
+		and UpdateDemo.settled(missing.demo, { lift: "", exercise: "jefferson-curl" })
+		and (UpdateDemo.judge(Read(entries), c, { mistake: "knees", form: "", muscle: "" })).set == Set({ mistake: Wrong("knees"), muscle: All })
+		and (UpdateDemo.judge(Read(entries), c, { mistake: "heels", form: "", muscle: "" })).why == "mistake heels: not one of Barbell Squat's: Knees cave in (knees)"
+		and (UpdateDemo.judge(Read(entries), { ..c, exercise: "jefferson-curl" }, { mistake: "knees", form: "", muscle: "" })).why == "mistake knees: this exercise has no 3D movement in the window's library"
 }

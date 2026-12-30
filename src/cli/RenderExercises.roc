@@ -3,7 +3,6 @@
 # mistakes, and when the athlete last logged it. It says what matches and
 # never which to do (ADR 0012): the order is the catalogue's, and choosing
 # among the matches is the coach's. Pure.
-import core.DemoNames
 import core.ExerciseCatalog
 import core.ExerciseWords
 import Dates
@@ -43,21 +42,9 @@ RenderExercises :: [].{
 
 	Payload : { asked : Str, words : List(Word), without : List(Word), without_notes : List(Str), unread : List(Str), cut : Bool, not_in_library : List(Maybe), found : I64, none_reason_code : Str, library_size : I64, exercises : List(Exercise) }
 
-	# The catalogue exercise a logged name is: through stride's table of
-	# names (DemoNames), else the exercise whose own name it is, spelling
-	# folded; neither is a name the library does not hold.
+	# The catalogue exercise a logged name is (core ExerciseWords).
 	catalogue_id : Str -> Try(Str, [NotInCatalogue])
-	catalogue_id = |lift|
-		match DemoNames.exercise_for(lift) {
-			Ok(id) => Ok(id)
-			Err(_) => {
-				k = DemoNames.key(lift)
-				match List.find_first(ExerciseCatalog.entries, |e| DemoNames.key(e.name) == k) {
-					Ok(e) => Ok(e.id)
-					Err(_) => Err(NotInCatalogue)
-				}
-			}
-		}
+	catalogue_id = ExerciseWords.catalogue_id
 
 	# the athlete's log of one catalogue exercise: the names it was logged
 	# under, its latest day and its sessions

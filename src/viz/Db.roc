@@ -212,6 +212,10 @@ Db :: [].{
 	StrengthView : DbLifts.StrengthView
 	empty_strength_view = DbLifts.empty_strength_view
 	load_strength_view! = DbLifts.load_strength_view!
+	Pick : DbLifts.Pick
+	PickSet : DbLifts.PickSet
+	load_picks! = DbLifts.load_picks!
+	named_ids = DbLifts.named_ids
 
 	HealthItem : DbHealth.HealthItem
 	HealthArea : DbHealth.HealthArea

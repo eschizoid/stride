@@ -992,6 +992,23 @@ ExerciseWords :: [].{
 			if (List.is_empty(nd.optional)) base else "${base}; ${Str.join_with(List.map(nd.optional, item_words), " or ")} optional"
 		}
 
+	# The catalogue exercise a logged name is: through stride's table of
+	# names (DemoNames), else the exercise whose own name it is, spelling
+	# folded; neither is a name the library does not hold. The engine's
+	# search and the window's lifts page read a logged lift by this rule.
+	catalogue_id : Str -> Try(Str, [NotInCatalogue])
+	catalogue_id = |lift|
+		match DemoNames.exercise_for(lift) {
+			Ok(id) => Ok(id)
+			Err(_) => {
+				k = DemoNames.key(lift)
+				match List.find_first(ExerciseCatalog.entries, |e| DemoNames.key(e.name) == k) {
+					Ok(e) => Ok(e.id)
+					Err(_) => Err(NotInCatalogue)
+				}
+			}
+		}
+
 	# how a reading is named in the payload
 	read_kind : Reading -> Str
 	read_kind = |r|
@@ -1199,3 +1216,7 @@ expect ExerciseWords.name_reason("split squat") == "its name holds \"split squat
 expect ExerciseWords.not_movement_reason("squat") == "not a squat movement"
 expect ExerciseWords.not_works_reason(["Quads"]) == "does not work the Quads"
 expect ExerciseWords.not_name_reason("pull ups") == "its name does not hold \"pull ups\""
+
+# a logged name is its catalogue exercise through the name table, else by
+# the exercise's own name in any spelling, else none
+expect ExerciseWords.catalogue_id("Goblet Squat") == Ok("dumbbell-goblet-squat") and ExerciseWords.catalogue_id("arnold presses") == Ok("arnold-press") and ExerciseWords.catalogue_id("Dumbbell Row") == Err(NotInCatalogue)

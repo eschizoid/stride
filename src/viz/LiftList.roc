@@ -4,6 +4,7 @@ import Chart
 import Db
 import Labels
 import LiftPage
+import LiftPicks
 import MapList
 import Marks
 import Scene
@@ -132,11 +133,16 @@ LiftList :: [].{
 	# height known) only when the list reaches it: the rows on screen, and on
 	# a frame that needs the list's end, the rows that fit at its foot. So a
 	# frame lays out what it draws, however many lifts are on record.
-	Entry : [Head(Str, [Bright, Muted, Faint], F32, F32), Row(Db.Lift)]
+	Entry : [Head(Str, [Bright, Muted, Faint], F32, F32), Row(Db.Lift), Pick(PickRow)]
+
+	# An exercise of the library as the coach's picks list it, or the find
+	# field finds it there: its id, its name on the page and its fact line
+	# (LiftPage.exercise_name, LiftPage.logged_text).
+	PickRow : { id : Str, name : Str, fact : Str }
 
 	# An item: an entry laid out, with its lines (a heading's, or a row's
 	# name), a row's sets lines, its top gap and its height.
-	Item : { kind : [Head(Str, [Bright, Muted, Faint]), Row(Db.Lift)], lines : List(Str), sets : List(Str), above : F32, h : F32 }
+	Item : { kind : [Head(Str, [Bright, Muted, Faint]), Row(Db.Lift), Pick(PickRow)], lines : List(Str), sets : List(Str), above : F32, h : F32 }
 
 	laid : Scene.Measure, Labels.Rect, [Metric, Imperial], Entry -> Item
 	laid = |measure, room, units, e|
@@ -149,6 +155,11 @@ LiftList :: [].{
 				lines = name_lines(measure, LiftPage.shown(l.exercise), name_room(room))
 				sets = Wrap.to_room(measure, sets_text(units, l.last_sets), sets_size, Data, name_room(room))
 				{ kind: Row(l), lines, sets, above: 0.0, h: row_height(List.len(lines), List.len(sets)) }
+			}
+			Pick(p) => {
+				lines = name_lines(measure, p.name, room.w)
+				sets = Wrap.to_room(measure, p.fact, sets_size, Data, room.w)
+				{ kind: Pick(p), lines, sets, above: 0.0, h: row_height(List.len(lines), List.len(sets)) }
 			}
 		}
 
@@ -216,8 +227,51 @@ LiftList :: [].{
 		}
 	}
 
+	# The entries in suggested mode while no find field is open: the
+	# heading, the coach's left-out line when there is one, then a row per
+	# pick in the coach's order, the last line head_gap above the rows.
+	# Where the list is a narrow column, beside the coach panel at its
+	# narrowest, the heading is the day alone and the left-out line, which
+	# the numbers card cannot hold either, is not shown.
+	pick_entries : Ui.Model -> List(Entry)
+	pick_entries = |model| {
+		short = Theme.narrow(model.win.w)
+		heads = List.keep_if([{ t: LiftPicks.heading(model, short), tone: Muted }, { t: if (short) "" else LiftPicks.left_line(model), tone: Faint }], |h| h.t != "")
+		k = List.len(heads)
+		List.concat(
+			List.map_with_index(heads, |hd, i| Head(hd.t, hd.tone, 0.0, if (i + 1 == k) head_gap else 0.0)),
+			List.map(LiftPage.picks(model), |p| Pick(pick_row(model.lifts.strength, p.id))),
+		)
+	}
+
+	pick_row : Db.StrengthView, Str -> PickRow
+	pick_row = |sv, id| { id, name: LiftPage.exercise_name(sv, id), fact: LiftPage.logged_text(sv, id) }
+
+	# the entries while the find field is open in suggested mode: every
+	# exercise of the library it keeps, or two lines saying none does and
+	# how many the library holds
+	library_entries : Db.StrengthView, Str -> List(Entry)
+	library_entries = |sv, query| {
+		fs = LiftPicks.found(query)
+		if List.is_empty(fs) {
+			[
+				Head("no exercise matches \"${Str.trim(query)}\"", Muted, 0.0, 0.0),
+				Head("${U64.to_str(LiftPicks.library_size)} exercises in the library - backspace to see more", Faint, 0.0, 0.0),
+			]
+		} else {
+			List.map(fs, |e| Pick(pick_row(sv, e.id)))
+		}
+	}
+
 	all_entries : Ui.Model -> List(Entry)
-	all_entries = |model| if (model.lifts.find.on) found_entries(model.lifts.strength, model.lifts.find.query) else entries(model.lifts.strength)
+	all_entries = |model|
+		if LiftPage.suggested(model) {
+			if (model.lifts.find.on) library_entries(model.lifts.strength, model.lifts.find.query) else pick_entries(model)
+		} else if model.lifts.find.on {
+			found_entries(model.lifts.strength, model.lifts.find.query)
+		} else {
+			entries(model.lifts.strength)
+		}
 
 	# ── on screen ──────────────────────────────────────────────────────────
 	# What the list shows: its room in the card, the find field while open,
@@ -352,7 +406,7 @@ LiftList :: [].{
 		es = all_entries(model)
 		over = outruns(measure, b.room, units, es, b.h)
 		h = (rows_at({ top: b.top, h: b.h }, over, 1)).h
-		open = model.lifts.open
+		open = if (LiftPage.suggested(model)) LiftPage.open_exercise(model) else model.lifts.open
 		off = U64.min(model.lifts.off, last_of(measure, b.room, units, es, h))
 		match List.find_first_index(es, |e| is_entry(e, open)) {
 			Err(_) => off
@@ -389,6 +443,7 @@ LiftList :: [].{
 	is_entry = |e, name|
 		match e {
 			Row(l) => l.exercise == name
+			Pick(p) => p.id == name
 			_ => Bool.False
 		}
 
@@ -396,6 +451,7 @@ LiftList :: [].{
 	is_lift = |i, name|
 		match i.kind {
 			Row(l) => l.exercise == name
+			Pick(p) => p.id == name
 			_ => Bool.False
 		}
 
@@ -406,6 +462,7 @@ LiftList :: [].{
 			Ok(s) =>
 				match s.item.kind {
 					Row(l) => Ok(l.exercise)
+					Pick(p) => Ok(p.id)
 					_ => Err(Miss)
 				}
 			Err(_) => Err(Miss)
@@ -427,7 +484,7 @@ LiftList :: [].{
 	texts = |model, measure, v| {
 		region = v.card
 		at = |s, size, face, c, x, y| Scene.fixed(measure, { text: s, size, color: c, face, prep: Fresh }, { x, y, align: Left }, region)
-		open = (LiftPage.open_lift(model)).map_ok(|l| l.exercise) ?? ""
+		open = open_key(model)
 		field = match v.field {
 			Ok(f) => {
 				lw = measure(field_label, 12.0, Data)
@@ -539,7 +596,7 @@ LiftList :: [].{
 	# items outrun the card
 	shapes : Ui.Model, View -> List(Marks.Shape)
 	shapes = |model, v| {
-		open = (LiftPage.open_lift(model)).map_ok(|l| l.exercise) ?? ""
+		open = open_key(model)
 		field = match v.field {
 			Ok(f) => List.concat(Marks.edged(f, 2.0, Theme.ink, Theme.panel), Marks.block(caret_at(model, Scene.measure_of(model), f), Theme.ink))
 			Err(_) => []
@@ -550,6 +607,7 @@ LiftList :: [].{
 				|s|
 					match s.item.kind {
 						Row(l) => Segmented.lit(s.box, if (l.exercise == open) On else if (Marks.inside(model.mouse_x, model.mouse_y, s.box)) Hot else Plain)
+						Pick(p) => Segmented.lit(s.box, if (p.id == open) On else if (Marks.inside(model.mouse_x, model.mouse_y, s.box)) Hot else Plain)
 						_ => []
 					},
 			),
