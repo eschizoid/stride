@@ -1,4 +1,6 @@
+import "fixtures/doctor-unjudged.json" as doctor_unjudged : Str
 import core.Races
+import core.Say
 import core.Sports
 import core.Units
 import Career
@@ -1013,4 +1015,29 @@ expect {
 			and List.any(texts, |t| Str.starts_with(t, "sessions"))
 	}
 	(Career.geom(first)).n == 1 and tiled(first) and !(List.is_empty(race)) and List.all(race, tiled)
+}
+
+# The threshold panel's step names no command beside a coach agent: the
+# coach's words stand for it; with no agent the command is a step done in a
+# terminal, said plainly
+expect {
+	m0 = GateKit.empty_model({ w: 980.0, h: 600.0 })
+	why = [{ fam: "Swim", why: "no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3", next: Sports.css_mark }]
+	coached = { ..m0, coach: { ..m0.coach, on: Bool.True }, career: { ..m0.career, why } }
+	alone = { ..m0, coach: { ..m0.coach, on: Bool.False }, career: { ..m0.career, why } }
+	!(Say.names_command((Career.why_parts(coached, "Swim")).next))
+		and Str.contains((Career.why_parts(alone, "Swim")).next, "in a terminal: stride mark <id> css")
+}
+
+# a threshold heart rate has not confirmed says so in its panel's title, for
+# the page of its sport and signal alone
+expect {
+	m0 = GateKit.empty_model({ w: 980.0, h: 600.0 })
+	m = { ..m0, health: { ..m0.health, read: Db.parse_health(doctor_unjudged) } }
+	run = { fam: "Run", kind: "pace", rows: [] }
+	Career.unconfirmed(m, run)
+		and !(Career.unconfirmed(m, { ..run, kind: "power" }))
+		and !(Career.unconfirmed(m0, run))
+		and Career.confirmed_title(Career.strip_title(Metric, run), Bool.True) == "threshold pace /km, not confirmed - running"
+		and Career.confirmed_title("threshold watts - cycling", Bool.False) == "threshold watts - cycling"
 }

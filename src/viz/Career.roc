@@ -2,6 +2,7 @@ import rr.Color
 import rr.Draw
 import rr.Text
 import core.Fmt
+import core.Say
 import core.Sports
 import core.Units
 import CareerRaces
@@ -1085,6 +1086,33 @@ Career :: [].{
 		else if (fam == "Walk") "walks"
 		else "efforts"
 
+	# Whether the page's threshold is one heart rate has not confirmed: doctor
+	# gives its THRESHOLDS row the code `unjudged`, the row named for the
+	# page's sport and its value for the page's signal.
+	unconfirmed : Ui.Model, Db.CareerSpine -> Bool
+	unconfirmed = |model, cur|
+		match model.health.read {
+			Read(d) => {
+				items = List.join(List.map(List.keep_if(d.areas, |a| a.area == "THRESHOLDS"), |a| a.items))
+				List.any(items, |i| i.reason_code == "unjudged" and i.label == page_word(cur) and Str.starts_with(i.value, if (cur.kind == "power") "FTP " else "pace "))
+			}
+			_ => Bool.False
+		}
+
+	# a threshold panel's title with "not confirmed" after its quantity when
+	# heart rate has not confirmed it: "threshold pace /km, not confirmed -
+	# running"
+	confirmed_title : Str, Bool -> Str
+	confirmed_title = |title, unconfirmed_now|
+		if unconfirmed_now {
+			match Str.split_first(title, " - ") {
+				Ok(p) => "${p.before}, ${Say.not_confirmed} - ${p.after}"
+				Err(_) => "${title}, ${Say.not_confirmed}"
+			}
+		} else {
+			title
+		}
+
 	# the threshold panel's title, naming the quantity and the sport
 	strip_title : [Metric, Imperial], Db.CareerSpine -> Str
 	strip_title = |units, cur|
@@ -1118,9 +1146,11 @@ Career :: [].{
 		if (Str.is_empty(p.why)) "" else if (Str.is_empty(p.next)) p.why else "${p.why}; ${p.next}"
 	}
 
-	# the engine's reason and what sets one, apart
+	# the engine's reason and what sets one, apart, each as the window says
+	# it: in the coach's words beside a coach agent, else with its command
+	# read as a step in a terminal (core Say.step)
 	why_parts : Ui.Model, Str -> { why : Str, next : Str }
-	why_parts = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| { why: w.why, next: w.next }).ok_or({ why: "", next: "" })
+	why_parts = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| { why: Say.step(model.coach.on, w.why), next: Say.step(model.coach.on, w.next) }).ok_or({ why: "", next: "" })
 
 	# The panel's note in at most `room` lines of `cols`. A note that is the
 	# engine's reason and what sets one, too long for the panel, keeps what
@@ -1259,10 +1289,22 @@ Career :: [].{
 	# the character sheet's chips: level and tier with the XP bar, and the
 	# streak beside them, each only with hours on record and a streak running
 	level_box : F32 -> Labels.Rect
-	level_box = |win_w| { x: Theme.right_edge(win_w) - 196.0, y: 62.0, w: 196.0, h: 26.0 }
+	level_box = |win_w| { x: Theme.right_edge(win_w) - level_w, y: 62.0, w: level_w, h: 26.0 }
+
+	# the level chip holds "level 2 - 52 h trained" and its XP bar at its right
+	level_w : F32
+	level_w = 250.0
 
 	streak_box : F32 -> Labels.Rect
-	streak_box = |win_w| { x: Theme.right_edge(win_w) - 196.0 - 110.0, y: 62.0, w: 100.0, h: 26.0 }
+	streak_box = |win_w| { x: Theme.right_edge(win_w) - level_w - 10.0 - streak_w, y: 62.0, w: streak_w, h: 26.0 }
+
+	# the streak chip holds its flame and "22 weeks in a row"
+	streak_w : F32
+	streak_w = 150.0
+
+	# the streak said in words
+	streak_text : I64 -> Str
+	streak_text = |weeks| if (weeks == 1) "1 week in a row" else "${I64.to_str(weeks)} weeks in a row"
 
 	# where the streak text starts, right of the flame; the draw site and the
 	# expect that keeps the flame clear of the text both read it
@@ -1547,7 +1589,7 @@ Career :: [].{
 		win_w = model.win.w
 		shown = sheet(model, measure)
 		lb = level_box(win_w)
-		level = if (shown.level) List.concat(Chrome.status_chip(lb, Theme.gold_c), Marks.gauge({ x: lb.x + 118.0, y: 72.0, w: 66.0, h: Theme.gauge_h }, Hud.xp_frac(Hud.total_hours(model.career_sports)) * progress(model), Theme.gold_c)) else []
+		level = if (shown.level) List.concat(Chrome.status_chip(lb, Theme.gold_c), Marks.gauge({ x: lb.x + lb.w - 76.0, y: 72.0, w: 66.0, h: Theme.gauge_h }, Hud.xp_frac(Hud.total_hours(model.career_sports)) * progress(model), Theme.gold_c)) else []
 		streak = if (shown.level and shown.streak) Chrome.status_chip(streak_box(win_w), Theme.ember_c) else []
 		List.join([chips, level, streak])
 	}
@@ -1908,8 +1950,8 @@ Career :: [].{
 				lb = level_box(win_w)
 				sb = streak_box(win_w)
 				List.concat(
-					[fix(Scene.data("level ${I64.to_str(lvl)}", 13.0, Theme.gold_c), lb.x + 10.0, 68.0, Left, lb), fix(Scene.data(Db.num_unit(Hud.total_hours(model.career_sports), "h"), 11.0, ink_muted), lb.x + 66.0, 70.0, Left, lb)],
-					if (shown.streak) [fix(Scene.data("${I64.to_str(Hud.streak_weeks(model.heat))} wk streak", 11.0, Theme.ember_c), streak_text_x(win_w), 70.0, Left, sb)] else [],
+					[fix(Scene.data("level ${I64.to_str(lvl)}", 13.0, Theme.gold_c), lb.x + 10.0, 68.0, Left, lb), fix(Scene.data("- ${Db.num_unit(Hud.total_hours(model.career_sports), "h")} trained", 11.0, ink_muted), lb.x + 66.0, 70.0, Left, lb)],
+					if (shown.streak) [fix(Scene.data(streak_text(Hud.streak_weeks(model.heat)), 11.0, Theme.ember_c), streak_text_x(win_w), 70.0, Left, sb)] else [],
 				)
 			} else {
 				[]
@@ -2017,7 +2059,8 @@ Career :: [].{
 		# place after the share where it says more than the work's word
 		work_key = CareerWork.key_of(g.cur.kind)
 		work = work_key.is_ok()
-		th_title = if (Theme.narrow(win_w)) ((List.first(Str.split_on(strip_title(units, g.cur), " - "))) ?? strip_title(units, g.cur)) else strip_title(units, g.cur)
+		th_full = confirmed_title(strip_title(units, g.cur), unconfirmed(model, g.cur))
+		th_title = if (Theme.narrow(win_w)) ((List.first(Str.split_on(th_full, " - "))) ?? th_full) else th_full
 		family_keys = CareerWork.keys_of(List.map(List.keep_if(model.career.spines, |s| s.fam == g.cur.fam), |s| s.kind))
 		share_title = work_key.map_ok(|k| CareerWork.share_title(k, family_keys, Theme.narrow(win_w))) ?? fit_title
 		titles = [
