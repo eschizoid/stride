@@ -513,6 +513,8 @@ expect List.all(
 		g = Career.geom(m)
 		ls = List.map(Career.page_ticks(m, g), |t| t.label)
 		owned = Career.owned(m, GateKit.measure)
+		missing = if (g.n < 2) [] else List.keep_if(ls, |l| !(List.any(owned, |o| o.key == "'${l}'")))
+		dbg (if (List.is_empty(missing)) "" else e.name, missing)
 		List.all(ls, |l| List.len(List.keep_if(ls, |x| x == l)) == 1)
 			and (g.n < 2 or List.all(ls, |l| List.any(owned, |o| o.key == "'${l}'")))
 	},
@@ -656,6 +658,7 @@ expect {
 # pages draws the strip.
 expect {
 	got = List.concat(GateKit.failures(|m| GateCareer.legend_failures(m, GateKit.measure), GateCareer.legend_models), GateKit.failures(|m| GateCareer.legend_failures(m, GateKit.builtin_measure), GateCareer.legend_models))
+	dbg List.take_first(got, 4)
 	List.len(GateCareer.legend_sizes) == 2 and List.all(GateCareer.legend_models, |f| GateCareer.strip_card(f.model).is_ok()) and got == []
 }
 
@@ -1139,6 +1142,7 @@ expect {
 	m0 = GateCareer.career_model(GateKit.athlete_model(a, { w: 980.0, h: 600.0 }), a)
 	m = { ..m0, career: { ..m0.career, spines: List.map(m0.career.spines, |s| { ..s, rows: List.take_last(s.rows, 1) }) } }
 	texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
+	dbg ((Career.geom(m)).n, Career.strip_shown(m), List.len(m.career_sports), List.map(Career.boxes(m), |b| b.key), List.take_first(texts, 6))
 	(Career.geom(m)).n == 1
 		and Career.strip_shown(m)
 		and List.any(Career.boxes(m), |b| Str.contains(b.key, "sport strip"))

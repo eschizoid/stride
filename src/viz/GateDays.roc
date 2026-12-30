@@ -292,10 +292,18 @@ expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.m
 
 # the same three in the built-in face, which runs wider than the brand
 # faces, and the heat tab's hover card in both faces
-expect GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.builtin_measure), Plan.marks(m)), GateDays.plan_models) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.builtin_measure), Plan.marks(m)), GateDays.plan_models)
+	dbg List.take_first(bad, 4)
+	bad == []
+}
 expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.builtin_measure), Table.marks(m)), GateDays.table_models) == []
 expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.builtin_measure), Heat.marks(m, GateKit.builtin_measure)), GateDays.heat_models) == []
-expect GateKit.failures(|m| GateDays.tip_judge(m, GateKit.measure), GateDays.heat_models) == []
+expect {
+	bad = GateKit.failures(|m| GateDays.tip_judge(m, GateKit.measure), GateDays.heat_models)
+	dbg List.take_first(bad, 4)
+	bad == []
+}
 expect GateKit.failures(|m| GateDays.tip_judge(m, GateKit.builtin_measure), GateDays.heat_models) == []
 
 # the weather column's cells: a day gone by is blank; a covered day reads

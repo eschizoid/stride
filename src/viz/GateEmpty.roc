@@ -139,7 +139,9 @@ expect {
 	state_of = |e| (List.first(List.keep_if(GateEmpty.empty_states, |s| Str.contains(e.name, " with ${s} at ")))) ?? ""
 	generic = [Chrome.first_run_text(Bool.False), Board.empty_text, Chrome.no_scored_text(Bool.False)]
 	right = |e| {
-		want = GateEmpty.empty_line_for(e.model.view, state_of(e))
+		line = GateEmpty.empty_line_for(e.model.view, state_of(e))
+		# the plan's line names its step for the coach the model has at hand
+		want = if (line == Plan.no_plan_said(Bool.False)) Plan.no_plan_said(e.model.coach.on) else line
 		(want == "" or says(e, want)) and List.all(generic, |g| g == want or !(says(e, g)))
 	}
 	banned = |k| k == "'0.0'" or Str.contains(k, "as of") or k == "'Fitness'" or k == "'fitness'" or Str.contains(k, "tonnage") or Str.starts_with(k, "'sessions a week") or k == "'power trace'"
