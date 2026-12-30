@@ -338,7 +338,7 @@ expect {
 	found = coached(StateCoach.searched(unset, Bool.True))
 	without = [coached(unset), coached(StateCoach.searched(unset, Bool.False)), coached(StateCoach.searched(StateCoach.initial(Off), Bool.True))]
 	bare = coached({ ..unset, on: Bool.False })
-	hint = |m| Chrome.hint_text(m.coach.on, m.pane, GateKit.measure, "TAB views", 13.0, Prose, 900.0)
+	hint = |m| Str.join_with(Chrome.foot_groups(m.coach.on, m.pane, GateKit.measure, 900.0, "TAB views"), "   ")
 	words = |m| List.map(Scene.owned(Chrome.placed(m, GateKit.measure)), |o| o.key)
 	Chrome.coach_mark(found) != [] and found.coach.link == Idle and !(found.pane.open) and Str.contains(hint(found), "coach")
 		and List.all(without, |m| Chrome.coach_mark(m) == [] and Chrome.marks(m) == Chrome.marks(bare) and words(m) == words(bare) and hint(m) == hint(bare) and !(Str.contains(hint(m), "coach")))

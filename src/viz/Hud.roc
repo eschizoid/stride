@@ -104,11 +104,15 @@ Hud :: [].{
 	# Fills bottom-up over the first seconds of a session (eased), carries a
 	# pulsing head, and answers on hover with the full sheet. The rail runs
 	# at x 21..25 from rail_top to rail_bot, left of where every view starts
-	# drawing; the word "level" and the level number under its foot are
+	# drawing; the level number under its foot is
 	# chrome text (Chrome.rail_level), placed and gated with the rest of the
 	# chrome.
 	rail_top : F32
 	rail_top = 40.0
+
+	# the meter's centre line, which its level number is centred on
+	meter_x : F32
+	meter_x = 23.0
 
 	rail_bot : F32 -> F32
 	rail_bot = |win_h| win_h - 56.0

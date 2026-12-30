@@ -64,6 +64,7 @@ Db :: [].{
 	Filled : DbKit.Filled
 	Seed : DbKit.Seed
 	load_filled! = DbKit.load_filled!
+	load_unloaded! = DbKit.load_unloaded!
 	load_seed! = DbKit.load_seed!
 	Work : DbKit.Work
 	load_works! = DbKit.load_works!

@@ -123,14 +123,14 @@ UpdateBoard :: [].{
 	# range chip, a directive's range or a key, and the arrows', wheel's and
 	# keys' walk of the cursor.
 	range_step : { model : Ui.Model, d : Devices.Snapshot, view : U8, win : { w : F32, h : F32 }, m0 : { x : F32, y : F32 }, directive : Ui.Asked, wheel_by : I64 } -> { clicked_chip : U64, range : U64, walked : Board.Cursor, cursor : I64 }
-	range_step = |{ model, d, view, win, m0, directive, wheel_by }| {
+	range_step = |{ model, d, view, win: _win, m0, directive, wheel_by }| {
 		# the range control is a button row: a left click on a segment selects
 		# it, hit-tested against the frame-true view render will draw, through
 		# the control each view draws (Board.range_control on the board,
 		# Curve.row on the power view)
 		clicked_chip =
 			if (view == 0 or view == 1) and d.mouse.is_button_pressed(Left) {
-				match (if (view == 0) Segmented.hit(Board.range_control(win.w, model.range), m0.x, m0.y) else Curve.range_at(win.w, model.curve.keys, model.curve.shown.fam, m0.x, m0.y)) {
+				match (if (view == 0) Segmented.hit(Board.range_control(model), m0.x, m0.y) else Curve.range_at(model, m0.x, m0.y)) {
 					Ok(0) => 30.U64
 					Ok(1) => 60.U64
 					Ok(2) => 90.U64

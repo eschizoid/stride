@@ -14,6 +14,8 @@ import Theme
 import Ui
 import UpdateDemo
 
+import Wrap
+
 LiftStage :: [].{
 	# The lifts page's stage, the card in the middle. While the open lift
 	# has a movement (UpdateDemo, DemoDraw) the card is the movement's: the
@@ -183,7 +185,7 @@ LiftStage :: [].{
 	chart_room : Scene.Measure, Stage -> { words : List(Str), title_y : F32, plot_area : Labels.Rect }
 	chart_room = |measure, st| {
 		r = st.room
-		words = LiftPage.wrap(measure, said(st.lift, st.demo), said_size, Prose, r.w)
+		words = Wrap.to_room(measure, said(st.lift, st.demo), said_size, Prose, r.w)
 		title_y = r.y + U64.to_f32(List.len(words)) * said_pitch + said_gap
 		top = title_y + title_pitch + value_room
 		{ words, title_y, plot_area: { x: r.x, y: top, w: r.w, h: F32.max(0.0, r.y + r.h - months_room - top) } }
@@ -248,7 +250,7 @@ LiftStage :: [].{
 			Err(_) => Bool.False
 		}
 		# a one-day chart's note takes its lines under the title
-		note_h = if (one) U64.to_f32(List.len(LiftPage.wrap(measure, one_day_text, chart_size, Data, st.room.w))) * title_pitch else 0.0
+		note_h = if (one) U64.to_f32(List.len(Wrap.to_room(measure, one_day_text, chart_size, Data, st.room.w))) * title_pitch else 0.0
 		area = { ..cr.plot_area, y: cr.plot_area.y + note_h, h: cr.plot_area.h - note_h }
 		plot = match s {
 			Ok(x) => plot_of(measure, model.lifts.strength.today, x, area, plot_least).map_err(|_| NoRoom)
@@ -278,7 +280,7 @@ LiftStage :: [].{
 		r = d.st.room
 		at = |s, size, face, c, x, y| Scene.fixed(measure, { text: s, size, color: c, face, prep: Fresh }, { x, y, align: Left }, region)
 		words = List.map_with_index(d.words, |t, i| at(t, said_size, Prose, Theme.ink_muted, r.x, r.y + (said_pitch - said_size) / 2.0 + U64.to_f32(i) * said_pitch))
-		small = |text, y| List.map_with_index(LiftPage.wrap(measure, text, chart_size, Data, r.w), |t, i| at(t, chart_size, Data, Theme.ink_faint, r.x, y + (title_pitch - chart_size) / 2.0 + U64.to_f32(i) * title_pitch))
+		small = |text, y| List.map_with_index(Wrap.to_room(measure, text, chart_size, Data, r.w), |t, i| at(t, chart_size, Data, Theme.ink_faint, r.x, y + (title_pitch - chart_size) / 2.0 + U64.to_f32(i) * title_pitch))
 		title = if (d.title == "") [] else small(d.title, d.title_y)
 		note = if (d.note == "") [] else small(d.note, d.title_y + title_pitch)
 		chart = match (d.plot, d.series) {
