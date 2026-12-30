@@ -656,7 +656,7 @@ Settings :: [].{
 	# what the card of worked-out values holds while doctor's answer is not
 	# there, and when it could not be read
 	waiting_text : Str
-	waiting_text = "reading what stride works out from your training..."
+	waiting_text = "reading what stride works out from your training"
 
 	derived_blocks : Ui.Model, Scene.Measure, F32 -> List(Block)
 	derived_blocks = |model, measure, w|

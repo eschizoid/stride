@@ -1413,7 +1413,7 @@ Curve :: [].{
 	hint_text = "1/2/3 or click a window   TAB ${Chrome.tab_word(1)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	loading_note : Str
-	loading_note = "loading..."
+	loading_note = "loading"
 
 	# a line wrapped between words to a width in a face (Wrap.to_room)
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)

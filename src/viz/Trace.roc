@@ -1462,7 +1462,7 @@ Trace :: [].{
 		plot =
 			if List.is_empty(model.trace.samples) {
 				if model.trace.loading {
-					[in_chart(Scene.data("loading trace...", 13.0, ink_muted), chart.x + chart.w / 2.0, chart.y + chart.h / 2.0, Center)]
+					[in_chart(Scene.data("loading the trace", 13.0, ink_muted), chart.x + chart.w / 2.0, chart.y + chart.h / 2.0, Center)]
 				} else if !(List.is_empty(model.trace.ids)) {
 					[in_chart(Scene.data("this session's stream holds no plottable samples", 13.0, ink_muted), chart.x + chart.w / 2.0, chart.y + chart.h / 2.0, Center)]
 				} else {

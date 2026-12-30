@@ -515,7 +515,7 @@ Health :: [].{
 	# not run, ran past its deadline or answered with an error or in a
 	# shape this window does not read.
 	waiting_text : Str
-	waiting_text = "reading what stride knows about your data..."
+	waiting_text = "reading what stride knows about your data"
 
 	unread_text : Str -> Str
 	unread_text = |why| "stride doctor could not be read: ${why} - press R to try again"
