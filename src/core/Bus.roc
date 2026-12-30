@@ -128,6 +128,16 @@ Bus :: [].{
 		"ALTER TABLE viz_focus ADD COLUMN demo_form TEXT",
 		"ALTER TABLE viz_focus ADD COLUMN demo_muscle TEXT",
 		"ALTER TABLE viz_focus ADD COLUMN demo_why TEXT",
+		# the exercise a directive opens on the lifts tab, by its id in the
+		# library, whether or not the athlete logged it
+		"ALTER TABLE viz_directives ADD COLUMN exercise TEXT",
+		# the coach's last picks for an ask: the ask, the day it was made and
+		# what the coach left out, one row, and the picks in the coach's order,
+		# each an exercise of the library with the coach's reason. A new set
+		# replaces the last in place; the window shows them and the coach
+		# reads them back
+		"CREATE TABLE IF NOT EXISTS viz_ask (id INTEGER PRIMARY KEY CHECK (id = 1), asked TEXT NOT NULL, asked_on TEXT NOT NULL, left_out TEXT NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS viz_picks (ord INTEGER PRIMARY KEY, exercise TEXT NOT NULL, reason TEXT NOT NULL)",
 		# the window's last failed focus write, in a table of its own: the
 		# write that failed may be the focus row's, so the record of it
 		# cannot live in that row
@@ -142,18 +152,26 @@ Bus :: [].{
 	# to its last statement reaches sentinel_present; any older column set
 	# re-enters the DDL. A table that does not exist contributes nothing.
 	sentinel_sql : Str
-	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short', 'layers', 'pane', 'setting', 'place', 'map_id', 'lift', 'mistake', 'form', 'muscle')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new', 'layers', 'pane', 'week', 'setting', 'text_size', 'place', 'places', 'lift', 'demo', 'demo_mistake', 'demo_form', 'demo_muscle', 'demo_why')) AS c"
+	sentinel_sql = "SELECT (SELECT count(*) FROM sqlite_master WHERE name IN ('viz_directives', 'viz_focus', 'viz_directives_pending', 'viz_ask', 'viz_picks', 'viz_focus_error')) + (SELECT count(*) FROM pragma_table_info('viz_directives') WHERE name IN ('ghost_day', 'ghost_id', 'capture', 'result', 'family', 'short', 'layers', 'pane', 'setting', 'place', 'map_id', 'lift', 'mistake', 'form', 'muscle', 'exercise')) + (SELECT count(*) FROM pragma_table_info('viz_focus') WHERE name IN ('ghost_day', 'ghost_id', 'detail_day', 'sport', 'family', 'curve_family', 'curve_short', 'map_id', 'weather', 'sync_state', 'sync_new', 'layers', 'pane', 'week', 'setting', 'text_size', 'place', 'places', 'lift', 'demo', 'demo_mistake', 'demo_form', 'demo_muscle', 'demo_why')) AS c"
 
-	# 4 objects (viz_directives, viz_focus, viz_directives_pending,
-	# viz_focus_error) + ghost_day, ghost_id, capture, result, family,
-	# short, layers, pane, setting, place, map_id, lift, mistake, form and
-	# muscle on viz_directives (15) + ghost_day, ghost_id, detail_day, sport,
+	# 6 objects (viz_directives, viz_focus, viz_directives_pending,
+	# viz_focus_error, viz_ask, viz_picks) + ghost_day, ghost_id, capture,
+	# result, family, short, layers, pane, setting, place, map_id, lift,
+	# mistake, form, muscle and exercise on viz_directives (16) + ghost_day, ghost_id, detail_day, sport,
 	# family, curve_family, curve_short, map_id, weather, sync_state,
 	# sync_new, layers, pane, week, setting, text_size, place, places, lift,
 	# demo, demo_mistake, demo_form, demo_muscle and demo_why on viz_focus
 	# (24)
 	sentinel_present : I64
-	sentinel_present = 43
+	sentinel_present = 46
+
+	# the coach's last picks as both apps read them: the ask's one row, and
+	# the picks in the coach's order
+	picks_ask_sql : Str
+	picks_ask_sql = "SELECT CAST(asked AS TEXT) AS pa, CAST(asked_on AS TEXT) AS pd, CAST(left_out AS TEXT) AS pl FROM viz_ask WHERE id = 1"
+
+	picks_rows_sql : Str
+	picks_rows_sql = "SELECT CAST(exercise AS TEXT) AS px, CAST(reason AS TEXT) AS pr FROM viz_picks ORDER BY ord"
 
 	# a read gates the writes: a zero-row UPDATE still takes the write lock
 	has_pending_sql : Str
@@ -168,7 +186,7 @@ Bus :: [].{
 
 	# the newest fresh unconsumed row; -1 and '' stand for NULL (field not set)
 	winner_sql : Str
-	winner_sql = "SELECT id, COALESCE(view, -1) AS v, COALESCE(range, -1) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd, CAST(COALESCE(trace_day, '') AS TEXT) AS td, CAST(COALESCE(ghost_day, '') AS TEXT) AS gd, COALESCE(trace_id, -1) AS ti, COALESCE(ghost_id, -1) AS gi, CAST(COALESCE(family, '') AS TEXT) AS fm, COALESCE(short, -1) AS sh, CAST(COALESCE(capture, '') AS TEXT) AS cp, CAST(COALESCE(layers, '') AS TEXT) AS ly, CAST(COALESCE(pane, '') AS TEXT) AS pn, CAST(COALESCE(setting, '') AS TEXT) AS sg, COALESCE(place, -1) AS pl, COALESCE(map_id, -1) AS mp, CAST(COALESCE(lift, '') AS TEXT) AS lf, CAST(COALESCE(mistake, '') AS TEXT) AS mk, CAST(COALESCE(form, '') AS TEXT) AS fo, CAST(COALESCE(muscle, '') AS TEXT) AS mu FROM viz_directives WHERE consumed = 0 AND created_at >= datetime('now', '-${stale_secs.to_str()} seconds') ORDER BY id DESC LIMIT 1"
+	winner_sql = "SELECT id, COALESCE(view, -1) AS v, COALESCE(range, -1) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd, CAST(COALESCE(trace_day, '') AS TEXT) AS td, CAST(COALESCE(ghost_day, '') AS TEXT) AS gd, COALESCE(trace_id, -1) AS ti, COALESCE(ghost_id, -1) AS gi, CAST(COALESCE(family, '') AS TEXT) AS fm, COALESCE(short, -1) AS sh, CAST(COALESCE(capture, '') AS TEXT) AS cp, CAST(COALESCE(layers, '') AS TEXT) AS ly, CAST(COALESCE(pane, '') AS TEXT) AS pn, CAST(COALESCE(setting, '') AS TEXT) AS sg, COALESCE(place, -1) AS pl, COALESCE(map_id, -1) AS mp, CAST(COALESCE(lift, '') AS TEXT) AS lf, CAST(COALESCE(mistake, '') AS TEXT) AS mk, CAST(COALESCE(form, '') AS TEXT) AS fo, CAST(COALESCE(muscle, '') AS TEXT) AS mu, CAST(COALESCE(exercise, '') AS TEXT) AS ex FROM viz_directives WHERE consumed = 0 AND created_at >= datetime('now', '-${stale_secs.to_str()} seconds') ORDER BY id DESC LIMIT 1"
 
 	# older unconsumed rows close as superseded; the winner stays PENDING
 	# until the frame that applies it reports back through mark_sql, so a
@@ -596,8 +614,8 @@ expect {
 }
 
 # the sentinel reads the catalog's column structure for both tables, not
-# the text of a CREATE statement, and its target is the four objects plus
-# the columns it names on each table: fifteen on viz_directives,
+# the text of a CREATE statement, and its target is the six objects plus
+# the columns it names on each table: sixteen on viz_directives,
 # twenty-four on viz_focus, each one a column some migration appended, named in the list
 # of the table it belongs to
 expect {
@@ -612,10 +630,10 @@ expect {
 	}
 	Str.contains(directives_part, "pragma_table_info('viz_directives')")
 		and List.len(parts) == 2
-		and Bus.sentinel_present == 4 + 15 + 24
-		and List.all(["'ghost_day'", "'ghost_id'", "'capture'", "'result'", "'family'", "'short'", "'layers'", "'pane'", "'setting'", "'place'", "'map_id'", "'lift'", "'mistake'", "'form'", "'muscle'"], |c| Str.contains(directives_part, c))
+		and Bus.sentinel_present == 6 + 16 + 24
+		and List.all(["'ghost_day'", "'ghost_id'", "'capture'", "'result'", "'family'", "'short'", "'layers'", "'pane'", "'setting'", "'place'", "'map_id'", "'lift'", "'mistake'", "'form'", "'muscle'", "'exercise'"], |c| Str.contains(directives_part, c))
 		and List.all(["'ghost_day'", "'ghost_id'", "'detail_day'", "'sport'", "'family'", "'curve_family'", "'curve_short'", "'map_id'", "'weather'", "'sync_state'", "'sync_new'", "'layers'", "'pane'", "'week'", "'setting'", "'text_size'", "'place'", "'places'", "'lift'", "'demo'", "'demo_mistake'", "'demo_form'", "'demo_muscle'", "'demo_why'"], |c| Str.contains(focus_part, c))
-		and Str.contains(Bus.winner_sql, "AS sg, COALESCE(place, -1) AS pl, COALESCE(map_id, -1) AS mp, CAST(COALESCE(lift, '') AS TEXT) AS lf, CAST(COALESCE(mistake, '') AS TEXT) AS mk, CAST(COALESCE(form, '') AS TEXT) AS fo, CAST(COALESCE(muscle, '') AS TEXT) AS mu FROM") and Str.contains(Bus.focus_upsert_sql, "setting = excluded.setting")
+		and Str.contains(Bus.winner_sql, "AS sg, COALESCE(place, -1) AS pl, COALESCE(map_id, -1) AS mp, CAST(COALESCE(lift, '') AS TEXT) AS lf, CAST(COALESCE(mistake, '') AS TEXT) AS mk, CAST(COALESCE(form, '') AS TEXT) AS fo, CAST(COALESCE(muscle, '') AS TEXT) AS mu, CAST(COALESCE(exercise, '') AS TEXT) AS ex FROM") and Str.contains(Bus.focus_upsert_sql, "setting = excluded.setting")
 		and Str.contains(Bus.focus_upsert_sql, "text_size = excluded.text_size, place = excluded.place, places = excluded.places, lift = excluded.lift, demo = excluded.demo, demo_mistake = excluded.demo_mistake, demo_form = excluded.demo_form, demo_muscle = excluded.demo_muscle, demo_why = excluded.demo_why") and !Str.contains(directives_part, "'text_size'")
 		and !Str.contains(focus_part, "'capture'") and !Str.contains(directives_part, "'sport'")
 }
