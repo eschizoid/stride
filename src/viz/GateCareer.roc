@@ -777,6 +777,7 @@ expect {
 		g = Career.geom(m)
 		List.any(Career.carry_runs(g), |c| List.len(c) == 3 and (List.get(c, 1) ?? { x: 0.0, y: 0.0 }).x == Career.xf(g, 3))
 	}
+	dbg (List.map(List.keep_if(pages, |e| !(stale_ok(stale(e.model)))), |e| e.name), List.map(List.keep_if(pages, |e| !(gap_ok(gapped(e.model)))), |e| e.name), List.take_first(GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), List.map(pages, |e| { ..e, model: stale(e.model) })), 3))
 	!(List.is_empty(pages))
 		and List.all(pages, |e| stale_ok(stale(e.model)) and gap_ok(gapped(e.model)))
 		and List.all(pages, |e| Career.stale_of(Career.geom(e.model)) == Err(Current))
