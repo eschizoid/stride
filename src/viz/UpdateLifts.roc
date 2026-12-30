@@ -67,7 +67,7 @@ UpdateLifts :: [].{
 	step = |{ model, d, keys, m0, view, wheel_by, lift, measure }| {
 		st = model.lifts
 		at_lift = match asked(model, lift) {
-			Ok(n) => { ..st, open: n, find: { on: Bool.False, query: "" } }
+			Ok(n) => { ..st, open: n, find: { on: Bool.False, query: "", before: "" } }
 			Err(_) => st
 		}
 		if view != 9 {
@@ -152,7 +152,7 @@ UpdateLifts :: [].{
 		st = model.lifts
 		ls = LiftList.steps(model)
 		if slash_typed(keys) {
-			{ ..st, open, find: { on: Bool.True, query: "" } }
+			{ ..st, open, find: { on: Bool.True, query: "", before: open } }
 		} else if d.is_key_pressed(KeyDown) or d.is_key_pressed(KeyN) {
 			{ ..st, open: stepped(ls, open, 1) }
 		} else if d.is_key_pressed(KeyUp) {
@@ -166,7 +166,7 @@ UpdateLifts :: [].{
 	# system delivered them: a letter joins the field and opens the best
 	# match, backspace takes the last letter back, up and down step among
 	# the matches, ENTER closes the field on the lift it opened, and ESC
-	# closes it.
+	# closes it on the lift open before the slash opened it.
 	typed : Ui.Model, Devices.Snapshot, Str -> StateLifts.State
 	typed = |model, keys, open0|
 		(
@@ -183,17 +183,17 @@ UpdateLifts :: [].{
 						match e {
 							Text(t) => {
 								q = Str.concat(s.find.query, MapList.ascii_of(t))
-								{ ..acc, st: { ..s, open: best(q), find: { on: Bool.True, query: q } } }
+								{ ..acc, st: { ..s, open: best(q), find: { ..s.find, on: Bool.True, query: q } } }
 							}
 							KeyPressed(KeyBackspace) => {
 								q = backspaced(s.find.query)
-								{ ..acc, st: { ..s, open: if (q == "") s.open else best(q), find: { on: Bool.True, query: q } } }
+								{ ..acc, st: { ..s, open: if (q == "") s.open else best(q), find: { ..s.find, on: Bool.True, query: q } } }
 							}
 							KeyPressed(KeyDown) => { ..acc, st: { ..s, open: stepped(steps(s.find.query), s.open, 1) } }
 							KeyPressed(KeyUp) => { ..acc, st: { ..s, open: stepped(steps(s.find.query), s.open, -1) } }
-							KeyPressed(KeyEnter) => { st: { ..s, find: { on: Bool.False, query: "" } }, done: Bool.True }
-							KeyPressed(KeyKpEnter) => { st: { ..s, find: { on: Bool.False, query: "" } }, done: Bool.True }
-							KeyPressed(KeyEscape) => { st: { ..s, find: { on: Bool.False, query: "" } }, done: Bool.True }
+							KeyPressed(KeyEnter) => { st: { ..s, find: { on: Bool.False, query: "", before: "" } }, done: Bool.True }
+							KeyPressed(KeyKpEnter) => { st: { ..s, find: { on: Bool.False, query: "", before: "" } }, done: Bool.True }
+							KeyPressed(KeyEscape) => { st: { ..s, open: if (s.find.before == "") s.open else s.find.before, find: { on: Bool.False, query: "", before: "" } }, done: Bool.True }
 							_ => acc
 						}
 					}

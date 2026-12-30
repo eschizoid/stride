@@ -25,15 +25,15 @@ SI. Rowing and swim paces keep /500m and /100m in every unit culture.
 
 Every view carries a thin XP rail on the panel's left edge. Career hours set an athlete level (reaching level L takes
 5·L·(L+1) hours, so each level costs ten hours more than the last), the rail fills with progress through the current
-level, and the level number sits at its foot under the word "level". Hovering the rail opens the sheet: the level and
-the hours trained, hours to the next level, and the current training streak in consecutive Mon–Sun weeks with any load.
-The detail lives where it belongs — the career view wears the level chip, XP bar and streak flame, and marks each
-sport's peak fitness in gold on its fitness line; the plan view turns the week into a row of seven pips (one per
-weekday, Monday first, colored by what became of that day, gold when done, pulsing when every session is done); and the
-form board wears the form verdict as a status chip naming the band `stride summary` names for the same value, from the
-same TSB the teal line ends on (ADR 0030). The chip is too narrow for the CLI's longer labels, so it carries each band's
-short form: very high fatigue / training-block fatigue / balanced / fresh / fresh, as after a taper / fresh, fitness
-falling.
+level, and the level number alone sits at its foot, centred on the meter and at least 4 points inside the pane. Hovering
+the rail opens the sheet: the level and the hours trained, hours to the next level, and the current training streak in
+consecutive Mon–Sun weeks with any load. The detail lives where it belongs — the career view wears the level chip, XP
+bar and streak flame, and marks each sport's peak fitness in gold on its fitness line; the plan view turns the week into
+a row of seven pips (one per weekday, Monday first, colored by what became of that day, gold when done, pulsing when
+every session is done); and the form board wears the form verdict as a status chip naming the band `stride summary`
+names for the same value, from the same TSB the teal line ends on (ADR 0030). The chip is too narrow for the CLI's
+longer labels, so it carries each band's short form: very high fatigue / training-block fatigue / balanced / fresh /
+fresh, as after a taper / fresh, fitness falling.
 
 ## What the form board shows
 
@@ -372,10 +372,10 @@ field that keeps none says so and counts the lifts logged.
 
 A click on a row opens its lift; down or N opens the next lift in the list and up the one before it; while the field is
 open a letter opens the best match, up and down step among the matches, backspace takes a letter back, ENTER closes the
-field on the lift it opened and ESC closes it, and the field takes every key, as a settings field does, so ESC never
-quits (`UpdateLifts`). A lift opened by a key or a directive scrolls its row into view. The open lift is kept by its
-name, so a reload keeps it, and with no lift named the list's first is open. A key works whether or not the footer names
-it.
+field on the lift it opened and ESC closes it on the lift open before the slash, and the field takes every key, as a
+settings field does, so ESC never quits (`UpdateLifts`). A lift opened by a key or a directive scrolls its row into
+view. The open lift is kept by its name, so a reload keeps it, and with no lift named the list's first is open. A key
+works whether or not the footer names it.
 
 The stage (`LiftStage`) is the open lift's movement on a 3D body while one is drawn for it (the lift demo, below). A
 lift with no movement keeps the stage for words saying why (`no 3D movement matches this lift for certain`,
@@ -420,7 +420,7 @@ row of its name and a bar 36 long at most, from the strip's left edge in the fir
 square at its baseline and rounded at its value end, scaled to the muscle that works most, in the body's muscle colour,
 all faint while a mistake is shown; a click on a muscle's row shows that muscle alone. A card too short for all of it
 drops from the end, the muscles first, whole rows from the end, the most working kept, while their heading and a row
-still fit, then the strip, then facts from the bottom, and ends in `2 more below: the window is too short`
+still fit, then the strip, then facts from the bottom, and ends in `2 more below - make the window taller`
 (`2 more below` where the words do not fit). While no lift has its sets logged one card spans the stage's and the
 numbers' columns and says once, at 13 points, what stands there and what fills it: a set line such as `3 x 10 • 18 kg`
 pasted under the lift's name in a session's description on Strava, then U to sync, since a description reaches stride

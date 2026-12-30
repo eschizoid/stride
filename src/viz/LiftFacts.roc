@@ -352,7 +352,10 @@ LiftFacts :: [].{
 			} else {
 				head = Wrap.to_room(measure, if (f.tail == "") f.value else "${f.value},", fact_size, Data, room.w)
 				tail = if (f.tail == "") [] else Wrap.to_room(measure, f.tail, fact_size, Data, room.w)
-				hl = List.map_with_index(head, |t, i| line(t, right, y + fact_pitch + value_drop + U64.to_f32(i) * value_pitch, Right, fact_size, Data, tone_c(f.tone)))
+				# a reason in words wraps from the label's edge, a value from the right
+				vx = if (f.tone == Reason) room.x else right
+				valign = if (f.tone == Reason) Left else Right
+				hl = List.map_with_index(head, |t, i| line(t, vx, y + fact_pitch + value_drop + U64.to_f32(i) * value_pitch, valign, fact_size, Data, tone_c(f.tone)))
 				tl = List.map_with_index(tail, |t, i| line(t, right, y + fact_pitch + value_drop + U64.to_f32(List.len(head) + i) * value_pitch, Right, fact_size, Data, tone_c(f.tail_tone)))
 				{ lines: List.concat(hl, tl), h: fact_pitch + U64.to_f32(List.len(head) + List.len(tail)) * value_pitch }
 			}
@@ -399,13 +402,15 @@ LiftFacts :: [].{
 		}
 	}
 
-	# the one-rep max, its trend and the note under them
+	# the one-rep max, the note on how it is read right under it, then its
+	# trend
 	orm_block : Scene.Measure, Db.StrengthView, Bool, Db.Lift, Labels.Rect, F32 -> Block
 	orm_block = |measure, sv, connected, l, room, y| {
 		a = row(measure, e1rm_fact(sv.mass, connected, l), room, y)
-		b = row(measure, trend_fact(sv.mass, sv.today, l), room, y + a.h)
-		n = small(measure, note_lines(l), room, y + a.h + b.h + 2, small_pitch)
-		block(List.join([a.lines, b.lines, n.lines]), a.h + b.h + 2 + n.h)
+		n = small(measure, note_lines(l), room, y + a.h + 2, small_pitch)
+		gap = if (List.is_empty(n.lines)) 0.0 else 2.0 + n.h
+		b = row(measure, trend_fact(sv.mass, sv.today, l), room, y + a.h + gap)
+		block(List.join([a.lines, n.lines, b.lines]), a.h + gap + b.h)
 	}
 
 	# The strip of the lift's heaviest weight each day (LiftPage.series_of)
@@ -481,7 +486,7 @@ LiftFacts :: [].{
 	# left out, and why where the room holds the words
 	more_line : Scene.Measure, U64, F32 -> Str
 	more_line = |measure, n, w| {
-		long = "${U64.to_str(n)} more below: the window is too short"
+		long = "${U64.to_str(n)} more below - make the window taller"
 		if (measure(long, small_size, Data) <= w) long else "${U64.to_str(n)} more below"
 	}
 
@@ -806,7 +811,7 @@ expect {
 	beside.h == 17.0 and List.len(beside.lines) == 2
 		and under.h == 32.0 and List.map(under.lines, |l| l.y) == [2.5, 18.5, 18.5] and List.map(under.lines, |l| l.color) == [Theme.ink_faint, Theme.ink, Theme.tsb_c]
 		and List.all(long.lines, |l| !(Str.contains(l.text, "...")) and m(l.text, 12.0, Data) <= 150.0) and long.h == 17.0 + 3.0 * 15.0
-		and LiftFacts.more_line(m, 2, 400.0) == "2 more below: the window is too short" and LiftFacts.more_line(m, 2, 100.0) == "2 more below"
+		and LiftFacts.more_line(m, 2, 400.0) == "2 more below - make the window taller" and LiftFacts.more_line(m, 2, 100.0) == "2 more below"
 }
 
 # a lift whose sets were stored before stride kept their sides says what

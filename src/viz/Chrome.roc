@@ -526,8 +526,8 @@ Chrome :: [].{
 		}
 	}
 
-	# The XP rail's column at the panel's left: the rail, and the word
-	# "level" with the level number under its foot, all end before this x.
+	# The XP rail's column at the panel's left: the rail and the level
+	# number under its foot both end before this x.
 	# A view's text on the rail's rows starts a gap past it, so it never
 	# reads as one line with the gauge's words.
 	gauge_col_w : F32
@@ -536,13 +536,13 @@ Chrome :: [].{
 	gauge_gap : F32
 	gauge_gap = 12.0
 
-	# the gauge's word "level" and a gap right of it: a mark on every view,
-	# so no view's text runs into the word or reads as one line with it
+	# the gauge's foot and a gap right of it: a mark on every view, so no
+	# view's text runs into the level number or reads as one line with it
 	gauge_zone : { w : F32, h : F32 } -> Labels.Rect
 	gauge_zone = |win| { x: 0.0, y: win.h - 52.0, w: 45.0, h: 13.0 }
 
 	# the XP rail's level number under the rail's foot, when the athlete has
-	# any hours at all; the word "level" above it names the gauge
+	# any hours at all
 	rail_level : Ui.Model -> Try(Str, [NoHours])
 	rail_level = |model| {
 		hours = Hud.total_hours(model.career_sports)
@@ -609,7 +609,12 @@ Chrome :: [].{
 			Err(_) => []
 		}
 		lvl = match rail_level(model) {
-			Ok(t) => [Scene.fixed(measure, Scene.data("level", 9.0, Theme.ink_muted), { x: 23.0, y: win.h - 50.0, align: Center }, gauge_zone(win)), Scene.fixed(measure, Scene.data(t, 10.0, Theme.gold_c), { x: 23.0, y: win.h - 38.0, align: Center }, panel)]
+			Ok(t) => {
+				# the number alone, centred on the meter, held 4 inside the pane
+				hw = measure(t, 10.0, Data) / 2.0
+				cx = F32.max(Hud.meter_x, panel.x + 4.0 + hw)
+				[Scene.fixed(measure, Scene.data(t, 10.0, Theme.gold_c), { x: cx, y: win.h - 38.0, align: Center }, panel)]
+			}
 			Err(_) => []
 		}
 		List.join([head, nav_labels, rec, lvl])

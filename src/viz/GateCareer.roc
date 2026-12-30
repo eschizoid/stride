@@ -625,7 +625,7 @@ expect {
 
 # On the career view no legend text shares the rail's column: in both
 # faces at every size, every text in the strip's card starts a gap past
-# the column the rail and its "level" end in, and some page writes one.
+# the column the rail and its level number end in, and some page writes one.
 expect {
 	ok = |measure| List.all(GateCareer.career_models, |f| List.all(GateCareer.strip_band(f.model, measure), |p| p.box.x >= Chrome.gauge_col_w + Chrome.gauge_gap - 0.01))
 	ok(GateKit.measure) and ok(GateKit.builtin_measure) and List.any(GateCareer.career_models, |f| !(List.is_empty(GateCareer.strip_band(f.model, GateKit.measure))))
