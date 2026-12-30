@@ -139,6 +139,19 @@ Career :: [].{
 		if (word == "") quantity else if (width(full) <= room) full else quantity
 	}
 
+	# A sport that records no distance shows its average session in the
+	# distance's place, never a bare dash: its moving time, held in tenths of
+	# an hour, over its sessions, in whole minutes under two hours, else in
+	# hours to the tenth.
+	average_text : I64, I64 -> Str
+	average_text = |h10, sessions|
+		if sessions <= 0 {
+			"-"
+		} else {
+			mins = (h10 * 6 + sessions // 2) // sessions
+			if (mins < 120) "${I64.to_str(mins)} min" else "${I64.to_str(mins // 60)}.${I64.to_str((mins % 60) // 6)} h"
+		}
+
 	# a spine value at its kind's resolution (Db.spine_scale), in its
 	# family's own units - and, for the kilometre family, the ATHLETE's
 	# units. Power reads as watts; pace converts the stored SPEED to time
@@ -295,23 +308,27 @@ Career :: [].{
 	legend_rows_most : U64
 	legend_rows_most = 5
 
-	# a share of every session, in tenths of a percent rounded half up, as
-	# "43.4%"
+	# a share of every session in whole percents rounded half up, as "43%",
+	# and a sliver that rounds to none as "under 1%", never 0
 	share_text : I64, I64 -> Str
 	share_text = |n, total|
-		if total <= 0 {
-			"0.0%"
+		if total <= 0 or n <= 0 {
+			"0%"
 		} else {
-			t = (n * 2000 + total) // (2 * total)
-			"${I64.to_str(t // 10)}.${I64.to_str(t % 10)}%"
+			p = (n * 200 + total) // (2 * total)
+			if (p == 0) "under 1%" else "${I64.to_str(p)}%"
 		}
+
+	# a sport's count of sessions with its unit
+	count_text : I64 -> Str
+	count_text = |n| if (n == 1) "1 session" else "${Db.grouped(n)} sessions"
 
 	Entry : { sport : Str, name : Str, count : Str, share : Str }
 
 	entries_of : List({ sport : Str, sessions : I64 }) -> List(Entry)
 	entries_of = |segs| {
 		total = List.fold(segs, 0.I64, |a, s| a + s.sessions)
-		List.map(segs, |s| { sport: s.sport, name: sport_word(s.sport), count: Db.grouped(s.sessions), share: share_text(s.sessions, total) })
+		List.map(segs, |s| { sport: s.sport, name: sport_word(s.sport), count: count_text(s.sessions), share: share_text(s.sessions, total) })
 	}
 
 	# the budget of the widest of a list of strings
@@ -491,10 +508,9 @@ Career :: [].{
 	subtitle : Ui.Model -> Str
 	subtitle = |model| {
 		cur = spine_at(model.career.spines, model.career.spine_idx)
-		# a Narrow view (Theme.width) leaves the F key to the hint line
-		switch_note = if (List.len(model.career.spines) > 1 and !(Theme.narrow(model.win.w))) "   F  next sport" else ""
+		# the F key that steps the pages is named on the hint line alone
 		if (cur.fam == "") "career - every month since the first session"
-		else "career - ${page_word(cur)}${switch_note}"
+		else "career - ${page_word(cur)}"
 	}
 
 	# ── the kind control. A family can carry more than one threshold kind
@@ -953,12 +969,12 @@ Career :: [].{
 	xf : Geom, U64 -> F32
 	xf = |g, i| g.plot_l + (U64.to_f32(i) + 0.5 + g.lead) / g.shown * g.plot_w
 
-	# a fitness the page would write as more than zero: a sport whose every
+	# a fitness that rounds to a whole point or more: a sport whose every
 	# month reads 0 has sessions and no scored load (lifts unrated, runs
 	# with no heart rate), and its fitness panel says so rather than draw a
 	# line along the floor
 	scored_fit : I64 -> Bool
-	scored_fit = |fit| fit_word(fit) != "0" and fit > 0
+	scored_fit = |fit| fit >= 5
 
 	# what an unscored fitness panel says, by what would score the sport
 	unscored_text : Str -> Str
@@ -1021,9 +1037,10 @@ Career :: [].{
 	yfit : Geom, I64 -> F32
 	yfit = |g, v| g.line_bot - (I64.to_f32(v) / I64.to_f32(g.fit_span)) * (g.line_bot - g.line_top)
 
-	# a fitness in tenths as the page says it, whole
+	# a fitness in tenths as the page says it: whole from 10, and to the
+	# tenth under 10, so a small fitness never reads as 0
 	fit_word : I64 -> Str
-	fit_word = |v| I64.to_str((v + 5) // 10)
+	fit_word = |v| if (v >= 95) I64.to_str((v + 5) // 10) else "${I64.to_str(v // 10)}.${I64.to_str(v % 10)}"
 
 	# a month key, YYYY-MM, as the page says it
 	month_name : Str -> Str
@@ -1693,7 +1710,7 @@ Career :: [].{
 	}
 
 	# The points the chart labels: the fitness line's latest month and its
-	# peak (one label when they are the same month, "now 32, peak"), and the
+	# peak (one label when they are the same month, "now 32, its highest"), and the
 	# threshold's best, each a dot in its colour (gold for the peak, the
 	# highlight for the best) beside its value in ink.
 	milestones : [Metric, Imperial], Geom -> List(Chart.Stated)
@@ -1923,8 +1940,16 @@ Career :: [].{
 	prio_year : U64
 	prio_year = 3
 
+	# the footer: F steps the pages, so it is named only while there is more
+	# than one
+	hint_of : Ui.Model -> Str
+	hint_of = |model| if (List.len(model.career.spines) > 1) hint_text else "click  finish drawing   ${hint_tail}"
+
+	hint_tail : Str
+	hint_tail = "TAB  ${Chrome.tab_word(8)}   R  reload   U  update   S  screenshot   Ctrl +/-  resize   ESC  quit"
+
 	hint_text : Str
-	hint_text = "click  finish drawing   F  sport   TAB  ${Chrome.tab_word(8)}   R  reload   U  update   S  screenshot   Ctrl +/-  resize   ESC  quit"
+	hint_text = "click  finish drawing   F  next page   ${hint_tail}"
 
 	# a career with no month names the command that fills it, and R loads
 	# what that command wrote; one month is a history too short for a line
@@ -1932,7 +1957,7 @@ Career :: [].{
 	empty_text = "no history yet - run stride setup in a terminal to connect Strava, then press R"
 
 	one_month_text : Str
-	one_month_text = "one month on record so far - the chart draws from the second"
+	one_month_text = "one month on record so far - the charts start once a second month is in"
 
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {
@@ -1958,7 +1983,7 @@ Career :: [].{
 			}
 		head = [
 			fix(Scene.data(subtitle(model), 14.0, ink_muted), 36.0, 70.0, Left, panel),
-			fix(Chrome.hint(model, measure, Scene.data(hint_text, 13.0, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel),
+			fix(Chrome.hint(model, measure, Scene.data(hint_of(model), 13.0, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel),
 		]
 		g = geom(model)
 		# a page with under two months writes its one line in the chart's
@@ -2017,7 +2042,7 @@ Career :: [].{
 		# empty, when the sport does not carry the quantity
 		cards = [
 			{ v: time_text(ease_i(tot.h10), tot.h10), c: "moving time" },
-			{ v: if (tot.m <= 0.0) "-" else dist_text(dist_v * F32.to_f64(g.p), Units.dist_unit(units)), c: "distance" },
+			if (tot.m <= 0.0) { v: average_text(tot.h10, tot.ss), c: "average session" } else { v: dist_text(dist_v * F32.to_f64(g.p), Units.dist_unit(units)), c: "distance" },
 			{ v: Db.grouped(ease_i(tot.ss)), c: "sessions" },
 			{ v: Db.grouped(ease_i(trained)), c: "months trained" },
 		]
@@ -2342,9 +2367,10 @@ expect {
 	Career.spine_at(two, 0).fam == "Ride" and Career.spine_at(two, 1).fam == "Rowing" and Career.spine_at(two, 2).fam == "Ride" and Career.spine_at(two, 7).fam == "Rowing" and Career.spine_at([], 3).fam == ""
 }
 
-# a share is written to a tenth of a percent, rounded half up, and a
-# sport's sliver of two sessions in 514 still reads as a share
-expect Career.share_text(223, 514) == "43.4%" and Career.share_text(2, 514) == "0.4%" and Career.share_text(1, 3) == "33.3%" and Career.share_text(1, 2000) == "0.1%" and Career.share_text(0, 5) == "0.0%" and Career.share_text(3, 0) == "0.0%"
+# a share is written in whole percents, rounded half up, beside its count
+# of sessions, and a sport's sliver of two sessions in 514 still reads as a
+# share
+expect Career.share_text(223, 514) == "43%" and Career.share_text(2, 514) == "under 1%" and Career.share_text(1, 3) == "33%" and Career.share_text(1, 2) == "50%" and Career.share_text(0, 5) == "0%" and Career.share_text(3, 0) == "0%" and Career.count_text(104) == "104 sessions" and Career.count_text(1) == "1 session"
 
 # The legend takes the width's most columns that its widest entry's budget
 # fits, and runs down them: five sports in one row of five across a Full
@@ -2532,7 +2558,7 @@ expect {
 	mo = |v| { month: "2026-01", load: 100, spine_v: v, fit: 100, partial: Bool.False }
 	Career.bests_of([mo(0), mo(770), mo(770), mo(0), mo(770)]) == [{ i: 1, v: 770 }]
 		and Career.bests_of([mo(1790), mo(1850), mo(1700), mo(1850), mo(2710), mo(2350)]) == [{ i: 0, v: 1790 }, { i: 1, v: 1850 }, { i: 4, v: 2710 }]
-		and Career.month_name("2023-04") == "Apr 2023" and Career.fit_word(375) == "38"
+		and Career.month_name("2023-04") == "Apr 2023" and Career.average_text(80, 10) == "48 min" and Career.average_text(0, 0) == "-" and Career.average_text(300, 10) == "3.0 h" and Career.fit_word(375) == "38" and Career.fit_word(3) == "0.3" and Career.fit_word(94) == "9.4" and Career.fit_word(95) == "10"
 }
 
 # a threshold panel draws its line from its second measured month, a

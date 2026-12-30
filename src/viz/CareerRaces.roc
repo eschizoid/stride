@@ -143,7 +143,7 @@ CareerRaces :: [].{
 	# prediction and who reads it, in words an athlete acts on without a
 	# terminal
 	note_text : Str
-	note_text = "each time is the fastest stretch of its run - a hard one, a quarter of it above zone 3, or a race you marked predicts your times at the distances near it, which the coach reads for you"
+	note_text = "Each time is the fastest stretch inside a run. A hard run (a quarter of it above zone 3) or a race you marked also predicts your times at nearby distances: ask the coach for them."
 
 	# the room between the title's top and the column heads', between rows,
 	# and between the note's lines
@@ -269,7 +269,7 @@ expect {
 		and List.all([Races.name("1k"), "5K", "10K", "half marathon", "marathon", "6:12", "6:12 ${per_km}", "3 May 2026", "5.2 ${km}"], |w| List.contains(words, w))
 		and List.count_if(words, |w| w == CareerRaces.not_run) == 4
 		and List.all(spots, |s| s.x >= 80.0 and s.x + s.w <= 880.01 and s.y >= 196.0 and s.y + 13.0 <= 464.0)
-		and List.any(words, |w| Str.starts_with(w, "each time is the fastest stretch"))
+		and List.any(words, |w| Str.starts_with(w, "Each time is the fastest stretch"))
 }
 
 # A distance without a time says why in its time column: a 5 km race

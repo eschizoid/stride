@@ -717,7 +717,7 @@ expect {
 		keys = List.map(Career.owned(m, measure), |o| o.key)
 		top = List.fold(List.map((Career.spine_at(m.career.spines, m.career.spine_idx)).rows, |r| r.fit), 0.I64, |a, f| if (f > a) f else a)
 		w = Career.fit_word(top)
-		List.len(List.keep_if(keys, |k| k == "'now ${w}, peak'")) == 1 and !(List.contains(keys, "'now ${w}'")) and !(List.contains(keys, "'peak ${w}'"))
+		List.len(List.keep_if(keys, |k| k == "'now ${w}, its highest'")) == 1 and !(List.contains(keys, "'now ${w}'")) and !(List.contains(keys, "'peak ${w}'"))
 	}
 	!(List.is_empty(ride)) and List.all(ride, |e| labelled(e, GateKit.measure) and labelled(e, GateKit.builtin_measure))
 }

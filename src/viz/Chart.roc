@@ -791,7 +791,7 @@ Chart :: [].{
 							|s, k|
 								if k == i {
 									dot = if (s.dot == color(Highlight) or v.kind == Best) color(Highlight) else if (s.dot == color(Reward) or v.kind == Peak) color(Reward) else s.dot
-									{ ..s, text: if (kind_word(v.kind) == "") s.text else "${s.text}, ${kind_word(v.kind)}", dot }
+									{ ..s, text: if (kind_word(v.kind) == "") s.text else if (v.kind == Peak) "${s.text}, its highest" else "${s.text}, ${kind_word(v.kind)}", dot }
 								} else {
 									s
 								},
