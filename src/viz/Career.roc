@@ -220,12 +220,41 @@ Career :: [].{
 	strip_min_w : F32
 	strip_min_w = 8.0
 
+	# Families with no colour of their own all wear the same faint ink, so
+	# side by side they would read as one segment: two or more fold into one
+	# `other` segment, its sport naming them (other_prefix), which its key
+	# item lists ("other (soccer, sail, alpine ski)").
+	fold_colourless : List({ sport : Str, sessions : I64 }) -> List({ sport : Str, sessions : I64 })
+	fold_colourless = |fams| {
+		grey = |f| f.sport != "other" and Theme.sport_color(f.sport) == Theme.other_c
+		greys = List.keep_if(fams, grey)
+		if List.len(greys) < 2 {
+			fams
+		} else {
+			List.append(List.keep_if(fams, |f| !(grey(f))), { sport: "${other_prefix}${Str.join_with(List.map(greys, |f| f.sport), ",")}", sessions: List.fold(greys, 0.I64, |a, f| a + f.sessions) })
+		}
+	}
+
+	other_prefix : Str
+	other_prefix = "other:"
+
+	# a segment's name in its key item: its sport's word, or for the folded
+	# colourless sports "other" and the sports it holds
+	segment_name : Str -> Str
+	segment_name = |sport|
+		if Str.starts_with(sport, other_prefix) {
+			"other (${Str.join_with(List.map(Str.split_on(Str.drop_prefix(sport, other_prefix), ","), sport_word), ", ")})"
+		} else {
+			sport_word(sport)
+		}
+
 	# the strip's segments: families at or above strip_min_pct keep their
 	# own segment in the order given; two or more below it fold into one
 	# `other` segment at the end. A single small family keeps its own name,
 	# since folding one family into `other` would only hide which it is.
 	strip_segments : List({ sport : Str, sessions : I64 }) -> List({ sport : Str, sessions : I64 })
-	strip_segments = |fams| {
+	strip_segments = |given| {
+		fams = fold_colourless(given)
 		total = List.fold(fams, 0.I64, |a, f| a + f.sessions)
 		small = |f| f.sessions * 100 < total * strip_min_pct
 		kept = List.keep_if(fams, |f| !small(f))
@@ -329,7 +358,7 @@ Career :: [].{
 	entries_of : List({ sport : Str, sessions : I64 }) -> List(Entry)
 	entries_of = |segs| {
 		total = List.fold(segs, 0.I64, |a, s| a + s.sessions)
-		List.map(segs, |s| { sport: s.sport, name: sport_word(s.sport), count: count_text(s.sessions), share: share_text(s.sessions, total) })
+		List.map(segs, |s| { sport: s.sport, name: segment_name(s.sport), count: count_text(s.sessions), share: share_text(s.sessions, total) })
 	}
 
 	# the budget of the widest of a list of strings
@@ -2788,4 +2817,15 @@ expect {
 		and List.len(three) <= 3 and Str.ends_with(all(three), "stride mark <id> css") and Str.contains(all(three), "no swimming session")
 		and all(Career.reason_fit(Career.not_set, reason, "", 60, 2)) == "not set - no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3"
 		and all(Career.panel_note(Metric, { fam: "Ride", kind: Career.no_trend, rows: [{ month: "2025-05", load: 100, spine_v: 0, fit: 100, partial: Bool.False }] }, { why: reason, next }, 60, 2)) == "not set - a marked css test sets one: stride mark <id> css"
+}
+
+# sports with no colour of their own fold into one segment with one key
+# item naming them, never several grey segments that read as one
+expect {
+	got = Career.strip_segments([{ sport: "Ride", sessions: 500 }, { sport: "Soccer", sessions: 20 }, { sport: "Sail", sessions: 15 }, { sport: "AlpineSki", sessions: 8 }])
+	names = List.map(Career.entries_of(got), |e| e.name)
+	List.len(got) == 2
+		and (List.last(got)).map_ok(|s| s.sessions) == Ok(43)
+		and (List.last(names)).map_ok(|n| Str.starts_with(n, "other (") and Str.contains(n, "soccer")) == Ok(Bool.True)
+		and Career.strip_segments([{ sport: "Ride", sessions: 500 }, { sport: "Soccer", sessions: 20 }]) == [{ sport: "Ride", sessions: 500 }, { sport: "Soccer", sessions: 20 }]
 }
