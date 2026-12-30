@@ -1118,3 +1118,17 @@ expect {
 		and !(List.any(Career.boxes(ride), |b| Str.contains(b.key, "sport strip")))
 		and (cb.y + cb.h - (600.0 - Theme.card_floor)).abs() < 0.01
 }
+
+# a history under eight months names every month under its slot, never a
+# lone year, and its running month says so far
+expect {
+	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
+	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power")
+	short = |m| { ..m, career: { ..m.career, spines: List.map(m.career.spines, |sp| { ..sp, rows: List.take_last(sp.rows, 3) }) } }
+	named = |m| {
+		g = Career.geom(m)
+		texts = List.map(Career.month_texts(g, GateKit.measure, Career.chart_box(m)), |l| l.item.text)
+		List.len(texts) == 3 and List.all(List.map_with_index(g.months, |mo, i| { mo, i }), |x| (List.get(texts, x.i)).map_ok(|t| Str.starts_with(t, Str.from_utf8_lossy(List.take_first(Str.to_utf8(Career.month_name(x.mo.month)), 3)))) == Ok(Bool.True))
+	}
+	!(List.is_empty(pages)) and List.all(pages, |e| named(short(e.model)))
+}

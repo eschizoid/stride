@@ -1179,6 +1179,18 @@ Career :: [].{
 	no_panel : Db.CareerSpine -> Bool
 	no_panel = |cur| threshold_how(cur.fam, cur.kind) == NoThreshold and !(CareerWork.is_work(cur.kind)) and !(CareerRaces.is_races(cur.kind)) and cur.kind != "tonnage"
 
+	# each month of a short history named under its slot on the year row,
+	# its three letters, the running month's with "so far"
+	month_texts : Geom, Scene.Measure, Labels.Rect -> List(Labels.Label(Scene.Item))
+	month_texts = |g, measure, card|
+		List.map_with_index(
+			g.months,
+			|m, i| {
+				name = Str.from_utf8_lossy(List.take_first(Str.to_utf8(month_name(m.month)), 3))
+				Scene.fixed(measure, Scene.data(if (m.partial) "${name} so far" else name, 11.0, Theme.ink_faint), { x: xf(g, i), y: g.bars_bot + 6.0, align: Center }, card)
+			},
+		)
+
 	# the threshold panel's title, naming the quantity and the sport
 	strip_title : [Metric, Imperial], Db.CareerSpine -> Str
 	strip_title = |units, cur|
@@ -2271,7 +2283,9 @@ Career :: [].{
 				place(measure, Scene.data(mark_words(t.kind), 11.0, Theme.highlight_c), [under, over, right, left], prio_note, chart)
 			},
 		)
-		years = List.keep_oks(
+		# a history under eight months names every month on the year row, the
+		# running one "so far"; a longer one names its years
+		years = if (g.n < 8) month_texts(g, measure, card) else List.keep_oks(
 			year_spans(g),
 			|y|
 				if y.named {
