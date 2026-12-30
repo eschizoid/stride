@@ -167,14 +167,15 @@ RenderExercises :: [].{
 
 	# What a without= value naming a joint does and does not leave out: a
 	# joint the library reads as no muscle leaves out only exercises named
-	# with it, and one it reads as muscles (a shoulder, a hip) only those
+	# with it, and one it reads as muscles (a shoulder, a hip, the neck, the
+	# lower back) only those
 	# that work them, neither every exercise that loads the joint.
 	joint_note : ExerciseWords.Read -> List(Str)
 	joint_note = |r| {
 		ws = ExerciseWords.fold(r.words)
 		match r.reading {
 			Name(_) if List.any(ws, |w| List.contains(joints, w)) => ["${r.words} is not a muscle in the library: without=${r.words} leaves out only exercises whose name holds \"${r.words}\", not every exercise that loads it"]
-			Muscles(ms) if List.any(ws, |w| w == "shoulder" or w == "hip") => ["${r.words} is read as the ${Str.join_with(ms, ", ")}: this leaves out exercises that work them, not every one that loads the joint"]
+			Muscles(ms) if List.any(ws, |w| List.contains(["shoulder", "hip", "neck", "back"], w)) => ["without=${r.words} leaves out the exercises the library lists as working the ${Str.join_with(ms, ", ")}, not every exercise that loads the ${r.words}"]
 			_ => []
 		}
 	}
@@ -451,7 +452,8 @@ expect {
 		Err(_) => ["refused"]
 	}
 	notes("knee") == ["knee is not a muscle in the library: without=knee leaves out only exercises whose name holds \"knee\", not every exercise that loads it"]
-		and notes("shoulders") == ["shoulders is read as the Front Delts, Side Delts, Rear Delts: this leaves out exercises that work them, not every one that loads the joint"]
+		and notes("shoulders") == ["without=shoulders leaves out the exercises the library lists as working the Front Delts, Side Delts, Rear Delts, not every exercise that loads the shoulders"]
+		and notes("lower back") == ["without=lower back leaves out the exercises the library lists as working the Lower Back, not every exercise that loads the lower back"]
 		and notes("squats") == []
 		and Str.contains(RenderExercises.screen(RenderExercises.payload("legs", (RenderExercises.refusal("legs", ["knee"])) ?? [], [])), "\nleft out: knee (every exercise named with it)\nknee is not a muscle in the library: without=knee leaves out only exercises whose name holds \"knee\", not every exercise that loads it\n")
 }
