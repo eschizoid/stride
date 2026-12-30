@@ -1142,5 +1142,5 @@ expect {
 	(Career.geom(m)).n == 1
 		and Career.strip_shown(m)
 		and List.any(Career.boxes(m), |b| Str.contains(b.key, "sport strip"))
-		and List.contains(texts, Career.one_month_text) or List.any(texts, |t| Str.starts_with(t, "fastest time"))
+		and (List.contains(texts, Career.one_month_text) or List.any(texts, |t| Str.starts_with(t, "fastest time")))
 }
