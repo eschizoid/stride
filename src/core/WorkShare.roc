@@ -140,30 +140,38 @@ WorkShare :: [].{
 	beat_text : View -> Str
 	beat_text = |w| if (w.per_beat_known) "${Fmt.hundredths((w.per_beat * 100.0).round_to_i64_try().ok_or(0))} ${if (w.per_beat_lens == "power") "W" else "m"} a heartbeat" else ""
 
-	# Why a session's share is not told, or why it was not read: one pace
-	# that speed alone cannot place, samples too far apart for its
-	# stretches, most samples further apart than the longest gap a
-	# recording bridges, or its sport's signal not recorded. "" for any
-	# other session, a sport the reader does not read among them.
+	# Why a session's share is not told, or why it was not read, as a head
+	# and its cause, " - " between them: what stride can't tell, the work
+	# against its rest in the sport's words ("running or walking: can't
+	# tell"), then the cause, one pace that speed alone can't place, samples
+	# too far apart for its stretches, most samples further apart than the
+	# longest gap a recording bridges, or its sport's signal not recorded.
+	# "" for any other session, a sport the reader does not read among them.
 	reason_text : Str, View -> Str
 	reason_text = |sport, w| {
 		fam = Sports.canonical(sport)
 		ride = List.contains(Sports.cycling_types, sport)
+		head = "${verb(sport)} or ${rest_word(sport)}: can't tell"
 		if w.share_known {
 			""
 		} else if w.reason_code == "uncertain_speed" {
-			"share not told: one pace between walking and jogging, which speed alone cannot place"
+			"${head} - one steady pace between a walk and a jog, which speed alone can't place"
 		} else if w.reason_code == "too_coarse" {
-			"share not told: samples ${w.spacing_s.to_str()} s apart, too far apart for stretches this short"
+			"${head} - samples ${w.spacing_s.to_str()} s apart, too far apart for stretches this short"
 		} else if w.reason_code == "too_sparse" {
-			"not read: most samples lie further apart than the longest gap stride bridges"
+			"${head} - most samples lie further apart than the longest gap stride bridges"
 		} else if w.reason_code == "no_signal" {
 			signals = if (ride) "power or cadence stream" else if (fam == "Rowing") "stroke-rate stream, nor a distance stream from an erg's monitor (a total distance alone places no stroke)" else if (fam == "Swim") "laps marking a rest, nor a distance stream" else if (fam == "Walk") "distance stream" else "cadence or distance stream"
-			"not read: no ${signals}"
+			"${head} - no ${signals}"
 		} else {
 			""
 		}
 	}
+
+	# what a session's rest is called beside its work: walking on a run,
+	# coasting on a ride, resting otherwise
+	rest_word : Str -> Str
+	rest_word = |sport| if (Sports.canonical(sport) == "Run") "walking" else if (List.contains(Sports.cycling_types, sport)) "coasting" else "resting"
 
 	# The work line's phrases in its order, which `activity` joins with
 	# " · ": a told share, its longest continuous stretch, the working
@@ -215,8 +223,8 @@ expect {
 	untold = WorkShare.view({ basis: "speed", reason: "uncertain_speed", share_known: Bool.False, working_s: 0, resting_s: 0, longest_s: 0, err_s: 0, longest_err_s: 0, spacing_s: 1, speed: 2.3, speed_known: Bool.True, watts: 0.0, watts_known: Bool.False, hr: 0.0, hr_known: Bool.False })
 	sparse = WorkShare.view({ basis: "", reason: "too_sparse", share_known: Bool.False, working_s: 0, resting_s: 0, longest_s: 0, err_s: 0, longest_err_s: 0, spacing_s: 150, speed: 0.0, speed_known: Bool.False, watts: 0.0, watts_known: Bool.False, hr: 0.0, hr_known: Bool.False })
 	WorkShare.parts(Metric, "Run", told) == ["27% ± 9 running (8:00 of 30:00)", "longest continuous 1:00 ± 0:38", "pace 7:15/km"]
-		and WorkShare.parts(Metric, "Run", untold) == ["share not told: one pace between walking and jogging, which speed alone cannot place", "pace 7:15/km"]
-		and WorkShare.parts(Metric, "Swim", sparse) == ["not read: most samples lie further apart than the longest gap stride bridges"]
+		and WorkShare.parts(Metric, "Run", untold) == ["running or walking: can't tell - one steady pace between a walk and a jog, which speed alone can't place", "pace 7:15/km"]
+		and WorkShare.parts(Metric, "Swim", sparse) == ["swimming or resting: can't tell - most samples lie further apart than the longest gap stride bridges"]
 		and WorkShare.parts(Metric, "WeightTraining", { ..sparse, reason_code: "not_read" }) == []
 		and List.all(List.join([WorkShare.parts(Metric, "Run", untold), WorkShare.parts(Metric, "Swim", sparse)]), |p| !(Str.contains(p, "%")))
 }

@@ -486,13 +486,18 @@ Sports :: [].{
 	# What sets a swimmer's threshold pace, critical swim speed, as every
 	# surface that reports its absence says it: the engine derives one from a
 	# hard 400 m and a faster 200 m swum as separate efforts between rests,
-	# with a 400 m in two swims, inside 60 days, and a marked css test sets one.
+	# with a 400 m in two swims, inside 60 days, and a CSS test sets one. The
+	# terminal follows it with the command that marks the test (css_mark).
 	css_how : Str
-	css_how = "a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one"
+	css_how = "a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a CSS test, sets one"
+
+	# css_how with the command that marks a swim as the test, as a terminal says it
+	css_mark : Str
+	css_mark = "${css_how}: `stride mark <id> css`"
 
 	# What sets a run's threshold pace, the effort or the marked test
 	run_threshold_how : Str
-	run_threshold_how = "a hard 20 minutes or `stride mark <id> 5k` sets the threshold"
+	run_threshold_how = "a hard 20 minutes or a 5K test (`stride mark <id> 5k`) sets the threshold"
 
 	# What sets a threshold from the athlete's own words (ADR 0032), as
 	# setup's step for it says it: one recent best effort told to stride, by
@@ -500,6 +505,11 @@ Sports :: [].{
 	# swim), or `<sport>` for any of them.
 	tell_effort_how : Str -> Str
 	tell_effort_how = |sport| "Tell stride one recent best effort for each sport you train, so your history is scored from today: run `stride setup` in a terminal, or `stride tell ${sport} <effort>`"
+
+	# The same step in the coach's words, which the window shows beside a
+	# coach agent (core Say.coach_or).
+	tell_effort_coach : Str
+	tell_effort_coach = "Tell the coach one recent race or best time for each sport you train, and stride scores your sessions from today."
 
 	expect tell_effort_how("<sport>") == "Tell stride one recent best effort for each sport you train, so your history is scored from today: run `stride setup` in a terminal, or `stride tell <sport> <effort>`" and Str.contains(tell_effort_how("ride"), "`stride tell ride <effort>`")
 
@@ -524,7 +534,7 @@ Sports :: [].{
 	pace_threshold_how : List(Str) -> Str
 	pace_threshold_how = |sports| {
 		any_of = |fam| List.any(sports, |s| canonical(s) == canonical(fam))
-		swims = if (any_of("Swim")) ["for a swim, ${css_how}: `stride mark <id> css`"] else []
+		swims = if (any_of("Swim")) ["for a swim, ${css_mark}"] else []
 		runs = if (any_of("Run")) ["for a run, ${run_threshold_how}"] else []
 		Str.join_with(List.concat(swims, runs), "; ")
 	}
@@ -716,7 +726,12 @@ Sports :: [].{
 	# is named. Another sport's hard efforts do not judge these sessions'
 	# threshold, so the words name the sports whose threshold it is.
 	no_hard_effort : List(Str) -> Str
-	no_hard_effort = |sports| {
+	no_hard_effort = |sports| "it knows no ${hard_effort(sports)}"
+
+	# the hard effort those sports lack, by their plain names: "hard rowing
+	# effort", "hard cycling or rowing effort", "hard effort"
+	hard_effort : List(Str) -> Str
+	hard_effort = |sports| {
 		names = List.fold(sports, [], |acc, s| if (List.contains(acc, plain_name(s))) acc else List.append(acc, plain_name(s)))
 		said =
 			match names {
@@ -724,10 +739,10 @@ Sports :: [].{
 				[one] => "${one} "
 				_ => "${Str.join_with(List.drop_last(names, 1), ", ")} or ${List.last(names) ?? ""} "
 			}
-		"stride knows of no hard ${said}effort"
+		"hard ${said}effort"
 	}
 
-	expect no_hard_effort(["Rowing"]) == "stride knows of no hard rowing effort" and no_hard_effort(["VirtualRide", "Rowing", "Ride"]) == "stride knows of no hard cycling or rowing effort" and no_hard_effort([]) == "stride knows of no hard effort" and no_hard_effort(["Run", "Ride", "Rowing"]) == "stride knows of no hard running, cycling or rowing effort"
+	expect no_hard_effort(["Rowing"]) == "it knows no hard rowing effort" and no_hard_effort(["VirtualRide", "Rowing", "Ride"]) == "it knows no hard cycling or rowing effort" and no_hard_effort([]) == "it knows no hard effort" and no_hard_effort(["Run", "Ride", "Rowing"]) == "it knows no hard running, cycling or rowing effort"
 
 	# whether a spelling has a plain name of its own or its family's, as
 	# opposed to reading as its own words

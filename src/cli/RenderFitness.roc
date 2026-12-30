@@ -263,10 +263,10 @@ RenderFitness :: [].{
 		# heart rate alone
 		three_twelve = "a 3-minute and a 12-minute all-out effort in one"
 		set_one =
-			if (test_kind == "css") "${Sports.css_how} (`stride mark <id> css`)"
-			else if (test_kind == "5k") "${three_twelve} run would set one, counted by its heart rate, and a run marked as a 5 km or 3 km test counts at every duration (`stride mark <id> 5k`)"
-			else if (test_kind == "") "${three_twelve} session would set one, counted by its heart rate"
-			else "${three_twelve} session would set one, counted by its heart rate or, without one, once marked as a test (`stride mark <id> ${test_kind}`)"
+			if (test_kind == "css") Sports.css_mark
+			else if (test_kind == "5k") "${three_twelve} run sets one, counted by its heart rate, and a run marked as a 5K or 3K test counts at every duration (`stride mark <id> 5k`)"
+			else if (test_kind == "") "${three_twelve} session sets one, counted by its heart rate"
+			else "${three_twelve} session sets one, counted by its heart rate or, without one, once marked as a test (`stride mark <id> ${test_kind}`)"
 		if status == "too_few_bests" {
 			"fewer than two of the 5-, 10- and 20-minute bests are on record in ${window}; ${set_one}"
 		} else if status == "no_hard_effort" {
@@ -1766,16 +1766,16 @@ expect RenderFitness.pace_absent_text(90, "WeightTraining", "") == "strength rec
 expect {
 	run = RenderFitness.fit_reason("no_hard_effort", 90, RenderFitness.fit_test_kind("Run"), 0.0, 0.0, "")
 	walk = RenderFitness.fit_reason("too_few_bests", 90, RenderFitness.fit_test_kind("Walk"), 0.0, 0.0, "")
-	Str.ends_with(run, "a 3-minute and a 12-minute all-out effort in one run would set one, counted by its heart rate, and a run marked as a 5 km or 3 km test counts at every duration (`stride mark <id> 5k`)")
+	Str.ends_with(run, "a 3-minute and a 12-minute all-out effort in one run sets one, counted by its heart rate, and a run marked as a 5K or 3K test counts at every duration (`stride mark <id> 5k`)")
 		and !(Str.contains(run, "once marked as a test"))
-		and Str.ends_with(walk, "a 3-minute and a 12-minute all-out effort in one session would set one, counted by its heart rate")
+		and Str.ends_with(walk, "a 3-minute and a 12-minute all-out effort in one session sets one, counted by its heart rate")
 		and !(Str.contains(walk, "stride mark"))
 		and RenderFitness.fit_test_kind("Ride") == "cp3-12" and RenderFitness.fit_test_kind("GravelRide") == "cp3-12" and RenderFitness.fit_test_kind("Hike") == ""
 }
 
 # a swim's missing critical speed names the swim protocol, never the
 # 3- and 12-minute efforts of the other sports
-expect Str.ends_with(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0.0, ""), "a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one (`stride mark <id> css`)")
+expect Str.ends_with(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0.0, ""), Sports.css_mark)
 	and !(Str.contains(RenderFitness.fit_reason("too_few_bests", 90, "css", 0.0, 0.0, ""), "12-minute"))
 
 # rows with a total distance alone are pointed at the erg's monitor

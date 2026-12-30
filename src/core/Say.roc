@@ -7,6 +7,8 @@
 # that names what stride can't tell uses one phrase on both surfaces, and a
 # pace's change says its direction in words, so a sign never stands for
 # faster or slower.
+import Sports
+
 Say :: [].{
 	# ── the step, for a coach or for a terminal ────────────────────────────
 	# The window's form of a step: the coach's words when a coach agent is
@@ -37,6 +39,73 @@ Say :: [].{
 			},
 		)
 	}
+
+	# ── an engine text's step, for a coach ─────────────────────────────────
+	# An engine text as the window says it: with a coach agent at hand, every
+	# command clause the engine writes in its words for a coach (for_coach),
+	# then any clause left read plainly (in_terminal); with none, the
+	# terminal's text read plainly.
+	step : Bool, Str -> Str
+	step = |agent, text| in_terminal(if (agent) for_coach(text) else text)
+
+	# an engine text with each command clause the engine writes (clauses)
+	# in the coach's words
+	for_coach : Str -> Str
+	for_coach = |text| List.fold(clauses, text, |acc, c| Str.replace_each(acc, c.terminal, c.coach))
+
+	# The command clauses the engine writes into a reason or a next step,
+	# each with the coach's words for it, the longer before the shorter they
+	# hold. The engine composes its texts from these forms (mark, told), so
+	# the window finds each one whole.
+	clauses : List({ terminal : Str, coach : Str })
+	clauses = List.join([
+		[
+			{ terminal: Sports.css_mark, coach: Str.replace_each(Sports.css_how, "a CSS test,", "a CSS test you tell the coach about,") },
+		],
+		[
+			{ terminal: "a rating on Strava's save screen (\"How did that activity feel?\") or ${rate} scores one from your rating", coach: "rate how hard it felt on Strava, or tell the coach" },
+			{ terminal: "a rating (${rate}) or, with neither,", coach: "a rating on Strava or one told to the coach, or, with none of these," },
+			{ terminal: "a rating (${rate})", coach: "a rating on Strava or one told to the coach" },
+			{ terminal: "a run marked as a 5K or 3K test counts at every duration (${mark("5k")})", coach: "a run you tell the coach was a 5K or 3K test counts at every duration" },
+			{ terminal: "marked with `stride mark <id> tt30 --apply-zones`", coach: "you tell the coach was a test" },
+		],
+		List.join(
+			List.map(
+				tests,
+				|t| [
+					{ terminal: "or a marked test: ${mark(t.kind)}", coach: "or tell the coach which ${t.noun} was ${t.words}" },
+					{ terminal: "once marked as a test (${mark(t.kind)})", coach: "once you tell the coach it was a test" },
+					{ terminal: "${t.words} (${mark(t.kind)})", coach: "${t.words} you tell the coach about" },
+				],
+			),
+		),
+		List.map(tells, |c| { terminal: " told to stride (`${c}`)", coach: " told to the coach" }),
+	])
+
+	# `stride rate` as the engine writes it in a step
+	rate : Str
+	rate = "`stride rate <id> <1-10>`"
+
+	# a marked test of `kind`, as the command the engine writes
+	mark : Str -> Str
+	mark = |kind| "`stride mark <id> ${kind}`"
+
+	# the test kinds a threshold's step names, each with the session it is
+	# and its name in words
+	tests : List({ kind : Str, noun : Str, words : Str })
+	tests = [
+		{ kind: "5k", noun: "run", words: "a 5K test" },
+		{ kind: "3k", noun: "run", words: "a 3K test" },
+		{ kind: "ftp20", noun: "ride", words: "a 20-minute test" },
+		{ kind: "ramp", noun: "ride", words: "a ramp test" },
+		{ kind: "cp3-12", noun: "session", words: "a 3- and 12-minute test" },
+		{ kind: "css", noun: "swim", words: "a CSS test" },
+		{ kind: "tt30", noun: "session", words: "a 30-minute test" },
+	]
+
+	# the told efforts a step names, as the commands the engine writes
+	tells : List(Str)
+	tells = ["stride tell", "stride tell ride 20m/<watts>W", "stride tell row <metres>m/<time>", "stride tell run <distance>/<time>", "stride tell swim 400m/<time>,200m/<time> --open-water", "stride tell swim 400m/<time>,200m/<time>"]
 
 	# ── what stride can't tell ─────────────────────────────────────────────
 	# a threshold, or a split, that heart rate has not confirmed (the code
@@ -121,3 +190,21 @@ expect Say.pace_change(-22) == { text: "22 s faster", dir: Faster } and Say.pace
 expect Say.unsaid_in("Unjudged threshold pace 7:10") == ["unjudged"] and Say.unsaid_in("share not told") == ["not told"] and Say.unsaid_in("not confirmed") == []
 expect Say.names_command("run stride setup in a terminal") and Say.names_command("in a terminal: stride pace-curve 90 Run") and !(Say.names_command("stride can't tell how hard")) and !(Say.names_command("what stride knows"))
 expect Say.cant_tell("how hard 4.5 h were", "it knows no hard rowing effort") == "stride can't tell how hard 4.5 h were: it knows no hard rowing effort"
+
+# The engine's steps read in the coach's words beside a coach, with no
+# command left, and as commands done in a terminal without one: a test, a
+# told effort, a rating and the zones' test.
+expect {
+	next = "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> 5k`"
+	settle = "a heart-rate strap on one hard session, or a 5K test, recent race or best time told to stride (`stride tell run <distance>/<time>`), settles it"
+	css = "a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a CSS test (`stride mark <id> css`), sets one"
+	rated = "a rating on Strava's save screen (\"How did that activity feel?\") or `stride rate <id> <1-10>` scores one from your rating"
+	Say.step(Bool.True, next) == "one 20-minute effort with 5:00 above zone 3 sets it, or tell the coach which run was a 5K test"
+		and Say.step(Bool.True, settle) == "a heart-rate strap on one hard session, or a 5K test, recent race or best time told to the coach, settles it"
+		and Say.step(Bool.True, css) == "a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a CSS test you tell the coach about, sets one"
+		and Say.step(Bool.True, rated) == "rate how hard it felt on Strava, or tell the coach"
+		and Say.step(Bool.True, "until one is set, a session scores from its heart rate, a rating (`stride rate <id> <1-10>`) or, with neither, your median for the sport") == "until one is set, a session scores from its heart rate, a rating on Strava or one told to the coach, or, with none of these, your median for the sport"
+		and Say.step(Bool.True, "(a 30-minute all-out effort marked with `stride mark <id> tt30 --apply-zones`)") == "(a 30-minute all-out effort you tell the coach was a test)"
+		and Say.step(Bool.False, next) == "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test in a terminal: stride mark <id> 5k"
+		and List.all([next, settle, css, rated], |t| !(Say.names_command(Say.step(Bool.True, t))))
+}
