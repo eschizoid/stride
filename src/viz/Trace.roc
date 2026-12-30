@@ -276,7 +276,7 @@ Trace :: [].{
 	work_note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	work_note_rows = |model, measure|
 		match work_note(model) {
-			Ok(n) => BestsNote.rows(measure, n, (Marks.room(chart_box(model, measure))).w, AtMost(note_most))
+			Ok(n) => BestsNote.rows(measure, n, (Marks.room(chart_box(model, measure))).w, All)
 			Err(_) => []
 		}
 
@@ -518,13 +518,35 @@ Trace :: [].{
 	plot_top : Ui.Model -> F32
 	plot_top = |model| row2_y(model) + 28.0
 
+	# The comparison row, over the plot's top edge: a line in the compared
+	# session's colour, then "compare: <name>  <date>", right-aligned to the
+	# card's inner edge, held to whole words in the room right of the value
+	# ticks; while heart rate is drawn it says the comparison is the primary
+	# signal alone.
+	compare_size : F32
+	compare_size = 12.0
+
+	compare_row : Ui.Model, Scene.Measure -> Try({ text : Str, x : F32, y : F32, swatch : Labels.Rect }, [NoGhost])
+	compare_row = |model, measure|
+		if model.trace.ghost_day == "" {
+			Err(NoGhost)
+		} else {
+			cin = Marks.room(chart_box(model, measure))
+			plot_left = if (List.is_empty(model.trace.samples)) cin.x else (geom(model, measure)).left
+			gname = List.fold(model.trace.ids, "", |acc, ge| if (ge.day == model.trace.ghost_day) ge.name else acc)
+			what = if (right_line(model).is_ok()) ", ${primary_word(model.trace.unit)} only" else ""
+			text = fit_text(measure, "compare${what}: ${gname}  ${model.trace.ghost_day}", compare_size, cin.x + cin.w - plot_left - Marks.line_room)
+			x = cin.x + cin.w - measure(text, compare_size, Data)
+			y = row2_at(model, measure)
+			Ok({ text, x, y, swatch: Marks.swatch_line_box(x - Marks.line_room, y, compare_size) })
+		}
+
 	# W' balance turned on with none to draw says why under the key, on
 	# rows of its own between the comparison row and the plot, drawn as
 	# every note is (BestsNote): the key's item is its status, and the
 	# engine's reason, split at its "; ", is its bullets, why and then what
 	# would set it. Each bullet wraps to the card's inner width as drawn,
-	# at most note_most lines, the last cut with "..." when it runs on; the
-	# plot starts under the rows.
+	# whole, never cut; the plot starts under the rows.
 	note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	note_rows = |model, measure|
 		if wbal_unknown(model) {
@@ -535,7 +557,7 @@ Trace :: [].{
 
 	# the engine's reason as a note's rows `w` wide, its status in the key
 	reason_rows : Scene.Measure, Str, F32 -> List(BestsNote.Row)
-	reason_rows = |measure, why, w| BestsNote.rows(measure, { status: "", tone: Unused, bullets: reason_bullets(why), data: "" }, w, AtMost(note_most))
+	reason_rows = |measure, why, w| BestsNote.rows(measure, { status: "", tone: Unused, bullets: reason_bullets(why), data: "" }, w, All)
 
 	# The engine's reason as bullets: the words before its first "; " and
 	# those after, each a sentence as a note's bullet says it.
@@ -639,21 +661,25 @@ Trace :: [].{
 	text_right : Ui.Model -> F32
 	text_right = |model| model.win.w - 34.0
 
-	# Text in the data face cut to a width: whole when it fits, else the
-	# longest opening, cut on a code point, that fits with three dots after
-	# it, and the three dots alone at worst.
+	# Text in the data face held to a width: whole when it fits, else its
+	# longest opening run of whole words that fits, and nothing where its
+	# first word does not; never three dots.
 	fit_text : Scene.Measure, Str, F32, F32 -> Str
-	fit_text = |measure, s, size, room| if (measure(s, size, Data) <= room) s else cut_text(measure, s, size, room)
-
-	cut_text : Scene.Measure, Str, F32, F32 -> Str
-	cut_text = |measure, s, size, room| {
-		bytes = Str.to_utf8(s)
-		shorter = (List.first(List.keep_oks([1.U64, 2, 3, 4], |k| Str.from_utf8(List.drop_last(bytes, k))))) ?? ""
-		cut = "${Str.trim_end(shorter)}..."
-		if (shorter == "") "..."
-		else if (measure(cut, size, Data) <= room) cut
-		else cut_text(measure, shorter, size, room)
-	}
+	fit_text = |measure, s, size, room|
+		if measure(s, size, Data) <= room {
+			s
+		} else {
+			(
+				List.fold(
+					List.keep_if(Str.split_on(s, " "), |w| w != ""),
+					{ out: "", open: Bool.True },
+					|acc, w| {
+						next = if (acc.out == "") w else "${acc.out} ${w}"
+						if (acc.open and measure(next, size, Data) <= room) { out: next, open: Bool.True } else { ..acc, open: Bool.False }
+					},
+				)
+			).out
+		}
 
 	# ── session trace view (TAB) ────────────────────────────────────────────
 	# One session's measured trace, with the detector's blocks shaded BEHIND it
@@ -1358,15 +1384,11 @@ Trace :: [].{
 				sel = (List.get(model.trace.ids, model.trace.sel)) ?? { id: 0, day: model.trace.day, name: "", sport: "", chan: "", word: "" }
 				filt = if (model.trace.sport == "") ("all sports") else "${Sports.plain_name(model.trace.sport)} only"
 				row = |text, size, ink, y, room| in_chart(Scene.data(fit_text(measure, text, size, room), size, ink), cin_right, y, Right)
-				plot_left = if (List.is_empty(model.trace.samples)) cin.x else (geom(model, measure)).left
 				picker_room = (lead_end(model, measure)).map_ok(|e| cin_right - (e + column_gap)) ?? (cin_right - cin.x)
 				ghost =
-					if model.trace.ghost_day != "" {
-						gname = List.fold(model.trace.ids, "", |acc, ge| if (ge.day == model.trace.ghost_day) ge.name else acc)
-						what = if (right_line(model).is_ok()) ", ${primary_word(model.trace.unit)} only" else ""
-						[row("compare (grey${what}): ${gname}  ${model.trace.ghost_day}   C clears", 12.0, Theme.ink_muted, row2_at(model, measure), cin_right - plot_left)]
-					} else {
-						[]
+					match compare_row(model, measure) {
+						Ok(c) => [in_chart(Scene.data(c.text, compare_size, Theme.ink_muted), c.x, c.y, Left)]
+						Err(_) => []
 					}
 				# the name on the title row, where it fits there (name_at)
 				name_row =
@@ -1441,7 +1463,7 @@ Trace :: [].{
 		plot =
 			if List.is_empty(model.trace.samples) {
 				if model.trace.loading {
-					[in_chart(Scene.data("loading trace...", 13.0, ink_muted), chart.x + chart.w / 2.0, chart.y + chart.h / 2.0, Center)]
+					[in_chart(Scene.data("loading the trace", 13.0, ink_muted), chart.x + chart.w / 2.0, chart.y + chart.h / 2.0, Center)]
 				} else if !(List.is_empty(model.trace.ids)) {
 					[in_chart(Scene.data("this session's stream holds no plottable samples", 13.0, ink_muted), chart.x + chart.w / 2.0, chart.y + chart.h / 2.0, Center)]
 				} else {
@@ -1544,11 +1566,16 @@ Trace :: [].{
 				} else {
 					[]
 				}
-			live = if (from_laps(model)) [Repeats({ boxes: repeat_boxes(model, g), role: line_role(model.trace.unit, sel_sport(model)) }), Brackets({ spans: List.map(set_marks(model, g), |m| { x0: m.x0, x1: m.x1 }), y: bracket_y(g) })] else List.map(live_pieces(model, g), |pts| Line({ pts, role: line_role(model.trace.unit, sel_sport(model)), how: Straight }))
+			live = if (from_laps(model)) [Repeats({ boxes: repeat_boxes(model, g), role: line_role(model.trace.unit, sel_sport(model)) }), Brackets({ spans: List.map(set_marks(model, g), |m| { x0: m.x0, x1: m.x1 }), y: bracket_y(g) })] else List.map(live_pieces(model, g), |pts| Line({ pts, role: live_role(model), how: Straight }))
 			hr = if (hr_drawn(model)) hr_series(model, g) else if (wbal_drawn(model)) wbal_series(model, g) else []
 			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans, sport: sel_sport(model) })] else []
 			key = List.map(keys(model, measure), |k| if (k.dot) Dots({ pts: [key_dot_c(k)], size: Event, role: k.role }) else if (k.square) Swatch({ box: key_box(k), role: k.role }) else Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
-			List.join([blocks, grid, ghost, live, hr, key])
+			# the comparison row's line, in the compared session's own ink
+			compare_key = match compare_row(model, measure) {
+				Ok(c) => [Ghost({ pts: [{ x: c.swatch.x, y: c.swatch.y + c.swatch.h / 2.0 }, { x: c.swatch.x + c.swatch.w, y: c.swatch.y + c.swatch.h / 2.0 }] })]
+				Err(_) => []
+			}
+			List.join([blocks, grid, ghost, live, hr, key, compare_key])
 		}
 
 	# This session's heart rate over its primary, on the heart-rate scale
@@ -1781,6 +1808,15 @@ Trace :: [].{
 	# Raw samples run straight, each point a measurement.
 	line_role : Str, Str -> Chart.Role
 	line_role = |unit, sport| if (unit == "bpm") HeartRate else Sport(sport)
+
+	# the live line's role as drawn: a sport with no colour of its own wears
+	# the faint grey a compared session also wears, so while one shows the
+	# live line takes the muted ink, apart from it
+	live_role : Ui.Model -> Chart.Role
+	live_role = |model| {
+		r = line_role(model.trace.unit, sel_sport(model))
+		if (model.trace.ghost_day != "" and r != HeartRate and Chart.color(r) == Theme.other_c) Neutral else r
+	}
 }
 
 # heart rate is red whatever the sport; power and pace wear the sport's
@@ -1810,15 +1846,14 @@ expect Trace.panel_room(300.0, 1600.0) == 300.0
 expect Trace.panel_room(900.0, 1000.0) == 450.0
 expect Trace.panel_room(300.0, -50.0) == 0.0
 
-# a line cut to a width keeps the longest opening that fits with three
-# dots after it, cuts between code points and never inside one, and is
-# the three dots alone when nothing else fits
+# a line held to a width keeps its longest opening run of whole words
+# that fits, never three dots, and nothing where its first word does not fit
 expect {
 	m = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.5
 	Trace.fit_text(m, "Morning Run", 10.0, 100.0) == "Morning Run"
-		and Trace.fit_text(m, "Morning Run with friends", 10.0, 60.0) == "Morning R..."
-		and Trace.fit_text(m, "Caf\u(E9) Ride", 10.0, 35.0) == "Caf..."
-		and Trace.fit_text(m, "Morning Run", 10.0, 5.0) == "..."
+		and Trace.fit_text(m, "Morning Run with friends", 10.0, 60.0) == "Morning Run"
+		and Trace.fit_text(m, "Caf\u(E9) Ride", 10.0, 35.0) == "Caf\u(E9)"
+		and Trace.fit_text(m, "Morning Run", 10.0, 5.0) == ""
 }
 
 # A pace sample stands at its pace, faster higher, inside the plot. A stop

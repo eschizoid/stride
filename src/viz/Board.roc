@@ -837,6 +837,26 @@ Board :: [].{
 		)
 	}
 
+	# A measured day a session fell on that the engine could not score has no
+	# load to draw, and an empty slot would read as a rest day: it takes an
+	# unfilled outline at its place, unloaded_h tall, in the rug's faint ink
+	# (ADR 0009).
+	unloaded_h : F32
+	unloaded_h = 6
+
+	unloaded_bars : Ui.Model, Geom -> List(Labels.Rect)
+	unloaded_bars = |model, g| {
+		bw = bar_w(g)
+		base = g.top + g.ph
+		List.keep_oks(
+			List.map_with_index(List.take_first(g.data, g.meas), |p, i| { p, i }),
+			|e| {
+				day = (List.get(g.days, e.i)) ?? ""
+				if (e.p.tss <= 0.0 and List.contains(model.unloaded, day)) Ok({ x: x_at(g, e.i) - bw / 2.0, y: base - unloaded_h, w: bw, h: unloaded_h }) else Err(Rest)
+			},
+		)
+	}
+
 	# the three series as segments, for labels to keep clear of
 	series_segs : Geom -> List(Labels.Seg)
 	series_segs = |g|
@@ -1340,7 +1360,7 @@ Board :: [].{
 			Chart.shapes(
 				List.join([
 					[Grid({ ys: List.map(ticks(g), |t| t.y), x0: g.left, x1: x_max }), Reference({ y: zy, x0: g.left, x1: x_max, spans: [] })],
-					[Bars({ boxes: List.keep_oks(bs, |b| if (b.planned) Err(Planned) else Ok(b.box)), role: Rug }), Planned({ boxes: List.keep_oks(bs, |b| if (b.planned) Ok(b.box) else Err(Measured)), role: Rug })],
+					[Bars({ boxes: List.keep_oks(bs, |b| if (b.planned) Err(Planned) else Ok(b.box)), role: Rug }), Planned({ boxes: List.concat(List.keep_oks(bs, |b| if (b.planned) Ok(b.box) else Err(Measured)), unloaded_bars(model, g)), role: Rug })],
 					[Area({ pts: List.map_with_index(measured, |p, i| { x: x_at(g, i), y: y_at(g, p.ctl) }), base: zy, role: Fitness, how: Straight })],
 					if (marks_event(model, g)) [Marker({ x: x_at(g, model.board.ev_idx - g.off), y0: g.top, y1: g.top + g.ph })] else [],
 					series(2),

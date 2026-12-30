@@ -458,7 +458,7 @@ Strength :: [].{
 
 	# the hint while the find field is open, which takes every key it names
 	find_hint_text : Str
-	find_hint_text = "type to find   up/down pick   ENTER keep   ESC close"
+	find_hint_text = "type to find   up/down pick   ENTER keep   ESC back"
 
 	# ── the page ───────────────────────────────────────────────────────────
 	# With no strength session on record the tab is one line in one card

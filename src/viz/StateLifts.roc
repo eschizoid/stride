@@ -18,7 +18,7 @@ StateLifts :: [].{
 		open : Str,
 		# the find field over the list: whether it is open, and the letters
 		# typed into it
-		find : { on : Bool, query : Str },
+		find : { on : Bool, query : Str, before : Str },
 		# the open lift's movement on the stage (UpdateDemo)
 		demo : Demo,
 	}
@@ -61,7 +61,7 @@ StateLifts :: [].{
 	# the state a load opens with: its strength view, the list at its top,
 	# the list's first lift open and the find field closed
 	initial : Db.StrengthView -> State
-	initial = |sv| { strength: sv, off: 0, open: "", find: { on: Bool.False, query: "" }, demo: no_demo }
+	initial = |sv| { strength: sv, off: 0, open: "", find: { on: Bool.False, query: "", before: "" }, demo: no_demo }
 
 	# A finished reload takes the fresh strength view and keeps where the
 	# athlete was: the list's offset, the open lift, the find field and the
@@ -76,7 +76,7 @@ StateLifts :: [].{
 
 expect {
 	sv = Db.empty_strength_view
-	was = { ..StateLifts.initial(sv), off: 3, open: "Goblet Squat", find: { on: Bool.True, query: "gob" } }
+	was = { ..StateLifts.initial(sv), off: 3, open: "Goblet Squat", find: { on: Bool.True, query: "gob", before: "" } }
 	fresh = StateLifts.initial({ ..sv, plan: [{ day: "2026-12-27", detail: "" }] })
 	kept = StateLifts.on_reload(was, fresh, Bool.False)
 	kept.off == 3 and kept.open == "Goblet Squat" and kept.find.query == "gob" and kept.strength.plan == fresh.strength.plan

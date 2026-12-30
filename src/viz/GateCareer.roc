@@ -621,13 +621,13 @@ expect {
 	rides = List.keep_if(at("Ride"), |e| (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind == "power")
 	says = |e, t| GateKit.writes(Career.owned(e.model, GateKit.measure), t)
 	!(List.is_empty(runs)) and !(List.is_empty(rides))
-		and List.all(runs, |e| Career.subtitle(e.model) == (if (Theme.narrow(e.model.win.w)) "career - running" else "career - running   F  next sport") and says(e, if (Theme.narrow(e.model.win.w)) "not measured yet" else "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"))
-		and List.all(rides, |e| Career.subtitle(e.model) == (if (Theme.narrow(e.model.win.w)) "career - cycling" else "career - cycling   F  next sport") and (Career.geom(e.model)).ready and says(e, if (Theme.narrow(e.model.win.w)) "threshold watts" else "threshold watts - cycling"))
+		and List.all(runs, |e| Career.subtitle(e.model) == "career - running" and says(e, if (Theme.narrow(e.model.win.w)) "not measured yet" else "not measured yet - a threshold pace needs two hard 20-minute runs without stopping"))
+		and List.all(rides, |e| Career.subtitle(e.model) == "career - cycling" and (Career.geom(e.model)).ready and says(e, if (Theme.narrow(e.model.win.w)) "threshold watts" else "threshold watts - cycling"))
 }
 
 # On the career view no legend text shares the rail's column: in both
 # faces at every size, every text in the strip's card starts a gap past
-# the column the rail and its "level" end in, and some page writes one.
+# the column the rail and its level number end in, and some page writes one.
 expect {
 	ok = |measure| List.all(GateCareer.career_models, |f| List.all(GateCareer.strip_band(f.model, measure), |p| p.box.x >= Chrome.gauge_col_w + Chrome.gauge_gap - 0.01))
 	ok(GateKit.measure) and ok(GateKit.builtin_measure) and List.any(GateCareer.career_models, |f| !(List.is_empty(GateCareer.strip_band(f.model, GateKit.measure))))
@@ -672,7 +672,7 @@ expect {
 	sup = List.keep_if(long, |e| (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).fam == "StandUpPaddling")
 	raw = ["standuppaddling", "StandUpPaddling", "highintensityintervaltraining", "HighIntensityIntervalTraining", "backcountryski", "BackcountrySki", "ebikeride", "EBikeRide"]
 	!(List.is_empty(sup))
-		and List.all(sup, |e| Career.subtitle(e.model) == (if (Theme.narrow(e.model.win.w)) "career - stand up paddling" else "career - stand up paddling   F  next sport"))
+		and List.all(sup, |e| Career.subtitle(e.model) == "career - stand up paddling")
 		and List.all(
 			[GateKit.measure, GateKit.builtin_measure],
 			|measure| List.all(long, |e| List.all(Career.owned(e.model, measure), |o| !(List.any(raw, |r| Str.contains(o.key, r))))),
@@ -1037,7 +1037,7 @@ expect {
 	Career.unconfirmed(m, run)
 		and !(Career.unconfirmed(m, { ..run, kind: "power" }))
 		and !(Career.unconfirmed(m0, run))
-		and Career.confirmed_title(Career.strip_title(Metric, run), Bool.True) == "threshold pace /km, not confirmed - running"
+		and Career.confirmed_title(Career.strip_title(Metric, run), Bool.True) == "threshold pace ${Sports.pace_label_for(Metric, "Run")}, not confirmed - running"
 		and Career.confirmed_title("threshold watts - cycling", Bool.False) == "threshold watts - cycling"
 }
 

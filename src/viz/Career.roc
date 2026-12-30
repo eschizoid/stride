@@ -1125,8 +1125,8 @@ Career :: [].{
 		}
 
 	# a threshold panel's title with "not confirmed" after its quantity when
-	# heart rate has not confirmed it: "threshold pace /km, not confirmed -
-	# running"
+	# heart rate has not confirmed it: "threshold pace per km, not confirmed
+	# - running"
 	confirmed_title : Str, Bool -> Str
 	confirmed_title = |title, unconfirmed_now|
 		if unconfirmed_now {
@@ -2401,7 +2401,7 @@ expect {
 	tight = Career.grid_of(es, 296.0, 1)
 	long = Career.grid_of(seven, 296.0, 1)
 	longer = Career.grid_of(seven, 200.0, 1)
-	List.map(es, |e| "${e.name} ${e.count} ${e.share}") == ["rowing 223 43.4%", "cycling 165 32.1%", "strength 100 19.5%", "running 24 4.7%", "elliptical 2 0.4%"]
+	List.map(es, |e| "${e.name} ${e.count} ${e.share}") == ["rowing 223 sessions 43%", "cycling 165 sessions 32%", "strength 100 sessions 20%", "running 24 sessions 5%", "elliptical 2 sessions under 1%"]
 		and full.cols == 5 and full.rows == 1
 		and half.cols == 2 and half.rows == 3
 		and tight.cols == 1 and tight.rows == 5

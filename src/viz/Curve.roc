@@ -20,6 +20,7 @@ import Scroll
 import Segmented
 import Theme
 import Ui
+import Wrap
 
 Curve :: [].{
 	# ── the power view (TAB) ────────────────────────────────────────────────
@@ -97,7 +98,7 @@ Curve :: [].{
 					Now => Ok(Key({ x: e.x, y: (key_box(e)).y, role, beside: Bool.False }))
 					Before => Ok(Key({ x: e.x, y: (key_box(e)).y, role: Compare, beside: Bool.False }))
 					Thr => Ok(thr_level(e.y + legend_size / 2.0, e.x, (key_box(e)).x + (key_box(e)).w, told))
-					Note => Err(NoSample)
+					Note | Aside => Err(NoSample)
 				},
 		)
 		List.join([
@@ -754,7 +755,7 @@ Curve :: [].{
 	# too wide for its row wrapping onto the next, then the plot, the
 	# duration names under it and the axis's caption under them; the value
 	# scale's labels in a gutter left of the plot.
-	Legend : { kind : [Now, Before, Thr, Note], label : Str, x : F32, y : F32 }
+	Legend : { kind : [Now, Before, Thr, Note, Aside], label : Str, x : F32, y : F32 }
 
 	Tick : { label : Str, y : F32 }
 
@@ -802,6 +803,10 @@ Curve :: [].{
 
 	legend_size : F32
 	legend_size = 13.0
+
+	# a note under the key, as the window before's with no session in it
+	aside_size : F32
+	aside_size = 11.0
 
 	legend_pitch : F32
 	legend_pitch = 20.0
@@ -892,19 +897,20 @@ Curve :: [].{
 
 	# The key, flowing in rows across a chart card from x0 to x1, its first
 	# row at y: this window, the window before, the threshold. The note an
-	# empty window before leaves wraps to the card, whole, and stands on rows
-	# of its own.
+	# empty window before leaves stands under the key, wrapped to the card,
+	# whole, at aside_size in the faint ink: it names no mark.
 	key_of : Scene.Measure, Str, I64, List(Best), Try({ v : I64, label : Str, told : Bool }, [NoThreshold]), F32, F32, F32 -> List(Legend)
 	key_of = |measure, curve, days, bs, thr, x0, x1, y| {
-		note_all = wrap_to(measure, "${prev_name(days)}: ${no_sessions(curve)}", legend_size, Prose, x1 - x0)
-		key_note = List.map(note_all, |l| { kind: Note, label: l })
+		note_all = wrap_to(measure, "${prev_name(days)}: ${no_sessions(curve)}", aside_size, Prose, x1 - x0)
+		key_note = List.map(note_all, |l| { kind: Aside, label: l })
 		items0 = List.join([
 			if (List.any(bs, |b| b.now > 0)) [{ kind: Now, label: now_name(days) }] else [],
-			if (List.any(bs, |b| b.prev > 0)) [{ kind: Before, label: prev_name(days) }] else key_note,
+			if (List.any(bs, |b| b.prev > 0)) [{ kind: Before, label: prev_name(days) }] else [],
 			match thr {
 				Ok(t) => [{ kind: Thr, label: t.label }]
 				Err(_) => []
 			},
+			if (List.any(bs, |b| b.prev > 0)) [] else key_note,
 		])
 		# a name too wide for a row beside its sample, as on a narrow chart,
 		# keeps its first words there and its rest on rows of their own
@@ -912,7 +918,7 @@ Curve :: [].{
 			List.map(
 				items0,
 				|it|
-					if it.kind == Note {
+					if it.kind == Note or it.kind == Aside {
 						[it]
 					} else {
 						parts = wrap_to(measure, it.label, legend_size, Prose, x1 - x0 - Marks.line_room)
@@ -925,9 +931,9 @@ Curve :: [].{
 				items,
 				{ x: x0, y, out: [] },
 				|acc, it| {
-					w = (if (it.kind == Note) 0.0 else Marks.line_room) + measure(it.label, legend_size, Prose)
-					at = if (acc.x > x0 and (it.kind == Note or acc.x + w > x1)) { x: x0, y: acc.y + legend_pitch } else { x: acc.x, y: acc.y }
-					{ x: if (it.kind == Note) x1 + 1.0 else at.x + w + 20.0, y: at.y, out: List.append(acc.out, { kind: it.kind, label: it.label, x: at.x, y: at.y }) }
+					w = (if (it.kind == Note or it.kind == Aside) 0.0 else Marks.line_room) + measure(it.label, if (it.kind == Aside) aside_size else legend_size, Prose)
+					at = if (acc.x > x0 and (it.kind == Note or it.kind == Aside or acc.x + w > x1)) { x: x0, y: acc.y + legend_pitch } else { x: acc.x, y: acc.y }
+					{ x: if (it.kind == Note or it.kind == Aside) x1 + 1.0 else at.x + w + 20.0, y: at.y, out: List.append(acc.out, { kind: it.kind, label: it.label, x: at.x, y: at.y }) }
 				},
 			)
 		).out
@@ -1318,7 +1324,7 @@ Curve :: [].{
 		faint = Theme.ink_faint
 		muted = Theme.ink_muted
 		head = List.map_with_index(s.head, |l, i| fix(Scene.prose(l, s.lead, Theme.ink), Theme.edge_l, Theme.body_top + (title_row_of(model)).drop + U64.to_f32(i) * s.lead_pitch, Left, panel))
-		legend = List.map(s.legend, |e| fix(Scene.prose(e.label, legend_size, muted), if (e.kind == Note) e.x else Marks.label_x(key_box(e)), e.y, Left, s.chart))
+		legend = List.map(s.legend, |e| if (e.kind == Aside) fix(Scene.prose(e.label, aside_size, faint), e.x, e.y + (legend_size - aside_size) / 2.0, Left, s.chart) else fix(Scene.prose(e.label, legend_size, muted), if (e.kind == Note) e.x else Marks.label_x(key_box(e)), e.y, Left, s.chart))
 		ticks = List.map(s.ticks, |t| fix(Scene.data(t.label, Theme.tick_size, faint), s.plot.x - Theme.tick_gap, t.y - Theme.tick_size / 2.0, Right, s.chart))
 		# a duration whose name would cover a labelled point's dot, as on a
 		# short plot whose point sits on its floor, gives way
@@ -1330,7 +1336,12 @@ Curve :: [].{
 		}
 		xs = List.map(List.keep_if(roomy(measure, s.xs), |x| !(on_dot(x))), |x| fix(Scene.data(x.label, Theme.tick_size, faint), x.x, s.plot.y + s.plot.h + Theme.tick_gap, Center, s.chart))
 		cap = List.map_with_index(s.caption_lines, |l, i| fix(Scene.prose(l, 12.0, faint), s.chart.x + s.chart.w / 2.0, s.caption_y + caption_pitch * U64.to_f32(i), Center, s.chart))
-		points = List.map(s.points, |q| Scene.free(measure, Chart.value_item(q.text), Chart.value_spots(q.at), 2, s.chart))
+		# a point's value stays inside the plot's right edge, so the newest
+		# point's label never reaches the card's edge
+		value_room = { ..s.chart, w: s.plot.x + s.plot.w - s.chart.x }
+		newest = List.fold(s.points, 0.0, |a, q| F32.max(a, q.at.x))
+		edge_spot = |q| if (q.at.x >= newest) [{ x: s.plot.x + s.plot.w, y: q.at.y - Marks.dot_r(Mid) - Theme.label_gap - Theme.value_size, align: Right }] else []
+		points = List.map(s.points, |q| Scene.free(measure, Chart.value_item(q.text), List.concat(edge_spot(q), Chart.value_spots(q.at)), 2, value_room))
 		c = s.cols
 		side = s.side
 		title = [fix(Scene.prose(col_head(curve, units, "your bests"), 15.0, Theme.ink), side.x + inset, side.y + 14.0, Left, side)]
@@ -1393,7 +1404,7 @@ Curve :: [].{
 		if has_records(model) {
 			s = story(model, measure)
 			dots = List.map(s.points, |q| { key: "the dot of '${q.text}'", box: dot_box(q.at) })
-			samples = List.keep_oks(s.legend, |e| if (e.kind == Note) Err(NoSample) else Ok({ key: "the ${e.label} sample", box: key_box(e) }))
+			samples = List.keep_oks(s.legend, |e| if (e.kind == Note or e.kind == Aside) Err(NoSample) else Ok({ key: "the ${e.label} sample", box: key_box(e) }))
 			List.join([chrome_chips, [{ key: "the chart card", box: s.chart }, { key: "the table card", box: s.side }], dots, samples])
 		} else {
 			chrome_chips
@@ -1404,23 +1415,11 @@ Curve :: [].{
 	hint_text = "1/2/3 or click a window   TAB ${Chrome.tab_word(1)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
 	loading_note : Str
-	loading_note = "loading..."
+	loading_note = "loading"
 
-	# a line wrapped between words to a width in a face: each line takes the
-	# most words that fit, and a word wider than the width stands alone
+	# a line wrapped between words to a width in a face (Wrap.to_room)
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap_to = |measure, s, size, face, room| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
-		last = List.fold(
-			words,
-			{ done: [], cur: "" },
-			|acc, w|
-				if (acc.cur == "") { ..acc, cur: w }
-				else if (measure("${acc.cur} ${w}", size, face) <= room) { ..acc, cur: "${acc.cur} ${w}" }
-				else { done: List.append(acc.done, acc.cur), cur: w },
-		)
-		if (last.cur == "") last.done else List.append(last.done, last.cur)
-	}
+	wrap_to = |measure, s, size, face, room| Wrap.to_room(measure, s, size, face, room)
 
 	# A threshold or a critical power or speed as it prints, read from the
 	# engine's own value rather than the chart's millimetres per second, so

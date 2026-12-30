@@ -357,9 +357,9 @@ expect {
 	empty_with = |gap| keys(GateMap.with_data({ ..base, view: 10 }, { ..Db.no_map, gap }))
 	gaps = [NothingSynced, Owed, Unread, NoGps]
 	texts = List.map(gaps, Map.no_routes_text)
-	key_words = ["'less'", "'more'", "'slower'", "'faster'"]
+	key_words = ["'fewer passes'", "'more passes'", "'slower'", "'faster'"]
 	keyless = |m| List.all(key_words, |w| !(List.contains(keys(m), w)))
-	List.contains(keys(base), "'less'") and List.contains(keys(base), "'more'")
+	List.contains(keys(base), "'fewer passes'") and List.contains(keys(base), "'more passes'")
 		and keyless(GateMap.with_data(base, Db.no_map)) and keyless(GateMap.with_data({ ..base, view: 12 }, Db.no_map))
 		and List.all(gaps, |g| List.contains(empty_with(g), "'${Map.no_routes_text(g)}'"))
 		and List.all(texts, |t| List.len(List.keep_if(texts, |u| u == t)) == 1)

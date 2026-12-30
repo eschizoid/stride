@@ -182,7 +182,11 @@ expect List.all(
 # the weeks tab's gates: zones and load for every athlete at every size,
 # with no week picked, on a picked week, with no history, and at the load
 # mode's edges, in the brand faces and in the built-in face
-expect GateKit.failures(|m| GateKit.judge(Zones.owned(m, GateKit.measure), Zones.marks(m, GateKit.measure)), GateWeeks.weeks_models(6)) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Zones.owned(m, GateKit.measure), Zones.marks(m, GateKit.measure)), GateWeeks.weeks_models(6))
+	dbg List.take_first(bad, 3)
+	bad == []
+}
 expect GateKit.failures(|m| GateKit.judge(Zones.owned(m, GateKit.builtin_measure), Zones.marks(m, GateKit.builtin_measure)), GateWeeks.weeks_models(6)) == []
 expect GateKit.failures(|m| GateKit.judge(Ramp.owned(m, GateKit.measure), Ramp.marks(m, GateKit.measure)), GateWeeks.weeks_models(7)) == []
 expect GateKit.failures(|m| GateKit.judge(Ramp.owned(m, GateKit.builtin_measure), Ramp.marks(m, GateKit.builtin_measure)), GateWeeks.weeks_models(7)) == []
@@ -190,8 +194,8 @@ expect GateKit.failures(|m| GateKit.judge(Ramp.owned(m, GateKit.builtin_measure)
 # wherever the zones chart draws, every week with polarized time is a share
 # bar the plot's full height; the plot stands no taller than Zones.plot_max
 # nor than a third of the load mode's band past Zones.plot_least, and at
-# least 80 high at every size; the lifting week keeps its stub, and one
-# 80/20 line crosses them
+# least 80 high at every size; a week of hours not known is an outline as
+# tall, the lifting week keeps its stub, and one 80/20 line crosses them
 expect List.all(
 	List.keep_if(GateWeeks.weeks_models(6), |e| !(List.is_empty(e.model.weeks.zones))),
 	|e| {
@@ -200,7 +204,7 @@ expect List.all(
 		bs = Zones.bars(e.model, GateKit.measure)
 		ks = List.map(Zones.marks(e.model, GateKit.measure), |m| m.key)
 		h <= Zones.plot_max + 0.01 and h <= F32.max(Zones.plot_least, (Weeks.bars_bot(e.model.win.h) - Weeks.bars_top) / 3.0) + 0.01 and h >= 80.0
-			and List.all(bs, |b| if (Zones.split_s(b.w) > 0) ((b.box.h - h).abs() < 0.01) else (b.box.h - 3.0).abs() < 0.01)
+			and List.all(bs, |b| if (Zones.split_s(b.w) > 0 or Zones.unknown_week(b.w)) ((b.box.h - h).abs() < 0.01) else (b.box.h - 3.0).abs() < 0.01)
 			and List.any(bs, |b| b.w.wk == "2026-09-21" and Zones.split_s(b.w) == 0)
 			and List.count_if(ks, |k| k == "the 80/20 line") == 1
 	},
@@ -303,6 +307,7 @@ expect List.all(
 	|e| {
 		named = Ramp.named_cxs(e.model, GateKit.measure)
 		chips = List.map(Ramp.chipped(e.model, GateKit.measure), |c| c.cx)
+		dbg (e.name, List.len(named), List.len(Ramp.bars(e.model)))
 		GateWeeks.week_rows(List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.item.text != Ramp.week_row and p.item.text != Ramp.load_row), List.map(List.keep_if(Ramp.bars(e.model), |b| List.contains(named, b.cx)), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, GateKit.measure)).y, running: b.drawn and b.running and List.contains(chips, b.cx) and Ramp.so_far_room(e.model, GateKit.measure), figure: Weeks.load_text(b.w) != "" }), e.model.win.h)
 			and (Theme.narrow(e.model.win.w) or List.len(named) == List.len(Ramp.bars(e.model)))
 	},

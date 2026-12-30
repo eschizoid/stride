@@ -208,8 +208,8 @@ LiftList :: [].{
 		fs = found(sv, query)
 		if List.is_empty(fs) {
 			[
-				Head("no lift called \"${Str.trim(query)}\"", Muted, 0.0, 0.0),
-				Head("${U64.to_str(List.len(sv.lifts))} lifts logged; backspace to widen", Faint, 0.0, 0.0),
+				Head("no lift matches \"${Str.trim(query)}\"", Muted, 0.0, 0.0),
+				Head("${U64.to_str(List.len(sv.lifts))} lifts logged - backspace to see more", Faint, 0.0, 0.0),
 			]
 		} else {
 			List.map(fs, |l| Row(l))
@@ -455,6 +455,15 @@ LiftList :: [].{
 		List.join([field, rows, edge_texts(measure, v)])
 	}
 
+	# the find field's caret: a block 1.5 wide after the query's last letter,
+	# the field's height less 10, as the map's and settings' fields draw it
+	caret_at : Ui.Model, Scene.Measure, Labels.Rect -> Labels.Rect
+	caret_at = |model, measure, f| {
+		lw = measure(field_label, 12.0, Data)
+		q = keep_end(measure, model.lifts.find.query, f.w - lw - 22.0)
+		{ x: f.x + 12.0 + lw + measure(q, 12.0, Data) + 1.0, y: f.y + 5.0, w: 1.5, h: f.h - 10.0 }
+	}
+
 	# The query as the field shows it: its end, the letters last typed, where
 	# the whole does not fit.
 	keep_end : Scene.Measure, Str, F32 -> Str
@@ -532,7 +541,7 @@ LiftList :: [].{
 	shapes = |model, v| {
 		open = (LiftPage.open_lift(model)).map_ok(|l| l.exercise) ?? ""
 		field = match v.field {
-			Ok(f) => Marks.edged(f, 2.0, Theme.ink, Theme.panel)
+			Ok(f) => List.concat(Marks.edged(f, 2.0, Theme.ink, Theme.panel), Marks.block(caret_at(model, Scene.measure_of(model), f), Theme.ink))
 			Err(_) => []
 		}
 		lit = List.join(

@@ -326,6 +326,17 @@ DbKit :: [].{
 				)
 		}
 
+	# The days a session the engine could not score fell on, each once,
+	# oldest first: a session with no metrics row or a load model of none,
+	# as the engine's unscored rule reads it. A database that cannot answer
+	# reads as none.
+	load_unloaded! : Sqlite.Database => List(Str)
+	load_unloaded! = |db|
+		match db.query!("SELECT DISTINCT CAST(substr(a.start_local, 1, 10) AS TEXT) AS d FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.load_model, '') IN ('', 'none') ORDER BY d", []) {
+			Err(_) => []
+			Ok(rows) => List.keep_oks(rows, |r| r.str("d"))
+		}
+
 	# How much of each session was work, as the engine stored it (core
 	# WorkShare), for every session of a family the reader reads that holds
 	# a reading or the reason it has none, oldest first: the session's id,

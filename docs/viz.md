@@ -25,15 +25,15 @@ SI. Rowing and swim paces keep /500m and /100m in every unit culture.
 
 Every view carries a thin XP rail on the panel's left edge. Career hours set an athlete level (reaching level L takes
 5·L·(L+1) hours, so each level costs ten hours more than the last), the rail fills with progress through the current
-level, and the level number sits at its foot under the word "level". Hovering the rail opens the sheet: the level and
-the hours trained, hours to the next level, and the current training streak in consecutive Mon–Sun weeks with any load.
-The detail lives where it belongs — the career view wears the level chip, XP bar and streak flame, and marks each
-sport's peak fitness in gold on its fitness line; the plan view turns the week into a row of seven pips (one per
-weekday, Monday first, colored by what became of that day, gold when done, pulsing when every session is done); and the
-form board wears the form verdict as a status chip naming the band `stride summary` names for the same value, from the
-same TSB the teal line ends on (ADR 0030). The chip is too narrow for the CLI's longer labels, so it carries each band's
-short form: very high fatigue / training-block fatigue / balanced / fresh / fresh, as after a taper / fresh, fitness
-falling.
+level, and the level number alone sits at its foot, centred on the meter and at least 4 points inside the pane. Hovering
+the rail opens the sheet: the level and the hours trained, hours to the next level, and the current training streak in
+consecutive Mon–Sun weeks with any load. The detail lives where it belongs — the career view wears the level chip, XP
+bar and streak flame, and marks each sport's peak fitness in gold on its fitness line; the plan view turns the week into
+a row of seven pips (one per weekday, Monday first, colored by what became of that day, gold when done, pulsing when
+every session is done); and the form board wears the form verdict as a status chip naming the band `stride summary`
+names for the same value, from the same TSB the teal line ends on (ADR 0030). The chip is too narrow for the CLI's
+longer labels, so it carries each band's short form: very high fatigue / training-block fatigue / balanced / fresh /
+fresh, as after a taper / fresh, fitness falling.
 
 ## What the form board shows
 
@@ -372,10 +372,10 @@ field that keeps none says so and counts the lifts logged.
 
 A click on a row opens its lift; down or N opens the next lift in the list and up the one before it; while the field is
 open a letter opens the best match, up and down step among the matches, backspace takes a letter back, ENTER closes the
-field on the lift it opened and ESC closes it, and the field takes every key, as a settings field does, so ESC never
-quits (`UpdateLifts`). A lift opened by a key or a directive scrolls its row into view. The open lift is kept by its
-name, so a reload keeps it, and with no lift named the list's first is open. A key works whether or not the footer names
-it.
+field on the lift it opened and ESC closes it on the lift open before the slash, and the field takes every key, as a
+settings field does, so ESC never quits (`UpdateLifts`). A lift opened by a key or a directive scrolls its row into
+view. The open lift is kept by its name, so a reload keeps it, and with no lift named the list's first is open. A key
+works whether or not the footer names it.
 
 The stage (`LiftStage`) is the open lift's movement on a 3D body while one is drawn for it (the lift demo, below). A
 lift with no movement keeps the stage for words saying why (`no 3D movement matches this lift for certain`,
@@ -421,7 +421,7 @@ strip's left edge in the first column and 132 further in the second, square at i
 end, scaled to the muscle that works most, in the body's muscle colour, all faint while a mistake is shown; a click on a
 muscle's row shows that muscle alone. A card too short for all of it drops from the end, the muscles first, whole rows
 from the end, the most working kept, while their heading and a row still fit, then the strip, then facts from the
-bottom, and ends in `2 more below: the window is too short` (`2 more below` where the words do not fit). While no lift
+bottom, and ends in `2 more below - make the window taller` (`2 more below` where the words do not fit). While no lift
 has its sets logged one card spans the stage's and the numbers' columns and says once, at 13 points, what stands there
 and what fills it: a set line such as `3 x 10 • 18 kg` pasted under the lift's name in a session's description on
 Strava, then U to sync, since a description reaches stride only by a sync; `press U` and the set line never break across
@@ -664,11 +664,15 @@ tab. A directive with view 14 opens the tab.
 ## The settings view
 
 The `settings` pill (view 15, captured as `settings.png`), the last tab, shows every setting the engine reads, what each
-does and where each value comes from, and changes the ones a person sets. Its title line names the view and says it
-shows where each value comes from, and the line under it says what the last change did ("Your units changed to
-imperial."), which entries the engine refused ("One entry was refused: age, below."), a write still on its way, and that
-the engine checks every change exactly as on the command line. Seven cards hold the settings, the person's own at the
-left on a Full view and the rest at the right; a narrower view has one list. Each list scrolls a block at a time.
+does and where each value comes from, and changes the ones a person sets. Its title row's lead names the view and says
+it shows where each value comes from, and the you card's note under its heading says what the last change did ("Your
+units changed to imperial."), which entries the engine refused ("One entry was refused: age, below."), a write still on
+its way, and that the engine checks every change. Seven cards hold the settings, the person's own at the left on a Full
+view and the rest at the right; a narrower view has one list. Each list scrolls a block at a time inside its cards,
+which run the column's full height, so the two columns share a bottom edge; the scrollbar and the counts of hidden
+blocks stand inside them (design rule 10). Every field ends in one column, a 40-point slot after it for its unit, and
+every row of a card stands its control beside its words or under them alike. A row names its config key beside its label
+only where the two differ.
 
 - **you**: `units` (metric or imperial, a choice), `timezone` (words), `utc_offset_minutes` (a whole number of minutes),
   `age` (whole years), `strength_log_weight` (per hand or total) and `workout_is_lifting` (a switch, off unless on).
@@ -2785,10 +2789,10 @@ that layer: blocks where the detector found any, heart rate where the stream car
 or pace (a heart-rate trace, lifting included, offers no second heart-rate line), and W′ balance on every power trace.
 Blocks start on and the right axis empty; the choice holds from one session to the next and is kept in config as
 `trace_layers` for the next launch. With blocks off the heading still counts them. While heart rate or W′ balance is
-drawn a key under the heading names both lines, their units and the side each axis reads on: `power (W, left)` and
+drawn a key in the card names both lines, their units and the side each axis reads on: `power (W, left)` and
 `heart rate (bpm, right)` or `W′ balance (kJ, right)`. A compared session's ghost is its primary signal only, and the
 right-hand line is the shown session's alone, so the plot never carries more than three lines; the comparison row then
-says so, `compare (grey, power only)`.
+says so, `compare, power only: <name>  <date>`, after a line in the compared session's own ink.
 
 W′ balance is the engine's: `stride activity` decides whether the session has one, by the rule core `WPrime` states (the
 CP fit of the 90 days before the session is `fitted`, the watts are a meter's, and the balance never falls below zero),

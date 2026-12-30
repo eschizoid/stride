@@ -278,7 +278,11 @@ GateDays :: [].{
 # the day tab's gates: the week with its card, ladder, scroll hints and
 # quest, the log with a day open and loading, and the year with and without
 # event days, for every athlete at every size
-expect GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.measure), Plan.marks(m)), GateDays.plan_models) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.measure), Plan.marks(m)), GateDays.plan_models)
+	dbg List.take_first(bad, 3)
+	bad == []
+}
 expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.measure), Table.marks(m)), GateDays.table_models) == []
 expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m, GateKit.measure)), GateDays.heat_models) == []
 
@@ -453,7 +457,8 @@ expect List.all(
 # as large as the tighter of the width and the height allows, up to their
 # cap; each band's month ticks name months in words, the upper band's
 # first with its year; and with any day on record the card's last row
-# carries the load key, "less" to "more", whose swatches no text covers.
+# carries the load key, "load a day: less" to "more", whose swatches no
+# text covers.
 expect List.all(
 	List.keep_if(GateDays.heat_models, |e| !(List.is_empty(e.model.heat))),
 	|e| {
@@ -475,23 +480,22 @@ expect List.all(
 			Ok(t) => Str.count_utf8_bytes(t.item.text) == 8
 			Err(_) => Bool.True
 		}
-		fills and named and first_year and List.contains(keys, "'less'") and List.contains(keys, "'more'") and List.any(Heat.marks(e.model, GateKit.measure), |m| m.key == "the load key")
+		fills and named and first_year and List.contains(keys, "'${Heat.less_text}'") and List.contains(keys, "'more'") and List.any(Heat.marks(e.model, GateKit.measure), |m| m.key == "the load key")
 	},
 )
 
-# The heat grid names each month once, in both faces at every size: no two
-# ticks in a row, across both bands, name the same month, so a month the
-# bands split is named over its first Monday alone, and a history begun in
-# the days before a month's first Monday names that month there and not
-# over its first column too.
+# The heat grid names each month once in each band, in both faces at every
+# size: no two ticks in a row of a band name the same month, so a history
+# begun in the days before a month's first Monday names that month there and
+# not over its first column too; a band that opens mid-month names that
+# month over its first column.
 expect List.all(
 	List.keep_if(GateDays.heat_models, |e| !(List.is_empty(e.model.heat))),
 	|e| {
 		lay = Heat.layout(e.model)
 		once = |measure| {
-			ticks = List.join(List.map(Heat.bands_of(lay.cells), |b| Heat.month_ticks(List.keep_if(lay.cells, |c| c.band == b), measure, b == 0)))
-			names = List.map(ticks, |t| Str.from_utf8_lossy(List.take_first(Str.to_utf8(t.label), 3)))
-			!(List.is_empty(names)) and List.all(List.map2(List.drop_last(names, 1), List.drop_first(names, 1), |a, b| a != b), |d| d)
+			bands = List.map(Heat.bands_of(lay.cells), |b| List.map(Heat.month_ticks(List.keep_if(lay.cells, |c| c.band == b), measure, b == 0), |t| Str.from_utf8_lossy(List.take_first(Str.to_utf8(t.label), 3))))
+			!(List.is_empty(List.join(bands))) and List.all(bands, |names| List.all(List.map2(List.drop_last(names, 1), List.drop_first(names, 1), |a, b| a != b), |d| d))
 		}
 		once(GateKit.measure) and once(GateKit.builtin_measure)
 	},

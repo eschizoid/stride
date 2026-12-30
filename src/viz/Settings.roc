@@ -13,6 +13,7 @@ import Scroll
 import Segmented
 import Theme
 import Ui
+import Wrap
 
 Settings :: [].{
 	# The settings view (view 15): every setting stride reads, what it does
@@ -302,18 +303,7 @@ Settings :: [].{
 	bar_room = 16.0
 
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap_to = |measure, s, size, face, room| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
-		last = List.fold(
-			words,
-			{ done: [], cur: "" },
-			|acc, w|
-				if (acc.cur == "") { ..acc, cur: w }
-				else if (measure("${acc.cur} ${w}", size, face) <= room) { ..acc, cur: "${acc.cur} ${w}" }
-				else { done: List.append(acc.done, acc.cur), cur: w },
-		)
-		if (last.cur == "") last.done else List.append(last.done, last.cur)
-	}
+	wrap_to = |measure, s, size, face, room| Wrap.to_room(measure, s, size, face, room)
 
 	# the view's title row (Chrome.title_row): its lead alone
 	title : Scene.Measure, F32 -> Chrome.TitleRow
@@ -450,14 +440,28 @@ Settings :: [].{
 			Ok(Choice(_)) => Segmented.span(labels_for(k, room))
 			Ok(OnOff(_)) => switch_w + 8.0 + measure(switch_word(Bool.False, Bool.True), value_size, Data)
 			Ok(OnOffFound) => switch_w + 8.0 + measure(switch_word(Bool.False, Bool.True), value_size, Data)
-			Ok(Words) => 160.0
-			Ok(Whole) => number_w + 6.0 + measure(unit_of(k), note_size, Data)
-			Ok(Decimal) => number_w + 6.0 + measure(unit_of(k), note_size, Data)
+			Ok(Words) => words_w + 6.0 + unit_slot
+			Ok(Whole) => number_w + 6.0 + unit_slot
+			Ok(Decimal) => number_w + 6.0 + unit_slot
 			Err(_) => 0.0
 		}
 
 	number_w : F32
 	number_w = 64.0
+
+	words_w : F32
+	words_w = 160.0
+
+	# every field keeps a slot this wide after it for its unit, empty where
+	# it has none, so every field ends in one column
+	unit_slot : F32
+	unit_slot = 40.0
+
+	# the widest a row's control is: a row stands its control beside its
+	# words where the card holds this beside them, under them otherwise,
+	# one form for every row of the card
+	control_col : F32
+	control_col = words_w + 6.0 + unit_slot
 
 	# a number's field with its unit after it
 	number : Ui.Model, Scene.Measure, Str, F32, F32 -> { lines : List(Line), pieces : List(Piece), hits : List(Hit) }
@@ -478,7 +482,7 @@ Settings :: [].{
 
 			Ok(OnOff(_)) => switch(model, k, x, y)
 			Ok(OnOffFound) => switch(model, k, x, y)
-			Ok(Words) => field(model, measure, k, x, y, 160.0)
+			Ok(Words) => field(model, measure, k, x, y, words_w)
 			Ok(Whole) => number(model, measure, k, x, y)
 			Ok(Decimal) => number(model, measure, k, x, y)
 
@@ -521,12 +525,14 @@ Settings :: [].{
 	row : Ui.Model, Scene.Measure, Str, Bool, F32 -> Block
 	row = |model, measure, k, first, w| {
 		cw = control_w(measure, k, w)
-		beside = w - cw - 16.0 >= 170.0
+		beside = w - control_col - 16.0 >= 170.0
 		tw = if (beside) w - cw - 16.0 else w
 		name = label_of(k)
 		nw = measure(name, label_size, Prose)
-		key_on_line = nw + 8.0 + measure(k, key_size, Data) <= tw
-		key_line = if (key_on_line) line(k, key_size, Data, Theme.ink_faint, nw + 8.0, 13.0) else line(k, key_size, Data, Theme.ink_faint, 0.0, 28.0)
+		# the config key beside its label, only where it differs from it
+		same = k == name
+		key_on_line = same or nw + 8.0 + measure(k, key_size, Data) <= tw
+		key_line = if (same) [] else if (key_on_line) [line(k, key_size, Data, Theme.ink_faint, nw + 8.0, 13.0)] else [line(k, key_size, Data, Theme.ink_faint, 0.0, 28.0)]
 		note_y = if (key_on_line) 30.0 else 44.0
 		notes = wrap_to(measure, note_for(model, k), note_size, Prose, tw)
 		text_h = note_y + U64.to_f32(List.len(notes)) * pitch
@@ -536,7 +542,7 @@ Settings :: [].{
 		below = F32.max(text_h, cy + field_h) + 8.0
 		a = after(model, measure, k, below, w)
 		h = below + a.h + 4.0
-		lines = List.join([[line(name, label_size, Prose, Theme.ink, 0.0, 10.0), key_line], stacked(notes, 0.0, note_y, note_size, Prose, Theme.ink_muted), c.lines, a.lines])
+		lines = List.join([[line(name, label_size, Prose, Theme.ink, 0.0, 10.0)], key_line, stacked(notes, 0.0, note_y, note_size, Prose, Theme.ink_muted), c.lines, a.lines])
 		{ lines, pieces: List.join([lit(model, [k], w, h), rule(first, w), c.pieces, a.pieces]), hits: List.concat([{ box: { x: 0.0, y: 0.0, w, h }, act: Select(k) }], c.hits), keys: [k], h }
 	}
 
@@ -660,7 +666,7 @@ Settings :: [].{
 	# what the card of worked-out values holds while doctor's answer is not
 	# there, and when it could not be read
 	waiting_text : Str
-	waiting_text = "reading what stride works out from your training..."
+	waiting_text = "reading what stride works out from your training"
 
 	derived_blocks : Ui.Model, Scene.Measure, F32 -> List(Block)
 	derived_blocks = |model, measure, w|

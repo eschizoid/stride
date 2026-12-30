@@ -181,8 +181,8 @@ GateLifts :: [].{
 								[
 									{ name: "${a.name} lifts at ${GateKit.size_name(sz)}", model: at(strength_of(Metric), |s| s) },
 									{ name: "${a.name} lifts in pounds, scrolled at ${GateKit.size_name(sz)}", model: at(strength_of(Imperial), |s| { ..s, off: 10, open: "Back Squat 14" }) },
-									{ name: "${a.name} lifts finding at ${GateKit.size_name(sz)}", model: at(strength_of(Metric), |s| { ..s, open: "Pull Up 4", find: { on: Bool.True, query: "pull" } }) },
-									{ name: "${a.name} lifts finding nothing at ${GateKit.size_name(sz)}", model: at(strength_of(Metric), |s| { ..s, find: { on: Bool.True, query: "zzz" } }) },
+									{ name: "${a.name} lifts finding at ${GateKit.size_name(sz)}", model: at(strength_of(Metric), |s| { ..s, open: "Pull Up 4", find: { on: Bool.True, query: "pull", before: "" } }) },
+									{ name: "${a.name} lifts finding nothing at ${GateKit.size_name(sz)}", model: at(strength_of(Metric), |s| { ..s, find: { on: Bool.True, query: "zzz", before: "" } }) },
 									{ name: "${a.name} lifts with a bodyweight lift open at ${GateKit.size_name(sz)}", model: at(strength_of(Metric), |s| { ..s, open: "Pull Up 18" }) },
 									{ name: "${a.name} lifts in their first month at ${GateKit.size_name(sz)}", model: at({ ..strength_of(Metric), tonnage: [{ month: "2026-11", kg: 1900.0, covered: 1, total: 1, partial: Bool.True }] }, |s| s) },
 									{ name: "${a.name} lifts with one finished month at ${GateKit.size_name(sz)}", model: at({ ..strength_of(Imperial), tonnage: [{ month: "2026-10", kg: 9000.0, covered: 4, total: 6, partial: Bool.False }, { month: "2026-11", kg: 1900.0, covered: 1, total: 1, partial: Bool.True }] }, |s| s) },
@@ -422,7 +422,7 @@ expect {
 		and List.first(rows(top)) == Ok("Dumbbell Pass Through to Push Up")
 		and List.any(heads(top), |h| Str.starts_with(h, "newer, no sets logged"))
 		and !(List.is_empty(rows(finding))) and List.all(rows(finding), |n| Str.starts_with(n, "Pull Up"))
-		and List.is_empty(rows(none)) and List.first(heads(none)) == Ok("no lift called \"zzz\"")
+		and List.is_empty(rows(none)) and List.first(heads(none)) == Ok("no lift matches \"zzz\"")
 		and LiftPage.open_lift(finding.model).map_ok(|l| l.exercise) == Ok("Pull Up 4")
 }
 
@@ -782,7 +782,7 @@ expect List.all(
 
 # A lift whose exercise lists six muscles, as Barbell Squat does, holds
 # them all on the default window: two columns of three rows, and no line
-# saying the window is too short.
+# asking for a taller window.
 expect {
 	trend = Fit({ kg_per_week: 2.0, lo_kg_per_week: 1.5, hi_kg_per_week: 2.5, start_kg: 80.0, end_kg: 217.0, direction: Rising, days: 11, approx_days: 0, from: "2026-08-20", to: "2026-11-09", span_days: 81 })
 	l = GateLifts.lift("Back Squat", List.map(GateKit.seq(11), |d| { day: "2026-${if (d <= 5) "09" else "10"}-${GateKit.two(d * 2)}", kg: 60.0 + 10.3 * I64.to_f64(d - 1) }), Est({ kg: 217.0, reps: 5, approx: Bool.False }), trend)

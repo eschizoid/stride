@@ -783,3 +783,15 @@ expect List.all(
 			and Segmented.hit(c, Segmented.end(c) + 1.0, y) == Err(Miss)
 	},
 )
+
+# A measured day whose session has no load takes an outline at its place,
+# where a day with no session takes none (ADR 0009)
+expect {
+	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.plotted(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	bare = { ..f.model, data: List.map(f.model.data, |p| { ..p, tss: 0.0 }) }
+	g = Board.geom(bare)
+	day = (List.first(g.days)) ?? ""
+	marked = Board.unloaded_bars({ ..bare, unloaded: [day] }, g)
+	List.len(marked) == 1 and List.all(marked, |b| b.h == Board.unloaded_h and (b.y + b.h - (g.top + g.ph)).abs() < 0.01)
+		and Board.unloaded_bars({ ..bare, unloaded: [] }, g) == []
+}
