@@ -109,7 +109,7 @@ Plan :: [].{
 		Substituted => "skipped"
 		Skipped => "skipped"
 		Rested => "rested"
-		Open => if (p.today) ">>" else "open"
+		Open => if (p.today) "" else "open"
 		Future => ""
 		NoSession => ""
 		Unlinked => unplanned_text
@@ -118,7 +118,7 @@ Plan :: [].{
 	# the status of an activity no planned session claims, in a word an
 	# athlete reads without knowing the engine links sessions to activities
 	unplanned_text : Str
-	unplanned_text = "unplanned"
+	unplanned_text = "done, not planned"
 
 	# An unclaimed activity on a day whose planned session is still open is
 	# not unplanned: the engine pairs the two only when the session is
@@ -1049,7 +1049,7 @@ Plan :: [].{
 
 	expect status_text({ ..blank_row, status: "done", done_day: "2026-11-03" }) == "done 2026-11-03"
 	expect status_text({ ..blank_row, status: "done", done_day: "2026-11-02" }) == "done"
-	expect status_text({ ..blank_row, past: Bool.False, today: Bool.True }) == ">>"
+	expect status_text({ ..blank_row, past: Bool.False, today: Bool.True }) == ""
 
 	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0, det_reps: 2, det_dur_s: 905, det_watts: 228.0 }) == "Ride - 1 h - load 62 - 2x15:05 @ 228W - 101% of 2x15:00 @ 225W"
 	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0 }) == "Ride - 1 h - load 62 - target 2x15:00 @ 225W, no power intervals detected"
@@ -1101,7 +1101,7 @@ expect {
 	merged = Plan.with_unlinked([{ ..b, wi: 0, status: "done" }, { ..b, wi: 2, status: "open" }], [{ ..b, wi: 2, status: "unlinked" }, { ..b, wi: 1, status: "unlinked" }])
 	List.map(merged, |p| "${I64.to_str(p.wi)}${p.status}") == ["0done", "1unlinked", "2open", "2unlinked"]
 		and Plan.week_kinds(merged) == [Done, NoSession, Open, NoSession, NoSession, NoSession, NoSession]
-		and Plan.status_text({ ..b, status: "unlinked" }) == "unplanned"
+		and Plan.status_text({ ..b, status: "unlinked" }) == "done, not planned"
 }
 
 # an unlinked activity's pill names its sport in plain words, strength for
@@ -1200,9 +1200,9 @@ expect {
 	b = Plan.blank_row
 	act = { ..b, day: "2026-12-21", status: "unlinked" }
 	open = { ..b, day: "2026-12-21", status: "open" }
-	Plan.row_status([act], act) == "unplanned"
+	Plan.row_status([act], act) == "done, not planned"
 		and Plan.row_status([open, act], act) == "not matched yet"
-		and Plan.row_status([{ ..open, status: "done" }, act], act) == "unplanned"
-		and Plan.row_status([{ ..open, day: "2026-12-22" }, act], act) == "unplanned"
+		and Plan.row_status([{ ..open, status: "done" }, act], act) == "done, not planned"
+		and Plan.row_status([{ ..open, day: "2026-12-22" }, act], act) == "done, not planned"
 		and Plan.row_status([open, act], open) == Plan.status_text(open)
 }

@@ -96,7 +96,7 @@ Zones :: [].{
 	# what the easy row's two marks mean, said on the note row while any of
 	# the twelve weeks holds time whose split is not known
 	marks_note : Str
-	marks_note = "? not known, * partly"
+	marks_note = "? = not known, * = partly known"
 
 	no_hr_cell : Str
 	no_hr_cell = "no HR"
@@ -282,7 +282,7 @@ Zones :: [].{
 	source_note : Db.HrZones -> Str
 	source_note = |hz|
 		match hz {
-			Set(z) => if (List.is_empty(z.overrides)) "HR zones for every sport" else "HR zones for every sport, ${Str.join_with(z.overrides, ", ")} zones differ"
+			Set(z) => if (List.is_empty(z.overrides)) "split by heart-rate zone" else "split by heart-rate zone, ${Str.join_with(z.overrides, ", ")} zones differ"
 			NotSet => "no heart-rate zones set - easy/moderate/hard from power and pace"
 			Unread => ""
 		}
@@ -324,11 +324,16 @@ Zones :: [].{
 			}
 		lifted = List.any(model.weeks.zones, |w| w.lift_s > 0)
 		unknown = List.any(model.weeks.zones, |w| w.unjudged_s > 0)
-		Str.join_with(List.keep_if([source, if (unknown) marks_note else "", if (lifted) lift_note else ""], |s| !(Str.is_empty(s))), " - ")
+		gold = List.any(model.weeks.zones, |w| split_s(w) > 0 and !(holds(w)))
+		Str.join_with(List.keep_if([source, if (gold) gold_note else "", if (unknown) marks_note else "", if (lifted) lift_note else ""], |s| !(Str.is_empty(s))), "; ")
 	}
 
 	lift_note : Str
-	lift_note = "hours include strength and mobility, which the split leaves out"
+	lift_note = "the hours row also counts strength and mobility, which the split leaves out"
+
+	# what an easy share in gold means, while a week shown has one
+	gold_note : Str
+	gold_note = "gold: under 80% easy"
 
 	# each class's key text, base first: its name, and with zones set the
 	# heart-rate zones it spans
@@ -393,7 +398,7 @@ Zones :: [].{
 	no_hr_empty = |secs| "no easy, moderate or hard time in the last 12 weeks - your ${Weeks.hours(secs)} of sessions carry no heart rate, so a heart-rate strap on them fills it"
 
 	avg_only_text : Str
-	avg_only_text = "no easy, moderate or hard time in 12 weeks - these sessions have an average heart rate, not a second-by-second one, so no split; a session recorded with heart rate through it fills it"
+	avg_only_text = "no easy, moderate or hard time in 12 weeks - these sessions have an average heart rate, not a second-by-second one, so no split; a session recorded with a heart-rate strap or watch the whole way through fills it"
 
 	# the chart draws once any week holds polarized time
 	charted : Ui.Model -> Bool
@@ -535,7 +540,7 @@ Zones :: [].{
 	empty_card : Ui.Model, Scene.Measure -> Labels.Rect
 	empty_card = |model, measure| {
 		n = U64.max(1, List.len(empty_lines(model, measure)))
-		{ x: Theme.edge_l, y: Theme.body_top, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: 2.0 * Theme.card_pad + U64.to_f32(n - 1) * empty_pitch + empty_size }
+		{ x: Theme.edge_l, y: Theme.body_top, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(2.0 * Theme.card_pad + U64.to_f32(n - 1) * empty_pitch + empty_size, model.win.h - Theme.card_floor - Theme.body_top) }
 	}
 
 	# the card and the tiles the view draws, the one list it draws them
@@ -1034,8 +1039,8 @@ expect Zones.key_texts(NotSet) == ["easy", "moderate", "hard"] and Zones.key_tex
 # the note row says which zones classified the split: HR zones for every
 # sport, the sports with their own zones named, or plainly that no zones are
 # set and the split is power and pace; nothing when the zones were not read
-expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], estimate: ZoneSource.none })) == "HR zones for every sport"
-expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride", "rowing"], estimate: ZoneSource.none })) == "HR zones for every sport, ride, rowing zones differ"
+expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], estimate: ZoneSource.none })) == "split by heart-rate zone"
+expect Zones.source_note(Set({ z2_max: 147.0, z3_max: 158.0, overrides: ["ride", "rowing"], estimate: ZoneSource.none })) == "split by heart-rate zone, ride, rowing zones differ"
 expect Zones.source_note(NotSet) == "no heart-rate zones set - easy/moderate/hard from power and pace"
 expect Zones.source_note(Unread) == ""
 

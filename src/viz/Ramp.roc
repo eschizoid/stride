@@ -2,6 +2,7 @@ import rr.Color
 import rr.Draw
 import core.Fmt
 import core.Load
+import core.Say
 import Chart
 import Chrome
 import Db
@@ -339,6 +340,12 @@ Ramp :: [].{
 		).out
 	}
 
+	# on the note row, while a week reads unscored, what gives its sessions
+	# a load: a rating, or a word to the coach with an agent at hand
+	unscored_note : Ui.Model -> Str
+	unscored_note = |model|
+		if (List.any(model.weeks.ramp, |w| Weeks.load_text(w) == "unscored")) Say.coach_or(model.coach.on, "unscored weeks: rate how hard they felt on Strava, or tell the coach", "unscored weeks: rate how hard they felt on Strava, or `stride rate <id> <1-10>`") else ""
+
 	newest : Ui.Model -> Db.RampWeek
 	newest = |model| (List.last(model.weeks.ramp)) ?? blank
 
@@ -399,7 +406,7 @@ Ramp :: [].{
 	note_text : Ui.Model -> Str
 	note_text = |model| {
 		room = (span(model.win.w)).right - (Theme.edge_l + Theme.card_pad)
-		joined = Str.join_with(List.keep_if([filled_text(model), estimated_text(model), seed_text(model)], |t| t != ""), " - ")
+		joined = Str.join_with(List.keep_if([unscored_note(model), filled_text(model), estimated_text(model), seed_text(model)], |t| t != ""), " - ")
 		Str.join_with(Wrap.fit(joined, Wrap.cols_for(room, 6.0), 1), "")
 	}
 

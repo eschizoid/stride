@@ -505,7 +505,7 @@ expect {
 	years = List.keep_if(GateDays.heat_models, |e| List.any((Heat.layout(e.model)).cells, |c| c.band == 1))
 	centred = |e| {
 		lay = Heat.layout(e.model)
-		band_w = U64.to_f32(Heat.band_cols(lay.cols)) * lay.sz.step - lay.sz.gap
+		band_w = U64.to_f32(Heat.band_cols(e.model.win, lay.cols)) * lay.sz.step - lay.sz.gap
 		left = lay.x0 - Heat.grid_x
 		right = e.model.win.w - Heat.right_margin - (lay.x0 + band_w)
 		(left - right).abs() < 0.5 or (lay.x0 - Heat.grid_x).abs() < 0.01
@@ -652,3 +652,31 @@ expect {
 # rating, and one rated with `stride rate` the rating that wins; reading
 # `ratings` alone shows a Strava-rated session as unrated.
 expect Str.contains(Db.day_detail_q, "LEFT JOIN session_ratings r ON r.activity_id = a.id") and !(Str.contains(Db.day_detail_q, "LEFT JOIN ratings "))
+
+# A day that held a session and scored no load is outlined on the year grid,
+# never drawn as the rest day beside it, and the key names it while one is on
+# screen; a grid with none keeps the key as it was
+expect {
+	days = GateKit.heat_days
+	lifted = (List.last(List.keep_if(days, |h| h.tss <= 0))) ?? { day: "", tss: 0, dow: 0 }
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 5, heat: days }
+	m = { ..m0, day_notes: [{ day: lifted.day, note: "Strength" }] }
+	texts = |mm| List.map(Heat.scene(mm, GateKit.measure), |p| p.item.text)
+	lifted.day != ""
+		and Heat.unscored(m, lifted)
+		and !(Heat.unscored(m0, lifted))
+		and Heat.cell_shapes({ x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, Bool.True, Theme.panel) != Heat.cell_shapes({ x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, Bool.False, Theme.panel)
+		and List.contains(texts(m), Heat.unscored_text)
+		and !(List.contains(texts(m0), Heat.unscored_text))
+		and List.contains(texts(m), Heat.less_text)
+}
+
+# the year's key sits under the grid's left edge, 16 under its last row,
+# where the grid it names ends, and the hovered day's line under the key
+expect {
+	m = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 5, heat: GateKit.heat_days }
+	lay = Heat.layout(m)
+	!(List.is_empty(lay.cells))
+		and (Heat.key_y(m) - (Heat.grid_bottom(lay.sz, lay.cells) + 16.0)).abs() < 0.01
+		and (Heat.key_left(m) - lay.x0).abs() < 0.01
+}

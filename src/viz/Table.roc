@@ -256,7 +256,7 @@ Table :: [].{
 	num_w = 60.0
 
 	title_text : Str
-	title_text = "data table"
+	title_text = "fitness, fatigue, form and load, day by day"
 
 	hint_text : Str
 	hint_text = "wheel or arrows scroll days   TAB ${Chrome.tab_word(3)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"

@@ -207,7 +207,7 @@ expect List.all(
 )
 
 # the zones chart says which zones classified its split on the row under
-# the key, every time it draws with zones read: HR zones for every sport,
+# the key, every time it draws with zones read: split by heart-rate zone,
 # its key naming each class's zones, or on a Narrow view the classes
 # alone; with zones set and no session in the twelve weeks split by heart
 # rate, that there was no heart rate and the split is power and pace, its
@@ -222,10 +222,10 @@ expect List.all(
 		!(shows("hr zones"))
 			and (
 				match e.model.weeks.hr_zones {
-					Set(_) if Zones.no_hr_split(e.model.weeks.basis) => shows("no heart rate in these 12 weeks - ") and List.contains(texts, "easy") and !(List.any(texts, |t| Str.contains(t, "zones 1-2"))) and !(shows("HR zones for every sport"))
-					Set(_) => shows("HR zones for every sport") and (List.contains(texts, "easy, zones 1-2") or (Theme.narrow(e.model.win.w) and List.contains(texts, "easy")))
+					Set(_) if Zones.no_hr_split(e.model.weeks.basis) => shows("no heart rate in these 12 weeks - ") and List.contains(texts, "easy") and !(List.any(texts, |t| Str.contains(t, "zones 1-2"))) and !(shows("split by heart-rate zone"))
+					Set(_) => shows("split by heart-rate zone") and (List.contains(texts, "easy, zones 1-2") or (Theme.narrow(e.model.win.w) and List.contains(texts, "easy")))
 					NotSet => shows("no heart-rate zones set - ") and List.contains(texts, "easy")
-					Unread => !(shows("HR zones for every sport")) and !(shows("no heart-rate zones set")) and List.contains(texts, "easy")
+					Unread => !(shows("split by heart-rate zone")) and !(shows("no heart-rate zones set")) and List.contains(texts, "easy")
 				}
 			)
 	},
@@ -439,4 +439,31 @@ expect {
 	chips = List.map(Ramp.chipped(m, GateKit.measure), |b| b.cx)
 	drawn = List.map(List.keep_if(Ramp.drawn_bars(m), |b| List.contains(named, b.cx)), |b| b.cx)
 	List.len(named) < List.len(Ramp.real_weeks) and chips == drawn and List.len(Ramp.readings(m)) == 2
+}
+
+# The note row in the coach's words: what split the weeks, then what gold
+# and the marks mean while a week wears them, then what the hours row counts
+# that the split leaves out; and a zones tab with nothing to chart fills
+# its card to the foot, its line at the top
+expect {
+	base = { wk: "2026-11-02", days: 7, z1: 0, z2: 9000, z3: 0, z4: 0, z5: 0, easy: 9000, moderate: 0, hard: 0, sessions: 2, easy_sessions: 2, secs: 11600, no_hr_s: 0, unjudged_s: 0, lift_s: 2600 }
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 6 }
+	zones = Set({ z2_max: 147.0, z3_max: 158.0, overrides: [], estimate: ZoneSource.none })
+	lifted = { ..m0, weeks: { ..m0.weeks, zones: [base], hr_zones: zones } }
+	mixed = { ..m0, weeks: { ..m0.weeks, zones: [base, { ..base, wk: "2026-11-09", easy: 6000, hard: 3000, lift_s: 0, unjudged_s: 3600 }], hr_zones: zones } }
+	empty = { ..m0, weeks: { ..m0.weeks, zones: [{ ..base, easy: 0, z2: 0, secs: 3600, lift_s: 0, unjudged_s: 3600 }], hr_zones: zones } }
+	Zones.shown_note(lifted) == "split by heart-rate zone; the hours row also counts strength and mobility, which the split leaves out"
+		and Zones.shown_note(mixed) == "split by heart-rate zone; gold: under 80% easy; ? = not known, * = partly known; the hours row also counts strength and mobility, which the split leaves out"
+		and (Zones.empty_card(empty, GateKit.measure)).h == 800.0 - Theme.card_floor - Theme.body_top
+}
+
+# a week whose sessions scored no load says on the note row what gives them
+# one, and a history with every week scored says nothing
+expect {
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 7 }
+	lift = { wk: "2026-12-07", days: 3, tss: 0, ctl10: 11, ramp10: -1, ctl_start: 1.2, sessions: 1, est: 0, four: Unjudged }
+	m = { ..m0, weeks: { ..m0.weeks, ramp: [lift] } }
+	(Ramp.unscored_note(m) == "unscored weeks: rate how hard they felt on Strava, or tell the coach" or Ramp.unscored_note(m) == "unscored weeks: rate how hard they felt on Strava, or in a terminal: stride rate <id> <1-10>")
+		and Str.starts_with(Ramp.note_text(m), "unscored weeks")
+		and Ramp.unscored_note({ ..m, weeks: { ..m.weeks, ramp: [{ ..lift, tss: 40 }] } }) == ""
 }
