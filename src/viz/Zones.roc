@@ -219,28 +219,12 @@ Zones :: [].{
 			no_split_line(last)
 		} else if holds(last) {
 			"Last week was ${e}%, holding 80/20."
+		} else if List.is_empty(others) {
+			"Last week was ${e}% easy."
 		} else {
-			s = Fmt.shares(last.easy, last.moderate, last.hard)
-			usual = |f| if (List.is_empty(others)) 100 else median(List.map(others, |w| f(Fmt.shares(w.easy, w.moderate, w.hard))))
-			more_m = s.moderate - usual(|x| x.moderate)
-			more_h = s.hard - usual(|x| x.hard)
-			if (more_m < more_than_usual and more_h < more_than_usual) "Last week was ${e}% easy, about as usual."
-			else if (more_m >= more_h) "Last week was ${e}%: more moderate time than usual."
-			else "Last week was ${e}%: more hard time than usual."
+			usual = List.fold(others, 0, |a, w| a + easy_pct(w)) // U64.to_i64_wrap(List.len(others))
+			"Last week was ${e}% easy, against ${I64.to_str(usual)}% in the weeks before."
 		}
-	}
-
-	# the points a class's share of last week stands above the other full
-	# weeks' median before the headline calls it more than usual
-	more_than_usual : I64
-	more_than_usual = 10
-
-	# the middle of a list of shares, the lower of the two middles in an even
-	# list; 0 for none
-	median : List(I64) -> I64
-	median = |xs| {
-		sorted = List.sort_with(xs, |a, b| a.order_relative_to(b))
-		(List.get(sorted, (List.len(sorted) - 1) // 2)) ?? 0
 	}
 
 	# the newest full week with no split, by why: its sessions were split
@@ -887,19 +871,15 @@ expect {
 		and held == 6
 }
 
-# Below 80%, the headline names the class that grew most against the other
-# full weeks' median share, once it stands 10 points or more above it:
-# moderate for a week heavy in Z3, hard for one heavy in Z4-Z5; a week whose
-# shares sit near the usual ones is about as usual; a newest full week with no split says so; one full week
+# Below 80%, the headline gives last week's easy share beside the mean of
+# the other full weeks', both numbers and no verdict on them; a newest full week with no split says so; one full week
 # reads alone; and with no full week the running week reads its share so
 # far, or nothing with no split at all.
 expect {
 	wk = |d, e, m, h, days| { wk: d, days, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: e, moderate: m, hard: h, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 	base = [wk("2026-11-02", 85, 10, 5, 7), wk("2026-11-09", 85, 10, 5, 7)]
-	Zones.headline(List.append(base, wk("2026-11-16", 70, 25, 5, 7))) == "2 of your 3 full weeks were at least 80% easy. Last week was 70%: more moderate time than usual."
-		and Zones.headline(List.append(base, wk("2026-11-16", 70, 10, 20, 7))) == "2 of your 3 full weeks were at least 80% easy. Last week was 70%: more hard time than usual."
-		and Zones.headline([wk("2026-10-26", 30, 44, 26, 7), wk("2026-11-02", 28, 46, 26, 7), wk("2026-11-09", 26, 46, 28, 7), wk("2026-11-16", 26, 47, 27, 7)]) == "0 of your 4 full weeks were at least 80% easy. Last week was 26% easy, about as usual."
-		and Zones.headline(List.append(base, wk("2026-11-16", 76, 16, 8, 7))) == "2 of your 3 full weeks were at least 80% easy. Last week was 76% easy, about as usual."
+	Zones.headline(List.append(base, wk("2026-11-16", 70, 25, 5, 7))) == "2 of your 3 full weeks were at least 80% easy. Last week was 70% easy, against 85% in the weeks before."
+		and Zones.headline([wk("2026-10-26", 30, 44, 26, 7), wk("2026-11-02", 28, 46, 26, 7), wk("2026-11-09", 23, 47, 30, 7), wk("2026-11-16", 26, 47, 27, 7)]) == "0 of your 4 full weeks were at least 80% easy. Last week was 26% easy, against 27% in the weeks before."
 		and Zones.headline(List.concat(base, [wk("2026-11-16", 0, 0, 0, 7), wk("2026-11-23", 50, 50, 0, 3)])) == "2 of your 2 full weeks were at least 80% easy. Last week held no session."
 		and Zones.headline([wk("2026-11-16", 70, 25, 5, 7), wk("2026-11-23", 90, 10, 0, 2)]) == "Your one full week was 70% easy, short of 80/20."
 		and Zones.headline([wk("2026-11-23", 90, 10, 0, 2)]) == "This week so far is 90% easy - a week is judged once it ends."
