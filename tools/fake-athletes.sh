@@ -1638,7 +1638,7 @@ $unlike"
     # windows: doctor's running row and each point of her pace curve carry
     # the span, and the curve names it in its sentence
     run pace-curve 90 Run --json > "$fx/pace-curve.json" 2> "$fx/pace-curve.log" || fail "stride pace-curve 90 Run --json failed"
-    spanned="$(jq -r '[.data.thresholds[] | select(.sport == "Run") | .best_span_s > 1200] | map(tostring) | join(",")' "$fx/doctor.json"),$(jq -r '.data | [(.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Read between a sparse recording"))] | map(tostring) | join(",")' "$fx/pace-curve.json")"
+    spanned="$(jq -r '[.data.thresholds[] | select(.sport == "Run") | .best_span_s > 1200] | map(tostring) | join(",")' "$fx/doctor.json"),$(jq -r '.data | [(.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Your recordings have few points"))] | map(tostring) | join(",")' "$fx/pace-curve.json")"
     [ "$spanned" = "true,true,true" ] || fail "her bests' spans are not carried to doctor's running row, the pace curve's points and its sentence: $spanned"
     # the athlete, not each session, decides: a 5 km test on her run 37
     # days ago (1031), early in the window's later half, scores every
@@ -1682,7 +1682,7 @@ $unlike"
     # its threshold reason her treadmill runs' alone: two weeks of them
     # against the two before, and none of them hard
     run pace-curve 14 Run treadmill --json > "$fx/pace-tread.json" 2> "$fx/pace-tread.log" || fail "stride pace-curve 14 Run treadmill --json failed"
-    tread="$(jq -r '.data | [.sport, .setting, (.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Read between a sparse recording")), .efficiency.known, .efficiency.setting, .threshold_reason_code] | map(tostring) | join(",")' "$fx/pace-tread.json")"
+    tread="$(jq -r '.data | [.sport, .setting, (.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Your recordings have few points")), .efficiency.known, .efficiency.setting, .threshold_reason_code] | map(tostring) | join(",")' "$fx/pace-tread.json")"
     [ "$tread" = "Run,treadmill,true,true,true,indoor,none_hard" ] || fail "her treadmill curve is not her treadmill runs' (sport, setting, spans read between samples, sentence, efficiency known, its place, threshold reason: $tread)"
     # her road curve over 90 days is her road runs' alone: its 20 minutes
     # are the fastest a road run of hers stored in that window
@@ -1825,7 +1825,7 @@ $uncss"
     long_t="$(printf '%d:%02d' $((long_s / 60)) $((long_s % 60)))"
     run pace-curve 90 Swim --json > "$fx/pace-swim.json" 2> "$fx/pace-swim.log" || fail "stride pace-curve 90 Swim --json failed"
     run pace-curve 90 Swim > "$fx/pace-swim.txt" 2> "$fx/pace-swim-screen.log" || fail "stride pace-curve 90 Swim failed"
-    lapped="$(jq -r --argjson s "$long_s" --arg t "$long_t" '.data | [([.points[] | select(.dur_s == 600 or .dur_s == 1200) | .span_s == $s] | length == 2 and all), (.bests_span_note | contains("Read from a swim'"'"'s laps, which record only their average: ") and contains("the 20-minute best over \($t)")), ([.points[] | select(.span_s == .dur_s) | "the \(.dur_s / 60)-minute best"] as $own | .bests_span_note as $n | all($own[]; . as $b | $n | contains($b) | not))] | map(tostring) | join(",")' "$fx/pace-swim.json"),$(grep -c "the 20-minute best over $long_t" "$fx/pace-swim.txt" || true)"
+    lapped="$(jq -r --argjson s "$long_s" --arg t "$long_t" '.data | [([.points[] | select(.dur_s == 600 or .dur_s == 1200) | .span_s == $s] | length == 2 and all), (.bests_span_note | contains("Swims record only each lap'"'"'s average, so ") and contains("over \($t)")), ([.points[] | select(.span_s == .dur_s) | "\(.dur_s / 60)"] as $own | (.bests_span_note | capture("rather than exactly (?<m>[^.]*) minute").m | gsub(" and "; ", ") | split(", ")) as $n | all($own[]; . as $b | $n | index($b) == null))] | map(tostring) | join(",")' "$fx/pace-swim.json"),$(grep -c "measured over .*$long_t" "$fx/pace-swim.txt" || true)"
     [ "$lapped" = "true,true,true,1" ] || fail "her bests inside the $long_t lap do not say they cover it in pace-curve's points, sentence and screen ($lapped): $(jq -c '.data | {points, bests_span_note}' "$fx/pace-swim.json")"
   fi
   # Each sport the work reader reads by its GPS distance alone: the

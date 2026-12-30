@@ -636,7 +636,7 @@ Curve :: [].{
 					if (info.fit.points < 2.0) "too few hard 5 to 20-minute efforts in the ${now_name(days)} to check your ${thr_name}"
 					else "${bests_named(fits)} of the ${now_name(days)} ${if_one(fits, "was", "were")} not flat out"
 				how = if (swim) "swim 400 m and 200 m as hard as you can" else if (pace) "${verb} 20 minutes as hard as you can without stopping" else "${verb} 20 minutes as hard as you can"
-				{ status: "Test due: ${thr_name} now ${shown}", tone: Attention, bullets: [why, "${how} to update your ${thr_name}"] }
+				{ status: "Test due: ${thr_name} now ${shown}", tone: Attention, bullets: [why, if (swim) "a 400 m and a 200 m swum flat out set a new one" else "${how} to update your ${thr_name}"] }
 			} else if info.from_test {
 				{ status: "${thr_name} ${shown}", tone: Set, bullets: ["set by your test on ${short_day(info.test.date)}"] }
 			} else if info.test.value > 0.0 {
@@ -1552,7 +1552,7 @@ Curve :: [].{
 				if (info.fit.points < 2.0) "too few hard 5 to 20-minute efforts in the ${now_name(days)} to check your ${thr_name}"
 				else "${bests_named(bests)} of the ${now_name(days)} ${if_one(bests, "was", "were")} not flat out"
 			how = if (swim) "swim 400 m and 200 m as hard as you can" else if (pace) "${verb} 20 minutes as hard as you can without stopping" else "${verb} 20 minutes as hard as you can"
-			{ text: "Test due: ${why} - ${how} to update your ${thr_name} (now ${shown})", due: Bool.True }
+			{ text: "Test due: ${why} - ${if (swim) "a 400 m and a 200 m swum flat out set a new one" else "${how} to update your ${thr_name}"} (now ${shown})", due: Bool.True }
 		} else if info.from_test {
 			{ text: "${thr_name} ${shown} - set by your test on ${short_day(info.test.date)}", due: Bool.False }
 		} else if info.test.value > 0.0 {

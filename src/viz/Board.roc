@@ -794,10 +794,10 @@ Board :: [].{
 	}
 
 	# The label of a seeded start (Chrome.seed_note) while the seed still
-	# moves today's numbers, the rule `stride summary` labels by. A board
-	# with no plot writes none.
+	# moves the numbers of the first day the range draws, the rule weeks
+	# labels its first drawn week by. A board with no plot writes none.
 	seed_text : Ui.Model -> Str
-	seed_text = |model| if (plotted(model)) Chrome.seed_note(model.seed, 0) else ""
+	seed_text = |model| if (plotted(model)) Chrome.seed_note(model.seed, U64.to_i64_wrap(model.range)) else ""
 
 	# the key band's last row: the filled sessions' note and the seeded
 	# start's label, each when it has something to say

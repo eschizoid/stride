@@ -1113,9 +1113,10 @@ Career :: [].{
 		if (Str.is_empty(p.why)) "" else if (Str.is_empty(p.next)) p.why else "${p.why}; ${p.next}"
 	}
 
-	# the engine's reason and what sets one, apart
+	# the engine's reason and what sets one, apart, each said for a coach or
+	# a terminal (core Say.step)
 	why_parts : Ui.Model, Str -> { why : Str, next : Str }
-	why_parts = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| { why: w.why, next: w.next }).ok_or({ why: "", next: "" })
+	why_parts = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| { why: Say.step(model.coach.on, w.why), next: Say.step(model.coach.on, w.next) }).ok_or({ why: "", next: "" })
 
 	# The panel's note in at most `room` lines of `cols`. A note that is the
 	# engine's reason and what sets one, too long for the panel, keeps what

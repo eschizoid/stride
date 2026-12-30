@@ -506,9 +506,9 @@ gate_scaled : List(Db.Filled)
 gate_scaled = [{ sport: "WeightTraining", day: "2026-11-11", scaled: True }]
 
 # A seeded start (Db.load_seed!) labels the form board while the seed still
-# moves its numbers, on the key band's last row beside the filled sessions'
-# note, inside the plot's card; a zero seed, or a history 90 days old, is
-# not labelled.
+# moves the numbers of the first day its range draws, on the key band's last
+# row beside the filled sessions' note, inside the plot's card; a zero seed,
+# or a history begun 90 days before that first day, is not labelled.
 expect {
 	a = GateKit.first_athlete
 	List.all(
@@ -522,7 +522,7 @@ expect {
 				and Board.note_text(at(young, [])) == label
 				and Board.note_text(at(young, gate_scaled)) == "includes 1 session scored from heart rate and your ratings · ${label}"
 				and says(at(young, []), if (Theme.narrow(sz.w)) "fitness and" else label)
-				and Board.seed_text(at({ ..young, age: 90 }, [])) == ""
+				and Board.seed_text(at({ ..young, age: 119 }, [])) != "" and Board.seed_text(at({ ..young, age: 120 }, [])) == ""
 				and Board.seed_text(at({ seed: 0.0, first: "", age: 0 }, [])) == ""
 				and !(says(at({ seed: 0.0, first: "", age: 0 }, []), "seeded"))
 		},
