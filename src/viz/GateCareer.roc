@@ -997,3 +997,20 @@ race_km = Units.dist_unit(Metric)
 
 race_per_km : Str
 race_per_km = Sports.pace_label_for(Metric, "Run")
+
+# A history of one month draws the four readings' tiles in the same row and
+# size as a long one's, a first ride's and a first race's alike, so the
+# band over the one-month line is never empty
+expect {
+	ride = GateCareer.career_model(GateKit.athlete_model(GateCareer.one_ride, { w: 980.0, h: 600.0 }), GateCareer.one_ride)
+	first = { ..ride, career: { ..ride.career, spines: List.map(ride.career.spines, |s| { ..s, rows: List.take_last(s.rows, 1) }) } }
+	one_month = |e| { ..e, model: { ..e.model, career: { ..e.model.career, spines: List.map(e.model.career.spines, |s| { ..s, rows: List.take_first(s.rows, 1) }) } } }
+	race = List.map(GateCareer.race_pages(GateCareer.race_models), |e| (one_month(e)).model)
+	tiled = |m| {
+		texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
+		List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == Career.shown_cards(m.win.w)
+			and List.any(texts, |t| Str.starts_with(t, "moving time"))
+			and List.any(texts, |t| Str.starts_with(t, "sessions"))
+	}
+	(Career.geom(first)).n == 1 and tiled(first) and !(List.is_empty(race)) and List.all(race, tiled)
+}

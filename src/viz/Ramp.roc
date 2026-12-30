@@ -412,7 +412,7 @@ Ramp :: [].{
 		wk = Weeks.focus_week(model)
 		right = (span(model.win.w)).right
 		room = right - key_end(measure, model.win.w)
-		shown = Weeks.fit_parts(measure, Weeks.week_line(wk, model.weeks.zones, model.weeks.ramp), 12.0, room)
+		shown = Weeks.fit_parts(measure, Weeks.week_parts(wk, model.weeks.zones, model.weeks.ramp), 12.0, room)
 		if (wk == "" or measure(shown, 12.0, Data) > room) [] else [Scene.fixed(measure, Scene.data(shown, 12.0, Theme.ink), { x: right, y: Weeks.key_y - 1.0, align: Right }, card_box(model.win))]
 	}
 

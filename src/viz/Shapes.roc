@@ -448,7 +448,7 @@ Shapes :: [].{
 			{ name: "long history", zones: zw, ramp: rw, empty6: "", empty7: "" },
 			{ name: "strapless", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, no_hr_s: 5400 }), ramp: rw, empty6: Zones.no_hr_empty(12 * 5400), empty7: "" },
 			{ name: "strapped every other week", zones: List.map_with_index(zw, |w, i| if (i % 2 == 0) { ..nothing(w), secs: 5400, no_hr_s: 5400 } else { ..w, secs: 2 * Zones.split_s(w), no_hr_s: Zones.split_s(w) }), ramp: rw, empty6: "", empty7: "" },
-			{ name: "unjudged", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, unjudged_s: 5400 }), ramp: rw, empty6: Zones.unjudged_empty(12 * 5400, []), empty7: "" },
+			{ name: "unjudged", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, unjudged_s: 5400 }), ramp: rw, empty6: Zones.unjudged_empty(12 * 5400, [], Bool.True), empty7: "" },
 			{ name: "unjudged every other week", zones: List.map_with_index(zw, |w, i| if (i % 2 == 0) { ..nothing(w), secs: 7200, unjudged_s: 5400, lift_s: 1800 } else { ..w, secs: 2 * Zones.split_s(w), unjudged_s: Zones.split_s(w) }), ramp: rw, empty6: "", empty7: "" },
 		]
 	}

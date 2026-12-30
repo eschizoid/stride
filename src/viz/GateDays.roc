@@ -97,7 +97,7 @@ GateDays :: [].{
 					List.map(
 						GateKit.sizes,
 						|sz| {
-							base = { ..GateKit.with_plan(GateKit.athlete_model(a, sz), |t| { ..t, rows: plan_rows(a), wx: plan_forecast, week_tss: { ..Db.no_week_load, this: 412, last: 1385, sessions: 6 }, week: { done: 4, total: 6 } }), view: 4, bus_note: Note("11-12 08:14 plan / 30d") }
+							base = { ..GateKit.with_plan(GateKit.athlete_model(a, sz), |t| { ..t, rows: plan_rows(a), wx: plan_forecast, week_tss: { ..Db.no_week_load, this: 412, last: 1385, sessions: 6 }, week: { done: 4, total: 6 } }), view: 4, bus_note: Note({ what: "opened plan over 30 days", day: "11-12", time: "08:14" }) }
 							[
 								{ name: "${a.name} week at ${GateKit.size_name(sz)}", model: base },
 								{ name: "${a.name} week scrolled with the quest complete at ${GateKit.size_name(sz)}", model: GateKit.with_plan(Plan.at_row(base, 4), |t| { ..t, week: { done: 6, total: 6 } }) },
@@ -303,7 +303,7 @@ expect Plan.cell(GateDays.plan_forecast, Metric, "2026-11-16") == Shown({ sky: O
 
 # every day the forecast does not cover says why in words
 expect Plan.cell(GateDays.plan_forecast, Metric, "2026-11-17") == Absent("beyond the forecast")
-expect Plan.cell({ ..GateDays.plan_forecast, place_known: Bool.False }, Metric, "2026-11-13") == Absent("no weather place set")
+expect Plan.cell({ ..GateDays.plan_forecast, place_known: Bool.False }, Metric, "2026-11-13") == Absent(Plan.no_place_text)
 expect Plan.cell({ ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True }, Metric, "2026-11-12") == Absent("no forecast fetched yet")
 expect Plan.cell({ ..Db.no_forecast, today: "2026-11-12", place_known: Bool.True, last_error: "timeout after 10 s" }, Metric, "2026-11-12") == Absent("could not fetch the forecast")
 expect Plan.cell({ ..GateDays.plan_forecast, matches_config: Bool.False }, Metric, "2026-11-13") == Absent("forecast is for another place")
@@ -332,7 +332,7 @@ expect {
 			|face| {
 				m = at_today(e.model)
 				List.is_empty(Plan.wx_rows(m, (Plan.shown_rows(m)).rows))
-					and List.count_if(Plan.scene(m, face), |p| Ok(p.item.text) == (List.first(Plan.block_lines(Absent(words)))).map_ok(|l| l.text)) == (if (Plan.wx_shown(m)) 1 else 0)
+					and List.count_if(Plan.scene(m, face), |p| p.item.text == words) == (if (Plan.wx_shown(m)) 1 else 0)
 			},
 		)
 	place = pick("no weather place set")
@@ -340,7 +340,7 @@ expect {
 	unread = pick("could not be read")
 	own = pick("could not be fetched")
 	List.len(place) > 0
-		and List.all(place, |e| once(e, "no weather place set"))
+		and List.all(place, |e| once(e, Plan.no_place_text))
 		and List.all(other, |e| once(e, "forecast is for another place"))
 		and List.all(unread, |e| List.is_empty(Plan.wx_rows(e.model, (Plan.shown_rows(e.model)).rows)) and Plan.weather_focus(e.model) == "could not read the forecast - run stride sync")
 		and List.all(own, |e| List.len(Plan.wx_rows(at_today(e.model), (Plan.shown_rows(at_today(e.model))).rows)) > 0 or !(Plan.wx_shown(e.model)))
@@ -352,7 +352,7 @@ expect {
 	m = { ..GateKit.with_plan(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, rows: GateDays.plan_rows(GateKit.first_athlete), wx: GateDays.plan_forecast }), view: 4 }
 	Plan.weather_focus(m) == "rain, 12° / 4° C, 60% rain, 25 km/h"
 		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, readable: Bool.False } } }) == "could not read the forecast - run stride sync"
-		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, place_known: Bool.False } } }) == "no weather place set"
+		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, place_known: Bool.False } } }) == Plan.no_place_text
 		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: Db.no_forecast } }) == ""
 }
 
@@ -621,8 +621,8 @@ expect {
 # once one does, and says so when the bus cannot be read
 expect {
 	m = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
-	coach = |note| List.keep_if(List.map(Plan.owned({ ..m, bus_note: note }, GateKit.measure), |t| t.key), |k| Str.starts_with(k, "'coach:"))
-	coach(NoDirective) == [] and coach(Note("11-12 08:14  ->  plan / 30d")) == ["'coach: 11-12 08:14  ->  plan / 30d'"] and coach(Unreadable) == ["'coach: last request unreadable'"]
+	coach = |note| List.keep_if(List.map(Plan.owned({ ..m, bus_note: note }, GateKit.measure), |t| t.key), |k| Str.starts_with(k, "'the coach"))
+	coach(NoDirective) == [] and coach(Note({ what: "opened plan over 30 days", day: "", time: "08:14" })) == ["'the coach opened plan over 30 days at 08:14'"] and coach(Note({ what: "opened plan", day: "", time: "" })) == ["'the coach opened plan'"] and coach(Unreadable) == ["'the coach's last request is unreadable'"]
 }
 
 # On every year with history, an event day on screen draws one gold ring

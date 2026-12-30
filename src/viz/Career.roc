@@ -793,7 +793,7 @@ Career :: [].{
 	# names; and at the foot a card holding the composition strip and its
 	# legend, card_floor above the window's bottom, card_gap between each.
 	# A page with under two months holds its one line in the chart's card,
-	# which then runs to the foot.
+	# which then runs to the foot, under the tiles of its one month.
 	chart_top : F32 -> F32
 	chart_top = |win_w| tiles_bottom(win_w) + Theme.card_gap
 
@@ -820,10 +820,16 @@ Career :: [].{
 	boxes : Ui.Model -> List(Labels.Mark)
 	boxes = |model|
 		if (geom(model)).n >= 2 {
-			List.concat(List.map(List.take_first([0, 1, 2, 3], shown_cards(model.win.w)), |i| Marks.tile("reading ${I64.to_str(i + 1)}", card_box(model.win.w, i))), [Marks.figure("career chart", chart_box(model)), Marks.figure("sport strip", comp_box(model))])
+			List.concat(tiles(model), [Marks.figure("career chart", chart_box(model)), Marks.figure("sport strip", comp_box(model))])
+		} else if (geom(model)).n >= 1 {
+			List.append(tiles(model), Marks.figure("career chart", lone_box(model.win)))
 		} else {
 			[Marks.figure("career chart", lone_box(model.win))]
 		}
+
+	# the four readings' tiles, as many as the width shows
+	tiles : Ui.Model -> List(Labels.Mark)
+	tiles = |model| List.map(List.take_first([0, 1, 2, 3], shown_cards(model.win.w)), |i| Marks.tile("reading ${I64.to_str(i + 1)}", card_box(model.win.w, i)))
 
 	# the room under the hours panel for its year names
 	years_h : F32
@@ -1923,28 +1929,26 @@ Career :: [].{
 				said(empty_text)
 			} else if g.n < 2 and CareerRaces.is_races(g.cur.kind) {
 				# the race times need no month axis, so one month shows its table
-				CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone)
+				List.concat(tile_texts(model, g, measure), CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone))
 			} else if g.n < 2 {
-				said(one_month_text)
+				List.concat(tile_texts(model, g, measure), said(one_month_text))
 			} else {
 				chart_texts(model, g, measure)
 			}
 		List.join([head, chips, sheet_texts, body])
 	}
 
-	chart_texts : Ui.Model, Geom, Scene.Measure -> List(Labels.Label(Scene.Item))
-	chart_texts = |model, g, measure| {
+	# The four readings' tiles under the chip row, on every page with history,
+	# a new athlete's one month included: the career racking up. The final
+	# figures are the true ones; the count-up is the feeling of accumulation,
+	# nothing else.
+	tile_texts : Ui.Model, Geom, Scene.Measure -> List(Labels.Label(Scene.Item))
+	tile_texts = |model, g, measure| {
 		win_w = model.win.w
-		card = chart_box(model)
-		strip_card = comp_box(model)
-		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		units = model.units
 		sp = { fam: g.cur.fam, kind: g.cur.kind }
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		# where the panels' annotations may sit: over the plot and its left
-		# axis, from the chart card's inner top down to the hours panel
-		chart = { x: g.plot_l - 40.0, y: chart_top(model.win.w) + Theme.card_pad, w: g.plot_w + 40.0, h: g.bars_bot - chart_top(model.win.w) - Theme.card_pad }
 		# ── header: the career racking up. The final figures are the true
 		# ones; the count-up is the feeling of accumulation, nothing else. The
 		# cards count the page's own family, not the whole career: rows fold
@@ -1985,6 +1989,24 @@ Career :: [].{
 				},
 			),
 		)
+		card_texts
+	}
+
+	chart_texts : Ui.Model, Geom, Scene.Measure -> List(Labels.Label(Scene.Item))
+	chart_texts = |model, g, measure| {
+		win_w = model.win.w
+		card = chart_box(model)
+		strip_card = comp_box(model)
+		ink_muted = Theme.ink_muted
+		ink_faint = Theme.ink_faint
+		units = model.units
+		sp = { fam: g.cur.fam, kind: g.cur.kind }
+		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
+		# where the panels' annotations may sit: over the plot and its left
+		# axis, from the chart card's inner top down to the hours panel
+		chart = { x: g.plot_l - 40.0, y: chart_top(model.win.w) + Theme.card_pad, w: g.plot_w + 40.0, h: g.bars_bot - chart_top(model.win.w) - Theme.card_pad }
+		word = page_word(g.cur)
+		card_texts = tile_texts(model, g, measure)
 		# the panels' titles, each naming its quantity and the sport; on a
 		# window narrower than the smallest the fitness panel's names its
 		# quantity alone, since the line's peak may rise into its row, and on
