@@ -699,8 +699,8 @@ Trace :: [].{
 	# footer offers no key the control does not.
 	hint_for : List(Layer) -> Str
 	hint_for = |ls| {
-		layer_keys = if (List.is_empty(ls)) "" else "   ${Str.join_with(List.map(ls, layer_key), "/")}  ${if (List.len(ls) == 1) "layer" else "layers"}"
-		"[ / ]  older/newer   X  sport filter   shift+[ / ]  compare   C  clear${layer_keys}   wheel/drag/0  zoom/pan/reset   TAB  ${Chrome.tab_word(2)}"
+		layer_keys = if (List.is_empty(ls)) "" else "   ${Str.join_with(List.map(ls, layer_key), "/")} ${if (List.len(ls) == 1) "layer" else "layers"}"
+		"[ / ] older/newer   X sport filter   shift+[ / ] compare   C clear${layer_keys}   wheel/drag/0 zoom/pan/reset   TAB ${Chrome.tab_word(2)}"
 	}
 
 	# the footer with every layer's key, the widest it is drawn
