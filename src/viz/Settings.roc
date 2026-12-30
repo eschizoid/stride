@@ -515,8 +515,10 @@ Settings :: [].{
 		tw = if (beside) w - cw - 16.0 else w
 		name = label_of(k)
 		nw = measure(name, label_size, Prose)
-		key_on_line = nw + 8.0 + measure(k, key_size, Data) <= tw
-		key_line = if (key_on_line) line(k, key_size, Data, Theme.ink_faint, nw + 8.0, 13.0) else line(k, key_size, Data, Theme.ink_faint, 0.0, 28.0)
+		# the config key beside its label, only where it differs from it
+		same = k == name
+		key_on_line = same or nw + 8.0 + measure(k, key_size, Data) <= tw
+		key_line = if (same) [] else if (key_on_line) [line(k, key_size, Data, Theme.ink_faint, nw + 8.0, 13.0)] else [line(k, key_size, Data, Theme.ink_faint, 0.0, 28.0)]
 		note_y = if (key_on_line) 30.0 else 44.0
 		notes = wrap_to(measure, note_of(k), note_size, Prose, tw)
 		text_h = note_y + U64.to_f32(List.len(notes)) * pitch
@@ -526,7 +528,7 @@ Settings :: [].{
 		below = F32.max(text_h, cy + field_h) + 8.0
 		a = after(model, measure, k, below, w)
 		h = below + a.h + 4.0
-		lines = List.join([[line(name, label_size, Prose, Theme.ink, 0.0, 10.0), key_line], stacked(notes, 0.0, note_y, note_size, Prose, Theme.ink_muted), c.lines, a.lines])
+		lines = List.join([[line(name, label_size, Prose, Theme.ink, 0.0, 10.0)], key_line, stacked(notes, 0.0, note_y, note_size, Prose, Theme.ink_muted), c.lines, a.lines])
 		{ lines, pieces: List.join([lit(model, [k], w, h), rule(first, w), c.pieces, a.pieces]), hits: List.concat([{ box: { x: 0.0, y: 0.0, w, h }, act: Select(k) }], c.hits), keys: [k], h }
 	}
 

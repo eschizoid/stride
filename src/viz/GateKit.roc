@@ -395,6 +395,7 @@ GateKit :: [].{
 			career_sports: [],
 			works: [],
 			filled: [],
+			unloaded: [],
 			seed: { seed: 0.0, first: "", age: 0 },
 			rec_status: Idle,
 			pending_capture: NoCapture,
