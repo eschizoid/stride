@@ -1543,7 +1543,7 @@ Trace :: [].{
 				} else {
 					[]
 				}
-			live = if (from_laps(model)) [Repeats({ boxes: repeat_boxes(model, g), role: line_role(model.trace.unit, sel_sport(model)) }), Brackets({ spans: List.map(set_marks(model, g), |m| { x0: m.x0, x1: m.x1 }), y: bracket_y(g) })] else List.map(live_pieces(model, g), |pts| Line({ pts, role: line_role(model.trace.unit, sel_sport(model)), how: Straight }))
+			live = if (from_laps(model)) [Repeats({ boxes: repeat_boxes(model, g), role: line_role(model.trace.unit, sel_sport(model)) }), Brackets({ spans: List.map(set_marks(model, g), |m| { x0: m.x0, x1: m.x1 }), y: bracket_y(g) })] else List.map(live_pieces(model, g), |pts| Line({ pts, role: live_role(model), how: Straight }))
 			hr = if (hr_drawn(model)) hr_series(model, g) else if (wbal_drawn(model)) wbal_series(model, g) else []
 			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans, sport: sel_sport(model) })] else []
 			key = List.map(keys(model, measure), |k| if (k.dot) Dots({ pts: [key_dot_c(k)], size: Event, role: k.role }) else if (k.square) Swatch({ box: key_box(k), role: k.role }) else Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
@@ -1780,6 +1780,15 @@ Trace :: [].{
 	# Raw samples run straight, each point a measurement.
 	line_role : Str, Str -> Chart.Role
 	line_role = |unit, sport| if (unit == "bpm") HeartRate else Sport(sport)
+
+	# the live line's role as drawn: a sport with no colour of its own wears
+	# the faint grey a compared session also wears, so while one shows the
+	# live line takes the muted ink, apart from it
+	live_role : Ui.Model -> Chart.Role
+	live_role = |model| {
+		r = line_role(model.trace.unit, sel_sport(model))
+		if (model.trace.ghost_day != "" and r != HeartRate and Chart.color(r) == Theme.other_c) Neutral else r
+	}
 }
 
 # heart rate is red whatever the sport; power and pace wear the sport's

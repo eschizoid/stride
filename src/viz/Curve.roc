@@ -19,6 +19,7 @@ import Scroll
 import Segmented
 import Theme
 import Ui
+import Wrap
 
 Curve :: [].{
 	# ── the power view (TAB) ────────────────────────────────────────────────
@@ -1414,21 +1415,9 @@ Curve :: [].{
 	loading_note : Str
 	loading_note = "loading..."
 
-	# a line wrapped between words to a width in a face: each line takes the
-	# most words that fit, and a word wider than the width stands alone
+	# a line wrapped between words to a width in a face (Wrap.to_room)
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap_to = |measure, s, size, face, room| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
-		last = List.fold(
-			words,
-			{ done: [], cur: "" },
-			|acc, w|
-				if (acc.cur == "") { ..acc, cur: w }
-				else if (measure("${acc.cur} ${w}", size, face) <= room) { ..acc, cur: "${acc.cur} ${w}" }
-				else { done: List.append(acc.done, acc.cur), cur: w },
-		)
-		if (last.cur == "") last.done else List.append(last.done, last.cur)
-	}
+	wrap_to = |measure, s, size, face, room| Wrap.to_room(measure, s, size, face, room)
 
 	# a value as it prints: watts, or the pace in the sport's own unit
 	v_text : Str, [Metric, Imperial], I64 -> Str
