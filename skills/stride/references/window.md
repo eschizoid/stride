@@ -48,6 +48,13 @@ Antigravity asks for every command. Never ask the athlete to skip approvals or g
      names no view, and `focus.lift` names the lift open there, so "is this right?" needs no name. A name no logged lift
      reads as is refused before the write, with up to three logged names that hold it; take the whole name from the
      message or from `stride strength`.
+   - `exercise`: the lifts tab's `suggested` mode, the coach's picks, on one exercise of the library by its id
+     (`exercise=barbell-squat`), a pick or not: its 3D movement, your reason when it is a pick
+     (`from the library, not a pick` when it is not) and what it needs, and for one the athlete logs that lift's
+     numbers. It switches to the lifts tab when the request names no view, and the keyboard stays where it is. A set
+     stored with `stride viz picks` opens the picks on its first by itself, so send it only for another pick ("show me
+     the second one"); `focus.demo` names the exercise the body does. The athlete's own lifts stay one click away
+     (`yours`), and a reopened window shows them.
    - `mistake`, `form`, `muscle`: the lift's movement on the stage's 3D body. `mistake=knees` (or its label,
      `mistake="Knees cave in"`) shows how that mistake looks, `form=right` the movement done right in its place,
      `muscle=Quads` one muscle alone. Show a mistake when the athlete asks how a lift is done or what to watch for, or

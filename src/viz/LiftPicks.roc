@@ -124,12 +124,14 @@ LiftPicks :: [].{
 	# window starts from, so a window opened after an ask shows the
 	# athlete's own lifts; a set unlike the last one read is a new ask
 	# answered, which opens the coach's picks on the first, the find field
-	# closed, and asks the frame to show the lifts tab.
+	# closed, and asks the frame to show the lifts tab. A set gone, as from a
+	# database put back, is taken and steers nothing.
 	landed : StateLifts.State, Db.PickSet -> { st : StateLifts.State, steer : Bool }
 	landed = |st, set|
 		match st.picks {
 			Unread => { st: { ..st, picks: Read(set) }, steer: Bool.False }
 			Read(old) if old == set => { st, steer: Bool.False }
+			Read(_) if set == NoSet => { st: { ..st, picks: Read(set) }, steer: Bool.False }
 			Read(_) => { st: { ..st, picks: Read(set), mode: Suggested, exercise: "", find: closed }, steer: Bool.True }
 		}
 
@@ -200,10 +202,12 @@ expect {
 	again = LiftPicks.landed(first.st, a)
 	fresh = LiftPicks.landed({ ..first.st, exercise: "inverted-row", find: { on: Bool.True, query: "row", before: "" } }, b)
 	told = LiftPicks.directed(first.st, "inverted-row")
+	gone = LiftPicks.landed(first.st, NoSet)
 	!(first.steer) and first.st.mode == Yours and first.st.picks == Read(a)
-		and !(again.steer) and again.st == first.st
+		and !(again.steer) and again.st.picks == first.st.picks and again.st.mode == first.st.mode
 		and fresh.steer and fresh.st.mode == Suggested and fresh.st.exercise == "" and !(fresh.st.find.on) and fresh.st.picks == Read(b)
 		and told.mode == Suggested and told.exercise == "inverted-row"
+		and !(gone.steer) and gone.st.picks == Read(NoSet) and gone.st.mode == Yours
 }
 
 # a directive's exercise is refused by name when the window's catalogue

@@ -458,7 +458,7 @@ DbLifts :: [].{
 							},
 						)
 				}
-				Set({ ..a, picks })
+				Set({ asked: a.asked, day: a.day, left_out: a.left_out, picks })
 			}
 		}
 	}

@@ -400,16 +400,21 @@ Shapes :: [].{
 		]
 	}
 
+	# every lifting shape on the athlete's own lifts, then every state of
+	# the coach's picks (GateLifts.picks_models)
 	lifts_fixtures : List(Fixture)
 	lifts_fixtures =
-		List.join(
-			List.map(
-				lifts_shapes,
-				|s| List.map(
-					GateKit.sizes,
-					|sz| { name: "${s.name} lifts at ${GateKit.size_name(sz)}", model: { ..GateKit.with_lifts(GateKit.athlete_model(GateKit.first_athlete, sz), |t| { ..t, strength: GateLifts.own_session(s.strength) }), view: 9 }, empty: s.empty },
+		List.concat(
+			List.join(
+				List.map(
+					lifts_shapes,
+					|s| List.map(
+						GateKit.sizes,
+						|sz| { name: "${s.name} lifts at ${GateKit.size_name(sz)}", model: { ..GateKit.with_lifts(GateKit.athlete_model(GateKit.first_athlete, sz), |t| { ..t, strength: GateLifts.own_session(s.strength) }), view: 9 }, empty: s.empty },
+					),
 				),
 			),
+			List.map(GateLifts.picks_models, |f| { name: f.name, model: f.model, empty: "" }),
 		)
 
 	# ── the weeks tab ───────────────────────────────────────────────────────

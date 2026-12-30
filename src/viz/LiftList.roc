@@ -469,16 +469,27 @@ LiftList :: [].{
 		}
 
 	# the lifts a key steps through: the rows the find field keeps while it
-	# is open, else every lift in the list's order
+	# is open, else every lift in the list's order; in suggested mode the
+	# exercises the same way (LiftPicks.steps)
 	steps : Ui.Model -> List(Str)
 	steps = |model| {
 		st = model.lifts
-		List.map(if (st.find.on) found(st.strength, st.find.query) else LiftPage.ordered(st.strength), |l| l.exercise)
+		if (LiftPage.suggested(model)) LiftPicks.steps(model) else List.map(if (st.find.on) found(st.strength, st.find.query) else LiftPage.ordered(st.strength), |l| l.exercise)
 	}
+
+	# the row the list lights: the open lift by its name, or in suggested
+	# mode the open exercise by its id
+	open_key : Ui.Model -> Str
+	open_key = |model| if (LiftPage.suggested(model)) LiftPage.open_exercise(model) else (LiftPage.open_lift(model)).map_ok(|l| l.exercise) ?? ""
 
 	# ── what it writes and draws ───────────────────────────────────────────
 	field_label : Str
 	field_label = "find a lift:"
+
+	# the field's label in suggested mode, which searches the library, and
+	# where the list is a narrow column its verb alone
+	field_label_of : Ui.Model -> Str
+	field_label_of = |model| if (!(LiftPage.suggested(model))) field_label else if (Theme.narrow(model.win.w)) "find:" else "find an exercise:"
 
 	texts : Ui.Model, Scene.Measure, View -> List(Labels.Label(Scene.Item))
 	texts = |model, measure, v| {
@@ -487,12 +498,19 @@ LiftList :: [].{
 		open = open_key(model)
 		field = match v.field {
 			Ok(f) => {
-				lw = measure(field_label, 12.0, Data)
+				lw = measure(field_label_of(model), 12.0, Data)
 				q = model.lifts.find.query
 				shown_q = keep_end(measure, q, f.w - lw - 22.0)
-				[at(field_label, 12.0, Data, Theme.ink_faint, f.x + 6.0, f.y + 7.0), at(shown_q, 12.0, Data, Theme.ink, f.x + 12.0 + lw, f.y + 7.0)]
+				[at(field_label_of(model), 12.0, Data, Theme.ink_faint, f.x + 6.0, f.y + 7.0), at(shown_q, 12.0, Data, Theme.ink, f.x + 12.0 + lw, f.y + 7.0)]
 			}
 			Err(_) => []
+		}
+		# a row's name, bright while open, and its line under it, faint
+		row_lines = |s, lit| {
+			ink = if (lit) Theme.ink else Theme.ink_muted
+			names = List.map_with_index(s.item.lines, |line, i| at(line, name_size, Prose, ink, v.room.x, s.y + row_pad + (name_pitch - name_size) / 2.0 + U64.to_f32(i) * name_pitch))
+			sets_y = s.y + row_pad + U64.to_f32(U64.max(List.len(s.item.lines), 1)) * name_pitch
+			List.concat(names, List.map_with_index(s.item.sets, |line, i| at(line, sets_size, Data, Theme.ink_faint, v.room.x, sets_y + (sets_pitch - sets_size) / 2.0 + U64.to_f32(i) * sets_pitch)))
 		}
 		rows = List.join(
 			List.map(
@@ -500,12 +518,8 @@ LiftList :: [].{
 				|s|
 					match s.item.kind {
 						Head(_, tone) => List.map_with_index(s.item.lines, |line, i| at(line, head_size, Data, tone_c(tone), v.room.x, s.y + s.item.above + (head_pitch - head_size) / 2.0 + U64.to_f32(i) * head_pitch))
-						Row(l) => {
-							ink = if (l.exercise == open) Theme.ink else Theme.ink_muted
-							names = List.map_with_index(s.item.lines, |line, i| at(line, name_size, Prose, ink, v.room.x, s.y + row_pad + (name_pitch - name_size) / 2.0 + U64.to_f32(i) * name_pitch))
-							sets_y = s.y + row_pad + U64.to_f32(U64.max(List.len(s.item.lines), 1)) * name_pitch
-							List.concat(names, List.map_with_index(s.item.sets, |line, i| at(line, sets_size, Data, Theme.ink_faint, v.room.x, sets_y + (sets_pitch - sets_size) / 2.0 + U64.to_f32(i) * sets_pitch)))
-						}
+						Row(l) => row_lines(s, l.exercise == open)
+						Pick(p) => row_lines(s, p.id == open)
 					},
 			),
 		)
@@ -516,7 +530,7 @@ LiftList :: [].{
 	# the field's height less 10, as the map's and settings' fields draw it
 	caret_at : Ui.Model, Scene.Measure, Labels.Rect -> Labels.Rect
 	caret_at = |model, measure, f| {
-		lw = measure(field_label, 12.0, Data)
+		lw = measure(field_label_of(model), 12.0, Data)
 		q = keep_end(measure, model.lifts.find.query, f.w - lw - 22.0)
 		{ x: f.x + 12.0 + lw + measure(q, 12.0, Data) + 1.0, y: f.y + 5.0, w: 1.5, h: f.h - 10.0 }
 	}

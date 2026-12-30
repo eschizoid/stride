@@ -37,8 +37,9 @@ LiftStage :: [].{
 	rect : Ui.Model -> Labels.Rect
 	rect = |model| (LiftFacts.page(model)).stage
 
-	# what the stage shows for the open lift: its card, the room inside it,
-	# the lift by its name as logged ("" while no lift is), its movement and,
+	# what the stage shows for what the page has open: its card, the room
+	# inside it, the lift by its name as logged or the exercise by its id
+	# ("" while neither is open), its movement and,
 	# while the movement shows or opens, its laying out
 	stage : Ui.Model, Scene.Measure -> Stage
 	stage = |model, measure| stage_in(model, measure, rect(model))
@@ -46,9 +47,10 @@ LiftStage :: [].{
 	# the stage in its card `box`, the page laid out once by the caller
 	stage_in : Ui.Model, Scene.Measure, Labels.Rect -> Stage
 	stage_in = |model, measure, box| {
-		lift = (LiftPage.open_lift(model)).map_ok(|l| l.exercise) ?? ""
+		sub = LiftPage.subject(model)
+		lift = if (sub.exercise != "") sub.exercise else sub.lift
 		room = Marks.room(box)
-		demo = demo_of(model, lift)
+		demo = demo_of(model, sub)
 		lay = match model.lifts.demo.shown {
 			Open(s, _) | Opening(s) if shows_body(demo) => Ok(DemoStage.lay(measure, box, model.lifts.demo, s, model.mouse_x, model.mouse_y))
 			_ => Err(NoBody)
@@ -58,21 +60,21 @@ LiftStage :: [].{
 
 	# what the movement's state shows for a lift; a library that cannot be
 	# read says why for every lift
-	demo_of : Ui.Model, Str -> Demo
-	demo_of = |model, lift| {
+	demo_of : Ui.Model, StateLifts.Subject -> Demo
+	demo_of = |model, sub| {
 		d = model.lifts.demo
 		match d.catalog {
-			Unreadable(why) if lift != "" => Unshown(why)
-			_ => shown_of(d, lift)
+			Unreadable(why) if sub.lift != "" or sub.exercise != "" => Unshown(why)
+			_ => shown_of(d, sub)
 		}
 	}
 
-	shown_of : StateLifts.Demo, Str -> Demo
-	shown_of = |d, lift| {
+	shown_of : StateLifts.Demo, StateLifts.Subject -> Demo
+	shown_of = |d, sub| {
 		match d.shown {
-			Open(s, _) if s.lift == lift => Movement(s.name)
-			Opening(s) if s.lift == lift => Opening
-			Unshown(l, why) if l == lift => Unshown(why)
+			Open(s, _) if StateLifts.is_for(s, sub) => Movement(s.name)
+			Opening(s) if StateLifts.is_for(s, sub) => Opening
+			Unshown(l, why) if l == sub => Unshown(why)
 			_ => NoDemo
 		}
 	}
@@ -241,7 +243,7 @@ LiftStage :: [].{
 	drawn = |model, measure, page| {
 		st = stage_in(model, measure, page.stage)
 		cr = chart_room(measure, st)
-		s = match LiftPage.open_lift(model) {
+		s = match LiftPage.page_lift(model) {
 			Ok(l) if !(shows_body(st.demo)) => LiftPage.series_of(model.lifts.strength.mass, l)
 			_ => Err(Nothing)
 		}

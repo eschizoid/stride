@@ -163,7 +163,7 @@ scroll_run = |model, at, ys|
 			d = wheel_at(y)
 			r = UpdateLists.wheel_rows({ model: m, d, win: m.win, m0: at })
 			s = UpdateLists.scroll_step({ model: m, d, win: m.win, m0: at, wheel_by: r.rows })
-			{ ..m, list_wheel: r.list_wheel2, lifts: UpdateLifts.step({ model: m, d, keys: Devices.none, m0: at, view: m.view, wheel_by: r.rows, lift: "", measure: Scene.measure_of(m) }), plan: { ..m.plan, week_off: s.week_off2 }, health: { ..m.health, off: s.health_off2 } }
+			{ ..m, list_wheel: r.list_wheel2, lifts: UpdateLifts.step({ model: m, d, keys: Devices.none, m0: at, view: m.view, wheel_by: r.rows, lift: "", exercise: "", measure: Scene.measure_of(m) }), plan: { ..m.plan, week_off: s.week_off2 }, health: { ..m.health, off: s.health_off2 } }
 		},
 	)
 

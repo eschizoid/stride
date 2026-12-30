@@ -20,6 +20,7 @@ import StateLifts
 import Strength
 import Theme
 import Ui
+import UpdateDemo
 import UpdateLifts
 
 GateLifts :: [].{
@@ -163,12 +164,17 @@ GateLifts :: [].{
 	sizes : List({ w : F32, h : F32 })
 	sizes = List.append(GateKit.sizes, { w: 618.0, h: 686.0 })
 
-	# the page's states for an athlete: a lifter at the top of the list, in
-	# pounds scrolled with a lift further down open, with the find field
-	# open on a few letters and on letters no lift holds, with a lift that
-	# has no weight open, a beginner, and every month state of tonnage
+	# every state of the page: the athlete's own lifts and the coach's picks,
+	# one page in two modes, judged by the same gates
 	lifts_models : List({ name : Str, model : Ui.Model })
-	lifts_models =
+	lifts_models = List.concat(yours_models, picks_models)
+
+	# The athlete's own lifts for an athlete: a lifter at the top of the
+	# list, in pounds scrolled with a lift further down open, with the find
+	# field open on a few letters and on letters no lift holds, with a lift
+	# that has no weight open, a beginner, and every month state of tonnage.
+	yours_models : List({ name : Str, model : Ui.Model })
+	yours_models =
 		List.join(
 			List.map(
 				GateKit.athletes,
@@ -232,6 +238,110 @@ GateLifts :: [].{
 			Err(_) => m
 		}
 
+	# ── the coach's picks' fixtures ────────────────────────────────────────
+	# An ask the coach answered with four picks in its order, two of them
+	# lifts the athlete logs and two never logged, with a left-out line; one
+	# it answered with no pick, the left-out line saying why; and the
+	# reasons in the coach's words, naming the fact each stands on.
+	legs_ask : Db.PickSet
+	legs_ask = Set({
+		asked: "something for my legs",
+		day: "2026-11-13",
+		left_out: "2 that need a leg-press machine, which your gym doesn't have",
+		picks: [
+			{ id: "barbell-squat", reason: "the same squat as your Goblet Squat, with the bar on your back; you said the gym has a rack" },
+			{ id: "dumbbell-goblet-squat", reason: "you already log it every week; the other picks work your legs in other ways" },
+			{ id: "bulgarian-split-squat", reason: "one leg at a time, with the dumbbells you have" },
+			{ id: "glute-bridge", reason: "you log it already, and it needs nothing but the floor" },
+		],
+	})
+
+	nothing_ask : Db.PickSet
+	nothing_ask = Set({ asked: "something for my legs", day: "2026-11-13", left_out: "everything for your legs, until you tell the coach what makes your knee hurt", picks: [] })
+
+	# The strength view the picks are read against: the lifter's, with a
+	# goblet squat logged on eleven days and a bodyweight bridge, each read
+	# as its library exercise (Db.named_ids).
+	picks_strength : [Metric, Imperial] -> Db.StrengthView
+	picks_strength = |mass| {
+		sv = strength_of(mass)
+		goblet = lift("Goblet Squat", List.map(GateKit.seq(11), |d| { day: "2026-${if (d <= 5) "09" else "10"}-${GateKit.two(d * 2)}", kg: 8.0 + I64.to_f64(d) }), Est({ kg: 24.0, reps: 10, approx: Bool.False }), Fit({ kg_per_week: 0.6, lo_kg_per_week: 0.3, hi_kg_per_week: 0.9, start_kg: 17.0, end_kg: 24.0, direction: Rising, days: 11, approx_days: 0, from: "2026-08-20", to: "2026-11-09", span_days: 81 }))
+		bridge = body_lift("Glute Bridge", Bool.False, 4)
+		all = List.concat([goblet, bridge], sv.lifts)
+		{ ..sv, lifts: all, ids: Db.named_ids(all) }
+	}
+
+	# A model on the coach's picks: the athlete's page in suggested mode with
+	# a set read, `f` moving its state on from there.
+	suggested : Ui.Model, Db.StrengthView, Db.PickSet, (StateLifts.State -> StateLifts.State) -> Ui.Model
+	suggested = |m, sv, set, f| { ..m, view: 9, lifts: f({ ..m.lifts, strength: sv, mode: Suggested, picks: Read(set) }) }
+
+	# A model whose open exercise's movement is opening, from the library's
+	# own catalogue, with a mistake asked in its wrong form.
+	moving_exercise : Ui.Model, [None, Wrong(Str)] -> Ui.Model
+	moving_exercise = |m, mistake| {
+		id = LiftPage.open_exercise(m)
+		match DemoCatalog.find((DemoCatalog.read(catalog_json)) ?? [], id) {
+			Ok(e) => {
+				shown = { lift: "", exercise: id, clip: DemoCatalog.clip_file(e, "female"), name: e.name, mistakes: e.mistakes, muscles: e.muscles }
+				ask = StateLifts.no_demo.ask
+				{
+					..m,
+					lifts: {
+						..m.lifts,
+						demo: {
+							..StateLifts.no_demo,
+							catalog: Read([]),
+							shown: Opening(shown),
+							ask: {
+								..ask,
+								mistake: match mistake {
+									None => None
+									Wrong(x) => Wrong(x)
+								},
+							},
+						},
+					},
+				}
+			}
+			Err(_) => m
+		}
+	}
+
+	# The coach's picks' states at every size the lifts tab is gated at: the
+	# picks with the first open, never logged, and moving; a logged pick
+	# open with a mistake in view; a never-logged pick whose movement the
+	# window's library lacks; in pounds; the find field over the library,
+	# finding and finding nothing; an exercise it opened that is no pick;
+	# an ask that left everything out; and nothing asked yet, with a coach
+	# and without one.
+	picks_models : List({ name : Str, model : Ui.Model })
+	picks_models =
+		List.join(
+			List.map(
+				sizes,
+				|sz| {
+					base = GateKit.athlete_model(GateKit.first_athlete, sz)
+					sv = picks_strength(Metric)
+					at = |tag| "${GateKit.first_athlete.name} picks ${tag}at ${GateKit.size_name(sz)}"
+					coach = |m| { ..m, coach: { ..m.coach, on: Bool.True } }
+					[
+						{ name: at(""), model: moving_exercise(suggested(base, sv, legs_ask, |s| s), None) },
+						{ name: at("with a logged pick and a mistake "), model: moving_exercise(suggested(base, sv, legs_ask, |s| { ..s, exercise: "dumbbell-goblet-squat" }), Wrong("knees")) },
+						{ name: at("with no movement in the library "), model: suggested(base, sv, legs_ask, |s| { ..s, exercise: "bulgarian-split-squat", demo: { ..StateLifts.no_demo, catalog: Read([]), shown: Unshown({ lift: "", exercise: "bulgarian-split-squat" }, UpdateDemo.not_in_library_text) } }) },
+						{ name: at("in pounds "), model: moving_exercise(suggested(base, picks_strength(Imperial), legs_ask, |s| { ..s, exercise: "dumbbell-goblet-squat" }), None) },
+						{ name: at("finding "), model: suggested(base, sv, legs_ask, |s| { ..s, exercise: "front-squat", find: { on: Bool.True, query: "squat", before: "barbell-squat" } }) },
+						{ name: at("finding nothing "), model: suggested(base, sv, legs_ask, |s| { ..s, find: { on: Bool.True, query: "zzqq", before: "" } }) },
+						{ name: at("from the library "), model: moving_exercise(suggested(base, sv, legs_ask, |s| { ..s, exercise: "front-squat" }), None) },
+						{ name: at("with nothing to pick "), model: coach(suggested(base, sv, nothing_ask, |s| s)) },
+						{ name: at("before any ask with a coach "), model: coach(suggested(base, sv, NoSet, |s| s)) },
+						{ name: at("before any ask "), model: suggested(base, sv, NoSet, |s| s) },
+						{ name: at("before any ask, never lifted "), model: suggested(base, Db.empty_strength_view, NoSet, |s| s) },
+					]
+				},
+			),
+		)
+
 	# a strength view whose latest session is its lifts' own: the last sets
 	# of every lift last logged on the newest day, on that day
 	own_session : Db.StrengthView -> Db.StrengthView
@@ -244,7 +354,7 @@ GateLifts :: [].{
 	# the open lift's facts in a model, by the card's own rule
 	facts_of : Ui.Model -> List(LiftFacts.Fact)
 	facts_of = |m|
-		match LiftPage.open_lift(m) {
+		match LiftPage.page_lift(m) {
 			Ok(l) => LiftFacts.facts(m.lifts.strength, m.settings.stored.connected, l)
 			Err(_) => []
 		}
@@ -267,8 +377,8 @@ expect List.all(
 		m = f.model
 		p = LiftFacts.page(m)
 		bs = List.map(Strength.boxes(m), |b| b.box)
-		inside = |b| b.x >= Theme.edge_l - 0.01 and b.x + b.w <= Theme.right_edge(m.win.w) + 0.01 and b.y >= LiftPage.cards_top(m.win, 1) - 0.01 and b.y + b.h <= m.win.h - Theme.card_floor + 0.01 and b.w > 0.0 and b.h > 0.0
-		List.all(bs, inside) and (!(Theme.narrow(m.win.w)) or !(p.charts)) and (Strength.bare(m) or List.len(bs) == (if (List.is_empty(m.lifts.strength.lifts)) 2 else 3) + (if (p.charts) 2 else 0))
+		inside = |b| b.x >= Theme.edge_l - 0.01 and b.x + b.w <= Theme.right_edge(m.win.w) + 0.01 and b.y >= LiftPage.cards_top(m.win, 0.0) - 0.01 and b.y + b.h <= m.win.h - Theme.card_floor + 0.01 and b.w > 0.0 and b.h > 0.0
+		List.all(bs, inside) and (!(Theme.narrow(m.win.w)) or !(p.charts)) and (Strength.bare(m) or List.len(bs) == (if (Strength.lone(m)) 1 else if (!(LiftPage.suggested(m)) and List.is_empty(m.lifts.strength.lifts)) 2 else 3) + (if (p.charts) 2 else 0))
 	},
 )
 
@@ -359,7 +469,7 @@ expect {
 				_ => ""
 			}
 			at = { ..m, mouse_x: s.box.x + 10.0, mouse_y: s.box.y + s.box.h - 4.0 }
-			stepped = UpdateLifts.step({ model: at, d: Devices.none.with_mouse_button_pressed(Left), keys: Devices.none, m0: { x: at.mouse_x, y: at.mouse_y }, view: 9, wheel_by: 0, lift: "", measure: GateKit.measure })
+			stepped = UpdateLifts.step({ model: at, d: Devices.none.with_mouse_button_pressed(Left), keys: Devices.none, m0: { x: at.mouse_x, y: at.mouse_y }, view: 9, wheel_by: 0, lift: "", exercise: "", measure: GateKit.measure })
 			stepped.open == name and s.box.y + s.box.h > (LiftPage.layout({ w: 735.0, h: 640.0 })).list.y + (LiftPage.layout({ w: 735.0, h: 640.0 })).list.h
 		}
 		Err(_) => Bool.False
@@ -435,7 +545,7 @@ expect {
 expect {
 	f = (List.find_first(GateLifts.lifts_models, |e| Str.ends_with(e.name, " lifts at ${GateKit.size_name(GateKit.default_size)}"))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
 	m = f.model
-	step = |model, d, lift| UpdateLifts.step({ model, d, keys: d, m0: { x: model.mouse_x, y: model.mouse_y }, view: 9, wheel_by: 0, lift, measure: GateKit.measure })
+	step = |model, d, lift| UpdateLifts.step({ model, d, keys: d, m0: { x: model.mouse_x, y: model.mouse_y }, view: 9, wheel_by: 0, lift, exercise: "", measure: GateKit.measure })
 	holding = |model, s| { ..model, lifts: s }
 	# a window tall enough to show several rows, so the row clicked is not
 	# the one open
@@ -632,7 +742,7 @@ expect {
 	f = (List.find_first(GateLifts.lifts_models, |e| Str.ends_with(e.name, " lifts at ${GateKit.size_name(GateKit.default_size)}"))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
 	far = f.model
 	name = (List.last(LiftPage.ordered(far.lifts.strength))).map_ok(|l| l.exercise) ?? ""
-	asked = UpdateLifts.step({ model: far, d: Devices.none, keys: Devices.none, m0: { x: 0.0, y: 0.0 }, view: 9, wheel_by: 0, lift: name, measure: GateKit.measure })
+	asked = UpdateLifts.step({ model: far, d: Devices.none, keys: Devices.none, m0: { x: 0.0, y: 0.0 }, view: 9, wheel_by: 0, lift: name, exercise: "", measure: GateKit.measure })
 	v = LiftList.view({ ..far, lifts: asked }, GateKit.measure, (LiftFacts.page({ ..far, lifts: asked })).list)
 	asked.off > 0 and List.any(v.shown, |s| LiftList.is_lift(s.item, name)) and Scroll.hidden(v.off, v.n_shown, v.total).above > 0
 }
@@ -814,3 +924,87 @@ expect List.all(
 		}
 	},
 )
+
+# One page, two modes: the coach's picks lay their cards out where the
+# athlete's own lifts lay theirs, through the one layout. With an exercise
+# open, the cards the tab draws are the page's list, stage and numbers; on
+# a Full window, where the numbers card's height does not set the page,
+# the same model on the athlete's own lifts has the same page.
+expect {
+	open = List.keep_if(GateLifts.picks_models, |f| !(Strength.lone(f.model)))
+	same_cards = |f| {
+		p = LiftFacts.page(f.model)
+		List.map(List.take_first(Strength.boxes(f.model), 3), |b| b.box) == [p.list, p.stage, p.facts]
+	}
+	same_page = |f| {
+		yours = { ..f.model, lifts: { ..f.model.lifts, mode: Yours } }
+		!(Theme.full(f.model.win.w)) or LiftFacts.page(f.model) == LiftFacts.page(yours)
+	}
+	List.len(open) > 0 and List.all(open, same_cards) and List.all(open, same_page)
+}
+
+# The coach's picks list in the coach's order under the heading that
+# names the day and the ask, with the left-out line; each row its name
+# and its fact line, the athlete's own name for a lift they log; beside the
+# coach panel at its narrowest the heading is the day alone and the
+# left-out line is not shown, and every row still shows unscrolled.
+expect {
+	of = |f| (LiftList.view(f.model, GateKit.measure, (LiftFacts.page(f.model)).list)).shown
+	heads = |f| List.keep_oks(
+		of(f),
+		|s| match s.item.kind {
+			Head(t, _) => Ok(t)
+			_ => Err(Row)
+		},
+	)
+	rows = |f| List.keep_oks(
+		of(f),
+		|s| match s.item.kind {
+			Pick(p) => Ok("${p.name} | ${p.fact}")
+			_ => Err(Head)
+		},
+	)
+	tops = List.keep_if(GateLifts.picks_models, |f| Str.ends_with(f.name, " picks at ${GateKit.size_name(f.model.win)}"))
+	List.len(tops) > 0
+		and List.all(
+			tops,
+			|f| {
+				want = ["Barbell Squat | not logged yet", "Goblet Squat | last logged 20 Oct", "Bulgarian Split Squat | not logged yet", "Glute Bridge | last logged 4 Nov"]
+				hs = if (Theme.narrow(f.model.win.w)) ["the coach's picks, 13 Nov"] else ["the coach's picks, 13 Nov - you asked: \"something for my legs\"", "left out: 2 that need a leg-press machine, which your gym doesn't have"]
+				heads(f) == hs and rows(f) == want
+			},
+		)
+}
+
+# The numbers card of a pick never logged says the coach's reason, what it
+# needs, that it is not logged yet and how to log it, by the library's
+# name; a logged pick shows its lift's numbers under the reason; an
+# exercise the find field opened says it is no pick. No line under a pick
+# suggests a weight, a set or a rep, and none calls a pick safe or best.
+expect {
+	at = |tag| (List.find_first(GateLifts.picks_models, |f| Str.ends_with(f.name, " picks ${tag}at ${GateKit.size_name(GateKit.default_size)}"))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	lines = |f| List.map((LiftFacts.card(f.model, GateKit.measure, LiftFacts.page(f.model))).lines, |l| l.text)
+	joined = |f| Str.join_with(lines(f), " ")
+	never = joined(at(""))
+	logged = lines(at("with a logged pick and a mistake "))
+	library = joined(at("from the library "))
+	clean = |t| !(Str.contains(t, " kg")) and !(Str.contains(t, " lb")) and !(Str.contains(t, "safe")) and !(Str.contains(t, "best"))
+	Str.contains(never, "coach: the same squat as your Goblet Squat") and Str.contains(never, "needs: a barbell") and Str.contains(never, "not logged yet") and Str.contains(never, "\"Barbell Squat\" on one line") and clean(never)
+		and List.contains(logged, "Goblet Squat") and List.any(logged, |t| Str.starts_with(t, "coach: you already log it")) and List.any(logged, |t| Str.starts_with(t, "last time,"))
+		and Str.contains(library, "from the library, not a pick") and !(Str.contains(library, "coach:"))
+}
+
+# Before any ask the one card says what fills it, in the coach's way with a
+# coach and the library's and the terminal's without one; an ask that left
+# everything out holds its heading and its left-out line, and nothing more.
+expect {
+	at = |tag| (List.find_first(GateLifts.picks_models, |f| Str.ends_with(f.name, " picks ${tag}at ${GateKit.size_name(GateKit.default_size)}"))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	said = |f| Str.join_with(List.map(Strength.scene(f.model, GateKit.measure), |p| p.item.text), " ")
+	with_coach = at("before any ask with a coach ")
+	without = at("before any ask ")
+	nothing = at("with nothing to pick ")
+	Strength.lone(with_coach.model) and Strength.lone(without.model) and Strength.lone(nothing.model)
+		and Str.contains(said(with_coach), "ask the coach in your own words") and !(Str.contains(said(with_coach), "stride exercises"))
+		and Str.contains(said(without), "press / to look through every exercise") and Str.contains(said(without), "stride exercises pull") and !(Str.contains(said(without), "stride suggest"))
+		and Str.contains(said(nothing), "left out: everything for your legs") and !(Str.contains(said(nothing), "not logged yet"))
+}
