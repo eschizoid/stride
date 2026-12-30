@@ -904,9 +904,9 @@ Curve :: [].{
 	plot_least = 40.0
 
 	# the least the stacked bests card keeps, which the chart gives way to
-	# down to chart_need: its heading, a row and its foot
+	# down to chart_need: its heading, three rows, a count's line and its foot
 	card_least : F32
-	card_least = card_head + table_pitch + card_foot
+	card_least = card_head + 3.0 * table_pitch + Scroll.more_room + card_foot
 
 	chart_least_w : F32
 	chart_least_w = 150.0
@@ -1058,13 +1058,16 @@ Curve :: [].{
 		body_top = head_y + table_pitch
 		room_all = side.y + side.h - card_foot - body_top
 		fits = Scroll.px_total(heights) <= room_all
-		strip_top = if (fits) body_top else body_top + Scroll.more_room
-		room = if (fits) room_all else room_all - 2.0 * Scroll.more_room
-		last = if (fits) 0 else Scroll.last_offset(heights, room)
-		off = if (fits) 0 else U64.min(model.curve.bests_off, last)
+		# the count below takes a line while rows are hidden, the count above
+		# one more while the card is scrolled
+		below_room = if (fits) room_all else room_all - Scroll.more_room
+		off0 = if (fits) 0 else U64.min(model.curve.bests_off, Scroll.last_offset(heights, below_room))
+		strip_top = if (off0 > 0) body_top + Scroll.more_room else body_top
+		room = if (off0 > 0) below_room - Scroll.more_room else below_room
+		off = if (fits) 0 else U64.min(off0, Scroll.last_offset(heights, room))
 		shown = if (fits) List.len(ls) else Scroll.shown(heights, off, room)
 		rows_h = Scroll.px_total(List.take_first(List.drop_first(heights, off), shown))
-		scroll = { off, shown, total: List.len(ls), hinted: !(fits), at: Scroll.card_at(side, strip_top, strip_top + room), rows_bottom: strip_top + rows_h }
+		scroll = { off, shown, total: List.len(ls), hinted: !(fits), at: Scroll.card_at(side, strip_top, strip_top + room), rows_bottom: F32.min(strip_top + rows_h, side.y + side.h - card_foot - Scroll.more_room) }
 		placed = (
 			List.fold(
 				List.take_first(List.drop_first(ls, off), shown),
@@ -1377,8 +1380,9 @@ Curve :: [].{
 		# point's label never reaches the card's edge
 		value_room = { ..s.chart, w: s.plot.x + s.plot.w - s.chart.x }
 		newest = List.fold(s.points, 0.0, |a, q| F32.max(a, q.at.x))
-		edge_spot = |q| if (q.at.x >= newest) [{ x: s.plot.x + s.plot.w, y: q.at.y - Marks.dot_r(Mid) - Theme.label_gap - Theme.value_size, align: Right }] else []
-		points = List.map(s.points, |q| Scene.free(measure, Chart.value_item(q.text), List.concat(edge_spot(q), Chart.value_spots(q.at)), 2, value_room))
+		first_newest = List.find_first_index(s.points, |q| q.at.x >= newest) ?? 0
+		edge_spot = |q, i| if (q.at.x >= newest and i == first_newest) [{ x: s.plot.x + s.plot.w, y: q.at.y - Marks.dot_r(Mid) - Theme.label_gap - Theme.value_size, align: Right }] else []
+		points = List.map_with_index(s.points, |q, i| Scene.free(measure, Chart.value_item(q.text), List.concat(edge_spot(q, i), Chart.value_spots(q.at)), 2, value_room))
 		c = s.cols
 		side = s.side
 		title = [fix(Scene.prose(col_head(curve, units, "your bests"), 15.0, Theme.ink), side.x + inset, side.y + 14.0, Left, side)]
@@ -1688,20 +1692,26 @@ Curve :: [].{
 	row_start = |r| List.fold([r.sports.box, r.range.box, r.modes.box, r.toggle.box], 1000000.0, |a, b| if (b.w > 0.0) F32.min(a, b.x) else a)
 
 	# The view's title row (Chrome.title_row): its lead names the curve, and
-	# its controls are the whole row, every sport that fits the content,
-	# right-aligned; where they do not fit beside the lead, the lead takes
-	# the line and the controls the next, and the view under them moves
-	# down by the row's drop.
-	title_row_of : Ui.Model -> Chrome.TitleRow
-	title_row_of = |model| {
-		bare = row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, 0.0)
-		Chrome.title_row(Scene.measure_of(model), model.win.w, title_text(model.curve.shown.fam), [Theme.right_edge(model.win.w) - row_start(bare)])
+	# its controls are the row's, right-aligned. Beside the lead the row
+	# keeps the sports that fit after it, the one on screen always among
+	# them, as a wide row does; where even that does not fit, the lead
+	# takes the line and the whole row the next, and the view under them
+	# moves down by the row's drop.
+	controls_of : Ui.Model -> Row
+	controls_of = |model| {
+		lead_w = Scene.measure_of(model)(title_text(model.curve.shown.fam), Theme.lead_size(model.win.w), Prose)
+		reserve = Theme.edge_l + lead_w + Theme.group_gap
+		beside = row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, reserve)
+		if (row_start(beside) >= reserve - 0.01) beside else row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, 0.0)
 	}
+
+	title_row_of : Ui.Model -> Chrome.TitleRow
+	title_row_of = |model| Chrome.title_row(Scene.measure_of(model), model.win.w, title_text(model.curve.shown.fam), [Theme.right_edge(model.win.w) - row_start(controls_of(model))])
 
 	row_of : Ui.Model -> Row
 	row_of = |model| {
-		bare = row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, 0.0)
-		dy = (title_row_of(model)).y - Theme.chip_top
+		bare = controls_of(model)
+		dy = ((List.first((title_row_of(model)).ys)) ?? (title_row_of(model)).y) - Theme.chip_top
 		{ ..bare, sports: Segmented.down(bare.sports, dy), range: Segmented.down(bare.range, dy), modes: Segmented.down(bare.modes, dy), toggle: Segmented.down(bare.toggle, dy) }
 	}
 
@@ -2190,11 +2200,12 @@ expect {
 }
 
 # a long line wraps greedily at word breaks, a word wider than the line
-# keeps a line of its own, and a line that fits stays one
+# is broken where the line ends (Wrap.to_room), and a line that fits
+# stays one
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size / 16.0
 	Curve.wrap_to(m, "aa bb cc dd", 16.0, Prose, 5.0) == ["aa bb", "cc dd"]
-		and Curve.wrap_to(m, "aa bbbbbbb cc", 16.0, Prose, 5.0) == ["aa", "bbbbbbb", "cc"]
+		and Curve.wrap_to(m, "aa bbbbbbb cc", 16.0, Prose, 5.0) == ["aa", "bbbbb", "bb", "cc"]
 		and Curve.wrap_to(m, "aa bb", 16.0, Prose, 20.0) == ["aa bb"]
 }
 
