@@ -521,13 +521,13 @@ Render :: [].{
 	mins : I64 -> Str
 	mins = Fmt.mins
 
-	# A session whose easy/moderate/hard split was read against a threshold
-	# heart rate judged none of the bests behind, which no marked test or
-	# told effort sets (the activity_intensity view's `unjudged`): such a
-	# threshold may be the athlete's easy output, so how hard the session was
-	# is something stride can't tell. Said for an athlete who has not met the term, naming the
-	# sports of those sessions (core Sports.no_hard_effort), with what settles
-	# it; `pronoun` is the session or sessions it names.
+	# Why stride cannot tell how hard a session was, and what settles it: its
+	# easy, moderate and hard split was read against a threshold that heart
+	# rate has not confirmed and that no marked test or told effort set (the
+	# activity_intensity view's `unjudged`), so the threshold may be the
+	# athlete's easy output. The sentence names the sports of those sessions
+	# (core Sports.no_hard_effort); `pronoun` is the session or sessions it
+	# names.
 	unjudged_settle : List(Str), Str -> Str
 	unjudged_settle = |sports, pronoun| "${Sports.no_hard_effort(sports)} to compare ${pronoun} with; a recent race or best time told to stride (`stride tell`), or a heart-rate strap on one hard session, settles it"
 

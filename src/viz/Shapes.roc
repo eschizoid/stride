@@ -4,6 +4,7 @@ import core.Say
 import "fixtures/doctor-beginner.json" as doctor_beginner : Str
 import "fixtures/doctor-indoor-runner.json" as doctor_indoor_runner : Str
 import "fixtures/doctor-new.json" as doctor_new : Str
+import "fixtures/doctor-awaiting.json" as doctor_awaiting : Str
 import "fixtures/doctor-nopower.json" as doctor_nopower : Str
 import "fixtures/doctor-phone-runner.json" as doctor_phone_runner : Str
 import "fixtures/doctor-easy-swimmer.json" as doctor_easy_swimmer : Str
@@ -585,6 +586,7 @@ Shapes :: [].{
 		{ name: "beginner", json: doctor_beginner, empty: "" },
 		{ name: "indoor-runner", json: doctor_indoor_runner, empty: "" },
 		{ name: "new", json: doctor_new, empty: "" },
+		{ name: "awaiting streams", json: doctor_awaiting, empty: "" },
 		{ name: "nopower", json: doctor_nopower, empty: "" },
 		{ name: "phone-runner", json: doctor_phone_runner, empty: "" },
 		{ name: "easy-swimmer", json: doctor_easy_swimmer, empty: "" },
@@ -895,7 +897,7 @@ expect {
 
 # Beside a coach agent no text the window draws names a stride command,
 # over every shape: each step reads in the coach's words (core Say).
-expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
+expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
 
 # the label gate over every shape: no two texts overlap, none leaves its
 # region or covers a shape but its own, and the wording rule holds
@@ -1020,7 +1022,7 @@ expect {
 		and List.all(
 			widest,
 			|f|
-				match Db.spoken(f.model.coach.on, f.model.health.read) {
+				match Db.spoken(Chrome.answers(f.model), f.model.health.read) {
 					Read(d) => {
 						absent = List.keep_if((Health.area_of(d, "THRESHOLDS")).items, |i| !(Str.is_empty(i.reason_code)))
 						!(List.is_empty(absent))
@@ -1289,22 +1291,15 @@ expect {
 	List.all(models, |m| List.all([GateKit.measure, GateKit.builtin_measure], |face| List.all(Strength.scene(m, face), |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))))
 }
 
+# A sentence names the coach only where an agent can answer: the panel on
+# with no agent found, or with the shell chosen, reads as having none
 expect {
-	uniq = |xs| List.take_first(List.fold(xs, [], |acc, s| if (List.contains(acc, s)) acc else List.append(acc, s)), 12)
-	board = GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models)
-	shapes = Shapes.failures(|f| GateKit.judge(Shapes.owned_of(f.model, GateKit.measure), Shapes.marks_of(f.model, GateKit.measure)), Shapes.fixtures)
-	cmodels = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
-	cut = List.keep_oks(cmodels, |f| (List.first(List.keep_if(Curve.scene(f.model, GateKit.measure), |p| Str.ends_with(p.item.text, "...")))).map_ok(|p| "${f.name}: ${p.item.text}"))
-	many = List.keep_oks(cmodels, |f| if (List.len((Curve.story(f.model, GateKit.measure)).said.bullets) > 2) Ok("${f.name}: ${Str.join_with((Curve.story(f.model, GateKit.measure)).said.bullets, " | ")}") else Err(No))
-	state_of = |e| (List.first(List.keep_if(GateEmpty.empty_states, |s| Str.contains(e.name, " with ${s} at ")))) ?? ""
-	says = |e, t| GateKit.writes(GateEmpty.view_owned(e.model, GateKit.measure), t)
-	wrong = List.keep_oks(GateEmpty.empty_models, |e| if (GateEmpty.empty_line_for(e.model.view, state_of(e)) == "" or says(e, GateEmpty.empty_line_for(e.model.view, state_of(e)))) Err(No) else Ok("${e.name}: want ${GateEmpty.empty_line_for(e.model.view, state_of(e))}; has ${Str.join_with(List.map(GateEmpty.view_owned(e.model, GateKit.measure), |o| o.key), " ")}"))
-	dbg uniq(board)
-	dbg uniq(shapes)
-	dbg uniq(cut)
-	dbg uniq(many)
-	dbg List.take_first(wrong, 4)
-	Bool.True
+	m = GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size)
+	on = { ..m, coach: { ..m.coach, on: Bool.True, found: Bool.True } }
+	st = on.settings.stored
+	shell = { ..on, settings: { ..on.settings, stored: { ..st, values: List.append(st.values, { key: "coach_agent", value: "shell" }) } } }
+	Chrome.answers(on) and !(Chrome.answers({ ..on, coach: { ..on.coach, found: Bool.False } })) and !(Chrome.answers(shell)) and !(Chrome.answers({ ..on, coach: { ..on.coach, on: Bool.False } }))
+		and Chrome.first_run_text(Chrome.answers(shell)) == Chrome.first_run_text(Bool.False)
 }
 
 # A settings card never stands as its heading alone: the last block a list

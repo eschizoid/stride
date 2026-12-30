@@ -676,7 +676,7 @@ expect {
 	rows = Trace.note_rows(gone, GateKit.measure)
 	!(Trace.wbal_drawn(gone)) and !(List.contains(List.map(ss, series_kind), "beside"))
 		and List.map(keys, |k| k.text) == ["power (W, left)", "W′ balance: not known"] and gold
-		and List.map(rows, row_texts) == [["No fit stood before this ride."], ["A marked test would set one,", "stride mark <id> cp3-12"]]
+		and List.map(rows, row_texts) == [["No fit stood before this ride."], ["A marked test would set one, in a terminal:", "stride mark <id> cp3-12"]]
 		and List.all(rows, opens_bullet)
 		and faces("No fit stood before this ride.") == [Prose] and faces("stride mark <id> cp3-12") == [Data]
 		and !(List.any(placed, |p| p.item.color == Theme.gold_c))
@@ -942,7 +942,7 @@ expect List.all(
 		w = (Trace.work_shown(m)) ?? { sport: "", view: WorkShare.view(GateTrace.no_reading.stored) }
 		parts = Trace.work_parts(m.units, w.sport, w.view)
 		pieces = Trace.work_pieces(m, GateKit.measure)
-		words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·")
+		words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·" and x != "-")
 		card = Marks.room(Trace.chart_box(m, GateKit.measure))
 		g = Trace.geom(m, GateKit.measure)
 		texts = List.keep_if(Trace.scene(m, GateKit.measure), |p| List.any(pieces, |pc| pc.text == p.item.text))
@@ -983,7 +983,7 @@ expect {
 			m = f.model
 			parts = Trace.cadence_parts(m)
 			pieces = Trace.cadence_pieces(m, GateKit.measure)
-			words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·")
+			words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·" and x != "-")
 			card = Marks.room(Trace.chart_box(m, GateKit.measure))
 			g = Trace.geom(m, GateKit.measure)
 			top = Trace.cadence_top(m, GateKit.measure)

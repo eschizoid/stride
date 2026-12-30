@@ -76,21 +76,21 @@ weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put"), 
 to check it. Its distance is the check's, the same on every range, and not how far the dashed lines reach. It speaks for
 fitness only, and a check that could not run draws no line. When the measured days the range draws hold sessions whose
 load the engine approximated (ADR 0003), a row under the forecast check counts them over every sport: sessions filled
-from the athlete's usual load for their sport (load model `imputed`, "includes 35 sessions scored from your usual
-effort"), unrated lifts whose heart-rate load is scaled by the athlete's own ratings (`calibrated_hr`, "includes 12
-sessions scored from heart rate and your ratings"), or both, counted together as one number that names both sources
-("includes 47 sessions scored from your usual effort or ratings"); with none, the row is not there. The career page's
-fitness panel and the weeks tab's load mode carry the same note, counting the page's family over its whole arc and every
-sport from the first drawn week on; on a narrow window the load mode writes it on the row under its key. When the
-measured days the range draws hold sessions analyze scored with no load yet, a line says how many of their sessions
-(`2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach`, the command in its
-place when the window offers no coach), each of their days with no load at all takes a faint outline at the foot of the
-plot, never an empty slot that reads as rest, and the legend names that outline `no load yet`; the line and the outlines
-come from the one per-day read the notes on the table and the year grid come from (`Db.load_day_sessions!`). Each of the
-board's notes takes lines of its own at the band's right, in the prose face, muted, in this order: the sessions with no
-load yet, the filled sessions, the split by sport, the seeded start, then the forecast's key and its check. When the
-drawn weeks' load is enough of an estimate to matter (core `Load.estimated_matters`, the rule `review`, `load` and
-`compare` read), the load mode's note adds the share
+from the athlete's usual load for their sport (load model `imputed`, "includes 35 sessions scored from your usual load
+for the sport"), unrated lifts whose heart-rate load is scaled by the athlete's own ratings (`calibrated_hr`, "includes
+12 sessions scored from heart rate and your ratings"), or both, counted together as one number that names both sources
+("includes 47 sessions scored from your usual load for the sport, or from your ratings"); with none, the row is not
+there. The career page's fitness panel and the weeks tab's load mode carry the same note, counting the page's family
+over its whole arc and every sport from the first drawn week on; on a narrow window the load mode writes it on the row
+under its key. When the measured days the range draws hold sessions analyze scored with no load yet, a line says how
+many of their sessions (`2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach`,
+the command in its place when the window offers no coach), each of their days with no load at all takes a faint outline
+at the foot of the plot, never an empty slot that reads as rest, and the legend names that outline `no load yet`; the
+line and the outlines come from the one per-day read the notes on the table and the year grid come from
+(`Db.load_day_sessions!`). Each of the board's notes takes lines of its own at the band's right, in the prose face,
+muted, in this order: the sessions with no load yet, the filled sessions, the split by sport, the seeded start, then the
+forecast's key and its check. When the drawn weeks' load is enough of an estimate to matter (core
+`Load.estimated_matters`, the rule `review`, `load` and `compare` read), the load mode's note adds the share
 (`73% of this load is estimated; a rating on Strava scores a session from your effort`). When the engine seeded fitness
 and fatigue (ADR 0029), the same row labels the seed after that count, or alone ("your history starts on 2026-10-20, so
 fitness and fatigue start at 50.0, the average of its first four weeks"), the start `stride summary` names, while the
@@ -2604,10 +2604,10 @@ The screen that answers "am I getting stronger?": the power-duration curve, the 
 the curve's ladder has, in the window against the same-length window before it.
 
 A headline under the chips says what changed, from the durations the table lists that both windows hold a best at: which
-held (their change reads `same`), and the largest fall and the largest rise with both values, or how many durations
-share the largest as the table prints it,
-`Your 20- and 60-minute power are where they were. Your 5-second power is down: 320 W against 424 W before.` (on a pace
-curve, `faster` and `slower`). With nothing to compare it says what the windows hold instead:
+held (their change reads `same`), then what fell and what rose: one duration with both values, two by name with the one
+that moved most given both values, and more by their count, each run that moved alike by how much,
+`Your power is down at 6 of 8 durations: 11% at each from 5 seconds to 5 minutes, and 5% at 60 minutes. It is up at 10 minutes, 277 W against 251 W, and at 20 minutes, by 4%.`
+(on a pace curve, `faster` and `slower`). With nothing to compare it says what the windows hold instead:
 `Nothing in the 90 days before to compare with: your power runs from 320 W for 5 seconds to 262 W for 5 minutes.`, one
 value said once when every duration holds it, or that this window holds no best. The engine reads how hard the sessions
 behind each window's bests were (`bests_reading` in `stride power-curve` and `stride pace-curve`). When both windows'
@@ -2647,8 +2647,8 @@ Under the table, in the muted ink, one sentence on what the curve shows and why,
 curve level from its shortest rung says no shorter effort went past that best
 (`No effort under 5 minutes in the last 90 days went above 277 W, so the curve is flat from 5 seconds to 5 minutes.`), a
 curve level at every duration says so, a duration with no best says the window holds none there, and with an earlier
-window to compare and nothing fallen, `Nothing fell against the 90 days before.`; a fall the headline names leaves it
-empty. Over bests the engine reads as easy efforts in both windows, the sentence says what the curve shows:
+window to compare, how many durations fell against it, or `Nothing fell against the 90 days before.`. Over bests the
+engine reads as easy efforts in both windows, the sentence says what the curve shows:
 `These bests come from easy walks: the curve shows the pace your easy walks hold at each duration, not a limit.`
 
 Under a hairline, the note on the threshold (`src/viz/BestsNote.roc`), in three levels that read apart. A status line in
@@ -2688,7 +2688,7 @@ written as its status, then a dash and its bullets:
   pace curve asks for 20 minutes as hard as you can without stopping and names the threshold pace, and a swim's says
   `a 400 m and a 200 m swum flat out set a new one`;
 - a threshold a told effort set (ADR 0032): `told FTP 200 W`, teal, with doctor's words for the told effort;
-- a derived threshold no heart rate judged: `FTP, not confirmed 114 W`, gold, with why it may stand on easy sessions and
+- a derived threshold no heart rate judged: `FTP 114 W, not confirmed`, gold, with why it may stand on easy sessions and
   what settles it (`Curve.unjudged_words`), or doctor's words when a told effort is on record;
 - a marked test that set the threshold (it is at least the derivation): `FTP 246 W - set by your test on 10-27`;
 - a marked test under the derivation, which then sets the threshold:
@@ -2837,7 +2837,7 @@ its words, so beside the coach panel the reading takes two or three rows and is 
 `93% walking (45:00 of 48:20)`, an open-water swim `97% ± 2 swimming (29:10 of 30:00)`. A session whose share is not
 told, or that was not read, says why as every note on a missing number does (docs/design.md, rule 8): a status behind
 the gold dot, what stride can't tell (`Running or walking: can't tell`), and the engine's cause as its bullet,
-`One steady pace between a walk and a jog, which speed alone can't place.`,
+`Its speeds don't split into running and walking: they sit between a walk and a jog, where speed alone can't place them.`,
 `The recording's points are too far apart to read.`, `No cadence or distance stream.`; it writes no percent. A session
 of a sport the reader does not read, lifting among them, and one with no reading stored have no rows, the lifting
 session's exercises line standing as before.

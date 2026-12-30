@@ -93,7 +93,7 @@ Settings :: [].{
 	note_for : Ui.Model, Str -> Str
 	note_for = |model, k|
 		if (k == "timezone" and stored(model, "timezone") == "" and stored(model, "utc_offset_minutes") == "") "${note_of(k)} ${Db.sentence(Say.utc_days)}"
-		else if (k == "weather_place") Say.coach_or(model.coach.on, "The place the forecast is for. Tell the coach a town and it sets it.", note_of(k))
+		else if (k == "weather_place") Say.coach_or(Chrome.answers(model), "The place the forecast is for. Tell the coach a town and it sets it.", note_of(k))
 		else note_of(k)
 
 	# the unit a number's field is followed by
@@ -670,7 +670,7 @@ Settings :: [].{
 
 	derived_blocks : Ui.Model, Scene.Measure, F32 -> List(Block)
 	derived_blocks = |model, measure, w|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) => {
 				thr = (List.first(List.keep_if(d.areas, |a| a.area == "THRESHOLDS"))) ?? { area: "THRESHOLDS", state: "", summary: "doctor did not report the thresholds", items: [] }
 				if (List.is_empty(thr.items)) [note(measure, thr.summary, w, Theme.ink_muted)]
@@ -684,11 +684,11 @@ Settings :: [].{
 	# where the zones came from, in doctor's words, and what sets them
 	zones_source : Ui.Model -> Str
 	zones_source = |model| {
-		from = match Db.spoken(model.coach.on, model.health.read) {
+		from = match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) => ((List.first(List.keep_if(d.areas, |a| a.area == "ZONES"))).map_ok(|a| "${a.summary}. ")) ?? ""
 			_ => ""
 		}
-		"${from}${Say.coach_or(model.coach.on, "A 30-minute time trial you tell the coach was a test sets your own.", "A 30-minute time trial sets your own: `stride mark <id> tt30 --apply-zones`")}"
+		"${from}${Say.coach_or(Chrome.answers(model), "A 30-minute time trial you tell the coach was a test sets your own.", "A 30-minute time trial sets your own: `stride mark <id> tt30 --apply-zones`")}"
 	}
 
 	# the Strava connection: connected or not, and never a stored value
@@ -696,7 +696,7 @@ Settings :: [].{
 	strava = |model, measure, w| {
 		on = model.settings.stored.connected
 		head = if (on) "Strava connected" else "Strava not connected"
-		says = if (on) "Your Strava app's ID and secret and the access tokens are stored on this computer. stride renews the token itself and never shows any of them. ${Say.coach_or(model.coach.on, "To connect again, ask the coach.", "To connect again: `stride auth`.")}" else "stride holds no Strava login. ${Say.coach_or(model.coach.on, "Ask the coach to connect Strava, then press U to sync.", "`stride setup` connects Strava, then press U to sync.")}"
+		says = if (on) "Your Strava app's ID and secret and the access tokens are stored on this computer. stride renews the token itself and never shows any of them. ${Say.coach_or(Chrome.answers(model), "To connect again, ask the coach.", "To connect again: `stride auth`.")}" else "stride holds no Strava login. ${Say.coach_or(Chrome.answers(model), "Ask the coach to connect Strava, then press U to sync.", "`stride setup` connects Strava, then press U to sync.")}"
 		ls = wrap_to(measure, says, note_size, Prose, w)
 		hx = if (on) 20.0 else 0.0
 		icon = if (on) [Icon({ file: NavIcons.check_file, box: { x: 0.0, y: 1.0, w: 15.0, h: 15.0 }, tint: Theme.tsb_c })] else []

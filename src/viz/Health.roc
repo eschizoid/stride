@@ -74,9 +74,22 @@ Health :: [].{
 	cards_top : Scene.Measure, F32 -> F32
 	cards_top = |measure, win_w| Theme.body_top + (Chrome.title_row(measure, win_w, title_text, [])).drop
 
-	# a line wrapped between words to a width (Wrap.to_room)
+	# a line wrapped between words to a width (Wrap.to_room), the age
+	# formula's words ("208 - 0.7 x 40 (your age) = 180 bpm") kept on one line
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap_to = |measure, s, size, face, room| Wrap.to_room(measure, s, size, face, room)
+	wrap_to = |measure, s, size, face, room| {
+		ps = Wrap.phrases(s)
+		start = List.find_first_index(ps, |p| Str.starts_with(p, "208"))
+		ends = |i| List.find_first_index(List.drop_first(ps, i), |p| Str.contains(p, "bpm"))
+		match start {
+			Ok(i) if measure(s, size, face) > room =>
+				match ends(i) {
+					Ok(n) => Wrap.wrap_phrases(measure, List.join([List.take_first(ps, i), [Str.join_with(List.sublist(ps, { start: i, len: n + 1 }), " ")], List.drop_first(ps, i + n + 1)]), size, face, room)
+					Err(_) => Wrap.to_room(measure, s, size, face, room)
+				}
+			_ => Wrap.to_room(measure, s, size, face, room)
+		}
+	}
 
 	# One text a block writes, placed from the block's top left: its words,
 	# size, face and colour.
@@ -104,11 +117,12 @@ Health :: [].{
 
 	# ── the tiles ──────────────────────────────────────────────────────────
 	# What a card writes under its verdict: the area's summary, and for the
-	# data areas each thing found as its label and value. THRESHOLDS and
-	# ZONES name theirs in the lists under the cards.
+	# data areas each thing found as its label and value, the unrated
+	# sessions with the step that rates them. THRESHOLDS and ZONES name theirs
+	# in the lists under the cards.
 	card_texts : Db.HealthArea -> List(Str)
 	card_texts = |a| {
-		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| "${i.label}: ${i.value}")
+		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| if (i.label == "ratings" and i.next != "") "${i.label}: ${i.value} - ${i.next}" else "${i.label}: ${i.value}")
 		List.concat([a.summary], found)
 	}
 
@@ -492,7 +506,7 @@ Health :: [].{
 	# thresholds list anywhere else
 	list_under : Ui.Model, F32, F32 -> U64
 	list_under = |model, x, y|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) => {
 				ls = lists(model, Scene.measure_of(model), d)
 				if (List.len(ls) > 1 and ((List.get(ls, 1)).map_ok(|l| Marks.inside(x, y, l.panel)) ?? Bool.False)) 1 else 0
@@ -507,7 +521,7 @@ Health :: [].{
 	scrolled : Ui.Model, F32, F32, I64, I64 -> { thr : U64, easy : U64 }
 	scrolled = |model, x, y, wheel, keys| {
 		measure = Scene.measure_of(model)
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) => {
 				ls = lists(model, measure, d)
 				last = |i| (List.get(ls, i)).map_ok(|l| Scroll.last_offset(heights(l), l.room.bottom - l.room.top)) ?? 0
@@ -545,7 +559,7 @@ Health :: [].{
 		foot = Chrome.foot(model, measure, hint_text)
 		note = |t| List.map_with_index(wrap_to(measure, t, 13.0, Data, content_w(ww)), |l, i| Scene.fixed(measure, Scene.data(l, 13.0, Theme.ink_muted), { x: Theme.edge_l, y: cards_top(measure, ww) + U64.to_f32(i) * 17.0, align: Left }, panel))
 		body =
-			match Db.spoken(model.coach.on, model.health.read) {
+			match Db.spoken(Chrome.answers(model), model.health.read) {
 				Unasked => note(waiting_text)
 				Unread(why) => note(unread_text(why))
 				Read(d) =>
@@ -578,7 +592,7 @@ Health :: [].{
 	# every dot the tab draws, with its key and its centre
 	dots : Ui.Model, Scene.Measure -> List({ key : Str, x : F32, y : F32, color : Color.Rgba })
 	dots = |model, measure|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) =>
 				List.concat(
 					List.join(List.map(cards(model, measure, d), |c| List.map(c.block.dots, |dt| { key: "${c.key}'s dot", x: c.box.x + dt.x, y: c.box.y + dt.y, color: dt.color }))),
@@ -592,7 +606,7 @@ Health :: [].{
 	# lists' cards, on a narrow one the boxes its one list shows
 	boxes : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	boxes = |model, measure|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) =>
 				List.concat(
 					List.map(cards(model, measure, d), |c| { key: c.key, box: c.box }),
@@ -613,7 +627,7 @@ Health :: [].{
 
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) =>
 				List.join([
 					Marks.boxes(boxes(model, measure)),
@@ -678,4 +692,11 @@ expect {
 		}
 	reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"power\",\"name\":\"cycling\",\"reason\":\"too few `steady` rides\",\"reason_code\":\"too_few\"}"))) == "too few `steady` rides"
 		and reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"}"))) == ""
+}
+
+# the age formula stays on one line where the zone check's summary wraps
+expect {
+	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 7.0
+	lines = Health.wrap_to(measure, "from an age formula (Tanaka, 208 - 0.7 x 40 (your age) = 180 bpm); zone 4 starts at 153 bpm", 11.0, Data, 300.0)
+	List.len(lines) > 1 and List.any(lines, |l| Str.contains(l, "208 - 0.7 x 40 (your age) = 180 bpm"))
 }

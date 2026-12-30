@@ -444,8 +444,16 @@ Chrome :: [].{
 
 	# what a view that reads scored days writes when it has nothing to draw:
 	# the first run, the analyze still owed, or the view's own missing kind
+	# Whether a coach agent can answer what a sentence asks of it: the panel
+	# offered, an agent found on the PATH, and a choice that is not the shell
+	# (config coach_agent). Every sentence that names the coach reads this;
+	# the coach chip and the panel keep their own rule (core
+	# Bus.coach_offered).
+	answers : Ui.Model -> Bool
+	answers = |model| model.coach.on and model.coach.found and !(List.any(model.settings.stored.values, |v| v.key == "coach_agent" and v.value == "shell"))
+
 	empty_line : Ui.Model, Str -> Str
-	empty_line = |model, own| if (first_run(model)) first_run_text(model.coach.on) else if (unscored(model)) no_scored_text(model.coach.on) else own
+	empty_line = |model, own| if (first_run(model)) first_run_text(answers(model)) else if (unscored(model)) no_scored_text(answers(model)) else own
 
 	# The note a view drawing load or fitness writes beside it when the
 	# sessions it draws include approximated ones (Db.Filled): the engine
@@ -464,11 +472,11 @@ Chrome :: [].{
 		if n == 0 {
 			""
 		} else if scaled == 0 {
-			"includes ${sessions} scored from your usual effort"
+			"includes ${sessions} scored from your usual load for the sport"
 		} else if scaled == n {
 			"includes ${sessions} scored from heart rate and your ratings"
 		} else {
-			"includes ${sessions} scored from your usual effort or ratings"
+			"includes ${sessions} scored from your usual load for the sport, or from your ratings"
 		}
 	}
 
@@ -927,19 +935,20 @@ expect {
 }
 
 # the filled note: nothing for none, one session in the singular, more in
-# the plural, the sport's word on a view of one sport, the usual effort and
-# the scaled heart rate each alone, and both as one count naming both
+# the plural, the sport's word on a view of one sport, the usual load for
+# the sport and the scaled heart rate each alone, and both as one count
+# naming both
 expect {
 	usual = |n| List.repeat({ sport: "Walk", day: "2026-11-10", scaled: False }, n)
 	scaled = |n| List.repeat({ sport: "WeightTraining", day: "2026-11-10", scaled: True }, n)
 	Chrome.filled_note([], "") == ""
 		and Chrome.filled_note([], "walking") == ""
-		and Chrome.filled_note(usual(1), "") == "includes 1 session scored from your usual effort"
-		and Chrome.filled_note(usual(35), "") == "includes 35 sessions scored from your usual effort"
-		and Chrome.filled_note(usual(34), "walking") == "includes 34 walking sessions scored from your usual effort"
+		and Chrome.filled_note(usual(1), "") == "includes 1 session scored from your usual load for the sport"
+		and Chrome.filled_note(usual(35), "") == "includes 35 sessions scored from your usual load for the sport"
+		and Chrome.filled_note(usual(34), "walking") == "includes 34 walking sessions scored from your usual load for the sport"
 		and Chrome.filled_note(scaled(1), "lifting") == "includes 1 lifting session scored from heart rate and your ratings"
 		and Chrome.filled_note(scaled(12), "") == "includes 12 sessions scored from heart rate and your ratings"
-		and Chrome.filled_note(List.concat(scaled(12), usual(1)), "") == "includes 13 sessions scored from your usual effort or ratings"
+		and Chrome.filled_note(List.concat(scaled(12), usual(1)), "") == "includes 13 sessions scored from your usual load for the sport, or from your ratings"
 }
 
 # filled sessions count between their bounds, both inclusive, and an empty
