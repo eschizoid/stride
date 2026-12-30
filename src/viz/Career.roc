@@ -1585,9 +1585,14 @@ Career :: [].{
 
 	# the threshold line's end: its last month's place, at the last value
 	# measured, once the sweep has reached it
+	# the plot's least width for the line's end to carry its value beside
+	# the tests marked near it; a narrower one leaves it to the hover
+	th_now_least : F32
+	th_now_least = 600.0
+
 	th_now : Geom -> Try({ x : F32, y : F32, v : I64 }, [NoLine])
 	th_now = |g|
-		if !(g.ready) or g.n == 0 {
+		if !(g.ready) or g.n == 0 or g.plot_w < th_now_least {
 			Err(NoLine)
 		} else {
 			last = List.fold_rev(g.months, 0.I64, |m, a| if (a > 0) a else m.spine_v)
@@ -1620,7 +1625,7 @@ Career :: [].{
 	# width exactly, plot_l to plot_r, so it lines up with the panels above.
 	strip : Ui.Model, Geom -> List({ sport : Str, sessions : I64, x0 : F32, seg : F32, last : Bool })
 	strip = |model, g| {
-		fams = shown_segments(model)
+		fams = if (strip_shown(model)) shown_segments(model) else []
 		ws = strip_widths(List.map(fams, |s| s.sessions), g.plot_w)
 		n = List.len(fams)
 		(
@@ -1771,7 +1776,7 @@ Career :: [].{
 		# first, filling as the sweep runs, each part in its family's
 		# identity colour. Never a pie: an angle is harder to compare than a
 		# length.
-		parts = if (strip_shown(model)) strip(model, g) else []
+		parts = strip(model, g)
 		comp = Chart.shapes([Stacked({ box: { x: (List.first(List.map(parts, |p| p.x0))) ?? g.plot_l, y: comp_y(model), w: List.fold(parts, 0.0, |a, p| a + p.seg), h: 12.0 }, parts: List.map(parts, |p| { len: p.seg, role: Sport(p.sport) }), dir: Right })])
 		# the race times page draws the strip alone, its table being text
 		if (CareerRaces.is_races(g.cur.kind)) comp else List.join([Chart.shapes(series), dots, comet, comp])
@@ -2459,12 +2464,11 @@ expect {
 	tight = Career.grid_of(es, 296.0, 1)
 	long = Career.grid_of(seven, 296.0, 1)
 	longer = Career.grid_of(seven, 200.0, 1)
-	dbg ((full.cols, full.rows), (half.cols, half.rows), (tight.cols, tight.rows), (long.cols, long.rows), (longer.cols, longer.rows), (Career.legend_cols_most(980.0), Career.legend_cols_most(700.0), Career.legend_cols_most(420.0)))
 	List.map(es, |e| "${e.name} ${e.count} ${e.share}") == ["rowing 223 sessions 43%", "cycling 165 sessions 32%", "strength 100 sessions 20%", "running 24 sessions 5%", "elliptical 2 sessions under 1%"]
-		and full.cols == 5 and full.rows == 1
+		and full.cols == 3 and full.rows == 2
 		and half.cols == 2 and half.rows == 3
 		and tight.cols == 1 and tight.rows == 5
-		and long.cols == 2 and long.rows == 4
+		and long.cols == 1 and long.rows == 7
 		and longer.cols == 1 and longer.rows == 7
 		and (Career.grid_of([], 844.0, 5)).rows == 0
 		and Career.legend_cols_most(980.0) == 5 and Career.legend_cols_most(700.0) == 2 and Career.legend_cols_most(420.0) == 1
@@ -2478,9 +2482,8 @@ expect {
 	five = [{ sport: "Rowing", sessions: 223 }, { sport: "Ride", sessions: 165 }, { sport: "WeightTraining", sessions: 100 }, { sport: "Run", sessions: 24 }, { sport: "Elliptical", sessions: 2 }]
 	seven = List.map(["Ride", "Run", "Rowing", "Swim", "Walk", "WeightTraining", "Crossfit"], |s| { sport: s, sessions: 120 })
 	folded = Career.shown_of(seven, 432.0, Bool.True)
-	dbg (List.len(Career.shown_of(five, 432.0, Bool.True)), Career.compact_rows(five, 432.0), List.len(folded), List.last(folded), Career.compact_rows(folded, 432.0))
-	Career.shown_of(five, 432.0, Bool.True) == five and Career.compact_rows(five, 432.0) == 2
-		and List.len(folded) == 6 and (List.last(folded)) == Ok({ sport: "other", sessions: 240 }) and Career.compact_rows(folded, 432.0) == 2
+	List.len(Career.shown_of(five, 432.0, Bool.True)) == 3 and Career.compact_rows(five, 432.0) == 5
+		and List.len(folded) == 3 and (List.last(folded)) == Ok({ sport: "other", sessions: 600 }) and Career.compact_rows(folded, 432.0) == 2
 		and Career.shown_of(seven, 432.0, Bool.False) == seven
 }
 

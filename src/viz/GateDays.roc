@@ -484,7 +484,7 @@ expect List.all(
 			Ok(t) => Str.count_utf8_bytes(t.item.text) == 8
 			Err(_) => Bool.True
 		}
-		fills and named and first_year and List.contains(keys, "'${Heat.less_text}'") and List.contains(keys, "'more'") and List.any(Heat.marks(e.model, GateKit.measure), |m| m.key == "the load key")
+		fills and named and first_year and (List.contains(keys, "'${Heat.less_text}'") or List.contains(keys, "'less'")) and List.contains(keys, "'more'") and List.any(Heat.marks(e.model, GateKit.measure), |m| m.key == "the load key")
 	},
 )
 

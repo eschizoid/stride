@@ -181,14 +181,21 @@ Ramp :: [].{
 	classes = [
 		{ name: "loses fitness", role: Neutral },
 		{ name: "builds fitness", role: Fitness },
-		{ name: "fast build: fitness up over ${I64.to_str(Load.fast_build_limit)} a week, across 4 weeks", role: Reward },
+		{ name: fast_words, role: Reward },
 	]
 
+	# the fast build's key words, and the short form a narrow card keeps
+	fast_words : Str
+	fast_words = "fast build: fitness up over ${I64.to_str(Load.fast_build_limit)} a week, across 4 weeks"
+
+	fast_short : Str
+	fast_short = "fast build"
+
 	# the key row, the fast build's item only while a week drawn is one
-	key_row : Scene.Measure, List(Db.RampWeek) -> List({ name : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
-	key_row = |measure, weeks|
+	key_row : Scene.Measure, List(Db.RampWeek), F32 -> List({ name : Str, color : Color.Rgba, swatch : Labels.Rect, text_x : F32 })
+	key_row = |measure, weeks, win_w|
 		List.fold(
-			List.keep_if(classes, |c| c.role != Reward or List.any(weeks, fast)),
+			List.map(List.keep_if(classes, |c| c.role != Reward or List.any(weeks, fast)), |c| if (c.role == Reward and !(Theme.full(win_w))) { ..c, name: fast_short } else c),
 			{ x: Theme.edge_l + Theme.card_pad, row: [] },
 			|acc, c| {
 				w = measure(c.name, 10.0, Data)
@@ -364,9 +371,9 @@ Ramp :: [].{
 		}
 
 	# where the key row ends, so a note can follow it
-	key_end : Scene.Measure, List(Db.RampWeek) -> F32
-	key_end = |measure, weeks|
-		match List.last(key_row(measure, weeks)) {
+	key_end : Scene.Measure, List(Db.RampWeek), F32 -> F32
+	key_end = |measure, weeks, win_w|
+		match List.last(key_row(measure, weeks, win_w)) {
 			Ok(k) => k.text_x + measure(k.name, 10.0, Data) + 14.0
 			Err(_) => Theme.edge_l + Theme.card_pad
 		}
@@ -435,7 +442,7 @@ Ramp :: [].{
 	focus_texts = |model, measure| {
 		wk = Weeks.focus_week(model)
 		right = (span(model.win.w)).right
-		room = right - key_end(measure, model.weeks.ramp)
+		room = right - key_end(measure, model.weeks.ramp, model.win.w)
 		shown = Weeks.fit_parts(measure, Weeks.week_parts(wk, model.weeks.zones, model.weeks.ramp), 12.0, room)
 		if (wk == "" or measure(shown, 12.0, Data) > room) [] else [Scene.fixed(measure, Scene.data(shown, 12.0, Theme.ink), { x: right, y: Weeks.key_y - 1.0, align: Right }, card_box(model.win))]
 	}
@@ -511,7 +518,7 @@ Ramp :: [].{
 					],
 					Chart.tick_texts(measure, ticks(model.win, s), value_box(model.win), 1, card),
 					focus_texts(model, measure),
-					List.map(key_row(measure, model.weeks.ramp), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, Weeks.key_y, Left, card)),
+					List.map(key_row(measure, model.weeks.ramp, model.win.w), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, Weeks.key_y, Left, card)),
 					List.map_with_index(note_lines(model, measure), |l, i| fix(Scene.data(l, 10.0, ink_faint), Theme.edge_l + Theme.card_pad, Weeks.note_y + U64.to_f32(i) * note_pitch, Left, card)),
 					per_bar,
 				])
@@ -546,7 +553,7 @@ Ramp :: [].{
 				Weeks.chip_marks,
 				boxes(model, measure),
 				[{ key: "the holds-fitness line", box: line_box(model.win, scale_of(model.weeks.ramp)) }],
-				List.map(key_row(measure, model.weeks.ramp), |k| { key: "the ${k.name} swatch", box: k.swatch }),
+				List.map(key_row(measure, model.weeks.ramp, model.win.w), |k| { key: "the ${k.name} swatch", box: k.swatch }),
 				List.concat(List.map(drawn_bars(model), |b| { key: "the ${b.w.wk} bar", box: b.box }), List.map(chipped(model, measure), |b| { key: "the ${b.w.wk} change", box: chip_box(b, measure) })),
 			])
 		} else {
@@ -572,7 +579,7 @@ Ramp :: [].{
 		if charted(model) {
 			List.join([
 				cards,
-				List.join(List.map(key_row(measure, model.weeks.ramp), |k| Marks.swatch_bar(k.swatch, k.color))),
+				List.join(List.map(key_row(measure, model.weeks.ramp, model.win.w), |k| Marks.swatch_bar(k.swatch, k.color))),
 				Chart.shapes(series(model.weeks.ramp, model.win, Weeks.focus_week(model))),
 			])
 		} else {
@@ -642,7 +649,7 @@ expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
 	plain = List.map(Ramp.real_weeks, |w| { ..w, four: Judged(1.0) })
 	fast = List.append(plain, { ..Ramp.blank, wk: "2026-12-07", ramp10: 80, four: Judged(8.0) })
-	names = |ws| List.map(Ramp.key_row(m, ws), |k| k.name)
+	names = |ws| List.map(Ramp.key_row(m, ws, 1470.0), |k| k.name)
 	names(plain) == ["loses fitness", "builds fitness"] and List.len(names(fast)) == 3
 }
 

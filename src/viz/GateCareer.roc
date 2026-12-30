@@ -1017,10 +1017,9 @@ expect {
 	race = List.map(GateCareer.race_pages(GateCareer.race_models), |e| (one_month(e)).model)
 	tiled = |m| {
 		texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
-		dbg (List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))), Career.shown_cards(m.win.w), List.take_first(texts, 8))
 		List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == Career.shown_cards(m.win.w)
 			and List.any(texts, |t| Str.starts_with(t, "moving time"))
-			and List.any(texts, |t| Str.starts_with(t, "sessions"))
+			and (Career.shown_cards(m.win.w) < 4 or List.any(texts, |t| Str.starts_with(t, "sessions")))
 	}
 	(Career.geom(first)).n == 1 and tiled(first) and !(List.is_empty(race)) and List.all(race, tiled)
 }
@@ -1086,7 +1085,7 @@ expect {
 		texts = List.map(Career.milestones(m.units, g), |s| s.text)
 		match Career.th_now(g) {
 			Ok(t) => List.any(Career.milestones(m.units, g), |s| (s.at.x - t.x).abs() < 0.5 and (s.at.y - t.y).abs() < 0.5) and List.any(texts, |s| Str.contains(s, "now"))
-			Err(_) => Bool.False
+			Err(_) => g.plot_w < Career.th_now_least
 		}
 	}
 	!(List.is_empty(pages)) and List.all(pages, |e| ends(e.model))

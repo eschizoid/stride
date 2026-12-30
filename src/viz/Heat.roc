@@ -241,11 +241,18 @@ Heat :: [].{
 	key_x = |model| if (List.is_empty(model.plan.heat_events)) key_left(model) else key_left(model) + 92.0
 
 	key_run : Ui.Model, Scene.Measure -> List(Labels.Rect)
-	key_run = |model, measure| Marks.swatch_run(Marks.key_after(key_x(model) + measure(less_text, key_size, Data)), key_y(model), key_size, List.len(levels) + 1)
+	key_run = |model, measure| Marks.swatch_run(Marks.key_after(key_x(model) + measure(less_of(model, measure), key_size, Data)), key_y(model), key_size, List.len(levels) + 1)
 
 	# the load key's first words, naming what the ramp counts
 	less_text : Str
 	less_text = "load a day: less"
+
+	# the key's first words on a card with room for them, else "less"
+	less_of : Ui.Model, Scene.Measure -> Str
+	less_of = |model, measure| {
+		long = key_x(model) + measure(less_text, key_size, Data) + Theme.key_gap + U64.to_f32(List.len(levels) + 1) * (Theme.swatch + Theme.stack_gap) + Theme.key_gap + measure("more", key_size, Data)
+		if (long <= Theme.right_edge(model.win.w) - Theme.card_pad) less_text else "less"
+	}
 
 	# A day that held a session with no load is never drawn as a rest day
 	# (ADR 0009): its cell keeps the socket inside a one-point outline in
@@ -409,7 +416,7 @@ Heat :: [].{
 				[]
 			} else {
 				List.concat(
-					[fix(Scene.data(less_text, key_size, ink_faint), kx, key_y(model), Left), fix(Scene.data("more", key_size, ink_faint), Marks.label_x(key_box(model, measure)), key_y(model), Left)],
+					[fix(Scene.data(less_of(model, measure), key_size, ink_faint), kx, key_y(model), Left), fix(Scene.data("more", key_size, ink_faint), Marks.label_x(key_box(model, measure)), key_y(model), Left)],
 					match unscored_swatch(model, measure) {
 						Ok(sw) => [fix(Scene.data(unscored_text, key_size, ink_faint), Marks.label_x(sw), key_y(model), Left)]
 						Err(_) => []
