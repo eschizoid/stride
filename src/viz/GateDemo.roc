@@ -350,6 +350,53 @@ expect {
 	GateDemo.near3(e.target, { x: 0, y: 1, z: 1 })
 }
 
+# --- the light ---------------------------------------------------------------------------
+# the outline, a surface turned square to the camera, is brighter than the
+# same side turned toward the camera, and only through the rim
+expect {
+	seen = { x: 0, y: 0, z: 1 }
+	ls = DemoPose.lights_for(seen, seen, 1)
+	dark = DemoPose.lights_for(seen, seen, 0)
+	outline = { x: 1, y: 0, z: 0 }
+	inward = DemoPose.normalize({ x: 0.5, y: 0, z: 0.866 })
+	DemoPose.light(ls, outline) > DemoPose.light(ls, inward) + 0.1 and DemoPose.light(dark, outline) < DemoPose.light(dark, inward)
+}
+
+# the rim follows the camera: seen from the side, the side facing the
+# camera is no outline, and the front, square to it, is
+expect {
+	from = { x: 0, y: 0, z: 1 }
+	front = DemoPose.lights_for(from, { x: 0, y: 0, z: 1 }, 1)
+	side = DemoPose.lights_for(from, { x: 1, y: 0, z: 0 }, 1)
+	toward = { x: 0.995, y: 0.0998, z: 0 }
+	DemoPose.light(side, toward) < DemoPose.light(front, toward)
+}
+
+# the key reaches past the line where a surface turns from it, a little,
+# and fades to nothing a third of a right angle beyond, so a round form shades
+# into its dark side with no hard line
+expect DemoPose.key_share(1) == 1 and DemoPose.key_share(0) > 0.1 and DemoPose.key_share(-0.4) > 0 and DemoPose.key_share(-0.5) == 0
+	and DemoPose.key_share(0.5) > DemoPose.key_share(0) and DemoPose.key_share(0) > DemoPose.key_share(-0.25)
+
+# light stays between 0 and 1 from every direction
+expect {
+	seen = DemoPose.normalize({ x: 0.3, y: 0.2, z: 1 })
+	ls = DemoPose.lights_for(seen, seen, 1)
+	angle = |i| i.to_f32() * 3.14159265 / 18
+	List.all(
+		DemoPose.upto(36),
+		|j| List.all(
+			DemoPose.upto(36),
+			|i| {
+				a = angle(i)
+				b = angle(j) / 2 - 3.14159265 / 2
+				v = DemoPose.light(ls, { x: F32.cos(b) * F32.sin(a), y: F32.sin(b), z: F32.cos(b) * F32.cos(a) })
+				v >= 0 and v <= 1
+			},
+		),
+	)
+}
+
 # --- the machine's shapes and the floor -----------------------------------------------------
 shade_for_test : DemoPose.KitShade
 shade_for_test = { plate: { r: 77, g: 90, b: 104 }, handle: { r: 138, g: 155, b: 176 }, bright: 1 }
@@ -357,7 +404,7 @@ shade_for_test = { plate: { r: 77, g: 90, b: 104 }, handle: { r: 138, g: 155, b:
 # a cylinder is two rings and two capped ends, a box six faces, a ball a
 # grid of rows and columns, a floor disc a fan
 expect {
-	ls = DemoPose.lights_for({ x: 0, y: 0, z: 1 })
+	ls = DemoPose.lights_for({ x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: 1 }, 1)
 	part = |shape| { shape, width: 0.1, depth: 0.1, colour: 0, ends: Fixed({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }) }
 	mesh = |shape| DemoPose.part_mesh(part(shape), { x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, ls, shade_for_test)
 	counts = |m| (List.len(m.verts), List.len(m.indices))
@@ -367,7 +414,7 @@ expect {
 
 # a cylinder's side keeps its half width from the line between its ends
 expect {
-	ls = DemoPose.lights_for({ x: 0, y: 0, z: 1 })
+	ls = DemoPose.lights_for({ x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: 1 }, 1)
 	m = DemoPose.part_mesh({ shape: Cylinder, width: 0.2, depth: 0.2, colour: 0, ends: Moving(0) }, { x: 0, y: 0, z: 0 }, { x: 0, y: 2, z: 0 }, ls, shade_for_test)
 	List.all(List.take_first(m.verts, 24), |v| GateDemo.near(F32.sqrt(v.at.x * v.at.x + v.at.z * v.at.z), 0.1))
 }

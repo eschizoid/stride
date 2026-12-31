@@ -288,29 +288,75 @@ DemoPose :: [].{
 	}
 
 	# --- light and colour --------------------------------------------------------------
-	# The lights stand where the clip's own view looks from, so the side the
-	# demo shows first is lit: a broad light above the eye and to its left,
-	# a weaker one from the right, a rim from behind, and the sky above.
-	Lights : { key : V3, fill : V3, rim : V3 }
+	# The key and the fill stand where the clip's own view looks from, so the
+	# side the demo shows first is lit: a broad light above that eye and to
+	# its left, and a weaker one from its right. The rim stands behind the
+	# body as the camera sees it, above, and the camera's own direction
+	# (`eye`, from the body toward the camera) says where the outline is;
+	# `edge` is how bright the rim is, 1 in full.
+	Lights : { key : V3, fill : V3, rim : V3, eye : V3, edge : F32 }
 
-	lights_for : V3 -> Lights
-	lights_for = |from| {
-		eye = normalize({ x: from.x, y: 0, z: from.z })
-		side = normalize(cross({ x: 0, y: 1, z: 0 }, eye))
+	lights_for : V3, V3, F32 -> Lights
+	lights_for = |from, seen, edge| {
+		front = normalize({ x: from.x, y: 0, z: from.z })
+		side = normalize(cross({ x: 0, y: 1, z: 0 }, front))
+		eye = normalize(seen)
 		{
-			key: normalize(add(add(scale(eye, 0.8), scale(side, -0.6)), { x: 0, y: 1.1, z: 0 })),
-			fill: normalize(add(add(scale(eye, 0.6), scale(side, 0.8)), { x: 0, y: 0.2, z: 0 })),
-			rim: normalize(add(scale(eye, -1), { x: 0, y: 0.5, z: 0 })),
+			key: normalize(add(add(scale(front, 0.8), scale(side, -0.6)), { x: 0, y: 1.1, z: 0 })),
+			fill: normalize(add(add(scale(front, 0.6), scale(side, 0.8)), { x: 0, y: 0.2, z: 0 })),
+			rim: normalize(add(scale(eye, -1), { x: 0, y: 0.7, z: 0 })),
+			eye,
+			edge,
 		}
 	}
 
-	# light on a surface with normal n, 0 to 1, with the gamma of a screen
+	# Light on a surface with normal n, 0 to 1, with the gamma of a screen.
+	# The key wraps past the line where a surface turns from it and falls
+	# off squared, so a round form shades softly into its dark side; the sky
+	# lights what faces up a little more than what faces down; the rim
+	# brightens a surface as it turns away from the camera, most where it
+	# also faces the light behind, so the outline stands off the ground.
 	light : Lights, V3 -> F32
 	light = |ls, n| {
-		sky = 0.20 + 0.14 * (0.5 + 0.5 * n.y)
-		lit = sky + 0.56 * F32.max(0, dot(n, ls.key)) + 0.2 * F32.max(0, dot(n, ls.fill)) + 0.16 * F32.max(0, dot(n, ls.rim))
+		sky = sky_base + sky_base * (0.5 + 0.5 * n.y)
+		k = key_share(dot(n, ls.key))
+		f = F32.max(0, (dot(n, ls.fill) + 0.3) / 1.3)
+		away = 1 - F32.max(0, F32.min(1, dot(n, ls.eye)))
+		rim = away * away * away * (0.5 + 0.5 * F32.max(0, dot(n, ls.rim)))
+		lit = sky + key_strength * k + fill_strength * f + ls.edge * rim_strength * rim
 		F32.sqrt(F32.min(1, lit))
 	}
+
+	# The key's share on a surface whose normal meets it at cosine d: full
+	# facing it, wrapping `key_wrap` past the terminator, and falling off
+	# squared on the way.
+	key_share : F32 -> F32
+	key_share = |d| {
+		w = F32.max(0, (d + key_wrap) / (1 + key_wrap))
+		w * w
+	}
+
+	# how far past its terminator the key reaches, as a cosine: a half is a
+	# third of a right angle
+	key_wrap : F32
+	key_wrap = 0.5
+
+	key_strength : F32
+	key_strength = 0.66
+
+	fill_strength : F32
+	fill_strength = 0.12
+
+	rim_strength : F32
+	rim_strength = 1.0
+
+	# the sky's light on a surface facing down; one facing up takes twice it
+	sky_base : F32
+	sky_base = 0.10
+
+	# the share of the shade a mistake's mark lifts away, where it is whole
+	mark_glow : F32
+	mark_glow = 0.8
 
 	# What paints the body: each point's share of the muscle colour and of
 	# the mark colour, 0 to 1, and the colours the caller chose: the
@@ -353,12 +399,14 @@ DemoPose :: [].{
 		List.map_with_index(
 			pts,
 			|_, p| {
-				lit = bright * light(ls, normal_in(adj_at, adj, face_n, p))
+				shaded = bright * light(ls, normal_in(adj_at, adj, face_n, p))
 				m = take_m * List.get(muscle, p).ok_or(0)
 				k = take_k * List.get(mark, p).ok_or(0)
 				r = (fr + m * (ar - fr)) * (1 - k) + k * mr
 				g = (fg + m * (ag - fg)) * (1 - k) + k * mg
 				b = (fb + m * (ab - fb)) * (1 - k) + k * mb
+				# the mark keeps most of its colour on its dark side, so it reads whole
+				lit = shaded + k * mark_glow * (1 - shaded)
 				{ r: to_u8(r * lit), g: to_u8(g * lit), b: to_u8(b * lit) }
 			},
 		)

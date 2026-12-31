@@ -71,6 +71,16 @@ DemoView :: [].{
 			(NoBounds, _) => b
 		}
 
+	# The direction from the body toward the camera: the guide's own, turned
+	# about the upright by the yaw and tilted by the pitch, the tilt held
+	# between a little below the hips and nearly overhead.
+	seen_from : Guide, Turn -> V3
+	seen_from = |g, t| {
+		az = F32.atan2({ y: g.from.x, x: g.from.z }) + t.yaw
+		el = F32.max(-0.6, F32.min(1.35, F32.asin(F32.max(-1, F32.min(1, DemoPose.normalize(g.from).y))) + t.pitch))
+		{ x: F32.cos(el) * F32.sin(az), y: F32.sin(el), z: F32.cos(el) * F32.cos(az) }
+	}
+
 	# The eye that fits the view into the stage, seen through a window of
 	# `win` points, turned and zoomed by `t`. With the clip's bounds it fits
 	# and centres them as the eye sees them, so the movement fills the stage
@@ -82,9 +92,7 @@ DemoView :: [].{
 	# at most `machine_room` times the view, so the body stays the subject.
 	eye : Guide, Turn, Rect, { w : F32, h : F32 }, Bounds, Bounds -> Eye
 	eye = |g, t, box, win, bounds, machine| {
-		az = F32.atan2({ y: g.from.x, x: g.from.z }) + t.yaw
-		el = F32.max(-0.6, F32.min(1.35, F32.asin(F32.max(-1, F32.min(1, DemoPose.normalize(g.from).y))) + t.pitch))
-		dir = { x: F32.cos(el) * F32.sin(az), y: F32.sin(el), z: F32.cos(el) * F32.cos(az) }
+		dir = seen_from(g, t)
 		right = DemoPose.normalize(DemoPose.cross({ x: 0, y: 1, z: 0 }, dir))
 		up = DemoPose.cross(dir, right)
 		seen =

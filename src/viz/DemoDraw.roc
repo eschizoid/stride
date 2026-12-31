@@ -23,6 +23,8 @@ DemoDraw :: [].{
 	#  - figure, figure_dim, light: the body's tint (times its light and its
 	#    skin picture), the tint it drops to while a mistake is shown, and how
 	#    bright the light is
+	#  - rim, rim_dim: how bright the light behind the outline is, and how
+	#    bright while a mistake is shown, so the mark stays the brightest
 	#  - muscle: the working muscles' colour
 	#  - wrong, right, mark_strength: a mistake's mark on each form, and how
 	#    much of it the middle of the region takes
@@ -36,6 +38,8 @@ DemoDraw :: [].{
 		figure : Rgb,
 		figure_dim : Rgb,
 		light : F32,
+		rim : F32,
+		rim_dim : F32,
 		muscle : Rgb,
 		wrong : Rgb,
 		right : Rgb,
@@ -79,6 +83,8 @@ DemoDraw :: [].{
 		figure: rgb_of(Theme.ink_muted),
 		figure_dim: rgb_of(Theme.ink_faint),
 		light: 1,
+		rim: 1,
+		rim_dim: 0.5,
 		muscle: rgb_of(Theme.muscle_c),
 		wrong: rgb_of(Theme.alarm_c),
 		right: rgb_of(Theme.ink),
@@ -468,13 +474,13 @@ DemoDraw :: [].{
 	shade : Run, DemoPose.Posed -> Run
 	shade = |run, posed| {
 		body = body_of(run)
-		ls = DemoPose.lights_for(run.view_to.from)
 		l = run.look
-		(marker, figure, strength) = match run.ask.mistake {
-			Right(_) => (l.right, l.figure_dim, l.mark_strength)
-			Wrong(_) => (l.wrong, l.figure_dim, l.mark_strength)
-			None => (l.wrong, l.figure, l.mark_strength)
+		(marker, figure, strength, rim) = match run.ask.mistake {
+			Right(_) => (l.right, l.figure_dim, l.mark_strength, l.rim_dim)
+			Wrong(_) => (l.wrong, l.figure_dim, l.mark_strength, l.rim_dim)
+			None => (l.wrong, l.figure, l.mark_strength, l.rim)
 		}
+		ls = DemoPose.lights_for(run.view_to.from, DemoView.seen_from(DemoView.ease(run.view_from, run.view_to, run.view_t), run.turn), rim)
 		tint = DemoPose.tints(body.rig, run.pts, ls, { muscle: run.muscle, mark: run.mark, figure, light: l.light, accent: l.muscle, accent_strength: 1, marker, marker_strength: strength })
 		kit_shade = { plate: l.plate, handle: l.handle, bright: l.equipment_light }
 		pts = run.pts
@@ -594,7 +600,9 @@ DemoDraw :: [].{
 		clip = run2.demo.whole.clip
 		frame = DemoView.advance(run2.frame, input.dt, { fps: clip.fps, rate: form.rate, speed: ask.speed, frames: clip.frames, playing: ask.playing })
 		turn = DemoView.wheel(DemoView.drag(run2.turn, input.drag_x, input.drag_y), input.wheel)
-		run = { ..run2, frame, turn, view_t: eased(run2.view_t, input.dt), since: run2.since + input.dt }
+		# the rim follows the camera, so a drag lights the body again
+		turned = input.drag_x != 0 or input.drag_y != 0
+		run = { ..run2, frame, turn, view_t: eased(run2.view_t, input.dt), since: run2.since + input.dt, dirty: run2.dirty or turned }
 		due = run.dirty or (ask.playing and pose_due(run.since, run.pose_gap))
 		match run.stage {
 			Skinned(pts, posed) => shade({ ..run, pts }, posed)
