@@ -195,6 +195,10 @@ E2eImport :: [].{
 		# the logged Push Up is the library's push-up, through stride's table of
 		# names, so the exercise search says when it was last logged
 		check!("exercises reads a logged lift as its library exercise, with its day and sessions", strjq!(ctx, ["exercises", "push", "up"], ".data.exercises[] | select(.id == \"push-up\") | \"\\(.logged):\\(.last_logged):\\(.sessions)\"") == "true:2018-06-04:1")?
+		# the pasted Dumbbell Crush Press is no exercise of the library, and the
+		# hand list holds its closest movement, which the payload flags and
+		# names with what differs
+		check!("exercises names a lift the library lacks with its closest movement, flagged as not the same", strjq!(ctx, ["exercises", "push", "up"], ".data.not_in_library[] | select(.name == \"Dumbbell Crush Press\") | \"\\(.closest_known):\\(.closest_id):\\(.closest_name):\\(.closest_differs)\"") == "true:neutral-grip-dumbbell-bench-press:Neutral-Grip Dumbbell Bench Press:yours squeezes the dumbbells together throughout")?
 		# an ask that says what not to do or speaks of pain is refused, exit 1,
 		# and what to leave out goes in without=
 		check!("exercises refuses words of pain and of leaving out, and reads without= instead", Str.trim(sh!("o=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' exercises my knee hurts); echo \"$? $(printf '%s' \"$o\" | jq -r .error.code)\"; HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' exercises legs but no squats | jq -r .error.code; HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' exercises legs without=squats | jq -r '[.data.without[0].read_as, ([.data.exercises[] | select(.name | test(\"squat\"; \"i\"))] | length)] | @tsv'")) == "1 pain_in_words\nnegation_in_words\nmovement\t0")?

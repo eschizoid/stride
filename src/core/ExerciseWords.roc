@@ -1019,6 +1019,25 @@ ExerciseWords :: [].{
 		}
 	}
 
+	# The library's closest movement to a logged lift it holds no exercise
+	# for: the exercise, its own name, and what the athlete's lift does that
+	# it does not (DemoNames.closest_rows). A name catalogue_id finds has
+	# none, since its own exercise is the movement; so has a name the hand
+	# list does not hold, whatever its words.
+	Closest : { id : Str, name : Str, differs : Str }
+
+	closest : Str -> Try(Closest, [NoClosest])
+	closest = |lift|
+		if catalogue_id(lift).is_ok() {
+			Err(NoClosest)
+		} else {
+			r = DemoNames.closest_for(lift)?
+			match List.find_first(ExerciseCatalog.entries, |e| e.id == r.exercise) {
+				Ok(e) => Ok({ id: e.id, name: e.name, differs: r.differs })
+				Err(_) => Err(NoClosest)
+			}
+		}
+
 	# The exercise a name that says no weight is, where one alone is that name
 	# with a barbell, a dumbbell or a kettlebell added: "Gorilla Row" is
 	# "Kettlebell Gorilla Row". It takes two words, since a lone one
@@ -1275,7 +1294,22 @@ expect ExerciseWords.catalogue_id("Gorilla Row") == ExerciseWords.catalogue_id("
 
 # a lone word, a movement held in two ways and one a machine also makes find
 # nothing
-expect List.all(["Kickback", "Row", "Curl", "Floor Row", "Preacher Curl", "Lawn Mower Row", "Close Grip Push Up", "Plyometric Push Up"], |n| ExerciseWords.catalogue_id(n) == Err(NotInCatalogue))
+expect List.all(["Kickback", "Row", "Curl", "Floor Row", "Preacher Curl", "Bird Dog Row", "Close Grip Push Up", "Plyometric Push Up"], |n| ExerciseWords.catalogue_id(n) == Err(NotInCatalogue))
 
 # a name no clip is surely the lift of finds nothing
 expect ExerciseWords.catalogue_id("High Pull") == Err(NotInCatalogue) and ExerciseWords.catalogue_id("Overhead Squat") == Err(NotInCatalogue)
+
+# every closest row names an exercise of the catalogue, and no name of the
+# list is one the catalogue rule finds, so each gets its closest movement
+expect List.all(DemoNames.closest_rows({}), |r| List.any(ExerciseCatalog.entries, |e| e.id == r.exercise) and ExerciseWords.catalogue_id(r.lift).is_err() and (ExerciseWords.closest(r.lift)).map_ok(|c| c.id) == Ok(r.exercise))
+
+# a lift the rule finds has none, and so has a name the list does not
+# hold, one that shares words with a row among them; a name the rule
+# cannot read has the closest the list gives it, named by the catalogue's
+# own name
+expect ExerciseWords.closest("Goblet Squat") == Err(NoClosest) and (ExerciseWords.closest("High Pull")).map_ok(|c| c.id) == Ok("snatch-grip-high-pull") and List.all(["Elevated Plank Row", "Lateral Curl", "Wide Grip Press", "Dumbbell Iso Narrow Grip Row", "Supinated Dumbbell Curl"], |n| ExerciseWords.closest(n) == Err(NoClosest))
+expect ExerciseWords.closest("Supinated Row") == Ok({ id: "underhand-barbell-row", name: "Underhand Barbell Row", differs: "shown with a barbell" })
+
+# a name that says too little to be one movement finds none, by any rule,
+# and no closest movement either
+expect List.all(["Snatch", "Row", "Overhead Press", "Tricep Dip", "Bicycle", "Clean", "French Door", "Leg Lift", "Open Lateral Raise", "Scissors", "Single Arm Press", "Standing Chest Fly", "Table Top Lateral Leg Lift", "Wide Grip Overhead Press", "Wide Row"], |n| ExerciseWords.catalogue_id(n) == Err(NotInCatalogue) and ExerciseWords.closest(n) == Err(NoClosest))

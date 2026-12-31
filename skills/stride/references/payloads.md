@@ -271,13 +271,16 @@ word `{words, read_as, means}`, `read_as` one of `movement`, `muscle`, `equipmen
 `equipment` or `name`; exercise
 `{id, name, movements, muscles, needs_known, needs, needs_optional, needs_words, one_side, mistakes, matched_by, reasons, logged, last_logged, sessions, logged_as, maybe_logged_as}`,
 muscle `{name, share}`, mistake `{id, label, region}`, maybe `{name, last_logged, sessions}`: a logged name with no sure
-exercise in the library, whose every word the exercise's name holds, so `logged` stays false; `not_in_library` lists the
-same shape for a logged name no exercise's name holds. `needs` is a list of groups, every group needed and any one thing
-in a group enough; empty with `needs_known: true` is no equipment, and `needs_known: false` says nothing. `last_logged`
-is `""` and `sessions` 0 when `logged` is false. `none_reason_code` is `""`, `no_match` or `nothing_read`. `cut: true`
-means the ask ran past the words read. `without_notes` says, for a `without=` naming a joint, that it leaves out only
-what is named with it (a knee) or works it (a shoulder), not every exercise that loads it. Refusals:
-`negation_in_words`, `pain_in_words`, `bad_without`. The [suggest](suggest.md) reference says how to read it.
+exercise in the library, whose every word the exercise's name holds, so `logged` stays false; `not_in_library` lists
+that shape for a logged name no exercise's name holds, with `closest_known`, `closest_id`, `closest_name` and
+`closest_differs`: the closest movement a coach checked by hand for the name, which is NOT the same lift, and what the
+athlete's lift does that it does not; `closest_known: false` leaves the other three `""`. `needs` is a list of groups,
+every group needed and any one thing in a group enough; empty with `needs_known: true` is no equipment, and
+`needs_known: false` says nothing. `last_logged` is `""` and `sessions` 0 when `logged` is false. `none_reason_code` is
+`""`, `no_match` or `nothing_read`. `cut: true` means the ask ran past the words read. `without_notes` says, for a
+`without=` naming a joint, that it leaves out only what is named with it (a knee) or works it (a shoulder), not every
+exercise that loads it. Refusals: `negation_in_words`, `pain_in_words`, `bad_without`. The [suggest](suggest.md)
+reference says how to read it.
 
 ### `stride weather [--refresh]`
 

@@ -33,7 +33,10 @@ the words: the search refuses them (`negation_in_words`, `pain_in_words`), and a
 - The order is the library's, never a ranking. Each match carries `movements`, `muscles` with each one's `share` of its
   lead muscle, `needs` (with `needs_known`; `needs_words` says it in words), `one_side`, `mistakes`, `reasons`,
   `matched_by`, and the athlete's log of it: `logged`, `last_logged`, `sessions`, `logged_as` (the names they logged it
-  under) and `maybe_logged_as`. `not_in_library` lists the names they log that no exercise of the library is.
+  under) and `maybe_logged_as`. `not_in_library` lists the names they log that no exercise of the library is. Where one
+  carries `closest_known: true`, name `closest_name` as the closest in the library and say in the same breath that it is
+  not the same lift, with `closest_differs`; never call it their lift, never give its mistakes or muscle shares as
+  theirs, and never count it as logged.
 
 ## 2. Weigh what you know
 

@@ -40,7 +40,31 @@ RenderExercises :: [].{
 	# sessions
 	Maybe : { name : Str, last_logged : Str, sessions : I64 }
 
-	Payload : { asked : Str, words : List(Word), without : List(Word), without_notes : List(Str), unread : List(Str), cut : Bool, not_in_library : List(Maybe), found : I64, none_reason_code : Str, library_size : I64, exercises : List(Exercise) }
+	# A logged name the library holds no exercise for, with its latest day
+	# and its sessions, and the closest movement of the library a coach
+	# checked by hand for it (core ExerciseWords.closest), which is not the
+	# same lift: closest_known false, and its id, name and words "", when the
+	# hand list holds none for the name.
+	Off : { name : Str, last_logged : Str, sessions : I64, closest_known : Bool, closest_id : Str, closest_name : Str, closest_differs : Str }
+
+	off : Unsure -> Off
+	off = |u| {
+		base = { name: u.name, last_logged: u.last, sessions: (List.len(u.sessions)).to_i64_wrap() }
+		match ExerciseWords.closest(u.name) {
+			Ok(c) => {
+				known : Bool
+				known = Bool.True
+				{ name: base.name, last_logged: base.last_logged, sessions: base.sessions, closest_known: known, closest_id: c.id, closest_name: c.name, closest_differs: c.differs }
+			}
+			Err(_) => {
+				known : Bool
+				known = Bool.False
+				{ name: base.name, last_logged: base.last_logged, sessions: base.sessions, closest_known: known, closest_id: "", closest_name: "", closest_differs: "" }
+			}
+		}
+	}
+
+	Payload : { asked : Str, words : List(Word), without : List(Word), without_notes : List(Str), unread : List(Str), cut : Bool, not_in_library : List(Off), found : I64, none_reason_code : Str, library_size : I64, exercises : List(Exercise) }
 
 	# The catalogue exercise a logged name is (core ExerciseWords).
 	catalogue_id : Str -> Try(Str, [NotInCatalogue])
@@ -224,7 +248,7 @@ RenderExercises :: [].{
 			without_notes: List.join(List.map(out, joint_note)),
 			unread,
 			cut,
-			not_in_library: List.map(List.keep_if(us, |u| !(List.any(ExerciseWords.library, |x| may_be(u, x.ws)))), |u| { name: u.name, last_logged: u.last, sessions: (List.len(u.sessions)).to_i64_wrap() }),
+			not_in_library: List.map(List.keep_if(us, |u| !(List.any(ExerciseWords.library, |x| may_be(u, x.ws)))), off),
 			found: (List.len(exercises)).to_i64_wrap(),
 			none_reason_code: if (!(List.is_empty(exercises))) "" else if (read_any) "no_match" else "nothing_read",
 			library_size: (List.len(ExerciseCatalog.entries)).to_i64_wrap(),
@@ -246,7 +270,7 @@ RenderExercises :: [].{
 		unread_line = if (List.is_empty(p.unread)) "" else "\nnot read: ${Str.join_with(p.unread, ", ")}"
 		out_line = Str.join_with(List.concat(List.map(p.without, |w| "\nleft out: ${w.words} (${out_words(w)})"), List.map(p.without_notes, |n| "\n${n}")), "")
 		cut_line = if (p.cut) "\nonly the first ${ExerciseWords.read_at_most.to_str()} words are read" else ""
-		off_line = Str.join_with(List.map(p.not_in_library, |m| "\nyou log \"${m.name}\" (last ${m.last_logged}, ${Render.count_noun(m.sessions, "session", "sessions")}), which the library holds no exercise for"), "")
+		off_line = Str.join_with(List.map(p.not_in_library, |m| "\nyou log \"${m.name}\" (last ${m.last_logged}, ${Render.count_noun(m.sessions, "session", "sessions")}), which the library holds no exercise for${closest_words(m)}"), "")
 		head = "${read_line}${out_line}${unread_line}${cut_line}"
 		if p.found == 0 {
 			if (p.none_reason_code == "nothing_read") "${head}\nno exercise found: the words name no movement, muscle, equipment or exercise in the library of ${p.library_size.to_str()}${off_line}" else "${head}\nno exercise in the library of ${p.library_size.to_str()} matches all of these together${off_line}"
@@ -261,6 +285,11 @@ RenderExercises :: [].{
 			"${head}\n${Render.count_noun(p.found, "exercise matches", "exercises match")}, in the library's order\n${Render.render_table(["exercise", "movement", "needs", "last logged"], rows)}${maybes}${off_line}${tail}"
 		}
 	}
+
+	# a name the library lacks, after its line: the closest movement and that
+	# it is not the same, where the hand list holds one
+	closest_words : Off -> Str
+	closest_words = |m| if (m.closest_known) "; the closest in the library, not the same lift, is \"${m.closest_name}\": ${m.closest_differs}" else ""
 
 	# a match's last logged day, "not logged", or the logged name it may be
 	last_cell : Exercise -> Str
@@ -318,7 +347,7 @@ expect {
 		{ exercise: "Goblet Squat", activity: 1, day: "2026-12-01" },
 		{ exercise: "Goblet Squat", activity: 2, day: "2026-12-20" },
 		{ exercise: "Dumbbell Goblet Squats", activity: 2, day: "2026-12-20" },
-		{ exercise: "Lawn Mower Row", activity: 3, day: "2026-12-29" },
+		{ exercise: "Bird Dog Row", activity: 3, day: "2026-12-29" },
 	]
 	RenderExercises.logs(rows) == [{ id: "dumbbell-goblet-squat", names: ["Goblet Squat", "Dumbbell Goblet Squats"], last: "2026-12-20", sessions: [1, 2] }]
 }
@@ -381,10 +410,10 @@ expect {
 # a logged name no exercise's name holds is named once; an ask past the
 # words read says so
 expect {
-	p = RenderExercises.payload("something easy", [], [{ exercise: "Lawn Mower Row", activity: 3, day: "2026-12-29" }, { exercise: "Dumbbell Row", activity: 4, day: "2026-12-28" }])
+	p = RenderExercises.payload("something easy", [], [{ exercise: "Supinated Row", activity: 3, day: "2026-12-29" }, { exercise: "Dumbbell Row", activity: 4, day: "2026-12-28" }])
 	long = RenderExercises.payload(Str.join_with(List.repeat("pull", 45), " "), [], [])
-	p.not_in_library == [{ name: "Lawn Mower Row", last_logged: "2026-12-29", sessions: 1 }]
-		and RenderExercises.screen(p) == "no word was read as a movement, a muscle, equipment or an exercise's name\nnot read: easy\nno exercise found: the words name no movement, muscle, equipment or exercise in the library of 680\nyou log \"Lawn Mower Row\" (last 2026-12-29, 1 session), which the library holds no exercise for"
+	p.not_in_library == [{ name: "Supinated Row", last_logged: "2026-12-29", sessions: 1, closest_known: Bool.True, closest_id: "underhand-barbell-row", closest_name: "Underhand Barbell Row", closest_differs: "shown with a barbell" }]
+		and RenderExercises.screen(p) == "no word was read as a movement, a muscle, equipment or an exercise's name\nnot read: easy\nno exercise found: the words name no movement, muscle, equipment or exercise in the library of 680\nyou log \"Supinated Row\" (last 2026-12-29, 1 session), which the library holds no exercise for; the closest in the library, not the same lift, is \"Underhand Barbell Row\": shown with a barbell"
 		and long.cut and !p.cut and Str.contains(RenderExercises.screen(long), "\nonly the first 40 words are read\n")
 }
 
@@ -447,3 +476,11 @@ expect {
 
 # an empty without= is refused, never dropped
 expect List.all([[""], [" "], ["squats,"], ["squats", ""]], |out| (RenderExercises.refusal("legs", out)).map_err(|r| r.code) == Err("bad_without"))
+
+# a name the library lacks with no closest movement on the hand list says
+# so by its flag, its closest fields empty, and its line names none
+expect {
+	p = RenderExercises.payload("something easy", [], [{ exercise: "Bird Dog Row", activity: 3, day: "2026-12-29" }])
+	p.not_in_library == [{ name: "Bird Dog Row", last_logged: "2026-12-29", sessions: 1, closest_known: Bool.False, closest_id: "", closest_name: "", closest_differs: "" }]
+		and Str.ends_with(RenderExercises.screen(p), "\nyou log \"Bird Dog Row\" (last 2026-12-29, 1 session), which the library holds no exercise for")
+}
