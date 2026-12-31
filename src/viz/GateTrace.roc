@@ -402,8 +402,16 @@ GateTrace :: [].{
 # the session trace's gate: every session of every athlete at home and
 # zoomed with a ghost, and the three blank plots, at every size, in the
 # brand faces and in the built-in face, which runs wider
-expect GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.measure), Trace.marks(m, GateKit.measure)), GateTrace.trace_models) == []
-expect GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.builtin_measure), Trace.marks(m, GateKit.builtin_measure)), GateTrace.trace_models) == []
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.measure), Trace.marks(m, GateKit.measure)), GateTrace.trace_models)
+	dbg { at: 405, fails: List.take_first(fails, 12) }
+	fails == []
+}
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.builtin_measure), Trace.marks(m, GateKit.builtin_measure)), GateTrace.trace_models)
+	dbg { at: 406, fails: List.take_first(fails, 12) }
+	fails == []
+}
 
 # The trace's unit sits on its value axis's top tick: in both faces,
 # wherever a trace has value ticks, the top tick names the unit spaced

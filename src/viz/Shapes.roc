@@ -923,6 +923,7 @@ expect {
 # holds the shared look.
 expect {
 	w = Shapes.one_pass(GateKit.measure, Bool.True, |_| Bool.True, Shapes.fixtures)
+	dbg { labels: List.take_first(w.labels, 25), shape: List.take_first(w.shape, 25), look: List.take_first(GateLook.kinds(w.look), 40) }
 	w.labels == [] and w.shape == [] and w.look == []
 }
 
@@ -933,6 +934,7 @@ expect {
 # look at the wider sizes in that face.
 expect {
 	w = Shapes.one_pass(GateKit.builtin_measure, Bool.False, |f| Theme.narrow(f.model.win.w), List.map(Shapes.fixtures, |f| { ..f, model: GateKit.builtin_model(f.model) }))
+	dbg { shape: List.take_first(w.shape, 25), look: List.take_first(GateLook.kinds(w.look), 40) }
 	w.shape == [] and w.look == []
 }
 
@@ -1145,7 +1147,11 @@ expect {
 # The box rule (docs/viz.md, "Boxes") on the health tab: over every
 # answer, at every size, at the top of its lists and scrolled, no tile or
 # card sits inside another or overlaps one.
-expect GateKit.failures(|m| Labels.nested(Health.boxes(m, GateKit.measure)), List.map(Shapes.health_fixtures, |f| { name: f.name, model: f.model })) == []
+expect {
+	fails = GateKit.failures(|m| Labels.nested(Health.boxes(m, GateKit.measure)), List.map(Shapes.health_fixtures, |f| { name: f.name, model: f.model }))
+	dbg { at: 1148, fails: List.take_first(fails, 12) }
+	fails == []
+}
 
 # A durability marker doctor could not measure says so and gives doctor's
 # reason, never a drift of 0%.
@@ -1221,7 +1227,11 @@ expect {
 # change and the refusal at every size, Strava reads connected with the
 # credentials stored and not connected without, and the focus row names
 # the selected row and its refusal.
-expect GateKit.failures(|m| Labels.nested(Settings.boxes(m, GateKit.measure)), List.map(Shapes.settings_fixtures, |f| { name: f.name, model: f.model })) == []
+expect {
+	fails = GateKit.failures(|m| Labels.nested(Settings.boxes(m, GateKit.measure)), List.map(Shapes.settings_fixtures, |f| { name: f.name, model: f.model }))
+	dbg { at: 1224, fails: List.take_first(fails, 12) }
+	fails == []
+}
 expect {
 	words = |f| Str.join_with(List.map(Settings.scene(f.model, GateKit.measure), |p| p.item.text), " ")
 	edited = List.keep_if(Shapes.settings_fixtures, |f| Str.starts_with(f.name, "edited settings"))

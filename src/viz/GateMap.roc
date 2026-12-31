@@ -315,7 +315,11 @@ expect {
 }
 
 # the map's gate, over every map fixture
-expect GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.measure), Map.marks(m, GateKit.measure)), GateMap.map_models) == []
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.measure), Map.marks(m, GateKit.measure)), GateMap.map_models)
+	dbg { at: 318, fails: List.take_first(fails, 12) }
+	fails == []
+}
 
 # The map's data lines draw through Chart, each a chart line: a route in
 # its sport's colour, a heat pass in the counting ink, and a playback
@@ -416,12 +420,24 @@ expect List.all(
 # every map mode at the size the window opens, judged in the built-in face,
 # which runs wider than the brand faces: the title and every note still
 # keep apart
-expect GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.builtin_measure), Map.marks(m, GateKit.builtin_measure)), List.keep_if(GateMap.map_models, |e| Str.ends_with(e.name, " at ${GateKit.size_name(GateKit.default_size)}"))) == []
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.builtin_measure), Map.marks(m, GateKit.builtin_measure)), List.keep_if(GateMap.map_models, |e| Str.ends_with(e.name, " at ${GateKit.size_name(GateKit.default_size)}")))
+	dbg { at: 419, fails: List.take_first(fails, 12) }
+	fails == []
+}
 
 # the map's card holds its lines inside it and apart, and stays inside the
 # map, at the default window in the brand faces and in the built-in face
-expect GateKit.failures(|m| GateMap.card_judge(m, GateKit.measure), GateMap.card_models) == []
-expect GateKit.failures(|m| GateMap.card_judge(m, GateKit.builtin_measure), GateMap.card_models) == []
+expect {
+	fails = GateKit.failures(|m| GateMap.card_judge(m, GateKit.measure), GateMap.card_models)
+	dbg { at: 423, fails: List.take_first(fails, 12) }
+	fails == []
+}
+expect {
+	fails = GateKit.failures(|m| GateMap.card_judge(m, GateKit.builtin_measure), GateMap.card_models)
+	dbg { at: 424, fails: List.take_first(fails, 12) }
+	fails == []
+}
 
 # the name models hold names in both faces, and the gate above judges them,
 # each placed name being among the boxes the view owns: the opening and

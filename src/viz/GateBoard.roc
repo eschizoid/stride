@@ -272,8 +272,16 @@ GateBoard :: [].{
 # the projection reaches, at every size, and the two boards with no plot,
 # in the brand faces and in the built-in face; no text over a chip, a
 # tile, a load bar or a planned load bar
-expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models) == []
-expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_builtin({})) == []
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models)
+	dbg { at: 275, fails: List.take_first(fails, 12) }
+	fails == []
+}
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_builtin({}))
+	dbg { at: 276, fails: List.take_first(fails, 12) }
+	fails == []
+}
 
 # the forecast check's line is placed on every board with a projection,
 # in the brand faces and in the built-in face alike: the measured check
@@ -602,8 +610,16 @@ expect {
 # the day card the cursor opens over every measured and projected day of
 # every board that draws a projection, judged as GateBoard.card_failures states,
 # in the brand faces and in the built-in face
-expect GateBoard.card_failures(GateBoard.board_models, GateKit.measure) == []
-expect GateBoard.card_failures(GateBoard.board_models_builtin({}), GateKit.builtin_measure) == []
+expect {
+	fails = GateBoard.card_failures(GateBoard.board_models, GateKit.measure)
+	dbg { at: 605, fails: List.take_first(fails, 12) }
+	fails == []
+}
+expect {
+	fails = GateBoard.card_failures(GateBoard.board_models_builtin({}), GateKit.builtin_measure)
+	dbg { at: 606, fails: List.take_first(fails, 12) }
+	fails == []
+}
 
 # the event the projection reaches is marked on the projection's last day
 expect {

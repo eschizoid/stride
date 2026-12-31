@@ -278,17 +278,49 @@ GateDays :: [].{
 # the day tab's gates: the week with its card, ladder, scroll hints and
 # quest, the log with a day open and loading, and the year with and without
 # event days, for every athlete at every size
-expect GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.measure), Plan.marks(m)), GateDays.plan_models) == []
-expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.measure), Table.marks(m)), GateDays.table_models) == []
-expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m, GateKit.measure)), GateDays.heat_models) == []
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.measure), Plan.marks(m)), GateDays.plan_models)
+	dbg { at: 281, fails: List.take_first(fails, 12) }
+	fails == []
+}
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.measure), Table.marks(m)), GateDays.table_models)
+	dbg { at: 282, fails: List.take_first(fails, 12) }
+	fails == []
+}
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m, GateKit.measure)), GateDays.heat_models)
+	dbg { at: 283, fails: List.take_first(fails, 12) }
+	fails == []
+}
 
 # the same three in the built-in face, which runs wider than the brand
 # faces, and the heat tab's hover card in both faces
-expect GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.builtin_measure), Plan.marks(m)), GateDays.plan_models) == []
-expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.builtin_measure), Table.marks(m)), GateDays.table_models) == []
-expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.builtin_measure), Heat.marks(m, GateKit.builtin_measure)), GateDays.heat_models) == []
-expect GateKit.failures(|m| GateDays.tip_judge(m, GateKit.measure), GateDays.heat_models) == []
-expect GateKit.failures(|m| GateDays.tip_judge(m, GateKit.builtin_measure), GateDays.heat_models) == []
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.builtin_measure), Plan.marks(m)), GateDays.plan_models)
+	dbg { at: 287, fails: List.take_first(fails, 12) }
+	fails == []
+}
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.builtin_measure), Table.marks(m)), GateDays.table_models)
+	dbg { at: 288, fails: List.take_first(fails, 12) }
+	fails == []
+}
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.builtin_measure), Heat.marks(m, GateKit.builtin_measure)), GateDays.heat_models)
+	dbg { at: 289, fails: List.take_first(fails, 12) }
+	fails == []
+}
+expect {
+	fails = GateKit.failures(|m| GateDays.tip_judge(m, GateKit.measure), GateDays.heat_models)
+	dbg { at: 290, fails: List.take_first(fails, 12) }
+	fails == []
+}
+expect {
+	fails = GateKit.failures(|m| GateDays.tip_judge(m, GateKit.builtin_measure), GateDays.heat_models)
+	dbg { at: 291, fails: List.take_first(fails, 12) }
+	fails == []
+}
 
 # the weather column's cells: a day gone by is blank; a covered day reads
 # its parts in the athlete's units, a part the forecast did not supply left
