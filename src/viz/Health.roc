@@ -107,6 +107,10 @@ Health :: [].{
 	line_pitch : F32
 	line_pitch = 15.0
 
+	# the pitch of a wrapped value line
+	value_pitch : F32
+	value_pitch = 18
+
 	small : F32
 	small = 12.0
 
@@ -229,13 +233,16 @@ Health :: [].{
 	marker_block = |measure, mk, w| {
 		sub = wrap_to(measure, mk.sub, small, Data, w)
 		nx = if (Str.is_empty(mk.next)) [] else wrap_to(measure, "next: ${mk.next}", small, Data, w)
+		# the value wraps at the card's inside edge, as the evidence does
+		values = wrap_to(measure, mk.value, value_size, Data, w)
+		below = 38.0 + U64.to_f32(U64.max(1, List.len(values)) - 1) * value_pitch
 		lines = List.join([
 			[{ text: mk.label, size: label_size, face: Data, color: Theme.ink_muted, x: 0.0, y: 0.0 }],
-			[{ text: mk.value, size: value_size, face: Data, color: mk.color, x: 0.0, y: 16.0 }],
-			stacked(sub, 0.0, 38.0, Theme.ink_muted, small),
-			stacked(nx, 0.0, 38.0 + U64.to_f32(List.len(sub)) * line_pitch, Theme.ink, small),
+			List.map_with_index(values, |v, i| { text: v, size: value_size, face: Data, color: mk.color, x: 0.0, y: 16.0 + U64.to_f32(i) * value_pitch }),
+			stacked(sub, 0.0, below, Theme.ink_muted, small),
+			stacked(nx, 0.0, below + U64.to_f32(List.len(sub)) * line_pitch, Theme.ink, small),
 		])
-		{ lines, dots: [], h: 38.0 + U64.to_f32(List.len(sub) + List.len(nx)) * line_pitch + 14.0 }
+		{ lines, dots: [], h: below + U64.to_f32(List.len(sub) + List.len(nx)) * line_pitch + 14.0 }
 	}
 
 	heading_block : Str -> Block
@@ -371,9 +378,9 @@ Health :: [].{
 	# narrow window's is the room its boxes scroll through, drawn bare.
 	Shelf : { key : Str, panel : Labels.Rect, heading : Str, room : { x : F32, top : F32, bottom : F32, w : F32 }, blocks : List(Block), off : U64, frames : List(Frame) }
 
-	# Which box a narrow window's block belongs to (each area its own tile,
-	# the thresholds and the easy training each a card) and the space above
-	# the block's part of that box: card_gap before a box's first block, none
+	# Which box a narrow window's block belongs to (the checks one card, the
+	# thresholds and the easy training each a card) and the space above the
+	# block's part of that box: card_gap before a box's first block, none
 	# inside one.
 	Frame : { group : U64, gap : F32 }
 
@@ -406,9 +413,9 @@ Health :: [].{
 	}
 
 	# the lists under the cards: thresholds at the left and the easy work at
-	# the right on a wide window; on a narrow one a single list of boxes,
-	# each area in a tile of its own as a row, then the thresholds' card and
-	# the easy training's card
+	# the right on a wide window; on a narrow one a single list of cards,
+	# the checks as rows of one card, then the thresholds' card and the easy
+	# training's card
 	lists : Ui.Model, Scene.Measure, Db.Doctor -> List(Shelf)
 	lists = |model, measure, d| {
 		ww = model.win.w
@@ -463,8 +470,11 @@ Health :: [].{
 	off_of : Shelf -> U64
 	off_of = |l| l.off.min(Scroll.last_offset(heights(l), l.room.bottom - l.room.top))
 
+	# the blocks a list shows: every whole one that fits from its offset,
+	# and never the thresholds' or the easy training's heading without the
+	# row under it (the checks have no heading)
 	shown_of : Shelf -> U64
-	shown_of = |l| Scroll.shown(heights(l), off_of(l), l.room.bottom - l.room.top)
+	shown_of = |l| Scroll.shown_headed(heights(l), off_of(l), l.room.bottom - l.room.top, Scroll.heads_of(List.map(l.frames, |f| f.group), |g| g == 5 or g == 6))
 
 	# each shown block with the top it is drawn at
 	placed_blocks : Shelf -> List({ block : Block, top : F32 })
@@ -522,13 +532,13 @@ Health :: [].{
 	run_mark = |r|
 		if (r.group == 5) Marks.figure("thresholds", r.box)
 		else if (r.group == 6) Marks.figure("easy training", r.box)
-		else Marks.figure("the checks", r.box)
+		else Marks.figure("checks", r.box)
 
 	# the room between a check's row and the rule over or under it
 	rule_gap : F32
 	rule_gap = 10.0
 
-	# a check's row in the card of five: rule_gap under the rule over it and
+	# a check's row in the checks' card: rule_gap under the rule over it and
 	# over the rule under it
 	ruled : Block, Bool, Bool -> Block
 	ruled = |b, above, below| {
@@ -536,7 +546,7 @@ Health :: [].{
 		{ ..b, lines: List.map(b.lines, |l| { ..l, y: l.y + dy }), dots: List.map(b.dots, |dt| { ..dt, y: dt.y + dy }), h: b.h + dy + (if (below) rule_gap else 0.0) }
 	}
 
-	# A narrow window's five checks are rows of one card, a rule over each
+	# A narrow window's checks are rows of one card, a rule over each
 	# but the first, as the settings rows are.
 	check_rules : Shelf -> List(Labels.Rect)
 	check_rules = |l| {
@@ -563,7 +573,16 @@ Health :: [].{
 	# the counts' places: the scrollbar's, the count below under the last
 	# block shown
 	counts_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
-	counts_at = |l| { ..scroll_at(l), bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)) }
+	counts_at = |l| { x: l.panel.x + l.panel.w, top: l.room.top, bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)), hint_x: l.panel.x + Theme.card_pad }
+
+	# the cards a list's counts are written in: the one at its top for the
+	# count above, the one at its foot for the count below, its panel where
+	# it draws no card of its own
+	top_card : Shelf -> Labels.Rect
+	top_card = |l| ((List.first(runs(l))).map_ok(|r| r.box)) ?? l.panel
+
+	foot_card : Shelf -> Labels.Rect
+	foot_card = |l| ((List.last(runs(l))).map_ok(|r| r.box)) ?? l.panel
 
 	# which list a wheel at (x, y) scrolls: 1 over the easy list, 0 for the
 	# thresholds list anywhere else
@@ -634,7 +653,7 @@ Health :: [].{
 								|l| List.join([
 									if (Str.is_empty(l.heading)) [] else [Scene.fixed(measure, Scene.prose(l.heading, title_size, Theme.ink), { x: l.room.x, y: l.panel.y + Theme.card_pad, align: Left }, l.panel)],
 									List.join(List.map(placed_in(l), |pb| block_labels(measure, pb.block, l.room.x, pb.top, pb.region))),
-									Scroll.hints(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), l.panel),
+									Scroll.hints_in(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), top_card(l), foot_card(l)),
 								]),
 							),
 						),

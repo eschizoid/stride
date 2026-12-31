@@ -840,10 +840,11 @@ Settings :: [].{
 		ww = model.win.w
 		top = lists_top(model, measure)
 		bottom = model.win.h - Theme.card_floor
-		shelf = |key, x, w, groups, off| {
+		shelf = |key, x, w, groups, off_asked| {
 			p = { x, y: top, w, h: bottom - top }
 			rw = p.w - bar_room - 2.0 * Theme.card_pad
 			f = framed(List.join(List.map(groups, |g| List.map(group_blocks(model, measure, g, rw), |b| { group: g, block: b }))))
+			off = keep_in_view(model, f.blocks, off_asked, p.h - 2.0 * Scroll.more_room - Theme.card_pad)
 			# A card's first line stands card_pad under its top (framed). A list
 			# that outruns its room keeps a line under its last whole row for the
 			# count of the rows it hides, and a line above its first while it is
@@ -868,6 +869,32 @@ Settings :: [].{
 	heights : Shelf -> List(F32)
 	heights = |l| List.map(l.blocks, |b| b.h)
 
+	# The offset a list opens at: the one asked, or where the selected row a
+	# save refused, else the row being typed in, would sit outside it, the
+	# nearest that shows that row, so its words are on the page.
+	keep_in_view : Ui.Model, List(Block), U64, F32 -> U64
+	keep_in_view = |model, blocks, off, room| {
+		ui = model.settings.ui
+		refused = List.any(ui.outcomes, |o| o.key == ui.sel and refused_state(o.state))
+		typed =
+			match ui.edit {
+				Typing(t) => t.key
+				Idle => ""
+			}
+		want = if (refused) ui.sel else typed
+		match List.find_first_index(blocks, |b| want != "" and List.contains(b.keys, want)) {
+			Ok(i) => Scroll.follow(List.map(blocks, |b| b.h), off, room, i)
+			Err(_) => off
+		}
+	}
+
+	refused_state : [Saving, Saved({ was : Str, now : Str, at : U64 }), Refused(Str)] -> Bool
+	refused_state = |s|
+		match s {
+			Refused(_) => Bool.True
+			_ => Bool.False
+		}
+
 	room_h : Shelf -> F32
 	room_h = |l| l.room.bottom - l.room.top
 
@@ -877,21 +904,9 @@ Settings :: [].{
 	off_of = |l| l.off.min(Scroll.last_offset(heights(l), room_h(l)))
 
 	# the blocks a list shows: every whole one that fits from its offset,
-	# and never a card's heading without the block under it, whose card is
-	# then left to the count
+	# and never a card's heading without the row under it
 	shown_of : Shelf -> U64
-	shown_of = |l| {
-		n = Scroll.shown(heights(l), off_of(l), room_h(l))
-		if n <= 1 {
-			n
-		} else {
-			last = off_of(l) + n - 1
-			group_at = |i| (List.get(l.frames, i)).map_ok(|f| f.group) ?? 99
-			head = if (last == 0) Bool.True else group_at(last - 1) != group_at(last)
-			cut = head and last + 1 < List.len(l.blocks) and group_at(last + 1) == group_at(last)
-			if (cut) n - 1 else n
-		}
-	}
+	shown_of = |l| Scroll.shown_headed(heights(l), off_of(l), room_h(l), Scroll.heads_of(List.map(l.frames, |f| f.group), |_| Bool.True))
 
 	# each shown block with the top it is drawn at and its card's group
 	placed_blocks : Shelf -> List({ block : Block, top : F32, frame : Frame })
@@ -969,7 +984,16 @@ Settings :: [].{
 	# the counts' places: the scrollbar's, the count below under the last
 	# block shown
 	counts_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
-	counts_at = |l| { ..scroll_at(l), bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)) }
+	counts_at = |l| { x: l.panel.x + l.panel.w, top: l.room.top, bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)), hint_x: l.panel.x + Theme.card_pad }
+
+	# the cards a list's counts are written in: the one at its top for the
+	# count above, the one at its foot for the count below, its panel where
+	# it draws no card of its own
+	top_card : Shelf -> Labels.Rect
+	top_card = |l| ((List.first(runs(l))).map_ok(|r| r.box)) ?? l.panel
+
+	foot_card : Shelf -> Labels.Rect
+	foot_card = |l| ((List.last(runs(l))).map_ok(|r| r.box)) ?? l.panel
 
 	# ── input ──────────────────────────────────────────────────────────────
 	# what a click at (x, y) lands on: the last hit that holds it, so a
@@ -1091,7 +1115,7 @@ Settings :: [].{
 		foot = Chrome.foot(model, measure, hint_text)
 		body = List.join(List.map(lay.placed, |p| block_labels(measure, p)))
 		segs = List.join(List.map(controls_of(ps), |c| Segmented.texts(c, measure, [])))
-		hints = List.join(List.map(lay.shelves, |l| Scroll.hints(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), l.panel)))
+		hints = List.join(List.map(lay.shelves, |l| Scroll.hints_in(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), top_card(l), foot_card(l))))
 		List.join([lead, body, segs, hints, foot])
 	}
 

@@ -61,12 +61,14 @@ Curve :: [].{
 		chips = List.join(List.map(controls(crow), |c| Segmented.shapes(c, model.mouse_x, model.mouse_y)))
 		if has_records(model) {
 			s = story(model, measure)
+			curve_drawn = s.hidden == Drawn
+			card_drawn = s.hidden != Both
 			List.join([
 				chips,
-				Marks.card(s.chart),
-				Marks.card(s.side),
-				note_shapes(s),
-				Chart.shapes(series(s, now_role(model.curve.shown.fam))),
+				if (curve_drawn) Marks.card(s.chart) else [],
+				if (card_drawn) Marks.card(s.side) else [],
+				if (card_drawn) note_shapes(s) else [],
+				if (curve_drawn) Chart.shapes(series(s, now_role(model.curve.shown.fam))) else [],
 			])
 		} else {
 			chips
@@ -836,7 +838,28 @@ Curve :: [].{
 		scroll : Shown,
 		caption_y : F32,
 		caption_lines : List(Str),
+		# what a window too short for both cards leaves out (hidden_line)
+		hidden : Hidden,
 	}
+
+	# Where the stacked chart and the bests card do not both fit, the chart
+	# gives way: the card keeps its rows, its count and its note, and one
+	# line takes the chart's place. Where the card cannot show one row and
+	# its count either, it gives way too, and the line counts the bests.
+	Hidden : [Drawn, Curve, Both]
+
+	# the line in the place of what gave way, none while both are drawn
+	hidden_line : Hidden, U64 -> Str
+	hidden_line = |h, n|
+		match h {
+			Drawn => ""
+			Curve => "the curve is hidden - make the window taller"
+			Both => "your bests, ${U64.to_str(n)} durations - make the window taller"
+		}
+
+	# the height of the line in the chart's place
+	hidden_h : F32
+	hidden_h = 22
 
 	legend_size : F32
 	legend_size = 13.0
@@ -928,6 +951,15 @@ Curve :: [].{
 		if (late) List.join([cells, rule, noted, lines]) else List.join([cells, lines, rule, noted])
 	}
 
+	# a line of the threshold's section: the rule over the note, or the note
+	in_section : Body -> Bool
+	in_section = |l|
+		match l.line {
+			Rule => Bool.True
+			Said(_) => Bool.True
+			_ => Bool.False
+		}
+
 	# the card's height for its rows: its heading, the rows and its foot
 	need_of : List(Body) -> F32
 	need_of = |ls| card_head + Scroll.px_total(List.map(ls, |l| l.h)) + card_foot
@@ -1014,7 +1046,7 @@ Curve :: [].{
 		# the note's and the curve line's words, measured once for every width
 		# the card is weighed at
 		note_ws = BestsNote.measured(measure, said)
-		advice = { ws: List.map(List.keep_if(Str.split_on(split_advice(curve, units, days, bs, info), " "), |t| t != ""), |t| { text: t, face: Prose, w: measure(t, note_size, Prose) }), gap: BestsNote.space_w(measure, note_size) }
+		advice = { ws: List.map(Wrap.phrases(split_advice(curve, units, days, bs, info)), |t| { text: t, face: Prose, w: measure(t, note_size, Prose) }), gap: BestsNote.space_w(measure, note_size) }
 		# the key across either chart card, whose rows the chart's least height
 		# holds over its plot (chart_need)
 		thr = threshold(curve, units, info)
@@ -1043,38 +1075,54 @@ Curve :: [].{
 		under = if (wide or top + chart_low + cards_gap + need_of(under0) <= bottom) under0 else card_rows(bs, advice, note_ws, content - 2.0 * inset, Bool.True)
 		stacked = !wide
 		ls = if (stacked) under else beside
-		side_y = F32.max(top + chart_low + cards_gap, bottom - need_of(ls))
+		# a card shows one row only with both its counts, as when scrolled to
+		# its end
+		one_h = card_head + ((List.first(ls)).map_ok(|l| l.h) ?? table_pitch) + 2.0 * Scroll.more_room + card_foot
+		gone =
+			if (!stacked or Chrome.keeps_charts(win) or top + chart_need(key_stack, top) + cards_gap + one_h <= bottom) Drawn
+			else if (top + hidden_h + cards_gap + one_h <= bottom) Curve
+			else Both
+		side_y = if (gone == Drawn) F32.max(top + chart_low + cards_gap, bottom - need_of(ls)) else top + hidden_h + cards_gap
 		side = if (stacked) { x: left, y: side_y, w: content, h: bottom - side_y } else { x: right - side_w, y: top, w: side_w, h: bottom - top }
-		chart = if (stacked) { x: left, y: top, w: content, h: side.y - cards_gap - top } else { x: left, y: top, w: side.x - cards_gap - left, h: bottom - top }
+		chart = if (gone != Drawn) { x: left, y: top, w: content, h: hidden_h } else if (stacked) { x: left, y: top, w: content, h: side.y - cards_gap - top } else { x: left, y: top, w: side.x - cards_gap - left, h: bottom - top }
 		chg_x = side.x + side.w - inset
 		prev_x = chg_x - chg_w - col_gap
 		now_x = prev_x - prev_w - col_gap
 		cols = { name_x: side.x + inset, now_x, prev_x, chg_x }
 		head_y = side.y + 44.0
-		# the rows the card shows: all of them where they fit, else from the
-		# athlete's offset in the room left by the lines that count the rows
-		# hidden above and below (Scroll.more_room), the card's scrolling
-		heights = List.map(ls, |l| l.h)
+		# the rows the card shows: all of them where they fit; else, where
+		# three rows and both counts still fit above it, the threshold's
+		# section (the rule and the note) keeps its place at the card's foot,
+		# and the rows above it scroll from the athlete's offset
+		# in the room left by the lines that count the rows hidden above and
+		# below (Scroll.more_room), whole rows only
 		body_top = head_y + table_pitch
 		room_all = side.y + side.h - card_foot - body_top
-		fits = Scroll.px_total(heights) <= room_all
+		fits = Scroll.px_total(List.map(ls, |l| l.h)) <= room_all
+		section = if (fits) [] else List.keep_if(ls, in_section)
+		section_h = Scroll.px_total(List.map(section, |l| l.h))
+		keeps = !(fits) and room_all - section_h >= 3.0 * table_pitch + 2.0 * Scroll.more_room
+		kept = if (keeps) section else []
+		rows_of = if (keeps) List.drop_if(ls, in_section) else ls
+		heights = List.map(rows_of, |l| l.h)
+		room_rows = room_all - Scroll.px_total(List.map(kept, |l| l.h))
 		# the count below takes a line while rows are hidden, the count above
 		# one more while the card is scrolled
-		below_room = if (fits) room_all else room_all - Scroll.more_room
+		below_room = if (fits) room_rows else room_rows - Scroll.more_room
 		off0 = if (fits) 0 else U64.min(model.curve.bests_off, Scroll.last_offset(heights, below_room))
 		strip_top = if (off0 > 0) body_top + Scroll.more_room else body_top
 		room = if (off0 > 0) below_room - Scroll.more_room else below_room
-		off = if (fits) 0 else U64.min(off0, Scroll.last_offset(heights, room))
-		shown = if (fits) List.len(ls) else Scroll.shown(heights, off, room)
+		off = if (fits) 0 else U64.min(model.curve.bests_off, Scroll.last_offset(heights, room))
+		# only whole rows: where not even one fits, none, and the count alone
+		first_n = Scroll.shown(heights, off, room)
+		shown = if (fits) List.len(rows_of) else if (Scroll.px_total(List.take_first(List.drop_first(heights, off), first_n)) > room) first_n - 1 else first_n
 		rows_h = Scroll.px_total(List.take_first(List.drop_first(heights, off), shown))
-		scroll = { off, shown, total: List.len(ls), hinted: !(fits), at: Scroll.card_at(side, strip_top, strip_top + room), rows_bottom: F32.min(strip_top + rows_h, side.y + side.h - card_foot - Scroll.more_room) }
-		placed = (
-			List.fold(
-				List.take_first(List.drop_first(ls, off), shown),
-				{ y: strip_top, out: [] },
-				|acc, l| { y: acc.y + l.h, out: List.append(acc.out, { line: l.line, y: acc.y + l.dy }) },
-			)
-		).out
+		rows_bottom = F32.min(strip_top + rows_h, side.y + side.h - card_foot - Scroll.more_room - Scroll.px_total(List.map(kept, |l| l.h)))
+		scroll = { off, shown, total: List.len(rows_of), hinted: !(fits), at: Scroll.card_at(side, strip_top, strip_top + room), rows_bottom }
+		below_n = List.len(rows_of) - off - shown
+		section_top = rows_bottom + (if (below_n > 0) Scroll.more_room else 0.0)
+		lay = |items, y0| (List.fold(items, { y: y0, out: [] }, |acc, l| { y: acc.y + l.h, out: List.append(acc.out, { line: l.line, y: acc.y + l.dy }) })).out
+		placed = List.concat(lay(List.take_first(List.drop_first(rows_of, off), shown), strip_top), lay(kept, section_top))
 		rows = List.keep_oks(
 			placed,
 			|p| match p.line {
@@ -1151,6 +1199,7 @@ Curve :: [].{
 			scroll,
 			caption_y,
 			caption_lines,
+			hidden: gone,
 		}
 	}
 
@@ -1172,7 +1221,7 @@ Curve :: [].{
 		if has_records(model) {
 			s = story(model, measure)
 			c = s.side
-			x >= c.x and x <= c.x + c.w and y >= c.y and y <= c.y + c.h and s.scroll.shown < s.scroll.total
+			s.hidden != Both and x >= c.x and x <= c.x + c.w and y >= c.y and y <= c.y + c.h and s.scroll.shown < s.scroll.total
 		} else {
 			Bool.False
 		}
@@ -1408,7 +1457,11 @@ Curve :: [].{
 		advice = List.map(s.advice, |l| fix(Scene.prose(l.text, note_size, muted), side.x + inset, l.y, Left, side))
 		note = BestsNote.texts(measure, s.note, side.x + inset, side)
 		hints = if (s.scroll.hinted and !(model.reloading)) Scroll.hints(measure, { ..s.scroll.at, bottom: s.scroll.rows_bottom }, s.scroll.off, s.scroll.shown, s.scroll.total, side) else []
-		List.join([head, legend, ticks, xs, cap, title, loading, heads, rows, advice, note, hints, points])
+		gone = hidden_line(s.hidden, List.len(table_rows(model_bests(model))))
+		line = if (gone == "") [] else [fix(Scene.prose(gone, 13.0, faint), s.chart.x, s.chart.y + 4.0, Left, panel)]
+		curve_texts = if (s.hidden == Drawn) List.join([legend, ticks, xs, cap, points]) else line
+		card_texts = if (s.hidden == Both) [] else List.join([title, loading, heads, rows, advice, note, hints])
+		List.join([head, curve_texts, card_texts])
 	}
 
 	# The duration names a plot has room for: from the left, each that
@@ -1446,7 +1499,8 @@ Curve :: [].{
 			s = story(model, measure)
 			dots = List.map(s.points, |q| { key: "the dot of '${q.text}'", box: dot_box(q.at) })
 			samples = List.keep_oks(s.legend, |e| if (e.kind == Note or e.kind == Aside) Err(NoSample) else Ok({ key: "the ${e.label} sample", box: key_box(e) }))
-			List.join([chrome_chips, [{ key: "the chart card", box: s.chart }, { key: "the table card", box: s.side }], dots, samples])
+			cards = List.concat(if (s.hidden == Drawn) [{ key: "the chart card", box: s.chart }] else [], if (s.hidden == Both) [] else [{ key: "the table card", box: s.side }])
+			List.join([chrome_chips, cards, if (s.hidden == Drawn) List.concat(dots, samples) else []])
 		} else {
 			chrome_chips
 		}
@@ -1614,7 +1668,8 @@ Curve :: [].{
 	short_day = |day| Str.from_utf8_lossy(List.drop_first(Str.to_utf8(day), 5))
 
 	# An Item in the lines a room holds: itself while it fits, else its
-	# words packed greedily into fresh lines no wider than the room.
+	# words packed greedily into fresh lines no wider than the room, a
+	# number kept with its unit (Wrap.phrases).
 	wrap_item : Scene.Measure, Scene.Item, F32 -> List(Scene.Item)
 	wrap_item = |measure, it, room|
 		if Scene.width(measure, it) <= room {
@@ -1622,7 +1677,7 @@ Curve :: [].{
 		} else {
 			fits = |s| measure(s, it.size, it.face) <= room
 			out = List.fold(
-				Str.split_on(it.text, " "),
+				Wrap.phrases(it.text),
 				{ lines: [], cur: "" },
 				|acc, word|
 					if (acc.cur == "") { lines: acc.lines, cur: word }
@@ -1702,7 +1757,7 @@ Curve :: [].{
 		lead_w = Scene.measure_of(model)(title_text(model.curve.shown.fam), Theme.lead_size(model.win.w), Prose)
 		reserve = Theme.edge_l + lead_w + Theme.group_gap
 		beside = row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, reserve)
-		if (row_start(beside) >= reserve - 0.01) beside else row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, 0.0)
+		if (row_start(beside) >= reserve - 0.01) beside else row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, Theme.edge_l)
 	}
 
 	title_row_of : Ui.Model -> Chrome.TitleRow

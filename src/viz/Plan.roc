@@ -300,7 +300,7 @@ Plan :: [].{
 
 	ladder_box : Ui.Model -> Labels.Rect
 	ladder_box = |model| {
-		y = (ladder(model)).top - Theme.card_pad
+		y = ladder_head(model) - Theme.card_pad
 		{ x: Theme.edge_l, y, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(0.0, model.win.h - card_foot - y) }
 	}
 
@@ -317,11 +317,16 @@ Plan :: [].{
 	# update: every row's height, where the list starts, and its room, which
 	# runs down to the `more below` line over the load strip, so the list
 	# fills the window's height whatever its rows' heights.
+	# the ladder card's first line, one card padding under its top; a
+	# scrolled list starts a count's line lower, the "N more above" in it
+	ladder_head : Ui.Model -> F32
+	ladder_head = |model| 100.0 + (today_card(model)).h + Theme.card_gap + Theme.card_pad
+
 	ladder : Ui.Model -> { heights : List(F32), top : F32, room : F32, cols : U64, wide : U64 }
 	ladder = |model| {
 		cols = Wrap.cols_for((if (wx_shown(model)) wx_x(model) else status_x(model)) - 16.0 - text_at(model.win.w), 7.2)
 		wide = Wrap.cols_for(status_x(model) - 16.0 - text_at(model.win.w), 7.2)
-		top = 100.0 + (today_card(model)).h + Theme.card_gap + Theme.card_pad
+		top = ladder_head(model) + (if (model.plan.week_off > 0.0) Scroll.more_room else 0.0)
 		room = (model.win.h - list_foot - top).max(30.0)
 		{ heights: List.map(model.plan.rows, |p| row_height(p, if (p.past) wide else cols, text_drop(model.win.w))), top, room, cols, wide }
 	}
