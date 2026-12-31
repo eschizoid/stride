@@ -912,6 +912,15 @@ Curve :: [].{
 		if (late) List.join([cells, rule, noted, lines]) else List.join([cells, lines, rule, noted])
 	}
 
+	# a line of the threshold's section: the rule over the note, or the note
+	in_section : Body -> Bool
+	in_section = |l|
+		match l.line {
+			Rule => Bool.True
+			Said(_) => Bool.True
+			_ => Bool.False
+		}
+
 	# the card's height for its rows: its heading, the rows and its foot
 	need_of : List(Body) -> F32
 	need_of = |ls| card_head + Scroll.px_total(List.map(ls, |l| l.h)) + card_foot
@@ -1040,32 +1049,38 @@ Curve :: [].{
 		now_x = prev_x - prev_w - col_gap
 		cols = { name_x: side.x + inset, now_x, prev_x, chg_x }
 		head_y = side.y + 44.0
-		# the rows the card shows: all of them where they fit, else from the
-		# athlete's offset in the room left by the lines that count the rows
-		# hidden above and below (Scroll.more_room), the card's scrolling
-		heights = List.map(ls, |l| l.h)
+		# the rows the card shows: all of them where they fit; else the
+		# threshold's section (the rule and the note) keeps its place at the
+		# card's foot, and the rows above it scroll from the athlete's offset
+		# in the room left by the lines that count the rows hidden above and
+		# below (Scroll.more_room), whole rows only
 		body_top = head_y + table_pitch
 		room_all = side.y + side.h - card_foot - body_top
-		fits = Scroll.px_total(heights) <= room_all
+		fits = Scroll.px_total(List.map(ls, |l| l.h)) <= room_all
+		section = if (fits) [] else List.keep_if(ls, in_section)
+		section_h = Scroll.px_total(List.map(section, |l| l.h))
+		keeps = !(fits) and room_all - section_h >= table_pitch + Scroll.more_room
+		kept = if (keeps) section else []
+		rows_of = if (keeps) List.drop_if(ls, in_section) else ls
+		heights = List.map(rows_of, |l| l.h)
+		room_rows = room_all - Scroll.px_total(List.map(kept, |l| l.h))
 		# the count below takes a line while rows are hidden, the count above
 		# one more while the card is scrolled
-		below_room = if (fits) room_all else room_all - Scroll.more_room
+		below_room = if (fits) room_rows else room_rows - Scroll.more_room
 		off0 = if (fits) 0 else U64.min(model.curve.bests_off, Scroll.last_offset(heights, below_room))
 		strip_top = if (off0 > 0) body_top + Scroll.more_room else body_top
 		room = if (off0 > 0) below_room - Scroll.more_room else below_room
-		off = if (fits) 0 else U64.min(off0, Scroll.last_offset(heights, room))
+		off = if (fits) 0 else U64.min(model.curve.bests_off, Scroll.last_offset(heights, room))
 		# only whole rows: where not even one fits, none, and the count alone
 		first_n = Scroll.shown(heights, off, room)
-		shown = if (fits) List.len(ls) else if (Scroll.px_total(List.take_first(List.drop_first(heights, off), first_n)) > room) first_n - 1 else first_n
+		shown = if (fits) List.len(rows_of) else if (Scroll.px_total(List.take_first(List.drop_first(heights, off), first_n)) > room) first_n - 1 else first_n
 		rows_h = Scroll.px_total(List.take_first(List.drop_first(heights, off), shown))
-		scroll = { off, shown, total: List.len(ls), hinted: !(fits), at: Scroll.card_at(side, strip_top, strip_top + room), rows_bottom: F32.min(strip_top + rows_h, side.y + side.h - card_foot - Scroll.more_room) }
-		placed = (
-			List.fold(
-				List.take_first(List.drop_first(ls, off), shown),
-				{ y: strip_top, out: [] },
-				|acc, l| { y: acc.y + l.h, out: List.append(acc.out, { line: l.line, y: acc.y + l.dy }) },
-			)
-		).out
+		rows_bottom = F32.min(strip_top + rows_h, side.y + side.h - card_foot - Scroll.more_room - Scroll.px_total(List.map(kept, |l| l.h)))
+		scroll = { off, shown, total: List.len(rows_of), hinted: !(fits), at: Scroll.card_at(side, strip_top, strip_top + room), rows_bottom }
+		below_n = List.len(rows_of) - off - shown
+		section_top = rows_bottom + (if (below_n > 0) Scroll.more_room else 0.0)
+		lay = |items, y0| (List.fold(items, { y: y0, out: [] }, |acc, l| { y: acc.y + l.h, out: List.append(acc.out, { line: l.line, y: acc.y + l.dy }) })).out
+		placed = List.concat(lay(List.take_first(List.drop_first(rows_of, off), shown), strip_top), lay(kept, section_top))
 		rows = List.keep_oks(
 			placed,
 			|p| match p.line {
