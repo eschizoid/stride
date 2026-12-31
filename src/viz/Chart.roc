@@ -522,6 +522,8 @@ Chart :: [].{
 		RunningBars({ boxes : List(Labels.Rect), role : Role }),
 		# bars for what is planned, outlined and unfilled
 		Planned({ boxes : List(Labels.Rect), role : Role }),
+		# bars projected past the last measured day, a dashed outline
+		Projected({ boxes : List(Labels.Rect), role : Role }),
 		Stacked({ box : Labels.Rect, parts : List({ len : F32, role : Role }), dir : [Up, Right] }),
 		Dots({ pts : List(Pt), size : DotSize, role : Role }),
 		# a value missing or partial: a hollow ring of the Changed size
@@ -631,6 +633,7 @@ Chart :: [].{
 			Steps(st) => Marks.line(stepped(st.pts), color(st.role))
 			Bars(b) => Marks.batched(List.join(List.map(b.boxes, |x| Marks.bar(x, bar_color(b.role), Up))))
 			Planned(b) => Marks.batched(List.join(List.map(b.boxes, |x| Marks.bar_outline(x, Color.with_alpha(color(b.role), Theme.a_dim)))))
+			Projected(b) => Marks.batched(List.join(List.map(b.boxes, |x| Marks.dashed_outline(x, Color.with_alpha(color(b.role), Theme.a_dim)))))
 			Stacked(st) => Marks.stack(st.box, List.map(st.parts, |p| { len: p.len, color: color(p.role) }), st.dir)
 			Dots(d) => List.join(List.map(d.pts, |p| Marks.dot(p, dot_size(d.size), color(d.role))))
 			Hollow(h) => List.join(List.map(h.pts, |p| Marks.hollow(p, color(h.role))))

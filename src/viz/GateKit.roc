@@ -294,6 +294,7 @@ GateKit :: [].{
 				proj_keys: [],
 				proj_check: [],
 				ev_tile_sub: t,
+				ev_short: { lead: "", name: "" },
 				zero_note: p,
 				ridden_found: Bool.False,
 				ridden_note: t,
@@ -429,6 +430,9 @@ GateKit :: [].{
 	# every fixture's failures under a view's judge, each named by its
 	# fixture: empty is a clean gate. roc test reports only that an expect
 	# failed, so `dbg` this list inside the expect to read what failed.
+	# whether every fixture holds a rule; where some do not, the names of
+	# the first eight are printed, since roc test reports only that an
+	# expect failed
 	all_named : List({ name : Str, model : Ui.Model }), ({ name : Str, model : Ui.Model } -> Bool) -> Bool
 	all_named = |xs, p| {
 		bad = List.keep_if(xs, |x| !(p(x)))
