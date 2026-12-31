@@ -17,7 +17,7 @@ analyze.json	early_load,first_date,late_load,opening_date,seed,start	early_load,
 auth.json	authorized,expires_at	authorized,expires_at	doc	$
 commands.json	args,error_codes,interactive,mutates,name,network,schema	args,error_codes,interactive,mutates,name,network,schema	-	properties.commands.items
 commands.json	commands,flags,universal_error_codes	commands,flags,universal_error_codes	-	$
-commands.json	example,name,required	example,name,required	-	properties.commands.items.properties.args.items
+commands.json	example,name,repeats,required	example,name,repeats,required	-	properties.commands.items.properties.args.items
 compare.json	ctl,easy_pct,hard_s,has_data,imputed_load,imputed_sessions,load,polarization_known,sessions,split_unjudged_s,split_unjudged_sessions,split_unjudged_sports,unscored_sessions	ctl,easy_pct,hard_s,has_data,imputed_load,imputed_sessions,load,polarization_known,sessions,split_unjudged_s,split_unjudged_sessions,split_unjudged_sports,unscored_sessions	doc	properties.current
 compare.json	ctl,easy_pct,hard_s,has_data,imputed_load,imputed_sessions,load,polarization_known,sessions,split_unjudged_s,split_unjudged_sessions,split_unjudged_sports,unscored_sessions	ctl,easy_pct,hard_s,has_data,imputed_load,imputed_sessions,load,polarization_known,sessions,split_unjudged_s,split_unjudged_sessions,split_unjudged_sports,unscored_sessions	doc	properties.prior
 compare.json	current,fitness_start,period,prior	current,fitness_start,period,prior	doc	$

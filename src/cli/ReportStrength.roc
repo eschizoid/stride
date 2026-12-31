@@ -97,7 +97,7 @@ ReportStrength :: [].{
 		}
 	}
 
-	# ── `exercises <words> [without=<words>]`: the library's exercises the
+	# ── `exercises <words>... [without=<words>]...`: the library's exercises the
 	# words find, less what `without` names, each with when the athlete last
 	# logged it; an ask RenderExercises.refusal names is refused unsearched.
 	# Every set row on record counts, a bodyweight set too.

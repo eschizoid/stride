@@ -1,4 +1,4 @@
-# `stride exercises <words>`: the library's exercises the athlete's words
+# `stride exercises <words>...`: the library's exercises the athlete's words
 # find, each with why it matched, what it works and needs, its usual
 # mistakes, and when the athlete last logged it. It says what matches and
 # never which to do (ADR 0012): the order is the catalogue's, and choosing

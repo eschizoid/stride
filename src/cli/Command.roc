@@ -397,7 +397,11 @@ Command := [
 	## value. `<activity_id>` and `<export.zip|dir>` are empty — a consumer must read
 	## empty as "not statically knowable", not as "". No export path satisfies its
 	## argument without a real Strava export on disk.
-	Arg : { name : Str, required : Bool, example : Str }
+	## `repeats`: the argument takes any number of words, as a search's words do,
+	## so a word past the table's count is that argument again rather than a
+	## usage error. Only a form's last argument repeats, and its name ends in
+	## `...`, the form usage text spells it in.
+	Arg : { name : Str, required : Bool, example : Str, repeats : Bool }
 
 	## What a caller needs to INVOKE a command, not merely to name it (#219).
 	##
@@ -497,17 +501,24 @@ Command := [
 	## in the name — a date, a count, a config key — need `req_ex`/`opt_ex`, and those are
 	## the ones a reader should have to look at.
 	req : Str -> Arg
-	req = |name| { name, required: True, example: example_of(name) }
+	req = |name| { name, required: True, example: example_of(name), repeats: Bool.False }
 
 	opt : Str -> Arg
-	opt = |name| { name, required: False, example: example_of(name) }
+	opt = |name| { name, required: False, example: example_of(name), repeats: Bool.False }
 
 	## ...and the explicit forms, for an argument whose valid values the name does not spell.
 	req_ex : Str, Str -> Arg
-	req_ex = |name, example| { name, required: True, example }
+	req_ex = |name, example| { name, required: True, example, repeats: Bool.False }
 
 	opt_ex : Str, Str -> Arg
-	opt_ex = |name, example| { name, required: False, example }
+	opt_ex = |name, example| { name, required: False, example, repeats: Bool.False }
+
+	## an argument that repeats (`repeats` on Arg), required or not
+	req_rep_ex : Str, Str -> Arg
+	req_rep_ex = |name, example| { name, required: True, example, repeats: Bool.True }
+
+	opt_rep_ex : Str, Str -> Arg
+	opt_rep_ex = |name, example| { name, required: False, example, repeats: Bool.True }
 
 	## A value satisfying `name`, when the name says what it is.
 	##
@@ -625,7 +636,7 @@ Command := [
 		## the library's exercises plain words find: a movement, a muscle or
 		## body part, equipment or a name. No match is a payload fact, not an
 		## error, so no codes beyond the universal set
-		errs(reads("exercises", [req_ex("<words>", "pull with dumbbells"), opt_ex("<without=words>", "without=squats")], "exercises.json"), ["bad_without", "negation_in_words", "pain_in_words"]),
+		errs(reads("exercises", [req_rep_ex("<words>...", "pull with dumbbells"), opt_rep_ex("<without=words>...", "without=squats")], "exercises.json"), ["bad_without", "negation_in_words", "pain_in_words"]),
 		errs(reads("compare", [opt("<7d|28d>")], "compare.json"), ["bad_period", "no_data", "unreadable_activity_date", "unreadable_daily_load_day"]),
 		errs(reads("review", [opt_ex("<week|YYYY-MM-DD>", "week")], "review.json"), ["unreadable_activity_date", "unreadable_config"]),
 		errs(reads("activities", [opt_ex("<limit>", "5"), opt_ex("<sport>", "Ride")], "activities.json"), ["bad_count"]),
@@ -863,7 +874,7 @@ Command := [
 	}
 
 	exercises_usage : Str
-	exercises_usage = "exercises <words> [without=<words>] — the library's exercises your words find: a movement (pull, push, squat, hinge, lunge, carry, core), a muscle or body part (lats, back, legs), equipment (dumbbell, band, no equipment) or a name, e.g. `stride exercises pull with dumbbells`; without= leaves out a movement, muscle, equipment or name, e.g. without=squats"
+	exercises_usage = "exercises <words>... [without=<words>]... — the library's exercises your words find: a movement (pull, push, squat, hinge, lunge, carry, core), a muscle or body part (lats, back, legs), equipment (dumbbell, band, no equipment) or a name, e.g. `stride exercises pull with dumbbells`; without= leaves out a movement, muscle, equipment or name, e.g. without=squats"
 
 	tell_usage : Str
 	tell_usage = "tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] — tell stride a recent best effort, e.g. run 5k/25:00, ride 20m/210W, row 5000m/21:40 or 20m/180W, swim 400m/8:10,200m/3:50"
@@ -1796,7 +1807,7 @@ expect match Command.parse(["exercises", "  some exercise for pulls "]) {
 	_ => Bool.False
 }
 expect match Command.parse(["exercises"]) {
-	Err(Usage(u)) => Str.starts_with(u, "exercises <words> [without=<words>]")
+	Err(Usage(u)) => Str.starts_with(u, "exercises <words>... [without=<words>]...")
 	_ => Bool.False
 }
 expect match Command.parse(["exercises", " ", ""]) {
@@ -1807,3 +1818,22 @@ expect match Command.parse(["exercises", " ", ""]) {
 # the command verbs the window's gate refuses to show beside a coach (core
 # Say.commands) are every verb the parser answers to, and no other
 expect List.len(Say.commands) == List.len(Command.command_names) and List.all(Say.commands, |c| List.contains(Command.command_names, c)) and List.all(Command.command_names, |c| List.contains(Say.commands, c))
+
+# Only a form's last arguments repeat, each named with the usage text's
+# `...`, and the search's words and its leaving-out both repeat
+expect {
+	bad = List.keep_if(
+		Command.specs,
+		|s| {
+			reps = List.map(s.args, |a| a.repeats)
+			tail_ok =
+				match List.find_first_index(reps, |r| r) {
+					Ok(k) => List.all(List.drop_first(reps, k), |r| r)
+					Err(_) => Bool.True
+				}
+			!(tail_ok and List.all(s.args, |a| a.repeats == Str.ends_with(a.name, "...")))
+		},
+	)
+	ex = (List.find_first(Command.specs, |s| s.name == "exercises")).map_ok(|s| List.map(s.args, |a| a.repeats)) ?? []
+	List.is_empty(bad) and ex == [Bool.True, Bool.True]
+}
