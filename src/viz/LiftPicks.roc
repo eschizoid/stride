@@ -127,12 +127,15 @@ LiftPicks :: [].{
 	# athlete's own lifts; a set unlike the last one read is a new ask
 	# answered, which opens the coach's picks on the first, the find field
 	# closed, and asks the frame to show the lifts tab. A set gone, as from a
-	# database put back, is taken and steers nothing.
-	landed : StateLifts.State, Db.PickSet -> { st : StateLifts.State, steer : Bool }
-	landed = |st, set|
+	# database put back, is taken and steers nothing. While `held`, as while
+	# a field takes the athlete's typing (UpdateLifts.steer_held), a new set
+	# is not taken, so the next poll after the hold brings it.
+	landed : StateLifts.State, Db.PickSet, Bool -> { st : StateLifts.State, steer : Bool }
+	landed = |st, set, held|
 		match st.picks {
 			Unread => { st: { ..st, picks: Read(set) }, steer: Bool.False }
 			Read(old) if old == set => { st, steer: Bool.False }
+			Read(_) if held => { st, steer: Bool.False }
 			Read(_) if set == NoSet => { st: { ..st, picks: Read(set) }, steer: Bool.False }
 			Read(_) => { st: { ..st, picks: Read(set), mode: Suggested, exercise: "", find: closed }, steer: Bool.True }
 		}
@@ -194,22 +197,26 @@ expect {
 # The first set the bus gives is where the window starts, on the
 # athlete's own lifts; the same set again changes nothing; a new set opens
 # the picks on the first, the find field closed, and steers the frame to
-# the tab; the coach's word opens its exercise in the picks
+# the tab, but not while held, when the field the athlete types in stays
+# open and the set waits; a vanished set steers nothing; the coach's word
+# opens its exercise in the picks
 expect {
 	sv = Db.empty_strength_view
 	a = Set({ asked: "some exercise for pulls", day: "2026-12-30", left_out: "", picks: [{ id: "seal-row", reason: "you have a bench" }, { id: "inverted-row", reason: "you said pull-ups are out of reach yet" }] })
 	b = Set({ asked: "something for my legs", day: "2026-12-30", left_out: "", picks: [{ id: "barbell-squat", reason: "you said the gym has a rack" }] })
 	st0 = StateLifts.initial(sv)
-	first = LiftPicks.landed(st0, a)
-	again = LiftPicks.landed(first.st, a)
-	fresh = LiftPicks.landed({ ..first.st, exercise: "inverted-row", find: { on: Bool.True, query: "row", before: "" } }, b)
+	first = LiftPicks.landed(st0, a, Bool.False)
+	again = LiftPicks.landed(first.st, a, Bool.False)
+	fresh = LiftPicks.landed({ ..first.st, exercise: "inverted-row", find: { on: Bool.True, query: "row", before: "" } }, b, Bool.False)
 	told = LiftPicks.directed(first.st, "inverted-row")
-	gone = LiftPicks.landed(first.st, NoSet)
+	gone = LiftPicks.landed(first.st, NoSet, Bool.False)
+	held = LiftPicks.landed({ ..first.st, find: { on: Bool.True, query: "row", before: "" } }, b, Bool.True)
 	!(first.steer) and first.st.mode == Yours and first.st.picks == Read(a)
 		and !(again.steer) and again.st.picks == first.st.picks and again.st.mode == first.st.mode
 		and fresh.steer and fresh.st.mode == Suggested and fresh.st.exercise == "" and !(fresh.st.find.on) and fresh.st.picks == Read(b)
 		and told.mode == Suggested and told.exercise == "inverted-row"
 		and !(gone.steer) and gone.st.picks == Read(NoSet) and gone.st.mode == Yours
+		and !(held.steer) and held.st.picks == Read(a) and held.st.find.on
 }
 
 # a directive's exercise is refused by name when the window's catalogue

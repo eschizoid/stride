@@ -770,10 +770,11 @@ poll_task! = |acc, last_id|
 # A set of picks a poll read, landed on the model: a set unlike the last
 # one read opens the coach's picks on the lifts tab, whatever view is open
 # (LiftPicks.landed); the pane and its keyboard are left as they are, so
-# an ask typed in the coach panel keeps the keyboard there.
-picks_landed : Ui.Model, Db.PickSet -> Ui.Model
-picks_landed = |model, set| {
-	l = LiftPicks.landed(model.lifts, set)
+# an ask typed in the coach panel keeps the keyboard there; while `held`
+# the set waits for the next poll (UpdateLifts.steer_held).
+picks_landed : Ui.Model, Db.PickSet, Bool -> Ui.Model
+picks_landed = |model, set, held| {
+	l = LiftPicks.landed(model.lifts, set, held)
 	{ ..model, lifts: l.st, view: if (l.steer) 9 else model.view }
 }
 
@@ -1042,6 +1043,13 @@ update! = |model0, program_input, io| {
 	# the list takes the text and its own keys (UpdateSettings.step,
 	# UpdateList.list_step, UpdateLifts.step), and ESC never quits
 	typing0 = UpdateSettings.typing(model0) or Map.list_open(model0) or UpdateLifts.finding(model0)
+	# a steer to the coach's picks waits while a field takes the typing or
+	# a recording runs (UpdateLifts.steer_held)
+	recording0 = match program_input.capture {
+		Active(_) => Bool.True
+		_ => Bool.False
+	}
+	steer_hold = UpdateLifts.steer_held({ settings: UpdateSettings.typing(model0), map_list: Map.list_open(model0), lifts_find: UpdateLifts.finding(model0), recording: recording0 })
 	dk = if (coach_has_keys or typing0) Pane.gate(d0, ctrl0) else d0
 	# never behind the last cycle's tick: every age below is a U64 difference
 	# against a stamp taken from an earlier tick
@@ -1213,8 +1221,8 @@ update! = |model0, program_input, io| {
 		folded,
 		|acc, msg|
 			match msg {
-				Directive(d2) => picks_landed(acc, d2.picks)
-				Polled(p) => picks_landed(acc, p.picks)
+				Directive(d2) => picks_landed(acc, d2.picks, steer_hold)
+				Polled(p) => picks_landed(acc, p.picks, steer_hold)
 				_ => acc
 			},
 	)
@@ -1307,11 +1315,12 @@ update! = |model0, program_input, io| {
 	}
 	# the outcome a re-delivery re-reports, once the capture has answered
 	last_directive1 = Captures.last_directive_after(model.last_directive, cap_step.act)
-	# a directive asking the stage for a mistake or a muscle while the
+	# A directive asking the stage for a mistake or a muscle while the
 	# catalogue is unread or being read is held whole: not marked, not
 	# recorded, none of its fields applied; the frame starts the read and the
-	# next poll brings it back (UpdateDemo.holds)
-	held = directive0.has_d and !is_redelivery and UpdateDemo.holds(model.lifts.demo.catalog, { mistake: directive0.mistake, form: directive0.form, muscle: directive0.muscle })
+	# next poll brings it back (UpdateDemo.holds). One naming an exercise is
+	# held the same way while a steer waits (UpdateLifts.steer_held).
+	held = directive0.has_d and !is_redelivery and (UpdateDemo.holds(model.lifts.demo.catalog, { mistake: directive0.mistake, form: directive0.form, muscle: directive0.muscle }) or (directive0.exercise != "" and steer_hold))
 	directive = if (is_redelivery or held) ({ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "" }) else directive0
 	if model.quitting {
 		# the wait for the focus clear is short, and answered at full rate; a

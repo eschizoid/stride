@@ -173,6 +173,13 @@ Bus :: [].{
 	picks_rows_sql : Str
 	picks_rows_sql = "SELECT CAST(exercise AS TEXT) AS pick_id, CAST(reason AS TEXT) AS pick_reason FROM viz_picks ORDER BY ord"
 
+	# the whole set in one statement, so a store landing between two reads
+	# never pairs one set's ask with another's picks: a row per pick in the
+	# coach's order, each with the ask, or one row with no pick for a set of
+	# none, and no row when no set is stored
+	picks_set_sql : Str
+	picks_set_sql = "SELECT CAST(a.asked AS TEXT) AS set_ask, CAST(a.asked_on AS TEXT) AS set_day, CAST(a.left_out AS TEXT) AS set_left, CAST(COALESCE(p.exercise, '') AS TEXT) AS set_pick, CAST(COALESCE(p.reason, '') AS TEXT) AS set_reason FROM viz_ask a LEFT JOIN viz_picks p ON 1 = 1 WHERE a.id = 1 ORDER BY p.ord"
+
 	# a read gates the writes: a zero-row UPDATE still takes the write lock
 	has_pending_sql : Str
 	has_pending_sql = "SELECT EXISTS(SELECT 1 FROM viz_directives WHERE consumed = 0) AS e"

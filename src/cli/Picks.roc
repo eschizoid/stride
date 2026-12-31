@@ -45,9 +45,10 @@ Picks :: [].{
 			Ok(g0) => {
 				g = { ask: Str.trim(g0.ask), left_out: Str.trim(unlabelled(Str.trim(g0.left_out))), picks: List.map(g0.picks, |p| { id: Str.trim(p.id), reason: Str.trim(p.reason) }) }
 				n = List.len(g.picks)
-				numbered = List.map_with_index(g.picks, |p, i| { p, k: i + 1 })
-				wrong = List.keep_oks(
-					numbered,
+				# each pick is judged only once the count is one a set holds, so a
+				# file of thousands is refused at its count
+				wrong = |{}| List.keep_oks(
+					List.map_with_index(g.picks, |p, i| { p, k: i + 1 }),
 					|x| match pick_refusal(g.picks, x.p, x.k) {
 						"" => Err(Fine)
 						why => Ok(why)
@@ -62,7 +63,7 @@ Picks :: [].{
 				} else if chars(g.left_out) > left_out_at_most {
 					Err("left_out is ${(chars(g.left_out)).to_str()} characters: keep it to ${left_out_at_most.to_str()}")
 				} else {
-					match List.first(wrong) {
+					match List.first(wrong({})) {
 						Ok(why) => Err(why)
 						Err(_) => Ok(g)
 					}
@@ -125,4 +126,11 @@ expect {
 expect match Picks.read("{\"ask\": \"legs\", \"left_out\": \"Left out: squats, because your knee hurts\", \"picks\": []}") {
 	Ok(g) => g.left_out == "squats, because your knee hurts"
 	Err(_) => Bool.False
+}
+
+# a set of thousands of picks is refused at its count, before any pick is
+# judged against the library
+expect {
+	many = Str.join_with(List.repeat("{\"id\": \"push-up\", \"reason\": \"r\"}", 20000), ", ")
+	Picks.read("{\"ask\": \"pulls\", \"left_out\": \"\", \"picks\": [${many}]}") == Err("give 3 to 5 picks, or none with left_out saying why, not 20000")
 }

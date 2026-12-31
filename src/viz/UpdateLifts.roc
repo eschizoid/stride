@@ -31,6 +31,15 @@ UpdateLifts :: [].{
 	finding : Ui.Model -> Bool
 	finding = |model| model.view == 9 and model.lifts.find.on
 
+	# Whether a steer to the coach's picks waits: while a field takes the
+	# athlete's typing (a settings value, the map's list, the lifts find
+	# field) a switch of view would turn the rest of what they type into the
+	# window's keys, R, U and S as commands and ESC as quit, and while a
+	# recording runs it would cut what is recorded. A new set of picks, and
+	# the coach's exercise, land on the first poll after.
+	steer_held : { settings : Bool, map_list : Bool, lifts_find : Bool, recording : Bool } -> Bool
+	steer_held = |t| t.settings or t.map_list or t.lifts_find or t.recording
+
 	# The lift a directive names, as logged (core.Bus.lift_named), when it
 	# names one the window holds.
 	asked : Ui.Model, Str -> Try(Str, [None])
@@ -244,4 +253,15 @@ expect {
 		and UpdateLifts.open_of(UpdateLifts.with_open(sug, "x")) == "x"
 		and List.contains(List.take_first(UpdateLifts.matching(sug, "barbell squat"), 5), "barbell-squat")
 		and List.is_empty(UpdateLifts.matching(st, "barbell squat"))
+}
+
+# a steer waits while any field takes the typing or a recording runs, and
+# only then
+expect {
+	none = { settings: Bool.False, map_list: Bool.False, lifts_find: Bool.False, recording: Bool.False }
+	!(UpdateLifts.steer_held(none))
+		and UpdateLifts.steer_held({ ..none, settings: Bool.True })
+		and UpdateLifts.steer_held({ ..none, map_list: Bool.True })
+		and UpdateLifts.steer_held({ ..none, lifts_find: Bool.True })
+		and UpdateLifts.steer_held({ ..none, recording: Bool.True })
 }

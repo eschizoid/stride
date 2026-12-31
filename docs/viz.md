@@ -406,8 +406,10 @@ best, which the numbers card marks `from the library, not a pick`; the picks lis
 unlike the last one the window read, which every bus poll reads, opens `suggested` on its first pick, whatever view is
 open, and leaves the keyboard where it is, so an ask typed in the coach panel keeps it there; the set the window reads
 first is where it starts, so a window opened after an ask shows `yours`. A directive's `exercise` opens that exercise in
-`suggested`, a pick or not. The movement of a pick comes from the library by its id, logged or not; an id the window's
-library lacks says so on the stage.
+`suggested`, a pick or not. Both wait while a field takes the athlete's typing (a settings value, the map's list, the
+lifts find field) or a recording runs, and land on the first poll after (`UpdateLifts.steer_held`), so a steer never
+turns typing into the window's keys. The movement of a pick comes from the library by its id, logged or not; an id the
+window's library lacks says so on the stage.
 
 The stage (`LiftStage`) is the open lift's movement on a 3D body while one is drawn for it (the lift demo, below). A
 lift with no movement keeps the stage for words saying why (`no 3D movement matches this lift for certain`,

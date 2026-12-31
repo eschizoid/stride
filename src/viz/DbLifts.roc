@@ -430,38 +430,32 @@ DbLifts :: [].{
 	PickSet : [NoSet, Set({ asked : Str, day : Str, left_out : Str, picks : List(Pick) })]
 
 	load_picks! : Sqlite.Database => PickSet
-	load_picks! = |db| {
-		ask = match db.query!(Bus.picks_ask_sql, []) {
-			Err(_) => Err(NoAsk)
-			Ok(rs) =>
-				match List.first(rs) {
-					Ok(r) =>
-						match (r.str("ask_text"), r.str("ask_day"), r.str("ask_left")) {
-							(Ok(a), Ok(d), Ok(l)) => Ok({ asked: a, day: d, left_out: l })
-							_ => Err(NoAsk)
-						}
-					Err(_) => Err(NoAsk)
-				}
-		}
-		match ask {
+	load_picks! = |db|
+		match db.query!(Bus.picks_set_sql, []) {
 			Err(_) => NoSet
-			Ok(a) => {
-				picks = match db.query!(Bus.picks_rows_sql, []) {
-					Err(_) => []
-					Ok(rs) =>
-						List.keep_oks(
-							rs,
-							|r| {
-								id = r.str("pick_id") ? |_| "bad pick_id"
-								reason = r.str("pick_reason") ? |_| "bad pick_reason"
-								Ok({ id, reason })
-							},
-						)
-				}
-				Set({ asked: a.asked, day: a.day, left_out: a.left_out, picks })
-			}
+			Ok(rs) => picks_of_rows(
+				List.keep_oks(
+					rs,
+					|r| {
+						a = r.str("set_ask") ? |_| "bad set_ask"
+						d = r.str("set_day") ? |_| "bad set_day"
+						l = r.str("set_left") ? |_| "bad set_left"
+						p = r.str("set_pick") ? |_| "bad set_pick"
+						why = r.str("set_reason") ? |_| "bad set_reason"
+						Ok({ asked: a, day: d, left_out: l, id: p, reason: why })
+					},
+				),
+			)
 		}
-	}
+
+	# the set the one statement's rows hold: none without a row, the ask of
+	# the first row, and a pick for every row that names one
+	picks_of_rows : List({ asked : Str, day : Str, left_out : Str, id : Str, reason : Str }) -> PickSet
+	picks_of_rows = |rows|
+		match List.first(rows) {
+			Err(_) => NoSet
+			Ok(r) => Set({ asked: r.asked, day: r.day, left_out: r.left_out, picks: List.keep_oks(rows, |x| if (x.id == "") Err(NoPick) else Ok({ id: x.id, reason: x.reason })) })
+		}
 }
 
 # lifts fold per exercise in day order and every lift is kept, a lift
@@ -573,4 +567,13 @@ expect {
 		and List.map(book, |l| List.len(l.last_sets)) == [1, 2, 1, 1]
 		and List.map(book, |l| List.len(l.points)) == [0, 2, 0, 0]
 		and List.map(book, |l| l.body) == [Reps([{ day: "2026-12-10", n: 12 }, { day: "2026-12-24", n: 15 }]), NoBody, Reps([{ day: "2026-12-24", n: 10 }]), Holds([{ day: "2026-11-02", n: 60 }])]
+}
+
+# the set the one statement reads: no row is no set, a row with no pick a
+# set of none, and every other row a pick in the order the rows come
+expect {
+	row = |id| { asked: "legs", day: "2026-12-30", left_out: "", id, reason: if (id == "") "" else "r" }
+	DbLifts.picks_of_rows([]) == NoSet
+		and DbLifts.picks_of_rows([row("")]) == Set({ asked: "legs", day: "2026-12-30", left_out: "", picks: [] })
+		and DbLifts.picks_of_rows([row("barbell-squat"), row("glute-bridge")]) == Set({ asked: "legs", day: "2026-12-30", left_out: "", picks: [{ id: "barbell-squat", reason: "r" }, { id: "glute-bridge", reason: "r" }] })
 }
