@@ -421,7 +421,8 @@ Health :: [].{
 		} else {
 			p = { x: Theme.edge_l, y: top, w: content_w(ww), h: bottom - top }
 			r = { x: p.x + Theme.card_pad, top: p.y + 16.0, bottom: p.y + p.h - 16.0, w: p.w - bar_room - 2.0 * Theme.card_pad }
-			rows = List.map_with_index(card_areas, |n, i| { group: i, block: row_block(measure, area_of(d, n), r.w) })
+			last_area = List.len(card_areas) - 1
+			rows = List.map_with_index(card_areas, |n, i| { group: 0, block: ruled(row_block(measure, area_of(d, n), r.w), i > 0, i < last_area) })
 			in_group = |g, bs| List.map(bs, |b| { group: g, block: b })
 			f = framed(
 				List.join([
@@ -434,12 +435,17 @@ Health :: [].{
 		}
 	}
 
-	# a list that outruns its room keeps a line above and below it for the
-	# counts of the rows it hides (Scroll.more_room)
+	# A list that outruns its room keeps a line under its last whole row for
+	# the count of the rows it hides, and a line above its first only while
+	# it is scrolled (Scroll.more_room).
 	reserved : Shelf -> Shelf
 	reserved = |l| {
 		r = l.room
-		if (Scroll.px_total(List.map(l.blocks, |b| b.h)) > r.bottom - r.top) { ..l, room: { ..r, top: r.top + Scroll.more_room, bottom: r.bottom - Scroll.more_room } } else l
+		if Scroll.px_total(List.map(l.blocks, |b| b.h)) > r.bottom - r.top {
+			{ ..l, room: { ..r, top: r.top + (if (l.off > 0) Scroll.more_room else 0.0), bottom: r.bottom - Scroll.more_room } }
+		} else {
+			l
+		}
 	}
 
 	heights : Shelf -> List(F32)
@@ -509,7 +515,27 @@ Health :: [].{
 	run_mark = |r|
 		if (r.group == 5) Marks.figure("thresholds", r.box)
 		else if (r.group == 6) Marks.figure("easy training", r.box)
-		else Marks.tile((List.get(card_areas, r.group)) ?? "area", r.box)
+		else Marks.figure("the checks", r.box)
+
+	# the room between a check's row and the rule over or under it
+	rule_gap : F32
+	rule_gap = 10.0
+
+	# a check's row in the card of five: rule_gap under the rule over it and
+	# over the rule under it
+	ruled : Block, Bool, Bool -> Block
+	ruled = |b, above, below| {
+		dy = if (above) rule_gap else 0.0
+		{ ..b, lines: List.map(b.lines, |l| { ..l, y: l.y + dy }), dots: List.map(b.dots, |dt| { ..dt, y: dt.y + dy }), h: b.h + dy + (if (below) rule_gap else 0.0) }
+	}
+
+	# A narrow window's five checks are rows of one card, a rule over each
+	# but the first, as the settings rows are.
+	check_rules : Shelf -> List(Labels.Rect)
+	check_rules = |l| {
+		frs = List.take_first(List.drop_first(l.frames, off_of(l)), shown_of(l))
+		List.join(List.map2(placed_blocks(l), frs, |pb, f| if (f.group == 0 and f.gap == 0.0 and pb.top > l.room.top) [{ x: l.room.x, y: pb.top, w: l.room.w, h: 1.0 }] else []))
+	}
 
 	# each shown block with its top and the box its text is written in: its
 	# run's box on a narrow window, the list's card on a wide one
@@ -663,6 +689,7 @@ Health :: [].{
 					Marks.boxes(boxes(model, measure)),
 					List.join(List.map(dots(model, measure), |dt| Marks.dot({ x: dt.x, y: dt.y }, Mid, dt.color))),
 					List.join(List.map(lists(model, measure, d), |l| Scroll.shapes(scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks)))),
+					List.join(List.map(lists(model, measure, d), |l| List.join(List.map(check_rules(l), |r| Marks.block(r, Color.with_alpha(Theme.ink_faint, Theme.a_grid)))))),
 				])
 			_ => []
 		}
