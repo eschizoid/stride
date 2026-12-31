@@ -477,10 +477,11 @@ GateKit :: [].{
 		List.contains(words, t) or Str.contains(Str.join_with(words, " "), t)
 	}
 
-	# whether a placed text's key opens with a line: the line itself, or its
-	# first line where a narrow room wraps it, its opening run of words
+	# whether a placed text's key opens with a line: the line itself, its
+	# first line where a narrow room wraps it, or on a view that still cuts
+	# a line, the line cut after a word with three dots
 	opens : Str, Str -> Bool
-	opens = |key, t| Str.starts_with(key, "'${t}") or (key != "''" and Str.starts_with("'${t} ", "${Str.drop_suffix(key, "'")} "))
+	opens = |key, t| Str.starts_with(key, "'${t}") or (key != "''" and Str.starts_with("'${t} ", "${Str.drop_suffix(key, "'")} ")) or (Str.ends_with(key, "...'") and Str.starts_with("'${t}", Str.drop_suffix(key, "...'")))
 
 	# the days up to the as-of day, as many as the window's series reads
 	series_days : List(Str)

@@ -70,9 +70,18 @@ Say :: [].{
 	step_marked = |agent, text| in_terminal_marked(if (agent) for_coach(windowed(text)) else for_terminal(windowed(text)))
 
 	# Without a coach, a marked test reads as the test it is before its
-	# command: "or a 5K test you mark - in a terminal: stride mark <id> 5k".
+	# command: "or a 5K test you mark - in a terminal: stride mark <id> 5k",
+	# and an effort marked for its zones says what it is before the command
+	# that marks it.
 	for_terminal : Str -> Str
-	for_terminal = |text| List.fold(tests, text, |acc, t| Str.replace_each(acc, "or a marked test: ${mark(t.kind)}", "or ${t.words} you mark - ${mark(t.kind)}"))
+	for_terminal = |text| {
+		zoned = Str.replace_each(
+			Str.replace_each(text, "a 30-minute all-out effort marked with `stride mark <id> tt30 --apply-zones` sets zones from your own threshold", "a 30-minute all-out effort you mark as a test sets zones from your own threshold - `stride mark <id> tt30 --apply-zones`"),
+			"marked with `stride mark <id> tt30 --apply-zones`",
+			"marked as a test - `stride mark <id> tt30 --apply-zones`",
+		)
+		List.fold(tests, zoned, |acc, t| Str.replace_each(acc, "or a marked test: ${mark(t.kind)}", "or ${t.words} you mark - ${mark(t.kind)}"))
+	}
 
 	expect step(Bool.False, "one 20-minute effort sets it, or a marked test: `stride mark <id> ftp20`") == "one 20-minute effort sets it, or a 20-minute test you mark - in a terminal: stride mark <id> ftp20"
 
@@ -187,16 +196,33 @@ Say :: [].{
 	tests = [
 		{ kind: "5k", noun: "run", words: "a 5K test" },
 		{ kind: "3k", noun: "run", words: "a 3K test" },
-		{ kind: "ftp20", noun: "ride", words: "a 20-minute test" },
+		{ kind: "ftp20", noun: "session", words: "a 20-minute test" },
 		{ kind: "ramp", noun: "ride", words: "a ramp test" },
 		{ kind: "cp3-12", noun: "session", words: "a 3- and 12-minute test" },
 		{ kind: "css", noun: "swim", words: "a CSS test" },
 		{ kind: "tt30", noun: "session", words: "a 30-minute test" },
 	]
 
+	# The told effort that settles the sports named, as the command: the
+	# sport's own form for one family, the general one for several or none.
+	tell_for : List(Str) -> Str
+	tell_for = |sports| {
+		fams = List.fold(List.map(sports, |s| Sports.population_family(Sports.canonical(s))), [], |acc, f| if (List.contains(acc, f)) acc else List.append(acc, f))
+		form = match fams {
+			["Ride"] => "stride tell ride 20m/<watts>W"
+			["Rowing"] => "stride tell row <metres>m/<time>"
+			["Run"] => "stride tell run <distance>/<time>"
+			["Swim"] => "stride tell swim 400m/<time>,200m/<time>"
+			_ => "stride tell <sport> <effort>"
+		}
+		"`${form}`"
+	}
+
+	expect tell_for(["Rowing", "VirtualRow"]) == "`stride tell row <metres>m/<time>`" and tell_for(["Ride", "Run"]) == "`stride tell <sport> <effort>`"
+
 	# the told efforts a step names, as the commands the engine writes
 	tells : List(Str)
-	tells = ["stride tell", "stride tell ride 20m/<watts>W", "stride tell row <metres>m/<time>", "stride tell run <distance>/<time>", "stride tell swim 400m/<time>,200m/<time> --open-water", "stride tell swim 400m/<time>,200m/<time>"]
+	tells = ["stride tell <sport> <effort>", "stride tell ride 20m/<watts>W", "stride tell row <metres>m/<time>", "stride tell run <distance>/<time>", "stride tell swim 400m/<time>,200m/<time> --open-water", "stride tell swim 400m/<time>,200m/<time>"]
 
 	# ── what stride can't tell ─────────────────────────────────────────────
 	# a threshold, or a split, that heart rate has not confirmed (the code

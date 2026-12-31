@@ -597,8 +597,8 @@ Curve :: [].{
 	unjudged_words = |curve|
 		Say.unconfirmed_why(
 			match Bus.curve_key(curve) {
-				Pace(sp) => Sports.population_family(sp)
-				Power(fam) => Sports.population_family(fam)
+				Pace(sp) => Sports.population_family(Sports.canonical(sp))
+				Power(fam) => Sports.population_family(Sports.canonical(fam))
 			},
 		)
 

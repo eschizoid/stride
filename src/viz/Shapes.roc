@@ -39,6 +39,7 @@ import GateCurve
 import GateEmpty
 import GateKit
 import GateLifts
+import GateLook
 import GateTrace
 import LiftFacts
 import GateWeeks
@@ -46,6 +47,7 @@ import Health
 import Labels
 import Ramp
 import Scene
+import StateCoach
 import Settings
 import Strength
 import Theme
@@ -833,8 +835,10 @@ Shapes :: [].{
 	# repeat where two sports hold as many sessions, so its texts are not
 	# held to the axis rule
 	shape_judge : Scene.Measure -> (Fixture -> List(Str))
-	shape_judge = |face| |f| {
-		placed = scene_of(f.model, face)
+	shape_judge = |face| |f| shape_rules(face, f, scene_of(f.model, face))
+
+	shape_rules : Scene.Measure, Fixture, List(Labels.Placed(Scene.Item)) -> List(Str)
+	shape_rules = |face, f, placed| {
 		# the lifts tab, the health tab and the settings view draw no plot, so
 		# no point to judge
 		charted = f.model.view != 9 and f.model.view != 14 and f.model.view != Settings.view
@@ -842,6 +846,31 @@ Shapes :: [].{
 		axes = List.keep_if(placed, |p| !(List.any(legend, |l| Labels.same(l.box, p.box) and l.item.text == p.item.text)))
 		List.join([if (charted) axis_repeats(axes) else [], if (charted and f.model.view != 0) twice_at_a_point(placed) else [], non_numbers(placed), empty_words(f.empty, placed)])
 	}
+
+	# One pass over the fixtures in a face: each laid out once, its scene and
+	# marks handed to every judge that reads them. The label gate (labels:
+	# the brand face only) reads the view's own texts and the chrome's, the
+	# shape rules its scene, and the shared look (GateLook) its scene and
+	# marks for the views it holds.
+	Pass : { labels : List(Str), shape : List(Str), look : List(Str) }
+
+	one_pass : Scene.Measure, Bool, (Fixture -> Bool), List(Fixture) -> Pass
+	one_pass = |face, labelled, looked, fs|
+		List.fold(
+			fs,
+			{ labels: [], shape: [], look: [] },
+			|acc, f| {
+				placed = scene_of(f.model, face)
+				held = List.contains(GateLook.held, f.model.view) and looked(f)
+				marks = if (labelled or held) marks_of(f.model, face) else []
+				named = |es| List.map(es, |e| "${f.name}: ${e}")
+				{
+					labels: if (labelled) List.concat(acc.labels, named(GateKit.judge(List.concat(Scene.owned(Chrome.placed(f.model, face)), Scene.owned(placed)), marks))) else acc.labels,
+					shape: List.concat(acc.shape, named(shape_rules(face, f, placed))),
+					look: if (held) List.concat(acc.look, named(GateLook.judge_parts(f.model.win.w, f.model.view, placed, marks))) else acc.look,
+				}
+			},
+		)
 
 	failures : (Fixture -> List(Str)), List(Fixture) -> List(Str)
 	failures = |rule, fs| List.join(List.map(fs, |f| List.map(rule(f), |e| "${f.name}: ${e}")))
@@ -897,16 +926,26 @@ expect {
 
 # Beside a coach agent no text the window draws names a stride command,
 # over every shape: each step reads in the coach's words (core Say).
-expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
+expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
 
-# the label gate over every shape: no two texts overlap, none leaves its
-# region or covers a shape but its own, and the wording rule holds
-expect Shapes.failures(|f| GateKit.judge(Shapes.owned_of(f.model, GateKit.measure), Shapes.marks_of(f.model, GateKit.measure)), Shapes.fixtures) == []
+# One pass over every shape in the window's face: the label gate (no two
+# texts overlap, none leaves its region or covers a shape but its own, the
+# wording rule holds), the shape properties, and for the views GateLook
+# holds the shared look.
+expect {
+	w = Shapes.one_pass(GateKit.measure, Bool.True, |_| Bool.True, Shapes.fixtures)
+	w.labels == [] and w.shape == [] and w.look == []
+}
 
-# the shape properties over every shape, in the brand faces and in the
-# built-in face
-expect Shapes.failures(Shapes.shape_judge(GateKit.measure), Shapes.fixtures) == []
-expect Shapes.failures(Shapes.shape_judge(GateKit.builtin_measure), List.map(Shapes.fixtures, |f| { ..f, model: { ..f.model, font: GateKit.builtin_font } })) == []
+# One pass in the built-in face: the shape properties over every shape,
+# and the shared look over the narrow sizes of the views it holds, where
+# the built-in face's wider glyphs first run out of room. It gives up the
+# label gate in that face, which the views' own gates hold, and the shared
+# look at the wider sizes in that face.
+expect {
+	w = Shapes.one_pass(GateKit.builtin_measure, Bool.False, |f| Theme.narrow(f.model.win.w), List.map(Shapes.fixtures, |f| { ..f, model: GateKit.builtin_model(f.model) }))
+	w.shape == [] and w.look == []
+}
 
 # the new athlete's running week, whose one session scored no load, reads
 # unscored under its date in the load mode at every size, never a 0
@@ -1292,12 +1331,16 @@ expect {
 }
 
 # A sentence names the coach only where an agent can answer: the panel on
-# with no agent found, or with the shell chosen, reads as having none
+# with no agent found, with the shell chosen, or with an agent chosen that
+# is not on the PATH reads as having none
 expect {
 	m = GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size)
-	on = { ..m, coach: { ..m.coach, on: Bool.True, found: Bool.True } }
+	claude = { claude: Bool.True, codex: Bool.False, agy: Bool.False }
+	on = { ..m, coach: StateCoach.searched_for({ ..m.coach, on: Bool.True, setting: On }, claude) }
 	st = on.settings.stored
-	shell = { ..on, settings: { ..on.settings, stored: { ..st, values: List.append(st.values, { key: "coach_agent", value: "shell" }) } } }
-	Chrome.answers(on) and !(Chrome.answers({ ..on, coach: { ..on.coach, found: Bool.False } })) and !(Chrome.answers(shell)) and !(Chrome.answers({ ..on, coach: { ..on.coach, on: Bool.False } }))
-		and Chrome.first_run_text(Chrome.answers(shell)) == Chrome.first_run_text(Bool.False)
+	chosen = |name| { ..on, settings: { ..on.settings, stored: { ..st, values: List.append(st.values, { key: "coach_agent", value: name }) } } }
+	none = { ..on, coach: StateCoach.searched_for(on.coach, { claude: Bool.False, codex: Bool.False, agy: Bool.False }) }
+	Chrome.answers(on) and Chrome.answers(chosen("claude")) and !(Chrome.answers(none)) and !(Chrome.answers(chosen("shell"))) and !(Chrome.answers(chosen("codex")))
+		and !(Chrome.answers({ ..on, coach: { ..on.coach, on: Bool.False } }))
+		and Chrome.first_run_text(Chrome.answers(chosen("shell"))) == Chrome.first_run_text(Bool.False)
 }

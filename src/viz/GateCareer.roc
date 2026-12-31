@@ -788,6 +788,19 @@ expect {
 		g = Career.geom(m)
 		List.any(Career.carry_runs(g), |c| List.len(c) == 3 and (List.get(c, 1) ?? { x: 0.0, y: 0.0 }).x == Career.xf(g, 3))
 	}
+	dbg List.map(
+		List.take_first(List.keep_if(pages, |e| !(stale_ok(stale(e.model)))), 1),
+		|e| {
+			m = stale(e.model)
+			g = Career.geom(m)
+			c = cur(m)
+			said = match Career.stale_of(g) {
+				Ok(st) => "${Career.stale_note(c.fam, c.kind, st.month)} | ${Career.stale_text(m.units, c.kind, c.fam, st)}"
+				Err(_) => "not stale"
+			}
+			(e.name, said, List.keep_if(keys(m), |k| Str.contains(k, "since") or Str.contains(k, "hard") or Str.contains(k, "now") or Str.contains(k, "row")))
+		},
+	)
 	dbg (List.map(List.keep_if(pages, |e| !(stale_ok(stale(e.model)))), |e| e.name), List.map(List.keep_if(pages, |e| !(gap_ok(gapped(e.model)))), |e| e.name), List.take_first(GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), List.map(pages, |e| { ..e, model: stale(e.model) })), 3))
 	!(List.is_empty(pages))
 		and List.all(pages, |e| stale_ok(stale(e.model)) and gap_ok(gapped(e.model)))
@@ -1055,7 +1068,7 @@ expect {
 expect {
 	m0 = GateKit.empty_model({ w: 980.0, h: 600.0 })
 	why = [{ fam: "Swim", why: "no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3", next: Sports.css_mark }]
-	coached = { ..m0, coach: { ..m0.coach, on: Bool.True, found: Bool.True }, career: { ..m0.career, why } }
+	coached = { ..m0, coach: { ..m0.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } }, career: { ..m0.career, why } }
 	alone = { ..m0, coach: { ..m0.coach, on: Bool.False }, career: { ..m0.career, why } }
 	!(Say.names_command((Career.why_parts(coached, "Swim")).next))
 		and Str.contains((Career.why_parts(alone, "Swim")).next, "in a terminal: stride mark <id> css")
@@ -1075,14 +1088,18 @@ expect {
 }
 
 # the hours panel keeps at least 48 points whatever the panels above it
-# take, a short window's and a long legend's included
+# take, a short window's and a long legend's included, until the fitness
+# panel would go under fit_least, which it never does while the room holds
+# both floors
 expect List.all(
 	[{ h: 600.0, foot: 200.0 }, { h: 480.0, foot: 160.0 }, { h: 900.0, foot: 120.0 }],
 	|c| List.all(
 		[Bool.True, Bool.False],
 		|ready| {
 			rows = Career.panels_of(980.0, c.h, c.foot, ready, 3, Bool.False)
-			rows.p3b - rows.p3t >= Career.hours_least - 0.01
+			p1 = rows.p1b - rows.p1t
+			p3 = rows.p3b - rows.p3t
+			p1 >= Career.fit_least - 0.01 and (p3 >= Career.hours_least - 0.01 or (p1 - Career.fit_least).abs() < 0.01)
 		},
 	),
 )

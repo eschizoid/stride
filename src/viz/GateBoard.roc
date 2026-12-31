@@ -817,3 +817,19 @@ expect {
 		and List.first(List.keep_if(Board.key_notes, |n| n == Unloaded or n == Filled or n == Seed or n == Check)) == Ok(Unloaded)
 		and Board.unloaded_text({ ..m, day_counts: [] }) == ""
 }
+
+# The legend names the outline exactly while the plot draws one: the
+# model-only test the legend reads agrees marked_m the outlines the geometry
+# places, and the legend's height can be measured clear_m the geometry
+expect {
+	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.plotted(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	bare = { ..f.model, data: List.map(f.model.data, |p| { ..p, tss: 0.0 }) }
+	day = (List.first(List.take_last(bare.days, U64.min(bare.range, List.len(bare.data))))) ?? ""
+	named = |m| List.any(Board.legend_of(m), |l| l.name == "no load yet")
+	outlined = |m| !(List.is_empty(Board.unloaded_bars(m, Board.geom(m))))
+	marked_m = { ..bare, unloaded: [day] }
+	clear_m = { ..bare, unloaded: [] }
+	named(marked_m) and outlined(marked_m) and Board.outlines_any(marked_m)
+		and !(named(clear_m)) and !(outlined(clear_m)) and !(Board.outlines_any(clear_m))
+		and Board.legend_h(marked_m) > 0.0
+}

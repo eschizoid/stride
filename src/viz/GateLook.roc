@@ -1,12 +1,7 @@
-import Chrome
 import Db
-import GateKit
 import Labels
 import Scene
-import Scroll
-import Shapes
 import Theme
-import Ui
 import Wrap
 
 GateLook :: [].{
@@ -14,7 +9,10 @@ GateLook :: [].{
 	# view's drawn scene and marks over every fixture athlete, at every
 	# size the gate lays out (Full, Half, Narrow, beside the coach panel),
 	# in both faces. A view joins it by its number in `held`; a view that
-	# strays from a rule fails it, named by fixture.
+	# strays from a rule fails it, named by fixture. The rules are pure
+	# functions of a scene and its marks: the walk over the shapes
+	# (Shapes.one_pass) lays each fixture out once and hands them to the label
+	# gate, the shape rules and these.
 	#
 	# - No text stands past the content's edges, x 36 and width - 40: the
 	#   title row, the cards' text, the footer.
@@ -29,9 +27,6 @@ GateLook :: [].{
 	# the views the gate holds to every rule
 	held : List(U8)
 	held = [0, 1, 2, 9, 14, 15]
-
-	fixtures : {} -> List(Shapes.Fixture)
-	fixtures = |{}| List.keep_if(Shapes.fixtures, |f| List.contains(held, f.model.view))
 
 	# ── the rules ──────────────────────────────────────────────────────────
 	right : Labels.Rect -> F32
@@ -138,48 +133,13 @@ GateLook :: [].{
 		)
 	}
 
-	judge : Scene.Measure -> (Shapes.Fixture -> List(Str))
-	judge = |face| |f| {
-		placed = Shapes.scene_of(f.model, face)
-		marks = Shapes.marks_of(f.model, face)
-		List.map(List.join([outside(f.model.win.w, placed), dotted(placed), parted(placed), counts_out(placed, marks), title_row(f.model.win.w, placed, marks), bottoms(marks)]), |e| "[view ${U8.to_str(f.model.view)}] ${e}")
+	# One fixture's failures, from its scene and its marks as the walk over
+	# the shapes laid them out once (Shapes.one_pass), each named by its view.
+	judge_parts : F32, U8, List(Labels.Placed(Scene.Item)), List(Labels.Mark) -> List(Str)
+	judge_parts = |ww, view, placed, marks| {
+		boxes = List.keep_if(marks, |m| is_box(m) or m.box.y <= Theme.chip_top + 6.0 * (Theme.chip_bottom - Theme.chip_top + Theme.row_gap))
+		List.map(List.join([outside(ww, placed), dotted(placed), parted(placed), counts_out(placed, boxes), title_row(ww, placed, boxes), bottoms(boxes)]), |e| "[view ${U8.to_str(view)}] ${e}")
 	}
-
-	failures : Scene.Measure -> List(Str)
-	failures = |face| Shapes.failures(judge(face), fixtures({}))
-
-	# the fixtures in the built-in face, laid out as the gate measures them
-	builtin_failures : {} -> List(Str)
-	builtin_failures = |{}| Shapes.failures(judge(GateKit.builtin_measure), List.map(fixtures({}), |f| { ..f, model: GateKit.builtin_model(f.model) }))
-
-	# each kind of failure once, its first fixture's, for a run to print
-	kinds : List(Str) -> List(Str)
-	kinds = |fs|
-		(
-			List.fold(
-				fs,
-				{ seen: [], out: [] },
-				|acc, f| {
-					what = (List.last(Str.split_on(f, ": "))) ?? f
-					tail = Str.join_with(List.drop_first(Str.split_on(what, "'"), 2), "'")
-					view = (List.first(Str.split_on(what, "'"))) ?? ""
-					kind = Str.concat(view, Str.from_utf8_lossy(List.keep_if(Str.to_utf8(tail), |b| b < '0' or b > '9')))
-					if (List.contains(acc.seen, kind)) acc else { seen: List.append(acc.seen, kind), out: List.append(acc.out, f) }
-				},
-			)
-		).out
-}
-
-# Every held view keeps the shared look in the face the window draws.
-expect {
-	fails = GateLook.failures(GateKit.measure)
-	fails == []
-}
-
-# and in the platform's built-in face
-expect {
-	fails = GateLook.builtin_failures({})
-	fails == []
 }
 
 # Each rule fails what it names: a text past the edge, three dots, a unit

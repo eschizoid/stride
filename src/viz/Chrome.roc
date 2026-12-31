@@ -12,6 +12,7 @@ import NavIcons
 import Pane
 import Scene
 import Sync
+import StateCoach
 import Theme
 import Ui
 import Weeks
@@ -442,16 +443,16 @@ Chrome :: [].{
 	unscored : Ui.Model -> Bool
 	unscored = |model| !(first_run(model)) and List.is_empty(model.data)
 
-	# what a view that reads scored days writes when it has nothing to draw:
-	# the first run, the analyze still owed, or the view's own missing kind
 	# Whether a coach agent can answer what a sentence asks of it: the panel
-	# offered, an agent found on the PATH, and a choice that is not the shell
-	# (config coach_agent). Every sentence that names the coach reads this;
-	# the coach chip and the panel keep their own rule (core
+	# offered and the agent config coach_agent picks found on the PATH, never
+	# the shell (StateCoach.answers). Every sentence that names the coach
+	# reads this; the coach chip and the panel keep their own rule (core
 	# Bus.coach_offered).
 	answers : Ui.Model -> Bool
-	answers = |model| model.coach.on and model.coach.found and !(List.any(model.settings.stored.values, |v| v.key == "coach_agent" and v.value == "shell"))
+	answers = |model| StateCoach.answers(model.coach, (List.first(List.keep_if(model.settings.stored.values, |v| v.key == "coach_agent"))).map_ok(|v| v.value) ?? "")
 
+	# what a view that reads scored days writes when it has nothing to draw:
+	# the first run, the analyze still owed, or the view's own missing kind
 	empty_line : Ui.Model, Str -> Str
 	empty_line = |model, own| if (first_run(model)) first_run_text(answers(model)) else if (unscored(model)) no_scored_text(answers(model)) else own
 

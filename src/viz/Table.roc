@@ -340,6 +340,7 @@ Table :: [].{
 
 	detail_geom : Ui.Model -> Detail
 	detail_geom = |model| {
+		drop = title_drop(model.win.w)
 		px = panel_edge(model.win.w) + 24.0
 		pw2 = model.win.w - 36.0 - px
 		title_cols = Wrap.cols_for(pw2 - 36.0, 7.8)
@@ -354,9 +355,9 @@ Table :: [].{
 			},
 		)
 		ph2 = 78.0 + List.fold(blocks, 0.0, |acc, b| acc + b.h)
-		room = model.win.h - 150.0 - 48.0 - 20.0
-		taken = List.fold(List.take_first(blocks, blocks_fit(List.map(blocks, |b| b.h), room)), { out: [], y: 148.0 }, |st, b| { out: List.append(st.out, { ln: b.ln, lines: b.lines, stats: b.stats, extra: b.extra, top: st.y }), y: st.y + b.h })
-		{ box: { x: px, y: 100.0, w: pw2, h: F32.min(ph2, model.win.h - 150.0) }, blocks: taken.out, hidden: List.len(model.plan.detail) - List.len(taken.out), more_y: taken.y }
+		room = model.win.h - 150.0 - 48.0 - 20.0 - drop
+		taken = List.fold(List.take_first(blocks, blocks_fit(List.map(blocks, |b| b.h), room)), { out: [], y: 148.0 + drop }, |st, b| { out: List.append(st.out, { ln: b.ln, lines: b.lines, stats: b.stats, extra: b.extra, top: st.y }), y: st.y + b.h })
+		{ box: { x: px, y: 100.0 + drop, w: pw2, h: F32.min(ph2, model.win.h - 150.0 - drop) }, blocks: taken.out, hidden: List.len(model.plan.detail) - List.len(taken.out), more_y: taken.y }
 	}
 
 	# the height a block's numbers and physiology take past one line each
@@ -447,8 +448,8 @@ Table :: [].{
 				x = d.box.x + 18.0
 				in_card = |it, y| fix(it, x, y, Left, d.box)
 				List.join([
-					[in_card(Scene.data(model.plan.detail_day, 15.0, Theme.ink), 116.0)],
-					if (List.is_empty(model.plan.detail)) [in_card(Scene.data("loading...", 12.0, ink_muted), 148.0)] else [],
+					[in_card(Scene.data(model.plan.detail_day, 15.0, Theme.ink), d.box.y + 16.0)],
+					if (List.is_empty(model.plan.detail)) [in_card(Scene.data("loading...", 12.0, ink_muted), d.box.y + 48.0)] else [],
 					List.join(
 						List.map(
 							d.blocks,
