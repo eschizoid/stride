@@ -18,10 +18,12 @@
 # for the handle, so nothing a view draws crosses into the coach's side. On
 # the map's three modes (routes, heat, play) the routes, the pixels drawn in
 # a strong colour, must also sit inside the map's rectangle (Map.rect: 36
-# points in from the views' sides, 96 below the top, 48 above the bottom),
-# centred across it and clear of its bottom edge, so a picture laid back at
-# the wrong size or place fails here. The scale is read from the capture:
-# the views' panel starts 16 points in from the window's left edge (Pane.edge).
+# points in from the views' sides, 48 above the bottom, and read from 100
+# below the top, where the map starts unless the modes' titles take a row
+# of their own above it), centred across it and clear of its bottom edge,
+# so a picture laid back at the wrong size or place fails here. The scale
+# is read from the capture: the views' panel starts 16 points in from the
+# window's left edge (Pane.edge).
 #
 # Every view's wordmark, the bright ink of the title row's first word, must
 # measure the same pixels wide and high beside the open panel, at both

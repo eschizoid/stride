@@ -671,7 +671,7 @@ expect List.all(
 	GatePlaces.twenty_models,
 	|e| {
 		m = e.model
-		r = Map.rect(m.win)
+		r = Map.rect_of(m)
 		right = Theme.right_edge(m.win.w)
 		row_ok =
 			match Map.place_row(m) {

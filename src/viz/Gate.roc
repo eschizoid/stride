@@ -37,6 +37,7 @@ import "Board.roc" as board_src : Str
 import "BestsNote.roc" as bests_note_src : Str
 import "Career.roc" as career_src : Str
 import "CareerRaces.roc" as career_races_src : Str
+import "CareerTiles.roc" as career_tiles_src : Str
 import "CareerWork.roc" as career_work_src : Str
 import "Chart.roc" as chart_src : Str
 import "Chrome.roc" as chrome_src : Str
@@ -180,6 +181,7 @@ Gate :: [].{
 		{ name: "BestsNote", src: bests_note_src },
 		{ name: "Career", src: career_src },
 		{ name: "CareerRaces", src: career_races_src },
+		{ name: "CareerTiles", src: career_tiles_src },
 		{ name: "CareerWork", src: career_work_src },
 		{ name: "Chart", src: chart_src },
 		{ name: "Chrome", src: chrome_src },

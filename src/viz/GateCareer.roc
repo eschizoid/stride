@@ -5,9 +5,11 @@ import core.Sports
 import core.Units
 import Career
 import CareerRaces
+import CareerTiles
 import CareerWork
 import Chrome
 import Db
+import DisplayScale
 import GateKit
 import GateTrace
 import Labels
@@ -536,6 +538,31 @@ expect {
 	!(List.is_empty(small)) and List.all(small, ok)
 }
 
+# the readings' tiles go to one line only on a window under the default
+# height, which some page at 500x566 or 432x566 needs (steps); on one
+# line each tile holds its value and its caption side by side, the
+# caption's box inside the value's rows and after its end, both in the
+# tile
+expect {
+	short = |m| m.win.h < I32.to_f32(DisplayScale.min_height)
+	tiled = |m| {
+		placed = Career.scene(m, GateKit.measure)
+		List.all(
+			Career.tiles(m),
+			|t| {
+				inside = List.keep_if(placed, |p| Labels.same(p.region, t.box))
+				match List.map(inside, |p| p.box) {
+					[v, c] => Labels.inside(v, t.box) and Labels.inside(c, t.box) and c.x >= v.x + v.w and c.y >= v.y and c.y + c.h <= v.y + v.h + 0.01
+					_ => Bool.False
+				}
+			},
+		)
+	}
+	lined = List.keep_if(GateCareer.career_models, |e| Career.one_line(e.model))
+	!(List.is_empty(lined))
+		and List.all(lined, |e| short(e.model) and tiled(e.model))
+}
+
 # a scored fitness panel keeps fit_least at every size, however many sports
 # the strip names: the hours bars give up their room first
 expect List.all(
@@ -723,7 +750,7 @@ expect List.all(
 			[GateKit.measure, GateKit.builtin_measure],
 			|measure| List.all(
 				Career.owned(e.model, measure),
-				|o| o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.tiles_bottom(e.model.win.w) or o.box.y > g.bars_bot,
+				|o| o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.tiles_bottom(e.model) or o.box.y > g.bars_bot,
 			),
 		)
 	},
@@ -735,7 +762,7 @@ expect List.all(
 expect {
 	short = |e| { ..e.model, career_sports: [{ sport: "Ride", sessions: 1, hours10: 7, dist_m: 400.0 }] }
 	rides = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).fam == "Ride")
-	keys = |m| List.map(List.keep_if(Career.owned(m, GateKit.measure), |o| o.box.y < Career.tiles_bottom(m.win.w)), |o| o.key)
+	keys = |m| List.map(List.keep_if(Career.owned(m, GateKit.measure), |o| o.box.y < Career.tiles_bottom(m)), |o| o.key)
 	!(List.is_empty(rides))
 		and List.all(rides, |e| List.contains(keys(short(e)), "'42 min'") and List.contains(keys(short(e)), "'0.4 km'") and !(List.contains(keys(short(e)), "'0 h'")) and !(List.contains(keys(short(e)), "'0 km'")))
 }
@@ -1011,7 +1038,7 @@ expect {
 			and !(List.is_empty(table)) and List.all(table, |p| Labels.inside(p.box, Marks.room(card)))
 			and GateCareer.strip_lined(m, GateKit.measure) and GateCareer.strip_lined(m, GateKit.builtin_measure)
 			and GateCareer.legend_failures(m, GateKit.measure) == [] and GateCareer.legend_failures(m, GateKit.builtin_measure) == []
-			and List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == Career.shown_cards(m.win.w)
+			and List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == CareerTiles.shown_cards(m.win.w)
 	}
 	!(List.is_empty(races)) and List.all(races, clean)
 }
@@ -1045,9 +1072,9 @@ expect {
 	race = List.map(GateCareer.race_pages(GateCareer.race_models), |e| (one_month(e)).model)
 	tiled = |m| {
 		texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
-		List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == Career.shown_cards(m.win.w)
+		List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == CareerTiles.shown_cards(m.win.w)
 			and List.any(texts, |t| Str.starts_with(t, "moving time"))
-			and (Career.shown_cards(m.win.w) < 4 or List.any(texts, |t| Str.starts_with(t, "sessions")))
+			and (CareerTiles.shown_cards(m.win.w) < 4 or List.any(texts, |t| Str.starts_with(t, "sessions")))
 	}
 	(Career.geom(first)).n == 1 and tiled(first) and !(List.is_empty(race)) and List.all(race, tiled)
 }
@@ -1100,7 +1127,7 @@ expect List.all(
 expect List.all(
 	[980.0, 1280.0, 1470.0],
 	|w| {
-		b = |i| Career.card_box(w, i)
+		b = |i| CareerTiles.card_box_at(w, Bool.False, i)
 		List.all([0, 1, 2], |i| ((b(i + 1)).x - ((b(i)).x + (b(i)).w) - Theme.card_gap).abs() < 0.01 and ((b(i + 1)).w - (b(i)).w).abs() < 0.01)
 			and ((b(3)).x + (b(3)).w - Theme.right_edge(w)).abs() < 0.01
 			and ((b(0)).x - Theme.edge_l).abs() < 0.01

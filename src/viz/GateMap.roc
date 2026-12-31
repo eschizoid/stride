@@ -80,7 +80,7 @@ GateMap :: [].{
 	# camera shows it
 	on_map : Ui.Model, Geo.Pt -> Bool
 	on_map = |m, p| {
-		r = Map.rect(m.win)
+		r = Map.rect_of(m)
 		s = Geo.to_screen(Map.cam(m), r, p)
 		s.x >= r.x and s.x <= r.x + r.w and s.y >= r.y and s.y <= r.y + r.h
 	}
@@ -120,7 +120,7 @@ GateMap :: [].{
 
 	# the model with the fixture route's card up, opened at a point on screen
 	with_card : Ui.Model, F32, F32 -> Ui.Model
-	with_card = |m, sx, sy| { ..m, map: { ..m.map, card: Open({ id: route_session.id, at: Geo.to_world(Map.cam(m), Map.rect(m.win), sx, sy), state: Ready }) } }
+	with_card = |m, sx, sy| { ..m, map: { ..m.map, card: Open({ id: route_session.id, at: Geo.to_world(Map.cam(m), Map.rect_of(m), sx, sy), state: Ready }) } }
 
 	# the map with its names drawn on every tile, at the camera given, or at
 	# the opening when it is StateMap.unpainted
@@ -165,10 +165,10 @@ GateMap :: [].{
 								{ name: "${a.name} map with its names at street level at ${GateKit.size_name(sz)}", model: with_names(base, { ..Map.cam(base), mpp: 1.0 }) },
 								{ name: "${a.name} map playback with its names at ${GateKit.size_name(sz)}", model: with_names({ ..base, view: 12, map: { ..base.map, play: { secs: 125.0, paused: Bool.False } } }, StateMap.unpainted) },
 								{ name: "${a.name} map with its names and a cache it cannot write at ${GateKit.size_name(sz)}", model: with_names({ ..base, map: { ..base.map, cache_err: Str.repeat("could not keep a street-map tile: ", 6) } }, StateMap.unpainted) },
-								{ name: "${a.name} map with its names and a card at the middle at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect(base.win).x + Map.rect(base.win).w / 2.0, Map.rect(base.win).y + Map.rect(base.win).h / 2.0), StateMap.unpainted) },
-								{ name: "${a.name} map with its names and a card at the top left at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect(base.win).x + 1.0, Map.rect(base.win).y + 1.0), StateMap.unpainted) },
-								{ name: "${a.name} map with its names and a card at the right edge at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect(base.win).x + Map.rect(base.win).w - 1.0, Map.rect(base.win).y + Map.rect(base.win).h / 2.0), StateMap.unpainted) },
-								{ name: "${a.name} map with its names and a card at the bottom right at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect(base.win).x + Map.rect(base.win).w - 1.0, Map.rect(base.win).y + Map.rect(base.win).h - 1.0), StateMap.unpainted) },
+								{ name: "${a.name} map with its names and a card at the middle at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect_of(base).x + Map.rect_of(base).w / 2.0, Map.rect_of(base).y + Map.rect_of(base).h / 2.0), StateMap.unpainted) },
+								{ name: "${a.name} map with its names and a card at the top left at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect_of(base).x + 1.0, Map.rect_of(base).y + 1.0), StateMap.unpainted) },
+								{ name: "${a.name} map with its names and a card at the right edge at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect_of(base).x + Map.rect_of(base).w - 1.0, Map.rect_of(base).y + Map.rect_of(base).h / 2.0), StateMap.unpainted) },
+								{ name: "${a.name} map with its names and a card at the bottom right at ${GateKit.size_name(sz)}", model: with_names(with_card(base, Map.rect_of(base).x + Map.rect_of(base).w - 1.0, Map.rect_of(base).y + Map.rect_of(base).h - 1.0), StateMap.unpainted) },
 								{ name: "${a.name} map offline at ${GateKit.size_name(sz)}", model: with_tiles(base, Failed(0), Unreachable(0)) },
 								{ name: "${a.name} map with a cache it cannot write at ${GateKit.size_name(sz)}", model: { ..base, view: 12, map: { ..base.map, cache_err: Str.repeat("could not keep a street-map tile: ", 6) } } },
 								{ name: "${a.name} map without routes at ${GateKit.size_name(sz)}", model: with_data(base, Db.no_map) },
@@ -208,7 +208,7 @@ GateMap :: [].{
 				GateKit.athletes,
 				|a| {
 					base = with_data({ ..GateKit.athlete_model(a, GateKit.default_size), view: 10 }, map_fixture)
-					r = Map.rect(base.win)
+					r = Map.rect_of(base)
 					c = Map.cam(base)
 					spots = [{ n: "middle", x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }, { n: "top left", x: r.x + 1.0, y: r.y + 1.0 }, { n: "top right", x: r.x + r.w - 1.0, y: r.y + 1.0 }, { n: "bottom left", x: r.x + 1.0, y: r.y + r.h - 1.0 }, { n: "bottom right", x: r.x + r.w - 1.0, y: r.y + r.h - 1.0 }, { n: "left of the map", x: r.x - 300.0, y: r.y + r.h / 2.0 }, { n: "right of the map", x: r.x + r.w + 300.0, y: r.y + r.h / 2.0 }, { n: "above the map", x: r.x + r.w / 2.0, y: r.y - 300.0 }, { n: "below the map", x: r.x + r.w / 2.0, y: r.y + r.h + 300.0 }]
 					up = |sport, watts, st, sx, sy, v| {
@@ -246,29 +246,32 @@ GateMap :: [].{
 	card_judge : Ui.Model, Scene.Measure -> List(Str)
 	card_judge = |m, ms|
 		match Map.card(m, ms) {
-			Ok(cd) => List.concat(Labels.check(Scene.owned(Labels.place(cd.lines, { boxes: [], segs: [] }))), if (Labels.inside(cd.box, Map.rect(m.win))) [] else ["the card leaves the map"])
+			Ok(cd) => List.concat(Labels.check(Scene.owned(Labels.place(cd.lines, { boxes: [], segs: [] }))), if (Labels.inside(cd.box, Map.rect_of(m))) [] else ["the card leaves the map"])
 			Err(_) => ["no card is up"]
 		}
 }
 
 # The map's overlays sit on chips no place name enters: in both faces, the
 # corner's chip and the key's chip lie inside the map and share no area
-# with any place name the view draws, the clock and the key's words lie
-# on their chips, and heat and playback draw their keys over routes,
-# "fewer passes" to "more passes" and "slower" to "faster", beside the corner's chip when
-# the corner holds one, and none over a map with no route.
+# with any place name the view draws, the clock and the key's words lie on
+# their chips, and every mode draws its key over routes: routes names its
+# sports, heat runs "fewer passes" to "more passes", playback names the
+# part still ahead and runs "slower" to "faster", beside the corner's chip
+# when the corner holds one, and no key over a map with no route.
 expect {
 	ok = |measure|
 		List.all(
 			GateMap.map_models,
 			|e| {
 				m = e.model
-				r = Map.rect(m.win)
+				r = Map.rect_of(m)
 				chips = Map.overlay_chips(m, measure)
 				names = MapNames.owned(Map.names(m, Map.cam(m), measure))
 				placed = Map.scene(m, measure)
 				key_words = List.keep_if(placed, |p| List.contains(["fewer passes", "more passes", "slower", "faster"], p.item.text))
-				words = List.concat(key_words, List.keep_if(placed, |p| Str.ends_with(p.item.text, "into each session")))
+				sports = List.map(Map.sport_items(m.map.data.routes), |i| i.word)
+				named = List.keep_if(placed, |p| p.item.text == Map.ahead_text or (m.view == 10 and List.contains(sports, p.item.text)))
+				words = List.join([key_words, named, List.keep_if(placed, |p| Str.ends_with(p.item.text, "into each session"))])
 				inside = List.all(chips, |c| Labels.inside(c, r) and List.contains(Map.held(m, measure), c))
 				clear = List.all(chips, |c| List.all(names, |n| !(Labels.intersects(c, n.box))))
 				held = List.all(words, |w| List.any(chips, |c| Labels.inside(w.box, c)))
@@ -276,12 +279,13 @@ expect {
 					Ok(_) => 1
 					Err(_) => 0
 				}
-				pair = if (List.is_empty(m.map.data.routes)) [] else if (m.view == 11) ["fewer passes", "more passes"] else if (m.view == 12) ["slower", "faster"] else []
-				keyed = List.map(key_words, |w| w.item.text) == pair and List.len(chips) == U64.min(List.len(pair), 1) + corner
+				routes = !(List.is_empty(m.map.data.routes))
+				pair = if (!(routes)) [] else if (m.view == 11) ["fewer passes", "more passes"] else if (m.view == 12) ["slower", "faster"] else []
+				keyed = List.map(key_words, |w| w.item.text) == pair and List.len(chips) == (if (routes) 1 else 0) + corner and (!(routes) or m.view == 11 or !(List.is_empty(named)))
 				inside and clear and held and keyed
 			},
 		)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure) and List.any(GateMap.map_models, |e| e.model.view == 11) and List.any(GateMap.map_models, |e| e.model.view == 12)
+	ok(GateKit.measure) and ok(GateKit.builtin_measure) and List.any(GateMap.map_models, |e| e.model.view == 10) and List.any(GateMap.map_models, |e| e.model.view == 11) and List.any(GateMap.map_models, |e| e.model.view == 12)
 }
 
 # The corner's chip is sized to the text it backs: in the map, in heat
@@ -380,7 +384,7 @@ expect List.all(
 	GateKit.sizes,
 	|sz| {
 		m = GateMap.with_data({ ..GateKit.empty_model(sz), view: 10 }, GateMap.madrid_fixture)
-		r = Map.rect(m.win)
+		r = Map.rect_of(m)
 		c = Map.cam(m)
 		List.all(
 			[{ x: 0.0, y: 0.0 }, { x: 1200.0, y: 400.0 }, { x: 2600.0, y: -300.0 }],
@@ -466,7 +470,7 @@ expect List.all(
 # last line outgrows the name, or that opens somewhere else
 expect {
 	base = GateMap.with_data({ ..GateKit.empty_model(GateKit.default_size), view: 10 }, GateMap.map_fixture)
-	r = Map.rect(base.win)
+	r = Map.rect_of(base)
 	mid = { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }
 	up = |st, x| {
 		c = GateMap.with_card(base, x, mid.y)
@@ -486,7 +490,7 @@ expect {
 expect {
 	base0 = { ..GateKit.empty_model(GateKit.default_size), view: 10 }
 	base = { ..base0, map: { ..base0.map, data: GateMap.map_fixture, moved: Bool.True, cam: { cx: 0.0, cy: 0.0, mpp: 1.0 } } }
-	r = Map.rect(base.win)
+	r = Map.rect_of(base)
 	m = GateMap.with_card(base, r.x + r.w / 2.0, r.y + r.h / 2.0)
 	c = Map.cam(m)
 	match List.first(GateMap.map_fixture.routes) {
@@ -527,7 +531,7 @@ expect List.all(
 	List.keep_if(GateMap.map_models, |e| Str.contains(e.name, "with its names")),
 	|e| {
 		c = Map.cam(e.model)
-		r = Map.rect(e.model.win)
+		r = Map.rect_of(e.model)
 		route = List.map(GateMap.map_fixture.routes, |l| Geo.strip(c, r, l.pts, 1.0))
 		g = MapNames.grid(r, route, |p| p)
 		List.all(
@@ -557,7 +561,7 @@ expect List.all(
 # the card is left as it is, neither up nor named in the focus row
 expect {
 	base = GateMap.with_data({ ..GateKit.empty_model(GateKit.default_size), view: 10 }, GateMap.map_fixture)
-	r = Map.rect(base.win)
+	r = Map.rect_of(base)
 	c = Map.cam(base)
 	on = Geo.to_screen(c, r, { x: 1200.0, y: 400.0 })
 	off = { x: r.x + 5.0, y: r.y + r.h - 5.0 }
@@ -605,7 +609,7 @@ expect List.all(
 		one and no_row and Map.title_at(m) == Map.title_x and Map.chip_marks(m) == Segmented.marks(Map.control(10))
 			and List.all([10, 11, 12], |v| Map.hint_for(v, Map.places_shown({ ..m, view: v })) == Map.hint_text(v) and !(Str.contains(Map.hint_text(v), "N next place")))
 			and Map.focus_place(m) == "" and Map.focus_places(m) == ""
-			and Map.cam(m) == Geo.opening(m.map.data.fit, m.map.data.focus, Map.fit_rect(m.win)) and Map.cam({ ..m, map: { ..m.map, place: 1 } }) == Map.cam(m)
+			and Map.cam(m) == Geo.opening(m.map.data.fit, m.map.data.focus, Map.fit_rect_of(m)) and Map.cam({ ..m, map: { ..m.map, place: 1 } }) == Map.cam(m)
 	},
 )
 
@@ -616,7 +620,7 @@ expect List.all(
 	|sz| {
 		home = GateMap.on_trip({ ..GateKit.empty_model(sz), view: 10 }, Bool.False, 0)
 		starts = List.map(GateMap.trip_fixture.routes, |l| { start: (List.first(l.pts)) ?? { x: 0.0, y: 0.0 }, box: l.box })
-		Map.cam(home) == Geo.opening(GateMap.trip_fixture.fit, Geo.focus(starts), Map.fit_rect(home.win))
+		Map.cam(home) == Geo.opening(GateMap.trip_fixture.fit, Geo.focus(starts), Map.fit_rect_of(home))
 	},
 )
 
@@ -627,7 +631,7 @@ expect List.all(
 	GateKit.sizes,
 	|sz| {
 		home = GateMap.on_trip({ ..GateKit.empty_model(sz), view: 10 }, Bool.False, 0)
-		r = Map.rect(home.win)
+		r = Map.rect_of(home)
 		List.all(GateMap.trip_home_pts, |p| GateMap.on_map(home, p)) and List.any(GateMap.trip_away_pts, |p| GateMap.on_map(home, p)) == Geo.fits(GateMap.trip_fixture.fit, r)
 	},
 )
@@ -671,7 +675,7 @@ expect List.all(
 			Ok(row) => {
 				right = Theme.right_edge(m.win.w)
 				shown = List.len(row.shown)
-				above = row.control.box.y + row.control.box.h <= (Map.rect(m.win)).y
+				above = row.control.box.y + row.control.box.h <= (Map.rect_of(m)).y
 				within = row.control.box.x >= Map.title_x and Segmented.end(row.control) <= right + 0.01 and row.end <= right + 0.01
 				named = if (row.more.single) shown == 0 else shown <= n and row.more.label == Map.world_label
 				open_shown = shown == 0 or List.contains(row.shown, m.map.place)
@@ -746,13 +750,15 @@ expect {
 }
 
 # the map ends on the content's right edge and starts where every card
-# does, and an opening fits the routes clear of the rows its overlays take
+# does, a title row lower where the modes' titles take their own row
+# (Map.title_below), and an opening fits the routes clear of the rows its
+# overlays take
 expect List.all(
 	GateKit.sizes,
 	|sz| {
 		r = Map.rect(sz)
 		f = Map.fit_rect(sz)
-		(r.x + r.w - Theme.right_edge(sz.w)).abs() < 0.01 and r.y == 100.0 and f.y == r.y + 32.0 and f.h == r.h - 64.0
+		(r.x + r.w - Theme.right_edge(sz.w)).abs() < 0.01 and r.y == 100.0 + (if (Map.title_below(sz.w)) Map.title_row else 0.0) and f.y == r.y + 32.0 and f.h == r.h - 64.0
 	},
 )
 
@@ -760,7 +766,7 @@ expect List.all(
 # text does
 expect {
 	base = GateMap.with_data({ ..GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), view: 10 }, { ..Db.no_map, gap: NoGps })
-	r = Map.rect(base.win)
+	r = Map.rect_of(base)
 	List.any(Map.scene(base, GateKit.measure), |p| p.item.text == Map.no_routes_text(NoGps, Bool.False) and (p.box.x - (r.x + Theme.card_pad)).abs() < 0.5)
 }
 
@@ -784,5 +790,27 @@ expect {
 	m = GateMap.with_data({ ..GateKit.athlete_model(GateKit.first_athlete, { w: 500.0, h: 566.0 }), view: 10 }, GateMap.map_fixture)
 	placed = Map.scene(m, GateKit.measure)
 	Map.title_below(500.0) and !(Map.title_below(1280.0))
-		and List.any(placed, |p| p.item.text == Map.title_text(10) and p.item.size == 15.0 and p.box.y + p.box.h <= (Map.rect(m.win)).y)
+		and List.any(placed, |p| p.item.text == Map.title_text(10) and p.item.size == 15.0 and p.box.y + p.box.h <= (Map.rect_of(m)).y)
+}
+
+# an empty map's note keeps every word at every size, the sizes beside the
+# coach panel included: where it runs past the map's insets it wraps onto
+# lines of its own inside the map, each under the last, and never ends cut
+expect {
+	gaps = [NothingSynced, Owed, Unread, NoGps]
+	sizes = List.concat(GateKit.panel_sizes, GateKit.sizes)
+	lines_of = |m| {
+		r = Map.rect_of(m)
+		List.keep_if(Map.scene(m, GateKit.measure), |p| Labels.same(p.region, r) and p.item.size == 13.0)
+	}
+	whole = |m, gap| {
+		r = Map.rect_of(m)
+		ls = lines_of(m)
+		text = Map.no_routes_text(gap, Chrome.answers(m))
+		Str.join_with(List.map(ls, |p| p.item.text), " ") == text
+			and List.all(ls, |p| Labels.inside(p.box, r) and !(Str.ends_with(p.item.text, "...")))
+			and List.all(List.map_with_index(ls, |p, i| { p, i }), |a| a.i == 0 or (List.get(ls, a.i - 1)).map_ok(|q| q.box.y + q.box.h <= a.p.box.y + 0.01) == Ok(Bool.True))
+	}
+	models = List.join(List.map(sizes, |sz| List.map(gaps, |gap| { gap, m: GateMap.with_data({ ..GateKit.athlete_model(GateKit.first_athlete, sz), view: 10 }, { ..Db.no_map, gap }) })))
+	List.all(models, |e| whole(e.m, e.gap)) and List.any(models, |e| List.len(lines_of(e.m)) > 1)
 }

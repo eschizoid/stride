@@ -1749,7 +1749,7 @@ update! = |model0, program_input, io| {
 		# the map's camera and open place, ahead of the focus row that names it
 		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown, map_rest, map_glide2, map_swipe2 } = UpdateMap.camera_step({ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick: map_pick, glides: UpdateMap.glides_on({ still: model.still, directive: directive.has_d, capture: Captures.capture_is_pending(model.pending_capture) }) })
 		map_rests = Map.glide_rests(map_glide2, tick)
-		map_jumped = Map.is_map(view2) and UpdateMap.jump_paints({ landed: landing.landed, glide: map_glide2, tick, painted: model.map.painted, shown: map_shown, r: Map.rect(win) })
+		map_jumped = Map.is_map(view2) and UpdateMap.jump_paints({ landed: landing.landed, glide: map_glide2, tick, painted: model.map.painted, shown: map_shown, r: Map.rect_of({ ..model, win }) })
 		seen9 = if (view2 == 9) UpdateDemo.seen(lifts2.demo) else { exercise: "", mistake: "", form: "", muscle: "", why: "" }
 		focus_now = {
 			view: focus_view_code(view2),
