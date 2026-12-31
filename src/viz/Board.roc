@@ -1033,7 +1033,14 @@ Board :: [].{
 	# the note lines the day card has room for under its rows: the plot's
 	# height past the card's 116 points, 14 a line
 	note_room : Geom -> U64
-	note_room = |g| F32.floor_to_u64_try((g.ph - 116.0) / 14.0) ?? 0
+	note_room = |g| F32.floor_to_u64_try((g.ph - tip_full) / 14.0) ?? 0
+
+	# the day card's height with its four rows and no note, and a row's pitch
+	tip_full : F32
+	tip_full = 116
+
+	tip_row : F32
+	tip_row = 19
 
 	tip_card : Ui.Model, Geom, U64, Db.Point, Scene.Measure -> { box : Labels.Rect, lines : List(Labels.Label(Scene.Item)), dots : List({ at : Marks.Pt, role : Chart.Role }) }
 	tip_card = |model, g, i, hp, measure| {
@@ -1051,7 +1058,11 @@ Board :: [].{
 					if (room_lines == 0) [] else Wrap.fit(Db.note_for(model.day_notes, day), Wrap.cols_for(tip_w - 20.0, 6.7), U64.min(4, room_lines))
 				}
 			}
-		tip_h = 107.0 + U64.to_f32(List.len(note_lines)) * 14.0 + 9.0
+		# on a plot too short for the whole card, the card keeps the three
+		# readings and leaves the load row out
+		rows_n = if (g.ph < tip_full) 3 else 4
+		base = tip_full - 9.0 - U64.to_f32(4 - rows_n) * tip_row
+		tip_h = base + U64.to_f32(List.len(note_lines)) * 14.0 + 9.0
 		beside = if (hx + 14.0 + tip_w > g.left + g.pw) (hx - 14.0 - tip_w) else hx + 14.0
 		tip_x = F32.max(g.left, F32.min(beside, g.left + g.pw - tip_w))
 		# The card stands key_rows_h under the plot's top, for a measured day as
@@ -1078,14 +1089,14 @@ Board :: [].{
 		]
 		row_lines = List.join(
 			List.map_with_index(
-				rows,
+				List.take_first(rows, rows_n),
 				|r, ri| {
 					ry = tip_y + 28.0 + U64.to_f32(ri) * 19.0
 					[fix(Scene.data(r.lbl, 12.0, Theme.ink_muted), tip_x + tip_key_x, ry, Left), fix(Scene.data(r.v, 12.0, Theme.ink), tip_x + tip_w - 10.0, ry, Right)]
 				},
 			),
 		)
-		notes = List.map_with_index(note_lines, |ln, li| fix(Scene.data(ln, 11.0, Theme.ink_faint), tip_x + 10.0, tip_y + 107.0 + U64.to_f32(li) * 14.0, Left))
+		notes = List.map_with_index(note_lines, |ln, li| fix(Scene.data(ln, 11.0, Theme.ink_faint), tip_x + 10.0, tip_y + base + U64.to_f32(li) * 14.0, Left))
 		dots = List.map_with_index(List.take_first(rows, 3), |r, ri| { at: { x: tip_x + 14.0, y: tip_y + 34.0 + U64.to_f32(ri) * 19.0 }, role: r.role })
 		{ box, lines: List.join([[fix(Scene.data(head, 12.0, Theme.ink), tip_x + 10.0, tip_y + 8.0, Left)], row_lines, notes]), dots }
 	}

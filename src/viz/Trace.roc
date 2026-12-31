@@ -1512,7 +1512,7 @@ Trace :: [].{
 				g = geom(model, measure)
 				zoom =
 					if model.trace.zoom > 1.01 {
-						[Scene.kept(measure, Scene.data(zoom_text(model.trace.zoom), 11.0, ink_muted), [{ x: cin_right, y: row2_at(model, measure), align: Right }, { x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }], 2, chart)]
+						[Scene.kept(measure, Scene.data(zoom_text(model.trace.zoom), 11.0, ink_muted), List.concat(if (compare_row(model, measure).is_ok()) [] else [{ x: cin_right, y: row2_at(model, measure), align: Right }], [{ x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }]), 2, chart)]
 					} else {
 						[]
 					}
